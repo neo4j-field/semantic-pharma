@@ -3,8 +3,10 @@
 Each data product becomes a domain. Its tables and metric views join the domain
 through a tag. Each business concept becomes a page with its definition, the
 standards it aligns with, its table mappings, rules, metrics, policies and join
-paths. Pages and Domains are preview features, so their REST shapes are
-assumptions to confirm at G3.
+paths. The domain body follows the ``Domain`` type of databricks-sdk: the id goes
+in ``domain_id`` and the server sets ``name`` to ``domains/<id>``. Pages are a
+preview feature with no SDK type, so their REST shape is an assumption to
+confirm at G3.
 """
 
 from __future__ import annotations
@@ -26,6 +28,8 @@ from pharma_semantic.shared.knowledge import Concept, DataProduct
 
 DOMAIN_TAG_PREFIX = "pharma_domain_"
 PAGE_OWNER = "{{PAGE_OWNER_ID}}"
+MAX_DOMAIN_DESCRIPTION = 4096
+"""The SDK ``Domain.description`` limit."""
 
 
 def domain_name(product: DataProduct) -> str:
@@ -75,21 +79,26 @@ def domains(ctx: BuildContext, views: list[MetricView]) -> list[dict[str, Any]]:
 
 
 def domain_calls(domain_list: list[dict[str, Any]]) -> list[ApiCall]:
-    return [
-        ApiCall(
-            "domains",
-            "POST",
-            "/api/2.0/domains",
-            {
-                "name": d["name"],
-                "tag_key": d["tag_key"],
-                "description": d["description"],
-            },
-            update_method="PATCH",
-            update_path=f"/api/2.0/domains/{d['name']}",
+    """One create call per domain. The body holds SDK ``Domain`` fields only."""
+    calls = []
+    for d in domain_list:
+        if len(d["description"]) > MAX_DOMAIN_DESCRIPTION:
+            raise CompileError(f"domain {d['name']}: description is over the limit")
+        calls.append(
+            ApiCall(
+                "domains",
+                "POST",
+                "/api/2.0/domains",
+                {
+                    "domain_id": d["name"],
+                    "tag_key": d["tag_key"],
+                    "description": d["description"],
+                },
+                update_method="PATCH",
+                update_path=f"/api/2.0/domains/{d['name']}",
+            )
         )
-        for d in domain_list
-    ]
+    return calls
 
 
 def domain_tag_statements(domain_list: list[dict[str, Any]]) -> list[Statement]:

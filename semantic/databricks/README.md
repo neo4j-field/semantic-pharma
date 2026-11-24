@@ -39,6 +39,8 @@ uv run pharma-dbx compile --manifest <manifest.json> --data <generator data dir>
 
 ```bash
 uv run pharma-dbx deploy --dry-run --var WAREHOUSE_ID=<id> --var PARENT_PATH=<path>
+uv run pharma-dbx deploy --profile <profile> --var WAREHOUSE_ID=<id> \
+  --var PARENT_PATH=<path> --var PAGE_OWNER_ID=<id>
 ```
 
 Deploy runs `deploy_plan.json` in three phases:
@@ -47,7 +49,24 @@ Deploy runs `deploy_plan.json` in three phases:
 2. **metadata:** The metadata phase writes comments, constraints, certification tags, governance and domain tags.
 3. **knowledge:** The knowledge phase creates or updates the Domains, the Pages and the Genie space.
 
-Only the dry run exists. It prints each step and makes no calls. The live client is a stub until G3.
+With `--dry-run`, deploy prints each step and makes no calls. Without it, deploy runs live against the workspace of the `--profile` config profile.
+
+### Live deploy
+
+- **Before the first call:** Deploy checks that every `{{KEY}}` placeholder in the selected steps has a `--var`. `WAREHOUSE_ID` is always required. `GENIE_SPACE_ID` is optional. Deploy then prints one line with the host, the warehouse id, the governance variant, the phase filter and the number of steps.
+- **SQL steps:** Each statement runs on the `WAREHOUSE_ID` warehouse through the Statement Execution API. Deploy polls it with a backoff capped at 10 seconds. A statement that runs for more than 30 minutes is canceled.
+- **Errors:** Deploy stops at the first failed step. The error names the step index, the section and the first line of the SQL or the API call, followed by the server message. The command then exits with code 1.
+- **Progress:** Deploy prints each step to stderr before it runs.
+- **Genie space id:** At the end, deploy prints the Genie space id. Pass it as `--var GENIE_SPACE_ID=<id>` on later runs.
+
+The Pages REST shape is unverified. Probe it with one step before a full run:
+
+```bash
+uv run pharma-dbx deploy --profile <profile> --var WAREHOUSE_ID=<id> \
+  --var PAGE_OWNER_ID=<id> --step <index>
+```
+
+The index is the position in the `steps` list of `deploy_plan.json`. `jq '.steps[<index>]' deploy_plan.json` shows the step.
 
 ### Deploy is idempotent
 
@@ -56,7 +75,9 @@ Deploy is safe to run again and again. A second run leaves the layer in the same
 - **SQL objects:** The SQL uses `CREATE SCHEMA IF NOT EXISTS`, `CREATE OR REPLACE`, `COMMENT ON` and `SET TAG`. Each of these overwrites the earlier value.
 - **Constraints:** Each foreign key is dropped with `DROP CONSTRAINT IF EXISTS` before any key is added. Each primary key is then dropped the same way, and then the keys are added again.
 - **Masks and row filters:** Each column mask and row filter is dropped before it is set. `DROP MASK` and `DROP ROW FILTER` do nothing when there is none.
-- **API objects:** Each API step creates the object, or updates it with the `update_method` and `update_path` in the plan when it already exists. The Genie space update needs `--var GENIE_SPACE_ID=<id>` after the first run.
+- **Domains:** Deploy gets each domain by its id through the SDK Domains API. It creates a missing domain. It updates an existing domain with an update mask that lists only the fields that differ. A domain that already matches is left alone.
+- **Genie space:** With `--var GENIE_SPACE_ID=<id>`, deploy updates that space. Without it, deploy lists the spaces and updates the one with the same title and parent path. It creates a space only when none matches. Two matching spaces stop the deploy until you pass `GENIE_SPACE_ID`. An update does not move the space to a new parent path.
+- **Pages:** Pages have no SDK API, so deploy sends the plan's REST call. It posts the create call first. When the server answers that the page already exists, deploy sends the same body to the `update_path` in the plan. Any other error stops the deploy.
 
 ### Re-run metadata after every data load
 
@@ -73,6 +94,10 @@ The loader reads `PHARMA_STAGING_VOLUME_PATH` and `FABRIC_WORKSPACE_NAME`. Run t
 - **`--governance direct|abac`:** The flag picks one governance variant. The default is `direct`. Apply only one variant to a workspace, because a direct mask and an ABAC mask on the same column conflict.
 - **`--var KEY=VALUE`:** The flag fills a `{{KEY}}` placeholder. The plan uses `WAREHOUSE_ID`, `PARENT_PATH`, `PAGE_OWNER_ID` and `GENIE_SPACE_ID`.
 - **`--only build|metadata|knowledge`:** The flag runs one phase.
+- **`--section <name>`:** The flag runs one plan section, for example `domains`, `pages` or `genie`.
+- **`--step <index>`:** The flag runs the one step at that index of the plan's `steps` list. The filters combine, so a step outside the chosen governance variant or phase is an error.
+- **`--profile <name>`:** The flag picks the Databricks config profile for a live deploy. The default is `DATABRICKS_CONFIG_PROFILE`.
+- **`--dry-run`:** The flag prints the steps and makes no calls.
 
 ## Snapshot
 
@@ -94,5 +119,5 @@ The layer relies on these features. Confirm each one at G3.
 - **Recursive CTE:** Recursive CTEs need DBR 17.0. Their support inside a SQL function is unverified. `61_functions_bounded.sql` is the fallback.
 - **Metric view agent metadata:** Display names, synonyms and formats need DBR 17.3.
 - **ABAC:** ABAC policies are in Beta.
-- **Pages and Domains:** Both are previews. Their REST shapes are assumptions.
+- **Pages and Domains:** Both are previews. The domain body follows the `Domain` type in databricks-sdk 0.170.0. The Pages REST shape is an assumption.
 - **Genie space fields:** Column configs, join specs, snippets and benchmarks follow the version 2 export. Their shapes are assumptions.

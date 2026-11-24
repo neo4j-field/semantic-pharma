@@ -1808,7 +1808,7 @@
     {
       "body": {
         "description": "Weekly prescription demand (TRx/NRx) by prescriber, pack, plan and channel, with the product master, market definitions and the ratified share mart. Owned by Commercial Analytics. Status: ratified.",
-        "name": "commercial_demand",
+        "domain_id": "commercial_demand",
         "tag_key": "pharma_domain_commercial_demand"
       },
       "kind": "api",
@@ -1822,7 +1822,7 @@
     {
       "body": {
         "description": "Prescribers, account hierarchy, territories and districts, reps and teams, call activity, call plans and IC goals. Owned by Field Operations. Status: ratified.",
-        "name": "field_force",
+        "domain_id": "field_force",
         "tag_key": "pharma_domain_field_force"
       },
       "kind": "api",
@@ -1836,7 +1836,7 @@
     {
       "body": {
         "description": "Claim adjudication (paid, rejected, reversed), reject reasons, switching, abandonment, formulary coverage and the payer spine. Owned by Market Access. Status: ratified.",
-        "name": "market_access",
+        "domain_id": "market_access",
         "tag_key": "pharma_domain_market_access"
       },
       "kind": "api",
@@ -1850,7 +1850,7 @@
     {
       "body": {
         "description": "RESTRICTED patient-level panel. Use only as permitted by data-use agreement DUA-3P-07. Owned by Compliance. Status: restricted.",
-        "name": "patient_insights",
+        "domain_id": "patient_insights",
         "tag_key": "pharma_domain_patient_insights"
       },
       "kind": "api",
@@ -1864,7 +1864,7 @@
     {
       "body": {
         "description": "Governed code sets and crosswalks: reject codes and groups, channels, coverage tiers, market definitions, NDC crosswalk. Owned by Market Access. Status: ratified.",
-        "name": "reference",
+        "domain_id": "reference",
         "tag_key": "pharma_domain_reference"
       },
       "kind": "api",
@@ -1878,7 +1878,7 @@
     {
       "body": {
         "description": "Purchase orders and ship dates, DC inventory and safety stock, wholesaler shipments. Owned by Supply Planning. Status: ratified.",
-        "name": "supply_execution",
+        "domain_id": "supply_execution",
         "tag_key": "pharma_domain_supply_execution"
       },
       "kind": "api",
@@ -1892,7 +1892,7 @@
     {
       "body": {
         "description": "Material master, multi-level bill of materials, suppliers and their qualification, plants, and the material-to-NDC crosswalk. Owned by Supply Planning. Status: ratified.",
-        "name": "supply_network",
+        "domain_id": "supply_network",
         "tag_key": "pharma_domain_supply_network"
       },
       "kind": "api",
