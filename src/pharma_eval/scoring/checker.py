@@ -596,8 +596,8 @@ def _products_named(answer: str, products: Sequence[dict[str, Any]]) -> bool:
     """
     low = normalize(answer)
     for product in products:
-        name = product.get("product")
-        fg = product.get("finished_good")
+        name = str(product.get("product") or "")
+        fg = str(product.get("finished_good") or "")
         if not (
             ndc_mentioned(answer, product["ndc11"])
             or (bool(name) and _named_by_product(low, name))
