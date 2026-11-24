@@ -62,7 +62,8 @@
       "type": "array",
       "items": {"$ref": "#/$defs/ExecutedStatement"}
     },
-    "infra_error": {"type": ["string", "null"]}
+    "infra_error": {"type": ["string", "null"]},
+    "fabric_auth": {"enum": ["azure_cli", "service_principal"], "description": "harness.yaml fabric.auth. In azure_cli mode every Fabric statement ran as the operator's az login. Optional: records without it ran as service_principal."}
   },
   "$defs": {
     "ExecutedStatement": {

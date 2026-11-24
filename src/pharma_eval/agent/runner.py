@@ -254,6 +254,7 @@ class Runner:
             raw_path=f"raw/{stem}.jsonl",
             executed_sql=executed_statements(run, principal),
             infra_error=infra_error,
+            fabric_auth=self.harness.fabric_auth.value,
         )
 
     def _write(

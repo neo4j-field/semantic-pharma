@@ -20,6 +20,10 @@ databricks:
   genie_space_id_env: PHARMA_GENIE_SPACE_ID
 fabric:
   server_env: FABRIC_SQL_ENDPOINT
+  # How Fabric sign-in works: azure_cli or service_principal (the default when unset).
+  # azure_cli signs in every role as the operator's az login and needs no per-role keys.
+  # service_principal signs in each role with its fabric block in principals.yaml.
+  auth: azure_cli
   database: SUPPLY_DEMO
 # Frozen original-level table metadata for describe_table and list_tables.
 # pharma_semantic.shared.contracts writes it.

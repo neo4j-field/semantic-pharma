@@ -12,7 +12,12 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from pharma_eval.agent.config import ConfigError, DatabricksEndpoint, Principal
+from pharma_eval.agent.config import (
+    ConfigError,
+    DatabricksEndpoint,
+    FabricAuth,
+    Principal,
+)
 from pharma_eval.agent.infra import infra_error, is_infra_failure
 from pharma_semantic.shared.tool_contract import Platform, trim_rows
 
@@ -181,20 +186,37 @@ def databricks_backend(endpoint: DatabricksEndpoint) -> DbApiBackend:
     )
 
 
-def fabric_backend(server: str, database: str) -> DbApiBackend:
-    """Fabric Lakehouse SQL analytics endpoint via mssql-python and azure-identity."""
+def fabric_backend(
+    server: str,
+    database: str,
+    auth: FabricAuth = FabricAuth.SERVICE_PRINCIPAL,
+) -> DbApiBackend:
+    """Fabric Lakehouse SQL analytics endpoint via mssql-python and azure-identity.
+
+    In service_principal mode each principal signs in with its role's Entra app
+    registration. In azure_cli mode every principal signs in as the operator's
+    az login. The backend still keeps one connection per principal name.
+    """
     import mssql_python
     from azure.core.exceptions import ClientAuthenticationError
-    from azure.identity import ClientSecretCredential
+    from azure.identity import AzureCliCredential, ClientSecretCredential
+
+    cli_credential = AzureCliCredential() if auth is FabricAuth.AZURE_CLI else None
 
     def connect(principal: Principal, timeout_s: int) -> DbApiConnection:
-        creds = principal.fabric
-        if creds is None:
-            raise ConfigError(f"principal {principal.name} has no Fabric credentials")
-        tenant_id, client_id, client_secret = creds.values()
-        credential = ClientSecretCredential(
-            tenant_id=tenant_id, client_id=client_id, client_secret=client_secret
-        )
+        credential: AzureCliCredential | ClientSecretCredential
+        if cli_credential is not None:
+            credential = cli_credential
+        else:
+            creds = principal.fabric
+            if creds is None:
+                raise ConfigError(
+                    f"principal {principal.name} has no Fabric credentials"
+                )
+            tenant_id, client_id, client_secret = creds.values()
+            credential = ClientSecretCredential(
+                tenant_id=tenant_id, client_id=client_id, client_secret=client_secret
+            )
         conn = mssql_python.connect(
             f"Server={server},1433;Database={database};Encrypt=yes;",
             autocommit=True,
@@ -210,6 +232,30 @@ def fabric_backend(server: str, database: str) -> DbApiBackend:
         connect_errors=(ConfigError, ClientAuthenticationError),
         connection_errors=(mssql_python.InterfaceError, mssql_python.OperationalError),
     )
+
+
+class TokenCredential(Protocol):
+    def get_token(self, *scopes: str) -> Any: ...
+
+
+def probe_azure_cli_token(credential: TokenCredential | None = None) -> None:
+    """Get one Fabric token from the operator's az login, or raise ConfigError.
+
+    The token is dropped at once. The error never holds a token or the CLI output,
+    only the azure-identity error type.
+    """
+    from azure.core.exceptions import ClientAuthenticationError
+    from azure.identity import AzureCliCredential, CredentialUnavailableError
+
+    probe = AzureCliCredential() if credential is None else credential
+    try:
+        probe.get_token(FABRIC_SCOPE)
+    except (CredentialUnavailableError, ClientAuthenticationError) as exc:
+        raise ConfigError(
+            "fabric.auth is azure_cli, but the Azure CLI gave no token for "
+            f"{FABRIC_SCOPE} ({type(exc).__name__}). Run `az login`, then start "
+            "the run again."
+        ) from exc
 
 
 @contextlib.contextmanager

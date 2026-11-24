@@ -110,6 +110,11 @@ class RunRecord:
     raw_path: str
     executed_sql: list[ExecutedStatement] = field(default_factory=list)
     infra_error: str | None = None
+    # harness.yaml fabric.auth: azure_cli or service_principal. In azure_cli mode
+    # every Fabric statement ran as the operator's az login, whatever the
+    # principal in executed_sql says. Records written before the field existed
+    # read as service_principal.
+    fabric_auth: str = "service_principal"
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), sort_keys=True)
