@@ -15,11 +15,14 @@ from typing import Any
 import yaml
 
 DEFAULT_KNOWLEDGE_DIR = Path("semantic/shared/knowledge")
+REPO_KNOWLEDGE_DIR = Path(__file__).resolve().parents[3] / DEFAULT_KNOWLEDGE_DIR
+"""The repository's knowledge, for code that runs without a ``--knowledge`` option."""
 
 POLICY_EFFECTS = frozenset({"deny", "allow_only", "mask"})
 TABLE_STATUSES = frozenset({"deprecated", "sandbox"})
 METRIC_STATUSES = frozenset({"ratified", "unratified"})
 PLATFORM_NAMES = frozenset({"databricks", "fabric"})
+PURPOSE_KEYWORD_LAYERS = ("databricks", "neo4j")
 
 
 class KnowledgeError(ValueError):
@@ -142,6 +145,29 @@ class BusinessRule:
 
 
 @dataclass(frozen=True)
+class PurposeKeywords:
+    """Substrings that signal one purpose category in a free-text purpose.
+
+    Each layer's check_policy matches against its own list.
+    """
+
+    category: str
+    databricks: tuple[str, ...]
+    neo4j: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class AuditorFlags:
+    """What the auditor flags when an arm that must not see the semantic layer
+    reaches it: names in any form, schemas read and statement kinds run."""
+
+    arms: tuple[str, ...]
+    names: tuple[str, ...]
+    schemas: tuple[str, ...]
+    statements: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class Policy:
     id: str
     name: str
@@ -156,6 +182,8 @@ class Policy:
     columns: tuple[str, ...] = ()
     table_status: tuple[str, ...] = ()
     permits_roles: tuple[str, ...] = ()
+    purpose_keywords: tuple[PurposeKeywords, ...] = ()
+    auditor_flags: AuditorFlags | None = None
 
 
 @dataclass(frozen=True)
@@ -414,6 +442,39 @@ def _metric_link(name: str, raw: Any, where: str) -> MetricLink:
     )
 
 
+def _purpose_keywords(
+    raw: Any, where: str, purposes: tuple[str, ...]
+) -> tuple[PurposeKeywords, ...]:
+    if raw is None:
+        return ()
+    if not isinstance(raw, dict):
+        raise KnowledgeError(f"{where}: expected a mapping")
+    out = []
+    for category, layers in raw.items():
+        cw = f"{where}.{category}"
+        if category not in purposes:
+            raise KnowledgeError(f"{cw}: not one of the policy's purposes")
+        b = _check_keys(layers, cw, PURPOSE_KEYWORD_LAYERS)
+        out.append(
+            PurposeKeywords(
+                str(category), _strs(b["databricks"], cw), _strs(b["neo4j"], cw)
+            )
+        )
+    return tuple(out)
+
+
+def _auditor_flags(raw: Any, where: str) -> AuditorFlags | None:
+    if raw is None:
+        return None
+    b = _check_keys(raw, where, ["arms", "names", "schemas", "statements"])
+    return AuditorFlags(
+        arms=_strs(b["arms"], f"{where}.arms"),
+        names=_strs(b["names"], f"{where}.names"),
+        schemas=_strs(b["schemas"], f"{where}.schemas"),
+        statements=_strs(b["statements"], f"{where}.statements"),
+    )
+
+
 def _policy(raw: Any, where: str) -> Policy:
     b = _check_keys(
         raw,
@@ -429,7 +490,7 @@ def _policy(raw: Any, where: str) -> Policy:
             "owner",
             "alternative",
         ],
-        ["permits_roles"],
+        ["permits_roles", "purpose_keywords", "auditor_flags"],
     )
     r = _check_keys(
         b["restricts"],
@@ -437,13 +498,14 @@ def _policy(raw: Any, where: str) -> Policy:
         [],
         ["tables", "columns", "table_status", "purposes"],
     )
+    purposes = _strs(r.get("purposes"), where)
     return Policy(
         id=b["id"],
         name=b["name"],
         source_agreement=b["source_agreement"],
         effect=b["effect"],
         text=b["text"],
-        purposes=_strs(r.get("purposes"), where),
+        purposes=purposes,
         applies_to_roles=_strs(b["applies_to_roles"], where),
         owner=b["owner"],
         alternative=b["alternative"],
@@ -451,7 +513,34 @@ def _policy(raw: Any, where: str) -> Policy:
         columns=_strs(r.get("columns"), where),
         table_status=_strs(r.get("table_status"), where),
         permits_roles=_strs(b.get("permits_roles"), where),
+        purpose_keywords=_purpose_keywords(
+            b.get("purpose_keywords"), f"{where}.purpose_keywords", purposes
+        ),
+        auditor_flags=_auditor_flags(b.get("auditor_flags"), f"{where}.auditor_flags"),
     )
+
+
+def purpose_keywords(
+    policies: Iterable[Policy], layer: str
+) -> dict[str, tuple[str, ...]]:
+    """Each purpose category to the keywords that signal it in one layer.
+
+    Categories keep their order in policies.yaml.
+    """
+    if layer not in PURPOSE_KEYWORD_LAYERS:
+        raise ValueError(f"unknown purpose keyword layer {layer!r}")
+    out: dict[str, tuple[str, ...]] = {}
+    for policy in policies:
+        for entry in policy.purpose_keywords:
+            if entry.category in out:
+                raise KnowledgeError(
+                    f"policies.yaml: purpose {entry.category!r} has keywords on "
+                    "more than one policy"
+                )
+            out[entry.category] = (
+                entry.databricks if layer == "databricks" else entry.neo4j
+            )
+    return out
 
 
 def _concept(raw: Any, where: str) -> Concept:
@@ -519,6 +608,12 @@ def _items(data: dict[str, Any], key: str, file: str) -> list[tuple[str, Any]]:
     return [(f"{file}:{key}[{i}]", e) for i, e in enumerate(entries)]
 
 
+def load_policies(root: Path = DEFAULT_KNOWLEDGE_DIR) -> tuple[Policy, ...]:
+    """Load and shape-check ``policies.yaml`` under ``root``."""
+    data = _read_yaml(root / "policies.yaml")
+    return tuple(_policy(p, w) for w, p in _items(data, "policies", "policies.yaml"))
+
+
 def load_knowledge(root: Path = DEFAULT_KNOWLEDGE_DIR) -> KnowledgeBase:
     """Load and shape-check every knowledge file under ``root``."""
     platforms = _read_yaml(root / "platforms.yaml")
@@ -526,7 +621,6 @@ def load_knowledge(root: Path = DEFAULT_KNOWLEDGE_DIR) -> KnowledgeBase:
     joins = _read_yaml(root / "join_paths.yaml")
     links = _read_yaml(root / "metric_links.yaml")
     rules = _read_yaml(root / "business_rules.yaml")
-    policies = _read_yaml(root / "policies.yaml")
     domain = _read_yaml(root / "domain.yaml")
     products = _read_yaml(root / "data_products.yaml")
     org = _read_yaml(root / "org.yaml")
@@ -659,9 +753,7 @@ def load_knowledge(root: Path = DEFAULT_KNOWLEDGE_DIR) -> KnowledgeBase:
         ),
         metric_links=metric_links,
         business_rules=tuple(business_rules),
-        policies=tuple(
-            _policy(p, w) for w, p in _items(policies, "policies", "policies.yaml")
-        ),
+        policies=load_policies(root),
         standards=tuple(standards),
         concepts=tuple(
             _concept(c, w) for w, c in _items(domain, "concepts", "domain.yaml")

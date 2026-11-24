@@ -2,7 +2,6 @@
   "as_of": "2026-09-30",
   "authored_in_code": [
     "Metric view display names, synonyms, formats and SQL sources.",
-    "Purpose keywords in pharma_semantic.ref.purpose_keywords.",
     "Genie example SQL for the dev questions, snippets and benchmarks.",
     "Genie column configs chosen by column name pattern."
   ],
@@ -29,7 +28,7 @@
       "metric_views": 10,
       "sql_snippets": 6,
       "tables": 30,
-      "text_instruction_chars": 7949
+      "text_instruction_chars": 8408
     },
     "dev_examples": [
       "DEV01",
@@ -172,5 +171,5 @@
       "reason": "Fallback only. It replaces the recursive functions if needed."
     }
   ],
-  "snapshot": "sha256:d1708948cd445395c2a7de814f5e97f10d0f7e49c1518fd9ed19f94cf4f3b351"
+  "snapshot": "sha256:9efa127cdf964972ad2b1fef7747ee8a958f621733a81b78be44b69e5f328833"
 }
