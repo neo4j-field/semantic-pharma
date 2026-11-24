@@ -37,6 +37,7 @@ from pharma_infra.core.names import (
 from pharma_infra.databricks import catalogs, federation, principals, warehouse
 from pharma_infra.databricks.smoke import smoke_space_ids
 from pharma_infra.fabric import capacity, workspace
+from pharma_infra.fabric import principals as fabric_principals
 from pharma_infra.fabric.smoke import SMOKE_FABRIC_DIR, SMOKE_TABLE
 from pharma_infra.fabric.workspace import DEFAULT_LAKEHOUSE, fab_exists, lakehouse_path
 from pharma_infra.neo4j import aura
@@ -69,7 +70,8 @@ Cost: none. The warehouse is not needed. Fabric calls need the capacity active.
 ALL_EPILOG = """\
 Deletes every resource the infra commands create, in reverse dependency order:
   smoke objects, the Aura instance, the OneLake federation objects and access
-  connector, the role principals and groups, the UC catalogs, the SQL warehouse,
+  connector, the Databricks role principals and groups, the Fabric role
+  principals (Entra apps) and their group, the UC catalogs, the SQL warehouse,
   the Fabric workspace and the Fabric capacity.
 Each step runs the owning command's delete. A failed step is reported and the
 rest still run. Data in the catalogs, the Lakehouse and Aura is lost.
@@ -202,6 +204,7 @@ def _steps(ctx: Context) -> list[tuple[str, Callable[[], object]]]:
     steps += [
         ("OneLake federation", lambda: federation.run(ctx, "delete")),
         ("Role principals and groups", lambda: principals.run(ctx, "delete")),
+        ("Fabric role principals", lambda: fabric_principals.run(ctx, "delete")),
         ("UC catalogs", lambda: catalogs.run(ctx, "delete")),
         ("SQL warehouse", lambda: warehouse.run(ctx, "delete")),
         ("Fabric workspace and Lakehouse", lambda: workspace.run(ctx, "delete")),

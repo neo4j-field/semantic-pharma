@@ -33,6 +33,7 @@ from pharma_infra.fabric.workspace import DEFAULT_LAKEHOUSE, fab_exists, workspa
 DEFAULT_CONNECTOR = "pharma-onelake-connector"
 DEFAULT_CREDENTIAL = "onelake_supply_cred"
 DEFAULT_CONNECTION = "onelake_supply_demo"
+AZ_NOT_FOUND = 3
 SQL_DIR = INFRA_DIR / "databricks" / "sql"
 CONNECTION_SQL = SQL_DIR / "federation_connection.sql"
 CATALOG_SQL = SQL_DIR / "federation_catalog.sql"
@@ -50,7 +51,8 @@ actions:
           Skips each object that exists. Setting the role again is harmless,
           so create is safe to re-run.
   show    Print the connector, the workspace roles, the storage credential, the
-          connection and the foreign catalog.
+          connection and the foreign catalog, and whether each is present or
+          missing. Exits 1 when any is missing.
   delete  Delete the foreign catalog, the connection, the storage credential, the
           connector's workspace role and the access connector.
 
@@ -211,35 +213,73 @@ def _print_json(info: Any) -> None:
         print(json.dumps(info.as_dict(), indent=2))
 
 
+def _get(ctx: Context, label: str, get: Callable[[], Any]) -> Any:
+    """A UC object's info, or None when it does not exist. A dry run returns None."""
+
+    def call() -> Any:
+        try:
+            return get()
+        except NotFound:
+            return None
+
+    return ctx.read(label, call, None)
+
+
+def _report(ctx: Context, what: str, present: bool, missing: list[str]) -> None:
+    """Print whether ``what`` exists. A dry run checks nothing, so reports nothing."""
+    if ctx.dry_run:
+        return
+    print(f"{what}: {'present' if present else 'missing'}")
+    if not present:
+        missing.append(what)
+
+
 def _show(ctx: Context, ws: str) -> None:
+    """Report every object as present or missing, then fail when any is missing."""
+    connector = ctx.get("AZURE_ACCESS_CONNECTOR_NAME")
     credential = ctx.get("DATABRICKS_ONELAKE_CREDENTIAL")
     connection = ctx.get("DATABRICKS_ONELAKE_CONNECTION")
-    ctx.run(
+    missing: list[str] = []
+    shown = ctx.execute(
         [*_connector_show(ctx), "--query",
          "{id:id, principalId:identity.principalId, location:location}", "-o", "json"]
     )  # fmt: skip
+    # az exits 3 when the resource does not exist. Any other failure, such as an
+    # expired login or no read rights, is an error, not a missing connector.
+    if shown.returncode not in (0, AZ_NOT_FOUND):
+        raise InfraError(
+            f"az databricks access-connector show failed with exit code "
+            f"{shown.returncode}: {shown.stderr.strip()}"
+        )
+    print(shown.stdout, end="")
+    _report(ctx, f"access connector {connector}", shown.returncode == 0, missing)
     ctx.run(["fab", "acl", "ls", ws], check=False)
-    _print_json(
-        ctx.read(
+    objects: list[tuple[str, str, Callable[[], Any]]] = [
+        (
+            f"storage credential {credential}",
             f"workspace storage-credentials get {credential}",
             lambda: ctx.workspace().storage_credentials.get(credential),
-            None,
-        )
-    )
-    _print_json(
-        ctx.read(
+        ),
+        (
+            f"connection {connection}",
             f"workspace connections get {connection}",
             lambda: ctx.workspace().connections.get(connection),
-            None,
-        )
-    )
-    _print_json(
-        ctx.read(
+        ),
+        (
+            f"foreign catalog {SUPPLY_FOREIGN_CATALOG}",
             f"workspace catalogs get {SUPPLY_FOREIGN_CATALOG}",
             lambda: ctx.workspace().catalogs.get(SUPPLY_FOREIGN_CATALOG),
-            None,
+        ),
+    ]
+    for what, label, get in objects:
+        info = _get(ctx, label, get)
+        _print_json(info)
+        _report(ctx, what, info is not None, missing)
+    if missing:
+        raise InfraError(
+            f"Missing: {', '.join(missing)}. "
+            "Run pharma-infra databricks federation create."
         )
-    )
 
 
 def _delete(ctx: Context, ws: str) -> None:

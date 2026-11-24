@@ -3,12 +3,16 @@
 ``create`` makes pharma_demo and pharma_semantic with their C1 schemas, the
 staging schema and the managed staging volume, and writes
 PHARMA_STAGING_VOLUME_PATH to the root ``.env``. Every step skips what exists.
+``show`` reports each of those objects as present or missing. ``delete`` drops
+both catalogs and empties PHARMA_STAGING_VOLUME_PATH when it holds the staging
+volume path.
 """
 
 from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from typing import Any
 
 from pharma_infra.core.cli import CommandGroup
 from pharma_infra.core.context import Context, InfraError
@@ -20,6 +24,7 @@ from pharma_infra.core.names import (
     STAGING_SCHEMA,
     STAGING_VOLUME,
 )
+from pharma_infra.databricks.warehouse import empty_setting
 
 DEMO_COMMENT = "semantic-pharma demo data (C1)"
 SEMANTIC_COMMENT = "semantic-pharma Databricks semantic layer"
@@ -35,8 +40,10 @@ actions:
           C1 schemas, the schema {PHARMA_DEMO_CATALOG}.{STAGING_SCHEMA} and the managed
           volume {PHARMA_DEMO_CATALOG}.{STAGING_SCHEMA}.{STAGING_VOLUME}. Skips what
           exists. Writes PHARMA_STAGING_VOLUME_PATH to .env.
-  show    Print both catalogs as JSON.
-  delete  Drop both catalogs with every schema, table and volume in them.
+  show    Print both catalogs as JSON and report every catalog, schema and the
+          volume as present or missing. Exits 1 when any is missing.
+  delete  Drop both catalogs with every schema, table and volume in them. Empties
+          PHARMA_STAGING_VOLUME_PATH in .env when it holds {STAGING_VOLUME_PATH}.
 
 Needs: DATABRICKS_CONFIG_PROFILE (or DATABRICKS_HOST with auth) for a workspace admin
        DATABRICKS_CATALOG_STORAGE_ROOT (optional, only if the metastore has no
@@ -125,18 +132,62 @@ def _create(ctx: Context) -> None:
     ctx.save_env({"PHARMA_STAGING_VOLUME_PATH": STAGING_VOLUME_PATH}, ENV_NOTE)
 
 
-def _show_catalog(ctx: Context, name: str) -> None:
-    info = ctx.read(
-        f"get catalog {name}",
-        lambda: ctx.workspace().catalogs.get(name).as_dict(),
-        {"name": name},
+def _report(ctx: Context, kind: str, full_name: str, found: bool) -> None:
+    """Log whether an object exists. A dry run checks nothing, so it reports none."""
+    if not ctx.dry_run:
+        ctx.log(f"{kind} {full_name}: {'present' if found else 'missing'}")
+
+
+def _show_catalog(ctx: Context, name: str) -> bool:
+    from databricks.sdk.errors import NotFound
+
+    def get() -> dict[str, Any] | None:
+        try:
+            return ctx.workspace().catalogs.get(name).as_dict()
+        except NotFound:
+            return None
+
+    placeholder: dict[str, Any] | None = {"name": name}
+    info = ctx.read(f"get catalog {name}", get, placeholder)
+    _report(ctx, "Catalog", name, info is not None)
+    if info is not None:
+        print(json.dumps(info, indent=2))
+    return info is not None
+
+
+def _show_schema(ctx: Context, catalog: str, schema: str) -> bool:
+    full_name = f"{catalog}.{schema}"
+    found = exists(
+        ctx, f"get schema {full_name}", lambda: ctx.workspace().schemas.get(full_name)
     )
-    print(json.dumps(info, indent=2))
+    _report(ctx, "Schema", full_name, found)
+    return found
 
 
 def _show(ctx: Context) -> None:
-    for name in (PHARMA_DEMO_CATALOG, PHARMA_SEMANTIC_CATALOG):
-        _show_catalog(ctx, name)
+    missing: list[str] = []
+    if not _show_catalog(ctx, PHARMA_DEMO_CATALOG):
+        missing.append(PHARMA_DEMO_CATALOG)
+    for schema in (*PHARMA_DEMO_SCHEMAS, STAGING_SCHEMA):
+        if not _show_schema(ctx, PHARMA_DEMO_CATALOG, schema):
+            missing.append(f"{PHARMA_DEMO_CATALOG}.{schema}")
+    if not _show_catalog(ctx, PHARMA_SEMANTIC_CATALOG):
+        missing.append(PHARMA_SEMANTIC_CATALOG)
+    for schema in PHARMA_SEMANTIC_SCHEMAS:
+        if not _show_schema(ctx, PHARMA_SEMANTIC_CATALOG, schema):
+            missing.append(f"{PHARMA_SEMANTIC_CATALOG}.{schema}")
+    volume = f"{PHARMA_DEMO_CATALOG}.{STAGING_SCHEMA}.{STAGING_VOLUME}"
+    found = exists(
+        ctx, f"get volume {volume}", lambda: ctx.workspace().volumes.read(volume)
+    )
+    _report(ctx, "Volume", volume, found)
+    if not found:
+        missing.append(volume)
+    if missing and not ctx.dry_run:
+        raise InfraError(
+            f"Missing: {', '.join(missing)}. "
+            "Run pharma-infra databricks catalogs create."
+        )
 
 
 def _delete_catalog(ctx: Context, name: str) -> None:
@@ -156,6 +207,9 @@ def _delete(ctx: Context) -> None:
     )
     for name in (PHARMA_SEMANTIC_CATALOG, PHARMA_DEMO_CATALOG):
         _delete_catalog(ctx, name)
+    empty_setting(
+        ctx, "PHARMA_STAGING_VOLUME_PATH", STAGING_VOLUME_PATH, "volume path", ENV_NOTE
+    )
 
 
 def run(ctx: Context, action: str) -> int:

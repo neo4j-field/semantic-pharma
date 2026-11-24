@@ -124,6 +124,8 @@ credentials.json
 databrickscfg
 .databrickscfg
 fabric_principals.env
+# Raw neo4j-cli aura instance create output, kept when .env cannot take it
+.aura-create-*.json
 
 # =============================================================================
 # VS Code

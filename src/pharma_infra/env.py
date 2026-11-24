@@ -8,14 +8,17 @@ It prints names only and never overwrites a value that is already set, unless
 
 ``check`` reports problems with ``.env`` by name: a missing file, loose file
 permissions, a file git would commit, names the shell overrides, names in
-``.env.sample`` that ``.env`` lacks, and old files that still exist.
+``.env.sample`` that ``.env`` lacks, old files that still exist, and role
+Databricks secrets that expire soon, expire today or have expired.
 """
 
 from __future__ import annotations
 
 import argparse
 import configparser
+import re
 import stat
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from pharma_infra.core.cli import CommandGroup, add_group
@@ -30,6 +33,8 @@ AURA_ENV = "aura.env"
 AURA_KEYS = ("AURA_INSTANCE_ID", "NEO4J_URI", "NEO4J_USERNAME", "NEO4J_PASSWORD")
 LEGACY_FILES = (DATABRICKS_CFG, FABRIC_ENV, AURA_ENV)
 NOTE = "Copied by pharma-infra env migrate"
+EXPIRY_WARN_DAYS = 14
+ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 MIGRATE_EPILOG = """\
 Reads the old credential files from --from (default $PHARMA_SECRETS_DIR, then
@@ -50,6 +55,13 @@ CHECK_EPILOG = """\
 Exits 1 when .env is missing, readable by other users, or not ignored by git.
 Lists by name, without failing: names the shell overrides, names in .env.sample
 that .env lacks, and old credential files that still exist.
+
+For each role whose PHARMA_DBX_<ROLE>_CLIENT_SECRET is set, reads
+PHARMA_DBX_<ROLE>_SECRET_EXPIRES (YYYY-MM-DD in UTC, or "never"). Warns when
+the secret expires in 1 to 14 days. Exits 1 when it expires today, has
+expired, or the date is malformed.
+An empty date is listed, without failing. Run pharma-infra databricks
+principals create to fill it.
 """
 
 
@@ -139,8 +151,12 @@ def migrate(ctx: Context, source: Path | None, overwrite: bool) -> int:
     return 0
 
 
-def check(ctx: Context) -> int:
-    """Report .env problems by name. Exits 1 on a missing, loose or tracked file."""
+def check(ctx: Context, today: date | None = None) -> int:
+    """Report .env problems by name.
+
+    Exits 1 on a missing, loose or tracked file, or an expired or malformed role
+    secret expiry. ``today`` is the UTC date, for tests.
+    """
     path = ctx.env_file
     failures = 0
     if not path.is_file():
@@ -178,7 +194,64 @@ def check(ctx: Context) -> int:
             f"Old credential files remain in {folder}: {', '.join(left)}. "
             "Run pharma-infra env migrate, then delete them.",
         )
+    failures += _check_expiry(ctx, names, today or datetime.now(UTC).date())
     return 0 if failures == 0 else 1
+
+
+def _iso_date(raw: str) -> date | None:
+    """``raw`` as a date when it is exactly YYYY-MM-DD, else None."""
+    if not ISO_DATE.fullmatch(raw):
+        return None
+    try:
+        return date.fromisoformat(raw)
+    except ValueError:  # Shaped like a date but not one, such as 2027-02-30.
+        return None
+
+
+def _days(count: int) -> str:
+    return f"{count} day" if count == 1 else f"{count} days"
+
+
+def _check_expiry(ctx: Context, values: dict[str, str], today: date) -> int:
+    """Report each set role secret's expiry by name. Returns the failure count."""
+    failures = 0
+    for role in role_names():
+        if not values.get(role.dbx_client_secret_key):
+            continue
+        key = role.dbx_secret_expires_key
+        raw = values.get(key, "")
+        if not raw:
+            ctx.result(
+                "INFO",
+                f"{key} is empty. Run pharma-infra databricks principals create "
+                "to fill it.",
+            )
+            continue
+        if raw == "never":
+            ctx.result("INFO", f"{key}: the secret never expires.")
+            continue
+        expires = _iso_date(raw)
+        if expires is None:
+            ctx.result("FAIL", f"{key} is not a date in YYYY-MM-DD form or never.")
+            failures += 1
+            continue
+        days = (expires - today).days
+        renew = (
+            f"Empty {role.dbx_client_secret_key} in .env and run pharma-infra "
+            "databricks principals create for a new secret."
+        )
+        if days < 0:
+            ctx.result("FAIL", f"{key}: the secret expired {_days(-days)} ago. {renew}")
+            failures += 1
+        elif days == 0:
+            # The UTC expiry time may already have passed today.
+            ctx.result("FAIL", f"{key}: the secret expires today. {renew}")
+            failures += 1
+        elif days <= EXPIRY_WARN_DAYS:
+            ctx.result("WARN", f"{key}: the secret expires in {_days(days)}. {renew}")
+        else:
+            ctx.result("PASS", f"{key}: the secret expires in {_days(days)}")
+    return failures
 
 
 def register(

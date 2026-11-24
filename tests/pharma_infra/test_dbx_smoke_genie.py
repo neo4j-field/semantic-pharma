@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import timedelta
 from types import SimpleNamespace
@@ -19,7 +20,7 @@ from databricks.sdk.service.dashboards import (
     MessageStatus,
     TextAttachment,
 )
-from databricks.sdk.service.iam import PermissionLevel
+from databricks.sdk.service.iam import Group, PermissionLevel
 from databricks.sdk.service.sql import StatementState
 
 from pharma_infra import cli
@@ -60,14 +61,22 @@ class FakeStatements:
 
 @dataclass
 class FakeGenie:
-    """The admin's Genie API, or the role's when ``answer`` is set."""
+    """The admin's Genie API, or the role's when ``answer`` is set.
+
+    ``pages`` maps a page token to its page. Without it, one page holds ``spaces``.
+    """
 
     spaces: list[GenieSpace] = field(default_factory=list)
+    pages: dict[str | None, GenieListSpacesResponse] = field(default_factory=dict)
     answer: GenieMessage | Exception | None = None
     created: list[dict[str, Any]] = field(default_factory=list)
     asked: list[tuple[str, str, timedelta]] = field(default_factory=list)
+    tokens: list[str | None] = field(default_factory=list)
 
-    def list_spaces(self) -> GenieListSpacesResponse:
+    def list_spaces(self, *, page_token: str | None = None) -> GenieListSpacesResponse:
+        self.tokens.append(page_token)
+        if self.pages:
+            return self.pages[page_token]
         return GenieListSpacesResponse(spaces=self.spaces)
 
     def create_space(
@@ -101,10 +110,25 @@ class FakePermissions:
 
 
 @dataclass
+class FakeGroups:
+    """The workspace SCIM groups. Every role group is there unless ``missing``."""
+
+    missing: set[str] = field(default_factory=set)
+    filters: list[tuple[str, str]] = field(default_factory=list)
+
+    def list(self, *, filter: str, attributes: str) -> Iterator[Group]:
+        self.filters.append((filter, attributes))
+        name = filter.removeprefix('displayName eq "').removesuffix('"')
+        if name not in self.missing:
+            yield Group(id="g-1", display_name=name)
+
+
+@dataclass
 class Workspace:
     genie: FakeGenie = field(default_factory=FakeGenie)
     statement_execution: FakeStatements = field(default_factory=FakeStatements)
     permissions: FakePermissions = field(default_factory=FakePermissions)
+    groups: FakeGroups = field(default_factory=FakeGroups)
     config: Any = field(
         default_factory=lambda: SimpleNamespace(host="https://admin-host")
     )
@@ -211,6 +235,26 @@ def test_smoke_genie_reuses_the_space_and_the_role(make_ctx, capsys) -> None:  #
     assert role.calls[0][1:] == ("app-fs", "fs-secret")
 
 
+def test_smoke_genie_finds_the_space_on_a_later_page(make_ctx, capsys) -> None:  # type: ignore[no-untyped-def]
+    pages = {
+        None: GenieListSpacesResponse(
+            spaces=[GenieSpace(space_id="other", title="another space")],
+            next_page_token="p2",
+        ),
+        "p2": GenieListSpacesResponse(
+            spaces=[GenieSpace(space_id="old-space", title="semantic-pharma P1 smoke")]
+        ),
+    }
+    ws = Workspace(genie=FakeGenie(pages=pages))
+    role = _role(_message(BOTH_TABLES))
+    assert smoke.smoke_genie(make_ctx(GENIE_ENV, workspace=ws), role) == 0
+    captured = capsys.readouterr()
+    assert ws.genie.tokens == [None, "p2"]
+    assert "+ genie list-spaces --page-token p2" in captured.err
+    assert ws.genie.created == []
+    assert ws.permissions.updates[0][1] == "old-space"
+
+
 def test_smoke_genie_signs_in_on_the_admin_host(make_ctx) -> None:  # type: ignore[no-untyped-def]
     env = {**GENIE_ENV, "DATABRICKS_HOST": "", "GENIE_PARENT_PATH": "/Shared/smoke"}
     ws = Workspace()
@@ -238,18 +282,68 @@ def test_smoke_genie_reports_a_failed_conversation(make_ctx, capsys) -> None:  #
     assert '"status": "ERROR"' in captured.out
 
 
-def test_smoke_genie_needs_the_role_credentials(make_ctx) -> None:  # type: ignore[no-untyped-def]
+def _assert_nothing_created(ws: Workspace) -> None:
+    assert ws.statement_execution.statements == []
+    assert ws.genie.tokens == []
+    assert ws.genie.created == []
+    assert ws.permissions.updates == []
+
+
+def test_smoke_genie_needs_the_role_credentials_first(make_ctx) -> None:  # type: ignore[no-untyped-def]
     env = {**GENIE_ENV, "PHARMA_DBX_SUPPLY_PLANNER_CLIENT_SECRET": ""}
+    ws = Workspace()
     role = _role(_message(BOTH_TABLES))
-    with pytest.raises(InfraConfigError, match="PHARMA_DBX_SUPPLY_PLANNER_CLIENT_ID"):
-        smoke.smoke_genie(make_ctx(env, workspace=Workspace()), role)
+    with pytest.raises(InfraConfigError) as caught:
+        smoke.smoke_genie(make_ctx(env, workspace=ws), role)
+    assert "Set PHARMA_DBX_SUPPLY_PLANNER_CLIENT_SECRET in" in str(caught.value)
+    assert "CLIENT_ID" not in str(caught.value)
     assert role.calls == []
+    _assert_nothing_created(ws)
+
+
+def test_smoke_genie_names_both_missing_credentials(make_ctx) -> None:  # type: ignore[no-untyped-def]
+    env = {
+        **GENIE_ENV,
+        "GENIE_SMOKE_ROLE": "FIELD_SALES",
+        "PHARMA_DBX_FIELD_SALES_CLIENT_ID": "",
+        "PHARMA_DBX_FIELD_SALES_CLIENT_SECRET": "",
+    }
+    ws = Workspace()
+    both = "PHARMA_DBX_FIELD_SALES_CLIENT_ID and PHARMA_DBX_FIELD_SALES_CLIENT_SECRET"
+    with pytest.raises(InfraConfigError, match=both):
+        smoke.smoke_genie(make_ctx(env, workspace=ws), _role(_message("")))
+    _assert_nothing_created(ws)
+
+
+def test_smoke_genie_needs_the_role_group_first(make_ctx) -> None:  # type: ignore[no-untyped-def]
+    ws = Workspace(groups=FakeGroups(missing={"SUPPLY_PLANNER"}))
+    role = _role(_message(BOTH_TABLES))
+    with pytest.raises(InfraConfigError) as caught:
+        smoke.smoke_genie(make_ctx(GENIE_ENV, workspace=ws), role)
+    assert str(caught.value) == (
+        "Group SUPPLY_PLANNER is not in the workspace. "
+        "Run pharma-infra databricks principals create."
+    )
+    assert role.calls == []
+    _assert_nothing_created(ws)
+
+
+def test_smoke_genie_checks_the_role_group(make_ctx, capsys) -> None:  # type: ignore[no-untyped-def]
+    ws = Workspace()
+    role = _role(_message(BOTH_TABLES))
+    assert smoke.smoke_genie(make_ctx(GENIE_ENV, workspace=ws), role) == 0
+    assert ws.groups.filters == [('displayName eq "SUPPLY_PLANNER"', "id")]
+    assert "+ groups list --filter 'displayName eq \"SUPPLY_PLANNER\"'" in (
+        capsys.readouterr().err
+    )
 
 
 def test_smoke_genie_rejects_an_unknown_role(make_ctx) -> None:  # type: ignore[no-untyped-def]
     env = {**GENIE_ENV, "GENIE_SMOKE_ROLE": "NOBODY"}
+    ws = Workspace()
     with pytest.raises(InfraConfigError, match="NOBODY is not a role"):
-        smoke.smoke_genie(make_ctx(env, workspace=Workspace()), _role(_message("")))
+        smoke.smoke_genie(make_ctx(env, workspace=ws), _role(_message("")))
+    _assert_nothing_created(ws)
 
 
 def test_smoke_genie_dry_run_calls_nothing(make_ctx, capsys) -> None:  # type: ignore[no-untyped-def]

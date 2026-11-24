@@ -217,6 +217,63 @@ def test_show_prints_each_object(make_ctx, azure, workspace, capsys) -> None:  #
     assert '"kind": "catalog"' in out
 
 
+def test_show_reports_each_object_present(make_ctx, azure, workspace, capsys) -> None:  # type: ignore[no-untyped-def]
+    workspace.storage_credentials.names.add("onelake_supply_cred")
+    workspace.connections.names.add("onelake_supply_demo")
+    workspace.catalogs.names.add("supply_demo")
+    assert federation.run(make_ctx(ENV, workspace=workspace), "show") == 0
+    out = capsys.readouterr().out
+    assert "access connector pharma-onelake-connector: present" in out
+    assert "storage credential onelake_supply_cred: present" in out
+    assert "connection onelake_supply_demo: present" in out
+    assert "foreign catalog supply_demo: present" in out
+
+
+def test_show_reports_every_missing_object_then_fails(
+    make_ctx, shell, workspace, capsys
+) -> None:  # type: ignore[no-untyped-def]
+    """A missing connector does not hide the state of the UC objects."""
+    shell.responses[("az", "databricks", "access-connector", "show")] = Completed(3)
+    workspace.connections.names.add("onelake_supply_demo")
+    with pytest.raises(InfraError) as caught:
+        federation.run(make_ctx(ENV, workspace=workspace), "show")
+    assert str(caught.value) == (
+        "Missing: access connector pharma-onelake-connector, storage credential "
+        "onelake_supply_cred, foreign catalog supply_demo. "
+        "Run pharma-infra databricks federation create."
+    )
+    out = capsys.readouterr().out
+    assert "access connector pharma-onelake-connector: missing" in out
+    assert "storage credential onelake_supply_cred: missing" in out
+    assert "connection onelake_supply_demo: present" in out
+    assert '"kind": "connection"' in out
+    assert "foreign catalog supply_demo: missing" in out
+
+
+def test_show_fails_when_az_fails_for_another_reason(
+    make_ctx, shell, workspace, capsys
+) -> None:  # type: ignore[no-untyped-def]
+    """Only exit 3 means the connector is missing. An expired login is an error."""
+    shell.responses[("az", "databricks", "access-connector", "show")] = Completed(
+        1, "", "ERROR: AADSTS700082: The refresh token has expired.\n"
+    )
+    with pytest.raises(InfraError) as caught:
+        federation.run(make_ctx(ENV, workspace=workspace), "show")
+    assert str(caught.value) == (
+        "az databricks access-connector show failed with exit code 1: "
+        "ERROR: AADSTS700082: The refresh token has expired."
+    )
+    assert "missing" not in capsys.readouterr().out
+
+
+def test_show_does_not_treat_a_refused_check_as_missing(
+    make_ctx, azure, workspace
+) -> None:  # type: ignore[no-untyped-def]
+    workspace.catalogs.error = PermissionDenied("no access")
+    with pytest.raises(PermissionDenied):
+        federation.run(make_ctx(ENV, workspace=workspace), "show")
+
+
 def test_delete_removes_everything_in_order(make_ctx, azure, workspace) -> None:  # type: ignore[no-untyped-def]
     workspace.storage_credentials.names.add("onelake_supply_cred")
     workspace.connections.names.add("onelake_supply_demo")

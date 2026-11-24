@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -103,6 +104,91 @@ def test_check_fails_a_loose_or_tracked_file(make_ctx, shell, tmp_path) -> None:
 
 def test_check_fails_a_missing_file(make_ctx) -> None:  # type: ignore[no-untyped-def]
     assert env.check(make_ctx()) == 1
+
+
+TODAY = date(2027, 2, 8)
+EXPIRES = "PHARMA_DBX_FIELD_SALES_SECRET_EXPIRES"
+
+
+def _check_expiry(make_ctx, shell, tmp_path, expires: str) -> int:  # type: ignore[no-untyped-def]
+    """Run check over a private, ignored .env with FIELD_SALES's secret set."""
+    (tmp_path / ".env").write_text(
+        f"PHARMA_DBX_FIELD_SALES_CLIENT_SECRET=fs-secret\n{EXPIRES}={expires}\n"
+    )
+    (tmp_path / ".env").chmod(0o600)
+    shell.responses[("git",)] = Completed(0)
+    ctx = make_ctx({"PHARMA_SECRETS_DIR": str(tmp_path / "none")})
+    return env.check(ctx, today=TODAY)
+
+
+def test_check_passes_a_secret_far_from_expiry(
+    make_ctx, shell, tmp_path, capsys
+) -> None:  # type: ignore[no-untyped-def]
+    assert _check_expiry(make_ctx, shell, tmp_path, "2027-02-23") == 0
+    out = capsys.readouterr().out
+    assert f"RESULT PASS: {EXPIRES}: the secret expires in 15 days" in out
+    assert "fs-secret" not in out
+
+
+@pytest.mark.parametrize(
+    ("expires", "left"), [("2027-02-22", "14 days"), ("2027-02-09", "1 day")]
+)
+def test_check_warns_near_expiry(
+    make_ctx, shell, tmp_path, capsys, expires, left
+) -> None:  # type: ignore[no-untyped-def]
+    assert _check_expiry(make_ctx, shell, tmp_path, expires) == 0
+    out = capsys.readouterr().out
+    assert f"RESULT WARN: {EXPIRES}: the secret expires in {left}. Empty " in out
+    assert "fs-secret" not in out
+
+
+def test_check_fails_an_expired_secret(make_ctx, shell, tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
+    assert _check_expiry(make_ctx, shell, tmp_path, "2027-02-05") == 1
+    out = capsys.readouterr().out
+    assert f"RESULT FAIL: {EXPIRES}: the secret expired 3 days ago. Empty " in out
+
+
+@pytest.mark.parametrize("expires", ["2027-02-30", "2027-2-22", "20270222", "soon"])
+def test_check_fails_a_malformed_expiry(
+    make_ctx, shell, tmp_path, capsys, expires
+) -> None:  # type: ignore[no-untyped-def]
+    assert _check_expiry(make_ctx, shell, tmp_path, expires) == 1
+    out = capsys.readouterr().out
+    assert f"RESULT FAIL: {EXPIRES} is not a date in YYYY-MM-DD form or never." in out
+    assert expires not in out
+
+
+def test_check_fails_a_secret_that_expires_today(
+    make_ctx, shell, tmp_path, capsys
+) -> None:  # type: ignore[no-untyped-def]
+    assert _check_expiry(make_ctx, shell, tmp_path, TODAY.isoformat()) == 1
+    out = capsys.readouterr().out
+    assert f"RESULT FAIL: {EXPIRES}: the secret expires today. Empty " in out
+
+
+def test_check_lists_an_empty_expiry(make_ctx, shell, tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
+    assert _check_expiry(make_ctx, shell, tmp_path, "") == 0
+    out = capsys.readouterr().out
+    assert (
+        f"RESULT INFO: {EXPIRES} is empty. Run pharma-infra databricks principals "
+        "create to fill it." in out
+    )
+
+
+def test_check_lists_a_secret_that_never_expires(
+    make_ctx, shell, tmp_path, capsys
+) -> None:  # type: ignore[no-untyped-def]
+    assert _check_expiry(make_ctx, shell, tmp_path, "never") == 0
+    out = capsys.readouterr().out
+    assert f"RESULT INFO: {EXPIRES}: the secret never expires." in out
+
+
+def test_check_skips_a_role_with_no_secret(make_ctx, shell, tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
+    """Only FIELD_SALES has a secret, so no other role's expiry is reported."""
+    assert _check_expiry(make_ctx, shell, tmp_path, "2027-03-01") == 0
+    out = capsys.readouterr().out
+    expiry_lines = [line for line in out.splitlines() if "_SECRET_EXPIRES:" in line]
+    assert expiry_lines == [f"RESULT PASS: {EXPIRES}: the secret expires in 21 days"]
 
 
 def test_cli_parses_env() -> None:

@@ -146,6 +146,7 @@ ORDER = [
     "aura delete",
     "federation delete",
     "principals delete",
+    "fabric_principals delete",
     "catalogs delete",
     "warehouse delete",
     "workspace delete",
@@ -182,8 +183,8 @@ def steps(monkeypatch) -> Steps:  # type: ignore[no-untyped-def]
 
         return run
 
-    for module in ("aura", "federation", "principals", "catalogs", "warehouse",
-                   "workspace", "capacity"):  # fmt: skip
+    for module in ("aura", "federation", "principals", "fabric_principals",
+                   "catalogs", "warehouse", "workspace", "capacity"):  # fmt: skip
         monkeypatch.setattr(getattr(teardown, module), "run", recorder(module))
 
     def fake_smoke(ctx, keep_fabric_table: bool) -> int:  # type: ignore[no-untyped-def]

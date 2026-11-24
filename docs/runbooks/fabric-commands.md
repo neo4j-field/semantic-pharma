@@ -108,7 +108,12 @@ Each smoke test writes a log to `infra/smoke/logs/<test>_<UTC time>.log`. Lines 
 
 The app names and the key names come from `eval/config/principals.yaml`. Secrets expire after `FABRIC_PRINCIPAL_SECRET_DAYS`, which defaults to 30.
 
-If `principals create` fails with "Insufficient privileges", an Entra admin must create the four apps and the group with you as owner, or give you the Application Developer role. After that, `principals create` reuses those objects.
+The tenant blocks normal users from creating apps and security groups, so `principals create` fails with "Insufficient privileges" and creates nothing. Two fixes work:
+
+- **Admin creates them:** An Entra admin creates the four apps and the group with you as owner. `principals create` then reuses those objects.
+- **Admin grants roles:** An Entra admin gives you the Application Developer role and a role that can create security groups, such as Groups Administrator. Application Developer alone covers the apps but not the group.
+
+`fabric.auth: azure_cli` in `eval/config/harness.yaml` lets the eval run without the role apps. Fabric queries then run as your `az login`, so Fabric has no per-role security.
 
 ## Common references
 

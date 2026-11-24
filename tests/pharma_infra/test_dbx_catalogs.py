@@ -14,10 +14,17 @@ from databricks.sdk.service.catalog import CatalogInfo, VolumeType
 from pharma_infra import cli
 from pharma_infra.core.context import InfraError
 from pharma_infra.databricks import catalogs
-from pharma_settings import read_env_file
+from pharma_settings import read_env_file, update_env
 
 DEMO_SCHEMAS = ["biz", "core", "mart", "raw_3p", "ref", "sandbox", "staging"]
 SEMANTIC_SCHEMAS = ["metrics", "ref", "tools", "memory"]
+EVERYTHING = {
+    "pharma_demo",
+    "pharma_semantic",
+    "pharma_demo.staging.parquet",
+    *(f"pharma_demo.{s}" for s in DEMO_SCHEMAS),
+    *(f"pharma_semantic.{s}" for s in SEMANTIC_SCHEMAS),
+}
 
 
 @dataclass
@@ -83,13 +90,7 @@ def test_create_makes_everything(make_ctx, uc, tmp_path) -> None:  # type: ignor
 
 
 def test_create_skips_what_exists(make_ctx, uc) -> None:  # type: ignore[no-untyped-def]
-    uc.existing = {
-        "pharma_demo",
-        "pharma_semantic",
-        "pharma_demo.staging.parquet",
-        *(f"pharma_demo.{s}" for s in DEMO_SCHEMAS),
-        *(f"pharma_semantic.{s}" for s in SEMANTIC_SCHEMAS),
-    }
+    uc.existing = set(EVERYTHING)
     catalogs.run(make_ctx(workspace=uc.client()), "create")
     assert uc.calls == []
 
@@ -105,21 +106,82 @@ def test_create_uses_the_storage_root(make_ctx, uc) -> None:  # type: ignore[no-
 
 
 def test_show_prints_both_catalogs(make_ctx, uc, capsys) -> None:  # type: ignore[no-untyped-def]
-    uc.existing = {"pharma_demo", "pharma_semantic"}
-    catalogs.run(make_ctx(workspace=uc.client()), "show")
-    out = capsys.readouterr().out
-    assert '"name": "pharma_demo"' in out
-    assert '"name": "pharma_semantic"' in out
+    uc.existing = set(EVERYTHING)
+    assert catalogs.run(make_ctx(workspace=uc.client()), "show") == 0
+    captured = capsys.readouterr()
+    assert '"name": "pharma_demo"' in captured.out
+    assert '"name": "pharma_semantic"' in captured.out
+    assert captured.err.count(": present") == len(EVERYTHING)
+    assert ": missing" not in captured.err
 
 
-def test_delete_drops_semantic_then_demo(make_ctx, uc, asker) -> None:  # type: ignore[no-untyped-def]
+def test_show_reports_everything_missing_then_fails(make_ctx, uc, capsys) -> None:  # type: ignore[no-untyped-def]
+    gone = {"pharma_demo", "pharma_demo.ref", "pharma_semantic.tools"}
+    uc.existing = EVERYTHING - gone
+    with pytest.raises(InfraError, match="Missing: ") as raised:
+        catalogs.run(make_ctx(workspace=uc.client()), "show")
+    captured = capsys.readouterr()
+    assert '"name": "pharma_semantic"' in captured.out
+    assert '"name": "pharma_demo"' not in captured.out
+    assert "Catalog pharma_demo: missing" in captured.err
+    assert "Schema pharma_demo.ref: missing" in captured.err
+    assert "Schema pharma_semantic.tools: missing" in captured.err
+    assert "Volume pharma_demo.staging.parquet: present" in captured.err
+    assert captured.err.count(": present") == len(EVERYTHING) - len(gone)
+    assert all(name in str(raised.value) for name in gone)
+
+
+def test_delete_drops_semantic_then_demo(make_ctx, uc, asker, tmp_path) -> None:  # type: ignore[no-untyped-def]
     uc.existing = {"pharma_demo", "pharma_semantic"}
+    path = "/Volumes/pharma_demo/staging/parquet"
+    update_env({"PHARMA_STAGING_VOLUME_PATH": path}, tmp_path / ".env")
     catalogs.run(make_ctx(workspace=uc.client(), assume_yes=False), "delete")
     assert uc.calls == [
         ("drop", "pharma_semantic", True),
         ("drop", "pharma_demo", True),
     ]
     assert "every schema, table and volume" in asker.prompts[0]
+    assert read_env_file(tmp_path / ".env")["PHARMA_STAGING_VOLUME_PATH"] == ""
+
+
+def test_delete_warns_when_the_shell_still_sets_the_path(  # type: ignore[no-untyped-def]
+    make_ctx, uc, tmp_path, capsys
+) -> None:
+    uc.existing = {"pharma_demo", "pharma_semantic"}
+    update_env({"PHARMA_STAGING_VOLUME_PATH": "/Volumes/file"}, tmp_path / ".env")
+    ctx = make_ctx(
+        {"PHARMA_STAGING_VOLUME_PATH": "/Volumes/shell"}, workspace=uc.client()
+    )
+    catalogs.run(ctx, "delete")
+    stored = read_env_file(tmp_path / ".env")
+    assert stored["PHARMA_STAGING_VOLUME_PATH"] == "/Volumes/file"
+    err = capsys.readouterr().err
+    warns = [line for line in err.splitlines() if "WARN" in line]
+    assert warns == [
+        f"WARN: PHARMA_STAGING_VOLUME_PATH in {tmp_path / '.env'} holds a "
+        "different volume path. Keeping it.",
+        "WARN: PHARMA_STAGING_VOLUME_PATH is still set in your shell. "
+        "Unset it there too.",
+    ]
+    assert "/Volumes/file" not in err
+
+
+def test_dry_run_delete_writes_nothing(make_ctx, tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
+    path = "/Volumes/pharma_demo/staging/parquet"
+    update_env({"PHARMA_STAGING_VOLUME_PATH": path}, tmp_path / ".env")
+    before = (tmp_path / ".env").read_text()
+    assert catalogs.run(make_ctx(dry_run=True), "delete") == 0
+    assert (tmp_path / ".env").read_text() == before
+    assert "Would write PHARMA_STAGING_VOLUME_PATH" in capsys.readouterr().err
+
+
+def test_delete_does_not_warn_for_a_path_from_the_file(  # type: ignore[no-untyped-def]
+    make_ctx, uc, tmp_path, capsys
+) -> None:
+    path = "/Volumes/pharma_demo/staging/parquet"
+    update_env({"PHARMA_STAGING_VOLUME_PATH": path}, tmp_path / ".env")
+    catalogs.run(make_ctx(workspace=uc.client()), "delete")
+    assert "WARN" not in capsys.readouterr().err
 
 
 def test_delete_skips_a_missing_catalog(make_ctx, uc, capsys) -> None:  # type: ignore[no-untyped-def]
@@ -129,12 +191,13 @@ def test_delete_skips_a_missing_catalog(make_ctx, uc, capsys) -> None:  # type: 
     assert "Catalog pharma_semantic does not exist." in capsys.readouterr().err
 
 
-def test_delete_stops_when_the_user_says_no(make_ctx, uc, asker) -> None:  # type: ignore[no-untyped-def]
+def test_delete_stops_when_the_user_says_no(make_ctx, uc, asker, tmp_path) -> None:  # type: ignore[no-untyped-def]
     asker.answer = "no"
     uc.existing = {"pharma_demo", "pharma_semantic"}
     with pytest.raises(InfraError, match="Stopped by user"):
         catalogs.run(make_ctx(workspace=uc.client(), assume_yes=False), "delete")
     assert uc.calls == []
+    assert not (tmp_path / ".env").exists()
 
 
 @pytest.mark.parametrize("action", ["create", "show", "delete"])

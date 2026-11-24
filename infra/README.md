@@ -19,21 +19,21 @@ P1 depends on the owner's cost approval and on Open 1, 2, 6 and 9 in `docs/seman
 | `pharma-infra fabric load` | Loads every Fabric table in `data/manifest.json` with `pharma-load fabric`, then runs `pharma-load verify --platform fabric`. |
 | `pharma-infra fabric principals` | Creates, shows or deletes one Entra app and service principal per role for the Fabric SQL analytics endpoint. Writes the tenant id, the client ids and the secrets to `.env`. |
 | `fabric/sql/` | The T-SQL files that `smoke-tsql` runs. |
-| `pharma-infra databricks warehouse` | Creates, shows, stops or deletes the serverless SQL warehouse. `create` writes `DATABRICKS_WAREHOUSE_ID` to `.env`. `delete` deletes only a warehouse with the tag `project=semantic-pharma`. It never deletes the shared warehouse `1ad956697a680c71`. |
-| `pharma-infra databricks catalogs` | Creates, shows or deletes the catalogs `pharma_demo` and `pharma_semantic` with their schemas, and the staging volume. `create` writes `PHARMA_STAGING_VOLUME_PATH` to `.env`. |
-| `pharma-infra databricks principals` | Creates, shows or deletes one account group and one service principal per role. `create` writes each principal's `PHARMA_DBX_<ROLE>_CLIENT_ID` and `PHARMA_DBX_<ROLE>_CLIENT_SECRET` to `.env`. |
+| `pharma-infra databricks warehouse` | Creates, shows, stops or deletes the serverless SQL warehouse. When `DATABRICKS_WAREHOUSE_ID` is set, every action uses that warehouse. With no id, `create` reuses a same-name warehouse only when it has the tag `project=semantic-pharma`. A same-name warehouse without the tag is an error. A same-name warehouse in `DELETED` or `DELETING` state counts as missing. `create` writes `DATABRICKS_WAREHOUSE_ID` to `.env`. `show` and `stop` print the warehouse state. `delete` deletes only a warehouse with the tag `project=semantic-pharma`. `delete` empties `DATABRICKS_WAREHOUSE_ID` in `.env` when the `.env` value is the warehouse it deleted. A different id in `.env` stays, with a WARN. When the warehouse is not found, `delete` keeps the id with a WARN that names the id and the host, and exits 0. `stop` and `delete` refuse the shared warehouse `1ad956697a680c71`. `show` still works on it. |
+| `pharma-infra databricks catalogs` | Creates, shows or deletes the catalogs `pharma_demo` and `pharma_semantic` with their schemas, and the staging volume. `create` writes `PHARMA_STAGING_VOLUME_PATH` to `.env`. `show` marks each catalog, schema and the volume present or missing, and exits 1 if any is missing. `delete` empties `PHARMA_STAGING_VOLUME_PATH` in `.env` when the `.env` value is the staging volume path. A different path in `.env` stays, with a WARN. |
+| `pharma-infra databricks principals` | Creates, shows or deletes one account group and one service principal per role. `create` writes each principal's `PHARMA_DBX_<ROLE>_CLIENT_ID`, `PHARMA_DBX_<ROLE>_CLIENT_SECRET` and `PHARMA_DBX_<ROLE>_SECRET_EXPIRES` to `.env`. The expiry is a `YYYY-MM-DD` date in UTC, or `never`. `delete` deletes a principal only when its application id matches `PHARMA_DBX_<ROLE>_CLIENT_ID`. It deletes a group only when the group is empty or holds only principals being deleted. `delete` empties a role's three keys right after it deletes that role. A kept principal, its group and its keys stay, with a WARN. Every action stops when two groups or principals share a role name. |
 | `pharma-infra databricks grants` | Grants each role group read access to `pharma_demo`, the parts of `pharma_semantic` that arm D needs (`databricks/sql/grants_pharma.sql`), the `pharma_semantic` tables the Genie space lists, and `supply_demo` once it exists. Also grants `CAN_USE` on the warehouse. Run it again after `federation create` and after `pharma-dbx deploy`. It warns about legacy catalog-level `USE SCHEMA`, `SELECT` and `EXECUTE` grants on `pharma_semantic`. `--revoke-legacy` revokes them. |
 | `pharma-infra databricks federation` | Creates, shows or deletes the Access Connector, the storage credential, the OneLake connection and the `supply_demo` foreign catalog. |
 | `pharma-infra databricks smoke-federation` | Smoke test. Counts rows in the federated table and compares the count with the Lakehouse. |
-| `pharma-infra databricks smoke-cte` | Smoke test. Runs a recursive CTE on the warehouse, or records the limit. |
+| `pharma-infra databricks smoke-cte` | Smoke test. Runs a recursive CTE on the warehouse. A `PARSE_SYNTAX_ERROR` or `UNSUPPORTED_FEATURE` error records the limit. Any other error writes a `RESULT FAIL` line and exits 1. |
 | `pharma-infra databricks smoke-genie` | Smoke test. A Genie space answers one question over one UC table and one federated table, called as a role principal. |
 | `databricks/sql/` | The SQL files that the Databricks commands run. |
-| `pharma-infra neo4j aura` | Creates, shows, pauses, resumes, smoke-tests or deletes the Aura instance. `create` writes `AURA_INSTANCE_ID` and the `NEO4J_*` login to `.env`. |
+| `pharma-infra neo4j aura` | Creates, shows, pauses, resumes, smoke-tests or deletes the Aura instance. `create` writes `AURA_INSTANCE_ID` and the `NEO4J_*` login to `.env`. Only `create` requires `AURA_ORGANIZATION_ID` and `AURA_PROJECT_ID`. When `create` cannot write its output to `.env`, it saves the output to a mode 600 `.aura-create-*.json` file. |
 | `pharma-infra neo4j local` | Starts, stops or shows a local Neo4j in Docker. |
 | `smoke/make_smoke_parquet.py` | Writes the 5-row smoke parquet file when P0 data is not there yet. |
 | `pharma-infra teardown smoke` | Removes every smoke-test object and keeps the infrastructure. |
 | `pharma-infra teardown all` | Deletes every resource, in reverse order. |
-| `pharma-infra env check` | Reports problems with `.env` by name. |
+| `pharma-infra env check` | Reports problems with `.env` by name. Warns when a Databricks role secret expires in 1 to 14 days. Fails when it expires today or has expired. |
 | `pharma-infra env migrate` | Copies the old credential files into `.env`. |
 | `smoke/logs/` | Each smoke test writes one log here. |
 
@@ -49,7 +49,7 @@ P1 depends on the owner's cost approval and on Open 1, 2, 6 and 9 in `docs/seman
 - Settings come from the root `.env`. Every command loads it at start. Set `PHARMA_ENV_FILE` in the shell to use another file. The loader does not expand `$VAR` references in values.
 - A variable set in the shell wins over the value in `.env`.
 - Commands that create a resource write its ids and credentials into `.env`. The file stays mode 600, and git ignores it.
-- `uv run pharma-infra env check` reports problems with `.env` by name. `uv run pharma-infra env migrate` copies the old credential files into `.env`.
+- `uv run pharma-infra env check` reports problems with `.env` by name. It also checks each Databricks role secret's expiry date in `PHARMA_DBX_<ROLE>_SECRET_EXPIRES`. To renew a secret, empty the role's `PHARMA_DBX_<ROLE>_CLIENT_SECRET` in `.env` and run `uv run pharma-infra databricks principals create` again. `uv run pharma-infra env migrate` copies the old credential files into `.env`.
 - Smoke logs are named `<test>_<UTC time>.log`. The root `.gitignore` ignores `*.log`. Use `git add -f infra/smoke/logs/<file>` to commit a log as evidence.
 
 ## Prerequisites
@@ -89,7 +89,9 @@ OneLake federation fails without these. No command changes tenant settings.
 
 The workspace setting can only be set after `pharma-infra fabric workspace create`. `pharma-infra databricks federation create` gives the Access Connector identity the Contributor role on the workspace.
 
-`pharma-infra fabric principals create` creates the group `pharma-fabric-sps`. If it fails with "Insufficient privileges", an Entra admin must create the four role apps and the group with you as owner, or give you the Application Developer role. `principals create` then reuses those objects.
+`pharma-infra fabric principals create` creates the group `pharma-fabric-sps`. The tenant blocks normal users from creating apps and security groups, so the command fails with "Insufficient privileges". An Entra admin must create the four role apps and the group with you as owner. `principals create` then reuses those objects. The other option is for an admin to give you the Application Developer role and a role that can create security groups. Application Developer alone covers the apps but not the group.
+
+To run the eval without the role apps, set `fabric.auth: azure_cli` in `eval/config/harness.yaml`. Fabric queries then run as your `az login`, so Fabric has no per-role security.
 
 ### OpenSSL on macOS
 
@@ -112,7 +114,7 @@ Run `cp .env.sample .env` at the repo root and fill in the account settings. The
 | 5 | `uv run pharma-infra fabric smoke-load` | |
 | 6 | `uv run pharma-infra fabric smoke-tsql` | |
 | 7 | `uv run pharma-infra databricks warehouse create`, then `uv run pharma-infra databricks catalogs create` | `DATABRICKS_WAREHOUSE_ID`, `PHARMA_STAGING_VOLUME_PATH` |
-| 8 | `uv run pharma-infra databricks principals create`, then `uv run pharma-infra fabric principals create` | `PHARMA_DBX_<ROLE>_CLIENT_ID`, `PHARMA_DBX_<ROLE>_CLIENT_SECRET`, `DATABRICKS_HOST` when empty, `AZURE_TENANT_ID`, `PHARMA_FABRIC_<ROLE>_CLIENT_ID`, `PHARMA_FABRIC_<ROLE>_CLIENT_SECRET` |
+| 8 | `uv run pharma-infra databricks principals create`, then `uv run pharma-infra fabric principals create` | `PHARMA_DBX_<ROLE>_CLIENT_ID`, `PHARMA_DBX_<ROLE>_CLIENT_SECRET`, `PHARMA_DBX_<ROLE>_SECRET_EXPIRES`, `DATABRICKS_HOST` when empty, `AZURE_TENANT_ID`, `PHARMA_FABRIC_<ROLE>_CLIENT_ID`, `PHARMA_FABRIC_<ROLE>_CLIENT_SECRET` |
 | 9 | `uv run pharma-infra databricks federation create` | |
 | 10 | `uv run pharma-infra databricks grants` | |
 | 11 | `uv run pharma-infra databricks smoke-federation` | |
@@ -136,9 +138,9 @@ All figures are rough. Check current pricing for the chosen region before step 1
 |---|---|---|---|
 | Fabric capacity | Capacity while active | F2 about $0.36 per hour. F4 about $0.72 per hour. | `pharma-infra fabric capacity suspend`. Delete with `pharma-infra fabric capacity delete`. |
 | Fabric workspace, Lakehouse, Fabric smoke tests | Capacity time, OneLake storage | Covered by the capacity. Storage is negligible. | Suspend the capacity. |
-| SQL warehouse | Serverless compute while running | 2X-Small about 4 DBU per hour, roughly $3 per hour. It starts on create. | Auto-stop after 5 idle minutes. `pharma-infra databricks warehouse stop` stops it at once. Delete with `pharma-infra databricks warehouse delete`. |
-| Catalogs, schemas, volume | Storage | Negligible | `pharma-infra databricks catalogs delete` |
-| Principals, groups, grants | Nothing | $0 | `pharma-infra databricks principals delete` |
+| SQL warehouse | Serverless compute while running | 2X-Small about 4 DBU per hour, roughly $3 per hour. It starts on create. | Auto-stop after 5 idle minutes. `pharma-infra databricks warehouse stop` stops it at once. Delete with `pharma-infra databricks warehouse delete`, which empties `DATABRICKS_WAREHOUSE_ID`. `stop` and `delete` refuse the shared warehouse `1ad956697a680c71`. |
+| Catalogs, schemas, volume | Storage | Negligible | `pharma-infra databricks catalogs delete`. It empties `PHARMA_STAGING_VOLUME_PATH` when the `.env` value is the staging volume path. |
+| Principals, groups, grants | Nothing | $0 | `pharma-infra databricks principals delete`. It keeps a principal whose application id is not in `.env`, with a WARN. |
 | Access Connector, credential, connection, foreign catalog | Nothing by themselves | $0 | `pharma-infra databricks federation delete` |
 | Federation, recursive CTE and Genie smoke tests | Warehouse minutes. Federated reads also draw Fabric capacity. | A few dollars | Warehouse auto-stop. Suspend the capacity. |
 | Aura Free | Nothing | $0. It pauses when idle. | `pharma-infra neo4j aura delete` |
@@ -162,7 +164,7 @@ The largest risk is a resource left running. `uv run pharma-infra teardown all` 
 
 - **Table load:** The Lakehouse has schemas enabled. `fab table load` and the schema-less Load Table API do not support that. They fail with `UnsupportedOperationForSchemasEnabledLakehouse` (fabric-cli issue #279). So `smoke-load` and `pharma-load fabric` default to `--method api`: an upload with the OneLake DFS API, then the Load Schema Table (beta) API, which takes the schema in its path. `--method fab` still runs `fab cp` and `fab table load`, to confirm the failure on the tenant. If the API path fails or lands the table outside `dbo`, a loader can write the Delta table straight to `Tables/dbo/<table>`, for example with `uv run --with deltalake`. A Warehouse with `COPY INTO` is the last fallback under Open 1.
 - **Federation:** If `pharma-infra databricks smoke-federation` fails after the settings are checked, follow the Open 2 fallback.
-- **Recursive CTE:** If it fails on the warehouse, the log records the error and the version. The BOM trace then needs another approach under Open 4.
+- **Recursive CTE:** If the warehouse rejects it with `PARSE_SYNTAX_ERROR` or `UNSUPPORTED_FEATURE`, the log records the error and the version. The BOM trace then needs another approach under Open 4.
 
 ## Notes and known gaps
 

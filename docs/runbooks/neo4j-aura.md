@@ -33,8 +33,8 @@ The graph comes from two inputs. The first input is the shared knowledge in `sem
 
 Every command reads the root `.env` when it starts. A variable set in the shell wins over the file. Copy `.env.sample` to `.env` if the file does not exist yet.
 
-- **`AURA_ORGANIZATION_ID`:** This variable names your Aura organization. It is required.
-- **`AURA_PROJECT_ID`:** This variable names your Aura project. It is required.
+- **`AURA_ORGANIZATION_ID`:** This variable names your Aura organization. `create` requires it. The other actions pass it when it is set. Otherwise `neo4j-cli` uses its `aura workspace use` default.
+- **`AURA_PROJECT_ID`:** This variable names your Aura project. `create` requires it. The other actions pass it when it is set. Otherwise `neo4j-cli` uses its `aura workspace use` default.
 - **`AURA_TIER`:** This variable picks `free` or `professional`. The default is `free`.
 - **`AURA_INSTANCE_NAME`:** This variable names the instance. The default is `semantic-pharma`.
 - **`AURA_CLOUD_PROVIDER`:** This variable picks the cloud for Professional. The default is `azure`.
@@ -74,6 +74,9 @@ Run every command from the repo root.
    ```bash
    uv run pharma-infra neo4j aura create
    ```
+
+   - **Saved output:** When the create output cannot be parsed or lacks a field, the command saves the output to a `.aura-create-<UTC time>.json` file next to `.env`. It does the same when `neo4j-cli` fails after it prints output. The file has mode 600, and git ignores it. The command then stops with an error that names the file.
+   - **Recover the login:** Copy `NEO4J_URI`, `NEO4J_USERNAME` and `NEO4J_PASSWORD` from that file into `.env`. Run `uv run pharma-infra neo4j aura create` again to save the instance id. Then delete the file.
 
 5. Check the instance. `show` prints the status and the connection URL.
 
@@ -206,7 +209,7 @@ Delete the instance when the runs are done. The delete cannot be undone.
    uv run pharma-infra neo4j aura delete --dry-run
    ```
 
-2. Delete the instance. The command asks you to type `yes`. It deletes the instance and empties `AURA_INSTANCE_ID` in `.env`. It empties the `NEO4J_*` values only when `NEO4J_URI` points at that instance. Local Docker settings stay.
+2. Delete the instance. The command asks you to type `yes`. It deletes the instance and empties `AURA_INSTANCE_ID` in `.env`. It empties the `NEO4J_*` values only when `NEO4J_URI` points at that instance. Local Docker settings stay. It keeps `AURA_DBMS_CREDENTIAL` in `.env`, because you choose that name and `delete` does not remove the stored credential. An instance that `neo4j-cli` reports as not found counts as deleted only when `neo4j-cli` exits 3 and its output names the instance.
 
    ```bash
    uv run pharma-infra neo4j aura delete
@@ -247,7 +250,7 @@ These figures come from `../semantic-plan.md` and `pharma-infra neo4j aura --hel
 | `import-reference` reports a hash error | A file in `data/knowledge/` changed after the manifest was written. | Regenerate the data with `uv run pharma-data generate`. |
 | `Confirmation needed and stdin is not a terminal` | `pharma-infra` needs a `yes` answer and has no terminal. | Re-run the command with `--yes`. |
 | `create` fails and asks for `AURA_REGION` | The Professional tier needs a region. | Set `AURA_REGION` in `.env`, for example `eastus`. |
-| `create` prints `already exists with id ...` | An instance with the same name exists. The command writes nothing to `.env`. | Copy the printed `AURA_INSTANCE_ID` into `.env`. If `.env` has no password for it, reset the password in the Aura console or delete and recreate the instance. |
+| `create` prints `already exists with id ...` | An instance with the same name exists. The command saves `AURA_INSTANCE_ID` to `.env` first. If the `neo4j-cli aura instance get` lookup then fails, the command warns, exits 1 and leaves `NEO4J_URI` unchanged. Otherwise it writes `NEO4J_URI` from that lookup when `.env` has none. It warns and keeps a different `NEO4J_URI`. It never writes the password. | Set `NEO4J_PASSWORD` from where the first create saved it: the `.env` it wrote, or a `.aura-create-*.json` file. If you have no password for it, reset the password in the Aura console or delete and recreate the instance. |
 | `smoke` prints `RESULT FAIL` | The instance is paused, or the Bolt profile is wrong. | Run `uv run pharma-infra neo4j aura resume`, then run `smoke` again. |
 | `pharma-neo` exits 2 with a connection error | The instance is paused, or `NEO4J_URI` is wrong. | Run `uv run pharma-infra neo4j aura show`, resume the instance and check `NEO4J_URI` in `.env`. |
 | `check` prints `MISMATCH` lines | The graph and the current plan differ. A build may have stopped midway, or `data/` changed after the build. | Run `uv run pharma-neo build` again, then `uv run pharma-neo check`. |

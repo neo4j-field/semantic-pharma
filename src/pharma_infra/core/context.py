@@ -171,7 +171,7 @@ class Context:
         self.log(f"WARN: {message}")
 
     def result(self, status: str, text: str) -> None:
-        """One ``RESULT PASS|FAIL|INFO: text`` line for the smoke log."""
+        """One ``RESULT PASS|FAIL|WARN|INFO: text`` line for the smoke log."""
         print(f"RESULT {status}: {text}")
 
     # Settings

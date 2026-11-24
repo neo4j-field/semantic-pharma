@@ -37,6 +37,7 @@ class RoleNames:
     fabric: FabricKeys | None
     dbx_client_id_key: str
     dbx_client_secret_key: str
+    dbx_secret_expires_key: str
 
     @property
     def slug(self) -> str:
@@ -57,12 +58,17 @@ def _fabric(entry: Any) -> FabricKeys | None:
         raise InfraConfigError(f"{PRINCIPALS_YAML}: bad fabric block: {err}") from err
 
 
-def _databricks(role: Role, entry: Any) -> tuple[str, str]:
-    """The block's key names, or PHARMA_DBX_<ROLE>_CLIENT_ID and _SECRET."""
+def _databricks(role: Role, entry: Any) -> tuple[str, str, str]:
+    """The block's key names, or the defaults.
+
+    The defaults are PHARMA_DBX_<ROLE>_CLIENT_ID, _CLIENT_SECRET and _SECRET_EXPIRES.
+    """
     block = entry if isinstance(entry, dict) else {}
+    prefix = f"PHARMA_DBX_{role.value}"
     return (
-        str(block.get("client_id") or f"PHARMA_DBX_{role.value}_CLIENT_ID"),
-        str(block.get("client_secret") or f"PHARMA_DBX_{role.value}_CLIENT_SECRET"),
+        str(block.get("client_id") or f"{prefix}_CLIENT_ID"),
+        str(block.get("client_secret") or f"{prefix}_CLIENT_SECRET"),
+        str(block.get("secret_expires") or f"{prefix}_SECRET_EXPIRES"),
     )
 
 
@@ -80,7 +86,9 @@ def role_names(path: Path = PRINCIPALS_YAML) -> list[RoleNames]:
             raise InfraConfigError(f"{path}: unknown role {key}") from err
         if not isinstance(entry, dict) or not entry.get("name"):
             raise InfraConfigError(f"{path}: {key} needs a name")
-        client_id_key, client_secret_key = _databricks(role, entry.get("databricks"))
+        client_id_key, client_secret_key, expires_key = _databricks(
+            role, entry.get("databricks")
+        )
         found.append(
             RoleNames(
                 role,
@@ -88,6 +96,7 @@ def role_names(path: Path = PRINCIPALS_YAML) -> list[RoleNames]:
                 _fabric(entry.get("fabric")),
                 client_id_key,
                 client_secret_key,
+                expires_key,
             )
         )
     return found

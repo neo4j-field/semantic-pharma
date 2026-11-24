@@ -11,12 +11,18 @@ The initial password goes only to that file, never to a log.
 from __future__ import annotations
 
 import json
+import os
+import re
+import secrets
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
 from pharma_infra.core.cli import CommandGroup
-from pharma_infra.core.context import Context, InfraError
-from pharma_settings import read_env_file
+from pharma_infra.core.context import Completed, Context, InfraError
+from pharma_settings import FILE_MODE, read_env_file
 
 ACTIONS = ("create", "show", "pause", "resume", "smoke", "delete")
 ENV_NOTE = "Written by pharma-infra neo4j aura create"
@@ -26,7 +32,25 @@ CREATE_PLACEHOLDER = (
     '{"data":{"id":"<instance-id>","connection_url":"<neo4j+s://...>",'
     '"username":"neo4j","password":"<secret>"}}'
 )
+GET_PLACEHOLDER = '{"data":{"id":"<instance-id>","connection_url":"<neo4j+s://...>"}}'
 SMOKE_PLACEHOLDER = '{"rows":[{"ok":1}]}'
+# Scope flags and their settings. Only create requires them. The other actions
+# pass each one when it is set, else neo4j-cli uses its aura workspace default.
+SCOPE_FLAGS = (
+    ("--organization-id", "AURA_ORGANIZATION_ID"),
+    ("--project-id", "AURA_PROJECT_ID"),
+    ("--credential", "AURA_CLIENT_CREDENTIAL"),
+)
+# The .env names create writes, and the create output field that holds each.
+CREATE_FIELDS = {
+    "AURA_INSTANCE_ID": "id",
+    "NEO4J_URI": "connection_url",
+    "NEO4J_PASSWORD": "password",
+}
+# neo4j-cli exits 3 when a resource is not found, and says so in its output.
+# delete also checks that the output names the instance, not the project.
+NOT_FOUND_EXIT = 3
+NOT_FOUND = re.compile(r"\bnot found\b", re.IGNORECASE)
 
 EPILOG = """\
 actions:
@@ -35,16 +59,23 @@ actions:
           stores the login as the dbms credential AURA_DBMS_CREDENTIAL. When .env
           already holds NEO4J_* values, for example for the local Docker database,
           create names them and asks before it replaces them. When an instance
-          with the same name exists, create prints its id and writes nothing.
+          with the same name exists, create writes its id, and NEO4J_URI from
+          neo4j-cli aura instance get when .env has none. Its password cannot
+          be read back. When neo4j-cli fails after printing output, or the
+          output lacks a field, create saves the output to
+          .aura-create-<UTC time>.json next to .env (mode 600) and stops.
   show    Print the instance status and connection URL.
   pause   Pause the instance.
   resume  Resume the instance.
   smoke   Run RETURN 1 against the instance with the stored dbms credential.
   delete  Delete the instance. Empties AURA_INSTANCE_ID in .env, and the NEO4J_*
           values only when NEO4J_URI still points at this instance. Local Docker
-          settings stay.
+          settings stay. An instance neo4j-cli reports as not found, by its id,
+          counts as deleted.
 
-Needs: AURA_ORGANIZATION_ID AURA_PROJECT_ID
+Needs: AURA_ORGANIZATION_ID AURA_PROJECT_ID (create; show, pause, resume and
+       delete pass them when set, else neo4j-cli uses its aura workspace
+       default)
        AURA_TIER (free or professional, default free)
        AURA_INSTANCE_NAME (default semantic-pharma)
        AURA_CLOUD_PROVIDER (default azure), AURA_REGION and AURA_MEMORY
@@ -74,19 +105,14 @@ def _data(payload: Any) -> Any:
     return payload
 
 
-def _text(value: Any) -> str:
-    """A JSON value as ``jq -r`` prints it."""
-    return "null" if value is None else str(value)
-
-
-def _field(payload: Any, name: str, default: str = "null") -> str:
-    """``.data.name // .name // default``, as ``jq -r`` prints it."""
+def _field(payload: Any, name: str) -> str:
+    """``.data.name // .name``, or empty when neither is set."""
     if not isinstance(payload, dict):
-        return default
+        return ""
     for source in (payload.get("data"), payload):
-        if isinstance(source, dict) and source.get(name) not in (None, False):
-            return _text(source[name])
-    return default
+        if isinstance(source, dict) and source.get(name) not in (None, False, ""):
+            return str(source[name])
+    return ""
 
 
 def _file_values(ctx: Context) -> dict[str, str]:
@@ -100,8 +126,89 @@ def _points_at(uri: str, instance_id: str) -> bool:
     return bool(instance_id) and host.split(".")[0] == instance_id.lower()
 
 
-def instance_id_by_name(ctx: Context, scope: list[str]) -> str:
-    """The id of the first instance called AURA_INSTANCE_NAME, or empty."""
+def _save_output(ctx: Context, text: str) -> Path:
+    """Save ``text`` next to the settings file (mode 600). Never printed.
+
+    A name taken in the same second gets a random suffix. Any other failure
+    raises an InfraError that gives the reason, never the text.
+    """
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    path = ctx.env_file.parent / f".aura-create-{stamp}.json"
+    if ctx.dry_run:
+        ctx.log(f"[dry-run] Would save the create output to {path} (mode 600)")
+        return path
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            fd = os.open(path, flags, FILE_MODE)
+        except FileExistsError:
+            path = path.with_name(f".aura-create-{stamp}-{secrets.token_hex(4)}.json")
+            fd = os.open(path, flags, FILE_MODE)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+    except OSError as err:
+        raise InfraError(
+            f"Could not save the neo4j-cli aura instance create output to {path} "
+            f"({err.strerror or type(err).__name__}). The instance may exist now, "
+            "and its password is lost. Check it in the Aura console and reset its "
+            "password there"
+        ) from err
+    return path
+
+
+def _recovery(path: Path) -> str:
+    """How to recover the login from a saved create output."""
+    return (
+        "The instance may exist now. Its login, with the password if neo4j-cli "
+        f"printed one, is in {path} (mode 600). Copy NEO4J_URI, NEO4J_USERNAME "
+        "and NEO4J_PASSWORD from that file into .env, run pharma-infra neo4j aura "
+        "create again to save the instance id, then delete the file"
+    )
+
+
+def _reuse(ctx: Context, scope: list[str], instance_id: str) -> int:
+    """Write the id and, when .env has none, the URI of an existing instance.
+
+    The id is saved first, so a failed ``instance get`` cannot lose it.
+    """
+    ctx.save_env({"AURA_INSTANCE_ID": instance_id}, ENV_NOTE)
+    print(f"AURA_INSTANCE_ID={instance_id}")
+    ctx.log(
+        "Aura shows the password only once, at create. Set NEO4J_PASSWORD from "
+        "where it was saved then: the .env create wrote, or a "
+        ".aura-create-*.json file next to it."
+    )
+    try:
+        out = ctx.capture(
+            GET_PLACEHOLDER,
+            ["neo4j-cli", "aura", "instance", "get", instance_id, *scope,
+             "--format", "json"],
+        )  # fmt: skip
+        info = _parse(out, "neo4j-cli aura instance get did not print JSON")
+    except InfraError:
+        ctx.warn(
+            f"Saved AURA_INSTANCE_ID, but could not read the connection URL of "
+            f"{instance_id}. NEO4J_URI is unchanged."
+        )
+        raise
+    uri = _field(info, "connection_url")
+    stored_uri = _file_values(ctx).get("NEO4J_URI", "")
+    if not uri:
+        ctx.warn("neo4j-cli aura instance get printed no connection_url.")
+    elif not stored_uri:
+        ctx.save_env({"NEO4J_URI": uri}, ENV_NOTE)
+        print(f"NEO4J_URI={uri}")
+    elif stored_uri != uri:
+        ctx.warn(
+            f"NEO4J_URI in {ctx.env_file} is not this instance's connection URL. "
+            "Keeping it."
+        )
+    return 0
+
+
+def instance_by_name(ctx: Context, scope: list[str]) -> dict[str, Any]:
+    """The first instance called AURA_INSTANCE_NAME that has an id, or empty."""
     out = ctx.capture(
         LIST_PLACEHOLDER,
         ["neo4j-cli", "aura", "instance", "list", *scope, "--format", "json"],
@@ -110,21 +217,21 @@ def instance_id_by_name(ctx: Context, scope: list[str]) -> str:
     if isinstance(items, dict):
         items = list(items.values())
     if not isinstance(items, list):
-        return ""
+        return {}
     name = ctx.get("AURA_INSTANCE_NAME")
     for item in items:
-        if isinstance(item, dict) and item.get("name") == name:
-            return _text(item.get("id"))
-    return ""
+        if isinstance(item, dict) and item.get("name") == name and _field(item, "id"):
+            return item
+    return {}
 
 
 def _create(ctx: Context, scope: list[str]) -> int:
     name, tier = ctx.get("AURA_INSTANCE_NAME"), ctx.get("AURA_TIER")
-    existing = instance_id_by_name(ctx, scope)
+    existing = instance_by_name(ctx, scope)
     if existing:
-        ctx.log(f"Aura instance {name} already exists with id {existing}.")
-        print(f"AURA_INSTANCE_ID={existing}")
-        return 0
+        instance_id = _field(existing, "id")
+        ctx.log(f"Aura instance {name} already exists with id {instance_id}.")
+        return _reuse(ctx, scope, instance_id)
     size_args: list[str] = []
     if tier == "free":
         cost = "Aura Free costs nothing but pauses when idle."
@@ -147,36 +254,70 @@ def _create(ctx: Context, scope: list[str]) -> int:
             "the local Docker database. create replaces them with the Aura login."
         )
     ctx.confirm(f"Create Aura {tier} instance {name}? {cost}")
-    # The JSON output holds the initial password. It goes only into .env.
-    # capture() logs the command, never the output.
-    out = ctx.capture(
-        CREATE_PLACEHOLDER,
+    # The JSON output holds the initial password. It goes only into .env, or
+    # into a mode 600 file when .env cannot take it. execute() logs the
+    # command, never the output.
+    done = ctx.execute(
         ["neo4j-cli", "aura", "instance", "create", *scope, "--rw", "--wait",
          "--format", "json", "--name", name, "--type", tier,
          "--credential-name", ctx.get("AURA_DBMS_CREDENTIAL"), *size_args],
     )  # fmt: skip
-    created = _parse(
-        out,
-        "neo4j-cli aura instance create did not print JSON. The instance may exist "
-        "now. Check it with pharma-infra neo4j aura show and reset its password "
-        "in the Aura console",
-    )
-    login = {
-        "AURA_INSTANCE_ID": _field(created, "id"),
-        "NEO4J_URI": _field(created, "connection_url"),
-        "NEO4J_USERNAME": _field(created, "username", "neo4j"),
-    }
-    ctx.save_env({**login, "NEO4J_PASSWORD": _field(created, "password")}, ENV_NOTE)
-    for key, value in login.items():
-        print(f"{key}={value}")
+    if ctx.dry_run:
+        done = Completed(0, CREATE_PLACEHOLDER)
+    if done.stderr:
+        sys.stderr.write(done.stderr)
+    out = done.stdout
+    if done.returncode != 0:
+        error = f"neo4j-cli failed with exit code {done.returncode}"
+        if out.strip():
+            raise InfraError(f"{error}. {_recovery(_save_output(ctx, out))}")
+        raise InfraError(error)
+    try:
+        created = json.loads(out)
+    except json.JSONDecodeError:
+        created = None
+    values = {key: _field(created, field) for key, field in CREATE_FIELDS.items()}
+    if not all(values.values()):
+        # Keep the only copy of the password. The error names the file and the
+        # missing fields, never the output.
+        missing = [CREATE_FIELDS[key] for key, value in values.items() if not value]
+        problem = (
+            "did not print JSON"
+            if created is None
+            else "printed no " + ", ".join(missing)
+        )
+        raise InfraError(
+            f"neo4j-cli aura instance create {problem}. "
+            + _recovery(_save_output(ctx, out))
+        )
+    values["NEO4J_USERNAME"] = _field(created, "username") or "neo4j"
+    ctx.save_env(values, ENV_NOTE)
+    for key in ("AURA_INSTANCE_ID", "NEO4J_URI", "NEO4J_USERNAME"):
+        print(f"{key}={values[key]}")
     return 0
 
 
 def _delete(ctx: Context, scope: list[str]) -> int:
     instance_id = ctx.get("AURA_INSTANCE_ID")
     ctx.confirm(f"Delete Aura instance {instance_id} and all its data?")
-    ctx.run(["neo4j-cli", "aura", "instance", "delete", instance_id, *scope,
-             "--rw", "--yes", "--force"])  # fmt: skip
+    # Captured, so a not-found reply can count as already deleted.
+    done = ctx.execute(["neo4j-cli", "aura", "instance", "delete", instance_id,
+                        *scope, "--rw", "--yes", "--force"])  # fmt: skip
+    text = (done.stdout + done.stderr).strip()
+    if done.returncode == 0:
+        sys.stdout.write(done.stdout)
+        sys.stderr.write(done.stderr)
+    elif (
+        done.returncode == NOT_FOUND_EXIT
+        and NOT_FOUND.search(text)
+        and instance_id.lower() in text.lower()
+    ):
+        ctx.log(text)
+        ctx.log(f"Aura instance {instance_id} is not found. It is already deleted.")
+    else:
+        raise InfraError(
+            f"neo4j-cli failed with exit code {done.returncode}: {text or 'no output'}"
+        )
     stored = _file_values(ctx)
     cleared: dict[str, str] = {}
     if stored.get("AURA_INSTANCE_ID") == instance_id:
@@ -223,17 +364,17 @@ def run(ctx: Context, action: str) -> int:
     while running.
     """
     ctx.require_cmd("neo4j-cli")
-    ctx.require_env("AURA_ORGANIZATION_ID", "AURA_PROJECT_ID")
+    if action == "create":
+        ctx.require_env("AURA_ORGANIZATION_ID", "AURA_PROJECT_ID")
     ctx.default_env("AURA_TIER", "free")
     ctx.default_env("AURA_INSTANCE_NAME", "semantic-pharma")
     ctx.default_env("AURA_CLOUD_PROVIDER", "azure")
     ctx.default_env("AURA_MEMORY", "1GB")
     ctx.default_env("AURA_DBMS_CREDENTIAL", "semantic-pharma-aura")
-    # Scope flags go after the subcommand, where neo4j-cli lists them.
-    scope = ["--organization-id", ctx.get("AURA_ORGANIZATION_ID"),
-             "--project-id", ctx.get("AURA_PROJECT_ID")]  # fmt: skip
-    if ctx.get("AURA_CLIENT_CREDENTIAL"):
-        scope += ["--credential", ctx.get("AURA_CLIENT_CREDENTIAL")]
+    # Scope flags go after the subcommand, where neo4j-cli lists them. A flag
+    # is passed only when its setting is set, never with an empty value.
+    scope = [part for flag, name in SCOPE_FLAGS if ctx.get(name)
+             for part in (flag, ctx.get(name))]  # fmt: skip
     instance = ["neo4j-cli", "aura", "instance"]
     match action:
         case "create":

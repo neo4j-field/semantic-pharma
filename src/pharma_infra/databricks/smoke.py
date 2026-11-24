@@ -230,21 +230,40 @@ def run_sql_file(ctx: Context, path: Path, warehouse_id: str) -> None:
             raise InfraError(f"Statement failed in {path}: {err}") from err
 
 
+def _spaces_page(
+    ctx: Context, token: str | None, placeholder: list[GenieSpace]
+) -> GenieListSpacesResponse:
+    """One page of Genie spaces. A dry run returns ``placeholder`` as one page."""
+
+    def call() -> GenieListSpacesResponse:
+        api = ctx.workspace().genie
+        return api.list_spaces(page_token=token) if token else api.list_spaces()
+
+    return ctx.read(
+        "genie list-spaces" + (f" --page-token {token}" if token else ""),
+        call,
+        GenieListSpacesResponse(spaces=placeholder),
+    )
+
+
 def smoke_space_ids(ctx: Context, placeholder: list[GenieSpace]) -> list[str]:
     """The ids of the Genie spaces titled SMOKE_GENIE_TITLE.
 
-    A dry run returns the matching ids in ``placeholder``.
+    Reads every page of spaces. A dry run returns the matching ids in
+    ``placeholder``.
     """
-    spaces = ctx.read(
-        "genie list-spaces",
-        lambda: ctx.workspace().genie.list_spaces(),
-        GenieListSpacesResponse(spaces=placeholder),
-    )
-    return [
-        space.space_id
-        for space in spaces.spaces or []
-        if space.title == SMOKE_GENIE_TITLE
-    ]
+    found: list[str] = []
+    token: str | None = None
+    while True:
+        page = _spaces_page(ctx, token, placeholder)
+        found.extend(
+            space.space_id
+            for space in page.spaces or []
+            if space.title == SMOKE_GENIE_TITLE
+        )
+        token = page.next_page_token
+        if not token:
+            return found
 
 
 def _walk(value: Any) -> Iterator[Any]:
@@ -300,6 +319,36 @@ def _genie_role(role: str) -> RoleNames:
     raise InfraConfigError(f"GENIE_SMOKE_ROLE {role} is not a role in principals.yaml")
 
 
+def _require_role_credentials(ctx: Context, names: RoleNames) -> None:
+    """Stop when the role's client id or secret is unset. A dry run skips this."""
+    keys = (names.dbx_client_id_key, names.dbx_client_secret_key)
+    missing = [key for key in keys if not ctx.get(key)]
+    if missing and not ctx.dry_run:
+        raise InfraConfigError(
+            f"Set {' and '.join(missing)} in {ctx.env_file}. "
+            "Run pharma-infra env migrate."
+        )
+
+
+def _require_role_group(ctx: Context, role: str) -> None:
+    """Stop when the role's group is not in the workspace. A dry run skips this.
+
+    principals create assigns each account group to the workspace, so the
+    workspace SCIM API lists it. The CAN_RUN grant names the group there too.
+    """
+    scim_filter = f'displayName eq "{role}"'
+    found = ctx.read(
+        f"groups list --filter '{scim_filter}'",
+        lambda: any(ctx.workspace().groups.list(filter=scim_filter, attributes="id")),
+        True,
+    )
+    if not found:
+        raise InfraConfigError(
+            f"Group {role} is not in the workspace. "
+            "Run pharma-infra databricks principals create."
+        )
+
+
 def _genie_space(ctx: Context, warehouse_id: str) -> str:
     """The smoke Genie space id. Creates the space when it does not exist."""
     found = smoke_space_ids(ctx, [])
@@ -344,11 +393,6 @@ def _ask_genie(
     """Ask GENIE_QUESTION as the role principal. A failed call gives status ERROR."""
     client_id = ctx.get(names.dbx_client_id_key)
     client_secret = ctx.get(names.dbx_client_secret_key)
-    if not ctx.dry_run and not (client_id and client_secret):
-        raise InfraConfigError(
-            f"Set {names.dbx_client_id_key} and {names.dbx_client_secret_key} "
-            f"in {ctx.env_file}. Run pharma-infra env migrate."
-        )
 
     def call() -> dict[str, Any]:
         host = ctx.get("DATABRICKS_HOST") or ctx.workspace().config.host
@@ -387,6 +431,9 @@ def smoke_genie(
     ctx.require_env("DATABRICKS_WAREHOUSE_ID")
     role = ctx.default_env("GENIE_SMOKE_ROLE", GENIE_ROLE)
     warehouse = ctx.get("DATABRICKS_WAREHOUSE_ID")
+    names = _genie_role(role)
+    _require_role_credentials(ctx, names)
+    _require_role_group(ctx, role)
 
     with ctx.session_log("databricks_smoke_genie"):
         ctx.confirm(
@@ -408,7 +455,7 @@ def smoke_genie(
                 ],
             ),
         )
-        answer = _ask_genie(ctx, space_id, _genie_role(role), make_role_client)
+        answer = _ask_genie(ctx, space_id, names, make_role_client)
         status = genie_status(answer)
         sql = genie_sql(answer)
         text = genie_text(answer)
@@ -455,6 +502,9 @@ WAREHOUSE_FIELDS = (
     "state",
 )
 DRY_RUN_ROWS = [["<dry-run>"]]
+# The error classes that mean the warehouse cannot parse or run WITH RECURSIVE
+# or MAX RECURSION LEVEL. Any other failure is an error, not the Open 4 limit.
+CTE_UNSUPPORTED_ERRORS = ("PARSE_SYNTAX_ERROR", "UNSUPPORTED_FEATURE")
 
 SMOKE_CTE_EPILOG = """\
 Checks that a recursive CTE runs on the SQL warehouse (Open 4):
@@ -462,7 +512,9 @@ Checks that a recursive CTE runs on the SQL warehouse (Open 4):
   2. Runs infra/databricks/sql/smoke_recursive_cte.sql, a BOM walk with
      MAX RECURSION LEVEL and validity dates over inline edges.
   3. Expects the materials BULK-01,API-01,RM-221 in that order.
-If the CTE fails, the error and the warehouse version are recorded as the limit.
+If the warehouse rejects the CTE with PARSE_SYNTAX_ERROR or UNSUPPORTED_FEATURE,
+the error and the warehouse version are recorded as the limit. Any other error
+stops the command with its message.
 
 Needs: DATABRICKS_WAREHOUSE_ID, DATABRICKS_CONFIG_PROFILE or DATABRICKS_HOST
 Cost: one short query on the warehouse, which starts it if stopped.
@@ -509,8 +561,9 @@ def _dbsql_version(ctx: Context, warehouse_id: str) -> str:
 def smoke_cte(ctx: Context) -> int:
     """Check that a recursive CTE runs on DATABRICKS_WAREHOUSE_ID (Open 4).
 
-    Expects the path BULK-01,API-01,RM-221. A failure records the error as the
-    limit. Runs one short query, which starts the warehouse if it is stopped.
+    Expects the path BULK-01,API-01,RM-221. A syntax or unsupported-feature
+    error is recorded as the limit. Any other error raises InfraError. Runs one
+    short query, which starts the warehouse if it is stopped.
     """
     ctx.require_env("DATABRICKS_WAREHOUSE_ID")
     warehouse = ctx.get("DATABRICKS_WAREHOUSE_ID")
@@ -523,7 +576,7 @@ def smoke_cte(ctx: Context) -> int:
         _show_warehouse(ctx, warehouse)
         version = _dbsql_version(ctx, warehouse)
         ctx.result("INFO", f"Warehouse DBSQL version: {version}")
-        statement = "".join(sql_statements(CTE_SQL, ctx.env))
+        statement = ";\n".join(sql_statements(CTE_SQL, ctx.env))
         try:
             rows = run_sql(
                 ctx,
@@ -533,6 +586,10 @@ def smoke_cte(ctx: Context) -> int:
                 placeholder=DRY_RUN_ROWS,
             )
         except (InfraError, DatabricksError) as err:
+            if not any(name in str(err) for name in CTE_UNSUPPORTED_ERRORS):
+                message = f"Recursive CTE query failed: {err}"
+                ctx.result("FAIL", message)
+                raise InfraError(message) from err
             ctx.result(
                 "FAIL",
                 "Recursive CTE is not supported on this warehouse. "

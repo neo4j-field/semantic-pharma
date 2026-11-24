@@ -9,7 +9,8 @@ privileges.
 
 Each principal gets an OAuth secret. Its application id and secret go to the
 root ``.env`` as PHARMA_DBX_<ROLE>_CLIENT_ID and PHARMA_DBX_<ROLE>_CLIENT_SECRET.
-The secret is never printed.
+Each secret's expiry date goes to PHARMA_DBX_<ROLE>_SECRET_EXPIRES as
+YYYY-MM-DD in UTC, or ``never``. The secret is never printed.
 
 Needs a Databricks account admin. Cost: none.
 """
@@ -17,6 +18,7 @@ Needs a Databricks account admin. Cost: none.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 from databricks.sdk.service.iam import (
     Group,
@@ -26,6 +28,7 @@ from databricks.sdk.service.iam import (
     ServicePrincipal,
     WorkspacePermission,
 )
+from databricks.sdk.service.oauth2 import SecretInfo
 
 from pharma_infra.core.cli import CommandGroup
 from pharma_infra.core.context import Context, InfraConfigError, InfraError
@@ -34,6 +37,7 @@ from pharma_settings import read_env_file
 
 DEFAULT_SECRET_LIFETIME_S = "7776000"
 ENV_NOTE = "Written by pharma-infra databricks principals"
+NEVER = "never"
 
 EPILOG = """\
 actions:
@@ -42,11 +46,22 @@ actions:
           group and assigns each group to the workspace as USER. Creates an OAuth
           secret only for a role whose secret is missing from .env, or whose client
           id in .env is not the principal's application id. Writes
-          PHARMA_DBX_<ROLE>_CLIENT_ID and PHARMA_DBX_<ROLE>_CLIENT_SECRET to .env
-          (mode 600), plus DATABRICKS_HOST when .env has none.
+          PHARMA_DBX_<ROLE>_CLIENT_ID, PHARMA_DBX_<ROLE>_CLIENT_SECRET and
+          PHARMA_DBX_<ROLE>_SECRET_EXPIRES to .env (mode 600), plus
+          DATABRICKS_HOST when .env has none. The expiry is YYYY-MM-DD in UTC,
+          or "never". For a kept secret with no expiry in .env, it reads the
+          principal's secrets and writes the earliest expiry.
   show    Print each role's group id and the principal's application id.
           Never prints a secret.
-  delete  Delete the principals and groups, and empty their keys in .env.
+  delete  Delete each role's principal when its application id is the
+          PHARMA_DBX_<ROLE>_CLIENT_ID in .env, and each role group whose only
+          members are principals being deleted. Warns and keeps the rest. Empties
+          PHARMA_DBX_<ROLE>_CLIENT_ID, PHARMA_DBX_<ROLE>_CLIENT_SECRET and
+          PHARMA_DBX_<ROLE>_SECRET_EXPIRES in .env for each role whose principal
+          was deleted or did not exist, right after that role is done. A kept
+          principal keeps its keys.
+
+Every action stops when two groups or principals share a role's name.
 
 The roles are FIELD_SALES, COMP_ANALYST, MARKET_ACCESS and SUPPLY_PLANNER.
 Account groups are used because workspace-local groups cannot be granted UC
@@ -86,6 +101,16 @@ def _scim_filter(name: str) -> str:
     return f'displayName eq "{name}"'
 
 
+def _only[T](kind: str, name: str, found: list[T]) -> T | None:
+    """The one object called ``name``, or None. Refuses more than one."""
+    if len(found) > 1:
+        raise InfraError(
+            f"{len(found)} account {kind} are named {name}. Expected at most one. "
+            "Delete or rename the extra ones by hand, then re-run."
+        )
+    return found[0] if found else None
+
+
 def _group_id(ctx: Context, name: str) -> str:
     """The id of the account group called ``name``. Empty when there is none."""
 
@@ -93,10 +118,20 @@ def _group_id(ctx: Context, name: str) -> str:
         found = ctx.account().groups.list(
             filter=_scim_filter(name), attributes="id,displayName"
         )
-        group = next(iter(found), None)
+        group = _only("groups", name, list(found))
         return (group.id or "") if group else ""
 
     return ctx.read(f"account groups list --filter '{_scim_filter(name)}'", call, "")
+
+
+def _group_members(ctx: Context, gid: str) -> list[str]:
+    """The SCIM ids of the group's members. List calls do not return members."""
+
+    def call() -> list[str]:
+        group = ctx.account().groups.get(gid)
+        return [m.value or "" for m in group.members or []]
+
+    return ctx.read(f"account groups get {gid}", call, [])
 
 
 def _principal(ctx: Context, name: str) -> Principal | None:
@@ -106,7 +141,7 @@ def _principal(ctx: Context, name: str) -> Principal | None:
         found = ctx.account().service_principals.list(
             filter=_scim_filter(name), attributes="id,applicationId,displayName"
         )
-        sp = next(iter(found), None)
+        sp = _only("service principals", name, list(found))
         return Principal(sp.id or "", sp.application_id or "") if sp else None
 
     label = f"account service-principals list --filter '{_scim_filter(name)}'"
@@ -138,8 +173,25 @@ def _create_principal(ctx: Context, names: RoleNames) -> Principal:
     return Principal(sp.id, sp.application_id)
 
 
-def _new_secret(ctx: Context, sp_id: str, lifetime: str) -> str:
-    """Make an OAuth secret. Only the call is logged, never its output."""
+def _expiry_date(raw: str | None) -> str | None:
+    """An SDK expire_time as YYYY-MM-DD in UTC, ``never`` when unset, else None."""
+    if not raw:
+        return NEVER
+    try:
+        stamp = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=UTC)
+    return stamp.astimezone(UTC).date().isoformat()
+
+
+def _new_secret(ctx: Context, sp_id: str, lifetime: str) -> tuple[str, str | None]:
+    """Make an OAuth secret. Returns it and its expiry date.
+
+    Only the call is logged, never its output. The expiry is None when the SDK
+    returns a time that cannot be read.
+    """
     response = ctx.change(
         f"account service-principal-secrets create {sp_id} --lifetime {lifetime}",
         lambda: ctx.account().service_principal_secrets.create(
@@ -147,10 +199,47 @@ def _new_secret(ctx: Context, sp_id: str, lifetime: str) -> str:
         ),
     )
     if response is None:
-        return "<secret>"
+        return "<secret>", "<expires>"
     if not response.secret:
         raise InfraError(f"Creating a secret for service principal {sp_id} failed")
-    return response.secret
+    return response.secret, _expiry_date(response.expire_time)
+
+
+def _stored_expiry(ctx: Context, names: RoleNames, sp_id: str) -> str | None:
+    """The expiry of the role's kept secret, read from the account. None if unknown.
+
+    The account cannot say which secret is the one in .env, so with several
+    secrets this is the earliest expiry, with a warning, so env check warns early.
+    """
+    secrets: list[SecretInfo] = ctx.read(
+        f"account service-principal-secrets list {sp_id}",
+        lambda: list(ctx.account().service_principal_secrets.list(sp_id)),
+        [],
+    )
+    if ctx.dry_run:
+        return "<expires>"
+    active = [s for s in secrets if (s.status or "ACTIVE") == "ACTIVE"]
+    if not active:
+        ctx.warn(
+            f"Service principal {names.name} has no active secret in the account. "
+            f"Leaving {names.dbx_secret_expires_key} empty."
+        )
+        return None
+    dates = [_expiry_date(s.expire_time) for s in active]
+    if None in dates:
+        ctx.warn(
+            f"A secret of {names.name} has an expiry time that cannot be read. "
+            f"Leaving {names.dbx_secret_expires_key} empty."
+        )
+        return None
+    if len(active) > 1:
+        ctx.warn(
+            f"Service principal {names.name} has {len(active)} active secrets, and "
+            "the account cannot say which one is in .env. Writing the earliest "
+            f"expiry to {names.dbx_secret_expires_key}."
+        )
+    known = [d for d in dates if d is not None and d != NEVER]
+    return min(known) if known else NEVER
 
 
 def _create_role(
@@ -161,13 +250,14 @@ def _create_role(
     ``pending`` holds values to write with the first secret, then is emptied.
     """
     role = names.role.value
+    # Look up both before creating either, so a duplicate name stops first.
     gid = _group_id(ctx, role)
+    sp = _principal(ctx, names.name)
     if gid:
         ctx.log(f"Group {role} exists with id {gid}.")
     else:
         gid = _create_group(ctx, role)
 
-    sp = _principal(ctx, names.name)
     if sp:
         ctx.log(f"Service principal {names.name} exists.")
     else:
@@ -197,13 +287,25 @@ def _create_role(
         names.dbx_client_secret_key
     ):
         ctx.log(f"{ctx.env_file} already holds a secret for {names.name}. Keeping it.")
+        if stored.get(names.dbx_secret_expires_key):
+            return
+        expires = _stored_expiry(ctx, names, sp.id)
+        if expires is not None:
+            ctx.save_env({**pending, names.dbx_secret_expires_key: expires}, ENV_NOTE)
+            pending.clear()
         return
     lifetime = f"{ctx.get('DATABRICKS_SP_SECRET_LIFETIME_SECONDS')}s"
-    secret = _new_secret(ctx, sp.id, lifetime)
+    secret, expires = _new_secret(ctx, sp.id, lifetime)
+    if expires is None:
+        ctx.warn(
+            f"The new secret for {names.name} has an expiry time that cannot be "
+            f"read. Leaving {names.dbx_secret_expires_key} empty."
+        )
     values = {
         **pending,
         names.dbx_client_id_key: sp.application_id,
         names.dbx_client_secret_key: secret,
+        names.dbx_secret_expires_key: expires or "",
     }
     ctx.save_env(values, ENV_NOTE)
     pending.clear()
@@ -251,24 +353,73 @@ def _delete_group(ctx: Context, gid: str) -> None:
     ctx.change(f"account groups delete {gid}", lambda: ctx.account().groups.delete(gid))
 
 
+def _owned_principal(ctx: Context, names: RoleNames) -> str | None:
+    """The SCIM id of the role's principal when .env holds its application id.
+
+    Empty when there is no principal. None when it is kept with a warning, which
+    also keeps the role's keys in .env. A dry run returns a placeholder.
+    """
+    role = names.role.value
+    sp = _principal(ctx, names.name)
+    if sp is None:
+        return f"<sp-id-{role}>" if ctx.dry_run else ""
+    client_id = ctx.get(names.dbx_client_id_key)
+    if client_id and sp.application_id == client_id:
+        return sp.id
+    reason = (
+        f"exists but {names.dbx_client_id_key} is empty in {ctx.env_file}"
+        if not client_id
+        else f"is not the one in {names.dbx_client_id_key}. It is not yours"
+    )
+    ctx.warn(
+        f"Service principal {names.name} ({sp.application_id}) {reason}. "
+        f"Not deleting it, and keeping {names.dbx_client_id_key}, "
+        f"{names.dbx_client_secret_key} and {names.dbx_secret_expires_key} in "
+        f"{ctx.env_file}."
+    )
+    return None
+
+
 def _delete(ctx: Context, found: list[RoleNames]) -> None:
     ctx.confirm(
         f"Delete the role service principals and groups ({_roles(found)}), "
         f"and empty their keys in {ctx.env_file}?"
     )
+    # Look up every role before the first delete, so a duplicate name anywhere
+    # stops delete before it changes anything.
+    sp_ids: dict[str, str | None] = {}
+    gids: dict[str, str] = {}
+    members: dict[str, list[str]] = {}
     for names in found:
         role = names.role.value
-        sp = _principal(ctx, names.name)
-        sp_id = sp.id if sp else (f"<sp-id-{role}>" if ctx.dry_run else "")
-        if sp_id:
-            _delete_principal(ctx, sp_id)
+        sp_ids[role] = _owned_principal(ctx, names)
         gid = _group_id(ctx, role) or (f"<group-id-{role}>" if ctx.dry_run else "")
-        if gid:
+        gids[role] = gid
+        members[role] = _group_members(ctx, gid) if gid else []
+    deleting = {sp_id for sp_id in sp_ids.values() if sp_id}
+    for names in found:
+        role = names.role.value
+        gid = gids[role]
+        others = [m for m in members[role] if m not in deleting]
+        if sp_id := sp_ids[role]:
+            _delete_principal(ctx, sp_id)
+        # Empty the keys of a role whose principal was deleted or did not exist,
+        # before its group and the next role, so .env matches the account if a
+        # later delete fails.
+        if sp_ids[role] is not None:
+            keys = (
+                names.dbx_client_id_key,
+                names.dbx_client_secret_key,
+                names.dbx_secret_expires_key,
+            )
+            ctx.save_env(dict.fromkeys(keys, ""), ENV_NOTE)
+        if others:
+            ctx.warn(
+                f"Group {role} ({gid}) has members other than the role principals "
+                "being deleted. Not deleting it."
+            )
+        elif gid:
             _delete_group(ctx, gid)
-    keys = [
-        key for n in found for key in (n.dbx_client_id_key, n.dbx_client_secret_key)
-    ]
-    ctx.save_env(dict.fromkeys(keys, ""), ENV_NOTE)
 
 
 def run(ctx: Context, action: str) -> int:

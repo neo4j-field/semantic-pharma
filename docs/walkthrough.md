@@ -293,7 +293,7 @@ This subpackage scores a batch. Each command reads and writes files in one resul
 - **`databricks smoke-cte`:** This command runs a recursive CTE on the SQL warehouse.
 - **`neo4j aura` and `neo4j local`:** These commands manage the Aura instance and the local Docker database.
 - **`teardown smoke` and `teardown all`:** These commands remove the smoke objects or every resource.
-- **`env check`:** This command checks the root `.env`.
+- **`env check`:** This command checks the root `.env`. It also checks the expiry date of each Databricks role secret.
 
 **Modules:**
 

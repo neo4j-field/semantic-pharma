@@ -29,7 +29,7 @@ The data lives in two places. Databricks holds 29 tables in the Unity Catalog ca
 Some steps need rights that a normal user does not have. Ask for them before you start.
 
 - **Fabric admin:** A Fabric admin turns on three tenant settings in step 2. A Fabric admin also allows the group `pharma-fabric-sps` to call Fabric APIs after step 10.
-- **Entra admin:** An Entra admin creates the four role apps and the group `pharma-fabric-sps` in step 10. The other option is to give you the Application Developer role.
+- **Entra admin:** The tenant blocks normal users from creating apps and groups. An Entra admin creates the four role apps and the group `pharma-fabric-sps` in step 10. The other option is to give you the Application Developer role and a role that can create security groups. To run the eval without the role apps, set `fabric.auth: azure_cli` in `eval/config/harness.yaml`. Fabric then has no per-role security.
 - **Databricks account admin:** An account admin runs step 9, which creates the role principals and groups.
 - **Databricks workspace and metastore admin:** You need workspace admin to create the warehouse, load data and deploy. You need `CREATE CATALOG`, `CREATE CONNECTION` and `CREATE STORAGE CREDENTIAL` on the metastore for steps 8 and 11. A metastore admin has all three.
 - **Azure Contributor:** You need Contributor on the resource group `rg-semantic-pharma` to create the capacity and the Access Connector.
@@ -193,9 +193,15 @@ uv run pharma-infra databricks catalogs show
 
 - **Who:** A workspace admin with `CREATE CATALOG` on the metastore runs this step.
 - **Creates:** `warehouse create` creates the serverless warehouse `pharma-serverless` and tags it `project=semantic-pharma`. `catalogs create` then creates the catalogs `pharma_demo` and `pharma_semantic`, their schemas and the staging volume.
-- **Existing warehouse:** `warehouse create` finds the warehouse by `DATABRICKS_WAREHOUSE_NAME`, and the default name is `pharma-serverless`. To reuse an existing warehouse, set `DATABRICKS_WAREHOUSE_NAME` to its name before you run `create`. `create` then writes that warehouse's id to `.env`. Without the name, `create` makes a new warehouse.
-- **Teardown warning:** `warehouse delete` deletes only the warehouse in `DATABRICKS_WAREHOUSE_ID`, and only when it has the tag `project=semantic-pharma`. A reused warehouse without that tag is refused. The shared warehouse `1ad956697a680c71` is never deleted.
-- **Adds to .env:** `warehouse create` writes `DATABRICKS_WAREHOUSE_ID`. `catalogs create` writes `PHARMA_STAGING_VOLUME_PATH`.
+- **Existing warehouse:** When `DATABRICKS_WAREHOUSE_ID` is set, every warehouse action uses that warehouse. `create` then reports it and creates nothing. To reuse an existing warehouse, set `DATABRICKS_WAREHOUSE_ID` to its id before you run `create`.
+- **Warehouse by name:** With no id, `create` looks for the warehouse named in `DATABRICKS_WAREHOUSE_NAME`. The default name is `pharma-serverless`. `create` reuses a same-name warehouse only when it has the tag `project=semantic-pharma`. A same-name warehouse without the tag stops `create` with an error. A same-name warehouse in `DELETED` or `DELETING` state counts as missing. With no same-name warehouse, `create` makes a new tagged one.
+- **Teardown warning:** `warehouse delete` deletes only the warehouse in `DATABRICKS_WAREHOUSE_ID`, and only when it has the tag `project=semantic-pharma`. A reused warehouse without that tag is refused.
+- **Shared warehouse:** `warehouse stop` and `warehouse delete` refuse the shared warehouse `1ad956697a680c71`. `warehouse show` still works on it.
+- **Delete and .env:** `warehouse delete` empties `DATABRICKS_WAREHOUSE_ID` after it deletes the warehouse. It also empties the id when the warehouse is already `DELETED` or `DELETING`. It empties the id in `.env` only when the `.env` value is that warehouse. A different id in `.env` stays, with a WARN.
+- **Warehouse not found:** When the warehouse is not in the workspace, `warehouse delete` keeps `DATABRICKS_WAREHOUSE_ID`. It prints a WARN that names the id and the host, and it exits 0. Check the host, then empty the id by hand.
+- **Shell setting:** After a delete, the command warns when your shell still sets `DATABRICKS_WAREHOUSE_ID`. Run `unset DATABRICKS_WAREHOUSE_ID` to clear it.
+- **Adds to .env:** `warehouse create` writes `DATABRICKS_WAREHOUSE_ID`. `catalogs create` writes `PHARMA_STAGING_VOLUME_PATH`. `catalogs delete` empties `PHARMA_STAGING_VOLUME_PATH` when the `.env` value is the staging volume path. A different path in `.env` stays, with a WARN.
+- **Check:** `warehouse show` prints the warehouse state and its JSON. `catalogs show` marks each catalog, schema and the staging volume present or missing. It exits 1 if any is missing.
 - **Cost:** A 2X-Small warehouse bills about $3 per hour while it runs. It starts on create.
 - **Stop:** A warehouse that `warehouse create` made stops by itself after 5 idle minutes. A reused warehouse keeps its own auto-stop setting. `uv run pharma-infra databricks warehouse stop` stops it at once.
 - **Storage root:** Set `DATABRICKS_CATALOG_STORAGE_ROOT` first if the metastore has no default storage root.
@@ -211,9 +217,16 @@ uv run pharma-infra databricks principals show
 - **Who:** A Databricks account admin runs this step with the account profile.
 - **Creates:** The command creates one account group and one service principal per role. The roles are FIELD_SALES, COMP_ANALYST, MARKET_ACCESS and SUPPLY_PLANNER. It assigns each group to the workspace.
 - **Secrets:** The command creates one OAuth secret per role. The secrets expire after `DATABRICKS_SP_SECRET_LIFETIME_SECONDS`, which defaults to 90 days. The harness signs in as each role with OAuth M2M from these `.env` names.
-- **Adds to .env:** The command writes `PHARMA_DBX_<ROLE>_CLIENT_ID` and `PHARMA_DBX_<ROLE>_CLIENT_SECRET` for each role. It also writes `DATABRICKS_HOST` when `.env` has none.
+- **Adds to .env:** The command writes `PHARMA_DBX_<ROLE>_CLIENT_ID`, `PHARMA_DBX_<ROLE>_CLIENT_SECRET` and `PHARMA_DBX_<ROLE>_SECRET_EXPIRES` for each role. It also writes `DATABRICKS_HOST` when `.env` has none.
+- **Secret expiry:** The command writes each new secret's expiry as a `YYYY-MM-DD` date in UTC, or `never` when the secret has no expiry. For a kept secret with an empty expiry key, it reads the principal's secrets from the account and writes that expiry. With several active secrets, it writes the earliest expiry and prints a WARN. The earliest date makes `env check` warn early.
+- **Expiry check:** `uv run pharma-infra env check` prints `RESULT WARN` when a role secret expires in 1 to 14 days. It prints `RESULT FAIL` when the secret expires today or has expired. To renew a secret, empty the role's `PHARMA_DBX_<ROLE>_CLIENT_SECRET` in `.env` and run `principals create` again.
 - **Cost:** Principals and groups cost nothing.
-- **Stop:** `uv run pharma-infra databricks principals delete` removes them and empties their keys in `.env`.
+- **Stop:** `uv run pharma-infra databricks principals delete` removes the role principals and groups by the rules below.
+- **Delete principals:** `delete` deletes a role principal only when its application id matches `PHARMA_DBX_<ROLE>_CLIENT_ID` in `.env`.
+- **Delete groups:** `delete` deletes a role group only when the group is empty or holds only principals being deleted.
+- **Delete keys:** `delete` empties a role's three keys in `.env` only when that role's principal was deleted or did not exist.
+- **Kept objects:** A kept principal, its group and its keys stay. The command prints a WARN for each one.
+- **Duplicate names:** Every `principals` action stops when two groups or two principals share a role name. Delete or rename the extra ones by hand, then run the command again.
 
 ### 10. Create the Fabric role principals
 
@@ -225,7 +238,10 @@ uv run pharma-infra fabric principals show
 
 - **Why:** The Databricks principals from step 9 cannot sign in to Fabric. Each role needs its own Entra app to read the Fabric SQL endpoint.
 - **Who:** This step needs rights to create Entra apps and groups. It is blocked today.
-- **Fix the block:** An Entra admin creates the four apps and the group `pharma-fabric-sps` with you as owner. The other option is to give you the Application Developer role. `principals create` then reuses those objects.
+- **Run without the apps:** Set `fabric.auth: azure_cli` in `eval/config/harness.yaml` to run the eval without the role apps. Fabric queries then run as your `az login`. Fabric has no per-role security in that mode, and only the read-only SQL guard blocks writes.
+- **Why it is blocked:** The tenant's authorization policy sets `allowedToCreateApps` and `allowedToCreateSecurityGroups` to false. A normal user therefore cannot create apps or security groups. `principals create` stops at `az ad group create` with "Insufficient privileges" and creates nothing.
+- **Fix the block:** An Entra admin creates the four apps and the group `pharma-fabric-sps` with you as owner. `principals create` then reuses those objects.
+- **Other fix:** An Entra admin gives you the Application Developer role and a role that can create security groups, such as Groups Administrator. Application Developer alone lets you create the apps but not the group.
 - **App names:** The apps are `pharma-sp-field-sales`, `pharma-sp-comp-analyst`, `pharma-sp-market-access` and `pharma-sp-supply-planner`. The names come from `eval/config/principals.yaml`.
 - **Creates:** The command adds each app to `pharma-fabric-sps` and gives each one Viewer on the workspace.
 - **Secrets:** The command creates one client secret per role. The secrets expire after `FABRIC_PRINCIPAL_SECRET_DAYS`, which defaults to 30.
@@ -275,8 +291,9 @@ uv run pharma-infra databricks smoke-genie
 ```
 
 - **smoke-federation:** The test logs the warehouse version, which must be 2025.40 or later. It checks that the row count of `supply_demo.dbo.material_ndc_xref` matches the Lakehouse. It also checks that every NDC keeps its dashes.
-- **smoke-cte:** The test runs a recursive CTE on the warehouse. A failure records the error and the version for the BOM trace decision.
+- **smoke-cte:** The test runs a recursive CTE on the warehouse. It reports the CTE as not supported only for a `PARSE_SYNTAX_ERROR` or `UNSUPPORTED_FEATURE` error. It then records the error and the version for the BOM trace decision. Any other error writes a `RESULT FAIL` line and exits 1.
 - **smoke-genie:** The test creates a smoke table and a smoke Genie space. A role principal then asks the space one question over one UC table and one federated table.
+- **smoke-genie checks:** Before it creates anything, `smoke-genie` checks the role's client id, secret and workspace group. It follows every page of the Genie space list to find the smoke space.
 - **Adds to .env:** This step adds nothing.
 - **Cost:** The tests use warehouse minutes and some Fabric capacity.
 - **Cleanup:** `uv run pharma-infra teardown smoke --keep-fabric-table` removes the smoke objects and keeps the real `MATERIAL_NDC_XREF`.
@@ -301,6 +318,8 @@ uv run pharma-load verify --manifest data/manifest.json --platform all
 
 ```bash
 uv run pharma-dbx compile --manifest data/manifest.json --data data/ --out data/semantic/databricks
+uv run pharma-dbx validate --plan data/semantic/databricks/deploy_plan.json \
+  --profile <admin profile> --var WAREHOUSE_ID=<id>
 uv run pharma-dbx deploy --plan data/semantic/databricks/deploy_plan.json --dry-run \
   --var WAREHOUSE_ID=<id> --var PARENT_PATH=<path> --var PAGE_OWNER_ID=<id>
 uv run pharma-dbx deploy --plan data/semantic/databricks/deploy_plan.json \
@@ -311,6 +330,7 @@ uv run pharma-dbx deploy --plan data/semantic/databricks/deploy_plan.json \
 >
 > ```bash
 > P=data/semantic/databricks/deploy_plan.json
+> uv run pharma-dbx validate --plan $P --var WAREHOUSE_ID=<id>
 > uv run pharma-dbx deploy --plan $P --only build --var WAREHOUSE_ID=<id>
 > uv run pharma-dbx deploy --plan $P --only metadata --var WAREHOUSE_ID=<id>
 > uv run pharma-dbx deploy --plan $P --section domains --var WAREHOUSE_ID=<id>
@@ -319,7 +339,11 @@ uv run pharma-dbx deploy --plan data/semantic/databricks/deploy_plan.json \
 
 - **Who:** A workspace admin runs this step. The Domains build on account-level governed tags, so the user also needs the right to create governed tags.
 - **Compile:** `compile` writes the layer into `data/semantic/databricks`. Do not compile into the committed `semantic/databricks`, because a test checks that tree against the test fixtures.
+- **Validate:** `pharma-dbx validate` creates each function and metric view of the plan in a scratch schema named `pharma_semantic.validate_<8 hex digits>`. It reports every statement that Databricks rejects, and it exits 1 if any fails. It drops the scratch schema at the end.
+- **Validate rights:** Validate needs `USE CATALOG` and `CREATE SCHEMA` on `pharma_semantic`.
+- **Validate gap:** Validate does not check the fallback functions in `61_functions_bounded.sql`. They are not in the deploy plan.
 - **Dry run:** The dry run prints every step and makes no calls. Read it before the live run.
+- **Build first:** Fix every validate failure before you deploy. When you deploy one phase at a time, stop if `--only build` fails, and do not run `--only metadata`. The metadata phase sets masks and row filters that call functions from the build phase, so it fails without them.
 - **Phases:** The deploy runs three phases in order. `build` creates the schemas, reference tables, UC functions and metric views. `metadata` writes comments, constraints, certification tags, masks, row filters and domain tags. `knowledge` creates the governed tags, Domains, Pages and the Genie space.
 - **Variables:** `WAREHOUSE_ID` is always required. The other variables are required only when the chosen steps use them. `PARENT_PATH` is the workspace folder for the Genie space, used by the `genie` section. `PAGE_OWNER_ID` is the owner of the 28 knowledge pages, used by the `pages` section.
 - **Profile:** Deploy uses `DATABRICKS_CONFIG_PROFILE`. Pass `--profile <name>` to use another one.
@@ -352,7 +376,7 @@ uv run pharma-infra databricks warehouse stop
 ```
 
 - **Fabric:** Suspend keeps the workspace, the Lakehouse, the tables and the settings. Resume with `uv run pharma-infra fabric capacity resume`.
-- **Databricks:** The warehouse stops by itself after 5 idle minutes. The `stop` command ends the bill at once.
+- **Databricks:** The warehouse stops by itself after 5 idle minutes. The `stop` command ends the bill at once. It prints the warehouse state.
 - **Federation:** Federated reads fail while the capacity is suspended. Resume the capacity before any run that reads `supply_demo`.
 
 ## Cost summary
@@ -383,7 +407,7 @@ uv run pharma-infra fabric principals show
 
 - **Capacity:** `capacity show` prints `Active`.
 - **Endpoint:** `smoke-tsql` logs `RESULT PASS` for both traps.
-- **Federation:** `federation show` prints the connector, credential, connection and catalog. `smoke-federation` logs `RESULT PASS`.
+- **Federation:** `federation show` prints the connector, credential, connection and catalog. It marks each object present or missing. It exits 1 if any is missing. `smoke-federation` logs `RESULT PASS`.
 - **Data:** `pharma-load verify` reports 0 failed checks on all three targets. Verify checks data only, so it does not compare comments or tags. Expect 3 skipped checks for the `ic_goal` row filter and the `pathpt_lvl.pat_key` mask.
 - **Principals:** `principals show` lists four apps with future secret expiry dates. It never prints a secret.
 - **Layer:** A second run of the step 15 commands finishes with no errors. The `genie` section prints `Genie space updated`.
@@ -399,7 +423,7 @@ uv run pharma-infra fabric principals show
 | Federated read fails with 401 "Access token validation failed" | A OneLake SAS setting is off. | Check the tenant settings in step 2 and the workspace setting in step 4. |
 | Federated read fails while Fabric works | The capacity is suspended, or the connector lost its workspace role. | Resume the capacity. Run `uv run pharma-infra databricks federation show` and check the workspace role. |
 | `supply_demo` table not found | The foreign catalog lowercases table names. | Query `supply_demo.dbo.material_ndc_xref`, not `MATERIAL_NDC_XREF`. |
-| "Insufficient privileges" from `fabric principals create` | The tenant blocks app and group creation for your account. | Ask an Entra admin to create the apps and the group with you as owner, or to give you Application Developer. |
+| "Insufficient privileges" from `fabric principals create` | The tenant blocks app and group creation for your account. | Ask an Entra admin to create the apps and the group with you as owner. Or ask for Application Developer plus a role that can create security groups. Or set `fabric.auth: azure_cli` in `eval/config/harness.yaml` to run without the role apps, with no per-role security on Fabric. |
 | `databricks principals create` fails on auth | The account profile is missing or you are not an account admin. | Log in with the account profile and set `DATABRICKS_ACCOUNT_PROFILE`. |
 | A role principal gets "permission denied" on `supply_demo` or `pharma_semantic` | The grants ran before the catalog or the layer existed. | Run `uv run pharma-infra databricks grants` again. |
 | `pharma-load` says a setting is missing | The setting is empty or missing in `.env`. | Fill in the named setting in `.env`. |
