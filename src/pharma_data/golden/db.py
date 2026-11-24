@@ -2,7 +2,8 @@
 
 Databricks tables resolve as pharma_demo.<schema>.<table>. Fabric tables resolve
 as supply_demo.dbo.<TABLE>. Every query run through a Session is recorded with
-its platform and row count, so a golden answer can list the SQL behind it.
+its dialect (always DuckDB), catalog and row count, so a golden answer can list
+the SQL behind it.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ import duckdb
 from pharma_data.spec import DATABRICKS, DATABRICKS_CATALOG, SPECS
 
 FABRIC_CATALOG = "supply_demo"
+DIALECT = "duckdb"
 
 Row = tuple[Any, ...]
 
@@ -69,9 +71,13 @@ class Session:
     log: list[dict[str, Any]] = field(default_factory=list)
 
     def run(self, platform: str, sql: str) -> list[Row]:
+        """Run sql and log it as DuckDB SQL over the platform's catalog."""
         sql = " ".join(sql.split())
         rows = self.con.execute(sql).fetchall()
-        self.log.append({"platform": platform, "sql": sql, "rows": len(rows)})
+        catalog = DATABRICKS_CATALOG if platform == DATABRICKS else FABRIC_CATALOG
+        self.log.append(
+            {"dialect": DIALECT, "catalog": catalog, "sql": sql, "rows": len(rows)}
+        )
         return [tuple(plain(v) for v in row) for row in rows]
 
     def take(self) -> list[dict[str, Any]]:

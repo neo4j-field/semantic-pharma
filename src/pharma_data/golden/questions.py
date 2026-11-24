@@ -585,9 +585,14 @@ def q10(ctx: Context) -> Answer:
     commercial = _in_product(s, ndc.values())
     exposed = [fg for fg in fgs if ndc.get(fg) in commercial]
     trx = _window_trx(s, [ndc[fg] for fg in exposed])
+    labels = {
+        p["ndc11"]: p["product"]
+        for p in _product_labels(s, [ndc[fg] for fg in exposed])
+    }
     products = [
         {
             "finished_good": fg,
+            "product": labels[ndc[fg]],
             "ndc11": ndc[fg],
             "via": sorted(via[fg]),
             "trx_13w": trx.get(ndc[fg], 0),

@@ -33,7 +33,10 @@ def test_entry_shape(golden: dict[str, Any], qid: str) -> None:
     assert entry["check"] == CHECKS[qid]
     assert entry["golden_sql"]
     for query in entry["golden_sql"]:
-        assert query["platform"] in {"databricks", "fabric"}
+        assert query["dialect"] == "duckdb"
+        assert "platform" not in query
+        assert query["catalog"] in {"pharma_demo", "supply_demo"}
+        assert query["sql"].count(f"{query['catalog']}.") > 0
         assert query["sql"].startswith(("SELECT", "WITH"))
 
 
@@ -44,6 +47,11 @@ def test_change_log(golden_dir: Path, manifest: dict[str, Any]) -> None:
         f"## {qid}" for qid in QIDS
     ]
     assert "—" not in text
+    assert "RAW_3P" not in text
+    assert "CLMLNS_ADJ" not in text
+    assert "PATHPT_LVL" not in text
+    assert "pharma_demo.raw_3p.pathpt_lvl" in text
+    assert "pharma_demo.raw_3p.clmlns_adj" in text
 
 
 def test_q1(answers: dict[str, Any]) -> None:
@@ -175,6 +183,12 @@ def test_q10(answers: dict[str, Any]) -> None:
         "FG-1002",
         "FG-1003",
         "FG-2001",
+    ]
+    assert [p["product"] for p in a["commercial_products"]] == [
+        "LACRIVIA 0.1% 5 mL",
+        "LACRIVIA 0.1% 10 mL",
+        "CYCLOSPORINE OS 0.05% 5 mL",
+        "OCULON 0.005% 2.5 mL",
     ]
     assert a["trx_13w_at_risk"] == 19802
 
