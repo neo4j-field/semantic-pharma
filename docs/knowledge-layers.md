@@ -76,7 +76,7 @@ Every step is safe to run again. `--dry-run` prints the steps without running th
 
 ## Neo4j layer: pharma-neo
 
-- **`pharma-neo render`:** The command renders `semantic/neo4j/schema.cypher` and `semantic/neo4j/load.cypher` from `src/pharma_semantic/neo4j/model.py`. The model defines 39 node labels, each with one key and a uniqueness constraint. A test checks that the rendered files match the model.
+- **`pharma-neo render`:** The command renders `semantic/neo4j/schema.cypher` and the three `load_*.cypher` files from `src/pharma_semantic/neo4j/model.py`. The model defines 39 node labels, each with one key and a uniqueness constraint. Tests validate the named statements and their parameters.
 - **`pharma-neo build`:** The command builds a plan, then loads it into the graph. The plan adds a `Layer` node with the as-of date, manifest hash and seed. It then adds the catalog, the semantics, the supply network and the reference sets.
 - **`pharma-neo check`:** The command compares the graph with the plan and with the source row counts.
 - **`pharma-neo snapshot`:** The command writes a deterministic Cypher export to `semantic/neo4j/snapshot/layer.cypher`. It also records the SHA-256 of that export.
