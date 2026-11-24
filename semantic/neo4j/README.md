@@ -1,6 +1,6 @@
 # Neo4j knowledge layer
 
-This folder holds the Cypher files of the arm N layer. `pharma-neo render` writes `schema.cypher` and `load.cypher` from `src/pharma_semantic/neo4j/model.py`. Do not edit those two files by hand. `tools.cypher`, `checks.cypher` and `snapshot.cypher` are written by hand.
+This folder holds the Cypher files of the arm N layer. `pharma-neo render` writes `schema.cypher` and `load_*.cypher` from `src/pharma_semantic/neo4j/model.py`. The load files group node upserts, relationship upserts and pruning statements. `tools.cypher`, `checks.cypher` and `snapshot.cypher` are written by hand.
 
 ## What get_context reads from the graph
 

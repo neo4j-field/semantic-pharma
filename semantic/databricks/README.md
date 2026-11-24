@@ -11,7 +11,7 @@ uv run pharma-dbx compile --manifest <manifest.json> --data <generator data dir>
 The default output is `data/semantic/databricks`. Use `--out semantic/databricks` with default resource settings to regenerate the committed fixture. For a separate deployment, use its own `PHARMA_ENV_FILE` and output directory. Deploy and validate check that the plan's resource settings match the active environment.
 
 - **Inputs:** The compiler reads `semantic/shared/knowledge/`, the manifest, the reference rows under `<data>/knowledge/` and the dev questions in `eval/questions/dev.yaml`.
-- **Determinism:** The output has no timestamps and every list is sorted. Two runs on the same inputs write the same bytes.
+- **Artifact layout:** The compiler groups long SQL files by complete statements and records their order in `deploy_plan.json`. The reference compiles are checked for valid metadata and deployment targets.
 - **Current inputs:** The committed files were compiled from the test fixture manifest, `tests/pharma_semantic_shared/fixtures/manifest.json`. Compile again once the generator writes the real manifest.
 
 ## Contents
@@ -25,10 +25,10 @@ The default output is `data/semantic/databricks`. Use `--out semantic/databricks
 | `sql/31_policy_tags.sql` | One `pharma_policy_<id>` tag per policy on each table and column it restricts. The value is the policy's effect. |
 | `sql/40_governance.sql` | The mask and row filter functions, then the direct masks and row filters. |
 | `sql/41_governance_abac.sql` | The ABAC variant of the same controls. |
-| `sql/50_reference_load.sql` | Reference sets, policies, table status and the prior decision memory. |
-| `sql/60_functions.sql` | The UC functions that mirror the arm N tools. They use a recursive CTE. |
-| `sql/61_functions_bounded.sql` | A fixed-depth fallback for the trace and lead time functions. |
-| `sql/70_metric_views.sql` | The metric views. Their YAML is also in `metric_views/`. |
+| `sql/50_reference_load*.sql` | Reference sets, policies, table status and the prior decision memory. |
+| `sql/60_functions*.sql` | The UC functions that mirror the arm N tools. They use a recursive CTE. |
+| `sql/61_functions_bounded*.sql` | A fixed-depth fallback for the trace and lead time functions. |
+| `sql/70_metric_views*.sql` | The metric views. Their YAML is also in `metric_views/`. |
 | `sql/80_domain_tags.sql` | The tags that place tables and metric views in their domains. |
 | `genie/serialized_space.json` | The Genie Agent space. |
 | `genie/space.json` | The create and update request body for the space. |
@@ -129,7 +129,7 @@ uv run pharma-dbx validate --profile <profile> --var WAREHOUSE_ID=<id>
 - **Errors:** A rejected statement does not stop the run. Validate prints each failure with its step index, section, object name and server message. It exits with code 1 when any statement failed, and with code 0 when all passed.
 - **Privileges:** The caller needs `USE CATALOG` and `CREATE SCHEMA` on `pharma_semantic`, and the same reads as a deploy.
 - **Options:** Validate takes `--plan`, `--governance`, `--var`, `--profile` and `--dry-run` as deploy does. `WAREHOUSE_ID` is required for a live run. With `--dry-run`, validate prints the statements and makes no calls.
-- **Limits:** Validate does not run the bounded functions in `61_functions_bounded.sql`, because they are not in the plan. It creates the objects only and does not call them, so it catches errors at create time.
+- **Limits:** Validate does not run the bounded functions in `61_functions_bounded*.sql`, because they are not in the plan. It creates the objects only and does not call them, so it catches errors at create time.
 
 ## Snapshot
 
@@ -148,7 +148,7 @@ The snapshot hashes the Genie `serialized_space`, the UC metadata dump and the m
 
 The layer relies on these features. Confirm each one at G3.
 
-- **Recursive CTE:** Recursive CTEs need DBR 17.0. Their support inside a SQL function is unverified. `61_functions_bounded.sql` is the fallback.
+- **Recursive CTE:** Recursive CTEs need DBR 17.0. Their support inside a SQL function is unverified. `61_functions_bounded*.sql` contains the fallback statements in numbered order.
 - **Metric view agent metadata:** Display names, synonyms and formats need DBR 17.3.
 - **ABAC:** ABAC policies are in Beta.
 - **Pages and Domains:** Both are previews. The domain body follows the `Domain` type and the governed tag body follows the `TagPolicy` type in databricks-sdk 0.170.0. The Pages REST shape is an assumption.

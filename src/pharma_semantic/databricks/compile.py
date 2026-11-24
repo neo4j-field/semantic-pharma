@@ -62,13 +62,72 @@ class SqlFile:
     statements: list[Statement]
 
 
+ARTIFACT_LINE_LIMIT = 500
+
+
+def _json_records(data: Any, depth: int, expand: int) -> str:
+    if depth >= expand or not data or not isinstance(data, (dict, list)):
+        return json.dumps(data, sort_keys=True, ensure_ascii=False)
+    indent = "  " * depth
+    if isinstance(data, dict):
+        opening, closing = "{", "}"
+        records = [
+            json.dumps(key, ensure_ascii=False)
+            + ": "
+            + _json_records(value, depth + 1, expand)
+            for key, value in sorted(data.items())
+        ]
+    else:
+        opening, closing = "[", "]"
+        records = [_json_records(value, depth + 1, expand) for value in data]
+    body = (",\n" + indent + "  ").join(records)
+    return f"{opening}\n{indent}  {body}\n{indent}{closing}"
+
+
 def dump_json(data: Any) -> str:
-    return json.dumps(data, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+    """Keep record boundaries visible in large deployment artifacts."""
+    text = json.dumps(data, indent=2, sort_keys=True, ensure_ascii=False)
+    if len(text.splitlines()) <= ARTIFACT_LINE_LIMIT:
+        return text + "\n"
+    for expand in (4, 3, 2):
+        text = _json_records(data, 0, expand)
+        if len(text.splitlines()) <= ARTIFACT_LINE_LIMIT:
+            break
+    return text + "\n"
 
 
 def _write(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
+
+
+def _write_sql_artifact(out: Path, file: SqlFile, names: ResourceNames) -> None:
+    header = f"{file.title}\n{_HEADER}"
+    header_lines = len(header.strip().splitlines()) + 2
+    chunks: list[list[Statement]] = [[]]
+    lines = header_lines
+    for statement in file.statements:
+        size = len(statement.sql.rstrip().splitlines()) + 1
+        if chunks[-1] and lines + size > ARTIFACT_LINE_LIMIT:
+            chunks.append([])
+            lines = header_lines
+        chunks[-1].append(statement)
+        lines += size
+
+    path = out / "sql" / file.name
+    written = set()
+    for part, statements in enumerate(chunks, start=1):
+        output = path if part == 1 else path.with_stem(f"{path.stem}_{part:02d}")
+        note = (
+            f"\nPart {part} of {len(chunks)}. "
+            "Use deploy_plan.json for the full sequence."
+            if len(chunks) > 1
+            else ""
+        )
+        _write(output, names.physical(render_sql_file(header + note, statements)))
+        written.add(output)
+    for stale in set(path.parent.glob(f"{path.stem}_[0-9][0-9].sql")) - written:
+        stale.unlink()
 
 
 def _certification(
@@ -190,10 +249,8 @@ def compile_all(
         SqlFile("70_metric_views.sql", "Metric views.", mv_statements),
         SqlFile("80_domain_tags.sql", "Domain membership tags.", domain_tags),
     ]
-    for f in sql_files:
-        write(
-            Path("sql") / f.name, render_sql_file(f"{f.title}\n{_HEADER}", f.statements)
-        )
+    for sql_file in sql_files:
+        _write_sql_artifact(out, sql_file, names)
     for v in views:
         write(Path("metric_views") / f"{v.name}.yaml", v.yaml_text)
     _write(out / "genie/serialized_space.json", dump_json(physical_space))

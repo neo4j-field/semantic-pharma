@@ -341,7 +341,7 @@ uv run pharma-dbx deploy --plan data/semantic/databricks/deploy_plan.json \
 - **Compile:** `compile` writes the layer into `data/semantic/databricks`. Do not compile into the committed `semantic/databricks`, because a test checks that tree against the test fixtures.
 - **Validate:** `pharma-dbx validate` creates each function and metric view of the plan in a scratch schema named `pharma_semantic.validate_<8 hex digits>`. It reports every statement that Databricks rejects, and it exits 1 if any fails. It drops the scratch schema at the end.
 - **Validate rights:** Validate needs `USE CATALOG` and `CREATE SCHEMA` on `pharma_semantic`.
-- **Validate gap:** Validate does not check the fallback functions in `61_functions_bounded.sql`. They are not in the deploy plan.
+- **Validate gap:** Validate does not check the fallback functions in `61_functions_bounded*.sql`. They are not in the deploy plan.
 - **Dry run:** The dry run prints every step and makes no calls. Read it before the live run.
 - **Build first:** Fix every validate failure before you deploy. When you deploy one phase at a time, stop if `--only build` fails, and do not run `--only metadata`. The metadata phase sets masks and row filters that call functions from the build phase, so it fails without them.
 - **Phases:** The deploy runs three phases in order. `build` creates the schemas, reference tables, UC functions and metric views. `metadata` writes comments, constraints, certification tags, masks, row filters and domain tags. `knowledge` creates the governed tags, Domains, Pages and the Genie space.

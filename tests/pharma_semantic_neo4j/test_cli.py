@@ -118,10 +118,13 @@ def test_connection_errors_exit_cleanly(
     assert capsys.readouterr().err.startswith("pharma-neo: ")
 
 
-def test_render_writes_the_committed_files(tmp_path: Path) -> None:
+def test_render_writes_structured_query_files(tmp_path: Path) -> None:
     assert main(["render", "--out", str(tmp_path)]) == 0
+    assert {path.name for path in tmp_path.iterdir()} == {
+        cypher.SCHEMA_FILE, *cypher.LOAD_PARTS
+    }
     for name in (cypher.SCHEMA_FILE, cypher.LOAD_FILE):
-        assert (tmp_path / name).read_text() == (cypher.CYPHER_DIR / name).read_text()
+        assert cypher.load_file(name, tmp_path) == cypher.load_file(name)
 
 
 def test_commands_without_connection_settings_exit_2(

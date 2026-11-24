@@ -16,11 +16,14 @@ from .conftest import FakeGraph
 STATEMENTS = cypher.all_statements()
 
 
-def test_rendered_files_are_current() -> None:
-    assert (
-        cypher.CYPHER_DIR / cypher.SCHEMA_FILE
-    ).read_text() == cypher.render_schema()
-    assert (cypher.CYPHER_DIR / cypher.LOAD_FILE).read_text() == cypher.render_load()
+def test_committed_queries_cover_the_rendered_model() -> None:
+    schema = cypher.load_file(cypher.SCHEMA_FILE)
+    load_queries = cypher.load_file(cypher.LOAD_FILE)
+    for saved, rendered in (
+        (schema, cypher.parse_named(cypher.render_schema(), "schema")),
+        (load_queries, cypher.parse_named(cypher.render_load(), "load")),
+    ):
+        assert saved == rendered
 
 
 @pytest.mark.parametrize("key", sorted(STATEMENTS), ids=lambda k: f"{k[0]}:{k[1]}")
