@@ -36,6 +36,22 @@ def require_env(name: str) -> str:
     return value
 
 
+class Service(StrEnum):
+    """A service a run connects to. Each one signs in with its own keys."""
+
+    DATABRICKS_SQL = "Databricks SQL warehouse"
+    GENIE = "Genie"
+    FABRIC_SQL = "Fabric SQL analytics endpoint"
+    NEO4J = "Neo4j"
+
+
+NEO4J_KEYS = ("NEO4J_URI", "NEO4J_USERNAME", "NEO4J_PASSWORD")
+"""The variables pharma_semantic.neo4j.config.Neo4jSettings.from_env requires."""
+
+EnvRequirement = tuple[str, ...]
+"""Environment variable names of which at least one must be set. Most hold one."""
+
+
 @dataclass(frozen=True)
 class Prices:
     """USD per million tokens."""
@@ -83,6 +99,17 @@ class DatabricksEndpoint:
 
 DEPLOYED_GOVERNANCE_SQL = "data/semantic/databricks/sql/40_governance.sql"
 
+# The env names harness.yaml's databricks block may override.
+DATABRICKS_ENV_DEFAULTS = MappingProxyType(
+    {
+        "host_env": "DATABRICKS_HOST",
+        "http_path_env": "DATABRICKS_HTTP_PATH",
+        "warehouse_id_env": "DATABRICKS_WAREHOUSE_ID",
+        "genie_space_id_env": "PHARMA_GENIE_SPACE_ID",
+    }
+)
+FABRIC_SERVER_ENV = "FABRIC_SQL_ENDPOINT"
+
 
 @dataclass(frozen=True)
 class HarnessConfig:
@@ -104,6 +131,43 @@ class HarnessConfig:
     # Extra attempts for a run that ends with an infra error. See runner.
     infra_retries: int = 2
 
+    def databricks_env(self, key: str) -> str:
+        """The env name in harness.yaml's databricks block, or its default."""
+        return str(self.databricks.get(key, DATABRICKS_ENV_DEFAULTS[key]))
+
+    @property
+    def fabric_server_env(self) -> str:
+        return str(self.fabric.get("server_env", FABRIC_SERVER_ENV))
+
+    def endpoint_env(self, service: Service) -> tuple[EnvRequirement, ...]:
+        """The env names a service's endpoint is read from, without credentials.
+
+        Neo4j reads its URI with its credentials, so it has none here.
+        """
+        host = (self.databricks_env("host_env"),)
+        match service:
+            case Service.DATABRICKS_SQL:
+                path = (
+                    self.databricks_env("http_path_env"),
+                    self.databricks_env("warehouse_id_env"),
+                )
+                return host, path
+            case Service.GENIE:
+                return host, (self.databricks_env("genie_space_id_env"),)
+            case Service.FABRIC_SQL:
+                return ((self.fabric_server_env,),)
+            case Service.NEO4J:
+                return ()
+
+    def databricks_host(self, env: Mapping[str, str] | None = None) -> str:
+        """The bare workspace host from host_env, which may be a host or a URL."""
+        env = os.environ if env is None else env
+        host_env = self.databricks_env("host_env")
+        host = env.get(host_env)
+        if not host:
+            raise ConfigError(f"environment variable {host_env} is not set")
+        return normalize_host(host)
+
     def databricks_endpoint(
         self, env: Mapping[str, str] | None = None
     ) -> DatabricksEndpoint:
@@ -113,19 +177,16 @@ class HarnessConfig:
         warehouse_id_env as /sql/1.0/warehouses/<id>.
         """
         env = os.environ if env is None else env
-        host_env = self.databricks.get("host_env", "DATABRICKS_HOST")
-        host = env.get(host_env)
-        if not host:
-            raise ConfigError(f"environment variable {host_env} is not set")
-        path_env = self.databricks.get("http_path_env", "DATABRICKS_HTTP_PATH")
-        id_env = self.databricks.get("warehouse_id_env", "DATABRICKS_WAREHOUSE_ID")
+        host = self.databricks_host(env)
+        path_env = self.databricks_env("http_path_env")
+        id_env = self.databricks_env("warehouse_id_env")
         http_path = env.get(path_env)
         if not http_path:
             warehouse_id = env.get(id_env)
             if not warehouse_id:
                 raise ConfigError(f"set {path_env} or {id_env}")
             http_path = WAREHOUSE_HTTP_PATH.format(warehouse_id.strip())
-        return DatabricksEndpoint(host=normalize_host(host), http_path=http_path)
+        return DatabricksEndpoint(host=host, http_path=http_path)
 
 
 def _retries(value: Any) -> int:
@@ -199,10 +260,12 @@ CREDENTIALS_HINT = (
 )
 
 
-def missing_credentials_error(names: Iterable[str]) -> ConfigError:
+def missing_credentials_error(
+    names: Iterable[str], label: str = "credentials"
+) -> ConfigError:
     """One error that lists every unset credential name. It never holds a value."""
     listed = ", ".join(dict.fromkeys(names))
-    return ConfigError(f"credentials not set: {listed}. {CREDENTIALS_HINT}")
+    return ConfigError(f"{label} not set: {listed}. {CREDENTIALS_HINT}")
 
 
 def _unset(keys: Iterable[str], env: Mapping[str, str]) -> list[str]:
@@ -358,21 +421,9 @@ def load_principals(path: Path) -> dict[Role, Principal]:
     return principals
 
 
-class Service(StrEnum):
-    """A service a run connects to. Each one signs in with its own keys."""
-
-    DATABRICKS_SQL = "Databricks SQL warehouse"
-    GENIE = "Genie"
-    FABRIC_SQL = "Fabric SQL analytics endpoint"
-    NEO4J = "Neo4j"
-
-
 Needs = Mapping[Service, frozenset[Role]]
 """Each service a run connects to, with the roles whose principals it signs in as.
 Neo4j signs in with NEO4J_* whatever the role."""
-
-NEO4J_KEYS = ("NEO4J_URI", "NEO4J_USERNAME", "NEO4J_PASSWORD")
-"""The variables pharma_semantic.neo4j.config.Neo4jSettings.from_env requires."""
 
 PLATFORM_SERVICES = MappingProxyType(
     {Platform.DATABRICKS: Service.DATABRICKS_SQL, Platform.FABRIC: Service.FABRIC_SQL}
@@ -428,18 +479,22 @@ def _role_credentials(
             raise ValueError(f"{service} does not sign in as a role")
 
 
-def needed_keys(needs: Needs, principals: Mapping[Role, Principal]) -> list[str]:
-    """The env names the needed services sign in with, in a stable order.
+def needed_env(
+    needs: Needs, principals: Mapping[Role, Principal], harness: HarnessConfig
+) -> list[EnvRequirement]:
+    """The env names the needed services connect with, in a stable order: each
+    service's endpoint, then its sign-in keys.
 
     A needed role whose principal has no block for a service is a ConfigError.
     """
-    keys: list[str] = []
+    required: list[EnvRequirement] = []
     no_block: list[str] = []
     for service in Service:
         if service not in needs:
             continue
+        required += harness.endpoint_env(service)
         if service is Service.NEO4J:
-            keys += NEO4J_KEYS
+            required += [(key,) for key in NEO4J_KEYS]
             continue
         for role in (r for r in Role if r in needs[service]):
             principal = principals[role]
@@ -447,26 +502,34 @@ def needed_keys(needs: Needs, principals: Mapping[Role, Principal]) -> list[str]
             if creds is None:
                 no_block.append(f"{principal.name} for the {service}")
             else:
-                keys += creds.keys
+                required += [(key,) for key in creds.keys]
     if no_block:
         raise ConfigError(
             f"principals.yaml gives no credentials to {', '.join(no_block)}"
         )
-    return list(dict.fromkeys(keys))
+    return list(dict.fromkeys(required))
 
 
-def require_credentials(
+def require_environment(
     needs: Needs,
     principals: Mapping[Role, Principal],
+    harness: HarnessConfig,
     env: Mapping[str, str] | None = None,
 ) -> None:
-    """Raise one ConfigError that names every unset key the needed services use.
+    """Raise one ConfigError that names every unset variable the needed services
+    connect with, endpoints and credentials alike. It never holds a value.
 
-    Services the run does not connect to are not checked.
+    Services the run does not connect to are not checked. A requirement that any
+    of several names meets is listed as "A or B".
     """
-    keys = needed_keys(needs, principals)
-    if missing := _unset(keys, os.environ if env is None else env):
-        raise missing_credentials_error(missing)
+    env = os.environ if env is None else env
+    missing = [
+        " or ".join(names)
+        for names in needed_env(needs, principals, harness)
+        if len(_unset(names, env)) == len(names)
+    ]
+    if missing:
+        raise missing_credentials_error(missing, label="environment variables")
 
 
 def resolve_application_ids(
