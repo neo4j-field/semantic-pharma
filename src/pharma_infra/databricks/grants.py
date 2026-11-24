@@ -36,6 +36,8 @@ from pharma_infra.core.names import (
 from pharma_infra.core.roles import role_names
 from pharma_infra.core.templates import sql_statements
 from pharma_infra.databricks.catalogs import catalog_exists, exists
+from pharma_infra.databricks.warehouse import verify_named_warehouse
+from pharma_settings.resources import same_workspace_path
 
 SQL_DIR = INFRA_DIR / "databricks" / "sql"
 GRANTS_PHARMA_SQL = SQL_DIR / "grants_pharma.sql"
@@ -257,6 +259,9 @@ def run(
             "each role can open it."
         )
     ctx.confirm(f"{question} This starts the warehouse if it is stopped.")
+    verify_named_warehouse(ctx, warehouse)
+    if space_id:
+        _verify_genie_target(ctx, space_id)
 
     # Genie reads these tables as the user, so each needs a table grant once
     # pharma-dbx deploy has created it.
@@ -323,6 +328,35 @@ def run(
         return 0
     _genie_can_run(ctx, space_id)
     return 0 if _check_genie_access(ctx, space_id, make_role_client) else 1
+
+
+def _verify_genie_target(ctx: Context, space_id: str) -> None:
+    title = ctx.get("PHARMA_GENIE_SPACE_TITLE")
+    parent = ctx.get("GENIE_PARENT_PATH")
+    if not (title or parent):
+        return
+    space = ctx.read(
+        f"genie get-space {space_id} # check grant target",
+        lambda: ctx.workspace().genie.get_space(space_id),
+        None,
+    )
+    if ctx.dry_run:
+        return
+    if space is None:
+        raise InfraError(f"Genie space {space_id} did not return target metadata.")
+    expected_title = title or ctx.resources.genie_title
+    if space.title != expected_title:
+        raise InfraError(
+            f"Genie space {space_id} has title {space.title!r}, "
+            f"expected {expected_title!r}. Check {GENIE_SPACE_ENV}."
+        )
+    if parent and (
+        not space.parent_path or not same_workspace_path(space.parent_path, parent)
+    ):
+        raise InfraError(
+            f"Genie space {space_id} has parent path {space.parent_path!r}, "
+            f"expected {parent!r}. Check {GENIE_SPACE_ENV}."
+        )
 
 
 def _genie_can_run(ctx: Context, space_id: str) -> None:

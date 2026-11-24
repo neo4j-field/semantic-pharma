@@ -215,15 +215,16 @@ def _require_role_group(ctx: Context, role: str) -> None:
         )
 
 
-def _genie_space(ctx: Context, warehouse_id: str) -> str:
-    """The smoke Genie space id. Creates the space when it does not exist."""
-    found = smoke_space_ids(ctx, [])
-    if found:
+def _genie_space(
+    ctx: Context, warehouse_id: str, parent_path: str | None, existing_id: str | None
+) -> str:
+    """Create the smoke space when the scoped lookup found no match."""
+    if existing_id:
         ctx.log(
             f"Genie space '{ctx.resources.smoke_genie_title}' exists "
-            f"with id {found[0]}."
+            f"with id {existing_id}."
         )
-        return found[0]
+        return existing_id
     # Tables in serialized_space must be sorted by identifier.
     tables = sorted(
         ctx.resources.physical(t) for t in (GENIE_UC_TABLE, GENIE_FED_TABLE)
@@ -235,7 +236,6 @@ def _genie_space(ctx: Context, warehouse_id: str) -> str:
         },
         separators=(",", ":"),
     )
-    parent_path = ctx.get("GENIE_PARENT_PATH") or None
     label = (
         f"genie create-space {warehouse_id} {serialized} "
         f"--title '{ctx.resources.smoke_genie_title}' "
@@ -313,8 +313,17 @@ def smoke_genie(
             "Run the Genie smoke test? It creates a smoke table and a Genie space, "
             f"and runs Genie SQL on warehouse {warehouse}."
         )
+        parent_path = ctx.get("GENIE_PARENT_PATH") or None
+        found = smoke_space_ids(ctx, [], parent_path=parent_path or "")
+        if len(found) > 1:
+            raise InfraError(
+                f"Found multiple matching Genie spaces for "
+                f"{ctx.resources.smoke_genie_title!r}: {', '.join(found)}"
+            )
         run_sql_file(ctx, GENIE_SETUP_SQL, warehouse, role_group=group)
-        space_id = _genie_space(ctx, warehouse)
+        space_id = _genie_space(
+            ctx, warehouse, parent_path, found[0] if found else None
+        )
         ctx.result("INFO", f"Genie space id: {space_id}")
         ctx.change(
             f"permissions update genie {space_id}: group {group} CAN_RUN",

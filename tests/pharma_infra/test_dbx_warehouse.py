@@ -239,6 +239,22 @@ def test_show_and_stop_use_the_id_over_the_name(make_ctx, api, ws, capsys) -> No
     assert api.stopped == ["wh-2"]
 
 
+@pytest.mark.parametrize("action", ["create", "stop", "delete"])
+def test_explicit_warehouse_name_rejects_a_stale_id(  # type: ignore[no-untyped-def]
+    make_ctx, api, ws, action
+) -> None:
+    api.add("wh-main", "pharma-serverless")
+    ctx = make_ctx(
+        {"DATABRICKS_WAREHOUSE_ID": "wh-main", "DATABRICKS_WAREHOUSE_NAME": "pilot"},
+        workspace=ws,
+    )
+
+    with pytest.raises(InfraError, match=r"DATABRICKS_WAREHOUSE_NAME.*pilot"):
+        warehouse.run(ctx, action)
+
+    assert api.created == api.stopped == api.deleted == []
+
+
 @pytest.mark.parametrize("state", [State.RUNNING, State.DELETED, State.DELETING])
 def test_show_and_stop_print_the_state(make_ctx, api, ws, capsys, state) -> None:  # type: ignore[no-untyped-def]
     api.add("wh-1", "pharma-serverless", state=state)

@@ -3,9 +3,10 @@
 ``create`` makes a serverless PRO warehouse with one cluster, tags it
 ``project=semantic-pharma`` and writes its id to the root ``.env`` as
 DATABRICKS_WAREHOUSE_ID. When DATABRICKS_WAREHOUSE_ID is set, every action uses
-that warehouse. ``delete`` removes only the warehouse in DATABRICKS_WAREHOUSE_ID,
-and only when it carries that tag, then empties DATABRICKS_WAREHOUSE_ID in .env
-when .env holds that id.
+that warehouse. ``create``, ``stop`` and ``delete`` verify its name when
+DATABRICKS_WAREHOUSE_NAME is set. ``delete`` removes that warehouse only when
+it carries the project tag. When .env holds that id, delete empties
+DATABRICKS_WAREHOUSE_ID there.
 ``stop`` and ``delete`` refuse the shared warehouse.
 """
 
@@ -53,8 +54,8 @@ actions:
 
 Needs: DATABRICKS_CONFIG_PROFILE (or DATABRICKS_HOST with auth) for a workspace admin
        DATABRICKS_WAREHOUSE_ID (needed by delete; when set, every action uses it)
-       DATABRICKS_WAREHOUSE_NAME (default pharma-serverless; used when the id is
-       empty)
+       DATABRICKS_WAREHOUSE_NAME (default pharma-serverless when finding by name;
+       when explicitly set, must match the id for create, stop and delete)
        DATABRICKS_WAREHOUSE_SIZE (default 2X-Small)
        DATABRICKS_WAREHOUSE_AUTO_STOP_MINS (default 5)
 Cost: the warehouse bills about 4 DBU per hour at 2X-Small (roughly $3 per hour)
@@ -64,7 +65,7 @@ DATABRICKS_WAREHOUSE_AUTO_STOP_MINS idle minutes.
 
 
 def _settings(ctx: Context) -> tuple[str, str, int]:
-    name = ctx.default_env("DATABRICKS_WAREHOUSE_NAME", DEFAULT_NAME)
+    name = ctx.get("DATABRICKS_WAREHOUSE_NAME") or DEFAULT_NAME
     size = ctx.default_env("DATABRICKS_WAREHOUSE_SIZE", DEFAULT_SIZE)
     mins = ctx.default_env(
         "DATABRICKS_WAREHOUSE_AUTO_STOP_MINS", DEFAULT_AUTO_STOP_MINS
@@ -175,6 +176,25 @@ def _get_set_id(ctx: Context, wh_id: str) -> GetWarehouseResponse | None:
     return ctx.read(f"get SQL warehouse {wh_id}", get, None)
 
 
+def _verify_name(
+    ctx: Context, warehouse_id: str, warehouse: GetWarehouseResponse
+) -> None:
+    name = ctx.get("DATABRICKS_WAREHOUSE_NAME")
+    if name and warehouse.name != name:
+        raise InfraError(
+            f"DATABRICKS_WAREHOUSE_NAME is {name!r}, but warehouse {warehouse_id} "
+            f"is named {warehouse.name!r}. Check DATABRICKS_WAREHOUSE_ID."
+        )
+
+
+def verify_named_warehouse(ctx: Context, warehouse_id: str) -> None:
+    """Verify an explicitly configured warehouse name before changing its ACL."""
+    if ctx.get("DATABRICKS_WAREHOUSE_NAME"):
+        info = _get_set_id(ctx, warehouse_id)
+        if info is not None:
+            _verify_name(ctx, warehouse_id, info)
+
+
 def _create(ctx: Context) -> None:
     from databricks.sdk.service.sql import CreateWarehouseRequestWarehouseType
 
@@ -183,6 +203,8 @@ def _create(ctx: Context) -> None:
     set_id = ctx.get("DATABRICKS_WAREHOUSE_ID")
     if set_id:
         info = _get_set_id(ctx, set_id)
+        if info is not None:
+            _verify_name(ctx, set_id, info)
         label = info.name if info is not None else "<warehouse-name>"
         ctx.log(
             f"DATABRICKS_WAREHOUSE_ID is set: warehouse {label} ({set_id}) exists. "
@@ -284,6 +306,7 @@ def _stop(ctx: Context) -> None:
         None,
     )
     if info is not None:
+        _verify_name(ctx, wh_id, info)
         state = info.state.value if info.state else "unknown"
         ctx.log(f"Warehouse {wh_id} state: {state}")
     # stop returns at once. The warehouse finishes stopping on its own.
@@ -319,6 +342,8 @@ def _delete(ctx: Context) -> None:
             "DATABRICKS_WAREHOUSE_ID. Empty it by hand once you confirm it is gone."
         )
         return
+    if not ctx.dry_run:
+        _verify_name(ctx, wh_id, info)
     if is_deleted(info):
         state = info.state.value if info.state else ""
         ctx.log(f"Warehouse {wh_id} is {state}.")

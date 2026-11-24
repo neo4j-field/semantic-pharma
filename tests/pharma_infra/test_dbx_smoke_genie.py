@@ -235,6 +235,52 @@ def test_smoke_genie_reuses_the_space_and_the_role(make_ctx, capsys) -> None:  #
     assert role.calls[0][1:] == ("app-fs", "fs-secret")
 
 
+@pytest.mark.parametrize("existing_pilot", [False, True])
+def test_smoke_genie_never_reuses_a_space_in_another_folder(  # type: ignore[no-untyped-def]
+    make_ctx, existing_pilot
+) -> None:
+    title = "semantic-pharma P1 smoke"
+    ws = Workspace()
+    ws.genie.spaces = [
+        GenieSpace(space_id="main", title=title, parent_path="/Shared/main")
+    ]
+    if existing_pilot:
+        ws.genie.spaces.append(
+            GenieSpace(
+                space_id="pilot", title=title, parent_path="/Workspace/Shared/pilot"
+            )
+        )
+    role = _role(_message(BOTH_TABLES))
+    env = {**GENIE_ENV, "GENIE_PARENT_PATH": "/Shared/pilot"}
+
+    assert smoke.smoke_genie(make_ctx(env, workspace=ws), role) == 0
+
+    expected = "pilot" if existing_pilot else "new-space"
+    assert ws.permissions.updates[0][1] == expected
+    assert role.genie.asked[0][0] == expected
+    assert [space["parent_path"] for space in ws.genie.created] == (
+        [] if existing_pilot else ["/Shared/pilot"]
+    )
+
+
+def test_smoke_genie_rejects_ambiguous_matches_before_setup(make_ctx) -> None:  # type: ignore[no-untyped-def]
+    ws = Workspace()
+    ws.genie.spaces = [
+        GenieSpace(
+            space_id=space_id,
+            title="semantic-pharma P1 smoke",
+            parent_path="/Shared/pilot",
+        )
+        for space_id in ("first", "second")
+    ]
+    env = {**GENIE_ENV, "GENIE_PARENT_PATH": "/Shared/pilot"}
+    with pytest.raises(InfraError, match=r"multiple.*Genie spaces"):
+        smoke.smoke_genie(make_ctx(env, workspace=ws), _role(_message(BOTH_TABLES)))
+    assert ws.statement_execution.statements == []
+    assert ws.genie.created == []
+    assert ws.permissions.updates == []
+
+
 def test_smoke_genie_finds_the_space_on_a_later_page(make_ctx, capsys) -> None:  # type: ignore[no-untyped-def]
     pages = {
         None: GenieListSpacesResponse(

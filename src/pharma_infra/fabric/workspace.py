@@ -54,6 +54,18 @@ def _fab_get(ctx: Context, placeholder: str, path: str, query: str) -> str:
     )
 
 
+def verify_workspace_ids(ctx: Context) -> None:
+    """Check the configured IDs against the named workspace and Lakehouse."""
+    for setting, path in (
+        ("FABRIC_WORKSPACE_ID", workspace_path(ctx)),
+        ("FABRIC_LAKEHOUSE_ID", lakehouse_path(ctx)),
+    ):
+        expected = ctx.get(setting)
+        actual = _fab_get(ctx, expected, path, "id")
+        if not actual or expected.casefold() != actual.casefold():
+            raise InfraError(f"{setting} is {expected!r}, but {path} has id {actual!r}")
+
+
 def _ids(ctx: Context) -> dict[str, str]:
     """The workspace id, the Lakehouse id and the SQL endpoint. None is secret."""
     ws, lh = workspace_path(ctx), lakehouse_path(ctx)

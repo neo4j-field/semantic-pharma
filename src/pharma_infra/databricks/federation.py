@@ -27,7 +27,12 @@ from pharma_infra.core.cli import CommandGroup
 from pharma_infra.core.context import INFRA_DIR, REPO_DIR, Context, InfraError
 from pharma_infra.core.databricks import run_sql
 from pharma_infra.core.templates import sql_statements
-from pharma_infra.fabric.workspace import DEFAULT_LAKEHOUSE, fab_exists, workspace_path
+from pharma_infra.fabric.workspace import (
+    DEFAULT_LAKEHOUSE,
+    fab_exists,
+    verify_workspace_ids,
+    workspace_path,
+)
 
 DEFAULT_CONNECTOR = "pharma-onelake-connector"
 DEFAULT_CREDENTIAL = "onelake_supply_cred"
@@ -140,6 +145,46 @@ def _run_sql_file(ctx: Context, path: Path) -> None:
         run_sql(ctx, statement, warehouse_id=warehouse)
 
 
+def _check_existing_targets(ctx: Context, connection: str, credential: str) -> bool:
+    """Check immutable OneLake options before reusing a connection or catalog."""
+    workspace_id = ctx.get("FABRIC_WORKSPACE_ID")
+    lakehouse_id = ctx.get("FABRIC_LAKEHOUSE_ID")
+    existing = _get(
+        ctx,
+        f"workspace connections get {connection}",
+        lambda: ctx.workspace().connections.get(connection),
+    )
+    if existing is not None:
+        options = existing.options or {}
+        if (
+            options.get("workspace") or ""
+        ).casefold() != workspace_id.casefold() or options.get(
+            "credential"
+        ) != credential:
+            raise InfraError(
+                f"Existing OneLake connection {connection!r} does not match the "
+                "configured Fabric workspace ID and storage credential."
+            )
+
+    catalog = ctx.resources.foreign_catalog
+    existing_catalog = _get(
+        ctx,
+        f"workspace catalogs get {catalog}",
+        lambda: ctx.workspace().catalogs.get(catalog),
+    )
+    if existing_catalog is not None:
+        options = existing_catalog.options or {}
+        if (
+            existing_catalog.connection_name != connection
+            or (options.get("data_item") or "").casefold() != lakehouse_id.casefold()
+        ):
+            raise InfraError(
+                f"Existing OneLake catalog {catalog!r} does not match the configured "
+                "connection and Fabric Lakehouse ID."
+            )
+    return existing is not None
+
+
 def _create(ctx: Context, ws: str) -> None:
     ctx.require_env(
         "AZURE_LOCATION",
@@ -156,6 +201,9 @@ def _create(ctx: Context, ws: str) -> None:
         "They are free. Queries on them "
         "cost warehouse and Fabric capacity time."
     )
+
+    verify_workspace_ids(ctx)
+    connection_exists = _check_existing_targets(ctx, connection, credential)
 
     # 1. Access connector
     if ctx.probe(_connector_show(ctx)):
@@ -195,7 +243,7 @@ def _create(ctx: Context, ws: str) -> None:
 
     # 4. Connection. CREATE CONNECTION has no IF NOT EXISTS in the OneLake doc,
     # so check first.
-    if _connection_exists(ctx, connection):
+    if connection_exists:
         ctx.log(f"Connection {connection} already exists.")
     else:
         _run_sql_file(ctx, CONNECTION_SQL)

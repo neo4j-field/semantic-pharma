@@ -342,9 +342,52 @@ class RoleClients:
         return SimpleNamespace(genie=SimpleNamespace(get_space=get_space))
 
 
+@pytest.mark.parametrize(
+    ("title", "parent", "mismatch"),
+    [("Main", "/Shared/pilot", "title"), ("Pilot", "/Shared/main", "parent path")],
+)
+def test_grants_reject_a_stale_genie_id(
+    make_ctx, dbx, space_files, title, parent, mismatch
+) -> None:  # type: ignore[no-untyped-def]
+    client = dbx.client()
+    client.genie = SimpleNamespace(
+        get_space=lambda _: SimpleNamespace(title=title, parent_path=parent)
+    )
+    env = {
+        **_role_env(),
+        "PHARMA_GENIE_SPACE_TITLE": "Pilot",
+        "GENIE_PARENT_PATH": "/Shared/pilot",
+    }
+    with pytest.raises(InfraError, match=mismatch):
+        grants.run(make_ctx(env, workspace=client), make_role_client=RoleClients().make)
+    assert dbx.statements == dbx.acl == dbx.space_acl == []
+
+
+def test_grants_reject_a_stale_named_warehouse_id(make_ctx, dbx, space_files) -> None:  # type: ignore[no-untyped-def]
+    client = dbx.client()
+    client.warehouses.get = lambda _: SimpleNamespace(name="main", state=None)
+    env = {**ENV, "DATABRICKS_WAREHOUSE_NAME": "pilot"}
+    with pytest.raises(InfraError, match=r"DATABRICKS_WAREHOUSE_NAME.*pilot"):
+        grants.run(make_ctx(env, workspace=client))
+    assert dbx.statements == dbx.acl == dbx.space_acl == []
+
+
 def test_grants_can_run_on_the_genie_space(make_ctx, dbx, space_files, capsys) -> None:  # type: ignore[no-untyped-def]
     roles = RoleClients()
-    ctx = make_ctx(_role_env(), workspace=dbx.client())
+    client = dbx.client()
+    client.genie = SimpleNamespace(
+        get_space=lambda _: SimpleNamespace(
+            title="Pilot", parent_path="/Workspace/Shared/pilot"
+        )
+    )
+    client.warehouses.get = lambda _: SimpleNamespace(name="pilot", state=None)
+    env = {
+        **_role_env(),
+        "GENIE_PARENT_PATH": "/Shared/pilot",
+        "PHARMA_GENIE_SPACE_TITLE": "Pilot",
+        "DATABRICKS_WAREHOUSE_NAME": "pilot",
+    }
+    ctx = make_ctx(env, workspace=client)
     assert grants.run(ctx, make_role_client=roles.make) == 0
     assert [(t, i, a.group_name, a.permission_level) for t, i, a in dbx.space_acl] == [
         ("genie", SPACE_ID, role, PermissionLevel.CAN_RUN) for role in ROLES
