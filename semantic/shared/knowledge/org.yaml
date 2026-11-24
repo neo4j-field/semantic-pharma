@@ -9,6 +9,8 @@ teams:
   - {name: Compliance, description: "Owns data-use agreements and restricted data."}
 
 roles:
+  # COMMERCIAL_ANALYST is in the shared knowledge only. No question is asked as it,
+  # and it has no principal.
   - {name: COMMERCIAL_ANALYST, team: Commercial Analytics, description: "Analyzes demand and share."}
   - {name: MARKET_ACCESS, team: Market Access, description: "Analyzes payer access and claims."}
   - {name: FIELD_SALES, team: Field Operations, description: "Field sales leadership and reps."}
