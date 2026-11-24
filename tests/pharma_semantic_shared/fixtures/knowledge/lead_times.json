@@ -1,0 +1,99 @@
+[
+  {
+    "material_typ": "RAW",
+    "transit_days": 7
+  },
+  {
+    "material_typ": "COMPONENT",
+    "make_days": 4,
+    "qc_days": 3,
+    "transit_days": 3
+  },
+  {
+    "material_typ": "INTERMEDIATE",
+    "make_days": 3,
+    "qc_days": 2
+  },
+  {
+    "material_typ": "SEMI",
+    "make_days": 3,
+    "qc_days": 4
+  },
+  {
+    "material_typ": "FILL",
+    "make_days": 2,
+    "qc_days": 1
+  },
+  {
+    "material_typ": "KIT",
+    "make_days": 1
+  },
+  {
+    "material_typ": "FG",
+    "make_days": 1,
+    "qc_days": 7,
+    "transit_days": 4
+  },
+  {
+    "material_id": "RM-221",
+    "transit_days": 6,
+    "note": "ocean + road from S-104 (IN) to the S-201 premix site"
+  },
+  {
+    "material_id": "CMP-310",
+    "make_days": 5,
+    "qc_days": 3,
+    "transit_days": 2,
+    "note": "made by S-201, shipped to PL-01"
+  },
+  {
+    "material_id": "SEMI-031",
+    "make_days": 2,
+    "qc_days": 2
+  },
+  {
+    "material_id": "SEMI-044",
+    "make_days": 3,
+    "qc_days": 5
+  },
+  {
+    "material_id": "SEMI-045",
+    "make_days": 3,
+    "qc_days": 5
+  },
+  {
+    "material_id": "FG-1001",
+    "make_days": 1,
+    "qc_days": 14,
+    "transit_days": 4,
+    "note": "QC release incl. 14-day sterility test; 4 days to DC"
+  },
+  {
+    "material_id": "FG-1002",
+    "make_days": 1,
+    "qc_days": 14,
+    "transit_days": 4,
+    "note": "QC release incl. 14-day sterility test; 4 days to DC"
+  },
+  {
+    "material_id": "FG-1003",
+    "make_days": 1,
+    "qc_days": 14,
+    "transit_days": 4,
+    "note": "QC release incl. 14-day sterility test; 4 days to DC"
+  },
+  {
+    "material_id": "FG-2001",
+    "make_days": 1,
+    "qc_days": 14,
+    "transit_days": 4,
+    "note": "QC release incl. 14-day sterility test; 4 days to DC"
+  },
+  {
+    "material_id": "FG-2002",
+    "make_days": 1,
+    "qc_days": 14,
+    "transit_days": 4,
+    "note": "QC release incl. 14-day sterility test; 4 days to DC"
+  }
+]

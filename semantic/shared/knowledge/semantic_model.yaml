@@ -1,0 +1,148 @@
+# OSI 0.1.1 semantic models hold the ratified metric definitions.
+# Dataset sources are fully qualified tables from contracts/tables.json.
+# metric_links.yaml adds what OSI cannot express: the columns, concept, owner and status of each metric.
+version: "0.1.1"
+
+semantic_model:
+  - name: commercial
+    description: "Pharma commercial semantic model: demand, share, payer access, claims and field force (Databricks pharma_demo)."
+    ai_context:
+      instructions: "Market share always divides by the brand's market definition (biz.mkt_def_driver), never by all products. Paid and rejection rates exclude reversals (adj_stat = 'V'). Time windows are week-ending Fridays in rxt_wkly. Data is current as of 2026-09-30."
+    datasets:
+      - name: rx_weekly
+        source: pharma_demo.raw_3p.rxt_wkly
+        description: "Weekly TRx/NRx by prescriber, pack, plan and channel."
+        fields:
+          - {name: wk_end_dt, expression: {dialects: [{dialect: ANSI_SQL, expression: wk_end_dt}]}, dimension: {is_time: true}}
+          - {name: prod_ndc11, expression: {dialects: [{dialect: ANSI_SQL, expression: prod_ndc11}]}}
+          - {name: chnl_cd, expression: {dialects: [{dialect: ANSI_SQL, expression: chnl_cd}]}}
+          - {name: plan_id, expression: {dialects: [{dialect: ANSI_SQL, expression: plan_id}]}}
+          - {name: prscrbr_me, expression: {dialects: [{dialect: ANSI_SQL, expression: prscrbr_me}]}}
+          - {name: trx_qty, expression: {dialects: [{dialect: ANSI_SQL, expression: trx_qty}]}}
+      - name: product
+        source: pharma_demo.core.product
+        primary_key: [prod_ndc11]
+        fields:
+          - {name: prod_ndc11, expression: {dialects: [{dialect: ANSI_SQL, expression: prod_ndc11}]}}
+          - {name: brand_nm, expression: {dialects: [{dialect: ANSI_SQL, expression: brand_nm}]}}
+      - name: market_definition
+        source: pharma_demo.biz.mkt_def_driver
+        fields:
+          - {name: prod_ndc11, expression: {dialects: [{dialect: ANSI_SQL, expression: prod_ndc11}]}}
+          - {name: mkt_def, expression: {dialects: [{dialect: ANSI_SQL, expression: mkt_def}]}}
+      - name: claims
+        source: pharma_demo.raw_3p.clmlns_adj
+        fields:
+          - {name: clm_dt, expression: {dialects: [{dialect: ANSI_SQL, expression: clm_dt}]}, dimension: {is_time: true}}
+          - {name: prod_ndc11, expression: {dialects: [{dialect: ANSI_SQL, expression: prod_ndc11}]}}
+          - {name: plan_id, expression: {dialects: [{dialect: ANSI_SQL, expression: plan_id}]}}
+          - {name: adj_stat, expression: {dialects: [{dialect: ANSI_SQL, expression: adj_stat}]}}
+          - {name: rej_rsn_cd, expression: {dialects: [{dialect: ANSI_SQL, expression: rej_rsn_cd}]}}
+          - {name: abndn_flg, expression: {dialects: [{dialect: ANSI_SQL, expression: abndn_flg}]}}
+      - name: reject_codes
+        source: pharma_demo.ref.rej_code
+        primary_key: [rej_rsn_cd]
+        fields:
+          - {name: rej_rsn_cd, expression: {dialects: [{dialect: ANSI_SQL, expression: rej_rsn_cd}]}}
+          - {name: rej_grp, expression: {dialects: [{dialect: ANSI_SQL, expression: rej_grp}]}}
+      - name: payer_spine
+        source: pharma_demo.core.payer_spine
+        primary_key: [plan_id]
+        fields:
+          - {name: plan_id, expression: {dialects: [{dialect: ANSI_SQL, expression: plan_id}]}}
+          - {name: plan_nm, expression: {dialects: [{dialect: ANSI_SQL, expression: plan_nm}]}}
+          - {name: payer_nm, expression: {dialects: [{dialect: ANSI_SQL, expression: payer_nm}]}}
+      - name: prescriber
+        source: pharma_demo.core.prescriber
+        primary_key: [prscrbr_me]
+        fields:
+          - {name: prscrbr_me, expression: {dialects: [{dialect: ANSI_SQL, expression: prscrbr_me}]}}
+          - {name: terr_id, expression: {dialects: [{dialect: ANSI_SQL, expression: terr_id}]}}
+      - name: ic_goal
+        source: pharma_demo.core.ic_goal
+        fields:
+          - {name: rep_id, expression: {dialects: [{dialect: ANSI_SQL, expression: rep_id}]}}
+          - {name: trx_goal, expression: {dialects: [{dialect: ANSI_SQL, expression: trx_goal}]}}
+      - name: calls
+        source: pharma_demo.core.call_act
+        fields:
+          - {name: call_id, expression: {dialects: [{dialect: ANSI_SQL, expression: call_id}]}}
+          - {name: call_dt, expression: {dialects: [{dialect: ANSI_SQL, expression: call_dt}]}, dimension: {is_time: true}}
+      - name: call_plan
+        source: pharma_demo.core.call_plan
+        fields:
+          - {name: plan_calls, expression: {dialects: [{dialect: ANSI_SQL, expression: plan_calls}]}}
+    relationships:
+      - {name: rx_to_product, from: rx_weekly, to: product, from_columns: [prod_ndc11], to_columns: [prod_ndc11]}
+      - {name: rx_to_market_definition, from: rx_weekly, to: market_definition, from_columns: [prod_ndc11], to_columns: [prod_ndc11]}
+      - {name: rx_to_payer_spine, from: rx_weekly, to: payer_spine, from_columns: [plan_id], to_columns: [plan_id]}
+      - {name: rx_to_prescriber, from: rx_weekly, to: prescriber, from_columns: [prscrbr_me], to_columns: [prscrbr_me]}
+      - {name: claims_to_product, from: claims, to: product, from_columns: [prod_ndc11], to_columns: [prod_ndc11]}
+      - {name: claims_to_reject_codes, from: claims, to: reject_codes, from_columns: [rej_rsn_cd], to_columns: [rej_rsn_cd]}
+      - {name: claims_to_payer_spine, from: claims, to: payer_spine, from_columns: [plan_id], to_columns: [plan_id]}
+    metrics:
+      - name: trx_share_by_market
+        description: "Brand TRx share within its therapeutic market: brand TRx / TRx of all packs in the brand's market definition (biz.mkt_def_driver). Ratified by Commercial Analytics. Never divide by all products."
+        expression: {dialects: [{dialect: ANSI_SQL, expression: "SUM(CASE WHEN product.brand_nm = :brand THEN rx_weekly.trx_qty ELSE 0 END) / SUM(rx_weekly.trx_qty)  -- rx_weekly JOIN market_definition WHERE market_definition.mkt_def = <brand's market>"}]}
+      - name: paid_rate
+        description: "Share of adjudicated claims that were paid: paid / (paid + rejected). Reversals (adj_stat = 'V') are excluded. Ratified by Market Access; used in the Payer Report."
+        expression: {dialects: [{dialect: ANSI_SQL, expression: "SUM(CASE WHEN claims.adj_stat = 'P' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN claims.adj_stat IN ('P', 'R') THEN 1 ELSE 0 END), 0)"}]}
+      - name: paid_rate_rep_v1
+        description: "Legacy Rep Report variant of paid rate: paid / all claim lines, so reversals count as not paid. NOT ratified; differs from paid_rate by ~1-2 points."
+        expression: {dialects: [{dialect: ANSI_SQL, expression: "SUM(CASE WHEN claims.adj_stat = 'P' THEN 1 ELSE 0 END) / COUNT(*)"}]}
+      - name: rejection_rate
+        description: "Rejected / (paid + rejected); reversals excluded."
+        expression: {dialects: [{dialect: ANSI_SQL, expression: "SUM(CASE WHEN claims.adj_stat = 'R' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN claims.adj_stat IN ('P', 'R') THEN 1 ELSE 0 END), 0)"}]}
+      - name: rejection_rate_by_group
+        description: "Rejections in a reject group (ref.rej_code.rej_grp, e.g. PRIOR_AUTH) / (paid + rejected)."
+        expression: {dialects: [{dialect: ANSI_SQL, expression: "SUM(CASE WHEN claims.adj_stat = 'R' AND reject_codes.rej_grp = :group THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN claims.adj_stat IN ('P', 'R') THEN 1 ELSE 0 END), 0)"}]}
+      - name: abandonment_after_rejection
+        description: "Rejected claims the patient abandoned / rejected claims."
+        expression: {dialects: [{dialect: ANSI_SQL, expression: "SUM(CASE WHEN claims.adj_stat = 'R' AND claims.abndn_flg = 'Y' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN claims.adj_stat = 'R' THEN 1 ELSE 0 END), 0)"}]}
+      - name: ic_attainment
+        description: "Paced IC attainment QTD: rep territory TRx for the goal brand since quarter start / (quarterly trx_goal x elapsed weeks / 13). Ratified by Finance."
+        expression: {dialects: [{dialect: ANSI_SQL, expression: "SUM(rx_weekly.trx_qty) / (MAX(ic_goal.trx_goal) * COUNT(DISTINCT rx_weekly.wk_end_dt) / 13)"}]}
+      - name: call_plan_adherence
+        description: "Actual calls / planned calls in the quarter, per rep."
+        expression: {dialects: [{dialect: ANSI_SQL, expression: "COUNT(calls.call_id) / NULLIF(SUM(call_plan.plan_calls), 0)"}]}
+
+  - name: supply
+    description: "Supply-chain semantic model: suppliers, BOM, POs, inventory and shipments (Fabric SUPPLY_DEMO)."
+    ai_context:
+      instructions: "The BOM is up to 9 levels deep and the Fabric SQL endpoint has no recursive CTEs; use trace_supply_exposure or explicit self-joins. Only QUALIFIED_FLG = 'Y' suppliers count as sources. NDCs here are dashed; strip dashes to join Databricks."
+    datasets:
+      - name: purchase_orders
+        source: SUPPLY_DEMO.dbo.PURCH_ORD
+        primary_key: [PO_ID]
+        fields:
+          - {name: PO_ID, expression: {dialects: [{dialect: ANSI_SQL, expression: PO_ID}]}}
+          - {name: SUPPLIER_ID, expression: {dialects: [{dialect: ANSI_SQL, expression: SUPPLIER_ID}]}}
+          - {name: PROMISED_SHIP_DT, expression: {dialects: [{dialect: ANSI_SQL, expression: PROMISED_SHIP_DT}]}, dimension: {is_time: true}}
+          - {name: ACTUAL_SHIP_DT, expression: {dialects: [{dialect: ANSI_SQL, expression: ACTUAL_SHIP_DT}]}, dimension: {is_time: true}}
+          - {name: STATUS, expression: {dialects: [{dialect: ANSI_SQL, expression: STATUS}]}}
+      - name: inventory
+        source: SUPPLY_DEMO.dbo.DC_INV
+        fields:
+          - {name: ON_HAND_UNITS, expression: {dialects: [{dialect: ANSI_SQL, expression: ON_HAND_UNITS}]}}
+          - {name: SAFETY_STOCK_UNITS, expression: {dialects: [{dialect: ANSI_SQL, expression: SAFETY_STOCK_UNITS}]}}
+          - {name: SNAPSHOT_DT, expression: {dialects: [{dialect: ANSI_SQL, expression: SNAPSHOT_DT}]}, dimension: {is_time: true}}
+      - name: shipments
+        source: SUPPLY_DEMO.dbo.WHSLR_SHIP
+        fields:
+          - {name: UNITS, expression: {dialects: [{dialect: ANSI_SQL, expression: UNITS}]}}
+          - {name: SHIP_DT, expression: {dialects: [{dialect: ANSI_SQL, expression: SHIP_DT}]}, dimension: {is_time: true}}
+      - name: supplier_material
+        source: SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL
+        fields:
+          - {name: MATERIAL_ID, expression: {dialects: [{dialect: ANSI_SQL, expression: MATERIAL_ID}]}}
+          - {name: QUALIFIED_FLG, expression: {dialects: [{dialect: ANSI_SQL, expression: QUALIFIED_FLG}]}}
+    metrics:
+      - name: late_ship_rate
+        description: "Closed POs shipped after the promised date / closed POs. Ratified by Supply Planning."
+        expression: {dialects: [{dialect: ANSI_SQL, expression: "AVG(CASE WHEN purchase_orders.ACTUAL_SHIP_DT > purchase_orders.PROMISED_SHIP_DT THEN 1.0 ELSE 0 END)  -- WHERE purchase_orders.STATUS = 'CLOSED'"}]}
+      - name: days_of_supply
+        description: "Latest on-hand units / average daily units shipped from that DC over the last 28 days."
+        expression: {dialects: [{dialect: ANSI_SQL, expression: "MAX(inventory.ON_HAND_UNITS) / (SUM(shipments.UNITS) / 28.0)"}]}
+      - name: qualified_supplier_count
+        description: "Number of qualified suppliers for a material; 1 = single-source risk."
+        expression: {dialects: [{dialect: ANSI_SQL, expression: "SUM(CASE WHEN supplier_material.QUALIFIED_FLG = 'Y' THEN 1 ELSE 0 END)"}]}

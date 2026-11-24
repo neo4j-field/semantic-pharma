@@ -1,0 +1,25 @@
+# What OSI metrics can't express: which columns they're computed from, which concept they measure, who
+# ratified them, and their status. Metric names match semantic_model.yaml.
+metrics:
+  trx_share_by_market: {measures: TherapeuticMarket, ratified_by: Commercial Analytics, status: ratified,
+    computed_from: [pharma_demo.raw_3p.rxt_wkly.trx_qty, pharma_demo.core.product.brand_nm, pharma_demo.biz.mkt_def_driver.mkt_def]}
+  paid_rate: {measures: Claim, ratified_by: Market Access, status: ratified,
+    computed_from: [pharma_demo.raw_3p.clmlns_adj.adj_stat]}
+  paid_rate_rep_v1: {measures: Claim, ratified_by: Field Operations, status: unratified, variant_of: paid_rate,
+    computed_from: [pharma_demo.raw_3p.clmlns_adj.adj_stat]}
+  rejection_rate: {measures: ClaimRejection, ratified_by: Market Access, status: ratified,
+    computed_from: [pharma_demo.raw_3p.clmlns_adj.adj_stat]}
+  rejection_rate_by_group: {measures: ClaimRejection, ratified_by: Market Access, status: ratified,
+    computed_from: [pharma_demo.raw_3p.clmlns_adj.adj_stat, pharma_demo.raw_3p.clmlns_adj.rej_rsn_cd, pharma_demo.ref.rej_code.rej_grp]}
+  abandonment_after_rejection: {measures: ClaimRejection, ratified_by: Market Access, status: ratified,
+    computed_from: [pharma_demo.raw_3p.clmlns_adj.adj_stat, pharma_demo.raw_3p.clmlns_adj.abndn_flg]}
+  ic_attainment: {measures: IncentiveGoal, ratified_by: Finance, status: ratified,
+    computed_from: [pharma_demo.raw_3p.rxt_wkly.trx_qty, pharma_demo.core.ic_goal.trx_goal, pharma_demo.core.prescriber.terr_id]}
+  call_plan_adherence: {measures: CallPlan, ratified_by: Field Operations, status: ratified,
+    computed_from: [pharma_demo.core.call_act.call_id, pharma_demo.core.call_plan.plan_calls]}
+  late_ship_rate: {measures: PurchaseOrder, ratified_by: Supply Planning, status: ratified,
+    computed_from: [SUPPLY_DEMO.dbo.PURCH_ORD.ACTUAL_SHIP_DT, SUPPLY_DEMO.dbo.PURCH_ORD.PROMISED_SHIP_DT, SUPPLY_DEMO.dbo.PURCH_ORD.STATUS]}
+  days_of_supply: {measures: InventorySnapshot, ratified_by: Supply Planning, status: ratified,
+    computed_from: [SUPPLY_DEMO.dbo.DC_INV.ON_HAND_UNITS, SUPPLY_DEMO.dbo.WHSLR_SHIP.UNITS]}
+  qualified_supplier_count: {measures: Supplier, ratified_by: Supply Planning, status: ratified,
+    computed_from: [SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL.QUALIFIED_FLG]}

@@ -1,0 +1,85 @@
+# Reference sets served by get_reference and its arm D mirror.
+# Imported sets live outside both warehouses. The generator writes their values to data/knowledge/<name>.json
+# as a JSON list, and `pharma-knowledge import-reference` checks them and copies them to reference/<name>.json.
+# Warehouse sets are read from contract tables. Each output field names the column it comes from.
+# Field names follow the original model YAML and the original get_reference output.
+imported:
+  - name: supply_contracts
+    source: "contract-management system (outside the warehouses)"
+    key: account_id
+    fields: [account_id, account, tier, expires]
+    rules: [BR-ALLOC-01]
+  - name: dc_service_regions
+    source: "Supply Planning operating procedure (outside the warehouses)"
+    key: dc
+    fields: [dc, states]
+    rules: [BR-REGION-01]
+  - name: list_prices
+    source: "pricing system (outside the warehouses)"
+    key: ndc11
+    fields: [ndc11, product, list_price_usd]
+    rules: []
+  - name: lead_times
+    source: "MES standard times (outside the warehouses)"
+    # One row per material type default (material_typ set) or per material override (material_id set).
+    # A missing day count means zero days for that stage.
+    key: [material_typ, material_id]
+    fields: [material_typ, material_id, make_days, qc_days, transit_days, note]
+    optional: [material_typ, material_id, make_days, qc_days, transit_days, note]
+    rules: [BR-LEAD-01]
+  - name: approved_substitutes
+    source: "Commercial Analytics substitution policy (outside the warehouses)"
+    key: brand
+    fields: [brand, substitute, condition]
+    rules: [BR-SUB-01]
+  - name: prior_decisions
+    source: "decision memory from earlier answers (seeded for Q14)"
+    # Field names follow the original DecisionTrace that similar_past_decisions returned.
+    # artifacts_used lists tables, concepts, join paths and tools. sql lists {platform, sql}.
+    key: id
+    fields: [id, question, answer, role, when, artifacts_used, sql]
+    optional: [artifacts_used, sql]
+    rules: []
+
+warehouse:
+  - name: market_definition
+    key: brand
+    from: pharma_demo.biz.mkt_def_driver
+    join: "pharma_demo.biz.mkt_def_driver.prod_ndc11 = pharma_demo.core.product.prod_ndc11"
+    fields:
+      market: pharma_demo.biz.mkt_def_driver.mkt_def
+      brand: pharma_demo.core.product.brand_nm
+      pack: pharma_demo.core.product.pack_desc
+      ndc11: pharma_demo.biz.mkt_def_driver.prod_ndc11
+      company_product: pharma_demo.core.product.co_flg
+  - name: reject_codes
+    key: code
+    from: pharma_demo.ref.rej_code
+    fields:
+      code: pharma_demo.ref.rej_code.rej_rsn_cd
+      description: pharma_demo.ref.rej_code.rej_desc
+      reject_group: pharma_demo.ref.rej_code.rej_grp
+  - name: channels
+    key: code
+    from: pharma_demo.ref.chnl
+    fields:
+      code: pharma_demo.ref.chnl.chnl_cd
+      name: pharma_demo.ref.chnl.chnl_nm
+  - name: territories
+    key: territory
+    from: pharma_demo.core.territory
+    fields:
+      territory: pharma_demo.core.territory.terr_id
+      name: pharma_demo.core.territory.terr_nm
+      district: pharma_demo.core.territory.district_id
+  - name: ndc_crosswalk
+    key: brand
+    from: SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF
+    join: "REPLACE(SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF.NDC, '-', '') = pharma_demo.core.product.prod_ndc11"
+    fields:
+      material_id: SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF.MATERIAL_ID
+      material: SUPPLY_DEMO.dbo.MATERIAL.MATERIAL_DESC
+      fabric_ndc: SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF.NDC
+      databricks_ndc11: pharma_demo.core.product.prod_ndc11
+      brand: pharma_demo.core.product.brand_nm
+      pack: pharma_demo.core.product.pack_desc

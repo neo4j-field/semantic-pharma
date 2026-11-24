@@ -1,0 +1,26 @@
+[
+  {
+    "id": "DT-Q14-001",
+    "question": "Which customers are exposed if supplier S-104 misses its next ship date? Show the affected products and the top 10 accounts and payers by volume on them.",
+    "answer": "S-104's next ship date is PO005791 (RM-221 Polysorbate 80, 4,200 units, promised 2026-10-07). RM-221 is single-source (S-131 not qualified) and feeds 14 current-BOM FGs: Lacrivia 5 mL (99101010105), Lacrivia 10 mL (99101010110), Cyclosporine 0.05% 5 mL (99101020205) plus 11 lens-care FGs (FG-3001..3011, not in commercial DB). Recovery lead time RM-221 arrival to DC for FG-1001: 50 days.",
+    "role": "SUPPLY_PLANNER",
+    "when": "2026-09-30T18:12:19Z",
+    "artifacts_used": [
+      "pharma_demo.core.account",
+      "pharma_demo.core.payer_spine",
+      "pharma_demo.core.prescriber",
+      "pharma_demo.raw_3p.rxt_wkly",
+      "SUPPLY_DEMO.dbo.PURCH_ORD",
+      "SUPPLY_DEMO.dbo.SUPPLIER",
+      "SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL",
+      "Supplier",
+      "Supply Network"
+    ],
+    "sql": [
+      {
+        "platform": "fabric",
+        "sql": "SELECT PO_ID, MATERIAL_ID, PROMISED_SHIP_DT, QTY, STATUS FROM dbo.PURCH_ORD WHERE SUPPLIER_ID = 'S-104' AND STATUS = 'OPEN' ORDER BY PROMISED_SHIP_DT"
+      }
+    ]
+  }
+]
