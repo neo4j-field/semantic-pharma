@@ -108,6 +108,22 @@ The loader reads `PHARMA_STAGING_VOLUME_PATH` and `FABRIC_WORKSPACE_NAME`. Run t
 - **`--profile <name>`:** The flag picks the Databricks config profile for a live deploy. The default is `DATABRICKS_CONFIG_PROFILE`.
 - **`--dry-run`:** The flag prints the steps and makes no calls.
 
+## Validate
+
+Some SQL runs in DuckDB but fails in Unity Catalog, so the DuckDB tests cannot catch it. Validate checks the functions and metric views against the workspace before a deploy, without touching the deployed layer:
+
+```bash
+uv run pharma-dbx validate --dry-run
+uv run pharma-dbx validate --profile <profile> --var WAREHOUSE_ID=<id>
+```
+
+- **Scratch schema:** Validate creates a new schema `pharma_semantic.validate_<hex>`, with a random suffix, and drops it with `CASCADE` when it ends. It drops it on success, on failure and on Ctrl-C. When the drop fails, validate prints the `DROP SCHEMA` statement to run by hand.
+- **Statements:** Validate runs each function and metric view step of the plan, in plan order. It moves only the name after `CREATE OR REPLACE FUNCTION` or `CREATE OR REPLACE VIEW` into the scratch schema, and the object keeps its own name. The body is unchanged, so it reads the same tables as a deploy.
+- **Errors:** A rejected statement does not stop the run. Validate prints each failure with its step index, section, object name and server message. It exits with code 1 when any statement failed, and with code 0 when all passed.
+- **Privileges:** The caller needs `USE CATALOG` and `CREATE SCHEMA` on `pharma_semantic`, and the same reads as a deploy.
+- **Options:** Validate takes `--plan`, `--governance`, `--var`, `--profile` and `--dry-run` as deploy does. `WAREHOUSE_ID` is required for a live run. With `--dry-run`, validate prints the statements and makes no calls.
+- **Limits:** Validate does not run the bounded functions in `61_functions_bounded.sql`, because they are not in the plan. It creates the objects only and does not call them, so it catches errors at create time.
+
 ## Snapshot
 
 ```bash

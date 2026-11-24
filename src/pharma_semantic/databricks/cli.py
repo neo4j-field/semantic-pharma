@@ -1,4 +1,5 @@
-"""``pharma-dbx``: compile, deploy and snapshot the Databricks semantic layer."""
+"""``pharma-dbx``: compile, deploy, validate and snapshot the Databricks semantic
+layer."""
 
 from __future__ import annotations
 
@@ -9,7 +10,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from pharma_semantic.databricks import deploy
+from pharma_semantic.databricks import deploy, validate
 from pharma_semantic.databricks.compile import compile_all
 from pharma_semantic.databricks.context import load_context
 from pharma_semantic.databricks.snapshot import snapshot_dir
@@ -79,6 +80,31 @@ def _parser() -> argparse.ArgumentParser:
         "DATABRICKS_CONFIG_PROFILE.",
     )
 
+    v = sub.add_parser(
+        "validate",
+        help="Create the plan's functions and metric views in a scratch schema, "
+        "report each one Databricks rejects, then drop the schema.",
+    )
+    v.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Print the statements without calling Databricks.",
+    )
+    v.add_argument("--plan", type=Path, default=DEFAULT_OUT / "deploy_plan.json")
+    v.add_argument("--governance", choices=deploy.GOVERNANCE_CHOICES, default="direct")
+    v.add_argument(
+        "--var",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="Fill a {{KEY}} placeholder, for example WAREHOUSE_ID=abc.",
+    )
+    v.add_argument(
+        "--profile",
+        default=os.environ.get("DATABRICKS_CONFIG_PROFILE"),
+        help="Databricks config profile. Defaults to DATABRICKS_CONFIG_PROFILE.",
+    )
+
     s = sub.add_parser("snapshot", help="Print the C4 layer snapshot hash.")
     s.add_argument("--dir", type=Path, default=DEFAULT_OUT)
     s.add_argument(
@@ -125,6 +151,33 @@ def _live_deploy(
     return count
 
 
+def _validate(args: argparse.Namespace) -> int:
+    """Create the plan's functions and metric views in a scratch schema."""
+    plan = deploy.load_plan(args.plan)
+    variables = deploy.parse_vars(args.var)
+    schema = validate.scratch_schema(validate.plan_catalog(plan))
+    found = validate.targets(plan, schema, args.governance, variables)
+    client: deploy.DeployClient
+    if args.dry_run:
+        client = deploy.DryRunClient()
+    else:
+        deploy.check_live(validate.as_steps(found), variables)
+        workspace = deploy.workspace_client(args.profile)
+        live = deploy.LiveClient(workspace, variables)
+        print(
+            f"validate host={workspace.config.host} warehouse={live.warehouse_id} "
+            f"governance={args.governance} schema={schema} statements={len(found)}",
+            flush=True,
+        )
+        client = live
+    result = validate.run(client, schema, found, log=sys.stderr)
+    if args.dry_run:
+        print(f"# {len(found)} statements in {schema}", file=sys.stderr)
+        return EXIT_OK
+    validate.report(result, sys.stdout)
+    return EXIT_OK if result.ok else EXIT_FAILED
+
+
 def main(argv: list[str] | None = None) -> int:
     load_settings("pharma-dbx")
     args = _parser().parse_args(argv)
@@ -148,6 +201,8 @@ def main(argv: list[str] | None = None) -> int:
                 else:
                     count = _live_deploy(args, plan, variables)
                 print(f"# {count} steps", file=sys.stderr)
+            case "validate":
+                return _validate(args)
             case "snapshot":
                 print(
                     json.dumps(snapshot_dir(args.dir, args.serialized_space), indent=2)
