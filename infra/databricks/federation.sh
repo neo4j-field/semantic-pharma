@@ -73,9 +73,12 @@ case "$action" in
     if probe databricks storage-credentials get "$DATABRICKS_ONELAKE_CREDENTIAL"; then
       log "Storage credential $DATABRICKS_ONELAKE_CREDENTIAL already exists."
     else
-      run databricks storage-credentials create "$DATABRICKS_ONELAKE_CREDENTIAL" \
-        --comment "Access connector for OneLake federation to $FABRIC_LAKEHOUSE_NAME" \
-        --json "$(jq -cn --arg id "$connector_id" '{azure_managed_identity: {access_connector_id: $id}}')"
+      # CLI 1.27 rejects a positional name together with --json, so the name goes in the body.
+      run databricks storage-credentials create --json "$(jq -cn \
+        --arg name "$DATABRICKS_ONELAKE_CREDENTIAL" \
+        --arg comment "Access connector for OneLake federation to $FABRIC_LAKEHOUSE_NAME" \
+        --arg id "$connector_id" \
+        '{name: $name, comment: $comment, azure_managed_identity: {access_connector_id: $id}}')"
     fi
 
     # 4. Connection. CREATE CONNECTION has no IF NOT EXISTS in the OneLake doc, so check first.
