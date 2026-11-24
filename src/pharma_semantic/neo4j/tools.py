@@ -35,6 +35,7 @@ from pharma_semantic.shared.knowledge import (
     purpose_context_patterns,
     purpose_keywords,
     restricts_table,
+    unknown_role_error,
 )
 from pharma_semantic.shared.tool_contract import (
     ARM_N_TOOLS,
@@ -513,9 +514,7 @@ class NeoTools:
         for role in roles:
             if role.upper() == wanted:
                 return str(role)
-        raise ToolInputError(
-            f"unknown role {requested}; known roles: {', '.join(roles)}"
-        )
+        raise ToolInputError(unknown_role_error(requested, roles))
 
 
 # ---------------------------------------------------------------- pure helpers

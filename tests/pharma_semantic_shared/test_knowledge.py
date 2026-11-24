@@ -13,6 +13,7 @@ from pharma_semantic.shared.knowledge import (
     purpose_context_patterns,
     purpose_keywords,
     restricts_table,
+    unknown_role_error,
 )
 
 
@@ -274,3 +275,8 @@ def test_missing_file_is_reported(knowledge_copy: Path) -> None:
     (knowledge_copy / "policies.yaml").unlink()
     with pytest.raises(KnowledgeError, match="missing knowledge file"):
         load_knowledge(knowledge_copy)
+
+
+def test_the_unknown_role_error_lists_the_known_roles_sorted() -> None:
+    error = unknown_role_error("ceo", ["FIELD_SALES", "COMP_ANALYST"])
+    assert error == "unknown role ceo; known roles: COMP_ANALYST, FIELD_SALES"

@@ -25,7 +25,12 @@ from pharma_semantic.databricks.common import (
 from pharma_semantic.databricks.context import BuildContext
 from pharma_semantic.databricks.joins import PRODUCT, JoinEdge
 from pharma_semantic.databricks.reference_load import imported_table
-from pharma_semantic.shared.knowledge import WarehouseSet
+from pharma_semantic.shared.knowledge import (
+    KNOWN_ROLES,
+    ROLE_SEPARATOR,
+    UNKNOWN_ROLE,
+    WarehouseSet,
+)
 from pharma_semantic.shared.tool_contract import INPUT_WHITESPACE
 
 BOM_PATH = "Supplier to finished goods (multi-level BOM)"
@@ -567,6 +572,13 @@ def _policy() -> UcFunction:
         "'violation', p.id, rs.uc_table, CAST(NULL AS ARRAY<STRING>), p.text, "
         "p.source_agreement, p.alternative"
     )
+    # The unknown-role text is the shared one that arm N raises too.
+    unknown_role = (
+        f"CONCAT({sql_str(UNKNOWN_ROLE)}, {fn}.role, {sql_str(KNOWN_ROLES)}, rl.known)"
+    )
+    known_roles = (
+        f"ARRAY_JOIN(ARRAY_SORT(COLLECT_LIST(r.role)), {sql_str(ROLE_SEPARATOR)})"
+    )
     # An input error is raised from the role column, which every result row
     # carries. The checks run in the order arm N runs them.
     error = f"""CASE
@@ -574,7 +586,7 @@ def _policy() -> UcFunction:
         WHEN {_trimmed(f"{fn}.purpose")} = ''
           THEN 'missing required input ''purpose'''
         WHEN rl.role IS NULL
-          THEN CONCAT('unknown role ', {fn}.role, '; known roles: ', rl.known)
+          THEN {unknown_role}
       END"""
     # Unity Catalog treats an input inside the body as an outer reference, and
     # rejects an aggregate that mixes it with a table column
@@ -592,7 +604,7 @@ WITH
       WHERE UPPER(r.role) = UPPER({_trimmed(f"{fn}.role")})
     ) AS m
     CROSS JOIN (
-      SELECT ARRAY_JOIN(ARRAY_SORT(COLLECT_LIST(r.role)), ', ') AS known
+      SELECT {known_roles} AS known
       FROM {REF_SCHEMA}.roles AS r
     ) AS k
   ),

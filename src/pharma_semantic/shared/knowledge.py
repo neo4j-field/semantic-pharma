@@ -662,6 +662,22 @@ def role_names(kb: KnowledgeBase) -> list[str]:
     return sorted(role.name for role in kb.roles)
 
 
+UNKNOWN_ROLE = "unknown role "
+KNOWN_ROLES = "; known roles: "
+ROLE_SEPARATOR = ", "
+"""The parts of the unknown-role error. Arm D's check_policy builds the same
+text in SQL from these parts."""
+
+
+def unknown_role_error(requested: str, known: Iterable[str]) -> str:
+    """The error both arms' check_policy give for a role that is not known.
+
+    It holds the role as requested, then the known roles sorted by name, such
+    as ``unknown role CEO; known roles: COMP_ANALYST, FIELD_SALES``.
+    """
+    return f"{UNKNOWN_ROLE}{requested}{KNOWN_ROLES}{ROLE_SEPARATOR.join(sorted(known))}"
+
+
 def split_column(ref: str) -> tuple[str, str]:
     """A column reference, ``<table>.<column>``, split into its table and column."""
     table, _, column = ref.rpartition(".")
