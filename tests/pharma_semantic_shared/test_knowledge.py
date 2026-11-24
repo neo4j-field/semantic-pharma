@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -68,6 +69,63 @@ def test_unknown_key_is_rejected(knowledge_copy: Path) -> None:
         )
     )
     with pytest.raises(KnowledgeError, match="unknown keys \\['colour'\\]"):
+        load_knowledge(knowledge_copy)
+
+
+def test_ids_are_read_from_the_source(kb: KnowledgeBase) -> None:
+    products = {p.name: p.id for p in kb.data_products}
+    concepts = {c.name: c.id for c in kb.concepts}
+    assert products["Commercial Demand"] == "commercial-demand"
+    assert concepts["BillOfMaterials"] == "bill-of-materials"
+
+
+@pytest.mark.parametrize(
+    ("file", "old", "new", "message"),
+    [
+        (
+            "data_products.yaml",
+            "id: commercial-demand",
+            "id: commercial_demand",
+            "data product 'Commercial Demand': id 'commercial_demand' is not an "
+            "RFC-1034 label",
+        ),
+        (
+            "domain.yaml",
+            "id: bill-of-materials",
+            "id: Bill-of-materials",
+            "concept 'BillOfMaterials': id 'Bill-of-materials' is not an RFC-1034",
+        ),
+        ("domain.yaml", "id: call-plan", "id: call-", "id 'call-' is not"),
+        ("domain.yaml", "id: plant", f"id: p{'x' * 63}", "is not an RFC-1034"),
+        (
+            "domain.yaml",
+            "id: call-plan",
+            "id: call",
+            "concept 'CallPlan': id 'call' is already used by 'Call'",
+        ),
+        (
+            "data_products.yaml",
+            "id: market-access",
+            "id: field-force",
+            "id 'field-force' is already used by 'Market Access'",
+        ),
+    ],
+)
+def test_bad_id_is_rejected(
+    knowledge_copy: Path, file: str, old: str, new: str, message: str
+) -> None:
+    path = knowledge_copy / file
+    text = path.read_text()
+    assert old in text
+    path.write_text(text.replace(old, new, 1))
+    with pytest.raises(KnowledgeError, match=re.escape(message)):
+        load_knowledge(knowledge_copy)
+
+
+def test_missing_id_is_rejected(knowledge_copy: Path) -> None:
+    path = knowledge_copy / "domain.yaml"
+    path.write_text(path.read_text().replace("  - id: plant\n    name:", "  - name:"))
+    with pytest.raises(KnowledgeError, match=re.escape("missing keys ['id']")):
         load_knowledge(knowledge_copy)
 
 

@@ -4,7 +4,8 @@ Every element of the knowledge source becomes a node: teams and roles, standards
 and their terms, concepts, semantic models with their joins and metrics, join
 paths, business rules, policies, data products and reports. Links to tables and
 columns use the fully qualified C1 names, so they attach to the nodes the catalog
-harvest creates.
+harvest creates. Concepts and data products also carry their shared ``id``, the
+same id that names arm D's pages and domains.
 """
 
 from __future__ import annotations
@@ -51,7 +52,11 @@ def _domain(plan: LoadPlan, kb: KnowledgeBase) -> None:
         plan.node(
             "Concept",
             concept.name,
-            {"area": concept.area, "definition": concept.definition},
+            {
+                "id": concept.id,
+                "area": concept.area,
+                "definition": concept.definition,
+            },
         )
         for standard, term in concept.aligned_with:
             tid = term_id(standard, term)
@@ -213,6 +218,7 @@ def _products(plan: LoadPlan, kb: KnowledgeBase) -> None:
             "DataProduct",
             product.name,
             {
+                "id": product.id,
                 "owner": product.owner,
                 "status": product.status,
                 "description": product.description,

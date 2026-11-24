@@ -3,10 +3,11 @@
 Each data product becomes a domain. Its tables and metric views join the domain
 through a tag. Each business concept becomes a page with its definition, the
 standards it aligns with, its table mappings, rules, metrics, policies and join
-paths. The domain body follows the ``Domain`` type of databricks-sdk: the id goes
-in ``domain_id`` and the server sets ``name`` to ``domains/<id>``. Pages are a
-preview feature with no SDK type, so their REST shape is an assumption to
-confirm at G3.
+paths. Domain ids and page names are the ``id`` values in the shared knowledge,
+the same ids arm N puts on its nodes. The domain body follows the ``Domain`` type
+of databricks-sdk: the id goes in ``domain_id`` and the server sets ``name`` to
+``domains/<id>``. Pages are a preview feature with no SDK type, so their REST
+shape is an assumption to confirm at G3.
 """
 
 from __future__ import annotations
@@ -18,7 +19,6 @@ from pharma_semantic.databricks.common import (
     CompileError,
     Statement,
     ident,
-    slug,
     uc_column,
     uc_table,
 )
@@ -33,11 +33,17 @@ MAX_DOMAIN_DESCRIPTION = 4096
 
 
 def domain_name(product: DataProduct) -> str:
-    return slug(product.name)
+    """The domain id: the product's id from the shared knowledge."""
+    return product.id
 
 
 def domain_tag(product: DataProduct) -> str:
-    return f"{DOMAIN_TAG_PREFIX}{domain_name(product)}"
+    """The governed tag key of the domain.
+
+    UC tag keys do not allow hyphens, so the key spells the product id with
+    underscores: ``commercial-demand`` gets ``pharma_domain_commercial_demand``.
+    """
+    return f"{DOMAIN_TAG_PREFIX}{product.id.replace('-', '_')}"
 
 
 def _product_metric_views(
@@ -226,7 +232,7 @@ def pages(ctx: BuildContext, views: list[MetricView]) -> list[dict[str, Any]]:
         )
         out.append(
             {
-                "name": f"pharma_{slug(concept.name)}",
+                "name": concept.id,
                 "domain": _concept_domain(ctx, concept),
                 "display_name": concept.name,
                 "description": concept.definition,

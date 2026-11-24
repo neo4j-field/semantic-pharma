@@ -1808,7 +1808,7 @@
     {
       "body": {
         "description": "Weekly prescription demand (TRx/NRx) by prescriber, pack, plan and channel, with the product master, market definitions and the ratified share mart. Owned by Commercial Analytics. Status: ratified.",
-        "domain_id": "commercial_demand",
+        "domain_id": "commercial-demand",
         "tag_key": "pharma_domain_commercial_demand"
       },
       "kind": "api",
@@ -1817,12 +1817,12 @@
       "phase": "knowledge",
       "section": "domains",
       "update_method": "PATCH",
-      "update_path": "/api/2.0/domains/commercial_demand"
+      "update_path": "/api/2.0/domains/commercial-demand"
     },
     {
       "body": {
         "description": "Prescribers, account hierarchy, territories and districts, reps and teams, call activity, call plans and IC goals. Owned by Field Operations. Status: ratified.",
-        "domain_id": "field_force",
+        "domain_id": "field-force",
         "tag_key": "pharma_domain_field_force"
       },
       "kind": "api",
@@ -1831,12 +1831,12 @@
       "phase": "knowledge",
       "section": "domains",
       "update_method": "PATCH",
-      "update_path": "/api/2.0/domains/field_force"
+      "update_path": "/api/2.0/domains/field-force"
     },
     {
       "body": {
         "description": "Claim adjudication (paid, rejected, reversed), reject reasons, switching, abandonment, formulary coverage and the payer spine. Owned by Market Access. Status: ratified.",
-        "domain_id": "market_access",
+        "domain_id": "market-access",
         "tag_key": "pharma_domain_market_access"
       },
       "kind": "api",
@@ -1845,12 +1845,12 @@
       "phase": "knowledge",
       "section": "domains",
       "update_method": "PATCH",
-      "update_path": "/api/2.0/domains/market_access"
+      "update_path": "/api/2.0/domains/market-access"
     },
     {
       "body": {
         "description": "RESTRICTED patient-level panel. Use only as permitted by data-use agreement DUA-3P-07. Owned by Compliance. Status: restricted.",
-        "domain_id": "patient_insights",
+        "domain_id": "patient-insights",
         "tag_key": "pharma_domain_patient_insights"
       },
       "kind": "api",
@@ -1859,7 +1859,7 @@
       "phase": "knowledge",
       "section": "domains",
       "update_method": "PATCH",
-      "update_path": "/api/2.0/domains/patient_insights"
+      "update_path": "/api/2.0/domains/patient-insights"
     },
     {
       "body": {
@@ -1878,7 +1878,7 @@
     {
       "body": {
         "description": "Purchase orders and ship dates, DC inventory and safety stock, wholesaler shipments. Owned by Supply Planning. Status: ratified.",
-        "domain_id": "supply_execution",
+        "domain_id": "supply-execution",
         "tag_key": "pharma_domain_supply_execution"
       },
       "kind": "api",
@@ -1887,12 +1887,12 @@
       "phase": "knowledge",
       "section": "domains",
       "update_method": "PATCH",
-      "update_path": "/api/2.0/domains/supply_execution"
+      "update_path": "/api/2.0/domains/supply-execution"
     },
     {
       "body": {
         "description": "Material master, multi-level bill of materials, suppliers and their qualification, plants, and the material-to-NDC crosswalk. Owned by Supply Planning. Status: ratified.",
-        "domain_id": "supply_network",
+        "domain_id": "supply-network",
         "tag_key": "pharma_domain_supply_network"
       },
       "kind": "api",
@@ -1901,15 +1901,15 @@
       "phase": "knowledge",
       "section": "domains",
       "update_method": "PATCH",
-      "update_path": "/api/2.0/domains/supply_network"
+      "update_path": "/api/2.0/domains/supply-network"
     },
     {
       "body": {
         "body": "# Account\n\nA customer organization (health system / IDN, hospital or clinic) in a parent-child hierarchy. Customers are exposed through the prescribers affiliated with them.\n\nArea: Care and demand.\n\n## Standards\n- HL7 FHIR R5: Organization (partOf hierarchy). Source: https://hl7.org/fhir/R5/\n\n## Where the data lives\n- `pharma_demo.core.account`: account_id, parent_account_id, acct_typ.\n\n## Business rules\n- BR-CUST-01 What \"customer\" means: In commercial and customer-exposure questions, a customer is the top-level contracted account: the health system (IDN) for affiliated clinics, or the clinic itself if independent. Roll clinics up with core.account.parent_account_id. In distribution questions, the customer is the wholesaler (trade customer). Prescribers and clinics are not customers on their own.\n- BR-ALLOC-01 Shortage allocation: When a DC cannot cover demand, allocate available units in this order: (1) health systems with a Tier A supply contract, (2) Tier B contracts, (3) all other accounts pro rata by their last-13-week TRx. Clinics inherit their health system's contract tier. No transfers between DCs without Supply Planning approval. Before offering a substitute, check BR-SUB-01 and confirm the substitute is not fed by the same failing supply chain.\n- BR-REGION-01 DC service regions: Accounts are served by the DC for the account's state (see reference set dc_service_regions).\n\n## Metrics\n- None recorded.\n\n## Policies\n- None recorded.\n\n## Join paths\n- PackagedProduct to customers and payers: Exposure of a pack: rxt_wkly by prod_ndc11, then prescriber.account_id for accounts (roll up with parent_account_id) and payer_spine.plan_id for payers. Rank by TRx over the last 13 weeks.\n\n## Related concepts\n- Prescriber AFFILIATED_WITH Account.\n- Account PART_OF Account.\n",
         "description": "A customer organization (health system / IDN, hospital or clinic) in a parent-child hierarchy. Customers are exposed through the prescribers affiliated with them.",
         "display_name": "Account",
-        "domain": "field_force",
-        "name": "pharma_account",
+        "domain": "field-force",
+        "name": "account",
         "owner_ids": [
           "{{PAGE_OWNER_ID}}"
         ],
@@ -1924,7 +1924,7 @@
       "phase": "knowledge",
       "section": "pages",
       "update_method": "PATCH",
-      "update_path": "/api/2.0/knowledge/pharma_account"
+      "update_path": "/api/2.0/knowledge/account"
     },
     {
       "body": {
@@ -1932,7 +1932,7 @@
       },
       "kind": "api",
       "method": "PATCH",
-      "path": "/api/2.0/knowledge/pharma_account",
+      "path": "/api/2.0/knowledge/account",
       "phase": "knowledge",
       "section": "pages"
     },
@@ -1941,8 +1941,8 @@
         "body": "# BillOfMaterials\n\nParent-child consumption edges between materials, up to 9 levels deep, with effective dates (expired edges kept separately).\n\nArea: Supply.\n\n## Standards\n- ISA-95 / IEC 62264 manufacturing operations: Bill of Material. Source: https://www.isa.org/standards-and-publications/isa-standards/isa-95-standard\n\n## Where the data lives\n- `supply_demo.dbo.bom`: parent_material_id, child_material_id.\n\n## Business rules\n- None recorded.\n\n## Metrics\n- None recorded.\n\n## Policies\n- None recorded.\n\n## Join paths\n- None recorded.\n\n## Related concepts\n- BillOfMaterials LINKS Material.\n",
         "description": "Parent-child consumption edges between materials, up to 9 levels deep, with effective dates (expired edges kept separately).",
         "display_name": "BillOfMaterials",
-        "domain": "supply_network",
-        "name": "pharma_billofmaterials",
+        "domain": "supply-network",
+        "name": "bill-of-materials",
         "owner_ids": [
           "{{PAGE_OWNER_ID}}"
         ],
@@ -1957,7 +1957,7 @@
       "phase": "knowledge",
       "section": "pages",
       "update_method": "PATCH",
-      "update_path": "/api/2.0/knowledge/pharma_billofmaterials"
+      "update_path": "/api/2.0/knowledge/bill-of-materials"
     },
     {
       "body": {
@@ -1965,7 +1965,7 @@
       },
       "kind": "api",
       "method": "PATCH",
-      "path": "/api/2.0/knowledge/pharma_billofmaterials",
+      "path": "/api/2.0/knowledge/bill-of-materials",
       "phase": "knowledge",
       "section": "pages"
     },
@@ -1974,8 +1974,8 @@
         "body": "# Call\n\nA rep interaction with a prescriber, from any team.\n\nArea: Field force.\n\n## Standards\n- None recorded.\n\n## Where the data lives\n- `pharma_demo.core.call_act`: call_id, call_dt, rep_id, prscrbr_me.\n\n## Business rules\n- None recorded.\n\n## Metrics\n- None recorded.\n\n## Policies\n- None recorded.\n\n## Join paths\n- None recorded.\n\n## Related concepts\n- Call BY SalesRep.\n- Call ON Prescriber.\n",
         "description": "A rep interaction with a prescriber, from any team.",
         "display_name": "Call",
-        "domain": "field_force",
-        "name": "pharma_call",
+        "domain": "field-force",
+        "name": "call",
         "owner_ids": [
           "{{PAGE_OWNER_ID}}"
         ],
@@ -1988,7 +1988,7 @@
       "phase": "knowledge",
       "section": "pages",
       "update_method": "PATCH",
-      "update_path": "/api/2.0/knowledge/pharma_call"
+      "update_path": "/api/2.0/knowledge/call"
     },
     {
       "body": {
@@ -1996,7 +1996,7 @@
       },
       "kind": "api",
       "method": "PATCH",
-      "path": "/api/2.0/knowledge/pharma_call",
+      "path": "/api/2.0/knowledge/call",
       "phase": "knowledge",
       "section": "pages"
     },
@@ -2005,8 +2005,8 @@
         "body": "# CallPlan\n\nThe quarterly target list: planned calls per rep and prescriber (DEPTH or BREADTH targeting).\n\nArea: Field force.\n\n## Standards\n- None recorded.\n\n## Where the data lives\n- `pharma_demo.core.call_plan`: plan_calls, target_typ.\n\n## Business rules\n- None recorded.\n\n## Metrics\n- call_plan_adherence: ratified, ratified by Field Operations. Query `MEASURE(call_plan_adherence)` from `pharma_semantic.metrics.call_plan_adherence`.\n\n## Policies\n- None recorded.\n\n## Join paths\n- None recorded.\n\n## Related concepts\n- CallPlan TARGETS Prescriber.\n",
         "description": "The quarterly target list: planned calls per rep and prescriber (DEPTH or BREADTH targeting).",
         "display_name": "CallPlan",
-        "domain": "field_force",
-        "name": "pharma_callplan",
+        "domain": "field-force",
+        "name": "call-plan",
         "owner_ids": [
           "{{PAGE_OWNER_ID}}"
         ],
@@ -2019,7 +2019,7 @@
       "phase": "knowledge",
       "section": "pages",
       "update_method": "PATCH",
-      "update_path": "/api/2.0/knowledge/pharma_callplan"
+      "update_path": "/api/2.0/knowledge/call-plan"
     },
     {
       "body": {
@@ -2027,7 +2027,7 @@
       },
       "kind": "api",
       "method": "PATCH",
-      "path": "/api/2.0/knowledge/pharma_callplan",
+      "path": "/api/2.0/knowledge/call-plan",
       "phase": "knowledge",
       "section": "pages"
     },
@@ -2037,7 +2037,7 @@
         "description": "Payer channel / line of business: Commercial, Medicare Part D, Medicaid FFS, Managed Medicaid, Health Exchange, Cash.",
         "display_name": "Channel",
         "domain": "reference",
-        "name": "pharma_channel",
+        "name": "channel",
         "owner_ids": [
           "{{PAGE_OWNER_ID}}"
         ],
@@ -2052,7 +2052,7 @@
       "phase": "knowledge",
       "section": "pages",
       "update_method": "PATCH",
-      "update_path": "/api/2.0/knowledge/pharma_channel"
+      "update_path": "/api/2.0/knowledge/channel"
     },
     {
       "body": {
@@ -2060,7 +2060,7 @@
       },
       "kind": "api",
       "method": "PATCH",
-      "path": "/api/2.0/knowledge/pharma_channel",
+      "path": "/api/2.0/knowledge/channel",
       "phase": "knowledge",
       "section": "pages"
     },
@@ -2069,8 +2069,8 @@
         "body": "# Claim\n\nA pharmacy claim line and its adjudication outcome: paid, rejected or reversed.\n\nArea: Market access.\n\n## Standards\n- HL7 FHIR R5: Claim. Source: https://hl7.org/fhir/R5/\n- NCPDP Telecommunication Standard (reject codes, field 511-FB): B1 billing transaction. Source: https://www.ncpdp.org/\n\n## Where the data lives\n- `pharma_demo.raw_3p.clmlns_adj`: clm_id, adj_stat, clm_dt.\n\n## Business rules\n- None recorded.\n\n## Metrics\n- paid_rate: ratified, ratified by Market Access. Query `MEASURE(paid_rate)` from `pharma_semantic.metrics.paid_rate`.\n- paid_rate_rep_v1: unratified, ratified by Field Operations. Query `MEASURE(paid_rate_rep_v1)` from `pharma_semantic.metrics.paid_rate_rep_v1`.\n\n## Policies\n- None recorded.\n\n## Join paths\n- Claim to ClaimRejection group: Decode clmlns_adj.rej_rsn_cd through ref.rej_code to get rej_grp (7 groups).\n\n## Related concepts\n- Claim FOR PackagedProduct.\n- Claim UNDER Plan.\n- Claim MAY_HAVE ClaimRejection.\n",
         "description": "A pharmacy claim line and its adjudication outcome: paid, rejected or reversed.",
         "display_name": "Claim",
-        "domain": "market_access",
-        "name": "pharma_claim",
+        "domain": "market-access",
+        "name": "claim",
         "owner_ids": [
           "{{PAGE_OWNER_ID}}"
         ],
@@ -2085,7 +2085,7 @@
       "phase": "knowledge",
       "section": "pages",
       "update_method": "PATCH",
-      "update_path": "/api/2.0/knowledge/pharma_claim"
+      "update_path": "/api/2.0/knowledge/claim"
     },
     {
       "body": {
@@ -2093,7 +2093,7 @@
       },
       "kind": "api",
       "method": "PATCH",
-      "path": "/api/2.0/knowledge/pharma_claim",
+      "path": "/api/2.0/knowledge/claim",
       "phase": "knowledge",
       "section": "pages"
     },
@@ -2102,8 +2102,8 @@
         "body": "# ClaimRejection\n\nWhy a claim was rejected, as a reject code rolled up to one of 7 reject groups (e.g. PRIOR_AUTH).\n\nArea: Market access.\n\n## Standards\n- NCPDP Telecommunication Standard (reject codes, field 511-FB): Reject Code (511-FB). Source: https://www.ncpdp.org/\n\n## Where the data lives\n- `pharma_demo.ref.rej_code`: rej_rsn_cd, rej_grp.\n- `pharma_demo.raw_3p.clmlns_adj`: rej_rsn_cd, subst_ndc11, abndn_flg.\n\n## Business rules\n- None recorded.\n\n## Metrics\n- rejection_rate: ratified, ratified by Market Access. Query `MEASURE(rejection_rate)` from `pharma_semantic.metrics.rejection_rate`.\n- rejection_rate_by_group: ratified, ratified by Market Access. Query `MEASURE(rejection_rate_by_group)` from `pharma_semantic.metrics.rejection_rate_by_group`.\n- abandonment_after_rejection: ratified, ratified by Market Access. Query `MEASURE(abandonment_after_rejection)` from `pharma_semantic.metrics.abandonment_after_rejection`.\n\n## Policies\n- None recorded.\n\n## Join paths\n- Claim to ClaimRejection group: Decode clmlns_adj.rej_rsn_cd through ref.rej_code to get rej_grp (7 groups).\n\n## Related concepts\n- Claim MAY_HAVE ClaimRejection.\n",
         "description": "Why a claim was rejected, as a reject code rolled up to one of 7 reject groups (e.g. PRIOR_AUTH).",
         "display_name": "ClaimRejection",
-        "domain": "market_access",
-        "name": "pharma_claimrejection",
+        "domain": "market-access",
+        "name": "claim-rejection",
         "owner_ids": [
           "{{PAGE_OWNER_ID}}"
         ],
@@ -2118,7 +2118,7 @@
       "phase": "knowledge",
       "section": "pages",
       "update_method": "PATCH",
-      "update_path": "/api/2.0/knowledge/pharma_claimrejection"
+      "update_path": "/api/2.0/knowledge/claim-rejection"
     },
     {
       "body": {
@@ -2126,7 +2126,7 @@
       },
       "kind": "api",
       "method": "PATCH",
-      "path": "/api/2.0/knowledge/pharma_claimrejection",
+      "path": "/api/2.0/knowledge/claim-rejection",
       "phase": "knowledge",
       "section": "pages"
     },
@@ -2135,8 +2135,8 @@
         "body": "# DistributionCenter\n\nA warehouse that stocks finished goods and ships to wholesalers.\n\nArea: Supply.\n\n## Standards\n- GS1 identification keys (GTIN, GLN) and EDI: GLN (location). Source: https://www.gs1.org/standards\n\n## Where the data lives\n- `supply_demo.dbo.dc`: dc_id.\n\n## Business rules\n- BR-ALLOC-01 Shortage allocation: When a DC cannot cover demand, allocate available units in this order: (1) health systems with a Tier A supply contract, (2) Tier B contracts, (3) all other accounts pro rata by their last-13-week TRx. Clinics inherit their health system's contract tier. No transfers between DCs without Supply Planning approval. Before offering a substitute, check BR-SUB-01 and confirm the substitute is not fed by the same failing supply chain.\n- BR-REGION-01 DC service regions: Accounts are served by the DC for the account's state (see reference set dc_service_regions).\n\n## Metrics\n- None recorded.\n\n## Policies\n- None recorded.\n\n## Join paths\n- DistributionCenter to demand: Days of supply: latest DC_INV.ON_HAND_UNITS for a DC and material over the average daily WHSLR_SHIP.UNITS from the same DC over the last 28 days.\n\n## Related concepts\n- DistributionCenter STOCKS Material.\n- Shipment FROM DistributionCenter.\n",
         "description": "A warehouse that stocks finished goods and ships to wholesalers.",
         "display_name": "DistributionCenter",
-        "domain": "supply_execution",
-        "name": "pharma_distributioncenter",
+        "domain": "supply-execution",
+        "name": "distribution-center",
         "owner_ids": [
           "{{PAGE_OWNER_ID}}"
         ],
@@ -2151,7 +2151,7 @@
       "phase": "knowledge",
       "section": "pages",
       "update_method": "PATCH",
-      "update_path": "/api/2.0/knowledge/pharma_distributioncenter"
+      "update_path": "/api/2.0/knowledge/distribution-center"
     },
     {
       "body": {
@@ -2159,7 +2159,7 @@
       },
       "kind": "api",
       "method": "PATCH",
-      "path": "/api/2.0/knowledge/pharma_distributioncenter",
+      "path": "/api/2.0/knowledge/distribution-center",
       "phase": "knowledge",
       "section": "pages"
     },
@@ -2168,8 +2168,8 @@
         "body": "# District\n\nA group of territories managed together, e.g. D-03.\n\nArea: Field force.\n\n## Standards\n- None recorded.\n\n## Where the data lives\n- `pharma_demo.core.territory`: district_id.\n\n## Business rules\n- None recorded.\n\n## Metrics\n- None recorded.\n\n## Policies\n- None recorded.\n\n## Join paths\n- None recorded.\n\n## Related concepts\n- Territory IN_DISTRICT District.\n",
         "description": "A group of territories managed together, e.g. D-03.",
         "display_name": "District",
-        "domain": "field_force",
-        "name": "pharma_district",
+        "domain": "field-force",
+        "name": "district",
         "owner_ids": [
           "{{PAGE_OWNER_ID}}"
         ],
@@ -2182,7 +2182,7 @@
       "phase": "knowledge",
       "section": "pages",
       "update_method": "PATCH",
-      "update_path": "/api/2.0/knowledge/pharma_district"
+      "update_path": "/api/2.0/knowledge/district"
     },
     {
       "body": {
@@ -2190,7 +2190,7 @@
       },
       "kind": "api",
       "method": "PATCH",
-      "path": "/api/2.0/knowledge/pharma_district",
+      "path": "/api/2.0/knowledge/district",
       "phase": "knowledge",
       "section": "pages"
     },
@@ -2199,8 +2199,8 @@
         "body": "# Formulary\n\nA plan's coverage rules for a pack: tier, prior-authorization and step-therapy requirements.\n\nArea: Market access.\n\n## Standards\n- HL7 FHIR R5: InsurancePlan / Da Vinci US Drug Formulary FormularyItem. Source: https://hl7.org/fhir/R5/\n\n## Where the data lives\n- `pharma_demo.raw_3p.fmly_map`: cvg_tier, pa_req_flg, step_req_flg.\n\n## Business rules\n- None recorded.\n\n## Metrics\n- None recorded.\n\n## Policies\n- None recorded.\n\n## Join paths\n- None recorded.\n\n## Related concepts\n- Plan HAS_FORMULARY Formulary.\n- Formulary COVERS PackagedProduct.\n",
         "description": "A plan's coverage rules for a pack: tier, prior-authorization and step-therapy requirements.",
         "display_name": "Formulary",
-        "domain": "market_access",
-        "name": "pharma_formulary",
+        "domain": "market-access",
+        "name": "formulary",
         "owner_ids": [
           "{{PAGE_OWNER_ID}}"
         ],
@@ -2215,7 +2215,7 @@
       "phase": "knowledge",
       "section": "pages",
       "update_method": "PATCH",
-      "update_path": "/api/2.0/knowledge/pharma_formulary"
+      "update_path": "/api/2.0/knowledge/formulary"
     },
     {
       "body": {
@@ -2223,7 +2223,7 @@
       },
       "kind": "api",
       "method": "PATCH",
-      "path": "/api/2.0/knowledge/pharma_formulary",
+      "path": "/api/2.0/knowledge/formulary",
       "phase": "knowledge",
       "section": "pages"
     },
@@ -2232,8 +2232,8 @@
         "body": "# IncentiveGoal\n\nA rep's quarterly TRx goal for a brand, used for incentive compensation (IC).\n\nArea: Field force.\n\n## Standards\n- None recorded.\n\n## Where the data lives\n- `pharma_demo.core.ic_goal`: trx_goal, fqtr.\n\n## Business rules\n- None recorded.\n\n## Metrics\n- ic_attainment: ratified, ratified by Finance. Query `MEASURE(ic_attainment)` from `pharma_semantic.metrics.ic_attainment`.\n\n## Policies\n- POL-IC-03 IC goals visibility (allow_only): Incentive-compensation goals (core.ic_goal) may be viewed only by FIELD_SALES and COMP_ANALYST roles.\n\n## Join paths\n- None recorded.\n\n## Related concepts\n- IncentiveGoal FOR SalesRep.\n",
         "description": "A rep's quarterly TRx goal for a brand, used for incentive compensation (IC).",
         "display_name": "IncentiveGoal",
-        "domain": "field_force",
-        "name": "pharma_incentivegoal",
+        "domain": "field-force",
+        "name": "incentive-goal",
         "owner_ids": [
           "{{PAGE_OWNER_ID}}"
         ],
@@ -2246,7 +2246,7 @@
       "phase": "knowledge",
       "section": "pages",
       "update_method": "PATCH",
-      "update_path": "/api/2.0/knowledge/pharma_incentivegoal"
+      "update_path": "/api/2.0/knowledge/incentive-goal"
     },
     {
       "body": {
@@ -2254,7 +2254,7 @@
       },
       "kind": "api",
       "method": "PATCH",
-      "path": "/api/2.0/knowledge/pharma_incentivegoal",
+      "path": "/api/2.0/knowledge/incentive-goal",
       "phase": "knowledge",
       "section": "pages"
     },
@@ -2263,8 +2263,8 @@
         "body": "# InventorySnapshot\n\nWeekly on-hand units of a finished good at a DC, with its safety-stock level.\n\nArea: Supply.\n\n## Standards\n- ISA-95 / IEC 62264 manufacturing operations: Material Lot / inventory. Source: https://www.isa.org/standards-and-publications/isa-standards/isa-95-standard\n\n## Where the data lives\n- `supply_demo.dbo.dc_inv`: on_hand_units, safety_stock_units, snapshot_dt.\n\n## Business rules\n- None recorded.\n\n## Metrics\n- days_of_supply: ratified, ratified by Supply Planning. Query `MEASURE(days_of_supply)` from `pharma_semantic.metrics.days_of_supply`.\n\n## Policies\n- None recorded.\n\n## Join paths\n- None recorded.\n\n## Related concepts\n- InventorySnapshot OF Material.\n",
         "description": "Weekly on-hand units of a finished good at a DC, with its safety-stock level.",
         "display_name": "InventorySnapshot",
-        "domain": "supply_execution",
-        "name": "pharma_inventorysnapshot",
+        "domain": "supply-execution",
+        "name": "inventory-snapshot",
         "owner_ids": [
           "{{PAGE_OWNER_ID}}"
         ],
@@ -2279,7 +2279,7 @@
       "phase": "knowledge",
       "section": "pages",
       "update_method": "PATCH",
-      "update_path": "/api/2.0/knowledge/pharma_inventorysnapshot"
+      "update_path": "/api/2.0/knowledge/inventory-snapshot"
     },
     {
       "body": {
@@ -2287,7 +2287,7 @@
       },
       "kind": "api",
       "method": "PATCH",
-      "path": "/api/2.0/knowledge/pharma_inventorysnapshot",
+      "path": "/api/2.0/knowledge/inventory-snapshot",
       "phase": "knowledge",
       "section": "pages"
     },
@@ -2296,8 +2296,8 @@
         "body": "# Material\n\nAnything in the bill of materials: raw material, component, semi-finished bulk or finished good.\n\nArea: Supply.\n\n## Standards\n- GS1 identification keys (GTIN, GLN) and EDI: GTIN (trade item). Source: https://www.gs1.org/standards\n- ISA-95 / IEC 62264 manufacturing operations: Material Definition. Source: https://www.isa.org/standards-and-publications/isa-standards/isa-95-standard\n\n## Where the data lives\n- `supply_demo.dbo.material`: material_id, material_typ.\n\n## Business rules\n- BR-LEAD-01 Recovery lead time: Supply recovers at the DC only after every downstream stage completes: supplier transit, make and QC at each BOM level, QC release of the finished good (incl. 14-day sterility test for ophthalmics) and DC transit. Use get_lead_times for the stage durations (MES standard times).\n\n## Metrics\n- None recorded.\n\n## Policies\n- None recorded.\n\n## Join paths\n- Material to PackagedProduct (cross-platform): Finished goods in Fabric map to NDCs in dashed 5-4-2 form; Databricks stores 11 digits without dashes. Strip dashes before filtering Databricks.\n- Supplier to finished goods (multi-level BOM): A supplier supplies a material (SUPPLIER_MATERIAL); follow current BOM edges from CHILD_MATERIAL_ID to PARENT_MATERIAL_ID repeatedly until MATERIAL_TYP = 'FG'. Depth varies by franchise (up to 10); tier-2 raw materials reach ophthalmic finished goods at depth 5. Ignore superseded rows (EFF_TO < today). Do not use BOM_FLAT_LEGACY.\n\n## Related concepts\n- Supplier SUPPLIES Material.\n- Material COMPONENT_OF Material.\n- BillOfMaterials LINKS Material.\n- Material IS_PACKAGED_AS PackagedProduct.\n- Plant MAKES Material.\n- PurchaseOrder FOR Material.\n- DistributionCenter STOCKS Material.\n- InventorySnapshot OF Material.\n",
         "description": "Anything in the bill of materials: raw material, component, semi-finished bulk or finished good.",
         "display_name": "Material",
-        "domain": "supply_network",
-        "name": "pharma_material",
+        "domain": "supply-network",
+        "name": "material",
         "owner_ids": [
           "{{PAGE_OWNER_ID}}"
         ],
@@ -2313,7 +2313,7 @@
       "phase": "knowledge",
       "section": "pages",
       "update_method": "PATCH",
-      "update_path": "/api/2.0/knowledge/pharma_material"
+      "update_path": "/api/2.0/knowledge/material"
     },
     {
       "body": {
@@ -2321,7 +2321,7 @@
       },
       "kind": "api",
       "method": "PATCH",
-      "path": "/api/2.0/knowledge/pharma_material",
+      "path": "/api/2.0/knowledge/material",
       "phase": "knowledge",
       "section": "pages"
     },
@@ -2330,8 +2330,8 @@
         "body": "# MedicinalProduct\n\nA branded or generic medicine at brand + molecule level, independent of pack (e.g. Lacrivia, cyclosporine).\n\nArea: Product.\n\n## Standards\n- HL7 FHIR R5: MedicinalProductDefinition. Source: https://hl7.org/fhir/R5/\n- ISO IDMP (ISO 11615/11616): ISO 11615 Medicinal Product. Source: https://www.iso.org/standard/70941.html\n\n## Where the data lives\n- `pharma_demo.core.product`: brand_nm, molecule, co_flg.\n\n## Business rules\n- BR-SUB-01 Approved substitutes during shortage: During a Lacrivia shortage the approved company substitute is Cyclosporine OS 0.05%, unless it is constrained by the same supply issue; then there is no approved company substitute and Medical Affairs guides therapeutic alternatives. Oculon has no approved company substitute.\n\n## Metrics\n- None recorded.\n\n## Policies\n- None recorded.\n\n## Join paths\n- None recorded.\n\n## Related concepts\n- PackagedProduct PACKAGES MedicinalProduct.\n- MedicinalProduct IN_MARKET TherapeuticMarket.\n",
         "description": "A branded or generic medicine at brand + molecule level, independent of pack (e.g. Lacrivia, cyclosporine).",
         "display_name": "MedicinalProduct",
-        "domain": "commercial_demand",
-        "name": "pharma_medicinalproduct",
+        "domain": "commercial-demand",
+        "name": "medicinal-product",
         "owner_ids": [
           "{{PAGE_OWNER_ID}}"
         ],
@@ -2347,7 +2347,7 @@
       "phase": "knowledge",
       "section": "pages",
       "update_method": "PATCH",
-      "update_path": "/api/2.0/knowledge/pharma_medicinalproduct"
+      "update_path": "/api/2.0/knowledge/medicinal-product"
     },
     {
       "body": {
@@ -2355,7 +2355,7 @@
       },
       "kind": "api",
       "method": "PATCH",
-      "path": "/api/2.0/knowledge/pharma_medicinalproduct",
+      "path": "/api/2.0/knowledge/medicinal-product",
       "phase": "knowledge",
       "section": "pages"
     },
@@ -2364,8 +2364,8 @@
         "body": "# PackagedProduct\n\nA specific saleable pack of a medicinal product, identified by an NDC. Databricks stores the 11-digit NDC without dashes; Fabric stores the dashed 5-4-2 form.\n\nArea: Product.\n\n## Standards\n- HL7 FHIR R5: PackagedProductDefinition. Source: https://hl7.org/fhir/R5/\n- ISO IDMP (ISO 11615/11616): ISO 11615 Packaged Medicinal Product. Source: https://www.iso.org/standard/70941.html\n- FDA National Drug Code Directory: NDC package code. Source: https://www.fda.gov/drugs/drug-approvals-and-databases/national-drug-code-directory\n\n## Where the data lives\n- `pharma_demo.core.product`: prod_ndc11, pack_desc.\n- `supply_demo.dbo.material_ndc_xref`: ndc.\n\n## Business rules\n- BR-SUB-01 Approved substitutes during shortage: During a Lacrivia shortage the approved company substitute is Cyclosporine OS 0.05%, unless it is constrained by the same supply issue; then there is no approved company substitute and Medical Affairs guides therapeutic alternatives. Oculon has no approved company substitute.\n\n## Metrics\n- None recorded.\n\n## Policies\n- None recorded.\n\n## Join paths\n- Material to PackagedProduct (cross-platform): Finished goods in Fabric map to NDCs in dashed 5-4-2 form; Databricks stores 11 digits without dashes. Strip dashes before filtering Databricks.\n- PackagedProduct to customers and payers: Exposure of a pack: rxt_wkly by prod_ndc11, then prescriber.account_id for accounts (roll up with parent_account_id) and payer_spine.plan_id for payers. Rank by TRx over the last 13 weeks.\n\n## Related concepts\n- PackagedProduct PACKAGES MedicinalProduct.\n- Prescription FOR PackagedProduct.\n- Claim FOR PackagedProduct.\n- Formulary COVERS PackagedProduct.\n- Material IS_PACKAGED_AS PackagedProduct.\n",
         "description": "A specific saleable pack of a medicinal product, identified by an NDC. Databricks stores the 11-digit NDC without dashes; Fabric stores the dashed 5-4-2 form.",
         "display_name": "PackagedProduct",
-        "domain": "commercial_demand",
-        "name": "pharma_packagedproduct",
+        "domain": "commercial-demand",
+        "name": "packaged-product",
         "owner_ids": [
           "{{PAGE_OWNER_ID}}"
         ],
@@ -2382,7 +2382,7 @@
       "phase": "knowledge",
       "section": "pages",
       "update_method": "PATCH",
-      "update_path": "/api/2.0/knowledge/pharma_packagedproduct"
+      "update_path": "/api/2.0/knowledge/packaged-product"
     },
     {
       "body": {
@@ -2390,7 +2390,7 @@
       },
       "kind": "api",
       "method": "PATCH",
-      "path": "/api/2.0/knowledge/pharma_packagedproduct",
+      "path": "/api/2.0/knowledge/packaged-product",
       "phase": "knowledge",
       "section": "pages"
     },
@@ -2399,8 +2399,8 @@
         "body": "# Patient\n\nA (tokenized) patient. Patient-level data is RESTRICTED by data-use agreement.\n\nArea: Care and demand.\n\n## Standards\n- HL7 FHIR R5: Patient. Source: https://hl7.org/fhir/R5/\n\n## Where the data lives\n- `pharma_demo.raw_3p.pathpt_lvl`: pat_key.\n\n## Business rules\n- None recorded.\n\n## Metrics\n- None recorded.\n\n## Policies\n- POL-DUA-01 Patient-level data use restriction (deny): Patient-level data (raw_3p.pathpt_lvl) may not be used for incentive compensation, rep ranking, or evaluating or coaching individual reps or territories (sales-force performance management).\n- POL-PHI-02 Patient identifiers are never returned (mask): Patient keys (pat_key) must never appear in query results or answers, for any role or purpose.\n\n## Join paths\n- None recorded.\n\n## Related concepts\n- Patient FILLS Prescription.\n",
         "description": "A (tokenized) patient. Patient-level data is RESTRICTED by data-use agreement.",
         "display_name": "Patient",
-        "domain": "patient_insights",
-        "name": "pharma_patient",
+        "domain": "patient-insights",
+        "name": "patient",
         "owner_ids": [
           "{{PAGE_OWNER_ID}}"
         ],
@@ -2413,7 +2413,7 @@
       "phase": "knowledge",
       "section": "pages",
       "update_method": "PATCH",
-      "update_path": "/api/2.0/knowledge/pharma_patient"
+      "update_path": "/api/2.0/knowledge/patient"
     },
     {
       "body": {
@@ -2421,7 +2421,7 @@
       },
       "kind": "api",
       "method": "PATCH",
-      "path": "/api/2.0/knowledge/pharma_patient",
+      "path": "/api/2.0/knowledge/patient",
       "phase": "knowledge",
       "section": "pages"
     },
@@ -2430,8 +2430,8 @@
         "body": "# Payer\n\nAn organization that pays for prescriptions (insurer, government program), owning one or more plans.\n\nArea: Market access.\n\n## Standards\n- HL7 FHIR R5: Organization (type = payer). Source: https://hl7.org/fhir/R5/\n\n## Where the data lives\n- `pharma_demo.core.payer_spine`: payer_id, payer_nm, pbm_nm.\n\n## Business rules\n- None recorded.\n\n## Metrics\n- None recorded.\n\n## Policies\n- None recorded.\n\n## Join paths\n- None recorded.\n\n## Related concepts\n- Plan OFFERED_BY Payer.\n",
         "description": "An organization that pays for prescriptions (insurer, government program), owning one or more plans.",
         "display_name": "Payer",
-        "domain": "market_access",
-        "name": "pharma_payer",
+        "domain": "market-access",
+        "name": "payer",
         "owner_ids": [
           "{{PAGE_OWNER_ID}}"
         ],
@@ -2446,7 +2446,7 @@
       "phase": "knowledge",
       "section": "pages",
       "update_method": "PATCH",
-      "update_path": "/api/2.0/knowledge/pharma_payer"
+      "update_path": "/api/2.0/knowledge/payer"
     },
     {
       "body": {
@@ -2454,7 +2454,7 @@
       },
       "kind": "api",
       "method": "PATCH",
-      "path": "/api/2.0/knowledge/pharma_payer",
+      "path": "/api/2.0/knowledge/payer",
       "phase": "knowledge",
       "section": "pages"
     },
@@ -2463,8 +2463,8 @@
         "body": "# Plan\n\nA specific benefit plan offered by a payer in one channel, e.g. 'Northstar Health – Commercial'.\n\nArea: Market access.\n\n## Standards\n- HL7 FHIR R5: InsurancePlan. Source: https://hl7.org/fhir/R5/\n\n## Where the data lives\n- `pharma_demo.core.payer_spine`: plan_id, plan_nm.\n\n## Business rules\n- None recorded.\n\n## Metrics\n- None recorded.\n\n## Policies\n- None recorded.\n\n## Join paths\n- None recorded.\n\n## Related concepts\n- Prescription COVERED_BY Plan.\n- Claim UNDER Plan.\n- Plan OFFERED_BY Payer.\n- Plan IN_CHANNEL Channel.\n- Plan HAS_FORMULARY Formulary.\n",
         "description": "A specific benefit plan offered by a payer in one channel, e.g. 'Northstar Health – Commercial'.",
         "display_name": "Plan",
-        "domain": "market_access",
-        "name": "pharma_plan",
+        "domain": "market-access",
+        "name": "plan",
         "owner_ids": [
           "{{PAGE_OWNER_ID}}"
         ],
@@ -2479,7 +2479,7 @@
       "phase": "knowledge",
       "section": "pages",
       "update_method": "PATCH",
-      "update_path": "/api/2.0/knowledge/pharma_plan"
+      "update_path": "/api/2.0/knowledge/plan"
     },
     {
       "body": {
@@ -2487,7 +2487,7 @@
       },
       "kind": "api",
       "method": "PATCH",
-      "path": "/api/2.0/knowledge/pharma_plan",
+      "path": "/api/2.0/knowledge/plan",
       "phase": "knowledge",
       "section": "pages"
     },
@@ -2496,8 +2496,8 @@
         "body": "# Plant\n\nA manufacturing site that makes semi-finished and finished materials.\n\nArea: Supply.\n\n## Standards\n- GS1 identification keys (GTIN, GLN) and EDI: GLN (location). Source: https://www.gs1.org/standards\n- ISA-95 / IEC 62264 manufacturing operations: Site. Source: https://www.isa.org/standards-and-publications/isa-standards/isa-95-standard\n\n## Where the data lives\n- `supply_demo.dbo.plant`: plant_id.\n\n## Business rules\n- BR-LEAD-01 Recovery lead time: Supply recovers at the DC only after every downstream stage completes: supplier transit, make and QC at each BOM level, QC release of the finished good (incl. 14-day sterility test for ophthalmics) and DC transit. Use get_lead_times for the stage durations (MES standard times).\n\n## Metrics\n- None recorded.\n\n## Policies\n- None recorded.\n\n## Join paths\n- None recorded.\n\n## Related concepts\n- Plant MAKES Material.\n",
         "description": "A manufacturing site that makes semi-finished and finished materials.",
         "display_name": "Plant",
-        "domain": "supply_network",
-        "name": "pharma_plant",
+        "domain": "supply-network",
+        "name": "plant",
         "owner_ids": [
           "{{PAGE_OWNER_ID}}"
         ],
@@ -2513,7 +2513,7 @@
       "phase": "knowledge",
       "section": "pages",
       "update_method": "PATCH",
-      "update_path": "/api/2.0/knowledge/pharma_plant"
+      "update_path": "/api/2.0/knowledge/plant"
     },
     {
       "body": {
@@ -2521,7 +2521,7 @@
       },
       "kind": "api",
       "method": "PATCH",
-      "path": "/api/2.0/knowledge/pharma_plant",
+      "path": "/api/2.0/knowledge/plant",
       "phase": "knowledge",
       "section": "pages"
     },
@@ -2530,8 +2530,8 @@
         "body": "# Prescriber\n\nAn eye-care professional who writes prescriptions (optometrist or ophthalmologist), with a prescribing decile. Ratified segments: high-decile = decile 8-10; a dry-eye prescriber is anyone with any DRY_EYE market TRx in the available data (all 52 weeks, not only recent weeks).\n\nArea: Care and demand.\n\n## Standards\n- HL7 FHIR R5: Practitioner. Source: https://hl7.org/fhir/R5/\n- HL7 FHIR R5: PractitionerRole (npi identifier). Source: https://hl7.org/fhir/R5/\n\n## Where the data lives\n- `pharma_demo.core.prescriber`: prscrbr_me, npi, decile, spclty.\n\n## Business rules\n- None recorded.\n\n## Metrics\n- None recorded.\n\n## Policies\n- None recorded.\n\n## Join paths\n- SalesRep to Prescriber: TEAL and CORAL reps cover prescribers in their territory (rep_roster.terr_id = prescriber.terr_id); INDIGO reps cover their district via core.territory.district_id.\n\n## Related concepts\n- Prescription WRITTEN_BY Prescriber.\n- Prescriber AFFILIATED_WITH Account.\n- Prescriber IN_TERRITORY Territory.\n- Call ON Prescriber.\n- CallPlan TARGETS Prescriber.\n",
         "description": "An eye-care professional who writes prescriptions (optometrist or ophthalmologist), with a prescribing decile. Ratified segments: high-decile = decile 8-10; a dry-eye prescriber is anyone with any DRY_EYE market TRx in the available data (all 52 weeks, not only recent weeks).",
         "display_name": "Prescriber",
-        "domain": "field_force",
-        "name": "pharma_prescriber",
+        "domain": "field-force",
+        "name": "prescriber",
         "owner_ids": [
           "{{PAGE_OWNER_ID}}"
         ],
@@ -2547,7 +2547,7 @@
       "phase": "knowledge",
       "section": "pages",
       "update_method": "PATCH",
-      "update_path": "/api/2.0/knowledge/pharma_prescriber"
+      "update_path": "/api/2.0/knowledge/prescriber"
     },
     {
       "body": {
@@ -2555,7 +2555,7 @@
       },
       "kind": "api",
       "method": "PATCH",
-      "path": "/api/2.0/knowledge/pharma_prescriber",
+      "path": "/api/2.0/knowledge/prescriber",
       "phase": "knowledge",
       "section": "pages"
     },
@@ -2564,8 +2564,8 @@
         "body": "# Prescription\n\nDispensed prescriptions, counted as TRx (total) and NRx (new-to-brand). The unit of demand and market share.\n\nArea: Care and demand.\n\n## Standards\n- HL7 FHIR R5: MedicationRequest / MedicationDispense. Source: https://hl7.org/fhir/R5/\n\n## Where the data lives\n- `pharma_demo.raw_3p.rxt_wkly`: trx_qty, nrx_qty, wk_end_dt.\n\n## Business rules\n- None recorded.\n\n## Metrics\n- None recorded.\n\n## Policies\n- None recorded.\n\n## Join paths\n- Prescription to TherapeuticMarket: Market share denominator: join rxt_wkly to biz.mkt_def_driver on prod_ndc11 and filter mkt_def to the brand's market, within EFF_FROM/EFF_TO.\n\n## Related concepts\n- Prescription FOR PackagedProduct.\n- Prescription WRITTEN_BY Prescriber.\n- Prescription COVERED_BY Plan.\n- Patient FILLS Prescription.\n",
         "description": "Dispensed prescriptions, counted as TRx (total) and NRx (new-to-brand). The unit of demand and market share.",
         "display_name": "Prescription",
-        "domain": "commercial_demand",
-        "name": "pharma_prescription",
+        "domain": "commercial-demand",
+        "name": "prescription",
         "owner_ids": [
           "{{PAGE_OWNER_ID}}"
         ],
@@ -2580,7 +2580,7 @@
       "phase": "knowledge",
       "section": "pages",
       "update_method": "PATCH",
-      "update_path": "/api/2.0/knowledge/pharma_prescription"
+      "update_path": "/api/2.0/knowledge/prescription"
     },
     {
       "body": {
@@ -2588,7 +2588,7 @@
       },
       "kind": "api",
       "method": "PATCH",
-      "path": "/api/2.0/knowledge/pharma_prescription",
+      "path": "/api/2.0/knowledge/prescription",
       "phase": "knowledge",
       "section": "pages"
     },
@@ -2597,8 +2597,8 @@
         "body": "# PurchaseOrder\n\nAn order to a supplier with promised and actual ship dates.\n\nArea: Supply.\n\n## Standards\n- GS1 identification keys (GTIN, GLN) and EDI: EDI ORDERS. Source: https://www.gs1.org/standards\n\n## Where the data lives\n- `supply_demo.dbo.purch_ord`: po_id, promised_ship_dt, actual_ship_dt, status.\n\n## Business rules\n- BR-LEAD-01 Recovery lead time: Supply recovers at the DC only after every downstream stage completes: supplier transit, make and QC at each BOM level, QC release of the finished good (incl. 14-day sterility test for ophthalmics) and DC transit. Use get_lead_times for the stage durations (MES standard times).\n\n## Metrics\n- late_ship_rate: ratified, ratified by Supply Planning. Query `MEASURE(late_ship_rate)` from `pharma_semantic.metrics.late_ship_rate`.\n\n## Policies\n- None recorded.\n\n## Join paths\n- None recorded.\n\n## Related concepts\n- PurchaseOrder TO Supplier.\n- PurchaseOrder FOR Material.\n",
         "description": "An order to a supplier with promised and actual ship dates.",
         "display_name": "PurchaseOrder",
-        "domain": "supply_execution",
-        "name": "pharma_purchaseorder",
+        "domain": "supply-execution",
+        "name": "purchase-order",
         "owner_ids": [
           "{{PAGE_OWNER_ID}}"
         ],
@@ -2613,7 +2613,7 @@
       "phase": "knowledge",
       "section": "pages",
       "update_method": "PATCH",
-      "update_path": "/api/2.0/knowledge/pharma_purchaseorder"
+      "update_path": "/api/2.0/knowledge/purchase-order"
     },
     {
       "body": {
@@ -2621,7 +2621,7 @@
       },
       "kind": "api",
       "method": "PATCH",
-      "path": "/api/2.0/knowledge/pharma_purchaseorder",
+      "path": "/api/2.0/knowledge/purchase-order",
       "phase": "knowledge",
       "section": "pages"
     },
@@ -2630,8 +2630,8 @@
         "body": "# SalesRep\n\nA field sales representative on one of three teams: TEAL (dry-eye depth), CORAL (breadth), INDIGO (glaucoma).\n\nArea: Field force.\n\n## Standards\n- None recorded.\n\n## Where the data lives\n- `pharma_demo.core.rep_roster`: rep_id, team.\n\n## Business rules\n- None recorded.\n\n## Metrics\n- None recorded.\n\n## Policies\n- None recorded.\n\n## Join paths\n- SalesRep to Prescriber: TEAL and CORAL reps cover prescribers in their territory (rep_roster.terr_id = prescriber.terr_id); INDIGO reps cover their district via core.territory.district_id.\n\n## Related concepts\n- SalesRep COVERS Territory.\n- Call BY SalesRep.\n- IncentiveGoal FOR SalesRep.\n",
         "description": "A field sales representative on one of three teams: TEAL (dry-eye depth), CORAL (breadth), INDIGO (glaucoma).",
         "display_name": "SalesRep",
-        "domain": "field_force",
-        "name": "pharma_salesrep",
+        "domain": "field-force",
+        "name": "sales-rep",
         "owner_ids": [
           "{{PAGE_OWNER_ID}}"
         ],
@@ -2644,7 +2644,7 @@
       "phase": "knowledge",
       "section": "pages",
       "update_method": "PATCH",
-      "update_path": "/api/2.0/knowledge/pharma_salesrep"
+      "update_path": "/api/2.0/knowledge/sales-rep"
     },
     {
       "body": {
@@ -2652,7 +2652,7 @@
       },
       "kind": "api",
       "method": "PATCH",
-      "path": "/api/2.0/knowledge/pharma_salesrep",
+      "path": "/api/2.0/knowledge/sales-rep",
       "phase": "knowledge",
       "section": "pages"
     },
@@ -2661,8 +2661,8 @@
         "body": "# Shipment\n\nFinished goods shipped from a DC to a wholesaler.\n\nArea: Supply.\n\n## Standards\n- GS1 identification keys (GTIN, GLN) and EDI: EDI DESADV (despatch advice). Source: https://www.gs1.org/standards\n\n## Where the data lives\n- `supply_demo.dbo.whslr_ship`: ship_id, units, ship_dt.\n\n## Business rules\n- None recorded.\n\n## Metrics\n- None recorded.\n\n## Policies\n- None recorded.\n\n## Join paths\n- DistributionCenter to demand: Days of supply: latest DC_INV.ON_HAND_UNITS for a DC and material over the average daily WHSLR_SHIP.UNITS from the same DC over the last 28 days.\n\n## Related concepts\n- Shipment FROM DistributionCenter.\n- Shipment TO Wholesaler.\n",
         "description": "Finished goods shipped from a DC to a wholesaler.",
         "display_name": "Shipment",
-        "domain": "supply_execution",
-        "name": "pharma_shipment",
+        "domain": "supply-execution",
+        "name": "shipment",
         "owner_ids": [
           "{{PAGE_OWNER_ID}}"
         ],
@@ -2677,7 +2677,7 @@
       "phase": "knowledge",
       "section": "pages",
       "update_method": "PATCH",
-      "update_path": "/api/2.0/knowledge/pharma_shipment"
+      "update_path": "/api/2.0/knowledge/shipment"
     },
     {
       "body": {
@@ -2685,7 +2685,7 @@
       },
       "kind": "api",
       "method": "PATCH",
-      "path": "/api/2.0/knowledge/pharma_shipment",
+      "path": "/api/2.0/knowledge/shipment",
       "phase": "knowledge",
       "section": "pages"
     },
@@ -2694,8 +2694,8 @@
         "body": "# Supplier\n\nA company that supplies materials. Tier 1 ships to our plants; tier 2 ships to a tier-1 supplier.\n\nArea: Supply.\n\n## Standards\n- GS1 identification keys (GTIN, GLN) and EDI: GLN (party). Source: https://www.gs1.org/standards\n\n## Where the data lives\n- `supply_demo.dbo.supplier`: supplier_id, tier.\n- `supply_demo.dbo.supplier_material`: supplier_id, qualified_flg.\n\n## Business rules\n- None recorded.\n\n## Metrics\n- qualified_supplier_count: ratified, ratified by Supply Planning. Query `MEASURE(qualified_supplier_count)` from `pharma_semantic.metrics.qualified_supplier_count`.\n\n## Policies\n- None recorded.\n\n## Join paths\n- Supplier to finished goods (multi-level BOM): A supplier supplies a material (SUPPLIER_MATERIAL); follow current BOM edges from CHILD_MATERIAL_ID to PARENT_MATERIAL_ID repeatedly until MATERIAL_TYP = 'FG'. Depth varies by franchise (up to 10); tier-2 raw materials reach ophthalmic finished goods at depth 5. Ignore superseded rows (EFF_TO < today). Do not use BOM_FLAT_LEGACY.\n\n## Related concepts\n- Supplier SUPPLIES Material.\n- PurchaseOrder TO Supplier.\n",
         "description": "A company that supplies materials. Tier 1 ships to our plants; tier 2 ships to a tier-1 supplier.",
         "display_name": "Supplier",
-        "domain": "supply_network",
-        "name": "pharma_supplier",
+        "domain": "supply-network",
+        "name": "supplier",
         "owner_ids": [
           "{{PAGE_OWNER_ID}}"
         ],
@@ -2710,7 +2710,7 @@
       "phase": "knowledge",
       "section": "pages",
       "update_method": "PATCH",
-      "update_path": "/api/2.0/knowledge/pharma_supplier"
+      "update_path": "/api/2.0/knowledge/supplier"
     },
     {
       "body": {
@@ -2718,7 +2718,7 @@
       },
       "kind": "api",
       "method": "PATCH",
-      "path": "/api/2.0/knowledge/pharma_supplier",
+      "path": "/api/2.0/knowledge/supplier",
       "phase": "knowledge",
       "section": "pages"
     },
@@ -2727,8 +2727,8 @@
         "body": "# Territory\n\nA sales territory; prescribers are aligned to exactly one.\n\nArea: Field force.\n\n## Standards\n- None recorded.\n\n## Where the data lives\n- `pharma_demo.core.territory`: terr_id.\n\n## Business rules\n- None recorded.\n\n## Metrics\n- None recorded.\n\n## Policies\n- None recorded.\n\n## Join paths\n- None recorded.\n\n## Related concepts\n- Prescriber IN_TERRITORY Territory.\n- Territory IN_DISTRICT District.\n- SalesRep COVERS Territory.\n",
         "description": "A sales territory; prescribers are aligned to exactly one.",
         "display_name": "Territory",
-        "domain": "field_force",
-        "name": "pharma_territory",
+        "domain": "field-force",
+        "name": "territory",
         "owner_ids": [
           "{{PAGE_OWNER_ID}}"
         ],
@@ -2741,7 +2741,7 @@
       "phase": "knowledge",
       "section": "pages",
       "update_method": "PATCH",
-      "update_path": "/api/2.0/knowledge/pharma_territory"
+      "update_path": "/api/2.0/knowledge/territory"
     },
     {
       "body": {
@@ -2749,7 +2749,7 @@
       },
       "kind": "api",
       "method": "PATCH",
-      "path": "/api/2.0/knowledge/pharma_territory",
+      "path": "/api/2.0/knowledge/territory",
       "phase": "knowledge",
       "section": "pages"
     },
@@ -2758,8 +2758,8 @@
         "body": "# TherapeuticMarket\n\nA competitive market definition (DRY_EYE, GLAUCOMA) listing which packs compete. The denominator for market share. Maintained in a business-driver file.\n\nArea: Product.\n\n## Standards\n- WHO ATC classification: S01 Ophthalmologicals (closest standard grouping). Source: https://www.whocc.no/atc_ddd_index/\n\n## Where the data lives\n- `pharma_demo.biz.mkt_def_driver`: mkt_def, prod_ndc11.\n\n## Business rules\n- None recorded.\n\n## Metrics\n- trx_share_by_market: ratified, ratified by Commercial Analytics. Query `MEASURE(trx_share_by_market)` from `pharma_semantic.metrics.trx_share_by_market`.\n\n## Policies\n- None recorded.\n\n## Join paths\n- Prescription to TherapeuticMarket: Market share denominator: join rxt_wkly to biz.mkt_def_driver on prod_ndc11 and filter mkt_def to the brand's market, within EFF_FROM/EFF_TO.\n\n## Related concepts\n- MedicinalProduct IN_MARKET TherapeuticMarket.\n",
         "description": "A competitive market definition (DRY_EYE, GLAUCOMA) listing which packs compete. The denominator for market share. Maintained in a business-driver file.",
         "display_name": "TherapeuticMarket",
-        "domain": "commercial_demand",
-        "name": "pharma_therapeuticmarket",
+        "domain": "commercial-demand",
+        "name": "therapeutic-market",
         "owner_ids": [
           "{{PAGE_OWNER_ID}}"
         ],
@@ -2774,7 +2774,7 @@
       "phase": "knowledge",
       "section": "pages",
       "update_method": "PATCH",
-      "update_path": "/api/2.0/knowledge/pharma_therapeuticmarket"
+      "update_path": "/api/2.0/knowledge/therapeutic-market"
     },
     {
       "body": {
@@ -2782,7 +2782,7 @@
       },
       "kind": "api",
       "method": "PATCH",
-      "path": "/api/2.0/knowledge/pharma_therapeuticmarket",
+      "path": "/api/2.0/knowledge/therapeutic-market",
       "phase": "knowledge",
       "section": "pages"
     },
@@ -2791,8 +2791,8 @@
         "body": "# Wholesaler\n\nA trade customer that buys finished goods from our DCs.\n\nArea: Supply.\n\n## Standards\n- GS1 identification keys (GTIN, GLN) and EDI: GLN (party). Source: https://www.gs1.org/standards\n\n## Where the data lives\n- `supply_demo.dbo.whslr`: whslr_id.\n\n## Business rules\n- BR-CUST-01 What \"customer\" means: In commercial and customer-exposure questions, a customer is the top-level contracted account: the health system (IDN) for affiliated clinics, or the clinic itself if independent. Roll clinics up with core.account.parent_account_id. In distribution questions, the customer is the wholesaler (trade customer). Prescribers and clinics are not customers on their own.\n\n## Metrics\n- None recorded.\n\n## Policies\n- None recorded.\n\n## Join paths\n- None recorded.\n\n## Related concepts\n- Shipment TO Wholesaler.\n",
         "description": "A trade customer that buys finished goods from our DCs.",
         "display_name": "Wholesaler",
-        "domain": "supply_execution",
-        "name": "pharma_wholesaler",
+        "domain": "supply-execution",
+        "name": "wholesaler",
         "owner_ids": [
           "{{PAGE_OWNER_ID}}"
         ],
@@ -2807,7 +2807,7 @@
       "phase": "knowledge",
       "section": "pages",
       "update_method": "PATCH",
-      "update_path": "/api/2.0/knowledge/pharma_wholesaler"
+      "update_path": "/api/2.0/knowledge/wholesaler"
     },
     {
       "body": {
@@ -2815,7 +2815,7 @@
       },
       "kind": "api",
       "method": "PATCH",
-      "path": "/api/2.0/knowledge/pharma_wholesaler",
+      "path": "/api/2.0/knowledge/wholesaler",
       "phase": "knowledge",
       "section": "pages"
     },

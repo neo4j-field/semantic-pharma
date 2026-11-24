@@ -123,7 +123,7 @@
         "pharma_semantic.metrics.ic_attainment",
         "pharma_semantic.metrics.trx_share_by_market"
       ],
-      "name": "commercial_demand",
+      "name": "commercial-demand",
       "tables": [
         "pharma_demo.biz.mkt_def_driver",
         "pharma_demo.core.product",
@@ -137,7 +137,7 @@
         "pharma_semantic.metrics.call_plan_adherence",
         "pharma_semantic.metrics.ic_attainment"
       ],
-      "name": "field_force",
+      "name": "field-force",
       "tables": [
         "pharma_demo.core.account",
         "pharma_demo.core.call_act",
@@ -158,7 +158,7 @@
         "pharma_semantic.metrics.rejection_rate_by_group",
         "pharma_semantic.metrics.trx_share_by_market"
       ],
-      "name": "market_access",
+      "name": "market-access",
       "tables": [
         "pharma_demo.core.payer_spine",
         "pharma_demo.core.product",
@@ -169,7 +169,7 @@
     },
     {
       "metric_views": [],
-      "name": "patient_insights",
+      "name": "patient-insights",
       "tables": [
         "pharma_demo.raw_3p.pathpt_lvl"
       ],
@@ -195,7 +195,7 @@
         "pharma_semantic.metrics.days_of_supply",
         "pharma_semantic.metrics.late_ship_rate"
       ],
-      "name": "supply_execution",
+      "name": "supply-execution",
       "tables": [
         "supply_demo.dbo.dc",
         "supply_demo.dbo.dc_inv",
@@ -209,7 +209,7 @@
       "metric_views": [
         "pharma_semantic.metrics.qualified_supplier_count"
       ],
-      "name": "supply_network",
+      "name": "supply-network",
       "tables": [
         "supply_demo.dbo.bom",
         "supply_demo.dbo.material",
