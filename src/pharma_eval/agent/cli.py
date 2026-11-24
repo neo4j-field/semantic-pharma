@@ -9,8 +9,9 @@ pharma-eval dry-run --results-dir /tmp/dry
 pharma-eval run checks its frozen inputs before it connects to anything. The C1
 manifest hash must match the one the golden answers were built from, and arm D's
 --layer-snapshot must match semantic/databricks/snapshot.json. It requires only the
-credentials of the services the selected arms and questions connect to (run_needs).
-It exits 2 on a config error and 3 when any run ends with an infra error.
+endpoint settings and credentials of the services the selected arms and questions
+connect to (run_needs), and names every unset one in a single error. It exits 2 on a
+config error and 3 when any run ends with an infra error.
 """
 
 from __future__ import annotations
@@ -42,8 +43,8 @@ from pharma_eval.agent.config import (
     load_arms_config,
     load_harness_config,
     load_principals,
-    require_credentials,
     require_env,
+    require_environment,
     resolve_application_ids,
 )
 from pharma_eval.agent.fakes import (
@@ -246,26 +247,28 @@ def cmd_run(args: argparse.Namespace) -> int:
         )
     selected = select_questions(questions, args.ids)
     # Only what the run connects to is required, so a run can start without the
-    # keys of a service it never uses.
+    # endpoint or keys of a service it never uses. The checks where each service
+    # is built stay as a backstop.
     needs = run_needs(arms_cfg, arms, (q.role for q in selected))
+    require_environment(needs, principals, harness)
     dbx_roles = needs.get(Service.DATABRICKS_SQL, frozenset()) | needs.get(
         Service.GENIE, frozenset()
     )
-    endpoint = harness.databricks_endpoint() if dbx_roles else None
-    require_credentials(needs, principals)
     principals = resolve_application_ids(principals, roles=dbx_roles)
     backends: dict[Platform, SqlBackend] = {}
-    if endpoint is not None and Service.DATABRICKS_SQL in needs:
-        backends[Platform.DATABRICKS] = databricks_backend(endpoint)
+    if Service.DATABRICKS_SQL in needs:
+        backends[Platform.DATABRICKS] = databricks_backend(
+            harness.databricks_endpoint()
+        )
     if Service.FABRIC_SQL in needs:
         backends[Platform.FABRIC] = fabric_backend(
-            require_env(harness.fabric["server_env"]), harness.fabric["database"]
+            require_env(harness.fabric_server_env), harness.fabric["database"]
         )
     genie_handler = None
-    if endpoint is not None and Service.GENIE in needs:
-        genie_url = endpoint.url
+    if Service.GENIE in needs:
+        genie_url = f"https://{harness.databricks_host()}"
         adapter = GenieAdapter(
-            space_id=require_env(harness.databricks["genie_space_id_env"]),
+            space_id=require_env(harness.databricks_env("genie_space_id_env")),
             client_for=lambda p: SdkGenieClient.for_principal(genie_url, p),
             settings=harness.genie,
         )
