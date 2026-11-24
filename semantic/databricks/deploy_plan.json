@@ -1455,19 +1455,10 @@
         "tag_key": "pharma_governance",
         "values": [
           {
-            "name": "pol_dua_01"
-          },
-          {
             "name": "pol_phi_02"
           },
           {
             "name": "pol_ic_03"
-          },
-          {
-            "name": "pol_gov_04"
-          },
-          {
-            "name": "pol_agt_05"
           }
         ]
       },

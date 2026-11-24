@@ -14,7 +14,7 @@ from pharma_semantic.databricks.cli import main
 from pharma_semantic.databricks.common import CompileError, slug
 from pharma_semantic.databricks.compile import METADATA_SECTIONS
 from pharma_semantic.databricks.context import BuildContext
-from pharma_semantic.databricks.governance import ABAC_TAG_KEY
+from pharma_semantic.databricks.governance import ABAC_TAG_KEY, controls
 from pharma_semantic.databricks.pages import DOMAIN_TAG_PREFIX, TAG_POLICY_PATH
 
 
@@ -183,14 +183,21 @@ def test_abac_section_creates_its_governed_tag_first(
     assert any(sql.startswith("SET TAG") for sql in uses)
     assert any(sql.startswith("CREATE OR REPLACE POLICY") for sql in uses)
     assert first_index < min(i for i, _ in tagged)
-    allowed = {v["name"] for v in first["body"]["values"]}
-    assert allowed == {slug(p.id) for p in ctx.kb.policies}
+    names = [v["name"] for v in first["body"]["values"]]
+    allowed = set(names)
+    assert len(names) == len(allowed)
+    assert allowed == {
+        slug(c.policy) for c in controls(ctx) if c.kind in {"column_mask", "row_filter"}
+    }
+    assert allowed < {slug(p.id) for p in ctx.kb.policies}
     set_values = {m for sql in uses for m in re.findall(r"` = `(\w+)`$", sql)}
     matched = {
         m for sql in uses for m in re.findall(r"has_tag_value\('\w+', '(\w+)'\)", sql)
     }
     assert set_values and set_values == matched
+    # Every value used is allowed, and every allowed value is used.
     assert set_values <= allowed
+    assert allowed <= set_values
 
 
 def test_direct_governance_skips_the_abac_tag(plan: dict[str, Any]) -> None:
