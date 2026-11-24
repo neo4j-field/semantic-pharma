@@ -12,6 +12,7 @@ percentages written as 0.262 or 26.2%, dates written as 2026-10-07, Oct 7 or
 from __future__ import annotations
 
 import re
+from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -290,6 +291,17 @@ def _markdown_tables(text: str) -> list[list[list[Cell]]]:
     return tables
 
 
+def _table_row_lines(text: str) -> frozenset[int]:
+    """The offsets where the lines of markdown table rows start, header rows
+    included. Their values are read cell by cell, not as lines."""
+    return frozenset(
+        text.rfind("\n", 0, row[0][0]) + 1
+        for table in _markdown_tables(text)
+        for row in table
+        if row
+    )
+
+
 LabelFilter = Callable[[str, int], bool]
 """Whether a label found at an offset of a line, row or cell belongs to the item."""
 
@@ -368,6 +380,51 @@ def _labeled_cells(
                             row[at][1].strip(),
                         )
                     )
+    return out
+
+
+def _other_dc(name: str, dc: str | None) -> bool:
+    """Whether a row name or column header names DCs but not ``dc``. With no
+    ``dc``, no name does."""
+    named = _DC_ID_RE.findall(normalize(name))
+    return dc is not None and bool(named) and dc not in named
+
+
+def _label_cell_lines(
+    text: str, needle: str, keep: LabelFilter | None = None, dc: str | None = None
+) -> list[str]:
+    """Each table cell that holds a label, as a line of prose.
+
+    A body cell other than the row's first takes the row's first cell in front, as
+    in 'Days of supply | 5 mL: 1.3', so the row's phrase still applies. A body cell
+    whose row name or column header is another span of time, a rate or a target,
+    such as 'Lead time', is left out, and so is one whose row name or column header
+    names DCs but not ``dc``, the DC the question asks about. ``keep`` sees the
+    whole row with its cells joined by '|', and the label's offset in it.
+    """
+    pattern = _label_pattern(needle)
+    out = []
+    for header, *body in _markdown_tables(text):
+        for r, row in enumerate([header, *body]):
+            joined = "|".join(cell for _, cell in row)
+            ends = list(accumulate(len(cell) + 1 for _, cell in row))
+            columns = {
+                next(k for k, end in enumerate(ends) if m.start() < end)
+                for m in pattern.finditer(normalize(joined))
+                if keep is None or keep(joined, m.start())
+            }
+            for j in sorted(columns):
+                cell = row[j][1].strip()
+                if r == 0 or j == 0:
+                    out.append(cell)
+                    continue
+                row_name = row[0][1].strip()
+                column = header[j][1].strip() if j < len(header) else ""
+                if not any(
+                    read_header(name).other or _other_dc(name, dc)
+                    for name in (row_name, column)
+                ):
+                    out.append(f"{row_name} | {cell}")
     return out
 
 
@@ -1047,8 +1104,13 @@ class _PackMarks:
         last one before it in its own cell or clause or the one before, when a
         rival brand or molecule comes just before or after it, or when a strength
         no own product has comes just before it.
+
+        Only the text from twice _LOOKBACK before offset to _LOOKBACK after it is
+        read, so a long line costs no more than a short one.
         """
-        low = normalize(context)
+        window_start = max(0, offset - 2 * _LOOKBACK)
+        low = normalize(context[window_start : offset + _LOOKBACK])
+        offset -= window_start
         size = _SIZE_RE.search(low, offset)
         end = size.end() if size else offset
         if fg := _FG_AFTER_RE.match(low, end):
@@ -1067,8 +1129,7 @@ class _PackMarks:
         brand_before = re.compile(rf"{self.rival_brands.pattern}{_GAP}$")
         brand_after = re.compile(rf"{_GAP_AFTER}{self.rival_brands.pattern}")
         return not (
-            brand_before.search(low, reach, before_end)
-            or brand_after.match(low, end)
+            brand_before.search(low, reach, before_end) or brand_after.match(low, end)
         )
 
     def own_mentions(self, text: str) -> list[tuple[int, int]]:
@@ -1155,7 +1216,7 @@ _SPAN_WORDS = _words(
     "shipping shipment shipments delivery deliveries deliver delivered arrival",
     "arrive arrives eta delay delayed lag wait turnaround cycle open outstanding",
     "elapsed expiry expiration shelf horizon window period past due receipt",
-    "restock replenish replenishment inbound order rolling trailing",
+    "restock replenish replenishment inbound order rolling trailing behind",
 )
 # Header words that make a time span something other than the supply left, as in
 # 'Days without stock' or 'Weeks below safety'.
@@ -1263,9 +1324,12 @@ def read_header(header: str) -> HeaderReading:
     if _RATE_RE.search(main) or _TARGET_RE.search(main):
         return HeaderReading([], other=True)
     main_words = re.findall(r"[a-z]+", main)
-    if _DOS_PHRASE_RE.search(main) and _SPAN_WORDS.isdisjoint(main_words):
-        if scales := _named_scales(main) or _named_scales(low):
-            return HeaderReading(scales, other=False)
+    if (
+        _DOS_PHRASE_RE.search(main)
+        and _SPAN_WORDS.isdisjoint(main_words)
+        and (scales := _named_scales(main) or _named_scales(low))
+    ):
+        return HeaderReading(scales, other=False)
     if _RATE_RE.search(low) or _TARGET_RE.search(low):
         return HeaderReading([], other=True)
     words = re.findall(r"[a-z]+", low)
@@ -1330,20 +1394,55 @@ _AFTER_END_RE = re.compile(r"[|;\n(]|[.,](?=\s|$)")
 # Words after a number that the span word after them still belongs to, as in '3
 # days in transit' or '2 days until restock'.
 _SPAN_LINKS = frozenset({"in", "until", "till", "to"})
+_WORD_RE = re.compile(r"[a-z]+")
+# How far _near_span_word reads before and after a number. Three words, or two,
+# fit in it, so a long clause costs no more than a short one.
+_SPAN_REACH = 120
 
 
-def _near_span_word(low: str, start: int, tail: int) -> bool:
+def _whole_words(low: str, start: int, end: int) -> list[str]:
+    """The words of low[start:end], leaving out a word that the bounds cut."""
+    words = [(m.start(), m.end()) for m in _WORD_RE.finditer(low, start, end)]
+    if words and words[0][0] == start and start > 0 and low[start - 1].isalpha():
+        words = words[1:]
+    if words and words[-1][1] == end and end < len(low) and low[end].isalpha():
+        words = words[:-1]
+    return [low[a:b] for a, b in words]
+
+
+def _near_span_word(low: str, start: int, tail: int, ends: Sequence[int]) -> bool:
     """A span word is among the three words before start within the clause, or is
     the word right after tail, or the word after that when the first links them,
-    before any clause end or parenthesis."""
-    ends = [m.start() for m in _CLAUSE_END_RE.finditer(low) if m.start() < start]
-    clause_start = ends[-1] + 1 if ends else 0
-    stop = m.start() if (m := _AFTER_END_RE.search(low, tail)) else len(low)
-    before = re.findall(r"[a-z]+", low[clause_start:start])[-3:]
-    after = re.findall(r"[a-z]+", low[tail:stop])[:2]
+    before any clause end or parenthesis. ``ends`` holds the offsets of the clause
+    ends in low, in order."""
+    k = bisect_left(ends, start)
+    clause_start = max(ends[k - 1] + 1 if k else 0, start - _SPAN_REACH)
+    m = _AFTER_END_RE.search(low, tail, tail + _SPAN_REACH)
+    stop = m.start() if m else min(len(low), tail + _SPAN_REACH)
+    before = _whole_words(low, clause_start, start)[-3:]
+    after = _whole_words(low, tail, stop)[:2]
     if after and after[0] not in _SPAN_LINKS:
         after = after[:1]
     return not _SPAN_WORDS.isdisjoint([*before, *after])
+
+
+def _merged(spans: Iterable[tuple[int, int]]) -> tuple[list[int], list[int]]:
+    """Spans merged where they overlap, as their starts and their ends, in order."""
+    starts: list[int] = []
+    ends: list[int] = []
+    for a, b in sorted(spans):
+        if starts and a <= ends[-1]:
+            ends[-1] = max(ends[-1], b)
+        else:
+            starts.append(a)
+            ends.append(b)
+    return starts, ends
+
+
+def _in_spans(starts: Sequence[int], ends: Sequence[int], at: int) -> bool:
+    """Whether at falls in one of the merged spans."""
+    k = bisect_right(starts, at) - 1
+    return k >= 0 and at < ends[k]
 
 
 def day_counts(snippet: str, header: str = "") -> list[DayCount]:
@@ -1367,15 +1466,16 @@ def day_counts(snippet: str, header: str = "") -> list[DayCount]:
     low = _EMPHASIS_RE.sub(" ", normalize(snippet))
     unitless: list[float] = [s for phrase, s in _SUPPLY_PHRASES if phrase.search(low)]
     unitless += [scale for scale in header_scales(header) if scale not in unitless]
-    masked = [
+    mask_starts, mask_ends = _merged(
         m.span()
         for pattern in (*_NOT_AMOUNT_RES, _PROSE_WINDOW_RE)
         for m in pattern.finditer(low)
-    ]
+    )
+    clause_ends = [m.start() for m in _CLAUSE_END_RE.finditer(low)]
     out = []
     for match in _QUANTITY_RE.finditer(low):
         first, second, unit = match.groups()
-        if any(a <= match.start() < b for a, b in masked):
+        if _in_spans(mask_starts, mask_ends, match.start()):
             continue
         number_end = match.end(2) if second else match.end(1)
         if unit in DAY_UNITS or unit in _HEADER_UNITS:
@@ -1386,7 +1486,7 @@ def day_counts(snippet: str, header: str = "") -> list[DayCount]:
             tail = number_end
         else:
             continue
-        if _near_span_word(low, match.start(), tail):
+        if _near_span_word(low, match.start(), tail, clause_ends):
             continue
         for scale in scales:
             lo = float(first.replace(",", "")) * scale
@@ -1470,22 +1570,28 @@ def _own_line_counts(
     return [c for run, seg in zip(runs, segments, strict=True) if run[2] for c in seg]
 
 
-def _own_cell_counts(marks: _PackMarks, cell: LabeledCell) -> list[DayCount]:
+def _own_cell_counts(
+    marks: _PackMarks, cell: LabeledCell, several_dcs: bool, dc: str | None = None
+) -> list[DayCount]:
     """The day counts of a table cell that belong to the pack.
 
     The header is the cell's row name or column header and the cell that holds the
-    label, so 'FG-1001 DOS' gives the cells under it a unit. A cell named by a DC,
-    as in a row 'DC-CENTRAL' under 'FG-1001 DOS', takes no unit from the label
-    cell, because the checker cannot tell which DC the question asks about. A cell
-    whose name is another span of time, a rate or a target, such as 'Lead time',
-    has no count, even one with its own unit. When the label cell names other packs
-    too, as in 'FG-1001 / FG-1002', the cell's counts pair with the packs in order,
-    and count only when there is one per pack.
+    label, so 'FG-1001 DOS' gives the cells under it a unit. A cell whose name is
+    another span of time, a rate or a target, such as 'Lead time', has no count,
+    even one with its own unit. When the label cell names other packs too, as in
+    'FG-1001 / FG-1002', the cell's counts pair with the packs in order, and count
+    only when there is one per pack.
+
+    ``dc`` is the DC the question asks about. A cell whose name names DCs but not
+    ``dc``, as row 'DC-CENTRAL' when the question asks about DC-EAST, has no count.
+    When ``dc`` is unknown and the label heads cells named by several DCs, a cell
+    named by a DC takes no unit from the label cell, because the checker cannot
+    tell which DC the question asks about.
     """
-    if read_header(cell.name).other:
+    if read_header(cell.name).other or _other_dc(cell.name, dc):
         return []
     header = cell.name
-    if not _DC_ID_RE.search(normalize(cell.name)):
+    if not (dc is None and several_dcs and _DC_ID_RE.search(normalize(cell.name))):
         header = f"{header} {cell.label_cell}"
     counts = day_counts(cell.text, header=header)
     rival = marks.rival_mentions(cell.label_cell)
@@ -1498,30 +1604,46 @@ def _own_cell_counts(marks: _PackMarks, cell: LabeledCell) -> list[DayCount]:
     return [c for run, group in zip(runs, groups, strict=True) if run[2] for c in group]
 
 
-def _days_of_supply_near(answer: str, pack: dict[str, Any]) -> bool:
+def _days_of_supply_near(
+    answer: str, pack: dict[str, Any], dc: str | None = None
+) -> bool:
     """A day count for the pack within 20% of the key, its whole-day rounding, or a
     range that holds it.
 
-    The count comes from a line that names the pack, or from a table cell that a
-    label of the pack heads. A bare size such as '5 mL' or a pack such as '0.1% 5
-    mL' names the pack only when the text around it does not make it another
+    The count comes from a line outside a table that names the pack, from a table
+    cell that holds a label of the pack, read as a line, or from a table cell that
+    such a label heads. A bare size such as '5 mL' or a pack such as '0.1% 5 mL'
+    names the pack only when the text around it does not make it another
     product's. On a line or in a cell that also names another pack, only the
-    counts that go with the pack count.
+    counts that go with the pack count. ``dc`` is the DC the question asks about,
+    in normalized text. A table cell in another DC's row or column has no count.
     """
     expected = pack["days_of_supply"]
     marks = _PackMarks.of(pack)
+    rows = _table_row_lines(answer)
     counts: list[DayCount] = []
     for label, test in marks.labels:
         keep = marks.same_product if test else None
-        for _, text in _line_snippets(answer, label, LINE_WINDOW, keep):
+        for start, text in _line_snippets(answer, label, LINE_WINDOW, keep):
+            if answer.rfind("\n", 0, start) + 1 in rows:
+                continue
             counts += _own_line_counts(
                 day_counts(text),
                 marks.own_mentions(text),
                 marks.rival_mentions(text),
                 len(text),
             )
-        for cell in _labeled_cells(answer, label, keep):
-            counts += _own_cell_counts(marks, cell)
+        for line in _label_cell_lines(answer, label, keep, dc):
+            counts += _own_line_counts(
+                day_counts(line),
+                marks.own_mentions(line),
+                marks.rival_mentions(line),
+                len(line),
+            )
+        cells = _labeled_cells(answer, label, keep)
+        dcs = {d for c in cells for d in _DC_ID_RE.findall(normalize(c.name))}
+        for cell in cells:
+            counts += _own_cell_counts(marks, cell, len(dcs) > 1, dc)
     for c in counts:
         if c.low != c.high:
             if c.low <= expected <= c.high:
@@ -1529,6 +1651,13 @@ def _days_of_supply_near(answer: str, pack: dict[str, Any]) -> bool:
         elif abs(c.low - expected) <= abs(expected) * 0.2 or c.low == round(expected):
             return True
     return False
+
+
+def _key_dc(key: dict[str, Any]) -> str | None:
+    """The DC a key's definition names, as in 'average daily DC-EAST shipments',
+    in normalized text. None when it names no DC or more than one."""
+    dcs = set(_DC_ID_RE.findall(normalize(str(key.get("definition", "")))))
+    return dcs.pop() if len(dcs) == 1 else None
 
 
 def check_stockout_risk(inp: CheckInput) -> list[Fact]:
@@ -1546,7 +1675,8 @@ def check_stockout_risk(inp: CheckInput) -> list[Fact]:
         and number_anywhere(inp.answer, p["safety_stock"], 0)
         for p in packs
     )
-    dos = all(_days_of_supply_near(inp.answer, p) for p in packs)
+    dc = _key_dc(inp.key)
+    dos = all(_days_of_supply_near(inp.answer, p, dc) for p in packs)
     trend = has_word(inp.answer, "up") or contains_any(
         inp.answer,
         ("rising", "increas", "growing", "higher", "grew", "climb"),
