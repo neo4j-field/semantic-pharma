@@ -13,6 +13,7 @@ from neo4j.exceptions import ClientError
 from pharma_semantic.neo4j import cypher
 from pharma_semantic.neo4j.tools import (
     NeoTools,
+    context_policies,
     evaluate_policies,
     lead_time_stages,
     normalize_table_name,
@@ -37,9 +38,11 @@ CONTEXT_POLICY_KEYS = {
     "effect",
     "text",
     "tables",
+    "columns",
     "purposes",
     "applies_to",
     "applies_to_role",
+    "permits",
     "source_agreement",
     "alternative",
 }
@@ -254,7 +257,7 @@ def test_get_context_shape_and_ranking() -> None:
                 }
             ],
             "context_tables": lambda p: [
-                {"table": t, "status": None} for t in p["tables"]
+                {"table": t, "status": None, "columns": []} for t in p["tables"]
             ],
         }
     )
@@ -267,11 +270,15 @@ def test_get_context_shape_and_ranking() -> None:
     assert [c["name"] for c in result["concepts"]] == ["Supplier", "Material"]
     # Every metric comes back, ratified or not, so no status filter is passed.
     assert graph.called("context_concepts")[0] == {"names": ["Supplier", "Material"]}
-    assert graph.called("context_tables")[0]["tables"] == [
-        "SUPPLY_DEMO.dbo.BOM",
-        "SUPPLY_DEMO.dbo.MATERIAL",
-        "SUPPLY_DEMO.dbo.SUPPLIER",
-    ]
+    assert graph.called("context_tables")[0] == {
+        "tables": [
+            "SUPPLY_DEMO.dbo.BOM",
+            "SUPPLY_DEMO.dbo.MATERIAL",
+            "SUPPLY_DEMO.dbo.SUPPLIER",
+        ],
+        # Only a ratified table lists its columns' ratified metrics.
+        "ratified": "ratified",
+    }
 
 
 def test_get_context_focus_is_a_list_of_strings() -> None:
@@ -294,7 +301,22 @@ def test_get_context_with_no_match_skips_detail_reads() -> None:
     graph = FakeGraph()
     out = NeoTools(graph).get_context({"question": "hello", "role": "R"})
     assert ok(out) == {key: [] for key in CONTEXT_KEYS}
-    assert [n for n, _ in graph.calls] == ["context_terms"]
+    assert [n for n, _ in graph.calls] == ["context_terms", "policy_rules"]
+
+
+def test_get_context_with_no_match_lists_policies_on_no_table() -> None:
+    graph = FakeGraph({"policy_rules": POLICIES})
+    result = ok(NeoTools(graph).get_context({"question": "hello", "role": "R"}))
+    # POL-EXP-06 names no table, column or table status, so it always holds.
+    (policy,) = result["policies"]
+    assert set(policy) == CONTEXT_POLICY_KEYS
+    assert policy["policy"] == "POL-EXP-06"
+    assert policy["tables"] == []
+    assert policy["columns"] == []
+    assert policy["applies_to_role"] is False
+    assert {k: v for k, v in result.items() if k != "policies"} == {
+        key: [] for key in CONTEXT_KEYS - {"policies"}
+    }
 
 
 Q1 = (
@@ -350,6 +372,37 @@ def test_rank_concepts_uses_synonyms_and_id_prefixes() -> None:
     assert rank_concepts("hello there", DOMAIN_TERMS) == []
 
 
+PAT_ID_COLUMN = {"column": "pat_id", "metrics": [], "policies": ["POL-PHI-02"]}
+
+
+def test_get_context_policies_name_the_roles_they_permit() -> None:
+    graph = FakeGraph(
+        {
+            "context_terms": [term("Contract", tables=["rebate"])],
+            "context_concepts": [{"name": "Contract", "metrics": [], "maps_to": []}],
+            "context_tables": [
+                {"table": "pharma_demo.contracts.rebate", "status": "ratified"}
+            ],
+            "policy_rules": POLICIES,
+        }
+    )
+    result = ok(NeoTools(graph).get_context({"question": "contract", "role": "R"}))
+    policies = {p["policy"]: p for p in result["policies"]}
+    assert policies["POL-ACC-05"]["permits"] == ["MARKET_ACCESS"]
+    assert policies["POL-ACC-05"]["tables"] == ["pharma_demo.contracts.rebate"]
+    assert policies["POL-EXP-06"]["permits"] == []
+
+
+def test_context_policies_list_only_the_context_tables_columns() -> None:
+    pathpt = {"table": "pharma_demo.raw_3p.pathpt_lvl", "column": "pat_id"}
+    rebate = {"table": "pharma_demo.contracts.rebate", "column": "acct_id"}
+    mask = {**POLICIES[1], "columns": [pathpt, rebate]}
+    tables = [{"table": "pharma_demo.contracts.rebate", "status": "ratified"}]
+    (policy,) = context_policies([mask], tables, "R")
+    assert policy["tables"] == ["pharma_demo.contracts.rebate"]
+    assert policy["columns"] == [rebate]
+
+
 def test_get_context_returns_policies_and_unratified_metrics() -> None:
     paid_rate_rep = {
         "name": "paid_rate_rep_v1",
@@ -373,8 +426,16 @@ def test_get_context_returns_policies_and_unratified_metrics() -> None:
                 }
             ],
             "context_tables": [
-                {"table": "pharma_demo.raw_3p.pathpt_lvl", "status": None},
-                {"table": "pharma_demo.sandbox.old_sales", "status": "deprecated"},
+                {
+                    "table": "pharma_demo.raw_3p.pathpt_lvl",
+                    "status": "ratified",
+                    "columns": [PAT_ID_COLUMN],
+                },
+                {
+                    "table": "pharma_demo.sandbox.old_sales",
+                    "status": "deprecated",
+                    "columns": [],
+                },
             ],
             "policy_rules": POLICIES,
         }
@@ -388,9 +449,17 @@ def test_get_context_returns_policies_and_unratified_metrics() -> None:
     assert result["concepts"][0]["metrics"] == [
         {**paid_rate_rep, "guidance": "Refuse to report it. Use paid_rate instead."}
     ]
+    tables = {t["table"]: t for t in result["tables"]}
+    assert tables["pharma_demo.raw_3p.pathpt_lvl"]["columns"] == [PAT_ID_COLUMN]
     policies = {p["policy"]: p for p in result["policies"]}
-    assert set(policies) == {"POL-DUA-01", "POL-PHI-02", "POL-GOV-04"}
+    # POL-ACC-05 restricts no context table. POL-EXP-06 restricts no table.
+    assert set(policies) == {"POL-DUA-01", "POL-PHI-02", "POL-GOV-04", "POL-EXP-06"}
     assert all(set(p) == CONTEXT_POLICY_KEYS for p in policies.values())
+    assert policies["POL-PHI-02"]["columns"] == [
+        {"table": "pharma_demo.raw_3p.pathpt_lvl", "column": "pat_id"}
+    ]
+    assert policies["POL-DUA-01"]["columns"] == []
+    assert policies["POL-EXP-06"]["tables"] == []
     assert policies["POL-DUA-01"]["name"] == "Patient-level data use"
     assert policies["POL-DUA-01"]["applies_to"] == ["COMP_ANALYST", "FIELD_SALES"]
     assert policies["POL-DUA-01"]["tables"] == ["pharma_demo.raw_3p.pathpt_lvl"]

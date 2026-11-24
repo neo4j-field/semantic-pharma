@@ -21,7 +21,9 @@ REPO_KNOWLEDGE_DIR = Path(__file__).resolve().parents[3] / DEFAULT_KNOWLEDGE_DIR
 
 POLICY_EFFECTS = frozenset({"deny", "allow_only", "mask"})
 TABLE_STATUSES = frozenset({"deprecated", "sandbox"})
-METRIC_STATUSES = frozenset({"ratified", "unratified"})
+RATIFIED = "ratified"
+"""The status of a ratified metric. A table no status entry marks is ratified too."""
+METRIC_STATUSES = frozenset({RATIFIED, "unratified"})
 PLATFORM_NAMES = frozenset({"databricks", "fabric"})
 PURPOSE_WORD = re.compile(r"^[a-z0-9]+( [a-z0-9]+)*$")
 """A purpose keyword or context word: lowercase words split by single spaces.
@@ -658,6 +660,47 @@ def role_names(kb: KnowledgeBase) -> list[str]:
     ``ref.roles`` and arm N from the Role nodes, both loaded from this list.
     """
     return sorted(role.name for role in kb.roles)
+
+
+def split_column(ref: str) -> tuple[str, str]:
+    """A column reference, ``<table>.<column>``, split into its table and column."""
+    table, _, column = ref.rpartition(".")
+    return table, column
+
+
+def policy_columns(policy: Policy, table: str) -> list[str]:
+    """The columns of ``table`` that ``policy`` restricts, in the policy's order."""
+    return [column for t, column in map(split_column, policy.columns) if t == table]
+
+
+def ratified_metrics_by_column(kb: KnowledgeBase, table: str) -> dict[str, list[str]]:
+    """The ratified metrics computed from each column of ``table``, sorted by name.
+
+    Arm D's column docs say "Used by ratified metrics". Arm N reads the same
+    COMPUTED_FROM links from the graph, loaded from the same metric links.
+    """
+    out: dict[str, set[str]] = {}
+    for link in kb.metric_links:
+        if link.status != RATIFIED:
+            continue
+        for ref in link.computed_from:
+            t, column = split_column(ref)
+            if t == table:
+                out.setdefault(column, set()).add(link.name)
+    return {column: sorted(names) for column, names in out.items()}
+
+
+def column_policies(kb: KnowledgeBase, table: str) -> dict[str, list[Policy]]:
+    """The policies that restrict each column of ``table``, ordered by id.
+
+    Arm D's column docs say "Governed by". Arm N reads the same RESTRICTS links
+    to the column from the graph.
+    """
+    out: dict[str, list[Policy]] = {}
+    for policy in sorted(kb.policies, key=lambda p: p.id):
+        for column in policy_columns(policy, table):
+            out.setdefault(column, []).append(policy)
+    return out
 
 
 def match_purpose(

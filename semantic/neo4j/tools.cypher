@@ -27,6 +27,7 @@ RETURN c.name AS concept,
 ORDER BY concept
 
 // name: context_concepts
+// The concept's synonyms and id prefixes, the words a question may use for it.
 // Every metric of the concept, ratified or not, with its status.
 CYPHER 25
 UNWIND $names AS conceptName
@@ -35,6 +36,8 @@ RETURN c.id AS id,
        c.name AS name,
        c.area AS area,
        c.definition AS definition,
+       coalesce(c.synonyms, []) AS synonyms,
+       coalesce(c.idPrefixes, []) AS id_prefixes,
        COLLECT {
          MATCH (r:BusinessRule)-[:APPLIES_TO]->(c)
          WITH r ORDER BY r.id
@@ -100,7 +103,9 @@ RETURN p.id AS id,
 ORDER BY name
 
 // name: context_tables
-// The named tables plus every deprecated or sandbox table they replace.
+// The named tables plus every deprecated or sandbox table they replace. A
+// $ratified table lists each column that a $ratified metric is computed from or
+// a policy restricts, with those metrics and policies. Other tables list none.
 CYPHER 25
 UNWIND $tables AS tableName
 MATCH (t:Table {fqName: tableName})
@@ -115,7 +120,25 @@ RETURN t.fqName AS table,
        replacement.fqName AS replaced_by,
        t.statusReason AS reason,
        t.description AS description,
-       t.comment AS comment
+       t.comment AS comment,
+       COLLECT {
+         MATCH (t)-[:HAS_COLUMN]->(col:Column)
+         WHERE t.status = $ratified
+         WITH col,
+              COLLECT {
+                MATCH (m:Metric {status: $ratified})-[:COMPUTED_FROM]->(col)
+                WITH DISTINCT m ORDER BY m.name
+                RETURN m.name
+              } AS metrics,
+              COLLECT {
+                MATCH (p:Policy)-[:RESTRICTS]->(col)
+                WITH DISTINCT p ORDER BY p.id
+                RETURN p.id
+              } AS policies
+         WHERE metrics <> [] OR policies <> []
+         WITH col, metrics, policies ORDER BY col.ordinal
+         RETURN {column: col.name, metrics: metrics, policies: policies}
+       } AS columns
 ORDER BY table
 
 // name: context_decisions

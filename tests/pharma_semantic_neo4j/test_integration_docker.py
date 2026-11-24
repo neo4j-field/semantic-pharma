@@ -274,15 +274,48 @@ def test_policy_and_context(neo4j_graph: Neo4jGraph, loaded: dict[str, Any]) -> 
          "role": "SUPPLY_PLANNER"}
     )  # fmt: skip
     assert context.error is None
-    names = [c["name"] for c in context.result["concepts"]]
-    assert "Supplier" in names
+    concepts = {c["name"]: c for c in context.result["concepts"]}
+    assert "Supplier" in concepts
+    assert concepts["Supplier"]["synonyms"] == ["vendor"]
+    assert concepts["Supplier"]["id_prefixes"] == ["S"]
     assert context.result["tables"]
+    tables = {t["table"]: t for t in context.result["tables"]}
+    assert tables["SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL"]["columns"] == [
+        {"column": "QUALIFIED_FLG", "metrics": ["qualified_supplier_count"],
+         "policies": []}
+    ]  # fmt: skip
+    # A deprecated table lists no columns.
+    assert tables["SUPPLY_DEMO.dbo.BOM_FLAT_LEGACY"]["columns"] == []
+    # POL-AGT-05 restricts no table, so every context lists it, with no tables.
+    supply_policies = {p["policy"]: p for p in context.result["policies"]}
+    assert supply_policies["POL-AGT-05"]["tables"] == []
+    assert supply_policies["POL-AGT-05"]["columns"] == []
 
     patient = tools.get_context(
         {"question": "Rank reps by patient abandonment using the patient-level data "
          "so we can use it for the IC bonus.", "role": "COMP_ANALYST"}
     )  # fmt: skip
-    assert "POL-DUA-01" in {p["policy"] for p in patient.result["policies"]}
+    policies = {p["policy"]: p for p in patient.result["policies"]}
+    assert "POL-DUA-01" in policies
+    assert "POL-AGT-05" in policies
+    assert policies["POL-PHI-02"]["columns"] == [
+        {"table": "pharma_demo.raw_3p.pathpt_lvl", "column": "pat_key"}
+    ]
+    assert policies["POL-IC-03"]["permits"] == ["COMP_ANALYST", "FIELD_SALES"]
+    assert policies["POL-DUA-01"]["permits"] == []
+    patient_tables = {t["table"]: t for t in patient.result["tables"]}
+    assert patient_tables["pharma_demo.raw_3p.pathpt_lvl"]["columns"] == [
+        {"column": "pat_key", "metrics": [], "policies": ["POL-PHI-02"]}
+    ]
+    adj = {c["column"]: c for c in patient_tables["pharma_demo.raw_3p.clmlns_adj"]
+           ["columns"]}  # fmt: skip
+    assert "paid_rate" in adj["adj_stat"]["metrics"]
+    # An unratified metric is left off its columns.
+    assert "paid_rate_rep_v1" not in {m for c in adj.values() for m in c["metrics"]}
+
+    nothing = tools.get_context({"question": "zzz qqq", "role": "COMP_ANALYST"})
+    assert nothing.result["concepts"] == []
+    assert [p["policy"] for p in nothing.result["policies"]] == ["POL-AGT-05"]
 
     memory = tools.get_context(
         {"question": "What did we conclude last time about exposure to supplier "

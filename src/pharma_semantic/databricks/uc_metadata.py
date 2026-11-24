@@ -27,7 +27,14 @@ from pharma_semantic.databricks.common import (
 )
 from pharma_semantic.databricks.context import BuildContext
 from pharma_semantic.databricks.joins import JoinEdge, primary_keys
-from pharma_semantic.shared.knowledge import Concept, KnowledgeBase, Policy
+from pharma_semantic.shared.knowledge import (
+    Concept,
+    KnowledgeBase,
+    Policy,
+    column_policies,
+    policy_columns,
+    ratified_metrics_by_column,
+)
 from pharma_semantic.shared.manifest import TableEntry
 
 POLICY_TAG_PREFIX = "pharma_policy_"
@@ -61,9 +68,7 @@ def table_policies(ctx: BuildContext, table: str) -> list[Policy]:
     return [
         p
         for p in sorted(ctx.kb.policies, key=lambda p: p.id)
-        if table in p.tables
-        or any(ref.rpartition(".")[0] == table for ref in p.columns)
-        or status in p.table_status
+        if table in p.tables or policy_columns(p, table) or status in p.table_status
     ]
 
 
@@ -151,20 +156,8 @@ def table_doc(ctx: BuildContext, entry: TableEntry) -> TableDoc:
             if m.table == fq:
                 for col in m.columns:
                     col_concepts[col][c.name] = c
-    col_metrics: dict[str, list[str]] = defaultdict(list)
-    for link in kb.metric_links:
-        if link.status != "ratified":
-            continue
-        for ref in link.computed_from:
-            table, _, col = ref.rpartition(".")
-            if table == fq:
-                col_metrics[col].append(link.name)
-    col_policies: dict[str, list[str]] = defaultdict(list)
-    for pol in kb.policies:
-        for ref in pol.columns:
-            table, _, col = ref.rpartition(".")
-            if table == fq:
-                col_policies[col].append(f"{pol.id} ({pol.effect})")
+    col_metrics = ratified_metrics_by_column(kb, fq)
+    col_policies = column_policies(kb, fq)
 
     columns: dict[str, str] = {}
     for column in entry.columns:
@@ -175,9 +168,10 @@ def table_doc(ctx: BuildContext, entry: TableEntry) -> TableDoc:
             texts.append(column.comment)
         named = col_concepts.get(column.name, {})
         texts.extend(concept_text(named[n], column.name) for n in sorted(named))
-        if names := sorted(set(col_metrics.get(column.name, []))):
+        if names := col_metrics.get(column.name, []):
             texts.append(f"Used by ratified metrics: {', '.join(names)}.")
-        if names := sorted(set(col_policies.get(column.name, []))):
+        governed = col_policies.get(column.name, [])
+        if names := sorted({f"{p.id} ({p.effect})" for p in governed}):
             texts.append(f"Governed by {', '.join(names)}.")
         if texts:
             columns[column.name] = " ".join(texts)

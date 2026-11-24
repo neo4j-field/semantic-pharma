@@ -25,6 +25,7 @@ rejected with INVALID_PARAMETER_VALUE.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -51,7 +52,7 @@ from pharma_semantic.databricks.uc_metadata import (
     policy_text,
     table_policies,
 )
-from pharma_semantic.shared.knowledge import metric_guidance
+from pharma_semantic.shared.knowledge import metric_guidance, policy_columns
 
 SPACE_VERSION = 2
 MAX_DATA_SOURCES = 50
@@ -290,18 +291,14 @@ def _policies_by_table(ctx: BuildContext) -> list[str]:
             continue
         names = []
         for p in policies:
-            columns = [
-                uc_column(ref)[1]
-                for ref in p.columns
-                if ref.rpartition(".")[0] == entry.fq_name
-            ]
+            columns = _uc_columns(entry.fq_name, policy_columns(p, entry.fq_name))
             on = f" on {', '.join(columns)}" if columns else ""
             names.append(f"{p.id} ({p.effect}{on})")
         lines.append(f"- {uc_table(entry.fq_name)}: {', '.join(names)}.")
     return lines
 
 
-def _uc_columns(table: str, columns: tuple[str, ...]) -> list[str]:
+def _uc_columns(table: str, columns: Iterable[str]) -> list[str]:
     return [uc_column(f"{table}.{col}")[1] for col in columns]
 
 

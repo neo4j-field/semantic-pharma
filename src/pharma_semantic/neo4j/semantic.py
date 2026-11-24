@@ -14,7 +14,12 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 
 from pharma_semantic.neo4j.model import LoadPlan, PlanError
-from pharma_semantic.shared.knowledge import Concept, DataProduct, KnowledgeBase
+from pharma_semantic.shared.knowledge import (
+    Concept,
+    DataProduct,
+    KnowledgeBase,
+    split_column,
+)
 
 
 def ids_by_name(kind: str, entries: Iterable[Concept | DataProduct]) -> dict[str, str]:
@@ -57,10 +62,6 @@ def term_id(standard: str, term: str) -> str:
 
 def join_id(model: str, name: str) -> str:
     return f"{model}.{name}"
-
-
-def _table_of(column: str) -> str:
-    return column.rsplit(".", 1)[0]
 
 
 def compile_semantics(plan: LoadPlan, kb: KnowledgeBase) -> None:
@@ -226,7 +227,7 @@ def _join_paths(plan: LoadPlan, kb: KnowledgeBase) -> None:
                 path.name,
                 "Column",
                 column,
-                {"table": _table_of(column)},
+                {"table": split_column(column)[0]},
                 merge=ordinal,
             )
 
@@ -273,7 +274,7 @@ def _governance(plan: LoadPlan, kb: KnowledgeBase) -> None:
                 policy.id,
                 "Column",
                 column,
-                {"table": _table_of(column)},
+                {"table": split_column(column)[0]},
             )
         for role in policy.applies_to_roles:
             plan.rel("APPLIES_TO", "Policy", policy.id, "Role", role)
