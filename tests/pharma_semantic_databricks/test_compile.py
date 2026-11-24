@@ -199,6 +199,24 @@ def test_unknown_dev_example_is_an_error(ctx: BuildContext) -> None:
         genie.build_space(ctx, [], [], [], [], [{"id": "DEV01", "question": "q"}])
 
 
+def test_too_many_snippets_fail_the_compile_and_name_the_biggest(
+    ctx: BuildContext,
+    report: dict[str, Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    count = report["genie"]["counts"]["knowledge_snippets"]
+    monkeypatch.setattr(genie, "MAX_SNIPPETS", count - 1)
+    with pytest.raises(CompileError) as raised:
+        compile_all(ctx, tmp_path, DEV_QUESTIONS)
+    message = str(raised.value)
+    assert f"{count} knowledge store snippets" in message
+    assert f"the limit of {count - 1}" in message
+    assert "biggest contributors: data sources (" in message
+    assert "column configs of " in message
+    assert not (tmp_path / "genie" / "serialized_space.json").exists()
+
+
 V1_FIELDS = frozenset({"get_example_values", "build_value_dictionary"})
 """Column config fields that a version 2 export rejects."""
 
