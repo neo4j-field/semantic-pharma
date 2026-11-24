@@ -17,7 +17,13 @@ from pathlib import Path
 
 import pyarrow.parquet as pq
 
-from pharma_infra.common import INFRA_DIR, REPO_DIR, Context, InfraError
+from pharma_infra.common import (
+    INFRA_DIR,
+    REPO_DIR,
+    Context,
+    InfraConfigError,
+    InfraError,
+)
 from pharma_infra.sql import Connect, fabric_sql, scalar
 from pharma_load.cli import default_clients
 from pharma_load.cli import main as pharma_load_main
@@ -122,9 +128,8 @@ def capacity(ctx: Context, action: str) -> int:
             ctx.confirm(f"Resume Fabric capacity {name}? Billing restarts.")
             ctx.run([*az_cap, "resume", *target])
         case "show":
-            query = (
-                "{name:name, state:properties.state, sku:sku.name, location:location}"
-            )
+            # The microsoft-fabric extension returns state at the top level.
+            query = "{name:name, state:state, sku:sku.name, location:location}"
             ctx.run([*az_cap, "show", *target, "--query", query, "-o", "json"])
         case "delete":
             if not exists() and not ctx.dry_run:
@@ -222,7 +227,7 @@ def smoke_parquet(ctx: Context, table: str) -> Path:
     if parquet.is_file():
         return parquet
     if table != SMOKE_TABLE:
-        raise InfraError(
+        raise InfraConfigError(
             f"{parquet} does not exist and only {SMOKE_TABLE} "
             "has a built-in smoke file."
         )
@@ -342,6 +347,7 @@ def _smoke_load_api(
     spec = smoke_table_spec(ctx.get("FABRIC_LAKEHOUSE_NAME"), table, parquet)
     ctx.log(f"+ OneLake DFS create, append, flush {loader.file_url(remote_file)}")
     ctx.log(f"+ POST {loader.load_url(spec)}")
+    ctx.log(f"+ POST {loader.refresh_url('<sql-endpoint-id>')}")
     if ctx.dry_run:
         return
     loader.upload(parquet, remote_file)
@@ -350,6 +356,8 @@ def _smoke_load_api(
         f"Uploaded {parquet.stat().st_size} bytes to {remote_file} through OneLake DFS",
     )
     loader.load_table(spec, remote_file)
+    synced = loader.refresh_metadata()
+    ctx.result("INFO", f"Refreshed the SQL endpoint metadata for {len(synced)} tables")
 
 
 def smoke_load(
@@ -413,7 +421,7 @@ def expected_smoke_rows(ctx: Context, table: str = SMOKE_TABLE) -> tuple[int, st
     if parquet.is_file():
         return pq.read_metadata(parquet).num_rows, str(parquet)
     if table != SMOKE_TABLE:
-        raise InfraError(
+        raise InfraConfigError(
             f"{parquet} does not exist. Set FABRIC_SMOKE_EXPECTED_ROWS "
             "or FABRIC_SQL_ENDPOINT."
         )

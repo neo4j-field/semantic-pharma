@@ -45,6 +45,8 @@ VOLUME = "/Volumes/pharma_demo/staging/load"
 WORKSPACE = "semantic-pharma"
 WORKSPACE_ID = "11111111-1111-1111-1111-111111111111"
 LAKEHOUSE_ID = "22222222-2222-2222-2222-222222222222"
+LAKEHOUSE_PATH = f"/v1/workspaces/{WORKSPACE_ID}/lakehouses/{LAKEHOUSE_ID}"
+REFRESH_PATH = f"/v1/workspaces/{WORKSPACE_ID}/sqlEndpoints/sql-1/refreshMetadata"
 
 
 @dataclass
@@ -375,6 +377,7 @@ class FakeOneLakeHttp:
     lakehouse_db: Path
     running_polls: int = 1
     fail_loads: bool = False
+    refresh_failures: list[str] = field(default_factory=list)
     requests: list[tuple[str, str]] = field(default_factory=list)
     _pending: dict[str, bytearray] = field(default_factory=dict)
     _operations: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -390,6 +393,14 @@ class FakeOneLakeHttp:
             return self._dfs(method, unquote(parsed.path), query, body or b"")
         if method == "POST" and parsed.path.endswith("/load"):
             return self._start_load(parsed.path, json.loads(body or b"{}"))
+        if method == "GET" and parsed.path == LAKEHOUSE_PATH:
+            return HttpResponse(
+                200, {}, b'{"properties":{"sqlEndpointProperties":{"id":"sql-1"}}}'
+            )
+        if method == "POST" and parsed.path == REFRESH_PATH:
+            return self._start_refresh()
+        if method == "GET" and parsed.path.endswith("/result"):
+            return self._refresh_result(parsed.path.split("/")[-2])
         if method == "GET" and parsed.path.startswith("/v1/operations/"):
             return self._poll(parsed.path.rsplit("/", 1)[1])
         return HttpResponse(404, {}, b'{"errorCode":"NotFound"}')
@@ -440,11 +451,32 @@ class FakeOneLakeHttp:
             },
         )
 
+    def _start_refresh(self) -> HttpResponse:
+        operation = f"op-{len(self._operations)}"
+        self._operations[operation] = {"refresh": True, "polls": 0}
+        return HttpResponse(
+            202,
+            {
+                "location": f"https://api.fabric.microsoft.com/v1/operations/{operation}",
+                "retry-after": "2",
+            },
+        )
+
+    def _refresh_result(self, operation: str) -> HttpResponse:
+        assert self._operations[operation].get("done")
+        tables = [
+            {"tableName": name, "status": "Failure"} for name in self.refresh_failures
+        ] + [{"tableName": "MATERIAL_NDC_XREF", "status": "Success"}]
+        return HttpResponse(200, {}, json.dumps({"value": tables}).encode())
+
     def _poll(self, operation: str) -> HttpResponse:
         state = self._operations[operation]
         state["polls"] += 1
         if state["polls"] <= self.running_polls:
             return HttpResponse(200, {}, b'{"status":"Running"}')
+        if state.get("refresh"):
+            state["done"] = True
+            return HttpResponse(200, {}, b'{"status":"Succeeded"}')
         if self.fail_loads or not state["file"].is_file():
             return HttpResponse(
                 200, {}, b'{"status":"Failed","error":{"errorCode":"PathNotFound"}}'

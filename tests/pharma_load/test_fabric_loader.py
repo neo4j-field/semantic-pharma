@@ -96,8 +96,25 @@ def test_api_upload_and_load(  # type: ignore[no-untyped-def]
         "lakehouses/22222222-2222-2222-2222-222222222222/schemas/dbo/tables/"
         "MATERIAL_NDC_XREF/load?beta=True",
     )
-    assert platforms.sleeps == [2.0, 5.0] * 3
+    refresh = [r for r in platforms.http.requests if "sqlEndpoints" in r[1]]
+    assert refresh == [
+        (
+            "POST",
+            "https://api.fabric.microsoft.com/v1/workspaces/11111111-1111-1111-1111-111111111111/"
+            "sqlEndpoints/sql-1/refreshMetadata",
+        )
+    ]
+    assert platforms.http.requests[-1][1].endswith("/result")
+    # Three table loads, then the metadata refresh.
+    assert platforms.sleeps == [2.0, 5.0] * 4
     assert set(platforms.tokens.scopes) == {STORAGE_SCOPE, FABRIC_SCOPE}
+
+
+def test_api_refresh_names_tables_that_did_not_sync(platforms) -> None:  # type: ignore[no-untyped-def]
+    manifest = load_manifest(platforms.manifest_path)
+    platforms.http.refresh_failures = ["BOM"]
+    with pytest.raises(LoadError, match="metadata failed for BOM"):
+        platforms.api_loader().load(manifest)
 
 
 def test_api_load_failure(platforms) -> None:  # type: ignore[no-untyped-def]

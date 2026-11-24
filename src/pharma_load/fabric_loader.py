@@ -289,28 +289,87 @@ class OneLakeApiLoader:
         response = self._http.request(
             "POST", self.load_url(table), headers, json.dumps(body).encode()
         )
-        _expect(response, (200, 202), f"Load Table {table.qualified_name}")
-        if response.status == 200:
-            return
+        what = f"Load Table {table.qualified_name}"
+        _expect(response, (200, 202), what)
+        if response.status == 202:
+            self._wait(response, headers, what)
+
+    def _wait(self, response: HttpResponse, headers: dict[str, str], what: str) -> str:
+        """Poll a long running operation until it succeeds. Returns its URL."""
         location = response.headers.get("location")
         if not location:
-            raise LoadError(f"Load Table {table.qualified_name}: no Location header")
+            raise LoadError(f"{what}: no Location header")
         deadline = self._clock() + self._poll_timeout_s
         while True:
             wait = float(response.headers.get("retry-after", self._default_poll_s))
             self._sleep(wait)
             response = self._http.request("GET", location, headers)
-            _expect(response, (200,), f"Load Table status {table.qualified_name}")
+            _expect(response, (200,), f"{what} status")
             status = str(response.json().get("status", ""))
             if status == "Succeeded":
-                return
+                return location
             if status == "Failed":
-                raise LoadError(
-                    f"Load Table {table.qualified_name} failed: "
-                    f"{response.json().get('error')}"
-                )
+                raise LoadError(f"{what} failed: {response.json().get('error')}")
             if self._clock() > deadline:
-                raise LoadError(f"Load Table {table.qualified_name} timed out")
+                raise LoadError(f"{what} timed out")
+
+    def lakehouse_url(self) -> str:
+        return (
+            f"{FABRIC_API}/workspaces/{self._workspace_id}/lakehouses/"
+            f"{self._lakehouse_id}"
+        )
+
+    def refresh_url(self, sql_endpoint_id: str) -> str:
+        return (
+            f"{FABRIC_API}/workspaces/{self._workspace_id}/sqlEndpoints/"
+            f"{quote(sql_endpoint_id)}/refreshMetadata"
+        )
+
+    def sql_endpoint_id(self) -> str:
+        """The id of the Lakehouse's SQL analytics endpoint."""
+        headers = {"Authorization": f"Bearer {self._tokens.token(FABRIC_SCOPE)}"}
+        response = self._http.request("GET", self.lakehouse_url(), headers)
+        _expect(response, (200,), "Get Lakehouse")
+        properties = response.json().get("properties")
+        endpoint = (
+            properties.get("sqlEndpointProperties")
+            if isinstance(properties, dict)
+            else None
+        )
+        endpoint_id = endpoint.get("id") if isinstance(endpoint, dict) else None
+        if not endpoint_id:
+            raise LoadError("Get Lakehouse returned no sqlEndpointProperties.id")
+        return str(endpoint_id)
+
+    def refresh_metadata(self) -> list[dict[str, object]]:
+        """Sync the SQL analytics endpoint with the Lakehouse tables.
+
+        A loaded table can take minutes to show on the endpoint without this.
+        Returns one status entry per table. Raises if any table failed to sync.
+        """
+        headers = {
+            "Authorization": f"Bearer {self._tokens.token(FABRIC_SCOPE)}",
+            "Content-Type": "application/json",
+        }
+        what = "Refresh SQL endpoint metadata"
+        response = self._http.request(
+            "POST", self.refresh_url(self.sql_endpoint_id()), headers, b"{}"
+        )
+        _expect(response, (200, 202), what)
+        if response.status == 202:
+            location = self._wait(response, headers, what)
+            response = self._http.request("GET", f"{location}/result", headers)
+            _expect(response, (200,), f"{what} result")
+        value = response.json().get("value")
+        tables = (
+            [t for t in value if isinstance(t, dict)] if isinstance(value, list) else []
+        )
+        failed = [
+            str(t.get("tableName")) for t in tables if t.get("status") == "Failure"
+        ]
+        if failed:
+            raise LoadError(f"{what} failed for {', '.join(failed)}")
+        return tables
 
     def load(self, manifest: Manifest) -> LoadReport:
         tables = manifest.for_platform(Platform.FABRIC)
@@ -322,4 +381,6 @@ class OneLakeApiLoader:
             self.upload(table.path, relative_path)
             self.load_table(table, relative_path)
             report.tables.append(table.qualified_name)
+        synced = self.refresh_metadata()
+        log.info("refreshed the SQL endpoint metadata for %d tables", len(synced))
         return report

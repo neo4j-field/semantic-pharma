@@ -115,6 +115,13 @@ def test_capacity_suspend_does_not_ask(make_ctx, shell, asker) -> None:  # type:
     assert shell.calls == [["az", "fabric", "capacity", "suspend", *TARGET]]
 
 
+def test_capacity_show_reads_the_top_level_state(make_ctx, shell) -> None:  # type: ignore[no-untyped-def]
+    assert fabric.capacity(make_ctx(CAPACITY_ENV), "show") == 0
+    query = shell.calls[-1][shell.calls[-1].index("--query") + 1]
+    assert "state:state" in query
+    assert "properties" not in query
+
+
 def test_capacity_delete_missing(make_ctx, shell) -> None:  # type: ignore[no-untyped-def]
     shell.responses[("az", "fabric", "capacity", "show")] = Completed(3)
     assert fabric.capacity(make_ctx(CAPACITY_ENV), "delete") == 0
@@ -172,6 +179,7 @@ class FakeLoader:
     def __init__(self) -> None:
         self.uploads: list[tuple[Path, str]] = []
         self.loads: list[tuple[str, str]] = []
+        self.refreshes = 0
 
     def file_url(self, relative_path: str) -> str:
         return f"https://onelake/ws-id/lh-id/{relative_path}"
@@ -185,6 +193,13 @@ class FakeLoader:
     def load_table(self, table: TableSpec, relative_path: str) -> None:
         self.loads.append((table.qualified_name, relative_path))
 
+    def refresh_url(self, sql_endpoint_id: str) -> str:
+        return f"https://api/sqlEndpoints/{sql_endpoint_id}/refreshMetadata"
+
+    def refresh_metadata(self) -> list[dict[str, object]]:
+        self.refreshes += 1
+        return [{"tableName": "MATERIAL_NDC_XREF", "status": "Success"}]
+
 
 def test_smoke_load_api(make_ctx, shell, data_dbo, capsys) -> None:  # type: ignore[no-untyped-def]
     parquet = _write_xref(data_dbo, 85)
@@ -195,8 +210,10 @@ def test_smoke_load_api(make_ctx, shell, data_dbo, capsys) -> None:  # type: ign
     remote = "Files/smoke/MATERIAL_NDC_XREF.parquet"
     assert loader.uploads == [(parquet, remote)]
     assert loader.loads == [("SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF", remote)]
+    assert loader.refreshes == 1
     out = capsys.readouterr().out
     assert "RESULT PASS: Table landed in dbo" in out
+    assert "RESULT INFO: Refreshed the SQL endpoint metadata for 1 tables" in out
     assert len(list(ctx.log_dir.glob("fabric_smoke_load_*.log"))) == 1
 
 
@@ -247,6 +264,10 @@ def test_smoke_load_dry_run_uses_the_real_loader_urls(
     assert (
         "+ POST https://api.fabric.microsoft.com/v1/workspaces/ws-id/lakehouses/lh-id/"
         "schemas/dbo/tables/MATERIAL_NDC_XREF/load?beta=True" in err
+    )
+    assert (
+        "+ POST https://api.fabric.microsoft.com/v1/workspaces/ws-id/sqlEndpoints/"
+        "%3Csql-endpoint-id%3E/refreshMetadata" in err
     )
 
 
@@ -409,7 +430,16 @@ def test_cli_parses_flags_after_the_command() -> None:
 
 def test_cli_reports_missing_settings(make_ctx, capsys) -> None:  # type: ignore[no-untyped-def]
     code = cli.main(["fabric", "capacity", "show"], lambda **_: make_ctx())
-    assert code == 1
+    assert code == 2
     assert (
         "ERROR: Set these variables (see infra/env.example)" in capsys.readouterr().err
     )
+
+
+def test_cli_exits_1_when_a_command_fails(make_ctx, shell, capsys) -> None:  # type: ignore[no-untyped-def]
+    shell.responses[("az", "fabric", "capacity", "suspend")] = Completed(1)
+    code = cli.main(
+        ["fabric", "capacity", "suspend"], lambda **_: make_ctx(CAPACITY_ENV)
+    )
+    assert code == 1
+    assert "ERROR: az failed with exit code 1" in capsys.readouterr().err

@@ -37,6 +37,10 @@ class InfraError(RuntimeError):
     """A command cannot continue. The CLI prints the message and exits 1."""
 
 
+class InfraConfigError(InfraError):
+    """A setting, a config file or an input is missing or malformed. Exits 2."""
+
+
 @dataclass(frozen=True)
 class Completed:
     returncode: int
@@ -91,14 +95,14 @@ def read_env_file(path: Path) -> dict[str, str]:
         try:
             tokens = shlex.split(line, comments=True)
         except ValueError as err:
-            raise InfraError(f"{path}:{number}: {err}") from err
+            raise InfraConfigError(f"{path}:{number}: {err}") from err
         if tokens[:1] == ["export"]:
             tokens = tokens[1:]
         if not tokens:
             continue
         name, sep, value = tokens[0].partition("=")
         if not sep or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
-            raise InfraError(f"{path}:{number}: expected NAME=value")
+            raise InfraConfigError(f"{path}:{number}: expected NAME=value")
         values[name] = value
     return values
 
@@ -186,7 +190,7 @@ class Context:
             else:
                 missing.append(name)
         if missing:
-            raise InfraError(
+            raise InfraConfigError(
                 f"Set these variables (see infra/env.example): {' '.join(missing)}"
             )
 

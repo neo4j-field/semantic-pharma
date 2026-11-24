@@ -1,6 +1,8 @@
 # infra
 
-Phase P1 scripts. They create, suspend and delete every cloud resource for the comparison, and they run one smoke test per risky integration. Nothing here has run against a real tenant yet. Every script was checked only with `bash -n` and `--dry-run`.
+Phase P1 scripts. They create, suspend and delete every cloud resource for the comparison, and they run one smoke test per risky integration. The Fabric commands except `fabric principals`, `federation.sh` and `pharma-infra databricks smoke-federation` have run against the real tenant. The other scripts were checked only with `bash -n` and `--dry-run`.
+
+`fabric-commands.md` at the repo root is the day-to-day guide for the Fabric commands.
 
 P1 depends on the owner's cost approval and on Open 1, 2, 6 and 9 in `docs/semantic-plan.md`.
 
@@ -15,6 +17,7 @@ P1 depends on the owner's cost approval and on Open 1, 2, 6 and 9 in `docs/seman
 | `pharma-infra fabric smoke-load` | Smoke test. Loads one parquet file into `dbo.MATERIAL_NDC_XREF`. |
 | `pharma-infra fabric smoke-tsql` | Smoke test. Checks the recursive CTE trap and the dashed NDC trap on the SQL analytics endpoint. |
 | `pharma-infra fabric load` | Loads every Fabric table in `data/manifest.json` with `pharma-load fabric`, then runs `pharma-load verify --platform fabric`. |
+| `pharma-infra fabric principals` | Creates, shows or deletes one Entra app and service principal per role for the Fabric SQL analytics endpoint. Writes their secrets to `$PHARMA_SECRETS_DIR/fabric_principals.env`. |
 | `fabric/sql/` | The T-SQL files that `smoke-tsql` runs. |
 | `databricks/catalogs_warehouse.sh` | Creates the serverless SQL warehouse, the catalogs `pharma_demo` and `pharma_semantic` with their schemas, and the staging volume. |
 | `databricks/principals.sh` | Creates one account group and one service principal per role. Writes each principal's OAuth profile outside the repo. |
@@ -32,6 +35,7 @@ P1 depends on the owner's cost approval and on Open 1, 2, 6 and 9 in `docs/seman
 ## Common behavior
 
 - Every script takes `--dry-run`, `--yes` and `-h`.
+- `pharma-infra` exits 0 on success, 1 when a check or a cloud call fails, and 2 when a setting, a config file or an input is missing or malformed.
 - The Fabric commands and the federation smoke test are Python, in `src/pharma_infra/`. Run them with `uv run pharma-infra fabric <command>` or `uv run pharma-infra databricks smoke-federation`, and put the flags after the command, for example `uv run pharma-infra fabric capacity resume --dry-run`. `uv run pharma-infra fabric -h` and `uv run pharma-infra databricks -h` list the commands.
 - `pharma-infra` runs SQL through Python drivers, the same ones `pharma_load` and `pharma_eval` use: `mssql-python` with `DefaultAzureCredential` for the Fabric SQL analytics endpoint, and `databricks-sql-connector` with Databricks unified auth for the warehouse. No `sqlcmd` install is needed.
 - `--dry-run` prints every command with a `+` prefix and runs none of them. Lookups return placeholders such as `<space-id>`. Missing variables become placeholders such as `<FABRIC_WORKSPACE_NAME>`.
@@ -75,12 +79,18 @@ OneLake federation fails without these. No script changes tenant settings.
 
 | Level | Setting |
 |---|---|
-| Tenant | Service principals can call Fabric public APIs |
+| Tenant | Service principals can call Fabric public APIs. Allow the group `pharma-fabric-sps`. |
 | Tenant | Allow apps running outside of Fabric to access data via OneLake |
 | Tenant | Use short-lived user-delegated SAS tokens |
 | Workspace | Authenticate with OneLake user-delegated SAS tokens |
 
 The workspace setting can only be set after `pharma-infra fabric workspace create`. `federation.sh` gives the Access Connector identity the Contributor role on the workspace.
+
+`pharma-infra fabric principals create` creates the group `pharma-fabric-sps`. In the neo4j tenant, regular users cannot register apps or create security groups. An Entra admin must create the four role apps and the group with you as owner, or give you the Application Developer role. `principals create` then reuses those objects.
+
+### OpenSSL on macOS
+
+The ODBC driver bundled in `mssql-python` loads only OpenSSL 1.0, 1.1 or 3. Homebrew's `openssl` alias now points to OpenSSL 4, so every connection to the SQL analytics endpoint fails with "OpenSSL library could not be loaded" (mssql-python issue #826). The repo `.envrc` sets `DYLD_LIBRARY_PATH` to `$(brew --prefix openssl@3)/lib` on macOS. Without direnv, export it yourself.
 
 ### Region
 
@@ -99,7 +109,7 @@ Copy `env.example` to `infra/.env` and fill in the first values. Later steps pri
 | 5 | `uv run pharma-infra fabric smoke-load` | |
 | 6 | `uv run pharma-infra fabric smoke-tsql` | |
 | 7 | `infra/databricks/catalogs_warehouse.sh create` | `DATABRICKS_WAREHOUSE_ID`, `PHARMA_STAGING_VOLUME_PATH` |
-| 8 | `infra/databricks/principals.sh create` | |
+| 8 | `infra/databricks/principals.sh create`, then `uv run pharma-infra fabric principals create` | |
 | 9 | `infra/databricks/federation.sh create` | |
 | 10 | `infra/databricks/grants.sh` | |
 | 11 | `uv run pharma-infra databricks smoke-federation` | |
@@ -161,8 +171,9 @@ The largest risk is a resource left running. `smoke/teardown_all.sh` deletes eve
 - The Fabric workspace name must have no spaces, because `fab` paths use it.
 - The Aura create output fields `id`, `connection_url`, `username` and `password` are assumed from the Aura API. They are not verified against a real create.
 - The OneLake DFS upload and the Load Schema Table call are direct HTTPS calls from `pharma_load.fabric_loader`. The token comes from `DefaultAzureCredential`, so `az login` is enough.
+- A loaded table can take minutes to show on the SQL analytics endpoint. After the tables land, `pharma-load fabric --method api` and `pharma-infra fabric smoke-load` call the Refresh SQL Endpoint Metadata API, so the table shows at once. They fail if any table does not sync. This call has not yet run against the real tenant.
 - SQL in the Databricks shell scripts runs through the Statement Execution API with `databricks api post`, because the Databricks CLI has no command that runs a SQL statement. `pharma-infra databricks smoke-federation` uses `databricks-sql-connector` instead.
-- The smoke-tsql batches start with `SET NOCOUNT ON`. Whether `mssql-python` returns their rows has not been checked against a live endpoint.
+- The smoke-tsql batches start with `SET NOCOUNT ON`. `mssql-python` returns their rows. This was checked against the live endpoint.
 
 ## Preview features
 

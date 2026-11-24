@@ -5,6 +5,7 @@
     uv run pharma-infra fabric smoke-load [--method api|fab]
     uv run pharma-infra fabric smoke-tsql
     uv run pharma-infra fabric load [--manifest data/manifest.json] [--method api|fab]
+    uv run pharma-infra fabric principals create|show|delete
     uv run pharma-infra databricks smoke-federation
 
 Every command takes ``--dry-run`` and ``--yes`` after the command name.
@@ -17,11 +18,12 @@ import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from pharma_infra import databricks, fabric
-from pharma_infra.common import Context, InfraError
-from pharma_load.config import ConfigError
+from pharma_infra import databricks, fabric, principals
+from pharma_infra.common import Context, InfraConfigError, InfraError
 from pharma_load.engines import EngineError
 from pharma_load.report import LoadError
+from pharma_semantic.shared.cli_common import EXIT_CONFIG, EXIT_FAILED
+from pharma_semantic.shared.errors import ConfigError
 
 CAPACITY_EPILOG = """\
 actions:
@@ -86,6 +88,27 @@ next to the manifest.
 Needs: FABRIC_WORKSPACE_NAME, FABRIC_WORKSPACE_ID FABRIC_LAKEHOUSE_ID (--method api),
        FABRIC_SQL_ENDPOINT (verify)
 Cost: draws Fabric capacity. The capacity must be active.
+"""
+
+PRINCIPALS_EPILOG = """\
+actions:
+  create  Create or reuse one Entra app registration and service principal per role,
+          named as in eval/config/principals.yaml. Adds them to the Entra group
+          pharma-fabric-sps and gives each one Viewer on the workspace. Creates a
+          client secret only for a role that has none in the secrets file, and
+          writes the tenant id, client ids and secrets to
+          $PHARMA_SECRETS_DIR/fabric_principals.env (mode 600).
+  show    Print each app, its service principal, its secret expiry dates and the
+          workspace roles. Never prints a secret.
+  delete  Remove the workspace roles, delete the apps and the group, and remove
+          the secrets file. Only apps and the group you own are deleted.
+
+Needs: FABRIC_WORKSPACE_NAME, "az login" with rights to create app registrations
+       and groups, "fab auth login"
+       FABRIC_PRINCIPAL_SECRET_DAYS (default 30, at most 365)
+A Fabric admin must then allow pharma-fabric-sps under the tenant setting
+"Service principals can call Fabric public APIs".
+Cost: none. Entra objects and workspace roles are free.
 """
 
 SMOKE_FEDERATION_EPILOG = """\
@@ -161,6 +184,10 @@ def build_parser() -> argparse.ArgumentParser:
     load.add_argument(
         "--no-verify", action="store_true", help="skip pharma-load verify"
     )
+    principal_cmd = command(
+        "principals", "manage the role service principals", PRINCIPALS_EPILOG
+    )
+    principal_cmd.add_argument("action", choices=["create", "show", "delete"])
     command = group("databricks", "Azure Databricks")
     command(
         "smoke-federation",
@@ -184,6 +211,8 @@ def _run(args: argparse.Namespace, ctx: Context) -> int:
             return fabric.load(
                 ctx, args.manifest, args.method, verify=not args.no_verify
             )
+        case "fabric", "principals":
+            return principals.principals(ctx, args.action)
         case _:
             return databricks.smoke_federation(ctx)
 
@@ -196,9 +225,12 @@ def main(
     try:
         ctx = make_context(dry_run=args.dry_run, assume_yes=args.yes)
         return _run(args, ctx)
-    except (InfraError, ConfigError, LoadError, EngineError) as err:
+    except (InfraConfigError, ConfigError) as err:
         print(f"ERROR: {err}", file=sys.stderr)
-        return 1
+        return EXIT_CONFIG
+    except (InfraError, LoadError, EngineError) as err:
+        print(f"ERROR: {err}", file=sys.stderr)
+        return EXIT_FAILED
 
 
 if __name__ == "__main__":
