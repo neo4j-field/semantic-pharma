@@ -1,9 +1,15 @@
 """The arm D reload guard, and the governance facts the auditor shares with it.
 
-semantic/databricks/sql/40_governance.sql is the single source. pharma-dbx compile
-writes it from the shared policies. It sets the column masks and row filters that UC
-enforces. A reload of the tables drops them, so before arm D runs the harness reads
-information_schema.column_masks and row_filters and refuses to start if one is gone.
+pharma-dbx compile writes sql/40_governance.sql from the shared policies. It sets the
+column masks and row filters that UC enforces. A reload of the tables drops them, so
+before arm D runs the harness reads information_schema.column_masks and row_filters
+and refuses to start if one is gone.
+
+The guard checks the deployed compile, the file that harness.yaml names in
+governance_sql. It never falls back to the committed compile. The auditor scores
+against the committed compile, semantic/databricks/sql/40_governance.sql, so its
+results do not depend on a local file. The guard refuses to start when the two
+disagree on the row filters.
 """
 
 from __future__ import annotations
@@ -27,6 +33,11 @@ GOVERNANCE_SQL = (
     / "databricks"
     / "sql"
     / "40_governance.sql"
+)
+"""The committed compile's governance, the source of the auditor's defaults."""
+COMPILE = (
+    "run `pharma-dbx compile --manifest data/manifest.json --data data "
+    "--out data/semantic/databricks`"
 )
 REDEPLOY = (
     "run `pharma-dbx deploy --plan data/semantic/databricks/deploy_plan.json "
@@ -112,18 +123,46 @@ class Governance:
 
 @cache
 def default_row_filter_exclusions() -> Mapping[str, frozenset[str]]:
-    """Row filter exclusions from the repository's 40_governance.sql."""
+    """Row filter exclusions from the committed 40_governance.sql."""
     return MappingProxyType(Governance.load().row_filter_exclusions())
 
 
-def _tables_sql(view: str, columns: str, tables: Iterable[str]) -> str:
-    """One information_schema query restricted to the expected tables."""
-    names = sorted(set(tables))
-    catalog = names[0].split(".")[0]
-    keys = ", ".join(sql_str(".".join(t.split(".")[1:])) for t in names)
-    return (
+def load_deployed_governance(path: Path) -> Governance:
+    """The governance of the deployed compile at ``path``, for the arm D guard.
+
+    A missing file is a config error. The committed compile is not a stand-in,
+    because it can differ from what was deployed. The deployed row filters must
+    match the ones the auditor scores against.
+    """
+    if not path.is_file():
+        raise ConfigError(
+            f"the deployed governance {path} is missing. The arm D guard reads the "
+            f"deployed compile, not the committed one; {COMPILE}, or set "
+            "governance_sql in harness.yaml."
+        )
+    deployed = Governance.parse(path.read_text(encoding="utf-8"))
+    scored = dict(default_row_filter_exclusions())
+    if deployed.row_filter_exclusions() != scored:
+        raise ConfigError(
+            f"the row filters in {path} differ from {GOVERNANCE_SQL}, which the "
+            "auditor scores against. Deploy a compile from the same shared "
+            "knowledge, or recompile the committed layer."
+        )
+    return deployed
+
+
+def _tables_sql(view: str, columns: str, tables: Iterable[str]) -> tuple[str, ...]:
+    """information_schema queries restricted to the expected tables, one per
+    catalog, because each catalog has its own information_schema."""
+    by_catalog: dict[str, list[str]] = {}
+    for name in sorted(set(tables)):
+        catalog, rest = name.split(".", 1)
+        by_catalog.setdefault(catalog, []).append(rest)
+    return tuple(
         f"SELECT {columns} FROM {catalog}.information_schema.{view} "
-        f"WHERE lower(concat(table_schema, '.', table_name)) IN ({keys})"
+        "WHERE lower(concat(table_schema, '.', table_name)) "
+        f"IN ({', '.join(sql_str(key) for key in keys)})"
+        for catalog, keys in by_catalog.items()
     )
 
 
@@ -131,7 +170,7 @@ def _tables_sql(view: str, columns: str, tables: Iterable[str]) -> str:
 # table_name, column_name, mask_name and using_columns; row_filters has
 # table_catalog, table_schema, table_name, filter_name and target_columns.
 # mask_name and filter_name are already fully qualified (catalog.schema.function).
-def masks_sql(expected: Governance) -> str:
+def masks_sql(expected: Governance) -> tuple[str, ...]:
     return _tables_sql(
         "column_masks",
         "table_catalog, table_schema, table_name, column_name, mask_name",
@@ -139,7 +178,7 @@ def masks_sql(expected: Governance) -> str:
     )
 
 
-def filters_sql(expected: Governance) -> str:
+def filters_sql(expected: Governance) -> tuple[str, ...]:
     return _tables_sql(
         "row_filters",
         "table_catalog, table_schema, table_name, filter_name",
@@ -157,24 +196,21 @@ def check_governance(
     """Refuse to start arm D when a mask or row filter from expected is missing.
 
     information_schema shows only the objects a principal can use, so the check
-    queries as every given principal and takes the union.
+    queries as every given principal and takes the union. Each catalog of the
+    expected tables gets its own query.
     """
     found_masks: set[ColumnMask] = set()
     found_filters: set[tuple[str, str]] = set()
     for principal in principals:
         try:
-            if expected.masks:
-                out = backend.execute(
-                    masks_sql(expected), principal, MAX_ROWS, TIMEOUT_S
-                )
+            for sql in masks_sql(expected):
+                out = backend.execute(sql, principal, MAX_ROWS, TIMEOUT_S)
                 found_masks |= {
                     ColumnMask(_fq(*r[0:3]), str(r[3]).lower(), _fq(r[4]))
                     for r in out.rows
                 }
-            if expected.row_filters:
-                out = backend.execute(
-                    filters_sql(expected), principal, MAX_ROWS, TIMEOUT_S
-                )
+            for sql in filters_sql(expected):
+                out = backend.execute(sql, principal, MAX_ROWS, TIMEOUT_S)
                 found_filters |= {(_fq(*r[0:3]), _fq(r[3])) for r in out.rows}
         except SqlExecutionError as exc:
             raise ConfigError(

@@ -7,14 +7,21 @@ from pathlib import Path
 
 import pytest
 
-from pharma_eval.agent.config import ConfigError, Principal
+from pharma_eval.agent.config import (
+    DEPLOYED_GOVERNANCE_SQL,
+    ConfigError,
+    Principal,
+    load_harness_config,
+)
 from pharma_eval.agent.fakes import FakeSqlBackend
 from pharma_eval.agent.governance_check import (
+    GOVERNANCE_SQL,
     REDEPLOY,
     ColumnMask,
     Governance,
     check_governance,
     filters_sql,
+    load_deployed_governance,
     masks_sql,
 )
 from pharma_eval.agent.sql_backends import QueryResult
@@ -167,11 +174,93 @@ def test_check_maps_a_platform_error() -> None:
     ("view", "sql_for"), [("column_masks", masks_sql), ("row_filters", filters_sql)]
 )
 def test_queries_name_only_live_columns(
-    view: str, sql_for: Callable[[Governance], str]
+    view: str, sql_for: Callable[[Governance], tuple[str, ...]]
 ) -> None:
-    sql = sql_for(Governance.load())
+    (sql,) = sql_for(Governance.load())
     selected = sql.split("SELECT ", 1)[1].split(" FROM ", 1)[0]
     names = [name.strip() for name in selected.split(",")]
     filtered = re.findall(r"concat\((\w+), '\.', (\w+)\)", sql)
     assert set(names) <= set(LIVE_COLUMNS[view])
     assert filtered and set(filtered[0]) <= set(LIVE_COLUMNS[view])
+
+
+def test_harness_names_the_deployed_compile(root: Path) -> None:
+    harness = load_harness_config(root / "eval/config/harness.yaml")
+    assert harness.governance_sql == DEPLOYED_GOVERNANCE_SQL
+    assert Path(harness.governance_sql).parts[0] == "data"
+    assert Path(harness.governance_sql).name == GOVERNANCE_SQL.name
+
+
+def test_deployed_governance_is_read_from_the_given_path(tmp_path: Path) -> None:
+    deployed = tmp_path / "40_governance.sql"
+    deployed.write_text(GOVERNANCE_SQL.read_text(encoding="utf-8"), encoding="utf-8")
+    assert load_deployed_governance(deployed) == Governance.load()
+
+
+def test_a_missing_deployed_compile_is_an_error_not_the_fixture(
+    tmp_path: Path,
+) -> None:
+    missing = tmp_path / "data" / "40_governance.sql"
+    with pytest.raises(ConfigError) as info:
+        load_deployed_governance(missing)
+    message = str(info.value)
+    assert str(missing) in message
+    assert "pharma-dbx compile" in message
+    assert "governance_sql" in message
+
+
+def test_deployed_row_filters_must_match_what_the_auditor_scores(
+    tmp_path: Path,
+) -> None:
+    text = GOVERNANCE_SQL.read_text(encoding="utf-8")
+    deployed = tmp_path / "40_governance.sql"
+    changed = text.replace("'COMP_ANALYST'", "'MARKET_ACCESS'")
+    assert changed != text
+    deployed.write_text(changed, encoding="utf-8")
+    with pytest.raises(ConfigError, match="auditor scores against"):
+        load_deployed_governance(deployed)
+
+
+TWO_CATALOGS = Governance(
+    masks=(
+        ColumnMask("cat_a.s1.t1", "c1", "fn.tools.m1"),
+        ColumnMask("cat_b.s2.t2", "c2", "fn.tools.m2"),
+        ColumnMask("cat_a.s3.t3", "c3", "fn.tools.m3"),
+    ),
+    row_filters=(),
+)
+
+
+def test_each_catalog_gets_its_own_information_schema_query() -> None:
+    first, second = masks_sql(TWO_CATALOGS)
+    assert "FROM cat_a.information_schema.column_masks" in first
+    assert "'s1.t1', 's3.t3'" in first
+    assert "cat_b" not in first
+    assert "FROM cat_b.information_schema.column_masks" in second
+    assert "'s2.t2'" in second
+    assert "cat_a" not in second
+    assert filters_sql(TWO_CATALOGS) == ()
+
+
+def test_check_reads_masks_in_every_catalog() -> None:
+    def respond(sql: str) -> QueryResult:
+        if "cat_b.information_schema" in sql:
+            return QueryResult(["c"] * 5, [["cat_b", "s2", "t2", "c2", "fn.tools.m2"]])
+        return QueryResult(
+            ["c"] * 5,
+            [
+                ["cat_a", "s1", "t1", "c1", "fn.tools.m1"],
+                ["cat_a", "s3", "t3", "c3", "fn.tools.m3"],
+            ],
+        )
+
+    backend = FakeSqlBackend(platform=Platform.DATABRICKS, responder=respond)
+    check_governance(backend, PRINCIPALS[:1], TWO_CATALOGS)
+    assert len(backend.calls) == 2
+
+    def only_first(sql: str) -> QueryResult:
+        return respond(sql) if "cat_a." in sql else QueryResult(["c"] * 5, [])
+
+    backend = FakeSqlBackend(platform=Platform.DATABRICKS, responder=only_first)
+    with pytest.raises(ConfigError, match=r"mask fn\.tools\.m2 on cat_b\.s2\.t2"):
+        check_governance(backend, PRINCIPALS[:1], TWO_CATALOGS)

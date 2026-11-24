@@ -9,7 +9,8 @@
 The default plan applies masks and filters to the tables directly. The ABAC
 variant expresses the same two controls as tag-matched policies. They match the
 governed tag ``pharma_governance``, which the first step of the ABAC section
-creates or updates.
+creates or updates. The tag allows only the ids of the policies that become a
+column mask or a row filter.
 """
 
 from __future__ import annotations
@@ -34,6 +35,8 @@ from pharma_semantic.shared.knowledge import Policy
 MASK_VALUE = "***MASKED***"
 ABAC_TAG_KEY = "pharma_governance"
 ABAC_PRINCIPAL = "account users"
+ABAC_KINDS = frozenset({"column_mask", "row_filter"})
+"""The control kinds that become an ABAC policy."""
 
 
 @dataclass(frozen=True)
@@ -180,25 +183,34 @@ def direct_statements(ctx: BuildContext) -> list[Statement]:
     return statements
 
 
+def abac_values(ctx: BuildContext) -> tuple[str, ...]:
+    """The values of ``pharma_governance``: one per policy id that becomes a
+    column mask or a row filter, in the order of ``controls``."""
+    return tuple(
+        dict.fromkeys(slug(c.policy) for c in controls(ctx) if c.kind in ABAC_KINDS)
+    )
+
+
 def abac_tag_policy(ctx: BuildContext) -> ApiCall:
     """Create or update the governed tag ``pharma_governance`` that the ABAC
-    policies match. It allows one value per policy id, the value that
+    policies match. It allows the values of ``abac_values``, the ones that
     ``abac_statements`` sets. It goes first in the ABAC section."""
     return pages.tag_policy_call(
         "governance_abac",
         ABAC_TAG_KEY,
         "The shared policy that a Unity Catalog ABAC policy enforces on the "
         "tagged table or column.",
-        tuple(slug(p.id) for p in ctx.kb.policies),
+        abac_values(ctx),
     )
 
 
 def abac_statements(ctx: BuildContext) -> list[Statement]:
     """The same controls as ABAC policies on each schema, matched by a governed tag.
 
-    The governed tag ``pharma_governance`` must exist, with one allowed value per
-    policy id, before these statements run. The functions from
-    ``function_statements`` must exist too.
+    Only column masks and row filters become ABAC policies. The governed tag
+    ``pharma_governance`` must exist before these statements run, with one
+    allowed value per policy id of those controls (``abac_values``). The
+    functions from ``function_statements`` must exist too.
     """
     statements: list[Statement] = []
     for c in controls(ctx):

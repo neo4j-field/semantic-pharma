@@ -592,19 +592,24 @@ def build_space(
     instruction_count = 1 + len(examples) + len(sql_functions)
     if instruction_count > MAX_INSTRUCTIONS:
         raise CompileError(f"{instruction_count} instructions, over the limit")
-    snippet_count = (
-        sources
-        + sum(len(t["column_configs"]) for t in tables)
-        + len(joins)
-        + sum(len(v) for v in snippets.values())
-    )
+    contributors = [
+        ("data sources", sources),
+        ("join specs", len(joins)),
+        *((f"sql_snippets.{kind}", len(items)) for kind, items in snippets.items()),
+        *(
+            (f"column configs of {t['identifier']}", len(t["column_configs"]))
+            for t in tables
+        ),
+    ]
+    snippet_count = sum(n for _, n in contributors)
     if snippet_count > MAX_SNIPPETS:
-        for t in tables:
-            t["column_configs"] = []
-        trims.append("Dropped every column config to stay under the snippet limit.")
-        snippet_count = sources + len(joins) + sum(len(v) for v in snippets.values())
-        if snippet_count > MAX_SNIPPETS:
-            raise CompileError(f"{snippet_count} knowledge snippets, over the limit")
+        biggest = sorted(contributors, key=lambda c: (-c[1], c[0]))[:5]
+        raise CompileError(
+            f"the Genie space has {snippet_count} knowledge store snippets, over "
+            f"the limit of {MAX_SNIPPETS} per space. The biggest contributors: "
+            + ", ".join(f"{label} ({n})" for label, n in biggest)
+            + "."
+        )
 
     dims = _benchmark_dims()
     benchmarks: list[dict[str, Any]] = []

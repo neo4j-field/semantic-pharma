@@ -15,9 +15,12 @@ steps through a ``databricks.sdk.WorkspaceClient``:
   Execution API. Deploy polls each statement until it ends.
 - The Genie space, the Domains and their governed tags go through the typed
   SDK APIs. Each one is looked up first, then created or updated. A domain is
-  built on an account-level governed tag (a tag policy), so the knowledge phase
-  creates the tag policies before the Domains. The ABAC variant's governed tag
-  ``pharma_governance`` takes the same path, at the start of its section.
+  built on an account-level governed tag (a tag policy). Every governed tag
+  must exist before a ``SET TAG`` uses its key, so the metadata phase creates
+  or updates the domain tag policies just before the ``domain_tags``
+  statements. The knowledge phase then builds the Domains on them. The ABAC
+  variant's governed tag ``pharma_governance`` takes the same path, at the
+  start of its section.
 - Pages have no SDK API. Deploy sends the plan's create call and, when the
   server says the page already exists, sends the same body to the update path.
 
@@ -36,6 +39,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import json
+import logging
 import re
 import sys
 import time
@@ -46,7 +50,13 @@ from typing import Any, Protocol, TextIO
 
 from databricks.sdk import WorkspaceClient
 from databricks.sdk.common.types.fieldmask import FieldMask
-from databricks.sdk.errors import Aborted, DatabricksError, NotFound, ResourceConflict
+from databricks.sdk.errors import (
+    Aborted,
+    DatabricksError,
+    NotFound,
+    PermissionDenied,
+    ResourceConflict,
+)
 from databricks.sdk.service.domains import Domain
 from databricks.sdk.service.sql import (
     ExecuteStatementRequestOnWaitTimeout,
@@ -59,6 +69,8 @@ from pharma_semantic.databricks.common import CompileError
 from pharma_semantic.databricks.compile import METADATA_SECTIONS
 from pharma_semantic.databricks.pages import TAG_POLICY_PATH
 from pharma_semantic.shared.errors import ConfigError
+
+log = logging.getLogger(__name__)
 
 PHASES = ("build", "metadata", "knowledge")
 GOVERNANCE_CHOICES = ("direct", "abac")
@@ -328,28 +340,67 @@ class LiveClient:
             with _sdk_errors(f"update domain {domain_id}"):
                 api.update_domain(name, domain, FieldMask(changed))
 
+    def _get_tag_policy(self, tag_key: str) -> TagPolicy | None:
+        """The governed tag, or None when it does not exist."""
+        try:
+            return self.workspace.tag_policies.get_tag_policy(tag_key)
+        except NotFound:
+            return None
+        except DatabricksError as exc:
+            raise DeployError(_sdk_message(f"get tag policy {tag_key}", exc)) from exc
+
     def _upsert_tag_policy(self, body: dict[str, Any]) -> None:
         """Get the governed tag by key. Create it when it is missing, else
-        update the fields that differ. A tag that already matches is left alone."""
+        update the fields that differ. A tag that already matches is left alone.
+
+        Governed tags are account level, so another workspace's deploy can
+        create the tag between the lookup and the create. A create that fails
+        because the tag already exists looks the tag up again and updates it.
+
+        A description is documentation only. When the only difference is the
+        description and the caller may not update the tag, deploy logs a warning
+        and goes on. Any other difference, such as the allowed values, must be
+        updated, so a refused update fails the step.
+        """
         policy = tag_policy_request(body)
         tag_key = policy.tag_key
         api = self.workspace.tag_policies
-        try:
-            existing = api.get_tag_policy(tag_key)
-        except NotFound:
-            with _sdk_errors(f"create tag policy {tag_key}"):
+        existing = self._get_tag_policy(tag_key)
+        if existing is None:
+            try:
                 api.create_tag_policy(policy)
-            return
-        except DatabricksError as exc:
-            raise DeployError(_sdk_message(f"get tag policy {tag_key}", exc)) from exc
+                return
+            except DatabricksError as exc:
+                if not _already_exists(exc):
+                    raise DeployError(
+                        _sdk_message(f"create tag policy {tag_key}", exc)
+                    ) from exc
+            existing = self._get_tag_policy(tag_key)
+            if existing is None:
+                raise DeployError(
+                    f"tag policy {tag_key}: create said it exists, "
+                    "but it cannot be found"
+                )
         changed = sorted(
             key
             for key in body
             if key != "tag_key" and getattr(existing, key) != getattr(policy, key)
         )
-        if changed:
-            with _sdk_errors(f"update tag policy {tag_key}"):
-                api.update_tag_policy(tag_key, policy, ",".join(changed))
+        if not changed:
+            return
+        action = f"update tag policy {tag_key}"
+        try:
+            api.update_tag_policy(tag_key, policy, ",".join(changed))
+        except PermissionDenied as exc:
+            if changed != ["description"]:
+                raise DeployError(_sdk_message(action, exc)) from exc
+            log.warning(
+                "%s. Only the description differs, so deploy goes on with "
+                "the existing description.",
+                _sdk_message(action, exc),
+            )
+        except DatabricksError as exc:
+            raise DeployError(_sdk_message(action, exc)) from exc
 
     def _upsert_genie(self, body: dict[str, Any]) -> None:
         """Update the space named by ``GENIE_SPACE_ID``, or the one space with the

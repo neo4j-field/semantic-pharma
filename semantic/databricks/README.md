@@ -47,8 +47,8 @@ uv run pharma-dbx deploy --profile <profile> --var WAREHOUSE_ID=<id> \
 Deploy runs `deploy_plan.json` in three phases:
 
 1. **build:** The build phase creates the schemas, loads the reference tables and creates the functions and metric views.
-2. **metadata:** The metadata phase writes comments, constraints, certification tags, policy tags, governance and domain tags.
-3. **knowledge:** The knowledge phase creates or updates the governed tags of the Domains, then the Domains, the Pages and the Genie space.
+2. **metadata:** The metadata phase writes comments, constraints, certification tags, policy tags and governance. It then creates or updates the governed tags of the Domains and sets the domain tags that use them.
+3. **knowledge:** The knowledge phase creates or updates the Domains, the Pages and the Genie space.
 
 With `--dry-run`, deploy prints each step and makes no calls. Without it, deploy runs live against the workspace of the `--profile` config profile.
 
@@ -76,8 +76,8 @@ Deploy is safe to run again and again. A second run leaves the layer in the same
 - **SQL objects:** The SQL uses `CREATE SCHEMA IF NOT EXISTS`, `CREATE OR REPLACE`, `COMMENT ON` and `SET TAG`. Each of these overwrites the earlier value.
 - **Constraints:** Each foreign key is dropped with `DROP CONSTRAINT IF EXISTS` before any key is added. Each primary key is then dropped the same way, and then the keys are added again.
 - **Masks and row filters:** Each column mask and row filter is dropped before it is set. `DROP MASK` and `DROP ROW FILTER` do nothing when there is none.
-- **Governed tags:** Each domain is built on an account-level governed tag, which the API calls a tag policy. Deploy gets each tag by its key through the SDK Tag Policies API before the Domains run. It creates a missing tag with no allowed values, because `80_domain_tags.sql` sets key-only tags. It updates an existing tag when its description differs. A tag that already matches is left alone.
-- **ABAC governed tag:** With `--governance abac`, the first step of the `governance_abac` section creates or updates the governed tag `pharma_governance` the same way. The tag allows one value per policy id. It runs before any `SET TAG` or `CREATE POLICY` that uses the tag. The default `--governance direct` skips the whole section.
+- **Governed tags:** Each domain is built on an account-level governed tag, which the API calls a tag policy. Deploy gets each tag by its key through the SDK Tag Policies API. The `tag_policies` section runs in the metadata phase, just before the `domain_tags` section, so each tag exists before a `SET TAG` uses its key. It creates a missing tag with no allowed values, because `80_domain_tags.sql` sets key-only tags. It updates an existing tag when its description differs. A tag that already matches is left alone. Governed tags belong to the account, so a deploy to another workspace can create the tag between the lookup and the create. When the create fails because the tag already exists, deploy looks the tag up again and updates it. When only the description differs and the caller may not update the tag, deploy logs a warning and goes on. Any other difference, such as the allowed values, fails the step when the update is refused.
+- **ABAC governed tag:** With `--governance abac`, the first step of the `governance_abac` section creates or updates the governed tag `pharma_governance` the same way. The tag allows one value per policy id that becomes a column mask or a row filter, the values the section's `SET TAG` statements set. It runs before any `SET TAG` or `CREATE POLICY` that uses the tag. The default `--governance direct` skips the whole section.
 - **Domains:** Deploy gets each domain by its id through the SDK Domains API. It creates a missing domain. It updates an existing domain with an update mask that lists only the fields that differ. A domain that already matches is left alone.
 - **Genie space:** With `--var GENIE_SPACE_ID=<id>`, deploy updates that space. Without it, deploy lists the spaces and updates the one with the same title and parent path. It creates a space only when none matches. Two matching spaces stop the deploy until you pass `GENIE_SPACE_ID`. An update does not move the space to a new parent path.
 - **Pages:** Pages have no SDK API, so deploy sends the plan's REST call. It posts the create call first. When the server answers that the page already exists, deploy sends the same body to the `update_path` in the plan. Any other error stops the deploy.
@@ -119,7 +119,7 @@ The snapshot hashes the Genie `serialized_space`, the UC metadata dump and the m
 
 ## Arm D tools
 
-`pharma_semantic.databricks.tools` holds `uc_describe` and the four mirrored tools. Each one runs one `SELECT` as the question's principal and returns a C3 envelope. To wire them, the harness calls `configure(<Databricks SqlBackend>, (SqlExecutionError,))` and sets `impl: py:pharma_semantic.databricks.tools:tool_handler` in `eval/config/arms.yaml`. `genie_ask` belongs to the harness.
+`pharma_semantic.databricks.tools` holds `uc_describe` and the four mirrored tools. Each one runs one `SELECT` as the question's principal and returns a C3 envelope. For an object in a foreign catalog, `uc_describe` runs a second `SELECT` that reads the table docs through `pharma_semantic.tools.table_docs`. When that statement fails, the result keeps the UC facts and names the failure in `docs_unavailable`. To wire them, the harness calls `configure(<Databricks SqlBackend>, (SqlExecutionError,))` and sets `impl: py:pharma_semantic.databricks.tools:tool_handler` in `eval/config/arms.yaml`. `genie_ask` belongs to the harness.
 
 ## Preview features
 

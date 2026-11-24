@@ -105,7 +105,8 @@ def tag_policy_call(
 
 
 def tag_policy_calls(domain_list: list[dict[str, Any]]) -> list[ApiCall]:
-    """One governed tag per domain. Each must exist before its domain.
+    """One governed tag per domain. Each must exist before the statements of
+    80_domain_tags.sql set it and before its domain is built.
 
     A domain is built on an account-level governed tag. The tag has no allowed
     values, because 80_domain_tags.sql sets key-only tags.

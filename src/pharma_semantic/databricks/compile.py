@@ -38,9 +38,12 @@ METADATA_SECTIONS = (
     "policy_tags",
     "governance_direct",
     "governance_abac",
+    "tag_policies",
     "domain_tags",
 )
-"""Sections a data reload can wipe. Deploy re-applies them on every run."""
+"""Sections deploy re-applies on every run: the ones a data reload can wipe, and
+``tag_policies``, the governed tags that the ``domain_tags`` statements use. A
+governed tag must exist before a ``SET TAG`` uses its key."""
 
 GOVERNANCE_VARIANTS = {"governance_direct": "direct", "governance_abac": "abac"}
 
@@ -234,13 +237,13 @@ def compile_all(
                 *gov_direct,
                 gov_abac_tag,
                 *gov_abac,
+                *tag_policies,
                 *domain_tags,
             ],
         ),
         (
             "knowledge",
             [
-                *tag_policies,
                 *pages.domain_calls(domain_list),
                 *pages.page_calls(page_list),
                 *genie_calls,

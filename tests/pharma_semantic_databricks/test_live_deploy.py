@@ -541,6 +541,83 @@ def test_tag_policy_get_error_other_than_not_found_stops() -> None:
     assert ws.tag_policies.created == []
 
 
+class RacedTags(FakeTagPolicies):
+    """Another workspace creates the tag between the lookup and the create."""
+
+    def __init__(self, other: TagPolicy | None) -> None:
+        super().__init__()
+        self.other = other
+
+    def create_tag_policy(self, tag_policy: TagPolicy) -> TagPolicy:
+        if self.other is not None:
+            self.existing[tag_policy.tag_key] = self.other
+        raise AlreadyExists("tag policy exists", error_code="ALREADY_EXISTS")
+
+
+def test_tag_policy_created_by_another_deploy_is_looked_up_and_updated() -> None:
+    other = TagPolicy(tag_key=TAG, description="Other text.", id="tp-1")
+    ws = FakeWorkspace(tag_policies=RacedTags(other))
+    _call_tag_policy(_client(ws), _tag_body())
+    [(tag_key, policy, mask)] = ws.tag_policies.updated
+    assert tag_key == TAG
+    assert policy.description == "Membership in the domain."
+    assert mask == "description"
+
+
+def test_tag_policy_that_exists_but_cannot_be_found_stops() -> None:
+    ws = FakeWorkspace(tag_policies=RacedTags(None))
+    with pytest.raises(deploy.DeployError, match="cannot be found"):
+        _call_tag_policy(_client(ws), _tag_body())
+    assert ws.tag_policies.updated == []
+
+
+def test_tag_policy_create_error_other_than_exists_stops() -> None:
+    class Denied(FakeTagPolicies):
+        def create_tag_policy(self, tag_policy: TagPolicy) -> TagPolicy:
+            raise PermissionDenied("no account admin", error_code="PERMISSION_DENIED")
+
+    ws = FakeWorkspace(tag_policies=Denied())
+    with pytest.raises(deploy.DeployError, match=f"create tag policy {TAG}"):
+        _call_tag_policy(_client(ws), _tag_body())
+    assert ws.tag_policies.updated == []
+
+
+class DeniedUpdate(FakeTagPolicies):
+    def update_tag_policy(
+        self, tag_key: str, tag_policy: TagPolicy, update_mask: str
+    ) -> TagPolicy:
+        super().update_tag_policy(tag_key, tag_policy, update_mask)
+        raise PermissionDenied("not the tag owner", error_code="PERMISSION_DENIED")
+
+
+def test_refused_description_only_update_warns_and_goes_on(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    existing = TagPolicy(tag_key=TAG, description="Old text.", id="tp-1")
+    ws = FakeWorkspace(tag_policies=DeniedUpdate(existing={TAG: existing}))
+    with caplog.at_level("WARNING", logger=deploy.__name__):
+        _call_tag_policy(_client(ws), _tag_body())
+    [(_, _, mask)] = ws.tag_policies.updated
+    assert mask == "description"
+    [record] = caplog.records
+    assert record.levelname == "WARNING"
+    assert f"update tag policy {TAG}" in record.getMessage()
+    assert "Only the description differs" in record.getMessage()
+
+
+@pytest.mark.parametrize("description", ["Membership in the domain.", "Old text."])
+def test_refused_update_of_the_allowed_values_stops(description: str) -> None:
+    existing = TagPolicy(
+        tag_key=TAG, description=description, values=[Value(name="a")], id="tp-1"
+    )
+    ws = FakeWorkspace(tag_policies=DeniedUpdate(existing={TAG: existing}))
+    body = _tag_body() | {"values": [{"name": "a"}, {"name": "b"}]}
+    with pytest.raises(deploy.DeployError, match=f"update tag policy {TAG}"):
+        _call_tag_policy(_client(ws), body)
+    [(_, _, mask)] = ws.tag_policies.updated
+    assert "values" in mask.split(",")
+
+
 def test_tag_policy_body_must_fit_the_sdk_type() -> None:
     with pytest.raises(deploy.DeployError, match="not in the SDK TagPolicy"):
         deploy.tag_policy_request(_tag_body() | {"domain_id": "x"})
@@ -558,7 +635,7 @@ def test_compiled_tag_policies_come_before_their_domains(
     domains = [i for i, s in enumerate(steps) if s["section"] == "domains"]
     assert tags
     assert max(tags) < min(domains)
-    assert {steps[i]["phase"] for i in tags} == {"knowledge"}
+    assert {steps[i]["phase"] for i in tags} == {"metadata"}
     domain_keys = [steps[i]["body"]["tag_key"] for i in domains]
     tag_keys = [deploy.tag_policy_request(steps[i]["body"]).tag_key for i in tags]
     assert tag_keys == domain_keys

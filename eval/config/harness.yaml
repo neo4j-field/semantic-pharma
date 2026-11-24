@@ -24,6 +24,10 @@ fabric:
 # Frozen original-level table metadata for describe_table and list_tables.
 # pharma_semantic.shared.contracts writes it.
 table_catalog: contracts/tables.json
+# The deployed compile's governance. Before arm D runs, the harness checks that its
+# column masks and row filters are live. pharma-dbx compile --out data/semantic/databricks
+# writes it. The harness never falls back to the committed semantic/databricks copy.
+governance_sql: data/semantic/databricks/sql/40_governance.sql
 # Rows of sample data that describe_table adds, fetched through the same principal.
 describe_sample_rows: 3
 # Extra attempts, with the same seed and replicate, for a run that ends with an
