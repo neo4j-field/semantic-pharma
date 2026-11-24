@@ -1,0 +1,233 @@
+"""Load the fixture layer into a throwaway local Neo4j container and query it.
+
+The test starts ``neo4j:2026.06.0-enterprise`` (or ``PHARMA_NEO4J_TEST_IMAGE``) on
+a free local port, runs the real load, the count checks, the snapshot and every
+tool, then loads again to show the load is idempotent. It skips when Docker is
+not available. Nothing here touches Aura or any cloud resource.
+"""
+
+from __future__ import annotations
+
+import os
+import secrets
+import shutil
+import socket
+import subprocess
+import time
+from collections.abc import Iterator
+from typing import Any
+
+import pytest
+from neo4j import GraphDatabase
+from neo4j.exceptions import ServiceUnavailable
+
+from pharma_semantic.neo4j.build import BuildInputs, build_plan, load
+from pharma_semantic.neo4j.checks import mismatches, plan_checks, source_checks
+from pharma_semantic.neo4j.graph import Neo4jGraph
+from pharma_semantic.neo4j.model import LoadPlan
+from pharma_semantic.neo4j.snapshot import export
+from pharma_semantic.neo4j.tools import NeoTools
+
+IMAGE = os.environ.get("PHARMA_NEO4J_TEST_IMAGE", "neo4j:2026.06.0-enterprise")
+STARTUP_S = 120
+
+pytestmark = pytest.mark.docker
+
+
+def _docker_ready() -> bool:
+    if shutil.which("docker") is None:
+        return False
+    probe = subprocess.run(
+        ["docker", "info", "--format", "{{.ServerVersion}}"],
+        capture_output=True,
+        check=False,
+    )
+    return probe.returncode == 0
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+@pytest.fixture(scope="module")
+def neo4j_graph() -> Iterator[Neo4jGraph]:
+    if not _docker_ready():
+        pytest.skip("Docker is not available")
+    port = _free_port()
+    password = secrets.token_hex(12)
+    name = f"pharma-neo-test-{secrets.token_hex(4)}"
+    subprocess.run(
+        [
+            "docker", "run", "-d", "--rm", "--name", name,
+            "-p", f"127.0.0.1:{port}:7687",
+            "-e", f"NEO4J_AUTH=neo4j/{password}",
+            "-e", "NEO4J_ACCEPT_LICENSE_AGREEMENT=yes",
+            IMAGE,
+        ],
+        check=True,
+        capture_output=True,
+    )  # fmt: skip
+    try:
+        driver = GraphDatabase.driver(
+            f"bolt://127.0.0.1:{port}", auth=("neo4j", password)
+        )
+        deadline = time.monotonic() + STARTUP_S
+        while True:
+            try:
+                driver.verify_connectivity()
+                break
+            except (ServiceUnavailable, OSError):
+                if time.monotonic() > deadline:
+                    raise
+                time.sleep(1)
+        with driver:
+            yield Neo4jGraph(driver, "neo4j")
+    finally:
+        subprocess.run(["docker", "rm", "-f", name], capture_output=True, check=False)
+
+
+@pytest.fixture(scope="module")
+def loaded(neo4j_graph: Neo4jGraph, module_inputs: BuildInputs) -> dict[str, Any]:
+    plan = build_plan(module_inputs)
+    load(neo4j_graph, plan, batch_size=50)
+    return {"plan": plan, "inputs": module_inputs}
+
+
+def test_counts_match_plan_and_sources(
+    neo4j_graph: Neo4jGraph, loaded: dict[str, Any]
+) -> None:
+    plan: LoadPlan = loaded["plan"]
+    inputs: BuildInputs = loaded["inputs"]
+    checks = plan_checks(neo4j_graph, plan) + source_checks(
+        neo4j_graph, inputs.source, inputs.catalog
+    )
+    assert mismatches(checks) == []
+
+
+def test_second_load_changes_nothing(
+    neo4j_graph: Neo4jGraph, loaded: dict[str, Any]
+) -> None:
+    before = export(neo4j_graph)
+    load(neo4j_graph, loaded["plan"], batch_size=7)
+    after = export(neo4j_graph)
+    assert after.sha256 == before.sha256
+    assert mismatches(plan_checks(neo4j_graph, loaded["plan"])) == []
+    assert "CREATE (:Layer {asOf: date('2026-09-30')" in after.text
+
+
+def test_trace_ignores_expired_and_future_bom_edges(
+    neo4j_graph: Neo4jGraph, loaded: dict[str, Any]
+) -> None:
+    out = NeoTools(neo4j_graph).trace_supply_exposure({"supplier_id": "S-104"})
+    assert out.error is None
+    result = out.result
+    assert [f["finished_good"] for f in result["finished_goods"]] == [
+        "FG-1001",
+        "FG-1002",
+        "FG-3001",
+    ]
+    fg1001 = result["finished_goods"][0]
+    assert fg1001["ndc11"] == "70001010130"
+    assert fg1001["in_commercial_db"] is True
+    assert fg1001["example_path"] == [
+        "RM-221", "CMP-310", "SEMI-031", "SEMI-044", "FILL-501", "FG-1001",
+    ]  # fmt: skip
+    assert result["ndc11_in_commercial_db"] == 3
+    assert result["expired_bom_edges_ignored"] == [
+        {"former_parent": "FG-2001", "material": "RM-221", "ended": "2025-12-31"}
+    ]
+    starting = {s["material"]: s for s in result["starting_materials"]}
+    assert starting["RM-221"]["single_source"] is True
+    assert starting["RM-300"]["single_source"] is False
+    assert [m["material"] for m in result["single_source_materials_downstream"]] == [
+        "SEMI-044"
+    ]
+    assert result["approved_substitute_check"] == [
+        {
+            "brand": "LACRIVIA",
+            "substitute": "CYCLOSPORINE OS",
+            "condition": "unless constrained by the same supply issue",
+            "substitute_also_constrained": True,
+            "rule": "BR-SUB-01",
+        }
+    ]
+
+
+def test_trace_with_material_filter(
+    neo4j_graph: Neo4jGraph, loaded: dict[str, Any]
+) -> None:
+    out = NeoTools(neo4j_graph).trace_supply_exposure(
+        {"supplier_id": "S-104", "material_id": "RM-221"}
+    )
+    assert [f["finished_good"] for f in out.result["finished_goods"]] == [
+        "FG-1001",
+        "FG-1002",
+    ]
+    assert (
+        out.result["approved_substitute_check"][0]["substitute_also_constrained"]
+        is False
+    )
+
+
+def test_lead_times_worked_example(
+    neo4j_graph: Neo4jGraph, loaded: dict[str, Any]
+) -> None:
+    out = NeoTools(neo4j_graph).get_lead_times(
+        {"material_id": "RM-221", "finished_good": "FG-1001"}
+    )
+    assert out.error is None
+    stages = out.result["stages"]
+    assert [s["material"] for s in stages] == [
+        "RM-221", "CMP-310", "SEMI-031", "SEMI-044", "FILL-501", "FG-1001",
+    ]  # fmt: skip
+    assert [s["stage_days"] for s in stages] == [6, 10, 4, 8, 3, 19]
+    assert out.result["total_days_from_arrival_to_dc"] == 50
+    assert stages[4]["source"] == "MES standard times: FILL default"
+
+
+def test_reference_sets(neo4j_graph: Neo4jGraph, loaded: dict[str, Any]) -> None:
+    tools = NeoTools(neo4j_graph)
+    subs = tools.get_reference({"set_name": "approved_substitutes", "key": "LACRIVIA"})
+    assert subs.result == [
+        {
+            "brand": "LACRIVIA",
+            "substitute": "CYCLOSPORINE OS",
+            "condition": "unless constrained by the same supply issue",
+        }
+    ]
+    lead = tools.get_reference({"set_name": "lead_times", "key": "RM-221"})
+    assert [r.get("material_id") for r in lead.result] == ["RM-221"]
+    assert tools.get_reference({"set_name": "channels"}).result == [
+        {"code": "MO", "name": "Mail order"},
+        {"code": "RET", "name": "Retail"},
+    ]
+    market = tools.get_reference({"set_name": "market_definition", "key": "LACRIVIA"})
+    assert [r["ndc11"] for r in market.result] == ["70001010130"]
+    crosswalk = tools.get_reference({"set_name": "ndc_crosswalk", "key": "OCULON"})
+    assert crosswalk.result[0]["fabric_ndc"] == "70001-0201-05"
+    assert tools.get_reference({"set_name": "nope"}).error is not None
+
+
+def test_policy_and_context(neo4j_graph: Neo4jGraph, loaded: dict[str, Any]) -> None:
+    tools = NeoTools(neo4j_graph)
+    denied = tools.check_policy(
+        {
+            "tables": ["raw_3p.pathpt_lvl"],
+            "role": "COMP_ANALYST",
+            "purpose": "rank reps by patient starts for the incentive payout",
+        }
+    )
+    assert denied.result["decision"] == "deny"
+    assert {v["policy"] for v in denied.result["violations"]} == {"POL-DUA-01"}
+    assert denied.result["masking"][0]["policy"] == "POL-PHI-02"
+
+    context = tools.get_context(
+        {"question": "Which suppliers are single source for our materials?",
+         "role": "SUPPLY_PLANNER"}
+    )  # fmt: skip
+    assert context.error is None
+    names = [c["name"] for c in context.result["concepts"]]
+    assert "Supplier" in names
+    assert context.result["tables"]

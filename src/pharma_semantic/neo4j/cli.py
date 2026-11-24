@@ -1,0 +1,181 @@
+"""``pharma-neo``: render, build, check, snapshot and serve the knowledge layer.
+
+``build``, ``check``, ``snapshot`` and ``serve`` connect with NEO4J_URI,
+NEO4J_USERNAME and NEO4J_PASSWORD, plus NEO4J_DATABASE when it is set.
+``build --dry-run`` and ``render`` never connect.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+from typing import TextIO
+
+from pharma_semantic.neo4j import cypher
+from pharma_semantic.neo4j.build import BATCH_SIZE, BuildInputs, build_plan, load
+from pharma_semantic.neo4j.catalog import ManifestCatalogReader
+from pharma_semantic.neo4j.checks import mismatches, plan_checks, source_checks
+from pharma_semantic.neo4j.config import Neo4jSettings, SettingsError
+from pharma_semantic.neo4j.graph import Graph, connect
+from pharma_semantic.neo4j.model import LoadPlan
+from pharma_semantic.neo4j.reference import ReferenceDataError
+from pharma_semantic.neo4j.snapshot import export
+from pharma_semantic.neo4j.sources import ParquetSource, SourceError
+from pharma_semantic.neo4j.tools import NeoTools
+from pharma_semantic.shared.knowledge import (
+    DEFAULT_KNOWLEDGE_DIR,
+    KnowledgeError,
+    load_knowledge,
+)
+from pharma_semantic.shared.manifest import ManifestError, load_manifest
+from pharma_semantic.shared.reference import load_imported
+from pharma_semantic.shared.tool_contract import ToolResult
+
+DEFAULT_DATA = Path("data")
+
+
+def _inputs(args: argparse.Namespace) -> BuildInputs:
+    manifest_path = args.manifest or args.data / "manifest.json"
+    manifest = load_manifest(manifest_path)
+    kb = load_knowledge(args.knowledge)
+    return BuildInputs(
+        manifest=manifest,
+        kb=kb,
+        catalog=ManifestCatalogReader(manifest),
+        source=ParquetSource(manifest, args.data),
+        imported=load_imported(kb),
+    )
+
+
+def _plan_summary(plan: LoadPlan, out: TextIO) -> None:
+    for name, count in plan.expected_counts().items():
+        print(f"{count:8d}  {name}", file=out)
+    for line in plan.dangling():
+        print(f"skipped   {line}", file=out)
+
+
+def cmd_render(args: argparse.Namespace) -> int:
+    for path in cypher.write_rendered(args.out):
+        print(f"wrote {path}")
+    return 0
+
+
+def cmd_build(args: argparse.Namespace) -> int:
+    plan = build_plan(_inputs(args))
+    _plan_summary(plan, sys.stdout)
+    if args.dry_run:
+        return 0
+    with connect(Neo4jSettings.from_env()) as graph:
+        runs = load(graph, plan, args.batch_size)
+    print(f"ran {runs} statements")
+    return 0
+
+
+def cmd_check(args: argparse.Namespace) -> int:
+    inputs = _inputs(args)
+    plan = build_plan(inputs)
+    with connect(Neo4jSettings.from_env()) as graph:
+        checks = plan_checks(graph, plan) + source_checks(
+            graph, inputs.source, inputs.catalog
+        )
+    failed = mismatches(checks)
+    for c in failed:
+        print(f"MISMATCH {c.basis:6s} {c.name}: expected {c.expected}, got {c.actual}")
+    print(f"{len(checks) - len(failed)} of {len(checks)} count checks pass")
+    return 1 if failed else 0
+
+
+def cmd_snapshot(args: argparse.Namespace) -> int:
+    with connect(Neo4jSettings.from_env()) as graph:
+        snapshot = export(graph)
+    snapshot.write(args.out)
+    print(f"{snapshot.sha256}  {args.out}")
+    return 0
+
+
+def serve(graph: Graph, lines: TextIO, out: TextIO) -> None:
+    """Answer one ``{"tool": ..., "input": {...}}`` JSON object per line."""
+    tools = NeoTools(graph).registry()
+    for line in lines:
+        if not line.strip():
+            continue
+        try:
+            request = json.loads(line)
+            tool = tools.get(request.get("tool"))
+            result = (
+                tool(request.get("input") or {})
+                if tool is not None
+                else ToolResult(
+                    result=None, error=f"unknown tool {request.get('tool')}"
+                )
+            )
+        except (json.JSONDecodeError, AttributeError) as exc:
+            result = ToolResult(result=None, error=f"bad request: {exc}")
+        print(json.dumps(result.to_dict(), default=str), file=out, flush=True)
+
+
+def cmd_serve(args: argparse.Namespace) -> int:
+    with connect(Neo4jSettings.from_env()) as graph:
+        serve(graph, sys.stdin, sys.stdout)
+    return 0
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="pharma-neo", description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    render = sub.add_parser("render", help="write schema.cypher and load.cypher")
+    render.add_argument("--out", type=Path, default=cypher.CYPHER_DIR)
+    render.set_defaults(func=cmd_render)
+
+    def data_args(p: argparse.ArgumentParser) -> None:
+        p.add_argument("--data", type=Path, default=DEFAULT_DATA)
+        p.add_argument("--manifest", type=Path, help="default: <data>/manifest.json")
+        p.add_argument("--knowledge", type=Path, default=DEFAULT_KNOWLEDGE_DIR)
+
+    build = sub.add_parser("build", help="load the knowledge layer into Neo4j")
+    data_args(build)
+    build.add_argument("--batch-size", type=int, default=BATCH_SIZE)
+    build.add_argument(
+        "--dry-run", action="store_true", help="print the plan counts, do not connect"
+    )
+    build.set_defaults(func=cmd_build)
+
+    check = sub.add_parser(
+        "check", help="compare graph counts with the plan and sources"
+    )
+    data_args(check)
+    check.set_defaults(func=cmd_check)
+
+    snapshot = sub.add_parser("snapshot", help="write the C4 Cypher export")
+    snapshot.add_argument(
+        "--out", type=Path, default=Path("semantic/neo4j/snapshot/layer.cypher")
+    )
+    snapshot.set_defaults(func=cmd_snapshot)
+
+    serve_cmd = sub.add_parser("serve", help="serve the tools as JSON lines on stdio")
+    serve_cmd.set_defaults(func=cmd_serve)
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    try:
+        return int(args.func(args))
+    except (
+        SettingsError,
+        KnowledgeError,
+        ManifestError,
+        SourceError,
+        ReferenceDataError,
+        cypher.CypherFileError,
+    ) as exc:
+        print(f"pharma-neo: {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

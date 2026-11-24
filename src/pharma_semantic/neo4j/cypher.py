@@ -1,0 +1,201 @@
+"""The Cypher statements of the layer, kept as reviewed files in ``semantic/neo4j/``.
+
+Each file holds named statements. A line ``// name: <name>`` starts a statement,
+and the statement runs to the next such line. Values always travel as parameters.
+No statement text is ever built from data.
+
+``schema.cypher`` and ``load.cypher`` are rendered from the graph model in
+``model.py``. ``render_schema`` and ``render_load`` produce them, and a test checks
+that the committed files match. The tool, check and snapshot statements are
+written by hand.
+"""
+
+from __future__ import annotations
+
+import re
+from functools import cache
+from pathlib import Path
+
+from pharma_semantic.neo4j.model import (
+    INDEXES,
+    NODE_SPECS,
+    REL_SPECS,
+    NodeSpec,
+    RelSpec,
+)
+
+CYPHER_DIR = Path(__file__).resolve().parents[3] / "semantic" / "neo4j"
+SCHEMA_FILE = "schema.cypher"
+LOAD_FILE = "load.cypher"
+TOOLS_FILE = "tools.cypher"
+CHECKS_FILE = "checks.cypher"
+SNAPSHOT_FILE = "snapshot.cypher"
+QUERY_FILES = (SCHEMA_FILE, LOAD_FILE, TOOLS_FILE, CHECKS_FILE, SNAPSHOT_FILE)
+
+_NAME_LINE = re.compile(r"^// name: (\S+)\s*$")
+
+
+class CypherFileError(ValueError):
+    """A Cypher file is missing, has a duplicate name or lacks a statement."""
+
+
+def parse_named(text: str, where: str) -> dict[str, str]:
+    """Split a file into ``{name: statement}``.
+
+    Lines before the first name are a header. Comment lines at the start and end
+    of a statement document it in the file and are left out of the statement, so
+    every statement starts with ``CYPHER 25``.
+    """
+    out: dict[str, str] = {}
+    name: str | None = None
+    body: list[str] = []
+
+    def flush() -> None:
+        if name is None:
+            return
+        lines = [line.rstrip() for line in body]
+        while lines and (not lines[0].strip() or lines[0].lstrip().startswith("//")):
+            lines.pop(0)
+        while lines and (not lines[-1].strip() or lines[-1].lstrip().startswith("//")):
+            lines.pop()
+        statement = "\n".join(lines)
+        if not statement:
+            raise CypherFileError(f"{where}: statement {name} is empty")
+        out[name] = statement
+
+    for line in text.splitlines():
+        if match := _NAME_LINE.match(line):
+            flush()
+            name = match.group(1)
+            if name in out:
+                raise CypherFileError(f"{where}: duplicate statement {name}")
+            body = []
+        elif name is not None:
+            body.append(line)
+    flush()
+    return out
+
+
+@cache
+def load_file(file: str, root: Path = CYPHER_DIR) -> dict[str, str]:
+    path = root / file
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError as exc:
+        raise CypherFileError(f"missing Cypher file {path}") from exc
+    return parse_named(text, str(path))
+
+
+def query(file: str, name: str, root: Path = CYPHER_DIR) -> str:
+    statements = load_file(file, root)
+    try:
+        return statements[name]
+    except KeyError as exc:
+        raise CypherFileError(f"{file}: no statement named {name}") from exc
+
+
+def all_statements(root: Path = CYPHER_DIR) -> dict[tuple[str, str], str]:
+    return {
+        (file, name): text
+        for file in QUERY_FILES
+        for name, text in load_file(file, root).items()
+    }
+
+
+# ---------------------------------------------------------------- rendering
+
+
+def _snake(label: str) -> str:
+    return re.sub(r"(?<!^)(?=[A-Z])", "_", label).lower()
+
+
+def node_statement_name(spec: NodeSpec) -> str:
+    return f"node_{spec.label}"
+
+
+def rel_statement_name(spec: RelSpec) -> str:
+    return f"rel_{spec.type}_{spec.start}_{spec.end}"
+
+
+CONCEPT_REL_STATEMENT = "rel_concept_to_concept"
+
+_SCHEMA_HEADER = """\
+// Constraints and indexes for the pharma knowledge layer.
+// Rendered from src/pharma_semantic/neo4j/model.py by `pharma-neo render`.
+// Do not edit by hand. A test checks this file against the model.
+// Every node label has one key property with a uniqueness constraint.
+"""
+
+_LOAD_HEADER = """\
+// Batched, idempotent load statements for the pharma knowledge layer.
+// Rendered from src/pharma_semantic/neo4j/model.py by `pharma-neo render`.
+// Do not edit by hand. A test checks this file against the model.
+// Each statement takes $rows. Nodes MERGE on their constrained key only.
+// Relationships MERGE between endpoints that are already bound.
+"""
+
+
+def render_schema() -> str:
+    parts = [_SCHEMA_HEADER]
+    for spec in NODE_SPECS:
+        name = f"{_snake(spec.label)}_{_snake(spec.key)}_key"
+        parts.append(
+            f"// name: constraint_{name}\n"
+            f"CYPHER 25\n"
+            f"CREATE CONSTRAINT {name} IF NOT EXISTS\n"
+            f"FOR (n:{spec.label}) REQUIRE n.{spec.key} IS UNIQUE\n"
+        )
+    for label, prop in INDEXES:
+        name = f"{_snake(label)}_{_snake(prop)}_index"
+        parts.append(
+            f"// name: index_{name}\n"
+            f"CYPHER 25\n"
+            f"CREATE INDEX {name} IF NOT EXISTS\n"
+            f"FOR (n:{label}) ON (n.{prop})\n"
+        )
+    return "\n".join(parts)
+
+
+def render_load() -> str:
+    keys = {s.label: s.key for s in NODE_SPECS}
+    parts = [_LOAD_HEADER]
+    for spec in NODE_SPECS:
+        parts.append(
+            f"// name: {node_statement_name(spec)}\n"
+            f"CYPHER 25\n"
+            f"UNWIND $rows AS row\n"
+            f"MERGE (n:{spec.label} {{{spec.key}: row.key}})\n"
+            f"SET n += row.props\n"
+        )
+    for rel in REL_SPECS:
+        merge = f" {{{rel.merge_prop}: row.merge}}" if rel.merge_prop else ""
+        parts.append(
+            f"// name: {rel_statement_name(rel)}\n"
+            f"CYPHER 25\n"
+            f"UNWIND $rows AS row\n"
+            f"MATCH (a:{rel.start} {{{keys[rel.start]}: row.start}})\n"
+            f"MATCH (b:{rel.end} {{{keys[rel.end]}: row.end}})\n"
+            f"MERGE (a)-[r:{rel.type}{merge}]->(b)\n"
+            f"SET r += row.props\n"
+        )
+    parts.append(
+        f"// name: {CONCEPT_REL_STATEMENT}\n"
+        "// Concept-to-concept relationship types come from domain.yaml.\n"
+        "CYPHER 25\n"
+        "UNWIND $rows AS row\n"
+        "MATCH (a:Concept {name: row.start})\n"
+        "MATCH (b:Concept {name: row.end})\n"
+        "MERGE (a)-[:$(row.type)]->(b)\n"
+    )
+    return "\n".join(parts)
+
+
+def write_rendered(root: Path = CYPHER_DIR) -> list[Path]:
+    root.mkdir(parents=True, exist_ok=True)
+    written = []
+    for file, text in ((SCHEMA_FILE, render_schema()), (LOAD_FILE, render_load())):
+        path = root / file
+        path.write_text(text, encoding="utf-8")
+        written.append(path)
+    load_file.cache_clear()
+    return written
