@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import re
 from pathlib import Path
 from typing import Any
 
@@ -10,8 +11,10 @@ import pytest
 
 from pharma_semantic.databricks import deploy
 from pharma_semantic.databricks.cli import main
-from pharma_semantic.databricks.common import CompileError
+from pharma_semantic.databricks.common import CompileError, slug
 from pharma_semantic.databricks.compile import METADATA_SECTIONS
+from pharma_semantic.databricks.context import BuildContext
+from pharma_semantic.databricks.governance import ABAC_TAG_KEY
 
 
 def _dry_run(plan: dict[str, Any], **kwargs: Any) -> deploy.DryRunClient:
@@ -125,6 +128,48 @@ def test_governance_variants_are_exclusive(plan: dict[str, Any]) -> None:
     abac = {s["section"] for s in _dry_run(plan, governance="abac").steps}
     assert "governance_direct" in direct and "governance_abac" not in direct
     assert "governance_abac" in abac and "governance_direct" not in abac
+
+
+def test_abac_section_creates_its_governed_tag_first(
+    plan: dict[str, Any], ctx: BuildContext
+) -> None:
+    steps = deploy.select_steps(plan, governance="abac")
+    abac = [(i, s) for i, s in steps if s["section"] == "governance_abac"]
+    first_index, first = abac[0]
+    assert first["kind"] == "api"
+    assert first["phase"] == "metadata"
+    assert deploy.tag_policy_request(first["body"]).tag_key == ABAC_TAG_KEY
+    assert all(s["kind"] == "sql" for _, s in abac[1:])
+    tagged = [
+        (i, s["sql"])
+        for i, s in steps
+        if s["kind"] == "sql" and ABAC_TAG_KEY in s["sql"]
+    ]
+    uses = [sql for _, sql in tagged]
+    assert any(sql.startswith("SET TAG") for sql in uses)
+    assert any(sql.startswith("CREATE OR REPLACE POLICY") for sql in uses)
+    assert first_index < min(i for i, _ in tagged)
+    allowed = {v["name"] for v in first["body"]["values"]}
+    assert allowed == {slug(p.id) for p in ctx.kb.policies}
+    set_values = {m for sql in uses for m in re.findall(r"` = `(\w+)`$", sql)}
+    matched = {
+        m for sql in uses for m in re.findall(r"has_tag_value\('\w+', '(\w+)'\)", sql)
+    }
+    assert set_values and set_values == matched
+    assert set_values <= allowed
+
+
+def test_direct_governance_skips_the_abac_tag(plan: dict[str, Any]) -> None:
+    client = _dry_run(plan, governance="direct")
+    assert all(s["section"] != "governance_abac" for s in client.steps)
+    assert all(
+        s["body"].get("tag_key") != ABAC_TAG_KEY
+        for s in client.steps
+        if s["kind"] == "api"
+    )
+    assert all(ABAC_TAG_KEY not in sql for sql in _sql(client))
+    with pytest.raises(CompileError, match="no plan steps"):
+        deploy.select_steps(plan, governance="direct", section="governance_abac")
 
 
 def test_two_runs_issue_the_same_steps(plan: dict[str, Any]) -> None:

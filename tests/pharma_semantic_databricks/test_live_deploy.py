@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -24,7 +24,7 @@ from databricks.sdk.service.sql import (
     StatementState,
     StatementStatus,
 )
-from databricks.sdk.service.tags import TagPolicy
+from databricks.sdk.service.tags import TagPolicy, Value
 
 from pharma_semantic.databricks import deploy
 from pharma_semantic.databricks.cli import main
@@ -593,6 +593,32 @@ def test_live_plan_creates_each_tag_before_its_domain(plan: dict[str, Any]) -> N
     }
     assert deploy.run(knowledge, _client(ws)) == 14
     assert len(ws.tag_policies.created) == len(ws.domains.created) == 7
+
+
+def test_abac_governed_tag_upsert_is_idempotent(plan: dict[str, Any]) -> None:
+    index = _index(plan, "governance_abac")
+    ws = FakeWorkspace()
+    client = _client(ws)
+    assert deploy.run(plan, client, governance="abac", step=index) == 1
+    [created] = ws.tag_policies.created
+    names = [v["name"] for v in plan["steps"][index]["body"]["values"]]
+    assert created.tag_key == "pharma_governance"
+    assert created.values == [Value(name=n) for n in names]
+    assert ws.api_client.calls == []
+
+    ws.tag_policies.existing[created.tag_key] = replace(created, id="tp-1")
+    deploy.run(plan, client, governance="abac", step=index)
+    assert len(ws.tag_policies.created) == 1
+    assert ws.tag_policies.updated == []
+
+    assert created.values is not None
+    stale = replace(created, id="tp-1", values=created.values[:-1])
+    ws.tag_policies.existing[created.tag_key] = stale
+    deploy.run(plan, client, governance="abac", step=index)
+    [(tag_key, policy, mask)] = ws.tag_policies.updated
+    assert tag_key == "pharma_governance"
+    assert mask == "values"
+    assert policy.values == created.values
 
 
 # Pages

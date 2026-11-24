@@ -150,7 +150,7 @@ Result:
 
 The tool matches the question and `focus` against each concept's name and its `synonyms` in `domain.yaml`, by whole phrase or by the share of words in common. An id such as `RM-221` or `DC-EAST` matches the concept whose `id_prefixes` hold its prefix. The names of a concept's metrics, tables, data products and reports add to its score.
 
-Policy POL-GOV-04 names `list_deprecated_tables` as its alternative. No arm has that tool. `get_context` reports each table's status instead. Changing the policy text in `policies.yaml` is out of scope for this contract.
+Policy text names no arm's tool, because both arms return the same text. POL-GOV-04's alternative points to the ratified replacement table. `get_context` reports each table's status and its replacement.
 
 ### trace_supply_exposure
 

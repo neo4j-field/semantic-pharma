@@ -27,6 +27,7 @@ from pharma_semantic.databricks.metric_views import MetricView
 from pharma_semantic.shared.knowledge import Concept, DataProduct
 
 DOMAIN_TAG_PREFIX = "pharma_domain_"
+TAG_POLICY_PATH = "/api/2.1/tag-policies"
 PAGE_OWNER = "{{PAGE_OWNER_ID}}"
 MAX_DOMAIN_DESCRIPTION = 4096
 """The SDK ``Domain.description`` limit."""
@@ -84,24 +85,36 @@ def domains(ctx: BuildContext, views: list[MetricView]) -> list[dict[str, Any]]:
     return out
 
 
+def tag_policy_call(
+    section: str, tag_key: str, description: str, values: tuple[str, ...] = ()
+) -> ApiCall:
+    """Create or update one account-level governed tag, which the API calls a
+    tag policy. Without ``values`` the tag is key-only. The body holds SDK
+    ``TagPolicy`` fields only."""
+    body: dict[str, Any] = {"tag_key": tag_key, "description": description}
+    if values:
+        body["values"] = [{"name": v} for v in values]
+    return ApiCall(
+        section,
+        "POST",
+        TAG_POLICY_PATH,
+        body,
+        update_method="PATCH",
+        update_path=f"{TAG_POLICY_PATH}/{tag_key}",
+    )
+
+
 def tag_policy_calls(domain_list: list[dict[str, Any]]) -> list[ApiCall]:
     """One governed tag per domain. Each must exist before its domain.
 
-    A domain is built on an account-level governed tag, which the API calls a
-    tag policy. The tag has no allowed values, because 80_domain_tags.sql sets
-    key-only tags. The body holds SDK ``TagPolicy`` fields only.
+    A domain is built on an account-level governed tag. The tag has no allowed
+    values, because 80_domain_tags.sql sets key-only tags.
     """
     return [
-        ApiCall(
+        tag_policy_call(
             "tag_policies",
-            "POST",
-            "/api/2.1/tag-policies",
-            {
-                "tag_key": d["tag_key"],
-                "description": f"Membership in the {d['display_name']} domain.",
-            },
-            update_method="PATCH",
-            update_path=f"/api/2.1/tag-policies/{d['tag_key']}",
+            d["tag_key"],
+            f"Membership in the {d['display_name']} domain.",
         )
         for d in domain_list
     ]
@@ -294,11 +307,13 @@ def page_calls(page_list: list[dict[str, Any]]) -> list[ApiCall]:
 
 
 __all__ = [
+    "TAG_POLICY_PATH",
     "domain_calls",
     "domain_tag_statements",
     "domains",
     "page_body",
     "page_calls",
     "pages",
+    "tag_policy_call",
     "tag_policy_calls",
 ]

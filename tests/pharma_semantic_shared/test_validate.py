@@ -101,3 +101,36 @@ def test_sandbox_table_needs_status(knowledge_copy: Path, manifest: Manifest) ->
     )
     report = validate(load_knowledge(knowledge_copy), manifest)
     assert any("pull_for_jen: sandbox table" in e for e in report.errors)
+
+
+def test_duplicate_concept_name_names_both_entries(
+    knowledge_copy: Path, manifest: Manifest
+) -> None:
+    _edit(
+        knowledge_copy / "domain.yaml",
+        "    name: PackagedProduct\n",
+        "    name: MedicinalProduct\n",
+    )
+    report = validate(load_knowledge(knowledge_copy), manifest)
+    dupes = [e for e in report.errors if "is used by two entries" in e]
+    assert dupes == [
+        "domain.yaml:concepts: concept name 'MedicinalProduct' is used by two "
+        "entries, [0] with id 'medicinal-product' and [1] with id 'packaged-product'"
+    ]
+
+
+def test_duplicate_data_product_name_names_both_entries(
+    knowledge_copy: Path, manifest: Manifest
+) -> None:
+    _edit(
+        knowledge_copy / "data_products.yaml",
+        "    name: Market Access\n",
+        "    name: Commercial Demand\n",
+    )
+    report = validate(load_knowledge(knowledge_copy), manifest)
+    dupes = [e for e in report.errors if "is used by two entries" in e]
+    assert dupes == [
+        "data_products.yaml:data_products: data product name 'Commercial Demand' "
+        "is used by two entries, [0] with id 'commercial-demand' and [1] with id "
+        "'market-access'"
+    ]

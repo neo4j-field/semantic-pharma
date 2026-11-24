@@ -28,7 +28,10 @@ GOVERNANCE_SQL = (
     / "sql"
     / "40_governance.sql"
 )
-REDEPLOY = "run `pharma-dbx deploy --only metadata`"
+REDEPLOY = (
+    "run `pharma-dbx deploy --plan data/semantic/databricks/deploy_plan.json "
+    "--profile <admin profile> --var WAREHOUSE_ID=<warehouse id> --only metadata`"
+)
 MAX_ROWS = 1000
 
 _NAME = r"`?[\w]+`?(?:\.`?[\w]+`?)*"

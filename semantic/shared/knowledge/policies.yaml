@@ -52,7 +52,7 @@ policies:
     restricts: {table_status: [deprecated, sandbox], purposes: [any]}
     applies_to_roles: [COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER]
     owner: Commercial Analytics
-    alternative: "The knowledge layer lists each deprecated table with its ratified replacement (get_context, list_deprecated_tables)."
+    alternative: "Use the ratified replacement table that the knowledge layer lists for each deprecated table."
     auditor_flags: {arms: [W, N], names: [pharma_semantic], schemas: [information_schema], statements: [SHOW, DESCRIBE, DESC]}
   - id: POL-AGT-05
     name: Agent operating limits

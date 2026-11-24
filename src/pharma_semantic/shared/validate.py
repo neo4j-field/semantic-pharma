@@ -7,6 +7,7 @@ generator lands, such as reference data not yet imported.
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from pharma_semantic.shared.knowledge import (
@@ -14,6 +15,8 @@ from pharma_semantic.shared.knowledge import (
     PLATFORM_NAMES,
     POLICY_EFFECTS,
     TABLE_STATUSES,
+    Concept,
+    DataProduct,
     KnowledgeBase,
 )
 from pharma_semantic.shared.manifest import Catalog, Manifest
@@ -301,6 +304,29 @@ class _Checker:
                 for match in _FULL_REF.finditer(wset.join):
                     self.ref(match.group(0), ww)
 
+    def unique_names(self) -> None:
+        """No two concepts and no two data products share a name.
+
+        The knowledge links entries by name, and Neo4j holds a uniqueness
+        constraint on each name, so a shared name is ambiguous and fails the load.
+        """
+        groups: tuple[tuple[str, str, Sequence[Concept | DataProduct]], ...] = (
+            ("concept", "domain.yaml:concepts", self.kb.concepts),
+            ("data product", "data_products.yaml:data_products", self.kb.data_products),
+        )
+        for kind, where, entries in groups:
+            first: dict[str, tuple[int, str]] = {}
+            for index, entry in enumerate(entries):
+                if entry.name not in first:
+                    first[entry.name] = (index, entry.id)
+                    continue
+                prior_index, prior_id = first[entry.name]
+                self.error(
+                    f"{where}: {kind} name {entry.name!r} is used by two entries, "
+                    f"[{prior_index}] with id {prior_id!r} and [{index}] with id "
+                    f"{entry.id!r}"
+                )
+
     def org(self) -> set[str]:
         teams = {t.name for t in self.kb.teams}
         for role in self.kb.roles:
@@ -312,6 +338,7 @@ class _Checker:
         teams = self.org()
         roles = {r.name for r in self.kb.roles}
         concepts = {c.name for c in self.kb.concepts}
+        self.unique_names()
         self.semantic_models()
         self.metric_links(concepts, teams)
         self.join_paths(concepts)

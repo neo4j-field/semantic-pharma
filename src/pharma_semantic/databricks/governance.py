@@ -7,16 +7,19 @@
   based ``deny`` policies stay in the knowledge, because UC cannot see purpose.
 
 The default plan applies masks and filters to the tables directly. The ABAC
-variant expresses the same two controls as tag-matched policies and needs
-governed tags that an account admin creates first.
+variant expresses the same two controls as tag-matched policies. They match the
+governed tag ``pharma_governance``, which the first step of the ABAC section
+creates or updates.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
+from pharma_semantic.databricks import pages
 from pharma_semantic.databricks.common import (
     TOOLS_SCHEMA,
+    ApiCall,
     CompileError,
     Statement,
     ident,
@@ -175,6 +178,19 @@ def direct_statements(ctx: BuildContext) -> list[Statement]:
                 )
             )
     return statements
+
+
+def abac_tag_policy(ctx: BuildContext) -> ApiCall:
+    """Create or update the governed tag ``pharma_governance`` that the ABAC
+    policies match. It allows one value per policy id, the value that
+    ``abac_statements`` sets. It goes first in the ABAC section."""
+    return pages.tag_policy_call(
+        "governance_abac",
+        ABAC_TAG_KEY,
+        "The shared policy that a Unity Catalog ABAC policy enforces on the "
+        "tagged table or column.",
+        tuple(slug(p.id) for p in ctx.kb.policies),
+    )
 
 
 def abac_statements(ctx: BuildContext) -> list[Statement]:
