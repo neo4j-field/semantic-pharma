@@ -21,6 +21,8 @@ dependencies = [
 pharma-data = "pharma_data.cli:main"
 pharma-load = "pharma_load.cli:main"
 pharma-knowledge = "pharma_semantic.shared.cli:main"
+pharma-dbx = "pharma_semantic.databricks.cli:main"
+pharma-neo = "pharma_semantic.neo4j.cli:main"
 pharma-eval = "pharma_eval.agent.cli:main"
 pharma-score = "pharma_eval.scoring.cli:main"
 
