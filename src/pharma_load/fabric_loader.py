@@ -217,6 +217,16 @@ def _expect(response: HttpResponse, allowed: tuple[int, ...], what: str) -> None
         raise LoadError(f"{what} returned HTTP {response.status}: {detail}")
 
 
+def _sql_endpoint_properties(metadata: dict[str, object]) -> dict[str, object]:
+    properties = metadata.get("properties")
+    endpoint = (
+        properties.get("sqlEndpointProperties")
+        if isinstance(properties, dict)
+        else None
+    )
+    return endpoint if isinstance(endpoint, dict) else {}
+
+
 class OneLakeApiLoader:
     def __init__(
         self,
@@ -243,10 +253,21 @@ class OneLakeApiLoader:
         self._sleep = sleep
         self._clock = clock
 
-    def verify_target(self, workspace_name: str | None, lakehouse_name: str) -> None:
-        """Verify the named Fabric target before writing to its configured IDs."""
+    def verify_target(
+        self,
+        workspace_name: str | None,
+        lakehouse_name: str,
+        *,
+        sql_endpoint: str | None = None,
+    ) -> None:
+        """Verify the named Fabric target and, when needed, its SQL endpoint."""
+        if self._lakehouse_name and lakehouse_name != self._lakehouse_name:
+            raise LoadError(
+                f"FABRIC_LAKEHOUSE_NAME {self._lakehouse_name!r} does not match "
+                f"manifest Lakehouse {lakehouse_name!r}"
+            )
         if not workspace_name:
-            if lakehouse_name == DEFAULT_NAMES.lakehouse:
+            if lakehouse_name == DEFAULT_NAMES.lakehouse and sql_endpoint is None:
                 return
             raise LoadError(
                 "FABRIC_WORKSPACE_NAME is required to verify a renamed Fabric target"
@@ -259,7 +280,7 @@ class OneLakeApiLoader:
             headers,
             {"id": self._workspace_id, "displayName": workspace_name},
         )
-        self._verify_metadata(
+        metadata = self._verify_metadata(
             self.lakehouse_url(),
             "Get Fabric Lakehouse for FABRIC_LAKEHOUSE_ID",
             headers,
@@ -270,9 +291,25 @@ class OneLakeApiLoader:
             },
         )
 
+        if sql_endpoint is not None:
+            actual = _sql_endpoint_properties(metadata).get("connectionString")
+            if not isinstance(actual, str) or not actual.strip():
+                raise LoadError(
+                    "Cannot verify FABRIC_SQL_ENDPOINT. "
+                    "The Lakehouse returned no SQL endpoint."
+                )
+            if (
+                actual.strip().rstrip(".").casefold()
+                != sql_endpoint.strip().rstrip(".").casefold()
+            ):
+                raise LoadError(
+                    "FABRIC_SQL_ENDPOINT does not match the SQL endpoint of "
+                    f"Lakehouse {lakehouse_name!r}."
+                )
+
     def _verify_metadata(
         self, url: str, what: str, headers: dict[str, str], expected: dict[str, str]
-    ) -> None:
+    ) -> dict[str, object]:
         response = self._http.request("GET", url, headers)
         _expect(response, (200,), what)
         try:
@@ -290,6 +327,7 @@ class OneLakeApiLoader:
                 matches = actual == value
             if not matches:
                 raise LoadError(f"{what}: expected {key} {value!r}, got {actual!r}")
+        return metadata
 
     def file_url(self, relative_path: str) -> str:
         return (
@@ -383,13 +421,7 @@ class OneLakeApiLoader:
         headers = {"Authorization": f"Bearer {self._tokens.token(FABRIC_SCOPE)}"}
         response = self._http.request("GET", self.lakehouse_url(), headers)
         _expect(response, (200,), "Get Lakehouse")
-        properties = response.json().get("properties")
-        endpoint = (
-            properties.get("sqlEndpointProperties")
-            if isinstance(properties, dict)
-            else None
-        )
-        endpoint_id = endpoint.get("id") if isinstance(endpoint, dict) else None
+        endpoint_id = _sql_endpoint_properties(response.json()).get("id")
         if not endpoint_id:
             raise LoadError("Get Lakehouse returned no sqlEndpointProperties.id")
         return str(endpoint_id)
@@ -433,11 +465,6 @@ class OneLakeApiLoader:
         lakehouse_name = next(
             iter(catalogs), self._lakehouse_name or DEFAULT_NAMES.lakehouse
         )
-        if self._lakehouse_name and lakehouse_name != self._lakehouse_name:
-            raise LoadError(
-                f"FABRIC_LAKEHOUSE_NAME {self._lakehouse_name!r} does not match "
-                f"manifest Lakehouse {lakehouse_name!r}"
-            )
         self.verify_target(self._workspace_name, lakehouse_name)
         report = _new_report(manifest, "onelake-api", tables)
         for table in tables:

@@ -44,6 +44,7 @@ from pharma_load.fabric_loader import (
     SubprocessRunner,
     UrllibHttpClient,
 )
+from pharma_load.fabric_target import verify_fabric_sql_target
 from pharma_load.manifest import Manifest, ManifestError, load_manifest
 from pharma_load.report import LoadError
 from pharma_load.verify import run_verify
@@ -96,13 +97,16 @@ def default_clients(env: Mapping[str, str] = os.environ) -> Clients:
             lakehouse_name=settings.lakehouse_name,
         )
 
+    def fabric_engine(database: str) -> AbstractContextManager[SqlEngine]:
+        settings = FabricSqlSettings.from_env(env)
+        verify_fabric_sql_target(env, database, settings.sql_endpoint)
+        return connect_fabric(settings, database)
+
     return Clients(
         databricks_engine=lambda: connect_databricks(
             DatabricksSqlSettings.from_env(env)
         ),
-        fabric_engine=lambda database: connect_fabric(
-            FabricSqlSettings.from_env(env), database
-        ),
+        fabric_engine=fabric_engine,
         volume_files=volume_files,
         staging_volume=lambda: DatabricksStagingSettings.from_env(env).staging_volume,
         fabric_loader=fabric_loader,

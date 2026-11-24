@@ -9,7 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from pharma_load import cli
+from pharma_infra.core import sql as infra_sql
+from pharma_load import cli, fabric_target
 from pharma_load.cli import build_parser, default_clients, main
 from pharma_load.config import (
     ENV_VARS,
@@ -21,6 +22,8 @@ from pharma_load.config import (
     OneLakeApiSettings,
 )
 from pharma_load.fabric_loader import FABRIC_SCOPE, STORAGE_SCOPE
+from pharma_load.manifest import load_manifest
+from pharma_load.report import LoadError
 
 
 def _logs(log_dir: Path) -> list[dict[str, object]]:
@@ -132,6 +135,8 @@ def test_cli_missing_env_names_the_variables(platforms, capsys) -> None:  # type
 def fabric_api_env(platforms, monkeypatch) -> dict[str, str]:  # type: ignore[no-untyped-def]
     monkeypatch.setattr(cli, "UrllibHttpClient", lambda: platforms.http)
     monkeypatch.setattr(cli, "AzureTokenSource", lambda: platforms.tokens)
+    monkeypatch.setattr(fabric_target, "UrllibHttpClient", lambda: platforms.http)
+    monkeypatch.setattr(fabric_target, "AzureTokenSource", lambda: platforms.tokens)
     monkeypatch.setattr(
         cli,
         "OneLakeApiLoader",
@@ -238,6 +243,82 @@ def test_cli_fabric_api_rejects_manifest_and_config_name_mismatch(  # type: igno
 
     assert "does not match manifest Lakehouse" in capsys.readouterr().err
     assert platforms.http.requests == []
+
+
+@pytest.mark.parametrize(
+    ("binding", "metadata_endpoint", "configured_endpoint", "exit_code"),
+    [
+        ("named", "pilot.example", "main.example", 2),
+        ("named", "pilot.example", "PILOT.example.", 0),
+        ("named", None, "pilot.example", 2),
+        ("endpoint-only", "pilot.example", "main.example", 0),
+    ],
+)
+def test_fabric_verify_checks_the_named_sql_target(  # type: ignore[no-untyped-def]
+    platforms,
+    monkeypatch,
+    capsys,
+    fabric_api_env,
+    binding,
+    metadata_endpoint,
+    configured_endpoint,
+    exit_code,
+) -> None:
+    platforms.fab_loader().load(load_manifest(platforms.manifest_path))
+    platforms.http.workspace_metadata["displayName"] = "dedicated-pilot"
+    platforms.http.sql_endpoint = metadata_endpoint
+    connections = []
+
+    def connect(settings: FabricSqlSettings, database: str):
+        connections.append((settings.sql_endpoint, database))
+        # Main and pilot can hold identical data, so either endpoint can pass.
+        return platforms.fabric_engine(database)
+
+    monkeypatch.setattr(cli, "connect_fabric", connect)
+    env = {
+        "FABRIC_WORKSPACE_NAME": "dedicated-pilot",
+        "FABRIC_SQL_ENDPOINT": configured_endpoint,
+    }
+    if binding == "named":
+        env.update(fabric_api_env)
+    args = [
+        "verify",
+        "--manifest",
+        str(platforms.manifest_path),
+        "--platform",
+        "fabric",
+    ]
+    assert main(args, default_clients(env)) == exit_code
+
+    if exit_code:
+        assert connections == []
+        assert "FABRIC_SQL_ENDPOINT" in capsys.readouterr().err
+    else:
+        assert connections == [(configured_endpoint, "SUPPLY_DEMO")]
+    assert [method for method, _ in platforms.http.requests] == (
+        ["GET", "GET"] if binding == "named" else []
+    )
+
+
+def test_infra_fabric_sql_stops_before_connecting_to_a_stale_endpoint(  # type: ignore[no-untyped-def]
+    platforms, monkeypatch, fabric_api_env
+) -> None:
+    def connect(*args: object) -> None:
+        pytest.fail("the SQL connection was opened before checking its target")
+
+    monkeypatch.setattr(infra_sql, "connect_fabric", connect)
+    platforms.http.workspace_metadata["displayName"] = "dedicated-pilot"
+    env = fabric_api_env | {
+        "FABRIC_WORKSPACE_NAME": "dedicated-pilot",
+        "FABRIC_LAKEHOUSE_NAME": "SUPPLY_DEMO",
+        "FABRIC_SQL_ENDPOINT": "main.example",
+    }
+    with (
+        pytest.raises(LoadError, match="FABRIC_SQL_ENDPOINT"),
+        infra_sql.fabric_sql(env),
+    ):
+        pass
+    assert [method for method, _ in platforms.http.requests] == ["GET", "GET"]
 
 
 def test_cli_bad_manifest(tmp_path: Path, capsys) -> None:  # type: ignore[no-untyped-def]

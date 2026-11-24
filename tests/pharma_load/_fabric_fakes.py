@@ -88,6 +88,7 @@ class FakeOneLakeHttp:
     onelake: Path
     lakehouse_db: Path
     running_polls: int = 1
+    sql_endpoint: str | None = "pilot.datawarehouse.fabric.microsoft.com"
     fail_loads: bool = False
     refresh_failures: list[str] = field(default_factory=list)
     requests: list[tuple[str, str]] = field(default_factory=list)
@@ -120,7 +121,12 @@ class FakeOneLakeHttp:
         if method == "GET" and parsed.path == LAKEHOUSE_PATH:
             payload = {
                 **self.lakehouse_metadata,
-                "properties": {"sqlEndpointProperties": {"id": "sql-1"}},
+                "properties": {
+                    "sqlEndpointProperties": {
+                        "id": "sql-1",
+                        "connectionString": self.sql_endpoint,
+                    }
+                },
             }
             return HttpResponse(200, {}, json.dumps(payload).encode())
         if method == "POST" and parsed.path == REFRESH_PATH:
