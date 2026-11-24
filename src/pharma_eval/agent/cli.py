@@ -37,7 +37,7 @@ from pharma_eval.agent.config import (
     load_arms_config,
     load_harness_config,
     load_principals,
-    principals_secrets_dir,
+    require_credentials,
     require_env,
     resolve_application_ids,
 )
@@ -73,6 +73,7 @@ from pharma_semantic.shared.cli_common import (
     EXIT_CONFIG,
     EXIT_INFRA,
     EXIT_OK,
+    load_settings,
 )
 from pharma_semantic.shared.manifest import ManifestError, load_manifest
 from pharma_semantic.shared.tool_contract import Platform
@@ -199,8 +200,7 @@ def _print_record(record: RunRecord) -> None:
 def cmd_run(args: argparse.Namespace) -> int:
     harness = load_harness_config(args.config_dir / "harness.yaml")
     arms_cfg = load_arms_config(args.config_dir / "arms.yaml")
-    principals_file = args.config_dir / "principals.yaml"
-    principals = load_principals(principals_file)
+    principals = load_principals(args.config_dir / "principals.yaml")
     as_of, questions = load_question_files(
         args.questions or [DEFAULT_QUESTIONS], args.holdout_questions
     )
@@ -215,6 +215,7 @@ def cmd_run(args: argparse.Namespace) -> int:
             "derive it from the C1 manifest"
         )
     endpoint = harness.databricks_endpoint()
+    require_credentials(principals.values())
     principals = resolve_application_ids(principals)
     backends: dict[Platform, SqlBackend] = {
         Platform.DATABRICKS: databricks_backend(endpoint),
@@ -247,7 +248,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         base = BaseTools(catalog, backends, harness.describe_sample_rows)
         arm_bases: dict[Arm, BaseTools] = {}
         if Arm.NEO4J in arms:
-            settings = neo4j_settings(principals_secrets_dir(principals_file))
+            settings = neo4j_settings()
             graph = stack.enter_context(
                 neo_graph(settings, date.fromisoformat(as_of) if as_of else None)
             )
@@ -409,6 +410,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    load_settings("pharma-eval")
     args = build_parser().parse_args(argv)
     try:
         return int(args.func(args))

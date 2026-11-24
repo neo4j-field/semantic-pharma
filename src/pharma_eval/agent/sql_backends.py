@@ -147,7 +147,7 @@ class DbApiBackend:
 def databricks_backend(endpoint: DatabricksEndpoint) -> DbApiBackend:
     """Databricks SQL warehouse via databricks-sql-connector and OAuth M2M.
 
-    Each principal authenticates with its role profile in the databrickscfg file.
+    Each principal signs in with its role's client id and secret from the environment.
     """
     from databricks import sql as dbsql
     from databricks.sdk.core import oauth_service_principal
@@ -156,7 +156,9 @@ def databricks_backend(endpoint: DatabricksEndpoint) -> DbApiBackend:
     def connect(principal: Principal, timeout_s: int) -> DbApiConnection:
         profile = principal.databricks
         if profile is None:
-            raise ConfigError(f"principal {principal.name} has no Databricks profile")
+            raise ConfigError(
+                f"principal {principal.name} has no Databricks credentials"
+            )
         config = profile.sdk_config(endpoint.url)
 
         def credentials_provider() -> Any:

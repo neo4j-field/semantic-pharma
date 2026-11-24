@@ -13,15 +13,16 @@ import pytest
 from pharma_eval.agent import arm_adapters, cli
 from pharma_eval.agent.base_tools import TableCatalog
 from pharma_eval.agent.config import (
+    DATABRICKS_AUTH_TYPE,
     ConfigError,
-    DatabricksProfile,
+    DatabricksCredentials,
     FabricCredentials,
     HarnessConfig,
     Principal,
     load_harness_config,
     load_principals,
     normalize_host,
-    read_env_file,
+    require_credentials,
     resolve_application_ids,
 )
 from pharma_eval.agent.fakes import (
@@ -43,68 +44,181 @@ SECRET = "s3cr3t-value-never-logged"
 # ------------------------------------------------------------ credentials
 
 
-def test_databricks_profile_client_id(tmp_path: Path) -> None:
-    cfg = tmp_path / "databrickscfg"
-    cfg.write_text(
-        "[role_field_sales]\n"
-        "host = https://example.cloud.databricks.com\n"
-        "client_id = 0000-app-id\n"
-        f"client_secret = {SECRET}\n"
-        "[role_empty]\nhost = h\n",
+HOST = "https://adb-1.azuredatabricks.net"
+# Auth settings a developer's shell may export. The SDK reads each of them.
+SDK_AUTH_ENV = (
+    "DATABRICKS_CONFIG_PROFILE",
+    "DATABRICKS_CONFIG_FILE",
+    "DATABRICKS_HOST",
+    "DATABRICKS_TOKEN",
+    "DATABRICKS_CLIENT_ID",
+    "DATABRICKS_CLIENT_SECRET",
+    "DATABRICKS_AUTH_TYPE",
+)
+
+
+def _role_env(principals: dict[Role, Principal]) -> dict[str, str]:
+    """A value for every credential key, named after the key."""
+    return {
+        key: f"value-of-{key}" for p in principals.values() for key in p.credential_keys
+    }
+
+
+@pytest.fixture
+def offline_sdk(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A databricks-sdk Config that builds without a network or the user's files.
+
+    Host metadata discovery and the OIDC lookup are the only network calls a
+    Config makes before its first request. The returned path is an empty
+    databrickscfg the test may fill.
+    """
+    from databricks.sdk.config import Config
+    from databricks.sdk.oauth import OidcEndpoints
+
+    for name in SDK_AUTH_ENV:
+        monkeypatch.delenv(name, raising=False)
+    config_file = tmp_path / "databrickscfg"
+    config_file.write_text("", encoding="utf-8")
+    monkeypatch.setenv("DATABRICKS_CONFIG_FILE", str(config_file))
+    monkeypatch.setattr(Config, "_resolve_host_metadata", lambda self: None)
+    endpoints = OidcEndpoints(
+        authorization_endpoint=f"{HOST}/oidc/v1/authorize",
+        token_endpoint=f"{HOST}/oidc/v1/token",
+    )
+    monkeypatch.setattr(
+        Config, "databricks_oidc_endpoints", property(lambda self: endpoints)
+    )
+    return config_file
+
+
+def test_principals_yaml_names_env_keys(root: Path) -> None:
+    principals = load_principals(root / "eval/config/principals.yaml")
+    assert set(principals) == set(Role)
+    for role, p in principals.items():
+        assert p.databricks == DatabricksCredentials(
+            f"PHARMA_DBX_{role.value}_CLIENT_ID",
+            f"PHARMA_DBX_{role.value}_CLIENT_SECRET",
+        )
+        assert p.fabric == FabricCredentials(
+            "AZURE_TENANT_ID",
+            f"PHARMA_FABRIC_{role.value}_CLIENT_ID",
+            f"PHARMA_FABRIC_{role.value}_CLIENT_SECRET",
+        )
+
+
+def test_principals_yaml_rejects_a_partial_block(tmp_path: Path) -> None:
+    path = tmp_path / "principals.yaml"
+    path.write_text(
+        "principals:\n  FIELD_SALES:\n    name: sp\n    databricks: {client_id: ID}\n",
         encoding="utf-8",
     )
-    assert DatabricksProfile("role_field_sales", cfg).client_id() == "0000-app-id"
-    with pytest.raises(ConfigError, match="no client_id") as empty:
-        DatabricksProfile("role_empty", cfg).client_id()
-    with pytest.raises(ConfigError, match=r"no profile \[role_missing\]") as missing:
-        DatabricksProfile("role_missing", cfg).client_id()
-    with pytest.raises(ConfigError, match="is missing"):
-        DatabricksProfile("role_field_sales", tmp_path / "nope").client_id()
-    assert SECRET not in str(empty.value) + str(missing.value)
+    with pytest.raises(ConfigError, match="needs client_id and client_secret"):
+        load_principals(path)
 
 
-def test_resolve_application_ids(root: Path, tmp_path: Path) -> None:
-    lines = []
-    principals = load_principals(
-        root / "eval/config/principals.yaml", env={"PHARMA_SECRETS_DIR": str(tmp_path)}
+def test_databricks_sdk_config_from_env(offline_sdk: Path) -> None:
+    creds = DatabricksCredentials("ROLE_ID", "ROLE_SECRET")
+    env = {"ROLE_ID": "0000-app-id", "ROLE_SECRET": SECRET, "DATABRICKS_HOST": HOST}
+    config = creds.sdk_config(env=env)
+    assert config.host == HOST
+    assert config.client_id == "0000-app-id"
+    assert config.client_secret == SECRET
+    assert config.auth_type == DATABRICKS_AUTH_TYPE == "oauth-m2m"
+    assert creds.sdk_config("https://other.azuredatabricks.net", env).host == (
+        "https://other.azuredatabricks.net"
     )
-    for p in principals.values():
-        assert p.databricks is not None
-        lines.append(f"[{p.databricks.profile}]\nclient_id = id-{p.role.value}\n")
-    (tmp_path / "databrickscfg").write_text("".join(lines), encoding="utf-8")
-    resolved = resolve_application_ids(principals)
+    assert creds.client_id({"ROLE_ID": " 0000-app-id\n"}) == "0000-app-id"
+
+
+def test_databricks_sdk_config_reads_os_environ(
+    offline_sdk: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ROLE_ID", "0000-app-id")
+    monkeypatch.setenv("ROLE_SECRET", SECRET)
+    monkeypatch.setenv("DATABRICKS_HOST", "adb-1.azuredatabricks.net/")
+    config = DatabricksCredentials("ROLE_ID", "ROLE_SECRET").sdk_config()
+    assert config.host == HOST
+    assert config.client_id == "0000-app-id"
+
+
+def test_role_config_ignores_an_exported_admin_profile(
+    offline_sdk: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from databricks.sdk.core import Config
+
+    offline_sdk.write_text(
+        f"[admin]\nhost = https://admin.azuredatabricks.net\ntoken = {SECRET}-pat\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("DATABRICKS_CONFIG_PROFILE", "admin")
+    monkeypatch.setenv("DATABRICKS_TOKEN", f"{SECRET}-token")
+    env = {"ROLE_ID": "0000-app-id", "ROLE_SECRET": SECRET}
+    # The control: without auth_type, the exported profile breaks a role config.
+    with pytest.raises(ValueError, match="more than one authorization method"):
+        Config(host=HOST, client_id="0000-app-id", client_secret=SECRET)
+    config = DatabricksCredentials("ROLE_ID", "ROLE_SECRET").sdk_config(HOST, env)
+    assert config.auth_type == "oauth-m2m"
+    assert config.host == HOST
+    assert config.client_id == "0000-app-id"
+
+
+def test_missing_databricks_keys_are_named_without_values(offline_sdk: Path) -> None:
+    creds = DatabricksCredentials("ROLE_ID", "ROLE_SECRET")
+    with pytest.raises(ConfigError) as exc:
+        creds.sdk_config(env={"ROLE_SECRET": SECRET, "ROLE_ID": "  "})
+    message = str(exc.value)
+    assert "ROLE_ID, DATABRICKS_HOST" in message
+    assert "ROLE_SECRET" not in message
+    assert SECRET not in message
+    assert ".env.sample" in message
+    with pytest.raises(ConfigError, match="credentials not set: ROLE_ID"):
+        creds.client_id({})
+
+
+def test_fabric_credentials_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    creds = FabricCredentials("T", "C", "S")
+    monkeypatch.setenv("T", "tenant")
+    monkeypatch.setenv("C", "client")
+    monkeypatch.setenv("S", SECRET)
+    assert creds.values() == ("tenant", "client", SECRET)
+    assert creds.values({"T": "t", "C": "c", "S": "s"}) == ("t", "c", "s")
+    with pytest.raises(ConfigError, match="credentials not set: C, S") as exc:
+        creds.values({"T": "tenant"})
+    assert "fabric principals create" in str(exc.value)
+    assert SECRET not in str(exc.value)
+
+
+def test_require_credentials_names_every_missing_key(root: Path) -> None:
+    principals = load_principals(root / "eval/config/principals.yaml")
+    env = _role_env(principals)
+    require_credentials(principals.values(), env)
+    for key in (
+        "AZURE_TENANT_ID",
+        "PHARMA_DBX_FIELD_SALES_CLIENT_SECRET",
+        "PHARMA_FABRIC_SUPPLY_PLANNER_CLIENT_ID",
+    ):
+        del env[key]
+    with pytest.raises(ConfigError) as exc:
+        require_credentials(principals.values(), env)
+    message = str(exc.value)
+    assert message.startswith(
+        "credentials not set: PHARMA_DBX_FIELD_SALES_CLIENT_SECRET, "
+        "AZURE_TENANT_ID, PHARMA_FABRIC_SUPPLY_PLANNER_CLIENT_ID. "
+    )
+    assert "value-of-" not in message
+    with pytest.raises(ConfigError) as empty:
+        require_credentials(principals.values(), {})
+    keys = {k for p in principals.values() for k in p.credential_keys}
+    assert len(keys) == 17
+    assert all(key in str(empty.value) for key in keys)
+
+
+def test_resolve_application_ids(root: Path) -> None:
+    principals = load_principals(root / "eval/config/principals.yaml")
+    resolved = resolve_application_ids(principals, _role_env(principals))
     field_sales = resolved[Role.FIELD_SALES]
-    assert field_sales.application_id == f"id-{Role.FIELD_SALES.value}"
+    assert field_sales.application_id == "value-of-PHARMA_DBX_FIELD_SALES_CLIENT_ID"
     assert field_sales.identities == (field_sales.application_id, field_sales.name)
-
-
-def test_read_env_file_formats_and_errors_without_values(tmp_path: Path) -> None:
-    env = tmp_path / "fabric_principals.env"
-    env.write_text(
-        "# comment\n\nexport TENANT='t-1'\nCLIENT=\"c-1\"\nSECRET = plain\n",
-        encoding="utf-8",
-    )
-    assert read_env_file(env) == {"TENANT": "t-1", "CLIENT": "c-1", "SECRET": "plain"}
-    bad = tmp_path / "bad.env"
-    bad.write_text(f"TENANT=t\n{SECRET}\n", encoding="utf-8")
-    with pytest.raises(ConfigError, match=r"bad.env:2 is not a KEY=VALUE") as exc:
-        read_env_file(bad)
-    assert SECRET not in str(exc.value)
-    with pytest.raises(ConfigError, match="is missing"):
-        read_env_file(tmp_path / "absent.env")
-
-
-def test_fabric_credentials_values_and_missing_keys(tmp_path: Path) -> None:
-    env = tmp_path / "fabric.env"
-    env.write_text(f"T=tenant\nC=client\nS={SECRET}\n", encoding="utf-8")
-    assert FabricCredentials(env, "T", "C", "S").values() == (
-        "tenant",
-        "client",
-        SECRET,
-    )
-    with pytest.raises(ConfigError, match="does not set X") as exc:
-        FabricCredentials(env, "T", "C", "X").values()
-    assert SECRET not in str(exc.value)
 
 
 # ------------------------------------------------------------ endpoint
@@ -249,17 +363,21 @@ def test_neo_tool_without_a_graph(ctx: ToolContext) -> None:
     assert "no Neo4j graph" in str(out.error)
 
 
-def test_neo4j_settings_from_aura_env(tmp_path: Path) -> None:
-    (tmp_path / "aura.env").write_text(
-        f"NEO4J_URI=neo4j+s://x.databases.neo4j.io\nNEO4J_USERNAME=neo4j\n"
-        f"NEO4J_PASSWORD={SECRET}\n",
-        encoding="utf-8",
-    )
-    settings = arm_adapters.neo4j_settings(tmp_path, env={"NEO4J_URI": "bolt://old"})
+def test_neo4j_settings_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    env = {
+        "NEO4J_URI": "neo4j+s://x.databases.neo4j.io",
+        "NEO4J_USERNAME": "neo4j",
+        "NEO4J_PASSWORD": SECRET,
+    }
+    settings = arm_adapters.neo4j_settings(env)
     assert settings.uri == "neo4j+s://x.databases.neo4j.io"
     assert SECRET not in repr(settings)
-    with pytest.raises(ConfigError, match="NEO4J_PASSWORD"):
-        arm_adapters.neo4j_settings(tmp_path / "empty", env={})
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    assert arm_adapters.neo4j_settings() == settings
+    with pytest.raises(ConfigError, match="NEO4J_PASSWORD") as exc:
+        arm_adapters.neo4j_settings({"NEO4J_URI": "bolt://x", "NEO4J_USERNAME": "u"})
+    assert ".env.sample" in str(exc.value)
 
 
 # ------------------------------------------------------------ runner safety net

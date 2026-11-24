@@ -33,6 +33,7 @@ from pharma_semantic.shared.cli_common import (
     EXIT_FAILED,
     EXIT_OK,
     MANIFEST_NAME,
+    load_settings,
 )
 from pharma_semantic.shared.knowledge import (
     DEFAULT_KNOWLEDGE_DIR,
@@ -171,6 +172,7 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    load_settings("pharma-neo")
     args = _parser().parse_args(argv)
     try:
         return int(args.func(args))
