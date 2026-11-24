@@ -16,9 +16,10 @@ from typing import Any
 
 import duckdb
 
-from pharma_data.spec import DATABRICKS, DATABRICKS_CATALOG, SPECS
+from pharma_data.spec import DATABRICKS, SPECS
+from pharma_semantic.shared.manifest import DATABRICKS_PREFIX as DATABRICKS_CATALOG
+from pharma_semantic.shared.manifest import FEDERATED_CATALOG as FABRIC_CATALOG
 
-FABRIC_CATALOG = "supply_demo"
 DIALECT = "duckdb"
 
 Row = tuple[Any, ...]
@@ -42,11 +43,6 @@ def connect(data: Path) -> duckdb.DuckDBPyConnection:
             f"SELECT * FROM read_parquet({source})"
         )
     return con
-
-
-def load_manifest(data: Path) -> dict[str, Any]:
-    manifest: dict[str, Any] = json.loads((data / "manifest.json").read_text())
-    return manifest
 
 
 def load_knowledge(data: Path, name: str) -> list[dict[str, Any]]:

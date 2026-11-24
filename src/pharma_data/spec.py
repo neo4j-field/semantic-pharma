@@ -12,6 +12,11 @@ from dataclasses import dataclass
 
 import pyarrow as pa
 
+from pharma_load.sqltypes import arrow_type as _sql_arrow_type
+from pharma_load.sqltypes import parse_type
+from pharma_semantic.shared.manifest import DATABRICKS_PREFIX, FABRIC_NAMESPACE
+from pharma_semantic.shared.tool_contract import Platform
+
 AS_OF = dt.date(2026, 9, 30)
 FIRST_WEEK_END = dt.date(2025, 10, 3)
 LAST_WEEK_END = dt.date(2026, 9, 25)
@@ -27,10 +32,8 @@ LAST4_START = dt.date(2026, 9, 4)
 PRIOR4_START = dt.date(2026, 8, 7)
 CALL_CUTOFF = AS_OF - dt.timedelta(days=90)
 
-DATABRICKS = "databricks"
-FABRIC = "fabric"
-DATABRICKS_CATALOG = "pharma_demo"
-FABRIC_NAMESPACE = "SUPPLY_DEMO.dbo"
+DATABRICKS = Platform.DATABRICKS.value
+FABRIC = Platform.FABRIC.value
 
 
 @dataclass(frozen=True)
@@ -52,7 +55,7 @@ class TableSpec:
     @property
     def namespace(self) -> str:
         if self.platform == DATABRICKS:
-            return f"{DATABRICKS_CATALOG}.{self.schema}"
+            return f"{DATABRICKS_PREFIX}.{self.schema}"
         return FABRIC_NAMESPACE
 
     @property
@@ -73,21 +76,7 @@ class TableSpec:
 
 def arrow_type(sql_type: str) -> pa.DataType:
     """Map a Databricks SQL type name to its arrow type."""
-    simple = {
-        "STRING": pa.string(),
-        "INT": pa.int32(),
-        "BIGINT": pa.int64(),
-        "DOUBLE": pa.float64(),
-        "DATE": pa.date32(),
-        "TIMESTAMP": pa.timestamp("us"),
-        "BOOLEAN": pa.bool_(),
-    }
-    if sql_type in simple:
-        return simple[sql_type]
-    if sql_type.startswith("DECIMAL(") and sql_type.endswith(")"):
-        precision, scale = sql_type[len("DECIMAL(") : -1].split(",")
-        return pa.decimal128(int(precision), int(scale))
-    raise ValueError(f"unknown SQL type: {sql_type}")
+    return _sql_arrow_type(parse_type(sql_type))
 
 
 def _cols(*items: str) -> tuple[Column, ...]:

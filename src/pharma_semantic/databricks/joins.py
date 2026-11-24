@@ -59,7 +59,7 @@ class JoinEdge:
 
 
 _XREF = "SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF"
-_PRODUCT = "pharma_demo.core.product"
+PRODUCT = "pharma_demo.core.product"
 
 JOIN_PATH_EDGES: dict[str, tuple[JoinEdge, ...]] = {
     "Material to PackagedProduct (cross-platform)": (
@@ -71,7 +71,7 @@ JOIN_PATH_EDGES: dict[str, tuple[JoinEdge, ...]] = {
         ),
         JoinEdge(
             f"{_XREF}.NDC",
-            f"{_PRODUCT}.prod_ndc11",
+            f"{PRODUCT}.prod_ndc11",
             MANY_TO_ONE,
             "",
             left_expr="REPLACE({alias}.`ndc`, '-', '')",
