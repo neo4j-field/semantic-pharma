@@ -8,6 +8,7 @@ platform, latency, rows returned and every SQL statement executed.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any
 
@@ -31,14 +32,25 @@ ARM_N_TOOLS: tuple[str, ...] = (
 ARM_D_FIXED_TOOLS: tuple[str, ...] = ("genie_ask", "uc_describe")
 
 
+def utc_timestamp() -> str:
+    """The C3 timestamp format: ISO 8601 in UTC with milliseconds."""
+    return datetime.now(UTC).isoformat(timespec="milliseconds")
+
+
 @dataclass(frozen=True)
 class SqlStatement:
-    """One SQL statement a tool executed."""
+    """One SQL statement a tool executed.
+
+    ``principal`` and ``started_at`` let the auditor match the statement to
+    ``system.query.history``.
+    """
 
     platform: Platform
     sql: str
     rows_returned: int | None = None
     error: str | None = None
+    principal: str | None = None
+    started_at: str | None = None
 
 
 @dataclass
@@ -46,6 +58,7 @@ class ToolMeta:
     platform: Platform | None = None
     latency_s: float = 0.0
     rows_returned: int | None = None
+    truncated: bool = False
     sql: list[SqlStatement] = field(default_factory=list)
 
 

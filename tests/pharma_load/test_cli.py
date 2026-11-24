@@ -61,7 +61,7 @@ def test_cli_missing_env_names_the_variables(platforms, capsys) -> None:  # type
     clients = default_clients(env={})
     code = main(["fabric", "--manifest", str(platforms.manifest_path)], clients)
     assert code == 2
-    assert "FABRIC_WORKSPACE" in capsys.readouterr().err
+    assert "FABRIC_WORKSPACE_NAME" in capsys.readouterr().err
     code = main(
         ["fabric", "--manifest", str(platforms.manifest_path), "--method", "api"],
         clients,
@@ -87,8 +87,8 @@ def test_parser_defaults() -> None:
 def test_settings_from_env() -> None:
     env = {
         "DATABRICKS_WAREHOUSE_ID": "abc123",
-        "DATABRICKS_STAGING_VOLUME": "/Volumes/pharma_demo/staging/load/",
-        "FABRIC_WORKSPACE": "semantic-pharma",
+        "PHARMA_STAGING_VOLUME_PATH": "/Volumes/pharma_demo/staging/load/",
+        "FABRIC_WORKSPACE_NAME": "semantic-pharma",
         "FABRIC_WORKSPACE_ID": "ws",
         "FABRIC_LAKEHOUSE_ID": "lh",
         "FABRIC_SQL_ENDPOINT": "x.datawarehouse.fabric.microsoft.com",
@@ -106,6 +106,6 @@ def test_settings_from_env() -> None:
 
 def test_staging_volume_must_be_a_volume() -> None:
     with pytest.raises(ConfigError, match="/Volumes/<catalog>/<schema>/<volume>"):
-        DatabricksStagingSettings.from_env({"DATABRICKS_STAGING_VOLUME": "/tmp/load"})
+        DatabricksStagingSettings.from_env({"PHARMA_STAGING_VOLUME_PATH": "/tmp/load"})
     with pytest.raises(ConfigError, match="DATABRICKS_WAREHOUSE_ID"):
         DatabricksSqlSettings.from_env({"DATABRICKS_WAREHOUSE_ID": "  "})

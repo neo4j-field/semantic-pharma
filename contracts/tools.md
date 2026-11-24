@@ -14,8 +14,10 @@ Every tool returns `ToolResult.to_dict()`:
     "platform": "databricks | fabric | null",
     "latency_s": 0.42,
     "rows_returned": 12,
+    "truncated": false,
     "sql": [
-      {"platform": "fabric", "sql": "SELECT ...", "rows_returned": 12, "error": null}
+      {"platform": "fabric", "sql": "SELECT ...", "rows_returned": 12, "error": null,
+       "principal": "sp-supply-planner", "started_at": "2026-11-23T14:05:12.341+00:00"}
     ]
   }
 }
@@ -24,7 +26,10 @@ Every tool returns `ToolResult.to_dict()`:
 - **result:** The result holds the tool output. It is `null` when the call failed.
 - **error:** The key appears only when the call failed. A failed call still returns `meta`.
 - **meta.platform:** The field names the platform the tool queried. Tools that read only the knowledge layer set it to `null`.
+- **meta.truncated:** The flag is `true` when the tool cut a result at the row limit.
 - **meta.sql:** The list holds every statement the tool ran, in order, including failed ones. The auditor reads it. Genie statements are recorded too.
+- **meta.sql[].principal:** The field names the service principal the statement ran as.
+- **meta.sql[].started_at:** The field records when the statement started, in ISO 8601 UTC from `utc_timestamp()`. The principal and the start time let the auditor match the statement to `system.query.history`. For Genie, it is the time the question was sent.
 
 ## Limits
 
@@ -62,7 +67,7 @@ Result: one entry per table on that platform, in name order.
 ```
 
 - Databricks names are `<schema>.<table>`. Fabric names are `<TABLE>`.
-- `row_count` comes from `contracts/tables.json`.
+- `row_count` comes from `contracts/tables.json` on both platforms. This is a deliberate improvement on the original, where Fabric returned `null`.
 - `comment` is the frozen table comment. It is `null` when the original had none.
 
 ### describe_table
@@ -223,6 +228,4 @@ Arm D gets one tool per UC SQL function that mirrors an arm N tool. The candidat
 
 ## Open questions
 
-- The original Fabric `list_tables` returned a `null` row count. This contract serves the manifest row count on both platforms. Confirm that choice, or serve `null` for Fabric to match the original.
-- `run_sql` returns `truncated`, but `ToolMeta` has no field for it. The flag lives only in `result`.
 - POL-GOV-04 names `list_deprecated_tables` as its alternative. No arm has that tool. `get_context` reports table status instead.

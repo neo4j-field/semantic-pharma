@@ -24,6 +24,7 @@ from pharma_semantic.shared.tool_contract import (
     SqlStatement,
     ToolMeta,
     ToolResult,
+    utc_timestamp,
 )
 
 TERMINAL_OK = frozenset({"COMPLETED"})
@@ -220,6 +221,7 @@ class GenieAdapter:
 
     def ask(self, question: str, principal: Principal) -> ToolResult:
         client = self._client(principal)
+        started_at = utc_timestamp()
         state = self.wait(client, client.start_conversation(self.space_id, question))
         statements: list[SqlStatement] = []
         sample: GenieRows | None = None
@@ -233,7 +235,11 @@ class GenieAdapter:
             count = rows.row_count if rows.row_count is not None else len(rows.rows)
             statements.append(
                 SqlStatement(
-                    platform=Platform.DATABRICKS, sql=query.sql, rows_returned=count
+                    platform=Platform.DATABRICKS,
+                    sql=query.sql,
+                    rows_returned=count,
+                    principal=principal.name,
+                    started_at=started_at,
                 )
             )
             if sample is None:

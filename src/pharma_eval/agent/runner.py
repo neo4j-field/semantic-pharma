@@ -79,8 +79,8 @@ def executed_statements(run: AgentRun, principal: Principal) -> list[ExecutedSta
                 ExecutedStatement(
                     platform=Platform(stmt["platform"]),
                     sql=stmt["sql"],
-                    principal=principal.name,
-                    started_at=call.started_at,
+                    principal=stmt.get("principal") or principal.name,
+                    started_at=stmt.get("started_at") or call.started_at,
                     source=source,
                     rows_returned=stmt.get("rows_returned"),
                     error=stmt.get("error"),

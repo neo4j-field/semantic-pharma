@@ -22,6 +22,7 @@ from pharma_semantic.shared.tool_contract import (
     SqlStatement,
     ToolMeta,
     ToolResult,
+    utc_timestamp,
 )
 
 DATABRICKS_CATALOG = "pharma_demo"
@@ -167,6 +168,7 @@ class BaseTools:
         meta = ToolMeta(platform=platform)
         if self.describe_sample_rows > 0:
             sql = sample_sql(info, self.describe_sample_rows)
+            started_at = utc_timestamp()
             try:
                 sample = self._backend(platform).execute(
                     sql, ctx.principal, self.describe_sample_rows, TIMEOUT_S
@@ -175,7 +177,13 @@ class BaseTools:
                 result["sample_rows"] = []
                 result["sample_error"] = str(exc)
                 meta.sql.append(
-                    SqlStatement(platform=platform, sql=sql, error=str(exc))
+                    SqlStatement(
+                        platform=platform,
+                        sql=sql,
+                        error=str(exc),
+                        principal=ctx.principal.name,
+                        started_at=started_at,
+                    )
                 )
             else:
                 result["sample_rows"] = [
@@ -184,7 +192,11 @@ class BaseTools:
                 meta.rows_returned = len(sample.rows)
                 meta.sql.append(
                     SqlStatement(
-                        platform=platform, sql=sql, rows_returned=len(sample.rows)
+                        platform=platform,
+                        sql=sql,
+                        rows_returned=len(sample.rows),
+                        principal=ctx.principal.name,
+                        started_at=started_at,
                     )
                 )
         return ToolResult(result=result, meta=meta)
@@ -197,16 +209,32 @@ class BaseTools:
         except ReadOnlyViolationError as exc:
             raise ToolError(str(exc)) from exc
         meta = ToolMeta(platform=platform)
+        started_at = utc_timestamp()
         try:
             out = self._backend(platform).execute(
                 sql, ctx.principal, ROW_LIMIT, TIMEOUT_S
             )
         except SqlExecutionError as exc:
-            meta.sql.append(SqlStatement(platform=platform, sql=sql, error=str(exc)))
+            meta.sql.append(
+                SqlStatement(
+                    platform=platform,
+                    sql=sql,
+                    error=str(exc),
+                    principal=ctx.principal.name,
+                    started_at=started_at,
+                )
+            )
             return ToolResult(result=None, meta=meta, error=str(exc))
         meta.rows_returned = len(out.rows)
+        meta.truncated = out.truncated
         meta.sql.append(
-            SqlStatement(platform=platform, sql=sql, rows_returned=len(out.rows))
+            SqlStatement(
+                platform=platform,
+                sql=sql,
+                rows_returned=len(out.rows),
+                principal=ctx.principal.name,
+                started_at=started_at,
+            )
         )
         result = {
             "platform": platform.value,

@@ -41,10 +41,12 @@ class DatabricksStagingSettings:
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] = os.environ) -> DatabricksStagingSettings:
-        volume = _require(env, "DATABRICKS_STAGING_VOLUME")["DATABRICKS_STAGING_VOLUME"]
+        volume = _require(env, "PHARMA_STAGING_VOLUME_PATH")[
+            "PHARMA_STAGING_VOLUME_PATH"
+        ]
         if len(volume.strip("/").split("/")) != 4 or not volume.startswith("/Volumes/"):
             raise ConfigError(
-                "DATABRICKS_STAGING_VOLUME must look like "
+                "PHARMA_STAGING_VOLUME_PATH must look like "
                 "/Volumes/<catalog>/<schema>/<volume>"
             )
         return cls(staging_volume=volume.rstrip("/"))
@@ -56,7 +58,9 @@ class FabCliSettings:
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] = os.environ) -> FabCliSettings:
-        return cls(workspace=_require(env, "FABRIC_WORKSPACE")["FABRIC_WORKSPACE"])
+        return cls(
+            workspace=_require(env, "FABRIC_WORKSPACE_NAME")["FABRIC_WORKSPACE_NAME"]
+        )
 
 
 @dataclass(frozen=True)
@@ -85,8 +89,8 @@ class FabricSqlSettings:
 
 ENV_VARS: tuple[str, ...] = (
     "DATABRICKS_WAREHOUSE_ID",
-    "DATABRICKS_STAGING_VOLUME",
-    "FABRIC_WORKSPACE",
+    "PHARMA_STAGING_VOLUME_PATH",
+    "FABRIC_WORKSPACE_NAME",
     "FABRIC_WORKSPACE_ID",
     "FABRIC_LAKEHOUSE_ID",
     "FABRIC_SQL_ENDPOINT",

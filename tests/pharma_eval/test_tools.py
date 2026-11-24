@@ -86,7 +86,10 @@ def test_run_sql_enforces_read_only_and_row_limit(ctx: ToolContext) -> None:
     assert out.result["row_count"] == ROW_LIMIT
     assert out.result["truncated"] is True
     assert out.meta.rows_returned == ROW_LIMIT
+    assert out.meta.truncated is True
     assert out.meta.sql[0].sql == "SELECT n"
+    assert out.meta.sql[0].principal == ctx.principal.name
+    assert out.meta.sql[0].started_at is not None
     denied = registry.dispatch(
         "run_sql", {"platform": "databricks", "sql": "DROP TABLE x"}, ctx
     )
@@ -178,6 +181,7 @@ def test_genie_polls_with_backoff_and_returns_sql(ctx: ToolContext) -> None:
     assert clock.sleeps == [1, 2, 3, 3]
     assert out.result["sql"] == [client.sql]
     assert out.meta.sql[0].sql == client.sql
+    assert out.meta.sql[0].principal == ctx.principal.name
     assert out.result["rows"] == [["EAST", 10]]
 
 
