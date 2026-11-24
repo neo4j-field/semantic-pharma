@@ -31,7 +31,7 @@ RETURNS TABLE (
   `former_parent` STRING,
   `ended` DATE
 )
-COMMENT 'Mirrors the arm N tool trace_supply_exposure. Walks current BOM edges from a supplier\'s materials up to the finished goods, valid on 2026-09-30, up to 10 levels. Each row has a row_type: starting_material, finished_good, single_source_downstream, substitute_check or expired_edge.'
+COMMENT 'Walks current BOM edges from a supplier\'s materials up to the finished goods, valid on 2026-09-30, up to 10 levels. Each row has a row_type: starting_material, finished_good, single_source_downstream, substitute_check or expired_edge.'
 RETURN
 WITH RECURSIVE
   src AS (
@@ -271,7 +271,7 @@ RETURNS TABLE (
   `total_days_from_arrival_to_dc` BIGINT,
   `rule` STRING
 )
-COMMENT 'Mirrors the arm N tool get_lead_times. Returns one row per stage on the shortest current BOM path from the material to the finished good. Material overrides win over material type defaults. The rule is BR-LEAD-01.'
+COMMENT 'Returns one row per stage on the shortest current BOM path from the material to the finished good. Material overrides win over material type defaults. The rule is BR-LEAD-01.'
 RETURN
 WITH RECURSIVE
   start AS (
@@ -342,7 +342,7 @@ RETURNS TABLE (
   `key_value` STRING,
   `row_json` STRING
 )
-COMMENT 'Mirrors the arm N tool get_reference. Returns the rows of a reference set as JSON. The key matches without regard to case. Sets: supply_contracts, dc_service_regions, list_prices, lead_times, approved_substitutes, prior_decisions, market_definition, reject_codes, channels, territories, ndc_crosswalk.'
+COMMENT 'Returns the rows of a reference set as JSON. The key matches without regard to case. Sets: supply_contracts, dc_service_regions, list_prices, lead_times, approved_substitutes, prior_decisions, market_definition, reject_codes, channels, territories, ndc_crosswalk.'
 RETURN
 SELECT * FROM (
   SELECT r.set_name, r.key_value, r.row_json
@@ -408,7 +408,7 @@ RETURNS TABLE (
   `source_agreement` STRING,
   `alternative` STRING
 )
-COMMENT 'Mirrors the arm N tool check_policy. Checks tables against the data-use policies for a role and a stated purpose. Every row carries the decision: deny when a policy is violated, else unknown when a table is not a contract table, else allow. Findings are summary, table_checked, unknown_table, violation or masking. The check is advisory.'
+COMMENT 'Checks tables against the data-use policies for a role and a stated purpose. Every row carries the decision: deny when a policy is violated, else unknown when a table is not a contract table, else allow. Findings are summary, table_checked, unknown_table, violation or masking. The check is advisory.'
 RETURN
 WITH
   rl AS (

@@ -327,7 +327,7 @@ SELECT * FROM (
 )
 ORDER BY row_type, material, finished_good, brand, former_parent"""
     comment = (
-        "Mirrors the arm N tool trace_supply_exposure. Walks current BOM edges "
+        "Walks current BOM edges "
         f"from a supplier's materials up to the finished goods, valid on {ctx.as_of}, "
         f"up to {max_depth} levels. Each row has a row_type: starting_material, "
         "finished_good, single_source_downstream, substitute_check or expired_edge."
@@ -422,7 +422,7 @@ SELECT
 FROM staged
 ORDER BY step"""
     comment = (
-        "Mirrors the arm N tool get_lead_times. Returns one row per stage on the "
+        "Returns one row per stage on the "
         "shortest current BOM path from the material to the finished good. "
         "Material overrides win over material type defaults. "
         f"The rule is {LEAD_RULE}."
@@ -515,7 +515,7 @@ def _reference(ctx: BuildContext, edges: list[JoinEdge]) -> UcFunction:
         w.name for w in ctx.kb.warehouse_sets
     ]
     comment = (
-        "Mirrors the arm N tool get_reference. Returns the rows of a reference set "
+        "Returns the rows of a reference set "
         "as JSON. The key matches without regard to case. Sets: "
         + ", ".join(names)
         + "."
@@ -670,7 +670,7 @@ CROSS JOIN cats AS c
 CROSS JOIN checked AS ck
 ORDER BY f.finding, f.policy, f.table_name"""
     comment = (
-        "Mirrors the arm N tool check_policy. Checks tables against the data-use "
+        "Checks tables against the data-use "
         "policies for a role and a stated purpose. Every row carries the decision: "
         "deny when a policy is violated, else unknown when a table is not a "
         "contract table, else allow. Findings are summary, table_checked, "

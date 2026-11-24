@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from pharma_semantic.databricks.common import (
+    TOOLS_SCHEMA,
     CompileError,
     is_delta,
     uc_column,
@@ -90,7 +91,10 @@ JOIN_PATH_EDGES: dict[str, tuple[JoinEdge, ...]] = {
             "SUPPLY_DEMO.dbo.BOM.CHILD_MATERIAL_ID",
             MANY_TO_MANY,
             "",
-            note="One BOM level only. Use trace_supply_exposure for the full walk.",
+            note=(
+                "One BOM level only. Use the function "
+                f"{TOOLS_SCHEMA}.trace_supply_exposure for the full walk."
+            ),
         ),
         JoinEdge(
             "SUPPLY_DEMO.dbo.BOM.PARENT_MATERIAL_ID",
