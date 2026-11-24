@@ -24,10 +24,10 @@ from pharma_eval.agent.fakes import (
     FakeSqlBackend,
     dry_run_catalog,
 )
-from pharma_eval.agent.genie import GenieAdapter
+from pharma_eval.agent.genie import GenieAdapter, GenieMessageState
 from pharma_eval.agent.registry import ToolContext, ToolError, ToolRegistry, ToolSpec
 from pharma_eval.agent.sql_backends import QueryResult, SqlBackend
-from pharma_eval.records import Arm
+from pharma_eval.records import Arm, Role
 from pharma_semantic.shared.knowledge import load_knowledge
 from pharma_semantic.shared.tool_contract import (
     ARM_D_FIXED_TOOLS,
@@ -38,6 +38,8 @@ from pharma_semantic.shared.tool_contract import (
     Platform,
     ToolResult,
 )
+
+GENIE_INPUT = {"question": "q", "role": "FIELD_SALES"}
 
 
 def _backends(**kwargs: Any) -> dict[Platform, SqlBackend]:
@@ -182,7 +184,7 @@ def test_genie_polls_with_backoff_and_returns_sql(ctx: ToolContext) -> None:
         sleep=clock.sleep,
         clock=clock,
     )
-    out = adapter.handler({"question": "TRx by region?"}, ctx)
+    out = adapter.handler({"question": "TRx by region?", "role": "FIELD_SALES"}, ctx)
     assert out.error is None
     assert clock.sleeps == [1, 2, 3, 3]
     assert out.result["sql"] == [client.sql]
@@ -201,7 +203,7 @@ def test_genie_timeout_and_failure_become_tool_errors(ctx: ToolContext) -> None:
         clock=clock,
     )
     with pytest.raises(ToolError, match="did not finish"):
-        slow.handler({"question": "q"}, ctx)
+        slow.handler(GENIE_INPUT, ctx)
     failed = GenieAdapter(
         "space",
         lambda p: FakeGenieClient(final_status="FAILED"),
@@ -209,7 +211,64 @@ def test_genie_timeout_and_failure_become_tool_errors(ctx: ToolContext) -> None:
         clock=clock,
     )
     with pytest.raises(ToolError, match="failed"):
-        failed.handler({"question": "q"}, ctx)
+        failed.handler(GENIE_INPUT, ctx)
+
+
+class RecordingGenieClient(FakeGenieClient):
+    """A fake Genie client that keeps each message it was sent."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.sent: list[str] = []
+
+    def start_conversation(self, space_id: str, content: str) -> GenieMessageState:
+        self.sent.append(content)
+        return super().start_conversation(space_id, content)
+
+
+def _recording_adapter() -> tuple[GenieAdapter, RecordingGenieClient]:
+    client = RecordingGenieClient()
+    return GenieAdapter("space", lambda p: client, sleep=lambda s: None), client
+
+
+def test_genie_ask_puts_the_requester_role_before_the_question(
+    ctx: ToolContext,
+) -> None:
+    adapter, client = _recording_adapter()
+    out = adapter.handler(
+        {"question": "Which territories grew TRx?", "role": "comp_analyst"}, ctx
+    )
+    assert out.error is None
+    assert client.sent == [
+        "Requester role: COMP_ANALYST\n\nWhich territories grew TRx?"
+    ]
+    # The role names the policies for Genie. The principal still runs the query.
+    assert out.meta.sql[0].principal == ctx.principal.name
+
+
+def test_genie_ask_rejects_an_unknown_role(ctx: ToolContext) -> None:
+    adapter, client = _recording_adapter()
+    known = ", ".join(r.value for r in Role)
+    with pytest.raises(ToolError) as raised:
+        adapter.handler({"question": "q", "role": "CEO"}, ctx)
+    assert str(raised.value) == f"unknown role CEO; known roles: {known}"
+    assert client.sent == []
+
+
+def test_genie_ask_requires_a_role(root: Path, ctx: ToolContext) -> None:
+    arms = load_arms_config(root / "eval/config/arms.yaml")
+    adapter, client = _recording_adapter()
+    registry = build_registry(
+        arms[Arm.DATABRICKS], ArmDeps(base=_base(), genie_handler=adapter.handler)
+    )
+    schema = registry.specs["genie_ask"].input_schema
+    assert schema["required"] == ["question", "role"]
+    out = registry.dispatch("genie_ask", {"question": "q"}, ctx)
+    assert out.error == "invalid input: 'role' is a required property"
+    bad = registry.dispatch("genie_ask", {"question": "q", "role": "CEO"}, ctx)
+    assert bad.error is not None
+    assert bad.error.startswith("unknown role CEO; known roles: ")
+    assert client.sent == []
 
 
 def test_reference_sets_match_the_knowledge_layer() -> None:

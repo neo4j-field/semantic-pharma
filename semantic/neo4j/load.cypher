@@ -2,6 +2,8 @@
 // Rendered from src/pharma_semantic/neo4j/model.py by `pharma-neo render`.
 // Do not edit by hand. A test checks this file against the model.
 // Each statement takes $rows. Nodes MERGE on their constrained key only.
+// Concept and DataProduct MERGE on their stable id and SET their name, so a
+// rename updates the node in place and keeps its relationships.
 // Relationships MERGE between endpoints that are already bound.
 // Each prune statement takes $keys, the plan's keys for its label, and deletes
 // the nodes of that label the plan does not hold, with their relationships.
@@ -63,7 +65,7 @@ SET n += row.props
 // name: node_Concept
 CYPHER 25
 UNWIND $rows AS row
-MERGE (n:Concept {name: row.key})
+MERGE (n:Concept {id: row.key})
 SET n += row.props
 
 // name: node_SemanticModel
@@ -105,7 +107,7 @@ SET n += row.props
 // name: node_DataProduct
 CYPHER 25
 UNWIND $rows AS row
-MERGE (n:DataProduct {name: row.key})
+MERGE (n:DataProduct {id: row.key})
 SET n += row.props
 
 // name: node_Report
@@ -291,7 +293,7 @@ SET r += row.props
 // name: rel_ALIGNED_WITH_Concept_StandardTerm
 CYPHER 25
 UNWIND $rows AS row
-MATCH (a:Concept {name: row.start})
+MATCH (a:Concept {id: row.start})
 MATCH (b:StandardTerm {id: row.end})
 MERGE (a)-[r:ALIGNED_WITH]->(b)
 SET r += row.props
@@ -299,7 +301,7 @@ SET r += row.props
 // name: rel_MAPPED_TO_Concept_Table
 CYPHER 25
 UNWIND $rows AS row
-MATCH (a:Concept {name: row.start})
+MATCH (a:Concept {id: row.start})
 MATCH (b:Table {fqName: row.end})
 MERGE (a)-[r:MAPPED_TO]->(b)
 SET r += row.props
@@ -307,7 +309,7 @@ SET r += row.props
 // name: rel_MAPPED_TO_Concept_Column
 CYPHER 25
 UNWIND $rows AS row
-MATCH (a:Concept {name: row.start})
+MATCH (a:Concept {id: row.start})
 MATCH (b:Column {fqName: row.end})
 MERGE (a)-[r:MAPPED_TO]->(b)
 SET r += row.props
@@ -356,7 +358,7 @@ SET r += row.props
 CYPHER 25
 UNWIND $rows AS row
 MATCH (a:Metric {name: row.start})
-MATCH (b:Concept {name: row.end})
+MATCH (b:Concept {id: row.end})
 MERGE (a)-[r:MEASURES]->(b)
 SET r += row.props
 
@@ -388,7 +390,7 @@ SET r += row.props
 CYPHER 25
 UNWIND $rows AS row
 MATCH (a:JoinPath {name: row.start})
-MATCH (b:Concept {name: row.end})
+MATCH (b:Concept {id: row.end})
 MERGE (a)-[r:FROM_CONCEPT]->(b)
 SET r += row.props
 
@@ -396,7 +398,7 @@ SET r += row.props
 CYPHER 25
 UNWIND $rows AS row
 MATCH (a:JoinPath {name: row.start})
-MATCH (b:Concept {name: row.end})
+MATCH (b:Concept {id: row.end})
 MERGE (a)-[r:TO_CONCEPT]->(b)
 SET r += row.props
 
@@ -420,7 +422,7 @@ SET r += row.props
 CYPHER 25
 UNWIND $rows AS row
 MATCH (a:BusinessRule {id: row.start})
-MATCH (b:Concept {name: row.end})
+MATCH (b:Concept {id: row.end})
 MERGE (a)-[r:APPLIES_TO]->(b)
 SET r += row.props
 
@@ -468,14 +470,14 @@ SET r += row.props
 CYPHER 25
 UNWIND $rows AS row
 MATCH (a:Team {name: row.start})
-MATCH (b:DataProduct {name: row.end})
+MATCH (b:DataProduct {id: row.end})
 MERGE (a)-[r:OWNS]->(b)
 SET r += row.props
 
 // name: rel_INCLUDES_DataProduct_Table
 CYPHER 25
 UNWIND $rows AS row
-MATCH (a:DataProduct {name: row.start})
+MATCH (a:DataProduct {id: row.start})
 MATCH (b:Table {fqName: row.end})
 MERGE (a)-[r:INCLUDES]->(b)
 SET r += row.props
@@ -483,8 +485,8 @@ SET r += row.props
 // name: rel_REALIZES_DataProduct_Concept
 CYPHER 25
 UNWIND $rows AS row
-MATCH (a:DataProduct {name: row.start})
-MATCH (b:Concept {name: row.end})
+MATCH (a:DataProduct {id: row.start})
+MATCH (b:Concept {id: row.end})
 MERGE (a)-[r:REALIZES]->(b)
 SET r += row.props
 
@@ -588,7 +590,7 @@ SET r += row.props
 CYPHER 25
 UNWIND $rows AS row
 MATCH (a:DecisionTrace {id: row.start})
-MATCH (b:Concept {name: row.end})
+MATCH (b:Concept {id: row.end})
 MERGE (a)-[r:USED]->(b)
 SET r += row.props
 
@@ -596,7 +598,7 @@ SET r += row.props
 CYPHER 25
 UNWIND $rows AS row
 MATCH (a:DecisionTrace {id: row.start})
-MATCH (b:DataProduct {name: row.end})
+MATCH (b:DataProduct {id: row.end})
 MERGE (a)-[r:USED]->(b)
 SET r += row.props
 
@@ -708,8 +710,8 @@ SET r += row.props
 // Concept-to-concept relationship types come from domain.yaml.
 CYPHER 25
 UNWIND $rows AS row
-MATCH (a:Concept {name: row.start})
-MATCH (b:Concept {name: row.end})
+MATCH (a:Concept {id: row.start})
+MATCH (b:Concept {id: row.end})
 MERGE (a)-[:$(row.type)]->(b)
 
 // name: prune_Layer
@@ -769,7 +771,7 @@ DETACH DELETE n
 // name: prune_Concept
 CYPHER 25
 MATCH (n:Concept)
-WHERE n.name IS NULL OR NOT n.name IN $keys
+WHERE n.id IS NULL OR NOT n.id IN $keys
 DETACH DELETE n
 
 // name: prune_SemanticModel
@@ -811,7 +813,7 @@ DETACH DELETE n
 // name: prune_DataProduct
 CYPHER 25
 MATCH (n:DataProduct)
-WHERE n.name IS NULL OR NOT n.name IN $keys
+WHERE n.id IS NULL OR NOT n.id IN $keys
 DETACH DELETE n
 
 // name: prune_Report

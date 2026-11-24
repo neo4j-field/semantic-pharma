@@ -1,19 +1,20 @@
 # Databricks layer compile report
 
 As of 2026-09-30. Manifest hash `f16d05ec6b29248d2c61adb1e9263f78e4f7bace1b955014a2d17872cfe4064d`.
-Layer snapshot `sha256:dbb07f1cce3c3829638fb0f7f2859bf0059e0fcd9f0f98d993d450abc48e08c3`.
+Layer snapshot `sha256:ecbe6e5fde373c35da2826c8a0a9315d6c9666b1484c6baab22641f875720d3a`.
 
 ## Counts
 
 - certification_tags: 52
-- comment_statements: 113
+- comment_statements: 86
 - constraint_statements: 34
 - domains: 7
 - functions: 4
 - metric_views: 11
 - pages: 28
-- plan_steps: 369
-- reference_statements: 22
+- plan_steps: 362
+- policy_tags: 17
+- reference_statements: 24
 - tag_policies: 7
 
 ## Genie limits
@@ -22,8 +23,8 @@ Layer snapshot `sha256:dbb07f1cce3c3829638fb0f7f2859bf0059e0fcd9f0f98d993d450abc
 | --- | --- | --- |
 | data_sources | 40 | 50 |
 | instructions | 14 | 100 |
-| knowledge_snippets | 100 | 200 |
-| text_instruction_chars | 7949 | 25000 |
+| knowledge_snippets | 158 | 200 |
+| text_instruction_chars | 13641 | 25000 |
 
 ### Trims
 
@@ -74,4 +75,4 @@ Layer snapshot `sha256:dbb07f1cce3c3829638fb0f7f2859bf0059e0fcd9f0f98d993d450abc
 
 - Metric view display names, synonyms, formats and SQL sources.
 - Genie example SQL for the dev questions, snippets and benchmarks.
-- Genie column configs chosen by column name pattern.
+- Genie format assistance and entity matching, chosen by column name pattern.

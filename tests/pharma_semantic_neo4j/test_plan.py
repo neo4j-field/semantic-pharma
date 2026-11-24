@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
+import re
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -19,7 +21,10 @@ from pharma_semantic.neo4j.model import LoadPlan, PlanError
 from pharma_semantic.neo4j.reference import ReferenceDataError
 from pharma_semantic.neo4j.sources import MemorySource, ParquetSource, SourceError
 from pharma_semantic.neo4j.supply import SUPPLY_TABLES, compile_supply
+from pharma_semantic.shared.knowledge import load_knowledge
 from pharma_semantic.shared.manifest import Catalog, Manifest
+
+from .conftest import make_inputs, rename_concept
 
 SUPPLY_LABELS = {
     "Material",
@@ -39,14 +44,14 @@ def test_every_knowledge_element_has_a_node(
     inputs: BuildInputs, plan: LoadPlan
 ) -> None:
     kb = inputs.kb
-    assert keys(plan, "Concept") == {c.name for c in kb.concepts}
+    assert keys(plan, "Concept") == {c.id for c in kb.concepts}
     assert keys(plan, "Metric") == set(kb.metrics())
     assert keys(plan, "SemanticModel") == {m.name for m in kb.semantic_models}
     assert keys(plan, "JoinPath") == {j.name for j in kb.join_paths}
     assert keys(plan, "BusinessRule") == {r.id for r in kb.business_rules}
     assert keys(plan, "Policy") == {p.id for p in kb.policies}
     assert keys(plan, "Standard") == {s.key for s in kb.standards}
-    assert keys(plan, "DataProduct") == {d.name for d in kb.data_products}
+    assert keys(plan, "DataProduct") == {d.id for d in kb.data_products}
     assert keys(plan, "Report") == {r.name for r in kb.reports}
     assert keys(plan, "Team") == {t.name for t in kb.teams}
     assert keys(plan, "Role") == {r.name for r in kb.roles}
@@ -59,27 +64,76 @@ def test_every_knowledge_element_has_a_node(
     )
 
 
-def test_concepts_and_data_products_carry_their_unique_ids(
+def test_concepts_and_data_products_are_keyed_by_id_and_carry_their_names(
     inputs: BuildInputs, plan: LoadPlan
 ) -> None:
-    # schema.cypher makes id unique on both labels, so every node needs its id.
+    # schema.cypher makes name unique on both labels, so every node needs its name.
     for label, items in (
         ("Concept", inputs.kb.concepts),
         ("DataProduct", inputs.kb.data_products),
     ):
-        ids = {k: row["props"]["id"] for k, row in plan.nodes[label].items()}
-        assert ids == {item.name: item.id for item in items}, label
-        assert len(set(ids.values())) == len(ids), label
+        names = {k: row["props"]["name"] for k, row in plan.nodes[label].items()}
+        assert names == {item.id: item.name for item in items}, label
+        assert len(set(names.values())) == len(names), label
 
 
-def test_schema_makes_concept_and_data_product_ids_unique() -> None:
+def test_schema_keys_concepts_and_data_products_by_id() -> None:
     schema = cypher.load_file(cypher.SCHEMA_FILE)
-    for label, name in (
-        ("Concept", "constraint_concept_id_unique"),
-        ("DataProduct", "constraint_data_product_id_unique"),
+    for label, name, prop in (
+        ("Concept", "constraint_concept_id_key", "id"),
+        ("DataProduct", "constraint_data_product_id_key", "id"),
+        ("Concept", "constraint_concept_name_unique", "name"),
+        ("DataProduct", "constraint_data_product_name_unique", "name"),
     ):
-        assert schema[name].strip().endswith("REQUIRE n.id IS UNIQUE"), name
+        assert schema[name].strip().endswith(f"REQUIRE n.{prop} IS UNIQUE"), name
         assert f"FOR (n:{label})" in schema[name], name
+
+
+@pytest.mark.parametrize("label", ["Concept", "DataProduct"])
+def test_load_merges_matches_and_prunes_by_id(label: str) -> None:
+    statements = cypher.load_file(cypher.LOAD_FILE)
+    assert f"MERGE (n:{label} {{id: row.key}})" in statements[f"node_{label}"]
+    assert "NOT n.id IN $keys" in statements[f"prune_{label}"]
+    bound = re.compile(rf":{label} \{{(\w+):")
+    matched = [
+        (name, prop)
+        for name, text in statements.items()
+        for prop in bound.findall(text)
+    ]
+    assert matched
+    assert {prop for _, prop in matched} == {"id"}, matched
+
+
+def test_a_renamed_concept_keeps_its_key_and_links(
+    tmp_path: Path, plan: LoadPlan
+) -> None:
+    root = tmp_path / "renamed"
+    renamed = build_plan(rename_concept(root, "PurchaseOrder", "SupplyOrder"))
+    row = renamed.nodes["Concept"]["purchase-order"]
+    assert row["props"]["name"] == "SupplyOrder"
+    assert set(renamed.nodes["Concept"]) == set(plan.nodes["Concept"])
+    assert renamed.rels == plan.rels
+    assert renamed.concept_rels == plan.concept_rels
+
+
+@pytest.mark.parametrize(
+    ("file", "old", "new"),
+    [
+        ("domain.yaml", "name: ClaimRejection", "name: Claim"),
+        ("data_products.yaml", "name: Supply Network", "name: Field Force"),
+    ],
+)
+def test_a_shared_name_fails_the_plan(
+    tmp_path: Path, file: str, old: str, new: str
+) -> None:
+    inputs = make_inputs(tmp_path)
+    path = tmp_path / "knowledge" / file
+    text = path.read_text(encoding="utf-8")
+    assert text.count(old) == 1
+    path.write_text(text.replace(old, new), encoding="utf-8")
+    kb = load_knowledge(tmp_path / "knowledge")
+    with pytest.raises(PlanError, match="is used by ids"):
+        build_plan(dataclasses.replace(inputs, kb=kb))
 
 
 def test_policy_nodes_carry_only_the_arm_facing_text(
@@ -129,8 +183,9 @@ def test_reference_rows_and_decision_trace(plan: LoadPlan) -> None:
         if name.startswith("USED:")
     }
     assert "SUPPLY_DEMO.dbo.SUPPLIER" in used["Table"]
-    assert used["Concept"] == ["Supplier"]
-    assert used["DataProduct"] == ["Supply Network"]
+    # The decision names them; the plan links them by id.
+    assert used["Concept"] == ["supplier"]
+    assert used["DataProduct"] == ["supply-network"]
     assert plan.has_node("LeadTime", "material:RM-221")
     assert plan.has_node("LeadTime", "type:FILL")
 

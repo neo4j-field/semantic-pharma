@@ -199,6 +199,154 @@ def test_unknown_dev_example_is_an_error(ctx: BuildContext) -> None:
         genie.build_space(ctx, [], [], [], [], [{"id": "DEV01", "question": "q"}])
 
 
+V1_FIELDS = frozenset({"get_example_values", "build_value_dictionary"})
+"""Column config fields that a version 2 export rejects."""
+
+TEXT_LISTS = frozenset(
+    {
+        "comment",
+        "content",
+        "description",
+        "instruction",
+        "question",
+        "sql",
+        "synonyms",
+        "usage_guidance",
+    }
+)
+"""Fields that hold a list of strings."""
+
+_COLUMN_CONFIG = {
+    "column_name": str,
+    "description": list,
+    "synonyms": list,
+    "enable_format_assistance": bool,
+    "enable_entity_matching": bool,
+    "exclude": bool,
+}
+_DATA_SOURCE = {"identifier": str, "description": list, "column_configs": list}
+_SNIPPET = {
+    "id": str,
+    "alias": str,
+    "sql": list,
+    "display_name": str,
+    "synonyms": list,
+    "instruction": list,
+}
+V2_FIELDS: dict[str, dict[str, type]] = {
+    "": {
+        "version": int,
+        "config": dict,
+        "data_sources": dict,
+        "instructions": dict,
+        "benchmarks": dict,
+    },
+    "config": {"sample_questions": list},
+    "config.sample_questions[]": {"id": str, "question": list},
+    "data_sources": {"tables": list, "metric_views": list},
+    "data_sources.tables[]": _DATA_SOURCE,
+    "data_sources.metric_views[]": _DATA_SOURCE,
+    "data_sources.tables[].column_configs[]": _COLUMN_CONFIG,
+    "data_sources.metric_views[].column_configs[]": _COLUMN_CONFIG,
+    "instructions": {
+        "text_instructions": list,
+        "example_question_sqls": list,
+        "sql_functions": list,
+        "join_specs": list,
+        "sql_snippets": dict,
+    },
+    "instructions.text_instructions[]": {"id": str, "content": list},
+    "instructions.example_question_sqls[]": {
+        "id": str,
+        "question": list,
+        "sql": list,
+        "usage_guidance": list,
+    },
+    "instructions.sql_functions[]": {"id": str, "identifier": str},
+    "instructions.join_specs[]": {
+        "id": str,
+        "left": dict,
+        "right": dict,
+        "sql": list,
+        "comment": list,
+        "instruction": list,
+    },
+    "instructions.join_specs[].left": {"identifier": str, "alias": str},
+    "instructions.join_specs[].right": {"identifier": str, "alias": str},
+    "instructions.sql_snippets": {
+        "filters": list,
+        "expressions": list,
+        "measures": list,
+    },
+    "instructions.sql_snippets.filters[]": _SNIPPET,
+    "instructions.sql_snippets.expressions[]": _SNIPPET,
+    "instructions.sql_snippets.measures[]": _SNIPPET,
+    "benchmarks": {"questions": list},
+    "benchmarks.questions[]": {"id": str, "question": list, "answer": list},
+    "benchmarks.questions[].answer[]": {"format": str, "content": list},
+}
+"""Every object in a version 2 serialized_space, its fields and their JSON types.
+
+From "Understanding the serialized_space field" and "Validation rules for
+serialized_space" at https://docs.databricks.com/aws/en/genie-agents/conversation-api.
+"""
+
+
+def _objects(node: Any, path: str = "") -> list[tuple[str, dict[str, Any]]]:
+    """Every JSON object in ``node`` with its path, lists marked with ``[]``."""
+    out: list[tuple[str, dict[str, Any]]] = []
+    if isinstance(node, dict):
+        out.append((path, node))
+        for key, value in node.items():
+            out += _objects(value, f"{path}.{key}" if path else key)
+    elif isinstance(node, list):
+        for value in node:
+            out += _objects(value, f"{path}[]")
+    return out
+
+
+def test_space_uses_no_version_1_field(space: dict[str, Any]) -> None:
+    assert space["version"] == genie.SPACE_VERSION == 2
+    used = {key for _, obj in _objects(space) for key in obj}
+    assert not used & V1_FIELDS
+    configs = [c for t in space["data_sources"]["tables"] for c in t["column_configs"]]
+    flagged = [c for c in configs if "enable_format_assistance" in c]
+    assert flagged
+    for config in configs:
+        assert "description" in config or config in flagged
+    for config in flagged:
+        assert config["enable_format_assistance"] is True
+        assert config["enable_entity_matching"] is True
+
+
+def test_space_fields_follow_the_version_2_format(space: dict[str, Any]) -> None:
+    for path, obj in _objects(space):
+        assert path in V2_FIELDS, path
+        allowed = V2_FIELDS[path]
+        for key, value in obj.items():
+            assert key in allowed, f"{path}.{key}"
+            assert isinstance(value, allowed[key]), f"{path}.{key}"
+            if key in TEXT_LISTS:
+                assert all(isinstance(v, str) for v in value), f"{path}.{key}"
+
+
+def test_space_ids_are_32_lowercase_hex(space: dict[str, Any]) -> None:
+    for path, obj in _objects(space):
+        if "id" in obj:
+            assert re.fullmatch(r"[0-9a-f]{32}", obj["id"]), path
+
+
+def test_column_configs_are_sorted_and_unique(space: dict[str, Any]) -> None:
+    seen: set[tuple[str, str]] = set()
+    for kind in ("tables", "metric_views"):
+        for source in space["data_sources"][kind]:
+            names = [c["column_name"] for c in source["column_configs"]]
+            assert names == sorted(names), source["identifier"]
+            for name in names:
+                assert (source["identifier"], name) not in seen
+                seen.add((source["identifier"], name))
+
+
 def test_generated_text_has_no_em_dash(compiled: Path) -> None:
     for path in compiled.rglob("*"):
         if path.is_file():

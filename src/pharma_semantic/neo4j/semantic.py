@@ -4,14 +4,51 @@ Every element of the knowledge source becomes a node: teams and roles, standards
 and their terms, concepts, semantic models with their joins and metrics, join
 paths, business rules, policies, data products and reports. Links to tables and
 columns use the fully qualified C1 names, so they attach to the nodes the catalog
-harvest creates. Concepts and data products also carry their shared ``id``, the
-same id that names arm D's pages and domains.
+harvest creates. Concepts and data products are keyed by their shared ``id``, the
+same id that names arm D's pages and domains. The knowledge refers to them by
+name, so every link to one turns the name into its id first.
 """
 
 from __future__ import annotations
 
-from pharma_semantic.neo4j.model import LoadPlan
-from pharma_semantic.shared.knowledge import KnowledgeBase
+from collections.abc import Iterable, Mapping
+
+from pharma_semantic.neo4j.model import LoadPlan, PlanError
+from pharma_semantic.shared.knowledge import Concept, DataProduct, KnowledgeBase
+
+
+def ids_by_name(kind: str, entries: Iterable[Concept | DataProduct]) -> dict[str, str]:
+    """Each entry's id, keyed by its name.
+
+    Raises ``PlanError`` when two entries share a name, because a link that names
+    one of them could not tell which node it means.
+    """
+    out: dict[str, str] = {}
+    for entry in entries:
+        if entry.name in out:
+            raise PlanError(
+                f"{kind} name {entry.name!r} is used by ids {out[entry.name]!r} "
+                f"and {entry.id!r}"
+            )
+        out[entry.name] = entry.id
+    return out
+
+
+def concept_ids(kb: KnowledgeBase) -> dict[str, str]:
+    return ids_by_name("concept", kb.concepts)
+
+
+def product_ids(kb: KnowledgeBase) -> dict[str, str]:
+    return ids_by_name("data product", kb.data_products)
+
+
+def node_key(ids: Mapping[str, str], name: str) -> str:
+    """The id that ``name`` stands for.
+
+    An unknown name is returned as it is, so the plan reports the link to it as
+    dangling instead of dropping it silently.
+    """
+    return ids.get(name, name)
 
 
 def term_id(standard: str, term: str) -> str:
@@ -48,12 +85,13 @@ def _org(plan: LoadPlan, kb: KnowledgeBase) -> None:
 def _domain(plan: LoadPlan, kb: KnowledgeBase) -> None:
     for std in kb.standards:
         plan.node("Standard", std.key, {"name": std.name, "uri": std.uri})
+    concepts = concept_ids(kb)
     for concept in kb.concepts:
         plan.node(
             "Concept",
-            concept.name,
+            concept.id,
             {
-                "id": concept.id,
+                "name": concept.name,
                 "area": concept.area,
                 "definition": concept.definition,
                 "synonyms": list(concept.synonyms),
@@ -64,19 +102,21 @@ def _domain(plan: LoadPlan, kb: KnowledgeBase) -> None:
             tid = term_id(standard, term)
             plan.node("StandardTerm", tid, {"term": term, "standard": standard})
             plan.rel("IN_STANDARD", "StandardTerm", tid, "Standard", standard)
-            plan.rel("ALIGNED_WITH", "Concept", concept.name, "StandardTerm", tid)
+            plan.rel("ALIGNED_WITH", "Concept", concept.id, "StandardTerm", tid)
         for mapping in concept.maps_to:
-            plan.rel("MAPPED_TO", "Concept", concept.name, "Table", mapping.table)
+            plan.rel("MAPPED_TO", "Concept", concept.id, "Table", mapping.table)
             for column in mapping.columns:
                 plan.rel(
                     "MAPPED_TO",
                     "Concept",
-                    concept.name,
+                    concept.id,
                     "Column",
                     f"{mapping.table}.{column}",
                 )
     for rel in kb.concept_relationships:
-        plan.concept_rel(rel.source, rel.type, rel.target)
+        plan.concept_rel(
+            node_key(concepts, rel.source), rel.type, node_key(concepts, rel.target)
+        )
 
 
 def _models(plan: LoadPlan, kb: KnowledgeBase) -> None:
@@ -135,8 +175,15 @@ def _models(plan: LoadPlan, kb: KnowledgeBase) -> None:
                 },
             )
             plan.rel("HAS_METRIC", "SemanticModel", model.name, "Metric", metric.name)
+    concepts = concept_ids(kb)
     for link in kb.metric_links:
-        plan.rel("MEASURES", "Metric", link.name, "Concept", link.measures)
+        plan.rel(
+            "MEASURES",
+            "Metric",
+            link.name,
+            "Concept",
+            node_key(concepts, link.measures),
+        )
         plan.rel("RATIFIED_BY", "Metric", link.name, "Team", link.ratified_by)
         for column in link.computed_from:
             plan.rel("COMPUTED_FROM", "Metric", link.name, "Column", column)
@@ -145,6 +192,7 @@ def _models(plan: LoadPlan, kb: KnowledgeBase) -> None:
 
 
 def _join_paths(plan: LoadPlan, kb: KnowledgeBase) -> None:
+    concepts = concept_ids(kb)
     for path in kb.join_paths:
         plan.node(
             "JoinPath",
@@ -157,8 +205,20 @@ def _join_paths(plan: LoadPlan, kb: KnowledgeBase) -> None:
                 "steps": list(path.steps),
             },
         )
-        plan.rel("FROM_CONCEPT", "JoinPath", path.name, "Concept", path.from_concept)
-        plan.rel("TO_CONCEPT", "JoinPath", path.name, "Concept", path.to_concept)
+        plan.rel(
+            "FROM_CONCEPT",
+            "JoinPath",
+            path.name,
+            "Concept",
+            node_key(concepts, path.from_concept),
+        )
+        plan.rel(
+            "TO_CONCEPT",
+            "JoinPath",
+            path.name,
+            "Concept",
+            node_key(concepts, path.to_concept),
+        )
         for ordinal, column in enumerate(path.steps, start=1):
             plan.rel(
                 "USES_COLUMN",
@@ -172,6 +232,7 @@ def _join_paths(plan: LoadPlan, kb: KnowledgeBase) -> None:
 
 
 def _governance(plan: LoadPlan, kb: KnowledgeBase) -> None:
+    concepts = concept_ids(kb)
     for rule in kb.business_rules:
         plan.node(
             "BusinessRule",
@@ -180,7 +241,13 @@ def _governance(plan: LoadPlan, kb: KnowledgeBase) -> None:
         )
         plan.rel("OWNS_RULE", "Team", rule.owner, "BusinessRule", rule.id)
         for concept in rule.concepts:
-            plan.rel("APPLIES_TO", "BusinessRule", rule.id, "Concept", concept)
+            plan.rel(
+                "APPLIES_TO",
+                "BusinessRule",
+                rule.id,
+                "Concept",
+                node_key(concepts, concept),
+            )
     for policy in kb.policies:
         plan.node(
             "Policy",
@@ -215,22 +282,31 @@ def _governance(plan: LoadPlan, kb: KnowledgeBase) -> None:
 
 
 def _products(plan: LoadPlan, kb: KnowledgeBase) -> None:
+    concepts = concept_ids(kb)
+    # Names are unique in the graph too, so fail on a shared name before loading.
+    product_ids(kb)
     for product in kb.data_products:
         plan.node(
             "DataProduct",
-            product.name,
+            product.id,
             {
-                "id": product.id,
+                "name": product.name,
                 "owner": product.owner,
                 "status": product.status,
                 "description": product.description,
             },
         )
-        plan.rel("OWNS", "Team", product.owner, "DataProduct", product.name)
+        plan.rel("OWNS", "Team", product.owner, "DataProduct", product.id)
         for table in product.tables:
-            plan.rel("INCLUDES", "DataProduct", product.name, "Table", table)
+            plan.rel("INCLUDES", "DataProduct", product.id, "Table", table)
         for concept in product.realizes:
-            plan.rel("REALIZES", "DataProduct", product.name, "Concept", concept)
+            plan.rel(
+                "REALIZES",
+                "DataProduct",
+                product.id,
+                "Concept",
+                node_key(concepts, concept),
+            )
     for report in kb.reports:
         plan.node(
             "Report",

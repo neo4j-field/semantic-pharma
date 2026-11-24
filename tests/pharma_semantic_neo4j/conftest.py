@@ -11,6 +11,7 @@ reads from canned rows keyed by statement name.
 
 from __future__ import annotations
 
+import dataclasses
 import re
 import shutil
 from collections.abc import Mapping
@@ -214,6 +215,24 @@ def make_inputs(root: Path) -> BuildInputs:
         source=MemorySource(supply_tables()),
         imported=load_imported(kb),
     )
+
+
+def rename_concept(root: Path, old: str, new: str) -> BuildInputs:
+    """Build inputs from a knowledge copy where concept ``old`` is called ``new``.
+
+    The knowledge names concepts by name, so every whole-word use of ``old`` in
+    the YAML files is renamed. The concept keeps its id.
+    """
+    inputs = make_inputs(root)
+    knowledge = root / "knowledge"
+    word = re.compile(rf"(?<![\w-]){re.escape(old)}(?![\w-])")
+    for path in sorted(knowledge.glob("*.yaml")):
+        text = path.read_text(encoding="utf-8")
+        path.write_text(word.sub(new, text), encoding="utf-8")
+    kb = load_knowledge(knowledge)
+    names = {c.name: c.id for c in kb.concepts}
+    assert old not in names and new in names, f"{old} is not a concept name"
+    return dataclasses.replace(inputs, kb=kb, imported=load_imported(kb))
 
 
 @pytest.fixture

@@ -116,10 +116,11 @@ def export(graph: Graph) -> Snapshot:
                 for r in rows
             )
         )
+    concept_key = NODE_KEYS["Concept"]
     sections.extend(
         sorted(
-            f"MATCH (a:Concept {{name: {literal(r['source'])}}}), "
-            f"(b:Concept {{name: {literal(r['target'])}}}) "
+            f"MATCH (a:Concept {{{concept_key}: {literal(r['source'])}}}), "
+            f"(b:Concept {{{concept_key}: {literal(r['target'])}}}) "
             f"CREATE (a)-[:{_key(r['relType'])}]->(b);"
             for r in _read(graph, "snapshot_concept_relationships")
         )

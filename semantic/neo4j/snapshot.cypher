@@ -15,4 +15,4 @@ RETURN a[$startKey] AS source, b[$endKey] AS target, properties(r) AS props
 // name: snapshot_concept_relationships
 CYPHER 25
 MATCH (a:Concept)-[r]->(b:Concept)
-RETURN a.name AS source, type(r) AS relType, b.name AS target
+RETURN a.id AS source, type(r) AS relType, b.id AS target

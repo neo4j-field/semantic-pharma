@@ -15,11 +15,15 @@ METRICS_SCHEMA = f"{LAYER_CATALOG}.metrics"
 REF_SCHEMA = f"{LAYER_CATALOG}.ref"
 TOOLS_SCHEMA = f"{LAYER_CATALOG}.tools"
 MEMORY_SCHEMA = f"{LAYER_CATALOG}.memory"
+TABLE_DOCS = f"{REF_SCHEMA}.table_docs"
+"""Table and column docs for every ratified table, foreign tables included."""
+TABLE_DOCS_FUNCTION = f"{TOOLS_SCHEMA}.table_docs"
+"""Reads ``TABLE_DOCS`` with the owner's rights. ``uc_describe`` calls it."""
 LAYER_SCHEMAS: dict[str, str] = {
     METRICS_SCHEMA: "Metric views compiled from the shared semantic model.",
     REF_SCHEMA: "Reference sets, policies and table status from the shared knowledge.",
     TOOLS_SCHEMA: "UC SQL functions that mirror the arm N tools, plus governance "
-    "functions.",
+    "functions and the table docs lookup.",
     MEMORY_SCHEMA: "Decision memory seeded from the shared knowledge.",
 }
 

@@ -9,6 +9,7 @@ from pharma_semantic.databricks.common import (
     LAYER_SCHEMAS,
     MEMORY_SCHEMA,
     REF_SCHEMA,
+    TABLE_DOCS,
     CompileError,
     Statement,
     ident,
@@ -17,6 +18,7 @@ from pharma_semantic.databricks.common import (
     uc_table,
 )
 from pharma_semantic.databricks.context import BuildContext
+from pharma_semantic.databricks.uc_metadata import doc_rows
 from pharma_semantic.shared.knowledge import (
     KnowledgeBase,
     purpose_context_patterns,
@@ -291,6 +293,18 @@ def _purpose_keywords(ctx: BuildContext) -> list[Statement]:
     )
 
 
+def _table_docs(ctx: BuildContext) -> list[Statement]:
+    return _table_statements(
+        TABLE_DOCS,
+        "Table and column descriptions for every ratified table, the same text the "
+        "UC comments carry. A foreign catalog table cannot hold a UC comment, so "
+        "uc_describe reads its descriptions here. A table row has a null "
+        "column_name.",
+        [("uc_table", "STRING"), ("column_name", "STRING"), ("comment", "STRING")],
+        doc_rows(ctx),
+    )
+
+
 def load_statements(ctx: BuildContext) -> list[Statement]:
     for spec in ctx.kb.imported_sets:
         if spec.name not in ctx.reference:
@@ -302,6 +316,7 @@ def load_statements(ctx: BuildContext) -> list[Statement]:
         *_table_status(ctx),
         *_known_tables(ctx),
         *_purpose_keywords(ctx),
+        *_table_docs(ctx),
     ]
 
 

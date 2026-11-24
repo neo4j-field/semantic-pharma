@@ -6,7 +6,21 @@ from the C2 dev question set, the mirrored functions and benchmarks.
 
 The field shapes follow the version 2 export format. Text fields are lists of
 strings. Every list is sorted the way the export sorts it, so the output is
-stable. The shapes are assumptions to confirm against a live export at G3.
+stable.
+
+Sources for the version 2 format, checked field by field:
+- "Use the Genie Agents API", sections "Understanding the serialized_space field"
+  and "Validation rules for serialized_space":
+  https://docs.databricks.com/aws/en/genie-agents/conversation-api
+- databricks-sdk 0.170.0, databricks/sdk/service/dashboards.py (GenieSpace and
+  GenieAPI.create_space point to the page above for the JSON format) and
+  databricks/sdk/service/genieagents.py (GenieAgentColumnConfig and
+  GenieAgentSqlExpression, the structured form of the same fields).
+
+Version 2 renamed two column config fields. ``get_example_values`` became
+``enable_format_assistance`` and ``build_value_dictionary`` became
+``enable_entity_matching``. A version 2 space that carries a version 1 name is
+rejected with INVALID_PARAMETER_VALUE.
 """
 
 from __future__ import annotations
@@ -30,13 +44,22 @@ from pharma_semantic.databricks.context import BuildContext
 from pharma_semantic.databricks.functions import UcFunction
 from pharma_semantic.databricks.joins import MANY_TO_MANY, MANY_TO_ONE, JoinEdge
 from pharma_semantic.databricks.metric_views import MetricView
-from pharma_semantic.databricks.uc_metadata import TableDoc, certification
+from pharma_semantic.databricks.uc_metadata import (
+    TableDoc,
+    certification,
+    concept_text,
+    policy_text,
+    table_policies,
+)
 
 SPACE_VERSION = 2
 MAX_DATA_SOURCES = 50
 MAX_INSTRUCTIONS = 100
 MAX_SNIPPETS = 200
 MAX_TEXT_CHARS = 25_000
+
+PRIOR_DECISIONS = "prior_decisions"
+"""The reference set of earlier answers, read with get_reference."""
 
 SPACE_TITLE = "Pharma semantic layer"
 SPACE_DESCRIPTION = (
@@ -57,7 +80,7 @@ CODE_SUFFIXES = ("_cd", "_typ", "_stat", "_flg", "_grp", "_tier")
 CODE_COLUMNS = frozenset(
     {"brand_nm", "spclty", "team", "region", "status", "mkt_def", "fqtr", "tier"}
 )
-"""Low-cardinality columns that get example values and a value dictionary."""
+"""Low-cardinality columns that get format assistance and entity matching."""
 
 _ROW_TYPES = {
     MANY_TO_ONE: "FROM_RELATIONSHIP_TYPE_MANY_TO_ONE",
@@ -207,21 +230,116 @@ class GenieBuild:
     dev_skipped: list[str] = field(default_factory=list)
 
 
-def _column_configs(uc_name: str, columns: list[str]) -> list[dict[str, Any]]:
-    """Example values and a value dictionary for the code-like columns of a table."""
+def _column_configs(
+    uc_name: str, columns: list[str], docs: dict[str, str]
+) -> list[dict[str, Any]]:
+    """Column descriptions, plus format assistance and entity matching for codes.
+
+    Every documented column carries its description, the text of its UC column
+    comment. A foreign catalog table cannot hold UC comments, so for it the space
+    is where Genie reads them. Format assistance samples example values so Genie
+    learns a code-like column's format. Entity matching indexes the values so
+    Genie can match them in a question.
+    """
     out = []
     for name in columns:
         col = name if is_delta(uc_name) else name.lower()
         low = col.lower()
+        config: dict[str, Any] = {"column_name": col}
+        if text := docs.get(name):
+            config["description"] = [text]
         if low in CODE_COLUMNS or low.endswith(CODE_SUFFIXES):
-            out.append(
-                {
-                    "column_name": col,
-                    "get_example_values": True,
-                    "build_value_dictionary": True,
-                }
-            )
+            config["enable_format_assistance"] = True
+            config["enable_entity_matching"] = True
+        if len(config) > 1:
+            out.append(config)
     return sorted(out, key=lambda c: c["column_name"])
+
+
+def _unratified_metrics(ctx: BuildContext) -> list[str]:
+    """Each metric that is not ratified, with its status, so Genie refuses it.
+
+    None of them is a data source of the space, so none is a usable measure.
+    """
+    metrics = ctx.kb.metrics()
+    lines = ["Metrics you must not report"]
+    for link in sorted(ctx.kb.metric_links, key=lambda m: m.name):
+        if link.status == "ratified":
+            continue
+        metric = metrics.get(link.name)
+        if metric is None:
+            raise CompileError(f"metric link {link.name} has no metric")
+        variant = f", a variant of {link.variant_of}" if link.variant_of else ""
+        instead = f" Use {link.variant_of} instead." if link.variant_of else ""
+        lines.append(
+            f"- {link.name} [status: {link.status}]{variant}, from "
+            f"{link.ratified_by}. {metric.description.strip()} Refuse to report "
+            f"it.{instead}"
+        )
+    if len(lines) == 1:
+        lines.append("- None.")
+    return lines
+
+
+def _policies_by_table(ctx: BuildContext) -> list[str]:
+    """Each governed table with the policies that restrict it, as on its tags."""
+    lines = ["Policies by table"]
+    for entry in ctx.tables():
+        policies = table_policies(ctx, entry.fq_name)
+        if not policies:
+            continue
+        names = []
+        for p in policies:
+            columns = [
+                uc_column(ref)[1]
+                for ref in p.columns
+                if ref.rpartition(".")[0] == entry.fq_name
+            ]
+            on = f" on {', '.join(columns)}" if columns else ""
+            names.append(f"{p.id} ({p.effect}{on})")
+        lines.append(f"- {uc_table(entry.fq_name)}: {', '.join(names)}.")
+    return lines
+
+
+def _uc_columns(table: str, columns: tuple[str, ...]) -> list[str]:
+    return [uc_column(f"{table}.{col}")[1] for col in columns]
+
+
+def _concepts(ctx: BuildContext) -> list[str]:
+    """Each concept with the words a question may use for it and its id prefixes."""
+    lines = [
+        "Concepts",
+        "- A question may name a concept by a synonym, or by an id that starts "
+        "with one of its id prefixes, such as RM-221 for a material.",
+    ]
+    for c in sorted(ctx.kb.concepts, key=lambda c: c.name):
+        if not c.synonyms and not c.id_prefixes:
+            continue
+        where = "; ".join(
+            f"{uc_table(m.table)} ({', '.join(_uc_columns(m.table, m.columns))})"
+            for m in c.maps_to
+        )
+        lines.append(f"- {concept_text(c)} Columns: {where}.")
+    return lines
+
+
+def _prior_decisions(ctx: BuildContext, functions: list[UcFunction]) -> list[str]:
+    """How to read the prior decisions, the arm D side of arm N's similar past
+    answers."""
+    spec = next((s for s in ctx.kb.imported_sets if s.name == PRIOR_DECISIONS), None)
+    reference = next((f for f in functions if f.mirrors == "get_reference"), None)
+    if spec is None or reference is None:
+        raise CompileError("prior decisions need their set and get_reference")
+    return [
+        "Prior decisions",
+        "- Earlier answers are kept as prior decisions, each with "
+        f"{', '.join(spec.fields)}.",
+        f"- Read them with {reference.fq_name}('{PRIOR_DECISIONS}', NULL), or one "
+        f"by its {', '.join(spec.key)} as the key. The agent reads them with the "
+        f"uc_get_reference tool and set_name {PRIOR_DECISIONS}.",
+        "- If a prior decision answered a similar question, start from it and say "
+        "which one you used.",
+    ]
 
 
 def text_instruction(
@@ -239,7 +357,7 @@ def text_instruction(
     for v in views:
         if v.ratified:
             lines.append(f"- {v.name}: {v.fq_name}.")
-    lines += ["", "Model guidance"]
+    lines += ["", *_unratified_metrics(ctx), "", "Model guidance"]
     for model in kb.semantic_models:
         lines.append(f"- {model.name}: {model.instructions}")
     lines += ["", "Business rules"]
@@ -252,15 +370,17 @@ def text_instruction(
         lines.append(f"- {uc_table(s.table)} is {s.status}.{why}{repl}")
     lines += ["", "Policies"]
     for p in sorted(kb.policies, key=lambda p: p.id):
-        roles = ", ".join(p.applies_to_roles) or "all roles"
-        lines.append(
-            f"- {p.id} {p.name} applies to {roles}. Effect: {p.effect}. {p.text} "
-            f"Alternative: {p.alternative}"
-        )
+        lines.append(f"- {policy_text(p)}")
     lines += [
         "- Rows of pharma_demo.core.ic_goal are visible only to FIELD_SALES and "
         "COMP_ANALYST. An empty result for another role means the policy hid the "
         "rows. Say so instead of reporting zero.",
+        "",
+        *_policies_by_table(ctx),
+        "",
+        *_concepts(ctx),
+        "",
+        *_prior_decisions(ctx, functions),
         "",
         "Functions",
     ]
@@ -309,13 +429,17 @@ def _snippets(as_of: str) -> dict[str, list[dict[str, Any]]]:
     def item(
         kind: str, name: str, sql: str, display: str, synonyms: list[str], note: str
     ) -> dict[str, Any]:
-        return {
-            "id": hex_id("snippet", kind, name),
+        out: dict[str, Any] = {"id": hex_id("snippet", kind, name)}
+        if kind != "filter":
+            # Expressions and measures carry an alias in the version 2 format.
+            out["alias"] = name
+        out |= {
             "sql": [sql],
             "display_name": display,
             "synonyms": synonyms,
             "instruction": [note],
         }
+        return out
 
     filters = [
         item(
@@ -398,7 +522,9 @@ def build_space(
             {
                 "identifier": doc.uc_name,
                 "description": [doc.comment],
-                "column_configs": _column_configs(doc.uc_name, columns_of[doc.uc_name]),
+                "column_configs": _column_configs(
+                    doc.uc_name, columns_of[doc.uc_name], doc.columns
+                ),
             }
         )
     for name, text in sorted(EXTRA_SOURCES.items()):

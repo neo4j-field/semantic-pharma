@@ -129,7 +129,7 @@ _SCHEMA_HEADER = """\
 // Rendered from src/pharma_semantic/neo4j/model.py by `pharma-neo render`.
 // Do not edit by hand. A test checks this file against the model.
 // Every node label has one key property with a uniqueness constraint.
-// Concept and DataProduct ids are unique too.
+// Concept and DataProduct are keyed by their stable id. Their names are unique too.
 """
 
 _LOAD_HEADER = """\
@@ -137,6 +137,8 @@ _LOAD_HEADER = """\
 // Rendered from src/pharma_semantic/neo4j/model.py by `pharma-neo render`.
 // Do not edit by hand. A test checks this file against the model.
 // Each statement takes $rows. Nodes MERGE on their constrained key only.
+// Concept and DataProduct MERGE on their stable id and SET their name, so a
+// rename updates the node in place and keeps its relationships.
 // Relationships MERGE between endpoints that are already bound.
 // Each prune statement takes $keys, the plan's keys for its label, and deletes
 // the nodes of that label the plan does not hold, with their relationships.
@@ -193,8 +195,8 @@ def render_load() -> str:
         "// Concept-to-concept relationship types come from domain.yaml.\n"
         "CYPHER 25\n"
         "UNWIND $rows AS row\n"
-        "MATCH (a:Concept {name: row.start})\n"
-        "MATCH (b:Concept {name: row.end})\n"
+        f"MATCH (a:Concept {{{keys['Concept']}: row.start}})\n"
+        f"MATCH (b:Concept {{{keys['Concept']}: row.end}})\n"
         "MERGE (a)-[:$(row.type)]->(b)\n"
     )
     for spec in NODE_SPECS:

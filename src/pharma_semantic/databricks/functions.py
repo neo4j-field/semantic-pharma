@@ -12,6 +12,8 @@ from dataclasses import dataclass
 
 from pharma_semantic.databricks.common import (
     REF_SCHEMA,
+    TABLE_DOCS,
+    TABLE_DOCS_FUNCTION,
     TOOLS_SCHEMA,
     CompileError,
     Statement,
@@ -649,6 +651,43 @@ ORDER BY f.finding, f.policy, f.table_name"""
     )
 
 
+DOC_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("column_name", "STRING"),
+    ("comment", "STRING"),
+)
+
+
+def docs_function() -> UcFunction:
+    """The table docs lookup that ``uc_describe`` calls. It mirrors no arm N tool.
+
+    The roles may execute it but hold no SELECT on the ref schema. A SQL function
+    reads its tables with its owner's rights, so the roles see only the docs.
+    """
+    fn = TABLE_DOCS_FUNCTION.rsplit(".", 1)[1]
+    body = (
+        "SELECT d.column_name, d.comment\n"
+        f"  FROM {TABLE_DOCS} AS d\n"
+        f"  WHERE LOWER(d.uc_table) = LOWER({fn}.object_name)\n"
+        "ORDER BY d.column_name NULLS FIRST"
+    )
+    comment = (
+        "Table and column descriptions of a ratified table by its full UC name. A "
+        "row with a null column_name is the table description. uc_describe uses "
+        "them for a foreign catalog table, which cannot hold UC comments."
+    )
+    out = UcFunction(
+        fn,
+        "uc_describe",
+        (FunctionParam("object_name", "STRING", True, "string"),),
+        DOC_COLUMNS,
+        comment,
+        body,
+    )
+    if out.fq_name != TABLE_DOCS_FUNCTION:
+        raise CompileError(f"docs function {out.fq_name} is not {TABLE_DOCS_FUNCTION}")
+    return out
+
+
 def bom_max_depth(ctx: BuildContext) -> int:
     path = next((p for p in ctx.kb.join_paths if p.name == BOM_PATH), None)
     if path is None or path.max_depth is None:
@@ -688,6 +727,7 @@ __all__ = [
     "UcFunction",
     "compile_bounded",
     "compile_functions",
+    "docs_function",
     "function_statements",
     "uc_column",
     "walk_ctes",
