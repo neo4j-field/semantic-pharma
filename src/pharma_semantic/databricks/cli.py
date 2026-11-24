@@ -10,15 +10,16 @@ from pathlib import Path
 from typing import Any
 
 from pharma_semantic.databricks import deploy
-from pharma_semantic.databricks.common import CompileError
 from pharma_semantic.databricks.compile import compile_all
 from pharma_semantic.databricks.context import load_context
 from pharma_semantic.databricks.snapshot import snapshot_dir
 from pharma_semantic.shared.cli_common import (
     DEFAULT_DEV_QUESTIONS,
+    EXIT_CONFIG,
     EXIT_FAILED,
     EXIT_OK,
 )
+from pharma_semantic.shared.errors import ConfigError
 from pharma_semantic.shared.knowledge import DEFAULT_KNOWLEDGE_DIR
 
 DEFAULT_OUT = Path("semantic/databricks")
@@ -149,7 +150,10 @@ def main(argv: list[str] | None = None) -> int:
                 print(
                     json.dumps(snapshot_dir(args.dir, args.serialized_space), indent=2)
                 )
-    except (CompileError, deploy.DeployError, OSError) as exc:
+    except (ConfigError, FileNotFoundError) as exc:
+        print(f"pharma-dbx: {exc}", file=sys.stderr)
+        return EXIT_CONFIG
+    except (deploy.DeployError, OSError) as exc:
         print(f"pharma-dbx: {exc}", file=sys.stderr)
         return EXIT_FAILED
     return EXIT_OK

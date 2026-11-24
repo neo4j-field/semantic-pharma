@@ -7,6 +7,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from pharma_semantic.shared.errors import ConfigError
 from pharma_semantic.shared.manifest import DATABRICKS_PREFIX, FABRIC_NAMESPACE
 
 LAYER_CATALOG = "pharma_semantic"
@@ -29,7 +30,7 @@ DEPRECATED = "deprecated"
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
-class CompileError(ValueError):
+class CompileError(ConfigError):
     """The shared knowledge cannot be compiled into the Databricks layer."""
 
 

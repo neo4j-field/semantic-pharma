@@ -535,10 +535,19 @@ def test_cli_missing_warehouse_fails_before_the_client_is_built(
     compiled: Path, fake_workspace: FakeWorkspace, capsys: pytest.CaptureFixture[str]
 ) -> None:
     code = main(["deploy", "--plan", str(compiled / "deploy_plan.json")])
-    assert code == 1
+    assert code == 2
     assert "WAREHOUSE_ID" in capsys.readouterr().err
     assert fake_workspace.profiles == []  # type: ignore[attr-defined]
     assert fake_workspace.call_count() == 0
+
+
+def test_cli_bad_input_exits_config(
+    compiled: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    plan = str(compiled / "deploy_plan.json")
+    assert main(["deploy", "--plan", plan, "--dry-run", "--var", "NOEQUALS"]) == 2
+    assert "--var needs KEY=VALUE" in capsys.readouterr().err
+    assert main(["deploy", "--plan", plan + ".missing", "--dry-run"]) == 2
 
 
 def test_cli_exits_non_zero_on_a_failed_step(

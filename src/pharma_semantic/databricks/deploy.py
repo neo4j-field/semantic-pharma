@@ -46,6 +46,7 @@ from databricks.sdk.service.sql import (
 
 from pharma_semantic.databricks.common import CompileError
 from pharma_semantic.databricks.compile import METADATA_SECTIONS
+from pharma_semantic.shared.errors import ConfigError
 
 PHASES = ("build", "metadata", "knowledge")
 GOVERNANCE_CHOICES = ("direct", "abac")
@@ -70,6 +71,10 @@ _DOMAIN_SERVER_FIELDS = frozenset(
 
 class DeployError(Exception):
     """A deploy step failed, or the deploy cannot start."""
+
+
+class DeployConfigError(DeployError, ConfigError):
+    """The deploy cannot start: a variable or the client config is missing."""
 
 
 class DeployClient(Protocol):
@@ -152,7 +157,9 @@ def _same_path(a: str | None, b: str | None) -> bool:
 def require_warehouse(variables: dict[str, str]) -> str:
     warehouse = variables.get(WAREHOUSE_VAR, "")
     if not warehouse:
-        raise DeployError(f"live deploy needs --var {WAREHOUSE_VAR}=<warehouse id>")
+        raise DeployConfigError(
+            f"live deploy needs --var {WAREHOUSE_VAR}=<warehouse id>"
+        )
     return warehouse
 
 
@@ -362,7 +369,9 @@ def workspace_client(profile: str | None) -> WorkspaceClient:
     try:
         return WorkspaceClient(profile=profile)
     except ValueError as exc:
-        raise DeployError(f"cannot configure the Databricks client: {exc}") from exc
+        raise DeployConfigError(
+            f"cannot configure the Databricks client: {exc}"
+        ) from exc
 
 
 def substitute(value: Any, variables: dict[str, str]) -> Any:
@@ -398,7 +407,7 @@ def check_live(
         missing.add(WAREHOUSE_VAR)
     if missing:
         flags = " ".join(f"--var {name}=..." for name in sorted(missing))
-        raise DeployError(f"live deploy needs {flags}")
+        raise DeployConfigError(f"live deploy needs {flags}")
 
 
 def select_steps(
@@ -513,6 +522,7 @@ __all__ = [
     "PHASES",
     "WAREHOUSE_VAR",
     "DeployClient",
+    "DeployConfigError",
     "DeployError",
     "DryRunClient",
     "LiveClient",
