@@ -27,6 +27,7 @@ from pharma_semantic.neo4j.build import LAYER_NAME
 from pharma_semantic.neo4j.graph import Graph, Row
 from pharma_semantic.neo4j.supply import strip_ndc, to_date
 from pharma_semantic.shared.knowledge import (
+    RATIFIED,
     REPO_KNOWLEDGE_DIR,
     load_policies,
     match_purpose,
@@ -263,11 +264,12 @@ class NeoTools:
         terms = self._read("context_terms")
         names = rank_concepts(text, terms)
         if not names:
+            # A policy that restricts no table holds for every question.
             return {
                 "concepts": [],
                 "data_products": [],
                 "tables": [],
-                "policies": [],
+                "policies": context_policies(self._read("policy_rules"), [], role),
                 "prior_decisions": [],
             }
         rank = {name: i for i, name in enumerate(names)}
@@ -284,7 +286,10 @@ class NeoTools:
             | {t for p in products for t in p["tables"]}
         )
         tables = [
-            described(row) for row in self._read("context_tables", tables=table_names)
+            described(row)
+            for row in self._read(
+                "context_tables", tables=table_names, ratified=RATIFIED
+            )
         ]
         prefixes = {p for row in terms for p in row["id_prefixes"]}
         artifacts = (
@@ -557,9 +562,14 @@ def context_policies(
     policies: list[Row], tables: list[dict[str, Any]], role: str
 ) -> list[dict[str, Any]]:
     """The policies that restrict the context tables, through a table, a column
-    or a table status, with the context tables each one restricts.
+    or a table status, with the context tables each one restricts, plus every
+    policy that restricts no table at all.
 
-    ``applies_to`` lists the roles the policy applies to, and
+    A policy that names no table, column or table status, such as the agent
+    operating limits, holds for every question, so it is always listed, with no
+    tables. ``columns`` names the columns of the context tables the policy
+    restricts, and ``permits`` the roles an ``allow_only`` policy lets see the
+    rows. ``applies_to`` lists the roles the policy applies to, and
     ``applies_to_role`` says whether the requester role is one of them.
     """
     status = {t["table"]: t.get("status") for t in tables}
@@ -571,7 +581,8 @@ def context_policies(
         restricted |= {
             t for t, s in status.items() if s and s in (p["table_status"] or [])
         }
-        if not restricted:
+        unscoped = not (p["tables"] or p["columns"] or p["table_status"])
+        if not restricted and not unscoped:
             continue
         out.append(
             {
@@ -580,9 +591,11 @@ def context_policies(
                 "effect": p["effect"],
                 "text": p["text"],
                 "tables": sorted(restricted),
+                "columns": [c for c in p["columns"] if c["table"] in restricted],
                 "purposes": p["purposes"] or [],
                 "applies_to": p["applies_to"],
                 "applies_to_role": role.lower() in {r.lower() for r in p["applies_to"]},
+                "permits": p["permits"],
                 "source_agreement": p["source_agreement"],
                 "alternative": p["alternative"],
             }

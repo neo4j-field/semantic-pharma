@@ -168,6 +168,8 @@ class PlanGraph:
                     "name": name,
                     "area": c.get("area"),
                     "definition": c.get("definition"),
+                    "synonyms": c.get("synonyms") or [],
+                    "id_prefixes": c.get("idPrefixes") or [],
                     "business_rules": [
                         {
                             "id": r,
@@ -259,8 +261,37 @@ class PlanGraph:
                     "reason": t.get("statusReason"),
                     "description": t.get("description"),
                     "comment": t.get("comment"),
+                    "columns": self._table_columns(fq, params["ratified"]),
                 }
             )
+        return rows
+
+    def _table_columns(self, table: str, ratified: str) -> list[Row]:
+        """A ratified table's columns that a ratified metric is computed from or
+        a policy restricts, in column order."""
+        if self.nodes("Table")[table].get("status") != ratified:
+            return []
+        metrics = self.nodes("Metric")
+        columns = self.nodes("Column")
+        rows = []
+        for key in sorted(
+            self.ends("HAS_COLUMN:Table->Column", table),
+            key=lambda k: columns[k]["ordinal"],
+        ):
+            used_by = [
+                m
+                for m in self.starts("COMPUTED_FROM:Metric->Column", key)
+                if metrics[m].get("status") == ratified
+            ]
+            policies = self.starts("RESTRICTS:Policy->Column", key)
+            if used_by or policies:
+                rows.append(
+                    {
+                        "column": columns[key]["name"],
+                        "metrics": sorted(set(used_by)),
+                        "policies": sorted(set(policies)),
+                    }
+                )
         return rows
 
     def _context_decisions(self, _: Row) -> list[Row]:

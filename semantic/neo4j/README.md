@@ -2,6 +2,17 @@
 
 This folder holds the Cypher files of the arm N layer. `pharma-neo render` writes `schema.cypher` and `load.cypher` from `src/pharma_semantic/neo4j/model.py`. Do not edit those two files by hand. `tools.cypher`, `checks.cypher` and `snapshot.cypher` are written by hand.
 
+## What get_context reads from the graph
+
+`get_context` reads these facts with the named statements in `tools.cypher`. `contracts/tools.md` gives the full result shape.
+
+- **Concept words:** `context_concepts` returns each concept's `synonyms` and `idPrefixes` properties as `synonyms` and `id_prefixes`.
+- **Column facts:** `context_tables` gives each `$ratified` table a `columns` list. It walks `(Table)-[:HAS_COLUMN]->(Column)` and keeps each column that a `$ratified` Metric reaches through `COMPUTED_FROM`, or that a Policy reaches through `RESTRICTS`. A table with any other status lists no columns.
+- **Policy columns and roles:** `policy_rules` returns each policy's `RESTRICTS` columns and its `PERMITS` roles. `get_context` keeps the columns that sit on a context table.
+- **Policies on no table:** A policy with no `RESTRICTS` relationship and no `tableStatus` holds for every question. `get_context` always lists it, with no tables.
+
+These reads need no new labels, relationships or properties. The load already writes them from the shared knowledge.
+
 ## Keys and unique names
 
 - **Keys:** Concept and DataProduct nodes are keyed by their stable `id` from the shared knowledge. The load MERGEs on the id and sets the name. A rename therefore updates the node in place and keeps its relationships.
