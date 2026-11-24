@@ -30,7 +30,7 @@
       "metric_views": 10,
       "sql_snippets": 6,
       "tables": 30,
-      "text_instruction_chars": 13641
+      "text_instruction_chars": 13617
     },
     "dev_examples": [
       "DEV01",
@@ -173,5 +173,5 @@
       "reason": "Fallback only. It replaces the recursive functions if needed."
     }
   ],
-  "snapshot": "sha256:ecbe6e5fde373c35da2826c8a0a9315d6c9666b1484c6baab22641f875720d3a"
+  "snapshot": "sha256:19e5b262bc2dc08ba3bc0381af59007e54967fdc485ad0fa26319b112e075575"
 }

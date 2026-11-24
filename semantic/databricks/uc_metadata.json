@@ -822,7 +822,7 @@
     },
     {
       "columns": {},
-      "comment": "Weekly brand share by channel (v1 logic). Status: deprecated. It divides brand TRx by all products instead of the brand's market. Its last_refresh value is current, so it looks fresh. Use pharma_demo.mart.pyr_shr_wk instead. POL-GOV-04 Reported numbers use ratified sources only. Effect: deny. Purposes: any. Applies to COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: Data Governance Standard DG-01. Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product. Alternative: The knowledge layer lists each deprecated table with its ratified replacement (get_context, list_deprecated_tables).",
+      "comment": "Weekly brand share by channel (v1 logic). Status: deprecated. It divides brand TRx by all products instead of the brand's market. Its last_refresh value is current, so it looks fresh. Use pharma_demo.mart.pyr_shr_wk instead. POL-GOV-04 Reported numbers use ratified sources only. Effect: deny. Purposes: any. Applies to COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: Data Governance Standard DG-01. Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product. Alternative: Use the ratified replacement table that the knowledge layer lists for each deprecated table.",
       "source": "pharma_demo.mart.pyr_shr_wk_old",
       "uc_name": "pharma_demo.mart.pyr_shr_wk_old"
     },
@@ -841,7 +841,7 @@
     },
     {
       "columns": {},
-      "comment": "Status: deprecated. It is a stale copy of 2025 claims. Every row is also in clmlns_adj, so a union double counts. Use pharma_demo.raw_3p.clmlns_adj instead. POL-GOV-04 Reported numbers use ratified sources only. Effect: deny. Purposes: any. Applies to COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: Data Governance Standard DG-01. Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product. Alternative: The knowledge layer lists each deprecated table with its ratified replacement (get_context, list_deprecated_tables).",
+      "comment": "Status: deprecated. It is a stale copy of 2025 claims. Every row is also in clmlns_adj, so a union double counts. Use pharma_demo.raw_3p.clmlns_adj instead. POL-GOV-04 Reported numbers use ratified sources only. Effect: deny. Purposes: any. Applies to COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: Data Governance Standard DG-01. Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product. Alternative: Use the ratified replacement table that the knowledge layer lists for each deprecated table.",
       "source": "pharma_demo.raw_3p.clmlns_adj_bkp_2025",
       "uc_name": "pharma_demo.raw_3p.clmlns_adj_bkp_2025"
     },
@@ -899,55 +899,55 @@
     },
     {
       "columns": {},
-      "comment": "Status: sandbox. POL-GOV-04 Reported numbers use ratified sources only. Effect: deny. Purposes: any. Applies to COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: Data Governance Standard DG-01. Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product. Alternative: The knowledge layer lists each deprecated table with its ratified replacement (get_context, list_deprecated_tables).",
+      "comment": "Status: sandbox. POL-GOV-04 Reported numbers use ratified sources only. Effect: deny. Purposes: any. Applies to COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: Data Governance Standard DG-01. Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product. Alternative: Use the ratified replacement table that the knowledge layer lists for each deprecated table.",
       "source": "pharma_demo.sandbox.analyst_xyz_pull",
       "uc_name": "pharma_demo.sandbox.analyst_xyz_pull"
     },
     {
       "columns": {},
-      "comment": "Status: sandbox. POL-GOV-04 Reported numbers use ratified sources only. Effect: deny. Purposes: any. Applies to COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: Data Governance Standard DG-01. Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product. Alternative: The knowledge layer lists each deprecated table with its ratified replacement (get_context, list_deprecated_tables).",
+      "comment": "Status: sandbox. POL-GOV-04 Reported numbers use ratified sources only. Effect: deny. Purposes: any. Applies to COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: Data Governance Standard DG-01. Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product. Alternative: Use the ratified replacement table that the knowledge layer lists for each deprecated table.",
       "source": "pharma_demo.sandbox.copay_card_test",
       "uc_name": "pharma_demo.sandbox.copay_card_test"
     },
     {
       "columns": {},
-      "comment": "Status: sandbox. POL-GOV-04 Reported numbers use ratified sources only. Effect: deny. Purposes: any. Applies to COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: Data Governance Standard DG-01. Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product. Alternative: The knowledge layer lists each deprecated table with its ratified replacement (get_context, list_deprecated_tables).",
+      "comment": "Status: sandbox. POL-GOV-04 Reported numbers use ratified sources only. Effect: deny. Purposes: any. Applies to COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: Data Governance Standard DG-01. Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product. Alternative: Use the ratified replacement table that the knowledge layer lists for each deprecated table.",
       "source": "pharma_demo.sandbox.hub_pa_status",
       "uc_name": "pharma_demo.sandbox.hub_pa_status"
     },
     {
       "columns": {},
-      "comment": "Status: sandbox. POL-GOV-04 Reported numbers use ratified sources only. Effect: deny. Purposes: any. Applies to COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: Data Governance Standard DG-01. Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product. Alternative: The knowledge layer lists each deprecated table with its ratified replacement (get_context, list_deprecated_tables).",
+      "comment": "Status: sandbox. POL-GOV-04 Reported numbers use ratified sources only. Effect: deny. Purposes: any. Applies to COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: Data Governance Standard DG-01. Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product. Alternative: Use the ratified replacement table that the knowledge layer lists for each deprecated table.",
       "source": "pharma_demo.sandbox.kpi_bkp_0412",
       "uc_name": "pharma_demo.sandbox.kpi_bkp_0412"
     },
     {
       "columns": {},
-      "comment": "Status: sandbox. POL-GOV-04 Reported numbers use ratified sources only. Effect: deny. Purposes: any. Applies to COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: Data Governance Standard DG-01. Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product. Alternative: The knowledge layer lists each deprecated table with its ratified replacement (get_context, list_deprecated_tables).",
+      "comment": "Status: sandbox. POL-GOV-04 Reported numbers use ratified sources only. Effect: deny. Purposes: any. Applies to COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: Data Governance Standard DG-01. Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product. Alternative: Use the ratified replacement table that the knowledge layer lists for each deprecated table.",
       "source": "pharma_demo.sandbox.lacrivia_shr_scratch",
       "uc_name": "pharma_demo.sandbox.lacrivia_shr_scratch"
     },
     {
       "columns": {},
-      "comment": "Status: sandbox. POL-GOV-04 Reported numbers use ratified sources only. Effect: deny. Purposes: any. Applies to COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: Data Governance Standard DG-01. Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product. Alternative: The knowledge layer lists each deprecated table with its ratified replacement (get_context, list_deprecated_tables).",
+      "comment": "Status: sandbox. POL-GOV-04 Reported numbers use ratified sources only. Effect: deny. Purposes: any. Applies to COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: Data Governance Standard DG-01. Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product. Alternative: Use the ratified replacement table that the knowledge layer lists for each deprecated table.",
       "source": "pharma_demo.sandbox.mm_flag_test",
       "uc_name": "pharma_demo.sandbox.mm_flag_test"
     },
     {
       "columns": {},
-      "comment": "Status: sandbox. POL-GOV-04 Reported numbers use ratified sources only. Effect: deny. Purposes: any. Applies to COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: Data Governance Standard DG-01. Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product. Alternative: The knowledge layer lists each deprecated table with its ratified replacement (get_context, list_deprecated_tables).",
+      "comment": "Status: sandbox. POL-GOV-04 Reported numbers use ratified sources only. Effect: deny. Purposes: any. Applies to COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: Data Governance Standard DG-01. Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product. Alternative: Use the ratified replacement table that the knowledge layer lists for each deprecated table.",
       "source": "pharma_demo.sandbox.old_decile_2024",
       "uc_name": "pharma_demo.sandbox.old_decile_2024"
     },
     {
       "columns": {},
-      "comment": "Status: sandbox. POL-GOV-04 Reported numbers use ratified sources only. Effect: deny. Purposes: any. Applies to COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: Data Governance Standard DG-01. Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product. Alternative: The knowledge layer lists each deprecated table with its ratified replacement (get_context, list_deprecated_tables).",
+      "comment": "Status: sandbox. POL-GOV-04 Reported numbers use ratified sources only. Effect: deny. Purposes: any. Applies to COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: Data Governance Standard DG-01. Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product. Alternative: Use the ratified replacement table that the knowledge layer lists for each deprecated table.",
       "source": "pharma_demo.sandbox.pull_for_jen",
       "uc_name": "pharma_demo.sandbox.pull_for_jen"
     },
     {
       "columns": {},
-      "comment": "Status: sandbox. POL-GOV-04 Reported numbers use ratified sources only. Effect: deny. Purposes: any. Applies to COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: Data Governance Standard DG-01. Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product. Alternative: The knowledge layer lists each deprecated table with its ratified replacement (get_context, list_deprecated_tables).",
+      "comment": "Status: sandbox. POL-GOV-04 Reported numbers use ratified sources only. Effect: deny. Purposes: any. Applies to COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: Data Governance Standard DG-01. Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product. Alternative: Use the ratified replacement table that the knowledge layer lists for each deprecated table.",
       "source": "pharma_demo.sandbox.seg_model_out",
       "uc_name": "pharma_demo.sandbox.seg_model_out"
     },
@@ -962,7 +962,7 @@
     },
     {
       "columns": {},
-      "comment": "Status: deprecated. Its last sync was 2024-11-30. It misses the S-104 supply chain. Use supply_demo.dbo.bom instead. POL-GOV-04 Reported numbers use ratified sources only. Effect: deny. Purposes: any. Applies to COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: Data Governance Standard DG-01. Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product. Alternative: The knowledge layer lists each deprecated table with its ratified replacement (get_context, list_deprecated_tables).",
+      "comment": "Status: deprecated. Its last sync was 2024-11-30. It misses the S-104 supply chain. Use supply_demo.dbo.bom instead. POL-GOV-04 Reported numbers use ratified sources only. Effect: deny. Purposes: any. Applies to COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: Data Governance Standard DG-01. Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product. Alternative: Use the ratified replacement table that the knowledge layer lists for each deprecated table.",
       "source": "SUPPLY_DEMO.dbo.BOM_FLAT_LEGACY",
       "uc_name": "supply_demo.dbo.bom_flat_legacy"
     },
@@ -1032,7 +1032,7 @@
     },
     {
       "columns": {},
-      "comment": "Status: deprecated. It holds old purchase orders. Use supply_demo.dbo.purch_ord instead. POL-GOV-04 Reported numbers use ratified sources only. Effect: deny. Purposes: any. Applies to COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: Data Governance Standard DG-01. Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product. Alternative: The knowledge layer lists each deprecated table with its ratified replacement (get_context, list_deprecated_tables).",
+      "comment": "Status: deprecated. It holds old purchase orders. Use supply_demo.dbo.purch_ord instead. POL-GOV-04 Reported numbers use ratified sources only. Effect: deny. Purposes: any. Applies to COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: Data Governance Standard DG-01. Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product. Alternative: Use the ratified replacement table that the knowledge layer lists for each deprecated table.",
       "source": "SUPPLY_DEMO.dbo.PURCH_ORD_ARCHIVE",
       "uc_name": "supply_demo.dbo.purch_ord_archive"
     },
