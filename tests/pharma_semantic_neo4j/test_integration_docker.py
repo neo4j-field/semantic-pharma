@@ -3,9 +3,10 @@
 The test starts ``neo4j:2026.06.0-enterprise`` (or ``PHARMA_NEO4J_TEST_IMAGE``) on
 a free local port, runs the real load, the count checks, the snapshot and every
 tool, then loads again to show the load is idempotent, that a renamed concept
-keeps its node and its relationships and that a rebuild prunes stale nodes. It
-skips when Docker is not available. Nothing here touches Aura or any cloud
-resource.
+keeps its node and its relationships and that a rebuild prunes stale nodes. A
+second container checks that the schema step migrates a database built with the
+schema from before the id keys. It skips when Docker is not available. Nothing
+here touches Aura or any cloud resource.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ import socket
 import subprocess
 import time
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -24,10 +26,11 @@ import pytest
 from neo4j import Driver, GraphDatabase
 from neo4j.exceptions import Neo4jError, ServiceUnavailable
 
-from pharma_semantic.neo4j.build import BuildInputs, build_plan, load
+from pharma_semantic.neo4j import cypher
+from pharma_semantic.neo4j.build import BuildInputs, apply_schema, build_plan, load
 from pharma_semantic.neo4j.checks import mismatches, plan_checks, source_checks
 from pharma_semantic.neo4j.graph import Neo4jGraph
-from pharma_semantic.neo4j.model import LoadPlan
+from pharma_semantic.neo4j.model import SUPERSEDED_CONSTRAINTS, LoadPlan
 from pharma_semantic.neo4j.snapshot import export
 from pharma_semantic.neo4j.tools import NeoTools
 
@@ -35,6 +38,7 @@ from .conftest import rename_concept
 
 IMAGE = os.environ.get("PHARMA_NEO4J_TEST_IMAGE", "neo4j:2026.06.0-enterprise")
 STARTUP_S = 120
+OLD_SCHEMA = Path(__file__).parent / "fixtures" / "schema_before_id_keys.cypher"
 
 pytestmark = pytest.mark.docker
 
@@ -56,8 +60,9 @@ def _free_port() -> int:
         return int(s.getsockname()[1])
 
 
-@pytest.fixture(scope="module")
-def neo4j_driver() -> Iterator[Driver]:
+@contextmanager
+def _neo4j_container() -> Iterator[Driver]:
+    """Start a throwaway Neo4j container and yield a driver connected to it."""
     if not _docker_ready():
         pytest.skip("Docker is not available")
     port = _free_port()
@@ -91,6 +96,12 @@ def neo4j_driver() -> Iterator[Driver]:
             yield driver
     finally:
         subprocess.run(["docker", "rm", "-f", name], capture_output=True, check=False)
+
+
+@pytest.fixture(scope="module")
+def neo4j_driver() -> Iterator[Driver]:
+    with _neo4j_container() as driver:
+        yield driver
 
 
 @pytest.fixture(scope="module")
@@ -305,6 +316,27 @@ def test_slow_read_times_out_as_a_tool_error(neo4j_driver: Driver) -> None:
     assert out.result is None
     assert out.error is not None
     assert "error" in out.to_dict()
+
+
+def _constraint_names(graph: Neo4jGraph) -> set[str]:
+    rows = graph.read("CYPHER 25 SHOW CONSTRAINTS YIELD name RETURN name")
+    return {row["name"] for row in rows}
+
+
+def test_schema_step_migrates_a_database_built_before_the_id_keys() -> None:
+    """Applies the old schema in its own container, then the current schema step."""
+    old = cypher.parse_named(OLD_SCHEMA.read_text(encoding="utf-8"), str(OLD_SCHEMA))
+    with _neo4j_container() as driver:
+        graph = Neo4jGraph(driver, "neo4j")
+        for statement in old.values():
+            graph.write(statement)
+        assert set(SUPERSEDED_CONSTRAINTS) <= _constraint_names(graph)
+        apply_schema(graph)
+        migrated = _constraint_names(graph)
+        apply_schema(graph)
+        again = _constraint_names(graph)
+    assert migrated == set(cypher.constraint_names())
+    assert again == migrated
 
 
 def _concept(graph: Neo4jGraph, concept_id: str) -> list[dict[str, Any]]:

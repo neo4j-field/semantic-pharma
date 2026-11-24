@@ -20,6 +20,7 @@ from pharma_semantic.neo4j.model import (
     INDEXES,
     NODE_SPECS,
     REL_SPECS,
+    SUPERSEDED_CONSTRAINTS,
     UNIQUE_PROPS,
     NodeSpec,
     RelSpec,
@@ -130,6 +131,8 @@ _SCHEMA_HEADER = """\
 // Do not edit by hand. A test checks this file against the model.
 // Every node label has one key property with a uniqueness constraint.
 // Concept and DataProduct are keyed by their stable id. Their names are unique too.
+// The drop statements come first. They remove constraint names that older schemas
+// created, so a database built before the id keys gets the current constraints.
 """
 
 _LOAD_HEADER = """\
@@ -145,12 +148,38 @@ _LOAD_HEADER = """\
 """
 
 
-def render_schema() -> str:
-    parts = [_SCHEMA_HEADER]
+def _unique_constraints() -> list[tuple[str, str, str]]:
+    """``(name, label, property)`` for every constraint the schema creates."""
     unique = [(s.label, s.key, "key") for s in NODE_SPECS]
     unique += [(label, prop, "unique") for label, prop in UNIQUE_PROPS]
-    for label, prop, suffix in unique:
-        name = f"{_snake(label)}_{_snake(prop)}_{suffix}"
+    return [
+        (f"{_snake(label)}_{_snake(prop)}_{suffix}", label, prop)
+        for label, prop, suffix in unique
+    ]
+
+
+def constraint_names() -> list[str]:
+    """The name of every constraint the schema creates, in schema order."""
+    return [name for name, _, _ in _unique_constraints()]
+
+
+def render_schema() -> str:
+    """The schema: drop each superseded constraint, then create the current ones.
+
+    The drops come first so that a database built with an older schema ends up
+    with the current constraint names. See ``SUPERSEDED_CONSTRAINTS``.
+    """
+    parts = [_SCHEMA_HEADER]
+    current = set(constraint_names())
+    for name in SUPERSEDED_CONSTRAINTS:
+        if name in current:
+            raise CypherFileError(f"superseded constraint {name} is still created")
+        parts.append(
+            f"// name: drop_constraint_{name}\n"
+            f"CYPHER 25\n"
+            f"DROP CONSTRAINT {name} IF EXISTS\n"
+        )
+    for name, label, prop in _unique_constraints():
         parts.append(
             f"// name: constraint_{name}\n"
             f"CYPHER 25\n"

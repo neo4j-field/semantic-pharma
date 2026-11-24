@@ -176,6 +176,20 @@ UNIQUE_PROPS: tuple[tuple[str, str], ...] = (
 """Non-key properties that must be unique: the names of concepts and data
 products, which the knowledge and the tools use to find them."""
 
+SUPERSEDED_CONSTRAINTS: tuple[str, ...] = (
+    "concept_name_key",
+    "data_product_name_key",
+    "concept_id_unique",
+    "data_product_id_unique",
+)
+"""Constraint names that earlier schemas created and the current one replaces.
+
+Before commit 38e967b, Concept and DataProduct were keyed by ``name`` and their
+``id`` was a unique property. A database built then still holds these names, and
+``CREATE CONSTRAINT ... IF NOT EXISTS`` skips a new constraint when an equivalent
+one exists under another name. The schema step therefore drops each of these
+first. No current constraint may reuse one of these names."""
+
 NODE_KEYS: dict[str, str] = {s.label: s.key for s in NODE_SPECS}
 REL_BY_NAME: dict[str, RelSpec] = {s.name: s for s in REL_SPECS}
 CONCEPT_REL = "CONCEPT_RELATIONSHIP"

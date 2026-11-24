@@ -3,6 +3,24 @@
 // Do not edit by hand. A test checks this file against the model.
 // Every node label has one key property with a uniqueness constraint.
 // Concept and DataProduct are keyed by their stable id. Their names are unique too.
+// The drop statements come first. They remove constraint names that older schemas
+// created, so a database built before the id keys gets the current constraints.
+
+// name: drop_constraint_concept_name_key
+CYPHER 25
+DROP CONSTRAINT concept_name_key IF EXISTS
+
+// name: drop_constraint_data_product_name_key
+CYPHER 25
+DROP CONSTRAINT data_product_name_key IF EXISTS
+
+// name: drop_constraint_concept_id_unique
+CYPHER 25
+DROP CONSTRAINT concept_id_unique IF EXISTS
+
+// name: drop_constraint_data_product_id_unique
+CYPHER 25
+DROP CONSTRAINT data_product_id_unique IF EXISTS
 
 // name: constraint_layer_name_key
 CYPHER 25

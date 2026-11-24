@@ -8,8 +8,8 @@ import re
 import pytest
 
 from pharma_semantic.neo4j import cypher
-from pharma_semantic.neo4j.build import load
-from pharma_semantic.neo4j.model import NODE_SPECS, LoadPlan
+from pharma_semantic.neo4j.build import apply_schema, load
+from pharma_semantic.neo4j.model import NODE_SPECS, SUPERSEDED_CONSTRAINTS, LoadPlan
 
 from .conftest import FakeGraph
 
@@ -58,7 +58,27 @@ def test_load_uses_only_committed_statements(plan: LoadPlan) -> None:
     # The schema comes first, then nodes before any relationship.
     first_rel = next(i for i, (n, _) in enumerate(graph.calls) if n.startswith("rel_"))
     assert all(not n.startswith("rel_") for n, _ in graph.calls[:first_rel])
-    assert graph.calls[0][0].startswith("constraint_")
+    assert graph.calls[0][0].startswith("drop_constraint_")
+
+
+def test_schema_drops_superseded_constraints_before_creating_any() -> None:
+    graph = FakeGraph()
+    runs = apply_schema(graph)
+    names = [name for name, _ in graph.calls]
+    assert runs == len(names)
+    drops = len(SUPERSEDED_CONSTRAINTS)
+    assert names[:drops] == [f"drop_constraint_{n}" for n in SUPERSEDED_CONSTRAINTS]
+    assert all(not n.startswith("drop_") for n in names[drops:])
+    schema = cypher.load_file(cypher.SCHEMA_FILE)
+    for name in SUPERSEDED_CONSTRAINTS:
+        assert schema[f"drop_constraint_{name}"].endswith(
+            f"DROP CONSTRAINT {name} IF EXISTS"
+        )
+
+
+def test_superseded_constraint_names_are_not_reused() -> None:
+    assert set(SUPERSEDED_CONSTRAINTS).isdisjoint(cypher.constraint_names())
+    assert {"concept_id_key", "concept_name_unique"} <= set(cypher.constraint_names())
 
 
 def test_load_prunes_each_label_last_with_the_plan_keys(plan: LoadPlan) -> None:
