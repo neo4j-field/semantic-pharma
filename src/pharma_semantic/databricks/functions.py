@@ -576,14 +576,25 @@ def _policy() -> UcFunction:
         WHEN rl.role IS NULL
           THEN CONCAT('unknown role ', {fn}.role, '; known roles: ', rl.known)
       END"""
+    # Unity Catalog treats an input inside the body as an outer reference, and
+    # rejects an aggregate that mixes it with a table column
+    # (AGGREGATE_FUNCTION_MIXED_OUTER_LOCAL_REFERENCES). So the role match puts
+    # the input in its WHERE and aggregates only the table column, and the known
+    # roles list is a separate subquery with no input at all. Each subquery
+    # aggregates without GROUP BY, so rl stays one row.
     body = f"""\
 WITH
   rl AS (
-    SELECT
-      MAX(CASE WHEN UPPER(r.role) = UPPER({_trimmed(f"{fn}.role")})
-        THEN r.role END) AS role,
-      ARRAY_JOIN(ARRAY_SORT(COLLECT_LIST(r.role)), ', ') AS known
-    FROM {REF_SCHEMA}.roles AS r
+    SELECT m.role, k.known
+    FROM (
+      SELECT MAX(r.role) AS role
+      FROM {REF_SCHEMA}.roles AS r
+      WHERE UPPER(r.role) = UPPER({_trimmed(f"{fn}.role")})
+    ) AS m
+    CROSS JOIN (
+      SELECT ARRAY_JOIN(ARRAY_SORT(COLLECT_LIST(r.role)), ', ') AS known
+      FROM {REF_SCHEMA}.roles AS r
+    ) AS k
   ),
   checked AS (
     SELECT rl.role, {error} AS error
