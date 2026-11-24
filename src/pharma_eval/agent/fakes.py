@@ -13,7 +13,7 @@ from pharma_eval.agent.cost import Usage
 from pharma_eval.agent.genie import GenieMessageState, GenieQuery, GenieRows
 from pharma_eval.agent.llm import LLMResponse
 from pharma_eval.agent.sql_backends import QueryResult, SqlExecutionError
-from pharma_semantic.shared.tool_contract import Platform
+from pharma_semantic.shared.tool_contract import Platform, trim_rows
 
 FAKE_USAGE = Usage(
     input_tokens=10,
@@ -42,10 +42,9 @@ class FakeSqlBackend:
             out = self.responder(sql)
         else:
             out = QueryResult(columns=["n"], rows=[[1]])
+        rows, cut = trim_rows(out.rows, max_rows)
         return QueryResult(
-            columns=out.columns,
-            rows=out.rows[:max_rows],
-            truncated=out.truncated or len(out.rows) > max_rows,
+            columns=out.columns, rows=rows, truncated=out.truncated or cut
         )
 
 

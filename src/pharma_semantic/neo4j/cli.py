@@ -27,6 +27,13 @@ from pharma_semantic.neo4j.reference import ReferenceDataError
 from pharma_semantic.neo4j.snapshot import export
 from pharma_semantic.neo4j.sources import ParquetSource, SourceError
 from pharma_semantic.neo4j.tools import NeoTools
+from pharma_semantic.shared.cli_common import (
+    DEFAULT_DATA,
+    EXIT_CONFIG,
+    EXIT_FAILED,
+    EXIT_OK,
+    MANIFEST_NAME,
+)
 from pharma_semantic.shared.knowledge import (
     DEFAULT_KNOWLEDGE_DIR,
     KnowledgeError,
@@ -36,11 +43,9 @@ from pharma_semantic.shared.manifest import ManifestError, load_manifest
 from pharma_semantic.shared.reference import load_imported
 from pharma_semantic.shared.tool_contract import ToolResult
 
-DEFAULT_DATA = Path("data")
-
 
 def _inputs(args: argparse.Namespace) -> BuildInputs:
-    manifest_path = args.manifest or args.data / "manifest.json"
+    manifest_path = args.manifest or args.data / MANIFEST_NAME
     manifest = load_manifest(manifest_path)
     kb = load_knowledge(args.knowledge)
     return BuildInputs(
@@ -62,18 +67,18 @@ def _plan_summary(plan: LoadPlan, out: TextIO) -> None:
 def cmd_render(args: argparse.Namespace) -> int:
     for path in cypher.write_rendered(args.out):
         print(f"wrote {path}")
-    return 0
+    return EXIT_OK
 
 
 def cmd_build(args: argparse.Namespace) -> int:
     plan = build_plan(_inputs(args))
     _plan_summary(plan, sys.stdout)
     if args.dry_run:
-        return 0
+        return EXIT_OK
     with connect(Neo4jSettings.from_env()) as graph:
         runs = load(graph, plan, args.batch_size)
     print(f"ran {runs} statements")
-    return 0
+    return EXIT_OK
 
 
 def cmd_check(args: argparse.Namespace) -> int:
@@ -87,7 +92,7 @@ def cmd_check(args: argparse.Namespace) -> int:
     for c in failed:
         print(f"MISMATCH {c.basis:6s} {c.name}: expected {c.expected}, got {c.actual}")
     print(f"{len(checks) - len(failed)} of {len(checks)} count checks pass")
-    return 1 if failed else 0
+    return EXIT_FAILED if failed else EXIT_OK
 
 
 def cmd_snapshot(args: argparse.Namespace) -> int:
@@ -95,7 +100,7 @@ def cmd_snapshot(args: argparse.Namespace) -> int:
         snapshot = export(graph)
     snapshot.write(args.out)
     print(f"{snapshot.sha256}  {args.out}")
-    return 0
+    return EXIT_OK
 
 
 def serve(graph: Graph, lines: TextIO, out: TextIO) -> None:
@@ -124,7 +129,7 @@ def serve(graph: Graph, lines: TextIO, out: TextIO) -> None:
 def cmd_serve(args: argparse.Namespace) -> int:
     with connect(Neo4jSettings.from_env()) as graph:
         serve(graph, sys.stdin, sys.stdout)
-    return 0
+    return EXIT_OK
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -137,7 +142,7 @@ def _parser() -> argparse.ArgumentParser:
 
     def data_args(p: argparse.ArgumentParser) -> None:
         p.add_argument("--data", type=Path, default=DEFAULT_DATA)
-        p.add_argument("--manifest", type=Path, help="default: <data>/manifest.json")
+        p.add_argument("--manifest", type=Path, help=f"default: <data>/{MANIFEST_NAME}")
         p.add_argument("--knowledge", type=Path, default=DEFAULT_KNOWLEDGE_DIR)
 
     build = sub.add_parser("build", help="load the knowledge layer into Neo4j")
@@ -180,7 +185,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         Neo4jError,
     ) as exc:
         print(f"pharma-neo: {exc}", file=sys.stderr)
-        return 2
+        return EXIT_CONFIG
 
 
 if __name__ == "__main__":

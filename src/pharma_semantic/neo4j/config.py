@@ -6,10 +6,12 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
+from pharma_semantic.shared.errors import ConfigError
+
 DEFAULT_DATABASE = "neo4j"
 
 
-class SettingsError(ValueError):
+class SettingsError(ConfigError):
     """A required connection variable is missing."""
 
 

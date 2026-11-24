@@ -6,7 +6,6 @@ from typing import Any
 import pytest
 
 from pharma_eval.agent.arm_tools import (
-    REFERENCE_SETS,
     STUB_ERROR,
     ArmDeps,
     build_registry,
@@ -34,6 +33,7 @@ from pharma_semantic.shared.tool_contract import (
     ARM_D_FIXED_TOOLS,
     ARM_N_TOOLS,
     BASE_TOOLS,
+    REFERENCE_SETS,
     ROW_LIMIT,
     Platform,
     ToolResult,

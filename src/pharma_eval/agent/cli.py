@@ -61,17 +61,21 @@ from pharma_eval.agent.sql_backends import (
 )
 from pharma_eval.questions import Question, load_questions
 from pharma_eval.records import Arm, RunRecord, read_runs
+from pharma_semantic.shared.cli_common import (
+    DEFAULT_CONFIG,
+    DEFAULT_DEV_QUESTIONS,
+    DEFAULT_GOLDEN,
+    DEFAULT_MANIFEST,
+    DEFAULT_QUESTIONS,
+    EXIT_CONFIG,
+    EXIT_INFRA,
+    EXIT_OK,
+)
 from pharma_semantic.shared.manifest import ManifestError, load_manifest
 from pharma_semantic.shared.tool_contract import Platform
 
-DEFAULT_CONFIG = Path("eval/config")
-DEFAULT_QUESTIONS = Path("eval/questions/questions.yaml")
-DEFAULT_DEV_QUESTIONS = Path("eval/questions/dev.yaml")
 DEFAULT_RESULTS = Path("eval/results")
-DEFAULT_MANIFEST = Path("data/manifest.json")
-DEFAULT_GOLDEN = Path("eval/golden/golden_answers.json")
 DEFAULT_DBX_SNAPSHOT = Path("semantic/databricks/snapshot.json")
-INFRA_EXIT = 3
 
 
 def _registries(
@@ -271,7 +275,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         f"{len(records)} attempts written, {attempts} infra errors, "
         f"{len(unresolved)} runs still failed after retries"
     )
-    return INFRA_EXIT if unresolved else 0
+    return EXIT_INFRA if unresolved else EXIT_OK
 
 
 def cmd_schedule(args: argparse.Namespace) -> int:
@@ -288,7 +292,7 @@ def cmd_schedule(args: argparse.Namespace) -> int:
     )
     for spec in schedule:
         print(spec.run_id)
-    return 0
+    return EXIT_OK
 
 
 def cmd_dry_run(args: argparse.Namespace) -> int:
@@ -327,7 +331,7 @@ def cmd_dry_run(args: argparse.Namespace) -> int:
     records = read_runs(runner.runs_path)
     by_arm = Counter(r.arm.value for r in records)
     print(f"validated {len(records)} C4 records in {runner.runs_path}: {dict(by_arm)}")
-    return 0
+    return EXIT_OK
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -406,7 +410,7 @@ def main(argv: list[str] | None = None) -> int:
         return int(args.func(args))
     except ConfigError as exc:
         print(f"config error: {exc}", file=sys.stderr)
-        return 2
+        return EXIT_CONFIG
 
 
 if __name__ == "__main__":

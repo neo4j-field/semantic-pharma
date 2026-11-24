@@ -13,8 +13,10 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from pharma_semantic.shared import errors
 
-class ConfigError(ValueError):
+
+class ConfigError(errors.ConfigError):
     """A required environment variable is missing or malformed."""
 
 

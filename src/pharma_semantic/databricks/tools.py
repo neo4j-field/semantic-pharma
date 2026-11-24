@@ -20,13 +20,14 @@ from typing import Any, Protocol
 
 from pharma_semantic.databricks.common import TOOLS_SCHEMA, sql_str
 from pharma_semantic.shared.tool_contract import (
+    ARM_D_FIXED_TOOL_SCHEMAS,
+    ARM_N_TOOL_SCHEMAS,
     ROW_LIMIT,
     TIMEOUT_S,
     Platform,
-    SqlStatement,
+    StatementStamp,
     ToolMeta,
     ToolResult,
-    utc_timestamp,
 )
 
 
@@ -81,39 +82,32 @@ class MirroredTool:
         return f"{TOOLS_SCHEMA}.{self.function}"
 
 
+def _params(schema: dict[str, Any]) -> tuple[Param, ...]:
+    """The input fields of a C3 tool schema, in schema order."""
+    required = set(schema["required"])
+    return tuple(
+        Param(name, prop["type"], name in required)
+        for name, prop in schema["properties"].items()
+    )
+
+
+def _mirror(tool: str, mirrors: str) -> MirroredTool:
+    """A UC function tool with the input fields of its arm N counterpart."""
+    return MirroredTool(
+        tool, mirrors, mirrors, _params(ARM_N_TOOL_SCHEMAS[mirrors].input_schema)
+    )
+
+
 MIRRORED: tuple[MirroredTool, ...] = (
-    MirroredTool(
-        "uc_trace_supply_exposure",
-        "trace_supply_exposure",
-        "trace_supply_exposure",
-        (Param("supplier_id", "string", True), Param("material_id", "string", False)),
-    ),
-    MirroredTool(
-        "uc_get_lead_times",
-        "get_lead_times",
-        "get_lead_times",
-        (Param("material_id", "string", True), Param("finished_good", "string", True)),
-    ),
-    MirroredTool(
-        "uc_get_reference",
-        "get_reference",
-        "get_reference",
-        (Param("set_name", "string", True), Param("key", "string", False)),
-    ),
-    MirroredTool(
-        "uc_check_policy",
-        "check_policy",
-        "check_policy",
-        (
-            Param("tables", "array", True),
-            Param("role", "string", True),
-            Param("purpose", "string", True),
-        ),
-    ),
+    _mirror("uc_trace_supply_exposure", "trace_supply_exposure"),
+    _mirror("uc_get_lead_times", "get_lead_times"),
+    _mirror("uc_get_reference", "get_reference"),
+    _mirror("uc_check_policy", "check_policy"),
 )
 """Tool names follow ``eval/config/arms.yaml``. Inputs follow the arm N schemas."""
 
 UC_DESCRIBE = "uc_describe"
+_UC_DESCRIBE_PARAMS = _params(ARM_D_FIXED_TOOL_SCHEMAS[UC_DESCRIBE].input_schema)
 TOOL_NAMES = (UC_DESCRIBE, *(t.tool for t in MIRRORED))
 
 _NAME_PART = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -273,32 +267,15 @@ class DatabricksTools:
         shape: Callable[[list[str], list[list[Any]], bool], Any],
     ) -> ToolResult:
         meta = ToolMeta(platform=Platform.DATABRICKS)
-        principal = ctx.principal.name
-        started_at = utc_timestamp()
+        stamp = StatementStamp(Platform.DATABRICKS, sql, ctx.principal.name)
         try:
             out = self.executor.execute(sql, ctx.principal, ROW_LIMIT, TIMEOUT_S)
         except self.error_types as exc:
-            meta.sql.append(
-                SqlStatement(
-                    platform=Platform.DATABRICKS,
-                    sql=sql,
-                    error=str(exc),
-                    principal=principal,
-                    started_at=started_at,
-                )
-            )
+            meta.sql.append(stamp.failed(str(exc)))
             return ToolResult(result=None, meta=meta, error=str(exc))
         meta.rows_returned = len(out.rows)
         meta.truncated = out.truncated
-        meta.sql.append(
-            SqlStatement(
-                platform=Platform.DATABRICKS,
-                sql=sql,
-                rows_returned=len(out.rows),
-                principal=principal,
-                started_at=started_at,
-            )
-        )
+        meta.sql.append(stamp.ok(len(out.rows)))
         return ToolResult(result=shape(out.columns, out.rows, out.truncated), meta=meta)
 
     def mirrored(self, tool: MirroredTool) -> Handler:
@@ -330,7 +307,7 @@ class DatabricksTools:
 
     def uc_describe(self, tool_input: dict[str, Any], ctx: Context) -> ToolResult:
         try:
-            _check_input(tool_input, (Param("object", "string", True),))
+            _check_input(tool_input, _UC_DESCRIBE_PARAMS)
             obj = str(tool_input["object"]).strip()
             sql = describe_sql(obj)
         except ToolInputError as exc:

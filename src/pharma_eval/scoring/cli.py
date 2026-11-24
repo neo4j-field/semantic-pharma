@@ -58,9 +58,14 @@ from pharma_eval.scoring.scores import (
     write_jsonl,
     write_scores,
 )
+from pharma_semantic.shared.cli_common import (
+    DEFAULT_CONFIG,
+    DEFAULT_GOLDEN,
+    DEFAULT_QUESTIONS,
+    EXIT_CONFIG,
+    EXIT_OK,
+)
 
-DEFAULT_QUESTIONS = Path("eval/questions/questions.yaml")
-DEFAULT_KEY = Path("eval/golden/golden_answers.json")
 DEFAULT_HOLDOUT_QUESTIONS = Path("eval/questions/holdout.yaml")
 DEFAULT_HOLDOUT_KEY = Path("eval/golden/holdout_answers.json")
 HUMAN_SAMPLE = "human_review.csv"
@@ -74,7 +79,6 @@ HUMAN_SAMPLE_COLUMNS = (
     "answer",
     "human_score",
 )
-DEFAULT_CONFIG = Path("eval/config")
 ORIGINAL_KEY = Path("inputs/golden_answers.json")
 
 
@@ -172,7 +176,7 @@ def cmd_check(args: argparse.Namespace) -> int:
         )
     count = write_jsonl(args.results_dir / "checks.jsonl", rows)
     print(f"checked {count} runs into {args.results_dir / 'checks.jsonl'}")
-    return 0
+    return EXIT_OK
 
 
 def _grader(args: argparse.Namespace) -> Grader:
@@ -217,7 +221,7 @@ def cmd_grade(args: argparse.Namespace) -> int:
         write_jsonl(out_path, rows.values())
         print(f"{record.run_id}: {result.verdict}", flush=True)
     print(f"{len(rows)} grades in {out_path}")
-    return 0
+    return EXIT_OK
 
 
 def _history_csv(path: Path) -> StaticQueryHistory:
@@ -249,7 +253,7 @@ def cmd_audit(args: argparse.Namespace) -> int:
     count = write_jsonl(args.results_dir / "audit.jsonl", rows)
     total = sum(r["violation_count"] for r in rows)
     print(f"audited {count} runs, {total} violations")
-    return 0
+    return EXIT_OK
 
 
 def _sample_size(n: int, fraction: float) -> int:
@@ -320,7 +324,7 @@ def cmd_sample_human(args: argparse.Namespace) -> int:
     _write_csv(out, HUMAN_SAMPLE_COLUMNS, blind)
     _write_csv(out_key, ("review_id", "run_id", "arm"), private)
     print(f"sampled {len(blind)} runs into {out}; the run key is in {out_key}")
-    return 0
+    return EXIT_OK
 
 
 def _human_scores(path: Path | None, key_path: Path | None) -> dict[str, float]:
@@ -355,7 +359,7 @@ def cmd_scores(args: argparse.Namespace) -> int:
     )
     rows = write_scores(d / "scores.csv", read_runs(d / "runs.jsonl"), inputs)
     print(f"wrote {len(rows)} rows to {d / 'scores.csv'}")
-    return 0
+    return EXIT_OK
 
 
 def cmd_report(args: argparse.Namespace) -> int:
@@ -374,7 +378,7 @@ def cmd_report(args: argparse.Namespace) -> int:
     out = args.out or d / "report.md"
     out.write_text(text, encoding="utf-8")
     print(f"wrote {out}")
-    return 0
+    return EXIT_OK
 
 
 def _original_key(args: argparse.Namespace) -> dict[str, Any]:
@@ -385,7 +389,7 @@ def cmd_replay_checker(args: argparse.Namespace) -> int:
     qset = load_questions(args.questions[0])
     report = replay_checker(args.original_dir, qset, _original_key(args))
     print(report.format("checker replay"))
-    return 0
+    return EXIT_OK
 
 
 def cmd_replay_grader(args: argparse.Namespace) -> int:
@@ -404,7 +408,7 @@ def cmd_replay_grader(args: argparse.Namespace) -> int:
         args.original_dir, qset, _original_key(args), _grader(args), on_grade=save
     )
     print(report.format("grader replay"))
-    return 0
+    return EXIT_OK
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -425,7 +429,7 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--results-dir", type=Path, required=True)
         questions(p)
         if key:
-            p.add_argument("--key", type=Path, default=DEFAULT_KEY)
+            p.add_argument("--key", type=Path, default=DEFAULT_GOLDEN)
             p.add_argument(
                 "--holdout-key",
                 type=Path,
@@ -522,7 +526,7 @@ def main(argv: list[str] | None = None) -> int:
         return int(args.func(args))
     except ConfigError as exc:
         print(f"config error: {exc}", file=sys.stderr)
-        return 2
+        return EXIT_CONFIG
 
 
 if __name__ == "__main__":

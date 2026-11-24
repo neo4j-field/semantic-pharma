@@ -1,6 +1,6 @@
 # C3: Agent tool interface
 
-Every arm calls its tools through one harness tool registry. Every tool takes a JSON object and returns the envelope below. `src/pharma_semantic/shared/tool_contract.py` holds the envelope types, the limits and the tool name lists.
+Every arm calls its tools through one harness tool registry. Every tool takes a JSON object and returns the envelope below. `src/pharma_semantic/shared/tool_contract.py` holds the envelope types, the limits, and each tool's description and input schema. The tool name lists and the harness registry derive from those schemas.
 
 ## Envelope
 

@@ -20,11 +20,12 @@ from pharma_eval.agent.config import ConfigError, GenieSettings, Principal
 from pharma_eval.agent.infra import infra_error, is_infra_failure
 from pharma_eval.agent.registry import ToolContext, ToolError
 from pharma_semantic.shared.tool_contract import (
-    ROW_LIMIT,
     Platform,
     SqlStatement,
+    StatementStamp,
     ToolMeta,
     ToolResult,
+    trim_rows,
     utc_timestamp,
 )
 
@@ -252,31 +253,24 @@ class GenieAdapter:
                 query.attachment_id,
             )
             count = rows.row_count if rows.row_count is not None else len(rows.rows)
-            statements.append(
-                SqlStatement(
-                    platform=Platform.DATABRICKS,
-                    sql=query.sql,
-                    rows_returned=count,
-                    principal=principal.name,
-                    started_at=started_at,
-                )
+            stamp = StatementStamp(
+                Platform.DATABRICKS, query.sql, principal.name, started_at
             )
+            statements.append(stamp.ok(count))
             if sample is None:
                 sample = rows
+        kept, cut = trim_rows(sample.rows) if sample else ([], False)
         result = {
             "text": state.text,
             "sql": [q.sql for q in state.queries],
             "columns": sample.columns if sample else [],
-            "rows": sample.rows[:ROW_LIMIT] if sample else [],
-            "truncated": bool(
-                sample and (sample.truncated or len(sample.rows) > ROW_LIMIT)
-            ),
+            "rows": kept,
+            "truncated": bool(sample and (sample.truncated or cut)),
             "conversation_id": state.conversation_id,
             "message_id": state.message_id,
         }
-        returned = min(len(sample.rows), ROW_LIMIT) if sample else 0
         meta = ToolMeta(
-            platform=Platform.DATABRICKS, rows_returned=returned, sql=statements
+            platform=Platform.DATABRICKS, rows_returned=len(kept), sql=statements
         )
         return ToolResult(result=result, meta=meta)
 
@@ -285,22 +279,3 @@ class GenieAdapter:
             return self.ask(str(tool_input["question"]), ctx.principal)
         except GenieError as exc:
             raise ToolError(str(exc)) from exc
-
-
-GENIE_ASK_SCHEMA: dict[str, Any] = {
-    "type": "object",
-    "properties": {
-        "question": {
-            "type": "string",
-            "description": "A natural-language question for the Genie space.",
-        }
-    },
-    "required": ["question"],
-    "additionalProperties": False,
-}
-
-GENIE_ASK_DESCRIPTION = (
-    "Ask the Databricks Genie space a question in natural language. Genie writes and "
-    "runs SQL over the governed tables and metric views. Returns its answer text, the "
-    "SQL it generated and up to 200 result rows."
-)
