@@ -87,7 +87,7 @@ case "$action" in
 
     # 5. Foreign catalog (IF NOT EXISTS)
     dbx_sql_file "$INFRA_DIR/databricks/sql/federation_catalog.sql"
-    log "Next: infra/databricks/grants.sh, then infra/databricks/smoke_federation.sh"
+    log "Next: infra/databricks/grants.sh, then uv run pharma-infra databricks smoke-federation"
     ;;
   show)
     run az databricks access-connector show "${connector[@]}" --query "{id:id, principalId:identity.principalId, location:location}" -o json

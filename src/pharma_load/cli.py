@@ -1,7 +1,7 @@
 """``pharma-load``: load the generator's data into both platforms and verify it.
 
     uv run pharma-load databricks --manifest data/manifest.json
-    uv run pharma-load fabric --manifest data/manifest.json [--method fab|api]
+    uv run pharma-load fabric --manifest data/manifest.json [--method api|fab]
     uv run pharma-load verify --manifest data/manifest.json [--platform all]
 
 Every command writes a JSON run log that records the manifest hash.
@@ -50,6 +50,13 @@ from pharma_load.verify import run_verify
 from pharma_semantic.shared.tool_contract import Platform
 
 log = logging.getLogger("pharma_load")
+
+RELOAD_WARNING = (
+    "WARNING: reloading replaced the pharma_demo tables, which drops the deployed "
+    "comments, tags, constraints, column masks and row filters. Run "
+    "`uv run pharma-dbx deploy --only metadata` before any arm D run. The harness "
+    "refuses arm D until the masks and row filters are back."
+)
 
 
 @dataclass
@@ -126,9 +133,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     fabric.add_argument(
         "--method",
-        choices=["fab", "api"],
-        default="fab",
-        help="fab: fab cp and fab table load; api: OneLake DFS and Load Table API",
+        choices=["api", "fab"],
+        default="api",
+        help=(
+            "api: OneLake DFS and the Load Schema Table API (default); "
+            "fab: fab cp and fab table load, which schema-enabled Lakehouses reject"
+        ),
     )
     verify = commands.add_parser(
         "verify", parents=[common], help="compare each platform with the manifest"
@@ -200,6 +210,8 @@ def _run(
     for warning in load_report.warnings:
         print(f"WARN {warning}")
     print(f"loaded {len(load_report.tables)} tables into {load_report.platform}")
+    if args.command == "databricks":
+        print(RELOAD_WARNING, file=sys.stderr)
     return {"ok": True, **load_report.to_dict()}
 
 

@@ -25,6 +25,7 @@ pharma-dbx = "pharma_semantic.databricks.cli:main"
 pharma-neo = "pharma_semantic.neo4j.cli:main"
 pharma-eval = "pharma_eval.agent.cli:main"
 pharma-score = "pharma_eval.scoring.cli:main"
+pharma-infra = "pharma_infra.cli:main"
 
 [dependency-groups]
 dev = [
@@ -44,6 +45,7 @@ packages = [
     "src/pharma_load",
     "src/pharma_semantic",
     "src/pharma_eval",
+    "src/pharma_infra",
 ]
 
 [tool.pytest.ini_options]
@@ -61,6 +63,6 @@ select = ["E", "F", "W", "I", "N", "UP", "B", "SIM", "RUF", "PTH"]
 [tool.mypy]
 python_version = "3.13"
 mypy_path = "src"
-packages = ["pharma_data", "pharma_load", "pharma_semantic", "pharma_eval"]
+packages = ["pharma_data", "pharma_load", "pharma_semantic", "pharma_eval", "pharma_infra"]
 ignore_missing_imports = true
 check_untyped_defs = true

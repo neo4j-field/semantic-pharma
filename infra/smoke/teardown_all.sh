@@ -48,7 +48,7 @@ if [[ -n "${FABRIC_CAPACITY_NAME:-}" && -n "${AZURE_RESOURCE_GROUP:-}" ]]; then
   state="$(capture 'Active' az fabric capacity show --resource-group "$AZURE_RESOURCE_GROUP" \
     --capacity-name "$FABRIC_CAPACITY_NAME" --query properties.state -o tsv 2>/dev/null || true)"
   if [[ "$state" == "Paused" ]]; then
-    step "Resume Fabric capacity for teardown" "$INFRA_DIR/fabric/capacity.sh" resume
+    step "Resume Fabric capacity for teardown" uv run --project "$REPO_DIR" pharma-infra fabric capacity resume
   fi
 fi
 
@@ -61,8 +61,8 @@ fi
 step "OneLake federation" "$INFRA_DIR/databricks/federation.sh" delete
 step "Role principals and groups" "$INFRA_DIR/databricks/principals.sh" delete
 step "UC catalogs and warehouse" "$INFRA_DIR/databricks/catalogs_warehouse.sh" delete
-step "Fabric workspace and Lakehouse" "$INFRA_DIR/fabric/workspace_lakehouse.sh" delete
-step "Fabric capacity" "$INFRA_DIR/fabric/capacity.sh" delete
+step "Fabric workspace and Lakehouse" uv run --project "$REPO_DIR" pharma-infra fabric workspace delete
+step "Fabric capacity" uv run --project "$REPO_DIR" pharma-infra fabric capacity delete
 
 log ""
 if ((${#failed[@]})); then

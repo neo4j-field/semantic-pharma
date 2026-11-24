@@ -32,8 +32,10 @@ def test_cli_load_verify_twice(platforms, capsys) -> None:  # type: ignore[no-un
         assert main(["databricks", *common], clients) == 0
         assert main(["fabric", *common, "--method", "api"], clients) == 0
         assert main(["verify", *common, "--wait-seconds", "0"], clients) == 0
-    out = capsys.readouterr().out
+    captured = capsys.readouterr()
+    out = captured.out
     assert "loaded 3 tables into databricks" in out
+    assert captured.err.count("pharma-dbx deploy --only metadata") == 2
     assert "0 failed" in out
     manifest_hash = json.loads(platforms.manifest_path.read_text())["manifest_hash"]
     logs = _logs(log_dir)
@@ -59,7 +61,10 @@ def test_cli_verify_failure_exit_code(platforms, capsys) -> None:  # type: ignor
 
 def test_cli_missing_env_names_the_variables(platforms, capsys) -> None:  # type: ignore[no-untyped-def]
     clients = default_clients(env={})
-    code = main(["fabric", "--manifest", str(platforms.manifest_path)], clients)
+    code = main(
+        ["fabric", "--manifest", str(platforms.manifest_path), "--method", "fab"],
+        clients,
+    )
     assert code == 2
     assert "FABRIC_WORKSPACE_NAME" in capsys.readouterr().err
     code = main(
@@ -79,7 +84,7 @@ def test_parser_defaults() -> None:
     args = build_parser().parse_args(["verify"])
     assert args.manifest == Path("data/manifest.json")
     assert (args.platform, args.no_foreign, args.wait_seconds) == ("all", False, 600)
-    assert build_parser().parse_args(["fabric"]).method == "fab"
+    assert build_parser().parse_args(["fabric"]).method == "api"
     with pytest.raises(SystemExit):
         build_parser().parse_args(["snowflake"])
 

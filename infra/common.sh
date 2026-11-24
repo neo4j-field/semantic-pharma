@@ -321,17 +321,3 @@ fab_exists() {
   out="$(fab exists "$1" 2>/dev/null || true)"
   grep -qiw 'true' <<<"$out"
 }
-
-# fabric_tsql_file FILE runs a T-SQL file on the Lakehouse SQL analytics
-# endpoint with go-sqlcmd and Entra ID (az login or another default credential).
-fabric_tsql_file() {
-  run sqlcmd -S "$FABRIC_SQL_ENDPOINT" -d "$FABRIC_LAKEHOUSE_NAME" \
-    --authentication-method ActiveDirectoryDefault -b -h -1 -W -s '|' -i "$1"
-}
-
-# fabric_tsql_value QUERY prints the first output line of a one-value query.
-fabric_tsql_value() {
-  capture '<dry-run>' sqlcmd -S "$FABRIC_SQL_ENDPOINT" -d "$FABRIC_LAKEHOUSE_NAME" \
-    --authentication-method ActiveDirectoryDefault -b -h -1 -W -Q "SET NOCOUNT ON; $1" |
-    sed -n '1p' | tr -d '[:space:]'
-}

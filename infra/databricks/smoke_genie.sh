@@ -19,7 +19,7 @@ Needs: DATABRICKS_CONFIG_PROFILE (admin) DATABRICKS_WAREHOUSE_ID
        GENIE_SMOKE_ROLE (default SUPPLY_PLANNER)
        GENIE_PARENT_PATH (optional workspace folder for the space)
 The role profile comes from $PHARMA_SECRETS_DIR/databrickscfg, written by principals.sh.
-Run after federation.sh, grants.sh and infra/fabric/smoke_load.sh.
+Run after federation.sh, grants.sh and uv run pharma-infra fabric smoke-load.
 EOF
 }
 
