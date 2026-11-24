@@ -56,4 +56,4 @@ uv run pharma-neo build
 uv run pharma-neo check
 ```
 
-The first line exports the root `.env` into the shell, the same way `infra/common.sh` loads its file. The two `pharma-neo` commands then see the same settings. `cypher-shell` runs inside the container, so it connects to the container's own port 7687, not to the published port 47687. The wipe deletes every node and relationship. The constraints and indexes stay, as they do on Aura.
+The first line exports the root `.env` into the shell, so `cypher-shell` and the two `pharma-neo` commands see the same settings. Every `pharma-*` command also reads `.env` by itself at start. To start the container, run `uv run pharma-infra neo4j local start`. `cypher-shell` runs inside the container, so it connects to the container's own port 7687, not to the published port 47687. The wipe deletes every node and relationship. The constraints and indexes stay, as they do on Aura.

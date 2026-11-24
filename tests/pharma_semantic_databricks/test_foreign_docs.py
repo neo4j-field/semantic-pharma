@@ -197,7 +197,8 @@ def test_docs_function_reads_the_table_docs_as_its_owner(all_sql: str) -> None:
 
 
 def test_roles_get_no_select_on_the_table_docs(space: dict[str, Any]) -> None:
-    # grants.sh gives SELECT on the pharma_semantic tables the Genie space lists.
+    # pharma-infra databricks grants gives SELECT on the pharma_semantic tables
+    # that the Genie space lists.
     # The docs stay behind the function, which runs with its owner's rights.
     assert TABLE_DOCS not in {t["identifier"] for t in space["data_sources"]["tables"]}
 
