@@ -6,7 +6,21 @@ from the C2 dev question set, the mirrored functions and benchmarks.
 
 The field shapes follow the version 2 export format. Text fields are lists of
 strings. Every list is sorted the way the export sorts it, so the output is
-stable. The shapes are assumptions to confirm against a live export at G3.
+stable.
+
+Sources for the version 2 format, checked field by field:
+- "Use the Genie Agents API", sections "Understanding the serialized_space field"
+  and "Validation rules for serialized_space":
+  https://docs.databricks.com/aws/en/genie-agents/conversation-api
+- databricks-sdk 0.170.0, databricks/sdk/service/dashboards.py (GenieSpace and
+  GenieAPI.create_space point to the page above for the JSON format) and
+  databricks/sdk/service/genieagents.py (GenieAgentColumnConfig and
+  GenieAgentSqlExpression, the structured form of the same fields).
+
+Version 2 renamed two column config fields. ``get_example_values`` became
+``enable_format_assistance`` and ``build_value_dictionary`` became
+``enable_entity_matching``. A version 2 space that carries a version 1 name is
+rejected with INVALID_PARAMETER_VALUE.
 """
 
 from __future__ import annotations
@@ -57,7 +71,7 @@ CODE_SUFFIXES = ("_cd", "_typ", "_stat", "_flg", "_grp", "_tier")
 CODE_COLUMNS = frozenset(
     {"brand_nm", "spclty", "team", "region", "status", "mkt_def", "fqtr", "tier"}
 )
-"""Low-cardinality columns that get example values and a value dictionary."""
+"""Low-cardinality columns that get format assistance and entity matching."""
 
 _ROW_TYPES = {
     MANY_TO_ONE: "FROM_RELATIONSHIP_TYPE_MANY_TO_ONE",
@@ -208,7 +222,11 @@ class GenieBuild:
 
 
 def _column_configs(uc_name: str, columns: list[str]) -> list[dict[str, Any]]:
-    """Example values and a value dictionary for the code-like columns of a table."""
+    """Format assistance and entity matching for the code-like columns of a table.
+
+    Format assistance samples example values so Genie learns a column's format.
+    Entity matching indexes the values so Genie can match them in a question.
+    """
     out = []
     for name in columns:
         col = name if is_delta(uc_name) else name.lower()
@@ -217,8 +235,8 @@ def _column_configs(uc_name: str, columns: list[str]) -> list[dict[str, Any]]:
             out.append(
                 {
                     "column_name": col,
-                    "get_example_values": True,
-                    "build_value_dictionary": True,
+                    "enable_format_assistance": True,
+                    "enable_entity_matching": True,
                 }
             )
     return sorted(out, key=lambda c: c["column_name"])
@@ -309,13 +327,17 @@ def _snippets(as_of: str) -> dict[str, list[dict[str, Any]]]:
     def item(
         kind: str, name: str, sql: str, display: str, synonyms: list[str], note: str
     ) -> dict[str, Any]:
-        return {
-            "id": hex_id("snippet", kind, name),
+        out: dict[str, Any] = {"id": hex_id("snippet", kind, name)}
+        if kind != "filter":
+            # Expressions and measures carry an alias in the version 2 format.
+            out["alias"] = name
+        out |= {
             "sql": [sql],
             "display_name": display,
             "synonyms": synonyms,
             "instruction": [note],
         }
+        return out
 
     filters = [
         item(

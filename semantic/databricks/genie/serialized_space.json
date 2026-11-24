@@ -284,9 +284,9 @@
       {
         "column_configs": [
           {
-            "build_value_dictionary": true,
             "column_name": "mkt_def",
-            "get_example_values": true
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
           }
         ],
         "description": [
@@ -297,9 +297,9 @@
       {
         "column_configs": [
           {
-            "build_value_dictionary": true,
             "column_name": "acct_typ",
-            "get_example_values": true
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
           }
         ],
         "description": [
@@ -310,9 +310,9 @@
       {
         "column_configs": [
           {
-            "build_value_dictionary": true,
             "column_name": "call_typ",
-            "get_example_values": true
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
           }
         ],
         "description": [
@@ -323,14 +323,14 @@
       {
         "column_configs": [
           {
-            "build_value_dictionary": true,
             "column_name": "fqtr",
-            "get_example_values": true
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
           },
           {
-            "build_value_dictionary": true,
             "column_name": "target_typ",
-            "get_example_values": true
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
           }
         ],
         "description": [
@@ -341,14 +341,14 @@
       {
         "column_configs": [
           {
-            "build_value_dictionary": true,
             "column_name": "brand_nm",
-            "get_example_values": true
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
           },
           {
-            "build_value_dictionary": true,
             "column_name": "fqtr",
-            "get_example_values": true
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
           }
         ],
         "description": [
@@ -359,9 +359,9 @@
       {
         "column_configs": [
           {
-            "build_value_dictionary": true,
             "column_name": "chnl_cd",
-            "get_example_values": true
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
           }
         ],
         "description": [
@@ -372,9 +372,9 @@
       {
         "column_configs": [
           {
-            "build_value_dictionary": true,
             "column_name": "spclty",
-            "get_example_values": true
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
           }
         ],
         "description": [
@@ -385,14 +385,14 @@
       {
         "column_configs": [
           {
-            "build_value_dictionary": true,
             "column_name": "brand_nm",
-            "get_example_values": true
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
           },
           {
-            "build_value_dictionary": true,
             "column_name": "co_flg",
-            "get_example_values": true
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
           }
         ],
         "description": [
@@ -403,9 +403,9 @@
       {
         "column_configs": [
           {
-            "build_value_dictionary": true,
             "column_name": "team",
-            "get_example_values": true
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
           }
         ],
         "description": [
@@ -423,19 +423,19 @@
       {
         "column_configs": [
           {
-            "build_value_dictionary": true,
             "column_name": "brand_nm",
-            "get_example_values": true
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
           },
           {
-            "build_value_dictionary": true,
             "column_name": "chnl_cd",
-            "get_example_values": true
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
           },
           {
-            "build_value_dictionary": true,
             "column_name": "mkt_def",
-            "get_example_values": true
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
           }
         ],
         "description": [
@@ -446,29 +446,29 @@
       {
         "column_configs": [
           {
-            "build_value_dictionary": true,
             "column_name": "abndn_flg",
-            "get_example_values": true
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
           },
           {
-            "build_value_dictionary": true,
             "column_name": "adj_stat",
-            "get_example_values": true
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
           },
           {
-            "build_value_dictionary": true,
             "column_name": "pat_typ",
-            "get_example_values": true
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
           },
           {
-            "build_value_dictionary": true,
             "column_name": "rej_rsn_cd",
-            "get_example_values": true
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
           },
           {
-            "build_value_dictionary": true,
             "column_name": "sec_pyr_flg",
-            "get_example_values": true
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
           }
         ],
         "description": [
@@ -479,19 +479,19 @@
       {
         "column_configs": [
           {
-            "build_value_dictionary": true,
             "column_name": "cvg_tier",
-            "get_example_values": true
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
           },
           {
-            "build_value_dictionary": true,
             "column_name": "pa_req_flg",
-            "get_example_values": true
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
           },
           {
-            "build_value_dictionary": true,
             "column_name": "step_req_flg",
-            "get_example_values": true
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
           }
         ],
         "description": [
@@ -502,9 +502,9 @@
       {
         "column_configs": [
           {
-            "build_value_dictionary": true,
             "column_name": "chnl_cd",
-            "get_example_values": true
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
           }
         ],
         "description": [
@@ -515,9 +515,9 @@
       {
         "column_configs": [
           {
-            "build_value_dictionary": true,
             "column_name": "chnl_cd",
-            "get_example_values": true
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
           }
         ],
         "description": [
@@ -528,9 +528,9 @@
       {
         "column_configs": [
           {
-            "build_value_dictionary": true,
             "column_name": "cvg_tier",
-            "get_example_values": true
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
           }
         ],
         "description": [
@@ -541,14 +541,14 @@
       {
         "column_configs": [
           {
-            "build_value_dictionary": true,
             "column_name": "rej_grp",
-            "get_example_values": true
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
           },
           {
-            "build_value_dictionary": true,
             "column_name": "rej_rsn_cd",
-            "get_example_values": true
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
           }
         ],
         "description": [
@@ -573,9 +573,9 @@
       {
         "column_configs": [
           {
-            "build_value_dictionary": true,
             "column_name": "region",
-            "get_example_values": true
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
           }
         ],
         "description": [
@@ -593,9 +593,9 @@
       {
         "column_configs": [
           {
-            "build_value_dictionary": true,
             "column_name": "material_typ",
-            "get_example_values": true
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
           }
         ],
         "description": [
@@ -627,9 +627,9 @@
       {
         "column_configs": [
           {
-            "build_value_dictionary": true,
             "column_name": "status",
-            "get_example_values": true
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
           }
         ],
         "description": [
@@ -640,9 +640,9 @@
       {
         "column_configs": [
           {
-            "build_value_dictionary": true,
             "column_name": "tier",
-            "get_example_values": true
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
           }
         ],
         "description": [
@@ -653,14 +653,14 @@
       {
         "column_configs": [
           {
-            "build_value_dictionary": true,
             "column_name": "primary_flg",
-            "get_example_values": true
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
           },
           {
-            "build_value_dictionary": true,
             "column_name": "qualified_flg",
-            "get_example_values": true
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
           }
         ],
         "description": [
@@ -671,9 +671,9 @@
       {
         "column_configs": [
           {
-            "build_value_dictionary": true,
             "column_name": "region",
-            "get_example_values": true
+            "enable_entity_matching": true,
+            "enable_format_assistance": true
           }
         ],
         "description": [
@@ -1217,6 +1217,7 @@
     "sql_snippets": {
       "expressions": [
         {
+          "alias": "ndc11_from_dashed",
           "display_name": "NDC11 from a dashed NDC",
           "id": "00d2e3db12a92846f07aa8924c6af380",
           "instruction": [
@@ -1231,6 +1232,7 @@
           ]
         },
         {
+          "alias": "fiscal_quarter_of_call",
           "display_name": "Fiscal quarter of a call",
           "id": "398d69d0b721257bd82153d9fc3432ff",
           "instruction": [
