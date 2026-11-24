@@ -1,7 +1,8 @@
 """The one rule that tells an infrastructure failure from a model mistake.
 
 An infrastructure failure is a dropped connection, a timeout reaching the platform,
-an HTTP 5xx, or a 429 that is still there after the client's own retries. The tool
+an HTTP 5xx, a 429 that is still there after the client's own retries, or a paused
+Fabric capacity. The tool
 raises InfraError, the registry lets it through, and the runner ends the run with
 infra_error set. Scoring leaves that run out, and the runner tries it again.
 
@@ -36,6 +37,13 @@ MSSQL_LINK_ERRORS = frozenset(
         "Communication link failure",
         "Connection timeout expired",
     }
+)
+
+# Fabric refuses every connection and statement while its capacity is paused. The
+# driver reports that as "Syntax error or access violation", so only the server
+# text in ddbc_error tells it apart from a bad statement.
+FABRIC_CAPACITY_PAUSED = (
+    "Unable to complete the action because this Fabric capacity is currently not active"
 )
 
 MAX_CAUSES = 10
@@ -101,8 +109,22 @@ def _mssql_link_error(exc: BaseException) -> bool:
     )
 
 
+def _fabric_paused(exc: BaseException) -> bool:
+    try:
+        import mssql_python
+    except ImportError:
+        return False
+    return isinstance(exc, mssql_python.Error) and FABRIC_CAPACITY_PAUSED in str(
+        getattr(exc, "ddbc_error", "")
+    )
+
+
 def _is_infra(exc: BaseException) -> bool:
-    if isinstance(exc, _network_types()) or _mssql_link_error(exc):
+    if (
+        isinstance(exc, _network_types())
+        or _mssql_link_error(exc)
+        or _fabric_paused(exc)
+    ):
         return True
     status = _http_status(exc)
     return status is not None and (
@@ -121,6 +143,19 @@ def is_infra_failure(exc: BaseException) -> bool:
         if current is None:
             return False
         if _is_infra(current):
+            return True
+        current = current.__cause__
+    return False
+
+
+def fabric_capacity_paused(exc: BaseException) -> bool:
+    """True when exc, or an error it was raised from, says the Fabric capacity is
+    paused."""
+    current: BaseException | None = exc
+    for _ in range(MAX_CAUSES):
+        if current is None:
+            return False
+        if _fabric_paused(current):
             return True
         current = current.__cause__
     return False

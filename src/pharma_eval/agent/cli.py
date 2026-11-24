@@ -14,8 +14,9 @@ connect to (run_needs), and names every unset one in a single error. With
 harness.yaml fabric.auth set to azure_cli, Fabric needs no per-role keys: the run
 warns that Fabric queries run as the operator's az login and checks that login for a
 token before it connects. A run that uses Fabric opens one Fabric connection before
-the first model call, and stops when the SQL driver cannot load OpenSSL. It exits 2
-on a config error and 3 when any run ends with an infra error.
+the first model call, and stops when the SQL driver cannot load OpenSSL or the
+capacity is paused. It exits 2 on a config error and 3 when any run ends with an
+infra error.
 """
 
 from __future__ import annotations
@@ -70,7 +71,7 @@ from pharma_eval.agent.registry import ToolHandler, ToolRegistry
 from pharma_eval.agent.runner import Runner, build_schedule
 from pharma_eval.agent.sql_backends import (
     SqlBackend,
-    check_fabric_driver,
+    check_fabric_connection,
     closing_backends,
     databricks_backend,
     fabric_backend,
@@ -312,7 +313,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         stack.enter_context(closing_backends(dict(backends)))
         if Platform.FABRIC in backends:
             fabric_role = min(needs[Service.FABRIC_SQL])
-            check_fabric_driver(backends[Platform.FABRIC], principals[fabric_role])
+            check_fabric_connection(backends[Platform.FABRIC], principals[fabric_role])
         if Arm.DATABRICKS in arms:
             dbx = backends[Platform.DATABRICKS]
             expected = load_deployed_governance(Path(harness.governance_sql))

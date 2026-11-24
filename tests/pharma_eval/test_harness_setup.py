@@ -47,12 +47,12 @@ from pharma_eval.agent.infra import InfraError
 from pharma_eval.agent.registry import ToolContext, ToolError, ToolRegistry, ToolSpec
 from pharma_eval.agent.runner import Runner, RunSpec
 from pharma_eval.agent.sql_backends import (
-    FABRIC_DRIVER_CHECK_SQL,
+    FABRIC_CHECK_SQL,
     FABRIC_SCOPE,
     OPENSSL_MISSING,
     DbApiBackend,
     SqlExecutionError,
-    check_fabric_driver,
+    check_fabric_connection,
     fabric_backend,
     probe_azure_cli_token,
 )
@@ -1051,8 +1051,8 @@ def _fabric_principal(root: Path) -> Principal:
 def test_driver_check_runs_one_select_as_the_given_principal(root: Path) -> None:
     backend = FakeSqlBackend(Platform.FABRIC)
     principal = _fabric_principal(root)
-    check_fabric_driver(backend, principal)
-    assert backend.calls == [(principal.name, FABRIC_DRIVER_CHECK_SQL)]
+    check_fabric_connection(backend, principal)
+    assert backend.calls == [(principal.name, FABRIC_CHECK_SQL)]
 
 
 def _openssl_connect(principal: Principal, timeout_s: int) -> Any:
@@ -1087,10 +1087,32 @@ def test_driver_check_stops_when_openssl_cannot_load(
         )
     )
     with pytest.raises(ConfigError) as exc:
-        check_fabric_driver(backend, _fabric_principal(root))
+        check_fabric_connection(backend, _fabric_principal(root))
     message = str(exc.value)
     assert "`direnv exec . uv run pharma-eval ...`" in message
     assert "openssl@3" in message
+    assert "\N{EM DASH}" not in message
+
+
+def test_driver_check_stops_when_the_capacity_is_paused(root: Path) -> None:
+    import mssql_python
+
+    paused = mssql_python.ProgrammingError(
+        "Syntax error or access violation",
+        "[Microsoft][SQL Server]Unable to complete the action because this Fabric "
+        "capacity is currently not active.",
+    )
+
+    def connect(principal: Principal, timeout_s: int) -> Any:
+        raise paused
+
+    backend = DbApiBackend(
+        platform=Platform.FABRIC, connect=connect, driver_errors=(mssql_python.Error,)
+    )
+    with pytest.raises(ConfigError) as exc:
+        check_fabric_connection(backend, _fabric_principal(root))
+    message = str(exc.value)
+    assert "`uv run pharma-infra fabric capacity resume`" in message
     assert "\N{EM DASH}" not in message
 
 
@@ -1099,7 +1121,7 @@ def test_driver_check_logs_any_other_failure_and_goes_on(
 ) -> None:
     backend = FakeSqlBackend(Platform.FABRIC, fail_with="Login failed for user")
     with caplog.at_level("WARNING"):
-        check_fabric_driver(backend, _fabric_principal(root))
+        check_fabric_connection(backend, _fabric_principal(root))
     assert "Login failed for user" in caplog.text
     assert len(backend.calls) == 1
 
@@ -1131,7 +1153,7 @@ def test_cmd_run_stops_before_the_first_run_when_openssl_cannot_load(
     args = _run_args(root, tmp_path, "--arms", "W", "--ids", "Q1")
     with pytest.raises(ConfigError, match="direnv exec"):
         cli.cmd_run(args)
-    assert [sql for _, sql in fabric.calls] == [FABRIC_DRIVER_CHECK_SQL]
+    assert [sql for _, sql in fabric.calls] == [FABRIC_CHECK_SQL]
 
 
 def _auth_runner(root: Path, tmp_path: Path, auth: FabricAuth) -> Runner:

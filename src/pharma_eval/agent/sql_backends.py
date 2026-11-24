@@ -18,11 +18,16 @@ from pharma_eval.agent.config import (
     FabricAuth,
     Principal,
 )
-from pharma_eval.agent.infra import InfraError, infra_error, is_infra_failure
+from pharma_eval.agent.infra import (
+    InfraError,
+    fabric_capacity_paused,
+    infra_error,
+    is_infra_failure,
+)
 from pharma_semantic.shared.tool_contract import TIMEOUT_S, Platform, trim_rows
 
 FABRIC_SCOPE = "https://database.windows.net/.default"
-FABRIC_DRIVER_CHECK_SQL = "SELECT 1"
+FABRIC_CHECK_SQL = "SELECT 1"
 OPENSSL_MISSING = "OpenSSL library could not be loaded"
 """The text mssql-python's bundled ODBC driver gives when it finds no OpenSSL it
 can load. It loads only OpenSSL 1.0, 1.1 or 3."""
@@ -32,6 +37,10 @@ OPENSSL_HINT = (
     "to 4. Start the run with `direnv exec . uv run pharma-eval ...`: .envrc points "
     "DYLD_LIBRARY_PATH at openssl@3. Install it with `brew install openssl@3` if "
     "it is missing."
+)
+CAPACITY_PAUSED_HINT = (
+    "the Fabric capacity is paused, so every Fabric query would fail. Run "
+    "`uv run pharma-infra fabric capacity resume`, then start the run again."
 )
 
 log = logging.getLogger(__name__)
@@ -279,18 +288,21 @@ def _openssl_missing(exc: BaseException) -> bool:
     return False
 
 
-def check_fabric_driver(backend: SqlBackend, principal: Principal) -> None:
-    """Open the first Fabric connection before any run, to check the driver.
+def check_fabric_connection(backend: SqlBackend, principal: Principal) -> None:
+    """Open the first Fabric connection before any run.
 
-    When the driver cannot load OpenSSL, every Fabric query in the batch would fail,
-    so this raises ConfigError and the run stops before it calls the model. Any
-    other failure is only logged. The runs meet it as before, and the batch goes on.
+    When the driver cannot load OpenSSL, or the capacity is paused, every Fabric
+    query in the batch would fail. Then this raises ConfigError and the run stops
+    before it calls the model. Any other failure is only logged. The runs meet it
+    as before, and the batch goes on.
     """
     try:
-        backend.execute(FABRIC_DRIVER_CHECK_SQL, principal, 1, TIMEOUT_S)
+        backend.execute(FABRIC_CHECK_SQL, principal, 1, TIMEOUT_S)
     except (InfraError, SqlExecutionError) as exc:
         if _openssl_missing(exc):
             raise ConfigError(OPENSSL_HINT) from exc
+        if fabric_capacity_paused(exc):
+            raise ConfigError(CAPACITY_PAUSED_HINT) from exc
         log.warning("the Fabric start-up connection failed: %s", exc)
 
 
