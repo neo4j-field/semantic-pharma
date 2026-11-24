@@ -119,7 +119,7 @@ Small means focused wiring or verification. Medium means a bounded change that n
 
 ## Phased implementation plan
 
-**Worktree baseline.** Commit `f0d2d5b` captures the approved benchmark changes on top of `c5804ca`, including the plan. The Gateway, framework, baseline review, integration, and resource configuration work use separate worktrees derived from this commit. The standalone Gateway reference is `fdecbcb`. The matched pilot comparator is `f0d2d5b`, which contains the same Gateway client and lockfile with the approved SQL fence, records, audit and scoring. If benchmark changes land before the pilot, derive both arms from the updated common commit.
+**Worktree baseline.** The offline Phase 1 qualification used `f0d2d5b`. Commit `fdecbcb` is the historical Gateway reference. The quality review starts from `9c8a6b0`, which captures the later benchmark checkpoint and its working changes. Freeze both pilot harnesses from the same reviewed benchmark commit so they share the semantic access rules, scoring, audit, data snapshot and evaluation configuration.
 
 ### Phase 1 · Qualify a maintained model integration
 
