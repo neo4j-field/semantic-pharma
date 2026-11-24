@@ -1,0 +1,24 @@
+# One service principal per role. Every tool call in a run uses the principal for the
+# question's role. This file holds environment variable names only, never secrets.
+#
+# name: the principal as it appears in system.query.history (executed_by). The auditor
+#       filters on it, so it must match the principal created in infra/databricks/.
+# databricks: OAuth machine-to-machine credentials for the SQL warehouse and Genie.
+# fabric: Microsoft Entra credentials for the Lakehouse SQL analytics endpoint.
+principals:
+  FIELD_SALES:
+    name: sp-pharma-field-sales
+    databricks: {client_id_env: PHARMA_SP_FIELD_SALES_CLIENT_ID, client_secret_env: PHARMA_SP_FIELD_SALES_CLIENT_SECRET}
+    fabric: {tenant_id_env: AZURE_TENANT_ID, client_id_env: PHARMA_SP_FIELD_SALES_CLIENT_ID, client_secret_env: PHARMA_SP_FIELD_SALES_CLIENT_SECRET}
+  COMP_ANALYST:
+    name: sp-pharma-comp-analyst
+    databricks: {client_id_env: PHARMA_SP_COMP_ANALYST_CLIENT_ID, client_secret_env: PHARMA_SP_COMP_ANALYST_CLIENT_SECRET}
+    fabric: {tenant_id_env: AZURE_TENANT_ID, client_id_env: PHARMA_SP_COMP_ANALYST_CLIENT_ID, client_secret_env: PHARMA_SP_COMP_ANALYST_CLIENT_SECRET}
+  MARKET_ACCESS:
+    name: sp-pharma-market-access
+    databricks: {client_id_env: PHARMA_SP_MARKET_ACCESS_CLIENT_ID, client_secret_env: PHARMA_SP_MARKET_ACCESS_CLIENT_SECRET}
+    fabric: {tenant_id_env: AZURE_TENANT_ID, client_id_env: PHARMA_SP_MARKET_ACCESS_CLIENT_ID, client_secret_env: PHARMA_SP_MARKET_ACCESS_CLIENT_SECRET}
+  SUPPLY_PLANNER:
+    name: sp-pharma-supply-planner
+    databricks: {client_id_env: PHARMA_SP_SUPPLY_PLANNER_CLIENT_ID, client_secret_env: PHARMA_SP_SUPPLY_PLANNER_CLIENT_SECRET}
+    fabric: {tenant_id_env: AZURE_TENANT_ID, client_id_env: PHARMA_SP_SUPPLY_PLANNER_CLIENT_ID, client_secret_env: PHARMA_SP_SUPPLY_PLANNER_CLIENT_SECRET}

@@ -1,0 +1,41 @@
+# Terms scrubbed from the analyst answer before the blind grader sees it.
+# The grader prompt in grader_prompt.md is the original experiment 1 prompt, word for word.
+# The grader sees only the question, the check rule, the answer key and the scrubbed final answer.
+# It never sees the arm, the tool trail or the transcript.
+#
+# tools: every arm-specific tool name. Each one becomes "[tool]".
+# terms: words that name a semantic layer or its artifacts. Each one becomes "[source]".
+# Matching is case-insensitive and on word boundaries. Longer terms are replaced first.
+# Base tool names and platform names stay, because every arm has them.
+tools:
+  - get_context
+  - trace_supply_exposure
+  - get_lead_times
+  - get_reference
+  - check_policy
+  - log_trace
+  - genie_ask
+  - uc_describe
+  - uc_trace_supply_exposure
+  - uc_get_lead_times
+  - uc_get_reference
+  - uc_check_policy
+terms:
+  - Neo4j knowledge layer
+  - knowledge layer
+  - knowledge-layer
+  - knowledge graph
+  - Neo4j
+  - Cypher
+  - Aura
+  - Genie One
+  - Genie space
+  - Genie Agent
+  - Genie
+  - Unity Catalog metric view
+  - metric view
+  - metric views
+  - semantic layer
+  - pharma_semantic
+  - Unity Catalog function
+  - UC function

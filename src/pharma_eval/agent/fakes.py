@@ -1,0 +1,232 @@
+"""Offline fakes for tests and the dry run. Nothing here touches a network."""
+
+from __future__ import annotations
+
+import itertools
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+from pharma_eval.agent.base_tools import ColumnInfo, TableCatalog, TableInfo
+from pharma_eval.agent.config import Principal
+from pharma_eval.agent.cost import Usage
+from pharma_eval.agent.genie import GenieMessageState, GenieQuery, GenieRows
+from pharma_eval.agent.llm import LLMResponse
+from pharma_eval.agent.sql_backends import QueryResult, SqlExecutionError
+from pharma_semantic.shared.tool_contract import Platform
+
+FAKE_USAGE = Usage(
+    input_tokens=10,
+    output_tokens=200,
+    cache_read_input_tokens=1000,
+    cache_creation_input_tokens=500,
+)
+
+
+@dataclass
+class FakeSqlBackend:
+    """Answers every query with a fixed result, or from a responder function."""
+
+    platform: Platform
+    responder: Callable[[str], QueryResult] | None = None
+    fail_with: str | None = None
+    calls: list[tuple[str, str]] = field(default_factory=list)
+
+    def execute(
+        self, sql: str, principal: Principal, max_rows: int, timeout_s: int
+    ) -> QueryResult:
+        self.calls.append((principal.name, sql))
+        if self.fail_with is not None:
+            raise SqlExecutionError(self.fail_with)
+        if self.responder is not None:
+            out = self.responder(sql)
+        else:
+            out = QueryResult(columns=["n"], rows=[[1]])
+        return QueryResult(
+            columns=out.columns,
+            rows=out.rows[:max_rows],
+            truncated=out.truncated or len(out.rows) > max_rows,
+        )
+
+
+@dataclass
+class FakeGenieClient:
+    """Completes after a set number of polls with one SQL attachment."""
+
+    polls_until_done: int = 1
+    sql: str = (
+        "SELECT region, SUM(trx) FROM pharma_demo.raw_3p.rxt_wkly GROUP BY region"
+    )
+    final_status: str = "COMPLETED"
+    polls: int = 0
+
+    def start_conversation(self, space_id: str, content: str) -> GenieMessageState:
+        return GenieMessageState(
+            conversation_id="c1", message_id="m1", status="SUBMITTED"
+        )
+
+    def get_message(
+        self, space_id: str, conversation_id: str, message_id: str
+    ) -> GenieMessageState:
+        self.polls += 1
+        if self.polls < self.polls_until_done:
+            return GenieMessageState(conversation_id, message_id, "EXECUTING_QUERY")
+        return GenieMessageState(
+            conversation_id,
+            message_id,
+            self.final_status,
+            text="Fake Genie answer.",
+            queries=[GenieQuery(attachment_id="a1", sql=self.sql)],
+            error="fake failure" if self.final_status == "FAILED" else None,
+        )
+
+    def get_query_result(
+        self, space_id: str, conversation_id: str, message_id: str, attachment_id: str
+    ) -> GenieRows:
+        return GenieRows(columns=["region", "trx"], rows=[["EAST", 10]], row_count=1)
+
+
+class FakeClock:
+    """A manual clock for polling tests."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+        self.sleeps: list[float] = []
+
+    def __call__(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+
+@dataclass
+class ScriptedLLM:
+    """Returns pre-built responses in order. Records every request."""
+
+    responses: list[LLMResponse]
+    requests: list[dict[str, Any]] = field(default_factory=list)
+
+    def create(
+        self,
+        *,
+        system: str,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None = None,
+        output_format: dict[str, Any] | None = None,
+    ) -> LLMResponse:
+        self.requests.append(
+            {"system": system, "messages": list(messages), "tools": tools}
+        )
+        return self.responses[len(self.requests) - 1]
+
+
+_ids = itertools.count(1)
+
+
+def tool_use(name: str, tool_input: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "type": "tool_use",
+        "id": f"toolu_fake_{next(_ids)}",
+        "name": name,
+        "input": tool_input,
+    }
+
+
+def text_response(text: str) -> LLMResponse:
+    return LLMResponse(
+        content=[{"type": "text", "text": text}],
+        stop_reason="end_turn",
+        usage=FAKE_USAGE,
+    )
+
+
+def tool_response(*uses: dict[str, Any], text: str = "") -> LLMResponse:
+    content: list[dict[str, Any]] = [
+        {"type": "thinking", "thinking": "Planning the next step.", "signature": "sig"}
+    ]
+    if text:
+        content.append({"type": "text", "text": text})
+    content.extend(uses)
+    return LLMResponse(content=content, stop_reason="tool_use", usage=FAKE_USAGE)
+
+
+def minimal_input(schema: dict[str, Any]) -> dict[str, Any]:
+    """A valid input for a tool schema, filling required fields with placeholders."""
+    props = schema.get("properties", {})
+    out: dict[str, Any] = {}
+    for name in schema.get("required", []):
+        spec = props.get(name, {})
+        if "enum" in spec:
+            out[name] = spec["enum"][0]
+        elif spec.get("type") == "array":
+            out[name] = ["dry-run"]
+        else:
+            out[name] = "dry-run"
+    return out
+
+
+class DryRunLLM:
+    """Three turns for any arm: list tables, SQL plus each arm tool, then answer."""
+
+    BASE = frozenset({"list_tables", "describe_table", "run_sql"})
+
+    def create(
+        self,
+        *,
+        system: str,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None = None,
+        output_format: dict[str, Any] | None = None,
+    ) -> LLMResponse:
+        turn = sum(1 for m in messages if m["role"] == "assistant") + 1
+        if turn == 1:
+            return tool_response(tool_use("list_tables", {"platform": "databricks"}))
+        if turn == 2:
+            uses = [
+                tool_use(
+                    "run_sql",
+                    {
+                        "platform": "databricks",
+                        "sql": "SELECT region, SUM(trx_qty) AS trx "
+                        "FROM pharma_demo.raw_3p.rxt_wkly GROUP BY region",
+                    },
+                ),
+                tool_use("describe_table", {"platform": "fabric", "table": "BOM"}),
+            ]
+            uses += [
+                tool_use(t["name"], minimal_input(t["input_schema"]))
+                for t in tools or []
+                if t["name"] not in self.BASE
+            ]
+            return tool_response(*uses)
+        return text_response("Dry run answer: EAST 10 TRx.")
+
+
+def dry_run_catalog() -> TableCatalog:
+    return TableCatalog(
+        tables=[
+            TableInfo(
+                platform=Platform.DATABRICKS,
+                name="pharma_demo.raw_3p.rxt_wkly",
+                comment="Weekly retail prescriptions.",
+                row_count=1000,
+                columns=(
+                    ColumnInfo("wk_end_dt", "DATE"),
+                    ColumnInfo("region", "STRING"),
+                    ColumnInfo("trx_qty", "INT"),
+                ),
+            ),
+            TableInfo(
+                platform=Platform.FABRIC,
+                name="SUPPLY_DEMO.dbo.BOM",
+                comment="Bill of materials.",
+                row_count=50,
+                columns=(
+                    ColumnInfo("PARENT_MATERIAL_ID", "VARCHAR"),
+                    ColumnInfo("CHILD_MATERIAL_ID", "VARCHAR"),
+                ),
+            ),
+        ]
+    )

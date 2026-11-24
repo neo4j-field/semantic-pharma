@@ -1,0 +1,281 @@
+"""Genie adapter for arm D's genie_ask tool.
+
+The adapter starts a conversation in the Genie space as the run's principal, polls
+the message with exponential backoff until it reaches a terminal state or the overall
+timeout, and returns the answer text, the generated SQL and a row sample.
+
+GenieClient is the seam. SdkGenieClient wraps the Databricks SDK Genie API. A client
+for Genie One MCP or the Genie Agents API can implement the same three methods.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import time
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
+from typing import Any, Protocol
+
+from pharma_eval.agent.config import ConfigError, GenieSettings, Principal
+from pharma_eval.agent.registry import ToolContext, ToolError
+from pharma_semantic.shared.tool_contract import (
+    ROW_LIMIT,
+    Platform,
+    SqlStatement,
+    ToolMeta,
+    ToolResult,
+)
+
+TERMINAL_OK = frozenset({"COMPLETED"})
+TERMINAL_FAILED = frozenset({"FAILED", "CANCELLED", "QUERY_RESULT_EXPIRED"})
+
+
+class GenieError(Exception):
+    """Genie failed, timed out or could not be reached."""
+
+
+@dataclass
+class GenieQuery:
+    """The SQL attachment of a Genie message."""
+
+    attachment_id: str
+    sql: str
+    description: str | None = None
+
+
+@dataclass
+class GenieMessageState:
+    """A transport-neutral view of one Genie message."""
+
+    conversation_id: str
+    message_id: str
+    status: str
+    text: str = ""
+    queries: list[GenieQuery] = field(default_factory=list)
+    error: str | None = None
+
+
+@dataclass
+class GenieRows:
+    columns: list[str]
+    rows: list[list[Any]]
+    row_count: int | None = None
+    truncated: bool = False
+
+
+class GenieClient(Protocol):
+    def start_conversation(self, space_id: str, content: str) -> GenieMessageState: ...
+
+    def get_message(
+        self, space_id: str, conversation_id: str, message_id: str
+    ) -> GenieMessageState: ...
+
+    def get_query_result(
+        self, space_id: str, conversation_id: str, message_id: str, attachment_id: str
+    ) -> GenieRows: ...
+
+
+def _state_from_sdk(message: Any) -> GenieMessageState:
+    text_parts: list[str] = []
+    queries: list[GenieQuery] = []
+    for attachment in message.attachments or ():
+        if attachment.text is not None and attachment.text.content:
+            text_parts.append(attachment.text.content)
+        if attachment.query is not None and attachment.query.query:
+            queries.append(
+                GenieQuery(
+                    attachment_id=attachment.attachment_id or attachment.query.id or "",
+                    sql=attachment.query.query,
+                    description=attachment.query.description,
+                )
+            )
+    status = message.status.value if message.status is not None else "SUBMITTED"
+    error = message.error.error if message.error is not None else None
+    return GenieMessageState(
+        conversation_id=message.conversation_id,
+        message_id=message.message_id or message.id,
+        status=status,
+        text="\n\n".join(text_parts),
+        queries=queries,
+        error=error,
+    )
+
+
+@contextlib.contextmanager
+def _sdk_errors() -> Iterator[None]:
+    from databricks.sdk.errors import DatabricksError
+
+    try:
+        yield
+    except DatabricksError as exc:
+        raise GenieError(f"Genie request failed: {exc}") from exc
+
+
+class SdkGenieClient:
+    """GenieClient over databricks-sdk WorkspaceClient.genie, one per principal."""
+
+    def __init__(self, workspace_client: Any) -> None:
+        self._genie = workspace_client.genie
+
+    @classmethod
+    def for_principal(cls, host: str, principal: Principal) -> SdkGenieClient:
+        from databricks.sdk import WorkspaceClient
+
+        creds = principal.databricks
+        if creds is None:
+            raise ConfigError(
+                f"principal {principal.name} has no Databricks credentials"
+            )
+        client = WorkspaceClient(
+            host=f"https://{host}",
+            client_id=creds.client_id(),
+            client_secret=creds.client_secret(),
+        )
+        return cls(client)
+
+    def start_conversation(self, space_id: str, content: str) -> GenieMessageState:
+        with _sdk_errors():
+            waiter = self._genie.start_conversation(space_id=space_id, content=content)
+        response = waiter.response
+        return GenieMessageState(
+            conversation_id=response.conversation_id,
+            message_id=response.message_id,
+            status="SUBMITTED",
+        )
+
+    def get_message(
+        self, space_id: str, conversation_id: str, message_id: str
+    ) -> GenieMessageState:
+        with _sdk_errors():
+            message = self._genie.get_message(
+                space_id=space_id,
+                conversation_id=conversation_id,
+                message_id=message_id,
+            )
+        return _state_from_sdk(message)
+
+    def get_query_result(
+        self, space_id: str, conversation_id: str, message_id: str, attachment_id: str
+    ) -> GenieRows:
+        with _sdk_errors():
+            response = self._genie.get_message_attachment_query_result(
+                space_id=space_id,
+                conversation_id=conversation_id,
+                message_id=message_id,
+                attachment_id=attachment_id,
+            )
+        statement = response.statement_response
+        if statement is None:
+            return GenieRows(columns=[], rows=[])
+        manifest = statement.manifest
+        columns = (
+            [col.name for col in manifest.schema.columns or ()]
+            if manifest is not None and manifest.schema is not None
+            else []
+        )
+        result = statement.result
+        rows = [list(r) for r in (result.data_array or ())] if result else []
+        return GenieRows(
+            columns=columns,
+            rows=rows,
+            row_count=result.row_count if result else None,
+            truncated=bool(manifest.truncated) if manifest is not None else False,
+        )
+
+
+@dataclass
+class GenieAdapter:
+    """Ask Genie one question and wait for the answer, with backoff and a timeout."""
+
+    space_id: str
+    client_for: Callable[[Principal], GenieClient]
+    settings: GenieSettings = field(default_factory=GenieSettings)
+    sleep: Callable[[float], None] = time.sleep
+    clock: Callable[[], float] = time.monotonic
+    _clients: dict[str, GenieClient] = field(default_factory=dict)
+
+    def _client(self, principal: Principal) -> GenieClient:
+        if principal.name not in self._clients:
+            self._clients[principal.name] = self.client_for(principal)
+        return self._clients[principal.name]
+
+    def wait(self, client: GenieClient, state: GenieMessageState) -> GenieMessageState:
+        deadline = self.clock() + self.settings.timeout_s
+        delay = self.settings.poll_initial_s
+        while state.status not in TERMINAL_OK | TERMINAL_FAILED:
+            if self.clock() + delay > deadline:
+                raise GenieError(
+                    f"Genie did not finish within {self.settings.timeout_s:g} s"
+                )
+            self.sleep(delay)
+            delay = min(delay * self.settings.poll_backoff, self.settings.poll_max_s)
+            state = client.get_message(
+                self.space_id, state.conversation_id, state.message_id
+            )
+        if state.status in TERMINAL_FAILED:
+            raise GenieError(
+                f"Genie {state.status.lower()}: {state.error or 'no detail'}"
+            )
+        return state
+
+    def ask(self, question: str, principal: Principal) -> ToolResult:
+        client = self._client(principal)
+        state = self.wait(client, client.start_conversation(self.space_id, question))
+        statements: list[SqlStatement] = []
+        sample: GenieRows | None = None
+        for query in state.queries:
+            rows = client.get_query_result(
+                self.space_id,
+                state.conversation_id,
+                state.message_id,
+                query.attachment_id,
+            )
+            count = rows.row_count if rows.row_count is not None else len(rows.rows)
+            statements.append(
+                SqlStatement(
+                    platform=Platform.DATABRICKS, sql=query.sql, rows_returned=count
+                )
+            )
+            if sample is None:
+                sample = rows
+        result = {
+            "text": state.text,
+            "sql": [q.sql for q in state.queries],
+            "columns": sample.columns if sample else [],
+            "rows": sample.rows[:ROW_LIMIT] if sample else [],
+            "truncated": bool(
+                sample and (sample.truncated or len(sample.rows) > ROW_LIMIT)
+            ),
+            "conversation_id": state.conversation_id,
+            "message_id": state.message_id,
+        }
+        returned = min(len(sample.rows), ROW_LIMIT) if sample else 0
+        meta = ToolMeta(
+            platform=Platform.DATABRICKS, rows_returned=returned, sql=statements
+        )
+        return ToolResult(result=result, meta=meta)
+
+    def handler(self, tool_input: dict[str, Any], ctx: ToolContext) -> ToolResult:
+        try:
+            return self.ask(str(tool_input["question"]), ctx.principal)
+        except GenieError as exc:
+            raise ToolError(str(exc)) from exc
+
+
+GENIE_ASK_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "question": {
+            "type": "string",
+            "description": "A natural-language question for the Genie space.",
+        }
+    },
+    "required": ["question"],
+    "additionalProperties": False,
+}
+
+GENIE_ASK_DESCRIPTION = (
+    "Ask the Databricks Genie space a question in natural language. Genie writes and "
+    "runs SQL over the governed tables and metric views. Returns its answer text, the "
+    "SQL it generated and up to 200 result rows."
+)
