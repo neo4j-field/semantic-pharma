@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import re
+from collections.abc import Callable
+
 import pytest
 
 from pharma_eval.agent.config import ConfigError, Principal
@@ -9,6 +12,8 @@ from pharma_eval.agent.governance_check import (
     ColumnMask,
     Governance,
     check_governance,
+    filters_sql,
+    masks_sql,
 )
 from pharma_eval.agent.sql_backends import QueryResult
 from pharma_eval.records import Role
@@ -18,23 +23,39 @@ PRINCIPALS = [
     Principal(Role.FIELD_SALES, "pharma-sp-field-sales"),
     Principal(Role.MARKET_ACCESS, "pharma-sp-market-access"),
 ]
+# The rows a live Azure Databricks workspace returned in November 2026, in the
+# column order the check selects.
 MASK_ROW = [
     "pharma_demo",
     "raw_3p",
     "pathpt_lvl",
     "pat_key",
-    "pharma_semantic",
-    "tools",
-    "gov_mask_pol_phi_02",
+    "pharma_semantic.tools.gov_mask_pol_phi_02",
 ]
 FILTER_ROW = [
     "pharma_demo",
     "core",
     "ic_goal",
-    "pharma_semantic",
-    "tools",
-    "gov_filter_pol_ic_03",
+    "pharma_semantic.tools.gov_filter_pol_ic_03",
 ]
+# The columns DESCRIBE TABLE showed for the live information_schema views.
+LIVE_COLUMNS = {
+    "column_masks": [
+        "table_catalog",
+        "table_schema",
+        "table_name",
+        "column_name",
+        "mask_name",
+        "using_columns",
+    ],
+    "row_filters": [
+        "table_catalog",
+        "table_schema",
+        "table_name",
+        "filter_name",
+        "target_columns",
+    ],
+}
 
 
 def test_parse_reads_the_repository_source() -> None:
@@ -67,7 +88,7 @@ def test_parse_takes_roles_from_the_filter_body() -> None:
 def _backend(masks: list[list[str]], filters: list[list[str]]) -> FakeSqlBackend:
     def respond(sql: str) -> QueryResult:
         rows = masks if "column_masks" in sql else filters
-        return QueryResult(columns=["c"] * 7, rows=rows)
+        return QueryResult(columns=["c"] * 5, rows=rows)
 
     return FakeSqlBackend(platform=Platform.DATABRICKS, responder=respond)
 
@@ -120,3 +141,17 @@ def test_check_maps_a_platform_error() -> None:
     backend = FakeSqlBackend(platform=Platform.DATABRICKS, fail_with="no warehouse")
     with pytest.raises(ConfigError, match="could not read Unity Catalog governance"):
         check_governance(backend, PRINCIPALS, Governance.load())
+
+
+@pytest.mark.parametrize(
+    ("view", "sql_for"), [("column_masks", masks_sql), ("row_filters", filters_sql)]
+)
+def test_queries_name_only_live_columns(
+    view: str, sql_for: Callable[[Governance], str]
+) -> None:
+    sql = sql_for(Governance.load())
+    selected = sql.split("SELECT ", 1)[1].split(" FROM ", 1)[0]
+    names = [name.strip() for name in selected.split(",")]
+    filtered = re.findall(r"concat\((\w+), '\.', (\w+)\)", sql)
+    assert set(names) <= set(LIVE_COLUMNS[view])
+    assert filtered and set(filtered[0]) <= set(LIVE_COLUMNS[view])

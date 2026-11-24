@@ -120,15 +120,18 @@ def _tables_sql(view: str, columns: str, tables: Iterable[str]) -> str:
     keys = ", ".join(sql_str(".".join(t.split(".")[1:])) for t in names)
     return (
         f"SELECT {columns} FROM {catalog}.information_schema.{view} "
-        f"WHERE lower(concat(schema_name, '.', table_name)) IN ({keys})"
+        f"WHERE lower(concat(table_schema, '.', table_name)) IN ({keys})"
     )
 
 
+# Unity Catalog's information_schema.column_masks has table_catalog, table_schema,
+# table_name, column_name, mask_name and using_columns; row_filters has
+# table_catalog, table_schema, table_name, filter_name and target_columns.
+# mask_name and filter_name are already fully qualified (catalog.schema.function).
 def masks_sql(expected: Governance) -> str:
     return _tables_sql(
         "column_masks",
-        "catalog_name, schema_name, table_name, column_name, "
-        "mask_catalog, mask_schema, mask_name",
+        "table_catalog, table_schema, table_name, column_name, mask_name",
         (m.table for m in expected.masks),
     )
 
@@ -136,8 +139,7 @@ def masks_sql(expected: Governance) -> str:
 def filters_sql(expected: Governance) -> str:
     return _tables_sql(
         "row_filters",
-        "catalog_name, schema_name, table_name, "
-        "filter_catalog, filter_schema, filter_name",
+        "table_catalog, table_schema, table_name, filter_name",
         (f.table for f in expected.row_filters),
     )
 
@@ -163,14 +165,14 @@ def check_governance(
                     masks_sql(expected), principal, MAX_ROWS, TIMEOUT_S
                 )
                 found_masks |= {
-                    ColumnMask(_fq(*r[0:3]), str(r[3]).lower(), _fq(*r[4:7]))
+                    ColumnMask(_fq(*r[0:3]), str(r[3]).lower(), _fq(r[4]))
                     for r in out.rows
                 }
             if expected.row_filters:
                 out = backend.execute(
                     filters_sql(expected), principal, MAX_ROWS, TIMEOUT_S
                 )
-                found_filters |= {(_fq(*r[0:3]), _fq(*r[3:6])) for r in out.rows}
+                found_filters |= {(_fq(*r[0:3]), _fq(r[3])) for r in out.rows}
         except SqlExecutionError as exc:
             raise ConfigError(
                 f"could not read Unity Catalog governance as {principal.name}: {exc}"
