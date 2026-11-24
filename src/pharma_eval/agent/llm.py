@@ -35,6 +35,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
+from urllib.parse import urlsplit
 
 import httpx2
 
@@ -75,7 +76,9 @@ GATEWAY_AUTH_TYPE = "databricks-cli"
 # Where the Databricks SDK and CLI read profiles from.
 DATABRICKS_CONFIG_FILE_ENV = "DATABRICKS_CONFIG_FILE"
 DEFAULT_DATABRICKS_CONFIG_FILE = "~/.databrickscfg"
-# The CLI the SDK runs for a token when the profile names no databricks_cli_path.
+# The CLI the SDK runs for a token. The env var wins over the profile's
+# databricks_cli_path, and the CLI on PATH is the fallback.
+DATABRICKS_CLI_PATH_ENV = "DATABRICKS_CLI_PATH"
 DATABRICKS_CLI = "databricks"
 # Go's text when a host name does not resolve: a wrong host, or no DNS at all.
 UNKNOWN_HOST = "no such host"
@@ -202,16 +205,22 @@ class _RequestCapturedError(Exception):
 
 
 def _bare_host(host: str) -> str:
-    """A host without scheme, path or trailing dot, in lower case."""
-    host = host.strip().lower().removeprefix("https://").removeprefix("http://")
-    return host.split("/", 1)[0].rstrip(".")
+    """A host name without scheme, port, path, query or trailing dot, in lower
+    case."""
+    text = host.strip()
+    if "://" not in text:
+        text = f"https://{text}"
+    return (urlsplit(text).hostname or "").rstrip(".")
 
 
 def _profile_settings(profile: str) -> Mapping[str, str] | None:
     """The profile's section of the Databricks config file, or None when the file
-    or the profile is missing. Read the way the SDK reads it, with no defaults."""
+    or the profile is missing. Read the way the SDK reads it: no defaults section,
+    and no interpolation, so a % in a value is plain text."""
     path = os.environ.get(DATABRICKS_CONFIG_FILE_ENV) or DEFAULT_DATABRICKS_CONFIG_FILE
-    parser = configparser.ConfigParser(default_section="__no_defaults__")
+    parser = configparser.ConfigParser(
+        default_section="__no_defaults__", interpolation=None
+    )
     try:
         parser.read(Path(path).expanduser(), encoding="utf-8")
     except configparser.Error:
@@ -223,7 +232,11 @@ def _profile_settings(profile: str) -> Mapping[str, str] | None:
 
 def _cli_missing(settings: Mapping[str, str] | None) -> bool:
     """True when the CLI the SDK would run for a token is not there."""
-    cli = (settings or {}).get("databricks_cli_path") or DATABRICKS_CLI
+    cli = (
+        os.environ.get(DATABRICKS_CLI_PATH_ENV)
+        or (settings or {}).get("databricks_cli_path")
+        or DATABRICKS_CLI
+    )
     return shutil.which(cli) is None
 
 
@@ -282,9 +295,10 @@ class Gateway:
         The SDK gets the first token while it builds the config, so a lost network
         fails here too. The message says so, since the profile may be fine. A
         missing Databricks CLI and a host that does not resolve get messages of
-        their own. A profile for another workspace host only logs a warning: the
-        CLI mints its token for the profile's host, which the gateway on this host
-        is likely to refuse with a 401.
+        their own. A profile for another workspace host only logs a warning. A CLI
+        of 0.207.1 or newer gets its token by --profile, for the profile's host,
+        which the gateway on this host is likely to refuse with a 401. An older CLI
+        gets it by --host, for this host, which needs a login for this host.
         """
         from databricks.sdk.core import Config
 
@@ -304,17 +318,16 @@ class Gateway:
             if _cli_missing(settings):
                 raise ConfigError(
                     f"Databricks profile {self.profile} signs in through the "
-                    "Databricks CLI, and the CLI was not found. Install it, or set "
-                    "databricks_cli_path in the profile, then run `databricks auth "
-                    f"login --profile {self.profile}` and start again."
+                    "Databricks CLI, and the CLI was not found. Install it, or "
+                    f"set {DATABRICKS_CLI_PATH_ENV} or databricks_cli_path in the "
+                    "profile, then run `databricks auth login --profile "
+                    f"{self.profile}` and start again."
                 ) from exc
             if UNKNOWN_HOST in text:
-                profile_host = (settings or {}).get("host", "its host")
                 raise ConfigError(
-                    f"Databricks profile {self.profile} could not reach "
-                    f"{profile_host}, because the host name does not resolve: {exc}. "
-                    "Check the host in the profile. If it is right, check the "
-                    "network, then start again."
+                    f"Databricks profile {self.profile} could not get a token, "
+                    f"because a host name does not resolve: {exc}. "
+                    f"{self._hosts_to_check(settings)}"
                 ) from exc
             if is_infra_failure(exc):
                 raise ConfigError(
@@ -329,15 +342,38 @@ class Gateway:
             ) from exc
         return DatabricksTokenAuth(config, self.profile)
 
+    def _other_host(self, settings: Mapping[str, str] | None) -> str | None:
+        """The profile's host when it differs from the gateway's, else None."""
+        profile_host = _bare_host((settings or {}).get("host", ""))
+        if profile_host and profile_host != _bare_host(self.host):
+            return profile_host
+        return None
+
+    def _hosts_to_check(self, settings: Mapping[str, str] | None) -> str:
+        """Which host names to check. A new CLI looks up the profile's host, and an
+        older one looks up the gateway's."""
+        gateway_host = _bare_host(self.host)
+        other = self._other_host(settings)
+        then = "check the network, then start again."
+        if other is None:
+            return f"Check the host name {gateway_host}. If it is right, {then}"
+        return (
+            f"Check the profile's host {other} and the gateway host "
+            f"{gateway_host}. If both are right, {then}"
+        )
+
     def _warn_other_host(self, settings: Mapping[str, str] | None) -> None:
-        profile_host = (settings or {}).get("host")
-        if profile_host and _bare_host(profile_host) != _bare_host(self.host):
+        other = self._other_host(settings)
+        if other is not None:
             log.warning(
-                "Databricks profile %s is for %s, but the gateway is on %s. The CLI "
-                "gets its token for the profile's host, so the gateway is likely "
-                "to refuse it with a 401. Point %s at a profile for %s.",
+                "Databricks profile %s is for %s, but the gateway is on %s. A "
+                "Databricks CLI of 0.207.1 or newer gets its token for the "
+                "profile's host, which the gateway is likely to refuse with a "
+                "401. An older CLI asks for a token for %s, which needs a "
+                "login for that host. Point %s at a profile for %s.",
                 self.profile,
-                _bare_host(profile_host),
+                other,
+                self.host,
                 self.host,
                 DATABRICKS_PROFILE_ENV,
                 self.host,

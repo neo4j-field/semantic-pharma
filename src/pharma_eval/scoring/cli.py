@@ -24,7 +24,12 @@ from pathlib import Path
 from typing import Any
 
 from pharma_eval.agent.config import ConfigError, load_harness_config
-from pharma_eval.agent.llm import AnthropicMessagesClient, Gateway, LLMRequestError
+from pharma_eval.agent.llm import (
+    AnthropicMessagesClient,
+    Gateway,
+    LLMError,
+    LLMRequestError,
+)
 from pharma_eval.questions import Question, load_questions
 from pharma_eval.records import RunRecord, read_runs
 from pharma_eval.scoring.auditor import (
@@ -63,6 +68,7 @@ from pharma_semantic.shared.cli_common import (
     DEFAULT_GOLDEN,
     DEFAULT_QUESTIONS,
     EXIT_CONFIG,
+    EXIT_INFRA,
     EXIT_OK,
     load_settings,
 )
@@ -539,6 +545,11 @@ def main(argv: list[str] | None = None) -> int:
     except LLMRequestError as exc:
         print(f"model request refused: {exc}", file=sys.stderr)
         return EXIT_CONFIG
+    except LLMError as exc:
+        # The gateway or the network failed after the client's own retries. A
+        # restart picks up where this one stopped.
+        print(f"model call failed with an infra error: {exc}", file=sys.stderr)
+        return EXIT_INFRA
 
 
 if __name__ == "__main__":

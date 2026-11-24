@@ -74,6 +74,8 @@ A wrong answer, a SQL error, a Genie timeout or a refused call is a result, not 
 
 The runner appends a record with `infra_error` set for each failed attempt. `pharma-eval run --rerun-infra` re-runs only the runs whose last attempt failed. Every failed attempt stays in `runs.jsonl`. The report gives per arm the unresolved infra failures and the failed attempts that a re-run replaced. A run still failing after re-runs is left out of the score statistics and listed.
 
+A run whose conversation outgrows the model's context window is a result, not an infra failure. It ends with `stop_reason` `context_too_long` and no `infra_error`, so no re-run repeats it. It scores 0 with the verdict `context_too_long`, and it stays in the score statistics. A human score replaces the 0, and the verdict stays `context_too_long`. The human review sample never picks these runs. The report gives per arm the scored eval runs and how many of them ended this way.
+
 ## Human review
 
 A reviewer scores a random 10% of completed runs. The sample is stratified by arm and drawn with a fixed seed after the batch ends. The reviewer sees the same blind view as the grader. The report gives the agreement rate between the human score and the checker score, and between the human score and the grader score.
@@ -84,4 +86,4 @@ The pilot runs one replicate per arm per eval question. Its purpose is to find i
 
 ## Change log
 
-No changes yet.
+- **2026-11-24, context too long:** A run whose conversation outgrows the model's context window now scores 0 with the verdict `context_too_long`, and a human score can replace the 0. The harness moved to the Databricks AI Gateway, and this rule gives such a run a fixed score instead of an infra re-run. The change was made before the pilot.

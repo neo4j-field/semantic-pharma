@@ -19,7 +19,7 @@ For the design, read `../architecture.md` and `../pipeline.md`. For the two laye
 
 ## Key facts
 
-- **Cost:** Every command in this runbook runs on your machine. No command here calls Azure, Databricks, Fabric, Neo4j Aura or the Anthropic API.
+- **Cost:** Every command in this runbook runs on your machine. No command here calls Azure, Databricks, Fabric, Neo4j Aura or a model.
 - **Working folder:** Run every command from the repo root. The default paths are relative to the repo root.
 - **Determinism:** The generator uses seed 42 by default. The same seed always writes the same bytes and the same manifest hash.
 - **Git:** The `data/` folder is in `.gitignore`. The golden answers, the contracts and both compiled layers are committed.

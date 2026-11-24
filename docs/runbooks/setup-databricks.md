@@ -61,7 +61,7 @@ databricks auth login --host https://accounts.azuredatabricks.net --account-id <
 az login && az account set --subscription <id>
 ```
 
-Put `pharma-admin` in `DATABRICKS_CONFIG_PROFILE` and `pharma-account` in `DATABRICKS_ACCOUNT_PROFILE` in the root `.env`. Copy `.env.sample` to `.env` first. The file is gitignored and mode 600. It holds secrets, so never commit it.
+Put `pharma-admin` in `DATABRICKS_CONFIG_PROFILE` and `pharma-account` in `DATABRICKS_ACCOUNT_PROFILE` in the root `.env`. The eval harness and the grader also sign in to the Databricks AI Gateway with `pharma-admin`. Copy `.env.sample` to `.env` first. The file is gitignored and mode 600. It holds secrets, so never commit it.
 
 ## Build order
 

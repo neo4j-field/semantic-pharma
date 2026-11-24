@@ -219,6 +219,7 @@ This subpackage is the harness. It runs Claude per arm and question as each role
 - **`run`:** This command runs a batch against the real platforms and the model API. It checks the manifest hash and arm D's `--layer-snapshot` before it connects. `--rerun-infra` repeats only runs that ended with an infra failure.
 - **`schedule`:** This command prints the interleaved run order.
 - **`dry-run`:** This command runs every arm on one dev question with fakes.
+- **`gateway-check`:** This command sends one short message through the Databricks AI Gateway with the run's settings. It is a small paid model call. `--dry-run` prints the request with the token redacted and sends nothing.
 
 **Modules:**
 
@@ -226,7 +227,7 @@ This subpackage is the harness. It runs Claude per arm and question as each role
 - **config.py:** This module loads `eval/config/*.yaml` and the role principals.
 - **runner.py:** This module schedules runs and writes `runs.jsonl`, transcripts and raw logs.
 - **loop.py:** This module holds `run_agent`, the same manual tool-use loop for every arm.
-- **llm.py:** This module is the only path to Claude, through `LLMClient` and `AnthropicMessagesClient`.
+- **llm.py:** This module is the only path to Claude, through `LLMClient` and `AnthropicMessagesClient`. The client calls the Databricks AI Gateway at `https://<DATABRICKS_HOST>/ai-gateway/anthropic` as the `DATABRICKS_CONFIG_PROFILE` profile. It uses no Anthropic API key.
 - **prompts.py:** This module holds the shared system prompt and one paragraph per arm.
 - **registry.py:** This module dispatches tool calls by name and returns C3 envelopes.
 - **base_tools.py:** This module holds `list_tables`, `describe_table` and `run_sql`, which every arm gets.

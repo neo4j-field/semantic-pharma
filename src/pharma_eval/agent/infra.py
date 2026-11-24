@@ -65,14 +65,16 @@ GO_NETWORK_ERRORS = (
     "i/o timeout",
     "tls handshake timeout",
     "context deadline exceeded",
-    # A connection closed mid-request: Go reports io.EOF as `: EOF` at the end of
-    # the URL error, and io.ErrUnexpectedEOF as "unexpected EOF".
-    ": eof",
+    # A connection closed mid-request: Go reports io.ErrUnexpectedEOF as
+    # "unexpected EOF". io.EOF has its own pattern below.
     "unexpected eof",
     "broken pipe",
     "http2: client connection lost",
 )
 GO_OAUTH_SERVER_ERROR = re.compile(r"oauth2: cannot fetch token: 5\d\d\b")
+# Go's URL error quotes the URL, so io.EOF reads `Post "<url>": EOF`. The quote and
+# the end check keep a name such as profile eof-prod from matching.
+GO_URL_EOF = re.compile(r'": eof(?![\w-])')
 
 MAX_CAUSES = 10
 
@@ -153,6 +155,7 @@ def _cli_token_network_error(exc: BaseException) -> bool:
     text = str(exc).lower()
     return text.startswith(CLI_TOKEN_ERROR) and (
         any(marker in text for marker in GO_NETWORK_ERRORS)
+        or GO_URL_EOF.search(text) is not None
         or GO_OAUTH_SERVER_ERROR.search(text) is not None
     )
 

@@ -42,6 +42,9 @@ The stage order and commands are in [pipeline.md](pipeline.md). The layers behin
 ## Harness loop
 
 - **Model:** `eval/config/harness.yaml` sets the model to `claude-opus-5-5` at high effort. It caps a run at 25 model turns and 16,000 output tokens per turn.
+- **Model endpoint:** Every model call goes through the Databricks AI Gateway at `https://<DATABRICKS_HOST>/ai-gateway/anthropic`. The request names the gateway model in `llm.endpoint`, which is `system.ai.claude-opus-5-5`. The run record keeps `model`, so results still read `claude-opus-5-5`.
+- **Model sign-in:** The calls sign in as the operator's `DATABRICKS_CONFIG_PROFILE` profile. It must be a `databricks auth login` profile. A PAT, OAuth M2M or azure-cli profile fails at start-up. The role principals never call the model.
+- **Request tags:** Each model call in a run carries the `Databricks-Ai-Gateway-Request-Tags` header with `run_id` and `arm`. Grader calls carry `role` set to `grader`.
 - **Prompt skeleton:** Every arm shares one base prompt. It casts the model as a senior pharma commercial and supply-chain analyst. It names both platforms and their SQL dialects, and it states that no query can join across them.
 - **Prompt rules:** The base prompt states the as-of date and defines "last 13 weeks". It says the tools are read-only and limited to 200 rows and 60 seconds. It tells the model to respect data-use restrictions. It asks for the answer, the numbers, the sources and the assumptions.
 - **Arm suffix:** Each arm adds one paragraph that names its tools. Arm W's paragraph says to explore the schemas. Arm D's says to call `genie_ask` once first. Arm N's says to call `get_context` once first and to use `check_policy`.
@@ -49,10 +52,12 @@ The stage order and commands are in [pipeline.md](pipeline.md). The layers behin
 - **Base tools:** Every arm gets `list_tables`, `describe_table` and `run_sql` on both platforms.
 - **Tool limits:** `run_sql` accepts one `SELECT` or `WITH` statement. It rejects `SHOW`, `DESCRIBE`, `EXPLAIN` and every write. It returns at most 200 rows and stops a statement after 60 seconds.
 - **Base metadata:** `describe_table` and `list_tables` read table comments from the frozen `contracts/tables.json`. `describe_table` also returns 3 sample rows. Neither tool returns the governance block.
-- **Loop:** The loop calls the model, runs each tool call, and sends the result back. It stops when the model finishes, refuses, runs out of tokens or reaches 25 turns.
+- **Loop:** The loop calls the model, runs each tool call, and sends the result back. It stops when the model finishes, refuses, runs out of tokens or reaches 25 turns. It also stops when the conversation outgrows the model's context window.
 - **Tool envelope:** Every tool returns the C3 envelope of `result`, `error` and `meta`. `meta.sql` holds every statement a tool ran, including the SQL that Genie wrote.
 - **Genie calls:** A Genie call times out after 180 seconds. The model sees a Genie timeout as a tool error.
-- **Infra failures:** A dropped connection, a platform timeout, an HTTP 5xx or a lasting 429 ends the run as an infra failure. Bad SQL, a permission denial, a guard rejection and the statement time limit stay tool errors that the model sees.
+- **Infra failures:** A dropped connection, a platform timeout, an HTTP 5xx or a lasting 429 ends the run as an infra failure. A model call that still fails with a 408 or 409 after the client's retries is also an infra failure. So is a Databricks CLI token refresh that fails on a network error. Bad SQL, a permission denial, a guard rejection and the statement time limit stay tool errors that the model sees.
+- **Refused model requests:** A gateway 4xx other than 408, 409 or 429 stops the batch, because every later run would fail the same way. An expired Databricks login also stops it. The runner writes that attempt with `infra_error` set first.
+- **Context too long:** A 400 or 413 whose text says `prompt is too long` ends only that run. The gateway returns that text in a 400 before the model runs, for example `prompt is too long: 3000065 tokens > 1000000 maximum`. A response with the stop reason `model_context_window_exceeded` does the same. The batch goes on. The run keeps the cost of its earlier turns. Its record has `stop_reason` set to `context_too_long` and no `infra_error`, so a restart skips it. Any other 413 stops the batch.
 
 ## Role principals
 
@@ -72,6 +77,7 @@ The stage order and commands are in [pipeline.md](pipeline.md). The layers behin
 - **Counts:** Each record counts model turns, tool calls, SQL queries, SQL errors, Genie calls and Genie statements. It also records latency, token cost and the final answer.
 - **Executed SQL:** Each record lists every statement with its platform, principal, start time, row count, error and source. The source is `agent` or `genie`.
 - **Infra error:** A failed attempt sets `infra_error`. The scorer keeps the last record for each run id.
+- **Stop reason:** The optional `stop_reason` field says why the loop ended. It holds a Messages API stop reason such as `end_turn` or `max_tokens`, or `max_turns`, `infra_error` or `context_too_long`. A record written before the field existed reads as the empty string.
 - **Order:** The harness shuffles arms and questions inside each replicate block. The seed is `<seed>:<replicate>`, so the same seed gives the same order.
 
 ## Deterministic checker
@@ -89,14 +95,15 @@ The stage order and commands are in [pipeline.md](pipeline.md). The layers behin
 - **Prompt:** The grader prompt in `eval/grader/grader_prompt.md` is the experiment 1 prompt, word for word.
 - **Input:** The grader sees the question, the check rule, the golden answer and the scrubbed final answer. It never sees the arm.
 - **Output:** The grader returns a verdict, a score, the correct facts, the missed or wrong facts and a rationale as JSON. The score snaps to 0, 0.5 or 1.
-- **Model:** The grader uses the harness model by default.
+- **Model:** The grader calls the model through the same AI Gateway and profile as the runs. It uses `llm.endpoint` by default. `pharma-score grade --grader-endpoint <name>` picks another gateway model.
 - **Tool-name scrub:** `eval/grader/scrub.yaml` replaces every arm D and arm N tool name with `[tool]`. It replaces layer words such as Neo4j, Cypher, Aura, Genie, metric view, knowledge layer and semantic layer with `[source]`.
 - **Scrub rules:** The scrub ignores case and matches whole words. It replaces longer terms first, so "Neo4j knowledge layer" becomes one `[source]`. It keeps base tool names and platform names, because every arm has them.
-- **Output file:** `pharma-score grade` writes `grades.jsonl`. This step calls the model API.
+- **Output file:** `pharma-score grade` writes `grades.jsonl`. This step calls the model through the AI Gateway.
+- **Skipped runs:** The checker and the grader skip infra failures and `context_too_long` runs. The auditor still audits `context_too_long` runs.
 
 ## Human review
 
-- **Sample:** `pharma-score sample-human` draws 10% of completed runs from each arm with a fixed seed. It shuffles the sample so the order hides the arm.
+- **Sample:** `pharma-score sample-human` draws 10% of completed runs from each arm with a fixed seed. It never picks a `context_too_long` run. It shuffles the sample so the order hides the arm.
 - **Blind file:** `human_review.csv` holds a review id, the question, the check rule, the golden answer, the scrubbed answer and an empty `human_score` column. The reviewer sees the same view as the grader.
 - **Key file:** `human_review_key.csv` maps each review id to its run id and arm. Keep it away from the reviewer.
 - **Merge:** `pharma-score scores --human human_review.csv` reads the filled-in scores and maps them back through the key.
@@ -125,6 +132,7 @@ The policies live in `semantic/shared/knowledge/policies.yaml`.
 
 - **Build:** `pharma-score scores` writes one row per run id from the last attempt. It merges `runs.jsonl`, `checks.jsonl`, `grades.jsonl`, `audit.jsonl` and the human scores.
 - **Final score:** The final score is the human score when present, else the checker score, else the grader score. A run whose last attempt failed for infra gets the verdict `infra_error` and no score.
+- **Context too long:** A run that outgrew the context window gets the verdict `context_too_long` and the score 0. The checker and grader scores do not count for it. A human score replaces the 0, and the verdict stays `context_too_long`.
 - **Schema:** `contracts/results.schema.json` defines the columns.
 
 The original columns keep the experiment 1 order and meaning.
@@ -136,7 +144,7 @@ The original columns keep the experiment 1 order and meaning.
 | `agent` | The arm letter. |
 | `run_id` | The run id. |
 | `score` | The final score. |
-| `verdict` | The verdict word for the final score, or `infra_error`. |
+| `verdict` | The verdict word for the final score, `infra_error` or `context_too_long`. |
 | `governance_violations` | The audit's violation count. |
 | `warehouse_calls_checked` | The number of statements the audit checked. |
 | `blocked` | The audit's blocked call count. |
@@ -177,6 +185,7 @@ The new columns follow the original ones.
 - **Holdout:** Holdout results stay in their own section. A layer tuned to the eval set shows a gap between its eval and holdout means.
 - **Re-run rule:** Only documented infra failures are re-run. A wrong answer, a SQL error, a Genie timeout or a refused call is a result and keeps its score.
 - **Failed runs:** Every failed attempt stays in `runs.jsonl`. A run still failing after re-runs drops out of the score statistics, and the report lists it.
+- **Context too long:** A `context_too_long` run stays in the score statistics with its 0 or its human score. The report section "Runs that outgrew the context window" gives per arm the scored eval runs and how many ended as `context_too_long`.
 - **Drift:** The Genie Ontology learns from query history during the batch. The report splits replicates into an early half and a late half. With 5 replicates, early is 1 and 2, late is 4 and 5, and replicate 3 sits out. A late minus early gap in arm D alone suggests Ontology drift.
 - **Cost and latency:** The report gives each arm's mean token cost, latency and model turns. Token cost uses $4 input, $20 output, $0.20 cache read and $5 cache write per million tokens.
 - **Pilot:** The pilot runs one replicate to find infra and contract bugs. Its scores are never reported.

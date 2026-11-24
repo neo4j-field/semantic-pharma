@@ -35,6 +35,8 @@ from pharma_eval.agent.llm import (
     LLMContextTooLongError,
     LLMError,
     LLMRequestError,
+    _bare_host,
+    _profile_settings,
 )
 from pharma_eval.agent.registry import ToolRegistry
 from pharma_eval.agent.runner import Runner, RunSpec
@@ -270,6 +272,21 @@ def test_a_conversation_over_the_context_window_is_its_own_error(
     assert str(code) in str(exc.value)
     # Sending the same conversation again cannot make it fit.
     assert len(sent) == 1
+
+
+def test_the_gateway_wrapped_context_window_error_is_its_own_error() -> None:
+    # The body the AI Gateway returned on 2026-11-24 for a 3M-token prompt to
+    # system.ai.claude-opus-5-5: the Anthropic message inside a Databricks error.
+    body = {
+        "error_code": "BAD_REQUEST",
+        "message": '{"message":"prompt is too long: 3000065 tokens > 1000000 maximum"}',
+    }
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(400, json=body)
+
+    with pytest.raises(LLMContextTooLongError, match="prompt is too long"):
+        _ask(_client(handler))
 
 
 def test_a_413_without_the_prompt_text_names_a_size_limit() -> None:
@@ -530,8 +547,33 @@ def test_a_gateway_profile_whose_host_does_not_resolve_says_to_check_it(
     with pytest.raises(ConfigError) as exc:
         Gateway(host=HOST, profile=PROFILE).auth()
     message = str(exc.value)
-    assert f"could not reach https://{HOST}" in message
-    assert "Check the host in the profile" in message
+    assert "a host name does not resolve" in message
+    assert f"Check the host name {HOST}. If it is right" in message
+
+
+def test_an_unknown_host_names_both_hosts_when_they_differ(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A new CLI looks up the profile's host and an old one the gateway's.
+    other = "adb-2.azuredatabricks.net"
+    _cli_profile(tmp_path, monkeypatch, "unknown-host", profile_host=other)
+    with pytest.raises(ConfigError) as exc:
+        Gateway(host=HOST, profile=PROFILE).auth()
+    assert (
+        f"Check the profile's host {other} and the gateway host {HOST}. If both "
+        "are right" in str(exc.value)
+    )
+
+
+def test_a_percent_sign_in_the_profile_is_plain_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Interpolation would raise InterpolationSyntaxError on a lone %.
+    _cli_profile(tmp_path, monkeypatch, "ok")
+    cfg = tmp_path / "databrickscfg"
+    cfg.write_text(cfg.read_text() + "note = 100% ok\n")
+    assert _profile_settings(PROFILE)["note"] == "100% ok"
+    Gateway(host=HOST, profile=PROFILE).auth()
 
 
 def test_a_missing_databricks_cli_says_to_install_it(
@@ -541,6 +583,26 @@ def test_a_missing_databricks_cli_says_to_install_it(
     cli.unlink()
     with pytest.raises(ConfigError, match="the CLI was not found"):
         Gateway(host=HOST, profile=PROFILE).auth()
+
+
+def test_the_cli_path_env_var_wins_over_the_profile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The SDK runs DATABRICKS_CLI_PATH ahead of the profile's databricks_cli_path.
+    cli = _cli_profile(tmp_path, monkeypatch, "ok")
+    monkeypatch.setenv("DATABRICKS_CLI_PATH", str(tmp_path / "no-such-cli"))
+    with pytest.raises(ConfigError, match="the CLI was not found") as exc:
+        Gateway(host=HOST, profile=PROFILE).auth()
+    assert "DATABRICKS_CLI_PATH" in str(exc.value)
+    # A working CLI in the env var covers a profile path that is gone. The fake
+    # CLI reads its mode and version files from beside itself.
+    moved = tmp_path / "env-bin"
+    moved.mkdir()
+    for name in ("databricks", "databricks.mode", "databricks.version"):
+        (tmp_path / name).rename(moved / name)
+    assert not cli.exists()
+    monkeypatch.setenv("DATABRICKS_CLI_PATH", str(moved / "databricks"))
+    Gateway(host=HOST, profile=PROFILE).auth()
 
 
 def test_a_missing_cli_on_path_says_to_install_it(
@@ -567,6 +629,8 @@ def test_a_profile_for_another_host_logs_a_warning(
     with caplog.at_level(logging.WARNING, logger="pharma_eval.agent.llm"):
         Gateway(host=HOST, profile=PROFILE).auth()
     assert f"is for {other}, but the gateway is on {HOST}" in caplog.text
+    # An old CLI asks for a token by --host, so the warning covers both CLIs.
+    assert f"An older CLI asks for a token for {HOST}" in caplog.text
 
 
 def test_a_profile_for_the_same_host_logs_nothing(
@@ -576,6 +640,32 @@ def test_a_profile_for_the_same_host_logs_nothing(
 ) -> None:
     # The same host, written with a trailing slash and in upper case.
     _cli_profile(tmp_path, monkeypatch, "ok", profile_host=f"{HOST.upper()}/")
+    with caplog.at_level(logging.WARNING, logger="pharma_eval.agent.llm"):
+        Gateway(host=HOST, profile=PROFILE).auth()
+    assert "but the gateway is on" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("written", "bare"),
+    [
+        (f"https://{HOST}", HOST),
+        (f"{HOST.upper()}.", HOST),
+        (f"https://{HOST}:443/", HOST),
+        (f"{HOST}:443", HOST),
+        (f"{HOST}?o=1", HOST),
+        (f"https://{HOST}/?o=1#x", HOST),
+    ],
+)
+def test_bare_host_drops_scheme_port_path_and_query(written: str, bare: str) -> None:
+    assert _bare_host(written) == bare
+
+
+def test_a_profile_host_with_a_port_logs_nothing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _cli_profile(tmp_path, monkeypatch, "ok", profile_host=f"{HOST}:443")
     with caplog.at_level(logging.WARNING, logger="pharma_eval.agent.llm"):
         Gateway(host=HOST, profile=PROFILE).auth()
     assert "but the gateway is on" not in caplog.text
@@ -669,6 +759,37 @@ def test_a_refused_check_exits_as_a_config_error(
     code = cli.main(["gateway-check", "--config-dir", str(root / "eval/config")])
     assert code == cli.EXIT_CONFIG
     assert "model request refused" in capsys.readouterr().err
+
+
+def test_a_gateway_outage_in_the_check_exits_as_infra(
+    root: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("DATABRICKS_HOST", HOST)
+    monkeypatch.setenv("DATABRICKS_CONFIG_PROFILE", PROFILE)
+    monkeypatch.setattr(
+        AnthropicMessagesClient,
+        "for_gateway",
+        lambda *args, **kwargs: _client(_status(503)),
+    )
+    code = cli.main(["gateway-check", "--config-dir", str(root / "eval/config")])
+    assert code == cli.EXIT_INFRA
+    assert "model call failed with an infra error" in capsys.readouterr().err
+
+
+def test_a_gateway_outage_while_grading_exits_as_infra(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def outage(args: object) -> int:
+        raise LLMError("APIConnectionError: connection reset")
+
+    monkeypatch.setattr(score_cli, "cmd_grade", outage)
+    code = score_cli.main(["grade", "--results-dir", str(tmp_path)])
+    assert code == score_cli.EXIT_INFRA
+    assert "model call failed with an infra error" in capsys.readouterr().err
 
 
 # ------------------------------------------------------------ runner

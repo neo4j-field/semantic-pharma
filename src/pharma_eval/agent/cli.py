@@ -82,6 +82,7 @@ from pharma_eval.agent.llm import (
     AnthropicMessagesClient,
     Gateway,
     LLMClient,
+    LLMError,
     LLMRequestError,
 )
 from pharma_eval.agent.registry import ToolHandler, ToolRegistry
@@ -575,6 +576,11 @@ def main(argv: list[str] | None = None) -> int:
     except LLMRequestError as exc:
         print(f"model request refused: {exc}", file=sys.stderr)
         return EXIT_CONFIG
+    except LLMError as exc:
+        # The gateway or the network failed after the client's own retries. A
+        # restart picks up where this one stopped.
+        print(f"model call failed with an infra error: {exc}", file=sys.stderr)
+        return EXIT_INFRA
 
 
 if __name__ == "__main__":

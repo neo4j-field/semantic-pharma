@@ -63,7 +63,7 @@ These versions were installed on the machine where the commands were written. Ot
 | Azure CLI `az` | 2.93.0 | Fabric capacity, Access Connector, OneLake token | |
 | `az` extension `microsoft-fabric` | 1.0.0b1 | `pharma-infra fabric capacity` | Preview. Install with `az extension add --name microsoft-fabric`. |
 | Fabric CLI `fab` | 1.9.0 | Workspace, Lakehouse, file upload, table load, workspace role | |
-| Databricks CLI | v1.27.0 | `databricks auth login` for the admin and account profiles | |
+| Databricks CLI | v1.27.0 | `databricks auth login` for the admin and account profiles, and the AI Gateway token for the eval model calls | |
 | neo4j-cli | v1.19.0 | `pharma-infra neo4j aura` | |
 | Docker | any | `pharma-infra neo4j local` | |
 | `uv` | any | `pharma-infra`, `smoke/make_smoke_parquet.py` | Uses the project's locked environment. |
@@ -72,7 +72,7 @@ These versions were installed on the machine where the commands were written. Ot
 
 1. `az login`, then `az account set --subscription <id>`.
 2. `fab auth login`.
-3. `databricks auth login --host <workspace URL> --profile <name>`. Put that name in `DATABRICKS_CONFIG_PROFILE`.
+3. `databricks auth login --host <workspace URL> --profile <name>`. Put that name in `DATABRICKS_CONFIG_PROFILE`. The eval harness and the grader also sign in to the Databricks AI Gateway with this profile. It must be a `databricks auth login` profile for the `DATABRICKS_HOST` workspace.
 4. For `pharma-infra databricks principals`, an account-level profile: `databricks auth login --host https://accounts.azuredatabricks.net --account-id <id> --profile <name>`. Put that name in `DATABRICKS_ACCOUNT_PROFILE`. The user must be a Databricks account admin.
 5. For `pharma-infra neo4j aura`, either log in interactively or store an Aura API client: `neo4j-cli credential aura-client add --name <name> --client-id <id> --client-secret <secret> --rw`. Put that name in `AURA_CLIENT_CREDENTIAL`.
 

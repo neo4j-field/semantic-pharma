@@ -58,6 +58,8 @@ Each item must be true before the pilot starts.
 - **Arm N layer:** The Aura instance must be running, and `pharma-neo build` must have loaded the graph. See [neo4j-aura.md](neo4j-aura.md).
 - **Role principals:** Each of the four roles needs a Databricks principal and a Fabric principal. `uv run pharma-infra databricks principals create` writes `PHARMA_DBX_<ROLE>_CLIENT_ID`, `PHARMA_DBX_<ROLE>_CLIENT_SECRET` and `PHARMA_DBX_<ROLE>_SECRET_EXPIRES` to `.env`. The harness signs in to Databricks with OAuth M2M from those keys. `uv run pharma-infra fabric principals create` writes `AZURE_TENANT_ID` and the `PHARMA_FABRIC_<ROLE>_*` keys to `.env`.
 - **Neo4j credentials:** `uv run pharma-infra neo4j aura create` writes `NEO4J_URI`, `NEO4J_USERNAME` and `NEO4J_PASSWORD` to `.env`. The harness reads them from there.
+- **Model access:** The agent and the grader call Claude through the Databricks AI Gateway at `https://<DATABRICKS_HOST>/ai-gateway/anthropic`. They use no Anthropic API key. They sign in as the `DATABRICKS_CONFIG_PROFILE` profile. That profile must come from `databricks auth login --profile <name>` for the `DATABRICKS_HOST` workspace. A PAT, OAuth M2M or azure-cli profile fails at start-up. The Databricks CLI must be installed, because the harness gets each token from it.
+- **Gateway model:** `llm.endpoint` in `eval/config/harness.yaml` names the model the gateway serves. The committed value is `system.ai.claude-opus-5-5`. The results record `model` from the same file, which stays `claude-opus-5-5`.
 
 ### Environment variables
 
@@ -79,8 +81,8 @@ The harness needs these names. The values stay in `.env`.
 
 | Variable | Used for |
 |---|---|
-| `ANTHROPIC_API_KEY` | The agent model and the grader. The Anthropic SDK reads it. |
-| `DATABRICKS_HOST` | The Databricks workspace. |
+| `DATABRICKS_CONFIG_PROFILE` | The `databricks auth login` profile that the agent model calls and the grader sign in with. |
+| `DATABRICKS_HOST` | The Databricks workspace and its AI Gateway. |
 | `DATABRICKS_WAREHOUSE_ID` or `DATABRICKS_HTTP_PATH` | The SQL warehouse. |
 | `PHARMA_GENIE_SPACE_ID` | The arm D Genie space. `pharma-dbx deploy` prints the id after the Genie step succeeds. Arm D does not start without it. |
 | `FABRIC_SQL_ENDPOINT` | The Lakehouse SQL analytics endpoint. |
@@ -98,7 +100,28 @@ uv run pharma-eval dry-run --results-dir /tmp/pharma-dry
 
 The last line reads `validated 3 C4 records`.
 
-### 2. Start the paid resources
+### 2. Check the AI Gateway
+
+Check the model path before the first eval run. `pharma-eval gateway-check` reads `DATABRICKS_HOST` and `DATABRICKS_CONFIG_PROFILE` from the root `.env` when it starts, so you need no export. A value set in the shell wins over the file. Unset a shell `DATABRICKS_CONFIG_PROFILE` that names another profile.
+
+The dry run prints the request it would send, with the token redacted. It sends nothing and costs nothing.
+
+```bash
+uv run pharma-eval gateway-check --dry-run
+```
+
+The real check sends one short message through the gateway with the run's settings. It is a small paid model call. It prints the model, the stop reason, the reply text, the usage and the cost.
+
+```bash
+uv run pharma-eval gateway-check
+```
+
+- **Pass:** The check exits 0 and prints the reply.
+- **Sign-in error:** The check prints `config error:` and exits 2 when the profile cannot sign in. The message names the cause.
+- **Refused:** The check prints `model request refused:` and exits 2 when the gateway refuses the request. The troubleshooting table lists the causes.
+- **Infra error:** The check prints `model call failed with an infra error:` and exits 3 when the gateway or the network still fails after the client's retries. Run the check again later.
+
+### 3. Start the paid resources
 
 The Fabric capacity must be active for Fabric queries and for OneLake federation. A Professional Aura instance must be running for arm N.
 
@@ -109,7 +132,7 @@ uv run pharma-infra neo4j aura resume
 uv run pharma-infra neo4j aura show
 ```
 
-### 3. Read the arm D layer hash
+### 4. Read the arm D layer hash
 
 Arm D runs only with `--layer-snapshot D=<hash>`. The hash must match `semantic/databricks/snapshot.json`.
 
@@ -118,9 +141,9 @@ DSNAP="$(jq -r .layer_snapshot semantic/databricks/snapshot.json)"
 echo "$DSNAP"
 ```
 
-### 4. Run the pilot
+### 5. Run the pilot
 
-The pilot runs one replicate of every arm on every eval question. It uses the default question file `eval/questions/questions.yaml`. Each finished run prints its turns, tool calls, cost and status.
+The pilot runs one replicate of every arm on every eval question. It uses the default question file `eval/questions/questions.yaml`. Each finished run prints its turns, tool calls, cost and status. The status is `ok`, `context_too_long` or the infra error.
 
 ```bash
 uv run pharma-eval run --batch PILOT --arms W D N --replicates 1 --seed 1 \
@@ -129,7 +152,7 @@ uv run pharma-eval run --batch PILOT --arms W D N --replicates 1 --seed 1 \
 
 - **Paused capacity:** When the Fabric capacity is paused, the run's start-up Fabric check stops the batch with a config error. Resume the capacity with `uv run pharma-infra fabric capacity resume`, then start the run again.
 
-### 5. Check the pilot for infra failures
+### 6. Check the pilot for infra failures
 
 The pilot must end with zero infra failures. This command lists every attempt that failed.
 
@@ -139,7 +162,7 @@ jq -r 'select(.infra_error) | "\(.run_id)  \(.infra_error)"' eval/results/PILOT/
 
 Fix only infra and contract bugs. Apply each fix to every arm. Log each fix in the change log of [analysis-plan.md](../analysis-plan.md). Run the pilot again under a new batch name, such as `PILOT2`, until it is clean.
 
-### 6. Freeze
+### 7. Freeze
 
 The freeze has no single command. Record these three values in the change log of [analysis-plan.md](../analysis-plan.md).
 
@@ -155,7 +178,7 @@ git rev-parse HEAD
 
 After the freeze, make no changes to the layers, `eval/config/` or `src/`.
 
-### 7. Add the holdout set
+### 8. Add the holdout set
 
 The holdout author writes six questions into `eval/questions/holdout.yaml`. The author writes their answer key into `eval/golden/holdout_answers.json`. No command generates the holdout answer key yet. The key must carry the same `manifest_hash` as `eval/golden/golden_answers.json`, and it must use no eval question id.
 
@@ -164,7 +187,7 @@ ls eval/questions/holdout.yaml eval/golden/holdout_answers.json
 jq -r .manifest_hash eval/golden/golden_answers.json eval/golden/holdout_answers.json
 ```
 
-### 8. Preview the run order
+### 9. Preview the run order
 
 The schedule interleaves arms and questions and shuffles them inside each replicate block. The seed fixes the order.
 
@@ -173,7 +196,7 @@ uv run pharma-eval schedule --batch B1 --arms W D N --replicates 5 --seed 7 \
   --holdout-questions eval/questions/holdout.yaml | head
 ```
 
-### 9. Run the full batch
+### 10. Run the full batch
 
 The full batch runs 5 replicates of every arm on every eval and holdout question. With 14 eval and 6 holdout questions, that is 300 runs.
 
@@ -184,14 +207,15 @@ uv run pharma-eval run --batch B1 --arms W D N --replicates 5 --seed 7 \
 echo "exit code $?"
 ```
 
-- **Resume:** The runner skips every run that already finished without an infra error. Run the same command again after a crash or a stop to continue.
+- **Resume:** The runner skips every run that already finished without an infra error. A `context_too_long` run counts as finished. Run the same command again after a crash or a stop to continue.
 - **Exit 0:** Exit code 0 means every run finished.
-- **Exit 2:** Exit code 2 means a config file, an input or an environment variable is wrong. Nothing ran.
+- **Exit 2 at start:** Exit code 2 with `config error:` means a config file, an input, an environment variable or the Databricks sign-in is wrong. Nothing ran.
+- **Exit 2 during the batch:** Exit code 2 with `model request refused:` means the gateway refused a model request, or the Databricks login expired. The runner writes that attempt with `infra_error` set, then stops the batch. Fix the cause, then run the same command again.
 - **Exit 3:** Exit code 3 means at least one run still failed after its retries. Apply the re-run rule below.
 
-### 10. Stop the paid resources
+### 11. Stop the paid resources
 
-Stop cost as soon as the batch ends. Scoring needs no cloud resource, except the grader's API calls and an optional query history export.
+Stop cost as soon as the batch ends. Scoring needs no cloud resource, except the grader's model calls through the AI Gateway and an optional query history export.
 
 ```bash
 uv run pharma-infra fabric capacity suspend
@@ -204,9 +228,11 @@ uv run pharma-infra neo4j aura pause
 
 ## The re-run rule
 
-Only documented infra failures are re-run. A wrong answer, a SQL error, a permission denial, a Genie timeout or a refused call is a result. Those runs keep their scores.
+Only documented infra failures are re-run. A wrong answer, a SQL error, a permission denial, a Genie timeout or a refused call is a result. Those runs keep their scores. A run whose conversation outgrew the model's context window is also a result. It scores 0.
 
-- **What counts as infra:** The code in `src/pharma_eval/agent/infra.py` and `src/pharma_eval/agent/runner.py` decides it. A dropped connection, a platform timeout, an HTTP 5xx and a 429 that survives the client's retries count. A model API failure counts. A missing credential or setting during a run counts. Any other unexpected exception at the run boundary also counts.
+- **What counts as infra:** The code in `src/pharma_eval/agent/infra.py` and `src/pharma_eval/agent/runner.py` decides it. A dropped connection, a platform timeout, an HTTP 5xx and a 429 that survives the client's retries count. A model call that fails with a 429, 408, 409, 5xx or network error after the client's retries counts. A Databricks CLI token refresh that fails on a network error counts. A missing credential or setting during a run counts. Any other unexpected exception at the run boundary also counts.
+- **Batch stops:** A model request that the gateway refuses with any other 4xx stops the batch. An expired Databricks login or an oauth2 400 from the token refresh also stops it. These are not retried, because every later run would fail the same way.
+- **Context too long:** A 400 or 413 whose text says `prompt is too long` ends only that run. So does a response with the stop reason `model_context_window_exceeded`. The run gets `stop_reason` `context_too_long` and no `infra_error`, so no re-run repeats it. It keeps the cost of its earlier turns. Any other 413 stops the batch.
 - **Plan difference:** The code list is wider than the list in [analysis-plan.md](../analysis-plan.md). The plan names only `LLMError`, `ConfigError` and `OSError`. The code is the current rule.
 - **Automatic retries:** The runner tries a failed run again right away, with the same seed and replicate. `infra_retries: 2` in `eval/config/harness.yaml` allows two extra attempts.
 - **Manual re-run:** `--rerun-infra` re-runs only the runs whose last attempt still failed. Use the same batch name, arms, questions and seed as the original command.
@@ -224,7 +250,7 @@ Each run's final score is the human score when one exists. Otherwise it is the c
 
 ### 1. Run the deterministic checker
 
-The checker compares each answer with the golden answer key. It makes no API call.
+The checker compares each answer with the golden answer key. It makes no API call. It skips infra failures and `context_too_long` runs.
 
 ```bash
 uv run pharma-score check --results-dir eval/results/B1
@@ -232,7 +258,7 @@ uv run pharma-score check --results-dir eval/results/B1
 
 ### 2. Run the blind grader
 
-The grader calls the Anthropic API once per run. It needs `ANTHROPIC_API_KEY`. It skips runs already in `grades.jsonl`, so you can run it again after a stop.
+The grader calls the model once per run through the AI Gateway. It signs in as `DATABRICKS_CONFIG_PROFILE`, like the runs. It grades with `llm.endpoint` from `eval/config/harness.yaml` by default. Pass `--grader-endpoint <name>` to grade with another gateway model. It skips runs already in `grades.jsonl`, so you can run it again after a stop. It also skips infra failures and `context_too_long` runs.
 
 ```bash
 uv run pharma-score grade --results-dir eval/results/B1
@@ -263,7 +289,7 @@ Leave out `--query-history-csv` to audit the transcripts only.
 
 ### 5. Draw the human review sample
 
-The sample is 10% of completed runs from each arm, drawn with a fixed seed. The command refuses to overwrite an earlier sample.
+The sample is 10% of completed runs from each arm, drawn with a fixed seed. It never picks a `context_too_long` run. The command refuses to overwrite an earlier sample.
 
 ```bash
 uv run pharma-score sample-human --results-dir eval/results/B1 --seed 7
@@ -296,13 +322,17 @@ uv run pharma-score report --results-dir eval/results/B1
 
 ## Reading the results
 
-- **report.md:** The report gives each arm's mean score with a 95% interval, the D minus W and N minus W differences, the category tables, the holdout section, the drift table, the governance counts and the infra attempts.
+- **report.md:** The report gives each arm's mean score with a 95% interval, the D minus W and N minus W differences, the category tables, the holdout section, the drift table, the governance counts and the infra attempts. The section "Runs that outgrew the context window" gives per arm the scored eval runs and how many of them ended as `context_too_long`.
 - **Clear difference:** A difference counts as clear when its 95% interval excludes zero.
 - **Holdout:** Holdout results stay in their own section. They never enter an eval table.
 - **scores.csv score columns:** `score` is the final score. `deterministic_score`, `grader_score` and `human_score` show each source.
 - **scores.csv infra rows:** A run whose last attempt failed has the verdict `infra_error` and no score.
+- **scores.csv context rows:** A run that outgrew the context window has the verdict `context_too_long` and the score 0. A human score replaces the 0, and the verdict stays `context_too_long`.
 - **scores.csv freeze columns:** `manifest_hash` and `layer_snapshot` must match the freeze on every row.
 - **Cost columns:** `cost_usd` is the model token cost. `compute_usd` stays empty, because the harness does not read billing data yet.
+- **Missing cache usage:** The harness logs a warning once for each cache usage field that a gateway response leaves out. `cost_usd` counts those tokens as 0, so it can be low. Check the cost in the Databricks usage tables.
+- **Gateway request tags:** Each run's model calls carry the `Databricks-Ai-Gateway-Request-Tags` header with `run_id` and `arm`. Grader calls carry `role` set to `grader`. The tags split the gateway usage by run, arm and grader.
+- **Gateway logging:** Usage tracking is on, and inference tables are off. Inference tables are a workspace setting, and nothing in the code sets it.
 - **One run in detail:** Open `transcripts/<run_id>.json` to see every message and tool call, and `raw/<run_id>.jsonl` for the event log.
 
 ```bash
@@ -318,7 +348,7 @@ jq -r 'select(.violation_count > 0) | .run_id' eval/results/B1/audit.jsonl
 | Databricks serverless warehouse, 2X-Small | About $3 per hour while running. Genie queries run on it too. | A warehouse that `pharma-infra databricks warehouse create` created stops by itself after 5 idle minutes. A reused warehouse keeps its own auto-stop setting. `pharma-infra databricks warehouse stop` stops it now. |
 | Neo4j Aura Professional | About $65 per GB per month while running. | `pharma-infra neo4j aura pause` pauses it. Check Aura pricing for the paused rate. |
 | Neo4j Aura Free | $0. | It pauses by itself when idle. A pause during a batch causes infra failures, so the plan uses Professional for the runs. |
-| Anthropic API | $4 input, $20 output, $0.20 cache read and $5 cache write per million tokens. | Each run prints its cost. The grader adds one call per run. |
+| Claude through the Databricks AI Gateway | `cost_usd` uses $4 input, $20 output, $0.20 cache read and $5 cache write per million tokens. | Each run prints its cost. The grader adds one call per run. `gateway-check` adds one small call. |
 | Entra apps, UC catalogs, access connector | Free, or storage only. | `pharma-infra teardown all` removes them. |
 
 ## Daily stop checklist
@@ -449,7 +479,7 @@ uv run pharma-infra env check
 |---|---|---|
 | `config error: environment variable X is not set`, exit 2 | `.env` lacks the variable, or its value is empty. | Set the name in `.env`. Run `uv run pharma-infra env check` to list the `.env.sample` names that `.env` lacks. |
 | `set DATABRICKS_HTTP_PATH or DATABRICKS_WAREHOUSE_ID` | Neither warehouse variable is set. | Run `uv run pharma-infra databricks warehouse create`. It writes `DATABRICKS_WAREHOUSE_ID` to `.env`. |
-| `arm D needs --layer-snapshot D=<hash>` | Arm D ran without its hash. | Pass `--layer-snapshot "D=$DSNAP"` from procedure step 3. |
+| `arm D needs --layer-snapshot D=<hash>` | Arm D ran without its hash. | Pass `--layer-snapshot "D=$DSNAP"` from procedure step 4. |
 | `--layer-snapshot D=... does not match ...` | The arm D layer changed after you read the hash. | Read the hash again before the pilot. After the freeze, find out why the layer changed and stop the batch. |
 | `data/manifest.json has manifest hash ..., but ... was built from ...` | The data and the golden answers come from different seeds. | Regenerate the data and run `pharma-data golden` from one seed. |
 | `contracts/tables.json does not exist` | The table catalog was never derived. | Run `uv run pharma-knowledge contracts`. |
@@ -457,6 +487,19 @@ uv run pharma-infra env check
 | `could not connect to Neo4j at ...` | The Aura instance is paused or the credentials are wrong. | Run `uv run pharma-infra neo4j aura resume`, then check the `NEO4J_*` values in `.env`. |
 | `credentials not set: ...` | `.env` lacks the role keys. | Run `uv run pharma-infra databricks principals create` for the `PHARMA_DBX_*` keys. Run `uv run pharma-infra fabric principals create` for the Fabric keys. If the keys are still in the old credential files, run `uv run pharma-infra env migrate`. |
 | Fabric runs fail with connection errors | The capacity is paused, or the tenant blocks service principals. | Run `pharma-infra fabric capacity resume`. Ask a Fabric admin to allow `pharma-fabric-sps` under "Service principals can call Fabric public APIs". |
+| `config error: environment variable DATABRICKS_CONFIG_PROFILE is not set` | `.env` lacks the profile the model calls sign in with. | Set `DATABRICKS_CONFIG_PROFILE` in `.env` to a `databricks auth login` profile for the `DATABRICKS_HOST` workspace. |
+| `Databricks profile ... cannot be used`, exit 2 | The profile is a PAT, OAuth M2M or azure-cli profile, or its login is gone. | Run `databricks auth login --profile <name>`, then start again. |
+| `... signs in through the Databricks CLI, and the CLI was not found` | The Databricks CLI is not installed or not on `PATH`. | Install the CLI, or set `DATABRICKS_CLI_PATH` or `databricks_cli_path` in the profile. `DATABRICKS_CLI_PATH` wins over the profile. Then run `databricks auth login --profile <name>`. |
+| `... could not get a token, and the error looks like a network failure` | The workspace was out of reach at start-up. The profile may be fine. | Check the connection to the workspace, then start again. |
+| `... because a host name does not resolve` | A host name is wrong, or DNS is down. The message names the host or hosts to check. | Check each host the message names. If they are right, check the network. |
+| Warning `Databricks profile ... is for ..., but the gateway is on ...` | The profile's host differs from `DATABRICKS_HOST`. A Databricks CLI of 0.207.1 or newer gets a token for the profile's host, and the gateway is likely to refuse it with a 401. An older CLI needs a login for the `DATABRICKS_HOST` workspace. | Point `DATABRICKS_CONFIG_PROFILE` at a profile for the `DATABRICKS_HOST` workspace. |
+| `model request refused: ...` with 401, exit 2 | Databricks rejected the token. | Run `databricks auth login --profile <name>` again. |
+| `model request refused: ...` with 403, exit 2 | The signed-in identity may not query the `llm.endpoint` model. | Ask a workspace admin for access to the model. |
+| `model request refused: ...` with 404, exit 2 | The gateway has no model with the `llm.endpoint` name. | Check `llm.endpoint` in `eval/config/harness.yaml`. Check that AI Gateway is on in the account previews. |
+| `model request refused: ...` with 413, exit 2 | The gateway or a proxy in front of it refused the request body as too large. | Check the proxy and the gateway limits. A 413 that says `prompt is too long` ends only its run as `context_too_long`. |
+| `model request refused: Databricks sign-in with profile ... failed` | The Databricks login expired during the batch, or the token server returned an oauth2 400. | Run `databricks auth login --profile <name>`, then run the same command again. |
+| `model call failed with an infra error: ...`, exit 3 | The gateway or the network still failed after the client's retries, in `gateway-check` or `pharma-score grade`. | Run the same command again later. `pharma-score grade` skips runs it already graded. |
+| Warning `the response from ... has no cache_read_input_tokens ...` | The gateway left a cache usage field out. `cost_usd` counts those tokens as 0. | Check the cost in the Databricks usage tables. |
 | Exit 3 after `pharma-eval run` | Some runs still failed after their retries. | Fix the platform, then run the same command with `--rerun-infra`. |
 | Many Genie answers time out | Genie took longer than `timeout_s: 180`. | Keep those runs. A Genie timeout is a result, not an infra failure. |
 | `warning: ... is in neither answer key` | A question has no entry in the eval or holdout key. | Add the key entry, or pass `--holdout-key` with the right file. |

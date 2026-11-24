@@ -170,6 +170,12 @@ CLI_SIGN_IN_FAILURES = [
         id="sign-in-server-400",
     ),
     pytest.param("profile operator not found in ~/.databrickscfg", id="no-profile"),
+    # A profile name that starts with eof is not Go's io.EOF.
+    pytest.param(
+        "refresh token is invalid. Run `databricks auth login --profile: eof-prod`",
+        id="profile-eof-prod",
+    ),
+    pytest.param('no login cache for "operator": eof-prod', id="quoted-eof-prod"),
 ]
 
 

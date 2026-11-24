@@ -59,7 +59,7 @@ databricks auth login --host https://accounts.azuredatabricks.net --account-id <
 
 - **Azure token:** `az login` gives the Python tools their token through `DefaultAzureCredential`. The OneLake upload and the SQL endpoint use it.
 - **Fabric CLI:** `fab` keeps its own login.
-- **Workspace profile:** Put the workspace profile name in `DATABRICKS_CONFIG_PROFILE`.
+- **Workspace profile:** Put the workspace profile name in `DATABRICKS_CONFIG_PROFILE`. The eval harness and the grader also sign in to the Databricks AI Gateway with this profile.
 - **Account profile:** Put the account profile name in `DATABRICKS_ACCOUNT_PROFILE`. Only step 9 uses it.
 
 ### Databricks workspace

@@ -150,11 +150,12 @@ uv run pharma-eval run --batch B1 --rerun-infra \
 ```
 
 - **Inputs:** The harness reads `eval/questions/questions.yaml`, the config in `eval/config/`, the manifest, the golden answers and `contracts/tables.json`.
+- **Gateway check:** Run `uv run pharma-eval gateway-check` once before the pilot. It sends one short message through the Databricks AI Gateway as `DATABRICKS_CONFIG_PROFILE`. `--dry-run` prints the request and sends nothing.
 - **Preflight:** The harness checks four things before it connects. The manifest hash must equal the golden answers' hash. The arm D snapshot must equal `semantic/databricks/snapshot.json`. `contracts/tables.json` must exist. Every arm D mask and row filter must still be in place.
 - **Order:** The harness shuffles arms and questions inside each replicate block with a fixed seed. The default is 5 replicates and seed 0.
 - **Outputs:** Each batch writes to `eval/results/<batch>/`. `runs.jsonl` gets one record per attempt. `transcripts/<run_id>.json` holds the readable transcript, and `raw/<run_id>.jsonl` holds the raw events.
 - **Re-runs:** `--rerun-infra` re-runs only the runs whose last attempt failed for an infra reason. A retry adds a new record, and the scorer keeps the last one.
-- **Exit codes:** The harness exits 2 on a config error and 3 when infra failures remain.
+- **Exit codes:** The harness exits 2 on a config error or a refused model request, and 3 when infra failures remain.
 - **Pilot gate:** The pilot runs one replicate per arm per eval question. It must finish with zero infra failures. Pilot scores are never reported.
 - **Freeze gate:** After the pilot, freeze both layer snapshots and the harness version. The holdout author then writes six new questions and their golden answers. The freeze opens gate G5.
 - **Batch gate:** The full batch must hold a record for every run, and every infra failure must be re-run or counted.
