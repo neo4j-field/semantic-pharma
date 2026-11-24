@@ -1,12 +1,16 @@
 """Off-warehouse knowledge files written to data/knowledge/ as JSON lists.
 
 Field names follow the original business_rules.yaml. The prior decision record
-is built from the generated data, so Q14 can check it against the warehouse.
+is a decision trace (reference_sets.yaml prior_decisions) built from the generated
+data, so Q14 can check it against the warehouse.
 """
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
+from collections.abc import Iterable
+from typing import Any
 
 import numpy as np
 
@@ -22,6 +26,7 @@ from pharma_data.master import (
     Geography,
     Prescribers,
 )
+from pharma_data.spec import WINDOW_START
 from pharma_data.supply import NEXT_PO_PROMISED
 
 Record = dict[str, object]
@@ -164,7 +169,34 @@ LEAD_TIMES: tuple[Record, ...] = (
     ),
 )
 PRIOR_DECISION_TS = "2026-09-28T16:42:00Z"
+PRIOR_SUPPLIER = "S-104"
+PRIOR_FGS = {"FG-1001": LAC5, "FG-1002": LAC10, "FG-1003": CYCOS}
+"""The finished goods RM-221 feeds that are in the commercial DB."""
 N_PRIOR_CUSTOMERS = 5
+PRIOR_ARTIFACTS = (
+    "SUPPLY_DEMO.dbo.PURCH_ORD",
+    "SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL",
+    "SUPPLY_DEMO.dbo.BOM",
+    "SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF",
+    "pharma_demo.raw_3p.rxt_wkly",
+    "pharma_demo.core.prescriber",
+    "pharma_demo.core.account",
+    "Supplier",
+    "PurchaseOrder",
+    "PackagedProduct",
+    "Account",
+    "Supplier to finished goods (multi-level BOM)",
+    "Material to PackagedProduct (cross-platform)",
+    "PackagedProduct to customers and payers",
+    "run_sql",
+    "trace_supply_exposure",
+)
+"""Tables, concepts, join paths and tools, named as the shared knowledge names them."""
+ANSWER_PATTERN = re.compile(
+    r"(?P<supplier>S-\d+)'s next open PO (?P<po_id>PO\d+) for (?P<material>\S+) "
+    r"is promised (?P<date>\d{4}-\d{2}-\d{2})\. A miss exposes (?P<products>.+?)\. "
+    r"The largest exposed customers are (?P<customers>.+)\."
+)
 
 
 def top_level_account(geo: Geography) -> list[int]:
@@ -189,30 +221,86 @@ def _prior_customers(weekly: Weekly, pres: Prescribers, geo: Geography) -> list[
     return [geo.account_nm[i] for i, _ in ranked[:N_PRIOR_CUSTOMERS]]
 
 
+def _quoted(values: Iterable[str]) -> str:
+    return ", ".join(f"'{v}'" for v in values)
+
+
+def _decision_sql() -> list[Record]:
+    """The statements the prior decision ran, in each platform's own naming."""
+    ndcs = _quoted(PRODUCTS[i].ndc11 for i in PRIOR_FGS.values())
+    open_po = (
+        "SELECT PO_ID, MATERIAL_ID, PROMISED_SHIP_DT, QTY "
+        "FROM SUPPLY_DEMO.dbo.PURCH_ORD "
+        f"WHERE SUPPLIER_ID = '{PRIOR_SUPPLIER}' AND STATUS = 'OPEN' "
+        "ORDER BY PROMISED_SHIP_DT, PO_ID"
+    )
+    xref = (
+        "SELECT MATERIAL_ID, REPLACE(NDC, '-', '') AS NDC11 "
+        "FROM SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF "
+        f"WHERE MATERIAL_ID IN ({_quoted(PRIOR_FGS)}) ORDER BY MATERIAL_ID"
+    )
+    exposure = (
+        "WITH top AS (SELECT a.account_id, "
+        "COALESCE(gp.account_id, par.account_id, a.account_id) AS top_id "
+        "FROM pharma_demo.core.account a "
+        "LEFT JOIN pharma_demo.core.account par "
+        "ON par.account_id = a.parent_account_id "
+        "LEFT JOIN pharma_demo.core.account gp "
+        "ON gp.account_id = par.parent_account_id) "
+        "SELECT t.top_id, ta.account_nm, SUM(r.trx_qty) AS trx "
+        "FROM pharma_demo.raw_3p.rxt_wkly r "
+        "JOIN pharma_demo.core.prescriber p ON p.prscrbr_me = r.prscrbr_me "
+        "JOIN top t ON t.account_id = p.account_id "
+        "JOIN pharma_demo.core.account ta ON ta.account_id = t.top_id "
+        f"WHERE r.prod_ndc11 IN ({ndcs}) "
+        f"AND r.wk_end_dt >= DATE '{WINDOW_START.isoformat()}' "
+        "GROUP BY t.top_id, ta.account_nm ORDER BY trx DESC, t.top_id "
+        f"LIMIT {N_PRIOR_CUSTOMERS}"
+    )
+    return [
+        {"platform": "fabric", "sql": open_po},
+        {"platform": "fabric", "sql": xref},
+        {"platform": "databricks", "sql": exposure},
+    ]
+
+
+def recall_decision(answer: str) -> dict[str, Any]:
+    """The facts a prior decision's answer states: PO, material, date, products,
+    customers. The inverse of the answer text that ``build_knowledge`` writes.
+    """
+    match = ANSWER_PATTERN.fullmatch(answer)
+    if match is None:
+        raise ValueError(f"not a prior S-104 decision answer: {answer!r}")
+    return {
+        "po_id": match["po_id"],
+        "material": match["material"],
+        "next_ship_date": match["date"],
+        "products": match["products"].split(", "),
+        "customers": match["customers"].split(", "),
+    }
+
+
 def build_knowledge(
     weekly: Weekly, pres: Prescribers, geo: Geography, next_po_id: str
 ) -> dict[str, list[Record]]:
-    products = [PRODUCTS[i].label for i in (LAC5, LAC10, CYCOS)]
+    products = [PRODUCTS[i].label for i in PRIOR_FGS.values()]
     customers = _prior_customers(weekly, pres, geo)
     decision: Record = {
         "id": "DEC-0001",
         "question": (
-            "Which customers are exposed if supplier S-104 misses its next ship date?"
+            f"Which customers are exposed if supplier {PRIOR_SUPPLIER} misses its "
+            "next ship date?"
         ),
         "answer": (
-            f"S-104's next open PO {next_po_id} for RM-221 is promised "
+            f"{PRIOR_SUPPLIER}'s next open PO {next_po_id} for RM-221 is promised "
             f"{NEXT_PO_PROMISED.isoformat()}. A miss exposes "
             f"{', '.join(products)}. The largest exposed customers are "
             f"{', '.join(customers)}."
         ),
         "role": "SUPPLY_PLANNER",
-        "agent": "supply-agent",
-        "ts": PRIOR_DECISION_TS,
-        "supplier": "S-104",
-        "next_ship_date": NEXT_PO_PROMISED.isoformat(),
-        "po_id": next_po_id,
-        "products": products,
-        "customers": customers,
+        "when": PRIOR_DECISION_TS,
+        "artifacts_used": list(PRIOR_ARTIFACTS),
+        "sql": _decision_sql(),
     }
     return {
         "supply_contracts": [dict(r) for r in SUPPLY_CONTRACTS],

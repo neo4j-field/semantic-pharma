@@ -89,7 +89,7 @@ JOIN pharma_demo.core.product AS p ON p.prod_ndc11 = r.prod_ndc11
 JOIN pharma_demo.core.prescriber AS pr ON pr.prscrbr_me = r.prscrbr_me
 JOIN pharma_demo.core.account AS a ON a.account_id = pr.account_id
 JOIN {REF_SCHEMA}.dc_service_regions AS s ON ARRAY_CONTAINS(s.states, a.state)
-JOIN supply_demo.dbo.dc AS d ON d.dc_id = s.dc
+JOIN supply_demo.dbo.dc AS d ON d.dc_id = s.dc_id
 WHERE UPPER(p.brand_nm) = 'OCULON'
 GROUP BY d.region
 ORDER BY d.region""",

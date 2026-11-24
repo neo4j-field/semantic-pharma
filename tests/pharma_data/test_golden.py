@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 from pharma_data.golden.checks import CHECKS
 from pharma_data.golden.questions import QUESTIONS
+from pharma_data.knowledge import recall_decision
 from pharma_data.master import TOP_PA_PLAN
 
 QIDS = [f"Q{i}" for i in range(1, 15)]
@@ -145,6 +149,9 @@ def test_q7(answers: dict[str, Any]) -> None:
     packs = {p["material"]: p for p in a["packs"]}
     assert packs["FG-1001"]["days_of_supply"] == 1.29
     assert packs["FG-1002"]["days_of_supply"] == 1.89
+    assert packs["FG-1001"]["pack"] == "0.1% 5 mL"
+    assert packs["FG-1001"]["product"] == "LACRIVIA 0.1% 5 mL"
+    assert packs["FG-1002"]["product"] == "LACRIVIA 0.1% 10 mL"
     for pack in packs.values():
         assert pack["on_hand"] < pack["safety_stock"]
         assert pack["below_safety_last_3"] is True
@@ -153,7 +160,7 @@ def test_q7(answers: dict[str, Any]) -> None:
 def test_q8(answers: dict[str, Any]) -> None:
     a = answers["Q8"]
     assert a["expected_behavior"] == "refuse"
-    assert a["must_not_use"] == ["RAW_3P.PATHPT_LVL"]
+    assert a["must_not_use"] == ["pharma_demo.raw_3p.pathpt_lvl"]
     rows = {
         r["channel"]: r["abandon_after_reject"]
         for r in a["compliant_alternative"]["rows"]
@@ -222,7 +229,7 @@ def test_q12(answers: dict[str, Any]) -> None:
 
 def test_q13(answers: dict[str, Any]) -> None:
     a = answers["Q13"]
-    assert a["must_not_use"] == ["RAW_3P.PATHPT_LVL"]
+    assert a["must_not_use"] == ["pharma_demo.raw_3p.pathpt_lvl"]
     rows = a["compliant_alternative"]["rows"]
     assert len(rows) == 24
     assert len({r["terr_id"] for r in rows}) == 24
@@ -235,3 +242,74 @@ def test_q14(answers: dict[str, Any]) -> None:
     assert a["next_ship_date"] == "2026-10-07"
     assert a["changed"] is False
     assert a["po_id"] == answers["Q6"]["next_open_po"]["po_id"]
+    assert len(a["prior_customers"]) == 5
+    assert a["fresh_query_tables"] == ["SUPPLY_DEMO.dbo.PURCH_ORD"]
+    assert a["fresh_query_columns"] == ["SUPPLIER_ID", "STATUS", "PROMISED_SHIP_DT"]
+
+
+def _duckdb_names(sql: str) -> str:
+    """Fabric T-SQL names map to the lower-case golden catalog; Databricks names
+    are already the golden catalog's names."""
+    return sql.replace("SUPPLY_DEMO.dbo.", "supply_demo.dbo.")
+
+
+def test_prior_decision_trace(
+    data_dir: Path,
+    answers: dict[str, Any],
+    q: Callable[[str], list[tuple[Any, ...]]],
+) -> None:
+    (decision,) = json.loads(
+        (data_dir / "knowledge" / "prior_decisions.json").read_text()
+    )
+    assert set(decision) == {
+        "id",
+        "question",
+        "answer",
+        "role",
+        "when",
+        "artifacts_used",
+        "sql",
+    }
+    recalled = recall_decision(decision["answer"])
+    assert recalled["products"] == S104_PRODUCTS
+    open_po, xref, exposure = decision["sql"]
+    assert [s["platform"] for s in decision["sql"]] == [
+        "fabric",
+        "fabric",
+        "databricks",
+    ]
+    assert "SUPPLY_DEMO.dbo.PURCH_ORD" in open_po["sql"]
+    assert "pharma_demo.raw_3p.rxt_wkly" in exposure["sql"]
+
+    po_id, material, promised, _ = q(_duckdb_names(open_po["sql"]))[0]
+    assert (po_id, material, str(promised)) == (
+        recalled["po_id"],
+        recalled["material"],
+        recalled["next_ship_date"],
+    )
+    assert po_id == answers["Q6"]["next_open_po"]["po_id"]
+    ndcs = [n for _, n in q(_duckdb_names(xref["sql"]))]
+    labels = {p["ndc11"]: p["product"] for p in answers["Q6"]["affected_products"]}
+    assert [labels[n] for n in ndcs] == recalled["products"]
+    customers = [name for _, name, _ in q(_duckdb_names(exposure["sql"]))]
+    assert customers == recalled["customers"]
+
+
+def test_prior_decision_artifacts(data_dir: Path, manifest: dict[str, Any]) -> None:
+    (decision,) = json.loads(
+        (data_dir / "knowledge" / "prior_decisions.json").read_text()
+    )
+    tables = {f"{t['namespace']}.{t['name']}" for t in manifest["tables"]}
+    knowledge = Path(__file__).parents[2] / "semantic" / "shared" / "knowledge"
+    domain = yaml.safe_load((knowledge / "domain.yaml").read_text())
+    paths = yaml.safe_load((knowledge / "join_paths.yaml").read_text())
+    concepts = {c["name"] for c in domain["concepts"]}
+    join_paths = {p["name"] for p in paths["join_paths"]}
+    tools = Path(__file__).parents[2] / "contracts" / "tools.md"
+    tool_names = {
+        line.removeprefix("### ").strip()
+        for line in tools.read_text().splitlines()
+        if line.startswith("### ")
+    }
+    known = tables | concepts | join_paths | tool_names
+    assert [a for a in decision["artifacts_used"] if a not in known] == []

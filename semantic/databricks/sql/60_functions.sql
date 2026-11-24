@@ -302,10 +302,12 @@ WITH RECURSIVE
   ),
   detail AS (
     SELECT s.step, s.material, m.material_desc AS name, m.material_typ AS type,
-      CAST(COALESCE(o.transit_days, d.transit_days) AS BIGINT) AS transit_days,
-      CAST(COALESCE(o.make_days, d.make_days) AS BIGINT) AS make_days,
-      CAST(COALESCE(o.qc_days, d.qc_days) AS BIGINT) AS qc_days,
-      COALESCE(o.note, d.note) AS note
+      CAST(IF(o.material_id IS NULL, d.transit_days, o.transit_days) AS BIGINT)
+        AS transit_days,
+      CAST(IF(o.material_id IS NULL, d.make_days, o.make_days) AS BIGINT)
+        AS make_days,
+      CAST(IF(o.material_id IS NULL, d.qc_days, o.qc_days) AS BIGINT) AS qc_days,
+      IF(o.material_id IS NULL, d.note, o.note) AS note
     FROM stages AS s
     LEFT JOIN supply_demo.dbo.material AS m ON m.material_id = s.material
     LEFT JOIN pharma_semantic.ref.lead_times AS o ON o.material_id = s.material
