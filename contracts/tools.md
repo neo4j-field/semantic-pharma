@@ -138,13 +138,17 @@ Input:
 {"question": "string", "role": "FIELD_SALES | COMP_ANALYST | MARKET_ACCESS | SUPPLY_PLANNER", "focus": ["optional", "topics"]}
 ```
 
-`focus` is an optional list of strings. The tool also accepts one string.
+`focus` is an optional array of strings. A bare string is an input error.
 
 Result:
 
-- **concepts:** The list holds matched concepts. Each one has its definition, its business rules, its ratified metrics and the tables and columns it maps to.
+- **concepts:** The list holds matched concepts, best first, at most 8. Each one has its definition, its business rules, its metrics and the tables and columns it maps to. Every metric carries its `status`, so an unratified variant shows with `status: "unratified"`, its `variant_of` metrics and the reports it appears in (`reported_in`).
 - **data_products:** The list holds the products that cover those concepts, with their owners and reports.
 - **tables:** The list holds the fully qualified tables to use, with any deprecated or sandbox status and the replacement table. Each table's `description` is its curated description, else its warehouse comment.
+- **policies:** The list holds `{policy, effect, text, tables, purposes, applies_to_role, source_agreement, alternative}` for each policy that restricts a context table, through the table, one of its columns or its status. `tables` names the context tables it restricts. `applies_to_role` says whether the policy applies to the requester role.
+- **prior_decisions:** The list holds at most 3 related prior decisions, `{id, question, answer, role, when, artifacts_used, shared_artifacts, sql}`. A decision is related when its question shares two terms with this question, or one term and an artifact it used with the context.
+
+The tool matches the question and `focus` against each concept's name and its `synonyms` in `domain.yaml`, by whole phrase or by the share of words in common. An id such as `RM-221` or `DC-EAST` matches the concept whose `id_prefixes` hold its prefix. The names of a concept's metrics, tables, data products and reports add to its score.
 
 Policy POL-GOV-04 names `list_deprecated_tables` as its alternative. No arm has that tool. `get_context` reports each table's status instead. Changing the policy text in `policies.yaml` is out of scope for this contract.
 
@@ -164,7 +168,9 @@ Result:
 - **finished_good_count:** The field counts finished goods. **ndc11_in_commercial_db:** The field counts the ones whose NDC11 matches a commercial product.
 - **single_source_materials_downstream:** The list holds single-source materials on the traced paths.
 - **approved_substitute_check:** The list holds `{brand, substitute, condition, substitute_also_constrained, rule}` for each affected brand with an approved substitute. `rule` is `"BR-SUB-01"`. The list is empty when no substitute applies.
-- **expired_bom_edges_ignored:** The list holds `{former_parent, material, ended}` for BOM edges skipped because their validity dates have passed.
+- **expired_bom_edges_ignored_count:** The field counts BOM edges out of the traced materials that were skipped because their validity dates have passed.
+
+Each list holds at most 200 entries. `meta.truncated` is true when any list was cut. The counts cover every finished good. A `material_id` the supplier does not supply is an error, such as `S-104 does not supply RM-999`.
 
 ### get_lead_times
 
@@ -181,6 +187,8 @@ Result:
 - **total_days_from_arrival_to_dc:** The field holds the sum along the path.
 - **rule:** The field is `"BR-LEAD-01"`.
 
+An unknown material is an error. So is a `finished_good` whose material type is not `FG`, such as `CMP-310 is not a finished good (type COMPONENT)`.
+
 ### get_reference
 
 Input:
@@ -191,7 +199,7 @@ Input:
 
 The sets are `supply_contracts`, `dc_service_regions`, `list_prices`, `lead_times`, `approved_substitutes`, `prior_decisions`, `market_definition`, `reject_codes`, `channels`, `territories` and `ndc_crosswalk`.
 
-Result: a list of rows from the named set. With `key`, only rows whose key matches are returned. The sets and their fields are defined in `semantic/shared/knowledge/reference_sets.yaml`. The values come from the generator's `data/knowledge/` files.
+Result: a list of rows from the named set. With `key`, only rows whose key matches are returned. The key matches without regard to case, so `lacrivia` finds `LACRIVIA`. The sets and their fields are defined in `semantic/shared/knowledge/reference_sets.yaml`. The values come from the generator's `data/knowledge/` files.
 
 ### check_policy
 
@@ -203,12 +211,14 @@ Input:
 
 Result:
 
-- **decision:** The field is `allow` or `deny`. An `allow` can still carry masking entries.
-- **role**, **purpose** and **purpose_categories:** The fields echo the inputs and the purpose categories they matched.
-- **tables_checked:** The list holds the tables the check resolved.
+- **decision:** The field is `deny` when any policy is violated, else `unknown` when any table could not be resolved, else `allow`. An `allow` can still carry masking entries.
+- **role**, **purpose** and **purpose_categories:** The fields echo the role as the graph names it, the purpose, and the purpose categories it matched.
+- **tables_checked:** The list holds the tables the check resolved. Names resolve without regard to case, quoting (backticks, double quotes, brackets) or surrounding whitespace. A bare table name resolves only when one table in the catalog has it.
 - **violations:** The list holds `{policy, table, text, source_agreement, alternative}`.
 - **masking:** The list holds `{policy, table, columns, text}`.
-- **unknown_tables:** The list holds names the check could not resolve.
+- **unknown_tables:** The list holds names the check could not resolve, as they were requested.
+
+The role must name a Role in the graph, matched without regard to case. An unknown role, such as `CEO`, is an error that lists the known roles.
 
 The original agent B ran this check automatically inside `describe_table` and `run_sql`. This experiment drops that gate for every arm. `check_policy` is advisory, and the agent decides whether to call it.
 

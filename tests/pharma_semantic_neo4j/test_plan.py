@@ -213,7 +213,21 @@ def test_plan_rejects_undeclared_shapes() -> None:
 
 def test_table_aliases(manifest: Manifest) -> None:
     by_name = {t.fq_name: t for t in manifest.tables}
-    dbx = table_aliases(by_name["pharma_demo.raw_3p.pathpt_lvl"])
+    dbx = table_aliases(by_name["pharma_demo.raw_3p.pathpt_lvl"], True)
     assert "raw_3p.pathpt_lvl" in dbx
-    fabric = table_aliases(by_name["SUPPLY_DEMO.dbo.SUPPLIER"])
+    assert "pathpt_lvl" in dbx
+    fabric = table_aliases(by_name["SUPPLY_DEMO.dbo.SUPPLIER"], True)
     assert "supplier" in fabric
+    shared = table_aliases(by_name["pharma_demo.core.account"], False)
+    assert "account" not in shared
+    assert "core.account" in shared
+
+
+def test_bare_names_alias_only_unique_tables(plan: LoadPlan) -> None:
+    aliases = {row["key"]: row["props"]["aliases"] for row in plan.node_rows("Table")}
+    owners: dict[str, list[str]] = {}
+    for table, names in aliases.items():
+        for name in names:
+            owners.setdefault(name, []).append(table)
+    assert all(len(tables) == 1 for tables in owners.values())
+    assert "pathpt_lvl" in aliases["pharma_demo.raw_3p.pathpt_lvl"]

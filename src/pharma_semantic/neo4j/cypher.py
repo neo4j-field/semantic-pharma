@@ -113,6 +113,10 @@ def node_statement_name(spec: NodeSpec) -> str:
     return f"node_{spec.label}"
 
 
+def prune_statement_name(spec: NodeSpec) -> str:
+    return f"prune_{spec.label}"
+
+
 def rel_statement_name(spec: RelSpec) -> str:
     return f"rel_{spec.type}_{spec.start}_{spec.end}"
 
@@ -132,6 +136,8 @@ _LOAD_HEADER = """\
 // Do not edit by hand. A test checks this file against the model.
 // Each statement takes $rows. Nodes MERGE on their constrained key only.
 // Relationships MERGE between endpoints that are already bound.
+// Each prune statement takes $keys, the plan's keys for its label, and deletes
+// the nodes of that label the plan does not hold, with their relationships.
 """
 
 
@@ -187,6 +193,14 @@ def render_load() -> str:
         "MATCH (b:Concept {name: row.end})\n"
         "MERGE (a)-[:$(row.type)]->(b)\n"
     )
+    for spec in NODE_SPECS:
+        parts.append(
+            f"// name: {prune_statement_name(spec)}\n"
+            f"CYPHER 25\n"
+            f"MATCH (n:{spec.label})\n"
+            f"WHERE n.{spec.key} IS NULL OR NOT n.{spec.key} IN $keys\n"
+            f"DETACH DELETE n\n"
+        )
     return "\n".join(parts)
 
 

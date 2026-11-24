@@ -51,7 +51,12 @@ def _domain(plan: LoadPlan, kb: KnowledgeBase) -> None:
         plan.node(
             "Concept",
             concept.name,
-            {"area": concept.area, "definition": concept.definition},
+            {
+                "area": concept.area,
+                "definition": concept.definition,
+                "synonyms": list(concept.synonyms),
+                "idPrefixes": list(concept.id_prefixes),
+            },
         )
         for standard, term in concept.aligned_with:
             tid = term_id(standard, term)

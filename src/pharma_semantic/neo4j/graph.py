@@ -10,9 +10,10 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any, Protocol
 
-from neo4j import Driver, GraphDatabase, RoutingControl
+from neo4j import Driver, GraphDatabase, Query, RoutingControl
 
 from pharma_semantic.neo4j.config import Neo4jSettings
+from pharma_semantic.shared.tool_contract import TIMEOUT_S
 
 Row = dict[str, Any]
 
@@ -26,15 +27,23 @@ class Graph(Protocol):
 
 
 class Neo4jGraph:
-    """A ``Graph`` over a Neo4j driver. Every call is one managed transaction."""
+    """A ``Graph`` over a Neo4j driver. Every call is one managed transaction.
 
-    def __init__(self, driver: Driver, database: str) -> None:
+    Every read carries a server-side transaction timeout, ``TIMEOUT_S`` by default.
+    A read that runs longer fails with a ``Neo4jError``, which the tools report as
+    a tool error. Writes have no timeout, so a large load is not cut off.
+    """
+
+    def __init__(
+        self, driver: Driver, database: str, read_timeout_s: float = TIMEOUT_S
+    ) -> None:
         self._driver = driver
         self._database = database
+        self._read_timeout_s = read_timeout_s
 
     def read(self, query: str, params: Mapping[str, Any] | None = None) -> list[Row]:
         result = self._driver.execute_query(
-            query,
+            Query(query, timeout=self._read_timeout_s),
             dict(params or {}),
             database_=self._database,
             routing_=RoutingControl.READ,
