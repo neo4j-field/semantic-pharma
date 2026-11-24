@@ -17,9 +17,10 @@ uv run pharma-dbx compile --manifest <manifest.json> --data <generator data dir>
 | Path | What it holds |
 | --- | --- |
 | `sql/00_schemas.sql` | The `metrics`, `ref`, `tools` and `memory` schemas in the `pharma_semantic` catalog. |
-| `sql/10_uc_comments.sql` | Table and column comments for the ratified tables. |
+| `sql/10_uc_comments.sql` | Table and column comments for the ratified tables and the governed deprecated or sandbox tables. Foreign tables get their docs in `ref.table_docs` instead. |
 | `sql/20_constraints.sql` | Informational primary and foreign keys on the Delta tables. |
 | `sql/30_certification.sql` | `system.certification_status` tags on tables and metric views. |
+| `sql/31_policy_tags.sql` | One `pharma_policy_<id>` tag per policy on each table and column it restricts. The value is the policy's effect. |
 | `sql/40_governance.sql` | The mask and row filter functions, then the direct masks and row filters. |
 | `sql/41_governance_abac.sql` | The ABAC variant of the same controls. |
 | `sql/50_reference_load.sql` | Reference sets, policies, table status and the prior decision memory. |
@@ -46,7 +47,7 @@ uv run pharma-dbx deploy --profile <profile> --var WAREHOUSE_ID=<id> \
 Deploy runs `deploy_plan.json` in three phases:
 
 1. **build:** The build phase creates the schemas, loads the reference tables and creates the functions and metric views.
-2. **metadata:** The metadata phase writes comments, constraints, certification tags, governance and domain tags.
+2. **metadata:** The metadata phase writes comments, constraints, certification tags, policy tags, governance and domain tags.
 3. **knowledge:** The knowledge phase creates or updates the governed tags of the Domains, then the Domains, the Pages and the Genie space.
 
 With `--dry-run`, deploy prints each step and makes no calls. Without it, deploy runs live against the workspace of the `--profile` config profile.

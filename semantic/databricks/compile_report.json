@@ -7,13 +7,14 @@
   ],
   "counts": {
     "certification_tags": 52,
-    "comment_statements": 75,
+    "comment_statements": 86,
     "constraint_statements": 34,
     "domains": 7,
     "functions": 4,
     "metric_views": 11,
     "pages": 28,
-    "plan_steps": 334,
+    "plan_steps": 362,
+    "policy_tags": 17,
     "reference_statements": 24,
     "tag_policies": 7
   },
@@ -29,7 +30,7 @@
       "metric_views": 10,
       "sql_snippets": 6,
       "tables": 30,
-      "text_instruction_chars": 7949
+      "text_instruction_chars": 13641
     },
     "dev_examples": [
       "DEV01",
@@ -172,5 +173,5 @@
       "reason": "Fallback only. It replaces the recursive functions if needed."
     }
   ],
-  "snapshot": "sha256:43d161c23b212ea83178a6f8265415f1ec0cc20e71b6fae21c48e1303a0eeb35"
+  "snapshot": "sha256:ecbe6e5fde373c35da2826c8a0a9315d6c9666b1484c6baab22641f875720d3a"
 }

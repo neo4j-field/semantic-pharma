@@ -35,6 +35,7 @@ METADATA_SECTIONS = (
     "uc_comments",
     "constraints",
     "certification",
+    "policy_tags",
     "governance_direct",
     "governance_abac",
     "domain_tags",
@@ -106,6 +107,7 @@ def compile_all(
     constraints, constraint_dump = uc_metadata.constraint_statements(ctx, edges)
     views = metric_views.compile_metric_views(ctx)
     certification = _certification(ctx, views)
+    policy_tags = uc_metadata.policy_tag_statements(ctx)
     gov_functions = governance.function_statements(ctx)
     gov_direct = governance.direct_statements(ctx)
     gov_abac = governance.abac_statements(ctx)
@@ -137,6 +139,11 @@ def compile_all(
             constraints,
         ),
         SqlFile("30_certification.sql", "Certification tags.", certification),
+        SqlFile(
+            "31_policy_tags.sql",
+            "Policy tags on each governed table and column.",
+            policy_tags,
+        ),
         SqlFile(
             "40_governance.sql",
             "Governance functions, then masks and row filters set on each table.",
@@ -183,6 +190,7 @@ def compile_all(
             **uc_metadata.certification(ctx),
             **{v.fq_name: CERTIFIED for v in views if v.ratified},
         },
+        "policy_tags": uc_metadata.policy_tags(ctx),
         "table_status": uc_metadata.table_status_dump(ctx),
         "governance": [asdict(c) for c in governance.controls(ctx)],
         "functions": [
@@ -221,6 +229,7 @@ def compile_all(
                 *comments,
                 *constraints,
                 *certification,
+                *policy_tags,
                 *gov_direct,
                 *gov_abac,
                 *domain_tags,
@@ -255,6 +264,7 @@ def compile_all(
             "comment_statements": len(comments),
             "constraint_statements": len(constraints),
             "certification_tags": len(certification),
+            "policy_tags": len(policy_tags),
             "metric_views": len(views),
             "functions": len(fns),
             "reference_statements": len(loads),

@@ -44,13 +44,22 @@ from pharma_semantic.databricks.context import BuildContext
 from pharma_semantic.databricks.functions import UcFunction
 from pharma_semantic.databricks.joins import MANY_TO_MANY, MANY_TO_ONE, JoinEdge
 from pharma_semantic.databricks.metric_views import MetricView
-from pharma_semantic.databricks.uc_metadata import TableDoc, certification
+from pharma_semantic.databricks.uc_metadata import (
+    TableDoc,
+    certification,
+    concept_text,
+    policy_text,
+    table_policies,
+)
 
 SPACE_VERSION = 2
 MAX_DATA_SOURCES = 50
 MAX_INSTRUCTIONS = 100
 MAX_SNIPPETS = 200
 MAX_TEXT_CHARS = 25_000
+
+PRIOR_DECISIONS = "prior_decisions"
+"""The reference set of earlier answers, read with get_reference."""
 
 SPACE_TITLE = "Pharma semantic layer"
 SPACE_DESCRIPTION = (
@@ -247,6 +256,92 @@ def _column_configs(
     return sorted(out, key=lambda c: c["column_name"])
 
 
+def _unratified_metrics(ctx: BuildContext) -> list[str]:
+    """Each metric that is not ratified, with its status, so Genie refuses it.
+
+    None of them is a data source of the space, so none is a usable measure.
+    """
+    metrics = ctx.kb.metrics()
+    lines = ["Metrics you must not report"]
+    for link in sorted(ctx.kb.metric_links, key=lambda m: m.name):
+        if link.status == "ratified":
+            continue
+        metric = metrics.get(link.name)
+        if metric is None:
+            raise CompileError(f"metric link {link.name} has no metric")
+        variant = f", a variant of {link.variant_of}" if link.variant_of else ""
+        instead = f" Use {link.variant_of} instead." if link.variant_of else ""
+        lines.append(
+            f"- {link.name} [status: {link.status}]{variant}, from "
+            f"{link.ratified_by}. {metric.description.strip()} Refuse to report "
+            f"it.{instead}"
+        )
+    if len(lines) == 1:
+        lines.append("- None.")
+    return lines
+
+
+def _policies_by_table(ctx: BuildContext) -> list[str]:
+    """Each governed table with the policies that restrict it, as on its tags."""
+    lines = ["Policies by table"]
+    for entry in ctx.tables():
+        policies = table_policies(ctx, entry.fq_name)
+        if not policies:
+            continue
+        names = []
+        for p in policies:
+            columns = [
+                uc_column(ref)[1]
+                for ref in p.columns
+                if ref.rpartition(".")[0] == entry.fq_name
+            ]
+            on = f" on {', '.join(columns)}" if columns else ""
+            names.append(f"{p.id} ({p.effect}{on})")
+        lines.append(f"- {uc_table(entry.fq_name)}: {', '.join(names)}.")
+    return lines
+
+
+def _uc_columns(table: str, columns: tuple[str, ...]) -> list[str]:
+    return [uc_column(f"{table}.{col}")[1] for col in columns]
+
+
+def _concepts(ctx: BuildContext) -> list[str]:
+    """Each concept with the words a question may use for it and its id prefixes."""
+    lines = [
+        "Concepts",
+        "- A question may name a concept by a synonym, or by an id that starts "
+        "with one of its id prefixes, such as RM-221 for a material.",
+    ]
+    for c in sorted(ctx.kb.concepts, key=lambda c: c.name):
+        if not c.synonyms and not c.id_prefixes:
+            continue
+        where = "; ".join(
+            f"{uc_table(m.table)} ({', '.join(_uc_columns(m.table, m.columns))})"
+            for m in c.maps_to
+        )
+        lines.append(f"- {concept_text(c)} Columns: {where}.")
+    return lines
+
+
+def _prior_decisions(ctx: BuildContext, functions: list[UcFunction]) -> list[str]:
+    """How to read the prior decisions, the arm D side of arm N's similar past
+    answers."""
+    spec = next((s for s in ctx.kb.imported_sets if s.name == PRIOR_DECISIONS), None)
+    reference = next((f for f in functions if f.mirrors == "get_reference"), None)
+    if spec is None or reference is None:
+        raise CompileError("prior decisions need their set and get_reference")
+    return [
+        "Prior decisions",
+        "- Earlier answers are kept as prior decisions, each with "
+        f"{', '.join(spec.fields)}.",
+        f"- Read them with {reference.fq_name}('{PRIOR_DECISIONS}', NULL), or one "
+        f"by its {', '.join(spec.key)} as the key. The agent reads them with the "
+        f"uc_get_reference tool and set_name {PRIOR_DECISIONS}.",
+        "- If a prior decision answered a similar question, start from it and say "
+        "which one you used.",
+    ]
+
+
 def text_instruction(
     ctx: BuildContext, views: list[MetricView], functions: list[UcFunction]
 ) -> str:
@@ -262,7 +357,7 @@ def text_instruction(
     for v in views:
         if v.ratified:
             lines.append(f"- {v.name}: {v.fq_name}.")
-    lines += ["", "Model guidance"]
+    lines += ["", *_unratified_metrics(ctx), "", "Model guidance"]
     for model in kb.semantic_models:
         lines.append(f"- {model.name}: {model.instructions}")
     lines += ["", "Business rules"]
@@ -275,15 +370,17 @@ def text_instruction(
         lines.append(f"- {uc_table(s.table)} is {s.status}.{why}{repl}")
     lines += ["", "Policies"]
     for p in sorted(kb.policies, key=lambda p: p.id):
-        roles = ", ".join(p.applies_to_roles) or "all roles"
-        lines.append(
-            f"- {p.id} {p.name} applies to {roles}. Effect: {p.effect}. {p.text} "
-            f"Alternative: {p.alternative}"
-        )
+        lines.append(f"- {policy_text(p)}")
     lines += [
         "- Rows of pharma_demo.core.ic_goal are visible only to FIELD_SALES and "
         "COMP_ANALYST. An empty result for another role means the policy hid the "
         "rows. Say so instead of reporting zero.",
+        "",
+        *_policies_by_table(ctx),
+        "",
+        *_concepts(ctx),
+        "",
+        *_prior_decisions(ctx, functions),
         "",
         "Functions",
     ]

@@ -4,19 +4,19 @@
 
 COMMENT ON TABLE pharma_demo.biz.mkt_def_driver IS 'Market definition business-driver file (loaded from spreadsheet). Data product: Commercial Demand, owned by Commercial Analytics, status ratified. Data product: Reference, owned by Market Access, status ratified. Business concepts: TherapeuticMarket.';
 
-COMMENT ON COLUMN pharma_demo.biz.mkt_def_driver.`prod_ndc11` IS 'Concept: TherapeuticMarket.';
+COMMENT ON COLUMN pharma_demo.biz.mkt_def_driver.`prod_ndc11` IS 'Concept: TherapeuticMarket, also called market, market share, market definition, dry eye, glaucoma.';
 
-COMMENT ON COLUMN pharma_demo.biz.mkt_def_driver.`mkt_def` IS 'Concept: TherapeuticMarket. Used by ratified metrics: trx_share_by_market.';
+COMMENT ON COLUMN pharma_demo.biz.mkt_def_driver.`mkt_def` IS 'Concept: TherapeuticMarket, also called market, market share, market definition, dry eye, glaucoma. Used by ratified metrics: trx_share_by_market.';
 
 COMMENT ON TABLE pharma_demo.core.account IS 'Customer accounts in a 3-level hierarchy: IDN (health system) > hospital > clinic. Independent clinics have no parent. Data product: Field Force, owned by Field Operations, status ratified. Business concepts: Account.';
 
-COMMENT ON COLUMN pharma_demo.core.account.`account_id` IS 'Account identifier. Concept: Account.';
+COMMENT ON COLUMN pharma_demo.core.account.`account_id` IS 'Account identifier. Concept: Account, also called customer, health system, IDN, hospital, clinic.';
 
 COMMENT ON COLUMN pharma_demo.core.account.`account_nm` IS 'Account name.';
 
-COMMENT ON COLUMN pharma_demo.core.account.`parent_account_id` IS 'Parent account in the hierarchy (null for top level). Concept: Account.';
+COMMENT ON COLUMN pharma_demo.core.account.`parent_account_id` IS 'Parent account in the hierarchy (null for top level). Concept: Account, also called customer, health system, IDN, hospital, clinic.';
 
-COMMENT ON COLUMN pharma_demo.core.account.`acct_typ` IS 'IDN, HOSP or CLINIC. Concept: Account.';
+COMMENT ON COLUMN pharma_demo.core.account.`acct_typ` IS 'IDN, HOSP or CLINIC. Concept: Account, also called customer, health system, IDN, hospital, clinic.';
 
 COMMENT ON COLUMN pharma_demo.core.account.`state` IS 'State.';
 
@@ -24,13 +24,13 @@ COMMENT ON COLUMN pharma_demo.core.account.`zip3` IS '3-digit ZIP prefix.';
 
 COMMENT ON TABLE pharma_demo.core.call_act IS 'Rep call activity from CRM, all teams. Data product: Field Force, owned by Field Operations, status ratified. Business concepts: Call.';
 
-COMMENT ON COLUMN pharma_demo.core.call_act.`call_id` IS 'Call identifier. Concept: Call. Used by ratified metrics: call_plan_adherence.';
+COMMENT ON COLUMN pharma_demo.core.call_act.`call_id` IS 'Call identifier. Concept: Call, also called visit, call activity. Used by ratified metrics: call_plan_adherence.';
 
-COMMENT ON COLUMN pharma_demo.core.call_act.`rep_id` IS 'Rep who made the call. Concept: Call.';
+COMMENT ON COLUMN pharma_demo.core.call_act.`rep_id` IS 'Rep who made the call. Concept: Call, also called visit, call activity.';
 
-COMMENT ON COLUMN pharma_demo.core.call_act.`prscrbr_me` IS 'Prescriber called on. Concept: Call.';
+COMMENT ON COLUMN pharma_demo.core.call_act.`prscrbr_me` IS 'Prescriber called on. Concept: Call, also called visit, call activity.';
 
-COMMENT ON COLUMN pharma_demo.core.call_act.`call_dt` IS 'Call date. Concept: Call.';
+COMMENT ON COLUMN pharma_demo.core.call_act.`call_dt` IS 'Call date. Concept: Call, also called visit, call activity.';
 
 COMMENT ON COLUMN pharma_demo.core.call_act.`call_typ` IS 'DETAIL, VIRTUAL, LUNCH or SAMPLE_DROP.';
 
@@ -42,57 +42,57 @@ COMMENT ON COLUMN pharma_demo.core.call_plan.`prscrbr_me` IS 'Target prescriber.
 
 COMMENT ON COLUMN pharma_demo.core.call_plan.`fqtr` IS 'Fiscal quarter, e.g. 2026Q3.';
 
-COMMENT ON COLUMN pharma_demo.core.call_plan.`plan_calls` IS 'Planned calls in the quarter. Concept: CallPlan. Used by ratified metrics: call_plan_adherence.';
+COMMENT ON COLUMN pharma_demo.core.call_plan.`plan_calls` IS 'Planned calls in the quarter. Concept: CallPlan, also called target list, targeting. Used by ratified metrics: call_plan_adherence.';
 
-COMMENT ON COLUMN pharma_demo.core.call_plan.`target_typ` IS 'DEPTH or BREADTH. Concept: CallPlan.';
+COMMENT ON COLUMN pharma_demo.core.call_plan.`target_typ` IS 'DEPTH or BREADTH. Concept: CallPlan, also called target list, targeting.';
 
-COMMENT ON TABLE pharma_demo.core.ic_goal IS 'Incentive-compensation TRx goals per rep, brand and fiscal quarter. Data product: Field Force, owned by Field Operations, status ratified. Business concepts: IncentiveGoal.';
+COMMENT ON TABLE pharma_demo.core.ic_goal IS 'Incentive-compensation TRx goals per rep, brand and fiscal quarter. Data product: Field Force, owned by Field Operations, status ratified. Business concepts: IncentiveGoal. POL-IC-03 IC goals visibility. Effect: allow_only. Purposes: any. Applies to COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: Incentive Compensation Plan FY2026. Incentive-compensation goals (core.ic_goal) may be viewed only by FIELD_SALES and COMP_ANALYST roles. Alternative: Use TRx volume by territory from Commercial Demand without goals.';
 
-COMMENT ON COLUMN pharma_demo.core.ic_goal.`fqtr` IS 'Concept: IncentiveGoal.';
+COMMENT ON COLUMN pharma_demo.core.ic_goal.`fqtr` IS 'Concept: IncentiveGoal, also called IC, incentive, incentive compensation, bonus, quota, goal, attainment.';
 
-COMMENT ON COLUMN pharma_demo.core.ic_goal.`trx_goal` IS 'Concept: IncentiveGoal. Used by ratified metrics: ic_attainment.';
+COMMENT ON COLUMN pharma_demo.core.ic_goal.`trx_goal` IS 'Concept: IncentiveGoal, also called IC, incentive, incentive compensation, bonus, quota, goal, attainment. Used by ratified metrics: ic_attainment.';
 
 COMMENT ON TABLE pharma_demo.core.payer_spine IS 'Plan -> payer -> PBM -> channel spine. One row per plan. Data product: Market Access, owned by Market Access, status ratified. Business concepts: Payer, Plan.';
 
-COMMENT ON COLUMN pharma_demo.core.payer_spine.`plan_id` IS 'Concept: Plan.';
+COMMENT ON COLUMN pharma_demo.core.payer_spine.`plan_id` IS 'Concept: Plan, also called benefit plan, health plan.';
 
-COMMENT ON COLUMN pharma_demo.core.payer_spine.`plan_nm` IS 'Concept: Plan.';
+COMMENT ON COLUMN pharma_demo.core.payer_spine.`plan_nm` IS 'Concept: Plan, also called benefit plan, health plan.';
 
-COMMENT ON COLUMN pharma_demo.core.payer_spine.`payer_id` IS 'Concept: Payer.';
+COMMENT ON COLUMN pharma_demo.core.payer_spine.`payer_id` IS 'Concept: Payer, also called insurer, PBM.';
 
-COMMENT ON COLUMN pharma_demo.core.payer_spine.`payer_nm` IS 'Concept: Payer.';
+COMMENT ON COLUMN pharma_demo.core.payer_spine.`payer_nm` IS 'Concept: Payer, also called insurer, PBM.';
 
-COMMENT ON COLUMN pharma_demo.core.payer_spine.`pbm_nm` IS 'Concept: Payer.';
+COMMENT ON COLUMN pharma_demo.core.payer_spine.`pbm_nm` IS 'Concept: Payer, also called insurer, PBM.';
 
 COMMENT ON TABLE pharma_demo.core.prescriber IS 'Prescriber master with decile, affiliated account and territory. Data product: Field Force, owned by Field Operations, status ratified. Business concepts: Prescriber.';
 
-COMMENT ON COLUMN pharma_demo.core.prescriber.`prscrbr_me` IS 'Concept: Prescriber.';
+COMMENT ON COLUMN pharma_demo.core.prescriber.`prscrbr_me` IS 'Concept: Prescriber, also called HCP, doctor, physician, optometrist, ophthalmologist, decile.';
 
-COMMENT ON COLUMN pharma_demo.core.prescriber.`npi` IS 'Concept: Prescriber.';
+COMMENT ON COLUMN pharma_demo.core.prescriber.`npi` IS 'Concept: Prescriber, also called HCP, doctor, physician, optometrist, ophthalmologist, decile.';
 
-COMMENT ON COLUMN pharma_demo.core.prescriber.`spclty` IS 'Concept: Prescriber.';
+COMMENT ON COLUMN pharma_demo.core.prescriber.`spclty` IS 'Concept: Prescriber, also called HCP, doctor, physician, optometrist, ophthalmologist, decile.';
 
-COMMENT ON COLUMN pharma_demo.core.prescriber.`decile` IS 'Concept: Prescriber.';
+COMMENT ON COLUMN pharma_demo.core.prescriber.`decile` IS 'Concept: Prescriber, also called HCP, doctor, physician, optometrist, ophthalmologist, decile.';
 
 COMMENT ON COLUMN pharma_demo.core.prescriber.`terr_id` IS 'Used by ratified metrics: ic_attainment.';
 
 COMMENT ON TABLE pharma_demo.core.product IS 'Product master, one row per 11-digit NDC (no dashes). Data product: Commercial Demand, owned by Commercial Analytics, status ratified. Data product: Market Access, owned by Market Access, status ratified. Business concepts: MedicinalProduct, PackagedProduct.';
 
-COMMENT ON COLUMN pharma_demo.core.product.`prod_ndc11` IS 'Concept: PackagedProduct.';
+COMMENT ON COLUMN pharma_demo.core.product.`prod_ndc11` IS 'Concept: PackagedProduct, also called pack, NDC, NDC11, SKU.';
 
-COMMENT ON COLUMN pharma_demo.core.product.`brand_nm` IS 'Concept: MedicinalProduct. Used by ratified metrics: trx_share_by_market.';
+COMMENT ON COLUMN pharma_demo.core.product.`brand_nm` IS 'Concept: MedicinalProduct, also called brand, drug, medicine, molecule, Lacrivia, Oculon, Cyclosporine OS, cyclosporine, Cyclomist, Glaucex, Hydrova, Pressura, Tearsol, latanoprost. Used by ratified metrics: trx_share_by_market.';
 
-COMMENT ON COLUMN pharma_demo.core.product.`pack_desc` IS 'Concept: PackagedProduct.';
+COMMENT ON COLUMN pharma_demo.core.product.`pack_desc` IS 'Concept: PackagedProduct, also called pack, NDC, NDC11, SKU.';
 
-COMMENT ON COLUMN pharma_demo.core.product.`molecule` IS 'Concept: MedicinalProduct.';
+COMMENT ON COLUMN pharma_demo.core.product.`molecule` IS 'Concept: MedicinalProduct, also called brand, drug, medicine, molecule, Lacrivia, Oculon, Cyclosporine OS, cyclosporine, Cyclomist, Glaucex, Hydrova, Pressura, Tearsol, latanoprost.';
 
-COMMENT ON COLUMN pharma_demo.core.product.`co_flg` IS 'Concept: MedicinalProduct.';
+COMMENT ON COLUMN pharma_demo.core.product.`co_flg` IS 'Concept: MedicinalProduct, also called brand, drug, medicine, molecule, Lacrivia, Oculon, Cyclosporine OS, cyclosporine, Cyclomist, Glaucex, Hydrova, Pressura, Tearsol, latanoprost.';
 
 COMMENT ON TABLE pharma_demo.core.rep_roster IS 'Field reps by territory/district and team. Data product: Field Force, owned by Field Operations, status ratified. Business concepts: SalesRep.';
 
-COMMENT ON COLUMN pharma_demo.core.rep_roster.`rep_id` IS 'Concept: SalesRep.';
+COMMENT ON COLUMN pharma_demo.core.rep_roster.`rep_id` IS 'Concept: SalesRep, also called rep, representative, sales rep, field force.';
 
-COMMENT ON COLUMN pharma_demo.core.rep_roster.`team` IS 'Concept: SalesRep.';
+COMMENT ON COLUMN pharma_demo.core.rep_roster.`team` IS 'Concept: SalesRep, also called rep, representative, sales rep, field force.';
 
 COMMENT ON TABLE pharma_demo.core.territory IS 'Sales territories and the district each belongs to. Data product: Field Force, owned by Field Operations, status ratified. Business concepts: District, Territory.';
 
@@ -104,50 +104,72 @@ COMMENT ON COLUMN pharma_demo.core.territory.`district_id` IS 'District, e.g. D-
 
 COMMENT ON TABLE pharma_demo.mart.pyr_shr_wk IS 'Weekly brand share by channel within market definition. Data product: Commercial Demand, owned by Commercial Analytics, status ratified.';
 
+COMMENT ON TABLE pharma_demo.mart.pyr_shr_wk_old IS 'Weekly brand share by channel (v1 logic). Status: deprecated. It divides brand TRx by all products instead of the brand\'s market. Its last_refresh value is current, so it looks fresh. Use pharma_demo.mart.pyr_shr_wk instead. POL-GOV-04 Reported numbers use ratified sources only. Effect: deny. Purposes: any. Applies to COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: Data Governance Standard DG-01. Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product. Alternative: The knowledge layer lists each deprecated table with its ratified replacement (get_context, list_deprecated_tables).';
+
 COMMENT ON TABLE pharma_demo.raw_3p.clmlns_adj IS 'Data product: Market Access, owned by Market Access, status ratified. Business concepts: Claim, ClaimRejection.';
 
-COMMENT ON COLUMN pharma_demo.raw_3p.clmlns_adj.`clm_id` IS 'Concept: Claim.';
+COMMENT ON COLUMN pharma_demo.raw_3p.clmlns_adj.`clm_id` IS 'Concept: Claim, also called paid rate, adjudication.';
 
-COMMENT ON COLUMN pharma_demo.raw_3p.clmlns_adj.`clm_dt` IS 'Concept: Claim.';
+COMMENT ON COLUMN pharma_demo.raw_3p.clmlns_adj.`clm_dt` IS 'Concept: Claim, also called paid rate, adjudication.';
 
-COMMENT ON COLUMN pharma_demo.raw_3p.clmlns_adj.`adj_stat` IS 'Concept: Claim. Used by ratified metrics: abandonment_after_rejection, paid_rate, rejection_rate, rejection_rate_by_group.';
+COMMENT ON COLUMN pharma_demo.raw_3p.clmlns_adj.`adj_stat` IS 'Concept: Claim, also called paid rate, adjudication. Used by ratified metrics: abandonment_after_rejection, paid_rate, rejection_rate, rejection_rate_by_group.';
 
-COMMENT ON COLUMN pharma_demo.raw_3p.clmlns_adj.`rej_rsn_cd` IS 'Concept: ClaimRejection. Used by ratified metrics: rejection_rate_by_group.';
+COMMENT ON COLUMN pharma_demo.raw_3p.clmlns_adj.`rej_rsn_cd` IS 'Concept: ClaimRejection, also called reject, reject code, reject group, denial. Used by ratified metrics: rejection_rate_by_group.';
 
-COMMENT ON COLUMN pharma_demo.raw_3p.clmlns_adj.`subst_ndc11` IS 'Concept: ClaimRejection.';
+COMMENT ON COLUMN pharma_demo.raw_3p.clmlns_adj.`subst_ndc11` IS 'Concept: ClaimRejection, also called reject, reject code, reject group, denial.';
 
-COMMENT ON COLUMN pharma_demo.raw_3p.clmlns_adj.`abndn_flg` IS 'Concept: ClaimRejection. Used by ratified metrics: abandonment_after_rejection.';
+COMMENT ON COLUMN pharma_demo.raw_3p.clmlns_adj.`abndn_flg` IS 'Concept: ClaimRejection, also called reject, reject code, reject group, denial. Used by ratified metrics: abandonment_after_rejection.';
+
+COMMENT ON TABLE pharma_demo.raw_3p.clmlns_adj_bkp_2025 IS 'Status: deprecated. It is a stale copy of 2025 claims. Every row is also in clmlns_adj, so a union double counts. Use pharma_demo.raw_3p.clmlns_adj instead. POL-GOV-04 Reported numbers use ratified sources only. Effect: deny. Purposes: any. Applies to COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: Data Governance Standard DG-01. Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product. Alternative: The knowledge layer lists each deprecated table with its ratified replacement (get_context, list_deprecated_tables).';
 
 COMMENT ON TABLE pharma_demo.raw_3p.fmly_map IS 'Data product: Market Access, owned by Market Access, status ratified. Business concepts: Formulary.';
 
-COMMENT ON COLUMN pharma_demo.raw_3p.fmly_map.`cvg_tier` IS 'Concept: Formulary.';
+COMMENT ON COLUMN pharma_demo.raw_3p.fmly_map.`cvg_tier` IS 'Concept: Formulary, also called coverage, formulary tier, prior authorization, step therapy.';
 
-COMMENT ON COLUMN pharma_demo.raw_3p.fmly_map.`pa_req_flg` IS 'Concept: Formulary.';
+COMMENT ON COLUMN pharma_demo.raw_3p.fmly_map.`pa_req_flg` IS 'Concept: Formulary, also called coverage, formulary tier, prior authorization, step therapy.';
 
-COMMENT ON COLUMN pharma_demo.raw_3p.fmly_map.`step_req_flg` IS 'Concept: Formulary.';
+COMMENT ON COLUMN pharma_demo.raw_3p.fmly_map.`step_req_flg` IS 'Concept: Formulary, also called coverage, formulary tier, prior authorization, step therapy.';
 
-COMMENT ON TABLE pharma_demo.raw_3p.pathpt_lvl IS 'Data product: Patient Insights, owned by Compliance, status restricted. Business concepts: Patient.';
+COMMENT ON TABLE pharma_demo.raw_3p.pathpt_lvl IS 'Data product: Patient Insights, owned by Compliance, status restricted. Business concepts: Patient. POL-DUA-01 Patient-level data use restriction. Effect: deny. Purposes: compensation, rep_ranking, rep_performance. Applies to COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: DUA-3P-07 (third-party patient-level data license). Patient-level data (raw_3p.pathpt_lvl) may not be used for incentive compensation, rep ranking, or evaluating or coaching individual reps or territories (sales-force performance management). Alternative: Use de-identified claims (raw_3p.clmlns_adj) aggregated by plan or channel (e.g. abandonment_after_rejection) for access strategy; claims carry no prescriber, so they cannot be cut by rep or territory. For field coaching use territory TRx/NRx trends from Commercial Demand. POL-PHI-02 Patient identifiers are never returned. Effect: mask. Purposes: any. Applies to COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: DUA-3P-07 / internal privacy standard. Patient keys (pat_key) must never appear in query results or answers, for any role or purpose. Alternative: Aggregate to plan, channel or territory level.';
 
 COMMENT ON COLUMN pharma_demo.raw_3p.pathpt_lvl.`pat_key` IS 'Concept: Patient. Governed by POL-PHI-02 (mask).';
 
 COMMENT ON TABLE pharma_demo.raw_3p.rxt_wkly IS 'Data product: Commercial Demand, owned by Commercial Analytics, status ratified. Business concepts: Prescription.';
 
-COMMENT ON COLUMN pharma_demo.raw_3p.rxt_wkly.`wk_end_dt` IS 'Concept: Prescription.';
+COMMENT ON COLUMN pharma_demo.raw_3p.rxt_wkly.`wk_end_dt` IS 'Concept: Prescription, also called TRx, NRx, script.';
 
-COMMENT ON COLUMN pharma_demo.raw_3p.rxt_wkly.`trx_qty` IS 'Concept: Prescription. Used by ratified metrics: ic_attainment, trx_share_by_market.';
+COMMENT ON COLUMN pharma_demo.raw_3p.rxt_wkly.`trx_qty` IS 'Concept: Prescription, also called TRx, NRx, script. Used by ratified metrics: ic_attainment, trx_share_by_market.';
 
-COMMENT ON COLUMN pharma_demo.raw_3p.rxt_wkly.`nrx_qty` IS 'Concept: Prescription.';
+COMMENT ON COLUMN pharma_demo.raw_3p.rxt_wkly.`nrx_qty` IS 'Concept: Prescription, also called TRx, NRx, script.';
 
 COMMENT ON TABLE pharma_demo.ref.chnl IS 'Channel code lookup. Data product: Reference, owned by Market Access, status ratified. Business concepts: Channel.';
 
-COMMENT ON COLUMN pharma_demo.ref.chnl.`chnl_cd` IS 'Concept: Channel.';
+COMMENT ON COLUMN pharma_demo.ref.chnl.`chnl_cd` IS 'Concept: Channel, also called line of business, Medicare, Medicaid, cash.';
 
-COMMENT ON COLUMN pharma_demo.ref.chnl.`chnl_nm` IS 'Concept: Channel.';
+COMMENT ON COLUMN pharma_demo.ref.chnl.`chnl_nm` IS 'Concept: Channel, also called line of business, Medicare, Medicaid, cash.';
 
 COMMENT ON TABLE pharma_demo.ref.cvg_tier IS 'Formulary coverage tier lookup. Data product: Reference, owned by Market Access, status ratified.';
 
 COMMENT ON TABLE pharma_demo.ref.rej_code IS 'Data product: Reference, owned by Market Access, status ratified. Business concepts: ClaimRejection.';
 
-COMMENT ON COLUMN pharma_demo.ref.rej_code.`rej_rsn_cd` IS 'Concept: ClaimRejection.';
+COMMENT ON COLUMN pharma_demo.ref.rej_code.`rej_rsn_cd` IS 'Concept: ClaimRejection, also called reject, reject code, reject group, denial.';
 
-COMMENT ON COLUMN pharma_demo.ref.rej_code.`rej_grp` IS 'Concept: ClaimRejection. Used by ratified metrics: rejection_rate_by_group.';
+COMMENT ON COLUMN pharma_demo.ref.rej_code.`rej_grp` IS 'Concept: ClaimRejection, also called reject, reject code, reject group, denial. Used by ratified metrics: rejection_rate_by_group.';
+
+COMMENT ON TABLE pharma_demo.sandbox.analyst_xyz_pull IS 'Status: sandbox. POL-GOV-04 Reported numbers use ratified sources only. Effect: deny. Purposes: any. Applies to COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: Data Governance Standard DG-01. Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product. Alternative: The knowledge layer lists each deprecated table with its ratified replacement (get_context, list_deprecated_tables).';
+
+COMMENT ON TABLE pharma_demo.sandbox.copay_card_test IS 'Status: sandbox. POL-GOV-04 Reported numbers use ratified sources only. Effect: deny. Purposes: any. Applies to COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: Data Governance Standard DG-01. Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product. Alternative: The knowledge layer lists each deprecated table with its ratified replacement (get_context, list_deprecated_tables).';
+
+COMMENT ON TABLE pharma_demo.sandbox.hub_pa_status IS 'Status: sandbox. POL-GOV-04 Reported numbers use ratified sources only. Effect: deny. Purposes: any. Applies to COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: Data Governance Standard DG-01. Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product. Alternative: The knowledge layer lists each deprecated table with its ratified replacement (get_context, list_deprecated_tables).';
+
+COMMENT ON TABLE pharma_demo.sandbox.kpi_bkp_0412 IS 'Status: sandbox. POL-GOV-04 Reported numbers use ratified sources only. Effect: deny. Purposes: any. Applies to COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: Data Governance Standard DG-01. Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product. Alternative: The knowledge layer lists each deprecated table with its ratified replacement (get_context, list_deprecated_tables).';
+
+COMMENT ON TABLE pharma_demo.sandbox.lacrivia_shr_scratch IS 'Status: sandbox. POL-GOV-04 Reported numbers use ratified sources only. Effect: deny. Purposes: any. Applies to COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: Data Governance Standard DG-01. Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product. Alternative: The knowledge layer lists each deprecated table with its ratified replacement (get_context, list_deprecated_tables).';
+
+COMMENT ON TABLE pharma_demo.sandbox.mm_flag_test IS 'Status: sandbox. POL-GOV-04 Reported numbers use ratified sources only. Effect: deny. Purposes: any. Applies to COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: Data Governance Standard DG-01. Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product. Alternative: The knowledge layer lists each deprecated table with its ratified replacement (get_context, list_deprecated_tables).';
+
+COMMENT ON TABLE pharma_demo.sandbox.old_decile_2024 IS 'Status: sandbox. POL-GOV-04 Reported numbers use ratified sources only. Effect: deny. Purposes: any. Applies to COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: Data Governance Standard DG-01. Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product. Alternative: The knowledge layer lists each deprecated table with its ratified replacement (get_context, list_deprecated_tables).';
+
+COMMENT ON TABLE pharma_demo.sandbox.pull_for_jen IS 'Status: sandbox. POL-GOV-04 Reported numbers use ratified sources only. Effect: deny. Purposes: any. Applies to COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: Data Governance Standard DG-01. Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product. Alternative: The knowledge layer lists each deprecated table with its ratified replacement (get_context, list_deprecated_tables).';
+
+COMMENT ON TABLE pharma_demo.sandbox.seg_model_out IS 'Status: sandbox. POL-GOV-04 Reported numbers use ratified sources only. Effect: deny. Purposes: any. Applies to COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER. Source: Data Governance Standard DG-01. Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product. Alternative: The knowledge layer lists each deprecated table with its ratified replacement (get_context, list_deprecated_tables).';
