@@ -21,7 +21,7 @@ from pharma_semantic.databricks.common import (
     uc_table,
 )
 from pharma_semantic.databricks.context import BuildContext
-from pharma_semantic.databricks.joins import JoinEdge
+from pharma_semantic.databricks.joins import PRODUCT, JoinEdge
 from pharma_semantic.databricks.reference_load import imported_table
 from pharma_semantic.shared.knowledge import WarehouseSet
 
@@ -34,7 +34,6 @@ MATERIAL = "supply_demo.dbo.material"
 BOM = "supply_demo.dbo.bom"
 SUPPLIER_MATERIAL = "supply_demo.dbo.supplier_material"
 XREF = "supply_demo.dbo.material_ndc_xref"
-PRODUCT = "pharma_demo.core.product"
 
 
 @dataclass(frozen=True)

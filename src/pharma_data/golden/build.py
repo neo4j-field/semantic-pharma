@@ -7,9 +7,10 @@ from pathlib import Path
 from typing import Any
 
 from pharma_data.golden.checks import CHECKS, change_log
-from pharma_data.golden.db import Session, connect, load_knowledge, load_manifest
+from pharma_data.golden.db import Session, connect, load_knowledge
 from pharma_data.golden.questions import QUESTIONS, Context
 from pharma_data.spec import KNOWLEDGE_FILES, LAST_WEEK_END
+from pharma_semantic.shared.manifest import load_manifest
 
 ANSWERS_FILE = "golden_answers.json"
 CHANGES_FILE = "check_rule_changes.md"
@@ -36,12 +37,12 @@ def compute_answers(data: Path) -> dict[str, dict[str, Any]]:
 
 def build_golden(data: Path, out: Path) -> dict[str, dict[str, Any]]:
     """Compute the golden answers and write them with the check rule log."""
-    manifest = load_manifest(data)
+    manifest = load_manifest(data / "manifest.json")
     entries = compute_answers(data)
     document = {
-        "as_of": manifest["as_of"],
+        "as_of": manifest.as_of,
         "last_week_end": LAST_WEEK_END.isoformat(),
-        "manifest_hash": manifest["manifest_hash"],
+        "manifest_hash": manifest.manifest_hash,
         "answers": entries,
     }
     out.mkdir(parents=True, exist_ok=True)
@@ -49,5 +50,5 @@ def build_golden(data: Path, out: Path) -> dict[str, dict[str, Any]]:
         json.dumps(document, indent=2, ensure_ascii=False) + "\n"
     )
     answers = {qid: e["answer"] for qid, e in entries.items()}
-    (out / CHANGES_FILE).write_text(change_log(answers, manifest["manifest_hash"]))
+    (out / CHANGES_FILE).write_text(change_log(answers, manifest.manifest_hash))
     return entries

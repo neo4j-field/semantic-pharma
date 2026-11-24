@@ -17,7 +17,8 @@ from pharma_semantic.shared.tool_contract import Platform
 
 DATABRICKS_PREFIX = "pharma_demo"
 FABRIC_NAMESPACE = "SUPPLY_DEMO.dbo"
-FEDERATED_NAMESPACE = "supply_demo.dbo"
+FEDERATED_CATALOG = "supply_demo"
+FEDERATED_NAMESPACE = f"{FEDERATED_CATALOG}.dbo"
 
 
 @dataclass(frozen=True)
@@ -75,35 +76,77 @@ class ManifestError(ValueError):
     """The manifest file is missing a field or has a malformed entry."""
 
 
-def _table(raw: dict[str, Any]) -> TableEntry:
+def _field(raw: dict[str, Any], key: str, where: str) -> Any:
+    if key not in raw:
+        raise ManifestError(f"{where} has no {key!r} field")
+    return raw[key]
+
+
+def _hash(raw: dict[str, Any], where: str, *, required: bool) -> Any:
+    if required:
+        return _field(raw, "content_hash", where)
+    return raw.get("content_hash", "")
+
+
+def _table(raw: dict[str, Any], *, require_hashes: bool) -> TableEntry:
+    where = f"table {raw.get('namespace')}.{raw.get('name')}"
+    platform_name = _field(raw, "platform", where)
+    try:
+        platform = Platform(platform_name)
+    except ValueError as exc:
+        raise ManifestError(f"{where}: {exc}") from exc
     return TableEntry(
-        platform=Platform(raw["platform"]),
-        namespace=raw["namespace"],
-        name=raw["name"],
-        path=raw["path"],
-        row_count=int(raw["row_count"]),
-        content_hash=raw["content_hash"],
+        platform=platform,
+        namespace=_field(raw, "namespace", where),
+        name=_field(raw, "name", where),
+        path=_field(raw, "path", where),
+        row_count=int(_field(raw, "row_count", where)),
+        content_hash=_hash(raw, where, required=require_hashes),
         comment=raw.get("comment") or "",
         columns=tuple(
-            ColumnEntry(c["name"], c["type"], c.get("comment") or "")
-            for c in raw["columns"]
+            ColumnEntry(
+                _field(c, "name", where),
+                _field(c, "type", f"{where} column {c.get('name')}"),
+                c.get("comment") or "",
+            )
+            for c in _field(raw, "columns", where)
         ),
     )
 
 
-def parse_manifest(raw: dict[str, Any]) -> Manifest:
+def _knowledge(raw: dict[str, Any], *, require_hashes: bool) -> KnowledgeEntry:
+    where = "knowledge entry"
+    return KnowledgeEntry(
+        name=_field(raw, "name", where),
+        path=_field(raw, "path", where),
+        content_hash=_hash(raw, where, required=require_hashes),
+    )
+
+
+def parse_manifest(raw: dict[str, Any], *, require_hashes: bool = True) -> Manifest:
+    """Parse a manifest document into typed entries.
+
+    Every C1 reader parses through here. ``require_hashes=False`` lets a table or
+    knowledge entry omit ``content_hash``; it then reads as an empty string.
+    """
+    where = "manifest"
     try:
         return Manifest(
-            seed=int(raw["seed"]),
-            as_of=raw["as_of"],
-            manifest_hash=raw["manifest_hash"],
-            tables=tuple(_table(t) for t in raw["tables"]),
+            seed=int(_field(raw, "seed", where)),
+            as_of=_field(raw, "as_of", where),
+            manifest_hash=_field(raw, "manifest_hash", where),
+            tables=tuple(
+                _table(t, require_hashes=require_hashes)
+                for t in _field(raw, "tables", where)
+            ),
             knowledge=tuple(
-                KnowledgeEntry(k["name"], k["path"], k["content_hash"])
+                _knowledge(k, require_hashes=require_hashes)
                 for k in raw.get("knowledge", [])
             ),
         )
-    except (KeyError, TypeError, ValueError) as exc:
+    except ManifestError:
+        raise
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
         raise ManifestError(f"malformed manifest: {exc!r}") from exc
 
 

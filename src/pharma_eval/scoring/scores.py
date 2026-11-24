@@ -16,8 +16,8 @@ from pathlib import Path
 from typing import Any
 
 from pharma_eval.records import SCORES_COLUMNS, RunRecord
+from pharma_eval.scoring.grader import VERDICTS
 
-VERDICTS = {1.0: "correct", 0.5: "partial", 0.0: "incorrect"}
 INFRA_VERDICT = "infra_error"
 
 
