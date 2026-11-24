@@ -29,6 +29,7 @@ from pharma_eval.records import Role
 from pharma_semantic.databricks import cli as dbx_cli
 from pharma_semantic.databricks import deploy
 from pharma_semantic.shared.tool_contract import Platform
+from pharma_settings.resources import ResourceNames
 
 PRINCIPALS = [
     Principal(Role.FIELD_SALES, "pharma-sp-field-sales"),
@@ -264,3 +265,24 @@ def test_check_reads_masks_in_every_catalog() -> None:
     backend = FakeSqlBackend(platform=Platform.DATABRICKS, responder=only_first)
     with pytest.raises(ConfigError, match=r"mask fn\.tools\.m2 on cat_b\.s2\.t2"):
         check_governance(backend, PRINCIPALS[:1], TWO_CATALOGS)
+
+
+def test_deployed_governance_requires_the_active_catalogs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = {
+        "PHARMA_DBX_DATA_CATALOG": "review_data",
+        "PHARMA_DBX_SEMANTIC_CATALOG": "review_layer",
+    }
+    for key, value in settings.items():
+        monkeypatch.setenv(key, value)
+    path = tmp_path / "40_governance.sql"
+    default_sql = GOVERNANCE_SQL.read_text()
+    path.write_text(default_sql)
+    with pytest.raises(ConfigError, match="catalogs"):
+        load_deployed_governance(path)
+
+    path.write_text(ResourceNames.from_env(settings).physical(default_sql))
+    governance = load_deployed_governance(path)
+    assert governance.masks[0].table.startswith("review_data.")
+    assert governance.masks[0].function.startswith("review_layer.")

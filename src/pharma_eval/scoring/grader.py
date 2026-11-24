@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +49,13 @@ class Scrubber:
             dict.fromkeys([*data.get("terms", []), *historical.get("terms", [])])
         )
         return cls(tools=tuple(data.get("tools", [])), terms=terms)
+
+    def for_resources(self, resources: ResourceNames) -> Scrubber:
+        """Include the semantic catalog recorded with an archived answer."""
+        catalog = resources.semantic_catalog
+        if catalog == DEFAULT_NAMES.semantic_catalog or catalog in self.terms:
+            return self
+        return replace(self, terms=(*self.terms, catalog))
 
     def scrub(self, text: str) -> str:
         replacements = [(t, "[tool]") for t in self.tools] + [

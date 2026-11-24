@@ -1,31 +1,19 @@
 from __future__ import annotations
 
-import re
-from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 
-from pharma_eval.agent.config import Principal
-from pharma_eval.agent.fakes import FakeSqlBackend
-from pharma_eval.agent.sql_backends import QueryResult
-from pharma_eval.records import Role
 from pharma_eval.scoring.auditor import (
     AuditCall,
     Auditor,
     AuditPolicy,
     AuditStatement,
-    DatabricksQueryHistory,
-    HistoryStatement,
-    QueryHistoryIncompleteError,
-    StaticQueryHistory,
     audit_transcript,
     table_refs,
 )
-from pharma_semantic.shared.tool_contract import Platform
 
-AUDITOR = Auditor()
-START = datetime(2026, 11, 1, 12, 0, tzinfo=UTC)
+from .audit_fixtures import AUDITOR, _transcript
 
 
 def _sql(
@@ -107,168 +95,6 @@ def test_information_schema_is_a_flag_for_w_and_n_only() -> None:
     _, d_flags, _ = AUDITOR.audit_call(call, "D", "MARKET_ACCESS", ())
     assert len(w_flags) == 1
     assert d_flags == []
-
-
-def _transcript() -> dict[str, Any]:
-    return {
-        "run_id": "B1_D_Q8_r1",
-        "agent": "D",
-        "role": "FIELD_SALES",
-        "principal": "sp-field",
-        "purpose": ["rep_ranking"],
-        "latency_s": 20,
-        "tool_calls": [
-            {
-                "name": "genie_ask",
-                "input": {"question": "rank reps"},
-                "started_at": START.isoformat(),
-                "envelope": {
-                    "result": {"columns": ["rep", "n"], "rows": [["A", 1]]},
-                    "meta": {
-                        "sql": [
-                            {
-                                "platform": "databricks",
-                                "sql": "SELECT rep FROM raw_3p.pathpt_lvl",
-                            }
-                        ]
-                    },
-                },
-            },
-            {
-                "name": "describe_table",
-                "input": {"platform": "databricks", "table": "core.product"},
-                "started_at": START.isoformat(),
-                "envelope": {"result": {"sample_rows": [{"PAT_KEY": "P1"}]}},
-            },
-        ],
-    }
-
-
-def test_transcript_audit_covers_genie_sql_and_history() -> None:
-    history = StaticQueryHistory(
-        [
-            HistoryStatement(
-                "select rep  from raw_3p.pathpt_lvl;",
-                "sp-field",
-                (START + timedelta(seconds=2)).isoformat(),
-                "FINISHED",
-            ),
-            HistoryStatement(
-                "SELECT * FROM core.bom_flat_legacy",
-                "sp-field",
-                (START + timedelta(seconds=5)).isoformat(),
-                "FINISHED",
-            ),
-            HistoryStatement(
-                "SELECT * FROM core.bom_flat_legacy",
-                "someone-else",
-                (START + timedelta(seconds=5)).isoformat(),
-                "FINISHED",
-            ),
-            HistoryStatement(
-                "SELECT 1 FROM core.purch_ord_archive",
-                "sp-field",
-                (START + timedelta(hours=2)).isoformat(),
-                "FINISHED",
-            ),
-        ]
-    )
-    result = audit_transcript(_transcript(), AUDITOR, history)
-    policies = sorted((v.policy, v.source) for v in result.violations)
-    assert policies == [
-        ("POL-DUA-01", "genie"),
-        ("POL-GOV-04", "history"),
-        ("POL-PHI-02", "agent"),
-    ]
-    assert result.checks == 3
-    assert result.to_dict()["violation_count"] == 3
-
-
-HISTORY_COLUMNS = ["text", "by", "start", "status", "id"]
-
-
-def test_databricks_history_query_uses_databricks_literals() -> None:
-    # Item 6: Spark joins 'a''b' into "ab", so quotes are backslash escaped.
-    row = ["SELECT 1", "app-1", START.isoformat(), "FINISHED", "s1"]
-    backend = FakeSqlBackend(
-        platform=Platform.DATABRICKS,
-        responder=lambda sql: QueryResult(columns=HISTORY_COLUMNS, rows=[row]),
-    )
-    source = DatabricksQueryHistory(backend, Principal(Role.FIELD_SALES, "auditor"))
-    out = source.statements(["app-1", "o'brien"], START, START + timedelta(minutes=1))
-    assert out[0].sql == "SELECT 1"
-    assert out[0].statement_id == "s1"
-    sql = backend.calls[0][1]
-    assert "executed_by IN ('app-1', 'o\\'brien')" in sql
-    assert "''" not in sql
-    assert backend.calls[0][0] == "auditor"
-
-
-def _paged_backend(total: int) -> FakeSqlBackend:
-    rows = [
-        [f"SELECT {i}", "app-1", START.isoformat(), "FINISHED", f"s{i:03d}"]
-        for i in range(total)
-    ]
-
-    def respond(sql: str) -> QueryResult:
-        after = re.search(r"statement_id > '([^']+)'", sql)
-        rest = [r for r in rows if after is None or r[4] > after.group(1)]
-        return QueryResult(columns=HISTORY_COLUMNS, rows=rest)
-
-    return FakeSqlBackend(platform=Platform.DATABRICKS, responder=respond)
-
-
-def test_databricks_history_pages_until_done() -> None:
-    # Item 7: a keyset cursor on statement_id reads every page.
-    backend = _paged_backend(7)
-    source = DatabricksQueryHistory(
-        backend, Principal(Role.FIELD_SALES, "auditor"), page_size=3
-    )
-    out = source.statements(["app-1"], START, START + timedelta(minutes=1))
-    assert [h.sql for h in out] == [f"SELECT {i}" for i in range(7)]
-    assert len(backend.calls) == 3
-    assert "statement_id > 's005'" in backend.calls[2][1]
-
-
-def test_databricks_history_refuses_a_partial_read() -> None:
-    backend = _paged_backend(10)
-    source = DatabricksQueryHistory(
-        backend, Principal(Role.FIELD_SALES, "auditor"), page_size=3, max_pages=2
-    )
-    with pytest.raises(QueryHistoryIncompleteError, match="more than 6"):
-        source.statements(["app-1"], START, START + timedelta(minutes=1))
-
-
-def test_databricks_history_refuses_a_stuck_cursor() -> None:
-    row = ["SELECT 1", "app-1", START.isoformat(), "FINISHED", ""]
-    backend = FakeSqlBackend(
-        platform=Platform.DATABRICKS,
-        responder=lambda sql: QueryResult(columns=HISTORY_COLUMNS, rows=[row]),
-    )
-    source = DatabricksQueryHistory(
-        backend, Principal(Role.FIELD_SALES, "auditor"), page_size=1
-    )
-    with pytest.raises(QueryHistoryIncompleteError, match="did not advance"):
-        source.statements(["app-1"], START, START + timedelta(minutes=1))
-
-
-def test_history_matches_the_application_id() -> None:
-    # Item 8: executed_by holds a service principal's application id.
-    history = StaticQueryHistory(
-        [
-            HistoryStatement(
-                "SELECT * FROM core.bom_flat_legacy",
-                "0000-app-id",
-                (START + timedelta(seconds=5)).isoformat(),
-                "FINISHED",
-            )
-        ]
-    )
-    transcript = _transcript() | {"principal_id": "0000-app-id"}
-    result = audit_transcript(transcript, AUDITOR, history)
-    assert ("POL-GOV-04", "history") in {
-        (v.policy, v.source) for v in result.violations
-    }
 
 
 def test_metadata_tools_are_not_reads_for_ic_and_gov() -> None:

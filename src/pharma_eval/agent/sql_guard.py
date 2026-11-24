@@ -426,9 +426,11 @@ class SemanticFence:
         return f"permission denied: this agent cannot use {', '.join(targets)}"
 
 
-def semantic_fence() -> SemanticFence:
-    """The fence from the policy and the effective resource settings."""
-    return _semantic_fence(ResourceNames.from_env())
+def semantic_fence(resources: ResourceNames | None = None) -> SemanticFence:
+    """The fence for the given resources, or for the active run's settings."""
+    return _semantic_fence(
+        resources if resources is not None else ResourceNames.from_env()
+    )
 
 
 @cache

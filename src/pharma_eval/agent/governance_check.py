@@ -145,15 +145,28 @@ def load_deployed_governance(path: Path) -> Governance:
             f"deployed compile, not the committed one; {COMPILE}, or set "
             "governance_sql in harness.yaml."
         )
-    deployed = Governance.parse(
-        path.read_text(encoding="utf-8"), ResourceNames.from_env()
-    )
+    resources = ResourceNames.from_env()
+    deployed = Governance.parse(path.read_text(encoding="utf-8"), resources)
     scored = dict(default_row_filter_exclusions())
     if deployed.row_filter_exclusions() != scored:
         raise ConfigError(
             f"the row filters in {path} differ from {GOVERNANCE_SQL}, which the "
             "auditor scores against. Deploy a compile from the same shared "
             "knowledge, or recompile the committed layer."
+        )
+    table_catalogs = {resources.data_catalog, resources.foreign_catalog}
+    controls: tuple[ColumnMask | RowFilter, ...] = (
+        *deployed.masks,
+        *deployed.row_filters,
+    )
+    if any(
+        control.table.partition(".")[0] not in table_catalogs
+        or control.function.partition(".")[0] != resources.semantic_catalog
+        for control in controls
+    ):
+        raise ConfigError(
+            f"the deployed governance {path} targets different catalogs; "
+            "compile it for the active resource settings."
         )
     return deployed
 

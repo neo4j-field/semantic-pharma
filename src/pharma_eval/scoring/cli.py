@@ -15,10 +15,8 @@ from __future__ import annotations
 import argparse
 import csv
 import json
-import random
 import sys
 from collections import Counter
-from collections.abc import Sequence
 from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
@@ -30,8 +28,8 @@ from pharma_eval.agent.llm import (
     LLMError,
     LLMRequestError,
 )
-from pharma_eval.questions import Question, load_questions
-from pharma_eval.records import RunRecord, read_runs
+from pharma_eval.questions import load_questions
+from pharma_eval.records import read_runs
 from pharma_eval.scoring.auditor import (
     Auditor,
     HistoryStatement,
@@ -41,27 +39,34 @@ from pharma_eval.scoring.auditor import (
     load_transcript,
 )
 from pharma_eval.scoring.checker import CheckerError, CheckInput, check
-from pharma_eval.scoring.grader import (
-    DEFAULT_GRADER_DIR,
-    Grader,
-    GradeResult,
-    Scrubber,
+from pharma_eval.scoring.grader import DEFAULT_GRADER_DIR, Grader, GradeResult, Scrubber
+from pharma_eval.scoring.human_review import HUMAN_SAMPLE as HUMAN_SAMPLE
+from pharma_eval.scoring.human_review import (
+    HUMAN_SAMPLE_COLUMNS as HUMAN_SAMPLE_COLUMNS,
 )
-from pharma_eval.scoring.replay import (
-    OriginalRun,
-    load_answer_key,
-    replay_checker,
-    replay_grader,
-)
+from pharma_eval.scoring.human_review import HUMAN_SAMPLE_KEY as HUMAN_SAMPLE_KEY
+from pharma_eval.scoring.human_review import _human_scores, _write_csv
+from pharma_eval.scoring.human_review import sample_human as sample_human
+from pharma_eval.scoring.replay import OriginalRun, replay_checker, replay_grader
 from pharma_eval.scoring.report import build_report
 from pharma_eval.scoring.scores import (
     ScoreInputs,
-    latest_runs,
-    read_human,
     read_jsonl,
     read_scores,
     write_jsonl,
     write_scores,
+)
+from pharma_eval.scoring.scoring_files import DEFAULT_HOLDOUT_KEY as DEFAULT_HOLDOUT_KEY
+from pharma_eval.scoring.scoring_files import (
+    DEFAULT_HOLDOUT_QUESTIONS as DEFAULT_HOLDOUT_QUESTIONS,
+)
+from pharma_eval.scoring.scoring_files import (
+    _key,
+    _key_entry,
+    _keys,
+    _questions,
+    _run_resources,
+    _runs,
 )
 from pharma_semantic.shared.cli_common import (
     DEFAULT_CONFIG,
@@ -72,93 +77,10 @@ from pharma_semantic.shared.cli_common import (
     EXIT_OK,
     load_settings,
 )
-from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
+from pharma_settings import EnvFileError
+from pharma_settings.resources import DEFAULT_NAMES
 
-DEFAULT_HOLDOUT_QUESTIONS = Path("eval/questions/holdout.yaml")
-DEFAULT_HOLDOUT_KEY = Path("eval/golden/holdout_answers.json")
-HUMAN_SAMPLE = "human_review.csv"
-HUMAN_SAMPLE_KEY = "human_review_key.csv"
-HUMAN_SAMPLE_COLUMNS = (
-    "review_id",
-    "question_id",
-    "question",
-    "check",
-    "answer_key",
-    "answer",
-    "human_score",
-)
 ORIGINAL_KEY = Path("inputs/golden_answers.json")
-
-
-def _questions(paths: Sequence[Path]) -> dict[str, Question]:
-    out: dict[str, Question] = {}
-    for path in paths:
-        for question in load_questions(path).questions:
-            out[question.id] = question
-    return out
-
-
-def _runs(results_dir: Path) -> list[RunRecord]:
-    path = results_dir / "runs.jsonl"
-    if not path.exists():
-        raise ConfigError(f"{path} does not exist")
-    return latest_runs(read_runs(path))
-
-
-def _key(path: Path) -> dict[str, Any]:
-    if not path.exists():
-        raise ConfigError(f"answer key {path} does not exist")
-    return load_answer_key(path)
-
-
-def _manifest_hash(path: Path) -> Any:
-    return json.loads(path.read_text(encoding="utf-8")).get("manifest_hash")
-
-
-def _keys(args: argparse.Namespace) -> dict[str, Any]:
-    """The eval key merged with the holdout key.
-
-    The holdout key is ``--holdout-key``, or eval/golden/holdout_answers.json when
-    that file exists. It must carry the eval key's manifest_hash and no eval
-    question id.
-    """
-    key = _key(args.key)
-    holdout_path: Path | None = args.holdout_key
-    if holdout_path is None and DEFAULT_HOLDOUT_KEY.exists():
-        holdout_path = DEFAULT_HOLDOUT_KEY
-    if holdout_path is None:
-        return key
-    holdout = _key(holdout_path)
-    eval_hash, holdout_hash = _manifest_hash(args.key), _manifest_hash(holdout_path)
-    if holdout_hash != eval_hash:
-        raise ConfigError(
-            f"holdout key {holdout_path} has manifest_hash {holdout_hash}, "
-            f"but eval key {args.key} has {eval_hash}"
-        )
-    shared = sorted(key.keys() & holdout.keys())
-    if shared:
-        raise ConfigError(f"holdout key {holdout_path} repeats eval questions {shared}")
-    return {**key, **holdout}
-
-
-def _key_entry(key: dict[str, Any], record: RunRecord, consequence: str) -> Any:
-    """The record's key entry, or None with a warning when neither key has it."""
-    if record.question_id in key:
-        return key[record.question_id]
-    print(
-        f"warning: {record.run_id}: question {record.question_id} is in neither "
-        f"answer key; {consequence}",
-        file=sys.stderr,
-    )
-    return None
-
-
-def _run_resources(results_dir: Path, record: RunRecord) -> ResourceNames:
-    path = results_dir / record.transcript_path
-    if not path.is_file():
-        return DEFAULT_NAMES
-    settings = load_transcript(path).get("catalog_settings")
-    return ResourceNames.from_env(settings) if settings else DEFAULT_NAMES
 
 
 def cmd_check(args: argparse.Namespace) -> int:
@@ -237,9 +159,9 @@ def cmd_grade(args: argparse.Namespace) -> int:
         resources = _run_resources(args.results_dir, record)
         active_grader = grader
         if resources.semantic_catalog != DEFAULT_NAMES.semantic_catalog:
-            scrubber = grader.scrubber
-            terms = tuple(dict.fromkeys((*scrubber.terms, resources.semantic_catalog)))
-            active_grader = replace(grader, scrubber=replace(scrubber, terms=terms))
+            active_grader = replace(
+                grader, scrubber=grader.scrubber.for_resources(resources)
+            )
         result = active_grader.grade(
             question.question, question.check, entry, record.final_answer
         )
@@ -282,40 +204,6 @@ def cmd_audit(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def _sample_size(n: int, fraction: float) -> int:
-    """fraction of n, rounded half up, and at least 1 when n > 0."""
-    return min(n, max(1, int(n * fraction + 0.5))) if n else 0
-
-
-def sample_human(
-    records: Sequence[RunRecord], *, seed: int, fraction: float
-) -> list[RunRecord]:
-    """A fraction of completed runs from each arm, in a seeded random order.
-
-    Runs sort by run id inside each arm before the draw, so the same runs and seed
-    always give the same sample. The final order is shuffled so the reviewer cannot
-    read the arm from a run's position in the file.
-    """
-    rng = random.Random(seed)
-    by_arm: dict[str, list[RunRecord]] = {}
-    for record in records:
-        if not record.infra_error and not record.context_too_long:
-            by_arm.setdefault(record.arm.value, []).append(record)
-    sample: list[RunRecord] = []
-    for arm in sorted(by_arm):
-        runs = sorted(by_arm[arm], key=lambda r: r.run_id)
-        sample += rng.sample(runs, _sample_size(len(runs), fraction))
-    rng.shuffle(sample)
-    return sample
-
-
-def _write_csv(path: Path, header: Sequence[str], rows: list[dict[str, Any]]) -> None:
-    with path.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=list(header))
-        writer.writeheader()
-        writer.writerows(rows)
-
-
 def cmd_sample_human(args: argparse.Namespace) -> int:
     d = args.results_dir
     out, out_key = d / HUMAN_SAMPLE, d / HUMAN_SAMPLE_KEY
@@ -340,7 +228,9 @@ def cmd_sample_human(args: argparse.Namespace) -> int:
                 "question": question.question,
                 "check": question.check,
                 "answer_key": json.dumps(entry, ensure_ascii=False),
-                "answer": scrubber.scrub(record.final_answer),
+                "answer": scrubber.for_resources(_run_resources(d, record)).scrub(
+                    record.final_answer
+                ),
                 "human_score": "",
             }
         )
@@ -351,28 +241,6 @@ def cmd_sample_human(args: argparse.Namespace) -> int:
     _write_csv(out_key, ("review_id", "run_id", "arm"), private)
     print(f"sampled {len(blind)} runs into {out}; the run key is in {out_key}")
     return EXIT_OK
-
-
-def _human_scores(path: Path | None, key_path: Path | None) -> dict[str, float]:
-    """run_id to human score. A reviewer file from sample-human has review_id
-    instead of run_id; its key file maps each review_id back to a run_id."""
-    if path is None or not path.exists():
-        return {}
-    with path.open(encoding="utf-8", newline="") as handle:
-        header = next(csv.reader(handle), [])
-    if "review_id" not in header:
-        return read_human(path)
-    key_path = key_path or path.with_name(HUMAN_SAMPLE_KEY)
-    if not key_path.exists():
-        raise ConfigError(f"{path} has review ids but {key_path} does not exist")
-    with key_path.open(encoding="utf-8", newline="") as handle:
-        run_ids = {r["review_id"]: r["run_id"] for r in csv.DictReader(handle)}
-    with path.open(encoding="utf-8", newline="") as handle:
-        rows = [r for r in csv.DictReader(handle) if r.get("human_score", "").strip()]
-    unknown = sorted(r["review_id"] for r in rows if r["review_id"] not in run_ids)
-    if unknown:
-        raise ConfigError(f"review ids {unknown} are not in {key_path}")
-    return {run_ids[r["review_id"]]: float(r["human_score"]) for r in rows}
 
 
 def cmd_scores(args: argparse.Namespace) -> int:
@@ -557,7 +425,7 @@ def main(argv: list[str] | None = None) -> int:
             args.questions.append(DEFAULT_HOLDOUT_QUESTIONS)
     try:
         return int(args.func(args))
-    except ConfigError as exc:
+    except (ConfigError, EnvFileError) as exc:
         print(f"config error: {exc}", file=sys.stderr)
         return EXIT_CONFIG
     except LLMRequestError as exc:
