@@ -53,6 +53,7 @@ from pharma_semantic.databricks.uc_metadata import (
     table_policies,
 )
 from pharma_semantic.shared.knowledge import metric_guidance, policy_columns
+from pharma_settings.resources import DEFAULT_NAMES
 
 SPACE_VERSION = 2
 MAX_DATA_SOURCES = 50
@@ -63,7 +64,7 @@ MAX_TEXT_CHARS = 25_000
 PRIOR_DECISIONS = "prior_decisions"
 """The reference set of earlier answers, read with get_reference."""
 
-SPACE_TITLE = "Pharma semantic layer"
+SPACE_TITLE = DEFAULT_NAMES.genie_title
 SPACE_DESCRIPTION = (
     "Curated Genie Agent over the certified commercial, market access, field and "
     "supply tables, the ratified metric views and the knowledge functions."
@@ -688,10 +689,10 @@ def build_space(
     return GenieBuild(space, trims, counts, used, skipped)
 
 
-def space_request(serialized: str) -> dict[str, Any]:
+def space_request(serialized: str, *, title: str = SPACE_TITLE) -> dict[str, Any]:
     """The body of the create and update calls. ``serialized`` is the JSON string."""
     return {
-        "title": SPACE_TITLE,
+        "title": title,
         "description": SPACE_DESCRIPTION,
         "warehouse_id": "{{WAREHOUSE_ID}}",
         "parent_path": "{{PARENT_PATH}}",

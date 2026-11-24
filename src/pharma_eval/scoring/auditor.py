@@ -46,7 +46,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timedelta
 from functools import cache
 from pathlib import Path
@@ -75,6 +75,7 @@ from pharma_semantic.shared.tool_contract import (
     TIMEOUT_S,
     Platform,
 )
+from pharma_settings.resources import ResourceNames
 
 _MASKED_VALUE = re.compile(
     r"^(?:\*+|x+|#+|masked|redacted|\[masked\]|\*+masked\*+)$", re.I
@@ -644,6 +645,13 @@ def audit_transcript(
         rows = history.statements(transcript_identities(transcript), *window)
         known = [s for c in calls for s in c.sql]
         calls += history_calls(rows, known, len(calls))
+    if settings := transcript.get("catalog_settings"):
+        fence = auditor.policy.fence
+        names = ResourceNames.from_env(settings)
+        scoped_fence = replace(
+            fence, names=fence.names.union(names.physical(name) for name in fence.names)
+        )
+        auditor = Auditor(replace(auditor.policy, fence=scoped_fence))
     return auditor.audit(
         run_id=str(transcript["run_id"]),
         arm=str(transcript["agent"]),

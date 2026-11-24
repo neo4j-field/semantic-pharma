@@ -30,8 +30,6 @@ from databricks.sdk.service.dashboards import GenieSpace
 from pharma_infra.core.cli import CommandGroup, add_group
 from pharma_infra.core.context import REPO_DIR, Context, InfraError
 from pharma_infra.core.names import (
-    PHARMA_DEMO_CATALOG,
-    SMOKE_GENIE_TITLE,
     SMOKE_SCHEMA,
 )
 from pharma_infra.databricks import catalogs, federation, principals, warehouse
@@ -64,6 +62,7 @@ The Aura smoke test runs RETURN 1 only, so it leaves nothing behind.
 Needs: FABRIC_WORKSPACE_NAME FABRIC_LAKEHOUSE_NAME (default SUPPLY_DEMO)
        DATABRICKS_CONFIG_PROFILE or DATABRICKS_HOST
        FABRIC_SMOKE_TABLE (default MATERIAL_NDC_XREF)
+       GENIE_PARENT_PATH for automatic deletion of a unique smoke Genie space
 Cost: none. The warehouse is not needed. Fabric calls need the capacity active.
 """
 
@@ -127,18 +126,20 @@ def smoke(ctx: Context, keep_fabric_table: bool) -> int:
     ctx.default_env("FABRIC_LAKEHOUSE_NAME", DEFAULT_LAKEHOUSE)
     table = ctx.default_env("FABRIC_SMOKE_TABLE", SMOKE_TABLE)
     lh = lakehouse_path(ctx)
-    schema = f"{PHARMA_DEMO_CATALOG}.{SMOKE_SCHEMA}"
+    schema = f"{ctx.resources.data_catalog}.{SMOKE_SCHEMA}"
 
+    parent_path = ctx.get("GENIE_PARENT_PATH")
+    genie_target = f", the smoke Genie space in {parent_path}" if parent_path else ""
     if keep_fabric_table:
         ctx.confirm(
-            f"Remove the smoke files, Genie space and {schema}? "
+            f"Remove the smoke files{genie_target} and {schema}? "
             "The Fabric table is kept."
         )
     else:
         ctx.confirm(
-            f"Remove the smoke files, Genie space, {schema} and Fabric table "
-            f"dbo.{table}? If P2 has loaded the real table, re-run with "
-            "--keep-fabric-table."
+            f"Remove the smoke files{genie_target}, {schema} and "
+            f"Fabric table dbo.{table}? "
+            "If P2 has loaded the real table, re-run with --keep-fabric-table."
         )
 
     # Fabric
@@ -151,9 +152,25 @@ def smoke(ctx: Context, keep_fabric_table: bool) -> int:
                 ctx.run(["fab", "rm", path, "-f"])
 
     # Databricks Genie space
-    placeholder = [GenieSpace(space_id="<space-id>", title=SMOKE_GENIE_TITLE)]
-    for space_id in smoke_space_ids(ctx, placeholder):
-        _trash_space(ctx, space_id)
+    if parent_path:
+        placeholder = [
+            GenieSpace(
+                space_id="<space-id>",
+                title=ctx.resources.smoke_genie_title,
+                parent_path=parent_path,
+            )
+        ]
+        space_ids = smoke_space_ids(ctx, placeholder, parent_path=parent_path)
+        if len(space_ids) == 1:
+            _trash_space(ctx, space_ids[0])
+        elif space_ids:
+            ctx.warn(
+                f"Found multiple matching Genie spaces in {parent_path}: "
+                f"{', '.join(space_ids)}. "
+                "Verify which space belongs to this deployment."
+            )
+    else:
+        ctx.warn("Skipping smoke Genie cleanup. To scope it, set GENIE_PARENT_PATH.")
 
     # Databricks smoke schema
     if _schema_exists(ctx, schema) or ctx.dry_run:
@@ -166,7 +183,7 @@ def smoke(ctx: Context, keep_fabric_table: bool) -> int:
     ctx.run(["rm", "-rf", str(Path(tempfile.gettempdir()) / SMOKE_WORK_DIR)])
     logs = ctx.log_dir
     shown = logs.relative_to(REPO_DIR) if logs.is_relative_to(REPO_DIR) else logs
-    ctx.log(f"Smoke objects removed. Logs kept in {shown}.")
+    ctx.log(f"Smoke cleanup finished. Logs kept in {shown}.")
     return 0
 
 

@@ -46,42 +46,42 @@ imported:
 warehouse:
   - name: market_definition
     key: brand
-    from: pharma_demo.biz.mkt_def_driver
-    join: "pharma_demo.biz.mkt_def_driver.prod_ndc11 = pharma_demo.core.product.prod_ndc11"
+    from: ${PHARMA_DBX_DATA_CATALOG}.biz.mkt_def_driver
+    join: "${PHARMA_DBX_DATA_CATALOG}.biz.mkt_def_driver.prod_ndc11 = ${PHARMA_DBX_DATA_CATALOG}.core.product.prod_ndc11"
     fields:
-      market: pharma_demo.biz.mkt_def_driver.mkt_def
-      brand: pharma_demo.core.product.brand_nm
-      pack: pharma_demo.core.product.pack_desc
-      ndc11: pharma_demo.biz.mkt_def_driver.prod_ndc11
-      company_product: pharma_demo.core.product.co_flg
+      market: ${PHARMA_DBX_DATA_CATALOG}.biz.mkt_def_driver.mkt_def
+      brand: ${PHARMA_DBX_DATA_CATALOG}.core.product.brand_nm
+      pack: ${PHARMA_DBX_DATA_CATALOG}.core.product.pack_desc
+      ndc11: ${PHARMA_DBX_DATA_CATALOG}.biz.mkt_def_driver.prod_ndc11
+      company_product: ${PHARMA_DBX_DATA_CATALOG}.core.product.co_flg
   - name: reject_codes
     key: code
-    from: pharma_demo.ref.rej_code
+    from: ${PHARMA_DBX_DATA_CATALOG}.ref.rej_code
     fields:
-      code: pharma_demo.ref.rej_code.rej_rsn_cd
-      description: pharma_demo.ref.rej_code.rej_desc
-      reject_group: pharma_demo.ref.rej_code.rej_grp
+      code: ${PHARMA_DBX_DATA_CATALOG}.ref.rej_code.rej_rsn_cd
+      description: ${PHARMA_DBX_DATA_CATALOG}.ref.rej_code.rej_desc
+      reject_group: ${PHARMA_DBX_DATA_CATALOG}.ref.rej_code.rej_grp
   - name: channels
     key: code
-    from: pharma_demo.ref.chnl
+    from: ${PHARMA_DBX_DATA_CATALOG}.ref.chnl
     fields:
-      code: pharma_demo.ref.chnl.chnl_cd
-      name: pharma_demo.ref.chnl.chnl_nm
+      code: ${PHARMA_DBX_DATA_CATALOG}.ref.chnl.chnl_cd
+      name: ${PHARMA_DBX_DATA_CATALOG}.ref.chnl.chnl_nm
   - name: territories
     key: territory
-    from: pharma_demo.core.territory
+    from: ${PHARMA_DBX_DATA_CATALOG}.core.territory
     fields:
-      territory: pharma_demo.core.territory.terr_id
-      name: pharma_demo.core.territory.terr_nm
-      district: pharma_demo.core.territory.district_id
+      territory: ${PHARMA_DBX_DATA_CATALOG}.core.territory.terr_id
+      name: ${PHARMA_DBX_DATA_CATALOG}.core.territory.terr_nm
+      district: ${PHARMA_DBX_DATA_CATALOG}.core.territory.district_id
   - name: ndc_crosswalk
     key: brand
-    from: SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF
-    join: "REPLACE(SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF.NDC, '-', '') = pharma_demo.core.product.prod_ndc11"
+    from: ${FABRIC_LAKEHOUSE_NAME}.dbo.MATERIAL_NDC_XREF
+    join: "REPLACE(${FABRIC_LAKEHOUSE_NAME}.dbo.MATERIAL_NDC_XREF.NDC, '-', '') = ${PHARMA_DBX_DATA_CATALOG}.core.product.prod_ndc11"
     fields:
-      material_id: SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF.MATERIAL_ID
-      material: SUPPLY_DEMO.dbo.MATERIAL.MATERIAL_DESC
-      fabric_ndc: SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF.NDC
-      databricks_ndc11: pharma_demo.core.product.prod_ndc11
-      brand: pharma_demo.core.product.brand_nm
-      pack: pharma_demo.core.product.pack_desc
+      material_id: ${FABRIC_LAKEHOUSE_NAME}.dbo.MATERIAL_NDC_XREF.MATERIAL_ID
+      material: ${FABRIC_LAKEHOUSE_NAME}.dbo.MATERIAL.MATERIAL_DESC
+      fabric_ndc: ${FABRIC_LAKEHOUSE_NAME}.dbo.MATERIAL_NDC_XREF.NDC
+      databricks_ndc11: ${PHARMA_DBX_DATA_CATALOG}.core.product.prod_ndc11
+      brand: ${PHARMA_DBX_DATA_CATALOG}.core.product.brand_nm
+      pack: ${PHARMA_DBX_DATA_CATALOG}.core.product.pack_desc

@@ -29,6 +29,7 @@ from databricks.sdk.service.tags import TagPolicy, Value
 from pharma_semantic.databricks import deploy
 from pharma_semantic.databricks.cli import main
 from pharma_semantic.databricks.common import CompileError
+from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
 WH = "wh-123"
 PAGES = "/api/2.0/knowledge/pages"
@@ -84,6 +85,14 @@ class FakeGenie:
     created: list[dict[str, Any]] = field(default_factory=list)
     updated: list[dict[str, Any]] = field(default_factory=list)
     listed: list[str | None] = field(default_factory=list)
+    details: dict[str, GenieSpace] = field(default_factory=dict)
+    fetched: list[str] = field(default_factory=list)
+
+    def get_space(self, space_id: str) -> GenieSpace:
+        self.fetched.append(space_id)
+        if space_id not in self.details:
+            raise NotFound(f"Genie space {space_id} not found")
+        return self.details[space_id]
 
     def list_spaces(
         self, *, page_size: int | None = None, page_token: str | None = None
@@ -186,6 +195,7 @@ class FakeWorkspace:
         return (
             len(self.statement_execution.executed)
             + len(self.genie.listed)
+            + len(self.genie.fetched)
             + len(self.genie.created)
             + len(self.genie.updated)
             + len(self.domains.created)
@@ -410,6 +420,14 @@ def test_genie_space_found_by_title_and_path_is_updated() -> None:
     assert [u["space_id"] for u in ws.genie.updated] == ["c"]
     assert ws.genie.created == []
     assert client.genie_space_id == "c"
+
+
+def test_default_genie_deploy_accepts_a_single_title_without_listed_parent() -> None:
+    existing = GenieSpace(space_id="default-space", title=DEFAULT_NAMES.genie_title)
+    ws = FakeWorkspace(genie=FakeGenie(pages=[[existing]]))
+    _call_genie(_client(ws), _genie_body())
+    assert [call["space_id"] for call in ws.genie.updated] == ["default-space"]
+    assert ws.genie.created == []
 
 
 def test_two_spaces_with_the_title_need_an_explicit_id() -> None:
@@ -835,6 +853,158 @@ def test_cli_prints_the_genie_space_id(
     assert "--var GENIE_SPACE_ID=new-space" in out
     [created] = fake_workspace.genie.created
     assert json.loads(created["serialized_space"])["version"] == 2
+
+
+@pytest.mark.parametrize("override", [None, "cli-space"])
+def test_cli_genie_uses_configured_space_id(
+    compiled: Path,
+    fake_workspace: FakeWorkspace,
+    monkeypatch: pytest.MonkeyPatch,
+    override: str | None,
+) -> None:
+    monkeypatch.setenv("DATABRICKS_WAREHOUSE_ID", WH)
+    monkeypatch.delenv("GENIE_PARENT_PATH", raising=False)
+    monkeypatch.setenv("PHARMA_GENIE_SPACE_ID", "configured-space")
+    plan_path = str(compiled / "deploy_plan.json")
+    args = ["deploy", "--plan", plan_path, "--section", "genie"]
+    if override:
+        args.extend(["--var", f"GENIE_SPACE_ID={override}"])
+    assert main(args) == 0
+    assert fake_workspace.genie.listed == []
+    assert fake_workspace.genie.fetched == []
+    assert fake_workspace.genie.created == []
+    assert [call["space_id"] for call in fake_workspace.genie.updated] == [
+        override or "configured-space"
+    ]
+
+
+def _renamed_genie_plan(
+    plan: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, title: str
+) -> Path:
+    settings = {
+        "PHARMA_DBX_SEMANTIC_CATALOG": "pilot_layer",
+        "PHARMA_GENIE_SPACE_TITLE": title,
+    }
+    for key, value in settings.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setenv("DATABRICKS_WAREHOUSE_ID", WH)
+    genie = plan["steps"][_index(plan, "genie")]
+    renamed_plan = {
+        **plan,
+        "resource_names": ResourceNames.from_env(settings).compiled_settings(),
+        "steps": [{**genie, "body": {**genie["body"], "title": title}}],
+    }
+    path = tmp_path / "renamed_plan.json"
+    path.write_text(json.dumps(renamed_plan))
+    return path
+
+
+@pytest.mark.parametrize(
+    ("title", "listed_parent", "expected_action"),
+    [
+        (DEFAULT_NAMES.genie_title, None, "refused"),
+        (DEFAULT_NAMES.genie_title, "/Users/me", "refused"),
+        ("Pilot Genie", None, "refused"),
+        ("Pilot Genie", "/Workspace/Users/me/", "updated"),
+        (DEFAULT_NAMES.genie_title, "/Users/someone", "created"),
+    ],
+)
+def test_cli_renamed_deploy_checks_implicit_genie_target(
+    plan: dict[str, Any],
+    tmp_path: Path,
+    fake_workspace: FakeWorkspace,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    title: str,
+    listed_parent: str | None,
+    expected_action: str,
+) -> None:
+    path = _renamed_genie_plan(plan, tmp_path, monkeypatch, title)
+    monkeypatch.setenv("GENIE_PARENT_PATH", "/Users/me")
+    monkeypatch.delenv("PHARMA_GENIE_SPACE_ID", raising=False)
+    listed = GenieSpace(space_id="listed", title=title, parent_path=listed_parent)
+    fake_workspace.genie.pages = [[listed]]
+    fake_workspace.genie.details["listed"] = listed
+
+    code = main(["deploy", "--plan", str(path), "--section", "genie"])
+
+    if expected_action == "refused":
+        assert code != 0
+        assert "GENIE_SPACE_ID" in capsys.readouterr().err
+        assert fake_workspace.genie.created == fake_workspace.genie.updated == []
+    else:
+        assert code == 0
+        assert f"Genie space {expected_action}" in capsys.readouterr().out
+        assert len(fake_workspace.genie.created) == int(expected_action == "created")
+        if expected_action == "updated":
+            assert fake_workspace.genie.fetched == ["listed"]
+            assert [call["space_id"] for call in fake_workspace.genie.updated] == [
+                "listed"
+            ]
+        else:
+            assert fake_workspace.genie.updated == []
+
+
+@pytest.mark.parametrize(
+    ("title", "parent", "actual_title", "actual_parent", "error"),
+    [
+        ("Pilot Genie", "/pilot", DEFAULT_NAMES.genie_title, "/main", "title"),
+        ("Pilot Genie", "/pilot", "Pilot Genie", "/main", "parent"),
+        ("Pilot Genie", "/pilot", "Pilot Genie", None, "parent"),
+        (
+            DEFAULT_NAMES.genie_title,
+            None,
+            DEFAULT_NAMES.genie_title,
+            "/main",
+            "default title",
+        ),
+        (
+            DEFAULT_NAMES.genie_title,
+            "/pilot",
+            DEFAULT_NAMES.genie_title,
+            "/Workspace/pilot/",
+            None,
+        ),
+        ("Pilot Genie", None, "Pilot Genie", None, None),
+        ("Pilot Genie", "/pilot", None, None, "not found"),
+    ],
+)
+def test_cli_renamed_deploy_verifies_configured_genie_id(
+    plan: dict[str, Any],
+    tmp_path: Path,
+    fake_workspace: FakeWorkspace,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    title: str,
+    parent: str | None,
+    actual_title: str | None,
+    actual_parent: str | None,
+    error: str | None,
+) -> None:
+    path = _renamed_genie_plan(plan, tmp_path, monkeypatch, title)
+    monkeypatch.setenv("PHARMA_GENIE_SPACE_ID", "configured-space")
+    if parent:
+        monkeypatch.setenv("GENIE_PARENT_PATH", parent)
+    else:
+        monkeypatch.delenv("GENIE_PARENT_PATH", raising=False)
+    if actual_title:
+        fake_workspace.genie.details["configured-space"] = GenieSpace(
+            space_id="configured-space", title=actual_title, parent_path=actual_parent
+        )
+
+    code = main(["deploy", "--plan", str(path), "--section", "genie"])
+
+    assert fake_workspace.genie.fetched == ["configured-space"]
+    assert fake_workspace.genie.listed == fake_workspace.genie.created == []
+    if error:
+        assert code == 1
+        assert error in capsys.readouterr().err
+        assert fake_workspace.genie.updated == []
+    else:
+        assert code == 0
+        assert [call["space_id"] for call in fake_workspace.genie.updated] == [
+            "configured-space"
+        ]
 
 
 def test_cli_dry_run_honours_the_step_filter(

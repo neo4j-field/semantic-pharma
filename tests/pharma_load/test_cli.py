@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import json
 import re
+from functools import partial
 from pathlib import Path
 
 import pytest
 
+from pharma_load import cli
 from pharma_load.cli import build_parser, default_clients, main
 from pharma_load.config import (
     ENV_VARS,
@@ -18,6 +20,7 @@ from pharma_load.config import (
     FabricSqlSettings,
     OneLakeApiSettings,
 )
+from pharma_load.fabric_loader import FABRIC_SCOPE, STORAGE_SCOPE
 
 
 def _logs(log_dir: Path) -> list[dict[str, object]]:
@@ -125,6 +128,118 @@ def test_cli_missing_env_names_the_variables(platforms, capsys) -> None:  # type
     assert "FABRIC_WORKSPACE_ID, FABRIC_LAKEHOUSE_ID" in capsys.readouterr().err
 
 
+@pytest.fixture
+def fabric_api_env(platforms, monkeypatch) -> dict[str, str]:  # type: ignore[no-untyped-def]
+    monkeypatch.setattr(cli, "UrllibHttpClient", lambda: platforms.http)
+    monkeypatch.setattr(cli, "AzureTokenSource", lambda: platforms.tokens)
+    monkeypatch.setattr(
+        cli,
+        "OneLakeApiLoader",
+        partial(cli.OneLakeApiLoader, sleep=platforms.sleeps.append),
+    )
+    return {
+        "FABRIC_WORKSPACE_ID": platforms.http.workspace_metadata["id"],
+        "FABRIC_LAKEHOUSE_ID": platforms.http.lakehouse_metadata["id"],
+    }
+
+
+@pytest.mark.parametrize(
+    ("workspace", "lakehouse", "error", "reads"),
+    [
+        ("semantic-pharma-pilot", "SUPPLY_DEMO", "FABRIC_WORKSPACE_ID.*displayName", 1),
+        ("semantic-pharma", "PILOT_SUPPLY", "FABRIC_LAKEHOUSE_ID.*displayName", 2),
+        ("", "PILOT_SUPPLY", "FABRIC_WORKSPACE_NAME.*required", 0),
+    ],
+)
+def test_cli_fabric_api_rejects_stale_renamed_targets(  # type: ignore[no-untyped-def]
+    platforms, monkeypatch, capsys, fabric_api_env, workspace, lakehouse, error, reads
+) -> None:
+    monkeypatch.setenv("FABRIC_LAKEHOUSE_NAME", lakehouse)
+    clients = default_clients(
+        fabric_api_env
+        | {"FABRIC_WORKSPACE_NAME": workspace, "FABRIC_LAKEHOUSE_NAME": lakehouse}
+    )
+
+    assert main(["fabric", "--manifest", str(platforms.manifest_path)], clients) == 2
+
+    assert re.search(error, capsys.readouterr().err)
+    assert [method for method, _ in platforms.http.requests] == ["GET"] * reads
+    assert platforms.tokens.scopes == ([FABRIC_SCOPE] if reads else [])
+    assert not platforms.http.onelake.exists()
+
+
+@pytest.mark.parametrize(
+    ("workspace", "lakehouse", "verify"),
+    [
+        ("", "SUPPLY_DEMO", False),
+        ("semantic-pharma", "SUPPLY_DEMO", True),
+        ("semantic-pharma-pilot", "SUPPLY_DEMO", True),
+        ("semantic-pharma-pilot", "PILOT_SUPPLY", True),
+    ],
+)
+def test_cli_fabric_api_verifies_named_targets_before_writes(  # type: ignore[no-untyped-def]
+    platforms, monkeypatch, fabric_api_env, workspace, lakehouse, verify
+) -> None:
+    env = fabric_api_env.copy()
+    if workspace:
+        env["FABRIC_WORKSPACE_NAME"] = workspace
+        platforms.http.workspace_metadata["displayName"] = workspace
+    if lakehouse == "SUPPLY_DEMO":
+        monkeypatch.delenv("FABRIC_LAKEHOUSE_NAME", raising=False)
+    else:
+        env["FABRIC_LAKEHOUSE_NAME"] = lakehouse
+        monkeypatch.setenv("FABRIC_LAKEHOUSE_NAME", lakehouse)
+        platforms.http.lakehouse_metadata["displayName"] = lakehouse
+    clients = default_clients(env)
+
+    assert main(["fabric", "--manifest", str(platforms.manifest_path)], clients) == 0
+
+    workspace_id = fabric_api_env["FABRIC_WORKSPACE_ID"]
+    lakehouse_id = fabric_api_env["FABRIC_LAKEHOUSE_ID"]
+    expected_reads = []
+    if verify:
+        scope = f"https://api.fabric.microsoft.com/v1/workspaces/{workspace_id}"
+        expected_reads = [("GET", scope), ("GET", f"{scope}/lakehouses/{lakehouse_id}")]
+    assert platforms.http.requests[: len(expected_reads)] == expected_reads
+    put, url = platforms.http.requests[len(expected_reads)]
+    assert put == "PUT"
+    assert f"/{workspace_id}/{lakehouse_id}/" in url
+    assert platforms.tokens.scopes[0] == (FABRIC_SCOPE if verify else STORAGE_SCOPE)
+
+
+def test_cli_fabric_api_rejects_metadata_linked_to_a_different_workspace(  # type: ignore[no-untyped-def]
+    platforms, capsys, fabric_api_env
+) -> None:
+    workspace = "semantic-pharma-pilot"
+    platforms.http.workspace_metadata["displayName"] = workspace
+    platforms.http.lakehouse_metadata["workspaceId"] = "different-workspace"
+    clients = default_clients(fabric_api_env | {"FABRIC_WORKSPACE_NAME": workspace})
+
+    assert main(["fabric", "--manifest", str(platforms.manifest_path)], clients) == 2
+
+    assert "expected workspaceId" in capsys.readouterr().err
+    assert [method for method, _ in platforms.http.requests] == ["GET", "GET"]
+    assert not platforms.http.onelake.exists()
+
+
+def test_cli_fabric_api_rejects_manifest_and_config_name_mismatch(  # type: ignore[no-untyped-def]
+    platforms, monkeypatch, capsys, fabric_api_env
+) -> None:
+    monkeypatch.setenv("FABRIC_LAKEHOUSE_NAME", "MANIFEST_SUPPLY")
+    clients = default_clients(
+        fabric_api_env
+        | {
+            "FABRIC_WORKSPACE_NAME": "semantic-pharma",
+            "FABRIC_LAKEHOUSE_NAME": "PILOT_SUPPLY",
+        }
+    )
+
+    assert main(["fabric", "--manifest", str(platforms.manifest_path)], clients) == 2
+
+    assert "does not match manifest Lakehouse" in capsys.readouterr().err
+    assert platforms.http.requests == []
+
+
 def test_cli_bad_manifest(tmp_path: Path, capsys) -> None:  # type: ignore[no-untyped-def]
     assert main(["verify", "--manifest", str(tmp_path / "nope.json")]) == 2
     assert "cannot read manifest" in capsys.readouterr().err
@@ -155,7 +270,9 @@ def test_settings_from_env() -> None:
         == "/Volumes/pharma_demo/staging/load"
     )
     assert FabCliSettings.from_env(env).workspace == "semantic-pharma"
-    assert OneLakeApiSettings.from_env(env) == OneLakeApiSettings("ws", "lh")
+    assert OneLakeApiSettings.from_env(env) == OneLakeApiSettings(
+        "ws", "lh", workspace_name="semantic-pharma"
+    )
     assert FabricSqlSettings.from_env(env).sql_endpoint.startswith("x.")
 
 

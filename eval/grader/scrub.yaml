@@ -36,6 +36,6 @@ terms:
   - metric view
   - metric views
   - semantic layer
-  - pharma_semantic
+  - ${PHARMA_DBX_SEMANTIC_CATALOG}
   - Unity Catalog function
   - UC function

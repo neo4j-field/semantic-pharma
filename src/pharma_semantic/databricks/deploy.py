@@ -19,7 +19,7 @@ steps through a ``databricks.sdk.WorkspaceClient``:
   must exist before a ``SET TAG`` uses its key, so the metadata phase creates
   or updates the domain tag policies just before the ``domain_tags``
   statements. The knowledge phase then builds the Domains on them. The ABAC
-  variant's governed tag ``pharma_governance`` takes the same path, at the
+  variant's governed tag takes the same path, at the
   start of its section.
 - Pages have no SDK API. Deploy sends the plan's create call and, when the
   server says the page already exists, sends the same body to the update path.
@@ -30,8 +30,8 @@ Deploy never deletes. To tear the Domains down, delete each domain first with
 ``w.domains.delete_domain("domains/<domain_id>")``, then its governed tag with
 ``w.tag_policies.delete_tag_policy(<tag_key>)``. The deploy plan's
 ``tag_policies`` and ``domains`` steps list the ids and tag keys. After an
-``--governance abac`` deploy, drop the ABAC policies, then delete the
-``pharma_governance`` governed tag the same way.
+``--governance abac`` deploy, drop the ABAC policies, then delete the governed
+tag listed in the first ``governance_abac`` step the same way.
 """
 
 from __future__ import annotations
@@ -65,10 +65,11 @@ from databricks.sdk.service.sql import (
 )
 from databricks.sdk.service.tags import TagPolicy, Value
 
-from pharma_semantic.databricks.common import CompileError
+from pharma_semantic.databricks.common import LAYER_CATALOG, CompileError
 from pharma_semantic.databricks.compile import METADATA_SECTIONS
 from pharma_semantic.databricks.pages import TAG_POLICY_PATH
 from pharma_semantic.shared.errors import ConfigError
+from pharma_settings.resources import DEFAULT_NAMES, same_workspace_path
 
 log = logging.getLogger(__name__)
 
@@ -174,13 +175,6 @@ def _already_exists(exc: DatabricksError) -> bool:
     return isinstance(exc, ResourceConflict) and not isinstance(exc, Aborted)
 
 
-def _same_path(a: str | None, b: str | None) -> bool:
-    def norm(path: str | None) -> str:
-        return (path or "").rstrip("/").removeprefix("/Workspace")
-
-    return norm(a) == norm(b)
-
-
 def require_warehouse(variables: dict[str, str]) -> str:
     warehouse = variables.get(WAREHOUSE_VAR, "")
     if not warehouse:
@@ -248,6 +242,7 @@ class LiveClient:
     poll_initial: float = 1.0
     poll_max: float = 10.0
     statement_timeout: float = 1800.0
+    strict_genie_target: bool = False
     warehouse_id: str = field(init=False)
     genie_space_id: str | None = field(default=None, init=False)
     genie_action: str | None = field(default=None, init=False)
@@ -426,11 +421,16 @@ class LiveClient:
         same title and parent path. Create a space only when there is none."""
         api = self.workspace.genie
         title = body["title"]
+        parent_path = body.get("parent_path")
+        if parent_path == "{{PARENT_PATH}}":
+            parent_path = self.variables.get("PARENT_PATH")
         with _sdk_errors("genie space"):
             space_id = self.variables.get(GENIE_SPACE_VAR) or self._find_space(
-                title, body.get("parent_path")
+                title, parent_path
             )
             if space_id:
+                if self.strict_genie_target:
+                    self._verify_genie_target(space_id, title, parent_path)
                 api.update_space(
                     space_id,
                     title=title,
@@ -445,16 +445,45 @@ class LiveClient:
                     body["serialized_space"],
                     title=title,
                     description=body.get("description"),
-                    parent_path=body.get("parent_path"),
+                    parent_path=parent_path,
                 )
                 space_id = space.space_id
                 self.genie_action = "created"
         self.genie_space_id = space_id
 
+    def _verify_genie_target(
+        self, space_id: str, title: str, parent_path: str | None
+    ) -> None:
+        """Check the selected space's metadata before updating it."""
+        space = self.workspace.genie.get_space(space_id)
+        if space.space_id != space_id:
+            raise DeployError(
+                f"Genie lookup for {space_id!r} returned ID {space.space_id!r}."
+            )
+        if space.title != title:
+            raise DeployError(
+                f"Genie space {space_id!r} has title {space.title!r}. "
+                f"Expected {title!r}."
+            )
+        if not parent_path and title == DEFAULT_NAMES.genie_title:
+            raise DeployError(
+                f"Genie space {space_id!r} uses the default title {title!r}. "
+                "Set GENIE_PARENT_PATH or pass --var PARENT_PATH=<folder> "
+                "to verify its parent before updating."
+            )
+        if parent_path and (
+            not space.parent_path
+            or not same_workspace_path(space.parent_path, parent_path)
+        ):
+            raise DeployError(
+                f"Cannot verify the configured parent {parent_path!r} for Genie "
+                f"space {space_id!r}. Reported parent is {space.parent_path!r}."
+            )
+
     def _find_space(self, title: str, parent_path: str | None) -> str | None:
-        """The id of the one space with this title. A space whose parent path the
-        list shows must also match ``parent_path``."""
+        """Resolve a unique title and parent, or return None to create a space."""
         api = self.workspace.genie
+        choose_id = f"Set PHARMA_GENIE_SPACE_ID or pass --var {GENIE_SPACE_VAR}=<id>."
         matches: list[str] = []
         token: str | None = None
         while True:
@@ -462,8 +491,19 @@ class LiveClient:
             for space in page.spaces or []:
                 if space.title != title:
                     continue
-                if space.parent_path and not _same_path(space.parent_path, parent_path):
+                if self.strict_genie_target and not (space.parent_path and parent_path):
+                    raise DeployError(
+                        f"Cannot verify the parent for Genie space {space.space_id!r} "
+                        f"titled {title!r}. {choose_id}"
+                    )
+                if space.parent_path and not same_workspace_path(
+                    space.parent_path, parent_path or ""
+                ):
                     continue
+                if not space.space_id:
+                    raise DeployError(
+                        f"A Genie space titled {title!r} has no ID. {choose_id}"
+                    )
                 matches.append(space.space_id)
             token = page.next_page_token
             if not token:
@@ -471,7 +511,12 @@ class LiveClient:
         if len(matches) > 1:
             raise DeployError(
                 f"{len(matches)} Genie spaces are titled {title!r}: "
-                f"{', '.join(matches)}. Pick one with --var {GENIE_SPACE_VAR}=<id>"
+                f"{', '.join(matches)}. {choose_id}"
+            )
+        if matches and self.strict_genie_target and title == DEFAULT_NAMES.genie_title:
+            raise DeployError(
+                f"An existing Genie space uses the default title {title!r}. "
+                f"{choose_id} To create a space, configure a deployment-specific title."
             )
         return matches[0] if matches else None
 
@@ -534,6 +579,9 @@ def check_live(
 ) -> None:
     """Fail before any call when a live run lacks a variable it needs."""
     missing = set(unresolved(steps, variables))
+    if variables.get(GENIE_SPACE_VAR):
+        # The update request does not need a parent. Target validation checks it.
+        missing.discard("PARENT_PATH")
     if not variables.get(WAREHOUSE_VAR):
         missing.add(WAREHOUSE_VAR)
     if missing:
@@ -634,6 +682,9 @@ def load_plan(path: Path) -> dict[str, Any]:
     sections = set(plan.get("metadata_sections", []))
     if sections != set(METADATA_SECTIONS):
         raise CompileError(f"{path}: metadata sections do not match this build")
+    catalog = plan.get("catalog_prerequisite", LAYER_CATALOG)
+    if catalog != LAYER_CATALOG and plan.get("metadata_scope") != catalog:
+        raise CompileError(f"{path}: recompile to scope metadata to {catalog}")
     return plan
 
 

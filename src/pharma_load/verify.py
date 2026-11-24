@@ -39,8 +39,8 @@ from pharma_load.fingerprint import (
 )
 from pharma_load.manifest import Manifest, TableSpec
 from pharma_load.sqltypes import check_parquet_schema
-from pharma_semantic.shared.manifest import FEDERATED_CATALOG as FOREIGN_CATALOG
 from pharma_semantic.shared.tool_contract import Platform
+from pharma_settings.resources import ResourceNames
 
 log = logging.getLogger(__name__)
 
@@ -444,7 +444,7 @@ def _own_ref(table: TableSpec) -> TableRef:
 
 
 def _foreign_ref(table: TableSpec) -> TableRef:
-    return (FOREIGN_CATALOG, table.schema, table.name)
+    return (ResourceNames.from_env().foreign_catalog, table.schema, table.name)
 
 
 def compare_to_lakehouse(

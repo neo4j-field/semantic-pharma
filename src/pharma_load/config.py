@@ -14,6 +14,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from pharma_semantic.shared import errors
+from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
 
 class ConfigError(errors.ConfigError):
@@ -51,6 +52,14 @@ class DatabricksStagingSettings:
                 "PHARMA_STAGING_VOLUME_PATH must look like "
                 "/Volumes/<catalog>/<schema>/<volume>"
             )
+        names = ResourceNames.from_env(env)
+        if (
+            names.data_catalog != DEFAULT_NAMES.data_catalog
+            and volume.split("/")[2] != names.data_catalog
+        ):
+            raise ConfigError(
+                "PHARMA_STAGING_VOLUME_PATH must name the configured data catalog"
+            )
         return cls(staging_volume=volume.rstrip("/"))
 
 
@@ -69,6 +78,8 @@ class FabCliSettings:
 class OneLakeApiSettings:
     workspace_id: str
     lakehouse_id: str
+    workspace_name: str | None = None
+    lakehouse_name: str | None = None
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] = os.environ) -> OneLakeApiSettings:
@@ -76,6 +87,8 @@ class OneLakeApiSettings:
         return cls(
             workspace_id=values["FABRIC_WORKSPACE_ID"],
             lakehouse_id=values["FABRIC_LAKEHOUSE_ID"],
+            workspace_name=env.get("FABRIC_WORKSPACE_NAME", "").strip() or None,
+            lakehouse_name=env.get("FABRIC_LAKEHOUSE_NAME", "").strip() or None,
         )
 
 

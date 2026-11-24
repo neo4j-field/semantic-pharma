@@ -202,6 +202,7 @@ def _smoke_load_api(
     ctx.log(f"+ POST {loader.refresh_url('<sql-endpoint-id>')}")
     if ctx.dry_run:
         return
+    loader.verify_target(ctx.get("FABRIC_WORKSPACE_NAME"), spec.catalog)
     loader.upload(parquet, remote_file)
     ctx.result(
         "INFO",

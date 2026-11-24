@@ -31,10 +31,7 @@ from pharma_infra.core.databricks import (
     run_sql,
 )
 from pharma_infra.core.names import (
-    PHARMA_DEMO_CATALOG,
-    SMOKE_GENIE_TITLE,
     SMOKE_SCHEMA,
-    SUPPLY_FOREIGN_CATALOG,
 )
 from pharma_infra.core.roles import RoleNames, role_names
 from pharma_infra.core.sql import Connect, databricks_sql, fabric_sql, scalar
@@ -42,6 +39,7 @@ from pharma_infra.core.templates import sql_statements
 from pharma_infra.fabric.smoke import SMOKE_TABLE, expected_smoke_rows
 from pharma_infra.fabric.workspace import DEFAULT_LAKEHOUSE
 from pharma_load.engines import EngineError
+from pharma_settings.resources import DEFAULT_NAMES, same_workspace_path
 
 DBX_SQL_DIR = INFRA_DIR / "databricks" / "sql"
 DASHED_NDC = "'_____-____-__'"
@@ -81,11 +79,11 @@ def smoke_federation(
     warehouse = ctx.get("DATABRICKS_WAREHOUSE_ID")
     endpoint = ctx.get("FABRIC_SQL_ENDPOINT")
     # UC folds identifiers to lower case, so the foreign table is in lower case.
-    uc_table = f"{SUPPLY_FOREIGN_CATALOG}.dbo.{table.lower()}"
+    uc_table = f"{ctx.resources.foreign_catalog}.dbo.{table.lower()}"
     is_xref = table.upper() == SMOKE_TABLE
     queries = {
         "version": "SELECT current_version().dbsql_version",
-        "tables": f"SHOW TABLES IN {SUPPLY_FOREIGN_CATALOG}.dbo",
+        "tables": f"SHOW TABLES IN {ctx.resources.foreign_catalog}.dbo",
         "count": f"SELECT COUNT(*) FROM {uc_table}",
         "dashed": f"SELECT COUNT(*) FROM {uc_table} WHERE ndc LIKE {DASHED_NDC}",
     }
@@ -119,7 +117,7 @@ def smoke_federation(
             except EngineError as err:
                 ctx.warn(f"Query failed: {err}")
                 names = []
-            ctx.log(f"Tables in {SUPPLY_FOREIGN_CATALOG}.dbo: {names}")
+            ctx.log(f"Tables in {ctx.resources.foreign_catalog}.dbo: {names}")
             uc_count = scalar(ctx, engine, queries["count"])
             uc_dashed = scalar(ctx, engine, queries["dashed"]) if is_xref else "n/a"
 
@@ -165,8 +163,8 @@ def smoke_federation(
 GENIE_ROLE = "SUPPLY_PLANNER"
 GENIE_TIMEOUT_MINUTES = 10
 GENIE_SETUP_SQL = DBX_SQL_DIR / "smoke_genie_setup.sql"
-GENIE_UC_TABLE = f"{PHARMA_DEMO_CATALOG}.{SMOKE_SCHEMA}.product_smoke"
-GENIE_FED_TABLE = f"{SUPPLY_FOREIGN_CATALOG}.dbo.material_ndc_xref"
+GENIE_UC_TABLE = f"{DEFAULT_NAMES.data_catalog}.{SMOKE_SCHEMA}.product_smoke"
+GENIE_FED_TABLE = f"{DEFAULT_NAMES.foreign_catalog}.dbo.material_ndc_xref"
 GENIE_DESCRIPTION = "P1 smoke test. Safe to delete."
 GENIE_QUESTION = (
     "For each MATERIAL_ID in material_ndc_xref, what is the brand_name of the "
@@ -201,10 +199,15 @@ Cost: Genie runs its SQL on the warehouse. No separate Genie charge is assumed.
 """
 
 
-def run_sql_file(ctx: Context, path: Path, warehouse_id: str) -> None:
+def run_sql_file(
+    ctx: Context, path: Path, warehouse_id: str, *, role_group: str | None = None
+) -> None:
     """Render and run every statement in ``path``, stopping on the first error."""
     ctx.log(f"Running SQL file {path.relative_to(REPO_DIR)}")
-    for statement in sql_statements(path, ctx.env):
+    values = (
+        ctx.env if role_group is None else {**ctx.env, "GENIE_SMOKE_ROLE": role_group}
+    )
+    for statement in sql_statements(path, values):
         try:
             run_sql(ctx, statement, warehouse_id=warehouse_id)
         except InfraError as err:
@@ -227,21 +230,29 @@ def _spaces_page(
     )
 
 
-def smoke_space_ids(ctx: Context, placeholder: list[GenieSpace]) -> list[str]:
-    """The ids of the Genie spaces titled SMOKE_GENIE_TITLE.
-
-    Reads every page of spaces. A dry run returns the matching ids in
-    ``placeholder``.
-    """
+def smoke_space_ids(
+    ctx: Context, placeholder: list[GenieSpace], *, parent_path: str = ""
+) -> list[str]:
+    """Find smoke spaces by title and, when supplied, by workspace folder."""
+    title = ctx.resources.smoke_genie_title
     found: list[str] = []
     token: str | None = None
     while True:
         page = _spaces_page(ctx, token, placeholder)
-        found.extend(
-            space.space_id
-            for space in page.spaces or []
-            if space.title == SMOKE_GENIE_TITLE
-        )
+        for space in page.spaces or []:
+            if space.title != title:
+                continue
+            if parent_path:
+                if not space.parent_path:
+                    ctx.warn(
+                        f"Skipping Genie space {space.space_id}: "
+                        "parent path is unavailable."
+                    )
+                    continue
+                if not same_workspace_path(space.parent_path, parent_path):
+                    continue
+            if space.space_id:
+                found.append(space.space_id)
         token = page.next_page_token
         if not token:
             return found
@@ -293,8 +304,8 @@ def genie_text(answer: dict[str, Any]) -> str:
     return " ".join(parts)
 
 
-def _genie_role(role: str) -> RoleNames:
-    for names in role_names():
+def _genie_role(ctx: Context, role: str) -> RoleNames:
+    for names in role_names(env=ctx.env):
         if names.role.value == role:
             return names
     raise InfraConfigError(f"GENIE_SMOKE_ROLE {role} is not a role in principals.yaml")
@@ -334,10 +345,15 @@ def _genie_space(ctx: Context, warehouse_id: str) -> str:
     """The smoke Genie space id. Creates the space when it does not exist."""
     found = smoke_space_ids(ctx, [])
     if found:
-        ctx.log(f"Genie space '{SMOKE_GENIE_TITLE}' exists with id {found[0]}.")
+        ctx.log(
+            f"Genie space '{ctx.resources.smoke_genie_title}' exists "
+            f"with id {found[0]}."
+        )
         return found[0]
     # Tables in serialized_space must be sorted by identifier.
-    tables = sorted([GENIE_UC_TABLE, GENIE_FED_TABLE])
+    tables = sorted(
+        ctx.resources.physical(t) for t in (GENIE_UC_TABLE, GENIE_FED_TABLE)
+    )
     serialized = json.dumps(
         {
             "version": 2,
@@ -348,7 +364,8 @@ def _genie_space(ctx: Context, warehouse_id: str) -> str:
     parent_path = ctx.get("GENIE_PARENT_PATH") or None
     label = (
         f"genie create-space {warehouse_id} {serialized} "
-        f"--title '{SMOKE_GENIE_TITLE}' --description '{GENIE_DESCRIPTION}'"
+        f"--title '{ctx.resources.smoke_genie_title}' "
+        f"--description '{GENIE_DESCRIPTION}'"
     )
     if parent_path:
         label += f" --parent-path {parent_path}"
@@ -357,7 +374,7 @@ def _genie_space(ctx: Context, warehouse_id: str) -> str:
         lambda: ctx.workspace().genie.create_space(
             warehouse_id,
             serialized,
-            title=SMOKE_GENIE_TITLE,
+            title=ctx.resources.smoke_genie_title,
             description=GENIE_DESCRIPTION,
             parent_path=parent_path,
         ),
@@ -412,26 +429,27 @@ def smoke_genie(
     ctx.require_env("DATABRICKS_WAREHOUSE_ID")
     role = ctx.default_env("GENIE_SMOKE_ROLE", GENIE_ROLE)
     warehouse = ctx.get("DATABRICKS_WAREHOUSE_ID")
-    names = _genie_role(role)
+    names = _genie_role(ctx, role)
+    group = ctx.resources.group(role)
     _require_role_credentials(ctx, names)
-    _require_role_group(ctx, role)
+    _require_role_group(ctx, group)
 
     with ctx.session_log("databricks_smoke_genie"):
         ctx.confirm(
             "Run the Genie smoke test? It creates a smoke table and a Genie space, "
             f"and runs Genie SQL on warehouse {warehouse}."
         )
-        run_sql_file(ctx, GENIE_SETUP_SQL, warehouse)
+        run_sql_file(ctx, GENIE_SETUP_SQL, warehouse, role_group=group)
         space_id = _genie_space(ctx, warehouse)
         ctx.result("INFO", f"Genie space id: {space_id}")
         ctx.change(
-            f"permissions update genie {space_id}: group {role} CAN_RUN",
+            f"permissions update genie {space_id}: group {group} CAN_RUN",
             lambda: ctx.workspace().permissions.update(
                 "genie",
                 space_id,
                 access_control_list=[
                     AccessControlRequest(
-                        group_name=role, permission_level=PermissionLevel.CAN_RUN
+                        group_name=group, permission_level=PermissionLevel.CAN_RUN
                     )
                 ],
             ),

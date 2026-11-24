@@ -8,9 +8,10 @@
 
 The default plan applies masks and filters to the tables directly. The ABAC
 variant expresses the same two controls as tag-matched policies. They match the
-governed tag ``pharma_governance``, which the first step of the ABAC section
-creates or updates. The tag allows only the ids of the policies that become a
-column mask or a row filter.
+governed tag, which the first step of the ABAC section creates or updates. The
+tag is ``pharma_governance`` on the default catalog and is scoped on renamed
+catalogs. It allows only the ids of the policies that become a column mask or
+a row filter.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from pharma_semantic.databricks.common import (
     CompileError,
     Statement,
     ident,
+    scoped_metadata_id,
     slug,
     sql_str,
     uc_column,
@@ -31,6 +33,7 @@ from pharma_semantic.databricks.common import (
 )
 from pharma_semantic.databricks.context import BuildContext
 from pharma_semantic.shared.knowledge import Policy
+from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
 MASK_VALUE = "***MASKED***"
 ABAC_TAG_KEY = "pharma_governance"
@@ -59,8 +62,10 @@ def _filter_fn(policy: Policy) -> str:
     return f"{TOOLS_SCHEMA}.gov_filter_{slug(policy.id)}"
 
 
-def _group_check(roles: tuple[str, ...]) -> str:
-    return " OR ".join(f"is_account_group_member({sql_str(r)})" for r in roles)
+def _group_check(roles: tuple[str, ...], resources: ResourceNames) -> str:
+    return " OR ".join(
+        f"is_account_group_member({sql_str(resources.group(role))})" for role in roles
+    )
 
 
 def controls(ctx: BuildContext) -> list[Control]:
@@ -113,7 +118,9 @@ def _column_type(ctx: BuildContext, ref: str) -> str:
     return resolved.column.type.upper()
 
 
-def function_statements(ctx: BuildContext) -> list[Statement]:
+def function_statements(
+    ctx: BuildContext, resources: ResourceNames = DEFAULT_NAMES
+) -> list[Statement]:
     """The mask and filter functions. Both variants use them."""
     statements: list[Statement] = []
     for p in ctx.kb.policies:
@@ -139,7 +146,7 @@ def function_statements(ctx: BuildContext) -> list[Statement]:
                     f"CREATE OR REPLACE FUNCTION {_filter_fn(p)}()\n"
                     "RETURNS BOOLEAN\n"
                     f"COMMENT {sql_str(f'{p.id}: {p.text}')}\n"
-                    f"RETURN {_group_check(p.permits_roles)}",
+                    f"RETURN {_group_check(p.permits_roles, resources)}",
                 )
             )
     return statements
@@ -191,27 +198,33 @@ def abac_values(ctx: BuildContext) -> tuple[str, ...]:
     )
 
 
-def abac_tag_policy(ctx: BuildContext) -> ApiCall:
-    """Create or update the governed tag ``pharma_governance`` that the ABAC
-    policies match. It allows the values of ``abac_values``, the ones that
+def abac_tag_policy(
+    ctx: BuildContext, resources: ResourceNames = DEFAULT_NAMES
+) -> ApiCall:
+    """Create or update the governed tag that the ABAC policies match.
+
+    It allows the values of ``abac_values``, the ones that
     ``abac_statements`` sets. It goes first in the ABAC section."""
     return pages.tag_policy_call(
         "governance_abac",
-        ABAC_TAG_KEY,
+        scoped_metadata_id(ABAC_TAG_KEY, resources.semantic_catalog, separator="_"),
         "The shared policy that a Unity Catalog ABAC policy enforces on the "
         "tagged table or column.",
         abac_values(ctx),
     )
 
 
-def abac_statements(ctx: BuildContext) -> list[Statement]:
+def abac_statements(
+    ctx: BuildContext, resources: ResourceNames = DEFAULT_NAMES
+) -> list[Statement]:
     """The same controls as ABAC policies on each schema, matched by a governed tag.
 
-    Only column masks and row filters become ABAC policies. The governed tag
-    ``pharma_governance`` must exist before these statements run, with one
-    allowed value per policy id of those controls (``abac_values``). The
-    functions from ``function_statements`` must exist too.
+    The governed tag and functions must exist before these statements run.
+    The tag allows one value per column mask or row filter policy id.
     """
+    tag_key = scoped_metadata_id(
+        ABAC_TAG_KEY, resources.semantic_catalog, separator="_"
+    )
     statements: list[Statement] = []
     for c in controls(ctx):
         value = slug(c.policy)
@@ -223,7 +236,7 @@ def abac_statements(ctx: BuildContext) -> list[Statement]:
                 Statement(
                     "governance_abac",
                     f"SET TAG ON COLUMN {table}.{ident(column)} "
-                    f"{ident(ABAC_TAG_KEY)} = {ident(value)}",
+                    f"{ident(tag_key)} = {ident(value)}",
                 )
             )
             statements.append(
@@ -234,7 +247,7 @@ def abac_statements(ctx: BuildContext) -> list[Statement]:
                     f"COLUMN MASK {c.function}\n"
                     f"TO {ident(ABAC_PRINCIPAL)}\n"
                     "FOR TABLES\n"
-                    f"MATCH COLUMNS has_tag_value({sql_str(ABAC_TAG_KEY)}, "
+                    f"MATCH COLUMNS has_tag_value({sql_str(tag_key)}, "
                     f"{sql_str(value)}) AS masked_col\n"
                     "ON COLUMN masked_col",
                 )
@@ -244,8 +257,7 @@ def abac_statements(ctx: BuildContext) -> list[Statement]:
             statements.append(
                 Statement(
                     "governance_abac",
-                    f"SET TAG ON TABLE {c.target} {ident(ABAC_TAG_KEY)} = "
-                    f"{ident(value)}",
+                    f"SET TAG ON TABLE {c.target} {ident(tag_key)} = {ident(value)}",
                 )
             )
             statements.append(
@@ -256,7 +268,7 @@ def abac_statements(ctx: BuildContext) -> list[Statement]:
                     f"ROW FILTER {c.function}\n"
                     f"TO {ident(ABAC_PRINCIPAL)}\n"
                     "FOR TABLES\n"
-                    f"WHEN has_tag_value({sql_str(ABAC_TAG_KEY)}, {sql_str(value)})",
+                    f"WHEN has_tag_value({sql_str(tag_key)}, {sql_str(value)})",
                 )
             )
     return statements

@@ -3,11 +3,11 @@
 Each data product becomes a domain. Its tables and metric views join the domain
 through a tag. Each business concept becomes a page with its definition, the
 standards it aligns with, its table mappings, rules, metrics, policies and join
-paths. Domain ids and page names are the ``id`` values in the shared knowledge,
-the same ids arm N puts on its nodes. The domain body follows the ``Domain`` type
-of databricks-sdk: the id goes in ``domain_id`` and the server sets ``name`` to
-``domains/<id>``. Pages are a preview feature with no SDK type, so their REST
-shape is an assumption to confirm at G3.
+paths. The default catalog uses the shared knowledge ids. A renamed semantic
+catalog scopes deployed ids and governed tag keys. The Domain SDK uses
+``domain_id`` and the server sets ``name`` to ``domains/<id>``. Pages are a
+preview feature with no SDK type, so their REST shape is an assumption to
+confirm at G3.
 """
 
 from __future__ import annotations
@@ -19,12 +19,14 @@ from pharma_semantic.databricks.common import (
     CompileError,
     Statement,
     ident,
+    scoped_metadata_id,
     uc_column,
     uc_table,
 )
 from pharma_semantic.databricks.context import BuildContext
 from pharma_semantic.databricks.metric_views import MetricView
 from pharma_semantic.shared.knowledge import Concept, DataProduct
+from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
 DOMAIN_TAG_PREFIX = "pharma_domain_"
 TAG_POLICY_PATH = "/api/2.1/tag-policies"
@@ -33,18 +35,19 @@ MAX_DOMAIN_DESCRIPTION = 4096
 """The SDK ``Domain.description`` limit."""
 
 
-def domain_name(product: DataProduct) -> str:
-    """The domain id: the product's id from the shared knowledge."""
-    return product.id
+def domain_name(product: DataProduct, resources: ResourceNames = DEFAULT_NAMES) -> str:
+    """The deployed id of a data product's Domain."""
+    return scoped_metadata_id(product.id, resources.semantic_catalog)
 
 
-def domain_tag(product: DataProduct) -> str:
+def domain_tag(product: DataProduct, resources: ResourceNames = DEFAULT_NAMES) -> str:
     """The governed tag key of the domain.
 
     UC tag keys do not allow hyphens, so the key spells the product id with
-    underscores: ``commercial-demand`` gets ``pharma_domain_commercial_demand``.
+    underscores, including the separator for a renamed catalog.
     """
-    return f"{DOMAIN_TAG_PREFIX}{product.id.replace('-', '_')}"
+    key = f"{DOMAIN_TAG_PREFIX}{product.id.replace('-', '_')}"
+    return scoped_metadata_id(key, resources.semantic_catalog, separator="_")
 
 
 def _product_metric_views(
@@ -63,15 +66,19 @@ def _product_metric_views(
     return sorted(out)
 
 
-def domains(ctx: BuildContext, views: list[MetricView]) -> list[dict[str, Any]]:
+def domains(
+    ctx: BuildContext,
+    views: list[MetricView],
+    resources: ResourceNames = DEFAULT_NAMES,
+) -> list[dict[str, Any]]:
     out = []
     for p in sorted(ctx.kb.data_products, key=lambda p: p.name):
         members = sorted(uc_table(t) for t in p.tables)
         out.append(
             {
-                "name": domain_name(p),
+                "name": domain_name(p, resources),
                 "display_name": p.name,
-                "tag_key": domain_tag(p),
+                "tag_key": domain_tag(p, resources),
                 "description": (
                     f"{p.description} Owned by {p.owner}. Status: {p.status}."
                 ),
@@ -250,14 +257,20 @@ def page_body(ctx: BuildContext, concept: Concept, views: list[MetricView]) -> s
     return "\n".join(lines) + "\n"
 
 
-def _concept_domain(ctx: BuildContext, concept: Concept) -> str | None:
+def _concept_domain(
+    ctx: BuildContext, concept: Concept, resources: ResourceNames
+) -> str | None:
     for p in sorted(ctx.kb.data_products, key=lambda p: p.name):
         if concept.name in p.realizes:
-            return domain_name(p)
+            return domain_name(p, resources)
     return None
 
 
-def pages(ctx: BuildContext, views: list[MetricView]) -> list[dict[str, Any]]:
+def pages(
+    ctx: BuildContext,
+    views: list[MetricView],
+    resources: ResourceNames = DEFAULT_NAMES,
+) -> list[dict[str, Any]]:
     out = []
     for concept in sorted(ctx.kb.concepts, key=lambda c: c.name):
         synonyms = sorted(
@@ -269,8 +282,8 @@ def pages(ctx: BuildContext, views: list[MetricView]) -> list[dict[str, Any]]:
         )
         out.append(
             {
-                "name": concept.id,
-                "domain": _concept_domain(ctx, concept),
+                "name": scoped_metadata_id(concept.id, resources.semantic_catalog),
+                "domain": _concept_domain(ctx, concept, resources),
                 "display_name": concept.name,
                 "description": concept.definition,
                 "synonyms": synonyms,

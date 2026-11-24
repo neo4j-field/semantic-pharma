@@ -19,7 +19,7 @@ import random
 import sys
 from collections import Counter
 from collections.abc import Sequence
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
 
@@ -72,6 +72,7 @@ from pharma_semantic.shared.cli_common import (
     EXIT_OK,
     load_settings,
 )
+from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
 DEFAULT_HOLDOUT_QUESTIONS = Path("eval/questions/holdout.yaml")
 DEFAULT_HOLDOUT_KEY = Path("eval/golden/holdout_answers.json")
@@ -152,6 +153,14 @@ def _key_entry(key: dict[str, Any], record: RunRecord, consequence: str) -> Any:
     return None
 
 
+def _run_resources(results_dir: Path, record: RunRecord) -> ResourceNames:
+    path = results_dir / record.transcript_path
+    if not path.is_file():
+        return DEFAULT_NAMES
+    settings = load_transcript(path).get("catalog_settings")
+    return ResourceNames.from_env(settings) if settings else DEFAULT_NAMES
+
+
 def cmd_check(args: argparse.Namespace) -> int:
     questions = _questions(args.questions)
     key = _keys(args)
@@ -170,6 +179,7 @@ def cmd_check(args: argparse.Namespace) -> int:
                     record.final_answer,
                     entry,
                     [s.sql for s in record.executed_sql if s.agent_written],
+                    _run_resources(args.results_dir, record),
                 ),
             )
         except CheckerError as exc:
@@ -224,7 +234,13 @@ def cmd_grade(args: argparse.Namespace) -> int:
             continue
         question = questions[record.question_id]
         entry = _key_entry(key, record, "the grader sees a null key")
-        result = grader.grade(
+        resources = _run_resources(args.results_dir, record)
+        active_grader = grader
+        if resources.semantic_catalog != DEFAULT_NAMES.semantic_catalog:
+            scrubber = grader.scrubber
+            terms = tuple(dict.fromkeys((*scrubber.terms, resources.semantic_catalog)))
+            active_grader = replace(grader, scrubber=replace(scrubber, terms=terms))
+        result = active_grader.grade(
             question.question, question.check, entry, record.final_answer
         )
         rows[record.run_id] = _grade_row(record.run_id, result)

@@ -52,6 +52,7 @@ from pharma_eval.records import (
     read_runs,
 )
 from pharma_semantic.shared.tool_contract import Platform, utc_timestamp
+from pharma_settings.resources import ResourceNames
 
 INFRA_ERRORS: tuple[type[Exception], ...] = (
     InfraError,
@@ -310,6 +311,7 @@ class Runner:
             "role": spec.question.role.value,
             "principal": start_event["principal"],
             "principal_id": principal_id,
+            "catalog_settings": ResourceNames.from_env().catalog_settings(),
             "purpose": list(spec.question.purpose),
             "model": self.harness.model,
             "effort": self.harness.effort,

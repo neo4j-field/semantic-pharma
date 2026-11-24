@@ -14,6 +14,7 @@ from pharma_infra.fabric import capacity, smoke, workspace
 from pharma_infra.fabric import load as fabric_load
 from pharma_load.engines import EngineError
 from pharma_load.manifest import TableSpec
+from pharma_load.report import LoadError
 from pharma_settings import read_env_file
 
 CAPACITY_ENV = {
@@ -191,6 +192,10 @@ class FakeLoader:
         self.uploads: list[tuple[Path, str]] = []
         self.loads: list[tuple[str, str]] = []
         self.refreshes = 0
+        self.verified_targets: list[tuple[str, str]] = []
+
+    def verify_target(self, workspace: str, lakehouse: str) -> None:
+        self.verified_targets.append((workspace, lakehouse))
 
     def file_url(self, relative_path: str) -> str:
         return f"https://onelake/ws-id/lh-id/{relative_path}"
@@ -219,6 +224,7 @@ def test_smoke_load_api(make_ctx, shell, data_dbo, capsys) -> None:  # type: ign
     ctx = make_ctx(FABRIC_ENV)
     assert smoke.smoke_load(ctx, "api", lambda *_: loader) == 0  # type: ignore[arg-type,return-value]
     remote = "Files/smoke/MATERIAL_NDC_XREF.parquet"
+    assert loader.verified_targets == [("pharma-ws", "SUPPLY_DEMO")]
     assert loader.uploads == [(parquet, remote)]
     assert loader.loads == [("SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF", remote)]
     assert loader.refreshes == 1
@@ -226,6 +232,26 @@ def test_smoke_load_api(make_ctx, shell, data_dbo, capsys) -> None:  # type: ign
     assert "RESULT PASS: Table landed in dbo" in out
     assert "RESULT INFO: Refreshed the SQL endpoint metadata for 1 tables" in out
     assert len(list(ctx.log_dir.glob("fabric_smoke_load_*.log"))) == 1
+
+
+def test_smoke_load_api_verifies_before_writing(  # type: ignore[no-untyped-def]
+    make_ctx, data_dbo, monkeypatch
+) -> None:
+    _write_xref(data_dbo, 5)
+    loader = FakeLoader()
+
+    def fail_verification(workspace: str, lakehouse: str) -> None:
+        assert (workspace, lakehouse) == ("pharma-ws", "PILOT_SUPPLY")
+        raise LoadError("Fabric target mismatch")
+
+    monkeypatch.setattr(loader, "verify_target", fail_verification)
+    env = {**FABRIC_ENV, "FABRIC_LAKEHOUSE_NAME": "PILOT_SUPPLY"}
+    with pytest.raises(LoadError, match="Fabric target mismatch"):
+        smoke.smoke_load(make_ctx(env), "api", lambda *_: loader)  # type: ignore[arg-type,return-value]
+
+    assert loader.uploads == []
+    assert loader.loads == []
+    assert loader.refreshes == 0
 
 
 def test_smoke_load_reports_table_outside_dbo(

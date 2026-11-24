@@ -5,105 +5,105 @@
 # comment: null means the original table had no comment.
 # Tables not listed here, and tables marked unrecovered, fall back to the manifest comment.
 tables:
-  - table: pharma_demo.biz.mkt_def_driver
+  - table: ${PHARMA_DBX_DATA_CATALOG}.biz.mkt_def_driver
     comment: "Market definition business-driver file (loaded from spreadsheet)."
     not_null: []
-  - table: pharma_demo.core.account
+  - table: ${PHARMA_DBX_DATA_CATALOG}.core.account
     comment: "Accounts: IDN > hospital > clinic hierarchy via parent_account_id."
     not_null: []
-  - table: pharma_demo.core.call_act
+  - table: ${PHARMA_DBX_DATA_CATALOG}.core.call_act
     comment: "Rep call activity from CRM."
     not_null: []
-  - table: pharma_demo.core.call_plan
+  - table: ${PHARMA_DBX_DATA_CATALOG}.core.call_plan
     comment: "Quarterly call plan (target lists) per rep and prescriber."
     not_null: []
-  - table: pharma_demo.core.ic_goal
+  - table: ${PHARMA_DBX_DATA_CATALOG}.core.ic_goal
     comment: "Incentive-compensation TRx goals per rep, brand and fiscal quarter."
     not_null: []
-  - table: pharma_demo.core.payer_spine
+  - table: ${PHARMA_DBX_DATA_CATALOG}.core.payer_spine
     comment: "Plan -> payer -> PBM -> channel spine. One row per plan."
     not_null: []
-  - table: pharma_demo.core.prescriber
+  - table: ${PHARMA_DBX_DATA_CATALOG}.core.prescriber
     comment: "Prescriber master with decile, affiliated account and territory."
     not_null: []
-  - table: pharma_demo.core.product
+  - table: ${PHARMA_DBX_DATA_CATALOG}.core.product
     comment: "Product master, one row per 11-digit NDC (no dashes)."
     not_null: []
-  - table: pharma_demo.core.rep_roster
+  - table: ${PHARMA_DBX_DATA_CATALOG}.core.rep_roster
     comment: "Field reps by territory/district and team."
     not_null: []
-  - table: pharma_demo.core.territory
+  - table: ${PHARMA_DBX_DATA_CATALOG}.core.territory
     comment: "Sales territories and their districts."
     not_null: []
-  - table: pharma_demo.mart.pyr_shr_wk
+  - table: ${PHARMA_DBX_DATA_CATALOG}.mart.pyr_shr_wk
     comment: "Weekly brand share by channel within market definition."
     not_null: []
-  - table: pharma_demo.mart.pyr_shr_wk_old
+  - table: ${PHARMA_DBX_DATA_CATALOG}.mart.pyr_shr_wk_old
     comment: "Weekly brand share by channel (v1 logic)."
     not_null: []
-  - table: pharma_demo.raw_3p.clmlns_adj
+  - table: ${PHARMA_DBX_DATA_CATALOG}.raw_3p.clmlns_adj
     comment: null
     not_null: []
-  - table: pharma_demo.raw_3p.clmlns_adj_bkp_2025
+  - table: ${PHARMA_DBX_DATA_CATALOG}.raw_3p.clmlns_adj_bkp_2025
     comment: null
     not_null: []
-  - table: pharma_demo.raw_3p.fmly_map
+  - table: ${PHARMA_DBX_DATA_CATALOG}.raw_3p.fmly_map
     comment: null
     not_null: []
-  - table: pharma_demo.raw_3p.pathpt_lvl
+  - table: ${PHARMA_DBX_DATA_CATALOG}.raw_3p.pathpt_lvl
     comment: null
     not_null: []
-  - table: pharma_demo.raw_3p.rxt_wkly
+  - table: ${PHARMA_DBX_DATA_CATALOG}.raw_3p.rxt_wkly
     comment: null
     not_null: []
-  - table: pharma_demo.ref.chnl
+  - table: ${PHARMA_DBX_DATA_CATALOG}.ref.chnl
     comment: "Channel code lookup."
     not_null: []
-  - table: pharma_demo.ref.cvg_tier
+  - table: ${PHARMA_DBX_DATA_CATALOG}.ref.cvg_tier
     comment: "Formulary coverage tier lookup."
     not_null: []
-  - table: pharma_demo.ref.rej_code
+  - table: ${PHARMA_DBX_DATA_CATALOG}.ref.rej_code
     comment_recovered: false
     not_null: []
-  - table: SUPPLY_DEMO.dbo.BOM
+  - table: ${FABRIC_LAKEHOUSE_NAME}.dbo.BOM
     comment: null
     not_null: []
-  - table: SUPPLY_DEMO.dbo.BOM_FLAT_LEGACY
+  - table: ${FABRIC_LAKEHOUSE_NAME}.dbo.BOM_FLAT_LEGACY
     comment: null
     not_null: []
-  - table: SUPPLY_DEMO.dbo.DC
+  - table: ${FABRIC_LAKEHOUSE_NAME}.dbo.DC
     comment: null
     not_null: [DC_ID]
-  - table: SUPPLY_DEMO.dbo.DC_INV
+  - table: ${FABRIC_LAKEHOUSE_NAME}.dbo.DC_INV
     comment: null
     not_null: []
-  - table: SUPPLY_DEMO.dbo.MATERIAL
+  - table: ${FABRIC_LAKEHOUSE_NAME}.dbo.MATERIAL
     comment: null
     not_null: [MATERIAL_ID]
-  - table: SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF
+  - table: ${FABRIC_LAKEHOUSE_NAME}.dbo.MATERIAL_NDC_XREF
     comment: null
     not_null: []
-  - table: SUPPLY_DEMO.dbo.PLANT
+  - table: ${FABRIC_LAKEHOUSE_NAME}.dbo.PLANT
     comment: null
     not_null: [PLANT_ID]
-  - table: SUPPLY_DEMO.dbo.PLANT_MATERIAL
+  - table: ${FABRIC_LAKEHOUSE_NAME}.dbo.PLANT_MATERIAL
     comment: null
     not_null: []
-  - table: SUPPLY_DEMO.dbo.PURCH_ORD
+  - table: ${FABRIC_LAKEHOUSE_NAME}.dbo.PURCH_ORD
     comment: null
     not_null: [PO_ID]
-  - table: SUPPLY_DEMO.dbo.PURCH_ORD_ARCHIVE
+  - table: ${FABRIC_LAKEHOUSE_NAME}.dbo.PURCH_ORD_ARCHIVE
     comment: null
     not_null: []
-  - table: SUPPLY_DEMO.dbo.SUPPLIER
+  - table: ${FABRIC_LAKEHOUSE_NAME}.dbo.SUPPLIER
     comment: null
     not_null: [SUPPLIER_ID]
-  - table: SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL
+  - table: ${FABRIC_LAKEHOUSE_NAME}.dbo.SUPPLIER_MATERIAL
     comment: null
     not_null: []
-  - table: SUPPLY_DEMO.dbo.WHSLR
+  - table: ${FABRIC_LAKEHOUSE_NAME}.dbo.WHSLR
     comment: null
     not_null: [WHSLR_ID]
-  - table: SUPPLY_DEMO.dbo.WHSLR_SHIP
+  - table: ${FABRIC_LAKEHOUSE_NAME}.dbo.WHSLR_SHIP
     comment: null
     not_null: [SHIP_ID]

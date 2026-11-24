@@ -15,7 +15,7 @@ from databricks.sdk.service.dashboards import GenieListSpacesResponse, GenieSpac
 from pharma_infra import cli, teardown
 from pharma_infra.core.context import Completed, InfraError
 
-ENV = {"FABRIC_WORKSPACE_NAME": "ws"}
+ENV = {"FABRIC_WORKSPACE_NAME": "ws", "GENIE_PARENT_PATH": "/Shared/smoke"}
 LH = "ws.Workspace/SUPPLY_DEMO.Lakehouse"
 WORK_DIR = str(Path(tempfile.gettempdir()) / "semantic-pharma-smoke")
 
@@ -48,9 +48,18 @@ class FakeSchemas:
 
 def _workspace(schema_exists: bool = True) -> Any:
     spaces = [
-        GenieSpace(space_id="a", title="semantic-pharma P1 smoke"),
+        GenieSpace(
+            space_id="a",
+            title="semantic-pharma P1 smoke",
+            parent_path="/Workspace/Shared/smoke/",
+        ),
         GenieSpace(space_id="b", title="another space"),
-        GenieSpace(space_id="c", title="semantic-pharma P1 smoke"),
+        GenieSpace(
+            space_id="c",
+            title="semantic-pharma P1 smoke",
+            parent_path="/Shared/main",
+        ),
+        GenieSpace(space_id="unknown", title="semantic-pharma P1 smoke"),
     ]
     return SimpleNamespace(
         genie=FakeGenie(spaces=spaces), schemas=FakeSchemas(exists=schema_exists)
@@ -69,12 +78,12 @@ def test_teardown_smoke_removes_every_object(make_ctx, shell, capsys) -> None:  
     removed = [call[2] for call in shell.calls if call[:2] == ["fab", "rm"]]
     assert removed == [f"{LH}/Files/smoke", f"{LH}/Tables/dbo/MATERIAL_NDC_XREF"]
     assert shell.ran("fab", "exists", f"{LH}/Tables/MATERIAL_NDC_XREF")
-    assert ws.genie.trashed == ["a", "c"]
+    assert ws.genie.trashed == ["a"]
     assert ws.schemas.deleted == [("pharma_demo.p1_smoke", True)]
     assert shell.calls[-1] == ["rm", "-rf", WORK_DIR]
     err = capsys.readouterr().err
-    assert "Confirmed by --yes: Remove the smoke files, Genie space," in err
-    assert "Smoke objects removed. Logs kept in" in err
+    assert "Remove the smoke files, the smoke Genie space in /Shared/smoke" in err
+    assert "Smoke cleanup finished. Logs kept in" in err
 
 
 def test_teardown_smoke_keeps_the_fabric_table(make_ctx, shell, capsys) -> None:  # type: ignore[no-untyped-def]
@@ -104,6 +113,28 @@ def test_teardown_smoke_stops_when_refused(make_ctx, shell, asker) -> None:  # t
     assert "--keep-fabric-table" in asker.prompts[0]
     assert shell.calls == []
     assert ws.genie.trashed == []
+
+
+def test_teardown_smoke_does_not_trash_without_a_parent(make_ctx, capsys) -> None:  # type: ignore[no-untyped-def]
+    ws = _workspace()
+    ctx = make_ctx({**ENV, "GENIE_PARENT_PATH": ""}, workspace=ws)
+    assert teardown.smoke(ctx, keep_fabric_table=True) == 0
+    assert ws.genie.trashed == []
+    assert "set GENIE_PARENT_PATH" in capsys.readouterr().err
+
+
+def test_teardown_smoke_leaves_duplicate_scoped_spaces(make_ctx, capsys) -> None:  # type: ignore[no-untyped-def]
+    ws = _workspace()
+    ws.genie.spaces.append(
+        GenieSpace(
+            space_id="duplicate",
+            title="semantic-pharma P1 smoke",
+            parent_path="/Shared/smoke",
+        )
+    )
+    assert teardown.smoke(make_ctx(ENV, workspace=ws), keep_fabric_table=True) == 0
+    assert ws.genie.trashed == []
+    assert "multiple matching Genie spaces" in capsys.readouterr().err
 
 
 def test_teardown_smoke_dry_run_calls_nothing(make_ctx, shell, capsys) -> None:  # type: ignore[no-untyped-def]

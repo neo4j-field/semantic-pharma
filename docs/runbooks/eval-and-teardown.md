@@ -62,6 +62,16 @@ Each item must be true before the pilot starts.
 - **Model access:** The agent and the grader call Claude through the Databricks AI Gateway at `https://<DATABRICKS_HOST>/ai-gateway/anthropic`. They use no Anthropic API key. They sign in as the `DATABRICKS_CONFIG_PROFILE` profile. That profile must come from `databricks auth login --profile <name>` for the `DATABRICKS_HOST` workspace. A PAT, OAuth M2M or azure-cli profile fails at start-up. The Databricks CLI must be installed, because the harness gets each token from it.
 - **Gateway model:** `llm.endpoint` in `eval/config/harness.yaml` names the model the gateway serves. The committed value is `system.ai.claude-opus-5-5`. The results record `model` from the same file, which stays `claude-opus-5-5`.
 
+### Separate deployment targets
+
+Use a dedicated `PHARMA_ENV_FILE` for a deployment that writes to renamed resources. Before loading, deploying, changing grants or tearing down, compare the effective settings and CLI overrides with the deployment inventory.
+
+- Record the Databricks workspace and profile, the data, layer and foreign catalogs, the staging volume, the warehouse and Genie IDs, the federation connection and credential, and the four principal and group names.
+- Record the Fabric workspace and Lakehouse names and IDs, capacity, SQL endpoint and role identities. The OneLake API loader verifies both names against their IDs before writing when `FABRIC_WORKSPACE_NAME` is configured. Record the Aura instance ID, URI, database and deployment identity.
+- Check shell overrides with `pharma-infra env check`. Inspect the load manifest targets, the compiled deploy plan and its resource settings, and the grants and teardown dry runs where available.
+- When the capacity or another resource is shared, use the individual delete commands for resources the deployment owns. The `teardown all` command includes the configured Fabric capacity.
+- Check that the intended identities can access their assigned resources and lack access to the main deployment. Keep the inventory with the run records. Run the shared-resource benchmark pilot without the load, deploy, grants or teardown commands.
+
 ### Environment variables
 
 `pharma-eval` and `pharma-score` read the root `.env` when they start. A variable set in the shell wins over the file. Check the file before the pilot.

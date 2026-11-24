@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from pharma_eval.records import Arm, Role
 from pharma_semantic.shared.tool_contract import ROW_LIMIT, TIMEOUT_S
+from pharma_settings.resources import ResourceNames
 
 DEFAULT_AS_OF = "2026-09-30"
 
@@ -64,7 +65,7 @@ def system_prompt(
     if prompt_name == "neo4j" and memory_writes:
         suffix += NEO4J_MEMORY_SENTENCE
     base = BASE_TEMPLATE.format(as_of=as_of, row_limit=ROW_LIMIT, timeout_s=TIMEOUT_S)
-    return base + suffix
+    return ResourceNames.from_env().physical(base + suffix)
 
 
 def user_message(role: Role, question: str) -> str:

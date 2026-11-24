@@ -26,7 +26,6 @@ from databricks.sdk.service.catalog import AzureManagedIdentityRequest
 from pharma_infra.core.cli import CommandGroup
 from pharma_infra.core.context import INFRA_DIR, REPO_DIR, Context, InfraError
 from pharma_infra.core.databricks import run_sql
-from pharma_infra.core.names import SUPPLY_FOREIGN_CATALOG
 from pharma_infra.core.templates import sql_statements
 from pharma_infra.fabric.workspace import DEFAULT_LAKEHOUSE, fab_exists, workspace_path
 
@@ -153,7 +152,8 @@ def _create(ctx: Context, ws: str) -> None:
     connection = ctx.get("DATABRICKS_ONELAKE_CONNECTION")
     ctx.confirm(
         "Create the access connector, storage credential, OneLake connection and "
-        f"foreign catalog {SUPPLY_FOREIGN_CATALOG}? They are free. Queries on them "
+        f"foreign catalog {ctx.resources.foreign_catalog}? "
+        "They are free. Queries on them "
         "cost warehouse and Fabric capacity time."
     )
 
@@ -266,9 +266,9 @@ def _show(ctx: Context, ws: str) -> None:
             lambda: ctx.workspace().connections.get(connection),
         ),
         (
-            f"foreign catalog {SUPPLY_FOREIGN_CATALOG}",
-            f"workspace catalogs get {SUPPLY_FOREIGN_CATALOG}",
-            lambda: ctx.workspace().catalogs.get(SUPPLY_FOREIGN_CATALOG),
+            f"foreign catalog {ctx.resources.foreign_catalog}",
+            f"workspace catalogs get {ctx.resources.foreign_catalog}",
+            lambda: ctx.workspace().catalogs.get(ctx.resources.foreign_catalog),
         ),
     ]
     for what, label, get in objects:
@@ -286,13 +286,15 @@ def _delete(ctx: Context, ws: str) -> None:
     credential = ctx.get("DATABRICKS_ONELAKE_CREDENTIAL")
     connection = ctx.get("DATABRICKS_ONELAKE_CONNECTION")
     ctx.confirm(
-        f"Delete foreign catalog {SUPPLY_FOREIGN_CATALOG}, connection, storage "
+        f"Delete foreign catalog {ctx.resources.foreign_catalog}, connection, storage "
         "credential, the Fabric role and the access connector?"
     )
-    if _catalog_exists(ctx, SUPPLY_FOREIGN_CATALOG) or ctx.dry_run:
+    if _catalog_exists(ctx, ctx.resources.foreign_catalog) or ctx.dry_run:
         ctx.change(
-            f"workspace catalogs delete {SUPPLY_FOREIGN_CATALOG} --force",
-            lambda: ctx.workspace().catalogs.delete(SUPPLY_FOREIGN_CATALOG, force=True),
+            f"workspace catalogs delete {ctx.resources.foreign_catalog} --force",
+            lambda: ctx.workspace().catalogs.delete(
+                ctx.resources.foreign_catalog, force=True
+            ),
         )
     if _connection_exists(ctx, connection) or ctx.dry_run:
         ctx.change(

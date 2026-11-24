@@ -29,9 +29,9 @@ fabric:
   # azure_cli signs in every role as the operator's az login and needs no per-role keys.
   # service_principal signs in each role with its fabric block in principals.yaml.
   auth: azure_cli
-  database: SUPPLY_DEMO
+  database: ${FABRIC_LAKEHOUSE_NAME}
 # Frozen original-level table metadata for describe_table and list_tables.
-# pharma_semantic.shared.contracts writes it.
+# ${PHARMA_DBX_SEMANTIC_CATALOG}.shared.contracts writes it.
 table_catalog: contracts/tables.json
 # The deployed compile's governance. Before arm D runs, the harness checks that its
 # column masks and row filters are live. pharma-dbx compile --out data/semantic/databricks

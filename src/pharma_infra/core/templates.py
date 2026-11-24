@@ -11,6 +11,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from pharma_infra.core.context import InfraConfigError
+from pharma_settings.resources import ResourceNames
 
 _PLACEHOLDER = re.compile(r"\{\{([A-Z0-9_]+)\}\}")
 _COMMENT_LINE = re.compile(r"^\s*--.*\n", re.MULTILINE)
@@ -35,6 +36,10 @@ def split_sql(text: str) -> list[str]:
     return [part.strip() for part in _TERMINATOR.split(body) if part.strip()]
 
 
-def sql_statements(path: Path, values: Mapping[str, str]) -> list[str]:
+def sql_statements(
+    path: Path, values: Mapping[str, str], *, resources: ResourceNames | None = None
+) -> list[str]:
     """Render the template at ``path`` and split it into statements."""
-    return split_sql(render_sql(path.read_text(), values, path.name))
+    names = resources or ResourceNames.from_env(values)
+    rendered = names.render(path.read_text(encoding="utf-8"))
+    return split_sql(render_sql(rendered, values, path.name))

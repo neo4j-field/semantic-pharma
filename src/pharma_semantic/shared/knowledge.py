@@ -15,6 +15,8 @@ from typing import Any
 
 import yaml
 
+from pharma_settings.resources import DEFAULT_NAMES
+
 DEFAULT_KNOWLEDGE_DIR = Path("semantic/shared/knowledge")
 REPO_KNOWLEDGE_DIR = Path(__file__).resolve().parents[3] / DEFAULT_KNOWLEDGE_DIR
 """The repository's knowledge, for code that runs without a ``--knowledge`` option."""
@@ -856,8 +858,7 @@ def _check_ids(kind: str, entries: Iterable[Concept | DataProduct]) -> None:
 
 def _read_yaml(path: Path) -> dict[str, Any]:
     try:
-        with path.open(encoding="utf-8") as handle:
-            data = yaml.safe_load(handle)
+        data = yaml.safe_load(DEFAULT_NAMES.render(path.read_text(encoding="utf-8")))
     except FileNotFoundError as exc:
         raise KnowledgeError(f"missing knowledge file {path}") from exc
     except yaml.YAMLError as exc:

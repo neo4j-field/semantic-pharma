@@ -14,10 +14,11 @@ from pathlib import Path
 from typing import Any
 
 from pharma_semantic.shared.tool_contract import Platform
+from pharma_settings.resources import DEFAULT_NAMES
 
-DATABRICKS_PREFIX = "pharma_demo"
-FABRIC_NAMESPACE = "SUPPLY_DEMO.dbo"
-FEDERATED_CATALOG = "supply_demo"
+DATABRICKS_PREFIX = DEFAULT_NAMES.data_catalog
+FABRIC_NAMESPACE = f"{DEFAULT_NAMES.lakehouse}.dbo"
+FEDERATED_CATALOG = DEFAULT_NAMES.foreign_catalog
 FEDERATED_NAMESPACE = f"{FEDERATED_CATALOG}.dbo"
 
 

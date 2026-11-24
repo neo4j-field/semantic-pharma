@@ -11,8 +11,9 @@ import re
 
 from pharma_infra.core.cli import CommandGroup
 from pharma_infra.core.context import Context, InfraError
+from pharma_settings.resources import DEFAULT_NAMES
 
-DEFAULT_LAKEHOUSE = "SUPPLY_DEMO"
+DEFAULT_LAKEHOUSE = DEFAULT_NAMES.lakehouse
 
 EPILOG = """\
 actions:
@@ -33,7 +34,7 @@ def workspace_path(ctx: Context) -> str:
 
 
 def lakehouse_path(ctx: Context) -> str:
-    return f"{workspace_path(ctx)}/{ctx.get('FABRIC_LAKEHOUSE_NAME')}.Lakehouse"
+    return f"{workspace_path(ctx)}/{ctx.resources.lakehouse}.Lakehouse"
 
 
 def fab_exists(ctx: Context, path: str) -> bool:

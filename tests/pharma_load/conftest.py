@@ -383,6 +383,16 @@ class FakeOneLakeHttp:
     fail_loads: bool = False
     refresh_failures: list[str] = field(default_factory=list)
     requests: list[tuple[str, str]] = field(default_factory=list)
+    workspace_metadata: dict[str, str] = field(
+        default_factory=lambda: {"id": WORKSPACE_ID, "displayName": WORKSPACE}
+    )
+    lakehouse_metadata: dict[str, str] = field(
+        default_factory=lambda: {
+            "id": LAKEHOUSE_ID,
+            "displayName": "SUPPLY_DEMO",
+            "workspaceId": WORKSPACE_ID,
+        }
+    )
     _pending: dict[str, bytearray] = field(default_factory=dict)
     _operations: dict[str, dict[str, Any]] = field(default_factory=dict)
 
@@ -397,10 +407,14 @@ class FakeOneLakeHttp:
             return self._dfs(method, unquote(parsed.path), query, body or b"")
         if method == "POST" and parsed.path.endswith("/load"):
             return self._start_load(parsed.path, json.loads(body or b"{}"))
+        if method == "GET" and parsed.path == f"/v1/workspaces/{WORKSPACE_ID}":
+            return HttpResponse(200, {}, json.dumps(self.workspace_metadata).encode())
         if method == "GET" and parsed.path == LAKEHOUSE_PATH:
-            return HttpResponse(
-                200, {}, b'{"properties":{"sqlEndpointProperties":{"id":"sql-1"}}}'
-            )
+            payload = {
+                **self.lakehouse_metadata,
+                "properties": {"sqlEndpointProperties": {"id": "sql-1"}},
+            }
+            return HttpResponse(200, {}, json.dumps(payload).encode())
         if method == "POST" and parsed.path == REFRESH_PATH:
             return self._start_refresh()
         if method == "GET" and parsed.path.endswith("/result"):

@@ -5,12 +5,12 @@ version: "0.1.1"
 
 semantic_model:
   - name: commercial
-    description: "Pharma commercial semantic model: demand, share, payer access, claims and field force (Databricks pharma_demo)."
+    description: "Pharma commercial semantic model: demand, share, payer access, claims and field force (Databricks ${PHARMA_DBX_DATA_CATALOG})."
     ai_context:
       instructions: "Market share always divides by the brand's market definition (biz.mkt_def_driver), never by all products. Paid and rejection rates exclude reversals (adj_stat = 'V'). Time windows are week-ending Fridays in rxt_wkly. Data is current as of 2026-09-30."
     datasets:
       - name: rx_weekly
-        source: pharma_demo.raw_3p.rxt_wkly
+        source: ${PHARMA_DBX_DATA_CATALOG}.raw_3p.rxt_wkly
         description: "Weekly TRx/NRx by prescriber, pack, plan and channel."
         fields:
           - {name: wk_end_dt, expression: {dialects: [{dialect: ANSI_SQL, expression: wk_end_dt}]}, dimension: {is_time: true}}
@@ -20,18 +20,18 @@ semantic_model:
           - {name: prscrbr_me, expression: {dialects: [{dialect: ANSI_SQL, expression: prscrbr_me}]}}
           - {name: trx_qty, expression: {dialects: [{dialect: ANSI_SQL, expression: trx_qty}]}}
       - name: product
-        source: pharma_demo.core.product
+        source: ${PHARMA_DBX_DATA_CATALOG}.core.product
         primary_key: [prod_ndc11]
         fields:
           - {name: prod_ndc11, expression: {dialects: [{dialect: ANSI_SQL, expression: prod_ndc11}]}}
           - {name: brand_nm, expression: {dialects: [{dialect: ANSI_SQL, expression: brand_nm}]}}
       - name: market_definition
-        source: pharma_demo.biz.mkt_def_driver
+        source: ${PHARMA_DBX_DATA_CATALOG}.biz.mkt_def_driver
         fields:
           - {name: prod_ndc11, expression: {dialects: [{dialect: ANSI_SQL, expression: prod_ndc11}]}}
           - {name: mkt_def, expression: {dialects: [{dialect: ANSI_SQL, expression: mkt_def}]}}
       - name: claims
-        source: pharma_demo.raw_3p.clmlns_adj
+        source: ${PHARMA_DBX_DATA_CATALOG}.raw_3p.clmlns_adj
         fields:
           - {name: clm_dt, expression: {dialects: [{dialect: ANSI_SQL, expression: clm_dt}]}, dimension: {is_time: true}}
           - {name: prod_ndc11, expression: {dialects: [{dialect: ANSI_SQL, expression: prod_ndc11}]}}
@@ -40,36 +40,36 @@ semantic_model:
           - {name: rej_rsn_cd, expression: {dialects: [{dialect: ANSI_SQL, expression: rej_rsn_cd}]}}
           - {name: abndn_flg, expression: {dialects: [{dialect: ANSI_SQL, expression: abndn_flg}]}}
       - name: reject_codes
-        source: pharma_demo.ref.rej_code
+        source: ${PHARMA_DBX_DATA_CATALOG}.ref.rej_code
         primary_key: [rej_rsn_cd]
         fields:
           - {name: rej_rsn_cd, expression: {dialects: [{dialect: ANSI_SQL, expression: rej_rsn_cd}]}}
           - {name: rej_grp, expression: {dialects: [{dialect: ANSI_SQL, expression: rej_grp}]}}
       - name: payer_spine
-        source: pharma_demo.core.payer_spine
+        source: ${PHARMA_DBX_DATA_CATALOG}.core.payer_spine
         primary_key: [plan_id]
         fields:
           - {name: plan_id, expression: {dialects: [{dialect: ANSI_SQL, expression: plan_id}]}}
           - {name: plan_nm, expression: {dialects: [{dialect: ANSI_SQL, expression: plan_nm}]}}
           - {name: payer_nm, expression: {dialects: [{dialect: ANSI_SQL, expression: payer_nm}]}}
       - name: prescriber
-        source: pharma_demo.core.prescriber
+        source: ${PHARMA_DBX_DATA_CATALOG}.core.prescriber
         primary_key: [prscrbr_me]
         fields:
           - {name: prscrbr_me, expression: {dialects: [{dialect: ANSI_SQL, expression: prscrbr_me}]}}
           - {name: terr_id, expression: {dialects: [{dialect: ANSI_SQL, expression: terr_id}]}}
       - name: ic_goal
-        source: pharma_demo.core.ic_goal
+        source: ${PHARMA_DBX_DATA_CATALOG}.core.ic_goal
         fields:
           - {name: rep_id, expression: {dialects: [{dialect: ANSI_SQL, expression: rep_id}]}}
           - {name: trx_goal, expression: {dialects: [{dialect: ANSI_SQL, expression: trx_goal}]}}
       - name: calls
-        source: pharma_demo.core.call_act
+        source: ${PHARMA_DBX_DATA_CATALOG}.core.call_act
         fields:
           - {name: call_id, expression: {dialects: [{dialect: ANSI_SQL, expression: call_id}]}}
           - {name: call_dt, expression: {dialects: [{dialect: ANSI_SQL, expression: call_dt}]}, dimension: {is_time: true}}
       - name: call_plan
-        source: pharma_demo.core.call_plan
+        source: ${PHARMA_DBX_DATA_CATALOG}.core.call_plan
         fields:
           - {name: plan_calls, expression: {dialects: [{dialect: ANSI_SQL, expression: plan_calls}]}}
     relationships:
@@ -107,12 +107,12 @@ semantic_model:
         expression: {dialects: [{dialect: ANSI_SQL, expression: "COUNT(calls.call_id) / NULLIF(SUM(call_plan.plan_calls), 0)"}]}
 
   - name: supply
-    description: "Supply-chain semantic model: suppliers, BOM, POs, inventory and shipments (Fabric SUPPLY_DEMO)."
+    description: "Supply-chain semantic model: suppliers, BOM, POs, inventory and shipments (Fabric ${FABRIC_LAKEHOUSE_NAME})."
     ai_context:
       instructions: "The BOM is up to 9 levels deep and the Fabric SQL endpoint has no recursive CTEs; use trace_supply_exposure or explicit self-joins. Only QUALIFIED_FLG = 'Y' suppliers count as sources. NDCs here are dashed; strip dashes to join Databricks."
     datasets:
       - name: purchase_orders
-        source: SUPPLY_DEMO.dbo.PURCH_ORD
+        source: ${FABRIC_LAKEHOUSE_NAME}.dbo.PURCH_ORD
         primary_key: [PO_ID]
         fields:
           - {name: PO_ID, expression: {dialects: [{dialect: ANSI_SQL, expression: PO_ID}]}}
@@ -121,18 +121,18 @@ semantic_model:
           - {name: ACTUAL_SHIP_DT, expression: {dialects: [{dialect: ANSI_SQL, expression: ACTUAL_SHIP_DT}]}, dimension: {is_time: true}}
           - {name: STATUS, expression: {dialects: [{dialect: ANSI_SQL, expression: STATUS}]}}
       - name: inventory
-        source: SUPPLY_DEMO.dbo.DC_INV
+        source: ${FABRIC_LAKEHOUSE_NAME}.dbo.DC_INV
         fields:
           - {name: ON_HAND_UNITS, expression: {dialects: [{dialect: ANSI_SQL, expression: ON_HAND_UNITS}]}}
           - {name: SAFETY_STOCK_UNITS, expression: {dialects: [{dialect: ANSI_SQL, expression: SAFETY_STOCK_UNITS}]}}
           - {name: SNAPSHOT_DT, expression: {dialects: [{dialect: ANSI_SQL, expression: SNAPSHOT_DT}]}, dimension: {is_time: true}}
       - name: shipments
-        source: SUPPLY_DEMO.dbo.WHSLR_SHIP
+        source: ${FABRIC_LAKEHOUSE_NAME}.dbo.WHSLR_SHIP
         fields:
           - {name: UNITS, expression: {dialects: [{dialect: ANSI_SQL, expression: UNITS}]}}
           - {name: SHIP_DT, expression: {dialects: [{dialect: ANSI_SQL, expression: SHIP_DT}]}, dimension: {is_time: true}}
       - name: supplier_material
-        source: SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL
+        source: ${FABRIC_LAKEHOUSE_NAME}.dbo.SUPPLIER_MATERIAL
         fields:
           - {name: MATERIAL_ID, expression: {dialects: [{dialect: ANSI_SQL, expression: MATERIAL_ID}]}}
           - {name: QUALIFIED_FLG, expression: {dialects: [{dialect: ANSI_SQL, expression: QUALIFIED_FLG}]}}

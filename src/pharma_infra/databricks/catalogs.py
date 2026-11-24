@@ -100,10 +100,14 @@ def _create_schema(ctx: Context, catalog: str, schema: str) -> None:
     )
 
 
+def _volume_path(ctx: Context) -> str:
+    return f"/Volumes/{ctx.resources.data_catalog}/{STAGING_SCHEMA}/{STAGING_VOLUME}"
+
+
 def _create_volume(ctx: Context) -> None:
     from databricks.sdk.service.catalog import VolumeType
 
-    full_name = f"{PHARMA_DEMO_CATALOG}.{STAGING_SCHEMA}.{STAGING_VOLUME}"
+    full_name = f"{ctx.resources.data_catalog}.{STAGING_SCHEMA}.{STAGING_VOLUME}"
     if exists(
         ctx, f"get volume {full_name}", lambda: ctx.workspace().volumes.read(full_name)
     ):
@@ -112,7 +116,7 @@ def _create_volume(ctx: Context) -> None:
     ctx.change(
         f"create managed volume {full_name}",
         lambda: ctx.workspace().volumes.create(
-            PHARMA_DEMO_CATALOG,
+            ctx.resources.data_catalog,
             STAGING_SCHEMA,
             STAGING_VOLUME,
             VolumeType.MANAGED,
@@ -122,14 +126,14 @@ def _create_volume(ctx: Context) -> None:
 
 
 def _create(ctx: Context) -> None:
-    _create_catalog(ctx, PHARMA_DEMO_CATALOG, DEMO_COMMENT)
+    _create_catalog(ctx, ctx.resources.data_catalog, DEMO_COMMENT)
     for schema in (*PHARMA_DEMO_SCHEMAS, STAGING_SCHEMA):
-        _create_schema(ctx, PHARMA_DEMO_CATALOG, schema)
-    _create_catalog(ctx, PHARMA_SEMANTIC_CATALOG, SEMANTIC_COMMENT)
+        _create_schema(ctx, ctx.resources.data_catalog, schema)
+    _create_catalog(ctx, ctx.resources.semantic_catalog, SEMANTIC_COMMENT)
     for schema in PHARMA_SEMANTIC_SCHEMAS:
-        _create_schema(ctx, PHARMA_SEMANTIC_CATALOG, schema)
+        _create_schema(ctx, ctx.resources.semantic_catalog, schema)
     _create_volume(ctx)
-    ctx.save_env({"PHARMA_STAGING_VOLUME_PATH": STAGING_VOLUME_PATH}, ENV_NOTE)
+    ctx.save_env({"PHARMA_STAGING_VOLUME_PATH": _volume_path(ctx)}, ENV_NOTE)
 
 
 def _report(ctx: Context, kind: str, full_name: str, found: bool) -> None:
@@ -166,17 +170,17 @@ def _show_schema(ctx: Context, catalog: str, schema: str) -> bool:
 
 def _show(ctx: Context) -> None:
     missing: list[str] = []
-    if not _show_catalog(ctx, PHARMA_DEMO_CATALOG):
-        missing.append(PHARMA_DEMO_CATALOG)
+    if not _show_catalog(ctx, ctx.resources.data_catalog):
+        missing.append(ctx.resources.data_catalog)
     for schema in (*PHARMA_DEMO_SCHEMAS, STAGING_SCHEMA):
-        if not _show_schema(ctx, PHARMA_DEMO_CATALOG, schema):
-            missing.append(f"{PHARMA_DEMO_CATALOG}.{schema}")
-    if not _show_catalog(ctx, PHARMA_SEMANTIC_CATALOG):
-        missing.append(PHARMA_SEMANTIC_CATALOG)
+        if not _show_schema(ctx, ctx.resources.data_catalog, schema):
+            missing.append(f"{ctx.resources.data_catalog}.{schema}")
+    if not _show_catalog(ctx, ctx.resources.semantic_catalog):
+        missing.append(ctx.resources.semantic_catalog)
     for schema in PHARMA_SEMANTIC_SCHEMAS:
-        if not _show_schema(ctx, PHARMA_SEMANTIC_CATALOG, schema):
-            missing.append(f"{PHARMA_SEMANTIC_CATALOG}.{schema}")
-    volume = f"{PHARMA_DEMO_CATALOG}.{STAGING_SCHEMA}.{STAGING_VOLUME}"
+        if not _show_schema(ctx, ctx.resources.semantic_catalog, schema):
+            missing.append(f"{ctx.resources.semantic_catalog}.{schema}")
+    volume = f"{ctx.resources.data_catalog}.{STAGING_SCHEMA}.{STAGING_VOLUME}"
     found = exists(
         ctx, f"get volume {volume}", lambda: ctx.workspace().volumes.read(volume)
     )
@@ -202,13 +206,14 @@ def _delete_catalog(ctx: Context, name: str) -> None:
 
 def _delete(ctx: Context) -> None:
     ctx.confirm(
-        f"Drop catalogs {PHARMA_DEMO_CATALOG} and {PHARMA_SEMANTIC_CATALOG} with "
+        f"Drop catalogs {ctx.resources.data_catalog} and "
+        f"{ctx.resources.semantic_catalog} with "
         "every schema, table and volume in them?"
     )
-    for name in (PHARMA_SEMANTIC_CATALOG, PHARMA_DEMO_CATALOG):
+    for name in (ctx.resources.semantic_catalog, ctx.resources.data_catalog):
         _delete_catalog(ctx, name)
     empty_setting(
-        ctx, "PHARMA_STAGING_VOLUME_PATH", STAGING_VOLUME_PATH, "volume path", ENV_NOTE
+        ctx, "PHARMA_STAGING_VOLUME_PATH", _volume_path(ctx), "volume path", ENV_NOTE
     )
 
 

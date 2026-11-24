@@ -8,6 +8,8 @@ This folder holds the arm D layer for phase P4a. `pharma-dbx compile` writes eve
 uv run pharma-dbx compile --manifest <manifest.json> --data <generator data dir>
 ```
 
+The default output is `data/semantic/databricks`. Use `--out semantic/databricks` with default resource settings to regenerate the committed fixture. For a separate deployment, use its own `PHARMA_ENV_FILE` and output directory. Deploy and validate check that the plan's resource settings match the active environment.
+
 - **Inputs:** The compiler reads `semantic/shared/knowledge/`, the manifest, the reference rows under `<data>/knowledge/` and the dev questions in `eval/questions/dev.yaml`.
 - **Determinism:** The output has no timestamps and every list is sorted. Two runs on the same inputs write the same bytes.
 - **Current inputs:** The committed files were compiled from the test fixture manifest, `tests/pharma_semantic_shared/fixtures/manifest.json`. Compile again once the generator writes the real manifest.
@@ -52,13 +54,18 @@ Deploy runs `deploy_plan.json` in three phases:
 
 With `--dry-run`, deploy prints each step and makes no calls. Without it, deploy runs live against the workspace of the `--profile` config profile.
 
+A renamed semantic catalog gets its own Domain IDs, Knowledge Page names and
+governed tag keys, including the ABAC tag. Use the compiled deploy plan for the
+names, Page-to-Domain links and update paths for that catalog. Recompile older
+plans for renamed catalogs before deploying.
+
 ### Live deploy
 
-- **Before the first call:** Deploy checks that every `{{KEY}}` placeholder in the selected steps has a `--var`. `WAREHOUSE_ID` is always required. `GENIE_SPACE_ID` is optional. Deploy then prints one line with the host, the warehouse id, the governance variant, the phase filter and the number of steps.
+- **Before the first call:** Deploy checks the placeholders in the selected steps and requires a warehouse ID. It reads the warehouse ID, Genie parent path and Genie space ID from settings when present. Explicit `--var` values take precedence. The Genie space ID is optional. Deploy then prints one line with the host, the warehouse id, the governance variant, the phase filter and the number of steps.
 - **SQL steps:** Each statement runs on the `WAREHOUSE_ID` warehouse through the Statement Execution API. Deploy polls it with a backoff capped at 10 seconds. A statement that runs for more than 30 minutes is canceled.
 - **Errors:** Deploy stops at the first failed step. The error names the step index, the section and the first line of the SQL or the API call, followed by the server message. The command then exits with code 1.
 - **Progress:** Deploy prints each step to stderr before it runs.
-- **Genie space id:** At the end, deploy prints the Genie space id. Pass it as `--var GENIE_SPACE_ID=<id>` on later runs.
+- **Genie space id:** At the end, deploy prints the Genie space ID. Set `PHARMA_GENIE_SPACE_ID` in the deployment settings or pass `--var GENIE_SPACE_ID=<id>` on later runs.
 
 The Pages REST shape is unverified. Probe it with one step before a full run:
 
@@ -77,16 +84,16 @@ Deploy is safe to run again and again. A second run leaves the layer in the same
 - **Constraints:** Each foreign key is dropped with `DROP CONSTRAINT IF EXISTS` before any key is added. Each primary key is then dropped the same way, and then the keys are added again.
 - **Masks and row filters:** Each column mask and row filter is dropped before it is set. `DROP MASK` and `DROP ROW FILTER` do nothing when there is none.
 - **Governed tags:** Each domain is built on an account-level governed tag, which the API calls a tag policy. Deploy gets each tag by its key through the SDK Tag Policies API. The `tag_policies` section runs in the metadata phase, just before the `domain_tags` section, so each tag exists before a `SET TAG` uses its key. It creates a missing tag with no allowed values, because `80_domain_tags.sql` sets key-only tags. It updates an existing tag when its description differs. A tag that already matches is left alone. Governed tags belong to the account, so a deploy to another workspace can create the tag between the lookup and the create. When the create fails because the tag already exists, deploy looks the tag up again and updates it. When only the description differs and the caller may not update the tag, deploy logs a warning and goes on. Any other difference, such as the allowed values, fails the step when the update is refused.
-- **ABAC governed tag:** With `--governance abac`, the first step of the `governance_abac` section creates or updates the governed tag `pharma_governance` the same way. The tag allows one value per policy id that becomes a column mask or a row filter, the values the section's `SET TAG` statements set. It runs before any `SET TAG` or `CREATE POLICY` that uses the tag. The default `--governance direct` skips the whole section.
+- **ABAC governed tag:** With `--governance abac`, the first step of the `governance_abac` section creates or updates the governed tag the same way. Its default key is `pharma_governance`. The tag allows one value per policy id that becomes a column mask or a row filter, the values the section's `SET TAG` statements set. It runs before any `SET TAG` or `CREATE POLICY` that uses the tag. The default `--governance direct` skips the whole section.
 - **Domains:** Deploy gets each domain by its id through the SDK Domains API. It creates a missing domain. It updates an existing domain with an update mask that lists only the fields that differ. A domain that already matches is left alone.
-- **Genie space:** With `--var GENIE_SPACE_ID=<id>`, deploy updates that space. Without it, deploy lists the spaces and updates the one with the same title and parent path. It creates a space only when none matches. Two matching spaces stop the deploy until you pass `GENIE_SPACE_ID`. An update does not move the space to a new parent path.
+- **Genie space:** A configured ID selects an existing space. Otherwise deploy looks for a matching title and parent path and creates a space when none matches. For renamed deployments, updates verify the selected space's title and configured parent. Use a deployment-specific title or a verified parent to distinguish the default title. An update does not move the space to a new parent path.
 - **Pages:** Pages have no SDK API, so deploy sends the plan's REST call. It posts the create call first. When the server answers that the page already exists, deploy sends the same body to the `update_path` in the plan. Any other error stops the deploy.
 
 ### Tear down Domains
 
 Deploy never deletes. To remove the Domains, delete each domain first with `w.domains.delete_domain("domains/<domain_id>")`. Then delete its governed tag with `w.tag_policies.delete_tag_policy("<tag_key>")`. The `domains` and `tag_policies` steps of `deploy_plan.json` list the ids and tag keys.
 
-An `--governance abac` deploy also creates the governed tag `pharma_governance`. Drop the ABAC policies first with `DROP POLICY <name> ON SCHEMA <schema>`. Then delete the tag with `w.tag_policies.delete_tag_policy("pharma_governance")`. The first step of the `governance_abac` section holds the tag. The `CREATE OR REPLACE POLICY` steps after it hold the policy names and schemas.
+An `--governance abac` deploy also creates a governed tag. Drop the ABAC policies first with `DROP POLICY <name> ON SCHEMA <schema>`. Then call `w.tag_policies.delete_tag_policy("<tag_key>")` with the key from the first `governance_abac` step. The `CREATE OR REPLACE POLICY` steps after it hold the policy names and schemas.
 
 ### Re-run metadata after every data load
 

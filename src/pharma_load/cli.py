@@ -92,6 +92,8 @@ def default_clients(env: Mapping[str, str] = os.environ) -> Clients:
             AzureTokenSource(),
             settings.workspace_id,
             settings.lakehouse_id,
+            workspace_name=settings.workspace_name,
+            lakehouse_name=settings.lakehouse_name,
         )
 
     return Clients(

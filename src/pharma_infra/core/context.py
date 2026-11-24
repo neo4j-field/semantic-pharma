@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, TextIO, TypeVar
 
 from pharma_settings import env_path, load_env, update_env
+from pharma_settings.resources import ResourceNames
 
 if TYPE_CHECKING:
     from databricks.sdk import AccountClient, WorkspaceClient
@@ -175,6 +176,10 @@ class Context:
         print(f"RESULT {status}: {text}")
 
     # Settings
+
+    @property
+    def resources(self) -> ResourceNames:
+        return ResourceNames.from_env(self.env)
 
     def get(self, name: str) -> str:
         return self.env.get(name, "")

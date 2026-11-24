@@ -16,6 +16,8 @@ These are separate from the Databricks-managed principals that
 
 from __future__ import annotations
 
+import os
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -24,8 +26,9 @@ from pharma_infra.core.cli import CommandGroup
 from pharma_infra.core.context import Context, InfraConfigError, InfraError
 from pharma_infra.core.roles import PRINCIPALS_YAML, FabricKeys, role_names
 from pharma_infra.fabric.workspace import workspace_path
+from pharma_settings.resources import DEFAULT_FABRIC_ROLE_GROUP
 
-GROUP_NAME = "pharma-fabric-sps"
+GROUP_NAME = DEFAULT_FABRIC_ROLE_GROUP
 GROUP_DESCRIPTION = "semantic-pharma role service principals for Fabric"
 WORKSPACE_ROLE = "Viewer"
 DEFAULT_SECRET_DAYS = 30
@@ -60,9 +63,11 @@ class RolePrincipal:
     keys: FabricKeys
 
 
-def role_principals() -> list[RolePrincipal]:
+def role_principals(env: Mapping[str, str] = os.environ) -> list[RolePrincipal]:
     """Every role with a ``fabric`` block in principals.yaml."""
-    found = [RolePrincipal(r.role, r.name, r.fabric) for r in role_names() if r.fabric]
+    found = [
+        RolePrincipal(r.role, r.name, r.fabric) for r in role_names(env=env) if r.fabric
+    ]
     if not found:
         raise InfraConfigError(f"{PRINCIPALS_YAML} has no fabric block for any role")
     return found
@@ -112,8 +117,8 @@ def _find_app(ctx: Context, name: str, me: str) -> str:
 
 
 def _find_group(ctx: Context) -> str:
-    return _tsv(ctx, ["az", "ad", "group", "show", "--group", GROUP_NAME,
-                      "--query", "id"])  # fmt: skip
+    group = ctx.resources.fabric_role_group
+    return _tsv(ctx, ["az", "ad", "group", "show", "--group", group, "--query", "id"])
 
 
 def _secret_days(ctx: Context) -> int:
@@ -131,7 +136,8 @@ def _create_all(ctx: Context, principals: list[RolePrincipal]) -> None:
     names = ", ".join(p.name for p in principals)
     ctx.confirm(
         f"Create or reuse the Entra apps {names}, their service principals, "
-        f"client secrets valid {days} days, and the group {GROUP_NAME}, then give "
+        f"client secrets valid {days} days, and the group "
+        f"{ctx.resources.fabric_role_group}, then give "
         f"each principal {WORKSPACE_ROLE} on {ws}? Entra objects cost nothing."
     )
     me = _signed_in_user(ctx)
@@ -140,15 +146,26 @@ def _create_all(ctx: Context, principals: list[RolePrincipal]) -> None:
     )
     group = _find_group(ctx)
     if group:
-        ctx.log(f"Group {GROUP_NAME} exists: {group}")
+        ctx.log(f"Group {ctx.resources.fabric_role_group} exists: {group}")
     else:
         group = _create(
             ctx,
             "<group-id>",
-            ["az", "ad", "group", "create", "--display-name", GROUP_NAME,
-             "--mail-nickname", GROUP_NAME, "--description", GROUP_DESCRIPTION,
-             "--query", "id"],
-        )  # fmt: skip
+            [
+                "az",
+                "ad",
+                "group",
+                "create",
+                "--display-name",
+                ctx.resources.fabric_role_group,
+                "--mail-nickname",
+                ctx.resources.fabric_role_group,
+                "--description",
+                GROUP_DESCRIPTION,
+                "--query",
+                "id",
+            ],
+        )
     if not _owned(ctx, "group", group, me) and not ctx.dry_run:
         ctx.run(["az", "ad", "group", "owner", "add", "--group", group,
                  "--owner-object-id", me])  # fmt: skip
@@ -207,7 +224,8 @@ def _create_all(ctx: Context, principals: list[RolePrincipal]) -> None:
         ctx.log(f"Workspace role {WORKSPACE_ROLE} for {name}")
         ctx.run(["fab", "acl", "set", ws, "-I", sp_id, "-R", WORKSPACE_ROLE, "-f"])
     ctx.log(
-        f"Next: a Fabric admin allows the group {GROUP_NAME} under the tenant "
+        f"Next: a Fabric admin allows the group {ctx.resources.fabric_role_group} "
+        "under the tenant "
         "setting 'Service principals can call Fabric public APIs'. "
         "See infra/README.md, Fabric settings."
     )
@@ -217,7 +235,7 @@ def _show(ctx: Context, principals: list[RolePrincipal]) -> None:
     stored = ctx.env
     me = _signed_in_user(ctx)
     group = _find_group(ctx)
-    ctx.log(f"Group {GROUP_NAME}: {group or 'missing'}")
+    ctx.log(f"Group {ctx.resources.fabric_role_group}: {group or 'missing'}")
     for p in principals:
         app_id = _find_app(ctx, p.name, me)
         if not app_id:
@@ -241,7 +259,8 @@ def _delete(ctx: Context, principals: list[RolePrincipal]) -> None:
     ws = workspace_path(ctx)
     ctx.confirm(
         f"Delete the Entra apps {', '.join(p.name for p in principals)}, the group "
-        f"{GROUP_NAME} and their {WORKSPACE_ROLE} roles on {ws}, and empty their "
+        f"{ctx.resources.fabric_role_group} and their {WORKSPACE_ROLE} roles on {ws}, "
+        "and empty their "
         f"keys in {ctx.env_file}?"
     )
     me = _signed_in_user(ctx)
@@ -262,7 +281,10 @@ def _delete(ctx: Context, principals: list[RolePrincipal]) -> None:
     if group and (ctx.dry_run or _owned(ctx, "group", group, me)):
         ctx.run(["az", "ad", "group", "delete", "--group", group])
     elif group:
-        ctx.warn(f"Group {GROUP_NAME} ({group}) is not yours. Not deleting it.")
+        ctx.warn(
+            f"Group {ctx.resources.fabric_role_group} ({group}) is not yours. "
+            "Not deleting it."
+        )
     keys = {
         key
         for p in principals
@@ -275,7 +297,7 @@ def run(ctx: Context, action: str) -> int:
     """Create, show or delete the role principals for Fabric."""
     ctx.require_cmd("az", "fab")
     ctx.require_env("FABRIC_WORKSPACE_NAME")
-    found = role_principals()
+    found = role_principals(ctx.env)
     match action:
         case "create":
             _create_all(ctx, found)

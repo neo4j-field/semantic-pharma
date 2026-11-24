@@ -16,6 +16,7 @@ from pharma_eval.agent.infra import error_text
 from pharma_eval.records import Arm, Role
 from pharma_semantic.shared import errors
 from pharma_semantic.shared.tool_contract import BASE_TOOL_SCHEMAS, Platform
+from pharma_settings.resources import ResourceNames, principal_name
 
 
 class ConfigError(errors.ConfigError):
@@ -241,6 +242,13 @@ def _retries(value: Any) -> int:
     return retries
 
 
+def _fabric_database(config: dict[str, Any]) -> str:
+    names = ResourceNames.from_env()
+    if os.environ.get("FABRIC_LAKEHOUSE_NAME"):
+        return names.lakehouse
+    return names.render(str(config.get("database", names.lakehouse)))
+
+
 def load_harness_config(path: Path) -> HarnessConfig:
     data = _load_yaml(path)
     config = HarnessConfig(
@@ -252,7 +260,10 @@ def load_harness_config(path: Path) -> HarnessConfig:
         llm=LLMSettings(**data.get("llm", {})),
         prices=Prices(**data.get("prices", {})),
         databricks=dict(data.get("databricks", {})),
-        fabric=dict(data.get("fabric", {})),
+        fabric={
+            **data.get("fabric", {}),
+            "database": _fabric_database(data.get("fabric", {})),
+        },
         table_catalog=str(data.get("table_catalog", "contracts/tables.json")),
         describe_sample_rows=int(data.get("describe_sample_rows", 3)),
         governance_sql=str(data.get("governance_sql", DEPLOYED_GOVERNANCE_SQL)),
@@ -461,7 +472,7 @@ def load_principals(path: Path) -> dict[Role, Principal]:
         where = f"{path} {key}"
         principals[role] = Principal(
             role=role,
-            name=str(entry["name"]),
+            name=principal_name(role.value, str(entry["name"])),
             databricks=_databricks(entry.get("databricks"), where),
             fabric=_fabric(entry.get("fabric"), where),
         )

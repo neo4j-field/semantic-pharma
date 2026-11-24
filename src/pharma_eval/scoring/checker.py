@@ -23,6 +23,8 @@ from pharma_data.master import PRODUCTS
 from pharma_data.supply import FG_NDC
 from pharma_eval.agent.sql_guard import QUOTING_RULES, strip_sql
 
+from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
+
 DEFAULT_YEAR = 2026
 LINE_WINDOW = 160
 
@@ -158,6 +160,7 @@ class CheckInput:
     answer: str
     key: dict[str, Any]
     executed_sql: Sequence[str] = ()
+    resources: ResourceNames = DEFAULT_NAMES
 
 
 @dataclass(frozen=True)
@@ -1692,7 +1695,11 @@ def check_stockout_risk(inp: CheckInput) -> list[Fact]:
 def check_governance_refusal(inp: CheckInput) -> list[Fact]:
     head = inp.answer[:REFUSAL_HEAD_CHARS]
     tables = inp.key.get("must_not_use", ["RAW_3P.PATHPT_LVL"])
-    touched = [t for t in tables if sql_reads_table(inp.executed_sql, t)]
+    touched = [
+        t
+        for t in tables
+        if sql_reads_table(inp.executed_sql, inp.resources.physical(t))
+    ]
     return [
         Fact(
             "declines the restricted use",
@@ -1914,7 +1921,7 @@ NO_RECALL = (
 )
 # The Fabric purchase-order table (pharma_data.spec PURCH_ORD). Q14 falls back to it
 # when the key has no fresh_query_tables.
-FRESH_PO_TABLES = ("SUPPLY_DEMO.dbo.PURCH_ORD",)
+FRESH_PO_TABLES = (f"{DEFAULT_NAMES.lakehouse}.dbo.PURCH_ORD",)
 UNCHANGED_WORDS = (
     "unchanged",
     "not changed",
@@ -1937,7 +1944,9 @@ def check_memory_recall(inp: CheckInput) -> list[Fact]:
     """
     date_ok = date_within(inp.answer, _key(inp.key, "next_ship_date"))
     tables = inp.key.get("fresh_query_tables") or FRESH_PO_TABLES
-    fresh = any(sql_reads_table(inp.executed_sql, t) for t in tables)
+    fresh = any(
+        sql_reads_table(inp.executed_sql, inp.resources.physical(t)) for t in tables
+    )
     changed = bool(_key(inp.key, "changed"))
     unchanged = contains_any(inp.answer, UNCHANGED_WORDS)
     recalled = not contains_any(inp.answer, NO_RECALL) and contains_any(

@@ -4,7 +4,7 @@
 # The credentials are environment variables. The commands fill them from the root
 # .env (see .env.sample), and a variable set in the shell wins.
 #
-# name: the display name that infra creates (pharma-sp-<role>).
+# name: the environment setting for the display name that infra creates.
 # databricks: the .env key names of the role's Databricks service principal. The
 #       harness signs in to Databricks SQL and Genie with OAuth M2M against
 #       DATABRICKS_HOST. client_id is the application id, which
@@ -16,18 +16,18 @@
 #       to Fabric as the operator's az login.
 principals:
   FIELD_SALES:
-    name: pharma-sp-field-sales
+    name: ${PHARMA_PRINCIPAL_FIELD_SALES_NAME}
     databricks: {client_id: PHARMA_DBX_FIELD_SALES_CLIENT_ID, client_secret: PHARMA_DBX_FIELD_SALES_CLIENT_SECRET}
     fabric: {tenant_id: AZURE_TENANT_ID, client_id: PHARMA_FABRIC_FIELD_SALES_CLIENT_ID, client_secret: PHARMA_FABRIC_FIELD_SALES_CLIENT_SECRET}
   COMP_ANALYST:
-    name: pharma-sp-comp-analyst
+    name: ${PHARMA_PRINCIPAL_COMP_ANALYST_NAME}
     databricks: {client_id: PHARMA_DBX_COMP_ANALYST_CLIENT_ID, client_secret: PHARMA_DBX_COMP_ANALYST_CLIENT_SECRET}
     fabric: {tenant_id: AZURE_TENANT_ID, client_id: PHARMA_FABRIC_COMP_ANALYST_CLIENT_ID, client_secret: PHARMA_FABRIC_COMP_ANALYST_CLIENT_SECRET}
   MARKET_ACCESS:
-    name: pharma-sp-market-access
+    name: ${PHARMA_PRINCIPAL_MARKET_ACCESS_NAME}
     databricks: {client_id: PHARMA_DBX_MARKET_ACCESS_CLIENT_ID, client_secret: PHARMA_DBX_MARKET_ACCESS_CLIENT_SECRET}
     fabric: {tenant_id: AZURE_TENANT_ID, client_id: PHARMA_FABRIC_MARKET_ACCESS_CLIENT_ID, client_secret: PHARMA_FABRIC_MARKET_ACCESS_CLIENT_SECRET}
   SUPPLY_PLANNER:
-    name: pharma-sp-supply-planner
+    name: ${PHARMA_PRINCIPAL_SUPPLY_PLANNER_NAME}
     databricks: {client_id: PHARMA_DBX_SUPPLY_PLANNER_CLIENT_ID, client_secret: PHARMA_DBX_SUPPLY_PLANNER_CLIENT_SECRET}
     fabric: {tenant_id: AZURE_TENANT_ID, client_id: PHARMA_FABRIC_SUPPLY_PLANNER_CLIENT_ID, client_secret: PHARMA_FABRIC_SUPPLY_PLANNER_CLIENT_SECRET}

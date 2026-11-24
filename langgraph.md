@@ -8,7 +8,7 @@
 
 **Fallback.** If Phase 1 does not qualify an integration, keep the current loop and the `ai-gateway` client behind the `LLMClient` seam for the next batch. That client imports the Anthropic SDK directly, so record the goal as deferred along with the gaps that blocked it.
 
-**Build and validate in separate Git worktrees with multiple agents.** The coordinating agent pins the current benchmark baseline and preserves the useful Gateway test fixtures from the `ai-gateway` worktree. The existing request path and loop serve as references for parity checks. Give the model integration, agent, and benchmark validation work separate branches, worktrees, and output directories. Cross-review changes before integration. For the pilot, pin the committed `ai-gateway` baseline and the validated LangGraph candidate in separate worktrees. Run each from its own lockfile, environment, and results directory.
+**Build and validate in separate Git worktrees with multiple agents.** The coordinating agent pins the current benchmark baseline and preserves the useful Gateway test fixtures from the `ai-gateway` worktree. The existing request path and loop serve as references for parity checks. Give the model integration, agent, and benchmark validation work separate branches, worktrees, and output directories. Cross-review changes before integration. For the pilot, pin the Gateway comparator and the validated LangGraph candidate in separate worktrees. Start both from the same committed benchmark policies and scoring. Run each from its own lockfile, environment, and results directory.
 
 **Pilot environment.** Evaluation only reads shared data. The role principals hold read-only grants, and the SQL guard allows only `SELECT`. Both harnesses use the frozen snapshot in the main project’s catalogs, warehouse, Fabric Lakehouse, and Aura instance. Each gets a dedicated Genie space, `.env` file, and results directory. Moving resource names into settings and templates runs in parallel and stays outside the pilot’s critical path.
 
@@ -119,28 +119,42 @@ Small means focused wiring or verification. Medium means a bounded change that n
 
 ## Phased implementation plan
 
+**Worktree baseline.** Commit `f0d2d5b` captures the approved benchmark changes on top of `c5804ca`, including the plan. The Gateway, framework, baseline review, integration, and resource configuration work use separate worktrees derived from this commit. The standalone Gateway reference is `fdecbcb`. The matched pilot comparator is `f0d2d5b`, which contains the same Gateway client and lockfile with the approved SQL fence, records, audit and scoring. If benchmark changes land before the pilot, derive both arms from the updated common commit.
+
 ### Phase 1 · Qualify a maintained model integration
 
-- [ ] Pin the committed `ai-gateway` baseline and its lockfile for parity checks and the matched pilot. Identify the reusable Gateway fixtures. Evaluate `ChatAnthropic` for the Messages endpoint and record the tested versions and public APIs for Gateway auth, request tags, tool binding, structured output, and diagnostics. Start with the OAuth refresh and SDK pair checks, because either can block the integration.
-- [ ] Exercise existing transport fixtures or their equivalents through the maintained SDK’s test transport. Verify streaming assembly, OAuth on retry, rate limits, permanent error handling, usage, and credential-free request inspection. Cover summarized, empty, and redacted thinking blocks.
+**Status.** Blocked. Use the existing Anthropic Messages client and loop for the next benchmark batch. The offline Gateway checks reproduced a stale bearer on SDK retry and missing input and cache token counts on split SSE usage. Public framework hooks passed serial dispatch and both turn-cap endings. Exact C3 errors for invalid calls require a further parity check once a model adapter qualifies.
+
+- The pinned Gateway probe passed 33 cases, including reproductions of both failures, and the reference Gateway and grader passed 70 tests. JSON and SSE signed replay passed. Giving the native grader schema a title let it serialize without forced tool choice. [Gateway report](../gateway/qualification/gateway/README.md)
+- The framework probe passed 13 cases across 20 offline runs. The public wrapper sees correlated framework-generated tool errors that callbacks omit. Preserve the existing C3 envelopes and provider-facing schemas through public hooks when an adapter qualifies. [Framework report](../framework/qualification/framework/README.md)
+- Independent review passed 1,618 tests on the approved snapshot and 1,513 on the historical Gateway reference with the Docker module excluded. The raw historical reference differs in SQL fencing, records, audit and scoring. [Independent review](../review/phase1-independent-review.md)
+
+The Gateway report records upstream acceptance criteria for per-attempt auth and final-wire inspection and complete split SSE usage. Require offline qualification before requesting cost approval for the live probe. Open Responses is a separate parity evaluation.
+
+- [x] Pin the Gateway reference, the matched comparator and their lockfile for parity checks and the pilot. Identify the reusable Gateway fixtures. Evaluate `ChatAnthropic` for the Messages endpoint and record the tested versions and public APIs for Gateway auth, request tags, tool binding, structured output, and diagnostics. Start with the OAuth refresh and SDK pair checks, because either can block the integration.
+- [x] Exercise existing transport fixtures or their equivalents through the maintained SDK’s test transport. Verify streaming assembly, OAuth on retry, rate limits, permanent error handling, usage, and credential-free request inspection. Cover summarized, empty, and redacted thinking blocks.
 - [ ] Confirm Opus 5.5 availability. After cost approval, run a live Gateway probe with at least two successive tool-use rounds and a separate structured grade. Use the intended streaming mode. Compare serialized requests for signed blocks, stable system and tool definitions, and ordered results with matching call IDs. Exercise the strict prefix check and negative control. If the Gateway supplies no mismatch diagnostic, demonstrate the required per-call check through a supported hook. [Model availability by region](https://learn.microsoft.com/en-us/azure/databricks/unity-gateway/model-region-availability)
 - [ ] Verify configured reasoning effort and token limits on the wire. Confirm that the SDK passes request tags and uses Databricks OAuth on retry after refresh, the grader’s JSON Schema is enforced, and usage reports input, output, cache read, and cache write tokens. Verify a cache hit on a qualifying repeated prefix.
-- [ ] Confirm that a framework-provided agent can enforce serial tool dispatch and the existing turn cap through supported controls or hooks. Record any unsupported requirement and the available maintained alternatives for review.
+- [x] Confirm that a framework-provided agent can enforce serial tool dispatch and the existing turn cap through supported controls or hooks. Record any unsupported requirement and the available maintained alternatives for review.
 
 **Completion criteria.** A pinned maintained integration passes the model, Gateway, and framework checks. Any unresolved requirement that would require a custom implementation blocks Phase 2. A blocked Phase 1 applies the fallback under “Fallback”.
 
 ### Phase 2 · Integrate the framework agent and grader
 
+**Status.** Deferred until a maintained model adapter passes Phase 1.
+
 - [ ] Add and pin the selected framework integration and LangGraph dependencies. Use shared configuration for the evaluation CLI, grader, and Gateway check. Remove application imports and calls to the Anthropic SDK and its direct dependency declaration. Update the lockfile and evaluation runbook. [Dependencies](pyproject.toml), [Evaluation runbook](docs/runbooks/eval-and-teardown.md)
 - [ ] Register the existing benchmark tools with the framework agent and wire role context and record mapping through supported hooks. Use the integration’s structured-output API for the grader. Enable supported diagnostics for credential-free request inspection.
-- [ ] Compare the framework agent to fixed baseline fixtures. Cover ordered tools, tool errors, refusals, token truncation, unmapped stops, the final allowed model turn, retry behavior, token usage, and transcripts. Include a terminal assistant answer and a final allowed turn that dispatches tools. For both endings, verify the captured outbound request history separately from the completed benchmark transcript. Exercise evaluation dry runs, archived scoring replay, and audit checks. Parity means the records match the fixtures field for field. Only timestamps, elapsed times, and request IDs may differ. Review the source and dependency diff against the design requirement.
+- [ ] Compare the framework agent to fixed baseline fixtures. Cover ordered tools, tool errors, refusals, token truncation, unmapped stops, the final allowed model turn, retry behavior, question-level context-window failures, token usage, and transcripts. Include a terminal assistant answer and a final allowed turn that dispatches tools. For both endings, verify the captured outbound request history separately from the completed benchmark transcript. Exercise evaluation dry runs, archived scoring replay, and audit checks. Parity means the records match the fixtures field for field. Only timestamps, elapsed times, and request IDs may differ. Review the source and dependency diff against the design requirement.
 - [ ] Repeat the live Gateway probe through the integrated framework agent and grader. Verify the same replay and request behavior and confirm tracing through the supported MLflow integration.
 
 **Completion criteria.** The framework agent and grader pass benchmark parity checks and the live Gateway probe. Model integration, MCP client behavior, HTTP parsing, and agent iteration use maintained libraries.
 
 ### Phase 3 · Prepare the three-arm pilot
 
-- [ ] Pin the validated LangGraph candidate in its own worktree alongside the pinned `ai-gateway` baseline. Verify each worktree uses its own lockfile, pilot `.env`, and results directory.
+**Status.** Pending Phase 2 validation.
+
+- [ ] Pin the validated LangGraph candidate in its own worktree alongside the pinned matched Gateway comparator. Verify each worktree uses its own lockfile, pilot `.env`, and results directory.
 - [ ] Create the two pilot Genie spaces from the same starting configuration, verify equivalent starting query history and access for the benchmark roles, and pin the space ID in each pilot `.env`.
 - [ ] Confirm that evaluation runs no load, deploy, grant, or teardown step. Verify both harnesses use read-only access to the shared data and write results to their own directories.
 - [ ] Select pilot questions and freeze the data snapshot, model settings, turn limits, and scoring rules. Record the pilot size as questions, replicates, and arms. Record both commits, the effective resource targets, and each Genie space’s starting configuration and query-history conditions.
@@ -151,6 +165,8 @@ Small means focused wiring or verification. Medium means a bounded change that n
 
 ### Phase 4 · Run the three-arm pilot and cut over
 
+**Status.** Pending pilot readiness and cost approval.
+
 - [ ] Run one coordinated pilot across W, D, and N. Run each question and replicate in both pinned worktrees with the same frozen questions, snapshot, model configuration, role permissions, and scoring rules. Use the assigned Genie space and results directory for each harness.
 - [ ] Compare the two harnesses against the preset tolerance. Review model usage and Databricks pricing, tool routing and role enforcement, blind grades, and audit coverage. Resolve discrepancies and rerun the affected checks before cutover.
 - [ ] Record protocol changes in the analysis plan. Record the final configuration, adapter, Gateway endpoint, model identifier, resource names, and pricing for the next benchmark batch. [Analysis plan](docs/analysis-plan.md)
@@ -159,7 +175,9 @@ Small means focused wiring or verification. Medium means a bounded change that n
 
 ### Separate track · Configure resource names
 
-- [ ] Inventory resource names and move the configurable names into settings and templates. Verify that compiling with the default `.env` reproduces the existing generated SQL and YAML. Update C1, grader scrub terms, and auditor configuration as described under “Separate track: configure resource names”.
+**Status.** Local implementation complete at `445278a` on `langgraph-local-resources`. Independent review led to identity checks for Genie updates and smoke teardown, Fabric API loads, grants artifacts, and Databricks Domains, Pages, and governed tags. The combined branch passed 1,657 offline tests and 11 local Neo4j Docker tests. Ruff and mypy passed. The default sample environment reproduced all 32 compiled artifacts byte for byte. W, D, and N dry runs produced valid C4 records with catalog settings in their transcripts. Live target and identity checks are due before a fully isolated deployment. [Deployment target checks](../resources/docs/runbooks/eval-and-teardown.md#separate-deployment-targets)
+
+- [x] Inventory resource names and move the configurable names into settings and templates. Verify that compiling with the default `.env` reproduces the existing generated SQL and YAML. Update C1, grader scrub terms, and auditor configuration as described under “Separate track: configure resource names”.
 - [ ] Before any fully isolated run, confirm its catalog names, resource IDs, and scoped identities. Validate effective load, deploy, grant, and teardown targets against its inventory. Use dry runs where available, and verify its identities can access only assigned resources before loading data or the graph.
 
 **Completion criteria.** The default `.env` reproduces today’s generated files, and the literal-name test passes.

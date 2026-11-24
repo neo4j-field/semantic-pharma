@@ -116,6 +116,58 @@ def test_grants_every_role(make_ctx, dbx, space_files) -> None:  # type: ignore[
     ]
 
 
+def test_grants_use_configured_resources_and_role_group(
+    make_ctx, dbx, space_files
+) -> None:  # type: ignore[no-untyped-def]
+    layer = "benchmark_layer.ref.dc_service_regions"
+    group = "benchmark-sales"
+    env = {
+        **ENV,
+        "PHARMA_DBX_DATA_CATALOG": "benchmark_data",
+        "PHARMA_DBX_SEMANTIC_CATALOG": "benchmark_layer",
+        "PHARMA_DBX_FOREIGN_CATALOG": "benchmark_foreign",
+        "PHARMA_DBX_FIELD_SALES_GROUP": group,
+        "PHARMA_GENIE_SPACE_ID": "benchmark-genie",
+    }
+    dbx.existing = {"benchmark_foreign", layer}
+    assert grants.run(make_ctx(env, workspace=dbx.client())) == 0
+    assert f"GRANT SELECT ON TABLE {layer} TO `{group}`" in dbx.statements
+    assert f"GRANT USE CATALOG, BROWSE ON CATALOG benchmark_layer TO `{group}`" in (
+        dbx.statements
+    )
+    assert dbx.acl[0].group_name == group
+    assert dbx.space_acl[0][1] == "benchmark-genie"
+    assert dbx.space_acl[0][2].group_name == group
+    assert not any(
+        "pharma_semantic." in s or "TO `FIELD_SALES`" in s for s in dbx.statements
+    )
+
+
+def test_renamed_grants_reject_a_compiled_space_from_another_target(
+    make_ctx, dbx, space_files
+) -> None:  # type: ignore[no-untyped-def]
+    compiled, _ = space_files
+    compiled.parent.mkdir()
+    compiled.write_text(_space(SPACE_TABLES))
+    env = {**ENV, "PHARMA_DBX_SEMANTIC_CATALOG": "benchmark_layer"}
+    with pytest.raises(InfraError, match="references unexpected catalogs"):
+        grants.run(make_ctx(env, workspace=dbx.client()))
+    assert not dbx.statements
+    assert not dbx.acl
+
+
+def test_default_grants_reject_a_compiled_space_from_a_renamed_target(
+    make_ctx, dbx, space_files
+) -> None:  # type: ignore[no-untyped-def]
+    compiled, _ = space_files
+    compiled.parent.mkdir()
+    compiled.write_text(_space(["benchmark_layer.ref.dc_service_regions"]))
+    with pytest.raises(InfraError, match="references unexpected catalogs"):
+        grants.run(make_ctx(ENV, workspace=dbx.client()))
+    assert not dbx.statements
+    assert not dbx.acl
+
+
 def test_grants_skip_what_does_not_exist_yet(
     make_ctx, dbx, space_files, capsys
 ) -> None:  # type: ignore[no-untyped-def]

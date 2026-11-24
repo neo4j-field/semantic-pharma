@@ -33,6 +33,7 @@ from urllib.parse import quote
 from pharma_load.manifest import Manifest, TableSpec
 from pharma_load.report import LoadError, LoadReport, precheck_parquet
 from pharma_semantic.shared.tool_contract import Platform
+from pharma_settings.resources import DEFAULT_NAMES
 
 log = logging.getLogger(__name__)
 
@@ -224,6 +225,8 @@ class OneLakeApiLoader:
         workspace_id: str,
         lakehouse_id: str,
         *,
+        workspace_name: str | None = None,
+        lakehouse_name: str | None = None,
         poll_timeout_s: float = 1800,
         default_poll_s: float = 5,
         sleep: Callable[[float], None] = time.sleep,
@@ -233,10 +236,60 @@ class OneLakeApiLoader:
         self._tokens = tokens
         self._workspace_id = workspace_id
         self._lakehouse_id = lakehouse_id
+        self._workspace_name = workspace_name
+        self._lakehouse_name = lakehouse_name
         self._poll_timeout_s = poll_timeout_s
         self._default_poll_s = default_poll_s
         self._sleep = sleep
         self._clock = clock
+
+    def verify_target(self, workspace_name: str | None, lakehouse_name: str) -> None:
+        """Verify the named Fabric target before writing to its configured IDs."""
+        if not workspace_name:
+            if lakehouse_name == DEFAULT_NAMES.lakehouse:
+                return
+            raise LoadError(
+                "FABRIC_WORKSPACE_NAME is required to verify a renamed Fabric target"
+            )
+
+        headers = {"Authorization": f"Bearer {self._tokens.token(FABRIC_SCOPE)}"}
+        self._verify_metadata(
+            f"{FABRIC_API}/workspaces/{self._workspace_id}",
+            "Get Fabric workspace for FABRIC_WORKSPACE_ID",
+            headers,
+            {"id": self._workspace_id, "displayName": workspace_name},
+        )
+        self._verify_metadata(
+            self.lakehouse_url(),
+            "Get Fabric Lakehouse for FABRIC_LAKEHOUSE_ID",
+            headers,
+            {
+                "id": self._lakehouse_id,
+                "workspaceId": self._workspace_id,
+                "displayName": lakehouse_name,
+            },
+        )
+
+    def _verify_metadata(
+        self, url: str, what: str, headers: dict[str, str], expected: dict[str, str]
+    ) -> None:
+        response = self._http.request("GET", url, headers)
+        _expect(response, (200,), what)
+        try:
+            metadata = response.json()
+        except (json.JSONDecodeError, UnicodeDecodeError) as err:
+            raise LoadError(f"{what} returned invalid JSON") from err
+        if not isinstance(metadata, dict):
+            raise LoadError(f"{what} returned invalid metadata")
+
+        for key, value in expected.items():
+            actual = metadata.get(key)
+            if key in ("id", "workspaceId") and isinstance(actual, str):
+                matches = actual.lower() == value.lower()
+            else:
+                matches = actual == value
+            if not matches:
+                raise LoadError(f"{what}: expected {key} {value!r}, got {actual!r}")
 
     def file_url(self, relative_path: str) -> str:
         return (
@@ -374,6 +427,18 @@ class OneLakeApiLoader:
     def load(self, manifest: Manifest) -> LoadReport:
         tables = manifest.for_platform(Platform.FABRIC)
         precheck_parquet(tables)
+        catalogs = {table.catalog for table in tables}
+        if len(catalogs) > 1:
+            raise LoadError(f"expected one Fabric Lakehouse, found {sorted(catalogs)}")
+        lakehouse_name = next(
+            iter(catalogs), self._lakehouse_name or DEFAULT_NAMES.lakehouse
+        )
+        if self._lakehouse_name and lakehouse_name != self._lakehouse_name:
+            raise LoadError(
+                f"FABRIC_LAKEHOUSE_NAME {self._lakehouse_name!r} does not match "
+                f"manifest Lakehouse {lakehouse_name!r}"
+            )
+        self.verify_target(self._workspace_name, lakehouse_name)
         report = _new_report(manifest, "onelake-api", tables)
         for table in tables:
             relative_path = staged_file(table)

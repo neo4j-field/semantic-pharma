@@ -241,10 +241,10 @@ These contracts let the workstreams run in parallel. Each one is written down in
 
 - `data/manifest.json` from the generator is the source of truth. For each table it lists the platform, the target namespace, the table name, the row count, a content hash and the columns with types.
 - The generator writes the knowledge-only reference data under `data/knowledge/`. The manifest hash covers it.
-- Databricks names are `pharma_demo.<schema>.<table>`, lower case, with the schemas `biz`, `core`, `mart`, `raw_3p`, `ref` and `sandbox`.
-- Fabric names are `SUPPLY_DEMO.dbo.<TABLE>` on the Lakehouse SQL analytics endpoint.
-- The OneLake foreign catalog in UC is `supply_demo.dbo.<table>`.
-- Databricks-layer assets live in `pharma_semantic.<schema>`. The proposed schemas are `metrics`, `ref`, `tools` and `memory`. Only arm D reads them.
+- The manifest uses canonical Databricks names of the form `pharma_demo.<schema>.<table>` and canonical Fabric names of the form `SUPPLY_DEMO.dbo.<TABLE>`. Keeping the names in the manifest stable preserves snapshot hashes when a deployment is renamed.
+- Set the deployed names with `PHARMA_DBX_DATA_CATALOG`, `PHARMA_DBX_SEMANTIC_CATALOG`, `PHARMA_DBX_FOREIGN_CATALOG` and `FABRIC_LAKEHOUSE_NAME`. The defaults match C1. The Databricks schemas remain `biz`, `core`, `mart`, `raw_3p`, `ref` and `sandbox`.
+- Fabric exposes `dbo.<TABLE>` on the Lakehouse SQL analytics endpoint. The OneLake federation uses `supply_demo.dbo.<table>` by default.
+- The Databricks layer uses `pharma_semantic` by default and keeps the schemas `metrics`, `ref`, `tools` and `memory`. Only arm D reads them. The runner records effective catalog and Lakehouse names in each transcript.
 - `contracts/tables.json` is derived from the manifest. It adds the frozen original-level metadata that `describe_table` returns.
 
 ### C2: Question set contract

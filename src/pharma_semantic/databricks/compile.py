@@ -23,6 +23,7 @@ from pharma_semantic.databricks import (
 )
 from pharma_semantic.databricks.common import (
     CERTIFIED,
+    LAYER_CATALOG,
     ApiCall,
     Statement,
     render_sql_file,
@@ -30,6 +31,7 @@ from pharma_semantic.databricks.common import (
 )
 from pharma_semantic.databricks.context import BuildContext
 from pharma_semantic.databricks.snapshot import layer_snapshot
+from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
 METADATA_SECTIONS = (
     "uc_comments",
@@ -102,25 +104,34 @@ def _step(item: Statement | ApiCall, phase: str) -> dict[str, Any]:
 
 
 def compile_all(
-    ctx: BuildContext, out: Path, dev_questions_path: Path | None
+    ctx: BuildContext,
+    out: Path,
+    dev_questions_path: Path | None,
+    *,
+    resources: ResourceNames | None = None,
 ) -> dict[str, Any]:
     """Write every artifact under ``out`` and return the compile report."""
+    names = resources or ResourceNames.from_env()
+
+    def write(path: Path, text: str) -> None:
+        _write(out / path, names.physical(text))
+
     edges = joins.join_edges(ctx.kb, ctx.catalog)
     comments, docs = uc_metadata.comment_statements(ctx)
     constraints, constraint_dump = uc_metadata.constraint_statements(ctx, edges)
     views = metric_views.compile_metric_views(ctx)
     certification = _certification(ctx, views)
     policy_tags = uc_metadata.policy_tag_statements(ctx)
-    gov_functions = governance.function_statements(ctx)
+    gov_functions = governance.function_statements(ctx, names)
     gov_direct = governance.direct_statements(ctx)
-    gov_abac = governance.abac_statements(ctx)
-    gov_abac_tag = governance.abac_tag_policy(ctx)
+    gov_abac = governance.abac_statements(ctx, names)
+    gov_abac_tag = governance.abac_tag_policy(ctx, names)
     schemas = reference_load.schema_statements()
     loads = reference_load.load_statements(ctx)
     fns = functions.compile_functions(ctx, edges)
     bounded = functions.compile_bounded(ctx)
-    domain_list = pages.domains(ctx, views)
-    page_list = pages.pages(ctx, views)
+    domain_list = pages.domains(ctx, views, names)
+    page_list = pages.pages(ctx, views, names)
     domain_tags = pages.domain_tag_statements(domain_list)
     mv_statements = metric_views.metric_view_statements(views)
     fn_statements = functions.function_statements(
@@ -130,11 +141,14 @@ def compile_all(
 
     dev_questions = genie.load_dev_questions(dev_questions_path)
     space = genie.build_space(ctx, docs, views, fns, edges, dev_questions)
-    serialized = json.dumps(space.space, sort_keys=True, separators=(",", ":"))
+    physical_space = json.loads(names.physical(dump_json(space.space)))
+    for sources in physical_space["data_sources"].values():
+        sources.sort(key=lambda source: source["identifier"])
+    serialized = json.dumps(physical_space, sort_keys=True, separators=(",", ":"))
 
     sql_files = [
         SqlFile(
-            "00_schemas.sql", "Layer schemas in the pharma_semantic catalog.", schemas
+            "00_schemas.sql", f"Layer schemas in the {LAYER_CATALOG} catalog.", schemas
         ),
         SqlFile("10_uc_comments.sql", "Table and column comments.", comments),
         SqlFile(
@@ -177,15 +191,16 @@ def compile_all(
         SqlFile("80_domain_tags.sql", "Domain membership tags.", domain_tags),
     ]
     for f in sql_files:
-        _write(
-            out / "sql" / f.name, render_sql_file(f"{f.title}\n{_HEADER}", f.statements)
+        write(
+            Path("sql") / f.name, render_sql_file(f"{f.title}\n{_HEADER}", f.statements)
         )
     for v in views:
-        _write(out / "metric_views" / f"{v.name}.yaml", v.yaml_text)
-    _write(out / "genie" / "serialized_space.json", dump_json(space.space))
-    _write(out / "genie" / "space.json", dump_json(genie.space_request(serialized)))
-    _write(out / "knowledge" / "domains.json", dump_json(domain_list))
-    _write(out / "knowledge" / "pages.json", dump_json(page_list))
+        write(Path("metric_views") / f"{v.name}.yaml", v.yaml_text)
+    _write(out / "genie/serialized_space.json", dump_json(physical_space))
+    space_request = genie.space_request(serialized, title=names.genie_title)
+    _write(out / "genie/space.json", dump_json(space_request))
+    write(Path("knowledge/domains.json"), dump_json(domain_list))
+    write(Path("knowledge/pages.json"), dump_json(page_list))
 
     uc_dump = {
         "tables": [asdict(d) for d in docs],
@@ -211,7 +226,7 @@ def compile_all(
             for d in domain_list
         ],
     }
-    _write(out / "uc_metadata.json", dump_json(uc_dump))
+    write(Path("uc_metadata.json"), dump_json(uc_dump))
 
     tag_policies = pages.tag_policy_calls(domain_list)
     genie_calls = [
@@ -219,7 +234,7 @@ def compile_all(
             "genie",
             "POST",
             "/api/2.0/genie/spaces",
-            genie.space_request(serialized),
+            space_request,
             update_method="PATCH",
             update_path="/api/2.0/genie/spaces/{{GENIE_SPACE_ID}}",
         )
@@ -249,15 +264,28 @@ def compile_all(
             ],
         ),
     ]
-    plan = {
-        "catalog_prerequisite": "pharma_semantic",
+    steps = []
+    for phase, items in build:
+        for item in items:
+            step = _step(item, phase)
+            if item.section != "genie":
+                step = json.loads(names.physical(dump_json(step)))
+            steps.append(step)
+    plan: dict[str, Any] = {
+        "catalog_prerequisite": names.semantic_catalog,
         "metadata_sections": list(METADATA_SECTIONS),
-        "steps": [_step(item, phase) for phase, items in build for item in items],
+        "steps": steps,
     }
+    if names.compiled_settings() != DEFAULT_NAMES.compiled_settings():
+        plan["resource_names"] = names.compiled_settings()
+    if names.semantic_catalog != LAYER_CATALOG:
+        plan["metadata_scope"] = names.semantic_catalog
     _write(out / "deploy_plan.json", dump_json(plan))
 
     snapshot = layer_snapshot(
-        space.space, uc_dump, {v.name: v.yaml_text for v in views}
+        physical_space,
+        json.loads(names.physical(dump_json(uc_dump))),
+        {v.name: names.physical(v.yaml_text) for v in views},
     )
     _write(out / "snapshot.json", dump_json(snapshot))
 
@@ -303,6 +331,7 @@ def compile_all(
         ],
         "snapshot": snapshot["layer_snapshot"],
     }
+    report = json.loads(names.physical(dump_json(report)))
     _write(out / "compile_report.json", dump_json(report))
     _write(out / "compile_report.md", render_report(report))
     return report

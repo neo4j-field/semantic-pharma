@@ -20,6 +20,7 @@ from pharma_semantic.shared.manifest import (
     parse_manifest,
 )
 from pharma_semantic.shared.tool_contract import Platform
+from pharma_settings.resources import ResourceNames
 
 
 @dataclass(frozen=True)
@@ -82,7 +83,7 @@ def _column_spec(column: ColumnEntry, where: str) -> ColumnSpec:
     return ColumnSpec(name=column.name, type=sql_type, comment=column.comment)
 
 
-def _table_spec(entry: TableEntry, root: Path) -> TableSpec:
+def _table_spec(entry: TableEntry, root: Path, resources: ResourceNames) -> TableSpec:
     where = f"table {entry.fq_name}"
     if len(entry.namespace.split(".")) != 2:
         raise ManifestError(f"{where}: namespace must be <catalog>.<schema>")
@@ -91,7 +92,7 @@ def _table_spec(entry: TableEntry, root: Path) -> TableSpec:
         raise ManifestError(f"{where} has no columns")
     return TableSpec(
         platform=entry.platform,
-        namespace=entry.namespace,
+        namespace=resources.physical(entry.namespace),
         name=entry.name,
         rel_path=entry.path,
         path=root / entry.path,
@@ -102,7 +103,7 @@ def _table_spec(entry: TableEntry, root: Path) -> TableSpec:
     )
 
 
-def load_manifest(path: Path) -> Manifest:
+def load_manifest(path: Path, *, resources: ResourceNames | None = None) -> Manifest:
     """Load a manifest. Table paths resolve against the manifest's folder."""
     try:
         raw = json.loads(path.read_text())
@@ -110,7 +111,8 @@ def load_manifest(path: Path) -> Manifest:
         raise ManifestError(f"cannot read manifest {path}: {err}") from err
     parsed = parse_manifest(raw, require_hashes=False)
     root = path.parent.resolve()
-    tables = tuple(_table_spec(table, root) for table in parsed.tables)
+    targets = resources or ResourceNames.from_env()
+    tables = tuple(_table_spec(table, root, targets) for table in parsed.tables)
     names = [table.qualified_name.lower() for table in tables]
     if duplicates := sorted({name for name in names if names.count(name) > 1}):
         raise ManifestError(f"duplicate tables in manifest: {duplicates}")
