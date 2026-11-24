@@ -189,7 +189,12 @@ def _verify(
         )
     for check in report.failures():
         print(f"FAIL {check.target} {check.table} {check.name}: {check.detail}")
-    print(f"{len(report.checks)} checks, {len(report.failures())} failed")
+    for check in report.skipped():
+        print(f"SKIP {check.target} {check.table} {check.name}: {check.detail}")
+    print(
+        f"{len(report.checks)} checks, {len(report.failures())} failed, "
+        f"{len(report.skipped())} skipped (governed)"
+    )
     return report.to_dict()
 
 

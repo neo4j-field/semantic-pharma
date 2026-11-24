@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -57,6 +58,55 @@ def test_cli_verify_failure_exit_code(platforms, capsys) -> None:  # type: ignor
         in capsys.readouterr().out
     )
     assert (platforms.manifest_path.parent / "load-logs").is_dir()
+
+
+def test_cli_verify_reports_governed_skips(platforms, capsys) -> None:  # type: ignore[no-untyped-def]
+    clients = platforms.clients()
+    log_dir = platforms.root / "logs"
+    args = ["--manifest", str(platforms.manifest_path), "--log-dir", str(log_dir)]
+    verify = ["verify", *args, "--platform", "databricks"]
+    assert main(["databricks", *args], clients) == 0
+    platforms.set_governance(
+        row_filters=[("pharma_demo", "mart", "dc_fill_rate")],
+        column_masks=[("pharma_demo", "core", "product", "ndc11")],
+    )
+    platforms.run_sql(
+        platforms.dbx_db,
+        "DELETE FROM pharma_demo.mart.dc_fill_rate",
+        "UPDATE pharma_demo.core.product SET ndc11 = '***MASKED***'",
+    )
+    capsys.readouterr()
+
+    assert main(verify, clients) == 0
+    out = capsys.readouterr().out
+    assert (
+        "SKIP databricks pharma_demo.mart.dc_fill_rate row_count: "
+        "governed (row filter)\n"
+    ) in out
+    assert (
+        "SKIP databricks pharma_demo.mart.dc_fill_rate fingerprint: "
+        "governed (row filter)\n"
+    ) in out
+    assert (
+        "SKIP databricks pharma_demo.core.product fingerprint.ndc11: "
+        "governed (column mask)\n"
+    ) in out
+    assert re.search(r"^\d+ checks, 0 failed, 3 skipped \(governed\)$", out, re.M)
+    verify_log = next(log for log in _logs(log_dir) if log["command"] == "verify")
+    checks = verify_log["result"]["checks"]  # type: ignore[index]
+    assert sorted(c["skipped"] for c in checks if c["skipped"]) == [
+        "governed: column mask",
+        "governed: row filter",
+        "governed: row filter",
+    ]
+
+    platforms.run_sql(
+        platforms.dbx_db, "UPDATE pharma_demo.core.product SET list_price = 1"
+    )
+    assert main(verify, clients) == 1
+    out = capsys.readouterr().out
+    assert "FAIL databricks pharma_demo.core.product fingerprint: list_price" in out
+    assert re.search(r"^\d+ checks, 1 failed, 3 skipped \(governed\)$", out, re.M)
 
 
 def test_cli_missing_env_names_the_variables(platforms, capsys) -> None:  # type: ignore[no-untyped-def]
