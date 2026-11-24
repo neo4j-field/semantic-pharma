@@ -111,6 +111,31 @@ DATABRICKS_ENV_DEFAULTS = MappingProxyType(
 FABRIC_SERVER_ENV = "FABRIC_SQL_ENDPOINT"
 
 
+class FabricAuth(StrEnum):
+    """How the harness signs in to the Fabric SQL analytics endpoint.
+
+    service_principal signs in as each role's Entra app registration from
+    principals.yaml. azure_cli signs in as the operator's az login for every role.
+    """
+
+    AZURE_CLI = "azure_cli"
+    SERVICE_PRINCIPAL = "service_principal"
+
+
+def parse_fabric_auth(value: object) -> FabricAuth:
+    """The sign-in mode in harness.yaml's fabric.auth. A missing key means
+    service_principal."""
+    if value is None:
+        return FabricAuth.SERVICE_PRINCIPAL
+    try:
+        return FabricAuth(str(value))
+    except ValueError as exc:
+        allowed = ", ".join(mode.value for mode in FabricAuth)
+        raise ConfigError(
+            f"harness.yaml fabric.auth is {value!r}; use one of {allowed}"
+        ) from exc
+
+
 @dataclass(frozen=True)
 class HarnessConfig:
     """Settings shared by every arm."""
@@ -138,6 +163,10 @@ class HarnessConfig:
     @property
     def fabric_server_env(self) -> str:
         return str(self.fabric.get("server_env", FABRIC_SERVER_ENV))
+
+    @property
+    def fabric_auth(self) -> FabricAuth:
+        return parse_fabric_auth(self.fabric.get("auth"))
 
     def endpoint_env(self, service: Service) -> tuple[EnvRequirement, ...]:
         """The env names a service's endpoint is read from, without credentials.
@@ -198,7 +227,7 @@ def _retries(value: Any) -> int:
 
 def load_harness_config(path: Path) -> HarnessConfig:
     data = _load_yaml(path)
-    return HarnessConfig(
+    config = HarnessConfig(
         model=str(data.get("model", "claude-opus-5-5")),
         effort=str(data.get("effort", "high")),
         max_turns=int(data.get("max_turns", 25)),
@@ -213,6 +242,9 @@ def load_harness_config(path: Path) -> HarnessConfig:
         genie=GenieSettings(**data.get("genie", {})),
         infra_retries=_retries(data.get("infra_retries", 2)),
     )
+    # An unknown fabric.auth stops the load, not the first Fabric connection.
+    parse_fabric_auth(config.fabric.get("auth"))
+    return config
 
 
 @dataclass(frozen=True)
@@ -485,7 +517,9 @@ def needed_env(
     """The env names the needed services connect with, in a stable order: each
     service's endpoint, then its sign-in keys.
 
-    A needed role whose principal has no block for a service is a ConfigError.
+    A needed role whose principal has no block for a service is a ConfigError. In
+    azure_cli mode Fabric signs in as the operator's az login, so it needs only its
+    endpoint.
     """
     required: list[EnvRequirement] = []
     no_block: list[str] = []
@@ -495,6 +529,11 @@ def needed_env(
         required += harness.endpoint_env(service)
         if service is Service.NEO4J:
             required += [(key,) for key in NEO4J_KEYS]
+            continue
+        if (
+            service is Service.FABRIC_SQL
+            and harness.fabric_auth is FabricAuth.AZURE_CLI
+        ):
             continue
         for role in (r for r in Role if r in needs[service]):
             principal = principals[role]

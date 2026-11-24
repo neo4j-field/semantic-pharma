@@ -11,7 +11,9 @@
 #       system.query.history records in executed_by for a service principal. The
 #       auditor matches on that id and on name.
 # fabric: the .env key names of the role's Entra app registration for the Lakehouse
-#       SQL analytics endpoint.
+#       SQL analytics endpoint. The harness uses these blocks only when harness.yaml
+#       sets fabric.auth to service_principal. In azure_cli mode every role signs in
+#       to Fabric as the operator's az login.
 principals:
   FIELD_SALES:
     name: pharma-sp-field-sales

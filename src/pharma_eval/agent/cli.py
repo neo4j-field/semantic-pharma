@@ -10,8 +10,11 @@ pharma-eval run checks its frozen inputs before it connects to anything. The C1
 manifest hash must match the one the golden answers were built from, and arm D's
 --layer-snapshot must match semantic/databricks/snapshot.json. It requires only the
 endpoint settings and credentials of the services the selected arms and questions
-connect to (run_needs), and names every unset one in a single error. It exits 2 on a
-config error and 3 when any run ends with an infra error.
+connect to (run_needs), and names every unset one in a single error. With
+harness.yaml fabric.auth set to azure_cli, Fabric needs no per-role keys: the run
+warns that Fabric queries run as the operator's az login and checks that login for a
+token before it connects. It exits 2 on a config error and 3 when any run ends with
+an infra error.
 """
 
 from __future__ import annotations
@@ -37,6 +40,8 @@ from pharma_eval.agent.base_tools import BaseTools, TableCatalog
 from pharma_eval.agent.config import (
     ArmConfig,
     ConfigError,
+    FabricAuth,
+    HarnessConfig,
     Needs,
     Service,
     arm_services,
@@ -67,6 +72,7 @@ from pharma_eval.agent.sql_backends import (
     closing_backends,
     databricks_backend,
     fabric_backend,
+    probe_azure_cli_token,
 )
 from pharma_eval.questions import Question, load_questions
 from pharma_eval.records import Arm, Role, RunRecord, read_runs
@@ -219,6 +225,24 @@ def run_needs(
     return needs
 
 
+AZURE_CLI_WARNING = (
+    "warning: fabric.auth is azure_cli. Fabric queries run as the operator's az "
+    "login (workspace Admin), not per role. Only the read-only SQL guard blocks "
+    "writes on Fabric."
+)
+
+
+def check_fabric_sign_in(needs: Needs, harness: HarnessConfig) -> None:
+    """In azure_cli mode, when the run needs Fabric, warn on stderr and check that
+    the az login gives a Fabric token. Raises ConfigError when it does not."""
+    if Service.FABRIC_SQL not in needs:
+        return
+    if harness.fabric_auth is not FabricAuth.AZURE_CLI:
+        return
+    print(AZURE_CLI_WARNING, file=sys.stderr, flush=True)
+    probe_azure_cli_token()
+
+
 def _print_record(record: RunRecord) -> None:
     status = record.infra_error or "ok"
     print(
@@ -251,6 +275,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     # is built stay as a backstop.
     needs = run_needs(arms_cfg, arms, (q.role for q in selected))
     require_environment(needs, principals, harness)
+    check_fabric_sign_in(needs, harness)
     dbx_roles = needs.get(Service.DATABRICKS_SQL, frozenset()) | needs.get(
         Service.GENIE, frozenset()
     )
@@ -262,7 +287,9 @@ def cmd_run(args: argparse.Namespace) -> int:
         )
     if Service.FABRIC_SQL in needs:
         backends[Platform.FABRIC] = fabric_backend(
-            require_env(harness.fabric_server_env), harness.fabric["database"]
+            require_env(harness.fabric_server_env),
+            harness.fabric["database"],
+            harness.fabric_auth,
         )
     genie_handler = None
     if Service.GENIE in needs:
