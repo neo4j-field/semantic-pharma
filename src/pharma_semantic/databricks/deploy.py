@@ -8,24 +8,68 @@ A data reload overwrites table and column comments and tags. Deploy therefore
 runs the metadata phase on every run, after the build phase. ``--only metadata``
 re-applies just that phase after a reload.
 
-Only the dry run client exists. The live client is a stub until G3.
+``DryRunClient`` prints each step and makes no calls. ``LiveClient`` applies the
+steps through a ``databricks.sdk.WorkspaceClient``:
+
+- SQL steps run on the ``WAREHOUSE_ID`` warehouse through the Statement
+  Execution API. Deploy polls each statement until it ends.
+- The Genie space and the Domains go through the typed SDK APIs. Each one is
+  looked up first, then created or updated.
+- Pages have no SDK API. Deploy sends the plan's create call and, when the
+  server says the page already exists, sends the same body to the update path.
+
+Deploy stops at the first failed step and raises ``DeployError``.
 """
 
 from __future__ import annotations
 
+import contextlib
+import dataclasses
 import json
 import re
 import sys
+import time
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol, TextIO
+
+from databricks.sdk import WorkspaceClient
+from databricks.sdk.common.types.fieldmask import FieldMask
+from databricks.sdk.errors import Aborted, DatabricksError, NotFound, ResourceConflict
+from databricks.sdk.service.domains import Domain
+from databricks.sdk.service.sql import (
+    ExecuteStatementRequestOnWaitTimeout,
+    StatementResponse,
+    StatementState,
+)
 
 from pharma_semantic.databricks.common import CompileError
 from pharma_semantic.databricks.compile import METADATA_SECTIONS
 
 PHASES = ("build", "metadata", "knowledge")
 GOVERNANCE_CHOICES = ("direct", "abac")
+WAREHOUSE_VAR = "WAREHOUSE_ID"
+GENIE_SPACE_VAR = "GENIE_SPACE_ID"
+OPTIONAL_VARS = frozenset({GENIE_SPACE_VAR})
+"""Placeholders that may stay unfilled in a live run. Deploy finds the space."""
+
 _VAR = re.compile(r"\{\{([A-Z_]+)\}\}")
+_WAITING = frozenset({StatementState.PENDING, StatementState.RUNNING})
+_DOMAIN_FIELDS = frozenset(f.name for f in dataclasses.fields(Domain))
+_DOMAIN_REQUIRED = frozenset(
+    f.name
+    for f in dataclasses.fields(Domain)
+    if f.default is dataclasses.MISSING and f.default_factory is dataclasses.MISSING
+)
+_DOMAIN_SERVER_FIELDS = frozenset(
+    {"create_time", "update_time", "effective_draft", "name", "domain_id"}
+)
+"""Domain fields a request body must not carry. ``domain_id`` goes in the query."""
+
+
+class DeployError(Exception):
+    """A deploy step failed, or the deploy cannot start."""
 
 
 class DeployClient(Protocol):
@@ -79,11 +123,125 @@ class DryRunClient:
         print(f"# [{section}] {method} {path}{upsert}", file=self.out)
 
 
+def _sdk_message(action: str, exc: DatabricksError) -> str:
+    code = f" [{exc.error_code}]" if exc.error_code else ""
+    return f"{action} failed: {type(exc).__name__}{code}: {exc}"
+
+
+@contextlib.contextmanager
+def _sdk_errors(action: str) -> Iterator[None]:
+    """Turn an SDK error into a ``DeployError`` that names the call."""
+    try:
+        yield
+    except DatabricksError as exc:
+        raise DeployError(_sdk_message(action, exc)) from exc
+
+
+def _already_exists(exc: DatabricksError) -> bool:
+    """A 409 or an ALREADY_EXISTS code. ``Aborted`` is a conflict of another kind."""
+    return isinstance(exc, ResourceConflict) and not isinstance(exc, Aborted)
+
+
+def _same_path(a: str | None, b: str | None) -> bool:
+    def norm(path: str | None) -> str:
+        return (path or "").rstrip("/").removeprefix("/Workspace")
+
+    return norm(a) == norm(b)
+
+
+def require_warehouse(variables: dict[str, str]) -> str:
+    warehouse = variables.get(WAREHOUSE_VAR, "")
+    if not warehouse:
+        raise DeployError(f"live deploy needs --var {WAREHOUSE_VAR}=<warehouse id>")
+    return warehouse
+
+
+def domain_request(body: dict[str, Any]) -> tuple[str, Domain]:
+    """The domain id and the SDK ``Domain`` for a compiled domain body."""
+    fields = dict(body)
+    domain_id = fields.pop("domain_id", None)
+    if not domain_id:
+        raise DeployError("domain body has no domain_id")
+    unknown = sorted(set(fields) - _DOMAIN_FIELDS)
+    if unknown:
+        raise DeployError(
+            f"domain {domain_id}: fields not in the SDK Domain: {unknown}"
+        )
+    server = sorted(set(fields) & _DOMAIN_SERVER_FIELDS)
+    if server:
+        raise DeployError(f"domain {domain_id}: fields set by the server: {server}")
+    missing = sorted(_DOMAIN_REQUIRED - set(fields))
+    if missing:
+        raise DeployError(f"domain {domain_id}: missing required fields {missing}")
+    return domain_id, Domain(**fields)
+
+
+@dataclass
 class LiveClient:
-    """Placeholder for the workspace client. Deploying is out of scope before G3."""
+    """Applies the steps to a workspace. ``workspace`` is a ``WorkspaceClient``.
+
+    ``sleep`` and ``clock`` drive the statement polling, so tests can fake time.
+    After a Genie step, ``genie_space_id`` holds the space id and
+    ``genie_action`` says whether the space was created or updated.
+    """
+
+    workspace: WorkspaceClient
+    variables: dict[str, str]
+    sleep: Callable[[float], None] = time.sleep
+    clock: Callable[[], float] = time.monotonic
+    poll_initial: float = 1.0
+    poll_max: float = 10.0
+    statement_timeout: float = 1800.0
+    warehouse_id: str = field(init=False)
+    genie_space_id: str | None = field(default=None, init=False)
+    genie_action: str | None = field(default=None, init=False)
+
+    def __post_init__(self) -> None:
+        self.warehouse_id = require_warehouse(self.variables)
 
     def execute_sql(self, section: str, sql: str) -> None:
-        raise NotImplementedError("live deploy is not built; use --dry-run")
+        api = self.workspace.statement_execution
+        with _sdk_errors("statement"):
+            response = api.execute_statement(
+                statement=sql,
+                warehouse_id=self.warehouse_id,
+                wait_timeout="50s",
+                on_wait_timeout=ExecuteStatementRequestOnWaitTimeout.CONTINUE,
+            )
+            response = self._wait(response)
+        status = response.status
+        state = status.state if status else None
+        if state == StatementState.SUCCEEDED:
+            return
+        message = "no message"
+        sql_state = ""
+        if status is not None:
+            if status.error and status.error.message:
+                message = status.error.message
+            if status.sql_state:
+                sql_state = f" (SQLSTATE {status.sql_state})"
+        label = state.value if state else "no state"
+        raise DeployError(f"statement {label}: {message}{sql_state}")
+
+    def _wait(self, response: StatementResponse) -> StatementResponse:
+        """Poll until the statement leaves PENDING and RUNNING."""
+        api = self.workspace.statement_execution
+        deadline = self.clock() + self.statement_timeout
+        delay = self.poll_initial
+        while response.status and response.status.state in _WAITING:
+            statement_id = response.statement_id
+            if statement_id is None:
+                raise DeployError("statement is still running but has no id")
+            if self.clock() >= deadline:
+                api.cancel_execution(statement_id)
+                raise DeployError(
+                    f"statement {statement_id} did not finish in "
+                    f"{self.statement_timeout:.0f}s and was canceled"
+                )
+            self.sleep(delay)
+            delay = min(delay * 2, self.poll_max)
+            response = api.get_statement(statement_id)
+        return response
 
     def call_api(
         self,
@@ -94,7 +252,117 @@ class LiveClient:
         update_method: str | None,
         update_path: str | None,
     ) -> None:
-        raise NotImplementedError("live deploy is not built; use --dry-run")
+        match section:
+            case "domains":
+                self._upsert_domain(body)
+            case "genie":
+                self._upsert_genie(body)
+            case _:
+                self._rest(method, path, body, update_method, update_path)
+
+    def _upsert_domain(self, body: dict[str, Any]) -> None:
+        """Get the domain by id. Create it when it is missing, else update the
+        fields that differ. A domain that already matches is left alone."""
+        domain_id, domain = domain_request(body)
+        name = f"domains/{domain_id}"
+        api = self.workspace.domains
+        try:
+            existing = api.get_domain(name)
+        except NotFound:
+            with _sdk_errors(f"create domain {domain_id}"):
+                api.create_domain(domain, domain_id=domain_id)
+            return
+        except DatabricksError as exc:
+            raise DeployError(_sdk_message(f"get domain {domain_id}", exc)) from exc
+        changed = sorted(
+            key
+            for key in body
+            if key != "domain_id" and getattr(existing, key) != getattr(domain, key)
+        )
+        if changed:
+            with _sdk_errors(f"update domain {domain_id}"):
+                api.update_domain(name, domain, FieldMask(changed))
+
+    def _upsert_genie(self, body: dict[str, Any]) -> None:
+        """Update the space named by ``GENIE_SPACE_ID``, or the one space with the
+        same title and parent path. Create a space only when there is none."""
+        api = self.workspace.genie
+        title = body["title"]
+        with _sdk_errors("genie space"):
+            space_id = self.variables.get(GENIE_SPACE_VAR) or self._find_space(
+                title, body.get("parent_path")
+            )
+            if space_id:
+                api.update_space(
+                    space_id,
+                    title=title,
+                    description=body.get("description"),
+                    serialized_space=body["serialized_space"],
+                    warehouse_id=body["warehouse_id"],
+                )
+                self.genie_action = "updated"
+            else:
+                space = api.create_space(
+                    body["warehouse_id"],
+                    body["serialized_space"],
+                    title=title,
+                    description=body.get("description"),
+                    parent_path=body.get("parent_path"),
+                )
+                space_id = space.space_id
+                self.genie_action = "created"
+        self.genie_space_id = space_id
+
+    def _find_space(self, title: str, parent_path: str | None) -> str | None:
+        """The id of the one space with this title. A space whose parent path the
+        list shows must also match ``parent_path``."""
+        api = self.workspace.genie
+        matches: list[str] = []
+        token: str | None = None
+        while True:
+            page = api.list_spaces(page_token=token)
+            for space in page.spaces or []:
+                if space.title != title:
+                    continue
+                if space.parent_path and not _same_path(space.parent_path, parent_path):
+                    continue
+                matches.append(space.space_id)
+            token = page.next_page_token
+            if not token:
+                break
+        if len(matches) > 1:
+            raise DeployError(
+                f"{len(matches)} Genie spaces are titled {title!r}: "
+                f"{', '.join(matches)}. Pick one with --var {GENIE_SPACE_VAR}=<id>"
+            )
+        return matches[0] if matches else None
+
+    def _rest(
+        self,
+        method: str,
+        path: str,
+        body: dict[str, Any],
+        update_method: str | None,
+        update_path: str | None,
+    ) -> None:
+        """Send the create call. When the object already exists, send the same body
+        to the update path."""
+        api = self.workspace.api_client
+        try:
+            api.do(method, path, body=body)
+        except DatabricksError as exc:
+            if not (update_method and update_path and _already_exists(exc)):
+                raise DeployError(_sdk_message(f"{method} {path}", exc)) from exc
+            with _sdk_errors(f"{update_method} {update_path}"):
+                api.do(update_method, update_path, body=body)
+
+
+def workspace_client(profile: str | None) -> WorkspaceClient:
+    """Build the SDK client from a config profile, or from the environment."""
+    try:
+        return WorkspaceClient(profile=profile)
+    except ValueError as exc:
+        raise DeployError(f"cannot configure the Databricks client: {exc}") from exc
 
 
 def substitute(value: Any, variables: dict[str, str]) -> Any:
@@ -109,22 +377,76 @@ def substitute(value: Any, variables: dict[str, str]) -> Any:
     return value
 
 
+def unresolved(
+    steps: list[tuple[int, dict[str, Any]]], variables: dict[str, str]
+) -> list[str]:
+    """Placeholders the steps use that ``variables`` does not fill."""
+    names = {
+        name
+        for _, step in steps
+        for name in _VAR.findall(json.dumps(substitute(step, variables)))
+    }
+    return sorted(names - OPTIONAL_VARS)
+
+
+def check_live(
+    steps: list[tuple[int, dict[str, Any]]], variables: dict[str, str]
+) -> None:
+    """Fail before any call when a live run lacks a variable it needs."""
+    missing = set(unresolved(steps, variables))
+    if not variables.get(WAREHOUSE_VAR):
+        missing.add(WAREHOUSE_VAR)
+    if missing:
+        flags = " ".join(f"--var {name}=..." for name in sorted(missing))
+        raise DeployError(f"live deploy needs {flags}")
+
+
 def select_steps(
-    plan: dict[str, Any], governance: str = "direct", only: str | None = None
-) -> list[dict[str, Any]]:
-    """The plan steps to run, in order, for one governance variant and phase."""
+    plan: dict[str, Any],
+    governance: str = "direct",
+    only: str | None = None,
+    section: str | None = None,
+    step: int | None = None,
+) -> list[tuple[int, dict[str, Any]]]:
+    """The plan steps to run, in order, with their index in ``plan["steps"]``.
+
+    ``section`` keeps one section. ``step`` keeps the one step at that index.
+    The filters combine.
+    """
     if governance not in GOVERNANCE_CHOICES:
         raise CompileError(f"governance must be one of {GOVERNANCE_CHOICES}")
     if only is not None and only not in PHASES:
         raise CompileError(f"--only must be one of {PHASES}")
-    steps = []
-    for step in plan["steps"]:
-        if step.get("variant", governance) != governance:
+    all_steps = plan["steps"]
+    if section is not None:
+        sections = sorted({s["section"] for s in all_steps})
+        if section not in sections:
+            raise CompileError(f"--section must be one of {sections}")
+    if step is not None and not 0 <= step < len(all_steps):
+        raise CompileError(f"--step must be from 0 to {len(all_steps) - 1}")
+    out = []
+    for index, item in enumerate(all_steps):
+        if item.get("variant", governance) != governance:
             continue
-        if only is not None and step["phase"] != only:
+        if only is not None and item["phase"] != only:
             continue
-        steps.append(step)
-    return steps
+        if section is not None and item["section"] != section:
+            continue
+        if step is not None and index != step:
+            continue
+        out.append((index, item))
+    if not out:
+        raise CompileError("no plan steps match the filters")
+    return out
+
+
+def describe(step: dict[str, Any]) -> str:
+    """The first line of a SQL step, or the method and path of an API step."""
+    if step["kind"] == "sql":
+        lines = step["sql"].strip().splitlines()
+        first = lines[0] if lines else ""
+        return first if len(first) <= 120 else first[:117] + "..."
+    return f"{step['method']} {step['path']}"
 
 
 def run(
@@ -133,24 +455,37 @@ def run(
     *,
     governance: str = "direct",
     only: str | None = None,
+    section: str | None = None,
+    step: int | None = None,
     variables: dict[str, str] | None = None,
+    log: TextIO | None = None,
 ) -> int:
-    """Run the selected steps through ``client`` and return how many ran."""
-    steps = select_steps(plan, governance, only)
+    """Run the selected steps through ``client`` and return how many ran.
+
+    The run stops at the first failed step. Its ``DeployError`` names the step
+    index, the section and the SQL first line or the API call.
+    """
+    steps = select_steps(plan, governance, only, section, step)
     variables = variables or {}
-    for step in steps:
-        step = substitute(step, variables)
-        if step["kind"] == "sql":
-            client.execute_sql(step["section"], step["sql"])
-        else:
-            client.call_api(
-                step["section"],
-                step["method"],
-                step["path"],
-                step["body"],
-                step.get("update_method"),
-                step.get("update_path"),
-            )
+    for index, raw in steps:
+        item = substitute(raw, variables)
+        where = f"step {index} [{item['section']}] {describe(item)}"
+        if log is not None:
+            print(where, file=log, flush=True)
+        try:
+            if item["kind"] == "sql":
+                client.execute_sql(item["section"], item["sql"])
+            else:
+                client.call_api(
+                    item["section"],
+                    item["method"],
+                    item["path"],
+                    item["body"],
+                    item.get("update_method"),
+                    item.get("update_path"),
+                )
+        except DeployError as exc:
+            raise DeployError(f"{where}: {exc}") from exc
     return len(steps)
 
 
@@ -173,14 +508,23 @@ def parse_vars(items: list[str]) -> dict[str, str]:
 
 
 __all__ = [
+    "GENIE_SPACE_VAR",
     "GOVERNANCE_CHOICES",
     "PHASES",
+    "WAREHOUSE_VAR",
     "DeployClient",
+    "DeployError",
     "DryRunClient",
     "LiveClient",
+    "check_live",
+    "describe",
+    "domain_request",
     "load_plan",
     "parse_vars",
+    "require_warehouse",
     "run",
     "select_steps",
     "substitute",
+    "unresolved",
+    "workspace_client",
 ]

@@ -25,7 +25,7 @@ def _sql(client: deploy.DryRunClient) -> list[str]:
 
 
 def test_metadata_runs_after_build_on_every_deploy(plan: dict[str, Any]) -> None:
-    phases = [s["phase"] for s in deploy.select_steps(plan)]
+    phases = [s["phase"] for _, s in deploy.select_steps(plan)]
     assert phases.index("metadata") > max(
         i for i, p in enumerate(phases) if p == "build"
     )
@@ -137,11 +137,6 @@ def test_bad_options_are_rejected(plan: dict[str, Any]) -> None:
         deploy.parse_vars(["NOVALUE"])
 
 
-def test_live_client_is_not_built() -> None:
-    with pytest.raises(NotImplementedError):
-        deploy.LiveClient().execute_sql("x", "SELECT 1")
-
-
 def test_cli_dry_run(compiled: Path, capsys: pytest.CaptureFixture[str]) -> None:
     plan_path = str(compiled / "deploy_plan.json")
     code = main(["deploy", "--dry-run", "--plan", plan_path, "--only", "metadata"])
@@ -149,10 +144,6 @@ def test_cli_dry_run(compiled: Path, capsys: pytest.CaptureFixture[str]) -> None
     out = capsys.readouterr().out
     assert "DROP CONSTRAINT IF EXISTS" in out
     assert "/api/" not in out
-
-
-def test_cli_live_deploy_fails_cleanly(compiled: Path) -> None:
-    assert main(["deploy", "--plan", str(compiled / "deploy_plan.json")]) == 1
 
 
 def test_cli_snapshot_matches_compile(

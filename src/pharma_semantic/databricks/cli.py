@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
+from typing import Any
 
 from pharma_semantic.databricks import deploy
 from pharma_semantic.databricks.common import CompileError
@@ -55,6 +57,21 @@ def _parser() -> argparse.ArgumentParser:
         metavar="KEY=VALUE",
         help="Fill a {{KEY}} placeholder, for example WAREHOUSE_ID=abc.",
     )
+    d.add_argument(
+        "--section",
+        help="Run one plan section, for example 'pages' or 'domains'.",
+    )
+    d.add_argument(
+        "--step",
+        type=int,
+        help="Run the one step at this index of the plan's steps list.",
+    )
+    d.add_argument(
+        "--profile",
+        default=os.environ.get("DATABRICKS_CONFIG_PROFILE"),
+        help="Databricks config profile for a live deploy. Defaults to "
+        "DATABRICKS_CONFIG_PROFILE.",
+    )
 
     s = sub.add_parser("snapshot", help="Print the C4 layer snapshot hash.")
     s.add_argument("--dir", type=Path, default=DEFAULT_OUT)
@@ -64,6 +81,42 @@ def _parser() -> argparse.ArgumentParser:
         help="Hash this exported serialized_space instead of the compiled one.",
     )
     return parser
+
+
+def _selection(args: argparse.Namespace) -> dict[str, Any]:
+    return {
+        "governance": args.governance,
+        "only": args.only,
+        "section": args.section,
+        "step": args.step,
+    }
+
+
+def _live_deploy(
+    args: argparse.Namespace, plan: dict[str, Any], variables: dict[str, str]
+) -> int:
+    """Check the variables, then run the steps against the workspace."""
+    selection = _selection(args)
+    steps = deploy.select_steps(plan, **selection)
+    deploy.check_live(steps, variables)
+    workspace = deploy.workspace_client(args.profile)
+    client = deploy.LiveClient(workspace, variables)
+    filters = "".join(
+        f" {key}={selection[key]}"
+        for key in ("section", "step")
+        if selection[key] is not None
+    )
+    print(
+        f"deploy host={workspace.config.host} warehouse={client.warehouse_id} "
+        f"governance={args.governance} phase={args.only or 'all'}{filters} "
+        f"steps={len(steps)}",
+        flush=True,
+    )
+    count = deploy.run(plan, client, variables=variables, log=sys.stderr, **selection)
+    if client.genie_space_id:
+        print(f"Genie space {client.genie_action}: {client.genie_space_id}")
+        print(f"Store it: --var {deploy.GENIE_SPACE_VAR}={client.genie_space_id}")
+    return count
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -77,22 +130,22 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"layer snapshot {report['snapshot']}")
             case "deploy":
                 plan = deploy.load_plan(args.plan)
-                client: deploy.DeployClient = (
-                    deploy.DryRunClient() if args.dry_run else deploy.LiveClient()
-                )
-                count = deploy.run(
-                    plan,
-                    client,
-                    governance=args.governance,
-                    only=args.only,
-                    variables=deploy.parse_vars(args.var),
-                )
+                variables = deploy.parse_vars(args.var)
+                if args.dry_run:
+                    count = deploy.run(
+                        plan,
+                        deploy.DryRunClient(),
+                        variables=variables,
+                        **_selection(args),
+                    )
+                else:
+                    count = _live_deploy(args, plan, variables)
                 print(f"# {count} steps", file=sys.stderr)
             case "snapshot":
                 print(
                     json.dumps(snapshot_dir(args.dir, args.serialized_space), indent=2)
                 )
-    except (CompileError, OSError, NotImplementedError) as exc:
+    except (CompileError, deploy.DeployError, OSError) as exc:
         print(f"pharma-dbx: {exc}", file=sys.stderr)
         return 1
     return 0
