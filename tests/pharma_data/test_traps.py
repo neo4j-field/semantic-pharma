@@ -230,3 +230,33 @@ def test_q4_day_90_boundary(q: Query) -> None:
     on_day_90 = [me for me, last in last_call if last == dt.date(2026, 7, 2)]
     assert len(no_call) == 25
     assert len(on_day_90) == 5
+
+
+def test_q4_13_week_dry_eye_window_drops_three(q: Query) -> None:
+    def uncalled(since: str) -> set[str]:
+        rows = q(
+            "SELECT prscrbr_me FROM pharma_demo.core.prescriber WHERE decile >= 8 "
+            "AND prscrbr_me IN (SELECT prscrbr_me FROM pharma_demo.raw_3p.rxt_wkly "
+            "JOIN pharma_demo.biz.mkt_def_driver USING (prod_ndc11) "
+            f"WHERE mkt_def = 'DRY_EYE' AND wk_end_dt >= DATE '{since}') "
+            "AND prscrbr_me NOT IN (SELECT prscrbr_me FROM pharma_demo.core.call_act "
+            "WHERE call_dt >= DATE '2026-07-03')"
+        )
+        return {r[0] for r in rows}
+
+    full = uncalled("2025-01-01")
+    recent = uncalled("2026-07-03")
+    assert len(full) == 25
+    assert len(recent) == 22
+    stale = sorted(full - recent)
+    last_trx = q(
+        "SELECT prscrbr_me, max(wk_end_dt) FROM pharma_demo.raw_3p.rxt_wkly "
+        f"WHERE prscrbr_me IN {tuple(stale)} GROUP BY 1"
+    )
+    assert len(last_trx) == 3
+    assert all(last < dt.date(2026, 7, 3) for _, last in last_trx)
+    recent_claims = q(
+        "SELECT count(*) FROM pharma_demo.raw_3p.pathpt_lvl "
+        f"WHERE prscrbr_me IN {tuple(stale)} AND clm_dt >= {WINDOW}"
+    )
+    assert recent_claims == [(0,)]

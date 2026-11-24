@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from pharma_data.demand import Scripts
+from pharma_data.demand import WINDOW_WEEK, Scripts
 from pharma_data.master import (
     CHANNEL_CODES,
     CYCGEN,
@@ -202,8 +202,17 @@ def claims_backup(claims: dict[str, np.ndarray]) -> Columns:
 
 
 def build_pathpt(
-    rng: np.random.Generator, scripts: Scripts, pres: Prescribers, plans: Plans
+    rng: np.random.Generator,
+    scripts: Scripts,
+    pres: Prescribers,
+    plans: Plans,
+    stale: list[int],
 ) -> Columns:
+    """Patient-level rows. Stale prescribers lose their last 13 weeks.
+
+    The rows are dropped after every draw, so the stream matches a run without
+    stale prescribers.
+    """
     weeks = np.array(week_ends(), dtype="datetime64[D]")
     keep = np.nonzero(rng.random(len(scripts.week)) < 0.47)[0]
     date = weeks[scripts.week[keep]] - rng.integers(0, 7, len(keep))
@@ -213,6 +222,9 @@ def build_pathpt(
     company = np.array([p.co_flg == "Y" for p in PRODUCTS])
     ab_p = np.where(company[ndc], 0.07, 0.05)
     abandon = np.where(rng.random(len(keep)) < ab_p, "Y", "N").astype(object)
+    live = ~(np.isin(p_idx, stale) & (scripts.week[keep] >= WINDOW_WEEK))
+    keep, date, p_idx, ndc = keep[live], date[live], p_idx[live], ndc[live]
+    pat, abandon = pat[live], abandon[live]
     order = np.lexsort((pat, date))
     return {
         "pat_key": np.array([f"PT{x:06d}" for x in pat], dtype=object)[order],

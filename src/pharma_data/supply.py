@@ -7,8 +7,10 @@ Planted anchors:
   NDCs are not in CORE.PRODUCT.
 - An expired edge links CMP-310 into the Oculon bulk SEMI-071. A walk that
   ignores EFF_TO wrongly adds FG-2001 and FG-2002.
-- S-104 supplies RM-221 and RM-222. RM-221 has only S-131 as an alternate, and
-  S-131 is not qualified. RM-222 has S-130 as a qualified alternate.
+- S-104 supplies RM-221 and RM-222. Both feed FG-1001, FG-1002 and FG-1003:
+  RM-221 through CMP-310, RM-222 through SEMI-031. Neither feeds Oculon.
+- RM-221 has only S-131 as an alternate, and S-131 is not qualified. RM-222 has
+  S-130 as a qualified alternate.
 - CMP-310 is single-sourced from S-201. CMP-505 feeds FG-2001 and is single-sourced.
 - The next open S-104 PO is RM-221, promised 2026-10-07, quantity 4200.
 - DC-EAST holds less than safety stock of FG-1001 and FG-1002 on the last three
@@ -124,7 +126,7 @@ CORE_EDGES: tuple[tuple[str, str, str], ...] = (
     ("SEMI-031", "RM-230", "0.004"),
     ("CMP-310", "RM-221", "0.35"),
     ("CMP-310", "RM-231", "0.65"),
-    ("SEMI-071", "RM-222", "0.0002"),
+    ("SEMI-031", "RM-222", "0.0002"),
     ("SEMI-071", "RM-240", "0.00005"),
     ("SEMI-071", "RM-241", "0.01"),
     ("SEMI-071", "RM-250", "0.002"),

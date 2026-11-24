@@ -85,15 +85,18 @@ def build(seed: int) -> Generated:
 
     scripts = simulate_scripts(rng, pres, plans)
     weekly = aggregate(rng, scripts, len(pres.me))
+    roster = tables["core.rep_roster"]
+    field_t, field_plant, weekly = field_tables(rng, pres, weekly, roster)
+    tables |= field_t
     rxt = rxt_table(weekly, pres, plans)
     tables["raw_3p.rxt_wkly"] = rxt
-    field_t, field_plant = field_tables(rng, pres, weekly, tables["core.rep_roster"])
-    tables |= field_t
 
     claims = build_claims(rng, scripts, plans)
     tables["raw_3p.clmlns_adj"] = dict(claims)
     tables["raw_3p.clmlns_adj_bkp_2025"] = claims_backup(claims)
-    tables["raw_3p.pathpt_lvl"] = build_pathpt(rng, scripts, pres, plans)
+    tables["raw_3p.pathpt_lvl"] = build_pathpt(
+        rng, scripts, pres, plans, field_plant.stale_idx
+    )
 
     supply_t, supply_plant = build_supply(rng, regional_demand(weekly, pres, geo))
     tables |= supply_t

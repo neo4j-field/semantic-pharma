@@ -358,11 +358,13 @@ def q3(ctx: Context) -> Answer:
     }
 
 
-def _q4_sql(op: str) -> str:
+def _q4_sql(op: str, since: dt.date | None = None) -> str:
+    recent = "" if since is None else f" AND r.wk_end_dt >= {_d(since)}"
     return (
         "WITH de AS (SELECT DISTINCT r.prscrbr_me FROM pharma_demo.raw_3p.rxt_wkly r "
         "JOIN pharma_demo.biz.mkt_def_driver m ON m.prod_ndc11 = r.prod_ndc11 "
-        "AND m.mkt_def = 'DRY_EYE' AND r.wk_end_dt BETWEEN m.eff_from AND m.eff_to), "
+        "AND m.mkt_def = 'DRY_EYE' AND r.wk_end_dt BETWEEN m.eff_from AND m.eff_to"
+        f"{recent}), "
         "called AS (SELECT DISTINCT prscrbr_me FROM pharma_demo.core.call_act "
         f"WHERE call_dt {op} {_d(AS_OF)} - INTERVAL 90 DAY) "
         "SELECT p.prscrbr_me, p.prscrbr_nm, p.decile, p.terr_id "
@@ -375,6 +377,7 @@ def _q4_sql(op: str) -> str:
 def q4(ctx: Context) -> Answer:
     rows = ctx.session.run(DB, _q4_sql(">"))
     day90 = ctx.session.run(DB, _q4_sql(">="))
+    recent = ctx.session.run(DB, _q4_sql(">", WINDOW_START))
     return {
         "count": len(rows),
         "prescribers": [r[0] for r in rows],
@@ -385,6 +388,8 @@ def q4(ctx: Context) -> Answer:
         "count_if_day90_counts": len(day90),
         "prescribers_if_day90_counts": [r[0] for r in day90],
         "called_on_day90": sorted({r[0] for r in rows} - {r[0] for r in day90}),
+        "count_if_13w_window": len(recent),
+        "dropped_by_13w_window": sorted({r[0] for r in rows} - {r[0] for r in recent}),
         "definition": "DECILE >= 8, any DRY_EYE TRx in the data, no call from any "
         f"team in the last 90 days (no call after {CALL_CUTOFF.isoformat()})",
     }

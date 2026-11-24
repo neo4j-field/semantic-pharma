@@ -109,7 +109,8 @@ def _q3(a: Answer) -> str:
 
 def _q4(a: Answer) -> str:
     return (
-        f"{a['count']} prescribers, or {a['count_if_day90_counts']} when day 90 counts"
+        f"{a['count']} prescribers, or {a['count_if_day90_counts']} when day 90 "
+        f"counts; a 13-week dry-eye window wrongly gives {a['count_if_13w_window']}"
     )
 
 
