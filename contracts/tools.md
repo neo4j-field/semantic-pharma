@@ -246,6 +246,8 @@ Input:
 
 Result: the UC metadata for a table, view, metric view or function. This includes the richer comments, tags and metric definitions that the Databricks layer writes.
 
+A table in the read-only foreign catalog cannot hold UC comments. For such a table, and for any table or column with no UC comment, the comments come from the layer's table docs, which hold the same text. The result has the same shape as for a commented managed table. A function reads the docs with its owner's rights, so the role needs no read grant on them.
+
 ### Mirrored UC functions
 
 Arm D gets one tool per UC SQL function that mirrors an arm N tool: `uc_trace_supply_exposure`, `uc_get_lead_times`, `uc_get_reference` and `uc_check_policy`. Each mirrored tool takes the same input shape as its arm N counterpart. Its output is the function's result rows. `eval/config/arms.yaml` wires them.

@@ -285,8 +285,17 @@
         "column_configs": [
           {
             "column_name": "mkt_def",
+            "description": [
+              "Concept: TherapeuticMarket. Used by ratified metrics: trx_share_by_market."
+            ],
             "enable_entity_matching": true,
             "enable_format_assistance": true
+          },
+          {
+            "column_name": "prod_ndc11",
+            "description": [
+              "Concept: TherapeuticMarket."
+            ]
           }
         ],
         "description": [
@@ -297,9 +306,42 @@
       {
         "column_configs": [
           {
+            "column_name": "account_id",
+            "description": [
+              "Account identifier. Concept: Account."
+            ]
+          },
+          {
+            "column_name": "account_nm",
+            "description": [
+              "Account name."
+            ]
+          },
+          {
             "column_name": "acct_typ",
+            "description": [
+              "IDN, HOSP or CLINIC. Concept: Account."
+            ],
             "enable_entity_matching": true,
             "enable_format_assistance": true
+          },
+          {
+            "column_name": "parent_account_id",
+            "description": [
+              "Parent account in the hierarchy (null for top level). Concept: Account."
+            ]
+          },
+          {
+            "column_name": "state",
+            "description": [
+              "State."
+            ]
+          },
+          {
+            "column_name": "zip3",
+            "description": [
+              "3-digit ZIP prefix."
+            ]
           }
         ],
         "description": [
@@ -310,9 +352,36 @@
       {
         "column_configs": [
           {
+            "column_name": "call_dt",
+            "description": [
+              "Call date. Concept: Call."
+            ]
+          },
+          {
+            "column_name": "call_id",
+            "description": [
+              "Call identifier. Concept: Call. Used by ratified metrics: call_plan_adherence."
+            ]
+          },
+          {
             "column_name": "call_typ",
+            "description": [
+              "DETAIL, VIRTUAL, LUNCH or SAMPLE_DROP."
+            ],
             "enable_entity_matching": true,
             "enable_format_assistance": true
+          },
+          {
+            "column_name": "prscrbr_me",
+            "description": [
+              "Prescriber called on. Concept: Call."
+            ]
+          },
+          {
+            "column_name": "rep_id",
+            "description": [
+              "Rep who made the call. Concept: Call."
+            ]
           }
         ],
         "description": [
@@ -324,11 +393,35 @@
         "column_configs": [
           {
             "column_name": "fqtr",
+            "description": [
+              "Fiscal quarter, e.g. 2026Q3."
+            ],
             "enable_entity_matching": true,
             "enable_format_assistance": true
           },
           {
+            "column_name": "plan_calls",
+            "description": [
+              "Planned calls in the quarter. Concept: CallPlan. Used by ratified metrics: call_plan_adherence."
+            ]
+          },
+          {
+            "column_name": "prscrbr_me",
+            "description": [
+              "Target prescriber."
+            ]
+          },
+          {
+            "column_name": "rep_id",
+            "description": [
+              "Rep."
+            ]
+          },
+          {
             "column_name": "target_typ",
+            "description": [
+              "DEPTH or BREADTH. Concept: CallPlan."
+            ],
             "enable_entity_matching": true,
             "enable_format_assistance": true
           }
@@ -347,8 +440,17 @@
           },
           {
             "column_name": "fqtr",
+            "description": [
+              "Concept: IncentiveGoal."
+            ],
             "enable_entity_matching": true,
             "enable_format_assistance": true
+          },
+          {
+            "column_name": "trx_goal",
+            "description": [
+              "Concept: IncentiveGoal. Used by ratified metrics: ic_attainment."
+            ]
           }
         ],
         "description": [
@@ -362,6 +464,36 @@
             "column_name": "chnl_cd",
             "enable_entity_matching": true,
             "enable_format_assistance": true
+          },
+          {
+            "column_name": "payer_id",
+            "description": [
+              "Concept: Payer."
+            ]
+          },
+          {
+            "column_name": "payer_nm",
+            "description": [
+              "Concept: Payer."
+            ]
+          },
+          {
+            "column_name": "pbm_nm",
+            "description": [
+              "Concept: Payer."
+            ]
+          },
+          {
+            "column_name": "plan_id",
+            "description": [
+              "Concept: Plan."
+            ]
+          },
+          {
+            "column_name": "plan_nm",
+            "description": [
+              "Concept: Plan."
+            ]
           }
         ],
         "description": [
@@ -372,9 +504,36 @@
       {
         "column_configs": [
           {
+            "column_name": "decile",
+            "description": [
+              "Concept: Prescriber."
+            ]
+          },
+          {
+            "column_name": "npi",
+            "description": [
+              "Concept: Prescriber."
+            ]
+          },
+          {
+            "column_name": "prscrbr_me",
+            "description": [
+              "Concept: Prescriber."
+            ]
+          },
+          {
             "column_name": "spclty",
+            "description": [
+              "Concept: Prescriber."
+            ],
             "enable_entity_matching": true,
             "enable_format_assistance": true
+          },
+          {
+            "column_name": "terr_id",
+            "description": [
+              "Used by ratified metrics: ic_attainment."
+            ]
           }
         ],
         "description": [
@@ -386,13 +545,37 @@
         "column_configs": [
           {
             "column_name": "brand_nm",
+            "description": [
+              "Concept: MedicinalProduct. Used by ratified metrics: trx_share_by_market."
+            ],
             "enable_entity_matching": true,
             "enable_format_assistance": true
           },
           {
             "column_name": "co_flg",
+            "description": [
+              "Concept: MedicinalProduct."
+            ],
             "enable_entity_matching": true,
             "enable_format_assistance": true
+          },
+          {
+            "column_name": "molecule",
+            "description": [
+              "Concept: MedicinalProduct."
+            ]
+          },
+          {
+            "column_name": "pack_desc",
+            "description": [
+              "Concept: PackagedProduct."
+            ]
+          },
+          {
+            "column_name": "prod_ndc11",
+            "description": [
+              "Concept: PackagedProduct."
+            ]
           }
         ],
         "description": [
@@ -403,7 +586,16 @@
       {
         "column_configs": [
           {
+            "column_name": "rep_id",
+            "description": [
+              "Concept: SalesRep."
+            ]
+          },
+          {
             "column_name": "team",
+            "description": [
+              "Concept: SalesRep."
+            ],
             "enable_entity_matching": true,
             "enable_format_assistance": true
           }
@@ -414,7 +606,26 @@
         "identifier": "pharma_demo.core.rep_roster"
       },
       {
-        "column_configs": [],
+        "column_configs": [
+          {
+            "column_name": "district_id",
+            "description": [
+              "District, e.g. D-03. Concept: District."
+            ]
+          },
+          {
+            "column_name": "terr_id",
+            "description": [
+              "Territory identifier. Concept: Territory."
+            ]
+          },
+          {
+            "column_name": "terr_nm",
+            "description": [
+              "Territory name."
+            ]
+          }
+        ],
         "description": [
           "Sales territories and the district each belongs to. Data product: Field Force, owned by Field Operations, status ratified. Business concepts: District, Territory."
         ],
@@ -447,13 +658,31 @@
         "column_configs": [
           {
             "column_name": "abndn_flg",
+            "description": [
+              "Concept: ClaimRejection. Used by ratified metrics: abandonment_after_rejection."
+            ],
             "enable_entity_matching": true,
             "enable_format_assistance": true
           },
           {
             "column_name": "adj_stat",
+            "description": [
+              "Concept: Claim. Used by ratified metrics: abandonment_after_rejection, paid_rate, rejection_rate, rejection_rate_by_group."
+            ],
             "enable_entity_matching": true,
             "enable_format_assistance": true
+          },
+          {
+            "column_name": "clm_dt",
+            "description": [
+              "Concept: Claim."
+            ]
+          },
+          {
+            "column_name": "clm_id",
+            "description": [
+              "Concept: Claim."
+            ]
           },
           {
             "column_name": "pat_typ",
@@ -462,6 +691,9 @@
           },
           {
             "column_name": "rej_rsn_cd",
+            "description": [
+              "Concept: ClaimRejection. Used by ratified metrics: rejection_rate_by_group."
+            ],
             "enable_entity_matching": true,
             "enable_format_assistance": true
           },
@@ -469,6 +701,12 @@
             "column_name": "sec_pyr_flg",
             "enable_entity_matching": true,
             "enable_format_assistance": true
+          },
+          {
+            "column_name": "subst_ndc11",
+            "description": [
+              "Concept: ClaimRejection."
+            ]
           }
         ],
         "description": [
@@ -480,16 +718,25 @@
         "column_configs": [
           {
             "column_name": "cvg_tier",
+            "description": [
+              "Concept: Formulary."
+            ],
             "enable_entity_matching": true,
             "enable_format_assistance": true
           },
           {
             "column_name": "pa_req_flg",
+            "description": [
+              "Concept: Formulary."
+            ],
             "enable_entity_matching": true,
             "enable_format_assistance": true
           },
           {
             "column_name": "step_req_flg",
+            "description": [
+              "Concept: Formulary."
+            ],
             "enable_entity_matching": true,
             "enable_format_assistance": true
           }
@@ -505,6 +752,24 @@
             "column_name": "chnl_cd",
             "enable_entity_matching": true,
             "enable_format_assistance": true
+          },
+          {
+            "column_name": "nrx_qty",
+            "description": [
+              "Concept: Prescription."
+            ]
+          },
+          {
+            "column_name": "trx_qty",
+            "description": [
+              "Concept: Prescription. Used by ratified metrics: ic_attainment, trx_share_by_market."
+            ]
+          },
+          {
+            "column_name": "wk_end_dt",
+            "description": [
+              "Concept: Prescription."
+            ]
           }
         ],
         "description": [
@@ -516,8 +781,17 @@
         "column_configs": [
           {
             "column_name": "chnl_cd",
+            "description": [
+              "Concept: Channel."
+            ],
             "enable_entity_matching": true,
             "enable_format_assistance": true
+          },
+          {
+            "column_name": "chnl_nm",
+            "description": [
+              "Concept: Channel."
+            ]
           }
         ],
         "description": [
@@ -542,11 +816,17 @@
         "column_configs": [
           {
             "column_name": "rej_grp",
+            "description": [
+              "Concept: ClaimRejection. Used by ratified metrics: rejection_rate_by_group."
+            ],
             "enable_entity_matching": true,
             "enable_format_assistance": true
           },
           {
             "column_name": "rej_rsn_cd",
+            "description": [
+              "Concept: ClaimRejection."
+            ],
             "enable_entity_matching": true,
             "enable_format_assistance": true
           }
@@ -564,7 +844,20 @@
         "identifier": "pharma_semantic.ref.dc_service_regions"
       },
       {
-        "column_configs": [],
+        "column_configs": [
+          {
+            "column_name": "child_material_id",
+            "description": [
+              "Concept: BillOfMaterials."
+            ]
+          },
+          {
+            "column_name": "parent_material_id",
+            "description": [
+              "Concept: BillOfMaterials."
+            ]
+          }
+        ],
         "description": [
           "Data product: Supply Network, owned by Supply Planning, status ratified. Business concepts: BillOfMaterials."
         ],
@@ -573,7 +866,22 @@
       {
         "column_configs": [
           {
+            "column_name": "dc_id",
+            "description": [
+              "DC identifier, e.g. DC-EAST. Concept: DistributionCenter."
+            ]
+          },
+          {
+            "column_name": "dc_nm",
+            "description": [
+              "DC name."
+            ]
+          },
+          {
             "column_name": "region",
+            "description": [
+              "EAST, CENTRAL or WEST."
+            ],
             "enable_entity_matching": true,
             "enable_format_assistance": true
           }
@@ -584,7 +892,38 @@
         "identifier": "supply_demo.dbo.dc"
       },
       {
-        "column_configs": [],
+        "column_configs": [
+          {
+            "column_name": "dc_id",
+            "description": [
+              "Distribution center."
+            ]
+          },
+          {
+            "column_name": "material_id",
+            "description": [
+              "Finished-good material."
+            ]
+          },
+          {
+            "column_name": "on_hand_units",
+            "description": [
+              "Units on hand. Concept: InventorySnapshot. Used by ratified metrics: days_of_supply."
+            ]
+          },
+          {
+            "column_name": "safety_stock_units",
+            "description": [
+              "Safety-stock level. Concept: InventorySnapshot."
+            ]
+          },
+          {
+            "column_name": "snapshot_dt",
+            "description": [
+              "Snapshot date. Concept: InventorySnapshot."
+            ]
+          }
+        ],
         "description": [
           "Weekly DC inventory snapshots of finished goods with safety stock. Data product: Supply Execution, owned by Supply Planning, status ratified. Business concepts: InventorySnapshot."
         ],
@@ -593,7 +932,16 @@
       {
         "column_configs": [
           {
+            "column_name": "material_id",
+            "description": [
+              "Concept: Material."
+            ]
+          },
+          {
             "column_name": "material_typ",
+            "description": [
+              "Concept: Material."
+            ],
             "enable_entity_matching": true,
             "enable_format_assistance": true
           }
@@ -604,14 +952,28 @@
         "identifier": "supply_demo.dbo.material"
       },
       {
-        "column_configs": [],
+        "column_configs": [
+          {
+            "column_name": "ndc",
+            "description": [
+              "Concept: PackagedProduct."
+            ]
+          }
+        ],
         "description": [
           "Data product: Supply Network, owned by Supply Planning, status ratified. Data product: Reference, owned by Market Access, status ratified. Business concepts: PackagedProduct."
         ],
         "identifier": "supply_demo.dbo.material_ndc_xref"
       },
       {
-        "column_configs": [],
+        "column_configs": [
+          {
+            "column_name": "plant_id",
+            "description": [
+              "Concept: Plant."
+            ]
+          }
+        ],
         "description": [
           "Data product: Supply Network, owned by Supply Planning, status ratified. Business concepts: Plant."
         ],
@@ -627,7 +989,28 @@
       {
         "column_configs": [
           {
+            "column_name": "actual_ship_dt",
+            "description": [
+              "Concept: PurchaseOrder. Used by ratified metrics: late_ship_rate."
+            ]
+          },
+          {
+            "column_name": "po_id",
+            "description": [
+              "Concept: PurchaseOrder."
+            ]
+          },
+          {
+            "column_name": "promised_ship_dt",
+            "description": [
+              "Concept: PurchaseOrder. Used by ratified metrics: late_ship_rate."
+            ]
+          },
+          {
             "column_name": "status",
+            "description": [
+              "Concept: PurchaseOrder. Used by ratified metrics: late_ship_rate."
+            ],
             "enable_entity_matching": true,
             "enable_format_assistance": true
           }
@@ -640,7 +1023,16 @@
       {
         "column_configs": [
           {
+            "column_name": "supplier_id",
+            "description": [
+              "Concept: Supplier."
+            ]
+          },
+          {
             "column_name": "tier",
+            "description": [
+              "Concept: Supplier."
+            ],
             "enable_entity_matching": true,
             "enable_format_assistance": true
           }
@@ -659,8 +1051,17 @@
           },
           {
             "column_name": "qualified_flg",
+            "description": [
+              "Concept: Supplier. Used by ratified metrics: qualified_supplier_count."
+            ],
             "enable_entity_matching": true,
             "enable_format_assistance": true
+          },
+          {
+            "column_name": "supplier_id",
+            "description": [
+              "Concept: Supplier."
+            ]
           }
         ],
         "description": [
@@ -674,6 +1075,12 @@
             "column_name": "region",
             "enable_entity_matching": true,
             "enable_format_assistance": true
+          },
+          {
+            "column_name": "whslr_id",
+            "description": [
+              "Concept: Wholesaler."
+            ]
           }
         ],
         "description": [
@@ -682,7 +1089,26 @@
         "identifier": "supply_demo.dbo.whslr"
       },
       {
-        "column_configs": [],
+        "column_configs": [
+          {
+            "column_name": "ship_dt",
+            "description": [
+              "Concept: Shipment."
+            ]
+          },
+          {
+            "column_name": "ship_id",
+            "description": [
+              "Concept: Shipment."
+            ]
+          },
+          {
+            "column_name": "units",
+            "description": [
+              "Concept: Shipment. Used by ratified metrics: days_of_supply."
+            ]
+          }
+        ],
         "description": [
           "Data product: Supply Execution, owned by Supply Planning, status ratified. Business concepts: Shipment."
         ],

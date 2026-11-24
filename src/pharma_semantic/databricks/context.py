@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from pharma_semantic.databricks.common import uc_table
+from pharma_semantic.databricks.common import CompileError, uc_table
 from pharma_semantic.shared.knowledge import (
     DEFAULT_KNOWLEDGE_DIR,
     KnowledgeBase,
@@ -45,6 +45,23 @@ class BuildContext:
 
     def ratified_tables(self) -> list[TableEntry]:
         return [t for t in self.tables() if self.status(t.fq_name) == "ratified"]
+
+    def is_foreign(self, entry: TableEntry) -> bool:
+        """Whether Databricks reads the table through a read-only foreign catalog.
+
+        The table's manifest platform decides. A platform whose platforms.yaml
+        spec names a federated namespace is reached through a foreign catalog.
+        Unity Catalog denies COMMENT ON for such a table but allows SET TAG.
+        """
+        spec = next(
+            (p for p in self.kb.platforms if p.name == entry.platform.value), None
+        )
+        if spec is None:
+            raise CompileError(
+                f"{entry.fq_name}: platform {entry.platform.value} is not in "
+                "platforms.yaml"
+            )
+        return spec.federated_namespace is not None
 
 
 def _read_reference(

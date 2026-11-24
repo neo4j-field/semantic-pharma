@@ -3,18 +3,18 @@
   "authored_in_code": [
     "Metric view display names, synonyms, formats and SQL sources.",
     "Genie example SQL for the dev questions, snippets and benchmarks.",
-    "Genie column configs chosen by column name pattern."
+    "Genie format assistance and entity matching, chosen by column name pattern."
   ],
   "counts": {
     "certification_tags": 52,
-    "comment_statements": 113,
+    "comment_statements": 75,
     "constraint_statements": 34,
     "domains": 7,
     "functions": 4,
     "metric_views": 11,
     "pages": 28,
-    "plan_steps": 369,
-    "reference_statements": 22,
+    "plan_steps": 334,
+    "reference_statements": 24,
     "tag_policies": 7
   },
   "genie": {
@@ -25,7 +25,7 @@
       "functions": 4,
       "instructions": 14,
       "join_specs": 19,
-      "knowledge_snippets": 100,
+      "knowledge_snippets": 158,
       "metric_views": 10,
       "sql_snippets": 6,
       "tables": 30,
@@ -172,5 +172,5 @@
       "reason": "Fallback only. It replaces the recursive functions if needed."
     }
   ],
-  "snapshot": "sha256:43c3ccdbda54555bf9600c95876025539ab576b491305eb8e3840964355ee0f5"
+  "snapshot": "sha256:43d161c23b212ea83178a6f8265415f1ec0cc20e71b6fae21c48e1303a0eeb35"
 }

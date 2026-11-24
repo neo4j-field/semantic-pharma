@@ -221,24 +221,29 @@ class GenieBuild:
     dev_skipped: list[str] = field(default_factory=list)
 
 
-def _column_configs(uc_name: str, columns: list[str]) -> list[dict[str, Any]]:
-    """Format assistance and entity matching for the code-like columns of a table.
+def _column_configs(
+    uc_name: str, columns: list[str], docs: dict[str, str]
+) -> list[dict[str, Any]]:
+    """Column descriptions, plus format assistance and entity matching for codes.
 
-    Format assistance samples example values so Genie learns a column's format.
-    Entity matching indexes the values so Genie can match them in a question.
+    Every documented column carries its description, the text of its UC column
+    comment. A foreign catalog table cannot hold UC comments, so for it the space
+    is where Genie reads them. Format assistance samples example values so Genie
+    learns a code-like column's format. Entity matching indexes the values so
+    Genie can match them in a question.
     """
     out = []
     for name in columns:
         col = name if is_delta(uc_name) else name.lower()
         low = col.lower()
+        config: dict[str, Any] = {"column_name": col}
+        if text := docs.get(name):
+            config["description"] = [text]
         if low in CODE_COLUMNS or low.endswith(CODE_SUFFIXES):
-            out.append(
-                {
-                    "column_name": col,
-                    "enable_format_assistance": True,
-                    "enable_entity_matching": True,
-                }
-            )
+            config["enable_format_assistance"] = True
+            config["enable_entity_matching"] = True
+        if len(config) > 1:
+            out.append(config)
     return sorted(out, key=lambda c: c["column_name"])
 
 
@@ -420,7 +425,9 @@ def build_space(
             {
                 "identifier": doc.uc_name,
                 "description": [doc.comment],
-                "column_configs": _column_configs(doc.uc_name, columns_of[doc.uc_name]),
+                "column_configs": _column_configs(
+                    doc.uc_name, columns_of[doc.uc_name], doc.columns
+                ),
             }
         )
     for name, text in sorted(EXTRA_SOURCES.items()):

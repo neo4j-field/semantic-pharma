@@ -18,7 +18,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from pharma_semantic.databricks.common import TOOLS_SCHEMA, sql_str
+from pharma_semantic.databricks.common import TABLE_DOCS_FUNCTION, TOOLS_SCHEMA, sql_str
 from pharma_semantic.shared.tool_contract import (
     ARM_D_FIXED_TOOL_SCHEMAS,
     ARM_N_TOOL_SCHEMAS,
@@ -154,6 +154,11 @@ def describe_sql(obj: str) -> str:
     """One ``SELECT`` that gathers the UC metadata of a table, view or function.
 
     Each row is one fact: ``(section, name, data_type, comment, value)``.
+
+    The ``doc`` rows come from the layer's table docs, through a function that
+    reads them with its owner's rights. A row with a null name is the table
+    description. ``describe_result`` uses them where UC holds no comment, as on a
+    foreign catalog table.
     """
     parts = obj.strip().split(".")
     if len(parts) != 3 or not all(_NAME_PART.match(p) for p in parts):
@@ -185,6 +190,8 @@ def describe_sql(obj: str) -> str:
         "SELECT 'parameter', parameter_name, full_data_type, comment, "
         "parameter_default, ordinal_position "
         f"FROM system.information_schema.parameters WHERE {fn}",
+        "SELECT 'doc', column_name, NULL, comment, NULL, 0 "
+        f"FROM {TABLE_DOCS_FUNCTION}({sql_str('.'.join(p.lower() for p in parts))})",
     ]
     return (
         "SELECT section, name, data_type, comment, value FROM (\n  "
@@ -196,8 +203,18 @@ def describe_sql(obj: str) -> str:
 def describe_result(
     obj: str, columns: list[str], rows: list[list[Any]]
 ) -> dict[str, Any]:
-    """Fold the fact rows of ``describe_sql`` into one description."""
-    facts = [dict(zip(columns, row, strict=True)) for row in rows]
+    """Fold the fact rows of ``describe_sql`` into one description.
+
+    A table or column with no UC comment takes its text from the ``doc`` rows,
+    so a foreign catalog table reads like a commented managed table.
+    """
+    all_facts = [dict(zip(columns, row, strict=True)) for row in rows]
+    facts = [f for f in all_facts if f["section"] != "doc"]
+    docs = {
+        None if f["name"] is None else str(f["name"]).lower(): f["comment"]
+        for f in all_facts
+        if f["section"] == "doc"
+    }
     out: dict[str, Any] = {
         "object": obj,
         "type": None,
@@ -249,6 +266,12 @@ def describe_result(
                     }
                 )
     out["found"] = bool(facts)
+    if out["found"] and out["type"] != "FUNCTION":
+        if not out["comment"]:
+            out["comment"] = docs.get(None) or out["comment"]
+        for col in out["columns"]:
+            if not col["comment"]:
+                col["comment"] = docs.get(str(col["name"]).lower()) or col["comment"]
     return out
 
 

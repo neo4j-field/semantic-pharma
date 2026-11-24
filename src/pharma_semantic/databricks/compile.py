@@ -117,7 +117,9 @@ def compile_all(
     page_list = pages.pages(ctx, views)
     domain_tags = pages.domain_tag_statements(domain_list)
     mv_statements = metric_views.metric_view_statements(views)
-    fn_statements = functions.function_statements(fns, "functions")
+    fn_statements = functions.function_statements(
+        [*fns, functions.docs_function()], "functions"
+    )
     bounded_statements = functions.function_statements(bounded, "functions_bounded")
 
     dev_questions = genie.load_dev_questions(dev_questions_path)
@@ -145,10 +147,14 @@ def compile_all(
             "ABAC variant. Run 40_governance.sql functions first. Needs governed tags.",
             gov_abac,
         ),
-        SqlFile("50_reference_load.sql", "Reference sets, policies and memory.", loads),
+        SqlFile(
+            "50_reference_load.sql",
+            "Reference sets, policies, memory and table docs.",
+            loads,
+        ),
         SqlFile(
             "60_functions.sql",
-            "Mirrored tool functions, recursive walk.",
+            "Mirrored tool functions, recursive walk, and the table docs lookup.",
             fn_statements,
         ),
         SqlFile(
@@ -278,7 +284,8 @@ def compile_all(
         "authored_in_code": [
             "Metric view display names, synonyms, formats and SQL sources.",
             "Genie example SQL for the dev questions, snippets and benchmarks.",
-            "Genie column configs chosen by column name pattern.",
+            "Genie format assistance and entity matching, chosen by column name "
+            "pattern.",
         ],
         "snapshot": snapshot["layer_snapshot"],
     }

@@ -106,12 +106,23 @@ def _column_name(entry: TableEntry, column: str) -> str:
     return column.lower() if not is_delta(uc_table(entry.fq_name)) else column
 
 
+def _docs(ctx: BuildContext) -> list[tuple[TableEntry, TableDoc]]:
+    return [(entry, table_doc(ctx, entry)) for entry in ctx.ratified_tables()]
+
+
 def comment_statements(ctx: BuildContext) -> tuple[list[Statement], list[TableDoc]]:
+    """COMMENT ON statements for every ratified table, and every table's doc.
+
+    A foreign catalog table gets no COMMENT ON, because Unity Catalog denies it
+    there. Its doc still reaches arm D through ``ref.table_docs`` (see
+    ``doc_rows``) and the Genie space.
+    """
     statements: list[Statement] = []
     docs: list[TableDoc] = []
-    for entry in ctx.ratified_tables():
-        doc = table_doc(ctx, entry)
+    for entry, doc in _docs(ctx):
         docs.append(doc)
+        if ctx.is_foreign(entry):
+            continue
         if doc.comment:
             statements.append(
                 Statement(
@@ -128,6 +139,24 @@ def comment_statements(ctx: BuildContext) -> tuple[list[Statement], list[TableDo
                 )
             )
     return statements, docs
+
+
+def doc_rows(ctx: BuildContext) -> list[list[str | None]]:
+    """The ``ref.table_docs`` rows: ``[uc_table, column_name, comment]``.
+
+    One row per ratified table, with a null column name, and one per documented
+    column. Column names are the UC names. Every ratified table is listed, so
+    a foreign table, which cannot hold a comment, has its text here too.
+    """
+    rows: list[list[str | None]] = []
+    for entry, doc in _docs(ctx):
+        if doc.comment:
+            rows.append([doc.uc_name, None, doc.comment])
+        rows.extend(
+            [doc.uc_name, _column_name(entry, col), text]
+            for col, text in doc.columns.items()
+        )
+    return rows
 
 
 def _constraint_name(table: str, suffix: str) -> str:
@@ -252,6 +281,7 @@ __all__ = [
     "certification_statements",
     "comment_statements",
     "constraint_statements",
+    "doc_rows",
     "table_doc",
     "table_status_dump",
     "tag_statement",

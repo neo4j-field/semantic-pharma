@@ -310,8 +310,11 @@ def test_space_uses_no_version_1_field(space: dict[str, Any]) -> None:
     used = {key for _, obj in _objects(space) for key in obj}
     assert not used & V1_FIELDS
     configs = [c for t in space["data_sources"]["tables"] for c in t["column_configs"]]
-    assert configs
+    flagged = [c for c in configs if "enable_format_assistance" in c]
+    assert flagged
     for config in configs:
+        assert "description" in config or config in flagged
+    for config in flagged:
         assert config["enable_format_assistance"] is True
         assert config["enable_entity_matching"] is True
 
