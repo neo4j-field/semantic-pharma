@@ -121,7 +121,8 @@ def test_connection_errors_exit_cleanly(
 def test_render_writes_structured_query_files(tmp_path: Path) -> None:
     assert main(["render", "--out", str(tmp_path)]) == 0
     assert {path.name for path in tmp_path.iterdir()} == {
-        cypher.SCHEMA_FILE, *cypher.LOAD_PARTS
+        cypher.SCHEMA_FILE,
+        *cypher.LOAD_PARTS,
     }
     for name in (cypher.SCHEMA_FILE, cypher.LOAD_FILE):
         assert cypher.load_file(name, tmp_path) == cypher.load_file(name)

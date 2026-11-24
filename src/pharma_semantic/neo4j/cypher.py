@@ -254,8 +254,7 @@ def render_load_parts() -> dict[str, str]:
         _LOAD_HEADER + "\n" + text[prune:],
     )
     return {
-        name: part.rstrip() + "\n"
-        for name, part in zip(LOAD_PARTS, parts, strict=True)
+        name: part.rstrip() + "\n" for name, part in zip(LOAD_PARTS, parts, strict=True)
     }
 
 
