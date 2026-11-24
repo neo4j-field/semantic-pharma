@@ -43,11 +43,16 @@ from pharma_eval.agent.fakes import (
     tool_response,
     tool_use,
 )
+from pharma_eval.agent.infra import InfraError
 from pharma_eval.agent.registry import ToolContext, ToolError, ToolRegistry, ToolSpec
 from pharma_eval.agent.runner import Runner, RunSpec
 from pharma_eval.agent.sql_backends import (
+    FABRIC_DRIVER_CHECK_SQL,
     FABRIC_SCOPE,
+    OPENSSL_MISSING,
+    DbApiBackend,
     SqlExecutionError,
+    check_fabric_driver,
     fabric_backend,
     probe_azure_cli_token,
 )
@@ -1025,6 +1030,108 @@ def test_cmd_run_stops_before_any_backend_when_the_probe_fails(
     args = _run_args(root, tmp_path, "--arms", "W", "--ids", "Q1")
     with pytest.raises(ConfigError, match="az login"):
         cli.cmd_run(args)
+
+
+# The text the bundled ODBC driver gave live when Homebrew's openssl pointed to 4.
+OPENSSL_DRIVER_TEXT = (
+    "Driver Error: Client unable to establish connection; DDBC Error: "
+    f"[Microsoft]SSL Provider: [{OPENSSL_MISSING}, make sure OpenSSL 1.0, 1.1, "
+    "or 3.0 is installed]"
+)
+
+
+class _DriverError(Exception):
+    """Stands in for mssql_python.Error."""
+
+
+def _fabric_principal(root: Path) -> Principal:
+    return load_principals(root / "eval/config/principals.yaml")[Role.SUPPLY_PLANNER]
+
+
+def test_driver_check_runs_one_select_as_the_given_principal(root: Path) -> None:
+    backend = FakeSqlBackend(Platform.FABRIC)
+    principal = _fabric_principal(root)
+    check_fabric_driver(backend, principal)
+    assert backend.calls == [(principal.name, FABRIC_DRIVER_CHECK_SQL)]
+
+
+def _openssl_connect(principal: Principal, timeout_s: int) -> Any:
+    raise _DriverError(OPENSSL_DRIVER_TEXT)
+
+
+class _InfraBackend:
+    """Raises the OpenSSL failure as InfraError, the way the live driver did."""
+
+    platform = Platform.FABRIC
+
+    def execute(
+        self, sql: str, principal: Principal, max_rows: int, timeout_s: int
+    ) -> Any:
+        try:
+            raise _DriverError(OPENSSL_DRIVER_TEXT)
+        except _DriverError as exc:
+            raise InfraError(f"fabric connect: OperationalError: {exc}") from exc
+
+
+@pytest.mark.parametrize("as_infra", [False, True])
+def test_driver_check_stops_when_openssl_cannot_load(
+    root: Path, as_infra: bool
+) -> None:
+    backend: Any = (
+        _InfraBackend()
+        if as_infra
+        else DbApiBackend(
+            platform=Platform.FABRIC,
+            connect=_openssl_connect,
+            driver_errors=(_DriverError,),
+        )
+    )
+    with pytest.raises(ConfigError) as exc:
+        check_fabric_driver(backend, _fabric_principal(root))
+    message = str(exc.value)
+    assert "`direnv exec . uv run pharma-eval ...`" in message
+    assert "openssl@3" in message
+    assert "\N{EM DASH}" not in message
+
+
+def test_driver_check_logs_any_other_failure_and_goes_on(
+    root: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    backend = FakeSqlBackend(Platform.FABRIC, fail_with="Login failed for user")
+    with caplog.at_level("WARNING"):
+        check_fabric_driver(backend, _fabric_principal(root))
+    assert "Login failed for user" in caplog.text
+    assert len(backend.calls) == 1
+
+
+def test_cmd_run_stops_before_the_first_run_when_openssl_cannot_load(
+    root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    no_credentials: dict[Role, Principal],
+) -> None:
+    harness = _with_auth(cli.load_harness_config(Path()), FabricAuth.AZURE_CLI)
+    monkeypatch.setattr(cli, "load_harness_config", lambda path: harness)
+    for key in {k for p in no_credentials.values() for k in p.credential_keys}:
+        monkeypatch.setenv(key, SECRET)
+    for name in ENDPOINT_NAMES:
+        monkeypatch.setenv(name, SECRET)
+    monkeypatch.setenv("DATABRICKS_HOST", HOST)
+    monkeypatch.setattr(cli, "probe_azure_cli_token", lambda: None)
+    dbx = FakeSqlBackend(Platform.DATABRICKS)
+    fabric = FakeSqlBackend(Platform.FABRIC, fail_with=OPENSSL_DRIVER_TEXT)
+    monkeypatch.setattr(cli, "databricks_backend", lambda endpoint: dbx)
+    monkeypatch.setattr(cli, "fabric_backend", lambda *args: fabric)
+    monkeypatch.setattr(cli, "AnthropicMessagesClient", lambda **kwargs: object())
+
+    def runner(**kwargs: object) -> None:
+        raise AssertionError("the runs started after the driver check failed")
+
+    monkeypatch.setattr(cli, "Runner", runner)
+    args = _run_args(root, tmp_path, "--arms", "W", "--ids", "Q1")
+    with pytest.raises(ConfigError, match="direnv exec"):
+        cli.cmd_run(args)
+    assert [sql for _, sql in fabric.calls] == [FABRIC_DRIVER_CHECK_SQL]
 
 
 def _auth_runner(root: Path, tmp_path: Path, auth: FabricAuth) -> Runner:
