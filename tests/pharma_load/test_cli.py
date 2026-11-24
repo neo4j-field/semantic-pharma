@@ -36,7 +36,7 @@ def test_cli_load_verify_twice(platforms, capsys) -> None:  # type: ignore[no-un
     captured = capsys.readouterr()
     out = captured.out
     assert "loaded 3 tables into databricks" in out
-    assert captured.err.count("pharma-dbx deploy --only metadata") == 2
+    assert captured.err.count("--var WAREHOUSE_ID=<warehouse id> --only metadata") == 2
     assert "0 failed" in out
     manifest_hash = json.loads(platforms.manifest_path.read_text())["manifest_hash"]
     logs = _logs(log_dir)

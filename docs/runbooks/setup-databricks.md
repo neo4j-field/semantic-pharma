@@ -38,8 +38,8 @@ Turn these on in the workspace **Previews** page, or ask the account admin to. E
 
 | Feature | Used by | Needed for |
 |---|---|---|
-| OneLake catalog federation | `federation.sh` | The `supply_demo` foreign catalog |
-| Genie Agents API | `smoke_genie.sh`, the harness, `pharma-dbx deploy` | Arm D `genie_ask` and the space deploy |
+| OneLake catalog federation | `pharma-infra databricks federation` | The `supply_demo` foreign catalog |
+| Genie Agents API | `pharma-infra databricks smoke-genie`, the harness, `pharma-dbx deploy` | Arm D `genie_ask` and the space deploy |
 | Metric view agent metadata | `70_metric_views.sql` | Display names, synonyms and formats. It needs DBSQL on DBR 17.3 or later. |
 | UC Domains | `pharma-dbx deploy` knowledge phase | The 7 domains |
 | Pages | `pharma-dbx deploy` knowledge phase | The 28 knowledge pages |
@@ -61,58 +61,58 @@ databricks auth login --host https://accounts.azuredatabricks.net --account-id <
 az login && az account set --subscription <id>
 ```
 
-Put `pharma-admin` in `DATABRICKS_CONFIG_PROFILE` and `pharma-account` in `DATABRICKS_ACCOUNT_PROFILE` in `infra/.env`. Copy `infra/env.example` to `infra/.env` first. The env file is gitignored and holds no secrets.
+Put `pharma-admin` in `DATABRICKS_CONFIG_PROFILE` and `pharma-account` in `DATABRICKS_ACCOUNT_PROFILE` in the root `.env`. Copy `.env.sample` to `.env` first. The file is gitignored and mode 600. It holds secrets, so never commit it.
 
 ## Build order
 
 Run the Fabric steps in `infra/README.md` first, through the Fabric smoke tests. Federation needs the Fabric workspace and Lakehouse.
 
-| Step | Command | Creates | Cost | Adds to `infra/.env` |
+| Step | Command | Creates | Cost | Adds to `.env` |
 |---|---|---|---|---|
-| 1 | `infra/databricks/catalogs_warehouse.sh create` | Serverless warehouse `pharma-serverless`, catalogs `pharma_demo` and `pharma_semantic`, their schemas, the staging volume | Warehouse about $3 per hour while running. It auto-stops after 5 idle minutes. Storage is negligible. | `DATABRICKS_WAREHOUSE_ID`, `PHARMA_STAGING_VOLUME_PATH` |
-| 2 | `infra/databricks/principals.sh create` | 4 role service principals, 4 account groups, workspace assignment, OAuth secrets in `$PHARMA_SECRETS_DIR/databrickscfg` | $0 | |
-| 3 | `infra/databricks/federation.sh create` | Access Connector, storage credential, OneLake connection, foreign catalog `supply_demo` | $0 by itself | |
-| 4 | `infra/databricks/grants.sh` | Least-privilege grants per role group, `CAN_USE` on the warehouse | Warehouse minutes | |
+| 1 | `uv run pharma-infra databricks warehouse create`, then `uv run pharma-infra databricks catalogs create` | Serverless warehouse `pharma-serverless`, catalogs `pharma_demo` and `pharma_semantic`, their schemas, the staging volume | Warehouse about $3 per hour while running. It auto-stops after 5 idle minutes. Storage is negligible. | `DATABRICKS_WAREHOUSE_ID`, `PHARMA_STAGING_VOLUME_PATH` |
+| 2 | `uv run pharma-infra databricks principals create` | 4 role service principals, 4 account groups, workspace assignment, one OAuth secret per role | $0 | `PHARMA_DBX_<ROLE>_CLIENT_ID`, `PHARMA_DBX_<ROLE>_CLIENT_SECRET`, and `DATABRICKS_HOST` when it is empty |
+| 3 | `uv run pharma-infra databricks federation create` | Access Connector, storage credential, OneLake connection, foreign catalog `supply_demo` | $0 by itself | |
+| 4 | `uv run pharma-infra databricks grants` | Least-privilege grants per role group, `CAN_USE` on the warehouse | Warehouse minutes | |
 | 5 | `uv run pharma-infra databricks smoke-federation` | Nothing. It reads `supply_demo`. | Warehouse minutes and Fabric capacity | |
-| 6 | `infra/databricks/smoke_recursive_cte.sh` | Nothing | Warehouse minutes | |
-| 7 | `infra/databricks/smoke_genie.sh` | A smoke table and a smoke Genie space | Warehouse minutes | |
+| 6 | `uv run pharma-infra databricks smoke-cte` | Nothing | Warehouse minutes | |
+| 7 | `uv run pharma-infra databricks smoke-genie` | A smoke table and a smoke Genie space | Warehouse minutes | |
 | 8 | `uv run pharma-data generate --seed 42 --out data/` | Local files only. The manifest hash must be `f9650b5a…98f1`. | $0 | |
 | 9 | `uv run pharma-load databricks` | The 29 `pharma_demo` tables | Warehouse minutes | |
 | 10 | `uv run pharma-dbx compile --manifest data/manifest.json --data data/ --out data/semantic/databricks` | Local files only | $0 | |
 | 11 | `uv run pharma-dbx deploy --plan data/semantic/databricks/deploy_plan.json --dry-run --var WAREHOUSE_ID=<id> --var PARENT_PATH=<path> --var PAGE_OWNER_ID=<id>` | Nothing. It prints every step. | $0 | |
-| 12 | `uv run pharma-dbx deploy --plan data/semantic/databricks/deploy_plan.json --var WAREHOUSE_ID=<id> --var PARENT_PATH=<path> --var PAGE_OWNER_ID=<id>` | The `pharma_semantic` layer, governance, Domains, Pages and the Genie space | Warehouse minutes | `GENIE_SPACE_ID`, printed by deploy |
-| 13 | `infra/databricks/grants.sh` again | SELECT on the `pharma_semantic` tables the Genie space lists | Warehouse minutes | |
+| 12 | `uv run pharma-dbx deploy --plan data/semantic/databricks/deploy_plan.json --var WAREHOUSE_ID=<id> --var PARENT_PATH=<path> --var PAGE_OWNER_ID=<id>` | The `pharma_semantic` layer, governance, Domains, Pages and the Genie space | Warehouse minutes | `PHARMA_GENIE_SPACE_ID`. Set it by hand to the id deploy prints. |
+| 13 | `uv run pharma-infra databricks grants` again | SELECT on the `pharma_semantic` tables the Genie space lists | Warehouse minutes | |
 | 14 | `uv run pharma-dbx snapshot --dir data/semantic/databricks` | Local files only | $0 | |
 
-fab2 is converting only the Fabric scripts to Python run with uv. Steps 1 to 7 stay shell scripts for now.
+The commands in steps 1 and 2 write their values into `.env` themselves.
 
 ### Step notes
 
 - **Step 2:** The principal names must match `eval/config/principals.yaml`. The infra names, such as `pharma-sp-field-sales`, are the standard. The yaml is being changed to match them.
 - **Step 4:** Every arm reads all of `pharma_demo`. In `pharma_semantic`, roles get only what arm D uses: SELECT on the metric views, EXECUTE on the `tools` functions, and BROWSE for `uc_describe`. They get no direct SELECT on `ref` or `memory`, because SQL function and view bodies run with the owner's privileges. Arm D reaches the reference sets and the prior decision through `uc_get_reference`. All arms run as the same role principal, so grants cannot keep arms W and N out of `pharma_semantic`. The auditor flags any arm W or N statement that touches it.
 - **Step 3:** Before step 3, a Fabric admin must turn on the Fabric tenant and workspace settings listed in `infra/README.md`.
-- **Step 9:** Run `pharma-dbx deploy --only metadata` after every reload. A reload replaces the tables, which removes the comments, tags, constraints, masks and row filters that deploy adds. The harness checks that the masks and row filters are present before it runs arm D, and refuses to start if they are missing.
+- **Step 9:** Run `uv run pharma-dbx deploy --plan data/semantic/databricks/deploy_plan.json --profile <admin profile> --var WAREHOUSE_ID=<warehouse id> --only metadata` after every reload. A reload replaces the tables, which removes the comments, tags, constraints, masks and row filters that deploy adds. The harness checks that the masks and row filters are present before it runs arm D, and refuses to start if they are missing.
 - **Step 10:** Compile into `data/semantic/databricks`, not the committed `semantic/databricks`. The committed tree is compiled from the test fixtures, and a test checks that it matches them. Its reference rows and the prior decision are fixture data. The real compile differs only in its manifest hash, the reference rows and the prior decision. Both compiles give layer snapshot `sha256:d1708948…b351`.
 - **Step 12:** The first deploy creates the Genie space and prints its id. Pass `--var GENIE_SPACE_ID=<id>` on later runs, so deploy updates the space instead of creating a second one.
 - **Step 12, governance:** Step 12 applies the direct masks and row filters. That is the default, `--governance direct`.
 
 ## Settings the harness reads
 
-The harness runs arm D as each role's service principal. It needs these names set in the shell or in `infra/.env`:
+The harness runs arm D as each role's service principal. It needs these names set in the shell or in the root `.env`:
 
 | Name | Value |
 |---|---|
 | `DATABRICKS_HOST` | The workspace URL |
 | `DATABRICKS_WAREHOUSE_ID` | From step 1 |
 | `DATABRICKS_HTTP_PATH` | Optional. The harness derives `/sql/1.0/warehouses/<id>` from the warehouse id when it is unset. |
-| `GENIE_SPACE_ID` | From step 12 |
+| `PHARMA_GENIE_SPACE_ID` | From step 12 |
 
-Role credentials are files in `$PHARMA_SECRETS_DIR`, not env vars:
+Role credentials are also names in `.env`:
 
-- **Databricks:** Step 2 writes one OAuth profile per role to `$PHARMA_SECRETS_DIR/databrickscfg`. The harness reads each role's profile from that file.
-- **Fabric:** Each role needs its own Entra app registration, because the step 2 principals are Databricks-managed and cannot log into Fabric. The harness reads each role's tenant id, client id and secret from `$PHARMA_SECRETS_DIR/fabric_principals.env`. No script creates these app registrations yet. Creating them needs rights to register Entra applications.
+- **Databricks:** Step 2 writes `PHARMA_DBX_<ROLE>_CLIENT_ID` and `PHARMA_DBX_<ROLE>_CLIENT_SECRET` for each role. The harness signs in as each role with OAuth M2M from those names.
+- **Fabric:** Each role needs its own Entra app registration, because the step 2 principals are Databricks-managed and cannot log into Fabric. `uv run pharma-infra fabric principals create` creates them. It writes `AZURE_TENANT_ID`, plus `PHARMA_FABRIC_<ROLE>_CLIENT_ID` and `PHARMA_FABRIC_<ROLE>_CLIENT_SECRET` for each role. Creating them needs rights to register Entra applications.
 
-Secrets stay in `$PHARMA_SECRETS_DIR`, outside the repo. Never commit `infra/.env` or `.envrc`.
+`.env` is gitignored and mode 600. Never commit `.env` or `.envrc`.
 
 ## Known gaps before the first live deploy
 
@@ -122,17 +122,18 @@ These are open. Each one needs a fix or a decision before step 12 can run cleanl
 2. **Domains request shape:** The compiled Domains bodies must match the SDK `Domain` type. The client builds the request from the SDK type, so a mismatch shows up in the dry run.
 3. **Recursive CTE inside a SQL function:** This is unverified. If step 6 passes but the function fails, deploy uses `61_functions_bounded.sql`.
 4. **Narrowed grants:** The first live run must check two things as a role principal. `uc_describe` must work on a `ref` table with BROWSE alone, and Genie must answer a question that uses `ref.dc_service_regions`.
-5. **Fabric credentials for the roles:** The four Entra app registrations do not exist yet, and no script creates them. Arm W and arm N need them to read Fabric as each role.
+5. **Fabric credentials for the roles:** The four Entra app registrations do not exist yet. `uv run pharma-infra fabric principals create` creates them, but it needs rights to register Entra applications. Arm W and arm N need them to read Fabric as each role.
 
 ## Teardown
 
 | What | How |
 |---|---|
-| Stop the warehouse now | `infra/databricks/catalogs_warehouse.sh stop` |
+| Stop the warehouse now | `uv run pharma-infra databricks warehouse stop` |
 | Genie space | Delete it in the workspace UI, or with `databricks genie trash-space <id>` |
-| Federation objects | `infra/databricks/federation.sh delete` |
-| Principals and groups | `infra/databricks/principals.sh delete` |
-| Catalogs, schemas, volume, warehouse | `infra/databricks/catalogs_warehouse.sh delete` |
-| Everything, Fabric and Aura included | `infra/smoke/teardown_all.sh` |
+| Federation objects | `uv run pharma-infra databricks federation delete` |
+| Principals and groups | `uv run pharma-infra databricks principals delete` |
+| Catalogs, schemas, volume | `uv run pharma-infra databricks catalogs delete` |
+| Warehouse | `uv run pharma-infra databricks warehouse delete`. It deletes only a warehouse with the tag `project=semantic-pharma`. |
+| Everything, Fabric and Aura included | `uv run pharma-infra teardown all` |
 
 The largest cost risk is a warehouse left running. It auto-stops after 5 idle minutes, so an idle workspace costs close to nothing.

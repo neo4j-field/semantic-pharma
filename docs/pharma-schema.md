@@ -176,7 +176,7 @@ Fabric `list_tables` returned the same 14 tables in every run. Snowflake `inform
 | PHARMA_DEMO.PUBLIC | 0 | Empty |
 | SUPPLY_DEMO.dbo | 14 | Twelve ratified, two deprecated |
 
-The deprecated and sandbox statuses come from the knowledge-layer tool `list_deprecated_tables` [D4]. "Ratified" means the table appears in a data product and not in that list [MDP, D4]. That reading is inferred.
+The deprecated and sandbox statuses come from the tool `list_deprecated_tables` in the experiment 1 transcript [D4]. No arm in this comparison exposes that tool. "Ratified" means the table appears in a data product and not in that list [MDP, D4]. That reading is inferred.
 
 Snowflake table comments are confirmed from `information_schema` output. RAW_3P tables have null comments. Every column comment is null [D2].
 

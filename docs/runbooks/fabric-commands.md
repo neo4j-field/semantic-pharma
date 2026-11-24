@@ -14,9 +14,9 @@ fab auth login
 
 The Fabric commands sign in to OneLake and the SQL analytics endpoint with `DefaultAzureCredential`, so `az login` is enough for them. `fab` keeps its own login.
 
-### 2. Check `infra/.env`
+### 2. Check `.env`
 
-Every `pharma-infra` command reads `infra/.env`. Copy `infra/env.example` to start one. For this project it already holds these names:
+Every `pharma-infra` command reads the root `.env`. Copy `.env.sample` to `.env` to start one. For this project it already holds these names:
 
 | Variable | Value |
 |---|---|
@@ -25,7 +25,7 @@ Every `pharma-infra` command reads `infra/.env`. Copy `infra/env.example` to sta
 | `FABRIC_CAPACITY_NAME` | `pharmacap` |
 | `FABRIC_WORKSPACE_NAME` | `semantic-pharma` |
 | `FABRIC_LAKEHOUSE_NAME` | empty, so the default `SUPPLY_DEMO` applies |
-| `FABRIC_WORKSPACE_ID`, `FABRIC_LAKEHOUSE_ID`, `FABRIC_SQL_ENDPOINT` | printed by `pharma-infra fabric workspace show` |
+| `FABRIC_WORKSPACE_ID`, `FABRIC_LAKEHOUSE_ID`, `FABRIC_SQL_ENDPOINT` | written by `pharma-infra fabric workspace create` |
 
 ### 3. Start, work, stop
 
@@ -74,8 +74,8 @@ The Azure portal also shows the capacity, with Pause and Resume buttons. Search 
 
 | Command | What it does |
 |---|---|
-| `uv run pharma-infra fabric workspace create` | Creates the workspace on the capacity, then the Lakehouse with schemas enabled. Prints the ids. |
-| `uv run pharma-infra fabric workspace show` | Prints `FABRIC_WORKSPACE_ID`, `FABRIC_LAKEHOUSE_ID` and `FABRIC_SQL_ENDPOINT` for `infra/.env`. |
+| `uv run pharma-infra fabric workspace create` | Creates the workspace on the capacity, then the Lakehouse with schemas enabled. Writes `FABRIC_WORKSPACE_ID`, `FABRIC_LAKEHOUSE_ID` and `FABRIC_SQL_ENDPOINT` to `.env`. |
+| `uv run pharma-infra fabric workspace show` | Prints the ids and the SQL analytics endpoint. It writes nothing. |
 | `uv run pharma-infra fabric workspace delete` | Deletes the workspace and every item in it. |
 
 ### Loads
@@ -102,9 +102,9 @@ Each smoke test writes a log to `infra/smoke/logs/<test>_<UTC time>.log`. Lines 
 
 | Command | What it does |
 |---|---|
-| `uv run pharma-infra fabric principals create` | Creates or reuses one Entra app and service principal per role, adds them to the group `pharma-fabric-sps`, and gives each one Viewer on the workspace. Writes the secrets to `$PHARMA_SECRETS_DIR/fabric_principals.env` with mode 600. |
+| `uv run pharma-infra fabric principals create` | Creates or reuses one Entra app and service principal per role, adds them to the group `pharma-fabric-sps`, and gives each one Viewer on the workspace. Writes `AZURE_TENANT_ID`, plus `PHARMA_FABRIC_<ROLE>_CLIENT_ID` and `PHARMA_FABRIC_<ROLE>_CLIENT_SECRET` for each role, to `.env` with mode 600. |
 | `uv run pharma-infra fabric principals show` | Prints each app, its service principal, its secret expiry dates and the workspace roles. It never prints a secret. |
-| `uv run pharma-infra fabric principals delete` | Removes the workspace roles, the apps, the group and the secrets file. It deletes only objects you own. |
+| `uv run pharma-infra fabric principals delete` | Removes the workspace roles, the apps and the group, and empties their keys in `.env`. It deletes only objects you own. |
 
 The app names and the key names come from `eval/config/principals.yaml`. Secrets expire after `FABRIC_PRINCIPAL_SECRET_DAYS`, which defaults to 30.
 
@@ -177,8 +177,8 @@ No `sqlcmd` install is needed. This uses the same `mssql-python` connection as t
 
 ```bash
 DYLD_LIBRARY_PATH="$(brew --prefix openssl@3)/lib" uv run python - <<'EOF'
-from pharma_infra.common import Context
-from pharma_infra.sql import fabric_sql
+from pharma_infra.core.context import Context
+from pharma_infra.core.sql import fabric_sql
 
 ctx = Context.create(dry_run=False, assume_yes=True)
 ctx.default_env("FABRIC_LAKEHOUSE_NAME", "SUPPLY_DEMO")
@@ -201,7 +201,7 @@ The endpoint speaks T-SQL. Use `TOP`, not `LIMIT`. Recursive CTEs are not suppor
 | Federation read fails with 401 "Access token validation failed" | A OneLake SAS setting is off | Check the four settings above |
 | "Insufficient privileges" from `principals create` | The tenant blocks app and group creation | Ask an Entra admin, as in Role principals |
 | "Confirmation needed and stdin is not a terminal" | A script or agent ran the command | Add `--yes` |
-| A setting from your shell is ignored | An empty line for it in `infra/.env` overrides the shell | Delete that line from `infra/.env` |
+| A value in `.env` is ignored | Your shell sets the same name, and the shell wins | Run `unset <NAME>`. `uv run pharma-infra env check` lists the names your shell overrides. |
 
 ## Sources
 

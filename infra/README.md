@@ -1,6 +1,6 @@
 # infra
 
-Phase P1 scripts. They create, suspend and delete every cloud resource for the comparison, and they run one smoke test per risky integration. The Fabric commands except `fabric principals`, `federation.sh` and `pharma-infra databricks smoke-federation` have run against the real tenant. The other scripts were checked only with `bash -n` and `--dry-run`.
+Phase P1 commands. The `pharma-infra` commands create, suspend and delete every cloud resource for the comparison, and they run one smoke test per risky integration. The Fabric commands except `fabric principals` have run against the real tenant, and so has `databricks smoke-federation`. The other Databricks commands, the Neo4j commands and the teardown commands have not run against the real tenant yet. The unit tests in `tests/pharma_infra/` cover them.
 
 `docs/runbooks/fabric-commands.md` is the day-to-day guide for the Fabric commands.
 
@@ -10,72 +10,75 @@ P1 depends on the owner's cost approval and on Open 1, 2, 6 and 9 in `docs/seman
 
 | Path | What it does |
 |---|---|
-| `common.sh` | Shared helpers. Every script sources it. |
-| `env.example` | Every variable name the scripts read. No values. |
+| `src/pharma_infra/` | The Python code for every `pharma-infra` command. `src/pharma_settings/` loads the root `.env`. |
+| `.env.sample` | Every setting name, at the repo root. Copy it to `.env`. |
 | `pharma-infra fabric capacity` | Creates, suspends, resumes, shows or deletes the Fabric capacity. |
-| `pharma-infra fabric workspace` | Creates the Fabric workspace and the `SUPPLY_DEMO` Lakehouse with schemas. Prints their ids and the SQL endpoint. |
+| `pharma-infra fabric workspace` | Creates the Fabric workspace and the `SUPPLY_DEMO` Lakehouse with schemas. Writes their ids and the SQL endpoint to `.env`. |
 | `pharma-infra fabric smoke-load` | Smoke test. Loads one parquet file into `dbo.MATERIAL_NDC_XREF`. |
 | `pharma-infra fabric smoke-tsql` | Smoke test. Checks the recursive CTE trap and the dashed NDC trap on the SQL analytics endpoint. |
 | `pharma-infra fabric load` | Loads every Fabric table in `data/manifest.json` with `pharma-load fabric`, then runs `pharma-load verify --platform fabric`. |
-| `pharma-infra fabric principals` | Creates, shows or deletes one Entra app and service principal per role for the Fabric SQL analytics endpoint. Writes their secrets to `$PHARMA_SECRETS_DIR/fabric_principals.env`. |
+| `pharma-infra fabric principals` | Creates, shows or deletes one Entra app and service principal per role for the Fabric SQL analytics endpoint. Writes the tenant id, the client ids and the secrets to `.env`. |
 | `fabric/sql/` | The T-SQL files that `smoke-tsql` runs. |
-| `databricks/catalogs_warehouse.sh` | Creates the serverless SQL warehouse, the catalogs `pharma_demo` and `pharma_semantic` with their schemas, and the staging volume. |
-| `databricks/principals.sh` | Creates one account group and one service principal per role. Writes each principal's OAuth profile outside the repo. |
-| `databricks/grants.sh` | Grants each role group read access to `pharma_demo`, the parts of `pharma_semantic` that arm D needs (`sql/grants_pharma.sql`), the `pharma_semantic` tables the Genie space lists, and `supply_demo` once it exists. Also grants `CAN_USE` on the warehouse. Run it again after `federation.sh` and after `pharma-dbx deploy`. |
-| `databricks/federation.sh` | Creates the Access Connector, the storage credential, the OneLake connection and the `supply_demo` foreign catalog. |
+| `pharma-infra databricks warehouse` | Creates, shows, stops or deletes the serverless SQL warehouse. `create` writes `DATABRICKS_WAREHOUSE_ID` to `.env`. `delete` deletes only a warehouse with the tag `project=semantic-pharma`. It never deletes the shared warehouse `1ad956697a680c71`. |
+| `pharma-infra databricks catalogs` | Creates, shows or deletes the catalogs `pharma_demo` and `pharma_semantic` with their schemas, and the staging volume. `create` writes `PHARMA_STAGING_VOLUME_PATH` to `.env`. |
+| `pharma-infra databricks principals` | Creates, shows or deletes one account group and one service principal per role. `create` writes each principal's `PHARMA_DBX_<ROLE>_CLIENT_ID` and `PHARMA_DBX_<ROLE>_CLIENT_SECRET` to `.env`. |
+| `pharma-infra databricks grants` | Grants each role group read access to `pharma_demo`, the parts of `pharma_semantic` that arm D needs (`databricks/sql/grants_pharma.sql`), the `pharma_semantic` tables the Genie space lists, and `supply_demo` once it exists. Also grants `CAN_USE` on the warehouse. Run it again after `federation create` and after `pharma-dbx deploy`. It warns about legacy catalog-level `USE SCHEMA`, `SELECT` and `EXECUTE` grants on `pharma_semantic`. `--revoke-legacy` revokes them. |
+| `pharma-infra databricks federation` | Creates, shows or deletes the Access Connector, the storage credential, the OneLake connection and the `supply_demo` foreign catalog. |
 | `pharma-infra databricks smoke-federation` | Smoke test. Counts rows in the federated table and compares the count with the Lakehouse. |
-| `databricks/smoke_recursive_cte.sh` | Smoke test. Runs a recursive CTE on the warehouse, or records the limit. |
-| `databricks/smoke_genie.sh` | Smoke test. A Genie space answers one question over one UC table and one federated table, called as a role principal. |
-| `neo4j/aura.sh` | Creates, shows, pauses, resumes, smoke-tests or deletes the Aura instance. |
+| `pharma-infra databricks smoke-cte` | Smoke test. Runs a recursive CTE on the warehouse, or records the limit. |
+| `pharma-infra databricks smoke-genie` | Smoke test. A Genie space answers one question over one UC table and one federated table, called as a role principal. |
+| `databricks/sql/` | The SQL files that the Databricks commands run. |
+| `pharma-infra neo4j aura` | Creates, shows, pauses, resumes, smoke-tests or deletes the Aura instance. `create` writes `AURA_INSTANCE_ID` and the `NEO4J_*` login to `.env`. |
+| `pharma-infra neo4j local` | Starts, stops or shows a local Neo4j in Docker. |
 | `smoke/make_smoke_parquet.py` | Writes the 5-row smoke parquet file when P0 data is not there yet. |
-| `smoke/teardown_smoke.sh` | Removes every smoke-test object and keeps the infrastructure. |
-| `smoke/teardown_all.sh` | Deletes every resource, in reverse order. |
+| `pharma-infra teardown smoke` | Removes every smoke-test object and keeps the infrastructure. |
+| `pharma-infra teardown all` | Deletes every resource, in reverse order. |
+| `pharma-infra env check` | Reports problems with `.env` by name. |
+| `pharma-infra env migrate` | Copies the old credential files into `.env`. |
 | `smoke/logs/` | Each smoke test writes one log here. |
 
 ## Common behavior
 
-- Every script takes `--dry-run`, `--yes` and `-h`.
+- Every command takes `--dry-run`, `--yes` or `-y`, and `--help`. `--help` lists the command's actions, settings and cost.
 - `pharma-infra` exits 0 on success, 1 when a check or a cloud call fails, and 2 when a setting, a config file or an input is missing or malformed.
-- The Fabric commands and the federation smoke test are Python, in `src/pharma_infra/`. Run them with `uv run pharma-infra fabric <command>` or `uv run pharma-infra databricks smoke-federation`, and put the flags after the command, for example `uv run pharma-infra fabric capacity resume --dry-run`. `uv run pharma-infra fabric -h` and `uv run pharma-infra databricks -h` list the commands.
-- `pharma-infra` runs SQL through Python drivers, the same ones `pharma_load` and `pharma_eval` use: `mssql-python` with `DefaultAzureCredential` for the Fabric SQL analytics endpoint, and `databricks-sql-connector` with Databricks unified auth for the warehouse. No `sqlcmd` install is needed.
+- Every command is Python, in `src/pharma_infra/`. Run it with `uv run pharma-infra <group> <command>`, and put the flags after the command, for example `uv run pharma-infra fabric capacity resume --dry-run`. `uv run pharma-infra <group> -h` lists the commands in `fabric`, `databricks`, `neo4j`, `teardown` or `env`.
+- `pharma-infra` runs SQL through Python drivers, the same ones `pharma_load` and `pharma_eval` use: `mssql-python` with `DefaultAzureCredential` for the Fabric SQL analytics endpoint, and the Databricks SDK or `databricks-sql-connector` with Databricks unified auth for the warehouse. No `sqlcmd` install is needed.
 - `--dry-run` prints every command with a `+` prefix and runs none of them. Lookups return placeholders such as `<space-id>`. Missing variables become placeholders such as `<FABRIC_WORKSPACE_NAME>`.
-- A script asks for confirmation before it creates anything billable or deletes anything. `--yes` skips the question. Without a terminal and without `--yes`, the script stops.
-- Each create step checks first whether the object exists, so a script can run again after a partial failure.
-- Configuration comes from the environment. `common.sh` sources `infra/.env` when it exists. Set `PHARMA_ENV_FILE` in the shell to use another file. `pharma-infra` reads the same file. It does not expand `$VAR` references in values.
-- An empty line in `infra/.env` overrides a value exported in the shell. Delete the lines you set elsewhere.
-- Secrets stay outside the repo in `PHARMA_SECRETS_DIR`. The default is `~/.config/semantic-pharma`. Files there have mode 600.
+- A command asks for confirmation before it creates anything billable or deletes anything. `--yes` skips the question. Without a terminal and without `--yes`, the command stops.
+- Each create step checks first whether the object exists, so a command can run again after a partial failure.
+- Settings come from the root `.env`. Every command loads it at start. Set `PHARMA_ENV_FILE` in the shell to use another file. The loader does not expand `$VAR` references in values.
+- A variable set in the shell wins over the value in `.env`.
+- Commands that create a resource write its ids and credentials into `.env`. The file stays mode 600, and git ignores it.
+- `uv run pharma-infra env check` reports problems with `.env` by name. `uv run pharma-infra env migrate` copies the old credential files into `.env`.
 - Smoke logs are named `<test>_<UTC time>.log`. The root `.gitignore` ignores `*.log`. Use `git add -f infra/smoke/logs/<file>` to commit a log as evidence.
 
 ## Prerequisites
 
 ### Tools
 
-These versions were installed on the machine where the scripts were written. Other versions may differ in flags.
+These versions were installed on the machine where the commands were written. Other versions may differ in flags.
 
 | Tool | Version | Used by | Notes |
 |---|---|---|---|
 | Azure CLI `az` | 2.93.0 | Fabric capacity, Access Connector, OneLake token | |
 | `az` extension `microsoft-fabric` | 1.0.0b1 | `pharma-infra fabric capacity` | Preview. Install with `az extension add --name microsoft-fabric`. |
 | Fabric CLI `fab` | 1.9.0 | Workspace, Lakehouse, file upload, table load, workspace role | |
-| Databricks CLI | v1.27.0 | The Databricks shell scripts | |
-| neo4j-cli | v1.19.0 | `neo4j/aura.sh` | |
-| `jq`, `perl` | any | Helpers, SQL file rendering | |
+| Databricks CLI | v1.27.0 | `databricks auth login` for the admin and account profiles | |
+| neo4j-cli | v1.19.0 | `pharma-infra neo4j aura` | |
+| Docker | any | `pharma-infra neo4j local` | |
 | `uv` | any | `pharma-infra`, `smoke/make_smoke_parquet.py` | Uses the project's locked environment. |
-| bash | 3.2 or later | All scripts | Tested with macOS `/bin/bash` 3.2 and bash 5.3. |
-
-`shellcheck` was not installed, so the scripts have not been linted with it.
 
 ### Logins
 
 1. `az login`, then `az account set --subscription <id>`.
 2. `fab auth login`.
 3. `databricks auth login --host <workspace URL> --profile <name>`. Put that name in `DATABRICKS_CONFIG_PROFILE`.
-4. For `principals.sh`, an account-level profile: `databricks auth login --host https://accounts.azuredatabricks.net --account-id <id> --profile <name>`. Put that name in `DATABRICKS_ACCOUNT_PROFILE`. The user must be a Databricks account admin.
-5. For `aura.sh`, either log in interactively or store an Aura API client: `neo4j-cli credential aura-client add --name <name> --client-id <id> --client-secret <secret> --rw`. Put that name in `AURA_CLIENT_CREDENTIAL`.
+4. For `pharma-infra databricks principals`, an account-level profile: `databricks auth login --host https://accounts.azuredatabricks.net --account-id <id> --profile <name>`. Put that name in `DATABRICKS_ACCOUNT_PROFILE`. The user must be a Databricks account admin.
+5. For `pharma-infra neo4j aura`, either log in interactively or store an Aura API client: `neo4j-cli credential aura-client add --name <name> --client-id <id> --client-secret <secret> --rw`. Put that name in `AURA_CLIENT_CREDENTIAL`.
 
 ### Fabric settings a Fabric admin must enable by hand
 
-OneLake federation fails without these. No script changes tenant settings.
+OneLake federation fails without these. No command changes tenant settings.
 
 | Level | Setting |
 |---|---|
@@ -84,7 +87,7 @@ OneLake federation fails without these. No script changes tenant settings.
 | Tenant | Use short-lived user-delegated SAS tokens |
 | Workspace | Authenticate with OneLake user-delegated SAS tokens |
 
-The workspace setting can only be set after `pharma-infra fabric workspace create`. `federation.sh` gives the Access Connector identity the Contributor role on the workspace.
+The workspace setting can only be set after `pharma-infra fabric workspace create`. `pharma-infra databricks federation create` gives the Access Connector identity the Contributor role on the workspace.
 
 `pharma-infra fabric principals create` creates the group `pharma-fabric-sps`. If it fails with "Insufficient privileges", an Entra admin must create the four role apps and the group with you as owner, or give you the Application Developer role. `principals create` then reuses those objects.
 
@@ -98,7 +101,7 @@ Put the Fabric capacity in the same Azure region as the Databricks workspace. Th
 
 ## Run order
 
-Copy `env.example` to `infra/.env` and fill in the first values. Later steps print ids to add.
+Run `cp .env.sample .env` at the repo root and fill in the account settings. The create commands then write the ids and credentials they make into `.env`. The last column lists them.
 
 | Step | Command | Adds to `.env` |
 |---|---|---|
@@ -108,22 +111,22 @@ Copy `env.example` to `infra/.env` and fill in the first values. Later steps pri
 | 4 | Fabric admin enables the workspace setting above | |
 | 5 | `uv run pharma-infra fabric smoke-load` | |
 | 6 | `uv run pharma-infra fabric smoke-tsql` | |
-| 7 | `infra/databricks/catalogs_warehouse.sh create` | `DATABRICKS_WAREHOUSE_ID`, `PHARMA_STAGING_VOLUME_PATH` |
-| 8 | `infra/databricks/principals.sh create`, then `uv run pharma-infra fabric principals create` | |
-| 9 | `infra/databricks/federation.sh create` | |
-| 10 | `infra/databricks/grants.sh` | |
+| 7 | `uv run pharma-infra databricks warehouse create`, then `uv run pharma-infra databricks catalogs create` | `DATABRICKS_WAREHOUSE_ID`, `PHARMA_STAGING_VOLUME_PATH` |
+| 8 | `uv run pharma-infra databricks principals create`, then `uv run pharma-infra fabric principals create` | `PHARMA_DBX_<ROLE>_CLIENT_ID`, `PHARMA_DBX_<ROLE>_CLIENT_SECRET`, `DATABRICKS_HOST` when empty, `AZURE_TENANT_ID`, `PHARMA_FABRIC_<ROLE>_CLIENT_ID`, `PHARMA_FABRIC_<ROLE>_CLIENT_SECRET` |
+| 9 | `uv run pharma-infra databricks federation create` | |
+| 10 | `uv run pharma-infra databricks grants` | |
 | 11 | `uv run pharma-infra databricks smoke-federation` | |
-| 12 | `infra/databricks/smoke_recursive_cte.sh` | |
-| 13 | `infra/databricks/smoke_genie.sh` | |
-| 14 | `infra/neo4j/aura.sh create`, then `infra/neo4j/aura.sh smoke` | `AURA_INSTANCE_ID`, `NEO4J_URI`, `NEO4J_USERNAME` |
-| 15 | `infra/smoke/teardown_smoke.sh` | |
-| 16 | `uv run pharma-infra fabric capacity suspend` and, on Professional, `infra/neo4j/aura.sh pause` | |
+| 12 | `uv run pharma-infra databricks smoke-cte` | |
+| 13 | `uv run pharma-infra databricks smoke-genie` | |
+| 14 | `uv run pharma-infra neo4j aura create`, then `uv run pharma-infra neo4j aura smoke` | `AURA_INSTANCE_ID`, `NEO4J_URI`, `NEO4J_USERNAME`, `NEO4J_PASSWORD` |
+| 15 | `uv run pharma-infra teardown smoke` | |
+| 16 | `uv run pharma-infra fabric capacity suspend` and, on Professional, `uv run pharma-infra neo4j aura pause` | |
 
-Run `grants.sh` after `federation.sh`. It grants on `supply_demo` only when that catalog exists. Running it twice is safe.
+Run `pharma-infra databricks grants` after `federation create`. It grants on `supply_demo` only when that catalog exists. Running it twice is safe.
 
 Once `data/` exists, `uv run pharma-infra fabric load` loads every Fabric table in `data/manifest.json` and verifies the row counts.
 
-Run `teardown_smoke.sh --keep-fabric-table` once P2 has loaded the real `MATERIAL_NDC_XREF`, so the real table is kept.
+Run `uv run pharma-infra teardown smoke --keep-fabric-table` once P2 has loaded the real `MATERIAL_NDC_XREF`, so the real table is kept.
 
 ## Cost per step and how to stop it
 
@@ -133,26 +136,26 @@ All figures are rough. Check current pricing for the chosen region before step 1
 |---|---|---|---|
 | Fabric capacity | Capacity while active | F2 about $0.36 per hour. F4 about $0.72 per hour. | `pharma-infra fabric capacity suspend`. Delete with `pharma-infra fabric capacity delete`. |
 | Fabric workspace, Lakehouse, Fabric smoke tests | Capacity time, OneLake storage | Covered by the capacity. Storage is negligible. | Suspend the capacity. |
-| SQL warehouse | Serverless compute while running | 2X-Small about 4 DBU per hour, roughly $3 per hour. It starts on create. | Auto-stop after 5 idle minutes. `databricks/catalogs_warehouse.sh stop` stops it at once. |
-| Catalogs, schemas, volume | Storage | Negligible | `databricks/catalogs_warehouse.sh delete` |
-| Principals, groups, grants | Nothing | $0 | `databricks/principals.sh delete` |
-| Access Connector, credential, connection, foreign catalog | Nothing by themselves | $0 | `databricks/federation.sh delete` |
+| SQL warehouse | Serverless compute while running | 2X-Small about 4 DBU per hour, roughly $3 per hour. It starts on create. | Auto-stop after 5 idle minutes. `pharma-infra databricks warehouse stop` stops it at once. Delete with `pharma-infra databricks warehouse delete`. |
+| Catalogs, schemas, volume | Storage | Negligible | `pharma-infra databricks catalogs delete` |
+| Principals, groups, grants | Nothing | $0 | `pharma-infra databricks principals delete` |
+| Access Connector, credential, connection, foreign catalog | Nothing by themselves | $0 | `pharma-infra databricks federation delete` |
 | Federation, recursive CTE and Genie smoke tests | Warehouse minutes. Federated reads also draw Fabric capacity. | A few dollars | Warehouse auto-stop. Suspend the capacity. |
-| Aura Free | Nothing | $0. It pauses when idle. | `neo4j/aura.sh delete` |
-| Aura Professional | Instance while running | About $65 per GB per month. 1GB is the default. | `neo4j/aura.sh pause` or `neo4j/aura.sh delete` |
+| Aura Free | Nothing | $0. It pauses when idle. | `pharma-infra neo4j aura delete` |
+| Aura Professional | Instance while running | About $65 per GB per month. 1GB is the default. | `pharma-infra neo4j aura pause` or `pharma-infra neo4j aura delete` |
 
-The largest risk is a resource left running. `smoke/teardown_all.sh` deletes everything. It asks you to type `delete everything` unless `--yes` is passed. It resumes a suspended capacity first, because the `fab` calls in the teardown expect an active capacity. Check the Azure portal, the Databricks account console and the Aura console afterwards.
+The largest risk is a resource left running. `uv run pharma-infra teardown all` deletes everything. It asks you to type `delete everything` unless `--yes` is passed. It resumes a suspended capacity first, because the `fab` calls in the teardown expect an active capacity. Check the Azure portal, the Databricks account console and the Aura console afterwards.
 
-## Open decisions each script depends on
+## Open decisions each command depends on
 
-| Script | Open decision | What changes if the decision changes |
+| Command | Open decision | What changes if the decision changes |
 |---|---|---|
 | `pharma-infra fabric workspace`, `smoke-load`, `smoke-tsql`, `load` | Open 1: Lakehouse or Warehouse | A Warehouse needs a new create step and a `COPY INTO` load instead of the Load Schema Table API. The T-SQL smoke test still applies. |
-| `databricks/federation.sh`, `pharma-infra databricks smoke-federation`, `databricks/smoke_genie.sh` | Open 2: OneLake federation | The fallback copies the 14 supply tables into UC. `federation.sh` is then not run, and the smoke tests point at the copied tables. |
-| `databricks/smoke_genie.sh` | Open 3: Genie One or the Genie Agent | The script tests the Genie Agents API directly. Genie One through its MCP server is not tested here. The grant and principal checks hold for both. |
-| `databricks/smoke_recursive_cte.sh` | Open 4: UC functions, including the BOM trace | The test shows whether a recursive CTE can implement the trace. |
-| `databricks/principals.sh`, `databricks/grants.sh`, `databricks/smoke_genie.sh` | Open 5: one service principal per role | A harness gate instead would make the principals and per-role grants unnecessary. |
-| `neo4j/aura.sh` | Open 6: Aura tier | `AURA_TIER` picks Free or Professional. Professional needs `AURA_REGION`. |
+| `pharma-infra databricks federation`, `smoke-federation`, `smoke-genie` | Open 2: OneLake federation | The fallback copies the 14 supply tables into UC. `federation create` is then not run, and the smoke tests point at the copied tables. |
+| `pharma-infra databricks smoke-genie` | Open 3: Genie One or the Genie Agent | The command tests the Genie Agents API directly. Genie One through its MCP server is not tested here. The grant and principal checks hold for both. |
+| `pharma-infra databricks smoke-cte` | Open 4: UC functions, including the BOM trace | The test shows whether a recursive CTE can implement the trace. |
+| `pharma-infra databricks principals`, `grants`, `smoke-genie` | Open 5: one service principal per role | A harness gate instead would make the principals and per-role grants unnecessary. |
+| `pharma-infra neo4j aura` | Open 6: Aura tier | `AURA_TIER` picks Free or Professional. Professional needs `AURA_REGION`. |
 | `pharma-infra fabric capacity` | Open 9: Azure region | `AZURE_LOCATION` must match the Databricks workspace region. |
 
 ## Fallbacks
@@ -172,7 +175,7 @@ The largest risk is a resource left running. `smoke/teardown_all.sh` deletes eve
 - The Aura create output fields `id`, `connection_url`, `username` and `password` are assumed from the Aura API. They are not verified against a real create.
 - The OneLake DFS upload and the Load Schema Table call are direct HTTPS calls from `pharma_load.fabric_loader`. The token comes from `DefaultAzureCredential`, so `az login` is enough.
 - A loaded table can take minutes to show on the SQL analytics endpoint. After the tables land, `pharma-load fabric --method api` and `pharma-infra fabric smoke-load` call the Refresh SQL Endpoint Metadata API, so the table shows at once. They fail if any table does not sync. This call has not yet run against the real tenant.
-- SQL in the Databricks shell scripts runs through the Statement Execution API with `databricks api post`, because the Databricks CLI has no command that runs a SQL statement. `pharma-infra databricks smoke-federation` uses `databricks-sql-connector` instead.
+- SQL in the Databricks commands runs through the Statement Execution API with the Databricks SDK. `pharma-infra databricks smoke-federation` uses `databricks-sql-connector` instead.
 - The smoke-tsql batches start with `SET NOCOUNT ON`. `mssql-python` returns their rows. This was checked against the live endpoint.
 
 ## Preview features
@@ -182,9 +185,9 @@ The largest risk is a resource left running. `smoke/teardown_all.sh` deletes eve
 | `az` extension `microsoft-fabric` | `pharma-infra fabric capacity` | Preview extension, 1.0.0b1 |
 | Fabric Load Schema Table API | `pharma-infra fabric smoke-load`, `pharma-load fabric` | Beta, called with `?beta=true` |
 | Lakehouse schemas | `pharma-infra fabric workspace` | Check the current label in the Fabric docs |
-| OneLake catalog federation | `databricks/federation.sh` | Treated as preview |
-| `az databricks access-connector` | `databricks/federation.sh` | May print a preview notice |
-| Genie Agents API | `databricks/smoke_genie.sh` | Core not labeled as preview |
+| OneLake catalog federation | `pharma-infra databricks federation` | Treated as preview |
+| `az databricks access-connector` | `pharma-infra databricks federation` | May print a preview notice |
+| Genie Agents API | `pharma-infra databricks smoke-genie` | Core not labeled as preview |
 
 ## Verified against
 

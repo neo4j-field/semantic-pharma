@@ -1,12 +1,273 @@
-"""``pharma-infra neo4j aura``.
+"""``pharma-infra neo4j aura``: the Aura instance, with neo4j-cli.
 
-A stub until the port of infra/neo4j/aura.sh lands.
+Open 6 decides the tier. The recommendation is Free for development and the
+smallest Professional instance for the pilot and full runs.
+
+Credentials never enter the repo. neo4j-cli stores them as a dbms credential in
+its own config, and ``create`` writes the login to the root ``.env`` (mode 600).
+The initial password goes only to that file, never to a log.
 """
 
 from __future__ import annotations
 
+import json
+from typing import Any
+from urllib.parse import urlparse
+
 from pharma_infra.core.cli import CommandGroup
+from pharma_infra.core.context import Context, InfraError
+from pharma_settings import read_env_file
+
+ACTIONS = ("create", "show", "pause", "resume", "smoke", "delete")
+ENV_NOTE = "Written by pharma-infra neo4j aura create"
+NEO4J_KEYS = ("NEO4J_URI", "NEO4J_USERNAME", "NEO4J_PASSWORD")
+LIST_PLACEHOLDER = '{"data":[]}'
+CREATE_PLACEHOLDER = (
+    '{"data":{"id":"<instance-id>","connection_url":"<neo4j+s://...>",'
+    '"username":"neo4j","password":"<secret>"}}'
+)
+SMOKE_PLACEHOLDER = '{"rows":[{"ok":1}]}'
+
+EPILOG = """\
+actions:
+  create  Create the instance and write its login to .env: AURA_INSTANCE_ID,
+          NEO4J_URI, NEO4J_USERNAME and NEO4J_PASSWORD (mode 600). neo4j-cli also
+          stores the login as the dbms credential AURA_DBMS_CREDENTIAL. When .env
+          already holds NEO4J_* values, for example for the local Docker database,
+          create names them and asks before it replaces them. When an instance
+          with the same name exists, create prints its id and writes nothing.
+  show    Print the instance status and connection URL.
+  pause   Pause the instance.
+  resume  Resume the instance.
+  smoke   Run RETURN 1 against the instance with the stored dbms credential.
+  delete  Delete the instance. Empties AURA_INSTANCE_ID in .env, and the NEO4J_*
+          values only when NEO4J_URI still points at this instance. Local Docker
+          settings stay.
+
+Needs: AURA_ORGANIZATION_ID AURA_PROJECT_ID
+       AURA_TIER (free or professional, default free)
+       AURA_INSTANCE_NAME (default semantic-pharma)
+       AURA_CLOUD_PROVIDER (default azure), AURA_REGION and AURA_MEMORY
+       (default 1GB), professional only
+       AURA_CLIENT_CREDENTIAL (optional name of a stored neo4j-cli aura-client
+       credential)
+       AURA_INSTANCE_ID (show, pause, resume, delete; written by create)
+       AURA_DBMS_CREDENTIAL (default semantic-pharma-aura, the neo4j-cli dbms
+       credential name)
+Cost: Free is $0 and pauses when idle. Professional is roughly $65 per GB per
+month while running. Check current Aura pricing for paused instances.
+"""
+
+
+def _parse(text: str, error: str) -> Any:
+    """The JSON in ``text``. ``error`` never quotes the text, which may be secret."""
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as err:
+        raise InfraError(f"{error} ({err.msg})") from None
+
+
+def _data(payload: Any) -> Any:
+    """``.data // .``: the ``data`` member when it is set, else the whole reply."""
+    if isinstance(payload, dict) and payload.get("data") not in (None, False):
+        return payload["data"]
+    return payload
+
+
+def _text(value: Any) -> str:
+    """A JSON value as ``jq -r`` prints it."""
+    return "null" if value is None else str(value)
+
+
+def _field(payload: Any, name: str, default: str = "null") -> str:
+    """``.data.name // .name // default``, as ``jq -r`` prints it."""
+    if not isinstance(payload, dict):
+        return default
+    for source in (payload.get("data"), payload):
+        if isinstance(source, dict) and source.get(name) not in (None, False):
+            return _text(source[name])
+    return default
+
+
+def _file_values(ctx: Context) -> dict[str, str]:
+    """The names and values in the settings file. Never printed."""
+    return read_env_file(ctx.env_file) if ctx.env_file.is_file() else {}
+
+
+def _points_at(uri: str, instance_id: str) -> bool:
+    """True when ``uri`` is the Aura address of ``instance_id``."""
+    host = urlparse(uri).hostname or ""
+    return bool(instance_id) and host.split(".")[0] == instance_id.lower()
+
+
+def instance_id_by_name(ctx: Context, scope: list[str]) -> str:
+    """The id of the first instance called AURA_INSTANCE_NAME, or empty."""
+    out = ctx.capture(
+        LIST_PLACEHOLDER,
+        ["neo4j-cli", "aura", "instance", "list", *scope, "--format", "json"],
+    )
+    items = _data(_parse(out, "neo4j-cli aura instance list did not print JSON"))
+    if isinstance(items, dict):
+        items = list(items.values())
+    if not isinstance(items, list):
+        return ""
+    name = ctx.get("AURA_INSTANCE_NAME")
+    for item in items:
+        if isinstance(item, dict) and item.get("name") == name:
+            return _text(item.get("id"))
+    return ""
+
+
+def _create(ctx: Context, scope: list[str]) -> int:
+    name, tier = ctx.get("AURA_INSTANCE_NAME"), ctx.get("AURA_TIER")
+    existing = instance_id_by_name(ctx, scope)
+    if existing:
+        ctx.log(f"Aura instance {name} already exists with id {existing}.")
+        print(f"AURA_INSTANCE_ID={existing}")
+        return 0
+    size_args: list[str] = []
+    if tier == "free":
+        cost = "Aura Free costs nothing but pauses when idle."
+    else:
+        ctx.require_env("AURA_REGION")
+        memory = ctx.get("AURA_MEMORY")
+        size_args = [
+            "--cloud-provider", ctx.get("AURA_CLOUD_PROVIDER"),
+            "--region", ctx.get("AURA_REGION"),
+            "--memory", memory,
+        ]  # fmt: skip
+        cost = (
+            f"Aura {tier} at {memory} bills roughly $65 per GB per month while running."
+        )
+    stored = [key for key in NEO4J_KEYS if _file_values(ctx).get(key)]
+    if stored:
+        # Ask before the create. Its output holds the only copy of the password.
+        ctx.confirm(
+            f"{ctx.env_file} already holds {', '.join(stored)}, which may point at "
+            "the local Docker database. create replaces them with the Aura login."
+        )
+    ctx.confirm(f"Create Aura {tier} instance {name}? {cost}")
+    # The JSON output holds the initial password. It goes only into .env.
+    # capture() logs the command, never the output.
+    out = ctx.capture(
+        CREATE_PLACEHOLDER,
+        ["neo4j-cli", "aura", "instance", "create", *scope, "--rw", "--wait",
+         "--format", "json", "--name", name, "--type", tier,
+         "--credential-name", ctx.get("AURA_DBMS_CREDENTIAL"), *size_args],
+    )  # fmt: skip
+    created = _parse(
+        out,
+        "neo4j-cli aura instance create did not print JSON. The instance may exist "
+        "now. Check it with pharma-infra neo4j aura show and reset its password "
+        "in the Aura console",
+    )
+    login = {
+        "AURA_INSTANCE_ID": _field(created, "id"),
+        "NEO4J_URI": _field(created, "connection_url"),
+        "NEO4J_USERNAME": _field(created, "username", "neo4j"),
+    }
+    ctx.save_env({**login, "NEO4J_PASSWORD": _field(created, "password")}, ENV_NOTE)
+    for key, value in login.items():
+        print(f"{key}={value}")
+    return 0
+
+
+def _delete(ctx: Context, scope: list[str]) -> int:
+    instance_id = ctx.get("AURA_INSTANCE_ID")
+    ctx.confirm(f"Delete Aura instance {instance_id} and all its data?")
+    ctx.run(["neo4j-cli", "aura", "instance", "delete", instance_id, *scope,
+             "--rw", "--yes", "--force"])  # fmt: skip
+    stored = _file_values(ctx)
+    cleared: dict[str, str] = {}
+    if stored.get("AURA_INSTANCE_ID") == instance_id:
+        cleared["AURA_INSTANCE_ID"] = ""
+    if _points_at(stored.get("NEO4J_URI", ""), instance_id):
+        cleared.update(dict.fromkeys((k for k in NEO4J_KEYS if k in stored), ""))
+    else:
+        ctx.log(
+            f"NEO4J_URI in {ctx.env_file} does not point at {instance_id}. "
+            "Keeping the NEO4J_* settings."
+        )
+    if cleared:
+        ctx.save_env(cleared, ENV_NOTE)
+    return 0
+
+
+def _smoke(ctx: Context) -> int:
+    credential = ctx.get("AURA_DBMS_CREDENTIAL")
+    with ctx.session_log("neo4j_smoke_aura"):
+        try:
+            out = ctx.capture(
+                SMOKE_PLACEHOLDER,
+                ["neo4j-cli", "query", "RETURN 1 AS ok", "--credential", credential,
+                 "--format", "json"],
+            )  # fmt: skip
+        except InfraError:
+            ctx.result(
+                "FAIL",
+                "Aura query failed. A Free instance may be paused. "
+                "Run: pharma-infra neo4j aura resume",
+            )
+            return 1
+        ctx.log(out.strip())
+        ctx.result(
+            "PASS", f"Aura instance answers RETURN 1 with credential {credential}"
+        )
+    return 0
+
+
+def run(ctx: Context, action: str) -> int:
+    """Create, show, pause, resume, smoke-test or delete the Aura instance.
+
+    Free is $0 and pauses when idle. Professional is roughly $65 per GB per month
+    while running.
+    """
+    ctx.require_cmd("neo4j-cli")
+    ctx.require_env("AURA_ORGANIZATION_ID", "AURA_PROJECT_ID")
+    ctx.default_env("AURA_TIER", "free")
+    ctx.default_env("AURA_INSTANCE_NAME", "semantic-pharma")
+    ctx.default_env("AURA_CLOUD_PROVIDER", "azure")
+    ctx.default_env("AURA_MEMORY", "1GB")
+    ctx.default_env("AURA_DBMS_CREDENTIAL", "semantic-pharma-aura")
+    # Scope flags go after the subcommand, where neo4j-cli lists them.
+    scope = ["--organization-id", ctx.get("AURA_ORGANIZATION_ID"),
+             "--project-id", ctx.get("AURA_PROJECT_ID")]  # fmt: skip
+    if ctx.get("AURA_CLIENT_CREDENTIAL"):
+        scope += ["--credential", ctx.get("AURA_CLIENT_CREDENTIAL")]
+    instance = ["neo4j-cli", "aura", "instance"]
+    match action:
+        case "create":
+            return _create(ctx, scope)
+        case "show":
+            ctx.require_env("AURA_INSTANCE_ID")
+            ctx.run([*instance, "get", ctx.get("AURA_INSTANCE_ID"), *scope,
+                     "--format", "json"])  # fmt: skip
+        case "pause":
+            ctx.require_env("AURA_INSTANCE_ID")
+            ctx.run([*instance, "pause", ctx.get("AURA_INSTANCE_ID"), *scope, "--rw"])
+        case "resume":
+            ctx.require_env("AURA_INSTANCE_ID")
+            instance_id = ctx.get("AURA_INSTANCE_ID")
+            ctx.confirm(
+                f"Resume Aura instance {instance_id}? "
+                "A Professional instance bills at the full rate again."
+            )
+            ctx.run([*instance, "resume", instance_id, *scope, "--wait", "--rw"])
+        case "smoke":
+            return _smoke(ctx)
+        case "delete":
+            ctx.require_env("AURA_INSTANCE_ID")
+            return _delete(ctx, scope)
+        case _:
+            raise InfraError(f"unknown aura action {action}")
+    return 0
 
 
 def register(group: CommandGroup) -> None:
-    """Adds no command until the port lands."""
+    parser = group.command(
+        "aura",
+        "manage the Aura instance",
+        EPILOG,
+        lambda args, ctx: run(ctx, args.action),
+    )
+    parser.add_argument("action", choices=ACTIONS)

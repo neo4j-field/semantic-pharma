@@ -50,10 +50,12 @@ uv run pharma-load fabric
 uv run pharma-load verify --platform all
 ```
 
-- **Inputs:** The loaders read `data/manifest.json` and the parquet files it lists. They also need the cloud resources that the `infra/` scripts create.
+- **Verify settings:** `verify --platform all` needs `FABRIC_SQL_ENDPOINT` and `DATABRICKS_WAREHOUSE_ID`. It reads them from the root `.env`, and a value set in the shell wins.
+
+- **Inputs:** The loaders read `data/manifest.json` and the parquet files it lists. They also need the cloud resources that the `pharma-infra` commands create.
 - **Settings:** The Databricks load needs `DATABRICKS_WAREHOUSE_ID` and `PHARMA_STAGING_VOLUME_PATH`. The Fabric load needs `FABRIC_WORKSPACE_ID` and `FABRIC_LAKEHOUSE_ID`.
 - **Databricks load:** The loader stages each parquet file into the UC volume with the Files API. It then creates each schema, creates or replaces each table with the manifest types and comments, and inserts the staged rows. A second run gives the same result.
-- **Reload warning:** A reload replaces every table, which drops the comments, tags, constraints, masks and row filters that arm D added. Run `uv run pharma-dbx deploy --only metadata` after every reload. The harness refuses to start arm D until the masks and row filters are back.
+- **Reload warning:** A reload replaces every table, which drops the comments, tags, constraints, masks and row filters that arm D added. Run `uv run pharma-dbx deploy --plan data/semantic/databricks/deploy_plan.json --profile <admin profile> --var WAREHOUSE_ID=<warehouse id> --only metadata` after every reload. The harness refuses to start arm D until the masks and row filters are back.
 - **Fabric load:** The default `--method api` uploads each file to `Files/staging/` with the OneLake DFS API. It loads each table with the Lakehouse Load Table API and then refreshes the SQL endpoint metadata. A sync failure on any table stops the load.
 - **Fabric fallback:** The `--method fab` option uses the `fab` CLI. Schema-enabled Lakehouses reject it, so the API method is the default.
 - **Fabric comments:** The Lakehouse cannot store comments. The loader logs one warning for each table with a manifest comment.
@@ -90,16 +92,19 @@ uv run pharma-dbx compile --manifest data/manifest.json --data data \
   --out data/semantic/databricks
 uv run pharma-dbx deploy --plan data/semantic/databricks/deploy_plan.json --dry-run
 uv run pharma-dbx deploy --plan data/semantic/databricks/deploy_plan.json \
-  --var WAREHOUSE_ID=<id> --var PARENT_PATH=<path> \
-  --var PAGE_OWNER_ID=<id> --var GENIE_SPACE_ID=<id>
+  --var WAREHOUSE_ID=<id> --var PARENT_PATH=<path> --var PAGE_OWNER_ID=<id>
 uv run pharma-dbx snapshot --dir data/semantic/databricks
 ```
+
+- **Genie space id:** Leave `GENIE_SPACE_ID` unset on the first run. Deploy updates the one space with the same title and parent path, or creates a space, and prints its id. Pass `--var GENIE_SPACE_ID=<id>` on later runs.
+
+> **Known today (2026-11-24):** The Pages API is gated at the account level, so the full deploy stops at the first Pages step. Run `--only build`, `--only metadata`, then `--section domains` and `--section genie`. The `metadata` phase already runs the tag policies. [fabric-databricks.md](runbooks/fabric-databricks.md) step 15 lists the commands.
 
 - **Compile:** `compile` reads the manifest, the data, the knowledge source and the dev questions. It writes to `data/semantic/databricks/`, which is gitignored. The committed `semantic/databricks/` is compiled from the test fixtures, and a test checks it, so never compile real data into it.
 - **Compiled SQL:** The `sql/` folder holds numbered files from `00` to `80`. They create schemas, UC comments, constraints, certification, governance, reference loads, functions, metric views and domain tags.
 - **Other compiled files:** The compile also writes 11 metric view YAML files, the Genie space files, the Domains and Pages files, `uc_metadata.json`, `deploy_plan.json`, `compile_report.md` and `snapshot.json`.
 - **Genie limits:** The compile report checks the Genie space against its limits. The current space uses 40 of 50 data sources, 14 of 100 instructions, 100 of 200 snippets and 7,949 of 25,000 text characters.
-- **Deploy phases:** `deploy` runs three phases in order. `build` creates schemas, reference tables, functions and metric views. `metadata` applies comments, constraints, certification, governance and domain tags. `knowledge` creates tag policies, Domains, Pages and the Genie space.
+- **Deploy phases:** `deploy` runs three phases in order. `build` creates schemas, reference tables, functions and metric views. `metadata` applies comments, constraints, certification, governance, tag policies and domain tags. The tag policies run before the domain tags. `knowledge` creates Domains, Pages and the Genie space.
 - **Deploy rules:** Deploy is idempotent and never deletes. It stops at the first failed step. `--only` runs one phase. `--governance direct|abac` picks the governance SQL, and `direct` is the default.
 - **Snapshot:** `snapshot` prints the arm D layer hash. Pass it to `pharma-eval run` as `--layer-snapshot D=<hash>`.
 
@@ -197,10 +202,10 @@ The plan in [semantic-plan.md](semantic-plan.md) still marks every phase Pending
 | Phase | Name | Status | Evidence |
 | --- | --- | --- | --- |
 | P0 | Data generator | Built | The generator, its tests, `data/manifest.json` and `eval/golden/golden_answers.json` exist. |
-| P1 | Infra and smoke tests | Partly built | Databricks and Fabric scripts have smoke logs. `infra/neo4j/aura.sh` and `smoke_genie.sh` have no smoke log. |
+| P1 | Infra and smoke tests | Partly built | Databricks and Fabric smoke tests have smoke logs. `pharma-infra neo4j aura` and `pharma-infra databricks smoke-genie` have no smoke log. |
 | P2 | Load and verify | Built | Load logs show 29 Databricks tables and 14 Fabric tables. The last verify passed 337 checks. |
 | P3 | Shared knowledge and contracts | Partly built | The knowledge source, `contracts/tables.json` and the imported reference sets exist. |
-| P4a | Databricks semantic layer | Built | The compiler and deployer exist. The verify log shows the row filter and mask live on Databricks. |
+| P4a | Databricks semantic layer | Built | The layer is deployed live from a real-data compile, except the Pages. The Genie space exists. The verify log shows the row filter and mask live on Databricks. |
 | P4b | Neo4j knowledge layer | Partly built | The builder and Cypher files exist. No build, check or snapshot output exists. |
 | P5 | Agent and eval harness | Built | The harness, scorer, auditor, report and dry run exist with tests. No batch has run. |
 | P6 | Pilot and freeze | Not started | `eval/results/` and the holdout set do not exist. |

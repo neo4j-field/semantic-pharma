@@ -60,17 +60,19 @@ Run these commands before either layer compiles.
 
 ### Genie space
 
-The space holds the certified tables, the ratified metric views, the mirrored functions, text instructions and knowledge snippets. Example SQL comes from the dev questions DEV01 to DEV10. DEV08 has no example, because it expects a refusal. The space leaves out deprecated and sandbox tables, `pathpt_lvl`, `paid_rate_rep_v1` and the bounded functions. The compiler checks Genie's limits and reports any trims. The current compile uses 40 of 50 data sources and trims nothing.
+The space holds the certified tables, the ratified metric views, the mirrored functions, text instructions and knowledge snippets. Example SQL comes from the dev questions DEV01 to DEV10. DEV08 has no example, because it expects a refusal. The space leaves out deprecated and sandbox tables, `pathpt_lvl`, `paid_rate_rep_v1` and the bounded functions. The compiler checks Genie's limits. A space over the limit of 200 knowledge store snippets fails the compile with a `CompileError`. The error lists the biggest contributors. The current compile uses 40 of 50 data sources.
 
 ### Deploy
 
 `pharma-dbx deploy` runs `deploy_plan.json` in three phases.
 
 - **Build:** The build phase creates the schemas, loads the reference sets and creates the governance functions, the UC functions and the metric views.
-- **Metadata:** The metadata phase sets comments, constraints, certification tags, governance controls and domain tags. A data reload can wipe this metadata, so deploy re-applies it on every run.
-- **Knowledge:** The knowledge phase creates the tag policies, domains, pages and the Genie space. A new Genie space is created with POST. An existing one is updated with PATCH.
+- **Metadata:** The metadata phase sets comments, constraints, certification tags, governance controls, tag policies and domain tags. The tag policies run before the domain tags. A data reload can wipe this metadata, so deploy re-applies it on every run.
+- **Knowledge:** The knowledge phase creates the domains, pages and the Genie space. Deploy finds the Genie space by `GENIE_SPACE_ID`, or by the same title and parent path. It updates a found space with PATCH and creates a new one with POST.
 
-Every step is safe to run again. `--dry-run` prints the steps without running them. `--only build|metadata|knowledge` runs one phase. `--governance direct|abac` picks the governance variant, and `direct` is the default.
+> **Known today (2026-11-24):** The Pages API is gated at the account level, so the live deploy skips the `pages` section. Every other section is deployed.
+
+Every step is safe to run again. `--dry-run` prints the steps without running them. `--only build|metadata|knowledge` runs one phase. `--governance direct|abac` picks the governance variant, and `direct` is the default. The `abac` variant creates the governed tag `pharma_governance` in its first step, before its policies. The tag allows only the values `pol_phi_02` and `pol_ic_03`, which are the policy ids in use.
 
 ## Neo4j layer: pharma-neo
 

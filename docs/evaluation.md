@@ -58,9 +58,9 @@ The stage order and commands are in [pipeline.md](pipeline.md). The layers behin
 
 - **Roles:** The four roles are FIELD_SALES, COMP_ANALYST, MARKET_ACCESS and SUPPLY_PLANNER.
 - **Principals:** `eval/config/principals.yaml` maps each role to a service principal named `pharma-sp-<role>`. Every arm runs a question as that question's principal.
-- **Credentials:** The Databricks login comes from the `role_<role>` profile in `databrickscfg`. The Fabric login comes from a client id and secret in `fabric_principals.env`. Both files live in `$PHARMA_SECRETS_DIR`, which defaults to `~/.config/semantic-pharma`.
+- **Credentials:** The Databricks login uses OAuth machine-to-machine with `PHARMA_DBX_<ROLE>_CLIENT_ID` and `PHARMA_DBX_<ROLE>_CLIENT_SECRET`. The Fabric login uses `PHARMA_FABRIC_<ROLE>_CLIENT_ID` and `PHARMA_FABRIC_<ROLE>_CLIENT_SECRET`. All of them live in the root `.env`. `pharma-infra databricks principals create` and `pharma-infra fabric principals create` write them there.
 - **Enforcement:** UC row filters, column masks and grants apply to every arm's Databricks queries. No arm gets a harness gate.
-- **Governance preflight:** Before an arm D run, the harness reads `information_schema.column_masks` and `row_filters`. It refuses to start if any mask or filter is missing.
+- **Governance preflight:** Before an arm D run, the harness reads `information_schema.column_masks` and `row_filters`. It queries each catalog's `information_schema` separately. It refuses to start if any mask or filter is missing. The expected controls come from the deployed compile that the `governance_sql` key in `eval/config/harness.yaml` names. The default is `data/semantic/databricks/sql/40_governance.sql`. The harness also refuses to start if the deployed row filters differ from the committed `semantic/databricks/sql/40_governance.sql`.
 
 ## Transcripts and run records
 

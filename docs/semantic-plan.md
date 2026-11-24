@@ -307,8 +307,8 @@ These contracts let the workstreams run in parallel. Each one is written down in
   - [ ] Scripts create the UC catalogs `pharma_demo` and `pharma_semantic`, a UC volume for staging, and a serverless SQL warehouse with auto-stop.
   - [ ] Scripts create one service principal per role, with UC groups for FIELD_SALES, COMP_ANALYST, MARKET_ACCESS and SUPPLY_PLANNER.
   - [ ] Scripts create the Access Connector, the storage credential, the OneLake connection and the `supply_demo` foreign catalog.
-  - [ ] Scripts create or document the Aura instance and store its credentials outside the repo.
-  - [ ] `infra/env.example` lists every variable the scripts need, with no secret values.
+  - [ ] Scripts create or document the Aura instance and store its credentials in the gitignored root `.env`.
+  - [ ] The root `.env.sample` lists every variable the commands need, with no secret values.
   - [ ] Smoke test: one parquet file loads into the Lakehouse with `fab cp` and `fab table load`. If it fails, the OneLake DFS and Load Table fallback is proven instead.
   - [ ] Smoke test: the T-SQL traps behave on the SQL analytics endpoint as the spec describes. These are the missing recursive CTE and the dashed NDC.
   - [ ] Smoke test: the federated table is queryable from the SQL warehouse, and its row count matches.
@@ -538,6 +538,7 @@ These folders would be added under `semantic-pharma/`.
 ```text
 semantic-pharma/
   pyproject.toml                 one uv project; console scripts for each package
+  .env.sample                    variable names only, no secrets
   src/
     pharma_data/                 P0 generator and golden answers
     pharma_load/                 P2 Databricks loader, Fabric loader, verify
@@ -552,7 +553,6 @@ semantic-pharma/
     databricks/                  catalogs, volume, warehouse, principals, federation
     neo4j/                       Aura instance setup
     smoke/                       smoke test logs
-    env.example                  variable names only, no secrets
   contracts/
     tables.json                  C1, derived from the manifest
     tools.md                     C3

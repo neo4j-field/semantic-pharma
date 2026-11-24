@@ -38,7 +38,7 @@ The project needs Python 3.13 and [uv](https://docs.astral.sh/uv/). The cloud st
 ## Commands
 
 - **`pharma-data`:** This command generates the parquet dataset and the golden answers.
-- **`pharma-load`:** This command loads the data into Databricks and Fabric and verifies the row counts.
+- **`pharma-load`:** This command loads the data into Databricks and Fabric. It verifies that each table exists and checks its types, row count and fingerprint, plus any extra tables.
 - **`pharma-knowledge`:** This command validates and compiles the shared knowledge source.
 - **`pharma-dbx`:** This command builds and deploys the Databricks layer for arm D.
 - **`pharma-neo`:** This command builds and loads the Neo4j graph for arm N.
@@ -73,4 +73,4 @@ Plans:
 
 ## Credentials
 
-Credentials stay outside the repo. Settings live in `infra/.env`, and secrets live in `$PHARMA_SECRETS_DIR`. Neither one is committed.
+Settings and secrets live in one `.env` file at the repo root. Git ignores it, so it is never committed. Run `cp .env.sample .env` and fill in the account settings. The create commands write the ids and credentials they make into `.env`. Run `uv run pharma-infra env check` to find problems with the file.

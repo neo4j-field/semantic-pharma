@@ -138,7 +138,7 @@ Print one phase only. The phases are `build`, `metadata` and `knowledge`.
 uv run pharma-dbx deploy --plan data/semantic/databricks/deploy_plan.json --dry-run --only metadata
 ```
 
-Print the ABAC variant of the governance steps. The default is `direct`.
+Print the ABAC variant of the governance steps. The default is `direct`. The ABAC section first creates the governed tag `pharma_governance`, which its policies match.
 
 ```bash
 uv run pharma-dbx deploy --plan data/semantic/databricks/deploy_plan.json --dry-run --governance abac
@@ -177,10 +177,10 @@ uv run pharma-infra fabric principals show --dry-run
 uv run pharma-infra databricks smoke-federation --dry-run
 ```
 
-`pharma-infra` reads `infra/.env` when that file exists. The printed commands then show your real names and ids. Point `PHARMA_ENV_FILE` at a missing file to see placeholders instead:
+`pharma-infra` reads the root `.env` when that file exists. The printed commands then show your real names and ids. Point `PHARMA_ENV_FILE` at `.env.sample` to see placeholders instead. A `PHARMA_ENV_FILE` that names a missing file stops the command with an error.
 
 ```bash
-PHARMA_ENV_FILE=/nonexistent uv run pharma-infra fabric capacity show --dry-run
+PHARMA_ENV_FILE=.env.sample uv run pharma-infra fabric capacity show --dry-run
 ```
 
 For the real commands, see `fabric-commands.md` and `fabric-test.md`.
@@ -252,7 +252,7 @@ uv run mypy
 | `pharma-knowledge` or `pharma-dbx` reports that `data/manifest.json` is missing | The data set has not been generated yet. `data/` is not in git. | Run `uv run pharma-data generate`. |
 | `git status` shows changes in `eval/golden/` after `pharma-data golden` | The data set came from a seed other than 42. | Run `uv run pharma-data generate` with the default seed, then `uv run pharma-data golden`. |
 | `git status` shows changes in `semantic/databricks/` after a compile | The compile wrote real-data output into the fixture tree. | Run `git checkout semantic/databricks`, then compile again with `--out data/semantic/databricks`. |
-| A `pharma-infra` dry run prints real resource names | The command read `infra/.env`. | Set `PHARMA_ENV_FILE=/nonexistent` for the dry run. |
+| A `pharma-infra` dry run prints real resource names | The command read the root `.env`. | Set `PHARMA_ENV_FILE=.env.sample` for the dry run. |
 | The Docker tests skip with "Docker is not available" | The tests need a running Docker daemon. | Start Docker, or run `uv run pytest -m "not docker"`. |
 | `uv sync` cannot find Python 3.13 | The project accepts only Python 3.13. | Run `uv python install 3.13`, then `uv sync`. |
 | "OpenSSL library could not be loaded" on macOS | The ODBC driver in `mssql-python` loads only OpenSSL 1.0, 1.1 or 3. Homebrew's `openssl` alias points to OpenSSL 4. | Allow the repo `.envrc` with direnv, or export `DYLD_LIBRARY_PATH="$(brew --prefix openssl@3)/lib"`. See `fabric-commands.md`. |

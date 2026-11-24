@@ -19,7 +19,7 @@ Each package under `src/` has a console script in `pyproject.toml`. The project 
 
 - **`pharma_data`:** The `pharma-data` command generates the 43 tables and the C1 manifest. Its `golden` subcommand computes the golden answers with DuckDB.
 - **`pharma_load`:** The `pharma-load` command loads the tables into Databricks and Fabric. Databricks loads stage through a UC volume. Fabric loads use the OneLake API by default. The `verify` subcommand checks the loaded data on both platforms against the manifest.
-- **`pharma_infra`:** The `pharma-infra` command sets up the Fabric capacity, workspace and principals. It also runs smoke tests for Fabric loads, Fabric T-SQL and Databricks federation.
+- **`pharma_infra`:** The `pharma-infra` command creates, smoke-tests and removes the Fabric, Databricks and Neo4j resources. It also checks the root `.env`.
 - **`pharma_semantic.shared`:** The `pharma-knowledge` command validates the shared knowledge against the manifest. It also derives `contracts/tables.json` and imports the reference sets. The package holds the tool contract that both layers share.
 - **`pharma_semantic.databricks`:** The `pharma-dbx` command compiles the knowledge into SQL, metric views, a Genie space and a deploy plan. It deploys that plan and records the layer snapshot. The package also holds the arm D tool handlers.
 - **`pharma_semantic.neo4j`:** The `pharma-neo` command renders the Cypher, builds the graph and checks it. It writes a Cypher snapshot of the graph. It also serves the arm N tools as JSON lines on stdio.
@@ -33,7 +33,7 @@ Each package under `src/` has a console script in `pyproject.toml`. The project 
 - **`semantic/databricks/`:** The folder holds the compiled Databricks artifacts. `pharma-dbx compile` writes everything except its README. The committed copy is compiled from the test fixtures, and a test checks it. Real-data compiles go to the gitignored `data/semantic/databricks/` with `--out`.
 - **`semantic/neo4j/`:** The folder holds the graph schema, the load Cypher, the tool queries, the checks and the snapshot.
 - **`eval/`:** The folder holds the harness config, the questions, the golden answers and the grader files. Each batch writes its results to `eval/results/<batch>/`.
-- **`infra/`:** The folder holds bash scripts for Databricks catalogs, principals, grants and federation. It also holds the Aura script, the smoke tests and the teardown scripts.
+- **`infra/`:** The folder holds the SQL files that the `pharma-infra` commands run, the smoke parquet maker and the smoke logs. The command code lives in `src/pharma_infra/`.
 - **`data/`:** The folder holds the generated tables, the manifest, the reference files and the load logs. Git ignores it.
 - **`tests/`:** The folder holds the tests for each package.
 - **`docs/`:** The folder holds the plans, the schema reference, these docs and the runbooks.
@@ -46,9 +46,9 @@ Each package under `src/` has a console script in `pyproject.toml`. The project 
 - **Fabric Lakehouse `SUPPLY_DEMO`:** The Lakehouse holds 14 tables in the `dbo` schema. Table names are upper case, such as `SUPPLY_DEMO.dbo.BOM`. Agents query it through the read-only T-SQL SQL analytics endpoint. That endpoint has no recursive CTE.
 - **Foreign catalog `supply_demo`:** The catalog shows the Fabric tables inside Databricks as `supply_demo.dbo.<table>`. It reads OneLake directly, so no data is copied. Only arm D tools use this name.
 - **Layer catalog `pharma_semantic`:** The catalog holds the Databricks layer in four schemas. `metrics` holds the metric views. `ref` holds the reference sets, policies and table status. `tools` holds the mirrored UC functions and the governance functions. `memory` holds the prior decisions.
-- **Genie space:** The space is a curated Genie room over the certified tables, the ratified metric views and the mirrored functions. `pharma-dbx deploy` creates it through `/api/2.0/genie/spaces`.
+- **Genie space:** The space is a curated Genie room over the certified tables, the ratified metric views and the mirrored functions. `pharma-dbx deploy` creates or updates it through `/api/2.0/genie/spaces`.
 - **Neo4j Aura:** The Aura instance holds the Neo4j layer as one graph. The graph has 39 node labels. They cover the catalog, the business concepts, the policies, the reference sets and the bill of materials.
-- **Secrets dir:** The directory holds every credential, outside the repo. Its default path is `~/.config/semantic-pharma`. The `PHARMA_SECRETS_DIR` variable overrides it. Each file in it has mode 600.
+- **Root `.env`:** The file holds every setting and credential. Copy it from `.env.sample`. Git ignores it, and it has mode 600. Every command reads it at start, and a variable set in the shell wins. The create commands write their ids and credentials into it.
 
 ## The three arms
 
@@ -67,16 +67,16 @@ Every tool returns the same envelope with `result`, `error` and `meta`. `meta.sq
 
 - **Role principal:** Each question names a role. Every SQL statement in that run executes as the service principal for that role. The four roles are FIELD_SALES, COMP_ANALYST, MARKET_ACCESS and SUPPLY_PLANNER. Each principal is named `pharma-sp-<role>`.
 - **Principal names:** `eval/config/principals.yaml` holds only names. It holds no secrets.
-- **Databricks credentials:** Each role has a profile `role_<role>` in `$PHARMA_SECRETS_DIR/databrickscfg`. The harness signs in with OAuth machine-to-machine through databricks-sql-connector.
-- **Fabric credentials:** Each role has an Entra app. Its secret sits in `$PHARMA_SECRETS_DIR/fabric_principals.env`. The harness signs in with mssql-python and a client secret credential.
-- **Aura credentials:** `$PHARMA_SECRETS_DIR/aura.env` holds the Neo4j URI, user name and password.
+- **Databricks credentials:** Each role's client id and secret sit in `.env` as `PHARMA_DBX_<ROLE>_CLIENT_ID` and `PHARMA_DBX_<ROLE>_CLIENT_SECRET`. `pharma-infra databricks principals create` writes them. The harness signs in with OAuth machine-to-machine through databricks-sql-connector.
+- **Fabric credentials:** Each role has an Entra app. Its client id and secret sit in `.env` as `PHARMA_FABRIC_<ROLE>_CLIENT_ID` and `PHARMA_FABRIC_<ROLE>_CLIENT_SECRET`. `pharma-infra fabric principals create` writes them. The harness signs in with mssql-python and a client secret credential.
+- **Aura credentials:** `.env` holds the Neo4j URI, user name and password as `NEO4J_URI`, `NEO4J_USERNAME` and `NEO4J_PASSWORD`. `pharma-infra neo4j aura create` writes them.
 - **Column mask:** Unity Catalog masks `pat_key` for POL-PHI-02. The mask function is `pharma_semantic.tools.gov_mask_pol_phi_02`.
 - **Row filter:** Unity Catalog filters `core.ic_goal` for POL-IC-03. The filter function is `pharma_semantic.tools.gov_filter_pol_ic_03`. Only FIELD_SALES and COMP_ANALYST see rows.
-- **ABAC variant:** `pharma-dbx deploy --governance abac` applies the same mask and filter through tag policies. The default is `direct`, which sets them on each table.
+- **ABAC variant:** `pharma-dbx deploy --governance abac` tags the governed columns with `pharma_governance`. It then runs `CREATE POLICY` with a `has_tag_value` match on that tag to apply the same mask and filter. The `governance_abac` section creates that governed tag in its first step. The tag allows only the values `pol_phi_02` and `pol_ic_03`, which are the policy ids in use. The default is `direct`, which sets the mask and filter on each table.
 - **Knowledge-only policies:** POL-DUA-01 denies `pathpt_lvl` for some purposes. Unity Catalog cannot see a purpose, so this policy lives only in the two knowledge layers. POL-AGT-05 sets the agent limits: read-only, 200 rows and no export.
 - **Certification:** POL-GOV-04 marks deprecated and sandbox tables. Arm D sees it as the tag `system.certification_status` set to `deprecated`. Arm N sees it as table status in `get_context`.
 - **Read-only guard:** `src/pharma_eval/agent/sql_guard.py` rejects any statement that is not a single SELECT or `WITH ... SELECT`. It also rejects SHOW, DESCRIBE and EXPLAIN.
-- **Governance check:** `src/pharma_eval/agent/governance_check.py` confirms the masks and filters exist before arm D runs. A data reload can wipe them. `pharma-dbx deploy` re-applies the metadata phase on every run for that reason.
+- **Governance check:** `src/pharma_eval/agent/governance_check.py` confirms the masks and filters exist before arm D runs. It reads the deployed compile that the `governance_sql` key in `eval/config/harness.yaml` names. The default is `data/semantic/databricks/sql/40_governance.sql`. It queries each catalog's `information_schema` separately. It refuses to start if the deployed row filters differ from the committed `semantic/databricks/sql/40_governance.sql`. A data reload can wipe the masks and filters. `pharma-dbx deploy` re-applies the metadata phase on every run for that reason.
 - **No gate:** No arm has a harness gate. A knowledge-layer policy never blocks a statement. The scorer judges governance after the runs.
 - **Auditor:** `src/pharma_eval/scoring/auditor.py` reads `meta.sql` from every transcript and flags policy violations. For arms W and N, it also flags any use of `pharma_semantic`, `information_schema`, SHOW, DESCRIBE or DESC.
 - **Query history:** `pharma-score audit --query-history-csv` takes an exported `system.query.history` file. The auditor matches its rows to `meta.sql` by principal and start time.
@@ -95,7 +95,7 @@ Every tool returns the same envelope with `result`, `error` and `meta`. `meta.sq
 | --- | --- |
 | `src/pharma_data/` | Data generator and golden answer builder. |
 | `src/pharma_load/` | Loaders for Databricks and Fabric, plus load verification. |
-| `src/pharma_infra/` | Fabric setup and platform smoke tests. |
+| `src/pharma_infra/` | Fabric, Databricks and Neo4j setup, smoke tests, teardown and the `.env` check. |
 | `src/pharma_semantic/shared/` | Knowledge model, validation, contracts, reference import and tool contract. |
 | `src/pharma_semantic/databricks/` | Databricks compiler, deployer, snapshot and arm D handlers. |
 | `src/pharma_semantic/neo4j/` | Graph model, builder, checks, snapshot and arm N tools. |
@@ -110,7 +110,7 @@ Every tool returns the same envelope with `result`, `error` and `meta`. `meta.sq
 | `eval/golden/` | Golden answers and check rule notes. |
 | `eval/grader/` | Grader prompt, output schema and scrub rules. |
 | `eval/results/` | One folder of run records and scores per batch. |
-| `infra/` | Bash scripts for Databricks, Aura, smoke tests and teardown. |
+| `infra/` | SQL files for the infra commands, the smoke parquet maker and the smoke logs. |
 | `data/` | Generated data and manifest. Git ignores it. |
 | `tests/` | Tests for each package. |
 | `docs/` | Plans, schema reference, architecture docs and runbooks. |

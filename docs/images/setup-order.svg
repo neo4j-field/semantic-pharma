@@ -20,10 +20,10 @@
 <text x="365.0" y="99.1" font-size="12" text-anchor="middle" fill="#1f2937">pharma-infra fabric</text>
 <rect x="484.0" y="64.0" width="262.0" height="46.0" rx="6" fill="#fde8e1" stroke="#c2410c" stroke-width="1.5"/>
 <text x="615.0" y="83.7" font-size="14" text-anchor="middle" fill="#1f2937" font-weight="bold">Databricks</text>
-<text x="615.0" y="99.1" font-size="12" text-anchor="middle" fill="#1f2937">infra/databricks</text>
+<text x="615.0" y="99.1" font-size="12" text-anchor="middle" fill="#1f2937">pharma-infra databricks</text>
 <rect x="754.0" y="64.0" width="202.0" height="46.0" rx="6" fill="#e0ecfb" stroke="#1d4ed8" stroke-width="1.5"/>
 <text x="855.0" y="83.7" font-size="14" text-anchor="middle" fill="#1f2937" font-weight="bold">Neo4j</text>
-<text x="855.0" y="99.1" font-size="12" text-anchor="middle" fill="#1f2937">infra/neo4j</text>
+<text x="855.0" y="99.1" font-size="12" text-anchor="middle" fill="#1f2937">pharma-infra neo4j</text>
 <rect x="964.0" y="64.0" width="232.0" height="46.0" rx="6" fill="#f1f5f9" stroke="#475569" stroke-width="1.5"/>
 <text x="1080.0" y="83.7" font-size="14" text-anchor="middle" fill="#1f2937" font-weight="bold">Eval</text>
 <text x="1080.0" y="99.1" font-size="12" text-anchor="middle" fill="#1f2937">after both layers</text>
@@ -78,11 +78,11 @@
 <rect x="502.0" y="610.0" width="226.0" height="28.0" rx="6" fill="#fde8e1" stroke="#c2410c" stroke-width="1.5"/>
 <circle cx="517" cy="624.0" r="10" fill="#ffffff" stroke="#c2410c" stroke-width="1.2"/>
 <text x="517.0" y="628.3" font-size="12" text-anchor="middle" fill="#1f2937" font-weight="bold">12</text>
-<text x="533.0" y="628.3" font-size="12" text-anchor="start" fill="#1f2937">catalogs_warehouse.sh create</text>
+<text x="533.0" y="628.3" font-size="12" text-anchor="start" fill="#1f2937">warehouse, catalogs create</text>
 <rect x="502.0" y="654.0" width="226.0" height="28.0" rx="6" fill="#fde8e1" stroke="#c2410c" stroke-width="1.5"/>
 <circle cx="517" cy="668.0" r="10" fill="#ffffff" stroke="#c2410c" stroke-width="1.2"/>
 <text x="517.0" y="672.3" font-size="12" text-anchor="middle" fill="#1f2937" font-weight="bold">13</text>
-<text x="533.0" y="672.3" font-size="12" text-anchor="start" fill="#1f2937">principals.sh create</text>
+<text x="533.0" y="672.3" font-size="12" text-anchor="start" fill="#1f2937">principals create</text>
 <rect x="676.4" y="659.0" width="46.6" height="18.0" rx="9.0" fill="#fef3c7" stroke="#b45309" stroke-width="1.2"/>
 <text x="699.7" y="672.3" font-size="12" text-anchor="middle" fill="#92400e" font-weight="bold">admin</text>
 <rect x="272.0" y="698.0" width="186.0" height="28.0" rx="6" fill="#dff3ee" stroke="#0f766e" stroke-width="1.5"/>
@@ -92,11 +92,11 @@
 <rect x="502.0" y="742.0" width="226.0" height="28.0" rx="6" fill="#fde8e1" stroke="#c2410c" stroke-width="1.5"/>
 <circle cx="517" cy="756.0" r="10" fill="#ffffff" stroke="#c2410c" stroke-width="1.2"/>
 <text x="517.0" y="760.3" font-size="12" text-anchor="middle" fill="#1f2937" font-weight="bold">15</text>
-<text x="533.0" y="760.3" font-size="12" text-anchor="start" fill="#1f2937">federation.sh create</text>
+<text x="533.0" y="760.3" font-size="12" text-anchor="start" fill="#1f2937">federation create</text>
 <rect x="502.0" y="786.0" width="226.0" height="28.0" rx="6" fill="#fde8e1" stroke="#c2410c" stroke-width="1.5"/>
 <circle cx="517" cy="800.0" r="10" fill="#ffffff" stroke="#c2410c" stroke-width="1.2"/>
 <text x="517.0" y="804.3" font-size="12" text-anchor="middle" fill="#1f2937" font-weight="bold">16</text>
-<text x="533.0" y="804.3" font-size="12" text-anchor="start" fill="#1f2937">grants.sh</text>
+<text x="533.0" y="804.3" font-size="12" text-anchor="start" fill="#1f2937">grants</text>
 <rect x="502.0" y="830.0" width="226.0" height="28.0" rx="6" fill="#fde8e1" stroke="#c2410c" stroke-width="1.5"/>
 <circle cx="517" cy="844.0" r="10" fill="#ffffff" stroke="#c2410c" stroke-width="1.2"/>
 <text x="517.0" y="848.3" font-size="12" text-anchor="middle" fill="#1f2937" font-weight="bold">17</text>
@@ -104,19 +104,19 @@
 <rect x="502.0" y="874.0" width="226.0" height="28.0" rx="6" fill="#fde8e1" stroke="#c2410c" stroke-width="1.5"/>
 <circle cx="517" cy="888.0" r="10" fill="#ffffff" stroke="#c2410c" stroke-width="1.2"/>
 <text x="517.0" y="892.3" font-size="12" text-anchor="middle" fill="#1f2937" font-weight="bold">18</text>
-<text x="533.0" y="892.3" font-size="12" text-anchor="start" fill="#1f2937">smoke_recursive_cte.sh</text>
+<text x="533.0" y="892.3" font-size="12" text-anchor="start" fill="#1f2937">smoke-cte</text>
 <rect x="502.0" y="918.0" width="226.0" height="28.0" rx="6" fill="#fde8e1" stroke="#c2410c" stroke-width="1.5"/>
 <circle cx="517" cy="932.0" r="10" fill="#ffffff" stroke="#c2410c" stroke-width="1.2"/>
 <text x="517.0" y="936.3" font-size="12" text-anchor="middle" fill="#1f2937" font-weight="bold">19</text>
-<text x="533.0" y="936.3" font-size="12" text-anchor="start" fill="#1f2937">smoke_genie.sh</text>
+<text x="533.0" y="936.3" font-size="12" text-anchor="start" fill="#1f2937">smoke-genie</text>
 <rect x="772.0" y="962.0" width="166.0" height="28.0" rx="6" fill="#e0ecfb" stroke="#1d4ed8" stroke-width="1.5"/>
 <circle cx="787" cy="976.0" r="10" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.2"/>
 <text x="787.0" y="980.3" font-size="12" text-anchor="middle" fill="#1f2937" font-weight="bold">20</text>
-<text x="803.0" y="980.3" font-size="12" text-anchor="start" fill="#1f2937">aura.sh create</text>
+<text x="803.0" y="980.3" font-size="12" text-anchor="start" fill="#1f2937">aura create</text>
 <rect x="772.0" y="1006.0" width="166.0" height="28.0" rx="6" fill="#e0ecfb" stroke="#1d4ed8" stroke-width="1.5"/>
 <circle cx="787" cy="1020.0" r="10" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.2"/>
 <text x="787.0" y="1024.3" font-size="12" text-anchor="middle" fill="#1f2937" font-weight="bold">21</text>
-<text x="803.0" y="1024.3" font-size="12" text-anchor="start" fill="#1f2937">aura.sh smoke</text>
+<text x="803.0" y="1024.3" font-size="12" text-anchor="start" fill="#1f2937">aura smoke</text>
 <rect x="272.0" y="1050.0" width="186.0" height="28.0" rx="6" fill="#dff3ee" stroke="#0f766e" stroke-width="1.5"/>
 <circle cx="287" cy="1064.0" r="10" fill="#ffffff" stroke="#0f766e" stroke-width="1.2"/>
 <text x="287.0" y="1068.3" font-size="12" text-anchor="middle" fill="#1f2937" font-weight="bold">22</text>
@@ -140,7 +140,7 @@
 <rect x="502.0" y="1182.0" width="226.0" height="28.0" rx="6" fill="#fde8e1" stroke="#c2410c" stroke-width="1.5"/>
 <circle cx="517" cy="1196.0" r="10" fill="#ffffff" stroke="#c2410c" stroke-width="1.2"/>
 <text x="517.0" y="1200.3" font-size="12" text-anchor="middle" fill="#1f2937" font-weight="bold">27</text>
-<text x="533.0" y="1200.3" font-size="12" text-anchor="start" fill="#1f2937">grants.sh again</text>
+<text x="533.0" y="1200.3" font-size="12" text-anchor="start" fill="#1f2937">grants again</text>
 <rect x="982.0" y="1226.0" width="196.0" height="28.0" rx="6" fill="#f1f5f9" stroke="#475569" stroke-width="1.5"/>
 <circle cx="997" cy="1240.0" r="10" fill="#ffffff" stroke="#475569" stroke-width="1.2"/>
 <text x="997.0" y="1244.3" font-size="12" text-anchor="middle" fill="#1f2937" font-weight="bold">28</text>
@@ -161,7 +161,7 @@
 <circle cx="997" cy="1416.0" r="10" fill="#ffffff" stroke="#475569" stroke-width="1.2"/>
 <text x="997.0" y="1420.3" font-size="12" text-anchor="middle" fill="#1f2937" font-weight="bold">32</text>
 <text x="1013.0" y="1420.3" font-size="12" text-anchor="start" fill="#1f2937">teardown</text>
-<text x="1080.0" y="1448.0" font-size="12" text-anchor="middle" fill="#475569">capacity suspend · aura.sh pause</text>
+<text x="1080.0" y="1448.0" font-size="12" text-anchor="middle" fill="#475569">capacity suspend · aura pause</text>
 <path d="M 135.0 154.0 L 135.0 169.0" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 135.0 198.0 L 135.0 213.0" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 135.0 242.0 L 135.0 257.0" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
@@ -206,5 +206,5 @@
 <text x="455.5" y="1500.3" font-size="12" text-anchor="middle" fill="#92400e" font-weight="bold">admin</text>
 <text x="490.2" y="1500.0" font-size="12" text-anchor="start" fill="#1f2937">needs a Fabric admin or a Databricks account admin</text>
 <text x="24.0" y="1526.0" font-size="12" text-anchor="start" fill="#475569">Fabric steps run as uv run pharma-infra fabric &lt;step&gt;. Step 22 runs pharma-load fabric, then verify. infra/README.md steps 15 and 16 (smoke teardown, suspend) are left out.</text>
-<text x="24.0" y="1546.0" font-size="12" text-anchor="start" fill="#475569">Step 14 may need an Entra admin when app registration is restricted. Step 27 re-runs grants.sh after pharma-dbx deploy.</text>
+<text x="24.0" y="1546.0" font-size="12" text-anchor="start" fill="#475569">Step 14 may need an Entra admin when app registration is restricted. Step 27 re-runs grants after pharma-dbx deploy.</text>
 </svg>

@@ -56,27 +56,26 @@ Each item must be true before the pilot starts.
 - **Databricks:** The serverless warehouse, the `pharma_demo` catalog with 29 tables, the `supply_demo` foreign catalog and the grants must exist. The warehouse starts by itself on the first query.
 - **Arm D layer:** `pharma-dbx deploy` must have run, and `semantic/databricks/snapshot.json` must hold the layer hash. The column masks and row filters must be in place. The harness checks them before arm D runs.
 - **Arm N layer:** The Aura instance must be running, and `pharma-neo build` must have loaded the graph. See [neo4j-aura.md](neo4j-aura.md).
-- **Role principals:** Each of the four roles needs a Databricks principal and a Fabric principal. `infra/databricks/principals.sh create` writes `databrickscfg`. `uv run pharma-infra fabric principals create` writes `fabric_principals.env`. Both files live in `$PHARMA_SECRETS_DIR`, which defaults to `~/.config/semantic-pharma`.
-- **Neo4j credentials:** `infra/neo4j/aura.sh create` writes `aura.env` into the same secrets directory. The harness reads `NEO4J_URI`, `NEO4J_USERNAME` and `NEO4J_PASSWORD` from it.
+- **Role principals:** Each of the four roles needs a Databricks principal and a Fabric principal. `uv run pharma-infra databricks principals create` writes `PHARMA_DBX_<ROLE>_CLIENT_ID` and `PHARMA_DBX_<ROLE>_CLIENT_SECRET` to `.env`. The harness signs in to Databricks with OAuth M2M from those keys. `uv run pharma-infra fabric principals create` writes `AZURE_TENANT_ID` and the `PHARMA_FABRIC_<ROLE>_*` keys to `.env`.
+- **Neo4j credentials:** `uv run pharma-infra neo4j aura create` writes `NEO4J_URI`, `NEO4J_USERNAME` and `NEO4J_PASSWORD` to `.env`. The harness reads them from there.
 
 ### Environment variables
 
-`pharma-eval` and `pharma-score` read the shell environment only. They do not read `infra/.env`. Load it into the shell first, or use your `.envrc`.
+`pharma-eval` and `pharma-score` read the root `.env` when they start. A variable set in the shell wins over the file. Check the file before the pilot.
 
 ```bash
-set -a; source infra/.env; set +a
+uv run pharma-infra env check
 ```
 
-The harness needs these names. The values stay in your files.
+The harness needs these names. The values stay in `.env`.
 
 | Variable | Used for |
 |---|---|
 | `ANTHROPIC_API_KEY` | The agent model and the grader. The Anthropic SDK reads it. |
 | `DATABRICKS_HOST` | The Databricks workspace. |
 | `DATABRICKS_WAREHOUSE_ID` or `DATABRICKS_HTTP_PATH` | The SQL warehouse. |
-| `PHARMA_GENIE_SPACE_ID` | The arm D Genie space. `pharma-dbx deploy` prints the id. `infra/env.example` does not list it yet. |
+| `PHARMA_GENIE_SPACE_ID` | The arm D Genie space. `pharma-dbx deploy` prints the id after the Genie step succeeds. Arm D does not start without it. |
 | `FABRIC_SQL_ENDPOINT` | The Lakehouse SQL analytics endpoint. |
-| `PHARMA_SECRETS_DIR` | The secrets directory. It is optional. |
 
 ## Procedure: pilot, freeze, full batch
 
@@ -98,8 +97,8 @@ The Fabric capacity must be active for Fabric queries and for OneLake federation
 ```bash
 uv run pharma-infra fabric capacity resume
 uv run pharma-infra fabric capacity show
-infra/neo4j/aura.sh resume
-infra/neo4j/aura.sh show
+uv run pharma-infra neo4j aura resume
+uv run pharma-infra neo4j aura show
 ```
 
 ### 3. Read the arm D layer hash
@@ -186,9 +185,11 @@ Stop cost as soon as the batch ends. Scoring needs no cloud resource, except the
 
 ```bash
 uv run pharma-infra fabric capacity suspend
-infra/databricks/catalogs_warehouse.sh stop
-infra/neo4j/aura.sh pause
+uv run pharma-infra databricks warehouse stop
+uv run pharma-infra neo4j aura pause
 ```
+
+- **Warehouse name:** `pharma-infra databricks warehouse stop` stops the warehouse named in `DATABRICKS_WAREHOUSE_NAME`. Set it to the reused warehouse when you did not create `pharma-serverless`.
 
 ## The re-run rule
 
@@ -303,11 +304,11 @@ jq -r 'select(.violation_count > 0) | .run_id' eval/results/B1/audit.jsonl
 | Resource | Rate | How the bill stops |
 |---|---|---|
 | Fabric capacity F2 | About $0.36 per hour while active. | `pharma-infra fabric capacity suspend` stops it. |
-| Databricks serverless warehouse, 2X-Small | About $3 per hour while running. Genie queries run on it too. | It stops by itself after 5 idle minutes. `catalogs_warehouse.sh stop` stops it now. |
-| Neo4j Aura Professional | About $65 per GB per month while running. | `aura.sh pause` pauses it. Check Aura pricing for the paused rate. |
+| Databricks serverless warehouse, 2X-Small | About $3 per hour while running. Genie queries run on it too. | A warehouse that `pharma-infra databricks warehouse create` created stops by itself after 5 idle minutes. A reused warehouse keeps its own auto-stop setting. `pharma-infra databricks warehouse stop` stops it now. |
+| Neo4j Aura Professional | About $65 per GB per month while running. | `pharma-infra neo4j aura pause` pauses it. Check Aura pricing for the paused rate. |
 | Neo4j Aura Free | $0. | It pauses by itself when idle. A pause during a batch causes infra failures, so the plan uses Professional for the runs. |
 | Anthropic API | $4 input, $20 output, $0.20 cache read and $5 cache write per million tokens. | Each run prints its cost. The grader adds one call per run. |
-| Entra apps, UC catalogs, access connector | Free, or storage only. | `teardown_all.sh` and `fabric principals delete` remove them. |
+| Entra apps, UC catalogs, access connector | Free, or storage only. | `pharma-infra teardown all` and `pharma-infra fabric principals delete` remove them. |
 
 ## Daily stop checklist
 
@@ -325,19 +326,19 @@ The state reads `Paused`.
 ### 2. Stop the warehouse
 
 ```bash
-infra/databricks/catalogs_warehouse.sh stop
-infra/databricks/catalogs_warehouse.sh show
+uv run pharma-infra databricks warehouse stop
+uv run pharma-infra databricks warehouse show
 ```
 
-The `state` field in the JSON reads `STOPPED` or `STOPPING`.
+The `state` field in the JSON reads `STOPPED` or `STOPPING`. Both commands act on the warehouse named in `DATABRICKS_WAREHOUSE_NAME`.
 
 ### 3. Pause the Aura instance
 
 Skip this step on Aura Free.
 
 ```bash
-infra/neo4j/aura.sh pause
-infra/neo4j/aura.sh show
+uv run pharma-infra neo4j aura pause
+uv run pharma-infra neo4j aura show
 ```
 
 The `status` field in the JSON reads `paused` or `pausing`.
@@ -345,7 +346,7 @@ The `status` field in the JSON reads `paused` or `pausing`.
 ### 4. Check the portals
 
 - **Azure portal:** The Fabric capacity shows the status Paused.
-- **Databricks workspace:** SQL Warehouses shows `pharma-serverless` as Stopped.
+- **Databricks workspace:** SQL Warehouses shows the warehouse in `DATABRICKS_WAREHOUSE_NAME` as Stopped. The default name is `pharma-serverless`.
 - **Aura console:** The `semantic-pharma` instance shows Paused.
 
 ## Delete everything
@@ -370,7 +371,7 @@ uv run pharma-infra fabric capacity resume
 
 ### 3. Delete the Fabric role principals
 
-`teardown_all.sh` does not delete them. Run this step before the workspace goes away, because it removes the workspace roles first. It deletes the apps, the `pharma-fabric-sps` group and `fabric_principals.env`.
+`pharma-infra teardown all` does not delete them. Run this step before the workspace goes away, because it removes the workspace roles first. It deletes the apps and the `pharma-fabric-sps` group. It empties their keys in `.env`.
 
 ```bash
 uv run pharma-infra fabric principals delete --dry-run
@@ -379,7 +380,7 @@ uv run pharma-infra fabric principals delete
 
 ### 4. Delete the arm D Genie space
 
-`teardown_all.sh` does not delete the Genie space that `pharma-dbx deploy` created. This step uses the same command that `teardown_smoke.sh` uses.
+`pharma-infra teardown all` does not delete the Genie space that `pharma-dbx deploy` created. This step makes the same `genie trash-space` call that `pharma-infra teardown smoke` makes.
 
 ```bash
 databricks genie trash-space "$PHARMA_GENIE_SPACE_ID"
@@ -387,20 +388,23 @@ databricks genie trash-space "$PHARMA_GENIE_SPACE_ID"
 
 ### 5. Run the full teardown
 
-The script deletes, in order: the smoke objects, the Aura instance, the OneLake federation objects and access connector, the Databricks role principals and groups, both UC catalogs and the warehouse, the Fabric workspace with the Lakehouse, and the Fabric capacity. Set `AURA_INSTANCE_ID` so the Aura step runs. Type `delete everything` when it asks.
+`pharma-infra teardown all` first resumes a paused Fabric capacity. It then deletes, in order: the smoke objects, the Aura instance, the OneLake federation objects and access connector, the Databricks role principals and groups, both UC catalogs, the SQL warehouse, the Fabric workspace with the Lakehouse, and the Fabric capacity. Set `AURA_INSTANCE_ID` so the Aura step runs. Type `delete everything` when it asks.
+
+> **Shared warehouse:** `pharma-infra databricks warehouse delete` deletes only the warehouse in `DATABRICKS_WAREHOUSE_ID`. It deletes it only when the warehouse has the tag `project=semantic-pharma`. It never deletes the shared warehouse `1ad956697a680c71`. A reused shared warehouse stays, and the SQL warehouse step reports a failure.
 
 ```bash
-infra/smoke/teardown_all.sh --dry-run
-infra/smoke/teardown_all.sh
+uv run pharma-infra teardown all --dry-run
+uv run pharma-infra teardown all
 ```
 
-A failed step does not stop the others. The script lists every failed step at the end and exits 1. Run the owning script for each failed step by hand.
+A failed step does not stop the others. The command lists every failed step at the end and exits 1. Run the owning command for each failed step by hand.
 
 ```bash
-infra/neo4j/aura.sh delete
-infra/databricks/federation.sh delete
-infra/databricks/principals.sh delete
-infra/databricks/catalogs_warehouse.sh delete
+uv run pharma-infra neo4j aura delete
+uv run pharma-infra databricks federation delete
+uv run pharma-infra databricks principals delete
+uv run pharma-infra databricks catalogs delete
+uv run pharma-infra databricks warehouse delete
 uv run pharma-infra fabric workspace delete
 uv run pharma-infra fabric capacity delete
 ```
@@ -411,32 +415,32 @@ uv run pharma-infra fabric capacity delete
 - **Microsoft Entra admin center:** App registrations shows no `pharma-sp-*` app. Groups shows no `pharma-fabric-sps`.
 - **Fabric portal:** The workspace is gone.
 - **Databricks account console:** Service principals shows no `pharma-sp-*`. Groups shows no role group.
-- **Databricks workspace:** Catalog Explorer shows no `pharma_demo`, `pharma_semantic` or `supply_demo`. SQL Warehouses shows no `pharma-serverless`. Genie shows no semantic-pharma space.
+- **Databricks workspace:** Catalog Explorer shows no `pharma_demo`, `pharma_semantic` or `supply_demo`. SQL Warehouses shows no `pharma-serverless`. A reused shared warehouse is still there. Genie shows no semantic-pharma space.
 - **Aura console:** The `semantic-pharma` instance is gone.
-- **Secrets directory:** `$PHARMA_SECRETS_DIR` holds no `databrickscfg`, `fabric_principals.env` or `aura.env`.
+- **Old credential files:** `uv run pharma-infra env check` lists any old credential file that still exists. Delete each one by hand.
 
 ```bash
-ls -la "${PHARMA_SECRETS_DIR:-$HOME/.config/semantic-pharma}"
+uv run pharma-infra env check
 ```
 
 ## Troubleshooting
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `config error: environment variable X is not set`, exit 2 | The shell lacks a variable. `pharma-eval` does not read `infra/.env`. | Run `set -a; source infra/.env; set +a`, then export the missing name. |
-| `set DATABRICKS_HTTP_PATH or DATABRICKS_WAREHOUSE_ID` | Neither warehouse variable is set. | Set `DATABRICKS_WAREHOUSE_ID` from `catalogs_warehouse.sh show`. |
+| `config error: environment variable X is not set`, exit 2 | `.env` lacks the variable, or its value is empty. | Set the name in `.env`. Run `uv run pharma-infra env check` to list the `.env.sample` names that `.env` lacks. |
+| `set DATABRICKS_HTTP_PATH or DATABRICKS_WAREHOUSE_ID` | Neither warehouse variable is set. | Run `uv run pharma-infra databricks warehouse create`. It writes `DATABRICKS_WAREHOUSE_ID` to `.env`. |
 | `arm D needs --layer-snapshot D=<hash>` | Arm D ran without its hash. | Pass `--layer-snapshot "D=$DSNAP"` from procedure step 3. |
 | `--layer-snapshot D=... does not match ...` | The arm D layer changed after you read the hash. | Read the hash again before the pilot. After the freeze, find out why the layer changed and stop the batch. |
 | `data/manifest.json has manifest hash ..., but ... was built from ...` | The data and the golden answers come from different seeds. | Regenerate the data and run `pharma-data golden` from one seed. |
 | `contracts/tables.json does not exist` | The table catalog was never derived. | Run `uv run pharma-knowledge contracts`. |
-| `Unity Catalog governance is missing ...` | A table reload dropped the masks or row filters. | Run `uv run pharma-dbx deploy --only metadata`. |
-| `could not connect to Neo4j at ...` | The Aura instance is paused or the credentials are wrong. | Run `infra/neo4j/aura.sh resume`, then check `aura.env` in the secrets directory. |
-| `Databricks config file ... is missing` | The role profiles were never written. | Run `infra/databricks/principals.sh create`. |
+| `Unity Catalog governance is missing ...` | A table reload dropped the masks or row filters. | Run `uv run pharma-dbx deploy --plan data/semantic/databricks/deploy_plan.json --profile <admin profile> --var WAREHOUSE_ID=<warehouse id> --only metadata`. |
+| `could not connect to Neo4j at ...` | The Aura instance is paused or the credentials are wrong. | Run `uv run pharma-infra neo4j aura resume`, then check the `NEO4J_*` values in `.env`. |
+| `credentials not set: ...` | `.env` lacks the role keys. | Run `uv run pharma-infra databricks principals create` for the `PHARMA_DBX_*` keys. Run `uv run pharma-infra fabric principals create` for the Fabric keys. If the keys are still in the old credential files, run `uv run pharma-infra env migrate`. |
 | Fabric runs fail with connection errors | The capacity is paused, or the tenant blocks service principals. | Run `pharma-infra fabric capacity resume`. Ask a Fabric admin to allow `pharma-fabric-sps` under "Service principals can call Fabric public APIs". |
 | Exit 3 after `pharma-eval run` | Some runs still failed after their retries. | Fix the platform, then run the same command with `--rerun-infra`. |
 | Many Genie answers time out | Genie took longer than `timeout_s: 180`. | Keep those runs. A Genie timeout is a result, not an infra failure. |
 | `warning: ... is in neither answer key` | A question has no entry in the eval or holdout key. | Add the key entry, or pass `--holdout-key` with the right file. |
 | `human_review.csv exists; move it before drawing a new sample` | An earlier sample is in the batch folder. | Move both `human_review*.csv` files aside if you want a new draw. |
 | `... has review ids but ... human_review_key.csv does not exist` | The key file is missing or in another folder. | Put the key next to the review file, or pass `--human-key`. |
-| `teardown_all.sh` exits 1 | One or more steps failed. | Run the owning script for each listed step by hand. A resource left running keeps billing. |
-| The Fabric workspace delete fails | The capacity is paused. | `teardown_all.sh` resumes it by itself. When you delete by hand, run `pharma-infra fabric capacity resume` first. |
+| `pharma-infra teardown all` exits 1 | One or more steps failed. | Run the owning command for each listed step by hand. A resource left running keeps billing. |
+| The Fabric workspace delete fails | The capacity is paused. | `pharma-infra teardown all` resumes it by itself. When you delete by hand, run `pharma-infra fabric capacity resume` first. |

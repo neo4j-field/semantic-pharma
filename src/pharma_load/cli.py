@@ -47,6 +47,7 @@ from pharma_load.fabric_loader import (
 from pharma_load.manifest import Manifest, ManifestError, load_manifest
 from pharma_load.report import LoadError
 from pharma_load.verify import run_verify
+from pharma_semantic.shared.cli_common import load_settings
 from pharma_semantic.shared.tool_contract import Platform
 
 log = logging.getLogger("pharma_load")
@@ -54,8 +55,10 @@ log = logging.getLogger("pharma_load")
 RELOAD_WARNING = (
     "WARNING: reloading replaced the pharma_demo tables, which drops the deployed "
     "comments, tags, constraints, column masks and row filters. Run "
-    "`uv run pharma-dbx deploy --only metadata` before any arm D run. The harness "
-    "refuses arm D until the masks and row filters are back."
+    "`uv run pharma-dbx deploy --plan data/semantic/databricks/deploy_plan.json "
+    "--profile <admin profile> --var WAREHOUSE_ID=<warehouse id> --only metadata` "
+    "before any arm D run. The harness refuses arm D until the masks and row "
+    "filters are back."
 )
 
 
@@ -229,6 +232,7 @@ def _write_log(log_dir: Path, command: str, record: dict[str, Any]) -> Path:
 
 
 def main(argv: Sequence[str] | None = None, clients: Clients | None = None) -> int:
+    load_settings("pharma-load")
     args = build_parser().parse_args(argv)
     logging.basicConfig(
         level=logging.INFO, format="%(levelname)s %(name)s: %(message)s"

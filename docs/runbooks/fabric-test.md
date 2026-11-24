@@ -24,7 +24,7 @@ This tests the upload and load commands. It does not test the `pharma-load` Pyth
 
 This one needs one small script. The `pharma-load` tests build a small data set in the real manifest format. It has 6 tables: 3 Databricks tables and 3 Fabric tables. The Fabric tables are `MATERIAL_NDC_XREF`, `DC_INV` and `BOM` in `SUPPLY_DEMO.dbo`.
 
-Today the data set exists only inside the tests, in `write_fixture` at `tests/pharma_load/conftest.py:242`. A short script could write it to a folder. Then you would run:
+Today the data set exists only inside the tests, in `write_fixture` at `tests/pharma_load/conftest.py:248`. A short script could write it to a folder. Then you would run:
 
 ```bash
 pharma-load fabric --manifest <dir>/data/manifest.json

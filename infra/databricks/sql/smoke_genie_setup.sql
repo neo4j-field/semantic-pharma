@@ -1,4 +1,4 @@
--- Smoke-only UC table for the Genie check. teardown_smoke.sh drops the whole schema.
+-- Smoke-only UC table for the Genie check. pharma-infra teardown smoke drops the whole schema.
 -- PROD_NDC11 holds undashed NDCs, so a join to the federated XREF needs REPLACE.
 CREATE SCHEMA IF NOT EXISTS pharma_demo.p1_smoke
 COMMENT 'P1 smoke-test objects. Safe to drop.';

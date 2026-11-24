@@ -1,8 +1,8 @@
 """The four roles and their principal names, read from eval/config/principals.yaml.
 
 Only names come from that file: the service principal display name and the
-``.env`` key names that hold each role's Fabric credentials. Secrets live in
-the root ``.env``.
+``.env`` key names that hold each role's Databricks and Fabric credentials.
+Secrets live in the root ``.env``.
 """
 
 from __future__ import annotations
@@ -30,22 +30,18 @@ class FabricKeys:
 
 @dataclass(frozen=True)
 class RoleNames:
+    """One role: its principal name and the ``.env`` names of its credentials."""
+
     role: Role
     name: str
     fabric: FabricKeys | None
+    dbx_client_id_key: str
+    dbx_client_secret_key: str
 
     @property
     def slug(self) -> str:
         """FIELD_SALES -> field-sales."""
         return self.role.value.lower().replace("_", "-")
-
-    @property
-    def dbx_client_id_key(self) -> str:
-        return f"PHARMA_DBX_{self.role.value}_CLIENT_ID"
-
-    @property
-    def dbx_client_secret_key(self) -> str:
-        return f"PHARMA_DBX_{self.role.value}_CLIENT_SECRET"
 
 
 def _fabric(entry: Any) -> FabricKeys | None:
@@ -59,6 +55,15 @@ def _fabric(entry: Any) -> FabricKeys | None:
         )
     except (KeyError, TypeError) as err:
         raise InfraConfigError(f"{PRINCIPALS_YAML}: bad fabric block: {err}") from err
+
+
+def _databricks(role: Role, entry: Any) -> tuple[str, str]:
+    """The block's key names, or PHARMA_DBX_<ROLE>_CLIENT_ID and _SECRET."""
+    block = entry if isinstance(entry, dict) else {}
+    return (
+        str(block.get("client_id") or f"PHARMA_DBX_{role.value}_CLIENT_ID"),
+        str(block.get("client_secret") or f"PHARMA_DBX_{role.value}_CLIENT_SECRET"),
+    )
 
 
 def role_names(path: Path = PRINCIPALS_YAML) -> list[RoleNames]:
@@ -75,5 +80,14 @@ def role_names(path: Path = PRINCIPALS_YAML) -> list[RoleNames]:
             raise InfraConfigError(f"{path}: unknown role {key}") from err
         if not isinstance(entry, dict) or not entry.get("name"):
             raise InfraConfigError(f"{path}: {key} needs a name")
-        found.append(RoleNames(role, str(entry["name"]), _fabric(entry.get("fabric"))))
+        client_id_key, client_secret_key = _databricks(role, entry.get("databricks"))
+        found.append(
+            RoleNames(
+                role,
+                str(entry["name"]),
+                _fabric(entry.get("fabric")),
+                client_id_key,
+                client_secret_key,
+            )
+        )
     return found
