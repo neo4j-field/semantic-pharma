@@ -22,13 +22,13 @@ from pharma_eval.agent.fakes import (
     tool_response,
     tool_use,
 )
-from pharma_eval.agent.llm import LLMError, LLMResponse
+from pharma_eval.agent.llm import LLMContextTooLongError, LLMError, LLMResponse
 from pharma_eval.agent.loop import run_agent
 from pharma_eval.agent.prompts import system_prompt, user_message
 from pharma_eval.agent.registry import ToolContext, ToolRegistry
 from pharma_eval.agent.runner import Runner, RunSpec, build_schedule
 from pharma_eval.questions import load_questions
-from pharma_eval.records import Arm, Role, read_runs
+from pharma_eval.records import CONTEXT_TOO_LONG, Arm, Role, read_runs
 from pharma_semantic.shared.tool_contract import Platform
 
 
@@ -164,6 +164,66 @@ def test_runner_records_infra_errors_and_reruns(root: Path, tmp_path: Path) -> N
     assert fixed.failed_ids() == set()
     assert fixed.run_all(schedule) == []
     assert len(read_runs(fixed.runs_path)) == 4
+
+
+class OutgrowsTheWindowLLM:
+    """Answers the first call of each run with a tool call, then says the
+    conversation is too long."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def create(self, **kwargs: object) -> LLMResponse:
+        self.calls += 1
+        if self.calls % 2:
+            use = tool_use("run_sql", {"platform": "databricks", "sql": "SELECT 1"})
+            return tool_response(use)
+        raise LLMContextTooLongError(
+            "Error code: 400 - prompt is too long: 1000001 tokens > 1000000 maximum"
+        )
+
+
+def test_loop_ends_a_conversation_over_the_context_window(ctx: ToolContext) -> None:
+    run = run_agent(
+        llm=OutgrowsTheWindowLLM(),  # type: ignore[arg-type]
+        registry=_registry(),
+        system="sys",
+        user="q",
+        ctx=ctx,
+    )
+    assert run.stop_reason == CONTEXT_TOO_LONG
+    # The turn before the error counts, with its usage and its tool call.
+    assert run.model_turns == 1
+    assert run.usage.output_tokens > 0
+    assert [c.name for c in run.tool_calls] == ["run_sql"]
+    assert run.events[-1]["type"] == "model_error"
+    assert "prompt is too long" in run.events[-1]["error"]
+
+
+def test_runner_goes_on_after_a_run_over_the_context_window(
+    root: Path, tmp_path: Path
+) -> None:
+    questions = load_questions(root / "eval/questions/questions.yaml")
+    schedule = [
+        RunSpec("B1", Arm.WAREHOUSE, questions.by_id(qid), 1) for qid in ("Q1", "Q2")
+    ]
+    runner = _runner(root, tmp_path, OutgrowsTheWindowLLM())
+    records = runner.run_all(schedule)
+    # One attempt each: the batch goes on and nothing is retried.
+    assert [r.run_id for r in records] == ["B1_W_Q1_r1", "B1_W_Q2_r1"]
+    for record in records:
+        assert record.infra_error is None
+        assert record.stop_reason == CONTEXT_TOO_LONG
+        assert record.context_too_long
+        assert record.cost_usd > 0
+        assert record.sql_queries == 1
+    assert read_runs(runner.runs_path) == records
+    assert runner.completed_ids() == {"B1_W_Q1_r1", "B1_W_Q2_r1"}
+    assert runner.failed_ids() == set()
+    # A restart skips both runs.
+    assert runner.run_all(schedule) == []
+    raw = (tmp_path / records[0].raw_path).read_text().splitlines()
+    assert json.loads(raw[-1])["stop_reason"] == CONTEXT_TOO_LONG
 
 
 def test_dry_run_cli(

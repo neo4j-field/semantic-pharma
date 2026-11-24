@@ -214,13 +214,15 @@ def test_fabric_credentials_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
 EVERY_ROLE = frozenset(Role)
 EVERYTHING: dict[Service, frozenset[Role]] = dict.fromkeys(Service, EVERY_ROLE)
-# The endpoint settings harness.yaml names, each with a value named after it.
+# The endpoint settings harness.yaml names, and the AI Gateway's sign-in profile,
+# each with a value named after it.
 ENDPOINT_NAMES = (
     "DATABRICKS_HOST",
     "DATABRICKS_HTTP_PATH",
     "DATABRICKS_WAREHOUSE_ID",
     "PHARMA_GENIE_SPACE_ID",
     "FABRIC_SQL_ENDPOINT",
+    "DATABRICKS_CONFIG_PROFILE",
 )
 ENDPOINTS = {name: f"value-of-{name}" for name in ENDPOINT_NAMES}
 DBX_PATH = "DATABRICKS_HTTP_PATH or DATABRICKS_WAREHOUSE_ID"
@@ -283,6 +285,7 @@ def test_require_environment_names_every_missing_key(root: Path) -> None:
         DBX_PATH,
         "PHARMA_GENIE_SPACE_ID",
         "FABRIC_SQL_ENDPOINT",
+        "DATABRICKS_CONFIG_PROFILE",
     }
 
 
@@ -295,6 +298,7 @@ def test_endpoints_are_required_only_for_needed_services(root: Path) -> None:
         Service.GENIE: {"DATABRICKS_HOST", "PHARMA_GENIE_SPACE_ID"},
         Service.FABRIC_SQL: {"FABRIC_SQL_ENDPOINT"},
         Service.NEO4J: None,
+        Service.AI_GATEWAY: {"DATABRICKS_HOST", "DATABRICKS_CONFIG_PROFILE"},
     }
     for service, expected in cases.items():
         needs = {service: EVERY_ROLE}
@@ -338,6 +342,7 @@ def test_endpoint_names_follow_harness_yaml(root: Path) -> None:
     )
     assert harness.endpoint_env(Service.FABRIC_SQL) == (("MY_FABRIC",),)
     assert harness.endpoint_env(Service.NEO4J) == ()
+    assert harness.endpoint_env(Service.AI_GATEWAY) == (("MY_HOST",),)
 
 
 def test_resolve_application_ids(root: Path) -> None:
@@ -377,12 +382,15 @@ def test_every_arm_reaches_both_sql_platforms_through_its_base_tools(
 
 def test_run_needs_signs_in_as_the_question_roles(root: Path) -> None:
     roles = {Role.FIELD_SALES}
+    # Every run calls the model through the AI Gateway, which signs in as no role.
     assert cli.run_needs(_arms(root), [Arm.WAREHOUSE], roles) == {
+        Service.AI_GATEWAY: frozenset(),
         Service.DATABRICKS_SQL: frozenset(roles),
         Service.FABRIC_SQL: frozenset(roles),
     }
     # Arm D's governance guard reads Unity Catalog as every principal.
     assert cli.run_needs(_arms(root), [Arm.DATABRICKS], roles) == {
+        Service.AI_GATEWAY: frozenset(),
         Service.DATABRICKS_SQL: EVERY_ROLE,
         Service.FABRIC_SQL: frozenset(roles),
         Service.GENIE: frozenset(roles),
@@ -539,8 +547,8 @@ def test_cmd_run_requires_only_what_the_run_uses(
     monkeypatch: pytest.MonkeyPatch,
     no_credentials: dict[Role, Principal],
 ) -> None:
-    """An arm W run of one question needs the two SQL endpoints and that role's
-    keys, and nothing else: no Genie space and no Neo4j."""
+    """An arm W run of one question needs the two SQL endpoints, that role's keys
+    and the AI Gateway profile, and nothing else: no Genie space and no Neo4j."""
     role = load_questions(root / "eval/questions/questions.yaml").by_id("Q1").role
     args = _run_args(root, tmp_path, "--arms", "W", "--ids", "Q1")
     with pytest.raises(ConfigError) as exc:
@@ -550,9 +558,14 @@ def test_cmd_run_requires_only_what_the_run_uses(
         "DATABRICKS_HOST",
         DBX_PATH,
         "FABRIC_SQL_ENDPOINT",
+        "DATABRICKS_CONFIG_PROFILE",
     }
     # With them set, the check passes and the run goes on to build its backends.
-    for key in keys | {"DATABRICKS_WAREHOUSE_ID", "FABRIC_SQL_ENDPOINT"}:
+    for key in keys | {
+        "DATABRICKS_WAREHOUSE_ID",
+        "FABRIC_SQL_ENDPOINT",
+        "DATABRICKS_CONFIG_PROFILE",
+    }:
         monkeypatch.setenv(key, SECRET)
     monkeypatch.setenv("DATABRICKS_HOST", HOST)
 
@@ -1034,10 +1047,16 @@ def test_cmd_run_arm_w_in_azure_cli_mode_needs_no_fabric_keys(
         "DATABRICKS_HOST",
         DBX_PATH,
         "FABRIC_SQL_ENDPOINT",
+        "DATABRICKS_CONFIG_PROFILE",
     }
-    # With only the Databricks keys and the endpoints set, the run probes the
-    # az login and then goes on to build its backends.
-    for key in {*dbx.keys, "DATABRICKS_WAREHOUSE_ID", "FABRIC_SQL_ENDPOINT"}:
+    # With only the Databricks keys, the endpoints and the profile set, the run
+    # probes the az login and then goes on to build its backends.
+    for key in {
+        *dbx.keys,
+        "DATABRICKS_WAREHOUSE_ID",
+        "FABRIC_SQL_ENDPOINT",
+        "DATABRICKS_CONFIG_PROFILE",
+    }:
         monkeypatch.setenv(key, SECRET)
     monkeypatch.setenv("DATABRICKS_HOST", HOST)
     steps: list[str] = []
@@ -1195,7 +1214,9 @@ def test_cmd_run_stops_before_the_first_run_when_openssl_cannot_load(
     fabric = FakeSqlBackend(Platform.FABRIC, fail_with=OPENSSL_DRIVER_TEXT)
     monkeypatch.setattr(cli, "databricks_backend", lambda endpoint: dbx)
     monkeypatch.setattr(cli, "fabric_backend", lambda *args: fabric)
-    monkeypatch.setattr(cli, "AnthropicMessagesClient", lambda **kwargs: object())
+    monkeypatch.setattr(
+        cli.AnthropicMessagesClient, "for_gateway", lambda *args, **kwargs: object()
+    )
 
     def runner(**kwargs: object) -> None:
         raise AssertionError("the runs started after the driver check failed")

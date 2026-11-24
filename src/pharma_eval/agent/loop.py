@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
 from pharma_eval.agent.cost import Usage
-from pharma_eval.agent.llm import LLMClient
+from pharma_eval.agent.llm import LLMClient, LLMContextTooLongError
 from pharma_eval.agent.registry import ToolContext, ToolRegistry
+from pharma_eval.records import CONTEXT_TOO_LONG
 from pharma_semantic.shared.tool_contract import utc_timestamp
 
 EXCERPT_CHARS = 150
@@ -65,8 +66,16 @@ def run_agent(
     ctx: ToolContext,
     max_turns: int = 25,
     clock: Callable[[], float] = time.monotonic,
+    tags: Mapping[str, str] | None = None,
 ) -> AgentRun:
-    """Run the loop until the model stops, refuses, runs out of tokens or turns."""
+    """Run the loop until the model stops, refuses, runs out of tokens or turns,
+    or the conversation outgrows the context window.
+
+    A conversation that outgrows the window ends with stop_reason
+    context_too_long. The run keeps the usage of the turns before it, and its
+    record counts as a completed, failed run. tags go on every model call, for
+    usage tracking in the AI Gateway.
+    """
     run = AgentRun(messages=[{"role": "user", "content": user}])
     started = clock()
     tools = registry.definitions()
@@ -75,7 +84,22 @@ def run_agent(
             run.stop_reason = "max_turns"
             break
         turn_started = clock()
-        response = llm.create(system=system, messages=run.messages, tools=tools)
+        try:
+            response = llm.create(
+                system=system, messages=run.messages, tools=tools, tags=tags
+            )
+        except LLMContextTooLongError as exc:
+            run.stop_reason = CONTEXT_TOO_LONG
+            run.events.append(
+                {
+                    "ts": utc_timestamp(),
+                    "type": "model_error",
+                    "step": run.model_turns + 1,
+                    "stop_reason": CONTEXT_TOO_LONG,
+                    "error": str(exc),
+                }
+            )
+            break
         run.model_turns += 1
         run.usage.add(response.usage)
         run.messages.append({"role": "assistant", "content": response.content})

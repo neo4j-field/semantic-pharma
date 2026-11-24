@@ -3,7 +3,8 @@
 The final score of a run is the human score when a reviewer gave one, else the
 deterministic checker score when the question has a checker, else the grader score.
 A run whose last attempt failed for an infra reason gets the verdict ``infra_error``
-and no score.
+and no score. A run whose conversation outgrew the context window gets score 0 and
+the verdict ``context_too_long``, with no checker or grader score.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from pharma_eval.records import SCORES_COLUMNS, RunRecord
+from pharma_eval.records import CONTEXT_TOO_LONG, SCORES_COLUMNS, RunRecord
 from pharma_eval.scoring.grader import VERDICTS
 
 INFRA_VERDICT = "infra_error"
@@ -99,6 +100,8 @@ def score_row(record: RunRecord, inputs: ScoreInputs) -> dict[str, Any]:
     score = None if record.infra_error else final_score(deterministic, grader, human)
     if record.infra_error:
         verdict = INFRA_VERDICT
+    elif record.context_too_long:
+        score, verdict = 0.0, CONTEXT_TOO_LONG
     else:
         verdict = "" if score is None else VERDICTS.get(score, "")
     row = {

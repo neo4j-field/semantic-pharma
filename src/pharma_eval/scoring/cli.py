@@ -1,13 +1,13 @@
 """pharma-score: check, grade, audit, score and report a batch.
 
 pharma-score check --results-dir eval/results/B1 [--holdout-key holdout.json]
-pharma-score grade --results-dir eval/results/B1          # calls the API
+pharma-score grade --results-dir eval/results/B1          # calls the AI Gateway
 pharma-score audit --results-dir eval/results/B1 [--query-history-csv history.csv]
 pharma-score sample-human --results-dir eval/results/B1 --seed 7
 pharma-score scores --results-dir eval/results/B1 [--human human_review.csv]
 pharma-score report --results-dir eval/results/B1
 pharma-score replay-checker --original-dir <experiment-1-conversation>
-pharma-score replay-grader --original-dir <experiment-1-conversation>  # calls the API
+pharma-score replay-grader --original-dir <experiment-1-conversation>  # the gateway
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from pharma_eval.agent.config import ConfigError, load_harness_config
-from pharma_eval.agent.llm import AnthropicMessagesClient
+from pharma_eval.agent.llm import AnthropicMessagesClient, Gateway, LLMRequestError
 from pharma_eval.questions import Question, load_questions
 from pharma_eval.records import RunRecord, read_runs
 from pharma_eval.scoring.auditor import (
@@ -152,7 +152,7 @@ def cmd_check(args: argparse.Namespace) -> int:
     rows = []
     for record in _runs(args.results_dir):
         question = questions[record.question_id]
-        if record.infra_error or question.checker is None:
+        if record.infra_error or record.context_too_long or question.checker is None:
             continue
         entry = _key_entry(key, record, "no checker score, so it scores by grader")
         if entry is None:
@@ -182,8 +182,9 @@ def cmd_check(args: argparse.Namespace) -> int:
 
 def _grader(args: argparse.Namespace) -> Grader:
     harness = load_harness_config(args.config_dir / "harness.yaml")
-    llm = AnthropicMessagesClient(
-        model=args.grader_model or harness.model,
+    llm = AnthropicMessagesClient.for_gateway(
+        Gateway.from_env(harness),
+        model=args.grader_endpoint or harness.llm.endpoint,
         max_tokens=harness.max_tokens,
         effort=harness.effort,
         thinking_display=harness.thinking_display,
@@ -211,7 +212,7 @@ def cmd_grade(args: argparse.Namespace) -> int:
     grader = _grader(args)
     rows = dict(existing)
     for record in _runs(args.results_dir):
-        if record.infra_error or record.run_id in existing:
+        if record.infra_error or record.context_too_long or record.run_id in existing:
             continue
         question = questions[record.question_id]
         entry = _key_entry(key, record, "the grader sees a null key")
@@ -274,7 +275,7 @@ def sample_human(
     rng = random.Random(seed)
     by_arm: dict[str, list[RunRecord]] = {}
     for record in records:
-        if not record.infra_error:
+        if not record.infra_error and not record.context_too_long:
             by_arm.setdefault(record.arm.value, []).append(record)
     sample: list[RunRecord] = []
     for arm in sorted(by_arm):
@@ -440,13 +441,19 @@ def build_parser() -> argparse.ArgumentParser:
     def grading(p: argparse.ArgumentParser) -> None:
         p.add_argument("--config-dir", type=Path, default=DEFAULT_CONFIG)
         p.add_argument("--grader-dir", type=Path, default=DEFAULT_GRADER_DIR)
-        p.add_argument("--grader-model", help="default: the harness model")
+        p.add_argument(
+            "--grader-endpoint",
+            help="the AI Gateway model name to grade with; default harness.yaml "
+            "llm.endpoint",
+        )
 
     p = sub.add_parser("check", help="deterministic checker over runs.jsonl")
     batch(p)
     p.set_defaults(func=cmd_check)
 
-    p = sub.add_parser("grade", help="blind LLM grader over runs.jsonl; calls the API")
+    p = sub.add_parser(
+        "grade", help="blind LLM grader over runs.jsonl; calls the AI Gateway"
+    )
     batch(p)
     grading(p)
     p.set_defaults(func=cmd_grade)
@@ -528,6 +535,9 @@ def main(argv: list[str] | None = None) -> int:
         return int(args.func(args))
     except ConfigError as exc:
         print(f"config error: {exc}", file=sys.stderr)
+        return EXIT_CONFIG
+    except LLMRequestError as exc:
+        print(f"model request refused: {exc}", file=sys.stderr)
         return EXIT_CONFIG
 
 

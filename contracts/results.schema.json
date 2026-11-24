@@ -63,7 +63,8 @@
       "items": {"$ref": "#/$defs/ExecutedStatement"}
     },
     "infra_error": {"type": ["string", "null"]},
-    "fabric_auth": {"enum": ["azure_cli", "service_principal"], "description": "harness.yaml fabric.auth. In azure_cli mode every Fabric statement ran as the operator's az login. Optional: records without it ran as service_principal."}
+    "fabric_auth": {"enum": ["azure_cli", "service_principal"], "description": "harness.yaml fabric.auth. In azure_cli mode every Fabric statement ran as the operator's az login. Optional: records without it ran as service_principal."},
+    "stop_reason": {"type": "string", "description": "Why the agent loop ended: a Messages API stop reason such as end_turn or max_tokens, or max_turns, infra_error or context_too_long. context_too_long is a completed run whose conversation outgrew the model's context window; it scores 0. Optional: records without it read as the empty string."}
   },
   "$defs": {
     "ExecutedStatement": {

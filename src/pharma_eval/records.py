@@ -15,6 +15,10 @@ from typing import Any
 
 from pharma_semantic.shared.tool_contract import Platform
 
+# The stop_reason of a run whose conversation outgrew the model's context window.
+# It is a completed run that scores 0, not an infra failure.
+CONTEXT_TOO_LONG = "context_too_long"
+
 
 class Arm(StrEnum):
     WAREHOUSE = "W"
@@ -115,6 +119,14 @@ class RunRecord:
     # principal in executed_sql says. Records written before the field existed
     # read as service_principal.
     fabric_auth: str = "service_principal"
+    # Why the agent loop ended: end_turn, max_turns, context_too_long, infra_error
+    # and so on. Records written before the field existed read as "".
+    stop_reason: str = ""
+
+    @property
+    def context_too_long(self) -> bool:
+        """True for a completed run that outgrew the context window."""
+        return self.infra_error is None and self.stop_reason == CONTEXT_TOO_LONG
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), sort_keys=True)

@@ -11,6 +11,17 @@ the same spec again, with the same seed and replicate, up to harness.infra_retri
 more times. `pharma-eval run --rerun-infra` re-runs the runs whose last attempt still
 failed. Every attempt stays in runs.jsonl, so the report can count them. A retry's
 transcript and raw log are named <run_id>.attempt<n> so no attempt is overwritten.
+
+An LLMRequestError is different: the gateway refused the request, or Databricks
+sign-in failed, and every later run would fail the same way. The runner writes that
+attempt with infra_error set, then raises the error and the batch stops.
+
+A run whose conversation outgrows the model's context window is not an infra
+failure. The loop ends it with stop_reason context_too_long and the batch goes on.
+Its record has no infra_error, so a restart does not run it again, and scoring gives
+it 0.
+
+Each model call carries the run id and the arm as AI Gateway request tags.
 """
 
 from __future__ import annotations
@@ -27,7 +38,7 @@ from typing import Any
 from pharma_eval.agent.config import ConfigError, HarnessConfig, Principal
 from pharma_eval.agent.cost import cost_usd
 from pharma_eval.agent.infra import InfraError
-from pharma_eval.agent.llm import LLMClient, LLMError
+from pharma_eval.agent.llm import LLMClient, LLMError, LLMRequestError
 from pharma_eval.agent.loop import AgentRun, run_agent
 from pharma_eval.agent.prompts import system_prompt, user_message
 from pharma_eval.agent.registry import ToolContext, ToolRegistry
@@ -148,10 +159,12 @@ class Runner:
                 continue
             for _ in range(1 + self.harness.infra_retries):
                 attempts[spec.run_id] += 1
-                record = self.run_one(spec, attempt=attempts[spec.run_id])
+                record, fatal = self._attempt(spec, attempts[spec.run_id])
                 records.append(record)
                 if on_record is not None:
                     on_record(record)
+                if fatal is not None:
+                    raise fatal
                 if record.infra_error is None:
                     break
         return records
@@ -163,6 +176,18 @@ class Runner:
         return Counter(r.run_id for r in read_runs(self.runs_path))
 
     def run_one(self, spec: RunSpec, attempt: int = 1) -> RunRecord:
+        """Run one attempt and write it. Raises LLMRequestError after writing an
+        attempt the gateway refused."""
+        record, fatal = self._attempt(spec, attempt)
+        if fatal is not None:
+            raise fatal
+        return record
+
+    def _attempt(
+        self, spec: RunSpec, attempt: int
+    ) -> tuple[RunRecord, LLMRequestError | None]:
+        """Run and write one attempt. Also returns the error that must stop the
+        batch, if there is one, so run_all can report the record first."""
         question = spec.question
         principal = self.principals[question.role]
         ctx = ToolContext(
@@ -190,6 +215,7 @@ class Runner:
             "tools": registry.names(),
         }
         infra_error: str | None = None
+        fatal: LLMRequestError | None = None
         try:
             run = run_agent(
                 llm=self.llm,
@@ -198,7 +224,14 @@ class Runner:
                 user=user_message(question.role, question.question),
                 ctx=ctx,
                 max_turns=self.harness.max_turns,
+                tags={"run_id": spec.run_id, "arm": spec.arm.value},
             )
+        except LLMRequestError as exc:
+            # Checked before the run boundary below, which would let the batch go
+            # on. The attempt is written first, then the batch stops.
+            fatal = exc
+            infra_error = f"{type(exc).__name__}: {exc}"
+            run = AgentRun(stop_reason="infra_error")
         except INFRA_ERRORS as exc:
             infra_error = f"{type(exc).__name__}: {exc}"
             run = AgentRun(stop_reason="infra_error")
@@ -212,7 +245,7 @@ class Runner:
         stem = spec.run_id if attempt == 1 else f"{spec.run_id}.attempt{attempt}"
         record = self._record(spec, principal, started_at, run, infra_error, stem)
         self._write(spec, record, run, system, start_event, principal.application_id)
-        return record
+        return record, fatal
 
     def _record(
         self,
@@ -255,6 +288,7 @@ class Runner:
             executed_sql=executed_statements(run, principal),
             infra_error=infra_error,
             fabric_auth=self.harness.fabric_auth.value,
+            stop_reason=run.stop_reason,
         )
 
     def _write(

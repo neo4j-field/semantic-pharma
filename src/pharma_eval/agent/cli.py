@@ -5,6 +5,7 @@ pharma-eval run --batch B1 --arms W D N --replicates 5 --seed 7
 pharma-eval run --batch B1 --rerun-infra
 pharma-eval schedule --batch B1 --replicates 5 --seed 7
 pharma-eval dry-run --results-dir /tmp/dry
+pharma-eval gateway-check [--dry-run]
 
 pharma-eval run checks its frozen inputs before it connects to anything. The C1
 manifest hash must match the one the golden answers were built from, and arm D's
@@ -15,8 +16,17 @@ harness.yaml fabric.auth set to azure_cli, Fabric needs no per-role keys: the ru
 warns that Fabric queries run as the operator's az login and checks that login for a
 token before it connects. A run that uses Fabric opens one Fabric connection before
 the first model call, and stops when the SQL driver cannot load OpenSSL or the
-capacity is paused. It exits 2 on a config error and 3 when any run ends with an
-infra error.
+capacity is paused.
+
+The model calls go through the Databricks AI Gateway as the DATABRICKS_CONFIG_PROFILE
+profile, which the run checks for a token before it starts. A request the gateway
+refuses with a 4xx other than 408, 409 or 429 stops the batch after that attempt is
+written. It exits 2 on a config error or a refused model request, and 3 when any run
+ends with an infra error.
+
+pharma-eval gateway-check sends one short message through the gateway with the run's
+settings and prints the reply and its usage. With --dry-run it prints the request
+instead, with the token redacted, and connects to nothing.
 """
 
 from __future__ import annotations
@@ -30,6 +40,7 @@ from contextlib import ExitStack
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 from pharma_eval.agent.arm_adapters import (
     arm_n_catalog,
@@ -54,6 +65,7 @@ from pharma_eval.agent.config import (
     require_environment,
     resolve_application_ids,
 )
+from pharma_eval.agent.cost import cost_usd
 from pharma_eval.agent.fakes import (
     DryRunLLM,
     FakeClock,
@@ -66,7 +78,12 @@ from pharma_eval.agent.governance_check import (
     check_governance,
     load_deployed_governance,
 )
-from pharma_eval.agent.llm import AnthropicMessagesClient, LLMClient
+from pharma_eval.agent.llm import (
+    AnthropicMessagesClient,
+    Gateway,
+    LLMClient,
+    LLMRequestError,
+)
 from pharma_eval.agent.registry import ToolHandler, ToolRegistry
 from pharma_eval.agent.runner import Runner, build_schedule
 from pharma_eval.agent.sql_backends import (
@@ -210,10 +227,11 @@ def run_needs(
 
     Each arm runs every question, so its tools sign in as every question's role.
     cmd_run also connects at start-up: arm D's governance guard reads Unity Catalog
-    as every principal, and arm N reads its catalog from Neo4j.
+    as every principal, and arm N reads its catalog from Neo4j. Every run calls the
+    model through the AI Gateway, which signs in as no role.
     """
     question_roles = frozenset(roles)
-    needs: dict[Service, frozenset[Role]] = {}
+    needs: dict[Service, frozenset[Role]] = {Service.AI_GATEWAY: frozenset()}
 
     def add(service: Service, service_roles: frozenset[Role]) -> None:
         needs[service] = needs.get(service, frozenset()) | service_roles
@@ -303,8 +321,9 @@ def cmd_run(args: argparse.Namespace) -> int:
             settings=harness.genie,
         )
         genie_handler = adapter.handler
-    llm = AnthropicMessagesClient(
-        model=harness.model,
+    llm = AnthropicMessagesClient.for_gateway(
+        Gateway.from_env(harness),
+        model=harness.llm.endpoint,
         max_tokens=harness.max_tokens,
         effort=harness.effort,
         thinking_display=harness.thinking_display,
@@ -410,6 +429,56 @@ def cmd_dry_run(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+CHECK_SYSTEM = "You are a connectivity check. Answer in one word."
+CHECK_MESSAGE = "Reply with the word OK."
+CHECK_MAX_TOKENS = 2048
+CHECK_TAGS = {"purpose": "gateway-check"}
+
+
+def cmd_gateway_check(args: argparse.Namespace) -> int:
+    """One short message through the AI Gateway with the harness settings.
+
+    It streams, with adaptive thinking, the effort and top-level prompt caching, so
+    a gateway that refuses any of them fails here and not in the first run.
+    """
+    harness = load_harness_config(args.config_dir / "harness.yaml")
+    gateway = Gateway.from_env(harness)
+    factory = (
+        AnthropicMessagesClient.for_preview
+        if args.dry_run
+        else AnthropicMessagesClient.for_gateway
+    )
+    llm = factory(
+        gateway,
+        model=harness.llm.endpoint,
+        max_tokens=CHECK_MAX_TOKENS,
+        effort=harness.effort,
+        thinking_display=harness.thinking_display,
+    )
+    messages: list[dict[str, Any]] = [{"role": "user", "content": CHECK_MESSAGE}]
+    if args.dry_run:
+        preview = llm.preview(system=CHECK_SYSTEM, messages=messages, tags=CHECK_TAGS)
+        print(f"{preview.method} {preview.url}")
+        for name, value in sorted(preview.headers.items()):
+            print(f"{name}: {value}")
+        print(json.dumps(preview.body, indent=2))
+        print(f"not sent. The token comes from Databricks profile {gateway.profile}.")
+        return EXIT_OK
+    response = llm.create(system=CHECK_SYSTEM, messages=messages, tags=CHECK_TAGS)
+    text = "".join(
+        block.get("text", "")
+        for block in response.content
+        if block.get("type") == "text"
+    )
+    print(f"model: {response.model}")
+    print(f"stop_reason: {response.stop_reason}")
+    print(f"blocks: {[block.get('type') for block in response.content]}")
+    print(f"text: {text!r}")
+    print(f"usage: {response.usage.as_dict()}")
+    print(f"cost_usd: {cost_usd(response.usage, harness.prices)}")
+    return EXIT_OK
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="pharma-eval", description=__doc__.split("\n")[0]
@@ -477,6 +546,17 @@ def build_parser() -> argparse.ArgumentParser:
     dry.add_argument("--question-id", default="DEV01")
     dry.add_argument("--results-dir", type=Path, required=True)
     dry.set_defaults(func=cmd_dry_run)
+
+    check = sub.add_parser(
+        "gateway-check", help="send one short message through the AI Gateway"
+    )
+    check.add_argument("--config-dir", type=Path, default=DEFAULT_CONFIG)
+    check.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="print the request with the token redacted, and send nothing",
+    )
+    check.set_defaults(func=cmd_gateway_check)
     return parser
 
 
@@ -487,6 +567,9 @@ def main(argv: list[str] | None = None) -> int:
         return int(args.func(args))
     except ConfigError as exc:
         print(f"config error: {exc}", file=sys.stderr)
+        return EXIT_CONFIG
+    except LLMRequestError as exc:
+        print(f"model request refused: {exc}", file=sys.stderr)
         return EXIT_CONFIG
 
 

@@ -9,6 +9,7 @@ dependencies = [
     "databricks-sdk",
     "databricks-sql-connector",
     "duckdb",
+    "httpx2",
     "jsonschema",
     "mssql-python",
     "neo4j",

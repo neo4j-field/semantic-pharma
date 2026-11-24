@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import itertools
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -114,9 +114,10 @@ class ScriptedLLM:
         messages: list[dict[str, Any]],
         tools: list[dict[str, Any]] | None = None,
         output_format: dict[str, Any] | None = None,
+        tags: Mapping[str, str] | None = None,
     ) -> LLMResponse:
         self.requests.append(
-            {"system": system, "messages": list(messages), "tools": tools}
+            {"system": system, "messages": list(messages), "tools": tools, "tags": tags}
         )
         return self.responses[len(self.requests) - 1]
 
@@ -178,6 +179,7 @@ class DryRunLLM:
         messages: list[dict[str, Any]],
         tools: list[dict[str, Any]] | None = None,
         output_format: dict[str, Any] | None = None,
+        tags: Mapping[str, str] | None = None,
     ) -> LLMResponse:
         turn = sum(1 for m in messages if m["role"] == "assistant") + 1
         if turn == 1:

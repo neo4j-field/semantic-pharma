@@ -24,6 +24,10 @@ VERDICTS = {1.0: "correct", 0.5: "partial", 0.0: "incorrect"}
 GRADER_SYSTEM = "You are a strict, fair grader. Reply only with the JSON object."
 
 
+# AI Gateway request tags, so the grader's usage is kept apart from the runs'.
+GRADER_TAGS = {"role": "grader"}
+
+
 class GraderError(ValueError):
     """The grader reply was not valid JSON for the schema."""
 
@@ -102,6 +106,7 @@ class Grader:
                 {"role": "user", "content": self.prompt(question, check, key, answer)}
             ],
             output_format={"type": "json_schema", "schema": self.schema},
+            tags=GRADER_TAGS,
         )
         text = "".join(
             b.get("text", "") for b in response.content if b.get("type") == "text"

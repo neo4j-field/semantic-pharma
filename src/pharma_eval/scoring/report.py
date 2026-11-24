@@ -17,6 +17,7 @@ from typing import Any
 
 import numpy as np
 
+from pharma_eval.records import CONTEXT_TOO_LONG
 from pharma_eval.scoring.scores import INFRA_VERDICT
 
 DEFAULT_BOOTSTRAP = 10_000
@@ -359,6 +360,27 @@ def build_report(
                 sum(1 for r in rows if r["agent"] == arm),
                 infra[arm],
                 max(attempts.get(arm, 0) - infra[arm], 0),
+            ]
+            for arm in arms
+        ],
+    )
+    lines += ["", "## Runs that outgrew the context window", ""]
+    lines.append(
+        "These runs ended when the conversation no longer fit the model's context "
+        "window. They count as completed runs with score 0."
+    )
+    lines.append("")
+    lines += _table(
+        ["arm", "runs", "context too long"],
+        [
+            [
+                arm,
+                sum(1 for r in rows if r["agent"] == arm),
+                sum(
+                    1
+                    for r in rows
+                    if r["agent"] == arm and r.get("verdict") == CONTEXT_TOO_LONG
+                ),
             ]
             for arm in arms
         ],

@@ -1,10 +1,10 @@
 """The one rule that tells an infrastructure failure from a model mistake.
 
 An infrastructure failure is a dropped connection, a timeout reaching the platform,
-an HTTP 5xx, a 429 that is still there after the client's own retries, or a paused
-Fabric capacity. The tool
-raises InfraError, the registry lets it through, and the runner ends the run with
-infra_error set. Scoring leaves that run out, and the runner tries it again.
+an HTTP 5xx, a 429 that is still there after the client's own retries, a paused
+Fabric capacity, or a Databricks CLI token refresh that could not reach the network.
+The tool raises InfraError, the registry lets it through, and the runner ends the
+run with infra_error set. Scoring leaves that run out, and the runner tries it again.
 
 Everything else stays a tool error the model sees: bad SQL, an unknown table, a
 permission denial, a read-only guard rejection, a tool input error, or a statement
@@ -12,8 +12,11 @@ that ran past the statement time limit.
 
 Every backend calls is_infra_failure: the Databricks and Fabric SQL backends that all
 three arms share, the Genie client, the arm D tools through the SQL backend, and the
-arm N Neo4j tools. The model client raises LLMError, which the runner already treats
-as infra.
+arm N Neo4j tools. The model client raises LLMError for these failures, which the
+runner treats as infra. A request the AI Gateway refuses with any other 4xx raises
+LLMRequestError instead, and the batch stops. A 413, or a 400 that says the prompt
+is too long, is neither: the agent loop ends only that run, with stop_reason
+context_too_long, and scoring gives it 0.
 """
 
 from __future__ import annotations
@@ -44,6 +47,22 @@ MSSQL_LINK_ERRORS = frozenset(
 # text in ddbc_error tells it apart from a bad statement.
 FABRIC_CAPACITY_PAUSED = (
     "Unable to complete the action because this Fabric capacity is currently not active"
+)
+
+# The Databricks SDK turns every failed `databricks auth token` call into a plain
+# IOError with this prefix, whatever the cause. The CLI is written in Go, so a network
+# failure carries one of Go's network error texts. Any other CLI failure, such as an
+# expired login, stays a sign-in failure.
+CLI_TOKEN_ERROR = "cannot get access token"
+GO_NETWORK_ERRORS = (
+    "dial tcp",
+    "no such host",
+    "connection refused",
+    "connection reset",
+    "network is unreachable",
+    "i/o timeout",
+    "tls handshake timeout",
+    "context deadline exceeded",
 )
 
 MAX_CAUSES = 10
@@ -119,11 +138,21 @@ def _fabric_paused(exc: BaseException) -> bool:
     )
 
 
+def _cli_token_network_error(exc: BaseException) -> bool:
+    if not isinstance(exc, OSError):
+        return False
+    text = str(exc).lower()
+    return text.startswith(CLI_TOKEN_ERROR) and any(
+        marker in text for marker in GO_NETWORK_ERRORS
+    )
+
+
 def _is_infra(exc: BaseException) -> bool:
     if (
         isinstance(exc, _network_types())
         or _mssql_link_error(exc)
         or _fabric_paused(exc)
+        or _cli_token_network_error(exc)
     ):
         return True
     status = _http_status(exc)

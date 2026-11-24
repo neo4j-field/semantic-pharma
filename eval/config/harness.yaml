@@ -4,6 +4,11 @@ effort: high
 max_turns: 25
 max_tokens: 16000
 thinking_display: summarized
+# The model calls go through the Databricks AI Gateway in the DATABRICKS_HOST
+# workspace, signed in as the DATABRICKS_CONFIG_PROFILE profile. endpoint is the
+# model name the gateway serves. The results record model above, not endpoint.
+llm:
+  endpoint: system.ai.claude-opus-5-5
 # USD per million tokens.
 prices:
   input: 4.0

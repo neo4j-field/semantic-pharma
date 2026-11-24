@@ -43,6 +43,7 @@ class Service(StrEnum):
     GENIE = "Genie"
     FABRIC_SQL = "Fabric SQL analytics endpoint"
     NEO4J = "Neo4j"
+    AI_GATEWAY = "Databricks AI Gateway"
 
 
 NEO4J_KEYS = ("NEO4J_URI", "NEO4J_USERNAME", "NEO4J_PASSWORD")
@@ -60,6 +61,14 @@ class Prices:
     output: float = 20.0
     cache_read: float = 0.20
     cache_write: float = 5.0
+
+
+@dataclass(frozen=True)
+class LLMSettings:
+    """Where the model calls go. endpoint is the model name the Databricks AI
+    Gateway serves. harness.yaml model stays the name the results record."""
+
+    endpoint: str = "system.ai.claude-opus-5-5"
 
 
 @dataclass(frozen=True)
@@ -109,6 +118,9 @@ DATABRICKS_ENV_DEFAULTS = MappingProxyType(
     }
 )
 FABRIC_SERVER_ENV = "FABRIC_SQL_ENDPOINT"
+# The operator's profile in ~/.databrickscfg. The model calls sign in to the AI
+# Gateway with it.
+DATABRICKS_PROFILE_ENV = "DATABRICKS_CONFIG_PROFILE"
 
 
 class FabricAuth(StrEnum):
@@ -145,6 +157,7 @@ class HarnessConfig:
     max_turns: int = 25
     max_tokens: int = 16000
     thinking_display: str = "summarized"
+    llm: LLMSettings = field(default_factory=LLMSettings)
     prices: Prices = field(default_factory=Prices)
     databricks: dict[str, str] = field(default_factory=dict)
     fabric: dict[str, str] = field(default_factory=dict)
@@ -187,6 +200,8 @@ class HarnessConfig:
                 return ((self.fabric_server_env,),)
             case Service.NEO4J:
                 return ()
+            case Service.AI_GATEWAY:
+                return (host,)
 
     def databricks_host(self, env: Mapping[str, str] | None = None) -> str:
         """The bare workspace host from host_env, which may be a host or a URL."""
@@ -233,6 +248,7 @@ def load_harness_config(path: Path) -> HarnessConfig:
         max_turns=int(data.get("max_turns", 25)),
         max_tokens=int(data.get("max_tokens", 16000)),
         thinking_display=str(data.get("thinking_display", "summarized")),
+        llm=LLMSettings(**data.get("llm", {})),
         prices=Prices(**data.get("prices", {})),
         databricks=dict(data.get("databricks", {})),
         fabric=dict(data.get("fabric", {})),
@@ -455,7 +471,8 @@ def load_principals(path: Path) -> dict[Role, Principal]:
 
 Needs = Mapping[Service, frozenset[Role]]
 """Each service a run connects to, with the roles whose principals it signs in as.
-Neo4j signs in with NEO4J_* whatever the role."""
+Neo4j signs in with NEO4J_* and the AI Gateway with DATABRICKS_CONFIG_PROFILE,
+whatever the role."""
 
 PLATFORM_SERVICES = MappingProxyType(
     {Platform.DATABRICKS: Service.DATABRICKS_SQL, Platform.FABRIC: Service.FABRIC_SQL}
@@ -519,7 +536,8 @@ def needed_env(
 
     A needed role whose principal has no block for a service is a ConfigError. In
     azure_cli mode Fabric signs in as the operator's az login, so it needs only its
-    endpoint.
+    endpoint. The AI Gateway signs in as the operator's
+    Databricks profile.
     """
     required: list[EnvRequirement] = []
     no_block: list[str] = []
@@ -529,6 +547,9 @@ def needed_env(
         required += harness.endpoint_env(service)
         if service is Service.NEO4J:
             required += [(key,) for key in NEO4J_KEYS]
+            continue
+        if service is Service.AI_GATEWAY:
+            required.append((DATABRICKS_PROFILE_ENV,))
             continue
         if (
             service is Service.FABRIC_SQL

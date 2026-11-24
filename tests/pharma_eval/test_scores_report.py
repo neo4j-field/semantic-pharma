@@ -10,11 +10,20 @@ import pytest
 
 from pharma_eval.agent.cli import main as eval_main
 from pharma_eval.agent.cost import Usage
-from pharma_eval.records import SCORES_COLUMNS, Arm, Role, RunRecord, append_run
+from pharma_eval.agent.fakes import ScriptedLLM
+from pharma_eval.records import (
+    CONTEXT_TOO_LONG,
+    SCORES_COLUMNS,
+    Arm,
+    Role,
+    RunRecord,
+    append_run,
+    read_runs,
+)
 from pharma_eval.scoring import cli as score_cli
 from pharma_eval.scoring.cli import HUMAN_SAMPLE_COLUMNS
 from pharma_eval.scoring.cli import main as score_main
-from pharma_eval.scoring.grader import GradeResult
+from pharma_eval.scoring.grader import Grader, GradeResult
 from pharma_eval.scoring.report import (
     bootstrap_ci,
     build_report,
@@ -27,6 +36,7 @@ from pharma_eval.scoring.scores import (
     final_score,
     latest_runs,
     read_scores,
+    score_row,
     write_scores,
 )
 
@@ -102,6 +112,63 @@ def test_scores_csv_columns_and_verdicts(tmp_path: Path) -> None:
     assert rows["a"]["holdout"] == "false"
 
 
+def _too_long(run_id: str, *, arm: Arm = Arm.WAREHOUSE, qid: str = "Q1") -> RunRecord:
+    return replace(_record(run_id, arm=arm, qid=qid), stop_reason=CONTEXT_TOO_LONG)
+
+
+def test_a_run_over_the_context_window_scores_zero() -> None:
+    # Any checker or grader score that exists is ignored.
+    inputs = ScoreInputs(
+        checks={"a": {"score": 1.0}}, grades={"a": {"score": 1.0}}, audits={}, human={}
+    )
+    row = score_row(_too_long("a"), inputs)
+    assert row["score"] == 0.0
+    assert row["verdict"] == CONTEXT_TOO_LONG
+    assert row["deterministic_score"] == 1.0
+    # A later infra failure of the same run id is still infra.
+    failed = replace(_too_long("b"), infra_error="LLMError: x")
+    assert not failed.context_too_long
+    assert score_row(failed, _empty())["verdict"] == INFRA_VERDICT
+
+
+def test_run_records_without_a_stop_reason_still_load(tmp_path: Path) -> None:
+    path = tmp_path / "runs.jsonl"
+    old = json.loads(_record("a").to_json())
+    del old["stop_reason"]
+    path.write_text(json.dumps(old) + "\n")
+    append_run(path, _too_long("b"))
+    first, second = read_runs(path)
+    assert first.stop_reason == ""
+    assert not first.context_too_long
+    assert second.stop_reason == CONTEXT_TOO_LONG
+
+
+def test_grade_and_check_skip_runs_over_the_context_window(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    append_run(tmp_path / "runs.jsonl", _too_long("B1_W_Q1_r1"))
+    # No scripted replies: any grader call fails the test.
+    llm = ScriptedLLM([])
+    monkeypatch.setattr(
+        score_cli,
+        "_grader",
+        lambda args: Grader.from_dir(llm, root / "eval/grader"),
+    )
+    common = [
+        "--results-dir",
+        str(tmp_path),
+        "--questions",
+        str(root / "eval/questions/questions.yaml"),
+        "--key",
+        str(root / "eval/golden/golden_answers.json"),
+    ]
+    assert score_main(["grade", *common]) == 0
+    assert score_main(["check", *common]) == 0
+    assert llm.requests == []
+    assert not (tmp_path / "grades.jsonl").exists()
+    assert (tmp_path / "checks.jsonl").read_text() == ""
+
+
 def test_bootstrap_is_seeded() -> None:
     values = [0.0, 0.5, 1.0, 1.0, 0.5]
     first = bootstrap_ci(values, n_boot=500, seed=3)
@@ -157,6 +224,17 @@ def test_report_sections() -> None:
         assert heading in text
     assert "| N - W | 2 | 0.500" in text
     assert "| W | 5 | 1 | 1 |" in text
+
+
+def test_report_counts_runs_over_the_context_window() -> None:
+    rows = [_row(arm, q, 1.0) for arm in ("W", "N") for q in ("Q1", "Q2")]
+    rows.append({**_row("N", "Q3", 0.0), "verdict": CONTEXT_TOO_LONG})
+    text = build_report(rows, n_boot=100)
+    section = _section(text, "Runs that outgrew the context window")
+    assert "| N | 3 | 1 |" in section
+    assert "| W | 2 | 0 |" in section
+    # The run scores 0, so it counts in the means and in governance and cost.
+    assert "| N | 3 | 3 |" in _section(text, "Eval questions")
 
 
 def test_scoring_cli_end_to_end(
@@ -427,6 +505,7 @@ def _review_batch(results: Path) -> None:
     append_run(
         results / "runs.jsonl", _record("B1_W_Q1_r99", infra="LLMError: overloaded")
     )
+    append_run(results / "runs.jsonl", _too_long("B1_W_Q1_r98"))
 
 
 def _sample_args(root: Path, results: Path, seed: int) -> list[str]:
@@ -464,7 +543,7 @@ def test_sample_human_is_seeded_stratified_and_blind(
     assert len(rows) == 6
     key = _csv_rows(first / "human_review_key.csv")
     assert sorted(r["arm"] for r in key) == ["D", "D", "N", "N", "W", "W"]
-    assert "B1_W_Q1_r99" not in {r["run_id"] for r in key}
+    assert not {"B1_W_Q1_r98", "B1_W_Q1_r99"} & {r["run_id"] for r in key}
     for row in rows:
         assert row["human_score"] == ""
         assert row["answer"] == "I called [tool] and [tool]."
