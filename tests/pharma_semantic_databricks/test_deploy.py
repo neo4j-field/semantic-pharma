@@ -15,6 +15,7 @@ from pharma_semantic.databricks.common import CompileError, slug
 from pharma_semantic.databricks.compile import METADATA_SECTIONS
 from pharma_semantic.databricks.context import BuildContext
 from pharma_semantic.databricks.governance import ABAC_TAG_KEY
+from pharma_semantic.databricks.pages import DOMAIN_TAG_PREFIX, TAG_POLICY_PATH
 
 
 def _dry_run(plan: dict[str, Any], **kwargs: Any) -> deploy.DryRunClient:
@@ -40,7 +41,9 @@ def test_only_metadata_reapplies_comments_and_tags(plan: dict[str, Any]) -> None
     client = _dry_run(plan, only="metadata")
     sql = _sql(client)
     assert client.steps
-    assert all(s["kind"] == "sql" for s in client.steps)
+    api = [s for s in client.steps if s["kind"] == "api"]
+    assert api
+    assert all(s["path"] == TAG_POLICY_PATH for s in api)
     assert any(s.startswith("COMMENT ON TABLE") for s in sql)
     assert any(s.startswith("COMMENT ON COLUMN") for s in sql)
     assert any("system.certification_status" in s for s in sql)
@@ -111,16 +114,47 @@ def test_api_steps_are_upserts(plan: dict[str, Any]) -> None:
 def test_dry_run_prints_the_tag_policies_before_the_domains(
     plan: dict[str, Any],
 ) -> None:
-    client = _dry_run(plan, only="knowledge")
+    client = _dry_run(plan)
     printed = client.out.getvalue().splitlines()  # type: ignore[attr-defined]
     tags = [i for i, line in enumerate(printed) if line.startswith("# [tag_policies]")]
     domains = [i for i, line in enumerate(printed) if line.startswith("# [domains]")]
     assert len(tags) == len(domains) == 7
     assert max(tags) < min(domains)
+    first = next(s for s in client.steps if s["section"] == "tag_policies")
     assert printed[tags[0]] == (
         "# [tag_policies] POST /api/2.1/tag-policies (PATCH "
-        f"/api/2.1/tag-policies/{client.steps[0]['body']['tag_key']} when it exists)"
+        f"/api/2.1/tag-policies/{first['body']['tag_key']} when it exists)"
     )
+
+
+_SET_TAG_KEY = re.compile(r"^SET TAG ON (?:TABLE|VIEW|COLUMN) \S+ `([\w.]+)`")
+_UNGOVERNED_PREFIXES = ("system.", "pharma_policy_")
+"""Keys a ``SET TAG`` may use without a tag policy step: system tags and the
+per-policy tags of 50_policy_tags.sql."""
+
+
+@pytest.mark.parametrize("governance", deploy.GOVERNANCE_CHOICES)
+@pytest.mark.parametrize("only", [None, "metadata"])
+def test_every_governed_tag_exists_before_a_set_tag_uses_it(
+    plan: dict[str, Any], governance: str, only: str | None
+) -> None:
+    """A governed tag must exist before ``SET TAG`` uses its key, or a second
+    workspace in the same account fails. This holds for a full deploy and for
+    ``--only metadata``."""
+    steps = [s for _, s in deploy.select_steps(plan, governance=governance, only=only)]
+    created: dict[str, int] = {}
+    used: dict[str, int] = {}
+    for i, s in enumerate(steps):
+        if s["kind"] == "api" and s["path"] == TAG_POLICY_PATH:
+            created.setdefault(s["body"]["tag_key"], i)
+        elif s["kind"] == "sql" and (match := _SET_TAG_KEY.match(s["sql"])):
+            used.setdefault(match.group(1), i)
+    governed = {k for k in used if not k.startswith(_UNGOVERNED_PREFIXES)}
+    assert {k for k in governed if k.startswith(DOMAIN_TAG_PREFIX)}
+    assert (ABAC_TAG_KEY in governed) == (governance == "abac")
+    for key in sorted(governed):
+        assert key in created, f"{key} is set but has no tag policy step"
+        assert created[key] < used[key], f"{key} is set before its tag policy"
 
 
 def test_governance_variants_are_exclusive(plan: dict[str, Any]) -> None:
@@ -203,7 +237,9 @@ def test_cli_dry_run(compiled: Path, capsys: pytest.CaptureFixture[str]) -> None
     assert code == 0
     out = capsys.readouterr().out
     assert "DROP CONSTRAINT IF EXISTS" in out
-    assert "/api/" not in out
+    api = [line for line in out.splitlines() if "/api/" in line]
+    assert api
+    assert all(line.startswith("# [tag_policies] POST /api/2.1/") for line in api)
 
 
 def test_cli_snapshot_matches_compile(

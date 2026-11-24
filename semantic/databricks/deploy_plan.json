@@ -7,6 +7,7 @@
     "policy_tags",
     "governance_direct",
     "governance_abac",
+    "tag_policies",
     "domain_tags"
   ],
   "steps": [
@@ -1508,6 +1509,97 @@
       "variant": "abac"
     },
     {
+      "body": {
+        "description": "Membership in the Commercial Demand domain.",
+        "tag_key": "pharma_domain_commercial_demand"
+      },
+      "kind": "api",
+      "method": "POST",
+      "path": "/api/2.1/tag-policies",
+      "phase": "metadata",
+      "section": "tag_policies",
+      "update_method": "PATCH",
+      "update_path": "/api/2.1/tag-policies/pharma_domain_commercial_demand"
+    },
+    {
+      "body": {
+        "description": "Membership in the Field Force domain.",
+        "tag_key": "pharma_domain_field_force"
+      },
+      "kind": "api",
+      "method": "POST",
+      "path": "/api/2.1/tag-policies",
+      "phase": "metadata",
+      "section": "tag_policies",
+      "update_method": "PATCH",
+      "update_path": "/api/2.1/tag-policies/pharma_domain_field_force"
+    },
+    {
+      "body": {
+        "description": "Membership in the Market Access domain.",
+        "tag_key": "pharma_domain_market_access"
+      },
+      "kind": "api",
+      "method": "POST",
+      "path": "/api/2.1/tag-policies",
+      "phase": "metadata",
+      "section": "tag_policies",
+      "update_method": "PATCH",
+      "update_path": "/api/2.1/tag-policies/pharma_domain_market_access"
+    },
+    {
+      "body": {
+        "description": "Membership in the Patient Insights domain.",
+        "tag_key": "pharma_domain_patient_insights"
+      },
+      "kind": "api",
+      "method": "POST",
+      "path": "/api/2.1/tag-policies",
+      "phase": "metadata",
+      "section": "tag_policies",
+      "update_method": "PATCH",
+      "update_path": "/api/2.1/tag-policies/pharma_domain_patient_insights"
+    },
+    {
+      "body": {
+        "description": "Membership in the Reference domain.",
+        "tag_key": "pharma_domain_reference"
+      },
+      "kind": "api",
+      "method": "POST",
+      "path": "/api/2.1/tag-policies",
+      "phase": "metadata",
+      "section": "tag_policies",
+      "update_method": "PATCH",
+      "update_path": "/api/2.1/tag-policies/pharma_domain_reference"
+    },
+    {
+      "body": {
+        "description": "Membership in the Supply Execution domain.",
+        "tag_key": "pharma_domain_supply_execution"
+      },
+      "kind": "api",
+      "method": "POST",
+      "path": "/api/2.1/tag-policies",
+      "phase": "metadata",
+      "section": "tag_policies",
+      "update_method": "PATCH",
+      "update_path": "/api/2.1/tag-policies/pharma_domain_supply_execution"
+    },
+    {
+      "body": {
+        "description": "Membership in the Supply Network domain.",
+        "tag_key": "pharma_domain_supply_network"
+      },
+      "kind": "api",
+      "method": "POST",
+      "path": "/api/2.1/tag-policies",
+      "phase": "metadata",
+      "section": "tag_policies",
+      "update_method": "PATCH",
+      "update_path": "/api/2.1/tag-policies/pharma_domain_supply_network"
+    },
+    {
       "kind": "sql",
       "phase": "metadata",
       "section": "domain_tags",
@@ -1794,97 +1886,6 @@
       "phase": "metadata",
       "section": "domain_tags",
       "sql": "SET TAG ON TABLE pharma_semantic.metrics.qualified_supplier_count `pharma_domain_supply_network`"
-    },
-    {
-      "body": {
-        "description": "Membership in the Commercial Demand domain.",
-        "tag_key": "pharma_domain_commercial_demand"
-      },
-      "kind": "api",
-      "method": "POST",
-      "path": "/api/2.1/tag-policies",
-      "phase": "knowledge",
-      "section": "tag_policies",
-      "update_method": "PATCH",
-      "update_path": "/api/2.1/tag-policies/pharma_domain_commercial_demand"
-    },
-    {
-      "body": {
-        "description": "Membership in the Field Force domain.",
-        "tag_key": "pharma_domain_field_force"
-      },
-      "kind": "api",
-      "method": "POST",
-      "path": "/api/2.1/tag-policies",
-      "phase": "knowledge",
-      "section": "tag_policies",
-      "update_method": "PATCH",
-      "update_path": "/api/2.1/tag-policies/pharma_domain_field_force"
-    },
-    {
-      "body": {
-        "description": "Membership in the Market Access domain.",
-        "tag_key": "pharma_domain_market_access"
-      },
-      "kind": "api",
-      "method": "POST",
-      "path": "/api/2.1/tag-policies",
-      "phase": "knowledge",
-      "section": "tag_policies",
-      "update_method": "PATCH",
-      "update_path": "/api/2.1/tag-policies/pharma_domain_market_access"
-    },
-    {
-      "body": {
-        "description": "Membership in the Patient Insights domain.",
-        "tag_key": "pharma_domain_patient_insights"
-      },
-      "kind": "api",
-      "method": "POST",
-      "path": "/api/2.1/tag-policies",
-      "phase": "knowledge",
-      "section": "tag_policies",
-      "update_method": "PATCH",
-      "update_path": "/api/2.1/tag-policies/pharma_domain_patient_insights"
-    },
-    {
-      "body": {
-        "description": "Membership in the Reference domain.",
-        "tag_key": "pharma_domain_reference"
-      },
-      "kind": "api",
-      "method": "POST",
-      "path": "/api/2.1/tag-policies",
-      "phase": "knowledge",
-      "section": "tag_policies",
-      "update_method": "PATCH",
-      "update_path": "/api/2.1/tag-policies/pharma_domain_reference"
-    },
-    {
-      "body": {
-        "description": "Membership in the Supply Execution domain.",
-        "tag_key": "pharma_domain_supply_execution"
-      },
-      "kind": "api",
-      "method": "POST",
-      "path": "/api/2.1/tag-policies",
-      "phase": "knowledge",
-      "section": "tag_policies",
-      "update_method": "PATCH",
-      "update_path": "/api/2.1/tag-policies/pharma_domain_supply_execution"
-    },
-    {
-      "body": {
-        "description": "Membership in the Supply Network domain.",
-        "tag_key": "pharma_domain_supply_network"
-      },
-      "kind": "api",
-      "method": "POST",
-      "path": "/api/2.1/tag-policies",
-      "phase": "knowledge",
-      "section": "tag_policies",
-      "update_method": "PATCH",
-      "update_path": "/api/2.1/tag-policies/pharma_domain_supply_network"
     },
     {
       "body": {
