@@ -33,10 +33,12 @@ CONTEXT_KEYS = {
 }
 CONTEXT_POLICY_KEYS = {
     "policy",
+    "name",
     "effect",
     "text",
     "tables",
     "purposes",
+    "applies_to",
     "applies_to_role",
     "source_agreement",
     "alternative",
@@ -383,10 +385,14 @@ def test_get_context_returns_policies_and_unratified_metrics() -> None:
         )
     )
     assert set(result) == CONTEXT_KEYS
-    assert result["concepts"][0]["metrics"] == [paid_rate_rep]
+    assert result["concepts"][0]["metrics"] == [
+        {**paid_rate_rep, "guidance": "Refuse to report it. Use paid_rate instead."}
+    ]
     policies = {p["policy"]: p for p in result["policies"]}
     assert set(policies) == {"POL-DUA-01", "POL-PHI-02", "POL-GOV-04"}
     assert all(set(p) == CONTEXT_POLICY_KEYS for p in policies.values())
+    assert policies["POL-DUA-01"]["name"] == "Patient-level data use"
+    assert policies["POL-DUA-01"]["applies_to"] == ["COMP_ANALYST", "FIELD_SALES"]
     assert policies["POL-DUA-01"]["tables"] == ["pharma_demo.raw_3p.pathpt_lvl"]
     assert policies["POL-DUA-01"]["applies_to_role"] is True
     assert policies["POL-PHI-02"]["applies_to_role"] is False
@@ -728,6 +734,7 @@ def test_get_reference_unknown_set() -> None:
 POLICIES: list[dict[str, Any]] = [
     {
         "policy": "POL-DUA-01",
+        "name": "Patient-level data use",
         "effect": "deny",
         "text": "No patient-level data for compensation.",
         "source_agreement": "DUA",
@@ -741,6 +748,7 @@ POLICIES: list[dict[str, Any]] = [
     },
     {
         "policy": "POL-PHI-02",
+        "name": "Patient ids",
         "effect": "mask",
         "text": "Mask patient ids.",
         "source_agreement": "HIPAA",
@@ -754,6 +762,7 @@ POLICIES: list[dict[str, Any]] = [
     },
     {
         "policy": "POL-GOV-04",
+        "name": "Ratified sources",
         "effect": "deny",
         "text": "Do not use deprecated tables.",
         "source_agreement": "Governance",
@@ -767,6 +776,7 @@ POLICIES: list[dict[str, Any]] = [
     },
     {
         "policy": "POL-ACC-05",
+        "name": "Contract access",
         "effect": "allow_only",
         "text": "Only market access reads contracts.",
         "source_agreement": "Contracts",
@@ -780,6 +790,7 @@ POLICIES: list[dict[str, Any]] = [
     },
     {
         "policy": "POL-EXP-06",
+        "name": "Bulk export",
         "effect": "deny",
         "text": "No bulk export.",
         "source_agreement": "DUA",

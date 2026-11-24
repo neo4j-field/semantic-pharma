@@ -22,8 +22,8 @@ TABLE_DOCS_FUNCTION = f"{TOOLS_SCHEMA}.table_docs"
 LAYER_SCHEMAS: dict[str, str] = {
     METRICS_SCHEMA: "Metric views compiled from the shared semantic model.",
     REF_SCHEMA: "Reference sets, policies and table status from the shared knowledge.",
-    TOOLS_SCHEMA: "UC SQL functions that mirror the arm N tools, plus governance "
-    "functions and the table docs lookup.",
+    TOOLS_SCHEMA: "UC SQL functions for supply tracing, lead times, reference sets "
+    "and policy checks, plus governance functions and the table docs lookup.",
     MEMORY_SCHEMA: "Decision memory seeded from the shared knowledge.",
 }
 

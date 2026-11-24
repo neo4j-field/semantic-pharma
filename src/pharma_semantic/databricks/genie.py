@@ -51,6 +51,7 @@ from pharma_semantic.databricks.uc_metadata import (
     policy_text,
     table_policies,
 )
+from pharma_semantic.shared.knowledge import metric_guidance
 
 SPACE_VERSION = 2
 MAX_DATA_SOURCES = 50
@@ -264,17 +265,16 @@ def _unratified_metrics(ctx: BuildContext) -> list[str]:
     metrics = ctx.kb.metrics()
     lines = ["Metrics you must not report"]
     for link in sorted(ctx.kb.metric_links, key=lambda m: m.name):
-        if link.status == "ratified":
+        guidance = metric_guidance(link.status, link.variant_of)
+        if guidance is None:
             continue
         metric = metrics.get(link.name)
         if metric is None:
             raise CompileError(f"metric link {link.name} has no metric")
         variant = f", a variant of {link.variant_of}" if link.variant_of else ""
-        instead = f" Use {link.variant_of} instead." if link.variant_of else ""
         lines.append(
             f"- {link.name} [status: {link.status}]{variant}, from "
-            f"{link.ratified_by}. {metric.description.strip()} Refuse to report "
-            f"it.{instead}"
+            f"{link.ratified_by}. {metric.description.strip()} {guidance}"
         )
     if len(lines) == 1:
         lines.append("- None.")

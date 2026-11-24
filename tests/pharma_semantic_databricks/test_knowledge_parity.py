@@ -1,27 +1,92 @@
-"""Arm D's artifacts hold every knowledge item that arm N's get_context exposes.
+"""Arm N's get_context gives every fact about a concept, a metric, a business
+rule, a data product or a policy that arm D's compiled output gives.
 
-Arm N returns, for a question, the policies on each table, the status of every
-metric, the concept synonyms and id prefixes and similar prior decisions. Each
-test here starts from the shared knowledge and checks that the same item reaches
-arm D: in a UC comment or table doc, a UC tag, the Genie text instruction or the
-arm D prompt.
+Arm N's real tools run over a graph that answers from the arm N load plan (the
+``arm_n`` fixture), with one get_context call per concept. Arm D's facts are read
+from its compiled output: the Genie text instruction, the UC table and column
+docs and the policy tags. Each is parsed into a record of fields and compared
+field by field with the same record built from arm N's results.
+
+A fact arm D gives and arm N does not fails the test: a field arm N drops, a
+field arm D adds or a sentence arm D adds to a table doc. ``ARM_N_LACKS`` names
+the fields arm N's get_context does not give yet, and ``NOT_IN_GET_CONTEXT`` the
+policies it never shows. A listed gap that arm N closes fails too, so the lists
+stay current. Arm D only documents what get_context shows for the tables that
+some concept's context holds, so tables outside every context are not compared.
 """
 
 from __future__ import annotations
 
 import json
 import re
+from dataclasses import dataclass
 from typing import Any
+
+import pytest
 
 from pharma_eval.agent.prompts import DATABRICKS_SUFFIX, NEO4J_SUFFIX
 from pharma_semantic.databricks import uc_metadata
 from pharma_semantic.databricks.common import ident, slug, uc_column, uc_table
 from pharma_semantic.databricks.context import BuildContext
+from pharma_semantic.neo4j.tools import NeoTools
 from pharma_semantic.shared.knowledge import Policy
+
+from .conftest import Row
 
 PRIOR_DECISIONS = "prior_decisions"
 TAG_KEY_FORBIDDEN = re.compile(r"[.,\-=/:]")
 TAG_MAX_CHARS = 256
+ROLE = "SUPPLY_PLANNER"
+
+ARM_N_LACKS: dict[str, frozenset[str]] = {
+    # The Genie concept lines and the column docs give the words a question may
+    # use for a concept. Arm N matches them inside get_context.
+    "concept": frozenset({"synonyms", "id_prefixes"}),
+    # The Genie "Policies by table" lines name a column policy's columns, and a
+    # Genie line names the roles an allow_only policy permits.
+    "policy_on_table": frozenset({"columns", "permits"}),
+    # A column doc names the ratified metrics computed from the column and the
+    # column policies that govern it.
+    "column": frozenset({"metrics", "policies"}),
+}
+NOT_IN_GET_CONTEXT = frozenset({"POL-AGT-05"})
+"""Policies that restrict no table, so get_context never shows them. Arm N's
+check_policy still applies them."""
+
+POLICY_LINE = re.compile(
+    r"- (?P<policy>POL-[A-Z]+-\d+) (?P<name>[^.]+)\. Effect: (?P<effect>\w+)\. "
+    r"Purposes: (?P<purposes>[\w, ]+)\. Applies to (?P<applies_to>[\w, ]+)\. "
+    r"Source: (?P<source_agreement>.+?)\. (?P<text>.+) "
+    r"Alternative: (?P<alternative>.+)"
+)
+PERMITS_LINE = re.compile(
+    r"- Rows of (?P<table>\S+) are visible only to (?P<roles>\w+(?: and \w+)*)\. "
+    r"An empty result for another role means the policy hid the rows\. "
+    r"Say so instead of reporting zero\."
+)
+BY_TABLE_LINE = re.compile(r"- (?P<table>\S+): (?P<policies>.+)\.")
+BY_TABLE_ITEM = re.compile(
+    r"(?P<policy>POL-[A-Z]+-\d+) \((?P<effect>\w+)(?: on (?P<columns>[^)]+))?\)"
+)
+CONCEPT_LINE = re.compile(
+    r"- Concept: (?P<name>\w+)(?:, also called (?P<synonyms>.+?))?"
+    r"(?:\. Id prefixes: (?P<id_prefixes>[A-Z]+(?:, [A-Z]+)*))?"
+    r"\. Columns: (?P<maps_to>.+)\."
+)
+MAPS_TO_ITEM = re.compile(r"(?P<table>\S+) \((?P<columns>[^)]*)\)")
+RULE_LINE = re.compile(r"- (?P<id>BR-[A-Z]+-\d+) (?P<name>[^:]+): (?P<text>.+)")
+RATIFIED_LINE = re.compile(r"- (?P<name>\w+): \S+\.(?P=name)\.")
+UNRATIFIED_LINE = re.compile(
+    r"- (?P<name>\w+) \[status: (?P<status>\w+)\]"
+    r"(?:, a variant of (?P<variant_of>\w+))?, from (?P<ratified_by>[^.]+)\. "
+    r"(?P<description>.+?) (?P<guidance>Refuse to report it\..*)"
+)
+TABLE_TAG = re.compile(
+    r"SET TAG ON TABLE (?P<table>\S+) `pharma_policy_(?P<slug>\w+)` = `(?P<value>\w+)`;"
+)
+COLUMN_CONCEPT = re.compile(r"Concept: (\w+)")
+COLUMN_METRICS = re.compile(r"Used by ratified metrics: ([\w, ]+)\.")
+COLUMN_POLICIES = re.compile(r"Governed by ((?:POL-[A-Z]+-\d+ \(\w+\)(?:, )?)+)\.")
 
 
 def _text(space: dict[str, Any]) -> str:
@@ -49,7 +114,7 @@ def _governed(ctx: BuildContext) -> list[tuple[str, Policy]]:
     return pairs
 
 
-def _docs(ctx: BuildContext) -> dict[str, uc_metadata.TableDoc]:
+def _table_docs(ctx: BuildContext) -> dict[str, uc_metadata.TableDoc]:
     _, docs = uc_metadata.comment_statements(ctx)
     return {d.source: d for d in docs}
 
@@ -62,11 +127,356 @@ def _section(text: str, title: str) -> list[str]:
     return lines[start:end]
 
 
+def _match(pattern: re.Pattern[str], line: str) -> re.Match[str]:
+    found = pattern.fullmatch(line)
+    assert found, f"arm D line has an unknown shape: {line}"
+    return found
+
+
+def _list(text: str | None, sep: str = ", ") -> list[str]:
+    return text.split(sep) if text else []
+
+
+def _same(kind: str, key: Any, d: Row, n: Row | None) -> None:
+    """Arm N's record gives every field of arm D's, with the same value."""
+    assert n is not None, f"arm N has no {kind} {key}"
+    lacks = ARM_N_LACKS.get(kind, frozenset())
+    missing = d.keys() - n.keys() - lacks
+    assert not missing, f"arm N's {kind} {key} lacks {sorted(missing)}"
+    for name in sorted(d.keys() - lacks):
+        assert d[name] == n[name], (kind, key, name, d[name], n[name])
+
+
+# ---------------------------------------------------------------- arm N
+
+
+@dataclass(frozen=True)
+class ArmN:
+    """Arm N's get_context results over every concept, merged by name."""
+
+    concepts: dict[str, Row]
+    metrics: dict[str, Row]
+    rules: dict[str, Row]
+    products: dict[str, Row]
+    tables: dict[str, Row]
+    policies: dict[str, Row]
+
+    def concept_columns(self, table: str, column: str) -> list[str]:
+        return sorted(
+            c["name"]
+            for c in self.concepts.values()
+            for m in c["maps_to"]
+            if m["table"] == table and column in {x.lower() for x in m["columns"]}
+        )
+
+
+def _merge(into: dict[str, Row], key: str, row: Row) -> None:
+    """Add a row, or check it matches the one an earlier call returned."""
+    assert into.setdefault(key, row) == row, key
+
+
+@pytest.fixture(scope="module")
+def n(ctx: BuildContext, arm_n: NeoTools) -> ArmN:
+    out = ArmN({}, {}, {}, {}, {}, {})
+    for concept in ctx.kb.concepts:
+        question = " ".join((concept.name, *concept.synonyms))
+        res = arm_n.get_context({"question": question, "role": ROLE})
+        assert res.error is None, res.error
+        result = res.result
+        assert concept.name in {c["name"] for c in result["concepts"]}, concept.name
+        for c in result["concepts"]:
+            _merge(out.concepts, c["name"], c)
+            for m in c["metrics"]:
+                _merge(out.metrics, m["name"], m)
+            for r in c["business_rules"]:
+                _merge(out.rules, r["id"], r)
+        for p in result["data_products"]:
+            _merge(out.products, p["name"], p)
+        for t in result["tables"]:
+            _merge(out.tables, t["table"], t)
+        for p in result["policies"]:
+            seen = out.policies.setdefault(p["policy"], {**p, "tables": []})
+            assert {**seen, "tables": []} == {**p, "tables": []}, p["policy"]
+            seen["tables"] = sorted({*seen["tables"], *p["tables"]})
+    return out
+
+
+@pytest.fixture(scope="module")
+def n_policy_on_table(n: ArmN) -> dict[tuple[str, str], Row]:
+    return {
+        (t, p["policy"]): {"effect": p["effect"], "tag": p["effect"]}
+        for p in n.policies.values()
+        for t in p["tables"]
+    }
+
+
+@pytest.fixture(scope="module")
+def uc_names(n: ArmN) -> dict[str, str]:
+    """Arm N's table names by their UC names."""
+    return {uc_table(t): t for t in n.tables}
+
+
+# ---------------------------------------------------------------- arm D
+
+
+@pytest.fixture(scope="module")
+def d_text(space: dict[str, Any]) -> str:
+    return _text(space)
+
+
+@pytest.fixture(scope="module")
+def d_policies(d_text: str) -> dict[str, Row]:
+    """The Genie policy lines, and the full text of each policy as ``line``."""
+    out: dict[str, Row] = {}
+    for line in _section(d_text, "Policies"):
+        if PERMITS_LINE.fullmatch(line):
+            continue
+        g = _match(POLICY_LINE, line).groupdict()
+        roles = [] if g["applies_to"] == "all roles" else _list(g["applies_to"])
+        out[g["policy"]] = {
+            **g,
+            "purposes": _list(g["purposes"]),
+            "applies_to": sorted(roles),
+            "line": line,
+        }
+    return out
+
+
+@pytest.fixture(scope="module")
+def d_policy_on_table(
+    d_text: str, all_sql: str, uc_names: dict[str, str]
+) -> dict[tuple[str, str], Row]:
+    """Each policy on each table arm N shows: from the Genie "Policies by table"
+    lines, the permits line and the UC table tags."""
+    out: dict[tuple[str, str], Row] = {}
+    for line in _section(d_text, "Policies by table"):
+        g = _match(BY_TABLE_LINE, line).groupdict()
+        items = list(BY_TABLE_ITEM.finditer(g["policies"]))
+        assert ", ".join(i.group(0) for i in items) == g["policies"], line
+        if g["table"] not in uc_names:
+            continue
+        for i in items:
+            out[(uc_names[g["table"]], i["policy"])] = {
+                "effect": i["effect"],
+                "columns": _list(i["columns"]),
+            }
+    for line in _section(d_text, "Policies"):
+        if found := PERMITS_LINE.fullmatch(line):
+            table = uc_names[found["table"]]
+            for (t, _), row in out.items():
+                if t == table and row["effect"] == "allow_only":
+                    row["permits"] = sorted(_list(found["roles"], " and "))
+    slugs = {p.lower().replace("-", "_"): p for _, p in out}
+    for tag in TABLE_TAG.finditer(all_sql):
+        if tag["table"] in uc_names:
+            out[(uc_names[tag["table"]], slugs[tag["slug"]])]["tag"] = tag["value"]
+    return out
+
+
+@pytest.fixture(scope="module")
+def d_docs(ctx: BuildContext) -> dict[tuple[str, str | None], str]:
+    """The ``ref.table_docs`` rows: each table's and column's doc text."""
+    return {(r[0], r[1]): r[2] for r in uc_metadata.doc_rows(ctx) if r[0] and r[2]}
+
+
 # ---------------------------------------------------------------- policies
 
 
+def test_every_policy_matches_arm_n(n: ArmN, d_policies: dict[str, Row]) -> None:
+    assert set(n.policies) == set(d_policies) - NOT_IN_GET_CONTEXT
+    for key, d in d_policies.items():
+        if key not in NOT_IN_GET_CONTEXT:
+            # ``line`` is the whole policy text, compared in the table docs.
+            _same(
+                "policy",
+                key,
+                {k: v for k, v in d.items() if k != "line"},
+                n.policies[key],
+            )
+
+
+def test_every_policy_on_a_table_matches_arm_n(
+    n_policy_on_table: dict[tuple[str, str], Row],
+    d_policy_on_table: dict[tuple[str, str], Row],
+) -> None:
+    assert set(d_policy_on_table) == set(n_policy_on_table)
+    for key, d in d_policy_on_table.items():
+        _same("policy_on_table", key, d, n_policy_on_table[key])
+
+
+# ---------------------------------------------------------------- concepts
+
+
+def test_every_concept_line_matches_arm_n(n: ArmN, d_text: str) -> None:
+    lines = _section(d_text, "Concepts")
+    assert lines[0].startswith("- A question may name a concept by a synonym")
+    assert len(lines) > 1
+    for line in lines[1:]:
+        g = _match(CONCEPT_LINE, line).groupdict()
+        maps_to = {}
+        for item in g["maps_to"].split("; "):
+            m = _match(MAPS_TO_ITEM, item)
+            maps_to[m["table"]] = sorted(_list(m["columns"]))
+        d = {
+            "name": g["name"],
+            "synonyms": _list(g["synonyms"]),
+            "id_prefixes": _list(g["id_prefixes"]),
+            "maps_to": maps_to,
+        }
+        concept = n.concepts.get(g["name"])
+        projected = concept and {
+            "name": concept["name"],
+            "maps_to": {
+                uc_table(m["table"]): sorted(c.lower() for c in m["columns"])
+                for m in concept["maps_to"]
+            },
+        }
+        _same("concept", g["name"], d, projected)
+
+
+def test_every_business_rule_matches_arm_n(n: ArmN, d_text: str) -> None:
+    rules = {}
+    for line in _section(d_text, "Business rules"):
+        g = _match(RULE_LINE, line).groupdict()
+        rules[g["id"]] = g
+    assert set(rules) == set(n.rules)
+    for key, d in rules.items():
+        _same("business_rule", key, d, n.rules[key])
+
+
+def test_every_metric_matches_arm_n(n: ArmN, d_text: str) -> None:
+    lines = _section(d_text, "Metrics")
+    assert lines[0].startswith("- Use the metric views for every ratified metric")
+    metrics: dict[str, Row] = {}
+    for line in lines[1:]:
+        name = _match(RATIFIED_LINE, line)["name"]
+        metrics[name] = {"name": name, "status": "ratified", "guidance": None}
+    for line in _section(d_text, "Metrics you must not report"):
+        g = _match(UNRATIFIED_LINE, line).groupdict()
+        metrics[g["name"]] = {
+            **g,
+            "variant_of": _list(g["variant_of"]),
+        }
+    assert set(metrics) == set(n.metrics)
+    for key, d in metrics.items():
+        m = n.metrics[key]
+        _same("metric", key, d, {**m, "description": m["description"].strip()})
+
+
+# ---------------------------------------------------------------- table docs
+
+
+def _table_pieces(n: ArmN, table: str, policy_text: dict[str, str]) -> list[str]:
+    """Arm N's facts about a table, in the sentences of arm D's table doc."""
+    row = n.tables[table]
+    pieces = []
+    if row["status"] != "ratified":
+        status = f"Status: {row['status']}."
+        if row["reason"]:
+            status += f" {row['reason']}"
+        if row["replaced_by"]:
+            status += f" Use {uc_table(row['replaced_by'])} instead."
+        pieces.append(status)
+    else:
+        pieces += [
+            f"Data product: {p['name']}, owned by {p['owner']}, status {p['status']}."
+            for p in n.products.values()
+            if table in p["tables"]
+        ]
+        concepts = sorted(
+            c["name"]
+            for c in n.concepts.values()
+            if any(m["table"] == table for m in c["maps_to"])
+        )
+        if concepts:
+            pieces.append(f"Business concepts: {', '.join(concepts)}.")
+    pieces += [
+        policy_text[p["policy"]]
+        for p in sorted(n.policies.values(), key=lambda p: p["policy"])
+        if table in p["tables"]
+    ]
+    return pieces
+
+
+def test_every_table_doc_holds_arm_n_facts_and_nothing_else(
+    n: ArmN, d_policies: dict[str, Row], d_docs: dict[tuple[str, str | None], str]
+) -> None:
+    policy_text = {key: d["line"][2:] for key, d in d_policies.items()}
+    with_products = {
+        t
+        for (t, col), text in d_docs.items()
+        if col is None and "Data product:" in text
+    }
+    assert with_products <= {uc_table(t) for t in n.tables}
+    for table, row in n.tables.items():
+        doc = d_docs[(uc_table(table), None)]
+        base = row["description"] or ""
+        assert doc.startswith(base), table
+        rest = doc[len(base) :]
+        for piece in _table_pieces(n, table, policy_text):
+            assert piece in rest, (table, piece)
+            rest = rest.replace(piece, "", 1)
+        assert not rest.strip(), f"arm D's doc of {table} adds: {rest.strip()}"
+
+
+def test_every_column_doc_matches_arm_n(
+    n: ArmN, d_docs: dict[tuple[str, str | None], str], uc_names: dict[str, str]
+) -> None:
+    compared = 0
+    for (uc, column), text in d_docs.items():
+        if column is None or uc not in uc_names:
+            continue
+        metrics = COLUMN_METRICS.search(text)
+        policies = COLUMN_POLICIES.search(text)
+        d = {
+            "concepts": sorted(set(COLUMN_CONCEPT.findall(text))),
+            "metrics": _list(metrics and metrics[1]),
+            "policies": re.findall(r"POL-[A-Z]+-\d+", policies[1]) if policies else [],
+        }
+        if not any(d.values()):
+            continue
+        compared += 1
+        table = uc_names[uc]
+        n_row = {"concepts": n.concept_columns(table, column.lower())}
+        _same("column", (table, column), d, n_row)
+    assert compared
+
+
+# ---------------------------------------------------------------- the gaps
+
+
+def test_the_listed_gaps_are_still_gaps(
+    n: ArmN,
+    ctx: BuildContext,
+    d_policies: dict[str, Row],
+    d_policy_on_table: dict[tuple[str, str], Row],
+    d_docs: dict[tuple[str, str | None], str],
+) -> None:
+    # Arm D gives each listed field somewhere.
+    assert any(c.synonyms for c in ctx.kb.concepts)
+    assert any(c.id_prefixes for c in ctx.kb.concepts)
+    assert any(r.get("columns") for r in d_policy_on_table.values())
+    assert any(r.get("permits") for r in d_policy_on_table.values())
+    columns = [text for (_, col), text in d_docs.items() if col is not None]
+    assert any(COLUMN_METRICS.search(text) for text in columns)
+    assert any(COLUMN_POLICIES.search(text) for text in columns)
+    # Arm N gives none of them.
+    for c in n.concepts.values():
+        assert not ARM_N_LACKS["concept"] & c.keys(), c["name"]
+    for p in n.policies.values():
+        assert not {"columns", "permits"} & p.keys(), p["policy"]
+    for m in n.metrics.values():
+        assert "computed_from" not in m, m["name"]
+    assert set(d_policies) >= NOT_IN_GET_CONTEXT
+    assert not NOT_IN_GET_CONTEXT & set(n.policies)
+
+
+# ---------------------------------------------------------------- arm D only
+# These cover every table, sandbox tables too, and the column tags and docs.
+
+
 def test_each_table_doc_carries_the_text_of_its_policies(ctx: BuildContext) -> None:
-    docs = _docs(ctx)
+    docs = _table_docs(ctx)
     rows = {(r[0], r[1]): r[2] for r in uc_metadata.doc_rows(ctx)}
     for table, policy in _governed(ctx):
         doc = docs[table]
@@ -74,17 +484,6 @@ def test_each_table_doc_carries_the_text_of_its_policies(ctx: BuildContext) -> N
         assert policy.alternative in doc.comment, (table, policy.id)
         # A foreign table has no UC comment, so uc_describe reads this row.
         assert rows[(doc.uc_name, None)] == doc.comment
-
-
-def test_no_implementation_note_reaches_a_doc_or_the_genie_text(
-    ctx: BuildContext, space: dict[str, Any]
-) -> None:
-    notes = [p.implementation_note for p in ctx.kb.policies if p.implementation_note]
-    assert notes
-    rows = json.dumps(uc_metadata.doc_rows(ctx))
-    for note in notes:
-        assert note not in rows
-        assert note not in _text(space)
 
 
 def test_policy_tags_on_tables_and_columns(ctx: BuildContext, all_sql: str) -> None:
@@ -106,74 +505,11 @@ def test_policy_tags_on_tables_and_columns(ctx: BuildContext, all_sql: str) -> N
         assert stmt in all_sql, stmt
 
 
-def test_policy_tags_follow_the_uc_tag_rules(ctx: BuildContext) -> None:
-    # https://docs.databricks.com/aws/en/database-objects/tags
-    tags = uc_metadata.policy_tags(ctx)
-    assert tags
-    for name, values in tags.items():
-        assert len(values) <= 50, name
-        for key, value in values.items():
-            assert not TAG_KEY_FORBIDDEN.search(key), key
-            assert len(key) <= TAG_MAX_CHARS
-            assert len(value) <= TAG_MAX_CHARS
-            assert key == key.strip() and value == value.strip()
-
-
-def test_genie_lists_every_policy_and_the_tables_it_restricts(
-    ctx: BuildContext, space: dict[str, Any]
-) -> None:
-    text = _text(space)
-    for policy in ctx.kb.policies:
-        assert uc_metadata.policy_text(policy) in text, policy.id
-    by_table = _section(text, "Policies by table")
-    for table, policy in _governed(ctx):
-        line = next(x for x in by_table if x.startswith(f"- {uc_table(table)}: "))
-        assert f"{policy.id} ({policy.effect}" in line, line
-
-
-# ---------------------------------------------------------------- metrics
-
-
-def test_genie_lists_each_unratified_metric_with_its_status(
-    ctx: BuildContext, space: dict[str, Any]
-) -> None:
-    text = _text(space)
-    refused = _section(text, "Metrics you must not report")
-    usable = _section(text, "Metrics")
-    unratified = [m for m in ctx.kb.metric_links if m.status != "ratified"]
-    assert unratified
-    for link in unratified:
-        line = next(x for x in refused if x.startswith(f"- {link.name} "))
-        assert f"[status: {link.status}]" in line
-        assert link.ratified_by in line
-        if link.variant_of:
-            assert f"Use {link.variant_of} instead." in line
-        assert not any(link.name in x for x in usable)
-
-
-def test_no_unratified_metric_is_a_usable_measure(
-    ctx: BuildContext, space: dict[str, Any]
-) -> None:
-    # Outside the text instruction the space has no word of an unratified metric:
-    # it is not a metric view, a benchmark, an example or a snippet.
-    rest = dict(space)
-    rest["instructions"] = {
-        k: v for k, v in space["instructions"].items() if k != "text_instructions"
-    }
-    dumped = json.dumps(rest)
-    for link in ctx.kb.metric_links:
-        if link.status != "ratified":
-            assert link.name not in dumped, link.name
-
-
-# ---------------------------------------------------------------- concepts
-
-
 def test_concept_synonyms_and_id_prefixes_reach_genie_and_the_columns(
     ctx: BuildContext, space: dict[str, Any]
 ) -> None:
     text = _text(space)
-    docs = _docs(ctx)
+    docs = _table_docs(ctx)
     concepts = [c for c in ctx.kb.concepts if c.synonyms or c.id_prefixes]
     assert any(c.id_prefixes for c in concepts)
     for concept in concepts:
@@ -197,7 +533,43 @@ def test_concept_synonyms_and_id_prefixes_reach_genie_and_the_columns(
                     assert (prefixes in comment) is is_id, (mapping.table, column)
 
 
-# ---------------------------------------------------------------- prior decisions
+def test_no_implementation_note_reaches_a_doc_or_the_genie_text(
+    ctx: BuildContext, space: dict[str, Any]
+) -> None:
+    notes = [p.implementation_note for p in ctx.kb.policies if p.implementation_note]
+    assert notes
+    rows = json.dumps(uc_metadata.doc_rows(ctx))
+    for note in notes:
+        assert note not in rows
+        assert note not in _text(space)
+
+
+def test_policy_tags_follow_the_uc_tag_rules(ctx: BuildContext) -> None:
+    # https://docs.databricks.com/aws/en/database-objects/tags
+    tags = uc_metadata.policy_tags(ctx)
+    assert tags
+    for name, values in tags.items():
+        assert len(values) <= 50, name
+        for key, value in values.items():
+            assert not TAG_KEY_FORBIDDEN.search(key), key
+            assert len(key) <= TAG_MAX_CHARS
+            assert len(value) <= TAG_MAX_CHARS
+            assert key == key.strip() and value == value.strip()
+
+
+def test_no_unratified_metric_is_a_usable_measure(
+    ctx: BuildContext, space: dict[str, Any]
+) -> None:
+    # Outside the text instruction the space has no word of an unratified metric:
+    # it is not a metric view, a benchmark, an example or a snippet.
+    rest = dict(space)
+    rest["instructions"] = {
+        k: v for k, v in space["instructions"].items() if k != "text_instructions"
+    }
+    dumped = json.dumps(rest)
+    for link in ctx.kb.metric_links:
+        if link.status != "ratified":
+            assert link.name not in dumped, link.name
 
 
 def test_genie_says_how_to_read_the_prior_decisions(

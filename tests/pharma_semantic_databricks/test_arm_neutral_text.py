@@ -1,0 +1,112 @@
+"""No text that reaches arm D names arm N, Neo4j or an arm N tool.
+
+The text is what the compile writes for Databricks: the SQL string literals and
+comments (UC comments, function and schema COMMENTs, reference rows), the Genie
+space JSON, the knowledge pages and the arm D prompt. The Python code that
+builds them may still name arm N in ``#`` comments and docstrings.
+
+Arm D's UC functions reuse four arm N tool names, so a tool name is allowed as
+a qualified function name (``pharma_semantic.tools.check_policy``), as a SQL
+parameter reference (``check_policy.role``), with the ``uc_`` prefix of arm D's
+harness tools, or in "the check_policy function".
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+from pharma_eval.agent.prompts import DATABRICKS_SUFFIX
+
+ARM_N_WORDS = re.compile(r"\barm N\b|neo4j|mirrors the", re.IGNORECASE)
+ARM_N_TOOLS = re.compile(
+    r"(?<![\w.])(get_context|trace_supply_exposure|get_lead_times|get_reference"
+    r"|check_policy)\b(?!\.\w|\(| function)"
+)
+SHARED_KNOWLEDGE = (
+    # BR-LEAD-01 and the supply domain instructions in semantic/shared/knowledge
+    # name a tool both arms have under this name. Both arms read these words.
+    "Use get_lead_times for the stage durations",
+    "use trace_supply_exposure or explicit self-joins",
+)
+SQL_TEXT = re.compile(r"'(?:[^'\\]|\\.|'')*'|--[^\n]*")
+
+
+def _strings(value: Any) -> Iterator[str]:
+    """Every string in a JSON value, keys included."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            yield key
+            yield from _strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _strings(item)
+
+
+def _arm_d_text(compiled: Path) -> dict[str, list[str]]:
+    """The text each compiled file gives arm D, by file name."""
+    out: dict[str, list[str]] = {
+        "DATABRICKS_SUFFIX": [DATABRICKS_SUFFIX],
+    }
+    for path in sorted((compiled / "sql").glob("*.sql")):
+        out[path.name] = SQL_TEXT.findall(path.read_text())
+    for path in (
+        compiled / "genie" / "serialized_space.json",
+        compiled / "genie" / "space.json",
+        compiled / "knowledge" / "pages.json",
+    ):
+        data = json.loads(path.read_text())
+        if path.name == "space.json":
+            # The create request holds the serialized space as one JSON string.
+            data["serialized_space"] = json.loads(data["serialized_space"])
+        out[path.name] = list(_strings(data))
+    return out
+
+
+def _findings(text: str) -> list[str]:
+    for allowed in SHARED_KNOWLEDGE:
+        text = text.replace(allowed, "")
+    return [
+        m.group(0) for m in (*ARM_N_WORDS.finditer(text), *ARM_N_TOOLS.finditer(text))
+    ]
+
+
+def test_no_arm_d_text_names_arm_n(compiled: Path) -> None:
+    texts = _arm_d_text(compiled)
+    assert all(texts.values()), [name for name, t in texts.items() if not t]
+    found = {
+        name: sorted({f for text in t for f in _findings(text)})
+        for name, t in texts.items()
+    }
+    assert not any(found.values()), {k: v for k, v in found.items() if v}
+
+
+def test_the_scan_sees_each_kind_of_arm_n_mention() -> None:
+    for text in (
+        "Mirrors the arm N tool get_lead_times.",
+        "Loaded from Neo4j.",
+        "Use get_context first.",
+        "Use check_policy before a query.",
+        "Mirrors trace_supply_exposure.",
+    ):
+        assert _findings(text), text
+    for text in (
+        "Call pharma_semantic.tools.check_policy(...).",
+        "WHERE r.set_name = get_reference.set_name",
+        "Use uc_get_reference.",
+        "The check_policy function reads it.",
+        "Supply recovers at the DC. Use get_lead_times for the stage durations.",
+    ):
+        assert not _findings(text), text
+
+
+def test_the_shared_knowledge_words_are_still_in_the_knowledge() -> None:
+    knowledge = Path(__file__).resolve().parents[2] / "semantic" / "shared"
+    text = " ".join(p.read_text() for p in (knowledge / "knowledge").glob("*.yaml"))
+    for allowed in SHARED_KNOWLEDGE:
+        assert allowed in text, allowed

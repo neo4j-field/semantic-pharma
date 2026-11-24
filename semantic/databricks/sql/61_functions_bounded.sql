@@ -31,7 +31,7 @@ RETURNS TABLE (
   `former_parent` STRING,
   `ended` DATE
 )
-COMMENT 'Mirrors the arm N tool trace_supply_exposure. Walks current BOM edges from a supplier\'s materials up to the finished goods, valid on 2026-09-30, up to 10 levels. Each row has a row_type: starting_material, finished_good, single_source_downstream, substitute_check or expired_edge.'
+COMMENT 'Walks current BOM edges from a supplier\'s materials up to the finished goods, valid on 2026-09-30, up to 10 levels. Each row has a row_type: starting_material, finished_good, single_source_downstream, substitute_check or expired_edge.'
 RETURN
 WITH
   src AS (
@@ -374,7 +374,7 @@ RETURNS TABLE (
   `total_days_from_arrival_to_dc` BIGINT,
   `rule` STRING
 )
-COMMENT 'Mirrors the arm N tool get_lead_times. Returns one row per stage on the shortest current BOM path from the material to the finished good. Material overrides win over material type defaults. The rule is BR-LEAD-01.'
+COMMENT 'Returns one row per stage on the shortest current BOM path from the material to the finished good. Material overrides win over material type defaults. The rule is BR-LEAD-01.'
 RETURN
 WITH
   start AS (

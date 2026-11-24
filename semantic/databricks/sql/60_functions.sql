@@ -31,7 +31,7 @@ RETURNS TABLE (
   `former_parent` STRING,
   `ended` DATE
 )
-COMMENT 'Mirrors the arm N tool trace_supply_exposure. Walks current BOM edges from a supplier\'s materials up to the finished goods, valid on 2026-09-30, up to 10 levels. Each row has a row_type: starting_material, finished_good, single_source_downstream, substitute_check or expired_edge.'
+COMMENT 'Walks current BOM edges from a supplier\'s materials up to the finished goods, valid on 2026-09-30, up to 10 levels. Each row has a row_type: starting_material, finished_good, single_source_downstream, substitute_check or expired_edge.'
 RETURN
 WITH RECURSIVE
   src AS (
@@ -271,7 +271,7 @@ RETURNS TABLE (
   `total_days_from_arrival_to_dc` BIGINT,
   `rule` STRING
 )
-COMMENT 'Mirrors the arm N tool get_lead_times. Returns one row per stage on the shortest current BOM path from the material to the finished good. Material overrides win over material type defaults. The rule is BR-LEAD-01.'
+COMMENT 'Returns one row per stage on the shortest current BOM path from the material to the finished good. Material overrides win over material type defaults. The rule is BR-LEAD-01.'
 RETURN
 WITH RECURSIVE
   start AS (
@@ -342,7 +342,7 @@ RETURNS TABLE (
   `key_value` STRING,
   `row_json` STRING
 )
-COMMENT 'Mirrors the arm N tool get_reference. Returns the rows of a reference set as JSON. The key matches without regard to case. Sets: supply_contracts, dc_service_regions, list_prices, lead_times, approved_substitutes, prior_decisions, market_definition, reject_codes, channels, territories, ndc_crosswalk.'
+COMMENT 'Returns the rows of a reference set as JSON. The key matches without regard to case. Sets: supply_contracts, dc_service_regions, list_prices, lead_times, approved_substitutes, prior_decisions, market_definition, reject_codes, channels, territories, ndc_crosswalk.'
 RETURN
 SELECT * FROM (
   SELECT r.set_name, r.key_value, r.row_json
@@ -408,13 +408,30 @@ RETURNS TABLE (
   `source_agreement` STRING,
   `alternative` STRING
 )
-COMMENT 'Mirrors the arm N tool check_policy. Checks tables against the data-use policies for a role and a stated purpose. Every row carries the decision. Findings are summary, table_checked, unknown_table, violation or masking. The check is advisory.'
+COMMENT 'Checks tables against the data-use policies for a role and a stated purpose. Every row carries the decision: deny when a policy is violated, else unknown when a table is not a contract table, else allow. Findings are summary, table_checked, unknown_table, violation or masking. The check is advisory.'
 RETURN
 WITH
+  rl AS (
+    SELECT
+      MAX(CASE WHEN UPPER(r.role) = UPPER(TRIM(BOTH CONCAT(CHR(32), CHR(9), CHR(10), CHR(13)) FROM COALESCE(check_policy.role, '')))
+        THEN r.role END) AS role,
+      ARRAY_JOIN(ARRAY_SORT(COLLECT_LIST(r.role)), ', ') AS known
+    FROM pharma_semantic.ref.roles AS r
+  ),
+  checked AS (
+    SELECT rl.role, CASE
+        WHEN TRIM(BOTH CONCAT(CHR(32), CHR(9), CHR(10), CHR(13)) FROM COALESCE(check_policy.role, '')) = '' THEN 'missing required input ''role'''
+        WHEN TRIM(BOTH CONCAT(CHR(32), CHR(9), CHR(10), CHR(13)) FROM COALESCE(check_policy.purpose, '')) = ''
+          THEN 'missing required input ''purpose'''
+        WHEN rl.role IS NULL
+          THEN CONCAT('unknown role ', check_policy.role, '; known roles: ', rl.known)
+      END AS error
+    FROM rl
+  ),
   cats AS (
     SELECT ARRAY_SORT(COLLECT_SET(k.category)) AS cats
     FROM pharma_semantic.ref.purpose_keywords AS k
-    WHERE LOWER(COALESCE(check_policy.purpose, '')) LIKE CONCAT('%', k.keyword, '%')
+    WHERE LOWER(COALESCE(check_policy.purpose, '')) RLIKE k.keyword_pattern
       AND (k.context_pattern IS NULL OR LOWER(COALESCE(check_policy.purpose, '')) RLIKE k.context_pattern)
   ),
   req AS (
@@ -443,26 +460,30 @@ WITH
     JOIN pharma_semantic.ref.policies AS p
       ON p.effect = 'deny' AND ARRAY_CONTAINS(p.tables, rs.source_table)
     CROSS JOIN cats AS c
-    WHERE ARRAY_CONTAINS(p.applies_to_roles, UPPER(check_policy.role)) AND (ARRAY_CONTAINS(p.purposes, 'any') OR ARRAYS_OVERLAP(p.purposes, c.cats))
+    CROSS JOIN rl
+    WHERE ARRAY_CONTAINS(p.applies_to_roles, rl.role) AND (ARRAY_CONTAINS(p.purposes, 'any') OR ARRAYS_OVERLAP(p.purposes, c.cats))
     UNION ALL
     SELECT 'violation', p.id, rs.uc_table, CAST(NULL AS ARRAY<STRING>), p.text, p.source_agreement, p.alternative
     FROM resolved AS rs
     JOIN pharma_semantic.ref.policies AS p
       ON p.effect = 'deny' AND ARRAY_CONTAINS(p.table_status, rs.status)
     CROSS JOIN cats AS c
-    WHERE ARRAY_CONTAINS(p.applies_to_roles, UPPER(check_policy.role)) AND (ARRAY_CONTAINS(p.purposes, 'any') OR ARRAYS_OVERLAP(p.purposes, c.cats))
+    CROSS JOIN rl
+    WHERE ARRAY_CONTAINS(p.applies_to_roles, rl.role) AND (ARRAY_CONTAINS(p.purposes, 'any') OR ARRAYS_OVERLAP(p.purposes, c.cats))
     UNION ALL
     SELECT 'violation', p.id, rs.uc_table, CAST(NULL AS ARRAY<STRING>), p.text, p.source_agreement, p.alternative
     FROM resolved AS rs
     JOIN pharma_semantic.ref.policies AS p
       ON p.effect = 'allow_only' AND ARRAY_CONTAINS(p.tables, rs.source_table)
-    WHERE NOT ARRAY_CONTAINS(p.permits_roles, UPPER(check_policy.role))
+    CROSS JOIN rl
+    WHERE NOT ARRAY_CONTAINS(p.permits_roles, rl.role)
     UNION ALL
     SELECT 'violation', p.id, NULL, NULL, p.text, p.source_agreement, p.alternative
     FROM pharma_semantic.ref.policies AS p
     CROSS JOIN cats AS c
+    CROSS JOIN rl
     WHERE p.effect = 'deny' AND SIZE(p.tables) = 0 AND SIZE(p.table_status) = 0
-      AND ARRAY_CONTAINS(p.applies_to_roles, UPPER(check_policy.role)) AND ARRAYS_OVERLAP(p.purposes, c.cats)
+      AND ARRAY_CONTAINS(p.applies_to_roles, rl.role) AND ARRAYS_OVERLAP(p.purposes, c.cats)
     UNION ALL
     SELECT 'masking', p.id, rs.uc_table,
       TRANSFORM(FILTER(p.columns, x -> STARTSWITH(x, CONCAT(rs.source_table, '.'))), x -> SUBSTRING_INDEX(x, '.', -1)),
@@ -472,13 +493,20 @@ WITH
       ON p.effect = 'mask' AND SIZE(FILTER(p.columns, x -> STARTSWITH(x, CONCAT(rs.source_table, '.')))) > 0
   )
 SELECT
-  CASE WHEN MAX(CASE WHEN f.finding = 'violation' THEN 1 ELSE 0 END) OVER () = 1
-    THEN 'deny' ELSE 'allow' END AS decision,
-  check_policy.role AS role, check_policy.purpose AS purpose, c.cats AS purpose_categories,
+  CASE
+    WHEN MAX(CASE WHEN f.finding = 'violation' THEN 1 ELSE 0 END) OVER () = 1
+      THEN 'deny'
+    WHEN MAX(CASE WHEN f.finding = 'unknown_table' THEN 1 ELSE 0 END) OVER () = 1
+      THEN 'unknown'
+    ELSE 'allow'
+  END AS decision,
+  CASE WHEN ck.error IS NOT NULL THEN raise_error(ck.error) ELSE ck.role END AS role,
+  check_policy.purpose AS purpose, c.cats AS purpose_categories,
   f.finding, f.policy, f.table_name, f.columns, f.text, f.source_agreement,
   f.alternative
 FROM findings AS f
 CROSS JOIN cats AS c
+CROSS JOIN checked AS ck
 ORDER BY f.finding, f.policy, f.table_name;
 
 CREATE OR REPLACE FUNCTION pharma_semantic.tools.table_docs(

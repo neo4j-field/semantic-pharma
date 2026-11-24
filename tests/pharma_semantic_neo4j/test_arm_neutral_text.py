@@ -1,0 +1,98 @@
+"""No text that reaches arm N names arm D, Genie, Unity Catalog or an arm D tool.
+
+The text is every string arm N's graph holds (each node and relationship
+property of the full load plan), the strings arm N's tool code puts in a result,
+the tool Cypher without its comments, and the arm N prompt. "Databricks" names a
+platform both arms query, so it is allowed.
+"""
+
+from __future__ import annotations
+
+import ast
+import re
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+from pharma_eval.agent.prompts import NEO4J_SUFFIX
+from pharma_semantic.neo4j import cypher, tools
+from pharma_semantic.neo4j.model import LoadPlan
+
+ARM_D_WORDS = re.compile(
+    r"\barm D\b|\bgenie\b|unity catalog|mirrors the|\bpharma_semantic\.\w+"
+    r"|\b(?:genie_ask|uc_describe|uc_trace_supply_exposure|uc_get_lead_times"
+    r"|uc_get_reference|uc_check_policy)\b",
+    re.IGNORECASE,
+)
+CYPHER_COMMENT = re.compile(r"//[^\n]*")
+
+
+def _strings(value: Any) -> Iterator[str]:
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            yield str(key)
+            yield from _strings(item)
+    elif isinstance(value, list | tuple):
+        for item in value:
+            yield from _strings(item)
+
+
+def _plan_text(plan: LoadPlan) -> Iterator[str]:
+    for rows in plan.nodes.values():
+        yield from _strings(list(rows.values()))
+    for rows in plan.rels.values():
+        yield from _strings(list(rows.values()))
+
+
+def _code_strings() -> Iterator[str]:
+    """The string literals of the tool code, without docstrings."""
+    tree = ast.parse(Path(tools.__file__).read_text(encoding="utf-8"))
+    docstrings = {
+        id(node.body[0].value)
+        for node in ast.walk(tree)
+        if isinstance(
+            node, ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef
+        )
+        and node.body
+        and isinstance(node.body[0], ast.Expr)
+        and isinstance(node.body[0].value, ast.Constant)
+    }
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and id(node) not in docstrings
+        ):
+            yield node.value
+
+
+def _findings(texts: Iterator[str]) -> list[str]:
+    return sorted({m.group(0) for text in texts for m in ARM_D_WORDS.finditer(text)})
+
+
+def test_no_arm_n_graph_text_names_arm_d(plan: LoadPlan) -> None:
+    texts = list(_plan_text(plan))
+    assert len(texts) > 1000
+    assert not _findings(iter(texts))
+
+
+def test_no_arm_n_tool_text_names_arm_d() -> None:
+    queries = [CYPHER_COMMENT.sub("", q) for q in cypher.all_statements().values()]
+    assert queries
+    assert not _findings(iter(queries))
+    assert not _findings(_code_strings())
+    assert not _findings(iter([NEO4J_SUFFIX]))
+
+
+def test_the_scan_sees_each_kind_of_arm_d_mention() -> None:
+    for text in (
+        "Ask Genie.",
+        "Mirrors the arm N tool.",
+        "Use uc_check_policy.",
+        "See pharma_semantic.tools.table_docs.",
+        "Tags in Unity Catalog.",
+    ):
+        assert _findings(iter([text])), text
+    assert not _findings(iter(["The Databricks table pharma_demo.core.ic_goal."]))

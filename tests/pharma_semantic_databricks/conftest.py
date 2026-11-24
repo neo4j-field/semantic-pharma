@@ -1,12 +1,15 @@
 """Fixtures for the Databricks layer: one build context and one compiled output.
 
 The context reads the repo knowledge and the shared fixture manifest. The
-compile runs once per session into a temporary directory.
+compile runs once per session into a temporary directory. ``arm_n`` runs arm N's
+tools over the arm N load plan built from the same context, so tests can compare
+the two arms without a database.
 """
 
 from __future__ import annotations
 
 import json
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -14,12 +17,19 @@ import pytest
 
 from pharma_semantic.databricks.compile import compile_all
 from pharma_semantic.databricks.context import BuildContext, load_context
+from pharma_semantic.neo4j import cypher
+from pharma_semantic.neo4j.catalog import ManifestCatalogReader, compile_catalog
+from pharma_semantic.neo4j.model import LoadPlan
+from pharma_semantic.neo4j.semantic import compile_semantics
+from pharma_semantic.neo4j.tools import NeoTools
 from pharma_semantic.shared.knowledge import DEFAULT_KNOWLEDGE_DIR
 
 REPO = Path(__file__).resolve().parents[2]
 FIXTURES = REPO / "tests" / "pharma_semantic_shared" / "fixtures"
 DEV_QUESTIONS = REPO / "eval" / "questions" / "dev.yaml"
 COMMITTED = REPO / "semantic" / "databricks"
+
+Row = dict[str, Any]
 
 
 @pytest.fixture(scope="session")
@@ -57,3 +67,252 @@ def space(compiled: Path) -> dict[str, Any]:
 def all_sql(compiled: Path) -> str:
     """Every compiled SQL file, joined."""
     return "\n".join(p.read_text() for p in sorted((compiled / "sql").glob("*.sql")))
+
+
+class PlanGraph:
+    """A ``Graph`` that answers arm N's reads from the arm N load plan.
+
+    The plan holds the nodes and relationships ``pharma-neo build`` loads for the
+    catalog and the knowledge, so arm N's real tool code runs here without a
+    database. Each read a test needs is modelled on its Cypher in
+    ``semantic/neo4j/tools.cypher``. Any other statement fails the test.
+    """
+
+    def __init__(self, plan: LoadPlan) -> None:
+        self.plan = plan
+        self._names = {
+            text: name for (_, name), text in cypher.all_statements().items()
+        }
+        self._answers: dict[str, Callable[[Row], list[Row]]] = {
+            "context_terms": self._context_terms,
+            "context_concepts": self._context_concepts,
+            "context_products": self._context_products,
+            "context_tables": self._context_tables,
+            "context_decisions": self._context_decisions,
+            "policy_roles": self._policy_roles,
+            "policy_tables": self._policy_tables,
+            "policy_rules": self._policy_rules,
+        }
+
+    def read(self, query: str, params: Mapping[str, Any] | None = None) -> list[Row]:
+        name = self._names.get(query)
+        assert name in self._answers, f"PlanGraph does not model {name or query}"
+        return self._answers[name](dict(params or {}))
+
+    def write(self, query: str, params: Mapping[str, Any] | None = None) -> None:
+        raise AssertionError("PlanGraph is read-only")
+
+    def nodes(self, label: str) -> dict[Any, Row]:
+        """Each node of ``label`` by key, with its properties."""
+        return {row["key"]: row["props"] for row in self.plan.node_rows(label)}
+
+    def ends(self, rel: str, start: Any) -> list[Any]:
+        """The sorted end keys of the ``rel`` relationships from ``start``."""
+        return sorted(r["end"] for r in self.plan.rel_rows(rel) if r["start"] == start)
+
+    def starts(self, rel: str, end: Any) -> list[Any]:
+        """The sorted start keys of the ``rel`` relationships to ``end``."""
+        return sorted(r["start"] for r in self.plan.rel_rows(rel) if r["end"] == end)
+
+    def _concept_keys(self) -> dict[str, Any]:
+        return {c["name"]: key for key, c in self.nodes("Concept").items()}
+
+    def _context_terms(self, _: Row) -> list[Row]:
+        tables = self.nodes("Table")
+        products = self.nodes("DataProduct")
+        rows = []
+        for name, key in sorted(self._concept_keys().items()):
+            concept = self.nodes("Concept")[key]
+            metrics = self.starts("MEASURES:Metric->Concept", key)
+            rows.append(
+                {
+                    "concept": name,
+                    "synonyms": concept.get("synonyms") or [],
+                    "id_prefixes": concept.get("idPrefixes") or [],
+                    "metrics": metrics,
+                    "tables": [
+                        tables[t]["name"]
+                        for t in self.ends("MAPPED_TO:Concept->Table", key)
+                    ],
+                    "products": [
+                        products[p]["name"]
+                        for p in self.starts("REALIZES:DataProduct->Concept", key)
+                    ],
+                    "reports": sorted(
+                        {
+                            r
+                            for m in metrics
+                            for r in self.starts("HAS_METRIC:Report->Metric", m)
+                        }
+                    ),
+                }
+            )
+        return rows
+
+    def _context_concepts(self, params: Row) -> list[Row]:
+        keys = self._concept_keys()
+        concepts = self.nodes("Concept")
+        rules = self.nodes("BusinessRule")
+        metrics = self.nodes("Metric")
+        columns = self.nodes("Column")
+        rows = []
+        for name in params["names"]:
+            if name not in keys:
+                continue
+            key = keys[name]
+            c = concepts[key]
+            mapped = self.ends("MAPPED_TO:Concept->Column", key)
+            rows.append(
+                {
+                    "id": key,
+                    "name": name,
+                    "area": c.get("area"),
+                    "definition": c.get("definition"),
+                    "business_rules": [
+                        {
+                            "id": r,
+                            **{k: rules[r].get(k) for k in ("name", "owner", "text")},
+                        }
+                        for r in self.starts("APPLIES_TO:BusinessRule->Concept", key)
+                    ],
+                    "metrics": [
+                        {
+                            "name": m,
+                            "description": metrics[m].get("description"),
+                            "expression": metrics[m].get("expression"),
+                            "status": metrics[m].get("status"),
+                            "ratified_by": metrics[m].get("ratifiedBy"),
+                            "variant_of": self.ends("VARIANT_OF:Metric->Metric", m),
+                            "reported_in": self.starts("HAS_METRIC:Report->Metric", m),
+                        }
+                        for m in self.starts("MEASURES:Metric->Concept", key)
+                    ],
+                    "maps_to": [
+                        {
+                            "table": t,
+                            "columns": [
+                                columns[col]["name"]
+                                for col in sorted(
+                                    (x for x in mapped if columns[x]["table"] == t),
+                                    key=lambda x: columns[x]["ordinal"],
+                                )
+                            ],
+                        }
+                        for t in self.ends("MAPPED_TO:Concept->Table", key)
+                    ],
+                }
+            )
+        return rows
+
+    def _context_products(self, params: Row) -> list[Row]:
+        keys = self._concept_keys()
+        wanted = {keys[n] for n in params["names"] if n in keys}
+        concepts = self.nodes("Concept")
+        reports = self.nodes("Report")
+        rows = []
+        for key, p in self.nodes("DataProduct").items():
+            realizes = self.ends("REALIZES:DataProduct->Concept", key)
+            if not wanted & set(realizes):
+                continue
+            tables = self.ends("INCLUDES:DataProduct->Table", key)
+            read_by = sorted(
+                {r for t in tables for r in self.starts("READS:Report->Table", t)}
+            )
+            rows.append(
+                {
+                    "id": key,
+                    "name": p["name"],
+                    "owner": p.get("owner"),
+                    "status": p.get("status"),
+                    "description": p.get("description"),
+                    "realizes": sorted(concepts[c]["name"] for c in realizes),
+                    "tables": tables,
+                    "reports": [
+                        {
+                            "name": r,
+                            "owner": reports[r].get("owner"),
+                            "description": reports[r].get("description"),
+                        }
+                        for r in read_by
+                    ],
+                }
+            )
+        return sorted(rows, key=lambda r: r["name"])
+
+    def _context_tables(self, params: Row) -> list[Row]:
+        tables = self.nodes("Table")
+        found: set[str] = set()
+        for name in params["tables"]:
+            if name in tables:
+                found |= {name, *self.starts("REPLACED_BY:Table->Table", name)}
+        rows = []
+        for fq in sorted(found):
+            t = tables[fq]
+            replaced_by = self.ends("REPLACED_BY:Table->Table", fq)
+            assert len(replaced_by) <= 1, fq
+            rows.append(
+                {
+                    "table": fq,
+                    "platform": t.get("platform"),
+                    "status": t.get("status"),
+                    "replaced_by": replaced_by[0] if replaced_by else None,
+                    "reason": t.get("statusReason"),
+                    "description": t.get("description"),
+                    "comment": t.get("comment"),
+                }
+            )
+        return rows
+
+    def _context_decisions(self, _: Row) -> list[Row]:
+        # The catalog and semantics plan holds no prior decisions; those load
+        # with the reference data.
+        assert not self.nodes("DecisionTrace"), "PlanGraph models no decisions"
+        return []
+
+    def _policy_roles(self, _: Row) -> list[Row]:
+        return [{"role": name} for name in sorted(self.nodes("Role"))]
+
+    def _policy_tables(self, params: Row) -> list[Row]:
+        tables = self.nodes("Table")
+        rows: list[Row] = []
+        for position, requested in enumerate(params["names"]):
+            found = [
+                {"table": fq, "status": t["status"]}
+                for fq, t in tables.items()
+                if requested.lower() in t["aliases"]
+            ]
+            for match in found or [{"table": None, "status": None}]:
+                rows.append({"position": position, "requested": requested, **match})
+        return rows
+
+    def _policy_rules(self, _: Row) -> list[Row]:
+        columns = self.nodes("Column")
+        return [
+            {
+                "policy": key,
+                "name": p["name"],
+                "effect": p["effect"],
+                "text": p["text"],
+                "source_agreement": p["sourceAgreement"],
+                "alternative": p["alternative"],
+                "purposes": p["purposes"],
+                "table_status": p["tableStatus"],
+                "tables": self.ends("RESTRICTS:Policy->Table", key),
+                "columns": [
+                    {"table": columns[c]["table"], "column": columns[c]["name"]}
+                    for c in self.ends("RESTRICTS:Policy->Column", key)
+                ],
+                "applies_to": self.ends("APPLIES_TO:Policy->Role", key),
+                "permits": self.ends("PERMITS:Policy->Role", key),
+            }
+            for key, p in self.nodes("Policy").items()
+        ]
+
+
+@pytest.fixture(scope="session")
+def arm_n(ctx: BuildContext) -> NeoTools:
+    """Arm N's tools over a graph that answers from the arm N load plan."""
+    graph_plan = LoadPlan()
+    compile_catalog(graph_plan, ManifestCatalogReader(ctx.manifest), ctx.kb)
+    compile_semantics(graph_plan, ctx.kb)
+    return NeoTools(PlanGraph(graph_plan))

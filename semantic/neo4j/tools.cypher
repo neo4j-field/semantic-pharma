@@ -341,6 +341,7 @@ ORDER BY role
 CYPHER 25
 MATCH (p:Policy)
 RETURN p.id AS policy,
+       p.name AS name,
        p.effect AS effect,
        p.text AS text,
        p.sourceAgreement AS source_agreement,

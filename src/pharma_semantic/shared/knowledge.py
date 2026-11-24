@@ -26,9 +26,11 @@ PLATFORM_NAMES = frozenset({"databricks", "fabric"})
 PURPOSE_WORD = re.compile(r"^[a-z0-9]+( [a-z0-9]+)*$")
 """A purpose keyword or context word: lowercase words split by single spaces.
 
-The limit keeps SQL ``LIKE`` and ``RLIKE`` matching the same as Python
-substring and regex matching, so both arms read a purpose the same way.
+The limit keeps every pattern from ``phrase_pattern`` free of regex syntax, so
+Python ``re``, Databricks ``RLIKE`` and DuckDB read it the same way.
 """
+NOT_ALNUM = "[^a-z0-9]"
+"""One character that is not a lowercase letter or a digit: a word edge."""
 ENTITY_ID = re.compile(r"^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$")
 """An RFC-1034 label: the form of every data product and concept id."""
 
@@ -143,6 +145,19 @@ class MetricLink:
     variant_of: str | None = None
 
 
+def metric_guidance(status: str | None, variant_of: str | None) -> str | None:
+    """What an agent does with a metric of this status, in one or two sentences.
+
+    A ratified metric, or one with no status, has no guidance. Any other metric
+    is refused, and the metric it is a variant of is named as the one to use.
+    Both arms give these words: the Genie text and get_context's metrics.
+    """
+    if status is None or status == "ratified":
+        return None
+    instead = f" Use {variant_of} instead." if variant_of else ""
+    return f"Refuse to report it.{instead}"
+
+
 @dataclass(frozen=True)
 class BusinessRule:
     id: str
@@ -154,9 +169,10 @@ class BusinessRule:
 
 @dataclass(frozen=True)
 class PurposeKeywords:
-    """Substrings that signal one purpose category in a free-text purpose.
+    """Words or phrases that signal one purpose category in a free-text purpose.
 
-    Both arms' check_policy match against the same list.
+    Each one matches as a whole word or phrase (see ``phrase_pattern``). Both
+    arms' check_policy match against the same list.
     """
 
     category: str
@@ -173,11 +189,22 @@ class PurposeContext:
 
     @property
     def pattern(self) -> str:
-        """A regex that finds any of ``words`` between non-alphanumerics.
+        """A regex that finds any of ``words`` as a whole word or phrase."""
+        return phrase_pattern(self.words)
 
-        It reads the same in Python ``re`` and in Databricks ``RLIKE``.
-        """
-        return "(^|[^a-z0-9])(" + "|".join(self.words) + ")([^a-z0-9]|$)"
+
+def phrase_pattern(phrases: Iterable[str]) -> str:
+    """A regex that finds any of ``phrases`` as a whole word or phrase.
+
+    The match runs on lowercased text. A phrase must start and end at a word
+    edge: the start or end of the text or a character that is not a letter or a
+    digit. A space inside a phrase matches any run of such characters or none,
+    so "sales force" finds "sales force", "sales-force" and "salesforce". The
+    pattern reads the same in Python ``re``, Databricks ``RLIKE`` and DuckDB.
+    """
+    sep = f"{NOT_ALNUM}*"
+    alternatives = "|".join(sep.join(p.split(" ")) for p in phrases)
+    return f"(^|{NOT_ALNUM})({alternatives})({NOT_ALNUM}|$)"
 
 
 @dataclass(frozen=True)
@@ -624,26 +651,36 @@ def purpose_context_patterns(policies: Iterable[Policy]) -> dict[str, str]:
     return out
 
 
+def role_names(kb: KnowledgeBase) -> list[str]:
+    """The requester roles in org.yaml, sorted by name.
+
+    Both arms' check_policy accept only these roles: arm D reads them from
+    ``ref.roles`` and arm N from the Role nodes, both loaded from this list.
+    """
+    return sorted(role.name for role in kb.roles)
+
+
 def match_purpose(
     purpose: str,
     keywords: dict[str, tuple[str, ...]],
     patterns: dict[str, str],
 ) -> list[str]:
-    """The categories a free-text purpose signals, in ``keywords`` order.
+    """The categories a free-text purpose signals, sorted by name.
 
-    A category matches when the lowercased purpose holds one of its keywords
-    and, if it has a context pattern, the pattern also matches.
+    A category matches when the lowercased purpose holds one of its keywords as
+    a whole word or phrase and, if it has a context pattern, the pattern also
+    matches. Arm D's SQL sorts its categories the same way.
     """
     text = purpose.lower()
     found = []
     for category, words in keywords.items():
-        if not any(w in text for w in words):
+        if not any(re.search(phrase_pattern((w,)), text) for w in words):
             continue
         pattern = patterns.get(category)
         if pattern is not None and re.search(pattern, text) is None:
             continue
         found.append(category)
-    return found
+    return sorted(found)
 
 
 def _concept(raw: Any, where: str) -> Concept:
