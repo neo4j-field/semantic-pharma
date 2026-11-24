@@ -1,0 +1,131 @@
+"""The one rule that tells an infrastructure failure from a model mistake.
+
+An infrastructure failure is a dropped connection, a timeout reaching the platform,
+an HTTP 5xx, or a 429 that is still there after the client's own retries. The tool
+raises InfraError, the registry lets it through, and the runner ends the run with
+infra_error set. Scoring leaves that run out, and the runner tries it again.
+
+Everything else stays a tool error the model sees: bad SQL, an unknown table, a
+permission denial, a read-only guard rejection, a tool input error, or a statement
+that ran past the statement time limit.
+
+Every backend calls is_infra_failure: the Databricks and Fabric SQL backends that all
+three arms share, the Genie client, the arm D tools through the SQL backend, and the
+arm N Neo4j tools. The model client raises LLMError, which the runner already treats
+as infra.
+"""
+
+from __future__ import annotations
+
+import contextlib
+from functools import cache
+
+# HTTP statuses that mean the platform failed, not the request.
+TOO_MANY_REQUESTS = 429
+SERVER_ERROR = 500
+
+# mssql-python names the SQLSTATE class in driver_error. These are the 08xxx
+# connection errors and HYT01. HYT00, "Timeout expired", is the statement time limit
+# and stays a tool error.
+MSSQL_LINK_ERRORS = frozenset(
+    {
+        "Client unable to establish connection",
+        "Connection not open",
+        "Server rejected the connection",
+        "Connection failure during transaction",
+        "Communication link failure",
+        "Connection timeout expired",
+    }
+)
+
+MAX_CAUSES = 10
+
+
+class InfraError(Exception):
+    """A platform could not be reached or failed on its side. The run ends here."""
+
+
+@cache
+def _network_types() -> tuple[type[BaseException], ...]:
+    """Exception types that always mean the connection or transport failed.
+
+    The drivers are imported lazily, as the backends do, so a missing optional
+    driver only removes its own types.
+    """
+    found: list[type[BaseException]] = [InfraError, ConnectionError, TimeoutError]
+    with contextlib.suppress(ImportError):
+        import requests
+
+        found += [requests.ConnectionError, requests.Timeout]
+    with contextlib.suppress(ImportError):
+        from databricks.sql import exc as dbsql
+
+        # RequestError covers retries that ran out, lost sessions and network
+        # errors. A failed statement is ServerOperationError instead.
+        found += [dbsql.InterfaceError, dbsql.OperationalError]
+    with contextlib.suppress(ImportError):
+        from neo4j.exceptions import (
+            ConnectionAcquisitionTimeoutError,
+            ServiceUnavailable,
+            SessionExpired,
+        )
+
+        found += [ServiceUnavailable, SessionExpired, ConnectionAcquisitionTimeoutError]
+    return tuple(found)
+
+
+def _http_status(exc: BaseException) -> int | None:
+    """The HTTP status of a Databricks SDK error, or None for any other error."""
+    try:
+        from databricks.sdk.errors import STATUS_CODE_MAPPING, DatabricksError
+    except ImportError:
+        return None
+    if not isinstance(exc, DatabricksError):
+        return None
+    # Each status has its own class and the finer classes subclass it, for
+    # example ResourceExhausted under TooManyRequests.
+    for status, error_type in STATUS_CODE_MAPPING.items():
+        if isinstance(exc, error_type):
+            return status
+    return None
+
+
+def _mssql_link_error(exc: BaseException) -> bool:
+    try:
+        import mssql_python
+    except ImportError:
+        return False
+    return (
+        isinstance(exc, mssql_python.Error)
+        and getattr(exc, "driver_error", None) in MSSQL_LINK_ERRORS
+    )
+
+
+def _is_infra(exc: BaseException) -> bool:
+    if isinstance(exc, _network_types()) or _mssql_link_error(exc):
+        return True
+    status = _http_status(exc)
+    return status is not None and (
+        status == TOO_MANY_REQUESTS or status >= SERVER_ERROR
+    )
+
+
+def is_infra_failure(exc: BaseException) -> bool:
+    """True when exc, or an error it was raised from, is an infrastructure failure.
+
+    The cause chain matters because the Databricks SDK raises TimeoutError or
+    RuntimeError from the last 429 or 503 when its own retries run out.
+    """
+    current: BaseException | None = exc
+    for _ in range(MAX_CAUSES):
+        if current is None:
+            return False
+        if _is_infra(current):
+            return True
+        current = current.__cause__
+    return False
+
+
+def infra_error(where: str, exc: BaseException) -> InfraError:
+    """An InfraError that names the platform and keeps the original error class."""
+    return InfraError(f"{where}: {type(exc).__name__}: {exc}")

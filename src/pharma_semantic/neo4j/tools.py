@@ -225,7 +225,19 @@ class NeoTools:
         return {
             "concepts": concepts,
             "data_products": products,
-            "tables": self._read("context_tables", tables=tables),
+            "tables": [
+                described(row) for row in self._read("context_tables", tables=tables)
+            ],
+        }
+
+    def table_descriptions(self) -> dict[str, str | None]:
+        """Each table's text for arm N's list_tables and describe_table.
+
+        The rule is described(): the curated description, else the warehouse comment.
+        """
+        return {
+            row["table"]: described(row)["description"]
+            for row in self._read("table_descriptions")
         }
 
     # ------------------------------------------------------------ trace_supply_exposure
@@ -383,6 +395,17 @@ class NeoTools:
 
 
 # ---------------------------------------------------------------- pure helpers
+
+
+def described(row: Row) -> dict[str, Any]:
+    """The table row with description = coalesce(description, comment).
+
+    The curated description from kb.table_descriptions wins. A table without one
+    shows its warehouse comment. Arm D's UC comments follow the same rule.
+    """
+    out = {k: v for k, v in row.items() if k != "comment"}
+    out["description"] = row.get("description") or row.get("comment")
+    return out
 
 
 def _iso(value: Any) -> str | None:

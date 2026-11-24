@@ -4,9 +4,10 @@ The input schemas follow the inputs agent B sent in the original experiment 1
 transcripts, because the original tools.yaml lists names only. Arm D's mirrored
 tools reuse the schema of their arm N counterpart, as C3 requires.
 
-Until P4a and P4b land, the arm tools are stubs that return a C3 error envelope.
-A builder replaces "stub" in eval/config/arms.yaml with "py:<module>:<attr>", where
-attr is a factory that takes the tool name and returns a handler.
+eval/config/arms.yaml names each tool's implementation. "py:<module>:<attr>" is a
+factory that takes the tool name and returns a handler; pharma_eval.agent.arm_adapters
+and pharma_semantic.databricks.tools provide them. "stub" returns a C3 error envelope,
+for tests and dry runs.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ from pharma_eval.agent.genie import GENIE_ASK_DESCRIPTION, GENIE_ASK_SCHEMA
 from pharma_eval.agent.registry import ToolContext, ToolHandler, ToolRegistry, ToolSpec
 from pharma_semantic.shared.tool_contract import ToolResult
 
-STUB_ERROR = "not implemented until P4a and P4b land"
+STUB_ERROR = "this tool is a stub in this configuration"
 
 
 def _schema(properties: dict[str, Any], required: list[str]) -> dict[str, Any]:
@@ -35,6 +36,21 @@ def _schema(properties: dict[str, Any], required: list[str]) -> dict[str, Any]:
 
 
 _ROLE = {"type": "string", "description": "The requester role."}
+
+# The sets in semantic/shared/knowledge/reference_sets.yaml. A test keeps them in step.
+REFERENCE_SETS: tuple[str, ...] = (
+    "supply_contracts",
+    "dc_service_regions",
+    "list_prices",
+    "lead_times",
+    "approved_substitutes",
+    "prior_decisions",
+    "market_definition",
+    "reject_codes",
+    "channels",
+    "territories",
+    "ndc_crosswalk",
+)
 
 ARM_N_SCHEMAS: dict[str, tuple[str, dict[str, Any]]] = {
     "get_context": (
@@ -73,7 +89,10 @@ ARM_N_SCHEMAS: dict[str, tuple[str, dict[str, Any]]] = {
         "Get a reference data set that the warehouses do not hold, optionally filtered "
         "by key.",
         _schema(
-            {"set_name": {"type": "string"}, "key": {"type": "string"}},
+            {
+                "set_name": {"type": "string", "enum": list(REFERENCE_SETS)},
+                "key": {"type": "string"},
+            },
             ["set_name"],
         ),
     ),

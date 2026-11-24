@@ -7,14 +7,18 @@ so importing this module never opens a connection.
 from __future__ import annotations
 
 import contextlib
+import logging
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from pharma_eval.agent.config import ConfigError, Principal
+from pharma_eval.agent.config import ConfigError, DatabricksEndpoint, Principal
+from pharma_eval.agent.infra import infra_error, is_infra_failure
 from pharma_semantic.shared.tool_contract import Platform
 
 FABRIC_SCOPE = "https://database.windows.net/.default"
+
+log = logging.getLogger(__name__)
 
 
 class SqlExecutionError(Exception):
@@ -67,31 +71,71 @@ def fetch_limited(cursor: DbApiCursor, sql: str, max_rows: int) -> QueryResult:
 
 @dataclass
 class DbApiBackend:
-    """A backend over any DB-API connection factory keyed by principal."""
+    """A backend over any DB-API connection factory keyed by principal.
+
+    driver_errors fail one statement. connect_errors cover credentials, auth and
+    driver failures while opening a connection. connection_errors, and any
+    infrastructure failure, mean the cached connection may be broken, so it is closed
+    and dropped and the next call reconnects.
+
+    pharma_eval.agent.infra decides which errors are infrastructure failures. Those
+    raise InfraError and end the run. The rest are statement errors the model sees.
+    """
 
     platform: Platform
     connect: Callable[[Principal, int], DbApiConnection]
     driver_errors: tuple[type[BaseException], ...]
+    connect_errors: tuple[type[BaseException], ...] = (ConfigError,)
+    connection_errors: tuple[type[BaseException], ...] = ()
     timeout_markers: tuple[str, ...] = ("timeout", "timed out", "time limit")
     _connections: dict[str, DbApiConnection] = field(default_factory=dict)
 
     def _connection(self, principal: Principal, timeout_s: int) -> DbApiConnection:
         if principal.name not in self._connections:
-            self._connections[principal.name] = self.connect(principal, timeout_s)
+            try:
+                conn = self.connect(principal, timeout_s)
+            except (*self.connect_errors, *self.driver_errors) as exc:
+                if is_infra_failure(exc):
+                    raise infra_error(f"{self.platform} connect", exc) from exc
+                raise SqlExecutionError(
+                    f"could not connect as {principal.name}: {exc}"
+                ) from exc
+            self._connections[principal.name] = conn
         return self._connections[principal.name]
+
+    def _drop(self, principal: Principal) -> None:
+        conn = self._connections.pop(principal.name, None)
+        if conn is None:
+            return
+        try:
+            conn.close()
+        except self.driver_errors:
+            log.warning("closing a broken %s connection failed", self.platform)
+
+    def classify(self, exc: BaseException, timeout_s: int) -> Exception:
+        """How a driver error is reported: InfraError or a statement error.
+
+        is_infra_failure is the rule. A statement that runs past the time limit is
+        the model's to handle, so it stays a SqlTimeoutError.
+        """
+        if is_infra_failure(exc):
+            return infra_error(str(self.platform), exc)
+        message = str(exc)
+        if any(marker in message.lower() for marker in self.timeout_markers):
+            return SqlTimeoutError(f"query timed out after {timeout_s} s")
+        return SqlExecutionError(message)
 
     def execute(
         self, sql: str, principal: Principal, max_rows: int, timeout_s: int
     ) -> QueryResult:
+        conn = self._connection(principal, timeout_s)
         try:
-            conn = self._connection(principal, timeout_s)
             with contextlib.closing(conn.cursor()) as cursor:
                 return fetch_limited(cursor, sql, max_rows)
         except self.driver_errors as exc:
-            message = str(exc)
-            if any(marker in message.lower() for marker in self.timeout_markers):
-                raise SqlTimeoutError(f"query timed out after {timeout_s} s") from exc
-            raise SqlExecutionError(message) from exc
+            if isinstance(exc, self.connection_errors) or is_infra_failure(exc):
+                self._drop(principal)
+            raise self.classify(exc, timeout_s) from exc
 
     def close(self) -> None:
         for conn in self._connections.values():
@@ -99,29 +143,27 @@ class DbApiBackend:
         self._connections.clear()
 
 
-def databricks_backend(host: str, http_path: str) -> DbApiBackend:
-    """Databricks SQL warehouse via databricks-sql-connector and OAuth M2M."""
+def databricks_backend(endpoint: DatabricksEndpoint) -> DbApiBackend:
+    """Databricks SQL warehouse via databricks-sql-connector and OAuth M2M.
+
+    Each principal authenticates with its role profile in the databrickscfg file.
+    """
     from databricks import sql as dbsql
-    from databricks.sdk.core import Config, oauth_service_principal
+    from databricks.sdk.core import oauth_service_principal
+    from databricks.sdk.errors import DatabricksError
 
     def connect(principal: Principal, timeout_s: int) -> DbApiConnection:
-        creds = principal.databricks
-        if creds is None:
-            raise ConfigError(
-                f"principal {principal.name} has no Databricks credentials"
-            )
+        profile = principal.databricks
+        if profile is None:
+            raise ConfigError(f"principal {principal.name} has no Databricks profile")
+        config = profile.sdk_config(endpoint.url)
 
         def credentials_provider() -> Any:
-            config = Config(
-                host=f"https://{host}",
-                client_id=creds.client_id(),
-                client_secret=creds.client_secret(),
-            )
             return oauth_service_principal(config)
 
         conn: DbApiConnection = dbsql.connect(
-            server_hostname=host,
-            http_path=http_path,
+            server_hostname=endpoint.host,
+            http_path=endpoint.http_path,
             credentials_provider=credentials_provider,
             session_configuration={"STATEMENT_TIMEOUT": str(timeout_s)},
         )
@@ -131,22 +173,24 @@ def databricks_backend(host: str, http_path: str) -> DbApiBackend:
         platform=Platform.DATABRICKS,
         connect=connect,
         driver_errors=(dbsql.exc.Error,),
+        connect_errors=(ConfigError, DatabricksError),
+        connection_errors=(dbsql.exc.InterfaceError, dbsql.exc.OperationalError),
     )
 
 
 def fabric_backend(server: str, database: str) -> DbApiBackend:
     """Fabric Lakehouse SQL analytics endpoint via mssql-python and azure-identity."""
     import mssql_python
+    from azure.core.exceptions import ClientAuthenticationError
     from azure.identity import ClientSecretCredential
 
     def connect(principal: Principal, timeout_s: int) -> DbApiConnection:
         creds = principal.fabric
         if creds is None:
             raise ConfigError(f"principal {principal.name} has no Fabric credentials")
+        tenant_id, client_id, client_secret = creds.values()
         credential = ClientSecretCredential(
-            tenant_id=creds.tenant_id(),
-            client_id=creds.client_id(),
-            client_secret=creds.client_secret(),
+            tenant_id=tenant_id, client_id=client_id, client_secret=client_secret
         )
         conn = mssql_python.connect(
             f"Server={server},1433;Database={database};Encrypt=yes;",
@@ -160,6 +204,8 @@ def fabric_backend(server: str, database: str) -> DbApiBackend:
         platform=Platform.FABRIC,
         connect=connect,
         driver_errors=(mssql_python.Error,),
+        connect_errors=(ConfigError, ClientAuthenticationError),
+        connection_errors=(mssql_python.InterfaceError, mssql_python.OperationalError),
     )
 
 

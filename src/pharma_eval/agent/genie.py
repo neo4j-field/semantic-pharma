@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from pharma_eval.agent.config import ConfigError, GenieSettings, Principal
+from pharma_eval.agent.infra import infra_error, is_infra_failure
 from pharma_eval.agent.registry import ToolContext, ToolError
 from pharma_semantic.shared.tool_contract import (
     ROW_LIMIT,
@@ -32,7 +33,11 @@ TERMINAL_FAILED = frozenset({"FAILED", "CANCELLED", "QUERY_RESULT_EXPIRED"})
 
 
 class GenieError(Exception):
-    """Genie failed, timed out or could not be reached."""
+    """Genie failed or did not answer in time. The model sees the message.
+
+    A network failure, an HTTP 5xx or a 429 after the SDK's retries raises
+    InfraError instead and ends the run.
+    """
 
 
 @dataclass
@@ -108,8 +113,13 @@ def _sdk_errors() -> Iterator[None]:
 
     try:
         yield
-    except DatabricksError as exc:
-        raise GenieError(f"Genie request failed: {exc}") from exc
+    except (DatabricksError, OSError, RuntimeError) as exc:
+        # The SDK raises TimeoutError or RuntimeError when its retries run out.
+        if is_infra_failure(exc):
+            raise infra_error("genie", exc) from exc
+        if isinstance(exc, DatabricksError):
+            raise GenieError(f"Genie request failed: {exc}") from exc
+        raise
 
 
 class SdkGenieClient:
@@ -119,19 +129,22 @@ class SdkGenieClient:
         self._genie = workspace_client.genie
 
     @classmethod
-    def for_principal(cls, host: str, principal: Principal) -> SdkGenieClient:
+    def for_principal(cls, host_url: str, principal: Principal) -> SdkGenieClient:
+        """A client that authenticates with the principal's Databricks profile."""
         from databricks.sdk import WorkspaceClient
+        from databricks.sdk.errors import DatabricksError
 
-        creds = principal.databricks
-        if creds is None:
-            raise ConfigError(
-                f"principal {principal.name} has no Databricks credentials"
-            )
-        client = WorkspaceClient(
-            host=f"https://{host}",
-            client_id=creds.client_id(),
-            client_secret=creds.client_secret(),
-        )
+        profile = principal.databricks
+        if profile is None:
+            raise ConfigError(f"principal {principal.name} has no Databricks profile")
+        try:
+            client = WorkspaceClient(config=profile.sdk_config(host_url))
+        except (ConfigError, DatabricksError, ValueError) as exc:
+            if is_infra_failure(exc):
+                raise infra_error("genie connect", exc) from exc
+            raise GenieError(
+                f"could not connect to Genie as {principal.name}: {exc}"
+            ) from exc
         return cls(client)
 
     def start_conversation(self, space_id: str, content: str) -> GenieMessageState:
@@ -197,7 +210,13 @@ class GenieAdapter:
 
     def _client(self, principal: Principal) -> GenieClient:
         if principal.name not in self._clients:
-            self._clients[principal.name] = self.client_for(principal)
+            try:
+                client = self.client_for(principal)
+            except ConfigError as exc:
+                raise GenieError(
+                    f"could not connect to Genie as {principal.name}: {exc}"
+                ) from exc
+            self._clients[principal.name] = client
         return self._clients[principal.name]
 
     def wait(self, client: GenieClient, state: GenieMessageState) -> GenieMessageState:

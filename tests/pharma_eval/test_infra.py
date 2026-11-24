@@ -1,0 +1,397 @@
+"""R2 item 13: platform failures end the run as infra, model mistakes stay tool errors.
+
+Every case uses real exception classes from the drivers and fakes for the
+connections, so nothing here touches a network.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import mssql_python
+import pytest
+from databricks.sdk import errors as sdk_errors
+from databricks.sql import exc as dbsql
+from neo4j.exceptions import ConfigurationError, ServiceUnavailable, SessionExpired
+
+from pharma_eval.agent import arm_adapters
+from pharma_eval.agent.config import (
+    ConfigError,
+    HarnessConfig,
+    Principal,
+    load_harness_config,
+    load_principals,
+)
+from pharma_eval.agent.fakes import ScriptedLLM, text_response, tool_response, tool_use
+from pharma_eval.agent.genie import GenieAdapter, SdkGenieClient
+from pharma_eval.agent.infra import InfraError, is_infra_failure
+from pharma_eval.agent.registry import ToolContext, ToolError, ToolRegistry, ToolSpec
+from pharma_eval.agent.runner import Runner, RunSpec
+from pharma_eval.agent.sql_backends import (
+    DbApiBackend,
+    SqlExecutionError,
+    SqlTimeoutError,
+)
+from pharma_eval.questions import load_questions
+from pharma_eval.records import Arm, read_runs
+from pharma_semantic.shared.tool_contract import Platform, ToolResult
+
+
+def _mssql(driver_error: str, sqlstate: str) -> mssql_python.Error:
+    return mssql_python.OperationalError(driver_error, f"[{sqlstate}] fake")
+
+
+def _raised_from(outer: Exception, cause: Exception) -> Exception:
+    try:
+        raise outer from cause
+    except Exception as exc:
+        return exc
+
+
+INFRA = [
+    pytest.param(dbsql.RequestError("retries ran out"), id="dbsql-request"),
+    pytest.param(dbsql.InterfaceError("session closed"), id="dbsql-interface"),
+    pytest.param(_mssql("Communication link failure", "08S01"), id="mssql-08S01"),
+    pytest.param(_mssql("Connection timeout expired", "HYT01"), id="mssql-HYT01"),
+    pytest.param(ServiceUnavailable("no route"), id="neo4j-unavailable"),
+    pytest.param(SessionExpired("lost"), id="neo4j-session"),
+    pytest.param(sdk_errors.TemporarilyUnavailable("503"), id="sdk-503"),
+    pytest.param(sdk_errors.InternalError("500"), id="sdk-500"),
+    pytest.param(sdk_errors.TooManyRequests("429"), id="sdk-429"),
+    pytest.param(sdk_errors.ResourceExhausted("429 subclass"), id="sdk-429-sub"),
+    pytest.param(ConnectionResetError("reset"), id="connection-reset"),
+    pytest.param(
+        _raised_from(TimeoutError("retries timed out"), sdk_errors.DeadlineExceeded()),
+        id="sdk-retry-timeout",
+    ),
+    pytest.param(
+        _raised_from(
+            RuntimeError("Exceeded max retry attempts"),
+            sdk_errors.TooManyRequests("429"),
+        ),
+        id="sdk-retries-exhausted",
+    ),
+]
+
+MODEL_MISTAKES = [
+    pytest.param(dbsql.ServerOperationError("TABLE_OR_VIEW_NOT_FOUND"), id="dbsql"),
+    pytest.param(dbsql.ProgrammingError("syntax error"), id="dbsql-programming"),
+    pytest.param(_mssql("Syntax error or access violation", "42000"), id="mssql-42"),
+    pytest.param(_mssql("Timeout expired", "HYT00"), id="mssql-statement-timeout"),
+    pytest.param(sdk_errors.PermissionDenied("403"), id="sdk-403"),
+    pytest.param(sdk_errors.NotFound("404"), id="sdk-404"),
+    pytest.param(sdk_errors.BadRequest("400"), id="sdk-400"),
+    pytest.param(ConfigurationError("bad config"), id="neo4j-config"),
+    pytest.param(SqlExecutionError("only SELECT"), id="guard"),
+    pytest.param(ValueError("bad input"), id="input"),
+    pytest.param(
+        _raised_from(RuntimeError("wrapped"), sdk_errors.PermissionDenied("403")),
+        id="wrapped-403",
+    ),
+]
+
+
+@pytest.mark.parametrize("exc", INFRA)
+def test_platform_failures_are_infra(exc: Exception) -> None:
+    assert is_infra_failure(exc)
+
+
+@pytest.mark.parametrize("exc", MODEL_MISTAKES)
+def test_model_mistakes_are_not_infra(exc: Exception) -> None:
+    assert not is_infra_failure(exc)
+
+
+@dataclass
+class FakeCursor:
+    error: BaseException | None
+
+    def execute(self, sql: str) -> None:
+        if self.error is not None:
+            raise self.error
+
+    def fetchmany(self, size: int) -> list[Any]:
+        return []
+
+    @property
+    def description(self) -> list[tuple[str]]:
+        return [("n",)]
+
+    def close(self) -> None:
+        return None
+
+
+@dataclass
+class FakeConnection:
+    error: BaseException | None
+    closed: bool = False
+
+    def cursor(self) -> FakeCursor:
+        return FakeCursor(self.error)
+
+    def close(self) -> None:
+        self.closed = True
+
+
+@dataclass
+class Connector:
+    """Connects with an error queued for each statement, or fails to connect."""
+
+    statement_error: BaseException | None = None
+    connect_error: BaseException | None = None
+    made: list[FakeConnection] = field(default_factory=list)
+
+    def __call__(self, principal: Principal, timeout_s: int) -> FakeConnection:
+        if self.connect_error is not None:
+            raise self.connect_error
+        conn = FakeConnection(self.statement_error)
+        self.made.append(conn)
+        return conn
+
+
+def _databricks(connector: Connector) -> DbApiBackend:
+    return DbApiBackend(
+        platform=Platform.DATABRICKS,
+        connect=connector,
+        driver_errors=(dbsql.Error,),
+        connect_errors=(ConfigError, sdk_errors.DatabricksError),
+        connection_errors=(dbsql.InterfaceError, dbsql.OperationalError),
+    )
+
+
+def _fabric(connector: Connector) -> DbApiBackend:
+    return DbApiBackend(
+        platform=Platform.FABRIC,
+        connect=connector,
+        driver_errors=(mssql_python.Error,),
+        connect_errors=(ConfigError,),
+        connection_errors=(mssql_python.InterfaceError, mssql_python.OperationalError),
+    )
+
+
+def test_databricks_network_error_is_infra_and_drops_the_connection(
+    principal: Principal,
+) -> None:
+    connector = Connector(statement_error=dbsql.RequestError("connection reset"))
+    backend = _databricks(connector)
+    with pytest.raises(InfraError, match="databricks: RequestError: connection reset"):
+        backend.execute("SELECT 1", principal, 10, 60)
+    assert connector.made[0].closed
+    assert backend._connections == {}
+
+
+def test_databricks_sql_errors_stay_statement_errors(principal: Principal) -> None:
+    bad_table = _databricks(
+        Connector(statement_error=dbsql.ServerOperationError("TABLE_OR_VIEW_NOT_FOUND"))
+    )
+    with pytest.raises(SqlExecutionError, match="TABLE_OR_VIEW_NOT_FOUND"):
+        bad_table.execute("SELECT * FROM nope", principal, 10, 60)
+    slow = _databricks(
+        Connector(statement_error=dbsql.ServerOperationError("Query timed out"))
+    )
+    with pytest.raises(SqlTimeoutError):
+        slow.execute("SELECT 1", principal, 10, 60)
+
+
+def test_databricks_connect_failures(principal: Principal) -> None:
+    unreachable = _databricks(Connector(connect_error=dbsql.RequestError("no route")))
+    with pytest.raises(InfraError, match="databricks connect"):
+        unreachable.execute("SELECT 1", principal, 10, 60)
+    throttled = _databricks(
+        Connector(connect_error=sdk_errors.TooManyRequests("slow down"))
+    )
+    with pytest.raises(InfraError, match="TooManyRequests"):
+        throttled.execute("SELECT 1", principal, 10, 60)
+    denied = _databricks(Connector(connect_error=sdk_errors.PermissionDenied("403")))
+    with pytest.raises(SqlExecutionError, match="could not connect"):
+        denied.execute("SELECT 1", principal, 10, 60)
+
+
+def test_fabric_link_failure_is_infra_and_statement_timeout_is_not(
+    principal: Principal,
+) -> None:
+    link = _fabric(
+        Connector(statement_error=_mssql("Communication link failure", "08S01"))
+    )
+    with pytest.raises(InfraError, match="fabric"):
+        link.execute("SELECT 1", principal, 10, 60)
+    timeout = _fabric(Connector(statement_error=_mssql("Timeout expired", "HYT00")))
+    with pytest.raises(SqlTimeoutError):
+        timeout.execute("SELECT 1", principal, 10, 60)
+    denied = _fabric(
+        Connector(statement_error=_mssql("Syntax error or access violation", "42000"))
+    )
+    with pytest.raises(SqlExecutionError):
+        denied.execute("SELECT 1", principal, 10, 60)
+
+
+class RaisingGenieApi:
+    def __init__(self, error: Exception) -> None:
+        self.error = error
+
+    def start_conversation(self, **kwargs: Any) -> Any:
+        raise self.error
+
+
+def _genie(error: Exception) -> GenieAdapter:
+    client = SdkGenieClient(SimpleNamespace(genie=RaisingGenieApi(error)))
+    return GenieAdapter("space", lambda p: client)
+
+
+def test_genie_platform_failures_are_infra(ctx: ToolContext) -> None:
+    with pytest.raises(InfraError, match="genie: TemporarilyUnavailable"):
+        _genie(sdk_errors.TemporarilyUnavailable("503")).handler({"question": "q"}, ctx)
+    exhausted = _raised_from(
+        TimeoutError("retries timed out"), sdk_errors.TooManyRequests("429")
+    )
+    with pytest.raises(InfraError, match="genie: TimeoutError"):
+        _genie(exhausted).handler({"question": "q"}, ctx)
+
+
+def test_genie_request_errors_stay_tool_errors(ctx: ToolContext) -> None:
+    with pytest.raises(ToolError, match="Genie request failed"):
+        _genie(sdk_errors.PermissionDenied("403")).handler({"question": "q"}, ctx)
+
+
+def test_neo4j_lost_connection_is_infra(
+    ctx: ToolContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unavailable(tool_input: dict[str, Any]) -> ToolResult:
+        raise ServiceUnavailable("no route to Aura")
+
+    def misconfigured(tool_input: dict[str, Any]) -> ToolResult:
+        raise ConfigurationError("bad option")
+
+    monkeypatch.setattr(
+        arm_adapters,
+        "_neo_tools",
+        {"list_tables": unavailable, "get_context": misconfigured},
+    )
+    with pytest.raises(InfraError, match="neo4j: ServiceUnavailable"):
+        arm_adapters.neo_tool("list_tables")({}, ctx)
+    with pytest.raises(ToolError, match="driver error"):
+        arm_adapters.neo_tool("get_context")({}, ctx)
+
+
+def test_registry_reports_tool_errors_and_passes_infra_through(
+    ctx: ToolContext,
+) -> None:
+    def tool(tool_input: dict[str, Any], c: ToolContext) -> ToolResult:
+        if tool_input["kind"] == "infra":
+            raise InfraError("databricks: RequestError: reset")
+        raise ToolError("bad SQL")
+
+    registry = ToolRegistry()
+    schema = {"type": "object", "properties": {"kind": {"type": "string"}}}
+    registry.register(ToolSpec("probe", "probe", schema, tool))
+    assert registry.dispatch("probe", {"kind": "model"}, ctx).error == "bad SQL"
+    with pytest.raises(InfraError):
+        registry.dispatch("probe", {"kind": "infra"}, ctx)
+
+
+@dataclass
+class FlakyTool:
+    """Raises InfraError for the first `failures` calls, then answers."""
+
+    failures: int
+    calls: int = 0
+
+    def __call__(self, tool_input: dict[str, Any], ctx: ToolContext) -> ToolResult:
+        self.calls += 1
+        if self.calls <= self.failures:
+            raise InfraError("databricks: RequestError: connection reset")
+        return ToolResult(result={"n": 1})
+
+
+def _flaky_runner(
+    root: Path, tmp_path: Path, tool: FlakyTool, llm: ScriptedLLM, retries: int
+) -> Runner:
+    registry = ToolRegistry()
+    registry.register(ToolSpec("probe", "probe", {"type": "object"}, tool))
+    return Runner(
+        results_dir=tmp_path,
+        harness=HarnessConfig(infra_retries=retries),
+        arm_prompts={Arm.WAREHOUSE: "warehouse"},
+        registries={Arm.WAREHOUSE: registry},
+        principals=load_principals(root / "eval/config/principals.yaml"),
+        llm=llm,  # type: ignore[arg-type]
+        as_of="2026-10-01",
+    )
+
+
+def _spec(root: Path) -> RunSpec:
+    question = load_questions(root / "eval/questions/questions.yaml").by_id("Q1")
+    return RunSpec("B1", Arm.WAREHOUSE, question, 2)
+
+
+def test_runner_retries_infra_failures_and_records_each_attempt(
+    root: Path, tmp_path: Path
+) -> None:
+    tool = FlakyTool(failures=1)
+    llm = ScriptedLLM(
+        [
+            tool_response(tool_use("probe", {})),
+            tool_response(tool_use("probe", {})),
+            text_response("Done."),
+        ]
+    )
+    runner = _flaky_runner(root, tmp_path, tool, llm, retries=2)
+    seen: list[str | None] = []
+    records = runner.run_all([_spec(root)], on_record=lambda r: seen.append(r.run_id))
+    assert [r.run_id for r in records] == ["B1_W_Q1_r2", "B1_W_Q1_r2"]
+    assert seen == ["B1_W_Q1_r2", "B1_W_Q1_r2"]
+    first, second = records
+    assert first.infra_error == "InfraError: databricks: RequestError: connection reset"
+    assert second.infra_error is None
+    assert second.replicate == first.replicate == 2
+    assert first.transcript_path == "transcripts/B1_W_Q1_r2.json"
+    assert second.transcript_path == "transcripts/B1_W_Q1_r2.attempt2.json"
+    assert second.raw_path == "raw/B1_W_Q1_r2.attempt2.jsonl"
+    attempts = [
+        json.loads((tmp_path / r.transcript_path).read_text())["attempt"]
+        for r in records
+    ]
+    assert attempts == [1, 2]
+    assert len(read_runs(runner.runs_path)) == 2
+    assert runner.failed_ids() == set()
+
+
+def test_runner_stops_after_the_retry_budget(root: Path, tmp_path: Path) -> None:
+    tool = FlakyTool(failures=10)
+    llm = ScriptedLLM([tool_response(tool_use("probe", {}))] * 3)
+    runner = _flaky_runner(root, tmp_path, tool, llm, retries=1)
+    records = runner.run_all([_spec(root)])
+    assert len(records) == 2
+    assert all(r.infra_error for r in records)
+    assert runner.failed_ids() == {"B1_W_Q1_r2"}
+    # --rerun-infra numbers the next attempts after the ones already on disk.
+    rerun = runner.run_all([_spec(root)], only_failed=True)
+    assert [r.transcript_path for r in rerun] == [
+        "transcripts/B1_W_Q1_r2.attempt3.json",
+        "transcripts/B1_W_Q1_r2.attempt4.json",
+    ]
+
+
+def test_tool_errors_are_not_retried(root: Path, tmp_path: Path) -> None:
+    def bad_sql(tool_input: dict[str, Any], ctx: ToolContext) -> ToolResult:
+        raise ToolError("TABLE_OR_VIEW_NOT_FOUND")
+
+    registry = ToolRegistry()
+    registry.register(ToolSpec("probe", "probe", {"type": "object"}, bad_sql))
+    llm = ScriptedLLM([tool_response(tool_use("probe", {})), text_response("Sorry.")])
+    runner = _flaky_runner(root, tmp_path, FlakyTool(0), llm, retries=2)
+    runner.registries[Arm.WAREHOUSE] = registry
+    [record] = runner.run_all([_spec(root)])
+    assert record.infra_error is None
+    assert record.final_answer == "Sorry."
+
+
+def test_infra_retries_config(root: Path, tmp_path: Path) -> None:
+    assert load_harness_config(root / "eval/config/harness.yaml").infra_retries == 2
+    path = tmp_path / "harness.yaml"
+    path.write_text("infra_retries: -1\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="infra_retries"):
+        load_harness_config(path)

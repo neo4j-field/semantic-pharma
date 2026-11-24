@@ -1,0 +1,122 @@
+from __future__ import annotations
+
+import pytest
+
+from pharma_eval.agent.config import ConfigError, Principal
+from pharma_eval.agent.fakes import FakeSqlBackend
+from pharma_eval.agent.governance_check import (
+    REDEPLOY,
+    ColumnMask,
+    Governance,
+    check_governance,
+)
+from pharma_eval.agent.sql_backends import QueryResult
+from pharma_eval.records import Role
+from pharma_semantic.shared.tool_contract import Platform
+
+PRINCIPALS = [
+    Principal(Role.FIELD_SALES, "pharma-sp-field-sales"),
+    Principal(Role.MARKET_ACCESS, "pharma-sp-market-access"),
+]
+MASK_ROW = [
+    "pharma_demo",
+    "raw_3p",
+    "pathpt_lvl",
+    "pat_key",
+    "pharma_semantic",
+    "tools",
+    "gov_mask_pol_phi_02",
+]
+FILTER_ROW = [
+    "pharma_demo",
+    "core",
+    "ic_goal",
+    "pharma_semantic",
+    "tools",
+    "gov_filter_pol_ic_03",
+]
+
+
+def test_parse_reads_the_repository_source() -> None:
+    governance = Governance.load()
+    assert governance.masks == (
+        ColumnMask(
+            "pharma_demo.raw_3p.pathpt_lvl",
+            "pat_key",
+            "pharma_semantic.tools.gov_mask_pol_phi_02",
+        ),
+    )
+    (row_filter,) = governance.row_filters
+    assert row_filter.table == "pharma_demo.core.ic_goal"
+    assert row_filter.permitted_roles == {"FIELD_SALES", "COMP_ANALYST"}
+    assert governance.row_filter_exclusions() == {
+        "ic_goal": frozenset({"MARKET_ACCESS", "SUPPLY_PLANNER"})
+    }
+
+
+def test_parse_takes_roles_from_the_filter_body() -> None:
+    text = """
+    CREATE OR REPLACE FUNCTION c.s.only_planners()
+    RETURN is_account_group_member('SUPPLY_PLANNER');
+    ALTER TABLE c.core.plan SET ROW FILTER c.s.only_planners ON ();
+    """
+    (row_filter,) = Governance.parse(text).row_filters
+    assert row_filter.excluded_roles == {"FIELD_SALES", "COMP_ANALYST", "MARKET_ACCESS"}
+
+
+def _backend(masks: list[list[str]], filters: list[list[str]]) -> FakeSqlBackend:
+    def respond(sql: str) -> QueryResult:
+        rows = masks if "column_masks" in sql else filters
+        return QueryResult(columns=["c"] * 7, rows=rows)
+
+    return FakeSqlBackend(platform=Platform.DATABRICKS, responder=respond)
+
+
+def test_check_passes_when_everything_is_in_place() -> None:
+    backend = _backend([MASK_ROW], [FILTER_ROW])
+    check_governance(backend, PRINCIPALS, Governance.load())
+    assert "pharma_demo.information_schema.column_masks" in backend.calls[0][1]
+    assert "pharma_demo.information_schema.row_filters" in backend.calls[1][1]
+
+
+def test_check_takes_the_union_over_principals() -> None:
+    def respond(sql: str) -> QueryResult:
+        return QueryResult(columns=["c"], rows=[])
+
+    seen: list[str] = []
+
+    class PerPrincipal(FakeSqlBackend):
+        def execute(
+            self, sql: str, principal: Principal, max_rows: int, timeout_s: int
+        ) -> QueryResult:
+            seen.append(principal.name)
+            if principal.role is Role.FIELD_SALES:
+                return QueryResult(["c"], [FILTER_ROW] if "row_filters" in sql else [])
+            return QueryResult(["c"], [MASK_ROW] if "column_masks" in sql else [])
+
+    check_governance(
+        PerPrincipal(Platform.DATABRICKS, respond), PRINCIPALS, Governance.load()
+    )
+    assert set(seen) == {p.name for p in PRINCIPALS}
+
+
+@pytest.mark.parametrize(
+    ("masks", "filters", "missing"),
+    [
+        ([], [FILTER_ROW], "mask pharma_semantic.tools.gov_mask_pol_phi_02"),
+        ([MASK_ROW], [], "row filter pharma_semantic.tools.gov_filter_pol_ic_03"),
+    ],
+)
+def test_check_refuses_after_a_reload(
+    masks: list[list[str]], filters: list[list[str]], missing: str
+) -> None:
+    with pytest.raises(ConfigError) as info:
+        check_governance(_backend(masks, filters), PRINCIPALS, Governance.load())
+    assert missing in str(info.value)
+    assert REDEPLOY in str(info.value)
+
+
+def test_check_maps_a_platform_error() -> None:
+    backend = FakeSqlBackend(platform=Platform.DATABRICKS, fail_with="no warehouse")
+    with pytest.raises(ConfigError, match="could not read Unity Catalog governance"):
+        check_governance(backend, PRINCIPALS, Governance.load())

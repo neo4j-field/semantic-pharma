@@ -2,11 +2,11 @@
 # and run_sql on both platforms. This file lists only the tools each arm adds.
 #
 # impl values:
-#   stub        returns a C3 error envelope that says the tool is not built yet.
+#   stub        returns a C3 error envelope. Tests and dry runs can still use it.
 #   genie       the Genie adapter in pharma_eval.agent.genie.
 #   py:<module>:<attr>
 #               a factory that takes the arm tool name and returns a C3 handler.
-#               P4a and P4b replace "stub" with their factories here.
+#               pharma-eval run configures their backends before the first question.
 #
 # Arm D's mirrored tools match the input shapes of their arm N counterparts.
 # C3 does not fix their names. The uc_ prefix is this harness's proposal.
@@ -18,16 +18,24 @@ arms:
     prompt: databricks
     tools:
       - {name: genie_ask, impl: genie}
-      - {name: uc_describe, impl: stub}
-      - {name: uc_trace_supply_exposure, impl: stub, mirrors: trace_supply_exposure}
-      - {name: uc_get_lead_times, impl: stub, mirrors: get_lead_times}
-      - {name: uc_get_reference, impl: stub, mirrors: get_reference}
-      - {name: uc_check_policy, impl: stub, mirrors: check_policy}
+      - {name: uc_describe, impl: "py:pharma_semantic.databricks.tools:tool_handler"}
+      - name: uc_trace_supply_exposure
+        impl: "py:pharma_semantic.databricks.tools:tool_handler"
+        mirrors: trace_supply_exposure
+      - name: uc_get_lead_times
+        impl: "py:pharma_semantic.databricks.tools:tool_handler"
+        mirrors: get_lead_times
+      - name: uc_get_reference
+        impl: "py:pharma_semantic.databricks.tools:tool_handler"
+        mirrors: get_reference
+      - name: uc_check_policy
+        impl: "py:pharma_semantic.databricks.tools:tool_handler"
+        mirrors: check_policy
   N:
     prompt: neo4j
     tools:
-      - {name: get_context, impl: stub}
-      - {name: trace_supply_exposure, impl: stub}
-      - {name: get_lead_times, impl: stub}
-      - {name: get_reference, impl: stub}
-      - {name: check_policy, impl: stub}
+      - {name: get_context, impl: "py:pharma_eval.agent.arm_adapters:neo_tool"}
+      - {name: trace_supply_exposure, impl: "py:pharma_eval.agent.arm_adapters:neo_tool"}
+      - {name: get_lead_times, impl: "py:pharma_eval.agent.arm_adapters:neo_tool"}
+      - {name: get_reference, impl: "py:pharma_eval.agent.arm_adapters:neo_tool"}
+      - {name: check_policy, impl: "py:pharma_eval.agent.arm_adapters:neo_tool"}

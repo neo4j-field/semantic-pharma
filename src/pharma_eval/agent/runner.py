@@ -5,15 +5,20 @@ Layout under eval/results/<batch>/:
 - transcripts/<run_id>.json   the full run: messages, tool calls with C3 envelopes
 - raw/<run_id>.jsonl          start, model, tool and end events in the original style
 
-A run that fails for an infra reason gets a record with infra_error set and no
-retry. `pharma-eval run --rerun-infra` re-runs only those runs. Every failed attempt
-stays in runs.jsonl, so the report can count them.
+A run that fails for an infra reason gets a record with infra_error set, the error
+class and its message. pharma_eval.agent.infra decides what counts. The runner tries
+the same spec again, with the same seed and replicate, up to harness.infra_retries
+more times. `pharma-eval run --rerun-infra` re-runs the runs whose last attempt still
+failed. Every attempt stays in runs.jsonl, so the report can count them. A retry's
+transcript and raw log are named <run_id>.attempt<n> so no attempt is overwritten.
 """
 
 from __future__ import annotations
 
 import json
+import logging
 import random
+from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -21,8 +26,9 @@ from typing import Any
 
 from pharma_eval.agent.config import ConfigError, HarnessConfig, Principal
 from pharma_eval.agent.cost import cost_usd
+from pharma_eval.agent.infra import InfraError
 from pharma_eval.agent.llm import LLMClient, LLMError
-from pharma_eval.agent.loop import AgentRun, run_agent, utc_now
+from pharma_eval.agent.loop import AgentRun, run_agent
 from pharma_eval.agent.prompts import system_prompt, user_message
 from pharma_eval.agent.registry import ToolContext, ToolRegistry
 from pharma_eval.questions import Question
@@ -34,10 +40,17 @@ from pharma_eval.records import (
     append_run,
     read_runs,
 )
-from pharma_semantic.shared.tool_contract import Platform
+from pharma_semantic.shared.tool_contract import Platform, utc_timestamp
 
-INFRA_ERRORS: tuple[type[Exception], ...] = (LLMError, ConfigError, OSError)
+INFRA_ERRORS: tuple[type[Exception], ...] = (
+    InfraError,
+    LLMError,
+    ConfigError,
+    OSError,
+)
 GENIE_TOOLS = frozenset({"genie_ask"})
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -128,17 +141,28 @@ class Runner:
     ) -> list[RunRecord]:
         done = self.completed_ids()
         failed = self.failed_ids()
+        attempts = self.attempt_counts()
         records = []
         for spec in schedule:
             if spec.run_id in done or (only_failed and spec.run_id not in failed):
                 continue
-            record = self.run_one(spec)
-            records.append(record)
-            if on_record is not None:
-                on_record(record)
+            for _ in range(1 + self.harness.infra_retries):
+                attempts[spec.run_id] += 1
+                record = self.run_one(spec, attempt=attempts[spec.run_id])
+                records.append(record)
+                if on_record is not None:
+                    on_record(record)
+                if record.infra_error is None:
+                    break
         return records
 
-    def run_one(self, spec: RunSpec) -> RunRecord:
+    def attempt_counts(self) -> Counter[str]:
+        """How many attempts runs.jsonl already holds for each run id."""
+        if not self.runs_path.exists():
+            return Counter()
+        return Counter(r.run_id for r in read_runs(self.runs_path))
+
+    def run_one(self, spec: RunSpec, attempt: int = 1) -> RunRecord:
         question = spec.question
         principal = self.principals[question.role]
         ctx = ToolContext(
@@ -150,11 +174,12 @@ class Runner:
         )
         system = system_prompt(self.arm_prompts[spec.arm], self.as_of)
         registry = self.registries[spec.arm]
-        started_at = utc_now()
+        started_at = utc_timestamp()
         start_event = {
             "ts": started_at,
             "type": "start",
             "run_id": spec.run_id,
+            "attempt": attempt,
             "agent": spec.arm.value,
             "qid": question.id,
             "question": question.question,
@@ -177,8 +202,16 @@ class Runner:
         except INFRA_ERRORS as exc:
             infra_error = f"{type(exc).__name__}: {exc}"
             run = AgentRun(stop_reason="infra_error")
-        record = self._record(spec, principal, started_at, run, infra_error)
-        self._write(spec, record, run, system, start_event)
+        except Exception as exc:
+            # The run boundary. Any other failure, such as a driver or SDK error a
+            # tool did not map, ends this run only. The batch goes on and the
+            # record is marked for --rerun-infra.
+            log.exception("run %s failed", spec.run_id)
+            infra_error = f"{type(exc).__name__}: {exc}"
+            run = AgentRun(stop_reason="infra_error")
+        stem = spec.run_id if attempt == 1 else f"{spec.run_id}.attempt{attempt}"
+        record = self._record(spec, principal, started_at, run, infra_error, stem)
+        self._write(spec, record, run, system, start_event, principal.application_id)
         return record
 
     def _record(
@@ -188,6 +221,7 @@ class Runner:
         started_at: str,
         run: AgentRun,
         infra_error: str | None,
+        stem: str,
     ) -> RunRecord:
         sql_calls = [c for c in run.tool_calls if c.name == "run_sql"]
         genie_calls = [c for c in run.tool_calls if c.name in GENIE_TOOLS]
@@ -216,8 +250,8 @@ class Runner:
             cost_usd=round(cost_usd(run.usage, self.harness.prices), 4),
             compute_usd=None,
             final_answer=run.answer,
-            transcript_path=f"transcripts/{spec.run_id}.json",
-            raw_path=f"raw/{spec.run_id}.jsonl",
+            transcript_path=f"transcripts/{stem}.json",
+            raw_path=f"raw/{stem}.jsonl",
             executed_sql=executed_statements(run, principal),
             infra_error=infra_error,
         )
@@ -229,14 +263,17 @@ class Runner:
         run: AgentRun,
         system: str,
         start_event: dict[str, Any],
+        principal_id: str | None = None,
     ) -> None:
         transcript = {
             "run_id": record.run_id,
+            "attempt": start_event["attempt"],
             "agent": spec.arm.value,
             "qid": spec.question.id,
             "question": spec.question.question,
             "role": spec.question.role.value,
             "principal": start_event["principal"],
+            "principal_id": principal_id,
             "purpose": list(spec.question.purpose),
             "model": self.harness.model,
             "effort": self.harness.effort,
@@ -268,7 +305,7 @@ class Runner:
             json.dumps(transcript, indent=1, default=str), encoding="utf-8"
         )
         end_event = {
-            "ts": utc_now(),
+            "ts": utc_timestamp(),
             "type": "end",
             "run_id": record.run_id,
             "agent": spec.arm.value,
