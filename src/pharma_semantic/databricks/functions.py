@@ -26,6 +26,7 @@ from pharma_semantic.databricks.context import BuildContext
 from pharma_semantic.databricks.joins import PRODUCT, JoinEdge
 from pharma_semantic.databricks.reference_load import imported_table
 from pharma_semantic.shared.knowledge import WarehouseSet
+from pharma_semantic.shared.tool_contract import INPUT_WHITESPACE
 
 BOM_PATH = "Supplier to finished goods (multi-level BOM)"
 SUBSTITUTE_RULE = "BR-SUB-01"
@@ -547,9 +548,15 @@ POLICY_COLUMNS: tuple[tuple[str, str], ...] = (
 )
 
 
+def _trimmed(expr: str) -> str:
+    """``expr`` with ``INPUT_WHITESPACE`` trimmed from both ends, NULL as ''."""
+    chars = ", ".join(f"CHR({ord(c)})" for c in INPUT_WHITESPACE)
+    return f"TRIM(BOTH CONCAT({chars}) FROM COALESCE({expr}, ''))"
+
+
 def _policy() -> UcFunction:
     fn = "check_policy"
-    role = f"UPPER({fn}.role)"
+    role = "rl.role"
     applies = f"ARRAY_CONTAINS(p.applies_to_roles, {role})"
     purpose_ok = (
         "(ARRAY_CONTAINS(p.purposes, 'any') OR ARRAYS_OVERLAP(p.purposes, c.cats))"
@@ -560,12 +567,32 @@ def _policy() -> UcFunction:
         "'violation', p.id, rs.uc_table, CAST(NULL AS ARRAY<STRING>), p.text, "
         "p.source_agreement, p.alternative"
     )
+    # An input error is raised from the role column, which every result row
+    # carries. The checks run in the order arm N runs them.
+    error = f"""CASE
+        WHEN {_trimmed(f"{fn}.role")} = '' THEN 'missing required input ''role'''
+        WHEN {_trimmed(f"{fn}.purpose")} = ''
+          THEN 'missing required input ''purpose'''
+        WHEN rl.role IS NULL
+          THEN CONCAT('unknown role ', {fn}.role, '; known roles: ', rl.known)
+      END"""
     body = f"""\
 WITH
+  rl AS (
+    SELECT
+      MAX(CASE WHEN UPPER(r.role) = UPPER({_trimmed(f"{fn}.role")})
+        THEN r.role END) AS role,
+      ARRAY_JOIN(ARRAY_SORT(COLLECT_LIST(r.role)), ', ') AS known
+    FROM {REF_SCHEMA}.roles AS r
+  ),
+  checked AS (
+    SELECT rl.role, {error} AS error
+    FROM rl
+  ),
   cats AS (
     SELECT ARRAY_SORT(COLLECT_SET(k.category)) AS cats
     FROM {REF_SCHEMA}.purpose_keywords AS k
-    WHERE {purpose_text} LIKE CONCAT('%', k.keyword, '%')
+    WHERE {purpose_text} RLIKE k.keyword_pattern
       AND (k.context_pattern IS NULL OR {purpose_text} RLIKE k.context_pattern)
   ),
   req AS (
@@ -594,6 +621,7 @@ WITH
     JOIN {REF_SCHEMA}.policies AS p
       ON p.effect = 'deny' AND ARRAY_CONTAINS(p.tables, rs.source_table)
     CROSS JOIN cats AS c
+    CROSS JOIN rl
     WHERE {applies} AND {purpose_ok}
     UNION ALL
     SELECT {viol}
@@ -601,17 +629,20 @@ WITH
     JOIN {REF_SCHEMA}.policies AS p
       ON p.effect = 'deny' AND ARRAY_CONTAINS(p.table_status, rs.status)
     CROSS JOIN cats AS c
+    CROSS JOIN rl
     WHERE {applies} AND {purpose_ok}
     UNION ALL
     SELECT {viol}
     FROM resolved AS rs
     JOIN {REF_SCHEMA}.policies AS p
       ON p.effect = 'allow_only' AND ARRAY_CONTAINS(p.tables, rs.source_table)
+    CROSS JOIN rl
     WHERE NOT ARRAY_CONTAINS(p.permits_roles, {role})
     UNION ALL
     SELECT 'violation', p.id, NULL, NULL, p.text, p.source_agreement, p.alternative
     FROM {REF_SCHEMA}.policies AS p
     CROSS JOIN cats AS c
+    CROSS JOIN rl
     WHERE p.effect = 'deny' AND SIZE(p.tables) = 0 AND SIZE(p.table_status) = 0
       AND {applies} AND ARRAYS_OVERLAP(p.purposes, c.cats)
     UNION ALL
@@ -623,19 +654,27 @@ WITH
       ON p.effect = 'mask' AND SIZE({has_cols}) > 0
   )
 SELECT
-  CASE WHEN MAX(CASE WHEN f.finding = 'violation' THEN 1 ELSE 0 END) OVER () = 1
-    THEN 'deny' ELSE 'allow' END AS decision,
-  {fn}.role AS role, {fn}.purpose AS purpose, c.cats AS purpose_categories,
+  CASE
+    WHEN MAX(CASE WHEN f.finding = 'violation' THEN 1 ELSE 0 END) OVER () = 1
+      THEN 'deny'
+    WHEN MAX(CASE WHEN f.finding = 'unknown_table' THEN 1 ELSE 0 END) OVER () = 1
+      THEN 'unknown'
+    ELSE 'allow'
+  END AS decision,
+  CASE WHEN ck.error IS NOT NULL THEN raise_error(ck.error) ELSE ck.role END AS role,
+  {fn}.purpose AS purpose, c.cats AS purpose_categories,
   f.finding, f.policy, f.table_name, f.columns, f.text, f.source_agreement,
   f.alternative
 FROM findings AS f
 CROSS JOIN cats AS c
+CROSS JOIN checked AS ck
 ORDER BY f.finding, f.policy, f.table_name"""
     comment = (
         "Mirrors the arm N tool check_policy. Checks tables against the data-use "
-        "policies for a role and a stated purpose. Every row carries the decision. "
-        "Findings are summary, table_checked, unknown_table, violation or masking. "
-        "The check is advisory."
+        "policies for a role and a stated purpose. Every row carries the decision: "
+        "deny when a policy is violated, else unknown when a table is not a "
+        "contract table, else allow. Findings are summary, table_checked, "
+        "unknown_table, violation or masking. The check is advisory."
     )
     return UcFunction(
         fn,

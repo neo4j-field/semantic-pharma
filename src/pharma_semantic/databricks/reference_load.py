@@ -21,8 +21,10 @@ from pharma_semantic.databricks.context import BuildContext
 from pharma_semantic.databricks.uc_metadata import doc_rows
 from pharma_semantic.shared.knowledge import (
     KnowledgeBase,
+    phrase_pattern,
     purpose_context_patterns,
     purpose_keywords,
+    role_names,
 )
 
 MEMORY_SETS = frozenset({"prior_decisions"})
@@ -269,14 +271,17 @@ def _table_status(ctx: BuildContext) -> list[Statement]:
 
 
 def purpose_keyword_rows(kb: KnowledgeBase) -> list[list[Any]]:
-    """The ``ref.purpose_keywords`` rows: category, keyword and context pattern.
+    """The ``ref.purpose_keywords`` rows: category, keyword, keyword pattern and
+    context pattern.
 
-    The pattern is NULL for a category that needs no context.
+    The keyword pattern finds the keyword as a whole word or phrase. The context
+    pattern is NULL for a category that needs no context. Arm N builds the same
+    patterns from the same knowledge with the same function.
     """
     keywords = purpose_keywords(kb.policies)
     patterns = purpose_context_patterns(kb.policies)
     return [
-        [cat, word, patterns.get(cat)]
+        [cat, word, phrase_pattern((word,)), patterns.get(cat)]
         for cat, words in sorted(keywords.items())
         for word in words
     ]
@@ -286,10 +291,26 @@ def _purpose_keywords(ctx: BuildContext) -> list[Statement]:
     return _table_statements(
         f"{REF_SCHEMA}.purpose_keywords",
         "Keywords that map a stated purpose to policy purpose categories. A row "
-        "with a context_pattern counts only when the purpose also matches it. Arm "
-        "N matches purposes with the same rules.",
-        [("category", "STRING"), ("keyword", "STRING"), ("context_pattern", "STRING")],
+        "counts when the lowercased purpose matches its keyword_pattern, which "
+        "finds the keyword as a whole word or phrase. A row with a context_pattern "
+        "counts only when the purpose also matches it.",
+        [
+            ("category", "STRING"),
+            ("keyword", "STRING"),
+            ("keyword_pattern", "STRING"),
+            ("context_pattern", "STRING"),
+        ],
         purpose_keyword_rows(ctx.kb),
+    )
+
+
+def _roles(ctx: BuildContext) -> list[Statement]:
+    return _table_statements(
+        f"{REF_SCHEMA}.roles",
+        "The requester roles of the org model. The check_policy function accepts "
+        "only these roles, matched without case.",
+        [("role", "STRING")],
+        [[name] for name in role_names(ctx.kb)],
     )
 
 
@@ -316,6 +337,7 @@ def load_statements(ctx: BuildContext) -> list[Statement]:
         *_table_status(ctx),
         *_known_tables(ctx),
         *_purpose_keywords(ctx),
+        *_roles(ctx),
         *_table_docs(ctx),
     ]
 

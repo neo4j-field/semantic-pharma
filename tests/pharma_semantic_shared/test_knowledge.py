@@ -67,13 +67,36 @@ def test_purpose_keywords_are_one_list_per_category(kb: KnowledgeBase) -> None:
     assert "coaching" in keywords["rep_performance"]
     assert keywords["compensation"] == (
         "bonus",
+        "bonuses",
         "commission",
+        "commissions",
         "compensation",
         "ic plan",
+        "ic plans",
         "incentive",
+        "incentives",
         "payout",
+        "payouts",
         "quota",
+        "quotas",
     )
+
+
+def test_a_keyword_counts_only_as_a_whole_word_or_phrase(kb: KnowledgeBase) -> None:
+    keywords = purpose_keywords(kb.policies)
+    patterns = purpose_context_patterns(kb.policies)
+
+    def match(purpose: str) -> list[str]:
+        return match_purpose(purpose, keywords, patterns)
+
+    assert match("the NRx drop last week") == []
+    assert match("commissioning the new plant") == []
+    assert match("DROP TABLE claims") == ["write"]
+    # A space in a phrase matches any run of other characters, or none.
+    assert match("drop-table claims") == ["write"]
+    assert match("droptable claims") == ["write"]
+    assert match("Sales-Force leaderboard") == ["rep_ranking"]
+    assert match("salesforce leaderboard") == ["rep_ranking"]
 
 
 def test_ranking_and_performance_need_rep_context(kb: KnowledgeBase) -> None:

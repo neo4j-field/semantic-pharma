@@ -1,7 +1,7 @@
 # Databricks layer compile report
 
 As of 2026-09-30. Manifest hash `f16d05ec6b29248d2c61adb1e9263f78e4f7bace1b955014a2d17872cfe4064d`.
-Layer snapshot `sha256:19e5b262bc2dc08ba3bc0381af59007e54967fdc485ad0fa26319b112e075575`.
+Layer snapshot `sha256:2222d46e6086d5fc013c47c350d03e18cbbdfb98dd696dfcca3c292a66b3c782`.
 
 ## Counts
 
@@ -12,9 +12,9 @@ Layer snapshot `sha256:19e5b262bc2dc08ba3bc0381af59007e54967fdc485ad0fa26319b112
 - functions: 4
 - metric_views: 11
 - pages: 28
-- plan_steps: 363
+- plan_steps: 365
 - policy_tags: 17
-- reference_statements: 24
+- reference_statements: 26
 - tag_policies: 7
 
 ## Genie limits
@@ -24,7 +24,7 @@ Layer snapshot `sha256:19e5b262bc2dc08ba3bc0381af59007e54967fdc485ad0fa26319b112
 | data_sources | 40 | 50 |
 | instructions | 14 | 100 |
 | knowledge_snippets | 158 | 200 |
-| text_instruction_chars | 13617 | 25000 |
+| text_instruction_chars | 13712 | 25000 |
 
 ### Trims
 

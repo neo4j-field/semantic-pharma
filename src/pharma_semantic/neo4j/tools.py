@@ -35,6 +35,7 @@ from pharma_semantic.shared.knowledge import (
 )
 from pharma_semantic.shared.tool_contract import (
     ARM_N_TOOLS,
+    INPUT_WHITESPACE,
     ROW_LIMIT,
     ToolMeta,
     ToolResult,
@@ -174,14 +175,18 @@ def normalize_table_name(name: str) -> str:
 def _purpose_rules() -> tuple[dict[str, tuple[str, ...]], dict[str, str]]:
     """The purpose keywords and context patterns in the repository's policies.yaml.
 
-    Arm D's check_policy reads the same rules from ``ref.purpose_keywords``.
+    Arm D's check_policy reads the same rules from ``ref.purpose_keywords``,
+    with the patterns built by the same ``phrase_pattern``.
     """
     policies = load_policies(REPO_KNOWLEDGE_DIR)
     return purpose_keywords(policies), purpose_context_patterns(policies)
 
 
 def purpose_categories(purpose: str) -> list[str]:
-    """The purpose categories a free-text purpose signals.
+    """The purpose categories a free-text purpose signals, sorted by name.
+
+    Each keyword counts only as a whole word or phrase, so "drop" in "the NRx
+    drop" is not "drop table".
 
     Ranking and performance purposes count only when the purpose names reps or
     territories, so "rank payers by volume" is not a rep ranking.
@@ -461,6 +466,9 @@ class NeoTools:
         requested_role = _text(args, "role")
         purpose = _text(args, "purpose")
         assert requested_role is not None and purpose is not None
+        for name, value in (("role", requested_role), ("purpose", purpose)):
+            if not value.strip(INPUT_WHITESPACE):
+                raise ToolInputError(f"missing required input {name!r}")
         role = self._role(requested_role)
         names = [normalize_table_name(t) for t in tables]
         resolved = self._read("policy_tables", names=names) if names else []
@@ -488,10 +496,12 @@ class NeoTools:
         }
 
     def _role(self, requested: str) -> str:
-        """The Role node's name for the requested role, matched without case."""
+        """The Role node's name for the requested role, trimmed and matched
+        without case. The Role nodes are the roles in org.yaml."""
         roles = [r["role"] for r in self._read("policy_roles")]
+        wanted = requested.strip(INPUT_WHITESPACE).upper()
         for role in roles:
-            if role.lower() == requested.strip().lower():
+            if role.upper() == wanted:
                 return str(role)
         raise ToolInputError(
             f"unknown role {requested}; known roles: {', '.join(roles)}"

@@ -17,6 +17,9 @@ from typing import Any, NamedTuple
 
 ROW_LIMIT = 200
 TIMEOUT_S = 60
+INPUT_WHITESPACE = " \t\n\r"
+"""The characters both arms' check_policy trim from the ends of the role and the
+purpose. A role or purpose that holds nothing else counts as missing."""
 
 
 class Platform(StrEnum):
