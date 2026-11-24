@@ -3,8 +3,10 @@
 The final score of a run is the human score when a reviewer gave one, else the
 deterministic checker score when the question has a checker, else the grader score.
 A run whose last attempt failed for an infra reason gets the verdict ``infra_error``
-and no score. A run whose conversation outgrew the context window gets score 0 and
-the verdict ``context_too_long``, with no checker or grader score.
+and no score. A run whose conversation outgrew the context window gets the verdict
+``context_too_long`` and score 0, whatever the checker or grader said. A human score
+replaces that 0, and the verdict stays, so the report still counts how the run
+ended.
 """
 
 from __future__ import annotations
@@ -101,7 +103,8 @@ def score_row(record: RunRecord, inputs: ScoreInputs) -> dict[str, Any]:
     if record.infra_error:
         verdict = INFRA_VERDICT
     elif record.context_too_long:
-        score, verdict = 0.0, CONTEXT_TOO_LONG
+        score = 0.0 if human is None else human
+        verdict = CONTEXT_TOO_LONG
     else:
         verdict = "" if score is None else VERDICTS.get(score, "")
     row = {

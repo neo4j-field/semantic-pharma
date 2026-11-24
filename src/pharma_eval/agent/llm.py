@@ -16,19 +16,24 @@ Errors split two ways:
 - LLMRequestError: any other 4xx, or a Databricks sign-in that fails for a reason
   other than the network. Every later call would fail the same way, so the batch
   stops.
-- LLMContextTooLongError, a kind of LLMRequestError: a 413, or a 400 that says the
-  prompt is too long. Only this conversation is too big, so the agent loop ends the
-  run there. Anywhere else, such as in the grader, it stops like any other refusal.
+- LLMContextTooLongError, a kind of LLMRequestError: a 400 or 413 whose text says
+  the prompt is too long. Only this conversation is too big, so the agent loop ends
+  the run there. Anywhere else, such as in the grader, it stops like any other
+  refusal. A 413 without that text may be a body-size limit in the gateway or a
+  proxy, which every run would hit, so it stays a plain LLMRequestError.
 """
 
 from __future__ import annotations
 
+import configparser
 import json
 import logging
 import os
+import shutil
 from collections.abc import Generator, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Protocol
 
 import httpx2
@@ -51,9 +56,10 @@ UNUSED_API_KEY = "unused"
 # sign-in is wrong, and a retry cannot help.
 RETRIED_CLIENT_STATUSES = frozenset({408, 409, 429})
 CLIENT_ERROR = range(400, 500)
-BAD_REQUEST = 400
 PAYLOAD_TOO_LARGE = 413
-# The Messages API's 400 text when the input is over the model's context window.
+# The statuses that can mean the input is over the model's context window. Only
+# the Messages API's text tells that apart from another bad request.
+CONTEXT_TOO_LONG_STATUSES = frozenset({400, PAYLOAD_TOO_LARGE})
 PROMPT_TOO_LONG = "prompt is too long"
 CACHE_USAGE_FIELDS = ("cache_read_input_tokens", "cache_creation_input_tokens")
 # Headers the Anthropic SDK adds to every request when it builds a client. A
@@ -66,6 +72,13 @@ SECRET_HEADERS = frozenset({"authorization", "x-api-key"})
 # DATABRICKS_CLIENT_ID and DATABRICKS_CLIENT_SECRET, or DATABRICKS_AUTH_TYPE, from
 # the shell ahead of the profile.
 GATEWAY_AUTH_TYPE = "databricks-cli"
+# Where the Databricks SDK and CLI read profiles from.
+DATABRICKS_CONFIG_FILE_ENV = "DATABRICKS_CONFIG_FILE"
+DEFAULT_DATABRICKS_CONFIG_FILE = "~/.databrickscfg"
+# The CLI the SDK runs for a token when the profile names no databricks_cli_path.
+DATABRICKS_CLI = "databricks"
+# Go's text when a host name does not resolve: a wrong host, or no DNS at all.
+UNKNOWN_HOST = "no such host"
 
 log = logging.getLogger(__name__)
 
@@ -188,6 +201,32 @@ class _RequestCapturedError(Exception):
         self.request = request
 
 
+def _bare_host(host: str) -> str:
+    """A host without scheme, path or trailing dot, in lower case."""
+    host = host.strip().lower().removeprefix("https://").removeprefix("http://")
+    return host.split("/", 1)[0].rstrip(".")
+
+
+def _profile_settings(profile: str) -> Mapping[str, str] | None:
+    """The profile's section of the Databricks config file, or None when the file
+    or the profile is missing. Read the way the SDK reads it, with no defaults."""
+    path = os.environ.get(DATABRICKS_CONFIG_FILE_ENV) or DEFAULT_DATABRICKS_CONFIG_FILE
+    parser = configparser.ConfigParser(default_section="__no_defaults__")
+    try:
+        parser.read(Path(path).expanduser(), encoding="utf-8")
+    except configparser.Error:
+        return None
+    if not parser.has_section(profile):
+        return None
+    return dict(parser.items(profile))
+
+
+def _cli_missing(settings: Mapping[str, str] | None) -> bool:
+    """True when the CLI the SDK would run for a token is not there."""
+    cli = (settings or {}).get("databricks_cli_path") or DATABRICKS_CLI
+    return shutil.which(cli) is None
+
+
 @contextmanager
 def _env_hidden(name: str) -> Iterator[None]:
     """Unset one environment variable for the block, then restore it."""
@@ -241,10 +280,16 @@ class Gateway:
         ConfigError when the profile cannot sign in.
 
         The SDK gets the first token while it builds the config, so a lost network
-        fails here too. The message says so, since the profile may be fine.
+        fails here too. The message says so, since the profile may be fine. A
+        missing Databricks CLI and a host that does not resolve get messages of
+        their own. A profile for another workspace host only logs a warning: the
+        CLI mints its token for the profile's host, which the gateway on this host
+        is likely to refuse with a 401.
         """
         from databricks.sdk.core import Config
 
+        settings = _profile_settings(self.profile)
+        self._warn_other_host(settings)
         try:
             config = Config(
                 host=f"https://{self.host}",
@@ -252,6 +297,25 @@ class Gateway:
                 auth_type=GATEWAY_AUTH_TYPE,
             )
         except ValueError as exc:
+            text = str(exc).lower()
+            # The auth type is pinned to the CLI, so a missing CLI is the cause
+            # whatever the SDK's text says. It words this differently for a
+            # missing databricks_cli_path and a CLI missing from PATH.
+            if _cli_missing(settings):
+                raise ConfigError(
+                    f"Databricks profile {self.profile} signs in through the "
+                    "Databricks CLI, and the CLI was not found. Install it, or set "
+                    "databricks_cli_path in the profile, then run `databricks auth "
+                    f"login --profile {self.profile}` and start again."
+                ) from exc
+            if UNKNOWN_HOST in text:
+                profile_host = (settings or {}).get("host", "its host")
+                raise ConfigError(
+                    f"Databricks profile {self.profile} could not reach "
+                    f"{profile_host}, because the host name does not resolve: {exc}. "
+                    "Check the host in the profile. If it is right, check the "
+                    "network, then start again."
+                ) from exc
             if is_infra_failure(exc):
                 raise ConfigError(
                     f"Databricks profile {self.profile} could not get a token, and "
@@ -264,6 +328,20 @@ class Gateway:
                 f"--profile {self.profile}`, then start again."
             ) from exc
         return DatabricksTokenAuth(config, self.profile)
+
+    def _warn_other_host(self, settings: Mapping[str, str] | None) -> None:
+        profile_host = (settings or {}).get("host")
+        if profile_host and _bare_host(profile_host) != _bare_host(self.host):
+            log.warning(
+                "Databricks profile %s is for %s, but the gateway is on %s. The CLI "
+                "gets its token for the profile's host, so the gateway is likely "
+                "to refuse it with a 401. Point %s at a profile for %s.",
+                self.profile,
+                _bare_host(profile_host),
+                self.host,
+                DATABRICKS_PROFILE_ENV,
+                self.host,
+            )
 
     def check_sign_in(self, auth: DatabricksTokenAuth) -> None:
         """Get one token before any model call, and drop it.
@@ -441,9 +519,7 @@ class AnthropicMessagesClient:
     def _status_error(self, exc: Any) -> Exception:
         status = exc.status_code
         text = f"{type(exc).__name__}: {exc}"
-        if status == PAYLOAD_TOO_LARGE or (
-            status == BAD_REQUEST and PROMPT_TOO_LONG in str(exc).lower()
-        ):
+        if status in CONTEXT_TOO_LONG_STATUSES and PROMPT_TOO_LONG in text.lower():
             return LLMContextTooLongError(text)
         if status in CLIENT_ERROR and status not in RETRIED_CLIENT_STATUSES:
             return LLMRequestError(f"{text}{self._hint(status)}")
@@ -465,6 +541,11 @@ class AnthropicMessagesClient:
                 return (
                     f". The gateway has no model {self.model}. Check harness.yaml "
                     "llm.endpoint, and that AI Gateway is on in the account previews."
+                )
+            case 413:
+                return (
+                    ". The gateway or a proxy in front of it refused the request "
+                    "body as too large."
                 )
             case _:
                 return ""

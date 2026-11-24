@@ -134,6 +134,60 @@ def test_model_mistakes_are_not_infra(exc: Exception) -> None:
     assert not is_infra_failure(exc)
 
 
+# What the Databricks SDK raises when `databricks auth token` fails: the prefix, then
+# the Go CLI's own message.
+CLI = "cannot get access token: Error: "
+TOKEN_URL = 'Post "https://adb-1.azuredatabricks.net/oidc/v1/token"'
+
+CLI_NETWORK_FAILURES = [
+    pytest.param(f"{TOKEN_URL}: dial tcp: lookup adb-1: no such host", id="dns"),
+    pytest.param(f"{TOKEN_URL}: EOF", id="eof"),
+    pytest.param(f"{TOKEN_URL}: unexpected EOF", id="unexpected-eof"),
+    pytest.param(
+        f"{TOKEN_URL}: write tcp 10.0.0.2:51234->20.1.2.3:443: write: broken pipe",
+        id="broken-pipe",
+    ),
+    pytest.param(f"{TOKEN_URL}: http2: client connection lost", id="http2-lost"),
+    pytest.param(
+        "oauth2: cannot fetch token: 503 Service Unavailable\nResponse: upstream "
+        "connect error",
+        id="sign-in-server-503",
+    ),
+    pytest.param(
+        "oauth2: cannot fetch token: 500 Internal Server Error\nResponse: {}",
+        id="sign-in-server-500",
+    ),
+]
+
+CLI_SIGN_IN_FAILURES = [
+    pytest.param(
+        "refresh token is invalid. Run `databricks auth login --profile operator`",
+        id="expired-login",
+    ),
+    pytest.param(
+        'oauth2: cannot fetch token: 400 Bad Request\nResponse: {"error":'
+        '"invalid_grant"}',
+        id="sign-in-server-400",
+    ),
+    pytest.param("profile operator not found in ~/.databrickscfg", id="no-profile"),
+]
+
+
+@pytest.mark.parametrize("message", CLI_NETWORK_FAILURES)
+def test_a_cli_token_refresh_that_lost_the_network_is_infra(message: str) -> None:
+    assert is_infra_failure(OSError(CLI + message))
+
+
+@pytest.mark.parametrize("message", CLI_SIGN_IN_FAILURES)
+def test_a_cli_sign_in_failure_is_not_infra(message: str) -> None:
+    assert not is_infra_failure(OSError(CLI + message))
+
+
+def test_network_text_outside_a_cli_token_error_is_not_infra() -> None:
+    assert not is_infra_failure(OSError("could not read the file: unexpected EOF"))
+    assert not is_infra_failure(ValueError(CLI + f"{TOKEN_URL}: EOF"))
+
+
 @dataclass
 class FakeCursor:
     error: BaseException | None

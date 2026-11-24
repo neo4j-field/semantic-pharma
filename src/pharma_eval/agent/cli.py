@@ -95,7 +95,7 @@ from pharma_eval.agent.sql_backends import (
     probe_azure_cli_token,
 )
 from pharma_eval.questions import Question, load_questions
-from pharma_eval.records import Arm, Role, RunRecord, read_runs
+from pharma_eval.records import CONTEXT_TOO_LONG, Arm, Role, RunRecord, read_runs
 from pharma_semantic.shared.cli_common import (
     DEFAULT_CONFIG,
     DEFAULT_DEV_QUESTIONS,
@@ -265,7 +265,9 @@ def check_fabric_sign_in(needs: Needs, harness: HarnessConfig) -> None:
 
 
 def _print_record(record: RunRecord) -> None:
-    status = record.infra_error or "ok"
+    status = record.infra_error or (
+        CONTEXT_TOO_LONG if record.context_too_long else "ok"
+    )
     print(
         f"{record.run_id}: turns={record.model_turns} tools={record.tool_calls} "
         f"cost=${record.cost_usd:.4f} {status}",
@@ -312,24 +314,26 @@ def cmd_run(args: argparse.Namespace) -> int:
             harness.fabric["database"],
             harness.fabric_auth,
         )
-    genie_handler = None
-    if Service.GENIE in needs:
-        genie_url = f"https://{harness.databricks_host()}"
-        adapter = GenieAdapter(
-            space_id=require_env(harness.databricks_env("genie_space_id_env")),
-            client_for=lambda p: SdkGenieClient.for_principal(genie_url, p),
-            settings=harness.genie,
-        )
-        genie_handler = adapter.handler
-    llm = AnthropicMessagesClient.for_gateway(
-        Gateway.from_env(harness),
-        model=harness.llm.endpoint,
-        max_tokens=harness.max_tokens,
-        effort=harness.effort,
-        thinking_display=harness.thinking_display,
-    )
+    # Everything after the backends open runs inside the stack, so a failed check
+    # or Databricks sign-in still closes the SQL connections.
     with ExitStack() as stack:
         stack.enter_context(closing_backends(dict(backends)))
+        genie_handler = None
+        if Service.GENIE in needs:
+            genie_url = f"https://{harness.databricks_host()}"
+            adapter = GenieAdapter(
+                space_id=require_env(harness.databricks_env("genie_space_id_env")),
+                client_for=lambda p: SdkGenieClient.for_principal(genie_url, p),
+                settings=harness.genie,
+            )
+            genie_handler = adapter.handler
+        llm = AnthropicMessagesClient.for_gateway(
+            Gateway.from_env(harness),
+            model=harness.llm.endpoint,
+            max_tokens=harness.max_tokens,
+            effort=harness.effort,
+            thinking_display=harness.thinking_display,
+        )
         if Platform.FABRIC in backends:
             fabric_role = min(needs[Service.FABRIC_SQL])
             check_fabric_connection(backends[Platform.FABRIC], principals[fabric_role])

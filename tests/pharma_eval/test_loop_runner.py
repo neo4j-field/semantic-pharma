@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from pharma_eval.agent.base_tools import BaseTools
+from pharma_eval.agent.cli import _print_record
 from pharma_eval.agent.cli import main as eval_main
 from pharma_eval.agent.config import (
     HarnessConfig,
@@ -23,7 +24,7 @@ from pharma_eval.agent.fakes import (
     tool_use,
 )
 from pharma_eval.agent.llm import LLMContextTooLongError, LLMError, LLMResponse
-from pharma_eval.agent.loop import run_agent
+from pharma_eval.agent.loop import MODEL_CONTEXT_WINDOW_EXCEEDED, run_agent
 from pharma_eval.agent.prompts import system_prompt, user_message
 from pharma_eval.agent.registry import ToolContext, ToolRegistry
 from pharma_eval.agent.runner import Runner, RunSpec, build_schedule
@@ -200,6 +201,23 @@ def test_loop_ends_a_conversation_over_the_context_window(ctx: ToolContext) -> N
     assert "prompt is too long" in run.events[-1]["error"]
 
 
+def test_loop_ends_a_run_when_the_model_fills_the_context_window(
+    ctx: ToolContext,
+) -> None:
+    # The response stops mid-turn, with a tool call the model never finished.
+    use = tool_use("run_sql", {"platform": "databricks", "sql": "SELECT 1"})
+    cut_off = tool_response(use, text="Partial answer")
+    cut_off.stop_reason = MODEL_CONTEXT_WINDOW_EXCEEDED
+    llm = ScriptedLLM([tool_response(use), cut_off, text_response("never asked")])
+    run = run_agent(llm=llm, registry=_registry(), system="sys", user="q", ctx=ctx)
+    assert run.stop_reason == CONTEXT_TOO_LONG
+    assert run.model_turns == 2
+    # Only the first turn's tool call ran.
+    assert len(run.tool_calls) == 1
+    assert len(llm.requests) == 2
+    assert run.events[-1]["stop_reason"] == MODEL_CONTEXT_WINDOW_EXCEEDED
+
+
 def test_runner_goes_on_after_a_run_over_the_context_window(
     root: Path, tmp_path: Path
 ) -> None:
@@ -214,6 +232,7 @@ def test_runner_goes_on_after_a_run_over_the_context_window(
     for record in records:
         assert record.infra_error is None
         assert record.stop_reason == CONTEXT_TOO_LONG
+
         assert record.context_too_long
         assert record.cost_usd > 0
         assert record.sql_queries == 1
@@ -224,6 +243,16 @@ def test_runner_goes_on_after_a_run_over_the_context_window(
     assert runner.run_all(schedule) == []
     raw = (tmp_path / records[0].raw_path).read_text().splitlines()
     assert json.loads(raw[-1])["stop_reason"] == CONTEXT_TOO_LONG
+
+
+def test_run_progress_names_a_run_over_the_context_window(
+    root: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    question = load_questions(root / "eval/questions/questions.yaml").by_id("Q1")
+    runner = _runner(root, tmp_path, OutgrowsTheWindowLLM())
+    record = runner.run_one(RunSpec("B1", Arm.WAREHOUSE, question, 1))
+    _print_record(record)
+    assert capsys.readouterr().out.rstrip().endswith(f" {CONTEXT_TOO_LONG}")
 
 
 def test_dry_run_cli(

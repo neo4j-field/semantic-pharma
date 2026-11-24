@@ -15,6 +15,9 @@ from pharma_eval.records import CONTEXT_TOO_LONG
 from pharma_semantic.shared.tool_contract import utc_timestamp
 
 EXCERPT_CHARS = 150
+# The Messages API's stop reason when the model ran out of context window while it
+# was still writing. Like a prompt that is too long, the run cannot go on.
+MODEL_CONTEXT_WINDOW_EXCEEDED = "model_context_window_exceeded"
 
 
 def to_json(value: Any) -> str:
@@ -123,6 +126,9 @@ def run_agent(
         text = _text(response.content)
         if text:
             run.answer = text
+        if response.stop_reason == MODEL_CONTEXT_WINDOW_EXCEEDED:
+            run.stop_reason = CONTEXT_TOO_LONG
+            break
         if response.stop_reason != "tool_use" or not uses:
             run.stop_reason = response.stop_reason or "unknown"
             break

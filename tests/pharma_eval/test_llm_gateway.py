@@ -245,7 +245,7 @@ def test_every_attempt_gets_its_own_token() -> None:
 # ------------------------------------------------------------ errors
 
 
-@pytest.mark.parametrize("code", [400, 401, 403, 404, 422])
+@pytest.mark.parametrize("code", [400, 401, 403, 404, 413, 422])
 def test_a_refused_request_stops_the_batch(code: int) -> None:
     with pytest.raises(LLMRequestError) as exc:
         _ask(_client(_status(code)))
@@ -258,7 +258,7 @@ def test_a_refused_request_stops_the_batch(code: int) -> None:
     [
         (400, "prompt is too long: 1000001 tokens > 1000000 maximum"),
         (400, "Prompt is too long"),
-        (413, "Request exceeds the maximum allowed number of bytes."),
+        (413, "prompt is too long: 1000001 tokens > 1000000 maximum"),
     ],
 )
 def test_a_conversation_over_the_context_window_is_its_own_error(
@@ -270,6 +270,14 @@ def test_a_conversation_over_the_context_window_is_its_own_error(
     assert str(code) in str(exc.value)
     # Sending the same conversation again cannot make it fit.
     assert len(sent) == 1
+
+
+def test_a_413_without_the_prompt_text_names_a_size_limit() -> None:
+    # A body-size limit in the gateway or a proxy would refuse every run alike.
+    message = "Request exceeds the maximum allowed number of bytes."
+    with pytest.raises(LLMRequestError, match="too large") as exc:
+        _ask(_client(_status(413, message)))
+    assert not isinstance(exc.value, LLMContextTooLongError)
 
 
 def test_a_missing_endpoint_names_the_setting() -> None:
@@ -403,23 +411,42 @@ def test_sign_in_check_passes_and_keeps_no_token() -> None:
 
 # Stands in for the Databricks CLI. It answers the SDK's version probe, then does
 # what the mode file says for `databricks auth token`.
+# A stand-in for the Databricks CLI. It answers `version --output json` with the
+# contents of <cli>.version, writes the arguments of a token call to <cli>.args, and
+# answers the token call as <cli>.mode says.
 FAKE_CLI = """#!/bin/sh
 case "$*" in
-  *version*) echo "Databricks CLI v1.27.0"; exit 0 ;;
+  version*) cat "$0.version"; exit 0 ;;
 esac
+echo "$*" > "$0.args"
 case "$(cat "$0.mode")" in
   ok) echo '{"access_token": "cli-token", "token_type": "Bearer",
              "expiry": "2099-01-01T00:00:00Z"}' ;;
-  offline) echo "Error: dial tcp: lookup adb-1.azuredatabricks.net: no such host" >&2
-           exit 1 ;;
+  unknown-host)
+    echo "Error: dial tcp: lookup adb-1.azuredatabricks.net: no such host" >&2
+    exit 1 ;;
+  offline)
+    echo "Error: dial tcp 20.1.2.3:443: connect: network is unreachable" >&2
+    exit 1 ;;
   *) echo "Error: refresh token is invalid" >&2; exit 1 ;;
 esac
 """
+# A CLI new enough for `auth token --profile`, from v0.207.1, and too old for
+# --force-refresh, from v0.296.0.
+CLI_VERSION = '{"Major": 0, "Minor": 270, "Patch": 0}'
 
 
-def _cli_profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
+def _cli_profile(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mode: str,
+    *,
+    version: str = CLI_VERSION,
+    profile_host: str = HOST,
+) -> Path:
     """A databrickscfg with one `databricks auth login` profile backed by
-    FAKE_CLI, and a shell that also holds three other ways to sign in.
+    FAKE_CLI, and a shell that also holds three other ways to sign in. Returns
+    the fake CLI's path.
 
     The SDK's host metadata probe is stubbed to fail, so nothing reaches the
     network. The SDK treats that probe as best effort and goes on from the profile.
@@ -433,9 +460,10 @@ def _cli_profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str) -> 
     cli.write_text(FAKE_CLI)
     cli.chmod(0o755)
     (tmp_path / "databricks.mode").write_text(mode)
+    (tmp_path / "databricks.version").write_text(version)
     cfg = tmp_path / "databrickscfg"
     cfg.write_text(
-        f"[{PROFILE}]\nhost = https://{HOST}\nauth_type = databricks-cli\n"
+        f"[{PROFILE}]\nhost = https://{profile_host}\nauth_type = databricks-cli\n"
         f"databricks_cli_path = {cli}\n"
     )
     monkeypatch.setenv("DATABRICKS_CONFIG_FILE", str(cfg))
@@ -443,14 +471,38 @@ def _cli_profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str) -> 
     monkeypatch.setenv("DATABRICKS_CLIENT_ID", "stray-client")
     monkeypatch.setenv("DATABRICKS_CLIENT_SECRET", "stray-secret")
     monkeypatch.setenv("DATABRICKS_AUTH_TYPE", "oauth-m2m")
+    return cli
 
 
 def test_the_gateway_signs_in_only_with_the_profile(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _cli_profile(tmp_path, monkeypatch, "ok")
+    cli = _cli_profile(tmp_path, monkeypatch, "ok")
     auth = Gateway(host=HOST, profile=PROFILE).auth()
     assert auth.token_headers() == {"Authorization": "Bearer cli-token"}
+    # The token is for the profile, whatever host the shell names.
+    assert Path(f"{cli}.args").read_text().split() == [
+        "auth",
+        "token",
+        "--profile",
+        PROFILE,
+    ]
+
+
+def test_an_old_cli_gets_its_token_by_host(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A CLI before v0.207.1 has no --profile. The SDK cannot parse a version
+    # line that is not JSON, so it takes the same path.
+    cli = _cli_profile(tmp_path, monkeypatch, "ok", version="Databricks CLI v0.200.0")
+    auth = Gateway(host=HOST, profile=PROFILE).auth()
+    assert auth.token_headers() == {"Authorization": "Bearer cli-token"}
+    assert Path(f"{cli}.args").read_text().split() == [
+        "auth",
+        "token",
+        "--host",
+        f"https://{HOST}",
+    ]
 
 
 def test_a_gateway_profile_that_is_logged_out_says_how_to_log_in(
@@ -469,6 +521,64 @@ def test_a_gateway_profile_without_network_says_it_may_be_the_network(
     _cli_profile(tmp_path, monkeypatch, "offline")
     with pytest.raises(ConfigError, match="looks like a network failure"):
         Gateway(host=HOST, profile=PROFILE).auth()
+
+
+def test_a_gateway_profile_whose_host_does_not_resolve_says_to_check_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _cli_profile(tmp_path, monkeypatch, "unknown-host")
+    with pytest.raises(ConfigError) as exc:
+        Gateway(host=HOST, profile=PROFILE).auth()
+    message = str(exc.value)
+    assert f"could not reach https://{HOST}" in message
+    assert "Check the host in the profile" in message
+
+
+def test_a_missing_databricks_cli_says_to_install_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cli = _cli_profile(tmp_path, monkeypatch, "ok")
+    cli.unlink()
+    with pytest.raises(ConfigError, match="the CLI was not found"):
+        Gateway(host=HOST, profile=PROFILE).auth()
+
+
+def test_a_missing_cli_on_path_says_to_install_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A profile with no databricks_cli_path, and no databricks on PATH.
+    _cli_profile(tmp_path, monkeypatch, "ok")
+    cfg = tmp_path / "databrickscfg"
+    cfg.write_text(f"[{PROFILE}]\nhost = https://{HOST}\nauth_type = databricks-cli\n")
+    empty = tmp_path / "empty-bin"
+    empty.mkdir()
+    monkeypatch.setenv("PATH", str(empty))
+    with pytest.raises(ConfigError, match="the CLI was not found"):
+        Gateway(host=HOST, profile=PROFILE).auth()
+
+
+def test_a_profile_for_another_host_logs_a_warning(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    other = "adb-2.azuredatabricks.net"
+    _cli_profile(tmp_path, monkeypatch, "ok", profile_host=other)
+    with caplog.at_level(logging.WARNING, logger="pharma_eval.agent.llm"):
+        Gateway(host=HOST, profile=PROFILE).auth()
+    assert f"is for {other}, but the gateway is on {HOST}" in caplog.text
+
+
+def test_a_profile_for_the_same_host_logs_nothing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # The same host, written with a trailing slash and in upper case.
+    _cli_profile(tmp_path, monkeypatch, "ok", profile_host=f"{HOST.upper()}/")
+    with caplog.at_level(logging.WARNING, logger="pharma_eval.agent.llm"):
+        Gateway(host=HOST, profile=PROFILE).auth()
+    assert "but the gateway is on" not in caplog.text
 
 
 # ------------------------------------------------------------ dry run

@@ -131,6 +131,25 @@ def _table(header: Sequence[str], body: Sequence[Sequence[Any]]) -> list[str]:
     return lines
 
 
+def _context_section(ok: Sequence[dict[str, Any]], arms: Sequence[str]) -> list[str]:
+    """Runs that ended because the conversation no longer fit the context window,
+    out of the scored eval runs."""
+    lines = ["", "## Runs that outgrew the context window", ""]
+    lines.append(
+        "These runs ended when the conversation no longer fit the model's context "
+        "window. Each scores 0 unless a reviewer gave it a human score. Only eval "
+        "questions count; infra failures and holdout runs are left out."
+    )
+    lines.append("")
+    eval_rows = [r for r in ok if not _is_true(r.get("holdout"))]
+    body = []
+    for arm in arms:
+        mine = [r for r in eval_rows if r["agent"] == arm]
+        too_long = sum(1 for r in mine if r.get("verdict") == CONTEXT_TOO_LONG)
+        body.append([arm, len(mine), too_long])
+    return lines + _table(["arm", "eval runs", "context too long"], body)
+
+
 def _drift_section(
     ok: Sequence[dict[str, Any]], arms: Sequence[str], *, n_boot: int, seed: int
 ) -> list[str]:
@@ -364,27 +383,7 @@ def build_report(
             for arm in arms
         ],
     )
-    lines += ["", "## Runs that outgrew the context window", ""]
-    lines.append(
-        "These runs ended when the conversation no longer fit the model's context "
-        "window. They count as completed runs with score 0."
-    )
-    lines.append("")
-    lines += _table(
-        ["arm", "runs", "context too long"],
-        [
-            [
-                arm,
-                sum(1 for r in rows if r["agent"] == arm),
-                sum(
-                    1
-                    for r in rows
-                    if r["agent"] == arm and r.get("verdict") == CONTEXT_TOO_LONG
-                ),
-            ]
-            for arm in arms
-        ],
-    )
+    lines += _context_section(ok, arms)
     lines += _unscored_section(rows)
     lines += _fairness_section(rows, audits or {})
     lines += _agreement_section(rows)

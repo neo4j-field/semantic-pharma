@@ -14,14 +14,15 @@ Every backend calls is_infra_failure: the Databricks and Fabric SQL backends tha
 three arms share, the Genie client, the arm D tools through the SQL backend, and the
 arm N Neo4j tools. The model client raises LLMError for these failures, which the
 runner treats as infra. A request the AI Gateway refuses with any other 4xx raises
-LLMRequestError instead, and the batch stops. A 413, or a 400 that says the prompt
-is too long, is neither: the agent loop ends only that run, with stop_reason
+LLMRequestError instead, and the batch stops. A 400 or 413 whose text says the prompt
+is too long is neither: the agent loop ends only that run, with stop_reason
 context_too_long, and scoring gives it 0.
 """
 
 from __future__ import annotations
 
 import contextlib
+import re
 from functools import cache
 
 # HTTP statuses that mean the platform failed, not the request.
@@ -51,8 +52,9 @@ FABRIC_CAPACITY_PAUSED = (
 
 # The Databricks SDK turns every failed `databricks auth token` call into a plain
 # IOError with this prefix, whatever the cause. The CLI is written in Go, so a network
-# failure carries one of Go's network error texts. Any other CLI failure, such as an
-# expired login, stays a sign-in failure.
+# failure carries one of Go's network error texts, and a sign-in server that failed on
+# its side shows as Go's oauth2 error with a 5xx status. Any other CLI failure, such
+# as an expired login, stays a sign-in failure.
 CLI_TOKEN_ERROR = "cannot get access token"
 GO_NETWORK_ERRORS = (
     "dial tcp",
@@ -63,7 +65,14 @@ GO_NETWORK_ERRORS = (
     "i/o timeout",
     "tls handshake timeout",
     "context deadline exceeded",
+    # A connection closed mid-request: Go reports io.EOF as `: EOF` at the end of
+    # the URL error, and io.ErrUnexpectedEOF as "unexpected EOF".
+    ": eof",
+    "unexpected eof",
+    "broken pipe",
+    "http2: client connection lost",
 )
+GO_OAUTH_SERVER_ERROR = re.compile(r"oauth2: cannot fetch token: 5\d\d\b")
 
 MAX_CAUSES = 10
 
@@ -142,8 +151,9 @@ def _cli_token_network_error(exc: BaseException) -> bool:
     if not isinstance(exc, OSError):
         return False
     text = str(exc).lower()
-    return text.startswith(CLI_TOKEN_ERROR) and any(
-        marker in text for marker in GO_NETWORK_ERRORS
+    return text.startswith(CLI_TOKEN_ERROR) and (
+        any(marker in text for marker in GO_NETWORK_ERRORS)
+        or GO_OAUTH_SERVER_ERROR.search(text) is not None
     )
 
 

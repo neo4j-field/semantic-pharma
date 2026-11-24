@@ -4,7 +4,7 @@ and the arm adapters. Temporary files and fakes only; nothing reaches a network.
 from __future__ import annotations
 
 import json
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -1226,6 +1226,44 @@ def test_cmd_run_stops_before_the_first_run_when_openssl_cannot_load(
     with pytest.raises(ConfigError, match="direnv exec"):
         cli.cmd_run(args)
     assert [sql for _, sql in fabric.calls] == [FABRIC_CHECK_SQL]
+
+
+@dataclass
+class _ClosingBackend(FakeSqlBackend):
+    closed: bool = False
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def test_cmd_run_closes_the_backends_when_sign_in_fails(
+    root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    no_credentials: dict[Role, Principal],
+) -> None:
+    harness = _with_auth(cli.load_harness_config(Path()), FabricAuth.AZURE_CLI)
+    monkeypatch.setattr(cli, "load_harness_config", lambda path: harness)
+    for key in {k for p in no_credentials.values() for k in p.credential_keys}:
+        monkeypatch.setenv(key, SECRET)
+    for name in ENDPOINT_NAMES:
+        monkeypatch.setenv(name, SECRET)
+    monkeypatch.setenv("DATABRICKS_HOST", HOST)
+    monkeypatch.setattr(cli, "probe_azure_cli_token", lambda: None)
+    dbx = _ClosingBackend(Platform.DATABRICKS)
+    fabric = _ClosingBackend(Platform.FABRIC)
+    monkeypatch.setattr(cli, "databricks_backend", lambda endpoint: dbx)
+    monkeypatch.setattr(cli, "fabric_backend", lambda *args: fabric)
+
+    def signed_out(*args: object, **kwargs: object) -> object:
+        raise ConfigError("Databricks profile operator cannot be used")
+
+    monkeypatch.setattr(cli.AnthropicMessagesClient, "for_gateway", signed_out)
+    args = _run_args(root, tmp_path, "--arms", "W", "--ids", "Q1")
+    with pytest.raises(ConfigError, match="cannot be used"):
+        cli.cmd_run(args)
+    assert dbx.closed
+    assert fabric.closed
 
 
 def _auth_runner(root: Path, tmp_path: Path, auth: FabricAuth) -> Runner:

@@ -21,7 +21,7 @@ from pharma_eval.records import (
     read_runs,
 )
 from pharma_eval.scoring import cli as score_cli
-from pharma_eval.scoring.cli import HUMAN_SAMPLE_COLUMNS
+from pharma_eval.scoring.cli import HUMAN_SAMPLE_COLUMNS, sample_human
 from pharma_eval.scoring.cli import main as score_main
 from pharma_eval.scoring.grader import Grader, GradeResult
 from pharma_eval.scoring.report import (
@@ -131,6 +131,21 @@ def test_a_run_over_the_context_window_scores_zero() -> None:
     assert score_row(failed, _empty())["verdict"] == INFRA_VERDICT
 
 
+def test_a_human_score_replaces_the_zero_of_a_run_over_the_context_window() -> None:
+    inputs = ScoreInputs(checks={}, grades={}, audits={}, human={"a": 1.0})
+    row = score_row(_too_long("a"), inputs)
+    assert row["score"] == 1.0
+    # The verdict still says how the run ended, so the report counts it.
+    assert row["verdict"] == CONTEXT_TOO_LONG
+    assert score_row(_too_long("b"), inputs)["score"] == 0.0
+
+
+def test_human_sample_leaves_out_runs_over_the_context_window() -> None:
+    # A fraction of 1 would take every run, so only the rule keeps "b" out.
+    sample = sample_human([_record("a"), _too_long("b")], seed=1, fraction=1.0)
+    assert [r.run_id for r in sample] == ["a"]
+
+
 def test_run_records_without_a_stop_reason_still_load(tmp_path: Path) -> None:
     path = tmp_path / "runs.jsonl"
     old = json.loads(_record("a").to_json())
@@ -229,6 +244,11 @@ def test_report_sections() -> None:
 def test_report_counts_runs_over_the_context_window() -> None:
     rows = [_row(arm, q, 1.0) for arm in ("W", "N") for q in ("Q1", "Q2")]
     rows.append({**_row("N", "Q3", 0.0), "verdict": CONTEXT_TOO_LONG})
+    # Neither an infra failure nor a holdout run counts.
+    rows.append({**_row("N", "Q4", 0.0), "score": "", "verdict": INFRA_VERDICT})
+    rows.append(
+        {**_row("N", "H1", 0.0), "verdict": CONTEXT_TOO_LONG, "holdout": "true"}
+    )
     text = build_report(rows, n_boot=100)
     section = _section(text, "Runs that outgrew the context window")
     assert "| N | 3 | 1 |" in section
