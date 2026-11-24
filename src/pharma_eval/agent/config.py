@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from enum import StrEnum
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 import yaml
 
 from pharma_eval.records import Arm, Role
 from pharma_semantic.shared import errors
+from pharma_semantic.shared.tool_contract import BASE_TOOL_SCHEMAS, Platform
 
 
 class ConfigError(errors.ConfigError):
@@ -355,23 +358,131 @@ def load_principals(path: Path) -> dict[Role, Principal]:
     return principals
 
 
+class Service(StrEnum):
+    """A service a run connects to. Each one signs in with its own keys."""
+
+    DATABRICKS_SQL = "Databricks SQL warehouse"
+    GENIE = "Genie"
+    FABRIC_SQL = "Fabric SQL analytics endpoint"
+    NEO4J = "Neo4j"
+
+
+Needs = Mapping[Service, frozenset[Role]]
+"""Each service a run connects to, with the roles whose principals it signs in as.
+Neo4j signs in with NEO4J_* whatever the role."""
+
+NEO4J_KEYS = ("NEO4J_URI", "NEO4J_USERNAME", "NEO4J_PASSWORD")
+"""The variables pharma_semantic.neo4j.config.Neo4jSettings.from_env requires."""
+
+PLATFORM_SERVICES = MappingProxyType(
+    {Platform.DATABRICKS: Service.DATABRICKS_SQL, Platform.FABRIC: Service.FABRIC_SQL}
+)
+
+BASE_TOOL_PLATFORMS = frozenset(
+    Platform(value)
+    for schema in BASE_TOOL_SCHEMAS.values()
+    for value in schema.input_schema["properties"].get("platform", {}).get("enum", ())
+)
+"""Every platform the model may pick in a base tool call. Every arm has the base
+tools, and describe_table and run_sql run SQL on the platform picked."""
+
+TOOL_IMPL_SERVICES: Mapping[str, frozenset[Service]] = MappingProxyType(
+    {
+        "stub": frozenset(),
+        # pharma_eval.agent.genie: SdkGenieClient signs in as the run's principal.
+        "genie": frozenset({Service.GENIE}),
+        # The uc_ tools run SQL on the Databricks backend; see configure_arm_d.
+        "py:pharma_semantic.databricks.tools:tool_handler": frozenset(
+            {Service.DATABRICKS_SQL}
+        ),
+        "py:pharma_eval.agent.arm_adapters:neo_tool": frozenset({Service.NEO4J}),
+    }
+)
+"""The services each tool impl in arms.yaml connects to. An impl missing here
+stops the run, so a new impl cannot skip the credential check."""
+
+
+def arm_services(arm: ArmConfig) -> frozenset[Service]:
+    """The services an arm's tools connect to: its base tools and its own tools."""
+    services = {PLATFORM_SERVICES[p] for p in BASE_TOOL_PLATFORMS}
+    for tool in arm.tools:
+        try:
+            services |= TOOL_IMPL_SERVICES[tool.impl]
+        except KeyError as exc:
+            raise ConfigError(
+                f"arm {arm.arm} tool {tool.name}: impl {tool.impl!r} has no entry "
+                "in TOOL_IMPL_SERVICES, so its credentials cannot be checked"
+            ) from exc
+    return frozenset(services)
+
+
+def _role_credentials(
+    service: Service, principal: Principal
+) -> DatabricksCredentials | FabricCredentials | None:
+    match service:
+        case Service.DATABRICKS_SQL | Service.GENIE:
+            return principal.databricks
+        case Service.FABRIC_SQL:
+            return principal.fabric
+        case _:
+            raise ValueError(f"{service} does not sign in as a role")
+
+
+def needed_keys(needs: Needs, principals: Mapping[Role, Principal]) -> list[str]:
+    """The env names the needed services sign in with, in a stable order.
+
+    A needed role whose principal has no block for a service is a ConfigError.
+    """
+    keys: list[str] = []
+    no_block: list[str] = []
+    for service in Service:
+        if service not in needs:
+            continue
+        if service is Service.NEO4J:
+            keys += NEO4J_KEYS
+            continue
+        for role in (r for r in Role if r in needs[service]):
+            principal = principals[role]
+            creds = _role_credentials(service, principal)
+            if creds is None:
+                no_block.append(f"{principal.name} for the {service}")
+            else:
+                keys += creds.keys
+    if no_block:
+        raise ConfigError(
+            f"principals.yaml gives no credentials to {', '.join(no_block)}"
+        )
+    return list(dict.fromkeys(keys))
+
+
 def require_credentials(
-    principals: Iterable[Principal], env: Mapping[str, str] | None = None
+    needs: Needs,
+    principals: Mapping[Role, Principal],
+    env: Mapping[str, str] | None = None,
 ) -> None:
-    """Raise one ConfigError that names every credential the principals lack."""
-    keys = [key for p in principals for key in p.credential_keys]
+    """Raise one ConfigError that names every unset key the needed services use.
+
+    Services the run does not connect to are not checked.
+    """
+    keys = needed_keys(needs, principals)
     if missing := _unset(keys, os.environ if env is None else env):
         raise missing_credentials_error(missing)
 
 
 def resolve_application_ids(
-    principals: Mapping[Role, Principal], env: Mapping[str, str] | None = None
+    principals: Mapping[Role, Principal],
+    env: Mapping[str, str] | None = None,
+    roles: Collection[Role] | None = None,
 ) -> dict[Role, Principal]:
-    """Fill application_id from each role's Databricks client id, offline."""
+    """Fill application_id from each role's Databricks client id, offline.
+
+    Only the given roles are resolved, every role by default. The others keep
+    application_id None.
+    """
     return {
         role: (
             replace(p, application_id=p.databricks.client_id(env))
-            if p.databricks is not None
+            if p.databricks is not None and (roles is None or role in roles)
             else p
         )
         for role, p in principals.items()

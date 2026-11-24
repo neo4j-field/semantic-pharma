@@ -8,8 +8,9 @@ pharma-eval dry-run --results-dir /tmp/dry
 
 pharma-eval run checks its frozen inputs before it connects to anything. The C1
 manifest hash must match the one the golden answers were built from, and arm D's
---layer-snapshot must match semantic/databricks/snapshot.json. It exits 2 on a config
-error and 3 when any run ends with an infra error.
+--layer-snapshot must match semantic/databricks/snapshot.json. It requires only the
+credentials of the services the selected arms and questions connect to (run_needs).
+It exits 2 on a config error and 3 when any run ends with an infra error.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ import argparse
 import json
 import sys
 from collections import Counter
+from collections.abc import Iterable, Mapping
 from contextlib import ExitStack
 from dataclasses import replace
 from datetime import date
@@ -34,6 +36,9 @@ from pharma_eval.agent.base_tools import BaseTools, TableCatalog
 from pharma_eval.agent.config import (
     ArmConfig,
     ConfigError,
+    Needs,
+    Service,
+    arm_services,
     load_arms_config,
     load_harness_config,
     load_principals,
@@ -63,7 +68,7 @@ from pharma_eval.agent.sql_backends import (
     fabric_backend,
 )
 from pharma_eval.questions import Question, load_questions
-from pharma_eval.records import Arm, RunRecord, read_runs
+from pharma_eval.records import Arm, Role, RunRecord, read_runs
 from pharma_semantic.shared.cli_common import (
     DEFAULT_CONFIG,
     DEFAULT_DEV_QUESTIONS,
@@ -188,6 +193,31 @@ def select_questions(
     return [by_id[i] for i in ids]
 
 
+def run_needs(
+    arms_cfg: Mapping[Arm, ArmConfig], arms: Iterable[Arm], roles: Iterable[Role]
+) -> Needs:
+    """Every service cmd_run connects to, with the roles it signs in as.
+
+    Each arm runs every question, so its tools sign in as every question's role.
+    cmd_run also connects at start-up: arm D's governance guard reads Unity Catalog
+    as every principal, and arm N reads its catalog from Neo4j.
+    """
+    question_roles = frozenset(roles)
+    needs: dict[Service, frozenset[Role]] = {}
+
+    def add(service: Service, service_roles: frozenset[Role]) -> None:
+        needs[service] = needs.get(service, frozenset()) | service_roles
+
+    for arm in arms:
+        for service in arm_services(arms_cfg[arm]):
+            add(service, question_roles)
+        if arm is Arm.DATABRICKS:
+            add(Service.DATABRICKS_SQL, frozenset(Role))
+        elif arm is Arm.NEO4J:
+            add(Service.NEO4J, question_roles)
+    return needs
+
+
 def _print_record(record: RunRecord) -> None:
     status = record.infra_error or "ok"
     print(
@@ -214,20 +244,29 @@ def cmd_run(args: argparse.Namespace) -> int:
             f"{catalog_path} does not exist; run `pharma-knowledge contracts` to "
             "derive it from the C1 manifest"
         )
-    endpoint = harness.databricks_endpoint()
-    require_credentials(principals.values())
-    principals = resolve_application_ids(principals)
-    backends: dict[Platform, SqlBackend] = {
-        Platform.DATABRICKS: databricks_backend(endpoint),
-        Platform.FABRIC: fabric_backend(
+    selected = select_questions(questions, args.ids)
+    # Only what the run connects to is required, so a run can start without the
+    # keys of a service it never uses.
+    needs = run_needs(arms_cfg, arms, (q.role for q in selected))
+    dbx_roles = needs.get(Service.DATABRICKS_SQL, frozenset()) | needs.get(
+        Service.GENIE, frozenset()
+    )
+    endpoint = harness.databricks_endpoint() if dbx_roles else None
+    require_credentials(needs, principals)
+    principals = resolve_application_ids(principals, roles=dbx_roles)
+    backends: dict[Platform, SqlBackend] = {}
+    if endpoint is not None and Service.DATABRICKS_SQL in needs:
+        backends[Platform.DATABRICKS] = databricks_backend(endpoint)
+    if Service.FABRIC_SQL in needs:
+        backends[Platform.FABRIC] = fabric_backend(
             require_env(harness.fabric["server_env"]), harness.fabric["database"]
-        ),
-    }
+        )
     genie_handler = None
-    if Arm.DATABRICKS in arms:
+    if endpoint is not None and Service.GENIE in needs:
+        genie_url = endpoint.url
         adapter = GenieAdapter(
             space_id=require_env(harness.databricks["genie_space_id_env"]),
-            client_for=lambda p: SdkGenieClient.for_principal(endpoint.url, p),
+            client_for=lambda p: SdkGenieClient.for_principal(genie_url, p),
             settings=harness.genie,
         )
         genie_handler = adapter.handler
@@ -265,11 +304,7 @@ def cmd_run(args: argparse.Namespace) -> int:
             layer_snapshots=snapshots,
         )
         schedule = build_schedule(
-            args.batch,
-            arms,
-            select_questions(questions, args.ids),
-            args.replicates,
-            args.seed,
+            args.batch, arms, selected, args.replicates, args.seed
         )
         records = runner.run_all(
             schedule, only_failed=args.rerun_infra, on_record=_print_record
