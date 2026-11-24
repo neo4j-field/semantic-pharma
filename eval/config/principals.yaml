@@ -1,38 +1,31 @@
 # One service principal per role. Every tool call in a run uses the principal for the
-# question's role. This file holds profile and key names only, never secrets.
+# question's role. This file holds names only, never secrets.
 #
-# secrets: where infra writes the credentials. The directory is $PHARMA_SECRETS_DIR,
-#          or default_dir when that is unset.
-#   databricks_config: the databrickscfg file that infra/databricks/principals.sh
-#          writes, with one OAuth M2M profile per role (host, client_id, client_secret).
-#   fabric_env: KEY=VALUE lines with each role's Entra app registration for Fabric.
-#          infra creates those app registrations later.
+# The credentials are environment variables. The commands fill them from the root
+# .env (see .env.sample), and a variable set in the shell wins.
 #
-# name: the display name that infra/common.sh role_sp_name creates (pharma-sp-<role>).
-# databricks_profile: the profile in databricks_config (infra role_profile, role_<role>).
-#       The harness authenticates Databricks SQL and Genie from it. Its client_id is
-#       the application id, which system.query.history records in executed_by for a
-#       service principal. The auditor matches on that id and on name.
-# fabric: the key names in fabric_env for the Lakehouse SQL analytics endpoint.
-secrets:
-  dir_env: PHARMA_SECRETS_DIR
-  default_dir: ~/.config/semantic-pharma
-  databricks_config: databrickscfg
-  fabric_env: fabric_principals.env
+# name: the display name that infra creates (pharma-sp-<role>).
+# databricks: the .env key names of the role's Databricks service principal. The
+#       harness signs in to Databricks SQL and Genie with OAuth M2M against
+#       DATABRICKS_HOST. client_id is the application id, which
+#       system.query.history records in executed_by for a service principal. The
+#       auditor matches on that id and on name.
+# fabric: the .env key names of the role's Entra app registration for the Lakehouse
+#       SQL analytics endpoint.
 principals:
   FIELD_SALES:
     name: pharma-sp-field-sales
-    databricks_profile: role_field_sales
+    databricks: {client_id: PHARMA_DBX_FIELD_SALES_CLIENT_ID, client_secret: PHARMA_DBX_FIELD_SALES_CLIENT_SECRET}
     fabric: {tenant_id: AZURE_TENANT_ID, client_id: PHARMA_FABRIC_FIELD_SALES_CLIENT_ID, client_secret: PHARMA_FABRIC_FIELD_SALES_CLIENT_SECRET}
   COMP_ANALYST:
     name: pharma-sp-comp-analyst
-    databricks_profile: role_comp_analyst
+    databricks: {client_id: PHARMA_DBX_COMP_ANALYST_CLIENT_ID, client_secret: PHARMA_DBX_COMP_ANALYST_CLIENT_SECRET}
     fabric: {tenant_id: AZURE_TENANT_ID, client_id: PHARMA_FABRIC_COMP_ANALYST_CLIENT_ID, client_secret: PHARMA_FABRIC_COMP_ANALYST_CLIENT_SECRET}
   MARKET_ACCESS:
     name: pharma-sp-market-access
-    databricks_profile: role_market_access
+    databricks: {client_id: PHARMA_DBX_MARKET_ACCESS_CLIENT_ID, client_secret: PHARMA_DBX_MARKET_ACCESS_CLIENT_SECRET}
     fabric: {tenant_id: AZURE_TENANT_ID, client_id: PHARMA_FABRIC_MARKET_ACCESS_CLIENT_ID, client_secret: PHARMA_FABRIC_MARKET_ACCESS_CLIENT_SECRET}
   SUPPLY_PLANNER:
     name: pharma-sp-supply-planner
-    databricks_profile: role_supply_planner
+    databricks: {client_id: PHARMA_DBX_SUPPLY_PLANNER_CLIENT_ID, client_secret: PHARMA_DBX_SUPPLY_PLANNER_CLIENT_SECRET}
     fabric: {tenant_id: AZURE_TENANT_ID, client_id: PHARMA_FABRIC_SUPPLY_PLANNER_CLIENT_ID, client_secret: PHARMA_FABRIC_SUPPLY_PLANNER_CLIENT_SECRET}

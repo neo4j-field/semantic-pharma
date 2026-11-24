@@ -5,8 +5,9 @@ Both look up their backend when a tool is called, so the CLI configures them onc
 before the run and an unconfigured tool returns a C3 error envelope.
 
 Arm N: NeoTools handlers take one argument. neo_tool adapts them to the harness
-shape (tool_input, ctx). The graph comes from the secrets dir's aura.env. Arm N's
-base tools read table text from the graph too; see arm_n_catalog.
+shape (tool_input, ctx). The graph comes from the NEO4J_* environment variables,
+which the root .env fills. Arm N's base tools read table text from the graph too;
+see arm_n_catalog.
 
 Arm D: the Databricks tools build their SQL from agent input with literals. The
 executor the CLI gives them runs the read-only guard first, the same guard run_sql
@@ -19,13 +20,12 @@ import os
 from collections.abc import Iterator, Mapping
 from contextlib import ExitStack, contextmanager
 from datetime import date
-from pathlib import Path
 from typing import Any
 
 from neo4j.exceptions import DriverError, Neo4jError
 
 from pharma_eval.agent.base_tools import TableCatalog
-from pharma_eval.agent.config import ConfigError, Principal, read_env_file
+from pharma_eval.agent.config import ConfigError, Principal
 from pharma_eval.agent.infra import infra_error, is_infra_failure
 from pharma_eval.agent.registry import ToolContext, ToolError, ToolHandler
 from pharma_eval.agent.sql_backends import QueryResult, SqlBackend, SqlExecutionError
@@ -36,8 +36,6 @@ from pharma_semantic.neo4j.graph import Graph
 from pharma_semantic.neo4j.graph import connect as connect_graph
 from pharma_semantic.neo4j.tools import NeoTools, Tool
 from pharma_semantic.shared.tool_contract import ToolResult
-
-AURA_ENV = "aura.env"
 
 _neo_tools: dict[str, Tool] | None = None
 
@@ -106,18 +104,14 @@ def arm_n_catalog(catalog: TableCatalog, graph: Graph) -> TableCatalog:
     return catalog.with_comments(texts)
 
 
-def neo4j_settings(
-    secrets: Path, env: Mapping[str, str] | None = None
-) -> Neo4jSettings:
-    """Settings from the secrets dir's aura.env, whose values win over the env."""
-    path = secrets / AURA_ENV
-    values = dict(os.environ if env is None else env)
-    if path.is_file():
-        values.update(read_env_file(path))
+def neo4j_settings(env: Mapping[str, str] | None = None) -> Neo4jSettings:
+    """The graph's connection settings from env, os.environ by default."""
     try:
-        return Neo4jSettings.from_env(values)
+        return Neo4jSettings.from_env(os.environ if env is None else env)
     except SettingsError as exc:
-        raise ConfigError(f"Neo4j settings from {path}: {exc}") from exc
+        raise ConfigError(
+            f"Neo4j settings: {exc}. Fill them in .env (see .env.sample)."
+        ) from exc
 
 
 @contextmanager

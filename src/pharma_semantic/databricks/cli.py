@@ -18,6 +18,7 @@ from pharma_semantic.shared.cli_common import (
     EXIT_CONFIG,
     EXIT_FAILED,
     EXIT_OK,
+    load_settings,
 )
 from pharma_semantic.shared.errors import ConfigError
 from pharma_semantic.shared.knowledge import DEFAULT_KNOWLEDGE_DIR
@@ -125,6 +126,7 @@ def _live_deploy(
 
 
 def main(argv: list[str] | None = None) -> int:
+    load_settings("pharma-dbx")
     args = _parser().parse_args(argv)
     try:
         match args.command:

@@ -12,6 +12,7 @@ from pharma_semantic.shared.cli_common import (
     EXIT_CONFIG,
     EXIT_FAILED,
     EXIT_OK,
+    load_settings,
 )
 from pharma_semantic.shared.contracts import write_tables_contract
 from pharma_semantic.shared.knowledge import (
@@ -91,6 +92,7 @@ def _import_reference(args: argparse.Namespace) -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    load_settings("pharma-knowledge")
     args = _parser().parse_args(argv)
     handlers = {
         "validate": _validate,

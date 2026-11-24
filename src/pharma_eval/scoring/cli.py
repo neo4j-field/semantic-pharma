@@ -64,6 +64,7 @@ from pharma_semantic.shared.cli_common import (
     DEFAULT_QUESTIONS,
     EXIT_CONFIG,
     EXIT_OK,
+    load_settings,
 )
 
 DEFAULT_HOLDOUT_QUESTIONS = Path("eval/questions/holdout.yaml")
@@ -517,6 +518,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    load_settings("pharma-score")
     args = build_parser().parse_args(argv)
     if getattr(args, "questions", None) is None and "questions" in vars(args):
         args.questions = [DEFAULT_QUESTIONS]
