@@ -18,8 +18,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from pharma_eval.agent.config import ConfigError
 from pharma_eval.records import CONTEXT_TOO_LONG, SCORES_COLUMNS, RunRecord
-from pharma_eval.scoring.grader import VERDICTS
+from pharma_eval.scoring.grader import VALID_SCORES, VERDICTS
 
 INFRA_VERDICT = "infra_error"
 
@@ -55,13 +56,24 @@ def write_jsonl(path: Path, rows: Iterable[dict[str, Any]]) -> int:
     return count
 
 
+def _human_score(raw: str, path: Path, identifier: str) -> float:
+    message = f"{path}: {identifier}: human_score must be 0, 0.5 or 1"
+    try:
+        score = float(raw)
+    except ValueError as exc:
+        raise ConfigError(message) from exc
+    if score not in VALID_SCORES:
+        raise ConfigError(message)
+    return score
+
+
 def read_human(path: Path | None) -> dict[str, float]:
     """run_id to human_score from a CSV with those two columns."""
     if path is None or not path.exists():
         return {}
     with path.open(encoding="utf-8", newline="") as handle:
         return {
-            row["run_id"]: float(row["human_score"])
+            row["run_id"]: _human_score(row["human_score"], path, row["run_id"])
             for row in csv.DictReader(handle)
             if row.get("human_score", "").strip()
         }

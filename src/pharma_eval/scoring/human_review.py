@@ -10,7 +10,7 @@ from typing import Any
 
 from pharma_eval.agent.config import ConfigError
 from pharma_eval.records import RunRecord
-from pharma_eval.scoring.scores import read_human
+from pharma_eval.scoring.scores import _human_score, read_human
 
 HUMAN_SAMPLE = "human_review.csv"
 HUMAN_SAMPLE_KEY = "human_review_key.csv"
@@ -78,4 +78,7 @@ def _human_scores(path: Path | None, key_path: Path | None) -> dict[str, float]:
     unknown = sorted(r["review_id"] for r in rows if r["review_id"] not in run_ids)
     if unknown:
         raise ConfigError(f"review ids {unknown} are not in {key_path}")
-    return {run_ids[r["review_id"]]: float(r["human_score"]) for r in rows}
+    return {
+        run_ids[r["review_id"]]: _human_score(r["human_score"], path, r["review_id"])
+        for r in rows
+    }

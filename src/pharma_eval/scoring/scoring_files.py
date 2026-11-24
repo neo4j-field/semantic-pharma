@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -13,7 +12,7 @@ from pharma_eval.agent.config import ConfigError
 from pharma_eval.questions import Question, load_questions
 from pharma_eval.records import RunRecord, read_runs
 from pharma_eval.scoring.auditor import load_transcript
-from pharma_eval.scoring.replay import load_answer_key
+from pharma_eval.scoring.replay import load_key_with_manifest
 from pharma_eval.scoring.scores import latest_runs
 from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
@@ -36,31 +35,35 @@ def _runs(results_dir: Path) -> list[RunRecord]:
     return latest_runs(read_runs(path))
 
 
-def _key(path: Path) -> dict[str, Any]:
+def _key(path: Path) -> tuple[dict[str, Any], str | None]:
     if not path.exists():
         raise ConfigError(f"answer key {path} does not exist")
-    return load_answer_key(path)
+    return load_key_with_manifest(path)
 
 
-def _manifest_hash(path: Path) -> Any:
-    return json.loads(path.read_text(encoding="utf-8")).get("manifest_hash")
-
-
-def _keys(args: argparse.Namespace) -> dict[str, Any]:
+def _keys(args: argparse.Namespace, records: Sequence[RunRecord]) -> dict[str, Any]:
     """The eval key merged with the holdout key.
 
+    The eval key must match the dataset hash on pinned run records.
     The holdout key is ``--holdout-key``, or eval/golden/holdout_answers.json when
     that file exists. It must carry the eval key's manifest_hash and no eval
     question id.
     """
-    key = _key(args.key)
+    key, eval_hash = _key(args.key)
+    for record in records:
+        # A harness dry run or an older unpinned record has no dataset to compare.
+        if record.manifest_hash in ("dry-run", "unknown", eval_hash):
+            continue
+        raise ConfigError(
+            f"{args.key} has manifest_hash {eval_hash!r}, but run {record.run_id} "
+            f"records {record.manifest_hash!r}; use the answer key for that dataset"
+        )
     holdout_path: Path | None = args.holdout_key
     if holdout_path is None and DEFAULT_HOLDOUT_KEY.exists():
         holdout_path = DEFAULT_HOLDOUT_KEY
     if holdout_path is None:
         return key
-    holdout = _key(holdout_path)
-    eval_hash, holdout_hash = _manifest_hash(args.key), _manifest_hash(holdout_path)
+    holdout, holdout_hash = _key(holdout_path)
     if holdout_hash != eval_hash:
         raise ConfigError(
             f"holdout key {holdout_path} has manifest_hash {holdout_hash}, "

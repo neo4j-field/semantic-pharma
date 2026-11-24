@@ -85,9 +85,10 @@ ORIGINAL_KEY = Path("inputs/golden_answers.json")
 
 def cmd_check(args: argparse.Namespace) -> int:
     questions = _questions(args.questions)
-    key = _keys(args)
+    records = _runs(args.results_dir)
+    key = _keys(args, records)
     rows = []
-    for record in _runs(args.results_dir):
+    for record in records:
         question = questions[record.question_id]
         if record.infra_error or record.context_too_long or question.checker is None:
             continue
@@ -146,12 +147,13 @@ def _grade_row(run_id: str, result: GradeResult) -> dict[str, Any]:
 
 def cmd_grade(args: argparse.Namespace) -> int:
     questions = _questions(args.questions)
-    key = _keys(args)
+    records = _runs(args.results_dir)
+    key = _keys(args, records)
     out_path = args.results_dir / "grades.jsonl"
     existing = read_jsonl(out_path)
     grader = _grader(args)
     rows = dict(existing)
-    for record in _runs(args.results_dir):
+    for record in records:
         if record.infra_error or record.context_too_long or record.run_id in existing:
             continue
         question = questions[record.question_id]
@@ -211,9 +213,10 @@ def cmd_sample_human(args: argparse.Namespace) -> int:
         if path.exists():
             raise ConfigError(f"{path} exists; move it before drawing a new sample")
     questions = _questions(args.questions)
-    key = _keys(args)
+    records = _runs(d)
+    key = _keys(args, records)
     scrubber = Scrubber.load(args.grader_dir / "scrub.yaml")
-    sample = sample_human(_runs(d), seed=args.seed, fraction=args.fraction)
+    sample = sample_human(records, seed=args.seed, fraction=args.fraction)
     blind, private = [], []
     for index, record in enumerate(sample, start=1):
         if record.question_id not in questions:
@@ -276,7 +279,8 @@ def cmd_report(args: argparse.Namespace) -> int:
 
 
 def _original_key(args: argparse.Namespace) -> dict[str, Any]:
-    return _key(args.key or args.original_dir / ORIGINAL_KEY)
+    key, _ = _key(args.key or args.original_dir / ORIGINAL_KEY)
+    return key
 
 
 def cmd_replay_checker(args: argparse.Namespace) -> int:

@@ -11,6 +11,7 @@ the same spec again, with the same seed and replicate, up to harness.infra_retri
 more times. `pharma-eval run --rerun-infra` re-runs the runs whose last attempt still
 failed. Every attempt stays in runs.jsonl, so the report can count them. A retry's
 transcript and raw log are named <run_id>.attempt<n> so no attempt is overwritten.
+Resuming a batch checks the recorded dataset, model, layer and resource settings.
 
 An LLMRequestError is different: the gateway refused the request, or Databricks
 sign-in failed, and every later run would fail the same way. The runner writes that
@@ -145,6 +146,53 @@ class Runner:
             self.completed_ids()
         )
 
+    def _transcript_inputs(self) -> dict[str, Any]:
+        return {
+            "catalog_settings": ResourceNames.from_env().catalog_settings(),
+            "effort": self.harness.effort,
+            "model_endpoint": self.harness.llm.endpoint,
+            "max_turns": self.harness.max_turns,
+            "max_tokens": self.harness.max_tokens,
+            "thinking_display": self.harness.thinking_display,
+        }
+
+    def _check_batch_inputs(
+        self, schedule: list[RunSpec], previous: list[RunRecord]
+    ) -> None:
+        batches = {spec.batch for spec in schedule}
+        arms = {(spec.batch, spec.arm) for spec in schedule}
+        expected = self._transcript_inputs()
+        for record in previous:
+            if record.batch not in batches:
+                continue
+            changed = [
+                name
+                for name, old, current in (
+                    ("manifest_hash", record.manifest_hash, self.manifest_hash),
+                    ("model", record.model, self.harness.model),
+                    ("fabric_auth", record.fabric_auth, self.harness.fabric_auth.value),
+                )
+                if old != current
+            ]
+            if (record.batch, record.arm) in arms and record.layer_snapshot != (
+                self.layer_snapshots.get(record.arm, "none")
+            ):
+                changed.append("layer_snapshot")
+            path = self.results_dir / record.transcript_path
+            if path.is_file():
+                transcript = json.loads(path.read_text(encoding="utf-8"))
+                changed.extend(
+                    key
+                    for key, value in expected.items()
+                    if key in transcript and transcript[key] != value
+                )
+            if changed:
+                fields = ", ".join(changed)
+                raise ConfigError(
+                    f"{record.run_id} used different batch inputs ({fields}). "
+                    "Restore those inputs or start a new batch."
+                )
+
     def run_all(
         self,
         schedule: list[RunSpec],
@@ -152,9 +200,11 @@ class Runner:
         only_failed: bool = False,
         on_record: Callable[[RunRecord], None] | None = None,
     ) -> list[RunRecord]:
-        done = self.completed_ids()
-        failed = self.failed_ids()
-        attempts = self.attempt_counts()
+        previous = read_runs(self.runs_path) if self.runs_path.exists() else []
+        self._check_batch_inputs(schedule, previous)
+        done = {r.run_id for r in previous if r.infra_error is None}
+        failed = {r.run_id for r in previous if r.infra_error} - done
+        attempts = Counter(r.run_id for r in previous)
         records = []
         for spec in schedule:
             if spec.run_id in done or (only_failed and spec.run_id not in failed):
@@ -311,10 +361,9 @@ class Runner:
             "role": spec.question.role.value,
             "principal": start_event["principal"],
             "principal_id": principal_id,
-            "catalog_settings": ResourceNames.from_env().catalog_settings(),
+            **self._transcript_inputs(),
             "purpose": list(spec.question.purpose),
             "model": self.harness.model,
-            "effort": self.harness.effort,
             "system": system,
             "answer": run.answer,
             "stop_reason": run.stop_reason,

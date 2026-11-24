@@ -1,8 +1,13 @@
 from __future__ import annotations
 
+import json
 from dataclasses import replace
+from pathlib import Path
 
 from pharma_eval.records import CONTEXT_TOO_LONG, Arm, Role, RunRecord
+
+_GOLDEN_KEY = Path(__file__).resolve().parents[2] / "eval/golden/golden_answers.json"
+_MANIFEST_HASH = json.loads(_GOLDEN_KEY.read_text())["manifest_hash"]
 
 
 def _record(
@@ -18,7 +23,7 @@ def _record(
         replicate=1,
         holdout=False,
         model="claude-opus-5-5",
-        manifest_hash="abc",
+        manifest_hash=_MANIFEST_HASH,
         layer_snapshot="none",
         started_at="2026-11-01T12:00:00+00:00",
         latency_s=10.0,

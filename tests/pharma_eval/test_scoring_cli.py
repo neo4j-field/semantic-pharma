@@ -259,3 +259,62 @@ def test_invalid_archived_resource_settings_are_cli_config_errors(
     )
     assert score_main(_sample_args(root, tmp_path, seed=7)) == 2
     assert "config error: Expected SQL identifiers" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("command", ["check", "grade", "sample-human"])
+def test_scoring_refuses_key_for_a_different_manifest(
+    command: str,
+    root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    record = replace(_record("B1_W_Q1_r1"), manifest_hash="1" * 64)
+    append_run(tmp_path / "runs.jsonl", record)
+
+    def unexpected_grader(_args: object) -> None:
+        pytest.fail("the manifest check must precede grader setup")
+
+    monkeypatch.setattr(score_cli, "_grader", unexpected_grader)
+    args = [
+        command,
+        "--results-dir",
+        str(tmp_path),
+        "--questions",
+        str(root / "eval/questions/questions.yaml"),
+        "--key",
+        str(root / "eval/golden/golden_answers.json"),
+    ]
+    if command == "sample-human":
+        args += ["--seed", "7"]
+    assert score_main(args) == 2
+    assert "manifest_hash" in capsys.readouterr().err
+    assert not any(
+        (tmp_path / output).exists()
+        for output in ("checks.jsonl", "grades.jsonl", "human_review.csv")
+    )
+
+
+@pytest.mark.parametrize("blind", [False, True])
+@pytest.mark.parametrize("value", ["0.25", "nan", "unscored"])
+def test_scores_requires_a_human_score_from_the_benchmark_scale(
+    blind: bool, value: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    record = _record("B1_W_Q1_r1")
+    append_run(tmp_path / "runs.jsonl", record)
+    human = tmp_path / "human_review.csv"
+    if blind:
+        human.write_text(f"review_id,human_score\nR001,{value}\n")
+        (tmp_path / "human_review_key.csv").write_text(
+            f"review_id,run_id\nR001,{record.run_id}\n"
+        )
+    else:
+        human.write_text(f"run_id,human_score\n{record.run_id},{value}\n")
+    output = tmp_path / "scores.csv"
+    output.write_text("run_id,score\nprevious,0.5\n")
+    assert (
+        score_main(["scores", "--results-dir", str(tmp_path), "--human", str(human)])
+        == 2
+    )
+    assert "human_score must be 0, 0.5 or 1" in capsys.readouterr().err
+    assert read_scores(output) == [{"run_id": "previous", "score": "0.5"}]
