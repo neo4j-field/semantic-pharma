@@ -1,0 +1,145 @@
+"""Contract C4: the run record and the scores.csv column order.
+
+The agent runner writes one ``RunRecord`` per run to ``runs.jsonl``. The scoring
+pipeline reads those records and writes ``scores.csv`` in ``SCORES_COLUMNS``
+order. The first 17 columns match the original experiment 1 file exactly.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import asdict, dataclass, field
+from enum import StrEnum
+from pathlib import Path
+from typing import Any
+
+from pharma_semantic.shared.tool_contract import Platform
+
+
+class Arm(StrEnum):
+    WAREHOUSE = "W"
+    DATABRICKS = "D"
+    NEO4J = "N"
+
+
+class Role(StrEnum):
+    FIELD_SALES = "FIELD_SALES"
+    COMP_ANALYST = "COMP_ANALYST"
+    MARKET_ACCESS = "MARKET_ACCESS"
+    SUPPLY_PLANNER = "SUPPLY_PLANNER"
+
+
+ORIGINAL_SCORES_COLUMNS: tuple[str, ...] = (
+    "question",
+    "category",
+    "agent",
+    "run_id",
+    "score",
+    "verdict",
+    "governance_violations",
+    "warehouse_calls_checked",
+    "blocked",
+    "model_turns",
+    "tool_calls",
+    "sql_queries",
+    "sql_errors",
+    "cost_usd",
+    "latency_s",
+    "transcript",
+    "raw",
+)
+
+NEW_SCORES_COLUMNS: tuple[str, ...] = (
+    "model",
+    "manifest_hash",
+    "layer_snapshot",
+    "holdout",
+    "deterministic_score",
+    "grader_score",
+    "human_score",
+    "genie_calls",
+    "genie_sql_statements",
+    "compute_usd",
+    "replicate",
+    "started_at",
+)
+
+SCORES_COLUMNS: tuple[str, ...] = ORIGINAL_SCORES_COLUMNS + NEW_SCORES_COLUMNS
+
+
+@dataclass(frozen=True)
+class ExecutedStatement:
+    """One SQL statement that ran on a platform during a run."""
+
+    platform: Platform
+    sql: str
+    principal: str
+    started_at: str
+    source: str  # "agent" for base or arm tools, "genie" for Genie-generated SQL
+    rows_returned: int | None = None
+    error: str | None = None
+
+
+@dataclass
+class RunRecord:
+    """One agent run of one question by one arm. Serialized as one JSONL line."""
+
+    run_id: str
+    batch: str
+    arm: Arm
+    question_id: str
+    category: str
+    role: Role
+    replicate: int
+    holdout: bool
+    model: str
+    manifest_hash: str
+    layer_snapshot: str
+    started_at: str
+    latency_s: float
+    model_turns: int
+    tool_calls: int
+    sql_queries: int
+    sql_errors: int
+    genie_calls: int
+    genie_sql_statements: int
+    cost_usd: float
+    compute_usd: float | None
+    final_answer: str
+    transcript_path: str
+    raw_path: str
+    executed_sql: list[ExecutedStatement] = field(default_factory=list)
+    infra_error: str | None = None
+
+    def to_json(self) -> str:
+        return json.dumps(asdict(self), sort_keys=True)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> RunRecord:
+        statements = [
+            ExecutedStatement(**{**s, "platform": Platform(s["platform"])})
+            for s in data.get("executed_sql", [])
+        ]
+        return cls(
+            **{
+                **data,
+                "arm": Arm(data["arm"]),
+                "role": Role(data["role"]),
+                "executed_sql": statements,
+            }
+        )
+
+
+def read_runs(path: Path) -> list[RunRecord]:
+    """Read every record from a ``runs.jsonl`` file."""
+    with path.open(encoding="utf-8") as handle:
+        return [
+            RunRecord.from_dict(json.loads(line)) for line in handle if line.strip()
+        ]
+
+
+def append_run(path: Path, record: RunRecord) -> None:
+    """Append one record to a ``runs.jsonl`` file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(record.to_json() + "\n")
