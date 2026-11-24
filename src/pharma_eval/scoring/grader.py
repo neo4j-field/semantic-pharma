@@ -1,0 +1,121 @@
+"""The blind LLM grader.
+
+The grader sees the question, the check rule, the answer key and the final answer,
+scrubbed of every arm-identifying tool name and term. It never sees the arm, the tool
+trail or the transcript. It returns JSON that matches eval/grader/grader_schema.json.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from pharma_eval.agent.cost import Usage
+from pharma_eval.agent.llm import LLMClient
+
+DEFAULT_GRADER_DIR = Path("eval/grader")
+VALID_SCORES = (0.0, 0.5, 1.0)
+VERDICTS = {1.0: "correct", 0.5: "partial", 0.0: "incorrect"}
+GRADER_SYSTEM = "You are a strict, fair grader. Reply only with the JSON object."
+
+
+class GraderError(ValueError):
+    """The grader reply was not valid JSON for the schema."""
+
+
+@dataclass(frozen=True)
+class Scrubber:
+    """Replaces arm tool names with [tool] and layer terms with [source]."""
+
+    tools: tuple[str, ...]
+    terms: tuple[str, ...]
+
+    @classmethod
+    def load(cls, path: Path) -> Scrubber:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        return cls(
+            tools=tuple(data.get("tools", [])), terms=tuple(data.get("terms", []))
+        )
+
+    def scrub(self, text: str) -> str:
+        replacements = [(t, "[tool]") for t in self.tools] + [
+            (t, "[source]") for t in self.terms
+        ]
+        for term, token in sorted(replacements, key=lambda r: len(r[0]), reverse=True):
+            pattern = rf"(?<![\w]){re.escape(term)}(?![\w])"
+            text = re.sub(pattern, token, text, flags=re.IGNORECASE)
+        return text
+
+
+@dataclass(frozen=True)
+class GradeResult:
+    score: float
+    verdict: str
+    correct_facts: list[str]
+    missed_or_wrong: list[str]
+    rationale: str
+    usage: Usage
+
+
+def clamp_score(value: float) -> float:
+    """Snap any number to the nearest allowed score."""
+    return min(VALID_SCORES, key=lambda s: abs(s - value))
+
+
+@dataclass
+class Grader:
+    """One blind LLM grader built on the same client seam as the agent."""
+
+    llm: LLMClient
+    prompt_template: str
+    schema: dict[str, Any]
+    scrubber: Scrubber
+
+    @classmethod
+    def from_dir(cls, llm: LLMClient, grader_dir: Path = DEFAULT_GRADER_DIR) -> Grader:
+        return cls(
+            llm=llm,
+            prompt_template=(grader_dir / "grader_prompt.md").read_text(
+                encoding="utf-8"
+            ),
+            schema=json.loads((grader_dir / "grader_schema.json").read_text("utf-8")),
+            scrubber=Scrubber.load(grader_dir / "scrub.yaml"),
+        )
+
+    def prompt(self, question: str, check: str, key: Any, answer: str) -> str:
+        return self.prompt_template.format(
+            question=question,
+            check=check,
+            key=json.dumps(key, ensure_ascii=False),
+            answer=self.scrubber.scrub(answer),
+        )
+
+    def grade(self, question: str, check: str, key: Any, answer: str) -> GradeResult:
+        response = self.llm.create(
+            system=GRADER_SYSTEM,
+            messages=[
+                {"role": "user", "content": self.prompt(question, check, key, answer)}
+            ],
+            output_format={"type": "json_schema", "schema": self.schema},
+        )
+        text = "".join(
+            b.get("text", "") for b in response.content if b.get("type") == "text"
+        )
+        try:
+            data = json.loads(text)
+            score = clamp_score(float(data["score"]))
+        except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+            raise GraderError(f"unparseable grader reply: {text[:200]!r}") from exc
+        return GradeResult(
+            score=score,
+            verdict=VERDICTS[score],
+            correct_facts=list(data.get("correct_facts", [])),
+            missed_or_wrong=list(data.get("missed_or_wrong", [])),
+            rationale=str(data.get("rationale", "")),
+            usage=response.usage,
+        )

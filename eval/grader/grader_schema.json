@@ -1,0 +1,12 @@
+{
+  "type": "object",
+  "properties": {
+    "verdict": {"type": "string", "enum": ["correct", "partial", "incorrect"]},
+    "score": {"type": "number"},
+    "correct_facts": {"type": "array", "items": {"type": "string"}},
+    "missed_or_wrong": {"type": "array", "items": {"type": "string"}},
+    "rationale": {"type": "string"}
+  },
+  "required": ["verdict", "score", "correct_facts", "missed_or_wrong", "rationale"],
+  "additionalProperties": false
+}

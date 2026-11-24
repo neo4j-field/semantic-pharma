@@ -1,0 +1,33 @@
+# Arm wiring for the P5 harness. Every arm gets the base tools list_tables, describe_table
+# and run_sql on both platforms. This file lists only the tools each arm adds.
+#
+# impl values:
+#   stub        returns a C3 error envelope that says the tool is not built yet.
+#   genie       the Genie adapter in pharma_eval.agent.genie.
+#   py:<module>:<attr>
+#               a factory that takes the arm tool name and returns a C3 handler.
+#               P4a and P4b replace "stub" with their factories here.
+#
+# Arm D's mirrored tools match the input shapes of their arm N counterparts.
+# C3 does not fix their names. The uc_ prefix is this harness's proposal.
+arms:
+  W:
+    prompt: warehouse
+    tools: []
+  D:
+    prompt: databricks
+    tools:
+      - {name: genie_ask, impl: genie}
+      - {name: uc_describe, impl: stub}
+      - {name: uc_trace_supply_exposure, impl: stub, mirrors: trace_supply_exposure}
+      - {name: uc_get_lead_times, impl: stub, mirrors: get_lead_times}
+      - {name: uc_get_reference, impl: stub, mirrors: get_reference}
+      - {name: uc_check_policy, impl: stub, mirrors: check_policy}
+  N:
+    prompt: neo4j
+    tools:
+      - {name: get_context, impl: stub}
+      - {name: trace_supply_exposure, impl: stub}
+      - {name: get_lead_times, impl: stub}
+      - {name: get_reference, impl: stub}
+      - {name: check_policy, impl: stub}

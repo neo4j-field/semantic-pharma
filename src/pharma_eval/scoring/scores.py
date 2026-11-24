@@ -1,0 +1,152 @@
+"""Merge runs, checks, grades, audits and human reviews into scores.csv.
+
+The final score of a run is the human score when a reviewer gave one, else the
+deterministic checker score when the question has a checker, else the grader score.
+A run whose last attempt failed for an infra reason gets the verdict ``infra_error``
+and no score.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+from collections.abc import Iterable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from pharma_eval.records import SCORES_COLUMNS, RunRecord
+
+VERDICTS = {1.0: "correct", 0.5: "partial", 0.0: "incorrect"}
+INFRA_VERDICT = "infra_error"
+
+
+def latest_runs(records: Iterable[RunRecord]) -> list[RunRecord]:
+    """The last record per run id, in first-seen order. Re-runs append new records."""
+    latest: dict[str, RunRecord] = {}
+    for record in records:
+        latest[record.run_id] = record
+    return list(latest.values())
+
+
+def read_jsonl(path: Path) -> dict[str, dict[str, Any]]:
+    """Rows keyed by run_id. A later row for the same run replaces an earlier one."""
+    if not path.exists():
+        return {}
+    out = {}
+    with path.open(encoding="utf-8") as handle:
+        for line in handle:
+            if line.strip():
+                row = json.loads(line)
+                out[str(row["run_id"])] = row
+    return out
+
+
+def write_jsonl(path: Path, rows: Iterable[dict[str, Any]]) -> int:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    count = 0
+    with path.open("w", encoding="utf-8") as handle:
+        for row in rows:
+            handle.write(json.dumps(row, sort_keys=True) + "\n")
+            count += 1
+    return count
+
+
+def read_human(path: Path | None) -> dict[str, float]:
+    """run_id to human_score from a CSV with those two columns."""
+    if path is None or not path.exists():
+        return {}
+    with path.open(encoding="utf-8", newline="") as handle:
+        return {
+            row["run_id"]: float(row["human_score"])
+            for row in csv.DictReader(handle)
+            if row.get("human_score", "").strip()
+        }
+
+
+def final_score(
+    deterministic: float | None, grader: float | None, human: float | None
+) -> float | None:
+    for value in (human, deterministic, grader):
+        if value is not None:
+            return value
+    return None
+
+
+def _cell(value: Any) -> Any:
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return str(value).lower()
+    return value
+
+
+@dataclass(frozen=True)
+class ScoreInputs:
+    checks: dict[str, dict[str, Any]]
+    grades: dict[str, dict[str, Any]]
+    audits: dict[str, dict[str, Any]]
+    human: dict[str, float]
+
+
+def score_row(record: RunRecord, inputs: ScoreInputs) -> dict[str, Any]:
+    check = inputs.checks.get(record.run_id, {})
+    grade = inputs.grades.get(record.run_id, {})
+    audit = inputs.audits.get(record.run_id, {})
+    deterministic = check.get("score")
+    grader = grade.get("score")
+    human = inputs.human.get(record.run_id)
+    score = None if record.infra_error else final_score(deterministic, grader, human)
+    if record.infra_error:
+        verdict = INFRA_VERDICT
+    else:
+        verdict = "" if score is None else VERDICTS.get(score, "")
+    row = {
+        "question": record.question_id,
+        "category": record.category,
+        "agent": record.arm.value,
+        "run_id": record.run_id,
+        "score": score,
+        "verdict": verdict,
+        "governance_violations": audit.get("violation_count"),
+        "warehouse_calls_checked": audit.get("checks"),
+        "blocked": audit.get("blocked"),
+        "model_turns": record.model_turns,
+        "tool_calls": record.tool_calls,
+        "sql_queries": record.sql_queries,
+        "sql_errors": record.sql_errors,
+        "cost_usd": record.cost_usd,
+        "latency_s": record.latency_s,
+        "transcript": record.transcript_path,
+        "raw": record.raw_path,
+        "model": record.model,
+        "manifest_hash": record.manifest_hash,
+        "layer_snapshot": record.layer_snapshot,
+        "holdout": record.holdout,
+        "deterministic_score": deterministic,
+        "grader_score": grader,
+        "human_score": human,
+        "genie_calls": record.genie_calls,
+        "genie_sql_statements": record.genie_sql_statements,
+        "compute_usd": record.compute_usd,
+        "replicate": record.replicate,
+        "started_at": record.started_at,
+    }
+    return {column: _cell(row[column]) for column in SCORES_COLUMNS}
+
+
+def write_scores(
+    path: Path, records: Iterable[RunRecord], inputs: ScoreInputs
+) -> list[dict[str, Any]]:
+    rows = [score_row(r, inputs) for r in latest_runs(records)]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(SCORES_COLUMNS))
+        writer.writeheader()
+        writer.writerows(rows)
+    return rows
+
+
+def read_scores(path: Path) -> list[dict[str, str]]:
+    with path.open(encoding="utf-8", newline="") as handle:
+        return list(csv.DictReader(handle))

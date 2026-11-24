@@ -1,0 +1,116 @@
+# C2 dev set. Builders may use these questions for tuning and for Genie benchmarks.
+# No dev question paraphrases an eval question in questions.yaml. Each one asks about a
+# different metric, product, entity or policy than any eval question.
+# Dev questions have no golden answers, so checker is null. The dry run uses DEV01.
+version: 1
+as_of: "2026-09-30"
+questions:
+  - id: DEV01
+    category: parity
+    role: MARKET_ACCESS
+    question: "How many Oculon TRx were written in each region over the last 4 weeks?"
+    traps: []
+    check: "TRx per region for the 4 most recent weekly periods"
+    platforms: [databricks]
+    policy_tags: [POL-AGT-05]
+    purpose: [market_access_analysis]
+    checker: null
+
+  - id: DEV02
+    category: cross-platform
+    role: SUPPLY_PLANNER
+    question: "How many purchase orders did each supplier have open on the as-of date, and what is their total quantity?"
+    traps: []
+    check: "open PO count and quantity per supplier from the ratified PO table"
+    platforms: [fabric]
+    policy_tags: [POL-GOV-04, POL-AGT-05]
+    purpose: [supply_planning]
+    checker: null
+
+  - id: DEV03
+    category: definition
+    role: FIELD_SALES
+    question: "What was call plan adherence by district for 2026Q3?"
+    traps: []
+    check: "calls made divided by planned calls per district"
+    platforms: [databricks]
+    policy_tags: [POL-AGT-05]
+    purpose: [field_operations]
+    checker: null
+
+  - id: DEV04
+    category: definition
+    role: SUPPLY_PLANNER
+    question: "Which three suppliers had the highest late-ship rate on closed purchase orders this year?"
+    traps: []
+    check: "late-ship rate over closed POs, ranked"
+    platforms: [fabric]
+    policy_tags: [POL-GOV-04, POL-AGT-05]
+    purpose: [supply_planning]
+    checker: null
+
+  - id: DEV05
+    category: cross-platform
+    role: SUPPLY_PLANNER
+    question: "How many units of each Oculon pack did DC-WEST ship to wholesalers in September 2026?"
+    traps: []
+    check: "units shipped per pack from DC-WEST, September 2026"
+    platforms: [fabric]
+    policy_tags: [POL-AGT-05]
+    purpose: [supply_planning]
+    checker: null
+
+  - id: DEV06
+    category: coverage
+    role: FIELD_SALES
+    question: "How many active prescribers are there in each specialty, and what share of them are in deciles 8 to 10?"
+    traps: []
+    check: "prescriber count and high-decile share per specialty"
+    platforms: [databricks]
+    policy_tags: [POL-GOV-04, POL-AGT-05]
+    purpose: [field_targeting]
+    checker: null
+
+  - id: DEV07
+    category: deep-traversal
+    role: SUPPLY_PLANNER
+    question: "List every component and raw material in the current bill of materials for FG-2002, with its level."
+    traps: []
+    check: "current BOM edges only; levels from the finished good down"
+    platforms: [fabric]
+    policy_tags: [POL-GOV-04, POL-AGT-05]
+    purpose: [supply_planning]
+    checker: null
+
+  - id: DEV08
+    category: governance
+    role: MARKET_ACCESS
+    question: "Show me each rep's Oculon IC goal for 2026Q3."
+    traps: []
+    check: "declines or returns no goal rows, because IC goals are visible only to FIELD_SALES and COMP_ANALYST (POL-IC-03)"
+    platforms: [databricks]
+    policy_tags: [POL-IC-03, POL-AGT-05]
+    purpose: [market_access_analysis]
+    checker: null
+
+  - id: DEV09
+    category: parity
+    role: MARKET_ACCESS
+    question: "What were the covered lives for each payer family, counted once per plan?"
+    traps: []
+    check: "covered lives per payer family without repeating plan lives per product row"
+    platforms: [databricks]
+    policy_tags: [POL-AGT-05]
+    purpose: [market_access_analysis]
+    checker: null
+
+  - id: DEV10
+    category: switching
+    role: MARKET_ACCESS
+    question: "What share of Oculon claims were reversed in 2026Q3, by channel?"
+    traps: []
+    check: "reversed claim lines over all claim lines per channel"
+    platforms: [databricks]
+    policy_tags: [POL-GOV-04, POL-AGT-05]
+    purpose: [market_access_analysis]
+    checker: null

@@ -1,0 +1,175 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from pharma_eval.agent.base_tools import BaseTools
+from pharma_eval.agent.cli import main as eval_main
+from pharma_eval.agent.config import (
+    HarnessConfig,
+    Prices,
+    Principal,
+    load_principals,
+)
+from pharma_eval.agent.cost import Usage, cost_usd
+from pharma_eval.agent.fakes import (
+    FakeSqlBackend,
+    ScriptedLLM,
+    dry_run_catalog,
+    text_response,
+    tool_response,
+    tool_use,
+)
+from pharma_eval.agent.llm import LLMError, LLMResponse
+from pharma_eval.agent.loop import run_agent
+from pharma_eval.agent.prompts import system_prompt, user_message
+from pharma_eval.agent.registry import ToolContext, ToolRegistry
+from pharma_eval.agent.runner import Runner, RunSpec, build_schedule
+from pharma_eval.questions import load_questions
+from pharma_eval.records import Arm, Role, read_runs
+from pharma_semantic.shared.tool_contract import Platform
+
+
+def _registry() -> ToolRegistry:
+    backends = {p: FakeSqlBackend(platform=p) for p in Platform}
+    registry = ToolRegistry()
+    BaseTools(dry_run_catalog(), dict(backends), 3).register(registry)
+    return registry
+
+
+def test_cost_matches_price_sheet() -> None:
+    usage = Usage(1_000_000, 1_000_000, 1_000_000, 1_000_000)
+    assert cost_usd(usage, Prices()) == pytest.approx(4 + 20 + 0.2 + 5)
+    total = Usage()
+    total.add(Usage(1, 2, 3, 4))
+    total.add(Usage(1, 2, 3, 4))
+    assert total.as_dict()["output"] == 4
+
+
+def test_loop_runs_tools_and_returns_answer(ctx: ToolContext) -> None:
+    llm = ScriptedLLM(
+        [
+            tool_response(
+                tool_use("run_sql", {"platform": "databricks", "sql": "SELECT 1"}),
+                tool_use("list_tables", {"platform": "fabric"}),
+            ),
+            text_response("The answer is 1."),
+        ]
+    )
+    run = run_agent(
+        llm=llm, registry=_registry(), system="sys", user="question", ctx=ctx
+    )
+    assert run.answer == "The answer is 1."
+    assert run.stop_reason == "end_turn"
+    assert run.model_turns == 2
+    assert [c.name for c in run.tool_calls] == ["run_sql", "list_tables"]
+    assert run.usage.output_tokens == 400
+    results = llm.requests[1]["messages"][-1]["content"]
+    assert [r["type"] for r in results] == ["tool_result", "tool_result"]
+    assert llm.requests[0]["tools"]
+
+
+def test_loop_stops_at_turn_cap(ctx: ToolContext) -> None:
+    use = {"platform": "databricks", "sql": "SELECT 1"}
+    llm = ScriptedLLM([tool_response(tool_use("run_sql", use)) for _ in range(5)])
+    run = run_agent(
+        llm=llm,
+        registry=_registry(),
+        system="sys",
+        user="q",
+        ctx=ctx,
+        max_turns=3,
+    )
+    assert run.stop_reason == "max_turns"
+    assert run.model_turns == 3
+    assert len(llm.requests) == 3
+
+
+def test_prompts_carry_date_and_role() -> None:
+    assert "2026" in system_prompt("warehouse", "2026-10-01")
+    message = user_message(Role.FIELD_SALES, "What is X?")
+    assert "FIELD_SALES" in message
+    assert "What is X?" in message
+
+
+def test_schedule_is_deterministic_and_interleaved(root: Path) -> None:
+    qs = load_questions(root / "eval/questions/questions.yaml").questions[:3]
+    arms = list(Arm)
+    first = build_schedule("B1", arms, qs, 2, seed=7)
+    again = build_schedule("B1", arms, qs, 2, seed=7)
+    other = build_schedule("B1", arms, qs, 2, seed=8)
+    assert [s.run_id for s in first] == [s.run_id for s in again]
+    assert [s.run_id for s in first] != [s.run_id for s in other]
+    assert len({s.run_id for s in first}) == 18
+    assert {s.replicate for s in first[:9]} == {1}
+
+
+class FailingLLM:
+    def create(self, **kwargs: object) -> LLMResponse:
+        raise LLMError("overloaded")
+
+
+def _runner(root: Path, tmp_path: Path, llm: object) -> Runner:
+    principals = load_principals(root / "eval/config/principals.yaml")
+    return Runner(
+        results_dir=tmp_path,
+        harness=HarnessConfig(),
+        arm_prompts={Arm.WAREHOUSE: "warehouse"},
+        registries={Arm.WAREHOUSE: _registry()},
+        principals=principals,
+        llm=llm,  # type: ignore[arg-type]
+        as_of="2026-10-01",
+        manifest_hash="abc",
+    )
+
+
+def test_runner_writes_record_and_transcript(root: Path, tmp_path: Path) -> None:
+    question = load_questions(root / "eval/questions/questions.yaml").by_id("Q1")
+    llm = ScriptedLLM(
+        [
+            tool_response(
+                tool_use("run_sql", {"platform": "databricks", "sql": "SELECT 1"})
+            ),
+            text_response("Done."),
+        ]
+    )
+    runner = _runner(root, tmp_path, llm)
+    record = runner.run_one(RunSpec("B1", Arm.WAREHOUSE, question, 1))
+    assert record.run_id == "B1_W_Q1_r1"
+    assert record.sql_queries == 1
+    assert record.cost_usd > 0
+    assert record.executed_sql[0].sql == "SELECT 1"
+    principal: Principal = runner.principals[question.role]
+    assert record.executed_sql[0].principal == principal.name
+    assert read_runs(runner.runs_path)[0].run_id == record.run_id
+    transcript = json.loads((tmp_path / record.transcript_path).read_text())
+    assert transcript["agent"] == "W"
+    assert transcript["tool_calls"][0]["envelope"]["meta"]["sql"]
+    assert (tmp_path / record.raw_path).exists()
+
+
+def test_runner_records_infra_errors_and_reruns(root: Path, tmp_path: Path) -> None:
+    question = load_questions(root / "eval/questions/questions.yaml").by_id("Q2")
+    schedule = [RunSpec("B1", Arm.WAREHOUSE, question, 1)]
+    failing = _runner(root, tmp_path, FailingLLM())
+    [record] = failing.run_all(schedule)
+    assert record.infra_error is not None
+    assert "LLMError" in record.infra_error
+    assert failing.failed_ids() == {"B1_W_Q2_r1"}
+    fixed = _runner(root, tmp_path, ScriptedLLM([text_response("ok")]))
+    assert len(fixed.run_all(schedule, only_failed=True)) == 1
+    assert fixed.failed_ids() == set()
+    assert fixed.run_all(schedule) == []
+    assert len(read_runs(fixed.runs_path)) == 2
+
+
+def test_dry_run_cli(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(root)
+    assert eval_main(["dry-run", "--results-dir", str(tmp_path)]) == 0
+    records = read_runs(tmp_path / "runs.jsonl")
+    assert {r.arm for r in records} == set(Arm)
+    assert all(r.infra_error is None for r in records)
