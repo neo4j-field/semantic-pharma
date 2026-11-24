@@ -8,7 +8,7 @@ check names against the manifest. ``validate.py`` does that.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -671,6 +671,27 @@ def split_column(ref: str) -> tuple[str, str]:
 def policy_columns(policy: Policy, table: str) -> list[str]:
     """The columns of ``table`` that ``policy`` restricts, in the policy's order."""
     return [column for t, column in map(split_column, policy.columns) if t == table]
+
+
+def restricts_table(
+    table: str,
+    status: str | None,
+    *,
+    tables: Collection[str],
+    column_tables: Collection[str],
+    table_status: Collection[str],
+) -> bool:
+    """Whether a policy restricts ``table``, whose status is ``status``.
+
+    A policy restricts a table that it names, a table one of its columns is in,
+    or a table whose status it lists. The policy comes as plain names, so arm D
+    passes the parts of a ``Policy`` and arm N the parts of its graph row.
+    """
+    return (
+        table in tables
+        or table in column_tables
+        or (bool(status) and status in table_status)
+    )
 
 
 def ratified_metrics_by_column(kb: KnowledgeBase, table: str) -> dict[str, list[str]]:

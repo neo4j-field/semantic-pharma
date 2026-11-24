@@ -32,8 +32,9 @@ from pharma_semantic.shared.knowledge import (
     KnowledgeBase,
     Policy,
     column_policies,
-    policy_columns,
     ratified_metrics_by_column,
+    restricts_table,
+    split_column,
 )
 from pharma_semantic.shared.manifest import TableEntry
 
@@ -59,16 +60,19 @@ def _products_by_table(kb: KnowledgeBase) -> dict[str, list[str]]:
 
 
 def table_policies(ctx: BuildContext, table: str) -> list[Policy]:
-    """The policies that restrict ``table``, ordered by id.
-
-    A policy restricts a table that it names, a table one of its columns is in,
-    or a table whose status it lists. Arm N's get_context applies the same rule.
-    """
+    """The policies that restrict ``table``, ordered by id, by the shared
+    ``restricts_table`` rule."""
     status = ctx.status(table)
     return [
         p
         for p in sorted(ctx.kb.policies, key=lambda p: p.id)
-        if table in p.tables or policy_columns(p, table) or status in p.table_status
+        if restricts_table(
+            table,
+            status,
+            tables=p.tables,
+            column_tables={split_column(c)[0] for c in p.columns},
+            table_status=p.table_status,
+        )
     ]
 
 

@@ -12,6 +12,7 @@ from pharma_semantic.shared.knowledge import (
     match_purpose,
     purpose_context_patterns,
     purpose_keywords,
+    restricts_table,
 )
 
 
@@ -53,6 +54,32 @@ def test_policy_restrictions_are_parsed(kb: KnowledgeBase) -> None:
     assert by_id["POL-PHI-02"].columns == ("pharma_demo.raw_3p.pathpt_lvl.pat_key",)
     assert by_id["POL-IC-03"].permits_roles == ("FIELD_SALES", "COMP_ANALYST")
     assert by_id["POL-GOV-04"].table_status == ("deprecated", "sandbox")
+
+
+@pytest.mark.parametrize(
+    ("table", "status", "expected"),
+    [
+        ("db.s.named", "ratified", True),
+        ("db.s.masked", "ratified", True),
+        ("db.s.old", "deprecated", True),
+        ("db.s.other", "ratified", False),
+        ("db.s.other", None, False),
+        ("db.s.other", "", False),
+    ],
+)
+def test_a_policy_restricts_a_named_column_or_status_table(
+    table: str, status: str | None, expected: bool
+) -> None:
+    assert (
+        restricts_table(
+            table,
+            status,
+            tables=("db.s.named",),
+            column_tables={"db.s.masked"},
+            table_status=("deprecated", "sandbox"),
+        )
+        is expected
+    )
 
 
 def test_purpose_keywords_are_one_list_per_category(kb: KnowledgeBase) -> None:
