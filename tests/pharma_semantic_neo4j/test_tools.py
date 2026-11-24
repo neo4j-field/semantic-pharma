@@ -10,18 +10,47 @@ from typing import Any
 import pytest
 from neo4j.exceptions import ClientError
 
+from pharma_semantic.neo4j import cypher
 from pharma_semantic.neo4j.tools import (
     NeoTools,
     evaluate_policies,
     lead_time_stages,
+    normalize_table_name,
     purpose_categories,
+    rank_concepts,
 )
 from pharma_semantic.shared.tool_contract import ARM_N_TOOLS, ROW_LIMIT, ToolResult
 
 from .conftest import AS_OF, FakeGraph
 
 # Result keys from contracts/tools.md, "Arm N tools".
-CONTEXT_KEYS = {"concepts", "data_products", "tables"}
+CONTEXT_KEYS = {
+    "concepts",
+    "data_products",
+    "tables",
+    "policies",
+    "prior_decisions",
+}
+CONTEXT_POLICY_KEYS = {
+    "policy",
+    "effect",
+    "text",
+    "tables",
+    "purposes",
+    "applies_to_role",
+    "source_agreement",
+    "alternative",
+}
+DECISION_KEYS = {
+    "id",
+    "question",
+    "answer",
+    "role",
+    "when",
+    "artifacts_used",
+    "shared_artifacts",
+    "sql",
+}
 TRACE_KEYS = {
     "supplier",
     "material_filter",
@@ -31,7 +60,7 @@ TRACE_KEYS = {
     "ndc11_in_commercial_db",
     "single_source_materials_downstream",
     "approved_substitute_check",
-    "expired_bom_edges_ignored",
+    "expired_bom_edges_ignored_count",
 }
 STARTING_KEYS = {"material", "name", "qualified", "alternates", "single_source"}
 FINISHED_KEYS = {
@@ -51,7 +80,6 @@ SUBSTITUTE_KEYS = {
     "substitute_also_constrained",
     "rule",
 }
-EXPIRED_KEYS = {"former_parent", "material", "ended"}
 LEAD_KEYS = {
     "from_material",
     "to_finished_good",
@@ -85,6 +113,23 @@ VIOLATION_KEYS = {"policy", "table", "text", "source_agreement", "alternative"}
 MASK_KEYS = {"policy", "table", "columns", "text"}
 
 PATH_1001 = ["RM-221", "CMP-310", "SEMI-031", "SEMI-044", "FILL-501", "FG-1001"]
+ROLES = [
+    {"role": r}
+    for r in ("COMMERCIAL_ANALYST", "COMP_ANALYST", "MARKET_ACCESS", "SUPPLY_PLANNER")
+]
+
+
+def term(concept: str, **kw: Any) -> dict[str, Any]:
+    """One context_terms row with empty name lists unless given."""
+    return {
+        "concept": concept,
+        "synonyms": kw.get("synonyms", []),
+        "id_prefixes": kw.get("id_prefixes", []),
+        "metrics": kw.get("metrics", []),
+        "tables": kw.get("tables", []),
+        "products": kw.get("products", []),
+        "reports": kw.get("reports", []),
+    }
 
 
 def times(
@@ -158,13 +203,7 @@ def trace_rows() -> dict[str, Any]:
         "supply_substitutes": [
             {"brand": "LACRIVIA", "substitute": "CYCLOSPORINE OS", "condition": "c"}
         ],
-        "supply_expired_edges": [
-            {
-                "former_parent": "FG-2001",
-                "material": "RM-221",
-                "ended": date(2025, 12, 31),
-            }
-        ],
+        "supply_expired_edge_count": [{"expired": 1}],
     }
 
 
@@ -184,14 +223,9 @@ def test_get_context_shape_and_ranking() -> None:
     graph = FakeGraph(
         {
             "context_terms": [
-                {
-                    "concept": "Supplier",
-                    "metrics": [],
-                    "tables": ["SUPPLIER"],
-                    "products": [],
-                },
-                {"concept": "Material", "metrics": [], "tables": [], "products": []},
-                {"concept": "Payer", "metrics": [], "tables": [], "products": []},
+                term("Supplier", tables=["SUPPLIER"]),
+                term("Material"),
+                term("Payer"),
             ],
             "context_concepts": lambda p: [
                 {
@@ -229,7 +263,8 @@ def test_get_context_shape_and_ranking() -> None:
     assert set(result) == CONTEXT_KEYS
     # Supplier matches its name and a table, so it outranks Material.
     assert [c["name"] for c in result["concepts"]] == ["Supplier", "Material"]
-    assert graph.called("context_concepts")[0]["ratified"] == "ratified"
+    # Every metric comes back, ratified or not, so no status filter is passed.
+    assert graph.called("context_concepts")[0] == {"names": ["Supplier", "Material"]}
     assert graph.called("context_tables")[0]["tables"] == [
         "SUPPLY_DEMO.dbo.BOM",
         "SUPPLY_DEMO.dbo.MATERIAL",
@@ -237,31 +272,174 @@ def test_get_context_shape_and_ranking() -> None:
     ]
 
 
-def test_get_context_focus_accepts_string_or_list() -> None:
-    rows = {
-        "context_terms": [
-            {"concept": "Payer", "metrics": [], "tables": [], "products": []}
-        ]
-    }
-    for focus in ("payer", ["payer"]):
-        graph = FakeGraph(rows)
-        out = NeoTools(graph).get_context(
-            {"question": "q", "role": "R", "focus": focus}
-        )
-        assert ok(out)["concepts"] == []
-        assert graph.called("context_concepts")[0]["names"] == ["Payer"]
-    out = NeoTools(FakeGraph(rows)).get_context(
-        {"question": "q", "role": "R", "focus": 3}
+def test_get_context_focus_is_a_list_of_strings() -> None:
+    rows = {"context_terms": [term("Payer")]}
+    graph = FakeGraph(rows)
+    out = NeoTools(graph).get_context(
+        {"question": "q", "role": "R", "focus": ["payer"]}
     )
-    assert out.result is None
-    assert "focus" in str(out.error)
+    assert ok(out)["concepts"] == []
+    assert graph.called("context_concepts")[0]["names"] == ["Payer"]
+    for bad in ("payer", 3, ["payer", 3]):
+        out = NeoTools(FakeGraph(rows)).get_context(
+            {"question": "q", "role": "R", "focus": bad}
+        )
+        assert out.result is None
+        assert out.error == "input 'focus' must be a list of strings"
 
 
 def test_get_context_with_no_match_skips_detail_reads() -> None:
     graph = FakeGraph()
     out = NeoTools(graph).get_context({"question": "hello", "role": "R"})
-    assert ok(out) == {"concepts": [], "data_products": [], "tables": []}
+    assert ok(out) == {key: [] for key in CONTEXT_KEYS}
     assert [n for n, _ in graph.calls] == ["context_terms"]
+
+
+Q1 = (
+    "What is Lacrivia's market share by payer channel over the last 13 weeks, "
+    "and how is it trending?"
+)
+Q12 = (
+    "If S-104's next RM-221 shipment ships two weeks late, when will DC-EAST run "
+    "out of Lacrivia, when will supply recover there, and which customers get "
+    "supply first under our allocation rules?"
+)
+Q14 = (
+    "What did we conclude last time about exposure to supplier S-104, and has its "
+    "next ship date changed since?"
+)
+DOMAIN_TERMS = [
+    term("Account", synonyms=["customer", "health system", "IDN"]),
+    term("Channel", synonyms=["line of business"]),
+    term("DistributionCenter", synonyms=["DC"], id_prefixes=["DC"]),
+    term("InventorySnapshot", synonyms=["inventory", "run out"]),
+    term("Material", synonyms=["raw material"], id_prefixes=["RM", "FG", "CMP"]),
+    term("MedicinalProduct", synonyms=["brand", "Lacrivia"]),
+    term("Payer", synonyms=["PBM"]),
+    term("Plant", id_prefixes=["PL"]),
+    term("Prescriber", synonyms=["HCP"]),
+    term("PurchaseOrder", synonyms=["PO", "ship date"]),
+    term("Shipment"),
+    term("Supplier", id_prefixes=["S"]),
+    term(
+        "TherapeuticMarket",
+        synonyms=["market share", "market"],
+        metrics=["trx_share_by_market"],
+    ),
+]
+
+
+def test_rank_concepts_uses_synonyms_and_id_prefixes() -> None:
+    q1 = rank_concepts(Q1, DOMAIN_TERMS)
+    assert q1[0] == "TherapeuticMarket"
+    assert {"MedicinalProduct", "Payer", "Channel"} <= set(q1)
+    q12 = rank_concepts(Q12, DOMAIN_TERMS)
+    assert {
+        "Account",
+        "DistributionCenter",
+        "InventorySnapshot",
+        "Material",
+        "MedicinalProduct",
+        "Supplier",
+    } <= set(q12)
+    assert "Plant" not in q12
+    assert "Prescriber" not in q12
+    assert rank_concepts("which customers", DOMAIN_TERMS) == ["Account"]
+    assert rank_concepts("hello there", DOMAIN_TERMS) == []
+
+
+def test_get_context_returns_policies_and_unratified_metrics() -> None:
+    paid_rate_rep = {
+        "name": "paid_rate_rep_v1",
+        "description": "d",
+        "expression": "e",
+        "status": "unratified",
+        "ratified_by": "Field Operations",
+        "variant_of": ["paid_rate"],
+        "reported_in": ["Rep Report"],
+    }
+    graph = FakeGraph(
+        {
+            "context_terms": [term("Patient", reports=["Rep Report"])],
+            "context_concepts": [
+                {
+                    "name": "Patient",
+                    "metrics": [paid_rate_rep],
+                    "maps_to": [
+                        {"table": "pharma_demo.raw_3p.pathpt_lvl", "columns": []}
+                    ],
+                }
+            ],
+            "context_tables": [
+                {"table": "pharma_demo.raw_3p.pathpt_lvl", "status": None},
+                {"table": "pharma_demo.sandbox.old_sales", "status": "deprecated"},
+            ],
+            "policy_rules": POLICIES,
+        }
+    )
+    result = ok(
+        NeoTools(graph).get_context(
+            {"question": "Rank reps by patient abandonment", "role": "FIELD_SALES"}
+        )
+    )
+    assert set(result) == CONTEXT_KEYS
+    assert result["concepts"][0]["metrics"] == [paid_rate_rep]
+    policies = {p["policy"]: p for p in result["policies"]}
+    assert set(policies) == {"POL-DUA-01", "POL-PHI-02", "POL-GOV-04"}
+    assert all(set(p) == CONTEXT_POLICY_KEYS for p in policies.values())
+    assert policies["POL-DUA-01"]["tables"] == ["pharma_demo.raw_3p.pathpt_lvl"]
+    assert policies["POL-DUA-01"]["applies_to_role"] is True
+    assert policies["POL-PHI-02"]["applies_to_role"] is False
+    assert policies["POL-GOV-04"]["tables"] == ["pharma_demo.sandbox.old_sales"]
+
+
+DECISION = {
+    "id": "DEC-0001",
+    "question": "Which customers are exposed if supplier S-104 misses its next "
+    "ship date?",
+    "answer": "Three accounts.",
+    "role": "SUPPLY_PLANNER",
+    "when": date(2026, 9, 1),
+    "used": ["Account", "SUPPLY_DEMO.dbo.SUPPLIER", "Supplier"],
+    "sql": [{"platform": "fabric", "sql": "SELECT 1"}],
+}
+OTHER_DECISION = {
+    "id": "DEC-0002",
+    "question": "Which payers reject the most claims?",
+    "answer": "a",
+    "role": "MARKET_ACCESS",
+    "when": "2026-08-01",
+    "used": ["Payer"],
+    "sql": [],
+}
+
+
+def test_get_context_returns_related_prior_decisions() -> None:
+    graph = FakeGraph(
+        {
+            "context_terms": DOMAIN_TERMS,
+            "context_concepts": lambda p: [
+                {"name": n, "metrics": [], "maps_to": []} for n in p["names"]
+            ],
+            "context_decisions": [DECISION, OTHER_DECISION],
+        }
+    )
+    result = ok(
+        NeoTools(graph).get_context({"question": Q14, "role": "SUPPLY_PLANNER"})
+    )
+    (found,) = result["prior_decisions"]
+    assert set(found) == DECISION_KEYS
+    assert found["id"] == "DEC-0001"
+    assert found["when"] == "2026-09-01"
+    assert found["shared_artifacts"] == ["Supplier"]
+    assert found["sql"] == DECISION["sql"]
+    # No shared term and no shared artifact.
+    result = ok(
+        NeoTools(graph).get_context(
+            {"question": "Which plants make the eye drops?", "role": "R"}
+        )
+    )
+    assert result["prior_decisions"] == []
 
 
 TABLE_TEXT_ROWS = [
@@ -282,12 +460,11 @@ def test_get_context_tables_prefer_description_over_comment() -> None:
     """R2 item 25: coalesce(t.description, t.comment), the rule arm D uses."""
     graph = FakeGraph(
         {
-            "context_terms": [
-                {"concept": "Supplier", "metrics": [], "tables": [], "products": []}
-            ],
+            "context_terms": [term("Supplier")],
             "context_concepts": [
                 {
                     "name": "Supplier",
+                    "metrics": [],
                     "maps_to": [
                         {"table": "SUPPLY_DEMO.dbo.BOM", "columns": []},
                         {"table": "SUPPLY_DEMO.dbo.SUPPLIER", "columns": []},
@@ -323,7 +500,6 @@ def test_trace_shape() -> None:
     assert set(result["starting_materials"][0]) == STARTING_KEYS
     assert all(set(f) == FINISHED_KEYS for f in result["finished_goods"])
     assert set(result["approved_substitute_check"][0]) == SUBSTITUTE_KEYS
-    assert set(result["expired_bom_edges_ignored"][0]) == EXPIRED_KEYS
     assert result["material_filter"] is None
     assert result["finished_good_count"] == 2
     assert result["ndc11_in_commercial_db"] == 1
@@ -335,7 +511,7 @@ def test_trace_shape() -> None:
     assert sample["product"] == "Sample pack"
     assert sample["ndc11"] is None
     assert result["starting_materials"][0]["single_source"] is True
-    assert result["expired_bom_edges_ignored"][0]["ended"] == "2025-12-31"
+    assert result["expired_bom_edges_ignored_count"] == 1
     assert (
         result["approved_substitute_check"][0]["substitute_also_constrained"] is False
     )
@@ -350,11 +526,39 @@ def test_trace_passes_as_of_and_fg_type_as_parameters() -> None:
     (trace,) = graph.called("supply_trace")
     assert trace == {"materials": ["RM-221"], "asOf": AS_OF, "finishedGoodType": "FG"}
     assert graph.called("supply_starting_materials")[0]["materialId"] == "RM-221"
-    (expired,) = graph.called("supply_expired_edges")
+    (expired,) = graph.called("supply_expired_edge_count")
     assert expired["asOf"] == AS_OF
     assert expired["materials"] == [
         "CMP-310", "FG-1001", "FG-9001", "FILL-501", "RM-221", "SEMI-031", "SEMI-044",
     ]  # fmt: skip
+
+
+def test_trace_caps_each_list_and_sets_truncated() -> None:
+    rows = trace_rows()
+    one = rows["supply_trace"][0]
+    rows["supply_trace"] = [
+        dict(one, finished_good=f"FG-{i:04d}") for i in range(ROW_LIMIT + 5)
+    ]
+    out = NeoTools(FakeGraph(rows), as_of=AS_OF).trace_supply_exposure(
+        {"supplier_id": "S-104"}
+    )
+    result = ok(out)
+    assert len(result["finished_goods"]) == ROW_LIMIT
+    assert result["finished_good_count"] == ROW_LIMIT + 5
+    assert out.meta.truncated is True
+    out = NeoTools(FakeGraph(trace_rows()), as_of=AS_OF).trace_supply_exposure(
+        {"supplier_id": "S-104"}
+    )
+    assert out.meta.truncated is False
+
+
+def test_trace_material_the_supplier_does_not_supply() -> None:
+    rows = trace_rows() | {"supply_starting_materials": []}
+    out = NeoTools(FakeGraph(rows), as_of=AS_OF).trace_supply_exposure(
+        {"supplier_id": "S-104", "material_id": "RM-999"}
+    )
+    assert out.result is None
+    assert out.error == "S-104 does not supply RM-999"
 
 
 def test_trace_keeps_shallowest_path_per_finished_good() -> None:
@@ -391,8 +595,20 @@ def test_as_of_comes_from_the_layer() -> None:
     assert "no Layer node" in str(out.error)
 
 
+MATERIAL_TYPES = [
+    {"material": "RM-221", "type": "RAW"},
+    {"material": "CMP-310", "type": "COMPONENT"},
+    {"material": "FG-1001", "type": "FG"},
+    {"material": "FG-2001", "type": "FG"},
+]
+
+
+def material_types(params: dict[str, Any]) -> list[dict[str, Any]]:
+    return [r for r in MATERIAL_TYPES if r["material"] in params["materialIds"]]
+
+
 def test_lead_times_worked_example() -> None:
-    graph = FakeGraph({"lead_time_stages": LEAD_ROWS})
+    graph = FakeGraph({"lead_time_stages": LEAD_ROWS, "material_types": material_types})
     result = ok(NeoTools(graph, as_of=AS_OF).get_lead_times(
         {"material_id": "RM-221", "finished_good": "FG-1001"}
     ))  # fmt: skip
@@ -414,10 +630,23 @@ def test_lead_time_stage_without_entry_counts_zero() -> None:
 
 
 def test_lead_times_without_path_is_an_error() -> None:
-    out = NeoTools(FakeGraph(), as_of=AS_OF).get_lead_times(
+    graph = FakeGraph({"material_types": material_types})
+    out = NeoTools(graph, as_of=AS_OF).get_lead_times(
         {"material_id": "RM-221", "finished_good": "FG-2001"}
     )
     assert out.error == "no current BOM path from RM-221 to FG-2001"
+
+
+def test_lead_times_target_must_be_a_known_finished_good() -> None:
+    graph = FakeGraph({"material_types": material_types})
+    tools = NeoTools(graph, as_of=AS_OF)
+    out = tools.get_lead_times({"material_id": "RM-221", "finished_good": "CMP-310"})
+    assert out.error == "CMP-310 is not a finished good (type COMPONENT)"
+    out = tools.get_lead_times({"material_id": "RM-999", "finished_good": "FG-1001"})
+    assert out.error == "unknown material RM-999"
+    out = tools.get_lead_times({"material_id": "RM-221", "finished_good": "FG-9"})
+    assert out.error == "unknown material FG-9"
+    assert graph.called("lead_time_stages") == []
 
 
 REFERENCE_SETS = [
@@ -465,6 +694,26 @@ def test_get_reference_truncates_at_row_limit() -> None:
     )
     out = NeoTools(graph).get_reference({"set_name": "channels"})
     assert out.meta.truncated is False
+
+
+def test_get_reference_keys_match_without_case() -> None:
+    """The key is passed as given; every keyed statement lower-cases both sides."""
+    keyed = [
+        "reference_imported",
+        "reference_market_definition",
+        "reference_reject_codes",
+        "reference_channels",
+        "reference_territories",
+        "reference_ndc_crosswalk",
+    ]
+    for name in keyed:
+        text = cypher.query(cypher.TOOLS_FILE, name)
+        assert "toLower($key)" in text, name
+    graph = FakeGraph({"reference_sets": REFERENCE_SETS})
+    NeoTools(graph).get_reference(
+        {"set_name": "approved_substitutes", "key": "lacrivia"}
+    )
+    assert graph.called("reference_imported")[0]["key"] == "lacrivia"
 
 
 def test_get_reference_unknown_set() -> None:
@@ -608,6 +857,7 @@ def test_check_policy_shape() -> None:
                 {"position": 1, "requested": "nope", "table": None, "status": None},
             ],
             "policy_rules": POLICIES,
+            "policy_roles": ROLES,
         }
     )
     result = ok(NeoTools(graph).check_policy(
@@ -625,8 +875,53 @@ def test_check_policy_shape() -> None:
     assert graph.called("policy_tables")[0] == {"names": ["raw_3p.pathpt_lvl", "nope"]}
 
 
+def test_normalize_table_name() -> None:
+    assert normalize_table_name(" `raw_3p`.`pathpt_lvl` ") == "raw_3p.pathpt_lvl"
+    assert normalize_table_name('"SUPPLY_DEMO"."dbo"."BOM"') == "supply_demo.dbo.bom"
+    assert normalize_table_name("[dbo].[SUPPLIER]") == "dbo.supplier"
+    assert normalize_table_name("raw_3p . pathpt_lvl") == "raw_3p.pathpt_lvl"
+
+
+def test_check_policy_normalizes_names_and_reports_unknown() -> None:
+    def resolve(params: dict[str, Any]) -> list[dict[str, Any]]:
+        known = {"raw_3p.pathpt_lvl": "pharma_demo.raw_3p.pathpt_lvl"}
+        return [
+            {"position": i, "requested": n, "table": known.get(n), "status": None}
+            for i, n in enumerate(params["names"])
+        ]
+
+    graph = FakeGraph(
+        {"policy_tables": resolve, "policy_rules": POLICIES, "policy_roles": ROLES}
+    )
+    result = ok(NeoTools(graph).check_policy(
+        {
+            "tables": [" `RAW_3P`.`pathpt_lvl` ", "[dbo].[NOPE]"],
+            "role": "market_access",
+            "purpose": "plan access strategy",
+        }
+    ))  # fmt: skip
+    assert graph.called("policy_tables")[0] == {
+        "names": ["raw_3p.pathpt_lvl", "dbo.nope"]
+    }
+    assert result["tables_checked"] == ["pharma_demo.raw_3p.pathpt_lvl"]
+    assert result["unknown_tables"] == ["[dbo].[NOPE]"]
+    assert result["role"] == "MARKET_ACCESS"
+    # No violation, but a table the check could not resolve is not an allow.
+    assert result["decision"] == "unknown"
+
+
+def test_check_policy_unknown_role_is_an_error() -> None:
+    graph = FakeGraph({"policy_rules": POLICIES, "policy_roles": ROLES})
+    out = NeoTools(graph).check_policy({"tables": [], "role": "CEO", "purpose": "p"})
+    assert out.result is None
+    assert out.error == (
+        "unknown role CEO; known roles: COMMERCIAL_ANALYST, COMP_ANALYST, "
+        "MARKET_ACCESS, SUPPLY_PLANNER"
+    )
+
+
 def test_check_policy_allow_and_bad_input() -> None:
-    graph = FakeGraph({"policy_rules": POLICIES})
+    graph = FakeGraph({"policy_rules": POLICIES, "policy_roles": ROLES})
     result = ok(NeoTools(graph).check_policy(
         {"tables": [], "role": "SUPPLY_PLANNER", "purpose": "plan supply"}
     ))  # fmt: skip
@@ -644,6 +939,23 @@ def test_graph_errors_become_tool_errors() -> None:
     assert out.result is None
     assert out.error is not None
     assert out.meta.latency_s is not None
+
+
+def test_read_timeout_becomes_a_tool_error() -> None:
+    def timed_out(_: dict[str, Any]) -> list[dict[str, Any]]:
+        raise ClientError(
+            "The transaction has been terminated. Retry your operation in a new "
+            "transaction, and you should see a successful result. The transaction "
+            "has not completed within the timeout specified at its start by the "
+            "client."
+        )
+
+    out = NeoTools(FakeGraph({"context_terms": timed_out})).get_context(
+        {"question": "q", "role": "R"}
+    )
+    assert out.result is None
+    assert out.error is not None and "timeout" in out.error
+    assert "error" in out.to_dict()
 
 
 @pytest.mark.parametrize("tool", ARM_N_TOOLS)

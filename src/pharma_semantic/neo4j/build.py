@@ -7,6 +7,10 @@ to link a prior decision to the tables it used.
 The load applies ``schema.cypher`` first, then every node statement, then every
 relationship statement. Each statement runs as ``UNWIND $rows`` over batches.
 All statements MERGE on keys, so running the load twice changes nothing.
+
+Last, the load prunes: for each label the plan manages, it deletes the nodes the
+plan does not hold, with their relationships. A rebuild therefore drops data that
+left the sources. Nodes with labels the plan does not manage are left alone.
 """
 
 from __future__ import annotations
@@ -67,7 +71,10 @@ def apply_schema(graph: Graph) -> int:
 
 
 def load(graph: Graph, plan: LoadPlan, batch_size: int = BATCH_SIZE) -> int:
-    """Apply the schema and load every batch. Returns the number of statements run."""
+    """Apply the schema, load every batch, then prune nodes the plan does not hold.
+
+    Returns the number of statements run.
+    """
     runs = apply_schema(graph)
     for spec in NODE_SPECS:
         text = cypher.query(cypher.LOAD_FILE, cypher.node_statement_name(spec))
@@ -83,4 +90,17 @@ def load(graph: Graph, plan: LoadPlan, batch_size: int = BATCH_SIZE) -> int:
     for batch in chunks(plan.concept_rel_rows(), batch_size):
         graph.write(text, {"rows": batch})
         runs += 1
-    return runs
+    return runs + prune(graph, plan)
+
+
+def prune(graph: Graph, plan: LoadPlan) -> int:
+    """Delete each managed label's nodes that the plan does not hold.
+
+    ``DETACH DELETE`` removes their relationships too. Returns the number of
+    statements run, one per managed label.
+    """
+    for spec in NODE_SPECS:
+        keys = [row["key"] for row in plan.node_rows(spec.label)]
+        text = cypher.query(cypher.LOAD_FILE, cypher.prune_statement_name(spec))
+        graph.write(text, {"keys": keys})
+    return len(NODE_SPECS)

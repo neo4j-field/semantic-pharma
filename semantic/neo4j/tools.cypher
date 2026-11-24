@@ -9,16 +9,25 @@ MATCH (l:Layer {name: $layer})
 RETURN l.asOf AS asOf
 
 // name: context_terms
-// One row per concept with the words get_context matches a question against.
+// One row per concept with the words get_context matches a question against:
+// its synonyms, its id prefixes and the names of its metrics, tables, data
+// products and the reports that show its metrics.
 CYPHER 25
 MATCH (c:Concept)
 RETURN c.name AS concept,
+       coalesce(c.synonyms, []) AS synonyms,
+       coalesce(c.idPrefixes, []) AS id_prefixes,
        COLLECT { MATCH (m:Metric)-[:MEASURES]->(c) RETURN m.name } AS metrics,
        COLLECT { MATCH (c)-[:MAPPED_TO]->(t:Table) RETURN t.name } AS tables,
-       COLLECT { MATCH (p:DataProduct)-[:REALIZES]->(c) RETURN p.name } AS products
+       COLLECT { MATCH (p:DataProduct)-[:REALIZES]->(c) RETURN p.name } AS products,
+       COLLECT {
+         MATCH (r:Report)-[:HAS_METRIC]->(:Metric)-[:MEASURES]->(c)
+         RETURN DISTINCT r.name
+       } AS reports
 ORDER BY concept
 
 // name: context_concepts
+// Every metric of the concept, ratified or not, with its status.
 CYPHER 25
 UNWIND $names AS conceptName
 MATCH (c:Concept {name: conceptName})
@@ -33,9 +42,21 @@ RETURN c.id AS id,
        } AS business_rules,
        COLLECT {
          MATCH (m:Metric)-[:MEASURES]->(c)
-         WHERE m.status = $ratified
          WITH m ORDER BY m.name
-         RETURN m {.name, .description, .expression, ratified_by: m.ratifiedBy}
+         RETURN m {
+           .name, .description, .expression, .status,
+           ratified_by: m.ratifiedBy,
+           variant_of: COLLECT {
+             MATCH (m)-[:VARIANT_OF]->(v:Metric)
+             WITH v ORDER BY v.name
+             RETURN v.name
+           },
+           reported_in: COLLECT {
+             MATCH (r:Report)-[:HAS_METRIC]->(m)
+             WITH r ORDER BY r.name
+             RETURN r.name
+           }
+         }
        } AS metrics,
        COLLECT {
          MATCH (c)-[:MAPPED_TO]->(t:Table)
@@ -96,6 +117,27 @@ RETURN t.fqName AS table,
        t.description AS description,
        t.comment AS comment
 ORDER BY table
+
+// name: context_decisions
+// Every prior decision with the artifacts it used. tools.py picks the relevant ones.
+CYPHER 25
+MATCH (d:DecisionTrace)
+RETURN d.id AS id,
+       d.question AS question,
+       d.answer AS answer,
+       d.role AS role,
+       d.`when` AS `when`,
+       COLLECT {
+         MATCH (d)-[:USED]->(a)
+         WITH coalesce(a.fqName, a.name) AS artifact ORDER BY artifact
+         RETURN artifact
+       } AS used,
+       COLLECT {
+         MATCH (d)-[:HAS_STEP]->(s:SqlStep)
+         WITH s ORDER BY s.ordinal
+         RETURN s {.platform, .sql}
+       } AS sql
+ORDER BY id
 
 // name: table_descriptions
 // Every table's curated description and warehouse comment. tools.py picks the
@@ -177,14 +219,19 @@ MATCH (b:MedicinalProduct {name: brandName})-[s:APPROVED_SUBSTITUTE]->(sub:Medic
 RETURN b.name AS brand, sub.name AS substitute, s.condition AS condition
 ORDER BY brand, substitute
 
-// name: supply_expired_edges
-// BOM edges out of the traced materials whose validity ended before $asOf.
+// name: supply_expired_edge_count
+// How many BOM edges out of the traced materials ended before $asOf.
 CYPHER 25
 UNWIND $materials AS materialId
-MATCH (m:Material {id: materialId})-[r:WAS_COMPONENT_OF|COMPONENT_OF]->(parent:Material)
+MATCH (m:Material {id: materialId})-[r:WAS_COMPONENT_OF|COMPONENT_OF]->(:Material)
 WHERE r.effTo IS NOT NULL AND r.effTo < $asOf
-RETURN parent.id AS former_parent, m.id AS material, r.effTo AS ended
-ORDER BY material, former_parent, ended
+RETURN count(r) AS expired
+
+// name: material_types
+CYPHER 25
+UNWIND $materialIds AS materialId
+MATCH (m:Material {id: materialId})
+RETURN m.id AS material, m.type AS type
 
 // name: lead_time_stages
 // One row per material on the first shortest current-BOM path, with its
@@ -216,9 +263,10 @@ RETURN s.name AS name, s.kind AS kind
 ORDER BY name
 
 // name: reference_imported
+// Keys match without regard to case, here and in the warehouse sets below.
 CYPHER 25
 MATCH (:ReferenceSet {name: $setName})-[:HAS_ROW]->(r:ReferenceRow)
-WHERE $key IS NULL OR $key IN r.keyValues
+WHERE $key IS NULL OR toLower($key) IN [v IN r.keyValues | toLower(v)]
 RETURN r.data AS data, r.ordinal AS ordinal
 ORDER BY ordinal
 LIMIT $limit
@@ -226,7 +274,7 @@ LIMIT $limit
 // name: reference_market_definition
 CYPHER 25
 MATCH (pp:PackagedProduct)-[:IN_MARKET]->(t:TherapeuticMarket)
-WHERE $key IS NULL OR pp.brand = $key
+WHERE $key IS NULL OR toLower(pp.brand) = toLower($key)
 RETURN DISTINCT t.name AS market,
        pp.brand AS brand,
        pp.pack AS pack,
@@ -238,7 +286,7 @@ LIMIT $limit
 // name: reference_reject_codes
 CYPHER 25
 MATCH (c:RejectCode)-[:IN_GROUP]->(g:RejectGroup)
-WHERE $key IS NULL OR c.code = $key
+WHERE $key IS NULL OR toLower(c.code) = toLower($key)
 RETURN c.code AS code, c.description AS description, g.name AS reject_group
 ORDER BY code
 LIMIT $limit
@@ -246,7 +294,7 @@ LIMIT $limit
 // name: reference_channels
 CYPHER 25
 MATCH (c:Channel)
-WHERE $key IS NULL OR c.code = $key
+WHERE $key IS NULL OR toLower(c.code) = toLower($key)
 RETURN c.code AS code, c.name AS name
 ORDER BY code
 LIMIT $limit
@@ -254,7 +302,7 @@ LIMIT $limit
 // name: reference_territories
 CYPHER 25
 MATCH (t:Territory)-[:IN_DISTRICT]->(d:District)
-WHERE $key IS NULL OR t.id = $key
+WHERE $key IS NULL OR toLower(t.id) = toLower($key)
 RETURN t.id AS territory, t.name AS name, d.id AS district
 ORDER BY territory
 LIMIT $limit
@@ -262,7 +310,7 @@ LIMIT $limit
 // name: reference_ndc_crosswalk
 CYPHER 25
 MATCH (m:Material)-[x:IS_PACKAGED_AS]->(pp:PackagedProduct)
-WHERE $key IS NULL OR pp.brand = $key
+WHERE $key IS NULL OR toLower(pp.brand) = toLower($key)
 RETURN m.id AS material_id,
        m.name AS material,
        x.ndc AS fabric_ndc,
@@ -274,6 +322,7 @@ LIMIT $limit
 
 // name: policy_tables
 // Resolve each requested name against the lower-case aliases of every table.
+// tools.py has already stripped quoting and whitespace and lower-cased the names.
 CYPHER 25
 UNWIND range(0, size($names) - 1) AS position
 WITH position, $names[position] AS requested
@@ -281,6 +330,12 @@ OPTIONAL MATCH (t:Table)
   WHERE toLower(requested) IN t.aliases
 RETURN position, requested, t.fqName AS table, t.status AS status
 ORDER BY position
+
+// name: policy_roles
+CYPHER 25
+MATCH (r:Role)
+RETURN r.name AS role
+ORDER BY role
 
 // name: policy_rules
 CYPHER 25

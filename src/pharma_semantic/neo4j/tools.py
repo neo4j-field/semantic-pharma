@@ -4,9 +4,9 @@ Each tool takes the JSON input object as a dict and returns a ``ToolResult``.
 The tools read only the graph, so ``meta.platform`` is ``None`` and ``meta.sql``
 stays empty. Bad input and graph errors come back as ``ToolResult.error``.
 
-The Cypher lives in ``semantic/neo4j/tools.cypher``. Python only ranks concepts,
-picks one example path per finished good, sums lead-time stages and applies the
-policy effects to the rows the graph returns.
+The Cypher lives in ``semantic/neo4j/tools.cypher``. Python only ranks concepts
+and prior decisions, picks one example path per finished good, sums lead-time
+stages and applies the policy effects to the rows the graph returns.
 """
 
 from __future__ import annotations
@@ -36,13 +36,16 @@ from pharma_semantic.shared.tool_contract import (
     ROW_LIMIT,
     ToolMeta,
     ToolResult,
+    trim_rows,
 )
 
 Tool = Callable[[Mapping[str, Any]], ToolResult]
 
 FINISHED_GOOD = "FG"
-RATIFIED = "ratified"
-CONTEXT_LIMIT = 6
+CONTEXT_LIMIT = 8
+DECISION_LIMIT = 3
+NAME_SCORE = 3.0
+MIN_OVERLAP = 0.5
 SUBSTITUTE_RULE = "BR-SUB-01"
 LEAD_TIME_RULE = "BR-LEAD-01"
 MES = "MES standard times"
@@ -62,6 +65,27 @@ NEEDS_REP_CONTEXT = frozenset({"rep_ranking", "rep_performance"})
 """Ranking and performance purposes restrict only when they are about reps or
 territories, so "rank payers by volume" is not a rep ranking."""
 
+# fmt: off
+STOPWORDS = frozenset({
+    "a", "about", "after", "all", "an", "and", "any", "are", "as", "at", "be",
+    "been", "before", "but", "by", "can", "could", "did", "do", "doe", "does",
+    "for", "from", "get", "got", "had", "ha", "has", "have", "how", "i", "if", "in",
+    "into", "is", "it", "its", "last", "me", "my", "next", "not", "now", "of", "on",
+    "or", "our", "over", "same", "so", "than", "that", "the", "their", "them",
+    "then", "there", "these", "they", "thi", "this", "time", "to", "under", "up",
+    "us", "use", "using", "wa", "was", "way", "we", "were", "what", "when", "where",
+    "which", "who", "whom", "why", "will", "with", "would", "you"
+})
+# fmt: on
+"""Words too common to tie a question to a concept or a prior decision. The
+list holds both spellings of words ``_words`` strips an ``s`` from."""
+
+ID_PATTERN = re.compile(r"\b([A-Za-z]+)-[A-Za-z0-9]+\b")
+"""An id such as ``RM-221`` or ``DC-EAST``: a prefix, a hyphen and the rest."""
+
+TABLE_QUOTING = re.compile(r"[`\"\[\]]")
+"""Backticks, double quotes and brackets around a table name or its parts."""
+
 
 class ToolInputError(ValueError):
     """The tool input is missing a field or has the wrong type."""
@@ -69,9 +93,9 @@ class ToolInputError(ValueError):
 
 @dataclass(frozen=True)
 class Truncatable:
-    """Result rows cut at ``ROW_LIMIT``, with the flag for ``meta.truncated``."""
+    """A result with lists cut at ``ROW_LIMIT``, and the flag for ``meta.truncated``."""
 
-    rows: list[dict[str, Any]]
+    result: Any
     truncated: bool
 
 
@@ -87,16 +111,13 @@ def _text(args: Mapping[str, Any], name: str, required: bool = True) -> str | No
 
 
 def _focus(args: Mapping[str, Any]) -> list[str]:
-    """``focus`` as C3 documents it, a string, or as the harness schema sends it,
-    a list of strings."""
+    """``focus``, an optional list of strings as the harness schema declares it."""
     value = args.get("focus")
-    if value is None or value == "":
+    if value is None:
         return []
-    if isinstance(value, str):
-        return [value]
     if isinstance(value, list) and all(isinstance(v, str) for v in value):
         return value
-    raise ToolInputError("input 'focus' must be a string or a list of strings")
+    raise ToolInputError("input 'focus' must be a list of strings")
 
 
 def _words(text: str) -> list[str]:
@@ -118,6 +139,38 @@ def _phrase(name: str) -> list[str]:
 def _contains(words: list[str], phrase: list[str]) -> bool:
     n = len(phrase)
     return n > 0 and any(words[i : i + n] == phrase for i in range(len(words) - n + 1))
+
+
+def _content(words: list[str]) -> set[str]:
+    """The words that carry meaning: no stopwords, digits or single letters."""
+    return {w for w in words if len(w) > 1 and not w.isdigit() and w not in STOPWORDS}
+
+
+def phrase_score(words: list[str], phrase: list[str]) -> float:
+    """How well a question's words match a name or synonym, from 0 to 1.
+
+    The whole phrase in order scores 1. Otherwise the score is the share of the
+    phrase's content words the question holds, when that share is at least
+    ``MIN_OVERLAP``, and 0 below it.
+    """
+    if _contains(words, phrase):
+        return 1.0
+    wanted = _content(phrase)
+    if not wanted:
+        return 0.0
+    overlap = len(wanted & set(words)) / len(wanted)
+    return overlap if overlap >= MIN_OVERLAP else 0.0
+
+
+def id_prefixes(text: str) -> set[str]:
+    """The upper-case prefixes of the ids in the text: ``RM`` for ``RM-221``."""
+    return {m.group(1).upper() for m in ID_PATTERN.finditer(text)}
+
+
+def normalize_table_name(name: str) -> str:
+    """A requested table name without quoting or whitespace, in lower case."""
+    unquoted = TABLE_QUOTING.sub("", name)
+    return ".".join(part.strip() for part in unquoted.split(".")).lower()
 
 
 @cache
@@ -192,7 +245,7 @@ class NeoTools:
         meta.latency_s = round(time.perf_counter() - started, 4)
         if isinstance(result, Truncatable):
             meta.truncated = result.truncated
-            result = result.rows
+            result = result.result
         if isinstance(result, list):
             meta.rows_returned = len(result)
         return ToolResult(result=result, meta=meta)
@@ -204,35 +257,47 @@ class NeoTools:
 
     def _get_context(self, args: Mapping[str, Any]) -> dict[str, Any]:
         question = _text(args, "question")
-        _text(args, "role")
-        words = _words(f"{question} {' '.join(_focus(args))}")
-        scored = []
-        for row in self._read("context_terms"):
-            score = 3 if _contains(words, _phrase(row["concept"])) else 0
-            for name in (*row["metrics"], *row["tables"], *row["products"]):
-                if _contains(words, _phrase(name)):
-                    score += 1
-            if score:
-                scored.append((-score, row["concept"]))
-        names = [name for _, name in sorted(scored)[:CONTEXT_LIMIT]]
+        role = _text(args, "role")
+        assert question is not None and role is not None
+        text = f"{question} {' '.join(_focus(args))}"
+        terms = self._read("context_terms")
+        names = rank_concepts(text, terms)
         if not names:
-            return {"concepts": [], "data_products": [], "tables": []}
+            return {
+                "concepts": [],
+                "data_products": [],
+                "tables": [],
+                "policies": [],
+                "prior_decisions": [],
+            }
         rank = {name: i for i, name in enumerate(names)}
         concepts = sorted(
-            self._read("context_concepts", names=names, ratified=RATIFIED),
+            self._read("context_concepts", names=names),
             key=lambda c: rank[c["name"]],
         )
         products = self._read("context_products", names=names)
-        tables = sorted(
+        table_names = sorted(
             {m["table"] for c in concepts for m in c["maps_to"]}
             | {t for p in products for t in p["tables"]}
+        )
+        tables = [
+            described(row) for row in self._read("context_tables", tables=table_names)
+        ]
+        prefixes = {p for row in terms for p in row["id_prefixes"]}
+        artifacts = (
+            set(names)
+            | {t["table"] for t in tables}
+            | {p["name"] for p in products}
+            | {m["name"] for c in concepts for m in c["metrics"]}
         )
         return {
             "concepts": concepts,
             "data_products": products,
-            "tables": [
-                described(row) for row in self._read("context_tables", tables=tables)
-            ],
+            "tables": tables,
+            "policies": context_policies(self._read("policy_rules"), tables, role),
+            "prior_decisions": rank_decisions(
+                text, prefixes, artifacts, self._read("context_decisions")
+            ),
         }
 
     def table_descriptions(self) -> dict[str, str | None]:
@@ -250,7 +315,7 @@ class NeoTools:
     def trace_supply_exposure(self, args: Mapping[str, Any]) -> ToolResult:
         return self._run(self._trace, args)
 
-    def _trace(self, args: Mapping[str, Any]) -> dict[str, Any]:
+    def _trace(self, args: Mapping[str, Any]) -> Truncatable:
         supplier = _text(args, "supplier_id")
         material = _text(args, "material_id", required=False)
         if not self._read("supply_supplier_exists", supplierId=supplier):
@@ -268,6 +333,8 @@ class NeoTools:
                 "supply_starting_materials", supplierId=supplier, materialId=material
             )
         ]
+        if material is not None and not starting:
+            raise ToolInputError(f"{supplier} does not supply {material}")
         start_ids = [s["material"] for s in starting]
         paths = self._read(
             "supply_trace",
@@ -292,25 +359,34 @@ class NeoTools:
             for s in self._read("supply_substitutes", brands=brands)
         ]
         traced = sorted(set(start_ids) | set(on_paths))
-        expired = [
-            {
-                "former_parent": e["former_parent"],
-                "material": e["material"],
-                "ended": _iso(e["ended"]),
-            }
-            for e in self._read("supply_expired_edges", materials=traced, asOf=as_of)
-        ]
-        return {
-            "supplier": supplier,
-            "material_filter": material,
+        expired = self._read("supply_expired_edge_count", materials=traced, asOf=as_of)
+        lists = {
             "starting_materials": starting,
             "finished_goods": finished,
-            "finished_good_count": len(finished),
-            "ndc11_in_commercial_db": sum(1 for f in finished if f["in_commercial_db"]),
             "single_source_materials_downstream": single,
             "approved_substitute_check": substitutes,
-            "expired_bom_edges_ignored": expired,
         }
+        trimmed = {name: trim_rows(rows) for name, rows in lists.items()}
+        return Truncatable(
+            {
+                "supplier": supplier,
+                "material_filter": material,
+                "starting_materials": trimmed["starting_materials"][0],
+                "finished_goods": trimmed["finished_goods"][0],
+                "finished_good_count": len(finished),
+                "ndc11_in_commercial_db": sum(
+                    1 for f in finished if f["in_commercial_db"]
+                ),
+                "single_source_materials_downstream": trimmed[
+                    "single_source_materials_downstream"
+                ][0],
+                "approved_substitute_check": trimmed["approved_substitute_check"][0],
+                "expired_bom_edges_ignored_count": (
+                    expired[0]["expired"] if expired else 0
+                ),
+            },
+            any(cut for _, cut in trimmed.values()),
+        )
 
     # ------------------------------------------------------------ get_lead_times
 
@@ -320,6 +396,17 @@ class NeoTools:
     def _lead_times(self, args: Mapping[str, Any]) -> dict[str, Any]:
         material = _text(args, "material_id")
         finished = _text(args, "finished_good")
+        types = {
+            r["material"]: r["type"]
+            for r in self._read("material_types", materialIds=[material, finished])
+        }
+        for wanted in (material, finished):
+            if wanted not in types:
+                raise ToolInputError(f"unknown material {wanted}")
+        if types[finished] != FINISHED_GOOD:
+            raise ToolInputError(
+                f"{finished} is not a finished good (type {types[finished]})"
+            )
         rows = self._read(
             "lead_time_stages",
             materialId=material,
@@ -366,7 +453,7 @@ class NeoTools:
             if query is None:
                 raise ToolInputError(f"reference set {set_name} has no query")
             rows = self._read(query, key=key, limit=ROW_LIMIT + 1)
-        return Truncatable(rows[:ROW_LIMIT], len(rows) > ROW_LIMIT)
+        return Truncatable(*trim_rows(rows))
 
     # ------------------------------------------------------------ check_policy
 
@@ -377,18 +464,26 @@ class NeoTools:
         tables = args.get("tables")
         if not isinstance(tables, list) or not all(isinstance(t, str) for t in tables):
             raise ToolInputError("input 'tables' must be a list of strings")
-        role = _text(args, "role")
+        requested_role = _text(args, "role")
         purpose = _text(args, "purpose")
-        assert role is not None and purpose is not None
-        resolved = self._read("policy_tables", names=tables) if tables else []
+        assert requested_role is not None and purpose is not None
+        role = self._role(requested_role)
+        names = [normalize_table_name(t) for t in tables]
+        resolved = self._read("policy_tables", names=names) if names else []
         checked = {r["table"]: r["status"] for r in resolved if r["table"]}
-        unknown = [r["requested"] for r in resolved if not r["table"]]
+        unknown = [tables[r["position"]] for r in resolved if not r["table"]]
         categories = purpose_categories(purpose)
         violations, masking = evaluate_policies(
             self._read("policy_rules"), checked, role, categories
         )
+        if violations:
+            decision = "deny"
+        elif unknown:
+            decision = "unknown"
+        else:
+            decision = "allow"
         return {
-            "decision": "deny" if violations else "allow",
+            "decision": decision,
             "role": role,
             "purpose": purpose,
             "purpose_categories": categories,
@@ -398,8 +493,130 @@ class NeoTools:
             "unknown_tables": unknown,
         }
 
+    def _role(self, requested: str) -> str:
+        """The Role node's name for the requested role, matched without case."""
+        roles = [r["role"] for r in self._read("policy_roles")]
+        for role in roles:
+            if role.lower() == requested.strip().lower():
+                return str(role)
+        raise ToolInputError(
+            f"unknown role {requested}; known roles: {', '.join(roles)}"
+        )
+
 
 # ---------------------------------------------------------------- pure helpers
+
+
+def rank_concepts(text: str, terms: list[Row]) -> list[str]:
+    """The concepts a question is about, best first, at most ``CONTEXT_LIMIT``.
+
+    A concept scores ``NAME_SCORE`` times its best name or synonym match, and
+    ``NAME_SCORE`` again when the question holds an id with one of its prefixes,
+    such as ``RM-221``. Each metric, table, data product or report name that
+    matches adds its match score. Ties go to the concept name.
+    """
+    words = _words(text)
+    prefixes = id_prefixes(text)
+    scored = []
+    for row in terms:
+        best = max(
+            [phrase_score(words, _phrase(row["concept"]))]
+            + [phrase_score(words, _words(s)) for s in row["synonyms"]]
+        )
+        score = NAME_SCORE * best
+        if prefixes & {p.upper() for p in row["id_prefixes"]}:
+            score += NAME_SCORE
+        for name in (
+            *row["metrics"],
+            *row["tables"],
+            *row["products"],
+            *row["reports"],
+        ):
+            score += phrase_score(words, _phrase(name))
+        if score:
+            scored.append((-score, row["concept"]))
+    return [name for _, name in sorted(scored)[:CONTEXT_LIMIT]]
+
+
+def context_policies(
+    policies: list[Row], tables: list[dict[str, Any]], role: str
+) -> list[dict[str, Any]]:
+    """The policies that restrict the context tables, through a table, a column
+    or a table status, with the context tables each one restricts."""
+    status = {t["table"]: t.get("status") for t in tables}
+    out = []
+    for p in policies:
+        restricted = (set(p["tables"]) | {c["table"] for c in p["columns"]}) & set(
+            status
+        )
+        restricted |= {
+            t for t, s in status.items() if s and s in (p["table_status"] or [])
+        }
+        if not restricted:
+            continue
+        out.append(
+            {
+                "policy": p["policy"],
+                "effect": p["effect"],
+                "text": p["text"],
+                "tables": sorted(restricted),
+                "purposes": p["purposes"] or [],
+                "applies_to_role": role.lower() in {r.lower() for r in p["applies_to"]},
+                "source_agreement": p["source_agreement"],
+                "alternative": p["alternative"],
+            }
+        )
+    return out
+
+
+def _decision_terms(text: str, prefixes: set[str]) -> set[str]:
+    """Content words, plus whole ids such as ``s-104`` whose prefix is known."""
+    ids = {
+        m.group(0).lower()
+        for m in ID_PATTERN.finditer(text)
+        if m.group(1).upper() in prefixes
+    }
+    return _content(_words(text)) | ids
+
+
+def rank_decisions(
+    text: str, prefixes: set[str], artifacts: set[str], decisions: list[Row]
+) -> list[dict[str, Any]]:
+    """The prior decisions related to a question, best first, at most
+    ``DECISION_LIMIT``.
+
+    A decision is related when its question shares two terms with this one, or
+    one term and an artifact it used with the context. Shared artifacts and
+    shared terms each count one toward the rank.
+    """
+    asked = _decision_terms(text, prefixes)
+    known = {p.upper() for p in prefixes}
+    ranked = []
+    for d in decisions:
+        shared_terms = asked & _decision_terms(d["question"], known)
+        shared_artifacts = sorted(artifacts & set(d["used"]))
+        if len(shared_terms) < 2 and not (shared_terms and shared_artifacts):
+            continue
+        score = len(shared_terms) + len(shared_artifacts)
+        ranked.append(
+            (
+                -score,
+                d["id"],
+                {
+                    "id": d["id"],
+                    "question": d["question"],
+                    "answer": d["answer"],
+                    "role": d["role"],
+                    "when": _iso(d["when"]),
+                    "artifacts_used": d["used"],
+                    "shared_artifacts": shared_artifacts,
+                    "sql": d["sql"],
+                },
+            )
+        )
+    return [entry for _, _, entry in sorted(ranked, key=lambda r: r[:2])][
+        :DECISION_LIMIT
+    ]
 
 
 def described(row: Row) -> dict[str, Any]:

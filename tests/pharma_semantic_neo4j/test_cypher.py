@@ -9,7 +9,7 @@ import pytest
 
 from pharma_semantic.neo4j import cypher
 from pharma_semantic.neo4j.build import load
-from pharma_semantic.neo4j.model import LoadPlan
+from pharma_semantic.neo4j.model import NODE_SPECS, LoadPlan
 
 from .conftest import FakeGraph
 
@@ -39,8 +39,11 @@ def test_load_statements_merge_on_keys() -> None:
     for (file, name), text in STATEMENTS.items():
         if file != cypher.LOAD_FILE:
             continue
-        assert "UNWIND $rows AS row" in text, name
         assert "CREATE" not in text, name
+        if name.startswith("prune_"):
+            assert "$keys" in text and "DETACH DELETE n" in text, name
+        else:
+            assert "UNWIND $rows AS row" in text, name
 
 
 def test_load_uses_only_committed_statements(plan: LoadPlan) -> None:
@@ -56,6 +59,19 @@ def test_load_uses_only_committed_statements(plan: LoadPlan) -> None:
     first_rel = next(i for i, (n, _) in enumerate(graph.calls) if n.startswith("rel_"))
     assert all(not n.startswith("rel_") for n, _ in graph.calls[:first_rel])
     assert graph.calls[0][0].startswith("constraint_")
+
+
+def test_load_prunes_each_label_last_with_the_plan_keys(plan: LoadPlan) -> None:
+    graph = FakeGraph()
+    load(graph, plan, batch_size=10)
+    prunes = [(n, p) for n, p in graph.calls if n.startswith("prune_")]
+    assert [n for n, _ in prunes] == [
+        cypher.prune_statement_name(s) for s in NODE_SPECS
+    ]
+    assert graph.calls[-len(prunes) :] == prunes
+    keys = dict(prunes)["prune_Supplier"]["keys"]
+    assert keys == [row["key"] for row in plan.node_rows("Supplier")]
+    assert "S-104" in keys
 
 
 def test_parse_named_rejects_duplicates_and_empty() -> None:

@@ -12,13 +12,13 @@ curated description come from the shared knowledge.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Sequence
 from typing import Protocol
 
 from pharma_semantic.neo4j.model import LoadPlan
 from pharma_semantic.shared.knowledge import KnowledgeBase
 from pharma_semantic.shared.manifest import Manifest, TableEntry
-from pharma_semantic.shared.tool_contract import Platform
 
 RATIFIED = "ratified"
 
@@ -35,13 +35,17 @@ class ManifestCatalogReader:
         return self._manifest.tables
 
 
-def table_aliases(entry: TableEntry) -> list[str]:
-    """Lower-case names that ``check_policy`` resolves to this table."""
+def table_aliases(entry: TableEntry, unique_bare_name: bool) -> list[str]:
+    """Lower-case names that ``check_policy`` resolves to this table.
+
+    The bare table name is an alias only when no other table in the catalog, on
+    either platform, has the same name, so a bare name never resolves to two tables.
+    """
     schema = entry.namespace.split(".", 1)[1]
     names = {entry.fq_name.lower(), f"{schema}.{entry.name}".lower()}
     if entry.federated_name:
-        names.add(entry.federated_name)
-    if entry.platform is Platform.FABRIC:
+        names.add(entry.federated_name.lower())
+    if unique_bare_name:
         names.add(entry.name.lower())
     return sorted(names)
 
@@ -55,6 +59,7 @@ def _comment(entry: TableEntry, kb: KnowledgeBase) -> str | None:
 
 def compile_catalog(plan: LoadPlan, reader: CatalogReader, kb: KnowledgeBase) -> None:
     descriptions = {d.table: d for d in kb.table_descriptions}
+    bare_names = Counter(entry.name.lower() for entry in reader.tables())
     for entry in reader.tables():
         database, schema = entry.namespace.split(".", 1)
         platform = entry.platform.value
@@ -85,7 +90,7 @@ def compile_catalog(plan: LoadPlan, reader: CatalogReader, kb: KnowledgeBase) ->
                 "description": described.description if described else None,
                 "status": status.status if status else RATIFIED,
                 "statusReason": status.reason if status else None,
-                "aliases": table_aliases(entry),
+                "aliases": table_aliases(entry, bare_names[entry.name.lower()] == 1),
             },
         )
         plan.rel("HAS_TABLE", "Schema", entry.namespace, "Table", entry.fq_name)

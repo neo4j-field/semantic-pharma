@@ -2,8 +2,9 @@
 
 The test starts ``neo4j:2026.06.0-enterprise`` (or ``PHARMA_NEO4J_TEST_IMAGE``) on
 a free local port, runs the real load, the count checks, the snapshot and every
-tool, then loads again to show the load is idempotent. It skips when Docker is
-not available. Nothing here touches Aura or any cloud resource.
+tool, then loads again to show the load is idempotent and that a rebuild prunes
+stale nodes. It skips when Docker is not available. Nothing here touches Aura or
+any cloud resource.
 """
 
 from __future__ import annotations
@@ -18,8 +19,8 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
-from neo4j import GraphDatabase
-from neo4j.exceptions import ServiceUnavailable
+from neo4j import Driver, GraphDatabase
+from neo4j.exceptions import Neo4jError, ServiceUnavailable
 
 from pharma_semantic.neo4j.build import BuildInputs, build_plan, load
 from pharma_semantic.neo4j.checks import mismatches, plan_checks, source_checks
@@ -52,7 +53,7 @@ def _free_port() -> int:
 
 
 @pytest.fixture(scope="module")
-def neo4j_graph() -> Iterator[Neo4jGraph]:
+def neo4j_driver() -> Iterator[Driver]:
     if not _docker_ready():
         pytest.skip("Docker is not available")
     port = _free_port()
@@ -83,9 +84,14 @@ def neo4j_graph() -> Iterator[Neo4jGraph]:
                     raise
                 time.sleep(1)
         with driver:
-            yield Neo4jGraph(driver, "neo4j")
+            yield driver
     finally:
         subprocess.run(["docker", "rm", "-f", name], capture_output=True, check=False)
+
+
+@pytest.fixture(scope="module")
+def neo4j_graph(neo4j_driver: Driver) -> Neo4jGraph:
+    return Neo4jGraph(neo4j_driver, "neo4j")
 
 
 @pytest.fixture(scope="module")
@@ -135,9 +141,8 @@ def test_trace_ignores_expired_and_future_bom_edges(
         "RM-221", "CMP-310", "SEMI-031", "SEMI-044", "FILL-501", "FG-1001",
     ]  # fmt: skip
     assert result["ndc11_in_commercial_db"] == 3
-    assert result["expired_bom_edges_ignored"] == [
-        {"former_parent": "FG-2001", "material": "RM-221", "ended": "2025-12-31"}
-    ]
+    assert result["expired_bom_edges_ignored_count"] == 1
+    assert out.meta.truncated is False
     starting = {s["material"]: s for s in result["starting_materials"]}
     assert starting["RM-221"]["single_source"] is True
     assert starting["RM-300"]["single_source"] is False
@@ -169,6 +174,10 @@ def test_trace_with_material_filter(
         out.result["approved_substitute_check"][0]["substitute_also_constrained"]
         is False
     )
+    missing = NeoTools(neo4j_graph).trace_supply_exposure(
+        {"supplier_id": "S-104", "material_id": "RM-999"}
+    )
+    assert missing.error == "S-104 does not supply RM-999"
 
 
 def test_lead_times_worked_example(
@@ -185,6 +194,10 @@ def test_lead_times_worked_example(
     assert [s["stage_days"] for s in stages] == [6, 10, 4, 8, 3, 19]
     assert out.result["total_days_from_arrival_to_dc"] == 50
     assert stages[4]["source"] == "MES standard times: FILL default"
+    not_fg = NeoTools(neo4j_graph).get_lead_times(
+        {"material_id": "RM-221", "finished_good": "CMP-310"}
+    )
+    assert not_fg.error == "CMP-310 is not a finished good (type COMPONENT)"
 
 
 def test_reference_sets(neo4j_graph: Neo4jGraph, loaded: dict[str, Any]) -> None:
@@ -208,6 +221,12 @@ def test_reference_sets(neo4j_graph: Neo4jGraph, loaded: dict[str, Any]) -> None
     crosswalk = tools.get_reference({"set_name": "ndc_crosswalk", "key": "OCULON"})
     assert crosswalk.result[0]["fabric_ndc"] == "70001-0201-05"
     assert tools.get_reference({"set_name": "nope"}).error is not None
+    lower = tools.get_reference({"set_name": "approved_substitutes", "key": "lacrivia"})
+    assert lower.result == subs.result
+    assert (
+        tools.get_reference({"set_name": "market_definition", "key": "lacrivia"}).result
+        == market.result
+    )
 
 
 def test_policy_and_context(neo4j_graph: Neo4jGraph, loaded: dict[str, Any]) -> None:
@@ -222,6 +241,18 @@ def test_policy_and_context(neo4j_graph: Neo4jGraph, loaded: dict[str, Any]) -> 
     assert denied.result["decision"] == "deny"
     assert {v["policy"] for v in denied.result["violations"]} == {"POL-DUA-01"}
     assert denied.result["masking"][0]["policy"] == "POL-PHI-02"
+    bare = tools.check_policy(
+        {
+            "tables": [" `PATHPT_LVL` ", "no_such_table"],
+            "role": "market_access",
+            "purpose": "plan access strategy",
+        }
+    )
+    assert bare.result["tables_checked"] == ["pharma_demo.raw_3p.pathpt_lvl"]
+    assert bare.result["unknown_tables"] == ["no_such_table"]
+    assert bare.result["decision"] == "unknown"
+    ceo = tools.check_policy({"tables": [], "role": "CEO", "purpose": "p"})
+    assert ceo.error is not None and ceo.error.startswith("unknown role CEO")
 
     context = tools.get_context(
         {"question": "Which suppliers are single source for our materials?",
@@ -231,3 +262,69 @@ def test_policy_and_context(neo4j_graph: Neo4jGraph, loaded: dict[str, Any]) -> 
     names = [c["name"] for c in context.result["concepts"]]
     assert "Supplier" in names
     assert context.result["tables"]
+
+    patient = tools.get_context(
+        {"question": "Rank reps by patient abandonment using the patient-level data "
+         "so we can use it for the IC bonus.", "role": "COMP_ANALYST"}
+    )  # fmt: skip
+    assert "POL-DUA-01" in {p["policy"] for p in patient.result["policies"]}
+
+    memory = tools.get_context(
+        {"question": "What did we conclude last time about exposure to supplier "
+         "S-104, and has its next ship date changed since?",
+         "role": "SUPPLY_PLANNER"}
+    )  # fmt: skip
+    assert [d["id"] for d in memory.result["prior_decisions"]] == ["DT-Q14-001"]
+
+    paid = tools.get_context(
+        {"question": 'Which sources feed "paid rate", and is it defined the same way '
+         "in the Payer Report and the Rep Report?", "role": "MARKET_ACCESS"}
+    )  # fmt: skip
+    metrics = {m["name"]: m for c in paid.result["concepts"] for m in c["metrics"]}
+    assert metrics["paid_rate_rep_v1"]["status"] == "unratified"
+    assert metrics["paid_rate_rep_v1"]["variant_of"] == ["paid_rate"]
+
+
+def test_slow_read_times_out_as_a_tool_error(neo4j_driver: Driver) -> None:
+    slow = "CYPHER 25 UNWIND range(1, 1000000000) AS x RETURN count(x) AS n"
+    graph = Neo4jGraph(neo4j_driver, "neo4j", read_timeout_s=0.5)
+    with pytest.raises(Neo4jError):
+        graph.read(slow)
+
+    class SlowGraph(Neo4jGraph):
+        def read(self, query: str, params: Any = None) -> list[dict[str, Any]]:
+            return super().read(slow)
+
+    out = NeoTools(SlowGraph(neo4j_driver, "neo4j", read_timeout_s=0.5)).get_context(
+        {"question": "q", "role": "R"}
+    )
+    assert out.result is None
+    assert out.error is not None
+    assert "error" in out.to_dict()
+
+
+def test_rebuild_prunes_stale_nodes(
+    neo4j_graph: Neo4jGraph, loaded: dict[str, Any]
+) -> None:
+    """Runs last: it changes the graph, then rebuilds it to match the plan."""
+    plan: LoadPlan = loaded["plan"]
+    neo4j_graph.write(
+        "CYPHER 25 "
+        "MATCH (s:Supplier {id: $supplier}) "
+        "CREATE (s)-[:SUPPLIES {qualified: true}]->(:Material {id: $material}) "
+        "CREATE (:Table {fqName: $table, name: $table}) "
+        "CREATE (:Material {name: $material}) "
+        "CREATE (:Scratch {id: $material})",
+        {"supplier": "S-104", "material": "RM-STALE", "table": "stale.dbo.GONE"},
+    )
+    assert mismatches(plan_checks(neo4j_graph, plan)) != []
+    load(neo4j_graph, plan, batch_size=50)
+    assert mismatches(plan_checks(neo4j_graph, plan)) == []
+    gone = neo4j_graph.read(
+        "CYPHER 25 MATCH (n) WHERE n.id = $material OR n.fqName = $table "
+        "OR n.name = $material RETURN labels(n) AS labels",
+        {"material": "RM-STALE", "table": "stale.dbo.GONE"},
+    )
+    # Only the node whose label the build does not manage is left.
+    assert gone == [{"labels": ["Scratch"]}]
+    neo4j_graph.write("CYPHER 25 MATCH (n:Scratch) DELETE n")

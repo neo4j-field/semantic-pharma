@@ -56,6 +56,8 @@ def _domain(plan: LoadPlan, kb: KnowledgeBase) -> None:
                 "id": concept.id,
                 "area": concept.area,
                 "definition": concept.definition,
+                "synonyms": list(concept.synonyms),
+                "idPrefixes": list(concept.id_prefixes),
             },
         )
         for standard, term in concept.aligned_with:

@@ -210,6 +210,10 @@ class Concept:
     definition: str
     aligned_with: tuple[tuple[str, str], ...]
     maps_to: tuple[ConceptMapping, ...]
+    synonyms: tuple[str, ...] = ()
+    """Words and phrases a question may use for the concept, such as "customer"."""
+    id_prefixes: tuple[str, ...] = ()
+    """Prefixes of the concept's ids, such as ``RM`` in ``RM-221``."""
 
 
 @dataclass(frozen=True)
@@ -550,7 +554,10 @@ def purpose_keywords(
 
 def _concept(raw: Any, where: str) -> Concept:
     b = _check_keys(
-        raw, where, ["id", "name", "area", "definition"], ["aligned_with", "maps_to"]
+        raw,
+        where,
+        ["id", "name", "area", "definition"],
+        ["aligned_with", "maps_to", "synonyms", "id_prefixes"],
     )
     aligned = []
     for pair in b.get("aligned_with") or []:
@@ -565,7 +572,14 @@ def _concept(raw: Any, where: str) -> Concept:
             raise KnowledgeError(f"{where}.maps_to: expected [table, [columns]] pairs")
         maps.append(ConceptMapping(str(pair[0]), _strs(pair[1], f"{where}.maps_to")))
     return Concept(
-        b["id"], b["name"], b["area"], b["definition"], tuple(aligned), tuple(maps)
+        b["id"],
+        b["name"],
+        b["area"],
+        b["definition"],
+        tuple(aligned),
+        tuple(maps),
+        synonyms=_strs(b.get("synonyms"), f"{where}.synonyms"),
+        id_prefixes=_strs(b.get("id_prefixes"), f"{where}.id_prefixes"),
     )
 
 
