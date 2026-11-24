@@ -1,0 +1,48 @@
+version: '1.1'
+comment: Number of qualified suppliers for a material; 1 = single-source risk. Ratified by Supply Planning. Group by material. A count of 1 means single-source.
+source: |-
+  SELECT
+    sm.supplier_id, sm.material_id, sm.qualified_flg, sm.primary_flg,
+    s.supplier_nm, s.country, s.tier,
+    m.material_desc, m.material_typ
+  FROM supply_demo.dbo.supplier_material AS sm
+  LEFT JOIN supply_demo.dbo.supplier AS s ON sm.supplier_id = s.supplier_id
+  LEFT JOIN supply_demo.dbo.material AS m ON sm.material_id = m.material_id
+fields:
+- name: material_id
+  expr: material_id
+  display_name: Material ID
+- name: material
+  expr: material_desc
+  display_name: Material
+- name: material_type
+  expr: material_typ
+  display_name: Material type
+- name: supplier_id
+  expr: supplier_id
+  display_name: Supplier ID
+- name: supplier
+  expr: supplier_nm
+  display_name: Supplier
+- name: supplier_country
+  expr: country
+  display_name: Supplier country
+- name: supplier_tier
+  expr: tier
+  display_name: Supplier tier
+- name: primary_flag
+  expr: primary_flg
+  display_name: Primary supplier flag
+measures:
+- name: qualified_supplier_count
+  expr: SUM(CASE WHEN QUALIFIED_FLG = 'Y' THEN 1 ELSE 0 END)
+  comment: Number of qualified suppliers for a material; 1 = single-source risk.
+  display_name: Qualified supplier count
+  format:
+    type: number
+    decimal_places:
+      type: exact
+      places: 0
+  synonyms:
+  - qualified sources
+  - number of qualified suppliers

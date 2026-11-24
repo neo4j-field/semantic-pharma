@@ -1,0 +1,92 @@
+version: '1.1'
+comment: 'Share of adjudicated claims that were paid: paid / (paid + rejected). Reversals (adj_stat = ''V'') are excluded. Ratified by Market Access; used in the Payer Report. Ratified by Market Access.'
+source: |-
+  SELECT
+    c.clm_id, c.clm_dt, c.prod_ndc11, c.plan_id, c.adj_stat, c.rej_rsn_cd,
+    c.abndn_flg, c.sec_pyr_flg, c.pat_typ,
+    p.brand_nm, p.pack_desc, p.co_flg,
+    s.plan_nm, s.payer_nm, s.pbm_nm, s.chnl_cd,
+    r.rej_desc, r.rej_grp
+  FROM pharma_demo.raw_3p.clmlns_adj AS c
+  LEFT JOIN pharma_demo.core.product AS p ON c.prod_ndc11 = p.prod_ndc11
+  LEFT JOIN pharma_demo.core.payer_spine AS s ON c.plan_id = s.plan_id
+  LEFT JOIN pharma_demo.ref.rej_code AS r ON c.rej_rsn_cd = r.rej_rsn_cd
+fields:
+- name: claim_date
+  expr: clm_dt
+  display_name: Claim date
+- name: claim_month
+  expr: DATE_TRUNC('MONTH', clm_dt)
+  display_name: Claim month
+  synonyms:
+  - month
+- name: claim_quarter
+  expr: CONCAT(YEAR(clm_dt), 'Q', QUARTER(clm_dt))
+  display_name: Claim quarter
+  synonyms:
+  - quarter
+- name: brand
+  expr: brand_nm
+  display_name: Brand
+  synonyms:
+  - product
+  - drug
+- name: pack
+  expr: pack_desc
+  display_name: Pack
+- name: ndc11
+  expr: prod_ndc11
+  display_name: NDC11
+  synonyms:
+  - NDC
+- name: plan_id
+  expr: plan_id
+  display_name: Plan ID
+- name: plan_name
+  expr: plan_nm
+  display_name: Plan
+  synonyms:
+  - health plan
+- name: payer
+  expr: payer_nm
+  display_name: Payer
+  synonyms:
+  - payor
+  - insurer
+- name: pbm
+  expr: pbm_nm
+  display_name: PBM
+  synonyms:
+  - pharmacy benefit manager
+- name: channel
+  expr: chnl_cd
+  display_name: Channel
+  synonyms:
+  - book of business
+  - line of business
+- name: adjudication_status
+  expr: adj_stat
+  comment: P paid, R rejected, V reversed.
+  display_name: Adjudication status
+- name: reject_code
+  expr: rej_rsn_cd
+  display_name: Reject code
+- name: reject_group
+  expr: rej_grp
+  display_name: Reject group
+  synonyms:
+  - rejection category
+measures:
+- name: paid_rate
+  expr: SUM(CASE WHEN adj_stat = 'P' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN adj_stat IN ('P', 'R') THEN 1 ELSE 0 END), 0)
+  comment: 'Share of adjudicated claims that were paid: paid / (paid + rejected). Reversals (adj_stat = ''V'') are excluded. Ratified by Market Access; used in the Payer Report.'
+  display_name: Paid rate
+  format:
+    type: percentage
+    decimal_places:
+      type: exact
+      places: 1
+  synonyms:
+  - approval rate
+  - paid claim rate
+  - pull-through

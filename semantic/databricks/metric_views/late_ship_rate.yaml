@@ -1,0 +1,55 @@
+version: '1.1'
+comment: Closed POs shipped after the promised date / closed POs. Ratified by Supply Planning. Ratified by Supply Planning.
+source: |-
+  SELECT
+    po.po_id, po.supplier_id, po.material_id, po.order_dt, po.promised_ship_dt,
+    po.actual_ship_dt, po.qty, po.status,
+    s.supplier_nm, s.country, s.tier, m.material_desc, m.material_typ
+  FROM supply_demo.dbo.purch_ord AS po
+  LEFT JOIN supply_demo.dbo.supplier AS s ON po.supplier_id = s.supplier_id
+  LEFT JOIN supply_demo.dbo.material AS m ON po.material_id = m.material_id
+filter: STATUS = 'CLOSED'
+fields:
+- name: supplier_id
+  expr: supplier_id
+  display_name: Supplier ID
+- name: supplier
+  expr: supplier_nm
+  display_name: Supplier
+  synonyms:
+  - vendor
+- name: supplier_country
+  expr: country
+  display_name: Supplier country
+- name: supplier_tier
+  expr: tier
+  display_name: Supplier tier
+- name: material_id
+  expr: material_id
+  display_name: Material ID
+- name: material
+  expr: material_desc
+  display_name: Material
+- name: material_type
+  expr: material_typ
+  display_name: Material type
+- name: order_month
+  expr: DATE_TRUNC('MONTH', order_dt)
+  display_name: Order month
+- name: promised_ship_date
+  expr: promised_ship_dt
+  display_name: Promised ship date
+measures:
+- name: late_ship_rate
+  expr: AVG(CASE WHEN ACTUAL_SHIP_DT > PROMISED_SHIP_DT THEN 1.0 ELSE 0 END)
+  comment: Closed POs shipped after the promised date / closed POs. Ratified by Supply Planning.
+  display_name: Late ship rate
+  format:
+    type: percentage
+    decimal_places:
+      type: exact
+      places: 1
+  synonyms:
+  - late shipment rate
+  - supplier lateness
+  - OTD miss rate
