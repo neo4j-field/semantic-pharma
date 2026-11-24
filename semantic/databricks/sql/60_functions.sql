@@ -412,11 +412,16 @@ COMMENT 'Checks tables against the data-use policies for a role and a stated pur
 RETURN
 WITH
   rl AS (
-    SELECT
-      MAX(CASE WHEN UPPER(r.role) = UPPER(TRIM(BOTH CONCAT(CHR(32), CHR(9), CHR(10), CHR(13)) FROM COALESCE(check_policy.role, '')))
-        THEN r.role END) AS role,
-      ARRAY_JOIN(ARRAY_SORT(COLLECT_LIST(r.role)), ', ') AS known
-    FROM pharma_semantic.ref.roles AS r
+    SELECT m.role, k.known
+    FROM (
+      SELECT MAX(r.role) AS role
+      FROM pharma_semantic.ref.roles AS r
+      WHERE UPPER(r.role) = UPPER(TRIM(BOTH CONCAT(CHR(32), CHR(9), CHR(10), CHR(13)) FROM COALESCE(check_policy.role, '')))
+    ) AS m
+    CROSS JOIN (
+      SELECT ARRAY_JOIN(ARRAY_SORT(COLLECT_LIST(r.role)), ', ') AS known
+      FROM pharma_semantic.ref.roles AS r
+    ) AS k
   ),
   checked AS (
     SELECT rl.role, CASE
