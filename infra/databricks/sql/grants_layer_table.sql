@@ -1,0 +1,4 @@
+-- SELECT on one pharma_semantic table that the Genie space lists as a data source.
+-- Genie runs its SQL as the user, so the role needs to read these tables directly.
+-- {{ROLE}} and {{LAYER_TABLE}} are set by infra/databricks/grants.sh.
+GRANT SELECT ON TABLE {{LAYER_TABLE}} TO `{{ROLE}}`;
