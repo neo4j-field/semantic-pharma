@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +23,7 @@ from pharma_semantic.databricks.context import BuildContext
 REPO = Path(__file__).resolve().parents[2]
 DEV_QUESTIONS = REPO / "eval" / "questions" / "dev.yaml"
 COMMITTED = REPO / "semantic" / "databricks"
+RFC_1034_LABEL = re.compile(r"[a-z]([a-z0-9-]{0,61}[a-z0-9])?")
 
 
 def _files(root: Path) -> dict[str, bytes]:
@@ -88,6 +90,23 @@ def test_every_join_path_is_on_a_page(ctx: BuildContext, compiled: Path) -> None
 def test_every_concept_has_a_page(ctx: BuildContext, compiled: Path) -> None:
     pages = json.loads((compiled / "knowledge" / "pages.json").read_text())
     assert {p["display_name"] for p in pages} == {c.name for c in ctx.kb.concepts}
+
+
+def test_domain_ids_and_page_names_are_rfc_1034_labels(
+    ctx: BuildContext, compiled: Path
+) -> None:
+    plan = json.loads((compiled / "deploy_plan.json").read_text())
+    steps = plan["steps"]
+    domain_ids = [s["body"]["domain_id"] for s in steps if s["section"] == "domains"]
+    page_names = [
+        s["body"]["name"]
+        for s in steps
+        if s["section"] == "pages" and s["method"] == "POST"
+    ]
+    assert sorted(domain_ids) == sorted(p.id for p in ctx.kb.data_products)
+    assert sorted(page_names) == sorted(c.id for c in ctx.kb.concepts)
+    for name in domain_ids + page_names:
+        assert RFC_1034_LABEL.fullmatch(name), name
 
 
 def test_every_reference_set_is_loaded_or_served(

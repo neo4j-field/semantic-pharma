@@ -7,6 +7,7 @@ check names against the manifest. ``validate.py`` does that.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -23,6 +24,8 @@ TABLE_STATUSES = frozenset({"deprecated", "sandbox"})
 METRIC_STATUSES = frozenset({"ratified", "unratified"})
 PLATFORM_NAMES = frozenset({"databricks", "fabric"})
 PURPOSE_KEYWORD_LAYERS = ("databricks", "neo4j")
+ENTITY_ID = re.compile(r"^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$")
+"""An RFC-1034 label: the form of every data product and concept id."""
 
 
 class KnowledgeError(ValueError):
@@ -201,6 +204,7 @@ class ConceptMapping:
 
 @dataclass(frozen=True)
 class Concept:
+    id: str
     name: str
     area: str
     definition: str
@@ -221,6 +225,7 @@ class ConceptRelationship:
 
 @dataclass(frozen=True)
 class DataProduct:
+    id: str
     name: str
     owner: str
     status: str
@@ -551,7 +556,7 @@ def _concept(raw: Any, where: str) -> Concept:
     b = _check_keys(
         raw,
         where,
-        ["name", "area", "definition"],
+        ["id", "name", "area", "definition"],
         ["aligned_with", "maps_to", "synonyms", "id_prefixes"],
     )
     aligned = []
@@ -567,6 +572,7 @@ def _concept(raw: Any, where: str) -> Concept:
             raise KnowledgeError(f"{where}.maps_to: expected [table, [columns]] pairs")
         maps.append(ConceptMapping(str(pair[0]), _strs(pair[1], f"{where}.maps_to")))
     return Concept(
+        b["id"],
         b["name"],
         b["area"],
         b["definition"],
@@ -603,6 +609,28 @@ def _warehouse_set(raw: Any, where: str) -> WarehouseSet:
         fields={str(k): str(v) for k, v in fields.items()},
         join=b.get("join"),
     )
+
+
+def _check_ids(kind: str, entries: Iterable[Concept | DataProduct]) -> None:
+    """Every id of one kind is an RFC-1034 label and no two entries share one.
+
+    The ids become Databricks domain ids and page names and the ``id`` property of
+    the Neo4j nodes, so both arms name each entity the same way.
+    """
+    seen: dict[str, str] = {}
+    for entry in entries:
+        if not isinstance(entry.id, str) or not ENTITY_ID.fullmatch(entry.id):
+            raise KnowledgeError(
+                f"{kind} {entry.name!r}: id {entry.id!r} is not an RFC-1034 label. "
+                "Use 1 to 63 lower-case letters, digits and hyphens, starting with a "
+                "letter and ending with a letter or digit."
+            )
+        if entry.id in seen:
+            raise KnowledgeError(
+                f"{kind} {entry.name!r}: id {entry.id!r} is already used by "
+                f"{seen[entry.id]!r}"
+            )
+        seen[entry.id] = entry.name
 
 
 def _read_yaml(path: Path) -> dict[str, Any]:
@@ -693,10 +721,13 @@ def load_knowledge(root: Path = DEFAULT_KNOWLEDGE_DIR) -> KnowledgeBase:
     data_products = []
     for w, p in _items(products, "data_products", "data_products.yaml"):
         b = _check_keys(
-            p, w, ["name", "owner", "status", "description", "tables", "realizes"]
+            p,
+            w,
+            ["id", "name", "owner", "status", "description", "tables", "realizes"],
         )
         data_products.append(
             DataProduct(
+                b["id"],
                 b["name"],
                 b["owner"],
                 b["status"],
@@ -705,6 +736,11 @@ def load_knowledge(root: Path = DEFAULT_KNOWLEDGE_DIR) -> KnowledgeBase:
                 _strs(b["realizes"], w),
             )
         )
+    _check_ids("data product", data_products)
+    concepts = tuple(
+        _concept(c, w) for w, c in _items(domain, "concepts", "domain.yaml")
+    )
+    _check_ids("concept", concepts)
     reports = []
     for w, r in _items(products, "reports", "data_products.yaml"):
         b = _check_keys(r, w, ["name", "owner", "description", "reads", "metrics"])
@@ -770,9 +806,7 @@ def load_knowledge(root: Path = DEFAULT_KNOWLEDGE_DIR) -> KnowledgeBase:
         business_rules=tuple(business_rules),
         policies=load_policies(root),
         standards=tuple(standards),
-        concepts=tuple(
-            _concept(c, w) for w, c in _items(domain, "concepts", "domain.yaml")
-        ),
+        concepts=concepts,
         concept_relationships=tuple(concept_rels),
         data_products=tuple(data_products),
         reports=tuple(reports),

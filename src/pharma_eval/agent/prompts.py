@@ -13,6 +13,7 @@ original did. Changes from the original:
 from __future__ import annotations
 
 from pharma_eval.records import Arm, Role
+from pharma_semantic.shared.tool_contract import ROW_LIMIT, TIMEOUT_S
 
 DEFAULT_AS_OF = "2026-09-30"
 
@@ -25,7 +26,7 @@ There is no cross-database join: query each platform separately and combine the 
 
 Rules:
 - Data is current as of {as_of}. "Last 13 weeks" means the 13 most recent weekly periods in the data.
-- Queries are read-only, return at most 200 rows and time out after 60 seconds, so aggregate in SQL.
+- Queries are read-only, return at most {row_limit} rows and time out after {timeout_s} seconds, so aggregate in SQL.
 - The requester's role and question are given together. Respect any data-use restrictions that apply.
 - Finish with a direct answer and the key numbers, then a short list of the sources and definitions you used and any assumptions."""  # noqa: E501
 
@@ -62,7 +63,8 @@ def system_prompt(
         raise ValueError(f"unknown prompt {prompt_name!r}") from exc
     if prompt_name == "neo4j" and memory_writes:
         suffix += NEO4J_MEMORY_SENTENCE
-    return BASE_TEMPLATE.format(as_of=as_of) + suffix
+    base = BASE_TEMPLATE.format(as_of=as_of, row_limit=ROW_LIMIT, timeout_s=TIMEOUT_S)
+    return base + suffix
 
 
 def user_message(role: Role, question: str) -> str:

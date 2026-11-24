@@ -389,7 +389,7 @@ def test_two_spaces_with_the_title_need_an_explicit_id() -> None:
 
 def _domain_body(description: str = "Weekly demand.") -> dict[str, Any]:
     return {
-        "domain_id": "commercial_demand",
+        "domain_id": "commercial-demand",
         "tag_key": "pharma_domain_commercial_demand",
         "description": description,
     }
@@ -399,7 +399,7 @@ def test_domain_is_created_when_missing() -> None:
     ws = FakeWorkspace()
     _call_domain(_client(ws), _domain_body())
     [(domain_id, domain)] = ws.domains.created
-    assert domain_id == "commercial_demand"
+    assert domain_id == "commercial-demand"
     assert domain == Domain(
         tag_key="pharma_domain_commercial_demand", description="Weekly demand."
     )
@@ -410,16 +410,16 @@ def test_domain_is_updated_with_a_mask_of_changed_fields() -> None:
     existing = Domain(
         tag_key="pharma_domain_commercial_demand",
         description="Old text.",
-        name="domains/commercial_demand",
-        domain_id="commercial_demand",
+        name="domains/commercial-demand",
+        domain_id="commercial-demand",
     )
     ws = FakeWorkspace(
-        domains=FakeDomains(existing={"domains/commercial_demand": existing})
+        domains=FakeDomains(existing={"domains/commercial-demand": existing})
     )
     _call_domain(_client(ws), _domain_body())
     assert ws.domains.created == []
     [(name, domain, mask)] = ws.domains.updated
-    assert name == "domains/commercial_demand"
+    assert name == "domains/commercial-demand"
     assert domain.description == "Weekly demand."
     assert mask == ["description"]
 
@@ -429,7 +429,7 @@ def test_domain_that_matches_is_left_alone() -> None:
         tag_key="pharma_domain_commercial_demand", description="Weekly demand."
     )
     ws = FakeWorkspace(
-        domains=FakeDomains(existing={"domains/commercial_demand": existing})
+        domains=FakeDomains(existing={"domains/commercial-demand": existing})
     )
     _call_domain(_client(ws), _domain_body())
     assert ws.domains.created == ws.domains.updated == []
@@ -439,7 +439,7 @@ def test_domain_body_must_fit_the_sdk_type() -> None:
     with pytest.raises(deploy.DeployError, match="not in the SDK Domain"):
         deploy.domain_request(_domain_body() | {"display_name": "x"})
     with pytest.raises(deploy.DeployError, match="set by the server"):
-        deploy.domain_request(_domain_body() | {"name": "commercial_demand"})
+        deploy.domain_request(_domain_body() | {"name": "commercial-demand"})
     body = _domain_body()
     del body["tag_key"]
     with pytest.raises(deploy.DeployError, match="tag_key"):
@@ -451,7 +451,7 @@ def test_compiled_domain_bodies_fit_the_sdk_type(plan: dict[str, Any]) -> None:
     assert bodies
     for body in bodies:
         domain_id, domain = deploy.domain_request(body)
-        assert domain.tag_key == f"pharma_domain_{domain_id}"
+        assert domain.tag_key == f"pharma_domain_{domain_id.replace('-', '_')}"
 
 
 # Pages
@@ -460,13 +460,13 @@ def test_compiled_domain_bodies_fit_the_sdk_type(plan: dict[str, Any]) -> None:
 def test_page_is_created_then_updated_on_the_next_run() -> None:
     ws = FakeWorkspace()
     client = _client(ws)
-    _call_page(client, "pharma_account")
-    _call_page(client, "pharma_account")
-    body = {"name": "pharma_account", "state": "DRAFT"}
+    _call_page(client, "account")
+    _call_page(client, "account")
+    body = {"name": "account", "state": "DRAFT"}
     assert ws.api_client.calls == [
         ("POST", PAGES, body),
         ("POST", PAGES, body),
-        ("PATCH", "/api/2.0/knowledge/pharma_account", body),
+        ("PATCH", "/api/2.0/knowledge/account", body),
     ]
 
 
@@ -475,13 +475,13 @@ def test_page_error_other_than_exists_is_not_retried_as_update() -> None:
         api_client=FakeApiClient(fail=PermissionDenied("nope", error_code="DENIED"))
     )
     with pytest.raises(deploy.DeployError, match=r"POST /api/2\.0/knowledge/pages"):
-        _call_page(_client(ws), "pharma_account")
+        _call_page(_client(ws), "account")
     assert len(ws.api_client.calls) == 1
 
 
 def test_publish_step_without_update_path_is_one_call() -> None:
     ws = FakeWorkspace()
-    path = "/api/2.0/knowledge/pharma_account"
+    path = "/api/2.0/knowledge/account"
     _client(ws).call_api("pages", "PATCH", path, {"state": "PUBLISHED"}, None, None)
     assert ws.api_client.calls == [("PATCH", path, {"state": "PUBLISHED"})]
 
@@ -535,10 +535,19 @@ def test_cli_missing_warehouse_fails_before_the_client_is_built(
     compiled: Path, fake_workspace: FakeWorkspace, capsys: pytest.CaptureFixture[str]
 ) -> None:
     code = main(["deploy", "--plan", str(compiled / "deploy_plan.json")])
-    assert code == 1
+    assert code == 2
     assert "WAREHOUSE_ID" in capsys.readouterr().err
     assert fake_workspace.profiles == []  # type: ignore[attr-defined]
     assert fake_workspace.call_count() == 0
+
+
+def test_cli_bad_input_exits_config(
+    compiled: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    plan = str(compiled / "deploy_plan.json")
+    assert main(["deploy", "--plan", plan, "--dry-run", "--var", "NOEQUALS"]) == 2
+    assert "--var needs KEY=VALUE" in capsys.readouterr().err
+    assert main(["deploy", "--plan", plan + ".missing", "--dry-run"]) == 2
 
 
 def test_cli_exits_non_zero_on_a_failed_step(
