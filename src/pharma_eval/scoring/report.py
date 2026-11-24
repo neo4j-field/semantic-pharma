@@ -4,13 +4,14 @@ Every mean weighs each question equally: it is the mean of per-question means. T
 bootstrap resamples questions with replacement and keeps all replicates of a drawn
 question together, so the interval reflects question-to-question variation. Arm
 differences are paired by question. Runs with an infra failure are counted and left
-out of every score statistic.
+out of every score statistic. Completed runs with no score are listed by name and
+left out too. Holdout runs never enter an eval table, including the drift table.
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -91,6 +92,30 @@ def scored(rows: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
+def unscored(rows: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Completed runs with no checker, grader or human score."""
+    return [
+        r for r in rows if r.get("verdict") != INFRA_VERDICT and r.get("score") == ""
+    ]
+
+
+def split_replicates(
+    replicates: Sequence[int],
+) -> tuple[set[int], set[int], set[int]]:
+    """Early half, late half and the left-out middle of the replicate numbers.
+
+    Replicate numbers sort ascending. With an even count the lower half is early and
+    the upper half is late. With an odd count the middle replicate goes in neither
+    half, so both halves have the same size: with replicates 1 to 5, early is 1 and
+    2, late is 4 and 5, and 3 is left out. The report names the left-out replicate.
+    """
+    ordered = sorted(set(replicates))
+    half = len(ordered) // 2
+    early = set(ordered[:half])
+    late = set(ordered[len(ordered) - half :])
+    return early, late, set(ordered) - early - late
+
+
 def _is_true(value: Any) -> bool:
     return str(value).strip().lower() in {"true", "1", "yes"}
 
@@ -105,6 +130,133 @@ def _table(header: Sequence[str], body: Sequence[Sequence[Any]]) -> list[str]:
     return lines
 
 
+def _drift_section(
+    ok: Sequence[dict[str, Any]], arms: Sequence[str], *, n_boot: int, seed: int
+) -> list[str]:
+    """Early against late replicates, on eval questions only."""
+    lines = ["", "## Early and late replicates", ""]
+    lines.append(
+        "Early runs are replicates in the lower half and late runs are replicates in "
+        "the upper half. A gap in arm D can show Genie Ontology drift. Only eval "
+        "questions count; holdout runs are left out."
+    )
+    eval_rows = [r for r in ok if not _is_true(r.get("holdout"))]
+    early_set, late_set, middle = split_replicates(
+        [int(_float(r["replicate"])) for r in eval_rows]
+    )
+    if middle:
+        names = ", ".join(str(m) for m in sorted(middle))
+        lines.append(
+            f"The replicate count is odd, so replicate {names} sits in neither half."
+        )
+    lines.append("")
+    drift_body = []
+    for arm in arms:
+        mine = [r for r in eval_rows if r["agent"] == arm]
+        early = [r for r in mine if int(_float(r["replicate"])) in early_set]
+        late = [r for r in mine if int(_float(r["replicate"])) in late_set]
+        diff = paired_difference(late, early, n_boot=n_boot, seed=seed)
+        drift_body.append(
+            [
+                arm,
+                estimate(early, n_boot=n_boot, seed=seed).cell(),
+                estimate(late, n_boot=n_boot, seed=seed).cell(),
+                diff.cell(),
+            ]
+        )
+    return [*lines, *_table(["arm", "early", "late", "late - early"], drift_body)]
+
+
+def _unscored_section(rows: Sequence[dict[str, Any]]) -> list[str]:
+    lines = ["", "## Unscored runs", ""]
+    missing = unscored(rows)
+    if not missing:
+        return [*lines, "Every completed run has a score."]
+    lines.append(
+        f"{len(missing)} completed runs have no checker, grader or human score. They "
+        "are left out of every score statistic."
+    )
+    body = [
+        [r.get("run_id", ""), r["agent"], r["question"], r.get("holdout", "")]
+        for r in sorted(missing, key=lambda r: str(r.get("run_id", "")))
+    ]
+    return [*lines, "", *_table(["run", "arm", "question", "holdout"], body)]
+
+
+def _fairness_section(
+    rows: Sequence[dict[str, Any]], audits: Mapping[str, dict[str, Any]]
+) -> list[str]:
+    """Runs whose audit.jsonl row carries flags, one table row per run."""
+    lines = ["", "## Fairness flags", ""]
+    lines.append(
+        "Reads of information_schema or the pharma_semantic catalog by arms W and N "
+        "are fairness flags. A flag does not change a score. Each flagged run is "
+        "reviewed by hand and disclosed."
+    )
+    by_run = {r.get("run_id", ""): r for r in rows}
+    body = []
+    for run_id in sorted(audits):
+        flags = audits[run_id].get("flags") or []
+        if not flags:
+            continue
+        row = by_run.get(run_id, {})
+        what = "; ".join(
+            f"call {f.get('call_index')} {f.get('tool')}: {f.get('what')}"
+            for f in flags
+        )
+        body.append(
+            [
+                run_id,
+                row.get("agent", audits[run_id].get("arm", "")),
+                row.get("question", ""),
+                row.get("holdout", ""),
+                len(flags),
+                what,
+            ]
+        )
+    if not body:
+        return [*lines, "", "No run was flagged."]
+    header = ["run", "arm", "question", "holdout", "flags", "what"]
+    return [*lines, "", *_table(header, body)]
+
+
+def _score_or_none(value: Any) -> float | None:
+    text = "" if value is None else str(value).strip()
+    return float(text) if text else None
+
+
+def _agreement_section(rows: Sequence[dict[str, Any]]) -> list[str]:
+    """Exact agreement on the 0, 0.5, 1 scale between the human and each scorer."""
+    lines = ["", "## Human review agreement", ""]
+    reviewed = [
+        r
+        for r in rows
+        if r.get("verdict") != INFRA_VERDICT
+        and _score_or_none(r.get("human_score")) is not None
+    ]
+    if not reviewed:
+        return [*lines, "No run has a human score yet."]
+    lines.append(
+        f"{len(reviewed)} runs have a human score. Agreement means the same score on "
+        "the 0, 0.5, 1 scale. Runs the other scorer did not score are left out."
+    )
+    body = []
+    for label, column in (
+        ("checker", "deterministic_score"),
+        ("grader", "grader_score"),
+    ):
+        compared = [
+            (human, other)
+            for r in reviewed
+            if (human := _score_or_none(r["human_score"])) is not None
+            and (other := _score_or_none(r.get(column))) is not None
+        ]
+        agree = sum(1 for human, other in compared if human == other)
+        rate = f"{agree / len(compared):.3f}" if compared else "n/a"
+        body.append([f"human vs {label}", len(compared), agree, rate])
+    return [*lines, "", *_table(["comparison", "runs", "agree", "rate"], body)]
+
+
 def build_report(
     rows: Sequence[dict[str, Any]],
     *,
@@ -112,9 +264,11 @@ def build_report(
     n_boot: int = DEFAULT_BOOTSTRAP,
     seed: int = 0,
     infra_attempts: dict[str, int] | None = None,
+    audits: Mapping[str, dict[str, Any]] | None = None,
 ) -> str:
     """Markdown report. ``infra_attempts`` counts every failed attempt per arm,
-    including attempts that a later re-run replaced."""
+    including attempts that a later re-run replaced. ``audits`` maps run id to its
+    audit.jsonl row; the rows with flags fill the fairness section."""
     arms = sorted({r["agent"] for r in rows})
     ok = scored(rows)
     lines = [f"# {title}", ""]
@@ -190,33 +344,7 @@ def build_report(
         ],
         gov_body,
     )
-    lines += ["", "## Early and late replicates", ""]
-    lines.append(
-        "Early runs are replicates in the lower half and late runs are replicates in "
-        "the upper half. A gap in arm D can show Genie Ontology drift."
-    )
-    lines.append("")
-    replicates = sorted({int(_float(r["replicate"])) for r in ok})
-    half = len(replicates) // 2
-    early_set, late_set = (
-        set(replicates[:half]),
-        set(replicates[len(replicates) - half :]),
-    )
-    drift_body = []
-    for arm in arms:
-        mine = [r for r in ok if r["agent"] == arm]
-        early = [r for r in mine if int(_float(r["replicate"])) in early_set]
-        late = [r for r in mine if int(_float(r["replicate"])) in late_set]
-        diff = paired_difference(late, early, n_boot=n_boot, seed=seed)
-        drift_body.append(
-            [
-                arm,
-                estimate(early, n_boot=n_boot, seed=seed).cell(),
-                estimate(late, n_boot=n_boot, seed=seed).cell(),
-                diff.cell(),
-            ]
-        )
-    lines += _table(["arm", "early", "late", "late - early"], drift_body)
+    lines += _drift_section(ok, arms, n_boot=n_boot, seed=seed)
     lines += ["", "## Infra failures", ""]
     infra: dict[str, int] = defaultdict(int)
     for row in rows:
@@ -235,4 +363,7 @@ def build_report(
             for arm in arms
         ],
     )
+    lines += _unscored_section(rows)
+    lines += _fairness_section(rows, audits or {})
+    lines += _agreement_section(rows)
     return "\n".join(lines) + "\n"

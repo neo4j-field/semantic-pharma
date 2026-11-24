@@ -36,7 +36,8 @@ def _original(tmp_path: Path) -> Path:
         ("a1", "A", 1, GOOD),
         ("b1", "B", 1, BAD),
     ):
-        raw = {"answer": answer, "sql": [{"sql": "SELECT 1"}]}
+        sql = "SELECT * FROM SUPPLY_DEMO.dbo.PURCH_ORD WHERE SUPPLIER_ID = 'S-104'"
+        raw = {"answer": answer, "sql": [{"sql": sql}]}
         (root / f"raw/{run_id}.json").write_text(json.dumps(raw))
         lines.append(f"Q14,{agent},{run_id},{score},raw/{run_id}.jsonl")
     (root / "scores.csv").write_text("\n".join(lines) + "\n")
