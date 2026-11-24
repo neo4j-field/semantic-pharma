@@ -27,8 +27,13 @@ PYTHONPATH=src LANGSMITH_TRACING=false LANGCHAIN_TRACING_V2=false \
 ```
 
 The command prints 13 `PASS` lines and exits nonzero on a failed assertion or
-unexpected exception. The evidence retains wrapper arrival order and concurrent
-control completion order from one run. Those observations can vary across runs.
+unexpected exception. The JSON output is an index with paths relative to its
+directory. Each case file holds the original evidence fields. The two longer
+cases have a summary, one event file per model turn, and separate exported and
+graph transcripts. Read the event files in the order listed in the index.
+
+The evidence retains wrapper arrival order and concurrent control completion
+order from one run. Those observations can vary across runs.
 The assertions cover provider order, the model-call count, the terminal
 transcript, and the failure cases independently of wrapper arrival order.
 A fresh offline environment passed 20 consecutive runs with warnings treated

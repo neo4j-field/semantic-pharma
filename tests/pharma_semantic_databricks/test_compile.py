@@ -15,210 +15,75 @@ from pharma_semantic.databricks import deploy, genie
 from pharma_semantic.databricks.common import (
     CERTIFIED,
     DEPRECATED,
+    LAYER_CATALOG,
     CompileError,
     uc_table,
 )
 from pharma_semantic.databricks.compile import compile_all
 from pharma_semantic.databricks.context import BuildContext
-from pharma_settings.resources import ResourceNames
+from pharma_semantic.databricks.snapshot import snapshot_dir
+
+from .conftest import (
+    RFC_1034_LABEL,
+    compiled_files,
+)
 
 REPO = Path(__file__).resolve().parents[2]
 DEV_QUESTIONS = REPO / "eval" / "questions" / "dev.yaml"
 COMMITTED = REPO / "semantic" / "databricks"
-RFC_1034_LABEL = re.compile(r"[a-z]([a-z0-9-]{0,61}[a-z0-9])?")
-
-
-def _files(root: Path) -> dict[str, bytes]:
-    return {
-        str(p.relative_to(root)): p.read_bytes()
-        for p in sorted(root.rglob("*"))
-        if p.is_file() and p.name != "README.md"
-    }
 
 
 def test_compile_is_deterministic(
     ctx: BuildContext, compiled: Path, tmp_path: Path
 ) -> None:
     compile_all(ctx, tmp_path, DEV_QUESTIONS)
-    assert _files(tmp_path) == _files(compiled)
+    assert compiled_files(tmp_path) == compiled_files(compiled)
 
 
-def test_committed_artifacts_match_a_fresh_compile(compiled: Path) -> None:
-    assert _files(COMMITTED) == _files(compiled)
-
-
-def test_compile_targets_configured_resources(
-    ctx: BuildContext, tmp_path: Path
+@pytest.mark.parametrize("reference", [True, False], ids=["reference", "fresh"])
+def test_deployment_artifacts_agree_on_semantic_targets(
+    ctx: BuildContext, compiled: Path, reference: bool
 ) -> None:
-    names = ResourceNames.from_env(
-        {
-            "PHARMA_DBX_DATA_CATALOG": "z_benchmark_data",
-            "PHARMA_DBX_SEMANTIC_CATALOG": "benchmark_layer",
-            "PHARMA_DBX_FOREIGN_CATALOG": "a_benchmark_foreign",
-            "FABRIC_LAKEHOUSE_NAME": "BENCHMARK_SUPPLY",
-            "PHARMA_GENIE_SPACE_TITLE": "Benchmark Genie",
-            "PHARMA_DBX_FIELD_SALES_GROUP": "benchmark-sales",
-        }
+    root = COMMITTED if reference else compiled
+    plan = deploy.load_plan(root / "deploy_plan.json")
+    assert plan["catalog_prerequisite"] == LAYER_CATALOG
+    steps = deploy.select_steps(plan)
+    deploy.check_live(
+        steps,
+        {"WAREHOUSE_ID": "warehouse", "PARENT_PATH": "/Shared", "PAGE_OWNER_ID": "id"},
     )
-    compile_all(ctx, tmp_path, DEV_QUESTIONS, resources=names)
 
-    plan = json.loads((tmp_path / "deploy_plan.json").read_text())
-    assert plan["catalog_prerequisite"] == names.semantic_catalog
-    assert plan["resource_names"] == names.compiled_settings()
-    sql = (tmp_path / "sql" / "40_governance.sql").read_text()
-    assert names.data_catalog in sql
-    assert names.semantic_catalog in sql
-    assert "is_account_group_member('benchmark-sales')" in sql
-
-    request = json.loads((tmp_path / "genie" / "space.json").read_text())
-    assert request["title"] == names.genie_title
-    space = json.loads((tmp_path / "genie" / "serialized_space.json").read_text())
-    assert json.loads(request["serialized_space"]) == space
-    tables = [t["identifier"] for t in space["data_sources"]["tables"]]
-    assert tables == sorted(tables)
-    assert {t.split(".")[0] for t in tables} == {
-        names.data_catalog,
-        names.foreign_catalog,
-        names.semantic_catalog,
+    domain_calls = {
+        step["body"]["domain_id"]: step["body"]["tag_key"]
+        for _, step in steps
+        if step["section"] == "domains"
     }
-    assert next(s["body"] for s in plan["steps"] if s["section"] == "genie") == request
-
-
-def test_renamed_metadata_identities_and_references(
-    ctx: BuildContext, compiled: Path, tmp_path: Path
-) -> None:
-    default_domains = json.loads((compiled / "knowledge/domains.json").read_text())
-    default_pages = {
-        page["display_name"]: page
-        for page in json.loads((compiled / "knowledge/pages.json").read_text())
+    assert set(domain_calls) == {product.id for product in ctx.kb.data_products}
+    governed_tags = {
+        step["body"]["tag_key"]
+        for _, step in steps
+        if step["section"] == "tag_policies"
     }
-    default_plan = json.loads((compiled / "deploy_plan.json").read_text())
-    seen = {
-        "domains": {domain["name"] for domain in default_domains},
-        "pages": {page["name"] for page in default_pages.values()},
-        "tags": {
-            step["body"]["tag_key"]
-            for step in default_plan["steps"]
-            if step.get("path") == "/api/2.1/tag-policies"
-        },
+    assert set(domain_calls.values()) == governed_tags
+    pages = {
+        step["body"]["name"]: step["body"]["domain"]
+        for _, step in steps
+        if step["section"] == "pages" and step["method"] == "POST"
     }
+    assert set(pages) == {concept.id for concept in ctx.kb.concepts}
+    assert {domain for domain in pages.values() if domain} <= set(domain_calls)
 
-    for suffix in ("east", "west"):
-        names = ResourceNames.from_env(
-            {
-                "PHARMA_DBX_DATA_CATALOG": "benchmark_data",
-                "PHARMA_DBX_SEMANTIC_CATALOG": f"_{'long_catalog_' * 5}{suffix}",
-                "PHARMA_DBX_FOREIGN_CATALOG": "benchmark_foreign",
-            }
-        )
-        out = tmp_path / suffix
-        compile_all(ctx, out, DEV_QUESTIONS, resources=names)
-        domains = json.loads((out / "knowledge/domains.json").read_text())
-        pages = json.loads((out / "knowledge/pages.json").read_text())
-        plan = deploy.load_plan(out / "deploy_plan.json")
-        assert plan["metadata_scope"] == names.semantic_catalog
-        steps = plan["steps"]
-        tag_steps = {
-            step["body"]["tag_key"]: step
-            for step in steps
-            if step.get("path") == "/api/2.1/tag-policies"
-        }
-        identities = {
-            "domains": [domain["name"] for domain in domains],
-            "pages": [page["name"] for page in pages],
-            "tags": list(tag_steps),
-        }
-        for kind, ids in identities.items():
-            assert len(ids) == len(set(ids))
-            assert seen[kind].isdisjoint(ids), (suffix, kind)
-            seen[kind].update(ids)
-        assert all(
-            RFC_1034_LABEL.fullmatch(name)
-            for name in identities["domains"] + identities["pages"]
-        )
-        assert all(re.fullmatch(r"[a-z0-9_]{1,255}", key) for key in tag_steps)
-
-        domain_calls = {
-            step["body"]["domain_id"]: step
-            for step in steps
-            if step["section"] == "domains"
-        }
-        domain_sql = {step["sql"] for step in steps if step["section"] == "domain_tags"}
-        assert set(domain_calls) == set(identities["domains"])
-        assert domain_sql == {
-            f"SET TAG ON TABLE {table} `{domain['tag_key']}`"
-            for domain in domains
-            for table in domain["tables"] + domain["metric_views"]
-        }
-        domain_sql_file = (out / "sql/80_domain_tags.sql").read_text()
-        assert set(re.findall(r"^SET TAG ON TABLE .+;$", domain_sql_file, re.M)) == {
-            f"{sql};" for sql in domain_sql
-        }
-        metadata = json.loads((out / "uc_metadata.json").read_text())["domains"]
-        assert metadata == [
-            {key: domain[key] for key in ("name", "tag_key", "tables", "metric_views")}
-            for domain in domains
-        ]
-        for domain in domains:
-            call = domain_calls[domain["name"]]
-            assert call["update_path"] == f"/api/2.0/domains/{domain['name']}"
-            assert call["body"]["tag_key"] == domain["tag_key"]
-            assert tag_steps[domain["tag_key"]]["section"] == "tag_policies"
-        for key, step in tag_steps.items():
-            assert step["update_path"] == f"/api/2.1/tag-policies/{key}"
-
-        by_title = {domain["display_name"]: domain["name"] for domain in domains}
-        assert set(by_title) == {domain["display_name"] for domain in default_domains}
-        expected_domains = {
-            domain["name"]: by_title[domain["display_name"]]
-            for domain in default_domains
-        }
-        page_steps = [step for step in steps if step["section"] == "pages"]
-        assert len(page_steps) == 2 * len(pages)
-        assert {p["display_name"] for p in pages} == set(default_pages)
-        for page, create, publish in zip(
-            pages, page_steps[::2], page_steps[1::2], strict=True
-        ):
-            domain = default_pages[page["display_name"]]["domain"]
-            assert page["domain"] == (expected_domains[domain] if domain else None)
-            path = f"/api/2.0/knowledge/{page['name']}"
-            assert create["method"] == "POST"
-            assert create["body"] == page
-            assert create["update_path"] == path
-            assert publish["method"] == "PATCH"
-            assert publish["path"] == path
-            assert publish["body"] == {"state": "PUBLISHED"}
-
-        [abac_key] = [
-            key
-            for key, step in tag_steps.items()
-            if step["section"] == "governance_abac"
-        ]
-        abac_sql = "\n".join(
-            step["sql"]
-            for step in steps
-            if step["section"] == "governance_abac" and step["kind"] == "sql"
-        )
-        assert set(re.findall(r"^SET TAG ON \w+ \S+ `(\w+)`", abac_sql, re.M)) == {
-            abac_key
-        }
-        assert set(re.findall(r"has_tag_value\('([^']+)'", abac_sql)) == {abac_key}
-        assert f"`{abac_key}`" in (out / "sql/41_governance_abac.sql").read_text()
-
-        first_compile = _files(out)
-        compile_all(ctx, out, DEV_QUESTIONS, resources=names)
-        assert _files(out) == first_compile
-
-
-def test_unscoped_renamed_plan_requires_recompile(
-    plan: dict[str, Any], tmp_path: Path
-) -> None:
-    path = tmp_path / "deploy_plan.json"
-    path.write_text(json.dumps({**plan, "catalog_prerequisite": "benchmark_layer"}))
-    with pytest.raises(
-        CompileError, match="recompile to scope metadata to benchmark_layer"
-    ):
-        deploy.load_plan(path)
+    [request] = [step["body"] for _, step in steps if step["section"] == "genie"]
+    serialized = json.loads(request["serialized_space"])
+    assert serialized == json.loads((root / "genie/serialized_space.json").read_text())
+    assert {
+        view["identifier"] for view in serialized["data_sources"]["metric_views"]
+    } == {
+        f"{LAYER_CATALOG}.metrics.{link.name}"
+        for link in ctx.kb.metric_links
+        if link.status == "ratified"
+    }
+    assert snapshot_dir(root) == json.loads((root / "snapshot.json").read_text())
 
 
 def test_every_metric_link_has_a_metric_view(ctx: BuildContext, compiled: Path) -> None:
@@ -253,7 +118,7 @@ def test_policy_implementation_notes_reach_no_arm(
 ) -> None:
     notes = [p.implementation_note for p in ctx.kb.policies if p.implementation_note]
     assert notes
-    files = {name: data.decode() for name, data in _files(compiled).items()}
+    files = {name: data.decode() for name, data in compiled_files(compiled).items()}
     for note in notes:
         for name, data in files.items():
             assert note not in data, name

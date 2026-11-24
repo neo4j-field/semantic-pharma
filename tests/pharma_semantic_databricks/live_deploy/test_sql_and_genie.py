@@ -1,0 +1,168 @@
+"""SQL execution and Genie SDK behavior."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+from databricks.sdk.errors import (
+    PermissionDenied,
+)
+from databricks.sdk.service.dashboards import GenieSpace
+from databricks.sdk.service.sql import (
+    ExecuteStatementRequestOnWaitTimeout,
+    StatementResponse,
+)
+
+from pharma_semantic.databricks import deploy
+from pharma_settings.resources import DEFAULT_NAMES
+
+from .conftest import (
+    WH,
+    FakeGenie,
+    FakeStatements,
+    FakeTime,
+    FakeWorkspace,
+    _call_genie,
+    _client,
+    _genie_body,
+    _sql_plan,
+)
+
+
+def test_sql_succeeds_after_polling_with_bounded_backoff() -> None:
+    ws = FakeWorkspace(statement_execution=FakeStatements(polls=6))
+    time = FakeTime()
+    _client(ws, time).execute_sql("schemas", "CREATE SCHEMA IF NOT EXISTS x")
+    call = ws.statement_execution.executed[0]
+    assert call["warehouse_id"] == WH
+    assert call["wait_timeout"] == "50s"
+    assert call["on_wait_timeout"] is ExecuteStatementRequestOnWaitTimeout.CONTINUE
+    assert ws.statement_execution.gets == ["st1"] * 6
+    assert time.sleeps == [1.0, 2.0, 4.0, 8.0, 10.0, 10.0]
+
+
+def test_sql_that_never_ends_is_canceled() -> None:
+    ws = FakeWorkspace(statement_execution=FakeStatements(polls=10_000))
+    client = _client(ws)
+    client.statement_timeout = 60.0
+    with pytest.raises(deploy.DeployError, match="did not finish in 60s"):
+        client.execute_sql("schemas", "SELECT 1")
+    assert ws.statement_execution.canceled == ["st1"]
+
+
+def test_sql_failure_names_the_step_and_the_server_message() -> None:
+    ws = FakeWorkspace(statement_execution=FakeStatements(polls=1, fail_on="bad"))
+    plan = _sql_plan("SELECT 1", "COMMENT ON TABLE bad IS 'x'\n-- second line")
+    with pytest.raises(deploy.DeployError) as err:
+        deploy.run(plan, _client(ws))
+    message = str(err.value)
+    assert message.startswith("step 1 [schemas] COMMENT ON TABLE bad IS 'x':")
+    assert "second line" not in message
+    assert "FAILED" in message
+    assert "TABLE_OR_VIEW_NOT_FOUND" in message
+    assert "42P01" in message
+
+
+def test_sdk_error_is_chained_into_a_deploy_error() -> None:
+    ws = FakeWorkspace()
+
+    def boom(**kwargs: Any) -> StatementResponse:
+        raise PermissionDenied("no USE on warehouse", error_code="PERMISSION_DENIED")
+
+    ws.statement_execution.execute_statement = boom  # type: ignore[method-assign]
+    with pytest.raises(deploy.DeployError) as err:
+        deploy.run(_sql_plan("SELECT 1"), _client(ws))
+    assert "step 0 [schemas] SELECT 1" in str(err.value)
+    assert "PermissionDenied" in str(err.value)
+    assert isinstance(err.value.__cause__, deploy.DeployError)
+    assert isinstance(err.value.__cause__.__cause__, PermissionDenied)
+
+
+def test_deploy_stops_at_the_first_failed_step() -> None:
+    ws = FakeWorkspace(statement_execution=FakeStatements(fail_on="bad"))
+    plan = _sql_plan("SELECT 1", "SELECT bad", "SELECT 3")
+    with pytest.raises(deploy.DeployError, match="step 1"):
+        deploy.run(plan, _client(ws))
+    assert [c["statement"] for c in ws.statement_execution.executed] == [
+        "SELECT 1",
+        "SELECT bad",
+    ]
+
+
+def test_missing_warehouse_fails_before_any_call() -> None:
+    ws = FakeWorkspace()
+    with pytest.raises(deploy.DeployError, match="WAREHOUSE_ID"):
+        deploy.LiveClient(ws, {})  # type: ignore[arg-type]
+    with pytest.raises(deploy.DeployError, match="WAREHOUSE_ID"):
+        deploy.LiveClient(ws, {"WAREHOUSE_ID": ""})  # type: ignore[arg-type]
+    assert ws.call_count() == 0
+
+
+# Genie
+
+
+def test_genie_is_created_when_no_space_matches() -> None:
+    other = GenieSpace(space_id="x", title="Another space")
+    ws = FakeWorkspace(genie=FakeGenie(pages=[[other]]))
+    client = _client(ws)
+    _call_genie(client, _genie_body())
+    assert ws.genie.updated == []
+    assert ws.genie.created == [
+        {
+            "warehouse_id": WH,
+            "serialized_space": '{"version": 2}',
+            "title": "Pharma semantic layer",
+            "description": "d",
+            "parent_path": "/Users/me",
+        }
+    ]
+    assert (client.genie_space_id, client.genie_action) == ("new-space", "created")
+
+
+def test_genie_space_id_variable_updates_that_space() -> None:
+    ws = FakeWorkspace()
+    client = _client(ws, GENIE_SPACE_ID="given")
+    _call_genie(client, _genie_body())
+    assert ws.genie.listed == []
+    assert ws.genie.created == []
+    [update] = ws.genie.updated
+    assert update["space_id"] == "given"
+    assert update["serialized_space"] == '{"version": 2}'
+    assert update["warehouse_id"] == WH
+    assert (client.genie_space_id, client.genie_action) == ("given", "updated")
+
+
+def test_genie_space_found_by_title_and_path_is_updated() -> None:
+    title = "Pharma semantic layer"
+    pages = [
+        [
+            GenieSpace(space_id="a", title="Other"),
+            GenieSpace(space_id="b", title=title, parent_path="/Users/someone"),
+        ],
+        [GenieSpace(space_id="c", title=title, parent_path="/Workspace/Users/me/")],
+    ]
+    ws = FakeWorkspace(genie=FakeGenie(pages=pages))
+    client = _client(ws)
+    _call_genie(client, _genie_body())
+    assert ws.genie.listed == [None, "1"]
+    assert [u["space_id"] for u in ws.genie.updated] == ["c"]
+    assert ws.genie.created == []
+    assert client.genie_space_id == "c"
+
+
+def test_default_genie_deploy_accepts_a_single_title_without_listed_parent() -> None:
+    existing = GenieSpace(space_id="default-space", title=DEFAULT_NAMES.genie_title)
+    ws = FakeWorkspace(genie=FakeGenie(pages=[[existing]]))
+    _call_genie(_client(ws), _genie_body())
+    assert [call["space_id"] for call in ws.genie.updated] == ["default-space"]
+    assert ws.genie.created == []
+
+
+def test_two_spaces_with_the_title_need_an_explicit_id() -> None:
+    title = "Pharma semantic layer"
+    spaces = [GenieSpace(space_id=i, title=title) for i in ("a", "b")]
+    ws = FakeWorkspace(genie=FakeGenie(pages=[spaces]))
+    with pytest.raises(deploy.DeployError, match="GENIE_SPACE_ID"):
+        _call_genie(_client(ws), _genie_body())
+    assert ws.genie.created == ws.genie.updated == []

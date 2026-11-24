@@ -133,20 +133,24 @@ def function_statements(
             statements.append(
                 Statement(
                     "governance",
-                    f"CREATE OR REPLACE FUNCTION {_mask_fn(p)}(val {col_type})\n"
-                    f"RETURNS {col_type}\n"
-                    f"COMMENT {sql_str(f'{p.id}: {p.text}')}\n"
-                    f"RETURN {value}",
+                    resources.physical(
+                        f"CREATE OR REPLACE FUNCTION {_mask_fn(p)}(val {col_type})\n"
+                        f"RETURNS {col_type}\n"
+                        f"COMMENT {sql_str(f'{p.id}: {p.text}')}\n"
+                        f"RETURN {value}"
+                    ),
                 )
             )
         elif p.effect == "allow_only":
+            definition = resources.physical(
+                f"CREATE OR REPLACE FUNCTION {_filter_fn(p)}()\n"
+                "RETURNS BOOLEAN\n"
+                f"COMMENT {sql_str(f'{p.id}: {p.text}')}\n"
+            )
             statements.append(
                 Statement(
                     "governance",
-                    f"CREATE OR REPLACE FUNCTION {_filter_fn(p)}()\n"
-                    "RETURNS BOOLEAN\n"
-                    f"COMMENT {sql_str(f'{p.id}: {p.text}')}\n"
-                    f"RETURN {_group_check(p.permits_roles, resources)}",
+                    definition + f"RETURN {_group_check(p.permits_roles, resources)}",
                 )
             )
     return statements

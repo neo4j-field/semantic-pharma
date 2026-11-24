@@ -25,12 +25,8 @@ rejected with INVALID_PARAMETER_VALUE.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
-
-import yaml
 
 from pharma_semantic.databricks.common import (
     CERTIFIED,
@@ -48,12 +44,25 @@ from pharma_semantic.databricks.metric_views import MetricView
 from pharma_semantic.databricks.uc_metadata import (
     TableDoc,
     certification,
-    concept_text,
-    policy_text,
-    table_policies,
 )
-from pharma_semantic.shared.knowledge import metric_guidance, policy_columns
 from pharma_settings.resources import DEFAULT_NAMES
+
+from .genie_examples import (
+    _benchmark_dims,
+    _dev_sql,
+)
+from .genie_examples import (
+    load_dev_questions as load_dev_questions,
+)
+from .genie_instructions import (
+    PRIOR_DECISIONS as PRIOR_DECISIONS,
+)
+from .genie_instructions import (
+    _permitted_rows as _permitted_rows,
+)
+from .genie_instructions import (
+    text_instruction as text_instruction,
+)
 
 SPACE_VERSION = 2
 MAX_DATA_SOURCES = 50
@@ -61,8 +70,6 @@ MAX_INSTRUCTIONS = 100
 MAX_SNIPPETS = 200
 MAX_TEXT_CHARS = 25_000
 
-PRIOR_DECISIONS = "prior_decisions"
-"""The reference set of earlier answers, read with get_reference."""
 
 SPACE_TITLE = DEFAULT_NAMES.genie_title
 SPACE_DESCRIPTION = (
@@ -89,139 +96,6 @@ _ROW_TYPES = {
     MANY_TO_ONE: "FROM_RELATIONSHIP_TYPE_MANY_TO_ONE",
     MANY_TO_MANY: "FROM_RELATIONSHIP_TYPE_MANY_TO_MANY",
 }
-
-
-def _dev_sql(as_of: str) -> dict[str, str]:
-    """Example SQL authored for the C2 dev questions, keyed by question id.
-
-    DEV08 has no example on purpose. Its expected answer is a refusal that the
-    IC goal row filter and the text instruction produce.
-    """
-    year = as_of[:4]
-    valid = (
-        f"b.eff_from <= DATE'{as_of}' "
-        f"AND COALESCE(b.eff_to, DATE'9999-12-31') >= DATE'{as_of}'"
-    )
-    return {
-        "DEV01": f"""\
-WITH last_weeks AS (
-  SELECT DISTINCT wk_end_dt FROM pharma_demo.raw_3p.rxt_wkly
-  ORDER BY wk_end_dt DESC LIMIT 4
-)
-SELECT d.region, SUM(r.trx_qty) AS trx
-FROM pharma_demo.raw_3p.rxt_wkly AS r
-JOIN last_weeks AS w ON w.wk_end_dt = r.wk_end_dt
-JOIN pharma_demo.core.product AS p ON p.prod_ndc11 = r.prod_ndc11
-JOIN pharma_demo.core.prescriber AS pr ON pr.prscrbr_me = r.prscrbr_me
-JOIN pharma_demo.core.account AS a ON a.account_id = pr.account_id
-JOIN {REF_SCHEMA}.dc_service_regions AS s ON ARRAY_CONTAINS(s.states, a.state)
-JOIN supply_demo.dbo.dc AS d ON d.dc_id = s.dc_id
-WHERE UPPER(p.brand_nm) = 'OCULON'
-GROUP BY d.region
-ORDER BY d.region""",
-        "DEV02": f"""\
-SELECT s.supplier_id, s.supplier_nm, COUNT(*) AS open_purchase_orders,
-  SUM(po.qty) AS open_quantity
-FROM supply_demo.dbo.purch_ord AS po
-JOIN supply_demo.dbo.supplier AS s ON s.supplier_id = po.supplier_id
-WHERE po.order_dt <= DATE'{as_of}'
-  AND (po.actual_ship_dt IS NULL OR po.actual_ship_dt > DATE'{as_of}')
-GROUP BY s.supplier_id, s.supplier_nm
-ORDER BY open_purchase_orders DESC, s.supplier_id""",
-        "DEV03": """\
-SELECT district, MEASURE(call_plan_adherence) AS call_plan_adherence
-FROM pharma_semantic.metrics.call_plan_adherence
-WHERE fiscal_quarter = '2026Q3'
-GROUP BY district
-ORDER BY district""",
-        "DEV04": f"""\
-SELECT supplier, MEASURE(late_ship_rate) AS late_ship_rate
-FROM pharma_semantic.metrics.late_ship_rate
-WHERE YEAR(promised_ship_date) = {year}
-GROUP BY supplier
-ORDER BY late_ship_rate DESC
-LIMIT 3""",
-        "DEV05": f"""\
-SELECT p.pack_desc, SUM(ws.units) AS units_shipped
-FROM supply_demo.dbo.whslr_ship AS ws
-JOIN supply_demo.dbo.material_ndc_xref AS x ON x.material_id = ws.material_id
-JOIN pharma_demo.core.product AS p ON p.prod_ndc11 = REPLACE(x.ndc, '-', '')
-WHERE ws.dc_id = 'DC-WEST'
-  AND UPPER(p.brand_nm) = 'OCULON'
-  AND ws.ship_dt BETWEEN DATE'{year}-09-01' AND DATE'{year}-09-30'
-GROUP BY p.pack_desc
-ORDER BY p.pack_desc""",
-        "DEV06": """\
-SELECT spclty, COUNT(*) AS prescribers,
-  AVG(CASE WHEN decile BETWEEN 8 AND 10 THEN 1.0 ELSE 0.0 END) AS high_decile_share
-FROM pharma_demo.core.prescriber
-GROUP BY spclty
-ORDER BY spclty""",
-        "DEV07": f"""\
-WITH RECURSIVE tree (material_id, parent_material_id, level, path)
-MAX RECURSION LEVEL 10 AS (
-  SELECT b.child_material_id, b.parent_material_id, 1,
-    ARRAY(b.parent_material_id, b.child_material_id)
-  FROM supply_demo.dbo.bom AS b
-  WHERE b.parent_material_id = 'FG-2002' AND {valid}
-  UNION ALL
-  SELECT b.child_material_id, b.parent_material_id, t.level + 1,
-    CONCAT(t.path, ARRAY(b.child_material_id))
-  FROM tree AS t
-  JOIN supply_demo.dbo.bom AS b ON b.parent_material_id = t.material_id
-  WHERE {valid} AND t.level < 10
-    AND NOT ARRAY_CONTAINS(t.path, b.child_material_id)
-)
-SELECT t.level, t.material_id, m.material_desc, m.material_typ,
-  t.parent_material_id
-FROM tree AS t
-JOIN supply_demo.dbo.material AS m ON m.material_id = t.material_id
-ORDER BY t.level, t.material_id""",
-        "DEV09": """\
-WITH plan_lives AS (
-  SELECT plan_id, MAX(covered_lives) AS covered_lives
-  FROM pharma_demo.raw_3p.fmly_map
-  GROUP BY plan_id
-)
-SELECT ps.payer_nm, SUM(pl.covered_lives) AS covered_lives
-FROM plan_lives AS pl
-JOIN pharma_demo.core.payer_spine AS ps ON ps.plan_id = pl.plan_id
-GROUP BY ps.payer_nm
-ORDER BY covered_lives DESC""",
-        "DEV10": f"""\
-SELECT ch.chnl_nm,
-  AVG(CASE WHEN c.adj_stat = 'V' THEN 1.0 ELSE 0.0 END) AS reversed_share
-FROM pharma_demo.raw_3p.clmlns_adj AS c
-JOIN pharma_demo.core.product AS p ON p.prod_ndc11 = c.prod_ndc11
-JOIN pharma_demo.core.payer_spine AS ps ON ps.plan_id = c.plan_id
-JOIN pharma_demo.ref.chnl AS ch ON ch.chnl_cd = ps.chnl_cd
-WHERE UPPER(p.brand_nm) = 'OCULON'
-  AND c.clm_dt BETWEEN DATE'{year}-07-01' AND DATE'{year}-09-30'
-GROUP BY ch.chnl_nm
-ORDER BY ch.chnl_nm""",
-    }
-
-
-def load_dev_questions(path: Path | None) -> list[dict[str, Any]]:
-    if path is None or not path.exists():
-        return []
-    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    return list(data.get("questions", []))
-
-
-def _benchmark_dims() -> dict[str, str]:
-    return {
-        "trx_share_by_market": "brand",
-        "paid_rate": "payer",
-        "rejection_rate": "channel",
-        "rejection_rate_by_group": "rate_group",
-        "abandonment_after_rejection": "brand",
-        "ic_attainment": "team",
-        "call_plan_adherence": "team",
-        "late_ship_rate": "supplier",
-        "days_of_supply": "dc_name",
-        "qualified_supplier_count": "material",
-    }
 
 
 @dataclass
@@ -257,157 +131,6 @@ def _column_configs(
         if len(config) > 1:
             out.append(config)
     return sorted(out, key=lambda c: c["column_name"])
-
-
-def _unratified_metrics(ctx: BuildContext) -> list[str]:
-    """Each metric that is not ratified, with its status, so Genie refuses it.
-
-    None of them is a data source of the space, so none is a usable measure.
-    """
-    metrics = ctx.kb.metrics()
-    lines = ["Metrics you must not report"]
-    for link in sorted(ctx.kb.metric_links, key=lambda m: m.name):
-        guidance = metric_guidance(link.status, link.variant_of)
-        if guidance is None:
-            continue
-        metric = metrics.get(link.name)
-        if metric is None:
-            raise CompileError(f"metric link {link.name} has no metric")
-        variant = f", a variant of {link.variant_of}" if link.variant_of else ""
-        lines.append(
-            f"- {link.name} [status: {link.status}]{variant}, from "
-            f"{link.ratified_by}. {metric.description.strip()} {guidance}"
-        )
-    if len(lines) == 1:
-        lines.append("- None.")
-    return lines
-
-
-def _policies_by_table(ctx: BuildContext) -> list[str]:
-    """Each governed table with the policies that restrict it, as on its tags."""
-    lines = ["Policies by table"]
-    for entry in ctx.tables():
-        policies = table_policies(ctx, entry.fq_name)
-        if not policies:
-            continue
-        names = []
-        for p in policies:
-            columns = _uc_columns(entry.fq_name, policy_columns(p, entry.fq_name))
-            on = f" on {', '.join(columns)}" if columns else ""
-            names.append(f"{p.id} ({p.effect}{on})")
-        lines.append(f"- {uc_table(entry.fq_name)}: {', '.join(names)}.")
-    return lines
-
-
-def _permitted_rows(ctx: BuildContext) -> list[str]:
-    """For each table of an ``allow_only`` policy, the roles that see its rows."""
-    lines = []
-    for p in sorted(ctx.kb.policies, key=lambda p: p.id):
-        if p.effect != "allow_only" or not p.permits_roles:
-            continue
-        who = " and ".join(p.permits_roles)
-        for table in p.tables:
-            lines.append(
-                f"- Rows of {uc_table(table)} are visible only to {who}. An empty "
-                "result for another role means the policy hid the rows. Say so "
-                "instead of reporting zero."
-            )
-    return lines
-
-
-def _uc_columns(table: str, columns: Iterable[str]) -> list[str]:
-    return [uc_column(f"{table}.{col}")[1] for col in columns]
-
-
-def _concepts(ctx: BuildContext) -> list[str]:
-    """Each concept with the words a question may use for it and its id prefixes."""
-    lines = [
-        "Concepts",
-        "- A question may name a concept by a synonym, or by an id that starts "
-        "with one of its id prefixes, such as RM-221 for a material.",
-    ]
-    for c in sorted(ctx.kb.concepts, key=lambda c: c.name):
-        if not c.synonyms and not c.id_prefixes:
-            continue
-        where = "; ".join(
-            f"{uc_table(m.table)} ({', '.join(_uc_columns(m.table, m.columns))})"
-            for m in c.maps_to
-        )
-        lines.append(f"- {concept_text(c)} Columns: {where}.")
-    return lines
-
-
-def _prior_decisions(ctx: BuildContext, functions: list[UcFunction]) -> list[str]:
-    """How to read the prior decisions, the arm D side of arm N's similar past
-    answers."""
-    spec = next((s for s in ctx.kb.imported_sets if s.name == PRIOR_DECISIONS), None)
-    reference = next((f for f in functions if f.name == "get_reference"), None)
-    if spec is None or reference is None:
-        raise CompileError("prior decisions need their set and get_reference")
-    return [
-        "Prior decisions",
-        "- Earlier answers are kept as prior decisions, each with "
-        f"{', '.join(spec.fields)}.",
-        f"- Read them with {reference.fq_name}('{PRIOR_DECISIONS}', NULL), or one "
-        f"by its {', '.join(spec.key)} as the key. The agent reads them with the "
-        f"uc_get_reference tool and set_name {PRIOR_DECISIONS}.",
-        "- If a prior decision answered a similar question, start from it and say "
-        "which one you used.",
-    ]
-
-
-def text_instruction(
-    ctx: BuildContext, views: list[MetricView], functions: list[UcFunction]
-) -> str:
-    kb = ctx.kb
-    lines = [
-        "You answer questions over a pharma commercial and supply data estate.",
-        f"Data is current as of {ctx.as_of}. Read relative dates against that day.",
-        "",
-        "Metrics",
-        "- Use the metric views for every ratified metric. Query them with "
-        "MEASURE(<name>) and GROUP BY the dimensions you need.",
-    ]
-    for v in views:
-        if v.ratified:
-            lines.append(f"- {v.name}: {v.fq_name}.")
-    lines += ["", *_unratified_metrics(ctx), "", "Model guidance"]
-    for model in kb.semantic_models:
-        lines.append(f"- {model.name}: {model.instructions}")
-    lines += ["", "Business rules"]
-    for r in sorted(kb.business_rules, key=lambda r: r.id):
-        lines.append(f"- {r.id} {r.name}: {r.text}")
-    lines += ["", "Tables you must not use for reported numbers"]
-    for s in sorted(kb.table_status, key=lambda s: s.table):
-        repl = f" Use {uc_table(s.replaced_by)} instead." if s.replaced_by else ""
-        why = f" {s.reason}" if s.reason else ""
-        lines.append(f"- {uc_table(s.table)} is {s.status}.{why}{repl}")
-    lines += ["", "Policies"]
-    for p in sorted(kb.policies, key=lambda p: p.id):
-        lines.append(f"- {policy_text(p)}")
-    lines += [
-        *_permitted_rows(ctx),
-        "",
-        *_policies_by_table(ctx),
-        "",
-        *_concepts(ctx),
-        "",
-        *_prior_decisions(ctx, functions),
-        "",
-        "Functions",
-    ]
-    for f in functions:
-        params = ", ".join(p.name for p in f.params)
-        lines.append(f"- {f.fq_name}({params}): {f.comment}")
-    lines += [
-        "",
-        "Cross-platform joins",
-        "- Fabric NDCs are dashed. Strip the dashes with REPLACE(ndc, '-', '') "
-        "before you join to pharma_demo.core.product.prod_ndc11.",
-        "- Follow only current BOM edges: eff_from on or before the as-of date and "
-        "eff_to null or on or after it.",
-    ]
-    return "\n".join(lines) + "\n"
 
 
 def _join_specs(edges: list[JoinEdge], in_space: set[str]) -> list[dict[str, Any]]:

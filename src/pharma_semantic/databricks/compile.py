@@ -102,7 +102,7 @@ def _write(path: Path, text: str) -> None:
 
 
 def _write_sql_artifact(out: Path, file: SqlFile, names: ResourceNames) -> None:
-    header = f"{file.title}\n{_HEADER}"
+    header = names.physical(f"{file.title}\n{_HEADER}")
     header_lines = len(header.strip().splitlines()) + 2
     chunks: list[list[Statement]] = [[]]
     lines = header_lines
@@ -124,7 +124,7 @@ def _write_sql_artifact(out: Path, file: SqlFile, names: ResourceNames) -> None:
             if len(chunks) > 1
             else ""
         )
-        _write(output, names.physical(render_sql_file(header + note, statements)))
+        _write(output, render_sql_file(header + note, statements))
         written.add(output)
     for stale in set(path.parent.glob(f"{path.stem}_[0-9][0-9].sql")) - written:
         stale.unlink()
@@ -174,6 +174,12 @@ def compile_all(
 
     def write(path: Path, text: str) -> None:
         _write(out / path, names.physical(text))
+
+    def physical_statement(statement: Statement) -> Statement:
+        # Governance functions render catalog names before adding group literals.
+        if statement.section == "governance":
+            return statement
+        return Statement(statement.section, names.physical(statement.sql))
 
     edges = joins.join_edges(ctx.kb, ctx.catalog)
     comments, docs = uc_metadata.comment_statements(ctx)
@@ -250,7 +256,12 @@ def compile_all(
         SqlFile("80_domain_tags.sql", "Domain membership tags.", domain_tags),
     ]
     for sql_file in sql_files:
-        _write_sql_artifact(out, sql_file, names)
+        physical_file = SqlFile(
+            sql_file.name,
+            sql_file.title,
+            [physical_statement(statement) for statement in sql_file.statements],
+        )
+        _write_sql_artifact(out, physical_file, names)
     for v in views:
         write(Path("metric_views") / f"{v.name}.yaml", v.yaml_text)
     _write(out / "genie/serialized_space.json", dump_json(physical_space))
@@ -324,9 +335,12 @@ def compile_all(
     steps = []
     for phase, items in build:
         for item in items:
-            step = _step(item, phase)
-            if item.section != "genie":
-                step = json.loads(names.physical(dump_json(step)))
+            if isinstance(item, Statement):
+                step = _step(physical_statement(item), phase)
+            else:
+                step = _step(item, phase)
+                if item.section != "genie":
+                    step = json.loads(names.physical(dump_json(step)))
             steps.append(step)
     plan: dict[str, Any] = {
         "catalog_prerequisite": names.semantic_catalog,
