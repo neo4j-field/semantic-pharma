@@ -185,11 +185,12 @@ def test_every_tool_sql_passes_the_harness_guard() -> None:
     )
     handlers = tools.DatabricksTools(executor).handlers()
     handlers["uc_describe"]({"object": "pharma_semantic.metrics.paid_rate"}, Ctx())
+    handlers["uc_describe"]({"object": "supply_demo.dbo.bom"}, Ctx())
     handlers["uc_trace_supply_exposure"]({"supplier_id": "SUP-014"}, Ctx())
     handlers["uc_get_lead_times"]({"material_id": "a", "finished_good": "b"}, Ctx())
     handlers["uc_get_reference"]({"set_name": "lead_times", "key": "API"}, Ctx())
     handlers["uc_check_policy"]({"tables": [], "role": "r", "purpose": "p"}, Ctx())
-    assert len(executor.calls) == 5
+    assert len(executor.calls) == 7
     for sql, *_ in executor.calls:
         check_read_only(sql)
 

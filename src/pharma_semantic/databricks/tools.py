@@ -1,9 +1,10 @@
 """Arm D tools: ``uc_describe`` and the mirrored UC functions.
 
-Each handler takes the C3 tool input and a tool context, runs one ``SELECT`` on
+Each handler takes the C3 tool input and a tool context, runs a ``SELECT`` on
 the Databricks SQL backend as the context's principal, and returns a C3
-``ToolResult``. The mirrored tools take the same input as their arm N
-counterparts and return the function's result rows.
+``ToolResult``. ``uc_describe`` of a foreign catalog object runs a second
+``SELECT`` for the layer's table docs. The mirrored tools take the same input as
+their arm N counterparts and return the function's result rows.
 
 The harness owns the SQL backend. This module sees it only through the
 ``SqlExecutor`` protocol, so it does not import the harness. The harness calls
@@ -19,6 +20,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from pharma_semantic.databricks.common import TABLE_DOCS_FUNCTION, TOOLS_SCHEMA, sql_str
+from pharma_semantic.shared.manifest import FABRIC_NAMESPACE
 from pharma_semantic.shared.tool_contract import (
     ARM_D_FIXED_TOOL_SCHEMAS,
     ARM_N_TOOL_SCHEMAS,
@@ -112,6 +114,11 @@ TOOL_NAMES = (UC_DESCRIBE, *(t.tool for t in MIRRORED))
 
 _NAME_PART = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
+FOREIGN_CATALOGS = frozenset({FABRIC_NAMESPACE.split(".", 1)[0].lower()})
+"""UC catalogs that Databricks reads through a read-only foreign catalog. Their
+tables hold no UC comments, so ``uc_describe`` reads their table docs. These are
+the catalogs of the ``federated_namespace`` values in platforms.yaml."""
+
 
 def _check_input(tool_input: dict[str, Any], params: Sequence[Param]) -> None:
     known = {p.name for p in params}
@@ -150,20 +157,19 @@ def function_sql(tool: MirroredTool, tool_input: dict[str, Any]) -> str:
     return f"SELECT * FROM {tool.fq_function}({args})"
 
 
+def _name_parts(obj: str) -> list[str]:
+    parts = obj.strip().split(".")
+    if len(parts) != 3 or not all(_NAME_PART.match(p) for p in parts):
+        raise ToolInputError("object must be a full name such as catalog.schema.name")
+    return parts
+
+
 def describe_sql(obj: str) -> str:
     """One ``SELECT`` that gathers the UC metadata of a table, view or function.
 
     Each row is one fact: ``(section, name, data_type, comment, value)``.
-
-    The ``doc`` rows come from the layer's table docs, through a function that
-    reads them with its owner's rights. A row with a null name is the table
-    description. ``describe_result`` uses them where UC holds no comment, as on a
-    foreign catalog table.
     """
-    parts = obj.strip().split(".")
-    if len(parts) != 3 or not all(_NAME_PART.match(p) for p in parts):
-        raise ToolInputError("object must be a full name such as catalog.schema.name")
-    cat, sch, name = (sql_str(p.lower()) for p in parts)
+    cat, sch, name = (sql_str(p.lower()) for p in _name_parts(obj))
     rel = f"table_catalog = {cat} AND table_schema = {sch} AND table_name = {name}"
     fn = (
         f"specific_catalog = {cat} AND specific_schema = {sch} "
@@ -190,8 +196,6 @@ def describe_sql(obj: str) -> str:
         "SELECT 'parameter', parameter_name, full_data_type, comment, "
         "parameter_default, ordinal_position "
         f"FROM system.information_schema.parameters WHERE {fn}",
-        "SELECT 'doc', column_name, NULL, comment, NULL, 0 "
-        f"FROM {TABLE_DOCS_FUNCTION}({sql_str('.'.join(p.lower() for p in parts))})",
     ]
     return (
         "SELECT section, name, data_type, comment, value FROM (\n  "
@@ -200,20 +204,44 @@ def describe_sql(obj: str) -> str:
     )
 
 
-def describe_result(
-    obj: str, columns: list[str], rows: list[list[Any]]
-) -> dict[str, Any]:
-    """Fold the fact rows of ``describe_sql`` into one description.
+def is_foreign_object(obj: str) -> bool:
+    """Whether the object sits in a foreign catalog."""
+    return _name_parts(obj)[0].lower() in FOREIGN_CATALOGS
 
-    A table or column with no UC comment takes its text from the ``doc`` rows,
-    so a foreign catalog table reads like a commented managed table.
+
+def docs_sql(obj: str) -> str:
+    """One ``SELECT`` of the layer's table docs for a foreign catalog object.
+
+    The docs come through a function that reads them with its owner's rights.
+    Each row is ``(name, comment)``. A row with a null name is the table
+    description.
     """
-    all_facts = [dict(zip(columns, row, strict=True)) for row in rows]
-    facts = [f for f in all_facts if f["section"] != "doc"]
+    full = ".".join(p.lower() for p in _name_parts(obj))
+    return (
+        "SELECT column_name AS name, comment "
+        f"FROM {TABLE_DOCS_FUNCTION}({sql_str(full)}) ORDER BY name"
+    )
+
+
+def describe_result(
+    obj: str,
+    columns: list[str],
+    rows: list[list[Any]],
+    doc_columns: Sequence[str] = (),
+    doc_rows: Sequence[Sequence[Any]] = (),
+) -> dict[str, Any]:
+    """Fold the fact rows of ``describe_sql`` and the doc rows of ``docs_sql``
+    into one description.
+
+    A table or column with no UC comment takes its text from the doc rows, so a
+    foreign catalog table reads like a commented managed table. The object is
+    found when either statement returned a row.
+    """
+    facts = [dict(zip(columns, row, strict=True)) for row in rows]
+    doc_facts = [dict(zip(doc_columns, row, strict=True)) for row in doc_rows]
     docs = {
         None if f["name"] is None else str(f["name"]).lower(): f["comment"]
-        for f in all_facts
-        if f["section"] == "doc"
+        for f in doc_facts
     }
     out: dict[str, Any] = {
         "object": obj,
@@ -265,7 +293,7 @@ def describe_result(
                         "comment": f["comment"],
                     }
                 )
-    out["found"] = bool(facts)
+    out["found"] = bool(facts) or bool(doc_facts)
     if out["found"] and out["type"] != "FUNCTION":
         if not out["comment"]:
             out["comment"] = docs.get(None) or out["comment"]
@@ -283,6 +311,20 @@ class DatabricksTools:
     error_types: tuple[type[Exception], ...] = ()
     """Exception types the executor raises for a failed statement."""
 
+    def _execute(self, sql: str, ctx: Context, meta: ToolMeta) -> QueryRows:
+        """Run one statement and stamp it in ``meta``. A failed statement is
+        stamped, then its error is raised again."""
+        stamp = StatementStamp(Platform.DATABRICKS, sql, ctx.principal.name)
+        try:
+            out = self.executor.execute(sql, ctx.principal, ROW_LIMIT, TIMEOUT_S)
+        except self.error_types as exc:
+            meta.sql.append(stamp.failed(str(exc)))
+            raise
+        meta.rows_returned = (meta.rows_returned or 0) + len(out.rows)
+        meta.truncated = meta.truncated or out.truncated
+        meta.sql.append(stamp.ok(len(out.rows)))
+        return out
+
     def _run(
         self,
         sql: str,
@@ -290,15 +332,10 @@ class DatabricksTools:
         shape: Callable[[list[str], list[list[Any]], bool], Any],
     ) -> ToolResult:
         meta = ToolMeta(platform=Platform.DATABRICKS)
-        stamp = StatementStamp(Platform.DATABRICKS, sql, ctx.principal.name)
         try:
-            out = self.executor.execute(sql, ctx.principal, ROW_LIMIT, TIMEOUT_S)
+            out = self._execute(sql, ctx, meta)
         except self.error_types as exc:
-            meta.sql.append(stamp.failed(str(exc)))
             return ToolResult(result=None, meta=meta, error=str(exc))
-        meta.rows_returned = len(out.rows)
-        meta.truncated = out.truncated
-        meta.sql.append(stamp.ok(len(out.rows)))
         return ToolResult(result=shape(out.columns, out.rows, out.truncated), meta=meta)
 
     def mirrored(self, tool: MirroredTool) -> Handler:
@@ -329,21 +366,42 @@ class DatabricksTools:
         return handler
 
     def uc_describe(self, tool_input: dict[str, Any], ctx: Context) -> ToolResult:
+        """Describe a table, view or function from the UC information schema.
+
+        A foreign catalog object holds no UC comments, so a second statement
+        reads its table docs. When that statement fails, for example because
+        the docs function is missing, the result keeps the UC facts and says
+        in ``docs_unavailable`` why the docs are missing.
+        """
         try:
             _check_input(tool_input, _UC_DESCRIBE_PARAMS)
             obj = str(tool_input["object"]).strip()
             sql = describe_sql(obj)
+            doc_sql = docs_sql(obj) if is_foreign_object(obj) else None
         except ToolInputError as exc:
             return ToolResult(
                 result=None, meta=ToolMeta(platform=Platform.DATABRICKS), error=str(exc)
             )
-
-        def shape(columns: list[str], rows: list[list[Any]], truncated: bool) -> Any:
-            result = describe_result(obj, columns, rows)
-            result["truncated"] = truncated
-            return result
-
-        return self._run(sql, ctx, shape)
+        meta = ToolMeta(platform=Platform.DATABRICKS)
+        try:
+            facts = self._execute(sql, ctx, meta)
+        except self.error_types as exc:
+            return ToolResult(result=None, meta=meta, error=str(exc))
+        doc_columns: list[str] = []
+        doc_rows: list[list[Any]] = []
+        docs_error: str | None = None
+        if doc_sql is not None:
+            try:
+                docs = self._execute(doc_sql, ctx, meta)
+            except self.error_types as exc:
+                docs_error = str(exc)
+            else:
+                doc_columns, doc_rows = docs.columns, docs.rows
+        result = describe_result(obj, facts.columns, facts.rows, doc_columns, doc_rows)
+        result["truncated"] = meta.truncated
+        if docs_error is not None:
+            result["docs_unavailable"] = docs_error
+        return ToolResult(result=result, meta=meta)
 
     def handlers(self) -> dict[str, Handler]:
         out: dict[str, Handler] = {UC_DESCRIBE: self.uc_describe}
@@ -385,6 +443,7 @@ def tool_handler(name: str) -> Handler:
 
 
 __all__ = [
+    "FOREIGN_CATALOGS",
     "MIRRORED",
     "TOOL_NAMES",
     "UC_DESCRIBE",
@@ -396,7 +455,9 @@ __all__ = [
     "configure",
     "describe_result",
     "describe_sql",
+    "docs_sql",
     "function_sql",
+    "is_foreign_object",
     "literal",
     "tool_handler",
 ]
