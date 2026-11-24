@@ -16,12 +16,14 @@ from collections.abc import Mapping
 from typing import Any
 
 from pharma_semantic.neo4j.model import LoadPlan
+from pharma_semantic.neo4j.semantic import concept_ids, node_key, product_ids
 from pharma_semantic.shared.knowledge import ImportedSet, KnowledgeBase
 
 LEAD_TIMES = "lead_times"
 PRIOR_DECISIONS = "prior_decisions"
 ARTIFACT_LABELS = ("Table", "Concept", "DataProduct", "JoinPath", "Metric")
-"""Labels a decision's ``artifacts_used`` entry may resolve to, in lookup order."""
+"""Labels a decision's ``artifacts_used`` entry may resolve to, in lookup order.
+Concepts and data products are named by name and keyed by id."""
 
 
 class ReferenceDataError(ValueError):
@@ -71,7 +73,7 @@ def compile_reference(
     _regions(plan, imported["dc_service_regions"])
     _lead_times(plan, imported[LEAD_TIMES])
     _substitutes(plan, imported["approved_substitutes"])
-    _decisions(plan, imported[PRIOR_DECISIONS])
+    _decisions(plan, kb, imported[PRIOR_DECISIONS])
 
 
 def _imported_set(
@@ -155,7 +157,20 @@ def _substitutes(plan: LoadPlan, rows: list[dict[str, Any]]) -> None:
             )
 
 
-def _decisions(plan: LoadPlan, rows: list[dict[str, Any]]) -> None:
+def _artifact_node(
+    plan: LoadPlan, ids: Mapping[str, Mapping[str, str]], artifact: str
+) -> tuple[str, str] | None:
+    """The label and key of the node a decision's artifact names, if the plan
+    holds one."""
+    for label in ARTIFACT_LABELS:
+        key = node_key(ids.get(label, {}), artifact)
+        if plan.has_node(label, key):
+            return label, key
+    return None
+
+
+def _decisions(plan: LoadPlan, kb: KnowledgeBase, rows: list[dict[str, Any]]) -> None:
+    ids = {"Concept": concept_ids(kb), "DataProduct": product_ids(kb)}
     for r in rows:
         artifacts = list(r.get("artifacts_used") or [])
         plan.node(
@@ -171,11 +186,9 @@ def _decisions(plan: LoadPlan, rows: list[dict[str, Any]]) -> None:
         )
         plan.rel("MADE_BY", "DecisionTrace", r["id"], "Role", r["role"])
         for artifact in artifacts:
-            label = next(
-                (x for x in ARTIFACT_LABELS if plan.has_node(x, artifact)), None
-            )
-            if label is not None:
-                plan.rel("USED", "DecisionTrace", r["id"], label, artifact)
+            if found := _artifact_node(plan, ids, artifact):
+                label, key = found
+                plan.rel("USED", "DecisionTrace", r["id"], label, key)
         for ordinal, step in enumerate(r.get("sql") or [], start=1):
             sid = f"{r['id']}|{ordinal}"
             plan.node(

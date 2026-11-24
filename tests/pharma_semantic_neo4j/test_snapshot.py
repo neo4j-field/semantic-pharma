@@ -24,7 +24,9 @@ NODES: dict[str, list[dict[str, Any]]] = {
         {"props": {"id": "RM-221", "name": "API", "type": "RAW"}},
         {"props": {"id": "FG-1001", "name": 'Pack\'s "30"', "type": "FG", "x": None}},
     ],
-    "Concept": [{"props": {"name": "Supplier", "aliases": ["vendor", "source"]}}],
+    "Concept": [
+        {"props": {"id": "supplier", "name": "Supplier", "aliases": ["vendor"]}}
+    ],
 }
 RELS: dict[str, list[dict[str, Any]]] = {
     "COMPONENT_OF": [
@@ -37,8 +39,8 @@ RELS: dict[str, list[dict[str, Any]]] = {
     ],
 }
 CONCEPT_RELS = [
-    {"source": "Supplier", "relType": "SUPPLIES", "target": "Material"},
-    {"source": "Material", "relType": "COMPONENT_OF", "target": "Material"},
+    {"source": "supplier", "relType": "SUPPLIES", "target": "material"},
+    {"source": "material", "relType": "COMPONENT_OF", "target": "material"},
 ]
 
 
@@ -82,7 +84,7 @@ def test_export_text() -> None:
         "CREATE (a)-[:COMPONENT_OF {effFrom: date('2024-01-01')}]->(b);"
     ) in lines
     assert (
-        "MATCH (a:Concept {name: 'Supplier'}), (b:Concept {name: 'Material'}) "
+        "MATCH (a:Concept {id: 'supplier'}), (b:Concept {id: 'material'}) "
         "CREATE (a)-[:SUPPLIES]->(b);"
     ) in lines
     # Nodes come before relationships.

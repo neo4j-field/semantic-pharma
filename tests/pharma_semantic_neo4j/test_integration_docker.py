@@ -2,9 +2,10 @@
 
 The test starts ``neo4j:2026.06.0-enterprise`` (or ``PHARMA_NEO4J_TEST_IMAGE``) on
 a free local port, runs the real load, the count checks, the snapshot and every
-tool, then loads again to show the load is idempotent and that a rebuild prunes
-stale nodes. It skips when Docker is not available. Nothing here touches Aura or
-any cloud resource.
+tool, then loads again to show the load is idempotent, that a renamed concept
+keeps its node and its relationships and that a rebuild prunes stale nodes. It
+skips when Docker is not available. Nothing here touches Aura or any cloud
+resource.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ import socket
 import subprocess
 import time
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -28,6 +30,8 @@ from pharma_semantic.neo4j.graph import Neo4jGraph
 from pharma_semantic.neo4j.model import LoadPlan
 from pharma_semantic.neo4j.snapshot import export
 from pharma_semantic.neo4j.tools import NeoTools
+
+from .conftest import rename_concept
 
 IMAGE = os.environ.get("PHARMA_NEO4J_TEST_IMAGE", "neo4j:2026.06.0-enterprise")
 STARTUP_S = 120
@@ -301,6 +305,47 @@ def test_slow_read_times_out_as_a_tool_error(neo4j_driver: Driver) -> None:
     assert out.result is None
     assert out.error is not None
     assert "error" in out.to_dict()
+
+
+def _concept(graph: Neo4jGraph, concept_id: str) -> list[dict[str, Any]]:
+    """Each node with the concept id: its name, element id and every link."""
+    rows = graph.read(
+        "CYPHER 25 MATCH (c:Concept {id: $id}) "
+        "RETURN c.name AS name, elementId(c) AS node, "
+        "COLLECT { MATCH (c)-[r]-(o) "
+        "RETURN [type(r), startNode(r) = c, elementId(o)] } AS links",
+        {"id": concept_id},
+    )
+    return [{**r, "links": sorted(map(tuple, r["links"]))} for r in rows]
+
+
+def test_renamed_concept_keeps_its_node_and_relationships(
+    neo4j_graph: Neo4jGraph, loaded: dict[str, Any], tmp_path: Path
+) -> None:
+    """Loads a knowledge copy with one concept renamed, then restores the layer."""
+    plan: LoadPlan = loaded["plan"]
+    original = export(neo4j_graph).sha256
+    [before] = _concept(neo4j_graph, "purchase-order")
+    assert before["name"] == "PurchaseOrder"
+    assert before["links"]
+
+    renamed = build_plan(rename_concept(tmp_path, "PurchaseOrder", "SupplyOrder"))
+    load(neo4j_graph, renamed, batch_size=50)
+    assert mismatches(plan_checks(neo4j_graph, renamed)) == []
+    [after] = _concept(neo4j_graph, "purchase-order")
+    assert after["name"] == "SupplyOrder"
+    # The same node, linked to the same nodes the same way.
+    assert after["node"] == before["node"]
+    assert after["links"] == before["links"]
+    old = neo4j_graph.read(
+        "CYPHER 25 MATCH (c:Concept {name: $name}) RETURN c.id AS id",
+        {"name": "PurchaseOrder"},
+    )
+    assert old == []
+
+    load(neo4j_graph, plan, batch_size=50)
+    assert _concept(neo4j_graph, "purchase-order") == [before]
+    assert export(neo4j_graph).sha256 == original
 
 
 def test_rebuild_prunes_stale_nodes(

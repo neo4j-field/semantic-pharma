@@ -6,6 +6,11 @@ so each load statement binds both endpoints before it MERGEs the relationship.
 A few relationship types repeat between different label pairs; each pair is a
 separate spec and a separate count check.
 
+Concepts and data products are keyed by their stable ``id`` from the shared
+knowledge, not by their name, so renaming one updates the node in place and keeps
+its relationships. The knowledge names them by name, so the plan builders turn
+each name into its id.
+
 The concept-to-concept relationships from ``domain.yaml`` are the one exception.
 Their types come from the knowledge source, so one statement loads them all with a
 dynamic relationship type.
@@ -51,14 +56,14 @@ NODE_SPECS: tuple[NodeSpec, ...] = (
     NodeSpec("Role", "name"),
     NodeSpec("Standard", "key"),
     NodeSpec("StandardTerm", "id"),
-    NodeSpec("Concept", "name"),
+    NodeSpec("Concept", "id"),
     NodeSpec("SemanticModel", "name"),
     NodeSpec("Join", "id"),
     NodeSpec("Metric", "name"),
     NodeSpec("JoinPath", "name"),
     NodeSpec("BusinessRule", "id"),
     NodeSpec("Policy", "id"),
-    NodeSpec("DataProduct", "name"),
+    NodeSpec("DataProduct", "id"),
     NodeSpec("Report", "name"),
     # reference data
     NodeSpec("ReferenceSet", "name"),
@@ -165,11 +170,11 @@ INDEXES: tuple[tuple[str, str], ...] = (
 """Range indexes on non-key properties that tool queries filter on."""
 
 UNIQUE_PROPS: tuple[tuple[str, str], ...] = (
-    ("Concept", "id"),
-    ("DataProduct", "id"),
+    ("Concept", "name"),
+    ("DataProduct", "name"),
 )
-"""Non-key properties that must be unique: the stable RFC-1034 ids of concepts
-and data products from the shared knowledge."""
+"""Non-key properties that must be unique: the names of concepts and data
+products, which the knowledge and the tools use to find them."""
 
 NODE_KEYS: dict[str, str] = {s.label: s.key for s in NODE_SPECS}
 REL_BY_NAME: dict[str, RelSpec] = {s.name: s for s in REL_SPECS}
