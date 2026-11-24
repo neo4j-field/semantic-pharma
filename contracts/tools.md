@@ -42,6 +42,13 @@ These limits apply to every SQL statement from every arm. That includes SQL that
 - Every call runs as the service principal for the question's role. UC row filters, column masks and ABAC apply to every Databricks statement.
 - No arm gets a harness gate. A statement is never blocked because of a knowledge-layer policy. Governance outcomes are scored afterward from `meta.sql`.
 
+## Tool errors and infrastructure failures
+
+`src/pharma_eval/agent/infra.py` holds the one rule that tells the two apart. The SQL backends, Genie and the arm N tools all use it.
+
+- **Tool error:** A model mistake comes back as an envelope with `error` set, and the agent sees it. Examples are bad SQL, an unknown table, a permission denial, a read-only guard rejection, a tool input error and a statement that runs past `TIMEOUT_S`.
+- **Infrastructure failure:** A dropped connection, a timeout reaching the platform, an HTTP 5xx, or a 429 that is still there after the client's own retries ends the run. The run record carries `infra_error` with the error class and message, and scoring leaves it out. The harness runs it again with the same seed and replicate, up to `infra_retries` more times (`eval/config/harness.yaml`, default 2). Every attempt is recorded.
+
 Platform dialect notes for the agent:
 
 - Databricks tables are named `pharma_demo.<schema>.<table>` in lower case. The dialect is Databricks SQL.
@@ -69,6 +76,7 @@ Result: one entry per table on that platform, in name order.
 - Databricks names are `<schema>.<table>`. Fabric names are `<TABLE>`.
 - `row_count` comes from `contracts/tables.json` on both platforms. This is a deliberate improvement on the original, where Fabric returned `null`.
 - `comment` is the frozen table comment. It is `null` when the original had none.
+- Arm N is the exception. Its `comment` is the graph's text for the table: the curated description when there is one, else the warehouse comment. `get_context` and arm D's UC comments follow the same rule.
 
 ### describe_table
 
@@ -90,7 +98,7 @@ Result:
 }
 ```
 
-- The columns, types, `is_nullable` and table comment come from `contracts/tables.json`. That file is the frozen, original-level snapshot.
+- The columns, types, `is_nullable` and table comment come from `contracts/tables.json`. That file is the frozen, original-level snapshot. Arm N's table comment follows the `list_tables` rule above.
 - Column comments are always `null`. The original served none.
 - `sample_rows` holds up to 3 rows from a live `SELECT`. That statement appears in `meta.sql`.
 - The tool never serves the `governance` block of `tables.json`, and it never serves the richer UC metadata that arm D writes.
@@ -127,14 +135,18 @@ Arm N adds five knowledge-layer tools. Their inputs and outputs follow the origi
 Input:
 
 ```json
-{"question": "string", "role": "FIELD_SALES | COMP_ANALYST | MARKET_ACCESS | SUPPLY_PLANNER", "focus": "optional string"}
+{"question": "string", "role": "FIELD_SALES | COMP_ANALYST | MARKET_ACCESS | SUPPLY_PLANNER", "focus": ["optional", "topics"]}
 ```
+
+`focus` is an optional list of strings. The tool also accepts one string.
 
 Result:
 
 - **concepts:** The list holds matched concepts. Each one has its definition, its business rules, its ratified metrics and the tables and columns it maps to.
 - **data_products:** The list holds the products that cover those concepts, with their owners and reports.
-- **tables:** The list holds the fully qualified tables to use, with any deprecated or sandbox status and the replacement table.
+- **tables:** The list holds the fully qualified tables to use, with any deprecated or sandbox status and the replacement table. Each table's `description` is its curated description, else its warehouse comment.
+
+Policy POL-GOV-04 names `list_deprecated_tables` as its alternative. No arm has that tool. `get_context` reports each table's status instead. Changing the policy text in `policies.yaml` is out of scope for this contract.
 
 ### trace_supply_exposure
 
@@ -174,8 +186,10 @@ Result:
 Input:
 
 ```json
-{"set_name": "supply_contracts | dc_service_regions | list_prices | lead_times | approved_substitutes | prior_decisions", "key": "optional key value"}
+{"set_name": "one of the 11 sets below", "key": "optional key value"}
 ```
+
+The sets are `supply_contracts`, `dc_service_regions`, `list_prices`, `lead_times`, `approved_substitutes`, `prior_decisions`, `market_definition`, `reject_codes`, `channels`, `territories` and `ndc_crosswalk`.
 
 Result: a list of rows from the named set. With `key`, only rows whose key matches are returned. The sets and their fields are defined in `semantic/shared/knowledge/reference_sets.yaml`. The values come from the generator's `data/knowledge/` files.
 
@@ -224,8 +238,4 @@ Result: the UC metadata for a table, view, metric view or function. This include
 
 ### Mirrored UC functions
 
-Arm D gets one tool per UC SQL function that mirrors an arm N tool. The candidates are the supply exposure trace, lead times, reference lookup and policy lookup. Each mirrored tool takes the same input shape as its arm N counterpart. Its output is the function's result rows. The exact set depends on plan Open 4 and on whether Databricks SQL supports the recursive query.
-
-## Open questions
-
-- POL-GOV-04 names `list_deprecated_tables` as its alternative. No arm has that tool. `get_context` reports table status instead.
+Arm D gets one tool per UC SQL function that mirrors an arm N tool: `uc_trace_supply_exposure`, `uc_get_lead_times`, `uc_get_reference` and `uc_check_policy`. Each mirrored tool takes the same input shape as its arm N counterpart. Its output is the function's result rows. `eval/config/arms.yaml` wires them.

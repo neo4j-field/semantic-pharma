@@ -1,18 +1,34 @@
 """pharma-eval: run the agent harness.
 
 pharma-eval run --batch B1 --arms W D N --replicates 5 --seed 7
+    --holdout-questions eval/questions/holdout.yaml --layer-snapshot D=sha256:...
 pharma-eval run --batch B1 --rerun-infra
 pharma-eval schedule --batch B1 --replicates 5 --seed 7
 pharma-eval dry-run --results-dir /tmp/dry
+
+pharma-eval run checks its frozen inputs before it connects to anything. The C1
+manifest hash must match the one the golden answers were built from, and arm D's
+--layer-snapshot must match semantic/databricks/snapshot.json. It exits 2 on a config
+error and 3 when any run ends with an infra error.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from collections import Counter
+from contextlib import ExitStack
+from dataclasses import replace
+from datetime import date
 from pathlib import Path
 
+from pharma_eval.agent.arm_adapters import (
+    arm_n_catalog,
+    configure_arm_d,
+    neo4j_settings,
+    neo_graph,
+)
 from pharma_eval.agent.arm_tools import ArmDeps, build_registry
 from pharma_eval.agent.base_tools import BaseTools, TableCatalog
 from pharma_eval.agent.config import (
@@ -21,7 +37,9 @@ from pharma_eval.agent.config import (
     load_arms_config,
     load_harness_config,
     load_principals,
+    principals_secrets_dir,
     require_env,
+    resolve_application_ids,
 )
 from pharma_eval.agent.fakes import (
     DryRunLLM,
@@ -31,6 +49,7 @@ from pharma_eval.agent.fakes import (
     dry_run_catalog,
 )
 from pharma_eval.agent.genie import GenieAdapter, SdkGenieClient
+from pharma_eval.agent.governance_check import Governance, check_governance
 from pharma_eval.agent.llm import AnthropicMessagesClient, LLMClient
 from pharma_eval.agent.registry import ToolHandler, ToolRegistry
 from pharma_eval.agent.runner import Runner, build_schedule
@@ -40,13 +59,19 @@ from pharma_eval.agent.sql_backends import (
     databricks_backend,
     fabric_backend,
 )
-from pharma_eval.questions import load_questions
+from pharma_eval.questions import Question, load_questions
 from pharma_eval.records import Arm, RunRecord, read_runs
+from pharma_semantic.shared.manifest import ManifestError, load_manifest
 from pharma_semantic.shared.tool_contract import Platform
 
 DEFAULT_CONFIG = Path("eval/config")
 DEFAULT_QUESTIONS = Path("eval/questions/questions.yaml")
+DEFAULT_DEV_QUESTIONS = Path("eval/questions/dev.yaml")
 DEFAULT_RESULTS = Path("eval/results")
+DEFAULT_MANIFEST = Path("data/manifest.json")
+DEFAULT_GOLDEN = Path("eval/golden/golden_answers.json")
+DEFAULT_DBX_SNAPSHOT = Path("semantic/databricks/snapshot.json")
+INFRA_EXIT = 3
 
 
 def _registries(
@@ -54,17 +79,105 @@ def _registries(
     arms: list[Arm],
     base: BaseTools,
     genie_handler: ToolHandler | None,
+    arm_bases: dict[Arm, BaseTools] | None = None,
 ) -> dict[Arm, ToolRegistry]:
-    deps = ArmDeps(base=base, genie_handler=genie_handler)
-    return {arm: build_registry(arms_cfg[arm], deps) for arm in arms}
+    """One registry per arm. arm_bases gives an arm its own base tools."""
+    bases = arm_bases or {}
+    return {
+        arm: build_registry(
+            arms_cfg[arm],
+            ArmDeps(base=bases.get(arm, base), genie_handler=genie_handler),
+        )
+        for arm in arms
+    }
 
 
 def _parse_snapshots(values: list[str]) -> dict[Arm, str]:
     snapshots = {}
     for value in values:
         arm, _, digest = value.partition("=")
-        snapshots[Arm(arm)] = digest
+        try:
+            snapshots[Arm(arm)] = digest
+        except ValueError as exc:
+            raise ConfigError(f"--layer-snapshot {value!r} is not ARM=HASH") from exc
     return snapshots
+
+
+def _json_field(path: Path, key: str) -> str:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError as exc:
+        raise ConfigError(f"{path} does not exist") from exc
+    except json.JSONDecodeError as exc:
+        raise ConfigError(f"{path} is not valid JSON: {exc}") from exc
+    value = data.get(key) if isinstance(data, dict) else None
+    if not isinstance(value, str) or not value:
+        raise ConfigError(f"{path} has no {key}")
+    return value
+
+
+def frozen_manifest_hash(manifest: Path, golden: Path) -> str:
+    """The C1 manifest hash, refused unless the golden answers were built from it."""
+    try:
+        actual = load_manifest(manifest).manifest_hash
+    except FileNotFoundError as exc:
+        raise ConfigError(f"{manifest} does not exist; run pharma-data first") from exc
+    except (ManifestError, json.JSONDecodeError) as exc:
+        raise ConfigError(f"{manifest}: {exc}") from exc
+    expected = _json_field(golden, "manifest_hash")
+    if actual != expected:
+        raise ConfigError(
+            f"{manifest} has manifest hash {actual}, but {golden} was built from "
+            f"{expected}. The data and the golden answers must come from one seed."
+        )
+    return actual
+
+
+def check_layer_snapshots(
+    snapshots: dict[Arm, str], arms: list[Arm], dbx_snapshot: Path
+) -> None:
+    """Arm D runs only against the frozen Databricks layer."""
+    if Arm.DATABRICKS not in arms:
+        return
+    expected = _json_field(dbx_snapshot, "layer_snapshot")
+    given = snapshots.get(Arm.DATABRICKS)
+    if not given:
+        raise ConfigError(
+            f"arm D needs --layer-snapshot D=<hash>; {dbx_snapshot} has {expected}"
+        )
+    if given != expected:
+        raise ConfigError(
+            f"--layer-snapshot D={given} does not match {expected} in {dbx_snapshot}"
+        )
+
+
+def load_question_files(
+    paths: list[Path], holdout_paths: list[Path]
+) -> tuple[str, list[Question]]:
+    """Every question from the eval and holdout files, for one interleaved batch."""
+    sets = [load_questions(p) for p in paths]
+    sets += [load_questions(p, holdout=True) for p in holdout_paths]
+    as_ofs = {s.as_of for s in sets}
+    if len(as_ofs) != 1:
+        raise ConfigError(f"question files disagree on as_of: {sorted(as_ofs)}")
+    questions = [q for s in sets for q in s.questions]
+    counts = Counter(q.id for q in questions)
+    duplicates = sorted(i for i, n in counts.items() if n > 1)
+    if duplicates:
+        raise ConfigError(f"question ids appear in more than one file: {duplicates}")
+    return as_ofs.pop(), questions
+
+
+def select_questions(
+    questions: list[Question], ids: list[str] | None
+) -> list[Question]:
+    if not ids:
+        return questions
+    by_id = {q.id: q for q in questions}
+    unknown = [i for i in ids if i not in by_id]
+    if unknown:
+        raise ConfigError(f"unknown question ids {unknown}")
+    return [by_id[i] for i in ids]
 
 
 def _print_record(record: RunRecord) -> None:
@@ -79,17 +192,25 @@ def _print_record(record: RunRecord) -> None:
 def cmd_run(args: argparse.Namespace) -> int:
     harness = load_harness_config(args.config_dir / "harness.yaml")
     arms_cfg = load_arms_config(args.config_dir / "arms.yaml")
-    principals = load_principals(args.config_dir / "principals.yaml")
-    qset = load_questions(args.questions, holdout=args.holdout)
+    principals_file = args.config_dir / "principals.yaml"
+    principals = load_principals(principals_file)
+    as_of, questions = load_question_files(
+        args.questions or [DEFAULT_QUESTIONS], args.holdout_questions
+    )
     arms = [Arm(a) for a in args.arms]
+    snapshots = _parse_snapshots(args.layer_snapshot)
+    check_layer_snapshots(snapshots, arms, args.dbx_snapshot)
+    manifest_hash = frozen_manifest_hash(args.manifest, args.golden)
     catalog_path = Path(harness.table_catalog)
     if not catalog_path.exists():
-        raise ConfigError(f"{catalog_path} does not exist yet; WS-KNOW writes it (C1)")
-    host = require_env(harness.databricks["host_env"])
+        raise ConfigError(
+            f"{catalog_path} does not exist; run `pharma-knowledge contracts` to "
+            "derive it from the C1 manifest"
+        )
+    endpoint = harness.databricks_endpoint()
+    principals = resolve_application_ids(principals)
     backends: dict[Platform, SqlBackend] = {
-        Platform.DATABRICKS: databricks_backend(
-            host, require_env(harness.databricks["http_path_env"])
-        ),
+        Platform.DATABRICKS: databricks_backend(endpoint),
         Platform.FABRIC: fabric_backend(
             require_env(harness.fabric["server_env"]), harness.fabric["database"]
         ),
@@ -98,7 +219,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     if Arm.DATABRICKS in arms:
         adapter = GenieAdapter(
             space_id=require_env(harness.databricks["genie_space_id_env"]),
-            client_for=lambda p: SdkGenieClient.for_principal(host, p),
+            client_for=lambda p: SdkGenieClient.for_principal(endpoint.url, p),
             settings=harness.genie,
         )
         genie_handler = adapter.handler
@@ -108,37 +229,62 @@ def cmd_run(args: argparse.Namespace) -> int:
         effort=harness.effort,
         thinking_display=harness.thinking_display,
     )
-    with closing_backends(dict(backends)):
-        base = BaseTools(
-            TableCatalog.load(catalog_path), backends, harness.describe_sample_rows
-        )
+    with ExitStack() as stack:
+        stack.enter_context(closing_backends(dict(backends)))
+        if Arm.DATABRICKS in arms:
+            dbx = backends[Platform.DATABRICKS]
+            check_governance(dbx, principals.values(), Governance.load())
+            configure_arm_d(dbx)
+        catalog = TableCatalog.load(catalog_path)
+        base = BaseTools(catalog, backends, harness.describe_sample_rows)
+        arm_bases: dict[Arm, BaseTools] = {}
+        if Arm.NEO4J in arms:
+            settings = neo4j_settings(principals_secrets_dir(principals_file))
+            graph = stack.enter_context(
+                neo_graph(settings, date.fromisoformat(as_of) if as_of else None)
+            )
+            arm_bases[Arm.NEO4J] = replace(base, catalog=arm_n_catalog(catalog, graph))
         runner = Runner(
             results_dir=args.results_root / args.batch,
             harness=harness,
             arm_prompts={a: arms_cfg[a].prompt for a in arms},
-            registries=_registries(arms_cfg, arms, base, genie_handler),
+            registries=_registries(arms_cfg, arms, base, genie_handler, arm_bases),
             principals=principals,
             llm=llm,
-            as_of=qset.as_of,
-            manifest_hash=args.manifest_hash,
-            layer_snapshots=_parse_snapshots(args.layer_snapshot),
+            as_of=as_of,
+            manifest_hash=manifest_hash,
+            layer_snapshots=snapshots,
         )
         schedule = build_schedule(
-            args.batch, arms, qset.select(args.ids), args.replicates, args.seed
+            args.batch,
+            arms,
+            select_questions(questions, args.ids),
+            args.replicates,
+            args.seed,
         )
         records = runner.run_all(
             schedule, only_failed=args.rerun_infra, on_record=_print_record
         )
-    failures = sum(1 for r in records if r.infra_error)
-    print(f"{len(records)} runs written, {failures} infra failures")
-    return 0
+    unresolved = sorted(runner.failed_ids() & {r.run_id for r in records})
+    attempts = sum(1 for r in records if r.infra_error)
+    print(
+        f"{len(records)} attempts written, {attempts} infra errors, "
+        f"{len(unresolved)} runs still failed after retries"
+    )
+    return INFRA_EXIT if unresolved else 0
 
 
 def cmd_schedule(args: argparse.Namespace) -> int:
-    qset = load_questions(args.questions)
+    _, questions = load_question_files(
+        args.questions or [DEFAULT_QUESTIONS], args.holdout_questions
+    )
     arms = [Arm(a) for a in args.arms]
     schedule = build_schedule(
-        args.batch, arms, qset.select(args.ids), args.replicates, args.seed
+        args.batch,
+        arms,
+        select_questions(questions, args.ids),
+        args.replicates,
+        args.seed,
     )
     for spec in schedule:
         print(spec.run_id)
@@ -190,25 +336,45 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    def common(p: argparse.ArgumentParser, questions: Path = DEFAULT_QUESTIONS) -> None:
+    def common(p: argparse.ArgumentParser) -> None:
         p.add_argument("--config-dir", type=Path, default=DEFAULT_CONFIG)
-        p.add_argument("--questions", type=Path, default=questions)
         p.add_argument(
             "--arms", nargs="+", default=["W", "D", "N"], choices=["W", "D", "N"]
         )
 
+    def question_files(p: argparse.ArgumentParser) -> None:
+        p.add_argument(
+            "--questions",
+            type=Path,
+            action="append",
+            help=f"an eval question file; repeatable; default {DEFAULT_QUESTIONS}",
+        )
+        p.add_argument(
+            "--holdout-questions",
+            type=Path,
+            action="append",
+            default=[],
+            help="a holdout question file; repeatable; runs in the same batch",
+        )
+
     run = sub.add_parser("run", help="run a batch against the real platforms and API")
     common(run)
+    question_files(run)
     run.add_argument("--batch", required=True)
     run.add_argument("--ids", nargs="*", help="question ids; default all")
     run.add_argument("--replicates", type=int, default=5)
     run.add_argument("--seed", type=int, default=0)
     run.add_argument("--results-root", type=Path, default=DEFAULT_RESULTS)
-    run.add_argument("--manifest-hash", default="unknown")
+    run.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
+    run.add_argument("--golden", type=Path, default=DEFAULT_GOLDEN)
+    run.add_argument("--dbx-snapshot", type=Path, default=DEFAULT_DBX_SNAPSHOT)
     run.add_argument(
-        "--layer-snapshot", action="append", default=[], metavar="ARM=HASH"
+        "--layer-snapshot",
+        action="append",
+        default=[],
+        metavar="ARM=HASH",
+        help="required for arm D",
     )
-    run.add_argument("--holdout", action="store_true", help="mark questions as holdout")
     run.add_argument(
         "--rerun-infra",
         action="store_true",
@@ -218,6 +384,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     sched = sub.add_parser("schedule", help="print the interleaved run order")
     common(sched)
+    question_files(sched)
     sched.add_argument("--batch", required=True)
     sched.add_argument("--ids", nargs="*")
     sched.add_argument("--replicates", type=int, default=5)
@@ -225,7 +392,8 @@ def build_parser() -> argparse.ArgumentParser:
     sched.set_defaults(func=cmd_schedule)
 
     dry = sub.add_parser("dry-run", help="every arm on one dev question with fakes")
-    common(dry, Path("eval/questions/dev.yaml"))
+    common(dry)
+    dry.add_argument("--questions", type=Path, default=DEFAULT_DEV_QUESTIONS)
     dry.add_argument("--question-id", default="DEV01")
     dry.add_argument("--results-dir", type=Path, required=True)
     dry.set_defaults(func=cmd_dry_run)

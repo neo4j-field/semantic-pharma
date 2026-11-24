@@ -11,17 +11,24 @@ prices:
   cache_read: 0.20
   cache_write: 5.0
 # Platform endpoints come from environment variables. Names only, never values.
+# DATABRICKS_HOST may be a bare host or an https URL. The warehouse path is read from
+# http_path_env, or built as /sql/1.0/warehouses/<id> from warehouse_id_env.
 databricks:
   host_env: DATABRICKS_HOST
-  http_path_env: DATABRICKS_WAREHOUSE_HTTP_PATH
+  http_path_env: DATABRICKS_HTTP_PATH
+  warehouse_id_env: DATABRICKS_WAREHOUSE_ID
   genie_space_id_env: PHARMA_GENIE_SPACE_ID
 fabric:
   server_env: FABRIC_SQL_ENDPOINT
   database: SUPPLY_DEMO
-# Frozen original-level table metadata for describe_table and list_tables. WS-SHARED writes it.
+# Frozen original-level table metadata for describe_table and list_tables.
+# pharma_semantic.shared.contracts writes it.
 table_catalog: contracts/tables.json
 # Rows of sample data that describe_table adds, fetched through the same principal.
 describe_sample_rows: 3
+# Extra attempts, with the same seed and replicate, for a run that ends with an
+# infra error: a dropped connection, a platform timeout, an HTTP 5xx or a 429.
+infra_retries: 2
 genie:
   timeout_s: 180
   poll_initial_s: 1.0

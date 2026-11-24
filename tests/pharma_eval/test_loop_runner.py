@@ -154,15 +154,16 @@ def test_runner_records_infra_errors_and_reruns(root: Path, tmp_path: Path) -> N
     question = load_questions(root / "eval/questions/questions.yaml").by_id("Q2")
     schedule = [RunSpec("B1", Arm.WAREHOUSE, question, 1)]
     failing = _runner(root, tmp_path, FailingLLM())
-    [record] = failing.run_all(schedule)
-    assert record.infra_error is not None
-    assert "LLMError" in record.infra_error
+    # The first attempt plus harness.infra_retries (2) more, all recorded.
+    records = failing.run_all(schedule)
+    assert len(records) == 3
+    assert all(r.infra_error and "LLMError" in r.infra_error for r in records)
     assert failing.failed_ids() == {"B1_W_Q2_r1"}
     fixed = _runner(root, tmp_path, ScriptedLLM([text_response("ok")]))
     assert len(fixed.run_all(schedule, only_failed=True)) == 1
     assert fixed.failed_ids() == set()
     assert fixed.run_all(schedule) == []
-    assert len(read_runs(fixed.runs_path)) == 2
+    assert len(read_runs(fixed.runs_path)) == 4
 
 
 def test_dry_run_cli(

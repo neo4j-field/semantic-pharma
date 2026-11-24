@@ -91,7 +91,18 @@ RETURN t.fqName AS table,
        t.status AS status,
        replacement.fqName AS replaced_by,
        t.statusReason AS reason,
-       t.description AS description
+       t.description AS description,
+       t.comment AS comment
+ORDER BY table
+
+// name: table_descriptions
+// Every table's curated description and warehouse comment. tools.py picks the
+// description when there is one, else the comment, for list_tables and describe_table.
+CYPHER 25
+MATCH (t:Table)
+RETURN t.fqName AS table,
+       t.description AS description,
+       t.comment AS comment
 ORDER BY table
 
 // name: supply_starting_materials

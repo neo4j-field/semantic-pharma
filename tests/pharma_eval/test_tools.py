@@ -5,7 +5,12 @@ from typing import Any
 
 import pytest
 
-from pharma_eval.agent.arm_tools import STUB_ERROR, ArmDeps, build_registry
+from pharma_eval.agent.arm_tools import (
+    REFERENCE_SETS,
+    STUB_ERROR,
+    ArmDeps,
+    build_registry,
+)
 from pharma_eval.agent.base_tools import BaseTools
 from pharma_eval.agent.config import (
     ArmConfig,
@@ -24,6 +29,7 @@ from pharma_eval.agent.genie import GenieAdapter
 from pharma_eval.agent.registry import ToolContext, ToolError, ToolRegistry, ToolSpec
 from pharma_eval.agent.sql_backends import QueryResult, SqlBackend
 from pharma_eval.records import Arm
+from pharma_semantic.shared.knowledge import load_knowledge
 from pharma_semantic.shared.tool_contract import (
     ARM_D_FIXED_TOOLS,
     ARM_N_TOOLS,
@@ -94,7 +100,7 @@ def test_run_sql_enforces_read_only_and_row_limit(ctx: ToolContext) -> None:
         "run_sql", {"platform": "databricks", "sql": "DROP TABLE x"}, ctx
     )
     assert denied.error is not None
-    assert "read-only" in denied.error
+    assert "only SELECT" in denied.error
     backend = base.backends[Platform.DATABRICKS]
     assert isinstance(backend, FakeSqlBackend)
     assert [sql for _, sql in backend.calls] == ["SELECT n"]
@@ -113,7 +119,7 @@ def test_run_sql_reports_platform_errors(ctx: ToolContext) -> None:
 def test_list_and_describe(ctx: ToolContext) -> None:
     registry = _registry(_base())
     tables = registry.dispatch("list_tables", {"platform": "fabric"}, ctx).result
-    assert [t["table_name"] for t in tables] == ["SUPPLY_DEMO.dbo.BOM"]
+    assert [t["table_name"] for t in tables] == ["BOM"]
     out = registry.dispatch(
         "describe_table", {"platform": "fabric", "table": "bom"}, ctx
     )
@@ -204,3 +210,10 @@ def test_genie_timeout_and_failure_become_tool_errors(ctx: ToolContext) -> None:
     )
     with pytest.raises(ToolError, match="failed"):
         failed.handler({"question": "q"}, ctx)
+
+
+def test_reference_sets_match_the_knowledge_layer() -> None:
+    kb = load_knowledge()
+    names = [s.name for s in (*kb.imported_sets, *kb.warehouse_sets)]
+    assert sorted(REFERENCE_SETS) == sorted(names)
+    assert len(REFERENCE_SETS) == 11

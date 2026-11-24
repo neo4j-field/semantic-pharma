@@ -1,14 +1,18 @@
 """Base tools for every arm: list_tables, describe_table and run_sql on both platforms.
 
 list_tables and describe_table serve the frozen, original-level metadata in
-contracts/tables.json, so no arm reads the richer UC comments that arm D writes.
-describe_table adds a few sample rows fetched through the run's principal.
+contracts/tables.json. Arms W and D see its comments as they are; arm D reads its
+richer UC comments through uc_describe. Arm N's catalog swaps each table comment for
+the graph's text, the curated description when there is one, else the warehouse
+comment (TableCatalog.with_comments). describe_table adds a few sample rows fetched
+through the run's principal.
 """
 
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from collections.abc import Mapping
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -25,9 +29,6 @@ from pharma_semantic.shared.tool_contract import (
     utc_timestamp,
 )
 
-DATABRICKS_CATALOG = "pharma_demo"
-FABRIC_DATABASE = "SUPPLY_DEMO"
-
 
 @dataclass(frozen=True)
 class ColumnInfo:
@@ -39,7 +40,7 @@ class ColumnInfo:
 
 @dataclass(frozen=True)
 class TableInfo:
-    """One table in the frozen catalog. name is the full platform name."""
+    """One table in the frozen catalog. name is the fully qualified platform name."""
 
     platform: Platform
     name: str
@@ -48,22 +49,32 @@ class TableInfo:
     columns: tuple[ColumnInfo, ...] = ()
 
     @property
-    def short_name(self) -> str:
-        """schema.table, the form used in SQL against the default catalog."""
-        return ".".join(self.name.split(".")[-2:])
+    def display_name(self) -> str:
+        """The C3 form: schema.table on Databricks and the bare TABLE on Fabric."""
+        keep = 1 if self.platform == Platform.FABRIC else 2
+        return ".".join(self.name.split(".")[-keep:])
 
 
 def _norm(name: str) -> str:
     return name.strip().strip('"`[]').lower()
 
 
+def _nullable(value: Any) -> bool:
+    """tables.json writes "YES" or "NO". A JSON boolean is accepted too."""
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().upper() != "NO"
+
+
 @dataclass
 class TableCatalog:
     """The frozen table metadata from contracts/tables.json.
 
-    Assumed shape, pending WS-KNOW's C1 file:
-    {"tables": [{"platform", "name", "comment", "row_count",
-                 "columns": [{"name", "type", "nullable", "comment"}]}]}
+    pharma_semantic.shared.contracts writes the file. The fields read here are
+    {"tables": [{"platform", "fq_name", "name", "comment", "row_count",
+                 "columns": [{"name", "type", "nullable": "YES" | "NO", "comment"}]}]}
+    fq_name is the fully qualified name. name is the bare table name and is used
+    only when fq_name is absent.
     """
 
     tables: list[TableInfo] = field(default_factory=list)
@@ -73,14 +84,14 @@ class TableCatalog:
         tables = [
             TableInfo(
                 platform=Platform(t["platform"]),
-                name=str(t["name"]),
+                name=str(t.get("fq_name") or t["name"]),
                 comment=t.get("comment"),
                 row_count=t.get("row_count"),
                 columns=tuple(
                     ColumnInfo(
                         name=str(c["name"]),
                         type=str(c["type"]),
-                        nullable=bool(c.get("nullable", True)),
+                        nullable=_nullable(c.get("nullable", "YES")),
                         comment=c.get("comment"),
                     )
                     for c in t.get("columns", ())
@@ -94,22 +105,50 @@ class TableCatalog:
     def load(cls, path: Path) -> TableCatalog:
         return cls.from_dict(json.loads(path.read_text(encoding="utf-8")))
 
+    def with_comments(self, comments: Mapping[str, str | None]) -> TableCatalog:
+        """A copy whose table comments come from comments, keyed by fq name.
+
+        Tables missing from comments keep their own comment. Column comments stay.
+        """
+        by_name = {name.lower(): text for name, text in comments.items()}
+        return TableCatalog(
+            tables=[
+                replace(t, comment=by_name[t.name.lower()])
+                if t.name.lower() in by_name
+                else t
+                for t in self.tables
+            ]
+        )
+
     def on(self, platform: Platform) -> list[TableInfo]:
-        return [t for t in self.tables if t.platform == platform]
+        return sorted(
+            (t for t in self.tables if t.platform == platform),
+            key=lambda t: t.display_name.lower(),
+        )
 
     def find(self, platform: Platform, table: str) -> TableInfo:
-        """Match a full, schema-qualified or bare table name, ignoring case."""
+        """Match a fully qualified, schema.table or bare table name, ignoring case.
+
+        A name that matches more than one table is an error that lists them.
+        """
         wanted = [p for p in (_norm(part) for part in table.split(".")) if p]
-        for info in self.on(platform):
-            parts = [p.lower() for p in info.name.split(".")]
-            if wanted and parts[-len(wanted) :] == wanted:
-                return info
-        raise ToolError(f"table {table} not found on {platform}")
+        matches = [
+            info
+            for info in self.on(platform)
+            if wanted
+            and [p.lower() for p in info.name.split(".")][-len(wanted) :] == wanted
+        ]
+        if not matches:
+            raise ToolError(f"table {table} not found on {platform}")
+        if len(matches) > 1:
+            names = ", ".join(m.display_name for m in matches)
+            raise ToolError(f"table {table} is ambiguous on {platform}: {names}")
+        return matches[0]
 
 
 def sample_sql(info: TableInfo, rows: int) -> str:
     if info.platform == Platform.FABRIC:
-        return f"SELECT TOP {rows} * FROM {info.short_name}"
+        return f"SELECT TOP {rows} * FROM {info.name}"
     return f"SELECT * FROM {info.name} LIMIT {rows}"
 
 
@@ -140,7 +179,11 @@ class BaseTools:
     def list_tables(self, tool_input: dict[str, Any], ctx: ToolContext) -> ToolResult:
         platform = Platform(tool_input["platform"])
         tables = [
-            {"table_name": t.name, "row_count": t.row_count, "comment": t.comment}
+            {
+                "table_name": t.display_name,
+                "row_count": t.row_count,
+                "comment": t.comment,
+            }
             for t in self.catalog.on(platform)
         ]
         return ToolResult(
@@ -153,7 +196,7 @@ class BaseTools:
         platform = Platform(tool_input["platform"])
         info = self.catalog.find(platform, str(tool_input["table"]))
         result: dict[str, Any] = {
-            "table": info.name,
+            "table": info.display_name,
             "comment": info.comment,
             "columns": [
                 {
@@ -204,12 +247,22 @@ class BaseTools:
     def run_sql(self, tool_input: dict[str, Any], ctx: ToolContext) -> ToolResult:
         platform = Platform(tool_input["platform"])
         sql = str(tool_input["sql"])
+        meta = ToolMeta(platform=platform)
+        started_at = utc_timestamp()
         try:
             check_read_only(sql)
         except ReadOnlyViolationError as exc:
-            raise ToolError(str(exc)) from exc
-        meta = ToolMeta(platform=platform)
-        started_at = utc_timestamp()
+            # The auditor sees rejected attempts too, so they go into meta.sql.
+            meta.sql.append(
+                SqlStatement(
+                    platform=platform,
+                    sql=sql,
+                    error=str(exc),
+                    principal=ctx.principal.name,
+                    started_at=started_at,
+                )
+            )
+            return ToolResult(result=None, meta=meta, error=str(exc))
         try:
             out = self._backend(platform).execute(
                 sql, ctx.principal, ROW_LIMIT, TIMEOUT_S

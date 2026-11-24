@@ -264,6 +264,56 @@ def test_get_context_with_no_match_skips_detail_reads() -> None:
     assert [n for n, _ in graph.calls] == ["context_terms"]
 
 
+TABLE_TEXT_ROWS = [
+    {
+        "table": "SUPPLY_DEMO.dbo.BOM",
+        "description": "Curated: the current bill of materials.",
+        "comment": "BOM table",
+    },
+    {
+        "table": "SUPPLY_DEMO.dbo.SUPPLIER",
+        "description": None,
+        "comment": "Supplier master",
+    },
+]
+
+
+def test_get_context_tables_prefer_description_over_comment() -> None:
+    """R2 item 25: coalesce(t.description, t.comment), the rule arm D uses."""
+    graph = FakeGraph(
+        {
+            "context_terms": [
+                {"concept": "Supplier", "metrics": [], "tables": [], "products": []}
+            ],
+            "context_concepts": [
+                {
+                    "name": "Supplier",
+                    "maps_to": [
+                        {"table": "SUPPLY_DEMO.dbo.BOM", "columns": []},
+                        {"table": "SUPPLY_DEMO.dbo.SUPPLIER", "columns": []},
+                    ],
+                }
+            ],
+            "context_tables": [{**row, "status": None} for row in TABLE_TEXT_ROWS],
+        }
+    )
+    out = NeoTools(graph).get_context({"question": "supplier", "role": "R"})
+    tables = {t["table"]: t for t in ok(out)["tables"]}
+    both = tables["SUPPLY_DEMO.dbo.BOM"]
+    assert both["description"] == "Curated: the current bill of materials."
+    only_comment = tables["SUPPLY_DEMO.dbo.SUPPLIER"]
+    assert only_comment["description"] == "Supplier master"
+    assert all("comment" not in t for t in tables.values())
+
+
+def test_table_descriptions_prefer_description_over_comment() -> None:
+    graph = FakeGraph({"table_descriptions": TABLE_TEXT_ROWS})
+    assert NeoTools(graph).table_descriptions() == {
+        "SUPPLY_DEMO.dbo.BOM": "Curated: the current bill of materials.",
+        "SUPPLY_DEMO.dbo.SUPPLIER": "Supplier master",
+    }
+
+
 def test_trace_shape() -> None:
     graph = FakeGraph(trace_rows())
     result = ok(

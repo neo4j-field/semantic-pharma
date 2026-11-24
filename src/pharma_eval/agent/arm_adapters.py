@@ -1,0 +1,137 @@
+"""Wire the arm N and arm D tool implementations into the harness.
+
+eval/config/arms.yaml names the factories here and in pharma_semantic.databricks.tools.
+Both look up their backend when a tool is called, so the CLI configures them once
+before the run and an unconfigured tool returns a C3 error envelope.
+
+Arm N: NeoTools handlers take one argument. neo_tool adapts them to the harness
+shape (tool_input, ctx). The graph comes from the secrets dir's aura.env. Arm N's
+base tools read table text from the graph too; see arm_n_catalog.
+
+Arm D: the Databricks tools build their SQL from agent input with literals. The
+executor the CLI gives them runs the read-only guard first, the same guard run_sql
+uses, and maps a rejection to the error type the tools record in meta.sql.
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Iterator, Mapping
+from contextlib import ExitStack, contextmanager
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+from neo4j.exceptions import DriverError, Neo4jError
+
+from pharma_eval.agent.base_tools import TableCatalog
+from pharma_eval.agent.config import ConfigError, Principal, read_env_file
+from pharma_eval.agent.infra import infra_error, is_infra_failure
+from pharma_eval.agent.registry import ToolContext, ToolError, ToolHandler
+from pharma_eval.agent.sql_backends import QueryResult, SqlBackend, SqlExecutionError
+from pharma_eval.agent.sql_guard import ReadOnlyViolationError, check_read_only
+from pharma_semantic.databricks import tools as dbx_tools
+from pharma_semantic.neo4j.config import Neo4jSettings, SettingsError
+from pharma_semantic.neo4j.graph import Graph
+from pharma_semantic.neo4j.graph import connect as connect_graph
+from pharma_semantic.neo4j.tools import NeoTools, Tool
+from pharma_semantic.shared.tool_contract import ToolResult
+
+AURA_ENV = "aura.env"
+
+_neo_tools: dict[str, Tool] | None = None
+
+
+class GuardedExecutor:
+    """A SqlBackend wrapper that refuses anything but one read-only statement."""
+
+    def __init__(self, backend: SqlBackend) -> None:
+        self._backend = backend
+
+    def execute(
+        self, sql: str, principal: Principal, max_rows: int, timeout_s: int
+    ) -> QueryResult:
+        try:
+            check_read_only(sql)
+        except ReadOnlyViolationError as exc:
+            raise SqlExecutionError(str(exc)) from exc
+        return self._backend.execute(sql, principal, max_rows, timeout_s)
+
+
+def configure_arm_d(backend: SqlBackend) -> None:
+    """Give the arm D tools a guarded Databricks executor."""
+    dbx_tools.configure(GuardedExecutor(backend), (SqlExecutionError,))
+
+
+def configure_neo(graph: Graph | None, as_of: date | None = None) -> None:
+    """Point the arm N tools at a graph, or clear them with None."""
+    global _neo_tools
+    _neo_tools = None if graph is None else NeoTools(graph, as_of).registry()
+
+
+def neo_tool(name: str) -> ToolHandler:
+    """The py: factory for an arm N tool in eval/config/arms.yaml."""
+
+    def handler(tool_input: dict[str, Any], ctx: ToolContext) -> ToolResult:
+        if _neo_tools is None:
+            return ToolResult(
+                result=None, error=f"{name}: no Neo4j graph is configured"
+            )
+        if name not in _neo_tools:
+            return ToolResult(result=None, error=f"{name}: no arm N tool by that name")
+        try:
+            return _neo_tools[name](tool_input)
+        except DriverError as exc:
+            # NeoTools reports Neo4jError itself. A lost connection ends the run;
+            # any other driver error is reported to the model.
+            if is_infra_failure(exc):
+                raise infra_error("neo4j", exc) from exc
+            raise ToolError(f"{name}: Neo4j driver error: {exc}") from exc
+
+    return handler
+
+
+def arm_n_catalog(catalog: TableCatalog, graph: Graph) -> TableCatalog:
+    """The catalog behind arm N's list_tables and describe_table.
+
+    Each table comment becomes the graph's curated description, else its warehouse
+    comment, the same text get_context returns.
+    """
+    try:
+        texts = NeoTools(graph).table_descriptions()
+    except (DriverError, Neo4jError) as exc:
+        raise ConfigError(
+            f"could not read table descriptions from Neo4j: {exc}"
+        ) from exc
+    return catalog.with_comments(texts)
+
+
+def neo4j_settings(
+    secrets: Path, env: Mapping[str, str] | None = None
+) -> Neo4jSettings:
+    """Settings from the secrets dir's aura.env, whose values win over the env."""
+    path = secrets / AURA_ENV
+    values = dict(os.environ if env is None else env)
+    if path.is_file():
+        values.update(read_env_file(path))
+    try:
+        return Neo4jSettings.from_env(values)
+    except SettingsError as exc:
+        raise ConfigError(f"Neo4j settings from {path}: {exc}") from exc
+
+
+@contextmanager
+def neo_graph(settings: Neo4jSettings, as_of: date | None = None) -> Iterator[Graph]:
+    """Connect to Neo4j and configure the arm N tools until the block exits."""
+    with ExitStack() as stack:
+        try:
+            graph = stack.enter_context(connect_graph(settings))
+        except (DriverError, Neo4jError) as exc:
+            raise ConfigError(
+                f"could not connect to Neo4j at {settings.uri}: {exc}"
+            ) from exc
+        configure_neo(graph, as_of)
+        try:
+            yield graph
+        finally:
+            configure_neo(None)

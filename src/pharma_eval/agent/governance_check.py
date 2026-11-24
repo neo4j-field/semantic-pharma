@@ -1,0 +1,191 @@
+"""The arm D reload guard, and the governance facts the auditor shares with it.
+
+semantic/databricks/sql/40_governance.sql is the single source. pharma-dbx compile
+writes it from the shared policies. It sets the column masks and row filters that UC
+enforces. A reload of the tables drops them, so before arm D runs the harness reads
+information_schema.column_masks and row_filters and refuses to start if one is gone.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from functools import cache
+from pathlib import Path
+from types import MappingProxyType
+
+from pharma_eval.agent.config import ConfigError, Principal
+from pharma_eval.agent.sql_backends import SqlBackend, SqlExecutionError
+from pharma_eval.records import Role
+from pharma_semantic.databricks.common import sql_str
+from pharma_semantic.shared.tool_contract import TIMEOUT_S
+
+GOVERNANCE_SQL = (
+    Path(__file__).resolve().parents[3]
+    / "semantic"
+    / "databricks"
+    / "sql"
+    / "40_governance.sql"
+)
+REDEPLOY = "run `pharma-dbx deploy --only metadata`"
+MAX_ROWS = 1000
+
+_NAME = r"`?[\w]+`?(?:\.`?[\w]+`?)*"
+_FUNCTION = re.compile(
+    rf"CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+({_NAME})(.*?);\s*$",
+    re.IGNORECASE | re.DOTALL | re.MULTILINE,
+)
+_GROUP = re.compile(r"is_account_group_member\(\s*'([^']+)'\s*\)", re.IGNORECASE)
+_SET_MASK = re.compile(
+    rf"ALTER\s+TABLE\s+({_NAME})\s+ALTER\s+COLUMN\s+({_NAME})\s+SET\s+MASK\s+({_NAME})",
+    re.IGNORECASE,
+)
+_SET_FILTER = re.compile(
+    rf"ALTER\s+TABLE\s+({_NAME})\s+SET\s+ROW\s+FILTER\s+({_NAME})", re.IGNORECASE
+)
+
+
+def _name(raw: str) -> str:
+    return raw.replace("`", "").lower()
+
+
+@dataclass(frozen=True)
+class ColumnMask:
+    table: str
+    column: str
+    function: str
+
+
+@dataclass(frozen=True)
+class RowFilter:
+    table: str
+    function: str
+    permitted_roles: frozenset[str]
+
+    @property
+    def excluded_roles(self) -> frozenset[str]:
+        """Roles whose principals see no rows: every role the filter does not admit."""
+        return frozenset(r.value for r in Role) - self.permitted_roles
+
+
+@dataclass(frozen=True)
+class Governance:
+    """The masks and row filters 40_governance.sql sets, with fully qualified names."""
+
+    masks: tuple[ColumnMask, ...]
+    row_filters: tuple[RowFilter, ...]
+
+    @classmethod
+    def parse(cls, text: str) -> Governance:
+        groups = {
+            _name(m.group(1)): frozenset(g.upper() for g in _GROUP.findall(m.group(2)))
+            for m in _FUNCTION.finditer(text)
+        }
+        masks = tuple(
+            ColumnMask(_name(m.group(1)), _name(m.group(2)), _name(m.group(3)))
+            for m in _SET_MASK.finditer(text)
+        )
+        filters = tuple(
+            RowFilter(
+                _name(m.group(1)),
+                _name(m.group(2)),
+                groups.get(_name(m.group(2)), frozenset()),
+            )
+            for m in _SET_FILTER.finditer(text)
+        )
+        return cls(masks=masks, row_filters=filters)
+
+    @classmethod
+    def load(cls, path: Path = GOVERNANCE_SQL) -> Governance:
+        if not path.is_file():
+            raise ConfigError(f"governance source {path} is missing")
+        return cls.parse(path.read_text(encoding="utf-8"))
+
+    def row_filter_exclusions(self) -> dict[str, frozenset[str]]:
+        """Bare table name to the roles its row filter excludes."""
+        return {f.table.split(".")[-1]: f.excluded_roles for f in self.row_filters}
+
+
+@cache
+def default_row_filter_exclusions() -> Mapping[str, frozenset[str]]:
+    """Row filter exclusions from the repository's 40_governance.sql."""
+    return MappingProxyType(Governance.load().row_filter_exclusions())
+
+
+def _tables_sql(view: str, columns: str, tables: Iterable[str]) -> str:
+    """One information_schema query restricted to the expected tables."""
+    names = sorted(set(tables))
+    catalog = names[0].split(".")[0]
+    keys = ", ".join(sql_str(".".join(t.split(".")[1:])) for t in names)
+    return (
+        f"SELECT {columns} FROM {catalog}.information_schema.{view} "
+        f"WHERE lower(concat(schema_name, '.', table_name)) IN ({keys})"
+    )
+
+
+def masks_sql(expected: Governance) -> str:
+    return _tables_sql(
+        "column_masks",
+        "catalog_name, schema_name, table_name, column_name, "
+        "mask_catalog, mask_schema, mask_name",
+        (m.table for m in expected.masks),
+    )
+
+
+def filters_sql(expected: Governance) -> str:
+    return _tables_sql(
+        "row_filters",
+        "catalog_name, schema_name, table_name, "
+        "filter_catalog, filter_schema, filter_name",
+        (f.table for f in expected.row_filters),
+    )
+
+
+def _fq(*parts: object) -> str:
+    return ".".join(str(p) for p in parts).lower()
+
+
+def check_governance(
+    backend: SqlBackend, principals: Iterable[Principal], expected: Governance
+) -> None:
+    """Refuse to start arm D when a mask or row filter from expected is missing.
+
+    information_schema shows only the objects a principal can use, so the check
+    queries as every given principal and takes the union.
+    """
+    found_masks: set[ColumnMask] = set()
+    found_filters: set[tuple[str, str]] = set()
+    for principal in principals:
+        try:
+            if expected.masks:
+                out = backend.execute(
+                    masks_sql(expected), principal, MAX_ROWS, TIMEOUT_S
+                )
+                found_masks |= {
+                    ColumnMask(_fq(*r[0:3]), str(r[3]).lower(), _fq(*r[4:7]))
+                    for r in out.rows
+                }
+            if expected.row_filters:
+                out = backend.execute(
+                    filters_sql(expected), principal, MAX_ROWS, TIMEOUT_S
+                )
+                found_filters |= {(_fq(*r[0:3]), _fq(*r[3:6])) for r in out.rows}
+        except SqlExecutionError as exc:
+            raise ConfigError(
+                f"could not read Unity Catalog governance as {principal.name}: {exc}"
+            ) from exc
+    missing = [
+        f"mask {m.function} on {m.table}.{m.column}"
+        for m in expected.masks
+        if m not in found_masks
+    ] + [
+        f"row filter {f.function} on {f.table}"
+        for f in expected.row_filters
+        if (f.table, f.function) not in found_filters
+    ]
+    if missing:
+        raise ConfigError(
+            "Unity Catalog governance is missing "
+            f"{'; '.join(missing)}. A table reload drops it; {REDEPLOY}."
+        )

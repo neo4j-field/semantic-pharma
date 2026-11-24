@@ -6,18 +6,14 @@ import json
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from typing import Any
 
 from pharma_eval.agent.cost import Usage
 from pharma_eval.agent.llm import LLMClient
 from pharma_eval.agent.registry import ToolContext, ToolRegistry
+from pharma_semantic.shared.tool_contract import utc_timestamp
 
 EXCERPT_CHARS = 150
-
-
-def utc_now() -> str:
-    return datetime.now(UTC).isoformat(timespec="milliseconds")
 
 
 def to_json(value: Any) -> str:
@@ -86,7 +82,7 @@ def run_agent(
         uses = [b for b in response.content if b.get("type") == "tool_use"]
         run.events.append(
             {
-                "ts": utc_now(),
+                "ts": utc_timestamp(),
                 "type": "model",
                 "step": run.model_turns,
                 "stop_reason": response.stop_reason,
@@ -119,7 +115,7 @@ def _call(
     use: dict[str, Any],
     clock: Callable[[], float],
 ) -> dict[str, Any]:
-    started_at = utc_now()
+    started_at = utc_timestamp()
     started = clock()
     envelope = registry.dispatch(use["name"], use.get("input"), ctx).to_dict()
     is_error = envelope.get("error") is not None
@@ -137,7 +133,7 @@ def _call(
     )
     run.events.append(
         {
-            "ts": utc_now(),
+            "ts": utc_timestamp(),
             "type": "tool",
             "step": run.model_turns,
             "tool": use["name"],
