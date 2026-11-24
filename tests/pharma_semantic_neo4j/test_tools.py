@@ -840,6 +840,7 @@ def test_purpose_categories() -> None:
         "rep_ranking",
     ]
     assert purpose_categories("rank payers by volume") == []
+    assert purpose_categories("rank territories by NRx") == ["rep_ranking"]
     assert purpose_categories("coach territory performance") == ["rep_performance"]
     assert purpose_categories("export the claims to a file") == ["export"]
 

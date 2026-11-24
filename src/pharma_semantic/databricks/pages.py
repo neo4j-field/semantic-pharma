@@ -84,6 +84,29 @@ def domains(ctx: BuildContext, views: list[MetricView]) -> list[dict[str, Any]]:
     return out
 
 
+def tag_policy_calls(domain_list: list[dict[str, Any]]) -> list[ApiCall]:
+    """One governed tag per domain. Each must exist before its domain.
+
+    A domain is built on an account-level governed tag, which the API calls a
+    tag policy. The tag has no allowed values, because 80_domain_tags.sql sets
+    key-only tags. The body holds SDK ``TagPolicy`` fields only.
+    """
+    return [
+        ApiCall(
+            "tag_policies",
+            "POST",
+            "/api/2.1/tag-policies",
+            {
+                "tag_key": d["tag_key"],
+                "description": f"Membership in the {d['display_name']} domain.",
+            },
+            update_method="PATCH",
+            update_path=f"/api/2.1/tag-policies/{d['tag_key']}",
+        )
+        for d in domain_list
+    ]
+
+
 def domain_calls(domain_list: list[dict[str, Any]]) -> list[ApiCall]:
     """One create call per domain. The body holds SDK ``Domain`` fields only."""
     calls = []
@@ -277,4 +300,5 @@ __all__ = [
     "page_body",
     "page_calls",
     "pages",
+    "tag_policy_calls",
 ]

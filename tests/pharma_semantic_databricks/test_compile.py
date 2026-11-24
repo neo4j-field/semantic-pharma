@@ -72,6 +72,37 @@ def test_every_policy_is_loaded_and_instructed(
         assert policy.id in text, policy.id
 
 
+def test_policy_implementation_notes_reach_no_arm(
+    ctx: BuildContext, compiled: Path, space: dict[str, Any]
+) -> None:
+    notes = [p.implementation_note for p in ctx.kb.policies if p.implementation_note]
+    assert notes
+    files = {name: data.decode() for name, data in _files(compiled).items()}
+    for note in notes:
+        for name, data in files.items():
+            assert note not in data, name
+    # Every line of policy text the arm reads names no semantic-layer object.
+    text = "".join(space["instructions"]["text_instructions"][0]["content"])
+    policy_lines = [
+        line
+        for line in text.splitlines()
+        if any(line.startswith(f"- {p.id} ") for p in ctx.kb.policies)
+    ]
+    assert len(policy_lines) == len(ctx.kb.policies)
+    for line in policy_lines:
+        assert "pharma_semantic" not in line, line
+    rows = [
+        line
+        for line in (compiled / "sql" / "50_reference_load.sql")
+        .read_text()
+        .splitlines()
+        if line.startswith("  ('POL-")
+    ]
+    assert len(rows) == len(ctx.kb.policies)
+    for row in rows:
+        assert "pharma_semantic" not in row, row
+
+
 def test_every_business_rule_is_in_the_instruction(
     ctx: BuildContext, space: dict[str, Any]
 ) -> None:

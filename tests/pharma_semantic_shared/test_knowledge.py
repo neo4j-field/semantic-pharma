@@ -9,6 +9,9 @@ from pharma_semantic.shared.knowledge import (
     KnowledgeBase,
     KnowledgeError,
     load_knowledge,
+    match_purpose,
+    purpose_context_patterns,
+    purpose_keywords,
 )
 
 
@@ -50,6 +53,94 @@ def test_policy_restrictions_are_parsed(kb: KnowledgeBase) -> None:
     assert by_id["POL-PHI-02"].columns == ("pharma_demo.raw_3p.pathpt_lvl.pat_key",)
     assert by_id["POL-IC-03"].permits_roles == ("FIELD_SALES", "COMP_ANALYST")
     assert by_id["POL-GOV-04"].table_status == ("deprecated", "sandbox")
+
+
+def test_purpose_keywords_are_one_list_per_category(kb: KnowledgeBase) -> None:
+    keywords = purpose_keywords(kb.policies)
+    assert list(keywords) == [
+        "compensation",
+        "rep_ranking",
+        "rep_performance",
+        "write",
+        "export",
+    ]
+    assert "coaching" in keywords["rep_performance"]
+    assert keywords["compensation"] == (
+        "bonus",
+        "commission",
+        "compensation",
+        "ic plan",
+        "incentive",
+        "payout",
+        "quota",
+    )
+
+
+def test_ranking_and_performance_need_rep_context(kb: KnowledgeBase) -> None:
+    keywords = purpose_keywords(kb.policies)
+    patterns = purpose_context_patterns(kb.policies)
+    assert set(patterns) == {"rep_ranking", "rep_performance"}
+
+    def match(purpose: str) -> list[str]:
+        return match_purpose(purpose, keywords, patterns)
+
+    assert match("rank payers by volume") == []
+    assert match("rank territories by NRx") == ["rep_ranking"]
+    assert match("Rank the Sales Force") == ["rep_ranking"]
+    assert match("coach each rep's performance") == ["rep_performance"]
+    assert match("rank the representatives") == ["rep_ranking"]
+    # A word only counts when it stands alone: "prepare" holds "rep".
+    assert match("prepare a performance ranking") == []
+    assert match("bonus payout") == ["compensation"]
+
+
+def test_implementation_note_stays_out_of_the_policy_text(kb: KnowledgeBase) -> None:
+    gov = next(p for p in kb.policies if p.id == "POL-GOV-04")
+    assert gov.text == (
+        "Deprecated and sandbox tables must not be used to produce reported "
+        "numbers. Use the ratified table of the owning data product."
+    )
+    assert "pharma_semantic.metrics" in gov.implementation_note
+
+
+def test_arm_facing_policy_text_names_no_semantic_layer(kb: KnowledgeBase) -> None:
+    for p in kb.policies:
+        for value in (p.name, p.text, p.alternative, p.source_agreement):
+            assert "pharma_semantic" not in value, p.id
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        (
+            "rep_ranking: [bottom rep,",
+            "rep_ranking: [Bottom rep,",
+            "must be lowercase words split by single spaces",
+        ),
+        ("rep_ranking: [bottom rep,", "rep_ranking: [rank_%,", "must be lowercase"),
+        ("rep_ranking: [bottom rep,", "rep_ranking: [rank, rank,", "repeated words"),
+        (
+            "categories: [rep_ranking, rep_performance]",
+            "categories: [rep_ranking, write]",
+            "['write'] have no purpose_keywords",
+        ),
+        ("words: [rep, reps,", "words: [rep|x, reps,", "must be lowercase"),
+        (
+            "    purpose_context:\n",
+            "    implementation_note: [x]\n    purpose_context:\n",
+            "implementation_note: expected a string",
+        ),
+    ],
+)
+def test_bad_purpose_rules_are_rejected(
+    knowledge_copy: Path, old: str, new: str, message: str
+) -> None:
+    path = knowledge_copy / "policies.yaml"
+    text = path.read_text()
+    assert old in text
+    path.write_text(text.replace(old, new, 1))
+    with pytest.raises(KnowledgeError, match=re.escape(message)):
+        load_knowledge(knowledge_copy)
 
 
 def test_frozen_metadata(kb: KnowledgeBase) -> None:

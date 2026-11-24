@@ -164,6 +164,13 @@ INDEXES: tuple[tuple[str, str], ...] = (
 )
 """Range indexes on non-key properties that tool queries filter on."""
 
+UNIQUE_PROPS: tuple[tuple[str, str], ...] = (
+    ("Concept", "id"),
+    ("DataProduct", "id"),
+)
+"""Non-key properties that must be unique: the stable RFC-1034 ids of concepts
+and data products from the shared knowledge."""
+
 NODE_KEYS: dict[str, str] = {s.label: s.key for s in NODE_SPECS}
 REL_BY_NAME: dict[str, RelSpec] = {s.name: s for s in REL_SPECS}
 CONCEPT_REL = "CONCEPT_RELATIONSHIP"

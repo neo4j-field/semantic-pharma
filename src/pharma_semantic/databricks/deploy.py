@@ -13,12 +13,19 @@ steps through a ``databricks.sdk.WorkspaceClient``:
 
 - SQL steps run on the ``WAREHOUSE_ID`` warehouse through the Statement
   Execution API. Deploy polls each statement until it ends.
-- The Genie space and the Domains go through the typed SDK APIs. Each one is
-  looked up first, then created or updated.
+- The Genie space, the Domains and their governed tags go through the typed
+  SDK APIs. Each one is looked up first, then created or updated. A domain is
+  built on an account-level governed tag (a tag policy), so the knowledge phase
+  creates the tag policies before the Domains.
 - Pages have no SDK API. Deploy sends the plan's create call and, when the
   server says the page already exists, sends the same body to the update path.
 
 Deploy stops at the first failed step and raises ``DeployError``.
+
+Deploy never deletes. To tear the Domains down, delete each domain first with
+``w.domains.delete_domain("domains/<domain_id>")``, then its governed tag with
+``w.tag_policies.delete_tag_policy(<tag_key>)``. The deploy plan's
+``tag_policies`` and ``domains`` steps list the ids and tag keys.
 """
 
 from __future__ import annotations
@@ -43,6 +50,7 @@ from databricks.sdk.service.sql import (
     StatementResponse,
     StatementState,
 )
+from databricks.sdk.service.tags import TagPolicy
 
 from pharma_semantic.databricks.common import CompileError
 from pharma_semantic.databricks.compile import METADATA_SECTIONS
@@ -67,6 +75,9 @@ _DOMAIN_SERVER_FIELDS = frozenset(
     {"create_time", "update_time", "effective_draft", "name", "domain_id"}
 )
 """Domain fields a request body must not carry. ``domain_id`` goes in the query."""
+_TAG_POLICY_FIELDS = frozenset(f.name for f in dataclasses.fields(TagPolicy))
+_TAG_POLICY_SERVER_FIELDS = frozenset({"create_time", "update_time", "id"})
+"""TagPolicy fields a request body must not carry."""
 
 
 class DeployError(Exception):
@@ -183,6 +194,22 @@ def domain_request(body: dict[str, Any]) -> tuple[str, Domain]:
     return domain_id, Domain(**fields)
 
 
+def tag_policy_request(body: dict[str, Any]) -> TagPolicy:
+    """The SDK ``TagPolicy`` for a compiled tag policy body."""
+    tag_key = body.get("tag_key")
+    if not tag_key:
+        raise DeployError("tag policy body has no tag_key")
+    unknown = sorted(set(body) - _TAG_POLICY_FIELDS)
+    if unknown:
+        raise DeployError(
+            f"tag policy {tag_key}: fields not in the SDK TagPolicy: {unknown}"
+        )
+    server = sorted(set(body) & _TAG_POLICY_SERVER_FIELDS)
+    if server:
+        raise DeployError(f"tag policy {tag_key}: fields set by the server: {server}")
+    return TagPolicy(**body)
+
+
 @dataclass
 class LiveClient:
     """Applies the steps to a workspace. ``workspace`` is a ``WorkspaceClient``.
@@ -260,6 +287,8 @@ class LiveClient:
         update_path: str | None,
     ) -> None:
         match section:
+            case "tag_policies":
+                self._upsert_tag_policy(body)
             case "domains":
                 self._upsert_domain(body)
             case "genie":
@@ -289,6 +318,29 @@ class LiveClient:
         if changed:
             with _sdk_errors(f"update domain {domain_id}"):
                 api.update_domain(name, domain, FieldMask(changed))
+
+    def _upsert_tag_policy(self, body: dict[str, Any]) -> None:
+        """Get the governed tag by key. Create it when it is missing, else
+        update the fields that differ. A tag that already matches is left alone."""
+        policy = tag_policy_request(body)
+        tag_key = policy.tag_key
+        api = self.workspace.tag_policies
+        try:
+            existing = api.get_tag_policy(tag_key)
+        except NotFound:
+            with _sdk_errors(f"create tag policy {tag_key}"):
+                api.create_tag_policy(policy)
+            return
+        except DatabricksError as exc:
+            raise DeployError(_sdk_message(f"get tag policy {tag_key}", exc)) from exc
+        changed = sorted(
+            key
+            for key in body
+            if key != "tag_key" and getattr(existing, key) != getattr(policy, key)
+        )
+        if changed:
+            with _sdk_errors(f"update tag policy {tag_key}"):
+                api.update_tag_policy(tag_key, policy, ",".join(changed))
 
     def _upsert_genie(self, body: dict[str, Any]) -> None:
         """Update the space named by ``GENIE_SPACE_ID``, or the one space with the
@@ -535,6 +587,7 @@ __all__ = [
     "run",
     "select_steps",
     "substitute",
+    "tag_policy_request",
     "unresolved",
     "workspace_client",
 ]
