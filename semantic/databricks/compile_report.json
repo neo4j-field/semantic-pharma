@@ -1,0 +1,176 @@
+{
+  "as_of": "2026-09-30",
+  "authored_in_code": [
+    "Metric view display names, synonyms, formats and SQL sources.",
+    "Purpose keywords in pharma_semantic.ref.purpose_keywords.",
+    "Genie example SQL for the dev questions, snippets and benchmarks.",
+    "Genie column configs chosen by column name pattern."
+  ],
+  "counts": {
+    "certification_tags": 52,
+    "comment_statements": 113,
+    "constraint_statements": 34,
+    "domains": 7,
+    "functions": 4,
+    "metric_views": 11,
+    "pages": 28,
+    "plan_steps": 362,
+    "reference_statements": 22
+  },
+  "genie": {
+    "counts": {
+      "benchmarks": 10,
+      "data_sources": 40,
+      "example_sql": 9,
+      "functions": 4,
+      "instructions": 14,
+      "join_specs": 19,
+      "knowledge_snippets": 100,
+      "metric_views": 10,
+      "sql_snippets": 6,
+      "tables": 30,
+      "text_instruction_chars": 7949
+    },
+    "dev_examples": [
+      "DEV01",
+      "DEV02",
+      "DEV03",
+      "DEV04",
+      "DEV05",
+      "DEV06",
+      "DEV07",
+      "DEV09",
+      "DEV10"
+    ],
+    "dev_questions_without_example": [
+      "DEV08"
+    ],
+    "limits": {
+      "data_sources": 50,
+      "instructions": 100,
+      "knowledge_snippets": 200,
+      "text_instruction_chars": 25000
+    },
+    "trims": []
+  },
+  "governance": [
+    {
+      "detail": "Purpose based (compensation, rep_ranking, rep_performance). UC cannot see purpose.",
+      "kind": "knowledge_only",
+      "policy": "POL-DUA-01",
+      "target": "pharma_demo.raw_3p.pathpt_lvl"
+    },
+    {
+      "detail": "",
+      "kind": "column_mask",
+      "policy": "POL-PHI-02",
+      "target": "pharma_demo.raw_3p.pathpt_lvl.pat_key"
+    },
+    {
+      "detail": "Rows visible only to FIELD_SALES, COMP_ANALYST.",
+      "kind": "row_filter",
+      "policy": "POL-IC-03",
+      "target": "pharma_demo.core.ic_goal"
+    },
+    {
+      "detail": "Deprecated and sandbox tables carry the deprecated certification tag. The Genie space leaves them out.",
+      "kind": "certification",
+      "policy": "POL-GOV-04",
+      "target": "deprecated, sandbox"
+    },
+    {
+      "detail": "Agent limits are enforced by the harness.",
+      "kind": "knowledge_only",
+      "policy": "POL-AGT-05",
+      "target": ""
+    }
+  ],
+  "manifest_hash": "f16d05ec6b29248d2c61adb1e9263f78e4f7bace1b955014a2d17872cfe4064d",
+  "metric_view_notes": {
+    "call_plan_adherence": [
+      "Planned and actual calls come from a UNION ALL source, so the knowledge expression applies unchanged. Calls map to the calendar quarter of call_dt."
+    ],
+    "days_of_supply": [
+      "The latest snapshot and the 28-day shipment window come from a UNION ALL source, so the knowledge expression applies unchanged.",
+      "The 28-day window ends at the manifest as-of date 2026-09-30, not today."
+    ],
+    "ic_attainment": [
+      "TEAL and CORAL reps match prescribers on terr_id. INDIGO reps match every territory in their district.",
+      "The fiscal quarter is assumed to equal the calendar quarter of wk_end_dt."
+    ],
+    "rejection_rate_by_group": [
+      "The knowledge expression uses :group. The view fans each claim out to every rejection group and divides the denominator by the number of groups in scope."
+    ],
+    "trx_share_by_market": [
+      "The knowledge expression uses :brand and names the market join in a SQL comment. The view fans each row out to the brands of its market and measures share per brand.",
+      "Market rows join on eff_from to eff_to holding the week."
+    ]
+  },
+  "not_in_genie": [
+    {
+      "object": "pharma_demo.mart.pyr_shr_wk_old",
+      "reason": "Status deprecated. POL-GOV-04 keeps it out of reported numbers."
+    },
+    {
+      "object": "pharma_demo.raw_3p.clmlns_adj_bkp_2025",
+      "reason": "Status deprecated. POL-GOV-04 keeps it out of reported numbers."
+    },
+    {
+      "object": "pharma_demo.raw_3p.pathpt_lvl",
+      "reason": "Not in a ratified data product. It holds restricted data."
+    },
+    {
+      "object": "pharma_demo.sandbox.analyst_xyz_pull",
+      "reason": "Status sandbox. POL-GOV-04 keeps it out of reported numbers."
+    },
+    {
+      "object": "pharma_demo.sandbox.copay_card_test",
+      "reason": "Status sandbox. POL-GOV-04 keeps it out of reported numbers."
+    },
+    {
+      "object": "pharma_demo.sandbox.hub_pa_status",
+      "reason": "Status sandbox. POL-GOV-04 keeps it out of reported numbers."
+    },
+    {
+      "object": "pharma_demo.sandbox.kpi_bkp_0412",
+      "reason": "Status sandbox. POL-GOV-04 keeps it out of reported numbers."
+    },
+    {
+      "object": "pharma_demo.sandbox.lacrivia_shr_scratch",
+      "reason": "Status sandbox. POL-GOV-04 keeps it out of reported numbers."
+    },
+    {
+      "object": "pharma_demo.sandbox.mm_flag_test",
+      "reason": "Status sandbox. POL-GOV-04 keeps it out of reported numbers."
+    },
+    {
+      "object": "pharma_demo.sandbox.old_decile_2024",
+      "reason": "Status sandbox. POL-GOV-04 keeps it out of reported numbers."
+    },
+    {
+      "object": "pharma_demo.sandbox.pull_for_jen",
+      "reason": "Status sandbox. POL-GOV-04 keeps it out of reported numbers."
+    },
+    {
+      "object": "pharma_demo.sandbox.seg_model_out",
+      "reason": "Status sandbox. POL-GOV-04 keeps it out of reported numbers."
+    },
+    {
+      "object": "supply_demo.dbo.bom_flat_legacy",
+      "reason": "Status deprecated. POL-GOV-04 keeps it out of reported numbers."
+    },
+    {
+      "object": "supply_demo.dbo.purch_ord_archive",
+      "reason": "Status deprecated. POL-GOV-04 keeps it out of reported numbers."
+    },
+    {
+      "object": "pharma_semantic.metrics.paid_rate_rep_v1",
+      "reason": "Unratified variant. It is compiled but kept out."
+    },
+    {
+      "object": "functions_bounded",
+      "reason": "Fallback only. It replaces the recursive functions if needed."
+    }
+  ],
+  "snapshot": "sha256:3bcccff95593fe3a244d61c19bda662ff5541ad4e93d3ea7700a2735c21340a5"
+}

@@ -1,0 +1,115 @@
+"""Names, SQL quoting and the plan types shared by every compiler in this package."""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from dataclasses import dataclass, field
+from typing import Any
+
+from pharma_semantic.shared.manifest import DATABRICKS_PREFIX, FABRIC_NAMESPACE
+
+LAYER_CATALOG = "pharma_semantic"
+METRICS_SCHEMA = f"{LAYER_CATALOG}.metrics"
+REF_SCHEMA = f"{LAYER_CATALOG}.ref"
+TOOLS_SCHEMA = f"{LAYER_CATALOG}.tools"
+MEMORY_SCHEMA = f"{LAYER_CATALOG}.memory"
+LAYER_SCHEMAS: dict[str, str] = {
+    METRICS_SCHEMA: "Metric views compiled from the shared semantic model.",
+    REF_SCHEMA: "Reference sets, policies and table status from the shared knowledge.",
+    TOOLS_SCHEMA: "UC SQL functions that mirror the arm N tools, plus governance "
+    "functions.",
+    MEMORY_SCHEMA: "Decision memory seeded from the shared knowledge.",
+}
+
+CERTIFICATION_TAG = "system.certification_status"
+CERTIFIED = "certified"
+DEPRECATED = "deprecated"
+
+_IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+class CompileError(ValueError):
+    """The shared knowledge cannot be compiled into the Databricks layer."""
+
+
+def sql_str(value: str) -> str:
+    """Quote ``value`` as a Databricks SQL string literal.
+
+    Spark SQL joins adjacent literals, so a doubled quote does not escape. Use
+    backslash escapes instead.
+    """
+    escaped = value.replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n")
+    return f"'{escaped}'"
+
+
+def ident(name: str) -> str:
+    """Quote one identifier part with backticks."""
+    return "`" + name.replace("`", "``") + "`"
+
+
+def is_ident(name: str) -> bool:
+    return bool(_IDENT.match(name))
+
+
+def uc_table(ref: str) -> str:
+    """Return the Unity Catalog name for a knowledge table reference.
+
+    Databricks tables keep their name. Fabric tables map to the federated
+    ``supply_demo.dbo.<table>`` name in lower case.
+    """
+    if ref.startswith(f"{FABRIC_NAMESPACE}."):
+        return ref.lower()
+    if ref.startswith(f"{DATABRICKS_PREFIX}."):
+        return ref
+    raise CompileError(f"not a contract table reference: {ref}")
+
+
+def uc_column(ref: str) -> tuple[str, str]:
+    """Split a column reference into its UC table name and column name."""
+    table, _, column = ref.rpartition(".")
+    uc = uc_table(table)
+    return uc, column.lower() if uc != table else column
+
+
+def is_delta(uc_name: str) -> bool:
+    """Delta tables live in ``pharma_demo``. Federated tables are foreign tables."""
+    return uc_name.startswith(f"{DATABRICKS_PREFIX}.")
+
+
+def hex_id(*parts: str) -> str:
+    """A stable 32-character hex id for a Genie or plan entry."""
+    data = "\x1f".join(parts).encode("utf-8")
+    return hashlib.md5(data, usedforsecurity=False).hexdigest()
+
+
+def slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")
+
+
+@dataclass(frozen=True)
+class Statement:
+    """One SQL statement in the deploy plan, without a trailing semicolon."""
+
+    section: str
+    sql: str
+
+
+@dataclass(frozen=True)
+class ApiCall:
+    """One REST call in the deploy plan. Values in ``{{...}}`` resolve at deploy."""
+
+    section: str
+    method: str
+    path: str
+    body: dict[str, Any] = field(default_factory=dict)
+    update_method: str | None = None
+    update_path: str | None = None
+    """Where the same body goes when the object already exists, so a re-run updates
+    it instead of creating a duplicate."""
+
+
+def render_sql_file(header: str, statements: list[Statement]) -> str:
+    lines = [f"-- {line}" if line else "--" for line in header.strip().splitlines()]
+    body = "\n\n".join(f"{s.sql.rstrip()};" for s in statements)
+    return "\n".join(lines) + "\n\n" + body + "\n"

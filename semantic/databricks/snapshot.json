@@ -1,0 +1,8 @@
+{
+  "layer_snapshot": "sha256:3bcccff95593fe3a244d61c19bda662ff5541ad4e93d3ea7700a2735c21340a5",
+  "parts": {
+    "genie_space": "c0df69c74cd4b7ccca9de510b8b9f800057cb2aa38a458171c36c610cb8156a6",
+    "metric_views": "c572eb7fc83b87f329fc42be9922919d590c11a952bc5ce4acd0194fc42e461c",
+    "uc_metadata": "7c1dc95a97ff76a15c2d9251fdead5fd3c1376702af95ee8a76f46d192cfc716"
+  }
+}

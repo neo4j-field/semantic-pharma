@@ -1,0 +1,162 @@
+"""The dry run deploy: idempotent steps, phases and variables."""
+
+from __future__ import annotations
+
+import io
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from pharma_semantic.databricks import deploy
+from pharma_semantic.databricks.cli import main
+from pharma_semantic.databricks.common import CompileError
+from pharma_semantic.databricks.compile import METADATA_SECTIONS
+
+
+def _dry_run(plan: dict[str, Any], **kwargs: Any) -> deploy.DryRunClient:
+    client = deploy.DryRunClient(out=io.StringIO())
+    deploy.run(plan, client, **kwargs)
+    return client
+
+
+def _sql(client: deploy.DryRunClient) -> list[str]:
+    return [s["sql"] for s in client.steps if s["kind"] == "sql"]
+
+
+def test_metadata_runs_after_build_on_every_deploy(plan: dict[str, Any]) -> None:
+    phases = [s["phase"] for s in deploy.select_steps(plan)]
+    assert phases.index("metadata") > max(
+        i for i, p in enumerate(phases) if p == "build"
+    )
+    sections = {s["section"] for s in plan["steps"] if s["phase"] == "metadata"}
+    assert sections == set(METADATA_SECTIONS)
+
+
+def test_only_metadata_reapplies_comments_and_tags(plan: dict[str, Any]) -> None:
+    client = _dry_run(plan, only="metadata")
+    sql = _sql(client)
+    assert client.steps
+    assert all(s["kind"] == "sql" for s in client.steps)
+    assert any(s.startswith("COMMENT ON TABLE") for s in sql)
+    assert any(s.startswith("COMMENT ON COLUMN") for s in sql)
+    assert any("system.certification_status" in s for s in sql)
+    assert not any(s.startswith("CREATE OR REPLACE TABLE") for s in sql)
+
+
+def test_constraints_are_dropped_before_they_are_added(plan: dict[str, Any]) -> None:
+    sql = _sql(_dry_run(plan, only="metadata"))
+    drops = [i for i, s in enumerate(sql) if "DROP CONSTRAINT IF EXISTS" in s]
+    adds = [i for i, s in enumerate(sql) if "ADD CONSTRAINT" in s]
+    assert drops and adds
+    assert max(drops) < min(adds)
+    dropped = {
+        s.split("DROP CONSTRAINT IF EXISTS ")[1].split()[0]
+        for s in sql
+        if "DROP CONSTRAINT" in s
+    }
+    added = {
+        s.split("ADD CONSTRAINT ")[1].split()[0] for s in sql if "ADD CONSTRAINT" in s
+    }
+    assert added <= dropped
+
+
+def test_masks_and_row_filters_are_dropped_before_they_are_set(
+    plan: dict[str, Any],
+) -> None:
+    sql = _sql(_dry_run(plan, only="metadata"))
+    for drop, add in (("DROP MASK", "SET MASK"), ("DROP ROW FILTER", "SET ROW FILTER")):
+        sets = [i for i, s in enumerate(sql) if add in s]
+        assert sets, add
+        for i in sets:
+            assert drop in sql[i - 1]
+
+
+def test_every_sql_step_is_safe_to_repeat(plan: dict[str, Any]) -> None:
+    safe = (
+        "CREATE SCHEMA IF NOT EXISTS",
+        "CREATE OR REPLACE",
+        "COMMENT ON",
+        "SET TAG",
+        "INSERT INTO",
+        "ALTER TABLE",
+    )
+    for governance in deploy.GOVERNANCE_CHOICES:
+        for sql in _sql(_dry_run(plan, governance=governance)):
+            assert sql.startswith(safe), sql[:80]
+
+
+def test_inserts_follow_a_replace_of_the_same_table(plan: dict[str, Any]) -> None:
+    sql = _sql(_dry_run(plan, only="build"))
+    replaced: set[str] = set()
+    for s in sql:
+        if s.startswith("CREATE OR REPLACE TABLE "):
+            replaced.add(s.split()[4])
+        if s.startswith("INSERT INTO "):
+            assert s.split()[2] in replaced
+
+
+def test_api_steps_are_upserts(plan: dict[str, Any]) -> None:
+    client = _dry_run(plan)
+    creates = [s for s in client.steps if s["kind"] == "api" and s["method"] == "POST"]
+    assert creates
+    for step in creates:
+        assert step["update_method"] == "PATCH"
+        assert step["update_path"]
+
+
+def test_governance_variants_are_exclusive(plan: dict[str, Any]) -> None:
+    direct = {s["section"] for s in _dry_run(plan, governance="direct").steps}
+    abac = {s["section"] for s in _dry_run(plan, governance="abac").steps}
+    assert "governance_direct" in direct and "governance_abac" not in direct
+    assert "governance_abac" in abac and "governance_direct" not in abac
+
+
+def test_two_runs_issue_the_same_steps(plan: dict[str, Any]) -> None:
+    assert _dry_run(plan).steps == _dry_run(plan).steps
+
+
+def test_variables_are_filled(plan: dict[str, Any]) -> None:
+    client = _dry_run(
+        plan,
+        only="knowledge",
+        variables={"WAREHOUSE_ID": "wh1", "GENIE_SPACE_ID": "sp1"},
+    )
+    genie = next(s for s in client.steps if s["section"] == "genie")
+    assert genie["body"]["warehouse_id"] == "wh1"
+    assert genie["update_path"].endswith("/sp1")
+    assert genie["body"]["parent_path"] == "{{PARENT_PATH}}"
+
+
+def test_bad_options_are_rejected(plan: dict[str, Any]) -> None:
+    with pytest.raises(CompileError):
+        deploy.select_steps(plan, governance="both")
+    with pytest.raises(CompileError):
+        deploy.select_steps(plan, only="everything")
+    with pytest.raises(CompileError):
+        deploy.parse_vars(["NOVALUE"])
+
+
+def test_live_client_is_not_built() -> None:
+    with pytest.raises(NotImplementedError):
+        deploy.LiveClient().execute_sql("x", "SELECT 1")
+
+
+def test_cli_dry_run(compiled: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    plan_path = str(compiled / "deploy_plan.json")
+    code = main(["deploy", "--dry-run", "--plan", plan_path, "--only", "metadata"])
+    assert code == 0
+    out = capsys.readouterr().out
+    assert "DROP CONSTRAINT IF EXISTS" in out
+    assert "/api/" not in out
+
+
+def test_cli_live_deploy_fails_cleanly(compiled: Path) -> None:
+    assert main(["deploy", "--plan", str(compiled / "deploy_plan.json")]) == 1
+
+
+def test_cli_snapshot_matches_compile(
+    compiled: Path, report: dict[str, Any], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["snapshot", "--dir", str(compiled)]) == 0
+    assert report["snapshot"] in capsys.readouterr().out

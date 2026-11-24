@@ -1,0 +1,51 @@
+version: '1.1'
+comment: Actual calls / planned calls in the quarter, per rep. Ratified by Field Operations. Group by rep and fiscal quarter.
+source: |-
+  SELECT u.rep_id, u.fqtr, u.prscrbr_me, u.plan_calls, u.call_id,
+    r.rep_nm, r.team, r.terr_id, r.district_id
+  FROM (
+    SELECT rep_id, fqtr, prscrbr_me, plan_calls, NULL AS call_id
+    FROM pharma_demo.core.call_plan
+    UNION ALL
+    SELECT rep_id, CONCAT(YEAR(call_dt), 'Q', QUARTER(call_dt)) AS fqtr, prscrbr_me, NULL AS plan_calls,
+      call_id
+    FROM pharma_demo.core.call_act
+  ) AS u
+  LEFT JOIN pharma_demo.core.rep_roster AS r ON u.rep_id = r.rep_id
+fields:
+- name: rep_id
+  expr: rep_id
+  display_name: Rep ID
+- name: rep_name
+  expr: rep_nm
+  display_name: Rep
+  synonyms:
+  - sales rep
+- name: team
+  expr: team
+  display_name: Team
+- name: territory
+  expr: terr_id
+  display_name: Territory
+- name: district
+  expr: district_id
+  display_name: District
+- name: fiscal_quarter
+  expr: fqtr
+  display_name: Fiscal quarter
+  synonyms:
+  - quarter
+measures:
+- name: call_plan_adherence
+  expr: COUNT(call_id) / NULLIF(SUM(plan_calls), 0)
+  comment: Actual calls / planned calls in the quarter, per rep.
+  display_name: Call plan adherence
+  format:
+    type: percentage
+    decimal_places:
+      type: exact
+      places: 1
+  synonyms:
+  - plan adherence
+  - call attainment
+  - reach vs plan

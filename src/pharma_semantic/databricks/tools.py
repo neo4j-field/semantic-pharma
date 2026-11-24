@@ -1,0 +1,402 @@
+"""Arm D tools: ``uc_describe`` and the mirrored UC functions.
+
+Each handler takes the C3 tool input and a tool context, runs one ``SELECT`` on
+the Databricks SQL backend as the context's principal, and returns a C3
+``ToolResult``. The mirrored tools take the same input as their arm N
+counterparts and return the function's result rows.
+
+The harness owns the SQL backend. This module sees it only through the
+``SqlExecutor`` protocol, so it does not import the harness. The harness calls
+``configure`` with its Databricks backend and its SQL error type, and names
+``tool_handler`` in ``eval/config/arms.yaml``.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from typing import Any, Protocol
+
+from pharma_semantic.databricks.common import TOOLS_SCHEMA, sql_str
+from pharma_semantic.shared.tool_contract import (
+    ROW_LIMIT,
+    TIMEOUT_S,
+    Platform,
+    SqlStatement,
+    ToolMeta,
+    ToolResult,
+    utc_timestamp,
+)
+
+
+class QueryRows(Protocol):
+    columns: list[str]
+    rows: list[list[Any]]
+    truncated: bool
+
+
+class SqlExecutor(Protocol):
+    """The shape of the harness ``SqlBackend`` for Databricks."""
+
+    def execute(
+        self, sql: str, principal: Any, max_rows: int, timeout_s: int
+    ) -> QueryRows: ...
+
+
+class _Principal(Protocol):
+    name: str
+
+
+class Context(Protocol):
+    """The part of the harness ``ToolContext`` these tools read."""
+
+    @property
+    def principal(self) -> _Principal: ...
+
+
+Handler = Callable[[dict[str, Any], Context], ToolResult]
+
+
+class ToolInputError(ValueError):
+    """The tool input does not match the tool's input shape."""
+
+
+@dataclass(frozen=True)
+class Param:
+    name: str
+    json_type: str
+    required: bool
+
+
+@dataclass(frozen=True)
+class MirroredTool:
+    tool: str
+    mirrors: str
+    function: str
+    params: tuple[Param, ...]
+
+    @property
+    def fq_function(self) -> str:
+        return f"{TOOLS_SCHEMA}.{self.function}"
+
+
+MIRRORED: tuple[MirroredTool, ...] = (
+    MirroredTool(
+        "uc_trace_supply_exposure",
+        "trace_supply_exposure",
+        "trace_supply_exposure",
+        (Param("supplier_id", "string", True), Param("material_id", "string", False)),
+    ),
+    MirroredTool(
+        "uc_get_lead_times",
+        "get_lead_times",
+        "get_lead_times",
+        (Param("material_id", "string", True), Param("finished_good", "string", True)),
+    ),
+    MirroredTool(
+        "uc_get_reference",
+        "get_reference",
+        "get_reference",
+        (Param("set_name", "string", True), Param("key", "string", False)),
+    ),
+    MirroredTool(
+        "uc_check_policy",
+        "check_policy",
+        "check_policy",
+        (
+            Param("tables", "array", True),
+            Param("role", "string", True),
+            Param("purpose", "string", True),
+        ),
+    ),
+)
+"""Tool names follow ``eval/config/arms.yaml``. Inputs follow the arm N schemas."""
+
+UC_DESCRIBE = "uc_describe"
+TOOL_NAMES = (UC_DESCRIBE, *(t.tool for t in MIRRORED))
+
+_NAME_PART = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def _check_input(tool_input: dict[str, Any], params: Sequence[Param]) -> None:
+    known = {p.name for p in params}
+    if extra := sorted(set(tool_input) - known):
+        raise ToolInputError(f"unknown input fields: {', '.join(extra)}")
+    for p in params:
+        value = tool_input.get(p.name)
+        if value is None:
+            if p.required:
+                raise ToolInputError(f"{p.name} is required")
+            continue
+        if p.json_type == "string" and not isinstance(value, str):
+            raise ToolInputError(f"{p.name} must be a string")
+        if p.json_type == "array" and not (
+            isinstance(value, list) and all(isinstance(v, str) for v in value)
+        ):
+            raise ToolInputError(f"{p.name} must be a list of strings")
+
+
+def literal(value: Any) -> str:
+    """A SQL literal for a validated tool input value."""
+    match value:
+        case None:
+            return "NULL"
+        case str():
+            return sql_str(value)
+        case list():
+            if not value:
+                return "CAST(ARRAY() AS ARRAY<STRING>)"
+            return f"ARRAY({', '.join(sql_str(v) for v in value)})"
+    raise ToolInputError(f"unsupported input value {value!r}")
+
+
+def function_sql(tool: MirroredTool, tool_input: dict[str, Any]) -> str:
+    args = ", ".join(literal(tool_input.get(p.name)) for p in tool.params)
+    return f"SELECT * FROM {tool.fq_function}({args})"
+
+
+def describe_sql(obj: str) -> str:
+    """One ``SELECT`` that gathers the UC metadata of a table, view or function.
+
+    Each row is one fact: ``(section, name, data_type, comment, value)``.
+    """
+    parts = obj.strip().split(".")
+    if len(parts) != 3 or not all(_NAME_PART.match(p) for p in parts):
+        raise ToolInputError("object must be a full name such as catalog.schema.name")
+    cat, sch, name = (sql_str(p.lower()) for p in parts)
+    rel = f"table_catalog = {cat} AND table_schema = {sch} AND table_name = {name}"
+    fn = (
+        f"specific_catalog = {cat} AND specific_schema = {sch} "
+        f"AND specific_name = {name}"
+    )
+    tag = f"catalog_name = {cat} AND schema_name = {sch} AND table_name = {name}"
+    rows = [
+        "SELECT 'object' AS section, table_name AS name, table_type AS data_type, "
+        "comment, CAST(NULL AS STRING) AS value, 0 AS ord "
+        f"FROM system.information_schema.tables WHERE {rel}",
+        "SELECT 'column', column_name, full_data_type, comment, is_nullable, "
+        f"ordinal_position FROM system.information_schema.columns WHERE {rel}",
+        "SELECT 'table_tag', tag_name, NULL, NULL, tag_value, 0 "
+        f"FROM system.information_schema.table_tags WHERE {tag}",
+        "SELECT 'column_tag', CONCAT(column_name, '.', tag_name), NULL, NULL, "
+        f"tag_value, 0 FROM system.information_schema.column_tags WHERE {tag}",
+        "SELECT 'constraint', constraint_name, constraint_type, NULL, NULL, 0 "
+        f"FROM system.information_schema.table_constraints WHERE {rel}",
+        "SELECT 'definition', table_name, NULL, NULL, view_definition, 0 "
+        f"FROM system.information_schema.views WHERE {rel}",
+        "SELECT 'function', routine_name, full_data_type, comment, "
+        "routine_definition, 0 FROM system.information_schema.routines "
+        f"WHERE {fn}",
+        "SELECT 'parameter', parameter_name, full_data_type, comment, "
+        "parameter_default, ordinal_position "
+        f"FROM system.information_schema.parameters WHERE {fn}",
+    ]
+    return (
+        "SELECT section, name, data_type, comment, value FROM (\n  "
+        + "\n  UNION ALL ".join(rows)
+        + "\n) AS facts ORDER BY section, ord, name"
+    )
+
+
+def describe_result(
+    obj: str, columns: list[str], rows: list[list[Any]]
+) -> dict[str, Any]:
+    """Fold the fact rows of ``describe_sql`` into one description."""
+    facts = [dict(zip(columns, row, strict=True)) for row in rows]
+    out: dict[str, Any] = {
+        "object": obj,
+        "type": None,
+        "comment": None,
+        "tags": {},
+        "columns": [],
+        "constraints": [],
+        "definition": None,
+        "parameters": [],
+    }
+    by_column: dict[str, dict[str, Any]] = {}
+    for f in facts:
+        match f["section"]:
+            case "object":
+                out["type"] = f["data_type"]
+                out["comment"] = f["comment"]
+            case "function":
+                out["type"] = "FUNCTION"
+                out["comment"] = f["comment"]
+                out["returns"] = f["data_type"]
+                out["definition"] = f["value"]
+            case "column":
+                col = {
+                    "name": f["name"],
+                    "type": f["data_type"],
+                    "nullable": f["value"],
+                    "comment": f["comment"],
+                    "tags": {},
+                }
+                by_column[f["name"]] = col
+                out["columns"].append(col)
+            case "table_tag":
+                out["tags"][f["name"]] = f["value"]
+            case "column_tag":
+                column, _, tag = str(f["name"]).partition(".")
+                if column in by_column:
+                    by_column[column]["tags"][tag] = f["value"]
+            case "constraint":
+                out["constraints"].append({"name": f["name"], "type": f["data_type"]})
+            case "definition":
+                out["definition"] = f["value"]
+            case "parameter":
+                out["parameters"].append(
+                    {
+                        "name": f["name"],
+                        "type": f["data_type"],
+                        "default": f["value"],
+                        "comment": f["comment"],
+                    }
+                )
+    out["found"] = bool(facts)
+    return out
+
+
+@dataclass
+class DatabricksTools:
+    """The arm D handlers over one Databricks SQL executor."""
+
+    executor: SqlExecutor
+    error_types: tuple[type[Exception], ...] = ()
+    """Exception types the executor raises for a failed statement."""
+
+    def _run(
+        self,
+        sql: str,
+        ctx: Context,
+        shape: Callable[[list[str], list[list[Any]], bool], Any],
+    ) -> ToolResult:
+        meta = ToolMeta(platform=Platform.DATABRICKS)
+        principal = ctx.principal.name
+        started_at = utc_timestamp()
+        try:
+            out = self.executor.execute(sql, ctx.principal, ROW_LIMIT, TIMEOUT_S)
+        except self.error_types as exc:
+            meta.sql.append(
+                SqlStatement(
+                    platform=Platform.DATABRICKS,
+                    sql=sql,
+                    error=str(exc),
+                    principal=principal,
+                    started_at=started_at,
+                )
+            )
+            return ToolResult(result=None, meta=meta, error=str(exc))
+        meta.rows_returned = len(out.rows)
+        meta.truncated = out.truncated
+        meta.sql.append(
+            SqlStatement(
+                platform=Platform.DATABRICKS,
+                sql=sql,
+                rows_returned=len(out.rows),
+                principal=principal,
+                started_at=started_at,
+            )
+        )
+        return ToolResult(result=shape(out.columns, out.rows, out.truncated), meta=meta)
+
+    def mirrored(self, tool: MirroredTool) -> Handler:
+        def handler(tool_input: dict[str, Any], ctx: Context) -> ToolResult:
+            try:
+                _check_input(tool_input, tool.params)
+                sql = function_sql(tool, tool_input)
+            except ToolInputError as exc:
+                return ToolResult(
+                    result=None,
+                    meta=ToolMeta(platform=Platform.DATABRICKS),
+                    error=str(exc),
+                )
+
+            def shape(
+                columns: list[str], rows: list[list[Any]], truncated: bool
+            ) -> Any:
+                return {
+                    "function": tool.fq_function,
+                    "columns": columns,
+                    "rows": [dict(zip(columns, r, strict=True)) for r in rows],
+                    "row_count": len(rows),
+                    "truncated": truncated,
+                }
+
+            return self._run(sql, ctx, shape)
+
+        return handler
+
+    def uc_describe(self, tool_input: dict[str, Any], ctx: Context) -> ToolResult:
+        try:
+            _check_input(tool_input, (Param("object", "string", True),))
+            obj = str(tool_input["object"]).strip()
+            sql = describe_sql(obj)
+        except ToolInputError as exc:
+            return ToolResult(
+                result=None, meta=ToolMeta(platform=Platform.DATABRICKS), error=str(exc)
+            )
+
+        def shape(columns: list[str], rows: list[list[Any]], truncated: bool) -> Any:
+            result = describe_result(obj, columns, rows)
+            result["truncated"] = truncated
+            return result
+
+        return self._run(sql, ctx, shape)
+
+    def handlers(self) -> dict[str, Handler]:
+        out: dict[str, Handler] = {UC_DESCRIBE: self.uc_describe}
+        out.update({t.tool: self.mirrored(t) for t in MIRRORED})
+        return out
+
+
+_configured: DatabricksTools | None = None
+
+
+def configure(
+    executor: SqlExecutor, error_types: tuple[type[Exception], ...] = ()
+) -> DatabricksTools:
+    """Set the executor that ``tool_handler`` handlers use."""
+    global _configured
+    _configured = DatabricksTools(executor, error_types)
+    return _configured
+
+
+def tool_handler(name: str) -> Handler:
+    """The ``py:`` factory for ``eval/config/arms.yaml``.
+
+    The handler looks up the configured executor when it is called. Without
+    one it returns a C3 error envelope.
+    """
+    if name not in TOOL_NAMES:
+        raise KeyError(f"no arm D tool named {name}")
+
+    def handler(tool_input: dict[str, Any], ctx: Context) -> ToolResult:
+        if _configured is None:
+            return ToolResult(
+                result=None,
+                meta=ToolMeta(platform=Platform.DATABRICKS),
+                error=f"{name}: no Databricks executor is configured",
+            )
+        return _configured.handlers()[name](tool_input, ctx)
+
+    return handler
+
+
+__all__ = [
+    "MIRRORED",
+    "TOOL_NAMES",
+    "UC_DESCRIBE",
+    "Context",
+    "DatabricksTools",
+    "MirroredTool",
+    "SqlExecutor",
+    "ToolInputError",
+    "configure",
+    "describe_result",
+    "describe_sql",
+    "function_sql",
+    "literal",
+    "tool_handler",
+]

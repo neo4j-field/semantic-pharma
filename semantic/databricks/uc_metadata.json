@@ -1,0 +1,947 @@
+{
+  "certification": {
+    "pharma_demo.biz.mkt_def_driver": "certified",
+    "pharma_demo.core.account": "certified",
+    "pharma_demo.core.call_act": "certified",
+    "pharma_demo.core.call_plan": "certified",
+    "pharma_demo.core.ic_goal": "certified",
+    "pharma_demo.core.payer_spine": "certified",
+    "pharma_demo.core.prescriber": "certified",
+    "pharma_demo.core.product": "certified",
+    "pharma_demo.core.rep_roster": "certified",
+    "pharma_demo.core.territory": "certified",
+    "pharma_demo.mart.pyr_shr_wk": "certified",
+    "pharma_demo.mart.pyr_shr_wk_old": "deprecated",
+    "pharma_demo.raw_3p.clmlns_adj": "certified",
+    "pharma_demo.raw_3p.clmlns_adj_bkp_2025": "deprecated",
+    "pharma_demo.raw_3p.fmly_map": "certified",
+    "pharma_demo.raw_3p.rxt_wkly": "certified",
+    "pharma_demo.ref.chnl": "certified",
+    "pharma_demo.ref.cvg_tier": "certified",
+    "pharma_demo.ref.rej_code": "certified",
+    "pharma_demo.sandbox.analyst_xyz_pull": "deprecated",
+    "pharma_demo.sandbox.copay_card_test": "deprecated",
+    "pharma_demo.sandbox.hub_pa_status": "deprecated",
+    "pharma_demo.sandbox.kpi_bkp_0412": "deprecated",
+    "pharma_demo.sandbox.lacrivia_shr_scratch": "deprecated",
+    "pharma_demo.sandbox.mm_flag_test": "deprecated",
+    "pharma_demo.sandbox.old_decile_2024": "deprecated",
+    "pharma_demo.sandbox.pull_for_jen": "deprecated",
+    "pharma_demo.sandbox.seg_model_out": "deprecated",
+    "pharma_semantic.metrics.abandonment_after_rejection": "certified",
+    "pharma_semantic.metrics.call_plan_adherence": "certified",
+    "pharma_semantic.metrics.days_of_supply": "certified",
+    "pharma_semantic.metrics.ic_attainment": "certified",
+    "pharma_semantic.metrics.late_ship_rate": "certified",
+    "pharma_semantic.metrics.paid_rate": "certified",
+    "pharma_semantic.metrics.qualified_supplier_count": "certified",
+    "pharma_semantic.metrics.rejection_rate": "certified",
+    "pharma_semantic.metrics.rejection_rate_by_group": "certified",
+    "pharma_semantic.metrics.trx_share_by_market": "certified",
+    "supply_demo.dbo.bom": "certified",
+    "supply_demo.dbo.bom_flat_legacy": "deprecated",
+    "supply_demo.dbo.dc": "certified",
+    "supply_demo.dbo.dc_inv": "certified",
+    "supply_demo.dbo.material": "certified",
+    "supply_demo.dbo.material_ndc_xref": "certified",
+    "supply_demo.dbo.plant": "certified",
+    "supply_demo.dbo.plant_material": "certified",
+    "supply_demo.dbo.purch_ord": "certified",
+    "supply_demo.dbo.purch_ord_archive": "deprecated",
+    "supply_demo.dbo.supplier": "certified",
+    "supply_demo.dbo.supplier_material": "certified",
+    "supply_demo.dbo.whslr": "certified",
+    "supply_demo.dbo.whslr_ship": "certified"
+  },
+  "constraints": {
+    "foreign_keys": [
+      {
+        "column": "account_id",
+        "references": "pharma_demo.core.account",
+        "table": "pharma_demo.core.prescriber"
+      },
+      {
+        "column": "terr_id",
+        "references": "pharma_demo.core.territory",
+        "table": "pharma_demo.core.prescriber"
+      },
+      {
+        "column": "plan_id",
+        "references": "pharma_demo.core.payer_spine",
+        "table": "pharma_demo.raw_3p.clmlns_adj"
+      },
+      {
+        "column": "prod_ndc11",
+        "references": "pharma_demo.core.product",
+        "table": "pharma_demo.raw_3p.clmlns_adj"
+      },
+      {
+        "column": "rej_rsn_cd",
+        "references": "pharma_demo.ref.rej_code",
+        "table": "pharma_demo.raw_3p.clmlns_adj"
+      },
+      {
+        "column": "plan_id",
+        "references": "pharma_demo.core.payer_spine",
+        "table": "pharma_demo.raw_3p.rxt_wkly"
+      },
+      {
+        "column": "prod_ndc11",
+        "references": "pharma_demo.core.product",
+        "table": "pharma_demo.raw_3p.rxt_wkly"
+      },
+      {
+        "column": "prscrbr_me",
+        "references": "pharma_demo.core.prescriber",
+        "table": "pharma_demo.raw_3p.rxt_wkly"
+      }
+    ],
+    "primary_keys": {
+      "pharma_demo.core.account": [
+        "account_id"
+      ],
+      "pharma_demo.core.payer_spine": [
+        "plan_id"
+      ],
+      "pharma_demo.core.prescriber": [
+        "prscrbr_me"
+      ],
+      "pharma_demo.core.product": [
+        "prod_ndc11"
+      ],
+      "pharma_demo.core.territory": [
+        "terr_id"
+      ],
+      "pharma_demo.ref.rej_code": [
+        "rej_rsn_cd"
+      ]
+    }
+  },
+  "domains": [
+    {
+      "metric_views": [
+        "pharma_semantic.metrics.ic_attainment",
+        "pharma_semantic.metrics.trx_share_by_market"
+      ],
+      "name": "commercial_demand",
+      "tables": [
+        "pharma_demo.biz.mkt_def_driver",
+        "pharma_demo.core.product",
+        "pharma_demo.mart.pyr_shr_wk",
+        "pharma_demo.raw_3p.rxt_wkly"
+      ],
+      "tag_key": "pharma_domain_commercial_demand"
+    },
+    {
+      "metric_views": [
+        "pharma_semantic.metrics.call_plan_adherence",
+        "pharma_semantic.metrics.ic_attainment"
+      ],
+      "name": "field_force",
+      "tables": [
+        "pharma_demo.core.account",
+        "pharma_demo.core.call_act",
+        "pharma_demo.core.call_plan",
+        "pharma_demo.core.ic_goal",
+        "pharma_demo.core.prescriber",
+        "pharma_demo.core.rep_roster",
+        "pharma_demo.core.territory"
+      ],
+      "tag_key": "pharma_domain_field_force"
+    },
+    {
+      "metric_views": [
+        "pharma_semantic.metrics.abandonment_after_rejection",
+        "pharma_semantic.metrics.paid_rate",
+        "pharma_semantic.metrics.paid_rate_rep_v1",
+        "pharma_semantic.metrics.rejection_rate",
+        "pharma_semantic.metrics.rejection_rate_by_group",
+        "pharma_semantic.metrics.trx_share_by_market"
+      ],
+      "name": "market_access",
+      "tables": [
+        "pharma_demo.core.payer_spine",
+        "pharma_demo.core.product",
+        "pharma_demo.raw_3p.clmlns_adj",
+        "pharma_demo.raw_3p.fmly_map"
+      ],
+      "tag_key": "pharma_domain_market_access"
+    },
+    {
+      "metric_views": [],
+      "name": "patient_insights",
+      "tables": [
+        "pharma_demo.raw_3p.pathpt_lvl"
+      ],
+      "tag_key": "pharma_domain_patient_insights"
+    },
+    {
+      "metric_views": [
+        "pharma_semantic.metrics.rejection_rate_by_group",
+        "pharma_semantic.metrics.trx_share_by_market"
+      ],
+      "name": "reference",
+      "tables": [
+        "pharma_demo.biz.mkt_def_driver",
+        "pharma_demo.ref.chnl",
+        "pharma_demo.ref.cvg_tier",
+        "pharma_demo.ref.rej_code",
+        "supply_demo.dbo.material_ndc_xref"
+      ],
+      "tag_key": "pharma_domain_reference"
+    },
+    {
+      "metric_views": [
+        "pharma_semantic.metrics.days_of_supply",
+        "pharma_semantic.metrics.late_ship_rate"
+      ],
+      "name": "supply_execution",
+      "tables": [
+        "supply_demo.dbo.dc",
+        "supply_demo.dbo.dc_inv",
+        "supply_demo.dbo.purch_ord",
+        "supply_demo.dbo.whslr",
+        "supply_demo.dbo.whslr_ship"
+      ],
+      "tag_key": "pharma_domain_supply_execution"
+    },
+    {
+      "metric_views": [
+        "pharma_semantic.metrics.qualified_supplier_count"
+      ],
+      "name": "supply_network",
+      "tables": [
+        "supply_demo.dbo.bom",
+        "supply_demo.dbo.material",
+        "supply_demo.dbo.material_ndc_xref",
+        "supply_demo.dbo.plant",
+        "supply_demo.dbo.plant_material",
+        "supply_demo.dbo.supplier",
+        "supply_demo.dbo.supplier_material"
+      ],
+      "tag_key": "pharma_domain_supply_network"
+    }
+  ],
+  "functions": [
+    {
+      "comment": "Mirrors the arm N tool trace_supply_exposure. Walks current BOM edges from a supplier's materials up to the finished goods, valid on 2026-09-30, up to 10 levels. Each row has a row_type: starting_material, finished_good, single_source_downstream, substitute_check or expired_edge.",
+      "mirrors": "trace_supply_exposure",
+      "name": "pharma_semantic.tools.trace_supply_exposure",
+      "params": [
+        {
+          "json_type": "string",
+          "name": "supplier_id",
+          "required": true,
+          "sql_type": "STRING"
+        },
+        {
+          "json_type": "string",
+          "name": "material_id",
+          "required": false,
+          "sql_type": "STRING"
+        }
+      ],
+      "returns": [
+        [
+          "row_type",
+          "STRING"
+        ],
+        [
+          "supplier",
+          "STRING"
+        ],
+        [
+          "material_filter",
+          "STRING"
+        ],
+        [
+          "material",
+          "STRING"
+        ],
+        [
+          "name",
+          "STRING"
+        ],
+        [
+          "qualified",
+          "STRING"
+        ],
+        [
+          "single_source",
+          "BOOLEAN"
+        ],
+        [
+          "alternates",
+          "STRING"
+        ],
+        [
+          "finished_good",
+          "STRING"
+        ],
+        [
+          "product",
+          "STRING"
+        ],
+        [
+          "brand",
+          "STRING"
+        ],
+        [
+          "ndc_dashed",
+          "STRING"
+        ],
+        [
+          "ndc11",
+          "STRING"
+        ],
+        [
+          "in_commercial_db",
+          "BOOLEAN"
+        ],
+        [
+          "via_material",
+          "STRING"
+        ],
+        [
+          "depth",
+          "INT"
+        ],
+        [
+          "example_path",
+          "ARRAY<STRING>"
+        ],
+        [
+          "substitute",
+          "STRING"
+        ],
+        [
+          "condition",
+          "STRING"
+        ],
+        [
+          "substitute_also_constrained",
+          "BOOLEAN"
+        ],
+        [
+          "rule",
+          "STRING"
+        ],
+        [
+          "former_parent",
+          "STRING"
+        ],
+        [
+          "ended",
+          "DATE"
+        ]
+      ]
+    },
+    {
+      "comment": "Mirrors the arm N tool get_lead_times. Returns one row per stage on the shortest current BOM path from the material to the finished good. Material overrides win over material type defaults. The rule is BR-LEAD-01.",
+      "mirrors": "get_lead_times",
+      "name": "pharma_semantic.tools.get_lead_times",
+      "params": [
+        {
+          "json_type": "string",
+          "name": "material_id",
+          "required": true,
+          "sql_type": "STRING"
+        },
+        {
+          "json_type": "string",
+          "name": "finished_good",
+          "required": true,
+          "sql_type": "STRING"
+        }
+      ],
+      "returns": [
+        [
+          "from_material",
+          "STRING"
+        ],
+        [
+          "to_finished_good",
+          "STRING"
+        ],
+        [
+          "step",
+          "INT"
+        ],
+        [
+          "material",
+          "STRING"
+        ],
+        [
+          "name",
+          "STRING"
+        ],
+        [
+          "type",
+          "STRING"
+        ],
+        [
+          "transit_days",
+          "BIGINT"
+        ],
+        [
+          "make_days",
+          "BIGINT"
+        ],
+        [
+          "qc_days",
+          "BIGINT"
+        ],
+        [
+          "note",
+          "STRING"
+        ],
+        [
+          "source",
+          "STRING"
+        ],
+        [
+          "stage_days",
+          "BIGINT"
+        ],
+        [
+          "cumulative_days",
+          "BIGINT"
+        ],
+        [
+          "total_days_from_arrival_to_dc",
+          "BIGINT"
+        ],
+        [
+          "rule",
+          "STRING"
+        ]
+      ]
+    },
+    {
+      "comment": "Mirrors the arm N tool get_reference. Returns the rows of a reference set as JSON. The key matches without regard to case. Sets: supply_contracts, dc_service_regions, list_prices, lead_times, approved_substitutes, prior_decisions, market_definition, reject_codes, channels, territories, ndc_crosswalk.",
+      "mirrors": "get_reference",
+      "name": "pharma_semantic.tools.get_reference",
+      "params": [
+        {
+          "json_type": "string",
+          "name": "set_name",
+          "required": true,
+          "sql_type": "STRING"
+        },
+        {
+          "json_type": "string",
+          "name": "key",
+          "required": false,
+          "sql_type": "STRING"
+        }
+      ],
+      "returns": [
+        [
+          "set_name",
+          "STRING"
+        ],
+        [
+          "key_value",
+          "STRING"
+        ],
+        [
+          "row_json",
+          "STRING"
+        ]
+      ]
+    },
+    {
+      "comment": "Mirrors the arm N tool check_policy. Checks tables against the data-use policies for a role and a stated purpose. Every row carries the decision. Findings are summary, table_checked, unknown_table, violation or masking. The check is advisory.",
+      "mirrors": "check_policy",
+      "name": "pharma_semantic.tools.check_policy",
+      "params": [
+        {
+          "json_type": "array",
+          "name": "tables",
+          "required": true,
+          "sql_type": "ARRAY<STRING>"
+        },
+        {
+          "json_type": "string",
+          "name": "role",
+          "required": true,
+          "sql_type": "STRING"
+        },
+        {
+          "json_type": "string",
+          "name": "purpose",
+          "required": true,
+          "sql_type": "STRING"
+        }
+      ],
+      "returns": [
+        [
+          "decision",
+          "STRING"
+        ],
+        [
+          "role",
+          "STRING"
+        ],
+        [
+          "purpose",
+          "STRING"
+        ],
+        [
+          "purpose_categories",
+          "ARRAY<STRING>"
+        ],
+        [
+          "finding",
+          "STRING"
+        ],
+        [
+          "policy",
+          "STRING"
+        ],
+        [
+          "table_name",
+          "STRING"
+        ],
+        [
+          "columns",
+          "ARRAY<STRING>"
+        ],
+        [
+          "text",
+          "STRING"
+        ],
+        [
+          "source_agreement",
+          "STRING"
+        ],
+        [
+          "alternative",
+          "STRING"
+        ]
+      ]
+    }
+  ],
+  "governance": [
+    {
+      "detail": "Purpose based (compensation, rep_ranking, rep_performance). UC cannot see purpose.",
+      "function": null,
+      "kind": "knowledge_only",
+      "policy": "POL-DUA-01",
+      "target": "pharma_demo.raw_3p.pathpt_lvl"
+    },
+    {
+      "detail": "",
+      "function": "pharma_semantic.tools.gov_mask_pol_phi_02",
+      "kind": "column_mask",
+      "policy": "POL-PHI-02",
+      "target": "pharma_demo.raw_3p.pathpt_lvl.pat_key"
+    },
+    {
+      "detail": "Rows visible only to FIELD_SALES, COMP_ANALYST.",
+      "function": "pharma_semantic.tools.gov_filter_pol_ic_03",
+      "kind": "row_filter",
+      "policy": "POL-IC-03",
+      "target": "pharma_demo.core.ic_goal"
+    },
+    {
+      "detail": "Deprecated and sandbox tables carry the deprecated certification tag. The Genie space leaves them out.",
+      "function": null,
+      "kind": "certification",
+      "policy": "POL-GOV-04",
+      "target": "deprecated, sandbox"
+    },
+    {
+      "detail": "Agent limits are enforced by the harness.",
+      "function": null,
+      "kind": "knowledge_only",
+      "policy": "POL-AGT-05",
+      "target": ""
+    }
+  ],
+  "table_status": [
+    {
+      "reason": "It divides brand TRx by all products instead of the brand's market. Its last_refresh value is current, so it looks fresh.",
+      "replaced_by": "pharma_demo.mart.pyr_shr_wk",
+      "source": "pharma_demo.mart.pyr_shr_wk_old",
+      "status": "deprecated",
+      "table": "pharma_demo.mart.pyr_shr_wk_old"
+    },
+    {
+      "reason": "It is a stale copy of 2025 claims. Every row is also in clmlns_adj, so a union double counts.",
+      "replaced_by": "pharma_demo.raw_3p.clmlns_adj",
+      "source": "pharma_demo.raw_3p.clmlns_adj_bkp_2025",
+      "status": "deprecated",
+      "table": "pharma_demo.raw_3p.clmlns_adj_bkp_2025"
+    },
+    {
+      "reason": null,
+      "replaced_by": null,
+      "source": "pharma_demo.sandbox.analyst_xyz_pull",
+      "status": "sandbox",
+      "table": "pharma_demo.sandbox.analyst_xyz_pull"
+    },
+    {
+      "reason": null,
+      "replaced_by": null,
+      "source": "pharma_demo.sandbox.copay_card_test",
+      "status": "sandbox",
+      "table": "pharma_demo.sandbox.copay_card_test"
+    },
+    {
+      "reason": null,
+      "replaced_by": null,
+      "source": "pharma_demo.sandbox.hub_pa_status",
+      "status": "sandbox",
+      "table": "pharma_demo.sandbox.hub_pa_status"
+    },
+    {
+      "reason": null,
+      "replaced_by": null,
+      "source": "pharma_demo.sandbox.kpi_bkp_0412",
+      "status": "sandbox",
+      "table": "pharma_demo.sandbox.kpi_bkp_0412"
+    },
+    {
+      "reason": null,
+      "replaced_by": null,
+      "source": "pharma_demo.sandbox.lacrivia_shr_scratch",
+      "status": "sandbox",
+      "table": "pharma_demo.sandbox.lacrivia_shr_scratch"
+    },
+    {
+      "reason": null,
+      "replaced_by": null,
+      "source": "pharma_demo.sandbox.mm_flag_test",
+      "status": "sandbox",
+      "table": "pharma_demo.sandbox.mm_flag_test"
+    },
+    {
+      "reason": null,
+      "replaced_by": null,
+      "source": "pharma_demo.sandbox.old_decile_2024",
+      "status": "sandbox",
+      "table": "pharma_demo.sandbox.old_decile_2024"
+    },
+    {
+      "reason": null,
+      "replaced_by": null,
+      "source": "pharma_demo.sandbox.pull_for_jen",
+      "status": "sandbox",
+      "table": "pharma_demo.sandbox.pull_for_jen"
+    },
+    {
+      "reason": null,
+      "replaced_by": null,
+      "source": "pharma_demo.sandbox.seg_model_out",
+      "status": "sandbox",
+      "table": "pharma_demo.sandbox.seg_model_out"
+    },
+    {
+      "reason": "Its last sync was 2024-11-30. It misses the S-104 supply chain.",
+      "replaced_by": "supply_demo.dbo.bom",
+      "source": "SUPPLY_DEMO.dbo.BOM_FLAT_LEGACY",
+      "status": "deprecated",
+      "table": "supply_demo.dbo.bom_flat_legacy"
+    },
+    {
+      "reason": "It holds old purchase orders.",
+      "replaced_by": "supply_demo.dbo.purch_ord",
+      "source": "SUPPLY_DEMO.dbo.PURCH_ORD_ARCHIVE",
+      "status": "deprecated",
+      "table": "supply_demo.dbo.purch_ord_archive"
+    }
+  ],
+  "tables": [
+    {
+      "columns": {
+        "mkt_def": "Concept: TherapeuticMarket. Used by ratified metrics: trx_share_by_market.",
+        "prod_ndc11": "Concept: TherapeuticMarket."
+      },
+      "comment": "Market definition business-driver file (loaded from spreadsheet). Data product: Commercial Demand, owned by Commercial Analytics, status ratified. Data product: Reference, owned by Market Access, status ratified. Business concepts: TherapeuticMarket.",
+      "source": "pharma_demo.biz.mkt_def_driver",
+      "uc_name": "pharma_demo.biz.mkt_def_driver"
+    },
+    {
+      "columns": {
+        "account_id": "Account identifier. Concept: Account.",
+        "account_nm": "Account name.",
+        "acct_typ": "IDN, HOSP or CLINIC. Concept: Account.",
+        "parent_account_id": "Parent account in the hierarchy (null for top level). Concept: Account.",
+        "state": "State.",
+        "zip3": "3-digit ZIP prefix."
+      },
+      "comment": "Customer accounts in a 3-level hierarchy: IDN (health system) > hospital > clinic. Independent clinics have no parent. Data product: Field Force, owned by Field Operations, status ratified. Business concepts: Account.",
+      "source": "pharma_demo.core.account",
+      "uc_name": "pharma_demo.core.account"
+    },
+    {
+      "columns": {
+        "call_dt": "Call date. Concept: Call.",
+        "call_id": "Call identifier. Concept: Call. Used by ratified metrics: call_plan_adherence.",
+        "call_typ": "DETAIL, VIRTUAL, LUNCH or SAMPLE_DROP.",
+        "prscrbr_me": "Prescriber called on. Concept: Call.",
+        "rep_id": "Rep who made the call. Concept: Call."
+      },
+      "comment": "Rep call activity from CRM, all teams. Data product: Field Force, owned by Field Operations, status ratified. Business concepts: Call.",
+      "source": "pharma_demo.core.call_act",
+      "uc_name": "pharma_demo.core.call_act"
+    },
+    {
+      "columns": {
+        "fqtr": "Fiscal quarter, e.g. 2026Q3.",
+        "plan_calls": "Planned calls in the quarter. Concept: CallPlan. Used by ratified metrics: call_plan_adherence.",
+        "prscrbr_me": "Target prescriber.",
+        "rep_id": "Rep.",
+        "target_typ": "DEPTH or BREADTH. Concept: CallPlan."
+      },
+      "comment": "Quarterly call plan (target list) per rep and prescriber with planned calls; DEPTH (TEAL, INDIGO) or BREADTH (CORAL) targeting. Data product: Field Force, owned by Field Operations, status ratified. Business concepts: CallPlan.",
+      "source": "pharma_demo.core.call_plan",
+      "uc_name": "pharma_demo.core.call_plan"
+    },
+    {
+      "columns": {
+        "fqtr": "Concept: IncentiveGoal.",
+        "trx_goal": "Concept: IncentiveGoal. Used by ratified metrics: ic_attainment."
+      },
+      "comment": "Incentive-compensation TRx goals per rep, brand and fiscal quarter. Data product: Field Force, owned by Field Operations, status ratified. Business concepts: IncentiveGoal.",
+      "source": "pharma_demo.core.ic_goal",
+      "uc_name": "pharma_demo.core.ic_goal"
+    },
+    {
+      "columns": {
+        "payer_id": "Concept: Payer.",
+        "payer_nm": "Concept: Payer.",
+        "pbm_nm": "Concept: Payer.",
+        "plan_id": "Concept: Plan.",
+        "plan_nm": "Concept: Plan."
+      },
+      "comment": "Plan -> payer -> PBM -> channel spine. One row per plan. Data product: Market Access, owned by Market Access, status ratified. Business concepts: Payer, Plan.",
+      "source": "pharma_demo.core.payer_spine",
+      "uc_name": "pharma_demo.core.payer_spine"
+    },
+    {
+      "columns": {
+        "decile": "Concept: Prescriber.",
+        "npi": "Concept: Prescriber.",
+        "prscrbr_me": "Concept: Prescriber.",
+        "spclty": "Concept: Prescriber.",
+        "terr_id": "Used by ratified metrics: ic_attainment."
+      },
+      "comment": "Prescriber master with decile, affiliated account and territory. Data product: Field Force, owned by Field Operations, status ratified. Business concepts: Prescriber.",
+      "source": "pharma_demo.core.prescriber",
+      "uc_name": "pharma_demo.core.prescriber"
+    },
+    {
+      "columns": {
+        "brand_nm": "Concept: MedicinalProduct. Used by ratified metrics: trx_share_by_market.",
+        "co_flg": "Concept: MedicinalProduct.",
+        "molecule": "Concept: MedicinalProduct.",
+        "pack_desc": "Concept: PackagedProduct.",
+        "prod_ndc11": "Concept: PackagedProduct."
+      },
+      "comment": "Product master, one row per 11-digit NDC (no dashes). Data product: Commercial Demand, owned by Commercial Analytics, status ratified. Data product: Market Access, owned by Market Access, status ratified. Business concepts: MedicinalProduct, PackagedProduct.",
+      "source": "pharma_demo.core.product",
+      "uc_name": "pharma_demo.core.product"
+    },
+    {
+      "columns": {
+        "rep_id": "Concept: SalesRep.",
+        "team": "Concept: SalesRep."
+      },
+      "comment": "Field reps by territory/district and team. Data product: Field Force, owned by Field Operations, status ratified. Business concepts: SalesRep.",
+      "source": "pharma_demo.core.rep_roster",
+      "uc_name": "pharma_demo.core.rep_roster"
+    },
+    {
+      "columns": {
+        "district_id": "District, e.g. D-03. Concept: District.",
+        "terr_id": "Territory identifier. Concept: Territory.",
+        "terr_nm": "Territory name."
+      },
+      "comment": "Sales territories and the district each belongs to. Data product: Field Force, owned by Field Operations, status ratified. Business concepts: District, Territory.",
+      "source": "pharma_demo.core.territory",
+      "uc_name": "pharma_demo.core.territory"
+    },
+    {
+      "columns": {},
+      "comment": "Weekly brand share by channel within market definition. Data product: Commercial Demand, owned by Commercial Analytics, status ratified.",
+      "source": "pharma_demo.mart.pyr_shr_wk",
+      "uc_name": "pharma_demo.mart.pyr_shr_wk"
+    },
+    {
+      "columns": {
+        "abndn_flg": "Concept: ClaimRejection. Used by ratified metrics: abandonment_after_rejection.",
+        "adj_stat": "Concept: Claim. Used by ratified metrics: abandonment_after_rejection, paid_rate, rejection_rate, rejection_rate_by_group.",
+        "clm_dt": "Concept: Claim.",
+        "clm_id": "Concept: Claim.",
+        "rej_rsn_cd": "Concept: ClaimRejection. Used by ratified metrics: rejection_rate_by_group.",
+        "subst_ndc11": "Concept: ClaimRejection."
+      },
+      "comment": "Data product: Market Access, owned by Market Access, status ratified. Business concepts: Claim, ClaimRejection.",
+      "source": "pharma_demo.raw_3p.clmlns_adj",
+      "uc_name": "pharma_demo.raw_3p.clmlns_adj"
+    },
+    {
+      "columns": {
+        "cvg_tier": "Concept: Formulary.",
+        "pa_req_flg": "Concept: Formulary.",
+        "step_req_flg": "Concept: Formulary."
+      },
+      "comment": "Data product: Market Access, owned by Market Access, status ratified. Business concepts: Formulary.",
+      "source": "pharma_demo.raw_3p.fmly_map",
+      "uc_name": "pharma_demo.raw_3p.fmly_map"
+    },
+    {
+      "columns": {
+        "pat_key": "Concept: Patient. Governed by POL-PHI-02 (mask)."
+      },
+      "comment": "Data product: Patient Insights, owned by Compliance, status restricted. Business concepts: Patient.",
+      "source": "pharma_demo.raw_3p.pathpt_lvl",
+      "uc_name": "pharma_demo.raw_3p.pathpt_lvl"
+    },
+    {
+      "columns": {
+        "nrx_qty": "Concept: Prescription.",
+        "trx_qty": "Concept: Prescription. Used by ratified metrics: ic_attainment, trx_share_by_market.",
+        "wk_end_dt": "Concept: Prescription."
+      },
+      "comment": "Data product: Commercial Demand, owned by Commercial Analytics, status ratified. Business concepts: Prescription.",
+      "source": "pharma_demo.raw_3p.rxt_wkly",
+      "uc_name": "pharma_demo.raw_3p.rxt_wkly"
+    },
+    {
+      "columns": {
+        "chnl_cd": "Concept: Channel.",
+        "chnl_nm": "Concept: Channel."
+      },
+      "comment": "Channel code lookup. Data product: Reference, owned by Market Access, status ratified. Business concepts: Channel.",
+      "source": "pharma_demo.ref.chnl",
+      "uc_name": "pharma_demo.ref.chnl"
+    },
+    {
+      "columns": {},
+      "comment": "Formulary coverage tier lookup. Data product: Reference, owned by Market Access, status ratified.",
+      "source": "pharma_demo.ref.cvg_tier",
+      "uc_name": "pharma_demo.ref.cvg_tier"
+    },
+    {
+      "columns": {
+        "rej_grp": "Concept: ClaimRejection. Used by ratified metrics: rejection_rate_by_group.",
+        "rej_rsn_cd": "Concept: ClaimRejection."
+      },
+      "comment": "Data product: Reference, owned by Market Access, status ratified. Business concepts: ClaimRejection.",
+      "source": "pharma_demo.ref.rej_code",
+      "uc_name": "pharma_demo.ref.rej_code"
+    },
+    {
+      "columns": {
+        "CHILD_MATERIAL_ID": "Concept: BillOfMaterials.",
+        "PARENT_MATERIAL_ID": "Concept: BillOfMaterials."
+      },
+      "comment": "Data product: Supply Network, owned by Supply Planning, status ratified. Business concepts: BillOfMaterials.",
+      "source": "SUPPLY_DEMO.dbo.BOM",
+      "uc_name": "supply_demo.dbo.bom"
+    },
+    {
+      "columns": {
+        "DC_ID": "DC identifier, e.g. DC-EAST. Concept: DistributionCenter.",
+        "DC_NM": "DC name.",
+        "REGION": "EAST, CENTRAL or WEST."
+      },
+      "comment": "Distribution centers. Data product: Supply Execution, owned by Supply Planning, status ratified. Business concepts: DistributionCenter.",
+      "source": "SUPPLY_DEMO.dbo.DC",
+      "uc_name": "supply_demo.dbo.dc"
+    },
+    {
+      "columns": {
+        "DC_ID": "Distribution center.",
+        "MATERIAL_ID": "Finished-good material.",
+        "ON_HAND_UNITS": "Units on hand. Concept: InventorySnapshot. Used by ratified metrics: days_of_supply.",
+        "SAFETY_STOCK_UNITS": "Safety-stock level. Concept: InventorySnapshot.",
+        "SNAPSHOT_DT": "Snapshot date. Concept: InventorySnapshot."
+      },
+      "comment": "Weekly DC inventory snapshots of finished goods with safety stock. Data product: Supply Execution, owned by Supply Planning, status ratified. Business concepts: InventorySnapshot.",
+      "source": "SUPPLY_DEMO.dbo.DC_INV",
+      "uc_name": "supply_demo.dbo.dc_inv"
+    },
+    {
+      "columns": {
+        "MATERIAL_ID": "Concept: Material.",
+        "MATERIAL_TYP": "Concept: Material."
+      },
+      "comment": "Data product: Supply Network, owned by Supply Planning, status ratified. Business concepts: Material.",
+      "source": "SUPPLY_DEMO.dbo.MATERIAL",
+      "uc_name": "supply_demo.dbo.material"
+    },
+    {
+      "columns": {
+        "NDC": "Concept: PackagedProduct."
+      },
+      "comment": "Data product: Supply Network, owned by Supply Planning, status ratified. Data product: Reference, owned by Market Access, status ratified. Business concepts: PackagedProduct.",
+      "source": "SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF",
+      "uc_name": "supply_demo.dbo.material_ndc_xref"
+    },
+    {
+      "columns": {
+        "PLANT_ID": "Concept: Plant."
+      },
+      "comment": "Data product: Supply Network, owned by Supply Planning, status ratified. Business concepts: Plant.",
+      "source": "SUPPLY_DEMO.dbo.PLANT",
+      "uc_name": "supply_demo.dbo.plant"
+    },
+    {
+      "columns": {},
+      "comment": "Data product: Supply Network, owned by Supply Planning, status ratified.",
+      "source": "SUPPLY_DEMO.dbo.PLANT_MATERIAL",
+      "uc_name": "supply_demo.dbo.plant_material"
+    },
+    {
+      "columns": {
+        "ACTUAL_SHIP_DT": "Concept: PurchaseOrder. Used by ratified metrics: late_ship_rate.",
+        "PO_ID": "Concept: PurchaseOrder.",
+        "PROMISED_SHIP_DT": "Concept: PurchaseOrder. Used by ratified metrics: late_ship_rate.",
+        "STATUS": "Concept: PurchaseOrder. Used by ratified metrics: late_ship_rate."
+      },
+      "comment": "Data product: Supply Execution, owned by Supply Planning, status ratified. Business concepts: PurchaseOrder.",
+      "source": "SUPPLY_DEMO.dbo.PURCH_ORD",
+      "uc_name": "supply_demo.dbo.purch_ord"
+    },
+    {
+      "columns": {
+        "SUPPLIER_ID": "Concept: Supplier.",
+        "TIER": "Concept: Supplier."
+      },
+      "comment": "Data product: Supply Network, owned by Supply Planning, status ratified. Business concepts: Supplier.",
+      "source": "SUPPLY_DEMO.dbo.SUPPLIER",
+      "uc_name": "supply_demo.dbo.supplier"
+    },
+    {
+      "columns": {
+        "QUALIFIED_FLG": "Concept: Supplier. Used by ratified metrics: qualified_supplier_count.",
+        "SUPPLIER_ID": "Concept: Supplier."
+      },
+      "comment": "Data product: Supply Network, owned by Supply Planning, status ratified. Business concepts: Supplier.",
+      "source": "SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL",
+      "uc_name": "supply_demo.dbo.supplier_material"
+    },
+    {
+      "columns": {
+        "WHSLR_ID": "Concept: Wholesaler."
+      },
+      "comment": "Data product: Supply Execution, owned by Supply Planning, status ratified. Business concepts: Wholesaler.",
+      "source": "SUPPLY_DEMO.dbo.WHSLR",
+      "uc_name": "supply_demo.dbo.whslr"
+    },
+    {
+      "columns": {
+        "SHIP_DT": "Concept: Shipment.",
+        "SHIP_ID": "Concept: Shipment.",
+        "UNITS": "Concept: Shipment. Used by ratified metrics: days_of_supply."
+      },
+      "comment": "Data product: Supply Execution, owned by Supply Planning, status ratified. Business concepts: Shipment.",
+      "source": "SUPPLY_DEMO.dbo.WHSLR_SHIP",
+      "uc_name": "supply_demo.dbo.whslr_ship"
+    }
+  ]
+}

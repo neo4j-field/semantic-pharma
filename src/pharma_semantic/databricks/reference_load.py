@@ -1,0 +1,328 @@
+"""Schemas and load SQL for the reference data, the policies and the decision memory."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from pharma_semantic.databricks.common import (
+    LAYER_SCHEMAS,
+    MEMORY_SCHEMA,
+    REF_SCHEMA,
+    CompileError,
+    Statement,
+    ident,
+    is_delta,
+    sql_str,
+    uc_table,
+)
+from pharma_semantic.databricks.context import BuildContext
+
+MEMORY_SETS = frozenset({"prior_decisions"})
+
+PURPOSE_KEYWORDS: dict[str, tuple[str, ...]] = {
+    "compensation": (
+        "compensation",
+        "incentive",
+        "bonus",
+        "payout",
+        "ic plan",
+        "quota",
+    ),
+    "rep_ranking": ("rank", "leaderboard", "top rep", "bottom rep", "stack"),
+    "rep_performance": (
+        "performance",
+        "coach",
+        "evaluat",
+        "review rep",
+        "territory review",
+        "underperform",
+    ),
+    "write": ("insert", "update", "delete", "write", "modify", "drop"),
+    "export": ("export", "download", "extract", "dump", "bulk"),
+}
+"""Authored keywords that map a free-text purpose to policy purpose categories.
+
+The shared knowledge names the categories but not the words that signal them.
+"""
+
+
+def schema_statements() -> list[Statement]:
+    return [
+        Statement(
+            "schemas",
+            f"CREATE SCHEMA IF NOT EXISTS {schema} COMMENT {sql_str(comment)}",
+        )
+        for schema, comment in LAYER_SCHEMAS.items()
+    ]
+
+
+def _merge(a: str | None, b: str | None) -> str | None:
+    if a is None:
+        return b
+    if b is None or a == b:
+        return a
+    if {a, b} == {"BIGINT", "DOUBLE"}:
+        return "DOUBLE"
+    raise CompileError(f"cannot merge SQL types {a} and {b}")
+
+
+def sql_type(value: Any) -> str | None:
+    """The SQL type of a JSON value, or ``None`` for null."""
+    match value:
+        case None:
+            return None
+        case bool():
+            return "BOOLEAN"
+        case int():
+            return "BIGINT"
+        case float():
+            return "DOUBLE"
+        case str():
+            return "STRING"
+        case list():
+            inner: str | None = None
+            for item in value:
+                inner = _merge(inner, sql_type(item))
+            return f"ARRAY<{inner or 'STRING'}>"
+        case dict():
+            fields = ", ".join(
+                f"{k}: {sql_type(v) or 'STRING'}" for k, v in sorted(value.items())
+            )
+            return f"STRUCT<{fields}>"
+    raise CompileError(f"unsupported JSON value {value!r}")
+
+
+def sql_literal(value: Any) -> str:
+    match value:
+        case None:
+            return "NULL"
+        case bool():
+            return "TRUE" if value else "FALSE"
+        case int() | float():
+            return repr(value)
+        case str():
+            return sql_str(value)
+        case list():
+            return f"ARRAY({', '.join(sql_literal(v) for v in value)})"
+        case dict():
+            parts = ", ".join(
+                f"{sql_str(k)}, {sql_literal(v)}" for k, v in sorted(value.items())
+            )
+            return f"NAMED_STRUCT({parts})"
+    raise CompileError(f"unsupported JSON value {value!r}")
+
+
+def _table_statements(
+    table: str, comment: str, columns: list[tuple[str, str]], rows: list[list[Any]]
+) -> list[Statement]:
+    cols = ",\n".join(f"  {ident(name)} {typ}" for name, typ in columns)
+    out = [
+        Statement(
+            "reference_load",
+            f"CREATE OR REPLACE TABLE {table} (\n{cols}\n) COMMENT {sql_str(comment)}",
+        )
+    ]
+    if rows:
+        values = ",\n".join(
+            "  (" + ", ".join(sql_literal(v) for v in row) + ")" for row in rows
+        )
+        out.append(Statement("reference_load", f"INSERT INTO {table} VALUES\n{values}"))
+    return out
+
+
+def imported_table(ctx: BuildContext, name: str) -> str:
+    schema = MEMORY_SCHEMA if name in MEMORY_SETS else REF_SCHEMA
+    return f"{schema}.{name}"
+
+
+def key_value(key: tuple[str, ...], row: dict[str, Any]) -> str:
+    """The lookup key of a reference row: its non-null key parts joined by ``|``."""
+    return "|".join(str(row[k]) for k in key if row.get(k) is not None)
+
+
+def _imported_statements(ctx: BuildContext) -> list[Statement]:
+    out: list[Statement] = []
+    for spec in ctx.kb.imported_sets:
+        rows = ctx.reference[spec.name]
+        columns = []
+        for f in spec.fields:
+            typ: str | None = None
+            for row in rows:
+                typ = _merge(typ, sql_type(row.get(f)))
+            columns.append((f, typ or "STRING"))
+        rules = f" Rules: {', '.join(spec.rules)}." if spec.rules else ""
+        comment = (
+            f"Reference set {spec.name} imported from {spec.source}. Key: "
+            f"{', '.join(spec.key)}.{rules}"
+        )
+        data = [[row.get(f) for f in spec.fields] for row in rows]
+        out.extend(
+            _table_statements(imported_table(ctx, spec.name), comment, columns, data)
+        )
+    return out
+
+
+def _reference_rows(ctx: BuildContext) -> list[Statement]:
+    rows = []
+    for spec in ctx.kb.imported_sets:
+        for row in ctx.reference[spec.name]:
+            text = json.dumps(row, sort_keys=True, ensure_ascii=False)
+            rows.append([spec.name, key_value(spec.key, row), text])
+    return _table_statements(
+        f"{REF_SCHEMA}.reference_rows",
+        "Every imported reference row as JSON, keyed by set name and key value. "
+        "The get_reference function reads it.",
+        [("set_name", "STRING"), ("key_value", "STRING"), ("row_json", "STRING")],
+        rows,
+    )
+
+
+def _policies(ctx: BuildContext) -> list[Statement]:
+    columns = [
+        ("id", "STRING"),
+        ("name", "STRING"),
+        ("effect", "STRING"),
+        ("text", "STRING"),
+        ("source_agreement", "STRING"),
+        ("owner", "STRING"),
+        ("alternative", "STRING"),
+        ("purposes", "ARRAY<STRING>"),
+        ("applies_to_roles", "ARRAY<STRING>"),
+        ("permits_roles", "ARRAY<STRING>"),
+        ("tables", "ARRAY<STRING>"),
+        ("columns", "ARRAY<STRING>"),
+        ("table_status", "ARRAY<STRING>"),
+    ]
+    rows = [
+        [
+            p.id,
+            p.name,
+            p.effect,
+            p.text,
+            p.source_agreement,
+            p.owner,
+            p.alternative,
+            list(p.purposes),
+            list(p.applies_to_roles),
+            list(p.permits_roles),
+            list(p.tables),
+            list(p.columns),
+            list(p.table_status),
+        ]
+        for p in ctx.kb.policies
+    ]
+    return _table_statements(
+        f"{REF_SCHEMA}.policies",
+        "Data-use policies from the shared knowledge. Tables and columns use the "
+        "knowledge names. The check_policy function reads it.",
+        columns,
+        rows,
+    )
+
+
+def _short_names(fq: str) -> set[str]:
+    parts = fq.split(".")
+    names = {fq.lower(), uc_table(fq), ".".join(parts[1:]).lower(), parts[-1].lower()}
+    return names
+
+
+def known_table_rows(ctx: BuildContext) -> list[list[Any]]:
+    """Every alias a caller may use for a contract table.
+
+    An alias is dropped when it names more than one table, so the check falls
+    back to ``unknown_table`` rather than guessing.
+    """
+    owners: dict[str, set[str]] = {}
+    for entry in ctx.tables():
+        for alias in _short_names(entry.fq_name):
+            owners.setdefault(alias, set()).add(entry.fq_name)
+    rows = []
+    for alias, tables in sorted(owners.items()):
+        if len(tables) != 1:
+            continue
+        fq = next(iter(tables))
+        rows.append([alias, uc_table(fq), fq, ctx.status(fq)])
+    return rows
+
+
+def _known_tables(ctx: BuildContext) -> list[Statement]:
+    return _table_statements(
+        f"{REF_SCHEMA}.known_tables",
+        "Aliases for every contract table with its UC name, its knowledge name and "
+        "its status (ratified, deprecated or sandbox).",
+        [
+            ("alias", "STRING"),
+            ("uc_table", "STRING"),
+            ("source_table", "STRING"),
+            ("status", "STRING"),
+        ],
+        known_table_rows(ctx),
+    )
+
+
+def _table_status(ctx: BuildContext) -> list[Statement]:
+    rows = [
+        [
+            uc_table(s.table),
+            s.table,
+            s.status,
+            uc_table(s.replaced_by) if s.replaced_by else None,
+            s.reason,
+        ]
+        for s in sorted(ctx.kb.table_status, key=lambda s: s.table)
+    ]
+    return _table_statements(
+        f"{REF_SCHEMA}.table_status",
+        "Deprecated and sandbox tables with their ratified replacement. Do not use "
+        "them for reported numbers (POL-GOV-04).",
+        [
+            ("uc_table", "STRING"),
+            ("source_table", "STRING"),
+            ("status", "STRING"),
+            ("replaced_by", "STRING"),
+            ("reason", "STRING"),
+        ],
+        rows,
+    )
+
+
+def _purpose_keywords() -> list[Statement]:
+    rows: list[list[Any]] = [
+        [cat, word] for cat, words in sorted(PURPOSE_KEYWORDS.items()) for word in words
+    ]
+    return _table_statements(
+        f"{REF_SCHEMA}.purpose_keywords",
+        "Keywords that map a stated purpose to policy purpose categories. Authored "
+        "for the Databricks layer.",
+        [("category", "STRING"), ("keyword", "STRING")],
+        rows,
+    )
+
+
+def load_statements(ctx: BuildContext) -> list[Statement]:
+    for spec in ctx.kb.imported_sets:
+        if spec.name not in ctx.reference:
+            raise CompileError(f"reference set {spec.name} has no rows")
+    return [
+        *_imported_statements(ctx),
+        *_reference_rows(ctx),
+        *_policies(ctx),
+        *_table_status(ctx),
+        *_known_tables(ctx),
+        *_purpose_keywords(),
+    ]
+
+
+__all__ = [
+    "MEMORY_SETS",
+    "PURPOSE_KEYWORDS",
+    "imported_table",
+    "is_delta",
+    "key_value",
+    "known_table_rows",
+    "load_statements",
+    "schema_statements",
+    "sql_literal",
+    "sql_type",
+]

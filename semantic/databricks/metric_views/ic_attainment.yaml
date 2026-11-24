@@ -1,0 +1,71 @@
+version: '1.1'
+comment: 'Paced IC attainment QTD: rep territory TRx for the goal brand since quarter start / (quarterly trx_goal x elapsed weeks / 13). Ratified by Finance. Ratified by Finance. Group by rep, goal brand and fiscal quarter. Elapsed weeks are the weeks with data in the quarter.'
+source: |-
+  SELECT
+    g.rep_id, g.brand_nm AS goal_brand, g.fqtr, g.trx_goal,
+    r.rep_nm, r.team, r.terr_id AS rep_terr_id, r.district_id,
+    x.wk_end_dt, x.trx_qty
+  FROM pharma_demo.core.ic_goal AS g
+  JOIN pharma_demo.core.rep_roster AS r ON g.rep_id = r.rep_id
+  LEFT JOIN (
+    SELECT pr.prscrbr_me, pr.terr_id, t.district_id
+    FROM pharma_demo.core.prescriber AS pr
+    LEFT JOIN pharma_demo.core.territory AS t ON pr.terr_id = t.terr_id
+  ) AS pr
+    ON (r.team IN ('TEAL', 'CORAL') AND pr.terr_id = r.terr_id)
+    OR (r.team = 'INDIGO' AND pr.district_id = r.district_id)
+  LEFT JOIN (
+    SELECT rx.prscrbr_me, rx.wk_end_dt, rx.trx_qty, p.brand_nm
+    FROM pharma_demo.raw_3p.rxt_wkly AS rx
+    JOIN pharma_demo.core.product AS p ON rx.prod_ndc11 = p.prod_ndc11
+  ) AS x
+    ON x.prscrbr_me = pr.prscrbr_me
+    AND x.brand_nm = g.brand_nm
+    AND CONCAT(YEAR(x.wk_end_dt), 'Q', QUARTER(x.wk_end_dt)) = g.fqtr
+fields:
+- name: rep_id
+  expr: rep_id
+  display_name: Rep ID
+- name: rep_name
+  expr: rep_nm
+  display_name: Rep
+  synonyms:
+  - sales rep
+  - representative
+- name: team
+  expr: team
+  display_name: Team
+  synonyms:
+  - sales team
+- name: territory
+  expr: rep_terr_id
+  display_name: Rep territory
+- name: district
+  expr: district_id
+  display_name: District
+- name: brand
+  expr: goal_brand
+  display_name: Goal brand
+  synonyms:
+  - brand
+- name: fiscal_quarter
+  expr: fqtr
+  display_name: Fiscal quarter
+  synonyms:
+  - quarter
+measures:
+- name: ic_attainment
+  expr: SUM(trx_qty) / (MAX(trx_goal) * COUNT(DISTINCT wk_end_dt) / 13)
+  comment: 'Paced IC attainment QTD: rep territory TRx for the goal brand since quarter start / (quarterly trx_goal x elapsed weeks / 13). Ratified by Finance.'
+  display_name: IC attainment (paced, QTD)
+  format:
+    type: percentage
+    decimal_places:
+      type: exact
+      places: 1
+  synonyms:
+  - attainment
+  - goal attainment
+  - quota attainment
+  - IC attainment
+  - percent to goal
