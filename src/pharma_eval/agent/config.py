@@ -12,9 +12,10 @@ from typing import Any
 import yaml
 
 from pharma_eval.records import Arm, Role
+from pharma_semantic.shared import errors
 
 
-class ConfigError(ValueError):
+class ConfigError(errors.ConfigError):
     """Raised when a config file is malformed or an environment variable is unset."""
 
 

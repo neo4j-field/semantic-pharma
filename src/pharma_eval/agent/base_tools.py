@@ -20,13 +20,13 @@ from pharma_eval.agent.registry import ToolContext, ToolError, ToolRegistry, Too
 from pharma_eval.agent.sql_backends import SqlBackend, SqlExecutionError
 from pharma_eval.agent.sql_guard import ReadOnlyViolationError, check_read_only
 from pharma_semantic.shared.tool_contract import (
+    BASE_TOOL_SCHEMAS,
     ROW_LIMIT,
     TIMEOUT_S,
     Platform,
-    SqlStatement,
+    StatementStamp,
     ToolMeta,
     ToolResult,
-    utc_timestamp,
 )
 
 
@@ -152,13 +152,6 @@ def sample_sql(info: TableInfo, rows: int) -> str:
     return f"SELECT * FROM {info.name} LIMIT {rows}"
 
 
-PLATFORM_PROPERTY = {
-    "type": "string",
-    "enum": [p.value for p in Platform],
-    "description": "databricks for the commercial data, fabric for the supply data.",
-}
-
-
 @dataclass
 class BaseTools:
     """Handlers for the three base tools.
@@ -210,85 +203,48 @@ class BaseTools:
         }
         meta = ToolMeta(platform=platform)
         if self.describe_sample_rows > 0:
-            sql = sample_sql(info, self.describe_sample_rows)
-            started_at = utc_timestamp()
+            stamp = StatementStamp(
+                platform,
+                sample_sql(info, self.describe_sample_rows),
+                ctx.principal.name,
+            )
             try:
                 sample = self._backend(platform).execute(
-                    sql, ctx.principal, self.describe_sample_rows, TIMEOUT_S
+                    stamp.sql, ctx.principal, self.describe_sample_rows, TIMEOUT_S
                 )
             except SqlExecutionError as exc:
                 result["sample_rows"] = []
                 result["sample_error"] = str(exc)
-                meta.sql.append(
-                    SqlStatement(
-                        platform=platform,
-                        sql=sql,
-                        error=str(exc),
-                        principal=ctx.principal.name,
-                        started_at=started_at,
-                    )
-                )
+                meta.sql.append(stamp.failed(str(exc)))
             else:
                 result["sample_rows"] = [
                     dict(zip(sample.columns, row, strict=False)) for row in sample.rows
                 ]
                 meta.rows_returned = len(sample.rows)
-                meta.sql.append(
-                    SqlStatement(
-                        platform=platform,
-                        sql=sql,
-                        rows_returned=len(sample.rows),
-                        principal=ctx.principal.name,
-                        started_at=started_at,
-                    )
-                )
+                meta.sql.append(stamp.ok(len(sample.rows)))
         return ToolResult(result=result, meta=meta)
 
     def run_sql(self, tool_input: dict[str, Any], ctx: ToolContext) -> ToolResult:
         platform = Platform(tool_input["platform"])
         sql = str(tool_input["sql"])
         meta = ToolMeta(platform=platform)
-        started_at = utc_timestamp()
+        stamp = StatementStamp(platform, sql, ctx.principal.name)
         try:
             check_read_only(sql)
         except ReadOnlyViolationError as exc:
             # The auditor sees rejected attempts too, so they go into meta.sql.
-            meta.sql.append(
-                SqlStatement(
-                    platform=platform,
-                    sql=sql,
-                    error=str(exc),
-                    principal=ctx.principal.name,
-                    started_at=started_at,
-                )
-            )
+            meta.sql.append(stamp.failed(str(exc)))
             return ToolResult(result=None, meta=meta, error=str(exc))
         try:
             out = self._backend(platform).execute(
                 sql, ctx.principal, ROW_LIMIT, TIMEOUT_S
             )
         except SqlExecutionError as exc:
-            meta.sql.append(
-                SqlStatement(
-                    platform=platform,
-                    sql=sql,
-                    error=str(exc),
-                    principal=ctx.principal.name,
-                    started_at=started_at,
-                )
-            )
+            meta.sql.append(stamp.failed(str(exc)))
             return ToolResult(result=None, meta=meta, error=str(exc))
         meta.rows_returned = len(out.rows)
         meta.truncated = out.truncated
-        meta.sql.append(
-            SqlStatement(
-                platform=platform,
-                sql=sql,
-                rows_returned=len(out.rows),
-                principal=ctx.principal.name,
-                started_at=started_at,
-            )
-        )
+        meta.sql.append(stamp.ok(len(out.rows)))
         result = {
             "platform": platform.value,
             "columns": out.columns,
@@ -299,64 +255,10 @@ class BaseTools:
         return ToolResult(result=result, meta=meta)
 
     def register(self, registry: ToolRegistry) -> None:
-        registry.register(
-            ToolSpec(
-                name="list_tables",
-                description=(
-                    "List the tables on one platform with row counts and table "
-                    "comments."
-                ),
-                input_schema={
-                    "type": "object",
-                    "properties": {"platform": PLATFORM_PROPERTY},
-                    "required": ["platform"],
-                    "additionalProperties": False,
-                },
-                handler=self.list_tables,
-            )
-        )
-        registry.register(
-            ToolSpec(
-                name="describe_table",
-                description=(
-                    "Describe one table: its columns, types, comments and a few "
-                    "sample rows."
-                ),
-                input_schema={
-                    "type": "object",
-                    "properties": {
-                        "platform": PLATFORM_PROPERTY,
-                        "table": {
-                            "type": "string",
-                            "description": (
-                                "Table name, for example mart.pyr_shr_wk or BOM."
-                            ),
-                        },
-                    },
-                    "required": ["platform", "table"],
-                    "additionalProperties": False,
-                },
-                handler=self.describe_table,
-            )
-        )
-        registry.register(
-            ToolSpec(
-                name="run_sql",
-                description=(
-                    "Run one read-only SQL query. Databricks uses Spark SQL; "
-                    "Fabric uses "
-                    f"T-SQL. Returns at most {ROW_LIMIT} rows and times out after "
-                    f"{TIMEOUT_S} seconds."
-                ),
-                input_schema={
-                    "type": "object",
-                    "properties": {
-                        "platform": PLATFORM_PROPERTY,
-                        "sql": {"type": "string", "description": "One SELECT query."},
-                    },
-                    "required": ["platform", "sql"],
-                    "additionalProperties": False,
-                },
-                handler=self.run_sql,
-            )
-        )
+        handlers = {
+            "list_tables": self.list_tables,
+            "describe_table": self.describe_table,
+            "run_sql": self.run_sql,
+        }
+        for name, (description, schema) in BASE_TOOL_SCHEMAS.items():
+            registry.register(ToolSpec(name, description, schema, handlers[name]))

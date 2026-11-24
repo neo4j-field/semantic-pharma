@@ -14,7 +14,7 @@ from typing import Any, Protocol
 
 from pharma_eval.agent.config import ConfigError, DatabricksEndpoint, Principal
 from pharma_eval.agent.infra import infra_error, is_infra_failure
-from pharma_semantic.shared.tool_contract import Platform
+from pharma_semantic.shared.tool_contract import Platform, trim_rows
 
 FABRIC_SCOPE = "https://database.windows.net/.default"
 
@@ -65,8 +65,9 @@ def fetch_limited(cursor: DbApiCursor, sql: str, max_rows: int) -> QueryResult:
     cursor.execute(sql)
     columns = [col[0] for col in cursor.description or ()]
     fetched = cursor.fetchmany(max_rows + 1) if columns else []
-    rows = [list(row) for row in fetched[:max_rows]]
-    return QueryResult(columns=columns, rows=rows, truncated=len(fetched) > max_rows)
+    kept, truncated = trim_rows(fetched, max_rows)
+    rows = [list(row) for row in kept]
+    return QueryResult(columns=columns, rows=rows, truncated=truncated)
 
 
 @dataclass

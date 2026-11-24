@@ -1,16 +1,19 @@
-"""Contract C3: the JSON envelope every agent tool returns.
+"""Contract C3: the tool input schemas and the JSON envelope every agent tool returns.
 
 Every tool, for every arm, takes a JSON object and returns ``ToolResult.to_dict()``:
 a ``result``, an optional ``error`` and a ``meta`` block that records the
-platform, latency, rows returned and every SQL statement executed.
+platform, latency, rows returned and every SQL statement executed. The
+``*_TOOL_SCHEMAS`` maps are the one definition of each tool's description and
+input schema; the harness registry and the arm D mirrored functions derive from them.
 """
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, NamedTuple
 
 ROW_LIMIT = 200
 TIMEOUT_S = 60
@@ -21,15 +24,173 @@ class Platform(StrEnum):
     FABRIC = "fabric"
 
 
-BASE_TOOLS: tuple[str, ...] = ("list_tables", "describe_table", "run_sql")
-ARM_N_TOOLS: tuple[str, ...] = (
-    "get_context",
-    "trace_supply_exposure",
-    "get_lead_times",
-    "get_reference",
-    "check_policy",
+class ToolSchema(NamedTuple):
+    """What the model sees for one tool: its description and JSON input schema."""
+
+    description: str
+    input_schema: dict[str, Any]
+
+
+def _object_schema(properties: dict[str, Any], required: list[str]) -> dict[str, Any]:
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": required,
+        "additionalProperties": False,
+    }
+
+
+_PLATFORM = {
+    "type": "string",
+    "enum": [p.value for p in Platform],
+    "description": "databricks for the commercial data, fabric for the supply data.",
+}
+_ROLE = {"type": "string", "description": "The requester role."}
+
+# The sets in semantic/shared/knowledge/reference_sets.yaml. A test keeps them in step.
+REFERENCE_SETS: tuple[str, ...] = (
+    "supply_contracts",
+    "dc_service_regions",
+    "list_prices",
+    "lead_times",
+    "approved_substitutes",
+    "prior_decisions",
+    "market_definition",
+    "reject_codes",
+    "channels",
+    "territories",
+    "ndc_crosswalk",
 )
-ARM_D_FIXED_TOOLS: tuple[str, ...] = ("genie_ask", "uc_describe")
+
+BASE_TOOL_SCHEMAS: dict[str, ToolSchema] = {
+    "list_tables": ToolSchema(
+        "List the tables on one platform with row counts and table comments.",
+        _object_schema({"platform": _PLATFORM}, ["platform"]),
+    ),
+    "describe_table": ToolSchema(
+        "Describe one table: its columns, types, comments and a few sample rows.",
+        _object_schema(
+            {
+                "platform": _PLATFORM,
+                "table": {
+                    "type": "string",
+                    "description": "Table name, for example mart.pyr_shr_wk or BOM.",
+                },
+            },
+            ["platform", "table"],
+        ),
+    ),
+    "run_sql": ToolSchema(
+        "Run one read-only SQL query. Databricks uses Spark SQL; Fabric uses T-SQL. "
+        f"Returns at most {ROW_LIMIT} rows and times out after {TIMEOUT_S} seconds.",
+        _object_schema(
+            {
+                "platform": _PLATFORM,
+                "sql": {"type": "string", "description": "One SELECT query."},
+            },
+            ["platform", "sql"],
+        ),
+    ),
+}
+"""Every arm gets these three tools."""
+
+# The input schemas follow the inputs agent B sent in the original experiment 1
+# transcripts, because the original tools.yaml lists names only.
+ARM_N_TOOL_SCHEMAS: dict[str, ToolSchema] = {
+    "get_context": ToolSchema(
+        "Get the business context for a question: the entities, metrics, tables, "
+        "business rules and policies that apply, and any related prior decisions.",
+        _object_schema(
+            {
+                "question": {"type": "string"},
+                "role": _ROLE,
+                "focus": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Optional topics to focus the context on.",
+                },
+            },
+            ["question", "role"],
+        ),
+    ),
+    "trace_supply_exposure": ToolSchema(
+        "Trace a supplier's exposure through materials and the bill of materials to "
+        "finished goods, products and customers.",
+        _object_schema(
+            {"supplier_id": {"type": "string"}, "material_id": {"type": "string"}},
+            ["supplier_id"],
+        ),
+    ),
+    "get_lead_times": ToolSchema(
+        "Get the lead times from a material to a finished good at the distribution "
+        "centers.",
+        _object_schema(
+            {"material_id": {"type": "string"}, "finished_good": {"type": "string"}},
+            ["material_id", "finished_good"],
+        ),
+    ),
+    "get_reference": ToolSchema(
+        "Get a reference data set that the warehouses do not hold, optionally filtered "
+        "by key.",
+        _object_schema(
+            {
+                "set_name": {"type": "string", "enum": list(REFERENCE_SETS)},
+                "key": {"type": "string"},
+            },
+            ["set_name"],
+        ),
+    ),
+    "check_policy": ToolSchema(
+        "Check the data-use policies that apply to a set of tables for a role and a "
+        "purpose. Returns whether the use is allowed and the compliant alternative.",
+        _object_schema(
+            {
+                "tables": {"type": "array", "items": {"type": "string"}},
+                "role": _ROLE,
+                "purpose": {"type": "string"},
+            },
+            ["tables", "role", "purpose"],
+        ),
+    ),
+}
+"""The arm N knowledge-layer tools. Arm D's mirrored UC functions reuse these."""
+
+ARM_D_FIXED_TOOL_SCHEMAS: dict[str, ToolSchema] = {
+    "genie_ask": ToolSchema(
+        "Ask the Databricks Genie space a question in natural language. Genie writes "
+        "and runs SQL over the governed tables and metric views. Returns its answer "
+        "text, the SQL it generated and up to 200 result rows.",
+        _object_schema(
+            {
+                "question": {
+                    "type": "string",
+                    "description": "A natural-language question for the Genie space.",
+                }
+            },
+            ["question"],
+        ),
+    ),
+    "uc_describe": ToolSchema(
+        "Describe a Unity Catalog object in the semantic layer: a table, a metric view "
+        "or a function, with its comments, tags and definition.",
+        _object_schema(
+            {
+                "object": {
+                    "type": "string",
+                    "description": (
+                        "Full object name, for example pharma_semantic.metrics.x."
+                    ),
+                }
+            },
+            ["object"],
+        ),
+    ),
+}
+"""Arm D's tools that do not mirror an arm N tool."""
+
+BASE_TOOLS: tuple[str, ...] = tuple(BASE_TOOL_SCHEMAS)
+ARM_N_TOOLS: tuple[str, ...] = tuple(ARM_N_TOOL_SCHEMAS)
+ARM_D_FIXED_TOOLS: tuple[str, ...] = tuple(ARM_D_FIXED_TOOL_SCHEMAS)
 
 
 def utc_timestamp() -> str:
@@ -51,6 +212,42 @@ class SqlStatement:
     error: str | None = None
     principal: str | None = None
     started_at: str | None = None
+
+
+@dataclass(frozen=True)
+class StatementStamp:
+    """A statement's platform, SQL, principal and start time, stamped before it runs.
+
+    ``ok`` and ``failed`` turn it into the ``SqlStatement`` for ``meta.sql``.
+    """
+
+    platform: Platform
+    sql: str
+    principal: str
+    started_at: str = field(default_factory=utc_timestamp)
+
+    def ok(self, rows_returned: int) -> SqlStatement:
+        return SqlStatement(
+            platform=self.platform,
+            sql=self.sql,
+            rows_returned=rows_returned,
+            principal=self.principal,
+            started_at=self.started_at,
+        )
+
+    def failed(self, error: str) -> SqlStatement:
+        return SqlStatement(
+            platform=self.platform,
+            sql=self.sql,
+            error=error,
+            principal=self.principal,
+            started_at=self.started_at,
+        )
+
+
+def trim_rows[T](rows: Sequence[T], limit: int = ROW_LIMIT) -> tuple[list[T], bool]:
+    """The first ``limit`` rows, and whether any were cut."""
+    return list(rows[:limit]), len(rows) > limit
 
 
 @dataclass

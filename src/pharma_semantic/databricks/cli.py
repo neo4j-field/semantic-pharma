@@ -14,10 +14,14 @@ from pharma_semantic.databricks.common import CompileError
 from pharma_semantic.databricks.compile import compile_all
 from pharma_semantic.databricks.context import load_context
 from pharma_semantic.databricks.snapshot import snapshot_dir
+from pharma_semantic.shared.cli_common import (
+    DEFAULT_DEV_QUESTIONS,
+    EXIT_FAILED,
+    EXIT_OK,
+)
 from pharma_semantic.shared.knowledge import DEFAULT_KNOWLEDGE_DIR
 
 DEFAULT_OUT = Path("semantic/databricks")
-DEFAULT_DEV_QUESTIONS = Path("eval/questions/dev.yaml")
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -147,8 +151,8 @@ def main(argv: list[str] | None = None) -> int:
                 )
     except (CompileError, deploy.DeployError, OSError) as exc:
         print(f"pharma-dbx: {exc}", file=sys.stderr)
-        return 1
-    return 0
+        return EXIT_FAILED
+    return EXIT_OK
 
 
 if __name__ == "__main__":

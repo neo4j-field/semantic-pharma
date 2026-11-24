@@ -7,6 +7,12 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from pharma_semantic.shared.cli_common import (
+    DEFAULT_DATA,
+    EXIT_CONFIG,
+    EXIT_FAILED,
+    EXIT_OK,
+)
 from pharma_semantic.shared.contracts import write_tables_contract
 from pharma_semantic.shared.knowledge import (
     DEFAULT_KNOWLEDGE_DIR,
@@ -37,7 +43,7 @@ def _parser() -> argparse.ArgumentParser:
     contracts.add_argument("--out", type=Path, default=Path("contracts"))
 
     ref = sub.add_parser("import-reference", help="import reference data from data/")
-    ref.add_argument("--data", type=Path, default=Path("data"))
+    ref.add_argument("--data", type=Path, default=DEFAULT_DATA)
     return parser
 
 
@@ -53,7 +59,7 @@ def _validate(args: argparse.Namespace) -> int:
         f"{report.refs_checked} references checked, "
         f"{len(report.errors)} errors, {len(report.warnings)} warnings"
     )
-    return 0 if report.ok else 1
+    return EXIT_OK if report.ok else EXIT_FAILED
 
 
 def _contracts(args: argparse.Namespace) -> int:
@@ -64,10 +70,10 @@ def _contracts(args: argparse.Namespace) -> int:
         for msg in report.errors:
             print(f"ERROR {msg}")
         print("validation failed; contracts not written")
-        return 1
+        return EXIT_FAILED
     path = write_tables_contract(manifest, kb, args.out)
     print(f"wrote {path} ({len(manifest.tables)} tables)")
-    return 0
+    return EXIT_OK
 
 
 def _import_reference(args: argparse.Namespace) -> int:
@@ -78,10 +84,10 @@ def _import_reference(args: argparse.Namespace) -> int:
         for msg in exc.errors:
             print(f"ERROR {msg}")
         print("import failed; nothing written")
-        return 1
+        return EXIT_FAILED
     for f in written:
         print(f"wrote {f.path} ({f.rows} rows)")
-    return 0
+    return EXIT_OK
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -95,7 +101,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return handlers[args.command](args)
     except (KnowledgeError, ManifestError, FileNotFoundError) as exc:
         print(f"ERROR {exc}", file=sys.stderr)
-        return 2
+        return EXIT_CONFIG
 
 
 if __name__ == "__main__":

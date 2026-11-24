@@ -9,13 +9,18 @@ from typing import Any
 import pytest
 import yaml
 
-from pharma_eval.agent.arm_tools import ARM_N_SCHEMAS, UC_DESCRIBE
 from pharma_eval.agent.sql_guard import check_read_only
 from pharma_semantic.databricks import tools
 from pharma_semantic.databricks.context import BuildContext
 from pharma_semantic.databricks.functions import compile_functions
 from pharma_semantic.databricks.joins import join_edges
-from pharma_semantic.shared.tool_contract import ROW_LIMIT, TIMEOUT_S, Platform
+from pharma_semantic.shared.tool_contract import (
+    ARM_D_FIXED_TOOL_SCHEMAS,
+    ARM_N_TOOL_SCHEMAS,
+    ROW_LIMIT,
+    TIMEOUT_S,
+    Platform,
+)
 
 ARMS = Path(__file__).resolve().parents[2] / "eval" / "config" / "arms.yaml"
 
@@ -67,7 +72,7 @@ def test_tool_names_match_the_harness_arm_d_tools() -> None:
 
 @pytest.mark.parametrize("tool", tools.MIRRORED, ids=lambda t: t.tool)
 def test_mirrored_inputs_match_the_arm_n_schema(tool: tools.MirroredTool) -> None:
-    schema = ARM_N_SCHEMAS[tool.mirrors][1]
+    schema = ARM_N_TOOL_SCHEMAS[tool.mirrors].input_schema
     assert [p.name for p in tool.params] == list(schema["properties"])
     assert {p.name for p in tool.params if p.required} == set(schema["required"])
     for p in tool.params:
@@ -75,7 +80,8 @@ def test_mirrored_inputs_match_the_arm_n_schema(tool: tools.MirroredTool) -> Non
 
 
 def test_uc_describe_input_matches_the_harness_schema() -> None:
-    assert list(UC_DESCRIBE[1]["properties"]) == ["object"]
+    schema = ARM_D_FIXED_TOOL_SCHEMAS["uc_describe"].input_schema
+    assert list(schema["properties"]) == ["object"]
 
 
 def test_mirrored_tools_match_the_compiled_functions(ctx: BuildContext) -> None:
