@@ -166,7 +166,8 @@ def test_date_became_timestamp_on_fabric(platforms: LocalPlatforms) -> None:
     assert ("fabric", "SUPPLY_DEMO.dbo.DC_INV", "types") in failed(report)
 
 
-def test_comment_drift_on_databricks(platforms: LocalPlatforms) -> None:
+def test_changed_comments_do_not_fail_verify(platforms: LocalPlatforms) -> None:
+    """The metadata deploy replaces the loader comments. Verify checks data only."""
     manifest = load_manifest(platforms.manifest_path)
     load_all(platforms, manifest)
     platforms.run_sql(
@@ -174,7 +175,8 @@ def test_comment_drift_on_databricks(platforms: LocalPlatforms) -> None:
         "COMMENT ON COLUMN pharma_demo.raw_3p.rxt_wkly.trx IS 'Total prescriptions'",
     )
     report = verify_all(platforms, manifest)
-    assert failed(report) == {("databricks", "pharma_demo.raw_3p.rxt_wkly", "comments")}
+    assert report.ok, report.failures()
+    assert not any(check.name == "comments" for check in report.checks)
 
 
 def test_missing_and_extra_tables(platforms: LocalPlatforms) -> None:

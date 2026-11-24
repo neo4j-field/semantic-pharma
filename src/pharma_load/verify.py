@@ -5,8 +5,6 @@ is then checked table by table:
 
 - ``exists``: the table is present.
 - ``types``: every column has the manifest type, read back from the catalog.
-- ``comments``: on Databricks, the table and column comments equal the
-  manifest's, and empty manifest comments stay empty.
 - ``row_count`` and ``fingerprint``: see ``pharma_load.fingerprint``.
 - ``extra_tables``: no schema holds a table the manifest does not list.
 
@@ -168,32 +166,6 @@ def _check_types(
     )
 
 
-def _check_comments(
-    target: str,
-    table: TableSpec,
-    ref: TableRef,
-    rows: list[tuple[Any, ...]],
-    engine: SqlEngine,
-) -> Check:
-    problems = []
-    sql = engine.dialect.table_comment_sql(*ref)
-    if sql is not None:
-        found = engine.query(sql)
-        actual = (found[0][0] if found else None) or ""
-        if actual != table.comment:
-            problems.append(f"table comment is {actual!r}, expected {table.comment!r}")
-    actual_columns = {str(row[0]).lower(): row[4] or "" for row in rows}
-    for column in table.columns:
-        actual = actual_columns.get(column.name.lower(), "")
-        if actual != column.comment:
-            problems.append(
-                f"{column.name} comment is {actual!r}, expected {column.comment!r}"
-            )
-    return Check(
-        target, table.qualified_name, "comments", not problems, "; ".join(problems)
-    )
-
-
 @dataclass(frozen=True)
 class CatalogReader:
     """How one target lists its tables and reads their columns.
@@ -347,7 +319,6 @@ def verify_tables(
     expected: dict[str, TableFingerprint],
     ref_for: Callable[[TableSpec], TableRef],
     *,
-    check_comments: bool,
     reader: CatalogReader = INFORMATION_SCHEMA,
     governance: Governance = NO_GOVERNANCE,
 ) -> TargetResult:
@@ -371,8 +342,6 @@ def verify_tables(
             continue
         result.checks.append(Check(target, name, "exists", True, ".".join(ref)))
         result.checks.append(_check_types(target, table, rows, engine))
-        if check_comments and dialect.supports_comments:
-            result.checks.append(_check_comments(target, table, ref, rows, engine))
         if governance.has_row_filter(ref):
             result.checks += [
                 _governed_skip(target, name, "row_count", ROW_FILTER),
@@ -532,7 +501,6 @@ def run_verify(
             dbx_engine,
             expected.fingerprints,
             _own_ref,
-            check_comments=True,
             governance=read_governance(
                 dbx_engine, sorted({table.catalog.lower() for table in dbx_tables})
             ),
@@ -552,7 +520,6 @@ def run_verify(
                 fabric_engine,
                 expected.fingerprints,
                 _own_ref,
-                check_comments=False,
             ),
             wait_s,
             poll_s,
@@ -574,7 +541,6 @@ def run_verify(
                 dbx_engine,
                 expected.fingerprints,
                 _foreign_ref,
-                check_comments=False,
                 reader=SHOW_AND_DESCRIBE,
             ),
             wait_s,

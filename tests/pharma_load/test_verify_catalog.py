@@ -164,7 +164,7 @@ def test_row_filter_table_skipped(platforms: LocalPlatforms) -> None:
         ("databricks", FILL_RATE, "fingerprint", "governed: row filter"),
     }
     names = {c.name for c in report.checks if c.table == FILL_RATE}
-    assert {"exists", "types", "comments"} <= names
+    assert {"exists", "types"} <= names
 
 
 def test_masked_column_only_that_column_skipped(platforms: LocalPlatforms) -> None:

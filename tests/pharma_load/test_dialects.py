@@ -91,8 +91,6 @@ def test_tsql_metadata_and_types() -> None:
         "SUPPLY_DEMO", "dbo", "BOM"
     )
     assert dialect.literal("O'Brien") == "'O''Brien'"
-    assert dialect.table_comment_sql("SUPPLY_DEMO", "dbo", "BOM") is None
-    assert not dialect.supports_comments
     expected = {
         ("varchar", None, None): "STRING",
         ("int", 10, 0): "INT",

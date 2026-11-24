@@ -20,12 +20,10 @@ class Dialect:
 
     ``columns_sql`` returns rows of (column name, type, numeric precision,
     numeric scale, column comment). ``list_tables_sql`` returns rows of
-    (table name,). ``table_comment_sql`` returns one row of (comment,), or is
-    None when the engine has no table comments.
+    (table name,).
     """
 
     name = "base"
-    supports_comments = False
 
     def quote(self, identifier: str) -> str:
         return '"' + identifier.replace('"', '""') + '"'
@@ -41,9 +39,6 @@ class Dialect:
 
     def list_tables_sql(self, catalog: str, schema: str) -> str:
         raise NotImplementedError
-
-    def table_comment_sql(self, catalog: str, schema: str, table: str) -> str | None:
-        return None
 
     def canonical_type(self, raw: str, precision: int | None, scale: int | None) -> str:
         """Map an engine's reported type to the manifest's Databricks name."""
@@ -66,7 +61,6 @@ class DatabricksDialect(Dialect):
     """Databricks SQL on a SQL warehouse. Unity Catalog stores lower-case names."""
 
     name = "databricks"
-    supports_comments = True
 
     def quote(self, identifier: str) -> str:
         return "`" + identifier.replace("`", "``") + "`"
@@ -94,14 +88,6 @@ class DatabricksDialect(Dialect):
             f"SELECT table_name FROM {self.quote(catalog.lower())}"
             ".information_schema.tables "
             f"WHERE table_schema = {self.literal(schema.lower())}"
-        )
-
-    def table_comment_sql(self, catalog: str, schema: str, table: str) -> str | None:
-        return (
-            f"SELECT comment FROM {self.quote(catalog.lower())}"
-            ".information_schema.tables "
-            f"WHERE table_schema = {self.literal(schema.lower())} "
-            f"AND table_name = {self.literal(table.lower())}"
         )
 
     def canonical_type(self, raw: str, precision: int | None, scale: int | None) -> str:
@@ -218,7 +204,6 @@ class DuckDbDialect(Dialect):
     """
 
     name = "duckdb"
-    supports_comments = True
 
     def __init__(self, path_resolver: Callable[[str], str] | None = None) -> None:
         self._resolve = path_resolver or (lambda path: path)
@@ -238,14 +223,6 @@ class DuckDbDialect(Dialect):
             "SELECT table_name FROM duckdb_tables() "
             f"WHERE lower(database_name) = lower({self.literal(catalog)}) "
             f"AND lower(schema_name) = lower({self.literal(schema)})"
-        )
-
-    def table_comment_sql(self, catalog: str, schema: str, table: str) -> str | None:
-        return (
-            "SELECT comment FROM duckdb_tables() "
-            f"WHERE lower(database_name) = lower({self.literal(catalog)}) "
-            f"AND lower(schema_name) = lower({self.literal(schema)}) "
-            f"AND lower(table_name) = lower({self.literal(table)})"
         )
 
     def canonical_type(self, raw: str, precision: int | None, scale: int | None) -> str:
