@@ -340,7 +340,7 @@ def _prior_decisions(ctx: BuildContext, functions: list[UcFunction]) -> list[str
     """How to read the prior decisions, the arm D side of arm N's similar past
     answers."""
     spec = next((s for s in ctx.kb.imported_sets if s.name == PRIOR_DECISIONS), None)
-    reference = next((f for f in functions if f.mirrors == "get_reference"), None)
+    reference = next((f for f in functions if f.name == "get_reference"), None)
     if spec is None or reference is None:
         raise CompileError("prior decisions need their set and get_reference")
     return [

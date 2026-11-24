@@ -75,7 +75,6 @@ class Param:
 @dataclass(frozen=True)
 class MirroredTool:
     tool: str
-    mirrors: str
     function: str
     params: tuple[Param, ...]
 
@@ -93,10 +92,11 @@ def _params(schema: dict[str, Any]) -> tuple[Param, ...]:
     )
 
 
-def _mirror(tool: str, mirrors: str) -> MirroredTool:
-    """A UC function tool with the input fields of its arm N counterpart."""
+def _mirror(tool: str, function: str) -> MirroredTool:
+    """A UC function tool with the input fields of the arm N tool of the same
+    name as ``function``."""
     return MirroredTool(
-        tool, mirrors, mirrors, _params(ARM_N_TOOL_SCHEMAS[mirrors].input_schema)
+        tool, function, _params(ARM_N_TOOL_SCHEMAS[function].input_schema)
     )
 
 

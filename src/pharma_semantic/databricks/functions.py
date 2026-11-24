@@ -56,7 +56,6 @@ class FunctionParam:
 @dataclass(frozen=True)
 class UcFunction:
     name: str
-    mirrors: str
     params: tuple[FunctionParam, ...]
     returns: tuple[tuple[str, str], ...]
     comment: str
@@ -339,7 +338,6 @@ ORDER BY row_type, material, finished_good, brand, former_parent"""
     )
     return UcFunction(
         name,
-        "trace_supply_exposure",
         (
             FunctionParam("supplier_id", "STRING", True, "string"),
             FunctionParam("material_id", "STRING", False, "string"),
@@ -434,7 +432,6 @@ ORDER BY step"""
     )
     return UcFunction(
         name,
-        "get_lead_times",
         (
             FunctionParam("material_id", "STRING", True, "string"),
             FunctionParam("finished_good", "STRING", True, "string"),
@@ -527,7 +524,6 @@ def _reference(ctx: BuildContext, edges: list[JoinEdge]) -> UcFunction:
     )
     return UcFunction(
         fn,
-        "get_reference",
         (
             FunctionParam("set_name", "STRING", True, "string"),
             FunctionParam("key", "STRING", False, "string"),
@@ -701,7 +697,6 @@ ORDER BY f.finding, f.policy, f.table_name"""
     )
     return UcFunction(
         fn,
-        "check_policy",
         (
             FunctionParam("tables", "ARRAY<STRING>", True, "array"),
             FunctionParam("role", "STRING", True, "string"),
@@ -739,7 +734,6 @@ def docs_function() -> UcFunction:
     )
     out = UcFunction(
         fn,
-        "uc_describe",
         (FunctionParam("object_name", "STRING", True, "string"),),
         DOC_COLUMNS,
         comment,
