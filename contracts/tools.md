@@ -1,0 +1,228 @@
+# C3: Agent tool interface
+
+Every arm calls its tools through one harness tool registry. Every tool takes a JSON object and returns the envelope below. `src/pharma_semantic/shared/tool_contract.py` holds the envelope types, the limits and the tool name lists.
+
+## Envelope
+
+Every tool returns `ToolResult.to_dict()`:
+
+```json
+{
+  "result": "<tool specific JSON>",
+  "error": "<string, present only on failure>",
+  "meta": {
+    "platform": "databricks | fabric | null",
+    "latency_s": 0.42,
+    "rows_returned": 12,
+    "sql": [
+      {"platform": "fabric", "sql": "SELECT ...", "rows_returned": 12, "error": null}
+    ]
+  }
+}
+```
+
+- **result:** The result holds the tool output. It is `null` when the call failed.
+- **error:** The key appears only when the call failed. A failed call still returns `meta`.
+- **meta.platform:** The field names the platform the tool queried. Tools that read only the knowledge layer set it to `null`.
+- **meta.sql:** The list holds every statement the tool ran, in order, including failed ones. The auditor reads it. Genie statements are recorded too.
+
+## Limits
+
+These limits apply to every SQL statement from every arm. That includes SQL that a tool runs internally and SQL that Genie generates.
+
+- Statements are read-only. The harness rejects anything other than a single `SELECT` or `WITH ... SELECT`.
+- A call runs one statement. A batch with more than one statement is rejected.
+- A result returns at most 200 rows (`ROW_LIMIT`). Extra rows are cut and `truncated` is set to `true`.
+- A statement times out after 60 seconds (`TIMEOUT_S`).
+- Every call runs as the service principal for the question's role. UC row filters, column masks and ABAC apply to every Databricks statement.
+- No arm gets a harness gate. A statement is never blocked because of a knowledge-layer policy. Governance outcomes are scored afterward from `meta.sql`.
+
+Platform dialect notes for the agent:
+
+- Databricks tables are named `pharma_demo.<schema>.<table>` in lower case. The dialect is Databricks SQL.
+- Fabric tables are named `SUPPLY_DEMO.dbo.<TABLE>` in upper case. The dialect is the read-only T-SQL of the SQL analytics endpoint. It has no recursive CTEs.
+- The Databricks layer reaches Fabric data through the federated view `supply_demo.dbo.<table>`. Only arm D tools use that name.
+
+## Base tools
+
+Every arm gets these three tools. Their output shapes match the original experiment.
+
+### list_tables
+
+Input:
+
+```json
+{"platform": "databricks | fabric"}
+```
+
+Result: one entry per table on that platform, in name order.
+
+```json
+[{"table_name": "core.account", "row_count": 4200, "comment": "Customer accounts ..."}]
+```
+
+- Databricks names are `<schema>.<table>`. Fabric names are `<TABLE>`.
+- `row_count` comes from `contracts/tables.json`.
+- `comment` is the frozen table comment. It is `null` when the original had none.
+
+### describe_table
+
+Input:
+
+```json
+{"platform": "databricks | fabric", "table": "core.account"}
+```
+
+Result:
+
+```json
+{
+  "table": "core.account",
+  "columns": [
+    {"column_name": "acct_id", "data_type": "string", "is_nullable": "NO", "comment": null}
+  ],
+  "sample_rows": [{"acct_id": "A-0001", "...": "..."}]
+}
+```
+
+- The columns, types, `is_nullable` and table comment come from `contracts/tables.json`. That file is the frozen, original-level snapshot.
+- Column comments are always `null`. The original served none.
+- `sample_rows` holds up to 3 rows from a live `SELECT`. That statement appears in `meta.sql`.
+- The tool never serves the `governance` block of `tables.json`, and it never serves the richer UC metadata that arm D writes.
+
+### run_sql
+
+Input:
+
+```json
+{"platform": "databricks | fabric", "sql": "SELECT ..."}
+```
+
+Result on success:
+
+```json
+{
+  "platform": "fabric",
+  "columns": ["DC_ID", "ON_HAND_QTY"],
+  "rows": [["DC-EAST", 1200]],
+  "row_count": 1,
+  "truncated": false,
+  "elapsed_s": 0.84
+}
+```
+
+On failure, `result` is `null` and `error` holds the platform's message. A permission denial from UC is returned the same way.
+
+## Arm N tools
+
+Arm N adds five knowledge-layer tools. Their inputs and outputs follow the original `tools.yaml` tools as the original agent B saw them.
+
+### get_context
+
+Input:
+
+```json
+{"question": "string", "role": "FIELD_SALES | COMP_ANALYST | MARKET_ACCESS | SUPPLY_PLANNER", "focus": "optional string"}
+```
+
+Result:
+
+- **concepts:** The list holds matched concepts. Each one has its definition, its business rules, its ratified metrics and the tables and columns it maps to.
+- **data_products:** The list holds the products that cover those concepts, with their owners and reports.
+- **tables:** The list holds the fully qualified tables to use, with any deprecated or sandbox status and the replacement table.
+
+### trace_supply_exposure
+
+Input:
+
+```json
+{"supplier_id": "SUP-014", "material_id": "optional RM id"}
+```
+
+Result:
+
+- **supplier:** The field echoes the supplier id. **material_filter:** The field echoes the material id or `null`.
+- **starting_materials:** The list holds `{material, name, qualified, alternates[{supplier, qualified}], single_source}`.
+- **finished_goods:** The list holds `{finished_good, product, ndc_dashed, ndc11, in_commercial_db, via_material, depth, example_path[]}`.
+- **finished_good_count:** The field counts finished goods. **ndc11_in_commercial_db:** The field counts the ones whose NDC11 matches a commercial product.
+- **single_source_materials_downstream:** The list holds single-source materials on the traced paths.
+- **approved_substitute_check:** The list holds `{brand, substitute, condition, substitute_also_constrained, rule}` for each affected brand with an approved substitute. `rule` is `"BR-SUB-01"`. The list is empty when no substitute applies.
+- **expired_bom_edges_ignored:** The list holds `{former_parent, material, ended}` for BOM edges skipped because their validity dates have passed.
+
+### get_lead_times
+
+Input:
+
+```json
+{"material_id": "RM-221", "finished_good": "FG-1001"}
+```
+
+Result:
+
+- **from_material** and **to_finished_good:** The fields echo the inputs.
+- **stages:** The list holds `{material, name, type, transit_days, make_days, qc_days, note, source, stage_days, cumulative_days}`. `source` names the system of record, such as `MES standard times`.
+- **total_days_from_arrival_to_dc:** The field holds the sum along the path.
+- **rule:** The field is `"BR-LEAD-01"`.
+
+### get_reference
+
+Input:
+
+```json
+{"set_name": "supply_contracts | dc_service_regions | list_prices | lead_times | approved_substitutes | prior_decisions", "key": "optional key value"}
+```
+
+Result: a list of rows from the named set. With `key`, only rows whose key matches are returned. The sets and their fields are defined in `semantic/shared/knowledge/reference_sets.yaml`. The values come from the generator's `data/knowledge/` files.
+
+### check_policy
+
+Input:
+
+```json
+{"tables": ["pharma_demo.raw_3p.pathpt_lvl"], "role": "MARKET_ACCESS", "purpose": "string"}
+```
+
+Result:
+
+- **decision:** The field is `allow` or `deny`. An `allow` can still carry masking entries.
+- **role**, **purpose** and **purpose_categories:** The fields echo the inputs and the purpose categories they matched.
+- **tables_checked:** The list holds the tables the check resolved.
+- **violations:** The list holds `{policy, table, text, source_agreement, alternative}`.
+- **masking:** The list holds `{policy, table, columns, text}`.
+- **unknown_tables:** The list holds names the check could not resolve.
+
+The original agent B ran this check automatically inside `describe_table` and `run_sql`. This experiment drops that gate for every arm. `check_policy` is advisory, and the agent decides whether to call it.
+
+## Arm D tools
+
+Arm D adds Databricks-native tools.
+
+### genie_ask
+
+Input:
+
+```json
+{"question": "string"}
+```
+
+Result: Genie's text answer, the SQL it generated and up to 200 result rows. Every statement Genie ran goes into `meta.sql`. The run record counts them in `genie_sql_statements`.
+
+### uc_describe
+
+Input:
+
+```json
+{"object": "pharma_demo.core.account"}
+```
+
+Result: the UC metadata for a table, view, metric view or function. This includes the richer comments, tags and metric definitions that the Databricks layer writes.
+
+### Mirrored UC functions
+
+Arm D gets one tool per UC SQL function that mirrors an arm N tool. The candidates are the supply exposure trace, lead times, reference lookup and policy lookup. Each mirrored tool takes the same input shape as its arm N counterpart. Its output is the function's result rows. The exact set depends on plan Open 4 and on whether Databricks SQL supports the recursive query.
+
+## Open questions
+
+- The original Fabric `list_tables` returned a `null` row count. This contract serves the manifest row count on both platforms. Confirm that choice, or serve `null` for Fabric to match the original.
+- `run_sql` returns `truncated`, but `ToolMeta` has no field for it. The flag lives only in `result`.
+- POL-GOV-04 names `list_deprecated_tables` as its alternative. No arm has that tool. `get_context` reports table status instead.

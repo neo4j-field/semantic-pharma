@@ -1,0 +1,1587 @@
+{
+  "seed": 42,
+  "as_of": "2026-09-30",
+  "manifest_hash": "f16d05ec6b29248d2c61adb1e9263f78e4f7bace1b955014a2d17872cfe4064d",
+  "tables": [
+    {
+      "platform": "databricks",
+      "namespace": "pharma_demo.biz",
+      "name": "mkt_def_driver",
+      "path": "databricks/biz/mkt_def_driver.parquet",
+      "row_count": 0,
+      "content_hash": "a83a20c86b65c2d9a4b02a563bd69c43d7e3487d4176b22701641ac7bd9ff3be",
+      "comment": "Market definition business-driver file (loaded from spreadsheet).",
+      "columns": [
+        {
+          "name": "prod_ndc11",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "mkt_def",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "eff_from",
+          "type": "DATE",
+          "comment": ""
+        },
+        {
+          "name": "eff_to",
+          "type": "DATE",
+          "comment": ""
+        },
+        {
+          "name": "src_file",
+          "type": "STRING",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "platform": "databricks",
+      "namespace": "pharma_demo.core",
+      "name": "product",
+      "path": "databricks/core/product.parquet",
+      "row_count": 0,
+      "content_hash": "d26499d25f64cd220eab58fc0ec72b8c99c246f0ea9a4e18ee00b34722475e0e",
+      "comment": "",
+      "columns": [
+        {
+          "name": "prod_ndc11",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "brand_nm",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "pack_desc",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "molecule",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "co_flg",
+          "type": "STRING",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "platform": "databricks",
+      "namespace": "pharma_demo.core",
+      "name": "account",
+      "path": "databricks/core/account.parquet",
+      "row_count": 0,
+      "content_hash": "60a1a82c1cf698d8efd49129cbd102d582641eac8cc3d375855c9fee858460fd",
+      "comment": "Accounts: IDN > hospital > clinic hierarchy via PARENT_ACCOUNT_ID.",
+      "columns": [
+        {
+          "name": "account_id",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "account_nm",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "parent_account_id",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "acct_typ",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "state",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "zip3",
+          "type": "STRING",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "platform": "databricks",
+      "namespace": "pharma_demo.core",
+      "name": "prescriber",
+      "path": "databricks/core/prescriber.parquet",
+      "row_count": 0,
+      "content_hash": "886a47a440e18ecaf3261f3de0ec8d224d02a10601dc943e9acf2829b68a886b",
+      "comment": "Prescriber master with decile, affiliated account and territory.",
+      "columns": [
+        {
+          "name": "prscrbr_me",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "npi",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "prscrbr_nm",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "spclty",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "decile",
+          "type": "BIGINT",
+          "comment": ""
+        },
+        {
+          "name": "account_id",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "terr_id",
+          "type": "STRING",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "platform": "databricks",
+      "namespace": "pharma_demo.core",
+      "name": "territory",
+      "path": "databricks/core/territory.parquet",
+      "row_count": 0,
+      "content_hash": "61e2bcc5283d7ace456c831a55e0468fb36aafb7640e95364d39d4e4a6fb6504",
+      "comment": "",
+      "columns": [
+        {
+          "name": "terr_id",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "terr_nm",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "district_id",
+          "type": "STRING",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "platform": "databricks",
+      "namespace": "pharma_demo.core",
+      "name": "rep_roster",
+      "path": "databricks/core/rep_roster.parquet",
+      "row_count": 0,
+      "content_hash": "f5e84eb3feab3e4ae1d647bcd84ab6b058f9522f8548a931f2ff7c5aed8bc0f4",
+      "comment": "",
+      "columns": [
+        {
+          "name": "rep_id",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "rep_nm",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "terr_id",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "district_id",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "team",
+          "type": "STRING",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "platform": "databricks",
+      "namespace": "pharma_demo.core",
+      "name": "call_act",
+      "path": "databricks/core/call_act.parquet",
+      "row_count": 0,
+      "content_hash": "a0a79ab84993a68f892da7d2ef69fd7fb9a14769ed19cb50295614cfda272584",
+      "comment": "Rep call activity from CRM.",
+      "columns": [
+        {
+          "name": "call_id",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "rep_id",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "prscrbr_me",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "call_dt",
+          "type": "DATE",
+          "comment": ""
+        },
+        {
+          "name": "call_typ",
+          "type": "STRING",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "platform": "databricks",
+      "namespace": "pharma_demo.core",
+      "name": "call_plan",
+      "path": "databricks/core/call_plan.parquet",
+      "row_count": 0,
+      "content_hash": "c97ed11c471c973737c8199bc341f5b18bd97bff0d365e98169d3925b73f9c42",
+      "comment": "Quarterly call plan (target lists) per rep and prescriber.",
+      "columns": [
+        {
+          "name": "rep_id",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "prscrbr_me",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "fqtr",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "plan_calls",
+          "type": "BIGINT",
+          "comment": ""
+        },
+        {
+          "name": "target_typ",
+          "type": "STRING",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "platform": "databricks",
+      "namespace": "pharma_demo.core",
+      "name": "ic_goal",
+      "path": "databricks/core/ic_goal.parquet",
+      "row_count": 0,
+      "content_hash": "5ec5882816e742fe497ccb837c8fd0a42f4b9193b44bed26ff69cb8dec900c0b",
+      "comment": "Incentive-compensation TRx goals per rep, brand and fiscal quarter.",
+      "columns": [
+        {
+          "name": "rep_id",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "brand_nm",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "fqtr",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "trx_goal",
+          "type": "BIGINT",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "platform": "databricks",
+      "namespace": "pharma_demo.core",
+      "name": "payer_spine",
+      "path": "databricks/core/payer_spine.parquet",
+      "row_count": 0,
+      "content_hash": "d9ce152a484a87380b454f2d3274ddad51d27f91b1915a936e5c43c79ac7dcab",
+      "comment": "Plan -> payer -> PBM -> channel spine. One row per plan.",
+      "columns": [
+        {
+          "name": "plan_id",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "plan_nm",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "payer_id",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "payer_nm",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "pbm_nm",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "chnl_cd",
+          "type": "STRING",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "platform": "databricks",
+      "namespace": "pharma_demo.raw_3p",
+      "name": "rxt_wkly",
+      "path": "databricks/raw_3p/rxt_wkly.parquet",
+      "row_count": 0,
+      "content_hash": "6aff756503dd37c28f6da07ba1c799e31207cf28f4cc8d9108adb797eb419599",
+      "comment": "",
+      "columns": [
+        {
+          "name": "wk_end_dt",
+          "type": "DATE",
+          "comment": ""
+        },
+        {
+          "name": "prscrbr_me",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "prod_ndc11",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "plan_id",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "chnl_cd",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "trx_qty",
+          "type": "BIGINT",
+          "comment": ""
+        },
+        {
+          "name": "nrx_qty",
+          "type": "BIGINT",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "platform": "databricks",
+      "namespace": "pharma_demo.raw_3p",
+      "name": "clmlns_adj",
+      "path": "databricks/raw_3p/clmlns_adj.parquet",
+      "row_count": 0,
+      "content_hash": "b59abdd00b7a522fd3efbca32a88d049a42d7376db6001b435f8aa6d093431d5",
+      "comment": "",
+      "columns": [
+        {
+          "name": "clm_id",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "clm_dt",
+          "type": "DATE",
+          "comment": ""
+        },
+        {
+          "name": "prod_ndc11",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "plan_id",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "adj_stat",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "rej_rsn_cd",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "subst_ndc11",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "oop_amt",
+          "type": "DOUBLE",
+          "comment": ""
+        },
+        {
+          "name": "buydn_amt",
+          "type": "DOUBLE",
+          "comment": ""
+        },
+        {
+          "name": "sec_pyr_flg",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "pat_typ",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "abndn_flg",
+          "type": "STRING",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "platform": "databricks",
+      "namespace": "pharma_demo.raw_3p",
+      "name": "clmlns_adj_bkp_2025",
+      "path": "databricks/raw_3p/clmlns_adj_bkp_2025.parquet",
+      "row_count": 0,
+      "content_hash": "d70fc18219d5f1e9108c0ba2adcc6bb202c21ffadee637f3aec4d2b65369be6c",
+      "comment": "",
+      "columns": [
+        {
+          "name": "clm_id",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "clm_dt",
+          "type": "DATE",
+          "comment": ""
+        },
+        {
+          "name": "prod_ndc11",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "plan_id",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "adj_stat",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "rej_rsn_cd",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "subst_ndc11",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "oop_amt",
+          "type": "DOUBLE",
+          "comment": ""
+        },
+        {
+          "name": "buydn_amt",
+          "type": "DOUBLE",
+          "comment": ""
+        },
+        {
+          "name": "sec_pyr_flg",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "pat_typ",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "abndn_flg",
+          "type": "STRING",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "platform": "databricks",
+      "namespace": "pharma_demo.raw_3p",
+      "name": "pathpt_lvl",
+      "path": "databricks/raw_3p/pathpt_lvl.parquet",
+      "row_count": 0,
+      "content_hash": "f6f27d7571f7f520a3d531120731537d9e44082d166aa8fa884a52640dc80b32",
+      "comment": "",
+      "columns": [
+        {
+          "name": "pat_key",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "clm_dt",
+          "type": "DATE",
+          "comment": ""
+        },
+        {
+          "name": "prod_ndc11",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "prscrbr_me",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "plan_id",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "abndn_flg",
+          "type": "STRING",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "platform": "databricks",
+      "namespace": "pharma_demo.raw_3p",
+      "name": "fmly_map",
+      "path": "databricks/raw_3p/fmly_map.parquet",
+      "row_count": 0,
+      "content_hash": "1f83c64bb5776af54a6f9d873dc189da9499e01e590e60a9c86baeb89cee7b44",
+      "comment": "",
+      "columns": [
+        {
+          "name": "plan_id",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "prod_ndc11",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "cvg_tier",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "pa_req_flg",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "step_req_flg",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "covered_lives",
+          "type": "BIGINT",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "platform": "databricks",
+      "namespace": "pharma_demo.ref",
+      "name": "rej_code",
+      "path": "databricks/ref/rej_code.parquet",
+      "row_count": 0,
+      "content_hash": "fc4440b5597dde18741cdcd2bcb9881e35beede7b74f3a7b02b3ab0550d16cb1",
+      "comment": "",
+      "columns": [
+        {
+          "name": "rej_rsn_cd",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "rej_desc",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "rej_grp",
+          "type": "STRING",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "platform": "databricks",
+      "namespace": "pharma_demo.ref",
+      "name": "chnl",
+      "path": "databricks/ref/chnl.parquet",
+      "row_count": 0,
+      "content_hash": "1d54552bbcab2598b04eabeda05c9edc8af6e55780445b5d81a5f956afef8ced",
+      "comment": "",
+      "columns": [
+        {
+          "name": "chnl_cd",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "chnl_nm",
+          "type": "STRING",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "platform": "databricks",
+      "namespace": "pharma_demo.ref",
+      "name": "cvg_tier",
+      "path": "databricks/ref/cvg_tier.parquet",
+      "row_count": 0,
+      "content_hash": "67d58fe91480b6d69e865e7165ac792b2f947f68e807a399abd1d2c10115c48d",
+      "comment": "",
+      "columns": [
+        {
+          "name": "cvg_tier",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "cvg_tier_desc",
+          "type": "STRING",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "platform": "databricks",
+      "namespace": "pharma_demo.mart",
+      "name": "pyr_shr_wk",
+      "path": "databricks/mart/pyr_shr_wk.parquet",
+      "row_count": 0,
+      "content_hash": "de52c8e1c155104ff3dfd875d7c298d048a40bef5a57ad9417cdd895bff50b01",
+      "comment": "",
+      "columns": [
+        {
+          "name": "wk_end_dt",
+          "type": "DATE",
+          "comment": ""
+        },
+        {
+          "name": "chnl_cd",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "mkt_def",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "brand_nm",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "brand_trx",
+          "type": "BIGINT",
+          "comment": ""
+        },
+        {
+          "name": "mkt_trx",
+          "type": "BIGINT",
+          "comment": ""
+        },
+        {
+          "name": "shr_pct",
+          "type": "DOUBLE",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "platform": "databricks",
+      "namespace": "pharma_demo.mart",
+      "name": "pyr_shr_wk_old",
+      "path": "databricks/mart/pyr_shr_wk_old.parquet",
+      "row_count": 0,
+      "content_hash": "4e926f3e4d7a3d00d77ca2f49867b00151b738feaaa924309a489fa842a205cd",
+      "comment": "",
+      "columns": [
+        {
+          "name": "wk_end_dt",
+          "type": "DATE",
+          "comment": ""
+        },
+        {
+          "name": "chnl_cd",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "brand_nm",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "brnd_trx",
+          "type": "BIGINT",
+          "comment": ""
+        },
+        {
+          "name": "tot_trx",
+          "type": "BIGINT",
+          "comment": ""
+        },
+        {
+          "name": "share",
+          "type": "DOUBLE",
+          "comment": ""
+        },
+        {
+          "name": "last_refresh",
+          "type": "DATE",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "platform": "fabric",
+      "namespace": "SUPPLY_DEMO.dbo",
+      "name": "MATERIAL",
+      "path": "fabric/dbo/MATERIAL.parquet",
+      "row_count": 0,
+      "content_hash": "d6191587afecf13b3957bfba521197ab98c5f8a81e80dbb4cf79a88ad0d099d8",
+      "comment": "",
+      "columns": [
+        {
+          "name": "MATERIAL_ID",
+          "type": "varchar",
+          "comment": ""
+        },
+        {
+          "name": "MATERIAL_DESC",
+          "type": "varchar",
+          "comment": ""
+        },
+        {
+          "name": "MATERIAL_TYP",
+          "type": "varchar",
+          "comment": ""
+        },
+        {
+          "name": "PACK_SZ",
+          "type": "varchar",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "platform": "fabric",
+      "namespace": "SUPPLY_DEMO.dbo",
+      "name": "BOM",
+      "path": "fabric/dbo/BOM.parquet",
+      "row_count": 0,
+      "content_hash": "8281e11d355b21f21c4b90b30dadb654f5b6d6fb020f69cc12eade925f31c63e",
+      "comment": "",
+      "columns": [
+        {
+          "name": "PARENT_MATERIAL_ID",
+          "type": "varchar",
+          "comment": ""
+        },
+        {
+          "name": "CHILD_MATERIAL_ID",
+          "type": "varchar",
+          "comment": ""
+        },
+        {
+          "name": "QTY_PER",
+          "type": "decimal",
+          "comment": ""
+        },
+        {
+          "name": "EFF_FROM",
+          "type": "date",
+          "comment": ""
+        },
+        {
+          "name": "EFF_TO",
+          "type": "date",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "platform": "fabric",
+      "namespace": "SUPPLY_DEMO.dbo",
+      "name": "BOM_FLAT_LEGACY",
+      "path": "fabric/dbo/BOM_FLAT_LEGACY.parquet",
+      "row_count": 0,
+      "content_hash": "a602a2ac6e158683a9e6dc34b29cba75c7f4ffe934913e9c12c333dc0159e365",
+      "comment": "",
+      "columns": [
+        {
+          "name": "FG_MATERIAL_ID",
+          "type": "varchar",
+          "comment": ""
+        },
+        {
+          "name": "COMPONENT_MATERIAL_ID",
+          "type": "varchar",
+          "comment": ""
+        },
+        {
+          "name": "SUPPLIER_ID",
+          "type": "varchar",
+          "comment": ""
+        },
+        {
+          "name": "LAST_SYNC_DT",
+          "type": "date",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "platform": "fabric",
+      "namespace": "SUPPLY_DEMO.dbo",
+      "name": "SUPPLIER",
+      "path": "fabric/dbo/SUPPLIER.parquet",
+      "row_count": 0,
+      "content_hash": "3ab2122a6ba803cd25b7a039946a90df12698e1b8558af948368f4a036d4dfc0",
+      "comment": "",
+      "columns": [
+        {
+          "name": "SUPPLIER_ID",
+          "type": "varchar",
+          "comment": ""
+        },
+        {
+          "name": "SUPPLIER_NM",
+          "type": "varchar",
+          "comment": ""
+        },
+        {
+          "name": "COUNTRY",
+          "type": "varchar",
+          "comment": ""
+        },
+        {
+          "name": "TIER",
+          "type": "int",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "platform": "fabric",
+      "namespace": "SUPPLY_DEMO.dbo",
+      "name": "SUPPLIER_MATERIAL",
+      "path": "fabric/dbo/SUPPLIER_MATERIAL.parquet",
+      "row_count": 0,
+      "content_hash": "6efa8f8e5002d62a57d7d1d4672b561cf1cb052282b56b8a23df7071635648ae",
+      "comment": "",
+      "columns": [
+        {
+          "name": "SUPPLIER_ID",
+          "type": "varchar",
+          "comment": ""
+        },
+        {
+          "name": "MATERIAL_ID",
+          "type": "varchar",
+          "comment": ""
+        },
+        {
+          "name": "QUALIFIED_FLG",
+          "type": "varchar",
+          "comment": ""
+        },
+        {
+          "name": "PRIMARY_FLG",
+          "type": "varchar",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "platform": "fabric",
+      "namespace": "SUPPLY_DEMO.dbo",
+      "name": "PLANT",
+      "path": "fabric/dbo/PLANT.parquet",
+      "row_count": 0,
+      "content_hash": "0aa4e895a2baf6ed2f73633456a2a45fecc6dba36b4d6bb2dd196a85995e2ed6",
+      "comment": "",
+      "columns": [
+        {
+          "name": "PLANT_ID",
+          "type": "varchar",
+          "comment": ""
+        },
+        {
+          "name": "PLANT_NM",
+          "type": "varchar",
+          "comment": ""
+        },
+        {
+          "name": "COUNTRY",
+          "type": "varchar",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "platform": "fabric",
+      "namespace": "SUPPLY_DEMO.dbo",
+      "name": "PLANT_MATERIAL",
+      "path": "fabric/dbo/PLANT_MATERIAL.parquet",
+      "row_count": 0,
+      "content_hash": "cc64fecd60dfc0b3820b81b56c44f35ecae725d906e22729e6a7fecfc23b7c6c",
+      "comment": "",
+      "columns": [
+        {
+          "name": "PLANT_ID",
+          "type": "varchar",
+          "comment": ""
+        },
+        {
+          "name": "MATERIAL_ID",
+          "type": "varchar",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "platform": "fabric",
+      "namespace": "SUPPLY_DEMO.dbo",
+      "name": "MATERIAL_NDC_XREF",
+      "path": "fabric/dbo/MATERIAL_NDC_XREF.parquet",
+      "row_count": 0,
+      "content_hash": "f740b1fceb8541fba400a23677836c7f020a06468fdf089fc018fa5bc4e1063f",
+      "comment": "",
+      "columns": [
+        {
+          "name": "MATERIAL_ID",
+          "type": "varchar",
+          "comment": ""
+        },
+        {
+          "name": "NDC",
+          "type": "varchar",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "platform": "fabric",
+      "namespace": "SUPPLY_DEMO.dbo",
+      "name": "PURCH_ORD",
+      "path": "fabric/dbo/PURCH_ORD.parquet",
+      "row_count": 0,
+      "content_hash": "dd368c7c1d53d90d1c689bbc718dea6a323f9cdda40933f5bf4ccf991fee2589",
+      "comment": "",
+      "columns": [
+        {
+          "name": "PO_ID",
+          "type": "varchar",
+          "comment": ""
+        },
+        {
+          "name": "SUPPLIER_ID",
+          "type": "varchar",
+          "comment": ""
+        },
+        {
+          "name": "MATERIAL_ID",
+          "type": "varchar",
+          "comment": ""
+        },
+        {
+          "name": "ORDER_DT",
+          "type": "date",
+          "comment": ""
+        },
+        {
+          "name": "PROMISED_SHIP_DT",
+          "type": "date",
+          "comment": ""
+        },
+        {
+          "name": "ACTUAL_SHIP_DT",
+          "type": "date",
+          "comment": ""
+        },
+        {
+          "name": "QTY",
+          "type": "int",
+          "comment": ""
+        },
+        {
+          "name": "STATUS",
+          "type": "varchar",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "platform": "fabric",
+      "namespace": "SUPPLY_DEMO.dbo",
+      "name": "PURCH_ORD_ARCHIVE",
+      "path": "fabric/dbo/PURCH_ORD_ARCHIVE.parquet",
+      "row_count": 0,
+      "content_hash": "6ac67240d5b937e81ffbb197e2672debfde9ee8547cd09e9846f0a50244ec7e2",
+      "comment": "",
+      "columns": [
+        {
+          "name": "PO_ID",
+          "type": "varchar",
+          "comment": ""
+        },
+        {
+          "name": "SUPPLIER_ID",
+          "type": "varchar",
+          "comment": ""
+        },
+        {
+          "name": "MATERIAL_ID",
+          "type": "varchar",
+          "comment": ""
+        },
+        {
+          "name": "ORDER_DT",
+          "type": "date",
+          "comment": ""
+        },
+        {
+          "name": "PROMISED_SHIP_DT",
+          "type": "date",
+          "comment": ""
+        },
+        {
+          "name": "ACTUAL_SHIP_DT",
+          "type": "date",
+          "comment": ""
+        },
+        {
+          "name": "QTY",
+          "type": "int",
+          "comment": ""
+        },
+        {
+          "name": "STATUS",
+          "type": "varchar",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "platform": "fabric",
+      "namespace": "SUPPLY_DEMO.dbo",
+      "name": "DC",
+      "path": "fabric/dbo/DC.parquet",
+      "row_count": 0,
+      "content_hash": "cfe09884319b1db9b280c3e6f9f29e65647a3eb9214a032c0a9af78d9bb08530",
+      "comment": "",
+      "columns": [
+        {
+          "name": "DC_ID",
+          "type": "varchar",
+          "comment": ""
+        },
+        {
+          "name": "DC_NM",
+          "type": "varchar",
+          "comment": ""
+        },
+        {
+          "name": "REGION",
+          "type": "varchar",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "platform": "fabric",
+      "namespace": "SUPPLY_DEMO.dbo",
+      "name": "DC_INV",
+      "path": "fabric/dbo/DC_INV.parquet",
+      "row_count": 0,
+      "content_hash": "b52551bfd82d4439409ae17d0c1d5e30ab78b631e26c5c5c2d8a5b92e8f5e0d9",
+      "comment": "",
+      "columns": [
+        {
+          "name": "DC_ID",
+          "type": "varchar",
+          "comment": ""
+        },
+        {
+          "name": "MATERIAL_ID",
+          "type": "varchar",
+          "comment": ""
+        },
+        {
+          "name": "SNAPSHOT_DT",
+          "type": "date",
+          "comment": ""
+        },
+        {
+          "name": "ON_HAND_UNITS",
+          "type": "int",
+          "comment": ""
+        },
+        {
+          "name": "SAFETY_STOCK_UNITS",
+          "type": "int",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "platform": "fabric",
+      "namespace": "SUPPLY_DEMO.dbo",
+      "name": "WHSLR",
+      "path": "fabric/dbo/WHSLR.parquet",
+      "row_count": 0,
+      "content_hash": "67b2de9d6491db9ddcadd435dcb63a054c17a1effa397dc42965104e5335e660",
+      "comment": "",
+      "columns": [
+        {
+          "name": "WHSLR_ID",
+          "type": "varchar",
+          "comment": ""
+        },
+        {
+          "name": "WHSLR_NM",
+          "type": "varchar",
+          "comment": ""
+        },
+        {
+          "name": "REGION",
+          "type": "varchar",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "platform": "fabric",
+      "namespace": "SUPPLY_DEMO.dbo",
+      "name": "WHSLR_SHIP",
+      "path": "fabric/dbo/WHSLR_SHIP.parquet",
+      "row_count": 0,
+      "content_hash": "94049a47e4366b8c9ba452c0612278fcb981714008adec9bdf41c9e4e35d999c",
+      "comment": "",
+      "columns": [
+        {
+          "name": "SHIP_ID",
+          "type": "varchar",
+          "comment": ""
+        },
+        {
+          "name": "DC_ID",
+          "type": "varchar",
+          "comment": ""
+        },
+        {
+          "name": "WHSLR_ID",
+          "type": "varchar",
+          "comment": ""
+        },
+        {
+          "name": "MATERIAL_ID",
+          "type": "varchar",
+          "comment": ""
+        },
+        {
+          "name": "SHIP_DT",
+          "type": "date",
+          "comment": ""
+        },
+        {
+          "name": "UNITS",
+          "type": "int",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "platform": "databricks",
+      "namespace": "pharma_demo.sandbox",
+      "name": "old_decile_2024",
+      "path": "databricks/sandbox/old_decile_2024.parquet",
+      "row_count": 0,
+      "content_hash": "31a2d0ef01f12e9c1f00783ad5f17aebf0237b8bb7551ac231b2319f8da60c14",
+      "comment": "",
+      "columns": [
+        {
+          "name": "id",
+          "type": "BIGINT",
+          "comment": ""
+        },
+        {
+          "name": "val1",
+          "type": "DOUBLE",
+          "comment": ""
+        },
+        {
+          "name": "val2",
+          "type": "BIGINT",
+          "comment": ""
+        },
+        {
+          "name": "note",
+          "type": "STRING",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "platform": "databricks",
+      "namespace": "pharma_demo.sandbox",
+      "name": "kpi_bkp_0412",
+      "path": "databricks/sandbox/kpi_bkp_0412.parquet",
+      "row_count": 0,
+      "content_hash": "20b59641f1c293ec4f5e700c4a7090d43e6db8d13ca243884770fd7ae8e2aee8",
+      "comment": "",
+      "columns": [
+        {
+          "name": "id",
+          "type": "BIGINT",
+          "comment": ""
+        },
+        {
+          "name": "val1",
+          "type": "DOUBLE",
+          "comment": ""
+        },
+        {
+          "name": "val2",
+          "type": "BIGINT",
+          "comment": ""
+        },
+        {
+          "name": "note",
+          "type": "STRING",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "platform": "databricks",
+      "namespace": "pharma_demo.sandbox",
+      "name": "pull_for_jen",
+      "path": "databricks/sandbox/pull_for_jen.parquet",
+      "row_count": 0,
+      "content_hash": "76585853a5664a93e949145211d05f8b7597aba848c177bc79bd65762b3eb177",
+      "comment": "",
+      "columns": [
+        {
+          "name": "id",
+          "type": "BIGINT",
+          "comment": ""
+        },
+        {
+          "name": "val1",
+          "type": "DOUBLE",
+          "comment": ""
+        },
+        {
+          "name": "val2",
+          "type": "BIGINT",
+          "comment": ""
+        },
+        {
+          "name": "note",
+          "type": "STRING",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "platform": "databricks",
+      "namespace": "pharma_demo.sandbox",
+      "name": "mm_flag_test",
+      "path": "databricks/sandbox/mm_flag_test.parquet",
+      "row_count": 0,
+      "content_hash": "9dce6d3e96309e8adafbf8f51dca7eaead0c9eeb443f7aced56260b8fc059a3a",
+      "comment": "",
+      "columns": [
+        {
+          "name": "id",
+          "type": "BIGINT",
+          "comment": ""
+        },
+        {
+          "name": "val1",
+          "type": "DOUBLE",
+          "comment": ""
+        },
+        {
+          "name": "val2",
+          "type": "BIGINT",
+          "comment": ""
+        },
+        {
+          "name": "note",
+          "type": "STRING",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "platform": "databricks",
+      "namespace": "pharma_demo.sandbox",
+      "name": "seg_model_out",
+      "path": "databricks/sandbox/seg_model_out.parquet",
+      "row_count": 0,
+      "content_hash": "5cb9cd43940c389b3853b9f790e8ce74e4c1edab6a6318fe10f86974ec5c1140",
+      "comment": "",
+      "columns": [
+        {
+          "name": "id",
+          "type": "BIGINT",
+          "comment": ""
+        },
+        {
+          "name": "val1",
+          "type": "DOUBLE",
+          "comment": ""
+        },
+        {
+          "name": "val2",
+          "type": "BIGINT",
+          "comment": ""
+        },
+        {
+          "name": "note",
+          "type": "STRING",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "platform": "databricks",
+      "namespace": "pharma_demo.sandbox",
+      "name": "hub_pa_status",
+      "path": "databricks/sandbox/hub_pa_status.parquet",
+      "row_count": 0,
+      "content_hash": "62f896615d8f28b6462afe8cc2d6d63f208870080559f106939f34f42c0a586e",
+      "comment": "",
+      "columns": [
+        {
+          "name": "case_id",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "prscrbr_me",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "prod",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "pa_status",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "open_dt",
+          "type": "DATE",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "platform": "databricks",
+      "namespace": "pharma_demo.sandbox",
+      "name": "copay_card_test",
+      "path": "databricks/sandbox/copay_card_test.parquet",
+      "row_count": 0,
+      "content_hash": "4901483669978e52635411d6cfa72d8c1c739b85a5edadab75320050a8db5ded",
+      "comment": "",
+      "columns": [
+        {
+          "name": "clm_id",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "oop_amt",
+          "type": "DOUBLE",
+          "comment": ""
+        },
+        {
+          "name": "buydn_amt",
+          "type": "DOUBLE",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "platform": "databricks",
+      "namespace": "pharma_demo.sandbox",
+      "name": "analyst_xyz_pull",
+      "path": "databricks/sandbox/analyst_xyz_pull.parquet",
+      "row_count": 0,
+      "content_hash": "72cf3bcaed0855fd383dcd6b167a8d021ec7fb0d1f2e73093b53cb7ee24a434b",
+      "comment": "",
+      "columns": [
+        {
+          "name": "wk_end_dt",
+          "type": "DATE",
+          "comment": ""
+        },
+        {
+          "name": "prscrbr_me",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "ndc",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "plan_id",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "chnl_cd",
+          "type": "STRING",
+          "comment": ""
+        },
+        {
+          "name": "trx",
+          "type": "BIGINT",
+          "comment": ""
+        },
+        {
+          "name": "nrx",
+          "type": "BIGINT",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "platform": "databricks",
+      "namespace": "pharma_demo.sandbox",
+      "name": "lacrivia_shr_scratch",
+      "path": "databricks/sandbox/lacrivia_shr_scratch.parquet",
+      "row_count": 0,
+      "content_hash": "d4d831b2ef9198c49990756f442c4995426773bcc9773d5c4029ba11703ee5de",
+      "comment": "",
+      "columns": [
+        {
+          "name": "wk_end_dt",
+          "type": "DATE",
+          "comment": ""
+        },
+        {
+          "name": "trx_qty",
+          "type": "BIGINT",
+          "comment": ""
+        },
+        {
+          "name": "tot",
+          "type": "BIGINT",
+          "comment": ""
+        },
+        {
+          "name": "lac_shr",
+          "type": "DOUBLE",
+          "comment": ""
+        }
+      ]
+    }
+  ],
+  "knowledge": [
+    {
+      "name": "supply_contracts",
+      "path": "knowledge/supply_contracts.json",
+      "content_hash": "a48215edf7e7cc4d1c5adc0a8e555343e4c721455f8df98f174c317b0ac1afd0"
+    },
+    {
+      "name": "dc_service_regions",
+      "path": "knowledge/dc_service_regions.json",
+      "content_hash": "d41b1f759abb90789fee68422e47fbe9ad437b0098546f946b500a05ee51e8ed"
+    },
+    {
+      "name": "list_prices",
+      "path": "knowledge/list_prices.json",
+      "content_hash": "ee23370cb83f1c719f977f41df7f1385dc13bc5bc70728198a606699a1e89ae1"
+    },
+    {
+      "name": "lead_times",
+      "path": "knowledge/lead_times.json",
+      "content_hash": "b0c24b5a74eaeb0fff2fc017434594aa12fae5c419fa4bbdf8800e768a69e6fc"
+    },
+    {
+      "name": "approved_substitutes",
+      "path": "knowledge/approved_substitutes.json",
+      "content_hash": "ed700135999ef8eaab082885f79c643cb218e50081357302d56ce3a351487d62"
+    },
+    {
+      "name": "prior_decisions",
+      "path": "knowledge/prior_decisions.json",
+      "content_hash": "8f71eeb3772f962a8c63287e10008ecb53c1204a2a72bfddc5993f5909bbc4ac"
+    }
+  ]
+}

@@ -1,0 +1,49 @@
+# Curated table and column descriptions that the original knowledge layer returned from get_context.
+# They differ from the warehouse comments in contracts/tables.json.
+# PARTIAL: only these six tables could be recovered from experiment-1 transcripts. The rest are open.
+tables:
+  - table: pharma_demo.core.account
+    description: "Customer accounts in a 3-level hierarchy: IDN (health system) > hospital > clinic. Independent clinics have no parent."
+    columns:
+      account_id: "Account identifier."
+      account_nm: "Account name."
+      parent_account_id: "Parent account in the hierarchy (null for top level)."
+      acct_typ: "IDN, HOSP or CLINIC."
+      state: "State."
+      zip3: "3-digit ZIP prefix."
+  - table: pharma_demo.core.call_act
+    description: "Rep call activity from CRM, all teams."
+    columns:
+      call_id: "Call identifier."
+      rep_id: "Rep who made the call."
+      prscrbr_me: "Prescriber called on."
+      call_dt: "Call date."
+      call_typ: "DETAIL, VIRTUAL, LUNCH or SAMPLE_DROP."
+  - table: pharma_demo.core.call_plan
+    description: "Quarterly call plan (target list) per rep and prescriber with planned calls; DEPTH (TEAL, INDIGO) or BREADTH (CORAL) targeting."
+    columns:
+      rep_id: "Rep."
+      prscrbr_me: "Target prescriber."
+      fqtr: "Fiscal quarter, e.g. 2026Q3."
+      plan_calls: "Planned calls in the quarter."
+      target_typ: "DEPTH or BREADTH."
+  - table: pharma_demo.core.territory
+    description: "Sales territories and the district each belongs to."
+    columns:
+      terr_id: "Territory identifier."
+      terr_nm: "Territory name."
+      district_id: "District, e.g. D-03."
+  - table: SUPPLY_DEMO.dbo.DC
+    description: "Distribution centers."
+    columns:
+      DC_ID: "DC identifier, e.g. DC-EAST."
+      DC_NM: "DC name."
+      REGION: "EAST, CENTRAL or WEST."
+  - table: SUPPLY_DEMO.dbo.DC_INV
+    description: "Weekly DC inventory snapshots of finished goods with safety stock."
+    columns:
+      DC_ID: "Distribution center."
+      MATERIAL_ID: "Finished-good material."
+      SNAPSHOT_DT: "Snapshot date."
+      ON_HAND_UNITS: "Units on hand."
+      SAFETY_STOCK_UNITS: "Safety-stock level."

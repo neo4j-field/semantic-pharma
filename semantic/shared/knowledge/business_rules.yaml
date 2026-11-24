@@ -1,0 +1,29 @@
+# Business rules that live outside both warehouses, in process documents and operating procedures.
+# Their reference data (contracts, regions, lead times and the rest) is generated into data/knowledge/.
+# See reference_sets.yaml.
+business_rules:
+  - id: BR-CUST-01
+    name: What "customer" means
+    owner: Commercial Analytics
+    concepts: [Account, Wholesaler]
+    text: "In commercial and customer-exposure questions, a customer is the top-level contracted account: the health system (IDN) for affiliated clinics, or the clinic itself if independent. Roll clinics up with core.account.parent_account_id. In distribution questions, the customer is the wholesaler (trade customer). Prescribers and clinics are not customers on their own."
+  - id: BR-ALLOC-01
+    name: Shortage allocation
+    owner: Supply Planning
+    concepts: [DistributionCenter, Account]
+    text: "When a DC cannot cover demand, allocate available units in this order: (1) health systems with a Tier A supply contract, (2) Tier B contracts, (3) all other accounts pro rata by their last-13-week TRx. Clinics inherit their health system's contract tier. No transfers between DCs without Supply Planning approval. Before offering a substitute, check BR-SUB-01 and confirm the substitute is not fed by the same failing supply chain."
+  - id: BR-REGION-01
+    name: DC service regions
+    owner: Supply Planning
+    concepts: [DistributionCenter, Account]
+    text: "Accounts are served by the DC for the account's state (see reference set dc_service_regions)."
+  - id: BR-SUB-01
+    name: Approved substitutes during shortage
+    owner: Commercial Analytics
+    concepts: [MedicinalProduct, PackagedProduct]
+    text: "During a Lacrivia shortage the approved company substitute is Cyclosporine OS 0.05%, unless it is constrained by the same supply issue; then there is no approved company substitute and Medical Affairs guides therapeutic alternatives. Oculon has no approved company substitute."
+  - id: BR-LEAD-01
+    name: Recovery lead time
+    owner: Supply Planning
+    concepts: [Material, Plant, PurchaseOrder]
+    text: "Supply recovers at the DC only after every downstream stage completes: supplier transit, make and QC at each BOM level, QC release of the finished good (incl. 14-day sterility test for ophthalmics) and DC transit. Use get_lead_times for the stage durations (MES standard times)."

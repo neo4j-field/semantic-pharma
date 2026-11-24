@@ -1,0 +1,29 @@
+# Status of each contract table. A table not listed here is ratified.
+# POL-GOV-04 bars deprecated and sandbox tables from reported numbers.
+# replaced_by names the ratified table to use instead.
+tables:
+  - table: pharma_demo.mart.pyr_shr_wk_old
+    status: deprecated
+    replaced_by: pharma_demo.mart.pyr_shr_wk
+    reason: "It divides brand TRx by all products instead of the brand's market. Its last_refresh value is current, so it looks fresh."
+  - table: pharma_demo.raw_3p.clmlns_adj_bkp_2025
+    status: deprecated
+    replaced_by: pharma_demo.raw_3p.clmlns_adj
+    reason: "It is a stale copy of 2025 claims. Every row is also in clmlns_adj, so a union double counts."
+  - table: SUPPLY_DEMO.dbo.BOM_FLAT_LEGACY
+    status: deprecated
+    replaced_by: SUPPLY_DEMO.dbo.BOM
+    reason: "Its last sync was 2024-11-30. It misses the S-104 supply chain."
+  - table: SUPPLY_DEMO.dbo.PURCH_ORD_ARCHIVE
+    status: deprecated
+    replaced_by: SUPPLY_DEMO.dbo.PURCH_ORD
+    reason: "It holds old purchase orders."
+  - {table: pharma_demo.sandbox.old_decile_2024, status: sandbox}
+  - {table: pharma_demo.sandbox.kpi_bkp_0412, status: sandbox}
+  - {table: pharma_demo.sandbox.pull_for_jen, status: sandbox}
+  - {table: pharma_demo.sandbox.mm_flag_test, status: sandbox}
+  - {table: pharma_demo.sandbox.seg_model_out, status: sandbox}
+  - {table: pharma_demo.sandbox.hub_pa_status, status: sandbox}
+  - {table: pharma_demo.sandbox.copay_card_test, status: sandbox}
+  - {table: pharma_demo.sandbox.analyst_xyz_pull, status: sandbox}
+  - {table: pharma_demo.sandbox.lacrivia_shr_scratch, status: sandbox}

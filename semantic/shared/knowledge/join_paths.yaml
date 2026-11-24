@@ -1,0 +1,48 @@
+# Approved join paths (technical-ontology extension): ordered steps, key transforms and depth limits
+# that a warehouse can't declare, especially across platforms.
+join_paths:
+  - name: Material to PackagedProduct (cross-platform)
+    from_concept: Material
+    to_concept: PackagedProduct
+    platforms: [fabric, databricks]
+    transform: "strip dashes: REPLACE(MATERIAL_NDC_XREF.NDC, '-', '') = pharma_demo.core.product.prod_ndc11"
+    description: "Finished goods in Fabric map to NDCs in dashed 5-4-2 form; Databricks stores 11 digits without dashes. Strip dashes before filtering Databricks."
+    steps: [SUPPLY_DEMO.dbo.MATERIAL.MATERIAL_ID, SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF.MATERIAL_ID, SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF.NDC, pharma_demo.core.product.prod_ndc11]
+  - name: Supplier to finished goods (multi-level BOM)
+    from_concept: Supplier
+    to_concept: Material
+    platforms: [fabric]
+    max_depth: 10
+    transform: "walk current BOM (EFF_TO >= today) child -> parent up to 10 levels (no recursive CTEs in Fabric); use trace_supply_exposure"
+    description: "A supplier supplies a material (SUPPLIER_MATERIAL); follow current BOM edges from CHILD_MATERIAL_ID to PARENT_MATERIAL_ID repeatedly until MATERIAL_TYP = 'FG'. Depth varies by franchise (up to 10); tier-2 raw materials reach ophthalmic finished goods at depth 5. Ignore superseded rows (EFF_TO < today). Do not use BOM_FLAT_LEGACY."
+    steps: [SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL.SUPPLIER_ID, SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL.MATERIAL_ID, SUPPLY_DEMO.dbo.BOM.CHILD_MATERIAL_ID, SUPPLY_DEMO.dbo.BOM.PARENT_MATERIAL_ID, SUPPLY_DEMO.dbo.MATERIAL.MATERIAL_TYP]
+  - name: PackagedProduct to customers and payers
+    from_concept: PackagedProduct
+    to_concept: Account
+    platforms: [databricks]
+    description: "Exposure of a pack: rxt_wkly by prod_ndc11, then prescriber.account_id for accounts (roll up with parent_account_id) and payer_spine.plan_id for payers. Rank by TRx over the last 13 weeks."
+    steps: [pharma_demo.raw_3p.rxt_wkly.prod_ndc11, pharma_demo.raw_3p.rxt_wkly.prscrbr_me, pharma_demo.core.prescriber.account_id, pharma_demo.core.account.account_id, pharma_demo.raw_3p.rxt_wkly.plan_id, pharma_demo.core.payer_spine.payer_nm]
+  - name: Prescription to TherapeuticMarket
+    from_concept: Prescription
+    to_concept: TherapeuticMarket
+    platforms: [databricks]
+    description: "Market share denominator: join rxt_wkly to biz.mkt_def_driver on prod_ndc11 and filter mkt_def to the brand's market, within EFF_FROM/EFF_TO."
+    steps: [pharma_demo.raw_3p.rxt_wkly.prod_ndc11, pharma_demo.biz.mkt_def_driver.prod_ndc11, pharma_demo.biz.mkt_def_driver.mkt_def]
+  - name: Claim to ClaimRejection group
+    from_concept: Claim
+    to_concept: ClaimRejection
+    platforms: [databricks]
+    description: "Decode clmlns_adj.rej_rsn_cd through ref.rej_code to get rej_grp (7 groups)."
+    steps: [pharma_demo.raw_3p.clmlns_adj.rej_rsn_cd, pharma_demo.ref.rej_code.rej_rsn_cd, pharma_demo.ref.rej_code.rej_grp]
+  - name: SalesRep to Prescriber
+    from_concept: SalesRep
+    to_concept: Prescriber
+    platforms: [databricks]
+    description: "TEAL and CORAL reps cover prescribers in their territory (rep_roster.terr_id = prescriber.terr_id); INDIGO reps cover their district via core.territory.district_id."
+    steps: [pharma_demo.core.rep_roster.terr_id, pharma_demo.core.prescriber.terr_id]
+  - name: DistributionCenter to demand
+    from_concept: DistributionCenter
+    to_concept: Shipment
+    platforms: [fabric]
+    description: "Days of supply: latest DC_INV.ON_HAND_UNITS for a DC and material over the average daily WHSLR_SHIP.UNITS from the same DC over the last 28 days."
+    steps: [SUPPLY_DEMO.dbo.DC_INV.DC_ID, SUPPLY_DEMO.dbo.DC_INV.MATERIAL_ID, SUPPLY_DEMO.dbo.WHSLR_SHIP.DC_ID, SUPPLY_DEMO.dbo.WHSLR_SHIP.MATERIAL_ID]

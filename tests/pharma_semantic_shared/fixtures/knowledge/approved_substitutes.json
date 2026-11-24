@@ -1,0 +1,12 @@
+[
+  {
+    "brand": "LACRIVIA",
+    "substitute": "CYCLOSPORINE OS",
+    "condition": "unless constrained by the same supply issue"
+  },
+  {
+    "brand": "OCULON",
+    "substitute": null,
+    "condition": "no approved company substitute"
+  }
+]

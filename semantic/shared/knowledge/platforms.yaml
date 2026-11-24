@@ -1,0 +1,14 @@
+# Naming rules for every table and column reference in these files. They follow contract C1.
+# A reference is <namespace>.<table> or <namespace>.<table>.<column>.
+platforms:
+  - name: databricks
+    namespace_prefix: pharma_demo
+    schemas: [biz, core, mart, raw_3p, ref, sandbox]
+    case: lower
+    description: "Commercial data in Unity Catalog. Names are pharma_demo.<schema>.<table>, all lower case."
+  - name: fabric
+    namespace_prefix: SUPPLY_DEMO
+    schemas: [dbo]
+    case: upper
+    federated_namespace: supply_demo.dbo
+    description: "Supply data on the Fabric SQL analytics endpoint. Names are SUPPLY_DEMO.dbo.<TABLE>, with upper-case table and column names. Databricks reaches the same tables through the OneLake foreign catalog as supply_demo.dbo.<table>."

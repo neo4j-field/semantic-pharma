@@ -1,0 +1,77 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from pharma_semantic.shared.knowledge import (
+    KnowledgeBase,
+    KnowledgeError,
+    load_knowledge,
+)
+
+
+def test_loads_the_ported_model(kb: KnowledgeBase) -> None:
+    assert [m.name for m in kb.semantic_models] == ["commercial", "supply"]
+    assert len(kb.metrics()) == 11
+    assert len(kb.metric_links) == 11
+    assert len(kb.join_paths) == 7
+    assert [r.id for r in kb.business_rules] == [
+        "BR-CUST-01",
+        "BR-ALLOC-01",
+        "BR-REGION-01",
+        "BR-SUB-01",
+        "BR-LEAD-01",
+    ]
+    assert len(kb.policies) == 5
+    assert len(kb.concepts) == 28
+    assert len(kb.teams) == 6
+    assert len(kb.roles) == 5
+    assert len(kb.data_products) == 7
+    assert [s.name for s in kb.imported_sets] == [
+        "supply_contracts",
+        "dc_service_regions",
+        "list_prices",
+        "lead_times",
+        "approved_substitutes",
+        "prior_decisions",
+    ]
+
+
+def test_metric_expressions_use_ansi_sql(kb: KnowledgeBase) -> None:
+    paid = kb.metrics()["paid_rate"]
+    assert "claims.adj_stat = 'P'" in paid.expression
+
+
+def test_policy_restrictions_are_parsed(kb: KnowledgeBase) -> None:
+    by_id = {p.id: p for p in kb.policies}
+    assert by_id["POL-DUA-01"].tables == ("pharma_demo.raw_3p.pathpt_lvl",)
+    assert by_id["POL-PHI-02"].columns == ("pharma_demo.raw_3p.pathpt_lvl.pat_key",)
+    assert by_id["POL-IC-03"].permits_roles == ("FIELD_SALES", "COMP_ANALYST")
+    assert by_id["POL-GOV-04"].table_status == ("deprecated", "sandbox")
+
+
+def test_frozen_metadata(kb: KnowledgeBase) -> None:
+    purch = kb.metadata_of("SUPPLY_DEMO.dbo.PURCH_ORD")
+    assert purch is not None
+    assert purch.not_null == ("PO_ID",)
+    rej = kb.metadata_of("pharma_demo.ref.rej_code")
+    assert rej is not None
+    assert not rej.comment_recovered
+
+
+def test_unknown_key_is_rejected(knowledge_copy: Path) -> None:
+    path = knowledge_copy / "org.yaml"
+    path.write_text(
+        path.read_text().replace(
+            "{name: Finance, description:", "{name: Finance, colour: red, description:"
+        )
+    )
+    with pytest.raises(KnowledgeError, match="unknown keys \\['colour'\\]"):
+        load_knowledge(knowledge_copy)
+
+
+def test_missing_file_is_reported(knowledge_copy: Path) -> None:
+    (knowledge_copy / "policies.yaml").unlink()
+    with pytest.raises(KnowledgeError, match="missing knowledge file"):
+        load_knowledge(knowledge_copy)
