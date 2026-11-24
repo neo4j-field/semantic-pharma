@@ -65,4 +65,4 @@ policies:
     alternative: "Summarize or aggregate results."
     purpose_keywords:
       write: [create table, delete, drop, insert, modify, update, write]
-      export: [bulk, bulk extract, download, dump, export, extract]
+      export: [bulk, bulk extract, download, dump, export]

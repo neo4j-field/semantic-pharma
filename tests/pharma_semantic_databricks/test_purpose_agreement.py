@@ -35,6 +35,8 @@ PURPOSES = (
     "quota attainment for commission",
     "export the claims to a file",
     "bulk extract of claims",
+    "bulk extract all rows",
+    "extract the weekly TRx trend",
     "update the goals table",
     "create table of results",
     "market share analysis",
@@ -124,3 +126,22 @@ def test_the_purposes_cover_every_category_and_the_context_gate() -> None:
     }
     assert purpose_categories("rank payers by volume") == []
     assert purpose_categories("coaching plan for the northeast") == []
+
+
+@pytest.mark.parametrize(
+    ("purpose", "categories"),
+    [
+        ("extract the weekly TRx trend", []),
+        ("bulk extract all rows", ["export"]),
+    ],
+)
+def test_extract_alone_is_not_an_export(
+    arm_d: duckdb.DuckDBPyConnection,
+    cats_query: str,
+    purpose: str,
+    categories: list[str],
+) -> None:
+    # Pulling a trend out of the data is analysis. Only a bulk extract is an export.
+    assert purpose_categories(purpose) == categories
+    rows = arm_d.execute(cats_query, {"purpose": purpose}).fetchall()
+    assert [r[0] for r in rows] == categories

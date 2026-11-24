@@ -335,7 +335,6 @@ INSERT INTO pharma_semantic.ref.purpose_keywords VALUES
   ('export', 'download', NULL),
   ('export', 'dump', NULL),
   ('export', 'export', NULL),
-  ('export', 'extract', NULL),
   ('rep_performance', 'coach', '(^|[^a-z0-9])(rep|reps|representative|representatives|sales force|territory|territories)([^a-z0-9]|$)'),
   ('rep_performance', 'coaching', '(^|[^a-z0-9])(rep|reps|representative|representatives|sales force|territory|territories)([^a-z0-9]|$)'),
   ('rep_performance', 'evaluat', '(^|[^a-z0-9])(rep|reps|representative|representatives|sales force|territory|territories)([^a-z0-9]|$)'),
