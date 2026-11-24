@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import re
+import shlex
 from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 
@@ -17,6 +19,8 @@ from pharma_eval.agent.governance_check import (
 )
 from pharma_eval.agent.sql_backends import QueryResult
 from pharma_eval.records import Role
+from pharma_semantic.databricks import cli as dbx_cli
+from pharma_semantic.databricks import deploy
 from pharma_semantic.shared.tool_contract import Platform
 
 PRINCIPALS = [
@@ -135,6 +139,22 @@ def test_check_refuses_after_a_reload(
         check_governance(_backend(masks, filters), PRINCIPALS, Governance.load())
     assert missing in str(info.value)
     assert REDEPLOY in str(info.value)
+
+
+def test_redeploy_hint_is_a_complete_live_metadata_deploy(root: Path) -> None:
+    command = re.fullmatch(r"run `(.+)`", REDEPLOY)
+    assert command is not None
+    argv = shlex.split(re.sub(r"<[^>]+>", "x", command.group(1)))
+    assert argv[:2] == ["pharma-dbx", "deploy"]
+    args = dbx_cli._parser().parse_args(argv[1:])
+    assert args.plan == Path("data/semantic/databricks/deploy_plan.json")
+    assert args.profile == "x"
+    assert args.only == "metadata"
+    assert not args.dry_run
+    plan = deploy.load_plan(root / "semantic/databricks/deploy_plan.json")
+    for governance in deploy.GOVERNANCE_CHOICES:
+        steps = deploy.select_steps(plan, governance=governance, only=args.only)
+        deploy.check_live(steps, deploy.parse_vars(args.var))
 
 
 def test_check_maps_a_platform_error() -> None:
