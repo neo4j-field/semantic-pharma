@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import io
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
+from neo4j.exceptions import AuthError, ServiceUnavailable
 
-from pharma_semantic.neo4j import cypher
+from pharma_semantic.neo4j import cli, cypher
 from pharma_semantic.neo4j.cli import main, serve
 from pharma_semantic.neo4j.config import Neo4jSettings, SettingsError
 
@@ -61,6 +64,58 @@ def test_serve_answers_json_lines() -> None:
         "meta": answers[1]["meta"],
     }
     assert answers[2]["error"].startswith("bad request")
+
+
+def test_serve_survives_a_non_string_tool_name() -> None:
+    graph = FakeGraph(
+        {
+            "reference_sets": [{"name": "channels", "kind": "warehouse"}],
+            "reference_channels": [{"code": "RET", "name": "Retail"}],
+        }
+    )
+    lines = io.StringIO(
+        "\n".join(
+            [
+                json.dumps({"tool": ["get_reference"]}),
+                json.dumps({"tool": {"name": "get_reference"}}),
+                json.dumps(
+                    {"tool": "get_reference", "input": {"set_name": "channels"}}
+                ),
+            ]
+        )
+    )
+    out = io.StringIO()
+    serve(graph, lines, out)
+    answers = [json.loads(line) for line in out.getvalue().splitlines()]
+    assert len(answers) == 3
+    assert answers[0]["error"] == "unknown tool ['get_reference']"
+    assert answers[1]["error"].startswith("unknown tool")
+    assert answers[2]["result"] == [{"code": "RET", "name": "Retail"}]
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ServiceUnavailable("Couldn't connect to 127.0.0.1:1"),
+        AuthError("The client is unauthorized due to authentication failure."),
+    ],
+)
+def test_connection_errors_exit_cleanly(
+    error: Exception,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    @contextmanager
+    def refuse(settings: Neo4jSettings) -> Iterator[None]:
+        raise error
+        yield
+
+    monkeypatch.setattr(cli, "connect", refuse)
+    monkeypatch.setenv("NEO4J_URI", "bolt://127.0.0.1:1")
+    monkeypatch.setenv("NEO4J_USERNAME", "u")
+    monkeypatch.setenv("NEO4J_PASSWORD", "p")
+    assert main(["snapshot", "--out", "unused.cypher"]) == 2
+    assert capsys.readouterr().err.startswith("pharma-neo: ")
 
 
 def test_render_writes_the_committed_files(tmp_path: Path) -> None:

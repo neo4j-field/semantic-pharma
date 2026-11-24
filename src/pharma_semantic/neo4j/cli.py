@@ -14,6 +14,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TextIO
 
+from neo4j.exceptions import DriverError, Neo4jError
+
 from pharma_semantic.neo4j import cypher
 from pharma_semantic.neo4j.build import BATCH_SIZE, BuildInputs, build_plan, load
 from pharma_semantic.neo4j.catalog import ManifestCatalogReader
@@ -104,7 +106,9 @@ def serve(graph: Graph, lines: TextIO, out: TextIO) -> None:
             continue
         try:
             request = json.loads(line)
-            tool = tools.get(request.get("tool"))
+            name = request.get("tool")
+            # A list or object name would make the dict lookup raise TypeError.
+            tool = tools.get(name) if isinstance(name, str) else None
             result = (
                 tool(request.get("input") or {})
                 if tool is not None
@@ -172,6 +176,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         SourceError,
         ReferenceDataError,
         cypher.CypherFileError,
+        DriverError,
+        Neo4jError,
     ) as exc:
         print(f"pharma-neo: {exc}", file=sys.stderr)
         return 2
