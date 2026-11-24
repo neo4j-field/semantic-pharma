@@ -196,6 +196,7 @@ def compile_all(
     }
     _write(out / "uc_metadata.json", dump_json(uc_dump))
 
+    tag_policies = pages.tag_policy_calls(domain_list)
     genie_calls = [
         ApiCall(
             "genie",
@@ -222,6 +223,7 @@ def compile_all(
         (
             "knowledge",
             [
+                *tag_policies,
                 *pages.domain_calls(domain_list),
                 *pages.page_calls(page_list),
                 *genie_calls,
@@ -250,6 +252,7 @@ def compile_all(
             "metric_views": len(views),
             "functions": len(fns),
             "reference_statements": len(loads),
+            "tag_policies": len(tag_policies),
             "domains": len(domain_list),
             "pages": len(page_list),
             "plan_steps": len(plan["steps"]),

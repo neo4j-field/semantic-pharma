@@ -415,6 +415,7 @@ WITH
     SELECT ARRAY_SORT(COLLECT_SET(k.category)) AS cats
     FROM pharma_semantic.ref.purpose_keywords AS k
     WHERE LOWER(COALESCE(check_policy.purpose, '')) LIKE CONCAT('%', k.keyword, '%')
+      AND (k.context_pattern IS NULL OR LOWER(COALESCE(check_policy.purpose, '')) RLIKE k.context_pattern)
   ),
   req AS (
     SELECT EXPLODE(check_policy.tables) AS requested

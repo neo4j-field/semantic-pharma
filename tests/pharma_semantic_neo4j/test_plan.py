@@ -12,6 +12,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from pharma_semantic.neo4j import cypher
 from pharma_semantic.neo4j.build import BuildInputs, build_plan
 from pharma_semantic.neo4j.catalog import table_aliases
 from pharma_semantic.neo4j.model import LoadPlan, PlanError
@@ -56,6 +57,39 @@ def test_every_knowledge_element_has_a_node(
     assert len(keys(plan, "Column")) == sum(
         len(t.columns) for t in inputs.manifest.tables
     )
+
+
+def test_concepts_and_data_products_carry_their_unique_ids(
+    inputs: BuildInputs, plan: LoadPlan
+) -> None:
+    # schema.cypher makes id unique on both labels, so every node needs its id.
+    for label, items in (
+        ("Concept", inputs.kb.concepts),
+        ("DataProduct", inputs.kb.data_products),
+    ):
+        ids = {k: row["props"]["id"] for k, row in plan.nodes[label].items()}
+        assert ids == {item.name: item.id for item in items}, label
+        assert len(set(ids.values())) == len(ids), label
+
+
+def test_schema_makes_concept_and_data_product_ids_unique() -> None:
+    schema = cypher.load_file(cypher.SCHEMA_FILE)
+    for label, name in (
+        ("Concept", "constraint_concept_id_unique"),
+        ("DataProduct", "constraint_data_product_id_unique"),
+    ):
+        assert schema[name].strip().endswith("REQUIRE n.id IS UNIQUE"), name
+        assert f"FOR (n:{label})" in schema[name], name
+
+
+def test_policy_nodes_carry_only_the_arm_facing_text(
+    inputs: BuildInputs, plan: LoadPlan
+) -> None:
+    for policy in inputs.kb.policies:
+        props = plan.nodes["Policy"][policy.id]["props"]
+        assert props["text"] == policy.text
+        assert "implementation_note" not in props
+        assert all("pharma_semantic" not in str(v) for v in props.values()), policy.id
 
 
 def test_knowledge_relationships_resolve(inputs: BuildInputs, plan: LoadPlan) -> None:

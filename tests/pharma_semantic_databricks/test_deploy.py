@@ -105,6 +105,21 @@ def test_api_steps_are_upserts(plan: dict[str, Any]) -> None:
         assert step["update_path"]
 
 
+def test_dry_run_prints_the_tag_policies_before_the_domains(
+    plan: dict[str, Any],
+) -> None:
+    client = _dry_run(plan, only="knowledge")
+    printed = client.out.getvalue().splitlines()  # type: ignore[attr-defined]
+    tags = [i for i, line in enumerate(printed) if line.startswith("# [tag_policies]")]
+    domains = [i for i, line in enumerate(printed) if line.startswith("# [domains]")]
+    assert len(tags) == len(domains) == 7
+    assert max(tags) < min(domains)
+    assert printed[tags[0]] == (
+        "# [tag_policies] POST /api/2.1/tag-policies (PATCH "
+        f"/api/2.1/tag-policies/{client.steps[0]['body']['tag_key']} when it exists)"
+    )
+
+
 def test_governance_variants_are_exclusive(plan: dict[str, Any]) -> None:
     direct = {s["section"] for s in _dry_run(plan, governance="direct").steps}
     abac = {s["section"] for s in _dry_run(plan, governance="abac").steps}

@@ -24,6 +24,7 @@ from databricks.sdk.service.sql import (
     StatementState,
     StatementStatus,
 )
+from databricks.sdk.service.tags import TagPolicy
 
 from pharma_semantic.databricks import deploy
 from pharma_semantic.databricks.cli import main
@@ -127,6 +128,28 @@ class FakeDomains:
 
 
 @dataclass
+class FakeTagPolicies:
+    existing: dict[str, TagPolicy] = field(default_factory=dict)
+    created: list[TagPolicy] = field(default_factory=list)
+    updated: list[tuple[str, TagPolicy, str]] = field(default_factory=list)
+
+    def get_tag_policy(self, tag_key: str) -> TagPolicy:
+        if tag_key not in self.existing:
+            raise NotFound(f"{tag_key} not found", error_code="NOT_FOUND")
+        return self.existing[tag_key]
+
+    def create_tag_policy(self, tag_policy: TagPolicy) -> TagPolicy:
+        self.created.append(tag_policy)
+        return tag_policy
+
+    def update_tag_policy(
+        self, tag_key: str, tag_policy: TagPolicy, update_mask: str
+    ) -> TagPolicy:
+        self.updated.append((tag_key, tag_policy, update_mask))
+        return tag_policy
+
+
+@dataclass
 class FakeApiClient:
     """Pages: a POST of a name that exists raises AlreadyExists. ``fail`` is
     raised by every call."""
@@ -153,6 +176,7 @@ class FakeWorkspace:
     statement_execution: FakeStatements = field(default_factory=FakeStatements)
     genie: FakeGenie = field(default_factory=FakeGenie)
     domains: FakeDomains = field(default_factory=FakeDomains)
+    tag_policies: FakeTagPolicies = field(default_factory=FakeTagPolicies)
     api_client: FakeApiClient = field(default_factory=FakeApiClient)
     config: Any = field(
         default_factory=lambda: SimpleNamespace(host="https://fake.databricks")
@@ -166,6 +190,8 @@ class FakeWorkspace:
             + len(self.genie.updated)
             + len(self.domains.created)
             + len(self.domains.updated)
+            + len(self.tag_policies.created)
+            + len(self.tag_policies.updated)
             + len(self.api_client.calls)
         )
 
@@ -237,6 +263,17 @@ def _call_domain(client: deploy.LiveClient, body: dict[str, Any]) -> None:
         body,
         "PATCH",
         f"/api/2.0/domains/{body['domain_id']}",
+    )
+
+
+def _call_tag_policy(client: deploy.LiveClient, body: dict[str, Any]) -> None:
+    client.call_api(
+        "tag_policies",
+        "POST",
+        "/api/2.1/tag-policies",
+        body,
+        "PATCH",
+        f"/api/2.1/tag-policies/{body['tag_key']}",
     )
 
 
@@ -452,6 +489,110 @@ def test_compiled_domain_bodies_fit_the_sdk_type(plan: dict[str, Any]) -> None:
     for body in bodies:
         domain_id, domain = deploy.domain_request(body)
         assert domain.tag_key == f"pharma_domain_{domain_id.replace('-', '_')}"
+
+
+# Governed tags (tag policies)
+
+TAG = "pharma_domain_commercial_demand"
+
+
+def _tag_body(description: str = "Membership in the domain.") -> dict[str, Any]:
+    return {"tag_key": TAG, "description": description}
+
+
+def test_tag_policy_is_created_when_missing() -> None:
+    ws = FakeWorkspace()
+    _call_tag_policy(_client(ws), _tag_body())
+    assert ws.tag_policies.created == [
+        TagPolicy(tag_key=TAG, description="Membership in the domain.")
+    ]
+    assert ws.tag_policies.created[0].values is None
+    assert ws.tag_policies.updated == []
+
+
+def test_tag_policy_that_exists_gets_its_description_updated() -> None:
+    existing = TagPolicy(tag_key=TAG, description="Old text.", id="tp-1")
+    ws = FakeWorkspace(tag_policies=FakeTagPolicies(existing={TAG: existing}))
+    _call_tag_policy(_client(ws), _tag_body())
+    assert ws.tag_policies.created == []
+    [(tag_key, policy, mask)] = ws.tag_policies.updated
+    assert tag_key == TAG
+    assert policy.description == "Membership in the domain."
+    assert mask == "description"
+
+
+def test_tag_policy_that_matches_is_left_alone() -> None:
+    existing = TagPolicy(
+        tag_key=TAG, description="Membership in the domain.", id="tp-1"
+    )
+    ws = FakeWorkspace(tag_policies=FakeTagPolicies(existing={TAG: existing}))
+    _call_tag_policy(_client(ws), _tag_body())
+    assert ws.tag_policies.created == ws.tag_policies.updated == []
+
+
+def test_tag_policy_get_error_other_than_not_found_stops() -> None:
+    class Denied(FakeTagPolicies):
+        def get_tag_policy(self, tag_key: str) -> TagPolicy:
+            raise PermissionDenied("no account admin", error_code="PERMISSION_DENIED")
+
+    ws = FakeWorkspace(tag_policies=Denied())
+    with pytest.raises(deploy.DeployError, match=f"get tag policy {TAG}"):
+        _call_tag_policy(_client(ws), _tag_body())
+    assert ws.tag_policies.created == []
+
+
+def test_tag_policy_body_must_fit_the_sdk_type() -> None:
+    with pytest.raises(deploy.DeployError, match="not in the SDK TagPolicy"):
+        deploy.tag_policy_request(_tag_body() | {"domain_id": "x"})
+    with pytest.raises(deploy.DeployError, match="set by the server"):
+        deploy.tag_policy_request(_tag_body() | {"id": "tp-1"})
+    with pytest.raises(deploy.DeployError, match="no tag_key"):
+        deploy.tag_policy_request({"description": "d"})
+
+
+def test_compiled_tag_policies_come_before_their_domains(
+    plan: dict[str, Any],
+) -> None:
+    steps = plan["steps"]
+    tags = [i for i, s in enumerate(steps) if s["section"] == "tag_policies"]
+    domains = [i for i, s in enumerate(steps) if s["section"] == "domains"]
+    assert tags
+    assert max(tags) < min(domains)
+    assert {steps[i]["phase"] for i in tags} == {"knowledge"}
+    domain_keys = [steps[i]["body"]["tag_key"] for i in domains]
+    tag_keys = [deploy.tag_policy_request(steps[i]["body"]).tag_key for i in tags]
+    assert tag_keys == domain_keys
+    assert len(set(tag_keys)) == len(tag_keys)
+    for i in tags:
+        body = steps[i]["body"]
+        assert set(body) == {"tag_key", "description"}
+        assert body["description"]
+
+
+def test_live_plan_creates_each_tag_before_its_domain(plan: dict[str, Any]) -> None:
+    order: list[str] = []
+
+    class Tags(FakeTagPolicies):
+        def create_tag_policy(self, tag_policy: TagPolicy) -> TagPolicy:
+            order.append(f"tag {tag_policy.tag_key}")
+            return super().create_tag_policy(tag_policy)
+
+    class Domains(FakeDomains):
+        def create_domain(
+            self, domain: Domain, *, domain_id: str | None = None
+        ) -> Domain:
+            assert f"tag {domain.tag_key}" in order, domain.tag_key
+            order.append(f"domain {domain.tag_key}")
+            return super().create_domain(domain, domain_id=domain_id)
+
+    ws = FakeWorkspace(tag_policies=Tags(), domains=Domains())
+    knowledge = {
+        "steps": [
+            s for s in plan["steps"] if s["section"] in {"tag_policies", "domains"}
+        ]
+    }
+    assert deploy.run(knowledge, _client(ws)) == 14
+    assert len(ws.tag_policies.created) == len(ws.domains.created) == 7
 
 
 # Pages

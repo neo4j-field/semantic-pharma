@@ -20,6 +20,7 @@ from pharma_semantic.neo4j.model import (
     INDEXES,
     NODE_SPECS,
     REL_SPECS,
+    UNIQUE_PROPS,
     NodeSpec,
     RelSpec,
 )
@@ -128,6 +129,7 @@ _SCHEMA_HEADER = """\
 // Rendered from src/pharma_semantic/neo4j/model.py by `pharma-neo render`.
 // Do not edit by hand. A test checks this file against the model.
 // Every node label has one key property with a uniqueness constraint.
+// Concept and DataProduct ids are unique too.
 """
 
 _LOAD_HEADER = """\
@@ -143,13 +145,15 @@ _LOAD_HEADER = """\
 
 def render_schema() -> str:
     parts = [_SCHEMA_HEADER]
-    for spec in NODE_SPECS:
-        name = f"{_snake(spec.label)}_{_snake(spec.key)}_key"
+    unique = [(s.label, s.key, "key") for s in NODE_SPECS]
+    unique += [(label, prop, "unique") for label, prop in UNIQUE_PROPS]
+    for label, prop, suffix in unique:
+        name = f"{_snake(label)}_{_snake(prop)}_{suffix}"
         parts.append(
             f"// name: constraint_{name}\n"
             f"CYPHER 25\n"
             f"CREATE CONSTRAINT {name} IF NOT EXISTS\n"
-            f"FOR (n:{spec.label}) REQUIRE n.{spec.key} IS UNIQUE\n"
+            f"FOR (n:{label}) REQUIRE n.{prop} IS UNIQUE\n"
         )
     for label, prop in INDEXES:
         name = f"{_snake(label)}_{_snake(prop)}_index"

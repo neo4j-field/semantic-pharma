@@ -13,8 +13,9 @@
     "functions": 4,
     "metric_views": 11,
     "pages": 28,
-    "plan_steps": 362,
-    "reference_statements": 22
+    "plan_steps": 369,
+    "reference_statements": 22,
+    "tag_policies": 7
   },
   "genie": {
     "counts": {
@@ -28,7 +29,7 @@
       "metric_views": 10,
       "sql_snippets": 6,
       "tables": 30,
-      "text_instruction_chars": 8408
+      "text_instruction_chars": 7949
     },
     "dev_examples": [
       "DEV01",
@@ -171,5 +172,5 @@
       "reason": "Fallback only. It replaces the recursive functions if needed."
     }
   ],
-  "snapshot": "sha256:05927a6e11234388611d26ee9a8fccc0864a5a4e93b9f71c97c1fc7c09b293eb"
+  "snapshot": "sha256:dbb07f1cce3c3829638fb0f7f2859bf0059e0fcd9f0f98d993d450abc48e08c3"
 }

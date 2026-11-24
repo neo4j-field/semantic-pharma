@@ -552,6 +552,7 @@ def _policy() -> UcFunction:
     purpose_ok = (
         "(ARRAY_CONTAINS(p.purposes, 'any') OR ARRAYS_OVERLAP(p.purposes, c.cats))"
     )
+    purpose_text = f"LOWER(COALESCE({fn}.purpose, ''))"
     has_cols = "FILTER(p.columns, x -> STARTSWITH(x, CONCAT(rs.source_table, '.')))"
     viol = (
         "'violation', p.id, rs.uc_table, CAST(NULL AS ARRAY<STRING>), p.text, "
@@ -562,7 +563,8 @@ WITH
   cats AS (
     SELECT ARRAY_SORT(COLLECT_SET(k.category)) AS cats
     FROM {REF_SCHEMA}.purpose_keywords AS k
-    WHERE LOWER(COALESCE({fn}.purpose, '')) LIKE CONCAT('%', k.keyword, '%')
+    WHERE {purpose_text} LIKE CONCAT('%', k.keyword, '%')
+      AND (k.context_pattern IS NULL OR {purpose_text} RLIKE k.context_pattern)
   ),
   req AS (
     SELECT EXPLODE({fn}.tables) AS requested

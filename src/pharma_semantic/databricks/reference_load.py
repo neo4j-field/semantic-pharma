@@ -17,7 +17,11 @@ from pharma_semantic.databricks.common import (
     uc_table,
 )
 from pharma_semantic.databricks.context import BuildContext
-from pharma_semantic.shared.knowledge import purpose_keywords
+from pharma_semantic.shared.knowledge import (
+    KnowledgeBase,
+    purpose_context_patterns,
+    purpose_keywords,
+)
 
 MEMORY_SETS = frozenset({"prior_decisions"})
 
@@ -262,17 +266,28 @@ def _table_status(ctx: BuildContext) -> list[Statement]:
     )
 
 
-def _purpose_keywords(ctx: BuildContext) -> list[Statement]:
-    keywords = purpose_keywords(ctx.kb.policies, "databricks")
-    rows: list[list[Any]] = [
-        [cat, word] for cat, words in sorted(keywords.items()) for word in words
+def purpose_keyword_rows(kb: KnowledgeBase) -> list[list[Any]]:
+    """The ``ref.purpose_keywords`` rows: category, keyword and context pattern.
+
+    The pattern is NULL for a category that needs no context.
+    """
+    keywords = purpose_keywords(kb.policies)
+    patterns = purpose_context_patterns(kb.policies)
+    return [
+        [cat, word, patterns.get(cat)]
+        for cat, words in sorted(keywords.items())
+        for word in words
     ]
+
+
+def _purpose_keywords(ctx: BuildContext) -> list[Statement]:
     return _table_statements(
         f"{REF_SCHEMA}.purpose_keywords",
-        "Keywords that map a stated purpose to policy purpose categories. Authored "
-        "for the Databricks layer.",
-        [("category", "STRING"), ("keyword", "STRING")],
-        rows,
+        "Keywords that map a stated purpose to policy purpose categories. A row "
+        "with a context_pattern counts only when the purpose also matches it. Arm "
+        "N matches purposes with the same rules.",
+        [("category", "STRING"), ("keyword", "STRING"), ("context_pattern", "STRING")],
+        purpose_keyword_rows(ctx.kb),
     )
 
 
@@ -297,6 +312,7 @@ __all__ = [
     "key_value",
     "known_table_rows",
     "load_statements",
+    "purpose_keyword_rows",
     "schema_statements",
     "sql_literal",
     "sql_type",

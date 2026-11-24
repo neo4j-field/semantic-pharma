@@ -2,6 +2,7 @@
 // Rendered from src/pharma_semantic/neo4j/model.py by `pharma-neo render`.
 // Do not edit by hand. A test checks this file against the model.
 // Every node label has one key property with a uniqueness constraint.
+// Concept and DataProduct ids are unique too.
 
 // name: constraint_layer_name_key
 CYPHER 25
@@ -197,6 +198,16 @@ FOR (n:Territory) REQUIRE n.id IS UNIQUE
 CYPHER 25
 CREATE CONSTRAINT district_id_key IF NOT EXISTS
 FOR (n:District) REQUIRE n.id IS UNIQUE
+
+// name: constraint_concept_id_unique
+CYPHER 25
+CREATE CONSTRAINT concept_id_unique IF NOT EXISTS
+FOR (n:Concept) REQUIRE n.id IS UNIQUE
+
+// name: constraint_data_product_id_unique
+CYPHER 25
+CREATE CONSTRAINT data_product_id_unique IF NOT EXISTS
+FOR (n:DataProduct) REQUIRE n.id IS UNIQUE
 
 // name: index_material_type_index
 CYPHER 25

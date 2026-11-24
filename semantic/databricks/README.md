@@ -47,7 +47,7 @@ Deploy runs `deploy_plan.json` in three phases:
 
 1. **build:** The build phase creates the schemas, loads the reference tables and creates the functions and metric views.
 2. **metadata:** The metadata phase writes comments, constraints, certification tags, governance and domain tags.
-3. **knowledge:** The knowledge phase creates or updates the Domains, the Pages and the Genie space.
+3. **knowledge:** The knowledge phase creates or updates the governed tags of the Domains, then the Domains, the Pages and the Genie space.
 
 With `--dry-run`, deploy prints each step and makes no calls. Without it, deploy runs live against the workspace of the `--profile` config profile.
 
@@ -75,9 +75,14 @@ Deploy is safe to run again and again. A second run leaves the layer in the same
 - **SQL objects:** The SQL uses `CREATE SCHEMA IF NOT EXISTS`, `CREATE OR REPLACE`, `COMMENT ON` and `SET TAG`. Each of these overwrites the earlier value.
 - **Constraints:** Each foreign key is dropped with `DROP CONSTRAINT IF EXISTS` before any key is added. Each primary key is then dropped the same way, and then the keys are added again.
 - **Masks and row filters:** Each column mask and row filter is dropped before it is set. `DROP MASK` and `DROP ROW FILTER` do nothing when there is none.
+- **Governed tags:** Each domain is built on an account-level governed tag, which the API calls a tag policy. Deploy gets each tag by its key through the SDK Tag Policies API before the Domains run. It creates a missing tag with no allowed values, because `80_domain_tags.sql` sets key-only tags. It updates an existing tag when its description differs. A tag that already matches is left alone.
 - **Domains:** Deploy gets each domain by its id through the SDK Domains API. It creates a missing domain. It updates an existing domain with an update mask that lists only the fields that differ. A domain that already matches is left alone.
 - **Genie space:** With `--var GENIE_SPACE_ID=<id>`, deploy updates that space. Without it, deploy lists the spaces and updates the one with the same title and parent path. It creates a space only when none matches. Two matching spaces stop the deploy until you pass `GENIE_SPACE_ID`. An update does not move the space to a new parent path.
 - **Pages:** Pages have no SDK API, so deploy sends the plan's REST call. It posts the create call first. When the server answers that the page already exists, deploy sends the same body to the `update_path` in the plan. Any other error stops the deploy.
+
+### Tear down Domains
+
+Deploy never deletes. To remove the Domains, delete each domain first with `w.domains.delete_domain("domains/<domain_id>")`. Then delete its governed tag with `w.tag_policies.delete_tag_policy("<tag_key>")`. The `domains` and `tag_policies` steps of `deploy_plan.json` list the ids and tag keys.
 
 ### Re-run metadata after every data load
 
@@ -119,5 +124,5 @@ The layer relies on these features. Confirm each one at G3.
 - **Recursive CTE:** Recursive CTEs need DBR 17.0. Their support inside a SQL function is unverified. `61_functions_bounded.sql` is the fallback.
 - **Metric view agent metadata:** Display names, synonyms and formats need DBR 17.3.
 - **ABAC:** ABAC policies are in Beta.
-- **Pages and Domains:** Both are previews. The domain body follows the `Domain` type in databricks-sdk 0.170.0. The Pages REST shape is an assumption.
+- **Pages and Domains:** Both are previews. The domain body follows the `Domain` type and the governed tag body follows the `TagPolicy` type in databricks-sdk 0.170.0. The Pages REST shape is an assumption.
 - **Genie space fields:** Column configs, join specs, snippets and benchmarks follow the version 2 export. Their shapes are assumptions.

@@ -29,6 +29,8 @@ from pharma_semantic.neo4j.supply import strip_ndc, to_date
 from pharma_semantic.shared.knowledge import (
     REPO_KNOWLEDGE_DIR,
     load_policies,
+    match_purpose,
+    purpose_context_patterns,
     purpose_keywords,
 )
 from pharma_semantic.shared.tool_contract import (
@@ -59,11 +61,6 @@ WAREHOUSE_SET_QUERIES = {
     "territories": "reference_territories",
     "ndc_crosswalk": "reference_ndc_crosswalk",
 }
-
-REP_WORDS = ("rep", "reps", "representative", "territory", "territories", "sales force")
-NEEDS_REP_CONTEXT = frozenset({"rep_ranking", "rep_performance"})
-"""Ranking and performance purposes restrict only when they are about reps or
-territories, so "rank payers by volume" is not a rep ranking."""
 
 # fmt: off
 STOPWORDS = frozenset({
@@ -174,25 +171,22 @@ def normalize_table_name(name: str) -> str:
 
 
 @cache
-def _purpose_keywords() -> dict[str, tuple[str, ...]]:
-    """Arm N's purpose keywords from the repository's policies.yaml."""
-    return purpose_keywords(load_policies(REPO_KNOWLEDGE_DIR), "neo4j")
+def _purpose_rules() -> tuple[dict[str, tuple[str, ...]], dict[str, str]]:
+    """The purpose keywords and context patterns in the repository's policies.yaml.
+
+    Arm D's check_policy reads the same rules from ``ref.purpose_keywords``.
+    """
+    policies = load_policies(REPO_KNOWLEDGE_DIR)
+    return purpose_keywords(policies), purpose_context_patterns(policies)
 
 
 def purpose_categories(purpose: str) -> list[str]:
-    text = purpose.lower()
-    words = set(_words(purpose))
-    about_reps = any(w in words for w in REP_WORDS if " " not in w) or any(
-        w in text for w in REP_WORDS if " " in w
-    )
-    found = []
-    for category, keywords in _purpose_keywords().items():
-        if not any(k in text for k in keywords):
-            continue
-        if category in NEEDS_REP_CONTEXT and not about_reps:
-            continue
-        found.append(category)
-    return found
+    """The purpose categories a free-text purpose signals.
+
+    Ranking and performance purposes count only when the purpose names reps or
+    territories, so "rank payers by volume" is not a rep ranking.
+    """
+    return match_purpose(purpose, *_purpose_rules())
 
 
 class NeoTools:

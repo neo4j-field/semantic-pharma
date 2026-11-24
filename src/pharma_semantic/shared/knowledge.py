@@ -23,7 +23,12 @@ POLICY_EFFECTS = frozenset({"deny", "allow_only", "mask"})
 TABLE_STATUSES = frozenset({"deprecated", "sandbox"})
 METRIC_STATUSES = frozenset({"ratified", "unratified"})
 PLATFORM_NAMES = frozenset({"databricks", "fabric"})
-PURPOSE_KEYWORD_LAYERS = ("databricks", "neo4j")
+PURPOSE_WORD = re.compile(r"^[a-z0-9]+( [a-z0-9]+)*$")
+"""A purpose keyword or context word: lowercase words split by single spaces.
+
+The limit keeps SQL ``LIKE`` and ``RLIKE`` matching the same as Python
+substring and regex matching, so both arms read a purpose the same way.
+"""
 ENTITY_ID = re.compile(r"^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$")
 """An RFC-1034 label: the form of every data product and concept id."""
 
@@ -151,12 +156,28 @@ class BusinessRule:
 class PurposeKeywords:
     """Substrings that signal one purpose category in a free-text purpose.
 
-    Each layer's check_policy matches against its own list.
+    Both arms' check_policy match against the same list.
     """
 
     category: str
-    databricks: tuple[str, ...]
-    neo4j: tuple[str, ...]
+    keywords: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class PurposeContext:
+    """Purpose categories that count only when the purpose names one of
+    ``words`` as a whole word or phrase, such as a ranking that is about reps."""
+
+    categories: tuple[str, ...]
+    words: tuple[str, ...]
+
+    @property
+    def pattern(self) -> str:
+        """A regex that finds any of ``words`` between non-alphanumerics.
+
+        It reads the same in Python ``re`` and in Databricks ``RLIKE``.
+        """
+        return "(^|[^a-z0-9])(" + "|".join(self.words) + ")([^a-z0-9]|$)"
 
 
 @dataclass(frozen=True)
@@ -186,7 +207,11 @@ class Policy:
     table_status: tuple[str, ...] = ()
     permits_roles: tuple[str, ...] = ()
     purpose_keywords: tuple[PurposeKeywords, ...] = ()
+    purpose_context: PurposeContext | None = None
     auditor_flags: AuditorFlags | None = None
+    implementation_note: str = ""
+    """How the deployment enforces the policy. For people only: neither arm
+    compiles or returns it."""
 
 
 @dataclass(frozen=True)
@@ -459,17 +484,37 @@ def _purpose_keywords(
     if not isinstance(raw, dict):
         raise KnowledgeError(f"{where}: expected a mapping")
     out = []
-    for category, layers in raw.items():
+    for category, keywords in raw.items():
         cw = f"{where}.{category}"
         if category not in purposes:
             raise KnowledgeError(f"{cw}: not one of the policy's purposes")
-        b = _check_keys(layers, cw, PURPOSE_KEYWORD_LAYERS)
-        out.append(
-            PurposeKeywords(
-                str(category), _strs(b["databricks"], cw), _strs(b["neo4j"], cw)
-            )
-        )
+        out.append(PurposeKeywords(str(category), _purpose_words(keywords, cw)))
     return tuple(out)
+
+
+def _purpose_words(raw: Any, where: str) -> tuple[str, ...]:
+    words = _strs(raw, where)
+    if not words:
+        raise KnowledgeError(f"{where}: expected at least one word")
+    if bad := [w for w in words if not PURPOSE_WORD.match(w)]:
+        raise KnowledgeError(
+            f"{where}: {bad} must be lowercase words split by single spaces"
+        )
+    if len(set(words)) != len(words):
+        raise KnowledgeError(f"{where}: repeated words")
+    return words
+
+
+def _purpose_context(
+    raw: Any, where: str, keywords: tuple[PurposeKeywords, ...]
+) -> PurposeContext | None:
+    if raw is None:
+        return None
+    b = _check_keys(raw, where, ["categories", "words"])
+    categories = _strs(b["categories"], f"{where}.categories")
+    if unknown := sorted(set(categories) - {k.category for k in keywords}):
+        raise KnowledgeError(f"{where}.categories: {unknown} have no purpose_keywords")
+    return PurposeContext(categories, _purpose_words(b["words"], f"{where}.words"))
 
 
 def _auditor_flags(raw: Any, where: str) -> AuditorFlags | None:
@@ -499,7 +544,13 @@ def _policy(raw: Any, where: str) -> Policy:
             "owner",
             "alternative",
         ],
-        ["permits_roles", "purpose_keywords", "auditor_flags"],
+        [
+            "permits_roles",
+            "purpose_keywords",
+            "purpose_context",
+            "auditor_flags",
+            "implementation_note",
+        ],
     )
     r = _check_keys(
         b["restricts"],
@@ -508,6 +559,12 @@ def _policy(raw: Any, where: str) -> Policy:
         ["tables", "columns", "table_status", "purposes"],
     )
     purposes = _strs(r.get("purposes"), where)
+    keywords = _purpose_keywords(
+        b.get("purpose_keywords"), f"{where}.purpose_keywords", purposes
+    )
+    note = b.get("implementation_note", "")
+    if not isinstance(note, str):
+        raise KnowledgeError(f"{where}.implementation_note: expected a string")
     return Policy(
         id=b["id"],
         name=b["name"],
@@ -522,22 +579,20 @@ def _policy(raw: Any, where: str) -> Policy:
         columns=_strs(r.get("columns"), where),
         table_status=_strs(r.get("table_status"), where),
         permits_roles=_strs(b.get("permits_roles"), where),
-        purpose_keywords=_purpose_keywords(
-            b.get("purpose_keywords"), f"{where}.purpose_keywords", purposes
+        purpose_keywords=keywords,
+        purpose_context=_purpose_context(
+            b.get("purpose_context"), f"{where}.purpose_context", keywords
         ),
         auditor_flags=_auditor_flags(b.get("auditor_flags"), f"{where}.auditor_flags"),
+        implementation_note=note,
     )
 
 
-def purpose_keywords(
-    policies: Iterable[Policy], layer: str
-) -> dict[str, tuple[str, ...]]:
-    """Each purpose category to the keywords that signal it in one layer.
+def purpose_keywords(policies: Iterable[Policy]) -> dict[str, tuple[str, ...]]:
+    """Each purpose category to the keywords that signal it.
 
     Categories keep their order in policies.yaml.
     """
-    if layer not in PURPOSE_KEYWORD_LAYERS:
-        raise ValueError(f"unknown purpose keyword layer {layer!r}")
     out: dict[str, tuple[str, ...]] = {}
     for policy in policies:
         for entry in policy.purpose_keywords:
@@ -546,10 +601,49 @@ def purpose_keywords(
                     f"policies.yaml: purpose {entry.category!r} has keywords on "
                     "more than one policy"
                 )
-            out[entry.category] = (
-                entry.databricks if layer == "databricks" else entry.neo4j
-            )
+            out[entry.category] = entry.keywords
     return out
+
+
+def purpose_context_patterns(policies: Iterable[Policy]) -> dict[str, str]:
+    """Each purpose category that needs context to the regex that finds it.
+
+    A category counts only when its keywords and this pattern both match.
+    """
+    out: dict[str, str] = {}
+    for policy in policies:
+        if policy.purpose_context is None:
+            continue
+        for category in policy.purpose_context.categories:
+            if category in out:
+                raise KnowledgeError(
+                    f"policies.yaml: purpose {category!r} has context on more "
+                    "than one policy"
+                )
+            out[category] = policy.purpose_context.pattern
+    return out
+
+
+def match_purpose(
+    purpose: str,
+    keywords: dict[str, tuple[str, ...]],
+    patterns: dict[str, str],
+) -> list[str]:
+    """The categories a free-text purpose signals, in ``keywords`` order.
+
+    A category matches when the lowercased purpose holds one of its keywords
+    and, if it has a context pattern, the pattern also matches.
+    """
+    text = purpose.lower()
+    found = []
+    for category, words in keywords.items():
+        if not any(w in text for w in words):
+            continue
+        pattern = patterns.get(category)
+        if pattern is not None and re.search(pattern, text) is None:
+            continue
+        found.append(category)
+    return found
 
 
 def _concept(raw: Any, where: str) -> Concept:
