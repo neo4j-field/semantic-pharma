@@ -1,0 +1,41 @@
+[
+  {
+    "answer": "S-104's next open PO PO005788 for RM-221 is promised 2026-10-07. A miss exposes LACRIVIA 0.1% 5 mL, LACRIVIA 0.1% 10 mL, CYCLOSPORINE OS 0.05% 5 mL. The largest exposed customers are Riverbend Health System, Brightwater Health System, Sunridge Health System, Oak Hollow Health System, Stonegate Health System.",
+    "artifacts_used": [
+      "SUPPLY_DEMO.dbo.PURCH_ORD",
+      "SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL",
+      "SUPPLY_DEMO.dbo.BOM",
+      "SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF",
+      "pharma_demo.raw_3p.rxt_wkly",
+      "pharma_demo.core.prescriber",
+      "pharma_demo.core.account",
+      "Supplier",
+      "PurchaseOrder",
+      "PackagedProduct",
+      "Account",
+      "Supplier to finished goods (multi-level BOM)",
+      "Material to PackagedProduct (cross-platform)",
+      "PackagedProduct to customers and payers",
+      "run_sql",
+      "trace_supply_exposure"
+    ],
+    "id": "DEC-0001",
+    "question": "Which customers are exposed if supplier S-104 misses its next ship date?",
+    "role": "SUPPLY_PLANNER",
+    "sql": [
+      {
+        "platform": "fabric",
+        "sql": "SELECT PO_ID, MATERIAL_ID, PROMISED_SHIP_DT, QTY FROM SUPPLY_DEMO.dbo.PURCH_ORD WHERE SUPPLIER_ID = 'S-104' AND STATUS = 'OPEN' ORDER BY PROMISED_SHIP_DT, PO_ID"
+      },
+      {
+        "platform": "fabric",
+        "sql": "SELECT MATERIAL_ID, REPLACE(NDC, '-', '') AS NDC11 FROM SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF WHERE MATERIAL_ID IN ('FG-1001', 'FG-1002', 'FG-1003') ORDER BY MATERIAL_ID"
+      },
+      {
+        "platform": "databricks",
+        "sql": "WITH top AS (SELECT a.account_id, COALESCE(gp.account_id, par.account_id, a.account_id) AS top_id FROM pharma_demo.core.account a LEFT JOIN pharma_demo.core.account par ON par.account_id = a.parent_account_id LEFT JOIN pharma_demo.core.account gp ON gp.account_id = par.parent_account_id) SELECT t.top_id, ta.account_nm, SUM(r.trx_qty) AS trx FROM pharma_demo.raw_3p.rxt_wkly r JOIN pharma_demo.core.prescriber p ON p.prscrbr_me = r.prscrbr_me JOIN top t ON t.account_id = p.account_id JOIN pharma_demo.core.account ta ON ta.account_id = t.top_id WHERE r.prod_ndc11 IN ('99101010105', '99101010110', '99101020205') AND r.wk_end_dt >= DATE '2026-07-03' GROUP BY t.top_id, ta.account_nm ORDER BY trx DESC, t.top_id LIMIT 5"
+      }
+    ],
+    "when": "2026-09-28T16:42:00Z"
+  }
+]

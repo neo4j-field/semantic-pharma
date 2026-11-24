@@ -1,0 +1,32 @@
+[
+  {
+    "account": "Oak Hollow Health System",
+    "account_id": "AC00038",
+    "expires": "2027-06-30",
+    "tier": "A"
+  },
+  {
+    "account": "Northfield Health System",
+    "account_id": "AC00117",
+    "expires": "2027-03-31",
+    "tier": "A"
+  },
+  {
+    "account": "Clearview Health System",
+    "account_id": "AC00001",
+    "expires": "2026-12-31",
+    "tier": "B"
+  },
+  {
+    "account": "Riverbend Health System",
+    "account_id": "AC00059",
+    "expires": "2027-09-30",
+    "tier": "A"
+  },
+  {
+    "account": "Sunridge Health System",
+    "account_id": "AC00138",
+    "expires": "2027-01-31",
+    "tier": "B"
+  }
+]

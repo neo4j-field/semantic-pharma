@@ -1,0 +1,36 @@
+{
+  "as_of": "2026-09-30",
+  "manifest_hash": "f9650b5adcc4da9a63370820957fe2004717757728872e69ad968fe9317698f1",
+  "sets": [
+    {
+      "content_hash": "c02e58c16dff06140a5173f38962f8b519a8fca254b3364256cde0bb201f8e18",
+      "name": "supply_contracts",
+      "rows": 5
+    },
+    {
+      "content_hash": "dd5049bc2319de2daa49cf40a65deb095260ec3955fd9202dbddd9b7eae92334",
+      "name": "dc_service_regions",
+      "rows": 3
+    },
+    {
+      "content_hash": "4153848c2894a12927d430cb91add7cf07e375d6f9b6c145fdd33f8e668fa589",
+      "name": "list_prices",
+      "rows": 5
+    },
+    {
+      "content_hash": "9144b4240845f515f0571c5e02b6372c29157ad19553aaf3be9b25964f3a90b5",
+      "name": "lead_times",
+      "rows": 17
+    },
+    {
+      "content_hash": "43253476d9f85b1e72447737db0e68cafdaaa89ace1528fd34a02752af35b3e3",
+      "name": "approved_substitutes",
+      "rows": 2
+    },
+    {
+      "content_hash": "4cddfd67f81c39e8d1f31dbd9aad7979078fb15165c2e473077473837cea8260",
+      "name": "prior_decisions",
+      "rows": 1
+    }
+  ]
+}

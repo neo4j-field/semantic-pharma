@@ -1,0 +1,116 @@
+[
+  {
+    "material_typ": "RAW",
+    "scope": "default",
+    "transit_days": 7
+  },
+  {
+    "make_days": 4,
+    "material_typ": "COMPONENT",
+    "qc_days": 3,
+    "scope": "default",
+    "transit_days": 3
+  },
+  {
+    "make_days": 3,
+    "material_typ": "INTERMEDIATE",
+    "qc_days": 2,
+    "scope": "default"
+  },
+  {
+    "make_days": 3,
+    "material_typ": "SEMI",
+    "qc_days": 4,
+    "scope": "default"
+  },
+  {
+    "make_days": 2,
+    "material_typ": "FILL",
+    "qc_days": 1,
+    "scope": "default"
+  },
+  {
+    "make_days": 1,
+    "material_typ": "KIT",
+    "scope": "default"
+  },
+  {
+    "make_days": 1,
+    "material_typ": "FG",
+    "qc_days": 7,
+    "scope": "default",
+    "transit_days": 4
+  },
+  {
+    "material_id": "RM-221",
+    "note": "ocean + road from S-104 (IN) to the S-201 premix site",
+    "scope": "material",
+    "transit_days": 6
+  },
+  {
+    "make_days": 5,
+    "material_id": "CMP-310",
+    "note": "made by S-201, shipped to PL-01",
+    "qc_days": 3,
+    "scope": "material",
+    "transit_days": 2
+  },
+  {
+    "make_days": 2,
+    "material_id": "SEMI-031",
+    "qc_days": 2,
+    "scope": "material"
+  },
+  {
+    "make_days": 3,
+    "material_id": "SEMI-044",
+    "qc_days": 5,
+    "scope": "material"
+  },
+  {
+    "make_days": 3,
+    "material_id": "SEMI-045",
+    "qc_days": 5,
+    "scope": "material"
+  },
+  {
+    "make_days": 1,
+    "material_id": "FG-1001",
+    "note": "QC release incl. 14-day sterility test; 4 days to DC",
+    "qc_days": 14,
+    "scope": "material",
+    "transit_days": 4
+  },
+  {
+    "make_days": 1,
+    "material_id": "FG-1002",
+    "note": "QC release incl. 14-day sterility test; 4 days to DC",
+    "qc_days": 14,
+    "scope": "material",
+    "transit_days": 4
+  },
+  {
+    "make_days": 1,
+    "material_id": "FG-1003",
+    "note": "QC release incl. 14-day sterility test; 4 days to DC",
+    "qc_days": 14,
+    "scope": "material",
+    "transit_days": 4
+  },
+  {
+    "make_days": 1,
+    "material_id": "FG-2001",
+    "note": "QC release incl. 14-day sterility test; 4 days to DC",
+    "qc_days": 14,
+    "scope": "material",
+    "transit_days": 4
+  },
+  {
+    "make_days": 1,
+    "material_id": "FG-2002",
+    "note": "QC release incl. 14-day sterility test; 4 days to DC",
+    "qc_days": 14,
+    "scope": "material",
+    "transit_days": 4
+  }
+]

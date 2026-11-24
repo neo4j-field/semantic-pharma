@@ -1,0 +1,27 @@
+[
+  {
+    "list_price_usd": 420,
+    "ndc11": "99101010105",
+    "product": "LACRIVIA 0.1% 5 mL"
+  },
+  {
+    "list_price_usd": 780,
+    "ndc11": "99101010110",
+    "product": "LACRIVIA 0.1% 10 mL"
+  },
+  {
+    "list_price_usd": 160,
+    "ndc11": "99101020205",
+    "product": "CYCLOSPORINE OS 0.05% 5 mL"
+  },
+  {
+    "list_price_usd": 290,
+    "ndc11": "99101030325",
+    "product": "OCULON 0.005% 2.5 mL"
+  },
+  {
+    "list_price_usd": 520,
+    "ndc11": "99101030350",
+    "product": "OCULON 0.005% 5 mL"
+  }
+]

@@ -1,0 +1,32 @@
+[
+  {
+    "dc_id": "DC-EAST",
+    "states": [
+      "NY",
+      "NJ",
+      "PA",
+      "MA",
+      "FL",
+      "GA",
+      "NC",
+      "OH"
+    ]
+  },
+  {
+    "dc_id": "DC-CENTRAL",
+    "states": [
+      "IL",
+      "TX",
+      "MN",
+      "CO"
+    ]
+  },
+  {
+    "dc_id": "DC-WEST",
+    "states": [
+      "AZ",
+      "CA",
+      "WA"
+    ]
+  }
+]
