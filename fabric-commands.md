@@ -108,7 +108,7 @@ Each smoke test writes a log to `infra/smoke/logs/<test>_<UTC time>.log`. Lines 
 
 The app names and the key names come from `eval/config/principals.yaml`. Secrets expire after `FABRIC_PRINCIPAL_SECRET_DAYS`, which defaults to 30.
 
-`principals create` does not run in the neo4j tenant yet. The tenant blocks app registration and security group creation for regular users. An Entra admin must create the four apps and the group with you as owner, or give you the Application Developer role. After that, `principals create` reuses those objects.
+If `principals create` fails with "Insufficient privileges", an Entra admin must create the four apps and the group with you as owner, or give you the Application Developer role. After that, `principals create` reuses those objects.
 
 ## Common references
 

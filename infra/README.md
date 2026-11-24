@@ -86,7 +86,7 @@ OneLake federation fails without these. No script changes tenant settings.
 
 The workspace setting can only be set after `pharma-infra fabric workspace create`. `federation.sh` gives the Access Connector identity the Contributor role on the workspace.
 
-`pharma-infra fabric principals create` creates the group `pharma-fabric-sps`. In the neo4j tenant, regular users cannot register apps or create security groups. An Entra admin must create the four role apps and the group with you as owner, or give you the Application Developer role. `principals create` then reuses those objects.
+`pharma-infra fabric principals create` creates the group `pharma-fabric-sps`. If it fails with "Insufficient privileges", an Entra admin must create the four role apps and the group with you as owner, or give you the Application Developer role. `principals create` then reuses those objects.
 
 ### OpenSSL on macOS
 
