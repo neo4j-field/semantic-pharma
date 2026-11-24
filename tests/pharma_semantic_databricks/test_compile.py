@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -192,6 +193,26 @@ def test_space_lists_are_sorted_by_id(space: dict[str, Any]) -> None:
         assert ids == sorted(ids), key
     tables = [t["identifier"] for t in space["data_sources"]["tables"]]
     assert tables == sorted(tables)
+
+
+def test_the_permitted_rows_line_follows_the_allow_only_permits(
+    ctx: BuildContext,
+) -> None:
+    allow_only = [p for p in ctx.kb.policies if p.effect == "allow_only"]
+    assert allow_only
+    permits = ("SUPPLY_PLANNER", "MARKET_ACCESS")
+    policies = tuple(
+        replace(p, permits_roles=permits) if p in allow_only else p
+        for p in ctx.kb.policies
+    )
+    lines = genie._permitted_rows(replace(ctx, kb=replace(ctx.kb, policies=policies)))
+    tables = [uc_table(t) for p in allow_only for t in p.tables]
+    assert lines == [
+        f"- Rows of {t} are visible only to SUPPLY_PLANNER and MARKET_ACCESS. An "
+        "empty result for another role means the policy hid the rows. Say so "
+        "instead of reporting zero."
+        for t in tables
+    ]
 
 
 def test_unknown_dev_example_is_an_error(ctx: BuildContext) -> None:

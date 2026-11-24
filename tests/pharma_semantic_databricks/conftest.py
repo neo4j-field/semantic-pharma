@@ -289,7 +289,10 @@ class PlanGraph:
                     {
                         "column": columns[key]["name"],
                         "metrics": sorted(set(used_by)),
-                        "policies": sorted(set(policies)),
+                        "policies": [
+                            {"id": p, "effect": self.nodes("Policy")[p]["effect"]}
+                            for p in sorted(set(policies))
+                        ],
                     }
                 )
         return rows

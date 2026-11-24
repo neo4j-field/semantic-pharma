@@ -7,7 +7,7 @@ This folder holds the Cypher files of the arm N layer. `pharma-neo render` write
 `get_context` reads these facts with the named statements in `tools.cypher`. `contracts/tools.md` gives the full result shape.
 
 - **Concept words:** `context_concepts` returns each concept's `synonyms` and `idPrefixes` properties as `synonyms` and `id_prefixes`.
-- **Column facts:** `context_tables` gives each `$ratified` table a `columns` list. It walks `(Table)-[:HAS_COLUMN]->(Column)` and keeps each column that a `$ratified` Metric reaches through `COMPUTED_FROM`, or that a Policy reaches through `RESTRICTS`. A table with any other status lists no columns.
+- **Column facts:** `context_tables` gives each `$ratified` table a `columns` list. It walks `(Table)-[:HAS_COLUMN]->(Column)` and keeps each column that a `$ratified` Metric reaches through `COMPUTED_FROM`, or that a Policy reaches through `RESTRICTS`. Each column names its policies as `{id, effect}`, from the Policy `id` and `effect` properties. A table with any other status lists no columns.
 - **Policy columns and roles:** `policy_rules` returns each policy's `RESTRICTS` columns and its `PERMITS` roles. `get_context` keeps the columns that sit on a context table.
 - **Policies on no table:** A policy with no `RESTRICTS` relationship and no `tableStatus` holds for every question. `get_context` always lists it, with no tables.
 

@@ -305,8 +305,9 @@ def test_policy_and_context(neo4j_graph: Neo4jGraph, loaded: dict[str, Any]) -> 
     assert policies["POL-DUA-01"]["permits"] == []
     patient_tables = {t["table"]: t for t in patient.result["tables"]}
     assert patient_tables["pharma_demo.raw_3p.pathpt_lvl"]["columns"] == [
-        {"column": "pat_key", "metrics": [], "policies": ["POL-PHI-02"]}
-    ]
+        {"column": "pat_key", "metrics": [],
+         "policies": [{"id": "POL-PHI-02", "effect": "mask"}]}
+    ]  # fmt: skip
     adj = {c["column"]: c for c in patient_tables["pharma_demo.raw_3p.clmlns_adj"]
            ["columns"]}  # fmt: skip
     assert "paid_rate" in adj["adj_stat"]["metrics"]

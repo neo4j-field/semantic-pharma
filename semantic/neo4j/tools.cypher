@@ -133,7 +133,7 @@ RETURN t.fqName AS table,
               COLLECT {
                 MATCH (p:Policy)-[:RESTRICTS]->(col)
                 WITH DISTINCT p ORDER BY p.id
-                RETURN p.id
+                RETURN {id: p.id, effect: p.effect}
               } AS policies
          WHERE metrics <> [] OR policies <> []
          WITH col, metrics, policies ORDER BY col.ordinal

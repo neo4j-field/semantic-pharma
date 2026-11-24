@@ -372,7 +372,11 @@ def test_rank_concepts_uses_synonyms_and_id_prefixes() -> None:
     assert rank_concepts("hello there", DOMAIN_TERMS) == []
 
 
-PAT_ID_COLUMN = {"column": "pat_id", "metrics": [], "policies": ["POL-PHI-02"]}
+PAT_ID_COLUMN = {
+    "column": "pat_id",
+    "metrics": [],
+    "policies": [{"id": "POL-PHI-02", "effect": "mask"}],
+}
 
 
 def test_get_context_policies_name_the_roles_they_permit() -> None:

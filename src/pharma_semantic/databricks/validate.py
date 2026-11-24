@@ -20,6 +20,9 @@ deploy plan in a scratch schema and reports every statement the server rejects.
   statement and returns each failure with its step index, section and object.
 - **Cleanup:** The scratch schema is dropped with ``CASCADE`` in a ``finally``,
   so it goes on success, on failure and on Ctrl-C.
+- **Ctrl-C:** A Ctrl-C first cancels the statement the warehouse is running,
+  through the Statement Execution API. Then the schema is dropped and the
+  interrupt goes on to the caller.
 
 The caller needs ``USE CATALOG`` and ``CREATE SCHEMA`` on the layer catalog, the
 same reads as deploy, and a warehouse that runs metric views.
@@ -31,7 +34,7 @@ import re
 import secrets
 import sys
 from dataclasses import dataclass, field
-from typing import Any, TextIO
+from typing import Any, Protocol, TextIO, runtime_checkable
 
 from pharma_semantic.databricks import deploy
 from pharma_semantic.databricks.common import LAYER_CATALOG, sql_str
@@ -186,6 +189,24 @@ def drop_schema_sql(schema: str) -> str:
     return f"DROP SCHEMA IF EXISTS {schema} CASCADE"
 
 
+@runtime_checkable
+class Cancels(Protocol):
+    """A client that can cancel the statement it is running, as LiveClient can."""
+
+    def cancel_running(self) -> None: ...
+
+
+def _cancel(client: deploy.DeployClient, log: TextIO) -> None:
+    """Cancel the running statement after a Ctrl-C, so the drop does not wait."""
+    if not isinstance(client, Cancels):
+        return
+    try:
+        client.cancel_running()
+    except deploy.DeployError as exc:
+        # The drop still runs. A statement left running ends on its own.
+        print(f"validate: could not cancel the statement: {exc}", file=log, flush=True)
+
+
 def _drop(client: deploy.DeployClient, schema: str, log: TextIO) -> str | None:
     """Drop the scratch schema. Returns the error, or None when it is gone."""
     try:
@@ -207,9 +228,9 @@ def run(
     """Create every target in ``schema``, then drop the schema.
 
     A statement the server rejects becomes a ``Failure`` and the run goes on.
-    The schema is dropped in a ``finally``, so a Ctrl-C drops it too. A schema
-    the server refuses to create may belong to someone else, so it is not
-    dropped.
+    The schema is dropped in a ``finally``, so a Ctrl-C drops it too. A Ctrl-C
+    cancels the running statement before the drop. A schema the server refuses
+    to create may belong to someone else, so it is not dropped.
     """
     log = log if log is not None else sys.stderr
     result = Result(schema, found)
@@ -220,6 +241,7 @@ def run(
         raise ValidateError(f"cannot create {schema}: {exc}") from exc
     except KeyboardInterrupt:
         # The server may have created the schema before the interrupt.
+        _cancel(client, log)
         _drop(client, schema, log)
         raise
     try:
@@ -230,6 +252,9 @@ def run(
             except deploy.DeployError as exc:
                 result.failures.append(Failure(target, str(exc)))
                 print(f"  FAILED: {exc}", file=log, flush=True)
+    except KeyboardInterrupt:
+        _cancel(client, log)
+        raise
     finally:
         print(f"drop {schema}", file=log, flush=True)
         result.cleanup_error = _drop(client, schema, log)

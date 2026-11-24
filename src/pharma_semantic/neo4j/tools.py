@@ -34,6 +34,8 @@ from pharma_semantic.shared.knowledge import (
     metric_guidance,
     purpose_context_patterns,
     purpose_keywords,
+    restricts_table,
+    unknown_role_error,
 )
 from pharma_semantic.shared.tool_contract import (
     ARM_N_TOOLS,
@@ -512,9 +514,7 @@ class NeoTools:
         for role in roles:
             if role.upper() == wanted:
                 return str(role)
-        raise ToolInputError(
-            f"unknown role {requested}; known roles: {', '.join(roles)}"
-        )
+        raise ToolInputError(unknown_role_error(requested, roles))
 
 
 # ---------------------------------------------------------------- pure helpers
@@ -575,11 +575,17 @@ def context_policies(
     status = {t["table"]: t.get("status") for t in tables}
     out = []
     for p in policies:
-        restricted = (set(p["tables"]) | {c["table"] for c in p["columns"]}) & set(
-            status
-        )
-        restricted |= {
-            t for t, s in status.items() if s and s in (p["table_status"] or [])
+        column_tables = {c["table"] for c in p["columns"]}
+        restricted = {
+            t
+            for t, s in status.items()
+            if restricts_table(
+                t,
+                s,
+                tables=p["tables"],
+                column_tables=column_tables,
+                table_status=p["table_status"] or (),
+            )
         }
         unscoped = not (p["tables"] or p["columns"] or p["table_status"])
         if not restricted and not unscoped:

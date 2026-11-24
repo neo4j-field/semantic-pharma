@@ -200,7 +200,6 @@ def compile_all(
         "functions": [
             {
                 "name": f.fq_name,
-                "mirrors": f.mirrors,
                 "params": [asdict(p) for p in f.params],
                 "returns": [list(r) for r in f.returns],
                 "comment": f.comment,

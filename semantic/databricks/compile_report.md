@@ -1,7 +1,7 @@
 # Databricks layer compile report
 
 As of 2026-09-30. Manifest hash `f16d05ec6b29248d2c61adb1e9263f78e4f7bace1b955014a2d17872cfe4064d`.
-Layer snapshot `sha256:026dc0e081c1a702c7e2e915f2fbedcff41dec8f465dd4c31e8e27c4c419deb9`.
+Layer snapshot `sha256:4a8003c3f99764e994626bdf128581d39b1040ca75430109f0868748d328a828`.
 
 ## Counts
 

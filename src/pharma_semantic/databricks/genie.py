@@ -298,6 +298,22 @@ def _policies_by_table(ctx: BuildContext) -> list[str]:
     return lines
 
 
+def _permitted_rows(ctx: BuildContext) -> list[str]:
+    """For each table of an ``allow_only`` policy, the roles that see its rows."""
+    lines = []
+    for p in sorted(ctx.kb.policies, key=lambda p: p.id):
+        if p.effect != "allow_only" or not p.permits_roles:
+            continue
+        who = " and ".join(p.permits_roles)
+        for table in p.tables:
+            lines.append(
+                f"- Rows of {uc_table(table)} are visible only to {who}. An empty "
+                "result for another role means the policy hid the rows. Say so "
+                "instead of reporting zero."
+            )
+    return lines
+
+
 def _uc_columns(table: str, columns: Iterable[str]) -> list[str]:
     return [uc_column(f"{table}.{col}")[1] for col in columns]
 
@@ -324,7 +340,7 @@ def _prior_decisions(ctx: BuildContext, functions: list[UcFunction]) -> list[str
     """How to read the prior decisions, the arm D side of arm N's similar past
     answers."""
     spec = next((s for s in ctx.kb.imported_sets if s.name == PRIOR_DECISIONS), None)
-    reference = next((f for f in functions if f.mirrors == "get_reference"), None)
+    reference = next((f for f in functions if f.name == "get_reference"), None)
     if spec is None or reference is None:
         raise CompileError("prior decisions need their set and get_reference")
     return [
@@ -369,9 +385,7 @@ def text_instruction(
     for p in sorted(kb.policies, key=lambda p: p.id):
         lines.append(f"- {policy_text(p)}")
     lines += [
-        "- Rows of pharma_demo.core.ic_goal are visible only to FIELD_SALES and "
-        "COMP_ANALYST. An empty result for another role means the policy hid the "
-        "rows. Say so instead of reporting zero.",
+        *_permitted_rows(ctx),
         "",
         *_policies_by_table(ctx),
         "",

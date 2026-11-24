@@ -61,7 +61,6 @@ def _all_functions(ctx: BuildContext) -> list[functions.UcFunction]:
 def test_the_check_finds_the_shape_uc_rejects() -> None:
     old = functions.UcFunction(
         name="check_policy",
-        mirrors="check_policy",
         params=(functions.FunctionParam("role", "STRING", True, "string"),),
         returns=(("role", "STRING"),),
         comment="",

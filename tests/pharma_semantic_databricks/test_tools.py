@@ -67,12 +67,12 @@ def _arm_d_tools() -> dict[str, str | None]:
 def test_tool_names_match_the_harness_arm_d_tools() -> None:
     assert set(tools.TOOL_NAMES) == set(_arm_d_tools())
     for tool in tools.MIRRORED:
-        assert _arm_d_tools()[tool.tool] == tool.mirrors
+        assert _arm_d_tools()[tool.tool] == tool.function
 
 
 @pytest.mark.parametrize("tool", tools.MIRRORED, ids=lambda t: t.tool)
 def test_mirrored_inputs_match_the_arm_n_schema(tool: tools.MirroredTool) -> None:
-    schema = ARM_N_TOOL_SCHEMAS[tool.mirrors].input_schema
+    schema = ARM_N_TOOL_SCHEMAS[tool.function].input_schema
     assert [p.name for p in tool.params] == list(schema["properties"])
     assert {p.name for p in tool.params if p.required} == set(schema["required"])
     for p in tool.params:
@@ -86,10 +86,10 @@ def test_uc_describe_input_matches_the_harness_schema() -> None:
 
 def test_mirrored_tools_match_the_compiled_functions(ctx: BuildContext) -> None:
     compiled = {
-        f.mirrors: f for f in compile_functions(ctx, join_edges(ctx.kb, ctx.catalog))
+        f.name: f for f in compile_functions(ctx, join_edges(ctx.kb, ctx.catalog))
     }
     for tool in tools.MIRRORED:
-        fn = compiled[tool.mirrors]
+        fn = compiled[tool.function]
         assert fn.fq_name == tool.fq_function
         assert [(p.name, p.required, p.json_type) for p in fn.params] == [
             (p.name, p.required, p.json_type) for p in tool.params

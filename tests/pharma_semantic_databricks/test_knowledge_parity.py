@@ -163,13 +163,12 @@ class ArmN:
 
     def column_facts(self) -> dict[tuple[str, str], Row]:
         """Each table column's metrics and policies, keyed by the table and the
-        column's UC name. A policy reads as in arm D's docs: ``POL-X (effect)``."""
+        column's UC name. A policy reads as in arm D's docs: ``POL-X (effect)``.
+        The effect is the one the column's policy entry carries."""
         return {
             (table, _uc_column(table, c["column"])): {
                 "metrics": c["metrics"],
-                "policies": [
-                    f"{p} ({self.policies[p]['effect']})" for p in c["policies"]
-                ],
+                "policies": [f"{p['id']} ({p['effect']})" for p in c["policies"]],
             }
             for table, row in self.tables.items()
             for c in row["columns"]
