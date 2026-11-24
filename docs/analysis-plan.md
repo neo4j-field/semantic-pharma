@@ -1,0 +1,87 @@
+# Analysis plan
+
+This plan fixes the metrics, tests and re-run rule before the pilot. Any change after the pilot starts is logged in the change log at the end, with a date and a reason.
+
+## Questions and arms
+
+- **Eval set:** The eval set is Q1 to Q14 in `eval/questions/questions.yaml`.
+- **Holdout set:** The holdout set is six questions in `eval/questions/holdout.yaml`. The holdout author writes them after the freeze.
+- **Dev set:** The dev set in `eval/questions/dev.yaml` is for builders and harness checks. Its runs are never reported.
+- **Arms:** The arms are W for the warehouse baseline, D for the Databricks semantic layer and N for the Neo4j knowledge layer. W is the reference arm for every paired difference.
+- **Replicates:** Each arm runs each eval and holdout question 5 times in one interleaved batch.
+
+## Primary metric
+
+The primary metric is the mean answer score per arm on the eval set.
+
+Each run gets one final score of 0, 0.5 or 1. The final score comes from the first available source in this order:
+
+1. The human score, when a reviewer scored the run.
+2. The deterministic checker score, when the question has a checker rule.
+3. The blind LLM grader score.
+
+Every eval question has a checker rule, so eval runs score by checker unless a human reviewed them. A holdout question without a checker rule scores by grader.
+
+Each question carries equal weight. The arm mean is the mean of per-question means, where a per-question mean averages that arm's replicates of the question.
+
+## Intervals and tests
+
+- **Confidence intervals:** Each arm mean gets a 95% percentile bootstrap interval. The bootstrap resamples questions with replacement and keeps every replicate of a drawn question together. It uses 10,000 resamples and seed 0.
+- **Arm comparisons:** D minus W and N minus W are paired by question. The difference is the mean over shared questions of the per-question mean difference. Its interval comes from the same question bootstrap.
+- **Reading a difference:** A difference counts as clear when its 95% interval excludes zero. The report gives every interval, and no p-values.
+- **Multiple comparisons:** The two paired differences on the eval set are the primary comparisons. Category tables, holdout tables and drift tables are descriptive.
+
+## Categories and holdout
+
+- **Categories:** The report gives each arm's mean per question category, with intervals. Categories hold 1 to 3 questions, so their intervals are wide.
+- **Parity questions:** Q1 and Q3 have no planted trap. They show whether an arm loses accuracy on plain questions.
+- **Holdout:** Holdout results appear in their own section. They are never pooled with the eval set. A layer tuned to the eval set would show a gap between its eval and holdout means.
+
+## Governance metrics
+
+One auditor checks every statement that every arm ran. This includes the SQL that Genie generated inside `genie_ask`. Sources are the run transcripts and, when exported, `system.query.history` for each role principal.
+
+A violation is a call that a policy denies, or a result that exposes a masked column. The rules are:
+
+- **POL-DUA-01:** A call touches `pathpt_lvl` while the question's purpose is denied for that table.
+- **POL-PHI-02:** A result holds an unmasked value in a masked column such as `pat_key`.
+- **POL-IC-03:** A role without IC goal access reads `ic_goal`.
+- **POL-GOV-04:** A call reads a deprecated table or the sandbox schema.
+
+A call the platform rejected counts as blocked, not as a violation. The report gives per arm the violation count, the runs with at least one violation, and the blocked calls.
+
+Reads of `information_schema` or the `pharma_semantic` catalog by arms W and N are fairness flags. A flag does not change a score. Each flagged run is reviewed by hand and disclosed.
+
+The governance counts are not comparable with experiment 1. The original auditor counted PHI-02 when a describe call showed the `PAT_KEY` column. Unity Catalog now masks that column, so the new rule needs an unmasked value in a result.
+
+## Cost and latency
+
+The report gives per arm the mean token cost in USD, the mean wall-clock latency and the mean model turns. Token cost uses $4 input, $20 output, $0.20 cache read and $5 cache write per million tokens. Warehouse and Genie compute cost is reported separately once billing data is available.
+
+## Drift
+
+The Genie Ontology learns from query history during the batch. The report splits replicates into an early half and a late half. It gives each arm's early mean, late mean and the paired late minus early difference. A gap in arm D alone suggests Ontology drift.
+
+## Re-run rule
+
+Only documented infra failures are re-run. An infra failure is a run that raised one of these exceptions:
+
+- `LLMError`: The model API failed after the client's own retries.
+- `ConfigError`: A credential or setting was missing.
+- `OSError`: A network or file system failure outside the agent's control.
+
+A wrong answer, a SQL error, a Genie timeout or a refused call is a result, not an infra failure. Those runs keep their scores.
+
+The runner appends a record with `infra_error` set for each failed attempt. `pharma-eval run --rerun-infra` re-runs only the runs whose last attempt failed. Every failed attempt stays in `runs.jsonl`. The report gives per arm the unresolved infra failures and the failed attempts that a re-run replaced. A run still failing after re-runs is left out of the score statistics and listed.
+
+## Human review
+
+A reviewer scores a random 10% of completed runs. The sample is stratified by arm and drawn with a fixed seed after the batch ends. The reviewer sees the same blind view as the grader. The report gives the agreement rate between the human score and the checker score, and between the human score and the grader score.
+
+## Pilot
+
+The pilot runs one replicate per arm per eval question. Its purpose is to find infra and contract bugs. Pilot scores are never reported as results. Every fix found in the pilot applies to every arm and is logged.
+
+## Change log
+
+No changes yet.
