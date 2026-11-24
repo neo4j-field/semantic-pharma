@@ -22,7 +22,8 @@ ORDER BY concept
 CYPHER 25
 UNWIND $names AS conceptName
 MATCH (c:Concept {name: conceptName})
-RETURN c.name AS name,
+RETURN c.id AS id,
+       c.name AS name,
        c.area AS area,
        c.definition AS definition,
        COLLECT {
@@ -54,7 +55,8 @@ CYPHER 25
 UNWIND $names AS conceptName
 MATCH (p:DataProduct)-[:REALIZES]->(:Concept {name: conceptName})
 WITH DISTINCT p
-RETURN p.name AS name,
+RETURN p.id AS id,
+       p.name AS name,
        p.owner AS owner,
        p.status AS status,
        p.description AS description,

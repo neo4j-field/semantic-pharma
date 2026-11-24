@@ -12,7 +12,7 @@
       "pharma_semantic.metrics.ic_attainment",
       "pharma_semantic.metrics.trx_share_by_market"
     ],
-    "name": "commercial_demand",
+    "name": "commercial-demand",
     "owner": "Commercial Analytics",
     "status": "ratified",
     "tables": [
@@ -40,7 +40,7 @@
       "pharma_semantic.metrics.call_plan_adherence",
       "pharma_semantic.metrics.ic_attainment"
     ],
-    "name": "field_force",
+    "name": "field-force",
     "owner": "Field Operations",
     "status": "ratified",
     "tables": [
@@ -72,7 +72,7 @@
       "pharma_semantic.metrics.rejection_rate_by_group",
       "pharma_semantic.metrics.trx_share_by_market"
     ],
-    "name": "market_access",
+    "name": "market-access",
     "owner": "Market Access",
     "status": "ratified",
     "tables": [
@@ -90,7 +90,7 @@
     "description": "RESTRICTED patient-level panel. Use only as permitted by data-use agreement DUA-3P-07. Owned by Compliance. Status: restricted.",
     "display_name": "Patient Insights",
     "metric_views": [],
-    "name": "patient_insights",
+    "name": "patient-insights",
     "owner": "Compliance",
     "status": "restricted",
     "tables": [
@@ -137,7 +137,7 @@
       "pharma_semantic.metrics.days_of_supply",
       "pharma_semantic.metrics.late_ship_rate"
     ],
-    "name": "supply_execution",
+    "name": "supply-execution",
     "owner": "Supply Planning",
     "status": "ratified",
     "tables": [
@@ -161,7 +161,7 @@
     "metric_views": [
       "pharma_semantic.metrics.qualified_supplier_count"
     ],
-    "name": "supply_network",
+    "name": "supply-network",
     "owner": "Supply Planning",
     "status": "ratified",
     "tables": [
