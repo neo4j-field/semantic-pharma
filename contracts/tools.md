@@ -231,10 +231,10 @@ Arm D adds Databricks-native tools.
 Input:
 
 ```json
-{"question": "string", "role": "FIELD_SALES | COMP_ANALYST | MARKET_ACCESS | SUPPLY_PLANNER"}
+{"question": "string", "role": "COMMERCIAL_ANALYST | COMP_ANALYST | FIELD_SALES | MARKET_ACCESS | SUPPLY_PLANNER"}
 ```
 
-`role` is required. It must name a known role, matched without regard to case. An unknown role, such as `CEO`, is an error that lists the known roles: `unknown role CEO; known roles: FIELD_SALES, COMP_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER`.
+`role` is required. It must name a role in `org.yaml`, trimmed and matched without regard to case, as `check_policy` matches it. An unknown role, such as `CEO`, is an error that lists the known roles sorted by name, with the same text as `check_policy`: `unknown role CEO; known roles: COMMERCIAL_ANALYST, COMP_ANALYST, FIELD_SALES, MARKET_ACCESS, SUPPLY_PLANNER`.
 
 Genie receives the role on the first line of the message, then a blank line, then the question:
 

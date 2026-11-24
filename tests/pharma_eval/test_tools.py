@@ -27,8 +27,8 @@ from pharma_eval.agent.fakes import (
 from pharma_eval.agent.genie import GenieAdapter, GenieMessageState
 from pharma_eval.agent.registry import ToolContext, ToolError, ToolRegistry, ToolSpec
 from pharma_eval.agent.sql_backends import QueryResult, SqlBackend
-from pharma_eval.records import Arm, Role
-from pharma_semantic.shared.knowledge import load_knowledge
+from pharma_eval.records import Arm
+from pharma_semantic.shared.knowledge import load_knowledge, role_names
 from pharma_semantic.shared.tool_contract import (
     ARM_D_FIXED_TOOLS,
     ARM_N_TOOLS,
@@ -248,11 +248,21 @@ def test_genie_ask_puts_the_requester_role_before_the_question(
 
 def test_genie_ask_rejects_an_unknown_role(ctx: ToolContext) -> None:
     adapter, client = _recording_adapter()
-    known = ", ".join(r.value for r in Role)
     with pytest.raises(ToolError) as raised:
         adapter.handler({"question": "q", "role": "CEO"}, ctx)
-    assert str(raised.value) == f"unknown role CEO; known roles: {known}"
+    assert str(raised.value) == (
+        "unknown role CEO; known roles: COMMERCIAL_ANALYST, COMP_ANALYST, "
+        "FIELD_SALES, MARKET_ACCESS, SUPPLY_PLANNER"
+    )
     assert client.sent == []
+
+
+def test_genie_ask_accepts_the_roles_check_policy_accepts(ctx: ToolContext) -> None:
+    adapter, client = _recording_adapter()
+    assert list(adapter.roles) == role_names(load_knowledge())
+    out = adapter.handler({"question": "q", "role": " commercial_analyst\n"}, ctx)
+    assert out.error is None
+    assert client.sent == ["Requester role: COMMERCIAL_ANALYST\n\nq"]
 
 
 def test_genie_ask_requires_a_role(root: Path, ctx: ToolContext) -> None:

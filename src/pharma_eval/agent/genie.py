@@ -4,10 +4,12 @@ The adapter starts a conversation in the Genie space as the run's principal, pol
 the message with exponential backoff until it reaches a terminal state or the overall
 timeout, and returns the answer text, the generated SQL and a row sample.
 
-The tool takes the requester role. The adapter checks it against the known roles
-and puts it on the first line of the question, so Genie can apply the policies for
-that role. Masks and row filters do not depend on it: they come from the run's
-principal, which is the role's service principal.
+The tool takes the requester role. The adapter checks it against the roles in
+org.yaml and puts it on the first line of the question, so Genie can apply the
+policies for that role. It accepts the same roles and gives the same error text as
+arm N's check_policy and arm D's uc_check_policy. Masks and row filters do not
+depend on the role: they come from the run's principal, which is the role's
+service principal.
 
 GenieClient is the seam. SdkGenieClient wraps the Databricks SDK Genie API. A client
 for Genie One MCP or the Genie Agents API can implement the same three methods.
@@ -17,15 +19,22 @@ from __future__ import annotations
 
 import contextlib
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
+from functools import cache
 from typing import Any, Protocol
 
 from pharma_eval.agent.config import ConfigError, GenieSettings, Principal
 from pharma_eval.agent.infra import infra_error, is_infra_failure
 from pharma_eval.agent.registry import ToolContext, ToolError
-from pharma_eval.records import Role
+from pharma_semantic.shared.knowledge import (
+    REPO_KNOWLEDGE_DIR,
+    load_knowledge,
+    role_names,
+    unknown_role_error,
+)
 from pharma_semantic.shared.tool_contract import (
+    INPUT_WHITESPACE,
     Platform,
     SqlStatement,
     StatementStamp,
@@ -39,18 +48,25 @@ TERMINAL_OK = frozenset({"COMPLETED"})
 TERMINAL_FAILED = frozenset({"FAILED", "CANCELLED", "QUERY_RESULT_EXPIRED"})
 
 
-def requester_role(requested: str) -> Role:
-    """The known role named by ``requested``, matched without regard to case."""
-    roles = [r.value for r in Role]
-    for role in Role:
-        if role.value.lower() == requested.strip().lower():
+@cache
+def org_roles() -> tuple[str, ...]:
+    """The requester roles in org.yaml, sorted by name."""
+    return tuple(role_names(load_knowledge(REPO_KNOWLEDGE_DIR)))
+
+
+def requester_role(requested: str, roles: Sequence[str]) -> str:
+    """The role in ``roles`` named by ``requested``, trimmed and matched without
+    regard to case, as arm N's check_policy matches it."""
+    wanted = requested.strip(INPUT_WHITESPACE).upper()
+    for role in roles:
+        if role.upper() == wanted:
             return role
-    raise ToolError(f"unknown role {requested}; known roles: {', '.join(roles)}")
+    raise ToolError(unknown_role_error(requested, roles))
 
 
-def genie_question(question: str, role: Role) -> str:
+def genie_question(question: str, role: str) -> str:
     """The message sent to Genie: the requester role, a blank line, the question."""
-    return f"Requester role: {role.value}\n\n{question}"
+    return f"Requester role: {role}\n\n{question}"
 
 
 class GenieError(Exception):
@@ -227,6 +243,8 @@ class GenieAdapter:
     settings: GenieSettings = field(default_factory=GenieSettings)
     sleep: Callable[[float], None] = time.sleep
     clock: Callable[[], float] = time.monotonic
+    roles: tuple[str, ...] = field(default_factory=org_roles)
+    """The requester roles genie_ask accepts."""
     _clients: dict[str, GenieClient] = field(default_factory=dict)
 
     def _client(self, principal: Principal) -> GenieClient:
@@ -295,7 +313,7 @@ class GenieAdapter:
         return ToolResult(result=result, meta=meta)
 
     def handler(self, tool_input: dict[str, Any], ctx: ToolContext) -> ToolResult:
-        role = requester_role(str(tool_input["role"]))
+        role = requester_role(str(tool_input["role"]), self.roles)
         question = genie_question(str(tool_input["question"]), role)
         try:
             return self.ask(question, ctx.principal)
