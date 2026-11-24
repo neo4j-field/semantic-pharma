@@ -220,7 +220,9 @@ def _spark_unreadable(sql: str) -> str | None:
             # Spark runs a line comment on past a backslash at the end of the line.
             if token.startswith("--") and token.endswith("\\"):
                 return "a line comment that ends in a backslash is not allowed"
-            if token.startswith("/*+") and _HINT_UNSAFE.search(token, 3, len(token) - 2):
+            if token.startswith("/*+") and _HINT_UNSAFE.search(
+                token, 3, len(token) - 2
+            ):
                 return "hints holding quotes, backslashes or comments are not allowed"
         elif token[0] in "'\"" and _misread_raw_string(sql, match.start()):
             return "raw strings such as r'...' that hold a backslash are not allowed"

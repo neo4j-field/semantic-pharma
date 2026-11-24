@@ -146,7 +146,7 @@ def test_quoted_comment_markers_do_not_hide_statements(sql: str) -> None:
         # Spark lexes a hint as tokens, so '*/' is a string and -- a comment there.
         ("SELECT /*+ x('*/') */ 1; DROP TABLE t -- '", "hints holding"),
         ("SELECT /*+ x -- */ '\n*/ 1; DROP TABLE t --'", "hints holding"),
-        ("SELECT /*+ x(\"a\") */ 1", "hints holding"),
+        ('SELECT /*+ x("a") */ 1', "hints holding"),
         # Spark reads $$...$$ and $tag$...$tag$ as strings.
         ("SELECT $$ ' $$, 1; DROP TABLE t -- '", "dollar-quoted"),
         ("SELECT $tag$x$tag$ AS a", "dollar-quoted"),

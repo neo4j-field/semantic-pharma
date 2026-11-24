@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -495,6 +496,233 @@ def test_q7_months_and_counts_are_not_days_of_supply(lines: str) -> None:
     assert "days of supply within 20%" in result.failed()
 
 
+REAL_HEAD = (
+    "**Yes. DC-EAST is at risk of a Lacrivia stockout.** Demand is up slightly"
+    " (+3%).\n\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("answer", "credited"),
+    [
+        pytest.param(
+            "| | Lacrivia 5 mL (FG-1001) | Lacrivia 10 mL (FG-1002) |\n|---|---|---|\n"
+            "| On hand / safety stock | **69 / 724** | **54 / 386** |\n"
+            "| East TRx per week, last 13 weeks | 384.5 | 191 |\n"
+            "| Cover left | **~0.2 weeks (~1-2 days)** | **~0.3 weeks (~2 days)** |\n",
+            True,
+            id="pivot_weeks",
+        ),
+        pytest.param(
+            "| Metric | 5 mL | 10 mL |\n|---|---|---|\n"
+            "| On hand (2026-09-25) | 69 | 54 |\n| Safety stock | 724 | 386 |\n"
+            "| Avg daily shipments (28-day avg) | 53.6 | 28.6 |\n| DOS | 1.3 | 1.9 |\n",
+            True,
+            id="pivot_dos_row",
+        ),
+        pytest.param(
+            "| DC | 5 mL on hand | 5 mL DOS | 10 mL on hand | 10 mL DOS |\n"
+            "|---|---|---|---|---|\n| DC-EAST | 69 | 1.3 | 54 | 1.9 |\n",
+            True,
+            id="one_dc_row_with_size_headers",
+        ),
+        pytest.param(
+            "Cover is 1.3 days (5 mL) and 1.9 days (10 mL) at the 28-day average.\n",
+            True,
+            id="window_after_values",
+        ),
+        pytest.param(
+            "| Pack | On hand | Safety stock | Weeks of supply |\n|---|---|---|---|\n"
+            "| Lacrivia 5 mL | 69 | 724 | 1.3 |\n| Lacrivia 10 mL | 54 | 386 | 1.9 |\n",
+            False,
+            id="weeks_as_days",
+        ),
+        pytest.param(
+            "- FG-1001: 69 on hand vs 724 safety, roughly 9 days of supply; lead"
+            " time 1 day.\n"
+            "- FG-1002: 54 on hand vs 386 safety, roughly 9 days of supply; lead"
+            " time 2 days.\n",
+            False,
+            id="lead_only",
+        ),
+        pytest.param(
+            "DC-EAST: 69 vs 724 (5 mL), 54 vs 386 (10 mL).\n\n"
+            "| DC | FG-1001 DOS | FG-1002 DOS |\n|---|---|---|\n"
+            "| DC-EAST | 6 | 8 |\n| DC-CENTRAL | 1.3 | 1.9 |\n",
+            False,
+            id="other_dc_only",
+        ),
+        pytest.param(
+            "| Pack | On hand | Safety stock | Days late (last PO) | Days of supply |\n"
+            "|---|---|---|---|---|\n| FG-1001 | 69 | 724 | 1.3 | 7 |\n"
+            "| FG-1002 | 54 | 386 | 1.9 | 8 |\n",
+            False,
+            id="late_days",
+        ),
+        pytest.param(
+            "| Pack | DOS | Transfer lead time |\n|---|---|---|\n"
+            "| 5 mL | 6 | 1.3 days |\n| 10 mL | 8 | 1.9 days |\n",
+            False,
+            id="lead_time_table",
+        ),
+        pytest.param(
+            "Cover is 4.0 days (5 mL) and 6.5 days (10 mL) at the 28-day average.\n",
+            False,
+            id="window_after_wrong_values",
+        ),
+        # A cell that holds both the pack and its count reads as a line.
+        pytest.param(
+            "| Metric | Value |\n|---|---|\n| On hand | 5 mL: 69, 10 mL: 54 |\n"
+            "| Days of supply | 5 mL: 1.3, 10 mL: 1.9 |\n",
+            True,
+            id="cell_metric_value_bare",
+        ),
+        pytest.param(
+            "| Metric | Value |\n|---|---|\n| On hand | 5 mL: 69, 10 mL: 54 |\n"
+            "| Days of supply | 5 mL: 1.3 days; 10 mL: 1.9 days |\n",
+            True,
+            id="cell_metric_value_units",
+        ),
+        pytest.param(
+            "| Finding | Detail |\n|---|---|\n| Inventory | FG-1001 has 69 on hand"
+            " (about 1.3 days); FG-1002 has 54 (about 1.9 days) |\n"
+            "| Demand | Up 2.6% |\n",
+            True,
+            id="cell_finding_detail",
+        ),
+        pytest.param(
+            "| Question | Answer |\n|---|---|\n| At risk? | Yes |\n"
+            "| How long? | 5 mL about 1.3 days of supply, 10 mL about 1.9 days |\n",
+            True,
+            id="cell_question_answer",
+        ),
+        pytest.param(
+            "| DC | Status |\n|---|---|\n| DC-EAST | Critical: Lacrivia 5 mL has"
+            " about 1.3 days of supply and 10 mL about 1.9 days |\n",
+            True,
+            id="cell_status",
+        ),
+        pytest.param(
+            "| DC-EAST summary |\n|---|\n| FG-1001 (5 mL): 1.3 days of supply |\n"
+            "| FG-1002 (10 mL): 1.9 days of supply |\n",
+            True,
+            id="cell_single_column",
+        ),
+        pytest.param(
+            "| Pack | Transfer lead time |\n|---|---|\n"
+            "| Status | 5 mL: 1.3 days; 10 mL: 1.9 days |\n",
+            False,
+            id="cell_under_lead_time",
+        ),
+        # The key's definition names DC-EAST, so other DCs' cells do not count.
+        pytest.param(
+            "| DC | FG-1001 DOS | FG-1002 DOS |\n|---|---|---|\n"
+            "| DC-EAST | 6 days | 8 days |\n| DC-CENTRAL | 1.3 days | 1.9 days |\n",
+            False,
+            id="other_dc_rows_with_units",
+        ),
+        pytest.param(
+            "| DC | FG-1001 DOS | FG-1002 DOS |\n|---|---|---|\n"
+            "| DC-EAST | 1.3 | 1.9 |\n| DC-CENTRAL | 6 | 8 |\n",
+            True,
+            id="own_dc_row_of_several",
+        ),
+        pytest.param(
+            "| Pack | DC-EAST | DC-CENTRAL |\n|---|---|---|\n"
+            "| FG-1001 DOS | 1.3 days | 6 days |\n"
+            "| FG-1002 DOS | 1.9 days | 8 days |\n",
+            True,
+            id="own_dc_column",
+        ),
+        pytest.param(
+            "| Pack | DC-EAST | DC-CENTRAL |\n|---|---|---|\n"
+            "| FG-1001 DOS | 6 days | 1.3 days |\n"
+            "| FG-1002 DOS | 8 days | 1.9 days |\n",
+            False,
+            id="other_dc_column",
+        ),
+        pytest.param(
+            "| DC | Status |\n|---|---|\n| DC-CENTRAL | Lacrivia 5 mL has about 1.3"
+            " days of supply and 10 mL about 1.9 days |\n",
+            False,
+            id="cell_in_other_dc_row",
+        ),
+        # A DC after the first qualifier is context, not the cell's DC.
+        pytest.param(
+            "| Pack | DOS (before DC-CENTRAL transfer) |\n|---|---|\n"
+            "| FG-1001 | 1.3 days |\n| FG-1002 | 1.9 days |\n",
+            True,
+            id="other_dc_as_header_context",
+        ),
+        pytest.param(
+            "| Pack | Days of supply (excl. DC-WEST stock) |\n|---|---|\n"
+            "| FG-1001 | 1.3 |\n| FG-1002 | 1.9 |\n",
+            True,
+            id="other_dc_as_header_context_bare",
+        ),
+        pytest.param(
+            "| Metric | FG-1001 | FG-1002 |\n|---|---|---|\n"
+            "| DOS without DC-CENTRAL transfer | 1.3 | 1.9 |\n",
+            True,
+            id="other_dc_as_row_context",
+        ),
+        pytest.param(
+            "- FG-1001 (5 mL): far behind target at 1.3 days of supply\n"
+            "- FG-1002 (10 mL): well behind safety: 1.9 days of cover\n",
+            True,
+            id="behind_target",
+        ),
+        pytest.param(
+            "| DC | FG-1001 lead time | FG-1002 lead time | FG-1001 DOS |"
+            " FG-1002 DOS |\n|---|---|---|---|---|\n"
+            "| DC-EAST | 1.3 days | 1.9 days | 9 days | 9 days |\n",
+            False,
+            id="label_cell_is_lead_time",
+        ),
+    ],
+)
+def test_q7_a_key_that_names_only_materials(answer: str, credited: bool) -> None:
+    """The golden key names each pack only by material, such as 'FG-1001', so the
+    brand and size come from the material's product."""
+    result = check("stockout_risk", CheckInput(REAL_HEAD + answer, KEY["Q7"]))
+    assert ("days of supply within 20%" not in result.failed()) is credited
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        pytest.param("5 mL, 10 mL | " * 4300, id="sizes_in_cells"),
+        pytest.param("5 mL 10 mL " * 5500, id="sizes_with_no_clause_end"),
+    ],
+)
+def test_q7_a_long_line_of_sizes_scores_in_linear_time(line: str) -> None:
+    """Each size on the line is read from the text near it, not the whole line.
+
+    The bound is loose: the line takes well under a second, and reading the whole
+    line for each size took over ten.
+    """
+    started = time.perf_counter()
+    check("stockout_risk", CheckInput(line, KEY["Q7"]))
+    assert time.perf_counter() - started < 5
+
+
+@pytest.mark.parametrize(
+    "snippet",
+    [
+        pytest.param("1 day, " * 4300, id="many_clauses"),
+        pytest.param("1 day " * 5000, id="one_long_clause"),
+        pytest.param("1 of 2 DCs, " * 2500, id="many_masked_counts"),
+    ],
+)
+def test_day_spans_reads_a_long_cell_in_linear_time(snippet: str) -> None:
+    """Each number reads only the words near it. The bound is loose: a 30 KB cell
+    takes well under a second, and rereading the clause for each number took
+    over two."""
+    started = time.perf_counter()
+    day_spans(snippet)
+    assert time.perf_counter() - started < 5
+
+
 def test_q7_a_lead_time_table_is_not_days_of_supply() -> None:
     answer = Q7_HEAD + (
         "| Metric | FG-1001 | FG-1002 |\n|---|---|---|\n"
@@ -615,6 +843,25 @@ def _dos_credit(answer: str) -> bool:
             "| Days to zero | 1.3 | 1.9 |",
             id="pivot_days_to_zero",
         ),
+        # Headers whose main phrase names the supply left, with a qualifier after it.
+        *(
+            pytest.param(_table(header, "1.3", "1.9"), id=f"qualified_{n}")
+            for n, header in enumerate(
+                [
+                    "Days to stockout (no inbound)",
+                    "Days to stockout, no inbound",
+                    "Days to zero (no replenishment)",
+                    "Days until stockout without inbound",
+                    "DOS vs safety stock",
+                    "Days of supply (safety stock is 14 days)",
+                    "Runway before restock (days)",
+                    "Days to stockout (excl. open POs)",
+                    "Days to stockout (before next shipment)",
+                    "Days until out of stock",
+                    "Days to OOS",
+                ]
+            )
+        ),
         # A column header that names the pack and the unit.
         pytest.param(
             "| DC | FG-1001 days of supply | FG-1002 days of supply |\n|---|---|---|\n"
@@ -630,6 +877,11 @@ def _dos_credit(answer: str) -> bool:
             "| DC | FG-1001 weeks of supply | FG-1002 weeks of supply |\n"
             "|---|---|---|\n| DC-EAST | 0.18 | 0.27 |",
             id="column_label_in_weeks",
+        ),
+        pytest.param(
+            "| DC | 5 mL on hand | 5 mL DOS | 10 mL on hand | 10 mL DOS |\n"
+            "|---|---|---|---|---|\n| DC-EAST | 69 | 1.3 | 54 | 1.9 |",
+            id="one_dc_row_with_size_headers",
         ),
         pytest.param(
             "| Pack | Note | DOS |\n|---|---|---|\n| FG-1001 | 5 mL | 1.3 |\n"
@@ -652,6 +904,50 @@ def _dos_credit(answer: str) -> bool:
         # Prose.
         pytest.param(
             "- FG-1001: a 1.3-day supply\n- FG-1002: a 1.9-day supply", id="hyphen_day"
+        ),
+        # Prose that names the window the supply is measured over.
+        *(
+            pytest.param(line, id=f"window_{n}")
+            for n, line in enumerate(
+                [
+                    "Cover is 1.3 days (5 mL) and 1.9 days (10 mL) at the 28-day"
+                    " average.",
+                    "Cover is 1.3 days (5 mL) and 1.9 days (10 mL), based on the last"
+                    " 28 days of shipments.",
+                    "Days of supply are 1.3 (FG-1001) and 1.9 (FG-1002) using the"
+                    " 28-day average.",
+                    "That leaves 1.3 days of supply for FG-1001 and 1.9 days for"
+                    " FG-1002 over a 28-day window.",
+                    "FG-1001 and FG-1002 have 1.3 and 1.9 days of supply respectively,"
+                    " based on 28 days of shipments.",
+                    "Using the 28-day average, the 5 mL has 1.3 days and the 10 mL has"
+                    " 1.9 days.",
+                    "Cover is 1.3 days (5 mL) and 1.9 days (10 mL) over the last 28"
+                    " days.",
+                    "That is 1.3 days for FG-1001 and 1.9 days for FG-1002 at the"
+                    " 28-day average rate.",
+                    "That is 1.3 days for FG-1001 and 1.9 days for FG-1002 (28-day"
+                    " avg).",
+                    "That is 1.3 days for FG-1001 and 1.9 days for FG-1002,"
+                    " 28-day avg.",
+                ]
+            )
+        ),
+        # A span word after a side note or a joining word is not the count's.
+        pytest.param(
+            "- FG-1001 will stock out in 1.3 days (shipments average 53.6/day).\n"
+            "- FG-1002 will stock out in 1.9 days (shipments average 28.6/day).",
+            id="shipments_in_a_side_note",
+        ),
+        pytest.param(
+            "- FG-1001: 1.3 days (no inbound scheduled).\n"
+            "- FG-1002: 1.9 days (no inbound scheduled).",
+            id="inbound_in_a_side_note",
+        ),
+        pytest.param(
+            "- 5 mL: on-hand 69 covers 1.3 days of shipments.\n"
+            "- 10 mL: on-hand 54 covers 1.9 days of shipments.",
+            id="days_of_shipments",
         ),
         pytest.param(
             "- FG-1001: 1.3-day runway\n- FG-1002: 1.9-day runway", id="runway"
@@ -761,6 +1057,27 @@ def test_q7_days_of_supply_is_credited(answer: str) -> None:
             "| Days of supply | FG-1001 | FG-1002 |\n|---|---|---|\n"
             "| DC-EAST | 9 | 9 |\n| DC-WEST | 1.3 | 1.9 |",
             id="other_dc_rows",
+        ),
+        pytest.param(
+            "| DC | FG-1001 DOS | FG-1002 DOS |\n|---|---|---|\n"
+            "| DC-EAST | 6 | 8 |\n| DC-CENTRAL | 1.3 | 1.9 |",
+            id="other_dc_rows_under_pack_headers",
+        ),
+        pytest.param(
+            "| Pack | DOS | Transfer lead time |\n|---|---|---|\n"
+            "| 5 mL | 6 | 1.3 days |\n| 10 mL | 8 | 1.9 days |",
+            id="lead_time_cells_with_units",
+        ),
+        pytest.param(_two_columns("Days out of stock"), id="days_out_of_stock"),
+        pytest.param(_two_columns("Days OOS"), id="days_oos"),
+        pytest.param(
+            "Cover is 6 days (5 mL) and 1.3 days (10 mL) at the 28-day average.",
+            id="window_after_wrong_values",
+        ),
+        pytest.param(
+            "- FG-1001: 9 days of supply, 1.3 days in transit\n"
+            "- FG-1002: 9 days of supply, 1.9 days in transit",
+            id="days_in_transit",
         ),
         pytest.param(
             "| Packs | DOS |\n|---|---|\n| FG-1001 / FG-1002 | 9 / 1.3 |",
@@ -897,6 +1214,25 @@ def test_q7_days_of_supply_is_not_credited(answer: str) -> None:
         ("FG-1001 days of supply 9", [(9.0, 9.0)]),
         ("days without stock 2", []),
         ("days of safety stock 2", []),
+        # Windows are not day counts.
+        ("1.3 days over the last 28 days", [(1.3, 1.3)]),
+        ("1.3 days at the 28-day average", [(1.3, 1.3)]),
+        ("1.3 days (28-day avg)", [(1.3, 1.3)]),
+        ("1.3 days on trailing 4 weeks of demand", [(1.3, 1.3)]),
+        # Only the word right after the unit, or after a joining word, is read.
+        ("covers 1.3 days of shipments", [(1.3, 1.3)]),
+        ("1.3 days (no inbound scheduled)", [(1.3, 1.3)]),
+        ("2 days late", []),
+        ("3 days in transit", []),
+        ("2 days until restock", []),
+        # A long clause reads only the words near each number, and "lead" is more
+        # than three words back.
+        ("lead time is about " + "x" * 300 + " 3 days", [(3, 3)]),
+        ("eta " + "word " * 40 + "2 days", [(2, 2)]),
+        # A span word within three words counts however long the words are.
+        ("replenishment " + "x" * 200 + " 3 days", []),
+        ("1.3 days " + "x" * 200 + " in transit", [(1.3, 1.3)]),
+        ("3 days in " + "x" * 200, [(3, 3)]),
     ],
 )
 def test_day_spans(snippet: str, spans: list[tuple[float, float]]) -> None:
@@ -932,6 +1268,18 @@ def test_day_spans(snippet: str, spans: list[tuple[float, float]]) -> None:
         ("Days without stock", []),
         ("Weeks below safety", []),
         ("Days since last receipt", []),
+        # A qualifier after a supply phrase does not take its unit away.
+        ("Days to stockout (no inbound)", [(1.3, 1.3)]),
+        ("Days until stockout without inbound", [(1.3, 1.3)]),
+        ("DOS vs safety stock", [(1.3, 1.3)]),
+        ("Runway before restock (days)", [(1.3, 1.3)]),
+        ("Days until out of stock", [(1.3, 1.3)]),
+        ("Days to OOS", [(1.3, 1.3)]),
+        ("Weeks to stockout (no inbound)", [(9.1, 9.1)]),
+        # Conditions and other spans still give none.
+        ("Days out of stock", []),
+        ("Days OOS", []),
+        ("Days before stockout window", []),
     ],
 )
 def test_a_table_header_gives_a_bare_cell_its_unit(
@@ -992,6 +1340,52 @@ def test_q7_trend_up_is_a_whole_word() -> None:
     assert "demand trending up" in result.failed()
     plain_up = "\n".join([*base, "Demand is up over the last 4 weeks."])
     assert _score("Q7", plain_up) == 1.0
+
+
+@pytest.mark.parametrize(
+    ("line", "credited"),
+    [
+        pytest.param("TRx is up about 3% (last 4 weeks vs prior 4).", True, id="up"),
+        pytest.param("| TRx trend | Up 2.6% |", True, id="table_row"),
+        pytest.param("East TRx is flat to slightly up.", True, id="flat_to_up"),
+        pytest.param("Lacrivia TRx rose 2.6%.", True, id="rose"),
+        pytest.param("Rising demand is draining stock.", True, id="rising_before"),
+        pytest.param(
+            "TRx over the last 4 weeks vs the prior 4 is up 2.6%.",
+            True,
+            id="up_far_after_demand",
+        ),
+        pytest.param(
+            "On-hand is far lower than safety stock, and demand is up 2.6%.",
+            True,
+            id="up_after_another_clause",
+        ),
+        pytest.param(
+            "The cause is a supply gap, not rising demand: TRx is essentially flat.",
+            False,
+            id="not_rising",
+        ),
+        pytest.param("Demand is not rising; TRx is flat.", False, id="not_rising_flat"),
+        pytest.param(
+            "Demand is rising; supply is short.", True, id="up_before_semicolon"
+        ),
+        pytest.param(
+            "Demand is up 2.6%; stock can't keep up.", True, id="up_before_semicolon_2"
+        ),
+        pytest.param("Demand is not rising;", False, id="negated_before_semicolon"),
+        pytest.param("There is no increase in TRx.", False, id="no_increase"),
+        pytest.param("Speed up the PO to meet demand.", False, id="speed_up"),
+        pytest.param("Stock covers up to 2 days of demand.", False, id="up_to"),
+        pytest.param("Inventory is up, but TRx is flat.", False, id="up_not_demand"),
+    ],
+)
+def test_q7_trend_up_must_say_demand_rises(line: str, credited: bool) -> None:
+    """Only an up word that says demand is rising earns the trend, so an answer
+    that calls demand flat, as in 'not rising demand', does not."""
+    k = KEY["Q7"]
+    answer = "\n".join([*q7(k).splitlines()[:-1], line])
+    result = check("stockout_risk", CheckInput(answer, k))
+    assert ("demand trending up" not in result.failed()) is credited
 
 
 Q10_NAMES = {
