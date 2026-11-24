@@ -121,6 +121,9 @@ __pypackages__/
 *.key
 secrets.json
 credentials.json
+databrickscfg
+.databrickscfg
+fabric_principals.env
 
 # =============================================================================
 # VS Code

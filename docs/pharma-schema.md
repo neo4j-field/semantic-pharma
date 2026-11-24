@@ -4,7 +4,7 @@ This document records the synthetic pharma dataset used in the knowledge-layer e
 
 It describes what existed on the original platforms, Snowflake and Microsoft Fabric. It does not redesign anything for Databricks.
 
-Every fact comes from the results repo at `/Users/ryanknight/projects/neo4j-field/knowledge-layer-results`. All paths below are relative to that root. The one exception is the proposed Databricks mapping in the next section, which is an inference and not evidence.
+Every fact comes from the results repo at `knowledge-layer-results`, a sibling repo of this one. All paths below are relative to that root. The one exception is the proposed Databricks mapping in the next section, which is an inference and not evidence.
 
 ## Platform split for the new demo
 
