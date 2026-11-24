@@ -230,12 +230,12 @@ This subpackage is the harness. It runs Claude per arm and question as each role
 - **llm.py:** This module is the only path to Claude, through `LLMClient` and `AnthropicMessagesClient`. The client calls the Databricks AI Gateway at `https://<DATABRICKS_HOST>/ai-gateway/anthropic` as the `DATABRICKS_CONFIG_PROFILE` profile. It uses no Anthropic API key.
 - **prompts.py:** This module holds the shared system prompt and one paragraph per arm.
 - **registry.py:** This module dispatches tool calls by name and returns C3 envelopes.
-- **base_tools.py:** This module holds `list_tables`, `describe_table` and `run_sql`, which every arm gets.
+- **base_tools.py:** This module holds `list_tables`, `describe_table` and `run_sql`, which every arm gets. For arms W and N, `run_sql` refuses any statement that reaches the semantic layer.
 - **arm_tools.py:** This module builds each arm's registry from `eval/config/arms.yaml`.
 - **arm_adapters.py:** This module wires the arm D tools and the arm N `NeoTools` into the harness.
 - **genie.py:** This module is the Genie adapter behind arm D's `genie_ask`.
 - **sql_backends.py:** This module runs SQL on Databricks or Fabric as a role principal.
-- **sql_guard.py:** This module allows only a single `SELECT` or `WITH ... SELECT`.
+- **sql_guard.py:** This module allows only a single `SELECT` or `WITH ... SELECT`. It also holds `SemanticFence`, which says what arms W and N may not touch. `TableRef` and `table_refs` read the table names in a statement. The auditor uses `table_refs` too.
 - **governance_check.py:** This module refuses to start arm D when a reload has dropped the column masks or row filters. It reads the deployed compile that the `governance_sql` key in `eval/config/harness.yaml` names. The default is `data/semantic/databricks/sql/40_governance.sql`. It queries each catalog's `information_schema` separately. It also refuses to start if the deployed row filters differ from the committed `semantic/databricks/sql/40_governance.sql`.
 - **infra.py:** This module tells an infrastructure failure from a model mistake.
 - **cost.py:** This module turns token usage into US dollars.
@@ -261,7 +261,7 @@ This subpackage scores a batch. Each command reads and writes files in one resul
 
 - **checker.py:** This module holds one rule per question that turns the answer into main and supporting facts.
 - **grader.py:** This module scrubs arm-identifying terms and asks the model for a JSON grade.
-- **auditor.py:** This module flags every statement that a policy denies or that exposes a masked column.
+- **auditor.py:** This module flags every statement that a policy denies or that exposes a masked column. A metadata tool that names `pathpt_lvl` under a denied purpose gets an ungraded note instead.
 - **scores.py:** This module picks the final score: the human score first, then the checker, then the grader.
 - **report.py:** This module computes per-question means with bootstrap intervals and paired arm differences.
 - **replay.py:** This module maps the original agent A to arm W and agent B to arm N, then replays them.
@@ -287,7 +287,7 @@ This subpackage scores a batch. Each command reads and writes files in one resul
 - **`databricks warehouse`:** This command creates, shows, stops or deletes the serverless SQL warehouse.
 - **`databricks catalogs`:** This command creates, shows or deletes the catalogs, their schemas and the staging volume.
 - **`databricks principals`:** This command manages one account group and service principal per role.
-- **`databricks grants`:** This command grants the role groups their UC privileges and warehouse access.
+- **`databricks grants`:** This command grants the role groups their UC privileges, warehouse access and Genie space access. It then checks that each role can open the Genie space.
 - **`databricks federation`:** This command creates, shows or deletes the OneLake federation and the `supply_demo` foreign catalog.
 - **`databricks smoke-federation`:** This command reads the Lakehouse through the OneLake foreign catalog and compares row counts.
 - **`databricks smoke-genie`:** This command asks Genie one question as a role principal.

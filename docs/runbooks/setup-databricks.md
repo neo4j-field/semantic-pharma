@@ -81,7 +81,7 @@ Run the Fabric steps in `infra/README.md` first, through the Fabric smoke tests.
 | 10 | `uv run pharma-dbx compile --manifest data/manifest.json --data data/ --out data/semantic/databricks` | Local files only | $0 | |
 | 11 | `uv run pharma-dbx deploy --plan data/semantic/databricks/deploy_plan.json --dry-run --var WAREHOUSE_ID=<id> --var PARENT_PATH=<path> --var PAGE_OWNER_ID=<id>` | Nothing. It prints every step. | $0 | |
 | 12 | `uv run pharma-dbx deploy --plan data/semantic/databricks/deploy_plan.json --var WAREHOUSE_ID=<id> --var PARENT_PATH=<path> --var PAGE_OWNER_ID=<id>` | The `pharma_semantic` layer, governance, Domains, Pages and the Genie space | Warehouse minutes | `PHARMA_GENIE_SPACE_ID`. Set it by hand to the id deploy prints. |
-| 13 | `uv run pharma-infra databricks grants` again | SELECT on the `pharma_semantic` tables the Genie space lists | Warehouse minutes | |
+| 13 | `uv run pharma-infra databricks grants` again | SELECT on the `pharma_semantic` tables the Genie space lists, and `CAN_RUN` on the Genie space for each role group. It then checks that each role can open the space. | Warehouse minutes | |
 | 14 | `uv run pharma-dbx snapshot --dir data/semantic/databricks` | Local files only | $0 | |
 
 The commands in steps 1 and 2 write their values into `.env` themselves.
@@ -96,6 +96,7 @@ The commands in steps 1 and 2 write their values into `.env` themselves.
 - **Step 11:** Run `uv run pharma-dbx validate --plan data/semantic/databricks/deploy_plan.json --profile <admin profile> --var WAREHOUSE_ID=<warehouse id>` before the dry run. It creates the plan's functions and metric views in a scratch schema `pharma_semantic.validate_<8 hex digits>`, reports each statement Databricks rejects, and drops the schema. It needs `USE CATALOG` and `CREATE SCHEMA` on `pharma_semantic`. It does not check the fallback functions in `61_functions_bounded.sql`. Fix every failure before step 12. When you deploy one phase at a time, stop if `--only build` fails, and do not run `--only metadata`.
 - **Step 12:** The first deploy creates the Genie space and prints its id. Pass `--var GENIE_SPACE_ID=<id>` on later runs, so deploy updates the space instead of creating a second one.
 - **Step 12, governance:** Step 12 applies the direct masks and row filters. That is the default, `--governance direct`.
+- **Step 13:** Set `PHARMA_GENIE_SPACE_ID` before step 13. Deploy creates the Genie space with no grants, and step 13 adds `CAN_RUN` for each role group. Step 13 then reads the space as each role's service principal. It exits 1 when a role cannot open the space.
 
 ## Settings the harness reads
 

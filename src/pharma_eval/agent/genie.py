@@ -25,7 +25,7 @@ from functools import cache
 from typing import Any, Protocol
 
 from pharma_eval.agent.config import ConfigError, GenieSettings, Principal
-from pharma_eval.agent.infra import infra_error, is_infra_failure
+from pharma_eval.agent.infra import error_text, infra_error, is_infra_failure
 from pharma_eval.agent.registry import ToolContext, ToolError
 from pharma_semantic.shared.knowledge import (
     REPO_KNOWLEDGE_DIR,
@@ -155,7 +155,7 @@ def _sdk_errors() -> Iterator[None]:
         if is_infra_failure(exc):
             raise infra_error("genie", exc) from exc
         if isinstance(exc, DatabricksError):
-            raise GenieError(f"Genie request failed: {exc}") from exc
+            raise GenieError(f"Genie request failed: {error_text(exc)}") from exc
         raise
 
 
@@ -180,7 +180,7 @@ class SdkGenieClient:
             if is_infra_failure(exc):
                 raise infra_error("genie connect", exc) from exc
             raise GenieError(
-                f"could not connect to Genie as {principal.name}: {exc}"
+                f"could not connect to Genie as {principal.name}: {error_text(exc)}"
             ) from exc
         return cls(client)
 
@@ -253,7 +253,7 @@ class GenieAdapter:
                 client = self.client_for(principal)
             except ConfigError as exc:
                 raise GenieError(
-                    f"could not connect to Genie as {principal.name}: {exc}"
+                    f"could not connect to Genie as {principal.name}: {error_text(exc)}"
                 ) from exc
             self._clients[principal.name] = client
         return self._clients[principal.name]

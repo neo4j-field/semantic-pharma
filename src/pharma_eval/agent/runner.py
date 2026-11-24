@@ -37,7 +37,7 @@ from typing import Any
 
 from pharma_eval.agent.config import ConfigError, HarnessConfig, Principal
 from pharma_eval.agent.cost import cost_usd
-from pharma_eval.agent.infra import InfraError
+from pharma_eval.agent.infra import InfraError, error_text
 from pharma_eval.agent.llm import LLMClient, LLMError, LLMRequestError
 from pharma_eval.agent.loop import AgentRun, run_agent
 from pharma_eval.agent.prompts import system_prompt, user_message
@@ -108,6 +108,7 @@ def executed_statements(run: AgentRun, principal: Principal) -> list[ExecutedSta
                     source=source,
                     rows_returned=stmt.get("rows_returned"),
                     error=stmt.get("error"),
+                    tool=call.name,
                 )
             )
     return statements
@@ -230,17 +231,17 @@ class Runner:
             # Checked before the run boundary below, which would let the batch go
             # on. The attempt is written first, then the batch stops.
             fatal = exc
-            infra_error = f"{type(exc).__name__}: {exc}"
+            infra_error = f"{type(exc).__name__}: {error_text(exc)}"
             run = AgentRun(stop_reason="infra_error")
         except INFRA_ERRORS as exc:
-            infra_error = f"{type(exc).__name__}: {exc}"
+            infra_error = f"{type(exc).__name__}: {error_text(exc)}"
             run = AgentRun(stop_reason="infra_error")
         except Exception as exc:
             # The run boundary. Any other failure, such as a driver or SDK error a
             # tool did not map, ends this run only. The batch goes on and the
             # record is marked for --rerun-infra.
             log.exception("run %s failed", spec.run_id)
-            infra_error = f"{type(exc).__name__}: {exc}"
+            infra_error = f"{type(exc).__name__}: {error_text(exc)}"
             run = AgentRun(stop_reason="infra_error")
         stem = spec.run_id if attempt == 1 else f"{spec.run_id}.attempt{attempt}"
         record = self._record(spec, principal, started_at, run, infra_error, stem)

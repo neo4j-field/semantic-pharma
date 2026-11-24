@@ -167,7 +167,9 @@ def cmd_check(args: argparse.Namespace) -> int:
             result = check(
                 question.checker,
                 CheckInput(
-                    record.final_answer, entry, [s.sql for s in record.executed_sql]
+                    record.final_answer,
+                    entry,
+                    [s.sql for s in record.executed_sql if s.agent_written],
                 ),
             )
         except CheckerError as exc:

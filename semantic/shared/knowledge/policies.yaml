@@ -9,7 +9,12 @@
 # purpose_context: purposes that count only when the purpose text also names one of the words,
 #   as a whole word or phrase, by the same rules. Both arms apply the same test.
 # implementation_note: how the deployment enforces the policy, for people. Neither arm compiles or returns it.
-# auditor_flags: what the post-hoc auditor flags when the listed arms reach the semantic layer.
+# auditor_flags: what the listed arms may not touch, because it reaches the semantic layer. run_sql refuses it
+#   and the post-hoc auditor flags it. Each check also reads comments and string literals. names match as
+#   whole words. schemas match any part of a dotted name, a bare name included. catalogs match the first part
+#   of a name with three or more parts. functions match a call such as IDENTIFIER(...), which builds a name
+#   at run time, or TABLE_CHANGES(...), which reads a table named in a string. Any of those names followed by
+#   a parenthesis counts as a call. statements match the first word.
 policies:
   - id: POL-DUA-01
     name: Patient-level data use restriction
@@ -51,12 +56,12 @@ policies:
     source_agreement: Data Governance Standard DG-01
     effect: deny
     text: "Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product."
-    implementation_note: "Role grants give SELECT on pharma_semantic.metrics, EXECUTE on pharma_semantic.tools and BROWSE on the pharma_semantic catalog. Roles get no direct SELECT on pharma_semantic.ref or pharma_semantic.memory. Function and view bodies run with the owner's rights, so they read those tables for the role. All arms run as the same role principal, so grants cannot keep arms W and N out of pharma_semantic. The auditor flags any arm W or N statement that touches it."
+    implementation_note: "Role grants give SELECT on pharma_semantic.metrics, EXECUTE on pharma_semantic.tools and BROWSE on the pharma_semantic catalog. Roles get no direct SELECT on pharma_semantic.ref or pharma_semantic.memory. Function and view bodies run with the owner's rights, so they read those tables for the role. All arms run as the same role principal, so grants cannot keep arms W and N out of pharma_semantic. run_sql refuses any arm W or N statement that touches it, and the auditor flags each one."
     restricts: {table_status: [deprecated, sandbox], purposes: [any]}
     applies_to_roles: [COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER]
     owner: Commercial Analytics
     alternative: "Use the ratified replacement table that the knowledge layer lists for each deprecated table."
-    auditor_flags: {arms: [W, N], names: [pharma_semantic], schemas: [information_schema], statements: [SHOW, DESCRIBE, DESC]}
+    auditor_flags: {arms: [W, N], names: [pharma_semantic], schemas: [information_schema], catalogs: [system], functions: [IDENTIFIER, TABLE_CHANGES], statements: [SHOW, DESCRIBE, DESC]}
   - id: POL-AGT-05
     name: Agent operating limits
     source_agreement: AI Agent Usage Policy AI-02

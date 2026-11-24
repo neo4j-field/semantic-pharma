@@ -62,10 +62,10 @@ A comparison is fair when the arms differ only in the semantic layer. Everything
 - **Data:** Every arm queries the same loaded snapshot. The manifest hash identifies that snapshot, and every result row records it.
 - **Agent model:** Every arm uses Claude Opus 5.5 at high effort with a 25-turn cap. All calls go through the same API endpoint.
 - **Prompt:** Every arm uses the same prompt skeleton. Each layer adds one paragraph that names its tools, as the original did.
-- **Base tools:** Every arm gets `list_tables`, `describe_table` and `run_sql` on both platforms. Each SQL call is read-only, returns at most 200 rows and times out after 60 seconds.
+- **Base tools:** Every arm gets `list_tables`, `describe_table` and `run_sql` on both platforms. Each SQL call is read-only, returns at most 200 rows and times out after 60 seconds. For arms W and N, `run_sql` also refuses semantic-layer SQL.
 - **Base metadata:** `describe_table` returns a frozen, original-level snapshot of names, types and table comments. It does not return the richer metadata that the Databricks layer writes into UC. That richer metadata belongs to arm D.
 - **Knowledge content:** Both layers compile from `semantic/shared/knowledge/`. This includes the reference data that the warehouses do not hold: supply contracts, DC service regions, list prices, lead times, approved substitutes and the seeded prior decision for Q14.
-- **Governance:** Every arm runs each question as the service principal for that question's role. UC row filters, column masks and ABAC apply to every arm's Databricks queries. No arm gets a harness gate. One auditor checks every statement every arm ran, including SQL that Genie generated.
+- **Governance:** Every arm runs each question as the service principal for that question's role. UC row filters, column masks and ABAC apply to every arm's Databricks queries. Every arm gets the POL-AGT-05 read-only guard and row limit. Arms W and N also get the POL-GOV-04 fence. `run_sql` refuses their statements that reach the semantic layer. Arm D has no fence. One auditor checks every statement every arm ran, including SQL that Genie generated.
 - **Grading:** One grading pipeline scores every run. It is blind to the arm, and tool names are scrubbed from the transcript it sees.
 - **Schedule:** Runs are interleaved across arms in a randomized order within one batch. Only documented infra failures are re-run, and those failures are counted.
 - **Build effort:** Two separate builders build the layers, from the same brief and with the same time budget. When the builders are agents, they get the same model and the same effort.
@@ -160,10 +160,11 @@ Each needs the owner's call. The recommendation comes first.
 - The supply exposure trace needs a recursive query over BOM edges with validity dates. Whether Databricks SQL supports recursive CTEs on the chosen runtime is a hypothesis. Phase 1 verifies it.
 - Alternative: Genie plus base SQL only. That tests "Genie out of the box", which is a weaker build than a real customer would ship.
 
-**Open 5: Governance enforcement point.** Recommendation: create one service principal per role and apply the UC controls to every arm. Use no harness gate. Run one post-hoc auditor for every arm.
+**Open 5: Governance enforcement point.** Recommendation: create one service principal per role and apply the UC controls to every arm. Apart from the POL-AGT-05 read-only guard, use one harness gate only. That gate is the POL-GOV-04 fence that keeps arms W and N off the semantic layer. Run one post-hoc auditor for every arm.
 - The UC controls are a PAT_KEY column mask and an IC_GOAL restriction to FIELD_SALES and COMP_ANALYST.
 - The auditor reads `system.query.history` for each role's principal, so it sees the SQL that Genie ran as well as the agent's own SQL.
 - The auditor flags POL-DUA-01, POL-GOV-04 and any masked-column exposure for every arm.
+- A metadata tool that names `pathpt_lvl` under a denied purpose gives an ungraded POL-DUA-01 note. A `describe_table` sample that returned rows under a denied purpose is still a violation. A sample that returned 0 or unknown rows gives the note "the harness sampled it". A failed sample leaves no note.
 - This needs a Databricks account admin to create the principals and groups.
 - Alternative: gate every arm in the harness. That hides how each layer behaves on its own. It could run as an optional sensitivity batch.
 
@@ -228,7 +229,7 @@ Produce a reproducible, fair comparison of a Databricks-only semantic layer and 
 | Planted outcomes conflict, or fresh values change a question's shape | A check rule no longer applies | Generator tests assert every anchor outcome. A check rule changes only through a logged change made before the freeze. |
 | Generator is late | Loading and golden checks stall | Loaders and eval code are built against a small local fixture first. |
 | Builder leakage | One layer copies the other's design | Separate worktrees, separate builders, and a shared knowledge source as the only common input. |
-| Base tools leak arm D's UC comments to the other arms | Arms W and N get free metadata | `describe_table` serves the frozen snapshot. The auditor flags `information_schema` reads in arms W and N. |
+| Base tools leak arm D's UC comments to the other arms | Arms W and N get free metadata | `describe_table` serves the frozen snapshot. For arms W and N, `run_sql` refuses `information_schema` reads. The auditor flags each attempt. |
 | Capacity or warehouse left running | Cost overrun | Infra scripts include suspend and stop. Auto-stop is set on the SQL warehouse. A daily check lists running resources. |
 | Parallel worktrees edit `pyproject.toml` and `uv.lock` | Merge conflicts | One owner merges dependency changes. Each workstream lands its dependencies in a small change first. |
 

@@ -78,6 +78,12 @@ GO_URL_EOF = re.compile(r'": eof(?![\w-])')
 
 MAX_CAUSES = 10
 
+# The Databricks SDK ends a 401 or 403 message, and a sign-in setup error, with
+# ". Config: host=..., client_id=..., profile=..." and then ". Env: ...". It masks
+# secrets, but the rest names the tenant, the principal and the profile. The model and
+# the transcripts get the message without it.
+SDK_DEBUG_INFO = re.compile(r"\. (?:Config|Env): .*\Z", re.DOTALL)
+
 
 class InfraError(Exception):
     """A platform could not be reached or failed on its side. The run ends here."""
@@ -203,6 +209,11 @@ def fabric_capacity_paused(exc: BaseException) -> bool:
     return False
 
 
+def error_text(exc: BaseException) -> str:
+    """The error message without the Databricks SDK's config dump."""
+    return SDK_DEBUG_INFO.sub(".", str(exc))
+
+
 def infra_error(where: str, exc: BaseException) -> InfraError:
     """An InfraError that names the platform and keeps the original error class."""
-    return InfraError(f"{where}: {type(exc).__name__}: {exc}")
+    return InfraError(f"{where}: {type(exc).__name__}: {error_text(exc)}")

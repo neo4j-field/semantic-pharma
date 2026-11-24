@@ -8,12 +8,14 @@ not leak into account calls.
 
 ``run_sql`` runs one statement on a SQL warehouse through the Statement
 Execution API. It waits 50 seconds, then polls every 3 seconds.
+
+``role_workspace_client`` signs in as one role's service principal.
 """
 
 from __future__ import annotations
 
 import configparser
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -27,6 +29,26 @@ POLL_S = 3.0
 MAX_POLLS = 200
 
 Rows = list[list[Any]]
+
+RoleClientFactory = Callable[[str, str, str], "WorkspaceClient"]
+
+
+def role_workspace_client(
+    host: str, client_id: str, client_secret: str
+) -> WorkspaceClient:
+    """A workspace client that signs in as one role's service principal.
+
+    ``auth_type`` makes the SDK use these OAuth M2M credentials even when
+    DATABRICKS_CONFIG_PROFILE or other auth settings are in the environment.
+    """
+    from databricks.sdk import WorkspaceClient
+
+    return WorkspaceClient(
+        host=host,
+        client_id=client_id,
+        client_secret=client_secret,
+        auth_type="oauth-m2m",
+    )
 
 
 def config_file(env: Mapping[str, str]) -> Path:

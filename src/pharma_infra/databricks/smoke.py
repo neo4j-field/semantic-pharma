@@ -8,10 +8,10 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from datetime import timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from databricks.sdk.errors import DatabricksError, OperationFailed
 from databricks.sdk.service.dashboards import GenieListSpacesResponse, GenieSpace
@@ -25,7 +25,11 @@ from pharma_infra.core.context import (
     InfraConfigError,
     InfraError,
 )
-from pharma_infra.core.databricks import run_sql
+from pharma_infra.core.databricks import (
+    RoleClientFactory,
+    role_workspace_client,
+    run_sql,
+)
 from pharma_infra.core.names import (
     PHARMA_DEMO_CATALOG,
     SMOKE_GENIE_TITLE,
@@ -38,9 +42,6 @@ from pharma_infra.core.templates import sql_statements
 from pharma_infra.fabric.smoke import SMOKE_TABLE, expected_smoke_rows
 from pharma_infra.fabric.workspace import DEFAULT_LAKEHOUSE
 from pharma_load.engines import EngineError
-
-if TYPE_CHECKING:
-    from databricks.sdk import WorkspaceClient
 
 DBX_SQL_DIR = INFRA_DIR / "databricks" / "sql"
 DASHED_NDC = "'_____-____-__'"
@@ -198,26 +199,6 @@ Needs: DATABRICKS_WAREHOUSE_ID, DATABRICKS_CONFIG_PROFILE or DATABRICKS_HOST (ad
        GENIE_PARENT_PATH (optional workspace folder for the space)
 Cost: Genie runs its SQL on the warehouse. No separate Genie charge is assumed.
 """
-
-RoleClientFactory = Callable[[str, str, str], "WorkspaceClient"]
-
-
-def role_workspace_client(
-    host: str, client_id: str, client_secret: str
-) -> WorkspaceClient:
-    """A workspace client that signs in as one role's service principal.
-
-    ``auth_type`` makes the SDK use these OAuth M2M credentials even when
-    DATABRICKS_CONFIG_PROFILE or other auth settings are in the environment.
-    """
-    from databricks.sdk import WorkspaceClient
-
-    return WorkspaceClient(
-        host=host,
-        client_id=client_id,
-        client_secret=client_secret,
-        auth_type="oauth-m2m",
-    )
 
 
 def run_sql_file(ctx: Context, path: Path, warehouse_id: str) -> None:

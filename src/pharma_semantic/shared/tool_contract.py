@@ -196,6 +196,10 @@ ARM_D_FIXED_TOOL_SCHEMAS: dict[str, ToolSchema] = {
 BASE_TOOLS: tuple[str, ...] = tuple(BASE_TOOL_SCHEMAS)
 ARM_N_TOOLS: tuple[str, ...] = tuple(ARM_N_TOOL_SCHEMAS)
 ARM_D_FIXED_TOOLS: tuple[str, ...] = tuple(ARM_D_FIXED_TOOL_SCHEMAS)
+SAMPLE_TOOLS: frozenset[str] = frozenset({"describe_table"})
+"""Tools whose SQL the harness writes to show the model a few sample rows. A table
+they sample is not one the agent chose to read, so scoring leaves those statements
+out."""
 
 
 def utc_timestamp() -> str:

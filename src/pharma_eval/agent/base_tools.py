@@ -6,6 +6,9 @@ richer UC comments through uc_describe. Arm N's catalog swaps each table comment
 the graph's text, the curated description when there is one, else the warehouse
 comment (TableCatalog.with_comments). describe_table adds a few sample rows fetched
 through the run's principal.
+
+For arms W and N, run_sql also refuses a statement that reaches the semantic layer.
+The CLI gives those arms' base tools the fence from policies.yaml.
 """
 
 from __future__ import annotations
@@ -18,7 +21,11 @@ from typing import Any
 
 from pharma_eval.agent.registry import ToolContext, ToolError, ToolRegistry, ToolSpec
 from pharma_eval.agent.sql_backends import SqlBackend, SqlExecutionError
-from pharma_eval.agent.sql_guard import ReadOnlyViolationError, check_read_only
+from pharma_eval.agent.sql_guard import (
+    ReadOnlyViolationError,
+    SemanticFence,
+    check_read_only,
+)
 from pharma_semantic.shared.tool_contract import (
     BASE_TOOL_SCHEMAS,
     ROW_LIMIT,
@@ -162,6 +169,8 @@ class BaseTools:
     catalog: TableCatalog
     backends: dict[Platform, SqlBackend]
     describe_sample_rows: int = 3
+    fence: SemanticFence | None = None
+    """When set, run_sql refuses statements that reach the semantic layer."""
 
     def _backend(self, platform: Platform) -> SqlBackend:
         backend = self.backends.get(platform)
@@ -235,6 +244,10 @@ class BaseTools:
             # The auditor sees rejected attempts too, so they go into meta.sql.
             meta.sql.append(stamp.failed(str(exc)))
             return ToolResult(result=None, meta=meta, error=str(exc))
+        refusal = self.fence.refusal(sql) if self.fence is not None else None
+        if refusal is not None:
+            meta.sql.append(stamp.failed(refusal))
+            return ToolResult(result=None, meta=meta, error=refusal)
         try:
             out = self._backend(platform).execute(
                 sql, ctx.principal, ROW_LIMIT, TIMEOUT_S

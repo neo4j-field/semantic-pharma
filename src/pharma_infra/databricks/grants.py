@@ -3,8 +3,10 @@
 Each role group gets read access to pharma_demo, the parts of pharma_semantic
 arm D needs (see infra/databricks/sql/grants_pharma.sql) and, once it exists,
 the supply_demo foreign catalog. Each also gets SELECT on the pharma_semantic
-tables the Genie space lists, once pharma-dbx deploy has created them, and
-CAN_USE on the warehouse. Grants are idempotent.
+tables the Genie space lists, once pharma-dbx deploy has created them,
+CAN_USE on the warehouse and CAN_RUN on the Genie space in PHARMA_GENIE_SPACE_ID.
+Grants are idempotent. Last, it signs in as each role's service principal and
+checks that the role can open the Genie space.
 
 Earlier versions granted USE SCHEMA, SELECT and EXECUTE on the whole
 pharma_semantic catalog. Those legacy grants are listed as a warning, and
@@ -14,16 +16,25 @@ pharma_semantic catalog. Those legacy grants are listed as a warning, and
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
+
+from databricks.sdk.service.iam import AccessControlRequest, PermissionLevel
 
 from pharma_infra.core.cli import CommandGroup
 from pharma_infra.core.context import INFRA_DIR, REPO_DIR, Context, InfraError
-from pharma_infra.core.databricks import Rows, run_sql
+from pharma_infra.core.databricks import (
+    RoleClientFactory,
+    Rows,
+    role_workspace_client,
+    run_sql,
+)
 from pharma_infra.core.names import (
     PHARMA_ROLES,
     PHARMA_SEMANTIC_CATALOG,
     SUPPLY_FOREIGN_CATALOG,
 )
+from pharma_infra.core.roles import role_names
 from pharma_infra.core.templates import sql_statements
 from pharma_infra.databricks.catalogs import catalog_exists, exists
 
@@ -45,6 +56,14 @@ METRICS_PREFIX = f"{PHARMA_SEMANTIC_CATALOG}.metrics."
 LEGACY_CATALOG = PHARMA_SEMANTIC_CATALOG
 LEGACY_PRIVILEGES = ("USE SCHEMA", "SELECT", "EXECUTE")
 
+# The Genie space pharma-dbx deploy prints. The operator sets it in .env.
+GENIE_SPACE_ENV = "PHARMA_GENIE_SPACE_ID"
+
+# The Databricks SDK ends a sign-in or 401/403 message with ". Config: host=...,
+# client_id=..." and then ". Env: ...". The FAIL line leaves that part out, as
+# pharma_eval's error_text does.
+SDK_DEBUG_INFO = re.compile(r"\. (?:Config|Env): .*\Z", re.DOTALL)
+
 EPILOG = """\
 Grants each role group read access to pharma_demo, the parts of pharma_semantic
 arm D needs (see infra/databricks/sql/grants_pharma.sql) and, once it exists,
@@ -52,7 +71,12 @@ the supply_demo foreign catalog. Grants SELECT on each pharma_semantic table
 outside pharma_semantic.metrics that the Genie space lists, once it exists. The
 table list comes from data/semantic/databricks/genie/serialized_space.json, or
 from the committed semantic/databricks/genie/serialized_space.json. Grants
-CAN_USE on the warehouse to every role group.
+CAN_USE on the warehouse to every role group. Grants CAN_RUN on the Genie
+space in PHARMA_GENIE_SPACE_ID to every role group, once it is set.
+
+Last, it signs in as each role's service principal with
+PHARMA_DBX_<ROLE>_CLIENT_ID and PHARMA_DBX_<ROLE>_CLIENT_SECRET and reads the
+Genie space. A role that cannot read it is a FAIL, and grants exits 1.
 
 Earlier versions granted USE SCHEMA, SELECT and EXECUTE on the whole
 pharma_semantic catalog. grants lists any it finds as a warning.
@@ -64,6 +88,7 @@ after federation create and after pharma-dbx deploy.
 Needs: DATABRICKS_CONFIG_PROFILE (or DATABRICKS_HOST with auth) for a catalog
        owner or metastore admin
        DATABRICKS_WAREHOUSE_ID
+       PHARMA_GENIE_SPACE_ID and the role credentials, for the Genie steps
 Cost: runs a few statements on the warehouse, which starts it if stopped.
 """
 
@@ -183,11 +208,36 @@ def _warehouse_can_use(ctx: Context, warehouse: str) -> None:
     )
 
 
-def run(ctx: Context, *, revoke_legacy: bool = False) -> int:
-    """Grant each role its UC privileges and CAN_USE on the warehouse.
+def _found(ctx: Context, found: bool, what: str, skipped: str) -> bool:
+    """Whether to grant on an object, after its existence check.
 
-    With ``revoke_legacy`` it also revokes the legacy catalog grants on
-    pharma_semantic. Without it, it lists them as a warning.
+    A dry run cannot check, so the check returns False there. The dry run then
+    says so and lists the grants a live run makes when the object exists.
+    Otherwise a missing object logs ``skipped``.
+    """
+    if ctx.dry_run:
+        ctx.log(
+            f"[dry-run] {what}: existence not checked in a dry run. Listing its grants."
+        )
+        return True
+    if not found:
+        ctx.log(skipped)
+    return found
+
+
+def run(
+    ctx: Context,
+    *,
+    revoke_legacy: bool = False,
+    make_role_client: RoleClientFactory = role_workspace_client,
+) -> int:
+    """Grant the role groups their access, then check each role's Genie access.
+
+    Each role gets its UC privileges, CAN_USE on the warehouse and CAN_RUN on
+    the Genie space. Then each role must open the space. With
+    ``revoke_legacy`` it also revokes the legacy catalog grants on
+    pharma_semantic. Without it, it lists them as a warning. Returns 1 when a
+    role cannot open the space.
     """
     ctx.require_env("DATABRICKS_WAREHOUSE_ID")
     warehouse = ctx.get("DATABRICKS_WAREHOUSE_ID")
@@ -197,14 +247,21 @@ def run(ctx: Context, *, revoke_legacy: bool = False) -> int:
             f"Run the UC grants and revoke the legacy grants on {LEGACY_CATALOG} "
             f"on warehouse {warehouse}?"
         )
+    space_id = ctx.get(GENIE_SPACE_ENV)
+    if space_id:
+        question += (
+            f" It also adds CAN_RUN on Genie space {space_id} and checks that "
+            "each role can open it."
+        )
     ctx.confirm(f"{question} This starts the warehouse if it is stopped.")
 
-    has_supply = catalog_exists(ctx, SUPPLY_FOREIGN_CATALOG)
-    if not has_supply:
-        ctx.log(
-            f"Catalog {SUPPLY_FOREIGN_CATALOG} not found yet. Skipping its grants. "
-            "Re-run after pharma-infra databricks federation create."
-        )
+    has_supply = _found(
+        ctx,
+        catalog_exists(ctx, SUPPLY_FOREIGN_CATALOG),
+        f"Catalog {SUPPLY_FOREIGN_CATALOG}",
+        f"Catalog {SUPPLY_FOREIGN_CATALOG} not found yet. Skipping its grants. "
+        "Re-run after pharma-infra databricks federation create.",
+    )
 
     # Genie reads these tables as the user, so each needs a table grant once
     # pharma-dbx deploy has created it.
@@ -212,13 +269,14 @@ def run(ctx: Context, *, revoke_legacy: bool = False) -> int:
     ctx.log(f"Genie table list: {space_file}")
     found_tables = []
     for table in layer_tables(tables):
-        if table_exists(ctx, table):
+        if _found(
+            ctx,
+            table_exists(ctx, table),
+            f"Table {table}",
+            f"Table {table} not found yet. Skipping its grant. "
+            "Re-run after pharma-dbx deploy.",
+        ):
             found_tables.append(table)
-        else:
-            ctx.log(
-                f"Table {table} not found yet. Skipping its grant. "
-                "Re-run after pharma-dbx deploy."
-            )
 
     for role in PHARMA_ROLES:
         statements = sql_statements(GRANTS_PHARMA_SQL, {"ROLE": role})
@@ -233,7 +291,78 @@ def run(ctx: Context, *, revoke_legacy: bool = False) -> int:
 
     _legacy(ctx, warehouse, revoke_legacy)
     _warehouse_can_use(ctx, warehouse)
-    return 0
+    if not space_id:
+        ctx.log(
+            f"{GENIE_SPACE_ENV} is not set. Skipping the Genie space grant and "
+            "check. Set it to the id pharma-dbx deploy prints, then re-run."
+        )
+        return 0
+    _genie_can_run(ctx, space_id)
+    return 0 if _check_genie_access(ctx, space_id, make_role_client) else 1
+
+
+def _genie_can_run(ctx: Context, space_id: str) -> None:
+    """Add CAN_RUN on the Genie space for every role group.
+
+    pharma-dbx deploy creates the space with no grants, and Genie refuses a
+    principal with no permission on it. The update adds to the space's ACL and
+    keeps the entries already there.
+    """
+    acl = [
+        AccessControlRequest(group_name=role, permission_level=PermissionLevel.CAN_RUN)
+        for role in PHARMA_ROLES
+    ]
+    ctx.change(
+        f"update permissions on genie space {space_id}: CAN_RUN for "
+        + ", ".join(PHARMA_ROLES),
+        lambda: ctx.workspace().permissions.update(
+            "genie", space_id, access_control_list=acl
+        ),
+    )
+
+
+def _check_genie_access(
+    ctx: Context, space_id: str, make_role_client: RoleClientFactory
+) -> bool:
+    """Read the Genie space as each role's service principal.
+
+    The read is genie.get_space, which changes nothing. A role whose read fails
+    gets a FAIL line. A role with no credentials in .env gets a WARN and no
+    check. Returns False when any role failed.
+    """
+    ok = True
+    for names in role_names():
+        client_id = ctx.get(names.dbx_client_id_key)
+        client_secret = ctx.get(names.dbx_client_secret_key)
+        label = f"genie get-space {space_id} as {names.name}"
+        if ctx.dry_run:
+            ctx.log(f"+ {label}")
+            continue
+        if not client_id or not client_secret:
+            ctx.result(
+                "WARN",
+                f"{names.role.value}: {names.dbx_client_id_key} or "
+                f"{names.dbx_client_secret_key} is not set. Skipping its Genie "
+                "space check.",
+            )
+            continue
+        host = ctx.get("DATABRICKS_HOST") or ctx.workspace().config.host
+        ctx.log(f"+ {label}")
+        try:
+            client = make_role_client(host, client_id, client_secret)
+            client.genie.get_space(space_id)
+        except (OSError, ValueError) as exc:
+            # DatabricksError, ConnectionError and TimeoutError are OSError
+            # subclasses. The SDK raises ValueError when the role cannot sign in.
+            ok = False
+            ctx.result(
+                "FAIL",
+                f"{names.role.value} cannot open Genie space {space_id}: "
+                + SDK_DEBUG_INFO.sub("", str(exc)),
+            )
+            continue
+        ctx.result("PASS", f"{names.role.value} can open Genie space {space_id}")
+    return ok
 
 
 def register(group: CommandGroup) -> None:

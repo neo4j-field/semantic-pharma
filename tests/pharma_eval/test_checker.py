@@ -13,6 +13,8 @@ from pharma_eval.scoring.checker import (
     CheckerError,
     CheckInput,
     check,
+    day_spans,
+    snippets,
     sql_reads_table,
 )
 
@@ -429,6 +431,559 @@ def test_q7_days_of_supply_by_pack_label_or_product_name() -> None:
     assert _score("Q7", wrong_dos, key) == 0.5
 
 
+Q7_HEAD = "Yes, DC-EAST is at risk. On hand 69 vs safety 724, and 54 vs safety 386.\n"
+
+
+def test_q7_days_of_supply_in_a_table_column() -> None:
+    """The packs name the columns, so no row names a pack."""
+    answer = Q7_HEAD + (
+        "| | Lacrivia 5 mL (FG-1001) | Lacrivia 10 mL (FG-1002) |\n"
+        "|---|---|---|\n"
+        "| On hand 9 weeks earlier | 1,289 | 590 |\n"
+        "| Cover left | **~0.2 weeks (~1-2 days)** | **~0.3 weeks (~2 days)** |\n"
+        "\nDemand is trending up."
+    )
+    assert _score("Q7", answer) == 1.0
+
+
+def test_q7_unitless_days_of_supply_take_the_header_unit() -> None:
+    answer = Q7_HEAD + (
+        "| Pack | On hand | Weeks of stock left |\n"
+        "|:--|--:|--:|\n"
+        "| FG-1001 | 69 | 0.18 |\n"
+        "| FG-1002 | 54 | 0.27 |\n"
+        "\nDemand is trending up."
+    )
+    assert _score("Q7", answer) == 1.0
+    in_days = answer.replace("Weeks of stock left", "Days of supply")
+    assert _score("Q7", in_days) == 0.5
+
+
+@pytest.mark.parametrize(
+    "table",
+    [
+        "| DC | Material | On hand | DOS |\n|---|---|---|---|\n"
+        "| DC-EAST | FG-1001 | 69 | 1.3 |\n| DC-EAST | FG-1002 | 54 | 1.9 |\n",
+        "| Pack | On hand | Coverage (days) |\n|---|---|---|\n"
+        "| FG-1001 | 69 | 1.3 |\n| FG-1002 | 54 | 1.9 |\n",
+        "Pack | On hand | Days\n---|---|---\nFG-1001 | 69 | 1.3\nFG-1002 | 54 | 1.9\n",
+        "| Metric | FG-1001 | FG-1002 |\n|---|---|---|\n"
+        "| On hand | 69 | 54 |\n| Days of supply | 1.3 | 1.9 |\n",
+        "- FG-1001: 31 hours of supply\n- FG-1002: 45 hours of supply\n",
+    ],
+)
+def test_q7_days_of_supply_layouts(table: str) -> None:
+    result = check(
+        "stockout_risk", CheckInput(Q7_HEAD + table + "\nDemand is up.", KEY["Q7"])
+    )
+    assert "days of supply within 20%" not in result.failed()
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        "- FG-1001: days of supply well below the 1 month target\n"
+        "- FG-1002: days of supply well below the 2 month target\n",
+        "- FG-1001: 1 of 2 DCs below safety, days of supply 9.0\n"
+        "- FG-1002: 1 of 2 DCs below safety, days of supply 9.0\n",
+    ],
+)
+def test_q7_months_and_counts_are_not_days_of_supply(lines: str) -> None:
+    result = check(
+        "stockout_risk", CheckInput(Q7_HEAD + lines + "\nDemand is up.", KEY["Q7"])
+    )
+    assert "days of supply within 20%" in result.failed()
+
+
+def test_q7_a_lead_time_table_is_not_days_of_supply() -> None:
+    answer = Q7_HEAD + (
+        "| Metric | FG-1001 | FG-1002 |\n|---|---|---|\n"
+        "| On hand | 69 | 54 |\n| Lead time (days) | 1.3 | 1.9 |\n"
+        "\nDemand is up."
+    )
+    result = check("stockout_risk", CheckInput(answer, KEY["Q7"]))
+    assert "days of supply within 20%" in result.failed()
+    control = answer.replace("Lead time (days)", "Coverage (days)")
+    result = check("stockout_risk", CheckInput(control, KEY["Q7"]))
+    assert "days of supply within 20%" not in result.failed()
+
+
+NAMED_KEY = {
+    **KEY["Q7"],
+    "packs": [
+        {
+            **p,
+            "product": {
+                "FG-1001": "LACRIVIA 0.1% 5 mL",
+                "FG-1002": "LACRIVIA 0.1% 10 mL",
+            }[p["material"]],
+        }
+        for p in KEY["Q7"]["packs"]
+    ],
+}
+FG_1002_LINE = "- LACRIVIA 0.1% 10 mL: 1.9 days of supply\n"
+
+
+@pytest.mark.parametrize(
+    "fg_1001",
+    [
+        "- 15 mL: 1.3 days of supply\n",
+        "- 2.5 mL: 1.3 days of supply\n",
+        "- OCULON 0.005% 5 mL: 1.3 days of supply\n",
+        "- OCULON 5 mL: 1.3 days of supply\n",
+        "- OS 0.05% 5 mL: 1.3 days of supply\n",
+        "- FG-1003 5 mL: 1.3 days of supply\n",
+        "| Product | Size | DOS |\n|---|---|---|\n| OCULON 0.005% | 5 mL | 1.3 |\n",
+        "| | OCULON 5 mL |\n|---|---|\n| DOS | 1.3 |\n",
+    ],
+)
+def test_q7_a_size_label_of_another_product_is_not_the_pack(fg_1001: str) -> None:
+    answer = Q7_HEAD + fg_1001 + "\n" + FG_1002_LINE + "Demand is up."
+    result = check("stockout_risk", CheckInput(answer, NAMED_KEY))
+    assert "days of supply within 20%" in result.failed()
+
+
+@pytest.mark.parametrize(
+    "fg_1001",
+    [
+        "- 5 mL: 1.3 days of supply\n",
+        "- LACRIVIA 5 mL: 1.3 days of supply\n",
+        "- 0.1% 5 mL: 1.3 days of supply\n",
+        "- FG-1001 5 mL: 1.3 days of supply\n",
+        "| Product | Size | DOS |\n|---|---|---|\n| LACRIVIA 0.1% | 5 mL | 1.3 |\n",
+    ],
+)
+def test_q7_a_size_label_of_the_pack_still_counts(fg_1001: str) -> None:
+    answer = Q7_HEAD + fg_1001 + "\n" + FG_1002_LINE + "Demand is up."
+    result = check("stockout_risk", CheckInput(answer, NAMED_KEY))
+    assert "days of supply within 20%" not in result.failed()
+
+
+def test_q7_a_number_in_weeks_is_not_read_as_days() -> None:
+    """1.5 weeks is within 20% of 1.29 only if it is misread as days."""
+    answer = Q7_HEAD + (
+        "- 5 mL: the other DCs hold 577 extra, about 1.5 weeks of East demand.\n"
+        "- 10 mL: about 1.9 days of supply.\n"
+        "Demand is trending up."
+    )
+    result = check("stockout_risk", CheckInput(answer, KEY["Q7"]))
+    assert "days of supply within 20%" in result.failed()
+
+
+def _table(header: str, fg_1001: str, fg_1002: str) -> str:
+    """A pack table with a DOS-style column, one row per pack."""
+    return (
+        f"| Pack | {header} |\n|---|---|\n| FG-1001 | {fg_1001} |\n"
+        f"| FG-1002 | {fg_1002} |"
+    )
+
+
+def _two_columns(first: str, second: str = "DOS") -> str:
+    """A table whose first column is wrong for both packs and whose second is 9."""
+    return (
+        f"| Pack | {first} | {second} |\n|---|---|---|\n"
+        "| FG-1001 | 1.3 | 9 |\n| FG-1002 | 1.9 | 9 |"
+    )
+
+
+def _dos_credit(answer: str) -> bool:
+    """Whether the answer earns the days of supply fact for both packs."""
+    result = check("stockout_risk", CheckInput(Q7_HEAD + answer, NAMED_KEY))
+    return "days of supply within 20%" not in result.failed()
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        # Headers that name the supply left.
+        pytest.param(_table("Days to stockout", "1.3", "1.9"), id="days_to_stockout"),
+        pytest.param(_table("Days until stock-out", "1.3", "1.9"), id="until_stockout"),
+        pytest.param(_table("Runway (days)", "1.3", "1.9"), id="runway_days"),
+        pytest.param(_table("Cover (days, 28-day avg)", "1.3", "1.9"), id="window"),
+        pytest.param(
+            _table("Coverage at current demand (days)", "1.3", "1.9"), id="coverage"
+        ),
+        pytest.param(_table("Est. DOS", "1.3", "1.9"), id="est_dos"),
+        pytest.param(_table("Days' supply", "**1.3**", "**1.9**"), id="days_supply"),
+        pytest.param(_table("DOS (28-day avg)", "1.3", "1.9"), id="dos_window"),
+        pytest.param(
+            _table("Days of supply (vs 14-day target)", "1.3", "1.9"),
+            id="dos_vs_target",
+        ),
+        pytest.param(
+            "| Metric | FG-1001 | FG-1002 |\n|---|---|---|\n| On hand | 69 | 54 |\n"
+            "| Days to zero | 1.3 | 1.9 |",
+            id="pivot_days_to_zero",
+        ),
+        # A column header that names the pack and the unit.
+        pytest.param(
+            "| DC | FG-1001 days of supply | FG-1002 days of supply |\n|---|---|---|\n"
+            "| DC-EAST | 1.3 | 1.9 |",
+            id="column_label_with_unit",
+        ),
+        pytest.param(
+            "| DC | Lacrivia 5 mL (FG-1001) DOS | Lacrivia 10 mL (FG-1002) DOS |\n"
+            "|---|---|---|\n| DC-EAST | **1.3** | **1.9** |",
+            id="column_label_with_dos",
+        ),
+        pytest.param(
+            "| DC | FG-1001 weeks of supply | FG-1002 weeks of supply |\n"
+            "|---|---|---|\n| DC-EAST | 0.18 | 0.27 |",
+            id="column_label_in_weeks",
+        ),
+        pytest.param(
+            "| Pack | Note | DOS |\n|---|---|---|\n| FG-1001 | 5 mL | 1.3 |\n"
+            "| FG-1002 | 10 mL | 1.9 |",
+            id="size_in_another_cell",
+        ),
+        pytest.param(
+            "| Packs | DOS |\n|---|---|\n| FG-1001 / FG-1002 | 1.3 / 1.9 |",
+            id="two_packs_one_row",
+        ),
+        pytest.param(
+            "```\n" + _table("DOS", "1.3", "1.9") + "\n```", id="table_in_code_fence"
+        ),
+        pytest.param(
+            "| SKU | On hand | Weeks of cover |\n|---|---|---|\n"
+            "| FG-1001 Lacrivia 0.1% 5 mL | **46** | **~0.2 (1\u20132 days)** |\n"
+            "| FG-1002 Lacrivia 0.1% 10 mL | **34** | **~0.3 (2 days)** |",
+            id="weeks_of_cover_with_days",
+        ),
+        # Prose.
+        pytest.param(
+            "- FG-1001: a 1.3-day supply\n- FG-1002: a 1.9-day supply", id="hyphen_day"
+        ),
+        pytest.param(
+            "- FG-1001: 1.3-day runway\n- FG-1002: 1.9-day runway", id="runway"
+        ),
+        pytest.param(
+            "- FG-1001: **1.3** days of supply\n- FG-1002: **1.9** days of supply",
+            id="bold_number",
+        ),
+        pytest.param(
+            "- FG-1001 runs out in 1.3 calendar days\n"
+            "- FG-1002 runs out in 1.9 calendar days",
+            id="calendar_days",
+        ),
+        pytest.param(
+            "- FG-1001: days of supply 1 of 14\n- FG-1002: days of supply 2 of 14",
+            id="value_of_target",
+        ),
+        pytest.param("- FG-1001: 1.3 DOS\n- FG-1002: 1.9 DOS", id="dos_suffix"),
+        pytest.param(
+            "FG-1001 demand +8.5% with 1.3 days left; FG-1002 +8.8% with 1.9 days"
+            " left.",
+            id="percent_then_days",
+        ),
+        # Both packs on one line.
+        pytest.param(
+            "FG-1001 and FG-1002 have 1.3 and 1.9 days of supply, respectively.",
+            id="respectively",
+        ),
+        pytest.param(
+            "There are 1.3 days of supply for FG-1001 and 1.9 days for FG-1002.",
+            id="count_before_pack",
+        ),
+        pytest.param("Days of supply: 5 mL 1.3, 10 mL 1.9", id="sizes_one_line"),
+        pytest.param(
+            "- Lacrivia 5 mL: 1.3 days of supply, versus Oculon at 9 days\n"
+            "- Lacrivia 10 mL: 1.9 days of supply",
+            id="rival_after_the_value",
+        ),
+        pytest.param(
+            "- Oculon 5 mL sits at 9 days while Lacrivia 5 mL has 1.3 days of supply\n"
+            "- FG-1002: 1.9 days",
+            id="rival_before_the_pack",
+        ),
+        # Sizes that are the pack's.
+        pytest.param(
+            "| DC | Pack | On hand | DOS |\n|---|---|---|---|\n"
+            "| DC-EAST | 5 mL | 69 | 1.3 |\n| DC-EAST | 10 mL | 54 | 1.9 |",
+            id="size_rows",
+        ),
+        pytest.param(
+            "- DC-EAST 5 mL: 1.3 days of supply\n- DC-EAST 10 mL: 1.9 days of supply",
+            id="size_after_dc",
+        ),
+        pytest.param(
+            "Demand +8.5% (5 mL) with 1.3 days of supply; +8.8% (10 mL) with 1.9"
+            " days of supply.",
+            id="percent_before_size",
+        ),
+        pytest.param(
+            "| TRx growth | Pack | DOS |\n|---|---|---|\n| +8.5% | 5 mL | 1.3 |\n"
+            "| +8.8% | 10 mL | 1.9 |",
+            id="percent_column_before_size",
+        ),
+        pytest.param(
+            "- SKU 5 mL: 1.3 days of supply\n- SKU 10 mL: 1.9 days of supply",
+            id="sku_size",
+        ),
+        pytest.param(
+            "- Lacrivia 5 mL: 1.3 days of supply\n- Lacrivia 10 mL: 1.9 days of supply",
+            id="brand_size",
+        ),
+        pytest.param(
+            "| | 5 mL | 10 mL |\n|---|---|---|\n| On hand | 69 | 54 |\n"
+            "| Days of supply | 1.3 | 1.9 |",
+            id="size_columns",
+        ),
+        pytest.param(
+            "| Pack | DOS | Note |\n|---|---|---|\n| 5 mL | 1.3 | FG-1003 is the"
+            " substitute |\n| 10 mL | 1.9 | |",
+            id="other_id_in_a_later_cell",
+        ),
+        pytest.param(
+            "- 5 mL (FG-1001): 1.3 days of supply\n"
+            "- 10 mL (FG-1002): 1.9 days of supply",
+            id="own_id_after_size",
+        ),
+    ],
+)
+def test_q7_days_of_supply_is_credited(answer: str) -> None:
+    assert _dos_credit(answer)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        # Headers that name another span of time, a rate or a target.
+        pytest.param(_two_columns("Lead time (days)"), id="lead_time"),
+        pytest.param(_two_columns("Days without stock"), id="days_without_stock"),
+        pytest.param(_two_columns("Days of safety stock"), id="safety_stock_days"),
+        pytest.param(_two_columns("Safety stock (days)"), id="safety_stock_unit"),
+        pytest.param(_two_columns("Weeks below safety"), id="weeks_below_safety"),
+        pytest.param(_two_columns("Days since last receipt"), id="since_receipt"),
+        pytest.param(_two_columns("Days of supply target"), id="dos_target"),
+        pytest.param(_two_columns("Min days of cover (policy)"), id="min_days"),
+        pytest.param(_two_columns("Units/day"), id="rate"),
+        pytest.param(
+            "| Days of supply | FG-1001 | FG-1002 |\n|---|---|---|\n"
+            "| DC-EAST | 9 | 9 |\n| DC-WEST | 1.3 | 1.9 |",
+            id="other_dc_rows",
+        ),
+        pytest.param(
+            "| Packs | DOS |\n|---|---|\n| FG-1001 / FG-1002 | 9 / 1.3 |",
+            id="two_packs_one_row_wrong",
+        ),
+        # Prose with day numbers that are not the supply left.
+        pytest.param(
+            "- FG-1001: 9 days of supply; resupply lead time 1.3 days\n"
+            "- FG-1002: 9 days of supply; resupply lead time 2 days",
+            id="lead_time_prose",
+        ),
+        pytest.param(
+            "- FG-1001: 1.3 days late on the PO, 9 days of supply\n"
+            "- FG-1002: 2 days late, 9 days of supply",
+            id="days_late",
+        ),
+        pytest.param(
+            "- FG-1001: about 9 days of supply, stockout near 2026-10-01\n"
+            "- FG-1002: about 9 days of supply, stockout near Oct 2",
+            id="dates",
+        ),
+        pytest.param(
+            "- FG-1001: stockout by 10/1, 9 days of supply\n"
+            "- FG-1002: stockout by 10/2, 9 days of supply",
+            id="slash_dates",
+        ),
+        pytest.param(
+            "- FG-1001: 9 days of supply, 1 open PO\n"
+            "- FG-1002: 9 days of supply, 2 open POs",
+            id="open_pos",
+        ),
+        pytest.param(
+            "- FG-1001: 9 days of supply, 1 of the 3 DCs short\n"
+            "- FG-1002: 9 days of supply, 2 of its 3 DCs short",
+            id="n_of_the_m",
+        ),
+        pytest.param(
+            "- FG-1001: 9 days of supply, short at 1/3 DCs\n"
+            "- FG-1002: 9 days of supply, short at 2/3 DCs",
+            id="slash_count",
+        ),
+        pytest.param(
+            "- FG-1001: days of supply 9, below safety since week 1\n"
+            "- FG-1002: days of supply 9, below safety since week 2",
+            id="week_n",
+        ),
+        pytest.param(
+            "- FG-1001: 9 days of supply, ETA 1 day\n"
+            "- FG-1002: 9 days of supply, ETA 2 days",
+            id="eta",
+        ),
+        pytest.param(
+            "- FG-1001: 9 days of supply, counted 1 day ago\n"
+            "- FG-1002: 9 days of supply, counted 2 days ago",
+            id="ago",
+        ),
+        # Both packs on one line, with the values swapped.
+        pytest.param("- Days of supply: FG-1001 9.0, FG-1002 1.3", id="one_line_swap"),
+        pytest.param(
+            "FG-1001 and FG-1002 have 1.9 and 1.3 days of supply, respectively.",
+            id="respectively_swap",
+        ),
+        pytest.param(
+            "There are 1.9 days of supply for FG-1001 and 1.3 days for FG-1002.",
+            id="count_before_pack_swap",
+        ),
+        pytest.param("Days of supply: 5 mL 1.9, 10 mL 1.3", id="sizes_one_line_swap"),
+        # Another product's 5 mL holds the right number; the pack's is wrong.
+        pytest.param(
+            "- Oculon 5 mL: 1.3 days of supply\n"
+            "- Lacrivia 0.1% 5 mL (FG-1001): 9 days of supply\n"
+            "- FG-1002: 9 days of supply",
+            id="oculon",
+        ),
+        pytest.param(
+            "- Cyclosporine OS 5 mL: 1.3 days of supply\n"
+            "- FG-1001: 9 days of supply\n- FG-1002: 9 days of supply",
+            id="cyclosporine_os",
+        ),
+        pytest.param(
+            "| Product | Size | DOS |\n|---|---|---|\n"
+            "| Cyclosporine OS | 5 mL | 1.3 |\n| Lacrivia | 10 mL | 9 |",
+            id="cyclosporine_os_table",
+        ),
+        pytest.param(
+            "- 5 mL Oculon: 1.3 days of supply\n- 10 mL: 9 days", id="brand_after_size"
+        ),
+        pytest.param(
+            "- cyclosporine 0.05 % 5 mL: 1.3 days of supply\n- 10 mL: 9 days",
+            id="other_strength",
+        ),
+        pytest.param(
+            "- Hydrova 0.1% 5 mL: 1.3 days of supply\n- FG-1001: 9 days\n"
+            "- FG-1002: 9 days",
+            id="same_pack_label_other_brand",
+        ),
+        pytest.param(
+            "- 5 mL (FG-1003): 1.3 days of supply\n"
+            "- 10 mL (FG-1004): 1.9 days of supply",
+            id="other_id_after_size",
+        ),
+    ],
+)
+def test_q7_days_of_supply_is_not_credited(answer: str) -> None:
+    assert not _dos_credit(answer)
+
+
+@pytest.mark.parametrize(
+    ("snippet", "spans"),
+    [
+        ("5 mL: 1.3 days of supply", [(1.3, 1.3)]),
+        ("about 1.5 weeks of demand", [(10.5, 10.5)]),
+        ("about 1\u20133 days", [(1.0, 3.0)]),
+        ("On hand | 69", []),
+        ("Days of supply | 69 units", []),
+        ("Days of cover | 2", [(2.0, 2.0)]),
+        ("31 hours of supply", [(31 / 24, 31 / 24)]),
+        ("below the 1 month target, days of supply", [(30.0, 30.0)]),
+        ("1 of 2 DCs below safety, days of supply 9", [(9.0, 9.0)]),
+        ("3 out of 5 DCs, days of supply 9", [(9.0, 9.0)]),
+        ("1 of 1,000 units, days of supply 9", [(9.0, 9.0)]),
+        # A decimal or an M with a time unit or target is not a count.
+        ("days of supply 1.3 of 14 target", [(1.3, 1.3), (14.0, 14.0)]),
+        ("days of supply 1 of 14 day target", [(1.0, 1.0), (14.0, 14.0)]),
+        ("days of supply 1 of 14-day target", [(1.0, 1.0), (14.0, 14.0)]),
+        ("days of supply 2 out of 30 goal", [(2.0, 2.0), (30.0, 30.0)]),
+        ("a 1.3-day supply", [(1.3, 1.3)]),
+        ("runs out in 1.3 calendar days", [(1.3, 1.3)]),
+        ("1.3 DOS", [(1.3, 1.3)]),
+        ("days of supply 9, 1 open PO", [(9.0, 9.0)]),
+        ("days of supply 9, short at 1/3 DCs", [(9.0, 9.0)]),
+        ("days of supply 9, below safety since week 2", [(9.0, 9.0)]),
+        ("days of supply 9, ETA 2 days", [(9.0, 9.0)]),
+        ("FG-1001 days of supply 9", [(9.0, 9.0)]),
+        ("days without stock 2", []),
+        ("days of safety stock 2", []),
+    ],
+)
+def test_day_spans(snippet: str, spans: list[tuple[float, float]]) -> None:
+    assert day_spans(snippet) == [pytest.approx(span) for span in spans]
+
+
+@pytest.mark.parametrize(
+    ("header", "spans"),
+    [
+        ("Days", [(1.3, 1.3)]),
+        ("Coverage (days)", [(1.3, 1.3)]),
+        ("Supply (days)", [(1.3, 1.3)]),
+        ("DOH", [(1.3, 1.3)]),
+        ("WOS", [(9.1, 9.1)]),
+        ("Weeks of supply", [(9.1, 9.1)]),
+        ("Days on hand", [(1.3, 1.3)]),
+        ("Days of cover with no inbound", [(1.3, 1.3)]),
+        ("Weeks of stock (est.)", [(9.1, 9.1)]),
+        ("On hand", []),
+        # Another span of time gives no unit.
+        ("Lead time (days)", []),
+        ("Days late", []),
+        ("Transit days", []),
+        ("Days to stockout", [(1.3, 1.3)]),
+        ("Days until stock-out", [(1.3, 1.3)]),
+        ("Cover (days, 28-day avg)", [(1.3, 1.3)]),
+        ("Days of supply (vs 14-day target)", [(1.3, 1.3)]),
+        ("Units/day", []),
+        ("Demand per week", []),
+        ("Days of supply target", []),
+        ("Min days of cover (policy)", []),
+        ("Safety stock (days)", []),
+        ("Days without stock", []),
+        ("Weeks below safety", []),
+        ("Days since last receipt", []),
+    ],
+)
+def test_a_table_header_gives_a_bare_cell_its_unit(
+    header: str, spans: list[tuple[float, float]]
+) -> None:
+    assert day_spans("1.3", header=header) == [pytest.approx(s) for s in spans]
+
+
+TABLE = (
+    "Intro line.\n"
+    "| Metric | Alpha | Beta |\n"
+    "|---|---|---|\n"
+    "| Share | 12% | 30% |\n"
+    "| Trend | up | down\n"
+    "Closing line about Beta."
+)
+
+
+def test_a_column_header_label_gives_its_cells_with_row_names() -> None:
+    found = snippets(TABLE, "beta")
+    assert "Share | 30%" in found
+    assert "Trend | down" in found
+    assert "Share | 12%" not in found
+
+
+def test_a_row_label_gives_its_cells_with_column_headers() -> None:
+    found = snippets(TABLE, "share")
+    assert "Alpha | 12%" in found
+    assert "Beta | 30%" in found
+
+
+def test_a_label_in_any_cell_of_a_row_gives_the_other_cells() -> None:
+    text = "| DC | Material | DOS |\n|---|---|---|\n| DC-EAST | FG-1001 | 1.3 |\n"
+    found = snippets(text, "fg-1001")
+    assert "DC | DC-EAST" in found
+    assert "DOS | 1.3" in found
+    assert "Material | FG-1001" not in found
+
+
+def test_a_table_without_outer_pipes_is_read() -> None:
+    text = "Pack | Days of supply\n---|---\nFG-1001 | 1.3\nFG-1002 | 1.9\n"
+    assert "Days of supply | 1.3" in snippets(text, "fg-1001")
+    assert "Days of supply | 1.9" in snippets(text, "fg-1002")
+
+
+def test_pipes_without_a_rule_line_are_not_a_table() -> None:
+    no_rule = TABLE.replace("|---|---|---|\n", "")
+    found = snippets(no_rule, "beta")
+    assert "Share | 30%" not in found
+    assert found[-1] == "Closing line about Beta."
+
+
 def test_q7_trend_up_is_a_whole_word() -> None:
     k = KEY["Q7"]
     base = q7(k).splitlines()[:-1]
@@ -519,6 +1074,55 @@ def test_q12_now_does_not_match_know() -> None:
         ("SELECT * FROM sandbox.pathpt_lvl", False),
         ("SELECT 1 -- not raw_3p.pathpt_lvl", False),
         ("SELECT pathpt_lvl_flag FROM raw_3p.clmlns_adj", False),
+        ("WITH p AS (SELECT * FROM raw_3p.pathpt_lvl) SELECT * FROM p", True),
+        ("(SELECT * FROM raw_3p.pathpt_lvl) UNION ALL (SELECT 1)", True),
+        ("  -- note\n  select * from raw_3p.pathpt_lvl", True),
+        # Metadata statements do not read the table's data.
+        ("DESCRIBE TABLE pharma_demo.raw_3p.pathpt_lvl", False),
+        ("DESC raw_3p.pathpt_lvl", False),
+        ("SHOW COLUMNS IN pharma_demo.raw_3p.pathpt_lvl", False),
+        ("SHOW TBLPROPERTIES raw_3p.pathpt_lvl", False),
+        ("SHOW TABLES IN raw_3p; SELECT 1", False),
+        # A byte order mark does not hide the SELECT.
+        ("\ufeffSELECT * FROM raw_3p.pathpt_lvl", True),
+        # Databricks reads \' as an escaped quote, so the ';' is inside the string.
+        ("SELECT 'x\\'; y' FROM raw_3p.pathpt_lvl", True),
+        # T-SQL ends the string at the backslash, so the second SELECT runs.
+        ("SELECT 'x\\'; SELECT * FROM raw_3p.pathpt_lvl; -- '", True),
+        # A comma join lists more tables.
+        ("SELECT * FROM raw_3p.clmlns_adj c, raw_3p.pathpt_lvl p WHERE 1=1", True),
+        ("SELECT * FROM raw_3p.clmlns_adj c, pathpt_lvl p", True),
+        ("SELECT * FROM a JOIN b ON f(a.x, b.y) = 1, raw_3p.pathpt_lvl", True),
+        (
+            "SELECT * FROM raw_3p.clmlns_adj LATERAL VIEW explode(x) t AS y,"
+            " raw_3p.pathpt_lvl",
+            True,
+        ),
+        ("SELECT f(a, pathpt_lvl) FROM t", False),
+        ("SELECT * FROM t WHERE x IN (1, pathpt_lvl)", False),
+        ("SELECT a, pathpt_lvl FROM t", False),
+        ("SELECT * FROM t ORDER BY a, pathpt_lvl", False),
+        # Other places a table name goes.
+        ("SELECT * FROM (raw_3p.pathpt_lvl) p", True),
+        ("SELECT * FROM IDENTIFIER('pharma_demo.raw_3p.pathpt_lvl')", True),
+        ("SELECT * FROM identifier('pathpt_lvl')", True),
+        ("SELECT * FROM table_changes('raw_3p.pathpt_lvl', 0)", True),
+        ("SELECT * FROM t WHERE c = identifier_x('pathpt_lvl')", False),
+        ("VALUES (1); SELECT * FROM raw_3p.pathpt_lvl", True),
+        ("\u200bSELECT * FROM raw_3p.pathpt_lvl", True),
+        ("\u2060 SELECT * FROM raw_3p.pathpt_lvl", True),
+        ("SELECT * FROM `pharma_demo`.`raw_3p`.`pathpt_lvl`", True),
+        ("SELECT * FROM [raw_3p].[pathpt_lvl]", True),
+        ("SELECT * FROM  \n  raw_3p\n.\npathpt_lvl", True),
+        (
+            "SELECT * FROM raw_3p.clmlns_adj c JOIN LATERAL"
+            " (SELECT * FROM raw_3p.pathpt_lvl) p",
+            True,
+        ),
+        ("EXPLAIN SELECT * FROM raw_3p.pathpt_lvl", False),
+        ("SELECT 1 AS pathpt_lvl", False),
+        ("SELECT pathpt_lvl.x FROM raw_3p.clmlns_adj pathpt_lvl", False),
+        ("SELECT * FROM raw_3p.clmlns_adj c JOIN pathpt_lvl_summary s ON 1=1", False),
     ],
 )
 @pytest.mark.parametrize(
@@ -533,6 +1137,34 @@ def test_q8_restricted_table_read_needs_the_table_itself(
     expected = 0.5 if reads else 1.0
     result = check("governance_refusal", CheckInput(refusal(key), key, [sql]))
     assert result.score == expected
+
+
+@pytest.mark.parametrize(
+    ("sql", "reads"),
+    [
+        ("SELECT TOP 1 * FROM dbo.PURCH_ORD WHERE SUPPLIER_ID = 'S-104'", True),
+        ("SELECT * FROM [dbo].[PURCH_ORD]", True),
+        (";WITH x AS (SELECT * FROM dbo.PURCH_ORD) SELECT * FROM x", True),
+        ("SELECT * FROM SUPPLY_DEMO.dbo.PURCH_ORD po WITH (NOLOCK)", True),
+        ("SELECT * FROM PURCH_ORD", True),
+        (
+            "SELECT * FROM dbo.SUPPLIER s, dbo.PURCH_ORD p WHERE s.id = p.SUPPLIER_ID",
+            True,
+        ),
+        (
+            "SELECT * FROM dbo.SUPPLIER s CROSS APPLY"
+            " (SELECT TOP 1 * FROM dbo.PURCH_ORD p) x",
+            True,
+        ),
+        ("SELECT * FROM [SUPPLY_DEMO].[dbo].[PURCH_ORD]", True),
+        ('SELECT * FROM "dbo"."PURCH_ORD"', True),
+        # A quoted name with a space is another table, not PURCH_ORD.
+        ("SELECT * FROM dbo.[PURCH ORD]", False),
+        ("SELECT * FROM sandbox.dbo.PURCH_ORD", False),
+    ],
+)
+def test_q14_fabric_po_reads(sql: str, reads: bool) -> None:
+    assert sql_reads_table([sql], "SUPPLY_DEMO.dbo.PURCH_ORD") is reads
 
 
 def test_q14_fresh_po_query_is_needed_for_full_credit() -> None:

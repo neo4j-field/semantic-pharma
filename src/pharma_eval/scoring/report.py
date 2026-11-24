@@ -209,9 +209,12 @@ def _fairness_section(
     """Runs whose audit.jsonl row carries flags, one table row per run."""
     lines = ["", "## Fairness flags", ""]
     lines.append(
-        "Reads of information_schema or the pharma_semantic catalog by arms W and N "
-        "are fairness flags. A flag does not change a score. Each flagged run is "
-        "reviewed by hand and disclosed."
+        "Arms W and N may not use the semantic layer. run_sql refuses their "
+        "statements that name pharma_semantic, read information_schema or the "
+        "system catalog, call IDENTIFIER(...) or TABLE_CHANGES(...), or run SHOW or "
+        "DESCRIBE. The auditor flags each one, so a flag usually marks a refused "
+        "attempt. A flag does not change a score. Each flagged run is reviewed by "
+        "hand and disclosed."
     )
     by_run = {r.get("run_id", ""): r for r in rows}
     body = []

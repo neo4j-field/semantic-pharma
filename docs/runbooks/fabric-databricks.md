@@ -364,7 +364,9 @@ uv run pharma-infra databricks grants
 uv run pharma-dbx snapshot --dir data/semantic/databricks
 ```
 
-- **Grants:** The second grants run adds SELECT on the `pharma_semantic` tables that the Genie space lists. Those tables exist only after step 15. `grants` reads the table list from `data/semantic/databricks/genie/serialized_space.json`. When that file is missing, it reads the committed `semantic/databricks/genie/serialized_space.json`. It skips any table that does not exist yet, and it does not need the Genie space to be deployed.
+- **Grants:** The second grants run adds SELECT on the `pharma_semantic` tables that the Genie space lists. Those tables exist only after step 15. `grants` reads the table list from `data/semantic/databricks/genie/serialized_space.json`. When that file is missing, it reads the committed `semantic/databricks/genie/serialized_space.json`. It skips any table that does not exist yet.
+- **Genie space access:** When `PHARMA_GENIE_SPACE_ID` is set, `grants` also gives each role group `CAN_RUN` on the Genie space. Deploy creates the space with no grants, so the role principals cannot open it until this runs. Set `PHARMA_GENIE_SPACE_ID` from step 15 first.
+- **Genie space check:** `grants` then signs in as each role's service principal and reads the space. This read changes nothing. Each role gets a `PASS` or a `FAIL` line. `grants` exits 1 when any role fails. A role with no credentials in `.env` gets a `WARN`, and its check is skipped.
 - **Snapshot:** `snapshot` prints the layer hash. The hash covers the Genie space, the UC metadata dump and the metric view YAML. The evaluation records it.
 - **Cost:** The grants use a few warehouse minutes. The snapshot runs locally.
 
@@ -426,6 +428,7 @@ uv run pharma-infra fabric principals show
 | "Insufficient privileges" from `fabric principals create` | The tenant blocks app and group creation for your account. | Ask an Entra admin to create the apps and the group with you as owner. Or ask for Application Developer plus a role that can create security groups. Or set `fabric.auth: azure_cli` in `eval/config/harness.yaml` to run without the role apps, with no per-role security on Fabric. |
 | `databricks principals create` fails on auth | The account profile is missing or you are not an account admin. | Log in with the account profile and set `DATABRICKS_ACCOUNT_PROFILE`. |
 | A role principal gets "permission denied" on `supply_demo` or `pharma_semantic` | The grants ran before the catalog or the layer existed. | Run `uv run pharma-infra databricks grants` again. |
+| `genie_ask` says "does not have read permission for node", or `grants` prints `RESULT FAIL: <ROLE> cannot open Genie space` | The role group has no `CAN_RUN` on the Genie space. | Set `PHARMA_GENIE_SPACE_ID` in `.env`, then run `uv run pharma-infra databricks grants` again. |
 | `pharma-load` says a setting is missing | The setting is empty or missing in `.env`. | Fill in the named setting in `.env`. |
 | "live deploy needs --var ..." | A placeholder in the plan has no value. | Pass the named `--var KEY=VALUE` flags. |
 | Deploy stops on two matching Genie spaces | Two spaces share the same title and parent path. | Pass `--var GENIE_SPACE_ID=<id>` for the space to keep. |

@@ -11,6 +11,7 @@ from pharma_eval.agent.arm_tools import (
     build_registry,
 )
 from pharma_eval.agent.base_tools import BaseTools
+from pharma_eval.agent.cli import _registries
 from pharma_eval.agent.config import (
     ArmConfig,
     ArmToolConfig,
@@ -27,6 +28,7 @@ from pharma_eval.agent.fakes import (
 from pharma_eval.agent.genie import GenieAdapter, GenieMessageState
 from pharma_eval.agent.registry import ToolContext, ToolError, ToolRegistry, ToolSpec
 from pharma_eval.agent.sql_backends import QueryResult, SqlBackend
+from pharma_eval.agent.sql_guard import semantic_fence
 from pharma_eval.records import Arm
 from pharma_semantic.shared.knowledge import load_knowledge, role_names
 from pharma_semantic.shared.tool_contract import (
@@ -145,6 +147,38 @@ def test_arm_registries_from_config(root: Path, ctx: ToolContext) -> None:
     n_registry = build_registry(arms[Arm.NEO4J], deps)
     stub = n_registry.dispatch("check_policy", {}, ctx)
     assert stub.error is not None
+
+
+SEMANTIC_SQL = "SELECT pharma_semantic.tools.check_policy('MARKET_ACCESS', 'x')"
+
+
+def test_fenced_run_sql_refuses_the_semantic_layer(ctx: ToolContext) -> None:
+    databricks = FakeSqlBackend(platform=Platform.DATABRICKS)
+    backends: dict[Platform, SqlBackend] = {Platform.DATABRICKS: databricks}
+    base = BaseTools(dry_run_catalog(), backends, 3, fence=semantic_fence())
+    out = base.run_sql({"platform": "databricks", "sql": SEMANTIC_SQL}, ctx)
+    assert out.error == "permission denied: this agent cannot use pharma_semantic"
+    # The refused statement is in meta.sql for the auditor, and never ran.
+    assert [(s.sql, s.error) for s in out.meta.sql] == [(SEMANTIC_SQL, out.error)]
+    allowed = base.run_sql({"platform": "databricks", "sql": "SELECT 1"}, ctx)
+    assert allowed.error is None
+    assert databricks.calls == [(ctx.principal.name, "SELECT 1")]
+
+
+def test_arms_w_and_n_get_the_fence_and_arm_d_does_not(
+    root: Path, ctx: ToolContext
+) -> None:
+    arms = load_arms_config(root / "eval/config/arms.yaml")
+    adapter = GenieAdapter("space", lambda p: FakeGenieClient(), sleep=lambda s: None)
+    registries = _registries(arms, list(Arm), _base(), adapter.handler)
+    tool_input = {"platform": "databricks", "sql": SEMANTIC_SQL}
+    errors = {
+        arm: registry.dispatch("run_sql", tool_input, ctx).error
+        for arm, registry in registries.items()
+    }
+    assert errors[Arm.WAREHOUSE] is not None
+    assert errors[Arm.NEO4J] is not None
+    assert errors[Arm.DATABRICKS] is None
 
 
 def test_stub_returns_c3_error(ctx: ToolContext) -> None:

@@ -16,6 +16,7 @@ from typing import Any
 import mssql_python
 import pytest
 from databricks.sdk import errors as sdk_errors
+from databricks.sdk.config import Config as SdkConfig
 from databricks.sql import exc as dbsql
 from neo4j.exceptions import ConfigurationError, ServiceUnavailable, SessionExpired
 
@@ -29,7 +30,12 @@ from pharma_eval.agent.config import (
 )
 from pharma_eval.agent.fakes import ScriptedLLM, text_response, tool_response, tool_use
 from pharma_eval.agent.genie import GenieAdapter, SdkGenieClient
-from pharma_eval.agent.infra import InfraError, is_infra_failure
+from pharma_eval.agent.infra import (
+    InfraError,
+    error_text,
+    infra_error,
+    is_infra_failure,
+)
 from pharma_eval.agent.registry import ToolContext, ToolError, ToolRegistry, ToolSpec
 from pharma_eval.agent.runner import Runner, RunSpec
 from pharma_eval.agent.sql_backends import (
@@ -362,6 +368,103 @@ def test_genie_platform_failures_are_infra(ctx: ToolContext) -> None:
 def test_genie_request_errors_stay_tool_errors(ctx: ToolContext) -> None:
     with pytest.raises(ToolError, match="Genie request failed"):
         _genie(sdk_errors.PermissionDenied("403")).handler(GENIE_INPUT, ctx)
+
+
+class _SdkConfig:
+    """Just enough of a databricks.sdk Config for its own debug formatting.
+
+    A real Config with OAuth looks up the sign-in server over the network.
+    """
+
+    def __init__(self, **values: str) -> None:
+        self.__dict__["values"] = values
+        self.__dict__["debug_string"] = lambda: SdkConfig.debug_string(self)
+
+    def __getattr__(self, name: str) -> Any:
+        return self.__dict__["values"].get(name)
+
+
+def _with_sdk_debug_info(message: str) -> str:
+    """The message as the SDK sends it on a 401 or 403: with its config dump."""
+    config = _SdkConfig(
+        host="https://adb-1.2.azuredatabricks.net",
+        client_id="sp-client-id",
+        client_secret="sp-secret",
+        profile="operator-profile",
+        auth_type="oauth-m2m",
+        warehouse_id="wh-1",
+    )
+    return SdkConfig.wrap_debug_info(config, message)  # type: ignore[arg-type]
+
+
+SPACE_DENIED = (
+    "Unable to get space [s1]. Caused by User u1 does not have read permission."
+)
+
+
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        (SPACE_DENIED, SPACE_DENIED),
+        ("request failed", "request failed."),
+        ("Invalid access token.", "Invalid access token."),
+    ],
+)
+def test_error_text_drops_the_sdk_config_dump(message: str, expected: str) -> None:
+    sent = _with_sdk_debug_info(message)
+    assert "Config: " in sent
+    assert error_text(sdk_errors.PermissionDenied(sent)) == expected
+
+
+def test_error_text_drops_an_env_only_dump() -> None:
+    sent = "request failed. Env: DATABRICKS_HOST, DATABRICKS_CONFIG_PROFILE"
+    assert error_text(sdk_errors.Unauthenticated(sent)) == "request failed."
+
+
+def test_error_text_keeps_a_message_without_a_dump() -> None:
+    assert error_text(ValueError("bad value: 3")) == "bad value: 3"
+
+
+def test_genie_errors_hide_the_sdk_config_dump(ctx: ToolContext) -> None:
+    denied = sdk_errors.PermissionDenied(_with_sdk_debug_info(SPACE_DENIED))
+    with pytest.raises(ToolError) as caught:
+        _genie(denied).handler(GENIE_INPUT, ctx)
+    text = str(caught.value)
+    assert SPACE_DENIED in text
+    for leaked in ("Config:", "sp-client-id", "operator-profile", "adb-1.2"):
+        assert leaked not in text
+
+
+def test_infra_error_text_hides_the_sdk_config_dump() -> None:
+    raised = OSError(
+        _with_sdk_debug_info("cannot get access token: dial tcp: i/o timeout")
+    )
+    text = str(infra_error("genie connect", raised))
+    assert (
+        text
+        == "genie connect: OSError: cannot get access token: dial tcp: i/o timeout."
+    )
+
+
+def test_sql_connect_errors_hide_the_sdk_config_dump(principal: Principal) -> None:
+    denied = sdk_errors.PermissionDenied(_with_sdk_debug_info("Invalid access token."))
+    backend = _databricks(Connector(connect_error=denied))
+    with pytest.raises(SqlExecutionError) as caught:
+        backend.execute("SELECT 1", principal, 10, 60)
+    text = str(caught.value)
+    assert text == f"could not connect as {principal.name}: Invalid access token."
+    for leaked in ("Config:", "sp-client-id", "operator-profile", "adb-1.2"):
+        assert leaked not in text
+
+
+def test_sql_statement_errors_hide_the_sdk_config_dump(principal: Principal) -> None:
+    raised = dbsql.ServerOperationError(_with_sdk_debug_info("TABLE_OR_VIEW_NOT_FOUND"))
+    backend = _databricks(Connector(statement_error=raised))
+    with pytest.raises(SqlExecutionError) as caught:
+        backend.execute("SELECT * FROM nope", principal, 10, 60)
+    assert str(caught.value) == "TABLE_OR_VIEW_NOT_FOUND."
+    for leaked in ("Config:", "sp-client-id", "operator-profile", "adb-1.2"):
+        assert leaked not in str(caught.value)
 
 
 def test_neo4j_lost_connection_is_infra(

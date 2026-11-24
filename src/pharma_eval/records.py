@@ -13,7 +13,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from pharma_semantic.shared.tool_contract import Platform
+from pharma_semantic.shared.tool_contract import SAMPLE_TOOLS, Platform
 
 # The stop_reason of a run whose conversation outgrew the model's context window.
 # It is a completed run that scores 0, not an infra failure.
@@ -82,6 +82,14 @@ class ExecutedStatement:
     source: str  # "agent" for base or arm tools, "genie" for Genie-generated SQL
     rows_returned: int | None = None
     error: str | None = None
+    # The tool that issued the statement. Records written before the field existed
+    # read as "", which counts as the agent's own statement.
+    tool: str = ""
+
+    @property
+    def agent_written(self) -> bool:
+        """False for the sample rows the harness reads for describe_table."""
+        return self.tool not in SAMPLE_TOOLS
 
 
 @dataclass

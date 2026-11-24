@@ -78,6 +78,10 @@
         "principal": {"type": "string"},
         "started_at": {"type": "string", "format": "date-time"},
         "source": {"enum": ["agent", "genie"]},
+        "tool": {
+          "type": "string",
+          "description": "The tool that issued the statement. describe_table statements are harness samples, which scoring leaves out. Records written before the field existed lack it."
+        },
         "rows_returned": {"type": ["integer", "null"], "minimum": 0},
         "error": {"type": ["string", "null"]}
       }

@@ -95,6 +95,7 @@ from pharma_eval.agent.sql_backends import (
     fabric_backend,
     probe_azure_cli_token,
 )
+from pharma_eval.agent.sql_guard import SemanticFence, semantic_fence
 from pharma_eval.questions import Question, load_questions
 from pharma_eval.records import CONTEXT_TOO_LONG, Arm, Role, RunRecord, read_runs
 from pharma_semantic.shared.cli_common import (
@@ -121,13 +122,23 @@ def _registries(
     base: BaseTools,
     genie_handler: ToolHandler | None,
     arm_bases: dict[Arm, BaseTools] | None = None,
+    fence: SemanticFence | None = None,
 ) -> dict[Arm, ToolRegistry]:
-    """One registry per arm. arm_bases gives an arm its own base tools."""
+    """One registry per arm. arm_bases gives an arm its own base tools.
+
+    The arms the fence lists get a run_sql that refuses the semantic layer. The fence
+    defaults to the one in policies.yaml.
+    """
     bases = arm_bases or {}
+    fence = fence or semantic_fence()
+
+    def base_for(arm: Arm) -> BaseTools:
+        arm_base = bases.get(arm, base)
+        return replace(arm_base, fence=fence) if arm in fence.arms else arm_base
+
     return {
         arm: build_registry(
-            arms_cfg[arm],
-            ArmDeps(base=bases.get(arm, base), genie_handler=genie_handler),
+            arms_cfg[arm], ArmDeps(base=base_for(arm), genie_handler=genie_handler)
         )
         for arm in arms
     }

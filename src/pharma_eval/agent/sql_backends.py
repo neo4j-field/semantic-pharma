@@ -20,10 +20,12 @@ from pharma_eval.agent.config import (
 )
 from pharma_eval.agent.infra import (
     InfraError,
+    error_text,
     fabric_capacity_paused,
     infra_error,
     is_infra_failure,
 )
+from pharma_semantic.shared.manifest import DATABRICKS_PREFIX
 from pharma_semantic.shared.tool_contract import TIMEOUT_S, Platform, trim_rows
 
 FABRIC_SCOPE = "https://database.windows.net/.default"
@@ -124,7 +126,7 @@ class DbApiBackend:
                 if is_infra_failure(exc):
                     raise infra_error(f"{self.platform} connect", exc) from exc
                 raise SqlExecutionError(
-                    f"could not connect as {principal.name}: {exc}"
+                    f"could not connect as {principal.name}: {error_text(exc)}"
                 ) from exc
             self._connections[principal.name] = conn
         return self._connections[principal.name]
@@ -149,7 +151,7 @@ class DbApiBackend:
         message = str(exc)
         if any(marker in message.lower() for marker in self.timeout_markers):
             return SqlTimeoutError(f"query timed out after {timeout_s} s")
-        return SqlExecutionError(message)
+        return SqlExecutionError(error_text(exc))
 
     def execute(
         self, sql: str, principal: Principal, max_rows: int, timeout_s: int
@@ -205,6 +207,9 @@ def databricks_backend(endpoint: DatabricksEndpoint) -> DbApiBackend:
             server_hostname=endpoint.host,
             http_path=endpoint.http_path,
             credentials_provider=credentials_provider,
+            # Pin the default catalog, so a two-part name such as metrics.x never
+            # resolves into pharma_semantic, whatever the workspace default is.
+            catalog=DATABRICKS_PREFIX,
             session_configuration={"STATEMENT_TIMEOUT": str(timeout_s)},
         )
         return conn

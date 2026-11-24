@@ -9,7 +9,8 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from databricks.sdk.errors import NotFound
+from databricks.sdk.errors import NotFound, PermissionDenied
+from databricks.sdk.service.iam import PermissionLevel
 from databricks.sdk.service.sql import StatementState, WarehousePermissionLevel
 
 from pharma_infra import cli
@@ -39,6 +40,7 @@ class FakeDatabricks:
     grant_rows: list[list[str]] = field(default_factory=list)
     statements: list[str] = field(default_factory=list)
     acl: list[Any] = field(default_factory=list)
+    space_acl: list[tuple[str, str, Any]] = field(default_factory=list)
 
     def _get(self, name: str) -> object:
         if name not in self.existing:
@@ -60,8 +62,16 @@ class FakeDatabricks:
         assert warehouse_id == "wh-1"
         self.acl.extend(kwargs["access_control_list"])
 
+    def _update_object_permissions(
+        self, object_type: str, object_id: str, **kwargs: Any
+    ) -> None:
+        for entry in kwargs["access_control_list"]:
+            self.space_acl.append((object_type, object_id, entry))
+
     def client(self) -> Any:
         return SimpleNamespace(
+            config=SimpleNamespace(host="https://adb-1.azuredatabricks.net"),
+            permissions=SimpleNamespace(update=self._update_object_permissions),
             catalogs=SimpleNamespace(get=self._get),
             tables=SimpleNamespace(get=self._get),
             statement_execution=SimpleNamespace(execute_statement=self._execute),
@@ -221,6 +231,22 @@ def test_dry_run_calls_nothing(make_ctx, space_files, capsys, revoke) -> None:  
     assert "+ update permissions on warehouse wh-1: CAN_USE for FIELD_SALES" in err
 
 
+def test_dry_run_lists_the_grants_it_cannot_check(
+    make_ctx, space_files, capsys
+) -> None:  # type: ignore[no-untyped-def]
+    assert grants.run(make_ctx(ENV, dry_run=True)) == 0
+    err = capsys.readouterr().err
+    assert "not found yet" not in err
+    assert "Catalog supply_demo: existence not checked in a dry run" in err
+    assert f"Table {LAYER}: existence not checked in a dry run" in err
+    for role in ROLES:
+        assert f"GRANT SELECT ON TABLE {LAYER} TO `{role}`" in err
+        assert (
+            f"GRANT USE CATALOG, USE SCHEMA, SELECT ON CATALOG supply_demo TO `{role}`"
+            in err
+        )
+
+
 def test_cli_options() -> None:
     parser = cli.build_parser()
     assert parser.parse_args(["databricks", "grants"]).revoke_legacy is False
@@ -228,3 +254,151 @@ def test_cli_options() -> None:
     assert (args.revoke_legacy, args.dry_run) == (True, True)
     with pytest.raises(SystemExit):
         parser.parse_args(["databricks", "grants", "extra"])
+
+
+# ------------------------------------------------------------ Genie space
+
+SPACE_ID = "space-1"
+
+
+def _role_env() -> dict[str, str]:
+    """ENV plus the space id and every role's client id and secret."""
+    env = {**ENV, "PHARMA_GENIE_SPACE_ID": SPACE_ID}
+    for names in grants.role_names():
+        env[names.dbx_client_id_key] = f"id-{names.role.value}"
+        env[names.dbx_client_secret_key] = "secret"
+    return env
+
+
+@dataclass
+class RoleClients:
+    """Fake role clients. ``denied`` holds the client ids that get a 403."""
+
+    denied: set[str] = field(default_factory=set)
+    reads: list[tuple[str, str]] = field(default_factory=list)
+
+    def make(self, host: str, client_id: str, client_secret: str) -> Any:
+        def get_space(space_id: str) -> object:
+            self.reads.append((client_id, space_id))
+            if client_id in self.denied:
+                raise PermissionDenied(
+                    f"Unable to get space [{space_id}]. Caused by User {client_id} "
+                    "does not have read permission"
+                )
+            return object()
+
+        return SimpleNamespace(genie=SimpleNamespace(get_space=get_space))
+
+
+def test_grants_can_run_on_the_genie_space(make_ctx, dbx, space_files, capsys) -> None:  # type: ignore[no-untyped-def]
+    roles = RoleClients()
+    ctx = make_ctx(_role_env(), workspace=dbx.client())
+    assert grants.run(ctx, make_role_client=roles.make) == 0
+    assert [(t, i, a.group_name, a.permission_level) for t, i, a in dbx.space_acl] == [
+        ("genie", SPACE_ID, role, PermissionLevel.CAN_RUN) for role in ROLES
+    ]
+    assert sorted(roles.reads) == sorted((f"id-{r}", SPACE_ID) for r in ROLES)
+    out = capsys.readouterr().out
+    for role in ROLES:
+        assert f"RESULT PASS: {role} can open Genie space {SPACE_ID}" in out
+
+
+def test_a_role_that_cannot_open_the_space_fails(
+    make_ctx, dbx, space_files, capsys
+) -> None:  # type: ignore[no-untyped-def]
+    roles = RoleClients(denied={"id-SUPPLY_PLANNER"})
+    ctx = make_ctx(_role_env(), workspace=dbx.client())
+    assert grants.run(ctx, make_role_client=roles.make) == 1
+    out = capsys.readouterr().out
+    assert f"RESULT FAIL: SUPPLY_PLANNER cannot open Genie space {SPACE_ID}" in out
+    assert "does not have read permission" in out
+    # The other roles are still checked.
+    assert len(roles.reads) == len(ROLES)
+    assert f"RESULT PASS: FIELD_SALES can open Genie space {SPACE_ID}" in out
+
+
+def test_a_role_that_cannot_sign_in_fails(make_ctx, dbx, space_files, capsys) -> None:  # type: ignore[no-untyped-def]
+    def no_sign_in(host: str, client_id: str, client_secret: str) -> Any:
+        raise ValueError(
+            "default auth: oauth-m2m: invalid client. "
+            "Config: host=https://h, client_id=abc. Env: DATABRICKS_HOST"
+        )
+
+    ctx = make_ctx(_role_env(), workspace=dbx.client())
+    assert grants.run(ctx, make_role_client=no_sign_in) == 1
+    out = capsys.readouterr().out
+    assert "invalid client\n" in out
+    assert "Config:" not in out
+    assert "client_id=abc" not in out
+
+
+def test_a_network_error_fails_that_role_and_checks_the_rest(
+    make_ctx, dbx, space_files, capsys
+) -> None:  # type: ignore[no-untyped-def]
+    first = grants.role_names()[0]
+    reads: list[str] = []
+
+    def make(host: str, client_id: str, client_secret: str) -> Any:
+        def get_space(space_id: str) -> object:
+            reads.append(client_id)
+            if len(reads) == 1:
+                raise ConnectionError("Connection reset by peer")
+            return object()
+
+        return SimpleNamespace(genie=SimpleNamespace(get_space=get_space))
+
+    ctx = make_ctx(_role_env(), workspace=dbx.client())
+    assert grants.run(ctx, make_role_client=make) == 1
+    out = capsys.readouterr().out
+    assert f"RESULT FAIL: {first.role.value} cannot open Genie space" in out
+    assert "Connection reset by peer" in out
+    assert len(reads) == len(ROLES)
+    assert out.count("RESULT PASS") == len(ROLES) - 1
+
+
+def test_the_prompt_names_the_genie_space(make_ctx, dbx, space_files, asker) -> None:  # type: ignore[no-untyped-def]
+    asker.answer = "no"
+    env = {**ENV, "PHARMA_GENIE_SPACE_ID": SPACE_ID}
+    with pytest.raises(InfraError, match="Stopped by user"):
+        grants.run(make_ctx(env, workspace=dbx.client(), assume_yes=False))
+    assert f"CAN_RUN on Genie space {SPACE_ID}" in asker.prompts[0]
+
+
+def test_a_role_without_credentials_is_skipped(
+    make_ctx, dbx, space_files, capsys
+) -> None:  # type: ignore[no-untyped-def]
+    env = _role_env()
+    names = grants.role_names()[0]
+    del env[names.dbx_client_secret_key]
+    roles = RoleClients()
+    ctx = make_ctx(env, workspace=dbx.client())
+    assert grants.run(ctx, make_role_client=roles.make) == 0
+    out = capsys.readouterr().out
+    assert f"RESULT WARN: {names.role.value}: " in out
+    assert "Skipping its Genie space check" in out
+    assert len(roles.reads) == len(ROLES) - 1
+
+
+def test_no_space_id_skips_the_genie_steps(make_ctx, dbx, space_files, capsys) -> None:  # type: ignore[no-untyped-def]
+    roles = RoleClients()
+    assert (
+        grants.run(make_ctx(ENV, workspace=dbx.client()), make_role_client=roles.make)
+        == 0
+    )
+    assert dbx.space_acl == []
+    assert roles.reads == []
+    assert "PHARMA_GENIE_SPACE_ID is not set" in capsys.readouterr().err
+
+
+def test_dry_run_names_the_genie_steps(make_ctx, space_files, capsys) -> None:  # type: ignore[no-untyped-def]
+    def never(host: str, client_id: str, client_secret: str) -> Any:
+        raise AssertionError("a dry run signs in as no role")
+
+    env = {**ENV, "PHARMA_GENIE_SPACE_ID": SPACE_ID}
+    assert grants.run(make_ctx(env, dry_run=True), make_role_client=never) == 0
+    err = capsys.readouterr().err
+    assert (
+        f"+ update permissions on genie space {SPACE_ID}: CAN_RUN for FIELD_SALES"
+        in err
+    )
+    assert f"+ genie get-space {SPACE_ID} as " in err

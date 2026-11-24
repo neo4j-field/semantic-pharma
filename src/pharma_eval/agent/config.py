@@ -12,6 +12,7 @@ from typing import Any
 
 import yaml
 
+from pharma_eval.agent.infra import error_text
 from pharma_eval.records import Arm, Role
 from pharma_semantic.shared import errors
 from pharma_semantic.shared.tool_contract import BASE_TOOL_SCHEMAS, Platform
@@ -366,9 +367,10 @@ class DatabricksCredentials:
                 auth_type=DATABRICKS_AUTH_TYPE,
             )
         except ValueError as exc:
-            # The SDK masks secret attributes in its messages.
+            # The SDK masks secret attributes, but its config dump still names the
+            # host and client id, so error_text drops the dump.
             raise ConfigError(
-                f"Databricks config for {self.client_id_key}: {exc}"
+                f"Databricks config for {self.client_id_key}: {error_text(exc)}"
             ) from exc
 
 

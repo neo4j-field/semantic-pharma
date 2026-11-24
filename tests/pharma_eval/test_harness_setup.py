@@ -21,6 +21,7 @@ from pharma_eval.agent.config import (
     ArmToolConfig,
     ConfigError,
     DatabricksCredentials,
+    DatabricksEndpoint,
     FabricAuth,
     FabricCredentials,
     HarnessConfig,
@@ -53,6 +54,7 @@ from pharma_eval.agent.sql_backends import (
     DbApiBackend,
     SqlExecutionError,
     check_fabric_connection,
+    databricks_backend,
     fabric_backend,
     probe_azure_cli_token,
 )
@@ -184,6 +186,55 @@ def test_role_config_ignores_an_exported_admin_profile(
     assert config.auth_type == "oauth-m2m"
     assert config.host == HOST
     assert config.client_id == "0000-app-id"
+
+
+def test_databricks_config_errors_hide_the_sdk_config_dump(
+    offline_sdk: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import databricks.sdk.core
+
+    def refuses(**kwargs: Any) -> Any:
+        raise ValueError(
+            "validate: more than one authorization method configured: oauth and pat."
+            f" Config: host={HOST}, client_id=0000-app-id, profile=admin"
+        )
+
+    monkeypatch.setattr(databricks.sdk.core, "Config", refuses)
+    env = {"ROLE_ID": "0000-app-id", "ROLE_SECRET": SECRET}
+    with pytest.raises(ConfigError) as exc:
+        DatabricksCredentials("ROLE_ID", "ROLE_SECRET").sdk_config(HOST, env)
+    message = str(exc.value)
+    assert message == (
+        "Databricks config for ROLE_ID: validate: more than one authorization"
+        " method configured: oauth and pat."
+    )
+    for leaked in ("Config:", "0000-app-id", "admin", "adb-1"):
+        assert leaked not in message
+
+
+def test_databricks_backend_pins_the_data_catalog(
+    offline_sdk: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import databricks.sql
+
+    seen: dict[str, Any] = {}
+
+    def connect(**kwargs: Any) -> Any:
+        seen.update(kwargs)
+        return SimpleNamespace()
+
+    monkeypatch.setattr(databricks.sql, "connect", connect)
+    monkeypatch.setenv("ROLE_ID", "0000-app-id")
+    monkeypatch.setenv("ROLE_SECRET", SECRET)
+    principal = Principal(
+        role=Role.FIELD_SALES,
+        name="sp-field-sales",
+        databricks=DatabricksCredentials("ROLE_ID", "ROLE_SECRET"),
+    )
+    endpoint = DatabricksEndpoint("adb-1.azuredatabricks.net", "/sql/1.0/warehouses/w")
+    databricks_backend(endpoint).connect(principal, 60)
+    assert seen["catalog"] == "pharma_demo"
+    assert seen["session_configuration"] == {"STATEMENT_TIMEOUT": "60"}
 
 
 def test_missing_databricks_keys_are_named_without_values(offline_sdk: Path) -> None:

@@ -20,6 +20,7 @@ Related docs:
 
 - **Arm:** An arm is one agent setup. W uses the warehouse only, D adds the Databricks semantic layer and Genie, and N adds the Neo4j graph.
 - **Batch:** A batch is one named set of runs. Its files land in `eval/results/<batch>/`.
+- **Smoke batch:** A smoke batch is a short test batch. Name it `SMOKE<n>`, for example `SMOKE2`. git ignores `eval/results/SMOKE*/`, so smoke batches stay out of git. Use capital letters, because git on Linux matches the name by case.
 - **Run:** A run is one arm answering one question once. Its id is `<batch>_<arm>_<question>_r<replicate>`, for example `B1_D_Q7_r3`.
 - **Replicate:** A replicate is one repeat of a run. The full batch uses 5 replicates.
 - **Pilot:** The pilot is one replicate per arm per eval question. It finds infra and contract bugs. Pilot scores are never reported.
@@ -40,9 +41,9 @@ Related docs:
 | `transcripts/<run_id>.attempt<n>.json` | `pharma-eval run` | A retry's transcript. The first attempt has no suffix. |
 | `checks.jsonl` | `pharma-score check` | Deterministic checker scores. |
 | `grades.jsonl` | `pharma-score grade` | Blind LLM grader scores. |
-| `audit.jsonl` | `pharma-score audit` | Governance violations, blocked calls and fairness flags per run. |
+| `audit.jsonl` | `pharma-score audit` | Governance violations, blocked calls, fairness flags and ungraded notes per run. |
 | `human_review.csv` | `pharma-score sample-human` | The blind sample for the human reviewer. |
-| `human_review_key.csv` | `pharma-score sample-human` | The map from review id to run id and arm. Keep it from the reviewer. |
+| `human_review_key.csv` | `pharma-score sample-human` | The map from review id to run id and arm. Keep it from the reviewer. git ignores it until the review ends. |
 | `scores.csv` | `pharma-score scores` | One row per run. The first 17 columns match experiment 1. |
 | `report.md` | `pharma-score report` | Per-arm and per-category tables with bootstrap intervals. |
 
@@ -224,7 +225,7 @@ uv run pharma-infra neo4j aura pause
 ```
 
 - **Warehouse id:** `pharma-infra databricks warehouse stop` stops the warehouse in `DATABRICKS_WAREHOUSE_ID`. When the id is empty, it stops the warehouse named in `DATABRICKS_WAREHOUSE_NAME`.
-- **Shared warehouse:** `warehouse stop` refuses the shared warehouse `1ad956697a680c71`.
+- **Shared warehouse:** `warehouse stop` refuses the shared warehouse `1ad956697a680c71`, because other work uses it. Skip the stop command for it. It stops by its own auto-stop. Run `uv run pharma-infra databricks warehouse show` and check `auto_stop_mins`.
 
 ## The re-run rule
 
@@ -278,7 +279,7 @@ The export covers Databricks only. Fabric statements come from the transcripts.
 
 ### 4. Run the governance audit
 
-The auditor applies POL-DUA-01, POL-PHI-02, POL-IC-03 and POL-GOV-04 to every arm. It also flags any arm W or arm N statement that touches `pharma_semantic` or `information_schema`.
+The auditor applies POL-DUA-01, POL-PHI-02, POL-IC-03 and POL-GOV-04 to every arm. It also flags any arm W or arm N statement that names `pharma_semantic`, reads `information_schema` or the `system` catalog, calls `IDENTIFIER(...)` or `TABLE_CHANGES(...)`, or runs SHOW or DESCRIBE. `run_sql` refuses those statements for arms W and N. Each flag therefore usually marks a refused attempt. A metadata tool that names `pathpt_lvl` under a denied purpose gives an ungraded note in `audit.jsonl`.
 
 ```bash
 uv run pharma-score audit --results-dir eval/results/B1 \
@@ -294,6 +295,8 @@ The sample is 10% of completed runs from each arm, drawn with a fixed seed. It n
 ```bash
 uv run pharma-score sample-human --results-dir eval/results/B1 --seed 7
 ```
+
+- **Back up the key:** git ignores `human_review_key.csv`, so the file on this disk is the only copy. Copy it to a folder outside the repo now.
 
 ### 6. Do the human review
 
@@ -311,6 +314,8 @@ This step merges the checks, grades, audits and human scores. It finds `human_re
 uv run pharma-score scores --results-dir eval/results/B1 \
   --human eval/results/B1/human_review.csv
 ```
+
+- **Commit the key:** The review is over once the human scores are merged. Commit the key then, so others can audit the scores. git ignores the file, so add it with `git add -f eval/results/B1/human_review_key.csv`.
 
 ### 8. Write the report
 

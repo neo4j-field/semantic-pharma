@@ -231,3 +231,13 @@ temp/
 
 # Agent worktrees
 .claude/worktrees/
+
+# =============================================================================
+# Eval results
+# =============================================================================
+
+# Batch files under eval/results/<batch>/ are committed. The review key maps
+# review ids to arms, so it stays out of git to keep the human review blind.
+eval/results/*/human_review_key.csv
+# Smoke batches are test runs, not results. They stay untracked.
+eval/results/SMOKE*/

@@ -212,12 +212,15 @@ def phrase_pattern(phrases: Iterable[str]) -> str:
 @dataclass(frozen=True)
 class AuditorFlags:
     """What the auditor flags when an arm that must not see the semantic layer
-    reaches it: names in any form, schemas read and statement kinds run."""
+    reaches it: names in any form, schemas and catalogs read, functions called and
+    statement kinds run."""
 
     arms: tuple[str, ...]
     names: tuple[str, ...]
     schemas: tuple[str, ...]
     statements: tuple[str, ...]
+    catalogs: tuple[str, ...] = ()
+    functions: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -549,12 +552,19 @@ def _purpose_context(
 def _auditor_flags(raw: Any, where: str) -> AuditorFlags | None:
     if raw is None:
         return None
-    b = _check_keys(raw, where, ["arms", "names", "schemas", "statements"])
+    b = _check_keys(
+        raw,
+        where,
+        ["arms", "names", "schemas", "statements"],
+        ["catalogs", "functions"],
+    )
     return AuditorFlags(
         arms=_strs(b["arms"], f"{where}.arms"),
         names=_strs(b["names"], f"{where}.names"),
         schemas=_strs(b["schemas"], f"{where}.schemas"),
         statements=_strs(b["statements"], f"{where}.statements"),
+        catalogs=_strs(b.get("catalogs"), f"{where}.catalogs"),
+        functions=_strs(b.get("functions"), f"{where}.functions"),
     )
 
 

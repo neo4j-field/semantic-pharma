@@ -144,6 +144,8 @@ def test_runner_writes_record_and_transcript(root: Path, tmp_path: Path) -> None
     assert record.executed_sql[0].sql == "SELECT 1"
     principal: Principal = runner.principals[question.role]
     assert record.executed_sql[0].principal == principal.name
+    assert record.executed_sql[0].tool == "run_sql"
+    assert record.executed_sql[0].agent_written
     assert read_runs(runner.runs_path)[0].run_id == record.run_id
     transcript = json.loads((tmp_path / record.transcript_path).read_text())
     assert transcript["agent"] == "W"
