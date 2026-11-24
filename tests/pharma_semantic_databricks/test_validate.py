@@ -330,6 +330,116 @@ def test_ctrl_c_during_the_create_drops_the_schema() -> None:
     assert FN_A.sql not in client.statements
 
 
+@dataclass
+class CancellingExecutor(FakeExecutor):
+    """A ``FakeExecutor`` that can cancel its running statement, as
+    ``LiveClient`` can. ``cancel_fails`` makes the cancel raise."""
+
+    cancel_fails: bool = False
+
+    def cancel_running(self) -> None:
+        self.executed.append(("cancel", "cancel"))
+        if self.cancel_fails:
+            raise deploy.DeployError("cancel failed: NotFound")
+
+
+def test_ctrl_c_during_a_statement_cancels_it_before_the_drop() -> None:
+    client = CancellingExecutor(interrupt_on="fn_b")
+    with pytest.raises(KeyboardInterrupt):
+        validate.run(client, SCRATCH, [FN_A, FN_B, MV_C])
+    assert client.statements[-3:] == [
+        FN_B.sql,
+        "cancel",
+        validate.drop_schema_sql(SCRATCH),
+    ]
+
+
+def test_ctrl_c_during_the_create_cancels_it_before_the_drop() -> None:
+    client = CancellingExecutor(interrupt_on="CREATE SCHEMA")
+    with pytest.raises(KeyboardInterrupt):
+        validate.run(client, SCRATCH, [FN_A])
+    assert client.statements == [
+        validate.create_schema_sql(SCRATCH),
+        "cancel",
+        validate.drop_schema_sql(SCRATCH),
+    ]
+
+
+def test_a_failed_cancel_still_drops_the_schema(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    client = CancellingExecutor(interrupt_on="fn_a", cancel_fails=True)
+    with pytest.raises(KeyboardInterrupt):
+        validate.run(client, SCRATCH, [FN_A], log=sys.stderr)
+    assert client.statements[-1] == validate.drop_schema_sql(SCRATCH)
+    assert "could not cancel the statement" in capsys.readouterr().err
+
+
+def test_no_cancel_runs_without_a_ctrl_c() -> None:
+    client = CancellingExecutor(fail_on=("fn_b",))
+    validate.run(client, SCRATCH, [FN_A, FN_B])
+    assert "cancel" not in client.statements
+
+
+@dataclass
+class RunningStatements:
+    """Statement execution where a statement that contains ``hang_on`` stays
+    RUNNING. Every call goes into ``calls`` in order."""
+
+    hang_on: str
+    calls: list[tuple[str, str]] = field(default_factory=list)
+
+    def execute_statement(self, **kwargs: Any) -> StatementResponse:
+        sql: str = kwargs["statement"]
+        self.calls.append(("execute", sql))
+        statement_id = f"st{len(self.calls)}"
+        state = StatementState.RUNNING if self.hang_on in sql else None
+        return StatementResponse(
+            statement_id=statement_id,
+            status=StatementStatus(state=state or StatementState.SUCCEEDED),
+        )
+
+    def get_statement(self, statement_id: str) -> StatementResponse:
+        raise AssertionError("the Ctrl-C comes before the next poll")
+
+    def cancel_execution(self, statement_id: str) -> None:
+        self.calls.append(("cancel", statement_id))
+
+
+def _ctrl_c(_: float) -> None:
+    raise KeyboardInterrupt
+
+
+def test_live_client_cancels_the_polled_statement_on_ctrl_c() -> None:
+    statements = RunningStatements(hang_on="fn_b")
+    workspace = SimpleNamespace(statement_execution=statements)
+    client = deploy.LiveClient(
+        workspace,  # type: ignore[arg-type]
+        {deploy.WAREHOUSE_VAR: WH},
+        sleep=_ctrl_c,
+    )
+    with pytest.raises(KeyboardInterrupt):
+        validate.run(client, SCRATCH, [FN_A, FN_B, MV_C], log=sys.stderr)
+    assert statements.calls[-3:] == [
+        ("execute", FN_B.sql),
+        ("cancel", "st3"),
+        ("execute", validate.drop_schema_sql(SCRATCH)),
+    ]
+    assert client.running_statement is None
+
+
+def test_live_client_has_nothing_to_cancel_after_a_finished_statement() -> None:
+    statements = RunningStatements(hang_on="never")
+    workspace = SimpleNamespace(statement_execution=statements)
+    client = deploy.LiveClient(
+        workspace,  # type: ignore[arg-type]
+        {deploy.WAREHOUSE_VAR: WH},
+    )
+    client.execute_sql(validate.SECTION, FN_A.sql)
+    client.cancel_running()
+    assert statements.calls == [("execute", FN_A.sql)]
+
+
 def test_a_schema_that_cannot_be_created_is_not_dropped() -> None:
     client = FakeExecutor(fail_on=("CREATE SCHEMA",))
     with pytest.raises(validate.ValidateError, match=f"cannot create {SCRATCH}"):

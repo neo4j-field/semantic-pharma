@@ -237,6 +237,8 @@ class LiveClient:
     ``sleep`` and ``clock`` drive the statement polling, so tests can fake time.
     After a Genie step, ``genie_space_id`` holds the space id and
     ``genie_action`` says whether the space was created or updated.
+    ``running_statement`` holds the id of the statement ``execute_sql`` is
+    polling, so a Ctrl-C handler can cancel it with ``cancel_running``.
     """
 
     workspace: WorkspaceClient
@@ -249,12 +251,14 @@ class LiveClient:
     warehouse_id: str = field(init=False)
     genie_space_id: str | None = field(default=None, init=False)
     genie_action: str | None = field(default=None, init=False)
+    running_statement: str | None = field(default=None, init=False)
 
     def __post_init__(self) -> None:
         self.warehouse_id = require_warehouse(self.variables)
 
     def execute_sql(self, section: str, sql: str) -> None:
         api = self.workspace.statement_execution
+        self.running_statement = None
         with _sdk_errors("statement"):
             response = api.execute_statement(
                 statement=sql,
@@ -263,6 +267,7 @@ class LiveClient:
                 on_wait_timeout=ExecuteStatementRequestOnWaitTimeout.CONTINUE,
             )
             response = self._wait(response)
+        self.running_statement = None
         status = response.status
         state = status.state if status else None
         if state == StatementState.SUCCEEDED:
@@ -286,6 +291,7 @@ class LiveClient:
             statement_id = response.statement_id
             if statement_id is None:
                 raise DeployError("statement is still running but has no id")
+            self.running_statement = statement_id
             if self.clock() >= deadline:
                 api.cancel_execution(statement_id)
                 raise DeployError(
@@ -296,6 +302,19 @@ class LiveClient:
             delay = min(delay * 2, self.poll_max)
             response = api.get_statement(statement_id)
         return response
+
+    def cancel_running(self) -> None:
+        """Cancel the statement ``execute_sql`` was polling when it stopped.
+
+        A Ctrl-C stops the polling but leaves the statement running on the
+        warehouse. A statement still in the first blocking call has no id yet,
+        so there is nothing to cancel.
+        """
+        statement_id, self.running_statement = self.running_statement, None
+        if statement_id is None:
+            return
+        with _sdk_errors("cancel"):
+            self.workspace.statement_execution.cancel_execution(statement_id)
 
     def call_api(
         self,
