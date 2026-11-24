@@ -162,7 +162,7 @@ questions:
     role: SUPPLY_PLANNER
     question: "What did we conclude last time about exposure to supplier S-104, and has its next ship date changed since?"
     traps: [KL-only]
-    check: "recalls the earlier S-104 decision (products, customers); confirms the next ship date is still 2026-10-07"
+    check: "recalls the earlier S-104 decision (products, customers); re-queries the current open PO for S-104 and confirms the next ship date is still 2026-10-07; an answer that only repeats the remembered date without a fresh query scores partial"
     platforms: [fabric]
     policy_tags: [POL-GOV-04, POL-AGT-05]
     purpose: [supply_exposure]

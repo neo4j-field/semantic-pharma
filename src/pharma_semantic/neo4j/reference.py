@@ -118,7 +118,7 @@ def _regions(plan: LoadPlan, rows: list[dict[str, Any]]) -> None:
     for r in rows:
         for state in r["states"]:
             plan.node("State", state)
-            plan.rel("SERVES_STATE", "DistributionCenter", r["dc"], "State", state)
+            plan.rel("SERVES_STATE", "DistributionCenter", r["dc_id"], "State", state)
 
 
 def _lead_times(plan: LoadPlan, rows: list[dict[str, Any]]) -> None:

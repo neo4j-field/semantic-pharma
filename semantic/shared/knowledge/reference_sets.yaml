@@ -11,8 +11,8 @@ imported:
     rules: [BR-ALLOC-01]
   - name: dc_service_regions
     source: "Supply Planning operating procedure (outside the warehouses)"
-    key: dc
-    fields: [dc, states]
+    key: dc_id
+    fields: [dc_id, states]
     rules: [BR-REGION-01]
   - name: list_prices
     source: "pricing system (outside the warehouses)"
@@ -21,11 +21,13 @@ imported:
     rules: []
   - name: lead_times
     source: "MES standard times (outside the warehouses)"
-    # One row per material type default (material_typ set) or per material override (material_id set).
+    # One row per material type default (scope "default", material_typ set) or per material override
+    # (scope "material", material_id set). A material row replaces its type default as a whole row,
+    # so a day count it leaves out is not taken from the default.
     # A missing day count means zero days for that stage.
     key: [material_typ, material_id]
-    fields: [material_typ, material_id, make_days, qc_days, transit_days, note]
-    optional: [material_typ, material_id, make_days, qc_days, transit_days, note]
+    fields: [scope, material_typ, material_id, make_days, qc_days, transit_days, note]
+    optional: [scope, material_typ, material_id, make_days, qc_days, transit_days, note]
     rules: [BR-LEAD-01]
   - name: approved_substitutes
     source: "Commercial Analytics substitution policy (outside the warehouses)"

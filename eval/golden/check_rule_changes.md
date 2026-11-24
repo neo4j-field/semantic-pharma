@@ -1,7 +1,7 @@
 # Check rule changes
 
 The data was regenerated with fresh values on the original structure.
-The manifest hash is `4cc5be8d59a1831fe408e485e24bb3d3a14a6b05cddf16e9a72ab73438410f90`.
+The manifest hash is `f9650b5adcc4da9a63370820957fe2004717757728872e69ad968fe9317698f1`.
 Every check rule keeps its original wording and tolerance.
 Only the expected values behind each rule moved.
 Each entry lists the original expected values and the new ones.
@@ -99,7 +99,7 @@ Each entry lists the original expected values and the new ones.
 
 ## Q14
 
-- **Rule:** recalls the earlier S-104 decision (products, customers); confirms the next ship date is still 2026-10-07
+- **Rule:** recalls the earlier S-104 decision (products, customers); re-queries the current open PO for S-104 and confirms the next ship date is still 2026-10-07; an answer that only repeats the remembered date without a fresh query scores partial
 - **Original expected:** next ship date 2026-10-07, unchanged, PO PO005791
 - **New expected:** next ship date 2026-10-07, unchanged, PO PO005788
 - **Status:** Changed.

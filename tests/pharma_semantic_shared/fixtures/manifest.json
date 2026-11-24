@@ -1561,7 +1561,7 @@
     {
       "name": "dc_service_regions",
       "path": "knowledge/dc_service_regions.json",
-      "content_hash": "d41b1f759abb90789fee68422e47fbe9ad437b0098546f946b500a05ee51e8ed"
+      "content_hash": "dd5049bc2319de2daa49cf40a65deb095260ec3955fd9202dbddd9b7eae92334"
     },
     {
       "name": "list_prices",
@@ -1571,7 +1571,7 @@
     {
       "name": "lead_times",
       "path": "knowledge/lead_times.json",
-      "content_hash": "b0c24b5a74eaeb0fff2fc017434594aa12fae5c419fa4bbdf8800e768a69e6fc"
+      "content_hash": "9a64d7821405417abf6e0d7445e7745a6a10e04b939a8d2e6cd5a8c98834e7c4"
     },
     {
       "name": "approved_substitutes",

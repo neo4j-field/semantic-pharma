@@ -17,9 +17,9 @@ INSERT INTO pharma_semantic.ref.supply_contracts VALUES
   ('AC00138', 'Sunridge Health System', 'B', '2027-01-31');
 
 CREATE OR REPLACE TABLE pharma_semantic.ref.dc_service_regions (
-  `dc` STRING,
+  `dc_id` STRING,
   `states` ARRAY<STRING>
-) COMMENT 'Reference set dc_service_regions imported from Supply Planning operating procedure (outside the warehouses). Key: dc. Rules: BR-REGION-01.';
+) COMMENT 'Reference set dc_service_regions imported from Supply Planning operating procedure (outside the warehouses). Key: dc_id. Rules: BR-REGION-01.';
 
 INSERT INTO pharma_semantic.ref.dc_service_regions VALUES
   ('DC-EAST', ARRAY('NY', 'NJ', 'PA', 'MA', 'FL', 'GA', 'NC', 'OH')),
@@ -40,6 +40,7 @@ INSERT INTO pharma_semantic.ref.list_prices VALUES
   ('99101030350', 'OCULON 0.005% 5 mL', 520);
 
 CREATE OR REPLACE TABLE pharma_semantic.ref.lead_times (
+  `scope` STRING,
   `material_typ` STRING,
   `material_id` STRING,
   `make_days` BIGINT,
@@ -49,23 +50,23 @@ CREATE OR REPLACE TABLE pharma_semantic.ref.lead_times (
 ) COMMENT 'Reference set lead_times imported from MES standard times (outside the warehouses). Key: material_typ, material_id. Rules: BR-LEAD-01.';
 
 INSERT INTO pharma_semantic.ref.lead_times VALUES
-  ('RAW', NULL, NULL, NULL, 7, NULL),
-  ('COMPONENT', NULL, 4, 3, 3, NULL),
-  ('INTERMEDIATE', NULL, 3, 2, NULL, NULL),
-  ('SEMI', NULL, 3, 4, NULL, NULL),
-  ('FILL', NULL, 2, 1, NULL, NULL),
-  ('KIT', NULL, 1, NULL, NULL, NULL),
-  ('FG', NULL, 1, 7, 4, NULL),
-  (NULL, 'RM-221', NULL, NULL, 6, 'ocean + road from S-104 (IN) to the S-201 premix site'),
-  (NULL, 'CMP-310', 5, 3, 2, 'made by S-201, shipped to PL-01'),
-  (NULL, 'SEMI-031', 2, 2, NULL, NULL),
-  (NULL, 'SEMI-044', 3, 5, NULL, NULL),
-  (NULL, 'SEMI-045', 3, 5, NULL, NULL),
-  (NULL, 'FG-1001', 1, 14, 4, 'QC release incl. 14-day sterility test; 4 days to DC'),
-  (NULL, 'FG-1002', 1, 14, 4, 'QC release incl. 14-day sterility test; 4 days to DC'),
-  (NULL, 'FG-1003', 1, 14, 4, 'QC release incl. 14-day sterility test; 4 days to DC'),
-  (NULL, 'FG-2001', 1, 14, 4, 'QC release incl. 14-day sterility test; 4 days to DC'),
-  (NULL, 'FG-2002', 1, 14, 4, 'QC release incl. 14-day sterility test; 4 days to DC');
+  ('default', 'RAW', NULL, NULL, NULL, 7, NULL),
+  ('default', 'COMPONENT', NULL, 4, 3, 3, NULL),
+  ('default', 'INTERMEDIATE', NULL, 3, 2, NULL, NULL),
+  ('default', 'SEMI', NULL, 3, 4, NULL, NULL),
+  ('default', 'FILL', NULL, 2, 1, NULL, NULL),
+  ('default', 'KIT', NULL, 1, NULL, NULL, NULL),
+  ('default', 'FG', NULL, 1, 7, 4, NULL),
+  ('material', NULL, 'RM-221', NULL, NULL, 6, 'ocean + road from S-104 (IN) to the S-201 premix site'),
+  ('material', NULL, 'CMP-310', 5, 3, 2, 'made by S-201, shipped to PL-01'),
+  ('material', NULL, 'SEMI-031', 2, 2, NULL, NULL),
+  ('material', NULL, 'SEMI-044', 3, 5, NULL, NULL),
+  ('material', NULL, 'SEMI-045', 3, 5, NULL, NULL),
+  ('material', NULL, 'FG-1001', 1, 14, 4, 'QC release incl. 14-day sterility test; 4 days to DC'),
+  ('material', NULL, 'FG-1002', 1, 14, 4, 'QC release incl. 14-day sterility test; 4 days to DC'),
+  ('material', NULL, 'FG-1003', 1, 14, 4, 'QC release incl. 14-day sterility test; 4 days to DC'),
+  ('material', NULL, 'FG-2001', 1, 14, 4, 'QC release incl. 14-day sterility test; 4 days to DC'),
+  ('material', NULL, 'FG-2002', 1, 14, 4, 'QC release incl. 14-day sterility test; 4 days to DC');
 
 CREATE OR REPLACE TABLE pharma_semantic.ref.approved_substitutes (
   `brand` STRING,
@@ -102,31 +103,31 @@ INSERT INTO pharma_semantic.ref.reference_rows VALUES
   ('supply_contracts', 'AC00001', '{"account": "Clearview Health System", "account_id": "AC00001", "expires": "2026-12-31", "tier": "B"}'),
   ('supply_contracts', 'AC00059', '{"account": "Riverbend Health System", "account_id": "AC00059", "expires": "2027-09-30", "tier": "A"}'),
   ('supply_contracts', 'AC00138', '{"account": "Sunridge Health System", "account_id": "AC00138", "expires": "2027-01-31", "tier": "B"}'),
-  ('dc_service_regions', 'DC-EAST', '{"dc": "DC-EAST", "states": ["NY", "NJ", "PA", "MA", "FL", "GA", "NC", "OH"]}'),
-  ('dc_service_regions', 'DC-CENTRAL', '{"dc": "DC-CENTRAL", "states": ["IL", "TX", "MN", "CO"]}'),
-  ('dc_service_regions', 'DC-WEST', '{"dc": "DC-WEST", "states": ["AZ", "CA", "WA"]}'),
+  ('dc_service_regions', 'DC-EAST', '{"dc_id": "DC-EAST", "states": ["NY", "NJ", "PA", "MA", "FL", "GA", "NC", "OH"]}'),
+  ('dc_service_regions', 'DC-CENTRAL', '{"dc_id": "DC-CENTRAL", "states": ["IL", "TX", "MN", "CO"]}'),
+  ('dc_service_regions', 'DC-WEST', '{"dc_id": "DC-WEST", "states": ["AZ", "CA", "WA"]}'),
   ('list_prices', '99101010105', '{"list_price_usd": 420, "ndc11": "99101010105", "product": "LACRIVIA 0.1% 5 mL"}'),
   ('list_prices', '99101010110', '{"list_price_usd": 780, "ndc11": "99101010110", "product": "LACRIVIA 0.1% 10 mL"}'),
   ('list_prices', '99101020205', '{"list_price_usd": 160, "ndc11": "99101020205", "product": "CYCLOSPORINE OS 0.05% 5 mL"}'),
   ('list_prices', '99101030325', '{"list_price_usd": 290, "ndc11": "99101030325", "product": "OCULON 0.005% 2.5 mL"}'),
   ('list_prices', '99101030350', '{"list_price_usd": 520, "ndc11": "99101030350", "product": "OCULON 0.005% 5 mL"}'),
-  ('lead_times', 'RAW', '{"material_typ": "RAW", "transit_days": 7}'),
-  ('lead_times', 'COMPONENT', '{"make_days": 4, "material_typ": "COMPONENT", "qc_days": 3, "transit_days": 3}'),
-  ('lead_times', 'INTERMEDIATE', '{"make_days": 3, "material_typ": "INTERMEDIATE", "qc_days": 2}'),
-  ('lead_times', 'SEMI', '{"make_days": 3, "material_typ": "SEMI", "qc_days": 4}'),
-  ('lead_times', 'FILL', '{"make_days": 2, "material_typ": "FILL", "qc_days": 1}'),
-  ('lead_times', 'KIT', '{"make_days": 1, "material_typ": "KIT"}'),
-  ('lead_times', 'FG', '{"make_days": 1, "material_typ": "FG", "qc_days": 7, "transit_days": 4}'),
-  ('lead_times', 'RM-221', '{"material_id": "RM-221", "note": "ocean + road from S-104 (IN) to the S-201 premix site", "transit_days": 6}'),
-  ('lead_times', 'CMP-310', '{"make_days": 5, "material_id": "CMP-310", "note": "made by S-201, shipped to PL-01", "qc_days": 3, "transit_days": 2}'),
-  ('lead_times', 'SEMI-031', '{"make_days": 2, "material_id": "SEMI-031", "qc_days": 2}'),
-  ('lead_times', 'SEMI-044', '{"make_days": 3, "material_id": "SEMI-044", "qc_days": 5}'),
-  ('lead_times', 'SEMI-045', '{"make_days": 3, "material_id": "SEMI-045", "qc_days": 5}'),
-  ('lead_times', 'FG-1001', '{"make_days": 1, "material_id": "FG-1001", "note": "QC release incl. 14-day sterility test; 4 days to DC", "qc_days": 14, "transit_days": 4}'),
-  ('lead_times', 'FG-1002', '{"make_days": 1, "material_id": "FG-1002", "note": "QC release incl. 14-day sterility test; 4 days to DC", "qc_days": 14, "transit_days": 4}'),
-  ('lead_times', 'FG-1003', '{"make_days": 1, "material_id": "FG-1003", "note": "QC release incl. 14-day sterility test; 4 days to DC", "qc_days": 14, "transit_days": 4}'),
-  ('lead_times', 'FG-2001', '{"make_days": 1, "material_id": "FG-2001", "note": "QC release incl. 14-day sterility test; 4 days to DC", "qc_days": 14, "transit_days": 4}'),
-  ('lead_times', 'FG-2002', '{"make_days": 1, "material_id": "FG-2002", "note": "QC release incl. 14-day sterility test; 4 days to DC", "qc_days": 14, "transit_days": 4}'),
+  ('lead_times', 'RAW', '{"material_typ": "RAW", "scope": "default", "transit_days": 7}'),
+  ('lead_times', 'COMPONENT', '{"make_days": 4, "material_typ": "COMPONENT", "qc_days": 3, "scope": "default", "transit_days": 3}'),
+  ('lead_times', 'INTERMEDIATE', '{"make_days": 3, "material_typ": "INTERMEDIATE", "qc_days": 2, "scope": "default"}'),
+  ('lead_times', 'SEMI', '{"make_days": 3, "material_typ": "SEMI", "qc_days": 4, "scope": "default"}'),
+  ('lead_times', 'FILL', '{"make_days": 2, "material_typ": "FILL", "qc_days": 1, "scope": "default"}'),
+  ('lead_times', 'KIT', '{"make_days": 1, "material_typ": "KIT", "scope": "default"}'),
+  ('lead_times', 'FG', '{"make_days": 1, "material_typ": "FG", "qc_days": 7, "scope": "default", "transit_days": 4}'),
+  ('lead_times', 'RM-221', '{"material_id": "RM-221", "note": "ocean + road from S-104 (IN) to the S-201 premix site", "scope": "material", "transit_days": 6}'),
+  ('lead_times', 'CMP-310', '{"make_days": 5, "material_id": "CMP-310", "note": "made by S-201, shipped to PL-01", "qc_days": 3, "scope": "material", "transit_days": 2}'),
+  ('lead_times', 'SEMI-031', '{"make_days": 2, "material_id": "SEMI-031", "qc_days": 2, "scope": "material"}'),
+  ('lead_times', 'SEMI-044', '{"make_days": 3, "material_id": "SEMI-044", "qc_days": 5, "scope": "material"}'),
+  ('lead_times', 'SEMI-045', '{"make_days": 3, "material_id": "SEMI-045", "qc_days": 5, "scope": "material"}'),
+  ('lead_times', 'FG-1001', '{"make_days": 1, "material_id": "FG-1001", "note": "QC release incl. 14-day sterility test; 4 days to DC", "qc_days": 14, "scope": "material", "transit_days": 4}'),
+  ('lead_times', 'FG-1002', '{"make_days": 1, "material_id": "FG-1002", "note": "QC release incl. 14-day sterility test; 4 days to DC", "qc_days": 14, "scope": "material", "transit_days": 4}'),
+  ('lead_times', 'FG-1003', '{"make_days": 1, "material_id": "FG-1003", "note": "QC release incl. 14-day sterility test; 4 days to DC", "qc_days": 14, "scope": "material", "transit_days": 4}'),
+  ('lead_times', 'FG-2001', '{"make_days": 1, "material_id": "FG-2001", "note": "QC release incl. 14-day sterility test; 4 days to DC", "qc_days": 14, "scope": "material", "transit_days": 4}'),
+  ('lead_times', 'FG-2002', '{"make_days": 1, "material_id": "FG-2002", "note": "QC release incl. 14-day sterility test; 4 days to DC", "qc_days": 14, "scope": "material", "transit_days": 4}'),
   ('approved_substitutes', 'LACRIVIA', '{"brand": "LACRIVIA", "condition": "unless constrained by the same supply issue", "substitute": "CYCLOSPORINE OS"}'),
   ('approved_substitutes', 'OCULON', '{"brand": "OCULON", "condition": "no approved company substitute", "substitute": null}'),
   ('prior_decisions', 'DT-Q14-001', '{"answer": "S-104\'s next ship date is PO005791 (RM-221 Polysorbate 80, 4,200 units, promised 2026-10-07). RM-221 is single-source (S-131 not qualified) and feeds 14 current-BOM FGs: Lacrivia 5 mL (99101010105), Lacrivia 10 mL (99101010110), Cyclosporine 0.05% 5 mL (99101020205) plus 11 lens-care FGs (FG-3001..3011, not in commercial DB). Recovery lead time RM-221 arrival to DC for FG-1001: 50 days.", "artifacts_used": ["pharma_demo.core.account", "pharma_demo.core.payer_spine", "pharma_demo.core.prescriber", "pharma_demo.raw_3p.rxt_wkly", "SUPPLY_DEMO.dbo.PURCH_ORD", "SUPPLY_DEMO.dbo.SUPPLIER", "SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL", "Supplier", "Supply Network"], "id": "DT-Q14-001", "question": "Which customers are exposed if supplier S-104 misses its next ship date? Show the affected products and the top 10 accounts and payers by volume on them.", "role": "SUPPLY_PLANNER", "sql": [{"platform": "fabric", "sql": "SELECT PO_ID, MATERIAL_ID, PROMISED_SHIP_DT, QTY, STATUS FROM dbo.PURCH_ORD WHERE SUPPLIER_ID = \'S-104\' AND STATUS = \'OPEN\' ORDER BY PROMISED_SHIP_DT"}], "when": "2026-09-30T18:12:19Z"}');

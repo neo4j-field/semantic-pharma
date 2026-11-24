@@ -1,6 +1,6 @@
 [
   {
-    "dc": "DC-EAST",
+    "dc_id": "DC-EAST",
     "states": [
       "NY",
       "NJ",
@@ -13,7 +13,7 @@
     ]
   },
   {
-    "dc": "DC-CENTRAL",
+    "dc_id": "DC-CENTRAL",
     "states": [
       "IL",
       "TX",
@@ -22,7 +22,7 @@
     ]
   },
   {
-    "dc": "DC-WEST",
+    "dc_id": "DC-WEST",
     "states": [
       "AZ",
       "CA",

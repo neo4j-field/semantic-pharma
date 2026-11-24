@@ -771,7 +771,7 @@
           "JOIN pharma_demo.core.prescriber AS pr ON pr.prscrbr_me = r.prscrbr_me\n",
           "JOIN pharma_demo.core.account AS a ON a.account_id = pr.account_id\n",
           "JOIN pharma_semantic.ref.dc_service_regions AS s ON ARRAY_CONTAINS(s.states, a.state)\n",
-          "JOIN supply_demo.dbo.dc AS d ON d.dc_id = s.dc\n",
+          "JOIN supply_demo.dbo.dc AS d ON d.dc_id = s.dc_id\n",
           "WHERE UPPER(p.brand_nm) = 'OCULON'\n",
           "GROUP BY d.region\n",
           "ORDER BY d.region\n"
