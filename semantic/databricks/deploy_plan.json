@@ -1449,6 +1449,37 @@
       "variant": "direct"
     },
     {
+      "body": {
+        "description": "The shared policy that a Unity Catalog ABAC policy enforces on the tagged table or column.",
+        "tag_key": "pharma_governance",
+        "values": [
+          {
+            "name": "pol_dua_01"
+          },
+          {
+            "name": "pol_phi_02"
+          },
+          {
+            "name": "pol_ic_03"
+          },
+          {
+            "name": "pol_gov_04"
+          },
+          {
+            "name": "pol_agt_05"
+          }
+        ]
+      },
+      "kind": "api",
+      "method": "POST",
+      "path": "/api/2.1/tag-policies",
+      "phase": "metadata",
+      "section": "governance_abac",
+      "update_method": "PATCH",
+      "update_path": "/api/2.1/tag-policies/pharma_governance",
+      "variant": "abac"
+    },
+    {
       "kind": "sql",
       "phase": "metadata",
       "section": "governance_abac",

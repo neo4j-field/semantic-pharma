@@ -111,6 +111,7 @@ def compile_all(
     gov_functions = governance.function_statements(ctx)
     gov_direct = governance.direct_statements(ctx)
     gov_abac = governance.abac_statements(ctx)
+    gov_abac_tag = governance.abac_tag_policy(ctx)
     schemas = reference_load.schema_statements()
     loads = reference_load.load_statements(ctx)
     fns = functions.compile_functions(ctx, edges)
@@ -231,6 +232,7 @@ def compile_all(
                 *certification,
                 *policy_tags,
                 *gov_direct,
+                gov_abac_tag,
                 *gov_abac,
                 *domain_tags,
             ],

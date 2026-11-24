@@ -16,7 +16,8 @@ steps through a ``databricks.sdk.WorkspaceClient``:
 - The Genie space, the Domains and their governed tags go through the typed
   SDK APIs. Each one is looked up first, then created or updated. A domain is
   built on an account-level governed tag (a tag policy), so the knowledge phase
-  creates the tag policies before the Domains.
+  creates the tag policies before the Domains. The ABAC variant's governed tag
+  ``pharma_governance`` takes the same path, at the start of its section.
 - Pages have no SDK API. Deploy sends the plan's create call and, when the
   server says the page already exists, sends the same body to the update path.
 
@@ -25,7 +26,9 @@ Deploy stops at the first failed step and raises ``DeployError``.
 Deploy never deletes. To tear the Domains down, delete each domain first with
 ``w.domains.delete_domain("domains/<domain_id>")``, then its governed tag with
 ``w.tag_policies.delete_tag_policy(<tag_key>)``. The deploy plan's
-``tag_policies`` and ``domains`` steps list the ids and tag keys.
+``tag_policies`` and ``domains`` steps list the ids and tag keys. After an
+``--governance abac`` deploy, drop the ABAC policies, then delete the
+``pharma_governance`` governed tag the same way.
 """
 
 from __future__ import annotations
@@ -50,10 +53,11 @@ from databricks.sdk.service.sql import (
     StatementResponse,
     StatementState,
 )
-from databricks.sdk.service.tags import TagPolicy
+from databricks.sdk.service.tags import TagPolicy, Value
 
 from pharma_semantic.databricks.common import CompileError
 from pharma_semantic.databricks.compile import METADATA_SECTIONS
+from pharma_semantic.databricks.pages import TAG_POLICY_PATH
 from pharma_semantic.shared.errors import ConfigError
 
 PHASES = ("build", "metadata", "knowledge")
@@ -195,7 +199,8 @@ def domain_request(body: dict[str, Any]) -> tuple[str, Domain]:
 
 
 def tag_policy_request(body: dict[str, Any]) -> TagPolicy:
-    """The SDK ``TagPolicy`` for a compiled tag policy body."""
+    """The SDK ``TagPolicy`` for a compiled tag policy body. Its allowed
+    ``values`` become SDK ``Value`` objects."""
     tag_key = body.get("tag_key")
     if not tag_key:
         raise DeployError("tag policy body has no tag_key")
@@ -207,7 +212,10 @@ def tag_policy_request(body: dict[str, Any]) -> TagPolicy:
     server = sorted(set(body) & _TAG_POLICY_SERVER_FIELDS)
     if server:
         raise DeployError(f"tag policy {tag_key}: fields set by the server: {server}")
-    return TagPolicy(**body)
+    fields = dict(body)
+    if "values" in fields:
+        fields["values"] = [Value.from_dict(v) for v in fields["values"]]
+    return TagPolicy(**fields)
 
 
 @dataclass
@@ -286,9 +294,10 @@ class LiveClient:
         update_method: str | None,
         update_path: str | None,
     ) -> None:
+        if path == TAG_POLICY_PATH:
+            self._upsert_tag_policy(body)
+            return
         match section:
-            case "tag_policies":
-                self._upsert_tag_policy(body)
             case "domains":
                 self._upsert_domain(body)
             case "genie":
