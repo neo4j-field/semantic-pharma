@@ -30,6 +30,7 @@ from pharma_semantic.shared.knowledge import (
     REPO_KNOWLEDGE_DIR,
     load_policies,
     match_purpose,
+    metric_guidance,
     purpose_context_patterns,
     purpose_keywords,
 )
@@ -271,7 +272,10 @@ class NeoTools:
             }
         rank = {name: i for i, name in enumerate(names)}
         concepts = sorted(
-            self._read("context_concepts", names=names),
+            (
+                {**c, "metrics": [guided(m) for m in c["metrics"]]}
+                for c in self._read("context_concepts", names=names)
+            ),
             key=lambda c: rank[c["name"]],
         )
         products = self._read("context_products", names=names)
@@ -542,11 +546,22 @@ def rank_concepts(text: str, terms: list[Row]) -> list[str]:
     return [name for _, name in sorted(scored)[:CONTEXT_LIMIT]]
 
 
+def guided(metric: Row) -> dict[str, Any]:
+    """The metric row with its guidance: None when it is ratified, else the
+    instruction to refuse it and use the metric it is a variant of."""
+    variant_of = ", ".join(metric["variant_of"]) or None
+    return {**metric, "guidance": metric_guidance(metric["status"], variant_of)}
+
+
 def context_policies(
     policies: list[Row], tables: list[dict[str, Any]], role: str
 ) -> list[dict[str, Any]]:
     """The policies that restrict the context tables, through a table, a column
-    or a table status, with the context tables each one restricts."""
+    or a table status, with the context tables each one restricts.
+
+    ``applies_to`` lists the roles the policy applies to, and
+    ``applies_to_role`` says whether the requester role is one of them.
+    """
     status = {t["table"]: t.get("status") for t in tables}
     out = []
     for p in policies:
@@ -561,10 +576,12 @@ def context_policies(
         out.append(
             {
                 "policy": p["policy"],
+                "name": p["name"],
                 "effect": p["effect"],
                 "text": p["text"],
                 "tables": sorted(restricted),
                 "purposes": p["purposes"] or [],
+                "applies_to": p["applies_to"],
                 "applies_to_role": role.lower() in {r.lower() for r in p["applies_to"]},
                 "source_agreement": p["source_agreement"],
                 "alternative": p["alternative"],

@@ -145,6 +145,19 @@ class MetricLink:
     variant_of: str | None = None
 
 
+def metric_guidance(status: str | None, variant_of: str | None) -> str | None:
+    """What an agent does with a metric of this status, in one or two sentences.
+
+    A ratified metric, or one with no status, has no guidance. Any other metric
+    is refused, and the metric it is a variant of is named as the one to use.
+    Both arms give these words: the Genie text and get_context's metrics.
+    """
+    if status is None or status == "ratified":
+        return None
+    instead = f" Use {variant_of} instead." if variant_of else ""
+    return f"Refuse to report it.{instead}"
+
+
 @dataclass(frozen=True)
 class BusinessRule:
     id: str

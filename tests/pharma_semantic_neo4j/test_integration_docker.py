@@ -298,6 +298,10 @@ def test_policy_and_context(neo4j_graph: Neo4jGraph, loaded: dict[str, Any]) -> 
     metrics = {m["name"]: m for c in paid.result["concepts"] for m in c["metrics"]}
     assert metrics["paid_rate_rep_v1"]["status"] == "unratified"
     assert metrics["paid_rate_rep_v1"]["variant_of"] == ["paid_rate"]
+    assert metrics["paid_rate_rep_v1"]["guidance"] == (
+        "Refuse to report it. Use paid_rate instead."
+    )
+    assert metrics["paid_rate"]["guidance"] is None
 
 
 def test_slow_read_times_out_as_a_tool_error(neo4j_driver: Driver) -> None:

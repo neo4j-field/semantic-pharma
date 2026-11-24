@@ -84,6 +84,11 @@ class PlanGraph:
             text: name for (_, name), text in cypher.all_statements().items()
         }
         self._answers: dict[str, Callable[[Row], list[Row]]] = {
+            "context_terms": self._context_terms,
+            "context_concepts": self._context_concepts,
+            "context_products": self._context_products,
+            "context_tables": self._context_tables,
+            "context_decisions": self._context_decisions,
             "policy_roles": self._policy_roles,
             "policy_tables": self._policy_tables,
             "policy_rules": self._policy_rules,
@@ -104,6 +109,165 @@ class PlanGraph:
     def ends(self, rel: str, start: Any) -> list[Any]:
         """The sorted end keys of the ``rel`` relationships from ``start``."""
         return sorted(r["end"] for r in self.plan.rel_rows(rel) if r["start"] == start)
+
+    def starts(self, rel: str, end: Any) -> list[Any]:
+        """The sorted start keys of the ``rel`` relationships to ``end``."""
+        return sorted(r["start"] for r in self.plan.rel_rows(rel) if r["end"] == end)
+
+    def _concept_keys(self) -> dict[str, Any]:
+        return {c["name"]: key for key, c in self.nodes("Concept").items()}
+
+    def _context_terms(self, _: Row) -> list[Row]:
+        tables = self.nodes("Table")
+        products = self.nodes("DataProduct")
+        rows = []
+        for name, key in sorted(self._concept_keys().items()):
+            concept = self.nodes("Concept")[key]
+            metrics = self.starts("MEASURES:Metric->Concept", key)
+            rows.append(
+                {
+                    "concept": name,
+                    "synonyms": concept.get("synonyms") or [],
+                    "id_prefixes": concept.get("idPrefixes") or [],
+                    "metrics": metrics,
+                    "tables": [
+                        tables[t]["name"]
+                        for t in self.ends("MAPPED_TO:Concept->Table", key)
+                    ],
+                    "products": [
+                        products[p]["name"]
+                        for p in self.starts("REALIZES:DataProduct->Concept", key)
+                    ],
+                    "reports": sorted(
+                        {
+                            r
+                            for m in metrics
+                            for r in self.starts("HAS_METRIC:Report->Metric", m)
+                        }
+                    ),
+                }
+            )
+        return rows
+
+    def _context_concepts(self, params: Row) -> list[Row]:
+        keys = self._concept_keys()
+        concepts = self.nodes("Concept")
+        rules = self.nodes("BusinessRule")
+        metrics = self.nodes("Metric")
+        columns = self.nodes("Column")
+        rows = []
+        for name in params["names"]:
+            if name not in keys:
+                continue
+            key = keys[name]
+            c = concepts[key]
+            mapped = self.ends("MAPPED_TO:Concept->Column", key)
+            rows.append(
+                {
+                    "id": key,
+                    "name": name,
+                    "area": c.get("area"),
+                    "definition": c.get("definition"),
+                    "business_rules": [
+                        {
+                            "id": r,
+                            **{k: rules[r].get(k) for k in ("name", "owner", "text")},
+                        }
+                        for r in self.starts("APPLIES_TO:BusinessRule->Concept", key)
+                    ],
+                    "metrics": [
+                        {
+                            "name": m,
+                            "description": metrics[m].get("description"),
+                            "expression": metrics[m].get("expression"),
+                            "status": metrics[m].get("status"),
+                            "ratified_by": metrics[m].get("ratifiedBy"),
+                            "variant_of": self.ends("VARIANT_OF:Metric->Metric", m),
+                            "reported_in": self.starts("HAS_METRIC:Report->Metric", m),
+                        }
+                        for m in self.starts("MEASURES:Metric->Concept", key)
+                    ],
+                    "maps_to": [
+                        {
+                            "table": t,
+                            "columns": [
+                                columns[col]["name"]
+                                for col in sorted(
+                                    (x for x in mapped if columns[x]["table"] == t),
+                                    key=lambda x: columns[x]["ordinal"],
+                                )
+                            ],
+                        }
+                        for t in self.ends("MAPPED_TO:Concept->Table", key)
+                    ],
+                }
+            )
+        return rows
+
+    def _context_products(self, params: Row) -> list[Row]:
+        keys = self._concept_keys()
+        wanted = {keys[n] for n in params["names"] if n in keys}
+        concepts = self.nodes("Concept")
+        reports = self.nodes("Report")
+        rows = []
+        for key, p in self.nodes("DataProduct").items():
+            realizes = self.ends("REALIZES:DataProduct->Concept", key)
+            if not wanted & set(realizes):
+                continue
+            tables = self.ends("INCLUDES:DataProduct->Table", key)
+            read_by = sorted(
+                {r for t in tables for r in self.starts("READS:Report->Table", t)}
+            )
+            rows.append(
+                {
+                    "id": key,
+                    "name": p["name"],
+                    "owner": p.get("owner"),
+                    "status": p.get("status"),
+                    "description": p.get("description"),
+                    "realizes": sorted(concepts[c]["name"] for c in realizes),
+                    "tables": tables,
+                    "reports": [
+                        {
+                            "name": r,
+                            "owner": reports[r].get("owner"),
+                            "description": reports[r].get("description"),
+                        }
+                        for r in read_by
+                    ],
+                }
+            )
+        return sorted(rows, key=lambda r: r["name"])
+
+    def _context_tables(self, params: Row) -> list[Row]:
+        tables = self.nodes("Table")
+        found: set[str] = set()
+        for name in params["tables"]:
+            if name in tables:
+                found |= {name, *self.starts("REPLACED_BY:Table->Table", name)}
+        rows = []
+        for fq in sorted(found):
+            t = tables[fq]
+            replaced_by = self.ends("REPLACED_BY:Table->Table", fq)
+            assert len(replaced_by) <= 1, fq
+            rows.append(
+                {
+                    "table": fq,
+                    "platform": t.get("platform"),
+                    "status": t.get("status"),
+                    "replaced_by": replaced_by[0] if replaced_by else None,
+                    "reason": t.get("statusReason"),
+                    "description": t.get("description"),
+                    "comment": t.get("comment"),
+                }
+            )
+        return rows
+
+    def _context_decisions(self, _: Row) -> list[Row]:
+        # The catalog and semantics plan holds no prior decisions; those load
+        # with the reference data.
+        assert not self.nodes("DecisionTrace"), "PlanGraph models no decisions"
+        return []
 
     def _policy_roles(self, _: Row) -> list[Row]:
         return [{"role": name} for name in sorted(self.nodes("Role"))]
@@ -126,6 +290,7 @@ class PlanGraph:
         return [
             {
                 "policy": key,
+                "name": p["name"],
                 "effect": p["effect"],
                 "text": p["text"],
                 "source_agreement": p["sourceAgreement"],
