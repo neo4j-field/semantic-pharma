@@ -18,7 +18,7 @@ TMPDIR="$PWD/.cache" PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 \
 uv sync --frozen
 TMPDIR="$PWD/.cache" PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 \
   .venv/bin/python -m pytest -q --basetemp .cache/gateway-baseline-tests \
-  tests/pharma_eval/test_llm_gateway.py tests/pharma_eval/test_grader.py
+  tests/pharma_eval/test_llm_gateway*.py tests/pharma_eval/test_grader.py
 ```
 
 The probe suite passed **33 cases**, including assertions that reproduce the compatibility gaps. The frozen Gateway and grader baseline passed **70 cases**. The candidate suite blocks socket connections, uses synthetic credentials and an offline Databricks CLI shim, and captures HTTP after SDK request assembly. Dependency installation can access PyPI.
@@ -49,12 +49,12 @@ The probe suite passed **33 cases**, including assertions that reproduce the com
   must expose a supported HTTP client or hook for auth or inspection in both sync
   and async paths, on every actual HTTP attempt including SDK retries. An offline
   expiry test must show the refreshed Databricks bearer, retained request tags,
-  and unchanged signed Messages body on the retry. [Stale bearer repro](test_chat_anthropic.py#L239)
+  and unchanged signed Messages body on the retry. [Stale bearer repro](test_chat_anthropic.py#L57)
 - **SSE usage assembly.** Preserve input tokens and both cache counters from
   `message_start` when `message_delta` reports only output tokens. The fixture must
   yield 10 uncached input tokens, 4 cache-read input tokens, 2 cache-creation input
   tokens, and 3 output tokens, with 16 total input tokens and no double-counting.
-  [Split usage repro](test_chat_anthropic.py#L521)
+  [Split usage repro](test_chat_anthropic.py#L263)
 
 Keep live runs on hold until a maintained candidate passes OAuth, retry, usage,
 native schema, and wire replay checks offline. Then request approval for one

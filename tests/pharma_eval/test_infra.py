@@ -1,15 +1,7 @@
-"""R2 item 13: platform failures end the run as infra, model mistakes stay tool errors.
-
-Every case uses real exception classes from the drivers and fakes for the
-connections, so nothing here touches a network.
-"""
+"""Infrastructure failure classification through the platform adapters."""
 
 from __future__ import annotations
 
-import json
-import logging
-from dataclasses import dataclass, field, replace
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -22,13 +14,8 @@ from neo4j.exceptions import ConfigurationError, ServiceUnavailable, SessionExpi
 
 from pharma_eval.agent import arm_adapters
 from pharma_eval.agent.config import (
-    ConfigError,
-    HarnessConfig,
     Principal,
-    load_harness_config,
-    load_principals,
 )
-from pharma_eval.agent.fakes import ScriptedLLM, text_response, tool_response, tool_use
 from pharma_eval.agent.genie import GenieAdapter, SdkGenieClient
 from pharma_eval.agent.infra import (
     InfraError,
@@ -36,43 +23,22 @@ from pharma_eval.agent.infra import (
     infra_error,
     is_infra_failure,
 )
-from pharma_eval.agent.registry import ToolContext, ToolError, ToolRegistry, ToolSpec
-from pharma_eval.agent.runner import Runner, RunSpec
+from pharma_eval.agent.registry import ToolContext, ToolError
 from pharma_eval.agent.sql_backends import (
-    DbApiBackend,
     SqlExecutionError,
     SqlTimeoutError,
-    closing_backends,
 )
-from pharma_eval.questions import load_questions
-from pharma_eval.records import Arm, read_runs
-from pharma_semantic.shared.tool_contract import Platform, ToolResult
+from pharma_semantic.shared.tool_contract import ToolResult
 
-
-def _mssql(driver_error: str, sqlstate: str) -> mssql_python.Error:
-    return mssql_python.OperationalError(driver_error, f"[{sqlstate}] fake")
-
-
-# The exact error the driver gave on 2026-11-24 while the Fabric capacity was paused.
-PAUSED_DDBC = (
-    "[Microsoft][SQL Server]Unable to complete the action because this Fabric "
-    "capacity is currently not active. Contact the capacity administrator for help. "
-    "(https://learn.microsoft.com/fabric/data-warehouse/pause-resume)"
+from ._infra_fakes import (
+    PAUSED_DDBC,
+    Connector,
+    _databricks,
+    _fabric,
+    _mssql,
+    _paused,
+    _raised_from,
 )
-
-
-def _paused() -> mssql_python.Error:
-    return mssql_python.ProgrammingError(
-        "Syntax error or access violation", PAUSED_DDBC
-    )
-
-
-def _raised_from(outer: Exception, cause: Exception) -> Exception:
-    try:
-        raise outer from cause
-    except Exception as exc:
-        return exc
-
 
 GENIE_INPUT = {"question": "q", "role": "FIELD_SALES"}
 
@@ -200,76 +166,6 @@ def test_a_cli_sign_in_failure_is_not_infra(message: str) -> None:
 def test_network_text_outside_a_cli_token_error_is_not_infra() -> None:
     assert not is_infra_failure(OSError("could not read the file: unexpected EOF"))
     assert not is_infra_failure(ValueError(CLI + f"{TOKEN_URL}: EOF"))
-
-
-@dataclass
-class FakeCursor:
-    error: BaseException | None
-
-    def execute(self, sql: str) -> None:
-        if self.error is not None:
-            raise self.error
-
-    def fetchmany(self, size: int) -> list[Any]:
-        return []
-
-    @property
-    def description(self) -> list[tuple[str]]:
-        return [("n",)]
-
-    def close(self) -> None:
-        return None
-
-
-@dataclass
-class FakeConnection:
-    error: BaseException | None
-    closed: bool = False
-    close_error: BaseException | None = None
-
-    def cursor(self) -> FakeCursor:
-        return FakeCursor(self.error)
-
-    def close(self) -> None:
-        if self.close_error is not None:
-            raise self.close_error
-        self.closed = True
-
-
-@dataclass
-class Connector:
-    """Connects with an error queued for each statement, or fails to connect."""
-
-    statement_error: BaseException | None = None
-    connect_error: BaseException | None = None
-    made: list[FakeConnection] = field(default_factory=list)
-
-    def __call__(self, principal: Principal, timeout_s: int) -> FakeConnection:
-        if self.connect_error is not None:
-            raise self.connect_error
-        conn = FakeConnection(self.statement_error)
-        self.made.append(conn)
-        return conn
-
-
-def _databricks(connector: Connector) -> DbApiBackend:
-    return DbApiBackend(
-        platform=Platform.DATABRICKS,
-        connect=connector,
-        driver_errors=(dbsql.Error,),
-        connect_errors=(ConfigError, sdk_errors.DatabricksError),
-        connection_errors=(dbsql.InterfaceError, dbsql.OperationalError),
-    )
-
-
-def _fabric(connector: Connector) -> DbApiBackend:
-    return DbApiBackend(
-        platform=Platform.FABRIC,
-        connect=connector,
-        driver_errors=(mssql_python.Error,),
-        connect_errors=(ConfigError,),
-        connection_errors=(mssql_python.InterfaceError, mssql_python.OperationalError),
-    )
 
 
 def test_databricks_network_error_is_infra_and_drops_the_connection(
@@ -485,194 +381,3 @@ def test_neo4j_lost_connection_is_infra(
         arm_adapters.neo_tool("list_tables")({}, ctx)
     with pytest.raises(ToolError, match="driver error"):
         arm_adapters.neo_tool("get_context")({}, ctx)
-
-
-def test_registry_reports_tool_errors_and_passes_infra_through(
-    ctx: ToolContext,
-) -> None:
-    def tool(tool_input: dict[str, Any], c: ToolContext) -> ToolResult:
-        if tool_input["kind"] == "infra":
-            raise InfraError("databricks: RequestError: reset")
-        raise ToolError("bad SQL")
-
-    registry = ToolRegistry()
-    schema = {"type": "object", "properties": {"kind": {"type": "string"}}}
-    registry.register(ToolSpec("probe", "probe", schema, tool))
-    assert registry.dispatch("probe", {"kind": "model"}, ctx).error == "bad SQL"
-    with pytest.raises(InfraError):
-        registry.dispatch("probe", {"kind": "infra"}, ctx)
-
-
-@dataclass
-class FlakyTool:
-    """Raises InfraError for the first `failures` calls, then answers."""
-
-    failures: int
-    calls: int = 0
-
-    def __call__(self, tool_input: dict[str, Any], ctx: ToolContext) -> ToolResult:
-        self.calls += 1
-        if self.calls <= self.failures:
-            raise InfraError("databricks: RequestError: connection reset")
-        return ToolResult(result={"n": 1})
-
-
-def _flaky_runner(
-    root: Path, tmp_path: Path, tool: FlakyTool, llm: ScriptedLLM, retries: int
-) -> Runner:
-    registry = ToolRegistry()
-    registry.register(ToolSpec("probe", "probe", {"type": "object"}, tool))
-    return Runner(
-        results_dir=tmp_path,
-        harness=HarnessConfig(infra_retries=retries),
-        arm_prompts={Arm.WAREHOUSE: "warehouse"},
-        registries={Arm.WAREHOUSE: registry},
-        principals=load_principals(root / "eval/config/principals.yaml"),
-        llm=llm,  # type: ignore[arg-type]
-        as_of="2026-10-01",
-    )
-
-
-def _spec(root: Path) -> RunSpec:
-    question = load_questions(root / "eval/questions/questions.yaml").by_id("Q1")
-    return RunSpec("B1", Arm.WAREHOUSE, question, 2)
-
-
-def test_runner_retries_infra_failures_and_records_each_attempt(
-    root: Path, tmp_path: Path
-) -> None:
-    tool = FlakyTool(failures=1)
-    llm = ScriptedLLM(
-        [
-            tool_response(tool_use("probe", {})),
-            tool_response(tool_use("probe", {})),
-            text_response("Done."),
-        ]
-    )
-    runner = _flaky_runner(root, tmp_path, tool, llm, retries=2)
-    seen: list[str | None] = []
-    records = runner.run_all([_spec(root)], on_record=lambda r: seen.append(r.run_id))
-    assert [r.run_id for r in records] == ["B1_W_Q1_r2", "B1_W_Q1_r2"]
-    assert seen == ["B1_W_Q1_r2", "B1_W_Q1_r2"]
-    first, second = records
-    assert first.infra_error == "InfraError: databricks: RequestError: connection reset"
-    assert second.infra_error is None
-    assert second.replicate == first.replicate == 2
-    assert first.transcript_path == "transcripts/B1_W_Q1_r2.json"
-    assert second.transcript_path == "transcripts/B1_W_Q1_r2.attempt2.json"
-    assert second.raw_path == "raw/B1_W_Q1_r2.attempt2.jsonl"
-    attempts = [
-        json.loads((tmp_path / r.transcript_path).read_text())["attempt"]
-        for r in records
-    ]
-    assert attempts == [1, 2]
-    assert len(read_runs(runner.runs_path)) == 2
-    assert runner.failed_ids() == set()
-
-
-def test_runner_stops_after_the_retry_budget(root: Path, tmp_path: Path) -> None:
-    tool = FlakyTool(failures=10)
-    llm = ScriptedLLM([tool_response(tool_use("probe", {}))] * 3)
-    runner = _flaky_runner(root, tmp_path, tool, llm, retries=1)
-    records = runner.run_all([_spec(root)])
-    assert len(records) == 2
-    assert all(r.infra_error for r in records)
-    assert runner.failed_ids() == {"B1_W_Q1_r2"}
-    # --rerun-infra numbers the next attempts after the ones already on disk.
-    rerun = runner.run_all([_spec(root)], only_failed=True)
-    assert [r.transcript_path for r in rerun] == [
-        "transcripts/B1_W_Q1_r2.attempt3.json",
-        "transcripts/B1_W_Q1_r2.attempt4.json",
-    ]
-
-
-def test_tool_errors_are_not_retried(root: Path, tmp_path: Path) -> None:
-    def bad_sql(tool_input: dict[str, Any], ctx: ToolContext) -> ToolResult:
-        raise ToolError("TABLE_OR_VIEW_NOT_FOUND")
-
-    registry = ToolRegistry()
-    registry.register(ToolSpec("probe", "probe", {"type": "object"}, bad_sql))
-    llm = ScriptedLLM([tool_response(tool_use("probe", {})), text_response("Sorry.")])
-    runner = _flaky_runner(root, tmp_path, FlakyTool(0), llm, retries=2)
-    runner.registries[Arm.WAREHOUSE] = registry
-    [record] = runner.run_all([_spec(root)])
-    assert record.infra_error is None
-    assert record.final_answer == "Sorry."
-
-
-def test_infra_retries_config(root: Path, tmp_path: Path) -> None:
-    assert load_harness_config(root / "eval/config/harness.yaml").infra_retries == 2
-    path = tmp_path / "harness.yaml"
-    path.write_text("infra_retries: -1\n", encoding="utf-8")
-    with pytest.raises(ConfigError, match="infra_retries"):
-        load_harness_config(path)
-
-
-# ------------------------------------------------------------ closing
-
-
-@pytest.mark.parametrize(
-    "error",
-    [
-        pytest.param(dbsql.OperationalError("socket closed"), id="driver-error"),
-        pytest.param(OSError("socket closed"), id="non-driver-error"),
-    ],
-)
-def test_a_connection_that_fails_to_close_does_not_stop_the_others(
-    principal: Principal, caplog: pytest.LogCaptureFixture, error: Exception
-) -> None:
-    connector = Connector()
-    backend = _databricks(connector)
-    other = replace(principal, name="sp-test-other")
-    for who in (principal, other):
-        backend.execute("SELECT 1", who, 1, 30)
-    first, second = connector.made
-    # The backend closes the newest connection first, so that one fails.
-    second.close_error = error
-    with caplog.at_level(logging.WARNING, logger="pharma_eval.agent.sql_backends"):
-        backend.close()
-    assert first.closed
-    assert f"connection for {other.name} failed: socket closed" in caplog.text
-    # Nothing is left cached, so a later close does not try the broken one again.
-    backend.close()
-
-
-@dataclass
-class _Closer:
-    error: BaseException | None = None
-    closed: bool = False
-
-    def close(self) -> None:
-        if self.error is not None:
-            raise self.error
-        self.closed = True
-
-
-def test_a_backend_that_fails_to_close_keeps_the_real_error(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    broken = _Closer(OSError("network is unreachable"))
-    fabric = _Closer()
-    backends = {Platform.DATABRICKS: broken, Platform.FABRIC: fabric}
-    with (
-        caplog.at_level(logging.WARNING, logger="pharma_eval.agent.sql_backends"),
-        pytest.raises(ConfigError, match="the real error"),
-        closing_backends(backends),
-    ):
-        raise ConfigError("the real error")
-    assert fabric.closed
-    assert "closing the databricks backend failed" in caplog.text
-
-
-def test_a_backend_that_fails_to_close_after_a_clean_run_is_only_logged(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    fabric = _Closer()
-    backends = {Platform.DATABRICKS: _Closer(OSError("reset")), Platform.FABRIC: fabric}
-    with (
-        caplog.at_level(logging.WARNING, logger="pharma_eval.agent.sql_backends"),
-        closing_backends(backends),
-    ):
-        pass
-    assert fabric.closed
-    assert "closing the databricks backend failed" in caplog.text
