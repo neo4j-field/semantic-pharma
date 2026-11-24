@@ -49,7 +49,10 @@ from pharma_eval.agent.fakes import (
     dry_run_catalog,
 )
 from pharma_eval.agent.genie import GenieAdapter, SdkGenieClient
-from pharma_eval.agent.governance_check import Governance, check_governance
+from pharma_eval.agent.governance_check import (
+    check_governance,
+    load_deployed_governance,
+)
 from pharma_eval.agent.llm import AnthropicMessagesClient, LLMClient
 from pharma_eval.agent.registry import ToolHandler, ToolRegistry
 from pharma_eval.agent.runner import Runner, build_schedule
@@ -237,7 +240,8 @@ def cmd_run(args: argparse.Namespace) -> int:
         stack.enter_context(closing_backends(dict(backends)))
         if Arm.DATABRICKS in arms:
             dbx = backends[Platform.DATABRICKS]
-            check_governance(dbx, principals.values(), Governance.load())
+            expected = load_deployed_governance(Path(harness.governance_sql))
+            check_governance(dbx, principals.values(), expected)
             configure_arm_d(dbx)
         catalog = TableCatalog.load(catalog_path)
         base = BaseTools(catalog, backends, harness.describe_sample_rows)

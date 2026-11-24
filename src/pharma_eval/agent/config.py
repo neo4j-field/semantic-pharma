@@ -79,6 +79,9 @@ class DatabricksEndpoint:
         return f"https://{self.host}"
 
 
+DEPLOYED_GOVERNANCE_SQL = "data/semantic/databricks/sql/40_governance.sql"
+
+
 @dataclass(frozen=True)
 class HarnessConfig:
     """Settings shared by every arm."""
@@ -93,6 +96,8 @@ class HarnessConfig:
     fabric: dict[str, str] = field(default_factory=dict)
     table_catalog: str = "contracts/tables.json"
     describe_sample_rows: int = 3
+    # The deployed compile's governance, which the arm D guard checks.
+    governance_sql: str = DEPLOYED_GOVERNANCE_SQL
     genie: GenieSettings = field(default_factory=GenieSettings)
     # Extra attempts for a run that ends with an infra error. See runner.
     infra_retries: int = 2
@@ -141,6 +146,7 @@ def load_harness_config(path: Path) -> HarnessConfig:
         fabric=dict(data.get("fabric", {})),
         table_catalog=str(data.get("table_catalog", "contracts/tables.json")),
         describe_sample_rows=int(data.get("describe_sample_rows", 3)),
+        governance_sql=str(data.get("governance_sql", DEPLOYED_GOVERNANCE_SQL)),
         genie=GenieSettings(**data.get("genie", {})),
         infra_retries=_retries(data.get("infra_retries", 2)),
     )
