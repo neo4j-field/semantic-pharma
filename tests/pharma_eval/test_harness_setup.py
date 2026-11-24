@@ -4,6 +4,7 @@ and the arm adapters. Temporary files and fakes only; nothing reaches a network.
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -13,12 +14,19 @@ import pytest
 from pharma_eval.agent import arm_adapters, cli
 from pharma_eval.agent.base_tools import TableCatalog
 from pharma_eval.agent.config import (
+    BASE_TOOL_PLATFORMS,
     DATABRICKS_AUTH_TYPE,
+    NEO4J_KEYS,
+    ArmConfig,
+    ArmToolConfig,
     ConfigError,
     DatabricksCredentials,
     FabricCredentials,
     HarnessConfig,
     Principal,
+    Service,
+    arm_services,
+    load_arms_config,
     load_harness_config,
     load_principals,
     normalize_host,
@@ -188,29 +196,40 @@ def test_fabric_credentials_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
     assert SECRET not in str(exc.value)
 
 
+EVERY_ROLE = frozenset(Role)
+EVERYTHING: dict[Service, frozenset[Role]] = dict.fromkeys(Service, EVERY_ROLE)
+
+
+def _keys_of(message: str) -> set[str]:
+    """The key names a missing_credentials_error lists."""
+    listed = message.removeprefix("credentials not set: ").split(". ", 1)[0]
+    return set(listed.split(", "))
+
+
 def test_require_credentials_names_every_missing_key(root: Path) -> None:
     principals = load_principals(root / "eval/config/principals.yaml")
-    env = _role_env(principals)
-    require_credentials(principals.values(), env)
+    env = _role_env(principals) | {key: f"value-of-{key}" for key in NEO4J_KEYS}
+    require_credentials(EVERYTHING, principals, env)
     for key in (
         "AZURE_TENANT_ID",
         "PHARMA_DBX_FIELD_SALES_CLIENT_SECRET",
         "PHARMA_FABRIC_SUPPLY_PLANNER_CLIENT_ID",
+        "NEO4J_PASSWORD",
     ):
         del env[key]
     with pytest.raises(ConfigError) as exc:
-        require_credentials(principals.values(), env)
+        require_credentials(EVERYTHING, principals, env)
     message = str(exc.value)
     assert message.startswith(
         "credentials not set: PHARMA_DBX_FIELD_SALES_CLIENT_SECRET, "
-        "AZURE_TENANT_ID, PHARMA_FABRIC_SUPPLY_PLANNER_CLIENT_ID. "
+        "AZURE_TENANT_ID, PHARMA_FABRIC_SUPPLY_PLANNER_CLIENT_ID, NEO4J_PASSWORD. "
     )
     assert "value-of-" not in message
     with pytest.raises(ConfigError) as empty:
-        require_credentials(principals.values(), {})
+        require_credentials(EVERYTHING, principals, {})
     keys = {k for p in principals.values() for k in p.credential_keys}
     assert len(keys) == 17
-    assert all(key in str(empty.value) for key in keys)
+    assert _keys_of(str(empty.value)) == keys | set(NEO4J_KEYS)
 
 
 def test_resolve_application_ids(root: Path) -> None:
@@ -219,6 +238,218 @@ def test_resolve_application_ids(root: Path) -> None:
     field_sales = resolved[Role.FIELD_SALES]
     assert field_sales.application_id == "value-of-PHARMA_DBX_FIELD_SALES_CLIENT_ID"
     assert field_sales.identities == (field_sales.application_id, field_sales.name)
+
+
+def test_resolve_application_ids_reads_only_the_given_roles(root: Path) -> None:
+    principals = load_principals(root / "eval/config/principals.yaml")
+    env = {"PHARMA_DBX_FIELD_SALES_CLIENT_ID": "0000-app-id"}
+    resolved = resolve_application_ids(principals, env, roles={Role.FIELD_SALES})
+    assert resolved[Role.FIELD_SALES].application_id == "0000-app-id"
+    assert resolved[Role.SUPPLY_PLANNER].application_id is None
+
+
+# ------------------------------------------------------------ needed services
+
+
+def _arms(root: Path) -> dict[Arm, ArmConfig]:
+    return load_arms_config(root / "eval/config/arms.yaml")
+
+
+def test_every_arm_reaches_both_sql_platforms_through_its_base_tools(
+    root: Path,
+) -> None:
+    """The platform map: the base tools take any platform, and every arm has them."""
+    assert frozenset(Platform) == BASE_TOOL_PLATFORMS
+    sql = {Service.DATABRICKS_SQL, Service.FABRIC_SQL}
+    arms = _arms(root)
+    assert arm_services(arms[Arm.WAREHOUSE]) == sql
+    assert arm_services(arms[Arm.DATABRICKS]) == sql | {Service.GENIE}
+    assert arm_services(arms[Arm.NEO4J]) == sql | {Service.NEO4J}
+
+
+def test_run_needs_signs_in_as_the_question_roles(root: Path) -> None:
+    roles = {Role.FIELD_SALES}
+    assert cli.run_needs(_arms(root), [Arm.WAREHOUSE], roles) == {
+        Service.DATABRICKS_SQL: frozenset(roles),
+        Service.FABRIC_SQL: frozenset(roles),
+    }
+    # Arm D's governance guard reads Unity Catalog as every principal.
+    assert cli.run_needs(_arms(root), [Arm.DATABRICKS], roles) == {
+        Service.DATABRICKS_SQL: EVERY_ROLE,
+        Service.FABRIC_SQL: frozenset(roles),
+        Service.GENIE: frozenset(roles),
+    }
+    assert Service.NEO4J in cli.run_needs(_arms(root), [Arm.NEO4J], roles)
+
+
+def test_unneeded_services_need_no_keys(root: Path) -> None:
+    principals = load_principals(root / "eval/config/principals.yaml")
+    dbx_only = {
+        k: "x"
+        for p in principals.values()
+        if p.databricks is not None
+        for k in p.databricks.keys
+    }
+    require_credentials({Service.DATABRICKS_SQL: EVERY_ROLE}, principals, dbx_only)
+    with pytest.raises(ConfigError, match="AZURE_TENANT_ID"):
+        require_credentials({Service.FABRIC_SQL: EVERY_ROLE}, principals, dbx_only)
+
+
+def test_arm_d_without_fabric_keys_fails_and_lists_them(root: Path) -> None:
+    """Arm D's base tools reach Fabric, so a run of arm D needs the Fabric keys of
+    its question roles, and only those."""
+    principals = load_principals(root / "eval/config/principals.yaml")
+    needs = cli.run_needs(_arms(root), [Arm.DATABRICKS], {Role.SUPPLY_PLANNER})
+    env = {
+        k: SECRET
+        for p in principals.values()
+        if p.databricks is not None
+        for k in p.databricks.keys
+    }
+    with pytest.raises(ConfigError) as exc:
+        require_credentials(needs, principals, env)
+    message = str(exc.value)
+    assert _keys_of(message) == {
+        "AZURE_TENANT_ID",
+        "PHARMA_FABRIC_SUPPLY_PLANNER_CLIENT_ID",
+        "PHARMA_FABRIC_SUPPLY_PLANNER_CLIENT_SECRET",
+    }
+    assert SECRET not in message
+
+
+def test_arm_n_lists_the_missing_neo4j_keys(root: Path) -> None:
+    principals = load_principals(root / "eval/config/principals.yaml")
+    needs = cli.run_needs(_arms(root), [Arm.NEO4J], {Role.FIELD_SALES})
+    env = _role_env(principals) | {"NEO4J_PASSWORD": SECRET}
+    with pytest.raises(ConfigError) as exc:
+        require_credentials(needs, principals, env)
+    message = str(exc.value)
+    assert _keys_of(message) == {"NEO4J_URI", "NEO4J_USERNAME"}
+    assert SECRET not in message
+    assert "value-of-" not in message
+    # Arms W and D never connect to Neo4j.
+    no_neo = cli.run_needs(_arms(root), [Arm.WAREHOUSE, Arm.DATABRICKS], EVERY_ROLE)
+    require_credentials(no_neo, principals, _role_env(principals))
+
+
+@pytest.mark.parametrize("missing", NEO4J_KEYS)
+def test_neo4j_keys_match_what_the_graph_settings_require(missing: str) -> None:
+    env = {key: "x" for key in NEO4J_KEYS if key != missing}
+    with pytest.raises(ConfigError, match=missing):
+        arm_adapters.neo4j_settings(env)
+
+
+def test_needed_services_follow_the_arms_config(root: Path, tmp_path: Path) -> None:
+    path = tmp_path / "arms.yaml"
+    path.write_text(
+        "arms:\n"
+        "  W:\n    prompt: warehouse\n    tools:\n"
+        "      - {name: genie_ask, impl: genie}\n"
+        "  D:\n    prompt: databricks\n    tools:\n"
+        "      - {name: get_context, impl: stub}\n"
+        "  N:\n    prompt: neo4j\n    tools: []\n",
+        encoding="utf-8",
+    )
+    arms = load_arms_config(path)
+    roles = {Role.COMP_ANALYST}
+    assert Service.GENIE in cli.run_needs(arms, [Arm.WAREHOUSE], roles)
+    assert Service.GENIE not in cli.run_needs(arms, [Arm.DATABRICKS], roles)
+    # Arm N reads its catalog from Neo4j at start-up, with or without its tools.
+    assert Service.NEO4J in cli.run_needs(arms, [Arm.NEO4J], roles)
+    unknown = ArmConfig(
+        Arm.WAREHOUSE, "warehouse", (ArmToolConfig("x", "py:some.module:factory"),)
+    )
+    with pytest.raises(ConfigError, match="TOOL_IMPL_SERVICES"):
+        cli.run_needs({Arm.WAREHOUSE: unknown}, [Arm.WAREHOUSE], roles)
+
+
+def test_a_principal_without_a_needed_block_is_named(principal: Principal) -> None:
+    with pytest.raises(ConfigError, match=f"{principal.name} for the Fabric"):
+        require_credentials(
+            {Service.FABRIC_SQL: frozenset({principal.role})},
+            {principal.role: principal},
+            {},
+        )
+
+
+class _PassedCheckError(Exception):
+    """Raised where cmd_run would build its first backend."""
+
+
+def _run_args(root: Path, tmp_path: Path, *extra: str) -> Any:
+    snapshot = tmp_path / "snapshot.json"
+    snapshot.write_text(json.dumps({"layer_snapshot": "abc"}), encoding="utf-8")
+    return cli.build_parser().parse_args(
+        [
+            "run",
+            "--batch",
+            "B1",
+            "--questions",
+            str(root / "eval/questions/questions.yaml"),
+            "--dbx-snapshot",
+            str(snapshot),
+            "--layer-snapshot",
+            "D=abc",
+            *extra,
+        ]
+    )
+
+
+@pytest.fixture
+def no_credentials(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> dict[Role, Principal]:
+    """cmd_run up to its credential check: frozen inputs pass, no key is set."""
+    principals = load_principals(root / "eval/config/principals.yaml")
+    for key in {k for p in principals.values() for k in p.credential_keys}:
+        monkeypatch.delenv(key, raising=False)
+    for key in NEO4J_KEYS:
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("DATABRICKS_HOST", HOST)
+    monkeypatch.setenv("DATABRICKS_WAREHOUSE_ID", "abc123")
+    monkeypatch.setattr(cli, "frozen_manifest_hash", lambda manifest, golden: "h1")
+    catalog = tmp_path / "tables.json"
+    catalog.write_text(json.dumps({"tables": []}), encoding="utf-8")
+    harness = replace(
+        load_harness_config(root / "eval/config/harness.yaml"),
+        table_catalog=str(catalog),
+    )
+    monkeypatch.setattr(cli, "load_harness_config", lambda path: harness)
+    return principals
+
+
+def test_cmd_run_requires_only_what_the_run_uses(
+    root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    no_credentials: dict[Role, Principal],
+) -> None:
+    """An arm W run of one question needs that role's keys and nothing else."""
+    role = load_questions(root / "eval/questions/questions.yaml").by_id("Q1").role
+    args = _run_args(root, tmp_path, "--arms", "W", "--ids", "Q1")
+    with pytest.raises(ConfigError) as exc:
+        cli.cmd_run(args)
+    expected = {*no_credentials[role].credential_keys}
+    assert _keys_of(str(exc.value)) == expected
+    # With them set, the check passes and the run goes on to build its backends.
+    for key in expected:
+        monkeypatch.setenv(key, SECRET)
+
+    def passed_the_check(endpoint: object) -> None:
+        raise _PassedCheckError
+
+    monkeypatch.setattr(cli, "databricks_backend", passed_the_check)
+    with pytest.raises(_PassedCheckError):
+        cli.cmd_run(args)
+
+
+def test_cmd_run_arm_n_lists_neo4j_keys(
+    root: Path, tmp_path: Path, no_credentials: dict[Role, Principal]
+) -> None:
+    args = _run_args(root, tmp_path, "--arms", "N", "--ids", "Q1")
+    with pytest.raises(ConfigError) as exc:
+        cli.cmd_run(args)
+    assert set(NEO4J_KEYS) <= _keys_of(str(exc.value))
 
 
 # ------------------------------------------------------------ endpoint
