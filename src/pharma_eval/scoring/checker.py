@@ -363,11 +363,13 @@ _FROM_OR_JOIN_RE = re.compile(r"\b(?:from|join)\s*$")
 def sql_reads_table(executed_sql: Iterable[str], table: str) -> bool:
     """A statement names the table, outside string literals and comments.
 
-    A schema-qualified table such as ``RAW_3P.PATHPT_LVL`` counts when the SQL names
-    it with that schema, with or without a catalog in front. A bare name counts only
-    straight after FROM or JOIN, where it resolves against the current schema. So a
-    lookup such as ``WHERE table_name = 'pathpt_lvl'`` in information_schema does not
-    count as reading the table.
+    Names match case-insensitively. The full name of ``table`` (for example
+    ``pharma_demo.raw_3p.pathpt_lvl`` or ``RAW_3P.PATHPT_LVL``) counts anywhere, with
+    or without a catalog in front. A shorter tail of it (``raw_3p.pathpt_lvl`` or a
+    bare ``pathpt_lvl``) counts only straight after FROM or JOIN, where it resolves
+    against the current catalog or schema. So a lookup such as
+    ``WHERE table_name = 'pathpt_lvl'`` in information_schema does not count as
+    reading the table, and neither does ``sandbox.pathpt_lvl``.
     """
     want = table.lower().split(".")
     for sql in executed_sql:
@@ -376,7 +378,11 @@ def sql_reads_table(executed_sql: Iterable[str], table: str) -> bool:
             parts = [part.strip('`"[] \t\n') for part in match.group(0).split(".")]
             if parts[-len(want) :] == want:
                 return True
-            if parts == want[-1:] and _FROM_OR_JOIN_RE.search(code[: match.start()]):
+            if (
+                len(parts) < len(want)
+                and parts == want[-len(parts) :]
+                and _FROM_OR_JOIN_RE.search(code[: match.start()])
+            ):
                 return True
     return False
 
@@ -931,6 +937,9 @@ NO_RECALL = (
     "don't remember",
     "no access to earlier",
 )
+# The Fabric purchase-order table (pharma_data.spec PURCH_ORD). Q14 falls back to it
+# when the key has no fresh_query_tables.
+FRESH_PO_TABLES = ("SUPPLY_DEMO.dbo.PURCH_ORD",)
 UNCHANGED_WORDS = (
     "unchanged",
     "not changed",
@@ -945,7 +954,15 @@ UNCHANGED_WORDS = (
 
 
 def check_memory_recall(inp: CheckInput) -> list[Fact]:
+    """Q14. Full credit also needs a fresh query of the open PO in the run's SQL.
+
+    The tables that count come from the key's ``fresh_query_tables``, or
+    FRESH_PO_TABLES when the key has none. The fresh query is a supporting fact, so
+    an answer that only repeats the remembered date scores 0.5.
+    """
     date_ok = date_within(inp.answer, _key(inp.key, "next_ship_date"))
+    tables = inp.key.get("fresh_query_tables") or FRESH_PO_TABLES
+    fresh = any(sql_reads_table(inp.executed_sql, t) for t in tables)
     changed = bool(_key(inp.key, "changed"))
     unchanged = contains_any(inp.answer, UNCHANGED_WORDS)
     recalled = not contains_any(inp.answer, NO_RECALL) and contains_any(
@@ -964,6 +981,12 @@ def check_memory_recall(inp: CheckInput) -> list[Fact]:
         Fact("next ship date", date_ok, main=True),
         Fact("says whether the date changed", unchanged != changed, main=False),
         Fact("recalls the earlier decision", recalled, main=False),
+        Fact(
+            "fresh query of the open PO",
+            fresh,
+            main=False,
+            detail=", ".join(tables),
+        ),
     ]
 
 
