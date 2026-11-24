@@ -274,7 +274,6 @@ def compile_all(
         ],
         "authored_in_code": [
             "Metric view display names, synonyms, formats and SQL sources.",
-            "Purpose keywords in pharma_semantic.ref.purpose_keywords.",
             "Genie example SQL for the dev questions, snippets and benchmarks.",
             "Genie column configs chosen by column name pattern.",
         ],

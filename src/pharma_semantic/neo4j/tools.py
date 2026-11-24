@@ -17,6 +17,7 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date
+from functools import cache
 from typing import Any
 
 from neo4j.exceptions import Neo4jError
@@ -25,6 +26,11 @@ from pharma_semantic.neo4j import cypher
 from pharma_semantic.neo4j.build import LAYER_NAME
 from pharma_semantic.neo4j.graph import Graph, Row
 from pharma_semantic.neo4j.supply import strip_ndc, to_date
+from pharma_semantic.shared.knowledge import (
+    REPO_KNOWLEDGE_DIR,
+    load_policies,
+    purpose_keywords,
+)
 from pharma_semantic.shared.tool_contract import (
     ARM_N_TOOLS,
     ROW_LIMIT,
@@ -52,13 +58,6 @@ WAREHOUSE_SET_QUERIES = {
 }
 
 REP_WORDS = ("rep", "reps", "representative", "territory", "territories", "sales force")
-PURPOSE_KEYWORDS: dict[str, tuple[str, ...]] = {
-    "compensation": ("compensation", "incentive", "bonus", "payout", "commission"),
-    "rep_ranking": ("rank", "ranking", "leaderboard"),
-    "rep_performance": ("performance", "coach", "coaching", "evaluat", "scorecard"),
-    "write": ("write", "update", "insert", "delete", "modify", "drop", "create table"),
-    "export": ("export", "download", "dump", "bulk extract"),
-}
 NEEDS_REP_CONTEXT = frozenset({"rep_ranking", "rep_performance"})
 """Ranking and performance purposes restrict only when they are about reps or
 territories, so "rank payers by volume" is not a rep ranking."""
@@ -121,6 +120,12 @@ def _contains(words: list[str], phrase: list[str]) -> bool:
     return n > 0 and any(words[i : i + n] == phrase for i in range(len(words) - n + 1))
 
 
+@cache
+def _purpose_keywords() -> dict[str, tuple[str, ...]]:
+    """Arm N's purpose keywords from the repository's policies.yaml."""
+    return purpose_keywords(load_policies(REPO_KNOWLEDGE_DIR), "neo4j")
+
+
 def purpose_categories(purpose: str) -> list[str]:
     text = purpose.lower()
     words = set(_words(purpose))
@@ -128,7 +133,7 @@ def purpose_categories(purpose: str) -> list[str]:
         w in text for w in REP_WORDS if " " in w
     )
     found = []
-    for category, keywords in PURPOSE_KEYWORDS.items():
+    for category, keywords in _purpose_keywords().items():
         if not any(k in text for k in keywords):
             continue
         if category in NEEDS_REP_CONTEXT and not about_reps:

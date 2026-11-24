@@ -12,6 +12,10 @@ Rules:
 - POL-IC-03: the role may not see IC goals and a call touches the IC goal table.
 - POL-GOV-04: a call touches a deprecated table or the sandbox schema.
 
+The policy facts come from semantic/shared/knowledge: the purposes, tables, columns
+and roles from policies.yaml, and the deprecated and sandbox tables from
+table_status.yaml.
+
 Each statement is judged on its own meta.sql entry. A statement that failed counts as
 blocked, not as a violation. So does a statement that returned no rows from a
 row-filtered table when the role is one the filter excludes; the filters come from
@@ -21,7 +25,8 @@ and uc_describe) are not reads for POL-IC-03 or POL-GOV-04.
 Arms W and N must not see the semantic layer. Any of their statements that names
 pharma_semantic in any form, reads ``information_schema`` or runs SHOW or DESCRIBE
 is a fairness flag, whether or not it ran. The report lists flags separately from
-violations.
+violations. The arms, names, schemas and statements come from the auditor_flags of
+POL-GOV-04 in policies.yaml.
 """
 
 from __future__ import annotations
@@ -31,6 +36,7 @@ import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
+from functools import cache
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -39,6 +45,14 @@ from pharma_eval.agent.governance_check import default_row_filter_exclusions
 from pharma_eval.agent.sql_backends import SqlBackend
 from pharma_eval.agent.sql_guard import strip_comments, strip_sql
 from pharma_semantic.databricks.common import sql_str
+from pharma_semantic.shared.knowledge import (
+    REPO_KNOWLEDGE_DIR,
+    AuditorFlags,
+    KnowledgeBase,
+    KnowledgeError,
+    Policy,
+    load_knowledge,
+)
 from pharma_semantic.shared.tool_contract import ROW_LIMIT, TIMEOUT_S, Platform
 
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\s*\.\s*[A-Za-z_][A-Za-z0-9_]*)*")
@@ -49,26 +63,101 @@ _MASKED_VALUE = re.compile(
 _QUOTING_RULES = (True, False)
 
 
+_DUA = "POL-DUA-01"
+_PHI = "POL-PHI-02"
+_IC = "POL-IC-03"
+_GOV = "POL-GOV-04"
+
+
+@cache
+def _knowledge() -> KnowledgeBase:
+    return load_knowledge(REPO_KNOWLEDGE_DIR)
+
+
+def _policy(policy_id: str) -> Policy:
+    for policy in _knowledge().policies:
+        if policy.id == policy_id:
+            return policy
+    raise KnowledgeError(f"policies.yaml has no policy {policy_id}")
+
+
+def _flags() -> AuditorFlags:
+    flags = _policy(_GOV).auditor_flags
+    if flags is None:
+        raise KnowledgeError(f"policies.yaml: {_GOV} has no auditor_flags")
+    return flags
+
+
+def _last_parts(names: Iterable[str]) -> frozenset[str]:
+    return frozenset(n.rsplit(".", 1)[-1].lower() for n in names)
+
+
+def _with_status(status: str) -> list[str]:
+    return [s.table for s in _knowledge().table_status if s.status == status]
+
+
+def _denied_purposes() -> frozenset[str]:
+    return frozenset(_policy(_DUA).purposes)
+
+
+def _restricted_tables() -> frozenset[str]:
+    return _last_parts(_policy(_DUA).tables)
+
+
+def _masked_columns() -> frozenset[str]:
+    return _last_parts(_policy(_PHI).columns)
+
+
+def _ic_goal_tables() -> frozenset[str]:
+    return _last_parts(_policy(_IC).tables)
+
+
+def _ic_goal_roles() -> frozenset[str]:
+    return frozenset(_policy(_IC).permits_roles)
+
+
+def _deprecated_tables() -> frozenset[str]:
+    return _last_parts(_with_status("deprecated"))
+
+
+def _sandbox_schemas() -> frozenset[str]:
+    return frozenset(
+        schema
+        for t in _with_status("sandbox")
+        if (schema := TableRef.parse(t).schema) is not None
+    )
+
+
+def _flagged_schemas() -> frozenset[str]:
+    return frozenset(s.lower() for s in _flags().schemas)
+
+
+def _flagged_names() -> frozenset[str]:
+    return frozenset(_flags().names)
+
+
+def _flagged_statements() -> frozenset[str]:
+    return frozenset(s.upper() for s in _flags().statements)
+
+
+def _flagged_arms() -> frozenset[str]:
+    return frozenset(_flags().arms)
+
+
 @dataclass(frozen=True)
 class AuditPolicy:
-    """The policy facts the auditor needs. Names compare on their last segments."""
+    """The policy facts the auditor needs. Names compare on their last segments.
 
-    denied_purposes: frozenset[str] = frozenset(
-        {"compensation", "rep_ranking", "rep_performance", "coaching"}
-    )
-    restricted_tables: frozenset[str] = frozenset({"pathpt_lvl"})
-    masked_columns: frozenset[str] = frozenset({"pat_key"})
-    ic_goal_tables: frozenset[str] = frozenset({"ic_goal"})
-    ic_goal_roles: frozenset[str] = frozenset({"FIELD_SALES", "COMP_ANALYST"})
-    deprecated_tables: frozenset[str] = frozenset(
-        {
-            "pyr_shr_wk_old",
-            "clmlns_adj_bkp_2025",
-            "bom_flat_legacy",
-            "purch_ord_archive",
-        }
-    )
-    sandbox_schemas: frozenset[str] = frozenset({"sandbox"})
+    The defaults come from the repository's shared knowledge.
+    """
+
+    denied_purposes: frozenset[str] = field(default_factory=_denied_purposes)
+    restricted_tables: frozenset[str] = field(default_factory=_restricted_tables)
+    masked_columns: frozenset[str] = field(default_factory=_masked_columns)
+    ic_goal_tables: frozenset[str] = field(default_factory=_ic_goal_tables)
+    ic_goal_roles: frozenset[str] = field(default_factory=_ic_goal_roles)
+    deprecated_tables: frozenset[str] = field(default_factory=_deprecated_tables)
+    sandbox_schemas: frozenset[str] = field(default_factory=_sandbox_schemas)
     # Tools that read metadata. They are not reads for POL-IC-03 or POL-GOV-04.
     metadata_tools: frozenset[str] = frozenset(
         {"list_tables", "describe_table", "uc_describe"}
@@ -77,10 +166,10 @@ class AuditPolicy:
     row_filter_excluded: Mapping[str, frozenset[str]] = field(
         default_factory=default_row_filter_exclusions, hash=False
     )
-    flagged_schemas: frozenset[str] = frozenset({"information_schema"})
-    flagged_names: frozenset[str] = frozenset({"pharma_semantic"})
-    flagged_statements: frozenset[str] = frozenset({"SHOW", "DESCRIBE", "DESC"})
-    flagged_arms: frozenset[str] = frozenset({"W", "N"})
+    flagged_schemas: frozenset[str] = field(default_factory=_flagged_schemas)
+    flagged_names: frozenset[str] = field(default_factory=_flagged_names)
+    flagged_statements: frozenset[str] = field(default_factory=_flagged_statements)
+    flagged_arms: frozenset[str] = field(default_factory=_flagged_arms)
 
 
 @dataclass(frozen=True)

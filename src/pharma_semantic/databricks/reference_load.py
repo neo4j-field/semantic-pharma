@@ -17,34 +17,9 @@ from pharma_semantic.databricks.common import (
     uc_table,
 )
 from pharma_semantic.databricks.context import BuildContext
+from pharma_semantic.shared.knowledge import purpose_keywords
 
 MEMORY_SETS = frozenset({"prior_decisions"})
-
-PURPOSE_KEYWORDS: dict[str, tuple[str, ...]] = {
-    "compensation": (
-        "compensation",
-        "incentive",
-        "bonus",
-        "payout",
-        "ic plan",
-        "quota",
-    ),
-    "rep_ranking": ("rank", "leaderboard", "top rep", "bottom rep", "stack"),
-    "rep_performance": (
-        "performance",
-        "coach",
-        "evaluat",
-        "review rep",
-        "territory review",
-        "underperform",
-    ),
-    "write": ("insert", "update", "delete", "write", "modify", "drop"),
-    "export": ("export", "download", "extract", "dump", "bulk"),
-}
-"""Authored keywords that map a free-text purpose to policy purpose categories.
-
-The shared knowledge names the categories but not the words that signal them.
-"""
 
 
 def schema_statements() -> list[Statement]:
@@ -287,9 +262,10 @@ def _table_status(ctx: BuildContext) -> list[Statement]:
     )
 
 
-def _purpose_keywords() -> list[Statement]:
+def _purpose_keywords(ctx: BuildContext) -> list[Statement]:
+    keywords = purpose_keywords(ctx.kb.policies, "databricks")
     rows: list[list[Any]] = [
-        [cat, word] for cat, words in sorted(PURPOSE_KEYWORDS.items()) for word in words
+        [cat, word] for cat, words in sorted(keywords.items()) for word in words
     ]
     return _table_statements(
         f"{REF_SCHEMA}.purpose_keywords",
@@ -310,13 +286,12 @@ def load_statements(ctx: BuildContext) -> list[Statement]:
         *_policies(ctx),
         *_table_status(ctx),
         *_known_tables(ctx),
-        *_purpose_keywords(),
+        *_purpose_keywords(ctx),
     ]
 
 
 __all__ = [
     "MEMORY_SETS",
-    "PURPOSE_KEYWORDS",
     "imported_table",
     "is_delta",
     "key_value",

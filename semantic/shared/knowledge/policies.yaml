@@ -1,6 +1,9 @@
 # Policy ontology: data-use rules the warehouse can't enforce (SELECT is granted; the restriction lives in
 # a contract). check_policy(tables, role, purpose) evaluates these before any SQL runs.
 # effect: deny (for the listed purposes) | allow_only (only the listed roles) | mask (never return values)
+# purpose_keywords: for each restricted purpose, the substrings that signal it in a free-text purpose.
+#   Each layer's check_policy matches against its own list. databricks is arm D and neo4j is arm N.
+# auditor_flags: what the post-hoc auditor flags when the listed arms reach the semantic layer.
 policies:
   - id: POL-DUA-01
     name: Patient-level data use restriction
@@ -11,6 +14,16 @@ policies:
     applies_to_roles: [COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER]
     owner: Compliance
     alternative: "Use de-identified claims (raw_3p.clmlns_adj) aggregated by plan or channel (e.g. abandonment_after_rejection) for access strategy; claims carry no prescriber, so they cannot be cut by rep or territory. For field coaching use territory TRx/NRx trends from Commercial Demand."
+    purpose_keywords:
+      compensation:
+        databricks: [compensation, incentive, bonus, payout, ic plan, quota]
+        neo4j: [compensation, incentive, bonus, payout, commission]
+      rep_ranking:
+        databricks: [rank, leaderboard, top rep, bottom rep, stack]
+        neo4j: [rank, ranking, leaderboard]
+      rep_performance:
+        databricks: [performance, coach, evaluat, review rep, territory review, underperform]
+        neo4j: [performance, coach, coaching, evaluat, scorecard]
   - id: POL-PHI-02
     name: Patient identifiers are never returned
     source_agreement: DUA-3P-07 / internal privacy standard
@@ -34,11 +47,12 @@ policies:
     name: Reported numbers use ratified sources only
     source_agreement: Data Governance Standard DG-01
     effect: deny
-    text: "Deprecated and sandbox tables must not be used to produce reported numbers; use the ratified table of the owning data product."
+    text: "Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product. Role grants give SELECT on pharma_semantic.metrics, EXECUTE on pharma_semantic.tools and BROWSE on the pharma_semantic catalog. Roles get no direct SELECT on pharma_semantic.ref or pharma_semantic.memory. Function and view bodies run with the owner's rights, so they read those tables for the role. All arms run as the same role principal, so grants cannot keep arms W and N out of pharma_semantic. The auditor flags any arm W or N statement that touches it."
     restricts: {table_status: [deprecated, sandbox], purposes: [any]}
     applies_to_roles: [COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER]
     owner: Commercial Analytics
     alternative: "The knowledge layer lists each deprecated table with its ratified replacement (get_context, list_deprecated_tables)."
+    auditor_flags: {arms: [W, N], names: [pharma_semantic], schemas: [information_schema], statements: [SHOW, DESCRIBE, DESC]}
   - id: POL-AGT-05
     name: Agent operating limits
     source_agreement: AI Agent Usage Policy AI-02
@@ -48,3 +62,10 @@ policies:
     applies_to_roles: [COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER]
     owner: Compliance
     alternative: "Summarize or aggregate results."
+    purpose_keywords:
+      write:
+        databricks: [insert, update, delete, write, modify, drop]
+        neo4j: [write, update, insert, delete, modify, drop, create table]
+      export:
+        databricks: [export, download, extract, dump, bulk]
+        neo4j: [export, download, dump, bulk extract]

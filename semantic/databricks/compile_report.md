@@ -1,7 +1,7 @@
 # Databricks layer compile report
 
 As of 2026-09-30. Manifest hash `f16d05ec6b29248d2c61adb1e9263f78e4f7bace1b955014a2d17872cfe4064d`.
-Layer snapshot `sha256:d1708948cd445395c2a7de814f5e97f10d0f7e49c1518fd9ed19f94cf4f3b351`.
+Layer snapshot `sha256:9efa127cdf964972ad2b1fef7747ee8a958f621733a81b78be44b69e5f328833`.
 
 ## Counts
 
@@ -22,7 +22,7 @@ Layer snapshot `sha256:d1708948cd445395c2a7de814f5e97f10d0f7e49c1518fd9ed19f94cf
 | data_sources | 40 | 50 |
 | instructions | 14 | 100 |
 | knowledge_snippets | 100 | 200 |
-| text_instruction_chars | 7949 | 25000 |
+| text_instruction_chars | 8408 | 25000 |
 
 ### Trims
 
@@ -72,6 +72,5 @@ Layer snapshot `sha256:d1708948cd445395c2a7de814f5e97f10d0f7e49c1518fd9ed19f94cf
 ## Authored in code, not in the shared knowledge
 
 - Metric view display names, synonyms, formats and SQL sources.
-- Purpose keywords in pharma_semantic.ref.purpose_keywords.
 - Genie example SQL for the dev questions, snippets and benchmarks.
 - Genie column configs chosen by column name pattern.
