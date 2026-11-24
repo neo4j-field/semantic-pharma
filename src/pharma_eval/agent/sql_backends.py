@@ -164,9 +164,21 @@ class DbApiBackend:
             raise self.classify(exc, timeout_s) from exc
 
     def close(self) -> None:
-        for conn in self._connections.values():
-            conn.close()
-        self._connections.clear()
+        """Close every cached connection. A connection that fails to close is
+        logged and skipped, so the others still close."""
+        while self._connections:
+            name, conn = self._connections.popitem()
+            # The cleanup boundary: a dead socket can raise an OSError or another
+            # non-driver error here, and the other connections must still close.
+            try:
+                conn.close()
+            except Exception as exc:
+                log.warning(
+                    "closing the %s connection for %s failed: %s",
+                    self.platform,
+                    name,
+                    exc,
+                )
 
 
 def databricks_backend(endpoint: DatabricksEndpoint) -> DbApiBackend:
@@ -308,11 +320,22 @@ def check_fabric_connection(backend: SqlBackend, principal: Principal) -> None:
 
 @contextlib.contextmanager
 def closing_backends(backends: dict[Platform, Any]) -> Iterator[dict[Platform, Any]]:
-    """Close every backend that has a close method on exit."""
+    """Close every backend that has a close method on exit.
+
+    A backend that fails to close is logged and skipped. The others still close, and
+    an error raised inside the block is not replaced by the close error, so the run
+    keeps its own message and exit code.
+    """
     try:
         yield backends
     finally:
-        for backend in backends.values():
+        for platform, backend in backends.items():
             close = getattr(backend, "close", None)
-            if callable(close):
+            if not callable(close):
+                continue
+            # The cleanup boundary: a backend can be any driver, so any close
+            # failure is logged here rather than raised.
+            try:
                 close()
+            except Exception:
+                log.warning("closing the %s backend failed", platform, exc_info=True)

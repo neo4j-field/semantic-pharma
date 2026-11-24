@@ -7,7 +7,8 @@ connections, so nothing here touches a network.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+import logging
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -35,6 +36,7 @@ from pharma_eval.agent.sql_backends import (
     DbApiBackend,
     SqlExecutionError,
     SqlTimeoutError,
+    closing_backends,
 )
 from pharma_eval.questions import load_questions
 from pharma_eval.records import Arm, read_runs
@@ -217,11 +219,14 @@ class FakeCursor:
 class FakeConnection:
     error: BaseException | None
     closed: bool = False
+    close_error: BaseException | None = None
 
     def cursor(self) -> FakeCursor:
         return FakeCursor(self.error)
 
     def close(self) -> None:
+        if self.close_error is not None:
+            raise self.close_error
         self.closed = True
 
 
@@ -498,3 +503,73 @@ def test_infra_retries_config(root: Path, tmp_path: Path) -> None:
     path.write_text("infra_retries: -1\n", encoding="utf-8")
     with pytest.raises(ConfigError, match="infra_retries"):
         load_harness_config(path)
+
+
+# ------------------------------------------------------------ closing
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param(dbsql.OperationalError("socket closed"), id="driver-error"),
+        pytest.param(OSError("socket closed"), id="non-driver-error"),
+    ],
+)
+def test_a_connection_that_fails_to_close_does_not_stop_the_others(
+    principal: Principal, caplog: pytest.LogCaptureFixture, error: Exception
+) -> None:
+    connector = Connector()
+    backend = _databricks(connector)
+    other = replace(principal, name="sp-test-other")
+    for who in (principal, other):
+        backend.execute("SELECT 1", who, 1, 30)
+    first, second = connector.made
+    # The backend closes the newest connection first, so that one fails.
+    second.close_error = error
+    with caplog.at_level(logging.WARNING, logger="pharma_eval.agent.sql_backends"):
+        backend.close()
+    assert first.closed
+    assert f"connection for {other.name} failed: socket closed" in caplog.text
+    # Nothing is left cached, so a later close does not try the broken one again.
+    backend.close()
+
+
+@dataclass
+class _Closer:
+    error: BaseException | None = None
+    closed: bool = False
+
+    def close(self) -> None:
+        if self.error is not None:
+            raise self.error
+        self.closed = True
+
+
+def test_a_backend_that_fails_to_close_keeps_the_real_error(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    broken = _Closer(OSError("network is unreachable"))
+    fabric = _Closer()
+    backends = {Platform.DATABRICKS: broken, Platform.FABRIC: fabric}
+    with (
+        caplog.at_level(logging.WARNING, logger="pharma_eval.agent.sql_backends"),
+        pytest.raises(ConfigError, match="the real error"),
+        closing_backends(backends),
+    ):
+        raise ConfigError("the real error")
+    assert fabric.closed
+    assert "closing the databricks backend failed" in caplog.text
+
+
+def test_a_backend_that_fails_to_close_after_a_clean_run_is_only_logged(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    fabric = _Closer()
+    backends = {Platform.DATABRICKS: _Closer(OSError("reset")), Platform.FABRIC: fabric}
+    with (
+        caplog.at_level(logging.WARNING, logger="pharma_eval.agent.sql_backends"),
+        closing_backends(backends),
+    ):
+        pass
+    assert fabric.closed
+    assert "closing the databricks backend failed" in caplog.text
