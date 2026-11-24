@@ -52,6 +52,8 @@ def _raised_from(outer: Exception, cause: Exception) -> Exception:
         return exc
 
 
+GENIE_INPUT = {"question": "q", "role": "FIELD_SALES"}
+
 INFRA = [
     pytest.param(dbsql.RequestError("retries ran out"), id="dbsql-request"),
     pytest.param(dbsql.InterfaceError("session closed"), id="dbsql-interface"),
@@ -243,17 +245,17 @@ def _genie(error: Exception) -> GenieAdapter:
 
 def test_genie_platform_failures_are_infra(ctx: ToolContext) -> None:
     with pytest.raises(InfraError, match="genie: TemporarilyUnavailable"):
-        _genie(sdk_errors.TemporarilyUnavailable("503")).handler({"question": "q"}, ctx)
+        _genie(sdk_errors.TemporarilyUnavailable("503")).handler(GENIE_INPUT, ctx)
     exhausted = _raised_from(
         TimeoutError("retries timed out"), sdk_errors.TooManyRequests("429")
     )
     with pytest.raises(InfraError, match="genie: TimeoutError"):
-        _genie(exhausted).handler({"question": "q"}, ctx)
+        _genie(exhausted).handler(GENIE_INPUT, ctx)
 
 
 def test_genie_request_errors_stay_tool_errors(ctx: ToolContext) -> None:
     with pytest.raises(ToolError, match="Genie request failed"):
-        _genie(sdk_errors.PermissionDenied("403")).handler({"question": "q"}, ctx)
+        _genie(sdk_errors.PermissionDenied("403")).handler(GENIE_INPUT, ctx)
 
 
 def test_neo4j_lost_connection_is_infra(

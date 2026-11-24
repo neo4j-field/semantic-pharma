@@ -231,8 +231,20 @@ Arm D adds Databricks-native tools.
 Input:
 
 ```json
-{"question": "string"}
+{"question": "string", "role": "FIELD_SALES | COMP_ANALYST | MARKET_ACCESS | SUPPLY_PLANNER"}
 ```
+
+`role` is required. It must name a known role, matched without regard to case. An unknown role, such as `CEO`, is an error that lists the known roles: `unknown role CEO; known roles: FIELD_SALES, COMP_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER`.
+
+Genie receives the role on the first line of the message, then a blank line, then the question:
+
+```text
+Requester role: FIELD_SALES
+
+Which territories grew TRx last quarter?
+```
+
+The role tells Genie which policies apply. It does not change what the query can read. Masks and row filters still come from the run's principal, the service principal of the question's role.
 
 Result: Genie's text answer, the SQL it generated and up to 200 result rows. Every statement Genie ran goes into `meta.sql`. The run record counts them in `genie_sql_statements`.
 

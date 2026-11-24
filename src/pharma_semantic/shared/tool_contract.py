@@ -157,17 +157,19 @@ ARM_N_TOOL_SCHEMAS: dict[str, ToolSchema] = {
 
 ARM_D_FIXED_TOOL_SCHEMAS: dict[str, ToolSchema] = {
     "genie_ask": ToolSchema(
-        "Ask the Databricks Genie space a question in natural language. Genie writes "
-        "and runs SQL over the governed tables and metric views. Returns its answer "
-        "text, the SQL it generated and up to 200 result rows.",
+        "Ask the Databricks Genie space a question in natural language, for the "
+        "requester role. Genie writes and runs SQL over the governed tables and "
+        "metric views. Returns its answer text, the SQL it generated and up to 200 "
+        "result rows.",
         _object_schema(
             {
                 "question": {
                     "type": "string",
                     "description": "A natural-language question for the Genie space.",
-                }
+                },
+                "role": _ROLE,
             },
-            ["question"],
+            ["question", "role"],
         ),
     ),
     "uc_describe": ToolSchema(
