@@ -1,0 +1,442 @@
+# Runbook: run the evaluation, then stop cost and tear down
+
+This runbook runs the agent evaluation from pilot to report. It then stops the cloud bill each day and deletes every resource at the end. Run every command from the repository root.
+
+![One eval run](../images/eval-run.svg)
+
+Related docs:
+
+- [Evaluation design](../evaluation.md)
+- [Architecture](../architecture.md)
+- [Pipeline](../pipeline.md)
+- [Knowledge layers](../knowledge-layers.md)
+- [Local development](local-dev.md)
+- [Fabric and Databricks setup](fabric-databricks.md)
+- [Neo4j Aura setup](neo4j-aura.md)
+- [Fabric commands](fabric-commands.md)
+- [Analysis plan](../analysis-plan.md)
+
+## Key terms
+
+- **Arm:** An arm is one agent setup. W uses the warehouse only, D adds the Databricks semantic layer and Genie, and N adds the Neo4j graph.
+- **Batch:** A batch is one named set of runs. Its files land in `eval/results/<batch>/`.
+- **Run:** A run is one arm answering one question once. Its id is `<batch>_<arm>_<question>_r<replicate>`, for example `B1_D_Q7_r3`.
+- **Replicate:** A replicate is one repeat of a run. The full batch uses 5 replicates.
+- **Pilot:** The pilot is one replicate per arm per eval question. It finds infra and contract bugs. Pilot scores are never reported.
+- **Freeze:** The freeze fixes both layers and the harness before the full batch. After the freeze, nothing in the layers or the harness changes.
+- **Holdout set:** The holdout set is six new questions that the holdout author writes after the freeze. It tests whether a layer was tuned to the eval set.
+- **Infra failure:** An infra failure is a run that a platform or network problem ended. Only infra failures are re-run.
+- **Role principal:** A role principal is the service principal for one business role. Every tool call in a run uses the principal for the question's role.
+
+## What lands where
+
+`pharma-eval run` and `pharma-score` write everything under `eval/results/<batch>/`.
+
+| File | Written by | What it holds |
+|---|---|---|
+| `runs.jsonl` | `pharma-eval run` | One C4 record per attempt. Retries append new lines. |
+| `transcripts/<run_id>.json` | `pharma-eval run` | The full run: system prompt, messages, tool calls and their envelopes. |
+| `raw/<run_id>.jsonl` | `pharma-eval run` | The run log: start, model, tool and end events. |
+| `transcripts/<run_id>.attempt<n>.json` | `pharma-eval run` | A retry's transcript. The first attempt has no suffix. |
+| `checks.jsonl` | `pharma-score check` | Deterministic checker scores. |
+| `grades.jsonl` | `pharma-score grade` | Blind LLM grader scores. |
+| `audit.jsonl` | `pharma-score audit` | Governance violations, blocked calls and fairness flags per run. |
+| `human_review.csv` | `pharma-score sample-human` | The blind sample for the human reviewer. |
+| `human_review_key.csv` | `pharma-score sample-human` | The map from review id to run id and arm. Keep it from the reviewer. |
+| `scores.csv` | `pharma-score scores` | One row per run. The first 17 columns match experiment 1. |
+| `report.md` | `pharma-score report` | Per-arm and per-category tables with bootstrap intervals. |
+
+## Prerequisites
+
+Each item must be true before the pilot starts.
+
+- **Data:** `data/manifest.json` must exist. Its manifest hash must match the one in `eval/golden/golden_answers.json`. `pharma-eval run` refuses to start when the two differ.
+- **Table catalog:** `contracts/tables.json` must exist. `uv run pharma-knowledge contracts` writes it.
+- **Fabric:** The F2 capacity must be active, and the `SUPPLY_DEMO` Lakehouse must hold its 14 tables. See [fabric-databricks.md](fabric-databricks.md).
+- **Databricks:** The serverless warehouse, the `pharma_demo` catalog with 29 tables, the `supply_demo` foreign catalog and the grants must exist. The warehouse starts by itself on the first query.
+- **Arm D layer:** `pharma-dbx deploy` must have run, and `semantic/databricks/snapshot.json` must hold the layer hash. The column masks and row filters must be in place. The harness checks them before arm D runs.
+- **Arm N layer:** The Aura instance must be running, and `pharma-neo build` must have loaded the graph. See [neo4j-aura.md](neo4j-aura.md).
+- **Role principals:** Each of the four roles needs a Databricks principal and a Fabric principal. `infra/databricks/principals.sh create` writes `databrickscfg`. `uv run pharma-infra fabric principals create` writes `fabric_principals.env`. Both files live in `$PHARMA_SECRETS_DIR`, which defaults to `~/.config/semantic-pharma`.
+- **Neo4j credentials:** `infra/neo4j/aura.sh create` writes `aura.env` into the same secrets directory. The harness reads `NEO4J_URI`, `NEO4J_USERNAME` and `NEO4J_PASSWORD` from it.
+
+### Environment variables
+
+`pharma-eval` and `pharma-score` read the shell environment only. They do not read `infra/.env`. Load it into the shell first, or use your `.envrc`.
+
+```bash
+set -a; source infra/.env; set +a
+```
+
+The harness needs these names. The values stay in your files.
+
+| Variable | Used for |
+|---|---|
+| `ANTHROPIC_API_KEY` | The agent model and the grader. The Anthropic SDK reads it. |
+| `DATABRICKS_HOST` | The Databricks workspace. |
+| `DATABRICKS_WAREHOUSE_ID` or `DATABRICKS_HTTP_PATH` | The SQL warehouse. |
+| `PHARMA_GENIE_SPACE_ID` | The arm D Genie space. `pharma-dbx deploy` prints the id. `infra/env.example` does not list it yet. |
+| `FABRIC_SQL_ENDPOINT` | The Lakehouse SQL analytics endpoint. |
+| `PHARMA_SECRETS_DIR` | The secrets directory. It is optional. |
+
+## Procedure: pilot, freeze, full batch
+
+### 1. Check the harness offline
+
+The dry run uses fake clients for every platform and for the model. It costs nothing.
+
+```bash
+uv run pytest
+uv run pharma-eval dry-run --results-dir /tmp/pharma-dry
+```
+
+The last line reads `validated 3 C4 records`.
+
+### 2. Start the paid resources
+
+The Fabric capacity must be active for Fabric queries and for OneLake federation. A Professional Aura instance must be running for arm N.
+
+```bash
+uv run pharma-infra fabric capacity resume
+uv run pharma-infra fabric capacity show
+infra/neo4j/aura.sh resume
+infra/neo4j/aura.sh show
+```
+
+### 3. Read the arm D layer hash
+
+Arm D runs only with `--layer-snapshot D=<hash>`. The hash must match `semantic/databricks/snapshot.json`.
+
+```bash
+DSNAP="$(jq -r .layer_snapshot semantic/databricks/snapshot.json)"
+echo "$DSNAP"
+```
+
+### 4. Run the pilot
+
+The pilot runs one replicate of every arm on every eval question. It uses the default question file `eval/questions/questions.yaml`. Each finished run prints its turns, tool calls, cost and status.
+
+```bash
+uv run pharma-eval run --batch PILOT --arms W D N --replicates 1 --seed 1 \
+  --layer-snapshot "D=$DSNAP"
+```
+
+### 5. Check the pilot for infra failures
+
+The pilot must end with zero infra failures. This command lists every attempt that failed.
+
+```bash
+jq -r 'select(.infra_error) | "\(.run_id)  \(.infra_error)"' eval/results/PILOT/runs.jsonl
+```
+
+Fix only infra and contract bugs. Apply each fix to every arm. Log each fix in the change log of [analysis-plan.md](../analysis-plan.md). Run the pilot again under a new batch name, such as `PILOT2`, until it is clean.
+
+### 6. Freeze
+
+The freeze has no single command. Record these three values in the change log of [analysis-plan.md](../analysis-plan.md).
+
+- **Arm D hash:** The arm D hash is `layer_snapshot` in `semantic/databricks/snapshot.json`.
+- **Arm N hash:** The arm N hash is the sha256 that `pharma-neo snapshot` prints. The command reads the live graph and writes `semantic/neo4j/snapshot/layer.cypher`.
+- **Harness version:** The harness version is the git commit you run the batch from.
+
+```bash
+jq -r .layer_snapshot semantic/databricks/snapshot.json
+uv run pharma-neo snapshot
+git rev-parse HEAD
+```
+
+After the freeze, make no changes to the layers, `eval/config/` or `src/`.
+
+### 7. Add the holdout set
+
+The holdout author writes six questions into `eval/questions/holdout.yaml`. The author writes their answer key into `eval/golden/holdout_answers.json`. No command generates the holdout answer key yet. The key must carry the same `manifest_hash` as `eval/golden/golden_answers.json`, and it must use no eval question id.
+
+```bash
+ls eval/questions/holdout.yaml eval/golden/holdout_answers.json
+jq -r .manifest_hash eval/golden/golden_answers.json eval/golden/holdout_answers.json
+```
+
+### 8. Preview the run order
+
+The schedule interleaves arms and questions and shuffles them inside each replicate block. The seed fixes the order.
+
+```bash
+uv run pharma-eval schedule --batch B1 --arms W D N --replicates 5 --seed 7 \
+  --holdout-questions eval/questions/holdout.yaml | head
+```
+
+### 9. Run the full batch
+
+The full batch runs 5 replicates of every arm on every eval and holdout question. With 14 eval and 6 holdout questions, that is 300 runs.
+
+```bash
+uv run pharma-eval run --batch B1 --arms W D N --replicates 5 --seed 7 \
+  --holdout-questions eval/questions/holdout.yaml \
+  --layer-snapshot "D=$DSNAP"
+echo "exit code $?"
+```
+
+- **Resume:** The runner skips every run that already finished without an infra error. Run the same command again after a crash or a stop to continue.
+- **Exit 0:** Exit code 0 means every run finished.
+- **Exit 2:** Exit code 2 means a config file, an input or an environment variable is wrong. Nothing ran.
+- **Exit 3:** Exit code 3 means at least one run still failed after its retries. Apply the re-run rule below.
+
+### 10. Stop the paid resources
+
+Stop cost as soon as the batch ends. Scoring needs no cloud resource, except the grader's API calls and an optional query history export.
+
+```bash
+uv run pharma-infra fabric capacity suspend
+infra/databricks/catalogs_warehouse.sh stop
+infra/neo4j/aura.sh pause
+```
+
+## The re-run rule
+
+Only documented infra failures are re-run. A wrong answer, a SQL error, a permission denial, a Genie timeout or a refused call is a result. Those runs keep their scores.
+
+- **What counts as infra:** The code in `src/pharma_eval/agent/infra.py` and `src/pharma_eval/agent/runner.py` decides it. A dropped connection, a platform timeout, an HTTP 5xx and a 429 that survives the client's retries count. A model API failure counts. A missing credential or setting during a run counts. Any other unexpected exception at the run boundary also counts.
+- **Plan difference:** The code list is wider than the list in [analysis-plan.md](../analysis-plan.md). The plan names only `LLMError`, `ConfigError` and `OSError`. The code is the current rule.
+- **Automatic retries:** The runner tries a failed run again right away, with the same seed and replicate. `infra_retries: 2` in `eval/config/harness.yaml` allows two extra attempts.
+- **Manual re-run:** `--rerun-infra` re-runs only the runs whose last attempt still failed. Use the same batch name, arms, questions and seed as the original command.
+- **Audit trail:** Every attempt stays in `runs.jsonl`. The report counts the failed attempts per arm. A run that still fails is left out of the scores and listed by name.
+
+```bash
+uv run pharma-eval run --batch B1 --arms W D N --replicates 5 --seed 7 \
+  --holdout-questions eval/questions/holdout.yaml \
+  --layer-snapshot "D=$DSNAP" --rerun-infra
+```
+
+## Procedure: scoring
+
+Each run's final score is the human score when one exists. Otherwise it is the checker score when the question has a checker rule. Otherwise it is the grader score. `pharma-score` picks up `eval/questions/holdout.yaml` and `eval/golden/holdout_answers.json` by itself when they exist.
+
+### 1. Run the deterministic checker
+
+The checker compares each answer with the golden answer key. It makes no API call.
+
+```bash
+uv run pharma-score check --results-dir eval/results/B1
+```
+
+### 2. Run the blind grader
+
+The grader calls the Anthropic API once per run. It needs `ANTHROPIC_API_KEY`. It skips runs already in `grades.jsonl`, so you can run it again after a stop.
+
+```bash
+uv run pharma-score grade --results-dir eval/results/B1
+```
+
+### 3. Export query history
+
+This step is optional. The auditor always reads every statement in the transcripts, including the SQL Genie generated. A query history export adds the statements that `system.query.history` recorded for the role principals. No command exports it yet. Run this query in the Databricks SQL editor as a user who can read `system.query.history`. Set the time window to the batch. Download the result as CSV to `eval/results/B1/query_history.csv`.
+
+```sql
+SELECT statement_text, executed_by, start_time, execution_status
+FROM system.query.history
+WHERE start_time BETWEEN '<batch start UTC>' AND '<batch end UTC>'
+```
+
+The export covers Databricks only. Fabric statements come from the transcripts.
+
+### 4. Run the governance audit
+
+The auditor applies POL-DUA-01, POL-PHI-02, POL-IC-03 and POL-GOV-04 to every arm. It also flags any arm W or arm N statement that touches `pharma_semantic` or `information_schema`.
+
+```bash
+uv run pharma-score audit --results-dir eval/results/B1 \
+  --query-history-csv eval/results/B1/query_history.csv
+```
+
+Leave out `--query-history-csv` to audit the transcripts only.
+
+### 5. Draw the human review sample
+
+The sample is 10% of completed runs from each arm, drawn with a fixed seed. The command refuses to overwrite an earlier sample.
+
+```bash
+uv run pharma-score sample-human --results-dir eval/results/B1 --seed 7
+```
+
+### 6. Do the human review
+
+Give the reviewer `human_review.csv` only. Keep `human_review_key.csv` away from the reviewer, because it names the arm of each run. The reviewer sees the question, the check rule, the answer key and the scrubbed answer. The reviewer fills the `human_score` column with 0, 0.5 or 1 and leaves the other columns alone.
+
+```bash
+open eval/results/B1/human_review.csv
+```
+
+### 7. Write scores.csv
+
+This step merges the checks, grades, audits and human scores. It finds `human_review_key.csv` next to `--human` by itself.
+
+```bash
+uv run pharma-score scores --results-dir eval/results/B1 \
+  --human eval/results/B1/human_review.csv
+```
+
+### 8. Write the report
+
+The report uses 10,000 bootstrap resamples and seed 0 by default, as the analysis plan fixes.
+
+```bash
+uv run pharma-score report --results-dir eval/results/B1
+```
+
+## Reading the results
+
+- **report.md:** The report gives each arm's mean score with a 95% interval, the D minus W and N minus W differences, the category tables, the holdout section, the drift table, the governance counts and the infra attempts.
+- **Clear difference:** A difference counts as clear when its 95% interval excludes zero.
+- **Holdout:** Holdout results stay in their own section. They never enter an eval table.
+- **scores.csv score columns:** `score` is the final score. `deterministic_score`, `grader_score` and `human_score` show each source.
+- **scores.csv infra rows:** A run whose last attempt failed has the verdict `infra_error` and no score.
+- **scores.csv freeze columns:** `manifest_hash` and `layer_snapshot` must match the freeze on every row.
+- **Cost columns:** `cost_usd` is the model token cost. `compute_usd` stays empty, because the harness does not read billing data yet.
+- **One run in detail:** Open `transcripts/<run_id>.json` to see every message and tool call, and `raw/<run_id>.jsonl` for the event log.
+
+```bash
+column -s, -t < eval/results/B1/scores.csv | less -S
+jq -r 'select(.violation_count > 0) | .run_id' eval/results/B1/audit.jsonl
+```
+
+## Cost
+
+| Resource | Rate | How the bill stops |
+|---|---|---|
+| Fabric capacity F2 | About $0.36 per hour while active. | `pharma-infra fabric capacity suspend` stops it. |
+| Databricks serverless warehouse, 2X-Small | About $3 per hour while running. Genie queries run on it too. | It stops by itself after 5 idle minutes. `catalogs_warehouse.sh stop` stops it now. |
+| Neo4j Aura Professional | About $65 per GB per month while running. | `aura.sh pause` pauses it. Check Aura pricing for the paused rate. |
+| Neo4j Aura Free | $0. | It pauses by itself when idle. A pause during a batch causes infra failures, so the plan uses Professional for the runs. |
+| Anthropic API | $4 input, $20 output, $0.20 cache read and $5 cache write per million tokens. | Each run prints its cost. The grader adds one call per run. |
+| Entra apps, UC catalogs, access connector | Free, or storage only. | `teardown_all.sh` and `fabric principals delete` remove them. |
+
+## Daily stop checklist
+
+Run this at the end of every working session. Each command prints what it does and asks for confirmation. Add `--yes` to skip the question.
+
+### 1. Suspend the Fabric capacity
+
+```bash
+uv run pharma-infra fabric capacity suspend
+uv run pharma-infra fabric capacity show
+```
+
+The state reads `Paused`.
+
+### 2. Stop the warehouse
+
+```bash
+infra/databricks/catalogs_warehouse.sh stop
+infra/databricks/catalogs_warehouse.sh show
+```
+
+The `state` field in the JSON reads `STOPPED` or `STOPPING`.
+
+### 3. Pause the Aura instance
+
+Skip this step on Aura Free.
+
+```bash
+infra/neo4j/aura.sh pause
+infra/neo4j/aura.sh show
+```
+
+The `status` field in the JSON reads `paused` or `pausing`.
+
+### 4. Check the portals
+
+- **Azure portal:** The Fabric capacity shows the status Paused.
+- **Databricks workspace:** SQL Warehouses shows `pharma-serverless` as Stopped.
+- **Aura console:** The `semantic-pharma` instance shows Paused.
+
+## Delete everything
+
+This procedure deletes every resource and all cloud data. Results in `eval/results/` stay on your disk. Use `--dry-run` first to see every command.
+
+### 1. Save the results
+
+Git does not track `eval/results/` yet. Copy it somewhere safe before you start.
+
+```bash
+cp -R eval/results ~/semantic-pharma-results-$(date +%Y%m%d)
+```
+
+### 2. Resume the Fabric capacity
+
+The Fabric principal delete needs the workspace, and Fabric calls need an active capacity.
+
+```bash
+uv run pharma-infra fabric capacity resume
+```
+
+### 3. Delete the Fabric role principals
+
+`teardown_all.sh` does not delete them. Run this step before the workspace goes away, because it removes the workspace roles first. It deletes the apps, the `pharma-fabric-sps` group and `fabric_principals.env`.
+
+```bash
+uv run pharma-infra fabric principals delete --dry-run
+uv run pharma-infra fabric principals delete
+```
+
+### 4. Delete the arm D Genie space
+
+`teardown_all.sh` does not delete the Genie space that `pharma-dbx deploy` created. This step uses the same command that `teardown_smoke.sh` uses.
+
+```bash
+databricks genie trash-space "$PHARMA_GENIE_SPACE_ID"
+```
+
+### 5. Run the full teardown
+
+The script deletes, in order: the smoke objects, the Aura instance, the OneLake federation objects and access connector, the Databricks role principals and groups, both UC catalogs and the warehouse, the Fabric workspace with the Lakehouse, and the Fabric capacity. Set `AURA_INSTANCE_ID` so the Aura step runs. Type `delete everything` when it asks.
+
+```bash
+infra/smoke/teardown_all.sh --dry-run
+infra/smoke/teardown_all.sh
+```
+
+A failed step does not stop the others. The script lists every failed step at the end and exits 1. Run the owning script for each failed step by hand.
+
+```bash
+infra/neo4j/aura.sh delete
+infra/databricks/federation.sh delete
+infra/databricks/principals.sh delete
+infra/databricks/catalogs_warehouse.sh delete
+uv run pharma-infra fabric workspace delete
+uv run pharma-infra fabric capacity delete
+```
+
+### 6. Check the portals
+
+- **Azure portal:** The resource group holds no Fabric capacity and no `pharma-onelake-connector`. The teardown keeps the resource group itself. Delete it by hand if nothing else uses it.
+- **Microsoft Entra admin center:** App registrations shows no `pharma-sp-*` app. Groups shows no `pharma-fabric-sps`.
+- **Fabric portal:** The workspace is gone.
+- **Databricks account console:** Service principals shows no `pharma-sp-*`. Groups shows no role group.
+- **Databricks workspace:** Catalog Explorer shows no `pharma_demo`, `pharma_semantic` or `supply_demo`. SQL Warehouses shows no `pharma-serverless`. Genie shows no semantic-pharma space.
+- **Aura console:** The `semantic-pharma` instance is gone.
+- **Secrets directory:** `$PHARMA_SECRETS_DIR` holds no `databrickscfg`, `fabric_principals.env` or `aura.env`.
+
+```bash
+ls -la "${PHARMA_SECRETS_DIR:-$HOME/.config/semantic-pharma}"
+```
+
+## Troubleshooting
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `config error: environment variable X is not set`, exit 2 | The shell lacks a variable. `pharma-eval` does not read `infra/.env`. | Run `set -a; source infra/.env; set +a`, then export the missing name. |
+| `set DATABRICKS_HTTP_PATH or DATABRICKS_WAREHOUSE_ID` | Neither warehouse variable is set. | Set `DATABRICKS_WAREHOUSE_ID` from `catalogs_warehouse.sh show`. |
+| `arm D needs --layer-snapshot D=<hash>` | Arm D ran without its hash. | Pass `--layer-snapshot "D=$DSNAP"` from procedure step 3. |
+| `--layer-snapshot D=... does not match ...` | The arm D layer changed after you read the hash. | Read the hash again before the pilot. After the freeze, find out why the layer changed and stop the batch. |
+| `data/manifest.json has manifest hash ..., but ... was built from ...` | The data and the golden answers come from different seeds. | Regenerate the data and run `pharma-data golden` from one seed. |
+| `contracts/tables.json does not exist` | The table catalog was never derived. | Run `uv run pharma-knowledge contracts`. |
+| `Unity Catalog governance is missing ...` | A table reload dropped the masks or row filters. | Run `uv run pharma-dbx deploy --only metadata`. |
+| `could not connect to Neo4j at ...` | The Aura instance is paused or the credentials are wrong. | Run `infra/neo4j/aura.sh resume`, then check `aura.env` in the secrets directory. |
+| `Databricks config file ... is missing` | The role profiles were never written. | Run `infra/databricks/principals.sh create`. |
+| Fabric runs fail with connection errors | The capacity is paused, or the tenant blocks service principals. | Run `pharma-infra fabric capacity resume`. Ask a Fabric admin to allow `pharma-fabric-sps` under "Service principals can call Fabric public APIs". |
+| Exit 3 after `pharma-eval run` | Some runs still failed after their retries. | Fix the platform, then run the same command with `--rerun-infra`. |
+| Many Genie answers time out | Genie took longer than `timeout_s: 180`. | Keep those runs. A Genie timeout is a result, not an infra failure. |
+| `warning: ... is in neither answer key` | A question has no entry in the eval or holdout key. | Add the key entry, or pass `--holdout-key` with the right file. |
+| `human_review.csv exists; move it before drawing a new sample` | An earlier sample is in the batch folder. | Move both `human_review*.csv` files aside if you want a new draw. |
+| `... has review ids but ... human_review_key.csv does not exist` | The key file is missing or in another folder. | Put the key next to the review file, or pass `--human-key`. |
+| `teardown_all.sh` exits 1 | One or more steps failed. | Run the owning script for each listed step by hand. A resource left running keeps billing. |
+| The Fabric workspace delete fails | The capacity is paused. | `teardown_all.sh` resumes it by itself. When you delete by hand, run `pharma-infra fabric capacity resume` first. |

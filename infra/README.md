@@ -2,7 +2,7 @@
 
 Phase P1 scripts. They create, suspend and delete every cloud resource for the comparison, and they run one smoke test per risky integration. The Fabric commands except `fabric principals`, `federation.sh` and `pharma-infra databricks smoke-federation` have run against the real tenant. The other scripts were checked only with `bash -n` and `--dry-run`.
 
-`fabric-commands.md` at the repo root is the day-to-day guide for the Fabric commands.
+`docs/runbooks/fabric-commands.md` is the day-to-day guide for the Fabric commands.
 
 P1 depends on the owner's cost approval and on Open 1, 2, 6 and 9 in `docs/semantic-plan.md`.
 

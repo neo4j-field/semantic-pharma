@@ -1,0 +1,126 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800" font-family="Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+<title id="t">semantic-pharma data federation</title>
+<desc id="d">29 tables load into the Unity Catalog catalog pharma_demo and 14 supply tables into the Fabric Lakehouse SUPPLY_DEMO. An Access Connector, a storage credential and a connection expose the Fabric tables in UC as the read-only foreign catalog supply_demo. Arms W and N query Fabric with T-SQL. Arm D can also read supply_demo through Genie and UC functions.</desc>
+<defs>
+<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#334155"/></marker>
+<marker id="arrow-start" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#334155"/></marker>
+</defs>
+<rect x="0" y="0" width="1200" height="800" fill="#ffffff"/>
+<text x="20" y="34" font-size="16" font-weight="bold" text-anchor="start" fill="#1f2937">Data split and OneLake catalog federation</text>
+<text x="20" y="54" font-size="13" text-anchor="start" fill="#475569">43 generated tables: 29 in Unity Catalog, 14 in a Fabric Lakehouse, federated into UC with zero copy</text>
+<rect x="20" y="72" width="460" height="560" rx="8" fill="#fde8e1" stroke="#c2410c" stroke-width="1.5"/>
+<text x="36" y="96" font-size="14" font-weight="bold" text-anchor="start" fill="#1f2937">Azure Databricks · Unity Catalog</text>
+<rect x="36" y="110" width="428" height="276" rx="8" fill="#ffffff" stroke="#c2410c" stroke-width="1.5"/>
+<text x="50" y="132" font-size="13" font-weight="bold" text-anchor="start" fill="#1f2937">pharma_demo · 29 tables</text>
+<text x="50" y="150" font-size="12" text-anchor="start" fill="#475569">Databricks SQL · loaded by pharma-load databricks</text>
+<rect x="50" y="166" width="193" height="60" rx="8" fill="#fde8e1" stroke="#c2410c" stroke-width="1.5"/>
+<text x="146.5" y="184.55" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">core · 9 tables</text>
+<text x="146.5" y="200.55" font-size="12" text-anchor="middle" fill="#475569">product, account, prescriber</text>
+<text x="146.5" y="216.55" font-size="12" text-anchor="middle" fill="#475569">call_plan, ic_goal, territory</text>
+<rect x="257" y="166" width="193" height="60" rx="8" fill="#fde8e1" stroke="#c2410c" stroke-width="1.5"/>
+<text x="353.5" y="184.55" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">sandbox · 9 tables</text>
+<text x="353.5" y="200.55" font-size="12" text-anchor="middle" fill="#475569">old_decile_2024, pull_for_jen</text>
+<text x="353.5" y="216.55" font-size="12" text-anchor="middle" fill="#475569">scratch and decoy tables</text>
+<rect x="50" y="238" width="193" height="60" rx="8" fill="#fde8e1" stroke="#c2410c" stroke-width="1.5"/>
+<text x="146.5" y="256.55" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">raw_3p · 5 tables</text>
+<text x="146.5" y="272.55" font-size="12" text-anchor="middle" fill="#475569">rxt_wkly, clmlns_adj</text>
+<text x="146.5" y="288.55" font-size="12" text-anchor="middle" fill="#475569">pathpt_lvl, fmly_map</text>
+<rect x="257" y="238" width="193" height="60" rx="8" fill="#fde8e1" stroke="#c2410c" stroke-width="1.5"/>
+<text x="353.5" y="256.55" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">ref · 3 tables</text>
+<text x="353.5" y="272.55" font-size="12" text-anchor="middle" fill="#475569">rej_code, chnl</text>
+<text x="353.5" y="288.55" font-size="12" text-anchor="middle" fill="#475569">cvg_tier</text>
+<rect x="50" y="310" width="193" height="60" rx="8" fill="#fde8e1" stroke="#c2410c" stroke-width="1.5"/>
+<text x="146.5" y="328.55" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">mart · 2 tables</text>
+<text x="146.5" y="344.55" font-size="12" text-anchor="middle" fill="#475569">pyr_shr_wk</text>
+<text x="146.5" y="360.55" font-size="12" text-anchor="middle" fill="#475569">pyr_shr_wk_old</text>
+<rect x="257" y="310" width="193" height="60" rx="8" fill="#fde8e1" stroke="#c2410c" stroke-width="1.5"/>
+<text x="353.5" y="328.55" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">biz · 1 table</text>
+<text x="353.5" y="344.55" font-size="12" text-anchor="middle" fill="#475569">mkt_def_driver</text>
+<text x="353.5" y="360.55" font-size="12" text-anchor="middle" fill="#475569">market definition driver</text>
+<rect x="36" y="420" width="428" height="100" rx="8" fill="#ffffff" stroke="#c2410c" stroke-width="1.5"/>
+<text x="250.0" y="454.55" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">supply_demo · foreign catalog</text>
+<text x="250.0" y="474.55" font-size="12" text-anchor="middle" fill="#475569">read-only · zero copy · 14 tables</text>
+<text x="250.0" y="494.55" font-size="12" text-anchor="middle" fill="#475569">names lowercased, e.g. supply_demo.dbo.material_ndc_xref</text>
+<rect x="36" y="560" width="194" height="56" rx="8" fill="#ffffff" stroke="#c2410c" stroke-width="1.5"/>
+<text x="133.0" y="583.55" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">connection</text>
+<text x="133.0" y="601.55" font-size="12" text-anchor="middle" fill="#475569">onelake_supply_demo</text>
+<rect x="270" y="560" width="194" height="56" rx="8" fill="#ffffff" stroke="#c2410c" stroke-width="1.5"/>
+<text x="367.0" y="583.55" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">storage credential</text>
+<text x="367.0" y="601.55" font-size="12" text-anchor="middle" fill="#475569">onelake_supply_cred</text>
+<rect x="516" y="660" width="200" height="80" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="1.5"/>
+<text x="616.0" y="686.55" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">Access Connector</text>
+<text x="616.0" y="704.55" font-size="12" text-anchor="middle" fill="#475569">pharma-onelake-connector</text>
+<text x="616.0" y="722.55" font-size="12" text-anchor="middle" fill="#475569">managed identity</text>
+<text x="732" y="690" font-size="12" text-anchor="start" fill="#475569">Contributor on the workspace</text>
+<rect x="760" y="72" width="420" height="468" rx="8" fill="#dff3ee" stroke="#0f766e" stroke-width="1.5"/>
+<text x="776" y="96" font-size="14" font-weight="bold" text-anchor="start" fill="#1f2937">Microsoft Fabric</text>
+<text x="1164" y="96" font-size="13" text-anchor="end" fill="#475569">capacity pharmacap</text>
+<rect x="774" y="110" width="392" height="416" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.5"/>
+<text x="788" y="132" font-size="13" font-weight="bold" text-anchor="start" fill="#1f2937">workspace semantic-pharma</text>
+<rect x="788" y="150" width="130" height="280" rx="8" fill="#dff3ee" stroke="#0f766e" stroke-width="1.5"/>
+<text x="853" y="270" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">SQL analytics</text>
+<text x="853" y="288" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">endpoint</text>
+<text x="853" y="310" font-size="12" text-anchor="middle" fill="#475569">T-SQL</text>
+<text x="853" y="326" font-size="12" text-anchor="middle" fill="#475569">read-only</text>
+<rect x="934" y="150" width="218" height="302" rx="8" fill="#dff3ee" stroke="#0f766e" stroke-width="1.5"/>
+<text x="1043" y="174" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">Lakehouse SUPPLY_DEMO</text>
+<text x="1043" y="192" font-size="12" text-anchor="middle" fill="#475569">schema dbo · 14 tables</text>
+<text x="952" y="218.0" font-size="12" text-anchor="start" fill="#1f2937">MATERIAL</text>
+<text x="952" y="234.5" font-size="12" text-anchor="start" fill="#1f2937">BOM</text>
+<text x="952" y="251.0" font-size="12" text-anchor="start" fill="#1f2937">BOM_FLAT_LEGACY</text>
+<text x="952" y="267.5" font-size="12" text-anchor="start" fill="#1f2937">SUPPLIER</text>
+<text x="952" y="284.0" font-size="12" text-anchor="start" fill="#1f2937">SUPPLIER_MATERIAL</text>
+<text x="952" y="300.5" font-size="12" text-anchor="start" fill="#1f2937">PLANT</text>
+<text x="952" y="317.0" font-size="12" text-anchor="start" fill="#1f2937">PLANT_MATERIAL</text>
+<text x="952" y="333.5" font-size="12" text-anchor="start" fill="#1f2937">MATERIAL_NDC_XREF</text>
+<text x="952" y="350.0" font-size="12" text-anchor="start" fill="#1f2937">PURCH_ORD</text>
+<text x="952" y="366.5" font-size="12" text-anchor="start" fill="#1f2937">PURCH_ORD_ARCHIVE</text>
+<text x="952" y="383.0" font-size="12" text-anchor="start" fill="#1f2937">DC</text>
+<text x="952" y="399.5" font-size="12" text-anchor="start" fill="#1f2937">DC_INV</text>
+<text x="952" y="416.0" font-size="12" text-anchor="start" fill="#1f2937">WHSLR</text>
+<text x="952" y="432.5" font-size="12" text-anchor="start" fill="#1f2937">WHSLR_SHIP</text>
+<text x="1043" y="480" font-size="12" text-anchor="middle" fill="#475569">loaded by pharma-load fabric</text>
+<text x="615" y="132" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">Arms (base tools on both)</text>
+<rect x="520" y="150" width="190" height="56" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="1.5"/>
+<text x="615.0" y="173.55" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">Arm W · warehouse only</text>
+<text x="615.0" y="191.55" font-size="12" text-anchor="middle" fill="#475569">base tools</text>
+<text x="500" y="170" font-size="12" text-anchor="middle" fill="#475569">SQL</text>
+<text x="735" y="170" font-size="12" text-anchor="middle" fill="#475569">T-SQL</text>
+<rect x="520" y="236" width="190" height="56" rx="8" fill="#e0ecfb" stroke="#1d4ed8" stroke-width="1.5"/>
+<text x="615.0" y="259.55" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">Arm N · Neo4j layer</text>
+<text x="615.0" y="277.55" font-size="12" text-anchor="middle" fill="#475569">base tools + graph tools</text>
+<text x="500" y="256" font-size="12" text-anchor="middle" fill="#475569">SQL</text>
+<text x="735" y="256" font-size="12" text-anchor="middle" fill="#475569">T-SQL</text>
+<rect x="520" y="330" width="190" height="80" rx="8" fill="#fde8e1" stroke="#c2410c" stroke-width="1.5"/>
+<text x="615.0" y="356.55" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">Arm D · Databricks layer</text>
+<text x="615.0" y="374.55" font-size="12" text-anchor="middle" fill="#475569">base tools + Genie</text>
+<text x="615.0" y="392.55" font-size="12" text-anchor="middle" fill="#475569">UC functions</text>
+<text x="500" y="344" font-size="12" text-anchor="middle" fill="#475569">SQL</text>
+<text x="735" y="344" font-size="12" text-anchor="middle" fill="#475569">T-SQL</text>
+<text x="492" y="494" font-size="12" text-anchor="start" fill="#475569">Spark SQL via supply_demo</text>
+<text x="492" y="510" font-size="12" text-anchor="start" fill="#475569">Genie · UC functions</text>
+<rect x="20" y="769" width="16" height="14" rx="3" fill="#fde8e1" stroke="#c2410c" stroke-width="1.5"/>
+<text x="42" y="780" font-size="12" text-anchor="start" fill="#475569">Azure Databricks</text>
+<rect x="149.28000000000003" y="769" width="16" height="14" rx="3" fill="#dff3ee" stroke="#0f766e" stroke-width="1.5"/>
+<text x="171.28000000000003" y="780" font-size="12" text-anchor="start" fill="#475569">Microsoft Fabric</text>
+<rect x="275.44000000000005" y="769" width="16" height="14" rx="3" fill="#e0ecfb" stroke="#1d4ed8" stroke-width="1.5"/>
+<text x="297.44000000000005" y="780" font-size="12" text-anchor="start" fill="#475569">Neo4j layer arm</text>
+<rect x="398.4800000000001" y="769" width="16" height="14" rx="3" fill="#f1f5f9" stroke="#475569" stroke-width="1.5"/>
+<text x="420.4800000000001" y="780" font-size="12" text-anchor="start" fill="#475569">Azure resource, control arm</text>
+<text x="808" y="780" font-size="12" text-anchor="start" fill="#475569">query path</text>
+<text x="938" y="780" font-size="12" text-anchor="start" fill="#475569">arm D only, through the foreign catalog</text>
+<path d="M133,520 L133,560" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M230,588 L270,588" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M367,616 L367,700 L516,700" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M716,700 L960,700 L960,526" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M918,290 L934,290" fill="none" stroke="#334155" stroke-width="1.6"/>
+<path d="M520,178 L464,178" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M710,178 L788,178" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M520,264 L464,264" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M710,264 L788,264" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M520,352 L464,352" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M710,352 L788,352" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M615,410 L615,470 L464,470" fill="none" stroke="#334155" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrow)"/>
+<path d="M760,775 L800,775" fill="none" stroke="#334155" stroke-width="1.6"/>
+<path d="M890,775 L930,775" fill="none" stroke="#334155" stroke-width="1.6" stroke-dasharray="6 4"/>
+</svg>
