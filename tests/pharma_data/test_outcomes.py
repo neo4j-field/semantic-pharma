@@ -153,7 +153,9 @@ def test_s104_is_qualified_primary_for_both_materials(q: Query) -> None:
 
 def test_s104_chain_reaches_finished_goods(bom_parents: dict[str, set[str]]) -> None:
     assert _finished_goods(bom_parents, "RM-221") >= S104_FGS
-    assert _finished_goods(bom_parents, "RM-222") == {"FG-2001", "FG-2002"}
+    rm222 = _finished_goods(bom_parents, "RM-222")
+    assert rm222 >= S104_FGS
+    assert not rm222 & {"FG-2001", "FG-2002"}
 
 
 def test_next_open_rm221_po_promised_2026_10_07(q: Query) -> None:

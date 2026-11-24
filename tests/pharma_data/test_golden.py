@@ -49,13 +49,13 @@ def test_change_log(golden_dir: Path, manifest: dict[str, Any]) -> None:
 def test_q1(answers: dict[str, Any]) -> None:
     rows = {r["channel"]: r for r in answers["Q1"]["by_channel"]}
     assert len(rows) == 6
-    assert rows["Commercial"]["share_13w"] == 0.2638
+    assert rows["Commercial"]["share_13w"] == 0.2643
     assert rows["Commercial"]["trend"] == "up"
     assert (rows["Commercial"]["first_4w"], rows["Commercial"]["last_4w"]) == (
-        0.2518,
-        0.2819,
+        0.2531,
+        0.2826,
     )
-    assert rows["Medicare Part D"]["share_13w"] == 0.2037
+    assert rows["Medicare Part D"]["share_13w"] == 0.2029
     assert rows["Medicare Part D"]["trend"] == "down"
     small = sorted(c for c, r in rows.items() if r["market_trx_13w"] < 3000)
     assert small == ["Cash / Discount", "Medicaid FFS"]
@@ -95,6 +95,9 @@ def test_q4(answers: dict[str, Any]) -> None:
         a["prescribers"]
     )
     assert all(d["decile"] >= 8 for d in a["detail"])
+    assert a["count_if_13w_window"] == 22
+    assert len(a["dropped_by_13w_window"]) == 3
+    assert set(a["dropped_by_13w_window"]) <= set(a["prescribers_if_day90_counts"])
 
 
 def test_q5(answers: dict[str, Any]) -> None:
@@ -118,7 +121,7 @@ def test_q6(answers: dict[str, Any]) -> None:
     }
     assert a["s104_late_rate"] == 0.3187
     assert [p["product"] for p in a["affected_products"]] == S104_PRODUCTS
-    assert a["trx_13w_at_risk"] == 16673
+    assert a["trx_13w_at_risk"] == 16311
     assert a["not_in_commercial_db"] == [f"FG-{3001 + i}" for i in range(11)]
     assert len(a["top_customers_systems"]) == 10
     assert a["top_customers_systems"][0]["account"] == "Riverbend Health System"
@@ -130,10 +133,10 @@ def test_q7(answers: dict[str, Any]) -> None:
     a = answers["Q7"]
     assert a["at_risk"] is True
     assert a["trx_trend"] == "up"
-    assert a["lacrivia_trx_last4_vs_prior4"] == 0.0249
+    assert a["lacrivia_trx_last4_vs_prior4"] == 0.0259
     packs = {p["material"]: p for p in a["packs"]}
     assert packs["FG-1001"]["days_of_supply"] == 1.29
-    assert packs["FG-1002"]["days_of_supply"] == 1.9
+    assert packs["FG-1002"]["days_of_supply"] == 1.89
     for pack in packs.values():
         assert pack["on_hand"] < pack["safety_stock"]
         assert pack["below_safety_last_3"] is True
@@ -173,7 +176,7 @@ def test_q10(answers: dict[str, Any]) -> None:
         "FG-1003",
         "FG-2001",
     ]
-    assert a["trx_13w_at_risk"] == 20216
+    assert a["trx_13w_at_risk"] == 19802
 
 
 def test_q11(answers: dict[str, Any]) -> None:

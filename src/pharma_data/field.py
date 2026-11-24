@@ -5,6 +5,8 @@ Planted anchors:
   Five of them were last called exactly on 2026-07-02, which is day 90.
 - Q4 traps: some covered prescribers were last called exactly on 2026-07-03,
   and some high-decile glaucoma-only prescribers are also uncalled.
+- Q4 window trap: three of the 25 have dry-eye TRx earlier in the 52 weeks but
+  no TRx at all in the last 13 weeks. A 13-week dry-eye window drops them.
 - Q3: in district D-03, R017 and R022 attain under 70% of their IC goal.
 - One TEAL rep (R041) has no calls.
 """
@@ -35,6 +37,7 @@ Q4_UNCOVERED = 25
 Q4_DAY90 = 5
 Q4_BOUNDARY = 3
 Q4_GLAUCOMA_TRAP = 4
+Q4_STALE = 3
 CALL_TYPES = ("DETAIL", "VIRTUAL", "SAMPLE_DROP", "LUNCH")
 CALL_TYPE_P = np.array([3337, 1239, 570, 515]) / 5661
 
@@ -47,6 +50,8 @@ class FieldPlant:
     day90: list[str] = field(default_factory=list)
     boundary: list[str] = field(default_factory=list)
     glaucoma_trap: list[str] = field(default_factory=list)
+    stale: list[str] = field(default_factory=list)
+    stale_idx: list[int] = field(default_factory=list)
 
 
 def _teal(terr: str) -> str:
@@ -215,13 +220,54 @@ def build_ic_goal(
     }
 
 
+def _pick_stale(
+    rng: np.random.Generator, pres: Prescribers, weekly: Weekly, plant: FieldPlant
+) -> list[int]:
+    """Pick Q4_STALE uncovered, non-day-90 prescribers with earlier dry-eye TRx."""
+    early_dry = weekly.pres[
+        (weekly.week < WINDOW_WEEK) & np.isin(weekly.ndc, DRY_EYE_IDX)
+    ]
+    writers = set(np.unique(early_dry).tolist())
+    index = {me: i for i, me in enumerate(pres.me)}
+    cand = [
+        index[me]
+        for me in plant.uncovered
+        if me not in plant.day90 and index[me] in writers
+    ]
+    picks = rng.choice(len(cand), size=Q4_STALE, replace=False)
+    return sorted(cand[int(j)] for j in picks)
+
+
+def drop_recent_weeks(weekly: Weekly, stale: list[int]) -> Weekly:
+    """Remove every weekly row in the last 13 weeks for the stale prescribers."""
+    keep = ~(np.isin(weekly.pres, stale) & (weekly.week >= WINDOW_WEEK))
+    return Weekly(
+        weekly.week[keep],
+        weekly.pres[keep],
+        weekly.ndc[keep],
+        weekly.plan[keep],
+        weekly.trx[keep],
+        weekly.nrx[keep],
+    )
+
+
 def field_tables(
     rng: np.random.Generator, pres: Prescribers, weekly: Weekly, reps: Columns
-) -> tuple[Tables, FieldPlant]:
+) -> tuple[Tables, FieldPlant, Weekly]:
+    """Build the field tables and plant the Q4 window trap.
+
+    The stale prescribers are picked with a child generator spawned from rng, so
+    the main stream and every draw after this point are unchanged. The returned
+    Weekly has their last 13 weeks removed and feeds every later table.
+    """
     calls, plant = build_calls(rng, pres, weekly)
+    stale = _pick_stale(rng.spawn(1)[0], pres, weekly, plant)
+    plant.stale_idx = stale
+    plant.stale = [pres.me[i] for i in stale]
+    weekly = drop_recent_weeks(weekly, stale)
     tables: Tables = {
         "core.call_act": calls,
         "core.call_plan": build_call_plan(rng, pres),
         "core.ic_goal": build_ic_goal(rng, pres, weekly, reps),
     }
-    return tables, plant
+    return tables, plant, weekly
