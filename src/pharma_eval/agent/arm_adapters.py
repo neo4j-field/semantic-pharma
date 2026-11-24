@@ -11,12 +11,17 @@ see arm_n_catalog.
 
 Arm D: the Databricks tools build their SQL from agent input with literals. The
 executor the CLI gives them runs the read-only guard first, the same guard run_sql
-uses, and maps a rejection to the error type the tools record in meta.sql.
+uses, and maps a rejection to the error type the tools record in meta.sql. When a
+UC function stops with raise_error, Databricks wraps the message as
+"[USER_RAISED_EXCEPTION] <message> SQLSTATE: P0001". The executor strips that
+wrapper, so arm D shows the model the same text arm N does, such as
+"unknown role X; known roles: ...".
 """
 
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Iterator, Mapping
 from contextlib import ExitStack, contextmanager
 from datetime import date
@@ -39,9 +44,15 @@ from pharma_semantic.shared.tool_contract import ToolResult
 
 _neo_tools: dict[str, Tool] | None = None
 
+USER_RAISED = re.compile(
+    r"\[USER_RAISED_EXCEPTION\] (?P<message>.+) SQLSTATE: P0001", re.DOTALL
+)
+"""The Databricks error text for a raise_error call in a UC function."""
+
 
 class GuardedExecutor:
-    """A SqlBackend wrapper that refuses anything but one read-only statement."""
+    """A SqlBackend wrapper that refuses anything but one read-only statement and
+    unwraps the message of a UC function's raise_error."""
 
     def __init__(self, backend: SqlBackend) -> None:
         self._backend = backend
@@ -53,7 +64,13 @@ class GuardedExecutor:
             check_read_only(sql)
         except ReadOnlyViolationError as exc:
             raise SqlExecutionError(str(exc)) from exc
-        return self._backend.execute(sql, principal, max_rows, timeout_s)
+        try:
+            return self._backend.execute(sql, principal, max_rows, timeout_s)
+        except SqlExecutionError as exc:
+            raised = USER_RAISED.fullmatch(str(exc).strip())
+            if raised is None:
+                raise
+            raise SqlExecutionError(raised["message"]) from exc
 
 
 def configure_arm_d(backend: SqlBackend) -> None:

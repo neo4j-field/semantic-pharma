@@ -58,6 +58,8 @@ from pharma_eval.agent.sql_backends import (
 )
 from pharma_eval.questions import load_questions
 from pharma_eval.records import SCORES_COLUMNS, Arm, Role, RunRecord, read_runs
+from pharma_semantic.databricks import tools as dbx_tools
+from pharma_semantic.shared.knowledge import unknown_role_error
 from pharma_semantic.shared.tool_contract import Platform, ToolResult
 
 SECRET = "s3cr3t-value-never-logged"
@@ -734,6 +736,55 @@ def test_guarded_executor_refuses_writes(principal: Principal) -> None:
     assert backend.calls == []
     guarded.execute("SELECT 1", principal, 10, 60)
     assert backend.calls == [(principal.name, "SELECT 1")]
+
+
+# The exact error uc_check_policy gave on 2026-11-24 for an unknown role.
+LIVE_ROLE_ERROR = (
+    "[USER_RAISED_EXCEPTION] unknown role NOT_A_ROLE; known roles: "
+    "COMMERCIAL_ANALYST, COMP_ANALYST, FIELD_SALES, MARKET_ACCESS, SUPPLY_PLANNER "
+    "SQLSTATE: P0001"
+)
+
+
+def test_guarded_executor_unwraps_a_uc_function_error(
+    ctx: ToolContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(dbx_tools, "_configured", None)
+    arm_adapters.configure_arm_d(
+        FakeSqlBackend(platform=Platform.DATABRICKS, fail_with=LIVE_ROLE_ERROR)
+    )
+    out = dbx_tools.tool_handler("uc_check_policy")(
+        {"tables": [], "role": "NOT_A_ROLE", "purpose": "rank reps by bonus"}, ctx
+    )
+    plain = unknown_role_error(
+        "NOT_A_ROLE",
+        [
+            "SUPPLY_PLANNER",
+            "COMMERCIAL_ANALYST",
+            "FIELD_SALES",
+            "MARKET_ACCESS",
+            "COMP_ANALYST",
+        ],
+    )
+    assert out.error == plain
+    assert [s.error for s in out.meta.sql] == [plain]
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "[TABLE_OR_VIEW_NOT_FOUND] The table cannot be found. SQLSTATE: 42P01",
+        "[USER_RAISED_EXCEPTION] unknown role X SQLSTATE: 42000",
+        "near [USER_RAISED_EXCEPTION] x SQLSTATE: P0001 in the query",
+    ],
+)
+def test_guarded_executor_keeps_any_other_error(
+    principal: Principal, message: str
+) -> None:
+    backend = FakeSqlBackend(platform=Platform.DATABRICKS, fail_with=message)
+    with pytest.raises(SqlExecutionError) as exc:
+        arm_adapters.GuardedExecutor(backend).execute("SELECT 1", principal, 10, 60)
+    assert str(exc.value) == message
 
 
 def test_neo_tool_without_a_graph(ctx: ToolContext) -> None:
