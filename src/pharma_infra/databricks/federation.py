@@ -30,6 +30,7 @@ from pharma_infra.core.templates import sql_statements
 from pharma_infra.fabric.workspace import (
     DEFAULT_LAKEHOUSE,
     fab_exists,
+    verify_workspace_id,
     verify_workspace_ids,
     workspace_path,
 )
@@ -122,22 +123,6 @@ def _credential_exists(ctx: Context, name: str) -> bool:
     )
 
 
-def _connection_exists(ctx: Context, name: str) -> bool:
-    return _exists(
-        ctx,
-        f"workspace connections get {name}",
-        lambda: ctx.workspace().connections.get(name),
-    )
-
-
-def _catalog_exists(ctx: Context, name: str) -> bool:
-    return _exists(
-        ctx,
-        f"workspace catalogs get {name}",
-        lambda: ctx.workspace().catalogs.get(name),
-    )
-
-
 def _run_sql_file(ctx: Context, path: Path) -> None:
     ctx.log(f"Running SQL file {path.relative_to(REPO_DIR)}")
     warehouse = ctx.get("DATABRICKS_WAREHOUSE_ID")
@@ -145,8 +130,10 @@ def _run_sql_file(ctx: Context, path: Path) -> None:
         run_sql(ctx, statement, warehouse_id=warehouse)
 
 
-def _check_existing_targets(ctx: Context, connection: str, credential: str) -> bool:
-    """Check immutable OneLake options before reusing a connection or catalog."""
+def _check_existing_targets(
+    ctx: Context, connection: str, credential: str
+) -> tuple[bool, bool]:
+    """Return whether the connection and catalog exist after checking supplied IDs."""
     workspace_id = ctx.get("FABRIC_WORKSPACE_ID")
     lakehouse_id = ctx.get("FABRIC_LAKEHOUSE_ID")
     existing = _get(
@@ -154,13 +141,13 @@ def _check_existing_targets(ctx: Context, connection: str, credential: str) -> b
         f"workspace connections get {connection}",
         lambda: ctx.workspace().connections.get(connection),
     )
-    if existing is not None:
+    if existing is not None and workspace_id:
         options = existing.options or {}
+        actual = options.get("workspace") or ""
         if (
-            options.get("workspace") or ""
-        ).casefold() != workspace_id.casefold() or options.get(
-            "credential"
-        ) != credential:
+            actual.casefold() != workspace_id.casefold()
+            or options.get("credential") != credential
+        ):
             raise InfraError(
                 f"Existing OneLake connection {connection!r} does not match the "
                 "configured Fabric workspace ID and storage credential."
@@ -172,17 +159,18 @@ def _check_existing_targets(ctx: Context, connection: str, credential: str) -> b
         f"workspace catalogs get {catalog}",
         lambda: ctx.workspace().catalogs.get(catalog),
     )
-    if existing_catalog is not None:
+    if existing_catalog is not None and lakehouse_id:
         options = existing_catalog.options or {}
+        actual = options.get("data_item") or ""
         if (
             existing_catalog.connection_name != connection
-            or (options.get("data_item") or "").casefold() != lakehouse_id.casefold()
+            or actual.casefold() != lakehouse_id.casefold()
         ):
             raise InfraError(
                 f"Existing OneLake catalog {catalog!r} does not match the configured "
                 "connection and Fabric Lakehouse ID."
             )
-    return existing is not None
+    return existing is not None, existing_catalog is not None
 
 
 def _create(ctx: Context, ws: str) -> None:
@@ -203,7 +191,7 @@ def _create(ctx: Context, ws: str) -> None:
     )
 
     verify_workspace_ids(ctx)
-    connection_exists = _check_existing_targets(ctx, connection, credential)
+    connection_exists, _ = _check_existing_targets(ctx, connection, credential)
 
     # 1. Access connector
     if ctx.probe(_connector_show(ctx)):
@@ -337,26 +325,35 @@ def _delete(ctx: Context, ws: str) -> None:
         f"Delete foreign catalog {ctx.resources.foreign_catalog}, connection, storage "
         "credential, the Fabric role and the access connector?"
     )
-    if _catalog_exists(ctx, ctx.resources.foreign_catalog) or ctx.dry_run:
+    connection_exists, catalog_exists = _check_existing_targets(
+        ctx, connection, credential
+    )
+    credential_exists = _credential_exists(ctx, credential)
+    connector_exists = ctx.probe(_connector_show(ctx)) or ctx.dry_run
+    principal_id = _connector(ctx)[1] if connector_exists else None
+    remove_acl = (connector_exists and fab_exists(ctx, ws)) or ctx.dry_run
+    if remove_acl and ctx.get("FABRIC_WORKSPACE_ID"):
+        verify_workspace_id(ctx)
+
+    if catalog_exists or ctx.dry_run:
         ctx.change(
             f"workspace catalogs delete {ctx.resources.foreign_catalog} --force",
             lambda: ctx.workspace().catalogs.delete(
                 ctx.resources.foreign_catalog, force=True
             ),
         )
-    if _connection_exists(ctx, connection) or ctx.dry_run:
+    if connection_exists or ctx.dry_run:
         ctx.change(
             f"workspace connections delete {connection}",
             lambda: ctx.workspace().connections.delete(connection),
         )
-    if _credential_exists(ctx, credential) or ctx.dry_run:
+    if credential_exists or ctx.dry_run:
         ctx.change(
             f"workspace storage-credentials delete {credential} --force",
             lambda: ctx.workspace().storage_credentials.delete(credential, force=True),
         )
-    if ctx.probe(_connector_show(ctx)) or ctx.dry_run:
-        _, principal_id = _connector(ctx)
-        if fab_exists(ctx, ws) or ctx.dry_run:
+    if principal_id is not None:
+        if remove_acl:
             ctx.run(["fab", "acl", "rm", ws, "-I", principal_id, "-f"])
         ctx.run(["az", "databricks", "access-connector", "delete",
                  *_connector_args(ctx)])  # fmt: skip

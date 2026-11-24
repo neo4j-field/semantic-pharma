@@ -184,9 +184,10 @@ def test_create_rejects_stale_fabric_ids_before_writes(  # type: ignore[no-untyp
     assert workspace.statement_execution.executed == []
 
 
+@pytest.mark.parametrize("action", ["create", "delete"])
 @pytest.mark.parametrize("stale", ["connection", "catalog"])
-def test_create_rejects_existing_federation_with_a_different_target(  # type: ignore[no-untyped-def]
-    make_ctx, azure, workspace, stale
+def test_existing_federation_with_a_different_target_is_untouched(  # type: ignore[no-untyped-def]
+    make_ctx, azure, workspace, stale, action
 ) -> None:
     if stale == "connection":
         workspace.connections.names.add("onelake_supply_demo")
@@ -203,9 +204,12 @@ def test_create_rejects_existing_federation_with_a_different_target(  # type: ig
             "options": {"data_item": "main-lakehouse"},
         }
     with pytest.raises(InfraError, match=rf"Existing OneLake {stale}"):
-        federation.run(make_ctx(ENV, workspace=workspace), "create")
+        federation.run(make_ctx(ENV, workspace=workspace), action)
 
-    assert not _calls(azure, "fab", "acl", "set")
+    assert not _calls(azure, "fab", "acl")
+    assert not _calls(azure, "az", "databricks", "access-connector", "delete")
+    assert workspace.catalogs.calls == []
+    assert workspace.connections.calls == []
     assert workspace.storage_credentials.calls == []
     assert workspace.statement_execution.executed == []
 
@@ -337,11 +341,38 @@ def test_show_does_not_treat_a_refused_check_as_missing(
         federation.run(make_ctx(ENV, workspace=workspace), "show")
 
 
-def test_delete_removes_everything_in_order(make_ctx, azure, workspace) -> None:  # type: ignore[no-untyped-def]
+def test_delete_rejects_a_mismatched_fabric_acl_target(
+    make_ctx, azure, workspace
+) -> None:  # type: ignore[no-untyped-def]
+    workspace.storage_credentials.names.add("onelake_supply_cred")
+    env = {**ENV, "FABRIC_WORKSPACE_ID": "different-workspace"}
+    with pytest.raises(InfraError, match="FABRIC_WORKSPACE_ID"):
+        federation.run(make_ctx(env, workspace=workspace), "delete")
+    assert not _calls(azure, "fab", "acl", "rm")
+    assert not _calls(azure, "az", "databricks", "access-connector", "delete")
+    assert workspace.storage_credentials.calls == []
+
+
+@pytest.mark.parametrize("with_ids", [True, False])
+def test_delete_removes_everything_in_order(
+    make_ctx, azure, workspace, with_ids
+) -> None:  # type: ignore[no-untyped-def]
     workspace.storage_credentials.names.add("onelake_supply_cred")
     workspace.connections.names.add("onelake_supply_demo")
     workspace.catalogs.names.add("supply_demo")
-    federation.run(make_ctx(ENV, workspace=workspace), "delete")
+    env = ENV.copy()
+    if with_ids:
+        workspace.connections.metadata["onelake_supply_demo"] = {
+            "options": {"workspace": "ws-guid", "credential": "onelake_supply_cred"}
+        }
+        workspace.catalogs.metadata["supply_demo"] = {
+            "connection_name": "onelake_supply_demo",
+            "options": {"data_item": "lh-guid"},
+        }
+    else:
+        env.pop("FABRIC_WORKSPACE_ID")
+        env.pop("FABRIC_LAKEHOUSE_ID")
+    federation.run(make_ctx(env, workspace=workspace), "delete")
     assert workspace.catalogs.calls == [("delete", "supply_demo", "force=True")]
     assert workspace.connections.calls == [("delete", "onelake_supply_demo")]
     assert workspace.storage_credentials.calls == [

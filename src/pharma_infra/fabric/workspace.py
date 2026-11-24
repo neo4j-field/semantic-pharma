@@ -54,16 +54,22 @@ def _fab_get(ctx: Context, placeholder: str, path: str, query: str) -> str:
     )
 
 
+def _verify_fabric_id(ctx: Context, setting: str, path: str) -> None:
+    expected = ctx.get(setting)
+    actual = _fab_get(ctx, expected, path, "id")
+    if not actual or expected.casefold() != actual.casefold():
+        raise InfraError(f"{setting} is {expected!r}, but {path} has id {actual!r}")
+
+
+def verify_workspace_id(ctx: Context) -> None:
+    """Check that the configured workspace ID identifies the named workspace."""
+    _verify_fabric_id(ctx, "FABRIC_WORKSPACE_ID", workspace_path(ctx))
+
+
 def verify_workspace_ids(ctx: Context) -> None:
     """Check the configured IDs against the named workspace and Lakehouse."""
-    for setting, path in (
-        ("FABRIC_WORKSPACE_ID", workspace_path(ctx)),
-        ("FABRIC_LAKEHOUSE_ID", lakehouse_path(ctx)),
-    ):
-        expected = ctx.get(setting)
-        actual = _fab_get(ctx, expected, path, "id")
-        if not actual or expected.casefold() != actual.casefold():
-            raise InfraError(f"{setting} is {expected!r}, but {path} has id {actual!r}")
+    verify_workspace_id(ctx)
+    _verify_fabric_id(ctx, "FABRIC_LAKEHOUSE_ID", lakehouse_path(ctx))
 
 
 def _ids(ctx: Context) -> dict[str, str]:
