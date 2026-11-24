@@ -1,4 +1,4 @@
-"""Shared ``pharma-infra`` behavior ported from infra/common.sh."""
+"""Shared ``pharma-infra`` behavior in ``pharma_infra.core.context``."""
 
 from __future__ import annotations
 
@@ -6,59 +6,72 @@ from pathlib import Path
 
 import pytest
 
-from pharma_infra.common import Completed, Context, InfraError, read_env_file
+from pharma_infra.core.context import Completed, Context, InfraError
+from pharma_settings import read_env_file
 
 
-def test_read_env_file_follows_source_rules(tmp_path: Path) -> None:
-    env_file = tmp_path / ".env"
-    env_file.write_text(
-        "# comment line\n"
-        "\n"
-        "FABRIC_CAPACITY_SKU=                   # default F2\n"
-        "AZURE_LOCATION=eastus2  # same region\n"
-        "export FABRIC_WORKSPACE_NAME=pharma-ws\n"
-        "FABRIC_CAPACITY_ADMINS='a@x.com, b@x.com'\n"
-        'FABRIC_LAKEHOUSE_NAME="SUPPLY_DEMO"\n'
-    )
-    assert read_env_file(env_file) == {
-        "FABRIC_CAPACITY_SKU": "",
-        "AZURE_LOCATION": "eastus2",
-        "FABRIC_WORKSPACE_NAME": "pharma-ws",
-        "FABRIC_CAPACITY_ADMINS": "a@x.com, b@x.com",
-        "FABRIC_LAKEHOUSE_NAME": "SUPPLY_DEMO",
-    }
-
-
-def test_read_env_file_rejects_bad_lines(tmp_path: Path) -> None:
-    env_file = tmp_path / ".env"
-    env_file.write_text("NOT AN ASSIGNMENT\n")
-    with pytest.raises(InfraError, match=r"\.env:1: expected NAME=value"):
-        read_env_file(env_file)
-
-
-def test_env_file_wins_over_the_shell(tmp_path: Path) -> None:
+def test_create_with_environ_reads_no_file(tmp_path: Path) -> None:
     env_file = tmp_path / "custom.env"
-    env_file.write_text("AZURE_LOCATION=westus3\nFABRIC_CAPACITY_SKU=\n")
+    env_file.write_text("AZURE_LOCATION=westus3\n")
     ctx = Context.create(
         dry_run=False,
         assume_yes=False,
-        environ={
-            "PHARMA_ENV_FILE": str(env_file),
-            "AZURE_LOCATION": "eastus",
-            "FABRIC_CAPACITY_SKU": "F4",
-            "OTHER": "kept",
-        },
+        environ={"PHARMA_ENV_FILE": str(env_file), "OTHER": "kept"},
     )
-    assert ctx.get("AZURE_LOCATION") == "westus3"
-    assert ctx.get("FABRIC_CAPACITY_SKU") == ""
+    assert ctx.get("AZURE_LOCATION") == ""
     assert ctx.get("OTHER") == "kept"
+    assert ctx.env_file == env_file
+
+
+def test_create_loads_the_file_and_the_shell_wins(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env_file = tmp_path / "custom.env"
+    env_file.write_text("AZURE_LOCATION=westus3\nFABRIC_CAPACITY_SKU=F2\n")
+    monkeypatch.setenv("PHARMA_ENV_FILE", str(env_file))
+    monkeypatch.setenv("AZURE_LOCATION", "eastus")
+    monkeypatch.delenv("FABRIC_CAPACITY_SKU", raising=False)
+    ctx = Context.create(dry_run=False, assume_yes=False)
+    assert ctx.get("AZURE_LOCATION") == "eastus"
+    assert ctx.get("FABRIC_CAPACITY_SKU") == "F2"
+
+
+def test_save_env_writes_the_file_and_the_context(make_ctx, tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
+    ctx = make_ctx()
+    ctx.save_env({"NEW_ID": "id-1"}, "note")
+    assert read_env_file(tmp_path / ".env") == {"NEW_ID": "id-1"}
+    assert ctx.get("NEW_ID") == "id-1"
+    err = capsys.readouterr().err
+    assert "Wrote NEW_ID to" in err and "id-1" not in err
+
+
+def test_save_env_dry_run_writes_nothing(make_ctx, tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
+    ctx = make_ctx(dry_run=True)
+    ctx.save_env({"NEW_ID": "id-1"}, "note")
+    assert not (tmp_path / ".env").exists()
+    assert ctx.get("NEW_ID") == ""
+    assert "[dry-run] Would write NEW_ID" in capsys.readouterr().err
+
+
+def test_read_and_change_skip_the_call_in_a_dry_run(make_ctx, capsys) -> None:  # type: ignore[no-untyped-def]
+    calls: list[str] = []
+    ctx = make_ctx(dry_run=True)
+    assert ctx.read("get x", lambda: calls.append("read") or "real", "fake") == "fake"
+    assert ctx.change("make x", lambda: calls.append("change")) is None
+    assert calls == []
+    err = capsys.readouterr().err
+    assert "+ get x" in err and "+ make x" in err
+    live = make_ctx()
+    assert live.read("get x", lambda: "real", "fake") == "real"
+    assert live.change("make x", lambda: "done") == "done"
 
 
 def test_require_env_names_every_missing_setting(make_ctx) -> None:  # type: ignore[no-untyped-def]
     ctx = make_ctx({"A": "1", "B": ""})
     with pytest.raises(InfraError) as err:
         ctx.require_env("A", "B", "C")
-    assert str(err.value) == "Set these variables (see infra/env.example): B C"
+    assert str(err.value).endswith(".env (see .env.sample): B C")
+    assert str(err.value).startswith("Set these variables in ")
 
 
 def test_require_env_dry_run_uses_placeholders(make_ctx, capsys) -> None:  # type: ignore[no-untyped-def]

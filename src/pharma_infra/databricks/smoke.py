@@ -1,18 +1,32 @@
-"""``pharma-infra databricks``: the Databricks smoke tests.
-
-Ported from infra/databricks/smoke_federation.sh. The catalog, grants and Genie
-scripts stay in shell.
-"""
+"""``pharma-infra databricks smoke-*``: the Databricks smoke tests."""
 
 from __future__ import annotations
 
-from pharma_infra.common import Context
-from pharma_infra.fabric import DEFAULT_LAKEHOUSE, SMOKE_TABLE, expected_smoke_rows
-from pharma_infra.sql import Connect, databricks_sql, fabric_sql, scalar
+from pharma_infra.core.cli import CommandGroup
+from pharma_infra.core.context import Context
+from pharma_infra.core.sql import Connect, databricks_sql, fabric_sql, scalar
+from pharma_infra.fabric.smoke import SMOKE_TABLE, expected_smoke_rows
+from pharma_infra.fabric.workspace import DEFAULT_LAKEHOUSE
 from pharma_load.engines import EngineError
 
 SUPPLY_FOREIGN_CATALOG = "supply_demo"
 DASHED_NDC = "'_____-____-__'"
+
+SMOKE_FEDERATION_EPILOG = """\
+Checks that supply_demo.dbo.<table> reads through OneLake federation:
+  1. Logs the warehouse DBSQL version. Federation needs 2025.40 or later.
+  2. The foreign table's row count matches the Lakehouse.
+  3. For MATERIAL_NDC_XREF, every NDC is still dashed.
+The Lakehouse count comes from the SQL analytics endpoint when FABRIC_SQL_ENDPOINT
+is set. Otherwise it is FABRIC_SMOKE_EXPECTED_ROWS, or the row count of
+data/fabric/dbo/<table>.parquet. Run after fabric smoke-load (or fabric load),
+pharma-infra databricks federation create and pharma-infra databricks grants.
+
+Needs: DATABRICKS_WAREHOUSE_ID, DATABRICKS_CONFIG_PROFILE or DATABRICKS_HOST
+       FABRIC_SMOKE_TABLE (default MATERIAL_NDC_XREF)
+       FABRIC_SQL_ENDPOINT FABRIC_LAKEHOUSE_NAME (optional, for the live count)
+Cost: a few warehouse queries plus Fabric capacity for the OneLake reads.
+"""
 
 
 def smoke_federation(
@@ -25,7 +39,7 @@ def smoke_federation(
     The foreign table's row count must match the Lakehouse. The Lakehouse count
     comes from the SQL analytics endpoint when FABRIC_SQL_ENDPOINT is set.
     Otherwise it is FABRIC_SMOKE_EXPECTED_ROWS, or the row count of the
-    generator's parquet file. Run after smoke-load, federation.sh and grants.sh.
+    generator's parquet file. Run after smoke-load, federation and grants.
     """
     ctx.require_env("DATABRICKS_WAREHOUSE_ID")
     table = ctx.default_env("FABRIC_SMOKE_TABLE", SMOKE_TABLE)
@@ -110,3 +124,12 @@ def smoke_federation(
                 )
                 failures += 1
     return 0 if failures == 0 else 1
+
+
+def register(group: CommandGroup) -> None:
+    group.command(
+        "smoke-federation",
+        "smoke test: read the Lakehouse through OneLake federation",
+        SMOKE_FEDERATION_EPILOG,
+        lambda args, ctx: smoke_federation(ctx),
+    )

@@ -46,6 +46,7 @@ packages = [
     "src/pharma_semantic",
     "src/pharma_eval",
     "src/pharma_infra",
+    "src/pharma_settings",
 ]
 
 [tool.pytest.ini_options]
@@ -63,6 +64,6 @@ select = ["E", "F", "W", "I", "N", "UP", "B", "SIM", "RUF", "PTH"]
 [tool.mypy]
 python_version = "3.13"
 mypy_path = "src"
-packages = ["pharma_data", "pharma_load", "pharma_semantic", "pharma_eval", "pharma_infra"]
+packages = ["pharma_data", "pharma_load", "pharma_semantic", "pharma_eval", "pharma_infra", "pharma_settings"]
 ignore_missing_imports = true
 check_untyped_defs = true

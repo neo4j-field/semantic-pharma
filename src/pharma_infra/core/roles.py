@@ -1,0 +1,79 @@
+"""The four roles and their principal names, read from eval/config/principals.yaml.
+
+Only names come from that file: the service principal display name and the
+``.env`` key names that hold each role's Fabric credentials. Secrets live in
+the root ``.env``.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from pharma_eval.records import Role
+from pharma_infra.core.context import REPO_DIR, InfraConfigError
+
+PRINCIPALS_YAML = REPO_DIR / "eval" / "config" / "principals.yaml"
+
+
+@dataclass(frozen=True)
+class FabricKeys:
+    """The ``.env`` names of one role's Entra app credentials for Fabric."""
+
+    tenant_id: str
+    client_id: str
+    client_secret: str
+
+
+@dataclass(frozen=True)
+class RoleNames:
+    role: Role
+    name: str
+    fabric: FabricKeys | None
+
+    @property
+    def slug(self) -> str:
+        """FIELD_SALES -> field-sales."""
+        return self.role.value.lower().replace("_", "-")
+
+    @property
+    def dbx_client_id_key(self) -> str:
+        return f"PHARMA_DBX_{self.role.value}_CLIENT_ID"
+
+    @property
+    def dbx_client_secret_key(self) -> str:
+        return f"PHARMA_DBX_{self.role.value}_CLIENT_SECRET"
+
+
+def _fabric(entry: Any) -> FabricKeys | None:
+    if not entry:
+        return None
+    try:
+        return FabricKeys(
+            tenant_id=str(entry["tenant_id"]),
+            client_id=str(entry["client_id"]),
+            client_secret=str(entry["client_secret"]),
+        )
+    except (KeyError, TypeError) as err:
+        raise InfraConfigError(f"{PRINCIPALS_YAML}: bad fabric block: {err}") from err
+
+
+def role_names(path: Path = PRINCIPALS_YAML) -> list[RoleNames]:
+    """Every role in principals.yaml, in the file's order."""
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    entries = data.get("principals") if isinstance(data, dict) else None
+    if not isinstance(entries, dict) or not entries:
+        raise InfraConfigError(f"{path} has no principals mapping")
+    found = []
+    for key, entry in entries.items():
+        try:
+            role = Role(key)
+        except ValueError as err:
+            raise InfraConfigError(f"{path}: unknown role {key}") from err
+        if not isinstance(entry, dict) or not entry.get("name"):
+            raise InfraConfigError(f"{path}: {key} needs a name")
+        found.append(RoleNames(role, str(entry["name"]), _fabric(entry.get("fabric"))))
+    return found

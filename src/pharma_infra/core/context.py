@@ -1,4 +1,4 @@
-"""Shared helpers for the ``pharma-infra`` commands, ported from infra/common.sh.
+"""``Context``: the flags, settings and side effects every command shares.
 
 Every command gets the same behavior from ``Context``:
 
@@ -6,16 +6,18 @@ Every command gets the same behavior from ``Context``:
   call a cloud API are printed too and return a placeholder.
 - ``--yes`` answers yes to every confirmation prompt. Without it, a command
   asks before anything that costs money, creates resources or deletes data.
-- Settings come from the environment. If ``infra/.env`` exists, or the file
-  named by ``PHARMA_ENV_FILE`` exists, it is read first and wins over the
-  shell, as ``source`` did in common.sh.
+- Settings come from the environment, after ``pharma_settings.load_env()``
+  has copied the root ``.env`` into it. A value set in the shell wins.
+  ``save_env`` writes new ids and credentials back to that file.
+- Databricks calls go through ``ctx.workspace()`` and ``ctx.account()``, the
+  SDK clients, wrapped in ``ctx.read`` or ``ctx.change`` so a dry run prints
+  them instead of calling the API.
 - Smoke tests write a log under ``infra/smoke/logs/``.
 """
 
 from __future__ import annotations
 
 import os
-import re
 import shlex
 import shutil
 import subprocess
@@ -26,9 +28,14 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Protocol, TextIO
+from typing import TYPE_CHECKING, Any, Protocol, TextIO, TypeVar
 
-REPO_DIR = Path(__file__).resolve().parents[2]
+from pharma_settings import env_path, load_env, update_env
+
+if TYPE_CHECKING:
+    from databricks.sdk import AccountClient, WorkspaceClient
+
+REPO_DIR = Path(__file__).resolve().parents[3]
 INFRA_DIR = REPO_DIR / "infra"
 SMOKE_LOG_DIR = INFRA_DIR / "smoke" / "logs"
 
@@ -84,29 +91,6 @@ def subprocess_shell(
         raise InfraError(f"cannot run {args[0]}: {err}") from err
 
 
-def read_env_file(path: Path) -> dict[str, str]:
-    """Parse ``NAME=value`` lines the way bash ``source`` reads infra/.env.
-
-    Comments, quotes and an ``export`` prefix are handled. ``$VAR`` references
-    are not expanded. An empty value is kept, so it overrides the shell.
-    """
-    values: dict[str, str] = {}
-    for number, line in enumerate(path.read_text().splitlines(), start=1):
-        try:
-            tokens = shlex.split(line, comments=True)
-        except ValueError as err:
-            raise InfraConfigError(f"{path}:{number}: {err}") from err
-        if tokens[:1] == ["export"]:
-            tokens = tokens[1:]
-        if not tokens:
-            continue
-        name, sep, value = tokens[0].partition("=")
-        if not sep or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
-            raise InfraConfigError(f"{path}:{number}: expected NAME=value")
-        values[name] = value
-    return values
-
-
 class _Tee:
     """A text stream that writes to the terminal and to the run log."""
 
@@ -127,6 +111,22 @@ class _Tee:
         return self._terminal.isatty()
 
 
+T = TypeVar("T")
+ClientFactory = Callable[[Mapping[str, str]], Any]
+
+
+def _workspace_client(env: Mapping[str, str]) -> WorkspaceClient:
+    from pharma_infra.core.databricks import workspace_client
+
+    return workspace_client(env)
+
+
+def _account_client(env: Mapping[str, str]) -> AccountClient:
+    from pharma_infra.core.databricks import account_client
+
+    return account_client(env)
+
+
 @dataclass
 class Context:
     """Flags, settings and side-effect hooks shared by every command."""
@@ -139,6 +139,9 @@ class Context:
     interactive: Callable[[], bool] = sys.stdin.isatty
     sleep: Callable[[float], None] = time.sleep
     log_dir: Path = SMOKE_LOG_DIR
+    make_workspace: ClientFactory = _workspace_client
+    make_account: ClientFactory = _account_client
+    _clients: dict[str, Any] = field(default_factory=dict, init=False, repr=False)
 
     @classmethod
     def create(
@@ -146,13 +149,13 @@ class Context:
         *,
         dry_run: bool,
         assume_yes: bool,
-        environ: Mapping[str, str] = os.environ,
+        environ: Mapping[str, str] | None = None,
     ) -> Context:
-        env = dict(environ)
-        env_file = Path(environ.get("PHARMA_ENV_FILE") or INFRA_DIR / ".env")
-        if env_file.is_file():
-            env.update(read_env_file(env_file))
-        ctx = cls(dry_run=dry_run, assume_yes=assume_yes, env=env)
+        """A context over ``environ``, or over ``os.environ`` after ``load_env``."""
+        if environ is None:
+            load_env()
+            environ = os.environ
+        ctx = cls(dry_run=dry_run, assume_yes=assume_yes, env=dict(environ))
         if dry_run:
             ctx.log(
                 "[dry-run] Commands are printed, not run. Lookups return placeholders."
@@ -191,7 +194,8 @@ class Context:
                 missing.append(name)
         if missing:
             raise InfraConfigError(
-                f"Set these variables (see infra/env.example): {' '.join(missing)}"
+                f"Set these variables in {self.env_file} (see .env.sample): "
+                + " ".join(missing)
             )
 
     def default_env(self, name: str, value: str) -> str:
@@ -199,6 +203,24 @@ class Context:
         if not self.get(name):
             self.env[name] = value
         return self.env[name]
+
+    @property
+    def env_file(self) -> Path:
+        """The settings file that ``save_env`` writes: the root ``.env``."""
+        return env_path(self.env)
+
+    def save_env(self, values: Mapping[str, str], note: str) -> None:
+        """Write ``values`` to the settings file and to this context.
+
+        Only the names are printed. A dry run writes nothing.
+        """
+        names = ", ".join(sorted(values))
+        if self.dry_run:
+            self.log(f"[dry-run] Would write {names} to {self.env_file} (mode 600)")
+            return
+        path = update_env(values, self.env_file, note=note)
+        self.env.update(values)
+        self.log(f"Wrote {names} to {path} (mode 600)")
 
     def require_cmd(self, *commands: str) -> None:
         for command in commands:
@@ -248,6 +270,34 @@ class Context:
         if self.dry_run:
             return False
         return self.shell(args, self.env, capture=True).returncode == 0
+
+    # Databricks SDK
+
+    def workspace(self) -> WorkspaceClient:
+        """The admin workspace client, made on first use."""
+        if "workspace" not in self._clients:
+            self._clients["workspace"] = self.make_workspace(self.env)
+        return self._clients["workspace"]  # type: ignore[no-any-return]
+
+    def account(self) -> AccountClient:
+        """The account client for DATABRICKS_ACCOUNT_PROFILE, made on first use."""
+        if "account" not in self._clients:
+            self._clients["account"] = self.make_account(self.env)
+        return self._clients["account"]  # type: ignore[no-any-return]
+
+    def read(self, label: str, call: Callable[[], T], placeholder: T) -> T:
+        """Run an API read. A dry run prints ``label`` and returns the placeholder."""
+        self.log(f"+ {label}")
+        if self.dry_run:
+            return placeholder
+        return call()
+
+    def change(self, label: str, call: Callable[[], T]) -> T | None:
+        """Run an API call that changes state. A dry run only prints ``label``."""
+        self.log(f"+ {label}")
+        if self.dry_run:
+            return None
+        return call()
 
     def confirm(self, message: str) -> None:
         """Ask before anything that creates cost or deletes data."""

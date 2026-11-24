@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import stat
-from pathlib import Path
 
 import pytest
 
-from pharma_infra import cli, principals
-from pharma_infra.common import Completed, InfraError, read_env_file
+from pharma_infra import cli
+from pharma_infra.core.context import Completed, InfraError
+from pharma_infra.fabric import principals
+from pharma_settings import read_env_file, update_env
 
 NAMES = [
     "pharma-sp-field-sales",
@@ -28,8 +29,8 @@ def _ok(text: str) -> Completed:
 
 
 @pytest.fixture
-def env(tmp_path: Path) -> dict[str, str]:
-    return {"FABRIC_WORKSPACE_NAME": "ws", "PHARMA_SECRETS_DIR": str(tmp_path / "s")}
+def env() -> dict[str, str]:
+    return {"FABRIC_WORKSPACE_NAME": "ws"}
 
 
 @pytest.fixture
@@ -91,8 +92,8 @@ def _calls(shell, *prefix: str) -> list[list[str]]:  # type: ignore[no-untyped-d
 def test_create_writes_every_role_and_assigns_viewer(
     make_ctx, shell, entra, env, tmp_path, capsys
 ) -> None:  # type: ignore[no-untyped-def]
-    assert principals.principals(make_ctx(env), "create") == 0
-    env_file = tmp_path / "s" / "fabric_principals.env"
+    assert principals.run(make_ctx(env), "create") == 0
+    env_file = tmp_path / ".env"
     values = read_env_file(env_file)
     assert values["AZURE_TENANT_ID"] == "tenant-1"
     assert values["PHARMA_FABRIC_FIELD_SALES_CLIENT_ID"] == "app-field-sales"
@@ -118,9 +119,9 @@ def test_create_writes_every_role_and_assigns_viewer(
 
 
 def test_create_again_keeps_the_stored_secrets(make_ctx, shell, entra, env) -> None:  # type: ignore[no-untyped-def]
-    principals.principals(make_ctx(env), "create")
+    principals.run(make_ctx(env), "create")
     shell.calls.clear()
-    principals.principals(make_ctx(env), "create")
+    principals.run(make_ctx(env), "create")
     assert not _calls(shell, "az", "ad", "app", "create")
     assert not _calls(shell, "az", "ad", "sp", "create")
     assert not _calls(shell, "az", "ad", "group", "create")
@@ -131,13 +132,13 @@ def test_create_again_keeps_the_stored_secrets(make_ctx, shell, entra, env) -> N
 def test_create_replaces_a_secret_for_a_new_app_id(
     make_ctx, shell, entra, env, tmp_path
 ) -> None:  # type: ignore[no-untyped-def]
-    env_file = tmp_path / "s" / "fabric_principals.env"
-    principals.write_secrets(
-        env_file,
+    env_file = tmp_path / ".env"
+    update_env(
         {"PHARMA_FABRIC_FIELD_SALES_CLIENT_ID": "old-app",
          "PHARMA_FABRIC_FIELD_SALES_CLIENT_SECRET": "old", "OTHER": "kept"},
+        env_file,
     )  # fmt: skip
-    principals.principals(make_ctx(env), "create")
+    principals.run(make_ctx(env), "create")
     values = read_env_file(env_file)
     assert values["PHARMA_FABRIC_FIELD_SALES_CLIENT_ID"] == "app-field-sales"
     assert values["OTHER"] == "kept"
@@ -149,21 +150,21 @@ def test_create_refuses_an_app_someone_else_owns(make_ctx, shell, entra, env) ->
     entra["owner"] = "someone-else"
     entra["group"] = "grp-1"
     with pytest.raises(InfraError, match="you do not own it"):
-        principals.principals(make_ctx(env), "create")
+        principals.run(make_ctx(env), "create")
     assert not _calls(shell, "az", "ad", "app", "credential", "reset")
 
 
 def test_create_checks_the_secret_lifetime(make_ctx, entra, env) -> None:  # type: ignore[no-untyped-def]
     with pytest.raises(InfraError, match="1 to 365"):
-        principals.principals(
+        principals.run(
             make_ctx({**env, "FABRIC_PRINCIPAL_SECRET_DAYS": "400"}), "create"
         )
 
 
 def test_create_dry_run_changes_nothing(make_ctx, shell, env, tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
-    assert principals.principals(make_ctx(env, dry_run=True), "create") == 0
+    assert principals.run(make_ctx(env, dry_run=True), "create") == 0
     assert shell.calls == []
-    assert not (tmp_path / "s").exists()
+    assert not (tmp_path / ".env").exists()
     err = capsys.readouterr().err
     assert "+ az ad app create --display-name pharma-sp-field-sales" in err
     assert "+ fab acl set ws.Workspace -I '<sp-object-id-FIELD_SALES>'" in err
@@ -171,26 +172,30 @@ def test_create_dry_run_changes_nothing(make_ctx, shell, env, tmp_path, capsys) 
 
 
 def test_show_never_prints_a_secret(make_ctx, shell, entra, env, capsys) -> None:  # type: ignore[no-untyped-def]
-    principals.principals(make_ctx(env), "create")
+    principals.run(make_ctx(env), "create")
     capsys.readouterr()
-    principals.principals(make_ctx(env), "show")
+    principals.run(make_ctx(env), "show")
     captured = capsys.readouterr()
     assert "FIELD_SALES: pharma-sp-field-sales app app-field-sales" in captured.out
-    assert "fabric_principals.env: yes" in captured.out
+    assert "in .env: yes" in captured.out
     assert "secret-app" not in captured.out + captured.err
 
 
-def test_delete_removes_roles_apps_group_and_file(
+def test_delete_removes_roles_apps_group_and_keys(
     make_ctx, shell, entra, env, tmp_path
 ) -> None:  # type: ignore[no-untyped-def]
-    principals.principals(make_ctx(env), "create")
+    principals.run(make_ctx(env), "create")
     shell.calls.clear()
-    principals.principals(make_ctx(env), "delete")
-    assert len(_calls(shell, "fab", "acl", "rm")) == 4
+    principals.run(make_ctx(env), "delete")
+    removed = _calls(shell, "fab", "acl", "rm")
+    assert len(removed) == 4
+    assert _after(removed[0], "-I") == "sp-app-field-sales"
     deleted = [_after(c, "--id") for c in _calls(shell, "az", "ad", "app", "delete")]
     assert deleted[0] == "app-field-sales" and len(deleted) == 4
     assert _calls(shell, "az", "ad", "group", "delete")
-    assert not (tmp_path / "s" / "fabric_principals.env").exists()
+    values = read_env_file(tmp_path / ".env")
+    assert values["PHARMA_FABRIC_FIELD_SALES_CLIENT_SECRET"] == ""
+    assert values["AZURE_TENANT_ID"] == ""
 
 
 def test_delete_keeps_a_group_it_does_not_own(
@@ -198,7 +203,7 @@ def test_delete_keeps_a_group_it_does_not_own(
 ) -> None:  # type: ignore[no-untyped-def]
     entra["group"] = "grp-1"
     entra["owner"] = "someone-else"
-    principals.principals(make_ctx(env), "delete")
+    principals.run(make_ctx(env), "delete")
     assert not _calls(shell, "az", "ad", "group", "delete")
     assert "is not yours" in capsys.readouterr().err
 

@@ -1,15 +1,14 @@
-"""Fabric commands: capacity, workspace and Lakehouse, smoke tests and the load.
+"""``pharma-infra fabric smoke-load`` and ``smoke-tsql``: the Fabric smoke tests.
 
-Ported from infra/fabric/*.sh. The Lakehouse is created with schemas enabled.
-``fab table load`` and the schema-less Load Table API do not support that
-(fabric-cli issue #279: UnsupportedOperationForSchemasEnabledLakehouse), so the
-smoke load and the full load default to ``OneLakeApiLoader``. It uploads with
-the OneLake DFS API and loads with the Load Schema Table (beta) API.
+The Lakehouse is created with schemas enabled. ``fab table load`` and the
+schema-less Load Table API do not support that (fabric-cli issue #279:
+UnsupportedOperationForSchemasEnabledLakehouse), so the smoke load defaults to
+``OneLakeApiLoader``. It uploads with the OneLake DFS API and loads with the
+Load Schema Table (beta) API.
 """
 
 from __future__ import annotations
 
-import re
 import sys
 import tempfile
 from collections.abc import Callable
@@ -17,16 +16,16 @@ from pathlib import Path
 
 import pyarrow.parquet as pq
 
-from pharma_infra.common import (
+from pharma_infra.core.cli import CommandGroup
+from pharma_infra.core.context import (
     INFRA_DIR,
     REPO_DIR,
     Context,
     InfraConfigError,
     InfraError,
 )
-from pharma_infra.sql import Connect, fabric_sql, scalar
-from pharma_load.cli import default_clients
-from pharma_load.cli import main as pharma_load_main
+from pharma_infra.core.sql import Connect, fabric_sql, scalar
+from pharma_infra.fabric.workspace import DEFAULT_LAKEHOUSE, fab_exists, lakehouse_path
 from pharma_load.engines import EngineError, SqlEngine
 from pharma_load.fabric_loader import (
     AzureTokenSource,
@@ -36,8 +35,6 @@ from pharma_load.fabric_loader import (
 from pharma_load.manifest import TableSpec
 from pharma_semantic.shared.tool_contract import Platform
 
-DEFAULT_LAKEHOUSE = "SUPPLY_DEMO"
-DEFAULT_SKU = "F2"
 SMOKE_TABLE = "MATERIAL_NDC_XREF"
 SMOKE_FABRIC_DIR = "smoke"
 SMOKE_FILE_ROWS = 5
@@ -47,178 +44,33 @@ TSQL_DIR = INFRA_DIR / "fabric" / "sql"
 LANDING_POLLS = 12
 LANDING_POLL_S = 10.0
 
+SMOKE_LOAD_EPILOG = """\
+Loads data/fabric/dbo/<FABRIC_SMOKE_TABLE>.parquet if the generator has written it.
+Otherwise it writes the five-row MATERIAL_NDC_XREF smoke file. The file goes to
+Files/smoke in the Lakehouse, then into Tables/dbo/<table>.
 
-def workspace_path(ctx: Context) -> str:
-    return f"{ctx.get('FABRIC_WORKSPACE_NAME')}.Workspace"
+  --method api  OneLake DFS upload, then the Load Schema Table (beta) API. Default.
+  --method fab  fab cp, then fab table load. fab table load does not support
+                schema-enabled Lakehouses (fabric-cli issue #279), so expect a FAIL.
 
+Needs: FABRIC_WORKSPACE_NAME FABRIC_LAKEHOUSE_NAME (default SUPPLY_DEMO)
+       FABRIC_WORKSPACE_ID FABRIC_LAKEHOUSE_ID (--method api), "az login" for the token
+       FABRIC_SMOKE_TABLE (default MATERIAL_NDC_XREF)
+Cost: draws a little Fabric capacity. The capacity must be active.
+"""
 
-def lakehouse_path(ctx: Context) -> str:
-    return f"{workspace_path(ctx)}/{ctx.get('FABRIC_LAKEHOUSE_NAME')}.Lakehouse"
+SMOKE_TSQL_EPILOG = """\
+  1. A recursive CTE fails with
+     "Recursive CTEs are unsupported in this version of Synapse SQL".
+  2. MATERIAL_NDC_XREF keeps dashed NDCs, and REPLACE(NDC, '-', '') gives 11 digits.
+Run smoke-load or load first so dbo.MATERIAL_NDC_XREF exists. Connects with
+mssql-python and DefaultAzureCredential, so "az login" is enough.
 
-
-def fab_exists(ctx: Context, path: str) -> bool:
-    """True when ``fab exists`` reports the path. A dry run reports missing."""
-    ctx.log(f"+ fab exists {path} # existence check")
-    if ctx.dry_run:
-        return False
-    done = ctx.shell(["fab", "exists", path], ctx.env, capture=True)
-    return re.search(r"\btrue\b", done.stdout, re.IGNORECASE) is not None
-
-
-# capacity
-
-
-def capacity(ctx: Context, action: str) -> int:
-    """Create, suspend, resume, show or delete the capacity with az fabric capacity.
-
-    An F2 capacity bills about $0.36 per hour while active.
-    """
-    ctx.require_cmd("az")
-    ctx.require_env(
-        "AZURE_SUBSCRIPTION_ID", "AZURE_RESOURCE_GROUP", "FABRIC_CAPACITY_NAME"
-    )
-    sku = ctx.default_env("FABRIC_CAPACITY_SKU", DEFAULT_SKU)
-    name = ctx.get("FABRIC_CAPACITY_NAME")
-    az_cap = ["az", "fabric", "capacity"]
-    target = [
-        "--resource-group",
-        ctx.get("AZURE_RESOURCE_GROUP"),
-        "--capacity-name",
-        name,
-        "--subscription",
-        ctx.get("AZURE_SUBSCRIPTION_ID"),
-    ]
-
-    def exists() -> bool:
-        return ctx.probe([*az_cap, "show", *target])
-
-    match action:
-        case "create":
-            ctx.require_env("AZURE_LOCATION", "FABRIC_CAPACITY_ADMINS")
-            if exists():
-                ctx.log(f"Capacity {name} already exists. Nothing to create.")
-                return 0
-            admins = ctx.get("FABRIC_CAPACITY_ADMINS").replace(" ", "")
-            location = ctx.get("AZURE_LOCATION")
-            ctx.confirm(
-                f"Create Fabric capacity {name} ({sku}) in {location}? "
-                "It bills while active (F2 is about $0.36 per hour)."
-            )
-            ctx.run(
-                [
-                    *az_cap,
-                    "create",
-                    *target,
-                    "--location",
-                    location,
-                    "--sku",
-                    f"{{name:{sku},tier:Fabric}}",
-                    "--administration",
-                    f"{{members:[{admins}]}}",
-                    "--tags",
-                    "project=semantic-pharma",
-                ]
-            )
-            ctx.log(
-                "Created. Suspend it when idle: pharma-infra fabric capacity suspend"
-            )
-        case "suspend":
-            ctx.run([*az_cap, "suspend", *target])
-        case "resume":
-            ctx.confirm(f"Resume Fabric capacity {name}? Billing restarts.")
-            ctx.run([*az_cap, "resume", *target])
-        case "show":
-            # The microsoft-fabric extension returns state at the top level.
-            query = "{name:name, state:state, sku:sku.name, location:location}"
-            ctx.run([*az_cap, "show", *target, "--query", query, "-o", "json"])
-        case "delete":
-            if not exists() and not ctx.dry_run:
-                ctx.log(f"Capacity {name} does not exist. Nothing to delete.")
-                return 0
-            ctx.confirm(
-                f"Delete Fabric capacity {name}? "
-                "Workspaces on it stop working until reassigned."
-            )
-            ctx.run([*az_cap, "delete", *target, "--yes"])
-        case _:
-            raise InfraError(f"unknown capacity action {action}")
-    return 0
-
-
-# workspace and Lakehouse
-
-
-def _fab_get(ctx: Context, placeholder: str, path: str, query: str) -> str:
-    return (
-        ctx.capture(placeholder, ["fab", "get", path, "-q", query])
-        .replace('"', "")
-        .strip()
-    )
-
-
-def _show_ids(ctx: Context) -> None:
-    ws, lh = workspace_path(ctx), lakehouse_path(ctx)
-    ctx.log("Copy these values into infra/.env:")
-    print(f"FABRIC_WORKSPACE_ID={_fab_get(ctx, '<workspace-id>', ws, 'id')}")
-    print(f"FABRIC_LAKEHOUSE_ID={_fab_get(ctx, '<lakehouse-id>', lh, 'id')}")
-    endpoint = _fab_get(
-        ctx, "<sql-endpoint>", lh, "properties.sqlEndpointProperties.connectionString"
-    )
-    print(f"FABRIC_SQL_ENDPOINT={endpoint}")
-
-
-def workspace(ctx: Context, action: str) -> int:
-    """Create, show or delete the workspace and the schema-enabled Lakehouse.
-
-    The workspace has no charge of its own. Everything in it runs on the capacity.
-    """
-    ctx.require_cmd("fab")
-    ctx.require_env("FABRIC_WORKSPACE_NAME")
-    lakehouse = ctx.default_env("FABRIC_LAKEHOUSE_NAME", DEFAULT_LAKEHOUSE)
-    ws, lh = workspace_path(ctx), lakehouse_path(ctx)
-    match action:
-        case "create":
-            ctx.require_env("FABRIC_CAPACITY_NAME")
-            capacity_name = ctx.get("FABRIC_CAPACITY_NAME")
-            if fab_exists(ctx, ws):
-                ctx.log(f"Workspace {ws} already exists.")
-            else:
-                ctx.confirm(
-                    f"Create Fabric workspace {ws} on capacity {capacity_name}? "
-                    "It adds no charge beyond the capacity."
-                )
-                ctx.run(["fab", "mkdir", ws, "-P", f"capacityName={capacity_name}"])
-            if fab_exists(ctx, lh):
-                ctx.log(
-                    f"Lakehouse {lh} already exists. Check that schemas are enabled "
-                    f"with: fab get {lh} -q properties.defaultSchema"
-                )
-            else:
-                # enableSchemas=true sends creationPayload.enableSchemas to the
-                # Fabric create item API.
-                ctx.run(["fab", "mkdir", lh, "-P", "enableSchemas=true"])
-            _show_ids(ctx)
-            ctx.log(
-                "Next: set the workspace OneLake SAS setting by hand. "
-                "See infra/README.md, Fabric settings."
-            )
-        case "show":
-            _show_ids(ctx)
-        case "delete":
-            if not fab_exists(ctx, ws) and not ctx.dry_run:
-                ctx.log(f"Workspace {ws} does not exist. Nothing to delete.")
-                return 0
-            ctx.confirm(
-                f"Delete Fabric workspace {ws} and every item in it, "
-                f"including {lakehouse}?"
-            )
-            ctx.run(["fab", "rm", ws, "-f"])
-        case _:
-            raise InfraError(f"unknown workspace action {action}")
-    return 0
-
-
-# smoke load
+Needs: FABRIC_SQL_ENDPOINT FABRIC_LAKEHOUSE_NAME (default SUPPLY_DEMO)
+       FABRIC_SMOKE_EXPECTED_ROWS (default: the row count of
+       data/fabric/dbo/MATERIAL_NDC_XREF.parquet, or 5 for the smoke file)
+Cost: draws a little Fabric capacity. The capacity must be active.
+"""
 
 
 def smoke_parquet(ctx: Context, table: str) -> Path:
@@ -401,7 +253,7 @@ def smoke_load(
     return 0
 
 
-# smoke T-SQL
+# T-SQL
 
 
 def expected_smoke_rows(ctx: Context, table: str = SMOKE_TABLE) -> tuple[int, str]:
@@ -533,44 +385,17 @@ def smoke_tsql(ctx: Context, connect: Connect = fabric_sql) -> int:
     return 0 if cte_ok and dashed_ok else 1
 
 
-# full load
-
-
-def load(
-    ctx: Context,
-    manifest: Path,
-    method: str,
-    *,
-    verify: bool = True,
-    run_pharma_load: Callable[..., int] = pharma_load_main,
-) -> int:
-    """Load every Fabric table in the manifest with pharma-load, then verify it."""
-    ctx.require_env("FABRIC_WORKSPACE_NAME")
-    if method == "api":
-        ctx.require_env("FABRIC_WORKSPACE_ID", "FABRIC_LAKEHOUSE_ID")
-    else:
-        ctx.require_cmd("fab")
-    if verify:
-        ctx.require_env("FABRIC_SQL_ENDPOINT")
-    steps = [["fabric", "--manifest", str(manifest), "--method", method]]
-    if verify:
-        steps.append(["verify", "--manifest", str(manifest), "--platform", "fabric"])
-
-    with ctx.session_log("fabric_load"):
-        ctx.confirm(
-            f"Load every Fabric table in {manifest} into the Lakehouse? "
-            "It uses the active Fabric capacity and overwrites the tables."
-        )
-        for step in steps:
-            ctx.log(f"+ pharma-load {' '.join(step)}")
-            if ctx.dry_run:
-                continue
-            returncode = run_pharma_load(step, default_clients(ctx.env))
-            if returncode != 0:
-                ctx.result("FAIL", f"pharma-load {step[0]} exited with {returncode}")
-                return returncode
-        if not ctx.dry_run:
-            ctx.result(
-                "PASS", "Fabric load" + (" and verify" if verify else "") + " finished"
-            )
-    return 0
+def register(group: CommandGroup) -> None:
+    parser = group.command(
+        "smoke-load",
+        "smoke test: load one parquet file into dbo",
+        SMOKE_LOAD_EPILOG,
+        lambda args, ctx: smoke_load(ctx, args.method),
+    )
+    parser.add_argument("--method", choices=["api", "fab"], default="api")
+    group.command(
+        "smoke-tsql",
+        "smoke test: the T-SQL traps",
+        SMOKE_TSQL_EPILOG,
+        lambda args, ctx: smoke_tsql(ctx),
+    )

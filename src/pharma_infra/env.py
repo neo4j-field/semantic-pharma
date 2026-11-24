@@ -1,0 +1,206 @@
+"""``pharma-infra env migrate|check``: the root ``.env`` as the one settings file.
+
+``migrate`` copies credentials from the old files in the secrets directory
+into ``.env``: the role OAuth profiles in ``databrickscfg``, the Fabric app
+registrations in ``fabric_principals.env`` and the Aura login in ``aura.env``.
+It prints names only and never overwrites a value that is already set, unless
+``--overwrite`` is given. The old files stay until you delete them.
+
+``check`` reports problems with ``.env`` by name: a missing file, loose file
+permissions, a file git would commit, names the shell overrides, names in
+``.env.sample`` that ``.env`` lacks, and old files that still exist.
+"""
+
+from __future__ import annotations
+
+import argparse
+import configparser
+import stat
+from pathlib import Path
+
+from pharma_infra.core.cli import CommandGroup, add_group
+from pharma_infra.core.context import REPO_DIR, Context
+from pharma_infra.core.roles import role_names
+from pharma_settings import SAMPLE_ENV_FILE, read_env_file, shell_overrides
+
+DEFAULT_SECRETS_DIR = Path("~/.config/semantic-pharma")
+DATABRICKS_CFG = "databrickscfg"
+FABRIC_ENV = "fabric_principals.env"
+AURA_ENV = "aura.env"
+AURA_KEYS = ("AURA_INSTANCE_ID", "NEO4J_URI", "NEO4J_USERNAME", "NEO4J_PASSWORD")
+LEGACY_FILES = (DATABRICKS_CFG, FABRIC_ENV, AURA_ENV)
+NOTE = "Copied by pharma-infra env migrate"
+
+MIGRATE_EPILOG = """\
+Reads the old credential files from --from (default $PHARMA_SECRETS_DIR, then
+~/.config/semantic-pharma) and writes their values to .env:
+
+  databrickscfg          [role_<role>] client_id and client_secret
+                         -> PHARMA_DBX_<ROLE>_CLIENT_ID, PHARMA_DBX_<ROLE>_CLIENT_SECRET
+                         host -> DATABRICKS_HOST when .env has none
+  fabric_principals.env  AZURE_TENANT_ID, PHARMA_FABRIC_<ROLE>_CLIENT_ID and _SECRET
+  aura.env               AURA_INSTANCE_ID, NEO4J_URI, NEO4J_USERNAME, NEO4J_PASSWORD
+
+A name that already holds a different value in .env is kept and listed, so the
+local Docker NEO4J_* settings survive. --overwrite replaces them. Only names are
+printed. The old files are not deleted.
+"""
+
+CHECK_EPILOG = """\
+Exits 1 when .env is missing, readable by other users, or not ignored by git.
+Lists by name, without failing: names the shell overrides, names in .env.sample
+that .env lacks, and old credential files that still exist.
+"""
+
+
+def _secrets_dir(ctx: Context, source: Path | None) -> Path:
+    raw = source or ctx.get("PHARMA_SECRETS_DIR") or DEFAULT_SECRETS_DIR
+    return Path(raw).expanduser()
+
+
+def _from_databrickscfg(ctx: Context, path: Path) -> dict[str, str]:
+    parser = configparser.ConfigParser(interpolation=None)
+    parser.read(path)
+    found: dict[str, str] = {}
+    for names in role_names():
+        profile = f"role_{names.role.value.lower()}"
+        if not parser.has_section(profile):
+            ctx.warn(f"{path.name} has no [{profile}] profile")
+            continue
+        section = parser[profile]
+        if section.get("client_id"):
+            found[names.dbx_client_id_key] = section["client_id"]
+        if section.get("client_secret"):
+            found[names.dbx_client_secret_key] = section["client_secret"]
+        if section.get("host") and "DATABRICKS_HOST" not in found:
+            found["DATABRICKS_HOST"] = section["host"]
+    return found
+
+
+def _from_fabric_env(path: Path) -> dict[str, str]:
+    keys = {"AZURE_TENANT_ID"}
+    for names in role_names():
+        if names.fabric:
+            keys |= {names.fabric.client_id, names.fabric.client_secret}
+    return {k: v for k, v in read_env_file(path).items() if k in keys and v}
+
+
+def _from_aura_env(path: Path) -> dict[str, str]:
+    return {k: v for k, v in read_env_file(path).items() if k in AURA_KEYS and v}
+
+
+def migrate(ctx: Context, source: Path | None, overwrite: bool) -> int:
+    """Copy the old credential files into .env. Prints names, never values."""
+    folder = _secrets_dir(ctx, source)
+    current = read_env_file(ctx.env_file) if ctx.env_file.is_file() else {}
+    readers = {
+        DATABRICKS_CFG: lambda p: _from_databrickscfg(ctx, p),
+        FABRIC_ENV: _from_fabric_env,
+        AURA_ENV: _from_aura_env,
+    }
+    incoming: dict[str, str] = {}
+    for name, reader in readers.items():
+        path = folder / name
+        if not path.is_file():
+            ctx.log(f"{path} does not exist. Skipping it.")
+            continue
+        values = reader(path)
+        ctx.log(f"{path}: found {', '.join(sorted(values)) or 'nothing'}")
+        incoming.update(values)
+    if "DATABRICKS_HOST" in incoming and current.get("DATABRICKS_HOST"):
+        if current["DATABRICKS_HOST"].rstrip("/") != incoming["DATABRICKS_HOST"].rstrip(
+            "/"
+        ):
+            ctx.warn("DATABRICKS_HOST in .env differs from the role profiles' host")
+        incoming.pop("DATABRICKS_HOST")
+    writes = {}
+    kept = []
+    for key, value in incoming.items():
+        if current.get(key) == value:
+            continue
+        if current.get(key) and not overwrite:
+            kept.append(key)
+            continue
+        writes[key] = value
+    if kept:
+        ctx.warn(
+            "Kept the values already in .env for: "
+            + ", ".join(sorted(kept))
+            + ". Re-run with --overwrite to replace them."
+        )
+    if not writes:
+        ctx.log(f"{ctx.env_file} already holds every migrated value.")
+        return 0
+    ctx.save_env(writes, NOTE)
+    ctx.log(
+        f"Run pharma-infra env check, then delete the old files in {folder} "
+        "once every tool works from .env."
+    )
+    return 0
+
+
+def check(ctx: Context) -> int:
+    """Report .env problems by name. Exits 1 on a missing, loose or tracked file."""
+    path = ctx.env_file
+    failures = 0
+    if not path.is_file():
+        ctx.result("FAIL", f"{path} does not exist. Copy .env.sample to .env.")
+        return 1
+    mode = stat.S_IMODE(path.stat().st_mode)
+    if mode & 0o077:
+        ctx.result("FAIL", f"{path} is mode {mode:o}. Run: chmod 600 {path}")
+        failures += 1
+    else:
+        ctx.result("PASS", f"{path} is mode {mode:o}")
+    ignored = ctx.execute(["git", "-C", str(REPO_DIR), "check-ignore", "-q", str(path)])
+    if ignored.returncode == 0 or ctx.dry_run:
+        ctx.result("PASS", f"git ignores {path.name}")
+    else:
+        ctx.result("FAIL", f"git does not ignore {path}. Add it to .gitignore.")
+        failures += 1
+    overridden = shell_overrides(ctx.env, path)
+    if overridden:
+        ctx.result(
+            "INFO", "The shell overrides these .env names: " + ", ".join(overridden)
+        )
+    names = read_env_file(path)
+    if SAMPLE_ENV_FILE.is_file():
+        missing = sorted(set(read_env_file(SAMPLE_ENV_FILE)) - set(names))
+        if missing:
+            ctx.result(
+                "INFO", ".env lacks these .env.sample names: " + ", ".join(missing)
+            )
+    folder = _secrets_dir(ctx, None)
+    left = [name for name in LEGACY_FILES if (folder / name).is_file()]
+    if left:
+        ctx.result(
+            "INFO",
+            f"Old credential files remain in {folder}: {', '.join(left)}. "
+            "Run pharma-infra env migrate, then delete them.",
+        )
+    return 0 if failures == 0 else 1
+
+
+def register(
+    platforms: argparse._SubParsersAction[argparse.ArgumentParser],
+    flags: argparse.ArgumentParser,
+) -> None:
+    group: CommandGroup = add_group(platforms, flags, "env", "the root .env settings")
+    parser = group.command(
+        "migrate",
+        "copy the old credential files into .env",
+        MIGRATE_EPILOG,
+        lambda args, ctx: migrate(ctx, args.source, args.overwrite),
+    )
+    parser.add_argument(
+        "--from", dest="source", type=Path, help="the old secrets directory"
+    )
+    parser.add_argument(
+        "--overwrite", action="store_true", help="replace values already in .env"
+    )
+    group.command(
+        "check",
+        "check .env and list overridden names",
+        CHECK_EPILOG,
+        lambda args, ctx: check(ctx),
+    )

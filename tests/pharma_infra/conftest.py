@@ -1,4 +1,10 @@
-"""A fake shell, a fake SQL engine and a ``Context`` factory for the infra tests."""
+"""A fake shell, a fake SQL engine and a ``Context`` factory for the infra tests.
+
+Every ``Context`` points ``PHARMA_ENV_FILE`` at ``tmp_path/.env``, so ``save_env``
+never writes the real file. Like ``load_env``, the factory fills names the test
+did not set from that file. ``workspace`` and ``account`` stand in for the
+Databricks SDK clients.
+"""
 
 from __future__ import annotations
 
@@ -9,9 +15,10 @@ from pathlib import Path
 
 import pytest
 
-from pharma_infra.common import Completed, Context
+from pharma_infra.core.context import Completed, Context
 from pharma_load.dialects import Dialect, TsqlDialect
 from pharma_load.engines import SqlEngine
+from pharma_settings import ENV_FILE_VAR, load_env
 
 Responder = Callable[[list[str]], Completed]
 
@@ -109,7 +116,7 @@ def asker() -> Asker:
 
 @pytest.fixture
 def make_ctx(tmp_path: Path, shell: FakeShell, asker: Asker) -> ContextFactory:
-    """A ``Context`` whose PATH holds stub az and fab files."""
+    """A ``Context`` whose PATH holds stub az and fab files, over tmp_path/.env."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     for tool in TOOLS:
@@ -123,16 +130,27 @@ def make_ctx(tmp_path: Path, shell: FakeShell, asker: Asker) -> ContextFactory:
         dry_run: bool = False,
         assume_yes: bool = True,
         interactive: bool = True,
+        workspace: object = None,
+        account: object = None,
     ) -> Context:
+        values = {
+            "PATH": str(bin_dir),
+            ENV_FILE_VAR: str(tmp_path / ".env"),
+            **(env or {}),
+        }
+        if Path(values[ENV_FILE_VAR]).is_file():
+            load_env(values)
         return Context(
             dry_run=dry_run,
             assume_yes=assume_yes,
-            env={"PATH": str(bin_dir), **(env or {})},
+            env=values,
             shell=shell,
             ask=asker,
             interactive=lambda: interactive,
             sleep=lambda _: None,
             log_dir=tmp_path / "logs",
+            make_workspace=lambda _: workspace,
+            make_account=lambda _: account,
         )
 
     return factory

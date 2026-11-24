@@ -8,8 +8,10 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from pharma_infra import cli, databricks, fabric
-from pharma_infra.common import InfraError
+from pharma_infra import cli
+from pharma_infra.core.context import InfraError
+from pharma_infra.databricks import smoke as databricks
+from pharma_infra.fabric import smoke as fabric
 from pharma_load.engines import EngineError
 
 DBX_ENV = {"DATABRICKS_WAREHOUSE_ID": "wh-1"}

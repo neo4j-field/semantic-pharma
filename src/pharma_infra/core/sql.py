@@ -11,7 +11,7 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import AbstractContextManager, ExitStack, closing, contextmanager
 from urllib.parse import urlparse
 
-from pharma_infra.common import Context, InfraError
+from pharma_infra.core.context import Context, InfraError
 from pharma_load.config import FabricSqlSettings
 from pharma_load.dialects import DatabricksDialect
 from pharma_load.engines import DbApiEngine, EngineError, SqlEngine, connect_fabric
