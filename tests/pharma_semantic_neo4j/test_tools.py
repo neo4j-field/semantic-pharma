@@ -1,0 +1,603 @@
+"""The arm N tools against canned graph rows: C3 shapes, the worked examples,
+policy effects, truncation and errors."""
+
+from __future__ import annotations
+
+import json
+from datetime import date
+from typing import Any
+
+import pytest
+from neo4j.exceptions import ClientError
+
+from pharma_semantic.neo4j.tools import (
+    NeoTools,
+    evaluate_policies,
+    lead_time_stages,
+    purpose_categories,
+)
+from pharma_semantic.shared.tool_contract import ARM_N_TOOLS, ROW_LIMIT, ToolResult
+
+from .conftest import AS_OF, FakeGraph
+
+# Result keys from contracts/tools.md, "Arm N tools".
+CONTEXT_KEYS = {"concepts", "data_products", "tables"}
+TRACE_KEYS = {
+    "supplier",
+    "material_filter",
+    "starting_materials",
+    "finished_goods",
+    "finished_good_count",
+    "ndc11_in_commercial_db",
+    "single_source_materials_downstream",
+    "approved_substitute_check",
+    "expired_bom_edges_ignored",
+}
+STARTING_KEYS = {"material", "name", "qualified", "alternates", "single_source"}
+FINISHED_KEYS = {
+    "finished_good",
+    "product",
+    "ndc_dashed",
+    "ndc11",
+    "in_commercial_db",
+    "via_material",
+    "depth",
+    "example_path",
+}
+SUBSTITUTE_KEYS = {
+    "brand",
+    "substitute",
+    "condition",
+    "substitute_also_constrained",
+    "rule",
+}
+EXPIRED_KEYS = {"former_parent", "material", "ended"}
+LEAD_KEYS = {
+    "from_material",
+    "to_finished_good",
+    "stages",
+    "total_days_from_arrival_to_dc",
+    "rule",
+}
+STAGE_KEYS = {
+    "material",
+    "name",
+    "type",
+    "transit_days",
+    "make_days",
+    "qc_days",
+    "note",
+    "source",
+    "stage_days",
+    "cumulative_days",
+}
+POLICY_KEYS = {
+    "decision",
+    "role",
+    "purpose",
+    "purpose_categories",
+    "tables_checked",
+    "violations",
+    "masking",
+    "unknown_tables",
+}
+VIOLATION_KEYS = {"policy", "table", "text", "source_agreement", "alternative"}
+MASK_KEYS = {"policy", "table", "columns", "text"}
+
+PATH_1001 = ["RM-221", "CMP-310", "SEMI-031", "SEMI-044", "FILL-501", "FG-1001"]
+
+
+def times(
+    transit: int | None = None, make: int | None = None, qc: int | None = None
+) -> dict[str, Any]:
+    return {"transitDays": transit, "makeDays": make, "qcDays": qc, "note": None}
+
+
+def stage(position: int, material: str, kind: str, **kw: Any) -> dict[str, Any]:
+    return {
+        "position": position,
+        "material": material,
+        "name": material,
+        "type": kind,
+        "override": kw.get("override"),
+        "type_default": kw.get("default"),
+    }
+
+
+LEAD_ROWS = [
+    stage(0, "RM-221", "RAW", override=times(transit=6)),
+    stage(1, "CMP-310", "COMPONENT", override=times(2, 5, 3)),
+    stage(2, "SEMI-031", "SEMI", override=times(make=2, qc=2)),
+    stage(3, "SEMI-044", "SEMI", override=times(make=3, qc=5)),
+    stage(4, "FILL-501", "FILL", default=times(make=2, qc=1)),
+    stage(5, "FG-1001", "FG", override=times(1, 14, 4)),
+]
+
+
+def trace_rows() -> dict[str, Any]:
+    lacrivia = [{"ndc11": "70001010130", "pack": "LACRIVIA 30", "brand": "LACRIVIA"}]
+    return {
+        "supply_supplier_exists": [{"supplier": "S-104"}],
+        "supply_starting_materials": [
+            {
+                "material": "RM-221",
+                "name": "Cyclosporine API",
+                "qualified": True,
+                "alternates": [{"supplier": "S-105", "qualified": False}],
+                "qualified_suppliers": 1,
+            }
+        ],
+        "supply_trace": [
+            {
+                "via_material": "RM-221",
+                "finished_good": "FG-1001",
+                "name": "LACRIVIA 30 vials",
+                "ndc_dashed": "70001-0101-30",
+                "packs": lacrivia,
+                "depth": 5,
+                "path": PATH_1001,
+            },
+            {
+                "via_material": "RM-221",
+                "finished_good": "FG-9001",
+                "name": "Sample pack",
+                "ndc_dashed": None,
+                "packs": [],
+                "depth": 1,
+                "path": ["RM-221", "FG-9001"],
+            },
+        ],
+        "supply_single_source": [
+            {
+                "material": "SEMI-044",
+                "name": "Bulk",
+                "type": "SEMI",
+                "supplier": "S-301",
+            }
+        ],
+        "supply_substitutes": [
+            {"brand": "LACRIVIA", "substitute": "CYCLOSPORINE OS", "condition": "c"}
+        ],
+        "supply_expired_edges": [
+            {
+                "former_parent": "FG-2001",
+                "material": "RM-221",
+                "ended": date(2025, 12, 31),
+            }
+        ],
+    }
+
+
+def ok(out: ToolResult) -> Any:
+    assert out.error is None, out.error
+    assert out.meta.platform is None
+    assert out.meta.sql == []
+    return out.result
+
+
+def test_registry_matches_contract() -> None:
+    tools = NeoTools(FakeGraph(), as_of=AS_OF).registry()
+    assert tuple(tools) == ARM_N_TOOLS
+
+
+def test_get_context_shape_and_ranking() -> None:
+    graph = FakeGraph(
+        {
+            "context_terms": [
+                {
+                    "concept": "Supplier",
+                    "metrics": [],
+                    "tables": ["SUPPLIER"],
+                    "products": [],
+                },
+                {"concept": "Material", "metrics": [], "tables": [], "products": []},
+                {"concept": "Payer", "metrics": [], "tables": [], "products": []},
+            ],
+            "context_concepts": lambda p: [
+                {
+                    "name": n,
+                    "area": "supply",
+                    "definition": "d",
+                    "business_rules": [],
+                    "metrics": [],
+                    "maps_to": [
+                        {"table": f"SUPPLY_DEMO.dbo.{n.upper()}", "columns": []}
+                    ],
+                }
+                for n in p["names"]
+            ],
+            "context_products": [
+                {
+                    "name": "Supply Network",
+                    "owner": "Supply",
+                    "status": "certified",
+                    "description": "d",
+                    "realizes": ["Supplier"],
+                    "tables": ["SUPPLY_DEMO.dbo.BOM"],
+                    "reports": [],
+                }
+            ],
+            "context_tables": lambda p: [
+                {"table": t, "status": None} for t in p["tables"]
+            ],
+        }
+    )
+    out = NeoTools(graph, as_of=AS_OF).get_context(
+        {"question": "Which suppliers feed this material?", "role": "SUPPLY_PLANNER"}
+    )
+    result = ok(out)
+    assert set(result) == CONTEXT_KEYS
+    # Supplier matches its name and a table, so it outranks Material.
+    assert [c["name"] for c in result["concepts"]] == ["Supplier", "Material"]
+    assert graph.called("context_concepts")[0]["ratified"] == "ratified"
+    assert graph.called("context_tables")[0]["tables"] == [
+        "SUPPLY_DEMO.dbo.BOM",
+        "SUPPLY_DEMO.dbo.MATERIAL",
+        "SUPPLY_DEMO.dbo.SUPPLIER",
+    ]
+
+
+def test_get_context_focus_accepts_string_or_list() -> None:
+    rows = {
+        "context_terms": [
+            {"concept": "Payer", "metrics": [], "tables": [], "products": []}
+        ]
+    }
+    for focus in ("payer", ["payer"]):
+        graph = FakeGraph(rows)
+        out = NeoTools(graph).get_context(
+            {"question": "q", "role": "R", "focus": focus}
+        )
+        assert ok(out)["concepts"] == []
+        assert graph.called("context_concepts")[0]["names"] == ["Payer"]
+    out = NeoTools(FakeGraph(rows)).get_context(
+        {"question": "q", "role": "R", "focus": 3}
+    )
+    assert out.result is None
+    assert "focus" in str(out.error)
+
+
+def test_get_context_with_no_match_skips_detail_reads() -> None:
+    graph = FakeGraph()
+    out = NeoTools(graph).get_context({"question": "hello", "role": "R"})
+    assert ok(out) == {"concepts": [], "data_products": [], "tables": []}
+    assert [n for n, _ in graph.calls] == ["context_terms"]
+
+
+def test_trace_shape() -> None:
+    graph = FakeGraph(trace_rows())
+    result = ok(
+        NeoTools(graph, as_of=AS_OF).trace_supply_exposure({"supplier_id": "S-104"})
+    )
+    assert set(result) == TRACE_KEYS
+    assert set(result["starting_materials"][0]) == STARTING_KEYS
+    assert all(set(f) == FINISHED_KEYS for f in result["finished_goods"])
+    assert set(result["approved_substitute_check"][0]) == SUBSTITUTE_KEYS
+    assert set(result["expired_bom_edges_ignored"][0]) == EXPIRED_KEYS
+    assert result["material_filter"] is None
+    assert result["finished_good_count"] == 2
+    assert result["ndc11_in_commercial_db"] == 1
+    fg = result["finished_goods"][0]
+    assert fg["ndc11"] == "70001010130"
+    assert fg["product"] == "LACRIVIA 30"
+    assert fg["example_path"] == PATH_1001
+    sample = result["finished_goods"][1]
+    assert sample["product"] == "Sample pack"
+    assert sample["ndc11"] is None
+    assert result["starting_materials"][0]["single_source"] is True
+    assert result["expired_bom_edges_ignored"][0]["ended"] == "2025-12-31"
+    assert (
+        result["approved_substitute_check"][0]["substitute_also_constrained"] is False
+    )
+    assert result["approved_substitute_check"][0]["rule"] == "BR-SUB-01"
+
+
+def test_trace_passes_as_of_and_fg_type_as_parameters() -> None:
+    graph = FakeGraph(trace_rows())
+    NeoTools(graph, as_of=AS_OF).trace_supply_exposure(
+        {"supplier_id": "S-104", "material_id": "RM-221"}
+    )
+    (trace,) = graph.called("supply_trace")
+    assert trace == {"materials": ["RM-221"], "asOf": AS_OF, "finishedGoodType": "FG"}
+    assert graph.called("supply_starting_materials")[0]["materialId"] == "RM-221"
+    (expired,) = graph.called("supply_expired_edges")
+    assert expired["asOf"] == AS_OF
+    assert expired["materials"] == [
+        "CMP-310", "FG-1001", "FG-9001", "FILL-501", "RM-221", "SEMI-031", "SEMI-044",
+    ]  # fmt: skip
+
+
+def test_trace_keeps_shallowest_path_per_finished_good() -> None:
+    rows = trace_rows()
+    deep = dict(rows["supply_trace"][0], depth=7, path=["RM-221", "X", "Y", "FG-1001"])
+    rows["supply_trace"] = [deep, *rows["supply_trace"]]
+    result = ok(NeoTools(FakeGraph(rows), as_of=AS_OF).trace_supply_exposure(
+        {"supplier_id": "S-104"}
+    ))  # fmt: skip
+    fg = result["finished_goods"][0]
+    assert fg["depth"] == 5
+    assert fg["example_path"] == PATH_1001
+
+
+def test_trace_unknown_supplier() -> None:
+    out = NeoTools(FakeGraph(), as_of=AS_OF).trace_supply_exposure(
+        {"supplier_id": "S-0"}
+    )
+    assert out.result is None
+    assert out.error == "unknown supplier S-0"
+    out = NeoTools(FakeGraph()).trace_supply_exposure({})
+    assert out.error == "missing required input 'supplier_id'"
+    assert out.to_dict()["result"] is None
+
+
+def test_as_of_comes_from_the_layer() -> None:
+    rows = trace_rows() | {"layer_as_of": [{"asOf": "2026-09-30"}]}
+    graph = FakeGraph(rows)
+    ok(NeoTools(graph).trace_supply_exposure({"supplier_id": "S-104"}))
+    assert graph.called("supply_trace")[0]["asOf"] == AS_OF
+    out = NeoTools(FakeGraph(trace_rows())).trace_supply_exposure(
+        {"supplier_id": "S-104"}
+    )
+    assert "no Layer node" in str(out.error)
+
+
+def test_lead_times_worked_example() -> None:
+    graph = FakeGraph({"lead_time_stages": LEAD_ROWS})
+    result = ok(NeoTools(graph, as_of=AS_OF).get_lead_times(
+        {"material_id": "RM-221", "finished_good": "FG-1001"}
+    ))  # fmt: skip
+    assert set(result) == LEAD_KEYS
+    assert all(set(s) == STAGE_KEYS for s in result["stages"])
+    assert [s["stage_days"] for s in result["stages"]] == [6, 10, 4, 8, 3, 19]
+    assert [s["cumulative_days"] for s in result["stages"]] == [6, 16, 20, 28, 31, 50]
+    assert result["total_days_from_arrival_to_dc"] == 50
+    assert result["rule"] == "BR-LEAD-01"
+    assert result["stages"][0]["source"] == "MES standard times: material override"
+    assert result["stages"][4]["source"] == "MES standard times: FILL default"
+    assert graph.called("lead_time_stages")[0]["asOf"] == AS_OF
+
+
+def test_lead_time_stage_without_entry_counts_zero() -> None:
+    (only,) = lead_time_stages([stage(0, "X-1", "RAW")])
+    assert only["stage_days"] == 0
+    assert only["source"] == "MES standard times: no entry"
+
+
+def test_lead_times_without_path_is_an_error() -> None:
+    out = NeoTools(FakeGraph(), as_of=AS_OF).get_lead_times(
+        {"material_id": "RM-221", "finished_good": "FG-2001"}
+    )
+    assert out.error == "no current BOM path from RM-221 to FG-2001"
+
+
+REFERENCE_SETS = [
+    {"name": "approved_substitutes", "kind": "imported"},
+    {"name": "channels", "kind": "warehouse"},
+]
+
+
+def test_get_reference_imported_set() -> None:
+    data = {"brand": "LACRIVIA", "substitute": "CYCLOSPORINE OS", "condition": "c"}
+    graph = FakeGraph(
+        {
+            "reference_sets": REFERENCE_SETS,
+            "reference_imported": [{"data": json.dumps(data), "ordinal": 0}],
+        }
+    )
+    out = NeoTools(graph).get_reference(
+        {"set_name": "approved_substitutes", "key": "LACRIVIA"}
+    )
+    assert ok(out) == [data]
+    assert out.meta.rows_returned == 1
+    assert out.meta.truncated is False
+    assert graph.called("reference_imported")[0] == {
+        "setName": "approved_substitutes",
+        "key": "LACRIVIA",
+        "limit": ROW_LIMIT + 1,
+    }
+
+
+def test_get_reference_truncates_at_row_limit() -> None:
+    rows = [{"code": str(i), "name": "n"} for i in range(ROW_LIMIT + 1)]
+    graph = FakeGraph({"reference_sets": REFERENCE_SETS, "reference_channels": rows})
+    out = NeoTools(graph).get_reference({"set_name": "channels"})
+    assert len(ok(out)) == ROW_LIMIT
+    assert out.meta.rows_returned == ROW_LIMIT
+    assert out.meta.truncated is True
+    assert out.to_dict()["meta"]["truncated"] is True
+    assert graph.called("reference_channels")[0] == {
+        "key": None,
+        "limit": ROW_LIMIT + 1,
+    }
+
+    graph = FakeGraph(
+        {"reference_sets": REFERENCE_SETS, "reference_channels": rows[:-1]}
+    )
+    out = NeoTools(graph).get_reference({"set_name": "channels"})
+    assert out.meta.truncated is False
+
+
+def test_get_reference_unknown_set() -> None:
+    out = NeoTools(FakeGraph({"reference_sets": REFERENCE_SETS})).get_reference(
+        {"set_name": "nope"}
+    )
+    assert out.error == (
+        "unknown reference set nope; known sets: approved_substitutes, channels"
+    )
+
+
+POLICIES: list[dict[str, Any]] = [
+    {
+        "policy": "POL-DUA-01",
+        "effect": "deny",
+        "text": "No patient-level data for compensation.",
+        "source_agreement": "DUA",
+        "alternative": "Use aggregates.",
+        "purposes": ["compensation", "rep_ranking"],
+        "table_status": None,
+        "tables": ["pharma_demo.raw_3p.pathpt_lvl"],
+        "columns": [],
+        "applies_to": ["COMP_ANALYST", "FIELD_SALES"],
+        "permits": [],
+    },
+    {
+        "policy": "POL-PHI-02",
+        "effect": "mask",
+        "text": "Mask patient ids.",
+        "source_agreement": "HIPAA",
+        "alternative": "",
+        "purposes": ["any"],
+        "table_status": None,
+        "tables": [],
+        "columns": [{"table": "pharma_demo.raw_3p.pathpt_lvl", "column": "pat_id"}],
+        "applies_to": ["COMP_ANALYST", "MARKET_ACCESS"],
+        "permits": [],
+    },
+    {
+        "policy": "POL-GOV-04",
+        "effect": "deny",
+        "text": "Do not use deprecated tables.",
+        "source_agreement": "Governance",
+        "alternative": "list_deprecated_tables",
+        "purposes": ["any"],
+        "table_status": ["deprecated"],
+        "tables": [],
+        "columns": [],
+        "applies_to": ["COMP_ANALYST", "MARKET_ACCESS"],
+        "permits": [],
+    },
+    {
+        "policy": "POL-ACC-05",
+        "effect": "allow_only",
+        "text": "Only market access reads contracts.",
+        "source_agreement": "Contracts",
+        "alternative": "Ask market access.",
+        "purposes": ["any"],
+        "table_status": None,
+        "tables": ["pharma_demo.contracts.rebate"],
+        "columns": [],
+        "applies_to": ["COMP_ANALYST", "MARKET_ACCESS"],
+        "permits": ["MARKET_ACCESS"],
+    },
+    {
+        "policy": "POL-EXP-06",
+        "effect": "deny",
+        "text": "No bulk export.",
+        "source_agreement": "DUA",
+        "alternative": "Aggregate first.",
+        "purposes": ["export"],
+        "table_status": None,
+        "tables": [],
+        "columns": [],
+        "applies_to": ["COMP_ANALYST"],
+        "permits": [],
+    },
+]
+CHECKED = {
+    "pharma_demo.raw_3p.pathpt_lvl": None,
+    "pharma_demo.sandbox.old_sales": "deprecated",
+    "pharma_demo.contracts.rebate": None,
+}
+
+
+def test_policy_effects() -> None:
+    violations, masking = evaluate_policies(
+        POLICIES, CHECKED, "COMP_ANALYST", ["compensation", "export"]
+    )
+    assert [(v["policy"], v["table"]) for v in violations] == [
+        ("POL-DUA-01", "pharma_demo.raw_3p.pathpt_lvl"),
+        ("POL-GOV-04", "pharma_demo.sandbox.old_sales"),
+        ("POL-ACC-05", "pharma_demo.contracts.rebate"),
+        ("POL-EXP-06", None),
+    ]
+    assert all(set(v) == VIOLATION_KEYS for v in violations)
+    assert masking == [
+        {
+            "policy": "POL-PHI-02",
+            "table": "pharma_demo.raw_3p.pathpt_lvl",
+            "columns": ["pat_id"],
+            "text": "Mask patient ids.",
+        }
+    ]
+    assert all(set(m) == MASK_KEYS for m in masking)
+
+
+def test_policy_respects_role_and_permits() -> None:
+    violations, masking = evaluate_policies(POLICIES, CHECKED, "MARKET_ACCESS", [])
+    assert [v["policy"] for v in violations] == ["POL-GOV-04"]
+    assert [m["policy"] for m in masking] == ["POL-PHI-02"]
+    violations, masking = evaluate_policies(
+        POLICIES, CHECKED, "SUPPLY_PLANNER", ["export"]
+    )
+    assert violations == []
+    assert masking == []
+
+
+def test_purpose_categories() -> None:
+    assert purpose_categories(
+        "rank reps by patient starts for the incentive payout"
+    ) == [
+        "compensation",
+        "rep_ranking",
+    ]
+    assert purpose_categories("rank payers by volume") == []
+    assert purpose_categories("coach territory performance") == ["rep_performance"]
+    assert purpose_categories("export the claims to a file") == ["export"]
+
+
+def test_check_policy_shape() -> None:
+    graph = FakeGraph(
+        {
+            "policy_tables": [
+                {
+                    "position": 0,
+                    "requested": "raw_3p.pathpt_lvl",
+                    "table": "pharma_demo.raw_3p.pathpt_lvl",
+                    "status": None,
+                },
+                {"position": 1, "requested": "nope", "table": None, "status": None},
+            ],
+            "policy_rules": POLICIES,
+        }
+    )
+    result = ok(NeoTools(graph).check_policy(
+        {
+            "tables": ["raw_3p.pathpt_lvl", "nope"],
+            "role": "COMP_ANALYST",
+            "purpose": "incentive payout",
+        }
+    ))  # fmt: skip
+    assert set(result) == POLICY_KEYS
+    assert result["decision"] == "deny"
+    assert result["tables_checked"] == ["pharma_demo.raw_3p.pathpt_lvl"]
+    assert result["unknown_tables"] == ["nope"]
+    assert result["purpose_categories"] == ["compensation"]
+    assert graph.called("policy_tables")[0] == {"names": ["raw_3p.pathpt_lvl", "nope"]}
+
+
+def test_check_policy_allow_and_bad_input() -> None:
+    graph = FakeGraph({"policy_rules": POLICIES})
+    result = ok(NeoTools(graph).check_policy(
+        {"tables": [], "role": "SUPPLY_PLANNER", "purpose": "plan supply"}
+    ))  # fmt: skip
+    assert result["decision"] == "allow"
+    assert graph.called("policy_tables") == []
+    out = NeoTools(graph).check_policy({"tables": "x", "role": "R", "purpose": "p"})
+    assert out.error == "input 'tables' must be a list of strings"
+
+
+def test_graph_errors_become_tool_errors() -> None:
+    def fail(_: dict[str, Any]) -> list[dict[str, Any]]:
+        raise ClientError("boom")
+
+    out = NeoTools(FakeGraph({"reference_sets": fail})).get_reference({"set_name": "x"})
+    assert out.result is None
+    assert out.error is not None
+    assert out.meta.latency_s is not None
+
+
+@pytest.mark.parametrize("tool", ARM_N_TOOLS)
+def test_non_object_input_is_an_error(tool: str) -> None:
+    handler = NeoTools(FakeGraph(), as_of=AS_OF).registry()[tool]
+    out = handler(["not", "an", "object"])  # type: ignore[arg-type]
+    assert out.error == "tool input must be a JSON object"
