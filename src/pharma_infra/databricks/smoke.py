@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from pharma_infra.core.cli import CommandGroup
 from pharma_infra.core.context import Context
+from pharma_infra.core.names import SUPPLY_FOREIGN_CATALOG
 from pharma_infra.core.sql import Connect, databricks_sql, fabric_sql, scalar
 from pharma_infra.fabric.smoke import SMOKE_TABLE, expected_smoke_rows
 from pharma_infra.fabric.workspace import DEFAULT_LAKEHOUSE
 from pharma_load.engines import EngineError
 
-SUPPLY_FOREIGN_CATALOG = "supply_demo"
 DASHED_NDC = "'_____-____-__'"
 
 SMOKE_FEDERATION_EPILOG = """\
