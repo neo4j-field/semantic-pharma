@@ -29,6 +29,18 @@ These rules come from the lessons at the top of `langgraph.md`. They apply to ev
 - Keep each change small enough for one review round, about 400 changed lines.
 - Measure before optimizing. Profile with `cProfile` or `pyinstrument`, and add a time budget test for any path that was slow.
 
+## No stalls
+
+A command that waits for input never exits, so no notice ever comes and the agent waits forever. Every session and every subagent follows these rules:
+
+- End every script or long command with `< /dev/null`. A stray `cat` or prompt then gets end of input and exits.
+- Wrap every run that can take more than a minute in `timeout`, for example `timeout 900 uv run python mutants.py < /dev/null`. It is at /opt/homebrew/bin/timeout. Exit code 124 means the run timed out. Report it.
+- Start shell scripts with `set -euo pipefail`, so an unset variable raises an error instead of reading input.
+- Never prompt. Use `GIT_EDITOR=true`, `git --no-pager`, `PAGER=cat` and `-y` flags.
+- Mutant, replay and probe scripts write one line per step to a log file in scratch. If a background run's log gains no line for 10 minutes, check it with `ps -o pid,etime,stat,command`, stop it, and report.
+- A parent agent watches its subagents' logs the same way.
+- Copy these rules into every subagent brief.
+
 ## Questions and standing approvals
 
 - Send questions to sem1, not the user. sem1 answers design, scope, ownership and review questions, and takes the rest to the user.
