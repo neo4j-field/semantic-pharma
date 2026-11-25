@@ -153,7 +153,6 @@ def _new_tenant() -> list[Fixture]:
             _fx("application_create", id=r.obj, appId=r.app, displayName=r.name),
             _none(_sp_filter(r)),
             _fx("service_principal_create", id=r.sp, appId=r.app),
-            _member(r, member=False),
             _no_content("POST", f"/groups/{GROUP}/members/$ref"),
             _fx("application_object_id", "GET", lookup, id=r.obj),
             _fx("add_password", "POST", f"{GRAPH}/applications/{r.obj}/addPassword",
@@ -272,6 +271,39 @@ def test_create_again_keeps_the_stored_secrets(
     assert "Wrote" not in err
 
 
+def _checks(served: GraphReplay) -> list[str]:
+    """The service principal ids sent to checkMemberGroups, in order."""
+    return [
+        s.path.split("/")[3]
+        for s in served.sent
+        if s.path.endswith("/checkMemberGroups")
+    ]
+
+
+def test_create_adds_a_new_sp_to_the_group_without_checking(
+    run: Run, served: GraphReplay
+) -> None:
+    # Graph can lag on checkMemberGroups for an object made seconds before.
+    served.unused += _new_tenant()
+    run("create")
+    assert _checks(served) == []
+    members = [w for w in _writes(served) if w[1] == f"/groups/{GROUP}/members/$ref"]
+    assert len(members) == len(ROLES)
+
+
+def test_create_checks_membership_for_an_existing_sp(
+    run: Run, served: GraphReplay, tmp_path: Path
+) -> None:
+    _seed(tmp_path, *ROLES)
+    served.unused += [*_start(), *_known_group()]
+    added = _no_content("POST", f"/groups/{GROUP}/members/$ref")
+    for r in ROLES:
+        served.unused += [*_known_app(r), _member(r, member=False), added]
+    run("create")
+    assert _checks(served) == [r.sp for r in ROLES]
+    assert _writes(served) == [("POST", f"/groups/{GROUP}/members/$ref")] * len(ROLES)
+
+
 def test_create_refuses_an_app_someone_else_owns(run: Run, served: GraphReplay) -> None:
     r = ROLES[0]
     theirs = _owners(f"{GRAPH}/applications/{r.obj}/owners", mine=False)
@@ -330,13 +362,12 @@ def test_create_dry_run_sends_nothing(
                 "+ GET /groups?$filter=displayName eq 'pharma-fabric-sps'",
                 "+ POST /groups", "+ GET /groups/<group-id>/owners"]  # fmt: skip
     for r in ROLES:
-        app, sp = f"<app-id-{r.slot}>", f"<sp-object-id-{r.slot}>"
+        app = f"<app-id-{r.slot}>"
         expected += [
             f"+ GET /applications?$filter=displayName eq '{r.name}'",
             "+ POST /applications",
             f"+ GET /servicePrincipals?$filter=appId eq '{app}'",
             "+ POST /servicePrincipals",
-            f"+ POST /directoryObjects/{sp}/checkMemberGroups",
             "+ POST /groups/<group-id>/members/$ref",
             f"+ GET /applications(appId='{app}')?$select=id",
             "+ POST /applications/<app-object-id>/addPassword",
@@ -369,6 +400,22 @@ def test_show_prints_expiries_and_never_a_secret(
     assert f"Group pharma-fabric-sps: {GROUP}" in captured.err
     assert first.secret not in captured.out + captured.err
     assert shell.calls == [["fab", "acl", "ls", "ws.Workspace"]]
+
+
+def test_a_real_run_needs_only_fab_on_path(
+    run: Run, served: GraphReplay, tmp_path: Path
+) -> None:
+    # make_ctx stubs az and fab. Graph replaces az, so a real run with az
+    # gone must not raise "az is not installed".
+    (tmp_path / "bin" / "az").unlink()
+    first = ROLES[0]
+    _seed(tmp_path, first)
+    passwords = f"{GRAPH}/applications(appId='{first.app}')?$select=passwordCredentials"
+    served.unused += [load_fixture("graph", "me"), *_known_group()[:1],
+                      *_known_app(first),
+                      _fx("application_passwords", "GET", passwords),
+                      *(_none(_app_filter(r)) for r in ROLES[1:])]  # fmt: skip
+    assert run("show") == 0
 
 
 def _emptied() -> dict[str, str]:

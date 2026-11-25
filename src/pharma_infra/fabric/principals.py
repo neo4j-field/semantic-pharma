@@ -106,6 +106,15 @@ def _secret_days(ctx: Context) -> int:
     return int(raw)
 
 
+def _service_principal(entra: Entra, app_id: str, slot: str) -> tuple[str, bool]:
+    """The service principal id for ``app_id``, and whether this run made it."""
+    found = entra.find_service_principal(app_id)
+    if found:
+        return found.id, False
+    made = entra.create_service_principal(app_id)
+    return (made.id if made else f"<sp-object-id-{slot}>"), True
+
+
 def _create_all(ctx: Context, principals: list[RolePrincipal]) -> None:
     ws = workspace_path(ctx)
     days = _secret_days(ctx)
@@ -140,12 +149,11 @@ def _create_all(ctx: Context, principals: list[RolePrincipal]) -> None:
         else:
             app = entra.create_app(p.name)
             app_id = app.app_id if app else f"<app-id-{p.slot}>"
-        sp = entra.find_service_principal(app_id) or entra.create_service_principal(
-            app_id
-        )
-        sp_id = sp.id if sp else f"<sp-object-id-{p.slot}>"
+        sp_id, created = _service_principal(entra, app_id, p.slot)
         sp_ids[p.name] = sp_id
-        if not entra.is_member(sp_id, group):
+        # A service principal made in this run is in no group yet, and Graph can
+        # lag on checkMemberGroups for a new object, so add it without checking.
+        if created or not entra.is_member(sp_id, group):
             entra.add_group_member(group, sp_id)
         has_secret = stored.get(p.keys.client_id) == app_id and stored.get(
             p.keys.client_secret
