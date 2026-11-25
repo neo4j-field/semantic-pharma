@@ -182,7 +182,7 @@ uv run pharma-score scores --results-dir eval/results/B1 \
 ```
 
 - **Check:** `check` runs the deterministic checker and writes `checks.jsonl`. This step is superseded.
-- **Grade:** `grade` runs the blind LLM grader and writes `grades.jsonl`. This step calls the model API. `--max-calls` is the approved call count. `grade` stops before any call when more runs need a grade than that. The first command grades one run. Check its row before the second command. N is the number of completed B1 runs. It is 300 when no run failed. `grade` skips `infra_error` and `context_too_long` runs. The cap is one call per B1 run. The grader calls need their own approval before they run.
+- **Grade:** `grade` runs the blind LLM grader and writes `grades.jsonl`. This step calls the model API. `--max-calls` is the approved call count. `grade` stops before any call when more runs need a grade than that. The first command grades one run. Check its row before the second command. N is the number of completed B1 runs. It is 300 when no run is an `infra_error` or `context_too_long` run. `grade` skips `infra_error` and `context_too_long` runs. The cap is one call per B1 run. The grader calls need their own approval before they run.
 - **Audit:** `audit` runs the governance auditor and writes `audit.jsonl`. `--query-history-csv` adds platform query history.
 - **Human sample:** `sample-human` draws 10% of completed runs from each arm. It writes the blind `human_review.csv` and the private `human_review_key.csv`. It refuses to overwrite an earlier sample. This step is superseded.
 - **Scores:** `scores` merges runs, checks, grades, audits and human scores into `scores.csv`. With `--no-checker`, it skips the checks, and the grader score is the final score.

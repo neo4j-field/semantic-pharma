@@ -374,7 +374,7 @@ uv run pharma-score grade --results-dir eval/results/B1 --max-calls <N-1>
 
 - **`--max-calls`:** Every `grade` command needs `--max-calls`. Its value is the approved call count. When more runs need a grade than that, the command stops before any call.
 - **`--run-id`:** `--run-id` limits the runs it grades. The flag can be repeated. A run id that is not a completed run stops the command before any call.
-- **Two steps:** The first command grades one run. Check its row in `grades.jsonl` before the second command. N is the number of completed B1 runs. It is 300 when no run failed. `grade` skips `infra_error` and `context_too_long` runs. The cap is one call per B1 run. The grader calls need their own approval before they run.
+- **Two steps:** The first command grades one run. Check its row in `grades.jsonl` before the second command. N is the number of completed B1 runs. It is 300 when no run is an `infra_error` or `context_too_long` run. `grade` skips `infra_error` and `context_too_long` runs. The cap is one call per B1 run. The grader calls need their own approval before they run.
 
 ### 4. Export query history
 
