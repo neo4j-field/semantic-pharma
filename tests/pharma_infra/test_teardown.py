@@ -900,7 +900,9 @@ def test_a_failed_capacity_delete_undoes_the_resume_once(  # type: ignore[no-unt
 def test_a_skipped_capacity_step_undoes_the_resume(  # type: ignore[no-untyped-def]
     make_ctx, steps, monkeypatch, capsys
 ) -> None:
-    # Nothing skips the capacity step yet. The guard needs no step of its own.
+    # This test forces the skip directly. A kept workspace is the real cause. See
+    # test_a_half_created_workspace_with_another_name_is_kept.
+    # The guard needs no step of its own.
     real_steps = teardown._steps
 
     def kept(ctx, *, delete_aura):  # type: ignore[no-untyped-def]

@@ -18,16 +18,19 @@ runs RETURN 1 only, so it leaves nothing behind.
 
 ``all`` deletes every resource the infra commands create, in reverse dependency
 order. Each step runs the owning command's ``delete``. A failed step is reported
-and the rest still run. Before any capacity resume it reads the Fabric target
-settings, and a missing FABRIC_WORKSPACE_NAME stops it with nothing sent. After
-the resume and before the first delete, it checks the Fabric target the same
-way. A mismatch stops the whole teardown and deletes nothing. A failed read is
-a failed step. When FABRIC_LAKEHOUSE_ID is unset, the setup is half built: only
-the workspace is checked, and the smoke step is skipped, since the workspace
-step deletes what is left. A "Smoke Genie space" step still trashes the smoke
-Genie space. The Aura instance is kept unless --delete-aura is passed: without
-it the Aura step is skipped and listed in the summary. --delete-aura without
-AURA_INSTANCE_ID stops before the confirm, with nothing read or sent.
+and the rest still run. When the workspace step keeps a workspace because its
+name differs, the capacity step is skipped and the capacity is kept. A capacity
+this teardown resumed is suspended again. Before any capacity resume it reads
+the Fabric target settings, and a missing FABRIC_WORKSPACE_NAME stops it with
+nothing sent. After the resume and before the first delete, it checks the Fabric
+target the same way. A mismatch stops the whole teardown and deletes nothing. A
+failed read is a failed step. When FABRIC_LAKEHOUSE_ID is unset, the setup is
+half built: only the workspace is checked, and the smoke step is skipped, since
+the workspace step deletes what is left. A "Smoke Genie space" step still
+trashes the smoke Genie space. The Aura instance is kept unless --delete-aura is
+passed: without it the Aura step is skipped and listed in the summary.
+--delete-aura without AURA_INSTANCE_ID stops before the confirm, with nothing
+read or sent.
 """
 
 from __future__ import annotations
@@ -102,7 +105,10 @@ Deletes every resource the infra commands create, in reverse dependency order:
   groups, the Fabric role principals (Entra apps) and their group, the UC
   catalogs, the SQL warehouse, the Fabric workspace and the Fabric capacity.
 Each step runs the owning command's delete. A failed step is reported and the
-rest still run. Data in the catalogs and the Lakehouse is lost.
+rest still run. When the workspace step keeps a workspace because its name
+differs, the capacity step is skipped and the capacity is kept. A capacity this
+teardown resumed is suspended again. Data in the catalogs and the Lakehouse is
+lost.
 The Aura instance is kept unless --delete-aura is passed.
 Before the first delete, a set FABRIC_WORKSPACE_ID is checked against
 FABRIC_WORKSPACE_NAME and FABRIC_LAKEHOUSE_NAME. A missing
