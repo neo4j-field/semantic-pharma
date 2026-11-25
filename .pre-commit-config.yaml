@@ -35,7 +35,7 @@ repos:
         always_run: true
         pass_filenames: false
 
-      # scripts/ is not a package, so [tool.mypy] packages cannot list it.
+      # [tool.mypy] files lists only src and tests, so the script has its own run.
       - id: mypy-scripts
         name: mypy --strict scripts
         entry: uv run --locked mypy --strict scripts/check_ruff_baseline.py
@@ -49,7 +49,7 @@ repos:
         language: unsupported
         types_or: [python, pyi]
 
-      # mypy checks the packages listed in [tool.mypy], not only the staged
+      # mypy checks src and tests, as listed in [tool.mypy], not only the staged
       # files, so a change cannot break a caller in a file that was not staged.
       - id: mypy
         name: mypy

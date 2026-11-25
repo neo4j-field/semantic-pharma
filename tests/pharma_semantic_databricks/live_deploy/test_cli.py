@@ -267,7 +267,8 @@ def test_cli_renamed_deploy_verifies_configured_genie_id(
     code = main(["deploy", "--plan", str(path), "--section", "genie"])
 
     assert fake_workspace.genie.fetched == ["configured-space"]
-    assert fake_workspace.genie.listed == fake_workspace.genie.created == []
+    assert fake_workspace.genie.listed == []
+    assert fake_workspace.genie.created == []
     if error:
         assert code == 1
         assert error in capsys.readouterr().err

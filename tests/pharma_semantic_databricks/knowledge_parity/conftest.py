@@ -191,7 +191,7 @@ def n(ctx: BuildContext, arm_n: NeoTools) -> ArmN:
             _merge(out.tables, t["table"], t)
         for p in result["policies"]:
             # A policy's tables and columns are the ones in this call's context.
-            scoped = {"tables": [], "columns": []}
+            scoped: Row = {"tables": [], "columns": []}
             seen = out.policies.setdefault(p["policy"], {**p, **scoped})
             assert {**seen, **scoped} == {**p, **scoped}, p["policy"]
             seen["tables"] = sorted({*seen["tables"], *p["tables"]})

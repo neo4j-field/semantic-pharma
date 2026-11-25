@@ -29,8 +29,8 @@ class FixtureTable:
         return f"{self.platform}/{schema}/{self.name}.parquet"
 
 
-def _ts(*parts: int) -> datetime:
-    return datetime(*parts, tzinfo=UTC)
+def _ts(iso: str) -> datetime:
+    return datetime.fromisoformat(iso).replace(tzinfo=UTC)
 
 
 def default_tables() -> list[FixtureTable]:
@@ -115,8 +115,8 @@ def default_tables() -> list[FixtureTable]:
                     ),
                     "updated_at": pa.array(
                         [
-                            _ts(2026, 9, 30, 23, 59, 59),
-                            _ts(2026, 9, 30, 6, 0, 0),
+                            _ts("2026-09-30T23:59:59"),
+                            _ts("2026-09-30T06:00:00"),
                             None,
                         ],
                         utc_us,
@@ -195,7 +195,7 @@ def default_tables() -> list[FixtureTable]:
                         [date(9999, 12, 31), date(2024, 12, 31), date(9999, 12, 31)]
                     ),
                     "IS_ACTIVE": pa.array([True, False, True]),
-                    "LOADED_AT": pa.array([_ts(2026, 9, 30, 2, 15, 0)] * 3, utc_us),
+                    "LOADED_AT": pa.array([_ts("2026-09-30T02:15:00")] * 3, utc_us),
                 }
             ),
         ),

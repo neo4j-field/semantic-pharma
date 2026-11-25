@@ -32,7 +32,8 @@ def renamed_plan(ctx: BuildContext, tmp_path: Path) -> dict[str, Any]:
         DEV_QUESTIONS,
         resources=ResourceNames(semantic_catalog=PILOT),
     )
-    return json.loads((tmp_path / "deploy_plan.json").read_text())
+    plan: dict[str, Any] = json.loads((tmp_path / "deploy_plan.json").read_text())
+    return plan
 
 
 def test_mixed_plan_fails_before_client_creation(
