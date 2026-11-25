@@ -1,0 +1,26 @@
+{
+  "source": "docs",
+  "doc": "https://learn.microsoft.com/en-us/rest/api/fabric/core/long-running-operations/get-operation-state",
+  "request": {
+    "method": "GET",
+    "url": "https://api.fabric.microsoft.com/v1/operations/55555555-5555-4555-8555-555555555555"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "x-ms-operation-id": "55555555-5555-4555-8555-555555555555"
+    },
+    "body": {
+      "status": "Failed",
+      "createdTimeUtc": "2023-09-13T14:56:18.477Z",
+      "lastUpdatedTimeUtc": "2023-09-13T15:01:10.532Z",
+      "percentComplete": 100,
+      "error": {
+        "errorCode": "ExampleFailure",
+        "message": "The operation failed.",
+        "requestId": "99999999-9999-4999-8999-999999999999"
+      }
+    }
+  }
+}
