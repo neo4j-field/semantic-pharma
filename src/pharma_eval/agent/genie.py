@@ -146,7 +146,7 @@ def _state_from_sdk(message: Any) -> GenieMessageState:
 
 @contextlib.contextmanager
 def _sdk_errors() -> Iterator[None]:
-    from databricks.sdk.errors.base import DatabricksError
+    from databricks.sdk.errors import DatabricksError
 
     try:
         yield
@@ -169,7 +169,7 @@ class SdkGenieClient:
     def for_principal(cls, host_url: str, principal: Principal) -> SdkGenieClient:
         """A client that authenticates with the principal's Databricks profile."""
         from databricks.sdk import WorkspaceClient
-        from databricks.sdk.errors.base import DatabricksError
+        from databricks.sdk.errors import DatabricksError
 
         profile = principal.databricks
         if profile is None:

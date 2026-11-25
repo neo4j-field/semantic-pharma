@@ -19,6 +19,7 @@ from pharma_eval.agent.config import (
 from pharma_eval.agent.genie import GenieAdapter, SdkGenieClient
 from pharma_eval.agent.infra import (
     InfraError,
+    _http_status,
     error_text,
     infra_error,
     is_infra_failure,
@@ -106,6 +107,29 @@ def test_platform_failures_are_infra(exc: Exception) -> None:
 @pytest.mark.parametrize("exc", MODEL_MISTAKES)
 def test_model_mistakes_are_not_infra(exc: Exception) -> None:
     assert not is_infra_failure(exc)
+
+
+@pytest.mark.parametrize(
+    ("exc", "status"),
+    [
+        pytest.param(sdk_errors.NotFound("404"), 404, id="not-found"),
+        pytest.param(sdk_errors.ResourceExhausted("429"), 429, id="finer-class"),
+        pytest.param(ValueError("not from the SDK"), None, id="not-sdk"),
+    ],
+)
+def test_sdk_errors_map_to_their_http_status(
+    exc: Exception, status: int | None
+) -> None:
+    assert _http_status(exc) == status
+
+
+def test_a_missing_sdk_name_fails_loudly(monkeypatch: pytest.MonkeyPatch) -> None:
+    # databricks-sdk is a required dependency. If an upgrade moves a name,
+    # classification must fail instead of treating every error as "no status".
+    monkeypatch.delattr(sdk_errors, "STATUS_CODE_MAPPING")
+
+    with pytest.raises(ImportError):
+        _http_status(sdk_errors.NotFound("404"))
 
 
 # What the Databricks SDK raises when `databricks auth token` fails: the prefix, then
