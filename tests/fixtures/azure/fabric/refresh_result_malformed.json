@@ -1,0 +1,17 @@
+{
+  "source": "docs",
+  "doc": "https://learn.microsoft.com/en-us/rest/api/fabric/sqlendpoint/items/refresh-sql-endpoint-metadata",
+  "request": {
+    "method": "GET",
+    "url": "https://api.fabric.microsoft.com/v1/operations/55555555-5555-4555-8555-555555555555/result"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "status": "Succeeded"
+    }
+  }
+}
