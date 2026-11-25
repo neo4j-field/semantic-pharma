@@ -7,12 +7,13 @@ refusal comes before argument parsing and before any connection or model call.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
 
 from pharma_eval.agent import cli as eval_cli
-from pharma_eval.agent.arm_adapters import refuse_instance_selector
+from pharma_eval.agent.arm_adapters import neo4j_settings, refuse_instance_selector
 from pharma_eval.agent.config import ConfigError
 from pharma_eval.agent.llm import AnthropicMessagesClient
 from pharma_semantic.shared.cli_common import EXIT_CONFIG, EXIT_OK
@@ -107,6 +108,41 @@ def test_an_empty_selector_in_the_shell_counts_as_unset(
     assert eval_cli.main(["dry-run", "--results-dir", str(tmp_path)]) == EXIT_OK
     assert (tmp_path / "runs.jsonl").is_file()
     assert INSTANCE_VAR not in capsys.readouterr().err
+
+
+def test_an_empty_shell_selector_wins_over_the_settings_file(
+    root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # load_settings never overrides the shell, so the file's dev selector is
+    # ignored and the run reads the default instance's NEO4J_* names.
+    fake = {
+        "NEO4J_URI": "neo4j+s://fake.example.invalid",
+        "NEO4J_USERNAME": "fake-user",
+        "NEO4J_PASSWORD": "fake-password",
+    }
+    lines = [f"{INSTANCE_VAR}=dev", *(f"{k}={v}" for k, v in fake.items())]
+    _env_file(tmp_path, monkeypatch, "\n".join(lines) + "\n")
+    monkeypatch.setenv(INSTANCE_VAR, "")
+    # setenv then delenv, so teardown removes the values load_settings copies in.
+    for name in fake:
+        monkeypatch.setenv(name, "")
+        monkeypatch.delenv(name)
+    monkeypatch.setattr(eval_cli, "neo_graph", _no_live)
+    monkeypatch.setattr(AnthropicMessagesClient, "for_gateway", _no_live)
+    monkeypatch.chdir(root)
+    assert eval_cli.main(["dry-run", "--results-dir", str(tmp_path)]) == EXIT_OK
+    err = capsys.readouterr().err
+    assert INSTANCE_VAR not in err
+    assert "pharma-eval: " not in err
+    assert os.environ[INSTANCE_VAR] == ""
+    # The settings cmd_run connects with, read from what main loaded.
+    settings = neo4j_settings()
+    assert settings.uri == fake["NEO4J_URI"]
+    assert settings.username == fake["NEO4J_USERNAME"]
+    assert settings.instance is None
 
 
 @pytest.mark.parametrize("value", VALUES)
