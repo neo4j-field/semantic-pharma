@@ -109,6 +109,49 @@ from pharma_semantic.shared.knowledge import KnowledgeError, load_knowledge
             "warehouse_metadata.yaml:tables[19].comment_recovered: "
             "expected true or false",
         ),
+        (
+            "semantic_model.yaml",
+            "{dialect: ANSI_SQL, expression: abndn_flg}",
+            "{dialect: ANSI_SQL, expression: abndn_flg}, "
+            "{dialect: ANSI_SQL, expression: abndn_flg}",
+            "semantic_model.yaml:semantic_model[0].datasets[3].fields[5]"
+            ".expression.dialects: expected exactly one ANSI_SQL dialect",
+        ),
+        (
+            "semantic_model.yaml",
+            "expression: wk_end_dt}]}, dimension: {is_time: true}",
+            'expression: wk_end_dt}]}, dimension: {is_time: "yes"}',
+            "semantic_model.yaml:semantic_model[0].datasets[0].fields[0]"
+            ".dimension.is_time: expected true or false",
+        ),
+        (
+            "domain.yaml",
+            '[["${PHARMA_DBX_DATA_CATALOG}.core.product", '
+            "[brand_nm, molecule, co_flg]]]",
+            '[["${PHARMA_DBX_DATA_CATALOG}.core.product"]]',
+            "domain.yaml:concepts[0].maps_to[0]: expected [table, [columns]] pairs",
+        ),
+        (
+            "org.yaml",
+            "  - {name: Commercial Analytics, description:",
+            "  - Commercial Analytics\n  - {name: Commercial Analytics, description:",
+            "org.yaml:teams[0]: expected a mapping, got str",
+        ),
+        (
+            "metric_links.yaml",
+            "metrics:\n",
+            "metrics: []\nmoved:\n",
+            "metric_links.yaml:metrics: expected a mapping, got list",
+        ),
+        (
+            "policies.yaml",
+            "compensation: [bonus, bonuses, commission, commissions, compensation,"
+            " ic plan, ic plans, incentive, incentives,"
+            " payout, payouts, quota, quotas]",
+            "compensation: []",
+            "policies.yaml:policies[0].purpose_keywords.compensation: "
+            "expected at least one word",
+        ),
     ],
 )
 def test_a_bad_value_names_the_file_and_field(
