@@ -2,9 +2,11 @@
 
 Every Azure SDK client takes ``credential=`` and ``transport=`` from an
 ``AzureAuth``: the azure-core ``PipelineClient``, the ``azure-mgmt-*`` clients
-and ``azure-storage-file-datalake``. ``msgraph-sdk`` runs on httpx, so it takes
-``graph_transport`` instead. Tests pass replay transports. Without them, each
-client uses its library's default transport.
+and ``azure-storage-file-datalake``. ``msgraph-sdk`` is async and runs on httpx,
+so it takes ``graph_credential`` and ``graph_transport`` instead. Tests pass
+fakes for all of them. Without them, each client uses its library's default
+transport, and the Graph wrapper makes its own ``azure.identity.aio``
+credential inside each event loop.
 
 ``DefaultAzureCredential`` keeps ``az login`` working through
 ``AzureCliCredential``. It reads the ``AZURE_*`` variables from the process
@@ -15,11 +17,17 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from azure.core.credentials import TokenCredential
+from azure.core.credentials_async import AsyncTokenCredential
 from azure.core.pipeline.transport import HttpTransport
 from azure.core.rest import HttpRequest, HttpResponse
 from azure.identity import DefaultAzureCredential
+
+if TYPE_CHECKING:
+    # Not declared: httpx comes through msgraph-sdk and kiota-http.
+    import httpx
 
 AzureTransport = HttpTransport[HttpRequest, HttpResponse]
 
@@ -30,15 +38,14 @@ class AzureAuth:
 
     credential: TokenCredential
     transport: AzureTransport | None = None
-    # An httpx.BaseTransport for msgraph-sdk. Typed as object until httpx is a
-    # declared dependency.
-    graph_transport: object | None = None
+    graph_credential: AsyncTokenCredential | None = None
+    graph_transport: httpx.AsyncBaseTransport | None = None
 
 
 def azure_auth(
     env: Mapping[str, str],
     transport: AzureTransport | None = None,
-    graph_transport: object | None = None,
+    graph_transport: httpx.AsyncBaseTransport | None = None,
 ) -> AzureAuth:
     """An ``AzureAuth`` over ``DefaultAzureCredential``. No token is fetched.
 

@@ -16,9 +16,15 @@ Matching rule: the method, scheme, host and path must be equal (method and
 host ignore case). The query must hold the same name and value pairs in any
 order, except ``api-version``, which is compared only when the fixture's URL
 names it. So an SDK's own ``api-version`` does not make a fixture brittle, and
-every other parameter still has to match. Responses for the same request are
-served in the order given. A request with no response left raises
-``UnrecordedRequestError``, so an empty transport fails on any request.
+every other parameter still has to match. The path is compared as sent, with
+no percent-decoding, and the host includes any port, so ``host:443`` does not
+match ``host``. Responses for the same request are served in the order given. A
+request with no response left raises ``UnrecordedRequestError``, so an empty
+transport fails on any request.
+
+The body is served as JSON, so a recorded ``Content-Length``,
+``Content-Encoding`` or ``Transfer-Encoding`` no longer describes it. Those
+headers are dropped, and ``Content-Length`` is set to the served length.
 """
 
 from __future__ import annotations
@@ -32,6 +38,7 @@ from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import parse_qsl, urlsplit
 
+import httpx
 import requests
 from azure.core.credentials import AccessToken
 from azure.core.pipeline.transport import RequestsTransport
@@ -42,6 +49,8 @@ from urllib3 import HTTPResponse
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "azure"
 _UNPINNED = "api-version"
+# Headers that describe the recorded wire body, not the body replay serves.
+_WIRE_HEADERS = frozenset({"content-length", "content-encoding", "transfer-encoding"})
 
 
 class _Model(BaseModel):
@@ -54,7 +63,8 @@ class RecordedRequest(_Model):
 
 
 class RecordedResponse(_Model):
-    status: int
+    # HTTPStatus, so an unknown code such as 299 fails when the fixture loads.
+    status: HTTPStatus
     headers: dict[str, str] = {}
     body: JsonValue = None
 
@@ -73,8 +83,35 @@ class StaticCredential:
         return AccessToken("fake-token", 4_102_444_800)
 
 
+class StaticAsyncCredential:
+    """An ``AsyncTokenCredential`` with a fixed fake token, for msgraph-sdk."""
+
+    async def get_token(self, *scopes: str, **kwargs: Any) -> AccessToken:  # noqa: ANN401
+        return AccessToken("fake-token", 4_102_444_800)
+
+    async def close(self) -> None:
+        """Nothing to release."""
+
+    async def __aenter__(self) -> StaticAsyncCredential:
+        return self
+
+    async def __aexit__(self, *args: object) -> None:
+        await self.close()
+
+
 class UnrecordedRequestError(AssertionError):
     """A request reached the replay transport with no response left for it."""
+
+
+def _refuse_graph(request: httpx.Request) -> httpx.Response:
+    raise UnrecordedRequestError(
+        f"no recorded response for {request.method} {request.url}"
+    )
+
+
+def unrecorded_graph_transport() -> httpx.MockTransport:
+    """An httpx transport for msgraph-sdk that fails on any request."""
+    return httpx.MockTransport(_refuse_graph)
 
 
 @dataclass(frozen=True)
@@ -103,7 +140,8 @@ def _key(method: str, url: str, pinned: frozenset[str]) -> tuple[object, ...]:
 
 
 def _pinned(url: str) -> frozenset[str]:
-    return frozenset(name for name, _ in parse_qsl(urlsplit(url).query))
+    query = urlsplit(url).query
+    return frozenset(name for name, _ in parse_qsl(query, keep_blank_values=True))
 
 
 def _body(request: requests.PreparedRequest) -> bytes | None:
@@ -120,14 +158,20 @@ def _response(
     recorded: RecordedResponse, prepared: requests.PreparedRequest
 ) -> requests.Response:
     content = b"" if recorded.body is None else json.dumps(recorded.body).encode()
+    headers = {
+        name: value
+        for name, value in recorded.headers.items()
+        if name.lower() not in _WIRE_HEADERS
+    }
+    headers["Content-Length"] = str(len(content))
     response = requests.Response()
-    response.status_code = recorded.status
-    response.reason = HTTPStatus(recorded.status).phrase
-    response.headers = CaseInsensitiveDict(recorded.headers)
+    response.status_code = int(recorded.status)
+    response.reason = recorded.status.phrase
+    response.headers = CaseInsensitiveDict(headers)
     response.raw = HTTPResponse(
         body=io.BytesIO(content),
-        headers=recorded.headers,
-        status=recorded.status,
+        headers=headers,
+        status=int(recorded.status),
         preload_content=False,
     )
     response.url = prepared.url or ""
