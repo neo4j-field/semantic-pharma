@@ -5,12 +5,15 @@ unset or the URI's host is local. ``check_identity`` reads ``db.info()`` and
 refuses unless exactly one row comes back and its id is exactly the expected
 one. ``pharma_semantic.neo4j.cli.run_reset`` runs both before any write.
 ``reset_out`` refuses a dev reset that would write in the scored snapshot
-directory, so a dev reset never changes the snapshot the scored arm hashes.
+directory, so a dev reset never changes the snapshot the scored arm hashes. It
+compares paths and also file identity, because on a case-insensitive filesystem
+such as macOS APFS one directory has many spellings.
 """
 
 from __future__ import annotations
 
 import ipaddress
+import os
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from pathlib import Path
@@ -62,14 +65,50 @@ def check_target(settings: Neo4jSettings) -> None:
         raise ResetRefusedError("reset refuses a localhost URI")
 
 
+def _stat(path: Path) -> os.stat_result | None:
+    """``path``'s stat, or None when it does not exist. Any other failure raises
+    ResetRefusedError, so an ``out`` that cannot be checked is never written."""
+    try:
+        return path.stat()
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    except OSError as exc:
+        raise ResetRefusedError(
+            f"cannot check --out {path.as_posix()}: {exc.strerror}"
+        ) from exc
+
+
+def _writes_into(out: Path, snapshot_out: Path) -> bool:
+    """True when writing ``out`` could change the scored snapshot.
+
+    The path check catches ``..`` and symlinks. An existing ancestor of ``out``
+    that is the snapshot directory by stat identity catches another spelling of
+    it. ``out`` that is the snapshot file by stat identity catches a hard link.
+    """
+    directory = snapshot_out.parent
+    resolved = out.resolve()
+    if resolved.is_relative_to(directory.resolve()):
+        return True
+    target = _stat(directory)
+    if target is not None:
+        for path in (resolved, *resolved.parents):
+            found = _stat(path)
+            if found is not None and os.path.samestat(found, target):
+                return True
+    scored = _stat(snapshot_out)
+    found = _stat(resolved)
+    return scored is not None and found is not None and os.path.samestat(found, scored)
+
+
 def reset_out(settings: Neo4jSettings, out: Path | None, snapshot_out: Path) -> Path:
     """Where reset writes the snapshot, checked before connecting. A scored
-    reset defaults to ``snapshot_out``. A dev reset needs an ``out`` that
-    resolves outside ``snapshot_out``'s directory."""
+    reset defaults to ``snapshot_out``. A dev reset needs an ``out`` outside
+    ``snapshot_out``'s directory, by path and by file identity, that is not
+    ``snapshot_out`` under another name."""
     check_target(settings)
     if settings.instance is Neo4jInstance.SCORED:
         return out or snapshot_out
-    if out is None or out.resolve().is_relative_to(snapshot_out.parent.resolve()):
+    if out is None or _writes_into(out, snapshot_out):
         raise ResetRefusedError(
             f"a dev reset needs --out outside {snapshot_out.parent.as_posix()}/"
         )

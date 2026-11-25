@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -16,7 +17,12 @@ from pharma_semantic.neo4j.build import BATCH_SIZE, BuildInputs, load
 from pharma_semantic.neo4j.cli import main, run_reset
 from pharma_semantic.neo4j.config import Neo4jSettings, SettingsError
 from pharma_semantic.neo4j.model import LoadPlan
-from pharma_semantic.neo4j.reset import DB_ID_QUERY, WIPE_QUERY, ResetRefusedError
+from pharma_semantic.neo4j.reset import (
+    DB_ID_QUERY,
+    WIPE_QUERY,
+    ResetRefusedError,
+    reset_out,
+)
 from pharma_semantic.neo4j.snapshot import export
 from pharma_settings.neo4j_instance import INSTANCE_VAR, Neo4jInstance
 
@@ -433,3 +439,129 @@ def test_an_unset_selector_is_refused_before_the_out_check(
     assert "outside" not in err
     assert cli_env.connect.calls == []
     assert not (repo_root / "semantic").exists()
+
+
+# One directory has many spellings on a case-insensitive filesystem such as
+# macOS APFS, and a hard link gives the scored file a second name. These tests
+# make a real snapshot directory under tmp_path.
+
+
+@pytest.fixture
+def snapshot_dir(tmp_path: Path) -> Path:
+    """A scored snapshot directory under tmp_path that holds layer.cypher."""
+    directory = tmp_path / SCORED_OUT.parent
+    directory.mkdir(parents=True)
+    (directory / SCORED_OUT.name).write_text("scored\n", encoding="utf-8")
+    return directory
+
+
+@pytest.fixture
+def case_insensitive(tmp_path: Path) -> None:
+    probe = tmp_path / "case-probe"
+    probe.touch()
+    try:
+        sensitive = not (tmp_path / "CASE-PROBE").exists()
+    finally:
+        probe.unlink()
+    if sensitive:
+        pytest.skip("filesystem is case-sensitive")
+
+
+def _refused_out(out: Path, snapshot_dir: Path) -> ResetRefusedError:
+    with pytest.raises(ResetRefusedError) as caught:
+        reset_out(_settings(), out, snapshot_dir / SCORED_OUT.name)
+    return caught.value
+
+
+@pytest.mark.usefixtures("case_insensitive")
+@pytest.mark.parametrize(
+    "out",
+    [
+        "SEMANTIC/neo4j/snapshot/dev.cypher",
+        "semantic/Neo4j/Snapshot/dev.cypher",
+        "semantic/neo4j/SNAPSHOT/layer.cypher",
+    ],
+)
+def test_a_dev_out_into_the_snapshot_dir_by_another_case_is_refused(
+    out: str, tmp_path: Path, snapshot_dir: Path
+) -> None:
+    refusal = _refused_out(tmp_path / out, snapshot_dir)
+    assert _outside(snapshot_dir) in str(refusal)
+
+
+@pytest.mark.usefixtures("case_insensitive")
+def test_a_dev_out_in_a_new_dir_under_another_case_is_refused(
+    tmp_path: Path, snapshot_dir: Path
+) -> None:
+    out = tmp_path / "semantic/neo4j/SNAPSHOT/new/dev.cypher"
+    assert not out.parent.exists()
+    refusal = _refused_out(out, snapshot_dir)
+    assert _outside(snapshot_dir) in str(refusal)
+
+
+@pytest.mark.usefixtures("case_insensitive")
+def test_a_dev_reset_into_the_snapshot_dir_by_another_case_writes_nothing(
+    cli_env: CliEnv,
+    repo_root: Path,
+    snapshot_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv(INSTANCE_VAR, "dev")
+    before = (snapshot_dir / SCORED_OUT.name).read_bytes()
+    out = repo_root / "SEMANTIC/neo4j/snapshot/dev.cypher"
+    assert main(["reset", "--expect-db-id", DB_ID, "--out", str(out)]) == 2
+    assert _outside(snapshot_dir) in capsys.readouterr().err
+    assert cli_env.connect.calls == []
+    assert (snapshot_dir / SCORED_OUT.name).read_bytes() == before
+    assert sorted(path.name for path in snapshot_dir.iterdir()) == [SCORED_OUT.name]
+
+
+def test_a_dev_out_that_hard_links_the_snapshot_file_is_refused(
+    tmp_path: Path, snapshot_dir: Path
+) -> None:
+    link = tmp_path / "dev" / "layer.cypher"
+    link.parent.mkdir()
+    os.link(snapshot_dir / SCORED_OUT.name, link)
+    refusal = _refused_out(link, snapshot_dir)
+    assert _outside(snapshot_dir) in str(refusal)
+
+
+@pytest.mark.parametrize(
+    "out",
+    [
+        "semantic/neo4j/snapshot2/dev.cypher",
+        "semantic/neo4j/dev.cypher",
+        "dev/layer.cypher",
+        "copy/layer.cypher",
+    ],
+)
+def test_a_dev_out_beside_the_snapshot_dir_is_allowed(
+    out: str, tmp_path: Path, snapshot_dir: Path
+) -> None:
+    # copy/ holds a plain copy of the scored file: same bytes, another file.
+    copy = tmp_path / "copy" / SCORED_OUT.name
+    copy.parent.mkdir()
+    copy.write_bytes((snapshot_dir / SCORED_OUT.name).read_bytes())
+    path = tmp_path / out
+    assert reset_out(_settings(), path, snapshot_dir / SCORED_OUT.name) == path
+
+
+def test_an_out_that_cannot_be_checked_is_refused(
+    tmp_path: Path, snapshot_dir: Path
+) -> None:
+    locked = tmp_path / "locked"
+    (locked / "sub").mkdir(parents=True)
+    locked.chmod(0)
+    try:
+        try:
+            (locked / "sub").stat()
+        except PermissionError:
+            pass
+        else:
+            pytest.skip("this user can read a mode 000 directory")
+        refusal = _refused_out(locked / "sub" / "dev.cypher", snapshot_dir)
+    finally:
+        locked.chmod(0o755)
+    assert "cannot check --out" in str(refusal)
+    assert isinstance(refusal.__cause__, PermissionError)
