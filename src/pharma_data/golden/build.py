@@ -12,7 +12,12 @@ from typing import Any
 
 from pharma_data.golden.checks import CHECKS, change_log
 from pharma_data.golden.db import Session, connect, load_knowledge
-from pharma_data.golden.holdout import HOLDOUT_CHECKS, HOLDOUT_QUESTIONS
+from pharma_data.golden.holdout import (
+    HOLDOUT_CHECKS,
+    HOLDOUT_QUESTIONS,
+    HOLDOUT_YAML,
+    holdout_version,
+)
 from pharma_data.golden.questions import QUESTIONS, Answer, Context
 from pharma_data.spec import KNOWLEDGE_FILES, LAST_WEEK_END
 from pharma_semantic.shared.manifest import load_manifest
@@ -46,14 +51,21 @@ def compute_answers(
 
 
 def _write_key(
-    as_of: str, manifest_hash: str, entries: dict[str, dict[str, Any]], path: Path
+    as_of: str,
+    manifest_hash: str,
+    entries: dict[str, dict[str, Any]],
+    path: Path,
+    version: int | None = None,
 ) -> None:
-    document = {
+    """Write a key. Only the holdout key has a version."""
+    document: dict[str, Any] = {
         "as_of": as_of,
         "last_week_end": LAST_WEEK_END.isoformat(),
         "manifest_hash": manifest_hash,
-        "answers": entries,
     }
+    if version is not None:
+        document["version"] = version
+    document["answers"] = entries
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(document, indent=2, ensure_ascii=False) + "\n")
 
@@ -68,9 +80,19 @@ def build_golden(data: Path, out: Path) -> dict[str, dict[str, Any]]:
     return entries
 
 
-def build_holdout(data: Path, out: Path) -> dict[str, dict[str, Any]]:
-    """Compute the holdout answers and write them. The check rule log is untouched."""
+def build_holdout(
+    data: Path, out: Path, questions: Path = HOLDOUT_YAML
+) -> dict[str, dict[str, Any]]:
+    """Compute the holdout answers and write them with the version of the holdout
+    question file. The check rule log is untouched."""
     manifest = load_manifest(data / "manifest.json")
+    version = holdout_version(questions)
     entries = compute_answers(data, HOLDOUT_QUESTIONS, HOLDOUT_CHECKS)
-    _write_key(manifest.as_of, manifest.manifest_hash, entries, out / HOLDOUT_FILE)
+    _write_key(
+        manifest.as_of,
+        manifest.manifest_hash,
+        entries,
+        out / HOLDOUT_FILE,
+        version,
+    )
     return entries

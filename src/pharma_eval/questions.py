@@ -8,6 +8,7 @@ from typing import Any
 
 import yaml
 
+from pharma_data.question_header import QuestionHeaderError, read_header
 from pharma_eval.records import Role
 from pharma_semantic.shared.tool_contract import Platform
 
@@ -87,28 +88,6 @@ def _question(entry: dict[str, Any], holdout: bool) -> Question:
     )
 
 
-def _file_holdout(path: Path, data: dict[str, Any]) -> bool:
-    value = data.get("holdout", False)
-    if not isinstance(value, bool):
-        raise QuestionSetError(f"{path}: holdout must be true or false, not {value!r}")
-    return value
-
-
-def _version(path: Path, data: dict[str, Any], holdout: bool) -> int | None:
-    """The file's version. A holdout file must have one."""
-    if "version" not in data:
-        if holdout:
-            raise QuestionSetError(f"{path} is a holdout file but has no version")
-        return None
-    value = data["version"]
-    # bool is a subclass of int, so `version: true` must be refused by name.
-    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
-        raise QuestionSetError(
-            f"{path}: version must be a positive integer, not {value!r}"
-        )
-    return value
-
-
 def load_questions(path: Path, *, holdout: bool | None = None) -> QuestionSet:
     """Load a C2 question file and check ids are unique.
 
@@ -119,7 +98,11 @@ def load_questions(path: Path, *, holdout: bool | None = None) -> QuestionSet:
     data = yaml.safe_load(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict) or "questions" not in data:
         raise QuestionSetError(f"{path} has no 'questions' list")
-    is_holdout = _file_holdout(path, data)
+    try:
+        header = read_header(data)
+    except QuestionHeaderError as exc:
+        raise QuestionSetError(f"{path}: {exc}") from exc
+    is_holdout = header.holdout
     if holdout is True and not is_holdout:
         raise QuestionSetError(
             f"{path} is not a holdout file; it has no top-level holdout: true"
@@ -128,7 +111,6 @@ def load_questions(path: Path, *, holdout: bool | None = None) -> QuestionSet:
         raise QuestionSetError(
             f"{path} is a holdout file; pass it as the holdout questions"
         )
-    version = _version(path, data, is_holdout)
     questions = tuple(_question(entry, is_holdout) for entry in data["questions"])
     ids = [q.id for q in questions]
     if len(ids) != len(set(ids)):
@@ -138,5 +120,5 @@ def load_questions(path: Path, *, holdout: bool | None = None) -> QuestionSet:
         as_of=str(data.get("as_of", "")),
         questions=questions,
         holdout=is_holdout,
-        version=version,
+        version=header.version,
     )

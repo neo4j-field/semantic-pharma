@@ -10,11 +10,12 @@ pharma-eval gateway-check [--dry-run]
 pharma-eval run checks its frozen inputs before it connects to anything. The C1
 manifest hash must match the one the golden answers were built from, and arm D's
 --layer-snapshot must match semantic/databricks/snapshot.json. With holdout
-questions, the --holdout-golden key must come from the same manifest and have an
-entry for every holdout question. A question file must sit under the option that
-matches its own holdout flag. It requires only the
-endpoint settings and credentials of the services the selected arms and questions
-connect to (run_needs), and names every unset one in a single error. With
+questions, the --holdout-golden key must come from the same manifest and holdout
+version, and have an entry with the same check text for every holdout question. A
+question file must sit under the option that matches its own holdout flag. It
+requires only the endpoint settings and credentials of the services the selected
+arms and questions connect to (run_needs), and names every unset one in a single
+error. With
 harness.yaml fabric.auth set to azure_cli, Fabric needs no per-role keys: the run
 warns that Fabric queries run as the operator's az login and checks that login for a
 token before it connects. A run that uses Fabric opens one Fabric connection before
@@ -38,7 +39,7 @@ import argparse
 import json
 import sys
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from contextlib import ExitStack
 from dataclasses import replace
 from datetime import date
@@ -99,6 +100,7 @@ from pharma_eval.agent.sql_backends import (
     probe_azure_cli_token,
 )
 from pharma_eval.agent.sql_guard import SemanticFence, semantic_fence
+from pharma_eval.holdout_key import HoldoutKeyError, check_key_ids, load_holdout_key
 from pharma_eval.questions import (
     Question,
     QuestionSet,
@@ -199,25 +201,40 @@ def frozen_manifest_hash(manifest: Path, golden: Path) -> str:
 
 
 def check_holdout_key(
-    manifest_hash: str, holdout_golden: Path, questions: Iterable[Question]
+    manifest_hash: str, holdout_golden: Path, holdout_sets: Sequence[QuestionSet]
 ) -> None:
     """When the batch has holdout questions, the holdout key must come from the same
-    C1 manifest and hold an entry for every holdout question."""
-    ids = [q.id for q in questions if q.holdout]
-    if not ids:
+    C1 manifest and the same holdout version, and hold an entry with the same check
+    text for every holdout question."""
+    questions = [q for s in holdout_sets for q in s.questions]
+    if not questions:
         return
-    expected = _json_field(holdout_golden, "manifest_hash")
-    if expected != manifest_hash:
+    rebuild = "Rebuild it with `pharma-data golden --holdout`."
+    try:
+        key = load_holdout_key(holdout_golden)
+        check_key_ids(key, holdout_golden, (q.id for q in questions))
+    except HoldoutKeyError as exc:
+        raise ConfigError(f"{exc}. {rebuild}") from exc
+    if key.manifest_hash != manifest_hash:
         raise ConfigError(
-            f"{holdout_golden} was built from manifest hash {expected}, but the data "
-            f"has {manifest_hash}. Rebuild it with `pharma-data golden --holdout`."
+            f"{holdout_golden} was built from manifest hash {key.manifest_hash}, but "
+            f"the data has {manifest_hash}. {rebuild}"
         )
-    answers = _json_document(holdout_golden).get("answers")
-    if not isinstance(answers, dict):
-        raise ConfigError(f"{holdout_golden} has no answers")
-    missing = [i for i in ids if i not in answers]
+    for qset in holdout_sets:
+        if qset.version != key.version:
+            raise ConfigError(
+                f"{holdout_golden} is the key for holdout version {key.version}, but "
+                f"{qset.path} is version {qset.version}. {rebuild}"
+            )
+    missing = [q.id for q in questions if q.id not in key.answers]
     if missing:
-        raise ConfigError(f"{holdout_golden} has no key entry for {missing}")
+        raise ConfigError(f"{holdout_golden} has no key entry for {missing}. {rebuild}")
+    changed = [q.id for q in questions if key.answers[q.id].check != q.check]
+    if changed:
+        raise ConfigError(
+            f"{holdout_golden} check text differs from the question file for "
+            f"{changed}. {rebuild}"
+        )
 
 
 def check_layer_snapshots(
@@ -245,15 +262,17 @@ def _load_question_file(path: Path, *, holdout: bool) -> QuestionSet:
         raise ConfigError(str(exc)) from exc
 
 
-def load_question_files(
+def load_question_sets(
     paths: list[Path], holdout_paths: list[Path]
-) -> tuple[str, list[Question]]:
-    """Every question from the eval and holdout files, for one interleaved batch.
-
-    Each file's own holdout flag must match the option it came in under.
-    """
+) -> list[QuestionSet]:
+    """The eval and holdout files. Each file's own holdout flag must match the
+    option it came in under."""
     sets = [_load_question_file(p, holdout=False) for p in paths]
-    sets += [_load_question_file(p, holdout=True) for p in holdout_paths]
+    return sets + [_load_question_file(p, holdout=True) for p in holdout_paths]
+
+
+def merge_question_sets(sets: list[QuestionSet]) -> tuple[str, list[Question]]:
+    """Every question from the sets, for one interleaved batch."""
     as_ofs = {s.as_of for s in sets}
     if len(as_ofs) != 1:
         raise ConfigError(f"question files disagree on as_of: {sorted(as_ofs)}")
@@ -263,6 +282,13 @@ def load_question_files(
     if duplicates:
         raise ConfigError(f"question ids appear in more than one file: {duplicates}")
     return as_ofs.pop(), questions
+
+
+def load_question_files(
+    paths: list[Path], holdout_paths: list[Path]
+) -> tuple[str, list[Question]]:
+    """Every question from the eval and holdout files, for one interleaved batch."""
+    return merge_question_sets(load_question_sets(paths, holdout_paths))
 
 
 def select_questions(
@@ -336,14 +362,16 @@ def cmd_run(args: argparse.Namespace) -> int:
     harness = load_harness_config(args.config_dir / "harness.yaml")
     arms_cfg = load_arms_config(args.config_dir / "arms.yaml")
     principals = load_principals(args.config_dir / "principals.yaml")
-    as_of, questions = load_question_files(
+    question_sets = load_question_sets(
         args.questions or [DEFAULT_QUESTIONS], args.holdout_questions
     )
+    as_of, questions = merge_question_sets(question_sets)
     arms = [Arm(a) for a in args.arms]
     snapshots = _parse_snapshots(args.layer_snapshot)
     check_layer_snapshots(snapshots, arms, args.dbx_snapshot)
     manifest_hash = frozen_manifest_hash(args.manifest, args.golden)
-    check_holdout_key(manifest_hash, args.holdout_golden, questions)
+    holdout_sets = [s for s in question_sets if s.holdout]
+    check_holdout_key(manifest_hash, args.holdout_golden, holdout_sets)
     catalog_path = Path(harness.table_catalog)
     if not catalog_path.exists():
         raise ConfigError(

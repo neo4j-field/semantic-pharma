@@ -631,25 +631,48 @@ def test_cmd_run_requires_only_what_the_run_uses(
 HOLDOUT_IDS = [f"H{i}" for i in range(1, 7)]
 
 
-def _holdout_run(root: Path, tmp_path: Path, key: dict[str, Any]) -> Any:
-    """Run args for arm W on Q1 plus the committed holdout file, with key as the
-    holdout key. no_credentials makes the data's manifest hash h1."""
+def _holdout_key(root: Path) -> dict[str, Any]:
+    """The committed holdout key, moved onto the fake data's manifest hash h1."""
+    key: dict[str, Any] = json.loads(
+        (root / "eval/golden/holdout_answers.json").read_text(encoding="utf-8")
+    )
+    key["manifest_hash"] = "h1"
+    return key
+
+
+def _holdout_run(
+    root: Path, tmp_path: Path, key: dict[str, Any] | None, *extra: str
+) -> Any:
+    """Run args for arm W on Q1 plus a holdout file, with key as the holdout key.
+    A key of None leaves no file at the --holdout-golden path. no_credentials
+    makes the data's manifest hash h1."""
     path = tmp_path / "holdout_answers.json"
-    path.write_text(json.dumps(key), encoding="utf-8")
+    if key is not None:
+        path.write_text(json.dumps(key), encoding="utf-8")
     holdout = str(root / "eval/questions/holdout.yaml")
     return _run_args(
         root,
         tmp_path,
         *("--arms", "W", "--holdout-questions", holdout),
         *("--holdout-golden", str(path)),
+        *extra,
     )
+
+
+def test_cmd_run_accepts_the_committed_holdout_key(
+    root: Path, tmp_path: Path, no_credentials: dict[Role, Principal]
+) -> None:
+    """The key check passes and the run reaches its env check."""
+    args = _holdout_run(root, tmp_path, _holdout_key(root))
+    with pytest.raises(ConfigError, match="DATABRICKS_CONFIG_PROFILE"):
+        cli.cmd_run(args)
 
 
 def test_cmd_run_refuses_a_holdout_key_from_other_data(
     root: Path, tmp_path: Path, no_credentials: dict[Role, Principal]
 ) -> None:
-    answers = {hid: {} for hid in HOLDOUT_IDS}
-    args = _holdout_run(root, tmp_path, {"manifest_hash": "h2", "answers": answers})
+    key = {**_holdout_key(root), "manifest_hash": "h2"}
+    args = _holdout_run(root, tmp_path, key)
     with pytest.raises(ConfigError, match="built from manifest hash h2"):
         cli.cmd_run(args)
 
@@ -657,13 +680,86 @@ def test_cmd_run_refuses_a_holdout_key_from_other_data(
 def test_cmd_run_refuses_a_holdout_key_without_every_question(
     root: Path, tmp_path: Path, no_credentials: dict[Role, Principal]
 ) -> None:
-    answers = {hid: {} for hid in HOLDOUT_IDS[:-1]}
-    args = _holdout_run(root, tmp_path, {"manifest_hash": "h1", "answers": answers})
-    with pytest.raises(ConfigError, match=r"no key entry for \['H6'\]"):
+    key = _holdout_key(root)
+    del key["answers"]["H6"]
+    args = _holdout_run(root, tmp_path, key)
+    with pytest.raises(ConfigError, match=r"no key entry for \['H6'\]") as exc:
         cli.cmd_run(args)
-    # With every entry, the key check passes and the run reaches its env check.
-    answers["H6"] = {}
-    args = _holdout_run(root, tmp_path, {"manifest_hash": "h1", "answers": answers})
+    assert "Rebuild it with `pharma-data golden --holdout`." in str(exc.value)
+
+
+def test_cmd_run_refuses_a_holdout_key_with_extra_ids(
+    root: Path, tmp_path: Path, no_credentials: dict[Role, Principal]
+) -> None:
+    key = _holdout_key(root)
+    key["answers"]["H7"] = key["answers"]["H1"]
+    args = _holdout_run(root, tmp_path, key)
+    with pytest.raises(
+        ConfigError, match=r"\['H7'\] .*not in the question file"
+    ) as exc:
+        cli.cmd_run(args)
+    assert "Rebuild it with `pharma-data golden --holdout`." in str(exc.value)
+
+
+def test_cmd_run_refuses_a_missing_holdout_key(
+    root: Path, tmp_path: Path, no_credentials: dict[Role, Principal]
+) -> None:
+    args = _holdout_run(root, tmp_path, None)
+    with pytest.raises(ConfigError, match=r"holdout_answers\.json does not exist"):
+        cli.cmd_run(args)
+
+
+def test_cmd_run_refuses_a_holdout_key_with_no_answers(
+    root: Path, tmp_path: Path, no_credentials: dict[Role, Principal]
+) -> None:
+    args = _holdout_run(root, tmp_path, {**_holdout_key(root), "answers": {}})
+    with pytest.raises(ConfigError, match="answers: the key has no answers"):
+        cli.cmd_run(args)
+
+
+def test_cmd_run_refuses_a_holdout_key_without_a_version(
+    root: Path, tmp_path: Path, no_credentials: dict[Role, Principal]
+) -> None:
+    key = _holdout_key(root)
+    del key["version"]
+    args = _holdout_run(root, tmp_path, key)
+    with pytest.raises(ConfigError, match="version: missing"):
+        cli.cmd_run(args)
+
+
+def test_cmd_run_refuses_a_stale_holdout_key(
+    root: Path, tmp_path: Path, no_credentials: dict[Role, Principal]
+) -> None:
+    """The holdout file was rewritten as version 2, but the key is still for 1."""
+    text = (root / "eval/questions/holdout.yaml").read_text(encoding="utf-8")
+    assert "\nversion: 1\n" in text
+    rewritten = tmp_path / "holdout_v2.yaml"
+    rewritten.write_text(text.replace("\nversion: 1\n", "\nversion: 2\n"))
+    args = _holdout_run(root, tmp_path, _holdout_key(root))
+    args.holdout_questions = [rewritten]
+    with pytest.raises(ConfigError) as exc:
+        cli.cmd_run(args)
+    message = str(exc.value)
+    assert "holdout version 1" in message
+    assert f"{rewritten} is version 2" in message
+
+
+def test_cmd_run_refuses_a_holdout_key_with_changed_check_text(
+    root: Path, tmp_path: Path, no_credentials: dict[Role, Principal]
+) -> None:
+    key = _holdout_key(root)
+    key["answers"]["H2"]["check"] = "an older rule"
+    key["answers"]["H5"]["check"] += " (edited)"
+    args = _holdout_run(root, tmp_path, key)
+    with pytest.raises(ConfigError, match=r"check text differs .* \['H2', 'H5'\]"):
+        cli.cmd_run(args)
+
+
+def test_cmd_run_without_holdout_questions_skips_the_holdout_key(
+    root: Path, tmp_path: Path, no_credentials: dict[Role, Principal]
+) -> None:
+    missing = tmp_path / "absent.json"
+    args = _run_args(root, tmp_path, "--arms", "W", "--holdout-golden", str(missing))
     with pytest.raises(ConfigError, match="DATABRICKS_CONFIG_PROFILE"):
         cli.cmd_run(args)
 
