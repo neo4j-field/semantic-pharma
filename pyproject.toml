@@ -244,7 +244,7 @@ max-complexity = 10
 "tests/pharma_infra/test_core.py" = ["ANN001", "ANN401"]
 "tests/pharma_infra/test_databricks.py" = ["ANN001", "ANN201", "ANN202"]
 "tests/pharma_infra/test_dbx_catalogs.py" = ["ANN001", "ANN401"]
-"tests/pharma_infra/test_dbx_federation.py" = ["ANN001", "ANN201", "ANN401"]
+"tests/pharma_infra/test_dbx_federation.py" = ["ANN401"]
 "tests/pharma_infra/test_dbx_grants.py" = ["ANN001", "ANN401", "PLR0913", "PLR0917"]
 "tests/pharma_infra/test_dbx_principal_secrets.py" = ["ANN001", "ANN401", "S105"]
 "tests/pharma_infra/test_dbx_principals.py" = ["ANN001", "S105"]
@@ -315,7 +315,6 @@ module = [
     # Files the Azure track owns.
     "tests.pharma_infra.conftest",
     "tests.pharma_infra.test_context",
-    "tests.pharma_infra.test_dbx_federation",
     "tests.pharma_infra.test_fabric_load",
     "tests.pharma_infra.test_fabric_smoke",
     "tests.pharma_infra.test_fabric_workspace",
