@@ -418,8 +418,8 @@ def test_q7_rule_gives_the_shipping_day_reading_of_both_packs(root: Path) -> Non
 
 
 def test_q12_stockout_rule_is_tied_to_the_key_date(root: Path) -> None:
-    """'About now' means within the 3 days the checker allows around the key's
-    one dc_east_stockout date. The days-of-supply clause stays, as in the check
+    """'About now' means on or within 3 days of the key's one dc_east_stockout
+    date. The days-of-supply clause stays, as in the check
     text: the key has no days-of-supply field."""
     stockouts = _golden_answer(root, "Q12")["dc_east_stockout"]
     assert len(set(stockouts.values())) == 1

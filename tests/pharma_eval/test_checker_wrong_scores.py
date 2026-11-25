@@ -228,6 +228,8 @@ CHANGED_TABLE = (
         (CHANGED_TABLE.format("No - moved to 10-21"), False),
         (CHANGED_TABLE.format("No/Yes"), False),
         (CHANGED_TABLE.format("No change"), False),
+        (CHANGED_TABLE.format("Nó"), False),
+        (CHANGED_TABLE.format("Nö"), False),
         ("The next ship date is 2026-10-07. It is unchanged.", False),
         ("The next ship date has not changed: 2026-10-07.", False),
     ],

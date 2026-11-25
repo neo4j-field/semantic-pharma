@@ -47,6 +47,24 @@ def test_a_blank_refusal_defers_the_policy_fact() -> None:
     assert result.facts[-1].owner is FactOwner.EITHER
 
 
+def test_yaml_either_facts_match_the_checkers_either_facts() -> None:
+    """On a blank answer, each question's either grader facts are exactly the facts
+    the checker defers as EITHER. Its other grader facts are never checker facts."""
+    for question in load_questions(QUESTIONS_PATH).questions:
+        qid = question.id
+        assert question.checker is not None, f"{qid} has no checker rule"
+        assert qid in KEY, f"{qid} has no golden answer"
+        facts = check(question.checker, CheckInput("", KEY[qid], ())).facts
+        emitted = {f.name for f in facts}
+        deferred = {f.name for f in facts if f.owner is FactOwner.EITHER}
+        either = {f.name for f in question.grader_facts if f.either}
+        grader_only = {f.name for f in question.grader_facts if not f.either}
+        assert either == deferred, f"{qid}: yaml {either} vs checker {deferred}"
+        assert not grader_only & emitted, f"{qid}: {grader_only & emitted}"
+        if not question.grader_facts:
+            assert not deferred, f"{qid} has no grader_facts but defers {deferred}"
+
+
 def test_share_by_channel_full_and_partial() -> None:
     full = (
         "Commercial holds 42% of TRx over 13 weeks and is trending up.\n"

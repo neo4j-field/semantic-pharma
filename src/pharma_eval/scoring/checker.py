@@ -1871,9 +1871,10 @@ def check_recovery_allocation(inp: CheckInput) -> list[Fact]:
 FRESH_PO_TABLES = ("SUPPLY_DEMO.dbo.PURCH_ORD",)
 # A word token, with a contraction such as "can't" kept whole.
 _TOKEN_RE = re.compile(r"[a-z]+(?:'[a-z]+)?")
-# A Changed cell's token: a word or a digit run, so a cell that starts with a
-# date or a number does not start with a later 'no'.
-_CELL_TOKEN_RE = re.compile(r"[a-z0-9]+(?:'[a-z]+)?")
+# A Changed cell's token: any run of letters or digits, so a cell that starts with
+# a date or a number does not start with a later 'no', and an accented letter
+# stays inside its word.
+_CELL_TOKEN_RE = re.compile(r"[^\W_]+(?:'[^\W_]+)?")
 
 
 def _table_says_unchanged(answer: str, po_id: str) -> bool:
