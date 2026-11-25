@@ -2,7 +2,6 @@
 
 pharma-score check --results-dir eval/results/B1 [--holdout-key holdout.json]
 pharma-score grade --results-dir eval/results/B1 --max-calls 74  # the gateway
-pharma-score grade-facts --results-dir eval/results/B1 --max-calls 74  # the gateway
 pharma-score audit --results-dir eval/results/B1 [--query-history-csv history.csv]
 pharma-score sample-human --results-dir eval/results/B1 --seed 7
 pharma-score scores --results-dir eval/results/B1 [--human human_review.csv]
@@ -18,12 +17,12 @@ import csv
 import json
 import sys
 from collections import Counter
-from collections.abc import Collection, Mapping, Sequence
-from dataclasses import asdict, dataclass, replace
+from collections.abc import Mapping, Sequence
+from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from pharma_eval.agent.config import ConfigError, HarnessConfig, load_harness_config
 from pharma_eval.agent.llm import (
@@ -31,9 +30,8 @@ from pharma_eval.agent.llm import (
     Gateway,
     LLMError,
     LLMRequestError,
-    LLMResponse,
 )
-from pharma_eval.questions import GraderFact, Question, load_questions
+from pharma_eval.questions import Question, load_questions
 from pharma_eval.records import RunRecord, read_runs
 from pharma_eval.scoring.auditor import (
     Auditor,
@@ -46,13 +44,11 @@ from pharma_eval.scoring.auditor import (
 from pharma_eval.scoring.checker import (
     CheckerError,
     CheckInput,
-    Fact,
     check,
 )
 from pharma_eval.scoring.grader import (
     DEFAULT_GRADER_DIR,
     Grader,
-    GraderError,
     GradeResult,
     Scrubber,
 )
@@ -64,27 +60,17 @@ from pharma_eval.scoring.human_review import HUMAN_SAMPLE_KEY as HUMAN_SAMPLE_KE
 from pharma_eval.scoring.human_review import SampledRun as SampledRun
 from pharma_eval.scoring.human_review import _human_scores, _write_csv
 from pharma_eval.scoring.human_review import sample_human as sample_human
-from pharma_eval.scoring.mixed import (
-    FactGradeRequest,
-    check_sha256,
-    deferred_facts,
-    key_subset,
-    render_check,
-)
-from pharma_eval.scoring.recording import CapturingTransport, write_recording
+from pharma_eval.scoring.mixed import deferred_facts  # step 3 deletes it with check
 from pharma_eval.scoring.replay import OriginalRun, replay_checker, replay_grader
 from pharma_eval.scoring.report import build_report
 from pharma_eval.scoring.scores import (
     CheckFact,
     CheckRow,
-    FactGradeRow,
     ScoreInputs,
     latest_runs,
     read_checks,
-    read_fact_grades,
     read_jsonl,
     read_scores,
-    require_one_response_model,
     write_jsonl,
     write_scores,
 )
@@ -107,7 +93,6 @@ from pharma_semantic.shared.cli_common import (
     DEFAULT_GOLDEN,
     DEFAULT_QUESTIONS,
     EXIT_CONFIG,
-    EXIT_FAILED,
     EXIT_INFRA,
     EXIT_OK,
     load_settings,
@@ -115,10 +100,6 @@ from pharma_semantic.shared.cli_common import (
 from pharma_settings import EnvFileError
 from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
-FACT_GRADES = "fact_grades.jsonl"
-# Fact-grader replies that did not parse. Nothing reads it as a grade, and no
-# command prints it, since a reply can quote the key.
-FACT_GRADE_FAILURES = "fact_grade_failures.jsonl"
 HUMAN_KEY_COLUMNS = ("review_id", "run_id", "arm", "forced")
 ORIGINAL_KEY = Path("inputs/golden_answers.json")
 DEV_PREFIX = "DEV"
@@ -223,36 +204,9 @@ def _check_input(record: RunRecord, entry: Any, resources: ResourceNames) -> Che
     )
 
 
-def _no_check_row_cause(
-    record: RunRecord,
-    question: Question,
-    key: dict[str, Any],
-    resources: ResourceNames,
-) -> str:
-    """Why check wrote no row for a completed run of a checked question, so the
-    error points at the fix instead of a rerun of check that changes nothing."""
-    entry = key.get(record.question_id)
-    if entry is None:
-        return (
-            f"question {record.question_id} has no key entry, so check skips it; add "
-            "it to the answer key"
-        )
-    if question.checker is None:
-        raise RuntimeError(f"question {question.id} has no checker")
-    try:
-        check(question.checker, _check_input(record, entry, resources))
-    except CheckerError:
-        return (
-            f"the {record.question_id} checker raises on it, and pharma-score check "
-            "prints why; fix the key entry or the checker rule"
-        )
-    return "checks.jsonl is older than the run; run pharma-score check again"
-
-
 def _messages_client(
     args: argparse.Namespace,
     harness: HarnessConfig,
-    transport: CapturingTransport | None = None,
 ) -> AnthropicMessagesClient:
     return AnthropicMessagesClient.for_gateway(
         Gateway.from_env(harness),
@@ -260,7 +214,6 @@ def _messages_client(
         max_tokens=harness.max_tokens,
         effort=harness.effort,
         thinking_display=harness.thinking_display,
-        transport=transport,
     )
 
 
@@ -283,8 +236,8 @@ def _grade_row(run_id: str, result: GradeResult) -> dict[str, Any]:
 
 def cmd_grade(args: argparse.Namespace) -> int:
     """One grader call for each completed run with no grades.jsonl row, or for
-    the --run-id runs. Like grade-facts, it stops before the first call when more
-    runs need a grade than --max-calls allows."""
+    the --run-id runs. It stops before the first call when more runs need a grade
+    than --max-calls allows."""
     max_calls: int | None = args.max_calls
     if max_calls is None:
         raise ConfigError(
@@ -348,373 +301,6 @@ def cmd_grade(args: argparse.Namespace) -> int:
         print(f"{record.run_id}: {result.verdict}", flush=True)
     print(f"{len(rows)} grades in {out_path}")
     return EXIT_OK
-
-
-class _NotSentError(Exception):
-    """A dry run's request, which it never sends."""
-
-    def __init__(self, request: FactGradeRequest) -> None:
-        super().__init__("dry run")
-        self.request = request
-
-
-@dataclass
-class _Recorder:
-    """An LLM client that keeps the full request each create builds, through the
-    client's own request_kwargs. With send False it raises _NotSentError instead of
-    sending, so a dry run spends nothing."""
-
-    client: AnthropicMessagesClient
-    send: bool
-    request: FactGradeRequest | None = None
-    response_model: str | None = None
-    reply: str | None = None
-
-    def create(
-        self,
-        *,
-        system: str,
-        messages: list[dict[str, Any]],
-        tools: list[dict[str, Any]] | None = None,
-        output_format: dict[str, Any] | None = None,
-        tags: Mapping[str, str] | None = None,
-    ) -> LLMResponse:
-        kwargs: dict[str, Any] = {
-            "system": system,
-            "messages": messages,
-            "tools": tools,
-            "output_format": output_format,
-            "tags": tags,
-        }
-        self.request = FactGradeRequest(self.client.request_kwargs(**kwargs))
-        if not self.send:
-            raise _NotSentError(self.request)
-        response = self.client.create(**kwargs)
-        # LLMResponse.model is the response's own Message.model field.
-        self.response_model = response.model
-        self.reply = "".join(
-            b.get("text", "") for b in response.content if b.get("type") == "text"
-        )
-        return response
-
-
-def fact_grade_request(
-    grader: Grader,
-    client: AnthropicMessagesClient,
-    question: str,
-    check: str,
-    key: Mapping[str, JsonValue],
-    answer: str,
-) -> FactGradeRequest:
-    """The full request a fact grade sends, built by Grader.grade itself over
-    client and never sent."""
-    try:
-        replace(grader, llm=_Recorder(client, send=False)).grade(
-            question, check, key, answer, run_facts=()
-        )
-    except _NotSentError as sent:
-        return sent.request
-    raise RuntimeError("Grader.grade returned without calling its client")
-
-
-@dataclass(frozen=True)
-class _FactGrader:
-    """The grader grade-facts calls, its client, and harness.yaml model, all from
-    one read of harness.yaml."""
-
-    grader: Grader
-    client: AnthropicMessagesClient
-    harness_model: str
-
-
-def _fact_grader(
-    args: argparse.Namespace, transport: CapturingTransport | None
-) -> _FactGrader:
-    harness = load_harness_config(args.config_dir / "harness.yaml")
-    client = _messages_client(args, harness, transport)
-    return _FactGrader(Grader.from_dir(client, args.grader_dir), client, harness.model)
-
-
-@dataclass(frozen=True)
-class _FactGradeInput:
-    """One run's fact-grader call: its deferred facts, check text and key subset."""
-
-    record: RunRecord
-    question: Question
-    facts: tuple[GraderFact, ...]
-    check_text: str
-    key: dict[str, JsonValue]
-
-
-def _fact_grade_inputs(args: argparse.Namespace) -> list[_FactGradeInput]:
-    """Every run whose check row defers facts, with its check text and key subset.
-
-    All of it is read before the first call, so a config error stops the batch
-    before it spends anything. A completed run of a checked question with no
-    check row raises, and so does a row whose deferred list differs from a fresh
-    one, since the question file changed after ``check``.
-    """
-    questions = _questions(args.questions)
-    runs = _runs(args.results_dir)
-    key = _keys(args, runs)
-    checks_path = args.results_dir / "checks.jsonl"
-    if not checks_path.exists():
-        raise ConfigError(f"{checks_path} does not exist; run pharma-score check")
-    checks = read_checks(checks_path)
-    records = [
-        r
-        for r in runs
-        if not (r.infra_error or r.context_too_long)
-        and _question(questions, r).checker is not None
-    ]
-    causes = {
-        r.run_id: _no_check_row_cause(
-            r,
-            _question(questions, r),
-            key,
-            _run_resources(args.results_dir, r),
-        )
-        for r in sorted(records, key=lambda r: r.run_id)
-        if r.run_id not in checks
-    }
-    if causes:
-        why = "; ".join(f"{run_id}: {cause}" for run_id, cause in causes.items())
-        raise ConfigError(f"runs {list(causes)} have no row in {checks_path}: {why}")
-    inputs = []
-    for record in records:
-        row = checks[record.run_id]
-        if not row.deferred:
-            continue
-        question = _question(questions, record)
-        facts = deferred_facts(
-            question,
-            [Fact(f.name, f.ok, f.main, f.detail, f.owner) for f in row.facts],
-        )
-        fresh = [f.name for f in facts]
-        if fresh != list(row.deferred):
-            raise ConfigError(
-                f"run {record.run_id}: checks.jsonl defers {list(row.deferred)}, "
-                f"but question {question.id} now defers {fresh}; run pharma-score "
-                "check again"
-            )
-        subset = key_subset(question.id, key.get(question.id), facts)
-        inputs.append(
-            _FactGradeInput(record, question, facts, render_check(facts), subset)
-        )
-    return inputs
-
-
-def _fact_grade_row(
-    item: _FactGradeInput, digest: str, response_model: str, result: GradeResult
-) -> FactGradeRow:
-    return FactGradeRow(
-        run_id=item.record.run_id,
-        facts=tuple(f.name for f in item.facts),
-        owns_main=any(f.main for f in item.facts),
-        check_sha256=digest,
-        response_model=response_model,
-        score=result.score,
-        verdict=result.verdict,
-        correct_facts=tuple(result.correct_facts),
-        missed_or_wrong=tuple(result.missed_or_wrong),
-        rationale=result.rationale,
-        usage=result.usage.as_dict(),
-    )
-
-
-def _fact_grade_lines(path: Path) -> dict[str, str]:
-    """Each run's last fact_grades.jsonl line as written, so a write keeps the
-    rows of runs it does not grade byte for byte."""
-    if not path.exists():
-        return {}
-    lines = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if line.strip():
-            lines[str(json.loads(line)["run_id"])] = line
-    return lines
-
-
-def _write_lines(path: Path, lines: Collection[str]) -> None:
-    """Writes a temp file and renames it over path, so a crash mid-write keeps
-    the old file whole."""
-    temp = path.with_name(path.name + ".tmp")
-    temp.write_text("".join(f"{line}\n" for line in lines), encoding="utf-8")
-    temp.replace(path)
-
-
-def cmd_grade_facts(args: argparse.Namespace) -> int:
-    """One fact-grader call for each run with deferred facts. A row whose hash
-    still matches is kept, and a stale one is graded again. Rows are paid
-    results, so every write starts from all existing rows and replaces only the
-    run just graded. The hash covers the full request the client sends."""
-    max_calls: int | None = args.max_calls
-    if max_calls is None:
-        raise ConfigError(
-            "grade-facts needs --max-calls N, the most fact-grader calls this run "
-            "may make"
-        )
-    if max_calls < 0:
-        raise ConfigError(f"--max-calls {max_calls} is below 0")
-    record_path: Path | None = args.record_response
-    if record_path is not None:
-        _check_record_path(record_path, args.run_id or [], max_calls)
-    inputs = _fact_grade_inputs(args)
-    if args.run_id:
-        known = {item.record.run_id for item in inputs}
-        unknown = sorted(set(args.run_id) - known)
-        if unknown:
-            raise ConfigError(
-                f"--run-id {unknown} are not runs with deferred facts in "
-                f"{args.results_dir}"
-            )
-        inputs = [item for item in inputs if item.record.run_id in args.run_id]
-    for item in inputs if record_path is not None else []:
-        if item.record.holdout or item.question.holdout:
-            raise ConfigError(
-                f"run {item.record.run_id} is a holdout run; --record-response "
-                "never records one, since the reply can quote its key and the file "
-                "is committed"
-            )
-    out_path = args.results_dir / FACT_GRADES
-    existing = read_fact_grades(out_path)
-    require_one_response_model(out_path, existing)
-    rows = dict(existing)
-    lines = _fact_grade_lines(out_path)
-    capture = CapturingTransport() if record_path is not None else None
-    fact_grader = _fact_grader(args, capture)
-    todo = []
-    for item in inputs:
-        record = item.record
-        request = fact_grade_request(
-            fact_grader.grader,
-            fact_grader.client,
-            item.question.question,
-            item.check_text,
-            item.key,
-            record.final_answer,
-        )
-        old = existing.get(record.run_id)
-        digest = check_sha256(request, fact_grader.harness_model)
-        if old is None or old.check_sha256 != digest:
-            todo.append(item)
-    print(
-        f"{len(inputs) - len(todo)} fact grades still match; grading {len(todo)} "
-        f"runs, --max-calls {max_calls}",
-        flush=True,
-    )
-    if record_path is not None and not todo:
-        raise ConfigError(
-            f"run {args.run_id[0]} has a fact grade that still matches, so "
-            "--record-response would record no call"
-        )
-    if len(todo) > max_calls:
-        raise ConfigError(
-            f"{len(todo)} runs to grade, more than --max-calls {max_calls}; raise "
-            "--max-calls or name runs with --run-id"
-        )
-    failures_path = args.results_dir / FACT_GRADE_FAILURES
-    failed = []
-    for item in todo:
-        recorder = _Recorder(fact_grader.client, send=True)
-        try:
-            result = replace(fact_grader.grader, llm=recorder).grade(
-                item.question.question,
-                item.check_text,
-                item.key,
-                item.record.final_answer,
-                run_facts=(),
-            )
-        except GraderError as exc:
-            _record_failure(
-                failures_path, item.record.run_id, recorder, fact_grader, str(exc)
-            )
-            failed.append(item.record.run_id)
-            # The run id only: the reply and the error can quote the key.
-            print(f"{item.record.run_id}: reply did not parse", flush=True)
-            continue
-        if recorder.request is None:
-            raise RuntimeError("Grader.grade returned without calling its client")
-        response_model = recorder.response_model or ""
-        if not response_model.strip():
-            # The paid reply is kept, as for a reply that did not parse.
-            _record_failure(
-                failures_path,
-                item.record.run_id,
-                recorder,
-                fact_grader,
-                "response has no model id",
-            )
-            raise ConfigError(
-                f"run {item.record.run_id}: the fact grader's response from "
-                f"{fact_grader.client.model} has no model id, so its row could not "
-                "say which model graded it"
-            )
-        digest = check_sha256(recorder.request, fact_grader.harness_model)
-        row = _fact_grade_row(item, digest, response_model, result)
-        lines[item.record.run_id] = json.dumps(
-            row.model_dump(mode="json"), sort_keys=True
-        )
-        _write_lines(out_path, lines.values())
-        if record_path is not None:
-            # Only a 200 whose row is written becomes the fixture.
-            last = None if capture is None else capture.last
-            write_recording(record_path, fact_grader.client.model, last)
-        print(f"{item.record.run_id}: {result.verdict}", flush=True)
-        # The paid row is written first, so a mismatch loses nothing.
-        rows[item.record.run_id] = row
-        require_one_response_model(out_path, rows)
-    print(f"{len(lines)} fact grades in {out_path}")
-    if failed:
-        print(
-            f"fact grader replies of runs {failed} did not parse; a rerun of "
-            "grade-facts retries them",
-            file=sys.stderr,
-        )
-        return EXIT_FAILED
-    return EXIT_OK
-
-
-def _record_failure(
-    path: Path,
-    run_id: str,
-    recorder: _Recorder,
-    fact_grader: _FactGrader,
-    error: str,
-) -> None:
-    """Adds one line for a paid reply that gives no row, keeping every earlier
-    line. The run gets no fact grade row, so scores still refuses it and a rerun
-    grades it again."""
-    if recorder.request is None or recorder.reply is None:
-        raise RuntimeError(f"no reply to keep for the failure {error!r}")
-    line = json.dumps(
-        {
-            "run_id": run_id,
-            "check_sha256": check_sha256(recorder.request, fact_grader.harness_model),
-            "reply": recorder.reply,
-            "error": error,
-        },
-        sort_keys=True,
-    )
-    old = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
-    _write_lines(path, [*old, line])
-
-
-def _check_record_path(path: Path, run_ids: Sequence[str], max_calls: int) -> None:
-    """--record-response records one paid response to a new file, so every
-    refusal comes before the first call."""
-    if len(run_ids) != 1 or max_calls != 1:
-        raise ConfigError(
-            "--record-response needs exactly one --run-id and --max-calls 1, so the "
-            "file holds one paid response"
-        )
-    if path.exists():
-        raise ConfigError(
-            f"--record-response {path} already exists; a recording is never overwritten"
-        )
-    if not path.parent.is_dir():
-        raise ConfigError(
-            f"--record-response {path}: folder {path.parent} does not exist"
-        )
 
 
 def _history_csv(path: Path) -> StaticQueryHistory:
@@ -863,7 +449,7 @@ def _require_grades(
 
 
 # Files the removed checker and fact grader wrote. scores no longer reads them.
-OLD_SCORE_FILES = ("checks.jsonl", FACT_GRADES)
+OLD_SCORE_FILES = ("checks.jsonl", "fact_grades.jsonl")
 
 
 def cmd_scores(args: argparse.Namespace) -> int:
@@ -999,38 +585,6 @@ def build_parser() -> argparse.ArgumentParser:
         "the run before any call",
     )
     p.set_defaults(func=cmd_grade)
-
-    p = sub.add_parser(
-        "grade-facts",
-        help="fact grader over the deferred facts in checks.jsonl; calls the AI "
-        "Gateway",
-    )
-    batch(p)
-    grading(p)
-    p.add_argument(
-        "--max-calls",
-        type=int,
-        help="required: the most fact-grader calls this run may make. When more "
-        "runs need a grade, it grades none and stops before the first call, so a "
-        "paid run never spends more than the operator chose",
-    )
-    p.add_argument(
-        "--run-id",
-        action="append",
-        help="grade only this run, repeatable. A run id with no deferred facts in "
-        "the batch stops the run before any call. The first paid batch runs "
-        "--run-id <first run> --max-calls 1 to check one recorded call, then "
-        "--max-calls 73 for the rest",
-    )
-    p.add_argument(
-        "--record-response",
-        type=Path,
-        help="write the one gateway response as the replay fixture, for example "
-        "tests/fixtures/fact_grade_response.json. Needs one --run-id and "
-        "--max-calls 1, refuses a holdout run and an existing file, and writes "
-        "only a 200 whose row was written",
-    )
-    p.set_defaults(func=cmd_grade_facts)
 
     p = sub.add_parser("audit", help="governance audit over the run transcripts")
     batch(p, key=False)

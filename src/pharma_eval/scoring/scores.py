@@ -2,7 +2,9 @@
 
 The final score of a run is the human score when a reviewer gave one, else the
 grader score lowered to the run's SQL cap. grader_score keeps the grader's own
-score, and sql_cap and sql_cap_reason say which SQL rule lowered it.
+score. sql_cap and sql_cap_reason give the cap and the SQL rules the run broke.
+They are filled whenever a rule fires, even when the cap does not lower the score,
+and on infra_error and context_too_long rows too.
 A run whose last attempt failed for an infra reason gets the verdict ``infra_error``
 and no score. A run whose conversation outgrew the context window gets the verdict
 ``context_too_long`` and score 0, whatever the grader said. A human score replaces
@@ -13,7 +15,6 @@ from __future__ import annotations
 
 import csv
 import json
-from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -148,91 +149,6 @@ def _validate_rows[RowT: BaseModel](
         details = " | ".join(f"{run_id}: {why}" for run_id, why in sorted(bad.items()))
         raise ConfigError(f"{path} rows of runs {sorted(bad)} are not valid: {details}")
     return out
-
-
-class FactGradeRow(BaseModel):
-    """One fact_grades.jsonl row: the fact grader's reply for one run.
-
-    facts names the deferred facts it judged. score is the grader's own ``s``.
-    owns_main says whether a judged fact is main, which ``grader_part`` needs.
-    check_sha256 hashes the full request the client sent and harness.yaml model,
-    so a changed answer, key, model or request setting makes the row stale.
-    response_model is the model id the response itself reports, and one file
-    holds rows of one id. A model swap behind the same endpoint is caught only
-    once a new row records the new id.
-    """
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    run_id: str
-    facts: tuple[str, ...]
-    owns_main: bool
-    check_sha256: str
-    # The Messages API response's own `model` field (Message.model, carried as
-    # LLMResponse.model), not the endpoint name the request sent.
-    response_model: str
-    score: float
-    verdict: str
-    correct_facts: tuple[str, ...]
-    missed_or_wrong: tuple[str, ...]
-    rationale: str
-    usage: dict[str, int]
-
-    @model_validator(mode="after")
-    def _consistent(self) -> Self:
-        if not self.facts:
-            raise ValueError("a fact grade needs the deferred facts it judged")
-        if len(self.check_sha256) != 64 or not all(
-            c in "0123456789abcdef" for c in self.check_sha256
-        ):
-            raise ValueError("check_sha256 must be 64 lowercase hex digits")
-        if not self.response_model.strip():
-            raise ValueError("response_model must name the model that graded")
-        if self.score not in VALID_SCORES or VERDICTS[self.score] != self.verdict:
-            raise ValueError(f"score {self.score} and verdict {self.verdict} differ")
-        return self
-
-
-def read_fact_grades(path: Path) -> dict[str, FactGradeRow]:
-    """fact_grades.jsonl rows by run id, or none when the file does not exist. A
-    row the model refuses raises ConfigError with its run id, and so does a run
-    with more than one line, since either line could be the paid one."""
-    if not path.exists():
-        return {}
-    rows = []
-    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-        if not line.strip():
-            continue
-        try:
-            row = json.loads(line)
-        except json.JSONDecodeError as exc:
-            # exc.msg names the fault and quotes none of the line.
-            raise ConfigError(f"{path} line {number} is not JSON: {exc.msg}") from exc
-        if not isinstance(row, dict) or "run_id" not in row:
-            raise ConfigError(f"{path} line {number} is not a row with a run_id")
-        rows.append(row)
-    counts = Counter(str(row["run_id"]) for row in rows)
-    repeated = sorted(run_id for run_id, n in counts.items() if n > 1)
-    if repeated:
-        raise ConfigError(
-            f"{path} has more than one line for runs {repeated}; one run has one "
-            "fact grade"
-        )
-    return _validate_rows(path, {str(row["run_id"]): row for row in rows}, FactGradeRow)
-
-
-def require_one_response_model(path: Path, rows: Mapping[str, FactGradeRow]) -> None:
-    """Raises ConfigError naming the runs on each id when rows record more than
-    one response model."""
-    ids: dict[str, list[str]] = {}
-    for run_id, row in rows.items():
-        ids.setdefault(row.response_model, []).append(run_id)
-    if len(ids) > 1:
-        named = {model: sorted(runs) for model, runs in sorted(ids.items())}
-        raise ConfigError(
-            f"{path} rows record more than one response model, {named}; one file "
-            "holds one grader model, so move it aside to grade under another"
-        )
 
 
 def _human_score(raw: str, path: Path, identifier: str) -> float:

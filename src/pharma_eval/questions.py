@@ -30,6 +30,7 @@ class QuestionSetError(ValueError):
     """Raised when a question file breaks the C2 contract."""
 
 
+# Step 3 of Stage 2 deletes GraderFact and grader_facts with the checker.
 @dataclass(frozen=True)
 class GraderFact:
     """One fact the fact grader judges for a question.
