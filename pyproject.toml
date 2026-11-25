@@ -40,6 +40,7 @@ pharma-infra = "pharma_infra.cli:main"
 dev = [
     "deptry>=0.25.1",
     "httpx>=0.28.1",
+    "import-linter>=2.17",
     "mypy",
     "pre-commit>=4.7",
     "pyarrow-stubs>=20.0.0.20260819",
@@ -347,4 +348,137 @@ DEP002 = [
 DEP003 = [
     # pydantic defines ErrorDetails only in pydantic_core and pins its version.
     "pydantic_core",
+]
+
+# Import rules between the packages. lint-imports fails when a new import breaks one.
+[tool.importlinter]
+root_packages = [
+    "pharma_data",
+    "pharma_eval",
+    "pharma_infra",
+    "pharma_load",
+    "pharma_semantic",
+    "pharma_settings",
+]
+# Lets the forbidden contracts name the platform SDKs.
+include_external_packages = true
+
+# A higher package may import a lower one, never the reverse.
+[[tool.importlinter.contracts]]
+id = "top-layers"
+name = "Top-level packages are layered"
+type = "layers"
+layers = [
+    "pharma_infra",
+    "pharma_eval",
+    "pharma_data",
+    "pharma_load",
+    "pharma_semantic",
+    "pharma_settings",
+]
+
+[[tool.importlinter.contracts]]
+id = "settings-leaf"
+name = "pharma_settings imports no other pharma package"
+type = "forbidden"
+source_modules = ["pharma_settings"]
+forbidden_modules = [
+    "pharma_data",
+    "pharma_eval",
+    "pharma_infra",
+    "pharma_load",
+    "pharma_semantic",
+]
+
+[[tool.importlinter.contracts]]
+id = "arms-independent"
+name = "The Databricks and Neo4j arms do not import each other"
+type = "independence"
+modules = ["pharma_semantic.databricks", "pharma_semantic.neo4j"]
+
+[[tool.importlinter.contracts]]
+id = "semantic-layers"
+name = "Both arms sit above pharma_semantic.shared"
+type = "layers"
+layers = [
+    "pharma_semantic.databricks | pharma_semantic.neo4j",
+    "pharma_semantic.shared",
+]
+
+[[tool.importlinter.contracts]]
+id = "eval-layers"
+name = "pharma_eval is layered"
+type = "layers"
+layers = [
+    "pharma_eval.scoring",
+    "pharma_eval.agent",
+    "pharma_eval.questions",
+    "pharma_eval.records",
+]
+
+[[tool.importlinter.contracts]]
+id = "scoring-arm-neutral"
+name = "pharma_eval.scoring imports no arm"
+type = "forbidden"
+source_modules = ["pharma_eval.scoring"]
+forbidden_modules = ["pharma_semantic.databricks", "pharma_semantic.neo4j"]
+ignore_imports = [
+    # An existing import. A new one fails.
+    "pharma_eval.scoring.audit_history -> pharma_semantic.databricks.common",
+    # An existing import, which scoring.auditor reaches through
+    # agent.governance_check. A new one fails.
+    "pharma_eval.agent.governance_check -> pharma_semantic.databricks.common",
+]
+
+# The Databricks code may import the Fabric code, for federation and the smoke
+# test, but Fabric and Neo4j do not import each other or Databricks.
+[[tool.importlinter.contracts]]
+id = "infra-layers"
+name = "pharma_infra is layered"
+type = "layers"
+layers = [
+    "pharma_infra.cli",
+    "pharma_infra.teardown",
+    "pharma_infra.databricks",
+    "pharma_infra.fabric | pharma_infra.neo4j",
+    "pharma_infra.env",
+    "pharma_infra.core",
+]
+
+[[tool.importlinter.contracts]]
+id = "settings-no-sdks"
+name = "pharma_settings imports no platform SDK"
+type = "forbidden"
+source_modules = ["pharma_settings"]
+forbidden_modules = [
+    "anthropic",
+    "azure",
+    "databricks",
+    "duckdb",
+    "httpx",
+    "httpx2",
+    "msgraph",
+    "mssql_python",
+    "neo4j",
+    "pyarrow",
+    "requests",
+]
+
+[[tool.importlinter.contracts]]
+id = "shared-no-sdks"
+name = "pharma_semantic.shared imports no platform SDK"
+type = "forbidden"
+source_modules = ["pharma_semantic.shared"]
+forbidden_modules = [
+    "anthropic",
+    "azure",
+    "databricks",
+    "duckdb",
+    "httpx",
+    "httpx2",
+    "msgraph",
+    "mssql_python",
+    "neo4j",
+    "pyarrow",
+    "requests",
 ]

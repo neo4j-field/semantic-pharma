@@ -43,6 +43,9 @@ jobs:
       - name: Dependencies
         run: uv run --no-sync deptry .
 
+      - name: Import contracts
+        run: uv run --no-sync lint-imports
+
       - name: Ruff lint
         run: uv run --no-sync ruff check
 
