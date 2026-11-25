@@ -174,7 +174,7 @@ max-complexity = 10
 "src/pharma_infra/databricks/smoke.py" = ["ANN401", "PLR0915", "S608", "T201"]
 "src/pharma_infra/databricks/smoke_genie.py" = ["ANN401", "T201"]
 "src/pharma_infra/databricks/warehouse.py" = ["PLC0415", "T201"]
-"src/pharma_infra/fabric/principals.py" = ["C901", "PLR0912", "S105", "T201"]
+"src/pharma_infra/fabric/principals.py" = ["C901", "S105", "T201"]
 "src/pharma_infra/fabric/smoke.py" = ["T201"]
 "src/pharma_infra/fabric/workspace.py" = ["T201"]
 "src/pharma_infra/neo4j/aura.py" = ["ANN401", "C901", "T201"]
@@ -259,7 +259,6 @@ max-complexity = 10
 "tests/pharma_infra/test_neo4j_aura.py" = ["ANN001", "ANN206", "PLR0913", "PLR0917", "S105"]
 "tests/pharma_infra/test_neo4j_aura_lifecycle.py" = ["ANN001"]
 "tests/pharma_infra/test_neo4j_local.py" = ["ANN001", "PLR0913", "PLR0917", "S105"]
-"tests/pharma_infra/test_principals.py" = ["ANN001", "ANN201", "PLR0913", "PLR0917", "S105"]
 "tests/pharma_infra/test_teardown.py" = ["ANN001", "ANN202", "ANN401"]
 "tests/pharma_load/_fabric_fakes.py" = ["PLR0911", "S608"]
 "tests/pharma_load/conftest.py" = ["S608"]
@@ -321,7 +320,6 @@ module = [
     "tests.pharma_infra.test_fabric_load",
     "tests.pharma_infra.test_fabric_smoke",
     "tests.pharma_infra.test_fabric_workspace",
-    "tests.pharma_infra.test_principals",
     "tests.pharma_infra.test_teardown",
     # Files that fab2's open branches change.
     "tests.pharma_data.test_golden",

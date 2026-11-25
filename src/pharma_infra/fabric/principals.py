@@ -19,12 +19,13 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 
 from pharma_eval.records import Role
 from pharma_infra.core.cli import CommandGroup
 from pharma_infra.core.context import Context, InfraConfigError, InfraError
 from pharma_infra.core.roles import PRINCIPALS_YAML, FabricKeys, role_names
+from pharma_infra.fabric.entra import Entra
 from pharma_infra.fabric.workspace import workspace_path
 from pharma_settings.resources import DEFAULT_FABRIC_ROLE_GROUP
 
@@ -62,6 +63,11 @@ class RolePrincipal:
     name: str
     keys: FabricKeys
 
+    @property
+    def slot(self) -> str:
+        """The role in a dry-run placeholder: FIELD_SALES becomes field-sales."""
+        return self.role.value.lower().replace("_", "-")
+
 
 def role_principals(env: Mapping[str, str] = os.environ) -> list[RolePrincipal]:
     """Every role with a ``fabric`` block in principals.yaml."""
@@ -73,52 +79,22 @@ def role_principals(env: Mapping[str, str] = os.environ) -> list[RolePrincipal]:
     return found
 
 
-def _tsv(ctx: Context, args: list[str]) -> str:
-    """A read that may fail. Empty when it fails or in a dry run."""
-    done = ctx.execute([*args, "-o", "tsv"])
-    return done.stdout.strip() if done.returncode == 0 else ""
-
-
-def _create(ctx: Context, placeholder: str, args: list[str]) -> str:
-    return ctx.capture(placeholder, [*args, "-o", "tsv"]).strip()
-
-
-def _signed_in_user(ctx: Context) -> str:
-    return _create(
-        ctx, "<my-object-id>", ["az", "ad", "signed-in-user", "show", "--query", "id"]
-    )
-
-
-def _owned(ctx: Context, kind: str, object_id: str, me: str) -> bool:
-    owners = _tsv(ctx, ["az", "ad", kind, "owner", "list", "--id", object_id,
-                        "--query", "[].id"])  # fmt: skip
-    return me in owners.split()
-
-
-def _find_app(ctx: Context, name: str, me: str) -> str:
+def _find_app(entra: Entra, name: str, me: str) -> str | None:
     """The app id of the app called ``name`` that the signed-in user owns."""
-    rows = _tsv(
-        ctx,
-        ["az", "ad", "app", "list", "--display-name", name,
-         "--query", "[?displayName=='" + name + "'].[appId,id]"],
-    )  # fmt: skip
-    apps = [line.split("\t") for line in rows.splitlines() if line.strip()]
-    if not apps:
-        return ""
-    if len(apps) > 1:
-        raise InfraError(f"{len(apps)} Entra apps are named {name}. Remove the extras.")
-    app_id, object_id = apps[0]
-    if not _owned(ctx, "app", object_id, me):
+    app = entra.find_app(name)
+    if app is None:
+        return None
+    if me not in entra.app_owners(app.object_id):
         raise InfraError(
-            f"Entra app {name} ({app_id}) exists but you do not own it. "
+            f"Entra app {name} ({app.app_id}) exists but you do not own it. "
             "Pick another name in eval/config/principals.yaml or ask its owner."
         )
-    return app_id
+    return app.app_id
 
 
-def _find_group(ctx: Context) -> str:
-    group = ctx.resources.fabric_role_group
-    return _tsv(ctx, ["az", "ad", "group", "show", "--group", group, "--query", "id"])
+def _find_group(ctx: Context, entra: Entra) -> str | None:
+    group = entra.find_group(ctx.resources.fabric_role_group)
+    return group.id if group else None
 
 
 def _secret_days(ctx: Context) -> int:
@@ -134,86 +110,53 @@ def _create_all(ctx: Context, principals: list[RolePrincipal]) -> None:
     ws = workspace_path(ctx)
     days = _secret_days(ctx)
     names = ", ".join(p.name for p in principals)
+    group_name = ctx.resources.fabric_role_group
     ctx.confirm(
         f"Create or reuse the Entra apps {names}, their service principals, "
-        f"client secrets valid {days} days, and the group "
-        f"{ctx.resources.fabric_role_group}, then give "
+        f"client secrets valid {days} days, and the group {group_name}, then give "
         f"each principal {WORKSPACE_ROLE} on {ws}? Entra objects cost nothing."
     )
-    me = _signed_in_user(ctx)
-    tenant = _create(
-        ctx, "<tenant-id>", ["az", "account", "show", "--query", "tenantId"]
-    )
-    group = _find_group(ctx)
+    entra = Entra(ctx)
+    me = entra.me()
+    tenant = entra.tenant_id()
+    group = _find_group(ctx, entra)
     if group:
-        ctx.log(f"Group {ctx.resources.fabric_role_group} exists: {group}")
+        ctx.log(f"Group {group_name} exists: {group}")
     else:
-        group = _create(
-            ctx,
-            "<group-id>",
-            [
-                "az",
-                "ad",
-                "group",
-                "create",
-                "--display-name",
-                ctx.resources.fabric_role_group,
-                "--mail-nickname",
-                ctx.resources.fabric_role_group,
-                "--description",
-                GROUP_DESCRIPTION,
-                "--query",
-                "id",
-            ],
-        )
-    if not _owned(ctx, "group", group, me) and not ctx.dry_run:
-        ctx.run(["az", "ad", "group", "owner", "add", "--group", group,
-                 "--owner-object-id", me])  # fmt: skip
+        made = entra.create_group(group_name, GROUP_DESCRIPTION)
+        group = made.id if made else "<group-id>"
+    if me not in entra.group_owners(group) and not ctx.dry_run:
+        entra.add_group_owner(group, me)
 
     stored = ctx.env
     values: dict[str, str] = {}
-    end_date = (datetime.now(UTC) + timedelta(days=days)).strftime("%Y-%m-%d")
+    # Midnight UTC on the end day, as the YYYY-MM-DD date az was given before.
+    end = datetime.combine(datetime.now(UTC).date() + timedelta(days=days), time(), UTC)
     sp_ids: dict[str, str] = {}
     for p in principals:
-        app_id = _find_app(ctx, p.name, me)
+        app_id = _find_app(entra, p.name, me)
         if app_id:
             ctx.log(f"App {p.name} exists: {app_id}")
         else:
-            app_id = _create(
-                ctx,
-                f"<app-id-{p.role.value}>",
-                ["az", "ad", "app", "create", "--display-name", p.name,
-                 "--sign-in-audience", "AzureADMyOrg", "--query", "appId"],
-            )  # fmt: skip
-        sp_id = _tsv(ctx, ["az", "ad", "sp", "show", "--id", app_id, "--query", "id"])
-        if not sp_id:
-            sp_id = _create(
-                ctx,
-                f"<sp-object-id-{p.role.value}>",
-                ["az", "ad", "sp", "create", "--id", app_id, "--query", "id"],
-            )
+            app = entra.create_app(p.name)
+            app_id = app.app_id if app else f"<app-id-{p.slot}>"
+        sp = entra.find_service_principal(app_id) or entra.create_service_principal(
+            app_id
+        )
+        sp_id = sp.id if sp else f"<sp-object-id-{p.slot}>"
         sp_ids[p.name] = sp_id
-        member = _tsv(ctx, ["az", "ad", "group", "member", "check", "--group", group,
-                            "--member-id", sp_id, "--query", "value"])  # fmt: skip
-        if member.lower() != "true":
-            ctx.run(["az", "ad", "group", "member", "add", "--group", group,
-                     "--member-id", sp_id])  # fmt: skip
+        if not entra.is_member(sp_id, group):
+            entra.add_group_member(group, sp_id)
         has_secret = stored.get(p.keys.client_id) == app_id and stored.get(
             p.keys.client_secret
         )
         if has_secret:
             ctx.log(f"{ctx.env_file} already holds a secret for {p.name}. Keeping it.")
             continue
-        # The output is the secret. capture() logs the command, never the output.
-        secret = _create(
-            ctx,
-            "<secret>",
-            ["az", "ad", "app", "credential", "reset", "--id", app_id, "--append",
-             "--display-name", SECRET_NAME, "--end-date", end_date,
-             "--query", "password", "--only-show-errors"],
-        )  # fmt: skip
+        # The secret goes to .env only. Entra never logs it.
+        added = entra.add_password(app_id, SECRET_NAME, end)
         values[p.keys.client_id] = app_id
-        values[p.keys.client_secret] = secret
+        values[p.keys.client_secret] = added.text if added else "<secret>"
     for key in {p.keys.tenant_id for p in principals}:
         if stored.get(key) != tenant:
             values[key] = tenant
@@ -224,8 +167,7 @@ def _create_all(ctx: Context, principals: list[RolePrincipal]) -> None:
         ctx.log(f"Workspace role {WORKSPACE_ROLE} for {name}")
         ctx.run(["fab", "acl", "set", ws, "-I", sp_id, "-R", WORKSPACE_ROLE, "-f"])
     ctx.log(
-        f"Next: a Fabric admin allows the group {ctx.resources.fabric_role_group} "
-        "under the tenant "
+        f"Next: a Fabric admin allows the group {group_name} under the tenant "
         "setting 'Service principals can call Fabric public APIs'. "
         "See infra/README.md, Fabric settings."
     )
@@ -233,23 +175,23 @@ def _create_all(ctx: Context, principals: list[RolePrincipal]) -> None:
 
 def _show(ctx: Context, principals: list[RolePrincipal]) -> None:
     stored = ctx.env
-    me = _signed_in_user(ctx)
-    group = _find_group(ctx)
+    entra = Entra(ctx)
+    me = entra.me()
+    group = _find_group(ctx, entra)
     ctx.log(f"Group {ctx.resources.fabric_role_group}: {group or 'missing'}")
     for p in principals:
-        app_id = _find_app(ctx, p.name, me)
+        app_id = _find_app(entra, p.name, me)
         if not app_id:
             print(f"{p.role.value}: {p.name} missing")
             continue
-        sp_id = _tsv(ctx, ["az", "ad", "sp", "show", "--id", app_id, "--query", "id"])
-        expiry = _tsv(ctx, ["az", "ad", "app", "credential", "list", "--id", app_id,
-                            "--query", "[].endDateTime"])  # fmt: skip
+        sp = entra.find_service_principal(app_id)
+        expiries = entra.password_expiries(app_id) or ()
         in_env = stored.get(p.keys.client_id) == app_id and bool(
             stored.get(p.keys.client_secret)
         )
         print(
-            f"{p.role.value}: {p.name} app {app_id} sp {sp_id or 'missing'} "
-            f"secrets expire {expiry.split() or 'none'} "
+            f"{p.role.value}: {p.name} app {app_id} sp {sp.id if sp else 'missing'} "
+            f"secrets expire {', '.join(e.isoformat() for e in expiries) or 'none'} "
             f"in .env: {'yes' if in_env else 'no'}"
         )
     ctx.run(["fab", "acl", "ls", workspace_path(ctx)], check=False)
@@ -263,23 +205,24 @@ def _delete(ctx: Context, principals: list[RolePrincipal]) -> None:
         "and empty their "
         f"keys in {ctx.env_file}?"
     )
-    me = _signed_in_user(ctx)
+    entra = Entra(ctx)
+    me = entra.me()
     for p in principals:
-        app_id = _find_app(ctx, p.name, me) or (
-            f"<app-id-{p.role.value}>" if ctx.dry_run else ""
+        app_id = _find_app(entra, p.name, me) or (
+            f"<app-id-{p.slot}>" if ctx.dry_run else None
         )
         if not app_id:
             ctx.log(f"App {p.name} does not exist.")
             continue
         # create assigned the role to the service principal's object id.
-        sp_id = _tsv(ctx, ["az", "ad", "sp", "show", "--id", app_id, "--query", "id"])
-        sp_id = sp_id or (f"<sp-object-id-{p.role.value}>" if ctx.dry_run else "")
+        sp = entra.find_service_principal(app_id)
+        sp_id = sp.id if sp else (f"<sp-object-id-{p.slot}>" if ctx.dry_run else None)
         if sp_id:
             ctx.run(["fab", "acl", "rm", ws, "-I", sp_id, "-f"], check=False)
-        ctx.run(["az", "ad", "app", "delete", "--id", app_id])
-    group = _find_group(ctx) or ("<group-id>" if ctx.dry_run else "")
-    if group and (ctx.dry_run or _owned(ctx, "group", group, me)):
-        ctx.run(["az", "ad", "group", "delete", "--group", group])
+        entra.delete_app(app_id)
+    group = _find_group(ctx, entra) or ("<group-id>" if ctx.dry_run else None)
+    if group and (ctx.dry_run or me in entra.group_owners(group)):
+        entra.delete_group(group)
     elif group:
         ctx.warn(
             f"Group {ctx.resources.fabric_role_group} ({group}) is not yours. "
@@ -295,7 +238,7 @@ def _delete(ctx: Context, principals: list[RolePrincipal]) -> None:
 
 def run(ctx: Context, action: str) -> int:
     """Create, show or delete the role principals for Fabric."""
-    ctx.require_cmd("az", "fab")
+    ctx.require_cmd("fab")
     ctx.require_env("FABRIC_WORKSPACE_NAME")
     found = role_principals(ctx.env)
     match action:
