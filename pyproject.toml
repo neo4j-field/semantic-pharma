@@ -111,7 +111,7 @@ max-complexity = 10
 "src/pharma_eval/agent/base_tools.py" = ["ANN401", "S608"]
 "src/pharma_eval/agent/cli.py" = ["PLR0913", "PLR0915", "PLR0917"]
 "src/pharma_eval/agent/config.py" = ["ANN401"]
-"src/pharma_eval/agent/gateway.py" = ["ANN401", "PLC0415", "TID251"]
+"src/pharma_eval/agent/gateway.py" = ["ANN401", "PLC0415"]
 "src/pharma_eval/agent/genie.py" = ["ANN401", "PLC0415"]
 "src/pharma_eval/agent/governance_check.py" = ["S608"]
 "src/pharma_eval/agent/infra.py" = ["PLC0415", "S105"]
@@ -131,7 +131,7 @@ max-complexity = 10
 "src/pharma_eval/scoring/report.py" = ["ANN401", "C901", "PLR0913", "PLR0915"]
 "src/pharma_eval/scoring/scores.py" = ["ANN401"]
 "src/pharma_eval/scoring/scoring_files.py" = ["ANN401", "T201"]
-"src/pharma_infra/core/databricks.py" = ["PLC0415", "TID251"]
+"src/pharma_infra/core/databricks.py" = ["PLC0415"]
 "src/pharma_infra/core/roles.py" = ["ANN401"]
 "src/pharma_infra/core/sql.py" = ["PLC0415"]
 "src/pharma_infra/databricks/catalogs.py" = ["PERF401", "PLC0415", "T201"]
@@ -141,7 +141,6 @@ max-complexity = 10
 "src/pharma_infra/databricks/smoke.py" = ["ANN401", "PLR0915", "S608", "T201"]
 "src/pharma_infra/databricks/smoke_genie.py" = ["ANN401", "T201"]
 "src/pharma_infra/databricks/warehouse.py" = ["PLC0415", "T201"]
-"src/pharma_infra/env.py" = ["TID251"]
 "src/pharma_infra/fabric/principals.py" = ["C901", "PLR0912", "S105", "T201"]
 "src/pharma_infra/fabric/smoke.py" = ["T201"]
 "src/pharma_infra/fabric/workspace.py" = ["T201"]
@@ -268,10 +267,11 @@ mypy_path = "src"
 packages = ["pharma_data", "pharma_load", "pharma_semantic", "pharma_eval", "pharma_infra", "pharma_settings"]
 ignore_missing_imports = true
 check_untyped_defs = true
+warn_redundant_casts = true
 
 # Strict mode, one package at a time. `strict = true` is global-only, so each
 # block lists the per-module flags that --strict turns on. warn_redundant_casts
-# is global-only and is left out.
+# is global-only and is set above for every package.
 [[tool.mypy.overrides]]
 module = ["pharma_settings", "pharma_settings.*"]
 disallow_any_generics = true
