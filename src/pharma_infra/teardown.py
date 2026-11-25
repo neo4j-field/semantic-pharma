@@ -18,7 +18,9 @@ runs RETURN 1 only, so it leaves nothing behind.
 
 ``all`` deletes every resource the infra commands create, in reverse dependency
 order. Each step runs the owning command's ``delete``. A failed step is reported
-and the rest still run.
+and the rest still run. After any capacity resume and before the first delete,
+it checks the Fabric target the same way. A mismatch stops the whole teardown
+and deletes nothing. A failed read is a failed step.
 """
 
 from __future__ import annotations
@@ -33,7 +35,12 @@ from databricks.sdk.errors import DatabricksError
 from databricks.sdk.service.dashboards import GenieSpace
 
 from pharma_infra.core.cli import CommandGroup, add_group
-from pharma_infra.core.context import REPO_DIR, Context, InfraError
+from pharma_infra.core.context import (
+    REPO_DIR,
+    Context,
+    InfraConfigError,
+    InfraError,
+)
 from pharma_infra.core.names import (
     SMOKE_SCHEMA,
 )
@@ -51,7 +58,7 @@ from pharma_infra.fabric.smoke import (
 from pharma_infra.fabric.workspace import DEFAULT_LAKEHOUSE
 from pharma_infra.neo4j import aura
 from pharma_load.engines import EngineError
-from pharma_load.fabric_api import FABRIC_API, Pacing
+from pharma_load.fabric_api import FABRIC_API, FabricApiError, Pacing
 from pharma_load.fabric_loader import OneLakeApiLoader
 from pharma_load.report import LoadError
 from pharma_semantic.shared.errors import ConfigError
@@ -88,6 +95,10 @@ Deletes every resource the infra commands create, in reverse dependency order:
   the Fabric workspace and the Fabric capacity.
 Each step runs the owning command's delete. A failed step is reported and the
 rest still run. Data in the catalogs, the Lakehouse and Aura is lost.
+Before the first delete, a set FABRIC_WORKSPACE_ID is checked against
+FABRIC_WORKSPACE_NAME and FABRIC_LAKEHOUSE_NAME. A mismatch, or a missing
+FABRIC_WORKSPACE_NAME or FABRIC_LAKEHOUSE_ID, stops the teardown, suspends a
+capacity it resumed, and deletes nothing.
 Without --yes it asks you to type 'delete everything'. The steps then do not
 ask again.
 
@@ -106,6 +117,26 @@ STEP_ERRORS = (
     EngineError,
     LoadError,
 )
+RESUME_STEP = "Resume Fabric capacity for teardown"
+TARGET_STEP = "Verify Fabric target"
+
+
+class TargetMismatchError(Exception):
+    """The Fabric target exists but its id or name differs from the settings.
+
+    It derives from ``Exception`` only, so the ``STEP_ERRORS`` handler cannot
+    catch it and ``teardown all`` stops.
+    """
+
+
+@dataclasses.dataclass(frozen=True)
+class FabricTarget:
+    """The Fabric ids and the names they must have."""
+
+    workspace_id: str
+    lakehouse_id: str
+    workspace_name: str
+    lakehouse_name: str
 
 
 def _schema_exists(ctx: Context, full_name: str) -> bool:
@@ -260,13 +291,84 @@ def _capacity_paused(ctx: Context) -> bool:
     return capacity.state(ctx) == "Paused"
 
 
+def _fabric_target(ctx: Context) -> FabricTarget | None:
+    """The Fabric target to check, or None when FABRIC_WORKSPACE_ID is unset.
+
+    Raises ``InfraConfigError`` when the id is set but FABRIC_WORKSPACE_NAME or
+    FABRIC_LAKEHOUSE_ID is not: without the name ``verify_target`` checks nothing.
+    """
+    if not ctx.get("FABRIC_WORKSPACE_ID"):
+        ctx.log("FABRIC_WORKSPACE_ID is not set. Skipping the Fabric target check.")
+        return None
+    ctx.require_env("FABRIC_WORKSPACE_NAME", "FABRIC_LAKEHOUSE_ID")
+    return FabricTarget(
+        workspace_id=ctx.get("FABRIC_WORKSPACE_ID"),
+        lakehouse_id=ctx.get("FABRIC_LAKEHOUSE_ID"),
+        workspace_name=ctx.get("FABRIC_WORKSPACE_NAME"),
+        lakehouse_name=ctx.default_env("FABRIC_LAKEHOUSE_NAME", DEFAULT_LAKEHOUSE),
+    )
+
+
+def _verify_target(ctx: Context, target: FabricTarget) -> None:
+    """Check the target with ``verify_target``, as ``smoke`` does.
+
+    A mismatch raises ``TargetMismatchError``. A failed read raises the
+    ``FabricApiError`` unchanged, so it stays a failed step.
+    """
+    loader = OneLakeApiLoader(
+        ctx.azure(),
+        target.workspace_id,
+        target.lakehouse_id,
+        pacing=Pacing(sleep=ctx.sleep),
+    )
+    if ctx.dry_run:
+        ctx.log(
+            f"[dry-run] Would verify target Lakehouse {target.lakehouse_name} "
+            f"in workspace {target.workspace_name} before any delete."
+        )
+    try:
+        ctx.read(
+            verify_label(target.workspace_id, target.lakehouse_id),
+            lambda: loader.verify_target(target.workspace_name, target.lakehouse_name),
+            None,
+        )
+    except FabricApiError:
+        raise  # A failed read, not a mismatch. Check first: it is a LoadError.
+    except LoadError as err:
+        raise TargetMismatchError(
+            f"The Fabric target does not match the settings. {err}"
+        ) from err
+
+
+def _run_step(
+    ctx: Context, name: str, step: Callable[[], object], failed: list[str]
+) -> bool:
+    """Run one step. A ``STEP_ERRORS`` failure is reported and returns False."""
+    ctx.log("")
+    ctx.log(f"=== {name}")
+    try:
+        step()
+    except STEP_ERRORS as err:
+        ctx.warn(f"Step failed: {name}: {err}")
+        failed.append(name)
+        return False
+    return True
+
+
+def _suspend_again(ctx: Context) -> None:
+    """Undo the resume of this teardown. A failure warns, so the stop still shows."""
+    try:
+        capacity.run(ctx, "suspend")
+    except STEP_ERRORS as err:
+        ctx.warn(
+            f"Could not suspend the Fabric capacity again: {err}. "
+            "Run: pharma-infra fabric capacity suspend"
+        )
+
+
 def _steps(ctx: Context) -> list[tuple[str, Callable[[], object]]]:
     """Every delete step, in reverse dependency order."""
     steps: list[tuple[str, Callable[[], object]]] = []
-    if _capacity_paused(ctx):
-        steps.append(
-            ("Resume Fabric capacity for teardown", lambda: capacity.run(ctx, "resume"))
-        )
     steps.append(("Smoke objects", lambda: smoke(ctx, keep_fabric_table=False)))
     if ctx.get("AURA_INSTANCE_ID"):
         steps.append(("Aura instance", lambda: aura.run(ctx, "delete")))
@@ -288,6 +390,34 @@ def _steps(ctx: Context) -> list[tuple[str, Callable[[], object]]]:
     return steps
 
 
+def _preflight(
+    ctx: Context, child: Context, *, resumed: bool, failed: list[str]
+) -> None:
+    """Check the Fabric target before any delete step.
+
+    A mismatch, or a missing FABRIC_WORKSPACE_NAME or FABRIC_LAKEHOUSE_ID,
+    suspends a capacity this teardown resumed, then raises. A failed read is
+    added to ``failed``.
+    """
+    stopped = "Teardown stopped before any delete."
+    try:
+        # Outside the step handler: InfraConfigError is a step error.
+        target = _fabric_target(child)
+        if target is not None:
+            _run_step(ctx, TARGET_STEP, lambda: _verify_target(child, target), failed)
+    except InfraConfigError as err:
+        if resumed:
+            _suspend_again(child)
+        raise InfraConfigError(
+            f"{stopped} FABRIC_WORKSPACE_ID is set, so the Fabric target is "
+            f"checked first. {err}. Nothing was deleted."
+        ) from err
+    except TargetMismatchError as err:
+        if resumed:
+            _suspend_again(child)
+        raise InfraError(f"{stopped} {err}. Nothing was deleted.") from err
+
+
 def teardown_all(ctx: Context) -> int:
     """Delete every resource. Returns 1 when any step failed.
 
@@ -305,14 +435,12 @@ def teardown_all(ctx: Context) -> int:
             raise InfraError("Stopped by user.")
     child = dataclasses.replace(ctx, assume_yes=True)
     failed: list[str] = []
+    resumed = _capacity_paused(child) and _run_step(
+        ctx, RESUME_STEP, lambda: capacity.run(child, "resume"), failed
+    )
+    _preflight(ctx, child, resumed=resumed, failed=failed)
     for name, step in _steps(child):
-        ctx.log("")
-        ctx.log(f"=== {name}")
-        try:
-            step()
-        except STEP_ERRORS as err:
-            ctx.warn(f"Step failed: {name}: {err}")
-            failed.append(name)
+        _run_step(ctx, name, step, failed)
     ctx.log("")
     if failed:
         ctx.warn(f"Teardown finished with failures: {', '.join(failed)}")

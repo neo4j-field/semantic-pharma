@@ -17,10 +17,18 @@ Rules:
   ``teardown all`` stops before it deletes anything, and a dry run reads
   nothing.
 - ``teardown all`` goes on after a wrapped SDK error in a step.
+- ``teardown all`` checks the Fabric target with ``verify_target`` after any
+  capacity resume and before the first delete. A mismatch stops the whole
+  teardown, suspends a capacity it resumed, and deletes nothing. A failed read
+  (a ``FabricApiError`` such as a 404) is a per-step failure and the rest run.
+  No FABRIC_WORKSPACE_ID skips the check with one line. FABRIC_WORKSPACE_ID
+  without FABRIC_WORKSPACE_NAME stops like a mismatch, before any GET. A dry
+  run sends nothing and prints a "Would verify target" line before the deletes.
 """
 
 from __future__ import annotations
 
+import re
 import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -39,6 +47,7 @@ from pharma_infra.core.context import Context, InfraConfigError, InfraError
 from pharma_infra.fabric import smoke
 from pharma_infra.fabric.workspace import DEFAULT_LAKEHOUSE
 from pharma_load.azure_auth import AzureAuth
+from pharma_load.fabric_api import FabricApiError, FabricNotFoundError
 from pharma_load.report import LoadError
 
 from ..azure_replay import (
@@ -601,7 +610,9 @@ def test_teardown_all_goes_on_after_a_onelake_error(make_ctx, steps, capsys) -> 
     try:
         teardown.smoke = REAL_SMOKE  # type: ignore[assignment]
         transport, ctx = over(
-            make_ctx, [*VERIFY, dfs("head_403", "Files/smoke")], workspace=_workspace()
+            make_ctx,
+            [*VERIFY, *VERIFY, dfs("head_403", "Files/smoke")],
+            workspace=_workspace(),
         )
         assert teardown.teardown_all(ctx) == 1
     finally:
@@ -614,25 +625,191 @@ def test_teardown_all_goes_on_after_a_onelake_error(make_ctx, steps, capsys) -> 
     )
 
 
-def test_teardown_all_checks_the_target_before_the_smoke_deletes(  # type: ignore[no-untyped-def]
-    make_ctx, steps, shell, monkeypatch, capsys
+PAUSED_ENV = {**ENV, **CAPACITY_ENV, "AURA_INSTANCE_ID": "abc"}
+SKIP_LINE = "FABRIC_WORKSPACE_ID is not set. Skipping the Fabric target check."
+
+
+def test_the_mismatch_type_escapes_the_step_handler() -> None:
+    # A failed read is a LoadError, so the per-step handler catches it; a
+    # mismatch is not, so it stops the teardown.
+    assert issubclass(FabricNotFoundError, FabricApiError)
+    assert issubclass(FabricApiError, LoadError)
+    assert issubclass(FabricApiError, teardown.STEP_ERRORS)
+    assert not issubclass(teardown.TargetMismatchError, teardown.STEP_ERRORS)
+    # InfraConfigError is a step error, so the settings check runs outside it.
+    assert issubclass(InfraConfigError, teardown.STEP_ERRORS)
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(
+            (
+                [with_body("workspace_get", displayName="other-ws")],
+                "Get Fabric workspace for FABRIC_WORKSPACE_ID: "
+                "expected displayName 'example-ws', got 'other-ws'",
+            ),
+            id="workspace-name",
+        ),
+        pytest.param(
+            (
+                [VERIFY[0], with_body("lakehouse_get", displayName="other_lh")],
+                "Get Fabric Lakehouse for FABRIC_LAKEHOUSE_ID: "
+                "expected displayName 'example_lh', got 'other_lh'",
+            ),
+            id="lakehouse-name",
+        ),
+        pytest.param(
+            (
+                [VERIFY[0], fabric("lakehouse_get_other_workspace")],
+                "Get Fabric Lakehouse for FABRIC_LAKEHOUSE_ID: "
+                f"expected workspaceId '{WS}', got '{OTHER_WS}'",
+            ),
+            id="lakehouse-workspace",
+        ),
+    ],
+)
+def test_teardown_all_stops_on_a_target_mismatch(  # type: ignore[no-untyped-def]
+    make_ctx, steps, shell, monkeypatch, case
 ) -> None:
+    fixtures, error = case
     monkeypatch.setattr(teardown, "smoke", REAL_SMOKE)
     transport, ctx = over(
         make_ctx,
-        [with_body("workspace_get", displayName="other-ws")],
+        [*capacity("capacity_get_paused"), *fixtures],
+        env=PAUSED_ENV,
         workspace=(ws := _workspace()),
     )
-    assert teardown.teardown_all(ctx) == 1
+    message = (
+        "Teardown stopped before any delete. The Fabric target does not match "
+        f"the settings. {error}. Nothing was deleted."
+    )
+    with pytest.raises(InfraError, match=f"^{re.escape(message)}$") as raised:
+        teardown.teardown_all(ctx)
+    assert type(raised.value) is InfraError
+    assert isinstance(raised.value.__cause__, teardown.TargetMismatchError)
     transport.assert_all_used()
-    assert sent(transport) == VERIFY_SENT[:1]
     assert_removed_nothing(transport)
+    assert steps.calls == ["capacity resume", "capacity suspend"]
     assert ws.genie.trashed == []
     assert ws.schemas.deleted == []
     assert shell.calls == []
-    assert "Step failed: Smoke objects: Get Fabric workspace for " in (
-        capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(([failing("workspace_get", 404)], FabricNotFoundError), id="404"),
+        pytest.param(([failing("workspace_get", 403)], FabricApiError), id="403"),
+        pytest.param(([failing("workspace_get", 500)] * 4, FabricApiError), id="500"),
+    ],
+)
+def test_teardown_all_goes_on_after_a_failed_target_read(  # type: ignore[no-untyped-def]
+    make_ctx, steps, monkeypatch, capsys, case
+) -> None:
+    fixtures, kind = case
+    status = int(fixtures[0].response.status)
+    raised: list[BaseException] = []
+    check = teardown._verify_target
+
+    def spy(ctx, target) -> None:  # type: ignore[no-untyped-def]
+        try:
+            check(ctx, target)
+        except BaseException as err:
+            raised.append(err)
+            raise
+
+    monkeypatch.setattr(teardown, "_verify_target", spy)
+    transport, ctx = over(
+        make_ctx, [*capacity("capacity_get_paused"), *fixtures], env=PAUSED_ENV
     )
+    assert teardown.teardown_all(ctx) == 1
+    transport.assert_all_used()
+    assert [type(err) for err in raised] == [kind]
+    assert steps.calls == ["capacity resume", *ORDER]
+    err = capsys.readouterr().err
+    assert (
+        "Step failed: Verify Fabric target: "
+        "Get Fabric workspace for FABRIC_WORKSPACE_ID failed: "
+    ) in err
+    assert f"returned {status}" in err
+    assert "Teardown finished with failures: Verify Fabric target" in err
+
+
+@pytest.mark.parametrize(
+    "env",
+    [
+        pytest.param({"AURA_INSTANCE_ID": "abc"}, id="neither"),
+        pytest.param(
+            {"AURA_INSTANCE_ID": "abc", "FABRIC_WORKSPACE_NAME": "example-ws"},
+            id="name-only",
+        ),
+    ],
+)
+def test_teardown_all_skips_the_target_check_without_a_workspace_id(  # type: ignore[no-untyped-def]
+    make_ctx, steps, capsys, env
+) -> None:
+    transport, ctx = over(make_ctx, [], env=env)
+    assert teardown.teardown_all(ctx) == 0
+    assert transport.received == []
+    assert steps.calls == ORDER
+    assert capsys.readouterr().err.count(SKIP_LINE) == 1
+
+
+@pytest.mark.parametrize("missing", ["FABRIC_WORKSPACE_NAME", "FABRIC_LAKEHOUSE_ID"])
+def test_teardown_all_stops_without_the_workspace_name(  # type: ignore[no-untyped-def]
+    make_ctx, steps, shell, missing
+) -> None:
+    env = {**PAUSED_ENV, missing: ""}
+    transport, ctx = over(
+        make_ctx,
+        capacity("capacity_get_paused"),
+        env=env,
+        workspace=(ws := _workspace()),
+    )
+    message = (
+        "Teardown stopped before any delete. FABRIC_WORKSPACE_ID is set, so the "
+        "Fabric target is checked first. Set these variables in "
+        f"{ctx.env_file} (see .env.sample): {missing}. "
+        "Nothing was deleted."
+    )
+    with pytest.raises(InfraConfigError, match=f"^{re.escape(message)}$") as raised:
+        teardown.teardown_all(ctx)
+    assert type(raised.value) is InfraConfigError
+    transport.assert_all_used()
+    assert not any("api.fabric" in request.url for request in transport.received)
+    assert steps.calls == ["capacity resume", "capacity suspend"]
+    assert ws.genie.trashed == []
+    assert shell.calls == []
+
+
+def test_teardown_all_dry_run_prints_the_target_check_first(  # type: ignore[no-untyped-def]
+    make_ctx, steps, monkeypatch, capsys
+) -> None:
+    monkeypatch.setattr(teardown, "smoke", REAL_SMOKE)
+    transport, ctx = over(make_ctx, [], env={**ENV, **CAPACITY_ENV}, dry_run=True)
+    assert teardown.teardown_all(ctx) == 0
+    assert transport.received == []
+    err = capsys.readouterr().err
+    would = (
+        "[dry-run] Would verify target Lakehouse example_lh in workspace "
+        "example-ws before any delete."
+    )
+    verify = (
+        f"+ GET {FABRIC}/workspaces/{WS}, then GET {FABRIC}/workspaces/{WS}/"
+        f"lakehouses/{LH} # target check"
+    )
+    first_delete = f"+ DELETE {DFS}/{LH}/Files/smoke?recursive=true"
+    assert err.count(would) == 1
+    order = [
+        err.index("pharmacap"),
+        err.index("=== Verify Fabric target"),
+        err.index(would),
+        err.index(verify),
+        err.index("=== Smoke objects"),
+        err.index(first_delete),
+    ]
+    assert order == sorted(order)
 
 
 def test_teardown_all_needs_the_phrase(make_ctx, asker, steps) -> None:  # type: ignore[no-untyped-def]
