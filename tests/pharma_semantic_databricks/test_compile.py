@@ -316,6 +316,21 @@ def test_a_missing_dev_file_is_refused(tmp_path: Path) -> None:
         genie.load_dev_questions(tmp_path / "dev.yaml")
 
 
+def test_a_dev_file_that_is_not_utf8_is_refused(tmp_path: Path) -> None:
+    path = tmp_path / "dev.yaml"
+    path.write_bytes(b"questions:\n  - {id: DEV01, question: \xff\xfe}\n")
+    with pytest.raises(CompileError, match="cannot read the dev questions") as raised:
+        genie.load_dev_questions(path)
+    assert isinstance(raised.value.__cause__, UnicodeDecodeError)
+
+
+def test_every_eval_question_key_is_long_enough_to_guard() -> None:
+    evals = yaml.safe_load(EVAL_QUESTIONS.read_text())["questions"]
+    assert evals
+    short = [q["id"] for q in evals if len(genie._squashed(q["question"])) < 40]
+    assert not short
+
+
 def test_no_dev_question_has_the_text_of_an_eval_or_holdout_question() -> None:
     dev = {
         genie.question_key(q.question).replace(" ", ""): q.id
@@ -342,6 +357,7 @@ NEAR_COPY_EVAL = 'Which DC ships S-104\'s "first" lot, by region?'
     "probe",
     [
         NEAR_COPY_EVAL.replace("DC", "D\u200bC"),
+        NEAR_COPY_EVAL.replace("DC", "\uff24\uff23"),
         NEAR_COPY_EVAL.replace("?", "\uff1f"),
         NEAR_COPY_EVAL.replace("'", "\u2019").replace('"first"', "\u201cfirst\u201d"),
         NEAR_COPY_EVAL.replace(",", ""),
@@ -351,6 +367,7 @@ NEAR_COPY_EVAL = 'Which DC ships S-104\'s "first" lot, by region?'
     ],
     ids=[
         "zero-width-space",
+        "full-width-letters",
         "full-width-question-mark",
         "curly-quotes",
         "comma-removed",

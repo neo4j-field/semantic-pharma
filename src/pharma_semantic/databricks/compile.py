@@ -102,7 +102,7 @@ def _step(item: Statement | ApiCall, phase: str) -> dict[str, Any]:
 
 
 def compile_all(
-    ctx: BuildContext, out: Path, dev_questions_path: Path | None
+    ctx: BuildContext, out: Path, dev_questions_path: Path
 ) -> dict[str, Any]:
     """Write every artifact under ``out`` and return the compile report."""
     edges = joins.join_edges(ctx.kb, ctx.catalog)

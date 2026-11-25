@@ -226,12 +226,10 @@ class DevQuestion:
 def question_key(text: str) -> str:
     """Fold a question's text for comparison.
 
-    The text is NFKC normalized, format characters such as zero-width spaces
-    are dropped, and the rest is casefolded. Each run of characters that are
-    not letters or digits becomes one space.
+    The text is NFKC normalized and casefolded. Each run of characters that
+    are not letters or digits becomes one space.
     """
     text = unicodedata.normalize("NFKC", text)
-    text = "".join(c for c in text if unicodedata.category(c) != "Cf")
     return re.sub(r"[\W_]+", " ", text.casefold()).strip()
 
 
@@ -251,7 +249,7 @@ def _read_questions(
     """
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         raise CompileError(
             f"cannot read the {kind} questions at {path}: {exc}"
         ) from exc
@@ -280,7 +278,7 @@ def _read_questions(
 
 
 def load_dev_questions(
-    path: Path | None, *, eval_questions: Path = EVAL_QUESTIONS
+    path: Path, *, eval_questions: Path = EVAL_QUESTIONS
 ) -> list[DevQuestion]:
     """Read the C2 dev questions whose example SQL goes into the space.
 
@@ -292,8 +290,6 @@ def load_dev_questions(
     missing, empty or malformed file is an error. The holdout file is never
     read here, and a test checks the dev set against it instead.
     """
-    if path is None:
-        return []
     if path.name in EVAL_QUESTION_FILES:
         raise CompileError(
             f"{path} is an eval question file. --dev-questions takes the dev set, "
