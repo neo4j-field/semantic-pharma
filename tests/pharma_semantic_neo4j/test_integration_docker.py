@@ -6,8 +6,9 @@ tool, then loads again to show the load is idempotent, that a renamed concept
 keeps its node and its relationships and that a rebuild prunes stale nodes. A
 fresh database in the same container checks that the schema step migrates a
 database built with the schema from before the id keys, so only one container
-runs at a time. It skips when Docker is not available. Nothing here touches Aura
-or any cloud resource.
+runs at a time. ``PHARMA_NEO4J_TEST_IMAGE`` must name an Enterprise image, since
+``CREATE DATABASE`` fails on Community. It skips when Docker is not available.
+Nothing here touches Aura or any cloud resource.
 """
 
 from __future__ import annotations
