@@ -25,7 +25,9 @@ way. A mismatch stops the whole teardown and deletes nothing. A failed read is
 a failed step. When FABRIC_LAKEHOUSE_ID is unset, the setup is half built: only
 the workspace is checked, and the smoke step is skipped, since the workspace
 step deletes what is left. A "Smoke Genie space" step still trashes the smoke
-Genie space.
+Genie space. The Aura instance is kept unless --delete-aura is passed: without
+it the Aura step is skipped and listed in the summary. --delete-aura without
+AURA_INSTANCE_ID stops before the confirm, with nothing read or sent.
 """
 
 from __future__ import annotations
@@ -96,12 +98,13 @@ Cost: none. The warehouse is not needed. Fabric calls need the capacity active.
 
 ALL_EPILOG = """\
 Deletes every resource the infra commands create, in reverse dependency order:
-  smoke objects, the Aura instance, the OneLake federation objects and access
-  connector, the Databricks role principals and groups, the Fabric role
-  principals (Entra apps) and their group, the UC catalogs, the SQL warehouse,
-  the Fabric workspace and the Fabric capacity.
+  smoke objects, the Aura instance (only with --delete-aura), the OneLake
+  federation objects and access connector, the Databricks role principals and
+  groups, the Fabric role principals (Entra apps) and their group, the UC
+  catalogs, the SQL warehouse, the Fabric workspace and the Fabric capacity.
 Each step runs the owning command's delete. A failed step is reported and the
-rest still run. Data in the catalogs, the Lakehouse and Aura is lost.
+rest still run. Data in the catalogs and the Lakehouse is lost.
+The Aura instance is kept unless --delete-aura is passed.
 Before the first delete, a set FABRIC_WORKSPACE_ID is checked against
 FABRIC_WORKSPACE_NAME and FABRIC_LAKEHOUSE_NAME. A missing
 FABRIC_WORKSPACE_NAME stops the teardown before the capacity is resumed. A
@@ -111,9 +114,11 @@ is skipped except for the smoke Genie space.
 Without --yes it asks you to type 'delete everything'. The steps then do not
 ask again.
 
+  --delete-aura  Delete the Aura instance too. It needs AURA_INSTANCE_ID, and
+                 stops before the confirm and any delete when it is unset.
+
 Needs: the settings of each command it runs. A step whose settings are missing
-       fails and is reported at the end. Set AURA_INSTANCE_ID to delete the
-       Aura instance.
+       fails and is reported at the end. --delete-aura needs AURA_INSTANCE_ID.
 Cost: stops every charge. A paused capacity is resumed first so the Fabric
       workspace can be deleted. That bills for the few minutes the teardown takes.
 """
@@ -130,6 +135,7 @@ RESUME_STEP = "Resume Fabric capacity for teardown"
 TARGET_STEP = "Verify Fabric target"
 NO_LAKEHOUSE = "FABRIC_LAKEHOUSE_ID unset"
 STOPPED = "Teardown stopped before any delete."
+AURA_STEP = "Aura instance"
 
 
 class TargetMismatchError(Exception):
@@ -146,6 +152,9 @@ class Skipped:
 
     reason: str
     left: str = ""
+
+
+AURA_KEPT = Skipped("Aura is kept", "Pass --delete-aura to delete it.")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -481,8 +490,13 @@ def _undo_resume(ctx: Context, *, resumed: bool, attempted: bool) -> str:
     return ""
 
 
-def _steps(ctx: Context) -> list[tuple[str, Callable[[], object] | Skipped]]:
-    """Every delete step, in reverse dependency order."""
+def _steps(
+    ctx: Context, *, delete_aura: bool
+) -> list[tuple[str, Callable[[], object] | Skipped]]:
+    """Every delete step, in reverse dependency order.
+
+    Without ``delete_aura`` the Aura step is skipped, so Aura is kept.
+    """
     steps: list[tuple[str, Callable[[], object] | Skipped]] = []
     if ctx.get("FABRIC_WORKSPACE_ID") and not ctx.get("FABRIC_LAKEHOUSE_ID"):
         # Half built: smoke needs the Lakehouse id. The workspace step below
@@ -492,14 +506,10 @@ def _steps(ctx: Context) -> list[tuple[str, Callable[[], object] | Skipped]]:
         steps.append(("Smoke Genie space", lambda: _remove_smoke_genie(ctx)))
     else:
         steps.append(("Smoke objects", lambda: smoke(ctx, keep_fabric_table=False)))
-    if ctx.get("AURA_INSTANCE_ID"):
-        steps.append(("Aura instance", lambda: aura.run(ctx, "delete")))
-    elif ctx.dry_run:
-        ctx.log(
-            "[dry-run] Would delete the Aura instance once AURA_INSTANCE_ID is set."
-        )
+    if delete_aura:
+        steps.append((AURA_STEP, lambda: aura.run(ctx, "delete")))
     else:
-        ctx.warn("AURA_INSTANCE_ID is not set. Skipping the Aura instance.")
+        steps.append((AURA_STEP, AURA_KEPT))
     steps += [
         ("OneLake federation", lambda: federation.run(ctx, "delete")),
         ("Role principals and groups", lambda: principals.run(ctx, "delete")),
@@ -527,16 +537,31 @@ def _settings_target(child: Context) -> FabricTarget | None:
         ) from err
 
 
-def teardown_all(ctx: Context) -> int:
+def _require_aura_id(ctx: Context, *, delete_aura: bool) -> None:
+    """Stop when --delete-aura is passed without AURA_INSTANCE_ID.
+
+    It runs first, in a dry run too, so nothing is asked, read or sent.
+    """
+    if delete_aura and not ctx.get("AURA_INSTANCE_ID"):
+        raise InfraConfigError(
+            f"{STOPPED} --delete-aura needs AURA_INSTANCE_ID. Set it in "
+            f"{ctx.env_file}, or leave out --delete-aura to keep Aura. "
+            "Nothing was deleted."
+        )
+
+
+def teardown_all(ctx: Context, *, delete_aura: bool = False) -> int:
     """Delete every resource. Returns 1 when any step failed.
 
     A skipped step is listed at the end and never counts as a failure. The
     target settings are read before any resume, and the target is checked after
-    it and before any delete.
+    it and before any delete. Aura is kept unless ``delete_aura`` is True,
+    which needs AURA_INSTANCE_ID and is checked before anything else.
 
     The steps run with ``--yes``, so the one 'delete everything' question is
     the only prompt.
     """
+    _require_aura_id(ctx, delete_aura=delete_aura)
     if not ctx.dry_run and not ctx.assume_yes:
         if not ctx.interactive():
             raise InfraError("Run from a terminal, or pass --yes.")
@@ -561,7 +586,7 @@ def teardown_all(ctx: Context) -> int:
             # Every stop after the resume undoes it.
             note = _undo_resume(child, resumed=resumed, attempted=attempted)
             raise InfraError(f"{STOPPED} {err}.{note} Nothing was deleted.") from err
-    for name, step in _steps(child):
+    for name, step in _steps(child, delete_aura=delete_aura):
         if isinstance(step, Skipped):
             _skip_step(ctx, name, step, skipped)
         else:
@@ -598,9 +623,14 @@ def register(
         action="store_true",
         help="leave dbo.<FABRIC_SMOKE_TABLE> in place",
     )
-    group.command(
+    parser = group.command(
         "all",
         "delete every resource the infra commands create",
         ALL_EPILOG,
-        lambda args, ctx: teardown_all(ctx),
+        lambda args, ctx: teardown_all(ctx, delete_aura=args.delete_aura),
+    )
+    parser.add_argument(
+        "--delete-aura",
+        action="store_true",
+        help="delete the Aura instance too; it is kept by default",
     )

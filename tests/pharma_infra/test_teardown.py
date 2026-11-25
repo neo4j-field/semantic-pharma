@@ -17,6 +17,12 @@ Rules:
   ``teardown all`` stops before it deletes anything, and a dry run reads
   nothing.
 - ``teardown all`` goes on after a wrapped SDK error in a step.
+- ``teardown all`` keeps Aura unless ``--delete-aura`` is passed. Without the
+  flag the "Aura instance" step is skipped with "Aura is kept. Pass
+  --delete-aura to delete it.", in a run and in a dry run, with or without
+  AURA_INSTANCE_ID, and listed in the summary. With the flag and an id the
+  step runs ``aura delete`` once. The flag without AURA_INSTANCE_ID stops with
+  exit 2 before the confirm, the capacity read and any step, in a dry run too.
 - ``teardown all`` checks the Fabric target with ``verify_target`` after any
   capacity resume and before the first delete. A mismatch stops the whole
   teardown, suspends a capacity it resumed, and deletes nothing. A failed read
@@ -614,22 +620,100 @@ def steps(monkeypatch) -> Steps:  # type: ignore[no-untyped-def]
 
 def test_teardown_all_runs_every_delete_in_order(make_ctx, steps, capsys) -> None:  # type: ignore[no-untyped-def]
     ctx = make_ctx({"AURA_INSTANCE_ID": "abc"})
-    assert teardown.teardown_all(ctx) == 0
+    assert teardown.teardown_all(ctx, delete_aura=True) == 0
     assert steps.calls == ORDER
     assert "Teardown finished. Check the Azure portal" in capsys.readouterr().err
 
 
-def test_teardown_all_skips_aura_without_an_instance_id(
-    make_ctx, steps, capsys
-) -> None:  # type: ignore[no-untyped-def]
-    assert teardown.teardown_all(make_ctx()) == 0
-    assert "aura delete" not in steps.calls
-    assert "AURA_INSTANCE_ID is not set" in capsys.readouterr().err
+AURA_KEPT = (
+    "WARN: Step skipped: Aura instance: Aura is kept. "
+    "Pass --delete-aura to delete it.\n"
+)
+AURA_KEPT_SUMMARY = "Teardown skipped: Aura instance (Aura is kept)\n"
+NO_AURA_ORDER = [s for s in ORDER if s != "aura delete"]
+
+
+@pytest.mark.parametrize("dry_run", [False, True], ids=["run", "dry-run"])
+@pytest.mark.parametrize("aura_id", ["abc", ""], ids=["id", "no-id"])
+def test_teardown_all_keeps_aura_without_the_flag(  # type: ignore[no-untyped-def]
+    make_ctx, steps, capsys, dry_run, aura_id
+) -> None:
+    ctx = make_ctx({"AURA_INSTANCE_ID": aura_id}, dry_run=dry_run)
+    assert teardown.teardown_all(ctx) == 0
+    assert steps.calls == NO_AURA_ORDER
+    err = capsys.readouterr().err
+    assert err.count(AURA_KEPT) == 1
+    assert "Would delete the Aura" not in err
+    order = [
+        err.index("=== Smoke objects"),
+        err.index("=== Aura instance"),
+        err.index(AURA_KEPT),
+        err.index("=== OneLake federation"),
+        err.index(AURA_KEPT_SUMMARY),
+    ]
+    assert order == sorted(order)
+
+
+def test_teardown_all_deletes_aura_once_with_the_flag(make_ctx, steps, capsys) -> None:  # type: ignore[no-untyped-def]
+    ctx = make_ctx({"AURA_INSTANCE_ID": "abc"})
+    assert cli.main(["teardown", "all", "--delete-aura", "--yes"], lambda **_: ctx) == 0
+    assert steps.calls == ORDER
+    assert steps.calls.count("aura delete") == 1
+    err = capsys.readouterr().err
+    assert "=== Aura instance" in err
+    assert "Aura is kept" not in err
+    assert "Teardown skipped" not in err
+
+
+def test_the_cli_keeps_aura_without_the_flag(make_ctx, steps, capsys) -> None:  # type: ignore[no-untyped-def]
+    ctx = make_ctx({"AURA_INSTANCE_ID": "abc"})
+    assert cli.main(["teardown", "all", "--yes"], lambda **_: ctx) == 0
+    assert steps.calls == NO_AURA_ORDER
+    assert capsys.readouterr().err.count(AURA_KEPT) == 1
+
+
+NO_AURA_ID_ENV = {**ENV, **CAPACITY_ENV, "AURA_INSTANCE_ID": ""}
+
+
+@pytest.mark.parametrize(
+    "mode",
+    [
+        pytest.param({}, id="yes"),
+        pytest.param({"assume_yes": False}, id="confirm"),
+        pytest.param({"dry_run": True}, id="dry-run"),
+    ],
+)
+def test_the_flag_without_an_instance_id_stops_first(  # type: ignore[no-untyped-def]  # noqa: PLR0913, PLR0917
+    make_ctx, steps, shell, asker, capsys, mode
+) -> None:
+    # A half-done teardown is worse than an early stop: nothing is asked,
+    # read, resumed, checked or deleted. The CLI run reuses the same context.
+    asker.answer = teardown.CONFIRM_PHRASE
+    transport, ctx = over(
+        make_ctx, [], env=NO_AURA_ID_ENV, workspace=(ws := _workspace()), **mode
+    )
+    message = (
+        "Teardown stopped before any delete. --delete-aura needs AURA_INSTANCE_ID. "
+        f"Set it in {ctx.env_file}, or leave out --delete-aura to keep Aura. "
+        "Nothing was deleted."
+    )
+    with pytest.raises(InfraConfigError, match=f"^{re.escape(message)}$"):
+        teardown.teardown_all(ctx, delete_aura=True)
+    assert cli.main(["teardown", "all", "--delete-aura"], lambda **_: ctx) == 2
+    err = capsys.readouterr().err
+    assert err == f"ERROR: {message}\n"
+    assert asker.prompts == []
+    assert transport.received == []
+    assert steps.calls == []
+    assert ws.genie.trashed == []
+    assert ws.schemas.deleted == []
+    assert shell.calls == []
 
 
 def test_teardown_all_keeps_going_after_a_failed_step(make_ctx, steps, capsys) -> None:  # type: ignore[no-untyped-def]
     steps.fail.add("federation delete")
-    assert teardown.teardown_all(make_ctx({"AURA_INSTANCE_ID": "abc"})) == 1
+    ctx = make_ctx({"AURA_INSTANCE_ID": "abc"})
+    assert teardown.teardown_all(ctx, delete_aura=True) == 1
     assert steps.calls == ORDER
     err = capsys.readouterr().err
     assert "Step failed: OneLake federation: federation delete broke" in err
@@ -815,7 +899,7 @@ def test_teardown_all_goes_on_after_a_failed_target_read(  # type: ignore[no-unt
     transport, ctx = over(
         make_ctx, [*capacity("capacity_get_paused"), *fixtures], env=PAUSED_ENV
     )
-    assert teardown.teardown_all(ctx) == 1
+    assert teardown.teardown_all(ctx, delete_aura=True) == 1
     transport.assert_all_used()
     assert [type(err) for err in raised] == [kind]
     assert steps.calls == ["capacity resume", *ORDER]
@@ -842,7 +926,7 @@ def test_teardown_all_skips_the_target_check_without_a_workspace_id(  # type: ig
     make_ctx, steps, capsys, env
 ) -> None:
     transport, ctx = over(make_ctx, [], env=env)
-    assert teardown.teardown_all(ctx) == 0
+    assert teardown.teardown_all(ctx, delete_aura=True) == 0
     assert transport.received == []
     assert steps.calls == ORDER
     assert capsys.readouterr().err.count(SKIP_LINE) == 1
@@ -880,7 +964,7 @@ def test_a_failed_resume_is_a_failed_step_and_the_deletes_run(  # type: ignore[n
         make_ctx, [*capacity("capacity_get_paused"), *VERIFY], env=PAUSED_ENV
     )
     # No exception escapes: the failed resume is one failed step.
-    assert teardown.teardown_all(ctx) == 1
+    assert teardown.teardown_all(ctx, delete_aura=True) == 1
     transport.assert_all_used()
     assert steps.calls == ["capacity resume", *ORDER]
     err = capsys.readouterr().err
@@ -1096,7 +1180,7 @@ def test_teardown_all_checks_the_workspace_alone_without_a_lakehouse_id(  # type
 ) -> None:
     monkeypatch.setattr(teardown, "smoke", REAL_SMOKE)
     transport, ctx = over(make_ctx, VERIFY[:1], env=HALF_BUILT_ENV)
-    assert teardown.teardown_all(ctx) == 0
+    assert teardown.teardown_all(ctx, delete_aura=True) == 0
     transport.assert_all_used()
     assert sent(transport) == VERIFY_SENT[:1]
     assert_removed_nothing(transport)
@@ -1123,7 +1207,7 @@ def test_a_skipped_smoke_step_does_not_hide_a_failed_delete(  # type: ignore[no-
     monkeypatch.setattr(teardown, "smoke", REAL_SMOKE)
     steps.fail.add("workspace delete")
     transport, ctx = over(make_ctx, VERIFY[:1], env=HALF_BUILT_ENV)
-    assert teardown.teardown_all(ctx) == 1
+    assert teardown.teardown_all(ctx, delete_aura=True) == 1
     transport.assert_all_used()
     assert steps.calls == HALF_BUILT_ORDER
     err = capsys.readouterr().err
@@ -1185,7 +1269,7 @@ def test_a_half_built_teardown_trashes_the_smoke_genie_space(  # type: ignore[no
     transport, ctx = over(
         make_ctx, VERIFY[:1], env=HALF_BUILT_ENV, workspace=(ws := _workspace())
     )
-    assert teardown.teardown_all(ctx) == 0
+    assert teardown.teardown_all(ctx, delete_aura=True) == 0
     transport.assert_all_used()
     # No Fabric smoke call: no Lakehouse GET, no DFS call and no refresh.
     assert sent(transport) == VERIFY_SENT[:1]
@@ -1212,7 +1296,7 @@ def test_the_lone_workspace_check_matches_ids_in_any_case(make_ctx, steps) -> No
     upper = _ids_in_upper_case("workspace_get", HEX_WS, HEX_LH)
     env = {**HALF_BUILT_ENV, "FABRIC_WORKSPACE_ID": HEX_WS}
     transport, ctx = over(make_ctx, [upper], env=env)
-    assert teardown.teardown_all(ctx) == 0
+    assert teardown.teardown_all(ctx, delete_aura=True) == 0
     transport.assert_all_used()
     assert steps.calls == HALF_BUILT_ORDER
 
@@ -1229,7 +1313,7 @@ def test_a_failed_lone_workspace_read_is_a_failed_step(  # type: ignore[no-untyp
     make_ctx, steps, capsys, fixtures
 ) -> None:
     transport, ctx = over(make_ctx, fixtures, env=HALF_BUILT_ENV)
-    assert teardown.teardown_all(ctx) == 1
+    assert teardown.teardown_all(ctx, delete_aura=True) == 1
     transport.assert_all_used()
     assert steps.calls == HALF_BUILT_ORDER
     err = capsys.readouterr().err
@@ -1242,7 +1326,7 @@ def test_teardown_all_checks_the_lakehouse_too_when_both_ids_are_set(  # type: i
     make_ctx, steps, capsys
 ) -> None:
     transport, ctx = over(make_ctx, VERIFY, env={**ENV, "AURA_INSTANCE_ID": "abc"})
-    assert teardown.teardown_all(ctx) == 0
+    assert teardown.teardown_all(ctx, delete_aura=True) == 0
     transport.assert_all_used()
     assert sent(transport) == VERIFY_SENT
     assert steps.calls == ORDER
@@ -1266,7 +1350,7 @@ def test_another_missing_setting_fails_the_smoke_step(  # type: ignore[no-untype
 ) -> None:
     monkeypatch.setattr(teardown, "smoke", REAL_SMOKE)
     transport, ctx = over(make_ctx, [], env=env)
-    assert teardown.teardown_all(ctx) == 1
+    assert teardown.teardown_all(ctx, delete_aura=True) == 1
     assert transport.received == []
     assert steps.calls == ORDER[1:]
     err = capsys.readouterr().err
@@ -1383,7 +1467,7 @@ def _create_then_teardown(  # type: ignore[no-untyped-def]
     assert saved["FABRIC_WORKSPACE_ID"] == WS
     assert not saved.get("FABRIC_LAKEHOUSE_ID")
     assert steps.calls == ["workspace create"]
-    code = cli.main(["teardown", "all", "--yes"], over_env(transport))
+    code = cli.main(["teardown", "all", "--delete-aura", "--yes"], over_env(transport))
     return code, transport, ws, events
 
 
@@ -1485,12 +1569,13 @@ def test_teardown_all_dry_run_asks_nothing(make_ctx, asker, steps, capsys) -> No
     ctx = make_ctx(dry_run=True, assume_yes=False)
     assert teardown.teardown_all(ctx) == 0
     assert asker.prompts == []
-    assert steps.calls == [s for s in ORDER if s != "aura delete"]
-    assert "Would delete the Aura instance once AURA_INSTANCE_ID" in (
-        capsys.readouterr().err
-    )
+    assert steps.calls == NO_AURA_ORDER
+    assert capsys.readouterr().err.count(AURA_KEPT) == 1
 
 
 def test_cli_parses_teardown_all() -> None:
     args = cli.build_parser().parse_args(["teardown", "all", "--dry-run"])
     assert (args.platform, args.command, args.dry_run) == ("teardown", "all", True)
+    assert args.delete_aura is False
+    args = cli.build_parser().parse_args(["teardown", "all", "--delete-aura"])
+    assert args.delete_aura is True
