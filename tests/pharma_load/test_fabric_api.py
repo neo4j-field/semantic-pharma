@@ -9,10 +9,12 @@ Rules:
   ``Location`` or ``continuationUri`` on another host, raises before any
   request, so the token never leaves Fabric.
 - A GET is retried on a server error. A POST or PATCH is retried only on a
-  429, since a retried create can run twice.
+  429, with or without ``Retry-After``, since a retried create can run twice.
 - ``Retry-After`` counts only as whole seconds, the form Learn documents.
-  Any other value, such as ``soon`` or an HTTP date, waits ``default_poll_s``.
-  A retry waits at most the policy's ``retry_backoff_max``.
+  Any other value, such as ``soon``, ``1.5`` or an HTTP date, waits
+  ``default_poll_s``, and so does a 429 with no ``Retry-After``. A retry
+  waits at most the policy's ``retry_backoff_max``, and a poll never waits
+  past ``poll_timeout_s`` or less than 0.
 - ``list_all`` follows ``continuationUri`` until a page has none or an empty
   one. A page with a ``continuationToken`` but no ``continuationUri`` raises,
   and so does a ``continuationUri`` already fetched.
@@ -384,18 +386,27 @@ def test_the_token_is_asked_for_the_fabric_scope_only() -> None:
 DONE = {"id": LH, "displayName": "example_lh"}
 
 
-def create_fx(status: int, headers: dict[str, str] | None = None) -> Fixture:
-    return fx("lakehouse_create_202", status=status, body=None, headers=headers)
+def create_fx(
+    status: int,
+    headers: dict[str, str] | None = None,
+    drop: tuple[str, ...] = (),
+) -> Fixture:
+    return fx(
+        "lakehouse_create_202", status=status, body=None, headers=headers, drop=drop
+    )
+
+
+NO_RETRY_AFTER = ("Retry-After",)
 
 
 @pytest.mark.parametrize(
     "failed",
     [
-        create_fx(500),
+        create_fx(500, drop=NO_RETRY_AFTER),
         create_fx(503, {"Retry-After": "7"}),
         Fixture.model_validate(
             {
-                **create_fx(500).model_dump(mode="json"),
+                **create_fx(500, drop=NO_RETRY_AFTER).model_dump(mode="json"),
                 "request": {"method": "PATCH", "url": f"{BASE}/workspaces/{WS}"},
             }
         ),
@@ -425,6 +436,21 @@ def test_a_throttled_post_is_retried(make: Make) -> None:
     assert (len(transport.received), time.sleeps) == (2, [7.0])
 
 
+def test_a_throttled_post_with_no_retry_after_waits_the_default(make: Make) -> None:
+    throttled = create_fx(429, drop=NO_RETRY_AFTER)
+    done = fx("lakehouse_create_202", status=201, body=DONE)
+    client, transport, time = make(throttled, done, retry_total=3)
+    assert parse(Thing, client.send_for_result("POST", CREATE, {})).id == LH
+    assert (len(transport.received), time.sleeps) == (2, [5.0])
+
+
+def test_a_throttled_get_with_no_retry_after_waits_the_default(make: Make) -> None:
+    throttled = fx("workspace_get", status=429, body=None)
+    client, transport, time = make(throttled, "workspace_get", retry_total=3)
+    assert get_thing(client).id == WS
+    assert (len(transport.received), time.sleeps) == (2, [5.0])
+
+
 def test_a_get_is_retried_on_a_server_error(make: Make) -> None:
     failed = fx("workspace_get", status=500, body=None)
     client, transport, _ = make(failed, "workspace_get", retry_total=3)
@@ -441,7 +467,7 @@ def test_a_retry_waits_at_most_the_backoff_max(make: Make) -> None:
     assert time.sleeps == [120.0]
 
 
-BAD_RETRY_AFTER = ["soon", "Fri, 01 Jan 2100 00:00:00 GMT"]
+BAD_RETRY_AFTER = ["soon", "Fri, 01 Jan 2100 00:00:00 GMT", "1.5", "-1", "nan"]
 
 
 @pytest.mark.parametrize("after", BAD_RETRY_AFTER)
@@ -477,6 +503,32 @@ def test_a_poll_never_sleeps_past_the_timeout(make: Make) -> None:
     with pytest.raises(FabricApiError, match="timed out"):
         client.send_and_wait("POST", LOAD, {})
     assert time.sleeps == [60.0]
+
+
+def test_a_poll_past_the_deadline_sleeps_0_then_times_out() -> None:
+    """The clock passes the deadline between the check and the next sleep."""
+    clock = iter([0.0, 0.0, 29.99999, 30.00001])
+    last = [0.0]
+
+    def now() -> float:
+        last[0] = next(clock, last[0])
+        return last[0]
+
+    sleeps: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        if seconds < 0:
+            raise ValueError("sleep length must be non-negative")
+        sleeps.append(seconds)
+
+    fixtures = [fx("load_table_202"), fx("operation_running"), fx("operation_running")]
+    transport = ReplayTransport(fixtures)
+    auth = AzureAuth(credential=StaticCredential(), transport=transport)
+    client = FabricClient(auth, Pacing(sleep, now, retry_total=0, poll_timeout_s=30))
+    with pytest.raises(FabricApiError, match="timed out"):
+        client.send_and_wait("POST", LOAD, {})
+    assert sleeps == [30.0, 0.0]
+    transport.assert_all_used()
 
 
 def test_a_202_with_no_location_raises(make: Make) -> None:

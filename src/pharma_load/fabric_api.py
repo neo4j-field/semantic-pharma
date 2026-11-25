@@ -130,12 +130,14 @@ def _retry_after_s(value: str | None, fallback: float) -> float:
 class _InjectedSleepRetry(RetryPolicy[HttpRequest, HttpResponse]):
     """azure-core's ``RetryPolicy``, sleeping through ``sleep`` not the transport.
 
-    A POST or PATCH is retried only on a 429. azure-core retries them on 500,
-    503 and 504 too, and on any status with ``Retry-After``, so a create that
-    succeeded before its error could run twice. A ``Retry-After`` sleep is
-    capped at ``retry_backoff_max``. One that is not whole seconds sleeps
-    ``fallback_s``, not the backoff, whose first step is 0 and would retry a
-    throttled call at once.
+    A POST or PATCH is retried only on a 429, with or without
+    ``Retry-After``, while retries are left. Plain azure-core retries them on
+    500, 503 and 504 too, and on any status with ``Retry-After``, so a create
+    that succeeded before its error could run twice. Plain azure-core does
+    not retry a 429 POST with no ``Retry-After``. A ``Retry-After`` sleep is
+    capped at ``retry_backoff_max``. One that is not whole seconds, and a 429
+    with none, sleeps ``fallback_s``, not the backoff, whose first step is 0
+    and would retry a throttled call at once.
     """
 
     def __init__(
@@ -151,9 +153,9 @@ class _InjectedSleepRetry(RetryPolicy[HttpRequest, HttpResponse]):
     def is_retry(
         self, settings: dict[str, Any], response: PipelineResponse[Any, Any]
     ) -> bool:
-        method = response.http_request.method.upper()
-        if method in {"POST", "PATCH"} and response.http_response.status_code != 429:
-            return False
+        if response.http_request.method.upper() in {"POST", "PATCH"}:
+            throttled = response.http_response.status_code == 429
+            return throttled and bool(settings["total"])
         return bool(super().is_retry(settings, response))
 
     def sleep(
@@ -163,7 +165,8 @@ class _InjectedSleepRetry(RetryPolicy[HttpRequest, HttpResponse]):
         response: PipelineResponse[Any, Any] | None = None,
     ) -> None:
         after = response.http_response.headers.get("Retry-After") if response else None
-        if after:
+        throttled = response is not None and response.http_response.status_code == 429
+        if after or throttled:
             delay = min(
                 _retry_after_s(after, self._fallback_s), settings["max_backoff"]
             )
@@ -288,7 +291,7 @@ class FabricClient:
         while True:
             after = response.headers.get("Retry-After")
             delay = _retry_after_s(after, self._pacing.default_poll_s)
-            self._pacing.sleep(min(delay, deadline - self._pacing.clock()))
+            self._pacing.sleep(max(0.0, min(delay, deadline - self._pacing.clock())))
             response = self._send("GET", location)
             operation = parse(Operation, response)
             if operation.status == "Succeeded":
