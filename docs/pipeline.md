@@ -157,7 +157,7 @@ uv run pharma-eval run --batch B1 --rerun-infra \
 - **Re-runs:** `--rerun-infra` re-runs only the runs whose last attempt failed for an infra reason. A retry adds a new record, and the scorer keeps the last one.
 - **Exit codes:** The harness exits 2 on a config error or a refused model request, and 3 when infra failures remain.
 - **Pilot gate:** The pilot runs one replicate per arm per eval question. It must finish with zero infra failures. Pilot scores are never reported.
-- **Freeze gate:** After the pilot, freeze both layer snapshots and the harness version. The holdout author then writes six new questions and their golden answers. The freeze opens gate G5.
+- **Freeze gate:** After the pilot, freeze both layer snapshots and the harness version. The holdout set already exists, and the layers take no changes based on it. If the pilot forces a layer change, rewrite the holdout set before the full batch. The freeze opens gate G5.
 - **Batch gate:** The full batch must hold a record for every run, and every infra failure must be re-run or counted.
 
 The harness and its rules are in [evaluation.md](evaluation.md). Batch steps are in [runbooks/eval-and-teardown.md](runbooks/eval-and-teardown.md).
@@ -209,6 +209,6 @@ The plan in [semantic-plan.md](semantic-plan.md) still marks every phase Pending
 | P4a | Databricks semantic layer | Built | The layer is deployed live from a real-data compile, except the Pages. The Genie space exists. The verify log shows the row filter and mask live on Databricks. |
 | P4b | Neo4j knowledge layer | Partly built | The builder and Cypher files exist. No build, check or snapshot output exists. |
 | P5 | Agent and eval harness | Built | The harness, scorer, auditor, report and dry run exist with tests. No batch has run. |
-| P6 | Pilot and freeze | Not started | `eval/results/` and the holdout set do not exist. |
+| P6 | Pilot and freeze | Not started | `eval/results/` does not exist. The holdout set was added after `88bc074`, in `e891a83` on 2026-11-24. |
 | P7 | Full runs | Not started | No batch results exist. |
 | P8 | Write-up | Not started | `docs/results.md` does not exist. |

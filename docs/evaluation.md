@@ -15,7 +15,7 @@ The stage order and commands are in [pipeline.md](pipeline.md). The layers behin
 
 - **Eval set:** The eval set is Q1 to Q14 in `eval/questions/questions.yaml`. Every eval question has a checker rule and a golden answer.
 - **Dev set:** The dev set is DEV01 to DEV10 in `eval/questions/dev.yaml`. Builders and harness checks use it. Dev questions have no checker and no golden answer, and their runs are never reported.
-- **Holdout set:** The holdout set is six questions in `eval/questions/holdout.yaml`. The holdout author writes them and `eval/golden/holdout_answers.json` after the freeze. Neither file exists yet.
+- **Holdout set:** The holdout set is six questions in `eval/questions/holdout.yaml`. An author who never read the semantic layers wrote them before the freeze. `pharma-data golden --holdout` builds their key, `eval/golden/holdout_answers.json`.
 - **Question fields:** Each question has an id, category, role, question text, trap list, check rule, platforms, policy tags, purpose and checker name.
 - **As-of date:** Every question treats 2026-09-30 as today.
 

@@ -926,7 +926,7 @@ The graph holds 11 Metric nodes [KLR], which matches this list.
 
 ### 5.3 Business rules
 
-These rules live outside both warehouses [MB]. The conversation copy holds the first five [MBC]. The execution copy adds the last three.
+In the original, these rules live outside both warehouses [MB]. The conversation copy holds the first five [MBC]. The execution copy adds the last three. This project's `semantic/shared/knowledge/business_rules.yaml` holds only the first five, and both semantic layers compile them from it.
 
 | Rule | Text in brief | Columns it touches | Evidence |
 |---|---|---|---|

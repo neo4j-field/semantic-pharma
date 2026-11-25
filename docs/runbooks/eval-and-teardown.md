@@ -25,7 +25,7 @@ Related docs:
 - **Replicate:** A replicate is one repeat of a run. The full batch uses 5 replicates.
 - **Pilot:** The pilot is one replicate per arm per eval question. It finds infra and contract bugs. Pilot scores are never reported.
 - **Freeze:** The freeze fixes both layers and the harness before the full batch. After the freeze, nothing in the layers or the harness changes.
-- **Holdout set:** The holdout set is six new questions that the holdout author writes after the freeze. It tests whether a layer was tuned to the eval set.
+- **Holdout set:** The holdout set is six questions by an author who never read the semantic layers. The layers take no changes based on them. It tests whether a layer was tuned to the eval set.
 - **Infra failure:** An infra failure is a run that a platform or network problem ended. Only infra failures are re-run.
 - **Role principal:** A role principal is the service principal for one business role. Every tool call in a run uses the principal for the question's role.
 
@@ -185,9 +185,9 @@ git rev-parse HEAD
 
 After the freeze, make no changes to the layers, `eval/config/` or `src/`.
 
-### 8. Add the holdout set
+### 8. Check the holdout set
 
-The holdout author writes six questions into `eval/questions/holdout.yaml`. The author writes their answer key into `eval/golden/holdout_answers.json`. No command generates the holdout answer key yet. The key must carry the same `manifest_hash` as `eval/golden/golden_answers.json`, and it must use no eval question id.
+The holdout set is already in the repo. An author who never read the semantic layers wrote its six questions in `eval/questions/holdout.yaml`. `uv run pharma-data golden --holdout` builds their answer key, `eval/golden/holdout_answers.json`. If the pilot forced a layer change, rewrite the holdout set before this step. The key must carry the same `manifest_hash` as `eval/golden/golden_answers.json`, and it must use no eval question id.
 
 ```bash
 ls eval/questions/holdout.yaml eval/golden/holdout_answers.json

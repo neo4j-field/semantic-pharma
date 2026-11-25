@@ -29,7 +29,7 @@ The original experiments admitted several biases. The biggest were that only the
 - Gating asymmetry. B was gated and A was audited afterwards before. Now every arm runs under the same platform enforcement and the same audit.
 - Small samples. The original used three runs per question. Now each arm runs five times per question, and results carry confidence intervals.
 - Grader dependence. The original relied on one LLM grader. Now a deterministic checker scores first, one blind LLM grader follows, and a human spot-checks a sample.
-- Tuning to the test. The original refined scenarios during development. Now both layers freeze before the full runs, and a holdout question set is written after the freeze.
+- Tuning to the test. The original refined scenarios during development. Now both layers freeze before the full runs. An author who never read the layers writes a holdout question set, and the layers take no changes based on it.
 
 ### Added
 
@@ -89,7 +89,7 @@ A comparison is fair when the arms differ only in the semantic layer. Everything
 | One model | One outer model stays as a control. A second model is an optional robustness run. |
 | LLM grader | A deterministic checker scores first. One blind LLM grader follows. A human reviews 10% of runs. |
 | Oracle approves everything | This applies only to experiment 2, which this plan does not run. |
-| Scenarios refined during development | Layers freeze before the full runs. Six holdout questions are written after the freeze. |
+| Scenarios refined during development | Layers freeze before the full runs. An author who never read the layers writes six holdout questions. |
 | Same person wrote tasks and built the layer | Separate builders build the layers. The holdout author builds neither. |
 | Runs assembled from batches with re-runs | One batch runs, interleaved, with a written re-run rule. |
 | B gated, A audited afterwards | All arms run under the same enforcement and the same audit. |
@@ -251,7 +251,7 @@ These contracts let the workstreams run in parallel. Each one is written down in
 
 - `eval/questions/questions.yaml` holds the 14 eval questions. Each entry has an id, a category, a role, the question text, the traps, the check rule, the platforms touched and the policy tags.
 - `eval/questions/dev.yaml` holds the dev questions that builders may use for tuning and for Genie benchmarks. No dev question paraphrases an eval question.
-- `eval/questions/holdout.yaml` is written after the freeze. It stays out of every builder's worktree until phase 7.
+- `eval/questions/holdout.yaml` is written before the freeze by an author who never read the layers. It stays out of every builder's worktree until phase 7.
 - `eval/golden/golden_answers.json` is produced by `pharma-data golden` from generator output. It records the manifest hash it was built from.
 - `eval/golden/reference_sql/` holds a reference query per question per platform. Each one reproduces the generator's golden answer on the loaded platform.
 
@@ -563,7 +563,7 @@ semantic-pharma/
     databricks/                  generated and reviewed artifacts: metric views, SQL, serialized_space, snapshot
     neo4j/                       constraints, Cypher, snapshot
   eval/
-    questions/                   questions.yaml, dev.yaml, holdout.yaml after the freeze
+    questions/                   questions.yaml, dev.yaml, holdout.yaml
     golden/                      golden_answers.json from P0, reference_sql/ from P5
     grader/                      grader prompts
     results/<batch>/             runs.jsonl, scores.csv, transcripts/
