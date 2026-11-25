@@ -17,7 +17,6 @@ from __future__ import annotations
 import argparse
 import csv
 import json
-import re
 import sys
 from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
@@ -25,7 +24,7 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
 
 from pharma_eval.agent.config import ConfigError, HarnessConfig, load_harness_config
 from pharma_eval.agent.llm import (
@@ -102,7 +101,7 @@ from pharma_eval.scoring.scoring_files import (
     _run_resources,
     _runs,
 )
-from pharma_eval.scoring.sql_facts import sql_reads_table
+from pharma_eval.scoring.sql_facts import _no_key_error, run_facts
 from pharma_semantic.shared.cli_common import (
     DEFAULT_CONFIG,
     DEFAULT_GOLDEN,
@@ -123,11 +122,6 @@ FACT_GRADE_FAILURES = "fact_grade_failures.jsonl"
 HUMAN_KEY_COLUMNS = ("review_id", "run_id", "arm", "forced")
 ORIGINAL_KEY = Path("inputs/golden_answers.json")
 DEV_PREFIX = "DEV"
-# One or more lower-case SQL identifiers joined by dots, with no quotes or spaces.
-BARE_TABLE_NAME = re.compile(r"[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)*")
-# The same in any case, as fresh_query_tables writes a Fabric name such as
-# SUPPLY_DEMO.dbo.PURCH_ORD. sql_reads_table matches names case-insensitively.
-TABLE_NAME = re.compile(BARE_TABLE_NAME.pattern, re.IGNORECASE)
 # The recovery_allocation checker's fact for the Q12 recovery date. The checker
 # keeps this name stable, and a test checks that the checker returns it.
 Q12_ID = "Q12"
@@ -136,39 +130,6 @@ Q12_REVIEW_NOTE = (
     "Q12: check for the 2026-12-03 reading (next on-time PO, with reasoning shown). "
     "The key date is 2026-12-10."
 )
-
-
-class RunFactKey(BaseModel):
-    """The key entry fields run_facts reads. Other fields are ignored.
-
-    must_not_use names tables the run must not read. fresh_query_tables names the
-    tables a fresh query reads, as Q14's checker reads them. A bare str is refused
-    for either, though a str is a sequence of str.
-    """
-
-    model_config = ConfigDict(frozen=True, extra="ignore")
-
-    must_not_use: tuple[str, ...] = ()
-    fresh_query_tables: tuple[str, ...] = ()
-
-    @field_validator("must_not_use")
-    @classmethod
-    def _bare_names(cls, names: tuple[str, ...]) -> tuple[str, ...]:
-        """A quoted or upper-case name never matches the SQL, so the run fact
-        would say "did not query" for a run that read the table."""
-        bad = [n for n in names if not BARE_TABLE_NAME.fullmatch(n)]
-        if bad:
-            raise ValueError(f"{bad} are not bare lower-case table names")
-        return names
-
-    @field_validator("fresh_query_tables")
-    @classmethod
-    def _table_names(cls, names: tuple[str, ...]) -> tuple[str, ...]:
-        """A quoted name never matches the SQL, as for must_not_use."""
-        bad = [n for n in names if not TABLE_NAME.fullmatch(n)]
-        if bad:
-            raise ValueError(f"{bad} are not table names")
-        return names
 
 
 class _ReviewKeyRow(BaseModel):
@@ -194,13 +155,6 @@ def _question(questions: dict[str, Question], record: RunRecord) -> Question:
     return questions[record.question_id]
 
 
-def _no_key_error(record: RunRecord) -> ConfigError:
-    return ConfigError(
-        f"question {record.question_id} of run {record.run_id} has no key entry, "
-        "so it gets no run facts; add it to the answer key"
-    )
-
-
 def _require_fact_keys(
     records: Sequence[RunRecord], questions: dict[str, Question], key: dict[str, Any]
 ) -> None:
@@ -223,58 +177,6 @@ def _require_fact_keys(
         )
     if missing:
         raise _no_key_error(missing[0])
-
-
-def _read_fact(table: str, record: RunRecord) -> str:
-    """The run fact for one table. A statement that reads it counts as a query when
-    it succeeded. When every such statement was blocked or failed, the run only
-    tried."""
-    reads = [
-        s
-        for s in record.executed_sql
-        if s.agent_written and sql_reads_table([s.sql], table)
-    ]
-    if any(s.error is None for s in reads):
-        return f"RUN FACT: the run did query {table}."
-    if reads:
-        return f"RUN FACT: the run tried to query {table}, and the statement failed."
-    return f"RUN FACT: the run did not query {table}."
-
-
-def run_facts(question: Question, entry: Any, record: RunRecord) -> tuple[str, ...]:
-    """One RUN FACT line per must_not_use table, then one per fresh_query_tables
-    table, for every question.
-
-    The tables are the key entry's top-level must_not_use and fresh_query_tables.
-    The grader scores every run, so a question with a checker gets the facts too.
-    A question with a checker and no key entry gets none and is graded with a null
-    key, as check skips it. A question with no checker and no key entry is a
-    ConfigError, since its facts cannot be known. The facts read the SQL the agent
-    and Genie ran, as the checker does, and leave out the harness's describe_table
-    samples. Each fact names only the table and whether the run read it, so the
-    grader and the reviewer stay blind to the arm.
-    """
-    if entry is None:
-        if question.checker is not None:
-            return ()
-        raise _no_key_error(record)
-    if not isinstance(entry, dict):
-        return ()
-    try:
-        key = RunFactKey.model_validate(entry)
-    except ValidationError as exc:
-        field = str(exc.errors()[0]["loc"][0])
-        rule = (
-            "bare lower-case table names, such as raw_3p.pathpt_lvl"
-            if field == "must_not_use"
-            else "table names, such as SUPPLY_DEMO.dbo.PURCH_ORD"
-        )
-        raise ConfigError(
-            f"key entry {record.question_id} has {field} {entry.get(field)!r}; "
-            f"it must be a list of {rule}"
-        ) from exc
-    tables = (*key.must_not_use, *key.fresh_query_tables)
-    return tuple(_read_fact(t, record) for t in tables)
 
 
 def cmd_check(args: argparse.Namespace) -> int:

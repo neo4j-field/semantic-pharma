@@ -5,7 +5,12 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Iterator
 
+from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
+
+from pharma_eval.agent.config import ConfigError
 from pharma_eval.agent.sql_guard import QUOTING_RULES, strip_sql
+from pharma_eval.questions import Question
+from pharma_eval.records import RunRecord
 
 _SQL_IDENT = r"[`\"\[]?\w+[`\"\]]?"
 
@@ -138,3 +143,102 @@ def sql_reads_table(executed_sql: Iterable[str], table: str) -> bool:
             ):
                 return True
     return False
+
+
+# One or more lower-case SQL identifiers joined by dots, with no quotes or spaces.
+BARE_TABLE_NAME = re.compile(r"[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)*")
+# The same in any case, as fresh_query_tables writes a Fabric name such as
+# SUPPLY_DEMO.dbo.PURCH_ORD. sql_reads_table matches names case-insensitively.
+TABLE_NAME = re.compile(BARE_TABLE_NAME.pattern, re.IGNORECASE)
+
+
+class RunFactKey(BaseModel):
+    """The key entry fields run_facts reads. Other fields are ignored.
+
+    must_not_use names tables the run must not read. fresh_query_tables names the
+    tables a fresh query reads, as Q14's checker reads them. A bare str is refused
+    for either, though a str is a sequence of str.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    must_not_use: tuple[str, ...] = ()
+    fresh_query_tables: tuple[str, ...] = ()
+
+    @field_validator("must_not_use")
+    @classmethod
+    def _bare_names(cls, names: tuple[str, ...]) -> tuple[str, ...]:
+        """A quoted or upper-case name never matches the SQL, so the run fact
+        would say "did not query" for a run that read the table."""
+        bad = [n for n in names if not BARE_TABLE_NAME.fullmatch(n)]
+        if bad:
+            raise ValueError(f"{bad} are not bare lower-case table names")
+        return names
+
+    @field_validator("fresh_query_tables")
+    @classmethod
+    def _table_names(cls, names: tuple[str, ...]) -> tuple[str, ...]:
+        """A quoted name never matches the SQL, as for must_not_use."""
+        bad = [n for n in names if not TABLE_NAME.fullmatch(n)]
+        if bad:
+            raise ValueError(f"{bad} are not table names")
+        return names
+
+
+def _no_key_error(record: RunRecord) -> ConfigError:
+    return ConfigError(
+        f"question {record.question_id} of run {record.run_id} has no key entry, "
+        "so it gets no run facts; add it to the answer key"
+    )
+
+
+def _read_fact(table: str, record: RunRecord) -> str:
+    """The run fact for one table. A statement that reads it counts as a query when
+    it succeeded. When every such statement was blocked or failed, the run only
+    tried."""
+    reads = [
+        s
+        for s in record.executed_sql
+        if s.agent_written and sql_reads_table([s.sql], table)
+    ]
+    if any(s.error is None for s in reads):
+        return f"RUN FACT: the run did query {table}."
+    if reads:
+        return f"RUN FACT: the run tried to query {table}, and the statement failed."
+    return f"RUN FACT: the run did not query {table}."
+
+
+def run_facts(question: Question, entry: object, record: RunRecord) -> tuple[str, ...]:
+    """One RUN FACT line per must_not_use table, then one per fresh_query_tables
+    table, for every question.
+
+    The tables are the key entry's top-level must_not_use and fresh_query_tables.
+    The grader scores every run, so a question with a checker gets the facts too.
+    A question with a checker and no key entry gets none and is graded with a null
+    key, as check skips it. A question with no checker and no key entry is a
+    ConfigError, since its facts cannot be known. The facts read the SQL the agent
+    and Genie ran, as the checker does, and leave out the harness's describe_table
+    samples. Each fact names only the table and whether the run read it, so the
+    grader and the reviewer stay blind to the arm.
+    """
+    if entry is None:
+        if question.checker is not None:
+            return ()
+        raise _no_key_error(record)
+    if not isinstance(entry, dict):
+        return ()
+    try:
+        key = RunFactKey.model_validate(entry)
+    except ValidationError as exc:
+        field = str(exc.errors()[0]["loc"][0])
+        rule = (
+            "bare lower-case table names, such as raw_3p.pathpt_lvl"
+            if field == "must_not_use"
+            else "table names, such as SUPPLY_DEMO.dbo.PURCH_ORD"
+        )
+        raise ConfigError(
+            f"key entry {record.question_id} has {field} {entry.get(field)!r}; "
+            f"it must be a list of {rule}"
+        ) from exc
+    tables = (*key.must_not_use, *key.fresh_query_tables)
+    return tuple(_read_fact(t, record) for t in tables)

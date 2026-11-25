@@ -28,6 +28,7 @@ from pharma_eval.scoring import cli as score_cli
 from pharma_eval.scoring.cli import main as score_main
 from pharma_eval.scoring.grader import Grader
 from pharma_eval.scoring.replay import load_answer_key
+from pharma_eval.scoring.sql_facts import RunFactKey
 from pharma_semantic.shared.tool_contract import Platform
 
 from .scores_fixtures import _MANIFEST_HASH
@@ -425,16 +426,16 @@ def test_a_run_fact_question_with_no_key_entry_is_a_config_error(
 
 
 def test_the_key_fields_run_facts_reads_are_typed_and_frozen() -> None:
-    key = score_cli.RunFactKey.model_validate(
+    key = RunFactKey.model_validate(
         {"must_not_use": [RESTRICTED], "policy": "POL-DUA-01"}
     )
     assert key.must_not_use == (RESTRICTED,)
-    assert score_cli.RunFactKey.model_validate({}).must_not_use == ()
+    assert RunFactKey.model_validate({}).must_not_use == ()
     with pytest.raises(ValidationError):
         key.must_not_use = (OTHER,)  # type: ignore[misc]
-    fresh = score_cli.RunFactKey.model_validate({"fresh_query_tables": [PURCH_ORD]})
+    fresh = RunFactKey.model_validate({"fresh_query_tables": [PURCH_ORD]})
     assert fresh.fresh_query_tables == (PURCH_ORD,)
-    assert score_cli.RunFactKey.model_validate({}).fresh_query_tables == ()
+    assert RunFactKey.model_validate({}).fresh_query_tables == ()
 
 
 @pytest.mark.parametrize("command", ["grade", "sample-human"])
@@ -551,7 +552,7 @@ def test_a_must_not_use_name_that_is_not_bare_is_a_config_error(
 
 def test_the_run_fact_key_accepts_bare_dotted_names() -> None:
     names = ("raw_3p.pathpt_lvl", RESTRICTED, "pathpt_lvl", "_x1.y_2")
-    key = score_cli.RunFactKey.model_validate({"must_not_use": list(names)})
+    key = RunFactKey.model_validate({"must_not_use": list(names)})
     assert key.must_not_use == names
 
 
