@@ -226,7 +226,7 @@ The new columns follow the original ones.
 | `replicate` | The replicate number. |
 | `started_at` | The run start time. |
 | `sql_cap` | The SQL cap, 0.5, when the run broke a SQL rule. It is empty otherwise. |
-| `sql_cap_reason` | The broken rules and their tables, such as `must_not_use:<table>`, joined by `;`. |
+| `sql_cap_reason` | The broken rules and their tables, such as `must_not_use:<table>`, joined by `;`. A holdout run names the rules only, since its tables are holdout key content. |
 
 ### Statistics
 
