@@ -2,8 +2,9 @@
 
 Commit 1c06e5f rewrote ``golden_answers.json`` and ``contracts/tables.json`` with
 one record per line to keep them under the file length limit, while the builders
-still write ``indent=2``. Those two files are compared as parsed JSON values. Every
-other file is compared byte for byte.
+still write ``indent=2``. Those two files are compared after both are parsed and
+written again in one layout, so key order and value types such as ``1`` against
+``true`` or ``1.0`` still count. Every other file is compared byte for byte.
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ from pharma_semantic.shared.contracts import TABLES_CONTRACT, write_tables_contr
 from pharma_semantic.shared.knowledge import DEFAULT_KNOWLEDGE_DIR, load_knowledge
 from pharma_semantic.shared.manifest import load_manifest
 
-REPO = Path(__file__).parents[2]
+REPO = Path(__file__).resolve().parents[2]
 GOLDEN = REPO / "eval" / "golden"
 CONTRACTS = REPO / "contracts"
 
@@ -43,8 +44,13 @@ def contracts_dir(data_dir: Path, tmp_path_factory: pytest.TempPathFactory) -> P
     return out
 
 
+def _layout(path: Path) -> str:
+    """The file's JSON in one layout: key order and value types are kept."""
+    return json.dumps(json.loads(path.read_text(encoding="utf-8")), indent=1)
+
+
 def _same_json(fresh: Path, committed: Path) -> None:
-    assert json.loads(fresh.read_text()) == json.loads(committed.read_text()), (
+    assert _layout(fresh) == _layout(committed), (
         f"{committed.relative_to(REPO)} differs from a fresh build"
     )
 
