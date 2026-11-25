@@ -295,6 +295,9 @@ def cmd_grade(args: argparse.Namespace) -> int:
     questions = _questions(args.questions)
     records = _runs(args.results_dir)
     key = _keys(args, records)
+    # Every run of the batch, whatever --run-id selects, and before the count,
+    # so the --max-calls 0 count step also refuses a missing entry, at no cost.
+    _require_key_entries(records, questions, key, key_files(args))
     out_path = args.results_dir / "grades.jsonl"
     existing = read_jsonl(out_path)
     completed = [r for r in records if not (r.infra_error or r.context_too_long)]
@@ -311,9 +314,8 @@ def cmd_grade(args: argparse.Namespace) -> int:
             f"{len(todo)} runs to grade, more than --max-calls {max_calls}; raise "
             "--max-calls or name runs with --run-id"
         )
-    # Every key entry and run fact is read before the first grader call, so a
-    # config error stops the batch before it spends anything.
-    _require_key_entries(todo, questions, key, key_files(args))
+    # Every run fact is read before the first grader call, so a config error
+    # stops the batch before it spends anything.
     inputs = []
     for record in todo:
         entry = key[record.question_id]

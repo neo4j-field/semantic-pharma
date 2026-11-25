@@ -425,6 +425,46 @@ def test_a_run_fact_question_with_no_key_entry_is_a_config_error(
     assert sorted(p.name for p in (tmp_path / "B1").iterdir()) == ["runs.jsonl"]
 
 
+@pytest.mark.parametrize(
+    "select",
+    [
+        ["--max-calls", "0"],
+        ["--run-id", "B1_W_H8_r1", "--max-calls", "0"],
+        ["--run-id", "B1_W_H8_r1", "--max-calls", "1"],
+    ],
+    ids=["count step", "count step for one run", "one paid run"],
+)
+def test_grade_checks_every_key_entry_before_the_count_and_any_call(
+    root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    select: list[str],
+) -> None:
+    """H7 has no key entry. grade checks every run of the batch, whatever
+    --run-id selects, before the --max-calls count. So the $0 count step
+    refuses the batch, and grading H8 alone makes no call."""
+    runs = [
+        _record("B1_W_H8_r1", "H8", [], holdout=True),
+        _record("B1_W_H7_r1", "H7", [_statement("run_sql", QUERY)], holdout=True),
+    ]
+    args = _gov_batch(root, tmp_path, runs)
+    holdout_key = Path(args[args.index("--holdout-key") + 1])
+    data = json.loads(holdout_key.read_text())
+    del data["answers"]["H7"]
+    holdout_key.write_text(json.dumps(data))
+    llm = ScriptedLLM([text_response(REPLY)])
+    monkeypatch.setattr(
+        score_cli, "_grader", lambda _args: Grader.from_dir(llm, root / "eval/grader")
+    )
+    assert score_main(["grade", *args, *select]) == 2
+    err = capsys.readouterr().err
+    assert "question H7 of run B1_W_H7_r1 has no entry in" in err
+    assert "--max-calls" not in err
+    assert llm.requests == []
+    assert sorted(p.name for p in (tmp_path / "B1").iterdir()) == ["runs.jsonl"]
+
+
 @pytest.mark.parametrize("command", ["grade", "sample-human"])
 def test_a_null_key_entry_is_a_config_error(
     root: Path,
