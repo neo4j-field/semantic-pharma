@@ -497,6 +497,7 @@ uv run pharma-infra fabric capacity delete
 - **Warehouse delete:** `warehouse delete` empties `DATABRICKS_WAREHOUSE_ID` after it deletes the warehouse. It also empties the id when the warehouse is already `DELETED` or `DELETING`. It empties the id in `.env` only when the `.env` value is that warehouse. A different id in `.env` stays, with a WARN.
 - **Warehouse not found:** When the warehouse is not in the workspace, `warehouse delete` keeps `DATABRICKS_WAREHOUSE_ID`. It prints a WARN that names the id and the host, and it exits 0. Check the host, then empty the id by hand.
 - **Shell setting:** After a delete, the command warns when your shell still sets `DATABRICKS_WAREHOUSE_ID`. Run `unset DATABRICKS_WAREHOUSE_ID` to clear it.
+- **Crash after resume:** `teardown all` resumes the Fabric capacity before its delete steps. If the command crashes after that, from a code error or Ctrl-C, the capacity can stay running and keep billing. Run `uv run pharma-infra fabric capacity suspend` by hand. Then run `uv run pharma-infra fabric capacity show` and check that the state reads `Paused`. The Azure portal also shows the status. A later change makes teardown suspend the capacity itself in this case.
 
 ### 6. Check the portals
 
