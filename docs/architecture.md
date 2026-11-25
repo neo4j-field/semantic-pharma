@@ -152,15 +152,15 @@ Each package under `src/` has a console script in `pyproject.toml`. The project 
 
 In every arm, the agent can write its own SQL and run it with `run_sql`. The layers mostly change what the agent knows before it writes that SQL. Only arm D has a layer that writes SQL for it.
 
-- **Arm W:** The agent writes all of its SQL. It works from the table names, the short table descriptions and a few sample rows.
+- **Arm W:** The agent writes all of its SQL. It works from the table and column names, the column types, the table comments and a few sample rows.
 - **Arm D:** The agent writes its own SQL, or it asks Genie. Genie writes the SQL from the layer's descriptions, metric views, instructions and example queries, then runs it. The `uc_*` tools and `uc_describe` run fixed SQL that the code builds, so the agent does not write it.
-- **Arm N:** The graph does not write SQL. `get_context` gives the agent the matching terms, tables, rules and policies, and the agent then writes its own SQL. The four graph tools run graph queries on Aura and run no SQL.
+- **Arm N:** The graph does not write SQL. `get_context` gives the agent the matching terms, tables, rules and policies, and the agent then writes its own SQL. `get_context` and the four graph tools run graph queries on Aura and run no SQL.
 
 ### Where the SQL runs
 
 - **Databricks SQL:** A `run_sql` call on Databricks runs on the SQL warehouse as the role's service principal. Genie's SQL and the `uc_*` tools also run on a Databricks warehouse as that principal, so the masks and row filters apply.
-- **Fabric SQL:** A `run_sql` call on Fabric goes straight to the Fabric SQL analytics endpoint. It does not pass through Databricks.
-- **Fabric data through Databricks:** Genie and the UC functions read the Fabric tables as `supply_demo.dbo.<table>`. That SQL runs on the Databricks warehouse, which reads the Fabric files in OneLake directly. One query can therefore join data from both platforms. Arms W and N query each platform on its own and combine the results themselves.
+- **Fabric SQL:** A `run_sql` call on Fabric goes straight to the Fabric SQL analytics endpoint. It does not pass through Databricks. With the harness's `auth: azure_cli` setting, every role signs in to Fabric as the operator's `az login`, so Fabric has no per-role identity. The `service_principal` setting signs in each role with its own Entra app.
+- **Fabric data through Databricks:** Genie and the UC functions read the Fabric tables as `supply_demo.dbo.<table>`. That SQL runs on the Databricks warehouse, which reads the Fabric files in OneLake directly. One query can therefore join data from both platforms. The system prompt tells every agent that there is no cross-database join, so the agent queries each platform separately and combines the results itself. Genie and the UC functions are the only parts that join both platforms in one query.
 
 ## The three arms
 
