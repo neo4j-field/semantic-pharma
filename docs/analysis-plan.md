@@ -18,9 +18,9 @@ Each run gets one final score of 0, 0.5 or 1. The final score comes from the fir
 
 1. The human score, when a reviewer scored the run. This human score rule is superseded. The change log entry "2026-11-25, one grader" removed all human scoring.
 2. The grader score. Since 2026-11-25, one grader call checks the answer against the question's SQL facts from `run_facts`, including the facts the checker used to score. The section "Mixed scoring" gives the rule.
-3. The blind LLM grader score.
+3. The blind LLM grader score. This fallback is superseded. Since 2026-11-25, item 2 is the only source. The change log entry "2026-11-25, one grader" records the change.
 
-Every eval question has a checker rule, so eval runs score by rule score unless a human reviewed them. This sentence is superseded. Since 2026-11-25, every run scores by the one grader. The change log entry "2026-11-25, one grader" records the change. A holdout question without a checker rule scores by grader.
+Every eval question has a checker rule, so eval runs score by rule score unless a human reviewed them. This sentence is superseded. Since 2026-11-25, every run scores by the one grader. The change log entry "2026-11-25, one grader" records the change. A holdout question without a checker rule scores by grader. This fallback is superseded. Since 2026-11-25, every question scores by the one grader. The change log entry "2026-11-25, one grader" records the change.
 
 Each question carries equal weight. The arm mean is the mean of per-question means, where a per-question mean averages that arm's replicates of the question.
 
