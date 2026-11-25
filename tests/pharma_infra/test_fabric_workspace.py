@@ -39,7 +39,7 @@ from __future__ import annotations
 
 import inspect
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 import pytest
@@ -1344,6 +1344,50 @@ def test_verify_raises_on_a_404(make_ctx: ContextFactory) -> None:
         workspace.verify_workspace_id(ctx)
     assert excinfo.value.status == 404
     assert excinfo.value.error_code == "WorkspaceNotFound"
+
+
+class ThrottledError(FabricApiError):
+    """A Fabric error whose constructor takes other arguments than the base."""
+
+    def __init__(self, retry_after: float) -> None:
+        super().__init__("throttled", status=429, error_code="TooManyRequests")
+        self.retry_after = retry_after
+
+
+def _in_step() -> None:
+    def call() -> None:
+        raise ThrottledError(retry_after=7.5)
+
+    workspace._step("Get Fabric thing", call)
+
+
+def _in_rerun_hint() -> None:
+    with workspace._rerun_hint(workspace.NOTHING_WRITTEN):
+        raise ThrottledError(retry_after=7.5)
+
+
+@pytest.mark.parametrize(
+    ("raise_it", "message"),
+    [
+        pytest.param(_in_step, "Get Fabric thing failed: throttled", id="step"),
+        pytest.param(_in_rerun_hint, f"throttled. {NOTHING_WRITTEN}", id="rerun-hint"),
+    ],
+)
+def test_a_reworded_error_keeps_its_type_and_attributes(
+    raise_it: Callable[[], None], message: str
+) -> None:
+    # The new message only: the type, status, code and every attribute stay.
+    with pytest.raises(ThrottledError) as excinfo:
+        raise_it()
+    error = excinfo.value
+    assert str(error) == message
+    assert (error.status, error.error_code, error.retry_after) == (
+        429,
+        "TooManyRequests",
+        7.5,
+    )
+    assert isinstance(error.__cause__, ThrottledError)
+    assert str(error.__cause__) == "throttled"
 
 
 # failed reads

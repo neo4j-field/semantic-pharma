@@ -97,8 +97,8 @@ def fabric_items(ctx: Context) -> FabricItems:
 
 
 def _reworded(error: FabricApiError, message: str) -> FabricApiError:
-    """A Fabric error of the same type and status as ``error``, saying ``message``."""
-    return type(error)(message, status=error.status, error_code=error.error_code)
+    """A copy of ``error`` saying ``message``, with its type and every attribute."""
+    return error.reworded(message)
 
 
 def _step[T](what: str, call: Callable[[], T]) -> T:
