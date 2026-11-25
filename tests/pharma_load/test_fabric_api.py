@@ -32,8 +32,9 @@ Rules:
 - ``parse`` raises on a body that does not fit its model. ``one_named``
   returns the one exact match and raises for two or more. With no exact
   match, a name that differs only in case raises and lists every such name,
-  sorted. No match in any case returns None. An exact match wins over names
-  that differ only in case.
+  sorted, with "differs" for one name and "differ" for two or more. No
+  match in any case returns None. An exact match wins over names that
+  differ only in case.
 """
 
 from __future__ import annotations
@@ -189,7 +190,7 @@ def test_a_name_that_differs_only_in_case_raises(make: Make) -> None:
     with pytest.raises(FabricApiError) as raised:
         one_named(things, "Other-WS", "things")
     assert str(raised.value) == (
-        "no things named exactly 'Other-WS'; 'other-ws' differ only in case"
+        "no things named exactly 'Other-WS'; 'other-ws' differs only in case"
     )
 
 
@@ -199,6 +200,21 @@ def test_every_case_only_match_is_listed_sorted() -> None:
     assert str(raised.value) == (
         "no things named exactly 'aB'; 'AB', 'Ab', 'ab' differ only in case"
     )
+
+
+@pytest.mark.parametrize(
+    ("names", "listed"),
+    [
+        (("ab",), "'ab' differs"),
+        (("ab", "AB"), "'AB', 'ab' differ"),
+        (("ab", "AB", "Ab"), "'AB', 'Ab', 'ab' differ"),
+    ],
+    ids=["one", "two", "three"],
+)
+def test_the_verb_agrees_with_the_count(names: tuple[str, ...], listed: str) -> None:
+    with pytest.raises(FabricApiError) as raised:
+        one_named(named(*names), "aB", "things")
+    assert str(raised.value) == (f"no things named exactly 'aB'; {listed} only in case")
 
 
 @pytest.mark.parametrize(
@@ -215,7 +231,7 @@ def test_an_exact_match_wins_over_a_case_only_match(names: tuple[str, str]) -> N
 
 def test_one_named_reads_a_one_pass_iterable() -> None:
     # A generator can be read only once, and the case check still sees it.
-    with pytest.raises(FabricApiError, match="'Example-WS' differ only in case"):
+    with pytest.raises(FabricApiError, match="'Example-WS' differs only in case"):
         one_named(iter(named("Example-WS")), "example-ws", "things")
 
 
