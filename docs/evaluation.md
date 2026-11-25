@@ -20,7 +20,7 @@ Each agent is called an arm. All three arms use the same AI model, the same inst
 - **Planted traps:** Most questions hide a trap in the data, such as an out-of-date table or a forbidden data source. Two plain questions have no trap, so they show how each arm does on easy work.
 - **Policy questions:** Two questions ask for something a data-use policy forbids. The right answer refuses and offers another way to help.
 - **Practice set:** Ten practice questions let the layer builders tune their work. Their results are never reported.
-- **Holdout set:** Six fresh questions are written after the layers are frozen. They show whether a layer was tuned only to the eval questions.
+- **Holdout set:** Six fresh questions come from an author who never read the layers. They were written before the pilot and the freeze. They show whether a layer was tuned only to the eval questions.
 - **Today's date:** Every question treats 30 September 2026 as today.
 
 ## How one run works

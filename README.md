@@ -29,7 +29,7 @@ Each agent is called an **arm**. All three arms use the same AI model, Claude Op
 
 ## How a test works
 
-- **Questions:** Fourteen questions make up the main test. Six holdout questions are written after the layers freeze, to catch a layer tuned only to the main questions. Ten practice questions let builders tune the layers.
+- **Questions:** Fourteen questions make up the main test. Six holdout questions come from an author who never read the layers. They were written before the pilot and the freeze, and they catch a layer tuned only to the main questions. Ten practice questions let builders tune the layers.
 - **Roles:** Each question comes from a business role, such as supply planning or field sales. The agent queries the data under that role's own account, so the platform's access rules apply to every arm.
 - **Agent loop:** The agent reads the question, calls tools, reads the results and repeats. It stops when it answers, or after 25 turns. Every tool is read-only.
 - **Frozen layers:** Both layers are fingerprinted before the scored runs. A changed layer gets a different fingerprint, so any change during the test shows.

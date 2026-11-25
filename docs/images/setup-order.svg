@@ -148,7 +148,7 @@
 <rect x="982.0" y="1270.0" width="196.0" height="28.0" rx="6" fill="#f1f5f9" stroke="#475569" stroke-width="1.5"/>
 <circle cx="997" cy="1284.0" r="10" fill="#ffffff" stroke="#475569" stroke-width="1.2"/>
 <text x="997.0" y="1288.3" font-size="12" text-anchor="middle" fill="#1f2937" font-weight="bold">29</text>
-<text x="1013.0" y="1288.3" font-size="12" text-anchor="start" fill="#1f2937">freeze, write holdout</text>
+<text x="1013.0" y="1288.3" font-size="12" text-anchor="start" fill="#1f2937">freeze layers</text>
 <rect x="982.0" y="1314.0" width="196.0" height="28.0" rx="6" fill="#f1f5f9" stroke="#475569" stroke-width="1.5"/>
 <circle cx="997" cy="1328.0" r="10" fill="#ffffff" stroke="#475569" stroke-width="1.2"/>
 <text x="997.0" y="1332.3" font-size="12" text-anchor="middle" fill="#1f2937" font-weight="bold">30</text>
@@ -161,7 +161,7 @@
 <circle cx="997" cy="1416.0" r="10" fill="#ffffff" stroke="#475569" stroke-width="1.2"/>
 <text x="997.0" y="1420.3" font-size="12" text-anchor="middle" fill="#1f2937" font-weight="bold">32</text>
 <text x="1013.0" y="1420.3" font-size="12" text-anchor="start" fill="#1f2937">teardown</text>
-<text x="1080.0" y="1448.0" font-size="12" text-anchor="middle" fill="#475569">capacity suspend · aura pause</text>
+<text x="1080.0" y="1448.0" font-size="12" text-anchor="middle" fill="#475569">deletes the deployment · Aura stays running</text>
 <path d="M 135.0 154.0 L 135.0 169.0" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 135.0 198.0 L 135.0 213.0" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 135.0 242.0 L 135.0 257.0" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>

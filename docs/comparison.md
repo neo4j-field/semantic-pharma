@@ -130,7 +130,7 @@ The table uses only Q1, Q7 and Q8, so the projects line up. The original figures
 
 - **Run the pilot:** Run 3 arms on all 14 eval questions once. This takes about 53 minutes and costs about $12 to $14. It finds harness bugs before the full batch.
 - **Run B1:** Run the full 300 runs. Only B1 gives confidence intervals, holdout scores and the drift table.
-- **Write the holdout set:** The holdout files do not exist yet. They must exist before B1, or the tuning check is lost.
+- **Use the holdout set:** The holdout files were written on 2026-11-24, before the pilot. B1 scores them on their own as the tuning check.
 - **Report Genie cost:** The `compute_usd` column is empty. Add warehouse and Genie compute cost from billing data, so arm D's true cost shows.
 - **Add vector search to `get_context`:** Word matching misses paraphrased questions. The holdout set will show how much this costs arm N.
 - **Fix arm N's base metadata:** Arm N's `describe_table` returns curated graph descriptions instead of the frozen comments. This breaks the fairness rule. Fix it or disclose it.
