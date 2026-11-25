@@ -1264,6 +1264,19 @@ def test_report_reads_the_forced_runs_from_a_key_file_outside_the_batch(
     assert [r for r in forced if r in listed] == forced
 
 
+def test_report_refuses_a_human_key_path_that_does_not_exist(
+    root: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    results = tmp_path / "B1"
+    _reviewed_q12_batch(root, results)
+    missing = tmp_path / "private" / "human_review_key.csv"
+    report = ["report", "--results-dir", str(results), "--n-boot", "50"]
+
+    assert score_main([*report, "--human-key", str(missing)]) == 2
+    assert f"{missing} does not exist" in capsys.readouterr().err
+    assert not (results / "report.md").exists()
+
+
 def test_governance_section_says_no_completed_runs_on_an_empty_batch() -> None:
     rows = [{**_row("W", "Q1", 0.0), "score": "", "verdict": INFRA_VERDICT}]
     section = _section(build_report(rows, n_boot=50), "Governance and cost")

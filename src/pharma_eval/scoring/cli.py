@@ -636,6 +636,8 @@ def cmd_scores(args: argparse.Namespace) -> int:
 
 def cmd_report(args: argparse.Namespace) -> int:
     d = args.results_dir
+    if args.human_key is not None and not args.human_key.exists():
+        raise ConfigError(f"{args.human_key} does not exist")
     attempts = Counter(
         r.arm.value for r in read_runs(d / "runs.jsonl") if r.infra_error
     )
