@@ -64,14 +64,6 @@ Run "az login" first. The workspace name must not contain spaces or slashes.
 """
 
 
-def workspace_path(ctx: Context) -> str:
-    return f"{ctx.get('FABRIC_WORKSPACE_NAME')}.Workspace"
-
-
-def lakehouse_path(ctx: Context) -> str:
-    return f"{workspace_path(ctx)}/{ctx.resources.lakehouse}.Lakehouse"
-
-
 @dataclass(frozen=True)
 class FabricIds:
     """The ids ``create`` writes to .env. None of them is secret."""
@@ -94,6 +86,23 @@ def fabric_items(ctx: Context) -> FabricItems:
     Retries and polls wait through ``ctx.sleep``.
     """
     return FabricItems(FabricClient(ctx.azure(), Pacing(sleep=ctx.sleep)))
+
+
+def find_workspace_id(
+    ctx: Context, placeholder: str | None = WORKSPACE_PLACEHOLDER
+) -> str | None:
+    """The id of the workspace FABRIC_WORKSPACE_NAME names, or None when missing.
+
+    It finds by name even when FABRIC_WORKSPACE_ID is set. A failed read raises.
+    A dry run returns ``placeholder``.
+    """
+    name = ctx.get("FABRIC_WORKSPACE_NAME")
+
+    def call() -> str | None:
+        found = fabric_items(ctx).find_workspace(name)
+        return None if found is None else found.id
+
+    return ctx.read(f"GET /v1/workspaces # find {name}", call, placeholder)
 
 
 def _reworded(error: FabricApiError, message: str) -> FabricApiError:
