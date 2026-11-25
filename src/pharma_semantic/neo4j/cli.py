@@ -2,6 +2,8 @@
 
 ``build``, ``check``, ``snapshot`` and ``serve`` connect with NEO4J_URI,
 NEO4J_USERNAME and NEO4J_PASSWORD, plus NEO4J_DATABASE when it is set.
+PHARMA_NEO4J_INSTANCE=dev reads the TWO_NEO4J_* names instead, and ``scored`` or
+unset reads NEO4J_*. The selector is read from the shell only, never from .env.
 ``build --dry-run`` and ``render`` never connect.
 """
 
@@ -9,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -43,6 +46,7 @@ from pharma_semantic.shared.knowledge import (
 from pharma_semantic.shared.manifest import ManifestError, load_manifest
 from pharma_semantic.shared.reference import load_imported
 from pharma_semantic.shared.tool_contract import ToolResult
+from pharma_settings.neo4j_instance import INSTANCE_VAR
 
 
 def _inputs(args: argparse.Namespace) -> BuildInputs:
@@ -172,7 +176,15 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    # The selector comes from the shell only, so a .env line cannot switch it.
+    shell_selector = os.environ.get(INSTANCE_VAR)
     load_settings("pharma-neo")
+    if os.environ.get(INSTANCE_VAR) != shell_selector:
+        print(
+            f"pharma-neo: set {INSTANCE_VAR} in the shell, not in the settings file",
+            file=sys.stderr,
+        )
+        return EXIT_CONFIG
     args = _parser().parse_args(argv)
     try:
         return int(args.func(args))
