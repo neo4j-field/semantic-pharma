@@ -16,9 +16,9 @@ from ._dbx_account import ENV, FS_EXPIRES, ROLES, SP_NAMES
 from ._dbx_account import account as account
 
 
-def test_create_makes_groups_principals_and_secrets(
+def test_create_makes_groups_principals_and_secrets(  # type: ignore[no-untyped-def]
     make_ctx, account, tmp_path, capsys
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     assert principals.run(make_ctx(ENV, account=account), "create") == 0
     assert [c for c in account.calls if c.startswith("group create")] == [
         f"group create {role}" for role in ROLES
@@ -46,9 +46,9 @@ def test_create_makes_groups_principals_and_secrets(
     assert "Next: pharma-infra databricks grants" in captured.err
 
 
-def test_create_again_reuses_everything_and_keeps_secrets(
+def test_create_again_reuses_everything_and_keeps_secrets(  # type: ignore[no-untyped-def]
     make_ctx, account, tmp_path
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     principals.run(make_ctx(ENV, account=account), "create")
     before = read_env_file(tmp_path / ".env")
     account.calls.clear()
@@ -85,9 +85,9 @@ def test_create_replaces_a_stale_secret(make_ctx, account, tmp_path) -> None:  #
     assert made == ["sp-field-sales", "sp-market-access", "sp-supply-planner"]
 
 
-def test_create_makes_a_secret_when_only_the_id_is_stored(
+def test_create_makes_a_secret_when_only_the_id_is_stored(  # type: ignore[no-untyped-def]
     make_ctx, account, tmp_path
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     update_env(
         {"PHARMA_DBX_FIELD_SALES_CLIENT_ID": "app-field-sales"}, tmp_path / ".env"
     )
@@ -116,9 +116,9 @@ def test_create_needs_the_workspace_settings(make_ctx, account) -> None:  # type
         )
 
 
-def test_dry_run_builds_no_client_and_writes_nothing(
+def test_dry_run_builds_no_client_and_writes_nothing(  # type: ignore[no-untyped-def]
     make_ctx, tmp_path, capsys
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     for action in ("create", "show", "delete"):
         ctx = make_ctx({}, dry_run=True)
 
@@ -186,9 +186,9 @@ def test_delete_asks_first(make_ctx, account, asker) -> None:  # type: ignore[no
     assert "Delete the role service principals and groups" in asker.prompts[0]
 
 
-def test_delete_keeps_a_principal_with_another_application_id(
+def test_delete_keeps_a_principal_with_another_application_id(  # type: ignore[no-untyped-def]
     make_ctx, account, tmp_path, capsys
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     """A same-name principal that .env does not name is someone else's."""
     principals.run(make_ctx(ENV, account=account), "create")
     update_env({"PHARMA_DBX_FIELD_SALES_CLIENT_ID": "other-app"}, tmp_path / ".env")
@@ -218,9 +218,9 @@ def test_delete_keeps_a_principal_with_another_application_id(
     assert "WARN: Group FIELD_SALES (100) has members other than" in err
 
 
-def test_delete_keeps_a_principal_when_env_has_no_client_id(
+def test_delete_keeps_a_principal_when_env_has_no_client_id(  # type: ignore[no-untyped-def]
     make_ctx, account, tmp_path, capsys
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     principals.run(make_ctx(ENV, account=account), "create")
     update_env({"PHARMA_DBX_COMP_ANALYST_CLIENT_ID": ""}, tmp_path / ".env")
     account.calls.clear()
@@ -247,9 +247,9 @@ def test_delete_keeps_a_principal_when_env_has_no_client_id(
     assert "secret-sp" not in err
 
 
-def test_delete_empties_the_keys_of_a_role_with_no_principal(
+def test_delete_empties_the_keys_of_a_role_with_no_principal(  # type: ignore[no-untyped-def]
     make_ctx, account, tmp_path
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     update_env(
         {"PHARMA_DBX_MARKET_ACCESS_CLIENT_ID": "gone-app",
          "PHARMA_DBX_MARKET_ACCESS_CLIENT_SECRET": "gone-secret"},
@@ -289,9 +289,9 @@ def test_refuses_two_groups_with_a_role_name(make_ctx, account, action) -> None:
     assert account.calls == []
 
 
-def test_delete_changes_nothing_when_a_later_role_has_two_groups(
+def test_delete_changes_nothing_when_a_later_role_has_two_groups(  # type: ignore[no-untyped-def]
     make_ctx, account, tmp_path
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     principals.run(make_ctx(ENV, account=account), "create")
     before = read_env_file(tmp_path / ".env")
     account.duplicates.add("COMP_ANALYST")
@@ -314,9 +314,9 @@ def test_refuses_two_principals_with_a_role_name(make_ctx, account, action) -> N
     assert account.calls == []
 
 
-def test_delete_keeps_earlier_roles_emptied_when_a_later_role_fails(
+def test_delete_keeps_earlier_roles_emptied_when_a_later_role_fails(  # type: ignore[no-untyped-def]
     make_ctx, account, tmp_path
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     principals.run(make_ctx(ENV, account=account), "create")
     real_delete = account._delete_sp
 
@@ -325,7 +325,7 @@ def test_delete_keeps_earlier_roles_emptied_when_a_later_role_fails(
             raise InfraError("delete failed")
         real_delete(sp_id)
 
-    account._delete_sp = fail_comp_analyst  # type: ignore[method-assign]
+    account._delete_sp = fail_comp_analyst
     with pytest.raises(InfraError, match="delete failed"):
         principals.run(make_ctx(ENV, account=account), "delete")
     values = read_env_file(tmp_path / ".env")
@@ -337,16 +337,16 @@ def test_delete_keeps_earlier_roles_emptied_when_a_later_role_fails(
     assert values["PHARMA_DBX_COMP_ANALYST_SECRET_EXPIRES"] == "2027-02-22"
 
 
-def test_delete_empties_the_keys_when_the_group_delete_fails(
+def test_delete_empties_the_keys_when_the_group_delete_fails(  # type: ignore[no-untyped-def]
     make_ctx, account, tmp_path
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     """The principal is gone, so its keys are emptied before the group delete."""
     principals.run(make_ctx(ENV, account=account), "create")
 
     def fail_group(gid: str) -> None:
         raise InfraError("group delete failed")
 
-    account._delete_group = fail_group  # type: ignore[method-assign]
+    account._delete_group = fail_group
     with pytest.raises(InfraError, match="group delete failed"):
         principals.run(make_ctx(ENV, account=account), "delete")
     assert "pharma-sp-field-sales" not in account.sps_by_name

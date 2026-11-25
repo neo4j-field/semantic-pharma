@@ -26,17 +26,17 @@ def _keep_field_sales_secret(account: FakeAccount, tmp_path: Any) -> None:
     account.sps_by_name["pharma-sp-field-sales"] = ("sp-field-sales", "app-field-sales")
 
 
-def test_create_writes_never_for_a_secret_with_no_expiry(
+def test_create_writes_never_for_a_secret_with_no_expiry(  # type: ignore[no-untyped-def]
     make_ctx, account, tmp_path
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     account.expire_time = None
     principals.run(make_ctx(ENV, account=account), "create")
     assert read_env_file(tmp_path / ".env")[FS_EXPIRES] == "never"
 
 
-def test_create_leaves_an_unreadable_expiry_empty(
+def test_create_leaves_an_unreadable_expiry_empty(  # type: ignore[no-untyped-def]
     make_ctx, account, tmp_path, capsys
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     account.expire_time = "soon"
     principals.run(make_ctx(ENV, account=account), "create")
     values = read_env_file(tmp_path / ".env")
@@ -61,18 +61,18 @@ def test_create_fills_the_expiry_of_a_kept_secret(make_ctx, account, tmp_path) -
     assert "sp-field-sales" not in [sp_id for sp_id, _ in account.secrets]
 
 
-def test_create_writes_never_for_a_kept_secret_with_no_expiry(
+def test_create_writes_never_for_a_kept_secret_with_no_expiry(  # type: ignore[no-untyped-def]
     make_ctx, account, tmp_path
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     _keep_field_sales_secret(account, tmp_path)
     account.secret_infos["sp-field-sales"] = [_secret(None)]
     principals.run(make_ctx(ENV, account=account), "create")
     assert read_env_file(tmp_path / ".env")[FS_EXPIRES] == "never"
 
 
-def test_create_writes_the_earliest_expiry_of_several_active_secrets(
+def test_create_writes_the_earliest_expiry_of_several_active_secrets(  # type: ignore[no-untyped-def]
     make_ctx, account, tmp_path, capsys
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     _keep_field_sales_secret(account, tmp_path)
     account.secret_infos["sp-field-sales"] = [
         _secret("2027-05-01T08:00:00Z"),
@@ -86,9 +86,9 @@ def test_create_writes_the_earliest_expiry_of_several_active_secrets(
     assert "WARN: Service principal pharma-sp-field-sales has 3 active secrets" in err
 
 
-def test_create_leaves_the_expiry_empty_with_no_active_secret(
+def test_create_leaves_the_expiry_empty_with_no_active_secret(  # type: ignore[no-untyped-def]
     make_ctx, account, tmp_path, capsys
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     _keep_field_sales_secret(account, tmp_path)
     account.secret_infos["sp-field-sales"] = [_secret("2027-03-01", "EXPIRED")]
     principals.run(make_ctx(ENV, account=account), "create")
@@ -100,9 +100,9 @@ def test_create_leaves_the_expiry_empty_with_no_active_secret(
     )
 
 
-def test_create_keeps_a_stored_expiry_without_listing_secrets(
+def test_create_keeps_a_stored_expiry_without_listing_secrets(  # type: ignore[no-untyped-def]
     make_ctx, account, tmp_path
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     _keep_field_sales_secret(account, tmp_path)
     update_env({FS_EXPIRES: "2027-04-01"}, tmp_path / ".env")
     principals.run(make_ctx(ENV, account=account), "create")

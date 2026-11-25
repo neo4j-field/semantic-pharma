@@ -78,9 +78,9 @@ def ws(api: FakeWarehouses) -> Any:
     return SimpleNamespace(warehouses=api, config=config)
 
 
-def test_create_makes_a_tagged_serverless_warehouse(
+def test_create_makes_a_tagged_serverless_warehouse(  # type: ignore[no-untyped-def]
     make_ctx, api, ws, tmp_path
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     ctx = make_ctx(workspace=ws)
     assert warehouse.run(ctx, "create") == 0
     [kwargs] = api.created
