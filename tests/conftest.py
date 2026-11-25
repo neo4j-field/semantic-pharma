@@ -13,7 +13,7 @@ runs after this one.
 
 Every test also starts without any ``AZURE_*``, ``DATABRICKS_*``, ``ARM_*``,
 ``FAB_*``, ``MSI_*`` or ``IDENTITY_*`` variable from the shell. The last three
-carry a ``fab`` CLI sign-in and the managed identity endpoint.
+carry a ``fab`` CLI sign-in or a managed identity endpoint and secret.
 ``AZURE_CONFIG_DIR`` names an empty directory and ``DATABRICKS_CONFIG_FILE`` an
 empty file, so neither ``az`` nor the Databricks SDK or CLI finds the real
 sign-in. Child processes inherit this environment. A variable a test sets
