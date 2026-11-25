@@ -109,7 +109,7 @@ The stage order and commands are in [pipeline.md](pipeline.md). The layers behin
 - **Model:** The grader calls the model through the same AI Gateway and profile as the runs. It uses `llm.endpoint` by default. `pharma-score grade --grader-endpoint <name>` picks another gateway model.
 - **Tool-name scrub:** `eval/grader/scrub.yaml` replaces every arm D and arm N tool name with `[tool]`. It replaces layer words such as Neo4j, Cypher, Aura, Genie, metric view, knowledge layer and semantic layer with `[source]`.
 - **Scrub rules:** The scrub ignores case and matches whole words. It replaces longer terms first, so "Neo4j knowledge layer" becomes one `[source]`. It keeps base tool names and platform names, because every arm has them.
-- **Output file:** `pharma-score grade` writes `grades.jsonl`. This step calls the model through the AI Gateway.
+- **Output file:** `pharma-score grade` writes `grades.jsonl`. This step calls the model through the AI Gateway. `grade` needs `--max-calls N` and stops before any call when more runs need a grade. `--run-id` limits the runs, as for `grade-facts`.
 - **Skipped runs:** The checker and the grader skip infra failures and `context_too_long` runs. The auditor still audits `context_too_long` runs.
 - **Full-check grade:** `grade` keeps one call on every run with the full check text. Its score is `grader_score`. It feeds the comparison with experiment 1. Since 2026-11-25 this is the only grader call, and its score is the final score.
 
