@@ -544,6 +544,8 @@ def test_human_agreement_against_checker_and_grader() -> None:
 
 HOLDOUT_YAML = """\
 as_of: "2026-09-30"
+holdout: true
+version: 1
 questions:
   - id: H1
     category: parity
