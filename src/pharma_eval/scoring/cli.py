@@ -116,6 +116,30 @@ def _require_key_entries(
         )
 
 
+def _require_holdout_match(
+    records: Sequence[RunRecord], holdout_ids: frozenset[str]
+) -> None:
+    """Stop when a run's holdout flag does not match the key its entry comes
+    from. scores hides a holdout run's cap tables by record.holdout, so a run
+    with a holdout key entry and no flag would print holdout key tables. The
+    error names run ids and the direction only."""
+    unflagged = sorted(
+        r.run_id for r in records if r.question_id in holdout_ids and not r.holdout
+    )
+    flagged = sorted(
+        r.run_id for r in records if r.holdout and r.question_id not in holdout_ids
+    )
+    problems = []
+    if unflagged:
+        problems.append(f"runs {unflagged}: holdout key id, run not flagged holdout")
+    if flagged:
+        problems.append(
+            f"runs {flagged}: run flagged holdout, id not in the holdout key"
+        )
+    if problems:
+        raise ConfigError("; ".join(problems))
+
+
 def _messages_client(
     args: argparse.Namespace,
     harness: HarnessConfig,
@@ -159,10 +183,12 @@ def cmd_grade(args: argparse.Namespace) -> int:
         raise ConfigError(f"--max-calls {max_calls} is below 0")
     questions = _questions(args.questions)
     records = _runs(args.results_dir)
-    key = _keys(args, records)
+    keys = _keys(args, records)
+    key = keys.entries
     # Every run of the batch, whatever --run-id selects, and before the count,
     # so the --max-calls 0 count step also refuses a missing entry, at no cost.
     _require_key_entries(records, questions, key, key_files(args))
+    _require_holdout_match(records, keys.holdout_ids)
     out_path = args.results_dir / "grades.jsonl"
     existing = read_jsonl(out_path)
     completed = [r for r in records if not (r.infra_error or r.context_too_long)]
@@ -284,8 +310,10 @@ def cmd_scores(args: argparse.Namespace) -> int:
         print(f"note: scores ignores {', '.join(old)} in {d}", file=sys.stderr)
     questions = _questions(args.questions)
     records = _runs(d)
-    key = _keys(args, records)
+    keys = _keys(args, records)
+    key = keys.entries
     _require_key_entries(records, questions, key, key_files(args))
+    _require_holdout_match(records, keys.holdout_ids)
     grades = read_jsonl(d / "grades.jsonl")
     _require_grades(d / "grades.jsonl", records, grades)
     inputs = ScoreInputs(

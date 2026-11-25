@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -54,7 +55,15 @@ def key_files(args: argparse.Namespace) -> str:
     return str(args.key) if holdout is None else f"{args.key} or {holdout}"
 
 
-def _keys(args: argparse.Namespace, records: Sequence[RunRecord]) -> dict[str, Any]:
+@dataclass(frozen=True)
+class AnswerKeys:
+    """The merged key entries, and which question ids the holdout key holds."""
+
+    entries: dict[str, Any]
+    holdout_ids: frozenset[str]
+
+
+def _keys(args: argparse.Namespace, records: Sequence[RunRecord]) -> AnswerKeys:
     """The eval key merged with the holdout key.
 
     The eval key must match the dataset hash on pinned run records.
@@ -73,7 +82,7 @@ def _keys(args: argparse.Namespace, records: Sequence[RunRecord]) -> dict[str, A
         )
     holdout_path = _holdout_path(args)
     if holdout_path is None:
-        return key
+        return AnswerKeys(key, frozenset())
     holdout, holdout_hash = _key(holdout_path)
     if holdout_hash != eval_hash:
         raise ConfigError(
@@ -83,7 +92,7 @@ def _keys(args: argparse.Namespace, records: Sequence[RunRecord]) -> dict[str, A
     shared = sorted(key.keys() & holdout.keys())
     if shared:
         raise ConfigError(f"holdout key {holdout_path} repeats eval questions {shared}")
-    return {**key, **holdout}
+    return AnswerKeys({**key, **holdout}, frozenset(holdout))
 
 
 def _run_resources(results_dir: Path, record: RunRecord) -> ResourceNames:
