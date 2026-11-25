@@ -16,15 +16,17 @@ The primary metric is the mean answer score per arm on the eval set.
 
 Each run gets one final score of 0, 0.5 or 1. The final score comes from the first available source in this order:
 
-1. The human score, when a reviewer scored the run.
-2. The rule score, when the question has a checker rule. The section "Mixed scoring" defines it.
+1. The human score, when a reviewer scored the run. This human score rule is superseded. The change log entry "2026-11-25, one grader" removed all human scoring.
+2. The grader score. Since 2026-11-25, one grader call checks the answer against the question's SQL facts from `run_facts`, including the facts the checker used to score. The section "Mixed scoring" gives the rule.
 3. The blind LLM grader score.
 
-Every eval question has a checker rule, so eval runs score by rule score unless a human reviewed them. A holdout question without a checker rule scores by grader.
+Every eval question has a checker rule, so eval runs score by rule score unless a human reviewed them. This sentence is superseded. Since 2026-11-25, every run scores by the one grader. The change log entry "2026-11-25, one grader" records the change. A holdout question without a checker rule scores by grader.
 
 Each question carries equal weight. The arm mean is the mean of per-question means, where a per-question mean averages that arm's replicates of the question.
 
 ## Mixed scoring
+
+**Superseded on 2026-11-25:** The change log entry "2026-11-25, one grader" replaced mixed scoring with one grader. The **One grader** bullet below is the current rule. The rest of this section, with the fact table and its notes, is kept as the record. It no longer applies.
 
 The checker scores the facts it can read from the run. The fact grader judges the facts that need a reading of the answer's wording.
 
@@ -32,7 +34,7 @@ The checker scores the facts it can read from the run. The fact grader judges th
 - **Deferred facts:** Every other fact is deferred. These are the grader facts and each either fact the checker failed.
 - **Fact grader:** One fact-grader call judges a run's deferred facts and returns `s`.
 - **Grader part:** `grader_part` is `s` when a deferred fact is main. When no deferred fact is main, an `s` below 1 becomes 0.5.
-- **Rule score:** `rule_score = min(checker_part, grader_part)`. A failed main fact gives 0, and a failed supporting fact caps the score at 0.5.
+- **One grader:** Every run's score comes from one grader call. The call checks the answer against the question's SQL facts from `run_facts`, including the facts the checker used to score.
 - **No deferred facts:** An empty deferred list makes no call and gives a grader part of 1.0.
 - **Missing fact grade:** `scores` fails and names the runs when a run has deferred facts and no fact grade. It has no checker-only fallback.
 - **Full-check grade:** The full-check grader call keeps running on every run, next to the fact-grade call. It feeds the agreement table and the comparison with experiment 1.
@@ -78,6 +80,8 @@ The fact table gives each fact's owner. **C** is the checker and **G** is the gr
 - **Q14 changed date:** The checker passes the fact on a "Changed" cell that says No on the open PO's row. Otherwise it defers the fact.
 
 ## Replay pass rule
+
+The mixed replay code and outputs are on fab2-replay-out at 017a845. They are not in main, because the 2026-11-25 grading change replaced mixed scoring.
 
 `replay-mixed` re-scores the 54 experiment 1 runs of the nine mixed questions. It sends the 42 runs with deferred facts to the fact grader. The change log entry "2026-11-25, replay counts" gives the counts. It reports exact matches, the mean absolute difference and the arm means beside the checker replay.
 
@@ -142,9 +146,11 @@ A wrong answer, a SQL error, a Genie timeout or a refused call is a result, not 
 
 The runner appends a record with `infra_error` set for each failed attempt. `pharma-eval run --rerun-infra` re-runs only the runs whose last attempt failed. Every failed attempt stays in `runs.jsonl`. The report gives per arm the unresolved infra failures and the failed attempts that a re-run replaced. A run still failing after re-runs is left out of the score statistics and listed.
 
-A run whose conversation outgrows the model's context window is a result, not an infra failure. It ends with `stop_reason` `context_too_long` and no `infra_error`, so no re-run repeats it. It scores 0 with the verdict `context_too_long`, and it stays in the score statistics. A human score replaces the 0, and the verdict stays `context_too_long`. The human review sample never picks these runs. The report gives per arm the scored eval runs and how many of them ended this way.
+A run whose conversation outgrows the model's context window is a result, not an infra failure. It ends with `stop_reason` `context_too_long` and no `infra_error`, so no re-run repeats it. It scores 0 with the verdict `context_too_long`, and it stays in the score statistics. A human score replaces the 0, and the verdict stays `context_too_long`. The human review sample never picks these runs. This human score rule is superseded. The change log entry "2026-11-25, one grader" removed all human scoring. The report gives per arm the scored eval runs and how many of them ended this way.
 
 ## Human review
+
+**Superseded on 2026-11-25:** The user removed all human scoring. The change log entry "2026-11-25, one grader" records it. The text below is kept as the record.
 
 A reviewer scores a random 10% of completed runs. The sample is stratified by arm and drawn with a fixed seed after the batch ends. The reviewer sees the same blind view as the grader. The report gives the agreement rate between the human score and the rule score, and between the human score and the grader score.
 
@@ -173,3 +179,4 @@ The pilot runs one replicate per arm per eval question. Its purpose is to find i
 - **2026-11-25, replay counts:** The replay covers the 54 experiment 1 runs of the mixed questions. 42 runs have deferred facts and get one fact-grader call each, under a $20 cap. The other 12 runs have no graded facts left. Six are Q1 runs with a key gap, and six are Q6 runs with a v11b gap. Before any grade, the review table has 36 rows. A row can give more than one reason. 24 rows give a key gap, 12 rows give a v11b gap and 12 rows give no fact left. The v11b baseline `eval/replay/v11b_facts.json` was rebuilt on the experiment 1 inputs key in commit d09de73. The gap recheck after the rebuild gave the same counts. The test `test_the_default_pins_match_the_experiment_1_inputs_key` on fab2-wave3-b asserts them. It passed on 620023f with d09de73 applied. The counts were written before the 42 paid calls.
 - **2026-11-25, B1S slice grades:** The user approved grading only the B1S slice in C2. B1S grades are a pipeline and slice check. They are not part of the B1 confirmatory analysis. They count toward it only through a later change-log entry made before B1 is graded. The grader commit is b202808, and the run commit is 620023f. Every wrapper step sets `SSL_CERT_FILE` process-wide to the certifi 2026.11.20 bundle in the b1-run venv, sha256 bb92c6ac31c92f4f553bffd6bf093db02c858c23e111b0b4df9bafa3fdbe00d1. `DYLD_LIBRARY_PATH=/opt/homebrew/opt/openssl@3/lib` is set for `pharma-eval` only, by `/usr/bin/env` between the watcher and `pharma-eval`, because macOS strips `DYLD_*` variables when a system binary starts. It makes mssql-python's ODBC driver load OpenSSL 3. The run used openssl@3 3.5.9 (/opt/homebrew/Cellar/openssl@3/3.5.9), recorded in `docs/freeze/B1-slice.md`. Later batches use the same settings. The entry was written before C2's `--max-calls 0` step and before any grade.
 - **2026-11-25, arm N on Aura:** Arm N now uses Aura instance 1 instead of the local Docker container. This follows the user's 2026-11-25 choice of two Aura instances that stay running. Instance 1 holds the scored graph. Instance 2 is for development and tests, and no scored run uses it. The change applies to the pilot and to every scored batch. Each scored batch after the B1 slice runs "Reset the arm N graph" in eval-and-teardown.md before step 10. The reset checks the target's recorded instance id before it wipes, and stops on a mismatch. The reset's snapshot hash must equal the B1 slice reference in `docs/freeze/B1-slice.md`. A mismatch stops the batch. The "B1S slice grades" entry records the environment settings, and later batches use the same `SSL_CERT_FILE` and `DYLD_LIBRARY_PATH` settings. The switch was decided before the B1S run, in sem1's rulings on the two instances. It was recorded here after B1S started, before any grade.
+- **2026-11-25, one grader:** The user replaced mixed scoring with the LLM grader alone. Every run's score now comes from one grader call that checks the answer against the question's SQL facts from `run_facts`, including the facts the checker used to score. The checker code stays in the repo, unused, and is removed after the merge to main. This removes the checker as a second, independent scorer, so the scores now rest on one grader. The facts the grader checks against are computed by SQL, not by the grader, which limits that risk. The user also removed all human scoring on 2026-11-25, so no human sample checks the grader's scores. The grader pin moves from b202808 to <fab2-grader-only commit>. The B1S grades remain a pipeline and slice check, not confirmatory.

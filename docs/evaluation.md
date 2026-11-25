@@ -128,6 +128,8 @@ The checker scores the facts it can read from the run. The fact grader judges th
 
 ## Human review
 
+**Superseded on 2026-11-25:** The user removed all human scoring. The change log entry "2026-11-25, one grader" in [analysis-plan.md](analysis-plan.md) records it. The text below is kept as the record.
+
 - **Sample:** `pharma-score sample-human` draws 10% of completed runs from each arm with a fixed seed. It never picks an infra failure or a `context_too_long` run. It shuffles the sample so the order hides the arm.
 - **Q12 rule:** Every completed Q12 run whose checker failed the recovery date fact also joins the sample. These runs join after the random draw, so the draw picks the same runs for a given seed with or without the rule. Each completed Q12 run needs its row in `checks.jsonl`, so run `pharma-score check` first.
 - **Blind file:** `human_review.csv` holds a review id, the question, the check rule, the golden answer, the run facts, a note, the scrubbed answer and an empty `human_score` column. The reviewer sees the same view as the grader.
@@ -159,8 +161,8 @@ The policies live in `semantic/shared/knowledge/policies.yaml`.
 ## scores.csv
 
 - **Build:** `pharma-score scores` writes one row per run id from the last attempt. It merges `runs.jsonl`, `checks.jsonl`, `fact_grades.jsonl`, `grades.jsonl`, `audit.jsonl` and the human scores.
-- **Final score:** The final score is the human score when present, else `rule_score`, else `grader_score`. A run whose last attempt failed for infra gets the verdict `infra_error` and no score.
-- **Context too long:** A run that outgrew the context window gets the verdict `context_too_long` and the score 0. The checker and grader scores do not count for it. A human score replaces the 0, and the verdict stays `context_too_long`.
+- **Final score:** The final score is the human score when present, else `rule_score`, else `grader_score`. This human score rule is superseded. The change log entry "2026-11-25, one grader" in analysis-plan.md removed all human scoring. A run whose last attempt failed for infra gets the verdict `infra_error` and no score.
+- **Context too long:** A run that outgrew the context window gets the verdict `context_too_long` and the score 0. The checker and grader scores do not count for it. A human score replaces the 0, and the verdict stays `context_too_long`. This human score rule is superseded. The change log entry "2026-11-25, one grader" in analysis-plan.md removed all human scoring.
 - **Schema:** `contracts/results.schema.json` defines the columns.
 
 The original columns keep the experiment 1 order and meaning.
