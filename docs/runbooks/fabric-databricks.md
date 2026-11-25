@@ -389,7 +389,7 @@ All figures are rough. Check current pricing for `eastus`.
 - **SQL warehouse:** The 2X-Small serverless warehouse bills about $3 per hour while it runs. It stops after 5 idle minutes.
 - **Everything else:** Catalogs, principals, groups, grants, the Access Connector and the federation objects cost nothing or close to nothing.
 - **Largest risk:** A capacity left active is the largest cost risk. Suspend it at the end of each session.
-- **Full teardown:** `uv run pharma-infra teardown all` deletes every resource. `eval-and-teardown.md` covers it.
+- **Full teardown:** `uv run pharma-infra teardown all` deletes every resource except Aura, unless `--delete-aura` is passed. `eval-and-teardown.md` covers it.
 
 ## Verification checks
 

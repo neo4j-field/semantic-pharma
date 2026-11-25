@@ -32,7 +32,7 @@ P1 depends on the owner's cost approval and on Open 1, 2, 6 and 9 in `docs/seman
 | `pharma-infra neo4j local` | Starts, stops or shows a local Neo4j in Docker. |
 | `smoke/make_smoke_parquet.py` | Writes the 5-row smoke parquet file when P0 data is not there yet. |
 | `pharma-infra teardown smoke` | Removes every smoke-test object and keeps the infrastructure. |
-| `pharma-infra teardown all` | Deletes every resource, in reverse order. |
+| `pharma-infra teardown all` | Deletes every resource except Aura, unless `--delete-aura` is passed, in reverse order. |
 | `pharma-infra env check` | Reports problems with `.env` by name. Warns when a Databricks role secret expires in 1 to 14 days. Fails when it expires today or has expired. |
 | `pharma-infra env migrate` | Copies the old credential files into `.env`. |
 | `smoke/logs/` | Each smoke test writes one log here. |
@@ -146,7 +146,7 @@ All figures are rough. Check current pricing for the chosen region before step 1
 | Aura Free | Nothing | $0. It pauses when idle. | Nothing. Aura is never paused or deleted. |
 | Aura Professional | Instance while running | About $65 per GB per month. 1GB is the default. | Nothing. Aura is never paused or deleted. List the Aura hours separately, as tier unknown. |
 
-The largest risk is a resource left running. `uv run pharma-infra teardown all` deletes everything. It asks you to type `delete everything` unless `--yes` is passed. It resumes a suspended capacity first, because the `fab` calls in the teardown expect an active capacity. Check the Azure portal, the Databricks account console and the Aura console afterwards.
+The largest risk is a resource left running. `uv run pharma-infra teardown all` deletes everything except Aura, unless `--delete-aura` is passed. It asks you to type `delete everything` unless `--yes` is passed. It resumes a suspended capacity first, because the `fab` calls in the teardown expect an active capacity. Check the Azure portal, the Databricks account console and the Aura console afterwards.
 
 ## Open decisions each command depends on
 
