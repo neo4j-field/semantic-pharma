@@ -87,7 +87,7 @@ The Azure portal also shows the capacity, with Pause and Resume buttons. Search 
 | `uv run pharma-load fabric --manifest data/manifest.json` | The loader on its own. It writes a JSON run log to `data/load-logs`. |
 | `uv run pharma-load verify --platform fabric` | Checks the row count of every Fabric table against the manifest. |
 
-`--method api` is the default for the loads. It uploads with the OneLake DFS API and loads with the Load Schema Table (beta) API. `--method fab` uses `fab cp` and `fab table load`, which schema-enabled Lakehouses reject.
+The loads upload with the OneLake DFS API and load with the Load Schema Table (beta) API.
 
 ### Smoke tests
 
@@ -164,7 +164,7 @@ fab exists semantic-pharma.Workspace
 
 ### Refresh the SQL endpoint metadata
 
-A table can take several minutes to appear on the SQL analytics endpoint after a load. Until then, a query fails with "Invalid object name". The refresh call makes it appear at once. `pharma-load fabric --method api` and `smoke-load` run it after every load. To run it by hand:
+A table can take several minutes to appear on the SQL analytics endpoint after a load. Until then, a query fails with "Invalid object name". The refresh call makes it appear at once. `pharma-load fabric` and `smoke-load` run it after every load. To run it by hand:
 
 ```bash
 fab api -X post "workspaces/<FABRIC_WORKSPACE_ID>/sqlEndpoints/<sql-endpoint-id>/refreshMetadata" -i '{}'
@@ -202,7 +202,7 @@ The endpoint speaks T-SQL. Use `TOP`, not `LIMIT`. Recursive CTEs are not suppor
 | "OpenSSL library could not be loaded" | The macOS OpenSSL alias points to version 4 | Set `DYLD_LIBRARY_PATH` as in step 4 |
 | "Invalid object name 'dbo.<table>'" right after a load | The endpoint metadata has not synced | Run the refresh call above |
 | A command hangs or fails with capacity errors | The capacity is suspended | `uv run pharma-infra fabric capacity resume` |
-| `UnsupportedOperationForSchemasEnabledLakehouse` | `--method fab` on a schema-enabled Lakehouse | Use the default `--method api` |
+| `UnsupportedOperationForSchemasEnabledLakehouse` | `fab table load` on a schema-enabled Lakehouse | Load with `pharma-load fabric`, which uses the Load Schema Table API |
 | Federation read fails with 401 "Access token validation failed" | A OneLake SAS setting is off | Check the four settings above |
 | "Insufficient privileges" from `principals create` | The tenant blocks app and group creation | Ask an Entra admin, as in Role principals |
 | "Confirmation needed and stdin is not a terminal" | A script or agent ran the command | Add `--yes` |
