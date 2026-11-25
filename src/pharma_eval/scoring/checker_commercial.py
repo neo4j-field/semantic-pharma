@@ -7,8 +7,8 @@ import re
 from pharma_eval.scoring.checker_format import normalize
 from pharma_eval.scoring.checker_models import CheckInput, Fact, _key
 from pharma_eval.scoring.checker_text import (
-    DOWN_WORDS,
-    UP_WORDS,
+    SHARE_DOWN_RE,
+    SHARE_UP_RE,
     contains_any,
     first_position,
     has_word,
@@ -54,14 +54,14 @@ def check_share_by_channel(inp: CheckInput) -> list[Fact]:
     facts.append(
         Fact(
             "Commercial trending up",
-            trend_near(inp.answer, CHANNEL_LABELS["Commercial"], UP_WORDS),
+            trend_near(inp.answer, CHANNEL_LABELS["Commercial"], SHARE_UP_RE),
             main=False,
         )
     )
     facts.append(
         Fact(
             "Medicare Part D trending down",
-            trend_near(inp.answer, CHANNEL_LABELS["Medicare Part D"], DOWN_WORDS),
+            trend_near(inp.answer, CHANNEL_LABELS["Medicare Part D"], SHARE_DOWN_RE),
             main=False,
         )
     )

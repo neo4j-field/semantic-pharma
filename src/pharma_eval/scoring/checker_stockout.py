@@ -11,9 +11,7 @@ from pharma_data.master import PRODUCTS
 from pharma_data.supply import FG_NDC
 from pharma_eval.scoring.checker_days import (
     _EMPHASIS_RE,
-    _WORD_RE,
     DayCount,
-    _words,
     day_counts,
     read_header,
 )
@@ -21,6 +19,7 @@ from pharma_eval.scoring.checker_format import normalize
 from pharma_eval.scoring.checker_models import CheckInput, Fact, _key
 from pharma_eval.scoring.checker_text import (
     _DC_ID_RE,
+    _TREND_CLAUSE_END_RE,
     LINE_WINDOW,
     LabeledCell,
     _label_cell_lines,
@@ -28,6 +27,7 @@ from pharma_eval.scoring.checker_text import (
     _labeled_cells,
     _line_snippets,
     _other_dc,
+    _states_trend,
     _table_row_lines,
     number_anywhere,
 )
@@ -416,9 +416,6 @@ def _key_dc(key: dict[str, Any]) -> str | None:
 
 # Words that name demand. An up word next to one says demand is rising.
 _DEMAND_RE = re.compile(r"\b(?:trx|demand|prescriptions?|scripts?|trend\w*)\b")
-# A clause ends at a line break, ';', or '.', ',', '!' or '?' before a space. A
-# table row's cells stay together, so '| TRx trend | Up 2.6% |' is one clause.
-_TREND_CLAUSE_END_RE = re.compile(r"[\n;]|[.,!?](?=\s)")
 _UP_RE = re.compile(
     r"(?<![\w-])(?:up|ris(?:e|es|ing|en)|rose|increas\w*|grow\w*|grew|higher"
     r"|climb\w*)(?![\w-])"
@@ -426,35 +423,21 @@ _UP_RE = re.compile(
 # How far after a demand word its up word may sit, as in 'TRx over the last 4
 # weeks vs the prior 4 is up 2.6%'.
 _TREND_REACH = 80
-# Words that make an up word after them a denial, as in 'not rising demand'.
-_NEGATIONS = _words("not no never without nor neither isn aren wasn weren doesn didn")
-# Words before 'up' that make it part of another verb, as in 'speed up the PO'.
-_UP_VERBS = _words("speed follow set back build make step ramp scale stock top pick")
 
 
 def _up_word_for_demand(clause: str, match: re.Match[str]) -> bool:
     """Whether an up word in a clause says demand is rising.
 
     It must follow a demand word within _TREND_REACH characters, as in 'TRx is
-    up', or come right before one, as in 'rising demand'. A negation among the
-    three words before it, as in 'not rising demand', makes it say nothing. So
-    does a verb that 'up' belongs to, as in 'speed up', or 'to' after 'up', as in
-    'up to 3 weeks'.
+    up', or come right before one, as in 'rising demand'. It must also state a
+    trend, as _states_trend reads it, so 'not rising demand' says nothing.
     """
     near = any(
         0 <= match.start() - d.end() <= _TREND_REACH
         or (match.end() <= d.start() and not clause[match.end() : d.start()].strip())
         for d in _DEMAND_RE.finditer(clause)
     )
-    if not near:
-        return False
-    before = _WORD_RE.findall(clause[: match.start()])[-3:]
-    if not _NEGATIONS.isdisjoint(before):
-        return False
-    return match.group() != "up" or not (
-        (before and before[-1].startswith(tuple(_UP_VERBS)))
-        or clause[match.end() :].lstrip().startswith("to ")
-    )
+    return near and _states_trend(clause, match)
 
 
 def _says_demand_up(answer: str) -> bool:

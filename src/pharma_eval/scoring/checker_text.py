@@ -7,7 +7,13 @@ from collections.abc import Callable, Iterable, Sequence
 from itertools import accumulate, pairwise
 from typing import NamedTuple
 
-from pharma_eval.scoring.checker_days import _QUALIFIER_RE, read_header
+from pharma_eval.scoring.checker_days import (
+    _EMPHASIS_RE,
+    _QUALIFIER_RE,
+    _WORD_RE,
+    _words,
+    read_header,
+)
 from pharma_eval.scoring.checker_format import _NUMBER_RE, normalize
 
 LINE_WINDOW = 160
@@ -366,11 +372,77 @@ def number_anywhere(text: str, expected: float, rel_tol: float) -> bool:
     return any(abs(v - expected) <= abs(expected) * rel_tol for v in numbers(text))
 
 
-def trend_near(text: str, labels: Sequence[str], words: Sequence[str]) -> bool:
+# A clause ends at a line break, ';', or '.', ',', '!' or '?' before a space. A
+# table row's cells stay together, so '| TRx trend | Up 2.6% |' is one clause.
+_TREND_CLAUSE_END_RE = re.compile(r"[\n;]|[.,!?](?=\s)")
+# Words that make a trend word after them a denial, as in 'not rising demand'.
+_NEGATIONS = _words("not no never without nor neither isn aren wasn weren doesn didn")
+# Words before 'up' that make it part of another verb, as in 'speed up the PO'.
+_UP_VERBS = _words("speed follow set back build make step ramp scale stock top pick")
+# Words before 'down' that make it part of another verb, as in 'break Part D down
+# by plan'.
+_DOWN_VERBS = _words("break broke drill narrow write wrote written shut")
+# An en or em dash between words, as between 'Commercial' and 'up 3 pts',
+# separates them. normalize() makes it a hyphen, which would join them, so it is
+# padded with spaces first.
+_WORD_DASH_RE = re.compile("[\u2013\u2014]")
+
+
+def _trend_re(words: Sequence[str]) -> re.Pattern[str]:
+    """A pattern for trend words. Most are stems, as 'declin' for 'declining'.
+    'Up' and 'down' are whole words, or take a suffix such as 'ward' or 'turn', so
+    'update' and 'downstream' do not match."""
+    suffix = r"(?:-?(?:wards?|ticks?|turns?|trends?|swings?))?"
+    return re.compile(
+        "|".join(
+            rf"(?<![\w-]){w}{suffix}(?![\w-])"
+            if w in ("up", "down")
+            else rf"(?<![a-z]){re.escape(w)}"
+            for w in words
+        )
+    )
+
+
+SHARE_UP_RE = _trend_re(UP_WORDS)
+SHARE_DOWN_RE = _trend_re(DOWN_WORDS)
+
+
+def _states_trend(clause: str, match: re.Match[str]) -> bool:
+    """Whether a trend word in a clause states a trend.
+
+    A negation among the three words before it, as in 'not rising', makes it say
+    nothing. So does a verb that 'up' belongs to, as in 'speed up', or 'to' after
+    'up', as in 'up to 3 weeks'. So does a verb among the three words before
+    'down' that it belongs to, as in 'break Part D down'.
+    """
+    before = _WORD_RE.findall(clause[: match.start()])[-3:]
+    if not _NEGATIONS.isdisjoint(before):
+        return False
+    if match.group() == "up":
+        return not (
+            (before and before[-1].startswith(tuple(_UP_VERBS)))
+            or clause[match.end() :].lstrip().startswith("to ")
+        )
+    if match.group() == "down":
+        return not any(word.startswith(tuple(_DOWN_VERBS)) for word in before)
+    return True
+
+
+def trend_near(text: str, labels: Sequence[str], pattern: re.Pattern[str]) -> bool:
+    """Whether a line naming a label holds a trend word that pattern matches.
+
+    The word must state the trend, as _states_trend reads it. So 'Part D is not
+    declining' and 'break Part D down by plan' say nothing.
+    """
     for label in labels:
         for snippet in snippets(text, label):
-            low = normalize(snippet)
-            if any(re.search(rf"(?<![a-z]){re.escape(w)}", low) for w in words):
+            low = normalize(_WORD_DASH_RE.sub(" - ", snippet))
+            low = _EMPHASIS_RE.sub(" ", low)
+            if any(
+                _states_trend(clause, m)
+                for clause in _TREND_CLAUSE_END_RE.split(low)
+                for m in pattern.finditer(clause)
+            ):
                 return True
     return False
 
