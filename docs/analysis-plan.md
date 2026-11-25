@@ -34,7 +34,7 @@ The checker scores the facts it can read from the run. The fact grader judges th
 - **Deferred facts:** Every other fact is deferred. These are the grader facts and each either fact the checker failed.
 - **Fact grader:** One fact-grader call judges a run's deferred facts and returns `s`.
 - **Grader part:** `grader_part` is `s` when a deferred fact is main. When no deferred fact is main, an `s` below 1 becomes 0.5.
-- **One grader:** Every run's score comes from one grader call. The call checks the answer against the question's SQL facts from `run_facts`, including the facts the checker used to score.
+- **One grader:** Every run's score comes from one grader call. The call checks the answer against the question's SQL facts from `run_facts`, including the facts the checker used to score. The score is capped at 0.5 when the run breaks a SQL rule in its key entry. The change log entry "2026-11-25, Stage 2 one grader" records the cap.
 - **No deferred facts:** An empty deferred list makes no call and gives a grader part of 1.0.
 - **Missing fact grade:** `scores` fails and names the runs when a run has deferred facts and no fact grade. It has no checker-only fallback.
 - **Full-check grade:** The full-check grader call keeps running on every run, next to the fact-grade call. It feeds the agreement table and the comparison with experiment 1.
