@@ -136,7 +136,7 @@ Both layers offer the same four tools with the same inputs. Arm N reads the grap
 
 ## Databricks build details
 
-`pharma-dbx compile` reads the manifest, the knowledge, the dev questions and the reference rows. It takes the reference rows from `--data` with hash checks, or from the imported reference files. It writes everything to the gitignored `data/semantic/databricks/` by default. The committed copy in `semantic/databricks/` is compiled from the test fixtures, and tests check its file layout and deploy targets. The output is deterministic, so two runs on the same inputs write the same bytes.
+`pharma-dbx compile` reads the manifest, the knowledge, the dev questions and the reference rows. It takes the reference rows from `--data` with hash checks, or from the imported reference files. It writes everything to the gitignored `data/semantic/databricks/` by default. The committed copy in `semantic/databricks/` is compiled from the test fixtures, and a test checks it. The output is deterministic, so two runs on the same inputs write the same bytes.
 
 ### Compiled files
 
