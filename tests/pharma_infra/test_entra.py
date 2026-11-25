@@ -507,7 +507,7 @@ def test_add_password_parse_error_hides_the_response(
         f"{ADD_PASSWORD} returned a response that did not parse"
     )
     assert raised.value.__cause__ is None
-    assert raised.value.__suppress_context__
+    assert raised.value.__context__ is None
     assert bad not in str(raised.value)
 
 

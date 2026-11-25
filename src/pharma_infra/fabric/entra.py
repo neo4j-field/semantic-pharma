@@ -14,6 +14,7 @@ and never logged.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
@@ -460,13 +461,16 @@ class Entra:
 
         async def action(c: GraphServiceClient) -> NewSecret:
             add = c.applications.by_application_id(object_id).add_password
-            try:
+            made: PasswordCredential | None = None
+            parsed = False
+            # kiota's parse errors quote the bad value, which may be the
+            # secret. The error is dropped here, and the raise below sits
+            # outside this block, so it has no __context__ that reaches it.
+            with contextlib.suppress(ValueError):
                 made = await add.post(body)
-            except ValueError:
-                # kiota's parse errors quote the bad value, which may be the
-                # secret, so neither the message nor the chain is kept.
-                msg = f"{label} returned a response that did not parse"
-                raise InfraError(msg) from None
+                parsed = True
+            if not parsed:
+                raise InfraError(f"{label} returned a response that did not parse")
             made = _need(label, made, "password credential")
             key_id, end, text = made.key_id, made.end_date_time, made.secret_text
             del made  # its repr shows secret_text
