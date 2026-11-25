@@ -85,11 +85,7 @@ Run every command from the repo root.
    uv run pharma-infra neo4j aura show
    ```
 
-6. Smoke-test the instance. The command runs `RETURN 1` with the stored Bolt profile. It prints `RESULT PASS` and writes a log under `infra/smoke/logs/`.
-
-   ```bash
-   uv run pharma-infra neo4j aura smoke
-   ```
+6. Check the connection. Only the operator runs this step. Store the Bolt profiles first, then run the identity check in "Check and wipe an instance" for each profile. `aura smoke` passes the shell's `NEO4J_*` values to `neo4j-cli`, so it always checks instance 1.
 
 7. Generate the data if `data/manifest.json` is missing. The default seed is 42 and the default output folder is `data/`.
 
@@ -172,10 +168,16 @@ A rebuild is the same build command. The `MERGE` statements update existing node
    uv run pharma-neo snapshot
    ```
 
-4. Wipe the graph first only when you want a clean start. This statement deletes every node and relationship. The constraints stay, and the next build reuses them. A dev wipe names the instance 2 profile. Never point a dev wipe at `semantic-pharma-aura`. Only the scored reset in [eval-and-teardown.md](eval-and-teardown.md) wipes instance 1. Only the operator runs a wipe. Run the identity check in "Check and wipe an instance" for `semantic-pharma-aura-dev` first.
+4. Wipe the graph first only when you want a clean start. This statement deletes every node and relationship. The constraints stay, and the next build reuses them. A dev wipe names the instance 2 profile. Never point a dev wipe at `semantic-pharma-aura`. Only the scored reset in [eval-and-teardown.md](eval-and-teardown.md) wipes instance 1. Only the operator runs a wipe. First run the count check in "Check and wipe an instance" for `semantic-pharma-aura-dev`. Then run this block. It wipes only when the identity query prints exactly what `aura-2.id` holds.
 
    ```bash
-   ( cd "$SCRATCH" && aura_q semantic-pharma-aura-dev "MATCH (n) DETACH DELETE n" --rw )
+   : "${SCRATCH:?set SCRATCH to your scratch folder}"
+   ( cd "$SCRATCH" || exit 1
+     if aura_q semantic-pharma-aura-dev "$AURA_ID_Q" | cmp -s - aura-2.id; then
+       aura_q semantic-pharma-aura-dev "MATCH (n) DETACH DELETE n" --rw
+     else
+       echo "STOP: instance 2 does not match aura-2.id" >&2; exit 1
+     fi )
    ```
 
 ## Two instances
@@ -207,7 +209,7 @@ No code reads the `TWO_NEO4J_*` variables. A command reaches instance 2 only whe
 
 ### Store the Bolt profiles
 
-`aura smoke` and the wipe read a stored `neo4j-cli` Bolt profile. Run this step once, before the first wipe. Only the operator runs it, because it reads `.env`. `.` runs `.env` as shell code, so an unquoted space, a `$`, a backtick or a quote in a value can break it. It stores `semantic-pharma-aura` for instance 1 and `semantic-pharma-aura-dev` for instance 2. Each `--env` reads one login from a pipe, so no password goes on the command line. The step prints no value.
+The wipe reads a stored `neo4j-cli` Bolt profile through `aura_q`. Run this step once, before the first wipe. Only the operator runs it, because it reads `.env`. `.` runs `.env` as shell code, so an unquoted space, a `$`, a backtick or a quote in a value can break it. It stores `semantic-pharma-aura` for instance 1 and `semantic-pharma-aura-dev` for instance 2. Each `--env` reads one login from a pipe, so no password goes on the command line. The step prints no value.
 
 ```bash
 ( set -a; . ./.env; set +a
@@ -222,13 +224,15 @@ No code reads the `TWO_NEO4J_*` variables. A command reaches instance 2 only whe
 neo4j-cli credential dbms list
 ```
 
-- **Check:** `neo4j-cli credential dbms list` shows both profiles. It never prints a password. Then run the identity check in "Check and wipe an instance" for each profile.
+- **Check:** `neo4j-cli credential dbms list` shows both profiles. It never prints a password. Then run the host compare and record the ids, as "Record the instance ids" shows.
 - **No smoke check:** `aura smoke` cannot check a profile. `pharma-infra` loads `.env`, so the instance 1 `NEO4J_*` values beat `--credential`.
 - **Shell variables:** `aura_add` removes the shell `NEO4J_*` values, so only the `--env` file reaches `neo4j-cli`.
 - **Pipe fallback:** If `--env <(...)` fails, write each login to a mode 600 file under `$SCRATCH`, pass its path to `aura_add`, then remove the file. Add only the profiles that `credential dbms list` does not show yet.
 
   ```bash
+  : "${SCRATCH:?set SCRATCH to your scratch folder}"
   ( set -a; . ./.env; set +a; umask 077
+    trap 'rm -f "$SCRATCH"/aura-[12].env' EXIT
     login() { printf 'NEO4J_URI=%s\nNEO4J_USERNAME=%s\nNEO4J_PASSWORD=%s\nNEO4J_DATABASE=%s\n' \
       "$1" "$2" "$3" "${4:-neo4j}"; }
     aura_add() { env -u NEO4J_URI -u NEO4J_USERNAME -u NEO4J_PASSWORD -u NEO4J_DATABASE \
@@ -245,25 +249,100 @@ neo4j-cli credential dbms list
 
 ### Check and wipe an instance
 
-Only the operator runs these blocks. A `.env` that `neo4j-cli query` finds by walking up from the current folder beats `--credential`. So do `NEO4J_*` values exported in the shell. From the repo, that `.env` points at instance 1. `aura_q` removes the shell values and passes an empty mode 600 `--env` file, because that file stops the walk wherever the command runs. Run it from `$SCRATCH` as well, outside the repo.
+Only the operator runs these blocks. Use bash or zsh, because `"${@:3}"` is not POSIX `sh`. A `.env` that `neo4j-cli query` finds by walking up from the current folder beats `--credential`. So do `NEO4J_*` values exported in the shell. From the repo, that `.env` points at instance 1. `aura_q` removes the shell values and passes an empty mode 600 `--env` file, because that file stops the walk wherever the command runs. Run it from `$SCRATCH` as well, outside the repo.
+
+Each block starts with a guard that stops when `SCRATCH` is unset. Without it, `cd "$SCRATCH"` stays in the repo, and `EMPTY_ENV` becomes `/empty.env`. Run this setup block once in each shell.
 
 ```bash
+: "${SCRATCH:?set SCRATCH to your scratch folder}"
 install -m 600 /dev/null "$SCRATCH/empty.env"
 EMPTY_ENV="$SCRATCH/empty.env"
+AURA_ID_Q="CALL db.info() YIELD id, name, creationDate RETURN id, name, creationDate"
 aura_q() {  # $1 profile, $2 query, rest extra flags
+  : "${SCRATCH:?set SCRATCH}" "${EMPTY_ENV:?run the setup block}" "${2:?aura_q needs a query}"
+  [ -f "$EMPTY_ENV" ] || { echo "missing $EMPTY_ENV" >&2; return 1; }
   env -u NEO4J_URI -u NEO4J_USERNAME -u NEO4J_PASSWORD -u NEO4J_DATABASE \
     neo4j-cli query "$2" --credential "$1" --env "$EMPTY_ENV" "${@:3}"
 }
-( cd "$SCRATCH"
-  aura_q semantic-pharma-aura-dev "CALL db.info() YIELD id, name, creationDate RETURN id, name, creationDate"
+host_check() {  # $1 profile, $2 expected URI; prints match or mismatch only
+  env -u NEO4J_URI -u NEO4J_USERNAME -u NEO4J_PASSWORD -u NEO4J_DATABASE \
+    neo4j-cli credential dbms list --format json | python3 -I -c '
+import json, sys
+from urllib.parse import urlsplit
+def walk(v):
+    if isinstance(v, dict):
+        yield v
+        for x in v.values():
+            yield from walk(x)
+    elif isinstance(v, list):
+        for x in v:
+            yield from walk(x)
+name, want = sys.argv[1], urlsplit(sys.argv[2]).hostname
+uris = [d.get("uri") for d in walk(json.load(sys.stdin)) if d.get("name") == name]
+ok = want is not None and len(uris) == 1 and isinstance(uris[0], str)
+ok = ok and urlsplit(uris[0]).hostname == want
+print("match" if ok else "mismatch")
+sys.exit(0 if ok else 1)' "$1" "$2"
+}
+```
+
+This is the count check. Name the profile you will wipe.
+
+```bash
+: "${SCRATCH:?set SCRATCH to your scratch folder}"
+( cd "$SCRATCH" || exit 1
   aura_q semantic-pharma-aura-dev "MATCH (n) RETURN count(n) AS nodes" )
 ```
 
-- **Same shape:** The identity check and the wipe both go through `aura_q`. They differ only in the query and `--rw`.
-- **Record the ids:** The operator records the `db.info` id of each instance once, in a file under `$SCRATCH`.
-- **Before every wipe:** Run both checks for the profile you will wipe. Compare the id with the recorded one. Stop on a mismatch, on an error, or when the command reaches a `localhost` default.
-- **`db.info()` unverified:** These docs have not confirmed that Aura allows `db.info()` for the profile's user. If it does not, fall back to `SHOW DATABASES YIELD name, address` and compare the address with the profile's URI host. That fallback is weaker, because it checks the host and not the database id.
+- **Same shape:** The checks and the wipe all go through `aura_q`. They differ only in the query and `--rw`.
+- **Before every wipe:** Each wipe block runs `AURA_ID_Q` and compares its output with the recorded id file through `cmp`. On a mismatch or an error, it prints `STOP` and runs no wipe. If the output holds anything that changes between runs, `cmp` always fails, and the operator compares by eye.
+- **Window:** During a reset window, no other session stores, changes or removes the Bolt profiles, `$EMPTY_ENV` or the id files.
+- **`db.info()` unverified:** These docs have not confirmed that Aura allows `db.info()` for the profile's user. If it does not, set `AURA_ID_Q` to `SHOW DATABASES YIELD name, address` and record the ids again. That fallback is weaker, because it checks the host and not the database id.
 - **Empty file unverified:** If `neo4j-cli` rejects an empty `--env` file, put one comment line in it.
+
+### Record the instance ids
+
+Only the operator runs these blocks, from the repo folder, because they read `.env`. Each block runs the host compare first. `host_check` prints only `match` or `mismatch`. It never prints a username or a password. On a mismatch, the block stops and records nothing.
+
+This is the host compare on its own.
+
+```bash
+( set -a; . ./.env; set +a
+  host_check semantic-pharma-aura "$NEO4J_URI" &&
+  host_check semantic-pharma-aura-dev "$TWO_NEO4J_URI" )
+```
+
+Record instance 2 first.
+
+```bash
+: "${SCRATCH:?set SCRATCH to your scratch folder}"
+( set -a; . ./.env; set +a
+  host_check semantic-pharma-aura-dev "$TWO_NEO4J_URI" ) &&
+( cd "$SCRATCH" || exit 1
+  aura_q semantic-pharma-aura-dev "$AURA_ID_Q" > aura-2.id.new &&
+  mv aura-2.id.new aura-2.id &&
+  printf '%s recorded aura-2.id\n' "$(date -u +%FT%TZ)" >> aura-ids.log )
+```
+
+Record instance 1 after the B1 slice build.
+
+```bash
+: "${SCRATCH:?set SCRATCH to your scratch folder}"
+( set -a; . ./.env; set +a
+  host_check semantic-pharma-aura "$NEO4J_URI" ) &&
+( cd "$SCRATCH" || exit 1
+  aura_q semantic-pharma-aura "$AURA_ID_Q" > aura-1.id.new &&
+  [ -s aura-2.id ] && ! cmp -s aura-1.id.new aura-2.id &&
+  mv aura-1.id.new aura-1.id &&
+  printf '%s recorded aura-1.id\n' "$(date -u +%FT%TZ)" >> aura-ids.log )
+```
+
+- **Host compare:** `semantic-pharma-aura` must point at the `NEO4J_URI` host. `semantic-pharma-aura-dev` must point at the `TWO_NEO4J_URI` host.
+- **JSON fields unverified:** `host_check` reads the `name` and `uri` fields from `credential dbms list --format json`. These docs have not confirmed those field names. If they differ, `host_check` prints `mismatch`, so it fails closed.
+- **Two ids:** Record each instance with its own block. Never derive the instance 2 id from the instance 1 id. The instance 1 block stops unless `aura-2.id` exists and differs from the new instance 1 output.
+- **Instance 1 timing:** The instance 1 id counts only when the instance 1 node count equals the frozen build count. Run the count check for `semantic-pharma-aura` after the B1 slice build. Record the id only when the check prints that count.
+- **Dates:** Each block appends the UTC date and the file name to `aura-ids.log`.
+- **Rerun:** Run the host compare again whenever a profile is stored again or `.env` changes. Stop on a mismatch.
 
 ## Delete
 
@@ -283,7 +362,7 @@ These figures come from `../semantic-plan.md` and `pharma-infra neo4j aura --hel
 ## Verification
 
 - **Instance:** The Aura console shows both instances as Running. `aura show` cannot check them, because `AURA_INSTANCE_ID` stays empty.
-- **Connection:** `uv run pharma-infra neo4j aura smoke` prints `RESULT PASS`.
+- **Connection:** The identity check in "Check and wipe an instance" prints the recorded `db.info` id for each profile. `aura smoke` passes the shell's `NEO4J_*` values to `neo4j-cli`, so it always checks instance 1.
 - **Counts:** `uv run pharma-neo check` prints `N of N count checks pass` and exits 0.
 - **Tools:** A `pharma-neo serve` request returns a result with `"error": null`.
 - **Snapshot:** `uv run pharma-neo snapshot` prints a SHA-256. Two snapshots of the same graph print the same hash.
@@ -299,7 +378,7 @@ These figures come from `../semantic-plan.md` and `pharma-infra neo4j aura --hel
 | `Confirmation needed and stdin is not a terminal` | `pharma-infra` needs a `yes` answer and has no terminal. | Re-run the command with `--yes`. |
 | `create` fails and asks for `AURA_REGION` | The Professional tier needs a region. | Set `AURA_REGION` in `.env`, for example `eastus`. |
 | `create` prints `already exists with id ...` | An instance with the same name exists. The command saves `AURA_INSTANCE_ID` to `.env` first. If the `neo4j-cli aura instance get` lookup then fails, the command warns, exits 1 and leaves `NEO4J_URI` unchanged. Otherwise it writes `NEO4J_URI` from that lookup when `.env` has none. It warns and keeps a different `NEO4J_URI`. It never writes the password. | Set `NEO4J_PASSWORD` from where the first create saved it: the `.env` it wrote, or a `.aura-create-*.json` file. If you have no password for it, reset the password in the Aura console or delete and recreate the instance. |
-| `smoke` prints `RESULT FAIL` | The instance paused itself, or the Bolt profile is missing or wrong. | Resume the instance in the Aura console, or store the profile as "Store the Bolt profiles" shows. Then run `smoke` again. |
+| The identity check fails | The instance paused itself, or the Bolt profile is missing or wrong. | Resume the instance in the Aura console, or store the profile as "Store the Bolt profiles" shows. Then run the identity check again. `aura smoke` passes the shell's `NEO4J_*` values to `neo4j-cli`, so it always checks instance 1. |
 | `pharma-neo` exits 2 with a connection error | The instance paused itself, or `NEO4J_URI` is wrong. | Resume the instance in the Aura console and check `NEO4J_URI` in `.env`. On instance 1, run the reset again before the batch. |
 | `check` prints `MISMATCH` lines | The graph and the current plan differ. A build may have stopped midway, or `data/` changed after the build. | Run `uv run pharma-neo build` again, then `uv run pharma-neo check`. |
 | A tool returns `the graph has no Layer node; run pharma-neo build` | The graph is empty or was wiped. | Run `uv run pharma-neo build`. |

@@ -207,20 +207,34 @@ uv run pharma-eval schedule --batch B1 --arms W D N --replicates 5 --seed 7 \
 
 Run this reset before each scored batch, starting with the B1 slice. The pilot skips it. Only this reset writes to Aura instance 1, and one session owns each reset window. The wipe needs the stored Bolt profile `semantic-pharma-aura`. Store it once before the first wipe, as "Store the Bolt profiles" in [neo4j-aura.md](neo4j-aura.md) shows.
 
-Only the operator runs the identity check and the wipe. Define `aura_q` first, as "Check and wipe an instance" in [neo4j-aura.md](neo4j-aura.md) shows. A `.env` that `neo4j-cli` finds by walking up from the current folder beats `--credential`, and from the repo that `.env` points at instance 1.
+Only the operator runs the check and the wipe, in bash or zsh. First run the setup block in "Check and wipe an instance" in [neo4j-aura.md](neo4j-aura.md). Record the instance 1 id once, as "Record the instance ids" there shows. A `.env` that `neo4j-cli` finds by walking up from the current folder beats `--credential`, and from the repo that `.env` points at instance 1.
+
+Check the commit and the graph first.
 
 ```bash
+: "${SCRATCH:?set SCRATCH to your scratch folder}"
 git rev-parse HEAD
-( cd "$SCRATCH"
-  aura_q semantic-pharma-aura "CALL db.info() YIELD id, name, creationDate RETURN id, name, creationDate"
+( cd "$SCRATCH" || exit 1
   aura_q semantic-pharma-aura "MATCH (n) RETURN count(n) AS nodes" )
-( cd "$SCRATCH" && aura_q semantic-pharma-aura "MATCH (n) DETACH DELETE n" --rw )
-uv run pharma-neo build
-uv run pharma-neo check
+```
+
+Then wipe and rebuild. The wipe runs only when the identity query prints exactly what `aura-1.id` holds. `cmp` makes that compare, so nobody parses the output. On a mismatch or an error, the block prints `STOP` and runs no wipe and no build.
+
+```bash
+: "${SCRATCH:?set SCRATCH to your scratch folder}"
+( cd "$SCRATCH" || exit 1
+  if aura_q semantic-pharma-aura "$AURA_ID_Q" | cmp -s - aura-1.id; then
+    aura_q semantic-pharma-aura "MATCH (n) DETACH DELETE n" --rw
+  else
+    echo "STOP: instance 1 does not match aura-1.id" >&2; exit 1
+  fi ) &&
+uv run pharma-neo build &&
+uv run pharma-neo check &&
 uv run pharma-neo snapshot
 ```
 
-- **Identity check:** Before the wipe, the operator compares the `db.info` id with the instance 1 id recorded in `$SCRATCH`. Stop on a mismatch, on an error, or when the command reaches a `localhost` default.
+- **Fails closed:** If the identity output holds anything that changes between runs, `cmp` always fails. The operator then compares the output with `aura-1.id` by eye, and wipes only on a match.
+- **Window:** During a reset window, no other session stores, changes or removes the Bolt profiles, `$EMPTY_ENV` or the id files.
 - **Commit:** Run the reset from the frozen run commit. `git rev-parse HEAD` must print the harness version from step 7.
 - **Freeze order:** The reset's snapshot hash is the arm N hash that step 7 records. For the first scored batch, the reset therefore runs before the step 7 freeze.
 - **B1 slice:** The operator's wrapper `~/b1-aura.sh` runs no wipe. Its build refuses to run unless instance 1 is empty.
