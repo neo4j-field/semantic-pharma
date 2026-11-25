@@ -396,25 +396,25 @@ name = "The Databricks and Neo4j arms do not import each other"
 type = "independence"
 modules = ["pharma_semantic.databricks", "pharma_semantic.neo4j"]
 
+# Exhaustive: a new subpackage or module in pharma_semantic must be given a
+# layer here in the same change, or this contract fails.
 [[tool.importlinter.contracts]]
 id = "semantic-layers"
 name = "Both arms sit above pharma_semantic.shared"
 type = "layers"
-layers = [
-    "pharma_semantic.databricks | pharma_semantic.neo4j",
-    "pharma_semantic.shared",
-]
+containers = ["pharma_semantic"]
+exhaustive = true
+layers = ["databricks | neo4j", "shared"]
 
+# Exhaustive: a new subpackage or module in pharma_eval must be given a layer
+# here in the same change, or this contract fails.
 [[tool.importlinter.contracts]]
 id = "eval-layers"
 name = "pharma_eval is layered"
 type = "layers"
-layers = [
-    "pharma_eval.scoring",
-    "pharma_eval.agent",
-    "pharma_eval.questions",
-    "pharma_eval.records",
-]
+containers = ["pharma_eval"]
+exhaustive = true
+layers = ["scoring", "agent", "questions", "records"]
 
 [[tool.importlinter.contracts]]
 id = "scoring-arm-neutral"
@@ -432,18 +432,15 @@ ignore_imports = [
 
 # The Databricks code may import the Fabric code, for federation and the smoke
 # test, but Fabric and Neo4j do not import each other or Databricks.
+# Exhaustive: a new subpackage or module in pharma_infra must be given a layer
+# here in the same change, or this contract fails.
 [[tool.importlinter.contracts]]
 id = "infra-layers"
 name = "pharma_infra is layered"
 type = "layers"
-layers = [
-    "pharma_infra.cli",
-    "pharma_infra.teardown",
-    "pharma_infra.databricks",
-    "pharma_infra.fabric | pharma_infra.neo4j",
-    "pharma_infra.env",
-    "pharma_infra.core",
-]
+containers = ["pharma_infra"]
+exhaustive = true
+layers = ["cli", "teardown", "databricks", "fabric | neo4j", "env", "core"]
 
 [[tool.importlinter.contracts]]
 id = "settings-no-sdks"
