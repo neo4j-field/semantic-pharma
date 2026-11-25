@@ -263,10 +263,12 @@ uv run pharma-score check --results-dir eval/results/B1
 
 The fact grader judges each run's deferred facts in `checks.jsonl`. It calls the model once for each run with deferred facts, through the AI Gateway. A run with an empty deferred list gets no call. It takes `--grader-endpoint <name>` like `grade`.
 
-- **`--max-calls N`:** Every `grade-facts` run needs `--max-calls`, even one that makes no call. The command prints how many runs need a grade and N before the first call. When more runs need a grade than N, it stops with a config error before any call.
+- **`--max-calls N`:** Every `grade-facts` command needs `--max-calls`, even one that makes no call. The usage line shows the flag as optional, but the command requires it. A missing or negative value stops the command with exit 2 before it reads any file. The command prints how many runs need a grade and N before the first call. When more runs need a grade than N, it stops before any call.
 - **`--max-calls 0`:** This is the check step. It prints the count line and stops when any run needs a grade, so it never makes a call.
-- **`--run-id <id>`:** This flag grades only the named run, and it is repeatable. An unknown run id, or a run with no deferred facts, stops the command before any call.
-- **Call cap limit:** `--max-calls` caps grader calls, not HTTP attempts. The SDK's own retries are not counted.
+- **`--run-id <id>`:** This flag grades only the named runs. Repeat it to name more than one run. An unknown run id, or a run with no deferred facts, stops the command before any call.
+- **What the cap counts:** `--max-calls` caps grader calls, not HTTP attempts. The SDK's own retries are not counted.
+
+Run the check step first.
 
 ```bash
 uv run pharma-score grade-facts --results-dir eval/results/B1 --max-calls 0
@@ -274,12 +276,12 @@ uv run pharma-score grade-facts --results-dir eval/results/B1 --max-calls 0
 
 The first paid batch of 74 runs goes in this order:
 
-1. Grade one run: `uv run pharma-score grade-facts --results-dir eval/results/B1 --run-id <first run> --max-calls 1`.
+1. Grade one run: `uv run pharma-score grade-facts --results-dir eval/results/B1 --run-id <run id> --max-calls 1`.
 2. Check that run's row in `fact_grades.jsonl` before going on.
 3. Grade the other 73 runs: `uv run pharma-score grade-facts --results-dir eval/results/B1 --max-calls 73`.
-4. Retry the runs whose reply did not parse. Set `--max-calls` to the number of runs left to grade. All retries together stay within the 10 that were approved.
+4. Retry the runs whose reply did not parse. Set `--max-calls` to the number of runs left to grade. All retries together stay within the 10 approved retry calls.
 
-- **Changing the model:** Move `fact_grades.jsonl` aside before you change `--grader-endpoint`. One file holds one grader model. If the file stays, the first call under the new model id is written, and then the run stops. That costs one paid call.
+- **Changing the model:** Move `fact_grades.jsonl` aside before you change `--grader-endpoint`. The file holds rows from one grader model only. With the old file in place, a run under a new model makes one paid call. It writes that row and then stops.
 - **Rerun:** A rerun of `grade-facts` keeps every row whose hash still matches. It grades stale rows again and retries the runs whose reply did not parse.
 - **Unparseable replies:** A reply that does not parse goes to `fact_grade_failures.jsonl`, and the batch goes on. The command then exits 1 and names the runs. Run it again to retry them.
 
