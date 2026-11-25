@@ -218,6 +218,10 @@ CHANGED_TABLE = (
         (CHANGED_TABLE.format("N"), True),
         (CHANGED_TABLE.format("**No**"), True),
         (CHANGED_TABLE.format("Yes"), False),
+        (CHANGED_TABLE.format("N/A"), False),
+        (CHANGED_TABLE.format("n/a"), False),
+        (CHANGED_TABLE.format("N (see note)"), False),
+        (CHANGED_TABLE.format("No (still 2026-10-07)"), True),
         ("The next ship date is 2026-10-07. It is unchanged.", False),
         ("The next ship date has not changed: 2026-10-07.", False),
     ],
@@ -268,6 +272,48 @@ def test_q14_the_no_cell_must_sit_on_the_open_pos_row(
 ) -> None:
     fact = _fact(_result("memory_recall", "Q14", answer, PO_SQL), CHANGED)
     assert (fact.ok, fact.owner) == (passed, FactOwner.EITHER)
+
+
+@pytest.mark.parametrize(
+    ("answer", "passed"),
+    [
+        (
+            "| PO | Ship | Status | Note |\n|---|---|---|---|\n"
+            f"| {OPEN_PO} | 2026-10-21 | No receipt yet | date changed from 10-07 |\n",
+            False,
+        ),
+        (
+            "| PO | Ship | Changed | Note |\n|---|---|---|---|\n"
+            f"| {OPEN_PO} | 2026-10-21 | Yes (changed) | No further slips |\n",
+            False,
+        ),
+        (f"| Changed | PO |\n|---|---|\n| No | {OPEN_PO} |\n", True),
+        (
+            "| Ship | PO | Changed |\n|---|---|---|\n"
+            f"| 2026-10-07 | {OPEN_PO} | No |\n",
+            True,
+        ),
+        (
+            "| PO | Changed | Note |\n|---|---|---|\n"
+            f"| {OPEN_PO} | No | the date changed last week |\n",
+            True,
+        ),
+    ],
+)
+def test_q14_only_a_changed_column_cell_counts(answer: str, passed: bool) -> None:
+    """The known limit, a No cell beside a note that the date changed, still
+    passes: only the Changed cell's first word is read."""
+    fact = _fact(_result("memory_recall", "Q14", answer, PO_SQL), CHANGED)
+    assert (fact.ok, fact.owner) == (passed, FactOwner.EITHER)
+
+
+@pytest.mark.parametrize(
+    "po", [f"{OPEN_PO}-02", f"{OPEN_PO}1", f"X{OPEN_PO}", f"{OPEN_PO}", OPEN_PO.lower()]
+)
+def test_q14_the_open_po_is_a_whole_id(po: str) -> None:
+    answer = CHANGED_TABLE.replace(OPEN_PO, po).format("No")
+    fact = _fact(_result("memory_recall", "Q14", answer, PO_SQL), CHANGED)
+    assert fact.ok is (po.upper() == OPEN_PO)
 
 
 # sql_reads_table -------------------------------------------------------------------
@@ -329,6 +375,28 @@ def test_q7_a_stated_range_that_holds_the_key_passes(
 ) -> None:
     """1-2 days holds 1.29 though both ends are more than 20% off it."""
     assert _q7_dos(fg_1001, fg_1002).ok is passed
+
+
+def _q7_key(fg_1001: float, fg_1002: float) -> dict[str, Any]:
+    packs = KEY["Q7"]["packs"]
+    return {
+        **KEY["Q7"],
+        "packs": [
+            {**packs[0], "days_of_supply": fg_1001},
+            {**packs[1], "days_of_supply": fg_1002},
+        ],
+    }
+
+
+@pytest.mark.parametrize(
+    ("fg_1001", "fg_1002", "passed"),
+    [("10-20", "1-5", True), ("11-20", "1-5", False), ("10-20", "1-4.9", False)],
+)
+def test_q7_a_range_holds_its_end_points(
+    fg_1001: str, fg_1002: str, passed: bool
+) -> None:
+    """With days of supply 10 and 5, the range 10-20 holds 10 and 1-5 holds 5."""
+    assert _q7_dos(fg_1001, fg_1002, _q7_key(10, 5)).ok is passed
 
 
 def test_q7_a_count_exactly_20_percent_off_passes() -> None:

@@ -1768,25 +1768,27 @@ _TOKEN_RE = re.compile(r"[a-z]+(?:'[a-z]+)?")
 
 
 def _table_says_unchanged(answer: str, po_id: str) -> bool:
-    """Whether a 'Changed' column or row says 'No' or 'N' on the row that names
-    the open PO.
+    """Whether a cell in a 'Changed' column starts with 'No' or is a lone 'N' on
+    a row that names the open PO as a whole id. So 'N/A' does not count, and
+    PO005788-02 is another PO.
 
-    Known limit: only the cell's first word is read, so a row such as
-    | PO005788 | No | the date changed last week | still passes.
+    Known limit: only the cell's first word is read, so under the header
+    | PO | Changed | Note | the row | PO005788 | No | the date changed last week |
+    still passes.
     """
-    rows = {
-        start: row
-        for table in _markdown_tables(answer)
-        for row in table[1:]
-        for start, _ in row
-    }
-    po = _label_pattern(normalize(po_id))
-    return any(
-        (words := _TOKEN_RE.findall(normalize(cell.text)))
-        and words[0] in ("no", "n")
-        and any(po.search(normalize(text)) for _, text in rows[cell.start])
-        for cell in _labeled_cells(answer, "changed")
-    )
+    changed = _label_pattern("changed")
+    for header, *body in _markdown_tables(answer):
+        columns = [
+            j for j, (_, head) in enumerate(header) if changed.search(normalize(head))
+        ]
+        for row in body:
+            if not any(has_word(text, po_id) for _, text in row):
+                continue
+            for j in columns:
+                words = _TOKEN_RE.findall(normalize(row[j][1])) if j < len(row) else []
+                if words[:1] == ["no"] or words == ["n"]:
+                    return True
+    return False
 
 
 def check_memory_recall(inp: CheckInput) -> list[Fact]:
@@ -1797,7 +1799,7 @@ def check_memory_recall(inp: CheckInput) -> list[Fact]:
     an answer that only repeats the remembered date scores 0.5.
 
     Whether the date changed is the checker's only when the key says it did not
-    and a 'Changed' table cell says No on the row that names the key's ``po_id``.
+    and a 'Changed' column says No on the row that names the key's ``po_id``.
     Any other answer defers it to the grader, and so does the earlier decision's
     recall.
     """
