@@ -1,6 +1,6 @@
 # Neo4j Aura runbook
 
-This runbook sets up the graph for arm N. You create one Aura instance, load the knowledge layer into it, check the counts and take a snapshot. You then pause or delete the instance to stop the cost.
+This runbook sets up the graph for arm N. You create one Aura instance, load the knowledge layer into it, check the counts and take a snapshot. The project keeps two instances, and it never pauses or deletes them. See "Two instances" below.
 
 The graph comes from two inputs. The first input is the shared knowledge in `semantic/shared/knowledge/`. The second input is the generated data in `data/`, read through `data/manifest.json`.
 
@@ -42,10 +42,11 @@ Every command reads the root `.env` when it starts. A variable set in the shell 
 - **`AURA_MEMORY`:** This variable sets the Professional memory size. The default is `1GB`.
 - **`AURA_CLIENT_CREDENTIAL`:** This variable names a stored `aura-client` credential. Leave it empty to use the default credential.
 - **`AURA_DBMS_CREDENTIAL`:** This variable names the stored Bolt profile that `smoke` uses. The default is `semantic-pharma-aura`.
-- **`AURA_INSTANCE_ID`:** This variable holds the instance ID. `create` writes it to `.env`, and `show`, `pause`, `resume` and `delete` need it.
-- **`NEO4J_URI` and `NEO4J_USERNAME`:** These variables hold the connection URL and user. `create` writes both to `.env`.
+- **`AURA_INSTANCE_ID`:** This variable holds the instance ID. `create` writes it to `.env`, and `show`, `pause`, `resume` and `delete` need it. This project keeps it empty, so `teardown all` cannot delete Aura. With it empty, those four commands stop with an error.
+- **`NEO4J_URI` and `NEO4J_USERNAME`:** These variables hold the connection URL and user of instance 1. `create` writes both to `.env`.
 - **`NEO4J_PASSWORD`:** This secret holds the database password. `create` writes it to `.env` and never prints it.
 - **`NEO4J_DATABASE`:** This optional variable picks the database. The default is `neo4j`.
+- **`TWO_NEO4J_URI`, `TWO_NEO4J_USERNAME`, `TWO_NEO4J_PASSWORD` and `TWO_NEO4J_DATABASE`:** These variables hold the login of instance 2. No code reads them.
 
 ## Create and load the graph
 
@@ -142,14 +143,14 @@ Run every command from the repo root.
 
 - **Aura instance:** The instance holds the graph in the database `neo4j`, or in `NEO4J_DATABASE` when you set it.
 - **`.env`:** This file holds the Aura IDs, `AURA_INSTANCE_ID`, `NEO4J_URI`, `NEO4J_USERNAME` and `NEO4J_PASSWORD`. Its mode is 600. `pharma-neo` and the eval harness read it to connect arm N.
-- **`neo4j-cli` config:** The config holds the `aura-client` credential and the Bolt profile `semantic-pharma-aura`.
+- **`neo4j-cli` config:** The config holds the `aura-client` credential and two Bolt profiles. `semantic-pharma-aura` is instance 1, and `semantic-pharma-aura-dev` is instance 2.
 - **`semantic/shared/knowledge/reference/`:** This folder holds the imported reference sets and `index.json`. The index records the manifest hash the rows came from.
 - **`semantic/neo4j/snapshot/layer.cypher`:** This file holds the layer snapshot.
 - **`infra/smoke/logs/`:** This folder holds one log per smoke test.
 
 ## Rebuild
 
-A rebuild is the same build command. The `MERGE` statements update existing nodes. The prune step removes nodes that left the sources.
+A rebuild is the same build command. The `MERGE` statements update existing nodes. The prune step removes nodes that left the sources. A dev rebuild runs against instance 2. Run each `pharma-neo` command below in the shell form from "Reach instance 2".
 
 1. Re-import the reference sets if `data/` changed. Skip this step when only the knowledge YAML changed.
 
@@ -171,55 +172,56 @@ A rebuild is the same build command. The `MERGE` statements update existing node
    uv run pharma-neo snapshot
    ```
 
-4. Wipe the graph first only when you want a clean start. This statement deletes every node and relationship. The constraints stay, and the next build reuses them.
+4. Wipe the graph first only when you want a clean start. This statement deletes every node and relationship. The constraints stay, and the next build reuses them. A dev wipe names the instance 2 profile. Never point a dev wipe at `semantic-pharma-aura`. Only the scored reset in [eval-and-teardown.md](eval-and-teardown.md) wipes instance 1.
 
    ```bash
-   neo4j-cli query "MATCH (n) DETACH DELETE n" --credential semantic-pharma-aura --rw
+   neo4j-cli query "MATCH (n) DETACH DELETE n" --credential semantic-pharma-aura-dev --rw
    ```
 
-## Pause and resume
+## Two instances
 
-Pause the instance between working sessions. A paused instance keeps its data.
+The project keeps two Aura instances. Both stay running. Nobody pauses or deletes either one.
 
-1. Pause the instance.
+- **Instance 1:** Instance 1 is in `NEO4J_URI`, `NEO4J_USERNAME`, `NEO4J_PASSWORD` and `NEO4J_DATABASE`. It holds the scored, frozen arm N layer. Only the reset in [eval-and-teardown.md](eval-and-teardown.md) writes to it. That reset wipes the graph and runs `pharma-neo build` from the frozen run commit. One session owns each reset window.
+- **Instance 2:** Instance 2 is in the four `TWO_NEO4J_*` variables. It takes every dev, integration and test write.
+- **Docker tests:** The Docker tests keep their own throwaway container. They use neither instance.
+- **Tier:** The tier of both instances is unknown. `AURA_TIER` is empty, so the tier defaults to Free, and an instance can pause itself when idle.
+- **Paused instance:** A paused instance fails `pharma-neo check`, and that is how you find out. If an instance paused itself, resume it in the Aura console. Then run the reset again before the batch.
+- **`AURA_INSTANCE_ID`:** This variable stays empty, so `teardown all` cannot delete Aura.
 
-   ```bash
-   uv run pharma-infra neo4j aura pause
-   ```
+### Reach instance 2
 
-2. Resume the instance before a build or an eval batch. The command asks you to confirm, because Professional bills at the full rate again. It waits until the instance runs.
+No code reads the `TWO_NEO4J_*` variables. A command reaches instance 2 only when the shell sets the four `NEO4J_*` variables to the instance 2 values for that one command. A variable set in the shell wins over `.env`. This example runs `pharma-neo check` against instance 2. It prints no value.
 
-   ```bash
-   uv run pharma-infra neo4j aura resume
-   ```
+```bash
+( set -a; . ./.env; set +a
+  NEO4J_URI="$TWO_NEO4J_URI" NEO4J_USERNAME="$TWO_NEO4J_USERNAME" \
+  NEO4J_PASSWORD="$TWO_NEO4J_PASSWORD" NEO4J_DATABASE="$TWO_NEO4J_DATABASE" \
+  uv run pharma-neo check )
+```
 
-3. Confirm the instance answers.
+### Store the Bolt profiles
 
-   ```bash
-   uv run pharma-infra neo4j aura smoke
-   ```
+`aura smoke` and the wipe read a stored `neo4j-cli` Bolt profile. Run this step once, before the first wipe. The operator or a builder runs it. It stores `semantic-pharma-aura` for instance 1 and `semantic-pharma-aura-dev` for instance 2. Each `--env` reads one login from a pipe, so no password goes on the command line. The step prints no value.
+
+```bash
+( set -a; . ./.env; set +a
+  login() { printf 'NEO4J_URI=%s\nNEO4J_USERNAME=%s\nNEO4J_PASSWORD=%s\nNEO4J_DATABASE=%s\n' \
+    "$1" "$2" "$3" "${4:-neo4j}"; }
+  neo4j-cli credential dbms add --name semantic-pharma-aura --rw \
+    --env <(login "$NEO4J_URI" "$NEO4J_USERNAME" "$NEO4J_PASSWORD" "$NEO4J_DATABASE")
+  neo4j-cli credential dbms add --name semantic-pharma-aura-dev --rw \
+    --env <(login "$TWO_NEO4J_URI" "$TWO_NEO4J_USERNAME" "$TWO_NEO4J_PASSWORD" "$TWO_NEO4J_DATABASE") )
+uv run pharma-infra neo4j aura smoke
+AURA_DBMS_CREDENTIAL=semantic-pharma-aura-dev uv run pharma-infra neo4j aura smoke
+```
+
+- **Default profile:** The first profile added becomes the `neo4j-cli` default, so here the default is instance 1. Always pass `--credential`.
+- **Smoke:** Each `smoke` prints `RESULT PASS` when its profile reaches its instance.
 
 ## Delete
 
-Delete the instance when the runs are done. The delete cannot be undone.
-
-1. Preview the delete.
-
-   ```bash
-   uv run pharma-infra neo4j aura delete --dry-run
-   ```
-
-2. Delete the instance. The command asks you to type `yes`. It deletes the instance and empties `AURA_INSTANCE_ID` in `.env`. It empties the `NEO4J_*` values only when `NEO4J_URI` points at that instance. Local Docker settings stay. It keeps `AURA_DBMS_CREDENTIAL` in `.env`, because you choose that name and `delete` does not remove the stored credential. An instance that `neo4j-cli` reports as not found counts as deleted only when `neo4j-cli` exits 3 and its output names the instance.
-
-   ```bash
-   uv run pharma-infra neo4j aura delete
-   ```
-
-3. Remove the stored Bolt profile. `pharma-infra neo4j aura delete` leaves this profile in the `neo4j-cli` config.
-
-   ```bash
-   neo4j-cli credential dbms remove semantic-pharma-aura --rw
-   ```
+Nobody deletes either Aura instance. `AURA_INSTANCE_ID` stays empty, so `pharma-infra neo4j aura delete` and `teardown all` cannot reach one. Keep both stored Bolt profiles.
 
 See `eval-and-teardown.md` for the teardown order across all platforms.
 
@@ -227,14 +229,14 @@ See `eval-and-teardown.md` for the teardown order across all platforms.
 
 These figures come from `../semantic-plan.md` and `pharma-infra neo4j aura --help`. Check current Aura pricing before you create a Professional instance.
 
-- **Aura Free:** Free costs nothing. It pauses itself when idle. A pause during an eval batch counts as an infra failure, so use Free only for development.
+- **Aura Free:** Free costs nothing. It pauses itself when idle. A pause during an eval batch counts as an infra failure.
 - **Aura Professional:** Professional bills roughly $65 per GB per month while it runs. The default 1GB instance costs roughly $65 per month. One month covers the pilot and the runs.
 - **Paused Professional:** A paused instance can still bill at a reduced rate. Check the current Aura pricing page for the paused rate.
-- **Stop the cost:** Run `uv run pharma-infra neo4j aura pause` between sessions. Run `uv run pharma-infra neo4j aura delete` when the runs are done.
+- **Stop the cost:** Nothing stops the Aura cost, because neither instance is paused or deleted. The tier of both instances is unknown. List the Aura hours separately, as tier unknown.
 
 ## Verification
 
-- **Instance:** `uv run pharma-infra neo4j aura show` prints the instance status. The status must be `running`.
+- **Instance:** The Aura console shows both instances as Running. `aura show` cannot check them, because `AURA_INSTANCE_ID` stays empty.
 - **Connection:** `uv run pharma-infra neo4j aura smoke` prints `RESULT PASS`.
 - **Counts:** `uv run pharma-neo check` prints `N of N count checks pass` and exits 0.
 - **Tools:** A `pharma-neo serve` request returns a result with `"error": null`.
@@ -251,8 +253,8 @@ These figures come from `../semantic-plan.md` and `pharma-infra neo4j aura --hel
 | `Confirmation needed and stdin is not a terminal` | `pharma-infra` needs a `yes` answer and has no terminal. | Re-run the command with `--yes`. |
 | `create` fails and asks for `AURA_REGION` | The Professional tier needs a region. | Set `AURA_REGION` in `.env`, for example `eastus`. |
 | `create` prints `already exists with id ...` | An instance with the same name exists. The command saves `AURA_INSTANCE_ID` to `.env` first. If the `neo4j-cli aura instance get` lookup then fails, the command warns, exits 1 and leaves `NEO4J_URI` unchanged. Otherwise it writes `NEO4J_URI` from that lookup when `.env` has none. It warns and keeps a different `NEO4J_URI`. It never writes the password. | Set `NEO4J_PASSWORD` from where the first create saved it: the `.env` it wrote, or a `.aura-create-*.json` file. If you have no password for it, reset the password in the Aura console or delete and recreate the instance. |
-| `smoke` prints `RESULT FAIL` | The instance is paused, or the Bolt profile is wrong. | Run `uv run pharma-infra neo4j aura resume`, then run `smoke` again. |
-| `pharma-neo` exits 2 with a connection error | The instance is paused, or `NEO4J_URI` is wrong. | Run `uv run pharma-infra neo4j aura show`, resume the instance and check `NEO4J_URI` in `.env`. |
+| `smoke` prints `RESULT FAIL` | The instance paused itself, or the Bolt profile is missing or wrong. | Resume the instance in the Aura console, or store the profile as "Store the Bolt profiles" shows. Then run `smoke` again. |
+| `pharma-neo` exits 2 with a connection error | The instance paused itself, or `NEO4J_URI` is wrong. | Resume the instance in the Aura console and check `NEO4J_URI` in `.env`. On instance 1, run the reset again before the batch. |
 | `check` prints `MISMATCH` lines | The graph and the current plan differ. A build may have stopped midway, or `data/` changed after the build. | Run `uv run pharma-neo build` again, then `uv run pharma-neo check`. |
 | A tool returns `the graph has no Layer node; run pharma-neo build` | The graph is empty or was wiped. | Run `uv run pharma-neo build`. |
 | A syntax error near `CYPHER 25` | The Neo4j server is older than Cypher 25 support. | Use Aura or a current Neo4j image. See `local-dev.md` for the Docker test. |

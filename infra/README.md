@@ -122,7 +122,7 @@ Run `cp .env.sample .env` at the repo root and fill in the account settings. The
 | 13 | `uv run pharma-infra databricks smoke-genie` | |
 | 14 | `uv run pharma-infra neo4j aura create`, then `uv run pharma-infra neo4j aura smoke` | `AURA_INSTANCE_ID`, `NEO4J_URI`, `NEO4J_USERNAME`, `NEO4J_PASSWORD` |
 | 15 | `uv run pharma-infra teardown smoke` | |
-| 16 | `uv run pharma-infra fabric capacity suspend` and, on Professional, `uv run pharma-infra neo4j aura pause` | |
+| 16 | `uv run pharma-infra fabric capacity suspend`. Aura stays running, because it is never paused. | |
 
 Run `pharma-infra databricks grants` after `federation create`. It grants on `supply_demo` only when that catalog exists. Running it twice is safe.
 
@@ -143,8 +143,8 @@ All figures are rough. Check current pricing for the chosen region before step 1
 | Principals, groups, grants | Nothing | $0 | `pharma-infra databricks principals delete`. It keeps a principal whose application id is not in `.env`, with a WARN. |
 | Access Connector, credential, connection, foreign catalog | Nothing by themselves | $0 | `pharma-infra databricks federation delete` |
 | Federation, recursive CTE and Genie smoke tests | Warehouse minutes. Federated reads also draw Fabric capacity. | A few dollars | Warehouse auto-stop. Suspend the capacity. |
-| Aura Free | Nothing | $0. It pauses when idle. | `pharma-infra neo4j aura delete` |
-| Aura Professional | Instance while running | About $65 per GB per month. 1GB is the default. | `pharma-infra neo4j aura pause` or `pharma-infra neo4j aura delete` |
+| Aura Free | Nothing | $0. It pauses when idle. | Nothing. Aura is never paused or deleted. |
+| Aura Professional | Instance while running | About $65 per GB per month. 1GB is the default. | Nothing. Aura is never paused or deleted. List the Aura hours separately, as tier unknown. |
 
 The largest risk is a resource left running. `uv run pharma-infra teardown all` deletes everything. It asks you to type `delete everything` unless `--yes` is passed. It resumes a suspended capacity first, because the `fab` calls in the teardown expect an active capacity. Check the Azure portal, the Databricks account console and the Aura console afterwards.
 

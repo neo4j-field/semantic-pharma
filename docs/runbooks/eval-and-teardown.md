@@ -58,9 +58,9 @@ Each item must be true before the pilot starts.
 - **Fabric:** The F2 capacity must be active, and the `SUPPLY_DEMO` Lakehouse must hold its 14 tables. See [fabric-databricks.md](fabric-databricks.md).
 - **Databricks:** The serverless warehouse, the `pharma_demo` catalog with 29 tables, the `supply_demo` foreign catalog and the grants must exist. The warehouse starts by itself on the first query.
 - **Arm D layer:** `pharma-dbx deploy` must have run, and `semantic/databricks/snapshot.json` must hold the layer hash. The column masks and row filters must be in place. The harness checks them before arm D runs.
-- **Arm N layer:** The Aura instance must be running, and `pharma-neo build` must have loaded the graph. See [neo4j-aura.md](neo4j-aura.md).
+- **Arm N layer:** Aura instance 1 must be running, and `pharma-neo build` must have loaded the graph. The project keeps two Aura instances and never pauses or deletes them. See "Two instances" in [neo4j-aura.md](neo4j-aura.md).
 - **Role principals:** Each of the four roles needs a Databricks principal and a Fabric principal. `uv run pharma-infra databricks principals create` writes `PHARMA_DBX_<ROLE>_CLIENT_ID`, `PHARMA_DBX_<ROLE>_CLIENT_SECRET` and `PHARMA_DBX_<ROLE>_SECRET_EXPIRES` to `.env`. The harness signs in to Databricks with OAuth M2M from those keys. `uv run pharma-infra fabric principals create` writes `AZURE_TENANT_ID` and the `PHARMA_FABRIC_<ROLE>_*` keys to `.env`.
-- **Neo4j credentials:** `uv run pharma-infra neo4j aura create` writes `NEO4J_URI`, `NEO4J_USERNAME` and `NEO4J_PASSWORD` to `.env`. The harness reads them from there.
+- **Neo4j credentials:** `uv run pharma-infra neo4j aura create` writes `NEO4J_URI`, `NEO4J_USERNAME` and `NEO4J_PASSWORD` to `.env`. These values point at instance 1. The harness reads them from there.
 - **Model access:** The agent and the grader call Claude through the Databricks AI Gateway at `https://<DATABRICKS_HOST>/ai-gateway/anthropic`. They use no Anthropic API key. They sign in as the `DATABRICKS_CONFIG_PROFILE` profile. That profile must come from `databricks auth login --profile <name>` for the `DATABRICKS_HOST` workspace. A PAT, OAuth M2M or azure-cli profile fails at start-up. The Databricks CLI must be installed, because the harness gets each token from it.
 - **Gateway model:** `llm.endpoint` in `eval/config/harness.yaml` names the model the gateway serves. The committed value is `system.ai.claude-opus-5-5`. The results record `model` from the same file, which stays `claude-opus-5-5`.
 
@@ -129,14 +129,15 @@ uv run pharma-eval gateway-check
 
 ### 3. Start the paid resources
 
-The Fabric capacity must be active for Fabric queries and for OneLake federation. A Professional Aura instance must be running for arm N.
+The Fabric capacity must be active for Fabric queries and for OneLake federation. Aura instance 1 must answer for arm N. Aura is never paused, so no command resumes it. `pharma-neo check` reads `NEO4J_*` and checks instance 1.
 
 ```bash
 uv run pharma-infra fabric capacity resume
 uv run pharma-infra fabric capacity show
-uv run pharma-infra neo4j aura resume
-uv run pharma-infra neo4j aura show
+uv run pharma-neo check
 ```
+
+- **Paused instance:** A paused instance fails `pharma-neo check`, and that is how you find out. If an instance paused itself, resume it in the Aura console. Then run the reset again before the batch.
 
 ### 4. Read the arm D layer hash
 
@@ -202,6 +203,22 @@ uv run pharma-eval schedule --batch B1 --arms W D N --replicates 5 --seed 7 \
   --holdout-questions eval/questions/holdout.yaml | head
 ```
 
+### Reset the arm N graph
+
+Run this reset before each scored batch, starting with the B1 slice. The pilot skips it. Only this reset writes to Aura instance 1, and one session owns each reset window. The wipe needs the stored Bolt profile `semantic-pharma-aura`. Store it once before the first wipe, as "Store the Bolt profiles" in [neo4j-aura.md](neo4j-aura.md) shows.
+
+```bash
+git rev-parse HEAD
+neo4j-cli query "MATCH (n) DETACH DELETE n" --credential semantic-pharma-aura --rw
+uv run pharma-neo build
+uv run pharma-neo check
+uv run pharma-neo snapshot
+```
+
+- **Commit:** Run the reset from the frozen run commit. `git rev-parse HEAD` must print the harness version from step 7.
+- **Frozen N hash:** The frozen N hash is the before-batch snapshot hash in the first batch freeze file, `docs/freeze/B1-slice.md`.
+- **Hash check:** Each later freeze file, `docs/freeze/<batch>.md`, records the hash that `pharma-neo snapshot` prints here as its before-batch hash. That hash must equal the frozen N hash. A mismatch stops the batch.
+
 ### 10. Run the full batch
 
 The full batch runs 5 replicates of every arm on every eval and holdout question. With 14 eval and 6 holdout questions, that is 300 runs.
@@ -226,8 +243,10 @@ Stop cost as soon as the batch ends. Scoring needs no cloud resource, except the
 ```bash
 uv run pharma-infra fabric capacity suspend
 uv run pharma-infra databricks warehouse stop
-uv run pharma-infra neo4j aura pause
 ```
+
+- **Arm N hash after the batch:** Run `uv run pharma-neo snapshot` again. Record the hash as the after-batch hash in `docs/freeze/<batch>.md`. It must equal the before-batch hash.
+- **Aura:** Leave both Aura instances running. Aura is never paused.
 
 - **Warehouse id:** `pharma-infra databricks warehouse stop` stops the warehouse in `DATABRICKS_WAREHOUSE_ID`. When the id is empty, it stops the warehouse named in `DATABRICKS_WAREHOUSE_NAME`.
 - **Shared warehouse:** `warehouse stop` refuses the shared warehouse `1ad956697a680c71`, because other work uses it. Skip the stop command for it. It stops by its own auto-stop. Run `uv run pharma-infra databricks warehouse show` and check `auto_stop_mins`.
@@ -425,8 +444,8 @@ jq -r 'select(.violation_count > 0) | .run_id' eval/results/B1/audit.jsonl
 |---|---|---|
 | Fabric capacity F2 | About $0.36 per hour while active. | `pharma-infra fabric capacity suspend` stops it. |
 | Databricks serverless warehouse, 2X-Small | About $3 per hour while running. Genie queries run on it too. | A warehouse that `pharma-infra databricks warehouse create` created stops by itself after 5 idle minutes. A reused warehouse keeps its own auto-stop setting. `pharma-infra databricks warehouse stop` stops it now. |
-| Neo4j Aura Professional | About $65 per GB per month while running. | `pharma-infra neo4j aura pause` pauses it. Check Aura pricing for the paused rate. |
-| Neo4j Aura Free | $0. | It pauses by itself when idle. A pause during a batch causes infra failures, so the plan uses Professional for the runs. |
+| Neo4j Aura Professional | About $65 per GB per month while running. | Nothing stops it. Aura is never paused or deleted. List the Aura hours separately, as tier unknown. |
+| Neo4j Aura Free | $0. | It pauses by itself when idle. A pause during a batch causes infra failures. The tier of both instances is unknown. |
 | Claude through the Databricks AI Gateway | `cost_usd` uses $4 input, $20 output, $0.20 cache read and $5 cache write per million tokens. | Each run prints its cost. The grader adds one call per run. `gateway-check` adds one small call. |
 | Entra apps, UC catalogs, access connector | Free, or storage only. | `pharma-infra teardown all` removes them. |
 
@@ -452,22 +471,15 @@ uv run pharma-infra databricks warehouse show
 
 The `state` field in the JSON reads `STOPPED` or `STOPPING`. Both commands print the warehouse state. Both commands act on the warehouse in `DATABRICKS_WAREHOUSE_ID`. When the id is empty, they act on the warehouse named in `DATABRICKS_WAREHOUSE_NAME`.
 
-### 3. Pause the Aura instance
+### 3. Leave the Aura instances running
 
-Skip this step on Aura Free.
-
-```bash
-uv run pharma-infra neo4j aura pause
-uv run pharma-infra neo4j aura show
-```
-
-The `status` field in the JSON reads `paused` or `pausing`.
+Aura is never paused. Run no `aura pause`. Both instances stay running.
 
 ### 4. Check the portals
 
 - **Azure portal:** The Fabric capacity shows the status Paused.
 - **Databricks workspace:** SQL Warehouses shows the warehouse in `DATABRICKS_WAREHOUSE_ID` as Stopped.
-- **Aura console:** The `semantic-pharma` instance shows Paused.
+- **Aura console:** Both Aura instances show Running. If one shows Paused, it paused itself. Resume it in the Aura console.
 
 ## Delete everything
 
@@ -510,7 +522,7 @@ databricks genie trash-space "$PHARMA_GENIE_SPACE_ID"
 
 ### 5. Run the full teardown
 
-After you confirm with `delete everything`, `pharma-infra teardown all` checks the Fabric target settings. It then resumes a paused Fabric capacity and deletes, in order: the smoke objects, the Aura instance, the OneLake federation objects and access connector, the Databricks role principals and groups, the Fabric role principals with the `pharma-fabric-sps` group, both UC catalogs, the SQL warehouse, the Fabric workspace with the Lakehouse, and the Fabric capacity. Set `AURA_INSTANCE_ID` so the Aura step runs. Type `delete everything` when it asks.
+After you confirm with `delete everything`, `pharma-infra teardown all` checks the Fabric target settings. It then resumes a paused Fabric capacity and deletes, in order: the smoke objects, the Aura instance, the OneLake federation objects and access connector, the Databricks role principals and groups, the Fabric role principals with the `pharma-fabric-sps` group, both UC catalogs, the SQL warehouse, the Fabric workspace with the Lakehouse, and the Fabric capacity. Aura is never deleted. Keep `AURA_INSTANCE_ID` empty, so the teardown skips the Aura step with a WARN. Run no `teardown all` before scoring. Type `delete everything` when it asks.
 
 Before the first delete, `teardown all` runs these checks in order:
 
@@ -531,7 +543,6 @@ uv run pharma-infra teardown all
 A failed step does not stop the others. The command lists every failed step at the end and exits 1. Run the owning command for each failed step by hand.
 
 ```bash
-uv run pharma-infra neo4j aura delete
 uv run pharma-infra databricks federation delete
 uv run pharma-infra databricks principals delete
 uv run pharma-infra databricks catalogs delete
@@ -557,7 +568,7 @@ uv run pharma-infra fabric capacity delete
 - **Fabric portal:** The workspace is gone.
 - **Databricks account console:** Service principals shows no `pharma-sp-*`. Groups shows no role group. A principal or group that `principals delete` kept still shows, and its WARN names it.
 - **Databricks workspace:** Catalog Explorer shows no `pharma_demo`, `pharma_semantic` or `supply_demo`. SQL Warehouses shows no `pharma-serverless`. A reused shared warehouse is still there. Genie shows no semantic-pharma space.
-- **Aura console:** The `semantic-pharma` instance is gone.
+- **Aura console:** Both Aura instances are still there. The teardown never deletes them.
 - **Old credential files:** `uv run pharma-infra env check` lists any old credential file that still exists. Delete each one by hand.
 
 ```bash
@@ -575,7 +586,7 @@ uv run pharma-infra env check
 | `data/manifest.json has manifest hash ..., but ... was built from ...` | The data and the golden answers come from different seeds. | Regenerate the data and run `pharma-data golden` from one seed. |
 | `contracts/tables.json does not exist` | The table catalog was never derived. | Run `uv run pharma-knowledge contracts`. |
 | `Unity Catalog governance is missing ...` | A table reload dropped the masks or row filters. | Run `uv run pharma-dbx deploy --plan data/semantic/databricks/deploy_plan.json --profile <admin profile> --var WAREHOUSE_ID=<warehouse id> --only metadata`. |
-| `could not connect to Neo4j at ...` | The Aura instance is paused or the credentials are wrong. | Run `uv run pharma-infra neo4j aura resume`, then check the `NEO4J_*` values in `.env`. |
+| `could not connect to Neo4j at ...` | The Aura instance paused itself, or the credentials are wrong. | Resume the instance in the Aura console. Check the `NEO4J_*` values in `.env`. Then run the reset again before the batch. |
 | `credentials not set: ...` | `.env` lacks the role keys. | Run `uv run pharma-infra databricks principals create` for the `PHARMA_DBX_*` keys. Run `uv run pharma-infra fabric principals create` for the Fabric keys. If the keys are still in the old credential files, run `uv run pharma-infra env migrate`. |
 | Fabric runs fail with connection errors | The capacity is paused, or the tenant blocks service principals. | Run `pharma-infra fabric capacity resume`. Ask a Fabric admin to allow `pharma-fabric-sps` under "Service principals can call Fabric public APIs". |
 | `config error: environment variable DATABRICKS_CONFIG_PROFILE is not set` | `.env` lacks the profile the model calls sign in with. | Set `DATABRICKS_CONFIG_PROFILE` in `.env` to a `databricks auth login` profile for the `DATABRICKS_HOST` workspace. |
