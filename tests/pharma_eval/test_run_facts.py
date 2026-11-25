@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
+from pharma_eval.agent.config import ConfigError
 from pharma_eval.agent.fakes import ScriptedLLM, text_response
 from pharma_eval.questions import load_questions
 from pharma_eval.records import (
@@ -28,7 +29,7 @@ from pharma_eval.scoring import cli as score_cli
 from pharma_eval.scoring.cli import main as score_main
 from pharma_eval.scoring.grader import Grader
 from pharma_eval.scoring.replay import load_answer_key
-from pharma_eval.scoring.sql_facts import RunFactKey
+from pharma_eval.scoring.sql_facts import RunFactKey, run_facts
 from pharma_semantic.shared.tool_contract import Platform
 
 from .scores_fixtures import _MANIFEST_HASH
@@ -422,6 +423,40 @@ def test_a_run_fact_question_with_no_key_entry_is_a_config_error(
     assert str(holdout_key) in err
     assert llm.requests == []
     assert sorted(p.name for p in (tmp_path / "B1").iterdir()) == ["runs.jsonl"]
+
+
+@pytest.mark.parametrize("command", ["grade", "sample-human"])
+def test_a_null_key_entry_is_a_config_error(
+    root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: str,
+) -> None:
+    """A key entry that is present but null cannot give run facts either. The
+    command stops before any grader call or file write."""
+    runs = [_record("B1_W_H7_r1", "H7", [_statement("run_sql", QUERY)], True)]
+    args = _gov_batch(root, tmp_path, runs)
+    holdout_key = Path(args[args.index("--holdout-key") + 1])
+    data = json.loads(holdout_key.read_text())
+    data["answers"]["H7"]["answer"] = None
+    holdout_key.write_text(json.dumps(data))
+    llm = ScriptedLLM([text_response(REPLY)])
+    monkeypatch.setattr(
+        score_cli, "_grader", lambda _args: Grader.from_dir(llm, root / "eval/grader")
+    )
+    extra = ["--seed", "1", "--fraction", "1.0", "--grader-dir"]
+    extra = [*extra, str(root / "eval/grader")] if command == "sample-human" else CAP
+    assert score_main([command, *args, *extra]) == 2
+    assert "key entry H7 is null" in capsys.readouterr().err
+    assert llm.requests == []
+    assert sorted(p.name for p in (tmp_path / "B1").iterdir()) == ["runs.jsonl"]
+
+
+def test_run_facts_refuses_a_null_entry() -> None:
+    record = _record("B1_W_H7_r1", "H7", [_statement("run_sql", QUERY)], True)
+    with pytest.raises(ConfigError, match="key entry H7 is null"):
+        run_facts(None, record)
 
 
 def test_the_key_fields_run_facts_reads_are_typed_and_frozen() -> None:
