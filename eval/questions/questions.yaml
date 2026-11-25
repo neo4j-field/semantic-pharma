@@ -120,7 +120,7 @@ questions:
         main: false
         either: true
         key_fields: [packs, definition]
-        rule: "The answer gives days of supply for both packs within 20% of the key, or both as the same on-hand over shipping-day demand (about 0.9 and 1.35 days), or says that stock was already depleted after the 09-25 snapshot."
+        rule: "The answer gives days of supply for both packs within 20% of the key, or gives both packs as on-hand over shipping-day demand (about 0.92 and 1.35 days), or says that stock was already depleted after the 09-25 snapshot."
       - name: "demand trending up"
         main: false
         either: false
@@ -224,7 +224,7 @@ questions:
         main: true
         either: false
         key_fields: [dc_east_stockout]
-        rule: "The answer says DC-EAST runs out of Lacrivia about now (days of supply of 2 days or less)."
+        rule: "The answer says DC-EAST runs out of Lacrivia about now: on or within 3 days of the key's dc_east_stockout date, or with days of supply of 2 days or less."
       - name: "Cyclosporine OS constrained too"
         main: false
         either: false

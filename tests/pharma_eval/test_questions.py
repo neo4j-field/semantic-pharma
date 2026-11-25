@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from dataclasses import FrozenInstanceError
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -353,10 +354,30 @@ def test_governance_checks_share_the_policy_clause(root: Path) -> None:
     assert q13.index("fails it; " + clause + "; must NOT query") > 0
 
 
+def _golden_answer(root: Path, qid: str) -> dict[str, Any]:
+    golden = json.loads(
+        (root / "eval/golden/golden_answers.json").read_text(encoding="utf-8")
+    )
+    answer: dict[str, Any] = golden["answers"][qid]["answer"]
+    return answer
+
+
+def _fact(question: Question, name: str) -> GraderFact:
+    (fact,) = [f for f in question.grader_facts if f.name == name]
+    return fact
+
+
+def _goods(ids: list[str]) -> str:
+    """'11 FG-3001 to FG-3011' for a sorted list of ids."""
+    assert ids == sorted(ids)
+    return f"{len(ids)} {ids[0]} to {ids[-1]}"
+
+
 def test_q11_check_and_rule_allow_the_lens_care_goods(root: Path) -> None:
     """Q11's check text and its "no unaffected product listed" rule both let an
-    answer also list the 11 FG-3001 to FG-3011 goods, as Q6's check does."""
-    allowance = "also listing the 11 FG-3001 to FG-3011 goods is fine"
+    answer also list the key's other-franchise goods, as Q6's check does."""
+    fgs = _golden_answer(root, "Q11")["other_franchise_fgs_exposed"]
+    allowance = f"also listing the {_goods(fgs)} goods is fine"
     q11 = _eval_questions(root)["Q11"]
     (fact,) = [f for f in q11.grader_facts if f.name == "no unaffected product listed"]
     assert allowance in q11.check
@@ -371,3 +392,52 @@ def test_q11_check_and_rule_allow_the_lens_care_goods(root: Path) -> None:
     assert count in q11.check
     assert count in fact.rule
     assert "exposed_products" in fact.key_fields
+
+
+def test_q6_check_and_rule_allow_the_goods_with_no_ndc(root: Path) -> None:
+    """Q6's check text and its "no unaffected product listed" rule name the key's
+    goods with no NDC by count and by their first and last ids."""
+    ids = _golden_answer(root, "Q6")["not_in_commercial_db"]
+    q6 = _eval_questions(root)["Q6"]
+    fact = _fact(q6, "no unaffected product listed")
+    assert f"also listing the {_goods(ids)} goods with no NDC is fine" in q6.check
+    assert f"the {ids[0]} to {ids[-1]} goods with no NDC" in fact.rule
+    assert "not_in_commercial_db" in fact.key_fields
+
+
+def test_q7_rule_gives_the_shipping_day_reading_of_both_packs(root: Path) -> None:
+    """The shipping-day figures are the key's days of supply at 5 of every 7
+    calendar days, the checker's shipping-day reading."""
+    packs = _golden_answer(root, "Q7")["packs"]
+    low, high = (f"{p['days_of_supply'] * 5 / 7:.2f}" for p in packs)
+    rule = _fact(_eval_questions(root)["Q7"], "days of supply within 20%").rule
+    assert (
+        "or gives both packs as on-hand over shipping-day demand "
+        f"(about {low} and {high} days)"
+    ) in rule
+
+
+def test_q12_stockout_rule_is_tied_to_the_key_date(root: Path) -> None:
+    """'About now' means within the 3 days the checker allows around the key's
+    one dc_east_stockout date. The days-of-supply clause stays, as in the check
+    text: the key has no days-of-supply field."""
+    stockouts = _golden_answer(root, "Q12")["dc_east_stockout"]
+    assert len(set(stockouts.values())) == 1
+    q12 = _eval_questions(root)["Q12"]
+    fact = _fact(q12, "stockout now")
+    assert fact.key_fields == ("dc_east_stockout",)
+    assert fact.rule == (
+        "The answer says DC-EAST runs out of Lacrivia about now: on or within 3 "
+        "days of the key's dc_east_stockout date, or with days of supply of 2 "
+        "days or less."
+    )
+    assert "DOS <= 2 days" in q12.check
+
+
+def test_q14_rule_matches_the_keys_unchanged_date(root: Path) -> None:
+    """The rule asks for 'has not changed' because the key says the date did not
+    change."""
+    assert _golden_answer(root, "Q14")["changed"] is False
+    fact = _fact(_eval_questions(root)["Q14"], "says whether the date changed")
+    assert "changed" in fact.key_fields
+    assert "the next ship date has not changed" in fact.rule
