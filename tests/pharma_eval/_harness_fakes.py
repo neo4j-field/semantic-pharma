@@ -134,8 +134,19 @@ def _run_args(root: Path, tmp_path: Path, *extra: str) -> Any:
 
 
 @pytest.fixture
+def prepared_harness(root: Path, tmp_path: Path) -> HarnessConfig:
+    """harness.yaml with an empty table catalog. no_credentials makes cmd_run
+    load it."""
+    catalog = tmp_path / "tables.json"
+    catalog.write_text(json.dumps({"tables": []}), encoding="utf-8")
+    return replace(_harness(root), table_catalog=str(catalog))
+
+
+@pytest.fixture
 def no_credentials(
-    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    root: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    prepared_harness: HarnessConfig,
 ) -> dict[Role, Principal]:
     """cmd_run up to its environment check: frozen inputs pass, and no endpoint
     setting or key is set."""
@@ -145,8 +156,5 @@ def no_credentials(
     for key in (*NEO4J_KEYS, *ENDPOINT_NAMES):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setattr(cli, "frozen_manifest_hash", lambda manifest, golden: "h1")
-    catalog = tmp_path / "tables.json"
-    catalog.write_text(json.dumps({"tables": []}), encoding="utf-8")
-    harness = replace(_harness(root), table_catalog=str(catalog))
-    monkeypatch.setattr(cli, "load_harness_config", lambda path: harness)
+    monkeypatch.setattr(cli, "load_harness_config", lambda path: prepared_harness)
     return principals

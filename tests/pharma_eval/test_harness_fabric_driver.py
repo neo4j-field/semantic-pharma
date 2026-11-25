@@ -12,6 +12,7 @@ from pharma_eval.agent import cli
 from pharma_eval.agent.config import (
     ConfigError,
     FabricAuth,
+    HarnessConfig,
     Principal,
     load_principals,
 )
@@ -19,6 +20,7 @@ from pharma_eval.agent.fakes import (
     FakeSqlBackend,
 )
 from pharma_eval.agent.infra import InfraError
+from pharma_eval.agent.llm import AnthropicMessagesClient
 from pharma_eval.agent.sql_backends import (
     FABRIC_CHECK_SQL,
     OPENSSL_MISSING,
@@ -30,6 +32,7 @@ from pharma_semantic.shared.tool_contract import Platform
 
 from ._harness_fakes import ENDPOINT_NAMES, HOST, SECRET, _run_args, _with_auth
 from ._harness_fakes import no_credentials as no_credentials
+from ._harness_fakes import prepared_harness as prepared_harness
 
 OPENSSL_DRIVER_TEXT = (
     "Driver Error: Client unable to establish connection; DDBC Error: "
@@ -129,8 +132,9 @@ def test_cmd_run_stops_before_the_first_run_when_openssl_cannot_load(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     no_credentials: dict[Role, Principal],
+    prepared_harness: HarnessConfig,
 ) -> None:
-    harness = _with_auth(cli.load_harness_config(Path()), FabricAuth.AZURE_CLI)
+    harness = _with_auth(prepared_harness, FabricAuth.AZURE_CLI)
     monkeypatch.setattr(cli, "load_harness_config", lambda path: harness)
     for key in {k for p in no_credentials.values() for k in p.credential_keys}:
         monkeypatch.setenv(key, SECRET)
@@ -143,7 +147,7 @@ def test_cmd_run_stops_before_the_first_run_when_openssl_cannot_load(
     monkeypatch.setattr(cli, "databricks_backend", lambda endpoint: dbx)
     monkeypatch.setattr(cli, "fabric_backend", lambda *args: fabric)
     monkeypatch.setattr(
-        cli.AnthropicMessagesClient, "for_gateway", lambda *args, **kwargs: object()
+        AnthropicMessagesClient, "for_gateway", lambda *args, **kwargs: object()
     )
 
     def runner(**kwargs: object) -> None:
@@ -169,8 +173,9 @@ def test_cmd_run_closes_the_backends_when_sign_in_fails(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     no_credentials: dict[Role, Principal],
+    prepared_harness: HarnessConfig,
 ) -> None:
-    harness = _with_auth(cli.load_harness_config(Path()), FabricAuth.AZURE_CLI)
+    harness = _with_auth(prepared_harness, FabricAuth.AZURE_CLI)
     monkeypatch.setattr(cli, "load_harness_config", lambda path: harness)
     for key in {k for p in no_credentials.values() for k in p.credential_keys}:
         monkeypatch.setenv(key, SECRET)
@@ -186,7 +191,7 @@ def test_cmd_run_closes_the_backends_when_sign_in_fails(
     def signed_out(*args: object, **kwargs: object) -> object:
         raise ConfigError("Databricks profile operator cannot be used")
 
-    monkeypatch.setattr(cli.AnthropicMessagesClient, "for_gateway", signed_out)
+    monkeypatch.setattr(AnthropicMessagesClient, "for_gateway", signed_out)
     args = _run_args(root, tmp_path, "--arms", "W", "--ids", "Q1")
     with pytest.raises(ConfigError, match="cannot be used"):
         cli.cmd_run(args)

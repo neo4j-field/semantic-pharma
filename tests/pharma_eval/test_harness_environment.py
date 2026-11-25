@@ -41,6 +41,7 @@ from ._harness_fakes import (
     _run_args,
 )
 from ._harness_fakes import no_credentials as no_credentials
+from ._harness_fakes import prepared_harness as prepared_harness
 
 
 def test_require_environment_names_every_missing_key(root: Path) -> None:

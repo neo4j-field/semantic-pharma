@@ -298,7 +298,9 @@ class _SdkConfig:
 
     def __init__(self, **values: str) -> None:
         self.__dict__["values"] = values
-        self.__dict__["debug_string"] = lambda: SdkConfig.debug_string(self)
+        self.__dict__["debug_string"] = lambda: SdkConfig.debug_string(
+            self  # type: ignore[arg-type]
+        )
 
     def __getattr__(self, name: str) -> Any:
         return self.__dict__["values"].get(name)

@@ -28,6 +28,7 @@ from pharma_eval.questions import load_questions
 from pharma_eval.records import Arm, RunRecord, read_runs
 from pharma_eval.scoring import cli as score_cli
 from pharma_eval.scoring.grader import GRADER_TAGS, Grader
+from pharma_semantic.shared.cli_common import EXIT_CONFIG, EXIT_INFRA
 
 from ._gateway_fakes import (
     ANTHROPIC_KEY,
@@ -125,7 +126,7 @@ def test_a_refused_check_exits_as_a_config_error(
         lambda *args, **kwargs: _client(_status(404)),
     )
     code = cli.main(["gateway-check", "--config-dir", str(root / "eval/config")])
-    assert code == cli.EXIT_CONFIG
+    assert code == EXIT_CONFIG
     assert "model request refused" in capsys.readouterr().err
 
 
@@ -142,7 +143,7 @@ def test_a_gateway_outage_in_the_check_exits_as_infra(
         lambda *args, **kwargs: _client(_status(503)),
     )
     code = cli.main(["gateway-check", "--config-dir", str(root / "eval/config")])
-    assert code == cli.EXIT_INFRA
+    assert code == EXIT_INFRA
     assert "model call failed with an infra error" in capsys.readouterr().err
 
 
@@ -156,7 +157,7 @@ def test_a_gateway_outage_while_grading_exits_as_infra(
 
     monkeypatch.setattr(score_cli, "cmd_grade", outage)
     code = score_cli.main(["grade", "--results-dir", str(tmp_path)])
-    assert code == score_cli.EXIT_INFRA
+    assert code == EXIT_INFRA
     assert "model call failed with an infra error" in capsys.readouterr().err
 
 
@@ -228,7 +229,7 @@ def test_grader_uses_the_gateway_endpoint(
         return object()
 
     monkeypatch.setattr(AnthropicMessagesClient, "for_gateway", for_gateway)
-    monkeypatch.setattr(score_cli.Grader, "from_dir", lambda llm, path: llm)
+    monkeypatch.setattr(Grader, "from_dir", lambda llm, path: llm)
     config = ["--config-dir", str(root / "eval/config")]
     parser = score_cli.build_parser()
     score_cli._grader(parser.parse_args(["grade", "--results-dir", "x", *config]))
