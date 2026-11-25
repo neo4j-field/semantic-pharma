@@ -16,7 +16,8 @@ failed read raises a ``FabricApiError`` that names the step.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 from pharma_infra.core.cli import CommandGroup
@@ -48,11 +49,14 @@ EPILOG = """\
 actions:
   create  Create the workspace on FABRIC_CAPACITY_NAME, then the Lakehouse
           with schemas enabled. Writes FABRIC_WORKSPACE_ID, FABRIC_LAKEHOUSE_ID
-          and FABRIC_SQL_ENDPOINT to .env. Safe to re-run on an existing workspace.
+          and FABRIC_SQL_ENDPOINT to .env, each as soon as it exists. Safe to
+          re-run on an existing workspace.
   show    Print the ids and the SQL analytics endpoint. Writes nothing.
-  delete  Delete the workspace and everything in it, including the Lakehouse.
+  delete  Delete the workspace FABRIC_WORKSPACE_ID and everything in it,
+          including the Lakehouse.
 
 Needs: FABRIC_WORKSPACE_NAME, FABRIC_CAPACITY_NAME (create only)
+       FABRIC_WORKSPACE_ID (delete only; create writes it)
        FABRIC_LAKEHOUSE_NAME (default SUPPLY_DEMO)
 Run "az login" first. The workspace name must not contain spaces or slashes.
 """
@@ -99,14 +103,31 @@ def _items(ctx: Context) -> FabricItems:
     return FabricItems(FabricClient(ctx.azure(), Pacing(sleep=ctx.sleep)))
 
 
+def _reworded(error: FabricApiError, message: str) -> FabricApiError:
+    """A Fabric error of the same type and status as ``error``, saying ``message``."""
+    return type(error)(message, status=error.status, error_code=error.error_code)
+
+
 def _step[T](what: str, call: Callable[[], T]) -> T:
     """``call()``, naming ``what`` in a Fabric error of the same type and status."""
     try:
         return call()
     except FabricApiError as error:
-        raise type(error)(
-            f"{what} failed: {error}", status=error.status, error_code=error.error_code
-        ) from error
+        raise _reworded(error, f"{what} failed: {error}") from error
+
+
+@contextmanager
+def _rerun_hint(hint: str) -> Iterator[None]:
+    """Add ``hint`` to a Fabric or infra error raised in the block.
+
+    The error keeps its type, and a Fabric error keeps its status.
+    """
+    try:
+        yield
+    except FabricApiError as error:
+        raise _reworded(error, f"{str(error).rstrip('.')}. {hint}") from error
+    except InfraError as error:
+        raise type(error)(f"{str(error).rstrip('.')}. {hint}") from error
 
 
 def _or_none[T](what: str, call: Callable[[], T]) -> T | None:
@@ -241,13 +262,15 @@ def _endpoint(lakehouse: Lakehouse) -> str:
     name = lakehouse.display_name
     if status == "Failed":
         raise InfraError(
-            f"The SQL endpoint of Lakehouse {name} failed to provision. "
-            "Check the Lakehouse in the Fabric portal."
+            f"The SQL endpoint of Lakehouse {name} failed to provision. Check the "
+            "Lakehouse in the Fabric portal, then rerun create to write "
+            "FABRIC_SQL_ENDPOINT to .env."
         )
     raise InfraError(
         f"The SQL endpoint of Lakehouse {name} is still provisioning: its "
         f"provisioningStatus is {status}. Wait a minute, then rerun "
-        "pharma-infra fabric workspace show. Rerun create to write the ids to .env."
+        "pharma-infra fabric workspace show. "
+        "Rerun create to write FABRIC_SQL_ENDPOINT to .env."
     )
 
 
@@ -269,23 +292,30 @@ def _report(ctx: Context, workspace_id: str, lakehouse: Lakehouse | None) -> Fab
 
 
 STALE_WITH_A_NEW_WORKSPACE = ("FABRIC_LAKEHOUSE_ID", "FABRIC_SQL_ENDPOINT")
+NOTHING_WRITTEN = "create wrote nothing to .env. Rerun create."
+WORKSPACE_WRITTEN = (
+    "create wrote FABRIC_WORKSPACE_ID to .env, not FABRIC_LAKEHOUSE_ID. Rerun create."
+)
 
 
 def _create(ctx: Context, items: FabricItems) -> FabricIds:
     """Create what is missing on the capacity, and return the ids.
 
-    Each id goes to .env as soon as its item exists.
+    Each id goes to .env as soon as its item exists. An error says what this
+    create wrote and to rerun it.
     """
-    workspace_id = _find_or_create_workspace(ctx, items)
+    with _rerun_hint(NOTHING_WRITTEN):
+        workspace_id = _find_or_create_workspace(ctx, items)
     # A new workspace id makes the old Lakehouse id and endpoint stale.
     same = ctx.get("FABRIC_WORKSPACE_ID").casefold() == workspace_id.casefold()
     clear = () if same else STALE_WITH_A_NEW_WORKSPACE
     _save_id(ctx, "FABRIC_WORKSPACE_ID", workspace_id, workspace_id, clear)
-    lakehouse = _lakehouse(ctx, items, workspace_id)
-    if lakehouse is not None:
-        ctx.log(f"Lakehouse {ctx.resources.lakehouse} already exists.")
-    else:
-        lakehouse = _create_lakehouse(ctx, items, workspace_id)
+    with _rerun_hint(WORKSPACE_WRITTEN):
+        lakehouse = _lakehouse(ctx, items, workspace_id)
+        if lakehouse is not None:
+            ctx.log(f"Lakehouse {ctx.resources.lakehouse} already exists.")
+        else:
+            lakehouse = _create_lakehouse(ctx, items, workspace_id)
     # Only a dry run has no Lakehouse here, and it writes nothing.
     lakehouse_id = LAKEHOUSE_PLACEHOLDER if lakehouse is None else lakehouse.id
     _save_id(ctx, "FABRIC_LAKEHOUSE_ID", lakehouse_id, workspace_id)
@@ -376,6 +406,7 @@ def _show(ctx: Context, items: FabricItems) -> FabricIds:
         )
     lakehouse = _lakehouse(ctx, items, workspace_id)
     if lakehouse is None and not ctx.dry_run:
+        print(f"FABRIC_WORKSPACE_ID={workspace_id}")
         raise InfraError(
             f"Fabric Lakehouse {ctx.resources.lakehouse} does not exist in workspace "
             f"{name}. Run pharma-infra fabric workspace create."
