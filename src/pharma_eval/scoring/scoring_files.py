@@ -20,7 +20,7 @@ DEFAULT_HOLDOUT_QUESTIONS = Path("eval/questions/holdout.yaml")
 DEFAULT_HOLDOUT_KEY = Path("eval/golden/holdout_answers.json")
 
 
-def _questions(paths: Sequence[Path]) -> dict[str, Question]:
+def questions(paths: Sequence[Path]) -> dict[str, Question]:
     out: dict[str, Question] = {}
     for path in paths:
         for question in load_questions(path).questions:
@@ -28,7 +28,7 @@ def _questions(paths: Sequence[Path]) -> dict[str, Question]:
     return out
 
 
-def _runs(results_dir: Path) -> list[RunRecord]:
+def runs(results_dir: Path) -> list[RunRecord]:
     path = results_dir / "runs.jsonl"
     if not path.exists():
         raise ConfigError(f"{path} does not exist")
@@ -41,7 +41,7 @@ def _key(path: Path) -> tuple[dict[str, Any], str | None]:
     return load_key_with_manifest(path)
 
 
-def _holdout_path(args: argparse.Namespace) -> Path | None:
+def holdout_path(args: argparse.Namespace) -> Path | None:
     """--holdout-key, or eval/golden/holdout_answers.json when that file exists."""
     path: Path | None = args.holdout_key
     if path is None and DEFAULT_HOLDOUT_KEY.exists():
@@ -50,8 +50,8 @@ def _holdout_path(args: argparse.Namespace) -> Path | None:
 
 
 def key_files(args: argparse.Namespace) -> str:
-    """The answer key files _keys reads, for an error message."""
-    holdout = _holdout_path(args)
+    """The answer key files keys reads, for an error message."""
+    holdout = holdout_path(args)
     return str(args.key) if holdout is None else f"{args.key} or {holdout}"
 
 
@@ -63,7 +63,7 @@ class AnswerKeys:
     holdout_ids: frozenset[str]
 
 
-def _keys(args: argparse.Namespace, records: Sequence[RunRecord]) -> AnswerKeys:
+def keys(args: argparse.Namespace, records: Sequence[RunRecord]) -> AnswerKeys:
     """The eval key merged with the holdout key.
 
     The eval key must match the dataset hash on pinned run records.
@@ -80,18 +80,18 @@ def _keys(args: argparse.Namespace, records: Sequence[RunRecord]) -> AnswerKeys:
             f"{args.key} has manifest_hash {eval_hash!r}, but run {record.run_id} "
             f"records {record.manifest_hash!r}; use the answer key for that dataset"
         )
-    holdout_path = _holdout_path(args)
-    if holdout_path is None:
+    holdout_file = holdout_path(args)
+    if holdout_file is None:
         return AnswerKeys(key, frozenset())
-    holdout, holdout_hash = _key(holdout_path)
+    holdout, holdout_hash = _key(holdout_file)
     if holdout_hash != eval_hash:
         raise ConfigError(
-            f"holdout key {holdout_path} has manifest_hash {holdout_hash}, "
+            f"holdout key {holdout_file} has manifest_hash {holdout_hash}, "
             f"but eval key {args.key} has {eval_hash}"
         )
     shared = sorted(key.keys() & holdout.keys())
     if shared:
-        raise ConfigError(f"holdout key {holdout_path} repeats eval questions {shared}")
+        raise ConfigError(f"holdout key {holdout_file} repeats eval questions {shared}")
     return AnswerKeys({**key, **holdout}, frozenset(holdout))
 
 

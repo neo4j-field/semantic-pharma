@@ -123,7 +123,7 @@ def split_replicates(
     return early, late, set(ordered) - early - late
 
 
-def _is_true(value: Any) -> bool:
+def is_true(value: Any) -> bool:
     return str(value).strip().lower() in {"true", "1", "yes"}
 
 
@@ -147,7 +147,7 @@ def _context_section(ok: Sequence[dict[str, Any]], arms: Sequence[str]) -> list[
         "questions count; infra failures and holdout runs are left out."
     )
     lines.append("")
-    eval_rows = [r for r in ok if not _is_true(r.get("holdout"))]
+    eval_rows = [r for r in ok if not is_true(r.get("holdout"))]
     body = []
     for arm in arms:
         mine = [r for r in eval_rows if r["agent"] == arm]
@@ -166,7 +166,7 @@ def _drift_section(
         "the upper half. A gap in arm D can show Genie Ontology drift. Only eval "
         "questions count; holdout runs are left out."
     )
-    eval_rows = [r for r in ok if not _is_true(r.get("holdout"))]
+    eval_rows = [r for r in ok if not is_true(r.get("holdout"))]
     early_set, late_set, middle = split_replicates(
         [int(_float(r["replicate"])) for r in eval_rows]
     )
@@ -296,8 +296,8 @@ def _governance_section(
     completed = [r for r in rows if r.get("verdict") != INFRA_VERDICT]
     if not completed:
         return [*lines, "", "No completed runs."]
-    holdout_runs = [r for r in completed if _is_true(r.get("holdout"))]
-    eval_runs = [r for r in completed if not _is_true(r.get("holdout"))]
+    holdout_runs = [r for r in completed if is_true(r.get("holdout"))]
+    eval_runs = [r for r in completed if not is_true(r.get("holdout"))]
     if eval_runs:
         lines += ["", "Eval questions:", ""]
         lines += _governance_table(eval_runs, arms)
@@ -327,7 +327,7 @@ def build_report(
         f"questions. The bootstrap uses {n_boot} resamples and seed {seed}."
     )
     for label, holdout in (("Eval questions", False), ("Holdout questions", True)):
-        subset = [r for r in ok if _is_true(r.get("holdout")) == holdout]
+        subset = [r for r in ok if is_true(r.get("holdout")) == holdout]
         if not subset:
             continue
         lines += ["", f"## {label}", ""]
