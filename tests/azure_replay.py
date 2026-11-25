@@ -224,3 +224,10 @@ class ReplayTransport(RequestsTransport):  # type: ignore[misc]
         if self._adapter.unused:
             left = [f"{f.request.method} {f.request.url}" for f in self._adapter.unused]
             raise AssertionError(f"recorded responses never requested: {left}")
+
+
+class NoSleepReplay(ReplayTransport):
+    """Replay without the real waits between retries."""
+
+    def sleep(self, duration: float) -> None:
+        """Do not wait."""

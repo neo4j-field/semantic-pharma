@@ -2,16 +2,23 @@
 
 Rules:
 
-- ``create`` sends one PUT with the location, sku F2 in the Fabric tier, the
-  admins split on commas with spaces stripped, and tag project=semantic-pharma.
-  It skips a capacity that exists.
+- ``create`` asks first, then sends one PUT with the location, sku F2 in the
+  Fabric tier, the admins split on commas with spaces stripped, and tag
+  project=semantic-pharma. It skips a capacity that exists.
+- Blank admin entries are dropped, so ``"a, b,"`` sends exactly ``a`` and
+  ``b``. Admins with no non-blank entry, such as ``","``, raise
+  ``InfraConfigError`` before any prompt or request.
 - ``suspend`` and ``resume`` POST and wait for the operation. ``resume`` asks
   first and ``suspend`` does not.
 - ``show`` prints name, state, sku and location as JSON.
-- ``delete`` of a missing capacity sends no DELETE.
+- ``delete`` asks first. ``delete`` of a missing capacity sends no DELETE.
 - ``state()`` returns ``properties.state``, ``None`` only on a 404, and raises
   ``InfraError`` on any other failed read, such as a 403 or a 500.
-- A failed write raises ``InfraError``.
+- A failed write raises ``InfraError``, also when the operation starts and its
+  status poll then reports ``Failed``.
+- An ARM error reads ``<status> <code>: <message>`` on one line.
+- A transport passed in through ``AzureAuth`` is never closed, so one context
+  serves several actions.
 - A dry run of every action sends no request and prints each REST label.
 """
 
@@ -25,12 +32,13 @@ import pytest
 from azure.core.exceptions import HttpResponseError
 
 from pharma_infra import cli
-from pharma_infra.core.context import Context, InfraError
+from pharma_infra.core.context import Context, InfraConfigError, InfraError
 from pharma_infra.fabric import capacity
 from pharma_load.azure_auth import AzureAuth
 
 from ..azure_replay import (
     Fixture,
+    NoSleepReplay,
     RecordedRequest,
     ReplayTransport,
     StaticCredential,
@@ -55,11 +63,17 @@ OPERATIONS = f"/subscriptions/{SUB}/providers/Microsoft.Fabric/locations/westcen
 STATUS_RETRIES = 3
 
 
-class NoSleepReplay(ReplayTransport):
-    """Replay without the real waits between retries."""
+class ClosingReplay(NoSleepReplay):
+    """Replay that counts ``close()`` calls."""
 
-    def sleep(self, duration: float) -> None:
-        """Do not wait."""
+    def __init__(self, fixtures: list[Fixture]) -> None:
+        super().__init__(fixtures)
+        self.closed = 0
+
+    def close(self) -> None:
+        """Count the call, then close as usual."""
+        self.closed += 1
+        super().close()
 
 
 def replay(*names: str) -> NoSleepReplay:
@@ -67,10 +81,14 @@ def replay(*names: str) -> NoSleepReplay:
 
 
 def over(
-    make_ctx: ContextFactory, transport: ReplayTransport, *, assume_yes: bool = True
+    make_ctx: ContextFactory,
+    transport: ReplayTransport,
+    *,
+    assume_yes: bool = True,
+    env: dict[str, str] | None = None,
 ) -> Context:
     auth = AzureAuth(StaticCredential(), transport)
-    return make_ctx(CAPACITY_ENV, azure=auth, assume_yes=assume_yes)
+    return make_ctx(env or CAPACITY_ENV, azure=auth, assume_yes=assume_yes)
 
 
 def sent(transport: ReplayTransport) -> list[tuple[str, str]]:
@@ -89,16 +107,24 @@ def as_post(name: str, path: str) -> Fixture:
 # create
 
 
+CREATE_FIXTURES = (
+    "capacity_get_404",
+    "capacity_create_lro",
+    "capacity_create_lro_status",
+    "capacity_get",
+)
+
+
 def test_capacity_create_sends_location_sku_admins_and_tag(
-    make_ctx: ContextFactory,
+    make_ctx: ContextFactory, asker: Asker
 ) -> None:
-    transport = replay(
-        "capacity_get_404",
-        "capacity_create_lro",
-        "capacity_create_lro_status",
-        "capacity_get",
-    )
-    assert capacity.run(over(make_ctx, transport), "create") == 0
+    transport = replay(*CREATE_FIXTURES)
+    assert capacity.run(over(make_ctx, transport, assume_yes=False), "create") == 0
+    assert asker.prompts == [
+        "Create Fabric capacity pharmacap (F2) in westcentralus? "
+        "It bills while active (F2 is about $0.36 per hour). "
+        "Type yes to continue: "
+    ]
     transport.assert_all_used()
     assert sent(transport) == [
         ("GET", PATH),
@@ -118,6 +144,28 @@ def test_capacity_create_sends_location_sku_admins_and_tag(
     }
 
 
+def test_capacity_create_drops_blank_admins(make_ctx: ContextFactory) -> None:
+    env = {**CAPACITY_ENV, "FABRIC_CAPACITY_ADMINS": "a@example.com, b@example.com,"}
+    transport = replay(*CREATE_FIXTURES)
+    assert capacity.run(over(make_ctx, transport, env=env), "create") == 0
+    body = transport.received[1].body
+    assert body is not None
+    members = json.loads(body)["properties"]["administration"]["members"]
+    assert members == ["a@example.com", "b@example.com"]
+
+
+def test_capacity_create_refuses_admins_of_only_commas(
+    make_ctx: ContextFactory, asker: Asker
+) -> None:
+    env = {**CAPACITY_ENV, "FABRIC_CAPACITY_ADMINS": ","}
+    transport = replay()
+    ctx = over(make_ctx, transport, assume_yes=False, env=env)
+    with pytest.raises(InfraConfigError, match="FABRIC_CAPACITY_ADMINS"):
+        capacity.run(ctx, "create")
+    assert asker.prompts == []
+    assert transport.received == []
+
+
 def test_capacity_create_skips_existing(make_ctx: ContextFactory) -> None:
     transport = replay("capacity_get")
     assert capacity.run(over(make_ctx, transport), "create") == 0
@@ -126,8 +174,14 @@ def test_capacity_create_skips_existing(make_ctx: ContextFactory) -> None:
 
 def test_capacity_create_stops_when_the_read_fails(make_ctx: ContextFactory) -> None:
     transport = replay("capacity_get_403")
-    with pytest.raises(InfraError, match="Cannot read Fabric capacity pharmacap"):
+    with pytest.raises(InfraError) as err:
         capacity.run(over(make_ctx, transport), "create")
+    assert str(err.value) == (
+        "Cannot read Fabric capacity pharmacap: 403 AuthorizationFailed: "
+        "The client does not have authorization to perform action "
+        "'Microsoft.Fabric/capacities/read' over scope "
+        f"'{PATH}'."
+    )
     assert sent(transport) == [("GET", PATH)]
 
 
@@ -176,6 +230,18 @@ def test_capacity_suspend_failure_raises(make_ctx: ContextFactory) -> None:
         capacity.run(over(make_ctx, transport), "suspend")
 
 
+def test_capacity_suspend_raises_when_the_operation_fails(
+    make_ctx: ContextFactory,
+) -> None:
+    transport = replay("capacity_suspend_lro", "capacity_suspend_lro_status_failed")
+    with pytest.raises(
+        InfraError, match="Cannot suspend Fabric capacity pharmacap"
+    ) as err:
+        capacity.run(over(make_ctx, transport), "suspend")
+    assert "BadArgument: The capacity cannot be suspended" in str(err.value)
+    transport.assert_all_used()
+
+
 # show
 
 
@@ -205,11 +271,15 @@ def test_capacity_delete_missing(make_ctx: ContextFactory) -> None:
     assert sent(transport) == [("GET", PATH)]
 
 
-def test_capacity_delete(make_ctx: ContextFactory) -> None:
+def test_capacity_delete(make_ctx: ContextFactory, asker: Asker) -> None:
     transport = replay(
         "capacity_get", "capacity_delete_lro", "capacity_delete_lro_status"
     )
-    assert capacity.run(over(make_ctx, transport), "delete") == 0
+    assert capacity.run(over(make_ctx, transport, assume_yes=False), "delete") == 0
+    assert asker.prompts == [
+        "Delete Fabric capacity pharmacap? "
+        "Workspaces on it stop working until reassigned. Type yes to continue: "
+    ]
     transport.assert_all_used()
     assert ("DELETE", PATH) in sent(transport)
 
@@ -245,6 +315,17 @@ def test_state_raises_on_a_failed_read(
         capacity.state(over(make_ctx, transport))
     assert isinstance(err.value.__cause__, HttpResponseError)
     transport.assert_all_used()
+
+
+def test_an_injected_transport_is_not_closed(make_ctx: ContextFactory) -> None:
+    transport = ClosingReplay(
+        [load_fixture("arm", "capacity_get"), load_fixture("arm", "capacity_get")]
+    )
+    ctx = over(make_ctx, transport)
+    assert capacity.state(ctx) == "Active"
+    assert capacity.run(ctx, "show") == 0
+    transport.assert_all_used()
+    assert transport.closed == 0
 
 
 # dry run: the default make_ctx transport fails on any request

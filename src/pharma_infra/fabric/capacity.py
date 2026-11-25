@@ -7,7 +7,8 @@ from __future__ import annotations
 
 import json
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 from azure.core.exceptions import AzureError, ResourceNotFoundError
@@ -24,7 +25,8 @@ from azure.mgmt.fabric.models import (
 from azure.mgmt.fabric.operations import FabricCapacitiesOperations
 
 from pharma_infra.core.cli import CommandGroup
-from pharma_infra.core.context import Context, InfraError
+from pharma_infra.core.context import Context, InfraConfigError, InfraError
+from pharma_load.azure_errors import azure_reason
 
 DEFAULT_SKU = "F2"
 
@@ -72,14 +74,33 @@ def _target(ctx: Context) -> _Target:
     )
 
 
-def _client(ctx: Context, target: _Target) -> FabricMgmtClient:
-    """A client over the context credential. No request is sent until a call."""
+@contextmanager
+def _client(ctx: Context, target: _Target) -> Iterator[FabricMgmtClient]:
+    """A client over the context credential. No request is sent until a call.
+
+    A client that builds its own transport is closed on exit. A transport
+    passed in through ``AzureAuth`` belongs to the caller and stays open.
+    """
     auth = ctx.azure()
     if auth.transport is None:
-        return FabricMgmtClient(auth.credential, target.subscription)
-    return FabricMgmtClient(
+        with FabricMgmtClient(auth.credential, target.subscription) as client:
+            yield client
+        return
+    yield FabricMgmtClient(
         auth.credential, target.subscription, transport=auth.transport
     )
+
+
+def _admins(ctx: Context) -> list[str]:
+    """The comma separated admins, blanks dropped. None at all is a bad setting."""
+    raw = ctx.get("FABRIC_CAPACITY_ADMINS").split(",")
+    admins = [admin.strip() for admin in raw if admin.strip()]
+    if not admins:
+        raise InfraConfigError(
+            "FABRIC_CAPACITY_ADMINS names no admin. "
+            "Set it to comma separated UPNs or object ids."
+        )
+    return admins
 
 
 def _read(
@@ -94,7 +115,7 @@ def _read(
             return None
         except AzureError as exc:
             raise InfraError(
-                f"Cannot read Fabric capacity {target.name}: {exc.message}"
+                f"Cannot read Fabric capacity {target.name}: {azure_reason(exc)}"
             ) from exc
 
     return ctx.read(f"GET {target.path}", call, None)
@@ -109,7 +130,7 @@ def _change(
         try:
             start().result()
         except AzureError as exc:
-            raise InfraError(f"Cannot {what}: {exc.message}") from exc
+            raise InfraError(f"Cannot {what}: {azure_reason(exc)}") from exc
 
     ctx.change(label, call)
 
@@ -146,11 +167,10 @@ def run(ctx: Context, action: str) -> int:
         match action:
             case "create":
                 ctx.require_env("AZURE_LOCATION", "FABRIC_CAPACITY_ADMINS")
+                admins = _admins(ctx)
                 if _read(ctx, ops, target) is not None:
                     ctx.log(f"Capacity {name} already exists. Nothing to create.")
                     return 0
-                raw = ctx.get("FABRIC_CAPACITY_ADMINS").split(",")
-                admins = [admin.strip() for admin in raw if admin.strip()]
                 location = ctx.get("AZURE_LOCATION")
                 ctx.confirm(
                     f"Create Fabric capacity {name} ({sku}) in {location}? "
