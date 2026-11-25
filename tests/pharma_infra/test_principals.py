@@ -319,9 +319,6 @@ def _plus_lines(err: str) -> list[str]:
     return [line for line in err.splitlines() if line.startswith("+ ")]
 
 
-@pytest.mark.xfail(
-    raises=InfraError, strict=True, reason="needs the dry-run placeholder in _guid"
-)
 def test_create_dry_run_sends_nothing(
     run: Run, served: GraphReplay, shell: FakeShell, tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -413,9 +410,6 @@ def test_delete_keeps_a_group_it_does_not_own(
     assert read_env_file(tmp_path / ".env") == _emptied()
 
 
-@pytest.mark.xfail(
-    raises=InfraError, strict=True, reason="needs the dry-run placeholder in _guid"
-)
 def test_delete_dry_run_sends_nothing(
     run: Run, served: GraphReplay, shell: FakeShell, tmp_path: Path,
     capsys: pytest.CaptureFixture[str],

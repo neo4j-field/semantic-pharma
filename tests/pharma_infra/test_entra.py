@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import logging
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
@@ -443,7 +444,7 @@ WRITES_BY_ID: list[tuple[str, Callable[[Entra, str], object]]] = [
 ]
 
 
-@pytest.mark.parametrize("bad", ["", "../applications/x", f"{{{GROUP}}}"])
+@pytest.mark.parametrize("bad", ["", "../applications/x", f"{{{GROUP}}}", "<app-id-x>"])
 @pytest.mark.parametrize(
     ("name", "write"), WRITES_BY_ID, ids=[n for n, _ in WRITES_BY_ID]
 )
@@ -455,6 +456,68 @@ def test_writes_refuse_an_id_that_is_not_a_guid(
     bad: str,
 ) -> None:
     graph, served = replay
+    with pytest.raises(InfraError, match=r"is not a GUID: ") as raised:
+        write(graph, bad)
+    assert served.sent == []
+    assert repr(bad) in str(raised.value)
+    assert "+ " not in capsys.readouterr().err
+
+
+PLACEHOLDER = "<app-id-x>"
+DRY_RUN_LABELS = {
+    "delete_app": [f"DELETE /applications(appId='{PLACEHOLDER}')"],
+    "delete_group": [f"DELETE /groups/{PLACEHOLDER}"],
+    "add_group_owner group": [f"POST /groups/{PLACEHOLDER}/owners/$ref"],
+    "add_group_owner owner": [f"POST /groups/{GROUP}/owners/$ref"],
+    "add_group_member group": [f"POST /groups/{PLACEHOLDER}/members/$ref"],
+    "add_group_member member": [f"POST /groups/{GROUP}/members/$ref"],
+    "create_service_principal": ["POST /servicePrincipals"],
+    "add_password": [
+        f"GET /applications(appId='{PLACEHOLDER}')?$select=id",
+        "POST /applications/<app-object-id>/addPassword",
+    ],
+}
+
+
+@pytest.fixture
+def dry_replay(make_ctx: ContextFactory) -> Iterator[tuple[Entra, GraphReplay]]:
+    """A dry-run ``Entra`` whose Graph is a replay with nothing to serve."""
+    served = GraphReplay([])
+    dry = functools.partial(make_ctx, dry_run=True)
+    yield Entra(graph_ctx(dry, httpx.MockTransport(served))), served
+    served.assert_all_used()
+
+
+@pytest.mark.parametrize(
+    ("name", "write"), WRITES_BY_ID, ids=[n for n, _ in WRITES_BY_ID]
+)
+def test_dry_run_writes_take_a_placeholder(
+    dry_replay: tuple[Entra, GraphReplay],
+    capsys: pytest.CaptureFixture[str],
+    name: str,
+    write: Callable[[Entra, str], object],
+) -> None:
+    graph, served = dry_replay
+    write(graph, PLACEHOLDER)
+    assert served.sent == []
+    logged = capsys.readouterr().err.splitlines()
+    assert [line for line in logged if line.startswith("+ ")] == [
+        f"+ {label}" for label in DRY_RUN_LABELS[name]
+    ]
+
+
+@pytest.mark.parametrize("bad", ["<>", "< x >", "<App-Id>", "x<app-id>", "<app-id>/x"])
+@pytest.mark.parametrize(
+    ("name", "write"), WRITES_BY_ID, ids=[n for n, _ in WRITES_BY_ID]
+)
+def test_dry_run_writes_refuse_a_malformed_placeholder(
+    dry_replay: tuple[Entra, GraphReplay],
+    capsys: pytest.CaptureFixture[str],
+    name: str,
+    write: Callable[[Entra, str], object],
+    bad: str,
+) -> None:
+    graph, served = dry_replay
     with pytest.raises(InfraError, match=r"is not a GUID: ") as raised:
         write(graph, bad)
     assert served.sent == []
