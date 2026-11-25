@@ -10,11 +10,12 @@ import pytest
 from azure.core.credentials import AccessToken
 from azure.core.exceptions import ClientAuthenticationError
 
-from pharma_load import fabric_target
+from pharma_load import fabric_loader, fabric_target
 from pharma_load.azure_auth import AzureAuth
 from pharma_load.fabric_api import (
     FABRIC_SCOPE,
     FabricApiError,
+    FabricDuplicateNameError,
     FabricNotFoundError,
     Pacing,
 )
@@ -335,6 +336,18 @@ def test_a_step_keeps_the_error_type_status_and_code() -> None:
     assert raised.value.status == 404
     assert raised.value.error_code == "ItemNotFound"
     assert isinstance(raised.value.__cause__, FabricApiError)
+
+
+def test_a_step_keeps_a_typed_name_error_and_its_fields() -> None:
+    # Its constructor takes other arguments, so the step copies the error.
+    original = FabricDuplicateNameError("workspace", "ws", 2)
+    with pytest.raises(FabricDuplicateNameError) as raised, fabric_loader._step("Find"):
+        raise original
+    error = raised.value
+    assert str(error) == "Find failed: 2 workspace named 'ws'"
+    assert (error.what, error.name, error.count) == ("workspace", "ws", 2)
+    assert (error.status, error.error_code) == (None, None)
+    assert error.__cause__ is original
 
 
 def test_verify_target_passes_with_no_sql_endpoint_properties() -> None:

@@ -66,13 +66,11 @@ _ID_KEYS = frozenset({"id", "workspaceId"})
 
 @contextmanager
 def _step(what: str) -> Iterator[None]:
-    """Name the step in a Fabric error, keeping its type, status and error code."""
+    """Name the step in a Fabric error, keeping its type and attributes."""
     try:
         yield
     except FabricApiError as error:
-        raise type(error)(
-            f"{what} failed: {error}", status=error.status, error_code=error.error_code
-        ) from error
+        raise error.reworded(f"{what} failed: {error}") from error
 
 
 def _check(what: str, *fields: tuple[str, str, str]) -> None:
