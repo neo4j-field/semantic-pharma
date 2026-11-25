@@ -1,0 +1,28 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(uv run ruff check .)",
+      "Bash(uv run ruff check . --output-format concise)",
+      "Bash(uv run ruff check --output-format concise .)",
+      "Bash(uv run ruff check src tests)",
+      "Bash(uv run ruff format --check .)",
+      "Bash(uv run ruff format --check)",
+      "Bash(uv run ruff check)",
+      "Bash(uv run mypy)",
+      "Bash(uv lock --check)",
+      "Bash(uv run pytest -q -m \"not docker\")",
+      "Bash(uv run pytest -m \"not docker\" -q)",
+      "Bash(uv run pytest -m \"not docker\")",
+      "Bash(uv pip show *)",
+      "Bash(uv pip list)",
+      "Bash(uv tree)",
+      "mcp__pycharm__search_regex",
+      "mcp__pycharm__list_directory_tree",
+      "mcp__pycharm__search_text",
+      "mcp__awslabs_aws-documentation-mcp-server__search_documentation",
+      "mcp__awslabs_aws-documentation-mcp-server__read_documentation",
+      "mcp__awslabs_aws-documentation-mcp-server__read_sections",
+      "mcp__awslabs_aws-documentation-mcp-server__search_table"
+    ]
+  }
+}
