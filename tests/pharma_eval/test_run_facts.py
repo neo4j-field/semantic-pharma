@@ -652,3 +652,20 @@ def test_grade_scrubs_the_catalog_recorded_with_a_run_id_run(
     [prompt] = _grade(root, monkeypatch, one, runs=1).values()
     assert "I read [source].metrics.share and [source].tools." in prompt
     assert "archived_layer" not in prompt
+
+
+def test_grade_scrubs_a_semantic_catalog_renamed_only_in_env(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PHARMA_DBX_SEMANTIC_CATALOG", "renamed_layer")
+    run = replace(
+        _record("B1_W_H8_r1", "H8", [], holdout=True),
+        final_answer="I read renamed_layer.metrics.share.",
+    )
+    args = _gov_batch(root, tmp_path, [run])
+    transcript = tmp_path / "B1" / run.transcript_path
+    transcript.parent.mkdir(parents=True)
+    transcript.write_text(json.dumps({"messages": []}))  # no catalog_settings
+    [prompt] = _grade(root, monkeypatch, [*args, "--max-calls", "1"], runs=1).values()
+    assert "I read [source].metrics.share." in prompt
+    assert "renamed_layer" not in prompt

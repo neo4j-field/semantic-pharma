@@ -46,11 +46,24 @@ class Scrubber:
 
     @classmethod
     def load(cls, path: Path) -> Scrubber:
+        """The scrub.yaml terms, plus the env's semantic catalog when it is renamed.
+
+        scrub.yaml names the default catalog literally, so a catalog renamed only
+        in the env is added here. A run with no catalog_settings is then scrubbed.
+        """
         text = path.read_text(encoding="utf-8")
-        data = yaml.safe_load(ResourceNames.from_env().render(text))
+        names = ResourceNames.from_env()
+        data = yaml.safe_load(names.render(text))
         historical = yaml.safe_load(DEFAULT_NAMES.render(text))
+        renamed = (
+            [names.semantic_catalog]
+            if names.semantic_catalog != DEFAULT_NAMES.semantic_catalog
+            else []
+        )
         terms = tuple(
-            dict.fromkeys([*data.get("terms", []), *historical.get("terms", [])])
+            dict.fromkeys(
+                [*data.get("terms", []), *historical.get("terms", []), *renamed]
+            )
         )
         return cls(tools=tuple(data.get("tools", [])), terms=terms)
 
