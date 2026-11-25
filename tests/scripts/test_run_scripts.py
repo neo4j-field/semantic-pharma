@@ -7,6 +7,7 @@ timeout, under both the macOS /bin/bash 3.2 and a newer bash when one exists.
 from __future__ import annotations
 
 import json
+import shutil
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -32,9 +33,17 @@ class Ran:
     log: list[str]
 
 
-def _run(bash: str, args: list[str], env: Mapping[str, str], log: Path) -> Ran:
-    """Run ``args`` under ``bash`` with stdin from /dev/null and a 60 s timeout."""
-    command = [TIMEOUT, "60", bash, "-c", 'exec "$0" "$@" < /dev/null', bash, *args]
+def _run(
+    bash: str,
+    args: list[str],
+    env: Mapping[str, str],
+    log: Path,
+    *,
+    cwd: Path = Path("/"),
+) -> Ran:
+    """Run ``args`` under ``bash`` in ``cwd``, stdin from /dev/null, 60 s timeout."""
+    wrap = 'cd "$0" && exec "$@" < /dev/null'
+    command = [TIMEOUT, "60", bash, "-c", wrap, str(cwd), bash, *args]
     done = subprocess_shell(command, {"PATH": "/usr/bin:/bin", **env}, capture=True)
     lines = log.read_text().splitlines() if log.exists() else []
     # Drop the timestamp, so a test compares only the text after it.
@@ -192,3 +201,377 @@ def test_watch_sends_sigterm_when_the_child_ignores_sigint(watch: Watch) -> None
     assert ran.code == 143
     assert ("watch child still alive 1s after SIGINT; SIGTERM sent to group"
             in " ".join(ran.log))  # fmt: skip
+
+
+# phase.sh inputs and lib.sh, run in a throwaway git repo holding a copy of
+# scripts/runs and the four key and question files.
+
+GIT_ENV = {
+    "GIT_CONFIG_GLOBAL": "/dev/null",
+    "GIT_CONFIG_NOSYSTEM": "1",
+    "GIT_AUTHOR_NAME": "t",
+    "GIT_AUTHOR_EMAIL": "t@example.invalid",
+    "GIT_COMMITTER_NAME": "t",
+    "GIT_COMMITTER_EMAIL": "t@example.invalid",
+}
+INPUT_FILES = (
+    "eval/golden/golden_answers.json",
+    "eval/golden/holdout_answers.json",
+    "eval/questions/questions.yaml",
+    "eval/questions/holdout.yaml",
+)
+NREF = "sha256:" + "a" * 64
+NEW = "start a new batch after a ruling, never a second reset"
+
+
+def _git(repo: Path, *args: str) -> str:
+    env = {"PATH": "/usr/bin:/bin", **GIT_ENV}
+    done = subprocess_shell(["/usr/bin/git", "-C", str(repo), *args], env, capture=True)
+    assert done.returncode == 0, done.stderr
+    return done.stdout.strip()
+
+
+@dataclass(frozen=True)
+class Tree:
+    """A committed run tree, a scratch folder and a MAIN_ENV file outside it."""
+
+    root: Path
+    scratch: Path
+    main_env: Path
+    sha: str
+
+
+@pytest.fixture
+def tree(tmp_path: Path) -> Tree:
+    root = tmp_path.resolve() / "run"
+    for name in INPUT_FILES:
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(f"{name}\n")
+    shutil.copytree(RUNS, root / "scripts" / "runs")
+    (root / ".gitignore").write_text("eval/results/SMOKE*/\n")
+    _git(root, "init", "-q", "-b", "main")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "base")
+    scratch = root.parent / "scratch"
+    scratch.mkdir()
+    main_env = root.parent / "main.env"
+    main_env.write_text("# not a real .env\n")
+    return Tree(root, scratch, main_env, _git(root, "rev-parse", "HEAD"))
+
+
+Phase = Callable[..., Ran]
+
+
+@pytest.fixture(params=BASHES)
+def phase(request: pytest.FixtureRequest, tree: Tree) -> Phase:
+    """Run the tree's phase.sh for ``name`` with the usual settings.
+
+    ``settings`` adds or replaces settings, and ``drop`` removes some.
+    ``SCRIPT`` picks another phase.sh, and ``CWD`` another folder to run in.
+    """
+    bash: str = request.param
+
+    def go(name: str, *, drop: Sequence[str] = (), **settings: str) -> Ran:
+        script = settings.pop("SCRIPT", str(tree.root / "scripts/runs/phase.sh"))
+        cwd = Path(settings.pop("CWD", str(tree.root)))
+        env = {
+            "PHASE": name,
+            "SCRATCH": str(tree.scratch),
+            "MAIN_ENV": str(tree.main_env),
+            "RUN_SHA": tree.sha,
+            "GATEWAY_CHECK_USD": "0.02",
+            "AURA1_DB_ID": "fake-db-id",
+            **GIT_ENV,
+            **settings,
+        }
+        for key in drop:
+            del env[key]
+        log = Path(env.get("SCRATCH", tree.scratch)) / name / "log.txt"
+        return _run(bash, [script], env, log, cwd=cwd)
+
+    return go
+
+
+def _start(name: str, batch: str, sha: str, blocks: str, resume: str) -> str:
+    reset = "no" if name == "P1" else "yes"
+    return (
+        f"{name} start, phase {name}, batch {batch}, RUN_SHA {sha}, "
+        f"blocks {blocks}, resume {resume}, reset {reset}"
+    )
+
+
+def _refused(ran: Ran, message: str, log: Sequence[str] = ()) -> None:
+    """A check before the start line: one stderr line, exit 1, nothing logged."""
+    said = f"phase.sh: {message}. Nothing was logged.\n"
+    assert (ran.code, ran.err, ran.log) == (1, said, list(log))
+
+
+def _stopped(ran: Ran, name: str, message: str) -> None:
+    assert (ran.code, ran.log[-1]) == (1, f"{name} STOP {message}")
+
+
+def test_phase_p0_passes_its_inputs(phase: Phase, tree: Tree) -> None:
+    ran = phase("P0")
+    assert (ran.code, ran.err) == (0, "")
+    assert ran.log == [
+        _start("P0", "SMOKE3", tree.sha, "1 to 1", "no"),
+        f"P0 HEAD is {tree.sha} and the tree is clean, script start",
+        "P0 inputs ok",
+    ]
+
+
+@pytest.mark.parametrize(
+    "missing", ["SCRATCH", "PHASE", "MAIN_ENV", "RUN_SHA", "GATEWAY_CHECK_USD"]
+)
+def test_phase_needs_each_setting(phase: Phase, tree: Tree, missing: str) -> None:
+    ran = phase("P0", drop=[missing])
+    assert ran.code == 1
+    assert missing in ran.err
+    assert list(tree.scratch.iterdir()) == []
+
+
+def test_phase_refuses_a_bad_place_or_a_fixed_setting(phase: Phase, tree: Tree) -> None:
+    inside = tree.root / "s"
+    root = "run scripts/runs/phase.sh from the run tree root"
+    cases = [
+        ("unknown phase PILOT2", phase("PILOT2")),
+        ("SCRATCH is inside the run tree", phase("P0", SCRATCH=str(inside))),
+        (root, phase("P0", SCRIPT=str(RUNS / "phase.sh"))),
+        (root, phase("P0", CWD=str(tree.root / "scripts"))),
+        (
+            "CERT is not an input, the script takes it from the run venv",
+            phase("P0", CERT="/c/cacert.pem"),
+        ),
+        (
+            "WATCHER is not an input, the script uses scripts/runs/watch.sh",
+            phase("P0", WATCHER=str(tree.root / "scripts/runs/watch.sh")),
+        ),
+    ]
+    for message, ran in cases:
+        _refused(ran, message)
+    assert list(tree.scratch.iterdir()) == []
+    assert list(inside.iterdir()) == []
+
+
+def test_phase_refuses_a_watcher_it_cannot_run(phase: Phase, tree: Tree) -> None:
+    watcher = tree.root / "scripts/runs/watch.sh"
+    watcher.chmod(0o644)
+    _git(tree.root, "commit", "-q", "-am", "watcher not executable")
+    sha = _git(tree.root, "rev-parse", "HEAD")
+    _refused(phase("P0", RUN_SHA=sha), f"no watcher at {watcher}")
+
+
+@pytest.mark.parametrize(
+    "change",
+    ["lib.sh", "watch.sh", "phase.sh mode", "new file", "lib.sh staged"],
+)
+def test_phase_refuses_a_changed_script_before_it_sources_lib(
+    phase: Phase, tree: Tree, change: str
+) -> None:
+    runs = tree.root / "scripts/runs"
+    name = change.split(maxsplit=1)[0]
+    if change == "phase.sh mode":
+        # The tests run phase.sh through bash, so it still runs at mode 644.
+        (runs / name).chmod(0o644)
+    elif change == "new file":
+        (runs / "extra.sh").write_text("echo extra\n")
+    else:
+        # A changed lib.sh would log here, so a pass shows it never ran.
+        with (runs / name).open("a") as script:
+            script.write(f'echo changed >> "{tree.scratch}/ran"\n')
+    if change.endswith("staged"):
+        _git(tree.root, "add", "scripts/runs")
+    _refused(phase("P0"), "scripts/runs is not clean at RUN_SHA")
+    assert list(tree.scratch.iterdir()) == []
+
+
+def test_phase_makes_a_missing_scratch_folder(phase: Phase, tree: Tree) -> None:
+    scratch = tree.scratch / "new" / "deeper"
+    ran = phase("P0", SCRATCH=str(scratch))
+    assert (ran.code, ran.log[-1]) == (0, "P0 inputs ok")
+    assert (scratch / "P0" / "log.txt").is_file()
+
+
+@pytest.mark.parametrize(
+    ("name", "settings", "message"),
+    [
+        ("P0", {"RUN_SHA": "abc1234"}, "RUN_SHA is not 40 lowercase hex"),
+        ("P0", {"RUN_SHA": "A" * 40}, "RUN_SHA is not 40 lowercase hex"),
+        ("P0", {"RUN_SHA": "0" * 40}, f"HEAD is not RUN_SHA {'0' * 40}"),
+        ("P0", {"GATEWAY_CHECK_USD": "1e9"},
+         "GATEWAY_CHECK_USD is not a dollar amount"),
+        ("P0", {"GATEWAY_CHECK_USD": "0.02 "},
+         "GATEWAY_CHECK_USD is not a dollar amount"),
+        ("P0", {"NREF": NREF}, "P0 takes no NREF"),
+        ("B1", {"NREF": ""}, "B1 takes no NREF"),
+        ("P1", {}, "P1 needs NREF"),
+        ("P1", {"NREF": "sha256:" + "A" * 64},
+         "P1 NREF is not sha256: and 64 lowercase hex"),
+        ("P1", {"NREF": "a" * 64}, "P1 NREF is not sha256: and 64 lowercase hex"),
+        ("P1", {"NREF": NREF[:-1]}, "P1 NREF is not sha256: and 64 lowercase hex"),
+        ("P0", {"START_BLOCK": "1"}, "P0 takes no START_BLOCK"),
+        ("P1", {"NREF": NREF, "START_BLOCK": "1"}, "P1 takes no START_BLOCK"),
+        ("MB1", {"START_BLOCK": "0"}, "START_BLOCK is not 1 to 2"),
+        ("MB1", {"START_BLOCK": "3"}, "START_BLOCK is not 1 to 2"),
+        ("B1", {"START_BLOCK": "01"}, "START_BLOCK is not 1 to 5"),
+        ("P0", {"AURA1_DB_ID": ""}, "AURA1_DB_ID is not set, and the reset needs it"),
+        ("MB1", {"AURA1_DB_ID": ""}, "AURA1_DB_ID is not set, and the reset needs it"),
+        ("B1", {"MAIN_ENV": "/nowhere/.env"}, "no MAIN_ENV file"),
+    ],
+)  # fmt: skip
+def test_phase_refuses_a_bad_setting(
+    phase: Phase, tree: Tree, name: str, settings: dict[str, str], message: str
+) -> None:
+    _refused(phase(name, **settings), message)
+    assert not (tree.scratch / name).exists()
+
+
+def test_phase_needs_the_aura_id_only_for_a_fresh_reset(
+    phase: Phase, tree: Tree
+) -> None:
+    gone = "AURA1_DB_ID is not set, and the reset needs it"
+    _refused(phase("B1", drop=["AURA1_DB_ID"]), gone)
+    ran = phase("P1", NREF=NREF, drop=["AURA1_DB_ID"])
+    assert (ran.code, ran.log[-1]) == (0, "P1 inputs ok")
+    _resume(tree, NREF, [1])
+    ran = phase("B1", START_BLOCK="2", drop=["AURA1_DB_ID"])
+    assert (ran.code, ran.log[-1]) == (0, "B1 inputs ok")
+
+
+def test_phase_rerun_after_a_refusal_is_a_fresh_start(phase: Phase, tree: Tree) -> None:
+    _refused(phase("MB1", GATEWAY_CHECK_USD="O.02"),
+             "GATEWAY_CHECK_USD is not a dollar amount")  # fmt: skip
+    ran = phase("MB1")
+    assert ran.code == 0, ran.err
+    assert ran.log[0] == _start("MB1", "MB1", tree.sha, "1 to 2", "no")
+
+
+@pytest.mark.parametrize(
+    ("name", "path", "clean"),
+    [
+        ("P0", "docs/freeze/PILOT.md", False),
+        ("P0", "eval/results/SMOKE2/runs.jsonl", True),
+        ("P1", "docs/freeze/PILOT.md", True),
+        ("P1", "docs/freeze/B1.md", False),
+        ("MB1", "docs/freeze/B1.md", True),
+        ("MB1", "eval/results/B1/runs.jsonl", False),
+        ("B1", "eval/results/PILOT/runs.jsonl", True),
+        ("B1", "eval/golden/extra.json", False),
+    ],
+)
+def test_phase_excludes_only_the_paths_of_earlier_phases(
+    phase: Phase, tree: Tree, name: str, path: str, clean: bool
+) -> None:
+    (tree.root / path).parent.mkdir(parents=True, exist_ok=True)
+    (tree.root / path).write_text("x\n")
+    ran = phase(name, NREF=NREF) if name == "P1" else phase(name)
+    if clean:
+        assert (ran.code, ran.log[-1]) == (0, f"{name} inputs ok"), ran.log
+    else:
+        _stopped(ran, name, "run tree is not clean, script start")
+
+
+def test_phase_logs_a_stop_on_a_changed_tracked_file(phase: Phase, tree: Tree) -> None:
+    (tree.root / INPUT_FILES[0]).write_text("changed\n")
+    ran = phase("P0")
+    assert ran.log[0] == _start("P0", "SMOKE3", tree.sha, "1 to 1", "no")
+    _stopped(ran, "P0", "run tree is not clean, script start")
+
+
+def test_phase_refuses_a_missing_key_file(phase: Phase, tree: Tree) -> None:
+    (tree.root / INPUT_FILES[3]).unlink()
+    _refused(phase("P0"), f"no file {INPUT_FILES[3]}")
+
+
+@pytest.mark.parametrize(
+    ("left", "message"),
+    [
+        ("MB1/log.txt", "log exists, a fresh start needs a new SCRATCH or START_BLOCK"),
+        ("run:eval/results/MB1/x", "batch dir eval/results/MB1 exists"),
+        ("MB1/nref.sha256", "{d}/nref.sha256 exists from an earlier start"),
+        ("run:docs/freeze/MB1.inputs.sha256",
+         "docs/freeze/MB1.inputs.sha256 exists from an earlier start"),
+        ("MB1/freeze-in.sha256", "{d}/freeze-in.sha256 exists from an earlier start"),
+        ("MB1/block-2.done", "{d}/block-2.done exists from an earlier start"),
+    ],
+)  # fmt: skip
+def test_phase_fresh_start_refuses_anything_left(
+    phase: Phase, tree: Tree, left: str, message: str
+) -> None:
+    where, _, rel = left.rpartition(":")
+    path = (tree.root if where == "run" else tree.scratch) / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("2026-11-25T00:00:00Z MB1 left\n")
+    d = tree.scratch / "MB1"
+    kept = ["MB1 left"] if rel == "MB1/log.txt" else []
+    _refused(phase("MB1"), message.format(d=d), kept)
+
+
+def _resume(tree: Tree, nref: str | None, done: Sequence[int]) -> None:
+    d = tree.scratch / "B1"
+    d.mkdir()
+    if nref is not None:
+        (d / "nref.sha256").write_text(f"{nref}\n")
+    for k in done:
+        (d / f"block-{k}.done").touch()
+
+
+@pytest.mark.parametrize("start", ["1", "3"])
+def test_phase_resume_reads_its_reference(phase: Phase, tree: Tree, start: str) -> None:
+    _resume(tree, NREF, range(1, int(start)))
+    ran = phase("B1", START_BLOCK=start)
+    assert ran.code == 0, ran.err
+    assert ran.log[0] == _start("B1", "B1", tree.sha, f"{start} to 5", "yes")
+    assert ran.log[-1] == "B1 inputs ok"
+
+
+@pytest.mark.parametrize(
+    ("nref", "done", "message"),
+    [
+        (None, [1, 2], f"no {{d}}/nref.sha256, so no resume, {NEW}"),
+        ("", [1, 2], f"no {{d}}/nref.sha256, so no resume, {NEW}"),
+        ("a" * 64, [1, 2], f"nref file is not sha256: and 64 lowercase hex, {NEW}"),
+        (NREF[:-1], [1, 2], f"nref file is not sha256: and 64 lowercase hex, {NEW}"),
+        (NREF + " extra", [1, 2],
+         f"nref file is not sha256: and 64 lowercase hex, {NEW}"),
+        (NREF, [1], "no done marker for block 2"),
+        (NREF, [1, 2, 3], "block 3 is already done"),
+    ],
+)  # fmt: skip
+def test_phase_resume_refuses_without_its_evidence(
+    phase: Phase, tree: Tree, nref: str | None, done: list[int], message: str
+) -> None:
+    _resume(tree, nref, done)
+    if nref == "":
+        (tree.scratch / "B1" / "nref.sha256").write_text("")
+    d = tree.scratch / "B1"
+    _refused(phase("B1", START_BLOCK="3"), message.format(d=d))
+
+
+def test_phase_refuses_when_git_status_fails(phase: Phase, tree: Tree) -> None:
+    (tree.root / ".git" / "index").write_bytes(b"not an index")
+    ran = phase("P0")
+    said = "phase.sh: git status failed on scripts/runs. Nothing was logged.\n"
+    # git prints its own error line first.
+    assert (ran.code, ran.err.endswith(said), ran.log) == (1, True, [])
+    assert list(tree.scratch.iterdir()) == []
+
+
+@pytest.mark.parametrize("bash", BASHES)
+@pytest.mark.parametrize("moved", [False, True])
+def test_clean_checks_head_each_time(tree: Tree, bash: str, moved: bool) -> None:
+    """clean runs again later in a phase, so it checks HEAD itself."""
+    log = tree.scratch / "log.txt"
+    sha = "0" * 40 if moved else tree.sha
+    body = (
+        "set -euo pipefail; source scripts/runs/lib.sh; "
+        f'PHASE=B1 LOG="{log}" RUN_SHA={sha}; XP=(); clean t'
+    )
+    ran = _run(bash, ["-c", body], GIT_ENV, log, cwd=tree.root)
+    if moved:
+        _stopped(ran, "B1", f"HEAD is not {sha}, t")
+    else:
+        assert (ran.code, ran.log) == (
+            0,
+            [f"B1 HEAD is {sha} and the tree is clean, t"],
+        )
