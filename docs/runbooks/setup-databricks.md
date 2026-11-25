@@ -137,6 +137,6 @@ These are open. Each one needs a fix or a decision before step 12 can run cleanl
 | Catalogs, schemas, volume | `uv run pharma-infra databricks catalogs delete`. It empties `PHARMA_STAGING_VOLUME_PATH` when the `.env` value is the staging volume path. |
 | Warehouse | `uv run pharma-infra databricks warehouse delete`. It deletes only a warehouse with the tag `project=semantic-pharma`. It then empties `DATABRICKS_WAREHOUSE_ID` when the `.env` value is that warehouse. When your shell still sets `DATABRICKS_WAREHOUSE_ID`, run `unset DATABRICKS_WAREHOUSE_ID`. |
 | Everything, Fabric included | `uv run pharma-infra teardown all`. It keeps Aura. |
-| Everything, Aura included | `uv run pharma-infra teardown all --delete-aura`. It also deletes Aura instance 1. Never delete Aura during the demo. |
+| Everything, Aura included | `uv run pharma-infra teardown all --delete-aura`. It also deletes the instance that `AURA_INSTANCE_ID` names, and it stops with exit 2 when that is empty. `AURA_INSTANCE_ID` stays empty in this project, and Aura is never deleted. |
 
 The largest cost risk is a warehouse left running. It auto-stops after 5 idle minutes, so an idle workspace costs close to nothing.
