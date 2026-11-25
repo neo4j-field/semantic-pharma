@@ -2,8 +2,7 @@
 
 pharma-score grade --results-dir eval/results/B1 --max-calls 74  # the gateway
 pharma-score audit --results-dir eval/results/B1 [--query-history-csv history.csv]
-pharma-score sample-human --results-dir eval/results/B1 --seed 7
-pharma-score scores --results-dir eval/results/B1 [--human human_review.csv]
+pharma-score scores --results-dir eval/results/B1
 pharma-score report --results-dir eval/results/B1
 pharma-score replay-grader --original-dir <experiment-1-conversation>  # the gateway
 """
@@ -19,8 +18,6 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
-
-from pydantic import BaseModel, ConfigDict, ValidationError
 
 from pharma_eval.agent.config import ConfigError, HarnessConfig, load_harness_config
 from pharma_eval.agent.llm import (
@@ -43,16 +40,7 @@ from pharma_eval.scoring.grader import (
     DEFAULT_GRADER_DIR,
     Grader,
     GradeResult,
-    Scrubber,
 )
-from pharma_eval.scoring.human_review import HUMAN_SAMPLE as HUMAN_SAMPLE
-from pharma_eval.scoring.human_review import (
-    HUMAN_SAMPLE_COLUMNS as HUMAN_SAMPLE_COLUMNS,
-)
-from pharma_eval.scoring.human_review import HUMAN_SAMPLE_KEY as HUMAN_SAMPLE_KEY
-from pharma_eval.scoring.human_review import SampledRun as SampledRun
-from pharma_eval.scoring.human_review import _human_scores, _write_csv
-from pharma_eval.scoring.human_review import sample_human as sample_human
 from pharma_eval.scoring.replay import OriginalRun, replay_grader
 from pharma_eval.scoring.report import build_report
 from pharma_eval.scoring.scores import (
@@ -88,22 +76,8 @@ from pharma_semantic.shared.cli_common import (
 from pharma_settings import EnvFileError
 from pharma_settings.resources import DEFAULT_NAMES
 
-HUMAN_KEY_COLUMNS = ("review_id", "run_id", "arm", "forced")
 ORIGINAL_KEY = Path("inputs/golden_answers.json")
 DEV_PREFIX = "DEV"
-
-
-class _ReviewKeyRow(BaseModel):
-    """One row of human_review_key.csv, as the report reads it.
-
-    A key file drawn before the Q12 rule has no forced column. Every run in it
-    came from the random draw, so forced defaults to False.
-    """
-
-    model_config = ConfigDict(frozen=True, extra="ignore")
-
-    run_id: str
-    forced: bool = False
 
 
 def _question(questions: dict[str, Question], record: RunRecord) -> Question:
@@ -273,67 +247,6 @@ def cmd_audit(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def cmd_sample_human(args: argparse.Namespace) -> int:
-    d = args.results_dir
-    out, out_key = d / HUMAN_SAMPLE, d / HUMAN_SAMPLE_KEY
-    for path in (out, out_key):
-        if path.exists():
-            raise ConfigError(f"{path} exists; move it before drawing a new sample")
-    questions = _questions(args.questions)
-    records = _runs(d)
-    key = _keys(args, records)
-    scrubber = Scrubber.load(args.grader_dir / "scrub.yaml")
-    sample = sample_human(records, seed=args.seed, fraction=args.fraction)
-    _require_key_entries([s.record for s in sample], questions, key, key_files(args))
-    blind, private = [], []
-    for index, sampled in enumerate(sample, start=1):
-        record = sampled.record
-        question = _question(questions, record)
-        review_id = f"R{index:03d}"
-        entry = key[record.question_id]
-        blind.append(
-            {
-                "review_id": review_id,
-                "question_id": record.question_id,
-                "question": question.question,
-                "check": question.check,
-                "answer_key": json.dumps(entry, ensure_ascii=False),
-                "run_facts": "\n".join(run_facts(entry, record)),
-                "note": "",
-                "answer": scrubber.for_resources(_run_resources(d, record)).scrub(
-                    record.final_answer
-                ),
-                "human_score": "",
-            }
-        )
-        private.append(
-            {
-                "review_id": review_id,
-                "run_id": record.run_id,
-                "arm": record.arm.value,
-                "forced": str(sampled.forced).lower(),
-            }
-        )
-    _write_csv(out, HUMAN_SAMPLE_COLUMNS, blind)
-    _write_csv(out_key, HUMAN_KEY_COLUMNS, private)
-    print(f"sampled {len(blind)} runs into {out}; the run key is in {out_key}")
-    return EXIT_OK
-
-
-def _forced_runs(key_path: Path) -> frozenset[str] | None:
-    """The run ids a rule added to the human review sample, or None when the key
-    file does not exist. The report then says so, since it cannot tell the forced
-    runs apart."""
-    if not key_path.exists():
-        return None
-    with key_path.open(encoding="utf-8", newline="") as handle:
-        try:
-            rows = [_ReviewKeyRow.model_validate(r) for r in csv.DictReader(handle)]
-        except ValidationError as exc:
-            raise ConfigError(f"{key_path} has a row the report cannot read") from exc
-    return frozenset(r.run_id for r in rows if r.forced)
-
-
 def _require_grades(
     path: Path, records: Sequence[RunRecord], grades: Mapping[str, object]
 ) -> None:
@@ -352,8 +265,14 @@ def _require_grades(
         )
 
 
-# Files the removed checker and fact grader wrote. scores no longer reads them.
-OLD_SCORE_FILES = ("checks.jsonl", "fact_grades.jsonl")
+# Files the removed checker, fact grader and human review wrote. scores no
+# longer reads them and leaves them on disk.
+OLD_SCORE_FILES = (
+    "checks.jsonl",
+    "fact_grades.jsonl",
+    "human_review.csv",
+    "human_review_key.csv",
+)
 
 
 def cmd_scores(args: argparse.Namespace) -> int:
@@ -373,7 +292,6 @@ def cmd_scores(args: argparse.Namespace) -> int:
         caps={r.run_id: sql_cap(key[r.question_id], r) for r in records},
         grades=grades,
         audits=read_jsonl(d / "audit.jsonl"),
-        human=_human_scores(args.human, args.human_key),
     )
     rows = write_scores(d / "scores.csv", records, inputs)
     print(f"wrote {len(rows)} rows to {d / 'scores.csv'}")
@@ -382,8 +300,6 @@ def cmd_scores(args: argparse.Namespace) -> int:
 
 def cmd_report(args: argparse.Namespace) -> int:
     d = args.results_dir
-    if args.human_key is not None and not args.human_key.exists():
-        raise ConfigError(f"{args.human_key} does not exist")
     attempts = Counter(
         r.arm.value for r in read_runs(d / "runs.jsonl") if r.infra_error
     )
@@ -394,7 +310,6 @@ def cmd_report(args: argparse.Namespace) -> int:
         seed=args.seed,
         infra_attempts=dict(attempts),
         audits=read_jsonl(d / "audit.jsonl"),
-        forced=_forced_runs(args.human_key or d / HUMAN_SAMPLE_KEY),
     )
     out = args.out or d / "report.md"
     out.write_text(text, encoding="utf-8")
@@ -489,27 +404,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.set_defaults(func=cmd_audit)
 
-    p = sub.add_parser(
-        "sample-human", help="draw the blind human-review sample, stratified by arm"
-    )
-    batch(p)
-    p.add_argument("--seed", type=int, required=True)
-    p.add_argument("--fraction", type=float, default=0.1)
-    p.add_argument("--grader-dir", type=Path, default=DEFAULT_GRADER_DIR)
-    p.set_defaults(func=cmd_sample_human)
-
     p = sub.add_parser("scores", help="merge everything into scores.csv")
     batch(p)
-    p.add_argument(
-        "--human",
-        type=Path,
-        help=f"CSV with run_id and human_score, or a filled-in {HUMAN_SAMPLE}",
-    )
-    p.add_argument(
-        "--human-key",
-        type=Path,
-        help=f"review id to run id map; default {HUMAN_SAMPLE_KEY} next to --human",
-    )
     p.set_defaults(func=cmd_scores)
 
     p = sub.add_parser("report", help="per-arm and per-category report")
@@ -518,12 +414,6 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--title")
     p.add_argument("--n-boot", type=int, default=10_000)
     p.add_argument("--seed", type=int, default=0)
-    p.add_argument(
-        "--human-key",
-        type=Path,
-        help=f"the key file that marks the forced runs; default {HUMAN_SAMPLE_KEY} "
-        "in --results-dir",
-    )
     p.set_defaults(func=cmd_report)
 
     p = sub.add_parser("replay-grader", help="replay experiment 1 through the grader")

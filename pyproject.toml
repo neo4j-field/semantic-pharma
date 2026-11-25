@@ -160,7 +160,6 @@ max-complexity = 10
 "src/pharma_eval/scoring/audit_history.py" = ["S608"]
 "src/pharma_eval/scoring/auditor.py" = ["ANN401"]
 "src/pharma_eval/scoring/grader.py" = ["ANN401"]
-"src/pharma_eval/scoring/human_review.py" = ["S311"]
 "src/pharma_eval/scoring/report.py" = ["ANN401", "C901", "PLR0913"]
 "src/pharma_eval/scoring/scores.py" = ["ANN401"]
 "src/pharma_infra/core/databricks.py" = ["PLC0415"]

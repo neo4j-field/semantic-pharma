@@ -36,7 +36,6 @@ from pharma_eval.records import (
     read_runs,
 )
 from pharma_eval.scoring import cli as score_cli
-from pharma_eval.scoring.cli import HUMAN_SAMPLE_COLUMNS, sample_human
 from pharma_eval.scoring.cli import main as score_main
 from pharma_eval.scoring.grader import VERDICTS, Grader, GradeResult
 from pharma_eval.scoring.report import (
@@ -48,7 +47,6 @@ from pharma_eval.scoring.report import (
 from pharma_eval.scoring.scores import (
     INFRA_VERDICT,
     ScoreInputs,
-    final_score,
     latest_runs,
     read_scores,
     score_row,
@@ -67,14 +65,12 @@ def _inputs(
     *run_ids: str,
     grades: dict[str, dict[str, Any]] | None = None,
     audits: dict[str, dict[str, Any]] | None = None,
-    human: dict[str, float] | None = None,
 ) -> ScoreInputs:
     """Score inputs where none of the runs is capped."""
     return ScoreInputs(
         caps=dict.fromkeys(run_ids, NO_CAP),
         grades=grades or {},
         audits=audits or {},
-        human=human or {},
     )
 
 
@@ -86,13 +82,6 @@ def _grade_all(results: Path, score: float = 1.0) -> None:
         if not (r.infra_error or r.context_too_long)
     ]
     (results / "grades.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
-
-
-def test_final_score_priority() -> None:
-    assert final_score(0.0, 0.5) == 0.5
-    assert final_score(0.0, None) == 0.0
-    assert final_score(None, 1.0) == 1.0
-    assert final_score(None, None) is None
 
 
 def test_latest_run_wins() -> None:
@@ -137,22 +126,12 @@ def test_a_run_over_the_context_window_scores_zero() -> None:
     assert score_row(failed, inputs)["verdict"] == INFRA_VERDICT
 
 
-def test_a_human_score_replaces_the_zero_of_a_run_over_the_context_window() -> None:
-    inputs = _inputs("a", "b", human={"a": 1.0})
-    row = score_row(_too_long("a"), inputs)
-    assert row["score"] == 1.0
-    # The verdict still says how the run ended, so the report counts it.
-    assert row["verdict"] == CONTEXT_TOO_LONG
-    assert score_row(_too_long("b"), inputs)["score"] == 0.0
-
-
 def test_the_sql_cap_lowers_the_grader_score_and_keeps_it_raw() -> None:
     capped = SqlCap(SQL_CAP, ("must_not_use:raw_3p.pathpt_lvl",))
     inputs = ScoreInputs(
         caps={"a": capped, "b": NO_CAP, "c": capped},
         grades={"a": {"score": 1.0}, "b": {"score": 1.0}, "c": {"score": 0.0}},
         audits={},
-        human={},
     )
     a = score_row(_record("a"), inputs)
     assert (a["score"], a["verdict"], a["grader_score"]) == (0.5, "partial", 1.0)
@@ -163,9 +142,6 @@ def test_the_sql_cap_lowers_the_grader_score_and_keeps_it_raw() -> None:
     b = score_row(_record("b"), inputs)
     assert (b["score"], b["sql_cap"], b["sql_cap_reason"]) == (1.0, "", "")
     assert score_row(_record("c"), inputs)["score"] == 0.0
-    # A human score still replaces the capped grader score, until step 4.
-    reviewed = replace(inputs, human={"a": 1.0})
-    assert score_row(_record("a"), reviewed)["score"] == 1.0
 
 
 def test_write_scores_needs_a_cap_for_every_run(tmp_path: Path) -> None:
@@ -175,12 +151,6 @@ def test_write_scores_needs_a_cap_for_every_run(tmp_path: Path) -> None:
             tmp_path / "scores.csv", [_record("a"), _record("b")], _inputs("a")
         )
     assert not (tmp_path / "scores.csv").exists()
-
-
-def test_human_sample_leaves_out_runs_over_the_context_window() -> None:
-    # A fraction of 1 would take every run, so only the rule keeps "b" out.
-    sample = sample_human([_record("a"), _too_long("b")], seed=1, fraction=1.0)
-    assert [s.record.run_id for s in sample] == ["a"]
 
 
 def _statement(tool: str, sql: str) -> ExecutedStatement:
@@ -413,19 +383,17 @@ def test_scoring_cli_end_to_end(
         score_main(["audit", "--results-dir", str(tmp_path), "--questions", dev]) == 0
     )
     assert (tmp_path / "audit.jsonl").exists()
-    human = tmp_path / "human.csv"
     run_id = json.loads((tmp_path / "runs.jsonl").read_text().splitlines()[0])["run_id"]
-    human.write_text(f"run_id,human_score\n{run_id},1\n")
     # scores needs a grade row for every completed run, and a key entry for each
     # question. DEV questions have no key, so the test writes one.
     _grade_all(tmp_path, 0.5)
     dev_ids = {r.question_id for r in read_runs(tmp_path / "runs.jsonl")}
     key = _write_key(tmp_path / "dev_key.json", {qid: {} for qid in dev_ids})
     scores = ["scores", "--results-dir", str(tmp_path), "--questions", dev]
-    assert score_main([*scores, "--key", str(key), "--human", str(human)]) == 0
+    assert score_main([*scores, "--key", str(key)]) == 0
     rows = {r["run_id"]: r for r in read_scores(tmp_path / "scores.csv")}
-    assert rows[run_id]["score"] == "1.0"
-    assert rows[run_id]["verdict"] == "correct"
+    assert rows[run_id]["score"] == "0.5"
+    assert rows[run_id]["verdict"] == "partial"
     out = tmp_path / "report.md"
     args = [
         "report",
@@ -512,28 +480,6 @@ def test_fairness_flags_list_flagged_runs() -> None:
     assert "a flag usually marks a refused attempt" in section
     none = _section(build_report(rows, n_boot=50), "Fairness flags")
     assert "No run was flagged." in none
-
-
-def test_human_agreement_against_checker_and_grader() -> None:
-    def reviewed(human: str, checker: str, grader: str) -> dict[str, Any]:
-        return {
-            **_row("W", "Q1", 1.0),
-            "human_score": human,
-            "deterministic_score": checker,
-            "grader_score": grader,
-        }
-
-    rows = [
-        reviewed("1.0", "1.0", "1.0"),
-        reviewed("0.5", "1.0", "0.0"),
-        reviewed("0.0", "0.0", ""),
-        reviewed("1.0", "", "0.0"),
-        reviewed("", "1.0", "1.0"),
-    ]
-    section = _section(build_report(rows, n_boot=50), "Human review agreement")
-    assert "4 runs of the random draw have a human score." in section
-    assert "| human vs checker | 3 | 2 | 0.667 |" in section
-    assert "| human vs grader | 3 | 1 | 0.333 |" in section
 
 
 # --- holdout key ---------------------------------------------------------------
@@ -817,299 +763,6 @@ def test_holdout_batch_grades_and_reports_offline(
     assert "| W | 2 | 1/3 | 0 |" in holdout_gov
 
 
-# --- human review sample -------------------------------------------------------
-
-
-def _review_batch(results: Path) -> None:
-    for arm in Arm:
-        for n in range(20):
-            qid = f"Q{n % 14 + 1}"
-            record = replace(
-                _record(f"B1_{arm.value}_{qid}_r{n}", arm=arm, qid=qid),
-                final_answer="I called get_context and genie_ask.",
-            )
-            append_run(results / "runs.jsonl", record)
-    append_run(
-        results / "runs.jsonl", _record("B1_W_Q1_r99", infra="LLMError: overloaded")
-    )
-    append_run(results / "runs.jsonl", _too_long("B1_W_Q1_r98"))
-
-
-def _sample_args(root: Path, results: Path, seed: int) -> list[str]:
-    return [
-        "sample-human",
-        "--results-dir",
-        str(results),
-        "--seed",
-        str(seed),
-        "--questions",
-        str(root / "eval/questions/questions.yaml"),
-        "--key",
-        str(root / "eval/golden/golden_answers.json"),
-        "--grader-dir",
-        str(root / "eval/grader"),
-    ]
-
-
-def _csv_rows(path: Path) -> list[dict[str, str]]:
-    with path.open(newline="", encoding="utf-8") as handle:
-        return list(csv.DictReader(handle))
-
-
-def test_sample_human_is_seeded_stratified_and_blind(
-    root: Path, tmp_path: Path
-) -> None:
-    first, second = tmp_path / "a", tmp_path / "b"
-    for results in (first, second):
-        _review_batch(results)
-        assert score_main(_sample_args(root, results, seed=7)) == 0
-    sample = first / "human_review.csv"
-    assert sample.read_text() == (second / "human_review.csv").read_text()
-    rows = _csv_rows(sample)
-    assert tuple(rows[0]) == HUMAN_SAMPLE_COLUMNS
-    assert len(rows) == 6
-    key = _csv_rows(first / "human_review_key.csv")
-    assert sorted(r["arm"] for r in key) == ["D", "D", "N", "N", "W", "W"]
-    assert not {"B1_W_Q1_r98", "B1_W_Q1_r99"} & {r["run_id"] for r in key}
-    for row in rows:
-        assert row["human_score"] == ""
-        assert row["answer"] == "I called [tool] and [tool]."
-        assert json.loads(row["answer_key"]) is not None
-    assert score_main(_sample_args(root, first, seed=7)) == 2
-
-
-def test_scores_reads_a_filled_in_review_sample(root: Path, tmp_path: Path) -> None:
-    results = tmp_path / "B1"
-    _review_batch(results)
-    assert score_main(_sample_args(root, results, seed=3)) == 0
-    sample = results / "human_review.csv"
-    rows = _csv_rows(sample)
-    rows[0]["human_score"] = "0.5"
-    with sample.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=HUMAN_SAMPLE_COLUMNS)
-        writer.writeheader()
-        writer.writerows(rows)
-    run_id = {
-        r["review_id"]: r["run_id"] for r in _csv_rows(results / "human_review_key.csv")
-    }[rows[0]["review_id"]]
-    _grade_all(results)
-    args = ["scores", "--results-dir", str(results), "--human", str(sample)]
-    assert score_main(args) == 0
-    scores = {r["run_id"]: r for r in read_scores(results / "scores.csv")}
-    assert scores[run_id]["human_score"] == "0.5"
-    assert scores[run_id]["score"] == "0.5"
-    assert sum(1 for r in scores.values() if r["human_score"]) == 1
-
-
-def test_sample_human_names_a_run_whose_question_is_in_no_file(
-    root: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    results = tmp_path / "B1"
-    _review_batch(results)
-    append_run(results / "runs.jsonl", _record("B1_W_H9_r1", qid="H9"))
-    assert score_main([*_sample_args(root, results, seed=7), "--fraction", "1.0"]) == 2
-    err = capsys.readouterr().err
-    assert "question H9 of run B1_W_H9_r1 is in no question file" in err
-    assert not (results / "human_review.csv").exists()
-    assert not (results / "human_review_key.csv").exists()
-
-
-EARLY_DATE = "Supply recovers at DC-EAST on 2026-12-03, with the next on-time PO."
-
-
-def _q12_batch(results: Path) -> None:
-    """Per arm, 16 Q1 runs and 4 Q12 runs. Q12 r1 to r3 give 2026-12-03, the
-    reading the removed Q12 rule forced into the sample."""
-    for arm in Arm:
-        for n in range(20):
-            qid = "Q12" if n < 4 else "Q1"
-            answer = EARLY_DATE if 0 < n < 4 else "answer"
-            record = replace(
-                _record(f"B1_{arm.value}_{qid}_r{n}", arm=arm, qid=qid),
-                final_answer=answer,
-            )
-            append_run(results / "runs.jsonl", record)
-
-
-@pytest.mark.parametrize("old_checks", [False, True], ids=["no file", "old file"])
-def test_sample_human_samples_q12_runs_with_no_check_rows(
-    root: Path, tmp_path: Path, old_checks: bool
-) -> None:
-    """sample-human no longer reads checks.jsonl, so a Q12 batch samples with no
-    check rows, or with an old file it cannot parse. The sample is the random
-    draw alone: no run is forced and every note is empty."""
-    results = tmp_path / "B1"
-    _q12_batch(results)
-    if old_checks:
-        (results / "checks.jsonl").write_text("not a check row\n")
-    assert score_main(_sample_args(root, results, seed=7)) == 0
-    drawn = {
-        s.record.run_id
-        for s in sample_human(read_runs(results / "runs.jsonl"), seed=7, fraction=0.1)
-    }
-    key = _csv_rows(results / "human_review_key.csv")
-    assert {r["run_id"] for r in key} == drawn
-    assert {r["forced"] for r in key} == {"false"}
-    assert {r["note"] for r in _csv_rows(results / "human_review.csv")} == {""}
-
-
-@pytest.mark.parametrize("seed", range(20))
-def test_the_q12_rule_leaves_the_random_draw_unchanged(seed: int) -> None:
-    records = [
-        _record(f"B1_{arm.value}_Q{n % 14 + 1}_r{n}", arm=arm, qid=f"Q{n % 14 + 1}")
-        for arm in Arm
-        for n in range(30)
-    ]
-    always = {r.run_id for r in records if r.question_id == "Q12"}
-    plain = sample_human(records, seed=seed, fraction=0.1)
-    ruled = sample_human(records, seed=seed, fraction=0.1, always=always)
-    assert not any(s.forced for s in plain)
-    random_part = {s.record.run_id for s in ruled if not s.forced}
-    assert random_part == {s.record.run_id for s in plain}
-    assert {s.record.run_id for s in ruled if s.forced} == always - random_part
-
-
-def test_human_agreement_counts_forced_runs_on_their_own() -> None:
-    def reviewed(run_id: str, human: str, checker: str) -> dict[str, Any]:
-        return {
-            **_row("W", "Q1", 1.0),
-            "run_id": run_id,
-            "human_score": human,
-            "deterministic_score": checker,
-            "grader_score": "",
-        }
-
-    rows = [
-        reviewed("r1", "1.0", "1.0"),
-        reviewed("r2", "0.0", "0.0"),
-        reviewed("f1", "1.0", "0.0"),
-        reviewed("f2", "0.5", "0.0"),
-        reviewed("f3", "", "0.0"),
-    ]
-    text = build_report(rows, n_boot=50, forced={"f1", "f2", "f3"})
-    section = _section(text, "Human review agreement")
-    assert "2 runs of the random draw have a human score." in section
-    assert "| human vs checker | 2 | 2 | 1.000 |" in section
-    assert "2 more runs joined the sample by the Q12 rule" in section
-    assert "| f1 | Q1 | W | 1.0 | 0.0 |  |" in section
-    assert "| f2 | Q1 | W | 0.5 | 0.0 |  |" in section
-    assert "f3" not in section
-
-
-NO_KEY_FILE = (
-    "No human_review_key.csv was found, so every reviewed run counts as part of "
-    "the random draw."
-)
-
-
-def _reviewed_q12_batch(root: Path, results: Path) -> None:
-    """A Q12 batch whose drawn sample has a human score of 1.0 on every run,
-    merged into scores.csv."""
-    _q12_batch(results)
-    assert score_main(_sample_args(root, results, seed=7)) == 0
-    sample = results / "human_review.csv"
-    rows = _csv_rows(sample)
-    for row in rows:
-        row["human_score"] = "1.0"
-    with sample.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=HUMAN_SAMPLE_COLUMNS)
-        writer.writeheader()
-        writer.writerows(rows)
-    _grade_all(results)
-    scores = ["scores", "--results-dir", str(results), "--human", str(sample)]
-    assert score_main(scores) == 0
-
-
-def test_a_key_file_with_no_forced_column_counts_every_run_in_the_draw(
-    root: Path, tmp_path: Path
-) -> None:
-    """A key file drawn before the Q12 rule has no forced column."""
-    results = tmp_path / "B1"
-    _reviewed_q12_batch(root, results)
-    key_path = results / "human_review_key.csv"
-    key = _csv_rows(key_path)
-    with key_path.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=["review_id", "run_id", "arm"])
-        writer.writeheader()
-        writer.writerows({k: r[k] for k in ("review_id", "run_id", "arm")} for r in key)
-    assert score_main(["report", "--results-dir", str(results), "--n-boot", "50"]) == 0
-    section = _section((results / "report.md").read_text(), "Human review agreement")
-    assert f"{len(key)} runs of the random draw have a human score." in section
-    assert "Q12 rule" not in section
-    assert NO_KEY_FILE not in section
-
-
-def test_sample_human_refuses_one_str_for_always() -> None:
-    records = [_record("B1_W_Q12_r1", qid="Q12")]
-    with pytest.raises(TypeError, match="not one str"):
-        sample_human(records, seed=7, fraction=0.1, always="B1_W_Q12_r1")
-
-
-def test_human_agreement_says_when_no_key_file_was_found() -> None:
-    rows = [
-        {
-            **_row("W", "Q1", 1.0),
-            "run_id": run_id,
-            "human_score": "1.0",
-            "deterministic_score": "1.0",
-            "grader_score": "",
-        }
-        for run_id in ("r1", "r2")
-    ]
-    section = _section(
-        build_report(rows, n_boot=50, forced=None), "Human review agreement"
-    )
-    assert "2 runs of the random draw have a human score." in section
-    assert NO_KEY_FILE in section
-    keyed = _section(
-        build_report(rows, n_boot=50, forced=set()), "Human review agreement"
-    )
-    assert NO_KEY_FILE not in keyed
-
-
-def test_human_agreement_without_human_scores_ignores_a_missing_key_file() -> None:
-    rows = [{**_row("W", "Q1", 1.0), "run_id": "r1", "human_score": ""}]
-    missing = build_report(rows, n_boot=50, forced=None)
-    assert missing == build_report(rows, n_boot=50, forced=set())
-    assert "No run has a human score yet." in _section(
-        missing, "Human review agreement"
-    )
-
-
-def test_report_reads_a_key_file_outside_the_batch(root: Path, tmp_path: Path) -> None:
-    results = tmp_path / "B1"
-    _reviewed_q12_batch(root, results)
-    key_path = tmp_path / "private" / "human_review_key.csv"
-    key_path.parent.mkdir()
-    (results / "human_review_key.csv").rename(key_path)
-    key = _csv_rows(key_path)
-    report = ["report", "--results-dir", str(results), "--n-boot", "50"]
-
-    assert score_main(report) == 0
-    section = _section((results / "report.md").read_text(), "Human review agreement")
-    assert f"{len(key)} runs of the random draw have a human score." in section
-    assert NO_KEY_FILE in section
-    assert "Q12 rule" not in section
-
-    assert score_main([*report, "--human-key", str(key_path)]) == 0
-    section = _section((results / "report.md").read_text(), "Human review agreement")
-    assert f"{len(key)} runs of the random draw have a human score." in section
-    assert NO_KEY_FILE not in section
-
-
-def test_report_refuses_a_human_key_path_that_does_not_exist(
-    root: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    results = tmp_path / "B1"
-    _reviewed_q12_batch(root, results)
-    missing = tmp_path / "private" / "human_review_key.csv"
-    report = ["report", "--results-dir", str(results), "--n-boot", "50"]
-
-    assert score_main([*report, "--human-key", str(missing)]) == 2
-    assert f"{missing} does not exist" in capsys.readouterr().err
-    assert not (results / "report.md").exists()
-
-
 def test_governance_section_says_no_completed_runs_on_an_empty_batch() -> None:
     rows = [{**_row("W", "Q1", 0.0), "score": "", "verdict": INFRA_VERDICT}]
     section = _section(build_report(rows, n_boot=50), "Governance and cost")
@@ -1183,6 +836,49 @@ def test_scores_has_no_no_checker_flag(
     assert caught.value.code == 2
     assert "--no-checker" in capsys.readouterr().err
     assert not (tmp_path / "scores.csv").exists()
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["sample-human", "--results-dir", "x"],
+        ["scores", "--results-dir", "x", "--human", "h.csv"],
+        ["scores", "--results-dir", "x", "--human-key", "k.csv"],
+        ["report", "--results-dir", "x", "--human-key", "k.csv"],
+    ],
+    ids=["sample-human", "scores --human", "scores --human-key", "report --human-key"],
+)
+def test_human_review_commands_and_flags_are_gone(
+    args: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as caught:
+        score_main(args)
+    assert caught.value.code == 2
+    assert "usage:" in capsys.readouterr().err
+
+
+def test_scores_ignores_old_human_review_files_and_leaves_them(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Old batches keep human_review.csv and its key. scores reads neither,
+    names both in one note, prints none of their values and leaves them."""
+    args = _graded_batch(tmp_path)
+    review = tmp_path / "human_review.csv"
+    review.write_text("review_id,human_score\nR001,0.0\n")
+    key = tmp_path / "human_review_key.csv"
+    key.write_text("review_id,run_id\nR001,B1_W_Q1_r1\n")
+    assert score_main(args) == 0
+    err = capsys.readouterr().err
+    assert err.count("note:") == 1
+    assert (
+        f"note: scores ignores human_review.csv, human_review_key.csv in {tmp_path}"
+        in err
+    )
+    assert "R001" not in err
+    assert review.exists() and key.exists()
+    rows = {r["run_id"]: r for r in read_scores(tmp_path / "scores.csv")}
+    assert rows["B1_W_Q1_r1"]["score"] == "1.0"
+    assert "human_score" not in rows["B1_W_Q1_r1"]
 
 
 def test_scores_ignores_old_check_and_fact_grade_files_with_one_note(

@@ -1,16 +1,14 @@
 from __future__ import annotations
 
-import csv
 import json
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from pharma_eval.records import Arm, append_run
+from pharma_eval.records import append_run
 from pharma_eval.scoring import cli as score_cli
 from pharma_eval.scoring.cli import main as score_main
-from pharma_eval.scoring.scores import read_scores
 
 from .scores_fixtures import _record
 
@@ -84,50 +82,21 @@ def test_holdout_key_with_another_manifest_hash_fails(
     assert not (tmp_path / "B1/grades.jsonl").exists()
 
 
-# --- human review sample -------------------------------------------------------
+# --- grade refusals ----------------------------------------------------------
 
 
-def _sample_args(root: Path, results: Path, seed: int) -> list[str]:
+def _grade_args(root: Path, results: Path) -> list[str]:
     return [
-        "sample-human",
+        "grade",
         "--results-dir",
         str(results),
-        "--seed",
-        str(seed),
         "--questions",
         str(root / "eval/questions/questions.yaml"),
         "--key",
         str(root / "eval/golden/golden_answers.json"),
-        "--grader-dir",
-        str(root / "eval/grader"),
+        "--max-calls",  # grade refuses to run without a cap
+        "99",
     ]
-
-
-def _csv_rows(path: Path) -> list[dict[str, str]]:
-    with path.open(newline="", encoding="utf-8") as handle:
-        return list(csv.DictReader(handle))
-
-
-def test_human_sample_scrubs_catalog_recorded_with_run(
-    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("PHARMA_DBX_SEMANTIC_CATALOG", "local_layer")
-    record = replace(
-        _record("B1_D_Q1_r1", arm=Arm.DATABRICKS),
-        final_answer="I read archived_layer.metrics.share and pharma_semantic.tools.",
-    )
-    append_run(tmp_path / "runs.jsonl", record)
-    transcript = tmp_path / record.transcript_path
-    transcript.parent.mkdir(parents=True)
-    transcript.write_text(
-        json.dumps(
-            {"catalog_settings": {"PHARMA_DBX_SEMANTIC_CATALOG": "archived_layer"}}
-        )
-    )
-
-    assert score_main(_sample_args(root, tmp_path, seed=7)) == 0
-    [row] = _csv_rows(tmp_path / "human_review.csv")
-    assert row["answer"] == "I read [source].metrics.share and [source].tools."
 
 
 def test_invalid_archived_resource_settings_are_cli_config_errors(
@@ -144,13 +113,11 @@ def test_invalid_archived_resource_settings_are_cli_config_errors(
             {"catalog_settings": {"PHARMA_DBX_SEMANTIC_CATALOG": "invalid/catalog"}}
         )
     )
-    assert score_main(_sample_args(root, tmp_path, seed=7)) == 2
+    assert score_main(_grade_args(root, tmp_path)) == 2
     assert "config error: Expected SQL identifiers" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("command", ["grade", "sample-human"])
 def test_scoring_refuses_key_for_a_different_manifest(
-    command: str,
     root: Path,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -163,50 +130,6 @@ def test_scoring_refuses_key_for_a_different_manifest(
         pytest.fail("the manifest check must precede grader setup")
 
     monkeypatch.setattr(score_cli, "_grader", unexpected_grader)
-    args = [
-        command,
-        "--results-dir",
-        str(tmp_path),
-        "--questions",
-        str(root / "eval/questions/questions.yaml"),
-        "--key",
-        str(root / "eval/golden/golden_answers.json"),
-    ]
-    if command == "sample-human":
-        args += ["--seed", "7"]
-    if command == "grade":
-        args += ["--max-calls", "99"]  # grade refuses to run without a cap
-    assert score_main(args) == 2
+    assert score_main(_grade_args(root, tmp_path)) == 2
     assert "manifest_hash" in capsys.readouterr().err
-    assert not any(
-        (tmp_path / output).exists() for output in ("grades.jsonl", "human_review.csv")
-    )
-
-
-@pytest.mark.parametrize("blind", [False, True])
-@pytest.mark.parametrize("value", ["0.25", "nan", "unscored"])
-def test_scores_requires_a_human_score_from_the_benchmark_scale(
-    blind: bool, value: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    record = _record("B1_W_Q1_r1")
-    append_run(tmp_path / "runs.jsonl", record)
-    human = tmp_path / "human_review.csv"
-    if blind:
-        human.write_text(f"review_id,human_score\nR001,{value}\n")
-        (tmp_path / "human_review_key.csv").write_text(
-            f"review_id,run_id\nR001,{record.run_id}\n"
-        )
-    else:
-        human.write_text(f"run_id,human_score\n{record.run_id},{value}\n")
-    output = tmp_path / "scores.csv"
-    output.write_text("run_id,score\nprevious,0.5\n")
-    # A graded batch: scores refuses a completed run with no grade row.
-    (tmp_path / "grades.jsonl").write_text(
-        json.dumps({"run_id": record.run_id, "score": 1.0}) + "\n"
-    )
-    assert (
-        score_main(["scores", "--results-dir", str(tmp_path), "--human", str(human)])
-        == 2
-    )
-    assert "human_score must be 0, 0.5 or 1" in capsys.readouterr().err
-    assert read_scores(output) == [{"run_id": "previous", "score": "0.5"}]
+    assert not (tmp_path / "grades.jsonl").exists()

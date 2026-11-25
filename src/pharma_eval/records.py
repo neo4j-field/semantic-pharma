@@ -59,7 +59,6 @@ NEW_SCORES_COLUMNS: tuple[str, ...] = (
     "layer_snapshot",
     "holdout",
     "grader_score",
-    "human_score",
     "genie_calls",
     "genie_sql_statements",
     "compute_usd",

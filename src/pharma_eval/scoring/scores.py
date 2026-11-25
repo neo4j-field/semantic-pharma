@@ -1,14 +1,13 @@
-"""Merge runs, grades, SQL caps, audits and human reviews into scores.csv.
+"""Merge runs, grades, SQL caps and audits into scores.csv.
 
-The final score of a run is the human score when a reviewer gave one, else the
-grader score lowered to the run's SQL cap. grader_score keeps the grader's own
-score. sql_cap and sql_cap_reason give the cap and the SQL rules the run broke.
-They are filled whenever a rule fires, even when the cap does not lower the score,
-and on infra_error and context_too_long rows too.
+The final score of a run is the grader score lowered to the run's SQL cap.
+grader_score keeps the grader's own score. sql_cap and sql_cap_reason give the
+cap and the SQL rules the run broke. They are filled whenever a rule fires, even
+when the cap does not lower the score, and on infra_error and context_too_long
+rows too.
 A run whose last attempt failed for an infra reason gets the verdict ``infra_error``
 and no score. A run whose conversation outgrew the context window gets the verdict
-``context_too_long`` and score 0, whatever the grader said. A human score replaces
-that 0, and the verdict stays, so the report still counts how the run ended.
+``context_too_long`` and score 0, whatever the grader said.
 """
 
 from __future__ import annotations
@@ -20,9 +19,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from pharma_eval.agent.config import ConfigError
 from pharma_eval.records import CONTEXT_TOO_LONG, SCORES_COLUMNS, RunRecord
-from pharma_eval.scoring.grader import VALID_SCORES, VERDICTS
+from pharma_eval.scoring.grader import VERDICTS
 from pharma_eval.scoring.sql_facts import SqlCap
 
 INFRA_VERDICT = "infra_error"
@@ -59,34 +57,6 @@ def write_jsonl(path: Path, rows: Iterable[dict[str, Any]]) -> int:
     return count
 
 
-def _human_score(raw: str, path: Path, identifier: str) -> float:
-    message = f"{path}: {identifier}: human_score must be 0, 0.5 or 1"
-    try:
-        score = float(raw)
-    except ValueError as exc:
-        raise ConfigError(message) from exc
-    if score not in VALID_SCORES:
-        raise ConfigError(message)
-    return score
-
-
-def read_human(path: Path | None) -> dict[str, float]:
-    """run_id to human_score from a CSV with those two columns."""
-    if path is None or not path.exists():
-        return {}
-    with path.open(encoding="utf-8", newline="") as handle:
-        return {
-            row["run_id"]: _human_score(row["human_score"], path, row["run_id"])
-            for row in csv.DictReader(handle)
-            if row.get("human_score", "").strip()
-        }
-
-
-def final_score(grader: float | None, human: float | None) -> float | None:
-    """The human score when there is one, else the capped grader score."""
-    return grader if human is None else human
-
-
 def _cell(value: Any) -> Any:
     if value is None:
         return ""
@@ -102,7 +72,6 @@ class ScoreInputs:
     caps: Mapping[str, SqlCap]
     grades: dict[str, dict[str, Any]]
     audits: dict[str, dict[str, Any]]
-    human: dict[str, float]
 
 
 def score_row(record: RunRecord, inputs: ScoreInputs) -> dict[str, Any]:
@@ -110,12 +79,11 @@ def score_row(record: RunRecord, inputs: ScoreInputs) -> dict[str, Any]:
     grade = inputs.grades.get(record.run_id, {})
     audit = inputs.audits.get(record.run_id, {})
     grader = grade.get("score")
-    human = inputs.human.get(record.run_id)
-    score = None if record.infra_error else final_score(cap.apply(grader), human)
+    score = None if record.infra_error else cap.apply(grader)
     if record.infra_error:
         verdict = INFRA_VERDICT
     elif record.context_too_long:
-        score = 0.0 if human is None else human
+        score = 0.0
         verdict = CONTEXT_TOO_LONG
     else:
         verdict = "" if score is None else VERDICTS.get(score, "")
@@ -142,7 +110,6 @@ def score_row(record: RunRecord, inputs: ScoreInputs) -> dict[str, Any]:
         "layer_snapshot": record.layer_snapshot,
         "holdout": record.holdout,
         "grader_score": grader,
-        "human_score": human,
         "genie_calls": record.genie_calls,
         "genie_sql_statements": record.genie_sql_statements,
         "compute_usd": record.compute_usd,
