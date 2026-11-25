@@ -117,8 +117,10 @@ def _assignment(name: str, value: str) -> str:
     # characters than \n and \r.
     if value.splitlines() not in ([], [value]):
         raise EnvFileError(f"{name}: a value cannot hold a line break")
-    # zsh reads an unquoted word that starts with = as a command path.
-    if not value or (shlex.quote(value) == value and not value.startswith("=")):
+    # zsh expands an unquoted = at the start of a value, or after a colon, as
+    # a command path.
+    zsh_expands = value.startswith("=") or ":=" in value
+    if not value or (shlex.quote(value) == value and not zsh_expands):
         return f"{name}={value}"
     if "'" not in value and "\\" not in value:
         return f"{name}='{value}'"

@@ -243,6 +243,7 @@ def test_update_env_follows_a_symlink(tmp_path: Path) -> None:
         ("plain-1.2/x@y:z", "plain-1.2/x@y:z"),
         ("has space", "'has space'"),
         ("=x", "'=x'"),
+        ("x:=y", "'x:=y'"),
         ("a$b `c` #d", "'a$b `c` #d'"),
         ("it's", '"it\'s"'),
         ("back\\slash", '"back\\\\slash"'),
