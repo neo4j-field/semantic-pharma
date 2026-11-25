@@ -187,6 +187,7 @@ The project keeps two Aura instances. Both stay running. Nobody pauses or delete
 
 - **Instance 1:** Instance 1 is in `NEO4J_URI`, `NEO4J_USERNAME`, `NEO4J_PASSWORD` and `NEO4J_DATABASE`. It holds the scored, frozen arm N layer. Only the reset in [eval-and-teardown.md](eval-and-teardown.md) writes to it. That reset wipes the graph and runs `pharma-neo build` from the frozen run commit. One session owns each reset window.
 - **Instance 2:** Instance 2 is in the four `TWO_NEO4J_*` variables. It takes every dev, integration and test write.
+- **Dev selector:** Dev work sets PHARMA_NEO4J_INSTANCE=dev (TWO_NEO4J_*). Unset still means NEO4J_*, which is instance 1.
 - **Docker tests:** The Docker tests keep their own throwaway container. They use neither instance.
 - **Tier:** The tier of both instances is unknown. The operator confirms that `AURA_TIER` is empty. When it is empty, the tier defaults to Free, and an instance can pause itself when idle.
 - **Paused instance:** A paused instance fails `pharma-neo check`, and that is how you find out. If an instance paused itself, resume it in the Aura console. Then run the reset again before the batch.
