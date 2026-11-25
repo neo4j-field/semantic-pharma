@@ -298,7 +298,11 @@ uv run pharma-eval run --batch B1 --arms W D N --replicates 5 --seed 7 \
 
 Each run's final score is the human score when one exists. Otherwise it is the rule score when the question has a checker rule. Otherwise it is the grader score. Run `check`, then `grade-facts`, then `scores`, because the rule score needs both the checks and the fact grades. `pharma-score` picks up `eval/questions/holdout.yaml` and `eval/golden/holdout_answers.json` by itself when they exist.
 
+**Superseded on 2026-11-25:** The change log entry "2026-11-25, one grader" in [analysis-plan.md](../analysis-plan.md) replaced the final score rule above. The final score is now the grader score. Step 8 runs `scores --no-checker`.
+
 ### 1. Run the deterministic checker
+
+**Superseded on 2026-11-25:** The change log entry "2026-11-25, one grader" in [analysis-plan.md](../analysis-plan.md) replaced this step. `scores --no-checker` reads no `checks.jsonl`. It is kept as the record until the code is removed. Do not run it.
 
 The checker compares each answer with the golden answer key. It makes no API call. It skips infra failures and `context_too_long` runs.
 
@@ -363,12 +367,12 @@ The grader calls the model once per run through the AI Gateway. It signs in as `
 
 ```bash
 uv run pharma-score grade --results-dir eval/results/B1 --run-id <first> --max-calls 1
-uv run pharma-score grade --results-dir eval/results/B1 --max-calls 299
+uv run pharma-score grade --results-dir eval/results/B1 --max-calls <N-1>
 ```
 
-- **`--max-calls N`:** Every `grade` command needs `--max-calls`. N is the approved call count. When more runs need a grade than N, the command stops before any call.
+- **`--max-calls`:** Every `grade` command needs `--max-calls`. Its value is the approved call count. When more runs need a grade than that, the command stops before any call.
 - **`--run-id`:** `--run-id` limits the runs it grades. The flag can be repeated. A run id that is not a completed run stops the command before any call.
-- **Two steps:** The first command grades one run. Check its row in `grades.jsonl` before the second command. The cap is one call per B1 run. The grader calls need their own approval before they run.
+- **Two steps:** The first command grades one run. Check its row in `grades.jsonl` before the second command. N is the number of completed B1 runs. It is 300 when no run failed. `grade` skips `infra_error` and `context_too_long` runs. The cap is one call per B1 run. The grader calls need their own approval before they run.
 
 ### 4. Export query history
 
@@ -395,6 +399,8 @@ Leave out `--query-history-csv` to audit the transcripts only.
 
 ### 6. Draw the human review sample
 
+**Superseded on 2026-11-25:** The change log entry "2026-11-25, one grader" in [analysis-plan.md](../analysis-plan.md) replaced this step. The user removed all human scoring. It is kept as the record until the code is removed. Do not run it.
+
 The sample is 10% of completed runs from each arm, drawn with a fixed seed. It never picks a `context_too_long` run. The command refuses to overwrite an earlier sample.
 
 ```bash
@@ -405,6 +411,8 @@ uv run pharma-score sample-human --results-dir eval/results/B1 --seed 7
 
 ### 7. Do the human review
 
+**Superseded on 2026-11-25:** The change log entry "2026-11-25, one grader" in [analysis-plan.md](../analysis-plan.md) replaced this step. The user removed all human scoring. It is kept as the record until the code is removed. Do not run it.
+
 Give the reviewer `human_review.csv` only. Keep `human_review_key.csv` away from the reviewer, because it names the arm of each run. The reviewer sees the question, the check rule, the answer key and the scrubbed answer. The reviewer fills the `human_score` column with 0, 0.5 or 1 and leaves the other columns alone.
 
 ```bash
@@ -412,6 +420,8 @@ open eval/results/B1/human_review.csv
 ```
 
 ### Count the runs with no check row
+
+**Superseded on 2026-11-25:** The change log entry "2026-11-25, one grader" in [analysis-plan.md](../analysis-plan.md) replaced this count. `scores --no-checker` reads no `checks.jsonl`. It is kept as the record until the code is removed. Do not run it.
 
 Run this count on the experiment 2 batch before step 8, and report it to sem1. `scores` makes no call. Pass the same `--questions`, `--key` and `--holdout-key` that step 8 uses.
 
@@ -425,6 +435,16 @@ uv run pharma-score scores --results-dir eval/results/B1
 - **scores.csv:** When the count is 0, this command can write `scores.csv` without the human scores. It overwrites any `scores.csv` already there. Step 8 writes the file again. Do not run step 9 until step 8 succeeds.
 
 ### 8. Write scores.csv
+
+Since 2026-11-25, write `scores.csv` with the grader score as the final score.
+
+```bash
+uv run pharma-score scores --results-dir eval/results/B1 --no-checker
+```
+
+- **No checker:** `--no-checker` skips `checks.jsonl`. Every completed run needs a `grades.jsonl` row. A missing row or a missing file is an error that names the runs. `infra_error` and `context_too_long` runs need none.
+
+**Superseded on 2026-11-25:** The change log entry "2026-11-25, one grader" in [analysis-plan.md](../analysis-plan.md) replaced the rest of this step. It is kept as the record until the code is removed. Do not run it.
 
 This step merges the checks, fact grades, grades, audits and human scores. It finds `human_review_key.csv` next to `--human` by itself.
 
