@@ -40,6 +40,8 @@ from pharma_semantic.shared.knowledge import (
 from pharma_semantic.shared.tool_contract import Platform
 from pharma_settings.resources import ResourceNames
 
+# Platform is a StrEnum, so a canonical platform string is a member here.
+_PLATFORMS = frozenset(Platform)
 _ALLOWED_FIRST = frozenset({"SELECT", "WITH"})
 _FORBIDDEN = frozenset(
     {
@@ -378,8 +380,9 @@ class SemanticFence:
     statements: frozenset[str]
     catalogs: frozenset[str] = frozenset()
     functions: frozenset[str] = frozenset()
-    # Names fenced on Databricks only, matched like names. A statement with no
-    # platform is checked as Databricks, so an unknown platform fails closed.
+    # Names fenced on every platform but Fabric, matched like names. A statement
+    # with no platform or a non-canonical one is checked as Databricks, so an
+    # unknown platform fails closed.
     databricks_names: frozenset[str] = frozenset()
 
     @classmethod
@@ -405,7 +408,7 @@ class SemanticFence:
         readings = _readings(sql)
         found = []
         names = sorted(self.names)
-        if platform in (None, Platform.DATABRICKS):
+        if platform != Platform.FABRIC:
             names += sorted(self.databricks_names - self.names)
         for name in names:
             pattern = _name_pattern(name)
@@ -428,14 +431,15 @@ class SemanticFence:
 
     def reasons(self, sql: str, *, platform: str | None) -> list[str]:
         """How the statement on the platform reaches the semantic layer, such as
-        "read information_schema.tables". Empty when it does not. None is an
-        unknown platform, checked as Databricks, and a Databricks-only name it
-        reaches says so."""
+        "read information_schema.tables". Empty when it does not. None or a
+        value that is not a Platform is unknown and is checked as Databricks, and
+        a Databricks-only name it reaches says so."""
         return [
             f"{verb} {target}"
             + (
                 " on an unknown platform"
-                if platform is None and target in self.databricks_names - self.names
+                if platform not in _PLATFORMS
+                and target in self.databricks_names - self.names
                 else ""
             )
             for verb, target in self._matches(sql, platform)

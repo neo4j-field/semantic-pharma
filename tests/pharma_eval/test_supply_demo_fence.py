@@ -73,6 +73,21 @@ def test_an_unknown_platform_is_checked_as_databricks() -> None:
     ]
 
 
+@pytest.mark.parametrize("platform", ["Databricks", "dbx", ""])
+def test_a_non_canonical_platform_is_checked_as_databricks(platform: str) -> None:
+    sql = "SELECT * FROM supply_demo.dbo.material"
+    assert FENCE.refusal(sql, platform=platform) == REFUSAL
+    assert FENCE.reasons(sql, platform=platform) == [
+        "referenced supply_demo on an unknown platform"
+    ]
+
+
+def test_a_canonical_platform_string_is_not_unknown() -> None:
+    sql = "SELECT * FROM supply_demo.dbo.material"
+    assert FENCE.reasons(sql, platform="databricks") == ["referenced supply_demo"]
+    assert FENCE.reasons(sql, platform="fabric") == []
+
+
 def test_a_longer_name_is_not_the_foreign_catalog() -> None:
     sql = "SELECT supply_demo_notes FROM core.rxt_wkly"
     assert FENCE.reasons(sql, platform=Platform.DATABRICKS) == []
@@ -182,6 +197,14 @@ def test_a_transcript_fabric_read_is_not_flagged() -> None:
     assert audit_transcript(recorded, Auditor()).flags == []
     # A call with no meta.sql takes its platform from the tool input.
     assert audit_transcript(_supply_transcript([], "fabric"), Auditor()).flags == []
+
+
+def test_a_fallback_read_on_a_non_canonical_platform_is_flagged() -> None:
+    # No meta.sql, so the platform comes straight from the tool input.
+    flags = audit_transcript(_supply_transcript([], "Databricks"), Auditor()).flags
+    assert [f.what for f in flags] == [
+        "arm W referenced supply_demo on an unknown platform"
+    ]
 
 
 def test_an_archived_transcript_fences_its_recorded_foreign_catalog() -> None:

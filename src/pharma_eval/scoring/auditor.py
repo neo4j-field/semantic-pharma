@@ -37,7 +37,8 @@ pharma_semantic in any form, reads ``information_schema`` or the ``system`` cata
 calls ``IDENTIFIER(...)`` or ``TABLE_CHANGES(...)`` or runs SHOW or DESCRIBE is a
 fairness flag, whether or not it ran. So is a Databricks statement that names the
 federated foreign catalog, ``supply_demo`` by default. A statement with no recorded
-platform is checked as Databricks, and its flag says the platform is unknown. The
+platform, or one that is not ``databricks`` or ``fabric``, is checked as
+Databricks, and its flag says the platform is unknown. The
 report lists flags separately from violations. The rules come from the
 auditor_flags of POL-GOV-04 in policies.yaml, and the foreign catalog name comes
 from ResourceNames.
@@ -239,7 +240,7 @@ class Auditor:
 
     def fairness_reasons(self, sql: str, *, platform: str | None) -> list[str]:
         """Why a statement by arm W or N reaches into the semantic layer, if it does.
-        A None platform is unknown and is checked as Databricks."""
+        A None or non-canonical platform is unknown and is checked as Databricks."""
         return self.policy.fence.reasons(sql, platform=platform)
 
     def _flags(self, call: AuditCall, arm: str) -> list[Flag]:
