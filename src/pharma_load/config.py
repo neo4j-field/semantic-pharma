@@ -64,17 +64,6 @@ class DatabricksStagingSettings:
 
 
 @dataclass(frozen=True)
-class FabCliSettings:
-    workspace: str
-
-    @classmethod
-    def from_env(cls, env: Mapping[str, str] = os.environ) -> FabCliSettings:
-        return cls(
-            workspace=_require(env, "FABRIC_WORKSPACE_NAME")["FABRIC_WORKSPACE_NAME"]
-        )
-
-
-@dataclass(frozen=True)
 class OneLakeApiSettings:
     workspace_id: str
     lakehouse_id: str

@@ -1,9 +1,9 @@
-"""The fab CLI loader and the OneLake API fallback, against fakes."""
+"""The OneLake API loader, against fakes."""
 
 from __future__ import annotations
 
+import importlib
 import re
-import sys
 from typing import Any
 
 import pytest
@@ -19,7 +19,7 @@ from pharma_load.fabric_api import (
     Pacing,
 )
 from pharma_load.fabric_items import TableSyncStatus
-from pharma_load.fabric_loader import OneLakeApiLoader, SubprocessRunner
+from pharma_load.fabric_loader import OneLakeApiLoader
 from pharma_load.manifest import load_manifest
 from pharma_load.report import LoadError
 from pharma_settings.resources import DEFAULT_NAMES
@@ -29,46 +29,19 @@ from ._fabric_fakes import LAKEHOUSE_ID, STORAGE_SCOPE, WORKSPACE_ID
 from .fabric_replay import BASE, LH, WS, WS2, FakeTime, error_fx, fx
 
 
-def test_fab_commands(platforms) -> None:  # type: ignore[no-untyped-def]
-    manifest = load_manifest(platforms.manifest_path)
-    report = platforms.fab_loader().load(manifest)
-    assert report.method == "fab-cli"
-    assert report.tables == [
-        "SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF",
-        "SUPPLY_DEMO.dbo.DC_INV",
-        "SUPPLY_DEMO.dbo.BOM",
-    ]
-    assert report.warnings == []
-    xref = manifest.tables[3]
-    remote = (
-        "semantic-pharma.Workspace/SUPPLY_DEMO.Lakehouse/"
-        "Files/staging/fabric/dbo/MATERIAL_NDC_XREF.parquet"
-    )
-    assert platforms.fab.calls[:2] == [
-        ["fab", "cp", str(xref.path), remote, "-f"],
-        [
-            "fab",
-            "table",
-            "load",
-            "semantic-pharma.Workspace/SUPPLY_DEMO.Lakehouse/Tables/dbo/MATERIAL_NDC_XREF",
-            "--file",
-            remote,
-            "--mode",
-            "overwrite",
-            "--format",
-            "format=parquet",
-        ],
-    ]
-    assert len(platforms.fab.calls) == 6
-
-
-def test_fab_failure_names_the_table(platforms) -> None:  # type: ignore[no-untyped-def]
-    platforms.fab.fail_on = "load"
-    manifest = load_manifest(platforms.manifest_path)
-    with pytest.raises(
-        LoadError, match=r"MATERIAL_NDC_XREF: fab table load failed .*NotFound"
-    ):
-        platforms.fab_loader().load(manifest)
+@pytest.mark.parametrize(
+    ("module", "name"),
+    [
+        ("pharma_load.fabric_loader", "FabCliLoader"),
+        ("pharma_load.fabric_loader", "SubprocessRunner"),
+        ("pharma_load.fabric_loader", "CommandRunner"),
+        ("pharma_load.fabric_loader", "CommandResult"),
+        ("pharma_load.config", "FabCliSettings"),
+    ],
+)
+def test_the_fab_cli_path_is_gone(module: str, name: str) -> None:
+    with pytest.raises(AttributeError):
+        getattr(importlib.import_module(module), name)
 
 
 def test_fabric_comments_become_warnings(  # type: ignore[no-untyped-def]
@@ -76,7 +49,7 @@ def test_fabric_comments_become_warnings(  # type: ignore[no-untyped-def]
 ) -> None:
     fixture_tables[4].comment = "Daily inventory snapshot by DC."
     platforms = make_platforms(fixture_tables)
-    report = platforms.fab_loader().load(load_manifest(platforms.manifest_path))
+    report = platforms.api_loader().load(load_manifest(platforms.manifest_path))
     assert report.warnings == [
         "SUPPLY_DEMO.dbo.DC_INV: the Lakehouse cannot store comments, "
         "so the manifest comments were not applied"
@@ -513,11 +486,3 @@ def test_fabric_target_passes_a_mismatch_through(
     assert type(raised.value) is LoadError
     assert raised.value.__cause__ is None
     transport.assert_all_used()
-
-
-def test_subprocess_runner() -> None:
-    runner = SubprocessRunner(timeout_s=30)
-    result = runner.run([sys.executable, "-c", "import sys; sys.exit(3)"])
-    assert result.returncode == 3
-    with pytest.raises(LoadError, match="cannot run"):
-        runner.run(["pharma-load-no-such-command"])

@@ -22,15 +22,12 @@ if TYPE_CHECKING:
 PlatformFactory = Callable[..., "LocalPlatforms"]
 
 
-def load_all(
-    platforms: LocalPlatforms, manifest: Manifest, method: str = "fab"
-) -> None:
+def load_all(platforms: LocalPlatforms, manifest: Manifest) -> None:
     with platforms.databricks_engine(foreign=False) as engine:
         DatabricksLoader(
             platforms.volume, engine, "/Volumes/pharma_demo/staging/load"
         ).load(manifest)
-    loader = platforms.fab_loader() if method == "fab" else platforms.api_loader()
-    loader.load(manifest)
+    platforms.api_loader().load(manifest)
 
 
 def verify_all(
@@ -44,15 +41,14 @@ def failed(report: VerifyReport) -> set[tuple[str, str, str]]:
     return {(c.target, c.table, c.name) for c in report.failures()}
 
 
-@pytest.mark.parametrize("method", ["fab", "api"])
-def test_load_verify_twice(platforms: LocalPlatforms, method: str) -> None:
+def test_load_verify_twice(platforms: LocalPlatforms) -> None:
     manifest = load_manifest(platforms.manifest_path)
 
-    load_all(platforms, manifest, method)
+    load_all(platforms, manifest)
     first = verify_all(platforms, manifest)
     assert first.ok, first.failures()
 
-    load_all(platforms, manifest, method)
+    load_all(platforms, manifest)
     second = verify_all(platforms, manifest)
     assert second.ok, second.failures()
     assert second.fingerprints == first.fingerprints
@@ -329,8 +325,8 @@ def test_precheck_rejects_timestamp_date(
     platforms = make_platforms(fixture_tables)
     manifest = load_manifest(platforms.manifest_path)
     with pytest.raises(LoadError, match="EFF_TO is timestamp"):
-        platforms.fab_loader().load(manifest)
-    assert platforms.fab.calls == []
+        platforms.api_loader().load(manifest)
+    assert platforms.http.requests == []
 
 
 def test_precheck_rejects_row_count(platforms: LocalPlatforms) -> None:

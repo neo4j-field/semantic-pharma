@@ -1,7 +1,7 @@
 """``pharma-load``: load the generator's data into both platforms and verify it.
 
     uv run pharma-load databricks --manifest data/manifest.json
-    uv run pharma-load fabric --manifest data/manifest.json [--method api|fab]
+    uv run pharma-load fabric --manifest data/manifest.json
     uv run pharma-load verify --manifest data/manifest.json [--platform all]
 
 Every command writes a JSON run log that records the manifest hash.
@@ -26,7 +26,6 @@ from pharma_load.config import (
     ConfigError,
     DatabricksSqlSettings,
     DatabricksStagingSettings,
-    FabCliSettings,
     FabricSqlSettings,
     OneLakeApiSettings,
 )
@@ -37,12 +36,7 @@ from pharma_load.engines import (
     connect_databricks,
     connect_fabric,
 )
-from pharma_load.fabric_loader import (
-    FabCliLoader,
-    FabricLoader,
-    OneLakeApiLoader,
-    SubprocessRunner,
-)
+from pharma_load.fabric_loader import FabricLoader, OneLakeApiLoader
 from pharma_load.fabric_target import verify_fabric_sql_target
 from pharma_load.manifest import Manifest, ManifestError, load_manifest
 from pharma_load.report import LoadError
@@ -70,7 +64,7 @@ class Clients:
     fabric_engine: Callable[[str], AbstractContextManager[SqlEngine]]
     volume_files: Callable[[], VolumeFiles]
     staging_volume: Callable[[], str]
-    fabric_loader: Callable[[str], FabricLoader]
+    fabric_loader: Callable[[], FabricLoader]
 
 
 def default_clients(env: Mapping[str, str] = os.environ) -> Clients:
@@ -81,11 +75,7 @@ def default_clients(env: Mapping[str, str] = os.environ) -> Clients:
 
         return SdkVolumeFiles(WorkspaceClient())
 
-    def fabric_loader(method: str) -> FabricLoader:
-        if method == "fab":
-            return FabCliLoader(
-                SubprocessRunner(), FabCliSettings.from_env(env).workspace
-            )
+    def fabric_loader() -> FabricLoader:
         settings = OneLakeApiSettings.from_env(env)
         return OneLakeApiLoader(
             azure_auth(env),
@@ -135,17 +125,8 @@ def build_parser() -> argparse.ArgumentParser:
         parents=[common],
         help="stage parquet in the UC volume and load pharma_demo",
     )
-    fabric = commands.add_parser(
+    commands.add_parser(
         "fabric", parents=[common], help="load SUPPLY_DEMO.dbo into the Lakehouse"
-    )
-    fabric.add_argument(
-        "--method",
-        choices=["api", "fab"],
-        default="api",
-        help=(
-            "api: OneLake DFS and the Load Schema Table API (default); "
-            "fab: fab cp and fab table load, which schema-enabled Lakehouses reject"
-        ),
     )
     verify = commands.add_parser(
         "verify", parents=[common], help="compare each platform with the manifest"
@@ -216,7 +197,7 @@ def _run(
                 )
                 load_report = loader.load(manifest)
         case "fabric":
-            load_report = clients.fabric_loader(args.method).load(manifest)
+            load_report = clients.fabric_loader().load(manifest)
         case _:
             return _verify(args, manifest, clients)
     for warning in load_report.warnings:

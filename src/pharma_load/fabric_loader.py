@@ -1,17 +1,12 @@
 """Load every ``SUPPLY_DEMO.dbo`` table into the Fabric Lakehouse.
 
-Two loaders sit behind one interface:
+``OneLakeApiLoader`` uploads with the OneLake DFS API through ``onelake`` and
+loads with the Lakehouse Load Table API for schema-enabled lakehouses through
+``fabric_items``.
 
-- ``FabCliLoader`` copies each parquet file to the Lakehouse ``Files`` area
-  with ``fab cp`` and loads it with ``fab table load``. ``fab`` is an external
-  CLI run through subprocess.
-- ``OneLakeApiLoader`` is the fallback. It uploads with the OneLake DFS API
-  through ``onelake`` and loads with the Lakehouse Load Table API for
-  schema-enabled lakehouses through ``fabric_items``.
-
-Both overwrite the staged file and load in overwrite mode, so they are
-idempotent. The Lakehouse takes column types from the parquet file, so both
-first check that the parquet types map to the manifest types. Neither can set
+It overwrites the staged file and loads in overwrite mode, so it is
+idempotent. The Lakehouse takes column types from the parquet file, so it
+first checks that the parquet types map to the manifest types. It cannot set
 table or column comments, so manifest comments on Fabric tables are reported
 as warnings instead.
 """
@@ -19,10 +14,8 @@ as warnings instead.
 from __future__ import annotations
 
 import logging
-import subprocess
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 from urllib.parse import quote
@@ -65,88 +58,7 @@ def _new_report(manifest: Manifest, method: str, tables: list[TableSpec]) -> Loa
     return report
 
 
-# fab CLI loader
-
-
-@dataclass(frozen=True)
-class CommandResult:
-    returncode: int
-    stdout: str
-    stderr: str
-
-
-class CommandRunner(Protocol):
-    def run(self, args: Sequence[str]) -> CommandResult: ...
-
-
-class SubprocessRunner:
-    """Runs a command with no shell and captures its output."""
-
-    def __init__(self, timeout_s: float = 1800) -> None:
-        self._timeout_s = timeout_s
-
-    def run(self, args: Sequence[str]) -> CommandResult:
-        try:
-            done = subprocess.run(
-                list(args),
-                capture_output=True,
-                text=True,
-                check=False,
-                timeout=self._timeout_s,
-            )
-        except (OSError, subprocess.TimeoutExpired) as err:
-            raise LoadError(f"cannot run {args[0]}: {err}") from err
-        return CommandResult(done.returncode, done.stdout, done.stderr)
-
-
-class FabCliLoader:
-    def __init__(self, runner: CommandRunner, workspace: str, fab: str = "fab") -> None:
-        self._runner = runner
-        self._workspace = workspace
-        self._fab = fab
-
-    def lakehouse_path(self, table: TableSpec) -> str:
-        return f"{self._workspace}.Workspace/{table.catalog}.Lakehouse"
-
-    def commands(self, table: TableSpec) -> list[list[str]]:
-        """The two ``fab`` commands that stage and load one table."""
-        root = self.lakehouse_path(table)
-        remote_file = f"{root}/{staged_file(table)}"
-        return [
-            [self._fab, "cp", str(table.path), remote_file, "-f"],
-            [
-                self._fab,
-                "table",
-                "load",
-                f"{root}/Tables/{table.schema}/{table.name}",
-                "--file",
-                remote_file,
-                "--mode",
-                "overwrite",
-                "--format",
-                "format=parquet",
-            ],
-        ]
-
-    def load(self, manifest: Manifest) -> LoadReport:
-        tables = manifest.for_platform(Platform.FABRIC)
-        precheck_parquet(tables)
-        report = _new_report(manifest, "fab-cli", tables)
-        for table in tables:
-            for command in self.commands(table):
-                log.info("running %s", " ".join(command))
-                result = self._runner.run(command)
-                if result.returncode != 0:
-                    raise LoadError(
-                        f"{table.qualified_name}: {' '.join(command[:3])} failed "
-                        f"with exit code {result.returncode}: "
-                        f"{result.stderr.strip() or result.stdout.strip()}"
-                    )
-            report.tables.append(table.qualified_name)
-        return report
-
-
-# OneLake DFS plus Load Table API fallback
+# OneLake DFS plus Load Table API
 
 # These keys hold ids, which Fabric may return in another case.
 _ID_KEYS = frozenset({"id", "workspaceId"})
