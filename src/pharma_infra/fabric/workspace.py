@@ -8,12 +8,18 @@ analytics endpoint to the root ``.env``.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 
 from pharma_infra.core.cli import CommandGroup
 from pharma_infra.core.context import Context, InfraError
+from pharma_load.fabric_api import FabricApiError, FabricClient, Pacing
+from pharma_load.fabric_items import FabricItems
 from pharma_settings.resources import DEFAULT_NAMES
 
 DEFAULT_LAKEHOUSE = DEFAULT_NAMES.lakehouse
+GET_WORKSPACE = "Get Fabric workspace for FABRIC_WORKSPACE_ID"
+GET_LAKEHOUSE = "Get Fabric Lakehouse for FABRIC_LAKEHOUSE_ID"
+_ID_KEYS = frozenset({"id", "workspaceId"})
 
 EPILOG = """\
 actions:
@@ -54,22 +60,89 @@ def _fab_get(ctx: Context, placeholder: str, path: str, query: str) -> str:
     )
 
 
-def _verify_fabric_id(ctx: Context, setting: str, path: str) -> None:
-    expected = ctx.get(setting)
-    actual = _fab_get(ctx, expected, path, "id")
-    if not actual or expected.casefold() != actual.casefold():
-        raise InfraError(f"{setting} is {expected!r}, but {path} has id {actual!r}")
+def _items(ctx: Context) -> FabricItems:
+    """The Fabric item calls. Building them sends nothing.
+
+    Retries and polls wait through ``ctx.sleep``.
+    """
+    return FabricItems(FabricClient(ctx.azure(), Pacing(sleep=ctx.sleep)))
+
+
+def _step[T](what: str, call: Callable[[], T]) -> T:
+    """``call()``, naming ``what`` in a Fabric error of the same type and status."""
+    try:
+        return call()
+    except FabricApiError as error:
+        raise type(error)(
+            f"{what} failed: {error}", status=error.status, error_code=error.error_code
+        ) from error
+
+
+def _check(what: str, *fields: tuple[str, str, str]) -> None:
+    """Raise on the first ``(key, expected, actual)`` field that differs.
+
+    Ids match in any case. Names must match exactly.
+    """
+    for key, expected, actual in fields:
+        if key in _ID_KEYS:
+            same = actual.casefold() == expected.casefold()
+        else:
+            same = actual == expected
+        if not same:
+            raise InfraError(f"{what}: expected {key} {expected!r}, got {actual!r}")
+
+
+def _verify_workspace(ctx: Context, items: FabricItems) -> None:
+    expected = ctx.get("FABRIC_WORKSPACE_ID")
+    if not expected:
+        raise InfraError(
+            "FABRIC_WORKSPACE_ID is not set. Run pharma-infra fabric workspace create."
+        )
+
+    def call() -> None:
+        found = _step(GET_WORKSPACE, lambda: items.get_workspace(expected))
+        _check(
+            GET_WORKSPACE,
+            ("id", expected, found.id),
+            ("displayName", ctx.get("FABRIC_WORKSPACE_NAME"), found.display_name),
+        )
+
+    ctx.read(f"GET /v1/workspaces/{expected}", call, None)
+
+
+def _verify_lakehouse(ctx: Context, items: FabricItems) -> None:
+    workspace_id = ctx.get("FABRIC_WORKSPACE_ID")
+    expected = ctx.get("FABRIC_LAKEHOUSE_ID")
+    if not expected:
+        raise InfraError(
+            "FABRIC_LAKEHOUSE_ID is not set. Run pharma-infra fabric workspace create."
+        )
+
+    def call() -> None:
+        found = _step(
+            GET_LAKEHOUSE, lambda: items.get_lakehouse(workspace_id, expected)
+        )
+        _check(
+            GET_LAKEHOUSE,
+            ("id", expected, found.id),
+            ("workspaceId", workspace_id, found.workspace_id),
+            ("displayName", ctx.resources.lakehouse, found.display_name),
+        )
+
+    path = f"/v1/workspaces/{workspace_id}/lakehouses/{expected}"
+    ctx.read(f"GET {path}", call, None)
 
 
 def verify_workspace_id(ctx: Context) -> None:
     """Check that the configured workspace ID identifies the named workspace."""
-    _verify_fabric_id(ctx, "FABRIC_WORKSPACE_ID", workspace_path(ctx))
+    _verify_workspace(ctx, _items(ctx))
 
 
 def verify_workspace_ids(ctx: Context) -> None:
     """Check the configured IDs against the named workspace and Lakehouse."""
-    verify_workspace_id(ctx)
-    _verify_fabric_id(ctx, "FABRIC_LAKEHOUSE_ID", lakehouse_path(ctx))
+    items = _items(ctx)
+    _verify_workspace(ctx, items)
+    _verify_lakehouse(ctx, items)
 
 
 def _ids(ctx: Context) -> dict[str, str]:
