@@ -11,14 +11,13 @@ from pharma_load.cli import default_clients
 from pharma_load.cli import main as pharma_load_main
 
 EPILOG = """\
-Loads data/fabric/dbo/<FABRIC_SMOKE_TABLE>.parquet if the generator has written it.
-Otherwise it writes the five-row MATERIAL_NDC_XREF smoke file. The file goes to
-Files/smoke in the Lakehouse, then into Tables/dbo/<table>. It uploads through
-OneLake DFS, then loads with the Load Schema Table (beta) API.
+Runs pharma-load fabric for every Fabric table in --manifest, then pharma-load
+verify --platform fabric unless --no-verify is passed. pharma-load uploads each
+file through OneLake DFS, then loads it with the Load Schema Table API.
 
-Needs: FABRIC_WORKSPACE_NAME FABRIC_LAKEHOUSE_NAME (default SUPPLY_DEMO)
-       FABRIC_WORKSPACE_ID FABRIC_LAKEHOUSE_ID, "az login" for the token
-       FABRIC_SMOKE_TABLE (default MATERIAL_NDC_XREF)
+Needs: FABRIC_WORKSPACE_NAME FABRIC_WORKSPACE_ID FABRIC_LAKEHOUSE_ID
+       FABRIC_SQL_ENDPOINT, unless --no-verify is passed
+       FABRIC_LAKEHOUSE_NAME (optional), "az login" for the token
 Cost: draws a little Fabric capacity. The capacity must be active.
 """
 
