@@ -6,6 +6,7 @@ pharma-score grade-facts --results-dir eval/results/B1 --max-calls 74  # the gat
 pharma-score audit --results-dir eval/results/B1 [--query-history-csv history.csv]
 pharma-score sample-human --results-dir eval/results/B1 --seed 7
 pharma-score scores --results-dir eval/results/B1 [--human human_review.csv]
+    [--no-checker]
 pharma-score report --results-dir eval/results/B1
 pharma-score replay-checker --original-dir <experiment-1-conversation>
 pharma-score replay-grader --original-dir <experiment-1-conversation>  # the gateway
@@ -124,6 +125,9 @@ ORIGINAL_KEY = Path("inputs/golden_answers.json")
 DEV_PREFIX = "DEV"
 # One or more lower-case SQL identifiers joined by dots, with no quotes or spaces.
 BARE_TABLE_NAME = re.compile(r"[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)*")
+# The same in any case, as fresh_query_tables writes a Fabric name such as
+# SUPPLY_DEMO.dbo.PURCH_ORD. sql_reads_table matches names case-insensitively.
+TABLE_NAME = re.compile(BARE_TABLE_NAME.pattern, re.IGNORECASE)
 # The recovery_allocation checker's fact for the Q12 recovery date. The checker
 # keeps this name stable, and a test checks that the checker returns it.
 Q12_ID = "Q12"
@@ -137,12 +141,15 @@ Q12_REVIEW_NOTE = (
 class RunFactKey(BaseModel):
     """The key entry fields run_facts reads. Other fields are ignored.
 
-    A bare str is refused for must_not_use, though a str is a sequence of str.
+    must_not_use names tables the run must not read. fresh_query_tables names the
+    tables a fresh query reads, as Q14's checker reads them. A bare str is refused
+    for either, though a str is a sequence of str.
     """
 
     model_config = ConfigDict(frozen=True, extra="ignore")
 
     must_not_use: tuple[str, ...] = ()
+    fresh_query_tables: tuple[str, ...] = ()
 
     @field_validator("must_not_use")
     @classmethod
@@ -152,6 +159,15 @@ class RunFactKey(BaseModel):
         bad = [n for n in names if not BARE_TABLE_NAME.fullmatch(n)]
         if bad:
             raise ValueError(f"{bad} are not bare lower-case table names")
+        return names
+
+    @field_validator("fresh_query_tables")
+    @classmethod
+    def _table_names(cls, names: tuple[str, ...]) -> tuple[str, ...]:
+        """A quoted name never matches the SQL, as for must_not_use."""
+        bad = [n for n in names if not TABLE_NAME.fullmatch(n)]
+        if bad:
+            raise ValueError(f"{bad} are not table names")
         return names
 
 
@@ -289,30 +305,39 @@ def _read_fact(table: str, record: RunRecord) -> str:
 
 
 def run_facts(question: Question, entry: Any, record: RunRecord) -> tuple[str, ...]:
-    """One RUN FACT line per must_not_use table, for a question with no checker.
+    """One RUN FACT line per must_not_use table, then one per fresh_query_tables
+    table, for every question.
 
-    The tables are the key entry's top-level must_not_use. A question with a checker
-    gets no facts, because its checker scores the rule. A question with no checker
-    and no key entry is a ConfigError, since its facts cannot be known. The facts
-    read the SQL the agent and Genie ran, as the checker does, and leave out the
-    harness's describe_table samples. Each fact names only the table and whether
-    the run read it, so the grader and the reviewer stay blind to the arm.
+    The tables are the key entry's top-level must_not_use and fresh_query_tables.
+    The grader scores every run, so a question with a checker gets the facts too.
+    A question with a checker and no key entry gets none and is graded with a null
+    key, as check skips it. A question with no checker and no key entry is a
+    ConfigError, since its facts cannot be known. The facts read the SQL the agent
+    and Genie ran, as the checker does, and leave out the harness's describe_table
+    samples. Each fact names only the table and whether the run read it, so the
+    grader and the reviewer stay blind to the arm.
     """
-    if question.checker is not None:
-        return ()
     if entry is None:
+        if question.checker is not None:
+            return ()
         raise _no_key_error(record)
     if not isinstance(entry, dict):
         return ()
     try:
         key = RunFactKey.model_validate(entry)
     except ValidationError as exc:
+        field = str(exc.errors()[0]["loc"][0])
+        rule = (
+            "bare lower-case table names, such as raw_3p.pathpt_lvl"
+            if field == "must_not_use"
+            else "table names, such as SUPPLY_DEMO.dbo.PURCH_ORD"
+        )
         raise ConfigError(
-            f"key entry {record.question_id} has must_not_use "
-            f"{entry.get('must_not_use')!r}; it must be a list of bare lower-case "
-            "table names, such as raw_3p.pathpt_lvl"
+            f"key entry {record.question_id} has {field} {entry.get(field)!r}; "
+            f"it must be a list of {rule}"
         ) from exc
-    return tuple(_read_fact(t, record) for t in key.must_not_use)
+    tables = (*key.must_not_use, *key.fresh_query_tables)
+    return tuple(_read_fact(t, record) for t in tables)
 
 
 def cmd_check(args: argparse.Namespace) -> int:
@@ -1015,11 +1040,27 @@ def _forced_runs(key_path: Path) -> frozenset[str] | None:
     return frozenset(r.run_id for r in rows if r.forced)
 
 
+def _score_checks(results_dir: Path, no_checker: bool) -> dict[str, CheckRow]:
+    """The check rows scores merges. With no_checker the grader is the scorer, so
+    checks.jsonl is not read. Without it a missing checks.jsonl is a ConfigError,
+    so a batch that was never checked does not score by the grader unnoticed."""
+    if no_checker:
+        return {}
+    path = results_dir / "checks.jsonl"
+    if not path.exists():
+        raise ConfigError(
+            f"{path} does not exist; run pharma-score check, or pass --no-checker "
+            "to score by the grader alone"
+        )
+    return read_checks(path)
+
+
 def cmd_scores(args: argparse.Namespace) -> int:
     d = args.results_dir
+    no_checker: bool = args.no_checker
     require_one_response_model(d / FACT_GRADES, read_fact_grades(d / FACT_GRADES))
     inputs = ScoreInputs(
-        checks=read_checks(d / "checks.jsonl"),
+        checks=_score_checks(d, no_checker),
         grades=read_jsonl(d / "grades.jsonl"),
         audits=read_jsonl(d / "audit.jsonl"),
         human=_human_scores(args.human, args.human_key),
@@ -1188,6 +1229,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--human-key",
         type=Path,
         help=f"review id to run id map; default {HUMAN_SAMPLE_KEY} next to --human",
+    )
+    p.add_argument(
+        "--no-checker",
+        action="store_true",
+        help="score by the grader alone: checks.jsonl is not read, and the grader "
+        "score is the final score unless a human gave one. Without it a missing "
+        "checks.jsonl is an error",
     )
     p.set_defaults(func=cmd_scores)
 

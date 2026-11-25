@@ -457,7 +457,12 @@ def test_scoring_cli_end_to_end(
     run_id = json.loads((tmp_path / "runs.jsonl").read_text().splitlines()[0])["run_id"]
     human.write_text(f"run_id,human_score\n{run_id},1\n")
     assert (
-        score_main(["scores", "--results-dir", str(tmp_path), "--human", str(human)])
+        score_main(
+            [
+                *("scores", "--results-dir", str(tmp_path), "--human", str(human)),
+                "--no-checker",
+            ]
+        )
         == 0
     )
     rows = {r["run_id"]: r for r in read_scores(tmp_path / "scores.csv")}
@@ -1453,3 +1458,73 @@ def test_write_scores_still_refuses_a_deferred_row_it_would_use(
     assert Q7_RUN in str(caught.value)
     assert other not in str(caught.value)
     assert not (tmp_path / "scores.csv").exists()
+
+
+def _graded_batch(results: Path) -> None:
+    """Two completed runs with grades.jsonl rows, one infra run, and no
+    checks.jsonl."""
+    for run_id, qid, arm in (
+        ("B1_W_Q1_r1", "Q1", Arm.WAREHOUSE),
+        ("B1_N_Q2_r1", "Q2", Arm.NEO4J),
+    ):
+        append_run(results / "runs.jsonl", _record(run_id, arm=arm, qid=qid))
+    append_run(results / "runs.jsonl", _record("B1_W_Q3_r1", qid="Q3", infra="x"))
+    grades = [
+        {"run_id": "B1_W_Q1_r1", "score": 1.0, "verdict": "correct"},
+        {"run_id": "B1_N_Q2_r1", "score": 0.5, "verdict": "partial"},
+    ]
+    (results / "grades.jsonl").write_text("".join(json.dumps(g) + "\n" for g in grades))
+
+
+def test_scores_without_checks_jsonl_is_a_config_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A missing checks.jsonl is a failed read, not a batch with no checker
+    scores, unless the operator passes --no-checker."""
+    _graded_batch(tmp_path)
+    assert score_main(["scores", "--results-dir", str(tmp_path)]) == 2
+    err = capsys.readouterr().err
+    assert f"{tmp_path / 'checks.jsonl'} does not exist" in err
+    assert "--no-checker" in err
+    assert not (tmp_path / "scores.csv").exists()
+
+
+def test_scores_with_no_checker_takes_the_grader_score(tmp_path: Path) -> None:
+    _graded_batch(tmp_path)
+    assert score_main(["scores", "--results-dir", str(tmp_path), "--no-checker"]) == 0
+    rows = {r["run_id"]: r for r in read_scores(tmp_path / "scores.csv")}
+    picked = {
+        run_id: (r["score"], r["verdict"], r["deterministic_score"])
+        for run_id, r in rows.items()
+    }
+    assert picked == {
+        "B1_W_Q1_r1": ("1.0", "correct", ""),
+        "B1_N_Q2_r1": ("0.5", "partial", ""),
+        "B1_W_Q3_r1": ("", INFRA_VERDICT, ""),
+    }
+    out = tmp_path / "report.md"
+    report = ["report", "--results-dir", str(tmp_path), "--n-boot", "50"]
+    assert score_main([*report, "--out", str(out)]) == 0
+    section = _section(out.read_text(), "Eval questions")
+    assert "| W | 1 | 1 | 1.000" in section
+    assert "| N | 1 | 1 | 0.500" in section
+
+
+def test_no_checker_scores_by_the_grader_even_with_a_checks_jsonl(
+    tmp_path: Path,
+) -> None:
+    """With --no-checker the grader is the scorer, so a check row is not read.
+    Without it the check score still wins, as before."""
+    _graded_batch(tmp_path)
+    (tmp_path / "checks.jsonl").write_text(_check_row("B1_W_Q1_r1", 0.0))
+    scores = ["scores", "--results-dir", str(tmp_path)]
+    assert score_main(scores) == 0
+    rows = {r["run_id"]: r for r in read_scores(tmp_path / "scores.csv")}
+    assert rows["B1_W_Q1_r1"]["score"] == "0.0"
+    assert score_main([*scores, "--no-checker"]) == 0
+    rows = {r["run_id"]: r for r in read_scores(tmp_path / "scores.csv")}
+    assert (rows["B1_W_Q1_r1"]["score"], rows["B1_W_Q1_r1"]["grader_score"]) == (
+        "1.0",
+        "1.0",
+    )
+    assert rows["B1_W_Q1_r1"]["deterministic_score"] == ""
