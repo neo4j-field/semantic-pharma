@@ -79,6 +79,7 @@ max-complexity = 10
 "subprocess".msg = "Run commands through pharma_infra.core.context, the one subprocess adapter."
 "asyncio.create_subprocess_exec".msg = "Run commands through pharma_infra.core.context, the one subprocess adapter."
 "asyncio.create_subprocess_shell".msg = "Run commands through pharma_infra.core.context, the one subprocess adapter."
+"asyncio.subprocess".msg = "Run commands through pharma_infra.core.context, the one subprocess adapter."
 "pty".msg = "Run commands through pharma_infra.core.context, the one subprocess adapter."
 "configparser".msg = "Read Databricks profiles through pharma_settings.databricks_profiles."
 

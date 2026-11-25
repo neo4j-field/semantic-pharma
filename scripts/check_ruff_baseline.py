@@ -5,8 +5,10 @@ which are policy. Every entry that names one file must then match at least one
 finding for each code it lists, and the file must exist. A code with no finding
 is stale: delete it so the rule guards that file again.
 
-The script also fails on `import_module("subprocess")` and similar calls in src,
-which load a banned-api module without an import statement that TID251 can see.
+The script also fails on `import_module("subprocess")` and `__import__` calls in
+src and tests, which load a banned-api module without an import statement that
+TID251 can see. Known limits: it reads only a string literal passed as the first
+argument or as `name=`, so a variable, an f-string or a joined string is missed.
 
 Usage: uv run python scripts/check_ruff_baseline.py [--root DIR]
 """
@@ -23,12 +25,14 @@ from pathlib import Path
 
 from ruff import find_ruff_bin
 
-_GLOB_CHARS = frozenset("*?[")
+_GLOB_CHARS = frozenset("*?[{!")
 _DYNAMIC_IMPORTERS = frozenset({"import_module", "__import__"})
+_SCANNED_DIRS = ("src", "tests")
+_RUFF_TIMEOUT_SECONDS = 120
 
 
 class RuffOutputError(ValueError):
-    """Ruff's JSON output did not have the expected shape."""
+    """Ruff failed, or its JSON output did not have the expected shape."""
 
 
 @dataclass(frozen=True)
@@ -97,8 +101,13 @@ def run_ruff(root: Path, policy: Mapping[str, Sequence[str]]) -> list[Finding]:
         cwd=root,
         capture_output=True,
         text=True,
-        check=True,
+        check=False,
+        timeout=_RUFF_TIMEOUT_SECONDS,
     )
+    if result.returncode != 0:
+        raise RuffOutputError(
+            f"ruff exited {result.returncode}: {result.stderr.strip()}"
+        )
     return parse_findings(result.stdout, root)
 
 
@@ -139,7 +148,8 @@ def _is_banned(module: str, banned: Sequence[str]) -> bool:
 def _banned_module(node: ast.AST, banned: Sequence[str]) -> str | None:
     if not isinstance(node, ast.Call) or _called_name(node) not in _DYNAMIC_IMPORTERS:
         return None
-    match node.args:
+    names = [kw.value for kw in node.keywords if kw.arg == "name"]
+    match [*node.args[:1], *names]:
         case [ast.Constant(value=str(module)), *_] if _is_banned(module, banned):
             return module
     return None
@@ -147,9 +157,16 @@ def _banned_module(node: ast.AST, banned: Sequence[str]) -> str | None:
 
 def banned_dynamic_imports(root: Path, banned: Sequence[str]) -> list[Problem]:
     problems: list[Problem] = []
-    for file in sorted((root / "src").rglob("*.py")):
+    files = sorted(f for d in _SCANNED_DIRS for f in (root / d).rglob("*.py"))
+    for file in files:
         relative = file.relative_to(root).as_posix()
-        tree = ast.parse(file.read_text(), filename=str(file))
+        try:
+            tree = ast.parse(file.read_text(), filename=str(file))
+        except SyntaxError as error:
+            problems.append(
+                Problem(f"{relative}:{error.lineno}", f"could not parse: {error.msg}")
+            )
+            continue
         hits = [
             (node.lineno, module)
             for node in ast.walk(tree)

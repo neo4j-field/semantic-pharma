@@ -50,7 +50,12 @@ def test_reports_listed_file_that_does_not_exist(tmp_path: Path) -> None:
 
 
 def test_glob_entries_are_policy_and_never_stale(tmp_path: Path) -> None:
-    ignores = {"tests/**": ("S101",), "src/**/cli_*.py": ("T201",)}
+    ignores = {
+        "tests/**": ("S101",),
+        "src/**/cli_*.py": ("T201",),
+        "src/{a,b}.py": ("T201",),
+        "!src/keep.py": ("T201",),
+    }
 
     assert crb.stale_entries(tmp_path, ignores, []) == []
 
@@ -65,18 +70,25 @@ def test_flags_dynamic_imports_of_banned_modules(tmp_path: Path) -> None:
         'c = __import__("pty")\n'
         'd = import_module("asyncio")\n'
         'e = import_module("subprocessing")\n'
-        "f = import_module(name)\n",
+        "f = import_module(name)\n"
+        'g = import_module(name="subprocess")\n',
     )
+    _write(tmp_path / "tests/test_x.py", 'import_module("pty")\n')
+    _write(tmp_path / "src/pkg/broken.py", "def (:\n")
     banned = ("subprocess", "configparser", "asyncio.create_subprocess_exec", "pty")
 
     problems = crb.banned_dynamic_imports(tmp_path, banned)
 
     assert [p.location for p in problems] == [
+        "src/pkg/broken.py:1",
         "src/pkg/mod.py:3",
         "src/pkg/mod.py:4",
         "src/pkg/mod.py:5",
+        "src/pkg/mod.py:9",
+        "tests/test_x.py:1",
     ]
-    assert "subprocess" in problems[0].message
+    assert "could not parse" in problems[0].message
+    assert "subprocess" in problems[1].message
 
 
 def test_parse_findings_makes_paths_relative(tmp_path: Path) -> None:
@@ -125,5 +137,23 @@ def test_main_fails_on_a_stale_code(
 
     assert crb.main(["--root", str(tmp_path)]) == 1
     assert "pkg/a.py: S101 is ignored here but has no finding" in (
+        capsys.readouterr().out
+    )
+
+
+def test_run_ruff_raises_with_ruffs_error_when_it_fails(tmp_path: Path) -> None:
+    _write(tmp_path / "pyproject.toml", '[tool.ruff.lint]\nselect = ["NOPE999"]\n')
+
+    with pytest.raises(crb.RuffOutputError, match="NOPE999"):
+        crb.run_ruff(tmp_path, {})
+
+
+def test_main_fails_on_a_missing_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _project(tmp_path, '"pkg/a.py" = ["T201"]\n"pkg/gone.py" = ["T201"]\n')
+
+    assert crb.main(["--root", str(tmp_path)]) == 1
+    assert "pkg/gone.py: is listed in per-file-ignores but is not a file" in (
         capsys.readouterr().out
     )
