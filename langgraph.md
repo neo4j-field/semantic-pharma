@@ -66,7 +66,7 @@ The first implementation was slow to build, inefficient in places, and hard to m
 
 ## Status and progress
 
-**As of 2026-11-24.** Work is paused at a verified handoff. Phase 1 is blocked, so the fallback applies to the next benchmark batch. Phases 2 through 4 wait for a maintained model adapter to qualify. The resource-name track is implemented locally and still needs live target checks.
+**As of 2026-11-24, late.** Phase 1 is still blocked, so the fallback applies to the next benchmark batch. Phases 2 through 4 wait for a maintained model adapter to qualify. The resource-name track is implemented locally and still needs live target checks. The guard rails and the library track are in progress. sem2, sem3 and sem4 build them in their own worktrees, fab1 and fab2 review, and sem1 merges each approved branch into `langgraph-quality-integration`. The integration branch is at `0b50e29`. On that commit, 2,238 tests pass offline, and Ruff, the format check, mypy on 174 source files and `uv lock --check` pass.
 
 ### Quality worktrees
 
@@ -80,6 +80,18 @@ The five quality worktrees live in `~/projects/neo4j-field/semantic-pharma-langg
 | `quality-semantic` | `langgraph-quality-semantic` at `328854f` | Semantic tooling is split and framework evidence is sharded by case. Deploy validates a renamed plan’s Domain IDs, Page IDs, paths, and governed tags before any write. |
 | `quality-latest` | `langgraph-quality-latest` at `9e2c49b` | This branch reconciles main checkpoint `0f83c4f`. It ports the latest Q7 checker behavior into the split modules and separates compiler artifact formatting from deployment planning. |
 
+### Agent worktrees
+
+The `quality` worktree now holds the live integration branch, and the four older quality branches above are finished. The agents below work in the same directory. Their rules are in `CLAUDE.md`, and `.claude/settings.json` lets the offline check commands run without a prompt.
+
+| Worktree | Branch and head | Owner and reviewer | State |
+| --- | --- | --- | --- |
+| `sem2-guardrails` | `langgraph-guardrails` at `2e42ea6` | sem2, reviewed by fab2 | CI, pre-commit, the wider Ruff rules, the `subprocess` and `configparser` bans, the stale-baseline check, and mypy strict for `pharma_settings` are merged. |
+| `sem3-config` | `langgraph-lib-config` at `ec37298` | sem3, reviewed by fab1 | The Databricks profile reader and the python-dotenv settings reader are merged. |
+| `sem4-schema` | `langgraph-lib-schema` at `c57f99e` | sem4, reviewed by fab1 | The golden-file tests and the Docker test fix are merged. The Pydantic knowledge schema, changes 2A `65c75ff` and 2B `c57f99e`, is in review. |
+
+fab2's scoring and holdout packages A to E are on the `fab2-*` branches under `~/projects/neo4j-field/semantic-pharma-fab2/`. They branch from `smoke1-fixes`, not from the integration branch. They change the checker, grader, golden key, dev set and holdout key, so they must land before the pilot freezes. The user makes their final commits on `smoke1-fixes`.
+
 ### Completed
 
 - **Phase 1 ran offline and blocked the candidate.** `ChatAnthropic` 1.7.12 with `anthropic` 2.13.0 did not qualify. Its SDK retries reuse the original OAuth bearer, so a retry after token refresh gets HTTP 401. Its streaming path loses input and cache token counts when the final usage event carries only output tokens. The Gateway probe passed 33 cases, including reproductions of both gaps. The reference Gateway client and grader passed 70 tests. JSON and SSE signed replay passed.
@@ -91,12 +103,18 @@ The five quality worktrees live in `~/projects/neo4j-field/semantic-pharma-langg
 - **A re-run on 2026-11-24 confirmed the integrated branch.** In `quality`, 2,113 tests passed offline. Ruff, the format check, and mypy on 172 source files passed. The re-run did not separately confirm the Gateway probes, framework cases, or dry runs.
 - **The branches are protected.** The quality branches existed only in a `/private/tmp` clone with no remote. Every branch from that clone is now in the main project repository. The five quality worktrees were recreated outside `/private/tmp`, and 2,158 tests passed in the new `quality` worktree.
 - **Main commit `e891a83` is ported.** Commit `a6e5e89` on `langgraph-quality-integration` brings in the six holdout questions, their key, and `pharma-data golden --holdout`. Q1 share-trend facts now use the same negation and verb rule as Q7. The shared rule lives in `checker_text`, and `checker_stockout` imports it. After the port, 2,158 tests passed offline, along with Ruff, the format check, mypy on 173 source files, and the offline lockfile check. The longest Python file has 499 lines.
+- **The agent rules are in place.** `CLAUDE.md` holds the lessons above as rules, the question routing to sem1, and the user's standing approvals. `.claude/settings.json` allows the exact offline check commands.
+- **Guard rails are mostly on.** CI and pre-commit run Ruff, the format check, mypy, the offline tests and `uv lock --check`. Ruff selects the wider rule set with a per-file baseline for older code. A check script fails when the baseline goes stale. `subprocess`, `configparser`, the asyncio subprocess calls and `pty` are banned outside allowlisted modules. mypy strict mode covers `pharma_settings`.
+- **Two library replacements are merged.** `pharma_settings/databricks_profiles.py` is the only reader of `~/.databrickscfg`. `pharma_settings` reads `.env` files with python-dotenv, and a bad line raises an error.
+- **Golden tests compare committed artifacts with a fresh build.** The Neo4j migration test now creates its own database in the shared Enterprise container, so only one container runs.
 
 ### Remaining work
 
 - **Bring the quality refactor to main.** Review `langgraph-quality-integration` against main and merge it once the reconciliation passes.
 - **Finish Phase 1.** Qualify a maintained Gateway adapter offline. It must sign every HTTP attempt with a fresh Databricks token and preserve split SSE usage. Then estimate the cost of the bounded live probe and request approval. The live probe, strict prefix check, and cache hit checks are still open.
-- **Apply the code quality guard rails.** Replace the custom code listed under “Library first” and turn on the guard rails under “Guard rails”. The library replacements are planned under “Separate track · Replace custom code with maintained libraries”. Each replacement needs the same offline parity checks as the code it replaces.
+- **Finish the code quality guard rails.** Turn on mypy strict mode for the remaining packages, one at a time. Start with packages that fab2's branches don't change, such as `pharma_load`, and do `pharma_eval` and `pharma_data` after fab2's packages land. Add the `import-linter` contracts, `deptry` and `pip-audit`.
+- **Finish the library track.** Merge the knowledge schema once fab1 approves it. Then evaluate `sqlglot` for the SQL guard, and replace the `az` and `fab` calls with the Azure SDKs and the Fabric REST API. Each replacement needs the same offline parity checks as the code it replaces.
+- **Land fab2's scoring and holdout packages.** Review and merge packages A to E. Then run the 72 fact-grader calls the user approved and check the experiment 1 replay against the pass rule in the analysis plan.
 - **Phases 2 through 4.** Integrate the framework agent and grader, prepare the two pilot environments, and run the matched three-arm pilot. Each phase starts only after the previous phase meets its completion criteria.
 - **Finish the resource-name track.** Verify live resource targets and role identities before any fully isolated deployment.
 
@@ -128,6 +146,8 @@ Before writing a parser, client, retry loop, validator, or config reader, check 
 | The agent loop and Messages client are project code. | Move to LangGraph and a maintained model integration once Phase 1 qualifies one. |
 
 ### Guard rails
+
+**Status.** CI, pre-commit, the wider Ruff rules, the banned APIs and the agent rules are done. mypy strict covers `pharma_settings` only. Package boundaries and the dependency checks have not started.
 
 - **Run checks in CI and pre-commit.** The repository has no CI workflow or pre-commit configuration today, so the checks run by hand. Add a CI workflow and a `pre-commit` configuration. They run `ruff check`, `ruff format --check`, mypy, the offline tests, and `uv lock --check` on every change.
 - **Widen the Ruff rules.** Add `ANN` for annotations, `BLE` for blind `except`, `TRY` for exception style, `S` for security, `C90` for complexity, `PL` for Pylint checks, `T20` for stray `print`, `DTZ` for naive datetimes, and `PERF`. Set the maximum complexity to 10.
@@ -316,11 +336,11 @@ The Gateway report records upstream acceptance criteria for per-attempt auth and
 
 ### Separate track · Replace custom code with maintained libraries
 
-**Status.** Not started. This track runs in parallel with the LangGraph work and stays off the pilot’s critical path. Build each replacement on its own branch and worktree, starting from `langgraph-quality-integration`. Each replacement keeps the behavior of the code it replaces. The change description records any intentional difference. A replacement that touches scoring, the SQL guard, or benchmark records lands before the pilot freezes, or waits until after the pilot.
+**Status.** In progress. Two of the five replacements are merged, and one is in review. This track runs in parallel with the LangGraph work and stays off the pilot’s critical path. Build each replacement on its own branch and worktree, starting from `langgraph-quality-integration`. Each replacement keeps the behavior of the code it replaces. The change description records any intentional difference. A replacement that touches scoring, the SQL guard, or benchmark records lands before the pilot freezes, or waits until after the pilot.
 
-- [ ] **Databricks config.** Replace the three `configparser` readers of `~/.databrickscfg` with one typed reader in `pharma_settings/databricks_profiles.py`. The user chose this over `databricks.sdk.core.Config(profile=...)`, for the reasons in the table above. sem3 built it in `778ea84` on `langgraph-lib-config`. fab1's six findings are fixed, and fab1 approved the branch at `02ceeaa`. It is not merged yet. The readers are in `pharma_eval/agent/gateway.py`, `pharma_infra/env.py`, and `pharma_infra/core/databricks.py`. Keep the Gateway sign-in checks and the redacted dry-run preview. Cover a missing profile, a missing Databricks CLI, and a host mismatch with offline tests.
-- [ ] **Settings.** Replace the hand-written `.env` parser in `pharma_settings` with `python-dotenv`, with interpolation off. A bad line raises an error. sem3 builds this as change 2 on `langgraph-lib-config`. Keep the current precedence, where shell values win over the file. A file named by `PHARMA_ENV_FILE` must still exist. Compare the parsed value of every key in `.env.sample` and the pilot `.env` files before and after the change.
-- [ ] **Knowledge schema.** Replace the `isinstance` checks in `pharma_semantic/shared/knowledge_schema.py` with Pydantic models. Errors still name the file and the failing field. Verify that every committed knowledge file loads to the same values as before.
+- [x] **Databricks config.** Replace the three `configparser` readers of `~/.databrickscfg` with one typed reader in `pharma_settings/databricks_profiles.py`. The user chose this over `databricks.sdk.core.Config(profile=...)`, for the reasons in the table above. sem3 built it in `778ea84` on `langgraph-lib-config`. fab1 approved it at `02ceeaa`, and it is merged. The readers are in `pharma_eval/agent/gateway.py`, `pharma_infra/env.py`, and `pharma_infra/core/databricks.py`. Keep the Gateway sign-in checks and the redacted dry-run preview. Cover a missing profile, a missing Databricks CLI, and a host mismatch with offline tests.
+- [x] **Settings.** Replace the hand-written `.env` parser in `pharma_settings` with `python-dotenv`, with interpolation off. A bad line raises an error. sem3 built it as `070c125` on `langgraph-lib-config`. fab1 approved it at `2db4052`, and it is merged through `ec37298`. Keep the current precedence, where shell values win over the file. A file named by `PHARMA_ENV_FILE` must still exist. Compare the parsed value of every key in `.env.sample` and the pilot `.env` files before and after the change.
+- [ ] **Knowledge schema.** Replace the `isinstance` checks in `pharma_semantic/shared/knowledge_schema.py` with Pydantic models. sem4 built it as `65c75ff` and `c57f99e` on `langgraph-lib-schema`, and fab1 is reviewing it. Errors still name the file and the failing field. Verify that every committed knowledge file loads to the same values as before.
 - [ ] **Azure and Fabric calls.** Replace the `az` and `fab` commands in the six `pharma_infra` modules and the `fab` path in `pharma_load`. Use `azure-mgmt-databricks`, `msgraph-sdk`, and the Fabric REST API through an `azure-identity` credential. Replace the OneLake HTTPS calls in `OneLakeApiLoader` with `azure-storage-file-datalake`. Keep dry runs, target verification, and the identity checks that run before writes. A failed read raises an error instead of returning an empty value. Test each call offline against recorded responses, then run a dry run against the live targets.
 - [ ] **SQL guard.** Evaluate `sqlglot` with the Databricks and T-SQL dialects for `pharma_eval/agent/sql_guard.py`. Run every existing guard test case through it. Switch only if it rejects every statement the current guard rejects, including the forms the tokenizer refuses today. The read-only grants stay the primary control. Record the result in the analysis plan either way.
 
