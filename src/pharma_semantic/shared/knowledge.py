@@ -1,8 +1,9 @@
 """Schema and loader for the shared knowledge files in ``semantic/shared/knowledge/``.
 
-Each YAML file maps to frozen dataclasses. The loader checks the shape of every
-entry: required keys, no unknown keys and the right container types. It does not
-check names against the manifest. ``validate.py`` does that.
+Each YAML file is checked by a Pydantic input model and built into frozen
+dataclasses. The models reject missing and unknown keys and wrong types, and name
+the file and field of each problem. The loader does not check names against the
+manifest. ``validate.py`` does that.
 """
 
 from __future__ import annotations
@@ -15,12 +16,24 @@ import yaml
 
 from pharma_settings.resources import DEFAULT_NAMES
 
-from .knowledge_model import _join_path, _metric_link, _semantic_model
+from .knowledge_files import (
+    BusinessRulesFile,
+    DataProductsFile,
+    DomainFile,
+    OrgFile,
+    PlatformsFile,
+    ReferenceSetsFile,
+    TableDescriptionsFile,
+    TableStatusFile,
+    WarehouseMetadataFile,
+)
+from .knowledge_input import Input, parse
+from .knowledge_model import JoinPathsFile, MetricLinksFile, SemanticModelFile
 from .knowledge_policy import (
     KNOWN_ROLES,
     ROLE_SEPARATOR,
     UNKNOWN_ROLE,
-    _policy,
+    PoliciesFile,
     column_policies,
     match_purpose,
     policy_columns,
@@ -70,71 +83,9 @@ from .knowledge_schema import (
     Team,
     WarehouseMetadata,
     WarehouseSet,
-    _check_keys,
-    _list,
-    _strs,
     metric_guidance,
     phrase_pattern,
 )
-
-
-def _concept(raw: Any, where: str) -> Concept:
-    b = _check_keys(
-        raw,
-        where,
-        ["id", "name", "area", "definition"],
-        ["aligned_with", "maps_to", "synonyms", "id_prefixes"],
-    )
-    aligned = []
-    for pair in b.get("aligned_with") or []:
-        if not (isinstance(pair, list) and len(pair) == 2):
-            raise KnowledgeError(
-                f"{where}.aligned_with: expected [standard, term] pairs"
-            )
-        aligned.append((str(pair[0]), str(pair[1])))
-    maps = []
-    for pair in b.get("maps_to") or []:
-        if not (isinstance(pair, list) and len(pair) == 2):
-            raise KnowledgeError(f"{where}.maps_to: expected [table, [columns]] pairs")
-        maps.append(ConceptMapping(str(pair[0]), _strs(pair[1], f"{where}.maps_to")))
-    return Concept(
-        b["id"],
-        b["name"],
-        b["area"],
-        b["definition"],
-        tuple(aligned),
-        tuple(maps),
-        synonyms=_strs(b.get("synonyms"), f"{where}.synonyms"),
-        id_prefixes=_strs(b.get("id_prefixes"), f"{where}.id_prefixes"),
-    )
-
-
-def _imported_set(raw: Any, where: str) -> ImportedSet:
-    b = _check_keys(
-        raw, where, ["name", "source", "key", "fields"], ["optional", "rules"]
-    )
-    return ImportedSet(
-        name=b["name"],
-        source=b["source"],
-        key=_strs(b["key"], where),
-        fields=_strs(b["fields"], where),
-        optional=_strs(b.get("optional"), where),
-        rules=_strs(b.get("rules"), where),
-    )
-
-
-def _warehouse_set(raw: Any, where: str) -> WarehouseSet:
-    b = _check_keys(raw, where, ["name", "key", "from", "fields"], ["join"])
-    fields = b["fields"]
-    if not isinstance(fields, dict) or not fields:
-        raise KnowledgeError(f"{where}.fields: expected a non-empty mapping")
-    return WarehouseSet(
-        name=b["name"],
-        key=b["key"],
-        from_table=b["from"],
-        fields={str(k): str(v) for k, v in fields.items()},
-        join=b.get("join"),
-    )
 
 
 def _check_ids(kind: str, entries: Iterable[Concept | DataProduct]) -> None:
@@ -145,7 +96,7 @@ def _check_ids(kind: str, entries: Iterable[Concept | DataProduct]) -> None:
     """
     seen: dict[str, str] = {}
     for entry in entries:
-        if not isinstance(entry.id, str) or not ENTITY_ID.fullmatch(entry.id):
+        if not ENTITY_ID.fullmatch(entry.id):
             raise KnowledgeError(
                 f"{kind} {entry.name!r}: id {entry.id!r} is not an RFC-1034 label. "
                 "Use 1 to 63 lower-case letters, digits and hyphens, starting with a "
@@ -171,183 +122,55 @@ def _read_yaml(path: Path) -> dict[str, Any]:
     return data
 
 
-def _items(data: dict[str, Any], key: str, file: str) -> list[tuple[str, Any]]:
-    entries = _list(data.get(key, []), f"{file}:{key}")
-    return [(f"{file}:{key}[{i}]", e) for i, e in enumerate(entries)]
-
-
 def load_policies(root: Path = DEFAULT_KNOWLEDGE_DIR) -> tuple[Policy, ...]:
     """Load and shape-check ``policies.yaml`` under ``root``."""
     data = _read_yaml(root / "policies.yaml")
-    return tuple(_policy(p, w) for w, p in _items(data, "policies", "policies.yaml"))
+    return tuple(p.build() for p in parse(PoliciesFile, data, "policies.yaml").policies)
 
 
 def load_knowledge(root: Path = DEFAULT_KNOWLEDGE_DIR) -> KnowledgeBase:
     """Load and shape-check every knowledge file under ``root``."""
-    platforms = _read_yaml(root / "platforms.yaml")
-    model = _read_yaml(root / "semantic_model.yaml")
-    joins = _read_yaml(root / "join_paths.yaml")
-    links = _read_yaml(root / "metric_links.yaml")
-    rules = _read_yaml(root / "business_rules.yaml")
-    domain = _read_yaml(root / "domain.yaml")
-    products = _read_yaml(root / "data_products.yaml")
-    org = _read_yaml(root / "org.yaml")
-    status = _read_yaml(root / "table_status.yaml")
-    refsets = _read_yaml(root / "reference_sets.yaml")
-    descriptions = _read_yaml(root / "table_descriptions.yaml")
-    metadata = _read_yaml(root / "warehouse_metadata.yaml")
 
-    platform_specs = []
-    for w, p in _items(platforms, "platforms", "platforms.yaml"):
-        b = _check_keys(
-            p,
-            w,
-            ["name", "namespace_prefix", "schemas", "case", "description"],
-            ["federated_namespace"],
-        )
-        platform_specs.append(
-            PlatformSpec(
-                b["name"],
-                b["namespace_prefix"],
-                _strs(b["schemas"], w),
-                b["case"],
-                b["description"],
-                b.get("federated_namespace"),
-            )
-        )
+    def read[M: Input](model: type[M], name: str) -> M:
+        return parse(model, _read_yaml(root / name), name)
 
-    raw_links = links.get("metrics") or {}
-    if not isinstance(raw_links, dict):
-        raise KnowledgeError("metric_links.yaml:metrics: expected a mapping")
-    metric_links = tuple(
-        _metric_link(name, raw, f"metric_links.yaml:metrics.{name}")
-        for name, raw in raw_links.items()
-    )
+    platforms = read(PlatformsFile, "platforms.yaml")
+    model = read(SemanticModelFile, "semantic_model.yaml")
+    joins = read(JoinPathsFile, "join_paths.yaml")
+    links = read(MetricLinksFile, "metric_links.yaml")
+    rules = read(BusinessRulesFile, "business_rules.yaml")
+    domain = read(DomainFile, "domain.yaml")
+    products = read(DataProductsFile, "data_products.yaml")
+    org = read(OrgFile, "org.yaml")
+    status = read(TableStatusFile, "table_status.yaml")
+    refsets = read(ReferenceSetsFile, "reference_sets.yaml")
+    descriptions = read(TableDescriptionsFile, "table_descriptions.yaml")
+    metadata = read(WarehouseMetadataFile, "warehouse_metadata.yaml")
 
-    business_rules = []
-    for w, r in _items(rules, "business_rules", "business_rules.yaml"):
-        b = _check_keys(r, w, ["id", "name", "owner", "concepts", "text"])
-        business_rules.append(
-            BusinessRule(
-                b["id"], b["name"], b["owner"], _strs(b["concepts"], w), b["text"]
-            )
-        )
-
-    standards = []
-    for key, s in (domain.get("standards") or {}).items():
-        b = _check_keys(s, f"domain.yaml:standards.{key}", ["name", "uri"])
-        standards.append(Standard(str(key), b["name"], b["uri"]))
-    concept_rels = []
-    for w, r in _items(domain, "relationships", "domain.yaml"):
-        if not (isinstance(r, list) and len(r) == 3):
-            raise KnowledgeError(f"{w}: expected [from, TYPE, to]")
-        concept_rels.append(ConceptRelationship(str(r[0]), str(r[1]), str(r[2])))
-
-    data_products = []
-    for w, p in _items(products, "data_products", "data_products.yaml"):
-        b = _check_keys(
-            p,
-            w,
-            ["id", "name", "owner", "status", "description", "tables", "realizes"],
-        )
-        data_products.append(
-            DataProduct(
-                b["id"],
-                b["name"],
-                b["owner"],
-                b["status"],
-                b["description"],
-                _strs(b["tables"], w),
-                _strs(b["realizes"], w),
-            )
-        )
+    data_products = tuple(p.build() for p in products.data_products)
     _check_ids("data product", data_products)
-    concepts = tuple(
-        _concept(c, w) for w, c in _items(domain, "concepts", "domain.yaml")
-    )
+    concepts = tuple(c.build() for c in domain.concepts)
     _check_ids("concept", concepts)
-    reports = []
-    for w, r in _items(products, "reports", "data_products.yaml"):
-        b = _check_keys(r, w, ["name", "owner", "description", "reads", "metrics"])
-        reports.append(
-            Report(
-                b["name"],
-                b["owner"],
-                b["description"],
-                _strs(b["reads"], w),
-                _strs(b["metrics"], w),
-            )
-        )
-
-    teams = [
-        Team(**_check_keys(t, w, ["name", "description"]))
-        for w, t in _items(org, "teams", "org.yaml")
-    ]
-    roles = [
-        OrgRole(**_check_keys(r, w, ["name", "team", "description"]))
-        for w, r in _items(org, "roles", "org.yaml")
-    ]
-    statuses = [
-        TableStatus(**_check_keys(s, w, ["table", "status"], ["replaced_by", "reason"]))
-        for w, s in _items(status, "tables", "table_status.yaml")
-    ]
-
-    table_descriptions = []
-    for w, d in _items(descriptions, "tables", "table_descriptions.yaml"):
-        b = _check_keys(d, w, ["table", "description"], ["columns"])
-        cols = b.get("columns") or {}
-        if not isinstance(cols, dict):
-            raise KnowledgeError(f"{w}.columns: expected a mapping")
-        table_descriptions.append(
-            TableDescription(
-                b["table"], b["description"], {str(k): str(v) for k, v in cols.items()}
-            )
-        )
-
-    warehouse_metadata = []
-    for w, m in _items(metadata, "tables", "warehouse_metadata.yaml"):
-        b = _check_keys(m, w, ["table", "not_null"], ["comment", "comment_recovered"])
-        recovered = bool(b.get("comment_recovered", True))
-        if recovered and "comment" not in b:
-            raise KnowledgeError(
-                f"{w}: comment is required unless comment_recovered is false"
-            )
-        warehouse_metadata.append(
-            WarehouseMetadata(
-                b["table"], b.get("comment"), recovered, _strs(b["not_null"], w)
-            )
-        )
 
     return KnowledgeBase(
-        platforms=tuple(platform_specs),
-        semantic_models=tuple(
-            _semantic_model(m, w)
-            for w, m in _items(model, "semantic_model", "semantic_model.yaml")
-        ),
-        join_paths=tuple(
-            _join_path(j, w) for w, j in _items(joins, "join_paths", "join_paths.yaml")
-        ),
-        metric_links=metric_links,
-        business_rules=tuple(business_rules),
+        platforms=tuple(p.build() for p in platforms.platforms),
+        semantic_models=tuple(m.build() for m in model.semantic_model),
+        join_paths=tuple(j.build() for j in joins.join_paths),
+        metric_links=links.build(),
+        business_rules=tuple(r.build() for r in rules.business_rules),
         policies=load_policies(root),
-        standards=tuple(standards),
+        standards=domain.build_standards(),
         concepts=concepts,
-        concept_relationships=tuple(concept_rels),
-        data_products=tuple(data_products),
-        reports=tuple(reports),
-        teams=tuple(teams),
-        roles=tuple(roles),
-        table_status=tuple(statuses),
-        imported_sets=tuple(
-            _imported_set(s, w)
-            for w, s in _items(refsets, "imported", "reference_sets.yaml")
-        ),
-        warehouse_sets=tuple(
-            _warehouse_set(s, w)
-            for w, s in _items(refsets, "warehouse", "reference_sets.yaml")
-        ),
-        table_descriptions=tuple(table_descriptions),
-        warehouse_metadata=tuple(warehouse_metadata),
+        concept_relationships=domain.build_relationships(),
+        data_products=data_products,
+        reports=tuple(r.build() for r in products.reports),
+        teams=tuple(t.build() for t in org.teams),
+        roles=tuple(r.build() for r in org.roles),
+        table_status=tuple(t.build() for t in status.tables),
+        imported_sets=tuple(s.build() for s in refsets.imported),
+        warehouse_sets=tuple(s.build() for s in refsets.warehouse),
+        table_descriptions=tuple(d.build() for d in descriptions.tables),
+        warehouse_metadata=tuple(m.build() for m in metadata.tables),
         root=root,
     )
 

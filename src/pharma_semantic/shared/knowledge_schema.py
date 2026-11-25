@@ -1,4 +1,4 @@
-"""Shared knowledge data types and structural validation."""
+"""Shared knowledge data types."""
 
 from __future__ import annotations
 
@@ -6,7 +6,6 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
 
 DEFAULT_KNOWLEDGE_DIR = Path("semantic/shared/knowledge")
 REPO_KNOWLEDGE_DIR = Path(__file__).resolve().parents[3] / DEFAULT_KNOWLEDGE_DIR
@@ -32,35 +31,6 @@ ENTITY_ID = re.compile(r"^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$")
 
 class KnowledgeError(ValueError):
     """A knowledge file is missing, unreadable or has a malformed entry."""
-
-
-def _check_keys(
-    raw: Any, where: str, required: Iterable[str], optional: Iterable[str] = ()
-) -> dict[str, Any]:
-    if not isinstance(raw, dict):
-        raise KnowledgeError(f"{where}: expected a mapping, got {type(raw).__name__}")
-    required_set, allowed = set(required), set(required) | set(optional)
-    if missing := sorted(required_set - raw.keys()):
-        raise KnowledgeError(f"{where}: missing keys {missing}")
-    if unknown := sorted(raw.keys() - allowed):
-        raise KnowledgeError(f"{where}: unknown keys {unknown}")
-    return raw
-
-
-def _strs(raw: Any, where: str) -> tuple[str, ...]:
-    if raw is None:
-        return ()
-    if isinstance(raw, str):
-        return (raw,)
-    if not isinstance(raw, list) or not all(isinstance(x, str) for x in raw):
-        raise KnowledgeError(f"{where}: expected a list of strings")
-    return tuple(raw)
-
-
-def _list(raw: Any, where: str) -> list[Any]:
-    if not isinstance(raw, list):
-        raise KnowledgeError(f"{where}: expected a list")
-    return raw
 
 
 # ---------------------------------------------------------------- platforms.yaml

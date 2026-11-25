@@ -1,11 +1,14 @@
-"""Parse policies and resolve role, table, column and purpose rules."""
+"""Policy input models, and the role, table, column and purpose rules."""
 
 from __future__ import annotations
 
 import re
 from collections.abc import Collection, Iterable
-from typing import Any
+from typing import Annotated
 
+from pydantic import AfterValidator, ValidationInfo, field_validator
+
+from .knowledge_input import AtKeyError, Input, Strs
 from .knowledge_schema import (
     PURPOSE_WORD,
     RATIFIED,
@@ -15,129 +18,125 @@ from .knowledge_schema import (
     Policy,
     PurposeContext,
     PurposeKeywords,
-    _check_keys,
-    _strs,
     phrase_pattern,
 )
 
 
-def _purpose_keywords(
-    raw: Any, where: str, purposes: tuple[str, ...]
-) -> tuple[PurposeKeywords, ...]:
-    if raw is None:
-        return ()
-    if not isinstance(raw, dict):
-        raise KnowledgeError(f"{where}: expected a mapping")
-    out = []
-    for category, keywords in raw.items():
-        cw = f"{where}.{category}"
-        if category not in purposes:
-            raise KnowledgeError(f"{cw}: not one of the policy's purposes")
-        out.append(PurposeKeywords(str(category), _purpose_words(keywords, cw)))
-    return tuple(out)
-
-
-def _purpose_words(raw: Any, where: str) -> tuple[str, ...]:
-    words = _strs(raw, where)
+def _purpose_words(words: tuple[str, ...]) -> tuple[str, ...]:
     if not words:
-        raise KnowledgeError(f"{where}: expected at least one word")
+        msg = "expected at least one word"
+        raise ValueError(msg)
     if bad := [w for w in words if not PURPOSE_WORD.match(w)]:
-        raise KnowledgeError(
-            f"{where}: {bad} must be lowercase words split by single spaces"
-        )
+        msg = f"{bad} must be lowercase words split by single spaces"
+        raise ValueError(msg)
     if len(set(words)) != len(words):
-        raise KnowledgeError(f"{where}: repeated words")
+        msg = "repeated words"
+        raise ValueError(msg)
     return words
 
 
-def _purpose_context(
-    raw: Any, where: str, keywords: tuple[PurposeKeywords, ...]
-) -> PurposeContext | None:
-    if raw is None:
-        return None
-    b = _check_keys(raw, where, ["categories", "words"])
-    categories = _strs(b["categories"], f"{where}.categories")
-    if unknown := sorted(set(categories) - {k.category for k in keywords}):
-        raise KnowledgeError(f"{where}.categories: {unknown} have no purpose_keywords")
-    return PurposeContext(categories, _purpose_words(b["words"], f"{where}.words"))
+PurposeWords = Annotated[Strs, AfterValidator(_purpose_words)]
+"""Purpose keywords or context words, each checked by ``PURPOSE_WORD``."""
 
 
-def _auditor_flags(raw: Any, where: str) -> AuditorFlags | None:
-    if raw is None:
-        return None
-    b = _check_keys(
-        raw,
-        where,
-        ["arms", "names", "schemas", "statements"],
-        ["catalogs", "functions"],
-    )
-    return AuditorFlags(
-        arms=_strs(b["arms"], f"{where}.arms"),
-        names=_strs(b["names"], f"{where}.names"),
-        schemas=_strs(b["schemas"], f"{where}.schemas"),
-        statements=_strs(b["statements"], f"{where}.statements"),
-        catalogs=_strs(b.get("catalogs"), f"{where}.catalogs"),
-        functions=_strs(b.get("functions"), f"{where}.functions"),
-    )
+class _Restricts(Input):
+    tables: Strs = ()
+    columns: Strs = ()
+    table_status: Strs = ()
+    purposes: Strs = ()
 
 
-def _policy(raw: Any, where: str) -> Policy:
-    b = _check_keys(
-        raw,
-        where,
-        [
-            "id",
-            "name",
-            "source_agreement",
-            "effect",
-            "text",
-            "restricts",
-            "applies_to_roles",
-            "owner",
-            "alternative",
-        ],
-        [
-            "permits_roles",
-            "purpose_keywords",
-            "purpose_context",
-            "auditor_flags",
-            "implementation_note",
-        ],
-    )
-    r = _check_keys(
-        b["restricts"],
-        f"{where}.restricts",
-        [],
-        ["tables", "columns", "table_status", "purposes"],
-    )
-    purposes = _strs(r.get("purposes"), where)
-    keywords = _purpose_keywords(
-        b.get("purpose_keywords"), f"{where}.purpose_keywords", purposes
-    )
-    note = b.get("implementation_note", "")
-    if not isinstance(note, str):
-        raise KnowledgeError(f"{where}.implementation_note: expected a string")
-    return Policy(
-        id=b["id"],
-        name=b["name"],
-        source_agreement=b["source_agreement"],
-        effect=b["effect"],
-        text=b["text"],
-        purposes=purposes,
-        applies_to_roles=_strs(b["applies_to_roles"], where),
-        owner=b["owner"],
-        alternative=b["alternative"],
-        tables=_strs(r.get("tables"), where),
-        columns=_strs(r.get("columns"), where),
-        table_status=_strs(r.get("table_status"), where),
-        permits_roles=_strs(b.get("permits_roles"), where),
-        purpose_keywords=keywords,
-        purpose_context=_purpose_context(
-            b.get("purpose_context"), f"{where}.purpose_context", keywords
-        ),
-        auditor_flags=_auditor_flags(b.get("auditor_flags"), f"{where}.auditor_flags"),
-        implementation_note=note,
-    )
+class _PurposeContextIn(Input):
+    categories: Strs
+    words: PurposeWords
+
+
+class _AuditorFlagsIn(Input):
+    arms: Strs
+    names: Strs
+    schemas: Strs
+    statements: Strs
+    catalogs: Strs = ()
+    functions: Strs = ()
+
+    def build(self) -> AuditorFlags:
+        return AuditorFlags(**self.model_dump())
+
+
+class PolicyIn(Input):
+    id: str
+    name: str
+    source_agreement: str
+    effect: str
+    text: str
+    restricts: _Restricts
+    applies_to_roles: Strs
+    owner: str
+    alternative: str
+    permits_roles: Strs = ()
+    purpose_keywords: dict[str, PurposeWords] | None = None
+    purpose_context: _PurposeContextIn | None = None
+    auditor_flags: _AuditorFlagsIn | None = None
+    implementation_note: str = ""
+
+    @field_validator("purpose_keywords")
+    @classmethod
+    def _keywords_name_purposes(
+        cls, keywords: dict[str, tuple[str, ...]] | None, info: ValidationInfo
+    ) -> dict[str, tuple[str, ...]] | None:
+        restricts = info.data.get("restricts")
+        if keywords is None or restricts is None:
+            return keywords
+        for category in keywords:
+            if category not in restricts.purposes:
+                raise AtKeyError(category, "not one of the policy's purposes")
+        return keywords
+
+    @field_validator("purpose_context")
+    @classmethod
+    def _context_has_keywords(
+        cls, context: _PurposeContextIn | None, info: ValidationInfo
+    ) -> _PurposeContextIn | None:
+        if context is None or "purpose_keywords" not in info.data:
+            return context
+        known = set(info.data["purpose_keywords"] or ())
+        if unknown := sorted(set(context.categories) - known):
+            raise AtKeyError("categories", f"{unknown} have no purpose_keywords")
+        return context
+
+    def build(self) -> Policy:
+        keywords = tuple(
+            PurposeKeywords(category, words)
+            for category, words in (self.purpose_keywords or {}).items()
+        )
+        context = self.purpose_context
+        return Policy(
+            id=self.id,
+            name=self.name,
+            source_agreement=self.source_agreement,
+            effect=self.effect,
+            text=self.text,
+            purposes=self.restricts.purposes,
+            applies_to_roles=self.applies_to_roles,
+            owner=self.owner,
+            alternative=self.alternative,
+            tables=self.restricts.tables,
+            columns=self.restricts.columns,
+            table_status=self.restricts.table_status,
+            permits_roles=self.permits_roles,
+            purpose_keywords=keywords,
+            purpose_context=(
+                PurposeContext(context.categories, context.words) if context else None
+            ),
+            auditor_flags=self.auditor_flags.build() if self.auditor_flags else None,
+            implementation_note=self.implementation_note,
+        )
+
+
+class PoliciesFile(Input):
+    """``policies.yaml``."""
+
+    policies: tuple[PolicyIn, ...]
 
 
 def purpose_keywords(policies: Iterable[Policy]) -> dict[str, tuple[str, ...]]:

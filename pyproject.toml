@@ -15,6 +15,7 @@ dependencies = [
     "neo4j",
     "numpy",
     "pyarrow",
+    "pydantic>=2.14",
     "python-dotenv>=1.2.4",
     "pyyaml",
 ]
