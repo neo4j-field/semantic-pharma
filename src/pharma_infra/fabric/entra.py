@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import re
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
@@ -173,6 +174,10 @@ def _guid(label: str, value: str) -> str:
     return value
 
 
+# What a dry-run caller passes for an object the dry run did not make.
+DRY_RUN_PLACEHOLDER = re.compile(r"<[a-z0-9-]+>")
+
+
 def _ref(object_id: str) -> ReferenceCreate:
     return ReferenceCreate(odata_id=f"{GRAPH}/directoryObjects/{object_id}")
 
@@ -220,6 +225,16 @@ class Entra:
                 return await action(_client(credential, graph_http))
             async with DefaultAzureCredential() as default:
                 return await action(_client(default, graph_http))
+
+    def _guid(self, label: str, value: str) -> str:
+        """``value`` if it is a GUID, or a placeholder on a dry run.
+
+        A dry run sends nothing, so a whole-string placeholder such as
+        ``<app-id-field-sales>`` is safe there. A real run refuses it.
+        """
+        if self._ctx.dry_run and DRY_RUN_PLACEHOLDER.fullmatch(value):
+            return value
+        return _guid(label, value)
 
     def _read[T](self, label: str, action: Action[T], placeholder: T) -> T:
         return self._ctx.read(label, lambda: self._run(label, action), placeholder)
@@ -390,8 +405,8 @@ class Entra:
 
     def add_group_owner(self, group_id: str, owner_id: str) -> None:
         label = f"POST /groups/{group_id}/owners/$ref"
-        _guid(label, group_id)
-        _guid(label, owner_id)
+        self._guid(label, group_id)
+        self._guid(label, owner_id)
 
         async def action(c: GraphServiceClient) -> None:
             await c.groups.by_group_id(group_id).owners.ref.post(_ref(owner_id))
@@ -400,8 +415,8 @@ class Entra:
 
     def add_group_member(self, group_id: str, member_id: str) -> None:
         label = f"POST /groups/{group_id}/members/$ref"
-        _guid(label, group_id)
-        _guid(label, member_id)
+        self._guid(label, group_id)
+        self._guid(label, member_id)
 
         async def action(c: GraphServiceClient) -> None:
             await c.groups.by_group_id(group_id).members.ref.post(_ref(member_id))
@@ -421,7 +436,7 @@ class Entra:
 
     def create_service_principal(self, app_id: str) -> ServicePrincipal | None:
         label = "POST /servicePrincipals"
-        body = GraphServicePrincipal(app_id=_guid(label, app_id))
+        body = GraphServicePrincipal(app_id=self._guid(label, app_id))
 
         async def action(c: GraphServiceClient) -> ServicePrincipal:
             sp = _need(
@@ -443,7 +458,7 @@ class Entra:
         query = by_app_id.ApplicationsWithAppIdRequestBuilderGetQueryParameters
 
         found = f"GET /applications(appId='{app_id}')?$select=id"
-        _guid(found, app_id)
+        self._guid(found, app_id)
 
         async def lookup(c: GraphServiceClient) -> str:
             config = RequestConfiguration(query_parameters=query(select=["id"]))
@@ -486,7 +501,7 @@ class Entra:
 
     def delete_app(self, app_id: str) -> None:
         label = f"DELETE /applications(appId='{app_id}')"
-        _guid(label, app_id)
+        self._guid(label, app_id)
 
         async def action(c: GraphServiceClient) -> None:
             await c.applications_with_app_id(app_id).delete()
@@ -495,7 +510,7 @@ class Entra:
 
     def delete_group(self, group_id: str) -> None:
         label = f"DELETE /groups/{group_id}"
-        _guid(label, group_id)
+        self._guid(label, group_id)
 
         async def action(c: GraphServiceClient) -> None:
             await c.groups.by_group_id(group_id).delete()

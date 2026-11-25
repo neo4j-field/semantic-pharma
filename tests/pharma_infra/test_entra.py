@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import json
+import functools
 import logging
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from types import TracebackType
-from urllib.parse import parse_qsl, urlsplit
 
 import httpx
 import pytest
@@ -19,27 +17,21 @@ from azure.core.rest import HttpRequest, HttpResponse
 from kiota_abstractions.api_error import APIError
 from pydantic import JsonValue
 
-from pharma_infra.core.context import Context, InfraError
+from pharma_infra.core.context import InfraError
 from pharma_infra.fabric import entra
 from pharma_infra.fabric.entra import App, Entra, Group, ServicePrincipal
 from pharma_load.azure_auth import AzureAuth
 
-# The private names are azure_replay's matching rule and wire-header list,
-# reused so Graph replay matches exactly as azure-core replay does.
 from ..azure_replay import (
-    _WIRE_HEADERS,
     Fixture,
-    RecordedRequest,
-    RecordedResponse,
     ReplayTransport,
     StaticAsyncCredential,
     StaticCredential,
     UnrecordedRequestError,
-    _key,
-    _pinned,
     load_fixture,
 )
 from .conftest import ContextFactory
+from .graph_replay import GraphReplay, at, graph_ctx, serve
 
 GRAPH = "https://graph.microsoft.com/v1.0"
 TENANT, ME, OTHER, THIRD = (
@@ -61,83 +53,12 @@ END = datetime(2026, 12, 24, tzinfo=UTC)
 PASSWORDS = f"{GRAPH}/applications(appId='{APP_ID}')?$select=passwordCredentials"
 
 
-@dataclass(frozen=True)
-class Sent:
-    method: str
-    path: str
-    query: dict[str, str]
-    body: JsonValue
-
-
-def _served(recorded: RecordedResponse) -> httpx.Response:
-    headers = {
-        name: value
-        for name, value in recorded.headers.items()
-        if name.lower() not in _WIRE_HEADERS
-    }
-    status = int(recorded.status)
-    if recorded.body is None:
-        return httpx.Response(status, headers=headers)
-    return httpx.Response(status, headers=headers, json=recorded.body)
-
-
-@dataclass
-class GraphReplay:
-    """Serves each fixture once, by the matching rule in ``azure_replay``."""
-
-    unused: list[Fixture]
-    sent: list[Sent] = field(default_factory=list)
-
-    def __call__(self, request: httpx.Request) -> httpx.Response:
-        url = str(request.url)
-        parts = urlsplit(url)
-        body = json.loads(request.content) if request.content else None
-        query = dict(parse_qsl(parts.query, keep_blank_values=True))
-        self.sent.append(Sent(request.method, parts.path, query, body))
-        for index, fixture in enumerate(self.unused):
-            recorded = fixture.request
-            pinned = _pinned(recorded.url)
-            if _key(request.method, url, pinned) == _key(
-                recorded.method, recorded.url, pinned
-            ):
-                del self.unused[index]
-                return _served(fixture.response)
-        raise UnrecordedRequestError(f"no recorded response for {request.method} {url}")
-
-    def assert_all_used(self) -> None:
-        if self.unused:
-            left = [f"{f.request.method} {f.request.url}" for f in self.unused]
-            raise AssertionError(f"recorded responses never requested: {left}")
-
-
-def graph_ctx(make_ctx: ContextFactory, transport: httpx.AsyncBaseTransport) -> Context:
-    auth = AzureAuth(
-        StaticCredential(),
-        ReplayTransport([]),
-        graph_credential=StaticAsyncCredential(),
-        graph_transport=transport,
-    )
-    return make_ctx(azure=auth)
-
-
 @pytest.fixture
 def replay(make_ctx: ContextFactory) -> Iterator[tuple[Entra, GraphReplay]]:
     """Add fixtures to ``replay[1].unused``; each must be requested by the end."""
     served = GraphReplay([])
     yield Entra(graph_ctx(make_ctx, httpx.MockTransport(served))), served
     served.assert_all_used()
-
-
-def at(fixture: Fixture, method: str, url: str) -> Fixture:
-    """The fixture's response, recorded for another request."""
-    request = RecordedRequest(method=method, url=url)
-    return fixture.model_copy(update={"request": request})
-
-
-def serve(served: GraphReplay, *items: str | Fixture) -> None:
-    served.unused += [
-        load_fixture("graph", i) if isinstance(i, str) else i for i in items
-    ]
 
 
 def test_replay_matches_scheme_host_and_blank_values() -> None:
@@ -523,7 +444,7 @@ WRITES_BY_ID: list[tuple[str, Callable[[Entra, str], object]]] = [
 ]
 
 
-@pytest.mark.parametrize("bad", ["", "../applications/x", f"{{{GROUP}}}"])
+@pytest.mark.parametrize("bad", ["", "../applications/x", f"{{{GROUP}}}", "<app-id-x>"])
 @pytest.mark.parametrize(
     ("name", "write"), WRITES_BY_ID, ids=[n for n, _ in WRITES_BY_ID]
 )
@@ -535,6 +456,68 @@ def test_writes_refuse_an_id_that_is_not_a_guid(
     bad: str,
 ) -> None:
     graph, served = replay
+    with pytest.raises(InfraError, match=r"is not a GUID: ") as raised:
+        write(graph, bad)
+    assert served.sent == []
+    assert repr(bad) in str(raised.value)
+    assert "+ " not in capsys.readouterr().err
+
+
+PLACEHOLDER = "<app-id-x>"
+DRY_RUN_LABELS = {
+    "delete_app": [f"DELETE /applications(appId='{PLACEHOLDER}')"],
+    "delete_group": [f"DELETE /groups/{PLACEHOLDER}"],
+    "add_group_owner group": [f"POST /groups/{PLACEHOLDER}/owners/$ref"],
+    "add_group_owner owner": [f"POST /groups/{GROUP}/owners/$ref"],
+    "add_group_member group": [f"POST /groups/{PLACEHOLDER}/members/$ref"],
+    "add_group_member member": [f"POST /groups/{GROUP}/members/$ref"],
+    "create_service_principal": ["POST /servicePrincipals"],
+    "add_password": [
+        f"GET /applications(appId='{PLACEHOLDER}')?$select=id",
+        "POST /applications/<app-object-id>/addPassword",
+    ],
+}
+
+
+@pytest.fixture
+def dry_replay(make_ctx: ContextFactory) -> Iterator[tuple[Entra, GraphReplay]]:
+    """A dry-run ``Entra`` whose Graph is a replay with nothing to serve."""
+    served = GraphReplay([])
+    dry = functools.partial(make_ctx, dry_run=True)
+    yield Entra(graph_ctx(dry, httpx.MockTransport(served))), served
+    served.assert_all_used()
+
+
+@pytest.mark.parametrize(
+    ("name", "write"), WRITES_BY_ID, ids=[n for n, _ in WRITES_BY_ID]
+)
+def test_dry_run_writes_take_a_placeholder(
+    dry_replay: tuple[Entra, GraphReplay],
+    capsys: pytest.CaptureFixture[str],
+    name: str,
+    write: Callable[[Entra, str], object],
+) -> None:
+    graph, served = dry_replay
+    write(graph, PLACEHOLDER)
+    assert served.sent == []
+    logged = capsys.readouterr().err.splitlines()
+    assert [line for line in logged if line.startswith("+ ")] == [
+        f"+ {label}" for label in DRY_RUN_LABELS[name]
+    ]
+
+
+@pytest.mark.parametrize("bad", ["<>", "< x >", "<App-Id>", "x<app-id>", "<app-id>/x"])
+@pytest.mark.parametrize(
+    ("name", "write"), WRITES_BY_ID, ids=[n for n, _ in WRITES_BY_ID]
+)
+def test_dry_run_writes_refuse_a_malformed_placeholder(
+    dry_replay: tuple[Entra, GraphReplay],
+    capsys: pytest.CaptureFixture[str],
+    name: str,
+    write: Callable[[Entra, str], object],
+    bad: str,
+) -> None:
+    graph, served = dry_replay
     with pytest.raises(InfraError, match=r"is not a GUID: ") as raised:
         write(graph, bad)
     assert served.sent == []
