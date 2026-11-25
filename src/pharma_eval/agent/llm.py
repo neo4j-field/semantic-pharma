@@ -51,7 +51,6 @@ from pharma_eval.agent.gateway import DatabricksTokenAuth as DatabricksTokenAuth
 from pharma_eval.agent.gateway import Gateway as Gateway
 from pharma_eval.agent.gateway import GatewayAuthError as GatewayAuthError
 from pharma_eval.agent.gateway import _bare_host as _bare_host
-from pharma_eval.agent.gateway import _profile_settings as _profile_settings
 from pharma_eval.agent.infra import is_infra_failure
 
 REQUEST_TAGS_HEADER = "Databricks-Ai-Gateway-Request-Tags"

@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import configparser
 import logging
 import os
 import shutil
 from collections.abc import Generator, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -17,6 +15,16 @@ import httpx2
 
 from pharma_eval.agent.config import DATABRICKS_PROFILE_ENV, ConfigError, HarnessConfig
 from pharma_eval.agent.infra import is_infra_failure
+from pharma_settings.databricks_profiles import (
+    DATABRICKS_CONFIG_FILE_ENV as DATABRICKS_CONFIG_FILE_ENV,
+)
+from pharma_settings.databricks_profiles import (
+    DEFAULT_CONFIG_FILE,
+    DatabricksProfile,
+    ProfileError,
+    config_file,
+    read_profile,
+)
 
 AI_GATEWAY_PATH = "/ai-gateway/anthropic"
 
@@ -34,9 +42,8 @@ SDK_HEADERS_ENV = "ANTHROPIC_CUSTOM_HEADERS"
 # DATABRICKS_CLIENT_ID and DATABRICKS_CLIENT_SECRET, or DATABRICKS_AUTH_TYPE, from
 # the shell ahead of the profile.
 GATEWAY_AUTH_TYPE = "databricks-cli"
-# Where the Databricks SDK and CLI read profiles from.
-DATABRICKS_CONFIG_FILE_ENV = "DATABRICKS_CONFIG_FILE"
-DEFAULT_DATABRICKS_CONFIG_FILE = "~/.databrickscfg"
+# Where the Databricks SDK and CLI read profiles from, kept for llm.py's re-export.
+DEFAULT_DATABRICKS_CONFIG_FILE = DEFAULT_CONFIG_FILE
 # The CLI the SDK runs for a token. The env var wins over the profile's
 # databricks_cli_path, and the CLI on PATH is the fallback.
 DATABRICKS_CLI_PATH_ENV = "DATABRICKS_CLI_PATH"
@@ -92,28 +99,23 @@ def _bare_host(host: str) -> str:
     return (urlsplit(text).hostname or "").rstrip(".")
 
 
-def _profile_settings(profile: str) -> Mapping[str, str] | None:
-    """The profile's section of the Databricks config file, or None when the file
-    or the profile is missing. Read the way the SDK reads it: no defaults section,
-    and no interpolation, so a % in a value is plain text."""
-    path = os.environ.get(DATABRICKS_CONFIG_FILE_ENV) or DEFAULT_DATABRICKS_CONFIG_FILE
-    parser = configparser.ConfigParser(
-        default_section="__no_defaults__", interpolation=None
-    )
+def _read_profile(profile: str) -> DatabricksProfile:
+    """The operator's profile from the Databricks config file. Raises ConfigError
+    when the file or the profile cannot be read."""
     try:
-        parser.read(Path(path).expanduser(), encoding="utf-8")
-    except configparser.Error:
-        return None
-    if not parser.has_section(profile):
-        return None
-    return dict(parser.items(profile))
+        return read_profile(config_file(), profile)
+    except ProfileError as exc:
+        raise ConfigError(
+            f"Databricks profile {profile} cannot be used: {exc}. Run "
+            f"`databricks auth login --profile {profile}`, then start again."
+        ) from exc
 
 
-def _cli_missing(settings: Mapping[str, str] | None) -> bool:
+def _cli_missing(settings: DatabricksProfile) -> bool:
     """True when the CLI the SDK would run for a token is not there."""
     cli = (
         os.environ.get(DATABRICKS_CLI_PATH_ENV)
-        or (settings or {}).get("databricks_cli_path")
+        or settings.databricks_cli_path
         or DATABRICKS_CLI
     )
     return shutil.which(cli) is None
@@ -164,14 +166,15 @@ class Gateway:
         The SDK gets the first token while it builds the config, so a lost network
         fails here too. The message says so, since the profile may be fine. A
         missing Databricks CLI and a host that does not resolve get messages of
-        their own. A profile for another workspace host only logs a warning. A CLI
+        their own. A missing config file or profile fails before the CLI runs. A
+        profile for another workspace host only logs a warning. A CLI
         of 0.207.1 or newer gets its token by --profile, for the profile's host,
         which the gateway on this host is likely to refuse with a 401. An older CLI
         gets it by --host, for this host, which needs a login for this host.
         """
         from databricks.sdk.core import Config
 
-        settings = _profile_settings(self.profile)
+        settings = _read_profile(self.profile)
         self._warn_other_host(settings)
         try:
             config = Config(
@@ -211,14 +214,14 @@ class Gateway:
             ) from exc
         return DatabricksTokenAuth(config, self.profile)
 
-    def _other_host(self, settings: Mapping[str, str] | None) -> str | None:
+    def _other_host(self, settings: DatabricksProfile) -> str | None:
         """The profile's host when it differs from the gateway's, else None."""
-        profile_host = _bare_host((settings or {}).get("host", ""))
+        profile_host = _bare_host(settings.host or "")
         if profile_host and profile_host != _bare_host(self.host):
             return profile_host
         return None
 
-    def _hosts_to_check(self, settings: Mapping[str, str] | None) -> str:
+    def _hosts_to_check(self, settings: DatabricksProfile) -> str:
         """Which host names to check. A new CLI looks up the profile's host, and an
         older one looks up the gateway's."""
         gateway_host = _bare_host(self.host)
@@ -231,7 +234,7 @@ class Gateway:
             f"{gateway_host}. If both are right, {then}"
         )
 
-    def _warn_other_host(self, settings: Mapping[str, str] | None) -> None:
+    def _warn_other_host(self, settings: DatabricksProfile) -> None:
         other = self._other_host(settings)
         if other is not None:
             _log.warning(

@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from pharma_infra import cli, env
-from pharma_infra.core.context import Completed
+from pharma_infra.core.context import Completed, InfraConfigError
 from pharma_settings import read_env_file
 
 DATABRICKS_CFG = """\
@@ -77,6 +77,20 @@ def test_migrate_overwrite_replaces_values(make_ctx, secrets, tmp_path) -> None:
     (tmp_path / ".env").write_text("NEO4J_PASSWORD=local-pw\n")
     env.migrate(make_ctx(), secrets, overwrite=True)
     assert read_env_file(tmp_path / ".env")["NEO4J_PASSWORD"] == "aura-pw"
+
+
+def test_migrate_warns_for_a_missing_role_profile(make_ctx, secrets, capsys) -> None:  # type: ignore[no-untyped-def]
+    env.migrate(make_ctx(), secrets, overwrite=False)
+    err = capsys.readouterr().err
+    assert "databrickscfg has no [role_field_sales] profile" not in err
+    assert "databrickscfg has no [role_" in err
+
+
+def test_migrate_refuses_a_malformed_databrickscfg(make_ctx, secrets, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    (secrets / "databrickscfg").write_text("client_id = no-section\n")
+    with pytest.raises(InfraConfigError, match="cannot parse"):
+        env.migrate(make_ctx(), secrets, overwrite=False)
+    assert not (tmp_path / ".env").exists()
 
 
 def test_migrate_dry_run_writes_nothing(make_ctx, secrets, tmp_path) -> None:  # type: ignore[no-untyped-def]
