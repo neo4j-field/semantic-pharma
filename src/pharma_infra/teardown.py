@@ -66,8 +66,7 @@ from pharma_infra.fabric.smoke import (
 from pharma_infra.fabric.workspace import DEFAULT_LAKEHOUSE
 from pharma_infra.neo4j import aura
 from pharma_load.engines import EngineError
-from pharma_load.fabric_api import FABRIC_API, FabricApiError, FabricClient, Pacing
-from pharma_load.fabric_items import FabricItems
+from pharma_load.fabric_api import FABRIC_API, FabricApiError, Pacing
 from pharma_load.fabric_loader import OneLakeApiLoader
 from pharma_load.report import LoadError
 from pharma_semantic.shared.errors import ConfigError
@@ -404,8 +403,7 @@ def _verify_workspace(ctx: Context, target: FabricTarget) -> None:
             f"[dry-run] Would verify target workspace {target.workspace_name} "
             "(no Lakehouse) before any delete."
         )
-    # Azure C2 folds this into the shared workspace helper.
-    items = FabricItems(FabricClient(ctx.azure(), Pacing(sleep=ctx.sleep)))
+    items = workspace.fabric_items(ctx)
     found = ctx.read(
         f"GET {FABRIC_API}/workspaces/{target.workspace_id} # target check",
         lambda: items.get_workspace(target.workspace_id),
@@ -413,12 +411,12 @@ def _verify_workspace(ctx: Context, target: FabricTarget) -> None:
     )
     if found is None:  # A dry run reads nothing.
         return
-    if found.id.lower() != target.workspace_id.lower():
-        key, expected, actual = "id", target.workspace_id, found.id
-    elif found.display_name != target.workspace_name:
-        key, expected, actual = "displayName", target.workspace_name, found.display_name
-    else:
+    mismatch = workspace.workspace_mismatch(
+        found, target.workspace_id, target.workspace_name
+    )
+    if mismatch is None:
         return
+    key, expected, actual = mismatch
     raise TargetMismatchError(
         "The Fabric target does not match the settings. "
         "Get Fabric workspace for FABRIC_WORKSPACE_ID: "

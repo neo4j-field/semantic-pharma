@@ -88,7 +88,7 @@ class FabricIds:
         }
 
 
-def _items(ctx: Context) -> FabricItems:
+def fabric_items(ctx: Context) -> FabricItems:
     """The Fabric item calls. Building them sends nothing.
 
     Retries and polls wait through ``ctx.sleep``.
@@ -153,23 +153,54 @@ def _or_none[T](what: str, call: Callable[[], T]) -> T | None:
         return None
 
 
-def _check(what: str, *fields: tuple[str, str, str], fix: str | None = None) -> None:
-    """Raise on the first ``(key, expected, actual)`` field that differs.
+Mismatch = tuple[str, str, str]
 
-    Ids match in any case. Names must match exactly. With ``fix``, the error
-    is a ``NeedsFixError`` that ends with it.
+
+def _mismatch(*fields: Mismatch) -> Mismatch | None:
+    """The first ``(key, expected, actual)`` field that differs, or None.
+
+    Ids match in any case. Names must match exactly.
     """
     for key, expected, actual in fields:
         if key in _ID_KEYS:
             same = actual.casefold() == expected.casefold()
         else:
             same = actual == expected
-        if same:
-            continue
-        problem = f"{what}: expected {key} {expected!r}, got {actual!r}"
-        if fix is None:
-            raise InfraError(problem)
-        raise NeedsFixError(f"{problem}.", fix)
+        if not same:
+            return key, expected, actual
+    return None
+
+
+def workspace_mismatch(
+    found: Workspace, workspace_id: str, name: str
+) -> Mismatch | None:
+    """The first of id and displayName where ``found`` differs, or None.
+
+    The id matches in any case and the name exactly, as in ``_check``.
+    """
+    return _mismatch(
+        ("id", workspace_id, found.id), ("displayName", name, found.display_name)
+    )
+
+
+def _problem(what: str, mismatch: Mismatch) -> str:
+    key, expected, actual = mismatch
+    return f"{what}: expected {key} {expected!r}, got {actual!r}"
+
+
+def _check(what: str, *fields: Mismatch, fix: str | None = None) -> None:
+    """Raise on the first ``(key, expected, actual)`` field that differs.
+
+    Ids match in any case. Names must match exactly. With ``fix``, the error
+    is a ``NeedsFixError`` that ends with it.
+    """
+    mismatch = _mismatch(*fields)
+    if mismatch is None:
+        return
+    problem = _problem(what, mismatch)
+    if fix is None:
+        raise InfraError(problem)
+    raise NeedsFixError(f"{problem}.", fix)
 
 
 def _capacity_id(ctx: Context, items: FabricItems, name: str) -> str:
@@ -481,12 +512,11 @@ def _delete(ctx: Context, items: FabricItems) -> None:
         found = _or_none(GET_WORKSPACE, lambda: items.get_workspace(workspace_id))
         if found is None:
             return None
-        if found.display_name != name:
+        mismatch = workspace_mismatch(found, workspace_id, name)
+        if mismatch is not None:
             # Raised before the confirm, so nobody is asked about a kept workspace.
-            raise WorkspaceKeptError(
-                f"{GET_WORKSPACE}: expected displayName {name!r}, "
-                f"got {found.display_name!r}. {CHECK_WORKSPACE}"
-            )
+            problem = _problem(GET_WORKSPACE, mismatch)
+            raise WorkspaceKeptError(f"{problem}. {CHECK_WORKSPACE}")
         return found.id
 
     placeholder: str | None = workspace_id  # A dry run reads nothing.
@@ -524,11 +554,10 @@ def _verify_workspace(ctx: Context, items: FabricItems) -> None:
 
     def call() -> None:
         found = _step(GET_WORKSPACE, lambda: items.get_workspace(expected))
-        _check(
-            GET_WORKSPACE,
-            ("id", expected, found.id),
-            ("displayName", ctx.get("FABRIC_WORKSPACE_NAME"), found.display_name),
-        )
+        name = ctx.get("FABRIC_WORKSPACE_NAME")
+        mismatch = workspace_mismatch(found, expected, name)
+        if mismatch is not None:
+            raise InfraError(_problem(GET_WORKSPACE, mismatch))
 
     ctx.read(f"GET /v1/workspaces/{expected}", call, None)
 
@@ -558,12 +587,12 @@ def _verify_lakehouse(ctx: Context, items: FabricItems) -> None:
 
 def verify_workspace_id(ctx: Context) -> None:
     """Check that the configured workspace ID identifies the named workspace."""
-    _verify_workspace(ctx, _items(ctx))
+    _verify_workspace(ctx, fabric_items(ctx))
 
 
 def verify_workspace_ids(ctx: Context) -> None:
     """Check the configured IDs against the named workspace and Lakehouse."""
-    items = _items(ctx)
+    items = fabric_items(ctx)
     _verify_workspace(ctx, items)
     _verify_lakehouse(ctx, items)
 
@@ -578,15 +607,15 @@ def run(ctx: Context, action: str) -> int:
     match action:
         case "create":
             ctx.require_env("FABRIC_CAPACITY_NAME")
-            _create(ctx, _items(ctx))
+            _create(ctx, fabric_items(ctx))
             ctx.log(
                 "Next: set the workspace OneLake SAS setting by hand. "
                 "See infra/README.md, Fabric settings."
             )
         case "show":
-            _show(ctx, _items(ctx))
+            _show(ctx, fabric_items(ctx))
         case "delete":
-            _delete(ctx, _items(ctx))
+            _delete(ctx, fabric_items(ctx))
         case _:
             raise InfraError(f"unknown workspace action {action}")
     return 0

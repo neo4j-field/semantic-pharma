@@ -1212,6 +1212,33 @@ def test_verify_passes_when_everything_matches(make_ctx: ContextFactory) -> None
     assert sent(transport) == [f"GET {WORKSPACES}/{WS}", f"GET {LAKEHOUSES}/{LH}"]
 
 
+# A workspace id with letters, so its case can differ.
+LETTERED = "aaaaaaaa-1111-4111-8111-bbbbbbbbbbbb"
+
+
+@pytest.mark.parametrize(
+    ("workspace_id", "name", "mismatch"),
+    [
+        pytest.param(LETTERED, "example-ws", None, id="match"),
+        pytest.param(LETTERED.upper(), "example-ws", None, id="id-case"),
+        pytest.param(
+            LETTERED,
+            "Example-WS",
+            ("displayName", "Example-WS", "example-ws"),
+            id="name-case",
+        ),
+        pytest.param(WS2, "renamed-ws", ("id", WS2, LETTERED), id="id-first"),
+    ],
+)
+def test_workspace_mismatch_needs_the_id_in_any_case_and_the_exact_name(
+    workspace_id: str, name: str, mismatch: tuple[str, str, str] | None
+) -> None:
+    got = changed("workspace_get", id=LETTERED).response.body
+    found = Workspace.model_validate(got)
+    assert (found.id, found.display_name) == (LETTERED, "example-ws")
+    assert workspace.workspace_mismatch(found, workspace_id, name) == mismatch
+
+
 def test_verify_matches_ids_in_any_case(make_ctx: ContextFactory) -> None:
     # Fabric answers with lower-case ids. The settings hold upper-case ones.
     ws, lh = (
