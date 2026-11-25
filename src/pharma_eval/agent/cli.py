@@ -46,6 +46,7 @@ from pharma_eval.agent.arm_adapters import (
     configure_arm_d,
     neo4j_settings,
     neo_graph,
+    refuse_instance_selector,
 )
 from pharma_eval.agent.arm_tools import ArmDeps, build_registry
 from pharma_eval.agent.base_tools import BaseTools, TableCatalog
@@ -450,6 +451,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     load_settings("pharma-eval")
+    try:
+        refuse_instance_selector()
+    except ConfigError as exc:
+        print(f"pharma-eval: {exc}", file=sys.stderr)
+        return EXIT_CONFIG
     args = build_parser().parse_args(argv)
     try:
         return int(args.func(args))

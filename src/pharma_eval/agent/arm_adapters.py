@@ -42,6 +42,7 @@ from pharma_semantic.neo4j.graph import Graph
 from pharma_semantic.neo4j.graph import connect as connect_graph
 from pharma_semantic.neo4j.tools import NeoTools, Tool
 from pharma_semantic.shared.tool_contract import ToolResult
+from pharma_settings.neo4j_instance import INSTANCE_VAR
 from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
 _neo_tools: dict[str, Tool] | None = None
@@ -138,6 +139,21 @@ def arm_n_catalog(catalog: TableCatalog, graph: Graph) -> TableCatalog:
             for name, text in texts.items()
         }
     )
+
+
+_DEFAULT_INSTANCE_ONLY = (
+    "pharma-eval always uses the default Neo4j instance, the NEO4J_* names. "
+    f"Unset {INSTANCE_VAR} in the shell and in the settings file."
+)
+
+
+def refuse_instance_selector(env: Mapping[str, str] | None = None) -> None:
+    """Raise ConfigError when env, os.environ by default, sets the selector.
+
+    An empty value counts as unset. The message never shows the value.
+    """
+    if (os.environ if env is None else env).get(INSTANCE_VAR):
+        raise ConfigError(_DEFAULT_INSTANCE_ONLY)
 
 
 def neo4j_settings(env: Mapping[str, str] | None = None) -> Neo4jSettings:
