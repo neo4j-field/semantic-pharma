@@ -112,7 +112,7 @@ fab2's scoring and holdout packages A to E are on the `fab2-*` branches under `~
 
 - **Bring the quality refactor to main.** Review `langgraph-quality-integration` against main and merge it once the reconciliation passes.
 - **Finish Phase 1.** Qualify a maintained Gateway adapter offline. It must sign every HTTP attempt with a fresh Databricks token and preserve split SSE usage. Then estimate the cost of the bounded live probe and request approval. The live probe, strict prefix check, and cache hit checks are still open.
-- **Finish the code quality guard rails.** Turn on mypy strict mode for the remaining packages, one at a time. Start with packages that fab2's branches don't change, such as `pharma_load`, and do `pharma_eval` and `pharma_data` after fab2's packages land. Add the `import-linter` contracts, `deptry` and `pip-audit`.
+- **Finish the code quality guard rails.** Turn on mypy strict mode for the whole project in one change. On `0b50e29`, strict mode reports only 21 errors in 13 files, and none of those files is one that fab2's branches change. sem2 builds this. Then add the `import-linter` contracts, `deptry` and `pip-audit`.
 - **Finish the library track.** Merge the knowledge schema once fab1 approves it. Then evaluate `sqlglot` for the SQL guard, and replace the `az` and `fab` calls with the Azure SDKs and the Fabric REST API. Each replacement needs the same offline parity checks as the code it replaces.
 - **Land fab2's scoring and holdout packages.** Review and merge packages A to E. Then run the 72 fact-grader calls the user approved and check the experiment 1 replay against the pass rule in the analysis plan.
 - **Phases 2 through 4.** Integrate the framework agent and grader, prepare the two pilot environments, and run the matched three-arm pilot. Each phase starts only after the previous phase meets its completion criteria.
@@ -147,7 +147,7 @@ Before writing a parser, client, retry loop, validator, or config reader, check 
 
 ### Guard rails
 
-**Status.** CI, pre-commit, the wider Ruff rules, the banned APIs and the agent rules are done. mypy strict covers `pharma_settings` only. Package boundaries and the dependency checks have not started.
+**Status.** CI, pre-commit, the wider Ruff rules, the banned APIs and the agent rules are done. mypy strict covers `pharma_settings` only. Turning it on for the other five packages means fixing 21 errors in 13 files. Package boundaries and the dependency checks have not started.
 
 - **Run checks in CI and pre-commit.** The repository has no CI workflow or pre-commit configuration today, so the checks run by hand. Add a CI workflow and a `pre-commit` configuration. They run `ruff check`, `ruff format --check`, mypy, the offline tests, and `uv lock --check` on every change.
 - **Widen the Ruff rules.** Add `ANN` for annotations, `BLE` for blind `except`, `TRY` for exception style, `S` for security, `C90` for complexity, `PL` for Pylint checks, `T20` for stray `print`, `DTZ` for naive datetimes, and `PERF`. Set the maximum complexity to 10.
