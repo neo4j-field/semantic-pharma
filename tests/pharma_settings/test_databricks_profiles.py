@@ -186,6 +186,12 @@ host = https://adb-1.azuredatabricks.net
 [account]
 host = https://accounts.azuredatabricks.net
 account_id = acc-100%-plain
+
+[role]
+host = https://adb-1.azuredatabricks.net
+client_id = role-client
+client_secret = role-value
+databricks_cli_path = /opt/bin/databricks
 """
 
 
@@ -238,10 +244,21 @@ def test_every_profile_reads_as_the_sdk_reads_it(parity_cfg: Path) -> None:
     # A named profile takes nothing from [DEFAULT], [DEFAULT] is a profile of its
     # own, and a "%" stays plain text, in both.
     profiles = read_profiles(parity_cfg)
-    assert sorted(profiles) == ["DEFAULT", "account", "workspace"]
+    assert sorted(profiles) == ["DEFAULT", "account", "role", "workspace"]
     for name, profile in profiles.items():
         sdk = _sdk_profile(parity_cfg, name)
-        assert (sdk.host, sdk.account_id) == (profile.host, profile.account_id), name
+        assert (
+            DatabricksProfile(
+                name=name,
+                host=sdk.host,
+                account_id=sdk.account_id,
+                client_id=sdk.client_id,
+                client_secret=sdk.client_secret,
+                databricks_cli_path=sdk.databricks_cli_path,
+            )
+            == profile
+        )
+    assert profiles["role"].databricks_cli_path == "/opt/bin/databricks"
     assert profiles["workspace"].account_id is None
     assert profiles["account"].account_id == "acc-100%-plain"
 
