@@ -81,6 +81,10 @@ The fact table gives each fact's owner. **C** is the checker and **G** is the gr
 
 The replay passes when no run has a 0 against 1.0 disagreement and at most 5 of the 54 runs disagree by 0.5. Every disagreement goes on the human review list. If the replay fails, stop and send sem1 the list before the pilot. Do not change the rule after seeing the results.
 
+- **Baseline:** A disagreement compares the fact grader's `s` with result_from_facts over the same run's v11b values for the same deferred facts.
+- **Key and rule changes:** The replay reports key and rule changes separately. These are the Q2 window, the Q7 shipping-day reading and the Q8/Q13 policy rule. They do not count toward the 0 against 1.0 limit or the 5 of 54 limit.
+- **Q8 and Q13 arm A:** Their disagreements go to human review.
+
 This rule was written on 2026-11-25, before the 54 paid calls.
 
 Each question carries equal weight. The arm mean is the mean of per-question means, where a per-question mean averages that arm's replicates of the question.
@@ -161,3 +165,4 @@ The pilot runs one replicate per arm per eval question. Its purpose is to find i
 - **2026-11-25, fact owners:** The Q1, Q7, Q9 and Q12 word lists moved to the grader. The package A word lists for Q6, Q8, Q11, Q13 and Q14 moved to the grader too. fab1's review made Q12's "stockout now" a main grader fact, because the checker rule passed almost any answer. It also made Q7's days of supply pass only when both packs pass under the same reading. The change was made before the pilot.
 - **2026-11-25, full-check grade:** The full-check grader call keeps running on every run, next to the fact-grade call. It keeps the agreement table and the comparison with experiment 1. The user made this decision through sem1. The change was made before the pilot.
 - **2026-11-25, replay pass rule:** The section "Replay pass rule" sets the rule for the 54 experiment 1 re-scores. sem1 set the threshold. The rule was written before the 54 paid calls.
+- **2026-11-25, replay baseline:** Replay baseline set by sem1.
