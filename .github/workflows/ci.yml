@@ -52,8 +52,13 @@ jobs:
       - name: Mypy
         run: uv run --no-sync mypy
 
+      - name: Mypy overrides
+        run: uv run --no-sync python scripts/check_mypy_overrides.py
+
       - name: Mypy strict on scripts
-        run: uv run --no-sync mypy --strict scripts/check_ruff_baseline.py
+        run: >-
+          uv run --no-sync mypy --strict
+          scripts/check_ruff_baseline.py scripts/check_mypy_overrides.py
 
       - name: Tests
         run: uv run --no-sync pytest -m "not docker"

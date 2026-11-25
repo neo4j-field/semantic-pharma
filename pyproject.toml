@@ -95,6 +95,7 @@ max-complexity = 10
 # Policy: these entries stay.
 "tests/**" = ["S101"]
 "scripts/check_ruff_baseline.py" = ["S603", "T201", "TID251"]
+"scripts/check_mypy_overrides.py" = ["T201"]
 "src/**/cli.py" = ["T201"]
 "src/**/cli_*.py" = ["T201"]
 "src/pharma_infra/core/context.py" = ["PLC0415", "S101", "S603", "S607", "T201", "TID251"]  # TID251 stays; the rest is baseline
