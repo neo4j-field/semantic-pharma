@@ -103,6 +103,9 @@ uv run pharma-eval dry-run --results-dir /tmp/pharma-dry
 
 The last line reads `validated 3 C4 records`.
 
+- **Scoring a DEV batch:** The DEV questions are in `eval/questions/dev.yaml`, and `pharma-score` does not read that file by default. Pass `--questions eval/questions/dev.yaml` to `check`, `grade-facts` and `scores` for a DEV batch, for example `uv run pharma-score scores --results-dir /tmp/pharma-dry --questions eval/questions/dev.yaml`. With the flag, the batch scores normally.
+- **Without the flag:** `scores` loads the question of every completed run, so it refuses the batch with exit 2 and writes no `scores.csv`. It prints `config error: question DEV01 of run <run id> is in no question file; pass every question file the batch used with --questions`.
+
 ### 2. Check the AI Gateway
 
 Check the model path before the first eval run. `pharma-eval gateway-check` reads `DATABRICKS_HOST` and `DATABRICKS_CONFIG_PROFILE` from the root `.env` when it starts, so you need no export. A value set in the shell wins over the file. Unset a shell `DATABRICKS_CONFIG_PROFILE` that names another profile.
