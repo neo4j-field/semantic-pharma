@@ -136,7 +136,7 @@ class PolicyIn(Input):
 class PoliciesFile(Input):
     """``policies.yaml``."""
 
-    policies: tuple[PolicyIn, ...] = ()
+    policies: tuple[PolicyIn, ...]
 
 
 def purpose_keywords(policies: Iterable[Policy]) -> dict[str, tuple[str, ...]]:

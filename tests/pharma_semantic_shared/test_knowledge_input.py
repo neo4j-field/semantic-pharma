@@ -175,3 +175,30 @@ def test_every_bad_entry_in_a_file_is_reported(knowledge_copy: Path) -> None:
         "policies.yaml:policies[0]: missing keys ['owner']",
         "policies.yaml:policies[1]: missing keys ['owner']",
     ]
+
+
+@pytest.mark.parametrize(
+    ("file", "keys"),
+    [
+        ("platforms.yaml", ["platforms"]),
+        ("semantic_model.yaml", ["semantic_model"]),
+        ("join_paths.yaml", ["join_paths"]),
+        ("metric_links.yaml", ["metrics"]),
+        ("business_rules.yaml", ["business_rules"]),
+        ("domain.yaml", ["concepts", "relationships", "standards"]),
+        ("data_products.yaml", ["data_products", "reports"]),
+        ("org.yaml", ["roles", "teams"]),
+        ("table_status.yaml", ["tables"]),
+        ("reference_sets.yaml", ["imported", "warehouse"]),
+        ("table_descriptions.yaml", ["tables"]),
+        ("warehouse_metadata.yaml", ["tables"]),
+        ("policies.yaml", ["policies"]),
+    ],
+)
+def test_a_file_without_its_sections_fails(
+    knowledge_copy: Path, file: str, keys: list[str]
+) -> None:
+    (knowledge_copy / file).write_text("{}\n", encoding="utf-8")
+    with pytest.raises(KnowledgeError) as caught:
+        load_knowledge(knowledge_copy)
+    assert str(caught.value) == f"{file}: missing keys {keys}"

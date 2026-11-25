@@ -119,7 +119,7 @@ class SemanticModelFile(Input):
     """``semantic_model.yaml``."""
 
     version: str | None = None
-    semantic_model: tuple[SemanticModelIn, ...] = ()
+    semantic_model: tuple[SemanticModelIn, ...]
 
 
 class JoinPathIn(Input):
@@ -139,7 +139,7 @@ class JoinPathIn(Input):
 class JoinPathsFile(Input):
     """``join_paths.yaml``."""
 
-    join_paths: tuple[JoinPathIn, ...] = ()
+    join_paths: tuple[JoinPathIn, ...]
 
 
 class MetricLinkIn(Input):
@@ -156,7 +156,7 @@ class MetricLinkIn(Input):
 class MetricLinksFile(Input):
     """``metric_links.yaml``. Each metric name maps to its link."""
 
-    metrics: dict[str, MetricLinkIn] | None = None
+    metrics: dict[str, MetricLinkIn] | None
 
     def build(self) -> tuple[MetricLink, ...]:
         return tuple(link.build(name) for name, link in (self.metrics or {}).items())

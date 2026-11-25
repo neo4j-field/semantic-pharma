@@ -68,7 +68,7 @@ class _PlatformIn(Input):
 class PlatformsFile(Input):
     """``platforms.yaml``."""
 
-    platforms: tuple[_PlatformIn, ...] = ()
+    platforms: tuple[_PlatformIn, ...]
 
 
 class _BusinessRuleIn(Input):
@@ -85,7 +85,7 @@ class _BusinessRuleIn(Input):
 class BusinessRulesFile(Input):
     """``business_rules.yaml``."""
 
-    business_rules: tuple[_BusinessRuleIn, ...] = ()
+    business_rules: tuple[_BusinessRuleIn, ...]
 
 
 class _StandardIn(Input):
@@ -119,9 +119,9 @@ class _ConceptIn(Input):
 class DomainFile(Input):
     """``domain.yaml``. Standards are keyed by their short name."""
 
-    standards: dict[str, _StandardIn] | None = None
-    concepts: tuple[_ConceptIn, ...] = ()
-    relationships: tuple[Triple, ...] = ()
+    standards: dict[str, _StandardIn] | None
+    concepts: tuple[_ConceptIn, ...]
+    relationships: tuple[Triple, ...]
 
     def build_standards(self) -> tuple[Standard, ...]:
         return tuple(
@@ -159,8 +159,8 @@ class _ReportIn(Input):
 class DataProductsFile(Input):
     """``data_products.yaml``."""
 
-    data_products: tuple[_DataProductIn, ...] = ()
-    reports: tuple[_ReportIn, ...] = ()
+    data_products: tuple[_DataProductIn, ...]
+    reports: tuple[_ReportIn, ...]
 
 
 class _TeamIn(Input):
@@ -183,8 +183,8 @@ class _RoleIn(Input):
 class OrgFile(Input):
     """``org.yaml``."""
 
-    teams: tuple[_TeamIn, ...] = ()
-    roles: tuple[_RoleIn, ...] = ()
+    teams: tuple[_TeamIn, ...]
+    roles: tuple[_RoleIn, ...]
 
 
 class _TableStatusIn(Input):
@@ -200,7 +200,7 @@ class _TableStatusIn(Input):
 class TableStatusFile(Input):
     """``table_status.yaml``."""
 
-    tables: tuple[_TableStatusIn, ...] = ()
+    tables: tuple[_TableStatusIn, ...]
 
 
 class _ImportedSetIn(Input):
@@ -229,8 +229,8 @@ class _WarehouseSetIn(Input):
 class ReferenceSetsFile(Input):
     """``reference_sets.yaml``."""
 
-    imported: tuple[_ImportedSetIn, ...] = ()
-    warehouse: tuple[_WarehouseSetIn, ...] = ()
+    imported: tuple[_ImportedSetIn, ...]
+    warehouse: tuple[_WarehouseSetIn, ...]
 
 
 class _TableDescriptionIn(Input):
@@ -245,7 +245,7 @@ class _TableDescriptionIn(Input):
 class TableDescriptionsFile(Input):
     """``table_descriptions.yaml``."""
 
-    tables: tuple[_TableDescriptionIn, ...] = ()
+    tables: tuple[_TableDescriptionIn, ...]
 
 
 class _WarehouseMetadataIn(Input):
@@ -270,4 +270,4 @@ class _WarehouseMetadataIn(Input):
 class WarehouseMetadataFile(Input):
     """``warehouse_metadata.yaml``."""
 
-    tables: tuple[_WarehouseMetadataIn, ...] = ()
+    tables: tuple[_WarehouseMetadataIn, ...]
