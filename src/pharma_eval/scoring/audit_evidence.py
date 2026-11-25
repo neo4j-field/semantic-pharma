@@ -55,7 +55,13 @@ def calls_from_transcript(transcript: dict[str, Any]) -> list[AuditCall]:
             if s.get("sql")
         ]
         if call.get("name") == "run_sql" and not statements and tool_input.get("sql"):
-            statements = [AuditStatement(sql=str(tool_input["sql"]), error=error)]
+            statements = [
+                AuditStatement(
+                    sql=str(tool_input["sql"]),
+                    error=error,
+                    platform=tool_input.get("platform"),
+                )
+            ]
         tables = [
             str(tool_input[key]) for key in ("table", "object") if tool_input.get(key)
         ]
@@ -70,6 +76,7 @@ def calls_from_transcript(transcript: dict[str, Any]) -> list[AuditCall]:
                 error=error,
                 columns=columns,
                 rows=rows,
+                platform=tool_input.get("platform"),
             )
         )
     return calls

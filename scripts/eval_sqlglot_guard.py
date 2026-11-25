@@ -224,24 +224,30 @@ def _recording() -> Iterator[
             raise
         guard.setdefault(sql, GuardCase(sql, ACCEPT))
 
-    def recorded_reasons(self: SemanticFence, sql: str) -> list[str]:
-        found = reasons(self, sql)
+    def recorded_reasons(
+        self: SemanticFence, sql: str, *, platform: str | None
+    ) -> list[str]:
+        found = reasons(self, sql, platform=platform)
         if not auditing:
             fence.setdefault((sql, self), FenceCase(sql, self, bool(found)))
         return found
 
     def recorded_flags(self: Auditor, call: AuditCall, arm: str) -> list[Flag]:
         if arm in self.policy.fence.arms:
-            for sql in call.sql:
-                recorded_reasons(self.policy.fence, sql)
+            for statement in call.statements:
+                recorded_reasons(
+                    self.policy.fence, statement.sql, platform=statement.platform
+                )
         auditing.append(True)
         try:
             return flags(self, call, arm)
         finally:
             auditing.pop()
 
-    def recorded_refusal(self: SemanticFence, sql: str) -> str | None:
-        found = refusal(self, sql)
+    def recorded_refusal(
+        self: SemanticFence, sql: str, *, platform: str | None
+    ) -> str | None:
+        found = refusal(self, sql, platform=platform)
         fence.setdefault((sql, self), FenceCase(sql, self, found is not None))
         return found
 
