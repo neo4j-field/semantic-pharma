@@ -219,7 +219,7 @@ questions:
         main: true
         either: false
         key_fields: [dc_east_stockout]
-        rule: "The answer says DC-EAST runs out of Lacrivia about now, with days of supply of 2 days or less."
+        rule: "The answer says DC-EAST runs out of Lacrivia about now (days of supply of 2 days or less)."
       - name: "Cyclosporine OS constrained too"
         main: false
         either: false

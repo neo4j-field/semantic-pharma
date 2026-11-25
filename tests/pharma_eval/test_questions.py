@@ -208,6 +208,24 @@ def test_question_without_grader_facts_has_an_empty_tuple(tmp_path: Path) -> Non
             "[{name: f1, main: yes-ish, rule: r, either: false, key_fields: [k]}]",
             "main",
         ),
+        # Only the strict types reject these; a plain bool or str coerces them.
+        ("[{name: f1, main: 1, rule: r, either: false, key_fields: [k]}]", "main"),
+        (
+            "[{name: f1, main: true, rule: r, either: 'true', key_fields: [k]}]",
+            "either",
+        ),
+        ("[{name: f1, main: true, rule: 5, either: false, key_fields: [k]}]", "rule"),
+        ("[{name: 7, main: true, rule: r, either: false, key_fields: [k]}]", "name"),
+        # Plain str decodes bytes; StrictStr refuses them.
+        (
+            "[{name: f1, main: true, rule: !!binary cg==, either: false, "
+            "key_fields: [k]}]",
+            "rule",
+        ),
+        (
+            "[{name: f1, main: true, rule: r, either: false, key_fields: [3]}]",
+            "key_fields",
+        ),
         (
             "[{name: f1, main: true, rule: r, either: false, key_fields: []}]",
             "key_fields",
