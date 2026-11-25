@@ -35,7 +35,10 @@ AzureTransport = HttpTransport[HttpRequest, HttpResponse]
 
 @dataclass(frozen=True)
 class AzureAuth:
-    """The credential and the optional transports for every Azure SDK client."""
+    """The credential and the optional transports for every Azure SDK client.
+
+    An injected transport is shared; clients must not close it.
+    """
 
     credential: TokenCredential
     transport: AzureTransport | None = None
