@@ -304,6 +304,8 @@ uv run pharma-score replay-mixed --original-dir <experiment-1-conversation> --ma
 - **Which reasons count:** Only the two grader disagreement reasons count toward the pass limits.
 - **Not the human sample:** The review file is separate from `human_review.csv`. That file is the blind random sample for the experiment 2 batch, and `pharma-score sample-human` writes it.
 - **Stale files:** The run deletes its own review file just before its grading calls, after every check that can refuse the run. A refused run keeps the last good file. A run that stops on an error during the calls leaves no stale file. Run it again to rebuild the file.
+- **Rerun:** A rerun with the same `--out` keeps the row of each run already in that file. It pays only for the runs with no row.
+- **Changed runs:** A rerun refuses a kept row that no longer matches its run. The row may name another question id, other deferred facts, another checker part or other left-out facts. The command prints `config error: ...; pass a fresh --out` and exits 2 before any call.
 - **Committed outputs:** `mixed_replay.jsonl` and its review file are committed, not ignored. They are the evidence for the grader check.
 - **Who commits:** Whoever runs the replay calls commits both files on their own local branch, in the same commit as the run. sem1 merges that commit.
 - **Branches:** Nothing goes to `smoke1-fixes` or `main`.
@@ -362,6 +364,9 @@ open eval/results/B1/human_review.csv
 This step merges the checks, fact grades, grades, audits and human scores. It finds `human_review_key.csv` next to `--human` by itself.
 
 - **Deferred facts:** `scores` refuses a run that has deferred facts and no fact grade, and it names the runs. Run `grade-facts` first. This check skips only runs with an infra error and `context_too_long` runs. A run with a human score still needs its fact grade.
+- **Same settings as grade-facts:** `scores` renders each fact grader request again and compares its hash with the `check_sha256` of the run's row in `fact_grades.jsonl`. Pass it the same `--questions`, `--key`, `--holdout-key`, `--config-dir`, `--grader-dir` and `--grader-endpoint` that `grade-facts` used. `scores` builds no gateway client, so it makes no call and needs no sign-in.
+- **Missing check row:** `scores` refuses a completed run of a checked question that has no row in `checks.jsonl`. The error names each run and its cause. A question with no answer key entry is one cause, so each holdout question needs its entry in the holdout key.
+- **Orphan check rows:** `scores` ignores a `checks.jsonl` row whose run is not in `runs.jsonl`. That row gives no row in `scores.csv`.
 
 ```bash
 uv run pharma-score scores --results-dir eval/results/B1 \
@@ -576,6 +581,7 @@ uv run pharma-infra env check
 | `config error: runs [...] have deferred facts and no fact grade; run pharma-score grade-facts` | A run has deferred facts and no row in `fact_grades.jsonl`. | Run `uv run pharma-score grade-facts --max-calls <n>`, then run `scores` again. |
 | `config error: the fact grades of runs [...] judged other facts than checks.jsonl defers; run pharma-score grade-facts` | `checks.jsonl` changed after `grade-facts` graded the run, so its row judged other facts. | Run `uv run pharma-score grade-facts --max-calls <n>`. It grades again every run whose request changed. Then run `scores` again. |
 | `config error: the fact grades of runs [...] do not match a fresh render of their request; pass scores the --questions, --key, --holdout-key, --config-dir, --grader-dir and --grader-endpoint that grade-facts used, or run pharma-score grade-facts to regrade them` | `scores` rendered the fact grader request again, and its hash differs from the row's `check_sha256`. `scores` got other inputs than `grade-facts` used, or an input changed. | Pass `scores` the same six flags that `grade-facts` used. If an input really changed, run `grade-facts` again to grade those runs. When this case comes with one of the two above, one message lists every problem, and it ends with this hint. |
+| `config error: runs [...] have no row in .../checks.jsonl: <run id>: <cause>` | A completed run of a checked question has no row in `checks.jsonl`. `grade-facts` and `scores` both refuse it, and the cause follows each run id. | For `has no key entry, so check skips it`, add the question to the answer key, then run `check` again. For `checker raises on it`, read the `check` output, then fix the key entry or the checker rule. For `checks.jsonl is older than the run`, run `uv run pharma-score check` again. |
 | `fact grader replies of runs [...] did not parse; a rerun of grade-facts retries them`, exit 1 | The fact grader returned a reply that did not parse. | Run `uv run pharma-score grade-facts --max-calls <n>` again. It retries only those runs and stale ones. |
 | `... have no deferred list, so the file is from an older checker` | `checks.jsonl` came from a checker before mixed scoring. | Run `uv run pharma-score check` again. |
 | `human_review.csv exists; move it before drawing a new sample` | An earlier sample is in the batch folder. | Move both `human_review*.csv` files aside if you want a new draw. |
