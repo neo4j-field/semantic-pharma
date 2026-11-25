@@ -62,10 +62,13 @@ def test_read_profile_returns_the_profile_fields(cfg: Path) -> None:
     assert read_profile(cfg, "operator").databricks_cli_path == "/opt/bin/databricks"
 
 
+PERCENT_VALUE = "100%-secret"
+
+
 def test_a_percent_sign_is_plain_text_and_an_empty_value_is_unset(cfg: Path) -> None:
     role = read_profile(cfg, "role_field_sales")
     assert role.client_id == "dbx-fs"
-    assert role.client_secret == "100%-secret"
+    assert role.client_secret == PERCENT_VALUE
     assert role.account_id is None
 
 
@@ -113,14 +116,14 @@ def test_a_file_that_is_not_utf8_raises(tmp_path: Path) -> None:
         read_profiles(bad)
 
 
-FAKE_SECRET = "fake-secret-7f3a"
+LEAK_MARKER = "fake-secret-7f3a"
 
 
 @pytest.mark.parametrize(
     ("text", "line"),
     [
-        (f"client_secret = {FAKE_SECRET}\n", 1),
-        (f"[a]\nhost = https://x\nclient_secret {FAKE_SECRET}\n", 3),
+        (f"client_secret = {LEAK_MARKER}\n", 1),
+        (f"[a]\nhost = https://x\nclient_secret {LEAK_MARKER}\n", 3),
     ],
     ids=["no section header", "no equals sign"],
 )
@@ -133,8 +136,8 @@ def test_a_parse_error_names_the_line_but_never_shows_it(
         read_profiles(bad)
     message = str(exc.value)
     assert f"line {line}" in message
-    assert FAKE_SECRET not in message
-    assert FAKE_SECRET not in "".join(traceback.format_exception(exc.value))
+    assert LEAK_MARKER not in message
+    assert LEAK_MARKER not in "".join(traceback.format_exception(exc.value))
 
 
 def test_a_malformed_file_raises(tmp_path: Path) -> None:
