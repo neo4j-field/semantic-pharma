@@ -227,3 +227,20 @@ A real load, a smoke load or a teardown is not part of this step. Those stay sep
 **Q7. Home for the shared clients:** I propose `pharma_load` because of the import direction. The other way is a new package such as `pharma_azure`. That needs a packaging entry in `pyproject.toml`, which is under sem2's `[tool.*]` sections.
 
 **Q8. Output formats of `show`:** `fab acl ls` prints a text table today. After the change, `show` prints one JSON line per role assignment. Capacity and connector `show` keep their keys. Nothing in the repo parses these outputs. Is the format change acceptable?
+
+## 8. Decisions
+
+These were recorded on 2026-11-24. The user's decisions came through sem1.
+
+- **Q1:** The user approved adding `azure-mgmt-fabric`. Change B uses it for the capacity.
+- **Q2:** The user approved declaring `azure-core` as a direct dependency. Change A2 declares it.
+- **Q3:** The user approved removing `--method fab` and `FabCliLoader`. Changes F2 and G remove them.
+- **Q4:** sem1 decided to drop the `fab table schema` print. `smoke-tsql` reads the table right after.
+- **Q5:** sem1 decided that teardown calls `refreshMetadata` after it deletes the smoke table. The call goes through `ctx.change`, so a dry run shows it.
+- **Q6:** sem1 decided that `_capacity_paused` raises. Only "not found" returns False.
+- **Q7:** sem1 decided that the shared clients go in `pharma_load`, with no new package.
+- **Q8:** sem1 accepted JSON lines for the role list.
+
+**Owners:** sem3 takes A1, A2, F1, F2, G and C, then H after C. sem4 takes T0, B, D1, D2 and E. fab2 reviews this track, and fab1 is the backup.
+
+**Timing:** The work starts now, in parallel with the pilot work. Wave 1 is T0 for sem4 and A1 for sem3. A2 and F1 start once A1 is approved.
