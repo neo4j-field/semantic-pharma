@@ -40,6 +40,9 @@ jobs:
       - name: Install
         run: uv sync --locked
 
+      - name: Dependencies
+        run: uv run --no-sync deptry .
+
       - name: Ruff lint
         run: uv run --no-sync ruff check
 
