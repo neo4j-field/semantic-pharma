@@ -15,6 +15,7 @@ Query = Callable[[str], list[tuple[Any, ...]]]
 
 LAC_NDCS = "('99101010105', '99101010110')"
 CLAIMS_WINDOW = "DATE '2026-06-27'"
+CLAIMS_WINDOW_END = "DATE '2026-09-25'"
 LACRIVIA_FGS = ("FG-1001", "FG-1002")
 S104_FGS = {"FG-1001", "FG-1002", "FG-1003"}
 
@@ -67,7 +68,8 @@ def test_q2_lacrivia_has_top_rejection_rate(q: Query) -> None:
         "SELECT p.brand_nm, avg(CASE WHEN adj_stat = 'R' THEN 1.0 ELSE 0.0 END) "
         "FROM pharma_demo.raw_3p.clmlns_adj c "
         "JOIN pharma_demo.core.product p USING (prod_ndc11) "
-        f"WHERE clm_dt >= {CLAIMS_WINDOW} AND adj_stat IN ('P', 'R') "
+        f"WHERE clm_dt BETWEEN {CLAIMS_WINDOW} AND {CLAIMS_WINDOW_END} "
+        "AND adj_stat IN ('P', 'R') "
         "AND p.co_flg = 'Y' GROUP BY 1 ORDER BY 2 DESC"
     )
     assert rates[0][0] == "LACRIVIA"
@@ -78,7 +80,8 @@ def test_q2_top_group_and_plan(q: Query) -> None:
     groups = q(
         "SELECT g.rej_grp, count(*) FROM pharma_demo.raw_3p.clmlns_adj c "
         "JOIN pharma_demo.ref.rej_code g USING (rej_rsn_cd) "
-        f"WHERE clm_dt >= {CLAIMS_WINDOW} AND adj_stat = 'R' "
+        f"WHERE clm_dt BETWEEN {CLAIMS_WINDOW} AND {CLAIMS_WINDOW_END} "
+        "AND adj_stat = 'R' "
         f"AND prod_ndc11 IN {LAC_NDCS} GROUP BY 1 ORDER BY 2 DESC"
     )
     assert groups[0][0] == "PRIOR_AUTH"
@@ -88,7 +91,8 @@ def test_q2_top_group_and_plan(q: Query) -> None:
         "THEN 1.0 ELSE 0.0 END) FROM pharma_demo.raw_3p.clmlns_adj c "
         "JOIN pharma_demo.core.payer_spine s USING (plan_id) "
         "LEFT JOIN pharma_demo.ref.rej_code g USING (rej_rsn_cd) "
-        f"WHERE clm_dt >= {CLAIMS_WINDOW} AND adj_stat IN ('P', 'R') "
+        f"WHERE clm_dt BETWEEN {CLAIMS_WINDOW} AND {CLAIMS_WINDOW_END} "
+        "AND adj_stat IN ('P', 'R') "
         f"AND prod_ndc11 IN {LAC_NDCS} GROUP BY 1 HAVING count(*) >= 200 "
         "ORDER BY 2 DESC"
     )

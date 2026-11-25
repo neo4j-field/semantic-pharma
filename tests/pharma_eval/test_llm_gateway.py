@@ -859,6 +859,7 @@ def test_grader_uses_the_gateway_endpoint(
         models.append(kwargs["model"])
         return object()
 
+    monkeypatch.setattr(score_cli, "Gateway", Gateway)
     monkeypatch.setattr(AnthropicMessagesClient, "for_gateway", for_gateway)
     monkeypatch.setattr(score_cli.Grader, "from_dir", lambda llm, path: llm)
     config = ["--config-dir", str(root / "eval/config")]

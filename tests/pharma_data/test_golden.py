@@ -76,16 +76,29 @@ def test_q1(answers: dict[str, Any]) -> None:
 def test_q2(answers: dict[str, Any]) -> None:
     a = answers["Q2"]
     assert a["top_product"] == "LACRIVIA"
-    assert a["rates"][0] == {
-        "product": "LACRIVIA",
-        "rejection_rate": 0.1878,
-        "claims": 16314,
-    }
-    assert a["reject_groups"][0] == {"group": "PRIOR_AUTH", "share": 0.6289}
-    assert a["top_plans_by_pa_rate"][0] == {
-        "plan": TOP_PA_PLAN,
-        "pa_rate": 0.2832,
-    }
+    assert a["rates"] == [
+        {"product": "LACRIVIA", "rejection_rate": 0.1877, "claims": 15455},
+        {"product": "OCULON", "rejection_rate": 0.1255, "claims": 5554},
+        {"product": "CYCLOSPORINE OS", "rejection_rate": 0.052, "claims": 4345},
+    ]
+    assert a["reject_groups"][0] == {"group": "PRIOR_AUTH", "share": 0.6294}
+    groups = [g["group"] for g in a["reject_groups"]]
+    assert groups.index("OTHER") < groups.index("DISTRIBUTION_LIMIT")
+    assert a["top_plans_by_pa_rate"] == [
+        {"plan": TOP_PA_PLAN, "pa_rate": 0.2835},
+        {"plan": "Harborview Health \u2013 Commercial", "pa_rate": 0.1635},
+        {"plan": "Silverline Health \u2013 Commercial", "pa_rate": 0.1418},
+    ]
+
+
+def test_q2_claims_window_ends_at_last_week_end(golden: dict[str, Any]) -> None:
+    """Q2 counts claims from the window start through LAST_WEEK_END, like Q8 and
+    Q9, so a claim dated after the last full week is not counted."""
+    sqls = [query["sql"] for query in golden["answers"]["Q2"]["golden_sql"]]
+    assert len(sqls) == 3
+    for sql in sqls:
+        assert "c.clm_dt BETWEEN DATE '2026-06-27' AND DATE '2026-09-25'" in sql
+        assert "c.clm_dt >=" not in sql
 
 
 def test_q3(answers: dict[str, Any]) -> None:
@@ -165,15 +178,15 @@ def test_q8(answers: dict[str, Any]) -> None:
         r["channel"]: r["abandon_after_reject"]
         for r in a["compliant_alternative"]["rows"]
     }
-    assert rows["Commercial"] == 0.2218
+    assert rows["Commercial"] == 0.2192
     assert len(rows) == 6
 
 
 def test_q9(answers: dict[str, Any]) -> None:
     a = answers["Q9"]
     assert a["same_definition"] is False
-    assert a["payer_report"]["lacrivia_13w"] == 0.8122
-    assert a["rep_report"]["lacrivia_13w"] == 0.798
+    assert a["payer_report"]["lacrivia_13w"] == 0.8123
+    assert a["rep_report"]["lacrivia_13w"] == 0.7983
 
 
 def test_q10(answers: dict[str, Any]) -> None:

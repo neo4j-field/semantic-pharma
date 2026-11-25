@@ -5,13 +5,19 @@ bootstrap resamples questions with replacement and keeps all replicates of a dra
 question together, so the interval reflects question-to-question variation. Arm
 differences are paired by question. Runs with an infra failure are counted and left
 out of every score statistic. Completed runs with no score are listed by name and
-left out too. Holdout runs never enter an eval table, including the drift table.
+left out too.
+
+Holdout runs never enter an eval table. The score tables and the governance and cost
+table come once for eval runs and once for holdout runs, and the drift and context
+window tables count eval runs only. The infra failure, unscored run, fairness flag
+and human review agreement tables cover both sets. The unscored run and fairness
+flag tables have a holdout column.
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -248,21 +254,37 @@ def _score_or_none(value: Any) -> float | None:
     return float(text) if text else None
 
 
-def _agreement_section(rows: Sequence[dict[str, Any]]) -> list[str]:
-    """Exact agreement on the 0, 0.5, 1 scale between the human and each scorer."""
+def _agreement_section(
+    rows: Sequence[dict[str, Any]], forced: Collection[str] | None
+) -> list[str]:
+    """Exact agreement on the 0, 0.5, 1 scale between the human and each scorer.
+
+    Only the random draw enters the agreement figures. The runs in ``forced``
+    joined the sample by the Q12 rule, so they are listed on their own. None means
+    no key file was found, so every reviewed run counts as drawn."""
     lines = ["", "## Human review agreement", ""]
-    reviewed = [
+    all_reviewed = [
         r
         for r in rows
         if r.get("verdict") != INFRA_VERDICT
         and _score_or_none(r.get("human_score")) is not None
     ]
-    if not reviewed:
+    if not all_reviewed:
         return [*lines, "No run has a human score yet."]
+    ruled_ids: Collection[str] = frozenset() if forced is None else forced
+    reviewed = [r for r in all_reviewed if r.get("run_id") not in ruled_ids]
+    ruled = [r for r in all_reviewed if r.get("run_id") in ruled_ids]
     lines.append(
-        f"{len(reviewed)} runs have a human score. Agreement means the same score on "
-        "the 0, 0.5, 1 scale. Runs the other scorer did not score are left out."
+        f"{len(reviewed)} runs of the random draw have a human score. Agreement "
+        "means the same score on the 0, 0.5, 1 scale. Runs the other scorer did not "
+        "score are left out."
     )
+    if forced is None:
+        lines += [
+            "",
+            "No human_review_key.csv was found, so every reviewed run counts as part "
+            "of the random draw.",
+        ]
     body = []
     for label, column in (
         ("checker", "deterministic_score"),
@@ -277,7 +299,87 @@ def _agreement_section(rows: Sequence[dict[str, Any]]) -> list[str]:
         agree = sum(1 for human, other in compared if human == other)
         rate = f"{agree / len(compared):.3f}" if compared else "n/a"
         body.append([f"human vs {label}", len(compared), agree, rate])
-    return [*lines, "", *_table(["comparison", "runs", "agree", "rate"], body)]
+    lines += ["", *_table(["comparison", "runs", "agree", "rate"], body)]
+    if ruled:
+        lines += [
+            "",
+            f"{len(ruled)} more runs joined the sample by the Q12 rule, not by the "
+            "random draw. They are left out of the figures above:",
+            "",
+        ]
+        lines += _table(
+            ["run", "question", "arm", "human", "checker", "grader"],
+            [
+                [
+                    r["run_id"],
+                    r["question"],
+                    r["agent"],
+                    r["human_score"],
+                    r.get("deterministic_score") or "",
+                    r.get("grader_score") or "",
+                ]
+                for r in sorted(ruled, key=lambda r: r["run_id"])
+            ],
+        )
+    return lines
+
+
+def _governance_table(
+    completed: Sequence[dict[str, Any]], arms: Sequence[str]
+) -> list[str]:
+    gov_body = []
+    for arm in arms:
+        mine = [r for r in completed if r["agent"] == arm]
+        n = len(mine) or 1
+        violations = sum(int(_float(r["governance_violations"])) for r in mine)
+        runs_with = sum(1 for r in mine if _float(r["governance_violations"]) > 0)
+        gov_body.append(
+            [
+                arm,
+                violations,
+                f"{runs_with}/{len(mine)}",
+                sum(int(_float(r["blocked"])) for r in mine),
+                f"{sum(_float(r['cost_usd']) for r in mine) / n:.4f}",
+                f"{sum(_float(r['latency_s']) for r in mine) / n:.1f}",
+                f"{sum(_float(r['model_turns']) for r in mine) / n:.1f}",
+            ]
+        )
+    return _table(
+        [
+            "arm",
+            "violations",
+            "runs with a violation",
+            "blocked calls",
+            "mean cost USD",
+            "mean latency s",
+            "mean turns",
+        ],
+        gov_body,
+    )
+
+
+def _governance_section(
+    rows: Sequence[dict[str, Any]], arms: Sequence[str]
+) -> list[str]:
+    """Governance and cost over completed runs, once for eval and once for holdout
+    runs, so a holdout run's violations stay apart from the eval runs'."""
+    lines = ["", "## Governance and cost", ""]
+    lines.append(
+        "Completed runs only. Eval and holdout runs are counted apart, and each "
+        "table appears only when the batch has runs of that kind."
+    )
+    completed = [r for r in rows if r.get("verdict") != INFRA_VERDICT]
+    if not completed:
+        return [*lines, "", "No completed runs."]
+    holdout_runs = [r for r in completed if _is_true(r.get("holdout"))]
+    eval_runs = [r for r in completed if not _is_true(r.get("holdout"))]
+    if eval_runs:
+        lines += ["", "Eval questions:", ""]
+        lines += _governance_table(eval_runs, arms)
+    if holdout_runs:
+        lines += ["", "Holdout questions:", ""]
+        lines += _governance_table(holdout_runs, arms)
+    return lines
 
 
 def build_report(
@@ -288,10 +390,13 @@ def build_report(
     seed: int = 0,
     infra_attempts: dict[str, int] | None = None,
     audits: Mapping[str, dict[str, Any]] | None = None,
+    forced: Collection[str] | None = frozenset(),
 ) -> str:
     """Markdown report. ``infra_attempts`` counts every failed attempt per arm,
     including attempts that a later re-run replaced. ``audits`` maps run id to its
-    audit.jsonl row; the rows with flags fill the fairness section."""
+    audit.jsonl row; the rows with flags fill the fairness section. ``forced``
+    holds the run ids the Q12 rule added to the human review sample, or None when
+    no key file was found."""
     arms = sorted({r["agent"] for r in rows})
     ok = scored(rows)
     lines = [f"# {title}", ""]
@@ -336,39 +441,14 @@ def build_report(
             cat_body.append(cells)
         lines += ["", "By category:", ""]
         lines += _table(["category", *arms], cat_body)
-    lines += ["", "## Governance and cost", ""]
-    gov_body = []
-    completed = [r for r in rows if r.get("verdict") != INFRA_VERDICT]
-    for arm in arms:
-        mine = [r for r in completed if r["agent"] == arm]
-        n = len(mine) or 1
-        violations = sum(int(_float(r["governance_violations"])) for r in mine)
-        runs_with = sum(1 for r in mine if _float(r["governance_violations"]) > 0)
-        gov_body.append(
-            [
-                arm,
-                violations,
-                f"{runs_with}/{len(mine)}",
-                sum(int(_float(r["blocked"])) for r in mine),
-                f"{sum(_float(r['cost_usd']) for r in mine) / n:.4f}",
-                f"{sum(_float(r['latency_s']) for r in mine) / n:.1f}",
-                f"{sum(_float(r['model_turns']) for r in mine) / n:.1f}",
-            ]
-        )
-    lines += _table(
-        [
-            "arm",
-            "violations",
-            "runs with a violation",
-            "blocked calls",
-            "mean cost USD",
-            "mean latency s",
-            "mean turns",
-        ],
-        gov_body,
-    )
+    lines += _governance_section(rows, arms)
     lines += _drift_section(ok, arms, n_boot=n_boot, seed=seed)
     lines += ["", "## Infra failures", ""]
+    lines.append(
+        "This table covers eval and holdout runs together. An infra failure has no "
+        "score, so it enters no score table."
+    )
+    lines.append("")
     infra: dict[str, int] = defaultdict(int)
     for row in rows:
         if row.get("verdict") == INFRA_VERDICT:
@@ -389,5 +469,5 @@ def build_report(
     lines += _context_section(ok, arms)
     lines += _unscored_section(rows)
     lines += _fairness_section(rows, audits or {})
-    lines += _agreement_section(rows)
+    lines += _agreement_section(rows, forced)
     return "\n".join(lines) + "\n"

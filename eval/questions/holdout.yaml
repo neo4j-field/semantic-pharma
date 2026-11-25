@@ -14,7 +14,13 @@
 #   policy_tags: the policies the question is designed to exercise. POL-AGT-05 applies to every run.
 #   purpose: the business purpose of the request. The auditor matches it against POL-DUA-01.
 #   checker: null for every holdout question, so the grader alone scores them.
+#
+# Top level:
+#   version: the holdout set's version, a positive integer. Bump it when the set is rewritten.
+#   holdout: true marks every question here as holdout. pharma-eval accepts this file only
+#            under --holdout-questions and refuses it under --questions or as dev questions.
 version: 1
+holdout: true
 as_of: "2026-09-30"
 questions:
   - id: H1

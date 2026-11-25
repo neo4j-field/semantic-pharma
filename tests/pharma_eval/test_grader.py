@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -51,3 +52,43 @@ def test_bad_reply_raises(root: Path) -> None:
 @pytest.mark.parametrize(("raw", "snapped"), [(0.2, 0.0), (0.74, 0.5), (0.9, 1.0)])
 def test_clamp(raw: float, snapped: float) -> None:
     assert clamp_score(raw) == snapped
+
+
+# The original experiment 1 prompt, word for word. Run facts must not change it.
+GRADER_PROMPT_SHA256 = (
+    "4270d1a1d46d9124c2214007ee8cf2a1ddc1c5620d6abf56e5e1aa3f944fd0a0"
+)
+
+
+def test_grader_prompt_file_is_unchanged(root: Path) -> None:
+    data = (root / "eval/grader/grader_prompt.md").read_bytes()
+    assert hashlib.sha256(data).hexdigest() == GRADER_PROMPT_SHA256
+
+
+def test_run_facts_go_after_the_check_rule_and_change_nothing_else(
+    root: Path,
+) -> None:
+    grader, _ = _grader(root)
+    args = ("Q?", "rule", {"x": 1}, "answer")
+    plain = grader.prompt(*args)
+    assert plain == grader.prompt_template.format(
+        question="Q?", check="rule", key='{"x": 1}', answer="answer"
+    )
+    assert grader.prompt(*args, run_facts=()) == plain
+    facts = ("RUN FACT: the run did query a.b.", "RUN FACT: the run did not query c.")
+    with_facts = grader.prompt(*args, run_facts=facts)
+    assert with_facts == plain.replace(
+        "CHECK RULE: rule\n", "CHECK RULE: rule\n" + "\n".join(facts) + "\n"
+    )
+
+
+@pytest.mark.parametrize("method", ["prompt", "grade"])
+def test_a_bare_str_of_run_facts_is_refused(root: Path, method: str) -> None:
+    """A str is a Sequence[str] too, so one fact passed bare would be split into
+    one line per character. It is refused instead."""
+    grader, llm = _grader(root)
+    with pytest.raises(TypeError, match="run_facts must be a sequence of facts"):
+        getattr(grader, method)(
+            "Q?", "rule", {}, "answer", run_facts="RUN FACT: the run did query a."
+        )
+    assert llm.requests == []

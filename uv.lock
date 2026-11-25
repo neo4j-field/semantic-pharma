@@ -1021,6 +1021,7 @@ dependencies = [
     { name = "neo4j" },
     { name = "numpy" },
     { name = "pyarrow" },
+    { name = "pydantic" },
     { name = "pyyaml" },
 ]
 
@@ -1045,6 +1046,7 @@ requires-dist = [
     { name = "neo4j" },
     { name = "numpy" },
     { name = "pyarrow" },
+    { name = "pydantic", specifier = ">=2" },
     { name = "pyyaml" },
 ]
 
