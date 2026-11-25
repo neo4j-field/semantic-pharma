@@ -1,0 +1,17 @@
+{
+  "source": "docs",
+  "doc": "Response from https://learn.microsoft.com/en-us/rest/api/fabric/lakehouse/tables/load-table. The request path is not from Learn, whose path is /lakehouses/{id}/tables/{name}/load. It is the schema path that load_url in src/pharma_load/fabric_loader.py:342 builds.",
+  "request": {
+    "method": "POST",
+    "url": "https://api.fabric.microsoft.com/v1/workspaces/11111111-1111-4111-8111-111111111111/lakehouses/33333333-3333-4333-8333-333333333333/schemas/dbo/tables/drug/load?beta=True"
+  },
+  "response": {
+    "status": 202,
+    "headers": {
+      "Location": "https://api.fabric.microsoft.com/v1/operations/55555555-5555-4555-8555-555555555555",
+      "x-ms-operation-id": "55555555-5555-4555-8555-555555555555",
+      "Retry-After": "30"
+    },
+    "body": null
+  }
+}
