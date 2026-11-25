@@ -1,9 +1,14 @@
 """``pharma-infra teardown smoke|all``: remove the smoke objects or every resource.
 
 ``smoke`` removes every object the P1 smoke tests create and leaves the
-infrastructure in place:
+infrastructure in place. Before it asks or removes anything, it checks
+FABRIC_WORKSPACE_NAME and FABRIC_LAKEHOUSE_NAME against FABRIC_WORKSPACE_ID and
+FABRIC_LAKEHOUSE_ID with ``verify_target``, so a stale id cannot point the
+deletes at another Lakehouse. A mismatch raises and removes nothing.
 
-- Fabric: Files/smoke in the Lakehouse, and the smoke table dbo.<FABRIC_SMOKE_TABLE>.
+- Fabric: Files/smoke in the Lakehouse, and the smoke table dbo.<FABRIC_SMOKE_TABLE>,
+  through the OneLake API. A deleted table is followed by a SQL endpoint
+  metadata refresh.
 - Databricks: the Genie space "semantic-pharma P1 smoke" and the schema
   pharma_demo.p1_smoke.
 - Local: the generated smoke parquet file.
@@ -36,10 +41,18 @@ from pharma_infra.databricks import catalogs, federation, principals, warehouse
 from pharma_infra.databricks.smoke import smoke_space_ids
 from pharma_infra.fabric import capacity, workspace
 from pharma_infra.fabric import principals as fabric_principals
-from pharma_infra.fabric.smoke import SMOKE_FABRIC_DIR, SMOKE_TABLE
-from pharma_infra.fabric.workspace import DEFAULT_LAKEHOUSE, fab_exists, lakehouse_path
+from pharma_infra.fabric.smoke import (
+    SMOKE_FABRIC_DIR,
+    SMOKE_TABLE,
+    LakehouseFolders,
+    lakehouse_folders,
+    refresh_label,
+)
+from pharma_infra.fabric.workspace import DEFAULT_LAKEHOUSE
 from pharma_infra.neo4j import aura
 from pharma_load.engines import EngineError
+from pharma_load.fabric_api import FABRIC_API, Pacing
+from pharma_load.fabric_loader import OneLakeApiLoader
 from pharma_load.report import LoadError
 from pharma_semantic.shared.errors import ConfigError
 from pharma_settings import EnvFileError
@@ -60,6 +73,7 @@ The Aura smoke test runs RETURN 1 only, so it leaves nothing behind.
                        P2 loader has loaded the real table under the same name.
 
 Needs: FABRIC_WORKSPACE_NAME FABRIC_LAKEHOUSE_NAME (default SUPPLY_DEMO)
+       FABRIC_WORKSPACE_ID FABRIC_LAKEHOUSE_ID, "az login" for the token
        DATABRICKS_CONFIG_PROFILE or DATABRICKS_HOST
        FABRIC_SMOKE_TABLE (default MATERIAL_NDC_XREF)
        GENIE_PARENT_PATH for automatic deletion of a unique smoke Genie space
@@ -115,41 +129,87 @@ def _trash_space(ctx: Context, space_id: str) -> None:
     )
 
 
+def verify_label(workspace_id: str, lakehouse_id: str) -> str:
+    """The REST calls of ``OneLakeApiLoader.verify_target``."""
+    workspace = f"{FABRIC_API}/workspaces/{workspace_id}"
+    return (
+        f"GET {workspace}, then GET {workspace}/lakehouses/{lakehouse_id} "
+        "# target check"
+    )
+
+
+def _remove_fabric_smoke(
+    ctx: Context,
+    folders: LakehouseFolders,
+    loader: OneLakeApiLoader,
+    table: str | None,
+) -> None:
+    """Delete Files/smoke and, unless ``table`` is None, the smoke table.
+
+    A deleted table is followed by a SQL endpoint metadata refresh, so the
+    endpoint stops listing it.
+    """
+    files = f"Files/{SMOKE_FABRIC_DIR}"
+    if folders.exists(files) or ctx.dry_run:
+        folders.delete(files)
+    if table is None:
+        return
+    deleted = False
+    for path in (f"Tables/dbo/{table}", f"Tables/{table}"):
+        if folders.exists(path) or ctx.dry_run:
+            folders.delete(path)
+            deleted = True
+    if deleted:
+        ctx.change(
+            refresh_label(folders.workspace_id, folders.lakehouse_id),
+            loader.refresh_metadata,
+        )
+
+
 def smoke(ctx: Context, keep_fabric_table: bool) -> int:
     """Remove the smoke files, the Genie space, the smoke schema and the table.
 
     ``keep_fabric_table`` leaves dbo.<FABRIC_SMOKE_TABLE> in place, for when the
     P2 loader has loaded the real table under the same name.
+
+    The names are checked against the ids first, so a stale id raises
+    ``LoadError`` before anything is removed.
     """
-    ctx.require_cmd("fab")
-    ctx.require_env("FABRIC_WORKSPACE_NAME")
-    ctx.default_env("FABRIC_LAKEHOUSE_NAME", DEFAULT_LAKEHOUSE)
+    ctx.require_env(
+        "FABRIC_WORKSPACE_NAME", "FABRIC_WORKSPACE_ID", "FABRIC_LAKEHOUSE_ID"
+    )
+    workspace_name = ctx.get("FABRIC_WORKSPACE_NAME")
+    lakehouse = ctx.default_env("FABRIC_LAKEHOUSE_NAME", DEFAULT_LAKEHOUSE)
+    folders = lakehouse_folders(ctx)
+    loader = OneLakeApiLoader(
+        ctx.azure(),
+        folders.workspace_id,
+        folders.lakehouse_id,
+        pacing=Pacing(sleep=ctx.sleep),
+    )
+    ctx.read(
+        verify_label(folders.workspace_id, folders.lakehouse_id),
+        lambda: loader.verify_target(workspace_name, lakehouse),
+        None,
+    )
     table = ctx.default_env("FABRIC_SMOKE_TABLE", SMOKE_TABLE)
-    lh = lakehouse_path(ctx)
     schema = f"{ctx.resources.data_catalog}.{SMOKE_SCHEMA}"
 
     parent_path = ctx.get("GENIE_PARENT_PATH")
     genie_target = f", the smoke Genie space in {parent_path}" if parent_path else ""
+    files = f"the smoke files in Lakehouse {lakehouse} of workspace {workspace_name}"
     if keep_fabric_table:
         ctx.confirm(
-            f"Remove the smoke files{genie_target} and {schema}? "
-            "The Fabric table is kept."
+            f"Remove {files}{genie_target} and {schema}? The Fabric table is kept."
         )
     else:
         ctx.confirm(
-            f"Remove the smoke files{genie_target}, {schema} and "
+            f"Remove {files}{genie_target}, {schema} and "
             f"Fabric table dbo.{table}? "
             "If P2 has loaded the real table, re-run with --keep-fabric-table."
         )
 
-    # Fabric
-    files = f"{lh}/Files/{SMOKE_FABRIC_DIR}"
-    if fab_exists(ctx, files) or ctx.dry_run:
-        ctx.run(["fab", "rm", files, "-f"])
-    if not keep_fabric_table:
-        for path in (f"{lh}/Tables/dbo/{table}", f"{lh}/Tables/{table}"):
-            if fab_exists(ctx, path) or ctx.dry_run:
-                ctx.run(["fab", "rm", path, "-f"])
+    _remove_fabric_smoke(ctx, folders, loader, None if keep_fabric_table else table)
 
     # Databricks Genie space
     if parent_path:
@@ -188,18 +248,16 @@ def smoke(ctx: Context, keep_fabric_table: bool) -> int:
 
 
 def _capacity_paused(ctx: Context) -> bool:
-    """True when the Fabric capacity exists and is paused. A dry run says no."""
+    """True when the Fabric capacity exists and is paused.
+
+    False when a capacity setting is unset, when the capacity is not found,
+    and in a dry run, which reads nothing. Any other failed read raises
+    ``InfraError``, so ``teardown all`` stops before it deletes anything.
+    """
     names = ("AZURE_SUBSCRIPTION_ID", "AZURE_RESOURCE_GROUP", "FABRIC_CAPACITY_NAME")
     if not all(ctx.get(name) for name in names):
         return False
-    done = ctx.execute(
-        ["az", "fabric", "capacity", "show",
-         "--resource-group", ctx.get("AZURE_RESOURCE_GROUP"),
-         "--capacity-name", ctx.get("FABRIC_CAPACITY_NAME"),
-         "--subscription", ctx.get("AZURE_SUBSCRIPTION_ID"),
-         "--query", "state", "-o", "tsv"]
-    )  # fmt: skip
-    return done.returncode == 0 and done.stdout.strip() == "Paused"
+    return capacity.state(ctx) == "Paused"
 
 
 def _steps(ctx: Context) -> list[tuple[str, Callable[[], object]]]:
