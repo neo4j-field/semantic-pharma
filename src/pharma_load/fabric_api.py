@@ -114,11 +114,27 @@ def parse[M: BaseModel](model: type[M], response: HttpResponse) -> M:
 
 
 def one_named[N: _HasName](items: Iterable[N], name: str, what: str) -> N | None:
-    """The item whose ``display_name`` is ``name``, None for none. Two raise."""
-    matches = [item for item in items if item.display_name == name]
+    """The item whose ``display_name`` is ``name``, None for none. Two raise.
+
+    With no exact match, a name that differs only in case raises, so a
+    mistyped name never reads as "missing" and leads to a second create.
+    """
+    listed = list(items)
+    matches = [item for item in listed if item.display_name == name]
     if len(matches) > 1:
         raise FabricApiError(f"{len(matches)} {what} named {name!r}")
-    return matches[0] if matches else None
+    if matches:
+        return matches[0]
+    folded = name.casefold()
+    case_matches = [
+        i.display_name for i in listed if i.display_name.casefold() == folded
+    ]
+    if case_matches:
+        others = ", ".join(repr(n) for n in sorted(case_matches))
+        raise FabricApiError(
+            f"no {what} named exactly {name!r}; {others} differ only in case"
+        )
+    return None
 
 
 def _retry_after_s(value: str | None, fallback: float) -> float:

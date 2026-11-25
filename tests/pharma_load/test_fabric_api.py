@@ -30,7 +30,10 @@ Rules:
   ``FabricConflictError``. An azure-core error never leaks, and its text is
   ``azure_reason``.
 - ``parse`` raises on a body that does not fit its model. ``one_named``
-  returns None for no match and raises for two or more.
+  returns the one exact match and raises for two or more. With no exact
+  match, a name that differs only in case raises and lists every such name,
+  sorted. No match in any case returns None. An exact match wins over names
+  that differ only in case.
 """
 
 from __future__ import annotations
@@ -171,6 +174,49 @@ def test_two_name_matches_raise(make: Make) -> None:
     things = client.list_all(Page[Thing], "/workspaces")
     with pytest.raises(FabricApiError, match="2 things named 'dup-ws'"):
         one_named(things, "dup-ws", "things")
+
+
+def named(*names: str) -> list[Thing]:
+    return [
+        Thing.model_validate({"id": f"id-{i}", "displayName": name})
+        for i, name in enumerate(names)
+    ]
+
+
+def test_a_name_that_differs_only_in_case_raises(make: Make) -> None:
+    client, _, _ = make("workspaces_list", "workspaces_list_page2")
+    things = client.list_all(Page[Thing], "/workspaces")
+    with pytest.raises(FabricApiError) as raised:
+        one_named(things, "Other-WS", "things")
+    assert str(raised.value) == (
+        "no things named exactly 'Other-WS'; 'other-ws' differ only in case"
+    )
+
+
+def test_every_case_only_match_is_listed_sorted() -> None:
+    with pytest.raises(FabricApiError) as raised:
+        one_named(named("ab", "AB", "other", "Ab"), "aB", "things")
+    assert str(raised.value) == (
+        "no things named exactly 'aB'; 'AB', 'Ab', 'ab' differ only in case"
+    )
+
+
+@pytest.mark.parametrize(
+    "names", [("Example-WS", "example-ws"), ("example-ws", "Example-WS")]
+)
+def test_an_exact_match_wins_over_a_case_only_match(names: tuple[str, str]) -> None:
+    found = one_named(named(*names), "example-ws", "things")
+    assert found is not None
+    assert (found.id, found.display_name) == (
+        f"id-{names.index('example-ws')}",
+        "example-ws",
+    )
+
+
+def test_one_named_reads_a_one_pass_iterable() -> None:
+    # A generator can be read only once, and the case check still sees it.
+    with pytest.raises(FabricApiError, match="'Example-WS' differ only in case"):
+        one_named(iter(named("Example-WS")), "example-ws", "things")
 
 
 CREATE = f"/workspaces/{WS}/lakehouses"
