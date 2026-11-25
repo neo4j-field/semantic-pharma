@@ -3,30 +3,44 @@
 Rules:
 
 - Every request goes through one azure-core pipeline to
-  ``https://api.fabric.microsoft.com/v1`` with a bearer token for the Fabric
-  scope. Retries and operation polls sleep through the injected ``sleep``.
-- ``list_all`` follows ``continuationUri`` until a page has none. A page with
-  a ``continuationToken`` but no ``continuationUri`` raises.
-- A 202 is polled at its ``Location``, waiting each ``Retry-After`` first.
-  ``Succeeded`` ends the wait. ``send_for_result`` then reads ``/result``,
-  and ``send_and_wait`` reads nothing more. ``Failed`` raises with the
-  operation's error. A wait past ``poll_timeout_s`` raises. A 200 or 201 is
-  returned as it is, with no poll.
+  ``https://api.fabric.microsoft.com/v1`` with a bearer token for exactly the
+  Fabric scope. Retries and operation polls sleep through the injected
+  ``sleep``. A URL that does not start with ``FABRIC_API/``, such as a
+  ``Location`` or ``continuationUri`` on another host, raises before any
+  request, so the token never leaves Fabric.
+- A GET is retried on a server error. A POST or PATCH is retried only on a
+  429, since a retried create can run twice.
+- ``Retry-After`` counts only as whole seconds, the form Learn documents.
+  Any other value, such as ``soon`` or an HTTP date, waits ``default_poll_s``.
+  A retry waits at most the policy's ``retry_backoff_max``.
+- ``list_all`` follows ``continuationUri`` until a page has none or an empty
+  one. A page with a ``continuationToken`` but no ``continuationUri`` raises,
+  and so does a ``continuationUri`` already fetched.
+- A 202 is polled at its ``Location``, waiting each ``Retry-After`` first, or
+  ``default_poll_s`` when there is none, and never past ``poll_timeout_s``.
+  A 202 with no ``Location`` raises. ``Succeeded`` ends the wait.
+  ``send_for_result`` then reads ``/result``, and ``send_and_wait`` reads
+  nothing more. ``Failed`` raises with the operation's error. A wait past
+  ``poll_timeout_s`` raises. A 200 or 201 is returned as it is, with no poll.
 - Any status of 400 or more raises ``FabricApiError`` with the HTTP status
-  and the Fabric ``errorCode``. A 404 raises ``FabricNotFoundError`` and a
-  409 raises ``FabricConflictError``. An azure-core error never leaks.
+  and the Fabric ``errorCode``, or no code when the body is empty or not
+  JSON. A 404 raises ``FabricNotFoundError`` and a 409 raises
+  ``FabricConflictError``. An azure-core error never leaks, and its text is
+  ``azure_reason``.
 - ``parse`` raises on a body that does not fit its model. ``one_named``
   returns None for no match and raises for two or more.
 """
 
 from __future__ import annotations
 
+import io
 import json
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
 
 import pytest
+import requests
 from azure.core.credentials import AccessToken
 from azure.core.exceptions import (
     AzureError,
@@ -34,9 +48,14 @@ from azure.core.exceptions import (
     HttpResponseError,
     ServiceRequestError,
 )
+from azure.core.pipeline.transport import RequestsTransport
+from requests.adapters import BaseAdapter
+from urllib3 import HTTPResponse
 
 from pharma_load.azure_auth import AzureAuth
+from pharma_load.azure_errors import azure_reason
 from pharma_load.fabric_api import (
+    FABRIC_SCOPE,
     FabricApiError,
     FabricClient,
     FabricConflictError,
@@ -84,8 +103,9 @@ def fx(
     body: object = "keep",
     status: int | None = None,
     headers: dict[str, str] | None = None,
+    drop: tuple[str, ...] = (),
 ) -> Fixture:
-    """A fixture file, optionally with its response body, status or headers changed."""
+    """A fixture file with its response body, status or headers changed."""
     data = load_fixture("fabric", name).model_dump(mode="json")
     response = data["response"]
     if body != "keep":
@@ -93,6 +113,8 @@ def fx(
     if status is not None:
         response["status"] = status
     response["headers"].update(headers or {})
+    for header in drop:
+        del response["headers"][header]
     return Fixture.model_validate(data)
 
 
@@ -106,11 +128,15 @@ def replay() -> Iterator[Make]:
     transports: list[ReplayTransport] = []
 
     def build(
-        *fixtures: Fixture | str, retry_total: int = 0, poll_timeout_s: float = 1800.0
+        *fixtures: Fixture | str,
+        retry_total: int = 0,
+        poll_timeout_s: float = 1800.0,
+        unused_ok: bool = False,
     ) -> tuple[FabricClient, ReplayTransport, FakeTime]:
         loaded = [fx(f) if isinstance(f, str) else f for f in fixtures]
         transport = ReplayTransport(loaded)
-        transports.append(transport)
+        if not unused_ok:
+            transports.append(transport)
         time = FakeTime()
         auth = AzureAuth(credential=StaticCredential(), transport=transport)
         pacing = Pacing(time.sleep, time.clock, retry_total, poll_timeout_s)
@@ -322,3 +348,227 @@ def test_azure_core_errors_are_wrapped(error: AzureError) -> None:
     with pytest.raises(FabricApiError) as raised:
         get_thing(client)
     assert raised.value.__cause__ is error
+    assert str(raised.value) == f"GET {BASE}/workspaces/{WS} failed: {error.message}"
+
+
+def test_a_wrapped_error_reads_as_azure_reason(make: Make) -> None:
+    error_body = {"error": {"code": "TokenExpired", "message": "Sign in."}}
+    client, _, _ = make(fx("workspace_get", body=error_body))
+    error = HttpResponseError(response=client.send("GET", f"/workspaces/{WS}"))
+    auth = AzureAuth(credential=FailingCredential(error), transport=ReplayTransport([]))
+    failing = FabricClient(auth, Pacing(FakeTime().sleep, retry_total=0))
+    with pytest.raises(FabricApiError) as raised:
+        get_thing(failing)
+    assert str(raised.value).endswith(" failed: TokenExpired: Sign in.")
+    assert azure_reason(error) == "TokenExpired: Sign in." != str(error)
+
+
+class RecordingCredential(StaticCredential):
+    def __init__(self) -> None:
+        self.scopes: list[tuple[str, ...]] = []
+
+    def get_token(self, *scopes: str, **kwargs: object) -> AccessToken:
+        self.scopes.append(scopes)
+        return super().get_token(*scopes)
+
+
+def test_the_token_is_asked_for_the_fabric_scope_only() -> None:
+    credential = RecordingCredential()
+    auth = AzureAuth(
+        credential=credential, transport=ReplayTransport([fx("workspace_get")])
+    )
+    get_thing(FabricClient(auth, Pacing(FakeTime().sleep)))
+    assert credential.scopes == [(FABRIC_SCOPE,)]
+
+
+DONE = {"id": LH, "displayName": "example_lh"}
+
+
+def create_fx(status: int, headers: dict[str, str] | None = None) -> Fixture:
+    return fx("lakehouse_create_202", status=status, body=None, headers=headers)
+
+
+@pytest.mark.parametrize(
+    "failed",
+    [
+        create_fx(500),
+        create_fx(503, {"Retry-After": "7"}),
+        Fixture.model_validate(
+            {
+                **create_fx(500).model_dump(mode="json"),
+                "request": {"method": "PATCH", "url": f"{BASE}/workspaces/{WS}"},
+            }
+        ),
+    ],
+)
+def test_a_post_or_patch_is_not_retried_on_a_server_error(
+    make: Make, failed: Fixture
+) -> None:
+    """The 201 a retry would get is recorded, so only the guard stops it."""
+    created = {"status": 201, "body": DONE}
+    then = Fixture.model_validate(
+        {**failed.model_dump(mode="json"), "response": created}
+    )
+    client, transport, time = make(failed, then, retry_total=3, unused_ok=True)
+    method, path = failed.request.method, failed.request.url.removeprefix(BASE)
+    with pytest.raises(FabricApiError) as raised:
+        client.send(method, path, {})
+    assert (raised.value.status, len(transport.received)) == (failed.response.status, 1)
+    assert time.sleeps == []
+
+
+def test_a_throttled_post_is_retried(make: Make) -> None:
+    throttled = create_fx(429, {"Retry-After": "7"})
+    done = fx("lakehouse_create_202", status=201, body=DONE)
+    client, transport, time = make(throttled, done, retry_total=3)
+    assert parse(Thing, client.send_for_result("POST", CREATE, {})).id == LH
+    assert (len(transport.received), time.sleeps) == (2, [7.0])
+
+
+def test_a_get_is_retried_on_a_server_error(make: Make) -> None:
+    failed = fx("workspace_get", status=500, body=None)
+    client, transport, _ = make(failed, "workspace_get", retry_total=3)
+    assert get_thing(client).id == WS
+    assert len(transport.received) == 2
+
+
+def test_a_retry_waits_at_most_the_backoff_max(make: Make) -> None:
+    throttled = fx(
+        "workspace_get", status=429, body=None, headers={"Retry-After": "7200"}
+    )
+    client, _, time = make(throttled, "workspace_get", retry_total=1)
+    get_thing(client)
+    assert time.sleeps == [120.0]
+
+
+BAD_RETRY_AFTER = ["soon", "Fri, 01 Jan 2100 00:00:00 GMT"]
+
+
+@pytest.mark.parametrize("after", BAD_RETRY_AFTER)
+def test_a_retry_with_a_bad_retry_after_waits_the_default(
+    make: Make, after: str
+) -> None:
+    busy = fx("workspace_get", status=503, body=None, headers={"Retry-After": after})
+    client, _, time = make(busy, "workspace_get", retry_total=1)
+    get_thing(client)
+    assert time.sleeps == [5.0]
+
+
+@pytest.mark.parametrize("after", BAD_RETRY_AFTER)
+def test_a_poll_with_a_bad_retry_after_waits_the_default(
+    make: Make, after: str
+) -> None:
+    accepted = fx("load_table_202", headers={"Retry-After": after})
+    client, _, time = make(accepted, "operation_succeeded")
+    client.send_and_wait("POST", LOAD, {})
+    assert time.sleeps == [5.0]
+
+
+def test_a_202_with_no_retry_after_waits_the_default(make: Make) -> None:
+    accepted = fx("load_table_202", drop=("Retry-After",))
+    client, _, time = make(accepted, "operation_succeeded")
+    client.send_and_wait("POST", LOAD, {})
+    assert time.sleeps == [5.0]
+
+
+def test_a_poll_never_sleeps_past_the_timeout(make: Make) -> None:
+    accepted = fx("load_table_202", headers={"Retry-After": "7200"})
+    client, _, time = make(accepted, "operation_running", poll_timeout_s=60)
+    with pytest.raises(FabricApiError, match="timed out"):
+        client.send_and_wait("POST", LOAD, {})
+    assert time.sleeps == [60.0]
+
+
+def test_a_202_with_no_location_raises(make: Make) -> None:
+    client, _, _ = make(fx("load_table_202", drop=("Location",)))
+    with pytest.raises(FabricApiError, match="no Location"):
+        client.send_and_wait("POST", LOAD, {})
+
+
+def page_1(**changes: object) -> Fixture:
+    page = load_fixture("fabric", "workspaces_list").response.body
+    assert isinstance(page, dict)
+    return fx("workspaces_list", body={**page, **changes})
+
+
+def test_an_empty_continuation_uri_ends_the_list(make: Make) -> None:
+    client, transport, _ = make(page_1(continuationToken="", continuationUri=""))
+    assert len(client.list_all(Page[Thing], "/workspaces")) == 2
+    assert len(transport.received) == 1
+
+
+def test_a_continuation_uri_already_fetched_raises(make: Make) -> None:
+    again = load_fixture("fabric", "workspaces_list_page2")
+    loop = fx(
+        "workspaces_list_page2",
+        body={"value": [], "continuationUri": again.request.url},
+    )
+    client, _, _ = make("workspaces_list", loop)
+    with pytest.raises(FabricApiError, match="already fetched"):
+        client.list_all(Page[Thing], "/workspaces")
+
+
+EVIL = [
+    "https://evil.example/v1/operations/1",
+    "https://api.fabric.microsoft.com.evil.example/v1/operations/1",
+]
+
+
+@pytest.mark.parametrize("evil", EVIL)
+def test_a_location_off_the_fabric_api_is_never_polled(make: Make, evil: str) -> None:
+    client, transport, _ = make(fx("load_table_202", headers={"Location": evil}))
+    with pytest.raises(FabricApiError, match="not under"):
+        client.send_and_wait("POST", LOAD, {})
+    assert len(transport.received) == 1
+
+
+@pytest.mark.parametrize("evil", EVIL)
+def test_a_continuation_uri_off_the_fabric_api_is_never_fetched(
+    make: Make, evil: str
+) -> None:
+    client, transport, _ = make(page_1(continuationUri=evil))
+    with pytest.raises(FabricApiError, match="not under"):
+        client.list_all(Page[Thing], "/workspaces")
+    assert len(transport.received) == 1
+
+
+class _HtmlAdapter(BaseAdapter):
+    """Answers every request with a 502 HTML page, which replay cannot serve."""
+
+    def send(  # type: ignore[override]
+        self, request: requests.PreparedRequest, **kwargs: object
+    ) -> requests.Response:
+        page = b"<html><body>Bad Gateway</body></html>"
+        headers = {"Content-Type": "text/html", "Content-Length": str(len(page))}
+        response = requests.Response()
+        response.status_code, response.reason = 502, "Bad Gateway"
+        response.headers = requests.structures.CaseInsensitiveDict(headers)
+        response.raw = HTTPResponse(
+            body=io.BytesIO(page), headers=headers, status=502, preload_content=False
+        )
+        response.url, response.request = request.url or "", request
+        return response
+
+    def close(self) -> None:
+        """Nothing to release."""
+
+
+def html_transport() -> RequestsTransport:
+    session = requests.Session()
+    session.mount("https://", _HtmlAdapter())
+    return RequestsTransport(session=session, session_owner=False)
+
+
+@pytest.mark.parametrize("source", ["empty", "html"])
+def test_an_error_body_that_is_not_fabric_json_still_raises(
+    make: Make, source: str
+) -> None:
+    if source == "empty":
+        client, _, _ = make(fx("workspace_get", status=502, body=None))
+    else:
+        auth = AzureAuth(credential=StaticCredential(), transport=html_transport())
+        client = FabricClient(auth, Pacing(FakeTime().sleep, retry_total=0))
+    with pytest.raises(FabricApiError) as raised:
+        get_thing(client)
+    assert (raised.value.status, raised.value.error_code) == (502, None)
+    assert str(raised.value) == f"GET {BASE}/workspaces/{WS} returned 502"

@@ -2,13 +2,18 @@
 
 One azure-core pipeline sends every call: ``RetryPolicy`` first, then a
 ``BearerTokenCredentialPolicy`` for the Fabric scope. Both come from an
-``AzureAuth``, so tests pass a fake credential and a replay transport.
+``AzureAuth``, so tests pass a fake credential and a replay transport. Every
+URL must start with ``FABRIC_API/``, so a ``Location`` or ``continuationUri``
+on another host raises before the token is sent there. A POST or PATCH is
+retried only on a 429, since a retried create can run twice.
 
 List calls follow ``continuationUri`` through ``azure.core.paging.ItemPaged``.
 A 202 is a long-running operation: the client polls its ``Location``, waits
 each ``Retry-After``, raises on ``Failed`` or after ``poll_timeout_s``, and
-reads ``/result`` only when asked. Retries and polls sleep through the
-injected ``sleep``, so tests never wait.
+reads ``/result`` only when asked. ``Retry-After`` counts only as whole
+seconds, the one form Learn documents; any other value waits
+``default_poll_s``. Retries and polls sleep through the injected ``sleep``,
+so tests never wait.
 
 Every failure raises ``FabricApiError``, a ``LoadError``. Bodies are parsed
 into frozen Pydantic models, and one that does not fit raises. The item
@@ -33,6 +38,7 @@ from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
 from pydantic.alias_generators import to_camel
 
 from pharma_load.azure_auth import AzureAuth
+from pharma_load.azure_errors import azure_reason
 from pharma_load.report import LoadError
 
 FABRIC_API = "https://api.fabric.microsoft.com/v1"
@@ -55,7 +61,12 @@ class FabricNotFoundError(FabricApiError):
 
 
 class FabricConflictError(FabricApiError):
-    """Fabric answered 409, such as a principal that already has a role."""
+    """Fabric answered 409.
+
+    Learn documents no 409 for creating a workspace or adding a role
+    assignment, so which conflicts answer 409 is our assumption. Callers
+    match on ``error_code`` too.
+    """
 
 
 class FabricModel(BaseModel):
@@ -110,12 +121,40 @@ def one_named[N: _HasName](items: Iterable[N], name: str, what: str) -> N | None
     return matches[0] if matches else None
 
 
-class _InjectedSleepRetry(RetryPolicy[HttpRequest, HttpResponse]):
-    """azure-core's ``RetryPolicy``, sleeping through ``sleep`` not the transport."""
+def _retry_after_s(value: str | None, fallback: float) -> float:
+    """``Retry-After`` as whole seconds, else ``fallback``, such as for an HTTP date."""
+    text = (value or "").strip()
+    return float(text) if text.isascii() and text.isdigit() else fallback
 
-    def __init__(self, sleep: Callable[[float], None], **kwargs: Any) -> None:  # noqa: ANN401
+
+class _InjectedSleepRetry(RetryPolicy[HttpRequest, HttpResponse]):
+    """azure-core's ``RetryPolicy``, sleeping through ``sleep`` not the transport.
+
+    A POST or PATCH is retried only on a 429. azure-core retries them on 500,
+    503 and 504 too, and on any status with ``Retry-After``, so a create that
+    succeeded before its error could run twice. A ``Retry-After`` sleep is
+    capped at ``retry_backoff_max``. One that is not whole seconds sleeps
+    ``fallback_s``, not the backoff, whose first step is 0 and would retry a
+    throttled call at once.
+    """
+
+    def __init__(
+        self,
+        sleep: Callable[[float], None],
+        fallback_s: float,
+        **kwargs: Any,  # noqa: ANN401
+    ) -> None:
         super().__init__(**kwargs)
         self._sleep = sleep
+        self._fallback_s = fallback_s
+
+    def is_retry(
+        self, settings: dict[str, Any], response: PipelineResponse[Any, Any]
+    ) -> bool:
+        method = response.http_request.method.upper()
+        if method in {"POST", "PATCH"} and response.http_response.status_code != 429:
+            return False
+        return bool(super().is_retry(settings, response))
 
     def sleep(
         self,
@@ -123,8 +162,13 @@ class _InjectedSleepRetry(RetryPolicy[HttpRequest, HttpResponse]):
         transport: HttpTransport[Any, Any],
         response: PipelineResponse[Any, Any] | None = None,
     ) -> None:
-        after = self.get_retry_after(response) if response else None
-        delay = after or self.get_backoff_time(settings)
+        after = response.http_response.headers.get("Retry-After") if response else None
+        if after:
+            delay = min(
+                _retry_after_s(after, self._fallback_s), settings["max_backoff"]
+            )
+        else:
+            delay = self.get_backoff_time(settings)
         if delay > 0:
             self._sleep(delay)
 
@@ -148,13 +192,14 @@ class FabricClient:
 
     def __init__(self, auth: AzureAuth, pacing: Pacing | None = None) -> None:
         self._pacing = pacing or Pacing()
-        self._retry = _InjectedSleepRetry(
-            self._pacing.sleep, retry_total=self._pacing.retry_total
+        retry = _InjectedSleepRetry(
+            self._pacing.sleep,
+            self._pacing.default_poll_s,
+            retry_total=self._pacing.retry_total,
         )
-        policies = [
-            self._retry,
-            BearerTokenCredentialPolicy(auth.credential, FABRIC_SCOPE),
-        ]
+        policies = [retry, BearerTokenCredentialPolicy(auth.credential, FABRIC_SCOPE)]
+        # When auth.transport is None, PipelineClient builds its own transport,
+        # which is never closed, the same as onelake.py.
         self._client = PipelineClient[HttpRequest, HttpResponse](
             FABRIC_API, policies=policies, transport=auth.transport
         )
@@ -166,6 +211,7 @@ class FabricClient:
     def list_all[M: BaseModel](self, page: type[Page[M]], path: str) -> list[M]:
         """Every ``value`` item of a list call, across all pages."""
         url = f"{FABRIC_API}{path}"
+        fetched = {url}
 
         def get_next(next_url: str | None) -> HttpResponse:
             return self._send("GET", next_url or url)
@@ -176,7 +222,13 @@ class FabricClient:
                 raise FabricApiError(
                     f"GET {url}: continuationToken with no continuationUri"
                 )
-            return parsed.continuation_uri, parsed.value
+            # ItemPaged stops only on None, so an empty URI would refetch page 1.
+            next_url = parsed.continuation_uri or None
+            if next_url in fetched:
+                raise FabricApiError(f"GET {url}: {next_url} was already fetched")
+            if next_url:
+                fetched.add(next_url)
+            return next_url, parsed.value
 
         return list(ItemPaged[M](get_next, extract))
 
@@ -196,11 +248,15 @@ class FabricClient:
         return self._send("GET", f"{self._wait(response)}/result")
 
     def _send(self, method: str, url: str, body: JsonValue = None) -> HttpResponse:
+        if not url.startswith(f"{FABRIC_API}/"):
+            raise FabricApiError(f"{method} {url} is not under {FABRIC_API}/")
         request = HttpRequest(method, url, json=body)
         try:
             response = self._client.send_request(request)
         except AzureError as error:
-            raise FabricApiError(f"{method} {url} failed: {error}") from error
+            raise FabricApiError(
+                f"{method} {url} failed: {azure_reason(error)}"
+            ) from error
         status = response.status_code
         if status < 400:
             return response
@@ -231,11 +287,8 @@ class FabricClient:
         response = accepted
         while True:
             after = response.headers.get("Retry-After")
-            self._pacing.sleep(
-                self._retry.parse_retry_after(after)
-                if after
-                else self._pacing.default_poll_s
-            )
+            delay = _retry_after_s(after, self._pacing.default_poll_s)
+            self._pacing.sleep(min(delay, deadline - self._pacing.clock()))
             response = self._send("GET", location)
             operation = parse(Operation, response)
             if operation.status == "Succeeded":
