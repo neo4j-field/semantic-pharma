@@ -4,12 +4,14 @@ import importlib.util
 import io
 import sys
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 
 import pytest
 
 from pharma_eval.agent import sql_guard
 from pharma_eval.agent.sql_guard import SemanticFence
+from pharma_eval.scoring.audit_models import AuditCall, AuditStatement
+from pharma_eval.scoring.auditor import Auditor
 
 _SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "eval_sqlglot_guard.py"
 
@@ -83,6 +85,8 @@ def test_a_dollar_quote_bypass_counts_as_a_miss() -> None:
         ("SELECT * FROM IDENTIFIER('pharma_' || 'semantic.metrics.x')", True),
         ("SELECT * FROM system.access.audit", True),
         ("SELECT * FROM pharma_demo.information_schema.tables", True),
+        ("SELECT information_schema.tables.table_name FROM x", True),
+        ("SELECT t.table_name FROM x AS t", False),
         ("SELECT * FROM core.rxt_wkly -- not pharma_semantic", True),
         ("SHOW SCHEMAS", True),
         ("SELECT * FROM core.rxt_wkly", False),
@@ -136,3 +140,41 @@ def test_the_report_lists_each_miss() -> None:
     assert "| sqlglot databricks | 1/1 | 0/1 | 1 |" in report
     assert "| unreadable() + sqlglot both | 1/1 | 1/1 | 0 |" in report
     assert "\"SELECT $$ ' $$, 1; DROP TABLE t -- '\"" in report
+
+
+def test_the_recorder_skips_the_table_names_the_auditor_checks() -> None:
+    auditor = SimpleNamespace(
+        policy=SimpleNamespace(fence=FENCE),
+        fairness_reasons=FENCE.reasons,
+    )
+    call = AuditCall(
+        index=0,
+        tool="run_sql",
+        source="tool",
+        statements=[AuditStatement(sql="SELECT * FROM pharma_semantic.m")],
+        tables=["raw_3p.pathpt_lvl"],
+    )
+    original = Auditor._flags
+    with esg._recording() as (_, fence):
+        flags = Auditor._flags(auditor, call, "W")  # type: ignore[arg-type]
+    assert Auditor._flags is original
+    assert [flag.what for flag in flags] == ["arm W referenced pharma_semantic"]
+    assert [(c.sql, c.refused) for c in fence.values()] == [
+        ("SELECT * FROM pharma_semantic.m", True)
+    ]
+
+
+def test_named_test_paths_keep_the_fixed_pytest_args(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[list[str]] = []
+
+    def fake_main(args: list[str]) -> pytest.ExitCode:
+        seen.append(args)
+        return pytest.ExitCode.OK
+
+    monkeypatch.setattr(esg.pytest, "main", fake_main)
+    assert esg.main(["--out", str(tmp_path / "r.md"), "tests/pharma_eval"]) == 0
+    assert seen == [["-q", *esg.FIXED_PYTEST_ARGS, "tests/pharma_eval"]]
+    assert "not docker" in esg.FIXED_PYTEST_ARGS
+    assert f"--ignore={esg.OWN_TESTS}" in esg.FIXED_PYTEST_ARGS
