@@ -1,0 +1,25 @@
+{
+  "source": "docs",
+  "doc": "https://learn.microsoft.com/en-us/graph/errors (hand-edited from the example: code and message set to null)",
+  "request": {
+    "method": "GET",
+    "url": "https://graph.microsoft.com/v1.0/groups?$filter=displayName eq 'pharma-fabric-sps'"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "error": {
+        "code": null,
+        "message": null,
+        "innerError": {
+          "date": "2026-11-24T00:00:00",
+          "request-id": "00000000-0000-0000-0000-000000000099",
+          "client-request-id": "00000000-0000-0000-0000-000000000098"
+        }
+      }
+    }
+  }
+}

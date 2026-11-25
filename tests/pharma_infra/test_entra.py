@@ -1,0 +1,484 @@
+"""The typed Microsoft Graph wrapper, replayed from Microsoft Learn examples."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from types import TracebackType
+from urllib.parse import parse_qsl, urlsplit
+
+import httpx
+import pytest
+from azure.core import PipelineClient
+from azure.core.credentials import AccessToken
+from azure.core.exceptions import ClientAuthenticationError
+from azure.core.rest import HttpRequest, HttpResponse
+from kiota_abstractions.api_error import APIError
+from pydantic import JsonValue
+
+from pharma_infra.core.context import Context, InfraError
+from pharma_infra.fabric import entra
+from pharma_infra.fabric.entra import App, Entra, Group, ServicePrincipal
+from pharma_load.azure_auth import AzureAuth
+
+# The private names are azure_replay's matching rule and wire-header list,
+# reused so Graph replay matches exactly as azure-core replay does.
+from ..azure_replay import (
+    _WIRE_HEADERS,
+    Fixture,
+    RecordedRequest,
+    RecordedResponse,
+    ReplayTransport,
+    StaticAsyncCredential,
+    StaticCredential,
+    UnrecordedRequestError,
+    _key,
+    _pinned,
+    load_fixture,
+)
+from .conftest import ContextFactory
+
+GRAPH = "https://graph.microsoft.com/v1.0"
+TENANT, ME, OTHER, THIRD = (
+    f"00000000-0000-0000-0000-0000000000{n}" for n in ("e1", "a1", "a2", "a3")
+)
+APP_ID, APP_OBJ = (
+    "00000000-0000-0000-0000-0000000000b1",
+    "00000000-0000-0000-0000-0000000000b2",
+)
+SP, GROUP = (
+    "00000000-0000-0000-0000-0000000000c1",
+    "00000000-0000-0000-0000-0000000000d1",
+)
+END = datetime(2026, 12, 24, tzinfo=UTC)
+PASSWORDS = f"{GRAPH}/applications(appId='{APP_ID}')?$select=passwordCredentials"
+
+
+@dataclass(frozen=True)
+class Sent:
+    method: str
+    path: str
+    query: dict[str, str]
+    body: JsonValue
+
+
+def _served(recorded: RecordedResponse) -> httpx.Response:
+    headers = {
+        name: value
+        for name, value in recorded.headers.items()
+        if name.lower() not in _WIRE_HEADERS
+    }
+    status = int(recorded.status)
+    if recorded.body is None:
+        return httpx.Response(status, headers=headers)
+    return httpx.Response(status, headers=headers, json=recorded.body)
+
+
+@dataclass
+class GraphReplay:
+    """Serves each fixture once, by the matching rule in ``azure_replay``."""
+
+    unused: list[Fixture]
+    sent: list[Sent] = field(default_factory=list)
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        parts = urlsplit(url)
+        body = json.loads(request.content) if request.content else None
+        query = dict(parse_qsl(parts.query, keep_blank_values=True))
+        self.sent.append(Sent(request.method, parts.path, query, body))
+        for index, fixture in enumerate(self.unused):
+            recorded = fixture.request
+            pinned = _pinned(recorded.url)
+            if _key(request.method, url, pinned) == _key(
+                recorded.method, recorded.url, pinned
+            ):
+                del self.unused[index]
+                return _served(fixture.response)
+        raise UnrecordedRequestError(f"no recorded response for {request.method} {url}")
+
+    def assert_all_used(self) -> None:
+        if self.unused:
+            left = [f"{f.request.method} {f.request.url}" for f in self.unused]
+            raise AssertionError(f"recorded responses never requested: {left}")
+
+
+def graph_ctx(make_ctx: ContextFactory, transport: httpx.AsyncBaseTransport) -> Context:
+    auth = AzureAuth(
+        StaticCredential(),
+        ReplayTransport([]),
+        graph_credential=StaticAsyncCredential(),
+        graph_transport=transport,
+    )
+    return make_ctx(azure=auth)
+
+
+@pytest.fixture
+def replay(make_ctx: ContextFactory) -> Iterator[tuple[Entra, GraphReplay]]:
+    """Add fixtures to ``replay[1].unused``; each must be requested by the end."""
+    served = GraphReplay([])
+    yield Entra(graph_ctx(make_ctx, httpx.MockTransport(served))), served
+    served.assert_all_used()
+
+
+def at(fixture: Fixture, method: str, url: str) -> Fixture:
+    """The fixture's response, recorded for another request."""
+    request = RecordedRequest(method=method, url=url)
+    return fixture.model_copy(update={"request": request})
+
+
+def serve(served: GraphReplay, *items: str | Fixture) -> None:
+    served.unused += [
+        load_fixture("graph", i) if isinstance(i, str) else i for i in items
+    ]
+
+
+def test_replay_matches_scheme_host_and_blank_values() -> None:
+    me = load_fixture("graph", "me")
+    blank = at(me, "GET", f"{GRAPH}/me?$select=")
+    served = GraphReplay([at(me, "GET", "https://graph.microsoft.us/v1.0/me"), blank])
+    with pytest.raises(UnrecordedRequestError):
+        served(httpx.Request("GET", f"{GRAPH}/me"))
+    with pytest.raises(UnrecordedRequestError):
+        served(httpx.Request("GET", f"{GRAPH}/me?$select=id"))
+    assert served(httpx.Request("GET", f"{GRAPH}/me?$select=")).status_code == 200
+    with pytest.raises(AssertionError, match=r"graph\.microsoft\.us"):
+        served.assert_all_used()
+
+
+def test_replay_drops_the_wire_headers() -> None:
+    me = load_fixture("graph", "me")
+    wire = {"Content-Encoding": "gzip", "Content-Length": "1"}
+    response = me.response.model_copy(
+        update={"headers": {**me.response.headers, **wire}}
+    )
+    served = GraphReplay([me.model_copy(update={"response": response})])
+    replayed = served(httpx.Request("GET", f"{GRAPH}/me"))
+    assert "content-encoding" not in replayed.headers
+    assert replayed.headers["content-length"] == str(len(replayed.content))
+    assert replayed.json()["id"] == ME
+
+
+def test_me_returns_the_signed_in_object_id(replay: tuple[Entra, GraphReplay]) -> None:
+    graph, served = replay
+    serve(served, "me")
+    assert graph.me() == ME
+    assert [(s.method, s.path) for s in served.sent] == [("GET", "/v1.0/me")]
+
+
+def test_owner_lists_follow_every_next_link(replay: tuple[Entra, GraphReplay]) -> None:
+    graph, served = replay
+    serve(served, "app_owners", "app_owners_page2", "app_owners_page3", "group_owners")
+    assert graph.app_owners(APP_OBJ) == frozenset({ME, OTHER, THIRD})
+    assert graph.group_owners(GROUP) == frozenset({ME, OTHER})
+    assert [s.query for s in served.sent[:3]] == [
+        {},
+        {"$skiptoken": "fake-page-2"},
+        {"$skiptoken": "fake-page-3"},
+    ]
+    assert served.sent[3].path == f"/v1.0/groups/{GROUP}/owners"
+
+
+def test_lookups_filter_by_name_and_app_id(replay: tuple[Entra, GraphReplay]) -> None:
+    graph, served = replay
+    serve(served, "applications_by_name", "groups_by_name", "service_principals_by_app")
+    assert graph.find_app("pharma-analyst") == App(APP_ID, APP_OBJ)
+    assert graph.find_group("pharma-fabric-sps") == Group(GROUP)
+    assert graph.find_service_principal(APP_ID) == ServicePrincipal(SP)
+    assert [s.query["$filter"] for s in served.sent] == [
+        "displayName eq 'pharma-analyst'",
+        "displayName eq 'pharma-fabric-sps'",
+        f"appId eq '{APP_ID}'",
+    ]
+
+
+def test_lookup_returns_none_on_empty_and_escapes_quotes(
+    replay: tuple[Entra, GraphReplay],
+) -> None:
+    graph, served = replay
+    serve(served, "applications_none")
+    assert graph.find_app("pharma-auditor's") is None
+
+
+def test_lookup_raises_on_two_matches(replay: tuple[Entra, GraphReplay]) -> None:
+    graph, served = replay
+    serve(served, "applications_duplicate")
+    with pytest.raises(InfraError, match="2 matches"):
+        graph.find_app("pharma-analyst")
+
+
+def test_tenant_and_membership(replay: tuple[Entra, GraphReplay]) -> None:
+    graph, served = replay
+    serve(served, "organization", "check_member_groups", "check_member_groups")
+    assert graph.tenant_id() == TENANT
+    assert graph.is_member(SP, GROUP) is True
+    assert graph.is_member(SP, OTHER) is False
+    check = served.sent[1]
+    assert (check.method, check.path) == (
+        "POST",
+        f"/v1.0/directoryObjects/{SP}/checkMemberGroups",
+    )
+    assert check.body == {"groupIds": [GROUP]}
+
+
+@pytest.mark.parametrize(
+    ("name", "count"), [("organization_none", 0), ("organization_two", 2)]
+)
+def test_tenant_id_needs_exactly_one_org(
+    replay: tuple[Entra, GraphReplay], name: str, count: int
+) -> None:
+    graph, served = replay
+    serve(served, name)
+    with pytest.raises(InfraError, match=f"returned {count} tenants; expected one"):
+        graph.tenant_id()
+
+
+def test_missing_collection_value_raises_with_the_label(
+    replay: tuple[Entra, GraphReplay],
+) -> None:
+    graph, served = replay
+    serve(served, "organization_no_value")
+    with pytest.raises(InfraError) as raised:
+        graph.tenant_id()
+    assert str(raised.value) == "GET /organization returned no value"
+
+
+def test_password_expiries_select_by_app_id(replay: tuple[Entra, GraphReplay]) -> None:
+    graph, served = replay
+    serve(served, "application_passwords", "error_404")
+    assert graph.password_expiries(APP_ID) == (END, datetime(2027, 1, 23, tzinfo=UTC))
+    assert graph.password_expiries(APP_ID) is None
+    sent = served.sent[0]
+    assert sent.path == f"/v1.0/applications(appId='{APP_ID}')"
+    assert sent.query == {"$select": "passwordCredentials"}
+
+
+def test_password_expiries_raise_on_403(replay: tuple[Entra, GraphReplay]) -> None:
+    graph, served = replay
+    serve(served, at(load_fixture("graph", "error_403"), "GET", PASSWORDS))
+    with pytest.raises(InfraError, match="403 Authorization_RequestDenied"):
+        graph.password_expiries(APP_ID)
+
+
+def test_password_expiries_raise_on_a_bad_date(
+    replay: tuple[Entra, GraphReplay],
+) -> None:
+    graph, served = replay
+    serve(served, "application_passwords_bad_date")
+    with pytest.raises(InfraError, match="passwordCredentials failed") as raised:
+        graph.password_expiries(APP_ID)
+    assert isinstance(raised.value.__cause__, ValueError)
+
+
+@pytest.mark.parametrize(
+    ("name", "reason"),
+    [
+        (
+            "error_403",
+            "403 Authorization_RequestDenied: "
+            "Insufficient privileges to complete the operation.",
+        ),
+        ("error_500", "500 generalException: General exception while processing."),
+        ("error_403_no_code", "403: ODataError"),
+    ],
+)
+def test_errors_raise_infra_error(
+    replay: tuple[Entra, GraphReplay], name: str, reason: str
+) -> None:
+    graph, served = replay
+    serve(served, name)
+    with pytest.raises(InfraError) as raised:
+        graph.find_group("pharma-fabric-sps")
+    label = "GET /groups?$filter=displayName eq 'pharma-fabric-sps'"
+    assert str(raised.value) == f"{label} failed: {reason}"
+    assert isinstance(raised.value.__cause__, APIError)
+
+
+def test_malformed_body_raises_infra_error(make_ctx: ContextFactory) -> None:
+    def garbled(request: httpx.Request) -> httpx.Response:
+        json_type = {"Content-Type": "application/json"}
+        return httpx.Response(200, headers=json_type, content=b"<html>busy</html>")
+
+    graph = Entra(graph_ctx(make_ctx, httpx.MockTransport(garbled)))
+    with pytest.raises(InfraError, match="GET /me failed") as raised:
+        graph.me()
+    assert isinstance(raised.value.__cause__, ValueError)
+
+
+def test_network_error_raises_infra_error(make_ctx: ContextFactory) -> None:
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("connection refused", request=request)
+
+    graph = Entra(graph_ctx(make_ctx, httpx.MockTransport(refuse)))
+    with pytest.raises(InfraError, match="GET /me failed") as raised:
+        graph.me()
+    assert isinstance(raised.value.__cause__, httpx.ConnectError)
+
+
+def _token_401() -> ClientAuthenticationError:
+    """A token failure whose 401 body azure-core parsed into ``.error``."""
+    url = "https://login.microsoftonline.com/token"
+    fixture = Fixture.model_validate(
+        {
+            "source": "docs",
+            "doc": "https://learn.microsoft.com/en-us/graph/errors",
+            "request": {"method": "POST", "url": url},
+            "response": {
+                "status": 401,
+                "body": {
+                    "error": {
+                        "code": "InvalidAuthenticationToken",
+                        "message": "Access token has expired or is not yet valid.",
+                    }
+                },
+            },
+        }
+    )
+    client: PipelineClient[HttpRequest, HttpResponse] = PipelineClient(
+        url, transport=ReplayTransport([fixture])
+    )
+    with client:
+        response = client.send_request(HttpRequest("POST", url))
+        response.read()
+    return ClientAuthenticationError(response=response)
+
+
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [
+        (
+            ClientAuthenticationError("no token for this test"),
+            "no token for this test",
+        ),
+        (
+            _token_401(),
+            "401 InvalidAuthenticationToken: "
+            "Access token has expired or is not yet valid.",
+        ),
+    ],
+)
+def test_credential_failure_reads_as_the_azure_reason(
+    make_ctx: ContextFactory, error: ClientAuthenticationError, reason: str
+) -> None:
+    class Refusing(StaticAsyncCredential):
+        async def get_token(self, *scopes: str, **kwargs: object) -> AccessToken:
+            raise error
+
+    auth = AzureAuth(
+        StaticCredential(),
+        graph_credential=Refusing(),
+        graph_transport=httpx.MockTransport(GraphReplay([])),
+    )
+    with pytest.raises(InfraError) as raised:
+        Entra(make_ctx(azure=auth)).me()
+    assert str(raised.value) == f"GET /me failed: {reason}"
+    assert raised.value.__cause__ is error
+
+
+def test_dry_run_sends_nothing(
+    make_ctx: ContextFactory, capsys: pytest.CaptureFixture[str]
+) -> None:
+    graph = Entra(make_ctx(dry_run=True))
+    assert (
+        graph.me(),
+        graph.tenant_id(),
+        graph.find_app("a"),
+        graph.is_member(SP, GROUP),
+        graph.app_owners(APP_OBJ),
+    ) == (
+        "<my-object-id>",
+        "<tenant-id>",
+        None,
+        False,
+        frozenset(),
+    )
+    logged = capsys.readouterr().err
+    for label in (
+        "GET /me",
+        "GET /organization",
+        "GET /applications?$filter=displayName eq 'a'",
+        f"POST /directoryObjects/{SP}/checkMemberGroups",
+        f"GET /applications/{APP_OBJ}/owners",
+    ):
+        assert f"+ {label}" in logged
+
+
+def test_empty_mock_transport_raises_on_any_request(make_ctx: ContextFactory) -> None:
+    graph = Entra(graph_ctx(make_ctx, httpx.MockTransport(GraphReplay([]))))
+    with pytest.raises(UnrecordedRequestError):
+        graph.me()
+
+
+def test_each_call_builds_and_closes_its_own_credential(
+    make_ctx: ContextFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made: list[Closing] = []
+
+    class Closing(StaticAsyncCredential):
+        closed = False
+
+        def __init__(self) -> None:
+            made.append(self)
+
+        async def close(self) -> None:
+            self.closed = True
+
+    monkeypatch.setattr(entra, "DefaultAzureCredential", Closing)
+    served = GraphReplay([load_fixture("graph", "me"), load_fixture("graph", "me")])
+    auth = AzureAuth(StaticCredential(), graph_transport=httpx.MockTransport(served))
+    graph = Entra(make_ctx(azure=auth))
+    assert (graph.me(), graph.me()) == (ME, ME)
+    assert len(made) == 2
+    assert all(c.closed for c in made)
+    served.assert_all_used()
+
+
+def test_an_injected_transport_is_never_closed(make_ctx: ContextFactory) -> None:
+    class Spy(httpx.MockTransport):
+        closes = 0
+
+        async def aclose(self) -> None:
+            self.closes += 1
+
+    served = GraphReplay([load_fixture("graph", "me"), load_fixture("graph", "me")])
+    spy = Spy(served)
+    graph = Entra(graph_ctx(make_ctx, spy))
+    assert (graph.me(), graph.me()) == (ME, ME)
+    assert spy.closes == 0
+    served.assert_all_used()
+
+
+def test_without_a_transport_each_call_closes_its_own(
+    make_ctx: ContextFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    served = GraphReplay([load_fixture("graph", "me"), load_fixture("graph", "me")])
+    replayed = httpx.MockTransport(served)
+    built: list[Owned] = []
+
+    class Owned(httpx.AsyncHTTPTransport):
+        def __init__(self, *, http2: bool) -> None:
+            super().__init__(http2=http2)
+            self.http2, self.closed = http2, False
+            built.append(self)
+
+        async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+            return await replayed.handle_async_request(request)
+
+        async def __aexit__(
+            self,
+            exc_type: type[BaseException] | None = None,
+            exc_value: BaseException | None = None,
+            traceback: TracebackType | None = None,
+        ) -> None:
+            self.closed = True
+            await super().__aexit__(exc_type, exc_value, traceback)
+
+    # entra builds its transport as httpx.AsyncHTTPTransport, so patch it there.
+    monkeypatch.setattr(httpx, "AsyncHTTPTransport", Owned)
+    auth = AzureAuth(StaticCredential(), graph_credential=StaticAsyncCredential())
+    graph = Entra(make_ctx(azure=auth))
+    assert (graph.me(), graph.me()) == (ME, ME)
+    assert [(t.http2, t.closed) for t in built] == [(True, True), (True, True)]
+    served.assert_all_used()

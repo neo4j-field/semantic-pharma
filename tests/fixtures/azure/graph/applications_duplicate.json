@@ -1,0 +1,33 @@
+{
+  "source": "docs",
+  "doc": "https://learn.microsoft.com/en-us/graph/api/application-list?view=graph-rest-1.0",
+  "request": {
+    "method": "GET",
+    "url": "https://graph.microsoft.com/v1.0/applications?$filter=displayName eq 'pharma-analyst'"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#applications",
+      "value": [
+        {
+          "id": "00000000-0000-0000-0000-0000000000b2",
+          "appId": "00000000-0000-0000-0000-0000000000b1",
+          "displayName": "pharma-analyst",
+          "publisherDomain": "example.com",
+          "signInAudience": "AzureADMyOrg"
+        },
+        {
+          "id": "00000000-0000-0000-0000-0000000000b4",
+          "appId": "00000000-0000-0000-0000-0000000000b3",
+          "displayName": "pharma-analyst",
+          "publisherDomain": "example.com",
+          "signInAudience": "AzureADMyOrg"
+        }
+      ]
+    }
+  }
+}
