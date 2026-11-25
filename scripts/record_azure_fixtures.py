@@ -14,7 +14,11 @@ Before a file is written, the scrubber swaps real values for fixed fakes:
 - the known ids (subscription, workspace, lakehouse, capacity, SQL endpoint,
   tenant, me, app, service principal and group) for the fake GUIDs the docs
   fixtures use, and every other GUID for a numbered fake;
-- the resource group, capacity and access connector names;
+- the resource group, capacity and access connector names, and in any ARM id
+  (/resourceGroups/<group>/providers/<namespace>/<type>/<name>) each group or
+  resource name no setting named, as OtherRG<N>, othercap<N> for a capacity or
+  otherres<N> otherwise. A child resource name further down the path is not
+  caught and is left to the hand diff;
 - every email address, guest UPNs (name_domain#EXT#@tenant) included, the
   names of each user object, and the organization's name and domains. A user or
   organization object keeps only listed keys, and its mail and
@@ -32,9 +36,10 @@ Before a file is written, the scrubber swaps real values for fixed fakes:
 - bearer tokens and JWTs, in URLs, headers and bodies.
 Only the headers the replay fixtures use are kept. Then a check reads each
 file's text, as written and percent-decoded. A real GUID, a known real value, a
-real email, a guest marker (#EXT#) or a token raises ScrubError, and the group
-writes no file. The check cannot see a name it never learned, so sem1's diff
-before copying stays the last gate.
+real email, a guest marker (#EXT#), an ARM group or resource name that is not a
+fake, or a token raises ScrubError, and the group writes no file. The check
+cannot see a name it never learned, so sem1's diff before copying stays the
+last gate.
 
 A read whose response is not 2xx raises RecorderError, so a retry, a claims
 challenge or a 404 is never saved under a success name.
@@ -46,7 +51,8 @@ Groups, chosen with --only (repeatable, default all):
   onelake_table        item 7
 
 Settings come from pharma_settings (PHARMA_ENV_FILE): AZURE_SUBSCRIPTION_ID,
-AZURE_RESOURCE_GROUP, FABRIC_CAPACITY_NAME, AZURE_ACCESS_CONNECTOR_NAME,
+AZURE_RESOURCE_GROUP, FABRIC_CAPACITY_NAME, AZURE_ACCESS_CONNECTOR_NAME (default
+pharma-onelake-connector, as in pharma-infra databricks federation),
 FABRIC_WORKSPACE_ID, FABRIC_LAKEHOUSE_ID, FABRIC_SMOKE_TABLE (default
 MATERIAL_NDC_XREF), and principals.yaml for the app name.
 
@@ -83,6 +89,7 @@ from azure.mgmt.fabric import FabricMgmtClient
 from pydantic import BaseModel, ConfigDict, JsonValue
 
 from pharma_infra.core.context import Context
+from pharma_infra.databricks.federation import DEFAULT_CONNECTOR
 from pharma_infra.fabric.entra import Entra
 from pharma_infra.fabric.principals import role_principals
 from pharma_infra.fabric.smoke import SMOKE_TABLE
@@ -143,6 +150,12 @@ _FAKE_DESCRIPTION = "Fake description."
 
 _GUID = re.compile(r"\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b", re.IGNORECASE)
 _EMAIL = re.compile(r"[\w.%+'#-]+@(?:[\w-]+\.)+[a-z]{2,}", re.IGNORECASE)
+# An ARM resource id. A GUID segment is left to the GUID scrub.
+_ARM_ID = re.compile(
+    r"/resourceGroups/(?P<group>[^/?#&\"'\s]+)"
+    r"(?:/providers/[\w.]+/(?P<type>\w+)/(?P<name>[^/?#&\"'\s]+))?",
+    re.IGNORECASE,
+)
 _TOKEN = re.compile(r"\bbearer\s+\S+|\beyJ[\w-]+\.[\w-]+(?:\.[\w-]*)?", re.IGNORECASE)
 
 
@@ -319,6 +332,8 @@ class Scrubber:
         self, aliases: Mapping[str, str], counters: Counters | None = None
     ) -> None:
         self._aliases: dict[str, str] = {}
+        # Every fake, lowercased, so the ARM check can tell a fake name.
+        self._fake_names: set[str] = set()
         self._fakes = {g.lower() for g in globals().values() if _is_guid(g)}
         self._compiled: re.Pattern[str] | None = None
         counters = counters or Counters()
@@ -331,6 +346,7 @@ class Scrubber:
         """Swap ``real`` for ``fake`` everywhere. An empty value is ignored."""
         if _is_guid(fake):
             self._fakes.add(fake.lower())
+        self._fake_names.add(fake.lower())
         if not real or real.lower() == fake.lower():
             return
         self._aliases[real.lower()] = fake
@@ -356,6 +372,8 @@ class Scrubber:
                 raise ScrubError(f"{name}: a real GUID is left")
             if any(not e.lower().endswith(_FAKE_EMAIL) for e in _EMAIL.findall(view)):
                 raise ScrubError(f"{name}: a real email is left")
+            if any(self._unlearned(m) for m in _ARM_ID.finditer(view)):
+                raise ScrubError(f"{name}: an ARM group or resource name is left")
             pattern = self._pattern()
             if pattern is not None and pattern.search(view):
                 raise ScrubError(f"{name}: a known real value is left")
@@ -466,11 +484,35 @@ class Scrubber:
 
     def _text(self, text: str) -> str:
         text = _TOKEN.sub("fake-token", text)
+        self._learn_arm(text)
         pattern = self._pattern()
         if pattern is not None:
             text = pattern.sub(lambda m: self._aliases[m.group().lower()], text)
         text = _GUID.sub(lambda m: self._guid(m.group()), text)
         return _EMAIL.sub(lambda m: self._email(m.group()), text)
+
+    def _learn_arm(self, text: str) -> None:
+        # Alias, everywhere, each ARM id segment that no setting named.
+        for match in _ARM_ID.finditer(text):
+            unlearned = self._unlearned(match)
+            if match["group"] in unlearned:
+                self.alias(match["group"], f"OtherRG{next(self._names)}")
+            if match["name"] in unlearned:
+                kind = (
+                    "othercap" if match["type"].lower() == "capacities" else "otherres"
+                )
+                self.alias(match["name"], f"{kind}{next(self._names)}")
+
+    def _unlearned(self, match: re.Match[str]) -> list[str]:
+        segments = (match["group"], match["name"])
+        return [
+            s
+            for s in segments
+            if s is not None
+            and not _is_guid(s)
+            and s.lower() not in self._aliases
+            and s.lower() not in self._fake_names
+        ]
 
     def _guid(self, guid: str) -> str:
         if guid.lower() in self._fakes:
@@ -696,6 +738,11 @@ def _settings_aliases(ctx: Context, group: str) -> dict[str, str]:
     }
 
 
+def apply_defaults(ctx: Context) -> None:
+    """Fill a blank setting with the default pharma-infra uses for it."""
+    ctx.default_env("AZURE_ACCESS_CONNECTOR_NAME", DEFAULT_CONNECTOR)
+
+
 def _log(line: str) -> None:
     sys.stderr.write(line + "\n")
     sys.stderr.flush()
@@ -708,6 +755,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     ctx = Context.create(dry_run=False, assume_yes=False)
     ctx.require_env(*_NEEDS)
+    apply_defaults(ctx)
     with RequestsTransport() as inner:
         azure = RecordingTransport(inner, _log)
         graph = RecordingGraphTransport(

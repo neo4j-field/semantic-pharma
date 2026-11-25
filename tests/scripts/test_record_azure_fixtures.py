@@ -11,18 +11,26 @@ import importlib.util
 import json
 import sys
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import httpx
 import pytest
 from azure.core.pipeline.transport import HttpRequest as LegacyRequest
 
+from pharma_infra.core.context import Context
+from pharma_infra.databricks.federation import DEFAULT_CONNECTOR
 from pharma_load.azure_auth import AzureAuth
 from pharma_load.fabric_api import FabricClient
 from pharma_load.fabric_items import FabricItems
 
-from ..azure_replay import Fixture, ReplayTransport, StaticCredential, load_fixture
+from ..azure_replay import (
+    Fixture,
+    ReplayTransport,
+    StaticCredential,
+    load_fixture,
+    unrecorded_graph_transport,
+)
 
 _SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "record_azure_fixtures.py"
 
@@ -44,6 +52,8 @@ REAL_WS = "5d7f9b1c-3e5a-4b7c-9d1e-3f5a7b9c1d3e"
 REAL_USER = "7e9a1c3b-5d7f-4a1c-8e3b-5d7f9a1c3e5b"
 REAL_TENANT = "2c4e6a8b-0d2f-4e6a-8c0e-2f4a6c8e0a2c"
 API = "https://api.fabric.microsoft.com/v1"
+ARM = "https://management.azure.com"
+CAPACITIES = "Microsoft.Fabric/capacities"
 GUEST_UPN = "dana.realname_realcorp.com#EXT#@realtenant.onmicrosoft.com"
 
 
@@ -449,3 +459,115 @@ def test_an_other_object_that_keeps_its_name_raises(
     with pytest.raises(raf.ScrubError) as caught:
         _scrubber().scrub_all([_exchange(f"{API}/owners", _SP_OWNER)])
     assert "realcorp" not in str(caught.value).lower()
+
+
+def _arm_id(sub: str, group: str, kind: str, name: str) -> str:
+    return f"/subscriptions/{sub}/resourceGroups/{group}/providers/{kind}/{name}"
+
+
+def test_another_capacitys_arm_id_keeps_no_real_segment() -> None:
+    # sem1's live run: a capacity not ours kept its group and name in its ARM id.
+    ours, theirs = REAL_WS.replace("5d", "6d"), REAL_USER.replace("7e", "8e")
+    their_sub = REAL_TENANT.replace("2c", "3c")
+    capacities = {
+        "value": [
+            {"id": ours, "displayName": "realcap", "azureResourceId": _arm_id(
+                REAL_SUB, "rg-real", CAPACITIES, "realcap")},
+            {"id": theirs, "displayName": "theircap", "azureResourceId": _arm_id(
+                their_sub, "rg-theirs", CAPACITIES, "theircap")},
+        ]
+    }  # fmt: skip
+    their_group = f"{ARM}/subscriptions/{their_sub}/resourcegroups/rg-theirs"
+    scrubber = _scrubber()
+    scrubber.alias("realcap", "pharmacap")
+    scrubber.alias(ours, raf.FABRIC_CAPACITY)
+    scrubbed = scrubber.scrub_all(
+        [
+            _exchange(f"{API}/capacities", capacities),
+            _exchange(their_group, {"location": "westus"}),
+        ]
+    )
+    text = _text(scrubbed)
+    for real in ("rg-theirs", "theircap", "realcap", "rg-real", their_sub):
+        assert real not in text
+    mine, other = scrubbed[0].response.body["value"]
+    assert mine["azureResourceId"] == _arm_id(
+        raf.ARM_SUBSCRIPTION, "TestRG", CAPACITIES, "pharmacap"
+    )
+    *_, sub, _, group, _, _, _, name = other["azureResourceId"].split("/")
+    assert sub.startswith(raf._NUMBERED_PREFIX)
+    assert group.startswith("OtherRG")
+    assert name.startswith("othercap")
+    assert scrubbed[1].request.url.endswith(f"/resourcegroups/{group}")
+    for path, scrubbed_text in zip(
+        ("a.json", "b.json"), text.splitlines(), strict=True
+    ):
+        scrubber.check(path, scrubbed_text)
+
+
+@pytest.mark.parametrize(
+    "arm_id",
+    [
+        _arm_id(raf.ARM_SUBSCRIPTION, "rg-left", CAPACITIES, "pharmacap"),
+        _arm_id(raf.ARM_SUBSCRIPTION, "TestRG", CAPACITIES, "capleft"),
+    ],
+)
+def test_the_final_check_refuses_an_unlearned_arm_name(arm_id: str) -> None:
+    scrubber = raf.Scrubber({"rg-real": "TestRG", "realcap": "pharmacap"})
+    with pytest.raises(raf.ScrubError) as caught:
+        scrubber.check("arm.json", json.dumps({"azureResourceId": arm_id}))
+    message = str(caught.value)
+    assert "rg-left" not in message
+    assert "capleft" not in message
+
+
+def test_a_blank_connector_name_reads_the_pharma_infra_default() -> None:
+    sub = raf.ARM_SUBSCRIPTION
+    connector = DEFAULT_CONNECTOR
+    ctx = Context.create(
+        dry_run=False,
+        assume_yes=False,
+        environ={"AZURE_SUBSCRIPTION_ID": sub, "AZURE_RESOURCE_GROUP": "TestRG",
+                 "FABRIC_CAPACITY_NAME": "pharmacap",
+                 "AZURE_ACCESS_CONNECTOR_NAME": ""},
+    )  # fmt: skip
+    path = _arm_id(sub, "TestRG", "Microsoft.Databricks/accessConnectors", connector)
+    live_side = ReplayTransport(
+        [
+            load_fixture("arm", "capacity_get"),
+            _fx(f"{ARM}{path}",
+                {"id": path, "name": connector, "location": "westus",
+                 "type": "Microsoft.Databricks/accessConnectors", "properties": {}}),
+        ]
+    )  # fmt: skip
+    recorder = raf.RecordingTransport(live_side, lambda line: None)
+    graph = raf.RecordingGraphTransport(unrecorded_graph_transport, lambda line: None)
+    auth = AzureAuth(StaticCredential(), recorder)
+    raf.apply_defaults(ctx)
+    recorded = raf._arm(raf.Live(ctx, auth, recorder, graph), _scrubber())
+    live_side.assert_all_used()
+    assert [r.name for r in recorded] == ["capacity_get", "access_connector_get"]
+    assert raf._settings_aliases(ctx, "arm")[connector] == "pharma-connector"
+
+
+def test_main_fills_the_connector_default_before_any_group(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ctx = Context.create(
+        dry_run=False,
+        assume_yes=False,
+        environ={"AZURE_SUBSCRIPTION_ID": REAL_SUB, "AZURE_RESOURCE_GROUP": "rg-real",
+                 "FABRIC_WORKSPACE_ID": REAL_WS, "FABRIC_LAKEHOUSE_ID": REAL_USER,
+                 "AZURE_ACCESS_CONNECTOR_NAME": ""},
+    )  # fmt: skip
+    seen: list[tuple[str, str]] = []
+
+    def group(live: Any, scrubber: Any) -> list[Any]:  # noqa: ANN401
+        connector = live.ctx.get("AZURE_ACCESS_CONNECTOR_NAME")
+        seen.append((connector, scrubber._text(f"/accessConnectors/{connector}")))
+        return []
+
+    monkeypatch.setattr(raf, "Context", SimpleNamespace(create=lambda **_: ctx))
+    monkeypatch.setitem(raf.GROUPS, "arm", group)
+    assert raf.main(["--only", "arm", "--out", str(tmp_path)]) == 0
+    assert seen == [(DEFAULT_CONNECTOR, "/accessConnectors/pharma-connector")]
