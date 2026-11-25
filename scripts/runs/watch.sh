@@ -10,11 +10,11 @@ set -m
 # Usage: watch.sh -- <command> [args...]
 #
 # Settings, from the environment:
-#   RUNS_FILE     runs.jsonl to watch (default eval/results/B1/runs.jsonl)
+#   RUNS_FILE     runs.jsonl to watch (required)
 #   LOG_FILE      one line per step (required)
 #   CHILD_OUT     the command's stdout and stderr (required)
 #   MAX_RUNS      SIGINT once this many runs have finished (default 9)
-#   SPEND_CAP     SIGINT once spend reaches this many USD (default 47)
+#   SPEND_CAP     SIGINT once spend reaches this many USD (required)
 #   HOURLY_USD    wall-time cost per hour, added to spend (default 3.36)
 #   START_EPOCH   when wall time starts, in epoch seconds (default now)
 #   EXTRA_USD     spend made before the command, such as gateway-check (default 0)
@@ -29,11 +29,11 @@ set -m
 # attempt line, plus EXTRA_USD, plus HOURLY_USD per hour since START_EPOCH.
 # The exit code is the command's exit code.
 
-RUNS_FILE=${RUNS_FILE:-eval/results/B1/runs.jsonl}
+RUNS_FILE=${RUNS_FILE:-}
 LOG_FILE=${LOG_FILE:-}
 CHILD_OUT=${CHILD_OUT:-}
 MAX_RUNS=${MAX_RUNS:-9}
-SPEND_CAP=${SPEND_CAP:-47}
+SPEND_CAP=${SPEND_CAP:-}
 HOURLY_USD=${HOURLY_USD:-3.36}
 START_EPOCH=${START_EPOCH:-$(date +%s)}
 EXTRA_USD=${EXTRA_USD:-0}
@@ -46,8 +46,8 @@ if [[ ${1:-} != "--" || $# -lt 2 ]]; then
     echo "usage: watch.sh -- <command> [args...]" >&2
     exit 64
 fi
-if [[ -z $LOG_FILE || -z $CHILD_OUT ]]; then
-    echo "watch.sh needs LOG_FILE and CHILD_OUT" >&2
+if [[ -z $RUNS_FILE || -z $LOG_FILE || -z $CHILD_OUT || -z $SPEND_CAP ]]; then
+    echo "watch.sh needs RUNS_FILE, LOG_FILE, CHILD_OUT and SPEND_CAP" >&2
     exit 64
 fi
 shift

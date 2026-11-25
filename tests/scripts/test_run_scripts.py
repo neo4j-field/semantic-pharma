@@ -95,6 +95,7 @@ def watch(request: pytest.FixtureRequest, tmp_path: Path) -> Watch:
             "CHILD_OUT": str(tmp_path / "run.out"),
             "POLL_S": "0.1",
             "GRACE_S": "1",
+            "SPEND_CAP": "47",
             **settings,
         }
         return _run(bash, [str(WATCH), "--", bash, str(child)], env, log)
@@ -116,14 +117,20 @@ def test_watch_needs_a_command(tmp_path: Path) -> None:
         assert (ran.code, ran.err) == (64, "usage: watch.sh -- <command> [args...]\n")
 
 
-@pytest.mark.parametrize("missing", ["LOG_FILE", "CHILD_OUT"])
-def test_watch_needs_both_log_paths(missing: str, tmp_path: Path) -> None:
+@pytest.mark.parametrize("missing", ["RUNS_FILE", "LOG_FILE", "CHILD_OUT", "SPEND_CAP"])
+def test_watch_needs_each_required_setting(missing: str, tmp_path: Path) -> None:
     out = tmp_path / "run.out"
-    env = {"LOG_FILE": str(tmp_path / "log.txt"), "CHILD_OUT": str(out)}
+    env = {
+        "RUNS_FILE": str(tmp_path / "runs.jsonl"),
+        "LOG_FILE": str(tmp_path / "log.txt"),
+        "CHILD_OUT": str(out),
+        "SPEND_CAP": "5",
+    }
     del env[missing]
+    needs = "watch.sh needs RUNS_FILE, LOG_FILE, CHILD_OUT and SPEND_CAP\n"
     for bash in BASHES:
         ran = _run(bash, [str(WATCH), "--", "/usr/bin/true"], env, tmp_path / "log.txt")
-        assert (ran.code, ran.err) == (64, "watch.sh needs LOG_FILE and CHILD_OUT\n")
+        assert (ran.code, ran.err) == (64, needs)
         assert not out.exists()
         assert ran.log == []
 
