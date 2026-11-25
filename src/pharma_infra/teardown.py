@@ -632,9 +632,19 @@ def teardown_all(ctx: Context, *, delete_aura: bool = False) -> int:
                     ctx, TARGET_STEP, lambda: _verify_target(child, target), failed
                 )
             except TargetMismatchError as err:
-                # Every stop after the resume undoes it, once: disarm the guard.
-                note = _undo_resume(child, resumed=resumed, attempted=attempted)
+                # Every stop after the resume undoes it, once: disarm the guard
+                # first, so a failed undo is a note and the stop still wins.
+                was_resumed, was_attempted = resumed, attempted
                 resumed = attempted = False
+                try:
+                    note = _undo_resume(
+                        child, resumed=was_resumed, attempted=was_attempted
+                    )
+                except Exception as undo_err:  # noqa: BLE001 - the stop must win.
+                    note = (
+                        f" Could not undo the Fabric capacity resume: {undo_err}."
+                        " Run: pharma-infra fabric capacity suspend."
+                    )
                 raise InfraError(
                     f"{STOPPED} {err}.{note} Nothing was deleted."
                 ) from err

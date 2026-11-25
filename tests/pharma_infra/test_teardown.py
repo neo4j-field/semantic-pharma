@@ -1050,6 +1050,41 @@ def test_teardown_all_stops_on_a_target_mismatch(  # type: ignore[no-untyped-def
     assert shell.calls == []
 
 
+def test_a_failed_undo_on_a_mismatch_keeps_the_stop(  # type: ignore[no-untyped-def]
+    make_ctx, steps, shell, monkeypatch
+) -> None:
+    # The guard is disarmed before the undo, so the suspend is tried once and
+    # its error becomes a note in the stop, which is still the error raised.
+    steps.escape[SUSPEND] = RuntimeError("suspend exploded")
+    monkeypatch.setattr(teardown, "smoke", REAL_SMOKE)
+    transport, ctx = over(
+        make_ctx,
+        [
+            *capacity("capacity_get_paused"),
+            with_body("workspace_get", displayName="other-ws"),
+        ],
+        env=PAUSED_ENV,
+        workspace=(ws := _workspace()),
+    )
+    message = (
+        "Teardown stopped before any delete. The Fabric target does not match "
+        "the settings. Get Fabric workspace for FABRIC_WORKSPACE_ID: "
+        "expected displayName 'example-ws', got 'other-ws'. "
+        "Could not undo the Fabric capacity resume: suspend exploded. "
+        "Run: pharma-infra fabric capacity suspend. Nothing was deleted."
+    )
+    with pytest.raises(InfraError, match=f"^{re.escape(message)}$") as raised:
+        teardown.teardown_all(ctx)
+    assert type(raised.value) is InfraError
+    assert isinstance(raised.value.__cause__, teardown.TargetMismatchError)
+    transport.assert_all_used()
+    assert_removed_nothing(transport)
+    assert steps.calls == ["capacity resume", "capacity suspend"]
+    assert ws.genie.trashed == []
+    assert ws.schemas.deleted == []
+    assert shell.calls == []
+
+
 @pytest.mark.parametrize(
     "case",
     [
