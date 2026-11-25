@@ -77,9 +77,9 @@ def test_delete_empties_the_aura_settings(make_ctx, cloud, env, tmp_path) -> Non
     }
 
 
-def test_delete_keeps_local_docker_settings(
+def test_delete_keeps_local_docker_settings(  # type: ignore[no-untyped-def]
     make_ctx, shell, env, tmp_path, capsys
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     update_env({**LOCAL, "AURA_INSTANCE_ID": INSTANCE}, tmp_path / ".env")
     assert aura.run(make_ctx(env), "delete") == 0
     values = read_env_file(tmp_path / ".env")
@@ -87,18 +87,18 @@ def test_delete_keeps_local_docker_settings(
     assert "Keeping the NEO4J_* settings" in capsys.readouterr().err
 
 
-def test_delete_keeps_an_id_set_only_in_the_shell(
+def test_delete_keeps_an_id_set_only_in_the_shell(  # type: ignore[no-untyped-def]
     make_ctx, shell, env, tmp_path
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     update_env({**LOCAL, "AURA_INSTANCE_ID": "other"}, tmp_path / ".env")
     aura.run(make_ctx({**env, "AURA_INSTANCE_ID": INSTANCE}), "delete")
     assert _after(shell.calls[0], "delete") == INSTANCE
     assert read_env_file(tmp_path / ".env") == {**LOCAL, "AURA_INSTANCE_ID": "other"}
 
 
-def test_delete_counts_a_missing_instance_as_deleted(
+def test_delete_counts_a_missing_instance_as_deleted(  # type: ignore[no-untyped-def]
     make_ctx, shell, env, tmp_path, capsys
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     update_env(
         {"AURA_INSTANCE_ID": INSTANCE, "NEO4J_URI": AURA_URI, "NEO4J_PASSWORD": "p"},
         tmp_path / ".env",
@@ -154,9 +154,9 @@ def test_create_needs_the_aura_scope(make_ctx, shell, env) -> None:  # type: ign
     assert shell.calls == []
 
 
-def test_other_actions_pass_only_the_scope_flags_that_are_set(
+def test_other_actions_pass_only_the_scope_flags_that_are_set(  # type: ignore[no-untyped-def]
     make_ctx, shell, env
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     for settings, scope in (
         ({}, []),
         ({"AURA_PROJECT_ID": "proj"}, ["--project-id", "proj"]),

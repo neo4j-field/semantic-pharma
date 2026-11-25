@@ -155,9 +155,9 @@ def test_start_never_replaces_a_uri(make_ctx, shell, env, asker, tmp_path) -> No
     assert read_env_file(tmp_path / ".env") == aura
 
 
-def test_start_keeps_running_when_the_offer_is_declined(
+def test_start_keeps_running_when_the_offer_is_declined(  # type: ignore[no-untyped-def]
     make_ctx, shell, env, asker, tmp_path, capsys
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     _state(shell, "exited")
     asker.answer = "no"
     assert local.run(make_ctx(env, assume_yes=False), "start") == 0
@@ -166,9 +166,9 @@ def test_start_keeps_running_when_the_offer_is_declined(
     assert "NEO4J_URI=bolt://127.0.0.1:47687" in capsys.readouterr().err
 
 
-def test_start_offer_without_a_terminal_prints_the_lines(
+def test_start_offer_without_a_terminal_prints_the_lines(  # type: ignore[no-untyped-def]
     make_ctx, shell, env, tmp_path, capsys
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     _state(shell, "running")
     local.run(make_ctx(env, assume_yes=False, interactive=False), "start")
     assert not (tmp_path / ".env").exists()
@@ -200,9 +200,9 @@ def test_stop_keeps_the_volume(make_ctx, shell, env, capsys) -> None:  # type: i
 @pytest.mark.parametrize(
     ("state", "text"), [(None, "does not exist"), ("exited", "already stopped")]
 )
-def test_stop_does_nothing_when_not_running(
+def test_stop_does_nothing_when_not_running(  # type: ignore[no-untyped-def]
     make_ctx, shell, env, capsys, state, text
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     _state(shell, state)
     local.run(make_ctx(), "stop")
     assert len(shell.calls) == 1
@@ -218,9 +218,9 @@ def test_stop_dry_run_prints_the_stop(make_ctx, shell, env, capsys) -> None:  # 
 @pytest.mark.parametrize(
     ("state", "shown"), [("running", "running"), (None, "missing")]
 )
-def test_status_prints_the_state_and_uri(
+def test_status_prints_the_state_and_uri(  # type: ignore[no-untyped-def]
     make_ctx, shell, env, capsys, state, shown
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     _state(shell, state)
     assert local.run(make_ctx(), "status") == 0
     assert capsys.readouterr().out == (

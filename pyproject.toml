@@ -306,11 +306,6 @@ module = [
     "tests.pharma_infra.test_fabric_workspace",
     "tests.pharma_infra.test_principals",
     "tests.pharma_infra.test_teardown",
-    # Files for the next strict change.
-    "tests.pharma_infra.test_env",
-    "tests.pharma_infra.test_neo4j_aura",
-    "tests.pharma_infra.test_neo4j_aura_lifecycle",
-    "tests.pharma_infra.test_neo4j_local",
     # Files that fab2's open branches change.
     "tests.pharma_data.test_golden",
     "tests.pharma_data.test_holdout",
