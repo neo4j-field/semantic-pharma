@@ -121,10 +121,10 @@ The checker scores the facts it can read from the run. The fact grader judges th
 - **Old rows:** `scores` and `grade-facts` refuse a `checks.jsonl` row that has no `deferred` list. Such a row comes from an older checker, so run `pharma-score check` again.
 - **Fact grader:** `pharma-score grade-facts` makes one call for each run with deferred facts. The call gets only the deferred facts and the key fields they name. It uses the same grader prompt and model as `grade`. A run with an empty deferred list gets no call.
 - **fact_grades.jsonl:** `grade-facts` writes one row per graded run. The row holds `run_id`, `facts`, `owns_main`, `check_sha256`, `score`, `verdict`, `correct_facts`, `missed_or_wrong`, `rationale` and `usage`. `facts` names the deferred facts the call judged. `score` is the grader's own `s`. `owns_main` says whether a judged fact is main. The row also records `response_model`, the model id the response named.
-- **Stale rows:** `check_sha256` hashes the full request and the harness model. A changed answer, key, model or request setting makes the row stale. A rerun of `grade-facts` grades a stale row again and keeps every row whose hash still matches.
+- **Stale rows:** `check_sha256` hashes the full prompt text and the grader model id. A changed answer, key or model makes the row stale. A rerun of `grade-facts` grades a stale row again and keeps every row whose hash still matches.
 - **fact_grade_failures.jsonl:** `grade-facts` adds one line here for each reply that did not parse. The line holds `run_id`, `check_sha256`, `reply` and `error`. The run gets no fact grade row, and the batch goes on. The command then exits 1 and names the runs. A rerun of `grade-facts` retries them. No command reads this file as a grade or prints it, because a reply can quote the key.
-- **Rule score:** `rule_score` is the lower of `checker_part` and the grader part. The grader part is `s` when a judged fact is main. When no judged fact is main, an `s` below 1 becomes 0.5. A run with an empty deferred list has a grader part of 1.0.
-- **Missing fact grade:** `scores` refuses a run that has deferred facts and no fact grade, and it names the runs. A run with an infra error, a `context_too_long` run or a run with a human score does not use its rule score, so `scores` skips its check row.
+- **Rule score:** `rule_score` is the lower of `checker_part` and the grader part. The grader part is `s` when a deferred fact is main. When no deferred fact is main, an `s` below 1 becomes 0.5. A run with an empty deferred list has a grader part of 1.0.
+- **Missing fact grade:** `scores` refuses a run that has deferred facts and no fact grade, and it names the runs. `scores` skips the check rows of runs with an infra error and of `context_too_long` runs.
 
 ## Human review
 
@@ -246,7 +246,7 @@ The write-up must disclose these asymmetries.
 
 ## Known limits
 
-sem1 accepted these limits on 2026-11-24. They stay as they are, and the final report lists each one.
+sem1 accepted the first six limits on 2026-11-24. The seventh, unparseable full-check replies, comes from fab2's wave 2 review on 2026-11-25. Each limit stays as it is, and the final report lists each one.
 
 - **Changed-like headers:** The Q14 cell rule reads any column whose header holds the word "changed". So `Not changed`, `Qty changed` and `Changed by` count as Changed columns.
 - **PO id forms:** PO005788.02 and PO005788/02 still match PO005788, because only a hyphen or a word character ends a whole id. PO005788-02 is another PO.

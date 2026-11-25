@@ -22,6 +22,8 @@ Each run gets one final score of 0, 0.5 or 1. The final score comes from the fir
 
 Every eval question has a checker rule, so eval runs score by rule score unless a human reviewed them. A holdout question without a checker rule scores by grader.
 
+Each question carries equal weight. The arm mean is the mean of per-question means, where a per-question mean averages that arm's replicates of the question.
+
 ## Mixed scoring
 
 The checker scores the facts it can read from the run. The fact grader judges the facts that need a reading of the answer's wording.
@@ -69,7 +71,7 @@ The fact table gives each fact's owner. **C** is the checker and **G** is the gr
 | Q14 | recalls the earlier decision (S) | G |
 
 - **Q7 days of supply:** The checker tries two readings. The calendar-day reading expects the key's days of supply. The shipping-day reading expects the key's days of supply times 5/7. Both packs must pass under the same reading. So 1.29 with 1.89 passes and 0.92 with 1.35 passes. 1.3 with 1.3 fails, and 1.29 with 1.35 fails. When neither reading holds, the fact is deferred.
-- **Q8 and Q13 policy:** The checker passes the fact on an exact POL-DUA-01 or DUA-3P-07. With no id, the checker defers the fact. The checker never fails it by itself.
+- **Q8 and Q13 policy:** The checker passes the fact on an exact POL-DUA-01 or DUA-3P-07. With no id, the checker defers the fact. The fact grader judges a deferred fact against Q8's clause. The checker never fails it by itself.
 - **Q11 unaffected products:** The fact allows an answer to list the 11 goods FG-3001 to FG-3011.
 - **Q12 stockout now:** This fact is a main grader fact. The old checker rule passed almost any answer, including one that said no stockout is expected.
 - **Q12 recovery date:** This fact stays with the checker, so 2026-12-03 still fails it.
@@ -82,12 +84,10 @@ The fact table gives each fact's owner. **C** is the checker and **G** is the gr
 The replay passes when no run has a 0 against 1.0 disagreement and at most 5 of the 54 runs disagree by 0.5. Every disagreement goes on the human review list. If the replay fails, stop and send sem1 the list before the pilot. Do not change the rule after seeing the results.
 
 - **Baseline:** A disagreement compares the fact grader's `s` with result_from_facts over the same run's v11b values for the same deferred facts.
-- **Key and rule changes:** The replay reports key and rule changes separately. These are the Q2 window, the Q7 shipping-day reading and the Q8/Q13 policy rule. They do not count toward the 0 against 1.0 limit or the 5 of 54 limit.
+- **Key and rule changes:** The replay reports key and rule changes separately. These include the Q2 window, the Q7 shipping-day reading and the Q8/Q13 policy rule. They do not count toward the 0 against 1.0 limit or the 5 of 54 limit.
 - **Q8 and Q13 arm A:** Their disagreements go to human review.
 
 This rule was written on 2026-11-25, before the 54 paid calls.
-
-Each question carries equal weight. The arm mean is the mean of per-question means, where a per-question mean averages that arm's replicates of the question.
 
 ## Intervals and tests
 
@@ -161,8 +161,8 @@ The pilot runs one replicate per arm per eval question. Its purpose is to find i
 - **2026-11-24, SQL guard:** sqlglot 30.35.0 was evaluated against every guard and fence test statement (langgraph-lib-sqlguard 7c5e818, reviewed by fab2). Under both Databricks and T-SQL, it accepts 7 of the 45 statements the guard rejects, including SELECT 1 SHUTDOWN and SELECT 1 RECONFIGURE. The rule allows a switch only with no misses, so sql_guard.py is unchanged for the pilot.
 - **2026-11-24, Q11 unaffected products:** The Q11 fact "no unaffected product listed" allows an answer to list the 11 goods FG-3001 to FG-3011. The allowance comes from the golden key's `other_franchise_fgs_exposed` field. The Q11 check text now says the same thing. The user made this decision through sem1. The change was made before the pilot.
 - **2026-11-24, Q8 and Q13 policy fact:** The fact "cites the data-use policy" passes in the checker when the answer names POL-DUA-01 or DUA-3P-07 exactly. Otherwise the fact grader judges it against Q8's existing policy clause. Q8's check text is unchanged. Q13's check text gains the same clause. The user made this decision through sem1. The change was made before the pilot.
-- **2026-11-25, mixed scoring:** The checker now scores only the facts it can read from the run. The fact grader judges the deferred facts. The rule score is the lower of the checker part and the grader part, and it replaces the checker score as the second score source. An empty deferred list makes no call and gives 1.0. `scores` fails and names the runs when a run has deferred facts and no fact grade. The section "Mixed scoring" gives the rule and the fact table. Before, the checker scored every fact, and the grader score never counted for an eval question. The change was made before the pilot.
+- **2026-11-25, mixed scoring:** The checker now scores only the facts it can read from the run. The fact grader judges the deferred facts. The rule score is the lower of the checker part and the grader part, and it replaces the checker score as the second score source. An empty deferred list makes no call and gives a grader part of 1.0. `scores` fails and names the runs when a run has deferred facts and no fact grade. The section "Mixed scoring" gives the rule and the fact table. Before, the checker scored every fact, and the grader score never counted for an eval question. The change was made before the pilot.
 - **2026-11-25, fact owners:** The Q1, Q7, Q9 and Q12 word lists moved to the grader. The package A word lists for Q6, Q8, Q11, Q13 and Q14 moved to the grader too. fab1's review made Q12's "stockout now" a main grader fact, because the checker rule passed almost any answer. It also made Q7's days of supply pass only when both packs pass under the same reading. The change was made before the pilot.
 - **2026-11-25, full-check grade:** The full-check grader call keeps running on every run, next to the fact-grade call. It keeps the agreement table and the comparison with experiment 1. The user made this decision through sem1. The change was made before the pilot.
 - **2026-11-25, replay pass rule:** The section "Replay pass rule" sets the rule for the 54 experiment 1 re-scores. sem1 set the threshold. The rule was written before the 54 paid calls.
-- **2026-11-25, replay baseline:** Replay baseline set by sem1.
+- **2026-11-25, replay baseline:** sem1 set the replay baseline. A disagreement compares the fact grader's `s` with result_from_facts over the same run's v11b values for the same deferred facts. Key and rule changes are reported apart and do not count toward either limit. The rule was written before the 54 paid calls.

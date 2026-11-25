@@ -39,7 +39,7 @@ Related docs:
 | `transcripts/<run_id>.json` | `pharma-eval run` | The full run: system prompt, messages, tool calls and their envelopes. |
 | `raw/<run_id>.jsonl` | `pharma-eval run` | The run log: start, model, tool and end events. |
 | `transcripts/<run_id>.attempt<n>.json` | `pharma-eval run` | A retry's transcript. The first attempt has no suffix. |
-| `checks.jsonl` | `pharma-score check` | Deterministic checker scores. |
+| `checks.jsonl` | `pharma-score check` | Checker parts and deferred facts per run. |
 | `fact_grades.jsonl` | `pharma-score grade-facts` | Fact grader scores for each run's deferred facts. |
 | `fact_grade_failures.jsonl` | `pharma-score grade-facts` | Fact grader replies that did not parse. A reply can quote the key. |
 | `grades.jsonl` | `pharma-score grade` | Blind LLM grader scores. |
@@ -261,7 +261,7 @@ uv run pharma-score check --results-dir eval/results/B1
 
 ### 2. Run the fact grader
 
-The fact grader judges each run's deferred facts in `checks.jsonl`. It calls the model once for each run with deferred facts, through the AI Gateway. A run with no deferred facts gets no call. It takes `--grader-endpoint <name>` like `grade`.
+The fact grader judges each run's deferred facts in `checks.jsonl`. It calls the model once for each run with deferred facts, through the AI Gateway. A run with an empty deferred list gets no call. It takes `--grader-endpoint <name>` like `grade`.
 
 ```bash
 uv run pharma-score grade-facts --results-dir eval/results/B1
@@ -323,7 +323,7 @@ open eval/results/B1/human_review.csv
 
 This step merges the checks, fact grades, grades, audits and human scores. It finds `human_review_key.csv` next to `--human` by itself.
 
-- **Deferred facts:** `scores` refuses a run that has deferred facts and no fact grade, and it names the runs. Run `grade-facts` first. A run with an infra error, a `context_too_long` run or a run with a human score is skipped by this check.
+- **Deferred facts:** `scores` refuses a run that has deferred facts and no fact grade, and it names the runs. Run `grade-facts` first. This check skips runs with an infra error and `context_too_long` runs.
 
 ```bash
 uv run pharma-score scores --results-dir eval/results/B1 \
@@ -523,8 +523,8 @@ uv run pharma-infra env check
 | Exit 3 after `pharma-eval run` | Some runs still failed after their retries. | Fix the platform, then run the same command with `--rerun-infra`. |
 | Many Genie answers time out | Genie took longer than `timeout_s: 180`. | Keep those runs. A Genie timeout is a result, not an infra failure. |
 | `warning: ... is in neither answer key` | A question has no entry in the eval or holdout key. | Add the key entry, or pass `--holdout-key` with the right file. |
-| `runs [...] have deferred facts and no checker score; run pharma-score grade-facts` | A run has deferred facts and no fact grade. | Run `uv run pharma-score grade-facts`, then run `scores` again. |
-| `fact grader replies of runs [...] did not parse; a rerun of grade-facts retries them`, exit 1 | The fact grader returned a reply that is not valid JSON. | Run `uv run pharma-score grade-facts` again. It retries only those runs and stale ones. |
+| `runs [...] have deferred facts and no fact grade; run pharma-score grade-facts` | A run has deferred facts and no fact grade. | Run `uv run pharma-score grade-facts`, then run `scores` again. |
+| `fact grader replies of runs [...] did not parse; a rerun of grade-facts retries them`, exit 1 | The fact grader returned a reply that did not parse. | Run `uv run pharma-score grade-facts` again. It retries only those runs and stale ones. |
 | `... have no deferred list, so the file is from an older checker` | `checks.jsonl` came from a checker before mixed scoring. | Run `uv run pharma-score check` again. |
 | `human_review.csv exists; move it before drawing a new sample` | An earlier sample is in the batch folder. | Move both `human_review*.csv` files aside if you want a new draw. |
 | `... has review ids but ... human_review_key.csv does not exist` | The key file is missing or in another folder. | Put the key next to the review file, or pass `--human-key`. |
