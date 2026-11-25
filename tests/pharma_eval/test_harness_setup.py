@@ -730,18 +730,18 @@ def test_cmd_run_refuses_a_holdout_key_without_a_version(
 def test_cmd_run_refuses_a_stale_holdout_key(
     root: Path, tmp_path: Path, no_credentials: dict[Role, Principal]
 ) -> None:
-    """The holdout file was rewritten as version 2, but the key is still for 1."""
+    """The holdout file was rewritten as version 3, but the key is still for 2."""
     text = (root / "eval/questions/holdout.yaml").read_text(encoding="utf-8")
-    assert "\nversion: 1\n" in text
-    rewritten = tmp_path / "holdout_v2.yaml"
-    rewritten.write_text(text.replace("\nversion: 1\n", "\nversion: 2\n"))
+    assert "\nversion: 2\n" in text
+    rewritten = tmp_path / "holdout_v3.yaml"
+    rewritten.write_text(text.replace("\nversion: 2\n", "\nversion: 3\n"))
     args = _holdout_run(root, tmp_path, _holdout_key(root))
     args.holdout_questions = [rewritten]
     with pytest.raises(ConfigError) as exc:
         cli.cmd_run(args)
     message = str(exc.value)
-    assert "holdout version 1" in message
-    assert f"{rewritten} is version 2" in message
+    assert "holdout version 2" in message
+    assert f"{rewritten} is version 3" in message
 
 
 def test_cmd_run_refuses_a_holdout_key_with_changed_check_text(

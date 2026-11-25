@@ -46,7 +46,7 @@ def test_dev_set_is_separate(root: Path) -> None:
 def test_holdout_flag_and_select(root: Path) -> None:
     holdout = load_questions(root / "eval/questions/holdout.yaml", holdout=True)
     assert holdout.holdout
-    assert holdout.version == 1
+    assert holdout.version == 2
     assert holdout.questions
     assert all(q.holdout for q in holdout.questions)
     qset = load_questions(root / "eval/questions/questions.yaml", holdout=False)

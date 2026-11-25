@@ -6,7 +6,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, Any
 
-import yaml
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -19,6 +18,7 @@ from pydantic import (
 
 from pharma_data.question_header import QuestionHeaderError, read_header
 from pharma_eval.records import Role
+from pharma_semantic.shared.question_file import QuestionFileError, read_question_file
 from pharma_semantic.shared.tool_contract import Platform
 
 POLICY_IDS = frozenset(
@@ -174,11 +174,13 @@ def load_questions(path: Path, *, holdout: bool | None = None) -> QuestionSet:
     says which kind of file the caller expects: True needs the flag, False refuses
     it, and None takes the file as it is.
     """
-    data = yaml.safe_load(path.read_text(encoding="utf-8"))
-    if not isinstance(data, dict) or "questions" not in data:
-        raise QuestionSetError(f"{path} has no 'questions' list")
     try:
-        header = read_header(data)
+        read = read_question_file(path, "questions")
+    except QuestionFileError as exc:
+        raise QuestionSetError(str(exc)) from exc
+    top = dict(read.top)
+    try:
+        header = read_header(top)
     except QuestionHeaderError as exc:
         raise QuestionSetError(f"{path}: {exc}") from exc
     is_holdout = header.holdout
@@ -190,13 +192,15 @@ def load_questions(path: Path, *, holdout: bool | None = None) -> QuestionSet:
         raise QuestionSetError(
             f"{path} is a holdout file; pass it as the holdout questions"
         )
-    questions = tuple(_question(entry, is_holdout) for entry in data["questions"])
+    questions = tuple(
+        _question(dict(entry.fields), is_holdout) for entry in read.entries
+    )
     ids = [q.id for q in questions]
     if len(ids) != len(set(ids)):
         raise QuestionSetError(f"{path} has duplicate question ids")
     return QuestionSet(
         path=path,
-        as_of=str(data.get("as_of", "")),
+        as_of=str(top.get("as_of", "")),
         questions=questions,
         holdout=is_holdout,
         version=header.version,

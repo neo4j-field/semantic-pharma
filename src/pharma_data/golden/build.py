@@ -13,10 +13,11 @@ from typing import Any
 from pharma_data.golden.checks import CHECKS, change_log
 from pharma_data.golden.db import Session, connect, load_knowledge
 from pharma_data.golden.holdout import (
-    HOLDOUT_CHECKS,
     HOLDOUT_QUESTIONS,
     HOLDOUT_YAML,
+    holdout_check,
     holdout_version,
+    to_json,
 )
 from pharma_data.golden.questions import QUESTIONS, Answer, Context
 from pharma_data.spec import KNOWLEDGE_FILES, LAST_WEEK_END
@@ -83,16 +84,25 @@ def build_golden(data: Path, out: Path) -> dict[str, dict[str, Any]]:
 def build_holdout(
     data: Path, out: Path, questions: Path = HOLDOUT_YAML
 ) -> dict[str, dict[str, Any]]:
-    """Compute the holdout answers and write them with the version of the holdout
-    question file. The check rule log is untouched."""
+    """Compute the holdout answers and write them. The check rule log is untouched.
+
+    The key's top-level version is the version of the questions file.
+    """
     manifest = load_manifest(data / "manifest.json")
     version = holdout_version(questions)
-    entries = compute_answers(data, HOLDOUT_QUESTIONS, HOLDOUT_CHECKS)
-    _write_key(
-        manifest.as_of,
-        manifest.manifest_hash,
-        entries,
-        out / HOLDOUT_FILE,
-        version,
-    )
+    con = connect(data)
+    try:
+        session = Session(con)
+        entries: dict[str, dict[str, Any]] = {}
+        for qid, question in HOLDOUT_QUESTIONS.items():
+            answer = question(session)
+            entries[qid] = {
+                "answer": to_json(answer),
+                "check": holdout_check(qid, answer),
+                "golden_sql": session.take(),
+            }
+    finally:
+        con.close()
+    path = out / HOLDOUT_FILE
+    _write_key(manifest.as_of, manifest.manifest_hash, entries, path, version)
     return entries

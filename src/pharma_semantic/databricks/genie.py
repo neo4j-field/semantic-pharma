@@ -26,13 +26,10 @@ rejected with INVALID_PARAMETER_VALUE.
 from __future__ import annotations
 
 import re
-import unicodedata
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
-
-import yaml
 
 from pharma_semantic.databricks.common import (
     CERTIFIED,
@@ -55,6 +52,11 @@ from pharma_semantic.databricks.uc_metadata import (
     table_policies,
 )
 from pharma_semantic.shared.knowledge import metric_guidance, policy_columns
+from pharma_semantic.shared.question_file import (
+    QuestionFileError,
+    question_key,
+    read_question_file,
+)
 
 SPACE_VERSION = 2
 MAX_DATA_SOURCES = 50
@@ -223,58 +225,20 @@ class DevQuestion:
             raise CompileError(f"{self.id} has no question text")
 
 
-def question_key(text: str) -> str:
-    """Fold a question's text for comparison.
-
-    The text is NFKC normalized and casefolded. Each run of characters that
-    are not letters or digits becomes one space.
-    """
-    text = unicodedata.normalize("NFKC", text)
-    return re.sub(r"[\W_]+", " ", text.casefold()).strip()
-
-
 def _squashed(text: str) -> str:
     """The question key with no spaces, so S104 and S-104 compare equal."""
     return question_key(text).replace(" ", "")
 
 
-def _read_questions(
+def _read_pairs(
     path: Path, kind: str, keys: frozenset[str] | None = None
 ) -> list[tuple[str, str]]:
-    """Read a question file's ``(id, question)`` pairs.
-
-    The file must be a mapping with a non-empty ``questions`` list, and each
-    entry needs a text id and question. When ``keys`` is given, the file may
-    hold no other top-level key.
-    """
+    """The file's ``(id, question)`` pairs, read by the shared question reader."""
     try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError) as exc:
-        raise CompileError(
-            f"cannot read the {kind} questions at {path}: {exc}"
-        ) from exc
-    except yaml.YAMLError as exc:
-        raise CompileError(f"{path} is not valid YAML: {exc}") from exc
-    if not isinstance(data, dict):
-        raise CompileError(f"{path} is not a mapping with a 'questions' list")
-    if keys is not None and (extra := sorted(set(data) - keys)):
-        raise CompileError(f"{path} has unknown keys {extra}")
-    questions = data.get("questions")
-    if not isinstance(questions, list):
-        raise CompileError(f"{path}: 'questions' is not a list")
-    if not questions:
-        raise CompileError(f"{path} has no questions")
-    pairs = []
-    for n, q in enumerate(questions, 1):
-        if not isinstance(q, dict):
-            raise CompileError(f"{path}: question {n} is not a mapping")
-        qid, text = q.get("id"), q.get("question")
-        if not isinstance(qid, str) or not isinstance(text, str):
-            raise CompileError(f"{path}: question {n} needs a text id and question")
-        if not question_key(text):
-            raise CompileError(f"{path}: question {qid} has no question text")
-        pairs.append((qid, text))
-    return pairs
+        read = read_question_file(path, kind, keys)
+    except QuestionFileError as exc:
+        raise CompileError(str(exc)) from exc
+    return [(entry.id, entry.question) for entry in read.entries]
 
 
 def load_dev_questions(
@@ -295,7 +259,7 @@ def load_dev_questions(
             f"{path} is an eval question file. --dev-questions takes the dev set, "
             "eval/questions/dev.yaml."
         )
-    pairs = _read_questions(path, "dev", DEV_FILE_KEYS)
+    pairs = _read_pairs(path, "dev questions", DEV_FILE_KEYS)
     others = sorted(qid for qid, _ in pairs if not DEV_ID.fullmatch(qid))
     if others:
         raise CompileError(
@@ -309,7 +273,8 @@ def load_dev_questions(
         seen.add(qid)
     questions = [DevQuestion(qid, text) for qid, text in pairs]
     evals = [
-        (_squashed(text), qid) for qid, text in _read_questions(eval_questions, "eval")
+        (_squashed(text), qid)
+        for qid, text in _read_pairs(eval_questions, "eval questions")
     ]
     copies = [
         f"{q.id} has the text of eval question {eval_id}"

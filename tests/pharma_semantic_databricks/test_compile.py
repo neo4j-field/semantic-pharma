@@ -22,6 +22,7 @@ from pharma_semantic.databricks.common import (
 from pharma_semantic.databricks.compile import compile_all
 from pharma_semantic.databricks.context import BuildContext
 from pharma_semantic.shared.cli_common import EXIT_CONFIG
+from pharma_semantic.shared.question_file import QuestionFileError
 
 REPO = Path(__file__).resolve().parents[2]
 DEV_QUESTIONS = REPO / "eval" / "questions" / "dev.yaml"
@@ -228,13 +229,6 @@ def test_an_empty_dev_list_does_not_build_a_space(ctx: BuildContext) -> None:
         genie.build_space(ctx, [], [], [], [], [])
 
 
-def test_an_empty_dev_file_is_refused(tmp_path: Path) -> None:
-    path = tmp_path / "dev.yaml"
-    path.write_text("questions: []\n")
-    with pytest.raises(CompileError, match="has no questions"):
-        genie.load_dev_questions(path)
-
-
 def test_a_duplicate_dev_id_is_refused(tmp_path: Path) -> None:
     path = tmp_path / "dev.yaml"
     path.write_text(
@@ -242,13 +236,6 @@ def test_a_duplicate_dev_id_is_refused(tmp_path: Path) -> None:
         "  - {id: DEV01, question: c}\n"
     )
     with pytest.raises(CompileError, match=r"repeats the id DEV01"):
-        genie.load_dev_questions(path)
-
-
-def test_an_unknown_dev_file_key_is_refused(tmp_path: Path) -> None:
-    path = tmp_path / "dev.yaml"
-    path.write_text("version: 1\nquestion: []\nquestions: [{id: DEV01, question: a}]\n")
-    with pytest.raises(CompileError, match=r"unknown keys \['question'\]"):
         genie.load_dev_questions(path)
 
 
@@ -293,35 +280,17 @@ def test_a_missing_eval_file_fails_the_dev_load(tmp_path: Path) -> None:
         genie.load_dev_questions(DEV_QUESTIONS, eval_questions=tmp_path / "none.yaml")
 
 
-@pytest.mark.parametrize(
-    "text",
-    [
-        "questions:\n  - DEV01\n",
-        "questions:\n  - [DEV01, q]\n",
-        "questions: DEV01\n",
-        "- {id: DEV01, question: q}\n",
-    ],
-)
-def test_a_dev_entry_that_is_not_a_mapping_is_refused(
-    tmp_path: Path, text: str
-) -> None:
-    path = tmp_path / "dev.yaml"
-    path.write_text(text)
-    with pytest.raises(CompileError, match=r"not a mapping|not a list"):
-        genie.load_dev_questions(path)
-
-
-def test_a_missing_dev_file_is_refused(tmp_path: Path) -> None:
-    with pytest.raises(CompileError, match="cannot read the dev questions"):
-        genie.load_dev_questions(tmp_path / "dev.yaml")
-
-
-def test_a_dev_file_that_is_not_utf8_is_refused(tmp_path: Path) -> None:
-    path = tmp_path / "dev.yaml"
-    path.write_bytes(b"questions:\n  - {id: DEV01, question: \xff\xfe}\n")
+def test_a_dev_file_read_error_is_a_compile_error(tmp_path: Path) -> None:
     with pytest.raises(CompileError, match="cannot read the dev questions") as raised:
+        genie.load_dev_questions(tmp_path / "dev.yaml")
+    assert isinstance(raised.value.__cause__, QuestionFileError)
+
+
+def test_an_unknown_dev_file_key_is_refused(tmp_path: Path) -> None:
+    path = tmp_path / "dev.yaml"
+    path.write_text("version: 1\nquestion: []\nquestions: [{id: DEV01, question: a}]\n")
+    with pytest.raises(CompileError, match=r"unknown keys \['question'\]"):
         genie.load_dev_questions(path)
-    assert isinstance(raised.value.__cause__, UnicodeDecodeError)
 
 
 def test_every_eval_question_key_is_long_enough_to_guard() -> None:
