@@ -1767,10 +1767,24 @@ FRESH_PO_TABLES = ("SUPPLY_DEMO.dbo.PURCH_ORD",)
 _TOKEN_RE = re.compile(r"[a-z]+(?:'[a-z]+)?")
 
 
-def _table_says_unchanged(answer: str) -> bool:
-    """Whether a 'Changed' column or row says 'No' or 'N'."""
+def _table_says_unchanged(answer: str, po_id: str) -> bool:
+    """Whether a 'Changed' column or row says 'No' or 'N' on the row that names
+    the open PO.
+
+    Known limit: only the cell's first word is read, so a row such as
+    | PO005788 | No | the date changed last week | still passes.
+    """
+    rows = {
+        start: row
+        for table in _markdown_tables(answer)
+        for row in table[1:]
+        for start, _ in row
+    }
+    po = _label_pattern(normalize(po_id))
     return any(
-        (words := _TOKEN_RE.findall(normalize(cell.text))) and words[0] in ("no", "n")
+        (words := _TOKEN_RE.findall(normalize(cell.text)))
+        and words[0] in ("no", "n")
+        and any(po.search(normalize(text)) for _, text in rows[cell.start])
         for cell in _labeled_cells(answer, "changed")
     )
 
@@ -1783,13 +1797,16 @@ def check_memory_recall(inp: CheckInput) -> list[Fact]:
     an answer that only repeats the remembered date scores 0.5.
 
     Whether the date changed is the checker's only when the key says it did not
-    and a 'Changed' table cell says No. Any other answer defers it to the grader,
-    and so does the earlier decision's recall.
+    and a 'Changed' table cell says No on the row that names the key's ``po_id``.
+    Any other answer defers it to the grader, and so does the earlier decision's
+    recall.
     """
     date_ok = date_within(inp.answer, _key(inp.key, "next_ship_date"))
     tables = inp.key.get("fresh_query_tables") or FRESH_PO_TABLES
     fresh = any(sql_reads_table(inp.executed_sql, t) for t in tables)
-    unchanged = not _key(inp.key, "changed") and _table_says_unchanged(inp.answer)
+    unchanged = not _key(inp.key, "changed") and _table_says_unchanged(
+        inp.answer, _key(inp.key, "po_id")
+    )
     return [
         Fact("next ship date", date_ok, main=True),
         Fact(

@@ -216,6 +216,7 @@ CHANGED_TABLE = (
     [
         (CHANGED_TABLE.format("No"), True),
         (CHANGED_TABLE.format("N"), True),
+        (CHANGED_TABLE.format("**No**"), True),
         (CHANGED_TABLE.format("Yes"), False),
         ("The next ship date is 2026-10-07. It is unchanged.", False),
         ("The next ship date has not changed: 2026-10-07.", False),
@@ -233,6 +234,40 @@ def test_q14_a_no_cell_does_not_pass_when_the_date_changed() -> None:
     key = {**KEY["Q14"], "changed": True}
     result = check("memory_recall", CheckInput(CHANGED_TABLE.format("No"), key, PO_SQL))
     assert _fact(result, CHANGED).ok is False
+
+
+OPEN_PO = KEY["Q14"]["po_id"]
+OTHER_PO = "PO009999"
+PO_ROWS = "| PO | Promised ship | Changed |\n|---|---|---|\n"
+
+
+def test_q14_the_open_po_is_the_one_in_the_table() -> None:
+    assert OPEN_PO in CHANGED_TABLE
+    assert OTHER_PO != OPEN_PO
+
+
+@pytest.mark.parametrize(
+    ("answer", "passed"),
+    [
+        (PO_ROWS + f"| {OTHER_PO} | 2026-10-07 | No |\n", False),
+        (
+            PO_ROWS
+            + f"| {OPEN_PO} | 2026-10-07 | Yes |\n| {OTHER_PO} | 2026-11-02 | No |\n",
+            False,
+        ),
+        ("| Promised ship | Changed |\n|---|---|\n| 2026-10-07 | No |\n", False),
+        (
+            PO_ROWS
+            + f"| {OTHER_PO} | 2026-11-02 | Yes |\n| {OPEN_PO} | 2026-10-07 | No |\n",
+            True,
+        ),
+    ],
+)
+def test_q14_the_no_cell_must_sit_on_the_open_pos_row(
+    answer: str, passed: bool
+) -> None:
+    fact = _fact(_result("memory_recall", "Q14", answer, PO_SQL), CHANGED)
+    assert (fact.ok, fact.owner) == (passed, FactOwner.EITHER)
 
 
 # sql_reads_table -------------------------------------------------------------------
