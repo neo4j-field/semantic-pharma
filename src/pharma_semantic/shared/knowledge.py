@@ -15,12 +15,13 @@ import yaml
 
 from pharma_settings.resources import DEFAULT_NAMES
 
-from .knowledge_model import _join_path, _metric_link, _semantic_model
+from .knowledge_input import parse
+from .knowledge_model import JoinPathsFile, MetricLinksFile, SemanticModelFile
 from .knowledge_policy import (
     KNOWN_ROLES,
     ROLE_SEPARATOR,
     UNKNOWN_ROLE,
-    _policy,
+    PoliciesFile,
     column_policies,
     match_purpose,
     policy_columns,
@@ -179,7 +180,7 @@ def _items(data: dict[str, Any], key: str, file: str) -> list[tuple[str, Any]]:
 def load_policies(root: Path = DEFAULT_KNOWLEDGE_DIR) -> tuple[Policy, ...]:
     """Load and shape-check ``policies.yaml`` under ``root``."""
     data = _read_yaml(root / "policies.yaml")
-    return tuple(_policy(p, w) for w, p in _items(data, "policies", "policies.yaml"))
+    return tuple(p.build() for p in parse(PoliciesFile, data, "policies.yaml").policies)
 
 
 def load_knowledge(root: Path = DEFAULT_KNOWLEDGE_DIR) -> KnowledgeBase:
@@ -215,14 +216,6 @@ def load_knowledge(root: Path = DEFAULT_KNOWLEDGE_DIR) -> KnowledgeBase:
                 b.get("federated_namespace"),
             )
         )
-
-    raw_links = links.get("metrics") or {}
-    if not isinstance(raw_links, dict):
-        raise KnowledgeError("metric_links.yaml:metrics: expected a mapping")
-    metric_links = tuple(
-        _metric_link(name, raw, f"metric_links.yaml:metrics.{name}")
-        for name, raw in raw_links.items()
-    )
 
     business_rules = []
     for w, r in _items(rules, "business_rules", "business_rules.yaml"):
@@ -321,13 +314,15 @@ def load_knowledge(root: Path = DEFAULT_KNOWLEDGE_DIR) -> KnowledgeBase:
     return KnowledgeBase(
         platforms=tuple(platform_specs),
         semantic_models=tuple(
-            _semantic_model(m, w)
-            for w, m in _items(model, "semantic_model", "semantic_model.yaml")
+            m.build()
+            for m in parse(
+                SemanticModelFile, model, "semantic_model.yaml"
+            ).semantic_model
         ),
         join_paths=tuple(
-            _join_path(j, w) for w, j in _items(joins, "join_paths", "join_paths.yaml")
+            j.build() for j in parse(JoinPathsFile, joins, "join_paths.yaml").join_paths
         ),
-        metric_links=metric_links,
+        metric_links=parse(MetricLinksFile, links, "metric_links.yaml").build(),
         business_rules=tuple(business_rules),
         policies=load_policies(root),
         standards=tuple(standards),

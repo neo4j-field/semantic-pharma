@@ -1,0 +1,89 @@
+"""A bad knowledge entry fails the load with the file and the failing field."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+
+from pharma_semantic.shared.knowledge import KnowledgeError, load_knowledge
+
+
+@pytest.mark.parametrize(
+    ("file", "old", "new", "message"),
+    [
+        (
+            "join_paths.yaml",
+            "max_depth: 10",
+            'max_depth: "10"',
+            "join_paths.yaml:join_paths[1].max_depth: expected an integer",
+        ),
+        (
+            "policies.yaml",
+            "    owner: Compliance\n",
+            "    owner: [Compliance]\n",
+            "policies.yaml:policies[0].owner: expected a string",
+        ),
+        (
+            "policies.yaml",
+            'restricts: {tables: ["${PHARMA_DBX_DATA_CATALOG}.raw_3p.pathpt_lvl"]',
+            "restricts: {tables: {pathpt_lvl: 1}",
+            "policies.yaml:policies[0].restricts.tables: expected a list",
+        ),
+        (
+            "policies.yaml",
+            "policies:\n",
+            "polices: []\npolicies:\n",
+            "policies.yaml: unknown keys ['polices']",
+        ),
+        (
+            "policies.yaml",
+            "restricts: {purposes: [write, export]}",
+            "restricts: {purposes: [export]}",
+            "policies.yaml:policies[4].purpose_keywords.write: "
+            "not one of the policy's purposes",
+        ),
+        (
+            "policies.yaml",
+            "categories: [rep_ranking, rep_performance]",
+            "categories: [rep_ranking, write]",
+            "policies.yaml:policies[0].purpose_context.categories: "
+            "['write'] have no purpose_keywords",
+        ),
+        (
+            "metric_links.yaml",
+            "Market Access, status: ratified,",
+            "Market Access, status: [ratified],",
+            "metric_links.yaml:metrics.paid_rate.status: expected a string",
+        ),
+        (
+            "semantic_model.yaml",
+            "{dialect: ANSI_SQL, expression: abndn_flg}",
+            "{dialect: ANSI_SQL, expression: [abndn_flg]}",
+            "semantic_model.yaml:semantic_model[0].datasets[3].fields[5]"
+            ".expression.dialects[0].expression: expected a string",
+        ),
+    ],
+)
+def test_a_bad_value_names_the_file_and_field(
+    knowledge_copy: Path, file: str, old: str, new: str, message: str
+) -> None:
+    path = knowledge_copy / file
+    text = path.read_text(encoding="utf-8")
+    assert old in text
+    path.write_text(text.replace(old, new, 1), encoding="utf-8")
+    with pytest.raises(KnowledgeError, match=re.escape(message)):
+        load_knowledge(knowledge_copy)
+
+
+def test_every_bad_entry_in_a_file_is_reported(knowledge_copy: Path) -> None:
+    path = knowledge_copy / "policies.yaml"
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text.replace("    owner: Compliance\n", "", 2), encoding="utf-8")
+    with pytest.raises(KnowledgeError) as caught:
+        load_knowledge(knowledge_copy)
+    assert str(caught.value).splitlines() == [
+        "policies.yaml:policies[0]: missing keys ['owner']",
+        "policies.yaml:policies[1]: missing keys ['owner']",
+    ]
