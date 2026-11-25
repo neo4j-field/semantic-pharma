@@ -113,19 +113,19 @@ def test_find_capacity_by_name(make: Make, name: str, expected: str | None) -> N
         (
             ("workspaces_list", "workspaces_list_page2"),
             lambda items: items.find_workspace("Example-WS"),
-            "no workspaces named exactly 'Example-WS'; 'example-ws' differ only "
+            "no workspaces named exactly 'Example-WS'; 'example-ws' differs only "
             "in case",
         ),
         (
             ("capacities_list",),
             lambda items: items.find_capacity("f8 capacity"),
-            "no capacities named exactly 'f8 capacity'; 'F8 Capacity' differ only "
+            "no capacities named exactly 'f8 capacity'; 'F8 Capacity' differs only "
             "in case",
         ),
         (
             ("lakehouses_list",),
             lambda items: items.find_lakehouse(WS, "Example_LH"),
-            "no lakehouses named exactly 'Example_LH'; 'example_lh' differ only "
+            "no lakehouses named exactly 'Example_LH'; 'example_lh' differs only "
             "in case",
         ),
     ],

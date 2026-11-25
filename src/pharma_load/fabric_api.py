@@ -131,8 +131,9 @@ def one_named[N: _HasName](items: Iterable[N], name: str, what: str) -> N | None
     ]
     if case_matches:
         others = ", ".join(repr(n) for n in sorted(case_matches))
+        verb = "differs" if len(case_matches) == 1 else "differ"
         raise FabricApiError(
-            f"no {what} named exactly {name!r}; {others} differ only in case"
+            f"no {what} named exactly {name!r}; {others} {verb} only in case"
         )
     return None
 
