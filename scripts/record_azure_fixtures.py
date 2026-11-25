@@ -17,7 +17,10 @@ Before a file is written, the scrubber swaps real values for fixed fakes:
 - the resource group, capacity and access connector names, and in any ARM id
   (/resourceGroups/<group>/providers/<namespace>/<type>/<name>) each group or
   resource name no setting named, as OtherRG<N>, othercap<N> for a capacity or
-  otherres<N> otherwise. A child resource name further down the path is not
+  otherres<N> otherwise. That fake replaces the name only in ARM id segments
+  and in string values equal to it, so a group named like a word does not
+  rewrite that word in free text. Any other mention stays, and the check
+  refuses the file. A child resource name further down the path is not
   caught and is left to the hand diff;
 - every email address, guest UPNs (name_domain#EXT#@tenant) included, the
   names of each user object, and the organization's name and domains. A user or
@@ -70,7 +73,7 @@ import itertools
 import json
 import re
 import sys
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import TracebackType
@@ -334,8 +337,12 @@ class Scrubber:
         self._aliases: dict[str, str] = {}
         # Every fake, lowercased, so the ARM check can tell a fake name.
         self._fake_names: set[str] = set()
+        # ARM group and resource names no setting named, lowercased, to fakes.
+        # Swapped only in ARM ids and equal string values, but still checked.
+        self._arm: dict[str, str] = {}
         self._fakes = {g.lower() for g in globals().values() if _is_guid(g)}
         self._compiled: re.Pattern[str] | None = None
+        self._checked: re.Pattern[str] | None = None
         counters = counters or Counters()
         self._guids, self._names = counters.guids, counters.names
         self._other_names = counters.other_names
@@ -353,7 +360,7 @@ class Scrubber:
         # A value with nothing to encode would overwrite the raw fake.
         if (quoted := quote(real, safe="")) != real:
             self._aliases[quoted.lower()] = quote(fake, safe="")
-        self._compiled = None
+        self._compiled = self._checked = None
 
     def scrub_all(self, exchanges: Sequence[Exchange]) -> list[Recording]:
         """Two passes: the first learns every real value, the second uses them all."""
@@ -374,7 +381,7 @@ class Scrubber:
                 raise ScrubError(f"{name}: a real email is left")
             if any(self._unlearned(m) for m in _ARM_ID.finditer(view)):
                 raise ScrubError(f"{name}: an ARM group or resource name is left")
-            pattern = self._pattern()
+            pattern = self._check_pattern()
             if pattern is not None and pattern.search(view):
                 raise ScrubError(f"{name}: a known real value is left")
 
@@ -400,7 +407,7 @@ class Scrubber:
             case list():
                 return [self._value(item) for item in value]
             case str():
-                return self._text(value)
+                return self._arm.get(value.lower()) or self._text(value)
             case _:
                 return value
 
@@ -485,6 +492,7 @@ class Scrubber:
     def _text(self, text: str) -> str:
         text = _TOKEN.sub("fake-token", text)
         self._learn_arm(text)
+        text = _ARM_ID.sub(self._swap_arm, text)
         pattern = self._pattern()
         if pattern is not None:
             text = pattern.sub(lambda m: self._aliases[m.group().lower()], text)
@@ -492,16 +500,32 @@ class Scrubber:
         return _EMAIL.sub(lambda m: self._email(m.group()), text)
 
     def _learn_arm(self, text: str) -> None:
-        # Alias, everywhere, each ARM id segment that no setting named.
+        # Learn a fake for each ARM id segment that no setting named.
         for match in _ARM_ID.finditer(text):
             unlearned = self._unlearned(match)
             if match["group"] in unlearned:
-                self.alias(match["group"], f"OtherRG{next(self._names)}")
+                self._learn_arm_name(match["group"], f"OtherRG{next(self._names)}")
             if match["name"] in unlearned:
                 kind = (
                     "othercap" if match["type"].lower() == "capacities" else "otherres"
                 )
-                self.alias(match["name"], f"{kind}{next(self._names)}")
+                self._learn_arm_name(match["name"], f"{kind}{next(self._names)}")
+
+    def _learn_arm_name(self, real: str, fake: str) -> None:
+        self._fake_names.add(fake.lower())
+        self._arm[real.lower()] = fake
+        self._checked = None
+
+    def _swap_arm(self, match: re.Match[str]) -> str:
+        # The name comes after the group, so swapping it first keeps the
+        # group's offsets.
+        text, start = match.group(), match.start()
+        for key in ("name", "group"):
+            real = match[key]
+            if real is not None and (fake := self._arm.get(real.lower())):
+                begin, end = match.span(key)
+                text = text[: begin - start] + fake + text[end - start :]
+        return text
 
     def _unlearned(self, match: re.Match[str]) -> list[str]:
         segments = (match["group"], match["name"])
@@ -511,6 +535,7 @@ class Scrubber:
             if s is not None
             and not _is_guid(s)
             and s.lower() not in self._aliases
+            and s.lower() not in self._arm
             and s.lower() not in self._fake_names
         ]
 
@@ -534,11 +559,25 @@ class Scrubber:
             self.alias(domain, "example.com")
 
     def _pattern(self) -> re.Pattern[str] | None:
-        if self._compiled is None and self._aliases:
-            keys = sorted(self._aliases, key=len, reverse=True)
-            either = "|".join(map(re.escape, keys))
-            self._compiled = re.compile(rf"(?<![\w-])(?:{either})(?![\w-])", re.I)
+        """Every alias, for the swap."""
+        if self._compiled is None:
+            self._compiled = _words(self._aliases)
         return self._compiled
+
+    def _check_pattern(self) -> re.Pattern[str] | None:
+        """Every alias and every ARM-learned name, for the final check."""
+        if self._checked is None:
+            self._checked = _words([*self._aliases, *self._arm])
+        return self._checked
+
+
+def _words(keys: Iterable[str]) -> re.Pattern[str] | None:
+    """A pattern for any of ``keys`` as a whole word, or None for no keys."""
+    ordered = sorted(keys, key=len, reverse=True)
+    if not ordered:
+        return None
+    either = "|".join(map(re.escape, ordered))
+    return re.compile(rf"(?<![\w-])(?:{either})(?![\w-])", re.I)
 
 
 def _swap_name(value: JsonValue, real: str, fake: str) -> JsonValue:

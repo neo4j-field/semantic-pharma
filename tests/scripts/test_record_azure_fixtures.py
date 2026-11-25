@@ -9,6 +9,8 @@ from __future__ import annotations
 import asyncio
 import importlib.util
 import json
+import re
+import shutil
 import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -25,6 +27,7 @@ from pharma_load.fabric_api import FabricClient
 from pharma_load.fabric_items import FabricItems
 
 from ..azure_replay import (
+    FIXTURES,
     Fixture,
     ReplayTransport,
     StaticCredential,
@@ -506,6 +509,50 @@ def test_another_capacitys_arm_id_keeps_no_real_segment() -> None:
         scrubber.check(path, scrubbed_text)
 
 
+def test_a_learned_arm_name_is_swapped_in_arm_ids_and_in_equal_values() -> None:
+    theirs = _arm_id(raf.ARM_SUBSCRIPTION, "rg-theirs", CAPACITIES, "theircap")
+    body = {"id": theirs, "name": "theircap", "resourceGroup": "RG-THEIRS",
+            "tags": {"team": "ops"}}  # fmt: skip
+    scrubber = _scrubber()
+    [scrubbed] = scrubber.scrub_all([_exchange(f"{ARM}{theirs}", body)])
+    got = scrubbed.response.body
+    *_, group, _, _, _, name = got["id"].split("/")
+    assert group.startswith("OtherRG")
+    assert name.startswith("othercap")
+    assert (got["name"], got["resourceGroup"]) == (name, group)
+    assert scrubbed.request.url == f"{ARM}{got['id']}"
+    assert got["tags"] == {"team": "ops"}
+    text = _text([scrubbed])
+    assert "theirs" not in text.lower()
+    assert "theircap" not in text
+    scrubber.check("arm.json", text)
+
+
+def test_a_learned_arm_name_elsewhere_is_left_for_the_check_to_refuse() -> None:
+    # fab1's narrow substitution: a group named like a word must not rewrite
+    # that word in free text, where a silent swap would break the fixture.
+    theirs = _arm_id(raf.ARM_SUBSCRIPTION, "shared", CAPACITIES, "theircap")
+    note = "Moved to the shared pool."
+    scrubber = _scrubber()
+    [scrubbed] = scrubber.scrub_all(
+        [_exchange(f"{ARM}/capacities", {"id": theirs, "note": note})]
+    )
+    assert scrubbed.response.body["note"] == note
+    assert "/resourceGroups/OtherRG" in scrubbed.response.body["id"]
+    with pytest.raises(raf.ScrubError, match="a known real value is left") as caught:
+        scrubber.check("arm.json", _text([scrubbed]))
+    assert "shared" not in str(caught.value)
+
+
+def test_an_arm_name_learned_after_a_check_is_still_checked() -> None:
+    scrubber = _scrubber()
+    scrubber.check("first.json", json.dumps({"note": "Moved to the shared pool."}))
+    theirs = _arm_id(raf.ARM_SUBSCRIPTION, "shared", CAPACITIES, "theircap")
+    scrubber.scrub_all([_exchange(f"{ARM}/capacities", {"id": theirs})])
+    with pytest.raises(raf.ScrubError, match="a known real value is left"):
+        scrubber.check("second.json", json.dumps({"note": "Moved to the shared pool."}))
+
+
 @pytest.mark.parametrize(
     "arm_id",
     [
@@ -614,3 +661,57 @@ def test_a_lakehouse_with_no_sql_endpoint_records_and_passes_the_check(
         "SUPPLY_DEMO",
     )
     assert lakehouse.properties.sql_endpoint_properties is None
+
+
+# Fakes a recorder run numbers as it goes, which a fresh Scrubber never learned.
+_RUN_FAKES = re.compile(
+    rf"{raf._NUMBERED_PREFIX}\d{{12}}|\b(?:OtherRG|othercap|otherres)\d+\b"
+)
+_RECORDED_COUNT = 11
+
+
+def _check_recorded(root: Path) -> int:
+    """Run the final check over every *_recorded.json under ``root``."""
+    texts = {p: p.read_text() for p in sorted(root.glob("*/*_recorded.json"))}
+    # The recorder's fixed fakes, such as TestRG, and the run's numbered ones.
+    # Each setting reads as its own name, so no two settings share a key. The
+    # Scrubber already knows every fixed fake GUID, so one group is enough.
+    names = SimpleNamespace(get=lambda name: name)
+    fakes = set(raf._settings_aliases(names, "arm").values())
+    fakes |= {f for text in texts.values() for f in _RUN_FAKES.findall(text)}
+    scrubber = raf.Scrubber({})
+    for fake in fakes:
+        scrubber.alias(fake, fake)  # registers the fake and swaps nothing
+    for path, text in texts.items():
+        scrubber.check(f"{path.parent.name}/{path.name}", text)
+    return len(texts)
+
+
+def test_every_committed_recorded_fixture_passes_the_final_check() -> None:
+    # fab1's guard: a hand edit cannot bring a real value back in unnoticed.
+    assert _check_recorded(FIXTURES) == _RECORDED_COUNT
+
+
+@pytest.mark.parametrize(
+    ("planted", "reason"),
+    [
+        (REAL_SUB, "a real GUID is left"),
+        ("dana@realcorp.com", "a real email is left"),
+        (_arm_id(raf.ARM_SUBSCRIPTION, "rg-prod", CAPACITIES, "pharmacap"),
+         "an ARM group or resource name is left"),
+        (f"Bearer {'eyJ'}abc.def.ghi", "a bearer token is left"),
+    ],
+)  # fmt: skip
+def test_the_recorded_fixture_check_catches_a_planted_value(
+    tmp_path: Path, planted: str, reason: str
+) -> None:
+    for path in FIXTURES.glob("*/*_recorded.json"):
+        (tmp_path / path.parent.name).mkdir(exist_ok=True)
+        shutil.copy(path, tmp_path / path.parent.name / path.name)
+    target = tmp_path / "fabric" / "workspace_get_recorded.json"
+    data = json.loads(target.read_text())
+    data["response"]["body"]["description"] = planted
+    target.write_text(json.dumps(data, indent=2))
+    with pytest.raises(raf.ScrubError, match=reason) as caught:
+        _check_recorded(tmp_path)
+    assert str(caught.value).startswith("fabric/workspace_get_recorded.json: ")
