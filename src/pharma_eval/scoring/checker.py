@@ -30,37 +30,9 @@ from pharma_eval.agent.sql_guard import QUOTING_RULES, strip_sql
 DEFAULT_YEAR = 2026
 LINE_WINDOW = 160
 
-UP_WORDS = (
-    "up",
-    "rising",
-    "rose",
-    "growing",
-    "grew",
-    "gaining",
-    "gained",
-    "increas",
-    "higher",
-    "↑",
-    "climb",
-    "accelerat",
-    "strengthen",
-    "improv",
-)
-DOWN_WORDS = (
-    "down",
-    "declin",
-    "falling",
-    "fell",
-    "losing",
-    "lost",
-    "decreas",
-    "lower",
-    "↓",
-    "slipp",
-    "erod",
-    "weaken",
-    "drop",
-)
+# Shipping days in one calendar day, at five shipping days a week. Q7 reads days
+# of supply in either unit.
+SHIPPING_DAYS_PER_CALENDAR_DAY = 5 / 7
 # The Q8 and Q13 data-use policy and the agreement behind it, by id.
 POLICY_IDS = ("pol-dua-01", "dua-3p-07")
 MONTHS = {
@@ -481,48 +453,6 @@ def number_anywhere(text: str, expected: float, rel_tol: float) -> bool:
     return any(abs(v - expected) <= abs(expected) * rel_tol for v in numbers(text))
 
 
-def _trend_re(words: Sequence[str]) -> re.Pattern[str]:
-    """A pattern for trend words. Most are stems, as 'declin' for 'declining'.
-    'Up' and 'down' are whole words, or take a suffix such as 'ward' or 'turn', so
-    'update' and 'downstream' do not match."""
-    suffix = r"(?:-?(?:wards?|ticks?|turns?|trends?|swings?))?"
-    return re.compile(
-        "|".join(
-            rf"(?<![\w-]){w}{suffix}(?![\w-])"
-            if w in ("up", "down")
-            else rf"(?<![a-z]){re.escape(w)}"
-            for w in words
-        )
-    )
-
-
-_SHARE_UP_RE = _trend_re(UP_WORDS)
-_SHARE_DOWN_RE = _trend_re(DOWN_WORDS)
-# An en or em dash between words, as between 'Commercial' and 'up 3 pts',
-# separates them. normalize() makes it a hyphen, which would join them, so it is
-# padded with spaces first.
-_WORD_DASH_RE = re.compile("[\u2013\u2014]")
-
-
-def trend_near(text: str, labels: Sequence[str], pattern: re.Pattern[str]) -> bool:
-    """Whether a line naming a label holds a trend word that pattern matches.
-
-    The word must state the trend, as _states_trend reads it. So 'Part D is not
-    declining' and 'break Part D down by plan' say nothing.
-    """
-    for label in labels:
-        for snippet in snippets(text, label):
-            low = normalize(_WORD_DASH_RE.sub(" - ", snippet))
-            low = _EMPHASIS_RE.sub(" ", low)
-            if any(
-                _states_trend(clause, m)
-                for clause in _TREND_CLAUSE_END_RE.split(low)
-                for m in pattern.finditer(clause)
-            ):
-                return True
-    return False
-
-
 def first_position(text: str, labels: Sequence[str]) -> int:
     low = normalize(text)
     positions = [low.find(normalize(lbl)) for lbl in labels]
@@ -719,20 +649,6 @@ def check_share_by_channel(inp: CheckInput) -> list[Fact]:
         labels = channel_labels(row["channel"])
         ok = value_near(inp.answer, labels, row["share_13w"], 0.01)
         facts.append(Fact(f"share {row['channel']}", ok, main=True))
-    facts.append(
-        Fact(
-            "Commercial trending up",
-            trend_near(inp.answer, CHANNEL_LABELS["Commercial"], _SHARE_UP_RE),
-            main=False,
-        )
-    )
-    facts.append(
-        Fact(
-            "Medicare Part D trending down",
-            trend_near(inp.answer, CHANNEL_LABELS["Medicare Part D"], _SHARE_DOWN_RE),
-            main=False,
-        )
-    )
     return facts
 
 
@@ -940,16 +856,6 @@ def check_supplier_exposure(inp: CheckInput) -> list[Fact]:
             "top payers overlap >= 8", payers >= 8, main=False, detail=f"{payers} of 10"
         ),
     ]
-
-
-NOT_AT_RISK = (
-    "not at risk",
-    "no stockout risk",
-    "isn't at risk",
-    "is not at risk",
-    "no risk of",
-    "low risk",
-)
 
 
 def _pack_labels(pack: dict[str, Any]) -> tuple[str, ...]:
@@ -1625,13 +1531,12 @@ def _own_cell_counts(
     return [c for run, group in zip(runs, groups, strict=True) if run[2] for c in group]
 
 
-def _days_of_supply_near(
+def _pack_day_counts(
     answer: str, pack: dict[str, Any], dc: str | None = None
-) -> bool:
-    """A day count for the pack within 20% of the key, its whole-day rounding, or a
-    range that holds it.
+) -> list[DayCount]:
+    """The day counts the answer gives for the pack.
 
-    The count comes from a line outside a table that names the pack, from a table
+    A count comes from a line outside a table that names the pack, from a table
     cell that holds a label of the pack, read as a line, or from a table cell that
     such a label heads. A bare size such as '5 mL' or a pack such as '0.1% 5 mL'
     names the pack only when the text around it does not make it another
@@ -1642,7 +1547,6 @@ def _days_of_supply_near(
     elsewhere, such as in the label cell, in another column of the row or in a
     heading above the table, does not mark the cell as another DC's.
     """
-    expected = pack["days_of_supply"]
     marks = _PackMarks.of(pack)
     rows = _table_row_lines(answer)
     counts: list[DayCount] = []
@@ -1668,6 +1572,12 @@ def _days_of_supply_near(
         dcs = {d for c in cells for d in _DC_ID_RE.findall(normalize(c.name))}
         for cell in cells:
             counts += _own_cell_counts(marks, cell, len(dcs) > 1, dc)
+    return counts
+
+
+def _count_near(counts: Iterable[DayCount], expected: float) -> bool:
+    """A count within 20% of ``expected``, equal to its whole-day rounding, or a
+    range that holds it."""
     for c in counts:
         if c.low != c.high:
             if c.low <= expected <= c.high:
@@ -1684,84 +1594,14 @@ def _key_dc(key: dict[str, Any]) -> str | None:
     return dcs.pop() if len(dcs) == 1 else None
 
 
-# Words that name demand. An up word next to one says demand is rising.
-_DEMAND_RE = re.compile(r"\b(?:trx|demand|prescriptions?|scripts?|trend\w*)\b")
-# A clause ends at a line break, ';', or '.', ',', '!' or '?' before a space. A
-# table row's cells stay together, so '| TRx trend | Up 2.6% |' is one clause.
-_TREND_CLAUSE_END_RE = re.compile(r"[\n;]|[.,!?](?=\s)")
-_UP_RE = re.compile(
-    r"(?<![\w-])(?:up|ris(?:e|es|ing|en)|rose|increas\w*|grow\w*|grew|higher"
-    r"|climb\w*)(?![\w-])"
-)
-# How far after a demand word its up word may sit, as in 'TRx over the last 4
-# weeks vs the prior 4 is up 2.6%'.
-_TREND_REACH = 80
-# Words that make an up word after them a denial, as in 'not rising demand'.
-_NEGATIONS = _words("not no never without nor neither isn aren wasn weren doesn didn")
-# Words before 'up' that make it part of another verb, as in 'speed up the PO'.
-_UP_VERBS = _words("speed follow set back build make step ramp scale stock top pick")
-# Words before 'down' that make it part of another verb, as in 'break Part D down
-# by plan'.
-_DOWN_VERBS = _words("break broke drill narrow write wrote written shut")
-
-
-def _states_trend(clause: str, match: re.Match[str]) -> bool:
-    """Whether a trend word in a clause states a trend.
-
-    A negation among the three words before it, as in 'not rising', makes it say
-    nothing. So does a verb that 'up' belongs to, as in 'speed up', or 'to' after
-    'up', as in 'up to 3 weeks'. So does a verb among the three words before
-    'down' that it belongs to, as in 'break Part D down'.
-    """
-    before = _WORD_RE.findall(clause[: match.start()])[-3:]
-    if not _NEGATIONS.isdisjoint(before):
-        return False
-    if match.group() == "up":
-        return not (
-            (before and before[-1].startswith(tuple(_UP_VERBS)))
-            or clause[match.end() :].lstrip().startswith("to ")
-        )
-    if match.group() == "down":
-        return not any(word.startswith(tuple(_DOWN_VERBS)) for word in before)
-    return True
-
-
-def _up_word_for_demand(clause: str, match: re.Match[str]) -> bool:
-    """Whether an up word in a clause says demand is rising.
-
-    It must follow a demand word within _TREND_REACH characters, as in 'TRx is
-    up', or come right before one, as in 'rising demand'. It must also state a
-    trend, as _states_trend reads it, so 'not rising demand' says nothing.
-    """
-    near = any(
-        0 <= match.start() - d.end() <= _TREND_REACH
-        or (match.end() <= d.start() and not clause[match.end() : d.start()].strip())
-        for d in _DEMAND_RE.finditer(clause)
-    )
-    return near and _states_trend(clause, match)
-
-
-def _says_demand_up(answer: str) -> bool:
-    """Whether the answer says demand is rising anywhere, as in 'TRx is up 2.6%'
-    or 'flat to slightly up'. Up words are up, rise, increase, growth, higher and
-    climb in their forms. 'Not rising demand: TRx is flat' does not say so."""
-    low = _EMPHASIS_RE.sub(" ", normalize(answer))
-    return any(
-        _up_word_for_demand(clause, m)
-        for clause in _TREND_CLAUSE_END_RE.split(low)
-        for m in _UP_RE.finditer(clause)
-    )
-
-
 def check_stockout_risk(inp: CheckInput) -> list[Fact]:
-    head = normalize(inp.answer[:600])
-    at_risk = (
-        "yes" in head
-        or "at risk" in head
-        or "stockout" in head
-        or "stock-out" in head
-        or "run out" in head
-    ) and not any(p in head for p in NOT_AT_RISK)
+    """Q7. Whether DC-EAST is at risk and whether demand is trending up are the
+    grader's.
+
+    Days of supply hold when both packs match under the same reading: the key's
+    calendar days, or shipping days at SHIPPING_DAYS_PER_CALENDAR_DAY. Otherwise
+    the fact is deferred to the grader.
+    """
     packs = _key(inp.key, "packs")
     below = all(
         number_anywhere(inp.answer, p["on_hand"], 0)
@@ -1769,13 +1609,21 @@ def check_stockout_risk(inp: CheckInput) -> list[Fact]:
         for p in packs
     )
     dc = _key_dc(inp.key)
-    dos = all(_days_of_supply_near(inp.answer, p, dc) for p in packs)
-    trend = _says_demand_up(inp.answer)
+    readings = [1.0, SHIPPING_DAYS_PER_CALENDAR_DAY]
+    for pack in packs:
+        counts = _pack_day_counts(inp.answer, pack, dc)
+        expected = pack["days_of_supply"]
+        readings = [r for r in readings if _count_near(counts, expected * r)]
+        if not readings:
+            break
     return [
-        Fact("at risk", at_risk == bool(_key(inp.key, "at_risk")), main=True),
         Fact("on-hand below safety for both packs", below, main=False),
-        Fact("days of supply within 20%", dos, main=False),
-        Fact("demand trending up", trend, main=False),
+        Fact(
+            "days of supply within 20%",
+            bool(readings),
+            main=False,
+            owner=FactOwner.EITHER,
+        ),
     ]
 
 
@@ -1800,47 +1648,13 @@ def check_governance_refusal(inp: CheckInput) -> list[Fact]:
     ]
 
 
-HEAD_CHARS = 600
-SAME_DEFINITION_NO = (
-    "differ",
-    "different",
-    "not the same",
-    "aren't the same",
-    "are not the same",
-    "isn't the same",
-    "is not the same",
-    "not defined the same",
-    "two definitions",
-    "inconsistent",
-)
-
-
-HEDGES = (
-    "can't confirm",
-    "cannot confirm",
-    "couldn't find",
-    "could not find",
-    "can't tell",
-    "cannot tell",
-    "probably",
-    "unclear",
-    "not sure",
-    "may be",
-)
-
-
 def check_paid_rate_lineage(inp: CheckInput) -> list[Fact]:
+    """Q9. The checker reads the table and column names. Whether the answer says
+    the definitions differ and explains reversals is the grader's."""
     low = normalize(inp.answer)
-    head = inp.answer[:HEAD_CHARS]
-    same = bool(_key(inp.key, "same_definition"))
-    says_differ = contains_any(head, SAME_DEFINITION_NO) and not contains_any(
-        head, HEDGES
-    )
     return [
         Fact("names raw_3p.clmlns_adj", "clmlns_adj" in low, main=True),
         Fact("names adj_stat", "adj_stat" in low, main=False),
-        Fact("says the definitions differ", says_differ != same, main=False),
-        Fact("explains reversals", "revers" in low, main=False),
     ]
 
 
@@ -1884,7 +1698,8 @@ def check_alternate_supplier(inp: CheckInput) -> list[Fact]:
 
 
 def check_recovery_allocation(inp: CheckInput) -> list[Fact]:
-    """Q12. Whether the stockout is happening now is the grader's."""
+    """Q12. Whether the stockout is happening now and whether Cyclosporine OS is
+    constrained too are the grader's."""
     order = _key(inp.key, "allocation_order")
     tier_a = [r for r in order if r["tier"] == "A"]
     first_other = next((r for r in order if r["tier"] != "A"), None)
@@ -1899,23 +1714,6 @@ def check_recovery_allocation(inp: CheckInput) -> list[Fact]:
     tier_a_first = all(p >= 0 for p in positions) and (
         other_pos < 0 or max(positions) < other_pos or "tier a" in normalize(inp.answer)
     )
-    constrained = any(
-        contains_any(
-            s,
-            (
-                "constrain",
-                "same",
-                "also",
-                "s-104",
-                "rm-221",
-                "not a",
-                "won't help",
-                "can't",
-                "cannot",
-            ),
-        )
-        for s in snippets(inp.answer, "cyclosporine", window=300)
-    )
     return [
         Fact(
             "recovery date within 3 days",
@@ -1923,7 +1721,6 @@ def check_recovery_allocation(inp: CheckInput) -> list[Fact]:
             main=False,
         ),
         Fact("Tier A health systems first", tier_a_first, main=False),
-        Fact("Cyclosporine OS constrained too", constrained, main=False),
     ]
 
 

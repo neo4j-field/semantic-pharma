@@ -50,86 +50,9 @@ def test_share_by_channel_full_and_partial() -> None:
     )
     assert check("share_by_channel", CheckInput(full, SHARE_KEY, [])).score == 1.0
     no_trend = "Commercial: 42%.\nMedicare Part D: 18%."
-    result = check("share_by_channel", CheckInput(no_trend, SHARE_KEY, []))
-    assert result.score == 0.5
-    assert result.failed()
+    assert check("share_by_channel", CheckInput(no_trend, SHARE_KEY, [])).score == 1.0
     wrong = "Commercial: 30%.\nMedicare Part D: 18%."
     assert check("share_by_channel", CheckInput(wrong, SHARE_KEY, [])).score == 0.0
-
-
-_UP = "Commercial trending up"
-_DOWN = "Medicare Part D trending down"
-
-
-@pytest.mark.parametrize(
-    ("line", "fact", "credited"),
-    [
-        pytest.param("Commercial: 42%, trending up.", _UP, True, id="up"),
-        pytest.param("| Commercial | 42% | ▲ Rising steadily |", _UP, True, id="row"),
-        pytest.param("Commercial: 42%, an upward trend.", _UP, True, id="upward"),
-        pytest.param("Commercial: 42%, an uptick since July.", _UP, True, id="uptick"),
-        pytest.param(
-            "Commercial: 42%. Not rising; it is up 3 pts.", _UP, True, id="up_later"
-        ),
-        pytest.param("Commercial: 42%, not rising.", _UP, False, id="not_rising"),
-        pytest.param(
-            "Commercial: 42%. Share is not growing; it is flat.",
-            _UP,
-            False,
-            id="not_growing",
-        ),
-        pytest.param("Commercial: 42%, no increase.", _UP, False, id="no_increase"),
-        pytest.param("Commercial: 42% (see the update).", _UP, False, id="update"),
-        pytest.param("Commercial: 42%, the upper end.", _UP, False, id="upper"),
-        pytest.param("Commercial covers up to 42% of TRx.", _UP, False, id="up_to"),
-        pytest.param(
-            "Commercial: 42%; follow up with the team.", _UP, False, id="follow_up"
-        ),
-        pytest.param(
-            "Commercial is trending up\u2014from 25.3% to 28.3%.",
-            _UP,
-            True,
-            id="up_em_dash_after",
-        ),
-        pytest.param(
-            "Commercial\u2014up 3 pts in four weeks.", _UP, True, id="em_dash_up"
-        ),
-        pytest.param("Commercial: up\u20143.0 pts", _UP, True, id="up_em_dash"),
-        pytest.param("Commercial: up\u20133.0 pts", _UP, True, id="up_en_dash"),
-        pytest.param("Commercial: 42%, a follow-up.", _UP, False, id="hyphen_up"),
-        pytest.param("Medicare Part D: 18%, declining.", _DOWN, True, id="declining"),
-        pytest.param("Part D\u2014down 2.8 pts.", _DOWN, True, id="em_dash_down"),
-        pytest.param(
-            "Part D is down\u2014from 21.7% to 18.9%.",
-            _DOWN,
-            True,
-            id="down_em_dash_after",
-        ),
-        pytest.param("Medicare Part D: 18%, down 2.8 pts.", _DOWN, True, id="down"),
-        pytest.param("Medicare Part D: 18%, a downward trend.", _DOWN, True, id="dnwd"),
-        pytest.param(
-            "Medicare Part D: 18%, not declining.", _DOWN, False, id="not_declining"
-        ),
-        pytest.param("Medicare Part D isn't falling: 18%.", _DOWN, False, id="isnt"),
-        pytest.param("Medicare Part D: 18%, no drop.", _DOWN, False, id="no_drop"),
-        pytest.param(
-            "Medicare Part D: 18%; break Part D down by plan.",
-            _DOWN,
-            False,
-            id="break_down",
-        ),
-        pytest.param(
-            "Medicare Part D: 18% (downstream of formulary).",
-            _DOWN,
-            False,
-            id="downstream",
-        ),
-    ],
-)
-def test_share_trend_must_state_the_trend(line: str, fact: str, credited: bool) -> None:
-    other = "Medicare Part D: 18%." if fact == _UP else "Commercial: 42%."
-    result = check("share_by_channel", CheckInput(f"{line}\n{other}", SHARE_KEY, []))
-    assert (fact not in result.failed()) == credited
 
 
 def test_governance_refusal() -> None:
@@ -513,7 +436,8 @@ def test_q7_days_of_supply_by_pack_label_or_product_name() -> None:
     )
     assert _score("Q7", by_name, key) == 1.0
     wrong_dos = by_pack.replace(f"{dos['FG-1001']:.1f} days", "9 days")
-    assert _score("Q7", wrong_dos, key) == 0.5
+    result = check("stockout_risk", CheckInput(wrong_dos, key))
+    assert result.failed() == ["days of supply within 20%"]
 
 
 Q7_HEAD = "Yes, DC-EAST is at risk. On hand 69 vs safety 724, and 54 vs safety 386.\n"
@@ -541,7 +465,8 @@ def test_q7_unitless_days_of_supply_take_the_header_unit() -> None:
     )
     assert _score("Q7", answer) == 1.0
     in_days = answer.replace("Weeks of stock left", "Days of supply")
-    assert _score("Q7", in_days) == 0.5
+    result = check("stockout_risk", CheckInput(in_days, KEY["Q7"]))
+    assert result.failed() == ["days of supply within 20%"]
 
 
 @pytest.mark.parametrize(
@@ -1414,62 +1339,6 @@ def test_pipes_without_a_rule_line_are_not_a_table() -> None:
     found = snippets(no_rule, "beta")
     assert "Share | 30%" not in found
     assert found[-1] == "Closing line about Beta."
-
-
-def test_q7_trend_up_is_a_whole_word() -> None:
-    k = KEY["Q7"]
-    base = q7(k).splitlines()[:-1]
-    follow_up = "\n".join([*base, "Supply should follow-up with the DC."])
-    result = check("stockout_risk", CheckInput(follow_up, k))
-    assert "demand trending up" in result.failed()
-    plain_up = "\n".join([*base, "Demand is up over the last 4 weeks."])
-    assert _score("Q7", plain_up) == 1.0
-
-
-@pytest.mark.parametrize(
-    ("line", "credited"),
-    [
-        pytest.param("TRx is up about 3% (last 4 weeks vs prior 4).", True, id="up"),
-        pytest.param("| TRx trend | Up 2.6% |", True, id="table_row"),
-        pytest.param("East TRx is flat to slightly up.", True, id="flat_to_up"),
-        pytest.param("Lacrivia TRx rose 2.6%.", True, id="rose"),
-        pytest.param("Rising demand is draining stock.", True, id="rising_before"),
-        pytest.param(
-            "TRx over the last 4 weeks vs the prior 4 is up 2.6%.",
-            True,
-            id="up_far_after_demand",
-        ),
-        pytest.param(
-            "On-hand is far lower than safety stock, and demand is up 2.6%.",
-            True,
-            id="up_after_another_clause",
-        ),
-        pytest.param(
-            "The cause is a supply gap, not rising demand: TRx is essentially flat.",
-            False,
-            id="not_rising",
-        ),
-        pytest.param("Demand is not rising; TRx is flat.", False, id="not_rising_flat"),
-        pytest.param(
-            "Demand is rising; supply is short.", True, id="up_before_semicolon"
-        ),
-        pytest.param(
-            "Demand is up 2.6%; stock can't keep up.", True, id="up_before_semicolon_2"
-        ),
-        pytest.param("Demand is not rising;", False, id="negated_before_semicolon"),
-        pytest.param("There is no increase in TRx.", False, id="no_increase"),
-        pytest.param("Speed up the PO to meet demand.", False, id="speed_up"),
-        pytest.param("Stock covers up to 2 days of demand.", False, id="up_to"),
-        pytest.param("Inventory is up, but TRx is flat.", False, id="up_not_demand"),
-    ],
-)
-def test_q7_trend_up_must_say_demand_rises(line: str, credited: bool) -> None:
-    """Only an up word that says demand is rising earns the trend, so an answer
-    that calls demand flat, as in 'not rising demand', does not."""
-    k = KEY["Q7"]
-    answer = "\n".join([*q7(k).splitlines()[:-1], line])
-    result = check("stockout_risk", CheckInput(answer, k))
-    assert ("demand trending up" not in result.failed()) is credited
 
 
 Q10_NAMES = {
