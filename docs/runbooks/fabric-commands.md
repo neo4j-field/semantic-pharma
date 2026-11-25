@@ -76,7 +76,7 @@ The Azure portal also shows the capacity, with Pause and Resume buttons. Search 
 |---|---|
 | `uv run pharma-infra fabric workspace create` | Creates the workspace on the capacity, then the Lakehouse with schemas enabled. Writes `FABRIC_WORKSPACE_ID`, `FABRIC_LAKEHOUSE_ID` and `FABRIC_SQL_ENDPOINT` to `.env`. |
 | `uv run pharma-infra fabric workspace show` | Prints the ids and the SQL analytics endpoint. It writes nothing. |
-| `uv run pharma-infra fabric workspace delete` | Deletes the workspace and every item in it. |
+| `uv run pharma-infra fabric workspace delete` | Deletes the workspace `FABRIC_WORKSPACE_ID` and every item in it. It never finds the workspace by name. It checks that the workspace's name is exactly `FABRIC_WORKSPACE_NAME`. A different name stops it with exit 1 before the delete. With no `FABRIC_WORKSPACE_ID`, it stops with exit 2 before any call. Get it from the read-only `pharma-infra fabric workspace show` with `FABRIC_WORKSPACE_ID` empty, or from the Fabric portal. |
 
 ### Loads
 

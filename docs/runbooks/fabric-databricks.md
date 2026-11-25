@@ -130,7 +130,7 @@ uv run pharma-infra fabric workspace show
 - **Creates:** The command creates the workspace `semantic-pharma` on the capacity. It then creates the Lakehouse `SUPPLY_DEMO` with schemas turned on.
 - **Adds to .env:** `workspace create` writes `FABRIC_WORKSPACE_ID`, `FABRIC_LAKEHOUSE_ID` and `FABRIC_SQL_ENDPOINT`.
 - **Cost:** The capacity covers it. Storage is close to free.
-- **Stop:** Suspend the capacity. `uv run pharma-infra fabric workspace delete` deletes the workspace and everything in it.
+- **Stop:** Suspend the capacity. `uv run pharma-infra fabric workspace delete` deletes the workspace `FABRIC_WORKSPACE_ID` and everything in it. It needs that id and never finds the workspace by name. It checks that the workspace's name is exactly `FABRIC_WORKSPACE_NAME`. A different name stops it with exit 1 before the delete.
 
 ### 4. Turn on the workspace SAS setting
 
