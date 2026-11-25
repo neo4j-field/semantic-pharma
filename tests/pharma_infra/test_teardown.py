@@ -45,6 +45,16 @@ Rules:
   a capacity that is not Paused, sends nothing for a Paused or missing one, and
   names "pharma-infra fabric capacity suspend" in the stop when the read fails.
   A stop with no resume tried reads no state and suspends nothing.
+- When this teardown resumed the capacity, or tried to, and the capacity is not
+  deleted by the end, the resume is undone exactly once: when any exception,
+  KeyboardInterrupt included, escapes a step, when the capacity step is
+  skipped, and when it fails or raises. Before the capacity step the undo uses
+  the real resume result. Once that step has started, the state is read once,
+  and only a capacity that is not Paused is suspended. A preflight mismatch
+  stop undoes once and the guard adds nothing. The escaping error always
+  reaches the caller: a failed undo is a WARN naming "pharma-infra fabric
+  capacity suspend", and the note of an unknown state is a WARN. A capacity
+  this teardown did not resume is never read again or suspended.
 - The smoke work dir is under the temp folder, which the tests move to tmp_path.
 - Cross-test: a ``fabric workspace create`` whose Lakehouse POST fails leaves
   FABRIC_WORKSPACE_ID alone in .env. ``teardown all`` on that .env reads the
@@ -577,10 +587,15 @@ CAPACITY_ENV = {
 
 @dataclass
 class Steps:
-    """The delete steps that ran. A step named in ``fail`` raises."""
+    """The delete steps that ran.
+
+    A step named in ``fail`` raises a step error. A step named in ``escape``
+    raises that exception, which the step handler does not catch.
+    """
 
     calls: list[str] = field(default_factory=list)
     fail: set[str] = field(default_factory=set)
+    escape: dict[str, BaseException] = field(default_factory=dict)
 
 
 @pytest.fixture
@@ -595,6 +610,8 @@ def steps(monkeypatch) -> Steps:  # type: ignore[no-untyped-def]
             recorded.calls.append(label)
             if label in recorded.fail:
                 raise InfraError(f"{label} broke")
+            if label in recorded.escape:
+                raise recorded.escape[label]
             return 0
 
         return run
@@ -741,6 +758,167 @@ def test_teardown_all_resumes_no_active_or_missing_capacity(
     transport.assert_all_used()
     assert steps.calls[0] == "smoke"
     assert "capacity resume" not in steps.calls
+
+
+# The undo of this teardown's resume when the capacity is not deleted.
+SUSPEND = "capacity suspend"
+UNDO_FAILED = (
+    "WARN: Could not undo the Fabric capacity resume: suspend exploded. "
+    "Run: pharma-infra fabric capacity suspend\n"
+)
+STATE_UNKNOWN = "WARN: The Fabric capacity state is unknown after the failed resume ("
+
+
+def capacity_reads(transport: NoSleepReplay) -> int:
+    """How many capacity GETs the teardown sent."""
+    return sum("/capacities/" in path for _, path in sent(transport))
+
+
+def test_a_full_teardown_after_a_resume_suspends_nothing(make_ctx, steps) -> None:  # type: ignore[no-untyped-def]
+    # The capacity step deleted the capacity, so nothing is undone or read.
+    transport, ctx = over(make_ctx, capacity("capacity_get_paused"), env=CAPACITY_ENV)
+    assert teardown.teardown_all(ctx) == 0
+    transport.assert_all_used()
+    assert capacity_reads(transport) == 1
+    assert steps.calls == ["capacity resume", *NO_AURA_ORDER]
+
+
+@pytest.mark.parametrize(
+    "error", [KeyboardInterrupt(), RuntimeError("boom")], ids=["interrupt", "error"]
+)
+@pytest.mark.parametrize(
+    ("resume_fails", "reread", "reads"),
+    [
+        pytest.param(False, [], 1, id="resumed"),
+        pytest.param(True, ["capacity_get"], 2, id="failed-resume"),
+    ],
+)
+def test_an_escape_before_the_capacity_step_undoes_the_resume_once(  # type: ignore[no-untyped-def]  # noqa: PLR0913, PLR0917
+    make_ctx, steps, error, resume_fails, reread, reads
+) -> None:
+    # The capacity step never runs, so it is not deleted. A resume that worked
+    # is suspended with no read; after a failed resume the state is read once.
+    if resume_fails:
+        steps.fail.add("capacity resume")
+    steps.escape["federation delete"] = error
+    fixtures = capacity("capacity_get_paused", *reread)
+    transport, ctx = over(make_ctx, fixtures, env=CAPACITY_ENV)
+    with pytest.raises(type(error)) as raised:
+        teardown.teardown_all(ctx)
+    assert raised.value is error
+    transport.assert_all_used()
+    assert capacity_reads(transport) == reads
+    assert steps.calls == ["capacity resume", "smoke", "federation delete", SUSPEND]
+
+
+@pytest.mark.parametrize(
+    ("env", "fixtures"),
+    [
+        pytest.param(CAPACITY_ENV, ["capacity_get"], id="active"),
+        pytest.param({}, [], id="no-capacity-settings"),
+    ],
+)
+def test_an_escape_without_a_resume_touches_no_capacity(  # type: ignore[no-untyped-def]
+    make_ctx, steps, env, fixtures
+) -> None:
+    error = RuntimeError("boom")
+    steps.escape["federation delete"] = error
+    transport, ctx = over(make_ctx, capacity(*fixtures), env=env)
+    with pytest.raises(RuntimeError) as raised:
+        teardown.teardown_all(ctx)
+    assert raised.value is error
+    transport.assert_all_used()
+    assert capacity_reads(transport) == len(fixtures)
+    assert steps.calls == ["smoke", "federation delete"]
+
+
+def test_a_failed_undo_never_replaces_the_error(make_ctx, steps, capsys) -> None:  # type: ignore[no-untyped-def]
+    error = RuntimeError("step exploded")
+    steps.escape["federation delete"] = error
+    steps.escape[SUSPEND] = RuntimeError("suspend exploded")
+    transport, ctx = over(make_ctx, capacity("capacity_get_paused"), env=CAPACITY_ENV)
+    with pytest.raises(RuntimeError, match=r"^step exploded$") as raised:
+        teardown.teardown_all(ctx)
+    assert raised.value is error
+    transport.assert_all_used()
+    assert steps.calls[-1] == SUSPEND
+    assert capsys.readouterr().err.count(UNDO_FAILED) == 1
+
+
+def test_an_escape_after_a_failed_resume_warns_the_note(
+    make_ctx, steps, capsys
+) -> None:  # type: ignore[no-untyped-def]
+    error = RuntimeError("boom")
+    steps.fail.add("capacity resume")
+    steps.escape["federation delete"] = error
+    fixtures = capacity("capacity_get_paused", "capacity_get_403")
+    transport, ctx = over(make_ctx, fixtures, env=CAPACITY_ENV)
+    with pytest.raises(RuntimeError) as raised:
+        teardown.teardown_all(ctx)
+    assert raised.value is error
+    transport.assert_all_used()
+    assert SUSPEND not in steps.calls
+    err = capsys.readouterr().err
+    assert err.count(STATE_UNKNOWN) == 1
+    assert "403" in err[err.index(STATE_UNKNOWN) :]
+    assert "Run: pharma-infra fabric capacity suspend.\n" in err
+
+
+@pytest.mark.parametrize(
+    ("state", "after"),
+    [
+        pytest.param("capacity_get", [SUSPEND], id="active"),
+        pytest.param("capacity_get_paused", [], id="paused"),
+        pytest.param("capacity_get_404", [], id="gone"),
+    ],
+)
+@pytest.mark.parametrize("how", ["returns-false", "raises"])
+def test_a_failed_capacity_delete_undoes_the_resume_once(  # type: ignore[no-untyped-def]
+    make_ctx, steps, how, state, after
+) -> None:
+    # Once the capacity step starts its state is unknown: one read, then a
+    # suspend only for a capacity that is not Paused.
+    error = RuntimeError("delete exploded")
+    if how == "raises":
+        steps.escape["capacity delete"] = error
+    else:
+        steps.fail.add("capacity delete")
+    transport, ctx = over(
+        make_ctx, capacity("capacity_get_paused", state), env=CAPACITY_ENV
+    )
+    if how == "raises":
+        with pytest.raises(RuntimeError) as raised:
+            teardown.teardown_all(ctx)
+        assert raised.value is error
+    else:
+        assert teardown.teardown_all(ctx) == 1
+    transport.assert_all_used()
+    assert capacity_reads(transport) == 2
+    assert steps.calls == ["capacity resume", *NO_AURA_ORDER, *after]
+
+
+def test_a_skipped_capacity_step_undoes_the_resume(  # type: ignore[no-untyped-def]
+    make_ctx, steps, monkeypatch, capsys
+) -> None:
+    # Nothing skips the capacity step yet. The guard needs no step of its own.
+    real_steps = teardown._steps
+
+    def kept(ctx, *, delete_aura):  # type: ignore[no-untyped-def]
+        listed = real_steps(ctx, delete_aura=delete_aura)
+        return [
+            (name, teardown.Skipped("kept by the test"))
+            if name == teardown.CAPACITY_STEP
+            else (name, step)
+            for name, step in listed
+        ]
+
+    monkeypatch.setattr(teardown, "_steps", kept)
+    transport, ctx = over(make_ctx, capacity("capacity_get_paused"), env=CAPACITY_ENV)
+    assert teardown.teardown_all(ctx) == 0
+    transport.assert_all_used()
+    assert capacity_reads(transport) == 1
+    assert steps.calls == ["capacity resume", *NO_AURA_ORDER[:-1], SUSPEND]
+    assert "Fabric capacity (kept by the test)" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
@@ -1528,7 +1706,7 @@ def test_a_failed_lakehouse_post_then_teardown_all_deletes_the_workspace_by_id( 
     ],
 )
 def test_a_half_created_workspace_with_another_name_is_kept(  # type: ignore[no-untyped-def]
-    create_then_teardown, steps, capsys, case
+    create_then_teardown, steps, capsys, work_dir, case
 ) -> None:
     # The names must match exactly: a case change alone keeps the workspace.
     gets, calls, trashed = case
