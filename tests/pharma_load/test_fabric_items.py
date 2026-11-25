@@ -19,7 +19,9 @@ Rules:
   status. It documents no such code for create workspace or add role
   assignment, so ``WorkspaceNameAlreadyExists`` (seen with a 409 in
   Microsoft's fabric-toolbox) and ``PrincipalAlreadyHasWorkspaceRolePermissions``
-  are assumed. Any other error code stays a plain ``FabricApiError``.
+  are assumed. A 409 is a conflict whatever its code. Any other error code
+  stays a plain ``FabricApiError``, even one that means "exists" for
+  another create.
 """
 
 from __future__ import annotations
@@ -32,7 +34,7 @@ from pharma_load.fabric_api import FabricApiError, FabricConflictError
 from pharma_load.fabric_items import FabricItems
 
 from ..azure_replay import Fixture, ReplayTransport
-from .test_fabric_api import (
+from .fabric_replay import (
     BASE,
     LH,
     OP_URL,
@@ -321,6 +323,10 @@ def test_an_existing_lakehouse_raises_a_conflict(
             lambda items: items.add_role_assignment(WS, SP, "Admin"),
             error_fx("role_add", 400, "InvalidPrincipal"),
         ),
+        (
+            lambda items: items.add_role_assignment(WS, SP, "Admin"),
+            error_fx("role_add", 400, "ItemDisplayNameAlreadyInUse"),
+        ),
     ],
 )
 def test_another_error_code_is_not_a_conflict(
@@ -330,3 +336,26 @@ def test_another_error_code_is_not_a_conflict(
     with pytest.raises(FabricApiError) as raised:
         create(items)
     assert type(raised.value) is FabricApiError
+
+
+@pytest.mark.parametrize(
+    ("create", "name"),
+    [
+        (
+            lambda items: items.create_workspace("example-ws", "cap-1"),
+            "workspace_create",
+        ),
+        (
+            lambda items: items.create_lakehouse(WS, "example_lh"),
+            "lakehouse_create_202",
+        ),
+        (lambda items: items.add_role_assignment(WS, SP, "Admin"), "role_add"),
+    ],
+)
+def test_a_409_with_another_code_is_still_a_conflict(
+    make: Make, create: Callable[[FabricItems], object], name: str
+) -> None:
+    items, _, _ = make(error_fx(name, 409, "SomethingElse"))
+    with pytest.raises(FabricConflictError) as raised:
+        create(items)
+    assert (raised.value.status, raised.value.error_code) == (409, "SomethingElse")

@@ -61,11 +61,11 @@ class FabricNotFoundError(FabricApiError):
 
 
 class FabricConflictError(FabricApiError):
-    """Fabric answered 409.
+    """A conflict: the target already exists or clashes with another.
 
-    Learn documents no 409 for creating a workspace or adding a role
-    assignment, so which conflicts answer 409 is our assumption. Callers
-    match on ``error_code`` too.
+    The transport raises it for any 409. ``fabric_items`` also raises it for
+    a create whose error code means "already exists", at any status, and
+    from a Failed operation too, whose ``status`` is None.
     """
 
 
