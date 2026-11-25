@@ -1,6 +1,6 @@
 """Typed sync calls to Microsoft Graph for the Fabric principals (plan section 2.3).
 
-Each public method runs one ``asyncio.run`` that builds a fresh
+Each Graph request runs in its own ``asyncio.run`` that builds a fresh
 ``GraphServiceClient``, and a fresh ``DefaultAzureCredential`` unless the
 context supplies a Graph credential. Nothing is shared between runs, so each
 call owns its event loop. Reads go through ``ctx.read`` and writes through
@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from http import HTTPStatus
 from typing import Protocol
@@ -32,6 +32,9 @@ from kiota_authentication_azure.azure_identity_authentication_provider import (
 from msgraph.generated.applications.applications_request_builder import (
     ApplicationsRequestBuilder,
 )
+from msgraph.generated.applications.item.add_password.add_password_post_request_body import (  # noqa: E501
+    AddPasswordPostRequestBody,
+)
 from msgraph.generated.applications_with_app_id.applications_with_app_id_request_builder import (  # noqa: E501
     ApplicationsWithAppIdRequestBuilder,
 )
@@ -39,10 +42,17 @@ from msgraph.generated.directory_objects.item.check_member_groups.check_member_g
     CheckMemberGroupsPostRequestBody,
 )
 from msgraph.generated.groups.groups_request_builder import GroupsRequestBuilder
+from msgraph.generated.models.application import Application
 from msgraph.generated.models.directory_object_collection_response import (
     DirectoryObjectCollectionResponse,
 )
+from msgraph.generated.models.group import Group as GraphGroup
 from msgraph.generated.models.o_data_errors.o_data_error import ODataError
+from msgraph.generated.models.password_credential import PasswordCredential
+from msgraph.generated.models.reference_create import ReferenceCreate
+from msgraph.generated.models.service_principal import (
+    ServicePrincipal as GraphServicePrincipal,
+)
 from msgraph.generated.service_principals.service_principals_request_builder import (
     ServicePrincipalsRequestBuilder,
 )
@@ -53,6 +63,7 @@ from msgraph_core import GraphClientFactory  # type: ignore[import-untyped]
 from pharma_infra.core.context import Context, InfraError
 from pharma_load.azure_errors import azure_reason
 
+GRAPH = "https://graph.microsoft.com/v1.0"
 type Action[T] = Callable[[GraphServiceClient], Awaitable[T]]
 
 # The timeouts msgraph-core gives a client it builds itself.
@@ -73,6 +84,13 @@ class Group:
 @dataclass(frozen=True)
 class ServicePrincipal:
     id: str
+
+
+@dataclass(frozen=True)
+class NewSecret:
+    key_id: str
+    end: datetime
+    text: str = field(repr=False)
 
 
 class _Page[V](Protocol):
@@ -142,6 +160,10 @@ def _reason(exc: Exception) -> str:
     return f"{type(exc).__name__}: {exc}"
 
 
+def _ref(object_id: str) -> ReferenceCreate:
+    return ReferenceCreate(odata_id=f"{GRAPH}/directoryObjects/{object_id}")
+
+
 class Entra:
     """One method per Graph call in plan section 2.3.
 
@@ -188,6 +210,9 @@ class Entra:
 
     def _read[T](self, label: str, action: Action[T], placeholder: T) -> T:
         return self._ctx.read(label, lambda: self._run(label, action), placeholder)
+
+    def _change[T](self, label: str, action: Action[T]) -> T | None:
+        return self._ctx.change(label, lambda: self._run(label, action))
 
     # Reads
 
@@ -330,6 +355,111 @@ class Entra:
             )
 
         return self._read(label, action, None)
+
+    # Writes. Each returns None only in a dry run.
+
+    def create_group(self, name: str, description: str) -> Group | None:
+        body = GraphGroup(
+            display_name=name,
+            description=description,
+            mail_enabled=False,
+            mail_nickname=name,
+            security_enabled=True,
+        )
+
+        label = "POST /groups"
+
+        async def action(c: GraphServiceClient) -> Group:
+            group = _need(label, await c.groups.post(body), "group")
+            return Group(_need(label, group.id, "group id"))
+
+        return self._change(label, action)
+
+    def add_group_owner(self, group_id: str, owner_id: str) -> None:
+        async def action(c: GraphServiceClient) -> None:
+            await c.groups.by_group_id(group_id).owners.ref.post(_ref(owner_id))
+
+        self._change(f"POST /groups/{group_id}/owners/$ref", action)
+
+    def add_group_member(self, group_id: str, member_id: str) -> None:
+        async def action(c: GraphServiceClient) -> None:
+            await c.groups.by_group_id(group_id).members.ref.post(_ref(member_id))
+
+        self._change(f"POST /groups/{group_id}/members/$ref", action)
+
+    def create_app(self, name: str) -> App | None:
+        body = Application(display_name=name, sign_in_audience="AzureADMyOrg")
+
+        label = "POST /applications"
+
+        async def action(c: GraphServiceClient) -> App:
+            app = _need(label, await c.applications.post(body), "application")
+            return App(_need(label, app.app_id, "appId"), _need(label, app.id, "id"))
+
+        return self._change(label, action)
+
+    def create_service_principal(self, app_id: str) -> ServicePrincipal | None:
+        body = GraphServicePrincipal(app_id=app_id)
+
+        label = "POST /servicePrincipals"
+
+        async def action(c: GraphServiceClient) -> ServicePrincipal:
+            sp = _need(
+                label, await c.service_principals.post(body), "service principal"
+            )
+            return ServicePrincipal(_need(label, sp.id, "id"))
+
+        return self._change(label, action)
+
+    def add_password(
+        self, app_id: str, display_name: str, end: datetime
+    ) -> NewSecret | None:
+        """Add a client secret. The secret text is returned, never logged.
+
+        The appId builder has no addPassword, so this reads the app's object
+        id first. A missing app raises, because the write needs it.
+        """
+        by_app_id = ApplicationsWithAppIdRequestBuilder
+        query = by_app_id.ApplicationsWithAppIdRequestBuilderGetQueryParameters
+
+        found = f"GET /applications(appId='{app_id}')?$select=id"
+
+        async def lookup(c: GraphServiceClient) -> str:
+            config = RequestConfiguration(query_parameters=query(select=["id"]))
+            app = await c.applications_with_app_id(app_id).get(config)
+            return _need(found, _need(found, app, "application").id, "application id")
+
+        object_id = self._read(found, lookup, "<app-object-id>")
+        body = AddPasswordPostRequestBody(
+            password_credential=PasswordCredential(
+                display_name=display_name, end_date_time=end
+            )
+        )
+
+        label = f"POST /applications/{object_id}/addPassword"
+
+        async def action(c: GraphServiceClient) -> NewSecret:
+            add = c.applications.by_application_id(object_id).add_password
+            made = _need(label, await add.post(body), "password credential")
+            return NewSecret(
+                key_id=str(_need(label, made.key_id, "keyId")),
+                end=_need(label, made.end_date_time, "endDateTime"),
+                text=_need(label, made.secret_text, "secretText"),
+            )
+
+        return self._change(label, action)
+
+    def delete_app(self, app_id: str) -> None:
+        async def action(c: GraphServiceClient) -> None:
+            await c.applications_with_app_id(app_id).delete()
+
+        self._change(f"DELETE /applications(appId='{app_id}')", action)
+
+    def delete_group(self, group_id: str) -> None:
+        async def action(c: GraphServiceClient) -> None:
+            await c.groups.by_group_id(group_id).delete()
+
+        self._change(f"DELETE /groups/{group_id}", action)
 
 
 def _client(

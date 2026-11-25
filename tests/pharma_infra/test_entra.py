@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -52,6 +53,7 @@ SP, GROUP = (
     "00000000-0000-0000-0000-0000000000c1",
     "00000000-0000-0000-0000-0000000000d1",
 )
+ADDED_TEXT = "fake-secret-text-not-real-0000"
 END = datetime(2026, 12, 24, tzinfo=UTC)
 PASSWORDS = f"{GRAPH}/applications(appId='{APP_ID}')?$select=passwordCredentials"
 
@@ -377,10 +379,144 @@ def test_credential_failure_reads_as_the_azure_reason(
     assert raised.value.__cause__ is error
 
 
+def test_creates_send_the_planned_bodies(replay: tuple[Entra, GraphReplay]) -> None:
+    graph, served = replay
+    serve(served, "group_create", "application_create", "service_principal_create")
+    assert graph.create_group("pharma-fabric-sps", "role SPs") == Group(GROUP)
+    assert graph.create_app("pharma-analyst") == App(APP_ID, APP_OBJ)
+    assert graph.create_service_principal(APP_ID) == ServicePrincipal(SP)
+    assert [(s.method, s.path) for s in served.sent] == [
+        ("POST", "/v1.0/groups"),
+        ("POST", "/v1.0/applications"),
+        ("POST", "/v1.0/servicePrincipals"),
+    ]
+    group, app, sp = (s.body for s in served.sent)
+    assert isinstance(group, dict)
+    assert {
+        k: group[k]
+        for k in (
+            "displayName",
+            "description",
+            "mailEnabled",
+            "mailNickname",
+            "securityEnabled",
+        )
+    } == {
+        "displayName": "pharma-fabric-sps",
+        "description": "role SPs",
+        "mailEnabled": False,
+        "mailNickname": "pharma-fabric-sps",
+        "securityEnabled": True,
+    }
+    assert isinstance(app, dict)
+    assert (app["displayName"], app["signInAudience"]) == (
+        "pharma-analyst",
+        "AzureADMyOrg",
+    )
+    assert isinstance(sp, dict)
+    assert sp["appId"] == APP_ID
+
+
+def test_refs_and_deletes(replay: tuple[Entra, GraphReplay]) -> None:
+    graph, served = replay
+    calls = [
+        ("POST", f"{GRAPH}/groups/{GROUP}/owners/$ref"),
+        ("POST", f"{GRAPH}/groups/{GROUP}/members/$ref"),
+        ("DELETE", f"{GRAPH}/applications(appId='{APP_ID}')"),
+        ("DELETE", f"{GRAPH}/groups/{GROUP}"),
+    ]
+    serve(served, *(at(load_fixture("graph", "no_content"), m, u) for m, u in calls))
+    graph.add_group_owner(GROUP, ME)
+    graph.add_group_member(GROUP, SP)
+    graph.delete_app(APP_ID)
+    graph.delete_group(GROUP)
+    assert [
+        (s.method, f"{GRAPH}{s.path.removeprefix('/v1.0')}") for s in served.sent
+    ] == calls
+    assert [s.body for s in served.sent[:2]] == [
+        {"@odata.id": f"{GRAPH}/directoryObjects/{ME}"},
+        {"@odata.id": f"{GRAPH}/directoryObjects/{SP}"},
+    ]
+    assert not served.unused
+
+
+def test_add_password_returns_the_secret_and_never_logs_it(
+    replay: tuple[Entra, GraphReplay],
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    graph, served = replay
+    serve(served, "application_object_id", "add_password")
+    caplog.set_level(logging.DEBUG)
+    added = graph.add_password(APP_ID, "pharma-infra", END)
+    assert added is not None
+    assert (added.text, added.end) == (ADDED_TEXT, END)
+    lookup, sent = served.sent
+    assert (lookup.method, lookup.path, lookup.query) == (
+        "GET",
+        f"/v1.0/applications(appId='{APP_ID}')",
+        {"$select": "id"},
+    )
+    assert (sent.method, sent.path) == (
+        "POST",
+        f"/v1.0/applications/{APP_OBJ}/addPassword",
+    )
+    assert sent.body == {
+        "passwordCredential": {
+            "displayName": "pharma-infra",
+            "endDateTime": "2026-12-24T00:00:00+00:00",
+        }
+    }
+    out = capsys.readouterr()
+    assert ADDED_TEXT not in out.out + out.err + caplog.text + repr(added)
+
+
+def test_add_password_raises_when_the_app_is_missing(
+    replay: tuple[Entra, GraphReplay],
+) -> None:
+    graph, served = replay
+    url = f"{GRAPH}/applications(appId='{APP_ID}')?$select=id"
+    serve(served, at(load_fixture("graph", "error_404"), "GET", url))
+    with pytest.raises(InfraError, match="failed: 404 Request_ResourceNotFound"):
+        graph.add_password(APP_ID, "pharma-infra", END)
+    assert [s.method for s in served.sent] == ["GET"]
+
+
+def test_failed_write_raises(replay: tuple[Entra, GraphReplay]) -> None:
+    graph, served = replay
+    serve(served, at(load_fixture("graph", "error_403"), "POST", f"{GRAPH}/groups"))
+    with pytest.raises(
+        InfraError, match="POST /groups failed: 403 Authorization_RequestDenied"
+    ):
+        graph.create_group("pharma-fabric-sps", "role SPs")
+
+
+def test_a_write_response_without_its_id_raises(
+    replay: tuple[Entra, GraphReplay],
+) -> None:
+    graph, served = replay
+    made = load_fixture("graph", "group_create")
+    assert isinstance(made.response.body, dict)
+    body = {k: v for k, v in made.response.body.items() if k != "id"}
+    response = made.response.model_copy(update={"body": body})
+    serve(served, made.model_copy(update={"response": response}))
+    with pytest.raises(InfraError) as raised:
+        graph.create_group("pharma-fabric-sps", "role SPs")
+    assert str(raised.value) == "POST /groups returned no group id"
+
+
 def test_dry_run_sends_nothing(
     make_ctx: ContextFactory, capsys: pytest.CaptureFixture[str]
 ) -> None:
     graph = Entra(make_ctx(dry_run=True))
+    assert graph.create_group("g", "d") is None
+    assert graph.create_app("a") is None
+    assert graph.create_service_principal(APP_ID) is None
+    assert graph.add_password(APP_ID, "pharma-infra", END) is None
+    graph.add_group_owner(GROUP, ME)
+    graph.add_group_member(GROUP, SP)
+    graph.delete_app(APP_ID)
+    graph.delete_group(GROUP)
     assert (
         graph.me(),
         graph.tenant_id(),
@@ -396,6 +532,15 @@ def test_dry_run_sends_nothing(
     )
     logged = capsys.readouterr().err
     for label in (
+        "POST /groups",
+        "POST /applications",
+        "POST /servicePrincipals",
+        f"POST /groups/{GROUP}/owners/$ref",
+        f"POST /groups/{GROUP}/members/$ref",
+        f"DELETE /applications(appId='{APP_ID}')",
+        f"GET /applications(appId='{APP_ID}')?$select=id",
+        "POST /applications/<app-object-id>/addPassword",
+        f"DELETE /groups/{GROUP}",
         "GET /me",
         "GET /organization",
         "GET /applications?$filter=displayName eq 'a'",
