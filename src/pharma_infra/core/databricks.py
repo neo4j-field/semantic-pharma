@@ -74,9 +74,12 @@ def account_client(env: Mapping[str, str]) -> AccountClient:
     try:
         profile = read_profile(config_file(env), name)
     except ProfileError as err:
-        raise InfraConfigError(
-            f"{err}. Run: databricks auth login --profile {name}"
-        ) from err
+        fix = (
+            f"Run: databricks auth login --profile {name}"
+            if err.login_fixes
+            else "Fix the file"
+        )
+        raise InfraConfigError(f"{err}. {fix}") from err
     if not profile.host or not profile.account_id:
         raise InfraConfigError(f"Profile [{name}] needs host and account_id")
     return AccountClient(profile=name, host=profile.host, account_id=profile.account_id)

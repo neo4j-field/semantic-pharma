@@ -16,10 +16,6 @@ import httpx2
 from pharma_eval.agent.config import DATABRICKS_PROFILE_ENV, ConfigError, HarnessConfig
 from pharma_eval.agent.infra import is_infra_failure
 from pharma_settings.databricks_profiles import (
-    DATABRICKS_CONFIG_FILE_ENV as DATABRICKS_CONFIG_FILE_ENV,
-)
-from pharma_settings.databricks_profiles import (
-    DEFAULT_CONFIG_FILE,
     DatabricksProfile,
     ProfileError,
     config_file,
@@ -42,8 +38,6 @@ SDK_HEADERS_ENV = "ANTHROPIC_CUSTOM_HEADERS"
 # DATABRICKS_CLIENT_ID and DATABRICKS_CLIENT_SECRET, or DATABRICKS_AUTH_TYPE, from
 # the shell ahead of the profile.
 GATEWAY_AUTH_TYPE = "databricks-cli"
-# Where the Databricks SDK and CLI read profiles from, kept for llm.py's re-export.
-DEFAULT_DATABRICKS_CONFIG_FILE = DEFAULT_CONFIG_FILE
 # The CLI the SDK runs for a token. The env var wins over the profile's
 # databricks_cli_path, and the CLI on PATH is the fallback.
 DATABRICKS_CLI_PATH_ENV = "DATABRICKS_CLI_PATH"
@@ -105,9 +99,14 @@ def _read_profile(profile: str) -> DatabricksProfile:
     try:
         return read_profile(config_file(), profile)
     except ProfileError as exc:
+        fix = (
+            f"Run `databricks auth login --profile {profile}`"
+            if exc.login_fixes
+            else "Fix the file"
+        )
         raise ConfigError(
-            f"Databricks profile {profile} cannot be used: {exc}. Run "
-            f"`databricks auth login --profile {profile}`, then start again."
+            f"Databricks profile {profile} cannot be used: {exc}. {fix}, then start "
+            "again."
         ) from exc
 
 

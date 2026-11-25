@@ -256,8 +256,11 @@ def test_a_malformed_config_file_is_a_config_error(
 ) -> None:
     _cli_profile(tmp_path, monkeypatch, "ok")
     (tmp_path / "databrickscfg").write_text("host = https://no-section\n")
-    with pytest.raises(ConfigError, match="cannot parse"):
+    with pytest.raises(ConfigError, match="cannot parse") as exc:
         Gateway(host=HOST, profile=PROFILE).auth()
+    # Logging in again rewrites one profile and leaves the bad line in place.
+    assert "Fix the file" in str(exc.value)
+    assert "auth login" not in str(exc.value)
 
 
 def test_a_missing_databricks_cli_says_to_install_it(

@@ -37,12 +37,6 @@ from pharma_eval.agent.cost import Usage
 from pharma_eval.agent.gateway import AI_GATEWAY_PATH as AI_GATEWAY_PATH
 from pharma_eval.agent.gateway import DATABRICKS_CLI as DATABRICKS_CLI
 from pharma_eval.agent.gateway import DATABRICKS_CLI_PATH_ENV as DATABRICKS_CLI_PATH_ENV
-from pharma_eval.agent.gateway import (
-    DATABRICKS_CONFIG_FILE_ENV as DATABRICKS_CONFIG_FILE_ENV,
-)
-from pharma_eval.agent.gateway import (
-    DEFAULT_DATABRICKS_CONFIG_FILE as DEFAULT_DATABRICKS_CONFIG_FILE,
-)
 from pharma_eval.agent.gateway import GATEWAY_AUTH_TYPE as GATEWAY_AUTH_TYPE
 from pharma_eval.agent.gateway import SDK_HEADERS_ENV as SDK_HEADERS_ENV
 from pharma_eval.agent.gateway import UNKNOWN_HOST as UNKNOWN_HOST

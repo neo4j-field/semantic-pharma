@@ -19,6 +19,7 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import ClassVar
 
 DATABRICKS_CONFIG_FILE_ENV = "DATABRICKS_CONFIG_FILE"
 DEFAULT_CONFIG_FILE = "~/.databrickscfg"
@@ -30,15 +31,29 @@ _NO_DEFAULTS = "\0no-defaults"
 
 
 class ProfileError(Exception):
-    """A Databricks profile could not be read."""
+    """A Databricks profile could not be read.
+
+    ``login_fixes`` is True when ``databricks auth login`` would write what is
+    missing. A bad file needs a hand fix, since a login leaves the bad line.
+    """
+
+    login_fixes: ClassVar[bool] = False
 
 
 class ConfigFileError(ProfileError):
     """The config file is missing, unreadable or malformed."""
 
 
+class ConfigFileNotFoundError(ConfigFileError):
+    """The config file does not exist."""
+
+    login_fixes = True
+
+
 class ProfileNotFoundError(ProfileError):
     """The config file has no section for the profile."""
+
+    login_fixes = True
 
     def __init__(self, path: Path, profile: str) -> None:
         super().__init__(f"{path} has no [{profile}] profile")
@@ -79,6 +94,16 @@ def config_file(env: Mapping[str, str] = os.environ) -> Path:
     return Path(env.get(DATABRICKS_CONFIG_FILE_ENV) or DEFAULT_CONFIG_FILE).expanduser()
 
 
+def _at_lines(err: configparser.Error) -> str:
+    """Where the error is, such as " at line 3", from its line numbers only."""
+    errors = getattr(err, "errors", None) or []
+    numbers = [number for number, _ in errors] or [getattr(err, "lineno", None)]
+    shown = ", ".join(str(number) for number in numbers if number is not None)
+    if not shown:
+        return ""
+    return f" at line{'s' if len(numbers) > 1 else ''} {shown}"
+
+
 def read_profiles(path: Path) -> dict[str, DatabricksProfile]:
     """Every profile in the file, by name. Raises ConfigFileError when the file
     cannot be read or parsed."""
@@ -86,10 +111,18 @@ def read_profiles(path: Path) -> dict[str, DatabricksProfile]:
     try:
         with path.open(encoding="utf-8") as handle:
             parser.read_file(handle)
+    except FileNotFoundError as err:
+        raise ConfigFileNotFoundError(f"cannot read {path}: {err}") from err
     except OSError as err:
         raise ConfigFileError(f"cannot read {path}: {err}") from err
+    except UnicodeDecodeError:
+        raise ConfigFileError(f"cannot read {path}: not valid UTF-8") from None
     except configparser.Error as err:
-        raise ConfigFileError(f"cannot parse {path}: {err}") from err
+        # configparser's text can quote the bad line, which may hold a secret.
+        # Name the line by number only, and drop the cause from the traceback.
+        raise ConfigFileError(
+            f"cannot parse {path}: {type(err).__name__}{_at_lines(err)}"
+        ) from None
     return {
         name: DatabricksProfile.from_section(name, parser[name])
         for name in parser.sections()

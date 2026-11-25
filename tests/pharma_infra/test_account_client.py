@@ -61,6 +61,14 @@ def test_a_missing_config_file_says_how_to_log_in(tmp_path: Path) -> None:
         account_client(env)
 
 
+def test_a_malformed_config_file_says_to_fix_it(tmp_path: Path) -> None:
+    env = _env(tmp_path, "host = https://no-section\n")
+    with pytest.raises(InfraConfigError, match="cannot parse") as exc:
+        account_client(env)
+    assert "Fix the file" in str(exc.value)
+    assert "auth login" not in str(exc.value)
+
+
 def test_a_profile_without_an_account_id_is_refused(tmp_path: Path) -> None:
     env = _env(tmp_path, "[account]\nhost = https://accounts.azuredatabricks.net\n")
     with pytest.raises(InfraConfigError, match="needs host and account_id"):
