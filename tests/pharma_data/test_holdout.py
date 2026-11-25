@@ -66,7 +66,8 @@ def test_header(
 
 
 @pytest.mark.parametrize(
-    "header", ["holdout: true\n", "version: '2'\n", "version: true\n", "version: 0\n"]
+    "header",
+    ["", "holdout: true\n", "version: '2'\n", "version: true\n", "version: 0\n"],
 )
 def test_holdout_version_must_be_a_positive_integer(
     tmp_path: Path, header: str

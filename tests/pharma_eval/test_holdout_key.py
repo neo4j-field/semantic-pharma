@@ -102,12 +102,24 @@ def test_invalid_json_raises(tmp_path: Path) -> None:
             r"answers\.H2\.answer: Dictionary should have at least 1 item",
         ),
         (
+            lambda d: d["answers"]["H2"].update(note="x"),
+            r"answers\.H2\.note: Extra inputs are not permitted",
+        ),
+        (
             lambda d: d["answers"]["H3"]["golden_sql"][0].update(dialect=""),
             r"answers\.H3\.golden_sql\.0\.dialect: String should have at least 1",
         ),
         (
             lambda d: d["answers"]["H3"]["golden_sql"][0].update(catalog=""),
             r"answers\.H3\.golden_sql\.0\.catalog: String should have at least 1",
+        ),
+        (
+            lambda d: d["answers"]["H3"]["golden_sql"][0].update(note="x"),
+            r"answers\.H3\.golden_sql\.0\.note: Extra inputs are not permitted",
+        ),
+        (
+            lambda d: d["answers"]["H3"]["golden_sql"][0].update(rows="3"),
+            r"answers\.H3\.golden_sql\.0\.rows: Input should be a valid integer",
         ),
         (
             lambda d: d["answers"]["H3"].update(golden_sql=[]),
