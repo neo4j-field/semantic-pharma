@@ -288,3 +288,23 @@ def test_malformed_fixture_fails_validation(tmp_path: Path) -> None:
     path.write_text(json.dumps({"source": "docs", "request": {"method": "GET"}}))
     with pytest.raises(ValidationError):
         load_fixture("fabric", "bad", root=tmp_path)
+
+
+def _write_with_source(root: Path, source: str) -> None:
+    data = fixture("GET", WORKSPACES, body={"value": []}).model_dump(mode="json")
+    path = root / "fabric" / "hand_built.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps({**data, "source": source}))
+
+
+def test_a_synthesized_fixture_loads_and_replays(tmp_path: Path) -> None:
+    _write_with_source(tmp_path, "synthesized")
+    loaded = load_fixture("fabric", "hand_built", root=tmp_path)
+    assert loaded.source == "synthesized"
+    assert get(ReplayTransport([loaded]), WORKSPACES) == (200, {"value": []})
+
+
+def test_an_unknown_fixture_source_fails_validation(tmp_path: Path) -> None:
+    _write_with_source(tmp_path, "made-up")
+    with pytest.raises(ValidationError):
+        load_fixture("fabric", "hand_built", root=tmp_path)
