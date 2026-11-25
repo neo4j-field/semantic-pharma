@@ -13,7 +13,6 @@ dependencies = [
     "databricks-sdk",
     "databricks-sql-connector",
     "duckdb",
-    "httpx>=0.28.1",
     "httpx2",
     "jsonschema",
     "msgraph-sdk>=1.65.0",
@@ -39,6 +38,7 @@ pharma-infra = "pharma_infra.cli:main"
 
 [dependency-groups]
 dev = [
+    "httpx>=0.28.1",
     "mypy",
     "pre-commit>=4.7",
     "pytest",

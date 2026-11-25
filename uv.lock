@@ -1577,7 +1577,6 @@ dependencies = [
     { name = "databricks-sdk" },
     { name = "databricks-sql-connector" },
     { name = "duckdb" },
-    { name = "httpx" },
     { name = "httpx2" },
     { name = "jsonschema" },
     { name = "msgraph-sdk" },
@@ -1593,6 +1592,7 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "httpx" },
     { name = "mypy" },
     { name = "pre-commit" },
     { name = "pytest" },
@@ -1613,7 +1613,6 @@ requires-dist = [
     { name = "databricks-sdk" },
     { name = "databricks-sql-connector" },
     { name = "duckdb" },
-    { name = "httpx", specifier = ">=0.28.1" },
     { name = "httpx2" },
     { name = "jsonschema" },
     { name = "msgraph-sdk", specifier = ">=1.65.0" },
@@ -1629,6 +1628,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "httpx", specifier = ">=0.28.1" },
     { name = "mypy" },
     { name = "pre-commit", specifier = ">=4.7" },
     { name = "pytest" },
