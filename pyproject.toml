@@ -5,12 +5,17 @@ description = "Databricks semantic layer versus Neo4j knowledge layer comparison
 requires-python = ">=3.13,<3.14"
 dependencies = [
     "anthropic",
+    "azure-core>=1.41.0",
     "azure-identity",
+    "azure-mgmt-databricks>=3.0.0",
+    "azure-mgmt-fabric>=1.0.0",
+    "azure-storage-file-datalake>=12.26.1",
     "databricks-sdk",
     "databricks-sql-connector",
     "duckdb",
     "httpx2",
     "jsonschema",
+    "msgraph-sdk>=1.65.0",
     "mssql-python",
     "neo4j",
     "numpy",
