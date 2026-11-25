@@ -18,7 +18,6 @@ from pharma_load.config import (
     ConfigError,
     DatabricksSqlSettings,
     DatabricksStagingSettings,
-    FabCliSettings,
     FabricSqlSettings,
     OneLakeApiSettings,
 )
@@ -42,7 +41,7 @@ def test_cli_load_verify_twice(platforms, capsys) -> None:  # type: ignore[no-un
     common = ["--manifest", manifest, "--log-dir", str(log_dir)]
     for _ in range(2):
         assert main(["databricks", *common], clients) == 0
-        assert main(["fabric", *common, "--method", "api"], clients) == 0
+        assert main(["fabric", *common], clients) == 0
         assert main(["verify", *common, "--wait-seconds", "0"], clients) == 0
     captured = capsys.readouterr()
     out = captured.out
@@ -122,18 +121,37 @@ def test_cli_verify_reports_governed_skips(platforms, capsys) -> None:  # type: 
 
 def test_cli_missing_env_names_the_variables(platforms, capsys) -> None:  # type: ignore[no-untyped-def]
     clients = default_clients(env={})
-    code = main(
-        ["fabric", "--manifest", str(platforms.manifest_path), "--method", "fab"],
-        clients,
-    )
-    assert code == 2
-    assert "FABRIC_WORKSPACE_NAME" in capsys.readouterr().err
-    code = main(
-        ["fabric", "--manifest", str(platforms.manifest_path), "--method", "api"],
-        clients,
-    )
+    code = main(["fabric", "--manifest", str(platforms.manifest_path)], clients)
     assert code == 2
     assert "FABRIC_WORKSPACE_ID, FABRIC_LAKEHOUSE_ID" in capsys.readouterr().err
+
+
+def test_fabric_rejects_the_method_flag() -> None:
+    with pytest.raises(SystemExit) as raised:
+        build_parser().parse_args(["fabric", "--method", "api"])
+    assert raised.value.code == 2
+
+
+def test_default_clients_build_the_api_loader(  # type: ignore[no-untyped-def]
+    platforms, monkeypatch
+) -> None:
+    monkeypatch.setattr(cli, "azure_auth", lambda _env: platforms.auth())
+    env = {"FABRIC_WORKSPACE_ID": "ws", "FABRIC_LAKEHOUSE_ID": "lh"}
+    assert isinstance(default_clients(env).fabric_loader(), OneLakeApiLoader)
+    assert platforms.http.requests == []
+
+
+def test_plain_fabric_loads_through_the_api(  # type: ignore[no-untyped-def]
+    platforms, fabric_api_env
+) -> None:
+    argv = ["fabric", "--manifest", str(platforms.manifest_path)]
+    assert main(argv, default_clients(fabric_api_env)) == 0
+    loads = [url for _, url in platforms.http.requests if "/load?" in url]
+    assert [url.split("/tables/")[1].split("/")[0] for url in loads] == [
+        "MATERIAL_NDC_XREF",
+        "DC_INV",
+        "BOM",
+    ]
 
 
 @pytest.fixture
@@ -277,7 +295,8 @@ def test_fabric_verify_checks_the_named_sql_target(  # type: ignore[no-untyped-d
     configured_endpoint,
     exit_code,
 ) -> None:
-    platforms.fab_loader().load(load_manifest(platforms.manifest_path))
+    platforms.api_loader().load(load_manifest(platforms.manifest_path))
+    platforms.http.requests.clear()
     platforms.http.workspace_metadata["displayName"] = "dedicated-pilot"
     platforms.http.sql_endpoint = metadata_endpoint
     connections = []
@@ -346,7 +365,6 @@ def test_parser_defaults() -> None:
     args = build_parser().parse_args(["verify"])
     assert args.manifest == Path("data/manifest.json")
     assert (args.platform, args.no_foreign, args.wait_seconds) == ("all", False, 600)
-    assert build_parser().parse_args(["fabric"]).method == "api"
     with pytest.raises(SystemExit):
         build_parser().parse_args(["snowflake"])
 
@@ -366,7 +384,6 @@ def test_settings_from_env() -> None:
         DatabricksStagingSettings.from_env(env).staging_volume
         == "/Volumes/pharma_demo/staging/load"
     )
-    assert FabCliSettings.from_env(env).workspace == "semantic-pharma"
     assert OneLakeApiSettings.from_env(env) == OneLakeApiSettings(
         "ws", "lh", workspace_name="semantic-pharma"
     )

@@ -30,18 +30,12 @@ from pharma_load.cli import Clients
 from pharma_load.dialects import Dialect, DuckDbDialect
 from pharma_load.engines import DuckDbEngine, EngineError, Row
 from pharma_load.fabric_api import Pacing
-from pharma_load.fabric_loader import (
-    FabCliLoader,
-    FabricLoader,
-    OneLakeApiLoader,
-)
+from pharma_load.fabric_loader import OneLakeApiLoader
 from pharma_semantic.shared.manifest import FEDERATED_CATALOG
 
 from ._fabric_fakes import (
     LAKEHOUSE_ID,
-    WORKSPACE,
     WORKSPACE_ID,
-    FakeFab,
     FakeOneLakeHttp,
     FakeTokens,
 )
@@ -194,7 +188,6 @@ class LocalPlatforms:
     root: Path
     manifest_path: Path
     volume: FakeVolume
-    fab: FakeFab
     http: FakeOneLakeHttp
     tokens: FakeTokens
     sleeps: list[float] = field(default_factory=list)
@@ -247,9 +240,6 @@ class LocalPlatforms:
         with duckdb.connect(str(self.fabric_db), read_only=True) as connection:
             yield DuckDbEngine(connection)
 
-    def fab_loader(self) -> FabCliLoader:
-        return FabCliLoader(self.fab, WORKSPACE)
-
     def auth(self) -> AzureAuth:
         return AzureAuth(self.tokens, self.http.transport)
 
@@ -262,15 +252,12 @@ class LocalPlatforms:
         )
 
     def clients(self) -> Clients:
-        def fabric_loader(method: str) -> FabricLoader:
-            return self.fab_loader() if method == "fab" else self.api_loader()
-
         return Clients(
             databricks_engine=self.databricks_engine,
             fabric_engine=self.fabric_engine,
             volume_files=lambda: self.volume,
             staging_volume=lambda: VOLUME,
-            fabric_loader=fabric_loader,
+            fabric_loader=self.api_loader,
         )
 
     def run_sql(self, db: Path, *statements: str) -> None:
@@ -295,7 +282,6 @@ def make_platforms(tmp_path: Path) -> Callable[..., LocalPlatforms]:
             root=tmp_path,
             manifest_path=manifest_path,
             volume=FakeVolume(tmp_path / "volumes"),
-            fab=FakeFab(onelake, lakehouse_db, WORKSPACE),
             http=FakeOneLakeHttp(onelake, lakehouse_db),
             tokens=FakeTokens(),
         )

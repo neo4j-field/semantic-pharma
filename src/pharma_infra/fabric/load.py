@@ -13,14 +13,11 @@ from pharma_load.cli import main as pharma_load_main
 EPILOG = """\
 Loads data/fabric/dbo/<FABRIC_SMOKE_TABLE>.parquet if the generator has written it.
 Otherwise it writes the five-row MATERIAL_NDC_XREF smoke file. The file goes to
-Files/smoke in the Lakehouse, then into Tables/dbo/<table>.
-
-  --method api  OneLake DFS upload, then the Load Schema Table (beta) API. Default.
-  --method fab  fab cp, then fab table load. fab table load does not support
-                schema-enabled Lakehouses (fabric-cli issue #279), so expect a FAIL.
+Files/smoke in the Lakehouse, then into Tables/dbo/<table>. It uploads through
+OneLake DFS, then loads with the Load Schema Table (beta) API.
 
 Needs: FABRIC_WORKSPACE_NAME FABRIC_LAKEHOUSE_NAME (default SUPPLY_DEMO)
-       FABRIC_WORKSPACE_ID FABRIC_LAKEHOUSE_ID (--method api), "az login" for the token
+       FABRIC_WORKSPACE_ID FABRIC_LAKEHOUSE_ID, "az login" for the token
        FABRIC_SMOKE_TABLE (default MATERIAL_NDC_XREF)
 Cost: draws a little Fabric capacity. The capacity must be active.
 """
@@ -29,20 +26,16 @@ Cost: draws a little Fabric capacity. The capacity must be active.
 def run(
     ctx: Context,
     manifest: Path,
-    method: str,
     *,
     verify: bool = True,
     run_pharma_load: Callable[..., int] = pharma_load_main,
 ) -> int:
     """Load every Fabric table in the manifest with pharma-load, then verify it."""
     ctx.require_env("FABRIC_WORKSPACE_NAME")
-    if method == "api":
-        ctx.require_env("FABRIC_WORKSPACE_ID", "FABRIC_LAKEHOUSE_ID")
-    else:
-        ctx.require_cmd("fab")
+    ctx.require_env("FABRIC_WORKSPACE_ID", "FABRIC_LAKEHOUSE_ID")
     if verify:
         ctx.require_env("FABRIC_SQL_ENDPOINT")
-    steps = [["fabric", "--manifest", str(manifest), "--method", method]]
+    steps = [["fabric", "--manifest", str(manifest)]]
     if verify:
         steps.append(["verify", "--manifest", str(manifest), "--platform", "fabric"])
 
@@ -71,9 +64,7 @@ def register(group: CommandGroup) -> None:
         "load",
         "load every Fabric table and verify it",
         EPILOG,
-        lambda args, ctx: run(
-            ctx, args.manifest, args.method, verify=not args.no_verify
-        ),
+        lambda args, ctx: run(ctx, args.manifest, verify=not args.no_verify),
     )
     parser.add_argument(
         "--manifest",
@@ -81,7 +72,6 @@ def register(group: CommandGroup) -> None:
         default=Path("data/manifest.json"),
         help="manifest path",
     )
-    parser.add_argument("--method", choices=["api", "fab"], default="api")
     parser.add_argument(
         "--no-verify", action="store_true", help="skip pharma-load verify"
     )

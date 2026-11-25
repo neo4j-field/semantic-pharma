@@ -1,11 +1,10 @@
-"""Local Fabric CLI and OneLake fakes."""
+"""Local OneLake and Fabric REST fakes."""
 
 from __future__ import annotations
 
 import io
 import json
-import shutil
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from http import HTTPStatus
 from pathlib import Path
@@ -21,7 +20,6 @@ from requests.structures import CaseInsensitiveDict
 from urllib3 import HTTPResponse
 
 from pharma_load.azure_auth import AzureTransport
-from pharma_load.fabric_loader import CommandResult
 
 WORKSPACE = "semantic-pharma"
 WORKSPACE_ID = "11111111-1111-1111-1111-111111111111"
@@ -56,53 +54,6 @@ def lakehouse_load(lakehouse_db: Path, schema: str, table: str, parquet: Path) -
             f'CREATE OR REPLACE TABLE "{schema}"."{table}" AS '
             f"SELECT * FROM read_parquet('{parquet}')"
         )
-
-
-class FakeFab:
-    """The ``fab`` CLI: ``cp`` into a fake OneLake folder and ``table load``."""
-
-    def __init__(self, onelake: Path, lakehouse_db: Path, workspace: str) -> None:
-        self.onelake = onelake
-        self.lakehouse_db = lakehouse_db
-        self.workspace = workspace
-        self.calls: list[list[str]] = []
-        self.fail_on: str | None = None
-
-    def _local(self, remote: str) -> Path:
-        prefix = f"{self.workspace}.Workspace/{self.lakehouse_db.stem}.Lakehouse/"
-        assert remote.startswith(prefix), remote
-        return self.onelake / remote.removeprefix(prefix)
-
-    def run(self, args: Sequence[str]) -> CommandResult:
-        args = list(args)
-        self.calls.append(args)
-        if self.fail_on and self.fail_on in args:
-            return CommandResult(1, "", "x [NotFound] table load failed")
-        match args:
-            case ["fab", "cp", source, target, "-f"]:
-                local = self._local(target)
-                local.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(source, local)
-            case [
-                "fab",
-                "table",
-                "load",
-                target,
-                "--file",
-                remote,
-                "--mode",
-                "overwrite",
-                "--format",
-                "format=parquet",
-            ]:
-                tables_dir, schema, table = (
-                    self._local(target).relative_to(self.onelake).parts
-                )
-                assert tables_dir == "Tables"
-                lakehouse_load(self.lakehouse_db, schema, table, self._local(remote))
-            case _:
-                return CommandResult(2, "", f"unexpected command {args}")
-        return CommandResult(0, "ok", "")
 
 
 @dataclass
