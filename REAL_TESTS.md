@@ -1,12 +1,13 @@
 # Real tests: the semantic layer benchmark
 
-The benchmark asks one AI agent the same pharma business questions three times, once per setup. Each setup is called an arm. One arm sees only the raw warehouse, one adds the Databricks semantic layer with Genie, and one adds the Neo4j knowledge graph. A paid LLM grader scores every answer 0, 0.5 or 1. The arm with the higher mean score did better. The full batch, B1, is 300 runs. It takes about 6.25 hours. Section 7 lists smaller demo versions.
+The benchmark asks one AI agent the same pharma business questions three times, once per setup. Each setup is called an arm. One arm sees only the raw warehouse, one adds the Databricks semantic layer with Genie, and one adds the Neo4j knowledge graph. A paid LLM grader scores every answer 0, 0.5 or 1. The arm with the higher mean score did better. The full batch, B1, is 300 runs. It takes about 5 to 11 hours. Section 7 lists smaller demo versions. Section 8 gives the run plan, and section 9 explains in plain English why each test step keeps the comparison fair.
 
 ## 1. What the benchmark compares
 
 - **Arm W, warehouse baseline:** The agent gets only the base tools on the raw tables. It must explore the schemas by itself.
 - **Arm D, Databricks semantic layer:** The agent also gets `genie_ask`, `uc_describe` and four Unity Catalog tool functions. The layer adds table comments, 11 metric views, certification tags, governance masks and a Genie space. Arm D reads the Fabric tables from inside Databricks. So arm D answers a cross-platform question with one query.
 - **Arm N, Neo4j knowledge layer:** The agent also gets `get_context` and four graph tools. The graph holds the concepts, rules, policies, join paths, bill of materials and reference data.
+- **Fence:** To keep the cross-platform link as arm D's advantage alone, arms W and N cannot query the Databricks `supply_demo` foreign catalog. `run_sql` refuses such a statement, and the auditor flags it. W and N still query the Fabric `SUPPLY_DEMO` lakehouse directly.
 - **Mirrored tools:** Arms D and N get the same four tools with the same inputs. Arm N names them `trace_supply_exposure`, `get_lead_times`, `get_reference` and `check_policy`. Arm D adds a `uc_` prefix to each name, as in `uc_trace_supply_exposure`.
 - **Shared knowledge:** Both layers compile from the same 13 YAML files in `semantic/shared/knowledge/`. The two layers therefore carry the same facts on different platforms.
 
@@ -26,13 +27,12 @@ The benchmark asks one AI agent the same pharma business questions three times, 
 - **SQL facts:** The scorer reads each run's own SQL to find which tables it queried. It makes no API call. A run whose SQL breaks a rule in the answer key scores at most 0.5.
 - **Grader:** A blind LLM grader scores each answer against a golden answer key and the SQL facts. Tool names and layer words are scrubbed first, so the grader cannot tell the arm.
 - **Auditor:** The auditor checks every SQL statement, including the SQL Genie wrote, against four data policies. The SQL guard enforces the fifth policy, POL-AGT-05. The auditor counts violations and blocked calls per arm.
-- **Human review:** No person scores any run. The user removed human review on 2026-11-25.
+- **Human review:** No person scores any run.
 
 ## 3. How it scores and compares the arms
 
 - **Run score:** Each run gets a final score of 0, 0.5 or 1. The final score is the grader score, capped at 0.5 when the run breaks a SQL rule.
 - **Facts:** Each question breaks its golden answer into main facts and supporting facts. A failed main fact gives 0. A failed supporting fact caps the score at 0.5.
-- **Full-check grade:** One grader call scores every run against the whole check rule. This score also feeds a comparison with experiment 1.
 - **Arm mean:** Each arm's mean score on the eval set is the main number. Each question carries equal weight.
 - **Comparisons:** The two main comparisons are D minus W and N minus W, paired by question. The plan compares D and N only through W.
 - **Winner rule:** A difference counts as clear when its 95% bootstrap interval excludes zero. The bootstrap uses 10,000 resamples of questions with seed 0.
@@ -56,46 +56,77 @@ The benchmark asks one AI agent the same pharma business questions three times, 
 ## 5. What a full B1 batch costs
 
 - **Size:** B1 is 3 arms times 20 questions times 5 replicates, which is 300 runs. The 20 questions are the 14 eval and 6 holdout questions.
-- **Time:** Each run takes about 75 seconds. 300 runs in a row take about 6.25 hours.
-- **Cost:** fab1 estimates $83 to $98 for B1, based on the SMOKE1 and SMOKE2 costs. That is about $0.28 to $0.33 per run.
-- **Token cost:** SMOKE1 cost $2.25 and SMOKE2 cost $1.84 in model tokens for 9 runs each. That is about $0.20 to $0.25 per run.
-- **What the estimate covers:** Model tokens make up $0.20 to $0.25 of the $0.28 to $0.33 per run. What makes up the other $0.08 is not confirmed.
-- **Warehouse cost:** The warehouse runs for the whole batch. 6.25 hours at $3 an hour is about $19. Whether the $83 to $98 includes this is not confirmed.
-- **Running resources:** The Fabric F2 capacity costs about $0.36 per hour. The Databricks 2X-Small warehouse costs about $3 per hour while running. Aura Professional costs about $65 per GB per month.
-- **Grader cost:** The grader adds one full-check call per run. The grader's cost per call is not confirmed.
+- **Run figures:** The B1S slice gives the cost basis. Its per-arm mean run took 61 to 134 seconds and cost $0.21 to $0.30 in model tokens.
+- **Grader cost:** Each run gets one grader call, at about $0.022.
+- **Wall cost:** The warehouse costs about $3 an hour and Fabric F2 about $0.36 an hour while the batch runs.
+- **Time:** 300 runs take about 5.1 to 11.2 hours.
+- **Cost:** B1 costs about $86.68 to $134.12. That is $63.00 to $90.00 in tokens, $6.60 for the grader and $17.08 to $37.52 in wall cost.
+- **Aura:** Aura Professional costs about $65 per GB per month. It stays running, so the estimate does not count it.
 
 ## 6. Where the complexity comes from
 
-- **Checker rules:** The checker grew through about 11 versions. Each version added regex rules for one more answer wording. Stage 2 deleted the checker on 2026-11-25.
-- **Two graders:** Each run could need two paid grader calls, a fact grade and a full-check grade. Stage 2 cut this to one call per run on 2026-11-25.
 - **Extra studies:** The plan adds a holdout set, a replay of experiment 1, a governance audit, a drift table and a fairness fence. Each one adds files, commands and review steps.
 - **Two platforms:** The data sits in Databricks and Fabric, and arm D adds a federation link between them. Each platform needs its own sign-in, principals and verify step.
 
 ## 7. How to simplify it for a demo
 
-Each estimate below uses 75 seconds and $0.28 to $0.33 per run.
+Each estimate below uses the B1S basis in section 5: 61 to 134 seconds and $0.29 to $0.45 per run, with the grader and wall cost included.
 
-- **Smoke-sized slice:** Run 3 arms on 3 questions once, which is 9 runs. It takes about 11 minutes and costs about $2 to $3. It shows the three arms' answers side by side. It is too small for statistics.
-- **Pilot-sized run:** Run 3 arms on the 14 eval questions once, which is 42 runs. It takes about 53 minutes and costs about $12 to $14. It covers every question type. One replicate cannot show how much answers vary between runs.
+- **Smoke-sized slice:** Run 3 arms on 3 questions once, which is 9 runs. It takes about 9 to 20 minutes and costs about $2.60 to $4.02. It shows the three arms' answers side by side. It is too small for statistics.
+- **Pilot-sized run:** Run 3 arms on the 14 eval questions once, which is 42 runs. It takes about 43 to 94 minutes and costs about $12.14 to $18.78. It covers every question type. One replicate cannot show how much answers vary between runs.
 - **Pilot and demo in one:** The 42-run option is the same command as the planned pilot. So one run can serve as both. The plan never reports pilot scores.
-- **One replicate with holdout:** Run 3 arms on all 20 questions once, which is 60 runs. It takes about 75 minutes and costs about $17 to $20. It loses the drift table. The drift table needs 2 or more replicates.
-- **Fewer questions:** Pick about 6 questions that show the layers' strengths. A good set is Q1 for parity, Q7 for cross-platform, Q8 for governance, Q10 and Q11 for deep traversal, and Q14 for memory. With 3 arms and 2 replicates, that is 36 runs, about 45 minutes and about $10 to $12. It loses the category coverage and the full eval mean.
-- **Skip the holdout set:** Run the 14 eval questions only. B1 drops to 210 runs, about 4.4 hours and about $59 to $69. It loses the check for a layer tuned to the eval set.
+- **One replicate with holdout:** Run 3 arms on all 20 questions once, which is 60 runs. It takes about 61 to 134 minutes and costs about $17.34 to $26.82. It loses the drift table. The drift table needs 2 or more replicates.
+- **Fewer questions:** Pick about 6 questions that show the layers' strengths. A good set is Q1 for parity, Q7 for cross-platform, Q8 for governance, Q10 and Q11 for deep traversal, and Q14 for memory. With 3 arms and 2 replicates, that is 36 runs, about 37 to 80 minutes and about $10.40 to $16.09. It loses the category coverage and the full eval mean.
+- **Skip the holdout set:** Run the 14 eval questions only. B1 drops to 210 runs, about 3.6 to 7.8 hours and about $60.68 to $93.88. It loses the check for a layer tuned to the eval set.
 - **Fewer arms:** Run 2 arms, such as W and N or D and N. Each dropped arm saves one third of the runs, time and cost. Every planned comparison uses W. Without W, the report needs a new D versus N comparison. That needs a code change, because `report.py` fixes W as the reference arm.
 - **Drop the extras:** Skip the replay, the drift table and the query history export. These steps add review work. The arm means stay the same without them.
-- **Smallest useful demo:** Run 3 arms on about 6 questions with 1 or 2 replicates. That is 18 to 36 runs, 23 to 45 minutes and about $5 to $12. The 6 questions are all eval questions, so every run still gets a score.
+- **Smallest useful demo:** Run 3 arms on about 6 questions with 1 or 2 replicates. That is 18 to 36 runs, 18 to 80 minutes and about $5.20 to $16.09. The 6 questions are all eval questions, so every run still gets a score.
 
-## 8. Current state
+## 8. Run plan
 
-- **SMOKE1 and SMOKE2:** Both smoke batches ran. Each ran 3 arms on Q1, Q7 and Q8 once, for 9 runs. All 18 runs finished with no infra failure. The mean run took 80 seconds in SMOKE1 and 75 seconds in SMOKE2.
-- **Pilot:** No pilot has run yet. The user chose to use the two smoke batches in its place for now. A real pilot runs before the full benchmark.
-- **B1 slice:** A 9-run slice of B1 is being prepared at run commit 620023f. Its question list is not confirmed.
-- **Full B1:** The full 300-run batch has not started.
+The benchmark runs in four phases, so an early failure costs little. Each phase must pass its go rules before the next one starts. Every phase runs from one main commit, after every change is merged and reviewed. `scripts/runs/phase.sh` runs every phase, chosen by `PHASE`.
+
+| Phase | Batch | Runs | Time | Cost | Approval asks for |
+|---|---|---|---|---|---|
+| P0 smoke on main | `SMOKE3` | 9 | 9 to 20 min | $2.60 to $4.02 | $6.20 |
+| P1 pilot | `PILOT` | 42 | 43 to 94 min | $12.14 to $18.78 | $22.92 |
+| MB1 mini-B1, 2 blocks | `MB1` | 36 | 37 to 80 min | $10.40 to $16.09 | $30.79 |
+| B1, 5 blocks | `B1` | 300 | 5.1 to 11.2 h | $86.68 to $134.12 | $156.60 |
+| Every phase | | 387 | 6.6 to 14.4 h | $111.82 to $173.01 | $216.51 |
+
+- **P0:** P0 runs Q1, Q7 and Q8 on every arm once. It proves that the reset, the run, the grade, the audit, the scores and the report all work on main. Its scores are not reported.
+- **P1:** P1 is the pilot. It runs the 14 eval questions on every arm once. It reuses P0's graph and makes no reset.
+- **MB1:** MB1 runs Q1, Q8, Q11, Q14, H5 and H6 on every arm in 2 blocks of one replicate. It tests the B1 path at small size. Its scores are not reported.
+- **B1:** B1 runs all 20 questions on every arm in 5 blocks of one replicate. One script run does all 5 blocks. Its report is the benchmark result.
+- **Resets:** P0, MB1 and B1 each reset the Aura graph once, before block 1. Each reset is one live write. Aura is never paused or deleted.
+- **Caps:** A watcher stops a block when its spend reaches the cap. The cap is $6 for P0, $22 for P1, $15 per MB1 block and $30 per B1 block. Each approval figure is the cap plus one grader call per run at $0.022.
+- **Approvals:** The user approves each phase on its own, before it starts.
+- **Go rules:** Every planned run finishes, and infra attempts stay at or under 10% of a block's runs. Every completed run gets one grade. Every run's hashes equal the frozen ones. The arm N graph hash does not change. The holdout check passes, and the spend stays under the cap. For MB1 and B1, the script checks these after each block.
+- **Stop rules:** An infra error after retries, the cost cap or a step timeout stops the phase. So do a grader failure, a failed holdout check, a hash mismatch and a failed reset. A failed reset is never retried. Any need to change a layer, prompt, key, config or code between blocks also stops the phase.
+- **After a stop:** The next step waits for a ruling. MB1 and B1 can resume at the stopped block with `START_BLOCK`. A resume never resets the graph again.
+
+## 9. Why each test step keeps the comparison fair
+
+The benchmark is fair when every arm gets the same questions, the same setup and the same scoring, and when luck cannot pass for a real gap. Each step below closes one way the comparison could go wrong.
+
+- **Holdout:** To catch a layer tuned to the eval set, six extra questions come from an author who never read the layers. Their scores sit in their own section and never count toward the eval mean. A gap between an arm's eval and holdout means would show tuning. To keep holdout answers out of the eval results, `grade` and `scores` check each run's holdout flag against the key they score it with. A mismatch stops before any call.
+- **Repeats:** To measure how much answers vary, each arm answers each question 5 times. One run per question cannot tell a real gap from luck.
+- **Seeded order:** To spread time effects evenly, the runs follow a seeded random order across arms, shuffled once per replicate. A slow hour or a service change then hits every arm alike. The fixed seed makes the order repeatable. The script checks that running block by block keeps the same order as one batch.
+- **Blind grader:** To keep the grader from favoring an arm, tool names and layer words are scrubbed from each answer first. The grader sees the question, the check rule, the golden answer and the scrubbed answer. It never sees the arm.
+- **SQL facts cap:** To score how an answer was found, the scorer reads each run's own SQL. A run that reads a forbidden table, or never reads a required one, scores at most 0.5. Code computes this cap, so the grader's judgment cannot move it.
+- **Freeze and hashes:** To prove every run used the same setup, the operator records a freeze file before the scored runs. It gives the run commit, the grader pin, the hashes of the key and question files and the layer hashes. Every run records its data and layer hashes, and the script stops when one differs. One mean must never mix two setups.
+- **Arm N graph hash:** To prove the live graph did not change, the script hashes the Aura graph before and after each block. The reset rebuilds the graph from the repo before block 1. Every later block must match that hash. A stray write would otherwise change arm N's answers mid-batch without notice.
+- **Audit:** To show whether a layer gains accuracy by breaking governance, the auditor checks every SQL statement, including Genie's, against the data policies. It counts violations and blocked calls per arm. It never changes a score.
+- **Drift table:** To spot a layer that learns during the batch, the report compares each arm's early replicates with its late ones. Genie learns from query history, so arm D alone could improve over time. A gap in arm D alone points to that drift. The table only describes the results. It does not pick the winner.
+- **Bootstrap winner rule:** To decide a winner without overreading noise, the report resamples questions 10,000 times with seed 0. It builds a 95% interval for D minus W and N minus W. A difference counts as clear only when its interval excludes zero. Each resample keeps a question's replicates together, so one hard question cannot count as five.
+- **Pilot:** To find infra and contract bugs before the scored runs, the pilot runs the 14 eval questions on every arm once. Its scores are never reported, so no arm is tuned on scored runs. A fix it forces applies to every arm. A layer change it forces means a holdout rewrite.
+- **Mini-B1:** To test the B1 path at small size, MB1 runs 6 questions, 2 of them holdout, on every arm in 2 blocks. It tests the holdout path, the holdout check, the block steps and scoring across repeats. Its scores are not reported. A bug found there costs about $10 to $16, not a $30 B1 block.
 
 ## Sources
 
-- **Design:** `docs/analysis-plan.md`, `docs/evaluation.md`, `docs/knowledge-layers.md` and `docs/pipeline.md` on branch `fab2-docs-a` hold the design.
-- **Steps and costs:** `docs/runbooks/eval-and-teardown.md` and `docs/runbooks/neo4j-aura.md` on the same branch hold the steps and resource costs.
-- **Harness:** `eval/config/harness.yaml` and `eval/config/arms.yaml` at commit 620023f hold the harness settings.
+- **Design:** `docs/analysis-plan.md`, `docs/evaluation.md`, `docs/knowledge-layers.md` and `docs/pipeline.md` on main hold the design.
+- **Steps and costs:** `docs/runbooks/eval-and-teardown.md` and `docs/runbooks/neo4j-aura.md` on main hold the steps and resource costs.
+- **Harness:** `eval/config/harness.yaml` and `eval/config/arms.yaml` on main hold the harness settings.
+- **Run plan:** `scripts/runs/phase.sh` holds the exact phase steps, caps and checks.
 - **Data figures:** `data/manifest.json` and `data/load-logs/` in this repo give the row counts and load times.
-- **Smoke figures:** `eval/results/SMOKE1/runs.jsonl` and `eval/results/SMOKE2/runs.jsonl` give the smoke latency and token cost.
+- **Cost figures:** The B1S slice's `runs.jsonl` gives the per-arm run time and token cost. `docs/freeze/B1-slice.md` records that slice.
