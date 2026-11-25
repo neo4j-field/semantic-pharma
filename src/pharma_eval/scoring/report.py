@@ -17,7 +17,7 @@ flag tables have a holdout column.
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -254,20 +254,28 @@ def _score_or_none(value: Any) -> float | None:
     return float(text) if text else None
 
 
-def _agreement_section(rows: Sequence[dict[str, Any]]) -> list[str]:
-    """Exact agreement on the 0, 0.5, 1 scale between the human and each scorer."""
+def _agreement_section(
+    rows: Sequence[dict[str, Any]], forced: Collection[str]
+) -> list[str]:
+    """Exact agreement on the 0, 0.5, 1 scale between the human and each scorer.
+
+    Only the random draw enters the agreement figures. The runs in ``forced``
+    joined the sample by the Q12 rule, so they are listed on their own."""
     lines = ["", "## Human review agreement", ""]
-    reviewed = [
+    all_reviewed = [
         r
         for r in rows
         if r.get("verdict") != INFRA_VERDICT
         and _score_or_none(r.get("human_score")) is not None
     ]
-    if not reviewed:
+    if not all_reviewed:
         return [*lines, "No run has a human score yet."]
+    reviewed = [r for r in all_reviewed if r.get("run_id") not in forced]
+    ruled = [r for r in all_reviewed if r.get("run_id") in forced]
     lines.append(
-        f"{len(reviewed)} runs have a human score. Agreement means the same score on "
-        "the 0, 0.5, 1 scale. Runs the other scorer did not score are left out."
+        f"{len(reviewed)} runs of the random draw have a human score. Agreement "
+        "means the same score on the 0, 0.5, 1 scale. Runs the other scorer did not "
+        "score are left out."
     )
     body = []
     for label, column in (
@@ -283,7 +291,29 @@ def _agreement_section(rows: Sequence[dict[str, Any]]) -> list[str]:
         agree = sum(1 for human, other in compared if human == other)
         rate = f"{agree / len(compared):.3f}" if compared else "n/a"
         body.append([f"human vs {label}", len(compared), agree, rate])
-    return [*lines, "", *_table(["comparison", "runs", "agree", "rate"], body)]
+    lines += ["", *_table(["comparison", "runs", "agree", "rate"], body)]
+    if ruled:
+        lines += [
+            "",
+            f"{len(ruled)} more runs joined the sample by the Q12 rule, not by the "
+            "random draw. They are left out of the figures above:",
+            "",
+        ]
+        lines += _table(
+            ["run", "question", "arm", "human", "checker", "grader"],
+            [
+                [
+                    r["run_id"],
+                    r["question"],
+                    r["agent"],
+                    r["human_score"],
+                    r.get("deterministic_score") or "",
+                    r.get("grader_score") or "",
+                ]
+                for r in sorted(ruled, key=lambda r: r["run_id"])
+            ],
+        )
+    return lines
 
 
 def _governance_table(
@@ -327,16 +357,20 @@ def _governance_section(
     runs, so a holdout run's violations stay apart from the eval runs'."""
     lines = ["", "## Governance and cost", ""]
     lines.append(
-        "Completed runs only. Eval and holdout runs are counted apart, and the "
-        "holdout table appears only when the batch has holdout runs."
+        "Completed runs only. Eval and holdout runs are counted apart, and each "
+        "table appears only when the batch has runs of that kind."
     )
     completed = [r for r in rows if r.get("verdict") != INFRA_VERDICT]
-    for label, holdout in (("Eval questions", False), ("Holdout questions", True)):
-        subset = [r for r in completed if _is_true(r.get("holdout")) == holdout]
-        if holdout and not subset:
-            continue
-        lines += ["", f"{label}:", ""]
-        lines += _governance_table(subset, arms)
+    if not completed:
+        return [*lines, "", "No completed runs."]
+    holdout_runs = [r for r in completed if _is_true(r.get("holdout"))]
+    eval_runs = [r for r in completed if not _is_true(r.get("holdout"))]
+    if eval_runs:
+        lines += ["", "Eval questions:", ""]
+        lines += _governance_table(eval_runs, arms)
+    if holdout_runs:
+        lines += ["", "Holdout questions:", ""]
+        lines += _governance_table(holdout_runs, arms)
     return lines
 
 
@@ -348,10 +382,12 @@ def build_report(
     seed: int = 0,
     infra_attempts: dict[str, int] | None = None,
     audits: Mapping[str, dict[str, Any]] | None = None,
+    forced: Collection[str] = frozenset(),
 ) -> str:
     """Markdown report. ``infra_attempts`` counts every failed attempt per arm,
     including attempts that a later re-run replaced. ``audits`` maps run id to its
-    audit.jsonl row; the rows with flags fill the fairness section."""
+    audit.jsonl row; the rows with flags fill the fairness section. ``forced``
+    holds the run ids the Q12 rule added to the human review sample."""
     arms = sorted({r["agent"] for r in rows})
     ok = scored(rows)
     lines = [f"# {title}", ""]
@@ -424,5 +460,5 @@ def build_report(
     lines += _context_section(ok, arms)
     lines += _unscored_section(rows)
     lines += _fairness_section(rows, audits or {})
-    lines += _agreement_section(rows)
+    lines += _agreement_section(rows, forced)
     return "\n".join(lines) + "\n"

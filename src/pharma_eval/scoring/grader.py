@@ -104,7 +104,13 @@ class Grader:
         run_facts: Sequence[str] = (),
     ) -> str:
         """The filled-in prompt. Each run fact goes on its own line after the check
-        rule. With no run facts the prompt is the template filled in as before."""
+        rule. With no run facts the prompt is the template filled in as before.
+
+        A bare str is refused: it is a Sequence[str] too, and would put one
+        character on each line.
+        """
+        if isinstance(run_facts, str):
+            raise TypeError("run_facts must be a sequence of facts, not one str")
         return self.prompt_template.format(
             question=question,
             check="\n".join([check, *run_facts]),

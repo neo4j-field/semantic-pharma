@@ -80,3 +80,15 @@ def test_run_facts_go_after_the_check_rule_and_change_nothing_else(
     assert with_facts == plain.replace(
         "CHECK RULE: rule\n", "CHECK RULE: rule\n" + "\n".join(facts) + "\n"
     )
+
+
+@pytest.mark.parametrize("method", ["prompt", "grade"])
+def test_a_bare_str_of_run_facts_is_refused(root: Path, method: str) -> None:
+    """A str is a Sequence[str] too, so one fact passed bare would be split into
+    one line per character. It is refused instead."""
+    grader, llm = _grader(root)
+    with pytest.raises(TypeError, match="run_facts must be a sequence of facts"):
+        getattr(grader, method)(
+            "Q?", "rule", {}, "answer", run_facts="RUN FACT: the run did query a."
+        )
+    assert llm.requests == []
