@@ -18,16 +18,19 @@ runs RETURN 1 only, so it leaves nothing behind.
 
 ``all`` deletes every resource the infra commands create, in reverse dependency
 order. Each step runs the owning command's ``delete``. A failed step is reported
-and the rest still run. Before any capacity resume it reads the Fabric target
-settings, and a missing FABRIC_WORKSPACE_NAME stops it with nothing sent. After
-the resume and before the first delete, it checks the Fabric target the same
-way. A mismatch stops the whole teardown and deletes nothing. A failed read is
-a failed step. When FABRIC_LAKEHOUSE_ID is unset, the setup is half built: only
-the workspace is checked, and the smoke step is skipped, since the workspace
-step deletes what is left. A "Smoke Genie space" step still trashes the smoke
-Genie space. The Aura instance is kept unless --delete-aura is passed: without
-it the Aura step is skipped and listed in the summary. --delete-aura without
-AURA_INSTANCE_ID stops before the confirm, with nothing read or sent.
+and the rest still run. When the workspace step keeps a workspace because its
+name differs, the capacity step is skipped and the capacity is kept. A capacity
+this teardown resumed is suspended again. Before any capacity resume it reads
+the Fabric target settings, and a missing FABRIC_WORKSPACE_NAME stops it with
+nothing sent. After the resume and before the first delete, it checks the Fabric
+target the same way. A mismatch stops the whole teardown and deletes nothing. A
+failed read is a failed step. When FABRIC_LAKEHOUSE_ID is unset, the setup is
+half built: only the workspace is checked, and the smoke step is skipped, since
+the workspace step deletes what is left. A "Smoke Genie space" step still
+trashes the smoke Genie space. The Aura instance is kept unless --delete-aura is
+passed: without it the Aura step is skipped and listed in the summary.
+--delete-aura without AURA_INSTANCE_ID stops before the confirm, with nothing
+read or sent.
 """
 
 from __future__ import annotations
@@ -35,7 +38,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 from databricks.sdk.errors import DatabricksError
@@ -66,8 +69,7 @@ from pharma_infra.fabric.smoke import (
 from pharma_infra.fabric.workspace import DEFAULT_LAKEHOUSE
 from pharma_infra.neo4j import aura
 from pharma_load.engines import EngineError
-from pharma_load.fabric_api import FABRIC_API, FabricApiError, FabricClient, Pacing
-from pharma_load.fabric_items import FabricItems
+from pharma_load.fabric_api import FABRIC_API, FabricApiError, Pacing
 from pharma_load.fabric_loader import OneLakeApiLoader
 from pharma_load.report import LoadError
 from pharma_semantic.shared.errors import ConfigError
@@ -103,7 +105,10 @@ Deletes every resource the infra commands create, in reverse dependency order:
   groups, the Fabric role principals (Entra apps) and their group, the UC
   catalogs, the SQL warehouse, the Fabric workspace and the Fabric capacity.
 Each step runs the owning command's delete. A failed step is reported and the
-rest still run. Data in the catalogs and the Lakehouse is lost.
+rest still run. When the workspace step keeps a workspace because its name
+differs, the capacity step is skipped and the capacity is kept. A capacity this
+teardown resumed is suspended again. Data in the catalogs and the Lakehouse is
+lost.
 The Aura instance is kept unless --delete-aura is passed.
 Before the first delete, a set FABRIC_WORKSPACE_ID is checked against
 FABRIC_WORKSPACE_NAME and FABRIC_LAKEHOUSE_NAME. A missing
@@ -136,6 +141,7 @@ TARGET_STEP = "Verify Fabric target"
 NO_LAKEHOUSE = "FABRIC_LAKEHOUSE_ID unset"
 STOPPED = "Teardown stopped before any delete."
 AURA_STEP = "Aura instance"
+WORKSPACE_STEP = "Fabric workspace and Lakehouse"
 CAPACITY_STEP = "Fabric capacity"
 
 
@@ -156,6 +162,11 @@ class Skipped:
 
 
 AURA_KEPT = Skipped("Aura is kept", "Pass --delete-aura to delete it.")
+WORKSPACE_KEPT = Skipped(
+    "the Fabric workspace was kept",
+    "Fix FABRIC_WORKSPACE_ID or FABRIC_WORKSPACE_NAME, then rerun "
+    "pharma-infra teardown all.",
+)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -398,8 +409,7 @@ def _verify_workspace(ctx: Context, target: FabricTarget) -> None:
             f"[dry-run] Would verify target workspace {target.workspace_name} "
             "(no Lakehouse) before any delete."
         )
-    # Azure C2 folds this into the shared workspace helper.
-    items = FabricItems(FabricClient(ctx.azure(), Pacing(sleep=ctx.sleep)))
+    items = workspace.fabric_items(ctx)
     found = ctx.read(
         f"GET {FABRIC_API}/workspaces/{target.workspace_id} # target check",
         lambda: items.get_workspace(target.workspace_id),
@@ -407,12 +417,12 @@ def _verify_workspace(ctx: Context, target: FabricTarget) -> None:
     )
     if found is None:  # A dry run reads nothing.
         return
-    if found.id.lower() != target.workspace_id.lower():
-        key, expected, actual = "id", target.workspace_id, found.id
-    elif found.display_name != target.workspace_name:
-        key, expected, actual = "displayName", target.workspace_name, found.display_name
-    else:
+    mismatch = workspace.workspace_mismatch(
+        found, target.workspace_id, target.workspace_name
+    )
+    if mismatch is None:
         return
+    key, expected, actual = mismatch
     raise TargetMismatchError(
         "The Fabric target does not match the settings. "
         "Get Fabric workspace for FABRIC_WORKSPACE_ID: "
@@ -511,11 +521,24 @@ def _undo_at_exit(ctx: Context, *, resumed: bool, attempted: bool) -> None:
 
 def _steps(
     ctx: Context, *, delete_aura: bool
-) -> list[tuple[str, Callable[[], object] | Skipped]]:
+) -> Iterator[tuple[str, Callable[[], object] | Skipped]]:
     """Every delete step, in reverse dependency order.
 
-    Without ``delete_aura`` the Aura step is skipped, so Aura is kept.
+    Without ``delete_aura`` the Aura step is skipped, so Aura is kept. The
+    steps are yielded one at a time, so the capacity step is chosen after the
+    workspace step has run: a workspace that step kept, by raising
+    ``WorkspaceKeptError``, skips the capacity step and keeps the capacity.
     """
+    kept = False
+
+    def delete_workspace() -> object:
+        nonlocal kept
+        try:
+            return workspace.run(ctx, "delete")
+        except workspace.WorkspaceKeptError:
+            kept = True  # By type, never by message. It is still a failed step.
+            raise
+
     steps: list[tuple[str, Callable[[], object] | Skipped]] = []
     if ctx.get("FABRIC_WORKSPACE_ID") and not ctx.get("FABRIC_LAKEHOUSE_ID"):
         # Half built: smoke needs the Lakehouse id. The workspace step below
@@ -536,10 +559,13 @@ def _steps(
         ("Fabric role principals", lambda: fabric_principals.run(ctx, "delete")),
         ("UC catalogs", lambda: catalogs.run(ctx, "delete")),
         ("SQL warehouse", lambda: warehouse.run(ctx, "delete")),
-        ("Fabric workspace and Lakehouse", lambda: workspace.run(ctx, "delete")),
-        (CAPACITY_STEP, lambda: capacity.run(ctx, "delete")),
+        (WORKSPACE_STEP, delete_workspace),
     ]
-    return steps
+    yield from steps
+    if kept:
+        yield CAPACITY_STEP, WORKSPACE_KEPT
+    else:
+        yield CAPACITY_STEP, lambda: capacity.run(ctx, "delete")
 
 
 def _settings_target(child: Context) -> FabricTarget | None:

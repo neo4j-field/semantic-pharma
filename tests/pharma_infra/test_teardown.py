@@ -900,7 +900,9 @@ def test_a_failed_capacity_delete_undoes_the_resume_once(  # type: ignore[no-unt
 def test_a_skipped_capacity_step_undoes_the_resume(  # type: ignore[no-untyped-def]
     make_ctx, steps, monkeypatch, capsys
 ) -> None:
-    # Nothing skips the capacity step yet. The guard needs no step of its own.
+    # This test forces the skip directly. A kept workspace is the real cause. See
+    # test_a_half_created_workspace_with_another_name_is_kept.
+    # The guard needs no step of its own.
     real_steps = teardown._steps
 
     def kept(ctx, *, delete_aura):  # type: ignore[no-untyped-def]
@@ -1727,24 +1729,36 @@ def test_a_failed_lakehouse_post_then_teardown_all_deletes_the_workspace_by_id( 
     assert order == sorted(order)
 
 
+WORKSPACE_KEPT = (
+    "WARN: Step skipped: Fabric capacity: the Fabric workspace was kept. "
+    "Fix FABRIC_WORKSPACE_ID or FABRIC_WORKSPACE_NAME, then rerun "
+    "pharma-infra teardown all.\n"
+)
+KEPT_SUMMARY = (
+    "Teardown skipped: Smoke objects (FABRIC_LAKEHOUSE_ID unset), "
+    "Fabric capacity (the Fabric workspace was kept)\n"
+)
+WORKSPACE_FAILED = "Teardown finished with failures: Fabric workspace and Lakehouse\n"
+# The kept workspace keeps the capacity it runs on: the capacity step is
+# skipped and the resume of this teardown is undone once.
+KEPT_CALLS = ["capacity resume", *ORDER[1:-1], SUSPEND]
+
+
 @pytest.mark.parametrize(
     "case",
     [
         pytest.param(
-            ([RENAMED], ["capacity resume", "capacity suspend"], []),
+            ([RENAMED], ["capacity resume", "capacity suspend"], [], False),
             id="target-check",
         ),
-        pytest.param(
-            ([VERIFY[0], RENAMED], ["capacity resume", *ORDER[1:]], ["a"]),
-            id="its-step",
-        ),
+        pytest.param(([VERIFY[0], RENAMED], KEPT_CALLS, ["a"], True), id="its-step"),
     ],
 )
 def test_a_half_created_workspace_with_another_name_is_kept(  # type: ignore[no-untyped-def]
     create_then_teardown, steps, capsys, work_dir, case
 ) -> None:
     # The names must match exactly: a case change alone keeps the workspace.
-    gets, calls, trashed = case
+    gets, calls, trashed, kept = case
     fixtures = [*capacity("capacity_get_paused"), *gets]
     code, transport, ws, _ = create_then_teardown(fixtures)
     assert code == 1
@@ -1752,9 +1766,35 @@ def test_a_half_created_workspace_with_another_name_is_kept(  # type: ignore[no-
     assert_removed_nothing(transport)
     assert sent(transport) == [ARM_GET, *[("GET", WORKSPACE_PATH)] * len(gets)]
     assert steps.calls == ["workspace create", *calls]
+    assert steps.calls.count(SUSPEND) == 1
     assert ws.genie.trashed == trashed
     err = capsys.readouterr().err
     assert "expected displayName 'example-ws', got 'EXAMPLE-WS'" in err
+    assert (WORKSPACE_KEPT in err, KEPT_SUMMARY in err) == (kept, kept)
+    assert (WORKSPACE_FAILED in err) == kept
+
+
+def test_a_workspace_step_that_fails_otherwise_still_deletes_the_capacity(  # type: ignore[no-untyped-def]
+    create_then_teardown, steps, capsys, work_dir
+) -> None:
+    # Only a kept workspace skips the capacity step. A Fabric 500 on the
+    # workspace step's GET is a failed step, and the capacity delete still runs.
+    fixtures = [
+        *capacity("capacity_get_paused"),
+        VERIFY[0],
+        *[failing("workspace_get", 500)] * 4,
+    ]
+    code, transport, _, _ = create_then_teardown(fixtures)
+    assert code == 1
+    transport.assert_all_used()
+    assert_removed_nothing(transport)
+    assert steps.calls == ["workspace create", "capacity resume", *ORDER[1:]]
+    assert SUSPEND not in steps.calls
+    err = capsys.readouterr().err
+    assert "Step failed: Fabric workspace and Lakehouse: Get Fabric workspace" in err
+    assert "500: Denied: no" in err
+    assert "the Fabric workspace was kept" not in err
+    assert WORKSPACE_FAILED in err
 
 
 def test_teardown_all_needs_the_phrase(make_ctx, asker, steps) -> None:  # type: ignore[no-untyped-def]
