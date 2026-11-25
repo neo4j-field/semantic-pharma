@@ -1,0 +1,27 @@
+{
+  "source": "docs",
+  "doc": "https://learn.microsoft.com/en-us/graph/api/serviceprincipal-post-serviceprincipals?view=graph-rest-1.0",
+  "request": {
+    "method": "POST",
+    "url": "https://graph.microsoft.com/v1.0/servicePrincipals"
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#servicePrincipals/$entity",
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "accountEnabled": true,
+      "appDisplayName": "pharma-analyst",
+      "appId": "00000000-0000-0000-0000-0000000000b1",
+      "appOwnerOrganizationId": "00000000-0000-0000-0000-0000000000e1",
+      "displayName": "pharma-analyst",
+      "servicePrincipalNames": [
+        "00000000-0000-0000-0000-0000000000b1"
+      ],
+      "servicePrincipalType": "Application"
+    }
+  }
+}
