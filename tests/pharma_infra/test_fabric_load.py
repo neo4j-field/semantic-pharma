@@ -10,6 +10,8 @@ from pharma_infra import cli
 from pharma_infra.core.context import InfraConfigError
 from pharma_infra.fabric import load as fabric_load
 
+from .conftest import ContextFactory
+
 FABRIC_ENV = {
     "FABRIC_WORKSPACE_NAME": "pharma-ws",
     "FABRIC_WORKSPACE_ID": "ws-id",
@@ -71,3 +73,23 @@ def test_load_rejects_the_method_flag() -> None:
     with pytest.raises(SystemExit) as raised:
         cli.build_parser().parse_args(["fabric", "load", "--method", "api"])
     assert raised.value.code == 2
+
+
+def test_the_epilog_names_what_load_requires(
+    make_ctx: ContextFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The names come from the require_env calls run() makes, not a copied list.
+    ctx = make_ctx(FABRIC_ENV)
+    required: list[str] = []
+    real = ctx.require_env
+
+    def record(*names: str) -> None:
+        required.extend(names)
+        real(*names)
+
+    monkeypatch.setattr(ctx, "require_env", record)
+    assert fabric_load.run(ctx, Path("m.json"), run_pharma_load=lambda *_: 0) == 0
+    assert required
+    assert [name for name in required if name not in fabric_load.EPILOG] == []
+    for smoke_only in ("FABRIC_SMOKE_TABLE", "Files/smoke"):
+        assert smoke_only not in fabric_load.EPILOG
