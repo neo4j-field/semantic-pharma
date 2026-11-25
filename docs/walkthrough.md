@@ -359,7 +359,7 @@ This folder is the one knowledge source. Both layers compile from it.
 7. **Arm D layer:** `pharma-dbx compile` in `pharma_semantic/databricks/compile.py` writes `semantic/databricks/`. `pharma-dbx deploy` in `deploy.py` applies it.
 8. **Arm N layer:** `pharma-neo build` in `pharma_semantic/neo4j/build.py` loads the graph. `pharma-neo check` and `snapshot` confirm it.
 9. **Run:** `pharma-eval run` in `pharma_eval/agent/cli.py` runs each question per arm through `runner.py` and `loop.py`. It writes `eval/results/<batch>/runs.jsonl`.
-10. **Score:** `pharma-score check`, `grade` and `audit` in `pharma_eval/scoring/` write their JSONL files. `pharma-score scores` writes `scores.csv`, and `report` writes `report.md`.
+10. **Score:** `pharma-score check`, `grade` and `audit` in `pharma_eval/scoring/` write their JSONL files. `check` is superseded. `pharma-score scores` writes `scores.csv`, and `report` writes `report.md`.
 
 [pipeline.md](pipeline.md) gives the full order with flags. The runbooks give the cloud steps: [runbooks/fabric-databricks.md](runbooks/fabric-databricks.md), [runbooks/neo4j-aura.md](runbooks/neo4j-aura.md) and [runbooks/eval-and-teardown.md](runbooks/eval-and-teardown.md).
 

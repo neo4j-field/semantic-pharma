@@ -312,6 +312,8 @@ uv run pharma-score check --results-dir eval/results/B1
 
 ### 2. Run the fact grader
 
+**Superseded on 2026-11-25:** The change log entry "2026-11-25, one grader" in [analysis-plan.md](../analysis-plan.md) replaced this step. `grade-facts` needs `checks.jsonl`, and the entry drops the second grader call. It is kept as the record until the code is removed. Do not run it.
+
 The fact grader judges each run's deferred facts in `checks.jsonl`. It calls the model once for each run with deferred facts, through the AI Gateway. A run with an empty deferred list gets no call. It takes `--grader-endpoint <name>` like `grade`.
 
 - **`--max-calls N`:** Every `grade-facts` command needs `--max-calls`, even one that makes no call. The usage line shows the flag as optional, but the command requires it. A missing or negative value stops the command with exit 2 before it reads any file. The command prints how many runs need a grade and N before the first call. When more runs need a grade than N, it stops before any call.
