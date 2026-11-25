@@ -3,8 +3,8 @@
 mypy says nothing when a module in [[tool.mypy.overrides]] matches no file, so an
 entry for a renamed or deleted file stays listed unnoticed. mypy's own
 warn_unused_configs is not a gate: it reports only with incremental mode off,
-prints a note with exit status 0, and also lists third-party entries such as
-jsonschema.*.
+prints a note with exit status 0, and also lists a third-party entry when no
+imported module matches it.
 
 A module is current when it names a module or package under one of the mypy_path
 roots. A trailing `.*` matches the module itself or any module below it, as in
