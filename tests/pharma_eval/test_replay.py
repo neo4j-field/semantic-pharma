@@ -8,12 +8,10 @@ import pytest
 from pharma_eval.agent.config import ConfigError
 from pharma_eval.agent.fakes import ScriptedLLM, text_response
 from pharma_eval.questions import load_questions
-from pharma_eval.scoring.cli import main as score_main
 from pharma_eval.scoring.grader import Grader
 from pharma_eval.scoring.replay import (
     load_answer_key,
     load_key_with_manifest,
-    replay_checker,
     replay_grader,
 )
 
@@ -50,20 +48,6 @@ def _original(tmp_path: Path) -> Path:
     return root
 
 
-def test_checker_replay(root: Path, tmp_path: Path) -> None:
-    original = _original(tmp_path)
-    qset = load_questions(root / "eval/questions/questions.yaml")
-    key = load_answer_key(original / "inputs/golden_answers.json")
-    report = replay_checker(original, qset, key)
-    assert [r.new_score for r in report.rows] == [1.0, 0.0]
-    assert report.exact == 1
-    assert report.mae == pytest.approx(0.5)
-    assert report.arm_means() == {"N": (1.0, 0.0), "W": (1.0, 1.0)}
-    text = report.format("checker replay")
-    assert "1/2 runs match" in text
-    assert "differs" in text
-
-
 def test_grader_replay_uses_the_client_seam(root: Path, tmp_path: Path) -> None:
     original = _original(tmp_path)
     qset = load_questions(root / "eval/questions/questions.yaml")
@@ -80,16 +64,6 @@ def test_grader_replay_uses_the_client_seam(root: Path, tmp_path: Path) -> None:
     )
     assert seen == ["a1", "b1"]
     assert report.exact == 2
-
-
-def test_replay_checker_cli(
-    root: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    original = _original(tmp_path)
-    questions = str(root / "eval/questions/questions.yaml")
-    args = ["replay-checker", "--original-dir", str(original), "--questions", questions]
-    assert score_main(args) == 0
-    assert "1/2 runs match" in capsys.readouterr().out
 
 
 KEY_TEXT = "KEY-TEXT-7"

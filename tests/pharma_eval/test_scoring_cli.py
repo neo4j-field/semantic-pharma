@@ -24,13 +24,11 @@ questions:
     role: MARKET_ACCESS
     question: "Holdout share question"
     check: "share per channel"
-    checker: share_by_channel
   - id: H2
     category: parity
     role: MARKET_ACCESS
     question: "Holdout question without a key entry"
     check: "anything"
-    checker: share_by_channel
 """
 
 
@@ -66,18 +64,6 @@ def _holdout_batch(root: Path, tmp_path: Path, *, holdout_hash: str) -> list[str
     ]
 
 
-def test_holdout_run_with_a_key_entry_is_checked(
-    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    golden = json.loads((root / "eval/golden/golden_answers.json").read_text())
-    args = _holdout_batch(root, tmp_path, holdout_hash=golden["manifest_hash"])
-    monkeypatch.chdir(tmp_path)  # the default holdout key path now exists
-    assert score_main(["check", *args]) == 0
-    checks = tmp_path / "B1/checks.jsonl"
-    checked = {json.loads(line)["run_id"] for line in checks.read_text().splitlines()}
-    assert checked == {"B1_W_Q1_r1", "B1_W_H1_r1"}
-
-
 def test_holdout_key_with_another_manifest_hash_fails(
     root: Path,
     tmp_path: Path,
@@ -87,9 +73,15 @@ def test_holdout_key_with_another_manifest_hash_fails(
     args = _holdout_batch(root, tmp_path, holdout_hash="not-the-eval-hash")
     monkeypatch.chdir(tmp_path)
     holdout_key = tmp_path / "eval/golden/holdout_answers.json"
-    assert score_main(["check", *args, "--holdout-key", str(holdout_key)]) == 2
+
+    def unexpected_grader(_args: object) -> None:
+        pytest.fail("the manifest check must precede grader setup")
+
+    monkeypatch.setattr(score_cli, "_grader", unexpected_grader)
+    grade = ["grade", *args, "--holdout-key", str(holdout_key), "--max-calls", "99"]
+    assert score_main(grade) == 2
     assert "manifest_hash not-the-eval-hash" in capsys.readouterr().err
-    assert not (tmp_path / "B1/checks.jsonl").exists()
+    assert not (tmp_path / "B1/grades.jsonl").exists()
 
 
 # --- human review sample -------------------------------------------------------
@@ -156,7 +148,7 @@ def test_invalid_archived_resource_settings_are_cli_config_errors(
     assert "config error: Expected SQL identifiers" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("command", ["check", "grade", "sample-human"])
+@pytest.mark.parametrize("command", ["grade", "sample-human"])
 def test_scoring_refuses_key_for_a_different_manifest(
     command: str,
     root: Path,
@@ -187,8 +179,7 @@ def test_scoring_refuses_key_for_a_different_manifest(
     assert score_main(args) == 2
     assert "manifest_hash" in capsys.readouterr().err
     assert not any(
-        (tmp_path / output).exists()
-        for output in ("checks.jsonl", "grades.jsonl", "human_review.csv")
+        (tmp_path / output).exists() for output in ("grades.jsonl", "human_review.csv")
     )
 
 

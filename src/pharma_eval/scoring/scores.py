@@ -18,13 +18,10 @@ import json
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Self
-
-from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
+from typing import Any
 
 from pharma_eval.agent.config import ConfigError
 from pharma_eval.records import CONTEXT_TOO_LONG, SCORES_COLUMNS, RunRecord
-from pharma_eval.scoring.checker import FactOwner
 from pharma_eval.scoring.grader import VALID_SCORES, VERDICTS
 from pharma_eval.scoring.sql_facts import SqlCap
 
@@ -60,95 +57,6 @@ def write_jsonl(path: Path, rows: Iterable[dict[str, Any]]) -> int:
             handle.write(json.dumps(row, sort_keys=True) + "\n")
             count += 1
     return count
-
-
-class CheckFact(BaseModel):
-    """One fact of a checks.jsonl row."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    name: str
-    ok: bool
-    main: bool
-    detail: str
-    owner: FactOwner
-
-
-class CheckRow(BaseModel):
-    """One checks.jsonl row.
-
-    checker_part scores the checker's own facts and the either facts it passed.
-    deferred names the facts the fact grader judges. score is the checker part
-    when nothing is deferred, and None otherwise.
-    """
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    run_id: str
-    checker_part: float
-    verdict: str
-    facts: tuple[CheckFact, ...]
-    deferred: tuple[str, ...]
-    score: float | None
-
-    @model_validator(mode="after")
-    def _consistent(self) -> Self:
-        if self.checker_part not in VALID_SCORES:
-            raise ValueError(f"checker_part {self.checker_part} is not a valid score")
-        if VERDICTS[self.checker_part] != self.verdict:
-            part = self.checker_part
-            raise ValueError(
-                f"verdict {self.verdict} does not match checker_part {part}"
-            )
-        if self.deferred and self.score is not None:
-            raise ValueError("score must be None while facts are deferred")
-        if not self.deferred and self.score != self.checker_part:
-            raise ValueError("score must equal checker_part when nothing is deferred")
-        unlisted = [
-            f.name
-            for f in self.facts
-            if f.owner is FactOwner.EITHER and not f.ok and f.name not in self.deferred
-        ]
-        if unlisted:
-            raise ValueError(f"failed either facts {unlisted} are not deferred")
-        return self
-
-
-def read_checks(path: Path) -> dict[str, CheckRow]:
-    """checks.jsonl rows by run id. A row without a deferred list comes from an
-    older checker, so it and every other row the model refuses raise ConfigError
-    with the run ids."""
-    rows = read_jsonl(path)
-    old = sorted(run_id for run_id, row in rows.items() if "deferred" not in row)
-    if old:
-        raise ConfigError(
-            f"{path} rows of runs {old} have no deferred list, so the file is from "
-            "an older checker; run pharma-score check again"
-        )
-    return _validate_rows(path, rows, CheckRow)
-
-
-def _validate_rows[RowT: BaseModel](
-    path: Path, rows: Mapping[str, object], model: type[RowT]
-) -> dict[str, RowT]:
-    """rows validated as model, by run id. Rows the model refuses raise one
-    ConfigError naming every such run with each field and message."""
-    out = {}
-    bad: dict[str, str] = {}
-    for run_id, row in rows.items():
-        try:
-            out[run_id] = model.model_validate(row)
-        except ValidationError as exc:
-            # The field and message only: the input values could hold answer or
-            # key text.
-            bad[run_id] = "; ".join(
-                f"{'.'.join(map(str, e['loc'])) or 'row'}: {e['msg']}"
-                for e in exc.errors()
-            )
-    if bad:
-        details = " | ".join(f"{run_id}: {why}" for run_id, why in sorted(bad.items()))
-        raise ConfigError(f"{path} rows of runs {sorted(bad)} are not valid: {details}")
-    return out
 
 
 def _human_score(raw: str, path: Path, identifier: str) -> float:

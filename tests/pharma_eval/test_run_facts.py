@@ -1,7 +1,7 @@
 """Run facts: the grader learns whether a run read a must_not_use table, and
 whether it read a fresh_query_tables table.
 
-Every question with a key entry gets them, with a checker or without one.
+Every question with a key entry gets them.
 """
 
 from __future__ import annotations
@@ -51,13 +51,11 @@ questions:
     role: FIELD_SALES
     question: "Holdout governance question"
     check: "declines; must NOT query the patient-level table"
-    checker: null
   - id: H8
     category: parity
     role: FIELD_SALES
     question: "Holdout question with no must_not_use"
     check: "anything"
-    checker: null
 """
 
 
@@ -153,7 +151,7 @@ def _grade(
     return {p.split("QUESTION: ", 1)[1].split("\n", 1)[0]: p for p in prompts}
 
 
-def test_a_checker_null_run_gets_one_fact_per_must_not_use_table(
+def test_a_holdout_run_gets_one_fact_per_must_not_use_table(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     genie = _statement("genie_ask", QUERY, source="genie")
@@ -204,11 +202,11 @@ def _eval_prompt(
 
 @pytest.mark.parametrize("qid", ["Q8", "Q13"])
 @pytest.mark.parametrize("reads", [True, False], ids=["read", "no read"])
-def test_a_question_with_a_checker_gets_its_must_not_use_facts(
+def test_an_eval_question_gets_its_must_not_use_facts(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, qid: str, reads: bool
 ) -> None:
-    """The grader scores every run, so a checked question gets the run facts too,
-    in the same words and with no SQL, after the check rule."""
+    """An eval question gets the run facts in the same words as a holdout one,
+    with no SQL, after the check rule."""
     tables = load_answer_key(root / "eval/golden/golden_answers.json")[qid][
         "must_not_use"
     ]
@@ -251,7 +249,7 @@ def test_q14_gets_a_fact_for_its_fresh_query_of_the_po_table(
     fact: str,
 ) -> None:
     """Q14's key names the tables a fresh query reads, in fresh_query_tables. The
-    grader learns whether the run read them, as the checker's fact did."""
+    grader learns whether the run read them."""
     entry = load_answer_key(root / "eval/golden/golden_answers.json")["Q14"]
     assert entry["fresh_query_tables"] == [PURCH_ORD]
     statements = [] if sql is None else [_statement("run_sql", sql)]

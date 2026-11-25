@@ -100,7 +100,7 @@ def scored(rows: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def unscored(rows: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Completed runs with no checker, grader or human score."""
+    """Completed runs with no grader or human score."""
     return [
         r for r in rows if r.get("verdict") != INFRA_VERDICT and r.get("score") == ""
     ]
@@ -199,8 +199,8 @@ def _unscored_section(rows: Sequence[dict[str, Any]]) -> list[str]:
     if not missing:
         return [*lines, "Every completed run has a score."]
     lines.append(
-        f"{len(missing)} completed runs have no checker, grader or human score. They "
-        "are left out of every score statistic."
+        f"{len(missing)} completed runs have no grader or human score. They are "
+        "left out of every score statistic."
     )
     body = [
         [r.get("run_id", ""), r["agent"], r["question"], r.get("holdout", "")]

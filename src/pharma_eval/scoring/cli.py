@@ -1,12 +1,10 @@
-"""pharma-score: check, grade, audit, score and report a batch.
+"""pharma-score: grade, audit, score and report a batch.
 
-pharma-score check --results-dir eval/results/B1 [--holdout-key holdout.json]
 pharma-score grade --results-dir eval/results/B1 --max-calls 74  # the gateway
 pharma-score audit --results-dir eval/results/B1 [--query-history-csv history.csv]
 pharma-score sample-human --results-dir eval/results/B1 --seed 7
 pharma-score scores --results-dir eval/results/B1 [--human human_review.csv]
 pharma-score report --results-dir eval/results/B1
-pharma-score replay-checker --original-dir <experiment-1-conversation>
 pharma-score replay-grader --original-dir <experiment-1-conversation>  # the gateway
 """
 
@@ -18,7 +16,7 @@ import json
 import sys
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, replace
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -41,11 +39,6 @@ from pharma_eval.scoring.auditor import (
     audit_transcript,
     load_transcript,
 )
-from pharma_eval.scoring.checker import (
-    CheckerError,
-    CheckInput,
-    check,
-)
 from pharma_eval.scoring.grader import (
     DEFAULT_GRADER_DIR,
     Grader,
@@ -60,15 +53,11 @@ from pharma_eval.scoring.human_review import HUMAN_SAMPLE_KEY as HUMAN_SAMPLE_KE
 from pharma_eval.scoring.human_review import SampledRun as SampledRun
 from pharma_eval.scoring.human_review import _human_scores, _write_csv
 from pharma_eval.scoring.human_review import sample_human as sample_human
-from pharma_eval.scoring.mixed import deferred_facts  # step 3 deletes it with check
-from pharma_eval.scoring.replay import OriginalRun, replay_checker, replay_grader
+from pharma_eval.scoring.replay import OriginalRun, replay_grader
 from pharma_eval.scoring.report import build_report
 from pharma_eval.scoring.scores import (
-    CheckFact,
-    CheckRow,
     ScoreInputs,
     latest_runs,
-    read_checks,
     read_jsonl,
     read_scores,
     write_jsonl,
@@ -80,7 +69,6 @@ from pharma_eval.scoring.scoring_files import (
 )
 from pharma_eval.scoring.scoring_files import (
     _key,
-    _key_entry,
     _keys,
     _questions,
     _run_resources,
@@ -98,19 +86,11 @@ from pharma_semantic.shared.cli_common import (
     load_settings,
 )
 from pharma_settings import EnvFileError
-from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
+from pharma_settings.resources import DEFAULT_NAMES
 
 HUMAN_KEY_COLUMNS = ("review_id", "run_id", "arm", "forced")
 ORIGINAL_KEY = Path("inputs/golden_answers.json")
 DEV_PREFIX = "DEV"
-# The recovery_allocation checker's fact for the Q12 recovery date. The checker
-# keeps this name stable, and a test checks that the checker returns it.
-Q12_ID = "Q12"
-Q12_RECOVERY_FACT = "recovery date within 3 days"
-Q12_REVIEW_NOTE = (
-    "Q12: check for the 2026-12-03 reading (next on-time PO, with reasoning shown). "
-    "The key date is 2026-12-10."
-)
 
 
 class _ReviewKeyRow(BaseModel):
@@ -160,48 +140,6 @@ def _require_key_entries(
             f"question {first.question_id} of run {first.run_id} has no entry in "
             f"{key_names}; add it to the answer key"
         )
-
-
-def cmd_check(args: argparse.Namespace) -> int:
-    questions = _questions(args.questions)
-    records = _runs(args.results_dir)
-    key = _keys(args, records)
-    rows = []
-    for record in records:
-        question = _question(questions, record)
-        if record.infra_error or record.context_too_long or question.checker is None:
-            continue
-        entry = _key_entry(key, record, "no checker score, so it scores by grader")
-        if entry is None:
-            continue
-        try:
-            resources = _run_resources(args.results_dir, record)
-            result = check(question.checker, _check_input(record, entry, resources))
-        except CheckerError as exc:
-            print(f"{record.run_id}: checker error {exc}", file=sys.stderr)
-            continue
-        deferred = tuple(f.name for f in deferred_facts(question, result.facts))
-        row = CheckRow(
-            run_id=record.run_id,
-            checker_part=result.score,
-            verdict=result.verdict,
-            facts=tuple(CheckFact(**asdict(f)) for f in result.facts),
-            deferred=deferred,
-            score=None if deferred else result.score,
-        )
-        rows.append(row.model_dump(mode="json"))
-    count = write_jsonl(args.results_dir / "checks.jsonl", rows)
-    print(f"checked {count} runs into {args.results_dir / 'checks.jsonl'}")
-    return EXIT_OK
-
-
-def _check_input(record: RunRecord, entry: Any, resources: ResourceNames) -> CheckInput:
-    return CheckInput(
-        record.final_answer,
-        entry,
-        [s.sql for s in record.executed_sql if s.agent_written],
-        resources,
-    )
 
 
 def _messages_client(
@@ -335,37 +273,6 @@ def cmd_audit(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def _q12_review_runs(records: Sequence[RunRecord], checks_path: Path) -> set[str]:
-    """The completed Q12 runs whose checker failed the recovery date fact.
-
-    Each completed Q12 run needs a checks.jsonl row that holds the fact, so a
-    missing row or fact is a ConfigError, not a pass.
-    """
-    q12 = sorted(
-        r.run_id
-        for r in records
-        if r.question_id == Q12_ID and not r.infra_error and not r.context_too_long
-    )
-    if not q12:
-        return set()
-    checks = read_checks(checks_path)
-    failed = set()
-    for run_id in q12:
-        if run_id not in checks:
-            raise ConfigError(
-                f"Q12 run {run_id} has no row in {checks_path.name}; run "
-                "pharma-score check first"
-            )
-        facts = [f for f in checks[run_id].facts if f.name == Q12_RECOVERY_FACT]
-        if not facts:
-            raise ConfigError(
-                f"the check row of Q12 run {run_id} has no {Q12_RECOVERY_FACT!r} fact"
-            )
-        if not all(f.ok for f in facts):
-            failed.add(run_id)
-    return failed
-
-
 def cmd_sample_human(args: argparse.Namespace) -> int:
     d = args.results_dir
     out, out_key = d / HUMAN_SAMPLE, d / HUMAN_SAMPLE_KEY
@@ -376,10 +283,7 @@ def cmd_sample_human(args: argparse.Namespace) -> int:
     records = _runs(d)
     key = _keys(args, records)
     scrubber = Scrubber.load(args.grader_dir / "scrub.yaml")
-    review_q12 = _q12_review_runs(records, d / "checks.jsonl")
-    sample = sample_human(
-        records, seed=args.seed, fraction=args.fraction, always=review_q12
-    )
+    sample = sample_human(records, seed=args.seed, fraction=args.fraction)
     _require_key_entries([s.record for s in sample], questions, key, key_files(args))
     blind, private = [], []
     for index, sampled in enumerate(sample, start=1):
@@ -395,7 +299,7 @@ def cmd_sample_human(args: argparse.Namespace) -> int:
                 "check": question.check,
                 "answer_key": json.dumps(entry, ensure_ascii=False),
                 "run_facts": "\n".join(run_facts(entry, record)),
-                "note": Q12_REVIEW_NOTE if record.run_id in review_q12 else "",
+                "note": "",
                 "answer": scrubber.for_resources(_run_resources(d, record)).scrub(
                     record.final_answer
                 ),
@@ -503,13 +407,6 @@ def _original_key(args: argparse.Namespace) -> dict[str, Any]:
     return key
 
 
-def cmd_replay_checker(args: argparse.Namespace) -> int:
-    qset = load_questions(args.questions[0])
-    report = replay_checker(args.original_dir, qset, _original_key(args))
-    print(report.format("checker replay"))
-    return EXIT_OK
-
-
 def cmd_replay_grader(args: argparse.Namespace) -> int:
     qset = load_questions(args.questions[0])
     out_path: Path = args.out
@@ -562,10 +459,6 @@ def build_parser() -> argparse.ArgumentParser:
             help="the AI Gateway model name to grade with; default harness.yaml "
             "llm.endpoint",
         )
-
-    p = sub.add_parser("check", help="deterministic checker over runs.jsonl")
-    batch(p)
-    p.set_defaults(func=cmd_check)
 
     p = sub.add_parser(
         "grade", help="blind LLM grader over runs.jsonl; calls the AI Gateway"
@@ -633,28 +526,19 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.set_defaults(func=cmd_report)
 
-    for name, func, help_text in (
-        (
-            "replay-checker",
-            cmd_replay_checker,
-            "replay experiment 1 through the checker",
-        ),
-        ("replay-grader", cmd_replay_grader, "replay experiment 1 through the grader"),
-    ):
-        p = sub.add_parser(name, help=help_text)
-        p.add_argument("--original-dir", type=Path, required=True)
-        p.add_argument(
-            "--key", type=Path, help="default: <original-dir>/" + str(ORIGINAL_KEY)
-        )
-        questions(p)
-        if name == "replay-grader":
-            grading(p)
-            p.add_argument(
-                "--out",
-                type=Path,
-                default=Path("eval/results/replay/grader_replay.jsonl"),
-            )
-        p.set_defaults(func=func)
+    p = sub.add_parser("replay-grader", help="replay experiment 1 through the grader")
+    p.add_argument("--original-dir", type=Path, required=True)
+    p.add_argument(
+        "--key", type=Path, help="default: <original-dir>/" + str(ORIGINAL_KEY)
+    )
+    questions(p)
+    grading(p)
+    p.add_argument(
+        "--out",
+        type=Path,
+        default=Path("eval/results/replay/grader_replay.jsonl"),
+    )
+    p.set_defaults(func=cmd_replay_grader)
     return parser
 
 

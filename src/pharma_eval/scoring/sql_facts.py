@@ -157,7 +157,7 @@ class RunFactKey(BaseModel):
     """The key entry fields run_facts reads. Other fields are ignored.
 
     must_not_use names tables the run must not read. fresh_query_tables names the
-    tables a fresh query reads, as Q14's checker reads them. A bare str is refused
+    tables a fresh query reads, as for Q14. A bare str is refused
     for either, though a str is a sequence of str.
     """
 

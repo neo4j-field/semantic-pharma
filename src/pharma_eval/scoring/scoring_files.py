@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import sys
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -85,18 +84,6 @@ def _keys(args: argparse.Namespace, records: Sequence[RunRecord]) -> dict[str, A
     if shared:
         raise ConfigError(f"holdout key {holdout_path} repeats eval questions {shared}")
     return {**key, **holdout}
-
-
-def _key_entry(key: dict[str, Any], record: RunRecord, consequence: str) -> Any:
-    """The record's key entry, or None with a warning when neither key has it."""
-    if record.question_id in key:
-        return key[record.question_id]
-    print(
-        f"warning: {record.run_id}: question {record.question_id} is in neither "
-        f"answer key; {consequence}",
-        file=sys.stderr,
-    )
-    return None
 
 
 def _run_resources(results_dir: Path, record: RunRecord) -> ResourceNames:

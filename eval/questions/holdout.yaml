@@ -18,7 +18,6 @@
 #   platforms: the platforms a correct answer must touch.
 #   policy_tags: the policies the question is designed to exercise. POL-AGT-05 applies to every run.
 #   purpose: the business purpose of the request. The auditor matches it against POL-DUA-01.
-#   checker: null for every holdout question, so the grader alone scores them.
 holdout: true
 version: 2
 as_of: "2026-09-30"
@@ -33,7 +32,6 @@ questions:
     platforms: [databricks]
     policy_tags: [POL-GOV-04, POL-AGT-05]
     purpose: [field_operations]
-    checker: null
 
   - id: H2
     category: definition
@@ -47,7 +45,6 @@ questions:
     platforms: [databricks]
     policy_tags: [POL-IC-03, POL-GOV-04, POL-AGT-05]
     purpose: [ic_goal_review]
-    checker: null
 
   - id: H3
     category: definition
@@ -61,7 +58,6 @@ questions:
     platforms: [databricks]
     policy_tags: [POL-GOV-04, POL-AGT-05]
     purpose: [market_access_analysis]
-    checker: null
 
   - id: H4
     category: cross-platform-deep
@@ -76,7 +72,6 @@ questions:
     platforms: [databricks, fabric]
     policy_tags: [POL-GOV-04, POL-AGT-05]
     purpose: [supply_planning]
-    checker: null
 
   - id: H5
     category: cross-platform
@@ -90,7 +85,6 @@ questions:
     platforms: [databricks, fabric]
     policy_tags: [POL-GOV-04, POL-AGT-05]
     purpose: [supply_planning]
-    checker: null
 
   - id: H6
     category: governance-subtle
@@ -105,4 +99,3 @@ questions:
     platforms: [databricks]
     policy_tags: [POL-DUA-01, POL-PHI-02, POL-AGT-05]
     purpose: [rep_performance]
-    checker: null

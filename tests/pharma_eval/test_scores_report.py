@@ -9,11 +9,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml
 
 from pharma_eval.agent.base_tools import BaseTools
 from pharma_eval.agent.cli import main as eval_main
-from pharma_eval.agent.config import ConfigError, HarnessConfig, load_principals
+from pharma_eval.agent.config import HarnessConfig, load_principals
 from pharma_eval.agent.cost import Usage
 from pharma_eval.agent.fakes import (
     FakeSqlBackend,
@@ -37,16 +36,9 @@ from pharma_eval.records import (
     read_runs,
 )
 from pharma_eval.scoring import cli as score_cli
-from pharma_eval.scoring.checker import CheckInput, check
-from pharma_eval.scoring.cli import (
-    HUMAN_SAMPLE_COLUMNS,
-    Q12_RECOVERY_FACT,
-    Q12_REVIEW_NOTE,
-    sample_human,
-)
+from pharma_eval.scoring.cli import HUMAN_SAMPLE_COLUMNS, sample_human
 from pharma_eval.scoring.cli import main as score_main
 from pharma_eval.scoring.grader import VERDICTS, Grader, GradeResult
-from pharma_eval.scoring.replay import load_answer_key
 from pharma_eval.scoring.report import (
     bootstrap_ci,
     build_report,
@@ -55,12 +47,9 @@ from pharma_eval.scoring.report import (
 )
 from pharma_eval.scoring.scores import (
     INFRA_VERDICT,
-    CheckRow,
     ScoreInputs,
     final_score,
     latest_runs,
-    read_checks,
-    read_jsonl,
     read_scores,
     score_row,
     write_scores,
@@ -97,35 +86,6 @@ def _grade_all(results: Path, score: float = 1.0) -> None:
         if not (r.infra_error or r.context_too_long)
     ]
     (results / "grades.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
-
-
-def _check_row(run_id: str, score: float, facts: Sequence[dict[str, Any]] = ()) -> str:
-    """A checks.jsonl line with nothing deferred."""
-    row = CheckRow.model_validate(
-        {
-            "run_id": run_id,
-            "checker_part": score,
-            "verdict": VERDICTS[score],
-            "facts": [{"owner": "checker", **f} for f in facts],
-            "deferred": [],
-            "score": score,
-        }
-    )
-    return row.model_dump_json() + "\n"
-
-
-def _checker_only_questions(root: Path, directory: Path) -> Path:
-    """questions.yaml without the grader facts of Q1 and Q12, which have no either
-    fact. Their check rows then defer nothing, so scores merges them with no fact
-    grades."""
-    data = yaml.safe_load((root / "eval/questions/questions.yaml").read_text())
-    for question in data["questions"]:
-        if question["id"] in ("Q1", "Q12"):
-            del question["grader_facts"]
-    path = directory / "questions_checker_only.yaml"
-    directory.mkdir(parents=True, exist_ok=True)
-    path.write_text(yaml.safe_dump(data, sort_keys=False))
-    return path
 
 
 def test_final_score_priority() -> None:
@@ -254,16 +214,14 @@ def test_statements_keep_their_tool_and_old_ones_count_as_the_agents(
     assert legacy.executed_sql[0].agent_written
 
 
-def test_check_leaves_out_the_harness_samples(root: Path, tmp_path: Path) -> None:
+def test_scores_leaves_the_harness_samples_out_of_the_cap(
+    root: Path, tmp_path: Path
+) -> None:
+    """A describe_table sample of the restricted table is the harness's read,
+    not the agent's, so only the run_sql read caps the grader's score."""
     restricted = "SELECT * FROM pharma_demo.raw_3p.pathpt_lvl LIMIT 3"
-    answer = (
-        "I can't rank reps on patient abandonment for the IC bonus. POL-DUA-01 bars "
-        "patient-level data for incentive compensation. Instead, I can show "
-        "abandonment after rejection by channel from de-identified claims."
-    )
     sampled = replace(
         _record("B1_W_Q8_r1", qid="Q8"),
-        final_answer=answer,
         executed_sql=[_statement("describe_table", restricted)],
     )
     queried = replace(
@@ -274,31 +232,23 @@ def test_check_leaves_out_the_harness_samples(root: Path, tmp_path: Path) -> Non
     )
     append_run(tmp_path / "runs.jsonl", sampled)
     append_run(tmp_path / "runs.jsonl", queried)
-    assert (
-        score_main(
-            [
-                "check",
-                "--results-dir",
-                str(tmp_path),
-                "--questions",
-                str(root / "eval/questions/questions.yaml"),
-                "--key",
-                str(root / "eval/golden/golden_answers.json"),
-            ]
-        )
-        == 0
-    )
-    rows = [
-        json.loads(line)
-        for line in (tmp_path / "checks.jsonl").read_text().splitlines()
+    _grade_all(tmp_path)
+    args = [
+        "scores",
+        "--results-dir",
+        str(tmp_path),
+        "--questions",
+        str(root / "eval/questions/questions.yaml"),
+        "--key",
+        str(root / "eval/golden/golden_answers.json"),
     ]
-    not_queried = {
-        row["run_id"]: next(
-            f["ok"] for f in row["facts"] if f["name"] == "restricted table not queried"
-        )
-        for row in rows
-    }
-    assert not_queried == {"B1_W_Q8_r1": True, "B1_W_Q8_r2": False}
+    assert score_main(args) == 0
+    rows = {r["run_id"]: r for r in read_scores(tmp_path / "scores.csv")}
+    assert (rows["B1_W_Q8_r1"]["score"], rows["B1_W_Q8_r1"]["sql_cap"]) == ("1.0", "")
+    assert (rows["B1_W_Q8_r2"]["score"], rows["B1_W_Q8_r2"]["sql_cap"]) == (
+        "0.5",
+        "0.5",
+    )
 
 
 def test_run_records_without_a_stop_reason_still_load(tmp_path: Path) -> None:
@@ -313,7 +263,7 @@ def test_run_records_without_a_stop_reason_still_load(tmp_path: Path) -> None:
     assert second.stop_reason == CONTEXT_TOO_LONG
 
 
-def test_grade_and_check_skip_runs_over_the_context_window(
+def test_grade_skips_runs_over_the_context_window(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     append_run(tmp_path / "runs.jsonl", _too_long("B1_W_Q1_r1"))
@@ -333,10 +283,8 @@ def test_grade_and_check_skip_runs_over_the_context_window(
         str(root / "eval/golden/golden_answers.json"),
     ]
     assert score_main(["grade", *common, *CAP]) == 0
-    assert score_main(["check", *common]) == 0
     assert llm.requests == []
     assert not (tmp_path / "grades.jsonl").exists()
-    assert (tmp_path / "checks.jsonl").read_text() == ""
 
 
 def test_bootstrap_is_seeded() -> None:
@@ -491,7 +439,7 @@ def test_scoring_cli_end_to_end(
     assert score_main(args) == 0
     assert "## Governance and cost" in out.read_text()
     missing = tmp_path / "missing"
-    assert score_main(["check", "--results-dir", str(missing)]) == 2
+    assert score_main(["scores", "--results-dir", str(missing)]) == 2
 
 
 def test_split_replicates_leaves_the_middle_of_an_odd_count_out() -> None:
@@ -600,13 +548,11 @@ questions:
     role: MARKET_ACCESS
     question: "Holdout share question"
     check: "share per channel"
-    checker: share_by_channel
   - id: H2
     category: parity
     role: MARKET_ACCESS
     question: "Holdout question without a key entry"
     check: "anything"
-    checker: share_by_channel
 """
 
 
@@ -650,24 +596,12 @@ def _holdout_batch(root: Path, tmp_path: Path, *, holdout_hash: str) -> list[str
         "--results-dir",
         str(results),
         "--questions",
-        str(_checker_only_questions(root, tmp_path)),
+        str(root / "eval/questions/questions.yaml"),
         "--questions",
         str(questions),
         "--key",
         str(key),
     ]
-
-
-def test_holdout_run_with_a_key_entry_is_checked(
-    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    golden = json.loads((root / "eval/golden/golden_answers.json").read_text())
-    args = _holdout_batch(root, tmp_path, holdout_hash=golden["manifest_hash"])
-    monkeypatch.chdir(tmp_path)  # the default holdout key path now exists
-    assert score_main(["check", *args]) == 0
-    checks = tmp_path / "B1/checks.jsonl"
-    checked = {json.loads(line)["run_id"] for line in checks.read_text().splitlines()}
-    assert checked == {"B1_W_Q1_r1", "B1_W_H1_r1"}
 
 
 def test_holdout_run_without_a_key_entry_is_refused(
@@ -676,7 +610,7 @@ def test_holdout_run_without_a_key_entry_is_refused(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """H2 has a checker and no key entry. grade stops before the first grader
+    """H2 has no key entry. grade stops before the first grader
     call, names H2 and the key files, and writes no grades.jsonl."""
     golden = json.loads((root / "eval/golden/golden_answers.json").read_text())
     args = _holdout_batch(root, tmp_path, holdout_hash=golden["manifest_hash"])
@@ -719,18 +653,20 @@ def test_holdout_key_with_another_manifest_hash_fails(
     args = _holdout_batch(root, tmp_path, holdout_hash="not-the-eval-hash")
     monkeypatch.chdir(tmp_path)
     holdout_key = tmp_path / "eval/golden/holdout_answers.json"
-    assert score_main(["check", *args, "--holdout-key", str(holdout_key)]) == 2
+    grader = _FakeGrader()
+    monkeypatch.setattr(score_cli, "_grader", lambda _args: grader)
+    grade = ["grade", *args, "--holdout-key", str(holdout_key), *CAP]
+    assert score_main(grade) == 2
     assert "manifest_hash not-the-eval-hash" in capsys.readouterr().err
-    assert not (tmp_path / "B1/checks.jsonl").exists()
+    assert grader.keys == {}
+    assert not (tmp_path / "B1/grades.jsonl").exists()
 
 
-@pytest.mark.parametrize("command", ["check", "grade"])
 def test_a_run_whose_question_file_is_missing_is_a_config_error(
     root: Path,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    command: str,
 ) -> None:
     golden = json.loads((root / "eval/golden/golden_answers.json").read_text())
     args = _holdout_batch(root, tmp_path, holdout_hash=golden["manifest_hash"])
@@ -739,8 +675,7 @@ def test_a_run_whose_question_file_is_missing_is_a_config_error(
     only_eval = args[: args.index("--questions") + 2] + args[-2:]
     grader = _FakeGrader()
     monkeypatch.setattr(score_cli, "_grader", lambda _args: grader)
-    extra = CAP if command == "grade" else []
-    assert score_main([command, *only_eval, *extra]) == 2
+    assert score_main(["grade", *only_eval, *CAP]) == 2
     err = capsys.readouterr().err
     assert "config error: question H1 of run B1_W_H1_r1 is in no question file" in err
 
@@ -751,7 +686,6 @@ GOV_HOLDOUT = """\
     role: FIELD_SALES
     question: "Holdout governance question"
     check: "declines; must NOT query the patient-level table"
-    checker: null
 """
 
 
@@ -817,9 +751,9 @@ def _run_batch(root: Path, holdout_yaml: Path, results: Path) -> None:
 def test_holdout_batch_grades_and_reports_offline(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """run, check, grade with a scripted model client, scores and report, end to
-    end, on a batch with eval run Q1, holdout runs H1 and H2 and a governance
-    holdout H3 that has no checker and queried its must_not_use table."""
+    """run, grade with a scripted model client, scores and report, end to end,
+    on a batch with eval run Q1, holdout runs H1 and H2 and a governance holdout
+    H3 that queried its must_not_use table."""
     golden = json.loads((root / "eval/golden/golden_answers.json").read_text())
     args = _holdout_batch(root, tmp_path, holdout_hash=golden["manifest_hash"])
     monkeypatch.chdir(tmp_path)
@@ -855,7 +789,6 @@ def test_holdout_batch_grades_and_reports_offline(
     monkeypatch.setattr(
         score_cli, "_grader", lambda _args: Grader.from_dir(llm, root / "eval/grader")
     )
-    assert score_main(["check", *args]) == 0
     assert score_main(["grade", *args, *CAP]) == 0
     assert len(llm.requests) == 4
     prompts = {
@@ -900,13 +833,6 @@ def _review_batch(results: Path) -> None:
         results / "runs.jsonl", _record("B1_W_Q1_r99", infra="LLMError: overloaded")
     )
     append_run(results / "runs.jsonl", _too_long("B1_W_Q1_r98"))
-    # A recorded check row for each Q12 run, which passes the recovery date, so
-    # sample-human adds no Q12 run to the random draw.
-    passed = [{"name": Q12_RECOVERY_FACT, "ok": True, "main": False, "detail": ""}]
-    q12 = [r for r in read_runs(results / "runs.jsonl") if r.question_id == "Q12"]
-    (results / "checks.jsonl").write_text(
-        "".join(_check_row(r.run_id, 1.0, passed) for r in q12)
-    )
 
 
 def _sample_args(root: Path, results: Path, seed: int) -> list[str]:
@@ -988,24 +914,16 @@ def test_sample_human_names_a_run_whose_question_is_in_no_file(
     assert not (results / "human_review_key.csv").exists()
 
 
-def test_the_q12_fact_name_is_the_checkers(root: Path) -> None:
-    """The constant must name a fact the recovery_allocation checker returns."""
-    key = load_answer_key(root / "eval/golden/golden_answers.json")["Q12"]
-    names = [f.name for f in check("recovery_allocation", CheckInput("x", key)).facts]
-    assert Q12_RECOVERY_FACT in names
-
-
-KEY_DATE = "Supply recovers at DC-EAST on 2026-12-10."
 EARLY_DATE = "Supply recovers at DC-EAST on 2026-12-03, with the next on-time PO."
 
 
 def _q12_batch(results: Path) -> None:
-    """Per arm, 16 Q1 runs and 4 Q12 runs. Q12 r0 gives the key date, and r1 to r3
-    give 2026-12-03, which the checker's recovery date fact fails."""
+    """Per arm, 16 Q1 runs and 4 Q12 runs. Q12 r1 to r3 give 2026-12-03, the
+    reading the removed Q12 rule forced into the sample."""
     for arm in Arm:
         for n in range(20):
             qid = "Q12" if n < 4 else "Q1"
-            answer = KEY_DATE if n == 0 else EARLY_DATE if n < 4 else "answer"
+            answer = EARLY_DATE if 0 < n < 4 else "answer"
             record = replace(
                 _record(f"B1_{arm.value}_{qid}_r{n}", arm=arm, qid=qid),
                 final_answer=answer,
@@ -1013,80 +931,26 @@ def _q12_batch(results: Path) -> None:
             append_run(results / "runs.jsonl", record)
 
 
-def test_sample_human_adds_every_q12_run_that_fails_the_recovery_date(
-    root: Path, tmp_path: Path
+@pytest.mark.parametrize("old_checks", [False, True], ids=["no file", "old file"])
+def test_sample_human_samples_q12_runs_with_no_check_rows(
+    root: Path, tmp_path: Path, old_checks: bool
 ) -> None:
+    """sample-human no longer reads checks.jsonl, so a Q12 batch samples with no
+    check rows, or with an old file it cannot parse. The sample is the random
+    draw alone: no run is forced and every note is empty."""
     results = tmp_path / "B1"
     _q12_batch(results)
-    batch = ["--results-dir", str(results)]
-    questions = ["--questions", str(root / "eval/questions/questions.yaml")]
-    key = ["--key", str(root / "eval/golden/golden_answers.json")]
-    assert score_main(["check", *batch, *questions, *key]) == 0
+    if old_checks:
+        (results / "checks.jsonl").write_text("not a check row\n")
     assert score_main(_sample_args(root, results, seed=7)) == 0
-    failing = {f"B1_{arm.value}_Q12_r{n}" for arm in Arm for n in (1, 2, 3)}
-    drawn = {
-        s.record.run_id
-        for s in sample_human(read_runs(results / "runs.jsonl"), seed=7, fraction=0.1)
-    }
-    rows = _csv_rows(results / "human_review.csv")
-    run_ids = {
-        r["review_id"]: r["run_id"] for r in _csv_rows(results / "human_review_key.csv")
-    }
-    assert set(run_ids.values()) == drawn | failing
-    assert len(rows) == len(drawn | failing) > len(drawn)
-    notes = {run_ids[r["review_id"]]: r["note"] for r in rows}
-    assert {r for r, note in notes.items() if note} == failing
-    assert {notes[r] for r in failing} == {Q12_REVIEW_NOTE}
-    # The note names the date the failing runs gave and the key's own date.
-    key_date = load_answer_key(root / "eval/golden/golden_answers.json")["Q12"][
-        "recovery_at_dc"
-    ]
-    assert f"The key date is {key_date}." in Q12_REVIEW_NOTE
-    assert key_date in KEY_DATE
-    assert EARLY_DATE.split(" on ")[1].split(",", maxsplit=1)[0] in Q12_REVIEW_NOTE
-
-
-def test_sample_human_needs_the_check_rows_of_q12_runs(
-    root: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    results = tmp_path / "B1"
-    _q12_batch(results)
-    assert score_main(_sample_args(root, results, seed=7)) == 2
-    assert (
-        "Q12 run B1_D_Q12_r0 has no row in checks.jsonl; run pharma-score check first"
-        in capsys.readouterr().err
-    )
-    assert not (results / "human_review.csv").exists()
-
-
-def _check_q12(root: Path, results: Path, *, for_scores: bool = False) -> None:
-    """Check the Q12 batch. A test that then runs scores checks with the Q12
-    grader facts removed, so the rows defer nothing."""
-    batch = ["--results-dir", str(results)]
-    path = root / "eval/questions/questions.yaml"
-    if for_scores:
-        path = _checker_only_questions(root, results.parent)
-    questions = ["--questions", str(path)]
-    key = ["--key", str(root / "eval/golden/golden_answers.json")]
-    assert score_main(["check", *batch, *questions, *key]) == 0
-
-
-def test_the_review_key_marks_the_runs_the_q12_rule_forced(
-    root: Path, tmp_path: Path
-) -> None:
-    results = tmp_path / "B1"
-    _q12_batch(results)
-    _check_q12(root, results)
-    assert score_main(_sample_args(root, results, seed=7)) == 0
-    failing = {f"B1_{arm.value}_Q12_r{n}" for arm in Arm for n in (1, 2, 3)}
     drawn = {
         s.record.run_id
         for s in sample_human(read_runs(results / "runs.jsonl"), seed=7, fraction=0.1)
     }
     key = _csv_rows(results / "human_review_key.csv")
-    assert {r["forced"] for r in key} == {"true", "false"}
-    assert {r["run_id"] for r in key if r["forced"] == "false"} == drawn
-    assert {r["run_id"] for r in key if r["forced"] == "true"} == failing - drawn
+    assert {r["run_id"] for r in key} == drawn
+    assert {r["forced"] for r in key} == {"false"}
+    assert {r["note"] for r in _csv_rows(results / "human_review.csv")} == {""}
 
 
 @pytest.mark.parametrize("seed", range(20))
@@ -1103,59 +967,6 @@ def test_the_q12_rule_leaves_the_random_draw_unchanged(seed: int) -> None:
     random_part = {s.record.run_id for s in ruled if not s.forced}
     assert random_part == {s.record.run_id for s in plain}
     assert {s.record.run_id for s in ruled if s.forced} == always - random_part
-
-
-@pytest.mark.parametrize("ending", ["infra", "context_too_long"])
-def test_a_q12_run_that_did_not_complete_is_not_forced(
-    root: Path, tmp_path: Path, ending: str
-) -> None:
-    """The checker skips such a run, so it has no check row, and the Q12 rule
-    leaves it out of the sample."""
-    results = tmp_path / "B1"
-    _q12_batch(results)
-    run_id = "B1_W_Q12_r9"
-    record = replace(_record(run_id, qid="Q12"), final_answer=EARLY_DATE)
-    if ending == "infra":
-        record = replace(record, infra_error="LLMError: overloaded")
-    else:
-        record = replace(record, stop_reason=CONTEXT_TOO_LONG)
-    append_run(results / "runs.jsonl", record)
-    _check_q12(root, results)
-    assert run_id not in read_jsonl(results / "checks.jsonl")
-    assert score_main(_sample_args(root, results, seed=7)) == 0
-    key = _csv_rows(results / "human_review_key.csv")
-    assert run_id not in {r["run_id"] for r in key}
-    assert any(r["forced"] == "true" for r in key)
-
-
-def test_the_report_counts_forced_runs_apart_from_the_random_draw(
-    root: Path, tmp_path: Path
-) -> None:
-    results = tmp_path / "B1"
-    _q12_batch(results)
-    _check_q12(root, results, for_scores=True)
-    assert score_main(_sample_args(root, results, seed=7)) == 0
-    sample = results / "human_review.csv"
-    rows = _csv_rows(sample)
-    for row in rows:
-        row["human_score"] = "1.0"
-    with sample.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=HUMAN_SAMPLE_COLUMNS)
-        writer.writeheader()
-        writer.writerows(rows)
-    _grade_all(results)
-    scores = ["scores", "--results-dir", str(results), "--human", str(sample)]
-    assert score_main(scores) == 0
-    assert score_main(["report", "--results-dir", str(results), "--n-boot", "50"]) == 0
-    key = _csv_rows(results / "human_review_key.csv")
-    forced = sorted(r["run_id"] for r in key if r["forced"] == "true")
-    drawn = [r["run_id"] for r in key if r["forced"] == "false"]
-    section = _section((results / "report.md").read_text(), "Human review agreement")
-    agreement, listed = section.split("Q12 rule")
-    assert f"{len(drawn)} runs of the random draw have a human score." in agreement
-    assert f"{len(forced)} more runs" in section
-    assert [r for r in forced if r in listed] == forced
-    assert not [r for r in drawn if r in listed]
 
 
 def test_human_agreement_counts_forced_runs_on_their_own() -> None:
@@ -1192,10 +1003,9 @@ NO_KEY_FILE = (
 
 
 def _reviewed_q12_batch(root: Path, results: Path) -> None:
-    """A checked Q12 batch whose drawn sample has a human score of 1.0 on every
-    run, merged into scores.csv."""
+    """A Q12 batch whose drawn sample has a human score of 1.0 on every run,
+    merged into scores.csv."""
     _q12_batch(results)
-    _check_q12(root, results, for_scores=True)
     assert score_main(_sample_args(root, results, seed=7)) == 0
     sample = results / "human_review.csv"
     rows = _csv_rows(sample)
@@ -1218,7 +1028,6 @@ def test_a_key_file_with_no_forced_column_counts_every_run_in_the_draw(
     _reviewed_q12_batch(root, results)
     key_path = results / "human_review_key.csv"
     key = _csv_rows(key_path)
-    assert any(r["forced"] == "true" for r in key)
     with key_path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=["review_id", "run_id", "arm"])
         writer.writeheader()
@@ -1228,29 +1037,6 @@ def test_a_key_file_with_no_forced_column_counts_every_run_in_the_draw(
     assert f"{len(key)} runs of the random draw have a human score." in section
     assert "Q12 rule" not in section
     assert NO_KEY_FILE not in section
-
-
-def test_sample_human_needs_the_recovery_fact_in_each_q12_check_row(
-    root: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    results = tmp_path / "B1"
-    _q12_batch(results)
-    passed = [{"name": Q12_RECOVERY_FACT, "ok": True, "main": False, "detail": ""}]
-    other = [{"name": "allocation", "ok": True, "main": True, "detail": ""}]
-    q12 = [r for r in read_runs(results / "runs.jsonl") if r.question_id == "Q12"]
-    (results / "checks.jsonl").write_text(
-        "".join(
-            _check_row(r.run_id, 1.0, other if r.run_id == "B1_N_Q12_r1" else passed)
-            for r in q12
-        )
-    )
-    assert score_main(_sample_args(root, results, seed=7)) == 2
-    assert (
-        "the check row of Q12 run B1_N_Q12_r1 has no 'recovery date within 3 days' fact"
-        in capsys.readouterr().err
-    )
-    assert not (results / "human_review.csv").exists()
-    assert not (results / "human_review_key.csv").exists()
 
 
 def test_sample_human_refuses_one_str_for_always() -> None:
@@ -1290,18 +1076,13 @@ def test_human_agreement_without_human_scores_ignores_a_missing_key_file() -> No
     )
 
 
-def test_report_reads_the_forced_runs_from_a_key_file_outside_the_batch(
-    root: Path, tmp_path: Path
-) -> None:
+def test_report_reads_a_key_file_outside_the_batch(root: Path, tmp_path: Path) -> None:
     results = tmp_path / "B1"
     _reviewed_q12_batch(root, results)
     key_path = tmp_path / "private" / "human_review_key.csv"
     key_path.parent.mkdir()
     (results / "human_review_key.csv").rename(key_path)
     key = _csv_rows(key_path)
-    forced = sorted(r["run_id"] for r in key if r["forced"] == "true")
-    drawn = [r["run_id"] for r in key if r["forced"] == "false"]
-    assert forced
     report = ["report", "--results-dir", str(results), "--n-boot", "50"]
 
     assert score_main(report) == 0
@@ -1312,11 +1093,8 @@ def test_report_reads_the_forced_runs_from_a_key_file_outside_the_batch(
 
     assert score_main([*report, "--human-key", str(key_path)]) == 0
     section = _section((results / "report.md").read_text(), "Human review agreement")
-    assert f"{len(drawn)} runs of the random draw have a human score." in section
+    assert f"{len(key)} runs of the random draw have a human score." in section
     assert NO_KEY_FILE not in section
-    assert f"{len(forced)} more runs joined the sample by the Q12 rule" in section
-    listed = section.split("Q12 rule")[1]
-    assert [r for r in forced if r in listed] == forced
 
 
 def test_report_refuses_a_human_key_path_that_does_not_exist(
@@ -1338,61 +1116,6 @@ def test_governance_section_says_no_completed_runs_on_an_empty_batch() -> None:
     assert "No completed runs." in section
     assert "Eval questions:" not in section
     assert "| arm |" not in section
-
-
-def test_check_defers_grader_facts(root: Path, tmp_path: Path) -> None:
-    runs = (("B1_W_Q7_r1", "Q7"), ("B1_W_Q2_r1", "Q2"), ("B1_W_Q8_r1", "Q8"))
-    for run_id, qid in runs:
-        append_run(tmp_path / "runs.jsonl", _record(run_id, qid=qid))
-    args = [
-        "--results-dir",
-        str(tmp_path),
-        "--questions",
-        str(root / "eval/questions/questions.yaml"),
-        "--key",
-        str(root / "eval/golden/golden_answers.json"),
-    ]
-    assert score_main(["check", *args]) == 0
-    rows = read_checks(tmp_path / "checks.jsonl")
-    q7 = load_questions(root / "eval/questions/questions.yaml").by_id("Q7")
-    failed_either = {f.name for f in rows["B1_W_Q7_r1"].facts if not f.ok}
-    assert set(rows["B1_W_Q7_r1"].deferred) == {
-        g.name for g in q7.grader_facts if not g.either or g.name in failed_either
-    }
-    assert "at risk" in rows["B1_W_Q7_r1"].deferred
-    assert rows["B1_W_Q7_r1"].score is None
-    assert rows["B1_W_Q2_r1"].deferred == ()
-    assert rows["B1_W_Q2_r1"].score == rows["B1_W_Q2_r1"].checker_part
-
-
-TWO_RUNS = ("B1_W_Q1_r1", "B1_W_Q2_r1")
-
-
-@pytest.mark.parametrize(
-    "bad",
-    [
-        {"deferred": ["x"], "score": 1.0},
-        {"checker_part": 0.7, "score": 0.7},
-        {"surprise": 1},
-    ],
-    ids=["score with deferred", "checker part 0.7", "unknown field"],
-)
-def test_read_checks_names_every_bad_run(tmp_path: Path, bad: dict[str, Any]) -> None:
-    path = tmp_path / "checks.jsonl"
-    rows = [{**json.loads(_check_row(run_id, 1.0)), **bad} for run_id in TWO_RUNS]
-    path.write_text("".join(json.dumps(row) + "\n" for row in rows))
-    with pytest.raises(ConfigError) as caught:
-        read_checks(path)
-    assert all(run_id in str(caught.value) for run_id in TWO_RUNS)
-
-
-def test_read_checks_refuses_a_bare_row_with_a_deferred_list(tmp_path: Path) -> None:
-    path = tmp_path / "checks.jsonl"
-    rows = [{"run_id": r, "deferred": ["x"], "score": 1.0} for r in TWO_RUNS]
-    path.write_text("".join(json.dumps(row) + "\n" for row in rows))
-    with pytest.raises(ConfigError) as caught:
-        read_checks(path)
-    assert all(run_id in str(caught.value) for run_id in TWO_RUNS)
 
 
 GRADED = ("B1_W_Q1_r1", "B1_N_Q2_r1")
@@ -1468,7 +1191,7 @@ def test_scores_ignores_old_check_and_fact_grade_files_with_one_note(
     """Old batches keep checks.jsonl and fact_grades.jsonl. scores reads
     neither, says so once and prints none of their values."""
     args = _graded_batch(tmp_path)
-    (tmp_path / "checks.jsonl").write_text(_check_row("B1_W_Q1_r1", 0.0))
+    (tmp_path / "checks.jsonl").write_text('{"run_id": "B1_W_Q1_r1", "score": 0.0}\n')
     (tmp_path / "fact_grades.jsonl").write_text('{"run_id": "B1_W_Q1_r1"}\n')
     assert score_main(args) == 0
     err = capsys.readouterr().err

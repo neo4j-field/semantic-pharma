@@ -159,13 +159,10 @@ max-complexity = 10
 "src/pharma_eval/scoring/audit_evidence.py" = ["ANN401"]
 "src/pharma_eval/scoring/audit_history.py" = ["S608"]
 "src/pharma_eval/scoring/auditor.py" = ["ANN401"]
-"src/pharma_eval/scoring/checker_models.py" = ["ANN401"]
-"src/pharma_eval/scoring/cli.py" = ["ANN401", "PLR0915"]
 "src/pharma_eval/scoring/grader.py" = ["ANN401"]
 "src/pharma_eval/scoring/human_review.py" = ["S311"]
 "src/pharma_eval/scoring/report.py" = ["ANN401", "C901", "PLR0913"]
 "src/pharma_eval/scoring/scores.py" = ["ANN401"]
-"src/pharma_eval/scoring/scoring_files.py" = ["ANN401", "T201"]
 "src/pharma_infra/core/databricks.py" = ["PLC0415"]
 "src/pharma_infra/core/roles.py" = ["ANN401"]
 "src/pharma_infra/core/sql.py" = ["PLC0415"]
@@ -231,7 +228,6 @@ max-complexity = 10
 "tests/pharma_eval/_infra_fakes.py" = ["BLE001", "TRY301"]
 "tests/pharma_eval/test_audit_history.py" = ["S608"]
 "tests/pharma_eval/test_auditor.py" = ["ANN401"]
-"tests/pharma_eval/test_checker.py" = ["S608"]
 "tests/pharma_eval/test_harness_fabric_auth.py" = ["ANN401", "PLC0415", "PLR0913", "PLR0917"]
 "tests/pharma_eval/test_harness_fabric_driver.py" = ["ANN401", "PLC0415", "TRY301"]
 "tests/pharma_eval/test_harness_setup.py" = ["ANN401", "PLC0415"]
@@ -239,7 +235,6 @@ max-complexity = 10
 "tests/pharma_eval/test_infra.py" = ["ANN401", "S105", "S106"]
 "tests/pharma_eval/test_llm_gateway.py" = ["PLW0108"]
 "tests/pharma_eval/test_llm_gateway_cli.py" = ["ANN401"]
-"tests/pharma_eval/test_mixed.py" = ["ANN401"]
 "tests/pharma_eval/test_run_facts.py" = ["S608"]
 "tests/pharma_eval/test_scores_report.py" = ["ANN401"]
 "tests/pharma_eval/test_tools.py" = ["ANN401"]
@@ -327,11 +322,9 @@ module = [
     # Files that fab2's open branches change.
     "tests.pharma_data.test_golden",
     "tests.pharma_data.test_holdout",
-    "tests.pharma_eval.test_checker",
     "tests.pharma_eval.test_grader",
     "tests.pharma_eval.test_harness_setup",
     "tests.pharma_eval.test_holdout_key",
-    "tests.pharma_eval.test_mixed",
     "tests.pharma_eval.test_questions",
     "tests.pharma_eval.test_run_facts",
     "tests.pharma_eval.test_scores_report",

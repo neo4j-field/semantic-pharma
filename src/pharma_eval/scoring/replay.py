@@ -1,7 +1,7 @@
-"""Replay the original experiment 1 runs through the new scorers.
+"""Replay the original experiment 1 runs through the grader.
 
-The checker replay is free and offline. The grader replay calls the API once per run,
-so it only runs when asked on the command line.
+The grader replay calls the API once per run, so it only runs when asked on the
+command line.
 
 Original agent A was the warehouse-only agent and maps to arm W. Original agent B
 used the Neo4j knowledge layer and maps to arm N.
@@ -21,7 +21,6 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from pharma_eval.agent.config import ConfigError
 from pharma_eval.questions import QuestionSet
-from pharma_eval.scoring.checker import CheckInput, CheckResult, check
 from pharma_eval.scoring.grader import Grader, GradeResult
 
 ORIGINAL_TO_ARM = {"A": "W", "B": "N"}
@@ -177,24 +176,6 @@ class ReplayReport:
                 for r in mismatches
             ]
         return "\n".join(lines)
-
-
-def replay_checker(
-    original_dir: Path, questions: QuestionSet, key: dict[str, Any]
-) -> ReplayReport:
-    report = ReplayReport()
-    for run in load_original_runs(original_dir):
-        question = questions.by_id(run.question_id)
-        if question.checker is None:
-            continue
-        result: CheckResult = check(
-            question.checker,
-            CheckInput(run.answer, key[run.question_id], run.executed_sql),
-        )
-        report.rows.append(
-            ReplayRow(run, result.score, "failed: " + "; ".join(result.failed()))
-        )
-    return report
 
 
 def replay_grader(
