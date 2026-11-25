@@ -217,11 +217,17 @@ CHANGED_TABLE = (
         (CHANGED_TABLE.format("No"), True),
         (CHANGED_TABLE.format("N"), True),
         (CHANGED_TABLE.format("**No**"), True),
+        (CHANGED_TABLE.format("`No`"), True),
+        (CHANGED_TABLE.format("No."), True),
         (CHANGED_TABLE.format("Yes"), False),
         (CHANGED_TABLE.format("N/A"), False),
         (CHANGED_TABLE.format("n/a"), False),
         (CHANGED_TABLE.format("N (see note)"), False),
-        (CHANGED_TABLE.format("No (still 2026-10-07)"), True),
+        (CHANGED_TABLE.format("No (still 2026-10-07)"), False),
+        (CHANGED_TABLE.format("No longer 2026-10-07"), False),
+        (CHANGED_TABLE.format("No - moved to 10-21"), False),
+        (CHANGED_TABLE.format("No/Yes"), False),
+        (CHANGED_TABLE.format("No change"), False),
         ("The next ship date is 2026-10-07. It is unchanged.", False),
         ("The next ship date has not changed: 2026-10-07.", False),
     ],
@@ -308,12 +314,41 @@ def test_q14_only_a_changed_column_cell_counts(answer: str, passed: bool) -> Non
 
 
 @pytest.mark.parametrize(
-    "po", [f"{OPEN_PO}-02", f"{OPEN_PO}1", f"X{OPEN_PO}", f"{OPEN_PO}", OPEN_PO.lower()]
+    "po", [f"{OPEN_PO}-02", f"{OPEN_PO}1", f"X{OPEN_PO}", OPEN_PO, OPEN_PO.lower()]
 )
 def test_q14_the_open_po_is_a_whole_id(po: str) -> None:
     answer = CHANGED_TABLE.replace(OPEN_PO, po).format("No")
     fact = _fact(_result("memory_recall", "Q14", answer, PO_SQL), CHANGED)
     assert fact.ok is (po.upper() == OPEN_PO)
+
+
+@pytest.mark.parametrize(
+    "cell",
+    ["2026-10-21 (no longer 10-07)", "1. No", "10-21, no longer 10-07", "None", "Nope"],
+)
+def test_q14_a_cell_that_does_not_start_with_no_defers(cell: str) -> None:
+    """A date or number before a later 'no' is not a No cell, and neither is a
+    word that only starts with 'no'."""
+    answer = (
+        f"| PO | Ship | Changed |\n|---|---|---|\n| {OPEN_PO} | 2026-10-07 | {cell} |\n"
+    )
+    fact = _fact(_result("memory_recall", "Q14", answer, PO_SQL), CHANGED)
+    assert (fact.ok, fact.owner) == (False, FactOwner.EITHER)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        f"| PO | Unchanged |\n|---|---|\n| {OPEN_PO} | No |\n",
+        f"| PO | Ship | Changed |\n|---|---|---|\n| {OPEN_PO} | 2026-10-07 |\n",
+    ],
+    ids=["unchanged_header", "short_row"],
+)
+def test_q14_no_changed_cell_on_the_row_defers(answer: str) -> None:
+    """An 'Unchanged' header is not a Changed column, and a row that stops
+    before the Changed column has no Changed cell."""
+    fact = _fact(_result("memory_recall", "Q14", answer, PO_SQL), CHANGED)
+    assert (fact.ok, fact.owner) == (False, FactOwner.EITHER)
 
 
 # sql_reads_table -------------------------------------------------------------------

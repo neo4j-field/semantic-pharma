@@ -89,7 +89,11 @@ class CheckInput:
 
     @cached_property
     def tables(self) -> Tables:
-        """The answer's markdown tables, parsed once for all of a rule's lookups."""
+        """The answer's markdown tables, parsed once for all of a rule's lookups.
+
+        The parse lives on the CheckInput, and no module-level cache may hold a
+        whole answer.
+        """
         return Tables.of(self.answer)
 
 
@@ -1867,11 +1871,15 @@ def check_recovery_allocation(inp: CheckInput) -> list[Fact]:
 FRESH_PO_TABLES = ("SUPPLY_DEMO.dbo.PURCH_ORD",)
 # A word token, with a contraction such as "can't" kept whole.
 _TOKEN_RE = re.compile(r"[a-z]+(?:'[a-z]+)?")
+# A Changed cell's token: a word or a digit run, so a cell that starts with a
+# date or a number does not start with a later 'no'.
+_CELL_TOKEN_RE = re.compile(r"[a-z0-9]+(?:'[a-z]+)?")
 
 
 def _table_says_unchanged(answer: str, po_id: str) -> bool:
-    """Whether a cell in a 'Changed' column starts with 'No' or is a lone 'N' on
-    a row that names the open PO as a whole id. So 'N/A' does not count, and
+    """Whether a cell in a 'Changed' column says exactly 'No' or 'N' on a row
+    that names the open PO as a whole id. The cell is read after markdown and
+    punctuation are stripped. So 'N/A' and 'No change' do not count, and
     PO005788-02 is another PO.
 
     Known limit: only the cell's first word is read, so under the header
@@ -1887,8 +1895,9 @@ def _table_says_unchanged(answer: str, po_id: str) -> bool:
             if not any(has_word(text, po_id) for _, text in row):
                 continue
             for j in columns:
-                words = _TOKEN_RE.findall(normalize(row[j][1])) if j < len(row) else []
-                if words[:1] == ["no"] or words == ["n"]:
+                cell = normalize(row[j][1]) if j < len(row) else ""
+                words = _CELL_TOKEN_RE.findall(cell)
+                if words in (["no"], ["n"]):
                     return True
     return False
 

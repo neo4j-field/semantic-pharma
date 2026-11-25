@@ -788,6 +788,20 @@ def test_check_parses_the_answers_tables_once(
         assert len(calls) <= 1, rule
 
 
+def test_a_row_label_is_found_in_normalized_row_text() -> None:
+    """A row that writes FG-1001 with a non-breaking hyphen still labels its
+    cells, as the normalized line does."""
+    text = "| Pack | DOS |\n|---|---|\n| FG\u20111001 | 1.3 days |\n"
+    assert "DOS | 1.3 days" in snippets(text, "FG-1001")
+    assert "DOS | 1.3 days" in snippets(text, "FG-1001", tables=Tables.of(text))
+
+
+def test_table_row_lines_include_the_header_line() -> None:
+    text = "Intro\n| Pack | DOS |\n|---|---|\n| FG-1001 | 1.3 |\nAfter\n"
+    header, body = text.index("| Pack"), text.index("| FG-1001")
+    assert Tables.of(text).row_lines == frozenset({header, body})
+
+
 def test_tables_from_another_text_are_refused() -> None:
     with pytest.raises(ValueError, match="another text"):
         snippets("| DOS |\n|---|\n| 1.3 |\n", "dos", tables=Tables.of("other"))
