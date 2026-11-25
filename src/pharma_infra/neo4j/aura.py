@@ -14,7 +14,10 @@ import json
 import os
 import re
 import secrets
+import shlex
 import sys
+import tempfile
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -334,15 +337,41 @@ def _delete(ctx: Context, scope: list[str]) -> int:
     return 0
 
 
+def _without_neo4j(env: Mapping[str, str]) -> dict[str, str]:
+    """``env`` without any ``NEO4J_*`` name. Everything else, such as PATH, stays."""
+    return {name: value for name, value in env.items()
+            if not name.startswith("NEO4J_")}  # fmt: skip
+
+
+def _query_credential(ctx: Context, credential: str, cypher: str) -> str:
+    """Run ``cypher`` on the dbms credential ``credential`` and return stdout.
+
+    neo4j-cli takes flags first, then shell ``NEO4J_*`` values, then a .env it
+    finds by walking up from the cwd, and only then ``--credential``. So the
+    child gets no ``NEO4J_*`` name, and an empty ``--env`` file, which stops
+    the walk-up. A dry run returns the placeholder.
+    """
+    with tempfile.TemporaryDirectory() as scratch:
+        empty_env = Path(scratch) / "empty.env"
+        empty_env.touch(mode=0o600)
+        args = ["neo4j-cli", "query", cypher, "--credential", credential,
+                "--env", str(empty_env), "--format", "json"]  # fmt: skip
+        ctx.log(f"+ {shlex.join(args)}")
+        if ctx.dry_run:
+            return SMOKE_PLACEHOLDER
+        done = ctx.shell(args, _without_neo4j(ctx.env), capture=True)
+    if done.stderr:
+        sys.stderr.write(done.stderr)
+    if done.returncode != 0:
+        raise InfraError(f"neo4j-cli failed with exit code {done.returncode}")
+    return done.stdout
+
+
 def _smoke(ctx: Context) -> int:
     credential = ctx.get("AURA_DBMS_CREDENTIAL")
     with ctx.session_log("neo4j_smoke_aura"):
         try:
-            out = ctx.capture(
-                SMOKE_PLACEHOLDER,
-                ["neo4j-cli", "query", "RETURN 1 AS ok", "--credential", credential,
-                 "--format", "json"],
-            )  # fmt: skip
+            out = _query_credential(ctx, credential, "RETURN 1 AS ok")
         except InfraError:
             ctx.result(
                 "FAIL",
