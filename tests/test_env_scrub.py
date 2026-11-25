@@ -20,6 +20,9 @@ LEAKED = {
     "AZURE_CLIENT_SECRET": "leaked-secret",
     "DATABRICKS_TOKEN": "leaked-token",
     "ARM_CLIENT_ID": "00000000-0000-0000-0000-00000000dddd",
+    "FAB_TOKEN": "leaked-fab-token",
+    "MSI_SECRET": "leaked-msi-secret",
+    "IDENTITY_ENDPOINT": "http://169.254.0.1/leaked",
 }
 # The two variables the scrub sets, rather than removes.
 SET_BY_SCRUB = {AZURE_CONFIG_DIR_ENV, DATABRICKS_CONFIG_FILE_ENV}
@@ -35,9 +38,10 @@ def leaked_shell_env() -> Iterator[None]:
 
 
 def _cloud_names(env: dict[str, str]) -> list[str]:
-    return sorted(
-        n for n in env if n.startswith(CLOUD_ENV_PREFIXES) and n not in SET_BY_SCRUB
-    )
+    # LEAKED is named on its own, so a prefix dropped from CLOUD_ENV_PREFIXES
+    # still fails here.
+    prefixed = {n for n in env if n.startswith(CLOUD_ENV_PREFIXES)}
+    return sorted((prefixed - SET_BY_SCRUB) | (LEAKED.keys() & env.keys()))
 
 
 @pytest.mark.usefixtures("leaked_shell_env")

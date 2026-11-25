@@ -11,14 +11,17 @@ the network. Patching the class reaches every module that imported the name.
 A test that patches the credential itself still wins, because its monkeypatch
 runs after this one.
 
-Every test also starts without any ``AZURE_*``, ``DATABRICKS_*`` or ``ARM_*``
-variable from the shell. ``AZURE_CONFIG_DIR`` names an empty directory and
-``DATABRICKS_CONFIG_FILE`` an empty file, so neither ``az`` nor the Databricks
-SDK or CLI finds the real sign-in. Child processes inherit this environment.
-A variable a test sets itself through monkeypatch still wins.
+Every test also starts without any ``AZURE_*``, ``DATABRICKS_*``, ``ARM_*``,
+``FAB_*``, ``MSI_*`` or ``IDENTITY_*`` variable from the shell. The last three
+carry a ``fab`` CLI sign-in and the managed identity endpoint.
+``AZURE_CONFIG_DIR`` names an empty directory and ``DATABRICKS_CONFIG_FILE`` an
+empty file, so neither ``az`` nor the Databricks SDK or CLI finds the real
+sign-in. Child processes inherit this environment. A variable a test sets
+itself through monkeypatch still wins.
 
-Not covered: a child process can still read files under ``HOME``, and the
-``fab`` CLI's own config is left alone.
+Not covered: a child process can still read files under ``HOME``. That
+includes ``fab``'s own files in ``~/.config/fab/``, a fixed path no variable
+moves.
 """
 
 from __future__ import annotations
@@ -34,7 +37,7 @@ from pharma_settings import ENV_FILE_VAR
 from pharma_settings.databricks_profiles import DATABRICKS_CONFIG_FILE_ENV
 
 # Variables that can carry a cloud sign-in or point a tool at one.
-CLOUD_ENV_PREFIXES = ("AZURE_", "DATABRICKS_", "ARM_")
+CLOUD_ENV_PREFIXES = ("AZURE_", "DATABRICKS_", "ARM_", "FAB_", "MSI_", "IDENTITY_")
 AZURE_CONFIG_DIR_ENV = "AZURE_CONFIG_DIR"
 
 REAL_CREDENTIAL = (
