@@ -1,0 +1,22 @@
+{
+  "source": "docs",
+  "doc": "https://learn.microsoft.com/en-us/rest/api/databricks/access-connectors/create-or-update?view=rest-databricks-2026-01-01 (hand-edited from the SystemAssigned Identity example: subscription, connector name and principalId)",
+  "request": {"method": "PUT", "url": "https://management.azure.com/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg/providers/Microsoft.Databricks/accessConnectors/pharma-onelake-connector?api-version=2026-01-01"},
+  "response": {
+    "status": 201,
+    "headers": {"Content-Type": "application/json; charset=utf-8"},
+    "body": {
+      "name": "pharma-onelake-connector",
+      "type": "Microsoft.Databricks/accessConnectors",
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg/providers/Microsoft.Databricks/accessConnectors/pharma-onelake-connector",
+      "identity": {
+        "type": "SystemAssigned",
+        "principalId": "66666666-6666-4666-8666-666666666666",
+        "tenantId": "e3fe3f22-4b98-4c04-82cc-d8817d1b17da"
+      },
+      "location": "West US",
+      "properties": {"provisioningState": "Succeeded", "referedBy": []},
+      "tags": {}
+    }
+  }
+}
