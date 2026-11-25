@@ -1,5 +1,5 @@
 {
-  "source": "docs",
+  "source": "synthesized",
   "doc": "https://learn.microsoft.com/en-us/fabric/onelake/table-apis/delta-table-apis-get-started#get-table",
   "request": {
     "method": "GET",

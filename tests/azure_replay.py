@@ -70,7 +70,9 @@ class RecordedResponse(_Model):
 
 
 class Fixture(_Model):
-    source: Literal["docs", "recorded"]
+    """Source "synthesized" means a hand-built body, not Microsoft's documented one."""
+
+    source: Literal["docs", "recorded", "synthesized"]
     doc: str | None = None
     request: RecordedRequest
     response: RecordedResponse

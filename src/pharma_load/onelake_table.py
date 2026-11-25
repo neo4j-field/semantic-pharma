@@ -61,7 +61,7 @@ class _UcError(BaseModel):
     model_config = ConfigDict(frozen=True, extra="ignore")
 
     error_code: str
-    message: str = ""
+    message: str | None = None
 
 
 class OneLakeTables:
@@ -103,7 +103,11 @@ class OneLakeTables:
                 detail: _UcError | None = _UcError.model_validate_json(response.content)
             except ValidationError:
                 detail = None  # Not a Unity Catalog error body; the status says enough.
-            said = f": {detail.error_code}: {detail.message}" if detail else ""
+            said = ""
+            if detail:
+                said = f": {detail.error_code}"
+                if detail.message:
+                    said += f": {detail.message}"
             raise OneLakeTableError(f"{call}: HTTP {response.status_code}{said}")
         try:
             found = _Table.model_validate_json(response.content)
