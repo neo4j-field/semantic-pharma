@@ -27,6 +27,7 @@ Rules:
 from __future__ import annotations
 
 import inspect
+import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -59,6 +60,8 @@ from ..pharma_load.fabric_replay import (
 from .conftest import ContextFactory
 
 CAP = "22222222-2222-4222-8222-222222222222"
+# F8 Capacity in capacities_list.
+OTHER_CAP = "22222222-2222-4222-8222-333333333333"
 ENDPOINT = "11111111.datawarehouse.fabric.microsoft.com"
 NAMES = {
     "FABRIC_WORKSPACE_NAME": "example-ws",
@@ -108,6 +111,17 @@ def changed(name: str, **fields: object) -> Fixture:
     got = fx(name).response.body
     assert isinstance(got, dict)
     return fx(name, body={**got, **fields})
+
+
+def listed_on(capacity: str) -> Fixture:
+    """Page 1 of the workspace list, with example-ws on ``capacity``."""
+    got = fx("workspaces_list").response.body
+    assert isinstance(got, dict)
+    listed = got["value"]
+    assert isinstance(listed, list)
+    assert isinstance(listed[0], dict)
+    moved = {**listed[0], "capacityId": capacity}
+    return changed("workspaces_list", value=[moved, *listed[1:]])
 
 
 def at(fixture: Fixture, url: str) -> Fixture:
@@ -232,15 +246,114 @@ def test_create_with_no_capacity_raises_and_writes_nothing(
     assert not (tmp_path / ".env").exists()
 
 
-def test_create_while_the_endpoint_provisions_raises_and_writes_nothing(
-    make_ctx: ContextFactory, tmp_path: Path
+def from_cli(
+    make_ctx: ContextFactory, argv: Sequence[str], *fixtures: Fixture | str
+) -> tuple[int, ReplayTransport]:
+    """Run ``pharma-infra`` with NAMES and ``argv``, plus the ids in tmp_path/.env."""
+    transport = ReplayTransport([fx(f) if isinstance(f, str) else f for f in fixtures])
+
+    def make(*, dry_run: bool, assume_yes: bool) -> Context:
+        auth = AzureAuth(StaticCredential(), transport)
+        return make_ctx(dict(NAMES), dry_run=dry_run, assume_yes=assume_yes, azure=auth)
+
+    return cli.main(argv, make), transport
+
+
+CREATE = ["fabric", "workspace", "create", "--yes"]
+# A create on a fresh tenant whose new SQL endpoint is still provisioning.
+FIRST_CREATE = (
+    "capacities_list",
+    fx("workspaces_list", body=EMPTY),
+    "workspace_create",
+    fx("lakehouses_list", body=EMPTY),
+    "lakehouse_create_202",
+    "operation_succeeded",
+    "lakehouse_create_result",
+    "lakehouse_get_provisioning",
+)
+
+
+def test_a_first_create_saves_the_ids_before_the_endpoint_check(
+    make_ctx: ContextFactory, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
-    ctx, _ = over(
-        make_ctx, IDS, "capacities_list", "workspace_get", "lakehouse_get_provisioning"
-    )
-    with pytest.raises(InfraError, match=r"InProgress.*rerun.*show"):
+    env_file = tmp_path / ".env"
+    code, transport = from_cli(make_ctx, CREATE, *FIRST_CREATE)
+    assert code == 1
+    assert re.search(r"InProgress.*rerun.*show", printed(capsys)[1])
+    transport.assert_all_used()
+    saved = read_env_file(env_file)
+    assert (saved["FABRIC_WORKSPACE_ID"], saved["FABRIC_LAKEHOUSE_ID"]) == (WS, LH)
+    assert "FABRIC_SQL_ENDPOINT" not in saved
+    assert "None" not in env_file.read_text()
+    # The rerun GETs both saved ids, then writes the endpoint.
+    reads = ("capacities_list", "workspace_get", "lakehouse_get")
+    code, transport = from_cli(make_ctx, CREATE, *reads)
+    assert code == 0
+    assert sent(transport)[1:] == [f"GET {WORKSPACES}/{WS}", f"GET {LAKEHOUSES}/{LH}"]
+    saved = read_env_file(env_file)
+    assert {name: saved[name] for name in SAVED} == SAVED
+    assert "None" not in env_file.read_text()
+
+
+def test_a_delete_after_a_failed_first_create_finds_the_id(
+    make_ctx: ContextFactory,
+) -> None:
+    assert from_cli(make_ctx, CREATE, *FIRST_CREATE)[0] == 1
+    delete = ["fabric", "workspace", "delete", "--yes"]
+    code, transport = from_cli(make_ctx, delete, "workspace_get", "workspace_delete")
+    assert code == 0
+    assert sent(transport) == [f"GET {WORKSPACES}/{WS}", f"DELETE {WORKSPACES}/{WS}"]
+
+
+@pytest.mark.parametrize(
+    ("env", "reads", "actual"),
+    [
+        (
+            IDS,
+            [changed("workspace_get", capacityId=OTHER_CAP)],
+            f"capacity id {OTHER_CAP}",
+        ),
+        (IDS, [changed("workspace_get", capacityId=None)], "no capacity"),
+        (
+            NAMES,
+            [listed_on(OTHER_CAP), "workspaces_list_page2"],
+            f"capacity id {OTHER_CAP}",
+        ),
+    ],
+    ids=["other-by-id", "none-by-id", "other-by-name"],
+)
+def test_create_refuses_a_workspace_on_another_capacity(
+    make_ctx: ContextFactory,
+    tmp_path: Path,
+    env: Mapping[str, str],
+    reads: Sequence[Fixture | str],
+    actual: str,
+) -> None:
+    ctx, transport = over(make_ctx, env, "capacities_list", *reads)
+    with pytest.raises(InfraError) as excinfo:
         workspace.run(ctx, "create")
+    assert str(excinfo.value).startswith(
+        f"Fabric workspace example-ws is on {actual}, "
+        f"not on FABRIC_CAPACITY_NAME F4 Capacity ({CAP}). create changed nothing."
+    )
+    assert all(line.startswith("GET ") for line in sent(transport))
     assert not (tmp_path / ".env").exists()
+    transport.assert_all_used()
+
+
+def test_create_matches_the_capacity_id_in_any_case(make_ctx: ContextFactory) -> None:
+    cap = "abcdef22-2222-4222-8222-222222222222"
+    got = fx("capacities_list").response.body
+    assert isinstance(got, dict)
+    listed = got["value"]
+    assert isinstance(listed, list)
+    assert isinstance(listed[0], dict)
+    capacities = changed("capacities_list", value=[{**listed[0], "id": cap}])
+    reads = [changed("workspace_get", capacityId=cap.upper()), "lakehouse_get"]
+    ctx, transport = over(make_ctx, IDS, capacities, *reads)
+    assert workspace.run(ctx, "create") == 0
+    assert all(line.startswith("GET ") for line in sent(transport))
+    transport.assert_all_used()
 
 
 def test_two_workspaces_with_the_name_raise(make_ctx: ContextFactory) -> None:

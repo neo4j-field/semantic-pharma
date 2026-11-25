@@ -2,7 +2,10 @@
 
 The workspace has no charge of its own. Everything in it runs on the capacity.
 ``create`` writes the workspace id, the Lakehouse id and the SQL
-analytics endpoint to the root ``.env``.
+analytics endpoint to the root ``.env``. It writes the two ids before it
+checks the endpoint, so a first create that stops on a provisioning endpoint
+leaves them for the rerun and for ``delete``. It keeps an existing workspace
+only when it is on FABRIC_CAPACITY_NAME.
 
 Every call goes to the Fabric REST API through ``FabricItems``, inside
 ``ctx.read`` or ``ctx.change``, so a dry run logs the REST label and sends
@@ -24,7 +27,7 @@ from pharma_load.fabric_api import (
     FabricNotFoundError,
     Pacing,
 )
-from pharma_load.fabric_items import FabricItems, Lakehouse
+from pharma_load.fabric_items import FabricItems, Lakehouse, Workspace
 from pharma_settings.resources import DEFAULT_NAMES
 
 DEFAULT_LAKEHOUSE = DEFAULT_NAMES.lakehouse
@@ -34,6 +37,7 @@ LAKEHOUSE_PLACEHOLDER = "<lakehouse-id>"
 ENDPOINT_PLACEHOLDER = "<sql-endpoint>"
 GET_WORKSPACE = "Get Fabric workspace for FABRIC_WORKSPACE_ID"
 GET_LAKEHOUSE = "Get Fabric Lakehouse for FABRIC_LAKEHOUSE_ID"
+SAVED_BY = "Written by pharma-infra fabric workspace create"
 _ID_KEYS = frozenset({"id", "workspaceId"})
 DELETE_NEEDS_ID = (
     "workspace delete needs FABRIC_WORKSPACE_ID. Get it from the read-only "
@@ -143,23 +147,47 @@ def _capacity_id(ctx: Context, items: FabricItems, name: str) -> str:
     return ctx.read(f"GET /v1/capacities # find {name}", call, CAPACITY_PLACEHOLDER)
 
 
+def _on_capacity(ctx: Context, found: Workspace, capacity_id: str) -> None:
+    """Raise unless ``found`` is on ``capacity_id``. Ids match in any case."""
+    actual = found.capacity_id
+    if actual is not None and actual.casefold() == capacity_id.casefold():
+        return
+    where = "no capacity" if actual is None else f"capacity id {actual}"
+    capacity_name = ctx.get("FABRIC_CAPACITY_NAME")
+    raise InfraError(
+        f"Fabric workspace {found.display_name} is on {where}, not on "
+        f"FABRIC_CAPACITY_NAME {capacity_name} ({capacity_id}). create changed "
+        "nothing. Assign the workspace to that capacity in the Fabric portal, "
+        "or set FABRIC_CAPACITY_NAME to the capacity it is on."
+    )
+
+
 def _workspace_id(
-    ctx: Context, items: FabricItems, placeholder: str | None
+    ctx: Context,
+    items: FabricItems,
+    placeholder: str | None,
+    capacity_id: str | None = None,
 ) -> str | None:
     """The workspace id, or None when it does not exist.
 
     It GETs FABRIC_WORKSPACE_ID when that is set, so a workspace this sign-in
-    cannot read raises instead of looking absent. A dry run returns
-    ``placeholder``.
+    cannot read raises instead of looking absent. With ``capacity_id``, a
+    workspace on another capacity raises. A dry run returns ``placeholder``.
     """
     name = ctx.get("FABRIC_WORKSPACE_NAME")
     configured = ctx.get("FABRIC_WORKSPACE_ID")
+
+    def kept(found: Workspace) -> str:
+        if capacity_id is not None:
+            _on_capacity(ctx, found, capacity_id)
+        return found.id
+
     if not configured:
 
         def by_name() -> str | None:
             what = f"Find Fabric workspace {name}"
             found = _step(what, lambda: items.find_workspace(name))
-            return None if found is None else found.id
+            return None if found is None else kept(found)
 
         return ctx.read(f"GET /v1/workspaces # find {name}", by_name, placeholder)
 
@@ -168,7 +196,7 @@ def _workspace_id(
         if found is None:
             return None
         _check(GET_WORKSPACE, ("displayName", name, found.display_name))
-        return found.id
+        return kept(found)
 
     return ctx.read(f"GET /v1/workspaces/{configured}", by_id, placeholder)
 
@@ -245,7 +273,7 @@ def _create(ctx: Context, items: FabricItems) -> FabricIds:
     name = ctx.get("FABRIC_WORKSPACE_NAME")
     capacity_name = ctx.get("FABRIC_CAPACITY_NAME")
     capacity_id = _capacity_id(ctx, items, capacity_name)
-    found_id = _workspace_id(ctx, items, None)
+    found_id = _workspace_id(ctx, items, None, capacity_id)
     if found_id is not None:
         ctx.log(f"Workspace {name} already exists.")
         workspace_id = found_id
@@ -262,11 +290,20 @@ def _create(ctx: Context, items: FabricItems) -> FabricIds:
             ),
         )
         workspace_id = WORKSPACE_PLACEHOLDER if made is None else made.id
-    lakehouse_name = ctx.resources.lakehouse
     lakehouse = _lakehouse(ctx, items, workspace_id)
     if lakehouse is not None:
-        ctx.log(f"Lakehouse {lakehouse_name} already exists.")
-        return _report(ctx, workspace_id, lakehouse)
+        ctx.log(f"Lakehouse {ctx.resources.lakehouse} already exists.")
+    else:
+        lakehouse = _create_lakehouse(ctx, items, workspace_id)
+    _save_ids(ctx, workspace_id, lakehouse)
+    return _report(ctx, workspace_id, lakehouse)
+
+
+def _create_lakehouse(
+    ctx: Context, items: FabricItems, workspace_id: str
+) -> Lakehouse | None:
+    """POST the schema-enabled Lakehouse and GET it. A dry run returns None."""
+    lakehouse_name = ctx.resources.lakehouse
     path = f"/v1/workspaces/{workspace_id}/lakehouses"
     # The POST and the poll of its 202 both run inside ctx.change.
     item = ctx.change(
@@ -276,17 +313,28 @@ def _create(ctx: Context, items: FabricItems) -> FabricIds:
             lambda: items.create_lakehouse(workspace_id, lakehouse_name),
         ),
     )
-    if item is not None:
-        item_id = item.id
-        lakehouse = ctx.read(
-            f"GET {path}/{item_id}",
-            lambda: _step(
-                f"Get new Fabric Lakehouse {lakehouse_name}",
-                lambda: items.get_lakehouse(workspace_id, item_id),
-            ),
-            None,
-        )
-    return _report(ctx, workspace_id, lakehouse)
+    if item is None:
+        return None
+    item_id = item.id
+    return ctx.read(
+        f"GET {path}/{item_id}",
+        lambda: _step(
+            f"Get new Fabric Lakehouse {lakehouse_name}",
+            lambda: items.get_lakehouse(workspace_id, item_id),
+        ),
+        None,
+    )
+
+
+def _save_ids(ctx: Context, workspace_id: str, lakehouse: Lakehouse | None) -> None:
+    """Write the two ids to .env before the SQL endpoint check.
+
+    A first create can stop on an endpoint that is still provisioning. The
+    ids let the rerun, show and delete find what it made.
+    """
+    lakehouse_id = LAKEHOUSE_PLACEHOLDER if lakehouse is None else lakehouse.id
+    ids = {"FABRIC_WORKSPACE_ID": workspace_id, "FABRIC_LAKEHOUSE_ID": lakehouse_id}
+    ctx.save_env(ids, SAVED_BY)
 
 
 def _show(ctx: Context, items: FabricItems) -> FabricIds:
@@ -397,9 +445,7 @@ def run(ctx: Context, action: str) -> int:
         case "create":
             ctx.require_env("FABRIC_CAPACITY_NAME")
             ids = _create(ctx, _items(ctx))
-            ctx.save_env(
-                ids.as_env(), "Written by pharma-infra fabric workspace create"
-            )
+            ctx.save_env({"FABRIC_SQL_ENDPOINT": ids.sql_endpoint}, SAVED_BY)
             ctx.log(
                 "Next: set the workspace OneLake SAS setting by hand. "
                 "See infra/README.md, Fabric settings."
