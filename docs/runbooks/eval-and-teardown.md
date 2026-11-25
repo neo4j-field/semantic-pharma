@@ -207,15 +207,24 @@ uv run pharma-eval schedule --batch B1 --arms W D N --replicates 5 --seed 7 \
 
 Run this reset before each scored batch, starting with the B1 slice. The pilot skips it. Only this reset writes to Aura instance 1, and one session owns each reset window. The wipe needs the stored Bolt profile `semantic-pharma-aura`. Store it once before the first wipe, as "Store the Bolt profiles" in [neo4j-aura.md](neo4j-aura.md) shows.
 
+Only the operator runs the identity check and the wipe. Define `aura_q` first, as "Check and wipe an instance" in [neo4j-aura.md](neo4j-aura.md) shows. A `.env` that `neo4j-cli` finds by walking up from the current folder beats `--credential`, and from the repo that `.env` points at instance 1.
+
 ```bash
 git rev-parse HEAD
-neo4j-cli query "MATCH (n) DETACH DELETE n" --credential semantic-pharma-aura --rw
+( cd "$SCRATCH"
+  aura_q semantic-pharma-aura "CALL db.info() YIELD id, name, creationDate RETURN id, name, creationDate"
+  aura_q semantic-pharma-aura "MATCH (n) RETURN count(n) AS nodes" )
+( cd "$SCRATCH" && aura_q semantic-pharma-aura "MATCH (n) DETACH DELETE n" --rw )
 uv run pharma-neo build
 uv run pharma-neo check
 uv run pharma-neo snapshot
 ```
 
+- **Identity check:** Before the wipe, the operator compares the `db.info` id with the instance 1 id recorded in `$SCRATCH`. Stop on a mismatch, on an error, or when the command reaches a `localhost` default.
 - **Commit:** Run the reset from the frozen run commit. `git rev-parse HEAD` must print the harness version from step 7.
+- **Freeze order:** The reset's snapshot hash is the arm N hash that step 7 records. For the first scored batch, the reset therefore runs before the step 7 freeze.
+- **B1 slice:** The operator's wrapper `~/b1-aura.sh` runs no wipe. Its build refuses to run unless instance 1 is empty.
+- **Graph size:** One `DETACH DELETE` is fine at about 5,100 nodes and 20,300 relationships. A larger graph needs `CALL { ... } IN TRANSACTIONS`.
 - **Frozen N hash:** The frozen N hash is the before-batch snapshot hash in the first batch freeze file, `docs/freeze/B1-slice.md`.
 - **Hash check:** Each later freeze file, `docs/freeze/<batch>.md`, records the hash that `pharma-neo snapshot` prints here as its before-batch hash. That hash must equal the frozen N hash. A mismatch stops the batch.
 
@@ -522,7 +531,7 @@ databricks genie trash-space "$PHARMA_GENIE_SPACE_ID"
 
 ### 5. Run the full teardown
 
-After you confirm with `delete everything`, `pharma-infra teardown all` checks the Fabric target settings. It then resumes a paused Fabric capacity and deletes, in order: the smoke objects, the Aura instance, the OneLake federation objects and access connector, the Databricks role principals and groups, the Fabric role principals with the `pharma-fabric-sps` group, both UC catalogs, the SQL warehouse, the Fabric workspace with the Lakehouse, and the Fabric capacity. Aura is never deleted. Keep `AURA_INSTANCE_ID` empty, so the teardown skips the Aura step with a WARN. Run no `teardown all` before scoring. Type `delete everything` when it asks.
+After you confirm with `delete everything`, `pharma-infra teardown all` checks the Fabric target settings. It then resumes a paused Fabric capacity and deletes, in order: the smoke objects, the Aura instance when `AURA_INSTANCE_ID` is set, the OneLake federation objects and access connector, the Databricks role principals and groups, the Fabric role principals with the `pharma-fabric-sps` group, both UC catalogs, the SQL warehouse, the Fabric workspace with the Lakehouse, and the Fabric capacity. Keep `AURA_INSTANCE_ID` empty, so the teardown skips the Aura step with a WARN. Aura is never deleted. Before any `teardown all`, the operator confirms that `AURA_INSTANCE_ID` is empty, because the teardown skips Aura only then. The dry run then prints `[dry-run] Would delete the Aura instance once AURA_INSTANCE_ID is set.` Run no `teardown all` before scoring. Type `delete everything` when it asks.
 
 Before the first delete, `teardown all` runs these checks in order:
 
