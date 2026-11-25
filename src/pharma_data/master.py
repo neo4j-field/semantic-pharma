@@ -8,7 +8,7 @@ the original structure and planted anchor IDs.
 from __future__ import annotations
 
 import datetime as dt
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 
 import numpy as np
@@ -81,7 +81,7 @@ __all__ = [
     "territory_ids",
 ]
 
-Columns = Mapping[str, object]
+Columns = Mapping[str, Collection[object]]
 Tables = dict[str, Columns]
 
 

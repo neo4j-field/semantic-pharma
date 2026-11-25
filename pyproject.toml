@@ -42,6 +42,7 @@ dev = [
     "httpx>=0.28.1",
     "mypy",
     "pre-commit>=4.7",
+    "pyarrow-stubs>=20.0.0.20260819",
     "pytest",
     "ruff",
     "sqlglot>=30.35.0",
@@ -292,12 +293,6 @@ untyped_calls_exclude = [
     "databricks.sdk.common.types.fieldmask.FieldMask",
     "databricks.sql.exc",
 ]
-
-# pyarrow ships no type information, and its stub package is not added. Every
-# other import must resolve.
-[[tool.mypy.overrides]]
-module = ["pyarrow", "pyarrow.*"]
-ignore_missing_imports = true
 
 # The SDK's public errors package re-exports DatabricksError without `as`.
 [[tool.mypy.overrides]]
