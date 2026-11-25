@@ -25,7 +25,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, Self
 
 from azure.core import PipelineClient
 from azure.core.exceptions import AzureError
@@ -54,6 +54,17 @@ class FabricApiError(LoadError):
         super().__init__(message)
         self.status = status
         self.error_code = error_code
+
+    def reworded(self, message: str) -> Self:
+        """A copy saying ``message``, with the same type, status, code and attributes.
+
+        It skips the constructor, so a subclass whose constructor takes other
+        arguments copies too. ``copy.copy`` would call ``type(self)(*self.args)``.
+        """
+        new = type(self).__new__(type(self))
+        new.__dict__.update(self.__dict__)
+        new.args = (message,)
+        return new
 
 
 class FabricNotFoundError(FabricApiError):

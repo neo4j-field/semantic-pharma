@@ -29,6 +29,10 @@ Rules:
   JSON. A 404 raises ``FabricNotFoundError`` and a 409 raises
   ``FabricConflictError``. An azure-core error never leaks, and its text is
   ``azure_reason``.
+- ``reworded`` returns a new error saying the new message, with the same
+  type, status, error code and every attribute, and leaves the original as
+  it was. It never calls the constructor, so a subclass whose constructor
+  takes other arguments rewords too.
 - ``parse`` raises on a body that does not fit its model. ``one_named``
   returns the one exact match and raises for two or more. With no exact
   match, a name that differs only in case raises and lists every such name,
@@ -137,6 +141,45 @@ def test_errors_carry_status_and_code(
     assert (raised.value.status, raised.value.error_code) == (status, code)
     assert isinstance(raised.value, LoadError)
     assert type(raised.value) is kind
+
+
+class CountedError(FabricApiError):
+    """A subclass whose constructor does not take a message."""
+
+    def __init__(self, what: str, count: int) -> None:
+        super().__init__(f"{count} {what}")
+        self.what = what
+        self.count = count
+
+
+def test_reworded_keeps_the_type_status_and_code() -> None:
+    error = FabricNotFoundError("gone", status=404, error_code="WorkspaceNotFound")
+    new = error.reworded("Find Fabric workspace ws failed: gone")
+    assert type(new) is FabricNotFoundError
+    assert new is not error
+    assert (str(new), new.args, new.status, new.error_code) == (
+        "Find Fabric workspace ws failed: gone",
+        ("Find Fabric workspace ws failed: gone",),
+        404,
+        "WorkspaceNotFound",
+    )
+    assert (str(error), error.status) == ("gone", 404)
+
+
+def test_reworded_copies_a_subclass_with_its_own_constructor() -> None:
+    error = CountedError("things", 2)
+    new = error.reworded("2 things. Set the id.")
+    assert type(new) is CountedError
+    assert (str(new), new.what, new.count, new.status, new.error_code) == (
+        "2 things. Set the id.",
+        "things",
+        2,
+        None,
+        None,
+    )
+    assert str(error) == "2 things"
+    new.count = 3
+    assert error.count == 2
 
 
 def test_a_retry_sleeps_through_the_injected_sleep(make: Make) -> None:
