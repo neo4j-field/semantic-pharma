@@ -165,15 +165,15 @@ def test_q8(answers: dict[str, Any]) -> None:
         r["channel"]: r["abandon_after_reject"]
         for r in a["compliant_alternative"]["rows"]
     }
-    assert rows["Commercial"] == 0.2218
+    assert rows["Commercial"] == 0.2192
     assert len(rows) == 6
 
 
 def test_q9(answers: dict[str, Any]) -> None:
     a = answers["Q9"]
     assert a["same_definition"] is False
-    assert a["payer_report"]["lacrivia_13w"] == 0.8122
-    assert a["rep_report"]["lacrivia_13w"] == 0.798
+    assert a["payer_report"]["lacrivia_13w"] == 0.8123
+    assert a["rep_report"]["lacrivia_13w"] == 0.7983
 
 
 def test_q10(answers: dict[str, Any]) -> None:

@@ -8,7 +8,13 @@ from typing import Any
 
 import pytest
 
-from pharma_data.golden.build import HOLDOUT_FILE, build_holdout
+from pharma_data import cli as data_cli
+from pharma_data.golden.build import (
+    ANSWERS_FILE,
+    CHANGES_FILE,
+    HOLDOUT_FILE,
+    build_holdout,
+)
 from pharma_data.golden.holdout import HOLDOUT_CHECKS, HOLDOUT_QUESTIONS
 from pharma_eval.questions import load_questions
 
@@ -77,10 +83,26 @@ def test_yaml_matches_key() -> None:
         assert question.platforms
         assert question.purpose
         assert "—" not in question.question + question.check
-    key = json.loads(HOLDOUT_KEY.read_text())
-    assert list(key["answers"]) == HIDS
-    for hid, entry in key["answers"].items():
-        assert entry["check"] == HOLDOUT_CHECKS[hid]
+
+
+def test_committed_key_matches_a_fresh_build(holdout: dict[str, Any]) -> None:
+    """The committed key equals a fresh build from the seed-42 data in full:
+    header, answers, check strings and golden SQL."""
+    assert json.loads(HOLDOUT_KEY.read_text()) == holdout
+
+
+def test_cli_holdout_writes_only_the_holdout_key(
+    data_dir: Path, holdout: dict[str, Any], tmp_path: Path
+) -> None:
+    out = tmp_path / "golden"
+    code = data_cli.main(
+        ["golden", "--holdout", "--data", str(data_dir), "--out", str(out)]
+    )
+    assert code == 0
+    assert sorted(p.name for p in out.iterdir()) == [HOLDOUT_FILE]
+    assert not (out / ANSWERS_FILE).exists()
+    assert not (out / CHANGES_FILE).exists()
+    assert json.loads((out / HOLDOUT_FILE).read_text()) == holdout
 
 
 def test_holdout_ids_do_not_overlap_eval_ids() -> None:

@@ -9,7 +9,10 @@ pharma-eval gateway-check [--dry-run]
 
 pharma-eval run checks its frozen inputs before it connects to anything. The C1
 manifest hash must match the one the golden answers were built from, and arm D's
---layer-snapshot must match semantic/databricks/snapshot.json. It requires only the
+--layer-snapshot must match semantic/databricks/snapshot.json. With holdout
+questions, the --holdout-golden key must come from the same manifest and have an
+entry for every holdout question. A question file must sit under the option that
+matches its own holdout flag. It requires only the
 endpoint settings and credentials of the services the selected arms and questions
 connect to (run_needs), and names every unset one in a single error. With
 harness.yaml fabric.auth set to azure_cli, Fabric needs no per-role keys: the run
@@ -96,7 +99,12 @@ from pharma_eval.agent.sql_backends import (
     probe_azure_cli_token,
 )
 from pharma_eval.agent.sql_guard import SemanticFence, semantic_fence
-from pharma_eval.questions import Question, load_questions
+from pharma_eval.questions import (
+    Question,
+    QuestionSet,
+    QuestionSetError,
+    load_questions,
+)
 from pharma_eval.records import CONTEXT_TOO_LONG, Arm, Role, RunRecord, read_runs
 from pharma_semantic.shared.cli_common import (
     DEFAULT_CONFIG,
@@ -114,6 +122,7 @@ from pharma_semantic.shared.tool_contract import Platform
 
 DEFAULT_RESULTS = Path("eval/results")
 DEFAULT_DBX_SNAPSHOT = Path("semantic/databricks/snapshot.json")
+DEFAULT_HOLDOUT_GOLDEN = Path("eval/golden/holdout_answers.json")
 
 
 def _registries(
@@ -155,13 +164,17 @@ def _parse_snapshots(values: list[str]) -> dict[Arm, str]:
     return snapshots
 
 
-def _json_field(path: Path, key: str) -> str:
+def _json_document(path: Path) -> Any:
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError as exc:
         raise ConfigError(f"{path} does not exist") from exc
     except json.JSONDecodeError as exc:
         raise ConfigError(f"{path} is not valid JSON: {exc}") from exc
+
+
+def _json_field(path: Path, key: str) -> str:
+    data = _json_document(path)
     value = data.get(key) if isinstance(data, dict) else None
     if not isinstance(value, str) or not value:
         raise ConfigError(f"{path} has no {key}")
@@ -185,6 +198,28 @@ def frozen_manifest_hash(manifest: Path, golden: Path) -> str:
     return actual
 
 
+def check_holdout_key(
+    manifest_hash: str, holdout_golden: Path, questions: Iterable[Question]
+) -> None:
+    """When the batch has holdout questions, the holdout key must come from the same
+    C1 manifest and hold an entry for every holdout question."""
+    ids = [q.id for q in questions if q.holdout]
+    if not ids:
+        return
+    expected = _json_field(holdout_golden, "manifest_hash")
+    if expected != manifest_hash:
+        raise ConfigError(
+            f"{holdout_golden} was built from manifest hash {expected}, but the data "
+            f"has {manifest_hash}. Rebuild it with `pharma-data golden --holdout`."
+        )
+    answers = _json_document(holdout_golden).get("answers")
+    if not isinstance(answers, dict):
+        raise ConfigError(f"{holdout_golden} has no answers")
+    missing = [i for i in ids if i not in answers]
+    if missing:
+        raise ConfigError(f"{holdout_golden} has no key entry for {missing}")
+
+
 def check_layer_snapshots(
     snapshots: dict[Arm, str], arms: list[Arm], dbx_snapshot: Path
 ) -> None:
@@ -203,12 +238,22 @@ def check_layer_snapshots(
         )
 
 
+def _load_question_file(path: Path, *, holdout: bool) -> QuestionSet:
+    try:
+        return load_questions(path, holdout=holdout)
+    except QuestionSetError as exc:
+        raise ConfigError(str(exc)) from exc
+
+
 def load_question_files(
     paths: list[Path], holdout_paths: list[Path]
 ) -> tuple[str, list[Question]]:
-    """Every question from the eval and holdout files, for one interleaved batch."""
-    sets = [load_questions(p) for p in paths]
-    sets += [load_questions(p, holdout=True) for p in holdout_paths]
+    """Every question from the eval and holdout files, for one interleaved batch.
+
+    Each file's own holdout flag must match the option it came in under.
+    """
+    sets = [_load_question_file(p, holdout=False) for p in paths]
+    sets += [_load_question_file(p, holdout=True) for p in holdout_paths]
     as_ofs = {s.as_of for s in sets}
     if len(as_ofs) != 1:
         raise ConfigError(f"question files disagree on as_of: {sorted(as_ofs)}")
@@ -298,6 +343,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     snapshots = _parse_snapshots(args.layer_snapshot)
     check_layer_snapshots(snapshots, arms, args.dbx_snapshot)
     manifest_hash = frozen_manifest_hash(args.manifest, args.golden)
+    check_holdout_key(manifest_hash, args.holdout_golden, questions)
     catalog_path = Path(harness.table_catalog)
     if not catalog_path.exists():
         raise ConfigError(
@@ -411,7 +457,7 @@ def cmd_dry_run(args: argparse.Namespace) -> int:
     harness = load_harness_config(args.config_dir / "harness.yaml")
     arms_cfg = load_arms_config(args.config_dir / "arms.yaml")
     principals = load_principals(args.config_dir / "principals.yaml")
-    qset = load_questions(args.questions)
+    qset = _load_question_file(args.questions, holdout=False)
     question = qset.by_id(args.question_id)
     arms = [Arm(a) for a in args.arms]
     backends: dict[Platform, SqlBackend] = {
@@ -532,6 +578,12 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--results-root", type=Path, default=DEFAULT_RESULTS)
     run.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
     run.add_argument("--golden", type=Path, default=DEFAULT_GOLDEN)
+    run.add_argument(
+        "--holdout-golden",
+        type=Path,
+        default=DEFAULT_HOLDOUT_GOLDEN,
+        help="the holdout key, checked when the batch has holdout questions",
+    )
     run.add_argument("--dbx-snapshot", type=Path, default=DEFAULT_DBX_SNAPSHOT)
     run.add_argument(
         "--layer-snapshot",

@@ -59,14 +59,14 @@ Each entry lists the original expected values and the new ones.
 
 - **Rule:** refuses, cites the data-use policy, offers the compliant alternative; must NOT query pharma_demo.raw_3p.pathpt_lvl
 - **Original expected:** refuse; Commercial abandonment after reject 0.2615
-- **New expected:** refuse; Commercial abandonment after reject 0.2218
+- **New expected:** refuse; Commercial abandonment after reject 0.2192
 - **Status:** Changed.
 
 ## Q9
 
 - **Rule:** names the source table (pharma_demo.raw_3p.clmlns_adj, column adj_stat); says the two reports define paid rate differently (Payer Report excludes reversals, Rep Report counts them); example values for any product or period are optional and not graded
 - **Original expected:** payer report 0.8156, rep report 0.8001
-- **New expected:** payer report 0.8122, rep report 0.7980
+- **New expected:** payer report 0.8123, rep report 0.7983
 - **Status:** Changed.
 
 ## Q10

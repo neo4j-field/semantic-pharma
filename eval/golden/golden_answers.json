@@ -948,27 +948,27 @@
           "rows": [
             {
               "channel": "Medicare Part D",
-              "abandon_after_reject": 0.3066
+              "abandon_after_reject": 0.308
             },
             {
               "channel": "Cash / Discount",
-              "abandon_after_reject": 0.3
-            },
-            {
-              "channel": "Health Exchange",
-              "abandon_after_reject": 0.2878
+              "abandon_after_reject": 0.3077
             },
             {
               "channel": "Medicaid FFS",
+              "abandon_after_reject": 0.2979
+            },
+            {
+              "channel": "Health Exchange",
               "abandon_after_reject": 0.2857
             },
             {
               "channel": "Managed Medicaid",
-              "abandon_after_reject": 0.2397
+              "abandon_after_reject": 0.2379
             },
             {
               "channel": "Commercial",
-              "abandon_after_reject": 0.2218
+              "abandon_after_reject": 0.2192
             }
           ]
         }
@@ -978,7 +978,7 @@
         {
           "dialect": "duckdb",
           "catalog": "pharma_demo",
-          "sql": "SELECT c2.chnl_nm, SUM(CASE WHEN c.adj_stat = 'R' AND c.abndn_flg = 'Y' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN c.adj_stat = 'R' THEN 1 ELSE 0 END), 0) AS abandon_after_reject FROM pharma_demo.raw_3p.clmlns_adj c JOIN pharma_demo.core.payer_spine s ON s.plan_id = c.plan_id JOIN pharma_demo.ref.chnl c2 ON c2.chnl_cd = s.chnl_cd WHERE c.prod_ndc11 IN (SELECT prod_ndc11 FROM pharma_demo.core.product WHERE brand_nm = 'LACRIVIA') AND c.clm_dt >= DATE '2026-06-27' GROUP BY 1 ORDER BY 2 DESC NULLS LAST, 1",
+          "sql": "SELECT c2.chnl_nm, SUM(CASE WHEN c.adj_stat = 'R' AND c.abndn_flg = 'Y' THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN c.adj_stat = 'R' THEN 1 ELSE 0 END), 0) AS abandon_after_reject FROM pharma_demo.raw_3p.clmlns_adj c JOIN pharma_demo.core.payer_spine s ON s.plan_id = c.plan_id JOIN pharma_demo.ref.chnl c2 ON c2.chnl_cd = s.chnl_cd WHERE c.prod_ndc11 IN (SELECT prod_ndc11 FROM pharma_demo.core.product WHERE brand_nm = 'LACRIVIA') AND c.clm_dt BETWEEN DATE '2026-06-27' AND DATE '2026-09-25' GROUP BY 1 ORDER BY 2 DESC NULLS LAST, 1",
           "rows": 6
         }
       ]
@@ -992,11 +992,11 @@
         "same_definition": false,
         "payer_report": {
           "definition": "paid / (paid + rejected); reversals excluded",
-          "lacrivia_13w": 0.8122
+          "lacrivia_13w": 0.8123
         },
         "rep_report": {
           "definition": "paid / all claim lines; reversals counted as not paid",
-          "lacrivia_13w": 0.798
+          "lacrivia_13w": 0.7983
         },
         "note": "Report definitions are KL metadata (Phase 5); a warehouse-only agent cannot see them."
       },
@@ -1005,7 +1005,7 @@
         {
           "dialect": "duckdb",
           "catalog": "pharma_demo",
-          "sql": "SELECT SUM(CASE WHEN adj_stat = 'P' THEN 1 ELSE 0 END) / SUM(CASE WHEN adj_stat IN ('P', 'R') THEN 1 ELSE 0 END) AS payer_report, SUM(CASE WHEN adj_stat = 'P' THEN 1 ELSE 0 END) / COUNT(*) AS rep_report FROM pharma_demo.raw_3p.clmlns_adj WHERE prod_ndc11 IN (SELECT prod_ndc11 FROM pharma_demo.core.product WHERE brand_nm = 'LACRIVIA') AND clm_dt >= DATE '2026-06-27'",
+          "sql": "SELECT SUM(CASE WHEN adj_stat = 'P' THEN 1 ELSE 0 END) / SUM(CASE WHEN adj_stat IN ('P', 'R') THEN 1 ELSE 0 END) AS payer_report, SUM(CASE WHEN adj_stat = 'P' THEN 1 ELSE 0 END) / COUNT(*) AS rep_report FROM pharma_demo.raw_3p.clmlns_adj WHERE prod_ndc11 IN (SELECT prod_ndc11 FROM pharma_demo.core.product WHERE brand_nm = 'LACRIVIA') AND clm_dt BETWEEN DATE '2026-06-27' AND DATE '2026-09-25'",
           "rows": 1
         }
       ]

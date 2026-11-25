@@ -628,6 +628,46 @@ def test_cmd_run_requires_only_what_the_run_uses(
         cli.cmd_run(args)
 
 
+HOLDOUT_IDS = [f"H{i}" for i in range(1, 7)]
+
+
+def _holdout_run(root: Path, tmp_path: Path, key: dict[str, Any]) -> Any:
+    """Run args for arm W on Q1 plus the committed holdout file, with key as the
+    holdout key. no_credentials makes the data's manifest hash h1."""
+    path = tmp_path / "holdout_answers.json"
+    path.write_text(json.dumps(key), encoding="utf-8")
+    holdout = str(root / "eval/questions/holdout.yaml")
+    return _run_args(
+        root,
+        tmp_path,
+        *("--arms", "W", "--holdout-questions", holdout),
+        *("--holdout-golden", str(path)),
+    )
+
+
+def test_cmd_run_refuses_a_holdout_key_from_other_data(
+    root: Path, tmp_path: Path, no_credentials: dict[Role, Principal]
+) -> None:
+    answers = {hid: {} for hid in HOLDOUT_IDS}
+    args = _holdout_run(root, tmp_path, {"manifest_hash": "h2", "answers": answers})
+    with pytest.raises(ConfigError, match="built from manifest hash h2"):
+        cli.cmd_run(args)
+
+
+def test_cmd_run_refuses_a_holdout_key_without_every_question(
+    root: Path, tmp_path: Path, no_credentials: dict[Role, Principal]
+) -> None:
+    answers = {hid: {} for hid in HOLDOUT_IDS[:-1]}
+    args = _holdout_run(root, tmp_path, {"manifest_hash": "h1", "answers": answers})
+    with pytest.raises(ConfigError, match=r"no key entry for \['H6'\]"):
+        cli.cmd_run(args)
+    # With every entry, the key check passes and the run reaches its env check.
+    answers["H6"] = {}
+    args = _holdout_run(root, tmp_path, {"manifest_hash": "h1", "answers": answers})
+    with pytest.raises(ConfigError, match="DATABRICKS_CONFIG_PROFILE"):
+        cli.cmd_run(args)
+
+
 def test_cmd_run_arm_n_lists_neo4j_keys(
     root: Path, tmp_path: Path, no_credentials: dict[Role, Principal]
 ) -> None:
@@ -745,11 +785,11 @@ def test_load_question_files_marks_holdout_and_refuses_duplicates(
     root: Path,
 ) -> None:
     questions_file = root / "eval/questions/questions.yaml"
-    dev_file = root / "eval/questions/dev.yaml"
-    as_of, questions = cli.load_question_files([questions_file], [dev_file])
+    holdout_file = root / "eval/questions/holdout.yaml"
+    as_of, questions = cli.load_question_files([questions_file], [holdout_file])
     assert as_of == load_questions(questions_file).as_of
     holdout = {q.id for q in questions if q.holdout}
-    assert holdout == {q.id for q in load_questions(dev_file).questions}
+    assert holdout == {q.id for q in load_questions(holdout_file).questions}
     assert not any(q.holdout for q in questions if q.id not in holdout)
     with pytest.raises(ConfigError, match="more than one file"):
         cli.load_question_files([questions_file, questions_file], [])
