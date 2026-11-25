@@ -176,33 +176,33 @@
   "config": {
     "sample_questions": [
       {
-        "id": "3bcd2e8444fa99933d75e3372ec02c8a",
+        "id": "31f4db10c4ea78e92af5b47ac2f2bfb3",
         "question": [
-          "List every component and raw material in the current bill of materials for FG-2002, with its level."
+          "How many plans does each PBM manage in the payer spine?"
         ]
       },
       {
-        "id": "4cc3245be9ffd0f8c9f011219fbceaca",
+        "id": "483d9a5577daa970b5d20ad17bcce9d0",
         "question": [
-          "How many active prescribers are there in each specialty, and what share of them are in deciles 8 to 10?"
+          "How many Pressura claim lines were dated in 2026Q2, by channel, and what was the total patient out-of-pocket amount on them?"
         ]
       },
       {
-        "id": "657f44c7744ab270d7cd0af21d7cd015",
+        "id": "a37e57a3a864c59a38db7585f7502a01",
         "question": [
-          "How many units of each Oculon pack did DC-WEST ship to wholesalers in September 2026?"
+          "Among suppliers with at least 10 closed purchase orders placed in calendar year 2026, which three had the largest average quantity per order on those orders? Break ties by the larger order count, then by supplier id."
         ]
       },
       {
-        "id": "80872b5fa291bf1fbedd19769d55cf51",
+        "id": "abb8ae6721a5640fff2d8d379309c27e",
         "question": [
-          "How many purchase orders did each supplier have open on the as-of date, and what is their total quantity?"
+          "How many prescribers in the prescriber master are in each specialty, and what share of all prescribers does each specialty hold?"
         ]
       },
       {
-        "id": "ac00c217fab112e0f01fd2f527ca1f41",
+        "id": "cd4483a3543748b1322a64e0da0e71f7",
         "question": [
-          "How many Oculon TRx were written in each region over the last 4 weeks?"
+          "How many Glaucex TRx were written in each DC region over the 4 most recent weekly periods? Place each prescriber in the region of the DC that serves the state on the prescriber's own account, not on its top parent account."
         ]
       }
     ]
@@ -1121,7 +1121,7 @@
       {
         "id": "678c30d60d2a12a21a9fb320dab7a157",
         "question": [
-          "What was call plan adherence by district for 2026Q3?"
+          "What was call plan adherence by district for 2026Q3? Pool each district's reps: add up every call they made in the quarter, including calls to prescribers who are not on a rep's call plan, and divide by the sum of their planned calls. Do not average the reps' own ratios. Take each rep's district from the rep roster."
         ],
         "sql": [
           "SELECT district, MEASURE(call_plan_adherence) AS call_plan_adherence\n",
@@ -1134,29 +1134,23 @@
       {
         "id": "72031908c8f55e9f7ca28aa4e53e7d50",
         "question": [
-          "What were the covered lives for each payer family, counted once per plan?"
+          "How many plans does each PBM manage in the payer spine?"
         ],
         "sql": [
-          "WITH plan_lives AS (\n",
-          "  SELECT plan_id, MAX(covered_lives) AS covered_lives\n",
-          "  FROM pharma_demo.raw_3p.fmly_map\n",
-          "  GROUP BY plan_id\n",
-          ")\n",
-          "SELECT ps.payer_nm, SUM(pl.covered_lives) AS covered_lives\n",
-          "FROM plan_lives AS pl\n",
-          "JOIN pharma_demo.core.payer_spine AS ps ON ps.plan_id = pl.plan_id\n",
-          "GROUP BY ps.payer_nm\n",
-          "ORDER BY covered_lives DESC\n"
+          "SELECT pbm_nm, COUNT(DISTINCT plan_id) AS plans\n",
+          "FROM pharma_demo.core.payer_spine\n",
+          "GROUP BY pbm_nm\n",
+          "ORDER BY plans DESC, pbm_nm\n"
         ]
       },
       {
         "id": "965e403b0c33a849ef31ac53708b487e",
         "question": [
-          "How many active prescribers are there in each specialty, and what share of them are in deciles 8 to 10?"
+          "How many prescribers in the prescriber master are in each specialty, and what share of all prescribers does each specialty hold?"
         ],
         "sql": [
           "SELECT spclty, COUNT(*) AS prescribers,\n",
-          "  AVG(CASE WHEN decile BETWEEN 8 AND 10 THEN 1.0 ELSE 0.0 END) AS high_decile_share\n",
+          "  COUNT(*) / SUM(COUNT(*)) OVER () AS prescriber_share\n",
           "FROM pharma_demo.core.prescriber\n",
           "GROUP BY spclty\n",
           "ORDER BY spclty\n"
@@ -1165,17 +1159,16 @@
       {
         "id": "9b59a0b291484c36290d0f06d28dd8f6",
         "question": [
-          "What share of Oculon claims were reversed in 2026Q3, by channel?"
+          "How many Pressura claim lines were dated in 2026Q2, by channel, and what was the total patient out-of-pocket amount on them?"
         ],
         "sql": [
-          "SELECT ch.chnl_nm,\n",
-          "  AVG(CASE WHEN c.adj_stat = 'V' THEN 1.0 ELSE 0.0 END) AS reversed_share\n",
+          "SELECT ch.chnl_nm, COUNT(*) AS claim_lines, SUM(c.oop_amt) AS out_of_pocket\n",
           "FROM pharma_demo.raw_3p.clmlns_adj AS c\n",
           "JOIN pharma_demo.core.product AS p ON p.prod_ndc11 = c.prod_ndc11\n",
           "JOIN pharma_demo.core.payer_spine AS ps ON ps.plan_id = c.plan_id\n",
           "JOIN pharma_demo.ref.chnl AS ch ON ch.chnl_cd = ps.chnl_cd\n",
-          "WHERE UPPER(p.brand_nm) = 'OCULON'\n",
-          "  AND c.clm_dt BETWEEN DATE'2026-07-01' AND DATE'2026-09-30'\n",
+          "WHERE UPPER(p.brand_nm) = 'PRESSURA'\n",
+          "  AND c.clm_dt BETWEEN DATE'2026-04-01' AND DATE'2026-06-30'\n",
           "GROUP BY ch.chnl_nm\n",
           "ORDER BY ch.chnl_nm\n"
         ]
@@ -1183,7 +1176,7 @@
       {
         "id": "cd569adfa9937277330307abff3f0023",
         "question": [
-          "How many Oculon TRx were written in each region over the last 4 weeks?"
+          "How many Glaucex TRx were written in each DC region over the 4 most recent weekly periods? Place each prescriber in the region of the DC that serves the state on the prescriber's own account, not on its top parent account."
         ],
         "sql": [
           "WITH last_weeks AS (\n",
@@ -1198,7 +1191,7 @@
           "JOIN pharma_demo.core.account AS a ON a.account_id = pr.account_id\n",
           "JOIN pharma_semantic.ref.dc_service_regions AS s ON ARRAY_CONTAINS(s.states, a.state)\n",
           "JOIN supply_demo.dbo.dc AS d ON d.dc_id = s.dc_id\n",
-          "WHERE UPPER(p.brand_nm) = 'OCULON'\n",
+          "WHERE UPPER(p.brand_nm) = 'GLAUCEX'\n",
           "GROUP BY d.region\n",
           "ORDER BY d.region\n"
         ]
@@ -1206,7 +1199,7 @@
       {
         "id": "dd5afd09e2418748512207f6dc6a02aa",
         "question": [
-          "How many units of each Oculon pack did DC-WEST ship to wholesalers in September 2026?"
+          "How many units of each Cyclosporine OS pack did DC-WEST ship to wholesalers in September 2026?"
         ],
         "sql": [
           "SELECT p.pack_desc, SUM(ws.units) AS units_shipped\n",
@@ -1214,7 +1207,7 @@
           "JOIN supply_demo.dbo.material_ndc_xref AS x ON x.material_id = ws.material_id\n",
           "JOIN pharma_demo.core.product AS p ON p.prod_ndc11 = REPLACE(x.ndc, '-', '')\n",
           "WHERE ws.dc_id = 'DC-WEST'\n",
-          "  AND UPPER(p.brand_nm) = 'OCULON'\n",
+          "  AND UPPER(p.brand_nm) = 'CYCLOSPORINE OS'\n",
           "  AND ws.ship_dt BETWEEN DATE'2026-09-01' AND DATE'2026-09-30'\n",
           "GROUP BY p.pack_desc\n",
           "ORDER BY p.pack_desc\n"
@@ -1223,37 +1216,40 @@
       {
         "id": "df3fe19b7e1a4735c8295e8fec4e270e",
         "question": [
-          "How many purchase orders did each supplier have open on the as-of date, and what is their total quantity?"
+          "Which 10 suppliers have the largest total quantity on open purchase orders? A purchase order is open when its status is OPEN. Show each supplier's open PO count and total open quantity, sorted by total open quantity from highest to lowest, then by supplier id."
         ],
         "sql": [
           "SELECT s.supplier_id, s.supplier_nm, COUNT(*) AS open_purchase_orders,\n",
           "  SUM(po.qty) AS open_quantity\n",
           "FROM supply_demo.dbo.purch_ord AS po\n",
           "JOIN supply_demo.dbo.supplier AS s ON s.supplier_id = po.supplier_id\n",
-          "WHERE po.order_dt <= DATE'2026-09-30'\n",
-          "  AND (po.actual_ship_dt IS NULL OR po.actual_ship_dt > DATE'2026-09-30')\n",
+          "WHERE po.status = 'OPEN'\n",
           "GROUP BY s.supplier_id, s.supplier_nm\n",
-          "ORDER BY open_purchase_orders DESC, s.supplier_id\n"
+          "ORDER BY open_quantity DESC, s.supplier_id\n",
+          "LIMIT 10\n"
         ]
       },
       {
         "id": "e9401082fa9d04355df3ed100d017670",
         "question": [
-          "Which three suppliers had the highest late-ship rate on closed purchase orders this year?"
+          "Among suppliers with at least 10 closed purchase orders placed in calendar year 2026, which three had the largest average quantity per order on those orders? Break ties by the larger order count, then by supplier id."
         ],
         "sql": [
-          "SELECT supplier, MEASURE(late_ship_rate) AS late_ship_rate\n",
-          "FROM pharma_semantic.metrics.late_ship_rate\n",
-          "WHERE YEAR(promised_ship_date) = 2026\n",
-          "GROUP BY supplier\n",
-          "ORDER BY late_ship_rate DESC\n",
+          "SELECT s.supplier_id, s.supplier_nm, COUNT(*) AS closed_purchase_orders,\n",
+          "  AVG(po.qty) AS avg_quantity\n",
+          "FROM supply_demo.dbo.purch_ord AS po\n",
+          "JOIN supply_demo.dbo.supplier AS s ON s.supplier_id = po.supplier_id\n",
+          "WHERE po.status = 'CLOSED' AND YEAR(po.order_dt) = 2026\n",
+          "GROUP BY s.supplier_id, s.supplier_nm\n",
+          "HAVING COUNT(*) >= 10\n",
+          "ORDER BY avg_quantity DESC, closed_purchase_orders DESC, s.supplier_id\n",
           "LIMIT 3\n"
         ]
       },
       {
         "id": "f21ad37cb17b88fe4446e56f53358d6a",
         "question": [
-          "List every component and raw material in the current bill of materials for FG-2002, with its level."
+          "List every material in the current bill of materials for FG-3078, at every level below the finished good and of every material type, with its level, type and parent."
         ],
         "sql": [
           "WITH RECURSIVE tree (material_id, parent_material_id, level, path)\n",
@@ -1261,7 +1257,7 @@
           "  SELECT b.child_material_id, b.parent_material_id, 1,\n",
           "    ARRAY(b.parent_material_id, b.child_material_id)\n",
           "  FROM supply_demo.dbo.bom AS b\n",
-          "  WHERE b.parent_material_id = 'FG-2002' AND b.eff_from <= DATE'2026-09-30' AND COALESCE(b.eff_to, DATE'9999-12-31') >= DATE'2026-09-30'\n",
+          "  WHERE b.parent_material_id = 'FG-3078' AND b.eff_from <= DATE'2026-09-30' AND COALESCE(b.eff_to, DATE'9999-12-31') >= DATE'2026-09-30'\n",
           "  UNION ALL\n",
           "  SELECT b.child_material_id, b.parent_material_id, t.level + 1,\n",
           "    CONCAT(t.path, ARRAY(b.child_material_id))\n",

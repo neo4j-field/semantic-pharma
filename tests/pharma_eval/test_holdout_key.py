@@ -10,7 +10,19 @@ from typing import Any
 
 import pytest
 
-from pharma_eval.holdout_key import HoldoutKeyError, check_key_ids, load_holdout_key
+from pharma_data.golden.holdout import (
+    DistrictChange,
+    H1Answer,
+    fact,
+    holdout_check,
+    to_json,
+)
+from pharma_eval.holdout_key import (
+    HoldoutKey,
+    HoldoutKeyError,
+    check_key_ids,
+    load_holdout_key,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 COMMITTED_KEY = ROOT / "eval" / "golden" / "holdout_answers.json"
@@ -180,3 +192,57 @@ def test_key_ids_not_in_the_question_file_raise() -> None:
         check_key_ids(key, COMMITTED_KEY, ["H1", "H2", "H3", "H4"])
     assert str(COMMITTED_KEY) in str(exc.value)
     assert "not in the question file" in str(exc.value)
+
+
+def test_to_json_output_is_a_valid_key_entry() -> None:
+    # Made-up values: the test checks the shape, not the data.
+    answer = H1Answer(
+        product="TESTBRAND",
+        districts=(
+            DistrictChange("D-90", 10, 12, fact(0.2, abs_tol=0.01)),
+            DistrictChange("D-91", 8, 6, fact(-0.25, abs_tol=0.01)),
+        ),
+        largest_growth="D-90",
+        largest_decline="D-91",
+        ungraded=("prior_13w_trx",),
+        definition="a made-up definition",
+    )
+    document = {
+        "as_of": "2026-09-30",
+        "last_week_end": "2026-09-25",
+        "manifest_hash": "abc123",
+        "version": 2,
+        "answers": {
+            "H1": {
+                "answer": to_json(answer),
+                "check": holdout_check("H1", answer),
+                "golden_sql": [
+                    {
+                        "dialect": "duckdb",
+                        "catalog": "fab",
+                        "sql": "SELECT 1",
+                        "rows": 1,
+                    }
+                ],
+            }
+        },
+    }
+    key = HoldoutKey.model_validate_json(json.dumps(document))
+    entry = key.answers["H1"]
+    assert entry.answer == json.loads(json.dumps(to_json(answer)))
+    assert entry.answer["districts"] == [
+        {
+            "district": "D-90",
+            "prior_13w_trx": 10,
+            "last_13w_trx": 12,
+            "pct_change": {"value": 0.2, "low": 0.19, "high": 0.21},
+        },
+        {
+            "district": "D-91",
+            "prior_13w_trx": 8,
+            "last_13w_trx": 6,
+            "pct_change": {"value": -0.25, "low": -0.26, "high": -0.24},
+        },
+    ]
+    assert "D-90" in entry.check
+    assert "D-91" in entry.check

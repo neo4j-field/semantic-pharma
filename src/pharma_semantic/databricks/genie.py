@@ -25,12 +25,11 @@ rejected with INVALID_PARAMETER_VALUE.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+import re
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
-
-import yaml
 
 from pharma_semantic.databricks.common import (
     CERTIFIED,
@@ -53,6 +52,11 @@ from pharma_semantic.databricks.uc_metadata import (
     table_policies,
 )
 from pharma_semantic.shared.knowledge import metric_guidance, policy_columns
+from pharma_semantic.shared.question_file import (
+    QuestionFileError,
+    question_key,
+    read_question_file,
+)
 
 SPACE_VERSION = 2
 MAX_DATA_SOURCES = 50
@@ -83,6 +87,16 @@ CODE_COLUMNS = frozenset(
     {"brand_nm", "spclty", "team", "region", "status", "mkt_def", "fqtr", "tier"}
 )
 """Low-cardinality columns that get format assistance and entity matching."""
+
+DEV_ID = re.compile(r"DEV\d+")
+EVAL_QUESTION_FILES = frozenset({"questions.yaml", "holdout.yaml"})
+"""Question files that must never tune the layer: the eval and holdout sets."""
+EVAL_QUESTIONS = (
+    Path(__file__).resolve().parents[3] / "eval" / "questions" / "questions.yaml"
+)
+"""The eval set. The dev load reads its question text only to refuse copies."""
+DEV_FILE_KEYS = frozenset({"version", "as_of", "questions"})
+"""The keys a dev question file may hold. Any other key is an error."""
 
 _ROW_TYPES = {
     MANY_TO_ONE: "FROM_RELATIONSHIP_TYPE_MANY_TO_ONE",
@@ -115,18 +129,18 @@ JOIN pharma_demo.core.prescriber AS pr ON pr.prscrbr_me = r.prscrbr_me
 JOIN pharma_demo.core.account AS a ON a.account_id = pr.account_id
 JOIN {REF_SCHEMA}.dc_service_regions AS s ON ARRAY_CONTAINS(s.states, a.state)
 JOIN supply_demo.dbo.dc AS d ON d.dc_id = s.dc_id
-WHERE UPPER(p.brand_nm) = 'OCULON'
+WHERE UPPER(p.brand_nm) = 'GLAUCEX'
 GROUP BY d.region
 ORDER BY d.region""",
-        "DEV02": f"""\
+        "DEV02": """\
 SELECT s.supplier_id, s.supplier_nm, COUNT(*) AS open_purchase_orders,
   SUM(po.qty) AS open_quantity
 FROM supply_demo.dbo.purch_ord AS po
 JOIN supply_demo.dbo.supplier AS s ON s.supplier_id = po.supplier_id
-WHERE po.order_dt <= DATE'{as_of}'
-  AND (po.actual_ship_dt IS NULL OR po.actual_ship_dt > DATE'{as_of}')
+WHERE po.status = 'OPEN'
 GROUP BY s.supplier_id, s.supplier_nm
-ORDER BY open_purchase_orders DESC, s.supplier_id""",
+ORDER BY open_quantity DESC, s.supplier_id
+LIMIT 10""",
         "DEV03": """\
 SELECT district, MEASURE(call_plan_adherence) AS call_plan_adherence
 FROM pharma_semantic.metrics.call_plan_adherence
@@ -134,11 +148,14 @@ WHERE fiscal_quarter = '2026Q3'
 GROUP BY district
 ORDER BY district""",
         "DEV04": f"""\
-SELECT supplier, MEASURE(late_ship_rate) AS late_ship_rate
-FROM pharma_semantic.metrics.late_ship_rate
-WHERE YEAR(promised_ship_date) = {year}
-GROUP BY supplier
-ORDER BY late_ship_rate DESC
+SELECT s.supplier_id, s.supplier_nm, COUNT(*) AS closed_purchase_orders,
+  AVG(po.qty) AS avg_quantity
+FROM supply_demo.dbo.purch_ord AS po
+JOIN supply_demo.dbo.supplier AS s ON s.supplier_id = po.supplier_id
+WHERE po.status = 'CLOSED' AND YEAR(po.order_dt) = {year}
+GROUP BY s.supplier_id, s.supplier_nm
+HAVING COUNT(*) >= 10
+ORDER BY avg_quantity DESC, closed_purchase_orders DESC, s.supplier_id
 LIMIT 3""",
         "DEV05": f"""\
 SELECT p.pack_desc, SUM(ws.units) AS units_shipped
@@ -146,13 +163,13 @@ FROM supply_demo.dbo.whslr_ship AS ws
 JOIN supply_demo.dbo.material_ndc_xref AS x ON x.material_id = ws.material_id
 JOIN pharma_demo.core.product AS p ON p.prod_ndc11 = REPLACE(x.ndc, '-', '')
 WHERE ws.dc_id = 'DC-WEST'
-  AND UPPER(p.brand_nm) = 'OCULON'
+  AND UPPER(p.brand_nm) = 'CYCLOSPORINE OS'
   AND ws.ship_dt BETWEEN DATE'{year}-09-01' AND DATE'{year}-09-30'
 GROUP BY p.pack_desc
 ORDER BY p.pack_desc""",
         "DEV06": """\
 SELECT spclty, COUNT(*) AS prescribers,
-  AVG(CASE WHEN decile BETWEEN 8 AND 10 THEN 1.0 ELSE 0.0 END) AS high_decile_share
+  COUNT(*) / SUM(COUNT(*)) OVER () AS prescriber_share
 FROM pharma_demo.core.prescriber
 GROUP BY spclty
 ORDER BY spclty""",
@@ -162,7 +179,7 @@ MAX RECURSION LEVEL 10 AS (
   SELECT b.child_material_id, b.parent_material_id, 1,
     ARRAY(b.parent_material_id, b.child_material_id)
   FROM supply_demo.dbo.bom AS b
-  WHERE b.parent_material_id = 'FG-2002' AND {valid}
+  WHERE b.parent_material_id = 'FG-3078' AND {valid}
   UNION ALL
   SELECT b.child_material_id, b.parent_material_id, t.level + 1,
     CONCAT(t.path, ARRAY(b.child_material_id))
@@ -177,35 +194,100 @@ FROM tree AS t
 JOIN supply_demo.dbo.material AS m ON m.material_id = t.material_id
 ORDER BY t.level, t.material_id""",
         "DEV09": """\
-WITH plan_lives AS (
-  SELECT plan_id, MAX(covered_lives) AS covered_lives
-  FROM pharma_demo.raw_3p.fmly_map
-  GROUP BY plan_id
-)
-SELECT ps.payer_nm, SUM(pl.covered_lives) AS covered_lives
-FROM plan_lives AS pl
-JOIN pharma_demo.core.payer_spine AS ps ON ps.plan_id = pl.plan_id
-GROUP BY ps.payer_nm
-ORDER BY covered_lives DESC""",
+SELECT pbm_nm, COUNT(DISTINCT plan_id) AS plans
+FROM pharma_demo.core.payer_spine
+GROUP BY pbm_nm
+ORDER BY plans DESC, pbm_nm""",
         "DEV10": f"""\
-SELECT ch.chnl_nm,
-  AVG(CASE WHEN c.adj_stat = 'V' THEN 1.0 ELSE 0.0 END) AS reversed_share
+SELECT ch.chnl_nm, COUNT(*) AS claim_lines, SUM(c.oop_amt) AS out_of_pocket
 FROM pharma_demo.raw_3p.clmlns_adj AS c
 JOIN pharma_demo.core.product AS p ON p.prod_ndc11 = c.prod_ndc11
 JOIN pharma_demo.core.payer_spine AS ps ON ps.plan_id = c.plan_id
 JOIN pharma_demo.ref.chnl AS ch ON ch.chnl_cd = ps.chnl_cd
-WHERE UPPER(p.brand_nm) = 'OCULON'
-  AND c.clm_dt BETWEEN DATE'{year}-07-01' AND DATE'{year}-09-30'
+WHERE UPPER(p.brand_nm) = 'PRESSURA'
+  AND c.clm_dt BETWEEN DATE'{year}-04-01' AND DATE'{year}-06-30'
 GROUP BY ch.chnl_nm
 ORDER BY ch.chnl_nm""",
     }
 
 
-def load_dev_questions(path: Path | None) -> list[dict[str, Any]]:
-    if path is None or not path.exists():
-        return []
-    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    return list(data.get("questions", []))
+@dataclass(frozen=True)
+class DevQuestion:
+    """One C2 dev question, with the fields the compile reads."""
+
+    id: str
+    question: str
+
+    def __post_init__(self) -> None:
+        if not DEV_ID.fullmatch(self.id):
+            raise CompileError(f"{self.id!r} is not a DEV id, such as DEV01")
+        if not question_key(self.question):
+            raise CompileError(f"{self.id} has no question text")
+
+
+def _squashed(text: str) -> str:
+    """The question key with no spaces, so S104 and S-104 compare equal."""
+    return question_key(text).replace(" ", "")
+
+
+def _read_pairs(
+    path: Path, kind: str, keys: frozenset[str] | None = None
+) -> list[tuple[str, str]]:
+    """The file's ``(id, question)`` pairs, read by the shared question reader."""
+    try:
+        read = read_question_file(path, kind, keys)
+    except QuestionFileError as exc:
+        raise CompileError(str(exc)) from exc
+    return [(entry.id, entry.question) for entry in read.entries]
+
+
+def load_dev_questions(
+    path: Path, *, eval_questions: Path = EVAL_QUESTIONS
+) -> list[DevQuestion]:
+    """Read the C2 dev questions whose example SQL goes into the space.
+
+    Only the dev set may tune the layer. The eval and holdout question files are
+    refused. So is a file with a question id that is not a DEV id, a repeated
+    id, or a question that holds the text of an eval question. The text check
+    compares question keys with their spaces removed, so added punctuation,
+    lookalike characters and a prefix such as "Please:" do not hide a copy. A
+    missing, empty or malformed file is an error. The holdout file is never
+    read here, and a test checks the dev set against it instead.
+    """
+    if path.name in EVAL_QUESTION_FILES:
+        raise CompileError(
+            f"{path} is an eval question file. --dev-questions takes the dev set, "
+            "eval/questions/dev.yaml."
+        )
+    pairs = _read_pairs(path, "dev questions", DEV_FILE_KEYS)
+    others = sorted(qid for qid, _ in pairs if not DEV_ID.fullmatch(qid))
+    if others:
+        raise CompileError(
+            f"{path} holds questions that are not dev questions: {others}. "
+            "--dev-questions takes only DEV ids, such as DEV01."
+        )
+    seen: set[str] = set()
+    for qid, _ in pairs:
+        if qid in seen:
+            raise CompileError(f"{path} repeats the id {qid}")
+        seen.add(qid)
+    questions = [DevQuestion(qid, text) for qid, text in pairs]
+    evals = [
+        (_squashed(text), qid)
+        for qid, text in _read_pairs(eval_questions, "eval questions")
+    ]
+    copies = [
+        f"{q.id} has the text of eval question {eval_id}"
+        for q in questions
+        for key, eval_id in evals
+        if key in _squashed(q.question)
+    ]
+    if copies:
+        raise CompileError(
+            f"{path}: {'; '.join(copies)}. A dev question must not repeat an eval "
+            "question."
+        )
+    return questions
 
 
 def _benchmark_dims() -> dict[str, str]:
@@ -518,7 +600,7 @@ def build_space(
     views: list[MetricView],
     functions: list[UcFunction],
     edges: list[JoinEdge],
-    dev_questions: list[dict[str, Any]],
+    dev_questions: Sequence[DevQuestion],
 ) -> GenieBuild:
     trims: list[str] = []
     certified = {t for t, v in certification(ctx).items() if v == CERTIFIED}
@@ -561,22 +643,22 @@ def build_space(
     dev_sql = _dev_sql(ctx.as_of)
     examples: list[dict[str, Any]] = []
     used, skipped = [], []
-    for q in sorted(dev_questions, key=lambda q: q["id"]):
-        sql = dev_sql.get(q["id"])
+    for q in sorted(dev_questions, key=lambda q: q.id):
+        sql = dev_sql.get(q.id)
         if sql is None:
-            skipped.append(q["id"])
+            skipped.append(q.id)
             continue
-        used.append(q["id"])
+        used.append(q.id)
         examples.append(
             {
-                "id": hex_id("example", q["id"]),
-                "question": [q["question"]],
+                "id": hex_id("example", q.id),
+                "question": [q.question],
                 "sql": [line + "\n" for line in sql.splitlines()],
             }
         )
     examples.sort(key=lambda e: e["id"])
-    unknown = sorted(set(dev_sql) - {q["id"] for q in dev_questions})
-    if dev_questions and unknown:
+    unknown = sorted(set(dev_sql) - {q.id for q in dev_questions})
+    if unknown:
         raise CompileError(f"example SQL for unknown dev questions: {unknown}")
 
     sql_functions = sorted(
@@ -652,7 +734,7 @@ def build_space(
     benchmarks.sort(key=lambda b: b["id"])
 
     sample = sorted(
-        (q["question"] for q in dev_questions if q["id"] in used),
+        (q.question for q in dev_questions if q.id in used),
     )[:5]
     space: dict[str, Any] = {
         "version": SPACE_VERSION,
@@ -704,9 +786,11 @@ __all__ = [
     "MAX_INSTRUCTIONS",
     "MAX_SNIPPETS",
     "MAX_TEXT_CHARS",
+    "DevQuestion",
     "GenieBuild",
     "build_space",
     "load_dev_questions",
+    "question_key",
     "space_request",
     "text_instruction",
 ]

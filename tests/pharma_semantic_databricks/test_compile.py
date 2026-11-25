@@ -12,6 +12,7 @@ import pytest
 import yaml
 
 from pharma_semantic.databricks import genie
+from pharma_semantic.databricks.cli import main
 from pharma_semantic.databricks.common import (
     CERTIFIED,
     DEPRECATED,
@@ -20,9 +21,12 @@ from pharma_semantic.databricks.common import (
 )
 from pharma_semantic.databricks.compile import compile_all
 from pharma_semantic.databricks.context import BuildContext
+from pharma_semantic.shared.cli_common import EXIT_CONFIG
+from pharma_semantic.shared.question_file import QuestionFileError
 
 REPO = Path(__file__).resolve().parents[2]
 DEV_QUESTIONS = REPO / "eval" / "questions" / "dev.yaml"
+EVAL_QUESTIONS = REPO / "eval" / "questions" / "questions.yaml"
 COMMITTED = REPO / "semantic" / "databricks"
 RFC_1034_LABEL = re.compile(r"[a-z]([a-z0-9-]{0,61}[a-z0-9])?")
 
@@ -217,7 +221,201 @@ def test_the_permitted_rows_line_follows_the_allow_only_permits(
 
 def test_unknown_dev_example_is_an_error(ctx: BuildContext) -> None:
     with pytest.raises(CompileError):
-        genie.build_space(ctx, [], [], [], [], [{"id": "DEV01", "question": "q"}])
+        genie.build_space(ctx, [], [], [], [], [genie.DevQuestion("DEV01", "q")])
+
+
+def test_an_empty_dev_list_does_not_build_a_space(ctx: BuildContext) -> None:
+    with pytest.raises(CompileError, match="example SQL for unknown dev questions"):
+        genie.build_space(ctx, [], [], [], [], [])
+
+
+def test_a_duplicate_dev_id_is_refused(tmp_path: Path) -> None:
+    path = tmp_path / "dev.yaml"
+    path.write_text(
+        "questions:\n  - {id: DEV01, question: a}\n  - {id: DEV02, question: b}\n"
+        "  - {id: DEV01, question: c}\n"
+    )
+    with pytest.raises(CompileError, match=r"repeats the id DEV01"):
+        genie.load_dev_questions(path)
+
+
+def test_dev_questions_load_as_typed_values() -> None:
+    questions = genie.load_dev_questions(DEV_QUESTIONS)
+    assert all(isinstance(q, genie.DevQuestion) for q in questions)
+    with pytest.raises(CompileError, match="not a DEV id"):
+        genie.DevQuestion("Q6", "q")
+
+
+@pytest.mark.parametrize("name", ["questions.yaml", "holdout.yaml"])
+def test_eval_question_files_are_refused_as_dev_questions(name: str) -> None:
+    path = REPO / "eval" / "questions" / name
+    assert path.exists()
+    with pytest.raises(CompileError, match="is an eval question file"):
+        genie.load_dev_questions(path)
+
+
+def test_a_file_with_non_dev_ids_is_refused_as_dev_questions(tmp_path: Path) -> None:
+    path = tmp_path / "mixed.yaml"
+    path.write_text(
+        "questions:\n  - {id: DEV01, question: q}\n  - {id: Q6, question: q}\n"
+    )
+    with pytest.raises(CompileError, match=r"not dev questions: \['Q6'\]"):
+        genie.load_dev_questions(path)
+
+
+def test_a_dev_question_with_eval_text_is_refused(tmp_path: Path) -> None:
+    evals = yaml.safe_load(EVAL_QUESTIONS.read_text())["questions"]
+    (q6,) = [q["question"] for q in evals if q["id"] == "Q6"]
+    reworded = "  " + q6.upper().replace(" ", "   \n ").rstrip("?") + " ?!"
+    path = tmp_path / "dev.yaml"
+    path.write_text(
+        yaml.safe_dump({"questions": [{"id": "DEV99", "question": reworded}]})
+    )
+    with pytest.raises(CompileError, match="DEV99 has the text of eval question Q6"):
+        genie.load_dev_questions(path)
+
+
+def test_a_missing_eval_file_fails_the_dev_load(tmp_path: Path) -> None:
+    with pytest.raises(CompileError, match="cannot read the eval questions"):
+        genie.load_dev_questions(DEV_QUESTIONS, eval_questions=tmp_path / "none.yaml")
+
+
+def test_a_dev_file_read_error_is_a_compile_error(tmp_path: Path) -> None:
+    with pytest.raises(CompileError, match="cannot read the dev questions") as raised:
+        genie.load_dev_questions(tmp_path / "dev.yaml")
+    assert isinstance(raised.value.__cause__, QuestionFileError)
+
+
+def test_an_unknown_dev_file_key_is_refused(tmp_path: Path) -> None:
+    path = tmp_path / "dev.yaml"
+    path.write_text("version: 1\nquestion: []\nquestions: [{id: DEV01, question: a}]\n")
+    with pytest.raises(CompileError, match=r"unknown keys \['question'\]"):
+        genie.load_dev_questions(path)
+
+
+def test_every_eval_question_key_is_long_enough_to_guard() -> None:
+    evals = yaml.safe_load(EVAL_QUESTIONS.read_text())["questions"]
+    assert evals
+    short = [q["id"] for q in evals if len(genie._squashed(q["question"])) < 40]
+    assert not short
+
+
+def test_no_dev_question_has_the_text_of_an_eval_or_holdout_question() -> None:
+    dev = {
+        genie.question_key(q.question).replace(" ", ""): q.id
+        for q in genie.load_dev_questions(DEV_QUESTIONS)
+    }
+    assert len(dev) == 10
+    for name in ("questions.yaml", "holdout.yaml"):
+        others = yaml.safe_load((REPO / "eval" / "questions" / name).read_text())
+        assert others["questions"], name
+        for q in others["questions"]:
+            key = genie.question_key(q["question"]).replace(" ", "")
+            assert not [d for d in dev if key in d], (name, q["id"])
+
+
+def test_question_key_folds_case_space_and_punctuation() -> None:
+    key = genie.question_key("  Which DC?\n  Ships  FIRST ?! ")
+    assert key == "which dc ships first"
+
+
+NEAR_COPY_EVAL = 'Which DC ships S-104\'s "first" lot, by region?'
+
+
+@pytest.mark.parametrize(
+    "probe",
+    [
+        NEAR_COPY_EVAL.replace("DC", "D\u200bC"),
+        NEAR_COPY_EVAL.replace("DC", "\uff24\uff23"),
+        NEAR_COPY_EVAL.replace("?", "\uff1f"),
+        NEAR_COPY_EVAL.replace("'", "\u2019").replace('"first"', "\u201cfirst\u201d"),
+        NEAR_COPY_EVAL.replace(",", ""),
+        "- " + NEAR_COPY_EVAL,
+        NEAR_COPY_EVAL.replace("S-104", "S104"),
+        "Please: " + NEAR_COPY_EVAL,
+    ],
+    ids=[
+        "zero-width-space",
+        "full-width-letters",
+        "full-width-question-mark",
+        "curly-quotes",
+        "comma-removed",
+        "list-dash",
+        "id-without-hyphen",
+        "please-prefix",
+    ],
+)
+def test_a_near_copy_of_an_eval_question_is_refused(tmp_path: Path, probe: str) -> None:
+    evals = tmp_path / "questions.yaml"
+    evals.write_text(
+        yaml.safe_dump({"questions": [{"id": "Q99", "question": NEAR_COPY_EVAL}]})
+    )
+    path = tmp_path / "dev.yaml"
+    path.write_text(yaml.safe_dump({"questions": [{"id": "DEV99", "question": probe}]}))
+    with pytest.raises(CompileError, match="DEV99 has the text of eval question Q99"):
+        genie.load_dev_questions(path, eval_questions=evals)
+
+
+SHIPPED_DEV_IDS = [f"DEV{n:02d}" for n in (1, 2, 3, 4, 5, 6, 7, 9, 10)]
+
+
+def test_the_dev_set_loads_as_dev_questions(
+    report: dict[str, Any], space: dict[str, Any]
+) -> None:
+    questions = genie.load_dev_questions(DEV_QUESTIONS)
+    assert [q.id for q in questions] == [f"DEV{n:02d}" for n in range(1, 11)]
+    assert report["genie"]["dev_examples"] == SHIPPED_DEV_IDS
+    assert report["genie"]["dev_questions_without_example"] == ["DEV08"]
+    text = {q.id: q.question for q in questions}
+    shipped = sorted(
+        e["question"][0] for e in space["instructions"]["example_question_sqls"]
+    )
+    assert shipped == sorted(text[i] for i in SHIPPED_DEV_IDS)
+
+
+def test_dev09_needs_no_per_plan_dedup() -> None:
+    (dev09,) = [q for q in genie.load_dev_questions(DEV_QUESTIONS) if q.id == "DEV09"]
+    sql = genie._dev_sql("2026-09-30")["DEV09"].lower()
+    assert "covered lives" not in dev09.question.lower()
+    assert "covered_lives" not in sql
+    assert "fmly_map" not in sql
+    assert "pharma_demo.core.payer_spine" in sql
+
+
+def test_dev10_avoids_the_2026q3_claims_window() -> None:
+    (dev10,) = [q for q in genie.load_dev_questions(DEV_QUESTIONS) if q.id == "DEV10"]
+    sql = genie._dev_sql("2026-09-30")["DEV10"]
+    assert "2026Q2" in dev10.question
+    assert "2026Q3" not in dev10.question
+    assert "c.clm_dt BETWEEN DATE'2026-04-01' AND DATE'2026-06-30'" in sql
+    assert "-07-01" not in sql and "-09-30" not in sql
+
+
+def test_dev01_names_the_prescriber_account_state() -> None:
+    (dev01,) = [q for q in genie.load_dev_questions(DEV_QUESTIONS) if q.id == "DEV01"]
+    assert "prescriber's own account" in dev01.question
+
+
+def test_compile_cli_refuses_the_eval_set(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fixtures = REPO / "tests" / "pharma_semantic_shared" / "fixtures"
+    code = main(
+        [
+            "compile",
+            "--manifest",
+            str(fixtures / "manifest.json"),
+            "--data",
+            str(fixtures),
+            "--dev-questions",
+            str(REPO / "eval" / "questions" / "questions.yaml"),
+            "--out",
+            str(tmp_path / "out"),
+        ]
+    )
+    assert code == EXIT_CONFIG
+    assert "is an eval question file" in capsys.readouterr().err
+    assert not (tmp_path / "out").exists()
 
 
 def test_too_many_snippets_fail_the_compile_and_name_the_biggest(
