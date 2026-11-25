@@ -85,7 +85,7 @@ class SqlEndpointProperties(FabricModel):
 
 
 class LakehouseProperties(FabricModel):
-    sql_endpoint_properties: SqlEndpointProperties
+    sql_endpoint_properties: SqlEndpointProperties | None = None
     default_schema: str | None = None
 
 

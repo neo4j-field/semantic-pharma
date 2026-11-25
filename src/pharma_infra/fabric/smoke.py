@@ -27,11 +27,7 @@ from pharma_infra.core.context import (
 from pharma_infra.core.sql import Connect, fabric_sql, scalar
 from pharma_infra.fabric.workspace import DEFAULT_LAKEHOUSE, fab_exists, lakehouse_path
 from pharma_load.engines import EngineError, SqlEngine
-from pharma_load.fabric_loader import (
-    AzureTokenSource,
-    OneLakeApiLoader,
-    UrllibHttpClient,
-)
+from pharma_load.fabric_loader import OneLakeApiLoader
 from pharma_load.manifest import TableSpec
 from pharma_semantic.shared.tool_contract import Platform
 
@@ -106,21 +102,14 @@ def smoke_table_spec(lakehouse: str, table: str, parquet: Path) -> TableSpec:
     )
 
 
-class _NoTokens:
-    """Token source for dry runs. Dry runs build URLs but never call the API."""
-
-    def token(self, scope: str) -> str:
-        raise InfraError(f"a dry run does not fetch tokens ({scope})")
+ApiLoaderFactory = Callable[[Context], OneLakeApiLoader]
 
 
-ApiLoaderFactory = Callable[[str, str, bool], OneLakeApiLoader]
-
-
-def default_api_loader(
-    workspace_id: str, lakehouse_id: str, dry_run: bool
-) -> OneLakeApiLoader:
-    tokens = _NoTokens() if dry_run else AzureTokenSource()
-    return OneLakeApiLoader(UrllibHttpClient(), tokens, workspace_id, lakehouse_id)
+def default_api_loader(ctx: Context) -> OneLakeApiLoader:
+    """A loader over ``ctx.azure()``. Building it sends nothing, so dry runs can."""
+    return OneLakeApiLoader(
+        ctx.azure(), ctx.get("FABRIC_WORKSPACE_ID"), ctx.get("FABRIC_LAKEHOUSE_ID")
+    )
 
 
 def _check_landing(ctx: Context, table: str) -> bool:
@@ -193,9 +182,7 @@ def _smoke_load_api(
     make_loader: ApiLoaderFactory,
 ) -> None:
     ctx.log("Method: OneLake DFS upload, then the Load Schema Table (beta) API")
-    loader = make_loader(
-        ctx.get("FABRIC_WORKSPACE_ID"), ctx.get("FABRIC_LAKEHOUSE_ID"), ctx.dry_run
-    )
+    loader = make_loader(ctx)
     spec = smoke_table_spec(ctx.get("FABRIC_LAKEHOUSE_NAME"), table, parquet)
     ctx.log(f"+ OneLake DFS create, append, flush {loader.file_url(remote_file)}")
     ctx.log(f"+ POST {loader.load_url(spec)}")

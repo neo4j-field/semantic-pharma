@@ -131,6 +131,7 @@ def test_get_lakehouse_reads_the_sql_endpoint(
     items, transport, _ = make(name)
     got = items.get_lakehouse(WS, LH)
     sql = got.properties.sql_endpoint_properties
+    assert sql is not None
     assert (got.display_name, sql.id, sql.provisioning_status) == (
         lakehouse,
         endpoint,

@@ -23,9 +23,12 @@ from pharma_load.config import (
     OneLakeApiSettings,
 )
 from pharma_load.engines import DuckDbEngine
-from pharma_load.fabric_loader import FABRIC_SCOPE, STORAGE_SCOPE, OneLakeApiLoader
+from pharma_load.fabric_api import FABRIC_SCOPE, Pacing
+from pharma_load.fabric_loader import OneLakeApiLoader
 from pharma_load.manifest import load_manifest
 from pharma_load.report import LoadError
+
+from ._fabric_fakes import STORAGE_SCOPE
 
 
 def _logs(log_dir: Path) -> list[dict[str, object]]:
@@ -135,14 +138,12 @@ def test_cli_missing_env_names_the_variables(platforms, capsys) -> None:  # type
 
 @pytest.fixture
 def fabric_api_env(platforms, monkeypatch) -> dict[str, str]:  # type: ignore[no-untyped-def]
-    monkeypatch.setattr(cli, "UrllibHttpClient", lambda: platforms.http)
-    monkeypatch.setattr(cli, "AzureTokenSource", lambda: platforms.tokens)
-    monkeypatch.setattr(fabric_target, "UrllibHttpClient", lambda: platforms.http)
-    monkeypatch.setattr(fabric_target, "AzureTokenSource", lambda: platforms.tokens)
+    monkeypatch.setattr(cli, "azure_auth", lambda _env: platforms.auth())
+    monkeypatch.setattr(fabric_target, "azure_auth", lambda _env: platforms.auth())
     monkeypatch.setattr(
         cli,
         "OneLakeApiLoader",
-        partial(OneLakeApiLoader, sleep=platforms.sleeps.append),
+        partial(OneLakeApiLoader, pacing=Pacing(sleep=platforms.sleeps.append)),
     )
     return {
         "FABRIC_WORKSPACE_ID": platforms.http.workspace_metadata["id"],
