@@ -35,11 +35,9 @@ def _block(modules: str, ignore_errors: str = "true") -> str:
     )
 
 
-def _project(root: Path, overrides: str, mypy_path: str = '"src:."') -> None:
-    _write(
-        root / "pyproject.toml",
-        f"[tool.mypy]\nmypy_path = {mypy_path}\n{overrides}",
-    )
+def _project(root: Path, overrides: str, mypy_path: str | None = '"src:."') -> None:
+    path_line = "" if mypy_path is None else f"mypy_path = {mypy_path}\n"
+    _write(root / "pyproject.toml", f"[tool.mypy]\n{path_line}{overrides}")
     for name in (
         "src/pkg/mod.py",
         "src/pkg/sub/__init__.py",
@@ -72,7 +70,11 @@ def test_reports_each_module_that_matches_no_file(tmp_path: Path) -> None:
 def test_trailing_star_matches_the_module_or_any_module_below(
     tmp_path: Path,
 ) -> None:
-    _project(tmp_path, _block('["tests.area.*", "tests.area.deep.*", "pkg.mod.*"]'))
+    # tests/ has no Python file of its own, so tests.* needs a match two levels down.
+    _project(
+        tmp_path,
+        _block('["tests.*", "tests.area.*", "tests.area.deep.*", "pkg.mod.*"]'),
+    )
 
     assert _stale(tmp_path) == []
 
@@ -114,6 +116,22 @@ def test_mypy_path_may_be_a_list(tmp_path: Path) -> None:
     )
 
     assert _stale(tmp_path) == []
+
+
+def test_mypy_path_may_be_split_on_commas(tmp_path: Path) -> None:
+    _project(
+        tmp_path,
+        _block('["pkg.mod", "tests.area.test_a"]'),
+        mypy_path='"src,."',
+    )
+
+    assert _stale(tmp_path) == []
+
+
+def test_without_mypy_path_the_root_is_the_project_folder(tmp_path: Path) -> None:
+    _project(tmp_path, _block('["pkg.mod", "tests.area.test_a"]'), mypy_path=None)
+
+    assert _stale(tmp_path) == ["pkg.mod"]
 
 
 def test_a_star_before_the_end_is_reported(tmp_path: Path) -> None:

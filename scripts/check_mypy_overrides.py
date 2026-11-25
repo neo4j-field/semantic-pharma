@@ -10,6 +10,10 @@ A module is current when it names a module or package under one of the mypy_path
 roots. A trailing `.*` matches the module itself or any module below it, as in
 mypy. A `*` anywhere else is reported, because this script cannot resolve it.
 
+Known limit: each root is checked on its own, so with mypy_path "src:." the entry
+src.pkg.mod passes because src/pkg/mod.py exists under ".". mypy names that file
+pkg.mod from the nearer src root and never applies the entry.
+
 Usage: uv run python scripts/check_mypy_overrides.py [--root DIR]
 """
 
