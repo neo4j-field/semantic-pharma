@@ -21,7 +21,7 @@ class AuditCall:
     """One unit the auditor checks: a tool call, or a statement from query history.
 
     error is the envelope-level error. tables are the table or object names from the
-    tool input.
+    tool input, and platform is the tool input's platform, None when it has none.
     """
 
     index: int
@@ -32,6 +32,7 @@ class AuditCall:
     error: str | None = None
     columns: list[str] = field(default_factory=list)
     rows: list[list[Any]] = field(default_factory=list)
+    platform: str | None = None
 
     @property
     def sql(self) -> list[str]:

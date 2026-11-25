@@ -246,7 +246,11 @@ class BaseTools:
             # The auditor sees rejected attempts too, so they go into meta.sql.
             meta.sql.append(stamp.failed(str(exc)))
             return ToolResult(result=None, meta=meta, error=str(exc))
-        refusal = self.fence.refusal(sql) if self.fence is not None else None
+        refusal = (
+            self.fence.refusal(sql, platform=platform)
+            if self.fence is not None
+            else None
+        )
         if refusal is not None:
             meta.sql.append(stamp.failed(refusal))
             return ToolResult(result=None, meta=meta, error=refusal)
