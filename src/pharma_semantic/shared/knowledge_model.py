@@ -156,7 +156,7 @@ class MetricLinkIn(Input):
 class MetricLinksFile(Input):
     """``metric_links.yaml``. Each metric name maps to its link."""
 
-    metrics: dict[str, MetricLinkIn] | None
+    metrics: dict[str, MetricLinkIn]
 
     def build(self) -> tuple[MetricLink, ...]:
-        return tuple(link.build(name) for name, link in (self.metrics or {}).items())
+        return tuple(link.build(name) for name, link in self.metrics.items())
