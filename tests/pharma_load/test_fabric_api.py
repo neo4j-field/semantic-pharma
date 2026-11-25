@@ -38,7 +38,10 @@ Rules:
   match, a name that differs only in case raises and lists every such name,
   sorted, with "differs" for one name and "differ" for two or more. No
   match in any case returns None. An exact match wins over names that
-  differ only in case.
+  differ only in case. Two exact matches raise ``FabricDuplicateNameError``
+  with ``what``, ``name`` and ``count``. A case-only match raises
+  ``FabricCaseOnlyNameError`` with ``what``, ``name`` and the sorted tuple
+  ``case_matches``. Both have status None, since no request failed.
 """
 
 from __future__ import annotations
@@ -64,8 +67,10 @@ from pharma_load.azure_errors import azure_reason
 from pharma_load.fabric_api import (
     FABRIC_SCOPE,
     FabricApiError,
+    FabricCaseOnlyNameError,
     FabricClient,
     FabricConflictError,
+    FabricDuplicateNameError,
     FabricModel,
     FabricNotFoundError,
     Pacing,
@@ -216,8 +221,16 @@ def test_one_named(make: Make, name: str, expected: str | None) -> None:
 def test_two_name_matches_raise(make: Make) -> None:
     client, _, _ = make("workspaces_list", "workspaces_list_page2")
     things = client.list_all(Page[Thing], "/workspaces")
-    with pytest.raises(FabricApiError, match="2 things named 'dup-ws'"):
+    with pytest.raises(FabricDuplicateNameError) as raised:
         one_named(things, "dup-ws", "things")
+    error = raised.value
+    assert (str(error), error.what, error.name, error.count, error.status) == (
+        "2 things named 'dup-ws'",
+        "things",
+        "dup-ws",
+        2,
+        None,
+    )
 
 
 def named(*names: str) -> list[Thing]:
@@ -230,19 +243,27 @@ def named(*names: str) -> list[Thing]:
 def test_a_name_that_differs_only_in_case_raises(make: Make) -> None:
     client, _, _ = make("workspaces_list", "workspaces_list_page2")
     things = client.list_all(Page[Thing], "/workspaces")
-    with pytest.raises(FabricApiError) as raised:
+    with pytest.raises(FabricCaseOnlyNameError) as raised:
         one_named(things, "Other-WS", "things")
-    assert str(raised.value) == (
+    error = raised.value
+    assert str(error) == (
         "no things named exactly 'Other-WS'; 'other-ws' differs only in case"
+    )
+    assert (error.what, error.name, error.case_matches, error.status) == (
+        "things",
+        "Other-WS",
+        ("other-ws",),
+        None,
     )
 
 
 def test_every_case_only_match_is_listed_sorted() -> None:
-    with pytest.raises(FabricApiError) as raised:
+    with pytest.raises(FabricCaseOnlyNameError) as raised:
         one_named(named("ab", "AB", "other", "Ab"), "aB", "things")
     assert str(raised.value) == (
         "no things named exactly 'aB'; 'AB', 'Ab', 'ab' differ only in case"
     )
+    assert raised.value.case_matches == ("AB", "Ab", "ab")
 
 
 @pytest.mark.parametrize(
@@ -255,7 +276,7 @@ def test_every_case_only_match_is_listed_sorted() -> None:
     ids=["one", "two", "three"],
 )
 def test_the_verb_agrees_with_the_count(names: tuple[str, ...], listed: str) -> None:
-    with pytest.raises(FabricApiError) as raised:
+    with pytest.raises(FabricCaseOnlyNameError) as raised:
         one_named(named(*names), "aB", "things")
     assert str(raised.value) == (f"no things named exactly 'aB'; {listed} only in case")
 
@@ -274,8 +295,9 @@ def test_an_exact_match_wins_over_a_case_only_match(names: tuple[str, str]) -> N
 
 def test_one_named_reads_a_one_pass_iterable() -> None:
     # A generator can be read only once, and the case check still sees it.
-    with pytest.raises(FabricApiError, match="'Example-WS' differs only in case"):
+    with pytest.raises(FabricCaseOnlyNameError) as raised:
         one_named(iter(named("Example-WS")), "example-ws", "things")
+    assert raised.value.case_matches == ("Example-WS",)
 
 
 CREATE = f"/workspaces/{WS}/lakehouses"
