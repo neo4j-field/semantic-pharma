@@ -176,15 +176,15 @@
   "config": {
     "sample_questions": [
       {
-        "id": "3bcd2e8444fa99933d75e3372ec02c8a",
+        "id": "2335ded275c9eded56d82fa4359469b3",
         "question": [
-          "List every component and raw material in the current bill of materials for FG-2002, with its level."
+          "Among suppliers with at least 10 closed purchase orders promised to ship in calendar year 2026, which three had the highest late-ship rate on those orders? Break ties by the larger order count."
         ]
       },
       {
-        "id": "4cc3245be9ffd0f8c9f011219fbceaca",
+        "id": "43139da29285b6ea62ae76beeaabbf01",
         "question": [
-          "How many active prescribers are there in each specialty, and what share of them are in deciles 8 to 10?"
+          "How many prescribers in the prescriber master are in each specialty, and what share of them are in deciles 8 to 10?"
         ]
       },
       {
@@ -194,15 +194,15 @@
         ]
       },
       {
-        "id": "80872b5fa291bf1fbedd19769d55cf51",
+        "id": "b4e9196b412394ca607cfec6dfd1a2e3",
         "question": [
-          "How many purchase orders did each supplier have open on the as-of date, and what is their total quantity?"
+          "How many Oculon TRx were written in each DC region over the 4 most recent weekly periods? Place each prescriber in the region of the distribution center that serves the state of the prescriber's own account."
         ]
       },
       {
-        "id": "ac00c217fab112e0f01fd2f527ca1f41",
+        "id": "d143e02b01760165f5f2b04f02f50bb1",
         "question": [
-          "How many Oculon TRx were written in each region over the last 4 weeks?"
+          "List every material in the current bill of materials for FG-3078, at every level below the finished good and of every material type, with its level, type and parent."
         ]
       }
     ]
@@ -1121,7 +1121,7 @@
       {
         "id": "678c30d60d2a12a21a9fb320dab7a157",
         "question": [
-          "What was call plan adherence by district for 2026Q3?"
+          "What was call plan adherence by district for 2026Q3? Count every call a rep made in the quarter, including calls to prescribers who are not on the rep's call plan, divide by the rep's planned calls, and group reps by their own district."
         ],
         "sql": [
           "SELECT district, MEASURE(call_plan_adherence) AS call_plan_adherence\n",
@@ -1134,7 +1134,7 @@
       {
         "id": "72031908c8f55e9f7ca28aa4e53e7d50",
         "question": [
-          "What were the covered lives for each payer family, counted once per plan?"
+          "What were the covered lives for each payer, by payer name in the payer spine, counting each plan's covered lives once?"
         ],
         "sql": [
           "WITH plan_lives AS (\n",
@@ -1152,7 +1152,7 @@
       {
         "id": "965e403b0c33a849ef31ac53708b487e",
         "question": [
-          "How many active prescribers are there in each specialty, and what share of them are in deciles 8 to 10?"
+          "How many prescribers in the prescriber master are in each specialty, and what share of them are in deciles 8 to 10?"
         ],
         "sql": [
           "SELECT spclty, COUNT(*) AS prescribers,\n",
@@ -1183,7 +1183,7 @@
       {
         "id": "cd569adfa9937277330307abff3f0023",
         "question": [
-          "How many Oculon TRx were written in each region over the last 4 weeks?"
+          "How many Oculon TRx were written in each DC region over the 4 most recent weekly periods? Place each prescriber in the region of the distribution center that serves the state of the prescriber's own account."
         ],
         "sql": [
           "WITH last_weeks AS (\n",
@@ -1223,37 +1223,49 @@
       {
         "id": "df3fe19b7e1a4735c8295e8fec4e270e",
         "question": [
-          "How many purchase orders did each supplier have open on the as-of date, and what is their total quantity?"
+          "Which 10 suppliers have the largest total quantity on open purchase orders? A purchase order is open when its status is OPEN. Show each supplier's open PO count and total open quantity, sorted by total open quantity from highest to lowest, then by supplier id."
         ],
         "sql": [
           "SELECT s.supplier_id, s.supplier_nm, COUNT(*) AS open_purchase_orders,\n",
           "  SUM(po.qty) AS open_quantity\n",
           "FROM supply_demo.dbo.purch_ord AS po\n",
           "JOIN supply_demo.dbo.supplier AS s ON s.supplier_id = po.supplier_id\n",
-          "WHERE po.order_dt <= DATE'2026-09-30'\n",
-          "  AND (po.actual_ship_dt IS NULL OR po.actual_ship_dt > DATE'2026-09-30')\n",
+          "WHERE po.status = 'OPEN'\n",
           "GROUP BY s.supplier_id, s.supplier_nm\n",
-          "ORDER BY open_purchase_orders DESC, s.supplier_id\n"
+          "ORDER BY open_quantity DESC, s.supplier_id\n",
+          "LIMIT 10\n"
         ]
       },
       {
         "id": "e9401082fa9d04355df3ed100d017670",
         "question": [
-          "Which three suppliers had the highest late-ship rate on closed purchase orders this year?"
+          "Among suppliers with at least 10 closed purchase orders promised to ship in calendar year 2026, which three had the highest late-ship rate on those orders? Break ties by the larger order count."
         ],
         "sql": [
-          "SELECT supplier, MEASURE(late_ship_rate) AS late_ship_rate\n",
-          "FROM pharma_semantic.metrics.late_ship_rate\n",
-          "WHERE YEAR(promised_ship_date) = 2026\n",
-          "GROUP BY supplier\n",
-          "ORDER BY late_ship_rate DESC\n",
+          "WITH eligible AS (\n",
+          "  SELECT supplier_id, COUNT(*) AS closed_purchase_orders\n",
+          "  FROM supply_demo.dbo.purch_ord\n",
+          "  WHERE status = 'CLOSED' AND YEAR(promised_ship_dt) = 2026\n",
+          "  GROUP BY supplier_id\n",
+          "  HAVING COUNT(*) >= 10\n",
+          "),\n",
+          "rates AS (\n",
+          "  SELECT supplier_id, supplier, MEASURE(late_ship_rate) AS late_ship_rate\n",
+          "  FROM pharma_semantic.metrics.late_ship_rate\n",
+          "  WHERE YEAR(promised_ship_date) = 2026\n",
+          "  GROUP BY supplier_id, supplier\n",
+          ")\n",
+          "SELECT r.supplier_id, r.supplier, e.closed_purchase_orders, r.late_ship_rate\n",
+          "FROM rates AS r\n",
+          "JOIN eligible AS e ON e.supplier_id = r.supplier_id\n",
+          "ORDER BY r.late_ship_rate DESC, e.closed_purchase_orders DESC, r.supplier_id\n",
           "LIMIT 3\n"
         ]
       },
       {
         "id": "f21ad37cb17b88fe4446e56f53358d6a",
         "question": [
-          "List every component and raw material in the current bill of materials for FG-2002, with its level."
+          "List every material in the current bill of materials for FG-3078, at every level below the finished good and of every material type, with its level, type and parent."
         ],
         "sql": [
           "WITH RECURSIVE tree (material_id, parent_material_id, level, path)\n",
@@ -1261,7 +1273,7 @@
           "  SELECT b.child_material_id, b.parent_material_id, 1,\n",
           "    ARRAY(b.parent_material_id, b.child_material_id)\n",
           "  FROM supply_demo.dbo.bom AS b\n",
-          "  WHERE b.parent_material_id = 'FG-2002' AND b.eff_from <= DATE'2026-09-30' AND COALESCE(b.eff_to, DATE'9999-12-31') >= DATE'2026-09-30'\n",
+          "  WHERE b.parent_material_id = 'FG-3078' AND b.eff_from <= DATE'2026-09-30' AND COALESCE(b.eff_to, DATE'9999-12-31') >= DATE'2026-09-30'\n",
           "  UNION ALL\n",
           "  SELECT b.child_material_id, b.parent_material_id, t.level + 1,\n",
           "    CONCAT(t.path, ARRAY(b.child_material_id))\n",

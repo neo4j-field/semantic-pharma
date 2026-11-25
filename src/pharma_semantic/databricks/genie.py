@@ -25,6 +25,7 @@ rejected with INVALID_PARAMETER_VALUE.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -84,6 +85,10 @@ CODE_COLUMNS = frozenset(
 )
 """Low-cardinality columns that get format assistance and entity matching."""
 
+DEV_ID = re.compile(r"DEV\d+")
+EVAL_QUESTION_FILES = frozenset({"questions.yaml", "holdout.yaml"})
+"""Question files that must never tune the layer: the eval and holdout sets."""
+
 _ROW_TYPES = {
     MANY_TO_ONE: "FROM_RELATIONSHIP_TYPE_MANY_TO_ONE",
     MANY_TO_MANY: "FROM_RELATIONSHIP_TYPE_MANY_TO_MANY",
@@ -118,15 +123,15 @@ JOIN supply_demo.dbo.dc AS d ON d.dc_id = s.dc_id
 WHERE UPPER(p.brand_nm) = 'OCULON'
 GROUP BY d.region
 ORDER BY d.region""",
-        "DEV02": f"""\
+        "DEV02": """\
 SELECT s.supplier_id, s.supplier_nm, COUNT(*) AS open_purchase_orders,
   SUM(po.qty) AS open_quantity
 FROM supply_demo.dbo.purch_ord AS po
 JOIN supply_demo.dbo.supplier AS s ON s.supplier_id = po.supplier_id
-WHERE po.order_dt <= DATE'{as_of}'
-  AND (po.actual_ship_dt IS NULL OR po.actual_ship_dt > DATE'{as_of}')
+WHERE po.status = 'OPEN'
 GROUP BY s.supplier_id, s.supplier_nm
-ORDER BY open_purchase_orders DESC, s.supplier_id""",
+ORDER BY open_quantity DESC, s.supplier_id
+LIMIT 10""",
         "DEV03": """\
 SELECT district, MEASURE(call_plan_adherence) AS call_plan_adherence
 FROM pharma_semantic.metrics.call_plan_adherence
@@ -134,11 +139,23 @@ WHERE fiscal_quarter = '2026Q3'
 GROUP BY district
 ORDER BY district""",
         "DEV04": f"""\
-SELECT supplier, MEASURE(late_ship_rate) AS late_ship_rate
-FROM pharma_semantic.metrics.late_ship_rate
-WHERE YEAR(promised_ship_date) = {year}
-GROUP BY supplier
-ORDER BY late_ship_rate DESC
+WITH eligible AS (
+  SELECT supplier_id, COUNT(*) AS closed_purchase_orders
+  FROM supply_demo.dbo.purch_ord
+  WHERE status = 'CLOSED' AND YEAR(promised_ship_dt) = {year}
+  GROUP BY supplier_id
+  HAVING COUNT(*) >= 10
+),
+rates AS (
+  SELECT supplier_id, supplier, MEASURE(late_ship_rate) AS late_ship_rate
+  FROM pharma_semantic.metrics.late_ship_rate
+  WHERE YEAR(promised_ship_date) = {year}
+  GROUP BY supplier_id, supplier
+)
+SELECT r.supplier_id, r.supplier, e.closed_purchase_orders, r.late_ship_rate
+FROM rates AS r
+JOIN eligible AS e ON e.supplier_id = r.supplier_id
+ORDER BY r.late_ship_rate DESC, e.closed_purchase_orders DESC, r.supplier_id
 LIMIT 3""",
         "DEV05": f"""\
 SELECT p.pack_desc, SUM(ws.units) AS units_shipped
@@ -162,7 +179,7 @@ MAX RECURSION LEVEL 10 AS (
   SELECT b.child_material_id, b.parent_material_id, 1,
     ARRAY(b.parent_material_id, b.child_material_id)
   FROM supply_demo.dbo.bom AS b
-  WHERE b.parent_material_id = 'FG-2002' AND {valid}
+  WHERE b.parent_material_id = 'FG-3078' AND {valid}
   UNION ALL
   SELECT b.child_material_id, b.parent_material_id, t.level + 1,
     CONCAT(t.path, ARRAY(b.child_material_id))
@@ -202,10 +219,29 @@ ORDER BY ch.chnl_nm""",
 
 
 def load_dev_questions(path: Path | None) -> list[dict[str, Any]]:
+    """Read the C2 dev questions whose example SQL goes into the space.
+
+    Only the dev set may tune the layer. The eval and holdout question files are
+    refused, and so is any file with a question id that is not a DEV id.
+    """
     if path is None or not path.exists():
         return []
+    if path.name in EVAL_QUESTION_FILES:
+        raise CompileError(
+            f"{path} is an eval question file. --dev-questions takes the dev set, "
+            "eval/questions/dev.yaml."
+        )
     data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    return list(data.get("questions", []))
+    questions = list(data.get("questions", []))
+    others = sorted(
+        str(q.get("id")) for q in questions if not DEV_ID.fullmatch(str(q.get("id")))
+    )
+    if others:
+        raise CompileError(
+            f"{path} holds questions that are not dev questions: {others}. "
+            "--dev-questions takes only DEV ids, such as DEV01."
+        )
+    return questions
 
 
 def _benchmark_dims() -> dict[str, str]:

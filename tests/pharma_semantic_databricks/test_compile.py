@@ -12,6 +12,7 @@ import pytest
 import yaml
 
 from pharma_semantic.databricks import genie
+from pharma_semantic.databricks.cli import main
 from pharma_semantic.databricks.common import (
     CERTIFIED,
     DEPRECATED,
@@ -20,6 +21,7 @@ from pharma_semantic.databricks.common import (
 )
 from pharma_semantic.databricks.compile import compile_all
 from pharma_semantic.databricks.context import BuildContext
+from pharma_semantic.shared.cli_common import EXIT_CONFIG
 
 REPO = Path(__file__).resolve().parents[2]
 DEV_QUESTIONS = REPO / "eval" / "questions" / "dev.yaml"
@@ -218,6 +220,50 @@ def test_the_permitted_rows_line_follows_the_allow_only_permits(
 def test_unknown_dev_example_is_an_error(ctx: BuildContext) -> None:
     with pytest.raises(CompileError):
         genie.build_space(ctx, [], [], [], [], [{"id": "DEV01", "question": "q"}])
+
+
+@pytest.mark.parametrize("name", ["questions.yaml", "holdout.yaml"])
+def test_eval_question_files_are_refused_as_dev_questions(name: str) -> None:
+    path = REPO / "eval" / "questions" / name
+    assert path.exists()
+    with pytest.raises(CompileError, match="is an eval question file"):
+        genie.load_dev_questions(path)
+
+
+def test_a_file_with_non_dev_ids_is_refused_as_dev_questions(tmp_path: Path) -> None:
+    path = tmp_path / "mixed.yaml"
+    path.write_text(
+        "questions:\n  - {id: DEV01, question: q}\n  - {id: Q6, question: q}\n"
+    )
+    with pytest.raises(CompileError, match=r"not dev questions: \['Q6'\]"):
+        genie.load_dev_questions(path)
+
+
+def test_the_dev_set_loads_as_dev_questions() -> None:
+    ids = [q["id"] for q in genie.load_dev_questions(DEV_QUESTIONS)]
+    assert ids and all(i.startswith("DEV") for i in ids)
+
+
+def test_compile_cli_refuses_the_eval_set(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fixtures = REPO / "tests" / "pharma_semantic_shared" / "fixtures"
+    code = main(
+        [
+            "compile",
+            "--manifest",
+            str(fixtures / "manifest.json"),
+            "--data",
+            str(fixtures),
+            "--dev-questions",
+            str(REPO / "eval" / "questions" / "questions.yaml"),
+            "--out",
+            str(tmp_path / "out"),
+        ]
+    )
+    assert code == EXIT_CONFIG
+    assert "is an eval question file" in capsys.readouterr().err
+    assert not (tmp_path / "out").exists()
 
 
 def test_too_many_snippets_fail_the_compile_and_name_the_biggest(

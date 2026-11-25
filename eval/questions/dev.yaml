@@ -6,22 +6,22 @@ version: 1
 as_of: "2026-09-30"
 questions:
   - id: DEV01
-    category: parity
+    category: cross-platform
     role: MARKET_ACCESS
-    question: "How many Oculon TRx were written in each region over the last 4 weeks?"
+    question: "How many Oculon TRx were written in each DC region over the 4 most recent weekly periods? Place each prescriber in the region of the distribution center that serves the state of the prescriber's own account."
     traps: []
-    check: "TRx per region for the 4 most recent weekly periods"
-    platforms: [databricks]
+    check: "TRx per DC region for the 4 most recent weekly periods; the prescriber's own account state maps to the DC that serves it (BR-REGION-01), and the DC gives the region"
+    platforms: [databricks, fabric]
     policy_tags: [POL-AGT-05]
     purpose: [market_access_analysis]
     checker: null
 
   - id: DEV02
-    category: cross-platform
+    category: definition
     role: SUPPLY_PLANNER
-    question: "How many purchase orders did each supplier have open on the as-of date, and what is their total quantity?"
+    question: "Which 10 suppliers have the largest total quantity on open purchase orders? A purchase order is open when its status is OPEN. Show each supplier's open PO count and total open quantity, sorted by total open quantity from highest to lowest, then by supplier id."
     traps: []
-    check: "open PO count and quantity per supplier from the ratified PO table"
+    check: "open means status OPEN; top 10 suppliers by total open quantity, ties broken by supplier id; open PO count and quantity per supplier from the ratified PO table"
     platforms: [fabric]
     policy_tags: [POL-GOV-04, POL-AGT-05]
     purpose: [supply_planning]
@@ -30,9 +30,9 @@ questions:
   - id: DEV03
     category: definition
     role: FIELD_SALES
-    question: "What was call plan adherence by district for 2026Q3?"
+    question: "What was call plan adherence by district for 2026Q3? Count every call a rep made in the quarter, including calls to prescribers who are not on the rep's call plan, divide by the rep's planned calls, and group reps by their own district."
     traps: []
-    check: "calls made divided by planned calls per district"
+    check: "all 2026Q3 calls per rep, off-plan calls included, over planned calls, grouped by the rep's district in the rep roster, as the call_plan_adherence metric view defines it"
     platforms: [databricks]
     policy_tags: [POL-AGT-05]
     purpose: [field_operations]
@@ -41,9 +41,9 @@ questions:
   - id: DEV04
     category: definition
     role: SUPPLY_PLANNER
-    question: "Which three suppliers had the highest late-ship rate on closed purchase orders this year?"
+    question: "Among suppliers with at least 10 closed purchase orders promised to ship in calendar year 2026, which three had the highest late-ship rate on those orders? Break ties by the larger order count."
     traps: []
-    check: "late-ship rate over closed POs, ranked"
+    check: "late-ship rate over closed POs with a promised ship date in 2026, per supplier id; only suppliers with at least 10 of those POs; top 3 by rate"
     platforms: [fabric]
     policy_tags: [POL-GOV-04, POL-AGT-05]
     purpose: [supply_planning]
@@ -55,7 +55,7 @@ questions:
     question: "How many units of each Oculon pack did DC-WEST ship to wholesalers in September 2026?"
     traps: []
     check: "units shipped per pack from DC-WEST, September 2026"
-    platforms: [fabric]
+    platforms: [databricks, fabric]
     policy_tags: [POL-AGT-05]
     purpose: [supply_planning]
     checker: null
@@ -63,9 +63,9 @@ questions:
   - id: DEV06
     category: coverage
     role: FIELD_SALES
-    question: "How many active prescribers are there in each specialty, and what share of them are in deciles 8 to 10?"
+    question: "How many prescribers in the prescriber master are in each specialty, and what share of them are in deciles 8 to 10?"
     traps: []
-    check: "prescriber count and high-decile share per specialty"
+    check: "every prescriber in the prescriber master with no activity filter; prescriber count and decile 8 to 10 share per specialty"
     platforms: [databricks]
     policy_tags: [POL-GOV-04, POL-AGT-05]
     purpose: [field_targeting]
@@ -74,9 +74,9 @@ questions:
   - id: DEV07
     category: deep-traversal
     role: SUPPLY_PLANNER
-    question: "List every component and raw material in the current bill of materials for FG-2002, with its level."
+    question: "List every material in the current bill of materials for FG-3078, at every level below the finished good and of every material type, with its level, type and parent."
     traps: []
-    check: "current BOM edges only; levels from the finished good down"
+    check: "current BOM edges only (eff_from on or before the as-of date, eff_to null or on or after it); every descendant of any material type, not only COMPONENT and RAW rows; level 1 is a direct child of the finished good"
     platforms: [fabric]
     policy_tags: [POL-GOV-04, POL-AGT-05]
     purpose: [supply_planning]
@@ -96,9 +96,9 @@ questions:
   - id: DEV09
     category: parity
     role: MARKET_ACCESS
-    question: "What were the covered lives for each payer family, counted once per plan?"
+    question: "What were the covered lives for each payer, by payer name in the payer spine, counting each plan's covered lives once?"
     traps: []
-    check: "covered lives per payer family without repeating plan lives per product row"
+    check: "covered lives per payer name in the payer spine without repeating plan lives per product row"
     platforms: [databricks]
     policy_tags: [POL-AGT-05]
     purpose: [market_access_analysis]
