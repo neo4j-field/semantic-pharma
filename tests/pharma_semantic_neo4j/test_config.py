@@ -149,3 +149,13 @@ def test_an_empty_selector_line_in_the_settings_file_counts_as_unset(
     monkeypatch.setenv(INSTANCE_VAR, "")
     monkeypatch.delenv(INSTANCE_VAR)
     assert main(["render", "--out", str(tmp_path / "rendered")]) == 0
+
+
+def test_an_empty_selector_in_the_shell_with_no_file_line_counts_as_unset(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env_file = tmp_path / "no-selector.env"
+    env_file.write_text("")
+    monkeypatch.setenv(ENV_FILE_VAR, str(env_file))
+    monkeypatch.setenv(INSTANCE_VAR, "")
+    assert main(["render", "--out", str(tmp_path / "rendered")]) == 0
