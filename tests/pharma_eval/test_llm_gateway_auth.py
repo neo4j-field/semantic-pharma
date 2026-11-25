@@ -17,7 +17,6 @@ from pharma_eval.agent.llm import (
     DatabricksTokenAuth,
     Gateway,
     _bare_host,
-    _profile_settings,
 )
 
 from ._gateway_fakes import CLI_OFFLINE, ENDPOINT, HOST, PROFILE, FakeConfig, _harness
@@ -226,8 +225,42 @@ def test_a_percent_sign_in_the_profile_is_plain_text(
     _cli_profile(tmp_path, monkeypatch, "ok")
     cfg = tmp_path / "databrickscfg"
     cfg.write_text(cfg.read_text() + "note = 100% ok\n")
-    assert _profile_settings(PROFILE)["note"] == "100% ok"
     Gateway(host=HOST, profile=PROFILE).auth()
+
+
+def test_a_missing_profile_says_how_to_log_in_before_running_the_cli(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cli = _cli_profile(tmp_path, monkeypatch, "ok")
+    (tmp_path / "databrickscfg").write_text("[someone_else]\nhost = https://x\n")
+    with pytest.raises(ConfigError) as exc:
+        Gateway(host=HOST, profile=PROFILE).auth()
+    assert f"has no [{PROFILE}] profile" in str(exc.value)
+    assert f"databricks auth login --profile {PROFILE}" in str(exc.value)
+    assert not Path(f"{cli}.args").exists()
+
+
+def test_a_missing_config_file_says_how_to_log_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cli = _cli_profile(tmp_path, monkeypatch, "ok")
+    monkeypatch.setenv("DATABRICKS_CONFIG_FILE", str(tmp_path / "no-such-cfg"))
+    with pytest.raises(ConfigError, match="cannot read") as exc:
+        Gateway(host=HOST, profile=PROFILE).auth()
+    assert f"databricks auth login --profile {PROFILE}" in str(exc.value)
+    assert not Path(f"{cli}.args").exists()
+
+
+def test_a_malformed_config_file_is_a_config_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _cli_profile(tmp_path, monkeypatch, "ok")
+    (tmp_path / "databrickscfg").write_text("host = https://no-section\n")
+    with pytest.raises(ConfigError, match="cannot parse") as exc:
+        Gateway(host=HOST, profile=PROFILE).auth()
+    # Logging in again rewrites one profile and leaves the bad line in place.
+    assert "Fix the file" in str(exc.value)
+    assert "auth login" not in str(exc.value)
 
 
 def test_a_missing_databricks_cli_says_to_install_it(
