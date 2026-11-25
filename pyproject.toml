@@ -49,6 +49,7 @@ dev = [
     "pre-commit>=4.7",
     "pyarrow-stubs>=20.0.0.20260819",
     "pytest",
+    "pytest-socket>=0.8.1",
     "ruff",
     "sqlglot>=30.35.0",
     "types-jsonschema>=4.26.0.20261006",
@@ -74,7 +75,12 @@ testpaths = ["tests"]
 # A plain run leaves out the Docker tests, because they start a container. A
 # later -m on the command line replaces this one: -m docker runs only them, and
 # -m "" runs every test.
-addopts = "-ra --import-mode=importlib -m 'not docker'"
+#
+# pytest-socket refuses a connect() to any host not in --allow-hosts, so a test
+# cannot reach Azure, Graph or Databricks by mistake. While --allow-hosts is set,
+# --disable-socket applies only to a test marked allow_hosts([]). Child processes
+# such as az, fab and docker are not covered.
+addopts = "-ra --import-mode=importlib -m 'not docker' --disable-socket --allow-hosts=127.0.0.1,::1,localhost"
 markers = ["docker: needs a local Docker daemon to run a Neo4j container"]
 
 [tool.ruff]
