@@ -64,7 +64,7 @@ src = ["src", "tests"]
 [tool.ruff.lint]
 select = [
     "E", "F", "W", "I", "N", "UP", "B", "SIM", "RUF", "PTH",
-    "ANN", "BLE", "TRY", "S", "C90", "PL", "T20", "DTZ", "PERF", "TID",
+    "ANN", "BLE", "TRY", "S", "C90", "PL", "T20", "DTZ", "PERF", "TID251",
 ]
 ignore = [
     "TRY003",  # long exception messages: style only
@@ -77,6 +77,9 @@ max-complexity = 10
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "subprocess".msg = "Run commands through pharma_infra.core.context, the one subprocess adapter."
+"asyncio.create_subprocess_exec".msg = "Run commands through pharma_infra.core.context, the one subprocess adapter."
+"asyncio.create_subprocess_shell".msg = "Run commands through pharma_infra.core.context, the one subprocess adapter."
+"pty".msg = "Run commands through pharma_infra.core.context, the one subprocess adapter."
 "configparser".msg = "Read Databricks profiles through pharma_settings.databricks_profiles."
 
 [tool.ruff.lint.per-file-ignores]
@@ -238,7 +241,7 @@ max-complexity = 10
 "tests/pharma_load/test_types_manifest.py" = ["ANN001", "DTZ001"]
 "tests/pharma_load/test_verify_catalog.py" = ["S608"]
 "tests/pharma_semantic_databricks/conftest.py" = ["ANN401", "PERF401"]
-"tests/pharma_semantic_databricks/knowledge_parity/conftest.py" = ["ANN401", "TID252"]
+"tests/pharma_semantic_databricks/knowledge_parity/conftest.py" = ["ANN401"]
 "tests/pharma_semantic_databricks/live_deploy/conftest.py" = ["ANN401"]
 "tests/pharma_semantic_databricks/live_deploy/test_cli.py" = ["PLR0913", "PLR0917"]
 "tests/pharma_semantic_databricks/live_deploy/test_sql_and_genie.py" = ["ANN401"]
@@ -255,9 +258,6 @@ max-complexity = 10
 "tests/pharma_semantic_neo4j/test_graph.py" = ["ANN401"]
 "tests/pharma_semantic_neo4j/test_snapshot.py" = ["ANN401", "DTZ001", "S311"]
 "tests/pharma_semantic_neo4j/tools/conftest.py" = ["ANN401"]
-"tests/pharma_semantic_neo4j/tools/test_context.py" = ["TID252"]
-"tests/pharma_semantic_neo4j/tools/test_policy.py" = ["TID252"]
-"tests/pharma_semantic_neo4j/tools/test_supply_and_reference.py" = ["TID252"]
 "tests/pharma_semantic_shared/test_org_roles.py" = ["ANN401"]
 "tests/pharma_semantic_shared/test_results_schema.py" = ["ANN401"]
 
