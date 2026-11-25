@@ -347,9 +347,10 @@ def _query_credential(ctx: Context, credential: str, cypher: str) -> str:
     """Run ``cypher`` on the dbms credential ``credential`` and return stdout.
 
     neo4j-cli takes flags first, then shell ``NEO4J_*`` values, then a .env it
-    finds by walking up from the cwd, and only then ``--credential``. So the
-    child gets no ``NEO4J_*`` name, and an empty ``--env`` file, which stops
-    the walk-up. A dry run returns the placeholder.
+    finds by walking up from the cwd, and only then ``--credential``. The
+    precedence is the one the neo4j-cli skill v1.19.0 states at SKILL.md:57.
+    So the child gets no ``NEO4J_*`` name, and an empty ``--env`` file, which
+    stops the walk-up. A dry run returns the placeholder.
     """
     with tempfile.TemporaryDirectory() as scratch:
         empty_env = Path(scratch) / "empty.env"
