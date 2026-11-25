@@ -79,7 +79,7 @@ The fact table gives each fact's owner. **C** is the checker and **G** is the gr
 
 ## Replay pass rule
 
-`replay-mixed` sends the 54 experiment 1 runs of the nine mixed questions to the fact grader. It reports exact matches, the mean absolute difference and the arm means beside the checker replay.
+`replay-mixed` re-scores the 54 experiment 1 runs of the nine mixed questions. It sends the 42 runs with deferred facts to the fact grader. The change log entry "2026-11-25, replay counts" gives the counts. It reports exact matches, the mean absolute difference and the arm means beside the checker replay.
 
 The replay passes when no run has a 0 against 1.0 disagreement and at most 5 of the 54 runs disagree by 0.5. Every disagreement goes on the human review list. If the replay fails, stop and send sem1 the list before the pilot. Do not change the rule after seeing the results.
 
@@ -90,7 +90,7 @@ The replay passes when no run has a 0 against 1.0 disagreement and at most 5 of 
 - **Pass rule basis:** The pass rule is judged on the fact grader's raw clamped `s`. It is compared with result_from_facts over the same run's v11b verdicts on the same deferred facts. The report prints these figures on a line labeled "grader check, basis of the pass rule".
 - **Supporting-only runs:** When no deferred fact is main, the prompt scores any failure 0.5. When the v11b verdicts hold a failure, result_from_facts also gives 0.5. A grader reply of 0 on such a run is a 0.5 disagreement. It counts toward the limit of 5.
 
-This rule was written on 2026-11-25, before the 54 paid calls.
+This rule was written on 2026-11-25, before the 42 paid calls.
 
 ## Intervals and tests
 
@@ -167,6 +167,7 @@ The pilot runs one replicate per arm per eval question. Its purpose is to find i
 - **2026-11-25, mixed scoring:** The checker now scores only the facts it can read from the run. The fact grader judges the deferred facts. The rule score is the lower of the checker part and the grader part, and it replaces the checker score as the second score source. An empty deferred list makes no call and gives a grader part of 1.0. `scores` fails and names the runs when a run has deferred facts and no fact grade. The section "Mixed scoring" gives the rule and the fact table. Before, the checker scored every fact, and the grader score never counted for an eval question. The change was made before the pilot.
 - **2026-11-25, fact owners:** The Q1, Q7, Q9 and Q12 word lists moved to the grader. The package A word lists for Q6, Q8, Q11, Q13 and Q14 moved to the grader too. fab1's review made Q12's "stockout now" a main grader fact, because the checker rule passed almost any answer. It also made Q7's days of supply pass only when both packs pass under the same reading. The change was made before the pilot.
 - **2026-11-25, full-check grade:** The full-check grader call keeps running on every run, next to the fact-grade call. It keeps the agreement table and the comparison with experiment 1. The user made this decision through sem1. The change was made before the pilot.
-- **2026-11-25, replay pass rule:** The section "Replay pass rule" sets the rule for the 54 experiment 1 re-scores. sem1 set the threshold. The rule was written before the 54 paid calls.
-- **2026-11-25, replay baseline:** sem1 set the replay baseline. A disagreement compares the fact grader's `s` with result_from_facts over the same run's v11b values for the same deferred facts. Key and rule changes are reported apart and do not count toward either limit. The rule was written before the 54 paid calls.
-- **2026-11-25, replay figures:** sem1 clarified the replay figures. The exact matches and the mean absolute difference compare the rule score with the original score. The pass rule is judged on the fact grader's raw clamped `s`, and the report prints those figures on their own line. A grader reply of 0 on a supporting-only run is a 0.5 disagreement. The rule itself stays the same. It was written before the 54 paid calls.
+- **2026-11-25, replay pass rule:** The section "Replay pass rule" sets the rule for the 54 experiment 1 re-scores. sem1 set the threshold. The rule was written before the 42 paid calls.
+- **2026-11-25, replay baseline:** sem1 set the replay baseline. A disagreement compares the fact grader's `s` with result_from_facts over the same run's v11b values for the same deferred facts. Key and rule changes are reported apart and do not count toward either limit. The rule was written before the 42 paid calls.
+- **2026-11-25, replay figures:** sem1 clarified the replay figures. The exact matches and the mean absolute difference compare the rule score with the original score. The pass rule is judged on the fact grader's raw clamped `s`, and the report prints those figures on their own line. A grader reply of 0 on a supporting-only run is a 0.5 disagreement. The rule itself stays the same. It was written before the 42 paid calls.
+- **2026-11-25, replay counts:** The replay covers the 54 experiment 1 runs of the mixed questions. 42 runs have deferred facts and get one fact-grader call each, under a $20 cap. The other 12 runs have no graded facts left. Six are Q1 runs with a key gap, and six are Q6 runs with a v11b gap. Before any grade, the review table has 36 rows. A row can give more than one reason. 24 rows give a key gap, 12 rows give a v11b gap and 12 rows give no fact left. The v11b baseline `eval/replay/v11b_facts.json` was rebuilt on the experiment 1 inputs key in commit d09de73. The gap recheck after the rebuild gave the same counts. The test `test_the_default_pins_match_the_experiment_1_inputs_key` on fab2-wave3-b asserts them. It passed on 620023f with d09de73 applied. The counts were written before the 42 paid calls.
