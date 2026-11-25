@@ -1,0 +1,59 @@
+"""``pharma-infra fabric load`` with a fake pharma-load."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from pharma_infra.fabric import load as fabric_load
+
+FABRIC_ENV = {
+    "FABRIC_WORKSPACE_NAME": "pharma-ws",
+    "FABRIC_WORKSPACE_ID": "ws-id",
+    "FABRIC_LAKEHOUSE_ID": "lh-id",
+    "FABRIC_SQL_ENDPOINT": "abc.datawarehouse.fabric.microsoft.com",
+}
+
+
+# full load
+
+
+def test_load_runs_pharma_load_then_verify(make_ctx) -> None:  # type: ignore[no-untyped-def]
+    calls: list[list[str]] = []
+
+    def fake_pharma_load(argv: list[str], clients: object) -> int:
+        calls.append(argv)
+        return 0
+
+    manifest = Path("data/manifest.json")
+    ctx = make_ctx(FABRIC_ENV)
+    assert fabric_load.run(ctx, manifest, "api", run_pharma_load=fake_pharma_load) == 0
+    assert calls == [
+        ["fabric", "--manifest", "data/manifest.json", "--method", "api"],
+        ["verify", "--manifest", "data/manifest.json", "--platform", "fabric"],
+    ]
+
+
+def test_load_stops_when_the_load_fails(make_ctx) -> None:  # type: ignore[no-untyped-def]
+    calls: list[list[str]] = []
+
+    def fake_pharma_load(argv: list[str], clients: object) -> int:
+        calls.append(argv)
+        return 2
+
+    ctx = make_ctx(FABRIC_ENV)
+    assert (
+        fabric_load.run(ctx, Path("m.json"), "api", run_pharma_load=fake_pharma_load)
+        == 2
+    )
+    assert [call[0] for call in calls] == ["fabric"]
+
+
+def test_load_dry_run_calls_nothing(make_ctx) -> None:  # type: ignore[no-untyped-def]
+    def fail(*_: object) -> int:
+        raise AssertionError("dry run must not load")
+
+    ctx = make_ctx(dry_run=True)
+    assert (
+        fabric_load.run(ctx, Path("m.json"), "api", verify=False, run_pharma_load=fail)
+        == 0
+    )

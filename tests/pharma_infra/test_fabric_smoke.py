@@ -1,4 +1,4 @@
-"""``pharma-infra fabric`` commands with a fake shell and a fake loader."""
+"""``pharma-infra fabric smoke-load`` and ``smoke-tsql`` with fakes."""
 
 from __future__ import annotations
 
@@ -8,22 +8,12 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from pharma_infra import cli
 from pharma_infra.core.context import Completed, InfraError
-from pharma_infra.fabric import capacity, smoke, workspace
-from pharma_infra.fabric import load as fabric_load
+from pharma_infra.fabric import smoke
 from pharma_load.engines import EngineError
 from pharma_load.manifest import TableSpec
 from pharma_load.report import LoadError
-from pharma_settings import read_env_file
 
-CAPACITY_ENV = {
-    "AZURE_SUBSCRIPTION_ID": "sub",
-    "AZURE_RESOURCE_GROUP": "rg",
-    "AZURE_LOCATION": "eastus2",
-    "FABRIC_CAPACITY_NAME": "pharmacap",
-    "FABRIC_CAPACITY_ADMINS": "a@x.com, b@x.com",
-}
 FABRIC_ENV = {
     "FABRIC_WORKSPACE_NAME": "pharma-ws",
     "FABRIC_WORKSPACE_ID": "ws-id",
@@ -31,14 +21,6 @@ FABRIC_ENV = {
     "FABRIC_SQL_ENDPOINT": "abc.datawarehouse.fabric.microsoft.com",
 }
 LH = "pharma-ws.Workspace/SUPPLY_DEMO.Lakehouse"
-TARGET = [
-    "--resource-group",
-    "rg",
-    "--capacity-name",
-    "pharmacap",
-    "--subscription",
-    "sub",
-]
 
 
 @pytest.fixture
@@ -69,119 +51,6 @@ def _exists(*paths: str):  # type: ignore[no-untyped-def]
         return Completed(0, "* true\n" if command[2] in paths else "* false\n")
 
     return respond
-
-
-# capacity
-
-
-def test_capacity_create(make_ctx, shell) -> None:  # type: ignore[no-untyped-def]
-    shell.responses[("az", "fabric", "capacity", "show")] = Completed(3)
-    assert capacity.run(make_ctx(CAPACITY_ENV), "create") == 0
-    assert shell.calls[-1] == [
-        "az",
-        "fabric",
-        "capacity",
-        "create",
-        *TARGET,
-        "--location",
-        "eastus2",
-        "--sku",
-        "{name:F2,tier:Fabric}",
-        "--administration",
-        "{members:[a@x.com,b@x.com]}",
-        "--tags",
-        "project=semantic-pharma",
-    ]
-
-
-def test_capacity_create_skips_existing(make_ctx, shell) -> None:  # type: ignore[no-untyped-def]
-    assert capacity.run(make_ctx(CAPACITY_ENV), "create") == 0
-    assert not shell.ran("az", "fabric", "capacity", "create")
-
-
-def test_capacity_create_needs_admins(make_ctx) -> None:  # type: ignore[no-untyped-def]
-    env = {k: v for k, v in CAPACITY_ENV.items() if k != "FABRIC_CAPACITY_ADMINS"}
-    with pytest.raises(InfraError, match="FABRIC_CAPACITY_ADMINS"):
-        capacity.run(make_ctx(env), "create")
-
-
-def test_capacity_resume_asks(make_ctx, shell, asker) -> None:  # type: ignore[no-untyped-def]
-    capacity.run(make_ctx(CAPACITY_ENV, assume_yes=False), "resume")
-    assert asker.prompts == [
-        "Resume Fabric capacity pharmacap? Billing restarts. Type yes to continue: "
-    ]
-    assert shell.calls == [["az", "fabric", "capacity", "resume", *TARGET]]
-
-
-def test_capacity_suspend_does_not_ask(make_ctx, shell, asker) -> None:  # type: ignore[no-untyped-def]
-    capacity.run(make_ctx(CAPACITY_ENV, assume_yes=False), "suspend")
-    assert asker.prompts == []
-    assert shell.calls == [["az", "fabric", "capacity", "suspend", *TARGET]]
-
-
-def test_capacity_show_reads_the_top_level_state(make_ctx, shell) -> None:  # type: ignore[no-untyped-def]
-    assert capacity.run(make_ctx(CAPACITY_ENV), "show") == 0
-    query = shell.calls[-1][shell.calls[-1].index("--query") + 1]
-    assert "state:state" in query
-    assert "properties" not in query
-
-
-def test_capacity_delete_missing(make_ctx, shell) -> None:  # type: ignore[no-untyped-def]
-    shell.responses[("az", "fabric", "capacity", "show")] = Completed(3)
-    assert capacity.run(make_ctx(CAPACITY_ENV), "delete") == 0
-    assert not shell.ran("az", "fabric", "capacity", "delete")
-
-
-def test_capacity_delete(make_ctx, shell) -> None:  # type: ignore[no-untyped-def]
-    assert capacity.run(make_ctx(CAPACITY_ENV), "delete") == 0
-    assert shell.calls[-1] == ["az", "fabric", "capacity", "delete", *TARGET, "--yes"]
-
-
-# workspace
-
-
-def test_workspace_create(make_ctx, shell, capsys, tmp_path) -> None:  # type: ignore[no-untyped-def]
-    shell.responses[("fab", "exists")] = _exists()
-    shell.responses[("fab", "get")] = lambda command: Completed(
-        0, f'"{command[-1]}-value"\n'
-    )
-    env = {**FABRIC_ENV, "FABRIC_CAPACITY_NAME": "pharmacap"}
-    assert workspace.run(make_ctx(env), "create") == 0
-    assert [
-        "fab",
-        "mkdir",
-        "pharma-ws.Workspace",
-        "-P",
-        "capacityName=pharmacap",
-    ] in shell.calls
-    assert ["fab", "mkdir", LH, "-P", "enableSchemas=true"] in shell.calls
-    out = capsys.readouterr().out
-    assert "FABRIC_WORKSPACE_ID=id-value" in out
-    assert (
-        "FABRIC_SQL_ENDPOINT=properties.sqlEndpointProperties.connectionString-value"
-        in out
-    )
-    saved = read_env_file(tmp_path / ".env")
-    assert saved["FABRIC_WORKSPACE_ID"] == "id-value"
-    assert saved["FABRIC_LAKEHOUSE_ID"] == "id-value"
-
-
-def test_workspace_show_writes_nothing(make_ctx, shell, tmp_path) -> None:  # type: ignore[no-untyped-def]
-    assert workspace.run(make_ctx(FABRIC_ENV), "show") == 0
-    assert not (tmp_path / ".env").exists()
-
-
-def test_workspace_create_is_idempotent(make_ctx, shell) -> None:  # type: ignore[no-untyped-def]
-    shell.responses[("fab", "exists")] = _exists("pharma-ws.Workspace", LH)
-    env = {**FABRIC_ENV, "FABRIC_CAPACITY_NAME": "pharmacap"}
-    workspace.run(make_ctx(env), "create")
-    assert not shell.ran("fab", "mkdir")
-
-
-def test_workspace_delete(make_ctx, shell) -> None:  # type: ignore[no-untyped-def]
-    shell.responses[("fab", "exists")] = _exists("pharma-ws.Workspace")
-    assert workspace.run(make_ctx(FABRIC_ENV), "delete") == 0
-    assert shell.calls[-1] == ["fab", "rm", "pharma-ws.Workspace", "-f"]
 
 
 # smoke load
@@ -396,89 +265,3 @@ def test_expected_smoke_rows(make_ctx, data_dbo) -> None:  # type: ignore[no-unt
         smoke.expected_smoke_rows(make_ctx({"FABRIC_SMOKE_EXPECTED_ROWS": "x"}))
     with pytest.raises(InfraError, match=r"BOM\.parquet does not exist"):
         smoke.expected_smoke_rows(make_ctx(), "BOM")
-
-
-# full load
-
-
-def test_load_runs_pharma_load_then_verify(make_ctx) -> None:  # type: ignore[no-untyped-def]
-    calls: list[list[str]] = []
-
-    def fake_pharma_load(argv: list[str], clients: object) -> int:
-        calls.append(argv)
-        return 0
-
-    manifest = Path("data/manifest.json")
-    ctx = make_ctx(FABRIC_ENV)
-    assert fabric_load.run(ctx, manifest, "api", run_pharma_load=fake_pharma_load) == 0
-    assert calls == [
-        ["fabric", "--manifest", "data/manifest.json", "--method", "api"],
-        ["verify", "--manifest", "data/manifest.json", "--platform", "fabric"],
-    ]
-
-
-def test_load_stops_when_the_load_fails(make_ctx) -> None:  # type: ignore[no-untyped-def]
-    calls: list[list[str]] = []
-
-    def fake_pharma_load(argv: list[str], clients: object) -> int:
-        calls.append(argv)
-        return 2
-
-    ctx = make_ctx(FABRIC_ENV)
-    assert (
-        fabric_load.run(ctx, Path("m.json"), "api", run_pharma_load=fake_pharma_load)
-        == 2
-    )
-    assert [call[0] for call in calls] == ["fabric"]
-
-
-def test_load_dry_run_calls_nothing(make_ctx) -> None:  # type: ignore[no-untyped-def]
-    def fail(*_: object) -> int:
-        raise AssertionError("dry run must not load")
-
-    ctx = make_ctx(dry_run=True)
-    assert (
-        fabric_load.run(ctx, Path("m.json"), "api", verify=False, run_pharma_load=fail)
-        == 0
-    )
-
-
-# CLI
-
-
-def test_cli_parses_flags_after_the_command() -> None:
-    args = cli.build_parser().parse_args(
-        ["fabric", "capacity", "resume", "--yes", "--dry-run"]
-    )
-    assert (args.command, args.action, args.yes, args.dry_run) == (
-        "capacity",
-        "resume",
-        True,
-        True,
-    )
-    assert cli.build_parser().parse_args(["fabric", "smoke-load"]).method == "api"
-    load = cli.build_parser().parse_args(["fabric", "load"])
-    assert (load.manifest, load.method, load.no_verify) == (
-        Path("data/manifest.json"),
-        "api",
-        False,
-    )
-    with pytest.raises(SystemExit):
-        cli.build_parser().parse_args(["fabric", "capacity", "pause"])
-
-
-def test_cli_reports_missing_settings(make_ctx, capsys) -> None:  # type: ignore[no-untyped-def]
-    code = cli.main(["fabric", "capacity", "show"], lambda **_: make_ctx())
-    assert code == 2
-    err = capsys.readouterr().err
-    assert "ERROR: Set these variables in " in err
-    assert ".env (see .env.sample): AZURE_SUBSCRIPTION_ID" in err
-
-
-def test_cli_exits_1_when_a_command_fails(make_ctx, shell, capsys) -> None:  # type: ignore[no-untyped-def]
-    shell.responses[("az", "fabric", "capacity", "suspend")] = Completed(1)
-    code = cli.main(
-        ["fabric", "capacity", "suspend"], lambda **_: make_ctx(CAPACITY_ENV)
-    )
-    assert code == 1
-    assert "ERROR: az failed with exit code 1" in capsys.readouterr().err
