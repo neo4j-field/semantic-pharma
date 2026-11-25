@@ -291,18 +291,17 @@ The first paid batch of 74 runs goes in this order:
 
 ### Replay the mixed questions
 
-`replay-mixed` sends the experiment 1 runs of the nine mixed questions through the checker and the fact grader. Each grader call is paid. The replay needs the user's approval before it runs. The section "Replay pass rule" in `docs/analysis-plan.md` sets the pass rule.
+`replay-mixed` sends the experiment 1 runs of the nine mixed questions through the checker and the fact grader. Each grader call is paid. 42 runs get one grader call each. 12 runs have no graded facts and make no call: six Q1 runs and six Q6 runs. The replay needs the user's approval before it runs. The section "Replay pass rule" in `docs/analysis-plan.md` sets the pass rule.
 
 ```bash
 uv run pharma-score replay-mixed --original-dir <experiment-1-conversation> --max-calls 42
 ```
 
 - **Review file:** Each replay run writes a review file named after its `--out` file, `<out stem>.review.csv`, in the same folder. The default is `eval/results/replay/mixed_replay.review.csv`.
-- **What it lists:** The file has one row for each run that needs a person, with every reason that applies. The reasons are `grader disagreement 0.5`, `grader disagreement 0 vs 1.0`, `rule score differs`, `key gap`, `v11b gap`, `no fact left` and `grader reply failed`.
+- **What it lists:** The file has one row for each run that needs human review. Each row lists every reason that applies. The reasons are `grader disagreement 0.5`, `grader disagreement 0 vs 1.0`, `rule score differs`, `key gap`, `v11b gap`, `no fact left` and `grader reply failed`.
 - **Which reasons count:** Only the two grader disagreement reasons count toward the pass limits.
 - **Not the human sample:** The review file is separate from `human_review.csv`. That file is the blind random sample for the experiment 2 batch, and `pharma-score sample-human` writes it.
 - **Stale files:** The run deletes its own review file just before its grading calls, after every check that can refuse the run. A refused run keeps the last good file. A run that stops on an error during the calls leaves no stale file. Run it again to rebuild the file.
-
 - **Committed outputs:** `mixed_replay.jsonl` and its review file are committed, not ignored. They are the evidence for the grader check.
 - **Who commits:** Whoever runs the replay calls commits both files on their own local branch, in the same commit as the run. sem1 merges that commit.
 - **Branches:** Nothing goes to `smoke1-fixes` or `main`.

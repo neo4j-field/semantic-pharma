@@ -88,7 +88,7 @@ The replay passes when no run has a 0 against 1.0 disagreement and at most 5 of 
 - **Q8 and Q13 arm A:** Their disagreements go to human review.
 - **Rule score figures:** The exact matches and the mean absolute difference compare the rule score with the original score. This is the same basis as the checker replay.
 - **Pass rule basis:** The pass rule is judged on the fact grader's raw clamped `s`. It is compared with result_from_facts over the same run's v11b verdicts on the same deferred facts. The report prints these figures on a line labeled "grader check, basis of the pass rule".
-- **Supporting-only runs:** When no deferred fact is main, the prompt scores any failure 0.5. result_from_facts gives the same 0.5 on the v11b verdicts. A grader reply of 0 on such a run counts as a grader disagreement.
+- **Supporting-only runs:** When no deferred fact is main, the prompt scores any failure 0.5. When the v11b verdicts hold a failure, result_from_facts also gives 0.5. A grader reply of 0 on such a run is a 0.5 disagreement. It counts toward the limit of 5.
 
 This rule was written on 2026-11-25, before the 54 paid calls.
 
@@ -169,4 +169,4 @@ The pilot runs one replicate per arm per eval question. Its purpose is to find i
 - **2026-11-25, full-check grade:** The full-check grader call keeps running on every run, next to the fact-grade call. It keeps the agreement table and the comparison with experiment 1. The user made this decision through sem1. The change was made before the pilot.
 - **2026-11-25, replay pass rule:** The section "Replay pass rule" sets the rule for the 54 experiment 1 re-scores. sem1 set the threshold. The rule was written before the 54 paid calls.
 - **2026-11-25, replay baseline:** sem1 set the replay baseline. A disagreement compares the fact grader's `s` with result_from_facts over the same run's v11b values for the same deferred facts. Key and rule changes are reported apart and do not count toward either limit. The rule was written before the 54 paid calls.
-- **2026-11-25, replay figures:** sem1 clarified the replay figures. The exact matches and the mean absolute difference compare the rule score with the original score. The pass rule is judged on the fact grader's raw clamped `s`, and the report prints those figures on their own line. A grader reply of 0 on a supporting-only run counts as a grader disagreement. This clarifies the rule and does not change it. It was written before the 54 paid calls.
+- **2026-11-25, replay figures:** sem1 clarified the replay figures. The exact matches and the mean absolute difference compare the rule score with the original score. The pass rule is judged on the fact grader's raw clamped `s`, and the report prints those figures on their own line. A grader reply of 0 on a supporting-only run is a 0.5 disagreement. The rule itself stays the same. It was written before the 54 paid calls.
