@@ -1,10 +1,24 @@
-"""``pharma-infra fabric principals`` over replayed Graph fixtures and a fake fab."""
+"""``pharma-infra fabric principals`` over replayed Graph and Fabric fixtures.
+
+Rules for the Fabric workspace roles:
+
+- Every action finds the workspace id by FABRIC_WORKSPACE_NAME with
+  ``GET /v1/workspaces``, reading every page. A failed read raises.
+- create looks the workspace up before any Entra call. A missing workspace
+  raises and creates nothing. It then gives each service principal Viewer
+  through ``assign_role``. A principal that already has Viewer is kept.
+- show prints the roles, one JSON line each. A missing workspace is logged.
+- delete removes each service principal's role through ``remove_role``. A
+  missing workspace is logged and the apps and group are still deleted.
+- No action runs az or fab, and none needs them on PATH.
+"""
 
 from __future__ import annotations
 
+import json
 import stat
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -17,6 +31,7 @@ from pharma_infra import cli
 from pharma_infra.core.context import InfraError
 from pharma_infra.fabric import principals
 from pharma_load.azure_auth import AzureAuth
+from pharma_load.fabric_api import FabricApiError
 from pharma_settings import read_env_file, update_env
 
 from ..azure_replay import (
@@ -26,6 +41,8 @@ from ..azure_replay import (
     StaticCredential,
     load_fixture,
 )
+from ..pharma_load.fabric_replay import BASE, WS, error_fx, sent
+from ..pharma_load.fabric_replay import fx as fabric_fx
 from .conftest import ContextFactory, FakeShell
 from .graph_replay import GraphReplay, at
 
@@ -34,7 +51,14 @@ ME, TENANT, GROUP = (
     f"00000000-0000-0000-0000-0000000000{n}" for n in ("a1", "e1", "d1")
 )
 GROUP_FILTER = f"{GRAPH}/groups?$filter=displayName eq 'pharma-fabric-sps'"
-ENV = {"FABRIC_WORKSPACE_NAME": "ws"}
+# example-ws is the first workspace in the fabric/workspaces_list fixture.
+ENV = {"FABRIC_WORKSPACE_NAME": "example-ws"}
+GONE = {"FABRIC_WORKSPACE_NAME": "gone-ws"}
+FIND = ("workspaces_list", "workspaces_list_page2")
+WORKSPACES = [f"GET {BASE}/workspaces", f"GET {BASE}/workspaces?continuationToken="
+              "LDEsMTAwMDAwLDA%3D"]  # fmt: skip
+ROLES_URL = f"{BASE}/workspaces/{WS}/roleAssignments"
+ROLES_LABEL = "/v1/workspaces/<workspace-id>/roleAssignments"
 TENANT_KEY = "AZURE_TENANT_ID"
 Run = Callable[..., int]
 
@@ -169,20 +193,98 @@ def served() -> Iterator[GraphReplay]:
     replay.assert_all_used()
 
 
+@dataclass
+class FabricReplay:
+    """Fabric fixtures for one run, and the transport that served them."""
+
+    unused: list[Fixture] = field(default_factory=list)
+    transport: ReplayTransport | None = None
+
+    def serve(self) -> ReplayTransport:
+        self.transport = ReplayTransport(self.unused)
+        return self.transport
+
+    @property
+    def sent(self) -> list[str]:
+        return [] if self.transport is None else sent(self.transport)
+
+
 @pytest.fixture
-def run(make_ctx: ContextFactory, served: GraphReplay) -> Run:
-    """Run an action over ``served`` and the fake fab."""
+def fabric() -> Iterator[FabricReplay]:
+    """Add fixtures to ``fabric.unused``; each must be requested by the end."""
+    replay = FabricReplay()
+    yield replay
+    if replay.unused:
+        assert replay.transport is not None, "Fabric fixtures given but never served"
+        replay.transport.assert_all_used()
+
+
+@pytest.fixture(autouse=True)
+def no_tools(shell: FakeShell) -> Iterator[None]:
+    """No action runs az, fab or any other command."""
+    yield
+    assert shell.calls == []
+
+
+@pytest.fixture
+def run(make_ctx: ContextFactory, served: GraphReplay, fabric: FabricReplay) -> Run:
+    """Run an action over ``served`` for Graph and ``fabric`` for Fabric."""
 
     def go(action: str, env: dict[str, str] = ENV, *, dry_run: bool = False) -> int:
         auth = AzureAuth(
             StaticCredential(),
-            ReplayTransport([]),
+            fabric.serve(),
             graph_credential=StaticAsyncCredential(),
             graph_transport=httpx.MockTransport(served),
         )
         return principals.run(make_ctx(env, dry_run=dry_run, azure=auth), action)
 
     return go
+
+
+def _found() -> list[Fixture]:
+    """Both pages of the workspace list. The first page holds example-ws."""
+    return [fabric_fx(name) for name in FIND]
+
+
+def _assignment(r: Ids, role: str = "Viewer") -> JsonValue:
+    return {"id": r.sp, "principal": {"id": r.sp, "type": "ServicePrincipal"},
+            "role": role}  # fmt: skip
+
+
+def _added(r: Ids) -> Fixture:
+    return fabric_fx("role_add", body=_assignment(r))
+
+
+def _listed(*roles: Ids) -> Fixture:
+    return fabric_fx("roles_list", body={"value": [_assignment(r) for r in roles]})
+
+
+def _removed(r: Ids) -> Fixture:
+    return at(fabric_fx("role_delete"), "DELETE", f"{ROLES_URL}/{r.sp}")
+
+
+def _assigned() -> list[Fixture]:
+    """The workspace is found, and each POST adds Viewer."""
+    return [*_found(), *(_added(r) for r in ROLES)]
+
+
+@pytest.fixture
+def found(fabric: FabricReplay) -> None:
+    """The workspace lookup that create makes before any Entra call."""
+    fabric.unused += _found()
+
+
+@pytest.fixture
+def assigned(fabric: FabricReplay) -> None:
+    """The workspace lookup, then a Viewer POST for each role."""
+    fabric.unused += _assigned()
+
+
+def _posted(fabric: FabricReplay) -> list[JsonValue]:
+    assert fabric.transport is not None
+    return [json.loads(r.body or "null") for r in fabric.transport.received
+            if r.method == "POST"]  # fmt: skip
 
 
 def _writes(served: GraphReplay) -> list[tuple[str, str]]:
@@ -194,10 +296,6 @@ def _writes(served: GraphReplay) -> list[tuple[str, str]]:
     ]
 
 
-def _fab(shell: FakeShell, verb: str) -> list[list[str]]:
-    return [c for c in shell.calls if c[:3] == ["fab", "acl", verb]]
-
-
 def _seed(tmp_path: Path, *roles: Ids, **extra: str) -> None:
     values = {TENANT_KEY: TENANT, **extra}
     for r in roles:
@@ -206,13 +304,14 @@ def _seed(tmp_path: Path, *roles: Ids, **extra: str) -> None:
 
 
 def test_create_makes_every_role(
-    run: Run, served: GraphReplay, shell: FakeShell, tmp_path: Path,
+    run: Run, served: GraphReplay, fabric: FabricReplay, tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:  # fmt: skip
     first = ROLES[0]
     update_env({first.keys[0]: "old-app", first.keys[1]: "old", "OTHER": "kept"},
                tmp_path / ".env")  # fmt: skip
     served.unused += _new_tenant()
+    fabric.unused += _assigned()
     day = datetime.now(UTC).date() + timedelta(days=7)
     assert run("create", {**ENV, "FABRIC_PRINCIPAL_SECRET_DAYS": "7"}) == 0
 
@@ -246,15 +345,17 @@ def test_create_makes_every_role(
     secret = {"displayName": "pharma-infra", "endDateTime": f"{day}T00:00:00+00:00"}
     added = [s.body for s in posts if s.path.endswith("/addPassword")]
     assert added == [{"passwordCredential": secret}] * len(ROLES)
-    assert [c[3:] for c in _fab(shell, "set")] == [
-        ["ws.Workspace", "-I", r.sp, "-R", "Viewer", "-f"] for r in ROLES
+    assert fabric.sent == [*WORKSPACES, *[f"POST {ROLES_URL}"] * len(ROLES)]
+    assert _posted(fabric) == [
+        {"principal": {"id": r.sp, "type": "ServicePrincipal"}, "role": "Viewer"}
+        for r in ROLES
     ]
     captured = capsys.readouterr()
     assert not any(r.secret in captured.out + captured.err for r in ROLES)
 
 
-def test_create_again_keeps_the_stored_secrets(
-    run: Run, served: GraphReplay, shell: FakeShell, tmp_path: Path,
+def test_create_again_keeps_the_stored_secrets_and_roles(
+    run: Run, served: GraphReplay, fabric: FabricReplay, tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:  # fmt: skip
     _seed(tmp_path, *ROLES)
@@ -262,13 +363,44 @@ def test_create_again_keeps_the_stored_secrets(
     served.unused += [*_start(), *_known_group()]
     for r in ROLES:
         served.unused += [*_known_app(r), _member(r, member=True)]
+    # Each POST answers 409, and the list shows Viewer already held.
+    fabric.unused += [*_found(), *(fabric_fx("role_add_409") for _ in ROLES),
+                      *(_listed(*ROLES) for _ in ROLES)]  # fmt: skip
     run("create")
     assert _writes(served) == []
     assert read_env_file(tmp_path / ".env") == before
-    assert [c[5] for c in _fab(shell, "set")] == [r.sp for r in ROLES]
+    kept = [f"POST {ROLES_URL}", f"GET {ROLES_URL}"] * len(ROLES)
+    assert fabric.sent == [*WORKSPACES, *kept]
     err = capsys.readouterr().err
     assert err.count("already holds a secret") == len(ROLES)
+    kept = [line for line in err.splitlines() if "already has role" in line]
+    assert kept == [f"Principal {r.sp} already has role Viewer." for r in ROLES]
     assert "Wrote" not in err
+
+
+def test_create_raises_on_a_missing_workspace_before_any_entra_call(
+    run: Run, served: GraphReplay, fabric: FabricReplay
+) -> None:
+    fabric.unused += _found()
+    with pytest.raises(InfraError) as raised:
+        run("create", GONE)
+    assert str(raised.value) == (
+        "Fabric workspace gone-ws does not exist. "
+        "Run pharma-infra fabric workspace create first."
+    )
+    assert fabric.sent == WORKSPACES
+    assert served.sent == []
+
+
+def test_create_raises_when_the_workspace_read_fails(
+    run: Run, served: GraphReplay, fabric: FabricReplay
+) -> None:
+    # A failed read never reads as a missing workspace.
+    fabric.unused.append(error_fx("workspaces_list", 403, "InsufficientScopes"))
+    with pytest.raises(FabricApiError, match="403"):
+        run("create")
+    assert fabric.sent == WORKSPACES[:1]
+    assert served.sent == []
 
 
 def _checks(served: GraphReplay) -> list[str]:
@@ -280,6 +412,7 @@ def _checks(served: GraphReplay) -> list[str]:
     ]
 
 
+@pytest.mark.usefixtures("assigned")
 def test_create_adds_a_new_sp_to_the_group_without_checking(
     run: Run, served: GraphReplay
 ) -> None:
@@ -291,6 +424,7 @@ def test_create_adds_a_new_sp_to_the_group_without_checking(
     assert len(members) == len(ROLES)
 
 
+@pytest.mark.usefixtures("assigned")
 def test_create_checks_membership_for_an_existing_sp(
     run: Run, served: GraphReplay, tmp_path: Path
 ) -> None:
@@ -304,6 +438,7 @@ def test_create_checks_membership_for_an_existing_sp(
     assert _writes(served) == [("POST", f"/groups/{GROUP}/members/$ref")] * len(ROLES)
 
 
+@pytest.mark.usefixtures("found")
 def test_create_refuses_an_app_someone_else_owns(run: Run, served: GraphReplay) -> None:
     r = ROLES[0]
     theirs = _owners(f"{GRAPH}/applications/{r.obj}/owners", mine=False)
@@ -317,6 +452,7 @@ def test_create_refuses_an_app_someone_else_owns(run: Run, served: GraphReplay) 
     assert _writes(served) == []
 
 
+@pytest.mark.usefixtures("found")
 def test_create_refuses_two_apps_with_one_name(run: Run, served: GraphReplay) -> None:
     r = ROLES[0]
     two = at(load_fixture("graph", "applications_duplicate"), "GET", _app_filter(r))
@@ -330,6 +466,7 @@ def test_create_refuses_two_apps_with_one_name(run: Run, served: GraphReplay) ->
     assert _writes(served) == []
 
 
+@pytest.mark.usefixtures("found")
 def test_a_denied_lookup_raises(run: Run, served: GraphReplay) -> None:
     served.unused += [*_start(), load_fixture("graph", "error_403")]
     with pytest.raises(InfraError) as raised:
@@ -348,6 +485,7 @@ DENIED = (
 )
 
 
+@pytest.mark.usefixtures("found")
 def test_a_failed_sp_lookup_raises_and_creates_nothing(
     run: Run, served: GraphReplay
 ) -> None:
@@ -363,6 +501,7 @@ def test_a_failed_sp_lookup_raises_and_creates_nothing(
     assert _writes(served) == []
 
 
+@pytest.mark.usefixtures("found")
 def test_a_failed_member_check_raises_and_adds_nothing(
     run: Run, served: GraphReplay
 ) -> None:
@@ -396,7 +535,8 @@ def test_create_dry_run_sends_nothing(
     assert run("create", dry_run=True) == 0
     assert (served.sent, shell.calls) == ([], [])
     assert not (tmp_path / ".env").exists()
-    expected = ["+ GET /me", "+ GET /organization",
+    expected = ["+ GET /v1/workspaces # find example-ws", "+ GET /me",
+                "+ GET /organization",
                 "+ GET /groups?$filter=displayName eq 'pharma-fabric-sps'",
                 "+ POST /groups", "+ GET /groups/<group-id>/owners"]  # fmt: skip
     for r in ROLES:
@@ -410,17 +550,14 @@ def test_create_dry_run_sends_nothing(
             f"+ GET /applications(appId='{app}')?$select=id",
             "+ POST /applications/<app-object-id>/addPassword",
         ]
-    expected += [f"+ fab acl set ws.Workspace -I '<sp-object-id-{r.slot}>' "
-                 "-R Viewer -f" for r in ROLES]  # fmt: skip
+    expected += [f"+ POST {ROLES_LABEL}"] * len(ROLES)
     err = capsys.readouterr().err
     assert _plus_lines(err) == expected
     assert "[dry-run] Would write" in err
 
 
-def test_show_prints_expiries_and_never_a_secret(
-    run: Run, served: GraphReplay, shell: FakeShell, tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:  # fmt: skip
+def _shown(served: GraphReplay, tmp_path: Path) -> Ids:
+    """Graph for show: only the first role's app exists, with two secrets."""
     first = ROLES[0]
     _seed(tmp_path, first)
     passwords = f"{GRAPH}/applications(appId='{first.app}')?$select=passwordCredentials"
@@ -428,31 +565,75 @@ def test_show_prints_expiries_and_never_a_secret(
                       *_known_app(first),
                       _fx("application_passwords", "GET", passwords),
                       *(_none(_app_filter(r)) for r in ROLES[1:])]  # fmt: skip
+    return first
+
+
+def test_show_prints_expiries_roles_and_never_a_secret(
+    run: Run, served: GraphReplay, fabric: FabricReplay, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:  # fmt: skip
+    first = _shown(served, tmp_path)
+    fabric.unused += [*_found(), _listed(first)]
     run("show")
     captured = capsys.readouterr()
-    assert captured.out.splitlines() == [
+    *apps, role = captured.out.splitlines()
+    assert apps == [
         f"FIELD_SALES: {first.name} app {first.app} sp {first.sp} secrets expire "
         "2026-12-24T00:00:00+00:00, 2027-01-23T00:00:00+00:00 in .env: yes",
         *(f"{r.role.value}: {r.name} missing" for r in ROLES[1:]),
     ]
+    printed = json.loads(role)
+    assert (printed["principal"]["id"], printed["role"]) == (first.sp, "Viewer")
     assert f"Group pharma-fabric-sps: {GROUP}" in captured.err
     assert first.secret not in captured.out + captured.err
-    assert shell.calls == [["fab", "acl", "ls", "ws.Workspace"]]
+    assert fabric.sent == [*WORKSPACES, f"GET {ROLES_URL}"]
 
 
-def test_a_real_run_needs_only_fab_on_path(
-    run: Run, served: GraphReplay, tmp_path: Path
+def test_show_logs_a_missing_workspace(
+    run: Run, served: GraphReplay, fabric: FabricReplay, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:  # fmt: skip
+    _shown(served, tmp_path)
+    fabric.unused += _found()
+    assert run("show", GONE) == 0
+    assert fabric.sent == WORKSPACES
+    assert "Fabric workspace gone-ws is missing." in capsys.readouterr().err
+
+
+def test_show_raises_when_the_workspace_read_fails(
+    run: Run, served: GraphReplay, fabric: FabricReplay, tmp_path: Path
 ) -> None:
-    # make_ctx stubs az and fab. Graph replaces az, so a real run with az
-    # gone must not raise "az is not installed".
-    (tmp_path / "bin" / "az").unlink()
-    first = ROLES[0]
-    _seed(tmp_path, first)
-    passwords = f"{GRAPH}/applications(appId='{first.app}')?$select=passwordCredentials"
-    served.unused += [load_fixture("graph", "me"), *_known_group()[:1],
-                      *_known_app(first),
-                      _fx("application_passwords", "GET", passwords),
-                      *(_none(_app_filter(r)) for r in ROLES[1:])]  # fmt: skip
+    # A failed read never reads as a missing workspace.
+    _shown(served, tmp_path)
+    fabric.unused.append(error_fx("workspaces_list", 403, "InsufficientScopes"))
+    with pytest.raises(FabricApiError, match="403"):
+        run("show")
+    assert fabric.sent == WORKSPACES[:1]
+
+
+def test_delete_raises_when_the_workspace_read_fails(
+    run: Run, served: GraphReplay, fabric: FabricReplay, tmp_path: Path
+) -> None:
+    # A failed read never reads as a missing workspace, so nothing is deleted.
+    _seed(tmp_path, *ROLES)
+    before = read_env_file(tmp_path / ".env")
+    fabric.unused.append(error_fx("workspaces_list", 403, "InsufficientScopes"))
+    with pytest.raises(FabricApiError, match="403"):
+        run("delete")
+    assert fabric.sent == WORKSPACES[:1]
+    assert served.sent == []
+    assert read_env_file(tmp_path / ".env") == before
+
+
+def test_a_real_run_needs_neither_az_nor_fab_on_path(
+    run: Run, served: GraphReplay, fabric: FabricReplay, tmp_path: Path
+) -> None:
+    # make_ctx stubs az and fab. Graph and Fabric REST replace them, so a real
+    # run with both gone must not raise "az is not installed" or the fab one.
+    for tool in ("az", "fab"):
+        (tmp_path / "bin" / tool).unlink()
+    first = _shown(served, tmp_path)
+    fabric.unused += [*_found(), _listed(first)]
     assert run("show") == 0
 
 
@@ -461,9 +642,13 @@ def _emptied() -> dict[str, str]:
 
 
 def test_delete_removes_roles_apps_group_and_keys(
-    run: Run, served: GraphReplay, shell: FakeShell, tmp_path: Path
+    run: Run, served: GraphReplay, fabric: FabricReplay, tmp_path: Path
 ) -> None:
     _seed(tmp_path, *ROLES, OTHER="kept")
+    # Each list holds the roles not yet removed.
+    fabric.unused += _found()
+    for i, r in enumerate(ROLES):
+        fabric.unused += [_listed(*ROLES[i:]), _removed(r)]
     served.unused.append(load_fixture("graph", "me"))
     for r in ROLES:
         delete = _no_content("DELETE", f"/applications(appId='{r.app}')")
@@ -474,12 +659,37 @@ def test_delete_removes_roles_apps_group_and_keys(
         *(("DELETE", f"/applications(appId='{r.app}')") for r in ROLES),
         ("DELETE", f"/groups/{GROUP}"),
     ]
-    assert [c[3:] for c in _fab(shell, "rm")] == [
-        ["ws.Workspace", "-I", r.sp, "-f"] for r in ROLES
-    ]
+    assert fabric.sent == [
+        *WORKSPACES,
+        *(call for r in ROLES
+          for call in (f"GET {ROLES_URL}", f"DELETE {ROLES_URL}/{r.sp}")),
+    ]  # fmt: skip
     assert read_env_file(tmp_path / ".env") == {**_emptied(), "OTHER": "kept"}
 
 
+def test_delete_skips_the_roles_when_the_workspace_is_missing(
+    run: Run, served: GraphReplay, fabric: FabricReplay, tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:  # fmt: skip
+    served.unused.append(load_fixture("graph", "me"))
+    for r in ROLES:
+        delete = _no_content("DELETE", f"/applications(appId='{r.app}')")
+        served.unused += [*_known_app(r), delete]
+    served.unused += [*_known_group(), _no_content("DELETE", f"/groups/{GROUP}")]
+    fabric.unused += _found()
+    run("delete", GONE)
+    assert fabric.sent == WORKSPACES
+    assert _writes(served) == [
+        *(("DELETE", f"/applications(appId='{r.app}')") for r in ROLES),
+        ("DELETE", f"/groups/{GROUP}"),
+    ]
+    assert (
+        "Fabric workspace gone-ws is missing. No workspace roles to remove."
+        in capsys.readouterr().err
+    )
+
+
+@pytest.mark.usefixtures("found")
 def test_delete_keeps_a_group_it_does_not_own(
     run: Run, served: GraphReplay, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -502,13 +712,14 @@ def test_delete_dry_run_sends_nothing(
     assert run("delete", dry_run=True) == 0
     assert (served.sent, shell.calls) == ([], [])
     assert not (tmp_path / ".env").exists()
-    expected = ["+ GET /me"]
+    expected = ["+ GET /v1/workspaces # find example-ws", "+ GET /me"]
     for r in ROLES:
-        app, sp = f"<app-id-{r.slot}>", f"<sp-object-id-{r.slot}>"
+        app = f"<app-id-{r.slot}>"
         expected += [
             f"+ GET /applications?$filter=displayName eq '{r.name}'",
             f"+ GET /servicePrincipals?$filter=appId eq '{app}'",
-            f"+ fab acl rm ws.Workspace -I '{sp}' -f",
+            f"+ GET {ROLES_LABEL}",
+            f"+ DELETE {ROLES_LABEL}/<assignment-id>",
             f"+ DELETE /applications(appId='{app}')",
         ]
     expected += ["+ GET /groups?$filter=displayName eq 'pharma-fabric-sps'",

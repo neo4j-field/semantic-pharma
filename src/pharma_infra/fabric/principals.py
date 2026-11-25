@@ -26,12 +26,15 @@ from pharma_infra.core.cli import CommandGroup
 from pharma_infra.core.context import Context, InfraConfigError, InfraError
 from pharma_infra.core.roles import PRINCIPALS_YAML, FabricKeys, role_names
 from pharma_infra.fabric.entra import Entra
-from pharma_infra.fabric.workspace import workspace_path
+from pharma_infra.fabric.workspace_roles import assign_role, print_roles, remove_role
+from pharma_load.fabric_api import FabricClient
+from pharma_load.fabric_items import FabricItems, WorkspaceRole
 from pharma_settings.resources import DEFAULT_FABRIC_ROLE_GROUP
 
 GROUP_NAME = DEFAULT_FABRIC_ROLE_GROUP
 GROUP_DESCRIPTION = "semantic-pharma role service principals for Fabric"
-WORKSPACE_ROLE = "Viewer"
+WORKSPACE_ROLE: WorkspaceRole = "Viewer"
+WORKSPACE_PLACEHOLDER = "<workspace-id>"
 DEFAULT_SECRET_DAYS = 30
 SECRET_NAME = "pharma-infra"
 ENV_NOTE = "Written by pharma-infra fabric principals"
@@ -49,7 +52,7 @@ actions:
           their keys in .env. Only apps and the group you own are deleted.
 
 Needs: FABRIC_WORKSPACE_NAME, "az login" with rights to create app registrations
-       and groups, "fab auth login"
+       and groups
        FABRIC_PRINCIPAL_SECRET_DAYS (default 30, at most 365)
 A Fabric admin must then allow pharma-fabric-sps under the tenant setting
 "Service principals can call Fabric public APIs".
@@ -97,6 +100,32 @@ def _find_group(ctx: Context, entra: Entra) -> str | None:
     return group.id if group else None
 
 
+def _workspace_id(ctx: Context) -> str | None:
+    """The id of the workspace FABRIC_WORKSPACE_NAME names, or None when missing.
+
+    A failed read raises. A dry run returns a placeholder.
+    """
+    name = ctx.get("FABRIC_WORKSPACE_NAME")
+
+    def call() -> str | None:
+        found = FabricItems(FabricClient(ctx.azure())).find_workspace(name)
+        return None if found is None else found.id
+
+    placeholder: str | None = WORKSPACE_PLACEHOLDER
+    return ctx.read(f"GET /v1/workspaces # find {name}", call, placeholder)
+
+
+def _require_workspace(ctx: Context, name: str) -> str:
+    """The workspace id. A missing workspace raises."""
+    workspace_id = _workspace_id(ctx)
+    if workspace_id is None:
+        raise InfraError(
+            f"Fabric workspace {name} does not exist. "
+            "Run pharma-infra fabric workspace create first."
+        )
+    return workspace_id
+
+
 def _secret_days(ctx: Context) -> int:
     raw = ctx.default_env("FABRIC_PRINCIPAL_SECRET_DAYS", str(DEFAULT_SECRET_DAYS))
     if not raw.isdigit() or not 1 <= int(raw) <= 365:
@@ -116,15 +145,18 @@ def _service_principal(entra: Entra, app_id: str, slot: str) -> tuple[str, bool]
 
 
 def _create_all(ctx: Context, principals: list[RolePrincipal]) -> None:
-    ws = workspace_path(ctx)
+    workspace = ctx.get("FABRIC_WORKSPACE_NAME")
     days = _secret_days(ctx)
     names = ", ".join(p.name for p in principals)
     group_name = ctx.resources.fabric_role_group
     ctx.confirm(
         f"Create or reuse the Entra apps {names}, their service principals, "
         f"client secrets valid {days} days, and the group {group_name}, then give "
-        f"each principal {WORKSPACE_ROLE} on {ws}? Entra objects cost nothing."
+        f"each principal {WORKSPACE_ROLE} on the Fabric workspace {workspace}? "
+        "Entra objects cost nothing."
     )
+    # Before any Entra call, so a missing workspace creates nothing.
+    workspace_id = _require_workspace(ctx, workspace)
     entra = Entra(ctx)
     me = entra.me()
     tenant = entra.tenant_id()
@@ -173,7 +205,7 @@ def _create_all(ctx: Context, principals: list[RolePrincipal]) -> None:
 
     for name, sp_id in sp_ids.items():
         ctx.log(f"Workspace role {WORKSPACE_ROLE} for {name}")
-        ctx.run(["fab", "acl", "set", ws, "-I", sp_id, "-R", WORKSPACE_ROLE, "-f"])
+        assign_role(ctx, workspace_id, sp_id, WORKSPACE_ROLE)
     ctx.log(
         f"Next: a Fabric admin allows the group {group_name} under the tenant "
         "setting 'Service principals can call Fabric public APIs'. "
@@ -202,17 +234,25 @@ def _show(ctx: Context, principals: list[RolePrincipal]) -> None:
             f"secrets expire {', '.join(e.isoformat() for e in expiries) or 'none'} "
             f"in .env: {'yes' if in_env else 'no'}"
         )
-    ctx.run(["fab", "acl", "ls", workspace_path(ctx)], check=False)
+    workspace_id = _workspace_id(ctx)
+    if workspace_id is None:
+        ctx.log(f"Fabric workspace {ctx.get('FABRIC_WORKSPACE_NAME')} is missing.")
+    else:
+        print_roles(ctx, workspace_id)
 
 
 def _delete(ctx: Context, principals: list[RolePrincipal]) -> None:
-    ws = workspace_path(ctx)
+    workspace = ctx.get("FABRIC_WORKSPACE_NAME")
     ctx.confirm(
         f"Delete the Entra apps {', '.join(p.name for p in principals)}, the group "
-        f"{ctx.resources.fabric_role_group} and their {WORKSPACE_ROLE} roles on {ws}, "
-        "and empty their "
-        f"keys in {ctx.env_file}?"
+        f"{ctx.resources.fabric_role_group} and their {WORKSPACE_ROLE} roles on the "
+        f"Fabric workspace {workspace}, and empty their keys in {ctx.env_file}?"
     )
+    workspace_id = _workspace_id(ctx)
+    if workspace_id is None:
+        ctx.log(
+            f"Fabric workspace {workspace} is missing. No workspace roles to remove."
+        )
     entra = Entra(ctx)
     me = entra.me()
     for p in principals:
@@ -225,8 +265,8 @@ def _delete(ctx: Context, principals: list[RolePrincipal]) -> None:
         # create assigned the role to the service principal's object id.
         sp = entra.find_service_principal(app_id)
         sp_id = sp.id if sp else (f"<sp-object-id-{p.slot}>" if ctx.dry_run else None)
-        if sp_id:
-            ctx.run(["fab", "acl", "rm", ws, "-I", sp_id, "-f"], check=False)
+        if sp_id and workspace_id:
+            remove_role(ctx, workspace_id, sp_id)
         entra.delete_app(app_id)
     group = _find_group(ctx, entra) or ("<group-id>" if ctx.dry_run else None)
     if group and (ctx.dry_run or me in entra.group_owners(group)):
@@ -246,7 +286,6 @@ def _delete(ctx: Context, principals: list[RolePrincipal]) -> None:
 
 def run(ctx: Context, action: str) -> int:
     """Create, show or delete the role principals for Fabric."""
-    ctx.require_cmd("fab")
     ctx.require_env("FABRIC_WORKSPACE_NAME")
     found = role_principals(ctx.env)
     match action:
