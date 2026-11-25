@@ -26,7 +26,7 @@ Rules that hold the same way for every question:
 
 CYCLOSPORINE OS TRx change by district, prior 13 weeks vs last 13 weeks. D-02 grows most (+4.92%), D-06 declines most (-8.75%).
 
-- Rule 1: no eval or dev question uses CYCLOSPORINE OS demand. Closest: DEV01 (Oculon TRx by region, 4 weeks) and v1 H5 (Oculon TRx by district for INDIGO attainment). The brand, the metric (quarter-over-quarter change) and the windows all differ, so it is not one of those plus a join.
+- Rule 1: no eval or dev question uses CYCLOSPORINE OS demand. Closest: DEV01 (Glaucex TRx by DC region, 4 weeks) and v1 H5 (Oculon TRx by district for INDIGO attainment). The brand, the metric (quarter-over-quarter change) and the windows all differ, so it is not one of those plus a join. DEV05 uses the same brand as H1, for DC-WEST shipments in September 2026. That is shipments, not demand. H1's question already names the NDC and rules out the generic, so the DEV05 example SQL gives nothing away.
 - Rule 3: main = the growth and decline districts; supporting = the six changes.
 - Rule 4: ±0.5 pt per change. The gap from the winner to the runner-up is 1.8 pt for growth and 5.9 pt for decline.
 - Purpose: field_operations. DEV03 already uses this purpose label, so the label is shared, not new.
@@ -50,7 +50,7 @@ New H2: goal per planned call for the 48 TEAL and CORAL reps, 2026Q3 Lacrivia TR
 
 Paid Lacrivia claim lines per 10,000 covered lives across the 13 Commercial plans, Q3 claim dates. Top: PL1008, PL1001, PL1014; bottom: PL1046, PL1025, PL1029; all Commercial 5.598 (7058 paid lines / 12,609,000 lives). The question now asks for each plan's rate and defines "combined" as total paid lines / total covered lives, because the mean of plan rates is a different number.
 
-- Rule 1: Q9 grades a paid rate (a share of lines), DEV09 grades covered lives per payer family, v1 H1 grades a Part D formulary share of lives, and v1 H4 grades copay buy-down. H3 is a utilization intensity (paid lines over lives) per Commercial plan, which no question measures.
+- Rule 1: Q9 grades a paid rate (a share of lines), DEV09 counts plans per PBM, v1 H1 grades a Part D formulary share of lives, and v1 H4 grades copay buy-down. H3 is a utilization intensity (paid lines over lives) per Commercial plan, which no question measures.
 - Rule 3: main = the two plan lists; supporting = 7 rates.
 - Decision on the 7058 overlap: keep it. 7058 was an ungraded field in v1 H4. It feeds only H3's combined rate, which is a supporting fact. The main facts are the per-plan rankings, which no earlier question exposes. The user chose the combined rate.
 - Rule 4: ±2%. Third to fourth is 13.0 vs 10.8; tenth to eleventh is 3.68 vs 2.55.
@@ -70,7 +70,7 @@ RM-241 consumed by 26 weeks of TRx, quantity-per multiplied along every current 
 
 DC-to-wholesaler shipped units vs TRx per finished good over the 13 weeks ending 2026-01-02 through 2026-03-27. Ratios 0.9951 to 1.015; only FG-1002 is below 1.0.
 
-- Rule 1: Q7 grades DC-EAST days of supply, Q12 grades allocation, DEV05 grades DC-WEST Oculon units in Sep 2026. H5 grades a sell-in vs sell-through ratio over all DCs in a window no question uses.
+- Rule 1: Q7 grades DC-EAST days of supply, Q12 grades allocation, DEV05 grades DC-WEST Cyclosporine OS units per pack in September 2026. H5 grades a sell-in vs sell-through ratio over all DCs in a window no question uses.
 - Rule 3: main = "FG-1002 is the only one below 1.0"; supporting = the 5 ratios. The shipped-unit fact is dropped, and the question no longer asks for units.
 - Rule 4: ratio ±0.003. FG-1002 is 0.9951. Rounding cannot flip it, because 0.995 still rounds below 1.0. A shifted window can, because every ratio sits close to 1.0.
 - Rule 10: both date ranges are stated and cover the same 91 days. I chose this window because the Q2-aligned window gave FG-1003 shipments of 4085, which is a golden number.
