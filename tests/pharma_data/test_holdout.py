@@ -8,9 +8,20 @@ from typing import Any
 
 import pytest
 
-from pharma_data.golden.build import HOLDOUT_FILE, build_holdout
-from pharma_data.golden.holdout import HOLDOUT_CHECKS, HOLDOUT_QUESTIONS
-from pharma_eval.questions import load_questions
+from pharma_data import cli as data_cli
+from pharma_data.golden.build import (
+    ANSWERS_FILE,
+    CHANGES_FILE,
+    HOLDOUT_FILE,
+    build_holdout,
+)
+from pharma_data.golden.holdout import (
+    HOLDOUT_CHECKS,
+    HOLDOUT_QUESTIONS,
+    HoldoutVersionError,
+    holdout_version,
+)
+from pharma_eval.questions import QuestionSetError, load_questions
 
 REPO = Path(__file__).parents[2]
 HOLDOUT_YAML = REPO / "eval" / "questions" / "holdout.yaml"
@@ -37,17 +48,55 @@ def answers(holdout: dict[str, Any]) -> dict[str, Any]:
     return {hid: entry["answer"] for hid, entry in holdout["answers"].items()}
 
 
-def test_header(holdout: dict[str, Any], manifest: dict[str, Any]) -> None:
+def test_header(
+    holdout: dict[str, Any], manifest: dict[str, Any], tmp_path: Path
+) -> None:
+    """The key header carries the data's hash and the question file's version."""
     assert holdout["manifest_hash"] == manifest["manifest_hash"]
     assert holdout["as_of"] == "2026-09-30"
     assert holdout["last_week_end"] == "2026-09-25"
+    version = load_questions(HOLDOUT_YAML).version
+    assert holdout["version"] == holdout_version() == version == 1
     assert list(holdout["answers"]) == HIDS
     assert list(HOLDOUT_QUESTIONS) == HIDS
     assert list(HOLDOUT_CHECKS) == HIDS
+    path = tmp_path / "holdout.yaml"
+    path.write_text("version: 7\nholdout: true\nquestions: []\n", encoding="utf-8")
+    assert holdout_version(path) == 7
 
 
-def test_holdout_writes_only_its_key(holdout_dir: Path) -> None:
-    assert sorted(p.name for p in holdout_dir.iterdir()) == [HOLDOUT_FILE]
+@pytest.mark.parametrize(
+    "header",
+    ["", "holdout: true\n", "version: '2'\n", "version: true\n", "version: 0\n"],
+)
+def test_holdout_version_must_be_a_positive_integer(
+    tmp_path: Path, header: str
+) -> None:
+    path = tmp_path / "holdout.yaml"
+    path.write_text(header + "questions: []\n", encoding="utf-8")
+    with pytest.raises(HoldoutVersionError, match="version"):
+        holdout_version(path)
+
+
+@pytest.mark.parametrize(
+    "header",
+    ["holdout: yes-please\nversion: 1\n", "holdout: 1\nversion: 1\n"],
+)
+def test_both_question_file_readers_refuse_the_same_header(
+    tmp_path: Path, header: str
+) -> None:
+    """holdout_version and load_questions apply one set of header rules."""
+    path = tmp_path / "holdout.yaml"
+    path.write_text(header + "questions: []\n", encoding="utf-8")
+    with pytest.raises(QuestionSetError, match="holdout must be true or false"):
+        load_questions(path)
+    with pytest.raises(HoldoutVersionError, match="holdout must be true or false"):
+        holdout_version(path)
+
+
+def test_holdout_version_of_a_missing_file_raises(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError):
+        holdout_version(tmp_path / "absent.yaml")
 
 
 @pytest.mark.parametrize("hid", HIDS)
@@ -77,10 +126,29 @@ def test_yaml_matches_key() -> None:
         assert question.platforms
         assert question.purpose
         assert "—" not in question.question + question.check
-    key = json.loads(HOLDOUT_KEY.read_text())
-    assert list(key["answers"]) == HIDS
-    for hid, entry in key["answers"].items():
-        assert entry["check"] == HOLDOUT_CHECKS[hid]
+
+
+def test_committed_key_matches_a_fresh_build(holdout: dict[str, Any]) -> None:
+    """The committed key equals a fresh build from the seed-42 data in full:
+    header, answers, check strings and golden SQL."""
+    assert json.loads(HOLDOUT_KEY.read_text()) == holdout
+
+
+def test_holdout_writes_only_its_key(
+    data_dir: Path, holdout_dir: Path, holdout: dict[str, Any], tmp_path: Path
+) -> None:
+    """build_holdout and `pharma-data golden --holdout` write the key and no other
+    golden file, and the CLI writes the same key."""
+    assert sorted(p.name for p in holdout_dir.iterdir()) == [HOLDOUT_FILE]
+    out = tmp_path / "golden"
+    code = data_cli.main(
+        ["golden", "--holdout", "--data", str(data_dir), "--out", str(out)]
+    )
+    assert code == 0
+    assert sorted(p.name for p in out.iterdir()) == [HOLDOUT_FILE]
+    assert not (out / ANSWERS_FILE).exists()
+    assert not (out / CHANGES_FILE).exists()
+    assert json.loads((out / HOLDOUT_FILE).read_text()) == holdout
 
 
 def test_holdout_ids_do_not_overlap_eval_ids() -> None:

@@ -8,6 +8,7 @@ from typing import Any
 
 import yaml
 
+from pharma_data.question_header import QuestionHeaderError, read_header
 from pharma_eval.records import Role
 from pharma_semantic.shared.tool_contract import Platform
 
@@ -44,6 +45,8 @@ class QuestionSet:
     path: Path
     as_of: str
     questions: tuple[Question, ...] = field(default_factory=tuple)
+    holdout: bool = False
+    version: int | None = None
 
     def by_id(self, question_id: str) -> Question:
         for question in self.questions:
@@ -85,13 +88,37 @@ def _question(entry: dict[str, Any], holdout: bool) -> Question:
     )
 
 
-def load_questions(path: Path, *, holdout: bool = False) -> QuestionSet:
-    """Load a C2 question file and check ids are unique."""
+def load_questions(path: Path, *, holdout: bool | None = None) -> QuestionSet:
+    """Load a C2 question file and check ids are unique.
+
+    The file's top-level `holdout: true` marks its questions as holdout. holdout
+    says which kind of file the caller expects: True needs the flag, False refuses
+    it, and None takes the file as it is.
+    """
     data = yaml.safe_load(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict) or "questions" not in data:
         raise QuestionSetError(f"{path} has no 'questions' list")
-    questions = tuple(_question(entry, holdout) for entry in data["questions"])
+    try:
+        header = read_header(data)
+    except QuestionHeaderError as exc:
+        raise QuestionSetError(f"{path}: {exc}") from exc
+    is_holdout = header.holdout
+    if holdout is True and not is_holdout:
+        raise QuestionSetError(
+            f"{path} is not a holdout file; it has no top-level holdout: true"
+        )
+    if holdout is False and is_holdout:
+        raise QuestionSetError(
+            f"{path} is a holdout file; pass it as the holdout questions"
+        )
+    questions = tuple(_question(entry, is_holdout) for entry in data["questions"])
     ids = [q.id for q in questions]
     if len(ids) != len(set(ids)):
         raise QuestionSetError(f"{path} has duplicate question ids")
-    return QuestionSet(path=path, as_of=str(data.get("as_of", "")), questions=questions)
+    return QuestionSet(
+        path=path,
+        as_of=str(data.get("as_of", "")),
+        questions=questions,
+        holdout=is_holdout,
+        version=header.version,
+    )

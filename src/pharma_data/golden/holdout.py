@@ -9,6 +9,9 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Callable
+from pathlib import Path
+
+import yaml
 
 from pharma_data.golden.questions import (
     DB,
@@ -25,6 +28,7 @@ from pharma_data.golden.questions import (
     _window_trx,
     _xref,
 )
+from pharma_data.question_header import QuestionHeaderError, read_header
 from pharma_data.spec import AS_OF, QUARTER, QUARTER_START, WINDOW_START
 
 OCULON_NDCS = ("99101030325", "99101030350")
@@ -355,3 +359,22 @@ HOLDOUT_CHECKS: dict[str, str] = {
         "1.0 = every fact holds; 0.5 = every main fact holds; 0 otherwise"
     ),
 }
+
+HOLDOUT_YAML = (
+    Path(__file__).resolve().parents[3] / "eval" / "questions" / "holdout.yaml"
+)
+
+
+class HoldoutVersionError(ValueError):
+    """Raised when holdout.yaml has no positive integer version."""
+
+
+def holdout_version(path: Path = HOLDOUT_YAML) -> int:
+    """The holdout set's version from holdout.yaml, for the key's top-level version."""
+    try:
+        header = read_header(yaml.safe_load(path.read_text(encoding="utf-8")))
+    except QuestionHeaderError as exc:
+        raise HoldoutVersionError(f"{path}: bad version: {exc}") from exc
+    if header.version is None:
+        raise HoldoutVersionError(f"{path}: bad version: the file has no version")
+    return header.version

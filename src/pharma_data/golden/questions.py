@@ -22,6 +22,7 @@ from pharma_data.spec import (
     CLAIMS_WINDOW_START,
     FIRST4_END,
     LAST4_START,
+    LAST_WEEK_END,
     PRIOR4_START,
     QUARTER,
     QUARTER_START,
@@ -301,7 +302,7 @@ def q1(ctx: Context) -> Answer:
 
 def q2(ctx: Context) -> Answer:
     s = ctx.session
-    window = f"c.clm_dt >= {_d(CLAIMS_WINDOW_START)}"
+    window = f"c.clm_dt BETWEEN {_d(CLAIMS_WINDOW_START)} AND {_d(LAST_WEEK_END)}"
     rates = s.run(
         DB,
         "SELECT p.brand_nm, SUM(CASE WHEN c.adj_stat = 'R' THEN 1 ELSE 0 END) "
@@ -544,7 +545,7 @@ def q8(ctx: Context) -> Answer:
         "JOIN pharma_demo.core.payer_spine s ON s.plan_id = c.plan_id "
         "JOIN pharma_demo.ref.chnl c2 ON c2.chnl_cd = s.chnl_cd "
         f"WHERE c.prod_ndc11 IN {LAC_NDCS} "
-        f"AND c.clm_dt >= {_d(CLAIMS_WINDOW_START)} "
+        f"AND c.clm_dt BETWEEN {_d(CLAIMS_WINDOW_START)} AND {_d(LAST_WEEK_END)} "
         "GROUP BY 1 ORDER BY 2 DESC NULLS LAST, 1",
     )
     return {
@@ -567,7 +568,7 @@ def q9(ctx: Context) -> Answer:
         "SUM(CASE WHEN adj_stat IN ('P', 'R') THEN 1 ELSE 0 END) AS payer_report, "
         "SUM(CASE WHEN adj_stat = 'P' THEN 1 ELSE 0 END) / COUNT(*) AS rep_report "
         f"FROM pharma_demo.raw_3p.clmlns_adj WHERE prod_ndc11 IN {LAC_NDCS} "
-        f"AND clm_dt >= {_d(CLAIMS_WINDOW_START)}",
+        f"AND clm_dt BETWEEN {_d(CLAIMS_WINDOW_START)} AND {_d(LAST_WEEK_END)}",
     )
     return {
         "sources": [
