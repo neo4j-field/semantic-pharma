@@ -165,6 +165,15 @@ def refresh_label(workspace_id: str, lakehouse_id: str) -> str:
     )
 
 
+def verify_label(workspace_id: str, lakehouse_id: str) -> str:
+    """The REST calls of ``OneLakeApiLoader.verify_target``."""
+    workspace = f"{FABRIC_API}/workspaces/{workspace_id}"
+    return (
+        f"GET {workspace}, then GET {workspace}/lakehouses/{lakehouse_id} "
+        "# target check"
+    )
+
+
 def _print_schema(ctx: Context, folders: LakehouseFolders, table: str) -> None:
     """Print the columns of dbo.<table>. Information only: a failure warns."""
     tables = OneLakeTables(ctx.azure(), folders.workspace_id, folders.lakehouse_id)
@@ -221,7 +230,7 @@ def _smoke_load_api(
     lakehouse_id = ctx.get("FABRIC_LAKEHOUSE_ID")
     workspace = f"{FABRIC_API}/workspaces/{workspace_id}"
     lakehouse = f"{workspace}/lakehouses/{lakehouse_id}"
-    ctx.log(f"+ GET {workspace}, then GET {lakehouse} # target check")
+    ctx.log(f"+ {verify_label(workspace_id, lakehouse_id)}")
     ctx.log(
         "+ PUT, PATCH append, PATCH flush "
         f"{ONELAKE_DFS}/{workspace_id}/{lakehouse_id}/{remote_file}"

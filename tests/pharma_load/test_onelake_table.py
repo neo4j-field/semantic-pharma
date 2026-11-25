@@ -44,10 +44,10 @@ from ..azure_replay import (
 
 WORKSPACE_ID = "11111111-1111-1111-1111-111111111111"
 LAKEHOUSE_ID = "22222222-2222-2222-2222-222222222222"
-# The id form of this address is not proven. Learn's get-table sample uses
-# names only (testlh.Lakehouse.dbo.<table>), and the onelake_table fixtures
-# are "docs", not recorded. Step L must call get-table once by id and
-# record get_table.json before these tests count as evidence the id form works.
+# Learn's get-table sample uses names only (testlh.Lakehouse.dbo.<table>).
+# get_table.json and get_table_500.json are "docs" and get_table_403.json is
+# "synthesized". get_table_recorded.json is a get-table call by id, recorded in
+# step L, so the id form of this address has worked live.
 TABLE_URL = (
     f"https://onelake.table.fabric.microsoft.com/delta/{WORKSPACE_ID}/{LAKEHOUSE_ID}"
     f"/api/2.1/unity-catalog/tables/{LAKEHOUSE_ID}.dbo.table_a"

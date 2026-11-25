@@ -20,7 +20,9 @@ runs RETURN 1 only, so it leaves nothing behind.
 order. Each step runs the owning command's ``delete``. A failed step is reported
 and the rest still run. After any capacity resume and before the first delete,
 it checks the Fabric target the same way. A mismatch stops the whole teardown
-and deletes nothing. A failed read is a failed step.
+and deletes nothing. A failed read is a failed step. When FABRIC_LAKEHOUSE_ID is
+unset, the setup is half built: only the workspace is checked, and the smoke
+step is skipped, since the workspace step deletes what is left.
 """
 
 from __future__ import annotations
@@ -54,11 +56,13 @@ from pharma_infra.fabric.smoke import (
     LakehouseFolders,
     lakehouse_folders,
     refresh_label,
+    verify_label,
 )
 from pharma_infra.fabric.workspace import DEFAULT_LAKEHOUSE
 from pharma_infra.neo4j import aura
 from pharma_load.engines import EngineError
-from pharma_load.fabric_api import FABRIC_API, FabricApiError, Pacing
+from pharma_load.fabric_api import FABRIC_API, FabricApiError, FabricClient, Pacing
+from pharma_load.fabric_items import FabricItems
 from pharma_load.fabric_loader import OneLakeApiLoader
 from pharma_load.report import LoadError
 from pharma_semantic.shared.errors import ConfigError
@@ -97,8 +101,9 @@ Each step runs the owning command's delete. A failed step is reported and the
 rest still run. Data in the catalogs, the Lakehouse and Aura is lost.
 Before the first delete, a set FABRIC_WORKSPACE_ID is checked against
 FABRIC_WORKSPACE_NAME and FABRIC_LAKEHOUSE_NAME. A mismatch, or a missing
-FABRIC_WORKSPACE_NAME or FABRIC_LAKEHOUSE_ID, stops the teardown, suspends a
-capacity it resumed, and deletes nothing.
+FABRIC_WORKSPACE_NAME, stops the teardown, suspends a capacity it resumed, and
+deletes nothing. Without FABRIC_LAKEHOUSE_ID only the workspace is checked, and
+the smoke objects step is skipped.
 Without --yes it asks you to type 'delete everything'. The steps then do not
 ask again.
 
@@ -119,6 +124,7 @@ STEP_ERRORS = (
 )
 RESUME_STEP = "Resume Fabric capacity for teardown"
 TARGET_STEP = "Verify Fabric target"
+NO_LAKEHOUSE = "FABRIC_LAKEHOUSE_ID unset"
 
 
 class TargetMismatchError(Exception):
@@ -130,11 +136,22 @@ class TargetMismatchError(Exception):
 
 
 @dataclasses.dataclass(frozen=True)
+class Skipped:
+    """A ``teardown all`` step that does not run, and why."""
+
+    reason: str
+
+
+@dataclasses.dataclass(frozen=True)
 class FabricTarget:
-    """The Fabric ids and the names they must have."""
+    """The Fabric ids and the names they must have.
+
+    ``lakehouse_id`` is None for a half-built setup, so only the workspace is
+    checked.
+    """
 
     workspace_id: str
-    lakehouse_id: str
+    lakehouse_id: str | None
     workspace_name: str
     lakehouse_name: str
 
@@ -157,15 +174,6 @@ def _trash_space(ctx: Context, space_id: str) -> None:
     ctx.change(
         f"genie trash-space {space_id}",
         lambda: ctx.workspace().genie.trash_space(space_id),
-    )
-
-
-def verify_label(workspace_id: str, lakehouse_id: str) -> str:
-    """The REST calls of ``OneLakeApiLoader.verify_target``."""
-    workspace = f"{FABRIC_API}/workspaces/{workspace_id}"
-    return (
-        f"GET {workspace}, then GET {workspace}/lakehouses/{lakehouse_id} "
-        "# target check"
     )
 
 
@@ -294,16 +302,17 @@ def _capacity_paused(ctx: Context) -> bool:
 def _fabric_target(ctx: Context) -> FabricTarget | None:
     """The Fabric target to check, or None when FABRIC_WORKSPACE_ID is unset.
 
-    Raises ``InfraConfigError`` when the id is set but FABRIC_WORKSPACE_NAME or
-    FABRIC_LAKEHOUSE_ID is not: without the name ``verify_target`` checks nothing.
+    Raises ``InfraConfigError`` when the id is set but FABRIC_WORKSPACE_NAME is
+    not: without the name ``verify_target`` checks nothing. An unset
+    FABRIC_LAKEHOUSE_ID gives a target with no Lakehouse id.
     """
     if not ctx.get("FABRIC_WORKSPACE_ID"):
         ctx.log("FABRIC_WORKSPACE_ID is not set. Skipping the Fabric target check.")
         return None
-    ctx.require_env("FABRIC_WORKSPACE_NAME", "FABRIC_LAKEHOUSE_ID")
+    ctx.require_env("FABRIC_WORKSPACE_NAME")
     return FabricTarget(
         workspace_id=ctx.get("FABRIC_WORKSPACE_ID"),
-        lakehouse_id=ctx.get("FABRIC_LAKEHOUSE_ID"),
+        lakehouse_id=ctx.get("FABRIC_LAKEHOUSE_ID") or None,
         workspace_name=ctx.get("FABRIC_WORKSPACE_NAME"),
         lakehouse_name=ctx.default_env("FABRIC_LAKEHOUSE_NAME", DEFAULT_LAKEHOUSE),
     )
@@ -313,12 +322,17 @@ def _verify_target(ctx: Context, target: FabricTarget) -> None:
     """Check the target with ``verify_target``, as ``smoke`` does.
 
     A mismatch raises ``TargetMismatchError``. A failed read raises the
-    ``FabricApiError`` unchanged, so it stays a failed step.
+    ``FabricApiError`` unchanged, so it stays a failed step. Without a Lakehouse
+    id only the workspace is checked.
     """
+    lakehouse_id = target.lakehouse_id
+    if lakehouse_id is None:
+        _verify_workspace(ctx, target)
+        return
     loader = OneLakeApiLoader(
         ctx.azure(),
         target.workspace_id,
-        target.lakehouse_id,
+        lakehouse_id,
         pacing=Pacing(sleep=ctx.sleep),
     )
     if ctx.dry_run:
@@ -328,7 +342,7 @@ def _verify_target(ctx: Context, target: FabricTarget) -> None:
         )
     try:
         ctx.read(
-            verify_label(target.workspace_id, target.lakehouse_id),
+            verify_label(target.workspace_id, lakehouse_id),
             lambda: loader.verify_target(target.workspace_name, target.lakehouse_name),
             None,
         )
@@ -338,6 +352,41 @@ def _verify_target(ctx: Context, target: FabricTarget) -> None:
         raise TargetMismatchError(
             f"The Fabric target does not match the settings. {err}"
         ) from err
+
+
+def _verify_workspace(ctx: Context, target: FabricTarget) -> None:
+    """Check the workspace alone, for a setup half built without a Lakehouse.
+
+    As in ``verify_target``, the id must match in any case and the displayName
+    exactly. A mismatch raises ``TargetMismatchError``. A failed read raises
+    the ``FabricApiError`` unchanged, so it stays a failed step.
+    """
+    ctx.log("FABRIC_LAKEHOUSE_ID is not set. Checking the Fabric workspace only.")
+    if ctx.dry_run:
+        ctx.log(
+            f"[dry-run] Would verify target workspace {target.workspace_name} "
+            "(no Lakehouse) before any delete."
+        )
+    # Azure C2 folds this into the shared workspace helper.
+    items = FabricItems(FabricClient(ctx.azure(), Pacing(sleep=ctx.sleep)))
+    found = ctx.read(
+        f"GET {FABRIC_API}/workspaces/{target.workspace_id} # target check",
+        lambda: items.get_workspace(target.workspace_id),
+        None,
+    )
+    if found is None:  # A dry run reads nothing.
+        return
+    if found.id.lower() != target.workspace_id.lower():
+        key, expected, actual = "id", target.workspace_id, found.id
+    elif found.display_name != target.workspace_name:
+        key, expected, actual = "displayName", target.workspace_name, found.display_name
+    else:
+        return
+    raise TargetMismatchError(
+        "The Fabric target does not match the settings. "
+        "Get Fabric workspace for FABRIC_WORKSPACE_ID: "
+        f"expected {key} {expected!r}, got {actual!r}"
+    )
 
 
 def _run_step(
@@ -355,6 +404,14 @@ def _run_step(
     return True
 
 
+def _skip_step(ctx: Context, name: str, reason: str, skipped: list[str]) -> None:
+    """Report a step that does not run. It is never a failure."""
+    ctx.log("")
+    ctx.log(f"=== {name}")
+    ctx.warn(f"Step skipped: {name}: {reason}")
+    skipped.append(f"{name} ({reason})")
+
+
 def _suspend_again(ctx: Context) -> None:
     """Undo the resume of this teardown. A failure warns, so the stop still shows."""
     try:
@@ -366,10 +423,34 @@ def _suspend_again(ctx: Context) -> None:
         )
 
 
-def _steps(ctx: Context) -> list[tuple[str, Callable[[], object]]]:
+def _suspend_after_failed_resume(ctx: Context) -> str:
+    """Suspend a capacity that a failed resume may have started.
+
+    Reads the state once. A capacity that is not Paused is suspended, and a
+    Paused one gets nothing. Returns a note for the stop message when the state
+    cannot be read, and "" otherwise.
+    """
+    try:
+        paused = _capacity_paused(ctx)
+    except STEP_ERRORS as err:
+        return (
+            f" The Fabric capacity state is unknown after the failed resume ({err})."
+            " Run: pharma-infra fabric capacity suspend."
+        )
+    if not paused:
+        _suspend_again(ctx)
+    return ""
+
+
+def _steps(ctx: Context) -> list[tuple[str, Callable[[], object] | Skipped]]:
     """Every delete step, in reverse dependency order."""
-    steps: list[tuple[str, Callable[[], object]]] = []
-    steps.append(("Smoke objects", lambda: smoke(ctx, keep_fabric_table=False)))
+    steps: list[tuple[str, Callable[[], object] | Skipped]] = []
+    if ctx.get("FABRIC_WORKSPACE_ID") and not ctx.get("FABRIC_LAKEHOUSE_ID"):
+        # Half built: smoke needs the Lakehouse id. The workspace step below
+        # deletes the workspace and whatever is in it.
+        steps.append(("Smoke objects", Skipped(NO_LAKEHOUSE)))
+    else:
+        steps.append(("Smoke objects", lambda: smoke(ctx, keep_fabric_table=False)))
     if ctx.get("AURA_INSTANCE_ID"):
         steps.append(("Aura instance", lambda: aura.run(ctx, "delete")))
     elif ctx.dry_run:
@@ -391,13 +472,19 @@ def _steps(ctx: Context) -> list[tuple[str, Callable[[], object]]]:
 
 
 def _preflight(
-    ctx: Context, child: Context, *, resumed: bool, failed: list[str]
+    ctx: Context,
+    child: Context,
+    *,
+    resumed: bool,
+    attempted: bool,
+    failed: list[str],
 ) -> None:
     """Check the Fabric target before any delete step.
 
-    A mismatch, or a missing FABRIC_WORKSPACE_NAME or FABRIC_LAKEHOUSE_ID,
-    suspends a capacity this teardown resumed, then raises. A failed read is
-    added to ``failed``.
+    A mismatch, or a missing FABRIC_WORKSPACE_NAME, suspends a capacity this
+    teardown resumed, then raises. After a mismatch that follows a failed
+    resume (``attempted`` and not ``resumed``), the capacity state is read
+    first. A failed read is added to ``failed``.
     """
     stopped = "Teardown stopped before any delete."
     try:
@@ -413,13 +500,18 @@ def _preflight(
             f"checked first. {err}. Nothing was deleted."
         ) from err
     except TargetMismatchError as err:
+        note = ""
         if resumed:
             _suspend_again(child)
-        raise InfraError(f"{stopped} {err}. Nothing was deleted.") from err
+        elif attempted:
+            note = _suspend_after_failed_resume(child)
+        raise InfraError(f"{stopped} {err}.{note} Nothing was deleted.") from err
 
 
 def teardown_all(ctx: Context) -> int:
     """Delete every resource. Returns 1 when any step failed.
+
+    A skipped step is listed at the end and never counts as a failure.
 
     The steps run with ``--yes``, so the one 'delete everything' question is
     the only prompt.
@@ -435,13 +527,20 @@ def teardown_all(ctx: Context) -> int:
             raise InfraError("Stopped by user.")
     child = dataclasses.replace(ctx, assume_yes=True)
     failed: list[str] = []
-    resumed = _capacity_paused(child) and _run_step(
+    skipped: list[str] = []
+    attempted = _capacity_paused(child)
+    resumed = attempted and _run_step(
         ctx, RESUME_STEP, lambda: capacity.run(child, "resume"), failed
     )
-    _preflight(ctx, child, resumed=resumed, failed=failed)
+    _preflight(ctx, child, resumed=resumed, attempted=attempted, failed=failed)
     for name, step in _steps(child):
-        _run_step(ctx, name, step, failed)
+        if isinstance(step, Skipped):
+            _skip_step(ctx, name, step.reason, skipped)
+        else:
+            _run_step(ctx, name, step, failed)
     ctx.log("")
+    if skipped:
+        ctx.warn(f"Teardown skipped: {', '.join(skipped)}")
     if failed:
         ctx.warn(f"Teardown finished with failures: {', '.join(failed)}")
         ctx.warn("Check each one by hand. A resource left running keeps billing.")
