@@ -82,7 +82,7 @@ The packages form one chain. Lower packages never import higher ones.
 **CLI:** `pharma-load`
 
 - **`databricks`:** This command stages each parquet file in a UC volume and loads the `pharma_demo` tables.
-- **`fabric`:** This command loads the `SUPPLY_DEMO.dbo` tables into the Lakehouse. It uploads with the OneLake DFS API and loads with the Lakehouse Load Table API.
+- **`fabric`:** This command loads the `SUPPLY_DEMO.dbo` tables into the Lakehouse. It uploads with the OneLake DFS API and loads with the Load Schema Table API.
 - **`verify`:** This command compares each platform with the manifest. `--platform` picks `databricks`, `fabric` or `all`, and `--no-foreign` skips the `supply_demo` foreign catalog.
 
 **Modules:**
@@ -94,7 +94,7 @@ The packages form one chain. Lower packages never import higher ones.
 - **dialects.py:** This module holds the SQL dialects for Databricks, T-SQL and DuckDB. Each dialect quotes names, writes DDL and the parquet insert, lists tables and columns, and maps raw type names to one canonical form.
 - **engines.py:** This module puts Databricks, Fabric and DuckDB behind one small `SqlEngine` interface.
 - **databricks_loader.py:** This module stages files with the Files API and creates or replaces each table.
-- **fabric_loader.py:** This module holds `OneLakeApiLoader`, which uses the OneLake DFS and Load Table APIs.
+- **fabric_loader.py:** This module holds `OneLakeApiLoader`, which uses the OneLake DFS API and the Load Schema Table API.
 - **fingerprint.py:** This module builds one fingerprint query per table that every engine runs the same way.
 - **verify.py:** This module checks data only. Per table it checks `exists`, `types`, `row_count`, `fingerprint` and `extra_tables`. It lists the foreign catalog with `SHOW TABLES` and `DESCRIBE TABLE`, because a OneLake foreign catalog has no `information_schema`. A table with a row filter skips `row_count` and `fingerprint`. A masked column is left out of the fingerprint and shows as a skipped `fingerprint.<col>` check. For the foreign catalog, `matches_lakehouse` compares each table with the Lakehouse.
 - **report.py:** This module holds the load report and the parquet pre-check both loaders run.

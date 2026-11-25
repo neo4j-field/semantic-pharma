@@ -172,7 +172,7 @@ uv run pharma-infra fabric load --dry-run
 uv run pharma-infra fabric load
 ```
 
-- **Loads:** The command runs `pharma-load fabric` for every Fabric table in the manifest. It uploads each file with the OneLake DFS API and loads it with the Load Schema Table beta API.
+- **Loads:** The command runs `pharma-load fabric` for every Fabric table in the manifest. It uploads each file with the OneLake DFS API and loads it with the Load Schema Table API.
 - **Refresh:** The loader calls the SQL endpoint refreshMetadata API after the tables land. This makes the tables show on the endpoint at once.
 - **Verify:** The command then runs `pharma-load verify --platform fabric`. Verify checks data only. It runs five checks against the manifest: `exists`, `types`, `row_count`, `fingerprint` and `extra_tables`.
 - **Run log:** The loader writes a JSON run log to `data/load-logs`.

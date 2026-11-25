@@ -87,7 +87,7 @@ The Azure portal also shows the capacity, with Pause and Resume buttons. Search 
 | `uv run pharma-load fabric --manifest data/manifest.json` | The loader on its own. It writes a JSON run log to `data/load-logs`. |
 | `uv run pharma-load verify --platform fabric` | Checks the row count of every Fabric table against the manifest. |
 
-The loads upload with the OneLake DFS API and load with the Load Schema Table (beta) API.
+The loads upload with the OneLake DFS API and load with the Load Schema Table API.
 
 ### Smoke tests
 

@@ -146,7 +146,7 @@ All figures are rough. Check current pricing for the chosen region before step 1
 | Aura Free | Nothing | $0. It pauses when idle. | Nothing. Aura is never paused or deleted. |
 | Aura Professional | Instance while running | About $65 per GB per month. 1GB is the default. | Nothing. Aura is never paused or deleted. List the Aura hours separately, as tier unknown. |
 
-The largest risk is a resource left running. `uv run pharma-infra teardown all` deletes everything except Aura, unless `--delete-aura` is passed. It asks you to type `delete everything` unless `--yes` is passed. It resumes a suspended capacity first, because the `fab` calls in the teardown expect an active capacity. Check the Azure portal, the Databricks account console and the Aura console afterwards.
+The largest risk is a resource left running. `uv run pharma-infra teardown all` deletes everything except Aura, unless `--delete-aura` is passed. It asks you to type `delete everything` unless `--yes` is passed. It resumes a suspended capacity first, so the Fabric workspace can be deleted. A capacity it resumed and then kept is suspended again. Check the Azure portal, the Databricks account console and the Aura console afterwards.
 
 ## Open decisions each command depends on
 
@@ -162,7 +162,7 @@ The largest risk is a resource left running. `uv run pharma-infra teardown all` 
 
 ## Fallbacks
 
-- **Table load:** The Lakehouse has schemas enabled. `fab table load` and the schema-less Load Table API do not support that. They fail with `UnsupportedOperationForSchemasEnabledLakehouse` (fabric-cli issue #279). So `smoke-load` and `pharma-load fabric` default to `--method api`: an upload with the OneLake DFS API, then the Load Schema Table (beta) API, which takes the schema in its path. `--method fab` still runs `fab cp` and `fab table load`, to confirm the failure on the tenant. If the API path fails or lands the table outside `dbo`, a loader can write the Delta table straight to `Tables/dbo/<table>`, for example with `uv run --with deltalake`. A Warehouse with `COPY INTO` is the last fallback under Open 1.
+- **Table load:** The Lakehouse has schemas enabled. `fab table load` and the schema-less Load Table API do not support that. They fail with `UnsupportedOperationForSchemasEnabledLakehouse` (fabric-cli issue #279). So `smoke-load` and `pharma-load fabric` upload with the OneLake DFS API. Then they load with the Load Schema Table API, which takes the schema in its path. If the API path fails or lands the table outside `dbo`, a loader can write the Delta table straight to `Tables/dbo/<table>`, for example with `uv run --with deltalake`. A Warehouse with `COPY INTO` is the last fallback under Open 1.
 - **Federation:** If `pharma-infra databricks smoke-federation` fails after the settings are checked, follow the Open 2 fallback.
 - **Recursive CTE:** If the warehouse rejects it with `PARSE_SYNTAX_ERROR` or `UNSUPPORTED_FEATURE`, the log records the error and the version. The BOM trace then needs another approach under Open 4.
 
@@ -176,7 +176,7 @@ The largest risk is a resource left running. `uv run pharma-infra teardown all` 
 - The Fabric workspace name must have no spaces, because `fab` paths use it.
 - The Aura create output fields `id`, `connection_url`, `username` and `password` are assumed from the Aura API. They are not verified against a real create.
 - The OneLake DFS upload and the Load Schema Table call are direct HTTPS calls from `pharma_load.fabric_loader`. The token comes from `DefaultAzureCredential`, so `az login` is enough.
-- A loaded table can take minutes to show on the SQL analytics endpoint. After the tables land, `pharma-load fabric --method api` and `pharma-infra fabric smoke-load` call the Refresh SQL Endpoint Metadata API, so the table shows at once. They fail if any table does not sync. This call has not yet run against the real tenant.
+- A loaded table can take minutes to show on the SQL analytics endpoint. After the tables land, `pharma-load fabric` and `pharma-infra fabric smoke-load` call the Refresh SQL Endpoint Metadata API, so the table shows at once. They fail if any table does not sync. This call has not yet run against the real tenant.
 - SQL in the Databricks commands runs through the Statement Execution API with the Databricks SDK. `pharma-infra databricks smoke-federation` uses `databricks-sql-connector` instead.
 - The smoke-tsql batches start with `SET NOCOUNT ON`. `mssql-python` returns their rows. This was checked against the live endpoint.
 
