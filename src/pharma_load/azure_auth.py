@@ -26,8 +26,7 @@ from azure.core.rest import HttpRequest, HttpResponse
 from azure.identity import DefaultAzureCredential
 
 if TYPE_CHECKING:
-    # httpx is a dev dependency.
-    # At run time it comes through msgraph-sdk and kiota-http.
+    # httpx is a runtime dependency, imported here only for type hints.
     import httpx
 
 AzureTransport = HttpTransport[HttpRequest, HttpResponse]
