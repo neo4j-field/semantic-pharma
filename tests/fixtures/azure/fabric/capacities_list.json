@@ -1,0 +1,32 @@
+{
+  "source": "docs",
+  "doc": "https://learn.microsoft.com/en-us/rest/api/fabric/core/capacities/list-capacities",
+  "request": {
+    "method": "GET",
+    "url": "https://api.fabric.microsoft.com/v1/capacities"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "value": [
+        {
+          "id": "22222222-2222-4222-8222-222222222222",
+          "displayName": "F4 Capacity",
+          "sku": "F4",
+          "region": "West Central US",
+          "state": "Active"
+        },
+        {
+          "id": "22222222-2222-4222-8222-333333333333",
+          "displayName": "F8 Capacity",
+          "sku": "F8",
+          "region": "West Central US",
+          "state": "Inactive"
+        }
+      ]
+    }
+  }
+}
