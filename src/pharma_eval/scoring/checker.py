@@ -20,6 +20,7 @@ from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from enum import StrEnum
+from functools import lru_cache
 from itertools import accumulate, pairwise
 from typing import Any, NamedTuple
 
@@ -125,18 +126,20 @@ def result_from_facts(facts: list[Fact]) -> CheckResult:
 # Text helpers ---------------------------------------------------------------------
 
 
+_PLAIN = str.maketrans(
+    {
+        "\u2013": "-",
+        "\u2014": "-",
+        "\u2011": "-",
+        "\u2019": "'",
+        "\u00a0": " ",
+    }
+)
+
+
 def normalize(text: str) -> str:
     """Lower case, with typographic dashes, quotes and spaces made plain."""
-    table = str.maketrans(
-        {
-            "\u2013": "-",
-            "\u2014": "-",
-            "\u2011": "-",
-            "\u2019": "'",
-            "\u00a0": " ",
-        }
-    )
-    return text.translate(table).lower()
+    return text.translate(_PLAIN).lower()
 
 
 def contains_any(text: str, phrases: Iterable[str]) -> bool:
@@ -222,6 +225,18 @@ def _markdown_tables(text: str) -> list[list[list[Cell]]]:
     return tables
 
 
+def _line_breaks(text: str) -> list[int]:
+    """The offset of each line break in the text, in order."""
+    return [m.start() for m in re.finditer("\n", text)]
+
+
+def _line_start(breaks: Sequence[int], offset: int) -> int:
+    """Where the line holding offset starts, given the text's line breaks. The
+    lookup costs the same on a long line as on a short one."""
+    k = bisect_left(breaks, offset)
+    return breaks[k - 1] + 1 if k else 0
+
+
 def _table_row_lines(text: str) -> frozenset[int]:
     """The offsets where the lines of markdown table rows start, header rows
     included. Their values are read cell by cell, not as lines."""
@@ -237,6 +252,7 @@ LabelFilter = Callable[[str, int], bool]
 """Whether a label found at an offset of a line, row or cell belongs to the item."""
 
 
+@lru_cache(maxsize=256)
 def _label_pattern(needle: str) -> re.Pattern[str]:
     """A label on its own, not part of a longer word or number, so '5 ml' does not
     match '15 ml' or '2.5 ml'. The needle is normalized text."""
@@ -370,11 +386,12 @@ def _line_snippets(
     """The line around each mention of a label. ``keep`` sees the line and the
     label's offset in it."""
     low = normalize(text)
+    breaks = _line_breaks(low)
     out = []
     for match in _label_pattern(needle).finditer(low):
-        line_start = low.rfind("\n", 0, match.start()) + 1
-        line_end = low.find("\n", match.end())
-        line_end = len(low) if line_end == -1 else line_end
+        line_start = _line_start(breaks, match.start())
+        k = bisect_left(breaks, match.end())
+        line_end = breaks[k] if k < len(breaks) else len(low)
         if keep is not None and not keep(
             text[line_start:line_end], match.start() - line_start
         ):
@@ -1195,7 +1212,7 @@ class HeaderReading(NamedTuple):
     so that no number under it is the supply left, whatever its unit.
     """
 
-    scales: list[float]
+    scales: tuple[float, ...]
     other: bool
 
 
@@ -1207,7 +1224,20 @@ def _named_scales(low: str) -> list[float]:
     return list(dict.fromkeys([*phrases, *(scale for scale in scales if scale)]))
 
 
+# The longest header whose reading is cached. A table reads the same few headers
+# once per cell, so caching them saves the time. The cap keeps a long cell out of
+# the cache.
+_HEADER_CACHE_CHARS = 200
+
+
 def read_header(header: str) -> HeaderReading:
+    """What a table header says about the numbers under it. See _read_header."""
+    if len(header) > _HEADER_CACHE_CHARS:
+        return _read_header(header)
+    return _read_short_header(header)
+
+
+def _read_header(header: str) -> HeaderReading:
     """What a table header says about the numbers under it.
 
     The main phrase is the header before its first qualifier, such as '(no
@@ -1227,28 +1257,31 @@ def read_header(header: str) -> HeaderReading:
     low = _STOCKOUT_RE.sub("stockout", _WINDOW_RE.sub(" ", normalize(header)))
     main = _QUALIFIER_RE.split(low, maxsplit=1)[0]
     if _RATE_RE.search(main) or _TARGET_RE.search(main):
-        return HeaderReading([], other=True)
+        return HeaderReading((), other=True)
     main_words = re.findall(r"[a-z]+", main)
     if (
         _DOS_PHRASE_RE.search(main)
         and _SPAN_WORDS.isdisjoint(main_words)
         and (scales := _named_scales(main) or _named_scales(low))
     ):
-        return HeaderReading(scales, other=False)
+        return HeaderReading(tuple(scales), other=False)
     if _RATE_RE.search(low) or _TARGET_RE.search(low):
-        return HeaderReading([], other=True)
+        return HeaderReading((), other=True)
     words = re.findall(r"[a-z]+", low)
     if not any(phrase.search(low) for phrase, _ in _SUPPLY_PHRASES) and not (
         _SPAN_WORDS.isdisjoint(words) and _HEADER_SPAN_WORDS.isdisjoint(words)
     ):
-        return HeaderReading([], other=True)
-    return HeaderReading(_named_scales(low), other=False)
+        return HeaderReading((), other=True)
+    return HeaderReading(tuple(_named_scales(low)), other=False)
+
+
+_read_short_header = lru_cache(maxsize=1024)(_read_header)
 
 
 def header_scales(header: str) -> list[float]:
     """The units a table header gives the numbers under it, as multipliers to days.
     See read_header for which headers give one."""
-    return read_header(header).scales
+    return list(read_header(header).scales)
 
 
 class DayCount(NamedTuple):
@@ -1549,11 +1582,12 @@ def _pack_day_counts(
     """
     marks = _PackMarks.of(pack)
     rows = _table_row_lines(answer)
+    breaks = _line_breaks(answer)
     counts: list[DayCount] = []
     for label, test in marks.labels:
         keep = marks.same_product if test else None
         for start, text in _line_snippets(answer, label, LINE_WINDOW, keep):
-            if answer.rfind("\n", 0, start) + 1 in rows:
+            if _line_start(breaks, start) in rows:
                 continue
             counts += _own_line_counts(
                 day_counts(text),

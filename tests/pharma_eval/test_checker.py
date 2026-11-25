@@ -715,6 +715,45 @@ def test_q7_a_long_line_of_sizes_scores_in_linear_time(line: str) -> None:
     assert time.perf_counter() - started < 5
 
 
+def _fill(unit: str, size: int) -> str:
+    """``unit`` repeated to exactly ``size`` characters."""
+    return (unit * (size // len(unit) + 1))[:size]
+
+
+_BUDGET_UNIT = (
+    "FG-1001 LACRIVIA 0.1% 5 mL 1.3 days of supply at DC-EAST, Commercial 42% up, "
+    "T011 21%, R-101 6.3%, RM-222 S-130, PO005788 2026-10-07, ME1234567 12%"
+)
+_BUDGET_SHAPES = {
+    "table_rows": "| Pack | Product | DOS | Territory | Rate |\n|---|---|---|---|---|\n"
+    + _fill("| FG-1001 | LACRIVIA 0.1% 5 mL | 1.3 days | T011 | 21% |\n", 200_000),
+    "one_long_line": _fill(_BUDGET_UNIT + " | ", 200_000),
+    "short_lines": _fill(
+        "T011 21%\nR-101 6.3%\nFG-1001 1.3 days\nME1234567 12%\nRM-221 S-131\n",
+        200_000,
+    ),
+}
+
+
+def test_checker_time_budget() -> None:
+    """Every rule reads each 200 KB shape in under 2 s, and the slowest scan, Q7's
+    days of supply, reads one 800 KB line in under 6 s."""
+    rules = {CHECKER[qid]: qid for qid in reversed(QIDS) if CHECKER[qid]}
+    assert set(rules) == set(CHECKERS)
+    slow = []
+    for name, answer in _BUDGET_SHAPES.items():
+        for rule, qid in rules.items():
+            assert rule is not None
+            started = time.perf_counter()
+            check(rule, CheckInput(answer, KEY[qid], GOLDEN_SQL[qid]))
+            if (spent := time.perf_counter() - started) >= 2:
+                slow.append(f"{rule} on {name}: {spent:.2f} s")
+    assert not slow
+    started = time.perf_counter()
+    check("stockout_risk", CheckInput(_fill(_BUDGET_UNIT + " ", 800_000), KEY["Q7"]))
+    assert time.perf_counter() - started < 6
+
+
 @pytest.mark.parametrize(
     "snippet",
     [
