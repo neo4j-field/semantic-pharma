@@ -8,12 +8,14 @@ from typing import Any
 
 import pytest
 
+import pharma_eval.scoring.checker as checker_module
 from pharma_eval.questions import load_questions
 from pharma_eval.scoring.checker import (
     CHECKERS,
     CheckerError,
     CheckInput,
     FactOwner,
+    Tables,
     check,
     day_spans,
     snippets,
@@ -763,6 +765,34 @@ def test_checker_time_budget() -> None:
     started = time.perf_counter()
     check("stockout_risk", CheckInput(_fill(_BUDGET_UNIT + " ", 800_000), KEY["Q7"]))
     assert time.perf_counter() - started < 6
+
+
+def test_check_parses_the_answers_tables_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each rule reads the answer's tables from one parse, however many labels
+    it looks up."""
+    parsed = checker_module._markdown_tables
+    calls: list[str] = []
+
+    def counted(text: str) -> list[list[list[tuple[int, str]]]]:
+        calls.append(text)
+        return parsed(text)
+
+    monkeypatch.setattr(checker_module, "_markdown_tables", counted)
+    answer = _BUDGET_SHAPES["table_rows"][:2000]
+    for rule, qid in {CHECKER[q]: q for q in QIDS if CHECKER[q]}.items():
+        assert rule is not None
+        calls.clear()
+        check(rule, CheckInput(answer, KEY[qid], GOLDEN_SQL[qid]))
+        assert len(calls) <= 1, rule
+
+
+def test_tables_from_another_text_are_refused() -> None:
+    with pytest.raises(ValueError, match="another text"):
+        snippets("| DOS |\n|---|\n| 1.3 |\n", "dos", tables=Tables.of("other"))
+    text = "| DOS | x |\n|---|---|\n| 1.3 | y |\n"
+    assert snippets(text, "dos", tables=Tables.of(text)) == snippets(text, "dos")
 
 
 @pytest.mark.parametrize(

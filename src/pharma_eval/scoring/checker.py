@@ -20,7 +20,7 @@ from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from enum import StrEnum
-from functools import lru_cache
+from functools import cached_property, lru_cache
 from itertools import accumulate, pairwise
 from typing import Any, NamedTuple
 
@@ -86,6 +86,11 @@ class CheckInput:
     answer: str
     key: dict[str, Any]
     executed_sql: Sequence[str] = ()
+
+    @cached_property
+    def tables(self) -> Tables:
+        """The answer's markdown tables, parsed once for all of a rule's lookups."""
+        return Tables.of(self.answer)
 
 
 class FactOwner(StrEnum):
@@ -225,6 +230,79 @@ def _markdown_tables(text: str) -> list[list[list[Cell]]]:
     return tables
 
 
+@dataclass(frozen=True)
+class TableRow:
+    """A table row, with its cells joined by '|' as the label search reads it.
+
+    ``low`` is the joined text normalized. ``ends`` holds where each cell ends in
+    the joined text, the '|' after it included.
+    """
+
+    cells: tuple[Cell, ...]
+    joined: str
+    low: str
+    ends: tuple[int, ...]
+
+    @classmethod
+    def of(cls, cells: Sequence[Cell]) -> TableRow:
+        joined = "|".join(cell for _, cell in cells)
+        ends = tuple(accumulate(len(cell) + 1 for _, cell in cells))
+        return cls(tuple(cells), joined, normalize(joined), ends)
+
+    def cell_at(self, offset: int) -> int:
+        """The index of the cell that holds an offset of the joined text."""
+        return next(k for k, end in enumerate(self.ends) if offset < end)
+
+
+@dataclass(frozen=True)
+class Table:
+    """A markdown table: its header row, its body rows and its header cells
+    normalized."""
+
+    header: TableRow
+    body: tuple[TableRow, ...]
+    heads: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Tables:
+    """A text's markdown tables, parsed once, with the offsets where the lines of
+    their rows start, header rows included."""
+
+    text: str
+    tables: tuple[Table, ...]
+    row_lines: frozenset[int]
+
+    @classmethod
+    def of(cls, text: str) -> Tables:
+        parsed = _markdown_tables(text)
+        tables = tuple(
+            Table(
+                TableRow.of(header),
+                tuple(TableRow.of(row) for row in body),
+                tuple(normalize(head) for _, head in header),
+            )
+            for header, *body in parsed
+        )
+        row_lines = frozenset(
+            text.rfind("\n", 0, row[0][0]) + 1
+            for table in parsed
+            for row in table
+            if row
+        )
+        return cls(text, tables, row_lines)
+
+    def checked(self, text: str) -> Tables:
+        """These tables, after a check that they were parsed from ``text``."""
+        if text != self.text:
+            raise ValueError("the tables were parsed from another text")
+        return self
+
+
+def _tables_of(text: str, tables: Tables | None) -> Tables:
+    return Tables.of(text) if tables is None else tables.checked(text)
+
+
 def _line_breaks(text: str) -> list[int]:
     """The offset of each line break in the text, in order."""
     return [m.start() for m in re.finditer("\n", text)]
@@ -237,15 +315,10 @@ def _line_start(breaks: Sequence[int], offset: int) -> int:
     return breaks[k - 1] + 1 if k else 0
 
 
-def _table_row_lines(text: str) -> frozenset[int]:
+def _table_row_lines(text: str, tables: Tables | None = None) -> frozenset[int]:
     """The offsets where the lines of markdown table rows start, header rows
     included. Their values are read cell by cell, not as lines."""
-    return frozenset(
-        text.rfind("\n", 0, row[0][0]) + 1
-        for table in _markdown_tables(text)
-        for row in table
-        if row
-    )
+    return _tables_of(text, tables).row_lines
 
 
 LabelFilter = Callable[[str, int], bool]
@@ -259,11 +332,11 @@ def _label_pattern(needle: str) -> re.Pattern[str]:
     return re.compile(rf"(?<![\w.]){re.escape(needle)}(?!\w)")
 
 
-def _label_in(pattern: re.Pattern[str], context: str, keep: LabelFilter | None) -> bool:
-    return any(
-        keep is None or keep(context, m.start())
-        for m in pattern.finditer(normalize(context))
-    )
+def _label_in(
+    pattern: re.Pattern[str], context: str, low: str, keep: LabelFilter | None
+) -> bool:
+    """Whether the label is in ``context``, whose normalized text is ``low``."""
+    return any(keep is None or keep(context, m.start()) for m in pattern.finditer(low))
 
 
 class LabeledCell(NamedTuple):
@@ -281,7 +354,10 @@ class LabeledCell(NamedTuple):
 
 
 def _labeled_cells(
-    text: str, needle: str, keep: LabelFilter | None = None
+    text: str,
+    needle: str,
+    keep: LabelFilter | None = None,
+    tables: Tables | None = None,
 ) -> list[LabeledCell]:
     """The table cells a label heads.
 
@@ -293,11 +369,13 @@ def _labeled_cells(
     """
     pattern = _label_pattern(needle)
     out = []
-    for header, *body in _markdown_tables(text):
+    for table in _tables_of(text, tables).tables:
+        header = table.header.cells
         for j, (_, head) in enumerate(header[1:], start=1):
-            if not _label_in(pattern, head, keep):
+            if not _label_in(pattern, head, table.heads[j], keep):
                 continue
-            for row in body:
+            for body_row in table.body:
+                row = body_row.cells
                 if j < len(row):
                     start, cell = row[j]
                     out.append(
@@ -305,17 +383,16 @@ def _labeled_cells(
                             start, row[0][1].strip(), cell.strip(), head.strip()
                         )
                     )
-        for row in body:
-            joined = "|".join(cell for _, cell in row)
-            ends = list(accumulate(len(cell) + 1 for _, cell in row))
+        for body_row in table.body:
+            row = body_row.cells
             hits = [
                 m.start()
-                for m in pattern.finditer(normalize(joined))
-                if keep is None or keep(joined, m.start())
+                for m in pattern.finditer(body_row.low)
+                if keep is None or keep(body_row.joined, m.start())
             ]
             if not hits:
                 continue
-            at = next(k for k, end in enumerate(ends) if hits[0] < end)
+            at = body_row.cell_at(hits[0])
             for j in range(min(len(row), len(header))):
                 if j != at:
                     start, cell = row[j]
@@ -343,7 +420,11 @@ def _other_dc(name: str, dc: str | None) -> bool:
 
 
 def _label_cell_lines(
-    text: str, needle: str, keep: LabelFilter | None = None, dc: str | None = None
+    text: str,
+    needle: str,
+    keep: LabelFilter | None = None,
+    dc: str | None = None,
+    tables: Tables | None = None,
 ) -> list[str]:
     """Each table cell that holds a label, as a line of prose.
 
@@ -356,14 +437,14 @@ def _label_cell_lines(
     """
     pattern = _label_pattern(needle)
     out = []
-    for header, *body in _markdown_tables(text):
-        for r, row in enumerate([header, *body]):
-            joined = "|".join(cell for _, cell in row)
-            ends = list(accumulate(len(cell) + 1 for _, cell in row))
+    for table in _tables_of(text, tables).tables:
+        header = table.header.cells
+        for r, table_row in enumerate([table.header, *table.body]):
+            row = table_row.cells
             columns = {
-                next(k for k, end in enumerate(ends) if m.start() < end)
-                for m in pattern.finditer(normalize(joined))
-                if keep is None or keep(joined, m.start())
+                table_row.cell_at(m.start())
+                for m in pattern.finditer(table_row.low)
+                if keep is None or keep(table_row.joined, m.start())
             }
             for j in sorted(columns):
                 cell = row[j][1].strip()
@@ -403,7 +484,7 @@ def _line_snippets(
 
 
 def located_snippets(
-    text: str, label: str, window: int = LINE_WINDOW
+    text: str, label: str, window: int = LINE_WINDOW, tables: Tables | None = None
 ) -> list[tuple[int, str]]:
     """The line around each mention of a label, cut to a window after the label.
 
@@ -412,21 +493,30 @@ def located_snippets(
     'name | cell', where the name is the cell's row name or column header.
     """
     needle = normalize(label)
-    cells = [(c.start, f"{c.name} | {c.text}") for c in _labeled_cells(text, needle)]
+    cells = [
+        (c.start, f"{c.name} | {c.text}")
+        for c in _labeled_cells(text, needle, tables=tables)
+    ]
     return _line_snippets(text, needle, window) + cells
 
 
-def snippets(text: str, label: str, window: int = LINE_WINDOW) -> list[str]:
-    return [s for _, s in located_snippets(text, label, window)]
+def snippets(
+    text: str, label: str, window: int = LINE_WINDOW, tables: Tables | None = None
+) -> list[str]:
+    return [s for _, s in located_snippets(text, label, window, tables)]
 
 
 def value_position(
-    text: str, labels: Sequence[str], expected: float, tol: float
+    text: str,
+    labels: Sequence[str],
+    expected: float,
+    tol: float,
+    tables: Tables | None = None,
 ) -> int:
     """Offset of the first line naming a label with a fraction within tol, or -1."""
     best = -1
     for label in labels:
-        for start, snippet in located_snippets(text, label):
+        for start, snippet in located_snippets(text, label, tables=tables):
             if any(
                 abs(v - expected) <= tol + 1e-9 for v in fraction_candidates(snippet)
             ):
@@ -435,9 +525,15 @@ def value_position(
     return best
 
 
-def value_near(text: str, labels: Sequence[str], expected: float, tol: float) -> bool:
+def value_near(
+    text: str,
+    labels: Sequence[str],
+    expected: float,
+    tol: float,
+    tables: Tables | None = None,
+) -> bool:
     """A fraction within tol of expected appears on a line naming any label."""
-    return value_position(text, labels, expected, tol) >= 0
+    return value_position(text, labels, expected, tol, tables) >= 0
 
 
 def number_near(
@@ -664,7 +760,7 @@ def check_share_by_channel(inp: CheckInput) -> list[Fact]:
     facts = []
     for row in _key(inp.key, "by_channel"):
         labels = channel_labels(row["channel"])
-        ok = value_near(inp.answer, labels, row["share_13w"], 0.01)
+        ok = value_near(inp.answer, labels, row["share_13w"], 0.01, inp.tables)
         facts.append(Fact(f"share {row['channel']}", ok, main=True))
     return facts
 
@@ -685,7 +781,9 @@ def check_rejection_rate(inp: CheckInput) -> list[Fact]:
     return [
         Fact(f"top product {top}", has_word(inp.answer, top.lower()), main=True),
         Fact(
-            f"{top} rate", value_near(inp.answer, (top,), rates[top], 0.01), main=True
+            f"{top} rate",
+            value_near(inp.answer, (top,), rates[top], 0.01, inp.tables),
+            main=True,
         ),
         Fact(
             f"top reject group {top_group}",
@@ -705,7 +803,7 @@ def check_ic_attainment(inp: CheckInput) -> list[Fact]:
     facts = []
     for rep in _key(inp.key, "reps"):
         labels = (rep["rep_id"], rep["rep"])
-        ok = value_near(inp.answer, labels, rep["attainment"], 0.02)
+        ok = value_near(inp.answer, labels, rep["attainment"], 0.02, inp.tables)
         main = rep["rep_id"] in under
         facts.append(Fact(f"attainment {rep['rep_id']}", ok, main=main))
     return facts
@@ -779,7 +877,7 @@ def check_switching(inp: CheckInput) -> list[Fact]:
         Fact(f"top product {top}", top_pos >= 0 and top_pos == min(present), main=True)
     ]
     share_pos = [
-        value_position(inp.answer, lbl, r["share"], 0.02)
+        value_position(inp.answer, lbl, r["share"], 0.02, inp.tables)
         for lbl, r in zip(labels, rows, strict=True)
     ]
     for row, pos in zip(rows, share_pos, strict=True):
@@ -1565,7 +1663,10 @@ def _own_cell_counts(
 
 
 def _pack_day_counts(
-    answer: str, pack: dict[str, Any], dc: str | None = None
+    answer: str,
+    pack: dict[str, Any],
+    dc: str | None = None,
+    tables: Tables | None = None,
 ) -> list[DayCount]:
     """The day counts the answer gives for the pack.
 
@@ -1581,7 +1682,8 @@ def _pack_day_counts(
     heading above the table, does not mark the cell as another DC's.
     """
     marks = _PackMarks.of(pack)
-    rows = _table_row_lines(answer)
+    tables = _tables_of(answer, tables)
+    rows = _table_row_lines(answer, tables)
     breaks = _line_breaks(answer)
     counts: list[DayCount] = []
     for label, test in marks.labels:
@@ -1595,14 +1697,14 @@ def _pack_day_counts(
                 marks.rival_mentions(text),
                 len(text),
             )
-        for line in _label_cell_lines(answer, label, keep, dc):
+        for line in _label_cell_lines(answer, label, keep, dc, tables):
             counts += _own_line_counts(
                 day_counts(line),
                 marks.own_mentions(line),
                 marks.rival_mentions(line),
                 len(line),
             )
-        cells = _labeled_cells(answer, label, keep)
+        cells = _labeled_cells(answer, label, keep, tables)
         dcs = {d for c in cells for d in _DC_ID_RE.findall(normalize(c.name))}
         for cell in cells:
             counts += _own_cell_counts(marks, cell, len(dcs) > 1, dc)
@@ -1645,7 +1747,7 @@ def check_stockout_risk(inp: CheckInput) -> list[Fact]:
     dc = _key_dc(inp.key)
     readings = [1.0, SHIPPING_DAYS_PER_CALENDAR_DAY]
     for pack in packs:
-        counts = _pack_day_counts(inp.answer, pack, dc)
+        counts = _pack_day_counts(inp.answer, pack, dc, inp.tables)
         expected = pack["days_of_supply"]
         readings = [r for r in readings if _count_near(counts, expected * r)]
         if not readings:
@@ -1723,7 +1825,7 @@ def check_alternate_supplier(inp: CheckInput) -> list[Fact]:
         if material["qualified_alternate"]:
             rm = material["material"]
             alt = material["alternates"][0]["supplier"]
-            lines = snippets(inp.answer, rm, window=400)
+            lines = snippets(inp.answer, rm, window=400, tables=inp.tables)
             ok = any(alt.lower() in normalize(s) for s in lines)
             facts.append(Fact(f"{rm} covered by {alt}", ok, main=False))
     exposed = _key(inp.key, "exposed_products")
