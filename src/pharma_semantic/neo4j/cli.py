@@ -1,7 +1,14 @@
-"""``pharma-neo``: render, build, check, snapshot and serve the knowledge layer.
+"""``pharma-neo``: render, build, check, snapshot, reset and serve the knowledge layer.
 
 ``build``, ``check``, ``snapshot`` and ``serve`` connect with NEO4J_URI,
 NEO4J_USERNAME and NEO4J_PASSWORD, plus NEO4J_DATABASE when it is set.
+PHARMA_NEO4J_INSTANCE=dev reads the TWO_NEO4J_* names instead, and ``scored`` or
+unset reads NEO4J_*. The selector is read from the shell only, never from .env.
+``reset --expect-db-id <id>`` needs the selector set to ``scored`` or ``dev``. It
+refuses a localhost URI, and refuses before any write unless ``db.info()`` returns
+exactly that id. It then wipes the graph, runs the build and writes the snapshot,
+all on one connection. A scored reset writes the snapshot path by default. A dev
+reset needs ``--out`` outside the repo's semantic/neo4j/snapshot/.
 ``build --dry-run`` and ``render`` never connect.
 """
 
@@ -9,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -24,7 +32,14 @@ from pharma_semantic.neo4j.config import Neo4jSettings, SettingsError
 from pharma_semantic.neo4j.graph import Graph, connect
 from pharma_semantic.neo4j.model import LoadPlan
 from pharma_semantic.neo4j.reference import ReferenceDataError
-from pharma_semantic.neo4j.snapshot import export
+from pharma_semantic.neo4j.reset import (
+    WIPE_QUERY,
+    Connect,
+    check_identity,
+    check_target,
+    reset_out,
+)
+from pharma_semantic.neo4j.snapshot import Snapshot, export
 from pharma_semantic.neo4j.sources import ParquetSource, SourceError
 from pharma_semantic.neo4j.tools import NeoTools
 from pharma_semantic.shared.cli_common import (
@@ -43,6 +58,9 @@ from pharma_semantic.shared.knowledge import (
 from pharma_semantic.shared.manifest import ManifestError, load_manifest
 from pharma_semantic.shared.reference import load_imported
 from pharma_semantic.shared.tool_contract import ToolResult
+from pharma_settings.neo4j_instance import INSTANCE_VAR
+
+SNAPSHOT_OUT = cypher.CYPHER_DIR / "snapshot" / "layer.cypher"
 
 
 def _inputs(args: argparse.Namespace) -> BuildInputs:
@@ -104,6 +122,42 @@ def cmd_snapshot(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def run_reset(
+    settings: Neo4jSettings,
+    plan: LoadPlan,
+    expected_id: str,
+    *,
+    batch_size: int,
+    connect_fn: Connect,
+) -> Snapshot:
+    """Pass the identity gate, then wipe, load ``plan`` and export, all on one
+    connection. Nothing is written before the gate passes."""
+    check_target(settings)
+    with connect_fn(settings) as graph:
+        db_id = check_identity(graph, expected_id)
+        print(f"reset: instance {settings.instance}, database id {db_id}")
+        graph.write(WIPE_QUERY)
+        runs = load(graph, plan, batch_size)
+        print(f"ran {runs} statements")
+        return export(graph)
+
+
+def cmd_reset(args: argparse.Namespace) -> int:
+    settings = Neo4jSettings.from_env()
+    out = reset_out(settings, args.out, SNAPSHOT_OUT)
+    plan = build_plan(_inputs(args))
+    snapshot = run_reset(
+        settings,
+        plan,
+        args.expect_db_id,
+        batch_size=args.batch_size,
+        connect_fn=connect,
+    )
+    snapshot.write(out)
+    print(f"{snapshot.sha256}  {out}")
+    return EXIT_OK
+
+
 def serve(graph: Graph, lines: TextIO, out: TextIO) -> None:
     """Answer one ``{"tool": ..., "input": {...}}`` JSON object per line."""
     tools = NeoTools(graph).registry()
@@ -161,10 +215,19 @@ def _parser() -> argparse.ArgumentParser:
     check.set_defaults(func=cmd_check)
 
     snapshot = sub.add_parser("snapshot", help="write the C4 Cypher export")
-    snapshot.add_argument(
-        "--out", type=Path, default=Path("semantic/neo4j/snapshot/layer.cypher")
-    )
+    snapshot.add_argument("--out", type=Path, default=SNAPSHOT_OUT)
     snapshot.set_defaults(func=cmd_snapshot)
+
+    reset = sub.add_parser(
+        "reset", help="wipe the selected instance, build it and write the snapshot"
+    )
+    data_args(reset)
+    reset.add_argument("--batch-size", type=int, default=BATCH_SIZE)
+    reset.add_argument(
+        "--expect-db-id", required=True, help="the id db.info() must return"
+    )
+    reset.add_argument("--out", type=Path, default=None)
+    reset.set_defaults(func=cmd_reset)
 
     serve_cmd = sub.add_parser("serve", help="serve the tools as JSON lines on stdio")
     serve_cmd.set_defaults(func=cmd_serve)
@@ -172,7 +235,15 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    # The selector comes from the shell only, so a .env line cannot switch it.
+    shell_selector = os.environ.get(INSTANCE_VAR) or None
     load_settings("pharma-neo")
+    if (os.environ.get(INSTANCE_VAR) or None) != shell_selector:
+        print(
+            f"pharma-neo: set {INSTANCE_VAR} in the shell, not in the settings file",
+            file=sys.stderr,
+        )
+        return EXIT_CONFIG
     args = _parser().parse_args(argv)
     try:
         return int(args.func(args))

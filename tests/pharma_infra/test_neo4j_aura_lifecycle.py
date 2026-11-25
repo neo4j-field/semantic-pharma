@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+import stat
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+
 import pytest
 
 from pharma_infra import cli
@@ -43,10 +48,77 @@ def test_smoke_passes_and_writes_a_log(make_ctx, shell, env, capsys) -> None:  #
     shell.responses[("neo4j-cli", "query")] = _ok({"rows": [{"ok": 1}]})
     ctx = make_ctx(env)
     assert aura.run(ctx, "smoke") == 0
-    assert shell.calls == [["neo4j-cli", "query", "RETURN 1 AS ok", "--credential",
-                            "semantic-pharma-aura", "--format", "json"]]  # fmt: skip
+    [command] = shell.calls
+    at = command.index("--env")
+    assert command[:at] + command[at + 2 :] == [
+        "neo4j-cli", "query", "RETURN 1 AS ok", "--credential",
+        "semantic-pharma-aura", "--format", "json",
+    ]  # fmt: skip
     assert "RESULT PASS" in capsys.readouterr().out
     assert len(list(ctx.log_dir.glob("neo4j_smoke_aura_*.log"))) == 1
+
+
+@dataclass
+class EnvRecorder:
+    """A shell that keeps each child env and the ``--env`` file it was given."""
+
+    reply: Completed
+    calls: list[list[str]] = field(default_factory=list)
+    envs: list[dict[str, str]] = field(default_factory=list)
+    env_files: list[tuple[Path, str, int]] = field(default_factory=list)
+
+    def __call__(
+        self, args: Sequence[str], env: Mapping[str, str], *, capture: bool
+    ) -> Completed:
+        command = list(args)
+        self.calls.append(command)
+        self.envs.append(dict(env))
+        if "--env" in command:
+            path = Path(_after(command, "--env"))
+            mode = stat.S_IMODE(path.stat().st_mode)
+            self.env_files.append((path, path.read_text(), mode))
+        return self.reply
+
+
+SHELL_LOGIN = {**LOCAL, "NEO4J_DATABASE": "neo4j", "NEO4J_EMBED_MODEL": "m"}
+
+
+def test_smoke_shell_neo4j_settings_cannot_override_the_credential(  # type: ignore[no-untyped-def]
+    make_ctx, env
+) -> None:
+    ctx = make_ctx(
+        {**env, **SHELL_LOGIN, "AURA_DBMS_CREDENTIAL": "semantic-pharma-aura-dev"}
+    )
+    recorder = EnvRecorder(_ok({"rows": [{"ok": 1}]}))
+    ctx.shell = recorder
+    assert aura.run(ctx, "smoke") == 0
+    [command] = recorder.calls
+    [child] = recorder.envs
+    # neo4j-cli takes shell NEO4J_* over --credential, so the child sees none.
+    assert sorted(k for k in child if k.startswith("NEO4J_")) == []
+    assert child["PATH"] == ctx.env["PATH"]
+    assert child["AURA_ORGANIZATION_ID"] == "org"
+    assert {k: v for k, v in ctx.env.items() if k in SHELL_LOGIN} == SHELL_LOGIN
+    assert command[:3] == ["neo4j-cli", "query", "RETURN 1 AS ok"]
+    assert _after(command, "--credential") == "semantic-pharma-aura-dev"
+    # A given --env file stops the .env walk-up from the cwd. It is empty.
+    [(path, text, mode)] = recorder.env_files
+    assert _after(command, "--env") == str(path)
+    assert (text, mode) == ("", 0o600)
+    assert not path.exists()
+
+
+def test_smoke_dry_run_runs_nothing(make_ctx, env, capsys) -> None:  # type: ignore[no-untyped-def]
+    ctx = make_ctx({**env, **SHELL_LOGIN}, dry_run=True)
+    recorder = EnvRecorder(Completed(1, "", "must not run\n"))
+    ctx.shell = recorder
+    assert aura.run(ctx, "smoke") == 0
+    assert recorder.calls == []
+    captured = capsys.readouterr()
+    assert "+ neo4j-cli query 'RETURN 1 AS ok' --credential semantic-pharma-aura" in (
+        captured.err
+    )
+    assert "RESULT PASS" in captured.out
 
 
 def test_smoke_fails_on_a_paused_instance(make_ctx, shell, env, capsys) -> None:  # type: ignore[no-untyped-def]

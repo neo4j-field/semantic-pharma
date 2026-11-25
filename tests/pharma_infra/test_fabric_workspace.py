@@ -39,7 +39,7 @@ from __future__ import annotations
 
 import inspect
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 import pytest
@@ -69,7 +69,7 @@ from ..pharma_load.fabric_replay import (
     fx,
     sent,
 )
-from .conftest import ContextFactory
+from .conftest import Asker, ContextFactory
 
 CAP = "22222222-2222-4222-8222-222222222222"
 # F8 Capacity in capacities_list.
@@ -93,7 +93,8 @@ SAVED = {
 }
 NEEDS_ID = (
     "workspace delete needs FABRIC_WORKSPACE_ID. Get it from the read-only "
-    "`pharma-infra fabric workspace show` or from the Fabric portal."
+    "`pharma-infra fabric workspace show` with `FABRIC_WORKSPACE_ID` empty, "
+    "or from the Fabric portal."
 )
 READ_ERRORS = pytest.mark.parametrize(
     ("status", "code"), [(403, "InsufficientScopes"), (500, "InternalError")]
@@ -791,6 +792,39 @@ def test_two_workspaces_with_the_name_raise(make_ctx: ContextFactory) -> None:
     assert not any(line.startswith("POST") for line in sent(transport))
 
 
+CASE_ONLY = (
+    "Find Fabric workspace Example-WS failed: no workspaces named exactly "
+    "'Example-WS'; 'example-ws' differs only in case. "
+    "create wrote nothing to .env. Rerun create."
+)
+
+
+def test_create_sends_no_post_when_the_name_differs_only_in_case(
+    make_ctx: ContextFactory, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The list holds example-ws. A case-only match must not read as missing.
+    env = {**NAMES, "FABRIC_WORKSPACE_NAME": "Example-WS"}
+    ctx, transport = over(make_ctx, env, "capacities_list", *LISTED)
+    with pytest.raises(FabricApiError) as excinfo:
+        workspace.run(ctx, "create")
+    assert str(excinfo.value) == CASE_ONLY
+    assert not any(line.startswith("POST") for line in sent(transport))
+    transport.assert_all_used()
+
+    replay = ReplayTransport([fx(f) for f in ("capacities_list", *LISTED)])
+
+    def make(*, dry_run: bool, assume_yes: bool) -> Context:
+        auth = AzureAuth(StaticCredential(), replay)
+        return make_ctx(dict(env), dry_run=dry_run, assume_yes=assume_yes, azure=auth)
+
+    capsys.readouterr()
+    assert cli.main(["fabric", "workspace", "create", "--yes"], make) == 1
+    assert f"ERROR: {CASE_ONLY}" in printed(capsys)[1]
+    assert not any(line.startswith("POST") for line in sent(replay))
+    replay.assert_all_used()
+    assert fabric_saved(tmp_path) == {}
+
+
 @pytest.mark.parametrize("name", ["renamed-ws", "Example-WS"])
 def test_a_configured_id_with_another_name_raises(
     make_ctx: ContextFactory, name: str
@@ -992,8 +1026,38 @@ def test_delete_asks_then_deletes(
     assert sent(transport) == [f"GET {WORKSPACES}/{WS}", f"DELETE {WORKSPACES}/{WS}"]
     assert (
         f"Confirmed by --yes: Delete Fabric workspace example-ws ({WS}) and every "
-        "item in it, including example_lh?"
+        f"item in it, including Lakehouse example_lh ({LH})?"
     ) in printed(capsys)[1]
+    transport.assert_all_used()
+
+
+@pytest.mark.parametrize(
+    ("env", "question"),
+    [
+        (
+            IDS,
+            f"Delete Fabric workspace example-ws ({WS}) and every item in it, "
+            f"including Lakehouse example_lh ({LH})?",
+        ),
+        (
+            {**NAMES, "FABRIC_WORKSPACE_ID": WS},
+            f"Delete Fabric workspace example-ws ({WS}) and every item in it?",
+        ),
+    ],
+    ids=["with-lakehouse-id", "workspace-id-only"],
+)
+def test_delete_names_the_lakehouse_only_when_its_id_is_set(
+    make_ctx: ContextFactory,
+    asker: Asker,
+    env: Mapping[str, str],
+    question: str,
+) -> None:
+    transport = ReplayTransport([fx("workspace_get"), fx("workspace_delete")])
+    auth = AzureAuth(StaticCredential(), transport)
+    ctx = make_ctx(dict(env), assume_yes=False, azure=auth)
+    assert workspace.run(ctx, "delete") == 0
+    assert asker.prompts == [f"{question} Type yes to continue: "]
+    assert sent(transport) == [f"GET {WORKSPACES}/{WS}", f"DELETE {WORKSPACES}/{WS}"]
     transport.assert_all_used()
 
 
@@ -1059,6 +1123,42 @@ def test_delete_refuses_without_a_delete(
     transport.assert_all_used()
 
 
+RENAMED = {**IDS, "FABRIC_WORKSPACE_NAME": "renamed-ws"}
+KEPT = (
+    "Get Fabric workspace for FABRIC_WORKSPACE_ID: expected displayName "
+    f"'renamed-ws', got 'example-ws'. {CHECK_WORKSPACE}"
+)
+
+
+def test_delete_of_a_renamed_workspace_keeps_it_and_asks_nothing(
+    make_ctx: ContextFactory, asker: Asker
+) -> None:
+    # Teardown tells a kept workspace by its type, never by its message.
+    transport = ReplayTransport([fx("workspace_get")])
+    auth = AzureAuth(StaticCredential(), transport)
+    ctx = make_ctx(dict(RENAMED), assume_yes=False, azure=auth)
+    with pytest.raises(workspace.WorkspaceKeptError) as excinfo:
+        workspace.run(ctx, "delete")
+    assert isinstance(excinfo.value, InfraError)
+    assert str(excinfo.value) == KEPT
+    assert asker.prompts == []
+    assert sent(transport) == [f"GET {WORKSPACES}/{WS}"]
+    transport.assert_all_used()
+
+
+def test_create_on_a_renamed_workspace_still_needs_a_fix(
+    make_ctx: ContextFactory,
+) -> None:
+    # Only delete keeps a workspace. Create and show raise the fix error.
+    ctx, transport = over(make_ctx, RENAMED, "capacities_list", "workspace_get")
+    with pytest.raises(workspace.NeedsFixError) as excinfo:
+        workspace.run(ctx, "create")
+    assert not isinstance(excinfo.value, workspace.WorkspaceKeptError)
+    assert excinfo.value.fix == f"{CHECK_WORKSPACE} Then rerun create."
+    assert not any(line.startswith("POST") for line in sent(transport))
+    transport.assert_all_used()
+
+
 def test_a_create_stopped_by_the_user_says_it_wrote_nothing(
     make_ctx: ContextFactory, tmp_path: Path
 ) -> None:
@@ -1110,6 +1210,33 @@ def test_verify_passes_when_everything_matches(make_ctx: ContextFactory) -> None
     ctx, transport = over(make_ctx, IDS, "workspace_get", "lakehouse_get")
     workspace.verify_workspace_ids(ctx)
     assert sent(transport) == [f"GET {WORKSPACES}/{WS}", f"GET {LAKEHOUSES}/{LH}"]
+
+
+# A workspace id with letters, so its case can differ.
+LETTERED = "aaaaaaaa-1111-4111-8111-bbbbbbbbbbbb"
+
+
+@pytest.mark.parametrize(
+    ("workspace_id", "name", "mismatch"),
+    [
+        pytest.param(LETTERED, "example-ws", None, id="match"),
+        pytest.param(LETTERED.upper(), "example-ws", None, id="id-case"),
+        pytest.param(
+            LETTERED,
+            "Example-WS",
+            ("displayName", "Example-WS", "example-ws"),
+            id="name-case",
+        ),
+        pytest.param(WS2, "renamed-ws", ("id", WS2, LETTERED), id="id-first"),
+    ],
+)
+def test_workspace_mismatch_needs_the_id_in_any_case_and_the_exact_name(
+    workspace_id: str, name: str, mismatch: tuple[str, str, str] | None
+) -> None:
+    got = changed("workspace_get", id=LETTERED).response.body
+    found = Workspace.model_validate(got)
+    assert (found.id, found.display_name) == (LETTERED, "example-ws")
+    assert workspace.workspace_mismatch(found, workspace_id, name) == mismatch
 
 
 def test_verify_matches_ids_in_any_case(make_ctx: ContextFactory) -> None:
@@ -1217,6 +1344,50 @@ def test_verify_raises_on_a_404(make_ctx: ContextFactory) -> None:
         workspace.verify_workspace_id(ctx)
     assert excinfo.value.status == 404
     assert excinfo.value.error_code == "WorkspaceNotFound"
+
+
+class ThrottledError(FabricApiError):
+    """A Fabric error whose constructor takes other arguments than the base."""
+
+    def __init__(self, retry_after: float) -> None:
+        super().__init__("throttled", status=429, error_code="TooManyRequests")
+        self.retry_after = retry_after
+
+
+def _in_step() -> None:
+    def call() -> None:
+        raise ThrottledError(retry_after=7.5)
+
+    workspace._step("Get Fabric thing", call)
+
+
+def _in_rerun_hint() -> None:
+    with workspace._rerun_hint(workspace.NOTHING_WRITTEN):
+        raise ThrottledError(retry_after=7.5)
+
+
+@pytest.mark.parametrize(
+    ("raise_it", "message"),
+    [
+        pytest.param(_in_step, "Get Fabric thing failed: throttled", id="step"),
+        pytest.param(_in_rerun_hint, f"throttled. {NOTHING_WRITTEN}", id="rerun-hint"),
+    ],
+)
+def test_a_reworded_error_keeps_its_type_and_attributes(
+    raise_it: Callable[[], None], message: str
+) -> None:
+    # The new message only: the type, status, code and every attribute stay.
+    with pytest.raises(ThrottledError) as excinfo:
+        raise_it()
+    error = excinfo.value
+    assert str(error) == message
+    assert (error.status, error.error_code, error.retry_after) == (
+        429,
+        "TooManyRequests",
+        7.5,
+    )
+    assert isinstance(error.__cause__, ThrottledError)
+    assert str(error.__cause__) == "throttled"
 
 
 # failed reads
@@ -1357,10 +1528,10 @@ def test_no_action_runs_fab(
     transport.assert_all_used()
 
 
-def test_only_fab_exists_still_runs_fab() -> None:
-    """A tripwire next to the behavior tests. C2 deletes ``fab_exists`` too."""
+def test_workspace_runs_no_fab() -> None:
+    """A tripwire next to the behavior tests. ``fab_exists`` is gone too."""
     source = inspect.getsource(workspace)
-    rest = source.replace(inspect.getsource(workspace.fab_exists), "")
-    assert '"fab"' not in rest
+    assert '"fab"' not in source
+    assert not hasattr(workspace, "fab_exists")
     assert "require_cmd" not in source
     assert "fab auth login" not in source

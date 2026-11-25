@@ -7,6 +7,8 @@ Rules:
 - Name lookups match ``displayName`` exactly. No match returns None, and two
   or more raise. With no exact match, a name that differs only in case raises
   and names the match, for workspaces, capacities and lakehouses alike.
+  Each error has its own type: ``FabricDuplicateNameError`` for two exact
+  matches, ``FabricCaseOnlyNameError`` for a case-only match.
 - Creating a lakehouse enables schemas and returns the created item, whether
   Fabric answers 201 or 202. A table load polls its 202 and reads no result.
 - A SQL endpoint refresh returns each table's status, after a 200 or a 202.
@@ -31,7 +33,12 @@ from collections.abc import Callable, Iterator
 
 import pytest
 
-from pharma_load.fabric_api import FabricApiError, FabricConflictError
+from pharma_load.fabric_api import (
+    FabricApiError,
+    FabricCaseOnlyNameError,
+    FabricConflictError,
+    FabricDuplicateNameError,
+)
 from pharma_load.fabric_items import FabricItems
 
 from ..azure_replay import Fixture, ReplayTransport
@@ -95,8 +102,15 @@ def test_find_workspace_by_name(make: Make, name: str, expected: str | None) -> 
 
 def test_two_workspaces_with_one_name_raise(make: Make) -> None:
     items, _, _ = make("workspaces_list", "workspaces_list_page2")
-    with pytest.raises(FabricApiError, match="2 workspaces named 'dup-ws'"):
+    with pytest.raises(FabricDuplicateNameError) as raised:
         items.find_workspace("dup-ws")
+    error = raised.value
+    assert (str(error), error.what, error.name, error.count) == (
+        "2 workspaces named 'dup-ws'",
+        "workspaces",
+        "dup-ws",
+        2,
+    )
 
 
 @pytest.mark.parametrize(("name", "expected"), [("F8 Capacity", CAP2), ("F2", None)])
@@ -138,7 +152,7 @@ def test_a_name_that_differs_only_in_case_raises(
     message: str,
 ) -> None:
     items, transport, _ = make(*fixtures)
-    with pytest.raises(FabricApiError) as raised:
+    with pytest.raises(FabricCaseOnlyNameError) as raised:
         find(items)
     assert str(raised.value) == message
     transport.assert_all_used()

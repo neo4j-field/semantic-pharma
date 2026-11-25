@@ -60,6 +60,7 @@ class FabricApiError(LoadError):
 
         It skips the constructor, so a subclass whose constructor takes other
         arguments copies too. ``copy.copy`` would call ``type(self)(*self.args)``.
+        The copy is shallow: mutable attributes are shared.
         """
         new = type(self).__new__(type(self))
         new.__dict__.update(self.__dict__)
@@ -78,6 +79,37 @@ class FabricConflictError(FabricApiError):
     a create whose error code means "already exists", at any status, and
     from a Failed operation too, whose ``status`` is None.
     """
+
+
+class FabricDuplicateNameError(FabricApiError):
+    """Two or more items share the exact name, so the lookup cannot pick one.
+
+    No request failed, so ``status`` is None. A rerun cannot fix it.
+    """
+
+    def __init__(self, what: str, name: str, count: int) -> None:
+        super().__init__(f"{count} {what} named {name!r}")
+        self.what = what
+        self.name = name
+        self.count = count
+
+
+class FabricCaseOnlyNameError(FabricApiError):
+    """No item has the exact name, but some differ from it only in case.
+
+    ``case_matches`` holds those names, sorted. No request failed, so
+    ``status`` is None. A rerun cannot fix it.
+    """
+
+    def __init__(self, what: str, name: str, case_matches: Iterable[str]) -> None:
+        self.what = what
+        self.name = name
+        self.case_matches = tuple(sorted(case_matches))
+        others = ", ".join(repr(n) for n in self.case_matches)
+        verb = "differs" if len(self.case_matches) == 1 else "differ"
+        super().__init__(
+            f"no {what} named exactly {name!r}; {others} {verb} only in case"
+        )
 
 
 class FabricModel(BaseModel):
@@ -133,7 +165,7 @@ def one_named[N: _HasName](items: Iterable[N], name: str, what: str) -> N | None
     listed = list(items)
     matches = [item for item in listed if item.display_name == name]
     if len(matches) > 1:
-        raise FabricApiError(f"{len(matches)} {what} named {name!r}")
+        raise FabricDuplicateNameError(what, name, len(matches))
     if matches:
         return matches[0]
     folded = name.casefold()
@@ -141,11 +173,7 @@ def one_named[N: _HasName](items: Iterable[N], name: str, what: str) -> N | None
         i.display_name for i in listed if i.display_name.casefold() == folded
     ]
     if case_matches:
-        others = ", ".join(repr(n) for n in sorted(case_matches))
-        verb = "differs" if len(case_matches) == 1 else "differ"
-        raise FabricApiError(
-            f"no {what} named exactly {name!r}; {others} {verb} only in case"
-        )
+        raise FabricCaseOnlyNameError(what, name, case_matches)
     return None
 
 
