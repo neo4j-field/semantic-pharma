@@ -124,7 +124,7 @@ The checker scores the facts it can read from the run. The fact grader judges th
 - **Stale rows:** `check_sha256` hashes the full request and the harness model. A changed answer, key, model or request setting makes the row stale. A rerun of `grade-facts` grades a stale row again and keeps every row whose hash still matches. A changed grader model stops the run after its first call, so move `fact_grades.jsonl` aside first.
 - **fact_grade_failures.jsonl:** `grade-facts` adds one line here for each paid reply that gives no row: a reply that did not parse, or a reply with a blank model id. The line holds `run_id`, `check_sha256`, `reply` and `error`. A reply that did not parse lets the batch go on, and the command then exits 1 and names the runs. A blank model id stops the command with exit 2. A rerun of `grade-facts` retries them. No command reads this file as a grade or prints it, because a reply can quote the key.
 - **Rule score:** `rule_score` is the lower of `checker_part` and the grader part. The grader part is `s` when a deferred fact is main. When no deferred fact is main, an `s` below 1 becomes 0.5. A run with an empty deferred list has a grader part of 1.0.
-- **Missing fact grade:** `scores` refuses a run that has deferred facts and no fact grade, and it names the runs. This check skips runs with an infra error, `context_too_long` runs and runs with a human score.
+- **Missing fact grade:** `scores` refuses a run that has deferred facts and no fact grade, and it names the runs. This check skips only runs with an infra error and `context_too_long` runs. A run with a human score still needs its fact grade.
 
 ## Human review
 

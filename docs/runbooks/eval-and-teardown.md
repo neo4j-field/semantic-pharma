@@ -274,6 +274,8 @@ Run the check step first.
 uv run pharma-score grade-facts --results-dir eval/results/B1 --max-calls 0
 ```
 
+Run each `grade-facts` command of the first paid batch with `PHARMA_ENV_FILE` set to the absolute path of the main repo's `.env`, for example `PHARMA_ENV_FILE=<main repo>/.env uv run pharma-score grade-facts ...`. `grade-facts` only reads that file. Do not edit it.
+
 The first paid batch of 74 runs goes in this order:
 
 1. Make the fixture folder: `mkdir -p tests/fixtures`.
@@ -359,7 +361,7 @@ open eval/results/B1/human_review.csv
 
 This step merges the checks, fact grades, grades, audits and human scores. It finds `human_review_key.csv` next to `--human` by itself.
 
-- **Deferred facts:** `scores` refuses a run that has deferred facts and no fact grade, and it names the runs. Run `grade-facts` first. This check skips runs with an infra error, `context_too_long` runs and runs with a human score.
+- **Deferred facts:** `scores` refuses a run that has deferred facts and no fact grade, and it names the runs. Run `grade-facts` first. This check skips only runs with an infra error and `context_too_long` runs. A run with a human score still needs its fact grade.
 
 ```bash
 uv run pharma-score scores --results-dir eval/results/B1 \
@@ -571,7 +573,9 @@ uv run pharma-infra env check
 | Exit 3 after `pharma-eval run` | Some runs still failed after their retries. | Fix the platform, then run the same command with `--rerun-infra`. |
 | Many Genie answers time out | Genie took longer than `timeout_s: 180`. | Keep those runs. A Genie timeout is a result, not an infra failure. |
 | `warning: ... is in neither answer key` | A question has no entry in the eval or holdout key. | Add the key entry, or pass `--holdout-key` with the right file. |
-| `runs [...] have deferred facts and no checker score; run pharma-score grade-facts` | A run has deferred facts and no fact grade. | Run `uv run pharma-score grade-facts --max-calls <n>`, then run `scores` again. |
+| `config error: runs [...] have deferred facts and no fact grade; run pharma-score grade-facts` | A run has deferred facts and no row in `fact_grades.jsonl`. | Run `uv run pharma-score grade-facts --max-calls <n>`, then run `scores` again. |
+| `config error: the fact grades of runs [...] judged other facts than checks.jsonl defers; run pharma-score grade-facts` | `checks.jsonl` changed after `grade-facts` graded the run, so its row judged other facts. | Run `uv run pharma-score grade-facts --max-calls <n>`. It grades again every run whose request changed. Then run `scores` again. |
+| `config error: the fact grades of runs [...] do not match a fresh render of their request; pass scores the --questions, --key, --holdout-key, --config-dir, --grader-dir and --grader-endpoint that grade-facts used, or run pharma-score grade-facts to regrade them` | `scores` rendered the fact grader request again, and its hash differs from the row's `check_sha256`. `scores` got other inputs than `grade-facts` used, or an input changed. | Pass `scores` the same six flags that `grade-facts` used. If an input really changed, run `grade-facts` again to grade those runs. When this case comes with one of the two above, one message lists every problem, and it ends with this hint. |
 | `fact grader replies of runs [...] did not parse; a rerun of grade-facts retries them`, exit 1 | The fact grader returned a reply that did not parse. | Run `uv run pharma-score grade-facts --max-calls <n>` again. It retries only those runs and stale ones. |
 | `... have no deferred list, so the file is from an older checker` | `checks.jsonl` came from a checker before mixed scoring. | Run `uv run pharma-score check` again. |
 | `human_review.csv exists; move it before drawing a new sample` | An earlier sample is in the batch folder. | Move both `human_review*.csv` files aside if you want a new draw. |
