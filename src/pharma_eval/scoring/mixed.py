@@ -11,6 +11,8 @@ part and the grader part. On the 0, 0.5 and 1 scale, that min equals
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
@@ -136,3 +138,10 @@ def fact_grader_part(deferred: Sequence[GraderFact], grade: FactGrade) -> float:
     if not deferred:
         return 1.0
     return grader_part(grade(deferred), owns_main=any(f.main for f in deferred))
+
+
+def check_sha256(prompt: str, model: str) -> str:
+    """The hash of a fact grade's full prompt text and its model id. A new answer,
+    key or model gives a new hash, so the old fact grade is stale."""
+    payload = json.dumps({"model": model, "prompt": prompt}, ensure_ascii=False)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()

@@ -2,6 +2,7 @@
 
 pharma-score check --results-dir eval/results/B1 [--holdout-key holdout.json]
 pharma-score grade --results-dir eval/results/B1          # calls the AI Gateway
+pharma-score grade-facts --results-dir eval/results/B1    # calls the AI Gateway
 pharma-score audit --results-dir eval/results/B1 [--query-history-csv history.csv]
 pharma-score sample-human --results-dir eval/results/B1 --seed 7
 pharma-score scores --results-dir eval/results/B1 [--human human_review.csv]
@@ -33,7 +34,7 @@ from pharma_eval.agent.llm import (
     LLMError,
     LLMRequestError,
 )
-from pharma_eval.questions import Question, load_questions
+from pharma_eval.questions import GraderFact, Question, load_questions
 from pharma_eval.records import RunRecord, read_runs
 from pharma_eval.scoring.auditor import (
     Auditor,
@@ -46,6 +47,7 @@ from pharma_eval.scoring.auditor import (
 from pharma_eval.scoring.checker import (
     CheckerError,
     CheckInput,
+    Fact,
     check,
     sql_reads_table,
 )
@@ -55,7 +57,12 @@ from pharma_eval.scoring.grader import (
     GradeResult,
     Scrubber,
 )
-from pharma_eval.scoring.mixed import deferred_facts
+from pharma_eval.scoring.mixed import (
+    check_sha256,
+    deferred_facts,
+    key_subset,
+    render_check,
+)
 from pharma_eval.scoring.replay import (
     OriginalRun,
     load_answer_key,
@@ -66,9 +73,11 @@ from pharma_eval.scoring.report import build_report
 from pharma_eval.scoring.scores import (
     CheckFact,
     CheckRow,
+    FactGradeRow,
     ScoreInputs,
     latest_runs,
     read_checks,
+    read_fact_grades,
     read_human,
     read_jsonl,
     read_scores,
@@ -89,6 +98,7 @@ DEFAULT_HOLDOUT_QUESTIONS = Path("eval/questions/holdout.yaml")
 DEFAULT_HOLDOUT_KEY = Path("eval/golden/holdout_answers.json")
 HUMAN_SAMPLE = "human_review.csv"
 HUMAN_SAMPLE_KEY = "human_review_key.csv"
+FACT_GRADES = "fact_grades.jsonl"
 HUMAN_KEY_COLUMNS = ("review_id", "run_id", "arm", "forced")
 HUMAN_SAMPLE_COLUMNS = (
     "review_id",
@@ -392,6 +402,120 @@ def cmd_grade(args: argparse.Namespace) -> int:
         write_jsonl(out_path, rows.values())
         print(f"{record.run_id}: {result.verdict}", flush=True)
     print(f"{len(rows)} grades in {out_path}")
+    return EXIT_OK
+
+
+def _grader_model(args: argparse.Namespace) -> str:
+    """The model id _grader grades with, for the fact-grade hash."""
+    if args.grader_endpoint:
+        return str(args.grader_endpoint)
+    return load_harness_config(args.config_dir / "harness.yaml").llm.endpoint
+
+
+@dataclass(frozen=True)
+class _FactGradeInput:
+    """One run's fact-grader call: its deferred facts, check text and key subset."""
+
+    record: RunRecord
+    question: Question
+    facts: tuple[GraderFact, ...]
+    check_text: str
+    key: dict[str, Any]
+
+
+def _fact_grade_inputs(args: argparse.Namespace) -> list[_FactGradeInput]:
+    """Every run whose check row defers facts, with its check text and key subset.
+
+    All of it is read before the first call, so a config error stops the batch
+    before it spends anything. A row whose deferred list differs from a fresh
+    one raises, since the question file changed after ``check``.
+    """
+    questions = _questions(args.questions)
+    key = _keys(args)
+    checks_path = args.results_dir / "checks.jsonl"
+    if not checks_path.exists():
+        raise ConfigError(f"{checks_path} does not exist; run pharma-score check")
+    checks = read_checks(checks_path)
+    inputs = []
+    for record in _runs(args.results_dir):
+        row = checks.get(record.run_id)
+        if record.infra_error or record.context_too_long or row is None:
+            continue
+        if not row.deferred:
+            continue
+        question = _question(questions, record)
+        facts = deferred_facts(
+            question,
+            [Fact(f.name, f.ok, f.main, f.detail, f.owner) for f in row.facts],
+        )
+        fresh = [f.name for f in facts]
+        if fresh != list(row.deferred):
+            raise ConfigError(
+                f"run {record.run_id}: checks.jsonl defers {list(row.deferred)}, "
+                f"but question {question.id} now defers {fresh}; run pharma-score "
+                "check again"
+            )
+        subset = key_subset(question.id, key.get(question.id), facts)
+        inputs.append(
+            _FactGradeInput(record, question, facts, render_check(facts), subset)
+        )
+    return inputs
+
+
+def _fact_grade_row(
+    item: _FactGradeInput, digest: str, result: GradeResult
+) -> FactGradeRow:
+    return FactGradeRow(
+        run_id=item.record.run_id,
+        facts=tuple(f.name for f in item.facts),
+        owns_main=any(f.main for f in item.facts),
+        check_sha256=digest,
+        score=result.score,
+        verdict=result.verdict,
+        correct_facts=tuple(result.correct_facts),
+        missed_or_wrong=tuple(result.missed_or_wrong),
+        rationale=result.rationale,
+        usage=result.usage.as_dict(),
+    )
+
+
+def cmd_grade_facts(args: argparse.Namespace) -> int:
+    """One fact-grader call for each run with deferred facts. A row whose hash
+    still matches is kept, and a stale one is graded again. The file keeps only
+    the runs that defer facts now."""
+    inputs = _fact_grade_inputs(args)
+    out_path = args.results_dir / FACT_GRADES
+    existing = read_fact_grades(out_path)
+    grader = _grader(args)
+    model = _grader_model(args)
+    rows: dict[str, FactGradeRow] = {}
+    todo = []
+    for item in inputs:
+        record = item.record
+        prompt = grader.prompt(
+            item.question.question, item.check_text, item.key, record.final_answer
+        )
+        digest = check_sha256(prompt, model)
+        old = existing.get(record.run_id)
+        if old is not None and old.check_sha256 == digest:
+            rows[record.run_id] = old
+        else:
+            todo.append((item, digest))
+    print(f"{len(rows)} fact grades still match; grading {len(todo)} runs")
+    for item, digest in todo:
+        result = grader.grade(
+            item.question.question,
+            item.check_text,
+            item.key,
+            item.record.final_answer,
+            run_facts=(),
+        )
+        rows[item.record.run_id] = _fact_grade_row(item, digest, result)
+        write_jsonl(out_path, (r.model_dump(mode="json") for r in rows.values()))
+        print(f"{item.record.run_id}: {result.verdict}", flush=True)
+    ordered = [rows[item.record.run_id].model_dump(mode="json") for item in inputs]
+    write_jsonl(out_path, ordered)
+    print(f"{len(ordered)} fact grades in {out_path}")
     return EXIT_OK
 
 
@@ -712,6 +836,15 @@ def build_parser() -> argparse.ArgumentParser:
     batch(p)
     grading(p)
     p.set_defaults(func=cmd_grade)
+
+    p = sub.add_parser(
+        "grade-facts",
+        help="fact grader over the deferred facts in checks.jsonl; calls the AI "
+        "Gateway",
+    )
+    batch(p)
+    grading(p)
+    p.set_defaults(func=cmd_grade_facts)
 
     p = sub.add_parser("audit", help="governance audit over the run transcripts")
     batch(p, key=False)

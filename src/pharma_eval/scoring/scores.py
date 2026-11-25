@@ -141,6 +141,55 @@ def require_no_deferred(checks: dict[str, CheckRow]) -> None:
         )
 
 
+class FactGradeRow(BaseModel):
+    """One fact_grades.jsonl row: the fact grader's reply for one run.
+
+    facts names the deferred facts it judged. score is the grader's own ``s``.
+    owns_main says whether a judged fact is main, which ``grader_part`` needs.
+    check_sha256 hashes the prompt and the model id, so a changed answer, key or
+    model makes the row stale.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    run_id: str
+    facts: tuple[str, ...]
+    owns_main: bool
+    check_sha256: str
+    score: float
+    verdict: str
+    correct_facts: tuple[str, ...]
+    missed_or_wrong: tuple[str, ...]
+    rationale: str
+    usage: dict[str, int]
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        if not self.facts:
+            raise ValueError("a fact grade needs the deferred facts it judged")
+        if len(self.check_sha256) != 64 or not all(
+            c in "0123456789abcdef" for c in self.check_sha256
+        ):
+            raise ValueError("check_sha256 must be 64 lowercase hex digits")
+        if self.score not in VALID_SCORES or VERDICTS[self.score] != self.verdict:
+            raise ValueError(f"score {self.score} and verdict {self.verdict} differ")
+        return self
+
+
+def read_fact_grades(path: Path) -> dict[str, FactGradeRow]:
+    """fact_grades.jsonl rows by run id, or none when the file does not exist. A
+    row the model refuses raises ConfigError with its run id."""
+    out = {}
+    for run_id, row in read_jsonl(path).items():
+        try:
+            out[run_id] = FactGradeRow.model_validate(row)
+        except ValidationError as exc:
+            raise ConfigError(
+                f"{path} row of run {run_id} is not valid: {exc}"
+            ) from exc
+    return out
+
+
 def read_human(path: Path | None) -> dict[str, float]:
     """run_id to human_score from a CSV with those two columns."""
     if path is None or not path.exists():
