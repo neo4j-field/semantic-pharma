@@ -89,7 +89,8 @@ def _draw_rows(rng: np.random.Generator, probs: np.ndarray) -> np.ndarray:
     """Draw one category per row from a matrix of row probabilities."""
     cum = np.cumsum(probs, axis=1)
     u = rng.random(len(probs))
-    return np.minimum((u[:, None] > cum).sum(axis=1), probs.shape[1] - 1)
+    drawn: np.ndarray = np.minimum((u[:, None] > cum).sum(axis=1), probs.shape[1] - 1)
+    return drawn
 
 
 def build_claims(

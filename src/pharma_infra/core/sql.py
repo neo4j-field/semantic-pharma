@@ -51,7 +51,7 @@ def databricks_sql(env: Mapping[str, str]) -> Iterator[SqlEngine]:
     """
     from databricks import sql
     from databricks.sdk.core import Config
-    from databricks.sdk.errors import DatabricksError
+    from databricks.sdk.errors.base import DatabricksError
 
     try:
         config = Config(

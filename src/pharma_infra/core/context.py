@@ -335,8 +335,8 @@ class Context:
         self.log_dir.mkdir(parents=True, exist_ok=True)
         stdout, stderr = sys.stdout, sys.stderr
         with path.open("a") as log_file:
-            sys.stdout = _Tee(stdout, log_file)  # type: ignore[assignment]
-            sys.stderr = _Tee(stderr, log_file)  # type: ignore[assignment]
+            sys.stdout = _Tee(stdout, log_file)
+            sys.stderr = _Tee(stderr, log_file)
             try:
                 self.log(f"Log: {path}")
                 self.log(f"Started: {stamp}")

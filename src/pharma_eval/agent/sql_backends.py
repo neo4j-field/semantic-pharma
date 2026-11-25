@@ -190,7 +190,7 @@ def databricks_backend(endpoint: DatabricksEndpoint) -> DbApiBackend:
     """
     from databricks import sql as dbsql
     from databricks.sdk.core import oauth_service_principal
-    from databricks.sdk.errors import DatabricksError
+    from databricks.sdk.errors.base import DatabricksError
 
     def connect(principal: Principal, timeout_s: int) -> DbApiConnection:
         profile = principal.databricks

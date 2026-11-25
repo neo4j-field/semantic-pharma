@@ -121,7 +121,8 @@ def _network_types() -> tuple[type[BaseException], ...]:
 def _http_status(exc: BaseException) -> int | None:
     """The HTTP status of a Databricks SDK error, or None for any other error."""
     try:
-        from databricks.sdk.errors import STATUS_CODE_MAPPING, DatabricksError
+        from databricks.sdk.errors import STATUS_CODE_MAPPING
+        from databricks.sdk.errors.base import DatabricksError
     except ImportError:
         return None
     if not isinstance(exc, DatabricksError):
