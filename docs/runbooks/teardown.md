@@ -24,22 +24,15 @@ uv run pharma-infra databricks warehouse show
 
 The `state` field in the JSON reads `STOPPED` or `STOPPING`. Both commands print the warehouse state. Both commands act on the warehouse in `DATABRICKS_WAREHOUSE_ID`. When the id is empty, they act on the warehouse named in `DATABRICKS_WAREHOUSE_NAME`.
 
-### 3. Pause the Aura instance
+### 3. Leave the Aura instances running
 
-Skip this step on Aura Free.
-
-```bash
-uv run pharma-infra neo4j aura pause
-uv run pharma-infra neo4j aura show
-```
-
-The `status` field in the JSON reads `paused` or `pausing`.
+Aura is never paused. Run no `aura pause`. Both instances stay running.
 
 ### 4. Check the portals
 
 - **Azure portal:** The Fabric capacity shows the status Paused.
 - **Databricks workspace:** SQL Warehouses shows the warehouse in `DATABRICKS_WAREHOUSE_ID` as Stopped.
-- **Aura console:** The `semantic-pharma` instance shows Paused.
+- **Aura console:** Both Aura instances show Running. If one shows Paused, it paused itself. Resume it in the Aura console.
 
 ## Delete everything
 
@@ -82,7 +75,7 @@ databricks genie trash-space "$PHARMA_GENIE_SPACE_ID"
 
 ### 5. Run the full teardown
 
-`pharma-infra teardown all` first resumes a paused Fabric capacity. It then deletes, in order: the smoke objects, the Aura instance, the OneLake federation objects and access connector, the Databricks role principals and groups, the Fabric role principals with the `pharma-fabric-sps` group, both UC catalogs, the SQL warehouse, the Fabric workspace with the Lakehouse, and the Fabric capacity. Set `AURA_INSTANCE_ID` so the Aura step runs. Type `delete everything` when it asks.
+`pharma-infra teardown all` first resumes a paused Fabric capacity. It then deletes, in order: the smoke objects, the Aura instance, the OneLake federation objects and access connector, the Databricks role principals and groups, the Fabric role principals with the `pharma-fabric-sps` group, both UC catalogs, the SQL warehouse, the Fabric workspace with the Lakehouse, and the Fabric capacity. Aura is never deleted. Keep `AURA_INSTANCE_ID` empty, so the teardown skips the Aura step with a WARN. Run no `teardown all` before scoring. Type `delete everything` when it asks.
 
 > **Shared warehouse:** `pharma-infra databricks warehouse delete` deletes only the warehouse in `DATABRICKS_WAREHOUSE_ID`. It deletes it only when the warehouse has the tag `project=semantic-pharma`. It never deletes the shared warehouse `1ad956697a680c71`. A reused shared warehouse stays, and the SQL warehouse step reports a failure.
 
@@ -94,7 +87,6 @@ uv run pharma-infra teardown all
 A failed step does not stop the others. The command lists every failed step at the end and exits 1. Run the owning command for each failed step by hand.
 
 ```bash
-uv run pharma-infra neo4j aura delete
 uv run pharma-infra databricks federation delete
 uv run pharma-infra databricks principals delete
 uv run pharma-infra databricks catalogs delete
@@ -118,7 +110,7 @@ uv run pharma-infra fabric capacity delete
 - **Fabric portal:** The workspace is gone.
 - **Databricks account console:** Service principals shows no `pharma-sp-*`. Groups shows no role group. A principal or group that `principals delete` kept still shows, and its WARN names it.
 - **Databricks workspace:** Catalog Explorer shows no `pharma_demo`, `pharma_semantic` or `supply_demo`. SQL Warehouses shows no `pharma-serverless`. A reused shared warehouse is still there. Genie shows no semantic-pharma space.
-- **Aura console:** The `semantic-pharma` instance is gone.
+- **Aura console:** Both Aura instances are still there. The teardown never deletes them.
 - **Old credential files:** `uv run pharma-infra env check` lists any old credential file that still exists. Delete each one by hand.
 
 ```bash
