@@ -42,6 +42,7 @@ dev = [
     "pytest",
     "ruff",
     "sqlglot>=30.35.0",
+    "types-jsonschema>=4.26.0.20261006",
     "types-pyyaml",
 ]
 
@@ -287,10 +288,10 @@ untyped_calls_exclude = [
     "databricks.sql.exc",
 ]
 
-# pyarrow and jsonschema ship no type information, and stub packages are not
-# added yet. Every other import must resolve.
+# pyarrow ships no type information, and its stub package is not added. Every
+# other import must resolve.
 [[tool.mypy.overrides]]
-module = ["pyarrow", "pyarrow.*", "jsonschema", "jsonschema.*"]
+module = ["pyarrow", "pyarrow.*"]
 ignore_missing_imports = true
 
 # The SDK's public errors package re-exports DatabricksError without `as`.
