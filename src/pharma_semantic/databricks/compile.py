@@ -281,7 +281,7 @@ def compile_all(
     )
     write_text(out / "snapshot.json", dump_json(snapshot))
 
-    report = {
+    report: dict[str, Any] = {
         "as_of": ctx.as_of,
         "manifest_hash": ctx.manifest.manifest_hash,
         "counts": {

@@ -15,9 +15,11 @@ from pathlib import Path
 from pharma_load.sqltypes import SqlType, parse_type
 from pharma_semantic.shared.manifest import (
     ColumnEntry,
-    ManifestError,
     TableEntry,
     parse_manifest,
+)
+from pharma_semantic.shared.manifest import (
+    ManifestError as ManifestError,
 )
 from pharma_semantic.shared.tool_contract import Platform
 from pharma_settings.resources import ResourceNames

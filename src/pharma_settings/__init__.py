@@ -19,6 +19,8 @@ import tempfile
 from collections.abc import Mapping, MutableMapping
 from pathlib import Path
 
+from dotenv.parser import Original, parse_stream
+
 REPO_DIR = Path(__file__).resolve().parents[2]
 ENV_FILE_VAR = "PHARMA_ENV_FILE"
 DEFAULT_ENV_FILE = REPO_DIR / ".env"
@@ -26,6 +28,9 @@ SAMPLE_ENV_FILE = REPO_DIR / ".env.sample"
 FILE_MODE = 0o600
 
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+# Inside double quotes, bash decodes these besides \\ and \", and python-dotenv
+# does not, so a value holding one cannot be double-quoted for both.
+_BASH_DOUBLE_QUOTE_SPECIALS = ("$", "`")
 
 
 class EnvFileError(ValueError):
@@ -38,26 +43,38 @@ def env_path(environ: Mapping[str, str] = os.environ) -> Path:
     return Path(named).expanduser() if named else DEFAULT_ENV_FILE
 
 
-def read_env_file(path: Path) -> dict[str, str]:
-    """Parse ``NAME=value`` lines the way bash ``source`` reads them.
+def _line_number(original: Original) -> int:
+    """The line a binding's own text starts on. python-dotenv marks the start
+    of the blank lines before it."""
+    text = original.string
+    return original.line + text[: len(text) - len(text.lstrip())].count("\n")
 
-    Comments, quotes and an ``export`` prefix are handled. ``$VAR`` references
-    are not expanded. An empty value is kept.
+
+def read_env_file(path: Path) -> dict[str, str]:
+    """Parse ``NAME=value`` lines with python-dotenv's parser.
+
+    Comments, quotes and an ``export`` prefix are handled, and the escapes
+    ``\\``, ``\"`` and ``\t`` are decoded in double quotes. ``$VAR`` references
+    are not expanded. An empty value is kept. A line that is not
+    ``NAME=value``, and a value that spans lines, raise EnvFileError with the
+    line number. The message never shows the line, which may hold a secret.
     """
+    try:
+        with path.open(encoding="utf-8") as stream:
+            bindings = list(parse_stream(stream))
+    except UnicodeDecodeError:
+        raise EnvFileError(f"{path}: not valid UTF-8") from None
     values: dict[str, str] = {}
-    for number, line in enumerate(path.read_text().splitlines(), start=1):
-        try:
-            tokens = shlex.split(line, comments=True)
-        except ValueError as err:
-            raise EnvFileError(f"{path}:{number}: {err}") from err
-        if tokens[:1] == ["export"]:
-            tokens = tokens[1:]
-        if not tokens:
-            continue
-        name, sep, value = tokens[0].partition("=")
-        if not sep or not _NAME.fullmatch(name):
-            raise EnvFileError(f"{path}:{number}: expected NAME=value")
-        values[name] = value
+    for binding in bindings:
+        if not binding.error and binding.key is None:
+            continue  # A blank or comment line.
+        where = f"{path}:{_line_number(binding.original)}"
+        key, value = binding.key, binding.value
+        if binding.error or key is None or value is None or not _NAME.fullmatch(key):
+            raise EnvFileError(f"{where}: expected NAME=value")
+        if "\n" in value or "\r" in value:
+            raise EnvFileError(f"{where}: a value cannot hold a line break")
+        values[key] = value
     return values
 
 
@@ -94,9 +111,26 @@ def shell_overrides(
 
 
 def _assignment(name: str, value: str) -> str:
-    if "\n" in value or "\r" in value:
+    """One ``NAME=value`` line that bash ``source`` and read_env_file both read
+    as ``value``."""
+    # update_env splits the file with str.splitlines, which breaks on more
+    # characters than \n and \r.
+    if value.splitlines() not in ([], [value]):
         raise EnvFileError(f"{name}: a value cannot hold a line break")
-    return f"{name}={shlex.quote(value)}" if value else f"{name}="
+    # zsh expands an unquoted = at the start of a value, or after a colon, as
+    # a command path.
+    zsh_expands = value.startswith("=") or ":=" in value
+    if not value or (shlex.quote(value) == value and not zsh_expands):
+        return f"{name}={value}"
+    if "'" not in value and "\\" not in value:
+        return f"{name}='{value}'"
+    if any(char in value for char in _BASH_DOUBLE_QUOTE_SPECIALS):
+        raise EnvFileError(
+            f"{name}: a value cannot hold a quote or backslash together with $ "
+            "or a backtick"
+        )
+    escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+    return f'{name}="{escaped}"'
 
 
 def update_env(
