@@ -256,6 +256,7 @@ class OneLakeApiLoader:
         with _step(what):
             return self._items.get_lakehouse(self._workspace_id, self._lakehouse_id)
 
+    # The URL helpers stay for the dry-run labels until changes C and G.
     def file_url(self, relative_path: str) -> str:
         return (
             f"{ONELAKE_DFS}/{self._workspace_id}/{self._lakehouse_id}/"
@@ -284,6 +285,7 @@ class OneLakeApiLoader:
                 relative_path,
             )
 
+    # The URL helpers stay for the dry-run labels until changes C and G.
     def lakehouse_url(self) -> str:
         return (
             f"{FABRIC_API}/workspaces/{self._workspace_id}/lakehouses/"

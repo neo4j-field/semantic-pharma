@@ -154,8 +154,18 @@ def fabric_api_env(platforms, monkeypatch) -> dict[str, str]:  # type: ignore[no
 @pytest.mark.parametrize(
     ("workspace", "lakehouse", "error", "reads"),
     [
-        ("semantic-pharma-pilot", "SUPPLY_DEMO", "FABRIC_WORKSPACE_ID.*displayName", 1),
-        ("semantic-pharma", "PILOT_SUPPLY", "FABRIC_LAKEHOUSE_ID.*displayName", 2),
+        (
+            "semantic-pharma-pilot",
+            "SUPPLY_DEMO",
+            "Get Fabric workspace for FABRIC_WORKSPACE_ID: expected displayName",
+            1,
+        ),
+        (
+            "semantic-pharma",
+            "PILOT_SUPPLY",
+            "Get Fabric Lakehouse for FABRIC_LAKEHOUSE_ID: expected displayName",
+            2,
+        ),
         ("", "PILOT_SUPPLY", "FABRIC_WORKSPACE_NAME.*required", 0),
     ],
 )

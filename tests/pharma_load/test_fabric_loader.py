@@ -118,7 +118,9 @@ def test_api_upload_and_load(platforms) -> None:  # type: ignore[no-untyped-def]
 def test_api_refresh_names_tables_that_did_not_sync(platforms) -> None:  # type: ignore[no-untyped-def]
     manifest = load_manifest(platforms.manifest_path)
     platforms.http.refresh_failures = ["BOM"]
-    with pytest.raises(LoadError, match=r"metadata failed: .*\['BOM'\]"):
+    with pytest.raises(
+        LoadError, match=r"^Refresh SQL endpoint metadata failed: .*\['BOM'\]"
+    ):
         platforms.api_loader().load(manifest)
 
 
@@ -127,7 +129,7 @@ def test_api_load_failure(platforms) -> None:  # type: ignore[no-untyped-def]
     platforms.http.fail_loads = True
     with pytest.raises(
         LoadError,
-        match=r"Load Table SUPPLY_DEMO\.dbo\.MATERIAL_NDC_XREF failed: .*PathNotFound",
+        match=r"^Load Table SUPPLY_DEMO\.dbo\.MATERIAL_NDC_XREF failed: .*PathNotFound",
     ):
         platforms.api_loader().load(manifest)
 
@@ -140,7 +142,10 @@ def test_api_load_times_out(platforms) -> None:  # type: ignore[no-untyped-def]
     loader = OneLakeApiLoader(
         platforms.auth(), WORKSPACE_ID, LAKEHOUSE_ID, pacing=pacing
     )
-    with pytest.raises(LoadError, match=r"MATERIAL_NDC_XREF failed: .*timed out"):
+    with pytest.raises(
+        LoadError,
+        match=r"^Load Table SUPPLY_DEMO\.dbo\.MATERIAL_NDC_XREF failed: .*timed out",
+    ):
         loader.load(manifest)
     assert time.now == 10
 
@@ -196,6 +201,13 @@ def _endpoint(connection_string: str | None) -> Fixture:
     return _lakehouse(properties=properties)
 
 
+WS_STEP = "Get Fabric workspace for FABRIC_WORKSPACE_ID"
+LH_STEP = "Get Fabric Lakehouse for FABRIC_LAKEHOUSE_ID"
+NO_ENDPOINT = (
+    "Cannot verify FABRIC_SQL_ENDPOINT. The Lakehouse returned no SQL endpoint."
+)
+
+
 @pytest.mark.parametrize(
     ("workspace", "lakehouse", "endpoint", "error"),
     [
@@ -203,25 +215,25 @@ def _endpoint(connection_string: str | None) -> Fixture:
             "other-ws",
             "lakehouse_get",
             None,
-            "FABRIC_WORKSPACE_ID: expected displayName 'other-ws', got 'example-ws'",
+            f"{WS_STEP}: expected displayName 'other-ws', got 'example-ws'",
         ),
         (
             "example-ws",
             "lakehouse_get_wrong_name",
             None,
-            "FABRIC_LAKEHOUSE_ID: expected displayName 'example_lh', got 'other_lh'",
+            f"{LH_STEP}: expected displayName 'example_lh', got 'other_lh'",
         ),
         (
             "example-ws",
             _lakehouse(workspaceId=WS2),
             None,
-            f"FABRIC_LAKEHOUSE_ID: expected workspaceId '{WS}', got '{WS2}'",
+            f"{LH_STEP}: expected workspaceId '{WS}', got '{WS2}'",
         ),
         (
             "example-ws",
             _lakehouse(id=WS2),
             None,
-            f"FABRIC_LAKEHOUSE_ID: expected id '{LH}', got '{WS2}'",
+            f"{LH_STEP}: expected id '{LH}', got '{WS2}'",
         ),
         (
             "example-ws",
@@ -229,13 +241,13 @@ def _endpoint(connection_string: str | None) -> Fixture:
             "other.datawarehouse.fabric.microsoft.com",
             "FABRIC_SQL_ENDPOINT does not match",
         ),
-        ("example-ws", _endpoint(None), "x", "Lakehouse returned no SQL endpoint"),
-        ("example-ws", _endpoint(" "), "x", "Lakehouse returned no SQL endpoint"),
+        ("example-ws", _endpoint(None), "x", NO_ENDPOINT),
+        ("example-ws", _endpoint(" "), "x", NO_ENDPOINT),
         (
             "example-ws",
             _lakehouse(properties={"defaultSchema": "dbo"}),
             "x",
-            "Lakehouse returned no SQL endpoint",
+            NO_ENDPOINT,
         ),
     ],
 )
@@ -243,8 +255,33 @@ def test_verify_target_rejects_another_target(
     workspace: str, lakehouse: Fixture | str, endpoint: str | None, error: str
 ) -> None:
     loader, _, _ = _replay_loader("workspace_get", lakehouse, lakehouse_name=None)
-    with pytest.raises(LoadError, match=re.escape(error)):
+    with pytest.raises(LoadError, match=f"^{re.escape(error)}"):
         loader.verify_target(workspace, "example_lh", sql_endpoint=endpoint)
+
+
+@pytest.mark.parametrize(
+    ("workspace", "lakehouse", "error"),
+    [
+        (
+            "Example-WS",
+            "example_lh",
+            "Get Fabric workspace for FABRIC_WORKSPACE_ID: "
+            "expected displayName 'Example-WS', got 'example-ws'",
+        ),
+        (
+            "example-ws",
+            "Example_LH",
+            "Get Fabric Lakehouse for FABRIC_LAKEHOUSE_ID: "
+            "expected displayName 'Example_LH', got 'example_lh'",
+        ),
+    ],
+)
+def test_verify_target_compares_display_names_exactly(
+    workspace: str, lakehouse: str, error: str
+) -> None:
+    loader, _, _ = _replay_loader("workspace_get", "lakehouse_get", lakehouse_name=None)
+    with pytest.raises(LoadError, match=f"^{re.escape(error)}$"):
+        loader.verify_target(workspace, lakehouse)
 
 
 def _ids_in_upper_case(name: str, ws: str, lh: str) -> Fixture:
@@ -274,17 +311,18 @@ def test_verify_target_matches_ids_in_any_case() -> None:
 
 @pytest.mark.parametrize("status", [403, 500])
 @pytest.mark.parametrize(
-    ("fixtures", "call"),
+    ("fixture", "call", "step"),
     [
-        (("workspace_get",), "verify"),
-        (("lakehouse_get",), "sql_endpoint_id"),
+        ("workspace_get", "verify", "Get Fabric workspace for FABRIC_WORKSPACE_ID"),
+        ("lakehouse_get", "sql_endpoint_id", "Get Lakehouse"),
     ],
 )
 def test_a_failed_read_raises_and_is_not_not_found(
-    status: int, fixtures: tuple[str, ...], call: str
+    status: int, fixture: str, call: str, step: str
 ) -> None:
-    loader, _, _ = _replay_loader(error_fx(fixtures[0], status, "Denied"))
-    with pytest.raises(LoadError, match=f"returned {status}: Denied") as raised:
+    loader, _, _ = _replay_loader(error_fx(fixture, status, "Denied"))
+    match = f"^{re.escape(step)} failed: .*returned {status}: Denied"
+    with pytest.raises(LoadError, match=match) as raised:
         if call == "verify":
             loader.verify_target("example-ws", "example_lh")
         else:
@@ -299,9 +337,22 @@ def test_a_failed_lakehouse_read_in_verify_raises(status: int) -> None:
     )
     with pytest.raises(
         LoadError,
-        match=f"Get Fabric Lakehouse for FABRIC_LAKEHOUSE_ID failed: .*{status}",
+        match=f"^Get Fabric Lakehouse for FABRIC_LAKEHOUSE_ID failed: .*{status}",
     ):
         loader.verify_target("example-ws", "example_lh")
+
+
+def test_a_step_keeps_the_error_type_status_and_code() -> None:
+    loader, _, _ = _replay_loader(
+        "workspace_get", error_fx("lakehouse_get", 404, "ItemNotFound")
+    )
+    with pytest.raises(
+        FabricNotFoundError,
+        match=r"^Get Fabric Lakehouse for FABRIC_LAKEHOUSE_ID failed: .*returned 404",
+    ) as raised:
+        loader.verify_target("example-ws", "example_lh")
+    assert raised.value.status == 404
+    assert raised.value.error_code == "ItemNotFound"
 
 
 def test_verify_target_passes_with_no_sql_endpoint_properties() -> None:
@@ -351,7 +402,9 @@ def test_refresh_returns_typed_statuses() -> None:
 
 def test_refresh_raises_on_a_failed_table() -> None:
     loader, _, _ = _replay_loader(*REFRESH, "refresh_result_failure")
-    with pytest.raises(LoadError, match=r"metadata failed: .*\['trial'\]"):
+    with pytest.raises(
+        LoadError, match=r"^Refresh SQL endpoint metadata failed: .*\['trial'\]"
+    ):
         loader.refresh_metadata()
 
 
@@ -359,7 +412,7 @@ def test_refresh_raises_on_a_failed_table() -> None:
 def test_refresh_raises_on_a_missing_or_malformed_value(body: object) -> None:
     # Before the A2 client a malformed value became an empty list.
     loader, _, _ = _replay_loader(*REFRESH, fx("refresh_result", body=body))
-    with pytest.raises(LoadError, match="Refresh SQL endpoint metadata failed"):
+    with pytest.raises(LoadError, match=r"^Refresh SQL endpoint metadata failed: "):
         loader.refresh_metadata()
 
 
@@ -392,6 +445,64 @@ def test_fabric_target_reports_an_auth_failure(
     ):
         fabric_target.verify_fabric_sql_target(env, "example_lh", "x")
     assert transport.received == []
+
+
+TARGET_ENV = {"FABRIC_WORKSPACE_ID": WS, "FABRIC_LAKEHOUSE_ID": LH}
+
+
+def _replay_target(
+    monkeypatch: pytest.MonkeyPatch, *fixtures: Fixture | str
+) -> ReplayTransport:
+    transport = ReplayTransport([fx(f) if isinstance(f, str) else f for f in fixtures])
+    auth = AzureAuth(StaticCredential(), transport)
+    monkeypatch.setattr(fabric_target, "azure_auth", lambda _env: auth)
+    return transport
+
+
+def test_fabric_target_wraps_a_fabric_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    _replay_target(monkeypatch, error_fx("workspace_get", 403, "Denied"))
+    env = TARGET_ENV | {"FABRIC_WORKSPACE_NAME": "example-ws"}
+    with pytest.raises(
+        LoadError,
+        match=r"^Could not verify FABRIC_SQL_ENDPOINT: Get Fabric workspace for "
+        r"FABRIC_WORKSPACE_ID failed: .*returned 403: Denied",
+    ):
+        fabric_target.verify_fabric_sql_target(env, "example_lh", "x")
+
+
+@pytest.mark.parametrize(
+    ("workspace", "endpoint", "fixtures", "error"),
+    [
+        (
+            "other-ws",
+            "x",
+            ("workspace_get",),
+            "Get Fabric workspace for FABRIC_WORKSPACE_ID: "
+            "expected displayName 'other-ws', got 'example-ws'",
+        ),
+        (
+            "example-ws",
+            "other.datawarehouse.fabric.microsoft.com",
+            ("workspace_get", "lakehouse_get"),
+            "FABRIC_SQL_ENDPOINT does not match the SQL endpoint of "
+            "Lakehouse 'example_lh'.",
+        ),
+    ],
+)
+def test_fabric_target_passes_a_mismatch_through(
+    monkeypatch: pytest.MonkeyPatch,
+    workspace: str,
+    endpoint: str,
+    fixtures: tuple[str, ...],
+    error: str,
+) -> None:
+    transport = _replay_target(monkeypatch, *fixtures)
+    env = TARGET_ENV | {"FABRIC_WORKSPACE_NAME": workspace}
+    with pytest.raises(LoadError, match=f"^{re.escape(error)}$") as raised:
+        fabric_target.verify_fabric_sql_target(env, "example_lh", endpoint)
+    assert type(raised.value) is LoadError
+    assert raised.value.__cause__ is None
+    transport.assert_all_used()
 
 
 def test_subprocess_runner() -> None:
