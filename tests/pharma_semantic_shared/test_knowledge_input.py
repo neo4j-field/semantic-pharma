@@ -64,6 +64,51 @@ from pharma_semantic.shared.knowledge import KnowledgeError, load_knowledge
             "semantic_model.yaml:semantic_model[0].datasets[3].fields[5]"
             ".expression.dialects[0].expression: expected a string",
         ),
+        (
+            "platforms.yaml",
+            "case: lower",
+            "case: [lower]",
+            "platforms.yaml:platforms[0].case: expected a string",
+        ),
+        (
+            "org.yaml",
+            "{name: Commercial Analytics,",
+            "{name: [Commercial Analytics],",
+            "org.yaml:teams[0].name: expected a string",
+        ),
+        (
+            "domain.yaml",
+            "  - [PackagedProduct, PACKAGES, MedicinalProduct]",
+            "  - [PackagedProduct, PACKAGES]",
+            "domain.yaml:relationships[0]: expected [from, TYPE, to]",
+        ),
+        (
+            "domain.yaml",
+            "[[FHIR, MedicinalProductDefinition],",
+            "[[FHIR],",
+            "domain.yaml:concepts[0].aligned_with[0]: expected [standard, term] pairs",
+        ),
+        (
+            "reference_sets.yaml",
+            "    fields:\n      market:",
+            "    fields: {}\n    moved:\n      market:",
+            "reference_sets.yaml:warehouse[0].fields: expected a non-empty mapping",
+        ),
+        (
+            "warehouse_metadata.yaml",
+            '    comment: "Market definition business-driver file'
+            ' (loaded from spreadsheet)."\n',
+            "",
+            "warehouse_metadata.yaml:tables[0]: "
+            "comment is required unless comment_recovered is false",
+        ),
+        (
+            "warehouse_metadata.yaml",
+            "comment_recovered: false",
+            'comment_recovered: "no"',
+            "warehouse_metadata.yaml:tables[19].comment_recovered: "
+            "expected true or false",
+        ),
     ],
 )
 def test_a_bad_value_names_the_file_and_field(
