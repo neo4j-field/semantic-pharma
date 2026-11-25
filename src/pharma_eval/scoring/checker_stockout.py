@@ -9,7 +9,14 @@ from typing import Any
 
 from pharma_data.master import PRODUCTS
 from pharma_data.supply import FG_NDC
-from pharma_eval.scoring.checker_days import DayCount, day_counts, read_header
+from pharma_eval.scoring.checker_days import (
+    _EMPHASIS_RE,
+    _WORD_RE,
+    DayCount,
+    _words,
+    day_counts,
+    read_header,
+)
 from pharma_eval.scoring.checker_format import normalize
 from pharma_eval.scoring.checker_models import CheckInput, Fact, _key
 from pharma_eval.scoring.checker_text import (
@@ -22,8 +29,6 @@ from pharma_eval.scoring.checker_text import (
     _line_snippets,
     _other_dc,
     _table_row_lines,
-    contains_any,
-    has_word,
     number_anywhere,
 )
 
@@ -318,11 +323,11 @@ def _own_cell_counts(
     """The day counts of a table cell that belong to the pack.
 
     The header is the cell's row name or column header and the cell that holds the
-    label, so 'FG-1001 DOS' gives the cells under it a unit. A cell whose name is
-    another span of time, a rate or a target, such as 'Lead time', has no count,
-    even one with its own unit. When the label cell names other packs too, as in
-    'FG-1001 / FG-1002', the cell's counts pair with the packs in order, and count
-    only when there is one per pack.
+    label, so 'FG-1001 DOS' gives the cells under it a unit. A cell whose name or
+    label cell is another span of time, a rate or a target, such as 'Lead time' or
+    'FG-1001 lead time', has no count, even one with its own unit. When the label
+    cell names other packs too, as in 'FG-1001 / FG-1002', the cell's counts pair
+    with the packs in order, and count only when there is one per pack.
 
     ``dc`` is the DC the question asks about. A cell whose name names DCs but not
     ``dc``, as row 'DC-CENTRAL' when the question asks about DC-EAST, has no count.
@@ -330,7 +335,11 @@ def _own_cell_counts(
     named by a DC takes no unit from the label cell, because the checker cannot
     tell which DC the question asks about.
     """
-    if read_header(cell.name).other or _other_dc(cell.name, dc):
+    if (
+        read_header(cell.name).other
+        or read_header(cell.label_cell).other
+        or _other_dc(cell.name, dc)
+    ):
         return []
     header = cell.name
     if not (dc is None and several_dcs and _DC_ID_RE.search(normalize(cell.name))):
@@ -358,7 +367,10 @@ def _days_of_supply_near(
     names the pack only when the text around it does not make it another
     product's. On a line or in a cell that also names another pack, only the
     counts that go with the pack count. ``dc`` is the DC the question asks about,
-    in normalized text. A table cell in another DC's row or column has no count.
+    in normalized text. A table cell whose row name or column header names other
+    DCs, but not ``dc``, before its first qualifier has no count. A DC named
+    elsewhere, such as in the label cell, in another column of the row or in a
+    heading above the table, does not mark the cell as another DC's.
     """
     expected = pack["days_of_supply"]
     marks = _PackMarks.of(pack)
@@ -402,6 +414,61 @@ def _key_dc(key: dict[str, Any]) -> str | None:
     return dcs.pop() if len(dcs) == 1 else None
 
 
+# Words that name demand. An up word next to one says demand is rising.
+_DEMAND_RE = re.compile(r"\b(?:trx|demand|prescriptions?|scripts?|trend\w*)\b")
+# A clause ends at a line break, ';', or '.', ',', '!' or '?' before a space. A
+# table row's cells stay together, so '| TRx trend | Up 2.6% |' is one clause.
+_TREND_CLAUSE_END_RE = re.compile(r"[\n;]|[.,!?](?=\s)")
+_UP_RE = re.compile(
+    r"(?<![\w-])(?:up|ris(?:e|es|ing|en)|rose|increas\w*|grow\w*|grew|higher"
+    r"|climb\w*)(?![\w-])"
+)
+# How far after a demand word its up word may sit, as in 'TRx over the last 4
+# weeks vs the prior 4 is up 2.6%'.
+_TREND_REACH = 80
+# Words that make an up word after them a denial, as in 'not rising demand'.
+_NEGATIONS = _words("not no never without nor neither isn aren wasn weren doesn didn")
+# Words before 'up' that make it part of another verb, as in 'speed up the PO'.
+_UP_VERBS = _words("speed follow set back build make step ramp scale stock top pick")
+
+
+def _up_word_for_demand(clause: str, match: re.Match[str]) -> bool:
+    """Whether an up word in a clause says demand is rising.
+
+    It must follow a demand word within _TREND_REACH characters, as in 'TRx is
+    up', or come right before one, as in 'rising demand'. A negation among the
+    three words before it, as in 'not rising demand', makes it say nothing. So
+    does a verb that 'up' belongs to, as in 'speed up', or 'to' after 'up', as in
+    'up to 3 weeks'.
+    """
+    near = any(
+        0 <= match.start() - d.end() <= _TREND_REACH
+        or (match.end() <= d.start() and not clause[match.end() : d.start()].strip())
+        for d in _DEMAND_RE.finditer(clause)
+    )
+    if not near:
+        return False
+    before = _WORD_RE.findall(clause[: match.start()])[-3:]
+    if not _NEGATIONS.isdisjoint(before):
+        return False
+    return match.group() != "up" or not (
+        (before and before[-1].startswith(tuple(_UP_VERBS)))
+        or clause[match.end() :].lstrip().startswith("to ")
+    )
+
+
+def _says_demand_up(answer: str) -> bool:
+    """Whether the answer says demand is rising anywhere, as in 'TRx is up 2.6%'
+    or 'flat to slightly up'. Up words are up, rise, increase, growth, higher and
+    climb in their forms. 'Not rising demand: TRx is flat' does not say so."""
+    low = _EMPHASIS_RE.sub(" ", normalize(answer))
+    return any(
+        _up_word_for_demand(clause, m)
+        for clause in _TREND_CLAUSE_END_RE.split(low)
+        for m in _UP_RE.finditer(clause)
+    )
+
+
 def check_stockout_risk(inp: CheckInput) -> list[Fact]:
     head = normalize(inp.answer[:600])
     at_risk = (
@@ -419,10 +486,7 @@ def check_stockout_risk(inp: CheckInput) -> list[Fact]:
     )
     dc = _key_dc(inp.key)
     dos = all(_days_of_supply_near(inp.answer, p, dc) for p in packs)
-    trend = has_word(inp.answer, "up") or contains_any(
-        inp.answer,
-        ("rising", "increas", "growing", "higher", "grew", "climb"),
-    )
+    trend = _says_demand_up(inp.answer)
     return [
         Fact("at risk", at_risk == bool(_key(inp.key, "at_risk")), main=True),
         Fact("on-hand below safety for both packs", below, main=False),

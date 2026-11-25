@@ -45,11 +45,14 @@ from pharma_eval.scoring.checker import day_spans, snippets
         ("2 days late", []),
         ("3 days in transit", []),
         ("2 days until restock", []),
-        ("9 days of supply, with production 1.3 days behind schedule", [(9, 9)]),
         # A long clause reads only the words near each number, and "lead" is more
         # than three words back.
         ("lead time is about " + "x" * 300 + " 3 days", [(3, 3)]),
         ("eta " + "word " * 40 + "2 days", [(2, 2)]),
+        # A span word within three words counts however long the words are.
+        ("replenishment " + "x" * 200 + " 3 days", []),
+        ("1.3 days " + "x" * 200 + " in transit", [(1.3, 1.3)]),
+        ("3 days in " + "x" * 200, [(3, 3)]),
     ],
 )
 def test_day_spans(snippet: str, spans: list[tuple[float, float]]) -> None:

@@ -7,7 +7,7 @@ from collections.abc import Callable, Iterable, Sequence
 from itertools import accumulate, pairwise
 from typing import NamedTuple
 
-from pharma_eval.scoring.checker_days import read_header
+from pharma_eval.scoring.checker_days import _QUALIFIER_RE, read_header
 from pharma_eval.scoring.checker_format import _NUMBER_RE, normalize
 
 LINE_WINDOW = 160
@@ -228,10 +228,15 @@ def _labeled_cells(
 
 
 def _other_dc(name: str, dc: str | None) -> bool:
-    """Whether a row name or column header names DCs but not ``dc``. With no
+    """Whether a row name or column header names DCs but not ``dc`` in its main
+    phrase, the text before its first qualifier. So 'DC-CENTRAL' is another DC's,
+    but 'DOS (before DC-CENTRAL transfer)' names DC-CENTRAL only as context. With no
     ``dc``, no name does."""
-    named = _DC_ID_RE.findall(normalize(name))
-    return dc is not None and bool(named) and dc not in named
+    if dc is None:
+        return False
+    main = _QUALIFIER_RE.split(normalize(name), maxsplit=1)[0]
+    named = _DC_ID_RE.findall(main)
+    return bool(named) and dc not in named
 
 
 def _label_cell_lines(

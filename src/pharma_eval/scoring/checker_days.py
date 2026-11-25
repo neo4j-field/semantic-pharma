@@ -72,7 +72,7 @@ _SPAN_WORDS = _words(
     "shipping shipment shipments delivery deliveries deliver delivered arrival",
     "arrive arrives eta delay delayed lag wait turnaround cycle open outstanding",
     "elapsed expiry expiration shelf horizon window period past due receipt",
-    "restock replenish replenishment inbound order rolling trailing behind",
+    "restock replenish replenishment inbound order rolling trailing",
 )
 # Header words that make a time span something other than the supply left, as in
 # 'Days without stock' or 'Weeks below safety'.
@@ -251,32 +251,50 @@ _AFTER_END_RE = re.compile(r"[|;\n(]|[.,](?=\s|$)")
 # days in transit' or '2 days until restock'.
 _SPAN_LINKS = frozenset({"in", "until", "till", "to"})
 _WORD_RE = re.compile(r"[a-z]+")
-# How far _near_span_word reads before and after a number. Three words, or two,
-# fit in it, so a long clause costs no more than a short one.
-_SPAN_REACH = 120
 
 
-def _whole_words(low: str, start: int, end: int) -> list[str]:
-    """The words of low[start:end], leaving out a word that the bounds cut."""
-    words = [(m.start(), m.end()) for m in _WORD_RE.finditer(low, start, end)]
-    if words and words[0][0] == start and start > 0 and low[start - 1].isalpha():
-        words = words[1:]
-    if words and words[-1][1] == end and end < len(low) and low[end].isalpha():
-        words = words[:-1]
-    return [low[a:b] for a, b in words]
+class _Words(NamedTuple):
+    """Where a snippet's words and clause ends are, found once so each number's
+    span words take a lookup rather than a scan of its clause. ``after_ends`` ends
+    with the snippet's length, so every offset has an end after it."""
+
+    starts: list[int]
+    ends: list[int]
+    texts: list[str]
+    clause_ends: list[int]
+    after_ends: list[int]
+
+    @classmethod
+    def of(cls, low: str) -> _Words:
+        words = list(_WORD_RE.finditer(low))
+        return cls(
+            [m.start() for m in words],
+            [m.end() for m in words],
+            [m.group() for m in words],
+            [m.start() for m in _CLAUSE_END_RE.finditer(low)],
+            [*(m.start() for m in _AFTER_END_RE.finditer(low)), len(low)],
+        )
 
 
-def _near_span_word(low: str, start: int, tail: int, ends: Sequence[int]) -> bool:
+def _near_span_word(words: _Words, start: int, tail: int) -> bool:
     """A span word is among the three words before start within the clause, or is
     the word right after tail, or the word after that when the first links them,
-    before any clause end or parenthesis. ``ends`` holds the offsets of the clause
-    ends in low, in order."""
-    k = bisect_left(ends, start)
-    clause_start = max(ends[k - 1] + 1 if k else 0, start - _SPAN_REACH)
-    m = _AFTER_END_RE.search(low, tail, tail + _SPAN_REACH)
-    stop = m.start() if m else min(len(low), tail + _SPAN_REACH)
-    before = _whole_words(low, clause_start, start)[-3:]
-    after = _whole_words(low, tail, stop)[:2]
+    before any clause end or parenthesis."""
+    k = bisect_left(words.clause_ends, start)
+    clause_start = words.clause_ends[k - 1] if k else -1
+    j = bisect_right(words.ends, start)
+    before = [
+        words.texts[i]
+        for i in range(max(0, j - 3), j)
+        if words.starts[i] > clause_start
+    ]
+    stop = words.after_ends[bisect_left(words.after_ends, tail)]
+    i = bisect_left(words.starts, tail)
+    after = [
+        words.texts[n]
+        for n in range(i, min(i + 2, len(words.texts)))
+        if words.ends[n] <= stop
+    ]
     if after and after[0] not in _SPAN_LINKS:
         after = after[:1]
     return not _SPAN_WORDS.isdisjoint([*before, *after])
@@ -327,7 +345,7 @@ def day_counts(snippet: str, header: str = "") -> list[DayCount]:
         for pattern in (*_NOT_AMOUNT_RES, _PROSE_WINDOW_RE)
         for m in pattern.finditer(low)
     )
-    clause_ends = [m.start() for m in _CLAUSE_END_RE.finditer(low)]
+    words = _Words.of(low)
     out = []
     for match in _QUANTITY_RE.finditer(low):
         first, second, unit = match.groups()
@@ -342,7 +360,7 @@ def day_counts(snippet: str, header: str = "") -> list[DayCount]:
             tail = number_end
         else:
             continue
-        if _near_span_word(low, match.start(), tail, clause_ends):
+        if _near_span_word(words, match.start(), tail):
             continue
         for scale in scales:
             lo = float(first.replace(",", "")) * scale

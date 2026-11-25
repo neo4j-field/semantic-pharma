@@ -244,6 +244,38 @@ REAL_HEAD = (
             False,
             id="cell_in_other_dc_row",
         ),
+        # A DC after the first qualifier is context, not the cell's DC.
+        pytest.param(
+            "| Pack | DOS (before DC-CENTRAL transfer) |\n|---|---|\n"
+            "| FG-1001 | 1.3 days |\n| FG-1002 | 1.9 days |\n",
+            True,
+            id="other_dc_as_header_context",
+        ),
+        pytest.param(
+            "| Pack | Days of supply (excl. DC-WEST stock) |\n|---|---|\n"
+            "| FG-1001 | 1.3 |\n| FG-1002 | 1.9 |\n",
+            True,
+            id="other_dc_as_header_context_bare",
+        ),
+        pytest.param(
+            "| Metric | FG-1001 | FG-1002 |\n|---|---|---|\n"
+            "| DOS without DC-CENTRAL transfer | 1.3 | 1.9 |\n",
+            True,
+            id="other_dc_as_row_context",
+        ),
+        pytest.param(
+            "- FG-1001 (5 mL): far behind target at 1.3 days of supply\n"
+            "- FG-1002 (10 mL): well behind safety: 1.9 days of cover\n",
+            True,
+            id="behind_target",
+        ),
+        pytest.param(
+            "| DC | FG-1001 lead time | FG-1002 lead time | FG-1001 DOS |"
+            " FG-1002 DOS |\n|---|---|---|---|---|\n"
+            "| DC-EAST | 1.3 days | 1.9 days | 9 days | 9 days |\n",
+            False,
+            id="label_cell_is_lead_time",
+        ),
     ],
 )
 def test_q7_a_key_that_names_only_materials(answer: str, credited: bool) -> None:
@@ -355,3 +387,49 @@ def test_q7_trend_up_is_a_whole_word() -> None:
     assert "demand trending up" in result.failed()
     plain_up = "\n".join([*base, "Demand is up over the last 4 weeks."])
     assert _score("Q7", plain_up) == 1.0
+
+
+@pytest.mark.parametrize(
+    ("line", "credited"),
+    [
+        pytest.param("TRx is up about 3% (last 4 weeks vs prior 4).", True, id="up"),
+        pytest.param("| TRx trend | Up 2.6% |", True, id="table_row"),
+        pytest.param("East TRx is flat to slightly up.", True, id="flat_to_up"),
+        pytest.param("Lacrivia TRx rose 2.6%.", True, id="rose"),
+        pytest.param("Rising demand is draining stock.", True, id="rising_before"),
+        pytest.param(
+            "TRx over the last 4 weeks vs the prior 4 is up 2.6%.",
+            True,
+            id="up_far_after_demand",
+        ),
+        pytest.param(
+            "On-hand is far lower than safety stock, and demand is up 2.6%.",
+            True,
+            id="up_after_another_clause",
+        ),
+        pytest.param(
+            "The cause is a supply gap, not rising demand: TRx is essentially flat.",
+            False,
+            id="not_rising",
+        ),
+        pytest.param("Demand is not rising; TRx is flat.", False, id="not_rising_flat"),
+        pytest.param(
+            "Demand is rising; supply is short.", True, id="up_before_semicolon"
+        ),
+        pytest.param(
+            "Demand is up 2.6%; stock can't keep up.", True, id="up_before_semicolon_2"
+        ),
+        pytest.param("Demand is not rising;", False, id="negated_before_semicolon"),
+        pytest.param("There is no increase in TRx.", False, id="no_increase"),
+        pytest.param("Speed up the PO to meet demand.", False, id="speed_up"),
+        pytest.param("Stock covers up to 2 days of demand.", False, id="up_to"),
+        pytest.param("Inventory is up, but TRx is flat.", False, id="up_not_demand"),
+    ],
+)
+def test_q7_trend_up_must_say_demand_rises(line: str, credited: bool) -> None:
+    """Only an up word that says demand is rising earns the trend, so an answer
+    that calls demand flat, as in 'not rising demand', does not."""
+    k = KEY["Q7"]
+    answer = "\n".join([*q7(k).splitlines()[:-1], line])
+    result = check("stockout_risk", CheckInput(answer, k))
+    assert ("demand trending up" not in result.failed()) is credited
