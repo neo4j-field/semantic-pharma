@@ -1872,8 +1872,12 @@ dependencies = [
     { name = "databricks-sdk" },
     { name = "databricks-sql-connector" },
     { name = "duckdb" },
+    { name = "httpx" },
     { name = "httpx2" },
     { name = "jsonschema" },
+    { name = "microsoft-kiota-abstractions" },
+    { name = "microsoft-kiota-authentication-azure" },
+    { name = "msgraph-core" },
     { name = "msgraph-sdk" },
     { name = "mssql-python" },
     { name = "neo4j" },
@@ -1888,7 +1892,6 @@ dependencies = [
 [package.dev-dependencies]
 dev = [
     { name = "deptry" },
-    { name = "httpx" },
     { name = "import-linter" },
     { name = "mypy" },
     { name = "pip-audit" },
@@ -1912,8 +1915,12 @@ requires-dist = [
     { name = "databricks-sdk" },
     { name = "databricks-sql-connector" },
     { name = "duckdb" },
+    { name = "httpx", specifier = ">=0.28.1" },
     { name = "httpx2" },
     { name = "jsonschema" },
+    { name = "microsoft-kiota-abstractions", specifier = ">=1.18.0" },
+    { name = "microsoft-kiota-authentication-azure", specifier = ">=1.18.0" },
+    { name = "msgraph-core", specifier = ">=1.5.2" },
     { name = "msgraph-sdk", specifier = ">=1.65.0" },
     { name = "mssql-python" },
     { name = "neo4j" },
@@ -1928,7 +1935,6 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "deptry", specifier = ">=0.25.1" },
-    { name = "httpx", specifier = ">=0.28.1" },
     { name = "import-linter", specifier = ">=2.17" },
     { name = "mypy" },
     { name = "pip-audit", specifier = ">=2.10.1" },

@@ -1,0 +1,27 @@
+{
+  "source": "docs",
+  "doc": "https://learn.microsoft.com/en-us/graph/api/group-list?view=graph-rest-1.0",
+  "request": {
+    "method": "GET",
+    "url": "https://graph.microsoft.com/v1.0/groups?$filter=displayName eq 'pharma-fabric-sps'"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#groups",
+      "value": [
+        {
+          "id": "00000000-0000-0000-0000-0000000000d1",
+          "displayName": "pharma-fabric-sps",
+          "groupTypes": [],
+          "mailEnabled": false,
+          "mailNickname": "pharma-fabric-sps",
+          "securityEnabled": true
+        }
+      ]
+    }
+  }
+}
