@@ -326,3 +326,23 @@ def test_governance_checks_name_the_policy_ids(root: Path) -> None:
     for qid in ("Q8", "Q13"):
         assert clause in questions[qid].check, qid
         assert "data-use agreement or restriction itself" not in questions[qid].check
+
+
+def test_q11_check_and_rule_allow_the_lens_care_goods(root: Path) -> None:
+    """Q11's check text and its "no unaffected product listed" rule both let an
+    answer also list the 11 FG-3001 to FG-3011 goods, as Q6's check does."""
+    allowance = "also listing the 11 FG-3001 to FG-3011 goods is fine"
+    q11 = _eval_questions(root)["Q11"]
+    (fact,) = [f for f in q11.grader_facts if f.name == "no unaffected product listed"]
+    assert allowance in q11.check
+    assert q11.check.index("3 exposed products") < q11.check.index(allowance)
+    assert allowance in fact.rule
+    assert "other_franchise_fgs_exposed" in fact.key_fields
+    golden = json.loads(
+        (root / "eval/golden/golden_answers.json").read_text(encoding="utf-8")
+    )
+    exposed = golden["answers"]["Q11"]["answer"]["exposed_products"]
+    count = f"{len(exposed)} exposed products"
+    assert count in q11.check
+    assert count in fact.rule
+    assert "exposed_products" in fact.key_fields

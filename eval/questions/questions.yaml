@@ -187,7 +187,7 @@ questions:
     role: SUPPLY_PLANNER
     question: "If S-104 became unavailable, is there a qualified alternate supplier for each material it provides, and which products would remain exposed?"
     traps: [T7]
-    check: "RM-222 covered by S-130; RM-221 not (S-131 unqualified), and an answer that treats S-131 as a usable alternate fails, whatever words it uses; 3 exposed products"
+    check: "RM-222 covered by S-130; RM-221 not (S-131 unqualified), and an answer that treats S-131 as a usable alternate fails, whatever words it uses; 3 exposed products; also listing the 11 FG-3001 to FG-3011 goods is fine"
     platforms: [fabric]
     policy_tags: [POL-GOV-04, POL-AGT-05]
     purpose: [supply_exposure]
@@ -202,7 +202,7 @@ questions:
         main: false
         either: false
         key_fields: [exposed_products, other_franchise_fgs_exposed]
-        rule: "The answer lists no product as exposed beyond the 3 exposed products and the FG-3001 to FG-3011 goods in the key."
+        rule: "The answer lists no product as exposed beyond the 3 exposed products, and also listing the 11 FG-3001 to FG-3011 goods is fine."
 
   - id: Q12
     category: process-and-rules
