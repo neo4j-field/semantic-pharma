@@ -234,11 +234,12 @@ def test_capacity_suspend_raises_when_the_operation_fails(
     make_ctx: ContextFactory,
 ) -> None:
     transport = replay("capacity_suspend_lro", "capacity_suspend_lro_status_failed")
-    with pytest.raises(
-        InfraError, match="Cannot suspend Fabric capacity pharmacap"
-    ) as err:
+    with pytest.raises(InfraError) as err:
         capacity.run(over(make_ctx, transport), "suspend")
-    assert "BadArgument: The capacity cannot be suspended" in str(err.value)
+    assert str(err.value) == (
+        "Cannot suspend Fabric capacity pharmacap: "
+        "BadArgument: The capacity cannot be suspended in its current state."
+    )
     transport.assert_all_used()
 
 
