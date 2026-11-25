@@ -136,6 +136,7 @@ TARGET_STEP = "Verify Fabric target"
 NO_LAKEHOUSE = "FABRIC_LAKEHOUSE_ID unset"
 STOPPED = "Teardown stopped before any delete."
 AURA_STEP = "Aura instance"
+CAPACITY_STEP = "Fabric capacity"
 
 
 class TargetMismatchError(Exception):
@@ -490,6 +491,24 @@ def _undo_resume(ctx: Context, *, resumed: bool, attempted: bool) -> str:
     return ""
 
 
+def _undo_at_exit(ctx: Context, *, resumed: bool, attempted: bool) -> None:
+    """Undo this teardown's resume, if any, when the capacity is not deleted.
+
+    The note of an unknown state is a WARN. A failed undo is a WARN too, so an
+    error that escapes the steps still reaches the caller unchanged.
+    """
+    try:
+        note = _undo_resume(ctx, resumed=resumed, attempted=attempted)
+    except Exception as err:  # noqa: BLE001 - the escaping error must win.
+        ctx.warn(
+            f"Could not undo the Fabric capacity resume: {err}. "
+            "Run: pharma-infra fabric capacity suspend"
+        )
+        return
+    if note:
+        ctx.warn(note.strip())
+
+
 def _steps(
     ctx: Context, *, delete_aura: bool
 ) -> list[tuple[str, Callable[[], object] | Skipped]]:
@@ -501,6 +520,7 @@ def _steps(
     if ctx.get("FABRIC_WORKSPACE_ID") and not ctx.get("FABRIC_LAKEHOUSE_ID"):
         # Half built: smoke needs the Lakehouse id. The workspace step below
         # deletes the workspace and whatever is in it, but not the Genie space.
+        # The UC catalogs step drops the smoke schema with its catalog.
         left = f"The local smoke parquet in {_smoke_work_dir()} is not removed."
         steps.append(("Smoke objects", Skipped(NO_LAKEHOUSE, left)))
         steps.append(("Smoke Genie space", lambda: _remove_smoke_genie(ctx)))
@@ -517,7 +537,7 @@ def _steps(
         ("UC catalogs", lambda: catalogs.run(ctx, "delete")),
         ("SQL warehouse", lambda: warehouse.run(ctx, "delete")),
         ("Fabric workspace and Lakehouse", lambda: workspace.run(ctx, "delete")),
-        ("Fabric capacity", lambda: capacity.run(ctx, "delete")),
+        (CAPACITY_STEP, lambda: capacity.run(ctx, "delete")),
     ]
     return steps
 
@@ -550,18 +570,8 @@ def _require_aura_id(ctx: Context, *, delete_aura: bool) -> None:
         )
 
 
-def teardown_all(ctx: Context, *, delete_aura: bool = False) -> int:
-    """Delete every resource. Returns 1 when any step failed.
-
-    A skipped step is listed at the end and never counts as a failure. The
-    target settings are read before any resume, and the target is checked after
-    it and before any delete. Aura is kept unless ``delete_aura`` is True,
-    which needs AURA_INSTANCE_ID and is checked before anything else.
-
-    The steps run with ``--yes``, so the one 'delete everything' question is
-    the only prompt.
-    """
-    _require_aura_id(ctx, delete_aura=delete_aura)
+def _confirm_everything(ctx: Context) -> None:
+    """Ask for the 'delete everything' phrase, unless --yes or a dry run."""
     if not ctx.dry_run and not ctx.assume_yes:
         if not ctx.interactive():
             raise InfraError("Run from a terminal, or pass --yes.")
@@ -571,26 +581,10 @@ def teardown_all(ctx: Context, *, delete_aura: bool = False) -> int:
         )
         if answer.strip() != CONFIRM_PHRASE:
             raise InfraError("Stopped by user.")
-    child = dataclasses.replace(ctx, assume_yes=True)
-    failed: list[str] = []
-    skipped: list[str] = []
-    target = _settings_target(child)
-    attempted = _capacity_paused(child)
-    resumed = attempted and _run_step(
-        ctx, RESUME_STEP, lambda: capacity.run(child, "resume"), failed
-    )
-    if target is not None:
-        try:
-            _run_step(ctx, TARGET_STEP, lambda: _verify_target(child, target), failed)
-        except TargetMismatchError as err:
-            # Every stop after the resume undoes it.
-            note = _undo_resume(child, resumed=resumed, attempted=attempted)
-            raise InfraError(f"{STOPPED} {err}.{note} Nothing was deleted.") from err
-    for name, step in _steps(child, delete_aura=delete_aura):
-        if isinstance(step, Skipped):
-            _skip_step(ctx, name, step, skipped)
-        else:
-            _run_step(ctx, name, step, failed)
+
+
+def _finish(ctx: Context, skipped: list[str], failed: list[str]) -> int:
+    """List the skipped and failed steps. Returns 1 when any step failed."""
     ctx.log("")
     if skipped:
         ctx.warn(f"Teardown skipped: {', '.join(skipped)}")
@@ -603,6 +597,71 @@ def teardown_all(ctx: Context, *, delete_aura: bool = False) -> int:
         "and the Aura console for leftovers."
     )
     return 0
+
+
+def teardown_all(ctx: Context, *, delete_aura: bool = False) -> int:
+    """Delete every resource. Returns 1 when any step failed.
+
+    A skipped step is listed at the end and never counts as a failure. The
+    target settings are read before any resume, and the target is checked after
+    it and before any delete. Aura is kept unless ``delete_aura`` is True,
+    which needs AURA_INSTANCE_ID and is checked before anything else.
+
+    When this teardown resumed the capacity, or tried to, and the capacity is
+    not deleted by the end, the resume is undone once: after an escaping
+    exception, a skipped capacity step or a failed one.
+
+    The steps run with ``--yes``, so the one 'delete everything' question is
+    the only prompt.
+    """
+    _require_aura_id(ctx, delete_aura=delete_aura)
+    _confirm_everything(ctx)
+    child = dataclasses.replace(ctx, assume_yes=True)
+    failed: list[str] = []
+    skipped: list[str] = []
+    target = _settings_target(child)
+    attempted = _capacity_paused(child)
+    resumed = False
+    try:
+        resumed = attempted and _run_step(
+            ctx, RESUME_STEP, lambda: capacity.run(child, "resume"), failed
+        )
+        if target is not None:
+            try:
+                _run_step(
+                    ctx, TARGET_STEP, lambda: _verify_target(child, target), failed
+                )
+            except TargetMismatchError as err:
+                # Every stop after the resume undoes it, once: disarm the guard
+                # first, so a failed undo is a note and the stop still wins.
+                was_resumed, was_attempted = resumed, attempted
+                resumed = attempted = False
+                try:
+                    note = _undo_resume(
+                        child, resumed=was_resumed, attempted=was_attempted
+                    )
+                except Exception as undo_err:  # noqa: BLE001 - the stop must win.
+                    note = (
+                        f" Could not undo the Fabric capacity resume: {undo_err}."
+                        " Run: pharma-infra fabric capacity suspend."
+                    )
+                raise InfraError(
+                    f"{STOPPED} {err}.{note} Nothing was deleted."
+                ) from err
+        for name, step in _steps(child, delete_aura=delete_aura):
+            if isinstance(step, Skipped):
+                _skip_step(ctx, name, step, skipped)
+            elif name != CAPACITY_STEP:
+                _run_step(ctx, name, step, failed)
+            else:
+                resumed = False  # Once the delete starts, the state is unknown.
+                if _run_step(ctx, name, step, failed):
+                    attempted = False  # Deleted: nothing to undo.
+    except BaseException:
+        _undo_at_exit(child, resumed=resumed, attempted=attempted)
+        raise
+    _undo_at_exit(child, resumed=resumed, attempted=attempted)
+    return _finish(ctx, skipped, failed)
 
 
 def register(
