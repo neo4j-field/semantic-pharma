@@ -342,6 +342,44 @@ def test_a_denied_lookup_raises(run: Run, served: GraphReplay) -> None:
     assert _writes(served) == []
 
 
+DENIED = (
+    "403 Authorization_RequestDenied: "
+    "Insufficient privileges to complete the operation."
+)
+
+
+def test_a_failed_sp_lookup_raises_and_creates_nothing(
+    run: Run, served: GraphReplay
+) -> None:
+    # A failed lookup never reads as "no service principal".
+    r = ROLES[0]
+    denied = at(load_fixture("graph", "error_403"), "GET", _sp_filter(r))
+    served.unused += [*_start(), *_known_group(), *_known_app(r)[:2], denied]
+    with pytest.raises(InfraError) as raised:
+        run("create")
+    assert str(raised.value) == (
+        f"GET /servicePrincipals?$filter=appId eq '{r.app}' failed: {DENIED}"
+    )
+    assert _writes(served) == []
+
+
+def test_a_failed_member_check_raises_and_adds_nothing(
+    run: Run, served: GraphReplay
+) -> None:
+    # A failed check never reads as "not a member".
+    r = ROLES[0]
+    url = f"{GRAPH}/directoryObjects/{r.sp}/checkMemberGroups"
+    denied = at(load_fixture("graph", "error_403"), "POST", url)
+    served.unused += [*_start(), *_known_group(), *_known_app(r), denied]
+    with pytest.raises(InfraError) as raised:
+        run("create")
+    assert str(raised.value) == (
+        f"POST /directoryObjects/{r.sp}/checkMemberGroups failed: {DENIED}"
+    )
+    assert _checks(served) == [r.sp]
+    assert _writes(served) == []
+
+
 def test_create_checks_the_secret_lifetime(run: Run) -> None:
     with pytest.raises(InfraError, match="1 to 365"):
         run("create", {**ENV, "FABRIC_PRINCIPAL_SECRET_DAYS": "400"})
