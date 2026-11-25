@@ -16,7 +16,7 @@ Rules:
 - ``principal.id`` matches in any case. A PATCH or DELETE goes to the
   assignment's id, not the principal's.
 - A POST error other than a conflict raises with no list call.
-- A 403 or 500 on any list raises.
+- A 403, 404 or 500 on any list raises.
 - A dry run sends no request and logs each REST label.
 """
 
@@ -51,7 +51,12 @@ AID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 ROLES = f"{BASE}/workspaces/{WS}/roleAssignments"
 LABEL = f"/v1/workspaces/{WS}/roleAssignments"
 LIST_ERRORS = pytest.mark.parametrize(
-    ("status", "code"), [(403, "InsufficientScopes"), (500, "InternalError")]
+    ("status", "code"),
+    [
+        (403, "InsufficientScopes"),
+        (404, "WorkspaceNotFound"),
+        (500, "InternalError"),
+    ],
 )
 
 
@@ -274,15 +279,10 @@ def test_the_principal_id_matches_in_any_case(make_ctx: ContextFactory) -> None:
     transport.assert_all_used()
 
 
-def test_an_empty_list_removes_and_prints_nothing(
-    make_ctx: ContextFactory, capsys: pytest.CaptureFixture[str]
-) -> None:
-    ctx, transport = over(make_ctx, roles(), roles())
+def test_an_empty_list_removes_nothing(make_ctx: ContextFactory) -> None:
+    ctx, transport = over(make_ctx, roles())
     assert remove_role(ctx, WS, SP) == RoleChange("absent", None)
-    capsys.readouterr()
-    assert print_roles(ctx, WS) == ()
-    assert capsys.readouterr().out == ""
-    assert sent(transport) == [f"GET {ROLES}", f"GET {ROLES}"]
+    assert sent(transport) == [f"GET {ROLES}"]
     transport.assert_all_used()
 
 
@@ -331,6 +331,16 @@ def test_print_roles_prints_one_json_line_each(
     ]
     assert all(isinstance(item, RoleAssignment) for item in printed)
     assert sent(transport) == [f"GET {ROLES}"]
+
+
+def test_an_empty_list_prints_nothing(
+    make_ctx: ContextFactory, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ctx, transport = over(make_ctx, roles())
+    assert print_roles(ctx, WS) == ()
+    assert capsys.readouterr().out == ""
+    assert sent(transport) == [f"GET {ROLES}"]
+    transport.assert_all_used()
 
 
 # failed reads and dry runs
