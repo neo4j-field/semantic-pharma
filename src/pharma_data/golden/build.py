@@ -1,33 +1,43 @@
-"""Build eval/golden/golden_answers.json and check_rule_changes.md from the data."""
+"""Build eval/golden/golden_answers.json and check_rule_changes.md from the data.
+
+Holdout mode builds eval/golden/holdout_answers.json from the holdout questions.
+"""
 
 from __future__ import annotations
 
 import json
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
 from pharma_data.golden.checks import CHECKS, change_log
 from pharma_data.golden.db import Session, connect, load_knowledge
-from pharma_data.golden.questions import QUESTIONS, Context
+from pharma_data.golden.holdout import HOLDOUT_CHECKS, HOLDOUT_QUESTIONS
+from pharma_data.golden.questions import QUESTIONS, Answer, Context
 from pharma_data.spec import KNOWLEDGE_FILES, LAST_WEEK_END
 from pharma_semantic.shared.manifest import load_manifest
 
 ANSWERS_FILE = "golden_answers.json"
 CHANGES_FILE = "check_rule_changes.md"
+HOLDOUT_FILE = "holdout_answers.json"
 
 
-def compute_answers(data: Path) -> dict[str, dict[str, Any]]:
+def compute_answers(
+    data: Path,
+    questions: Mapping[str, Callable[[Context], Answer]] = QUESTIONS,
+    checks: Mapping[str, str] = CHECKS,
+) -> dict[str, dict[str, Any]]:
     """Run every question against the parquet in data and return the entries."""
     knowledge = {name: load_knowledge(data, name) for name in KNOWLEDGE_FILES}
     con = connect(data)
     try:
         ctx = Context(Session(con), knowledge)
         entries: dict[str, dict[str, Any]] = {}
-        for qid, question in QUESTIONS.items():
+        for qid, question in questions.items():
             answer = question(ctx)
             entries[qid] = {
                 "answer": answer,
-                "check": CHECKS[qid],
+                "check": checks[qid],
                 "golden_sql": ctx.session.take(),
             }
     finally:
@@ -35,20 +45,32 @@ def compute_answers(data: Path) -> dict[str, dict[str, Any]]:
     return entries
 
 
+def _write_key(
+    as_of: str, manifest_hash: str, entries: dict[str, dict[str, Any]], path: Path
+) -> None:
+    document = {
+        "as_of": as_of,
+        "last_week_end": LAST_WEEK_END.isoformat(),
+        "manifest_hash": manifest_hash,
+        "answers": entries,
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(document, indent=2, ensure_ascii=False) + "\n")
+
+
 def build_golden(data: Path, out: Path) -> dict[str, dict[str, Any]]:
     """Compute the golden answers and write them with the check rule log."""
     manifest = load_manifest(data / "manifest.json")
     entries = compute_answers(data)
-    document = {
-        "as_of": manifest.as_of,
-        "last_week_end": LAST_WEEK_END.isoformat(),
-        "manifest_hash": manifest.manifest_hash,
-        "answers": entries,
-    }
-    out.mkdir(parents=True, exist_ok=True)
-    (out / ANSWERS_FILE).write_text(
-        json.dumps(document, indent=2, ensure_ascii=False) + "\n"
-    )
+    _write_key(manifest.as_of, manifest.manifest_hash, entries, out / ANSWERS_FILE)
     answers = {qid: e["answer"] for qid, e in entries.items()}
     (out / CHANGES_FILE).write_text(change_log(answers, manifest.manifest_hash))
+    return entries
+
+
+def build_holdout(data: Path, out: Path) -> dict[str, dict[str, Any]]:
+    """Compute the holdout answers and write them. The check rule log is untouched."""
+    manifest = load_manifest(data / "manifest.json")
+    entries = compute_answers(data, HOLDOUT_QUESTIONS, HOLDOUT_CHECKS)
+    _write_key(manifest.as_of, manifest.manifest_hash, entries, out / HOLDOUT_FILE)
     return entries

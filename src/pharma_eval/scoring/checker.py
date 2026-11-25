@@ -522,11 +522,44 @@ def number_anywhere(text: str, expected: float, rel_tol: float) -> bool:
     return any(abs(v - expected) <= abs(expected) * rel_tol for v in numbers(text))
 
 
-def trend_near(text: str, labels: Sequence[str], words: Sequence[str]) -> bool:
+def _trend_re(words: Sequence[str]) -> re.Pattern[str]:
+    """A pattern for trend words. Most are stems, as 'declin' for 'declining'.
+    'Up' and 'down' are whole words, or take a suffix such as 'ward' or 'turn', so
+    'update' and 'downstream' do not match."""
+    suffix = r"(?:-?(?:wards?|ticks?|turns?|trends?|swings?))?"
+    return re.compile(
+        "|".join(
+            rf"(?<![\w-]){w}{suffix}(?![\w-])"
+            if w in ("up", "down")
+            else rf"(?<![a-z]){re.escape(w)}"
+            for w in words
+        )
+    )
+
+
+_SHARE_UP_RE = _trend_re(UP_WORDS)
+_SHARE_DOWN_RE = _trend_re(DOWN_WORDS)
+# An en or em dash between words, as between 'Commercial' and 'up 3 pts',
+# separates them. normalize() makes it a hyphen, which would join them, so it is
+# padded with spaces first.
+_WORD_DASH_RE = re.compile("[\u2013\u2014]")
+
+
+def trend_near(text: str, labels: Sequence[str], pattern: re.Pattern[str]) -> bool:
+    """Whether a line naming a label holds a trend word that pattern matches.
+
+    The word must state the trend, as _states_trend reads it. So 'Part D is not
+    declining' and 'break Part D down by plan' say nothing.
+    """
     for label in labels:
         for snippet in snippets(text, label):
-            low = normalize(snippet)
-            if any(re.search(rf"(?<![a-z]){re.escape(w)}", low) for w in words):
+            low = normalize(_WORD_DASH_RE.sub(" - ", snippet))
+            low = _EMPHASIS_RE.sub(" ", low)
+            if any(
+                _states_trend(clause, m)
+                for clause in _TREND_CLAUSE_END_RE.split(low)
+                for m in pattern.finditer(clause)
+            ):
                 return True
     return False
 
@@ -728,14 +761,14 @@ def check_share_by_channel(inp: CheckInput) -> list[Fact]:
     facts.append(
         Fact(
             "Commercial trending up",
-            trend_near(inp.answer, CHANNEL_LABELS["Commercial"], UP_WORDS),
+            trend_near(inp.answer, CHANNEL_LABELS["Commercial"], _SHARE_UP_RE),
             main=False,
         )
     )
     facts.append(
         Fact(
             "Medicare Part D trending down",
-            trend_near(inp.answer, CHANNEL_LABELS["Medicare Part D"], DOWN_WORDS),
+            trend_near(inp.answer, CHANNEL_LABELS["Medicare Part D"], _SHARE_DOWN_RE),
             main=False,
         )
     )
@@ -1706,31 +1739,45 @@ _TREND_REACH = 80
 _NEGATIONS = _words("not no never without nor neither isn aren wasn weren doesn didn")
 # Words before 'up' that make it part of another verb, as in 'speed up the PO'.
 _UP_VERBS = _words("speed follow set back build make step ramp scale stock top pick")
+# Words before 'down' that make it part of another verb, as in 'break Part D down
+# by plan'.
+_DOWN_VERBS = _words("break broke drill narrow write wrote written shut")
+
+
+def _states_trend(clause: str, match: re.Match[str]) -> bool:
+    """Whether a trend word in a clause states a trend.
+
+    A negation among the three words before it, as in 'not rising', makes it say
+    nothing. So does a verb that 'up' belongs to, as in 'speed up', or 'to' after
+    'up', as in 'up to 3 weeks'. So does a verb among the three words before
+    'down' that it belongs to, as in 'break Part D down'.
+    """
+    before = _WORD_RE.findall(clause[: match.start()])[-3:]
+    if not _NEGATIONS.isdisjoint(before):
+        return False
+    if match.group() == "up":
+        return not (
+            (before and before[-1].startswith(tuple(_UP_VERBS)))
+            or clause[match.end() :].lstrip().startswith("to ")
+        )
+    if match.group() == "down":
+        return not any(word.startswith(tuple(_DOWN_VERBS)) for word in before)
+    return True
 
 
 def _up_word_for_demand(clause: str, match: re.Match[str]) -> bool:
     """Whether an up word in a clause says demand is rising.
 
     It must follow a demand word within _TREND_REACH characters, as in 'TRx is
-    up', or come right before one, as in 'rising demand'. A negation among the
-    three words before it, as in 'not rising demand', makes it say nothing. So
-    does a verb that 'up' belongs to, as in 'speed up', or 'to' after 'up', as in
-    'up to 3 weeks'.
+    up', or come right before one, as in 'rising demand'. It must also state a
+    trend, as _states_trend reads it, so 'not rising demand' says nothing.
     """
     near = any(
         0 <= match.start() - d.end() <= _TREND_REACH
         or (match.end() <= d.start() and not clause[match.end() : d.start()].strip())
         for d in _DEMAND_RE.finditer(clause)
     )
-    if not near:
-        return False
-    before = _WORD_RE.findall(clause[: match.start()])[-3:]
-    if not _NEGATIONS.isdisjoint(before):
-        return False
-    return match.group() != "up" or not (
-        (before and before[-1].startswith(tuple(_UP_VERBS)))
-        or clause[match.end() :].lstrip().startswith("to ")
-    )
+    return near and _states_trend(clause, match)
 
 
 def _says_demand_up(answer: str) -> bool:

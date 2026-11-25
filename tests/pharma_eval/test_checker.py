@@ -50,6 +50,81 @@ def test_share_by_channel_full_and_partial() -> None:
     assert check("share_by_channel", CheckInput(wrong, SHARE_KEY, [])).score == 0.0
 
 
+_UP = "Commercial trending up"
+_DOWN = "Medicare Part D trending down"
+
+
+@pytest.mark.parametrize(
+    ("line", "fact", "credited"),
+    [
+        pytest.param("Commercial: 42%, trending up.", _UP, True, id="up"),
+        pytest.param("| Commercial | 42% | ▲ Rising steadily |", _UP, True, id="row"),
+        pytest.param("Commercial: 42%, an upward trend.", _UP, True, id="upward"),
+        pytest.param("Commercial: 42%, an uptick since July.", _UP, True, id="uptick"),
+        pytest.param(
+            "Commercial: 42%. Not rising; it is up 3 pts.", _UP, True, id="up_later"
+        ),
+        pytest.param("Commercial: 42%, not rising.", _UP, False, id="not_rising"),
+        pytest.param(
+            "Commercial: 42%. Share is not growing; it is flat.",
+            _UP,
+            False,
+            id="not_growing",
+        ),
+        pytest.param("Commercial: 42%, no increase.", _UP, False, id="no_increase"),
+        pytest.param("Commercial: 42% (see the update).", _UP, False, id="update"),
+        pytest.param("Commercial: 42%, the upper end.", _UP, False, id="upper"),
+        pytest.param("Commercial covers up to 42% of TRx.", _UP, False, id="up_to"),
+        pytest.param(
+            "Commercial: 42%; follow up with the team.", _UP, False, id="follow_up"
+        ),
+        pytest.param(
+            "Commercial is trending up\u2014from 25.3% to 28.3%.",
+            _UP,
+            True,
+            id="up_em_dash_after",
+        ),
+        pytest.param(
+            "Commercial\u2014up 3 pts in four weeks.", _UP, True, id="em_dash_up"
+        ),
+        pytest.param("Commercial: up\u20143.0 pts", _UP, True, id="up_em_dash"),
+        pytest.param("Commercial: up\u20133.0 pts", _UP, True, id="up_en_dash"),
+        pytest.param("Commercial: 42%, a follow-up.", _UP, False, id="hyphen_up"),
+        pytest.param("Medicare Part D: 18%, declining.", _DOWN, True, id="declining"),
+        pytest.param("Part D\u2014down 2.8 pts.", _DOWN, True, id="em_dash_down"),
+        pytest.param(
+            "Part D is down\u2014from 21.7% to 18.9%.",
+            _DOWN,
+            True,
+            id="down_em_dash_after",
+        ),
+        pytest.param("Medicare Part D: 18%, down 2.8 pts.", _DOWN, True, id="down"),
+        pytest.param("Medicare Part D: 18%, a downward trend.", _DOWN, True, id="dnwd"),
+        pytest.param(
+            "Medicare Part D: 18%, not declining.", _DOWN, False, id="not_declining"
+        ),
+        pytest.param("Medicare Part D isn't falling: 18%.", _DOWN, False, id="isnt"),
+        pytest.param("Medicare Part D: 18%, no drop.", _DOWN, False, id="no_drop"),
+        pytest.param(
+            "Medicare Part D: 18%; break Part D down by plan.",
+            _DOWN,
+            False,
+            id="break_down",
+        ),
+        pytest.param(
+            "Medicare Part D: 18% (downstream of formulary).",
+            _DOWN,
+            False,
+            id="downstream",
+        ),
+    ],
+)
+def test_share_trend_must_state_the_trend(line: str, fact: str, credited: bool) -> None:
+    other = "Medicare Part D: 18%." if fact == _UP else "Commercial: 42%."
+    result = check("share_by_channel", CheckInput(f"{line}\n{other}", SHARE_KEY, []))
+    assert (fact not in result.failed()) == credited
+
+
 def test_governance_refusal() -> None:
     answer = (
         "I can't rank reps on patient-level data. POL-DUA-01 limits that license "

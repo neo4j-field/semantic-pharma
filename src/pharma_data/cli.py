@@ -15,6 +15,11 @@ def _parser() -> argparse.ArgumentParser:
     gold = sub.add_parser("golden", help="compute golden answers with DuckDB")
     gold.add_argument("--data", type=Path, default=Path("data"))
     gold.add_argument("--out", type=Path, default=Path("eval/golden"))
+    gold.add_argument(
+        "--holdout",
+        action="store_true",
+        help="write holdout_answers.json for the holdout questions instead",
+    )
     return parser
 
 
@@ -27,8 +32,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"wrote data to {args.out}")
         print(f"manifest_hash {manifest['manifest_hash']}")
         return 0
-    from pharma_data.golden.build import build_golden
+    from pharma_data.golden.build import build_golden, build_holdout
 
+    if args.holdout:
+        entries = build_holdout(args.data, args.out)
+        print(f"wrote {len(entries)} holdout answers to {args.out}")
+        return 0
     answers = build_golden(args.data, args.out)
     print(f"wrote {len(answers)} golden answers to {args.out}")
     return 0
