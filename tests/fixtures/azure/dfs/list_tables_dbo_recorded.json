@@ -1,0 +1,188 @@
+{
+  "source": "recorded",
+  "doc": null,
+  "request": {
+    "method": "GET",
+    "url": "https://onelake.dfs.fabric.microsoft.com/11111111-1111-1111-1111-111111111111?resource=filesystem&directory=22222222-2222-2222-2222-222222222222%2FTables%2Fdbo&recursive=false"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "x-ms-version": "2026-10-06"
+    },
+    "body": {
+      "paths": [
+        {
+          "name": "22222222-2222-2222-2222-222222222222/Tables/dbo/BOM",
+          "isDirectory": "true",
+          "creationTime": "134400650383482400",
+          "lastModified": "Wed, 25 Nov 2026 07:23:58 GMT",
+          "etag": "0x8DF4AC512275FA4",
+          "contentLength": "0",
+          "owner": "ffffffff-ffff-4fff-8fff-000000000001",
+          "group": "ffffffff-ffff-4fff-8fff-000000000001",
+          "permissions": "rwxr-x---",
+          "expiryTime": "0"
+        },
+        {
+          "name": "22222222-2222-2222-2222-222222222222/Tables/dbo/BOM_FLAT_LEGACY",
+          "isDirectory": "true",
+          "creationTime": "134400650589591248",
+          "lastModified": "Wed, 25 Nov 2026 07:24:18 GMT",
+          "etag": "0x8DF4AC51E7058A4",
+          "contentLength": "0",
+          "owner": "ffffffff-ffff-4fff-8fff-000000000001",
+          "group": "ffffffff-ffff-4fff-8fff-000000000001",
+          "permissions": "rwxr-x---",
+          "expiryTime": "0"
+        },
+        {
+          "name": "22222222-2222-2222-2222-222222222222/Tables/dbo/DC",
+          "isDirectory": "true",
+          "creationTime": "134400652252526396",
+          "lastModified": "Wed, 25 Nov 2026 07:27:05 GMT",
+          "etag": "0x8DF4AC5818EB8D0",
+          "contentLength": "0",
+          "owner": "ffffffff-ffff-4fff-8fff-000000000001",
+          "group": "ffffffff-ffff-4fff-8fff-000000000001",
+          "permissions": "rwxr-x---",
+          "expiryTime": "0"
+        },
+        {
+          "name": "22222222-2222-2222-2222-222222222222/Tables/dbo/DC_INV",
+          "isDirectory": "true",
+          "creationTime": "134400652442777348",
+          "lastModified": "Wed, 25 Nov 2026 07:27:24 GMT",
+          "etag": "0x8DF4AC58CE5B8D0",
+          "contentLength": "0",
+          "owner": "ffffffff-ffff-4fff-8fff-000000000001",
+          "group": "ffffffff-ffff-4fff-8fff-000000000001",
+          "permissions": "rwxr-x---",
+          "expiryTime": "0"
+        },
+        {
+          "name": "22222222-2222-2222-2222-222222222222/Tables/dbo/MATERIAL",
+          "isDirectory": "true",
+          "creationTime": "134400650175049480",
+          "lastModified": "Wed, 25 Nov 2026 07:23:37 GMT",
+          "etag": "0x8DF4AC505BAF0A8",
+          "contentLength": "0",
+          "owner": "ffffffff-ffff-4fff-8fff-000000000001",
+          "group": "ffffffff-ffff-4fff-8fff-000000000001",
+          "permissions": "rwxr-x---",
+          "expiryTime": "0"
+        },
+        {
+          "name": "22222222-2222-2222-2222-222222222222/Tables/dbo/MATERIAL_NDC_XREF",
+          "isDirectory": "true",
+          "creationTime": "134400648931614504",
+          "lastModified": "Wed, 25 Nov 2026 07:21:33 GMT",
+          "etag": "0x8DF4AC4BB9DA0C4",
+          "contentLength": "0",
+          "owner": "ffffffff-ffff-4fff-8fff-000000000001",
+          "group": "ffffffff-ffff-4fff-8fff-000000000001",
+          "permissions": "rwxr-x---",
+          "expiryTime": "0"
+        },
+        {
+          "name": "22222222-2222-2222-2222-222222222222/Tables/dbo/PLANT",
+          "isDirectory": "true",
+          "creationTime": "134400651215808416",
+          "lastModified": "Wed, 25 Nov 2026 07:25:21 GMT",
+          "etag": "0x8DF4AC543C3A94C",
+          "contentLength": "0",
+          "owner": "ffffffff-ffff-4fff-8fff-000000000001",
+          "group": "ffffffff-ffff-4fff-8fff-000000000001",
+          "permissions": "rwxr-x---",
+          "expiryTime": "0"
+        },
+        {
+          "name": "22222222-2222-2222-2222-222222222222/Tables/dbo/PLANT_MATERIAL",
+          "isDirectory": "true",
+          "creationTime": "134400651428770564",
+          "lastModified": "Wed, 25 Nov 2026 07:25:42 GMT",
+          "etag": "0x8DF4AC550753478",
+          "contentLength": "0",
+          "owner": "ffffffff-ffff-4fff-8fff-000000000001",
+          "group": "ffffffff-ffff-4fff-8fff-000000000001",
+          "permissions": "rwxr-x---",
+          "expiryTime": "0"
+        },
+        {
+          "name": "22222222-2222-2222-2222-222222222222/Tables/dbo/PURCH_ORD",
+          "isDirectory": "true",
+          "creationTime": "134400651844672916",
+          "lastModified": "Wed, 25 Nov 2026 07:26:24 GMT",
+          "etag": "0x8DF4AC5693F5F88",
+          "contentLength": "0",
+          "owner": "ffffffff-ffff-4fff-8fff-000000000001",
+          "group": "ffffffff-ffff-4fff-8fff-000000000001",
+          "permissions": "rwxr-x---",
+          "expiryTime": "0"
+        },
+        {
+          "name": "22222222-2222-2222-2222-222222222222/Tables/dbo/PURCH_ORD_ARCHIVE",
+          "isDirectory": "true",
+          "creationTime": "134400652049184292",
+          "lastModified": "Wed, 25 Nov 2026 07:26:44 GMT",
+          "etag": "0x8DF4AC5756FF7BC",
+          "contentLength": "0",
+          "owner": "ffffffff-ffff-4fff-8fff-000000000001",
+          "group": "ffffffff-ffff-4fff-8fff-000000000001",
+          "permissions": "rwxr-x---",
+          "expiryTime": "0"
+        },
+        {
+          "name": "22222222-2222-2222-2222-222222222222/Tables/dbo/SUPPLIER",
+          "isDirectory": "true",
+          "creationTime": "134400650799118724",
+          "lastModified": "Wed, 25 Nov 2026 07:24:39 GMT",
+          "etag": "0x8DF4AC52AED7B1C",
+          "contentLength": "0",
+          "owner": "ffffffff-ffff-4fff-8fff-000000000001",
+          "group": "ffffffff-ffff-4fff-8fff-000000000001",
+          "permissions": "rwxr-x---",
+          "expiryTime": "0"
+        },
+        {
+          "name": "22222222-2222-2222-2222-222222222222/Tables/dbo/SUPPLIER_MATERIAL",
+          "isDirectory": "true",
+          "creationTime": "134400651011435384",
+          "lastModified": "Wed, 25 Nov 2026 07:25:01 GMT",
+          "etag": "0x8DF4AC537952D38",
+          "contentLength": "0",
+          "owner": "ffffffff-ffff-4fff-8fff-000000000001",
+          "group": "ffffffff-ffff-4fff-8fff-000000000001",
+          "permissions": "rwxr-x---",
+          "expiryTime": "0"
+        },
+        {
+          "name": "22222222-2222-2222-2222-222222222222/Tables/dbo/WHSLR",
+          "isDirectory": "true",
+          "creationTime": "134400652651727584",
+          "lastModified": "Wed, 25 Nov 2026 07:27:45 GMT",
+          "etag": "0x8DF4AC5995A0C78",
+          "contentLength": "0",
+          "owner": "ffffffff-ffff-4fff-8fff-000000000001",
+          "group": "ffffffff-ffff-4fff-8fff-000000000001",
+          "permissions": "rwxr-x---",
+          "expiryTime": "0"
+        },
+        {
+          "name": "22222222-2222-2222-2222-222222222222/Tables/dbo/WHSLR_SHIP",
+          "isDirectory": "true",
+          "creationTime": "134400652850314452",
+          "lastModified": "Wed, 25 Nov 2026 07:28:05 GMT",
+          "etag": "0x8DF4AC5A5303E74",
+          "contentLength": "0",
+          "owner": "ffffffff-ffff-4fff-8fff-000000000001",
+          "group": "ffffffff-ffff-4fff-8fff-000000000001",
+          "permissions": "rwxr-x---",
+          "expiryTime": "0"
+        }
+      ],
+      "ContinuationToken": null
+    }
+  }
+}

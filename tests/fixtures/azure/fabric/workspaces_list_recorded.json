@@ -1,0 +1,72 @@
+{
+  "source": "recorded",
+  "doc": null,
+  "request": {
+    "method": "GET",
+    "url": "https://api.fabric.microsoft.com/v1/workspaces"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "value": [
+        {
+          "id": "ffffffff-ffff-4fff-8fff-000000000001",
+          "displayName": "Other Workspace 1",
+          "description": "",
+          "type": "Workspace",
+          "capacityId": "ffffffff-ffff-4fff-8fff-000000000002",
+          "capacityRegion": "West US",
+          "licensingInfo": {
+            "licensingMode": "Capacity"
+          }
+        },
+        {
+          "id": "ffffffff-ffff-4fff-8fff-000000000003",
+          "displayName": "Other Personal 2",
+          "description": "",
+          "type": "Personal",
+          "capacityRegion": "West US",
+          "licensingInfo": {
+            "licensingMode": "Pro"
+          }
+        },
+        {
+          "id": "ffffffff-ffff-4fff-8fff-000000000004",
+          "displayName": "Other Workspace 3",
+          "description": "",
+          "type": "Workspace",
+          "capacityId": "ffffffff-ffff-4fff-8fff-000000000005",
+          "capacityRegion": "West US",
+          "licensingInfo": {
+            "licensingMode": "Capacity"
+          }
+        },
+        {
+          "id": "ffffffff-ffff-4fff-8fff-000000000006",
+          "displayName": "Other Workspace 4",
+          "description": "",
+          "type": "Workspace",
+          "capacityId": "ffffffff-ffff-4fff-8fff-000000000005",
+          "capacityRegion": "West US",
+          "licensingInfo": {
+            "licensingMode": "Capacity"
+          }
+        },
+        {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "displayName": "semantic-pharma",
+          "description": "",
+          "type": "Workspace",
+          "capacityId": "22222222-2222-4222-8222-222222222222",
+          "capacityRegion": "East US",
+          "licensingInfo": {
+            "licensingMode": "Capacity"
+          }
+        }
+      ]
+    }
+  }
+}
