@@ -3,23 +3,42 @@
 The workspace has no charge of its own. Everything in it runs on the capacity.
 ``create`` writes the workspace id, the Lakehouse id and the SQL
 analytics endpoint to the root ``.env``.
+
+Every call goes to the Fabric REST API through ``FabricItems``, inside
+``ctx.read`` or ``ctx.change``, so a dry run logs the REST label and sends
+nothing. Only a 404 or a name with no match reads as missing. Any other
+failed read raises a ``FabricApiError`` that names the step.
 """
 
 from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from dataclasses import dataclass
 
 from pharma_infra.core.cli import CommandGroup
-from pharma_infra.core.context import Context, InfraError
-from pharma_load.fabric_api import FabricApiError, FabricClient, Pacing
-from pharma_load.fabric_items import FabricItems
+from pharma_infra.core.context import Context, InfraConfigError, InfraError
+from pharma_load.fabric_api import (
+    FabricApiError,
+    FabricClient,
+    FabricNotFoundError,
+    Pacing,
+)
+from pharma_load.fabric_items import FabricItems, Lakehouse
 from pharma_settings.resources import DEFAULT_NAMES
 
 DEFAULT_LAKEHOUSE = DEFAULT_NAMES.lakehouse
+CAPACITY_PLACEHOLDER = "<capacity-id>"
+WORKSPACE_PLACEHOLDER = "<workspace-id>"
+LAKEHOUSE_PLACEHOLDER = "<lakehouse-id>"
+ENDPOINT_PLACEHOLDER = "<sql-endpoint>"
 GET_WORKSPACE = "Get Fabric workspace for FABRIC_WORKSPACE_ID"
 GET_LAKEHOUSE = "Get Fabric Lakehouse for FABRIC_LAKEHOUSE_ID"
 _ID_KEYS = frozenset({"id", "workspaceId"})
+DELETE_NEEDS_ID = (
+    "workspace delete needs FABRIC_WORKSPACE_ID. Get it from the read-only "
+    "`pharma-infra fabric workspace show` or from the Fabric portal."
+)
 
 EPILOG = """\
 actions:
@@ -31,7 +50,7 @@ actions:
 
 Needs: FABRIC_WORKSPACE_NAME, FABRIC_CAPACITY_NAME (create only)
        FABRIC_LAKEHOUSE_NAME (default SUPPLY_DEMO)
-Run "fab auth login" first. The workspace name must not contain spaces or slashes.
+Run "az login" first. The workspace name must not contain spaces or slashes.
 """
 
 
@@ -52,12 +71,20 @@ def fab_exists(ctx: Context, path: str) -> bool:
     return re.search(r"\btrue\b", done.stdout, re.IGNORECASE) is not None
 
 
-def _fab_get(ctx: Context, placeholder: str, path: str, query: str) -> str:
-    return (
-        ctx.capture(placeholder, ["fab", "get", path, "-q", query])
-        .replace('"', "")
-        .strip()
-    )
+@dataclass(frozen=True)
+class FabricIds:
+    """The ids ``create`` writes to .env. None of them is secret."""
+
+    workspace_id: str
+    lakehouse_id: str
+    sql_endpoint: str
+
+    def as_env(self) -> dict[str, str]:
+        return {
+            "FABRIC_WORKSPACE_ID": self.workspace_id,
+            "FABRIC_LAKEHOUSE_ID": self.lakehouse_id,
+            "FABRIC_SQL_ENDPOINT": self.sql_endpoint,
+        }
 
 
 def _items(ctx: Context) -> FabricItems:
@@ -78,6 +105,14 @@ def _step[T](what: str, call: Callable[[], T]) -> T:
         ) from error
 
 
+def _or_none[T](what: str, call: Callable[[], T]) -> T | None:
+    """``call()``, or None when Fabric answers 404. Any other error raises."""
+    try:
+        return _step(what, call)
+    except FabricNotFoundError:
+        return None
+
+
 def _check(what: str, *fields: tuple[str, str, str]) -> None:
     """Raise on the first ``(key, expected, actual)`` field that differs.
 
@@ -90,6 +125,212 @@ def _check(what: str, *fields: tuple[str, str, str]) -> None:
             same = actual == expected
         if not same:
             raise InfraError(f"{what}: expected {key} {expected!r}, got {actual!r}")
+
+
+def _capacity_id(ctx: Context, items: FabricItems, name: str) -> str:
+    """The id of the capacity named ``name``. No match raises."""
+
+    def call() -> str:
+        found = _step(f"Find Fabric capacity {name}", lambda: items.find_capacity(name))
+        if found is None:
+            raise InfraError(
+                f"No Fabric capacity named {name!r} is visible to this sign-in. "
+                "Check FABRIC_CAPACITY_NAME, "
+                "or run pharma-infra fabric capacity create."
+            )
+        return found.id
+
+    return ctx.read(f"GET /v1/capacities # find {name}", call, CAPACITY_PLACEHOLDER)
+
+
+def _workspace_id(
+    ctx: Context, items: FabricItems, placeholder: str | None
+) -> str | None:
+    """The workspace id, or None when it does not exist.
+
+    It GETs FABRIC_WORKSPACE_ID when that is set, so a workspace this sign-in
+    cannot read raises instead of looking absent. A dry run returns
+    ``placeholder``.
+    """
+    name = ctx.get("FABRIC_WORKSPACE_NAME")
+    configured = ctx.get("FABRIC_WORKSPACE_ID")
+    if not configured:
+
+        def by_name() -> str | None:
+            what = f"Find Fabric workspace {name}"
+            found = _step(what, lambda: items.find_workspace(name))
+            return None if found is None else found.id
+
+        return ctx.read(f"GET /v1/workspaces # find {name}", by_name, placeholder)
+
+    def by_id() -> str | None:
+        found = _or_none(GET_WORKSPACE, lambda: items.get_workspace(configured))
+        if found is None:
+            return None
+        _check(GET_WORKSPACE, ("displayName", name, found.display_name))
+        return found.id
+
+    return ctx.read(f"GET /v1/workspaces/{configured}", by_id, placeholder)
+
+
+def _lakehouse(ctx: Context, items: FabricItems, workspace_id: str) -> Lakehouse | None:
+    """The Lakehouse, or None when it does not exist or on a dry run.
+
+    It GETs FABRIC_LAKEHOUSE_ID when that is set, else matches the name.
+    """
+    name = ctx.resources.lakehouse
+    configured = ctx.get("FABRIC_LAKEHOUSE_ID")
+    path = f"/v1/workspaces/{workspace_id}/lakehouses"
+    if not configured:
+
+        def by_name() -> Lakehouse | None:
+            what = f"Find Fabric Lakehouse {name}"
+            return _step(what, lambda: items.find_lakehouse(workspace_id, name))
+
+        return ctx.read(f"GET {path} # find {name}", by_name, None)
+
+    def by_id() -> Lakehouse | None:
+        found = _or_none(
+            GET_LAKEHOUSE, lambda: items.get_lakehouse(workspace_id, configured)
+        )
+        if found is not None:
+            _check(
+                GET_LAKEHOUSE,
+                ("workspaceId", workspace_id, found.workspace_id),
+                ("displayName", name, found.display_name),
+            )
+        return found
+
+    return ctx.read(f"GET {path}/{configured}", by_id, None)
+
+
+def _endpoint(lakehouse: Lakehouse) -> str:
+    """The SQL endpoint's connection string. An endpoint that is not ready raises."""
+    sql = lakehouse.properties.sql_endpoint_properties
+    status = "missing" if sql is None else sql.provisioning_status
+    if sql is not None and status == "Success" and sql.connection_string:
+        return sql.connection_string
+    name = lakehouse.display_name
+    if status == "Failed":
+        raise InfraError(
+            f"The SQL endpoint of Lakehouse {name} failed to provision. "
+            "Check the Lakehouse in the Fabric portal."
+        )
+    raise InfraError(
+        f"The SQL endpoint of Lakehouse {name} is still provisioning: its "
+        f"provisioningStatus is {status}. Wait a minute, then rerun "
+        "pharma-infra fabric workspace show. Rerun create to write the ids to .env."
+    )
+
+
+def _report(ctx: Context, workspace_id: str, lakehouse: Lakehouse | None) -> FabricIds:
+    """Print the ids. Only a dry run has no Lakehouse, and it prints placeholders."""
+    if lakehouse is None:
+        ids = FabricIds(workspace_id, LAKEHOUSE_PLACEHOLDER, ENDPOINT_PLACEHOLDER)
+    else:
+        if lakehouse.properties.default_schema is None:
+            ctx.warn(
+                f"Lakehouse {lakehouse.display_name} reports no defaultSchema, so "
+                "schemas are not enabled on it. The loads need a schema-enabled "
+                "Lakehouse."
+            )
+        ids = FabricIds(workspace_id, lakehouse.id, _endpoint(lakehouse))
+    for name, value in ids.as_env().items():
+        print(f"{name}={value}")
+    return ids
+
+
+def _create(ctx: Context, items: FabricItems) -> FabricIds:
+    """Create what is missing on the capacity, and return the ids."""
+    name = ctx.get("FABRIC_WORKSPACE_NAME")
+    capacity_name = ctx.get("FABRIC_CAPACITY_NAME")
+    capacity_id = _capacity_id(ctx, items, capacity_name)
+    found_id = _workspace_id(ctx, items, None)
+    if found_id is not None:
+        ctx.log(f"Workspace {name} already exists.")
+        workspace_id = found_id
+    else:
+        ctx.confirm(
+            f"Create Fabric workspace {name} on capacity {capacity_name}? "
+            "It adds no charge beyond the capacity."
+        )
+        made = ctx.change(
+            "POST /v1/workspaces",
+            lambda: _step(
+                f"Create Fabric workspace {name}",
+                lambda: items.create_workspace(name, capacity_id),
+            ),
+        )
+        workspace_id = WORKSPACE_PLACEHOLDER if made is None else made.id
+    lakehouse_name = ctx.resources.lakehouse
+    lakehouse = _lakehouse(ctx, items, workspace_id)
+    if lakehouse is not None:
+        ctx.log(f"Lakehouse {lakehouse_name} already exists.")
+        return _report(ctx, workspace_id, lakehouse)
+    path = f"/v1/workspaces/{workspace_id}/lakehouses"
+    # The POST and the poll of its 202 both run inside ctx.change.
+    item = ctx.change(
+        f"POST {path}",
+        lambda: _step(
+            f"Create Fabric Lakehouse {lakehouse_name}",
+            lambda: items.create_lakehouse(workspace_id, lakehouse_name),
+        ),
+    )
+    if item is not None:
+        item_id = item.id
+        lakehouse = ctx.read(
+            f"GET {path}/{item_id}",
+            lambda: _step(
+                f"Get new Fabric Lakehouse {lakehouse_name}",
+                lambda: items.get_lakehouse(workspace_id, item_id),
+            ),
+            None,
+        )
+    return _report(ctx, workspace_id, lakehouse)
+
+
+def _show(ctx: Context, items: FabricItems) -> FabricIds:
+    name = ctx.get("FABRIC_WORKSPACE_NAME")
+    placeholder = ctx.get("FABRIC_WORKSPACE_ID") or WORKSPACE_PLACEHOLDER
+    workspace_id = _workspace_id(ctx, items, placeholder)
+    if workspace_id is None:
+        raise InfraError(
+            f"Fabric workspace {name} does not exist. "
+            "Run pharma-infra fabric workspace create."
+        )
+    lakehouse = _lakehouse(ctx, items, workspace_id)
+    if lakehouse is None and not ctx.dry_run:
+        raise InfraError(
+            f"Fabric Lakehouse {ctx.resources.lakehouse} does not exist in workspace "
+            f"{name}. Run pharma-infra fabric workspace create."
+        )
+    return _report(ctx, workspace_id, lakehouse)
+
+
+def _delete(ctx: Context, items: FabricItems) -> None:
+    """Delete the workspace FABRIC_WORKSPACE_ID, after checking its name.
+
+    It never finds the workspace by name, so an unset id raises before any call.
+    """
+    name = ctx.get("FABRIC_WORKSPACE_NAME")
+    workspace_id = ctx.get("FABRIC_WORKSPACE_ID")
+    if not workspace_id:
+        raise InfraConfigError(DELETE_NEEDS_ID)
+    found = _workspace_id(ctx, items, workspace_id)
+    if found is None:
+        ctx.log(f"Workspace {name} ({workspace_id}) does not exist. Nothing to delete.")
+        return
+    ctx.confirm(
+        f"Delete Fabric workspace {name} ({workspace_id}) and every item in it, "
+        f"including {ctx.resources.lakehouse}?"
+    )
+    ctx.change(
+        f"DELETE /v1/workspaces/{workspace_id}",
+        lambda: _step(
+            f"Delete Fabric workspace {name}",
+            lambda: items.delete_workspace(workspace_id),
+        ),
+    )
 
 
 def _verify_workspace(ctx: Context, items: FabricItems) -> None:
@@ -145,70 +386,28 @@ def verify_workspace_ids(ctx: Context) -> None:
     _verify_lakehouse(ctx, items)
 
 
-def _ids(ctx: Context) -> dict[str, str]:
-    """The workspace id, the Lakehouse id and the SQL endpoint. None is secret."""
-    ws, lh = workspace_path(ctx), lakehouse_path(ctx)
-    ids = {
-        "FABRIC_WORKSPACE_ID": _fab_get(ctx, "<workspace-id>", ws, "id"),
-        "FABRIC_LAKEHOUSE_ID": _fab_get(ctx, "<lakehouse-id>", lh, "id"),
-        "FABRIC_SQL_ENDPOINT": _fab_get(
-            ctx,
-            "<sql-endpoint>",
-            lh,
-            "properties.sqlEndpointProperties.connectionString",
-        ),
-    }
-    for name, value in ids.items():
-        print(f"{name}={value}")
-    return ids
-
-
 def run(ctx: Context, action: str) -> int:
     """Create, show or delete the workspace and the schema-enabled Lakehouse.
 
     The workspace has no charge of its own. Everything in it runs on the capacity.
     """
-    ctx.require_cmd("fab")
     ctx.require_env("FABRIC_WORKSPACE_NAME")
-    lakehouse = ctx.default_env("FABRIC_LAKEHOUSE_NAME", DEFAULT_LAKEHOUSE)
-    ws, lh = workspace_path(ctx), lakehouse_path(ctx)
+    ctx.default_env("FABRIC_LAKEHOUSE_NAME", DEFAULT_LAKEHOUSE)
     match action:
         case "create":
             ctx.require_env("FABRIC_CAPACITY_NAME")
-            capacity_name = ctx.get("FABRIC_CAPACITY_NAME")
-            if fab_exists(ctx, ws):
-                ctx.log(f"Workspace {ws} already exists.")
-            else:
-                ctx.confirm(
-                    f"Create Fabric workspace {ws} on capacity {capacity_name}? "
-                    "It adds no charge beyond the capacity."
-                )
-                ctx.run(["fab", "mkdir", ws, "-P", f"capacityName={capacity_name}"])
-            if fab_exists(ctx, lh):
-                ctx.log(
-                    f"Lakehouse {lh} already exists. Check that schemas are enabled "
-                    f"with: fab get {lh} -q properties.defaultSchema"
-                )
-            else:
-                # enableSchemas=true sends creationPayload.enableSchemas to the
-                # Fabric create item API.
-                ctx.run(["fab", "mkdir", lh, "-P", "enableSchemas=true"])
-            ctx.save_env(_ids(ctx), "Written by pharma-infra fabric workspace create")
+            ids = _create(ctx, _items(ctx))
+            ctx.save_env(
+                ids.as_env(), "Written by pharma-infra fabric workspace create"
+            )
             ctx.log(
                 "Next: set the workspace OneLake SAS setting by hand. "
                 "See infra/README.md, Fabric settings."
             )
         case "show":
-            _ids(ctx)
+            _show(ctx, _items(ctx))
         case "delete":
-            if not fab_exists(ctx, ws) and not ctx.dry_run:
-                ctx.log(f"Workspace {ws} does not exist. Nothing to delete.")
-                return 0
-            ctx.confirm(
-                f"Delete Fabric workspace {ws} and every item in it, "
-                f"including {lakehouse}?"
-            )
-            ctx.run(["fab", "rm", ws, "-f"])
+            _delete(ctx, _items(ctx))
         case _:
             raise InfraError(f"unknown workspace action {action}")
     return 0

@@ -1,25 +1,39 @@
-"""``pharma-infra fabric workspace``.
+"""``pharma-infra fabric workspace`` over recorded Fabric REST responses.
 
-create, show and delete run with a fake shell. The verify calls run over
-recorded Fabric REST responses.
+Rules:
 
-Rules for ``verify_workspace_id(s)``:
-
-- They GET FABRIC_WORKSPACE_ID and FABRIC_LAKEHOUSE_ID, then compare ``id``,
-  ``displayName`` and ``workspaceId`` with the settings and raise on a
-  difference.
-- Any failed read raises and names the step. A 404 raises too.
-- A dry run sends no request and logs each REST label.
+- The workspace lookup GETs FABRIC_WORKSPACE_ID when it is set, else lists
+  the workspaces and matches FABRIC_WORKSPACE_NAME. The Lakehouse lookup does
+  the same with FABRIC_LAKEHOUSE_ID and FABRIC_LAKEHOUSE_NAME. A 404 or no
+  match is "not found". Two matches raise. A found item with another name,
+  or a Lakehouse in another workspace, raises. Names match exactly. Any other
+  failed read raises and names the step.
+- ``create`` finds the capacity first, and no match raises before any other
+  call. It POSTs the workspace with ``capacityId`` and the Lakehouse with
+  ``creationPayload.enableSchemas``, polling a 202 to done. Items that exist
+  are kept with no POST. It prints and saves FABRIC_WORKSPACE_ID,
+  FABRIC_LAKEHOUSE_ID and FABRIC_SQL_ENDPOINT.
+- A Lakehouse with no ``defaultSchema`` warns. A SQL endpoint that is not
+  ready raises with a hint to rerun ``show``.
+- ``show`` prints the ids and writes nothing. A missing Lakehouse raises.
+- ``delete`` needs FABRIC_WORKSPACE_ID. With none it raises a config error
+  and sends nothing. It GETs the id, checks the name, asks with the id, then
+  DELETEs. A 404 logs the id and returns.
+- ``verify_workspace_id(s)`` compare ``id``, ``displayName`` and
+  ``workspaceId`` with the settings and raise on a difference.
+- A dry run sends no request and logs each REST label. No action runs ``fab``.
 """
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import pytest
 
-from pharma_infra.core.context import Completed, Context, InfraError
+from pharma_infra import cli
+from pharma_infra.core.context import Completed, Context, InfraConfigError, InfraError
 from pharma_infra.fabric import workspace
 from pharma_load.azure_auth import AzureAuth
 from pharma_load.fabric_api import (
@@ -31,9 +45,21 @@ from pharma_load.fabric_api import (
 from pharma_settings import read_env_file
 
 from ..azure_replay import Fixture, ReplayTransport, StaticCredential
-from ..pharma_load.fabric_replay import BASE, LH, WS, error_fx, fx, sent
+from ..pharma_load.fabric_replay import (
+    BASE,
+    LH,
+    OP_URL,
+    WS,
+    WS2,
+    body,
+    error_fx,
+    fx,
+    sent,
+)
 from .conftest import ContextFactory
 
+CAP = "22222222-2222-4222-8222-222222222222"
+ENDPOINT = "11111111.datawarehouse.fabric.microsoft.com"
 NAMES = {
     "FABRIC_WORKSPACE_NAME": "example-ws",
     "FABRIC_LAKEHOUSE_NAME": "example_lh",
@@ -42,6 +68,18 @@ NAMES = {
 IDS = {**NAMES, "FABRIC_WORKSPACE_ID": WS, "FABRIC_LAKEHOUSE_ID": LH}
 WORKSPACES = f"{BASE}/workspaces"
 LAKEHOUSES = f"{WORKSPACES}/{WS}/lakehouses"
+EMPTY = {"value": []}
+# Both pages of the workspace list. Page 1 holds example-ws.
+LISTED = ("workspaces_list", "workspaces_list_page2")
+SAVED = {
+    "FABRIC_WORKSPACE_ID": WS,
+    "FABRIC_LAKEHOUSE_ID": LH,
+    "FABRIC_SQL_ENDPOINT": ENDPOINT,
+}
+NEEDS_ID = (
+    "workspace delete needs FABRIC_WORKSPACE_ID. Get it from the read-only "
+    "`pharma-infra fabric workspace show` or from the Fabric portal."
+)
 READ_ERRORS = pytest.mark.parametrize(
     ("status", "code"), [(403, "InsufficientScopes"), (500, "InternalError")]
 )
@@ -88,71 +126,353 @@ def no_retry(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-# create, show and delete over fab
-
-FABRIC_ENV = {
-    "FABRIC_WORKSPACE_NAME": "pharma-ws",
-    "FABRIC_WORKSPACE_ID": "ws-id",
-    "FABRIC_LAKEHOUSE_ID": "lh-id",
-    "FABRIC_SQL_ENDPOINT": "abc.datawarehouse.fabric.microsoft.com",
-}
-LH_PATH = "pharma-ws.Workspace/SUPPLY_DEMO.Lakehouse"
+# create
 
 
-def _exists(*paths: str):  # type: ignore[no-untyped-def]
-    """A ``fab exists`` responder that reports only ``paths``."""
-
-    def respond(command: list[str]) -> Completed:
-        return Completed(0, "* true\n" if command[2] in paths else "* false\n")
-
-    return respond
-
-
-# workspace
-
-
-def test_workspace_create(make_ctx, shell, capsys, tmp_path) -> None:  # type: ignore[no-untyped-def]
-    shell.responses[("fab", "exists")] = _exists()
-    shell.responses[("fab", "get")] = lambda command: Completed(
-        0, f'"{command[-1]}-value"\n'
+def test_create_makes_the_workspace_and_the_lakehouse(
+    make_ctx: ContextFactory, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    ctx, transport = over(
+        make_ctx,
+        NAMES,
+        "capacities_list",
+        fx("workspaces_list", body=EMPTY),
+        "workspace_create",
+        fx("lakehouses_list", body=EMPTY),
+        "lakehouse_create_202",
+        "operation_succeeded",
+        "lakehouse_create_result",
+        "lakehouse_get",
     )
-    env = {**FABRIC_ENV, "FABRIC_CAPACITY_NAME": "pharmacap"}
-    assert workspace.run(make_ctx(env), "create") == 0
-    assert [
-        "fab",
-        "mkdir",
-        "pharma-ws.Workspace",
-        "-P",
-        "capacityName=pharmacap",
-    ] in shell.calls
-    assert ["fab", "mkdir", LH_PATH, "-P", "enableSchemas=true"] in shell.calls
-    out = capsys.readouterr().out
-    assert "FABRIC_WORKSPACE_ID=id-value" in out
-    assert (
-        "FABRIC_SQL_ENDPOINT=properties.sqlEndpointProperties.connectionString-value"
-        in out
-    )
+    assert workspace.run(ctx, "create") == 0
+    assert sent(transport) == [
+        f"GET {BASE}/capacities",
+        f"GET {WORKSPACES}",
+        f"POST {WORKSPACES}",
+        f"GET {LAKEHOUSES}",
+        f"POST {LAKEHOUSES}",
+        f"GET {OP_URL}",
+        f"GET {OP_URL}/result",
+        f"GET {LAKEHOUSES}/{LH}",
+    ]
+    assert body(transport, 2) == {"displayName": "example-ws", "capacityId": CAP}
+    assert body(transport, 4) == {
+        "displayName": "example_lh",
+        "creationPayload": {"enableSchemas": True},
+    }
+    out, err = printed(capsys)
+    assert out == [f"{name}={value}" for name, value in SAVED.items()]
+    assert "Confirmed by --yes: Create Fabric workspace example-ws" in err
+    assert "WARN" not in err
     saved = read_env_file(tmp_path / ".env")
-    assert saved["FABRIC_WORKSPACE_ID"] == "id-value"
-    assert saved["FABRIC_LAKEHOUSE_ID"] == "id-value"
+    assert {name: saved[name] for name in SAVED} == SAVED
+    transport.assert_all_used()
 
 
-def test_workspace_show_writes_nothing(make_ctx, shell, tmp_path) -> None:  # type: ignore[no-untyped-def]
-    assert workspace.run(make_ctx(FABRIC_ENV), "show") == 0
+def test_create_polls_the_lakehouse_202_to_done(make_ctx: ContextFactory) -> None:
+    ctx, transport = over(
+        make_ctx,
+        {**NAMES, "FABRIC_WORKSPACE_ID": WS},
+        "capacities_list",
+        "workspace_get",
+        fx("lakehouses_list", body=EMPTY),
+        "lakehouse_create_202",
+        "operation_running",
+        "operation_succeeded",
+        "lakehouse_create_result",
+        "lakehouse_get",
+    )
+    waits: list[float] = []
+    ctx.sleep = waits.append
+    assert workspace.run(ctx, "create") == 0
+    assert sent(transport)[3:7] == [
+        f"POST {LAKEHOUSES}",
+        f"GET {OP_URL}",
+        f"GET {OP_URL}",
+        f"GET {OP_URL}/result",
+    ]
+    assert waits == [30.0, 20.0]
+    transport.assert_all_used()
+
+
+@pytest.mark.parametrize(
+    ("env", "reads"),
+    [
+        (IDS, ["workspace_get", "lakehouse_get"]),
+        (NAMES, [*LISTED, "lakehouses_list"]),
+    ],
+    ids=["by-id", "by-name"],
+)
+def test_create_keeps_what_exists(
+    make_ctx: ContextFactory,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    env: Mapping[str, str],
+    reads: Sequence[str],
+) -> None:
+    ctx, transport = over(make_ctx, env, "capacities_list", *reads)
+    assert workspace.run(ctx, "create") == 0
+    assert all(line.startswith("GET ") for line in sent(transport))
+    out, err = printed(capsys)
+    assert "Workspace example-ws already exists." in err
+    assert "Lakehouse example_lh already exists." in err
+    assert out == [f"{name}={value}" for name, value in SAVED.items()]
+    saved = read_env_file(tmp_path / ".env")
+    assert {name: saved[name] for name in SAVED} == SAVED
+    transport.assert_all_used()
+
+
+def test_create_with_no_capacity_raises_and_writes_nothing(
+    make_ctx: ContextFactory, tmp_path: Path
+) -> None:
+    ctx, transport = over(make_ctx, NAMES, fx("capacities_list", body=EMPTY))
+    with pytest.raises(InfraError, match="No Fabric capacity named 'F4 Capacity'"):
+        workspace.run(ctx, "create")
+    assert sent(transport) == [f"GET {BASE}/capacities"]
     assert not (tmp_path / ".env").exists()
 
 
-def test_workspace_create_is_idempotent(make_ctx, shell) -> None:  # type: ignore[no-untyped-def]
-    shell.responses[("fab", "exists")] = _exists("pharma-ws.Workspace", LH_PATH)
-    env = {**FABRIC_ENV, "FABRIC_CAPACITY_NAME": "pharmacap"}
-    workspace.run(make_ctx(env), "create")
-    assert not shell.ran("fab", "mkdir")
+def test_create_while_the_endpoint_provisions_raises_and_writes_nothing(
+    make_ctx: ContextFactory, tmp_path: Path
+) -> None:
+    ctx, _ = over(
+        make_ctx, IDS, "capacities_list", "workspace_get", "lakehouse_get_provisioning"
+    )
+    with pytest.raises(InfraError, match=r"InProgress.*rerun.*show"):
+        workspace.run(ctx, "create")
+    assert not (tmp_path / ".env").exists()
 
 
-def test_workspace_delete(make_ctx, shell) -> None:  # type: ignore[no-untyped-def]
-    shell.responses[("fab", "exists")] = _exists("pharma-ws.Workspace")
-    assert workspace.run(make_ctx(FABRIC_ENV), "delete") == 0
-    assert shell.calls[-1] == ["fab", "rm", "pharma-ws.Workspace", "-f"]
+def test_two_workspaces_with_the_name_raise(make_ctx: ContextFactory) -> None:
+    env = {**NAMES, "FABRIC_WORKSPACE_NAME": "dup-ws"}
+    ctx, transport = over(make_ctx, env, "capacities_list", *LISTED)
+    with pytest.raises(FabricApiError, match="2 workspaces named 'dup-ws'"):
+        workspace.run(ctx, "create")
+    assert not any(line.startswith("POST") for line in sent(transport))
+
+
+@pytest.mark.parametrize("name", ["renamed-ws", "Example-WS"])
+def test_a_configured_id_with_another_name_raises(
+    make_ctx: ContextFactory, name: str
+) -> None:
+    env = {**IDS, "FABRIC_WORKSPACE_NAME": name}
+    ctx, transport = over(make_ctx, env, "capacities_list", "workspace_get")
+    with pytest.raises(InfraError, match=f"displayName '{name}', got 'example-ws'"):
+        workspace.run(ctx, "create")
+    assert len(sent(transport)) == 2
+
+
+@pytest.mark.parametrize(
+    ("wrong", "match"),
+    [
+        (
+            fx("lakehouse_get_wrong_name"),
+            "expected displayName 'example_lh', got 'other_lh'",
+        ),
+        (
+            changed("lakehouse_get", workspaceId=WS2),
+            f"expected workspaceId '{WS}', got '{WS2}'",
+        ),
+    ],
+    ids=["other-name", "other-workspace"],
+)
+@pytest.mark.parametrize(
+    ("action", "before"),
+    [("create", ["capacities_list", "workspace_get"]), ("show", ["workspace_get"])],
+)
+def test_a_configured_lakehouse_id_that_does_not_match_raises(  # noqa: PLR0913, PLR0917
+    make_ctx: ContextFactory,
+    tmp_path: Path,
+    action: str,
+    before: Sequence[str],
+    wrong: Fixture,
+    match: str,
+) -> None:
+    ctx, transport = over(make_ctx, IDS, *before, wrong)
+    with pytest.raises(InfraError, match=match):
+        workspace.run(ctx, action)
+    assert all(line.startswith("GET ") for line in sent(transport))
+    assert not (tmp_path / ".env").exists()
+    transport.assert_all_used()
+
+
+# show and delete
+
+
+def test_show_prints_the_ids_and_writes_nothing(
+    make_ctx: ContextFactory, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    ctx, transport = over(make_ctx, IDS, "workspace_get", "lakehouse_get")
+    assert workspace.run(ctx, "show") == 0
+    assert sent(transport) == [f"GET {WORKSPACES}/{WS}", f"GET {LAKEHOUSES}/{LH}"]
+    assert printed(capsys)[0] == [f"{name}={value}" for name, value in SAVED.items()]
+    assert not (tmp_path / ".env").exists()
+
+
+def test_a_lakehouse_with_no_default_schema_warns(
+    make_ctx: ContextFactory, capsys: pytest.CaptureFixture[str]
+) -> None:
+    got = fx("lakehouse_get").response.body
+    assert isinstance(got, dict)
+    properties = got["properties"]
+    assert isinstance(properties, dict)
+    no_schema = changed(
+        "lakehouse_get", properties={**properties, "defaultSchema": None}
+    )
+    ctx, _ = over(make_ctx, IDS, "workspace_get", no_schema)
+    assert workspace.run(ctx, "show") == 0
+    assert "WARN: Lakehouse example_lh reports no defaultSchema" in printed(capsys)[1]
+
+
+def test_show_while_the_endpoint_provisions_raises(make_ctx: ContextFactory) -> None:
+    ctx, _ = over(make_ctx, IDS, "workspace_get", "lakehouse_get_provisioning")
+    with pytest.raises(InfraError, match=r"still provisioning.*rerun.*show"):
+        workspace.run(ctx, "show")
+
+
+def test_show_with_a_failed_endpoint_raises(make_ctx: ContextFactory) -> None:
+    got = fx("lakehouse_get").response.body
+    assert isinstance(got, dict)
+    properties = got["properties"]
+    assert isinstance(properties, dict)
+    sql = properties["sqlEndpointProperties"]
+    assert isinstance(sql, dict)
+    # The connection string stays, so only the status says the endpoint failed.
+    failed = {**sql, "provisioningStatus": "Failed"}
+    lakehouse = changed(
+        "lakehouse_get", properties={**properties, "sqlEndpointProperties": failed}
+    )
+    ctx, _ = over(make_ctx, IDS, "workspace_get", lakehouse)
+    with pytest.raises(InfraError, match="example_lh failed to provision"):
+        workspace.run(ctx, "show")
+
+
+def test_show_with_no_workspace_raises(make_ctx: ContextFactory) -> None:
+    gone = error_fx("workspace_get", 404, "WorkspaceNotFound")
+    ctx, _ = over(make_ctx, IDS, gone)
+    with pytest.raises(InfraError, match="workspace example-ws does not exist"):
+        workspace.run(ctx, "show")
+
+
+@pytest.mark.parametrize(
+    ("env", "reads"),
+    [
+        (IDS, ["workspace_get", error_fx("lakehouse_get", 404, "ItemNotFound")]),
+        (NAMES, [*LISTED, fx("lakehouses_list", body=EMPTY)]),
+    ],
+    ids=["by-id", "by-name"],
+)
+def test_show_with_no_lakehouse_raises(
+    make_ctx: ContextFactory,
+    capsys: pytest.CaptureFixture[str],
+    env: Mapping[str, str],
+    reads: Sequence[Fixture | str],
+) -> None:
+    ctx, transport = over(make_ctx, env, *reads)
+    with pytest.raises(
+        InfraError, match="Lakehouse example_lh does not exist in workspace example-ws"
+    ):
+        workspace.run(ctx, "show")
+    assert printed(capsys)[0] == []
+    transport.assert_all_used()
+
+
+def test_delete_asks_then_deletes(
+    make_ctx: ContextFactory, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ctx, transport = over(make_ctx, IDS, "workspace_get", "workspace_delete")
+    assert workspace.run(ctx, "delete") == 0
+    assert sent(transport) == [f"GET {WORKSPACES}/{WS}", f"DELETE {WORKSPACES}/{WS}"]
+    assert (
+        f"Confirmed by --yes: Delete Fabric workspace example-ws ({WS}) and every "
+        "item in it, including example_lh?"
+    ) in printed(capsys)[1]
+    transport.assert_all_used()
+
+
+def test_delete_needs_the_workspace_id(make_ctx: ContextFactory) -> None:
+    ctx, transport = over(make_ctx, NAMES)
+    with pytest.raises(InfraConfigError) as excinfo:
+        workspace.run(ctx, "delete")
+    assert str(excinfo.value) == NEEDS_ID
+    assert transport.received == []
+
+
+def test_delete_with_yes_and_no_id_exits_2_and_sends_nothing(
+    make_ctx: ContextFactory, capsys: pytest.CaptureFixture[str]
+) -> None:
+    transport = ReplayTransport([])
+
+    def make(*, dry_run: bool, assume_yes: bool) -> Context:
+        assert assume_yes
+        auth = AzureAuth(StaticCredential(), transport)
+        return make_ctx(dict(NAMES), dry_run=dry_run, assume_yes=assume_yes, azure=auth)
+
+    assert cli.main(["fabric", "workspace", "delete", "--yes"], make) == 2
+    assert f"ERROR: {NEEDS_ID}" in printed(capsys)[1]
+    assert transport.received == []
+
+
+@pytest.mark.parametrize(
+    ("env", "fixtures", "error", "match"),
+    [
+        (
+            {**IDS, "FABRIC_WORKSPACE_NAME": "renamed-ws"},
+            ["workspace_get"],
+            InfraError,
+            "expected displayName 'renamed-ws', got 'example-ws'",
+        ),
+        (
+            {**IDS, "FABRIC_WORKSPACE_NAME": "Example-WS"},
+            ["workspace_get"],
+            InfraError,
+            "expected displayName 'Example-WS', got 'example-ws'",
+        ),
+        (
+            {**NAMES, "FABRIC_WORKSPACE_NAME": "dup-ws"},
+            [],
+            InfraConfigError,
+            "workspace delete needs FABRIC_WORKSPACE_ID",
+        ),
+        ({**IDS, "FABRIC_WORKSPACE_NAME": ""}, [], InfraConfigError, "WORKSPACE_NAME"),
+    ],
+    ids=["renamed", "name-case", "no-id", "no-name"],
+)
+def test_delete_refuses_without_a_delete(
+    make_ctx: ContextFactory,
+    env: Mapping[str, str],
+    fixtures: Sequence[str],
+    error: type[InfraError],
+    match: str,
+) -> None:
+    ctx, transport = over(make_ctx, env, *fixtures)
+    with pytest.raises(error, match=match):
+        workspace.run(ctx, "delete")
+    assert not any(line.startswith("DELETE") for line in sent(transport))
+    transport.assert_all_used()
+
+
+def test_delete_stops_when_the_answer_is_no(make_ctx: ContextFactory) -> None:
+    transport = ReplayTransport([fx("workspace_get")])
+    auth = AzureAuth(StaticCredential(), transport)
+    ctx = make_ctx(IDS, assume_yes=False, azure=auth)
+    ctx.ask = lambda _: "no"
+    with pytest.raises(InfraError, match="Stopped by user"):
+        workspace.run(ctx, "delete")
+    assert sent(transport) == [f"GET {WORKSPACES}/{WS}"]
+
+
+def test_delete_of_a_missing_workspace_does_nothing(
+    make_ctx: ContextFactory, capsys: pytest.CaptureFixture[str]
+) -> None:
+    gone = error_fx("workspace_get", 404, "WorkspaceNotFound")
+    ctx, transport = over(make_ctx, IDS, gone)
+    assert workspace.run(ctx, "delete") == 0
+    assert sent(transport) == [f"GET {WORKSPACES}/{WS}"]
+    assert (
+        f"Workspace example-ws ({WS}) does not exist. Nothing to delete."
+        in printed(capsys)[1]
+    )
 
 
 # verify_workspace_id(s)
@@ -203,6 +523,11 @@ def test_verify_matches_ids_in_any_case(make_ctx: ContextFactory) -> None:
             "expected displayName 'Example-WS', got 'example-ws'",
         ),
         (
+            {**IDS, "FABRIC_WORKSPACE_NAME": ""},
+            ["workspace_get"],
+            "expected displayName '', got 'example-ws'",
+        ),
+        (
             IDS,
             ["workspace_get", "lakehouse_get_wrong_name"],
             "expected displayName 'example_lh', got 'other_lh'",
@@ -227,6 +552,7 @@ def test_verify_matches_ids_in_any_case(make_ctx: ContextFactory) -> None:
         "ws-id",
         "ws-name",
         "ws-name-case",
+        "ws-name-empty",
         "lh-name",
         "lh-name-case",
         "lh-id",
@@ -267,6 +593,14 @@ def test_verify_raises_on_a_404(make_ctx: ContextFactory) -> None:
 # Each case: the action, the settings, the responses before the failing read,
 # and the fixture of the read that fails.
 READS = [
+    ("create", NAMES, [], "capacities_list"),
+    ("create", NAMES, ["capacities_list"], "workspaces_list"),
+    ("create", IDS, ["capacities_list"], "workspace_get"),
+    ("create", NAMES, ["capacities_list", *LISTED], "lakehouses_list"),
+    ("create", IDS, ["capacities_list", "workspace_get"], "lakehouse_get"),
+    ("show", IDS, [], "workspace_get"),
+    ("show", IDS, ["workspace_get"], "lakehouse_get"),
+    ("delete", IDS, [], "workspace_get"),
     ("verify", IDS, [], "workspace_get"),
     ("verify", IDS, ["workspace_get"], "lakehouse_get"),
 ]
@@ -300,7 +634,38 @@ def test_a_failed_read_raises_and_names_the_step(  # noqa: PLR0913, PLR0917
     transport.assert_all_used()
 
 
-# dry runs
+# dry runs and fab
+
+
+def test_create_dry_run_sends_nothing_and_logs_each_label(
+    make_ctx: ContextFactory, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    # The default make_ctx transport fails on any request.
+    assert workspace.run(make_ctx(NAMES, dry_run=True), "create") == 0
+    out, err = printed(capsys)
+    assert labels(err) == [
+        "GET /v1/capacities # find F4 Capacity",
+        "GET /v1/workspaces # find example-ws",
+        "POST /v1/workspaces",
+        "GET /v1/workspaces/<workspace-id>/lakehouses # find example_lh",
+        "POST /v1/workspaces/<workspace-id>/lakehouses",
+    ]
+    assert out == [
+        "FABRIC_WORKSPACE_ID=<workspace-id>",
+        "FABRIC_LAKEHOUSE_ID=<lakehouse-id>",
+        "FABRIC_SQL_ENDPOINT=<sql-endpoint>",
+    ]
+    assert not (tmp_path / ".env").exists()
+
+
+def test_delete_dry_run_sends_nothing_and_logs_each_label(
+    make_ctx: ContextFactory, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert workspace.run(make_ctx(IDS, dry_run=True), "delete") == 0
+    assert labels(printed(capsys)[1]) == [
+        f"GET /v1/workspaces/{WS}",
+        f"DELETE /v1/workspaces/{WS}",
+    ]
 
 
 def test_verify_dry_run_sends_nothing(
@@ -311,3 +676,41 @@ def test_verify_dry_run_sends_nothing(
         f"GET /v1/workspaces/{WS}",
         f"GET /v1/workspaces/{WS}/lakehouses/{LH}",
     ]
+
+
+def refuse_fab(
+    args: Sequence[str], env: Mapping[str, str], *, capture: bool
+) -> Completed:
+    """A ``Context.shell`` that fails on any ``fab`` command."""
+    if args and args[0] == "fab":
+        raise AssertionError(f"ran {list(args)}")
+    return Completed(0)
+
+
+@pytest.mark.parametrize(
+    ("action", "fixtures"),
+    [
+        ("create", ["capacities_list", "workspace_get", "lakehouse_get"]),
+        ("show", ["workspace_get", "lakehouse_get"]),
+        ("delete", ["workspace_get", "workspace_delete"]),
+    ],
+)
+def test_no_action_runs_fab(
+    make_ctx: ContextFactory, tmp_path: Path, action: str, fixtures: Sequence[str]
+) -> None:
+    # No fab on PATH either, so a require_cmd("fab") would raise.
+    empty = tmp_path / "empty-bin"
+    empty.mkdir()
+    ctx, transport = over(make_ctx, {**IDS, "PATH": str(empty)}, *fixtures)
+    ctx.shell = refuse_fab
+    assert workspace.run(ctx, action) == 0
+    transport.assert_all_used()
+
+
+def test_only_fab_exists_still_runs_fab() -> None:
+    """A tripwire next to the behavior tests. C2 deletes ``fab_exists`` too."""
+    source = inspect.getsource(workspace)
+    rest = source.replace(inspect.getsource(workspace.fab_exists), "")
+    assert '"fab"' not in rest
+    assert "require_cmd" not in source
+    assert "fab auth login" not in source
