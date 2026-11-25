@@ -35,12 +35,21 @@ repos:
         always_run: true
         pass_filenames: false
 
-      # [tool.mypy] files lists only src and tests, so the script has its own run.
+      # Fails when a module in a mypy ignore_errors override matches no file. It
+      # always runs, because deleting a listed file must also trigger it.
+      - id: mypy-overrides
+        name: mypy overrides are current
+        entry: uv run --locked python scripts/check_mypy_overrides.py
+        language: unsupported
+        always_run: true
+        pass_filenames: false
+
+      # [tool.mypy] files lists only src and tests, so the scripts have their own run.
       - id: mypy-scripts
         name: mypy --strict scripts
-        entry: uv run --locked mypy --strict scripts/check_ruff_baseline.py
+        entry: uv run --locked mypy --strict scripts/check_ruff_baseline.py scripts/check_mypy_overrides.py
         language: unsupported
-        files: ^scripts/check_ruff_baseline\.py$
+        files: ^scripts/check_(ruff_baseline|mypy_overrides)\.py$
         pass_filenames: false
 
       - id: ruff-format
