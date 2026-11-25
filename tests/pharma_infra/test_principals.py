@@ -3,13 +3,17 @@
 Rules for the Fabric workspace roles:
 
 - Every action finds the workspace id by FABRIC_WORKSPACE_NAME with
-  ``GET /v1/workspaces``, reading every page. A failed read raises.
+  ``GET /v1/workspaces``, reading every page. A failed read raises, a 404
+  included.
 - create looks the workspace up before any Entra call. A missing workspace
   raises and creates nothing. It then gives each service principal Viewer
   through ``assign_role``. A principal that already has Viewer is kept.
 - show prints the roles, one JSON line each. A missing workspace is logged.
-- delete removes each service principal's role through ``remove_role``. A
-  missing workspace is logged and the apps and group are still deleted.
+  A failed role list raises.
+- delete removes each service principal's role through ``remove_role``
+  before deleting its app. A failed role read raises and deletes nothing.
+  An app with no service principal gets no role call. A missing workspace
+  is logged and the apps and group are still deleted.
 - No action runs az or fab, and none needs them on PATH.
 """
 
@@ -385,19 +389,23 @@ def test_create_raises_on_a_missing_workspace_before_any_entra_call(
     with pytest.raises(InfraError) as raised:
         run("create", GONE)
     assert str(raised.value) == (
-        "Fabric workspace gone-ws does not exist. "
-        "Run pharma-infra fabric workspace create first."
+        "Fabric workspace gone-ws does not exist or you cannot see it. "
+        "Run pharma-infra fabric workspace create, or ask a workspace admin "
+        "for access."
     )
     assert fabric.sent == WORKSPACES
     assert served.sent == []
 
 
+@pytest.mark.parametrize(
+    ("status", "code"), [(403, "InsufficientScopes"), (404, "NotFound")]
+)
 def test_create_raises_when_the_workspace_read_fails(
-    run: Run, served: GraphReplay, fabric: FabricReplay
+    run: Run, served: GraphReplay, fabric: FabricReplay, status: int, code: str
 ) -> None:
-    # A failed read never reads as a missing workspace.
-    fabric.unused.append(error_fx("workspaces_list", 403, "InsufficientScopes"))
-    with pytest.raises(FabricApiError, match="403"):
+    # A failed read, a 404 included, never reads as a missing workspace.
+    fabric.unused.append(error_fx("workspaces_list", status, code))
+    with pytest.raises(FabricApiError, match=str(status)):
         run("create")
     assert fabric.sent == WORKSPACES[:1]
     assert served.sent == []
@@ -611,6 +619,35 @@ def test_show_raises_when_the_workspace_read_fails(
     assert fabric.sent == WORKSPACES[:1]
 
 
+def test_show_raises_when_the_roles_read_fails(
+    run: Run, served: GraphReplay, fabric: FabricReplay, tmp_path: Path
+) -> None:
+    # A failed role list never reads as "no roles".
+    _shown(served, tmp_path)
+    denied = error_fx("roles_list", 403, "InsufficientScopes")
+    fabric.unused += [*_found(), denied]
+    with pytest.raises(FabricApiError, match="403"):
+        run("show")
+    assert fabric.sent == [*WORKSPACES, f"GET {ROLES_URL}"]
+
+
+def test_delete_raises_when_a_role_read_fails(
+    run: Run, served: GraphReplay, fabric: FabricReplay, tmp_path: Path
+) -> None:
+    # Deleting the app anyway would leave its Fabric role with no principal
+    # that a rerun could find, so the failed read stops the delete.
+    _seed(tmp_path, *ROLES)
+    before = read_env_file(tmp_path / ".env")
+    denied = error_fx("roles_list", 403, "InsufficientScopes")
+    fabric.unused += [*_found(), denied]
+    served.unused += [load_fixture("graph", "me"), *_known_app(ROLES[0])]
+    with pytest.raises(FabricApiError, match="403"):
+        run("delete")
+    assert fabric.sent == [*WORKSPACES, f"GET {ROLES_URL}"]
+    assert _writes(served) == []
+    assert read_env_file(tmp_path / ".env") == before
+
+
 def test_delete_raises_when_the_workspace_read_fails(
     run: Run, served: GraphReplay, fabric: FabricReplay, tmp_path: Path
 ) -> None:
@@ -687,6 +724,21 @@ def test_delete_skips_the_roles_when_the_workspace_is_missing(
         "Fabric workspace gone-ws is missing. No workspace roles to remove."
         in capsys.readouterr().err
     )
+
+
+def test_delete_makes_no_role_call_for_an_app_with_no_sp(
+    run: Run, served: GraphReplay, fabric: FabricReplay
+) -> None:
+    first = ROLES[0]
+    fabric.unused += _found()
+    served.unused += [load_fixture("graph", "me"), *_known_app(first)[:2],
+                      _none(_sp_filter(first)),
+                      _no_content("DELETE", f"/applications(appId='{first.app}')"),
+                      *(_none(_app_filter(r)) for r in ROLES[1:]),
+                      _none(GROUP_FILTER)]  # fmt: skip
+    run("delete")
+    assert fabric.sent == WORKSPACES
+    assert _writes(served) == [("DELETE", f"/applications(appId='{first.app}')")]
 
 
 @pytest.mark.usefixtures("found")

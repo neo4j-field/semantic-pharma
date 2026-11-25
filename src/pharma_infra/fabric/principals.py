@@ -120,8 +120,9 @@ def _require_workspace(ctx: Context, name: str) -> str:
     workspace_id = _workspace_id(ctx)
     if workspace_id is None:
         raise InfraError(
-            f"Fabric workspace {name} does not exist. "
-            "Run pharma-infra fabric workspace create first."
+            f"Fabric workspace {name} does not exist or you cannot see it. "
+            "Run pharma-infra fabric workspace create, or ask a workspace admin "
+            "for access."
         )
     return workspace_id
 
