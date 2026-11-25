@@ -607,11 +607,12 @@ def _human_scores(path: Path | None, key_path: Path | None) -> dict[str, float]:
     return {run_ids[r["review_id"]]: float(r["human_score"]) for r in rows}
 
 
-def _forced_runs(key_path: Path) -> frozenset[str]:
-    """The run ids a rule added to the human review sample. A batch with no key
-    file has no sample, so no run is forced."""
+def _forced_runs(key_path: Path) -> frozenset[str] | None:
+    """The run ids a rule added to the human review sample, or None when the key
+    file does not exist. The report then says so, since it cannot tell the forced
+    runs apart."""
     if not key_path.exists():
-        return frozenset()
+        return None
     with key_path.open(encoding="utf-8", newline="") as handle:
         try:
             rows = [_ReviewKeyRow.model_validate(r) for r in csv.DictReader(handle)]
@@ -645,7 +646,7 @@ def cmd_report(args: argparse.Namespace) -> int:
         seed=args.seed,
         infra_attempts=dict(attempts),
         audits=read_jsonl(d / "audit.jsonl"),
-        forced=_forced_runs(d / HUMAN_SAMPLE_KEY),
+        forced=_forced_runs(args.human_key or d / HUMAN_SAMPLE_KEY),
     )
     out = args.out or d / "report.md"
     out.write_text(text, encoding="utf-8")
@@ -767,6 +768,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--title")
     p.add_argument("--n-boot", type=int, default=10_000)
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument(
+        "--human-key",
+        type=Path,
+        help=f"the key file that marks the forced runs; default {HUMAN_SAMPLE_KEY} "
+        "in --results-dir",
+    )
     p.set_defaults(func=cmd_report)
 
     for name, func, help_text in (

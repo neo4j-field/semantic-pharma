@@ -492,7 +492,7 @@ def test_fairness_flags_list_flagged_runs() -> None:
         {**_row("W", "Q1", 1.0), "run_id": "B1_W_Q1_r1"},
         {**_row("N", "Q1", 1.0), "run_id": "B1_N_Q1_r1"},
     ]
-    audits = {
+    audits: dict[str, dict[str, Any]] = {
         "B1_W_Q1_r1": {
             "run_id": "B1_W_Q1_r1",
             "arm": "W",
@@ -1122,6 +1122,146 @@ def test_human_agreement_counts_forced_runs_on_their_own() -> None:
     assert "| f1 | Q1 | W | 1.0 | 0.0 |  |" in section
     assert "| f2 | Q1 | W | 0.5 | 0.0 |  |" in section
     assert "f3" not in section
+
+
+NO_KEY_FILE = (
+    "No human_review_key.csv was found, so every reviewed run counts as part of "
+    "the random draw."
+)
+
+
+def _reviewed_q12_batch(root: Path, results: Path) -> None:
+    """A checked Q12 batch whose drawn sample has a human score of 1.0 on every
+    run, merged into scores.csv."""
+    _q12_batch(results)
+    _check_q12(root, results)
+    assert score_main(_sample_args(root, results, seed=7)) == 0
+    sample = results / "human_review.csv"
+    rows = _csv_rows(sample)
+    for row in rows:
+        row["human_score"] = "1.0"
+    with sample.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=HUMAN_SAMPLE_COLUMNS)
+        writer.writeheader()
+        writer.writerows(rows)
+    scores = ["scores", "--results-dir", str(results), "--human", str(sample)]
+    assert score_main(scores) == 0
+
+
+def test_a_key_file_with_no_forced_column_counts_every_run_in_the_draw(
+    root: Path, tmp_path: Path
+) -> None:
+    """A key file drawn before the Q12 rule has no forced column."""
+    results = tmp_path / "B1"
+    _reviewed_q12_batch(root, results)
+    key_path = results / "human_review_key.csv"
+    key = _csv_rows(key_path)
+    assert any(r["forced"] == "true" for r in key)
+    with key_path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=["review_id", "run_id", "arm"])
+        writer.writeheader()
+        writer.writerows({k: r[k] for k in ("review_id", "run_id", "arm")} for r in key)
+    assert score_main(["report", "--results-dir", str(results), "--n-boot", "50"]) == 0
+    section = _section((results / "report.md").read_text(), "Human review agreement")
+    assert f"{len(key)} runs of the random draw have a human score." in section
+    assert "Q12 rule" not in section
+    assert NO_KEY_FILE not in section
+
+
+def test_sample_human_needs_the_recovery_fact_in_each_q12_check_row(
+    root: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    results = tmp_path / "B1"
+    _q12_batch(results)
+    passed = [{"name": Q12_RECOVERY_FACT, "ok": True, "main": False, "detail": ""}]
+    other = [{"name": "allocation", "ok": True, "main": True, "detail": ""}]
+    q12 = [r for r in read_runs(results / "runs.jsonl") if r.question_id == "Q12"]
+    (results / "checks.jsonl").write_text(
+        "".join(
+            json.dumps(
+                {
+                    "run_id": r.run_id,
+                    "score": 1.0,
+                    "facts": other if r.run_id == "B1_N_Q12_r1" else passed,
+                }
+            )
+            + "\n"
+            for r in q12
+        )
+    )
+    assert score_main(_sample_args(root, results, seed=7)) == 2
+    assert (
+        "the check row of Q12 run B1_N_Q12_r1 has no 'recovery date within 3 days' fact"
+        in capsys.readouterr().err
+    )
+    assert not (results / "human_review.csv").exists()
+    assert not (results / "human_review_key.csv").exists()
+
+
+def test_sample_human_refuses_one_str_for_always() -> None:
+    records = [_record("B1_W_Q12_r1", qid="Q12")]
+    with pytest.raises(TypeError, match="not one str"):
+        sample_human(records, seed=7, fraction=0.1, always="B1_W_Q12_r1")
+
+
+def test_human_agreement_says_when_no_key_file_was_found() -> None:
+    rows = [
+        {
+            **_row("W", "Q1", 1.0),
+            "run_id": run_id,
+            "human_score": "1.0",
+            "deterministic_score": "1.0",
+            "grader_score": "",
+        }
+        for run_id in ("r1", "r2")
+    ]
+    section = _section(
+        build_report(rows, n_boot=50, forced=None), "Human review agreement"
+    )
+    assert "2 runs of the random draw have a human score." in section
+    assert NO_KEY_FILE in section
+    keyed = _section(
+        build_report(rows, n_boot=50, forced=set()), "Human review agreement"
+    )
+    assert NO_KEY_FILE not in keyed
+
+
+def test_human_agreement_without_human_scores_ignores_a_missing_key_file() -> None:
+    rows = [{**_row("W", "Q1", 1.0), "run_id": "r1", "human_score": ""}]
+    missing = build_report(rows, n_boot=50, forced=None)
+    assert missing == build_report(rows, n_boot=50, forced=set())
+    assert "No run has a human score yet." in _section(
+        missing, "Human review agreement"
+    )
+
+
+def test_report_reads_the_forced_runs_from_a_key_file_outside_the_batch(
+    root: Path, tmp_path: Path
+) -> None:
+    results = tmp_path / "B1"
+    _reviewed_q12_batch(root, results)
+    key_path = tmp_path / "private" / "human_review_key.csv"
+    key_path.parent.mkdir()
+    (results / "human_review_key.csv").rename(key_path)
+    key = _csv_rows(key_path)
+    forced = sorted(r["run_id"] for r in key if r["forced"] == "true")
+    drawn = [r["run_id"] for r in key if r["forced"] == "false"]
+    assert forced
+    report = ["report", "--results-dir", str(results), "--n-boot", "50"]
+
+    assert score_main(report) == 0
+    section = _section((results / "report.md").read_text(), "Human review agreement")
+    assert f"{len(key)} runs of the random draw have a human score." in section
+    assert NO_KEY_FILE in section
+    assert "Q12 rule" not in section
+
+    assert score_main([*report, "--human-key", str(key_path)]) == 0
+    section = _section((results / "report.md").read_text(), "Human review agreement")
+    assert f"{len(drawn)} runs of the random draw have a human score." in section
+    assert NO_KEY_FILE not in section
+    assert f"{len(forced)} more runs joined the sample by the Q12 rule" in section
+    listed = section.split("Q12 rule")[1]
+    assert [r for r in forced if r in listed] == forced
 
 
 def test_governance_section_says_no_completed_runs_on_an_empty_batch() -> None:

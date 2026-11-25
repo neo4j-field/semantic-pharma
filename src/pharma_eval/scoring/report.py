@@ -255,12 +255,13 @@ def _score_or_none(value: Any) -> float | None:
 
 
 def _agreement_section(
-    rows: Sequence[dict[str, Any]], forced: Collection[str]
+    rows: Sequence[dict[str, Any]], forced: Collection[str] | None
 ) -> list[str]:
     """Exact agreement on the 0, 0.5, 1 scale between the human and each scorer.
 
     Only the random draw enters the agreement figures. The runs in ``forced``
-    joined the sample by the Q12 rule, so they are listed on their own."""
+    joined the sample by the Q12 rule, so they are listed on their own. None means
+    no key file was found, so every reviewed run counts as drawn."""
     lines = ["", "## Human review agreement", ""]
     all_reviewed = [
         r
@@ -270,13 +271,20 @@ def _agreement_section(
     ]
     if not all_reviewed:
         return [*lines, "No run has a human score yet."]
-    reviewed = [r for r in all_reviewed if r.get("run_id") not in forced]
-    ruled = [r for r in all_reviewed if r.get("run_id") in forced]
+    ruled_ids: Collection[str] = frozenset() if forced is None else forced
+    reviewed = [r for r in all_reviewed if r.get("run_id") not in ruled_ids]
+    ruled = [r for r in all_reviewed if r.get("run_id") in ruled_ids]
     lines.append(
         f"{len(reviewed)} runs of the random draw have a human score. Agreement "
         "means the same score on the 0, 0.5, 1 scale. Runs the other scorer did not "
         "score are left out."
     )
+    if forced is None:
+        lines += [
+            "",
+            "No human_review_key.csv was found, so every reviewed run counts as part "
+            "of the random draw.",
+        ]
     body = []
     for label, column in (
         ("checker", "deterministic_score"),
@@ -382,12 +390,13 @@ def build_report(
     seed: int = 0,
     infra_attempts: dict[str, int] | None = None,
     audits: Mapping[str, dict[str, Any]] | None = None,
-    forced: Collection[str] = frozenset(),
+    forced: Collection[str] | None = frozenset(),
 ) -> str:
     """Markdown report. ``infra_attempts`` counts every failed attempt per arm,
     including attempts that a later re-run replaced. ``audits`` maps run id to its
     audit.jsonl row; the rows with flags fill the fairness section. ``forced``
-    holds the run ids the Q12 rule added to the human review sample."""
+    holds the run ids the Q12 rule added to the human review sample, or None when
+    no key file was found."""
     arms = sorted({r["agent"] for r in rows})
     ok = scored(rows)
     lines = [f"# {title}", ""]
