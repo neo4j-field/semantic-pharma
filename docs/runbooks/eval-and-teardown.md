@@ -276,10 +276,11 @@ uv run pharma-score grade-facts --results-dir eval/results/B1 --max-calls 0
 
 The first paid batch of 74 runs goes in this order:
 
-1. Grade one run and record its response: `uv run pharma-score grade-facts --results-dir eval/results/B1 --run-id <run id> --max-calls 1 --record-response tests/fixtures/fact_grade_response.json`. The run must be an eval question. A holdout run stops the command with a config error before any request, because the reply can quote its key and the fixture is committed.
-2. Check that run's row in `fact_grades.jsonl` before going on.
-3. Grade the other 73 runs: `uv run pharma-score grade-facts --results-dir eval/results/B1 --max-calls 73`.
-4. Retry the runs whose reply did not parse. Set `--max-calls` to the number of runs left to grade. All retries together stay within the 10 approved retry calls.
+1. Make the fixture folder: `mkdir -p tests/fixtures`.
+2. Grade one run and record its response: `uv run pharma-score grade-facts --results-dir eval/results/B1 --run-id <run id> --max-calls 1 --record-response tests/fixtures/fact_grade_response.json`. The run must be an eval question. A holdout run stops the command with a config error before any request, because the reply can quote its key and the fixture is committed.
+3. Check that run's row in `fact_grades.jsonl` before going on.
+4. Grade the other 73 runs: `uv run pharma-score grade-facts --results-dir eval/results/B1 --max-calls 73`.
+5. Retry the runs whose reply did not parse. Set `--max-calls` to the number of runs left to grade. All retries together stay within the 10 approved retry calls.
 
 - **`--record-response PATH`:** This flag writes the one gateway response to PATH as the replay fixture. It needs exactly one `--run-id` and `--max-calls 1`. It refuses a PATH that already exists, so a recording is never overwritten. It also refuses a PATH whose folder does not exist. Each refusal stops the command with exit 2 before any call.
 - **What the fixture holds:** The fixture is written only for a 200 response whose row was written to `fact_grades.jsonl`. It keeps only the `content-type` response header, so gateway request ids and workspace ids stay out.
