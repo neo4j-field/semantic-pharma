@@ -55,6 +55,7 @@ from pharma_eval.scoring.grader import (
     GradeResult,
     Scrubber,
 )
+from pharma_eval.scoring.mixed import deferred_facts
 from pharma_eval.scoring.replay import (
     OriginalRun,
     load_answer_key,
@@ -63,8 +64,11 @@ from pharma_eval.scoring.replay import (
 )
 from pharma_eval.scoring.report import build_report
 from pharma_eval.scoring.scores import (
+    CheckFact,
+    CheckRow,
     ScoreInputs,
     latest_runs,
+    read_checks,
     read_human,
     read_jsonl,
     read_scores,
@@ -143,24 +147,6 @@ class _ReviewKeyRow(BaseModel):
 
     run_id: str
     forced: bool = False
-
-
-class _CheckFact(BaseModel):
-    """One fact of a checks.jsonl row, as sample-human reads it."""
-
-    model_config = ConfigDict(frozen=True, extra="ignore")
-
-    name: str
-    ok: bool
-
-
-class _CheckRow(BaseModel):
-    """The checks.jsonl fields sample-human reads."""
-
-    model_config = ConfigDict(frozen=True, extra="ignore")
-
-    run_id: str
-    facts: tuple[_CheckFact, ...]
 
 
 def _questions(paths: Sequence[Path]) -> dict[str, Question]:
@@ -333,14 +319,16 @@ def cmd_check(args: argparse.Namespace) -> int:
         except CheckerError as exc:
             print(f"{record.run_id}: checker error {exc}", file=sys.stderr)
             continue
-        rows.append(
-            {
-                "run_id": record.run_id,
-                "score": result.score,
-                "verdict": result.verdict,
-                "facts": [asdict(f) for f in result.facts],
-            }
+        deferred = tuple(f.name for f in deferred_facts(question, result.facts))
+        row = CheckRow(
+            run_id=record.run_id,
+            checker_part=result.score,
+            verdict=result.verdict,
+            facts=tuple(CheckFact(**asdict(f)) for f in result.facts),
+            deferred=deferred,
+            score=None if deferred else result.score,
         )
+        rows.append(row.model_dump(mode="json"))
     count = write_jsonl(args.results_dir / "checks.jsonl", rows)
     print(f"checked {count} runs into {args.results_dir / 'checks.jsonl'}")
     return EXIT_OK
@@ -506,13 +494,7 @@ def _q12_review_runs(records: Sequence[RunRecord], checks_path: Path) -> set[str
     )
     if not q12:
         return set()
-    try:
-        checks = {
-            run_id: _CheckRow.model_validate(row)
-            for run_id, row in read_jsonl(checks_path).items()
-        }
-    except ValidationError as exc:
-        raise ConfigError(f"{checks_path} has a row sample-human cannot read") from exc
+    checks = read_checks(checks_path)
     failed = set()
     for run_id in q12:
         if run_id not in checks:
@@ -624,7 +606,7 @@ def _forced_runs(key_path: Path) -> frozenset[str] | None:
 def cmd_scores(args: argparse.Namespace) -> int:
     d = args.results_dir
     inputs = ScoreInputs(
-        checks=read_jsonl(d / "checks.jsonl"),
+        checks=read_checks(d / "checks.jsonl"),
         grades=read_jsonl(d / "grades.jsonl"),
         audits=read_jsonl(d / "audit.jsonl"),
         human=_human_scores(args.human, args.human_key),

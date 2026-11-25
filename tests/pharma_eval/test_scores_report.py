@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 from pharma_eval.agent.base_tools import BaseTools
 from pharma_eval.agent.cli import main as eval_main
@@ -56,9 +57,11 @@ from pharma_eval.scoring.report import (
 )
 from pharma_eval.scoring.scores import (
     INFRA_VERDICT,
+    CheckRow,
     ScoreInputs,
     final_score,
     latest_runs,
+    read_checks,
     read_jsonl,
     read_scores,
     score_row,
@@ -103,6 +106,39 @@ def _empty() -> ScoreInputs:
     return ScoreInputs(checks={}, grades={}, audits={}, human={})
 
 
+def _check_row(run_id: str, score: float, facts: Sequence[dict[str, Any]] = ()) -> str:
+    """A checks.jsonl line with nothing deferred."""
+    row = CheckRow.model_validate(
+        {
+            "run_id": run_id,
+            "checker_part": score,
+            "verdict": "correct" if score == 1.0 else "partial",
+            "facts": [{"owner": "checker", **f} for f in facts],
+            "deferred": [],
+            "score": score,
+        }
+    )
+    return row.model_dump_json() + "\n"
+
+
+def _checked(run_id: str, score: float) -> CheckRow:
+    return CheckRow.model_validate_json(_check_row(run_id, score))
+
+
+def _checker_only_questions(root: Path, directory: Path) -> Path:
+    """questions.yaml without the grader facts of Q1 and Q12, which have no either
+    fact. Their check rows then defer nothing, so scores merges them with no fact
+    grades."""
+    data = yaml.safe_load((root / "eval/questions/questions.yaml").read_text())
+    for question in data["questions"]:
+        if question["id"] in ("Q1", "Q12"):
+            del question["grader_facts"]
+    path = directory / "questions_checker_only.yaml"
+    directory.mkdir(parents=True, exist_ok=True)
+    path.write_text(yaml.safe_dump(data, sort_keys=False))
+    return path
+
+
 def test_final_score_priority() -> None:
     assert final_score(1.0, 0.0, 0.5) == 0.5
     assert final_score(1.0, 0.0, None) == 1.0
@@ -118,7 +154,7 @@ def test_latest_run_wins() -> None:
 
 def test_scores_csv_columns_and_verdicts(tmp_path: Path) -> None:
     inputs = ScoreInputs(
-        checks={"a": {"score": 0.0}},
+        checks={"a": _checked("a", 0.0)},
         grades={"b": {"score": 0.5}},
         audits={"a": {"violation_count": 2, "checks": 3, "blocked": 1}},
         human={},
@@ -145,7 +181,10 @@ def _too_long(run_id: str, *, arm: Arm = Arm.WAREHOUSE, qid: str = "Q1") -> RunR
 def test_a_run_over_the_context_window_scores_zero() -> None:
     # Any checker or grader score that exists is ignored.
     inputs = ScoreInputs(
-        checks={"a": {"score": 1.0}}, grades={"a": {"score": 1.0}}, audits={}, human={}
+        checks={"a": _checked("a", 1.0)},
+        grades={"a": {"score": 1.0}},
+        audits={},
+        human={},
     )
     row = score_row(_too_long("a"), inputs)
     assert row["score"] == 0.0
@@ -602,7 +641,7 @@ def _holdout_batch(root: Path, tmp_path: Path, *, holdout_hash: str) -> list[str
         "--results-dir",
         str(results),
         "--questions",
-        str(root / "eval/questions/questions.yaml"),
+        str(_checker_only_questions(root, tmp_path)),
         "--questions",
         str(questions),
         "--key",
@@ -842,10 +881,7 @@ def _review_batch(results: Path) -> None:
     passed = [{"name": Q12_RECOVERY_FACT, "ok": True, "main": False, "detail": ""}]
     q12 = [r for r in read_runs(results / "runs.jsonl") if r.question_id == "Q12"]
     (results / "checks.jsonl").write_text(
-        "".join(
-            json.dumps({"run_id": r.run_id, "score": 1.0, "facts": passed}) + "\n"
-            for r in q12
-        )
+        "".join(_check_row(r.run_id, 1.0, passed) for r in q12)
     )
 
 
@@ -857,7 +893,7 @@ def _sample_args(root: Path, results: Path, seed: int) -> list[str]:
         "--seed",
         str(seed),
         "--questions",
-        str(root / "eval/questions/questions.yaml"),
+        str(_checker_only_questions(root, results.parent)),
         "--key",
         str(root / "eval/golden/golden_answers.json"),
         "--grader-dir",
@@ -1000,7 +1036,7 @@ def test_sample_human_needs_the_check_rows_of_q12_runs(
 
 def _check_q12(root: Path, results: Path) -> None:
     batch = ["--results-dir", str(results)]
-    questions = ["--questions", str(root / "eval/questions/questions.yaml")]
+    questions = ["--questions", str(_checker_only_questions(root, results.parent))]
     key = ["--key", str(root / "eval/golden/golden_answers.json")]
     assert score_main(["check", *batch, *questions, *key]) == 0
 
@@ -1180,14 +1216,7 @@ def test_sample_human_needs_the_recovery_fact_in_each_q12_check_row(
     q12 = [r for r in read_runs(results / "runs.jsonl") if r.question_id == "Q12"]
     (results / "checks.jsonl").write_text(
         "".join(
-            json.dumps(
-                {
-                    "run_id": r.run_id,
-                    "score": 1.0,
-                    "facts": other if r.run_id == "B1_N_Q12_r1" else passed,
-                }
-            )
-            + "\n"
+            _check_row(r.run_id, 1.0, other if r.run_id == "B1_N_Q12_r1" else passed)
             for r in q12
         )
     )
@@ -1285,3 +1314,49 @@ def test_governance_section_says_no_completed_runs_on_an_empty_batch() -> None:
     assert "No completed runs." in section
     assert "Eval questions:" not in section
     assert "| arm |" not in section
+
+
+def test_scores_refuses_a_check_row_with_no_deferred_list(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    append_run(tmp_path / "runs.jsonl", _record("B1_W_Q2_r1", qid="Q2"))
+    old = {"run_id": "B1_W_Q2_r1", "score": 1.0, "verdict": "correct", "facts": []}
+    (tmp_path / "checks.jsonl").write_text(json.dumps(old) + "\n")
+    assert score_main(["scores", "--results-dir", str(tmp_path)]) == 2
+    err = capsys.readouterr().err
+    assert "B1_W_Q2_r1" in err
+    assert "pharma-score check" in err
+    assert not (tmp_path / "scores.csv").exists()
+
+
+def test_check_defers_grader_facts_and_scores_refuses_them(
+    root: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for run_id, qid in (("B1_W_Q7_r1", "Q7"), ("B1_W_Q2_r1", "Q2")):
+        append_run(tmp_path / "runs.jsonl", _record(run_id, qid=qid))
+    args = [
+        "--results-dir",
+        str(tmp_path),
+        "--questions",
+        str(root / "eval/questions/questions.yaml"),
+        "--key",
+        str(root / "eval/golden/golden_answers.json"),
+    ]
+    assert score_main(["check", *args]) == 0
+    rows = read_checks(tmp_path / "checks.jsonl")
+    q7 = load_questions(root / "eval/questions/questions.yaml").by_id("Q7")
+    failed_either = {f.name for f in rows["B1_W_Q7_r1"].facts if not f.ok}
+    assert set(rows["B1_W_Q7_r1"].deferred) == {
+        g.name for g in q7.grader_facts if not g.either or g.name in failed_either
+    }
+    assert "at risk" in rows["B1_W_Q7_r1"].deferred
+    assert rows["B1_W_Q7_r1"].score is None
+    assert rows["B1_W_Q2_r1"].deferred == ()
+    assert rows["B1_W_Q2_r1"].score == rows["B1_W_Q2_r1"].checker_part
+    capsys.readouterr()
+    assert score_main(["scores", "--results-dir", str(tmp_path)]) == 2
+    err = capsys.readouterr().err
+    assert "B1_W_Q7_r1" in err
+    assert "B1_W_Q2_r1" not in err
+    assert "pharma-score grade-facts" in err
+    assert not (tmp_path / "scores.csv").exists()

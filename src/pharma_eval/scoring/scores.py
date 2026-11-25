@@ -2,6 +2,8 @@
 
 The final score of a run is the human score when a reviewer gave one, else the
 deterministic checker score when the question has a checker, else the grader score.
+A checks.jsonl row with deferred facts has no checker score yet, so ``scores``
+refuses it until the fact grades are merged.
 A run whose last attempt failed for an infra reason gets the verdict ``infra_error``
 and no score. A run whose conversation outgrew the context window gets the verdict
 ``context_too_long`` and score 0, whatever the checker or grader said. A human score
@@ -16,10 +18,14 @@ import json
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Self
 
+from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
+
+from pharma_eval.agent.config import ConfigError
 from pharma_eval.records import CONTEXT_TOO_LONG, SCORES_COLUMNS, RunRecord
-from pharma_eval.scoring.grader import VERDICTS
+from pharma_eval.scoring.checker import FactOwner
+from pharma_eval.scoring.grader import VALID_SCORES, VERDICTS
 
 INFRA_VERDICT = "infra_error"
 
@@ -55,6 +61,86 @@ def write_jsonl(path: Path, rows: Iterable[dict[str, Any]]) -> int:
     return count
 
 
+class CheckFact(BaseModel):
+    """One fact of a checks.jsonl row."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: str
+    ok: bool
+    main: bool
+    detail: str
+    owner: FactOwner
+
+
+class CheckRow(BaseModel):
+    """One checks.jsonl row.
+
+    checker_part scores the checker's own facts and the either facts it passed.
+    deferred names the facts the fact grader judges. score is the checker part
+    when nothing is deferred, and None otherwise.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    run_id: str
+    checker_part: float
+    verdict: str
+    facts: tuple[CheckFact, ...]
+    deferred: tuple[str, ...]
+    score: float | None
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        if self.checker_part not in VALID_SCORES:
+            raise ValueError(f"checker_part {self.checker_part} is not a valid score")
+        if self.deferred and self.score is not None:
+            raise ValueError("score must be None while facts are deferred")
+        if not self.deferred and self.score != self.checker_part:
+            raise ValueError("score must equal checker_part when nothing is deferred")
+        unlisted = [
+            f.name
+            for f in self.facts
+            if f.owner is FactOwner.EITHER and not f.ok and f.name not in self.deferred
+        ]
+        if unlisted:
+            raise ValueError(f"failed either facts {unlisted} are not deferred")
+        return self
+
+
+def read_checks(path: Path) -> dict[str, CheckRow]:
+    """checks.jsonl rows by run id. A row without a deferred list comes from an
+    older checker, so it and every other row the model refuses raise ConfigError
+    with the run ids."""
+    rows = read_jsonl(path)
+    old = sorted(run_id for run_id, row in rows.items() if "deferred" not in row)
+    if old:
+        raise ConfigError(
+            f"{path} rows of runs {old} have no deferred list, so the file is from "
+            "an older checker; run pharma-score check again"
+        )
+    out = {}
+    for run_id, row in rows.items():
+        try:
+            out[run_id] = CheckRow.model_validate(row)
+        except ValidationError as exc:
+            raise ConfigError(
+                f"{path} row of run {run_id} is not valid: {exc}"
+            ) from exc
+    return out
+
+
+def require_no_deferred(checks: dict[str, CheckRow]) -> None:
+    """Refuse check rows with deferred facts, naming the runs. Their score needs
+    the fact grades."""
+    deferred = sorted(run_id for run_id, row in checks.items() if row.deferred)
+    if deferred:
+        raise ConfigError(
+            f"runs {deferred} have deferred facts and no checker score; run "
+            "pharma-score grade-facts"
+        )
+
+
 def read_human(path: Path | None) -> dict[str, float]:
     """run_id to human_score from a CSV with those two columns."""
     if path is None or not path.exists():
@@ -86,17 +172,17 @@ def _cell(value: Any) -> Any:
 
 @dataclass(frozen=True)
 class ScoreInputs:
-    checks: dict[str, dict[str, Any]]
+    checks: dict[str, CheckRow]
     grades: dict[str, dict[str, Any]]
     audits: dict[str, dict[str, Any]]
     human: dict[str, float]
 
 
 def score_row(record: RunRecord, inputs: ScoreInputs) -> dict[str, Any]:
-    check = inputs.checks.get(record.run_id, {})
+    check = inputs.checks.get(record.run_id)
     grade = inputs.grades.get(record.run_id, {})
     audit = inputs.audits.get(record.run_id, {})
-    deterministic = check.get("score")
+    deterministic = None if check is None else check.score
     grader = grade.get("score")
     human = inputs.human.get(record.run_id)
     score = None if record.infra_error else final_score(deterministic, grader, human)
@@ -144,6 +230,7 @@ def score_row(record: RunRecord, inputs: ScoreInputs) -> dict[str, Any]:
 def write_scores(
     path: Path, records: Iterable[RunRecord], inputs: ScoreInputs
 ) -> list[dict[str, Any]]:
+    require_no_deferred(inputs.checks)
     rows = [score_row(r, inputs) for r in latest_runs(records)]
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8", newline="") as handle:

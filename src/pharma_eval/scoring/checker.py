@@ -1963,8 +1963,14 @@ def check(checker: str, inp: CheckInput) -> CheckResult:
         rule = CHECKERS[checker]
     except KeyError as exc:
         raise CheckerError(f"no checker rule named {checker!r}") from exc
-    facts = rule(inp)
+    return score_checker_facts(rule(inp))
+
+
+def score_checker_facts(facts: Sequence[Fact]) -> CheckResult:
+    """The checker part: the score of the checker's own facts and the EITHER facts
+    that held. A failed EITHER fact is deferred, so the score leaves it out. The
+    result keeps every fact."""
     scored = result_from_facts(
         [f for f in facts if f.ok or f.owner is FactOwner.CHECKER]
     )
-    return CheckResult(scored.score, scored.verdict, facts)
+    return CheckResult(scored.score, scored.verdict, list(facts))
