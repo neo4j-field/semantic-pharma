@@ -26,15 +26,14 @@ from pharma_infra.core.cli import CommandGroup
 from pharma_infra.core.context import Context, InfraConfigError, InfraError
 from pharma_infra.core.roles import PRINCIPALS_YAML, FabricKeys, role_names
 from pharma_infra.fabric.entra import Entra
+from pharma_infra.fabric.workspace import find_workspace_id
 from pharma_infra.fabric.workspace_roles import assign_role, print_roles, remove_role
-from pharma_load.fabric_api import FabricClient
-from pharma_load.fabric_items import FabricItems, WorkspaceRole
+from pharma_load.fabric_items import WorkspaceRole
 from pharma_settings.resources import DEFAULT_FABRIC_ROLE_GROUP
 
 GROUP_NAME = DEFAULT_FABRIC_ROLE_GROUP
 GROUP_DESCRIPTION = "semantic-pharma role service principals for Fabric"
 WORKSPACE_ROLE: WorkspaceRole = "Viewer"
-WORKSPACE_PLACEHOLDER = "<workspace-id>"
 DEFAULT_SECRET_DAYS = 30
 SECRET_NAME = "pharma-infra"
 ENV_NOTE = "Written by pharma-infra fabric principals"
@@ -100,24 +99,9 @@ def _find_group(ctx: Context, entra: Entra) -> str | None:
     return group.id if group else None
 
 
-def _workspace_id(ctx: Context) -> str | None:
-    """The id of the workspace FABRIC_WORKSPACE_NAME names, or None when missing.
-
-    A failed read raises. A dry run returns a placeholder.
-    """
-    name = ctx.get("FABRIC_WORKSPACE_NAME")
-
-    def call() -> str | None:
-        found = FabricItems(FabricClient(ctx.azure())).find_workspace(name)
-        return None if found is None else found.id
-
-    placeholder: str | None = WORKSPACE_PLACEHOLDER
-    return ctx.read(f"GET /v1/workspaces # find {name}", call, placeholder)
-
-
 def _require_workspace(ctx: Context, name: str) -> str:
     """The workspace id. A missing workspace raises."""
-    workspace_id = _workspace_id(ctx)
+    workspace_id = find_workspace_id(ctx)
     if workspace_id is None:
         raise InfraError(
             f"Fabric workspace {name} does not exist or you cannot see it. "
@@ -235,7 +219,7 @@ def _show(ctx: Context, principals: list[RolePrincipal]) -> None:
             f"secrets expire {', '.join(e.isoformat() for e in expiries) or 'none'} "
             f"in .env: {'yes' if in_env else 'no'}"
         )
-    workspace_id = _workspace_id(ctx)
+    workspace_id = find_workspace_id(ctx)
     if workspace_id is None:
         ctx.log(f"Fabric workspace {ctx.get('FABRIC_WORKSPACE_NAME')} is missing.")
     else:
@@ -249,7 +233,7 @@ def _delete(ctx: Context, principals: list[RolePrincipal]) -> None:
         f"{ctx.resources.fabric_role_group} and their {WORKSPACE_ROLE} roles on the "
         f"Fabric workspace {workspace}, and empty their keys in {ctx.env_file}?"
     )
-    workspace_id = _workspace_id(ctx)
+    workspace_id = find_workspace_id(ctx)
     if workspace_id is None:
         ctx.log(
             f"Fabric workspace {workspace} is missing. No workspace roles to remove."

@@ -88,6 +88,23 @@ def fabric_items(ctx: Context) -> FabricItems:
     return FabricItems(FabricClient(ctx.azure(), Pacing(sleep=ctx.sleep)))
 
 
+def find_workspace_id(
+    ctx: Context, placeholder: str | None = WORKSPACE_PLACEHOLDER
+) -> str | None:
+    """The id of the workspace FABRIC_WORKSPACE_NAME names, or None when missing.
+
+    It finds by name even when FABRIC_WORKSPACE_ID is set. A failed read raises.
+    A dry run returns ``placeholder``.
+    """
+    name = ctx.get("FABRIC_WORKSPACE_NAME")
+
+    def call() -> str | None:
+        found = fabric_items(ctx).find_workspace(name)
+        return None if found is None else found.id
+
+    return ctx.read(f"GET /v1/workspaces # find {name}", call, placeholder)
+
+
 def _reworded(error: FabricApiError, message: str) -> FabricApiError:
     """A copy of ``error`` saying ``message``, with its type and every attribute."""
     return error.reworded(message)

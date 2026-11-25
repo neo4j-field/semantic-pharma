@@ -1536,3 +1536,55 @@ def test_workspace_runs_no_fab() -> None:
         assert not hasattr(workspace, name), name
     assert "require_cmd" not in source
     assert "fab auth login" not in source
+
+
+# find_workspace_id is the by-name lookup that principals and federation share.
+FIND = "GET /v1/workspaces # find example-ws"
+
+
+def test_find_workspace_id_finds_by_name_even_with_an_id_set(
+    make_ctx: ContextFactory, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ctx, transport = over(make_ctx, IDS, *LISTED)
+    assert workspace.find_workspace_id(ctx) == WS
+    assert labels(printed(capsys)[1]) == [FIND]
+    assert all(r.startswith(f"GET {WORKSPACES}") for r in sent(transport))
+    assert f"GET {WORKSPACES}/{WS}" not in sent(transport)
+    transport.assert_all_used()
+
+
+def test_find_workspace_id_is_none_for_a_missing_name(
+    make_ctx: ContextFactory,
+) -> None:
+    ctx, transport = over(make_ctx, NAMES, fx("workspaces_list", body=EMPTY))
+    assert workspace.find_workspace_id(ctx) is None
+    transport.assert_all_used()
+
+
+@pytest.mark.parametrize(
+    ("given", "expected"),
+    [((), "<workspace-id>"), (("<fabric-workspace-id>",), "<fabric-workspace-id>")],
+    ids=["default", "caller's"],
+)
+def test_a_dry_run_find_returns_the_placeholder_and_sends_nothing(
+    make_ctx: ContextFactory,
+    capsys: pytest.CaptureFixture[str],
+    given: tuple[str, ...],
+    expected: str,
+) -> None:
+    transport = ReplayTransport([])
+    auth = AzureAuth(StaticCredential(), transport)
+    ctx = make_ctx(dict(NAMES), dry_run=True, azure=auth)
+    assert workspace.find_workspace_id(ctx, *given) == expected
+    assert labels(printed(capsys)[1]) == [FIND]
+    assert transport.received == []
+
+
+@READ_ERRORS
+@pytest.mark.usefixtures("no_retry")
+def test_a_failed_find_raises(make_ctx: ContextFactory, status: int, code: str) -> None:
+    ctx, transport = over(make_ctx, NAMES, error_fx("workspaces_list", status, code))
+    with pytest.raises(FabricApiError) as excinfo:
+        workspace.find_workspace_id(ctx)
+    assert (excinfo.value.status, excinfo.value.error_code) == (status, code)
+    transport.assert_all_used()

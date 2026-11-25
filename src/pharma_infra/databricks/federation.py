@@ -33,6 +33,7 @@ from pharma_infra.databricks import access_connector
 from pharma_infra.databricks.access_connector import ConnectorTarget
 from pharma_infra.fabric.workspace import (
     DEFAULT_LAKEHOUSE,
+    find_workspace_id,
     verify_workspace_id,
     verify_workspace_ids,
 )
@@ -41,8 +42,6 @@ from pharma_infra.fabric.workspace_roles import (
     print_roles,
     remove_role,
 )
-from pharma_load.fabric_api import FabricClient
-from pharma_load.fabric_items import FabricItems
 
 DEFAULT_CONNECTOR = "pharma-onelake-connector"
 DEFAULT_CREDENTIAL = "onelake_supply_cred"
@@ -90,21 +89,6 @@ def _target(ctx: Context) -> ConnectorTarget:
         ctx.get("AZURE_RESOURCE_GROUP"),
         ctx.get("AZURE_ACCESS_CONNECTOR_NAME"),
     )
-
-
-def _fabric_workspace_id(ctx: Context) -> str | None:
-    """The id of the workspace FABRIC_WORKSPACE_NAME names, or None when missing.
-
-    A failed read raises. A dry run returns a placeholder.
-    """
-    name = ctx.get("FABRIC_WORKSPACE_NAME")
-
-    def call() -> str | None:
-        found = FabricItems(FabricClient(ctx.azure())).find_workspace(name)
-        return None if found is None else found.id
-
-    placeholder: str | None = WORKSPACE_PLACEHOLDER
-    return ctx.read(f"GET /v1/workspaces # find {name}", call, placeholder)
 
 
 def _exists(ctx: Context, label: str, get: Callable[[], Any]) -> bool:
@@ -291,7 +275,7 @@ def _show(ctx: Context) -> None:
         }
         print(json.dumps(shown, indent=2))
     _report(ctx, f"access connector {connector}", found is not None, missing)
-    workspace_id = _fabric_workspace_id(ctx)
+    workspace_id = find_workspace_id(ctx, WORKSPACE_PLACEHOLDER)
     if workspace_id is None:
         ctx.log(f"Fabric workspace {ctx.get('FABRIC_WORKSPACE_NAME')} is missing.")
     else:
@@ -337,7 +321,9 @@ def _delete(ctx: Context) -> None:
     credential_exists = _credential_exists(ctx, credential)
     target = _target(ctx)
     connector = access_connector.read(ctx, target, access_connector.PLACEHOLDER)
-    workspace_id = None if connector is None else _fabric_workspace_id(ctx)
+    workspace_id = (
+        None if connector is None else find_workspace_id(ctx, WORKSPACE_PLACEHOLDER)
+    )
     if workspace_id is not None and ctx.get("FABRIC_WORKSPACE_ID"):
         verify_workspace_id(ctx)
 
