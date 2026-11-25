@@ -376,3 +376,42 @@ def test_numbered_fakes_never_repeat_across_groups() -> None:
         [_exchange(f"{API}/b", {"id": REAL_TENANT})]
     )
     assert first[0].response.body["id"] != second[0].response.body["id"]
+
+
+def test_an_other_name_that_equals_a_field_value_leaves_the_field_alone() -> None:
+    # A group named "Admin" must not rewrite the assignment's role, "Admin".
+    group = "9c1e3a5c-7e9a-4c1e-8a5c-9e1a3c5e7a9c"
+    roles = {
+        "value": [
+            {"role": "Admin", "principal": {"id": group, "displayName": "Admin",
+                                            "type": "Group"}}
+        ]
+    }  # fmt: skip
+    [scrubbed] = _scrubber().scrub_all([_exchange(f"{API}/r", roles)])
+    [assignment] = scrubbed.response.body["value"]
+    assert assignment["role"] == "Admin"
+    assert assignment["principal"]["displayName"].startswith("Other Group ")
+
+
+def test_a_one_word_name_gets_a_plain_fake() -> None:
+    me = {
+        "@odata.type": "#microsoft.graph.user",
+        "id": REAL_USER,
+        "displayName": "Dana",
+    }
+    org = {
+        "value": [{"id": REAL_TENANT, "displayName": "Contoso", "verifiedDomains": []}]
+    }
+    other = {"id": "3e5a7c9e-1c3e-4a5c-8e1c-3a5c7e9a1c3e", "displayName": "Sales",
+             "type": "Workspace"}  # fmt: skip
+    scrubbed = _scrubber().scrub_all(
+        [
+            _exchange("https://graph.microsoft.com/v1.0/me", me),
+            _exchange("https://graph.microsoft.com/v1.0/organization", org),
+            _exchange(f"{API}/workspaces/x", other),
+        ]
+    )
+    assert scrubbed[0].response.body["displayName"] == "Test User 1"
+    assert scrubbed[1].response.body["value"][0]["displayName"] == "Example Org"
+    assert scrubbed[2].response.body["displayName"].startswith("Other Workspace ")
+    assert "%20" not in _text(scrubbed)

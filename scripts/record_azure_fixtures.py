@@ -21,7 +21,11 @@ Before a file is written, the scrubber swaps real values for fixed fakes:
   userPrincipalName become one fake email;
 - the displayName and description of any other object whose id is not one of
   the known ids, such as other workspaces, capacities, groups and service
-  principals. Objects with known ids are the repo's own and keep their names;
+  principals. Objects with known ids are the repo's own and keep their names.
+  The displayName is swapped on that object only, the same fake for the same
+  name in every file, so a field such as "role": "Admin" survives a group
+  named Admin. Free-text mentions of such a name elsewhere are left to the
+  hand diff;
 - secretText, hint and the SQL endpoint connectionString;
 - bearer tokens and JWTs, in URLs, headers and bodies.
 Only the headers the replay fixtures use are kept. Then a check reads each
@@ -298,10 +302,12 @@ def _is_person(obj: Mapping[str, JsonValue]) -> bool:
 
 @dataclass(frozen=True)
 class Counters:
-    """Numbering shared by a run's scrubbers, so a fake never means two values."""
+    """State a run's scrubbers share, so a fake never means two values."""
 
     guids: Iterator[int] = field(default_factory=lambda: itertools.count(1))
     names: Iterator[int] = field(default_factory=lambda: itertools.count(1))
+    # Real displayName, lowercased, to its "Other <type> N" fake.
+    other_names: dict[str, str] = field(default_factory=dict)
 
 
 class Scrubber:
@@ -315,6 +321,7 @@ class Scrubber:
         self._compiled: re.Pattern[str] | None = None
         counters = counters or Counters()
         self._guids, self._names = counters.guids, counters.names
+        self._other_names = counters.other_names
         for real, fake in aliases.items():
             self.alias(real, fake)
 
@@ -325,7 +332,9 @@ class Scrubber:
         if not real or real.lower() == fake.lower():
             return
         self._aliases[real.lower()] = fake
-        self._aliases[quote(real, safe="").lower()] = quote(fake, safe="")
+        # A value with nothing to encode would overwrite the raw fake.
+        if (quoted := quote(real, safe="")) != real:
+            self._aliases[quoted.lower()] = quote(fake, safe="")
         self._compiled = None
 
     def scrub_all(self, exchanges: Sequence[Exchange]) -> list[Recording]:
@@ -385,7 +394,7 @@ class Scrubber:
             obj = {k: v for k, v in obj.items() if k in _ORG_KEYS}
             self._learn_org(obj)
         elif self._is_other(obj):
-            self._learn_other(obj)
+            obj = self._rename_other(obj)
         scrubbed: dict[str, JsonValue] = {}
         for key, value in obj.items():
             fake = _FIELD_FAKES.get(key)
@@ -415,14 +424,20 @@ class Scrubber:
             and self._guid(ident).startswith(_NUMBERED_PREFIX)
         )
 
-    def _learn_other(self, obj: Mapping[str, JsonValue]) -> None:
-        if isinstance(name := obj.get("displayName"), str):
-            kind = obj.get("type") or str(obj.get("@odata.type", "")).split(".")[-1]
-            label = kind[:1].upper() + kind[1:] if isinstance(kind, str) else ""
-            if name.lower() not in self._aliases:
-                self.alias(name, f"Other {label or 'Item'} {next(self._names)}")
+    def _rename_other(self, obj: dict[str, JsonValue]) -> dict[str, JsonValue]:
+        # In place only: a global alias would also rewrite a field value such
+        # as "role": "Admin" when a group is named Admin.
         if isinstance(description := obj.get("description"), str):
             self.alias(description, _FAKE_DESCRIPTION)
+        name = obj.get("displayName")
+        if not isinstance(name, str):
+            return obj
+        if name.lower() not in self._other_names:
+            kind = obj.get("type") or str(obj.get("@odata.type", "")).split(".")[-1]
+            label = kind[:1].upper() + kind[1:] if isinstance(kind, str) else ""
+            fake = f"Other {label or 'Item'} {next(self._names)}"
+            self._other_names[name.lower()] = fake
+        return obj | {"displayName": self._other_names[name.lower()]}
 
     def _learn_name(self, name: JsonValue) -> None:
         if isinstance(name, str) and name.lower() not in self._aliases:
