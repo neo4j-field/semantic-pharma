@@ -43,6 +43,9 @@ jobs:
       - name: Ruff lint
         run: uv run --no-sync ruff check
 
+      - name: Ruff baseline
+        run: uv run --no-sync python scripts/check_ruff_baseline.py
+
       - name: Ruff format
         run: uv run --no-sync ruff format --check
 

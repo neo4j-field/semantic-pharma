@@ -26,6 +26,14 @@ repos:
         language: unsupported
         types_or: [python, pyi]
 
+      # Fails when a per-file-ignores code no longer matches any finding.
+      - id: ruff-baseline
+        name: ruff baseline is current
+        entry: uv run --locked python scripts/check_ruff_baseline.py
+        language: unsupported
+        types_or: [python, pyi, toml]
+        pass_filenames: false
+
       - id: ruff-format
         name: ruff format --check
         entry: uv run --locked ruff format --check --force-exclude
