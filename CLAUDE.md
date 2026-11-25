@@ -28,3 +28,13 @@ These rules come from the lessons at the top of `langgraph.md`. They apply to ev
 - Each file has one owner at a time. Do not edit files another session owns.
 - Keep each change small enough for one review round, about 400 changed lines.
 - Measure before optimizing. Profile with `cProfile` or `pyinstrument`, and add a time budget test for any path that was slow.
+
+## Questions and standing approvals
+
+- Send questions to sem1, not the user. sem1 answers design, scope, ownership and review questions, and takes the rest to the user.
+- Fixes that fab1, fab2 or sem1 decide in review are approved. Implement them without asking.
+- The user approves these in advance, for every session:
+  - Running the Docker tests, when `docker ps` shows no running container first. Run them one session at a time.
+  - Adding a dependency named in the library plan in `langgraph.md`: `pydantic`, `sqlglot`, `hypothesis`, `azure-identity`, `azure-mgmt-databricks`, `msgraph-sdk` and `azure-storage-file-datalake`.
+  - Committing on your own local branch. Commits on `smoke1-fixes` or `main`, and every push, still need the user.
+- Everything else that needs approval still goes to the user: other dependencies, live or paid calls, and load, deploy, grant or teardown actions.
