@@ -147,7 +147,7 @@ def update_env(
         if not _NAME.fullmatch(name):
             raise EnvFileError(f"{name!r} is not a valid variable name")
     target = (path or env_path()).resolve()
-    lines = target.read_text().splitlines() if target.is_file() else []
+    lines = target.read_text(encoding="utf-8").splitlines() if target.is_file() else []
     pending = dict(values)
     out: list[str] = []
     for line in lines:

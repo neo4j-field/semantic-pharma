@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import shlex
 import stat
 from pathlib import Path
@@ -225,6 +226,26 @@ def test_update_env_creates_the_file_mode_600(tmp_path: Path) -> None:
     env_file.chmod(0o644)
     update_env({"A": "b"}, env_file)
     assert stat.S_IMODE(env_file.stat().st_mode) == 0o600
+
+
+def test_update_env_reads_utf8_under_a_non_utf8_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # On Python 3.11+ Path.read_text with no encoding asks io.text_encoding,
+    # which names the locale. Make that default latin-1, as a non-UTF-8
+    # locale would, so a read that leaves out encoding misreads the file.
+    real_text_encoding = io.text_encoding
+
+    def latin1_default(encoding: str | None, stacklevel: int = 2) -> str:
+        return "latin-1" if encoding is None else real_text_encoding(encoding)
+
+    env_file = tmp_path / ".env"
+    kept = "NAME='caf\u00e9 \u65e5\u672c'  # r\u00e9sum\u00e9"
+    env_file.write_bytes(f"{kept}\nA=old\n".encode())
+    monkeypatch.setattr(io, "text_encoding", latin1_default)
+    assert env_file.read_text() != env_file.read_text(encoding="utf-8")
+    update_env({"A": "new"}, env_file)
+    assert env_file.read_bytes() == f"{kept}\nA=new\n".encode()
 
 
 def test_update_env_follows_a_symlink(tmp_path: Path) -> None:
