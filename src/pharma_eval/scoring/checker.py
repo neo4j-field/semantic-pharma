@@ -1882,7 +1882,8 @@ def _table_says_unchanged(answer: str, po_id: str) -> bool:
     punctuation are stripped. So 'N/A' and 'No change' do not count, and
     PO005788-02 is another PO.
 
-    Known limit: only the cell's first word is read, so under the header
+    Known limit: only the Changed cell is read, not the rest of the row, so
+    under the header
     | PO | Changed | Note | the row | PO005788 | No | the date changed last week |
     still passes.
     """
