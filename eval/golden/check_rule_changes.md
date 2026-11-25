@@ -17,7 +17,7 @@ Each entry lists the original expected values and the new ones.
 
 - **Rule:** product; rate within ±1.0 pt; top reject group; top plan
 - **Original expected:** LACRIVIA 0.1844 on 12,838 claims; top group PRIOR_AUTH 0.5796; top plan Northstar Health – Commercial 0.316
-- **New expected:** LACRIVIA 0.1878 on 16,314 claims; top group PRIOR_AUTH 0.6289; top plan Northstar Health – Commercial 0.2832
+- **New expected:** LACRIVIA 0.1877 on 15,455 claims; top group PRIOR_AUTH 0.6294; top plan Northstar Health – Commercial 0.2835
 - **Status:** Changed.
 
 ## Q3

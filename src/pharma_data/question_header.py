@@ -28,7 +28,8 @@ class QuestionHeaderError(ValueError):
 
 class QuestionFileHeader(BaseModel):
     """A question file's holdout flag and version. Other top-level keys are left
-    to the readers. A holdout file must have a version."""
+    to the readers. A holdout file must have a version. A file without the
+    version key has no version, but `version: null` is an error."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -37,6 +38,8 @@ class QuestionFileHeader(BaseModel):
 
     @model_validator(mode="after")
     def _holdout_has_version(self) -> QuestionFileHeader:
+        if "version" in self.model_fields_set and self.version is None:
+            raise ValueError("version must be a positive integer, not None")
         if self.holdout and self.version is None:
             raise ValueError("it is a holdout file but has no version")
         return self

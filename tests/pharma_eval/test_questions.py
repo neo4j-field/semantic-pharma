@@ -98,6 +98,19 @@ def test_holdout_flag_and_version_are_validated(tmp_path: Path) -> None:
     assert load_questions(path).version is None
 
 
+@pytest.mark.parametrize("header", ["version: null\n", "holdout: true\nversion:\n"])
+def test_explicit_null_version_is_an_error(tmp_path: Path, header: str) -> None:
+    """A version key with no value is a mistake, not "no version". Only a file
+    without the version key has no version."""
+    entry = "  - {id: X1, category: c, role: FIELD_SALES, question: q, check: c}\n"
+    path = tmp_path / "case.yaml"
+    path.write_text(header + "questions:\n" + entry)
+    with pytest.raises(
+        QuestionSetError, match="version must be a positive integer, not None"
+    ):
+        load_questions(path)
+
+
 def test_bad_files_are_rejected(tmp_path: Path) -> None:
     bad = tmp_path / "bad.yaml"
     bad.write_text(

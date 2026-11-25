@@ -302,7 +302,7 @@ def q1(ctx: Context) -> Answer:
 
 def q2(ctx: Context) -> Answer:
     s = ctx.session
-    window = f"c.clm_dt >= {_d(CLAIMS_WINDOW_START)}"
+    window = f"c.clm_dt BETWEEN {_d(CLAIMS_WINDOW_START)} AND {_d(LAST_WEEK_END)}"
     rates = s.run(
         DB,
         "SELECT p.brand_nm, SUM(CASE WHEN c.adj_stat = 'R' THEN 1 ELSE 0 END) "

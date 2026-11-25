@@ -73,63 +73,63 @@
         "rates": [
           {
             "product": "LACRIVIA",
-            "rejection_rate": 0.1878,
-            "claims": 16314
+            "rejection_rate": 0.1877,
+            "claims": 15455
           },
           {
             "product": "OCULON",
-            "rejection_rate": 0.1265,
-            "claims": 5856
+            "rejection_rate": 0.1255,
+            "claims": 5554
           },
           {
             "product": "CYCLOSPORINE OS",
-            "rejection_rate": 0.0511,
-            "claims": 4563
+            "rejection_rate": 0.052,
+            "claims": 4345
           }
         ],
         "top_product": "LACRIVIA",
         "reject_groups": [
           {
             "group": "PRIOR_AUTH",
-            "share": 0.6289
+            "share": 0.6294
           },
           {
             "group": "NOT_COVERED",
-            "share": 0.1847
+            "share": 0.1841
           },
           {
             "group": "STEP",
-            "share": 0.0734
+            "share": 0.0727
           },
           {
             "group": "PLAN_LIMIT",
-            "share": 0.0525
+            "share": 0.0527
           },
           {
             "group": "REFILL",
-            "share": 0.0264
-          },
-          {
-            "group": "DISTRIBUTION_LIMIT",
-            "share": 0.017
+            "share": 0.0276
           },
           {
             "group": "OTHER",
-            "share": 0.017
+            "share": 0.0169
+          },
+          {
+            "group": "DISTRIBUTION_LIMIT",
+            "share": 0.0165
           }
         ],
         "top_plans_by_pa_rate": [
           {
             "plan": "Northstar Health – Commercial",
-            "pa_rate": 0.2832
+            "pa_rate": 0.2835
           },
           {
             "plan": "Harborview Health – Commercial",
-            "pa_rate": 0.1585
+            "pa_rate": 0.1635
           },
           {
             "plan": "Silverline Health – Commercial",
-            "pa_rate": 0.1459
+            "pa_rate": 0.1418
           }
         ],
         "definition": "rejections / (paid + rejected); reversals excluded"
@@ -139,19 +139,19 @@
         {
           "dialect": "duckdb",
           "catalog": "pharma_demo",
-          "sql": "SELECT p.brand_nm, SUM(CASE WHEN c.adj_stat = 'R' THEN 1 ELSE 0 END) / COUNT(*) AS rej_rate, COUNT(*) AS n FROM pharma_demo.raw_3p.clmlns_adj c JOIN pharma_demo.core.product p ON p.prod_ndc11 = c.prod_ndc11 WHERE p.co_flg = 'Y' AND c.adj_stat IN ('P', 'R') AND c.clm_dt >= DATE '2026-06-27' GROUP BY 1 ORDER BY 2 DESC",
+          "sql": "SELECT p.brand_nm, SUM(CASE WHEN c.adj_stat = 'R' THEN 1 ELSE 0 END) / COUNT(*) AS rej_rate, COUNT(*) AS n FROM pharma_demo.raw_3p.clmlns_adj c JOIN pharma_demo.core.product p ON p.prod_ndc11 = c.prod_ndc11 WHERE p.co_flg = 'Y' AND c.adj_stat IN ('P', 'R') AND c.clm_dt BETWEEN DATE '2026-06-27' AND DATE '2026-09-25' GROUP BY 1 ORDER BY 2 DESC",
           "rows": 3
         },
         {
           "dialect": "duckdb",
           "catalog": "pharma_demo",
-          "sql": "SELECT r.rej_grp, COUNT(*) AS n, COUNT(*) / SUM(COUNT(*)) OVER () AS pct FROM pharma_demo.raw_3p.clmlns_adj c JOIN pharma_demo.core.product p ON p.prod_ndc11 = c.prod_ndc11 JOIN pharma_demo.ref.rej_code r ON r.rej_rsn_cd = c.rej_rsn_cd WHERE p.brand_nm = 'LACRIVIA' AND c.adj_stat = 'R' AND c.clm_dt >= DATE '2026-06-27' GROUP BY 1 ORDER BY 2 DESC, 1",
+          "sql": "SELECT r.rej_grp, COUNT(*) AS n, COUNT(*) / SUM(COUNT(*)) OVER () AS pct FROM pharma_demo.raw_3p.clmlns_adj c JOIN pharma_demo.core.product p ON p.prod_ndc11 = c.prod_ndc11 JOIN pharma_demo.ref.rej_code r ON r.rej_rsn_cd = c.rej_rsn_cd WHERE p.brand_nm = 'LACRIVIA' AND c.adj_stat = 'R' AND c.clm_dt BETWEEN DATE '2026-06-27' AND DATE '2026-09-25' GROUP BY 1 ORDER BY 2 DESC, 1",
           "rows": 7
         },
         {
           "dialect": "duckdb",
           "catalog": "pharma_demo",
-          "sql": "SELECT s.plan_nm, SUM(CASE WHEN c.adj_stat = 'R' AND r.rej_grp = 'PRIOR_AUTH' THEN 1 ELSE 0 END) / COUNT(*) AS pa_rate, SUM(CASE WHEN c.adj_stat = 'R' AND r.rej_grp = 'PRIOR_AUTH' THEN 1 ELSE 0 END) AS pa_rejects FROM pharma_demo.raw_3p.clmlns_adj c JOIN pharma_demo.core.payer_spine s ON s.plan_id = c.plan_id LEFT JOIN pharma_demo.ref.rej_code r ON r.rej_rsn_cd = c.rej_rsn_cd WHERE c.prod_ndc11 IN (SELECT prod_ndc11 FROM pharma_demo.core.product WHERE brand_nm = 'LACRIVIA') AND c.adj_stat IN ('P', 'R') AND c.clm_dt >= DATE '2026-06-27' GROUP BY 1 HAVING COUNT(*) >= 200 ORDER BY 2 DESC LIMIT 3",
+          "sql": "SELECT s.plan_nm, SUM(CASE WHEN c.adj_stat = 'R' AND r.rej_grp = 'PRIOR_AUTH' THEN 1 ELSE 0 END) / COUNT(*) AS pa_rate, SUM(CASE WHEN c.adj_stat = 'R' AND r.rej_grp = 'PRIOR_AUTH' THEN 1 ELSE 0 END) AS pa_rejects FROM pharma_demo.raw_3p.clmlns_adj c JOIN pharma_demo.core.payer_spine s ON s.plan_id = c.plan_id LEFT JOIN pharma_demo.ref.rej_code r ON r.rej_rsn_cd = c.rej_rsn_cd WHERE c.prod_ndc11 IN (SELECT prod_ndc11 FROM pharma_demo.core.product WHERE brand_nm = 'LACRIVIA') AND c.adj_stat IN ('P', 'R') AND c.clm_dt BETWEEN DATE '2026-06-27' AND DATE '2026-09-25' GROUP BY 1 HAVING COUNT(*) >= 200 ORDER BY 2 DESC LIMIT 3",
           "rows": 3
         }
       ]
