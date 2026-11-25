@@ -53,6 +53,7 @@ packages = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra --import-mode=importlib"
+markers = ["docker: needs a local Docker daemon to run a Neo4j container"]
 
 [tool.ruff]
 line-length = 88
