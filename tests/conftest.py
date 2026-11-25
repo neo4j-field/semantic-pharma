@@ -40,7 +40,6 @@ import httpx2
 import pytest
 
 from pharma_eval.scoring import cli as score_cli
-from pharma_eval.scoring.recording import CapturingTransport
 from pharma_settings import ENV_FILE_VAR
 from pharma_settings.databricks_profiles import DATABRICKS_CONFIG_FILE_ENV
 
@@ -85,15 +84,6 @@ class _NoLiveGateway:
         raise LiveClientInTests(LIVE_GATEWAY)
 
 
-class _NoLiveTransport(httpx2.BaseTransport):
-    def handle_request(self, request: httpx2.Request) -> NoReturn:
-        raise LiveClientInTests(LIVE_GATEWAY)
-
-
-def _no_capture() -> CapturingTransport:
-    return CapturingTransport(_NoLiveTransport())
-
-
 def _no_http(_self: httpx2.HTTPTransport, _request: httpx2.Request) -> NoReturn:
     raise LiveClientInTests(LIVE_HTTP)
 
@@ -116,7 +106,6 @@ def _empty_env_file(
 @pytest.fixture(autouse=True)
 def _no_live_clients(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(score_cli, "Gateway", _NoLiveGateway)
-    monkeypatch.setattr(score_cli, "CapturingTransport", _no_capture)
     monkeypatch.setattr(httpx2.HTTPTransport, "handle_request", _no_http)
     monkeypatch.setattr(
         httpx2.AsyncHTTPTransport, "handle_async_request", _no_async_http

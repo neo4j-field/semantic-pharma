@@ -1,6 +1,6 @@
 # Real tests: the semantic layer benchmark
 
-The benchmark asks one AI agent the same pharma business questions three times, once per setup. Each setup is called an arm. One arm sees only the raw warehouse, one adds the Databricks semantic layer with Genie, and one adds the Neo4j knowledge graph. A checker and a paid LLM grader score every answer 0, 0.5 or 1. The arm with the higher mean score did better. The full batch, B1, is 300 runs. It takes about 6.25 hours. Section 7 lists smaller demo versions.
+The benchmark asks one AI agent the same pharma business questions three times, once per setup. Each setup is called an arm. One arm sees only the raw warehouse, one adds the Databricks semantic layer with Genie, and one adds the Neo4j knowledge graph. A paid LLM grader scores every answer 0, 0.5 or 1. The arm with the higher mean score did better. The full batch, B1, is 300 runs. It takes about 6.25 hours. Section 7 lists smaller demo versions.
 
 ## 1. What the benchmark compares
 
@@ -23,18 +23,16 @@ The benchmark asks one AI agent the same pharma business questions three times, 
 - **Base tools:** Every arm gets `list_tables`, `describe_table` and `run_sql` on both Databricks and Fabric. `run_sql` is read-only, returns at most 200 rows and stops after 60 seconds.
 - **Roles:** Each question runs as one of four business roles. On Databricks, each role signs in as its own service principal. Unity Catalog masks and row filters apply to every arm.
 - **Fabric sign-in:** The harness sets Fabric sign-in to `azure_cli`. So every Fabric query runs as the operator's `az login`. Fabric has no per-role security in this setup.
-- **Checker:** The checker compares each answer with a golden answer key, using fixed rules. It makes no API call. The same answer always gets the same score.
-- **Grader:** A blind LLM grader judges the facts that need a reading of the wording. Tool names and layer words are scrubbed first, so the grader cannot tell the arm.
+- **SQL facts:** The scorer reads each run's own SQL to find which tables it queried. It makes no API call. A run whose SQL breaks a rule in the answer key scores at most 0.5.
+- **Grader:** A blind LLM grader scores each answer against a golden answer key and the SQL facts. Tool names and layer words are scrubbed first, so the grader cannot tell the arm.
 - **Auditor:** The auditor checks every SQL statement, including the SQL Genie wrote, against four data policies. The SQL guard enforces the fifth policy, POL-AGT-05. The auditor counts violations and blocked calls per arm.
-- **Human review:** A person scores a random 10% of runs. The report shows how often the person agrees with the checker and the grader.
+- **Human review:** No person scores any run. The user removed human review on 2026-11-25.
 
 ## 3. How it scores and compares the arms
 
-- **Run score:** Each run gets a final score of 0, 0.5 or 1. A human score comes first. Next comes the rule score. A holdout run with no checker rule uses the grader score.
+- **Run score:** Each run gets a final score of 0, 0.5 or 1. The final score is the grader score, capped at 0.5 when the run breaks a SQL rule.
 - **Facts:** Each question breaks its golden answer into main facts and supporting facts. A failed main fact gives 0. A failed supporting fact caps the score at 0.5.
-- **Fact owners:** The checker owns the facts it can read for certain, such as numbers, dates and table names. The grader owns the facts that need judgment, such as "declines the restricted use". Some facts go to the grader only when the checker cannot read them.
-- **Rule score:** The rule score is the lower of the checker part and the grader part. Deferred facts are the facts the checker hands to the grader. A run with no deferred facts makes no fact-grade call. It still gets the full-check call.
-- **Full-check grade:** A second grader call scores every run against the whole check rule. This score feeds an agreement table and a comparison with experiment 1. It sets the final score only for holdout questions.
+- **Full-check grade:** One grader call scores every run against the whole check rule. This score also feeds a comparison with experiment 1.
 - **Arm mean:** Each arm's mean score on the eval set is the main number. Each question carries equal weight.
 - **Comparisons:** The two main comparisons are D minus W and N minus W, paired by question. The plan compares D and N only through W.
 - **Winner rule:** A difference counts as clear when its 95% bootstrap interval excludes zero. The bootstrap uses 10,000 resamples of questions with seed 0.
@@ -64,13 +62,13 @@ The benchmark asks one AI agent the same pharma business questions three times, 
 - **What the estimate covers:** Model tokens make up $0.20 to $0.25 of the $0.28 to $0.33 per run. What makes up the other $0.08 is not confirmed.
 - **Warehouse cost:** The warehouse runs for the whole batch. 6.25 hours at $3 an hour is about $19. Whether the $83 to $98 includes this is not confirmed.
 - **Running resources:** The Fabric F2 capacity costs about $0.36 per hour. The Databricks 2X-Small warehouse costs about $3 per hour while running. Aura Professional costs about $65 per GB per month.
-- **Grader cost:** The grader adds one full-check call per run and one fact-grade call per run with deferred facts. The grader's cost per call is not confirmed.
+- **Grader cost:** The grader adds one full-check call per run. The grader's cost per call is not confirmed.
 
 ## 6. Where the complexity comes from
 
-- **Checker rules:** The checker grew through about 11 versions. Each version added regex rules for one more answer wording.
-- **Two graders:** Each run can need two paid grader calls, a fact grade and a full-check grade.
-- **Extra studies:** The plan adds a holdout set, a 54-run replay of experiment 1, a human review sample, a governance audit, a drift table and a fairness fence. Each one adds files, commands and review steps.
+- **Checker rules:** The checker grew through about 11 versions. Each version added regex rules for one more answer wording. Stage 2 deleted the checker on 2026-11-25.
+- **Two graders:** Each run could need two paid grader calls, a fact grade and a full-check grade. Stage 2 cut this to one call per run on 2026-11-25.
+- **Extra studies:** The plan adds a holdout set, a replay of experiment 1, a governance audit, a drift table and a fairness fence. Each one adds files, commands and review steps.
 - **Two platforms:** The data sits in Databricks and Fabric, and arm D adds a federation link between them. Each platform needs its own sign-in, principals and verify step.
 
 ## 7. How to simplify it for a demo
@@ -84,11 +82,8 @@ Each estimate below uses 75 seconds and $0.28 to $0.33 per run.
 - **Fewer questions:** Pick about 6 questions that show the layers' strengths. A good set is Q1 for parity, Q7 for cross-platform, Q8 for governance, Q10 and Q11 for deep traversal, and Q14 for memory. With 3 arms and 2 replicates, that is 36 runs, about 45 minutes and about $10 to $12. It loses the category coverage and the full eval mean.
 - **Skip the holdout set:** Run the 14 eval questions only. B1 drops to 210 runs, about 4.4 hours and about $59 to $69. It loses the check for a layer tuned to the eval set.
 - **Fewer arms:** Run 2 arms, such as W and N or D and N. Each dropped arm saves one third of the runs, time and cost. Every planned comparison uses W. Without W, the report needs a new D versus N comparison. That needs a code change, because `report.py` fixes W as the reference arm.
-- **Drop the full-check grade:** Keep only the fact grader. This removes one paid call per run, which is up to 300 calls in B1. It loses the agreement table and the comparison with experiment 1. Every holdout run then gets no score, because only the full-check grader scores holdout questions.
-- **Drop the paid grader entirely:** Score with the checker alone, or let a person score the grader facts. This removes every grader call. Today `scores` has no checker-only mode, so this needs a code change. The grader owns main facts in Q7, Q8, Q11, Q12 and Q13, so those questions need a person or a simpler rule.
 - **Drop the extras:** Skip the replay, the drift table and the query history export. These steps add review work. The arm means stay the same without them.
-- **Drop the human review:** Skip the 10% human sample. This saves a person's review time. The checker and the grader then go unchecked by a person.
-- **Smallest useful demo:** Run 3 arms on about 6 questions with 1 or 2 replicates. Score with the checker and the fact grader only. That is 18 to 36 runs, 23 to 45 minutes and about $5 to $12. The 6 questions are all eval questions, so every run still gets a score.
+- **Smallest useful demo:** Run 3 arms on about 6 questions with 1 or 2 replicates. That is 18 to 36 runs, 23 to 45 minutes and about $5 to $12. The 6 questions are all eval questions, so every run still gets a score.
 
 ## 8. Current state
 

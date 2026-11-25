@@ -1,7 +1,7 @@
-"""Replay the original experiment 1 runs through the new scorers.
+"""Replay the original experiment 1 runs through the grader.
 
-The checker replay is free and offline. The grader replay calls the API once per run,
-so it only runs when asked on the command line.
+The grader replay calls the API once per run, so it only runs when asked on the
+command line.
 
 Original agent A was the warehouse-only agent and maps to arm W. Original agent B
 used the Neo4j knowledge layer and maps to arm N.
@@ -17,8 +17,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from pydantic import BaseModel, ConfigDict, ValidationError
+
+from pharma_eval.agent.config import ConfigError
 from pharma_eval.questions import QuestionSet
-from pharma_eval.scoring.checker import CheckInput, CheckResult, check
 from pharma_eval.scoring.grader import Grader, GradeResult
 
 ORIGINAL_TO_ARM = {"A": "W", "B": "N"}
@@ -40,13 +42,52 @@ def load_answer_key(path: Path) -> dict[str, Any]:
     return answers
 
 
+class _KeyEntry(BaseModel):
+    """One answer key entry. answer may be null; run_facts refuses that."""
+
+    model_config = ConfigDict(frozen=True)
+
+    answer: Any
+
+
+class _KeyDocument(BaseModel):
+    """A golden_answers.json or holdout_answers.json document."""
+
+    model_config = ConfigDict(frozen=True)
+
+    answers: dict[str, _KeyEntry]
+    manifest_hash: str | None = None
+
+
+def _key_error(path: Path, exc: ValidationError) -> ConfigError:
+    """A ConfigError built from each error's loc only. str(exc) quotes the input,
+    which holds key values."""
+    qids, fields = set(), set()
+    for error in exc.errors():
+        loc = error["loc"]
+        if len(loc) > 1 and loc[0] == "answers":
+            qids.add(str(loc[1]))
+        else:
+            fields.add(".".join(map(str, loc)) or "document")
+    parts = []
+    if qids:
+        parts.append(
+            f"answer key entries {sorted(qids)} are not valid; each entry must be "
+            "an object with an answer field"
+        )
+    if fields:
+        parts.append(f"answer key fields {sorted(fields)} are missing or not valid")
+    return ConfigError(f"{path} {'; '.join(parts)}")
+
+
 def load_key_with_manifest(path: Path) -> tuple[dict[str, Any], str | None]:
     """Load the answer key and its dataset hash from the same document."""
-    data = json.loads(path.read_text(encoding="utf-8"))
-    return (
-        {qid: entry["answer"] for qid, entry in data["answers"].items()},
-        data.get("manifest_hash"),
-    )
+    try:
+        document = _KeyDocument.model_validate_json(path.read_text(encoding="utf-8"))
+    except ValidationError as exc:
+        raise _key_error(path, exc) from None
+    answers = {qid: entry.answer for qid, entry in document.answers.items()}
+    return answers, document.manifest_hash
 
 
 def load_original_runs(original_dir: Path) -> list[OriginalRun]:
@@ -135,24 +176,6 @@ class ReplayReport:
                 for r in mismatches
             ]
         return "\n".join(lines)
-
-
-def replay_checker(
-    original_dir: Path, questions: QuestionSet, key: dict[str, Any]
-) -> ReplayReport:
-    report = ReplayReport()
-    for run in load_original_runs(original_dir):
-        question = questions.by_id(run.question_id)
-        if question.checker is None:
-            continue
-        result: CheckResult = check(
-            question.checker,
-            CheckInput(run.answer, key[run.question_id], run.executed_sql),
-        )
-        report.rows.append(
-            ReplayRow(run, result.score, "failed: " + "; ".join(result.failed()))
-        )
-    return report
 
 
 def replay_grader(

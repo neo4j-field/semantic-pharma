@@ -1,5 +1,7 @@
 # semantic-pharma vs knowledge-layer-demo
 
+**Status, 2026-11-25:** Stage 2 carried out the proposal in "Replacing the checker with an LLM call". The checker and human scoring are gone. The final score is the grader score, capped by the SQL facts. The memo below keeps its argument, with the tense fixed where it described the checker as current.
+
 ## Overview
 
 Both projects ask one question: does a semantic layer help an AI agent answer pharma business questions? Both use the same fictional eye-care company, the same 14 questions and the same Claude Opus 5.5 agent.
@@ -51,7 +53,7 @@ Arms D and N get the same four tools with the same inputs. Arm N answers each on
 - **Role sign-in:** Each question runs as its role's own service principal. Unity Catalog masks and row filters apply to every arm.
 - **Equal audit:** One auditor checks every SQL statement from every arm, including SQL that Genie writes. The old harness gated only Agent B.
 - **Semantic fence:** Arms W and N cannot query the Databricks layer through `run_sql`. This stops them from borrowing arm D's knowledge.
-- **Rule-based checker:** A checker scores each answer by fixed rules before any LLM sees it. The same answer always gets the same score.
+- **Rule-based checker:** A checker scored each answer by fixed rules before any LLM saw it. Stage 2 replaced it on 2026-11-25 with SQL facts that cap the grader score.
 - **Blind grader:** The LLM grader sees answers with tool names and layer words removed. It cannot tell which arm wrote the answer.
 - **More replicates:** Each arm answers each question 5 times instead of 3. Each mean gets a 95% confidence interval.
 - **Holdout and dev sets:** Six holdout questions test for a layer tuned to the eval set. Ten dev questions let builders tune without seeing the eval answers.
@@ -117,7 +119,7 @@ The table uses only Q1, Q7 and Q8, so the projects line up. The original figures
 - **Databricks is cheap:** Arm D cost the least in SMOKE2. Genie writes the SQL inside its own model, and that model's cost does not appear in the token cost.
 - **Fewer tool calls with a layer:** Both layers cut tool calls by about half compared with arm W.
 - **Policy violations:** SMOKE2 found 2 violations, both from arm W on Q8. Arms D and N had none. SMOKE1 ran no audit.
-- **Checker and grader disagree:** On arm W's Q8, the grader gave 1.0 in SMOKE1 and 0.0 in SMOKE2. The checker gave 0.5 both times. The checker's fixed rules make the score repeatable.
+- **Checker and grader disagree:** On arm W's Q8, the grader gave 1.0 in SMOKE1 and 0.0 in SMOKE2. The checker gave 0.5 both times. The checker's fixed rules made the score repeatable.
 
 ### Limits of this comparison
 
@@ -138,21 +140,21 @@ The table uses only Q1, Q7 and Q8, so the projects line up. The original figures
 - **Port the demo app:** A three-way side-by-side app would show the results better than a table. The original Streamlit app is a starting point.
 - **Port the deck builder:** A deck built from `scores.csv` would keep the slides in sync with the results.
 - **Add live memory:** Write a decision trace after each run, as the original does. This tests memory beyond the one seeded Q14 decision.
-- **Add a checker-only mode:** A mode with no paid grader would make cheap demo runs possible. Today the grader owns main facts in five questions.
+- **Add a checker-only mode:** A mode with no paid grader would make cheap demo runs possible. Stage 2 removed the checker, so the grader now owns every fact.
 - **Try a second model:** One run with another model would show whether the layer gap holds across models.
 
 ## Replacing the checker with an LLM call
 
-The checker in `src/pharma_eval/scoring/checker.py` can mostly be replaced. An LLM grader already exists in `grader.py`, and it already grades every run. Today `final_score` in `scores.py` takes the checker score before the grader score. When the checker is gone, `final_score` falls through to the grader score with no other change. So the change is mostly deleting code.
+The checker in `src/pharma_eval/scoring/checker.py` can mostly be replaced. An LLM grader already exists in `grader.py`, and it already grades every run. Before Stage 2, `final_score` in `scores.py` took the checker score before the grader score. When the checker is gone, `final_score` falls through to the grader score with no other change. So the change is mostly deleting code.
 
 **Final score:** The grader score is the final score, capped by the SQL-fact rule.
 
 ### Where the checker's 2,121 lines go
 
-- **Q7 parsing:** About 800 lines read "days of supply" and "demand trending up" from free text and tables. Most of the unit, header, DC and trend-word rules in `evaluation.md` live here.
+- **Q7 parsing:** About 800 lines read "days of supply" and "demand trending up" from free text and tables. Most of the unit, header, DC and trend-word rules in `evaluation.md` lived here.
 - **Shared text parsing:** About 500 lines read numbers, dates, NDCs and Markdown tables.
-- **Other questions:** About 450 lines cover the other 12 questions. Most are simple checks, such as a number within 1 point of the key.
-- **SQL reads:** About 100 lines check whether a run queried a given table.
+- **Other questions:** About 450 lines cover the other 12 questions. Most were simple checks, such as a number within 1 point of the key.
+- **SQL reads:** About 100 lines checked whether a run queried a given table.
 
 Q7 is the only question where arm D lost points in the smoke tests. In SMOKE1 the checker gave arm D's Q7 answer 0.5, and the grader gave it 1.0. Nobody has checked which score was right. Wording parsers often fail in this kind of case.
 
@@ -187,7 +189,7 @@ The steps are ranked by how much each one simplifies the project.
 
 The items are ranked by how much each one simplifies the project, against the work it takes.
 
-1. **One grader call per run:** The plan has a fact-grade call and a full-check call. Without the checker, one call is enough. This halves the paid grader calls.
+1. **One grader call per run:** The plan had a fact-grade call and a full-check call. Without the checker, one call is enough. This halves the paid grader calls.
 2. **Extra studies:** The 54-run replay of experiment 1 and the query history export add paid runs, commands and review steps. They do not change the arm means.
 3. **`describe_table` samples:** The sample rows from `describe_table` cause many special auditor rules for the patient table. Dropping the samples would simplify the 681-line auditor.
 4. **Infra code:** `pharma-infra` holds about 5,500 lines. A short runbook plus Databricks Asset Bundles or Terraform could replace much of it. It ranks lower because it is a large rewrite, and the new tool needs the owner's approval.

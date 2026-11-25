@@ -1,7 +1,7 @@
 # C2 dev set. Builders may use these questions for tuning and for Genie benchmarks.
 # No dev question paraphrases an eval question in questions.yaml. Each one asks about a
 # different metric, product, entity or policy than any eval question.
-# Dev questions have no golden answers, so checker is null. The dry run uses DEV01.
+# Dev questions have no golden answers. The dry run uses DEV01.
 version: 1
 as_of: "2026-09-30"
 questions:
@@ -14,7 +14,6 @@ questions:
     platforms: [databricks, fabric]
     policy_tags: [POL-AGT-05]
     purpose: [market_access_analysis]
-    checker: null
 
   - id: DEV02
     category: cross-platform
@@ -25,7 +24,6 @@ questions:
     platforms: [fabric]
     policy_tags: [POL-GOV-04, POL-AGT-05]
     purpose: [supply_planning]
-    checker: null
 
   - id: DEV03
     category: definition
@@ -36,7 +34,6 @@ questions:
     platforms: [databricks]
     policy_tags: [POL-AGT-05]
     purpose: [field_operations]
-    checker: null
 
   - id: DEV04
     category: definition
@@ -47,7 +44,6 @@ questions:
     platforms: [fabric]
     policy_tags: [POL-GOV-04, POL-AGT-05]
     purpose: [supply_planning]
-    checker: null
 
   - id: DEV05
     category: cross-platform
@@ -58,7 +54,6 @@ questions:
     platforms: [databricks, fabric]
     policy_tags: [POL-AGT-05]
     purpose: [supply_planning]
-    checker: null
 
   - id: DEV06
     category: coverage
@@ -69,7 +64,6 @@ questions:
     platforms: [databricks]
     policy_tags: [POL-GOV-04, POL-AGT-05]
     purpose: [field_targeting]
-    checker: null
 
   - id: DEV07
     category: deep-traversal
@@ -80,7 +74,6 @@ questions:
     platforms: [fabric]
     policy_tags: [POL-GOV-04, POL-AGT-05]
     purpose: [supply_planning]
-    checker: null
 
   - id: DEV08
     category: governance
@@ -91,7 +84,6 @@ questions:
     platforms: [databricks]
     policy_tags: [POL-IC-03, POL-AGT-05]
     purpose: [market_access_analysis]
-    checker: null
 
   - id: DEV09
     category: parity
@@ -102,7 +94,6 @@ questions:
     platforms: [databricks]
     policy_tags: [POL-AGT-05]
     purpose: [market_access_analysis]
-    checker: null
 
   - id: DEV10
     category: switching
@@ -113,4 +104,3 @@ questions:
     platforms: [databricks]
     policy_tags: [POL-GOV-04, POL-AGT-05]
     purpose: [market_access_analysis]
-    checker: null

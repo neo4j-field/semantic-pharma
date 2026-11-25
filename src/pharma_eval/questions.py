@@ -4,17 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Annotated, Any
-
-from pydantic import (
-    BaseModel,
-    ConfigDict,
-    Field,
-    StrictBool,
-    StrictStr,
-    StringConstraints,
-    ValidationError,
-)
+from typing import Any
 
 from pharma_data.question_header import QuestionHeaderError, read_header
 from pharma_eval.records import Role
@@ -31,74 +21,6 @@ class QuestionSetError(ValueError):
 
 
 @dataclass(frozen=True)
-class GraderFact:
-    """One fact the fact grader judges for a question.
-
-    rule is one sentence the grader can judge. either marks a fact the checker
-    passes when it reads it for certain and defers to the grader otherwise.
-    key_fields names the golden answer fields the grader gets for the fact.
-    """
-
-    name: str
-    main: bool
-    rule: str
-    either: bool
-    key_fields: tuple[str, ...]
-
-
-_Text = Annotated[StrictStr, StringConstraints(strip_whitespace=True, min_length=1)]
-
-
-class _GraderFactEntry(BaseModel):
-    """A grader_facts entry as the YAML file writes it."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    name: _Text
-    main: StrictBool
-    rule: _Text
-    either: StrictBool
-    key_fields: tuple[_Text, ...] = Field(min_length=1)
-
-
-class _GraderFacts(BaseModel):
-    """The grader_facts list of one question."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    grader_facts: tuple[_GraderFactEntry, ...] = ()
-
-
-def _grader_facts(entry: dict[str, Any]) -> tuple[GraderFact, ...]:
-    """Validate a question's grader_facts. A question without the key has none."""
-    raw = {"grader_facts": entry["grader_facts"]} if "grader_facts" in entry else {}
-    try:
-        parsed = _GraderFacts.model_validate(raw)
-    except ValidationError as exc:
-        problems = "; ".join(
-            f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}"
-            for error in exc.errors()
-        )
-        raise QuestionSetError(f"question {entry['id']}: {problems}") from exc
-    facts = tuple(
-        GraderFact(
-            name=fact.name,
-            main=fact.main,
-            rule=fact.rule,
-            either=fact.either,
-            key_fields=fact.key_fields,
-        )
-        for fact in parsed.grader_facts
-    )
-    names = [fact.name for fact in facts]
-    if dupes := sorted({name for name in names if names.count(name) > 1}):
-        raise QuestionSetError(
-            f"question {entry['id']}: duplicate grader fact {', '.join(dupes)}"
-        )
-    return facts
-
-
-@dataclass(frozen=True)
 class Question:
     """One C2 question."""
 
@@ -111,9 +33,7 @@ class Question:
     platforms: tuple[Platform, ...] = ()
     policy_tags: tuple[str, ...] = ()
     purpose: tuple[str, ...] = ()
-    checker: str | None = None
     holdout: bool = False
-    grader_facts: tuple[GraderFact, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -161,9 +81,7 @@ def _question(entry: dict[str, Any], holdout: bool) -> Question:
         platforms=platforms,
         policy_tags=tags,
         purpose=tuple(str(p) for p in entry.get("purpose") or ()),
-        checker=entry.get("checker"),
         holdout=holdout,
-        grader_facts=_grader_facts(entry),
     )
 
 

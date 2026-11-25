@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1380" height="760" viewBox="0 0 1380 760" font-family="Helvetica, Arial, sans-serif" role="img">
 <rect x="0" y="0" width="1380" height="760" fill="#ffffff"/>
 <title>One eval run</title>
-<desc>A test question and the role asking it go to the harness. The Claude agent answers it with the tools its arm allows. Databricks and Fabric calls run under the role's own service account, and arm N's tools also read the Neo4j graph. The run is recorded. A rule checker and an AI grader score it. A policy auditor checks every query. Each run ends as one row of results.</desc>
+<desc>A test question and the role asking it go to the harness. The Claude agent answers it with the tools its arm allows. Databricks and Fabric calls run under the role's own service account, and arm N's tools also read the Neo4j graph. The run is recorded. An AI grader scores it. A policy auditor checks every query. Each run ends as one row of results.</desc>
 <defs>
 <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#334155"/></marker>
 </defs>
@@ -76,9 +76,6 @@
 <text x="530.0" y="553.6" font-size="12" text-anchor="middle" fill="#1f2937">including Genie's</text>
 <text x="530.0" y="571.6" font-size="12" text-anchor="middle" fill="#1f2937">tokens, cost and time</text>
 <path d="M 530.0 330.0 L 530.0 465.0" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
-<rect x="730.0" y="466.0" width="320.0" height="46.0" rx="6" fill="#f1f5f9" stroke="#475569" stroke-width="1.5"/>
-<text x="890.0" y="484.9" font-size="13" text-anchor="middle" fill="#1f2937" font-weight="bold">Rule checker</text>
-<text x="890.0" y="501.1" font-size="12" text-anchor="middle" fill="#1f2937">compares facts with the answer key</text>
 <rect x="730.0" y="524.0" width="320.0" height="62.0" rx="6" fill="#f1f5f9" stroke="#475569" stroke-width="1.5"/>
 <text x="890.0" y="542.9" font-size="13" text-anchor="middle" fill="#1f2937" font-weight="bold">AI grader</text>
 <text x="890.0" y="559.1" font-size="12" text-anchor="middle" fill="#1f2937">does not know which arm answered</text>
@@ -92,8 +89,7 @@
 <text x="890.0" y="697.1" font-size="12" text-anchor="middle" fill="#1f2937">flags arms W and N reaching</text>
 <text x="890.0" y="713.1" font-size="12" text-anchor="middle" fill="#1f2937">the Databricks layer</text>
 <path d="M 650.0 531.0 L 690.0 531.0" fill="none" stroke="#334155" stroke-width="1.5"/>
-<path d="M 690.0 489.0 L 690.0 642.0" fill="none" stroke="#334155" stroke-width="1.5"/>
-<path d="M 690.0 489.0 L 729.0 489.0" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M 690.0 531.0 L 690.0 642.0" fill="none" stroke="#334155" stroke-width="1.5"/>
 <path d="M 690.0 555.0 L 729.0 555.0" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 690.0 642.0 L 729.0 642.0" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
 <rect x="20.0" y="642.0" width="250.0" height="76.0" rx="6" fill="#fde8e1" stroke="#c2410c" stroke-width="1.5"/>
@@ -101,21 +97,20 @@
 <text x="145.0" y="684.1" font-size="12" text-anchor="middle" fill="#1f2937">for each role's account</text>
 <text x="145.0" y="700.1" font-size="12" text-anchor="middle" fill="#1f2937">during the run</text>
 <path d="M 270.0 692.0 L 729.0 692.0" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
-<path d="M 1050.0 489.0 L 1075.0 489.0" fill="none" stroke="#334155" stroke-width="1.5"/>
 <path d="M 1050.0 555.0 L 1075.0 555.0" fill="none" stroke="#334155" stroke-width="1.5"/>
 <path d="M 1050.0 642.0 L 1075.0 642.0" fill="none" stroke="#334155" stroke-width="1.5"/>
-<path d="M 1075.0 489.0 L 1075.0 642.0" fill="none" stroke="#334155" stroke-width="1.5"/>
+<path d="M 1075.0 535.0 L 1075.0 642.0" fill="none" stroke="#334155" stroke-width="1.5"/>
 <path d="M 1075.0 535.0 L 1099.0 535.0" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
 <rect x="1100.0" y="490.0" width="250.0" height="90.0" rx="6" fill="#f1f5f9" stroke="#475569" stroke-width="1.5"/>
 <text x="1225.0" y="524.9" font-size="13" text-anchor="middle" fill="#1f2937" font-weight="bold">Final score</text>
-<text x="1225.0" y="541.1" font-size="12" text-anchor="middle" fill="#1f2937">the rule checker score,</text>
-<text x="1225.0" y="557.1" font-size="12" text-anchor="middle" fill="#1f2937">else the AI grader</text>
+<text x="1225.0" y="541.1" font-size="12" text-anchor="middle" fill="#1f2937">the AI grader score,</text>
+<text x="1225.0" y="557.1" font-size="12" text-anchor="middle" fill="#1f2937">capped by SQL facts</text>
 <path d="M 1225.0 580.0 L 1225.0 605.0" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
 <rect x="1100.0" y="606.0" width="250.0" height="126.0" rx="6" fill="#f1f5f9" stroke="#475569" stroke-width="1.5"/>
 <text x="1225.0" y="633.2" font-size="14" text-anchor="middle" fill="#1f2937" font-weight="bold">Results row</text>
 <text x="1225.0" y="649.6" font-size="12" text-anchor="middle" fill="#1f2937">one row per run</text>
 <text x="1225.0" y="665.6" font-size="12" text-anchor="middle" fill="#1f2937">final score and verdict</text>
-<text x="1225.0" y="681.6" font-size="12" text-anchor="middle" fill="#1f2937">checker and grader scores</text>
+<text x="1225.0" y="681.6" font-size="12" text-anchor="middle" fill="#1f2937">grader score</text>
 <text x="1225.0" y="697.6" font-size="12" text-anchor="middle" fill="#1f2937">rule breaks found</text>
 <text x="1225.0" y="713.6" font-size="12" text-anchor="middle" fill="#1f2937">cost and time</text>
 </svg>

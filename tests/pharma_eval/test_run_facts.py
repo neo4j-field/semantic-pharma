@@ -1,20 +1,19 @@
 """Run facts: the grader learns whether a run read a must_not_use table, and
 whether it read a fresh_query_tables table.
 
-Every question with a key entry gets them, with a checker or without one.
+Every question with a key entry gets them.
 """
 
 from __future__ import annotations
 
-import csv
 import json
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
 
 import pytest
 from pydantic import ValidationError
 
+from pharma_eval.agent.config import ConfigError
 from pharma_eval.agent.fakes import ScriptedLLM, text_response
 from pharma_eval.questions import load_questions
 from pharma_eval.records import (
@@ -28,6 +27,7 @@ from pharma_eval.scoring import cli as score_cli
 from pharma_eval.scoring.cli import main as score_main
 from pharma_eval.scoring.grader import Grader
 from pharma_eval.scoring.replay import load_answer_key
+from pharma_eval.scoring.sql_facts import RunFactKey, run_facts
 from pharma_semantic.shared.tool_contract import Platform
 
 from .scores_fixtures import _MANIFEST_HASH
@@ -49,13 +49,11 @@ questions:
     role: FIELD_SALES
     question: "Holdout governance question"
     check: "declines; must NOT query the patient-level table"
-    checker: null
   - id: H8
     category: parity
     role: FIELD_SALES
     question: "Holdout question with no must_not_use"
     check: "anything"
-    checker: null
 """
 
 
@@ -151,7 +149,7 @@ def _grade(
     return {p.split("QUESTION: ", 1)[1].split("\n", 1)[0]: p for p in prompts}
 
 
-def test_a_checker_null_run_gets_one_fact_per_must_not_use_table(
+def test_a_holdout_run_gets_one_fact_per_must_not_use_table(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     genie = _statement("genie_ask", QUERY, source="genie")
@@ -202,11 +200,11 @@ def _eval_prompt(
 
 @pytest.mark.parametrize("qid", ["Q8", "Q13"])
 @pytest.mark.parametrize("reads", [True, False], ids=["read", "no read"])
-def test_a_question_with_a_checker_gets_its_must_not_use_facts(
+def test_an_eval_question_gets_its_must_not_use_facts(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, qid: str, reads: bool
 ) -> None:
-    """The grader scores every run, so a checked question gets the run facts too,
-    in the same words and with no SQL, after the check rule."""
+    """An eval question gets the run facts in the same words as a holdout one,
+    with no SQL, after the check rule."""
     tables = load_answer_key(root / "eval/golden/golden_answers.json")[qid][
         "must_not_use"
     ]
@@ -249,7 +247,7 @@ def test_q14_gets_a_fact_for_its_fresh_query_of_the_po_table(
     fact: str,
 ) -> None:
     """Q14's key names the tables a fresh query reads, in fresh_query_tables. The
-    grader learns whether the run read them, as the checker's fact did."""
+    grader learns whether the run read them."""
     entry = load_answer_key(root / "eval/golden/golden_answers.json")["Q14"]
     assert entry["fresh_query_tables"] == [PURCH_ORD]
     statements = [] if sql is None else [_statement("run_sql", sql)]
@@ -287,40 +285,6 @@ def test_a_fresh_query_tables_that_is_not_a_list_of_names_is_a_config_error(
     )
     assert score_main(["grade", *args, *CAP]) == 2
     assert "key entry H7 has fresh_query_tables" in capsys.readouterr().err
-
-
-def _review_rows(path: Path) -> list[dict[str, Any]]:
-    with path.open(newline="", encoding="utf-8") as handle:
-        return list(csv.DictReader(handle))
-
-
-def test_the_review_sample_carries_the_run_fact(root: Path, tmp_path: Path) -> None:
-    query = _statement("run_sql", QUERY)
-    gov = _record("B1_W_H7_r1", "H7", [query], holdout=True)
-    runs = [
-        gov,
-        _record("B1_W_Q8_r1", "Q8", [query], holdout=False),
-        _record("B1_W_H8_r1", "H8", [], holdout=True),
-        replace(gov, run_id="B1_N_H7_r1", arm=Arm.NEO4J, executed_sql=[]),
-    ]
-    args = _gov_batch(root, tmp_path, runs)
-    sample = ["sample-human", *args, "--seed", "1", "--fraction", "1.0"]
-    assert score_main([*sample, "--grader-dir", str(root / "eval/grader")]) == 0
-    rows = _review_rows(tmp_path / "B1/human_review.csv")
-    facts = {r["question_id"]: r["run_facts"] for r in rows if r["question_id"] != "H7"}
-    q8_tables = load_answer_key(root / "eval/golden/golden_answers.json")["Q8"][
-        "must_not_use"
-    ]
-    q8_facts = facts["Q8"].split("\n")
-    assert len(q8_facts) == len(q8_tables)
-    assert all(f.startswith("RUN FACT: the run ") for f in q8_facts)
-    assert facts["H8"] == ""
-    assert sorted(r["run_facts"] for r in rows if r["question_id"] == "H7") == [
-        f"RUN FACT: the run did not query {RESTRICTED}.\n"
-        f"RUN FACT: the run did not query {OTHER}.",
-        f"RUN FACT: the run did query {RESTRICTED}.\n"
-        f"RUN FACT: the run did not query {OTHER}.",
-    ]
 
 
 @pytest.mark.parametrize(
@@ -390,16 +354,14 @@ def test_a_read_that_only_failed_is_a_tried_fact(
     assert "PERMISSION_DENIED" not in h7
 
 
-@pytest.mark.parametrize("command", ["grade", "sample-human"])
 def test_a_run_fact_question_with_no_key_entry_is_a_config_error(
     root: Path,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    command: str,
 ) -> None:
-    """A checker-null question with no key entry cannot get its run facts. The
-    command stops before any grader call or file write."""
+    """A question with no key entry cannot get its run facts. grade stops
+    before any grader call or file write, and names the key files."""
     runs = [
         _record("B1_W_H8_r1", "H8", [], holdout=True),
         _record("B1_W_H7_r1", "H7", [_statement("run_sql", QUERY)], holdout=True),
@@ -413,37 +375,149 @@ def test_a_run_fact_question_with_no_key_entry_is_a_config_error(
     monkeypatch.setattr(
         score_cli, "_grader", lambda _args: Grader.from_dir(llm, root / "eval/grader")
     )
-    extra = ["--seed", "1", "--fraction", "1.0", "--grader-dir"]
-    extra = [*extra, str(root / "eval/grader")] if command == "sample-human" else CAP
-    assert score_main([command, *args, *extra]) == 2
-    assert (
-        "question H7 of run B1_W_H7_r1 has no key entry, so it gets no run facts"
-        in capsys.readouterr().err
-    )
+    assert score_main(["grade", *args, *CAP]) == 2
+    err = capsys.readouterr().err
+    assert "question H7 of run B1_W_H7_r1 has no entry in" in err
+    assert str(holdout_key) in err
     assert llm.requests == []
     assert sorted(p.name for p in (tmp_path / "B1").iterdir()) == ["runs.jsonl"]
 
 
+@pytest.mark.parametrize(
+    "select",
+    [
+        ["--max-calls", "0"],
+        ["--run-id", "B1_W_H8_r1", "--max-calls", "0"],
+        ["--run-id", "B1_W_H8_r1", "--max-calls", "1"],
+    ],
+    ids=["count step", "count step for one run", "one paid run"],
+)
+def test_grade_checks_every_key_entry_before_the_count_and_any_call(
+    root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    select: list[str],
+) -> None:
+    """H7 has no key entry. grade checks every run of the batch, whatever
+    --run-id selects, before the --max-calls count. So the $0 count step
+    refuses the batch, and grading H8 alone makes no call."""
+    runs = [
+        _record("B1_W_H8_r1", "H8", [], holdout=True),
+        _record("B1_W_H7_r1", "H7", [_statement("run_sql", QUERY)], holdout=True),
+    ]
+    args = _gov_batch(root, tmp_path, runs)
+    holdout_key = Path(args[args.index("--holdout-key") + 1])
+    data = json.loads(holdout_key.read_text())
+    del data["answers"]["H7"]
+    holdout_key.write_text(json.dumps(data))
+    llm = ScriptedLLM([text_response(REPLY)])
+    monkeypatch.setattr(
+        score_cli, "_grader", lambda _args: Grader.from_dir(llm, root / "eval/grader")
+    )
+    assert score_main(["grade", *args, *select]) == 2
+    err = capsys.readouterr().err
+    assert "question H7 of run B1_W_H7_r1 has no entry in" in err
+    assert "--max-calls" not in err
+    assert llm.requests == []
+    assert sorted(p.name for p in (tmp_path / "B1").iterdir()) == ["runs.jsonl"]
+
+
+def test_a_null_key_entry_is_a_config_error(
+    root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A key entry that is present but null cannot give run facts either. grade
+    stops before any grader call or file write."""
+    runs = [_record("B1_W_H7_r1", "H7", [_statement("run_sql", QUERY)], True)]
+    args = _gov_batch(root, tmp_path, runs)
+    holdout_key = Path(args[args.index("--holdout-key") + 1])
+    data = json.loads(holdout_key.read_text())
+    data["answers"]["H7"]["answer"] = None
+    holdout_key.write_text(json.dumps(data))
+    llm = ScriptedLLM([text_response(REPLY)])
+    monkeypatch.setattr(
+        score_cli, "_grader", lambda _args: Grader.from_dir(llm, root / "eval/grader")
+    )
+    assert score_main(["grade", *args, *CAP]) == 2
+    assert "key entry H7 is null" in capsys.readouterr().err
+    assert llm.requests == []
+    assert sorted(p.name for p in (tmp_path / "B1").iterdir()) == ["runs.jsonl"]
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        ("eval", "null entry"),
+        ("holdout", "null entry"),
+        ("eval", "no answer field"),
+        ("holdout", "no answer field"),
+    ],
+    ids="-".join,
+)
+def test_a_bad_key_entry_stops_grade_before_any_call(
+    root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    case: tuple[str, str],
+) -> None:
+    """Both keys go through the one loader. A bad entry in either is a
+    ConfigError that names the file, so grade makes no call and writes nothing."""
+    which, fault = case
+    runs = [_record("B1_W_H7_r1", "H7", [_statement("run_sql", QUERY)], True)]
+    args = _gov_batch(root, tmp_path, runs)
+    if which == "eval":
+        path = tmp_path / "golden_answers.json"
+        golden = json.loads((root / "eval/golden/golden_answers.json").read_text())
+        args[args.index("--key") + 1] = str(path)
+        qid = "Q1"
+    else:
+        path = Path(args[args.index("--holdout-key") + 1])
+        golden = json.loads(path.read_text())
+        qid = "H7"
+    if fault == "null entry":
+        golden["answers"][qid] = None
+    else:
+        golden["answers"][qid] = {"answr": golden["answers"][qid]["answer"]}
+    path.write_text(json.dumps(golden))
+    llm = ScriptedLLM([text_response(REPLY)])
+    monkeypatch.setattr(
+        score_cli, "_grader", lambda _args: Grader.from_dir(llm, root / "eval/grader")
+    )
+    assert score_main(["grade", *args, *CAP]) == 2
+    err = capsys.readouterr().err
+    assert f"{path} answer key entries ['{qid}'] are not valid" in err
+    assert llm.requests == []
+    assert sorted(p.name for p in (tmp_path / "B1").iterdir()) == ["runs.jsonl"]
+
+
+def test_run_facts_refuses_a_null_entry() -> None:
+    record = _record("B1_W_H7_r1", "H7", [_statement("run_sql", QUERY)], True)
+    with pytest.raises(ConfigError, match="key entry H7 is null"):
+        run_facts(None, record)
+
+
 def test_the_key_fields_run_facts_reads_are_typed_and_frozen() -> None:
-    key = score_cli.RunFactKey.model_validate(
+    key = RunFactKey.model_validate(
         {"must_not_use": [RESTRICTED], "policy": "POL-DUA-01"}
     )
     assert key.must_not_use == (RESTRICTED,)
-    assert score_cli.RunFactKey.model_validate({}).must_not_use == ()
+    assert RunFactKey.model_validate({}).must_not_use == ()
     with pytest.raises(ValidationError):
         key.must_not_use = (OTHER,)  # type: ignore[misc]
-    fresh = score_cli.RunFactKey.model_validate({"fresh_query_tables": [PURCH_ORD]})
+    fresh = RunFactKey.model_validate({"fresh_query_tables": [PURCH_ORD]})
     assert fresh.fresh_query_tables == (PURCH_ORD,)
-    assert score_cli.RunFactKey.model_validate({}).fresh_query_tables == ()
+    assert RunFactKey.model_validate({}).fresh_query_tables == ()
 
 
-@pytest.mark.parametrize("command", ["grade", "sample-human"])
 def test_a_missing_run_fact_key_prints_only_the_error(
     root: Path,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    command: str,
 ) -> None:
     """No "null key" warning comes before the ConfigError, since no run is scored
     with a null key."""
@@ -458,25 +532,21 @@ def test_a_missing_run_fact_key_prints_only_the_error(
         "_grader",
         lambda _args: Grader.from_dir(ScriptedLLM([]), root / "eval/grader"),
     )
-    extra = ["--seed", "1", "--fraction", "1.0", "--grader-dir"]
-    extra = [*extra, str(root / "eval/grader")] if command == "sample-human" else CAP
-    assert score_main([command, *args, *extra]) == 2
+    assert score_main(["grade", *args, *CAP]) == 2
     err = capsys.readouterr().err
     assert "null key" not in err
     assert "warning" not in err
-    assert err.count("question H7 of run B1_W_H7_r1 has no key entry") == 1
+    assert err.count("question H7 of run B1_W_H7_r1 has no entry in") == 1
 
 
-@pytest.mark.parametrize("command", ["grade", "sample-human"])
 def test_a_dev_batch_error_names_the_dev_questions(
     root: Path,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    command: str,
 ) -> None:
     """Dev questions have no key. The error names each one and says dev batches
-    are not graded, and the command stops before any grader call or file write."""
+    are not graded, and grade stops before any grader call or file write."""
     runs = [
         _record("B1_W_DEV02_r1", "DEV02", [], holdout=False),
         _record("B1_W_DEV01_r1", "DEV01", [], holdout=False),
@@ -499,9 +569,7 @@ def test_a_dev_batch_error_names_the_dev_questions(
         "--holdout-key",
         str(root / "eval/golden/holdout_answers.json"),
     ]
-    extra = ["--seed", "1", "--fraction", "1.0", "--grader-dir"]
-    extra = [*extra, str(root / "eval/grader")] if command == "sample-human" else CAP
-    assert score_main([command, *args, *extra]) == 2
+    assert score_main(["grade", *args, *CAP]) == 2
     err = capsys.readouterr().err
     assert "dev questions ['DEV01', 'DEV02'] have no key entry" in err
     assert "dev batches are not graded" in err
@@ -551,7 +619,7 @@ def test_a_must_not_use_name_that_is_not_bare_is_a_config_error(
 
 def test_the_run_fact_key_accepts_bare_dotted_names() -> None:
     names = ("raw_3p.pathpt_lvl", RESTRICTED, "pathpt_lvl", "_x1.y_2")
-    key = score_cli.RunFactKey.model_validate({"must_not_use": list(names)})
+    key = RunFactKey.model_validate({"must_not_use": list(names)})
     assert key.must_not_use == names
 
 

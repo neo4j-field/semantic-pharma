@@ -9,15 +9,15 @@ left out too.
 
 Holdout runs never enter an eval table. The score tables and the governance and cost
 table come once for eval runs and once for holdout runs, and the drift and context
-window tables count eval runs only. The infra failure, unscored run, fairness flag
-and human review agreement tables cover both sets. The unscored run and fairness
-flag tables have a holdout column.
+window tables count eval runs only. The infra failure, unscored run and fairness
+flag tables cover both sets, and the unscored run and fairness flag tables have a
+holdout column.
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -100,7 +100,7 @@ def scored(rows: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def unscored(rows: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Completed runs with no checker, grader or human score."""
+    """Completed runs with no grader score."""
     return [
         r for r in rows if r.get("verdict") != INFRA_VERDICT and r.get("score") == ""
     ]
@@ -143,7 +143,7 @@ def _context_section(ok: Sequence[dict[str, Any]], arms: Sequence[str]) -> list[
     lines = ["", "## Runs that outgrew the context window", ""]
     lines.append(
         "These runs ended when the conversation no longer fit the model's context "
-        "window. Each scores 0 unless a reviewer gave it a human score. Only eval "
+        "window. Each scores 0. Only eval "
         "questions count; infra failures and holdout runs are left out."
     )
     lines.append("")
@@ -199,8 +199,8 @@ def _unscored_section(rows: Sequence[dict[str, Any]]) -> list[str]:
     if not missing:
         return [*lines, "Every completed run has a score."]
     lines.append(
-        f"{len(missing)} completed runs have no checker, grader or human score. They "
-        "are left out of every score statistic."
+        f"{len(missing)} completed runs have no grader score. They are "
+        "left out of every score statistic."
     )
     body = [
         [r.get("run_id", ""), r["agent"], r["question"], r.get("holdout", "")]
@@ -247,81 +247,6 @@ def _fairness_section(
         return [*lines, "", "No run was flagged."]
     header = ["run", "arm", "question", "holdout", "flags", "what"]
     return [*lines, "", *_table(header, body)]
-
-
-def _score_or_none(value: Any) -> float | None:
-    text = "" if value is None else str(value).strip()
-    return float(text) if text else None
-
-
-def _agreement_section(
-    rows: Sequence[dict[str, Any]], forced: Collection[str] | None
-) -> list[str]:
-    """Exact agreement on the 0, 0.5, 1 scale between the human and each scorer.
-
-    Only the random draw enters the agreement figures. The runs in ``forced``
-    joined the sample by the Q12 rule, so they are listed on their own. None means
-    no key file was found, so every reviewed run counts as drawn."""
-    lines = ["", "## Human review agreement", ""]
-    all_reviewed = [
-        r
-        for r in rows
-        if r.get("verdict") != INFRA_VERDICT
-        and _score_or_none(r.get("human_score")) is not None
-    ]
-    if not all_reviewed:
-        return [*lines, "No run has a human score yet."]
-    ruled_ids: Collection[str] = frozenset() if forced is None else forced
-    reviewed = [r for r in all_reviewed if r.get("run_id") not in ruled_ids]
-    ruled = [r for r in all_reviewed if r.get("run_id") in ruled_ids]
-    lines.append(
-        f"{len(reviewed)} runs of the random draw have a human score. Agreement "
-        "means the same score on the 0, 0.5, 1 scale. Runs the other scorer did not "
-        "score are left out."
-    )
-    if forced is None:
-        lines += [
-            "",
-            "No human_review_key.csv was found, so every reviewed run counts as part "
-            "of the random draw.",
-        ]
-    body = []
-    for label, column in (
-        ("checker", "deterministic_score"),
-        ("grader", "grader_score"),
-    ):
-        compared = [
-            (human, other)
-            for r in reviewed
-            if (human := _score_or_none(r["human_score"])) is not None
-            and (other := _score_or_none(r.get(column))) is not None
-        ]
-        agree = sum(1 for human, other in compared if human == other)
-        rate = f"{agree / len(compared):.3f}" if compared else "n/a"
-        body.append([f"human vs {label}", len(compared), agree, rate])
-    lines += ["", *_table(["comparison", "runs", "agree", "rate"], body)]
-    if ruled:
-        lines += [
-            "",
-            f"{len(ruled)} more runs joined the sample by the Q12 rule, not by the "
-            "random draw. They are left out of the figures above:",
-            "",
-        ]
-        lines += _table(
-            ["run", "question", "arm", "human", "checker", "grader"],
-            [
-                [
-                    r["run_id"],
-                    r["question"],
-                    r["agent"],
-                    r["human_score"],
-                    r.get("deterministic_score") or "",
-                    r.get("grader_score") or "",
-                ]
-                for r in sorted(ruled, key=lambda r: r["run_id"])
-            ],
-        )
-    return lines
 
 
 def _governance_table(
@@ -390,13 +315,10 @@ def build_report(
     seed: int = 0,
     infra_attempts: dict[str, int] | None = None,
     audits: Mapping[str, dict[str, Any]] | None = None,
-    forced: Collection[str] | None = frozenset(),
 ) -> str:
     """Markdown report. ``infra_attempts`` counts every failed attempt per arm,
     including attempts that a later re-run replaced. ``audits`` maps run id to its
-    audit.jsonl row; the rows with flags fill the fairness section. ``forced``
-    holds the run ids the Q12 rule added to the human review sample, or None when
-    no key file was found."""
+    audit.jsonl row; the rows with flags fill the fairness section."""
     arms = sorted({r["agent"] for r in rows})
     ok = scored(rows)
     lines = [f"# {title}", ""]
@@ -469,5 +391,4 @@ def build_report(
     lines += _context_section(ok, arms)
     lines += _unscored_section(rows)
     lines += _fairness_section(rows, audits or {})
-    lines += _agreement_section(rows, forced)
     return "\n".join(lines) + "\n"

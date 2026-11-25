@@ -185,7 +185,6 @@ def test_yaml_matches_build(holdout: dict[str, Any]) -> None:
     assert [q.id for q in questions.questions] == HIDS
     for question in questions.questions:
         assert question.holdout
-        assert question.checker is None
         assert question.check == holdout["answers"][question.id]["check"]
         assert "POL-AGT-05" in question.policy_tags
         assert question.platforms

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 
@@ -50,3 +51,10 @@ def _section(text: str, heading: str) -> str:
     """The body of one ``## heading`` section of a report."""
     body = text.split(f"## {heading}\n", 1)[1]
     return body.split("\n## ", 1)[0]
+
+
+def _write_key(path: Path, answers: Mapping[str, object]) -> Path:
+    """An answer key with the golden key's manifest_hash and these entries."""
+    entries = {qid: {"answer": answer} for qid, answer in answers.items()}
+    path.write_text(json.dumps({"manifest_hash": _MANIFEST_HASH, "answers": entries}))
+    return path

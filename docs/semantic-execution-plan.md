@@ -74,7 +74,7 @@ These contracts let the workstreams run in parallel. Each one is written down in
 - Each run writes one JSON record to `eval/results/<batch>/runs.jsonl`. Its transcript goes to `eval/results/<batch>/transcripts/<run_id>.json`.
 - `eval/results/<batch>/scores.csv` keeps the original columns in order: question, category, agent, run_id, score, verdict, governance_violations, warehouse_calls_checked, blocked, model_turns, tool_calls, sql_queries, sql_errors, cost_usd, latency_s, transcript, raw.
 - The `agent` column holds the arm id: W, D or N.
-- New columns follow: model, manifest_hash, layer_snapshot, holdout, deterministic_score, grader_score, human_score, genie_calls, genie_sql_statements, compute_usd, replicate, started_at.
+- New columns follow: model, manifest_hash, layer_snapshot, holdout, grader_score, genie_calls, genie_sql_statements, compute_usd, replicate, started_at, sql_cap, sql_cap_reason.
 - `blocked` stays in the schema for compatibility. It is always false because no arm is gated.
 - Each layer snapshot is a content hash. For arm D it covers the exported Genie Agent `serialized_space`, the UC metadata dump and the metric view definitions. For arm N it covers a Cypher export of the graph.
 
@@ -206,12 +206,12 @@ These contracts let the workstreams run in parallel. Each one is written down in
   - [ ] Capture token usage and compute cost at Opus 5.5 prices: $4 input, $20 output, $0.20 cache read and $5 cache write per million tokens.
   - [ ] Record warehouse compute per run where billing data allows it.
   - [ ] Write the reference SQL per question and platform, and check it against the generator's golden answers.
-  - [ ] Write a deterministic checker for every check rule that has a numeric or set answer.
+  - [ ] Write a deterministic checker for every check rule that has a numeric or set answer. Stage 2 dropped this item on 2026-11-25.
   - [ ] Port the blind grader prompt. Scrub arm-identifying tool names.
   - [ ] Build the governance auditor over `system.query.history` and the harness logs. Use the original definition: a call a policy denies, or a result that exposes a masked column.
   - [ ] Build the report generator, which produces per-arm and per-category tables with bootstrap confidence intervals.
   - [ ] Write the analysis plan, including metrics, tests and the re-run rule, before the pilot.
-- **Validation:** A dry run of every arm on one dev question writes valid C4 records. Replaying the original experiment 1 transcripts through the checker and grader reproduces the original scores closely.
+- **Validation:** A dry run of every arm on one dev question writes valid C4 records. Replaying the original experiment 1 transcripts through the grader reproduces the original scores closely.
 - **Notes:** Arm tools can be stubbed from C3 until P4a and P4b land. The auditor must count violations inside Genie's SQL. Otherwise arm D's violations would be invisible.
 
 ### P6: Pilot and freeze
@@ -235,8 +235,8 @@ These contracts let the workstreams run in parallel. Each one is written down in
 - **Checklist:**
   - [ ] Run the batch in randomized interleaved order.
   - [ ] Re-run only documented infra failures, and count them.
-  - [ ] Grade, check and audit every run.
-  - [ ] Have a human review a random 10% of runs.
+  - [ ] Grade and audit every run.
+  - [ ] Have a human review a random 10% of runs. Stage 2 dropped this item on 2026-11-25.
   - [ ] Suspend the Fabric capacity and stop the warehouse when the batch ends.
 - **Validation:** `scores.csv` has every expected row. Every row's snapshot hashes match the freeze.
 
@@ -353,7 +353,7 @@ semantic-pharma/
       databricks/                P4a compilers and deployer for UC and Genie
       neo4j/                     P4b graph builder and tool server
     pharma_eval/                 P5 agent loop, base tools, arm tool sets, Genie adapter,
-                                 checker, grader, auditor, runner, report
+                                 grader, SQL facts, auditor, runner, report
   infra/
     fabric/                      capacity, workspace, Lakehouse, smoke tests
     databricks/                  catalogs, volume, warehouse, principals, federation
