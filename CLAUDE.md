@@ -5,7 +5,7 @@ These rules come from the lessons at the top of `langgraph.md`. They apply to ev
 ## Library first
 
 - Before writing a parser, client, retry loop, tokenizer, or config reader, search the vendor SDKs and PyPI for a maintained library. Record what you found in the change description.
-- Use the Databricks SDK for Databricks config and auth. Do not read `~/.databrickscfg` by hand.
+- Use the Databricks SDK for Databricks auth. Read `~/.databrickscfg` profiles only through `pharma_settings/databricks_profiles.py`. Do not add another reader.
 - Do not parse `az` or `fab` text output. Use an SDK or REST API, or request JSON output and validate it.
 - A new dependency needs user approval before it is added.
 
