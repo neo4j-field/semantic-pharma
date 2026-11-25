@@ -1,9 +1,27 @@
-"""``pharma-infra fabric capacity``: the Fabric capacity, with az fabric capacity.
+"""``pharma-infra fabric capacity``: the Fabric capacity, with azure-mgmt-fabric.
 
 An F2 capacity bills about $0.36 per hour while active. Suspend stops the bill.
 """
 
 from __future__ import annotations
+
+import json
+import sys
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from azure.core.exceptions import AzureError, ResourceNotFoundError
+from azure.core.polling import LROPoller
+from azure.mgmt.fabric import FabricMgmtClient
+from azure.mgmt.fabric.models import (
+    CapacityAdministration,
+    FabricCapacity,
+    FabricCapacityProperties,
+    ResourceState,
+    RpSku,
+    RpSkuTier,
+)
+from azure.mgmt.fabric.operations import FabricCapacitiesOperations
 
 from pharma_infra.core.cli import CommandGroup
 from pharma_infra.core.context import Context, InfraError
@@ -26,80 +44,180 @@ Cost: an F2 capacity bills about $0.36 per hour while active. Suspend stops the 
 """
 
 
-def run(ctx: Context, action: str) -> int:
-    """Create, suspend, resume, show or delete the capacity with az fabric capacity.
+@dataclass(frozen=True)
+class _Target:
+    """The capacity the settings name."""
 
-    An F2 capacity bills about $0.36 per hour while active.
-    """
-    ctx.require_cmd("az")
+    subscription: str
+    group: str
+    name: str
+
+    @property
+    def path(self) -> str:
+        """The ARM resource path, used in the REST labels."""
+        return (
+            f"/subscriptions/{self.subscription}/resourceGroups/{self.group}"
+            f"/providers/Microsoft.Fabric/capacities/{self.name}"
+        )
+
+
+def _target(ctx: Context) -> _Target:
     ctx.require_env(
         "AZURE_SUBSCRIPTION_ID", "AZURE_RESOURCE_GROUP", "FABRIC_CAPACITY_NAME"
     )
-    sku = ctx.default_env("FABRIC_CAPACITY_SKU", DEFAULT_SKU)
-    name = ctx.get("FABRIC_CAPACITY_NAME")
-    az_cap = ["az", "fabric", "capacity"]
-    target = [
-        "--resource-group",
-        ctx.get("AZURE_RESOURCE_GROUP"),
-        "--capacity-name",
-        name,
-        "--subscription",
+    return _Target(
         ctx.get("AZURE_SUBSCRIPTION_ID"),
-    ]
+        ctx.get("AZURE_RESOURCE_GROUP"),
+        ctx.get("FABRIC_CAPACITY_NAME"),
+    )
 
-    def exists() -> bool:
-        return ctx.probe([*az_cap, "show", *target])
 
-    match action:
-        case "create":
-            ctx.require_env("AZURE_LOCATION", "FABRIC_CAPACITY_ADMINS")
-            if exists():
-                ctx.log(f"Capacity {name} already exists. Nothing to create.")
-                return 0
-            admins = ctx.get("FABRIC_CAPACITY_ADMINS").replace(" ", "")
-            location = ctx.get("AZURE_LOCATION")
-            ctx.confirm(
-                f"Create Fabric capacity {name} ({sku}) in {location}? "
-                "It bills while active (F2 is about $0.36 per hour)."
-            )
-            ctx.run(
-                [
-                    *az_cap,
-                    "create",
-                    *target,
-                    "--location",
-                    location,
-                    "--sku",
-                    f"{{name:{sku},tier:Fabric}}",
-                    "--administration",
-                    f"{{members:[{admins}]}}",
-                    "--tags",
-                    "project=semantic-pharma",
-                ]
-            )
-            ctx.log(
-                "Created. Suspend it when idle: pharma-infra fabric capacity suspend"
-            )
-        case "suspend":
-            ctx.run([*az_cap, "suspend", *target])
-        case "resume":
-            ctx.confirm(f"Resume Fabric capacity {name}? Billing restarts.")
-            ctx.run([*az_cap, "resume", *target])
-        case "show":
-            # The microsoft-fabric extension returns state at the top level.
-            query = "{name:name, state:state, sku:sku.name, location:location}"
-            ctx.run([*az_cap, "show", *target, "--query", query, "-o", "json"])
-        case "delete":
-            if not exists() and not ctx.dry_run:
-                ctx.log(f"Capacity {name} does not exist. Nothing to delete.")
-                return 0
-            ctx.confirm(
-                f"Delete Fabric capacity {name}? "
-                "Workspaces on it stop working until reassigned."
-            )
-            ctx.run([*az_cap, "delete", *target, "--yes"])
-        case _:
-            raise InfraError(f"unknown capacity action {action}")
+def _client(ctx: Context, target: _Target) -> FabricMgmtClient:
+    """A client over the context credential. No request is sent until a call."""
+    auth = ctx.azure()
+    if auth.transport is None:
+        return FabricMgmtClient(auth.credential, target.subscription)
+    return FabricMgmtClient(
+        auth.credential, target.subscription, transport=auth.transport
+    )
+
+
+def _read(
+    ctx: Context, ops: FabricCapacitiesOperations, target: _Target
+) -> FabricCapacity | None:
+    """The capacity, or None when ARM answers 404. A dry run says None."""
+
+    def call() -> FabricCapacity | None:
+        try:
+            return ops.get(target.group, target.name)
+        except ResourceNotFoundError:
+            return None
+        except AzureError as exc:
+            raise InfraError(
+                f"Cannot read Fabric capacity {target.name}: {exc.message}"
+            ) from exc
+
+    return ctx.read(f"GET {target.path}", call, None)
+
+
+def _change(
+    ctx: Context, label: str, what: str, start: Callable[[], LROPoller[object]]
+) -> None:
+    """Start a long-running change and wait for it. A dry run only logs."""
+
+    def call() -> None:
+        try:
+            start().result()
+        except AzureError as exc:
+            raise InfraError(f"Cannot {what}: {exc.message}") from exc
+
+    ctx.change(label, call)
+
+
+def _state(found: FabricCapacity) -> str:
+    value = found.properties.state
+    if value is None:
+        raise InfraError(f"Fabric capacity {found.name} reports no state.")
+    return value.value if isinstance(value, ResourceState) else value
+
+
+def state(ctx: Context) -> str | None:
+    """The capacity state, such as Active or Paused. None when it does not exist.
+
+    A dry run sends no request and returns None. Any failed read other than a
+    404 raises InfraError.
+    """
+    target = _target(ctx)
+    with _client(ctx, target) as client:
+        found = _read(ctx, client.fabric_capacities, target)
+    return None if found is None else _state(found)
+
+
+def run(ctx: Context, action: str) -> int:
+    """Create, suspend, resume, show or delete the capacity with azure-mgmt-fabric.
+
+    An F2 capacity bills about $0.36 per hour while active.
+    """
+    target = _target(ctx)
+    sku = ctx.default_env("FABRIC_CAPACITY_SKU", DEFAULT_SKU)
+    name = target.name
+    with _client(ctx, target) as client:
+        ops = client.fabric_capacities
+        match action:
+            case "create":
+                ctx.require_env("AZURE_LOCATION", "FABRIC_CAPACITY_ADMINS")
+                if _read(ctx, ops, target) is not None:
+                    ctx.log(f"Capacity {name} already exists. Nothing to create.")
+                    return 0
+                raw = ctx.get("FABRIC_CAPACITY_ADMINS").split(",")
+                admins = [admin.strip() for admin in raw if admin.strip()]
+                location = ctx.get("AZURE_LOCATION")
+                ctx.confirm(
+                    f"Create Fabric capacity {name} ({sku}) in {location}? "
+                    "It bills while active (F2 is about $0.36 per hour)."
+                )
+                resource = FabricCapacity(
+                    location=location,
+                    sku=RpSku(name=sku, tier=RpSkuTier.FABRIC),
+                    properties=FabricCapacityProperties(
+                        administration=CapacityAdministration(members=admins)
+                    ),
+                    tags={"project": "semantic-pharma"},
+                )
+                _change(
+                    ctx,
+                    f"PUT {target.path}",
+                    f"create Fabric capacity {name}",
+                    lambda: ops.begin_create_or_update(target.group, name, resource),
+                )
+                ctx.log(
+                    "Created. Suspend it when idle: "
+                    "pharma-infra fabric capacity suspend"
+                )
+            case "suspend":
+                _change(
+                    ctx,
+                    f"POST {target.path}/suspend",
+                    f"suspend Fabric capacity {name}",
+                    lambda: ops.begin_suspend(target.group, name),
+                )
+            case "resume":
+                ctx.confirm(f"Resume Fabric capacity {name}? Billing restarts.")
+                _change(
+                    ctx,
+                    f"POST {target.path}/resume",
+                    f"resume Fabric capacity {name}",
+                    lambda: ops.begin_resume(target.group, name),
+                )
+            case "show":
+                found = _read(ctx, ops, target)
+                if found is None:
+                    if ctx.dry_run:
+                        return 0
+                    raise InfraError(f"Fabric capacity {name} does not exist.")
+                shown = {
+                    "name": found.name,
+                    "state": _state(found),
+                    "sku": found.sku.name,
+                    "location": found.location,
+                }
+                sys.stdout.write(json.dumps(shown, indent=2) + "\n")
+            case "delete":
+                if _read(ctx, ops, target) is None and not ctx.dry_run:
+                    ctx.log(f"Capacity {name} does not exist. Nothing to delete.")
+                    return 0
+                ctx.confirm(
+                    f"Delete Fabric capacity {name}? "
+                    "Workspaces on it stop working until reassigned."
+                )
+                _change(
+                    ctx,
+                    f"DELETE {target.path}",
+                    f"delete Fabric capacity {name}",
+                    lambda: ops.begin_delete(target.group, name),
+                )
+            case _:
+                raise InfraError(f"unknown capacity action {action}")
     return 0
 
 

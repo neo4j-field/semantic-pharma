@@ -241,7 +241,6 @@ max-complexity = 10
 "tests/pharma_infra/test_dbx_smoke_genie.py" = ["ANN001", "ANN401", "S105", "S106"]
 "tests/pharma_infra/test_dbx_warehouse.py" = ["ANN001", "ANN401", "PLR0913", "PLR0917"]
 "tests/pharma_infra/test_env.py" = ["ANN001", "PLR0913", "PLR0917", "S105"]
-"tests/pharma_infra/test_fabric_capacity.py" = ["ANN001"]
 "tests/pharma_infra/test_fabric_load.py" = ["ANN001"]
 "tests/pharma_infra/test_fabric_smoke.py" = ["ANN001", "ANN201", "ANN202"]
 "tests/pharma_infra/test_fabric_workspace.py" = ["ANN001", "ANN202"]
@@ -313,7 +312,6 @@ module = [
     "tests.pharma_infra.conftest",
     "tests.pharma_infra.test_context",
     "tests.pharma_infra.test_dbx_federation",
-    "tests.pharma_infra.test_fabric_capacity",
     "tests.pharma_infra.test_fabric_load",
     "tests.pharma_infra.test_fabric_smoke",
     "tests.pharma_infra.test_fabric_workspace",
