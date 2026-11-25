@@ -111,7 +111,7 @@ The stage order and commands are in [pipeline.md](pipeline.md). The layers behin
 - **Scrub rules:** The scrub ignores case and matches whole words. It replaces longer terms first, so "Neo4j knowledge layer" becomes one `[source]`. It keeps base tool names and platform names, because every arm has them.
 - **Output file:** `pharma-score grade` writes `grades.jsonl`. This step calls the model through the AI Gateway.
 - **Skipped runs:** The checker and the grader skip infra failures and `context_too_long` runs. The auditor still audits `context_too_long` runs.
-- **Full-check grade:** `grade` keeps one call on every run with the full check text. Its score is `grader_score`. It feeds the agreement table and the comparison with experiment 1. Since 2026-11-25 this is the only grader call, and its score is the final score.
+- **Full-check grade:** `grade` keeps one call on every run with the full check text. Its score is `grader_score`. It feeds the comparison with experiment 1. Since 2026-11-25 this is the only grader call, and its score is the final score.
 
 ## Mixed scoring
 
@@ -163,7 +163,7 @@ The policies live in `semantic/shared/knowledge/policies.yaml`.
 ## scores.csv
 
 - **Build:** `pharma-score scores` writes one row per run id from the last attempt. It merges `runs.jsonl`, `checks.jsonl`, `fact_grades.jsonl`, `grades.jsonl`, `audit.jsonl` and the human scores.
-- **Final score:** The final score is the human score when present, else `rule_score`, else `grader_score`. The human score and `rule_score` parts of this rule are superseded. The change log entry "2026-11-25, one grader" in analysis-plan.md removed all human scoring and mixed scoring. A run whose last attempt failed for infra gets the verdict `infra_error` and no score.
+- **Final score:** The final score is the human score when present, else `rule_score`, else `grader_score`. The human score and `rule_score` parts of this rule are superseded. The change log entry "2026-11-25, one grader" in analysis-plan.md removed all human scoring and mixed scoring. Since 2026-11-25 the final score is `grader_score`. A run whose last attempt failed for infra gets the verdict `infra_error` and no score.
 - **Context too long:** A run that outgrew the context window gets the verdict `context_too_long` and the score 0. The checker and grader scores do not count for it. A human score replaces the 0, and the verdict stays `context_too_long`. This human score rule is superseded. The change log entry "2026-11-25, one grader" in analysis-plan.md removed all human scoring.
 - **Schema:** `contracts/results.schema.json` defines the columns.
 
