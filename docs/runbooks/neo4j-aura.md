@@ -46,7 +46,7 @@ Every command reads the root `.env` when it starts. A variable set in the shell 
 - **`NEO4J_URI` and `NEO4J_USERNAME`:** These variables hold the connection URL and user of instance 1. `create` writes both to `.env`.
 - **`NEO4J_PASSWORD`:** This secret holds the database password. `create` writes it to `.env` and never prints it.
 - **`NEO4J_DATABASE`:** This optional variable picks the database. The default is `neo4j`.
-- **`TWO_NEO4J_URI`, `TWO_NEO4J_USERNAME`, `TWO_NEO4J_PASSWORD` and `TWO_NEO4J_DATABASE`:** These variables hold the login of instance 2. No code reads them.
+- **`TWO_NEO4J_URI`, `TWO_NEO4J_USERNAME`, `TWO_NEO4J_PASSWORD` and `TWO_NEO4J_DATABASE`:** They hold the instance 2 login. Only the dev selector, PHARMA_NEO4J_INSTANCE=dev, reads them.
 - **`SSL_CERT_FILE`:** Python's default CA file lacks the SSL.com 2022 root, so scored runs set `SSL_CERT_FILE` to the certifi bundle in the venv. Never use `neo4j+ssc`, and never turn off certificate checks. [aura-certificate.md](../aura-certificate.md) explains the fix.
 
 ## Create and load the graph
@@ -196,7 +196,7 @@ The project keeps two Aura instances. Both stay running. Nobody pauses or delete
 
 ### Reach instance 2
 
-No code reads the `TWO_NEO4J_*` variables. A command reaches instance 2 only when the shell sets the four `NEO4J_*` variables to the instance 2 values for that one command. A variable set in the shell wins over `.env`. This example runs `pharma-neo check` against instance 2. It prints no value.
+Only the dev selector reads the TWO_NEO4J_* variables. Set PHARMA_NEO4J_INSTANCE=dev to reach instance 2. Never set it for scored work. A variable set in the shell wins over `.env`. This example runs `pharma-neo check` against instance 2. It prints no value.
 
 - **Operator only:** Only the operator runs this block, because it reads `.env`.
 - **Quoting:** `.` runs `.env` as shell code. An unquoted space, a `$`, a backtick or a quote in a value can break it.
