@@ -1,0 +1,11 @@
+import sys; sys.path.insert(0,"/tmp/holdout-v2-blind/solver2")
+from common import *
+q("select * from product order by 1")
+q("select * from territory order by 1")
+q("select team,count(*),count(terr_id) from rep_roster group by 1")
+q("select count(*),count(distinct (wk_end_dt,prscrbr_me,prod_ndc11,plan_id)) from rxt_wkly")
+q("select min(wk_end_dt),max(wk_end_dt),count(distinct wk_end_dt) from rxt_wkly")
+q("select count(*) c, count(distinct prscrbr_me) from prescriber")
+q("select count(*) from rxt_wkly r left join prescriber p using(prscrbr_me) where p.prscrbr_me is null")
+q("select count(*) from prescriber where terr_id is null")
+q("select typeof(trx_qty), min(trx_qty), max(trx_qty) from rxt_wkly group by 1")
