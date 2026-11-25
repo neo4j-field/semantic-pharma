@@ -22,15 +22,22 @@ Rules:
   teardown, suspends a capacity it resumed, and deletes nothing. A failed read
   (a ``FabricApiError`` such as a 404) is a per-step failure and the rest run.
   No FABRIC_WORKSPACE_ID skips the check with one line. FABRIC_WORKSPACE_ID
-  without FABRIC_WORKSPACE_NAME stops like a mismatch, before any GET. A dry
-  run sends nothing and prints a "Would verify target" line before the deletes.
+  without FABRIC_WORKSPACE_NAME stops before the capacity read and the resume,
+  with exit 2 and no request sent. A dry run sends nothing and prints a "Would
+  verify target" line before the deletes.
 - A half-built setup has FABRIC_WORKSPACE_ID set and FABRIC_LAKEHOUSE_ID unset.
   ``teardown all`` logs one line, then GETs the workspace alone and needs its
   id (in any case) and its exact displayName. A mismatch stops the same way. A
   failed GET is a failed step. The smoke step is then skipped with the reason
   "FABRIC_LAKEHOUSE_ID unset", listed in the summary and never counted as a
-  failure. Any other missing setting still fails the smoke step. A standalone
-  ``teardown smoke`` still needs FABRIC_LAKEHOUSE_ID and sends nothing without it.
+  failure. Its warning names the local smoke parquet that is left. A "Smoke
+  Genie space" step then trashes the one smoke Genie space in GENIE_PARENT_PATH
+  and sends no Fabric smoke call. Any other missing setting still fails the
+  smoke step. A standalone ``teardown smoke`` still needs FABRIC_LAKEHOUSE_ID
+  and sends nothing without it.
+- Every stop after a failed resume reads the capacity state once. It suspends
+  a capacity that is not Paused, sends nothing for a Paused or missing one, and
+  names "pharma-infra fabric capacity suspend" in the stop when the read fails.
 """
 
 from __future__ import annotations
@@ -78,8 +85,10 @@ ENV = {
 }
 SQL_ENDPOINT = "44444444-4444-4444-8444-444444444444"
 OPERATION = "55555555-5555-4555-8555-555555555555"
-# teardown.smoke as imported, before the steps fixture replaces it.
+# teardown.smoke and the Genie cleanup as imported, before the steps fixture
+# replaces them.
 REAL_SMOKE = teardown.smoke
+REAL_GENIE = teardown._remove_smoke_genie
 WORK_DIR = str(Path(tempfile.gettempdir()) / "semantic-pharma-smoke")
 
 
@@ -87,8 +96,10 @@ WORK_DIR = str(Path(tempfile.gettempdir()) / "semantic-pharma-smoke")
 class FakeGenie:
     spaces: list[GenieSpace] = field(default_factory=list)
     trashed: list[str] = field(default_factory=list)
+    listed: int = 0
 
     def list_spaces(self) -> GenieListSpacesResponse:
+        self.listed += 1
         return GenieListSpacesResponse(spaces=self.spaces)
 
     def trash_space(self, space_id: str) -> None:
@@ -567,6 +578,12 @@ def steps(monkeypatch) -> Steps:  # type: ignore[no-untyped-def]
         return 0
 
     monkeypatch.setattr(teardown, "smoke", fake_smoke)
+
+    def fake_genie(ctx) -> None:  # type: ignore[no-untyped-def]
+        assert ctx.assume_yes
+        recorded.calls.append("smoke genie")
+
+    monkeypatch.setattr(teardown, "_remove_smoke_genie", fake_genie)
     return recorded
 
 
@@ -808,15 +825,11 @@ def test_teardown_all_skips_the_target_check_without_a_workspace_id(  # type: ig
 
 @pytest.mark.parametrize("missing", ["FABRIC_WORKSPACE_NAME"])
 def test_teardown_all_stops_without_the_workspace_name(  # type: ignore[no-untyped-def]
-    make_ctx, steps, shell, missing
+    make_ctx, steps, shell, capsys, missing
 ) -> None:
+    # The settings are read before the capacity, so nothing is resumed or sent.
     env = {**PAUSED_ENV, missing: ""}
-    transport, ctx = over(
-        make_ctx,
-        capacity("capacity_get_paused"),
-        env=env,
-        workspace=(ws := _workspace()),
-    )
+    transport, ctx = over(make_ctx, [], env=env, workspace=(ws := _workspace()))
     message = (
         "Teardown stopped before any delete. FABRIC_WORKSPACE_ID is set, so the "
         "Fabric target is checked first. Set these variables in "
@@ -826,10 +839,10 @@ def test_teardown_all_stops_without_the_workspace_name(  # type: ignore[no-untyp
     with pytest.raises(InfraConfigError, match=f"^{re.escape(message)}$") as raised:
         teardown.teardown_all(ctx)
     assert type(raised.value) is InfraConfigError
-    transport.assert_all_used()
-    assert_removed_nothing(transport)
-    assert not any("api.fabric" in request.url for request in transport.received)
-    assert steps.calls == ["capacity resume", "capacity suspend"]
+    assert cli.main(["teardown", "all", "--yes"], lambda **_: ctx) == 2
+    assert capsys.readouterr().err.endswith(f"ERROR: {message}\n")
+    assert transport.received == []
+    assert steps.calls == []
     assert ws.genie.trashed == []
     assert shell.calls == []
 
@@ -872,6 +885,28 @@ def test_a_mismatch_after_a_failed_resume_reads_the_state(  # type: ignore[no-un
     transport.assert_all_used()
     assert_removed_nothing(transport)
     assert steps.calls == calls
+
+
+def test_a_mismatch_after_a_failed_resume_and_no_capacity(
+    make_ctx, steps, capsys
+) -> None:  # type: ignore[no-untyped-def]
+    # A capacity that is gone has nothing to suspend.
+    steps.fail.add("capacity resume")
+    mismatch = with_body("workspace_get", displayName="other-ws")
+    fixtures = [
+        *capacity("capacity_get_paused"),
+        mismatch,
+        *capacity("capacity_get_404"),
+    ]
+    transport, ctx = over(make_ctx, fixtures, env=PAUSED_ENV)
+    with pytest.raises(InfraError, match="Nothing was deleted"):
+        teardown.teardown_all(ctx)
+    transport.assert_all_used()
+    assert_removed_nothing(transport)
+    assert steps.calls == ["capacity resume"]
+    err = capsys.readouterr().err
+    assert "The Fabric capacity was not found. Nothing to suspend.\n" in err
+    assert "Could not suspend" not in err
 
 
 def test_a_mismatch_after_a_failed_resume_and_state_read(make_ctx, steps) -> None:  # type: ignore[no-untyped-def]
@@ -946,8 +981,13 @@ def test_teardown_all_dry_run_prints_the_target_check_first(  # type: ignore[no-
 # A half-built setup: the workspace exists, the Lakehouse id is unset.
 HALF_BUILT_ENV = {**ENV, "FABRIC_LAKEHOUSE_ID": "", "AURA_INSTANCE_ID": "abc"}
 WORKSPACE_ONLY = "FABRIC_LAKEHOUSE_ID is not set. Checking the Fabric workspace only."
-SMOKE_SKIPPED = "Step skipped: Smoke objects: FABRIC_LAKEHOUSE_ID unset"
+SMOKE_SKIPPED = (
+    "WARN: Step skipped: Smoke objects: FABRIC_LAKEHOUSE_ID unset. "
+    f"The local smoke parquet in {WORK_DIR} is not removed.\n"
+)
 SKIPPED_SUMMARY = "Teardown skipped: Smoke objects (FABRIC_LAKEHOUSE_ID unset)\n"
+# The Genie cleanup runs in place of smoke, then every later step.
+HALF_BUILT_ORDER = ["smoke genie", *ORDER[1:]]
 
 
 def test_teardown_all_checks_the_workspace_alone_without_a_lakehouse_id(  # type: ignore[no-untyped-def]
@@ -960,7 +1000,7 @@ def test_teardown_all_checks_the_workspace_alone_without_a_lakehouse_id(  # type
     assert sent(transport) == VERIFY_SENT[:1]
     assert_removed_nothing(transport)
     # Every later step runs, the workspace delete among them.
-    assert steps.calls == ORDER[1:]
+    assert steps.calls == HALF_BUILT_ORDER
     err = capsys.readouterr().err
     assert err.count(WORKSPACE_ONLY) == 1
     assert "Step failed" not in err
@@ -969,6 +1009,7 @@ def test_teardown_all_checks_the_workspace_alone_without_a_lakehouse_id(  # type
         err.index(WORKSPACE_ONLY),
         err.index("=== Smoke objects"),
         err.index(SMOKE_SKIPPED),
+        err.index("=== Smoke Genie space"),
         err.index(SKIPPED_SUMMARY),
         err.index("Teardown finished. Check the Azure portal"),
     ]
@@ -983,7 +1024,7 @@ def test_a_skipped_smoke_step_does_not_hide_a_failed_delete(  # type: ignore[no-
     transport, ctx = over(make_ctx, VERIFY[:1], env=HALF_BUILT_ENV)
     assert teardown.teardown_all(ctx) == 1
     transport.assert_all_used()
-    assert steps.calls == ORDER[1:]
+    assert steps.calls == HALF_BUILT_ORDER
     err = capsys.readouterr().err
     assert SKIPPED_SUMMARY in err
     assert "Teardown finished with failures: Fabric workspace and Lakehouse\n" in err
@@ -1035,13 +1076,44 @@ def test_teardown_all_stops_when_the_lone_workspace_differs(  # type: ignore[no-
     assert shell.calls == []
 
 
+def test_a_half_built_teardown_trashes_the_smoke_genie_space(  # type: ignore[no-untyped-def]
+    make_ctx, steps, shell, monkeypatch, capsys
+) -> None:
+    monkeypatch.setattr(teardown, "smoke", REAL_SMOKE)
+    monkeypatch.setattr(teardown, "_remove_smoke_genie", REAL_GENIE)
+    transport, ctx = over(
+        make_ctx, VERIFY[:1], env=HALF_BUILT_ENV, workspace=(ws := _workspace())
+    )
+    assert teardown.teardown_all(ctx) == 0
+    transport.assert_all_used()
+    # No Fabric smoke call: no Lakehouse GET, no DFS call and no refresh.
+    assert sent(transport) == VERIFY_SENT[:1]
+    assert_removed_nothing(transport)
+    assert ws.genie.listed == 1
+    assert ws.genie.trashed == ["a"]
+    assert ws.schemas.deleted == []
+    assert shell.calls == []
+    # The workspace step still runs.
+    assert steps.calls == ORDER[1:]
+    err = capsys.readouterr().err
+    order = [
+        err.index(SMOKE_SKIPPED),
+        err.index("=== Smoke Genie space"),
+        err.index("+ genie list-spaces"),
+        err.index("+ genie trash-space a"),
+        err.index(SKIPPED_SUMMARY),
+    ]
+    assert order == sorted(order)
+    assert "Step failed" not in err
+
+
 def test_the_lone_workspace_check_matches_ids_in_any_case(make_ctx, steps) -> None:  # type: ignore[no-untyped-def]
     upper = _ids_in_upper_case("workspace_get", HEX_WS, HEX_LH)
     env = {**HALF_BUILT_ENV, "FABRIC_WORKSPACE_ID": HEX_WS}
     transport, ctx = over(make_ctx, [upper], env=env)
     assert teardown.teardown_all(ctx) == 0
     transport.assert_all_used()
-    assert steps.calls == ORDER[1:]
+    assert steps.calls == HALF_BUILT_ORDER
 
 
 @pytest.mark.parametrize(
@@ -1058,7 +1130,7 @@ def test_a_failed_lone_workspace_read_is_a_failed_step(  # type: ignore[no-untyp
     transport, ctx = over(make_ctx, fixtures, env=HALF_BUILT_ENV)
     assert teardown.teardown_all(ctx) == 1
     transport.assert_all_used()
-    assert steps.calls == ORDER[1:]
+    assert steps.calls == HALF_BUILT_ORDER
     err = capsys.readouterr().err
     assert "Step failed: Verify Fabric target: " in err
     assert f"returned {fixtures[0].response.status}" in err
