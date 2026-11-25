@@ -21,8 +21,10 @@ Rules:
   GET, the endpoint once it is ready. A new workspace id clears the old
   Lakehouse id and endpoint in the same write. It never writes a placeholder
   or "None". A failed step says what create wrote to .env and to rerun
-  create. A failed .env write names the workspace. It offers a delete by
-  hand only for a workspace this create POSTed, never for one it reused.
+  create. Two items with a name, or only a case-only match, also name the
+  setting create reads to pick one. A failed .env write names the workspace.
+  It offers a delete by hand only for a workspace this create POSTed, never
+  for one it reused.
 - A Lakehouse with no ``defaultSchema`` warns. A SQL endpoint that is not
   ready raises with a hint to rerun ``show``, and ``create`` for the endpoint.
 - ``show`` prints the ids and writes nothing. A missing Lakehouse raises
@@ -40,6 +42,7 @@ from __future__ import annotations
 import inspect
 import re
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -50,7 +53,9 @@ from pharma_infra.fabric import workspace
 from pharma_load.azure_auth import AzureAuth
 from pharma_load.fabric_api import (
     FabricApiError,
+    FabricCaseOnlyNameError,
     FabricClient,
+    FabricDuplicateNameError,
     FabricNotFoundError,
     Pacing,
 )
@@ -784,19 +789,153 @@ def test_create_matches_the_capacity_id_in_any_case(make_ctx: ContextFactory) ->
     transport.assert_all_used()
 
 
-def test_two_workspaces_with_the_name_raise(make_ctx: ContextFactory) -> None:
-    env = {**NAMES, "FABRIC_WORKSPACE_NAME": "dup-ws"}
-    ctx, transport = over(make_ctx, env, "capacities_list", *LISTED)
-    with pytest.raises(FabricApiError, match="2 workspaces named 'dup-ws'"):
-        workspace.run(ctx, "create")
-    assert not any(line.startswith("POST") for line in sent(transport))
+def renamed(name: str, index: int, display_name: str) -> Fixture:
+    """The list fixture with item ``index`` renamed to ``display_name``."""
+    got = fx(name).response.body
+    assert isinstance(got, dict)
+    listed = got["value"]
+    assert isinstance(listed, list)
+    item = listed[index]
+    assert isinstance(item, dict)
+    moved = {**item, "displayName": display_name}
+    return changed(name, value=[*listed[:index], moved, *listed[index + 1 :]])
 
 
 CASE_ONLY = (
     "Find Fabric workspace Example-WS failed: no workspaces named exactly "
     "'Example-WS'; 'example-ws' differs only in case. "
-    "create wrote nothing to .env. Rerun create."
+    "create wrote nothing to .env. "
+    "Set FABRIC_WORKSPACE_NAME to the exact name, or rename the workspace. "
+    "Then rerun create."
 )
+
+
+@dataclass(frozen=True)
+class Unsettled:
+    """A create whose name lookup finds two items, or only a case-only match.
+
+    ``detail`` is the error's (what, name, count or case_matches), and
+    ``saved`` is what .env holds after.
+    """
+
+    env: Mapping[str, str]
+    fixtures: Sequence[Fixture | str]
+    error: type[FabricDuplicateNameError | FabricCaseOnlyNameError]
+    message: str
+    detail: tuple[str, str, object]
+    saved: Mapping[str, str]
+
+
+UNSETTLED_NAMES = [
+    pytest.param(
+        Unsettled(
+            {**NAMES, "FABRIC_WORKSPACE_NAME": "dup-ws"},
+            ["capacities_list", *LISTED],
+            FabricDuplicateNameError,
+            "Find Fabric workspace dup-ws failed: 2 workspaces named 'dup-ws'. "
+            "create wrote nothing to .env. "
+            "Set FABRIC_WORKSPACE_ID to the one to use. Then rerun create.",
+            ("workspaces", "dup-ws", 2),
+            {},
+        ),
+        id="workspace-duplicate",
+    ),
+    pytest.param(
+        Unsettled(
+            {**NAMES, "FABRIC_WORKSPACE_NAME": "Example-WS"},
+            ["capacities_list", *LISTED],
+            FabricCaseOnlyNameError,
+            CASE_ONLY,
+            ("workspaces", "Example-WS", ("example-ws",)),
+            {},
+        ),
+        id="workspace-case-only",
+    ),
+    pytest.param(
+        Unsettled(
+            NAMES,
+            [renamed("capacities_list", 1, "F4 Capacity")],
+            FabricDuplicateNameError,
+            "Find Fabric capacity F4 Capacity failed: 2 capacities named "
+            "'F4 Capacity'. create wrote nothing to .env. Set FABRIC_CAPACITY_NAME "
+            "to a capacity whose name is unique to this sign-in. Then rerun create.",
+            ("capacities", "F4 Capacity", 2),
+            {},
+        ),
+        id="capacity-duplicate",
+    ),
+    pytest.param(
+        Unsettled(
+            {**NAMES, "FABRIC_CAPACITY_NAME": "f4 capacity"},
+            ["capacities_list"],
+            FabricCaseOnlyNameError,
+            "Find Fabric capacity f4 capacity failed: no capacities named exactly "
+            "'f4 capacity'; 'F4 Capacity' differs only in case. "
+            "create wrote nothing to .env. "
+            "Set FABRIC_CAPACITY_NAME to the exact name. Then rerun create.",
+            ("capacities", "f4 capacity", ("F4 Capacity",)),
+            {},
+        ),
+        id="capacity-case-only",
+    ),
+    pytest.param(
+        Unsettled(
+            NAMES,
+            ["capacities_list", *LISTED, renamed("lakehouses_list", 1, "example_lh")],
+            FabricDuplicateNameError,
+            "Find Fabric Lakehouse example_lh failed: 2 lakehouses named "
+            "'example_lh'. create wrote FABRIC_WORKSPACE_ID to .env, not "
+            "FABRIC_LAKEHOUSE_ID. "
+            "Set FABRIC_LAKEHOUSE_ID to the one to use. Then rerun create.",
+            ("lakehouses", "example_lh", 2),
+            {"FABRIC_WORKSPACE_ID": WS},
+        ),
+        id="lakehouse-duplicate",
+    ),
+    pytest.param(
+        Unsettled(
+            {**NAMES, "FABRIC_LAKEHOUSE_NAME": "Example_LH"},
+            ["capacities_list", *LISTED, "lakehouses_list"],
+            FabricCaseOnlyNameError,
+            "Find Fabric Lakehouse Example_LH failed: no lakehouses named exactly "
+            "'Example_LH'; 'example_lh' differs only in case. create wrote "
+            "FABRIC_WORKSPACE_ID to .env, not FABRIC_LAKEHOUSE_ID. "
+            "Set FABRIC_LAKEHOUSE_NAME to the exact name, or rename the Lakehouse. "
+            "Then rerun create.",
+            ("lakehouses", "Example_LH", ("example_lh",)),
+            {"FABRIC_WORKSPACE_ID": WS},
+        ),
+        id="lakehouse-case-only",
+    ),
+]
+
+
+@pytest.mark.parametrize("case", UNSETTLED_NAMES)
+def test_a_name_create_cannot_settle_says_how_to_fix_it(
+    make_ctx: ContextFactory, tmp_path: Path, case: Unsettled
+) -> None:
+    # Two items with the name, or only a case-only match: the fix names the
+    # setting create reads to pick one, and nothing is POSTed.
+    ctx, transport = over(make_ctx, case.env, *case.fixtures)
+    with pytest.raises(case.error) as excinfo:
+        workspace.run(ctx, "create")
+    got = excinfo.value
+    assert str(got) == case.message
+    extra = got.count if isinstance(got, FabricDuplicateNameError) else got.case_matches
+    assert (got.what, got.name, extra) == case.detail
+    assert all(line.startswith("GET ") for line in sent(transport))
+    assert fabric_saved(tmp_path) == case.saved
+    transport.assert_all_used()
+
+
+def test_an_unknown_lookup_gets_the_plain_rerun_hint() -> None:
+    with (
+        pytest.raises(FabricDuplicateNameError) as excinfo,
+        workspace._rerun_hint(workspace.NOTHING_WRITTEN),
+    ):
+        raise FabricDuplicateNameError("folders", "f", 2)
+    assert str(excinfo.value) == f"2 folders named 'f'. {NOTHING_WRITTEN}"
+    assert (excinfo.value.what, excinfo.value.count) == ("folders", 2)
 
 
 def test_create_sends_no_post_when_the_name_differs_only_in_case(

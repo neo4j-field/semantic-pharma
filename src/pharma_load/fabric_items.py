@@ -37,6 +37,11 @@ LAKEHOUSE_EXISTS = frozenset({"ItemDisplayNameAlreadyInUse"})
 WORKSPACE_EXISTS = frozenset({"WorkspaceNameAlreadyExists"})
 ROLE_EXISTS = frozenset({"PrincipalAlreadyHasWorkspaceRolePermissions"})
 
+# The ``what`` each name lookup passes to ``one_named``. Its errors carry it.
+WORKSPACES = "workspaces"
+CAPACITIES = "capacities"
+LAKEHOUSES = "lakehouses"
+
 
 @contextmanager
 def _exists_is_conflict(codes: frozenset[str]) -> Iterator[None]:
@@ -128,7 +133,7 @@ class FabricItems:
         return self._client.list_all(Page[Workspace], "/workspaces")
 
     def find_workspace(self, name: str) -> Workspace | None:
-        return one_named(self.list_workspaces(), name, "workspaces")
+        return one_named(self.list_workspaces(), name, WORKSPACES)
 
     def create_workspace(self, name: str, capacity_id: str) -> Workspace:
         """Create a workspace. One with the name already raises a conflict."""
@@ -144,7 +149,7 @@ class FabricItems:
         return self._client.list_all(Page[Capacity], "/capacities")
 
     def find_capacity(self, name: str) -> Capacity | None:
-        return one_named(self.list_capacities(), name, "capacities")
+        return one_named(self.list_capacities(), name, CAPACITIES)
 
     def get_lakehouse(self, workspace_id: str, lakehouse_id: str) -> Lakehouse:
         path = f"/workspaces/{workspace_id}/lakehouses/{lakehouse_id}"
@@ -155,7 +160,7 @@ class FabricItems:
         return self._client.list_all(Page[Lakehouse], path)
 
     def find_lakehouse(self, workspace_id: str, name: str) -> Lakehouse | None:
-        return one_named(self.list_lakehouses(workspace_id), name, "lakehouses")
+        return one_named(self.list_lakehouses(workspace_id), name, LAKEHOUSES)
 
     def create_lakehouse(self, workspace_id: str, name: str) -> Item:
         """Create a schema-enabled lakehouse. Read it back for its SQL endpoint.

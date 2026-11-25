@@ -15,7 +15,7 @@ failed read raises a ``FabricApiError`` that names the step.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 
@@ -23,11 +23,20 @@ from pharma_infra.core.cli import CommandGroup
 from pharma_infra.core.context import Context, InfraConfigError, InfraError
 from pharma_load.fabric_api import (
     FabricApiError,
+    FabricCaseOnlyNameError,
     FabricClient,
+    FabricDuplicateNameError,
     FabricNotFoundError,
     Pacing,
 )
-from pharma_load.fabric_items import FabricItems, Lakehouse, Workspace
+from pharma_load.fabric_items import (
+    CAPACITIES,
+    LAKEHOUSES,
+    WORKSPACES,
+    FabricItems,
+    Lakehouse,
+    Workspace,
+)
 from pharma_settings.resources import DEFAULT_NAMES
 
 DEFAULT_LAKEHOUSE = DEFAULT_NAMES.lakehouse
@@ -133,13 +142,53 @@ class WorkspaceKeptError(InfraError):
     """
 
 
+@dataclass(frozen=True)
+class NameFix:
+    """The fixes for a name lookup that finds two items, or only a case-only match."""
+
+    duplicate: str
+    case_only: str
+
+
+# Each fix names a setting create reads to pick the item, keyed by the
+# lookup's ``what``. A Fabric capacity cannot be renamed.
+NAME_FIXES: Mapping[str, NameFix] = {
+    WORKSPACES: NameFix(
+        "Set FABRIC_WORKSPACE_ID to the one to use.",
+        "Set FABRIC_WORKSPACE_NAME to the exact name, or rename the workspace.",
+    ),
+    CAPACITIES: NameFix(
+        "Set FABRIC_CAPACITY_NAME to a capacity whose name is unique to this sign-in.",
+        "Set FABRIC_CAPACITY_NAME to the exact name.",
+    ),
+    LAKEHOUSES: NameFix(
+        "Set FABRIC_LAKEHOUSE_ID to the one to use.",
+        "Set FABRIC_LAKEHOUSE_NAME to the exact name, or rename the Lakehouse.",
+    ),
+}
+
+
+def _fabric_fix(error: FabricApiError) -> str:
+    """The fix that ends ``error``: its name fix, else "Rerun create."."""
+    fixes = None
+    if isinstance(error, FabricDuplicateNameError | FabricCaseOnlyNameError):
+        fixes = NAME_FIXES.get(error.what)
+    if fixes is None:
+        return "Rerun create."
+    duplicate = isinstance(error, FabricDuplicateNameError)
+    fix = fixes.duplicate if duplicate else fixes.case_only
+    return f"{fix} Then rerun create."
+
+
 @contextmanager
 def _rerun_hint(written: str) -> Iterator[None]:
     """Say what create ``written`` to .env in an error raised in the block.
 
-    A ``NeedsFixError`` ends with its fix, then "Then rerun create.". Any other
-    Fabric or infra error ends with "Rerun create.". The error keeps its
-    type, and a Fabric error keeps its status.
+    A ``NeedsFixError`` ends with its fix, then "Then rerun create.". A name
+    lookup that finds two items, or only a case-only match, ends with the
+    setting to fix from ``NAME_FIXES``. Any other Fabric or infra error ends
+    with "Rerun create.". The error keeps its type, and a Fabric error keeps
+    its status and attributes.
     """
     try:
         yield
@@ -147,7 +196,7 @@ def _rerun_hint(written: str) -> Iterator[None]:
         problem = f"{error.problem} {written}"
         raise NeedsFixError(problem, f"{error.fix} Then rerun create.") from error
     except FabricApiError as error:
-        message = f"{str(error).rstrip('.')}. {written} Rerun create."
+        message = f"{str(error).rstrip('.')}. {written} {_fabric_fix(error)}"
         raise _reworded(error, message) from error
     except InfraError as error:
         message = f"{str(error).rstrip('.')}. {written} Rerun create."
