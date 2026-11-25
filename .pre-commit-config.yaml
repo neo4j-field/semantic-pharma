@@ -65,9 +65,9 @@ repos:
       # [tool.mypy] files lists only src and tests, so the scripts have their own run.
       - id: mypy-scripts
         name: mypy --strict scripts
-        entry: uv run --locked mypy --strict scripts/check_ruff_baseline.py scripts/check_mypy_overrides.py
+        entry: uv run --locked mypy --strict scripts/check_ruff_baseline.py scripts/check_mypy_overrides.py scripts/record_azure_fixtures.py
         language: unsupported
-        files: ^scripts/check_(ruff_baseline|mypy_overrides)\.py$
+        files: ^scripts/(check_ruff_baseline|check_mypy_overrides|record_azure_fixtures)\.py$
         pass_filenames: false
 
       - id: ruff-format
