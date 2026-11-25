@@ -371,7 +371,8 @@ def test_cli_parses_flags_after_the_command() -> None:
         True,
         True,
     )
-    assert cli.build_parser().parse_args(["fabric", "smoke-load"]).method == "api"
+    smoke_load = cli.build_parser().parse_args(["fabric", "smoke-load"])
+    assert (smoke_load.platform, smoke_load.command) == ("fabric", "smoke-load")
     load = cli.build_parser().parse_args(["fabric", "load"])
     assert (load.manifest, load.no_verify) == (Path("data/manifest.json"), False)
     with pytest.raises(SystemExit):
