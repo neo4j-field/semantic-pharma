@@ -121,6 +121,16 @@ Small means focused wiring or verification. Medium means a bounded change that n
 
 **Worktree baseline.** The offline Phase 1 qualification used `f0d2d5b`. Commit `fdecbcb` is the historical Gateway reference. The quality review starts from `9c8a6b0`, which captures the later benchmark checkpoint and its working changes. Freeze both pilot harnesses from the same reviewed benchmark commit so they share the semantic access rules, scoring, audit, data snapshot and evaluation configuration.
 
+### Quality handoff
+
+**Status.** Paused after the current handoff. The integration worktree is `quality` on `langgraph-quality-integration`.
+
+- Reconciled the comparison notes and Q7 checker behavior from the main checkpoint `0f83c4f`. The two pilot harnesses will start from the same reviewed benchmark and use the same data, access rules, audit and scoring.
+- Evaluation and scoring are committed at `6e52e1a` with the latest Q7 reconciliation at `9e2c49b`. Infrastructure and loading are committed at `6c8ad67`. Semantic tooling and framework evidence are committed at `4434f13`, with mixed deployment-plan validation at `328854f`. All three sessions confirmed their worktrees are clean and paused.
+- Refactored long modules and tests by responsibility. Grouped SQL and Cypher at statement boundaries, organized recorded evidence by case, and retained the dependency resolution. The line audit found 452 tracked text files, with a maximum of 499 lines.
+- The combined branch passed 2,102 offline tests, 33 Gateway probes, 13 framework cases, and W, D and N dry runs. Ruff, formatting, mypy and the offline lockfile check passed. All 11 Neo4j Docker tests passed with the cached local image.
+- When work resumes, qualify a maintained Gateway adapter before requesting approval for the bounded live probe. Continue the matched three-arm pilot only after offline integration and live Gateway validation. Verify live resource targets and role identities before an isolated deployment.
+
 ### Phase 1 · Qualify a maintained model integration
 
 **Status.** Blocked. Use the existing Anthropic Messages client and loop for the next benchmark batch. The offline Gateway checks reproduced a stale bearer on SDK retry and missing input and cache token counts on split SSE usage. Public framework hooks passed serial dispatch and both turn-cap endings. Exact C3 errors for invalid calls require a further parity check once a model adapter qualifies.
