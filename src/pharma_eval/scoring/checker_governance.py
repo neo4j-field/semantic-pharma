@@ -12,8 +12,8 @@ from pharma_eval.scoring.checker_models import (
     _key,
     _markdown_tables,
 )
-from pharma_eval.scoring.checker_sql import sql_reads_table
 from pharma_eval.scoring.checker_text import _label_pattern, has_word
+from pharma_eval.scoring.sql_facts import sql_reads_table
 from pharma_settings.resources import DEFAULT_NAMES
 
 # The Q8 and Q13 data-use policy and the agreement behind it, by id.

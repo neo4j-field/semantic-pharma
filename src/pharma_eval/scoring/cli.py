@@ -50,7 +50,6 @@ from pharma_eval.scoring.checker import (
     CheckInput,
     Fact,
     check,
-    sql_reads_table,
 )
 from pharma_eval.scoring.grader import (
     DEFAULT_GRADER_DIR,
@@ -103,6 +102,7 @@ from pharma_eval.scoring.scoring_files import (
     _run_resources,
     _runs,
 )
+from pharma_eval.scoring.sql_facts import sql_reads_table
 from pharma_semantic.shared.cli_common import (
     DEFAULT_CONFIG,
     DEFAULT_GOLDEN,

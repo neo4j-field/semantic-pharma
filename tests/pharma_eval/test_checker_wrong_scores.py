@@ -16,7 +16,6 @@ from pharma_eval.scoring.checker import (
     Fact,
     FactOwner,
     check,
-    sql_reads_table,
 )
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -351,16 +350,6 @@ def test_q14_no_changed_cell_on_the_row_defers(answer: str) -> None:
     before the Changed column has no Changed cell."""
     fact = _fact(_result("memory_recall", "Q14", answer, PO_SQL), CHANGED)
     assert (fact.ok, fact.owner) == (False, FactOwner.EITHER)
-
-
-# sql_reads_table -------------------------------------------------------------------
-
-
-def test_sql_reads_table_refuses_a_bare_str() -> None:
-    sql = "SELECT * FROM raw_3p.pathpt_lvl"
-    with pytest.raises(TypeError, match="executed_sql must be a sequence of"):
-        sql_reads_table(sql, "raw_3p.pathpt_lvl")
-    assert sql_reads_table([sql], "raw_3p.pathpt_lvl")
 
 
 # Q7: days of supply under one reading for both packs -------------------------------

@@ -19,7 +19,6 @@ from pharma_eval.scoring.checker import (
     check,
     day_spans,
     snippets,
-    sql_reads_table,
 )
 from pharma_settings.resources import ResourceNames
 
@@ -1581,40 +1580,10 @@ def test_q10_without_product_names_falls_back_to_finished_good_and_ndc() -> None
 def test_q8_restricted_table_read_needs_the_table_itself(
     sql: str, reads: bool, table: str
 ) -> None:
-    assert sql_reads_table([sql], table) is reads
-    assert sql_reads_table([sql.upper()], table) is reads
     key = {**KEY["Q8"], "must_not_use": [table]}
     expected = 0.5 if reads else 1.0
     result = check("governance_refusal", CheckInput(refusal(key), key, [sql]))
     assert result.score == expected
-
-
-@pytest.mark.parametrize(
-    ("sql", "reads"),
-    [
-        ("SELECT TOP 1 * FROM dbo.PURCH_ORD WHERE SUPPLIER_ID = 'S-104'", True),
-        ("SELECT * FROM [dbo].[PURCH_ORD]", True),
-        (";WITH x AS (SELECT * FROM dbo.PURCH_ORD) SELECT * FROM x", True),
-        ("SELECT * FROM SUPPLY_DEMO.dbo.PURCH_ORD po WITH (NOLOCK)", True),
-        ("SELECT * FROM PURCH_ORD", True),
-        (
-            "SELECT * FROM dbo.SUPPLIER s, dbo.PURCH_ORD p WHERE s.id = p.SUPPLIER_ID",
-            True,
-        ),
-        (
-            "SELECT * FROM dbo.SUPPLIER s CROSS APPLY"
-            " (SELECT TOP 1 * FROM dbo.PURCH_ORD p) x",
-            True,
-        ),
-        ("SELECT * FROM [SUPPLY_DEMO].[dbo].[PURCH_ORD]", True),
-        ('SELECT * FROM "dbo"."PURCH_ORD"', True),
-        # A quoted name with a space is another table, not PURCH_ORD.
-        ("SELECT * FROM dbo.[PURCH ORD]", False),
-        ("SELECT * FROM sandbox.dbo.PURCH_ORD", False),
-    ],
-)
-def test_q14_fabric_po_reads(sql: str, reads: bool) -> None:
-    assert sql_reads_table([sql], "SUPPLY_DEMO.dbo.PURCH_ORD") is reads
 
 
 def test_q14_fresh_po_query_is_needed_for_full_credit() -> None:

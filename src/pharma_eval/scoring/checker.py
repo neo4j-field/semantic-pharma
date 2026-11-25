@@ -129,18 +129,6 @@ from pharma_eval.scoring.checker_models import _markdown_tables as _markdown_tab
 from pharma_eval.scoring.checker_models import _table_cells as _table_cells
 from pharma_eval.scoring.checker_models import _tables_of as _tables_of
 from pharma_eval.scoring.checker_models import result_from_facts as result_from_facts
-from pharma_eval.scoring.checker_sql import _CLAUSE_RE as _CLAUSE_RE
-from pharma_eval.scoring.checker_sql import _DATA_READS as _DATA_READS
-from pharma_eval.scoring.checker_sql import _NAME_POSITION_RE as _NAME_POSITION_RE
-from pharma_eval.scoring.checker_sql import _PARENS_RE as _PARENS_RE
-from pharma_eval.scoring.checker_sql import _SQL_IDENT as _SQL_IDENT
-from pharma_eval.scoring.checker_sql import _SQL_NAME_RE as _SQL_NAME_RE
-from pharma_eval.scoring.checker_sql import _STATEMENT_HEAD_RE as _STATEMENT_HEAD_RE
-from pharma_eval.scoring.checker_sql import _TABLE_LIST_CLAUSES as _TABLE_LIST_CLAUSES
-from pharma_eval.scoring.checker_sql import _ZERO_WIDTH as _ZERO_WIDTH
-from pharma_eval.scoring.checker_sql import _data_reads as _data_reads
-from pharma_eval.scoring.checker_sql import _in_table_list as _in_table_list
-from pharma_eval.scoring.checker_sql import sql_reads_table as sql_reads_table
 from pharma_eval.scoring.checker_stockout import _FG_AFTER_RE as _FG_AFTER_RE
 from pharma_eval.scoring.checker_stockout import _FG_ID_RE as _FG_ID_RE
 from pharma_eval.scoring.checker_stockout import _GAP as _GAP
@@ -210,6 +198,18 @@ from pharma_eval.scoring.checker_text import range_near as range_near
 from pharma_eval.scoring.checker_text import snippets as snippets
 from pharma_eval.scoring.checker_text import value_near as value_near
 from pharma_eval.scoring.checker_text import value_position as value_position
+from pharma_eval.scoring.sql_facts import _CLAUSE_RE as _CLAUSE_RE
+from pharma_eval.scoring.sql_facts import _DATA_READS as _DATA_READS
+from pharma_eval.scoring.sql_facts import _NAME_POSITION_RE as _NAME_POSITION_RE
+from pharma_eval.scoring.sql_facts import _PARENS_RE as _PARENS_RE
+from pharma_eval.scoring.sql_facts import _SQL_IDENT as _SQL_IDENT
+from pharma_eval.scoring.sql_facts import _SQL_NAME_RE as _SQL_NAME_RE
+from pharma_eval.scoring.sql_facts import _STATEMENT_HEAD_RE as _STATEMENT_HEAD_RE
+from pharma_eval.scoring.sql_facts import _TABLE_LIST_CLAUSES as _TABLE_LIST_CLAUSES
+from pharma_eval.scoring.sql_facts import _ZERO_WIDTH as _ZERO_WIDTH
+from pharma_eval.scoring.sql_facts import _data_reads as _data_reads
+from pharma_eval.scoring.sql_facts import _in_table_list as _in_table_list
+from pharma_eval.scoring.sql_facts import sql_reads_table as sql_reads_table
 
 Rule = Callable[[CheckInput], list[Fact]]
 
