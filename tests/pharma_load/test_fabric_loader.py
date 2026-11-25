@@ -12,7 +12,12 @@ from azure.core.exceptions import ClientAuthenticationError
 
 from pharma_load import fabric_target
 from pharma_load.azure_auth import AzureAuth
-from pharma_load.fabric_api import FABRIC_SCOPE, FabricNotFoundError, Pacing
+from pharma_load.fabric_api import (
+    FABRIC_SCOPE,
+    FabricApiError,
+    FabricNotFoundError,
+    Pacing,
+)
 from pharma_load.fabric_items import TableSyncStatus
 from pharma_load.fabric_loader import OneLakeApiLoader, SubprocessRunner
 from pharma_load.manifest import load_manifest
@@ -328,6 +333,9 @@ def test_a_failed_read_raises_and_is_not_not_found(
         else:
             loader.sql_endpoint_id()
     assert not isinstance(raised.value, FabricNotFoundError)
+    assert isinstance(raised.value, FabricApiError)
+    assert raised.value.status == status
+    assert raised.value.error_code == "Denied"
 
 
 @pytest.mark.parametrize("status", [403, 500])
@@ -353,6 +361,7 @@ def test_a_step_keeps_the_error_type_status_and_code() -> None:
         loader.verify_target("example-ws", "example_lh")
     assert raised.value.status == 404
     assert raised.value.error_code == "ItemNotFound"
+    assert isinstance(raised.value.__cause__, FabricApiError)
 
 
 def test_verify_target_passes_with_no_sql_endpoint_properties() -> None:
@@ -466,8 +475,9 @@ def test_fabric_target_wraps_a_fabric_error(monkeypatch: pytest.MonkeyPatch) -> 
         LoadError,
         match=r"^Could not verify FABRIC_SQL_ENDPOINT: Get Fabric workspace for "
         r"FABRIC_WORKSPACE_ID failed: .*returned 403: Denied",
-    ):
+    ) as raised:
         fabric_target.verify_fabric_sql_target(env, "example_lh", "x")
+    assert isinstance(raised.value.__cause__, FabricApiError)
 
 
 @pytest.mark.parametrize(
