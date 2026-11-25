@@ -53,9 +53,9 @@ def test_create_writes_the_login_to_env(make_ctx, cloud, env, tmp_path, capsys) 
     assert f"AURA_INSTANCE_ID={INSTANCE}\nNEO4J_URI={AURA_URI}\n" in out
 
 
-def test_create_never_prints_the_password(
+def test_create_never_prints_the_password(  # type: ignore[no-untyped-def]
     make_ctx, cloud, env, tmp_path, capsys
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     ctx = make_ctx(env)
     aura.run(ctx, "create")
     captured = capsys.readouterr()
@@ -77,9 +77,9 @@ def test_create_reads_the_flat_response_shape(make_ctx, shell, env, tmp_path) ->
     assert values["NEO4J_PASSWORD"] == "p"
 
 
-def test_create_reuses_an_instance_with_the_same_name(
+def test_create_reuses_an_instance_with_the_same_name(  # type: ignore[no-untyped-def]
     make_ctx, shell, env, tmp_path, capsys
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     shell.responses[LIST] = _ok({"data": [{"name": "semantic-pharma", "id": INSTANCE}]})
     shell.responses[GET] = _ok({"data": {"id": INSTANCE, "connection_url": AURA_URI}})
     assert aura.run(make_ctx(env), "create") == 0
@@ -95,9 +95,9 @@ def test_create_reuses_an_instance_with_the_same_name(
     assert "NEO4J_PASSWORD" in captured.err
 
 
-def test_create_reuse_keeps_a_different_uri(
+def test_create_reuse_keeps_a_different_uri(  # type: ignore[no-untyped-def]
     make_ctx, shell, env, tmp_path, capsys
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     update_env(LOCAL, tmp_path / ".env")
     shell.responses[LIST] = _ok({"data": [{"name": "semantic-pharma", "id": INSTANCE}]})
     shell.responses[GET] = _ok({"data": {"id": INSTANCE, "connection_url": AURA_URI}})
@@ -109,9 +109,9 @@ def test_create_reuse_keeps_a_different_uri(
     assert AURA_URI not in err
 
 
-def test_create_reuse_dry_run_only_prints_the_get(
+def test_create_reuse_dry_run_only_prints_the_get(  # type: ignore[no-untyped-def]
     make_ctx, shell, env, tmp_path, capsys, monkeypatch
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     monkeypatch.setattr(
         aura, "LIST_PLACEHOLDER", '{"data":[{"name":"semantic-pharma","id":"x"}]}'
     )
@@ -131,9 +131,9 @@ def test_create_reuse_dry_run_only_prints_the_get(
         (Completed(0, "not json\n"), "did not print JSON"),
     ],
 )
-def test_create_reuse_saves_the_id_when_get_fails(
+def test_create_reuse_saves_the_id_when_get_fails(  # type: ignore[no-untyped-def]
     make_ctx, shell, env, tmp_path, capsys, reply, error
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     shell.responses[LIST] = _ok({"data": [{"name": "semantic-pharma", "id": INSTANCE}]})
     shell.responses[GET] = reply
     with pytest.raises(InfraError, match=error):
@@ -156,9 +156,9 @@ def test_create_reuse_skips_an_instance_without_an_id(make_ctx, shell, env) -> N
     assert _calls(shell, *CREATE)
 
 
-def test_create_asks_before_replacing_local_settings(
+def test_create_asks_before_replacing_local_settings(  # type: ignore[no-untyped-def]
     make_ctx, cloud, env, asker, tmp_path
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     update_env(LOCAL, tmp_path / ".env")
     asker.answer = "no"
     with pytest.raises(InfraError, match="Stopped by user"):
@@ -169,9 +169,9 @@ def test_create_asks_before_replacing_local_settings(
     assert read_env_file(tmp_path / ".env") == LOCAL
 
 
-def test_create_replaces_local_settings_after_yes(
+def test_create_replaces_local_settings_after_yes(  # type: ignore[no-untyped-def]
     make_ctx, cloud, env, asker, tmp_path
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     update_env({**LOCAL, "OTHER": "kept"}, tmp_path / ".env")
     aura.run(make_ctx(env, assume_yes=False), "create")
     assert len(asker.prompts) == 2
@@ -207,9 +207,9 @@ def test_create_passes_the_client_credential(make_ctx, cloud, env) -> None:  # t
     assert _calls(cloud, *LIST)[0][4:10] == [*SCOPE, "--credential", "client"]
 
 
-def test_create_error_never_quotes_the_output(
+def test_create_error_never_quotes_the_output(  # type: ignore[no-untyped-def]
     make_ctx, shell, env, tmp_path, capsys
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     shell.responses[LIST] = _ok({"data": []})
     shell.responses[CREATE] = Completed(0, f"password: {PASSWORD}\n")
     with pytest.raises(InfraError) as caught:
@@ -242,9 +242,9 @@ class _FixedTime(datetime):
         return datetime(2026, 11, 24, tzinfo=UTC)
 
 
-def test_save_output_takes_a_new_name_on_a_clash(
+def test_save_output_takes_a_new_name_on_a_clash(  # type: ignore[no-untyped-def]
     make_ctx, shell, env, tmp_path, monkeypatch
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     monkeypatch.setattr(aura, "datetime", _FixedTime)
     taken = tmp_path / ".aura-create-20261124T000000Z.json"
     taken.write_text("earlier")
@@ -259,9 +259,9 @@ def test_save_output_takes_a_new_name_on_a_clash(
     assert stat.S_IMODE(saved.stat().st_mode) == 0o600
 
 
-def test_save_output_failure_names_the_reason_not_the_output(
+def test_save_output_failure_names_the_reason_not_the_output(  # type: ignore[no-untyped-def]
     make_ctx, shell, env, tmp_path, capsys
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     blocker = tmp_path / "blocker"
     blocker.write_text("")
     settings = {**env, ENV_FILE_VAR: str(blocker / ".env")}
@@ -287,9 +287,9 @@ def test_save_output_failure_names_the_reason_not_the_output(
         ({"data": {"password": PASSWORD}}, "id, connection_url"),
     ],
 )  # fmt: skip
-def test_create_never_writes_a_missing_field(
+def test_create_never_writes_a_missing_field(  # type: ignore[no-untyped-def]
     make_ctx, shell, env, tmp_path, capsys, body, missing
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     shell.responses[LIST] = _ok({"data": []})
     shell.responses[CREATE] = _ok(body)
     with pytest.raises(InfraError, match=f"printed no {missing}\\.") as caught:
@@ -314,9 +314,9 @@ def test_create_failure_saves_stdout(make_ctx, shell, env, tmp_path, capsys) -> 
     _assert_saved_output(tmp_path, str(caught.value), PASSWORD)
 
 
-def test_create_failure_without_stdout_saves_nothing(
+def test_create_failure_without_stdout_saves_nothing(  # type: ignore[no-untyped-def]
     make_ctx, shell, env, tmp_path
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     shell.responses[LIST] = _ok({"data": []})
     shell.responses[CREATE] = Completed(1, "\n", "quota reached\n")
     with pytest.raises(InfraError) as caught:
@@ -325,9 +325,9 @@ def test_create_failure_without_stdout_saves_nothing(
     assert not list(tmp_path.glob(".aura-create-*"))
 
 
-def test_create_through_the_cli_never_prints_the_password(
+def test_create_through_the_cli_never_prints_the_password(  # type: ignore[no-untyped-def]
     make_ctx, cloud, env, capsys
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     ctx = make_ctx(env)
     assert cli.main(["neo4j", "aura", "create", "--yes"], lambda **_: ctx) == 0
     captured = capsys.readouterr()
