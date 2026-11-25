@@ -120,9 +120,9 @@ def test_smoke_cte_records_the_limit(make_ctx, capsys) -> None:  # type: ignore[
     assert "Open 4 fallback" in captured.err
 
 
-def test_smoke_cte_records_an_unsupported_feature_as_the_limit(
+def test_smoke_cte_records_an_unsupported_feature_as_the_limit(  # type: ignore[no-untyped-def]
     make_ctx, capsys
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     error = "[UNSUPPORTED_FEATURE.RECURSIVE_CTE] not supported"
     statements = FakeStatements(cte=_response(error=error))
     assert smoke.smoke_cte(make_ctx(CTE_ENV, workspace=_workspace(statements))) == 1
@@ -147,9 +147,9 @@ def test_smoke_cte_raises_other_errors_with_their_message(make_ctx, capsys) -> N
     assert "not supported" not in text
 
 
-def test_smoke_cte_joins_statements_with_a_terminator(
+def test_smoke_cte_joins_statements_with_a_terminator(  # type: ignore[no-untyped-def]
     make_ctx, tmp_path, monkeypatch
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     sql = tmp_path / "two.sql"
     sql.write_text("-- two statements\nSELECT 1;\nSELECT 2;\n")
     monkeypatch.setattr(smoke, "CTE_SQL", sql)

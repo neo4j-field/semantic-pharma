@@ -47,9 +47,9 @@ def _no_lake(env: object) -> object:
     raise AssertionError("the Lakehouse endpoint must not be used")
 
 
-def test_smoke_federation_pass_from_the_smoke_file(
+def test_smoke_federation_pass_from_the_smoke_file(  # type: ignore[no-untyped-def]
     make_ctx, dbx_engine, data_dbo, capsys
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     engine = dbx_engine(5)
     ctx = make_ctx(DBX_ENV)
     assert databricks.smoke_federation(ctx, engine.connect, _no_lake) == 0  # type: ignore[arg-type]
@@ -61,9 +61,9 @@ def test_smoke_federation_pass_from_the_smoke_file(
     assert len(list(ctx.log_dir.glob("databricks_smoke_federation_*.log"))) == 1
 
 
-def test_smoke_federation_expects_the_parquet_row_count(
+def test_smoke_federation_expects_the_parquet_row_count(  # type: ignore[no-untyped-def]
     make_ctx, dbx_engine, data_dbo, capsys
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     pq.write_table(
         pa.table({"NDC": ["99101-0101-05"] * 85}),
         data_dbo / "MATERIAL_NDC_XREF.parquet",
@@ -73,9 +73,9 @@ def test_smoke_federation_expects_the_parquet_row_count(
     assert "count 5 does not match the Lakehouse count 85" in capsys.readouterr().out
 
 
-def test_smoke_federation_counts_through_the_endpoint(
+def test_smoke_federation_counts_through_the_endpoint(  # type: ignore[no-untyped-def]
     make_ctx, make_engine, dbx_engine, data_dbo, capsys
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     lake = make_engine([("COUNT(*)", [(40,)])])
     env = {
         **DBX_ENV,
@@ -91,17 +91,17 @@ def test_smoke_federation_counts_through_the_endpoint(
     assert "NDC dashes" not in out
 
 
-def test_smoke_federation_reports_undashed_ndc(
+def test_smoke_federation_reports_undashed_ndc(  # type: ignore[no-untyped-def]
     make_ctx, dbx_engine, data_dbo, capsys
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     engine = dbx_engine(5, dashed=2)
     assert databricks.smoke_federation(make_ctx(DBX_ENV), engine.connect, _no_lake) == 1  # type: ignore[arg-type]
     assert "Only 2 of 5 NDC values are dashed" in capsys.readouterr().out
 
 
-def test_smoke_federation_fails_when_the_table_is_missing(
+def test_smoke_federation_fails_when_the_table_is_missing(  # type: ignore[no-untyped-def]
     make_ctx, dbx_engine, data_dbo, capsys
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     engine = dbx_engine(EngineError("TABLE_OR_VIEW_NOT_FOUND"))
     assert databricks.smoke_federation(make_ctx(DBX_ENV), engine.connect, _no_lake) == 1  # type: ignore[arg-type]
     captured = capsys.readouterr()
@@ -109,9 +109,9 @@ def test_smoke_federation_fails_when_the_table_is_missing(
     assert "count error does not match" in captured.out
 
 
-def test_smoke_federation_dry_run_connects_to_nothing(
+def test_smoke_federation_dry_run_connects_to_nothing(  # type: ignore[no-untyped-def]
     make_ctx, data_dbo, capsys
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     ctx = make_ctx(DBX_ENV, dry_run=True)
     assert databricks.smoke_federation(ctx, _no_lake, _no_lake) == 0  # type: ignore[arg-type]
     err = capsys.readouterr().err

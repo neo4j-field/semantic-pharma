@@ -39,7 +39,9 @@ def test_the_profile_host_wins_over_the_workspace_host(tmp_path: Path) -> None:
         tmp_path,
         "[account]\nhost = https://accounts.azuredatabricks.net\naccount_id = acc-1\n",
     )
-    assert account_client(env) == FakeAccountClient(
+    # fake_sdk makes account_client build a FakeAccountClient.
+    client: object = account_client(env)
+    assert client == FakeAccountClient(
         profile="account",
         host="https://accounts.azuredatabricks.net",
         account_id="acc-1",
