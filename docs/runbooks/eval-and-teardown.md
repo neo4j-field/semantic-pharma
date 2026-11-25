@@ -359,6 +359,18 @@ Give the reviewer `human_review.csv` only. Keep `human_review_key.csv` away from
 open eval/results/B1/human_review.csv
 ```
 
+### Count the runs with no check row
+
+Run this count on the experiment 2 batch before step 8, and report it to sem1. `scores` makes no call.
+
+```bash
+uv run pharma-score scores --results-dir eval/results/B1
+```
+
+- **Count:** When `scores` prints `config error: runs [...] have no row in .../checks.jsonl: ...`, the count is the number of run ids in that list. When it prints no such line, the count is 0.
+- **Offline count:** The count was 0 offline. Only SMOKE1 and SMOKE2 existed then.
+- **scores.csv:** When the count is 0, this command can write `scores.csv` without the human scores. Step 8 writes the file again.
+
 ### 8. Write scores.csv
 
 This step merges the checks, fact grades, grades, audits and human scores. It finds `human_review_key.csv` next to `--human` by itself.
