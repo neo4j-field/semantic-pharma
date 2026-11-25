@@ -47,14 +47,14 @@ jobs:
         run: uv run --no-sync lint-imports
 
       # Checks every locked package, dev group included, against PyPI's
-      # advisory service. It is the one step that calls a network service, so
+      # advisory service. It is the one check that calls a network service, so
       # it runs here and not in pre-commit.
       - name: Vulnerability audit
         run: |
           uv export --quiet --frozen --no-emit-project --format requirements-txt \
             -o "$RUNNER_TEMP/requirements.txt"
           uv run --no-sync pip-audit -r "$RUNNER_TEMP/requirements.txt" \
-            --require-hashes --disable-pip --progress-spinner off
+            --require-hashes --disable-pip --strict --progress-spinner off
 
       - name: Ruff lint
         run: uv run --no-sync ruff check
