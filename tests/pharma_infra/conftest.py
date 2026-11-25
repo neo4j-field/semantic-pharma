@@ -104,7 +104,6 @@ class FakeEngine:
 
 
 ContextFactory = Callable[..., Context]
-TOOLS = ("az", "fab")
 
 
 @pytest.fixture
@@ -124,13 +123,12 @@ def asker() -> Asker:
 
 @pytest.fixture
 def make_ctx(tmp_path: Path, shell: FakeShell, asker: Asker) -> ContextFactory:
-    """A ``Context`` whose PATH holds stub az and fab files, over tmp_path/.env."""
+    """A ``Context`` over tmp_path/.env whose PATH is the empty dir tmp_path/bin.
+
+    A test that needs a command on PATH writes its own stub there.
+    """
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    for tool in TOOLS:
-        stub = bin_dir / tool
-        stub.write_text("#!/bin/sh\nexit 0\n")
-        stub.chmod(0o755)
 
     def factory(
         env: dict[str, str] | None = None,

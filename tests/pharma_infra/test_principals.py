@@ -665,10 +665,9 @@ def test_delete_raises_when_the_workspace_read_fails(
 def test_a_real_run_needs_neither_az_nor_fab_on_path(
     run: Run, served: GraphReplay, fabric: FabricReplay, tmp_path: Path
 ) -> None:
-    # make_ctx stubs az and fab. Graph and Fabric REST replace them, so a real
-    # run with both gone must not raise "az is not installed" or the fab one.
-    for tool in ("az", "fab"):
-        (tmp_path / "bin" / tool).unlink()
+    # make_ctx's PATH is an empty dir. Graph and Fabric REST replace az and fab,
+    # so a real run must not raise "az is not installed" or the fab one.
+    assert not any((tmp_path / "bin").iterdir())
     first = _shown(served, tmp_path)
     fabric.unused += [*_found(), _listed(first)]
     assert run("show") == 0

@@ -88,32 +88,37 @@ def test_default_env_only_fills_empty_values(make_ctx) -> None:  # type: ignore[
     assert ctx.default_env("UNSET", "default") == "default"
 
 
-def test_require_cmd(make_ctx) -> None:  # type: ignore[no-untyped-def]
-    make_ctx().require_cmd("az", "fab")
+def test_require_cmd(make_ctx, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    stub = tmp_path / "bin" / "tool"
+    stub.write_text("#!/bin/sh\nexit 0\n")
+    stub.chmod(0o755)
+    make_ctx().require_cmd("tool")
+    with pytest.raises(InfraError, match="other is not installed"):
+        make_ctx().require_cmd("tool", "other")
     with pytest.raises(InfraError, match="not-a-tool is not installed"):
         make_ctx().require_cmd("not-a-tool")
     make_ctx(dry_run=True).require_cmd("not-a-tool")
 
 
 def test_run_prints_and_dry_run_skips(make_ctx, shell, capsys) -> None:  # type: ignore[no-untyped-def]
-    assert make_ctx(dry_run=True).run(["fab", "mkdir", "a b"]) == 0
+    assert make_ctx(dry_run=True).run(["tool", "mkdir", "a b"]) == 0
     assert shell.calls == []
-    assert "+ fab mkdir 'a b'" in capsys.readouterr().err
-    shell.responses[("fab",)] = Completed(3)
-    with pytest.raises(InfraError, match="fab failed with exit code 3"):
-        make_ctx().run(["fab", "ls"])
-    assert make_ctx().run(["fab", "ls"], check=False) == 3
+    assert "+ tool mkdir 'a b'" in capsys.readouterr().err
+    shell.responses[("tool",)] = Completed(3)
+    with pytest.raises(InfraError, match="tool failed with exit code 3"):
+        make_ctx().run(["tool", "ls"])
+    assert make_ctx().run(["tool", "ls"], check=False) == 3
 
 
 def test_capture_and_probe(make_ctx, shell) -> None:  # type: ignore[no-untyped-def]
-    shell.responses[("fab", "get")] = Completed(0, '"abc"\n')
-    shell.responses[("az",)] = Completed(1)
+    shell.responses[("tool", "get")] = Completed(0, '"abc"\n')
+    shell.responses[("other",)] = Completed(1)
     ctx = make_ctx()
-    assert ctx.capture("<id>", ["fab", "get", "x"]) == '"abc"\n'
-    assert ctx.probe(["az", "show"]) is False
+    assert ctx.capture("<id>", ["tool", "get", "x"]) == '"abc"\n'
+    assert ctx.probe(["other", "show"]) is False
     dry = make_ctx(dry_run=True)
-    assert dry.capture("<id>", ["fab", "get", "x"]) == "<id>"
-    assert dry.probe(["fab", "exists"]) is False
+    assert dry.capture("<id>", ["tool", "get", "x"]) == "<id>"
+    assert dry.probe(["tool", "exists"]) is False
     assert len(shell.calls) == 2
 
 

@@ -3,8 +3,7 @@
 Each dataclass holds only what one client needs, so a command fails early and
 names exactly the variables it is missing. Credentials are never read here.
 The Databricks SDK resolves ``DATABRICKS_HOST`` and its own auth variables,
-``azure-identity`` resolves the ``AZURE_*`` variables, and the ``fab`` CLI uses
-its own login.
+``azure-identity`` resolves the ``AZURE_*`` variables.
 """
 
 from __future__ import annotations
