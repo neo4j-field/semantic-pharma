@@ -5,7 +5,8 @@ Rules:
 - Each operation sends the documented method, URL and body, and parses the
   response into its model.
 - Name lookups match ``displayName`` exactly. No match returns None, and two
-  or more raise.
+  or more raise. With no exact match, a name that differs only in case raises
+  and names the match, for workspaces, capacities and lakehouses alike.
 - Creating a lakehouse enables schemas and returns the created item, whether
   Fabric answers 201 or 202. A table load polls its 202 and reads no result.
 - A SQL endpoint refresh returns each table's status, after a 200 or a 202.
@@ -104,6 +105,43 @@ def test_find_capacity_by_name(make: Make, name: str, expected: str | None) -> N
     found = items.find_capacity(name)
     assert (found.id if found else None) == expected
     assert sent(transport) == [f"GET {BASE}/capacities"]
+
+
+@pytest.mark.parametrize(
+    ("fixtures", "find", "message"),
+    [
+        (
+            ("workspaces_list", "workspaces_list_page2"),
+            lambda items: items.find_workspace("Example-WS"),
+            "no workspaces named exactly 'Example-WS'; 'example-ws' differ only "
+            "in case",
+        ),
+        (
+            ("capacities_list",),
+            lambda items: items.find_capacity("f8 capacity"),
+            "no capacities named exactly 'f8 capacity'; 'F8 Capacity' differ only "
+            "in case",
+        ),
+        (
+            ("lakehouses_list",),
+            lambda items: items.find_lakehouse(WS, "Example_LH"),
+            "no lakehouses named exactly 'Example_LH'; 'example_lh' differ only "
+            "in case",
+        ),
+    ],
+    ids=["workspace", "capacity", "lakehouse"],
+)
+def test_a_name_that_differs_only_in_case_raises(
+    make: Make,
+    fixtures: tuple[str, ...],
+    find: Callable[[FabricItems], object],
+    message: str,
+) -> None:
+    items, transport, _ = make(*fixtures)
+    with pytest.raises(FabricApiError) as raised:
+        find(items)
+    assert str(raised.value) == message
+    transport.assert_all_used()
 
 
 def test_create_and_delete_workspace(make: Make) -> None:
