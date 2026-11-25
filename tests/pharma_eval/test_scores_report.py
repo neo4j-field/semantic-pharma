@@ -1337,7 +1337,8 @@ def test_scores_refuses_a_check_row_with_no_deferred_list(
 def test_check_defers_grader_facts_and_scores_refuses_them(
     root: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    for run_id, qid in (("B1_W_Q7_r1", "Q7"), ("B1_W_Q2_r1", "Q2")):
+    runs = (("B1_W_Q7_r1", "Q7"), ("B1_W_Q2_r1", "Q2"), ("B1_W_Q8_r1", "Q8"))
+    for run_id, qid in runs:
         append_run(tmp_path / "runs.jsonl", _record(run_id, qid=qid))
     args = [
         "--results-dir",
@@ -1360,10 +1361,10 @@ def test_check_defers_grader_facts_and_scores_refuses_them(
     assert rows["B1_W_Q2_r1"].score == rows["B1_W_Q2_r1"].checker_part
     capsys.readouterr()
     assert score_main(["scores", "--results-dir", str(tmp_path)]) == 2
-    err = capsys.readouterr().err
-    assert "B1_W_Q7_r1" in err
-    assert "B1_W_Q2_r1" not in err
-    assert "pharma-score grade-facts" in err
+    assert capsys.readouterr().err == (
+        "config error: runs ['B1_W_Q7_r1', 'B1_W_Q8_r1'] have deferred facts and "
+        "no checker score; run pharma-score grade-facts\n"
+    )
     assert not (tmp_path / "scores.csv").exists()
 
 

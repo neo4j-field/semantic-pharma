@@ -4,6 +4,12 @@ Slot 1 lists the 11 allowed FG-3001 to FG-3011 goods and expects 1.0. Slot 2 lis
 an extra product and expects 0.5. The checker part runs offline. The fact grade
 needs a user-approved recorded call, so that test skips until the recordings
 exist. Nothing here records a call.
+
+To record a slot, with the user's approval for the paid call: put the slot answer
+in a Q11 run, run `pharma-score check` and then `pharma-score grade-facts
+--results-dir <dir> --grader-endpoint <endpoint>`, and save
+{"endpoint": <endpoint>, "fact_grade": <its fact_grades.jsonl row>} as
+recordings/q11/<slot>.json.
 """
 
 from __future__ import annotations
@@ -15,9 +21,11 @@ from typing import Any
 
 import pytest
 
-from pharma_eval.agent.fakes import ScriptedLLM
+from pharma_eval.agent.config import load_harness_config
+from pharma_eval.agent.llm import AnthropicMessagesClient
 from pharma_eval.questions import Question, load_questions
 from pharma_eval.scoring.checker import CheckInput, check
+from pharma_eval.scoring.cli import fact_grade_request
 from pharma_eval.scoring.grader import Grader
 from pharma_eval.scoring.mixed import (
     check_sha256,
@@ -100,15 +108,25 @@ def test_each_slot_scores_as_expected_from_its_recorded_fact_grade(
     assert question.checker is not None
     result = check(question.checker, CheckInput(slot.answer, entry, ()))
     deferred = deferred_facts(question, result.facts)
-    grader = Grader.from_dir(ScriptedLLM([]), ROOT / "eval/grader")
-    prompt = grader.prompt(
+    harness = load_harness_config(ROOT / "eval/config/harness.yaml")
+    client = AnthropicMessagesClient(
+        model=recording["endpoint"],
+        max_tokens=harness.max_tokens,
+        effort=harness.effort,
+        thinking_display=harness.thinking_display,
+        client=None,
+    )
+    request = fact_grade_request(
+        Grader.from_dir(client, ROOT / "eval/grader"),
+        client,
         question.question,
         render_check(deferred),
         key_subset(question.id, entry, deferred),
         slot.answer,
     )
-    assert row.check_sha256 == check_sha256(prompt, recording["model"]), (
-        "the recording is of a different prompt or model"
+    assert row.check_sha256 == check_sha256(request, harness.model), (
+        "the recording is of a different request"
     )
-    score = rule_score(result.score, grader_part(row.score, row.owns_main))
+    owns_main = any(f.main for f in deferred)
+    score = rule_score(result.score, grader_part(row.score, owns_main))
     assert score == slot.expected

@@ -168,8 +168,8 @@ class FactGradeRow(BaseModel):
 
     facts names the deferred facts it judged. score is the grader's own ``s``.
     owns_main says whether a judged fact is main, which ``grader_part`` needs.
-    check_sha256 hashes the prompt and the model id, so a changed answer, key or
-    model makes the row stale.
+    check_sha256 hashes the full request the client sent and harness.yaml model,
+    so a changed answer, key, model or request setting makes the row stale.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")

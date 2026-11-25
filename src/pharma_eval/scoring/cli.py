@@ -20,19 +20,20 @@ import random
 import re
 import sys
 from collections import Counter
-from collections.abc import Collection, Sequence
-from dataclasses import asdict, dataclass
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 
-from pharma_eval.agent.config import ConfigError, load_harness_config
+from pharma_eval.agent.config import ConfigError, HarnessConfig, load_harness_config
 from pharma_eval.agent.llm import (
     AnthropicMessagesClient,
     Gateway,
     LLMError,
     LLMRequestError,
+    LLMResponse,
 )
 from pharma_eval.questions import GraderFact, Question, load_questions
 from pharma_eval.records import RunRecord, read_runs
@@ -344,16 +345,21 @@ def cmd_check(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def _grader(args: argparse.Namespace) -> Grader:
-    harness = load_harness_config(args.config_dir / "harness.yaml")
-    llm = AnthropicMessagesClient.for_gateway(
+def _messages_client(
+    args: argparse.Namespace, harness: HarnessConfig
+) -> AnthropicMessagesClient:
+    return AnthropicMessagesClient.for_gateway(
         Gateway.from_env(harness),
         model=args.grader_endpoint or harness.llm.endpoint,
         max_tokens=harness.max_tokens,
         effort=harness.effort,
         thinking_display=harness.thinking_display,
     )
-    return Grader.from_dir(llm, args.grader_dir)
+
+
+def _grader(args: argparse.Namespace) -> Grader:
+    harness = load_harness_config(args.config_dir / "harness.yaml")
+    return Grader.from_dir(_messages_client(args, harness), args.grader_dir)
 
 
 def _grade_row(run_id: str, result: GradeResult) -> dict[str, Any]:
@@ -405,11 +411,79 @@ def cmd_grade(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def _grader_model(args: argparse.Namespace) -> str:
-    """The model id _grader grades with, for the fact-grade hash."""
-    if args.grader_endpoint:
-        return str(args.grader_endpoint)
-    return load_harness_config(args.config_dir / "harness.yaml").llm.endpoint
+class _NotSentError(Exception):
+    """A dry run's request, which it never sends."""
+
+    def __init__(self, request: dict[str, Any]) -> None:
+        super().__init__("dry run")
+        self.request = request
+
+
+@dataclass
+class _Recorder:
+    """An LLM client that keeps the full request each create builds, through the
+    client's own request_kwargs. With send False it raises _NotSentError instead of
+    sending, so a dry run spends nothing."""
+
+    client: AnthropicMessagesClient
+    send: bool
+    request: dict[str, Any] | None = None
+
+    def create(
+        self,
+        *,
+        system: str,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None = None,
+        output_format: dict[str, Any] | None = None,
+        tags: Mapping[str, str] | None = None,
+    ) -> LLMResponse:
+        kwargs: dict[str, Any] = {
+            "system": system,
+            "messages": messages,
+            "tools": tools,
+            "output_format": output_format,
+            "tags": tags,
+        }
+        self.request = self.client.request_kwargs(**kwargs)
+        if not self.send:
+            raise _NotSentError(self.request)
+        return self.client.create(**kwargs)
+
+
+def fact_grade_request(
+    grader: Grader,
+    client: AnthropicMessagesClient,
+    question: str,
+    check: str,
+    key: Any,
+    answer: str,
+) -> dict[str, Any]:
+    """The full request a fact grade sends, built by Grader.grade itself over
+    client and never sent."""
+    try:
+        replace(grader, llm=_Recorder(client, send=False)).grade(
+            question, check, key, answer, run_facts=()
+        )
+    except _NotSentError as sent:
+        return sent.request
+    raise RuntimeError("Grader.grade returned without calling its client")
+
+
+@dataclass(frozen=True)
+class _FactGrader:
+    """The grader grade-facts calls, its client, and harness.yaml model, all from
+    one read of harness.yaml."""
+
+    grader: Grader
+    client: AnthropicMessagesClient
+    harness_model: str
+
+
+def _fact_grader(args: argparse.Namespace) -> _FactGrader:
+    harness = load_harness_config(args.config_dir / "harness.yaml")
+    client = _messages_client(args, harness)
+    return _FactGrader(Grader.from_dir(client, args.grader_dir), client, harness.model)
 
 
 @dataclass(frozen=True)
@@ -427,8 +501,9 @@ def _fact_grade_inputs(args: argparse.Namespace) -> list[_FactGradeInput]:
     """Every run whose check row defers facts, with its check text and key subset.
 
     All of it is read before the first call, so a config error stops the batch
-    before it spends anything. A row whose deferred list differs from a fresh
-    one raises, since the question file changed after ``check``.
+    before it spends anything. A completed run of a checked question with no
+    check row raises, and so does a row whose deferred list differs from a fresh
+    one, since the question file changed after ``check``.
     """
     questions = _questions(args.questions)
     key = _keys(args)
@@ -436,11 +511,20 @@ def _fact_grade_inputs(args: argparse.Namespace) -> list[_FactGradeInput]:
     if not checks_path.exists():
         raise ConfigError(f"{checks_path} does not exist; run pharma-score check")
     checks = read_checks(checks_path)
+    records = [
+        r
+        for r in _runs(args.results_dir)
+        if not (r.infra_error or r.context_too_long)
+        and _question(questions, r).checker is not None
+    ]
+    missing = sorted(r.run_id for r in records if r.run_id not in checks)
+    if missing:
+        raise ConfigError(
+            f"runs {missing} have no row in {checks_path}; run pharma-score check again"
+        )
     inputs = []
-    for record in _runs(args.results_dir):
-        row = checks.get(record.run_id)
-        if record.infra_error or record.context_too_long or row is None:
-            continue
+    for record in records:
+        row = checks[record.run_id]
         if not row.deferred:
             continue
         question = _question(questions, record)
@@ -479,43 +563,73 @@ def _fact_grade_row(
     )
 
 
+def _fact_grade_lines(path: Path) -> dict[str, str]:
+    """Each run's last fact_grades.jsonl line as written, so a write keeps the
+    rows of runs it does not grade byte for byte."""
+    if not path.exists():
+        return {}
+    lines = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            lines[str(json.loads(line)["run_id"])] = line
+    return lines
+
+
+def _write_lines(path: Path, lines: Collection[str]) -> None:
+    """Writes a temp file and renames it over path, so a crash mid-write keeps
+    the old file whole."""
+    temp = path.with_name(path.name + ".tmp")
+    temp.write_text("".join(f"{line}\n" for line in lines), encoding="utf-8")
+    temp.replace(path)
+
+
 def cmd_grade_facts(args: argparse.Namespace) -> int:
     """One fact-grader call for each run with deferred facts. A row whose hash
     still matches is kept, and a stale one is graded again. Rows are paid
-    results, so a run that no longer defers keeps its row, and a regrade
-    replaces only that run's row."""
+    results, so every write starts from all existing rows and replaces only the
+    run just graded. The hash covers the full request the client sends."""
     inputs = _fact_grade_inputs(args)
     out_path = args.results_dir / FACT_GRADES
     existing = read_fact_grades(out_path)
-    grader = _grader(args)
-    model = _grader_model(args)
-    rows = dict(existing)
+    lines = _fact_grade_lines(out_path)
+    fact_grader = _fact_grader(args)
     todo = []
     for item in inputs:
         record = item.record
-        prompt = grader.prompt(
-            item.question.question, item.check_text, item.key, record.final_answer
+        request = fact_grade_request(
+            fact_grader.grader,
+            fact_grader.client,
+            item.question.question,
+            item.check_text,
+            item.key,
+            record.final_answer,
         )
-        digest = check_sha256(prompt, model)
         old = existing.get(record.run_id)
+        digest = check_sha256(request, fact_grader.harness_model)
         if old is None or old.check_sha256 != digest:
-            todo.append((item, digest))
+            todo.append(item)
     print(
         f"{len(inputs) - len(todo)} fact grades still match; grading {len(todo)} runs"
     )
-    for item, digest in todo:
-        result = grader.grade(
+    for item in todo:
+        recorder = _Recorder(fact_grader.client, send=True)
+        result = replace(fact_grader.grader, llm=recorder).grade(
             item.question.question,
             item.check_text,
             item.key,
             item.record.final_answer,
             run_facts=(),
         )
-        rows[item.record.run_id] = _fact_grade_row(item, digest, result)
-        write_jsonl(out_path, (r.model_dump(mode="json") for r in rows.values()))
+        if recorder.request is None:
+            raise RuntimeError("Grader.grade returned without calling its client")
+        digest = check_sha256(recorder.request, fact_grader.harness_model)
+        row = _fact_grade_row(item, digest, result)
+        lines[item.record.run_id] = json.dumps(
+            row.model_dump(mode="json"), sort_keys=True
+        )
+        _write_lines(out_path, lines.values())
         print(f"{item.record.run_id}: {result.verdict}", flush=True)
-    write_jsonl(out_path, (r.model_dump(mode="json") for r in rows.values()))
-    print(f"{len(rows)} fact grades in {out_path}")
+    print(f"{len(lines)} fact grades in {out_path}")
     return EXIT_OK
 
 

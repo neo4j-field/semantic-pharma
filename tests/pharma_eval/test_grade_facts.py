@@ -1,27 +1,39 @@
 """grade-facts: one fact-grader call per run with deferred facts, reused while the
-prompt and model hash still match. Every test uses a scripted LLM and makes no
-network call."""
+hash of the full request still matches. A fake gateway hands the real client a
+scripted SDK, so every test makes no network call."""
 
 from __future__ import annotations
 
 import json
+import shutil
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
+import yaml
+from anthropic.types import Message, TextBlock, Usage
+from pydantic import ValidationError
 
-from pharma_eval.agent.fakes import ScriptedLLM, text_response
+from pharma_eval.agent.config import load_harness_config
+from pharma_eval.agent.fakes import ScriptedLLM
 from pharma_eval.questions import load_questions
 from pharma_eval.records import Arm, Role, RunRecord, append_run
 from pharma_eval.scoring import cli as score_cli
+from pharma_eval.scoring import grader as grader_module
 from pharma_eval.scoring.cli import main as score_main
 from pharma_eval.scoring.grader import Grader
 from pharma_eval.scoring.mixed import check_sha256, key_subset, render_check
 from pharma_eval.scoring.replay import load_answer_key
 from pharma_eval.scoring.scores import FactGradeRow, read_checks, read_fact_grades
 
-Q7, Q8, Q2 = "B1_W_Q7_r1", "B1_W_Q8_r1", "B1_W_Q2_r1"
+Q7, Q8, Q2, Q1 = "B1_W_Q7_r1", "B1_W_Q8_r1", "B1_W_Q2_r1", "B1_W_Q1_r1"
+REFUSAL = (
+    "config error: runs {runs} have deferred facts and no checker score; run "
+    "pharma-score grade-facts\n"
+)
 
 
 def _record(run_id: str, *, qid: str, answer: str = "answer") -> RunRecord:
@@ -53,38 +65,90 @@ def _record(run_id: str, *, qid: str, answer: str = "answer") -> RunRecord:
     )
 
 
-def _reply(score: float) -> Any:
-    return text_response(
-        json.dumps(
-            {
-                "score": score,
-                "correct_facts": ["at risk"],
-                "missed_or_wrong": [],
-                "rationale": "The answer states each fact.",
-            }
-        )
+def _message(score: float, model: str) -> Message:
+    reply = {
+        "score": score,
+        "correct_facts": ["at risk"],
+        "missed_or_wrong": [],
+        "rationale": "The answer states each fact.",
+    }
+    return Message(
+        id="msg_stub",
+        type="message",
+        role="assistant",
+        model=model,
+        content=[TextBlock(type="text", text=json.dumps(reply))],
+        stop_reason="end_turn",
+        stop_sequence=None,
+        usage=Usage(
+            input_tokens=10,
+            output_tokens=5,
+            cache_read_input_tokens=0,
+            cache_creation_input_tokens=0,
+        ),
     )
 
 
+class _Stream:
+    """What messages.stream opens: one final message."""
+
+    def __init__(self, message: Message) -> None:
+        self.message = message
+
+    def __enter__(self) -> _Stream:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+    def get_final_message(self) -> Message:
+        return self.message
+
+
+class _Messages:
+    """The SDK's messages resource. Each call takes the next scripted score, or
+    raises the next scripted exception, and keeps the request it was sent."""
+
+    def __init__(self, replies: Sequence[float | Exception]) -> None:
+        self.replies = list(replies)
+        self.requests: list[dict[str, Any]] = []
+
+    def stream(self, **kwargs: Any) -> _Stream:
+        self.requests.append(kwargs)
+        reply = self.replies[len(self.requests) - 1]
+        if isinstance(reply, Exception):
+            raise reply
+        return _Stream(_message(reply, kwargs["model"]))
+
+
 class _Graders:
-    """Hands grade-facts a real Grader over a scripted LLM, and keeps every LLM."""
+    """Stands in for Gateway, so grade-facts builds its real client over the last
+    scripted SDK. Keeps every script."""
 
-    def __init__(self, root: Path) -> None:
-        self.root = root
-        self.llms: list[ScriptedLLM] = []
+    def __init__(self) -> None:
+        self.scripts: list[_Messages] = []
 
-    def script(self, *scores: float) -> ScriptedLLM:
-        self.llms.append(ScriptedLLM([_reply(s) for s in scores]))
-        return self.llms[-1]
+    def script(self, *replies: float | Exception) -> _Messages:
+        self.scripts.append(_Messages(replies))
+        return self.scripts[-1]
 
-    def __call__(self, _args: object) -> Grader:
-        return Grader.from_dir(self.llms[-1], self.root / "eval/grader")
+    def from_env(self, _harness: object) -> _Graders:
+        return self
+
+    def auth(self) -> None:
+        return None
+
+    def check_sign_in(self, _auth: object) -> None:
+        return None
+
+    def sdk_client(self, _auth: object, *, max_retries: int) -> SimpleNamespace:
+        return SimpleNamespace(messages=self.scripts[-1])
 
 
 @pytest.fixture
-def graders(root: Path, monkeypatch: pytest.MonkeyPatch) -> _Graders:
-    graders = _Graders(root)
-    monkeypatch.setattr(score_cli, "_grader", graders)
+def graders(monkeypatch: pytest.MonkeyPatch) -> _Graders:
+    graders = _Graders()
+    monkeypatch.setattr(score_cli, "Gateway", graders)
     return graders
 
 
@@ -122,11 +186,28 @@ def test_grade_facts_grades_only_runs_with_deferred_facts(
     facts = [g for g in q7.grader_facts if g.name in deferred]
     entry = load_answer_key(root / "eval/golden/golden_answers.json")["Q7"]
     subset = key_subset("Q7", entry, facts)
-    prompt = graders(None).prompt(q7.question, render_check(facts), subset, "answer")
-    assert llm.requests[0]["messages"][0]["content"] == prompt
+    grader = Grader.from_dir(ScriptedLLM([]), root / "eval/grader")
+    prompt = grader.prompt(q7.question, render_check(facts), subset, "answer")
+    sent = llm.requests[0]
+    assert sent["messages"] == [{"role": "user", "content": prompt}]
+    assert sent["model"] == "model-a"
     assert (row.facts, row.owns_main) == (deferred, True)
     assert (row.score, row.verdict) == (0.5, "partial")
-    assert row.check_sha256 == check_sha256(prompt, "model-a")
+    harness = load_harness_config(root / "eval/config/harness.yaml")
+    assert row.check_sha256 == check_sha256(sent, harness.model)
+
+
+def test_a_run_whose_deferred_facts_are_not_main_does_not_own_main(
+    root: Path, tmp_path: Path, graders: _Graders
+) -> None:
+    args = _batch(root, tmp_path, (Q1, "Q1"))
+    graders.script(0.0)
+    assert _grade(args) == 0
+    row = read_fact_grades(tmp_path / "fact_grades.jsonl")[Q1]
+    q1 = load_questions(root / "eval/questions/questions.yaml").by_id("Q1")
+    assert row.facts == tuple(g.name for g in q1.grader_facts)
+    assert not any(g.main for g in q1.grader_facts)
+    assert row.owns_main is False
 
 
 def test_a_run_with_no_deferred_facts_makes_no_call(
@@ -149,13 +230,13 @@ def test_a_matching_hash_reuses_and_a_stale_hash_regrades(
     first = read_fact_grades(path)[Q7]
     assert graders.script().requests == []
     assert _grade(args) == 0
-    assert graders.llms[-1].requests == []
+    assert graders.scripts[-1].requests == []
     assert read_fact_grades(path)[Q7] == first
     stale = first.model_copy(update={"check_sha256": "0" * 64})
     path.write_text(stale.model_dump_json() + "\n")
-    assert len(graders.script(0.0).responses) == 1
+    assert len(graders.script(0.0).replies) == 1
     assert _grade(args) == 0
-    assert len(graders.llms[-1].requests) == 1
+    assert len(graders.scripts[-1].requests) == 1
     assert read_fact_grades(path)[Q7].check_sha256 == first.check_sha256
     assert read_fact_grades(path)[Q7].score == 0.0
 
@@ -177,7 +258,7 @@ def test_a_run_that_stops_deferring_keeps_its_paid_fact_grade(
     path.write_text(first[Q7].model_dump_json() + "\n" + stale.model_dump_json() + "\n")
     graders.script(0.5)
     assert _grade(args) == 0
-    assert len(graders.llms[-1].requests) == 1
+    assert len(graders.scripts[-1].requests) == 1
     rows = read_fact_grades(path)
     assert set(rows) == {Q7, Q8}
     assert rows[Q7] == first[Q7]
@@ -199,14 +280,14 @@ def test_a_new_answer_key_or_model_changes_the_hash(
     # A new model.
     graders.script(1.0)
     assert _grade(args, model="model-b") == 0
-    assert len(graders.llms[-1].requests) == 1
+    assert len(graders.scripts[-1].requests) == 1
     seen.add(_hash(path))
     # A re-run appends a new answer for the same run id.
     append_run(tmp_path / "runs.jsonl", _record(Q7, qid="Q7", answer="a new one"))
     assert score_main(["check", *args]) == 0
     graders.script(1.0)
     assert _grade(args, model="model-b") == 0
-    assert len(graders.llms[-1].requests) == 1
+    assert len(graders.scripts[-1].requests) == 1
     seen.add(_hash(path))
     # A new key value in a field the deferred facts name.
     golden = json.loads((root / "eval/golden/golden_answers.json").read_text())
@@ -215,7 +296,7 @@ def test_a_new_answer_key_or_model_changes_the_hash(
     key.write_text(json.dumps(golden))
     graders.script(1.0)
     assert _grade([*args, "--key", str(key)], model="model-b") == 0
-    assert len(graders.llms[-1].requests) == 1
+    assert len(graders.scripts[-1].requests) == 1
     seen.add(_hash(path))
     assert len(seen) == 4
 
@@ -289,3 +370,220 @@ def test_fact_grade_row_checks_its_verdict_and_hash() -> None:
         FactGradeRow.model_validate({**row, "check_sha256": "abc"})
     with pytest.raises(ValueError, match="facts"):
         FactGradeRow.model_validate({**row, "facts": []})
+
+
+def test_fact_grade_row_refuses_a_bad_score_and_an_extra_field() -> None:
+    row = {
+        "run_id": Q7,
+        "facts": ["at risk"],
+        "owns_main": True,
+        "check_sha256": "a" * 64,
+        "score": 0.5,
+        "verdict": "partial",
+        "correct_facts": [],
+        "missed_or_wrong": [],
+        "rationale": "",
+        "usage": {},
+    }
+    with pytest.raises(ValidationError, match=r"score 0\.7 and verdict partial differ"):
+        FactGradeRow.model_validate({**row, "score": 0.7})
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        FactGradeRow.model_validate({**row, "response": "text"})
+
+
+def _lines(path: Path) -> dict[str, str]:
+    """Each fact_grades.jsonl line as written, by run id."""
+    return {
+        json.loads(line)["run_id"]: line
+        for line in path.read_text(encoding="utf-8").splitlines()
+    }
+
+
+def test_a_run_whose_check_row_stops_deferring_keeps_its_fact_grade(
+    root: Path, tmp_path: Path, graders: _Graders
+) -> None:
+    args = _batch(root, tmp_path, (Q7, "Q7"))
+    graders.script(1.0)
+    assert _grade(args) == 0
+    path = tmp_path / "fact_grades.jsonl"
+    before = path.read_text(encoding="utf-8")
+    checks = tmp_path / "checks.jsonl"
+    row = read_checks(checks)[Q7]
+    passed = tuple(f.model_copy(update={"ok": True}) for f in row.facts)
+    update = {"deferred": (), "score": 1.0, "checker_part": 1.0, "facts": passed}
+    checks.write_text(row.model_copy(update=update).model_dump_json() + "\n")
+    script = graders.script()
+    assert _grade(args) == 0
+    assert script.requests == []
+    assert path.read_text(encoding="utf-8") == before
+
+
+def test_a_write_keeps_the_lines_of_runs_it_did_not_grade_byte_for_byte(
+    root: Path, tmp_path: Path, graders: _Graders
+) -> None:
+    args = _batch(root, tmp_path, (Q7, "Q7"), (Q8, "Q8"))
+    graders.script(1.0, 1.0)
+    assert _grade(args) == 0
+    path = tmp_path / "fact_grades.jsonl"
+    rows = read_fact_grades(path)
+    # Another writer's layout: compact, with the fields in model order.
+    kept = rows[Q8].model_dump_json()
+    stale = rows[Q7].model_copy(update={"check_sha256": "0" * 64}).model_dump_json()
+    path.write_text(stale + "\n" + kept + "\n", encoding="utf-8")
+    script = graders.script(0.5)
+    assert _grade(args) == 0
+    assert len(script.requests) == 1
+    lines = _lines(path)
+    assert list(lines) == [Q7, Q8]
+    assert lines[Q8] == kept
+    assert read_fact_grades(path)[Q7].score == 0.5
+
+
+def test_a_crash_keeps_every_paid_row_and_a_stale_row_is_never_used(
+    root: Path,
+    tmp_path: Path,
+    graders: _Graders,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    args = _batch(root, tmp_path, (Q7, "Q7"), (Q8, "Q8"))
+    graders.script(1.0, 1.0)
+    assert _grade(args, model="endpoint-a") == 0
+    path = tmp_path / "fact_grades.jsonl"
+    before = _lines(path)
+    old = read_fact_grades(path)
+    graders.script(0.5, RuntimeError("connection dropped"))
+    with pytest.raises(RuntimeError, match="connection dropped"):
+        _grade(args, model="endpoint-b")
+    after = _lines(path)
+    assert list(after) == [Q7, Q8]
+    assert after[Q8] == before[Q8]
+    new = read_fact_grades(path)[Q7]
+    assert new.score == 0.5
+    assert new.check_sha256 != old[Q7].check_sha256
+    # scores refuses Q8, whose only row is stale. The rule_score merge in wave 3
+    # will read only rows with the current hash.
+    capsys.readouterr()
+    assert score_main(["scores", "--results-dir", str(tmp_path)]) == 2
+    assert capsys.readouterr().err == REFUSAL.format(runs=[Q7, Q8])
+    # The next batch reuses Q7's new row and regrades Q8's stale one.
+    script = graders.script(0.0)
+    assert _grade(args, model="endpoint-b") == 0
+    assert len(script.requests) == 1
+    rows = read_fact_grades(path)
+    assert rows[Q7] == new
+    assert rows[Q8].score == 0.0
+    assert rows[Q8].check_sha256 != old[Q8].check_sha256
+
+
+def test_a_completed_run_with_no_check_row_stops_the_batch_before_any_call(
+    root: Path,
+    tmp_path: Path,
+    graders: _Graders,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    args = _batch(root, tmp_path, (Q8, "Q8"))
+    for run_id, qid in ((Q7, "Q7"), (Q1, "Q1")):
+        append_run(tmp_path / "runs.jsonl", _record(run_id, qid=qid))
+    script = graders.script(1.0, 1.0, 1.0)
+    capsys.readouterr()
+    assert _grade(args) == 2
+    assert capsys.readouterr().err == (
+        f"config error: runs {[Q1, Q7]} have no row in "
+        f"{tmp_path / 'checks.jsonl'}; run pharma-score check again\n"
+    )
+    assert script.requests == []
+    assert not (tmp_path / "fact_grades.jsonl").exists()
+
+
+Change = Callable[[Path, pytest.MonkeyPatch], list[str]]
+
+
+def _setting(keys: tuple[str, ...], value: object) -> Change:
+    """Writes harness.yaml with one setting changed, and points at it."""
+
+    def change(base: Path, _monkeypatch: pytest.MonkeyPatch) -> list[str]:
+        config = base / "changed-config"
+        config.mkdir()
+        data = yaml.safe_load((base / "config/harness.yaml").read_text())
+        node = data
+        for key in keys[:-1]:
+            node = node[key]
+        assert node[keys[-1]] != value
+        node[keys[-1]] = value
+        (config / "harness.yaml").write_text(yaml.safe_dump(data))
+        return ["--config-dir", str(config)]
+
+    return change
+
+
+def _grader_file(name: str, edit: Callable[[str], str]) -> Change:
+    """Copies the grader dir with one file changed, and points at it."""
+
+    def change(base: Path, _monkeypatch: pytest.MonkeyPatch) -> list[str]:
+        grader_dir = base / "changed-grader"
+        shutil.copytree(base / "grader", grader_dir)
+        path = grader_dir / name
+        path.write_text(edit(path.read_text(encoding="utf-8")), encoding="utf-8")
+        return ["--grader-dir", str(grader_dir)]
+
+    return change
+
+
+def _system(_base: Path, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    monkeypatch.setattr(grader_module, "GRADER_SYSTEM", "You are a lenient grader.")
+    return []
+
+
+def _schema(text: str) -> str:
+    schema = json.loads(text)
+    schema["description"] = "a changed reply schema"
+    return json.dumps(schema)
+
+
+HASH_INPUTS: dict[str, Change] = {
+    "endpoint override": lambda _b, _m: ["--grader-endpoint", "endpoint-b"],
+    "harness endpoint": _setting(("llm", "endpoint"), "endpoint-b"),
+    "harness model": _setting(("model",), "claude-other"),
+    "effort": _setting(("effort",), "low"),
+    "max_tokens": _setting(("max_tokens",), 8000),
+    "thinking display": _setting(("thinking_display",), "omitted"),
+    "system text": _system,
+    "reply schema": _grader_file("grader_schema.json", _schema),
+    "prompt template": _grader_file("grader_prompt.md", lambda t: t + "\nBe brief.\n"),
+}
+
+
+@pytest.mark.parametrize("name", HASH_INPUTS)
+def test_changing_one_request_input_changes_the_hash(
+    name: str,
+    root: Path,
+    tmp_path: Path,
+    graders: _Graders,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    base = tmp_path / "base"
+    (base / "config").mkdir(parents=True)
+    shutil.copy(root / "eval/config/harness.yaml", base / "config/harness.yaml")
+    shutil.copytree(root / "eval/grader", base / "grader")
+    results = tmp_path / "results"
+    flags = [
+        *_batch(root, results, (Q7, "Q7")),
+        "--config-dir",
+        str(base / "config"),
+        "--grader-dir",
+        str(base / "grader"),
+    ]
+    path = results / "fact_grades.jsonl"
+    graders.script(1.0)
+    assert score_main(["grade-facts", *flags]) == 0
+    first = read_fact_grades(path)[Q7].check_sha256
+    # Changing nothing keeps the hash, so nothing is graded again.
+    unchanged = graders.script()
+    assert score_main(["grade-facts", *flags]) == 0
+    assert unchanged.requests == []
+    assert read_fact_grades(path)[Q7].check_sha256 == first
+    changed = graders.script(1.0)
+    extra = HASH_INPUTS[name](base, monkeypatch)
+    assert score_main(["grade-facts", *flags, *extra]) == 0
+    assert len(changed.requests) == 1
+    assert read_fact_grades(path)[Q7].check_sha256 != first

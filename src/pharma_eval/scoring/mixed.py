@@ -17,6 +17,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from pharma_eval.agent.config import ConfigError
+from pharma_eval.agent.llm import redact_headers
 from pharma_eval.questions import GraderFact, Question
 from pharma_eval.scoring.checker import Fact, FactOwner
 from pharma_eval.scoring.grader import VALID_SCORES
@@ -149,8 +150,21 @@ def fact_grader_part(deferred: Sequence[GraderFact], grade: FactGrade) -> float:
     return grader_part(grade(deferred), owns_main=any(f.main for f in deferred))
 
 
-def check_sha256(prompt: str, model: str) -> str:
-    """The hash of a fact grade's full prompt text and its model id. A new answer,
-    key or model gives a new hash, so the old fact grade is stale."""
-    payload = json.dumps({"model": model, "prompt": prompt}, ensure_ascii=False)
+def check_sha256(request: Mapping[str, Any], harness_model: str) -> str:
+    """The hash of the fact grader's full request and harness.yaml model.
+
+    request is what the client sends: the endpoint as model, max_tokens, the
+    system text, the prompt, thinking, and output_config with effort and the reply
+    schema. A parameter added later is hashed with no extra step. Credential
+    headers are redacted, so no secret is hashed. Any change to them, the answer
+    or the key gives a new hash, so the old fact grade is stale.
+    """
+    sent = dict(request)
+    if "extra_headers" in sent:
+        sent["extra_headers"] = redact_headers(sent["extra_headers"])
+    payload = json.dumps(
+        {"harness_model": harness_model, "request": sent},
+        sort_keys=True,
+        ensure_ascii=False,
+    )
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
