@@ -25,9 +25,11 @@ from typing import BinaryIO
 import duckdb
 import pytest
 
+from pharma_load.azure_auth import AzureAuth
 from pharma_load.cli import Clients
 from pharma_load.dialects import Dialect, DuckDbDialect
 from pharma_load.engines import DuckDbEngine, EngineError, Row
+from pharma_load.fabric_api import Pacing
 from pharma_load.fabric_loader import (
     FabCliLoader,
     FabricLoader,
@@ -248,13 +250,15 @@ class LocalPlatforms:
     def fab_loader(self) -> FabCliLoader:
         return FabCliLoader(self.fab, WORKSPACE)
 
+    def auth(self) -> AzureAuth:
+        return AzureAuth(self.tokens, self.http.transport)
+
     def api_loader(self) -> OneLakeApiLoader:
         return OneLakeApiLoader(
-            self.http,
-            self.tokens,
+            self.auth(),
             WORKSPACE_ID,
             LAKEHOUSE_ID,
-            sleep=self.sleeps.append,
+            pacing=Pacing(sleep=self.sleeps.append),
         )
 
     def clients(self) -> Clients:

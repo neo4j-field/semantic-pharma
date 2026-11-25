@@ -21,6 +21,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from pharma_load.azure_auth import azure_auth
 from pharma_load.config import (
     ConfigError,
     DatabricksSqlSettings,
@@ -37,12 +38,10 @@ from pharma_load.engines import (
     connect_fabric,
 )
 from pharma_load.fabric_loader import (
-    AzureTokenSource,
     FabCliLoader,
     FabricLoader,
     OneLakeApiLoader,
     SubprocessRunner,
-    UrllibHttpClient,
 )
 from pharma_load.fabric_target import verify_fabric_sql_target
 from pharma_load.manifest import Manifest, ManifestError, load_manifest
@@ -89,8 +88,7 @@ def default_clients(env: Mapping[str, str] = os.environ) -> Clients:
             )
         settings = OneLakeApiSettings.from_env(env)
         return OneLakeApiLoader(
-            UrllibHttpClient(),
-            AzureTokenSource(),
+            azure_auth(env),
             settings.workspace_id,
             settings.lakehouse_id,
             workspace_name=settings.workspace_name,

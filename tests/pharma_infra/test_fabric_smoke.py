@@ -10,9 +10,14 @@ import pytest
 
 from pharma_infra.core.context import Completed, InfraError
 from pharma_infra.fabric import smoke
+from pharma_load.azure_auth import AzureAuth
 from pharma_load.engines import EngineError
 from pharma_load.manifest import TableSpec
 from pharma_load.report import LoadError
+
+from ..azure_replay import ReplayTransport, StaticCredential, load_fixture
+from ..pharma_load.fabric_replay import BASE, WS
+from ..pharma_load.fabric_replay import LH as LAKEHOUSE
 
 FABRIC_ENV = {
     "FABRIC_WORKSPACE_NAME": "pharma-ws",
@@ -175,6 +180,30 @@ def test_smoke_load_dry_run_uses_the_real_loader_urls(
         "+ POST https://api.fabric.microsoft.com/v1/workspaces/ws-id/sqlEndpoints/"
         "%3Csql-endpoint-id%3E/refreshMetadata" in err
     )
+
+
+def test_smoke_default_api_loader_uses_the_context_azure_auth(
+    make_ctx, shell, data_dbo
+) -> None:  # type: ignore[no-untyped-def]
+    _write_xref(data_dbo, 5)
+    idle = ReplayTransport([])
+    dry = make_ctx(FABRIC_ENV, dry_run=True, azure=AzureAuth(StaticCredential(), idle))
+    assert smoke.smoke_load(dry, "api") == 0
+    assert idle.received == []
+
+    transport = ReplayTransport(
+        [
+            load_fixture("fabric", "workspace_get"),
+            load_fixture("fabric", "lakehouse_get"),
+        ]
+    )
+    env = {**FABRIC_ENV, "FABRIC_WORKSPACE_ID": WS, "FABRIC_LAKEHOUSE_ID": LAKEHOUSE}
+    ctx = make_ctx(env, azure=AzureAuth(StaticCredential(), transport))
+    smoke.default_api_loader(ctx).verify_target("example-ws", "example_lh")
+    assert [r.url for r in transport.received] == [
+        f"{BASE}/workspaces/{WS}",
+        f"{BASE}/workspaces/{WS}/lakehouses/{LAKEHOUSE}",
+    ]
 
 
 # smoke T-SQL
