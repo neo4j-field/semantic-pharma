@@ -40,7 +40,12 @@ from pharma_eval.scoring.auditor import (
     audit_transcript,
     load_transcript,
 )
-from pharma_eval.scoring.checker import CheckerError, CheckInput, check
+from pharma_eval.scoring.checker import (
+    CheckerError,
+    CheckInput,
+    check,
+    sql_reads_table,
+)
 from pharma_eval.scoring.grader import (
     DEFAULT_GRADER_DIR,
     Grader,
@@ -83,6 +88,7 @@ HUMAN_SAMPLE_COLUMNS = (
     "question",
     "check",
     "answer_key",
+    "run_facts",
     "answer",
     "human_score",
 )
@@ -95,6 +101,16 @@ def _questions(paths: Sequence[Path]) -> dict[str, Question]:
         for question in load_questions(path).questions:
             out[question.id] = question
     return out
+
+
+def _question(questions: dict[str, Question], record: RunRecord) -> Question:
+    """The record's question, or a ConfigError that names the missing id."""
+    if record.question_id not in questions:
+        raise ConfigError(
+            f"question {record.question_id} of run {record.run_id} is in no question "
+            "file; pass every question file the batch used with --questions"
+        )
+    return questions[record.question_id]
 
 
 def _runs(results_dir: Path) -> list[RunRecord]:
@@ -152,12 +168,37 @@ def _key_entry(key: dict[str, Any], record: RunRecord, consequence: str) -> Any:
     return None
 
 
+def run_facts(question: Question, entry: Any, record: RunRecord) -> tuple[str, ...]:
+    """One RUN FACT line per must_not_use table, for a question with no checker.
+
+    The tables are the key entry's top-level must_not_use. A question with a checker
+    gets no facts, because its checker scores the rule. The facts read the SQL the
+    agent and Genie ran, as the checker does, and leave out the harness's
+    describe_table samples. Each fact names only the table and whether the run read
+    it, so the grader and the reviewer stay blind to the arm.
+    """
+    if question.checker is not None or not isinstance(entry, dict):
+        return ()
+    tables = entry.get("must_not_use", [])
+    if not isinstance(tables, list) or not all(isinstance(t, str) for t in tables):
+        raise ConfigError(
+            f"key entry {record.question_id} has must_not_use {tables!r}; "
+            "it must be a list of table names"
+        )
+    sql = [s.sql for s in record.executed_sql if s.agent_written]
+    return tuple(
+        f"RUN FACT: the run {'did' if sql_reads_table(sql, t) else 'did not'} "
+        f"query {t}."
+        for t in tables
+    )
+
+
 def cmd_check(args: argparse.Namespace) -> int:
     questions = _questions(args.questions)
     key = _keys(args)
     rows = []
     for record in _runs(args.results_dir):
-        question = questions[record.question_id]
+        question = _question(questions, record)
         if record.infra_error or record.context_too_long or question.checker is None:
             continue
         entry = _key_entry(key, record, "no checker score, so it scores by grader")
@@ -222,10 +263,14 @@ def cmd_grade(args: argparse.Namespace) -> int:
     for record in _runs(args.results_dir):
         if record.infra_error or record.context_too_long or record.run_id in existing:
             continue
-        question = questions[record.question_id]
+        question = _question(questions, record)
         entry = _key_entry(key, record, "the grader sees a null key")
         result = grader.grade(
-            question.question, question.check, entry, record.final_answer
+            question.question,
+            question.check,
+            entry,
+            record.final_answer,
+            run_facts=run_facts(question, entry, record),
         )
         rows[record.run_id] = _grade_row(record.run_id, result)
         write_jsonl(out_path, rows.values())
@@ -312,9 +357,7 @@ def cmd_sample_human(args: argparse.Namespace) -> int:
     sample = sample_human(_runs(d), seed=args.seed, fraction=args.fraction)
     blind, private = [], []
     for index, record in enumerate(sample, start=1):
-        if record.question_id not in questions:
-            raise ConfigError(f"question {record.question_id} is in no question file")
-        question = questions[record.question_id]
+        question = _question(questions, record)
         review_id = f"R{index:03d}"
         entry = _key_entry(key, record, "the reviewer sees a null key")
         blind.append(
@@ -324,6 +367,7 @@ def cmd_sample_human(args: argparse.Namespace) -> int:
                 "question": question.question,
                 "check": question.check,
                 "answer_key": json.dumps(entry, ensure_ascii=False),
+                "run_facts": "\n".join(run_facts(question, entry, record)),
                 "answer": scrubber.scrub(record.final_answer),
                 "human_score": "",
             }

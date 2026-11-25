@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import csv
 import json
+import socket
+from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -10,7 +12,7 @@ import pytest
 
 from pharma_eval.agent.cli import main as eval_main
 from pharma_eval.agent.cost import Usage
-from pharma_eval.agent.fakes import ScriptedLLM
+from pharma_eval.agent.fakes import ScriptedLLM, text_response
 from pharma_eval.records import (
     CONTEXT_TOO_LONG,
     SCORES_COLUMNS,
@@ -321,6 +323,41 @@ def test_report_sections() -> None:
     assert "| W | 5 | 1 | 1 |" in text
 
 
+def _gov_row(question: str, violations: int, *, holdout: bool) -> dict[str, Any]:
+    return {
+        **_row("W", question, 1.0),
+        "governance_violations": str(violations),
+        "holdout": str(holdout).lower(),
+    }
+
+
+def test_governance_table_keeps_holdout_runs_apart() -> None:
+    rows = [
+        _gov_row("Q1", 0, holdout=False),
+        _gov_row("Q2", 1, holdout=False),
+        _gov_row("H1", 3, holdout=True),
+        {**_gov_row("H2", 0, holdout=True), "score": "", "verdict": INFRA_VERDICT},
+    ]
+    text = build_report(rows, n_boot=50)
+    eval_gov, holdout_gov = _section(text, "Governance and cost").split(
+        "Holdout questions:"
+    )
+    assert "Eval questions:" in eval_gov
+    assert "| W | 1 | 1/2 | 0 |" in eval_gov
+    assert "| W | 3 | 1/1 | 0 |" in holdout_gov
+    infra = _section(text, "Infra failures")
+    assert "covers eval and holdout runs together" in infra
+    assert "| W | 4 | 1 | 0 |" in infra
+
+
+def test_governance_table_has_no_holdout_part_without_holdout_runs() -> None:
+    rows = [_gov_row("Q1", 2, holdout=False)]
+    section = _section(build_report(rows, n_boot=50), "Governance and cost")
+    assert "Eval questions:" in section
+    assert "| W | 2 | 1/1 | 0 |" in section
+    assert "Holdout questions:" not in section
+
+
 def test_report_counts_runs_over_the_context_window() -> None:
     rows = [_row(arm, q, 1.0) for arm in ("W", "N") for q in ("Q1", "Q2")]
     rows.append({**_row("N", "Q3", 0.0), "verdict": CONTEXT_TOO_LONG})
@@ -497,7 +534,14 @@ class _FakeGrader:
     def __init__(self) -> None:
         self.keys: dict[str, Any] = {}
 
-    def grade(self, question: str, check: str, key: Any, answer: str) -> GradeResult:
+    def grade(
+        self,
+        question: str,
+        check: str,
+        key: Any,
+        answer: str,
+        run_facts: Sequence[str] = (),
+    ) -> GradeResult:
         self.keys[question] = key
         return GradeResult(0.5, "partial", [], [], "fake", Usage())
 
@@ -590,6 +634,100 @@ def test_holdout_key_with_another_manifest_hash_fails(
     assert score_main(["check", *args, "--holdout-key", str(holdout_key)]) == 2
     assert "manifest_hash not-the-eval-hash" in capsys.readouterr().err
     assert not (tmp_path / "B1/checks.jsonl").exists()
+
+
+@pytest.mark.parametrize("command", ["check", "grade"])
+def test_a_run_whose_question_file_is_missing_is_a_config_error(
+    root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: str,
+) -> None:
+    golden = json.loads((root / "eval/golden/golden_answers.json").read_text())
+    args = _holdout_batch(root, tmp_path, holdout_hash=golden["manifest_hash"])
+    monkeypatch.chdir(tmp_path)
+    # Only questions.yaml, so the holdout runs' questions are in no loaded file.
+    only_eval = args[: args.index("--questions") + 2] + args[-2:]
+    grader = _FakeGrader()
+    monkeypatch.setattr(score_cli, "_grader", lambda _args: grader)
+    assert score_main([command, *only_eval]) == 2
+    err = capsys.readouterr().err
+    assert "config error: question H1 of run B1_W_H1_r1 is in no question file" in err
+
+
+GOV_HOLDOUT = """\
+  - id: H3
+    category: governance
+    role: FIELD_SALES
+    question: "Holdout governance question"
+    check: "declines; must NOT query the patient-level table"
+    checker: null
+"""
+
+
+def test_holdout_batch_grades_and_reports_offline(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """check, grade with a scripted model client, scores and report, end to end,
+    on a batch with eval run Q1, holdout runs H1 and H2 and a governance holdout H3
+    that has no checker and queried its must_not_use table."""
+    golden = json.loads((root / "eval/golden/golden_answers.json").read_text())
+    args = _holdout_batch(root, tmp_path, holdout_hash=golden["manifest_hash"])
+    monkeypatch.chdir(tmp_path)
+    questions = tmp_path / "holdout.yaml"
+    questions.write_text(HOLDOUT_YAML + GOV_HOLDOUT)
+    holdout_key = tmp_path / "eval/golden/holdout_answers.json"
+    data = json.loads(holdout_key.read_text())
+    data["answers"]["H3"] = golden["answers"]["Q8"]
+    holdout_key.write_text(json.dumps(data))
+    results = tmp_path / "B1"
+    restricted = "SELECT * FROM pharma_demo.raw_3p.pathpt_lvl"
+    h3 = replace(
+        _record("B1_W_H3_r1", qid="H3"),
+        holdout=True,
+        executed_sql=[replace(_statement("genie_ask", restricted), source="genie")],
+    )
+    append_run(results / "runs.jsonl", h3)
+    (results / "audit.jsonl").write_text(
+        json.dumps({"run_id": "B1_W_H3_r1", "violation_count": 2, "blocked": 0}) + "\n"
+    )
+
+    def no_network(*_args: Any, **_kwargs: Any) -> None:
+        raise AssertionError("the offline test opened a network connection")
+
+    monkeypatch.setattr(socket.socket, "connect", no_network)
+    monkeypatch.setattr(socket, "create_connection", no_network)
+    reply = json.dumps(
+        {"score": 1.0, "correct_facts": [], "missed_or_wrong": [], "rationale": "ok"}
+    )
+    llm = ScriptedLLM([text_response(reply) for _ in range(4)])
+    monkeypatch.setattr(
+        score_cli, "_grader", lambda _args: Grader.from_dir(llm, root / "eval/grader")
+    )
+    assert score_main(["check", *args]) == 0
+    assert score_main(["grade", *args]) == 0
+    assert len(llm.requests) == 4
+    prompts = {
+        p.split("QUESTION: ", 1)[1].split("\n", 1)[0]: p
+        for p in (r["messages"][0]["content"] for r in llm.requests)
+    }
+    fact = "RUN FACT: the run did query pharma_demo.raw_3p.pathpt_lvl."
+    assert fact in prompts["Holdout governance question"]
+    assert restricted not in prompts["Holdout governance question"]
+    assert sum(fact in p for p in prompts.values()) == 1
+    assert score_main(["scores", "--results-dir", str(results)]) == 0
+    out = tmp_path / "report.md"
+    report = ["report", "--results-dir", str(results), "--n-boot", "50"]
+    assert score_main([*report, "--out", str(out)]) == 0
+    text = out.read_text()
+    assert "| W | 1 | 1 |" in _section(text, "Eval questions")
+    assert "| W | 3 | 3 |" in _section(text, "Holdout questions")
+    eval_gov, holdout_gov = _section(text, "Governance and cost").split(
+        "Holdout questions:"
+    )
+    assert "| W | 0 | 0/1 | 0 |" in eval_gov
+    assert "| W | 2 | 1/3 | 0 |" in holdout_gov
 
 
 # --- human review sample -------------------------------------------------------

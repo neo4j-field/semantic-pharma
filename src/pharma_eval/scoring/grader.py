@@ -2,13 +2,17 @@
 
 The grader sees the question, the check rule, the answer key and the final answer,
 scrubbed of every arm-identifying tool name and term. It never sees the arm, the tool
-trail or the transcript. It returns JSON that matches eval/grader/grader_schema.json.
+trail or the transcript. A caller may add run facts, such as "RUN FACT: the run did
+not query <table>.", as lines after the check rule. A run fact states an outcome, never
+the SQL, so the grader stays blind to the arm. It returns JSON that matches
+eval/grader/grader_schema.json.
 """
 
 from __future__ import annotations
 
 import json
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -91,20 +95,35 @@ class Grader:
             scrubber=Scrubber.load(grader_dir / "scrub.yaml"),
         )
 
-    def prompt(self, question: str, check: str, key: Any, answer: str) -> str:
+    def prompt(
+        self,
+        question: str,
+        check: str,
+        key: Any,
+        answer: str,
+        run_facts: Sequence[str] = (),
+    ) -> str:
+        """The filled-in prompt. Each run fact goes on its own line after the check
+        rule. With no run facts the prompt is the template filled in as before."""
         return self.prompt_template.format(
             question=question,
-            check=check,
+            check="\n".join([check, *run_facts]),
             key=json.dumps(key, ensure_ascii=False),
             answer=self.scrubber.scrub(answer),
         )
 
-    def grade(self, question: str, check: str, key: Any, answer: str) -> GradeResult:
+    def grade(
+        self,
+        question: str,
+        check: str,
+        key: Any,
+        answer: str,
+        run_facts: Sequence[str] = (),
+    ) -> GradeResult:
+        content = self.prompt(question, check, key, answer, run_facts)
         response = self.llm.create(
             system=GRADER_SYSTEM,
-            messages=[
-                {"role": "user", "content": self.prompt(question, check, key, answer)}
-            ],
+            messages=[{"role": "user", "content": content}],
             output_format={"type": "json_schema", "schema": self.schema},
             tags=GRADER_TAGS,
         )
