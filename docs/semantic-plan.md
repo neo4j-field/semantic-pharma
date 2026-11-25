@@ -29,7 +29,7 @@ The original experiments admitted several biases. The biggest were that only the
 - Gating asymmetry. B was gated and A was audited afterwards before. Now every arm runs under the same platform enforcement and the same audit.
 - Small samples. The original used three runs per question. Now each arm runs five times per question, and results carry confidence intervals.
 - Grader dependence. The original relied on one LLM grader. Now a deterministic checker scores first, one blind LLM grader follows, and a human spot-checks a sample.
-- Tuning to the test. The original refined scenarios during development. Now both layers freeze before the full runs, and a holdout question set is written after the freeze.
+- Tuning to the test. The original refined scenarios during development. Now both layers freeze before the full runs. An author who never read the layers writes a holdout question set, and the layers take no changes based on it.
 
 ### Added
 
@@ -89,7 +89,7 @@ A comparison is fair when the arms differ only in the semantic layer. Everything
 | One model | One outer model stays as a control. A second model is an optional robustness run. |
 | LLM grader | A deterministic checker scores first. One blind LLM grader follows. A human reviews 10% of runs. |
 | Oracle approves everything | This applies only to experiment 2, which this plan does not run. |
-| Scenarios refined during development | Layers freeze before the full runs. Six holdout questions are written after the freeze. |
+| Scenarios refined during development | Layers freeze before the full runs. An author who never read the layers writes six holdout questions. |
 | Same person wrote tasks and built the layer | Separate builders build the layers. The holdout author builds neither. |
 | Runs assembled from batches with re-runs | One batch runs, interleaved, with a written re-run rule. |
 | B gated, A audited afterwards | All arms run under the same enforcement and the same audit. |

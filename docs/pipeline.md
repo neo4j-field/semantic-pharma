@@ -156,7 +156,7 @@ uv run pharma-eval run --batch B1 --rerun-infra \
 - **Re-runs:** `--rerun-infra` re-runs only the runs whose last attempt failed for an infra reason. A retry adds a new record, and the scorer keeps the last one.
 - **Exit codes:** The harness exits 2 on a config error or a refused model request, and 3 when infra failures remain.
 - **Pilot gate:** The pilot runs one replicate per arm per eval question. It must finish with zero infra failures. Pilot scores are never reported.
-- **Freeze gate:** After the pilot, freeze both layer snapshots and the harness version. The holdout author then writes six new questions and their golden answers. The freeze opens gate G5.
+- **Freeze gate:** After the pilot, freeze both layer snapshots and the harness version. The holdout set already exists, and the layers take no changes based on it. If the pilot forces a layer change, rewrite the holdout set before the full batch. The freeze opens gate G5.
 - **Batch gate:** The full batch must hold a record for every run, and every infra failure must be re-run or counted.
 
 The harness and its rules are in [evaluation.md](evaluation.md). Batch steps are in [runbooks/eval-and-teardown.md](runbooks/eval-and-teardown.md).
@@ -164,20 +164,27 @@ The harness and its rules are in [evaluation.md](evaluation.md). Batch steps are
 ## 6. Score
 
 ```bash
-uv run pharma-score check --results-dir eval/results/B1
-uv run pharma-score grade --results-dir eval/results/B1
+uv run pharma-score grade --results-dir eval/results/B1 --run-id <first> --max-calls 1
+uv run pharma-score grade --results-dir eval/results/B1 --max-calls <N-1>
 uv run pharma-score audit --results-dir eval/results/B1
-uv run pharma-score sample-human --results-dir eval/results/B1 --seed <seed>
-uv run pharma-score scores --results-dir eval/results/B1 \
-  --human eval/results/B1/human_review.csv
+uv run pharma-score scores --results-dir eval/results/B1 --no-checker
 uv run pharma-score report --results-dir eval/results/B1
 ```
 
-- **Check:** `check` runs the deterministic checker and writes `checks.jsonl`.
-- **Grade:** `grade` runs the blind LLM grader and writes `grades.jsonl`. This step calls the model API.
+**Superseded on 2026-11-25:** The change log entry "2026-11-25, one grader" in [analysis-plan.md](analysis-plan.md) replaced the `check`, `sample-human` and `scores --human` steps with `scores --no-checker`. They are kept as the record until the code is removed. Do not run them.
+
+```bash
+uv run pharma-score check --results-dir eval/results/B1
+uv run pharma-score sample-human --results-dir eval/results/B1 --seed <seed>
+uv run pharma-score scores --results-dir eval/results/B1 \
+  --human eval/results/B1/human_review.csv
+```
+
+- **Check:** `check` runs the deterministic checker and writes `checks.jsonl`. This step is superseded.
+- **Grade:** `grade` runs the blind LLM grader and writes `grades.jsonl`. This step calls the model API. `--max-calls` is the approved call count. `grade` stops before any call when more runs need a grade than that. The first command grades one run. Check its row before the second command. N is the number of completed B1 runs. It is 300 when no run is an `infra_error` or `context_too_long` run. `grade` skips `infra_error` and `context_too_long` runs. The cap is one call per B1 run. The grader calls need their own approval before they run.
 - **Audit:** `audit` runs the governance auditor and writes `audit.jsonl`. `--query-history-csv` adds platform query history.
-- **Human sample:** `sample-human` draws 10% of completed runs from each arm. It writes the blind `human_review.csv` and the private `human_review_key.csv`. It refuses to overwrite an earlier sample.
-- **Scores:** `scores` merges runs, checks, grades, audits and human scores into `scores.csv`.
+- **Human sample:** `sample-human` draws 10% of completed runs from each arm. It writes the blind `human_review.csv` and the private `human_review_key.csv`. It refuses to overwrite an earlier sample. This step is superseded.
+- **Scores:** `scores` merges runs, checks, grades, audits and human scores into `scores.csv`. With `--no-checker`, it skips the checks, and the grader score is the final score.
 - **Report:** `report` writes `report.md` with per-arm and per-category tables and bootstrap intervals. The defaults are 10,000 resamples and seed 0.
 - **Replays:** `replay-checker` and `replay-grader` run the experiment 1 transcripts through the new checker and grader.
 - **Gate:** `scores.csv` must hold every expected row. Every row's manifest hash and layer snapshot must match the freeze.
@@ -208,6 +215,6 @@ The plan in [semantic-plan.md](semantic-plan.md) still marks every phase Pending
 | P4a | Databricks semantic layer | Built | The layer is deployed live from a real-data compile, except the Pages. The Genie space exists. The verify log shows the row filter and mask live on Databricks. |
 | P4b | Neo4j knowledge layer | Partly built | The builder and Cypher files exist. No build, check or snapshot output exists. |
 | P5 | Agent and eval harness | Built | The harness, scorer, auditor, report and dry run exist with tests. No batch has run. |
-| P6 | Pilot and freeze | Not started | `eval/results/` and the holdout set do not exist. |
+| P6 | Pilot and freeze | Not started | `eval/results/` does not exist. The holdout set was added after `88bc074`, in `e891a83` on 2026-11-24. |
 | P7 | Full runs | Not started | No batch results exist. |
 | P8 | Write-up | Not started | `docs/results.md` does not exist. |

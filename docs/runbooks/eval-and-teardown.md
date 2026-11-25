@@ -25,7 +25,7 @@ Related docs:
 - **Replicate:** A replicate is one repeat of a run. The full batch uses 5 replicates.
 - **Pilot:** The pilot is one replicate per arm per eval question. It finds infra and contract bugs. Pilot scores are never reported.
 - **Freeze:** The freeze fixes both layers and the harness before the full batch. After the freeze, nothing in the layers or the harness changes.
-- **Holdout set:** The holdout set is six new questions that the holdout author writes after the freeze. It tests whether a layer was tuned to the eval set.
+- **Holdout set:** The holdout set is six questions by an author who never read the semantic layers. The layers take no changes based on them. It tests whether a layer was tuned to the eval set.
 - **Infra failure:** An infra failure is a run that a platform or network problem ended. Only infra failures are re-run.
 - **Role principal:** A role principal is the service principal for one business role. Every tool call in a run uses the principal for the question's role.
 
@@ -39,7 +39,9 @@ Related docs:
 | `transcripts/<run_id>.json` | `pharma-eval run` | The full run: system prompt, messages, tool calls and their envelopes. |
 | `raw/<run_id>.jsonl` | `pharma-eval run` | The run log: start, model, tool and end events. |
 | `transcripts/<run_id>.attempt<n>.json` | `pharma-eval run` | A retry's transcript. The first attempt has no suffix. |
-| `checks.jsonl` | `pharma-score check` | Deterministic checker scores. |
+| `checks.jsonl` | `pharma-score check` | Checker parts and deferred facts per run. |
+| `fact_grades.jsonl` | `pharma-score grade-facts` | Fact grader scores for each run's deferred facts. |
+| `fact_grade_failures.jsonl` | `pharma-score grade-facts` | Fact grader replies that did not parse. A reply can quote the key. |
 | `grades.jsonl` | `pharma-score grade` | Blind LLM grader scores. |
 | `audit.jsonl` | `pharma-score audit` | Governance violations, blocked calls, fairness flags and ungraded notes per run. |
 | `human_review.csv` | `pharma-score sample-human` | The blind sample for the human reviewer. |
@@ -56,9 +58,9 @@ Each item must be true before the pilot starts.
 - **Fabric:** The F2 capacity must be active, and the `SUPPLY_DEMO` Lakehouse must hold its 14 tables. See [fabric-databricks.md](fabric-databricks.md).
 - **Databricks:** The serverless warehouse, the `pharma_demo` catalog with 29 tables, the `supply_demo` foreign catalog and the grants must exist. The warehouse starts by itself on the first query.
 - **Arm D layer:** `pharma-dbx deploy` must have run, and `semantic/databricks/snapshot.json` must hold the layer hash. The column masks and row filters must be in place. The harness checks them before arm D runs.
-- **Arm N layer:** The Aura instance must be running, and `pharma-neo build` must have loaded the graph. See [neo4j-aura.md](neo4j-aura.md).
+- **Arm N layer:** Aura instance 1 must be running, and `pharma-neo build` must have loaded the graph. The project keeps two Aura instances and never pauses or deletes them. See "Two instances" in [neo4j-aura.md](neo4j-aura.md).
 - **Role principals:** Each of the four roles needs a Databricks principal and a Fabric principal. `uv run pharma-infra databricks principals create` writes `PHARMA_DBX_<ROLE>_CLIENT_ID`, `PHARMA_DBX_<ROLE>_CLIENT_SECRET` and `PHARMA_DBX_<ROLE>_SECRET_EXPIRES` to `.env`. The harness signs in to Databricks with OAuth M2M from those keys. `uv run pharma-infra fabric principals create` writes `AZURE_TENANT_ID` and the `PHARMA_FABRIC_<ROLE>_*` keys to `.env`.
-- **Neo4j credentials:** `uv run pharma-infra neo4j aura create` writes `NEO4J_URI`, `NEO4J_USERNAME` and `NEO4J_PASSWORD` to `.env`. The harness reads them from there.
+- **Neo4j credentials:** `uv run pharma-infra neo4j aura create` writes `NEO4J_URI`, `NEO4J_USERNAME` and `NEO4J_PASSWORD` to `.env`. These values point at instance 1. The harness reads them from there.
 - **Model access:** The agent and the grader call Claude through the Databricks AI Gateway at `https://<DATABRICKS_HOST>/ai-gateway/anthropic`. They use no Anthropic API key. They sign in as the `DATABRICKS_CONFIG_PROFILE` profile. That profile must come from `databricks auth login --profile <name>` for the `DATABRICKS_HOST` workspace. A PAT, OAuth M2M or azure-cli profile fails at start-up. The Databricks CLI must be installed, because the harness gets each token from it.
 - **Gateway model:** `llm.endpoint` in `eval/config/harness.yaml` names the model the gateway serves. The committed value is `system.ai.claude-opus-5-5`. The results record `model` from the same file, which stays `claude-opus-5-5`.
 
@@ -111,6 +113,9 @@ uv run pharma-eval dry-run --results-dir /tmp/pharma-dry
 
 The last line reads `validated 3 C4 records`.
 
+- **Scoring a DEV batch:** The DEV questions are in `eval/questions/dev.yaml`, and `pharma-score` does not read that file by default. Pass `--questions eval/questions/dev.yaml` to `check`, `grade-facts` and `scores` for a DEV batch, for example `uv run pharma-score scores --results-dir /tmp/pharma-dry --questions eval/questions/dev.yaml`. With the flag, the batch scores normally. `grade-facts` finds nothing to grade, because every DEV question has `checker: null`. It still needs `--max-calls` and a Databricks sign-in.
+- **Without the flag:** `scores` loads the question of every completed run, so it refuses the batch with exit 2 and writes no `scores.csv`. It prints `config error: question DEV01 of run <run id> is in no question file; pass every question file the batch used with --questions`.
+
 ### 2. Check the AI Gateway
 
 Check the model path before the first eval run. `pharma-eval gateway-check` reads `DATABRICKS_HOST` and `DATABRICKS_CONFIG_PROFILE` from the root `.env` when it starts, so you need no export. A value set in the shell wins over the file. Unset a shell `DATABRICKS_CONFIG_PROFILE` that names another profile.
@@ -134,14 +139,15 @@ uv run pharma-eval gateway-check
 
 ### 3. Start the paid resources
 
-The Fabric capacity must be active for Fabric queries and for OneLake federation. A Professional Aura instance must be running for arm N.
+The Fabric capacity must be active for Fabric queries and for OneLake federation. Aura instance 1 must answer for arm N. Aura is never paused, so no command resumes it. `pharma-neo check` reads `NEO4J_*` and checks instance 1.
 
 ```bash
 uv run pharma-infra fabric capacity resume
 uv run pharma-infra fabric capacity show
-uv run pharma-infra neo4j aura resume
-uv run pharma-infra neo4j aura show
+uv run pharma-neo check
 ```
+
+- **Paused instance:** A paused instance fails `pharma-neo check`, and that is how you find out. If an instance paused itself, resume it in the Aura console. Then run the reset again before the batch.
 
 ### 4. Read the arm D layer hash
 
@@ -178,7 +184,7 @@ Fix only infra and contract bugs. Apply each fix to every arm. Log each fix in t
 The freeze has no single command. Record these three values in the change log of [analysis-plan.md](../analysis-plan.md).
 
 - **Arm D hash:** The arm D hash is `layer_snapshot` in `semantic/databricks/snapshot.json`.
-- **Arm N hash:** The arm N hash is the sha256 that `pharma-neo snapshot` prints. The command reads the live graph and writes `semantic/neo4j/snapshot/layer.cypher`.
+- **Arm N hash:** The arm N hash is the sha256 that `pharma-neo snapshot` prints. The command reads the live graph and writes `semantic/neo4j/snapshot/layer.cypher`. The N hash is not recorded here. It comes from the reset before step 10 and is written to the batch freeze file.
 - **Harness version:** The harness version is the git commit you run the batch from.
 
 ```bash
@@ -189,9 +195,9 @@ git rev-parse HEAD
 
 After the freeze, make no changes to the layers, `eval/config/` or `src/`.
 
-### 8. Add the holdout set
+### 8. Check the holdout set
 
-The holdout author writes six questions into `eval/questions/holdout.yaml`. The author writes their answer key into `eval/golden/holdout_answers.json`. No command generates the holdout answer key yet. The key must carry the same `manifest_hash` as `eval/golden/golden_answers.json`, and it must use no eval question id.
+The holdout set is already in the repo. An author who never read the semantic layers wrote its six questions in `eval/questions/holdout.yaml`. `uv run pharma-data golden --holdout` builds their answer key, `eval/golden/holdout_answers.json`. If the pilot forced a layer change, rewrite the holdout set before this step. The key must carry the same `manifest_hash` as `eval/golden/golden_answers.json`, and it must use no eval question id.
 
 ```bash
 ls eval/questions/holdout.yaml eval/golden/holdout_answers.json
@@ -206,6 +212,47 @@ The schedule interleaves arms and questions and shuffles them inside each replic
 uv run pharma-eval schedule --batch B1 --arms W D N --replicates 5 --seed 7 \
   --holdout-questions eval/questions/holdout.yaml | head
 ```
+
+### Reset the arm N graph
+
+Run this reset before each scored batch after the B1 slice. For the B1 slice, b1-aura.sh's empty-instance check stands in for the wipe, and aura-1.id is recorded after its build. The pilot skips it. Only this reset writes to Aura instance 1, and one session owns each reset window. The wipe needs the stored Bolt profile `semantic-pharma-aura`. Store it once before the first wipe, as "Store the Bolt profiles" in [neo4j-aura.md](neo4j-aura.md) shows.
+
+Only the operator runs the check and the wipe, in bash or zsh. First run the setup block in "Check and wipe an instance" in [neo4j-aura.md](neo4j-aura.md). Record the instance 1 id once, as "Record the instance ids" there shows. A `.env` that `neo4j-cli` finds by walking up from the current folder beats `--credential`, and from the repo that `.env` points at instance 1.
+
+Check the commit and the graph first.
+
+```bash
+: "${SCRATCH:?set SCRATCH to your scratch folder}"
+git rev-parse HEAD
+( cd "$SCRATCH" || exit 1
+  aura_q semantic-pharma-aura "MATCH (n) RETURN count(n) AS nodes" )
+```
+
+Then wipe and rebuild. The wipe runs only when the identity query prints exactly what `aura-1.id` holds. `cmp` makes that compare, so nobody parses the output. On a mismatch or an error, the block prints `STOP` and runs no wipe and no build.
+
+```bash
+: "${SCRATCH:?set SCRATCH to your scratch folder}"
+( cd "$SCRATCH" || exit 1
+  if [ -s aura-1.id ] && aura_q semantic-pharma-aura "$AURA_ID_Q" | cmp -s - aura-1.id; then
+    aura_q semantic-pharma-aura "MATCH (n) DETACH DELETE n" --rw
+  else
+    echo "STOP: instance 1 does not match aura-1.id" >&2; exit 1
+  fi ) &&
+uv run pharma-neo build &&
+uv run pharma-neo check &&
+uv run pharma-neo snapshot
+```
+
+- **Fails closed:** If the identity output holds anything that changes between runs, `cmp` always fails. The operator then compares the output with `aura-1.id` by eye, and wipes only on a match.
+- **Window:** During a reset window, no other session stores, changes or removes the Bolt profiles, `$EMPTY_ENV` or the id files.
+- **Commit:** Run the reset from the frozen run commit. `git rev-parse HEAD` must print the harness version from step 7.
+- **Step 7:** Step 7 freezes the commit only.
+- **B1 slice reference:** The arm N reference hash is the before-batch snapshot of the `~/b1-aura.sh` build from the frozen commit. It is recorded in `docs/freeze/B1-slice.md`. The operator records `aura-1.id` after that build and runs the host compare first.
+- **Later batches:** Each later scored batch runs this reset before step 10. The reset wipes, builds from the frozen commit, then takes a snapshot. The snapshot hash must equal the B1 slice reference. A mismatch stops the batch.
+- **B1 slice:** The operator's wrapper `~/b1-aura.sh` runs no wipe. Its build refuses to run unless instance 1 is empty.
+- **Graph size:** One `DETACH DELETE` is fine at about 5,100 nodes and 20,300 relationships. A larger graph needs `CALL { ... } IN TRANSACTIONS`.
+- **Frozen N hash:** The frozen N hash is the before-batch snapshot hash in the first batch freeze file, `docs/freeze/B1-slice.md`.
+- **Hash check:** Each later freeze file, `docs/freeze/<batch>.md`, records the hash that `pharma-neo snapshot` prints here as its before-batch hash. That hash must equal the frozen N hash. A mismatch stops the batch.
 
 ### 10. Run the full batch
 
@@ -231,8 +278,10 @@ Stop cost as soon as the batch ends. Scoring needs no cloud resource, except the
 ```bash
 uv run pharma-infra fabric capacity suspend
 uv run pharma-infra databricks warehouse stop
-uv run pharma-infra neo4j aura pause
 ```
+
+- **Arm N hash after the batch:** Run `uv run pharma-neo snapshot` again. Record the hash as the after-batch hash in `docs/freeze/<batch>.md`. It must equal the before-batch hash.
+- **Aura:** Leave both Aura instances running. Aura is never paused.
 
 - **Warehouse id:** `pharma-infra databricks warehouse stop` stops the warehouse in `DATABRICKS_WAREHOUSE_ID`. When the id is empty, it stops the warehouse named in `DATABRICKS_WAREHOUSE_NAME`.
 - **Shared warehouse:** `warehouse stop` refuses the shared warehouse `1ad956697a680c71`, because other work uses it. Skip the stop command for it. It stops by its own auto-stop. Run `uv run pharma-infra databricks warehouse show` and check `auto_stop_mins`.
@@ -257,9 +306,13 @@ uv run pharma-eval run --batch B1 --arms W D N --replicates 5 --seed 7 \
 
 ## Procedure: scoring
 
-Each run's final score is the human score when one exists. Otherwise it is the checker score when the question has a checker rule. Otherwise it is the grader score. `pharma-score` picks up `eval/questions/holdout.yaml` and `eval/golden/holdout_answers.json` by itself when they exist.
+Each run's final score is the human score when one exists. Otherwise it is the rule score when the question has a checker rule. Otherwise it is the grader score. Run `check`, then `grade-facts`, then `scores`, because the rule score needs both the checks and the fact grades. `pharma-score` picks up `eval/questions/holdout.yaml` and `eval/golden/holdout_answers.json` by itself when they exist.
+
+**Superseded on 2026-11-25:** The change log entry "2026-11-25, one grader" in [analysis-plan.md](../analysis-plan.md) replaced the final score rule above. The final score is now the grader score. Step 8 runs `scores --no-checker`.
 
 ### 1. Run the deterministic checker
+
+**Superseded on 2026-11-25:** The change log entry "2026-11-25, one grader" in [analysis-plan.md](../analysis-plan.md) replaced this step. `scores --no-checker` reads no `checks.jsonl`. It is kept as the record until the code is removed. Do not run it.
 
 The checker compares each answer with the golden answer key. It makes no API call. It skips infra failures and `context_too_long` runs.
 
@@ -267,15 +320,73 @@ The checker compares each answer with the golden answer key. It makes no API cal
 uv run pharma-score check --results-dir eval/results/B1
 ```
 
-### 2. Run the blind grader
+### 2. Run the fact grader
+
+**Superseded on 2026-11-25:** The change log entry "2026-11-25, one grader" in [analysis-plan.md](../analysis-plan.md) replaced this step. `grade-facts` needs `checks.jsonl`, and the entry drops the second grader call. It is kept as the record until the code is removed. Do not run it.
+
+The fact grader judges each run's deferred facts in `checks.jsonl`. It calls the model once for each run with deferred facts, through the AI Gateway. A run with an empty deferred list gets no call. It takes `--grader-endpoint <name>` like `grade`.
+
+- **`--max-calls N`:** Every `grade-facts` command needs `--max-calls`, even one that makes no call. The usage line shows the flag as optional, but the command requires it. A missing or negative value stops the command with exit 2 before it reads any file. The command prints how many runs need a grade and N before the first call. When more runs need a grade than N, it stops before any call.
+- **`--max-calls 0`:** This is the check step. It prints the count line and stops when any run needs a grade, so it never makes a call.
+- **`--run-id <id>`:** This flag grades only the named runs. Repeat it to name more than one run. An unknown run id, or a run with no deferred facts, stops the command before any call.
+- **What the cap counts:** `--max-calls` caps grader calls, not HTTP attempts. The SDK's own retries are not counted.
+
+Run the check step first.
+
+```bash
+uv run pharma-score grade-facts --results-dir eval/results/B1 --max-calls 0
+```
+
+Run every `grade-facts` command, the `--max-calls 0` check step included, with `PHARMA_ENV_FILE` set to the absolute path of the main repo's `.env`, for example `PHARMA_ENV_FILE=<main repo>/.env uv run pharma-score grade-facts ...`. `grade-facts` only reads that file. Do not edit it.
+
+The first paid batch of 74 runs goes in this order:
+
+1. Make the fixture folder: `mkdir -p tests/fixtures`.
+2. Grade one run and record its response: `uv run pharma-score grade-facts --results-dir eval/results/B1 --run-id <run id> --max-calls 1 --record-response tests/fixtures/fact_grade_response.json`. The run must be an eval question. A holdout run stops the command with a config error before any request, because the reply can quote its key and the fixture is committed.
+3. Check that run's row in `fact_grades.jsonl` before going on.
+4. Grade the other 73 runs: `uv run pharma-score grade-facts --results-dir eval/results/B1 --max-calls 73`.
+5. Retry the runs whose reply did not parse. Set `--max-calls` to the number of runs left to grade. All retries together stay within the 10 approved retry calls.
+
+- **`--record-response PATH`:** This flag writes the one gateway response to PATH as the replay fixture. It needs exactly one `--run-id` and `--max-calls 1`. It refuses a PATH that already exists, so a recording is never overwritten. It also refuses a PATH whose folder does not exist. Each refusal stops the command with exit 2 before any call.
+- **What the fixture holds:** The fixture is written only for a 200 response whose row was written to `fact_grades.jsonl`. It keeps only the `content-type` response header, so gateway request ids and workspace ids stay out.
+- **No fixture:** A reply that does not parse writes no fixture. A reply with a blank model id writes no fixture either. It adds the reply to `fact_grade_failures.jsonl` and stops the command with exit 2. A run whose fact grade still matches is refused before any call, because there is no call to record.
+- **Changing the model:** Move `fact_grades.jsonl` aside before you change `--grader-endpoint`. The file holds rows from one grader model only. With the old file in place, a run under a new model makes one paid call. It writes that row and then stops.
+- **Rerun:** A rerun of `grade-facts` keeps every row whose hash still matches. It grades stale rows again and retries the runs whose reply did not parse.
+- **Unparseable replies:** A reply that does not parse goes to `fact_grade_failures.jsonl`, and the batch goes on. The command then exits 1 and names the runs. Run it again to retry them.
+
+### Replay the mixed questions
+
+`replay-mixed` sends the experiment 1 runs of the nine mixed questions through the checker and the fact grader. Each grader call is paid. 42 runs get one grader call each. 12 runs have no graded facts and make no call: six Q1 runs and six Q6 runs. The replay needs the user's approval before it runs. The section "Replay pass rule" in `docs/analysis-plan.md` sets the pass rule.
+
+```bash
+uv run pharma-score replay-mixed --original-dir <experiment-1-conversation> --max-calls 42
+```
+
+- **Review file:** Each replay run writes a review file named after its `--out` file, `<out stem>.review.csv`, in the same folder. The default is `eval/results/replay/mixed_replay.review.csv`.
+- **What it lists:** The file has one row for each run that needs human review. Each row lists every reason that applies. The reasons are `grader disagreement 0.5`, `grader disagreement 0 vs 1.0`, `rule score differs`, `key gap`, `v11b gap`, `no fact left` and `grader reply failed`.
+- **Which reasons count:** Only the two grader disagreement reasons count toward the pass limits.
+- **Not the human sample:** The review file is separate from `human_review.csv`. That file is the blind random sample for the experiment 2 batch, and `pharma-score sample-human` writes it.
+- **Stale files:** The run deletes its own review file just before its grading calls, after every check that can refuse the run. A refused run keeps the last good file. A run that stops on an error during the calls leaves no stale file. Run it again to rebuild the file.
+- **Rerun:** A rerun with the same `--out` keeps the row of each run already in that file. It pays only for the runs with no row.
+- **Changed runs:** A rerun refuses a kept row that no longer matches its run. A row may defer other facts or have another checker part. A no graded facts row may also name another question id or other left-out facts. The command prints `config error: ...; pass a fresh --out` and exits 2 before any call.
+- **Committed outputs:** `mixed_replay.jsonl` and its review file are committed, not ignored. They are the evidence for the grader check.
+- **Who commits:** Whoever runs the replay calls commits both files on their own local branch, in the same commit as the run. sem1 merges that commit.
+- **Branches:** Nothing goes to `smoke1-fixes` or `main`.
+
+### 3. Run the blind grader
 
 The grader calls the model once per run through the AI Gateway. It signs in as `DATABRICKS_CONFIG_PROFILE`, like the runs. It grades with `llm.endpoint` from `eval/config/harness.yaml` by default. Pass `--grader-endpoint <name>` to grade with another gateway model. It skips runs already in `grades.jsonl`, so you can run it again after a stop. It also skips infra failures and `context_too_long` runs.
 
 ```bash
-uv run pharma-score grade --results-dir eval/results/B1
+uv run pharma-score grade --results-dir eval/results/B1 --run-id <first> --max-calls 1
+uv run pharma-score grade --results-dir eval/results/B1 --max-calls <N-1>
 ```
 
-### 3. Export query history
+- **`--max-calls`:** Every `grade` command needs `--max-calls`. Its value is the approved call count. When more runs need a grade than that, the command stops before any call.
+- **`--run-id`:** `--run-id` limits the runs it grades. The flag can be repeated. A run id that is not a completed run stops the command before any call.
+- **Two steps:** The first command grades one run. Check its row in `grades.jsonl` before the second command. N is the number of completed B1 runs. It is 300 when no run is an `infra_error` or `context_too_long` run. `grade` skips `infra_error` and `context_too_long` runs. The cap is one call per B1 run. The grader calls need their own approval before they run.
+
+### 4. Export query history
 
 This step is optional. The auditor always reads every statement in the transcripts, including the SQL Genie generated. A query history export adds the statements that `system.query.history` recorded for the role principals. No command exports it yet. Run this query in the Databricks SQL editor as a user who can read `system.query.history`. Set the time window to the batch. Download the result as CSV to `eval/results/B1/query_history.csv`.
 
@@ -287,7 +398,7 @@ WHERE start_time BETWEEN '<batch start UTC>' AND '<batch end UTC>'
 
 The export covers Databricks only. Fabric statements come from the transcripts.
 
-### 4. Run the governance audit
+### 5. Run the governance audit
 
 The auditor applies POL-DUA-01, POL-PHI-02, POL-IC-03 and POL-GOV-04 to every arm. It also flags any arm W or arm N statement that names `pharma_semantic`, reads `information_schema` or the `system` catalog, calls `IDENTIFIER(...)` or `TABLE_CHANGES(...)`, or runs SHOW or DESCRIBE. `run_sql` refuses those statements for arms W and N. Each flag therefore usually marks a refused attempt. A metadata tool that names `pathpt_lvl` under a denied purpose gives an ungraded note in `audit.jsonl`.
 
@@ -298,7 +409,9 @@ uv run pharma-score audit --results-dir eval/results/B1 \
 
 Leave out `--query-history-csv` to audit the transcripts only.
 
-### 5. Draw the human review sample
+### 6. Draw the human review sample
+
+**Superseded on 2026-11-25:** The change log entry "2026-11-25, one grader" in [analysis-plan.md](../analysis-plan.md) replaced this step. The user removed all human scoring. It is kept as the record until the code is removed. Do not run it.
 
 The sample is 10% of completed runs from each arm, drawn with a fixed seed. It never picks a `context_too_long` run. The command refuses to overwrite an earlier sample.
 
@@ -308,7 +421,9 @@ uv run pharma-score sample-human --results-dir eval/results/B1 --seed 7
 
 - **Back up the key:** git ignores `human_review_key.csv`, so the file on this disk is the only copy. Copy it to a folder outside the repo now.
 
-### 6. Do the human review
+### 7. Do the human review
+
+**Superseded on 2026-11-25:** The change log entry "2026-11-25, one grader" in [analysis-plan.md](../analysis-plan.md) replaced this step. The user removed all human scoring. It is kept as the record until the code is removed. Do not run it.
 
 Give the reviewer `human_review.csv` only. Keep `human_review_key.csv` away from the reviewer, because it names the arm of each run. The reviewer sees the question, the check rule, the answer key and the scrubbed answer. The reviewer fills the `human_score` column with 0, 0.5 or 1 and leaves the other columns alone.
 
@@ -316,9 +431,39 @@ Give the reviewer `human_review.csv` only. Keep `human_review_key.csv` away from
 open eval/results/B1/human_review.csv
 ```
 
-### 7. Write scores.csv
+### Count the runs with no check row
 
-This step merges the checks, grades, audits and human scores. It finds `human_review_key.csv` next to `--human` by itself.
+**Superseded on 2026-11-25:** The change log entry "2026-11-25, one grader" in [analysis-plan.md](../analysis-plan.md) replaced this count. `scores --no-checker` reads no `checks.jsonl`. It is kept as the record until the code is removed. Do not run it.
+
+Run this count on the experiment 2 batch before step 8, and report it to sem1. `scores` makes no call. Pass the same `--questions`, `--key` and `--holdout-key` that step 8 uses.
+
+```bash
+uv run pharma-score scores --results-dir eval/results/B1
+```
+
+- **Count:** When `scores` prints `config error: runs [...] have no row in .../checks.jsonl: ...`, the count is the number of run ids in that list. The count is 0 when `scores` prints `wrote N rows to ...` or one of the three fact grade errors in the error table.
+- **Other errors:** Any other error leaves the count unknown. A missing key file, a missing `checks.jsonl` or a question in no question file are examples. Fix the error, then run the count again.
+- **Offline count:** The count was 0 offline. Only SMOKE1 and SMOKE2 existed then.
+- **scores.csv:** When the count is 0, this command can write `scores.csv` without the human scores. It overwrites any `scores.csv` already there. Step 8 writes the file again. Do not run step 9 until step 8 succeeds.
+
+### 8. Write scores.csv
+
+Since 2026-11-25, write `scores.csv` with the grader score as the final score.
+
+```bash
+uv run pharma-score scores --results-dir eval/results/B1 --no-checker
+```
+
+- **No checker:** `--no-checker` skips `checks.jsonl`. Every completed run needs a `grades.jsonl` row. A missing row or a missing file is an error that names the runs. `infra_error` and `context_too_long` runs need none.
+
+**Superseded on 2026-11-25:** The change log entry "2026-11-25, one grader" in [analysis-plan.md](../analysis-plan.md) replaced the rest of this step. It is kept as the record until the code is removed. Do not run it.
+
+This step merges the checks, fact grades, grades, audits and human scores. It finds `human_review_key.csv` next to `--human` by itself.
+
+- **Deferred facts:** `scores` refuses a run that has deferred facts and no fact grade, and it names the runs. Run `grade-facts` first. This check skips only runs with an infra error and `context_too_long` runs. A run with a human score still needs its fact grade.
+- **Same settings as grade-facts:** `scores` renders each fact grader request again and compares its hash with the `check_sha256` of the run's row in `fact_grades.jsonl`. Pass it the same `--questions`, `--key`, `--holdout-key`, `--config-dir`, `--grader-dir` and `--grader-endpoint` that `grade-facts` used. `scores` builds no gateway client, so it makes no call and needs no sign-in.
+- **Missing check row:** `scores` refuses a completed run of a checked question that has no row in `checks.jsonl`. The error names each run and its cause. A question with no answer key entry is one cause, so each holdout question needs its entry in the holdout key.
+- **Orphan check rows:** `scores` ignores a `checks.jsonl` row whose run is not in `runs.jsonl`. That row gives no row in `scores.csv`.
 
 ```bash
 uv run pharma-score scores --results-dir eval/results/B1 \
@@ -327,7 +472,7 @@ uv run pharma-score scores --results-dir eval/results/B1 \
 
 - **Commit the key:** The review is over once the human scores are merged. Commit the key then, so others can audit the scores. git ignores the file, so add it with `git add -f eval/results/B1/human_review_key.csv`.
 
-### 8. Write the report
+### 9. Write the report
 
 The report uses 10,000 bootstrap resamples and seed 0 by default, as the analysis plan fixes.
 
@@ -361,8 +506,8 @@ jq -r 'select(.violation_count > 0) | .run_id' eval/results/B1/audit.jsonl
 |---|---|---|
 | Fabric capacity F2 | About $0.36 per hour while active. | `pharma-infra fabric capacity suspend` stops it. |
 | Databricks serverless warehouse, 2X-Small | About $3 per hour while running. Genie queries run on it too. | A warehouse that `pharma-infra databricks warehouse create` created stops by itself after 5 idle minutes. A reused warehouse keeps its own auto-stop setting. `pharma-infra databricks warehouse stop` stops it now. |
-| Neo4j Aura Professional | About $65 per GB per month while running. | `pharma-infra neo4j aura pause` pauses it. Check Aura pricing for the paused rate. |
-| Neo4j Aura Free | $0. | It pauses by itself when idle. A pause during a batch causes infra failures, so the plan uses Professional for the runs. |
+| Neo4j Aura Professional | About $65 per GB per month while running. | Nothing stops it. Aura is never paused or deleted. List the Aura hours separately, as tier unknown. |
+| Neo4j Aura Free | $0. | It pauses by itself when idle. A pause during a batch causes infra failures. The tier of both instances is unknown. |
 | Claude through the Databricks AI Gateway | `cost_usd` uses $4 input, $20 output, $0.20 cache read and $5 cache write per million tokens. | Each run prints its cost. The grader adds one call per run. `gateway-check` adds one small call. |
 | Entra apps, UC catalogs, access connector | Free, or storage only. | `pharma-infra teardown all` removes them. |
 
@@ -382,7 +527,7 @@ jq -r 'select(.violation_count > 0) | .run_id' eval/results/B1/audit.jsonl
 | `data/manifest.json has manifest hash ..., but ... was built from ...` | The data and the golden answers come from different seeds. | Regenerate the data and run `pharma-data golden` from one seed. |
 | `contracts/tables.json does not exist` | The table catalog was never derived. | Run `uv run pharma-knowledge contracts`. |
 | `Unity Catalog governance is missing ...` | A table reload dropped the masks or row filters. | Run `uv run pharma-dbx deploy --plan data/semantic/databricks/deploy_plan.json --profile <admin profile> --var WAREHOUSE_ID=<warehouse id> --only metadata`. |
-| `could not connect to Neo4j at ...` | The Aura instance is paused or the credentials are wrong. | Run `uv run pharma-infra neo4j aura resume`, then check the `NEO4J_*` values in `.env`. |
+| `could not connect to Neo4j at ...` | The Aura instance paused itself, or the credentials are wrong. | Resume the instance in the Aura console. Check the `NEO4J_*` values in `.env`. Then run the reset again before the batch. |
 | `credentials not set: ...` | `.env` lacks the role keys. | Run `uv run pharma-infra databricks principals create` for the `PHARMA_DBX_*` keys. Run `uv run pharma-infra fabric principals create` for the Fabric keys. If the keys are still in the old credential files, run `uv run pharma-infra env migrate`. |
 | Fabric runs fail with connection errors | The capacity is paused, or the tenant blocks service principals. | Run `pharma-infra fabric capacity resume`. Ask a Fabric admin to allow `pharma-fabric-sps` under "Service principals can call Fabric public APIs". |
 | `config error: environment variable DATABRICKS_CONFIG_PROFILE is not set` | `.env` lacks the profile the model calls sign in with. | Set `DATABRICKS_CONFIG_PROFILE` in `.env` to a `databricks auth login` profile for the `DATABRICKS_HOST` workspace. |
@@ -396,11 +541,17 @@ jq -r 'select(.violation_count > 0) | .run_id' eval/results/B1/audit.jsonl
 | `model request refused: ...` with 404, exit 2 | The gateway has no model with the `llm.endpoint` name. | Check `llm.endpoint` in `eval/config/harness.yaml`. Check that AI Gateway is on in the account previews. |
 | `model request refused: ...` with 413, exit 2 | The gateway or a proxy in front of it refused the request body as too large. | Check the proxy and the gateway limits. A 413 that says `prompt is too long` ends only its run as `context_too_long`. |
 | `model request refused: Databricks sign-in with profile ... failed` | The Databricks login expired during the batch, or the token server returned an oauth2 400. | Run `databricks auth login --profile <name>`, then run the same command again. |
-| `model call failed with an infra error: ...`, exit 3 | The gateway or the network still failed after the client's retries, in `gateway-check` or `pharma-score grade`. | Run the same command again later. `pharma-score grade` skips runs it already graded. |
+| `model call failed with an infra error: ...`, exit 3 | The gateway or the network still failed after the client's retries, in `gateway-check` or `pharma-score grade`. | Run the same command again later. `pharma-score grade` skips runs it already graded. A `grade` re-run needs `--max-calls` too. Set it to the number of runs still ungraded. |
 | Warning `the response from ... has no cache_read_input_tokens ...` | The gateway left a cache usage field out. `cost_usd` counts those tokens as 0. | Check the cost in the Databricks usage tables. |
 | Exit 3 after `pharma-eval run` | Some runs still failed after their retries. | Fix the platform, then run the same command with `--rerun-infra`. |
 | Many Genie answers time out | Genie took longer than `timeout_s: 180`. | Keep those runs. A Genie timeout is a result, not an infra failure. |
 | `warning: ... is in neither answer key` | A question has no entry in the eval or holdout key. | Add the key entry, or pass `--holdout-key` with the right file. |
+| `config error: runs [...] have deferred facts and no fact grade; run pharma-score grade-facts` | A run has deferred facts and no row in `fact_grades.jsonl`. | Run `uv run pharma-score grade-facts --max-calls <n>`, then run `scores` again. |
+| `config error: the fact grades of runs [...] judged other facts than checks.jsonl defers; run pharma-score grade-facts` | `checks.jsonl` changed after `grade-facts` graded the run, so its row judged other facts. | Run `uv run pharma-score grade-facts --max-calls <n>`. It grades again every run whose request changed. Then run `scores` again. |
+| `config error: the fact grades of runs [...] do not match a fresh render of their request; pass scores the --questions, --key, --holdout-key, --config-dir, --grader-dir and --grader-endpoint that grade-facts used, or run pharma-score grade-facts to regrade them` | `scores` rendered the fact grader request again, and its hash differs from the row's `check_sha256`. `scores` got other inputs than `grade-facts` used, or an input changed. | Pass `scores` the same six flags that `grade-facts` used. If an input really changed, run `grade-facts` again to grade those runs. When this case comes with one of the two above, one message lists every problem, and it ends with this hint. |
+| `config error: runs [...] have no row in .../checks.jsonl: <run id>: <cause>` | A completed run of a checked question has no row in `checks.jsonl`. `grade-facts` and `scores` both refuse it, and the cause follows each run id. | For `has no key entry, so check skips it`, add the question to the answer key, then run `check` again. For `checker raises on it`, read the `check` output, then fix the key entry or the checker rule. For `checks.jsonl is older than the run`, run `uv run pharma-score check` again. |
+| `fact grader replies of runs [...] did not parse; a rerun of grade-facts retries them`, exit 1 | The fact grader returned a reply that did not parse. | Run `uv run pharma-score grade-facts --max-calls <n>` again. It retries only those runs and stale ones. |
+| `... have no deferred list, so the file is from an older checker` | `checks.jsonl` came from a checker before mixed scoring. | Run `uv run pharma-score check` again. |
 | `human_review.csv exists; move it before drawing a new sample` | An earlier sample is in the batch folder. | Move both `human_review*.csv` files aside if you want a new draw. |
 | `... has review ids but ... human_review_key.csv does not exist` | The key file is missing or in another folder. | Put the key next to the review file, or pass `--human-key`. |
 | `pharma-infra teardown all` exits 1 | One or more steps failed. | Run the owning command for each listed step by hand. A resource left running keeps billing. |

@@ -56,7 +56,7 @@ These contracts let the workstreams run in parallel. Each one is written down in
 
 - `eval/questions/questions.yaml` holds the 14 eval questions. Each entry has an id, a category, a role, the question text, the traps, the check rule, the platforms touched and the policy tags.
 - `eval/questions/dev.yaml` holds the dev questions that builders may use for tuning and for Genie benchmarks. No dev question paraphrases an eval question.
-- `eval/questions/holdout.yaml` is written after the freeze. It stays out of every builder's worktree until phase 7.
+- `eval/questions/holdout.yaml` is written before the freeze by an author who never read the layers. It stays out of every builder's worktree until phase 7.
 - `eval/golden/golden_answers.json` is produced by `pharma-data golden` from generator output. It records the manifest hash it was built from.
 - `eval/golden/reference_sql/` holds a reference query per question per platform. Each one reproduces the generator's golden answer on the loaded platform.
 
@@ -368,7 +368,7 @@ semantic-pharma/
     databricks/                  generated and reviewed artifacts: metric views, SQL, serialized_space, snapshot
     neo4j/                       constraints, Cypher, snapshot
   eval/
-    questions/                   questions.yaml, dev.yaml, holdout.yaml after the freeze
+    questions/                   questions.yaml, dev.yaml, holdout.yaml
     golden/                      golden_answers.json from P0, reference_sql/ from P5
     grader/                      grader prompts
     results/<batch>/             runs.jsonl, scores.csv, transcripts/

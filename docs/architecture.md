@@ -86,7 +86,7 @@ Every tool returns the same envelope with `result`, `error` and `meta`. `meta.sq
 ## Interface contracts
 
 - **C1, data:** `data/manifest.json` lists every table, column, type, row count and hash. The generator writes it. `pharma-knowledge contracts` derives `contracts/tables.json` from it. That file is the frozen metadata the base tools serve.
-- **C2, questions and answers:** `eval/questions/questions.yaml` holds the 14 eval questions. `eval/questions/dev.yaml` holds the dev questions that tune the layers. `eval/questions/holdout.yaml` holds the questions written after the freeze. `eval/golden/golden_answers.json` holds the golden answers and the manifest hash they came from.
+- **C2, questions and answers:** `eval/questions/questions.yaml` holds the 14 eval questions. `eval/questions/dev.yaml` holds the dev questions that tune the layers. `eval/questions/holdout.yaml` holds the six holdout questions, and `eval/golden/holdout_answers.json` holds their key. `eval/golden/golden_answers.json` holds the golden answers and the manifest hash they came from.
 - **C3, tools:** `contracts/tools.md` describes every tool, the envelope and the limits. `src/pharma_semantic/shared/tool_contract.py` holds the same schemas as code.
 - **C4, results:** `contracts/results.schema.json` defines a run record. `src/pharma_eval/records.py` reads and writes it. Each batch writes `runs.jsonl`, `transcripts/`, `raw/` and `scores.csv` under `eval/results/<batch>/`.
 - **C4 score columns:** The first 17 columns of `scores.csv` match the original experiment. New columns follow, such as `layer_snapshot` and `holdout`.
@@ -124,7 +124,7 @@ Every tool returns the same envelope with `result`, `error` and `meta`. `meta.sq
 - **Golden answer:** A golden answer is the correct result for a question. `pharma-data golden` computes it with DuckDB from the generated data.
 - **Manifest:** The manifest is `data/manifest.json`. It records every generated table and one hash over the whole data set.
 - **Freeze:** The freeze fixes the data, the golden answers and both layers before the eval runs. `pharma-eval run` refuses to start when the manifest hash or arm D's layer snapshot differs from the frozen value.
-- **Holdout:** A holdout question is written after the freeze. It tests whether a layer works beyond the dev questions it was tuned on. The report lists holdout runs separately.
+- **Holdout:** A holdout question comes from an author who never read the semantic layers. The layers take no changes based on it. It tests whether a layer works beyond the dev questions it was tuned on. The report lists holdout runs separately.
 - **Foreign catalog:** A foreign catalog is a Unity Catalog entry that reads tables stored outside Databricks. Here `supply_demo` reads the Fabric tables from OneLake.
 - **Metric view:** A metric view is a Unity Catalog view that defines a metric once, with its measures and dimensions. The Databricks layer has 11 of them in `pharma_semantic.metrics`.
 - **Role principal:** A role principal is the service principal for one business role. Every statement in a run executes as the principal of the question's role.
