@@ -148,6 +148,20 @@ Each package under `src/` has a console script in `pyproject.toml`. The project 
 - **Neo4j Aura:** The Aura instance holds the Neo4j layer as one graph. The graph has 39 node labels. They cover the catalog, the business concepts, the policies, the reference sets and the bill of materials.
 - **Root `.env`:** The file holds every setting and credential. Copy it from `.env.sample`. Git ignores it, and it has mode 600. Every command reads it at start, and a variable set in the shell wins. The create commands write their ids and credentials into it.
 
+### Who writes the SQL
+
+In every arm, the agent can write its own SQL and run it with `run_sql`. The layers mostly change what the agent knows before it writes that SQL. Only arm D has a layer that writes SQL for it.
+
+- **Arm W:** The agent writes all of its SQL. It works from the table names, the short table descriptions and a few sample rows.
+- **Arm D:** The agent writes its own SQL, or it asks Genie. Genie writes the SQL from the layer's descriptions, metric views, instructions and example queries, then runs it. The `uc_*` tools and `uc_describe` run fixed SQL that the code builds, so the agent does not write it.
+- **Arm N:** The graph does not write SQL. `get_context` gives the agent the matching terms, tables, rules and policies, and the agent then writes its own SQL. The four graph tools run graph queries on Aura and run no SQL.
+
+### Where the SQL runs
+
+- **Databricks SQL:** A `run_sql` call on Databricks runs on the SQL warehouse as the role's service principal. Genie's SQL and the `uc_*` tools also run on a Databricks warehouse as that principal, so the masks and row filters apply.
+- **Fabric SQL:** A `run_sql` call on Fabric goes straight to the Fabric SQL analytics endpoint. It does not pass through Databricks.
+- **Fabric data through Databricks:** Genie and the UC functions read the Fabric tables as `supply_demo.dbo.<table>`. That SQL runs on the Databricks warehouse, which reads the Fabric files in OneLake directly. One query can therefore join data from both platforms. Arms W and N query each platform on its own and combine the results themselves.
+
 ## The three arms
 
 All arms share one harness, one model, one set of questions and the C3 limits. Every arm gets the three base tools.
