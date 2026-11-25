@@ -4,6 +4,104 @@
 
 The project tests whether a semantic layer helps an agent answer pharma questions over data that sits on two platforms. A generator writes 43 tables. Databricks Unity Catalog holds 29 of them, and a Fabric Lakehouse holds the other 14. One shared knowledge source compiles into two layers. The Databricks layer lives in Unity Catalog and a Genie space. The Neo4j layer lives in an Aura graph. Three agent arms answer the same questions with different tools. The scorer then grades each answer and audits the SQL each run executed.
 
+## Main components
+
+### Data generator: pharma-data
+
+`pharma-data` creates the whole fictional data set from one seed.
+
+- **Tables:** The generator writes 43 parquet tables to `data/`. Databricks gets 29 of them, and Fabric gets 14.
+- **Traps:** The generator plants every trap in the data, such as deprecated tables and an NDC format that differs across platforms.
+- **Manifest:** The generator writes `data/manifest.json`. It lists every table, column and row count, plus one hash over the whole data set.
+- **Golden answers:** The `golden` subcommand computes each question's answer with DuckDB from the same data.
+- **Repeatable:** The same seed always gives the same data and the same answers.
+
+### Loader: pharma-load
+
+`pharma-load` copies the generated tables to the two platforms.
+
+- **Databricks load:** The loader stages the tables through a UC volume into the `pharma_demo` catalog.
+- **Fabric load:** The loader writes the tables to the `SUPPLY_DEMO` Lakehouse through the OneLake API.
+- **Verify:** The `verify` subcommand checks the loaded data on both platforms against the manifest.
+
+### Azure Databricks
+
+Databricks holds the commercial data, the Databricks layer and the SQL warehouse.
+
+- **`pharma_demo` catalog:** The catalog holds 29 tables in 6 schemas.
+- **`supply_demo` foreign catalog:** The catalog shows the 14 Fabric tables inside Databricks. It reads OneLake directly, so no data is copied.
+- **SQL warehouse:** A serverless SQL warehouse runs every Databricks statement, including the SQL that Genie writes.
+- **Query history:** `system.query.history` records every statement. The auditor can match it to the run records.
+- **AI Gateway:** Every model call from the harness and the grader goes through the Databricks AI Gateway.
+
+### Microsoft Fabric
+
+Fabric holds the supply chain data.
+
+- **Lakehouse:** The `SUPPLY_DEMO` Lakehouse holds 14 tables in the `dbo` schema.
+- **SQL analytics endpoint:** Agents query Fabric through a read-only T-SQL endpoint. The endpoint has no recursive CTE.
+- **Sign-in:** In the default `azure_cli` mode, every Fabric query runs as the operator's `az login`.
+
+### Shared knowledge: pharma-knowledge
+
+The shared knowledge is the one source that both semantic layers compile from.
+
+- **YAML source:** 13 YAML files in `semantic/shared/knowledge/` hold the concepts, metrics, rules, policies, join paths and reference sets.
+- **Validate:** `pharma-knowledge validate` checks every table, column and rule against the manifest. Errors block the freeze.
+- **Contracts:** `pharma-knowledge contracts` writes `contracts/tables.json`. That file is the frozen metadata the base tools serve.
+- **Reference import:** `pharma-knowledge import-reference` checks and imports the reference sets that the warehouses do not hold.
+
+### Databricks semantic layer: pharma-dbx
+
+`pharma-dbx` is the command that builds the Databricks layer. The layer itself is three things: the `pharma_semantic` catalog, the UC metadata on the `pharma_demo` tables, and the Genie space. Arm D uses this layer.
+
+- **Compile:** `pharma-dbx compile` reads the manifest, the shared knowledge, the dev questions and the reference rows. It writes SQL files, metric view files, the Genie space and a deploy plan. Two compiles of the same inputs write the same bytes.
+- **Deploy:** `pharma-dbx deploy` runs the deploy plan through the SQL warehouse and the Databricks REST API. It runs in three phases: build, metadata and knowledge. Every step is safe to run again.
+- **Build phase:** The build phase creates the `pharma_semantic` schemas, the reference tables, the 4 mirrored UC functions and the 11 metric views.
+- **Metadata phase:** The metadata phase sets the table and column comments, the informational keys, the certification tags, the column mask and the row filter.
+- **Knowledge phase:** The knowledge phase creates the domains and the Genie space. The live deploy skips the knowledge pages, because the Pages API is gated.
+- **Snapshot:** `snapshot.json` holds the arm D hash. The hash covers the Genie space, the UC metadata and the metric views.
+
+### Neo4j layer: pharma-neo
+
+`pharma-neo` builds the Neo4j layer in an Aura graph. Arm N uses this layer.
+
+- **Render:** `pharma-neo render` writes the schema and load Cypher from the graph model. The model has 39 node labels.
+- **Build:** `pharma-neo build` loads the catalog, the business semantics, the bill of materials and the reference sets into the graph. Every write is a MERGE, so a rebuild is safe.
+- **Check:** `pharma-neo check` compares the graph with the build plan and the source row counts.
+- **Snapshot:** `pharma-neo snapshot` writes a sorted Cypher export of the graph. The SHA-256 of that export is the arm N hash.
+- **Both platforms:** The graph describes the Databricks and the Fabric tables in one model.
+
+### Mirrored tools
+
+Arms D and N get four helper tools that do the same jobs. Each tool takes the same inputs on both platforms and returns the same facts. Arm D's versions run as SQL functions in Databricks. Arm N's versions run as queries on the graph. A score gap on these tools therefore comes from the platform, not from the tool.
+
+- **Supplier exposure:** The tool starts from a supplier and follows its parts through the bill of materials. It returns the finished products and customers that the supplier's problem would reach.
+- **Lead times:** The tool returns how long a part takes to become a finished product at each distribution center.
+- **Reference data:** The tool looks up facts that no warehouse table holds, such as supply contracts, list prices and approved substitutes.
+- **Policy check:** The tool says whether a role may use certain tables for a given purpose. It also names the allowed alternative.
+- **Not mirrored:** Each arm also has its own way to find context. Arm D asks Genie and reads the rich table descriptions. Arm N asks the graph for every fact linked to the question in one call.
+
+### Eval harness: pharma-eval
+
+`pharma-eval run` runs the agent on each question for each arm.
+
+- **One model:** Every arm uses Claude Opus 5.5 through the AI Gateway.
+- **Tool sets:** The harness builds one tool set per arm. Arm W gets the base tools. Arm D adds Genie, UC metadata and the mirrored UC functions. Arm N adds the graph tools.
+- **Role principals:** Every SQL statement in a run executes as the service principal of the question's role.
+- **Guards:** The read-only SQL guard and the semantic fence check each statement before it runs.
+- **Freeze check:** The run stops before it connects to anything if the data hash or the arm D hash differs from the frozen value.
+- **Records:** Each run writes one record to `runs.jsonl` and one transcript.
+
+### Scorer: pharma-score
+
+`pharma-score` scores and audits a batch after the runs end.
+
+- **Check:** The checker scores the facts it can read from each run with fixed rules.
+- **Grade:** The LLM grader judges the other facts from a blind copy of the answer.
+- **Audit:** The auditor reads every SQL statement from every arm and flags policy violations.
+- **Scores and report:** The scorer writes `scores.csv` and the report.
+
 Related docs:
 
 - [knowledge-layers.md](knowledge-layers.md) explains how the shared knowledge becomes the two layers.

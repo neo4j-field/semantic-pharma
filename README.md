@@ -1,26 +1,53 @@
 # semantic-pharma
 
-semantic-pharma tests which semantic layer helps an AI agent answer pharma business questions correctly and safely. One generated dataset is split across Azure Databricks and Microsoft Fabric. Three agents answer the same questions over that data. Each agent gets a different layer, and a shared harness scores every answer.
+semantic-pharma tests whether a semantic layer helps an AI agent answer business questions correctly and safely. A semantic layer is the business knowledge that raw tables lack: what each table means, how each metric is computed, which tables are out of date and which data a policy forbids. The project builds the same knowledge two ways, once in Databricks and once in a Neo4j graph. It then asks three AI agents the same questions and scores every answer the same way.
 
 ![Architecture](docs/images/architecture.svg)
 
-## What it compares
+## Why this test
 
-Each agent is called an **arm**. The arms differ only in the semantic layer. The model, the questions, the data and the base tools stay the same.
+An AI agent that sees only raw tables has to guess what the data means. It can pick an out-of-date table, compute a metric the wrong way or read data that a policy forbids. A semantic layer should fix that. This project measures how much each layer helps, and at what cost and speed.
 
-- **Arm W:** Arm W is the control. It sees only the warehouses and the base SQL tools.
-- **Arm D:** Arm D uses a Databricks-only semantic layer. The layer holds Unity Catalog metadata, metric views, UC functions, a Genie space and a foreign catalog that reads the Fabric data through OneLake.
-- **Arm N:** Arm N uses a Neo4j Aura knowledge graph that spans both platforms. Its tools are `get_context`, `trace_supply_exposure`, `get_lead_times`, `get_reference` and `check_policy`.
+The project follows an earlier demo that compared a SQL-only agent with a Neo4j agent. That demo gave business knowledge and a policy gate only to the Neo4j agent. This project gives the same knowledge and the same rules to every agent, so a score gap comes from the layer itself. [Comparison with the original demo](docs/comparison.md) has the details.
 
-## Highlights
+## The company and the data
 
-- **One knowledge source:** Both layers compile from the same files in `semantic/shared/knowledge/`. Neither layer holds business knowledge that the other lacks.
-- **Two platforms:** Databricks holds 29 tables in `pharma_demo`. Fabric holds 14 supply tables in the Lakehouse `SUPPLY_DEMO`.
-- **Planted traps:** The generator plants the traps each question checks and computes the golden answers with DuckDB.
-- **Equal governance:** Every run signs in as its role's service principal. Unity Catalog masks and row filters apply to every arm, and one auditor reads every query.
-- **Fair scoring:** A deterministic checker scores first. A blind LLM grader follows, and a human reviews a 10% sample.
-- **Frozen layers:** Both layers freeze before the full runs. A holdout question set is written after the freeze.
-- **Comparable output:** Results land in `scores.csv`. The file keeps the original experiment's columns and adds new ones.
+- **Fictional company:** The data describes a made-up eye-care drug company. It covers sales, prescriptions, insurance claims, sales reps, market share and the supply chain.
+- **Two platforms:** The sales and market data sits in Azure Databricks, in 29 tables. The supply chain data sits in Microsoft Fabric, in 14 tables. Some questions need data from both.
+- **Generated data:** One command builds all the data from a fixed seed. The same seed always gives the same data.
+- **Planted traps:** The data hides traps on purpose, such as an out-of-date copy of a table, a renamed column or a restricted patient table. Each question checks for one or more traps.
+- **Answer keys:** The same code that builds the data also computes the right answer to every question. The keys always match the data.
+
+## The three arms
+
+Each agent is called an **arm**. All three arms use the same AI model, Claude Opus 5.5, with the same instructions, questions and data. They differ only in the knowledge they can reach.
+
+- **Arm W, warehouse only:** Arm W is the control. It can list tables, read a table's short description and run read-only SQL. It must work out the business meaning on its own.
+- **Arm D, Databricks layer:** Arm D also gets a semantic layer built inside Databricks. It can ask Genie, the Databricks data assistant, to answer a question with SQL. It can read rich descriptions of every table and metric. Databricks also shows the Fabric supply tables in place, so arm D can join both platforms in one query.
+- **Arm N, Neo4j layer:** Arm N also gets a Neo4j knowledge graph that describes both platforms. One call returns the business terms, tables, rules and policies that match a question. The graph also links each part to the products it goes into.
+- **Shared helpers:** Arms D and N both get four helper tools. They trace a supplier's problem to the products it affects, look up lead times, fetch reference data and check a data-use policy. Each helper takes the same inputs on both platforms.
+
+## How a test works
+
+- **Questions:** Fourteen questions make up the main test. Six holdout questions are written after the layers freeze, to catch a layer tuned only to the main questions. Ten practice questions let builders tune the layers.
+- **Roles:** Each question comes from a business role, such as supply planning or field sales. The agent queries the data under that role's own account, so the platform's access rules apply to every arm.
+- **Agent loop:** The agent reads the question, calls tools, reads the results and repeats. It stops when it answers, or after 25 turns. Every tool is read-only.
+- **Frozen layers:** Both layers are fingerprinted before the scored runs. A changed layer gets a different fingerprint, so any change during the test shows.
+- **Full batch:** The full batch asks every question five times per arm, for 300 runs. The runs from all three arms are shuffled into one random order.
+
+## How answers are scored
+
+- **Rule checker:** A rule checker compares the facts in each answer with the answer key. The same answer always gets the same score.
+- **AI grader:** An AI grader judges the facts the rules cannot read. It does not know which arm wrote the answer, because tool and layer names are hidden from it.
+- **Score:** An answer scores 1 when every fact is right. It scores 0.5 when every main fact is right, and 0 otherwise.
+- **Policy audit:** An auditor reads every SQL statement from every arm, including the SQL that Genie writes. It counts each policy break, such as a read of restricted patient data.
+- **Cost and speed:** Each run records its token cost, its time and its number of turns.
+- **Results:** Each arm gets a mean score with a 95% range. The report compares arm D with arm W, and arm N with arm W.
+
+## Status
+
+- **Smoke batches:** Two small check batches ran, each with 9 runs. They found harness bugs, and every fix applied to all three arms.
+- **Full batch:** The pilot and the full 300-run batch have not run yet. No result so far supports a claim about which arm is better.
 
 ## Quick start
 
@@ -37,13 +64,13 @@ The project needs Python 3.13 and [uv](https://docs.astral.sh/uv/). The cloud st
 
 ## Commands
 
-- **`pharma-data`:** This command generates the parquet dataset and the golden answers.
-- **`pharma-load`:** This command loads the data into Databricks and Fabric. It verifies that each table exists and checks its types, row count and fingerprint, plus any extra tables.
-- **`pharma-knowledge`:** This command validates and compiles the shared knowledge source.
-- **`pharma-dbx`:** This command builds and deploys the Databricks layer for arm D.
-- **`pharma-neo`:** This command builds and loads the Neo4j graph for arm N.
-- **`pharma-eval`:** This command runs the agents and records each run.
-- **`pharma-score`:** This command scores the runs and writes `scores.csv`.
+- **`pharma-data`:** This command builds the fictional dataset and computes the answer keys.
+- **`pharma-load`:** This command loads the data into Databricks and Fabric. It then checks that each table arrived whole, with the right types and row counts.
+- **`pharma-knowledge`:** This command checks the shared knowledge files against the data. A wrong table or column name stops the build.
+- **`pharma-dbx`:** This command builds the Databricks layer for arm D and deploys it to the workspace.
+- **`pharma-neo`:** This command builds the Neo4j graph for arm N and loads it into Aura.
+- **`pharma-eval`:** This command runs the three agents on the questions and records every run.
+- **`pharma-score`:** This command scores and audits the runs, then writes one results row per run.
 - **`pharma-infra`:** This command creates, checks, pauses and deletes the cloud resources.
 
 ## Documentation
@@ -55,6 +82,7 @@ Overviews:
 - [Pipeline](docs/pipeline.md): each stage from data generation to the write-up, with phases P0 to P8.
 - [Knowledge layers](docs/knowledge-layers.md): how one knowledge source becomes the Databricks layer and the graph.
 - [Evaluation](docs/evaluation.md): how one run is scored, audited and reported.
+- [Comparison](docs/comparison.md): how this project differs from the original demo, with the early numbers side by side.
 
 Runbooks:
 
