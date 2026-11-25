@@ -285,3 +285,91 @@ def test_the_command_requires_the_expected_id(
 
 def test_a_refusal_is_a_settings_error() -> None:
     assert issubclass(ResetRefusedError, SettingsError)
+
+
+SCORED_OUT = Path("semantic/neo4j/snapshot/layer.cypher")
+
+
+def test_a_dev_reset_without_out_is_refused(
+    cli_env: CliEnv,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv(INSTANCE_VAR, "dev")
+    assert main(["reset", "--expect-db-id", DB_ID]) == 2
+    assert "outside semantic/neo4j/snapshot/" in capsys.readouterr().err
+    assert cli_env.connect.calls == []
+    assert not (tmp_path / "semantic").exists()
+
+
+@pytest.mark.parametrize(
+    "out",
+    [
+        "semantic/neo4j/snapshot/layer.cypher",
+        "./semantic/neo4j/snapshot/layer.cypher",
+        "semantic/neo4j/x/../snapshot/layer.cypher",
+        "semantic/neo4j/snapshot/dev.cypher",
+        "{tmp}/semantic/neo4j/snapshot/layer.cypher",
+    ],
+)
+def test_a_dev_reset_into_the_scored_snapshot_directory_is_refused(
+    out: str,
+    cli_env: CliEnv,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv(INSTANCE_VAR, "dev")
+    argv = ["reset", "--expect-db-id", DB_ID, "--out", out.format(tmp=tmp_path)]
+    assert main(argv) == 2
+    assert "outside semantic/neo4j/snapshot/" in capsys.readouterr().err
+    assert cli_env.connect.calls == []
+    assert not (tmp_path / "semantic").exists()
+
+
+def test_a_dev_reset_writes_an_out_outside_the_scored_directory(
+    cli_env: CliEnv, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv(INSTANCE_VAR, "dev")
+    out = tmp_path / "dev" / "layer.cypher"
+    assert main(["reset", "--expect-db-id", DB_ID, "--out", str(out)]) == 0
+    assert out.read_text(encoding="utf-8") == export(ResetGraph()).text
+    assert len(cli_env.connect.calls) == 1
+    assert not (tmp_path / "semantic").exists()
+
+
+def test_a_scored_reset_without_out_writes_the_snapshot_default(
+    cli_env: CliEnv,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv(INSTANCE_VAR, "scored")
+    assert main(["reset", "--expect-db-id", DB_ID]) == 0
+    snapshot = export(ResetGraph())
+    assert (tmp_path / SCORED_OUT).read_text(encoding="utf-8") == snapshot.text
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        f"{snapshot.sha256}  {SCORED_OUT}"
+    )
+    assert len(cli_env.connect.calls) == 1
+
+
+def test_an_unset_selector_is_refused_before_the_out_check(
+    cli_env: CliEnv,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv(INSTANCE_VAR, raising=False)
+    assert main(["reset", "--expect-db-id", DB_ID]) == 2
+    err = capsys.readouterr().err
+    assert INSTANCE_VAR in err
+    assert "outside" not in err
+    assert cli_env.connect.calls == []
+    assert not (tmp_path / "semantic").exists()

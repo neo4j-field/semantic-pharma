@@ -7,7 +7,8 @@ unset reads NEO4J_*. The selector is read from the shell only, never from .env.
 ``reset --expect-db-id <id>`` needs the selector set to ``scored`` or ``dev``. It
 refuses a localhost URI, and refuses before any write unless ``db.info()`` returns
 exactly that id. It then wipes the graph, runs the build and writes the snapshot,
-all on one connection.
+all on one connection. A scored reset writes the snapshot path by default. A dev
+reset needs ``--out`` outside semantic/neo4j/snapshot/.
 ``build --dry-run`` and ``render`` never connect.
 """
 
@@ -36,6 +37,7 @@ from pharma_semantic.neo4j.reset import (
     Connect,
     check_identity,
     check_target,
+    reset_out,
 )
 from pharma_semantic.neo4j.snapshot import Snapshot, export
 from pharma_semantic.neo4j.sources import ParquetSource, SourceError
@@ -142,6 +144,7 @@ def run_reset(
 
 def cmd_reset(args: argparse.Namespace) -> int:
     settings = Neo4jSettings.from_env()
+    out = reset_out(settings, args.out, SNAPSHOT_OUT)
     plan = build_plan(_inputs(args))
     snapshot = run_reset(
         settings,
@@ -150,8 +153,8 @@ def cmd_reset(args: argparse.Namespace) -> int:
         batch_size=args.batch_size,
         connect_fn=connect,
     )
-    snapshot.write(args.out)
-    print(f"{snapshot.sha256}  {args.out}")
+    snapshot.write(out)
+    print(f"{snapshot.sha256}  {out}")
     return EXIT_OK
 
 
@@ -223,7 +226,7 @@ def _parser() -> argparse.ArgumentParser:
     reset.add_argument(
         "--expect-db-id", required=True, help="the id db.info() must return"
     )
-    reset.add_argument("--out", type=Path, default=SNAPSHOT_OUT)
+    reset.add_argument("--out", type=Path, default=None)
     reset.set_defaults(func=cmd_reset)
 
     serve_cmd = sub.add_parser("serve", help="serve the tools as JSON lines on stdio")
@@ -233,9 +236,9 @@ def _parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     # The selector comes from the shell only, so a .env line cannot switch it.
-    shell_selector = os.environ.get(INSTANCE_VAR)
+    shell_selector = os.environ.get(INSTANCE_VAR) or None
     load_settings("pharma-neo")
-    if os.environ.get(INSTANCE_VAR) != shell_selector:
+    if (os.environ.get(INSTANCE_VAR) or None) != shell_selector:
         print(
             f"pharma-neo: set {INSTANCE_VAR} in the shell, not in the settings file",
             file=sys.stderr,

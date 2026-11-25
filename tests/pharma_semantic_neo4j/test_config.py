@@ -137,3 +137,15 @@ def test_the_selector_from_the_settings_file_is_refused(
         monkeypatch.setenv(name, value)
     assert main(["snapshot", "--out", "unused.cypher"]) == 2
     assert INSTANCE_VAR in capsys.readouterr().err
+
+
+def test_an_empty_selector_line_in_the_settings_file_counts_as_unset(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env_file = tmp_path / "empty-selector.env"
+    env_file.write_text(f"{INSTANCE_VAR}=\n")
+    monkeypatch.setenv(ENV_FILE_VAR, str(env_file))
+    # setenv first, so teardown removes the value the file loads.
+    monkeypatch.setenv(INSTANCE_VAR, "")
+    monkeypatch.delenv(INSTANCE_VAR)
+    assert main(["render", "--out", str(tmp_path / "rendered")]) == 0

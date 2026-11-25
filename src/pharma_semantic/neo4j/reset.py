@@ -4,6 +4,8 @@
 unset or the URI's host is local. ``check_identity`` reads ``db.info()`` and
 refuses unless exactly one row comes back and its id is exactly the expected
 one. ``pharma_semantic.neo4j.cli.run_reset`` runs both before any write.
+``reset_out`` refuses a dev reset that would write in the scored snapshot
+directory, so a dev reset never changes the snapshot the scored arm hashes.
 """
 
 from __future__ import annotations
@@ -11,11 +13,12 @@ from __future__ import annotations
 import ipaddress
 from collections.abc import Callable
 from contextlib import AbstractContextManager
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from pharma_semantic.neo4j.config import Neo4jSettings, SettingsError
 from pharma_semantic.neo4j.graph import Graph
-from pharma_settings.neo4j_instance import INSTANCE_VAR
+from pharma_settings.neo4j_instance import INSTANCE_VAR, Neo4jInstance
 
 DB_ID_QUERY = "CALL db.info() YIELD id RETURN id"
 WIPE_QUERY = "MATCH (n) DETACH DELETE n"
@@ -57,3 +60,17 @@ def check_target(settings: Neo4jSettings) -> None:
         raise ResetRefusedError(f"reset needs {INSTANCE_VAR}=scored or dev")
     if _is_local(urlsplit(settings.uri).hostname):
         raise ResetRefusedError("reset refuses a localhost URI")
+
+
+def reset_out(settings: Neo4jSettings, out: Path | None, snapshot_out: Path) -> Path:
+    """Where reset writes the snapshot, checked before connecting. A scored
+    reset defaults to ``snapshot_out``. A dev reset needs an ``out`` that
+    resolves outside ``snapshot_out``'s directory."""
+    check_target(settings)
+    if settings.instance is Neo4jInstance.SCORED:
+        return out or snapshot_out
+    if out is None or out.resolve().is_relative_to(snapshot_out.parent.resolve()):
+        raise ResetRefusedError(
+            f"a dev reset needs --out outside {snapshot_out.parent.as_posix()}/"
+        )
+    return out
