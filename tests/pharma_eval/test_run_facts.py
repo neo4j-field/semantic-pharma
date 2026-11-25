@@ -399,8 +399,8 @@ def test_a_run_fact_question_with_no_key_entry_is_a_config_error(
     capsys: pytest.CaptureFixture[str],
     command: str,
 ) -> None:
-    """A checker-null question with no key entry cannot get its run facts. The
-    command stops before any grader call or file write."""
+    """A question with no key entry cannot get its run facts. The command stops
+    before any grader call or file write, and names the key files."""
     runs = [
         _record("B1_W_H8_r1", "H8", [], holdout=True),
         _record("B1_W_H7_r1", "H7", [_statement("run_sql", QUERY)], holdout=True),
@@ -417,10 +417,9 @@ def test_a_run_fact_question_with_no_key_entry_is_a_config_error(
     extra = ["--seed", "1", "--fraction", "1.0", "--grader-dir"]
     extra = [*extra, str(root / "eval/grader")] if command == "sample-human" else CAP
     assert score_main([command, *args, *extra]) == 2
-    assert (
-        "question H7 of run B1_W_H7_r1 has no key entry, so it gets no run facts"
-        in capsys.readouterr().err
-    )
+    err = capsys.readouterr().err
+    assert "question H7 of run B1_W_H7_r1 has no entry in" in err
+    assert str(holdout_key) in err
     assert llm.requests == []
     assert sorted(p.name for p in (tmp_path / "B1").iterdir()) == ["runs.jsonl"]
 
@@ -465,7 +464,7 @@ def test_a_missing_run_fact_key_prints_only_the_error(
     err = capsys.readouterr().err
     assert "null key" not in err
     assert "warning" not in err
-    assert err.count("question H7 of run B1_W_H7_r1 has no key entry") == 1
+    assert err.count("question H7 of run B1_W_H7_r1 has no entry in") == 1
 
 
 @pytest.mark.parametrize("command", ["grade", "sample-human"])

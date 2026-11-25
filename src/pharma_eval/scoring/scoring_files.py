@@ -41,6 +41,20 @@ def _key(path: Path) -> tuple[dict[str, Any], str | None]:
     return load_key_with_manifest(path)
 
 
+def _holdout_path(args: argparse.Namespace) -> Path | None:
+    """--holdout-key, or eval/golden/holdout_answers.json when that file exists."""
+    path: Path | None = args.holdout_key
+    if path is None and DEFAULT_HOLDOUT_KEY.exists():
+        return DEFAULT_HOLDOUT_KEY
+    return path
+
+
+def key_files(args: argparse.Namespace) -> str:
+    """The answer key files _keys reads, for an error message."""
+    holdout = _holdout_path(args)
+    return str(args.key) if holdout is None else f"{args.key} or {holdout}"
+
+
 def _keys(args: argparse.Namespace, records: Sequence[RunRecord]) -> dict[str, Any]:
     """The eval key merged with the holdout key.
 
@@ -58,9 +72,7 @@ def _keys(args: argparse.Namespace, records: Sequence[RunRecord]) -> dict[str, A
             f"{args.key} has manifest_hash {eval_hash!r}, but run {record.run_id} "
             f"records {record.manifest_hash!r}; use the answer key for that dataset"
         )
-    holdout_path: Path | None = args.holdout_key
-    if holdout_path is None and DEFAULT_HOLDOUT_KEY.exists():
-        holdout_path = DEFAULT_HOLDOUT_KEY
+    holdout_path = _holdout_path(args)
     if holdout_path is None:
         return key
     holdout, holdout_hash = _key(holdout_path)

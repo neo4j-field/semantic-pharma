@@ -635,36 +635,25 @@ def test_holdout_run_with_a_key_entry_is_checked(
     assert checked == {"B1_W_Q1_r1", "B1_W_H1_r1"}
 
 
-def test_holdout_run_without_a_key_entry_scores_by_grader(
+def test_holdout_run_without_a_key_entry_is_refused(
     root: Path,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """H2 has a checker and no key entry. grade stops before the first grader
+    call, names H2 and the key files, and writes no grades.jsonl."""
     golden = json.loads((root / "eval/golden/golden_answers.json").read_text())
     args = _holdout_batch(root, tmp_path, holdout_hash=golden["manifest_hash"])
     monkeypatch.chdir(tmp_path)
-    assert score_main(["check", *args]) == 0
-    assert "B1_W_H2_r1: question H2 is in neither answer key" in capsys.readouterr().err
     grader = _FakeGrader()
     monkeypatch.setattr(score_cli, "_grader", lambda _args: grader)
-    assert score_main(["grade", *args, *CAP]) == 0
-    assert grader.keys["Holdout question without a key entry"] is None
-    assert grader.keys["Holdout share question"] == golden["answers"]["Q1"]["answer"]
-    results = tmp_path / "B1"
-    assert score_main(["scores", "--results-dir", str(results)]) == 0
-    rows = {r["run_id"]: r for r in read_scores(results / "scores.csv")}
-    h2 = rows["B1_W_H2_r1"]
-    assert (h2["deterministic_score"], h2["grader_score"], h2["score"]) == (
-        "",
-        "0.5",
-        "0.5",
-    )
-    assert h2["holdout"] == "true"
-    assert rows["B1_W_H1_r1"]["holdout"] == "true"
-    text = build_report(list(rows.values()), n_boot=50)
-    assert "| W | 1 | 1 |" in _section(text, "Eval questions")
-    assert "| W | 2 | 2 |" in _section(text, "Holdout questions")
+    assert score_main(["grade", *args, *CAP]) == 2
+    err = capsys.readouterr().err
+    assert "question H2 of run B1_W_H2_r1 has no entry in" in err
+    assert "eval/golden/holdout_answers.json" in err
+    assert grader.keys == {}
+    assert not (tmp_path / "B1/grades.jsonl").exists()
 
 
 def test_holdout_key_with_another_manifest_hash_fails(
@@ -785,6 +774,8 @@ def test_holdout_batch_grades_and_reports_offline(
     holdout_key = tmp_path / "eval/golden/holdout_answers.json"
     data = json.loads(holdout_key.read_text())
     data["answers"]["H3"] = golden["answers"]["Q8"]
+    # Every graded question needs a key entry, so H2 gets one here.
+    data["answers"]["H2"] = golden["answers"]["Q1"]
     holdout_key.write_text(json.dumps(data))
     results = tmp_path / "B1"
     # The run step writes the batch, so drop the records _holdout_batch wrote.

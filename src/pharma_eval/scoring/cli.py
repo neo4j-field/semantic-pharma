@@ -100,8 +100,9 @@ from pharma_eval.scoring.scoring_files import (
     _questions,
     _run_resources,
     _runs,
+    key_files,
 )
-from pharma_eval.scoring.sql_facts import _no_key_error, run_facts
+from pharma_eval.scoring.sql_facts import run_facts
 from pharma_semantic.shared.cli_common import (
     DEFAULT_CONFIG,
     DEFAULT_GOLDEN,
@@ -155,18 +156,16 @@ def _question(questions: dict[str, Question], record: RunRecord) -> Question:
     return questions[record.question_id]
 
 
-def _require_fact_keys(
-    records: Sequence[RunRecord], questions: dict[str, Question], key: dict[str, Any]
+def _require_key_entries(
+    records: Sequence[RunRecord],
+    questions: dict[str, Question],
+    key: Mapping[str, object],
+    key_names: str,
 ) -> None:
-    """Stop when a question with no checker has no key entry, since its run facts
-    cannot be known. The check runs before any key entry warning, so the user
-    sees only this error. Dev questions never have a key, so a batch of them gets
-    one error that names each dev question."""
-    missing = [
-        r
-        for r in records
-        if _question(questions, r).checker is None and r.question_id not in key
-    ]
+    """Stop when a run's question has no key entry, since its run facts cannot be
+    known. A question in no question file stops first. Dev questions never have a
+    key, so a batch of them gets one error that names each dev question."""
+    missing = [r for r in records if _question(questions, r).id not in key]
     dev = sorted(
         {r.question_id for r in missing if r.question_id.startswith(DEV_PREFIX)}
     )
@@ -176,7 +175,11 @@ def _require_fact_keys(
             "dev batches are not graded"
         )
     if missing:
-        raise _no_key_error(missing[0])
+        first = missing[0]
+        raise ConfigError(
+            f"question {first.question_id} of run {first.run_id} has no entry in "
+            f"{key_names}; add it to the answer key"
+        )
 
 
 def cmd_check(args: argparse.Namespace) -> int:
@@ -311,16 +314,22 @@ def cmd_grade(args: argparse.Namespace) -> int:
         )
     # Every key entry and run fact is read before the first grader call, so a
     # config error stops the batch before it spends anything.
-    _require_fact_keys(todo, questions, key)
+    _require_key_entries(todo, questions, key, key_files(args))
     inputs = []
     for record in todo:
-        question = _question(questions, record)
-        entry = _key_entry(key, record, "the grader sees a null key")
-        inputs.append((record, question, entry, run_facts(question, entry, record)))
+        entry = key[record.question_id]
+        inputs.append(
+            (
+                record,
+                _question(questions, record),
+                entry,
+                run_facts(entry, record),
+                _run_resources(args.results_dir, record),
+            )
+        )
     grader = _grader(args)
     rows = dict(existing)
-    for record, question, entry, facts in inputs:
-        resources = _run_resources(args.results_dir, record)
+    for record, question, entry, facts, resources in inputs:
         active_grader = grader
         if resources.semantic_catalog != DEFAULT_NAMES.semantic_catalog:
             active_grader = replace(
@@ -784,13 +793,13 @@ def cmd_sample_human(args: argparse.Namespace) -> int:
     sample = sample_human(
         records, seed=args.seed, fraction=args.fraction, always=review_q12
     )
-    _require_fact_keys([s.record for s in sample], questions, key)
+    _require_key_entries([s.record for s in sample], questions, key, key_files(args))
     blind, private = [], []
     for index, sampled in enumerate(sample, start=1):
         record = sampled.record
         question = _question(questions, record)
         review_id = f"R{index:03d}"
-        entry = _key_entry(key, record, "the reviewer sees a null key")
+        entry = key[record.question_id]
         blind.append(
             {
                 "review_id": review_id,
@@ -798,7 +807,7 @@ def cmd_sample_human(args: argparse.Namespace) -> int:
                 "question": question.question,
                 "check": question.check,
                 "answer_key": json.dumps(entry, ensure_ascii=False),
-                "run_facts": "\n".join(run_facts(question, entry, record)),
+                "run_facts": "\n".join(run_facts(entry, record)),
                 "note": Q12_REVIEW_NOTE if record.run_id in review_q12 else "",
                 "answer": scrubber.for_resources(_run_resources(d, record)).scrub(
                     record.final_answer

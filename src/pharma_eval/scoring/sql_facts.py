@@ -9,7 +9,6 @@ from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 
 from pharma_eval.agent.config import ConfigError
 from pharma_eval.agent.sql_guard import QUOTING_RULES, strip_sql
-from pharma_eval.questions import Question
 from pharma_eval.records import RunRecord
 
 _SQL_IDENT = r"[`\"\[]?\w+[`\"\]]?"
@@ -185,13 +184,6 @@ class RunFactKey(BaseModel):
         return names
 
 
-def _no_key_error(record: RunRecord) -> ConfigError:
-    return ConfigError(
-        f"question {record.question_id} of run {record.run_id} has no key entry, "
-        "so it gets no run facts; add it to the answer key"
-    )
-
-
 def _read_fact(table: str, record: RunRecord) -> str:
     """The run fact for one table. A statement that reads it counts as a query when
     it succeeded. When every such statement was blocked or failed, the run only
@@ -208,23 +200,21 @@ def _read_fact(table: str, record: RunRecord) -> str:
     return f"RUN FACT: the run did not query {table}."
 
 
-def run_facts(question: Question, entry: object, record: RunRecord) -> tuple[str, ...]:
+def run_facts(entry: object, record: RunRecord) -> tuple[str, ...]:
     """One RUN FACT line per must_not_use table, then one per fresh_query_tables
     table, for every question.
 
     The tables are the key entry's top-level must_not_use and fresh_query_tables.
-    The grader scores every run, so a question with a checker gets the facts too.
-    A question with a checker and no key entry gets none and is graded with a null
-    key, as check skips it. A question with no checker and no key entry is a
-    ConfigError, since its facts cannot be known. The facts read the SQL the agent
-    and Genie ran, as the checker does, and leave out the harness's describe_table
+    A null entry is a ConfigError, since the facts cannot be known. The facts read
+    the SQL the agent and Genie ran and leave out the harness's describe_table
     samples. Each fact names only the table and whether the run read it, so the
     grader and the reviewer stay blind to the arm.
     """
     if entry is None:
-        if question.checker is not None:
-            return ()
-        raise _no_key_error(record)
+        raise ConfigError(
+            f"key entry {record.question_id} is null, so run {record.run_id} gets "
+            "no run facts"
+        )
     if not isinstance(entry, dict):
         return ()
     try:
