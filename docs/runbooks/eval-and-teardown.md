@@ -113,7 +113,7 @@ uv run pharma-eval dry-run --results-dir /tmp/pharma-dry
 
 The last line reads `validated 3 C4 records`.
 
-- **Scoring a DEV batch:** The DEV questions are in `eval/questions/dev.yaml`, and `pharma-score` does not read that file by default. Pass `--questions eval/questions/dev.yaml` to `check`, `grade-facts` and `scores` for a DEV batch, for example `uv run pharma-score scores --results-dir /tmp/pharma-dry --questions eval/questions/dev.yaml`. With the flag, the batch scores normally. `grade-facts` finds nothing to grade, because every DEV question has `checker: null`. It still needs `--max-calls` and a Databricks sign-in.
+- **Scoring a DEV batch:** The DEV questions are in `eval/questions/dev.yaml`, and `pharma-score` does not read that file by default. Pass `--questions eval/questions/dev.yaml` to `check`, `grade-facts` and `scores` for a DEV batch, for example `uv run pharma-score scores --results-dir /tmp/pharma-dry --questions eval/questions/dev.yaml`. With the flag, `scores` still refuses the batch with exit 2, because the DEV questions have no answer key entry. It prints `config error: dev questions [...] have no key entry, so they get no run facts; dev batches are not graded`. `grade-facts` finds nothing to grade, because every DEV question has `checker: null`. It still needs `--max-calls` and a Databricks sign-in.
 - **Without the flag:** `scores` loads the question of every completed run, so it refuses the batch with exit 2 and writes no `scores.csv`. It prints `config error: question DEV01 of run <run id> is in no question file; pass every question file the batch used with --questions`.
 
 ### 2. Check the AI Gateway
@@ -308,11 +308,11 @@ uv run pharma-eval run --batch B1 --arms W D N --replicates 5 --seed 7 \
 
 Each run's final score is the human score when one exists. Otherwise it is the rule score when the question has a checker rule. Otherwise it is the grader score. Run `check`, then `grade-facts`, then `scores`, because the rule score needs both the checks and the fact grades. `pharma-score` picks up `eval/questions/holdout.yaml` and `eval/golden/holdout_answers.json` by itself when they exist.
 
-**Superseded on 2026-11-25:** The change log entry "2026-11-25, one grader" in [analysis-plan.md](../analysis-plan.md) replaced the final score rule above. The final score is now the grader score. Step 8 runs `scores --no-checker`.
+**Superseded on 2026-11-25:** The change log entry "2026-11-25, one grader" in [analysis-plan.md](../analysis-plan.md) replaced the final score rule above. The final score is now the grader score, lowered to the SQL cap. Step 8 runs `scores`.
 
 ### 1. Run the deterministic checker
 
-**Superseded on 2026-11-25:** The change log entry "2026-11-25, one grader" in [analysis-plan.md](../analysis-plan.md) replaced this step. `scores --no-checker` reads no `checks.jsonl`. It is kept as the record until the code is removed. Do not run it.
+**Superseded on 2026-11-25:** The change log entry "2026-11-25, one grader" in [analysis-plan.md](../analysis-plan.md) replaced this step. `scores` reads no `checks.jsonl`. It is kept as the record until the code is removed. Do not run it.
 
 The checker compares each answer with the golden answer key. It makes no API call. It skips infra failures and `context_too_long` runs.
 
@@ -433,7 +433,7 @@ open eval/results/B1/human_review.csv
 
 ### Count the runs with no check row
 
-**Superseded on 2026-11-25:** The change log entry "2026-11-25, one grader" in [analysis-plan.md](../analysis-plan.md) replaced this count. `scores --no-checker` reads no `checks.jsonl`. It is kept as the record until the code is removed. Do not run it.
+**Superseded on 2026-11-25:** The change log entry "2026-11-25, one grader" in [analysis-plan.md](../analysis-plan.md) replaced this count. `scores` reads no `checks.jsonl`. It is kept as the record until the code is removed. Do not run it.
 
 Run this count on the experiment 2 batch before step 8, and report it to sem1. `scores` makes no call. Pass the same `--questions`, `--key` and `--holdout-key` that step 8 uses.
 
@@ -448,13 +448,14 @@ uv run pharma-score scores --results-dir eval/results/B1
 
 ### 8. Write scores.csv
 
-Since 2026-11-25, write `scores.csv` with the grader score as the final score.
+Since 2026-11-25, write `scores.csv` with the grader score, lowered to the SQL cap, as the final score.
 
 ```bash
-uv run pharma-score scores --results-dir eval/results/B1 --no-checker
+uv run pharma-score scores --results-dir eval/results/B1
 ```
 
-- **No checker:** `--no-checker` skips `checks.jsonl`. Every completed run needs a `grades.jsonl` row. A missing row or a missing file is an error that names the runs. `infra_error` and `context_too_long` runs need none.
+- **SQL cap:** `pharma-score scores` lowers the grader score to at most 0.5 when a run breaks a SQL rule in its answer key entry. A run breaks the `must_not_use` rule when any statement the agent wrote reads a listed table, even a failed or blocked statement. A run breaks the `fresh_query_tables` rule when no successful statement the agent wrote read any listed table. `grader_score` keeps the grader's own score. `sql_cap` and `sql_cap_reason` give the cap and the rules that set it.
+- **Required rows:** Every completed run needs a `grades.jsonl` row and an answer key entry. A missing row, a missing file or a missing key entry is an error that names the run, and `scores` writes nothing. `infra_error` and `context_too_long` runs need no `grades.jsonl` row. `scores` ignores an old `checks.jsonl` or `fact_grades.jsonl` and prints one note that names the files.
 
 **Superseded on 2026-11-25:** The change log entry "2026-11-25, one grader" in [analysis-plan.md](../analysis-plan.md) replaced the rest of this step. It is kept as the record until the code is removed. Do not run it.
 
@@ -485,7 +486,7 @@ uv run pharma-score report --results-dir eval/results/B1
 - **report.md:** The report gives each arm's mean score with a 95% interval, the D minus W and N minus W differences, the category tables, the holdout section, the drift table, the governance counts and the infra attempts. The section "Runs that outgrew the context window" gives per arm the scored eval runs and how many of them ended as `context_too_long`.
 - **Clear difference:** A difference counts as clear when its 95% interval excludes zero.
 - **Holdout:** Holdout results stay in their own section. They never enter an eval table.
-- **scores.csv score columns:** `score` is the final score. `deterministic_score`, `grader_score` and `human_score` show each source.
+- **scores.csv score columns:** `score` is the final score. `grader_score` and `human_score` show each source. `sql_cap` and `sql_cap_reason` show when a SQL rule lowered the grader score.
 - **scores.csv infra rows:** A run whose last attempt failed has the verdict `infra_error` and no score.
 - **scores.csv context rows:** A run that outgrew the context window has the verdict `context_too_long` and the score 0. A human score replaces the 0, and the verdict stays `context_too_long`.
 - **scores.csv freeze columns:** `manifest_hash` and `layer_snapshot` must match the freeze on every row.

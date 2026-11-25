@@ -74,7 +74,7 @@ These contracts let the workstreams run in parallel. Each one is written down in
 - Each run writes one JSON record to `eval/results/<batch>/runs.jsonl`. Its transcript goes to `eval/results/<batch>/transcripts/<run_id>.json`.
 - `eval/results/<batch>/scores.csv` keeps the original columns in order: question, category, agent, run_id, score, verdict, governance_violations, warehouse_calls_checked, blocked, model_turns, tool_calls, sql_queries, sql_errors, cost_usd, latency_s, transcript, raw.
 - The `agent` column holds the arm id: W, D or N.
-- New columns follow: model, manifest_hash, layer_snapshot, holdout, deterministic_score, grader_score, human_score, genie_calls, genie_sql_statements, compute_usd, replicate, started_at.
+- New columns follow: model, manifest_hash, layer_snapshot, holdout, grader_score, human_score, genie_calls, genie_sql_statements, compute_usd, replicate, started_at, sql_cap, sql_cap_reason.
 - `blocked` stays in the schema for compatibility. It is always false because no arm is gated.
 - Each layer snapshot is a content hash. For arm D it covers the exported Genie Agent `serialized_space`, the UC metadata dump and the metric view definitions. For arm N it covers a Cypher export of the graph.
 

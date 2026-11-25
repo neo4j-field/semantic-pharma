@@ -228,9 +228,10 @@ The policies live in `semantic/shared/knowledge/policies.yaml`.
 
 ### scores.csv
 
-- **Build:** `pharma-score scores` writes one row per run id from the last attempt. It merges `runs.jsonl`, `checks.jsonl`, `fact_grades.jsonl`, `grades.jsonl`, `audit.jsonl` and the human scores.
-- **Final score:** The final score is the human score when present, else `rule_score`, else `grader_score`. The human score and `rule_score` parts of this rule are superseded. The change log entry "2026-11-25, one grader" in analysis-plan.md removed all human scoring and mixed scoring. Since 2026-11-25 the final score is `grader_score`. A run whose last attempt failed for infra gets the verdict `infra_error` and no score.
-- **No checker:** `pharma-score scores --no-checker` skips `checks.jsonl` and makes the grader score the final score. With the flag, every completed run needs a `grades.jsonl` row. A missing row or a missing file is an error that names the runs. `infra_error` and `context_too_long` runs need none. Without the flag, a missing `checks.jsonl` is an error.
+- **Build:** `pharma-score scores` writes one row per run id from the last attempt. It merges `runs.jsonl`, `grades.jsonl`, `audit.jsonl`, the answer key and the human scores.
+- **Final score:** The final score is the human score when present, else `rule_score`, else `grader_score`. The human score and `rule_score` parts of this rule are superseded. The change log entry "2026-11-25, one grader" in analysis-plan.md removed all human scoring and mixed scoring. Since 2026-11-25 the final score is `grader_score`, lowered to the SQL cap. A run whose last attempt failed for infra gets the verdict `infra_error` and no score.
+- **SQL cap:** `pharma-score scores` lowers the grader score to at most 0.5 when a run breaks a SQL rule in its answer key entry. A run breaks the `must_not_use` rule when any statement the agent wrote reads a listed table, even a failed or blocked statement. A run breaks the `fresh_query_tables` rule when no successful statement the agent wrote read any listed table. `grader_score` keeps the grader's own score. `sql_cap` and `sql_cap_reason` give the cap and the rules that set it.
+- **Required rows:** Every completed run needs a `grades.jsonl` row and an answer key entry. A missing row, a missing file or a missing key entry is an error that names the run, and `scores` writes nothing. `infra_error` and `context_too_long` runs need no `grades.jsonl` row. `scores` ignores an old `checks.jsonl` or `fact_grades.jsonl` and prints one note that names the files.
 - **Context too long:** A run that outgrew the context window gets the verdict `context_too_long` and the score 0. The checker and grader scores do not count for it. A human score replaces the 0, and the verdict stays `context_too_long`. This human score rule is superseded. The change log entry "2026-11-25, one grader" in analysis-plan.md removed all human scoring.
 - **Schema:** `contracts/results.schema.json` defines the columns.
 
@@ -264,7 +265,6 @@ The new columns follow the original ones.
 | `manifest_hash` | The dataset hash. |
 | `layer_snapshot` | The arm's layer snapshot hash. |
 | `holdout` | The holdout flag. |
-| `deterministic_score` | The checker score. |
 | `grader_score` | The grader score. |
 | `human_score` | The human score. |
 | `genie_calls` | The Genie calls made. |
@@ -272,6 +272,8 @@ The new columns follow the original ones.
 | `compute_usd` | The warehouse and Genie compute cost. The harness leaves it empty until billing data is available. |
 | `replicate` | The replicate number. |
 | `started_at` | The run start time. |
+| `sql_cap` | The SQL cap, 0.5, when the run broke a SQL rule. It is empty otherwise. |
+| `sql_cap_reason` | The broken rules and their tables, such as `must_not_use:<table>`, joined by `;`. |
 | `fact_grader_score` | The fact grader's `s` for the run's deferred facts. |
 | `rule_score` | The lower of the checker part and the grader part. |
 
