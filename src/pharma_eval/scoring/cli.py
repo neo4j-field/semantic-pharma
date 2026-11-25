@@ -1,7 +1,7 @@
 """pharma-score: check, grade, audit, score and report a batch.
 
 pharma-score check --results-dir eval/results/B1 [--holdout-key holdout.json]
-pharma-score grade --results-dir eval/results/B1          # calls the AI Gateway
+pharma-score grade --results-dir eval/results/B1 --max-calls 74  # the gateway
 pharma-score grade-facts --results-dir eval/results/B1 --max-calls 74  # the gateway
 pharma-score audit --results-dir eval/results/B1 [--query-history-csv history.csv]
 pharma-score sample-human --results-dir eval/results/B1 --seed 7
@@ -435,17 +435,36 @@ def _grade_row(run_id: str, result: GradeResult) -> dict[str, Any]:
 
 
 def cmd_grade(args: argparse.Namespace) -> int:
+    """One grader call for each completed run with no grades.jsonl row, or for
+    the --run-id runs. Like grade-facts, it stops before the first call when more
+    runs need a grade than --max-calls allows."""
+    max_calls: int | None = args.max_calls
+    if max_calls is None:
+        raise ConfigError(
+            "grade needs --max-calls N, the most grader calls this run may make"
+        )
+    if max_calls < 0:
+        raise ConfigError(f"--max-calls {max_calls} is below 0")
     questions = _questions(args.questions)
     key = _keys(args)
     out_path = args.results_dir / "grades.jsonl"
     existing = read_jsonl(out_path)
-    todo = [
-        record
-        for record in _runs(args.results_dir)
-        if not (
-            record.infra_error or record.context_too_long or record.run_id in existing
-        )
+    completed = [
+        r for r in _runs(args.results_dir) if not (r.infra_error or r.context_too_long)
     ]
+    if args.run_id:
+        unknown = sorted(set(args.run_id) - {r.run_id for r in completed})
+        if unknown:
+            raise ConfigError(
+                f"--run-id {unknown} are not completed runs in {args.results_dir}"
+            )
+        completed = [r for r in completed if r.run_id in args.run_id]
+    todo = [r for r in completed if r.run_id not in existing]
+    if len(todo) > max_calls:
+        raise ConfigError(
+            f"{len(todo)} runs to grade, more than --max-calls {max_calls}; raise "
+            "--max-calls or name runs with --run-id"
+        )
     # Every key entry and run fact is read before the first grader call, so a
     # config error stops the batch before it spends anything.
     _require_fact_keys(todo, questions, key)
@@ -1055,17 +1074,39 @@ def _score_checks(results_dir: Path, no_checker: bool) -> dict[str, CheckRow]:
     return read_checks(path)
 
 
+def _require_grades(
+    path: Path, records: Sequence[RunRecord], grades: Mapping[str, object]
+) -> None:
+    """With --no-checker the grader scores every run, so a completed latest run
+    with no grade row is a ConfigError, and a missing file is too. grade skips
+    infra_error and context_too_long runs, so they need no row."""
+    missing = sorted(
+        r.run_id
+        for r in latest_runs(records)
+        if not (r.infra_error or r.context_too_long) and r.run_id not in grades
+    )
+    if missing:
+        raise ConfigError(
+            f"runs {missing} have no row in {path}; --no-checker scores by the "
+            "grader alone, so run pharma-score grade first"
+        )
+
+
 def cmd_scores(args: argparse.Namespace) -> int:
     d = args.results_dir
     no_checker: bool = args.no_checker
     require_one_response_model(d / FACT_GRADES, read_fact_grades(d / FACT_GRADES))
+    records = read_runs(d / "runs.jsonl")
+    grades = read_jsonl(d / "grades.jsonl")
+    if no_checker:
+        _require_grades(d / "grades.jsonl", records, grades)
     inputs = ScoreInputs(
         checks=_score_checks(d, no_checker),
-        grades=read_jsonl(d / "grades.jsonl"),
+        grades=grades,
         audits=read_jsonl(d / "audit.jsonl"),
         human=_human_scores(args.human, args.human_key),
     )
-    rows = write_scores(d / "scores.csv", read_runs(d / "runs.jsonl"), inputs)
+    rows = write_scores(d / "scores.csv", records, inputs)
     print(f"wrote {len(rows)} rows to {d / 'scores.csv'}")
     return EXIT_OK
 
@@ -1165,6 +1206,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
     batch(p)
     grading(p)
+    p.add_argument(
+        "--max-calls",
+        type=int,
+        help="required: the most grader calls this run may make. When more runs "
+        "need a grade, it grades none and stops before the first call",
+    )
+    p.add_argument(
+        "--run-id",
+        action="append",
+        help="grade only this completed run, repeatable. An unknown run id stops "
+        "the run before any call",
+    )
     p.set_defaults(func=cmd_grade)
 
     p = sub.add_parser(
@@ -1233,9 +1286,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--no-checker",
         action="store_true",
-        help="score by the grader alone: checks.jsonl is not read, and the grader "
-        "score is the final score unless a human gave one. Without it a missing "
-        "checks.jsonl is an error",
+        help="score by the grader alone: checks.jsonl is not read, the grader "
+        "score is the final score, and every completed run needs a grades.jsonl "
+        "row. Without it a missing checks.jsonl is an error",
     )
     p.set_defaults(func=cmd_scores)
 

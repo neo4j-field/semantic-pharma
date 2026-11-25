@@ -69,6 +69,9 @@ from pharma_eval.scoring.scores import (
 )
 from pharma_semantic.shared.tool_contract import Platform
 
+# grade needs --max-calls; this cap is above any test batch.
+CAP = ["--max-calls", "99"]
+
 
 def _record(
     run_id: str, *, arm: Arm = Arm.WAREHOUSE, qid: str = "Q1", infra: str | None = None
@@ -320,7 +323,7 @@ def test_grade_and_check_skip_runs_over_the_context_window(
         "--key",
         str(root / "eval/golden/golden_answers.json"),
     ]
-    assert score_main(["grade", *common]) == 0
+    assert score_main(["grade", *common, *CAP]) == 0
     assert score_main(["check", *common]) == 0
     assert llm.requests == []
     assert not (tmp_path / "grades.jsonl").exists()
@@ -456,6 +459,13 @@ def test_scoring_cli_end_to_end(
     human = tmp_path / "human.csv"
     run_id = json.loads((tmp_path / "runs.jsonl").read_text().splitlines()[0])["run_id"]
     human.write_text(f"run_id,human_score\n{run_id},1\n")
+    # --no-checker needs a grade row for every completed run.
+    (tmp_path / "grades.jsonl").write_text(
+        "".join(
+            json.dumps({"run_id": r.run_id, "score": 0.5, "verdict": "partial"}) + "\n"
+            for r in read_runs(tmp_path / "runs.jsonl")
+        )
+    )
     assert (
         score_main(
             [
@@ -679,7 +689,7 @@ def test_holdout_run_without_a_key_entry_scores_by_grader(
     assert "B1_W_H2_r1: question H2 is in neither answer key" in capsys.readouterr().err
     grader = _FakeGrader()
     monkeypatch.setattr(score_cli, "_grader", lambda _args: grader)
-    assert score_main(["grade", *args]) == 0
+    assert score_main(["grade", *args, *CAP]) == 0
     assert grader.keys["Holdout question without a key entry"] is None
     assert grader.keys["Holdout share question"] == golden["answers"]["Q1"]["answer"]
     results = tmp_path / "B1"
@@ -727,7 +737,8 @@ def test_a_run_whose_question_file_is_missing_is_a_config_error(
     only_eval = args[: args.index("--questions") + 2] + args[-2:]
     grader = _FakeGrader()
     monkeypatch.setattr(score_cli, "_grader", lambda _args: grader)
-    assert score_main([command, *only_eval]) == 2
+    extra = CAP if command == "grade" else []
+    assert score_main([command, *only_eval, *extra]) == 2
     err = capsys.readouterr().err
     assert "config error: question H1 of run B1_W_H1_r1 is in no question file" in err
 
@@ -841,7 +852,7 @@ def test_holdout_batch_grades_and_reports_offline(
         score_cli, "_grader", lambda _args: Grader.from_dir(llm, root / "eval/grader")
     )
     assert score_main(["check", *args]) == 0
-    assert score_main(["grade", *args]) == 0
+    assert score_main(["grade", *args, *CAP]) == 0
     assert len(llm.requests) == 4
     prompts = {
         p.split("QUESTION: ", 1)[1].split("\n", 1)[0]: p
@@ -1528,3 +1539,47 @@ def test_no_checker_scores_by_the_grader_even_with_a_checks_jsonl(
         "1.0",
     )
     assert rows["B1_W_Q1_r1"]["deterministic_score"] == ""
+
+
+def test_no_checker_refuses_a_completed_run_with_no_grade(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The grader is the only scorer, so a missing grade row is a failed read,
+    not a blank score."""
+    _graded_batch(tmp_path)
+    append_run(tmp_path / "runs.jsonl", _record("B1_W_Q4_r1", qid="Q4"))
+    assert score_main(["scores", "--results-dir", str(tmp_path), "--no-checker"]) == 2
+    err = capsys.readouterr().err
+    assert "runs ['B1_W_Q4_r1'] have no row in" in err
+    assert "B1_W_Q1_r1" not in err
+    assert not (tmp_path / "scores.csv").exists()
+
+
+def test_no_checker_refuses_a_missing_grades_jsonl(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _graded_batch(tmp_path)
+    (tmp_path / "grades.jsonl").unlink()
+    assert score_main(["scores", "--results-dir", str(tmp_path), "--no-checker"]) == 2
+    assert "runs ['B1_N_Q2_r1', 'B1_W_Q1_r1'] have no row in" in (
+        capsys.readouterr().err
+    )
+    assert not (tmp_path / "scores.csv").exists()
+
+
+def test_no_checker_scores_infra_and_too_long_runs_with_no_grade(
+    tmp_path: Path,
+) -> None:
+    """grade skips infra_error and context_too_long runs, so they need no row."""
+    _graded_batch(tmp_path)
+    append_run(tmp_path / "runs.jsonl", _too_long("B1_W_Q5_r1", qid="Q5"))
+    assert score_main(["scores", "--results-dir", str(tmp_path), "--no-checker"]) == 0
+    rows = {r["run_id"]: r for r in read_scores(tmp_path / "scores.csv")}
+    assert (rows["B1_W_Q3_r1"]["score"], rows["B1_W_Q3_r1"]["verdict"]) == (
+        "",
+        INFRA_VERDICT,
+    )
+    assert (rows["B1_W_Q5_r1"]["score"], rows["B1_W_Q5_r1"]["verdict"]) == (
+        "0.0",
+        CONTEXT_TOO_LONG,
+    )

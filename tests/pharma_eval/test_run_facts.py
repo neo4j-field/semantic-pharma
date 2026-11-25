@@ -30,6 +30,8 @@ from pharma_eval.scoring.grader import Grader
 from pharma_eval.scoring.replay import load_answer_key
 from pharma_semantic.shared.tool_contract import Platform
 
+# grade needs --max-calls; this cap is above any test batch.
+CAP = ["--max-calls", "99"]
 RESTRICTED = "pharma_demo.raw_3p.pathpt_lvl"
 OTHER = "pharma_demo.raw_3p.other_lvl"
 QUERY = f"SELECT rep_id, COUNT(*) FROM {RESTRICTED} GROUP BY rep_id"
@@ -140,7 +142,8 @@ def _grade(
     monkeypatch.setattr(
         score_cli, "_grader", lambda _args: Grader.from_dir(llm, root / "eval/grader")
     )
-    assert score_main(["grade", *args]) == 0
+    cap = [] if "--max-calls" in args else CAP
+    assert score_main(["grade", *args, *cap]) == 0
     assert len(llm.requests) == runs
     prompts = [r["messages"][0]["content"] for r in llm.requests]
     return {p.split("QUESTION: ", 1)[1].split("\n", 1)[0]: p for p in prompts}
@@ -280,7 +283,7 @@ def test_a_fresh_query_tables_that_is_not_a_list_of_names_is_a_config_error(
         "_grader",
         lambda _args: Grader.from_dir(ScriptedLLM([]), root / "eval/grader"),
     )
-    assert score_main(["grade", *args]) == 2
+    assert score_main(["grade", *args, *CAP]) == 2
     assert "key entry H7 has fresh_query_tables" in capsys.readouterr().err
 
 
@@ -340,7 +343,7 @@ def test_a_must_not_use_that_is_not_a_list_of_names_is_a_config_error(
         "_grader",
         lambda _args: Grader.from_dir(ScriptedLLM([]), root / "eval/grader"),
     )
-    assert score_main(["grade", *args]) == 2
+    assert score_main(["grade", *args, *CAP]) == 2
     assert "key entry H7 has must_not_use" in capsys.readouterr().err
 
 
@@ -409,7 +412,7 @@ def test_a_run_fact_question_with_no_key_entry_is_a_config_error(
         score_cli, "_grader", lambda _args: Grader.from_dir(llm, root / "eval/grader")
     )
     extra = ["--seed", "1", "--fraction", "1.0", "--grader-dir"]
-    extra = [*extra, str(root / "eval/grader")] if command == "sample-human" else []
+    extra = [*extra, str(root / "eval/grader")] if command == "sample-human" else CAP
     assert score_main([command, *args, *extra]) == 2
     assert (
         "question H7 of run B1_W_H7_r1 has no key entry, so it gets no run facts"
@@ -454,7 +457,7 @@ def test_a_missing_run_fact_key_prints_only_the_error(
         lambda _args: Grader.from_dir(ScriptedLLM([]), root / "eval/grader"),
     )
     extra = ["--seed", "1", "--fraction", "1.0", "--grader-dir"]
-    extra = [*extra, str(root / "eval/grader")] if command == "sample-human" else []
+    extra = [*extra, str(root / "eval/grader")] if command == "sample-human" else CAP
     assert score_main([command, *args, *extra]) == 2
     err = capsys.readouterr().err
     assert "null key" not in err
@@ -495,7 +498,7 @@ def test_a_dev_batch_error_names_the_dev_questions(
         str(root / "eval/golden/holdout_answers.json"),
     ]
     extra = ["--seed", "1", "--fraction", "1.0", "--grader-dir"]
-    extra = [*extra, str(root / "eval/grader")] if command == "sample-human" else []
+    extra = [*extra, str(root / "eval/grader")] if command == "sample-human" else CAP
     assert score_main([command, *args, *extra]) == 2
     err = capsys.readouterr().err
     assert "dev questions ['DEV01', 'DEV02'] have no key entry" in err
@@ -538,7 +541,7 @@ def test_a_must_not_use_name_that_is_not_bare_is_a_config_error(
         "_grader",
         lambda _args: Grader.from_dir(ScriptedLLM([]), root / "eval/grader"),
     )
-    assert score_main(["grade", *args]) == 2
+    assert score_main(["grade", *args, *CAP]) == 2
     err = capsys.readouterr().err
     assert "key entry H7 has must_not_use" in err
     assert "bare lower-case table names" in err
@@ -548,3 +551,80 @@ def test_the_run_fact_key_accepts_bare_dotted_names() -> None:
     names = ("raw_3p.pathpt_lvl", RESTRICTED, "pathpt_lvl", "_x1.y_2")
     key = score_cli.RunFactKey.model_validate({"must_not_use": list(names)})
     assert key.must_not_use == names
+
+
+def _h7_runs() -> list[RunRecord]:
+    return [
+        _record("B1_W_H7_r1", "H7", [], holdout=True),
+        _record("B1_W_H8_r1", "H8", [], holdout=True),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("cap", "reason"),
+    [(None, "grade needs --max-calls N"), ("-1", "--max-calls -1 is below 0")],
+    ids=["missing", "below 0"],
+)
+def test_grade_needs_max_calls(
+    root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    cap: str | None,
+    reason: str,
+) -> None:
+    args = _gov_batch(root, tmp_path, _h7_runs())
+    llm = ScriptedLLM([text_response(REPLY) for _ in range(2)])
+    monkeypatch.setattr(
+        score_cli, "_grader", lambda _args: Grader.from_dir(llm, root / "eval/grader")
+    )
+    extra = [] if cap is None else ["--max-calls", cap]
+    assert score_main(["grade", *args, *extra]) == 2
+    assert reason in capsys.readouterr().err
+    assert llm.requests == []
+    assert not (tmp_path / "B1/grades.jsonl").exists()
+
+
+def test_grade_refuses_more_runs_than_max_calls_before_any_call(
+    root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    args = _gov_batch(root, tmp_path, _h7_runs())
+    llm = ScriptedLLM([text_response(REPLY) for _ in range(2)])
+    monkeypatch.setattr(
+        score_cli, "_grader", lambda _args: Grader.from_dir(llm, root / "eval/grader")
+    )
+    assert score_main(["grade", *args, "--max-calls", "1"]) == 2
+    assert "2 runs to grade, more than --max-calls 1" in capsys.readouterr().err
+    assert llm.requests == []
+    assert not (tmp_path / "B1/grades.jsonl").exists()
+
+
+def test_grade_run_id_grades_only_the_named_runs(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    args = _gov_batch(root, tmp_path, _h7_runs())
+    one = [*args, "--run-id", "B1_W_H8_r1", "--max-calls", "1"]
+    prompts = _grade(root, monkeypatch, one, runs=1)
+    assert list(prompts) == ["Holdout question with no must_not_use"]
+    grades = (tmp_path / "B1/grades.jsonl").read_text().splitlines()
+    assert [json.loads(g)["run_id"] for g in grades] == ["B1_W_H8_r1"]
+
+
+def test_grade_refuses_an_unknown_run_id(
+    root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    args = _gov_batch(root, tmp_path, _h7_runs())
+    llm = ScriptedLLM([])
+    monkeypatch.setattr(
+        score_cli, "_grader", lambda _args: Grader.from_dir(llm, root / "eval/grader")
+    )
+    named = [*args, "--run-id", "B1_W_H9_r1", "--max-calls", "1"]
+    assert score_main(["grade", *named]) == 2
+    assert "--run-id ['B1_W_H9_r1']" in capsys.readouterr().err
+    assert llm.requests == []
