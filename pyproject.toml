@@ -62,7 +62,10 @@ packages = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-ra --import-mode=importlib"
+# A plain run leaves out the Docker tests, because they start a container. A
+# later -m on the command line replaces this one: -m docker runs only them, and
+# -m "" runs every test.
+addopts = "-ra --import-mode=importlib -m 'not docker'"
 markers = ["docker: needs a local Docker daemon to run a Neo4j container"]
 
 [tool.ruff]
