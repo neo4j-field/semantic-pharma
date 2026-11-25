@@ -18,7 +18,7 @@ import argparse
 import sys
 from collections.abc import Callable, Sequence
 
-from databricks.sdk.errors.base import DatabricksError
+from databricks.sdk.errors import DatabricksError
 
 from pharma_infra import databricks, env, fabric, neo4j, teardown
 from pharma_infra.core.cli import flags_parser

@@ -23,7 +23,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from ruff import find_ruff_bin
+# The ruff package ships no py.typed marker.
+from ruff import find_ruff_bin  # type: ignore[import-untyped]
 
 _GLOB_CHARS = frozenset("*?[{!")
 _DYNAMIC_IMPORTERS = frozenset({"import_module", "__import__"})

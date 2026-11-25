@@ -269,7 +269,17 @@ max-complexity = 10
 python_version = "3.13"
 mypy_path = "src"
 packages = ["pharma_data", "pharma_load", "pharma_semantic", "pharma_eval", "pharma_infra", "pharma_settings"]
-ignore_missing_imports = true
 strict = true
 # FieldMask's __init__ has no annotations in the Databricks SDK.
-untyped_calls_exclude = ["databricks.sdk.common.types.fieldmask"]
+untyped_calls_exclude = ["databricks.sdk.common.types.fieldmask.FieldMask"]
+
+# pyarrow and jsonschema ship no type information, and stub packages are not
+# added yet. Every other import must resolve.
+[[tool.mypy.overrides]]
+module = ["pyarrow", "pyarrow.*", "jsonschema", "jsonschema.*"]
+ignore_missing_imports = true
+
+# The SDK's public errors package re-exports DatabricksError without `as`.
+[[tool.mypy.overrides]]
+module = ["databricks.sdk.errors"]
+implicit_reexport = true

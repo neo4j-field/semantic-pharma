@@ -14,11 +14,11 @@ from databricks.sdk import WorkspaceClient
 from databricks.sdk.common.types.fieldmask import FieldMask
 from databricks.sdk.errors import (
     Aborted,
+    DatabricksError,
     NotFound,
     PermissionDenied,
     ResourceConflict,
 )
-from databricks.sdk.errors.base import DatabricksError
 from databricks.sdk.service.domains import Domain
 from databricks.sdk.service.sql import (
     ExecuteStatementRequestOnWaitTimeout,
