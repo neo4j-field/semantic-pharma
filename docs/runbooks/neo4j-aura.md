@@ -86,7 +86,7 @@ Run every command from the repo root.
    uv run pharma-infra neo4j aura show
    ```
 
-6. Check the connection. Only the operator runs this step. Store the Bolt profiles first, then run the identity check in "Check and wipe an instance" for each profile. `aura smoke` passes the shell's `NEO4J_*` values to `neo4j-cli`, so it always checks instance 1.
+6. Check the connection. Only the operator runs this step. Store the Bolt profiles first, then run the identity check in "Check and wipe an instance" for each profile. `aura smoke` checks only the profile that `AURA_DBMS_CREDENTIAL` names. The identity check stays the per-profile check.
 
 7. Generate the data if `data/manifest.json` is missing. The default seed is 42 and the default output folder is `data/`.
 
@@ -227,7 +227,7 @@ neo4j-cli credential dbms list
 ```
 
 - **Check:** `neo4j-cli credential dbms list` shows both profiles. It never prints a password. Then run the host compare and record the ids, as "Record the instance ids" shows.
-- **No smoke check:** `aura smoke` cannot check a profile. `pharma-infra` loads `.env`, so the instance 1 `NEO4J_*` values beat `--credential`.
+- **Smoke check:** `pharma-infra neo4j aura smoke` checks the stored profile that `AURA_DBMS_CREDENTIAL` names. Its `neo4j-cli` child gets no `NEO4J_*` names and an empty `--env` file, so `--credential` wins.
 - **Shell variables:** `aura_add` removes the shell `NEO4J_*` values, so only the `--env` file reaches `neo4j-cli`.
 - **Pipe fallback:** If `--env <(...)` fails, write each login to a mode 600 file under `$SCRATCH`, pass its path to `aura_add`, then remove the file. Add only the profiles that `credential dbms list` does not show yet.
 
@@ -373,7 +373,7 @@ These figures come from `../semantic-plan.md` and `pharma-infra neo4j aura --hel
 ## Verification
 
 - **Instance:** The Aura console shows both instances as Running. `aura show` cannot check them, because `AURA_INSTANCE_ID` stays empty.
-- **Connection:** The identity check in "Check and wipe an instance" prints the recorded `db.info` id for each profile. `aura smoke` passes the shell's `NEO4J_*` values to `neo4j-cli`, so it always checks instance 1.
+- **Connection:** The identity check in "Check and wipe an instance" prints the recorded `db.info` id for each profile. `aura smoke` checks only the profile that `AURA_DBMS_CREDENTIAL` names. The identity check stays the per-profile check.
 - **Counts:** `uv run pharma-neo check` prints `N of N count checks pass` and exits 0.
 - **Tools:** A `pharma-neo serve` request returns a result with `"error": null`.
 - **Snapshot:** `uv run pharma-neo snapshot` prints a SHA-256. Two snapshots of the same graph print the same hash.
@@ -389,7 +389,7 @@ These figures come from `../semantic-plan.md` and `pharma-infra neo4j aura --hel
 | `Confirmation needed and stdin is not a terminal` | `pharma-infra` needs a `yes` answer and has no terminal. | Re-run the command with `--yes`. |
 | `create` fails and asks for `AURA_REGION` | The Professional tier needs a region. | Set `AURA_REGION` in `.env`, for example `eastus`. |
 | `create` prints `already exists with id ...` | An instance with the same name exists. The command saves `AURA_INSTANCE_ID` to `.env` first. If the `neo4j-cli aura instance get` lookup then fails, the command warns, exits 1 and leaves `NEO4J_URI` unchanged. Otherwise it writes `NEO4J_URI` from that lookup when `.env` has none. It warns and keeps a different `NEO4J_URI`. It never writes the password. | Set `NEO4J_PASSWORD` from where the first create saved it: the `.env` it wrote, or a `.aura-create-*.json` file. If you have no password for it, reset the password in the Aura console or delete and recreate the instance. |
-| The identity check fails | The instance paused itself, or the Bolt profile is missing or wrong. | Resume the instance in the Aura console, or store the profile as "Store the Bolt profiles" shows. Then run the identity check again. `aura smoke` passes the shell's `NEO4J_*` values to `neo4j-cli`, so it always checks instance 1. |
+| The identity check fails | The instance paused itself, or the Bolt profile is missing or wrong. | Resume the instance in the Aura console, or store the profile as "Store the Bolt profiles" shows. Then run the identity check again. `aura smoke` checks only the profile that `AURA_DBMS_CREDENTIAL` names. |
 | `pharma-neo` exits 2 with a connection error | The instance paused itself, or `NEO4J_URI` is wrong. | Resume the instance in the Aura console and check `NEO4J_URI` in `.env`. On instance 1, run the reset again before the batch. |
 | `check` prints `MISMATCH` lines | The graph and the current plan differ. A build may have stopped midway, or `data/` changed after the build. | Run `uv run pharma-neo build` again, then `uv run pharma-neo check`. |
 | A tool returns `the graph has no Layer node; run pharma-neo build` | The graph is empty or was wiped. | Run `uv run pharma-neo build`. |
