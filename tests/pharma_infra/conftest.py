@@ -16,9 +16,12 @@ from pathlib import Path
 import pytest
 
 from pharma_infra.core.context import Completed, Context
+from pharma_load.azure_auth import AzureAuth
 from pharma_load.dialects import Dialect, TsqlDialect
 from pharma_load.engines import SqlEngine
 from pharma_settings import ENV_FILE_VAR, load_env
+
+from ..azure_replay import ReplayTransport, StaticCredential
 
 Responder = Callable[[list[str]], Completed]
 
@@ -132,7 +135,10 @@ def make_ctx(tmp_path: Path, shell: FakeShell, asker: Asker) -> ContextFactory:
         interactive: bool = True,
         workspace: object = None,
         account: object = None,
+        azure: AzureAuth | None = None,
     ) -> Context:
+        # With no fixtures, any Azure SDK request a test did not record fails.
+        auth = azure or AzureAuth(StaticCredential(), ReplayTransport([]))
         values = {
             "PATH": str(bin_dir),
             ENV_FILE_VAR: str(tmp_path / ".env"),
@@ -151,6 +157,7 @@ def make_ctx(tmp_path: Path, shell: FakeShell, asker: Asker) -> ContextFactory:
             log_dir=tmp_path / "logs",
             make_workspace=lambda _: workspace,
             make_account=lambda _: account,
+            make_azure=lambda _: auth,
         )
 
     return factory
