@@ -103,7 +103,7 @@ uv run pharma-eval dry-run --results-dir /tmp/pharma-dry
 
 The last line reads `validated 3 C4 records`.
 
-- **Scoring a DEV batch:** The DEV questions are in `eval/questions/dev.yaml`, and `pharma-score` does not read that file by default. Pass `--questions eval/questions/dev.yaml` to `check`, `grade-facts` and `scores` for a DEV batch, for example `uv run pharma-score scores --results-dir /tmp/pharma-dry --questions eval/questions/dev.yaml`. With the flag, the batch scores normally.
+- **Scoring a DEV batch:** The DEV questions are in `eval/questions/dev.yaml`, and `pharma-score` does not read that file by default. Pass `--questions eval/questions/dev.yaml` to `check`, `grade-facts` and `scores` for a DEV batch, for example `uv run pharma-score scores --results-dir /tmp/pharma-dry --questions eval/questions/dev.yaml`. With the flag, the batch scores normally. `grade-facts` finds nothing to grade, because every DEV question has `checker: null`. It still needs `--max-calls` and a Databricks sign-in.
 - **Without the flag:** `scores` loads the question of every completed run, so it refuses the batch with exit 2 and writes no `scores.csv`. It prints `config error: question DEV01 of run <run id> is in no question file; pass every question file the batch used with --questions`.
 
 ### 2. Check the AI Gateway
@@ -277,7 +277,7 @@ Run the check step first.
 uv run pharma-score grade-facts --results-dir eval/results/B1 --max-calls 0
 ```
 
-Run each `grade-facts` command of the first paid batch with `PHARMA_ENV_FILE` set to the absolute path of the main repo's `.env`, for example `PHARMA_ENV_FILE=<main repo>/.env uv run pharma-score grade-facts ...`. `grade-facts` only reads that file. Do not edit it.
+Run every `grade-facts` command, the `--max-calls 0` check step included, with `PHARMA_ENV_FILE` set to the absolute path of the main repo's `.env`, for example `PHARMA_ENV_FILE=<main repo>/.env uv run pharma-score grade-facts ...`. `grade-facts` only reads that file. Do not edit it.
 
 The first paid batch of 74 runs goes in this order:
 
@@ -308,7 +308,7 @@ uv run pharma-score replay-mixed --original-dir <experiment-1-conversation> --ma
 - **Not the human sample:** The review file is separate from `human_review.csv`. That file is the blind random sample for the experiment 2 batch, and `pharma-score sample-human` writes it.
 - **Stale files:** The run deletes its own review file just before its grading calls, after every check that can refuse the run. A refused run keeps the last good file. A run that stops on an error during the calls leaves no stale file. Run it again to rebuild the file.
 - **Rerun:** A rerun with the same `--out` keeps the row of each run already in that file. It pays only for the runs with no row.
-- **Changed runs:** A rerun refuses a kept row that no longer matches its run. The row may name another question id, other deferred facts, another checker part or other left-out facts. The command prints `config error: ...; pass a fresh --out` and exits 2 before any call.
+- **Changed runs:** A rerun refuses a kept row that no longer matches its run. A row may defer other facts or have another checker part. A no graded facts row may also name another question id or other left-out facts. The command prints `config error: ...; pass a fresh --out` and exits 2 before any call.
 - **Committed outputs:** `mixed_replay.jsonl` and its review file are committed, not ignored. They are the evidence for the grader check.
 - **Who commits:** Whoever runs the replay calls commits both files on their own local branch, in the same commit as the run. sem1 merges that commit.
 - **Branches:** Nothing goes to `smoke1-fixes` or `main`.
@@ -364,15 +364,16 @@ open eval/results/B1/human_review.csv
 
 ### Count the runs with no check row
 
-Run this count on the experiment 2 batch before step 8, and report it to sem1. `scores` makes no call.
+Run this count on the experiment 2 batch before step 8, and report it to sem1. `scores` makes no call. Pass the same `--questions`, `--key` and `--holdout-key` that step 8 uses.
 
 ```bash
 uv run pharma-score scores --results-dir eval/results/B1
 ```
 
-- **Count:** When `scores` prints `config error: runs [...] have no row in .../checks.jsonl: ...`, the count is the number of run ids in that list. When it prints no such line, the count is 0.
+- **Count:** When `scores` prints `config error: runs [...] have no row in .../checks.jsonl: ...`, the count is the number of run ids in that list. The count is 0 when `scores` prints `wrote N rows to ...` or one of the three fact grade errors in the error table.
+- **Other errors:** Any other error leaves the count unknown. A missing key file, a missing `checks.jsonl` or a question in no question file are examples. Fix the error, then run the count again.
 - **Offline count:** The count was 0 offline. Only SMOKE1 and SMOKE2 existed then.
-- **scores.csv:** When the count is 0, this command can write `scores.csv` without the human scores. Step 8 writes the file again.
+- **scores.csv:** When the count is 0, this command can write `scores.csv` without the human scores. It overwrites any `scores.csv` already there. Step 8 writes the file again. Do not run step 9 until step 8 succeeds.
 
 ### 8. Write scores.csv
 
