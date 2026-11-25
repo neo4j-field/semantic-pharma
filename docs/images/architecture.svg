@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1320" height="956" viewBox="0 0 1320 956" font-family="Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
 <title id="t">semantic-pharma architecture</title>
-<desc id="d">A data generator builds fake company data and the answer keys. A loader puts the data into Databricks and Microsoft Fabric. Databricks reads the Fabric tables in place without copying them. One set of shared business facts builds two knowledge layers. The Databricks layer holds table descriptions, fixed metric formulas, helper functions and a Genie space. The Neo4j layer is a graph of the tables and the business facts that describe them. A test runner asks every question in three arms. Arm W uses the raw warehouse only, arm D adds the Databricks layer and Genie, and arm N adds the Neo4j graph. A scorer then checks facts, grades answers and audits policy.</desc>
+<desc id="d">A data generator builds fake company data and the answer keys. A loader puts the data into Databricks and Microsoft Fabric. Databricks reads the Fabric tables in place without copying them. One set of shared business facts builds two knowledge layers. The Databricks layer holds table descriptions, fixed metric formulas, helper functions and a Genie space. The Neo4j layer is a graph of the tables and the business facts that describe them. A test runner asks every question in three arms. Arm W uses the raw warehouse only, arm D adds the Databricks layer and Genie, and arm N adds the Neo4j graph. A scorer then reads the SQL facts, grades answers and audits policy.</desc>
 <defs>
 <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#334155"/></marker>
 <marker id="arrow-start" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#334155"/></marker>
@@ -93,7 +93,7 @@
 <text x="1178" y="415" font-size="12" text-anchor="start" fill="#475569">run records</text>
 <rect x="1054" y="440" width="232" height="60" rx="8" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
 <text x="1170" y="462" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">Scorer</text>
-<text x="1170" y="479" font-size="12" text-anchor="middle" fill="#475569">checks facts, grades answers</text>
+<text x="1170" y="479" font-size="12" text-anchor="middle" fill="#475569">reads SQL facts, grades answers</text>
 <text x="1170" y="494" font-size="12" text-anchor="middle" fill="#475569">and audits policy</text>
 <rect x="1054" y="560" width="110" height="50" rx="8" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
 <text x="1109" y="581" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">Scores</text>

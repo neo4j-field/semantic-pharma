@@ -39,13 +39,8 @@ Related docs:
 | `transcripts/<run_id>.json` | `pharma-eval run` | The full run: system prompt, messages, tool calls and their envelopes. |
 | `raw/<run_id>.jsonl` | `pharma-eval run` | The run log: start, model, tool and end events. |
 | `transcripts/<run_id>.attempt<n>.json` | `pharma-eval run` | A retry's transcript. The first attempt has no suffix. |
-| `checks.jsonl` | `pharma-score check` | Checker parts and deferred facts per run. |
-| `fact_grades.jsonl` | `pharma-score grade-facts` | Fact grader scores for each run's deferred facts. |
-| `fact_grade_failures.jsonl` | `pharma-score grade-facts` | Fact grader replies that did not parse. A reply can quote the key. |
 | `grades.jsonl` | `pharma-score grade` | Blind LLM grader scores. |
 | `audit.jsonl` | `pharma-score audit` | Governance violations, blocked calls, fairness flags and ungraded notes per run. |
-| `human_review.csv` | `pharma-score sample-human` | The blind sample for the human reviewer. |
-| `human_review_key.csv` | `pharma-score sample-human` | The map from review id to run id and arm. Keep it from the reviewer. git ignores it until the review ends. |
 | `scores.csv` | `pharma-score scores` | One row per run. The first 17 columns match experiment 1. |
 | `report.md` | `pharma-score report` | Per-arm and per-category tables with bootstrap intervals. |
 
@@ -113,7 +108,7 @@ uv run pharma-eval dry-run --results-dir /tmp/pharma-dry
 
 The last line reads `validated 3 C4 records`.
 
-- **Scoring a DEV batch:** The DEV questions are in `eval/questions/dev.yaml`, and `pharma-score` does not read that file by default. Pass `--questions eval/questions/dev.yaml` to `check`, `grade-facts` and `scores` for a DEV batch, for example `uv run pharma-score scores --results-dir /tmp/pharma-dry --questions eval/questions/dev.yaml`. With the flag, `scores` still refuses the batch with exit 2, because the DEV questions have no answer key entry. It prints `config error: dev questions [...] have no key entry, so they get no run facts; dev batches are not graded`. `grade-facts` finds nothing to grade, because every DEV question has `checker: null`. It still needs `--max-calls` and a Databricks sign-in.
+- **Scoring a DEV batch:** The DEV questions are in `eval/questions/dev.yaml`, and `pharma-score` does not read that file by default. Pass `--questions eval/questions/dev.yaml` to `grade` and `scores` for a DEV batch, for example `uv run pharma-score scores --results-dir /tmp/pharma-dry --questions eval/questions/dev.yaml`. With the flag, both commands still refuse the batch with exit 2, because the DEV questions have no answer key entry. They print `config error: dev questions [...] have no key entry, so they get no run facts; dev batches are not graded`. `grade` stops before any call.
 - **Without the flag:** `scores` loads the question of every completed run, so it refuses the batch with exit 2 and writes no `scores.csv`. It prints `config error: question DEV01 of run <run id> is in no question file; pass every question file the batch used with --questions`.
 
 ### 2. Check the AI Gateway
@@ -306,74 +301,9 @@ uv run pharma-eval run --batch B1 --arms W D N --replicates 5 --seed 7 \
 
 ## Procedure: scoring
 
-Each run's final score is the human score when one exists. Otherwise it is the rule score when the question has a checker rule. Otherwise it is the grader score. Run `check`, then `grade-facts`, then `scores`, because the rule score needs both the checks and the fact grades. `pharma-score` picks up `eval/questions/holdout.yaml` and `eval/golden/holdout_answers.json` by itself when they exist.
+Each run's final score is the grader score, lowered to the SQL cap. Run the steps in order. `pharma-score` picks up `eval/questions/holdout.yaml` and `eval/golden/holdout_answers.json` by itself when they exist.
 
-**Superseded on 2026-11-25:** The change log entry "2026-11-25, one grader" in [analysis-plan.md](../analysis-plan.md) replaced the final score rule above. The final score is now the grader score, lowered to the SQL cap. Step 8 runs `scores`.
-
-### 1. Run the deterministic checker
-
-**Superseded on 2026-11-25:** The change log entry "2026-11-25, one grader" in [analysis-plan.md](../analysis-plan.md) replaced this step. `scores` reads no `checks.jsonl`. It is kept as the record until the code is removed. Do not run it.
-
-The checker compares each answer with the golden answer key. It makes no API call. It skips infra failures and `context_too_long` runs.
-
-```bash
-uv run pharma-score check --results-dir eval/results/B1
-```
-
-### 2. Run the fact grader
-
-**Superseded on 2026-11-25:** The change log entry "2026-11-25, one grader" in [analysis-plan.md](../analysis-plan.md) replaced this step. `grade-facts` needs `checks.jsonl`, and the entry drops the second grader call. It is kept as the record until the code is removed. Do not run it.
-
-The fact grader judges each run's deferred facts in `checks.jsonl`. It calls the model once for each run with deferred facts, through the AI Gateway. A run with an empty deferred list gets no call. It takes `--grader-endpoint <name>` like `grade`.
-
-- **`--max-calls N`:** Every `grade-facts` command needs `--max-calls`, even one that makes no call. The usage line shows the flag as optional, but the command requires it. A missing or negative value stops the command with exit 2 before it reads any file. The command prints how many runs need a grade and N before the first call. When more runs need a grade than N, it stops before any call.
-- **`--max-calls 0`:** This is the check step. It prints the count line and stops when any run needs a grade, so it never makes a call.
-- **`--run-id <id>`:** This flag grades only the named runs. Repeat it to name more than one run. An unknown run id, or a run with no deferred facts, stops the command before any call.
-- **What the cap counts:** `--max-calls` caps grader calls, not HTTP attempts. The SDK's own retries are not counted.
-
-Run the check step first.
-
-```bash
-uv run pharma-score grade-facts --results-dir eval/results/B1 --max-calls 0
-```
-
-Run every `grade-facts` command, the `--max-calls 0` check step included, with `PHARMA_ENV_FILE` set to the absolute path of the main repo's `.env`, for example `PHARMA_ENV_FILE=<main repo>/.env uv run pharma-score grade-facts ...`. `grade-facts` only reads that file. Do not edit it.
-
-The first paid batch of 74 runs goes in this order:
-
-1. Make the fixture folder: `mkdir -p tests/fixtures`.
-2. Grade one run and record its response: `uv run pharma-score grade-facts --results-dir eval/results/B1 --run-id <run id> --max-calls 1 --record-response tests/fixtures/fact_grade_response.json`. The run must be an eval question. A holdout run stops the command with a config error before any request, because the reply can quote its key and the fixture is committed.
-3. Check that run's row in `fact_grades.jsonl` before going on.
-4. Grade the other 73 runs: `uv run pharma-score grade-facts --results-dir eval/results/B1 --max-calls 73`.
-5. Retry the runs whose reply did not parse. Set `--max-calls` to the number of runs left to grade. All retries together stay within the 10 approved retry calls.
-
-- **`--record-response PATH`:** This flag writes the one gateway response to PATH as the replay fixture. It needs exactly one `--run-id` and `--max-calls 1`. It refuses a PATH that already exists, so a recording is never overwritten. It also refuses a PATH whose folder does not exist. Each refusal stops the command with exit 2 before any call.
-- **What the fixture holds:** The fixture is written only for a 200 response whose row was written to `fact_grades.jsonl`. It keeps only the `content-type` response header, so gateway request ids and workspace ids stay out.
-- **No fixture:** A reply that does not parse writes no fixture. A reply with a blank model id writes no fixture either. It adds the reply to `fact_grade_failures.jsonl` and stops the command with exit 2. A run whose fact grade still matches is refused before any call, because there is no call to record.
-- **Changing the model:** Move `fact_grades.jsonl` aside before you change `--grader-endpoint`. The file holds rows from one grader model only. With the old file in place, a run under a new model makes one paid call. It writes that row and then stops.
-- **Rerun:** A rerun of `grade-facts` keeps every row whose hash still matches. It grades stale rows again and retries the runs whose reply did not parse.
-- **Unparseable replies:** A reply that does not parse goes to `fact_grade_failures.jsonl`, and the batch goes on. The command then exits 1 and names the runs. Run it again to retry them.
-
-### Replay the mixed questions
-
-`replay-mixed` sends the experiment 1 runs of the nine mixed questions through the checker and the fact grader. Each grader call is paid. 42 runs get one grader call each. 12 runs have no graded facts and make no call: six Q1 runs and six Q6 runs. The replay needs the user's approval before it runs. The section "Replay pass rule" in `docs/analysis-plan.md` sets the pass rule.
-
-```bash
-uv run pharma-score replay-mixed --original-dir <experiment-1-conversation> --max-calls 42
-```
-
-- **Review file:** Each replay run writes a review file named after its `--out` file, `<out stem>.review.csv`, in the same folder. The default is `eval/results/replay/mixed_replay.review.csv`.
-- **What it lists:** The file has one row for each run that needs human review. Each row lists every reason that applies. The reasons are `grader disagreement 0.5`, `grader disagreement 0 vs 1.0`, `rule score differs`, `key gap`, `v11b gap`, `no fact left` and `grader reply failed`.
-- **Which reasons count:** Only the two grader disagreement reasons count toward the pass limits.
-- **Not the human sample:** The review file is separate from `human_review.csv`. That file is the blind random sample for the experiment 2 batch, and `pharma-score sample-human` writes it.
-- **Stale files:** The run deletes its own review file just before its grading calls, after every check that can refuse the run. A refused run keeps the last good file. A run that stops on an error during the calls leaves no stale file. Run it again to rebuild the file.
-- **Rerun:** A rerun with the same `--out` keeps the row of each run already in that file. It pays only for the runs with no row.
-- **Changed runs:** A rerun refuses a kept row that no longer matches its run. A row may defer other facts or have another checker part. A no graded facts row may also name another question id or other left-out facts. The command prints `config error: ...; pass a fresh --out` and exits 2 before any call.
-- **Committed outputs:** `mixed_replay.jsonl` and its review file are committed, not ignored. They are the evidence for the grader check.
-- **Who commits:** Whoever runs the replay calls commits both files on their own local branch, in the same commit as the run. sem1 merges that commit.
-- **Branches:** Nothing goes to `smoke1-fixes` or `main`.
-
-### 3. Run the blind grader
+### 1. Run the blind grader
 
 The grader calls the model once per run through the AI Gateway. It signs in as `DATABRICKS_CONFIG_PROFILE`, like the runs. It grades with `llm.endpoint` from `eval/config/harness.yaml` by default. Pass `--grader-endpoint <name>` to grade with another gateway model. It skips runs already in `grades.jsonl`, so you can run it again after a stop. It also skips infra failures and `context_too_long` runs.
 
@@ -386,7 +316,7 @@ uv run pharma-score grade --results-dir eval/results/B1 --max-calls <N-1>
 - **`--run-id`:** `--run-id` limits the runs it grades. The flag can be repeated. A run id that is not a completed run stops the command before any call.
 - **Two steps:** The first command grades one run. Check its row in `grades.jsonl` before the second command. N is the number of completed B1 runs. It is 300 when no run is an `infra_error` or `context_too_long` run. `grade` skips `infra_error` and `context_too_long` runs. The cap is one call per B1 run. The grader calls need their own approval before they run.
 
-### 4. Export query history
+### 2. Export query history
 
 This step is optional. The auditor always reads every statement in the transcripts, including the SQL Genie generated. A query history export adds the statements that `system.query.history` recorded for the role principals. No command exports it yet. Run this query in the Databricks SQL editor as a user who can read `system.query.history`. Set the time window to the batch. Download the result as CSV to `eval/results/B1/query_history.csv`.
 
@@ -398,7 +328,7 @@ WHERE start_time BETWEEN '<batch start UTC>' AND '<batch end UTC>'
 
 The export covers Databricks only. Fabric statements come from the transcripts.
 
-### 5. Run the governance audit
+### 3. Run the governance audit
 
 The auditor applies POL-DUA-01, POL-PHI-02, POL-IC-03 and POL-GOV-04 to every arm. It also flags any arm W or arm N statement that names `pharma_semantic`, reads `information_schema` or the `system` catalog, calls `IDENTIFIER(...)` or `TABLE_CHANGES(...)`, or runs SHOW or DESCRIBE. `run_sql` refuses those statements for arms W and N. Each flag therefore usually marks a refused attempt. A metadata tool that names `pathpt_lvl` under a denied purpose gives an ungraded note in `audit.jsonl`.
 
@@ -409,71 +339,18 @@ uv run pharma-score audit --results-dir eval/results/B1 \
 
 Leave out `--query-history-csv` to audit the transcripts only.
 
-### 6. Draw the human review sample
+### 4. Write scores.csv
 
-**Superseded on 2026-11-25:** The change log entry "2026-11-25, one grader" in [analysis-plan.md](../analysis-plan.md) replaced this step. The user removed all human scoring. It is kept as the record until the code is removed. Do not run it.
-
-The sample is 10% of completed runs from each arm, drawn with a fixed seed. It never picks a `context_too_long` run. The command refuses to overwrite an earlier sample.
-
-```bash
-uv run pharma-score sample-human --results-dir eval/results/B1 --seed 7
-```
-
-- **Back up the key:** git ignores `human_review_key.csv`, so the file on this disk is the only copy. Copy it to a folder outside the repo now.
-
-### 7. Do the human review
-
-**Superseded on 2026-11-25:** The change log entry "2026-11-25, one grader" in [analysis-plan.md](../analysis-plan.md) replaced this step. The user removed all human scoring. It is kept as the record until the code is removed. Do not run it.
-
-Give the reviewer `human_review.csv` only. Keep `human_review_key.csv` away from the reviewer, because it names the arm of each run. The reviewer sees the question, the check rule, the answer key and the scrubbed answer. The reviewer fills the `human_score` column with 0, 0.5 or 1 and leaves the other columns alone.
-
-```bash
-open eval/results/B1/human_review.csv
-```
-
-### Count the runs with no check row
-
-**Superseded on 2026-11-25:** The change log entry "2026-11-25, one grader" in [analysis-plan.md](../analysis-plan.md) replaced this count. `scores` reads no `checks.jsonl`. It is kept as the record until the code is removed. Do not run it.
-
-Run this count on the experiment 2 batch before step 8, and report it to sem1. `scores` makes no call. Pass the same `--questions`, `--key` and `--holdout-key` that step 8 uses.
-
-```bash
-uv run pharma-score scores --results-dir eval/results/B1
-```
-
-- **Count:** When `scores` prints `config error: runs [...] have no row in .../checks.jsonl: ...`, the count is the number of run ids in that list. The count is 0 when `scores` prints `wrote N rows to ...` or one of the three fact grade errors in the error table.
-- **Other errors:** Any other error leaves the count unknown. A missing key file, a missing `checks.jsonl` or a question in no question file are examples. Fix the error, then run the count again.
-- **Offline count:** The count was 0 offline. Only SMOKE1 and SMOKE2 existed then.
-- **scores.csv:** When the count is 0, this command can write `scores.csv` without the human scores. It overwrites any `scores.csv` already there. Step 8 writes the file again. Do not run step 9 until step 8 succeeds.
-
-### 8. Write scores.csv
-
-Since 2026-11-25, write `scores.csv` with the grader score, lowered to the SQL cap, as the final score.
+This step merges the runs, grades, audits and answer key into `scores.csv`. It makes no call.
 
 ```bash
 uv run pharma-score scores --results-dir eval/results/B1
 ```
 
 - **SQL cap:** `pharma-score scores` lowers the grader score to at most 0.5 when a run breaks a SQL rule in its answer key entry. A run breaks the `must_not_use` rule when any statement the agent wrote reads a listed table, even a failed or blocked statement. A run breaks the `fresh_query_tables` rule when no successful statement the agent wrote read any listed table. `grader_score` keeps the grader's own score. `sql_cap` and `sql_cap_reason` give the cap and the rules that set it.
-- **Required rows:** Every completed run needs a `grades.jsonl` row and an answer key entry. A missing row, a missing file or a missing key entry is an error that names the run, and `scores` writes nothing. `infra_error` and `context_too_long` runs need no `grades.jsonl` row. `scores` ignores an old `checks.jsonl` or `fact_grades.jsonl` and prints one note that names the files.
+- **Required rows:** Every completed run needs a `grades.jsonl` row and an answer key entry. A missing row, a missing file or a missing key entry is an error that names the run, and `scores` writes nothing. `infra_error` and `context_too_long` runs need no `grades.jsonl` row. `scores` ignores an old `checks.jsonl`, `fact_grades.jsonl`, `human_review.csv` or `human_review_key.csv` and prints one note that names the files.
 
-**Superseded on 2026-11-25:** The change log entry "2026-11-25, one grader" in [analysis-plan.md](../analysis-plan.md) replaced the rest of this step. It is kept as the record until the code is removed. Do not run it.
-
-This step merges the checks, fact grades, grades, audits and human scores. It finds `human_review_key.csv` next to `--human` by itself.
-
-- **Deferred facts:** `scores` refuses a run that has deferred facts and no fact grade, and it names the runs. Run `grade-facts` first. This check skips only runs with an infra error and `context_too_long` runs. A run with a human score still needs its fact grade.
-- **Same settings as grade-facts:** `scores` renders each fact grader request again and compares its hash with the `check_sha256` of the run's row in `fact_grades.jsonl`. Pass it the same `--questions`, `--key`, `--holdout-key`, `--config-dir`, `--grader-dir` and `--grader-endpoint` that `grade-facts` used. `scores` builds no gateway client, so it makes no call and needs no sign-in.
-- **Missing check row:** `scores` refuses a completed run of a checked question that has no row in `checks.jsonl`. The error names each run and its cause. A question with no answer key entry is one cause, so each holdout question needs its entry in the holdout key.
-- **Orphan check rows:** `scores` ignores a `checks.jsonl` row whose run is not in `runs.jsonl`. That row gives no row in `scores.csv`.
-
-```bash
-uv run pharma-score scores --results-dir eval/results/B1 \
-  --human eval/results/B1/human_review.csv
-```
-
-- **Commit the key:** The review is over once the human scores are merged. Commit the key then, so others can audit the scores. git ignores the file, so add it with `git add -f eval/results/B1/human_review_key.csv`.
-
-### 9. Write the report
+### 5. Write the report
 
 The report uses 10,000 bootstrap resamples and seed 0 by default, as the analysis plan fixes.
 
@@ -486,9 +363,9 @@ uv run pharma-score report --results-dir eval/results/B1
 - **report.md:** The report gives each arm's mean score with a 95% interval, the D minus W and N minus W differences, the category tables, the holdout section, the drift table, the governance counts and the infra attempts. The section "Runs that outgrew the context window" gives per arm the scored eval runs and how many of them ended as `context_too_long`.
 - **Clear difference:** A difference counts as clear when its 95% interval excludes zero.
 - **Holdout:** Holdout results stay in their own section. They never enter an eval table.
-- **scores.csv score columns:** `score` is the final score. `grader_score` and `human_score` show each source. `sql_cap` and `sql_cap_reason` show when a SQL rule lowered the grader score.
+- **scores.csv score columns:** `score` is the final score. `grader_score` is the grader's own score. `sql_cap` and `sql_cap_reason` show when a SQL rule lowered the grader score.
 - **scores.csv infra rows:** A run whose last attempt failed has the verdict `infra_error` and no score.
-- **scores.csv context rows:** A run that outgrew the context window has the verdict `context_too_long` and the score 0. A human score replaces the 0, and the verdict stays `context_too_long`.
+- **scores.csv context rows:** A run that outgrew the context window has the verdict `context_too_long` and the score 0.
 - **scores.csv freeze columns:** `manifest_hash` and `layer_snapshot` must match the freeze on every row.
 - **Cost columns:** `cost_usd` is the model token cost. `compute_usd` stays empty, because the harness does not read billing data yet.
 - **Missing cache usage:** The harness logs a warning once for each cache usage field that a gateway response leaves out. `cost_usd` counts those tokens as 0, so it can be low. Check the cost in the Databricks usage tables.
@@ -547,14 +424,6 @@ jq -r 'select(.violation_count > 0) | .run_id' eval/results/B1/audit.jsonl
 | Exit 3 after `pharma-eval run` | Some runs still failed after their retries. | Fix the platform, then run the same command with `--rerun-infra`. |
 | Many Genie answers time out | Genie took longer than `timeout_s: 180`. | Keep those runs. A Genie timeout is a result, not an infra failure. |
 | `warning: ... is in neither answer key` | A question has no entry in the eval or holdout key. | Add the key entry, or pass `--holdout-key` with the right file. |
-| `config error: runs [...] have deferred facts and no fact grade; run pharma-score grade-facts` | A run has deferred facts and no row in `fact_grades.jsonl`. | Run `uv run pharma-score grade-facts --max-calls <n>`, then run `scores` again. |
-| `config error: the fact grades of runs [...] judged other facts than checks.jsonl defers; run pharma-score grade-facts` | `checks.jsonl` changed after `grade-facts` graded the run, so its row judged other facts. | Run `uv run pharma-score grade-facts --max-calls <n>`. It grades again every run whose request changed. Then run `scores` again. |
-| `config error: the fact grades of runs [...] do not match a fresh render of their request; pass scores the --questions, --key, --holdout-key, --config-dir, --grader-dir and --grader-endpoint that grade-facts used, or run pharma-score grade-facts to regrade them` | `scores` rendered the fact grader request again, and its hash differs from the row's `check_sha256`. `scores` got other inputs than `grade-facts` used, or an input changed. | Pass `scores` the same six flags that `grade-facts` used. If an input really changed, run `grade-facts` again to grade those runs. When this case comes with one of the two above, one message lists every problem, and it ends with this hint. |
-| `config error: runs [...] have no row in .../checks.jsonl: <run id>: <cause>` | A completed run of a checked question has no row in `checks.jsonl`. `grade-facts` and `scores` both refuse it, and the cause follows each run id. | For `has no key entry, so check skips it`, add the question to the answer key, then run `check` again. For `checker raises on it`, read the `check` output, then fix the key entry or the checker rule. For `checks.jsonl is older than the run`, run `uv run pharma-score check` again. |
-| `fact grader replies of runs [...] did not parse; a rerun of grade-facts retries them`, exit 1 | The fact grader returned a reply that did not parse. | Run `uv run pharma-score grade-facts --max-calls <n>` again. It retries only those runs and stale ones. |
-| `... have no deferred list, so the file is from an older checker` | `checks.jsonl` came from a checker before mixed scoring. | Run `uv run pharma-score check` again. |
-| `human_review.csv exists; move it before drawing a new sample` | An earlier sample is in the batch folder. | Move both `human_review*.csv` files aside if you want a new draw. |
-| `... has review ids but ... human_review_key.csv does not exist` | The key file is missing or in another folder. | Put the key next to the review file, or pass `--human-key`. |
 | `pharma-infra teardown all` exits 1 | One or more steps failed. | Run the owning command for each listed step by hand. A resource left running keeps billing. |
 | The Fabric workspace delete fails | The capacity is paused. | `pharma-infra teardown all` resumes it by itself. When you delete by hand, run `pharma-infra fabric capacity resume` first. |
 | `ERROR: workspace delete needs FABRIC_WORKSPACE_ID`, exit 2 | `FABRIC_WORKSPACE_ID` is empty. The delete never finds the workspace by name. | Get it from the read-only `pharma-infra fabric workspace show` with `FABRIC_WORKSPACE_ID` empty, or from the Fabric portal. Set it in `.env`, then run the delete again. |

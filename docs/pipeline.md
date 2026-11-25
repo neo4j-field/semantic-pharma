@@ -171,22 +171,11 @@ uv run pharma-score scores --results-dir eval/results/B1
 uv run pharma-score report --results-dir eval/results/B1
 ```
 
-**Superseded on 2026-11-25:** The change log entry "2026-11-25, one grader" in [analysis-plan.md](analysis-plan.md) replaced the `check`, `sample-human` and `scores --human` steps with `scores`. They are kept as the record until the code is removed. Do not run them.
-
-```bash
-uv run pharma-score check --results-dir eval/results/B1
-uv run pharma-score sample-human --results-dir eval/results/B1 --seed <seed>
-uv run pharma-score scores --results-dir eval/results/B1 \
-  --human eval/results/B1/human_review.csv
-```
-
-- **Check:** `check` runs the deterministic checker and writes `checks.jsonl`. This step is superseded.
 - **Grade:** `grade` runs the blind LLM grader and writes `grades.jsonl`. This step calls the model API. `--max-calls` is the approved call count. `grade` stops before any call when more runs need a grade than that. The first command grades one run. Check its row before the second command. N is the number of completed B1 runs. It is 300 when no run is an `infra_error` or `context_too_long` run. `grade` skips `infra_error` and `context_too_long` runs. The cap is one call per B1 run. The grader calls need their own approval before they run.
 - **Audit:** `audit` runs the governance auditor and writes `audit.jsonl`. `--query-history-csv` adds platform query history.
-- **Human sample:** `sample-human` draws 10% of completed runs from each arm. It writes the blind `human_review.csv` and the private `human_review_key.csv`. It refuses to overwrite an earlier sample. This step is superseded.
-- **Scores:** `scores` merges runs, grades, audits and human scores into `scores.csv`. The final score is the grader score, lowered to 0.5 when the run breaks a SQL rule in its answer key entry. Every completed run needs a `grades.jsonl` row.
+- **Scores:** `scores` merges runs, grades, audits and the answer key into `scores.csv`. The final score is the grader score, lowered to 0.5 when the run breaks a SQL rule in its answer key entry. Every completed run needs a `grades.jsonl` row.
 - **Report:** `report` writes `report.md` with per-arm and per-category tables and bootstrap intervals. The defaults are 10,000 resamples and seed 0.
-- **Replays:** `replay-checker` and `replay-grader` run the experiment 1 transcripts through the new checker and grader.
+- **Replays:** `replay-grader` runs the experiment 1 transcripts through the new grader.
 - **Gate:** `scores.csv` must hold every expected row. Every row's manifest hash and layer snapshot must match the freeze.
 
 ## 7. Write-up

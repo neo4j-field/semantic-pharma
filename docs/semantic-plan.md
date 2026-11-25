@@ -28,7 +28,7 @@ The original experiments admitted several biases. The biggest were that only the
 - Knowledge asymmetry. Only agent B had contracts, rules and prices before. Now both layers compile from the same shared knowledge source.
 - Gating asymmetry. B was gated and A was audited afterwards before. Now every arm runs under the same platform enforcement and the same audit.
 - Small samples. The original used three runs per question. Now each arm runs five times per question, and results carry confidence intervals.
-- Grader dependence. The original relied on one LLM grader. Now a deterministic checker scores first, one blind LLM grader follows, and a human spot-checks a sample.
+- Grader dependence. The original relied on one LLM grader. Now SQL facts from each run's own queries ground one blind LLM grader and cap its score. Scores still rest on that one grader.
 - Tuning to the test. The original refined scenarios during development. Now both layers freeze before the full runs. An author who never read the layers writes a holdout question set, and the layers take no changes based on it.
 
 ### Added
@@ -87,7 +87,7 @@ A comparison is fair when the arms differ only in the semantic layer. Everything
 | Knowledge only B had | One shared knowledge source compiles into both layers. |
 | n = 3 | Each arm and question runs 5 times, with bootstrap 95% confidence intervals. |
 | One model | One outer model stays as a control. A second model is an optional robustness run. |
-| LLM grader | A deterministic checker scores first. One blind LLM grader follows. A human reviews 10% of runs. |
+| LLM grader | SQL facts from each run's own queries ground one blind LLM grader and cap its score. |
 | Oracle approves everything | This applies only to experiment 2, which this plan does not run. |
 | Scenarios refined during development | Layers freeze before the full runs. An author who never read the layers writes six holdout questions. |
 | Same person wrote tasks and built the layer | Separate builders build the layers. The holdout author builds neither. |
@@ -118,7 +118,7 @@ These follow from the brief or from evidence. Each one drops the alternatives na
 - **The generator guarantees each question's outcome.** The anchor entities stay: LACRIVIA, S-104, RM-221, RM-222, S-130, S-131, DC-EAST, D-03 and the rest that the questions name. The generator plants the outcome each question checks, and its tests assert it. Dropped: letting outcomes fall where the values land.
 - **The generator produces 43 tables.** 29 go to Databricks and 14 go to Fabric. Dropped: the nine sandbox tables with no known columns, and RAW_3P.SPP_DISPENSE.
 - **The generator computes the golden answers.** The golden answers come from the same code and seed as the data, so they cannot drift from it. Reference SQL checks them again on the loaded platforms.
-- **One LLM grader.** A deterministic checker scores first, one blind LLM grader follows, and a human reviews 10% of runs. Dropped: a second grader model.
+- **One LLM grader.** One blind LLM grader scores every run. SQL facts from the run's own queries ground it and cap its score. Dropped: a second grader model, the deterministic checker and human review.
 - **One outer model for every arm.** The model is Claude Opus 5.5 at high effort with a 25-turn cap. This matches the original and isolates the layer as the variable.
 - **Results keep the original columns.** The new `scores.csv` keeps every original experiment 1 column, in order, and appends new ones. Old and new results can then be compared with the same tooling.
 - **Knowledge has one source.** Both builders compile from `semantic/shared/knowledge/`. Writing the knowledge twice would bring back the original asymmetry.

@@ -37,8 +37,8 @@ Each agent is called an **arm**. All three arms use the same AI model, Claude Op
 
 ## How answers are scored
 
-- **Rule checker:** A rule checker compares the facts in each answer with the answer key. The same answer always gets the same score.
-- **AI grader:** An AI grader judges the facts the rules cannot read. It does not know which arm wrote the answer, because tool and layer names are hidden from it.
+- **SQL facts:** The scorer reads each run's own SQL to find which tables it queried. A run whose SQL breaks a rule in the key, such as reading a forbidden table, scores at most 0.5.
+- **AI grader:** An AI grader compares each answer with the answer key and the SQL facts. It does not know which arm wrote the answer, because tool and layer names are hidden from it.
 - **Score:** An answer scores 1 when every fact is right. It scores 0.5 when every main fact is right, and 0 otherwise.
 - **Policy audit:** An auditor reads every SQL statement from every arm, including the SQL that Genie writes. It counts each policy break, such as a read of restricted patient data.
 - **Cost and speed:** Each run records its token cost, its time and its number of turns.

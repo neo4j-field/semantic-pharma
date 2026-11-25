@@ -249,24 +249,22 @@ This subpackage scores a batch. Each command reads and writes files in one resul
 
 **CLI:** `pharma-score`
 
-- **`check`:** This command runs the deterministic checker and writes `checks.jsonl`.
 - **`grade`:** This command runs the blind grader and writes `grades.jsonl`. It calls the model API.
 - **`audit`:** This command runs the governance audit over the transcripts and writes `audit.jsonl`.
-- **`sample-human`:** This command draws a blind human-review sample per arm.
 - **`scores`:** This command merges everything into `scores.csv`.
 - **`report`:** This command writes `report.md` with per-arm and per-category tables.
-- **`replay-checker` and `replay-grader`:** These commands replay the original experiment 1 runs through the new scorers.
+- **`replay-grader`:** This command replays the original experiment 1 runs through the new grader.
 
 **Modules:**
 
-- **checker.py:** This module holds one rule per question that turns the answer into main and supporting facts.
 - **grader.py:** This module scrubs arm-identifying terms and asks the model for a JSON grade.
+- **sql_facts.py:** This module finds the tables a run's SQL read. It writes the run facts for the grader and caps the grader score when a SQL rule breaks.
 - **auditor.py:** This module flags every statement that a policy denies or that exposes a masked column. A metadata tool that names `pathpt_lvl` under a denied purpose gets an ungraded note instead.
-- **scores.py:** This module picks the final score: the human score first, then the checker, then the grader.
+- **scores.py:** This module sets the final score, which is the grader score lowered to the SQL cap.
 - **report.py:** This module computes per-question means with bootstrap intervals and paired arm differences.
 - **replay.py:** This module maps the original agent A to arm W and agent B to arm N, then replays them.
 
-**Key names:** `checker.CheckResult`, `grader.Grader`, `auditor.Auditor` and `scores.final_score`.
+**Key names:** `grader.Grader`, `sql_facts.sql_cap`, `auditor.Auditor` and `scores.score_row`.
 
 **Reads:** The harness reads `eval/`, `contracts/`, `semantic/databricks/snapshot.json`, `data/manifest.json` and the credentials in the root `.env`.
 
@@ -359,7 +357,7 @@ This folder is the one knowledge source. Both layers compile from it.
 7. **Arm D layer:** `pharma-dbx compile` in `pharma_semantic/databricks/compile.py` writes `semantic/databricks/`. `pharma-dbx deploy` in `deploy.py` applies it.
 8. **Arm N layer:** `pharma-neo build` in `pharma_semantic/neo4j/build.py` loads the graph. `pharma-neo check` and `snapshot` confirm it.
 9. **Run:** `pharma-eval run` in `pharma_eval/agent/cli.py` runs each question per arm through `runner.py` and `loop.py`. It writes `eval/results/<batch>/runs.jsonl`.
-10. **Score:** `pharma-score check`, `grade` and `audit` in `pharma_eval/scoring/` write their JSONL files. `check` is superseded. `pharma-score scores` writes `scores.csv`, and `report` writes `report.md`.
+10. **Score:** `pharma-score grade` and `audit` in `pharma_eval/scoring/` write their JSONL files. `pharma-score scores` writes `scores.csv`, and `report` writes `report.md`.
 
 [pipeline.md](pipeline.md) gives the full order with flags. The runbooks give the cloud steps: [runbooks/fabric-databricks.md](runbooks/fabric-databricks.md), [runbooks/neo4j-aura.md](runbooks/neo4j-aura.md) and [runbooks/eval-and-teardown.md](runbooks/eval-and-teardown.md).
 
@@ -405,7 +403,7 @@ uv run mypy
 | Change the agent prompt | `src/pharma_eval/agent/prompts.py` |
 | Change the model or its limits | `eval/config/harness.yaml` |
 | Add or edit a question | `eval/questions/questions.yaml` |
-| Change how an answer is scored | `src/pharma_eval/scoring/checker.py` or `grader.py` |
+| Change how an answer is scored | `src/pharma_eval/scoring/grader.py` and `eval/grader/` |
 | Change the governance audit | `src/pharma_eval/scoring/auditor.py` |
 | Fix a load or verify problem | `src/pharma_load/verify.py` and `fingerprint.py` |
 | Change a cloud resource | `infra/` and `src/pharma_infra/` |
