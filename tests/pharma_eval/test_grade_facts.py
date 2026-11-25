@@ -12,7 +12,7 @@ from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, NoReturn
 
 import httpx2
 import pytest
@@ -1325,3 +1325,70 @@ def test_record_response_refuses_a_run_whose_grade_still_matches(
         f"config error: run {Q7} has a fact grade that still matches, so "
         "--record-response would record no call\n"
     )
+
+
+LIVE_GUARD = "live Gateway in tests"
+
+
+@pytest.fixture
+def sockets(monkeypatch: pytest.MonkeyPatch) -> list[httpx2.Request]:
+    """Every request that reaches a real httpx2 socket transport, which then
+    fails, so a missing guard is seen and still sends nothing. With no Databricks
+    env, a real Gateway.from_env raises ConfigError before any sign-in."""
+    monkeypatch.delenv("DATABRICKS_HOST", raising=False)
+    monkeypatch.delenv("DATABRICKS_CONFIG_PROFILE", raising=False)
+    sent: list[httpx2.Request] = []
+
+    def handle(_self: httpx2.HTTPTransport, request: httpx2.Request) -> NoReturn:
+        sent.append(request)
+        raise AssertionError("a test request reached a socket transport")
+
+    monkeypatch.setattr(httpx2.HTTPTransport, "handle_request", handle)
+    return sent
+
+
+def _guard(caught: pytest.ExceptionInfo[BaseException]) -> tuple[str, str]:
+    return type(caught.value).__name__, str(caught.value)
+
+
+def test_an_unstubbed_grade_facts_raises_the_live_guard(
+    root: Path, tmp_path: Path, sockets: list[httpx2.Request]
+) -> None:
+    args = _batch(root, tmp_path, (Q7, "Q7"))
+    with pytest.raises(BaseException) as caught:
+        score_main(["grade-facts", *args, "--max-calls", "1"])
+    assert _guard(caught) == ("LiveClientInTests", LIVE_GUARD)
+    assert sockets == []
+    assert not (tmp_path / "fact_grades.jsonl").exists()
+
+
+class _PassThroughGateway(_HttpGateway):
+    """A fake gateway that hands the CLI's own transport to the real SDK as it
+    is, so only the guard on CapturingTransport stops the request."""
+
+    def sdk_client(
+        self,
+        auth: httpx2.Auth,
+        *,
+        max_retries: int,
+        transport: CapturingTransport | None = None,
+    ) -> object:
+        gateway = Gateway(host="gateway.invalid", profile="test")
+        return gateway.sdk_client(auth, max_retries=0, transport=transport)
+
+
+def test_an_unstubbed_record_transport_raises_the_live_guard(
+    root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    sockets: list[httpx2.Request],
+) -> None:
+    args = _batch(root, tmp_path, (Q7, "Q7"))
+    monkeypatch.setattr(score_cli, "Gateway", _PassThroughGateway(""))
+    path = tmp_path / "fact_grade_response.json"
+    record = ["--run-id", Q7, "--record-response", str(path)]
+    with pytest.raises(BaseException) as caught:
+        score_main(["grade-facts", *args, *record, "--max-calls", "1"])
+    assert _guard(caught) == ("LiveClientInTests", LIVE_GUARD)
+    assert sockets == []
+    assert not path.exists()
