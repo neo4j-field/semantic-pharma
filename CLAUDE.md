@@ -1,0 +1,30 @@
+# Agent rules for semantic-pharma
+
+These rules come from the lessons at the top of `langgraph.md`. They apply to every session that changes code in this repository.
+
+## Library first
+
+- Before writing a parser, client, retry loop, tokenizer, or config reader, search the vendor SDKs and PyPI for a maintained library. Record what you found in the change description.
+- Use the Databricks SDK for Databricks config and auth. Do not read `~/.databrickscfg` by hand.
+- Do not parse `az` or `fab` text output. Use an SDK or REST API, or request JSON output and validate it.
+- A new dependency needs user approval before it is added.
+
+## Typed boundaries
+
+- Values that pass between modules have declared types. Use frozen dataclasses for internal values. Use Pydantic models where outside data enters the code, such as keys, records, tool envelopes, and CLI or API output.
+- Do not pass `dict[str, Any]` between modules in new code.
+- A failed read raises an error. Never return an empty value that looks like "not found".
+- Load the `python-focus` skill before writing or changing Python.
+
+## Tests first
+
+- Write the acceptance rules and a failing test before the code. Use a recorded fixture for anything that calls a live service.
+- Run the offline checks before any live check: `uv run pytest`, `uv run ruff check`, `uv run ruff format --check`, and `uv run mypy`.
+- A test checks behavior, not only that IDs or keys exist. Committed generated files must match a fresh build.
+- Do not add a regex to handle one more answer wording. If prose needs parsing, raise it with the user as a design question.
+
+## Small changes
+
+- Each file has one owner at a time. Do not edit files another session owns.
+- Keep each change small enough for one review round, about 400 changed lines.
+- Measure before optimizing. Profile with `cProfile` or `pyinstrument`, and add a time budget test for any path that was slow.

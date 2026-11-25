@@ -1,6 +1,54 @@
 # LangGraph and model integration proposal
 
+## Lessons from the first implementation
+
+The first implementation was slow to build, inefficient in places, and hard to maintain. sem1 and fab2 wrote this review on 2026-11-24 from the commit history and fab2's review record. New work applies the changes below before anything else in this plan.
+
+### What went wrong
+
+- **Regex patches:** The answer checker went through about 11 versions. Each version patched one more wording with another regex. Version 10 dropped text before a semicolon and ran in quadratic time. Version 11 broke "up" and "down" next to an em dash. Each fix needed a probe set, a replay of 93 answers, and a SMOKE2 diff to prove that nothing reopened. On `smoke1-fixes`, `checker.py` has 2,121 lines and 46 compiled regexes. The quality branch splits it into 10 modules, but the method is unchanged.
+- **Hand-written tokenizer:** Every review of the SQL guard found a new bypass. The bypasses used `IDENTIFIER`, nested comments, backslash line comments, hints, and dollar quotes. A hand-written tokenizer has to copy the Spark lexer rule by rule.
+- **Rework:** 42 of the 123 commits on `smoke1-fixes` fix, review, or merge earlier work. 23 commits change more than 1,000 lines each, which is too much for one review round. The work spread across 52 branches and 46 worktrees.
+- **Rules after the build:** The first holdout set was built, then reviewed, then found weak. H3, H5, and H6 reused evaluation traps. H5's "must not query" rule was never scored.
+- **Relay overhead:** fab1 owned the code and fab2 owned the docs. Each fix took a message, a review, a user dialog, and a doc script. A peer message is not approval, so reads of `semantic/` stalled twice waiting for permission.
+- **Weak tests:** 1,991 tests passed while these gaps were open. `test_holdout.py` checks only question IDs. No test compares a committed key with a fresh build.
+
+### Root causes
+
+- **Untyped boundaries:** Keys, records, and CLI output pass between modules as plain dicts. 88 of 173 source files import `Any`, and `dict[str, Any]` appears 267 times. The code uses no Pydantic, and mypy runs with `check_untyped_defs` instead of strict mode.
+- **Custom code where libraries exist:** About 40 `az` and `fab` commands are parsed from TSV text. `_tsv` in `fabric/principals.py` returns an empty string when a read fails, so a failure looks the same as "not found". Three modules read `~/.databrickscfg` with `configparser`. The `.env` parser is hand-written. The knowledge files are validated with `isinstance` checks, although `jsonschema` is already a dependency.
+- **No scoring design:** Nobody designed how answers would be scored before the checker was written. The checker grew one wording at a time.
+- **No CI:** The repository has no CI workflow and no pre-commit hooks. The gates ran only when an agent remembered to run them.
+- **Large files:** Before the quality pass, 12 files were over the size limit and had to be split.
+
+### What changes, in priority order
+
+1. **CI and pre-commit:** CI and pre-commit hooks run pytest, Ruff, and mypy on every change. Turn on mypy strict mode one package at a time.
+2. **Typed models:** Internal values use dataclasses. Keys, records, tool envelopes, and CLI output use Pydantic models where they enter the code.
+3. **Parsers instead of regexes:** Evaluate `sqlglot` for the SQL guard and the semantic fence. Have the grader extract structured facts from each answer, so regexes stop parsing prose. Each new dependency needs user approval.
+4. **Libraries first:** Use the Databricks SDK `Config` and the Azure and Fabric SDKs. A failed read raises an error. The work is planned under “Separate track · Replace custom code with maintained libraries”.
+5. **Rules first:** Write the acceptance rules and their tests before the build. A committed golden key must equal a fresh build. Each question must have exactly one correct answer.
+6. **Small changes with one owner:** Each file has one owner. Each change is small enough for one review round, about 400 lines. Offline checks pass before any live check runs.
+7. **Measure before optimizing:** Profile slow paths such as the checker with `cProfile` or `pyinstrument`. Add a time budget for the checker on the 93-answer replay, so a quadratic regression fails a test.
+
+### Skills that help
+
+| Skill or practice | Use |
+| --- | --- |
+| `python-focus` | Every agent that writes Python loads it, not only the coordinating session. |
+| `phased-plan` and `plan-execute` | These skills fix the acceptance criteria and checks before work starts. |
+| `code-review` and `simplify` | These skills review each small diff for bugs and needless code before it merges. |
+| `security-review` and Semgrep | These tools cover shell-out, SQL, and credential code. |
+| `databricks-docs` and `web-research` | These skills find a maintained SDK or API before anyone writes a parser or client. |
+| `ask-codex` | A second model gives an independent review. |
+| Library-first research | Before writing a parser, client, retry loop, or config reader, search the vendor SDKs and PyPI and record the result. |
+| Typed data modeling | Each boundary gets a dataclass or Pydantic model. No `dict[str, Any]` passes between modules. |
+| Test-first with property tests | Hypothesis generates inputs for the SQL guard and the checker. Hypothesis is a new dependency and needs approval. |
+| Golden tests | Snapshot tests compare each committed artifact with a fresh build. |
+
 **Design requirement.** Use maintained framework integrations and SDKs for model adapters, MCP clients, HTTP transport, response and stream parsing, and the agent loop. Use the framework’s supported configuration and hooks for benchmark-specific behavior. Project code owns configuration, benchmark tools and policies, role context, grading, and records. A compatibility gap that would require implementing any of those library responsibilities blocks the proposed design. Document the gap and review the available alternatives before implementation.
+
+**Code quality requirement.** Code quality matters as much as benchmark correctness. Keep the code well organized and easy to maintain. Each module has one responsibility. Values that cross module boundaries have declared types, using Python dataclasses or Pydantic models where appropriate. The current implementation contains too much custom code where maintained libraries already exist. Examples include parsing `az` and `fab` CLI text output, reading the Databricks config file by hand instead of through the Databricks SDK, and hand-written `.env` and schema parsers. New work follows the standards and guard rails under “Code quality and library use”.
 
 **Goal.** Remove direct Anthropic SDK imports and calls from benchmark code. Select a maintained model integration through configuration and use it for evaluation and grading. The installed integration may use the Anthropic SDK as a transitive dependency. Use the same model configuration, questions, data snapshot, role permissions, and scoring rules across arms W, D, and N. Treat the original runs and settings as historical reference. [Evaluation design](docs/evaluation.md), [Project dependencies](pyproject.toml)
 
@@ -15,6 +63,79 @@
 **Size.** Qualifying a maintained model integration is Medium. The full LangGraph rollout is Large and includes the three-arm pilot. The separate resource-name track is Large on its own.
 
 **Paid calls.** Live probes and the pilot bill the model and Databricks. Estimate each run’s cost from the prices in `harness.yaml` and get approval before running it. The sizing assumes Claude Opus 5.5 is available through AI Gateway in the target Azure Databricks workspace and batch evaluation keeps its CLI entry point.
+
+## Status and progress
+
+**As of 2026-11-24.** Work is paused at a verified handoff. Phase 1 is blocked, so the fallback applies to the next benchmark batch. Phases 2 through 4 wait for a maintained model adapter to qualify. The resource-name track is implemented locally and still needs live target checks.
+
+### Quality worktrees
+
+The five quality worktrees live in `~/projects/neo4j-field/semantic-pharma-langgraph/` and belong to the main project repository. They moved out of `/private/tmp` on 2026-11-24, because macOS can clear that directory. All five are clean. The `quality` worktree holds the integrated result. The other four branches have all of their commits on the integration branch, as cherry-picks or reconciled commits. Each agent works in its own worktree in the same directory, on a branch cut from `langgraph-quality-integration`. The old `/private/tmp` clones are no longer used. Their uncommitted work is saved on the `archive/x7yxps-*` branches, and their loose patch files are under `archive/`.
+
+| Worktree | Branch and head | Work |
+| --- | --- | --- |
+| `quality` | `langgraph-quality-integration` at `a6e5e89` | This worktree is the integrated handoff. It combines the four branches below, records the pause, and ports main commit `e891a83`. |
+| `quality-eval` | `langgraph-quality-eval` at `6e52e1a` | Evaluation and scoring are split by responsibility. Scoring now handles renamed resources. Benchmark inputs are protected during retry and scoring. |
+| `quality-infra` | `langgraph-quality-infra` at `6c8ad67` | Infrastructure and Gateway files are split by responsibility. Write targets are verified before changes. Fabric SQL endpoints are checked against named Lakehouses. OneLake federation teardown runs a preflight. |
+| `quality-semantic` | `langgraph-quality-semantic` at `328854f` | Semantic tooling is split and framework evidence is sharded by case. Deploy validates a renamed plan’s Domain IDs, Page IDs, paths, and governed tags before any write. |
+| `quality-latest` | `langgraph-quality-latest` at `9e2c49b` | This branch reconciles main checkpoint `0f83c4f`. It ports the latest Q7 checker behavior into the split modules and separates compiler artifact formatting from deployment planning. |
+
+### Completed
+
+- **Phase 1 ran offline and blocked the candidate.** `ChatAnthropic` 1.7.12 with `anthropic` 2.13.0 did not qualify. Its SDK retries reuse the original OAuth bearer, so a retry after token refresh gets HTTP 401. Its streaming path loses input and cache token counts when the final usage event carries only output tokens. The Gateway probe passed 33 cases, including reproductions of both gaps. The reference Gateway client and grader passed 70 tests. JSON and SSE signed replay passed.
+- **Framework controls passed.** Public LangGraph hooks enforced serial tool dispatch and both turn-cap endings in 13 cases across 20 offline runs.
+- **Independent review passed.** The approved snapshot passed 1,618 tests. The historical Gateway reference passed 1,513 tests with the Docker module excluded. That reference differs from the current benchmark in SQL fencing, records, audit, and scoring, so both pilot harnesses start from the same reviewed benchmark commit.
+- **The resource-name track is implemented locally.** Resource names come from settings and templates on `langgraph-local-resources` at `445278a`. Review added identity checks for Genie updates, smoke teardown, Fabric loads, grants, Databricks Domains, Pages, and governed tags.
+- **The quality refactor is integrated.** Long modules and tests are split by responsibility. SQL and Cypher are grouped at statement boundaries. Recorded evidence is organized by case. The line audit found 452 tracked text files, and the longest has 499 lines.
+- **Checks passed at handoff.** The handoff recorded 2,102 offline tests, 33 Gateway probes, 13 framework cases, and W, D, and N dry runs. Ruff, formatting, mypy, the offline lockfile check, and 11 Neo4j Docker tests also passed.
+- **A re-run on 2026-11-24 confirmed the integrated branch.** In `quality`, 2,113 tests passed offline. Ruff, the format check, and mypy on 172 source files passed. The re-run did not separately confirm the Gateway probes, framework cases, or dry runs.
+- **The branches are protected.** The quality branches existed only in a `/private/tmp` clone with no remote. Every branch from that clone is now in the main project repository. The five quality worktrees were recreated outside `/private/tmp`, and 2,158 tests passed in the new `quality` worktree.
+- **Main commit `e891a83` is ported.** Commit `a6e5e89` on `langgraph-quality-integration` brings in the six holdout questions, their key, and `pharma-data golden --holdout`. Q1 share-trend facts now use the same negation and verb rule as Q7. The shared rule lives in `checker_text`, and `checker_stockout` imports it. After the port, 2,158 tests passed offline, along with Ruff, the format check, mypy on 173 source files, and the offline lockfile check. The longest Python file has 499 lines.
+
+### Remaining work
+
+- **Bring the quality refactor to main.** Review `langgraph-quality-integration` against main and merge it once the reconciliation passes.
+- **Finish Phase 1.** Qualify a maintained Gateway adapter offline. It must sign every HTTP attempt with a fresh Databricks token and preserve split SSE usage. Then estimate the cost of the bounded live probe and request approval. The live probe, strict prefix check, and cache hit checks are still open.
+- **Apply the code quality guard rails.** Replace the custom code listed under “Library first” and turn on the guard rails under “Guard rails”. The library replacements are planned under “Separate track · Replace custom code with maintained libraries”. Each replacement needs the same offline parity checks as the code it replaces.
+- **Phases 2 through 4.** Integrate the framework agent and grader, prepare the two pilot environments, and run the matched three-arm pilot. Each phase starts only after the previous phase meets its completion criteria.
+- **Finish the resource-name track.** Verify live resource targets and role identities before any fully isolated deployment.
+
+## Code quality and library use
+
+### Python standards
+
+- **Use typed models.** Use frozen dataclasses with `slots=True` for values the project builds itself, such as records, events, and tool results. Use Pydantic models where data crosses a trust boundary. These boundaries include YAML and JSON files, `.env` settings, model responses, tool inputs, and REST payloads. Pydantic validates and coerces values and reports the failing field path. It also emits JSON Schema for the grader and tool definitions. Use `pydantic-settings` for the settings loader.
+- **Use the type system for closed sets and seams.** Use `enum.StrEnum` for arms, roles, and stop reasons. Use `typing.Protocol` for seams such as `LLMClient` and the SQL backends. Use `typing.Literal` for small fixed option sets.
+- **Keep untyped dictionaries at the edges.** In the integrated branch, 88 of 172 source files import `Any`, and `dict[str, Any]` appears 255 times. Parse raw data into a typed model where it enters the program, and pass the model inward. Keep `Any` only at third-party boundaries that lack type stubs.
+- **Check types strictly.** Turn on mypy `strict = true` one package at a time, starting with `pharma_settings` and `pharma_eval`. Each `# type: ignore` names its error code and states the reason.
+- **Handle errors precisely.** Catch the narrowest exception type. Chain new errors with `raise ... from err`. Never turn a failed command into an empty value. For example, the `_tsv` helper in `pharma_infra/fabric/principals.py` returns an empty string when an `az` read fails. A caller then cannot tell a missing object from an auth or network failure.
+- **Keep modules small and layered.** Keep files under 500 lines and functions short. Put I/O at the edges and pure logic in the core, so tests can cover the logic without fakes. Put user-facing output in the `cli` modules and use `logging` elsewhere.
+- **Manage resources with context managers.** Open connections, SDK clients, HTTP clients, and temporary files with `with`.
+- **Declare dependencies directly.** List every imported third-party package in `pyproject.toml` with a lower bound. The lockfile pins exact versions. Do not rely on a transitive dependency.
+
+### Library first
+
+Before writing a parser, client, retry loop, validator, or config reader, check for a maintained library or SDK that already does the job. When custom code is still needed, record the reason and the libraries considered in the change description. The review of the integrated branch found these replacements.
+
+| Custom code today | Maintained replacement |
+| --- | --- |
+| Six `pharma_infra` modules build about 40 `az` and `fab` commands and read their TSV text output. `pharma_load` also runs `fab` through `subprocess`. | Use the Azure SDK for Python with an `azure-identity` credential. `azure-mgmt-databricks` covers the access connector. `msgraph-sdk` covers apps, service principals, groups, and owners. Call the Fabric REST API through a typed client that uses the same credential. |
+| `OneLakeApiLoader` in `pharma_load` calls the OneLake DFS API over plain HTTPS. | Use `azure-storage-file-datalake`, because OneLake supports the ADLS Gen2 API. |
+| Three modules read `~/.databrickscfg` with `configparser`: `pharma_eval/agent/gateway.py`, `pharma_infra/env.py`, and `pharma_infra/core/databricks.py`. | Use `databricks.sdk.core.Config(profile=...)`. It resolves the profile, host, and auth the way the SDK does. `Config.authenticate()` returns fresh auth headers for each request. |
+| `pharma_settings` parses `.env` files by hand with `shlex`. | Use `pydantic-settings`, which reads `.env` files through `python-dotenv` and validates each setting. |
+| `pharma_semantic/shared/knowledge_schema.py` validates YAML with `isinstance` checks, although `jsonschema` is already a dependency. | Use Pydantic models for the knowledge files, or validate them against a JSON Schema. |
+| `pharma_eval/agent/sql_guard.py` tokenizes SQL by hand for the read-only check and the semantic fence. | Evaluate `sqlglot` with the Databricks and T-SQL dialects. It parses statements into a syntax tree, so the guard can check statement types and table references directly. Run the existing guard test cases against it before switching. The read-only grants stay the primary control. |
+| The agent loop and Messages client are project code. | Move to LangGraph and a maintained model integration once Phase 1 qualifies one. |
+
+### Guard rails
+
+- **Run checks in CI and pre-commit.** The repository has no CI workflow or pre-commit configuration today, so the checks run by hand. Add a CI workflow and a `pre-commit` configuration. They run `ruff check`, `ruff format --check`, mypy, the offline tests, and `uv lock --check` on every change.
+- **Widen the Ruff rules.** Add `ANN` for annotations, `BLE` for blind `except`, `TRY` for exception style, `S` for security, `C90` for complexity, `PL` for Pylint checks, `T20` for stray `print`, `DTZ` for naive datetimes, and `PERF`. Set the maximum complexity to 10.
+- **Ban custom paths with Ruff.** Use the `flake8-tidy-imports.banned-api` setting. Ban `subprocess` and `configparser` outside one allowlisted adapter module. After Phase 2, ban `anthropic` outside the model integration module.
+- **Enforce package boundaries.** Use `import-linter` contracts to keep the layers apart. For example, `pharma_eval` must not import `pharma_infra`, and core logic must not import CLI modules.
+- **Check dependencies.** Run `deptry` to catch missing, unused, and transitive-only dependencies. Run `pip-audit` for known vulnerabilities.
+- **Keep the size and name tests.** Keep a test that fails when a Python file exceeds 500 lines. Keep the literal-name test from the resource-name track.
+- **Give coding agents the same rules.** Add these standards and the library-first rule to the repository’s agent instructions file. Each agent states the library it considered before writing custom code. Reviewers reject custom code that duplicates a maintained library without a recorded reason.
 
 ## Proposed architecture
 
@@ -111,6 +232,7 @@ Small means focused wiring or verification. Medium means a bounded change that n
 | Shared model client | Medium | Qualify a maintained model integration and wire its public configuration into evaluation, grading, and diagnostics. |
 | Evaluation agent (`pharma-eval`) | Large | Configure the framework agent and verify the current turn cap, tool order, retry rules, and records. |
 | Configuration in the `.env`, separate track | Large | Move hard-coded names into the `.env`, template the committed SQL, YAML, and knowledge files, and update C1. |
+| Library replacements, separate track | Large | Replace the hand-written Databricks config, settings, schema, Azure and Fabric CLI, and OneLake code with maintained SDKs. Evaluate `sqlglot` for the SQL guard. |
 | Databricks SQL and Genie, Fabric SQL, Neo4j Aura | Small | Reuse the existing adapters and check routing, permissions, and audit data for each arm. |
 | Grading and reporting (`pharma-score`) | Small | Use the shared client for the blind grader and verify structured output, scoring, and replay. |
 | Data generation, loading, and infrastructure | Small | Read names from the `.env`. Otherwise use the existing snapshot, deployment, and loading workflows. |
@@ -191,6 +313,18 @@ The Gateway report records upstream acceptance criteria for per-attempt auth and
 - [ ] Before any fully isolated run, confirm its catalog names, resource IDs, and scoped identities. Validate effective load, deploy, grant, and teardown targets against its inventory. Use dry runs where available, and verify its identities can access only assigned resources before loading data or the graph.
 
 **Completion criteria.** The default and renamed configurations produce deployable artifacts with the intended targets. Offline cases verify role access, scoring and audit semantics. The literal-name test passes.
+
+### Separate track · Replace custom code with maintained libraries
+
+**Status.** Not started. This track runs in parallel with the LangGraph work and stays off the pilot’s critical path. Build each replacement on its own branch and worktree, starting from `langgraph-quality-integration`. Each replacement keeps the behavior of the code it replaces. The change description records any intentional difference. A replacement that touches scoring, the SQL guard, or benchmark records lands before the pilot freezes, or waits until after the pilot.
+
+- [ ] **Databricks config.** Replace the three `configparser` readers of `~/.databrickscfg` with `databricks.sdk.core.Config(profile=...)`. The readers are in `pharma_eval/agent/gateway.py`, `pharma_infra/env.py`, and `pharma_infra/core/databricks.py`. Keep the Gateway sign-in checks and the redacted dry-run preview. Cover a missing profile, a missing Databricks CLI, and a host mismatch with offline tests.
+- [ ] **Settings.** Replace the hand-written `.env` parser in `pharma_settings` with `pydantic-settings` and a typed settings model. Keep the current precedence, where shell values win over the file. A file named by `PHARMA_ENV_FILE` must still exist. Compare the parsed value of every key in `.env.sample` and the pilot `.env` files before and after the change.
+- [ ] **Knowledge schema.** Replace the `isinstance` checks in `pharma_semantic/shared/knowledge_schema.py` with Pydantic models. Errors still name the file and the failing field. Verify that every committed knowledge file loads to the same values as before.
+- [ ] **Azure and Fabric calls.** Replace the `az` and `fab` commands in the six `pharma_infra` modules and the `fab` path in `pharma_load`. Use `azure-mgmt-databricks`, `msgraph-sdk`, and the Fabric REST API through an `azure-identity` credential. Replace the OneLake HTTPS calls in `OneLakeApiLoader` with `azure-storage-file-datalake`. Keep dry runs, target verification, and the identity checks that run before writes. A failed read raises an error instead of returning an empty value. Test each call offline against recorded responses, then run a dry run against the live targets.
+- [ ] **SQL guard.** Evaluate `sqlglot` with the Databricks and T-SQL dialects for `pharma_eval/agent/sql_guard.py`. Run every existing guard test case through it. Switch only if it rejects every statement the current guard rejects, including the forms the tokenizer refuses today. The read-only grants stay the primary control. Record the result in the analysis plan either way.
+
+**Completion criteria.** Each replacement passes the offline suite and its parity checks. No module reads `~/.databrickscfg` or a `.env` file by hand. No `pharma_infra` or `pharma_load` module runs `az` or `fab` or parses their output. The `sqlglot` decision and its evidence are recorded.
 
 The production batch uses the qualified integration for all three arms. Apply the same compatibility checks and run a matched comparison before switching integrations between batches. Match Genie configuration and query-history conditions for arm D, or record the comparison as descriptive. [Analysis plan](docs/analysis-plan.md)
 
