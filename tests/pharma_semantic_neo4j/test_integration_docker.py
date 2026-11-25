@@ -4,9 +4,10 @@ The test starts ``neo4j:2026.06.0-enterprise`` (or ``PHARMA_NEO4J_TEST_IMAGE``) 
 a free local port, runs the real load, the count checks, the snapshot and every
 tool, then loads again to show the load is idempotent, that a renamed concept
 keeps its node and its relationships and that a rebuild prunes stale nodes. A
-second container checks that the schema step migrates a database built with the
-schema from before the id keys. It skips when Docker is not available. Nothing
-here touches Aura or any cloud resource.
+fresh database in the same container checks that the schema step migrates a
+database built with the schema from before the id keys, so only one container
+runs at a time. It skips when Docker is not available. Nothing here touches Aura
+or any cloud resource.
 """
 
 from __future__ import annotations
@@ -361,20 +362,31 @@ def _constraint_names(graph: Neo4jGraph) -> set[str]:
     return {row["name"] for row in rows}
 
 
-def test_schema_step_migrates_a_database_built_before_the_id_keys() -> None:
-    """Applies the old schema in its own container, then the current schema step."""
+@pytest.fixture
+def fresh_graph(neo4j_driver: Driver) -> Iterator[Neo4jGraph]:
+    """A new empty database in the shared container, dropped after the test."""
+    system = Neo4jGraph(neo4j_driver, "system")
+    name = f"migrate{secrets.token_hex(4)}"
+    system.write("CREATE DATABASE $name WAIT", {"name": name})
+    try:
+        yield Neo4jGraph(neo4j_driver, name)
+    finally:
+        system.write("DROP DATABASE $name IF EXISTS WAIT", {"name": name})
+
+
+def test_schema_step_migrates_a_database_built_before_the_id_keys(
+    fresh_graph: Neo4jGraph,
+) -> None:
+    """Applies the old schema to a fresh database, then the current schema step."""
     old = cypher.parse_named(OLD_SCHEMA.read_text(encoding="utf-8"), str(OLD_SCHEMA))
-    with _neo4j_container() as driver:
-        graph = Neo4jGraph(driver, "neo4j")
-        for statement in old.values():
-            graph.write(statement)
-        assert set(SUPERSEDED_CONSTRAINTS) <= _constraint_names(graph)
-        apply_schema(graph)
-        migrated = _constraint_names(graph)
-        apply_schema(graph)
-        again = _constraint_names(graph)
+    for statement in old.values():
+        fresh_graph.write(statement)
+    assert set(SUPERSEDED_CONSTRAINTS) <= _constraint_names(fresh_graph)
+    apply_schema(fresh_graph)
+    migrated = _constraint_names(fresh_graph)
+    apply_schema(fresh_graph)
     assert migrated == set(cypher.constraint_names())
-    assert again == migrated
+    assert _constraint_names(fresh_graph) == migrated
 
 
 def _concept(graph: Neo4jGraph, concept_id: str) -> list[dict[str, Any]]:
