@@ -20,6 +20,15 @@ repos:
         files: ^(pyproject\.toml|uv\.lock)$
         pass_filenames: false
 
+      # Fails when an import has no declared dependency, or a declared one is
+      # unused. It reads the whole project, as configured in [tool.deptry].
+      - id: deptry
+        name: deptry
+        entry: uv run --locked deptry .
+        language: unsupported
+        types_or: [python, toml]
+        pass_filenames: false
+
       - id: ruff-check
         name: ruff check
         entry: uv run --locked ruff check --force-exclude

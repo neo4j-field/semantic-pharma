@@ -38,6 +38,7 @@ pharma-infra = "pharma_infra.cli:main"
 
 [dependency-groups]
 dev = [
+    "deptry>=0.25.1",
     "httpx>=0.28.1",
     "mypy",
     "pre-commit>=4.7",
@@ -330,3 +331,27 @@ module = [
     "tests.pharma_semantic_databricks.test_compile",
 ]
 ignore_errors = true
+
+[tool.deptry]
+known_first_party = [
+    "pharma_data",
+    "pharma_eval",
+    "pharma_infra",
+    "pharma_load",
+    "pharma_semantic",
+    "pharma_settings",
+]
+# deptry leaves out tests by default. The scripts run only with the dev group,
+# and qualification has its own requirements files.
+extend_exclude = ["qualification", "scripts"]
+
+[tool.deptry.per_rule_ignores]
+DEP002 = [
+    # Declared for the Azure track's Graph calls. Remove this entry when
+    # pharma_infra imports msgraph.
+    "msgraph-sdk",
+]
+DEP003 = [
+    # pydantic defines ErrorDetails only in pydantic_core and pins its version.
+    "pydantic_core",
+]
