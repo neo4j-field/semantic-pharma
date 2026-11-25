@@ -480,21 +480,38 @@ def refuse_env_write(monkeypatch: pytest.MonkeyPatch, key: str) -> None:
     monkeypatch.setattr("pharma_infra.core.context.update_env", refuse)
 
 
+def env_left(tmp_path: Path) -> dict[str, str]:
+    """Every name in tmp_path/.env, empty ones included. No file reads as none.
+
+    These tests seed no .env, so a name is in it only when create wrote it.
+    """
+    env_file = tmp_path / ".env"
+    return read_env_file(env_file) if env_file.exists() else {}
+
+
 CREATED_THEN_LAKEHOUSE = [*BEFORE_LAKEHOUSE, *LAKEHOUSE_POSTED, "lakehouse_get"]
+# The new workspace's write clears the Lakehouse id and endpoint it makes stale.
+CLEARED = {
+    "FABRIC_WORKSPACE_ID": WS,
+    "FABRIC_LAKEHOUSE_ID": "",
+    "FABRIC_SQL_ENDPOINT": "",
+}
 
 
 @pytest.mark.parametrize(
-    ("key", "fixtures"),
+    ("key", "fixtures", "left"),
     [
-        ("FABRIC_WORKSPACE_ID", [*BEFORE_WORKSPACE, "workspace_create"]),
-        ("FABRIC_LAKEHOUSE_ID", CREATED_THEN_LAKEHOUSE),
+        ("FABRIC_WORKSPACE_ID", [*BEFORE_WORKSPACE, "workspace_create"], {}),
+        ("FABRIC_LAKEHOUSE_ID", CREATED_THEN_LAKEHOUSE, CLEARED),
     ],
 )
-def test_a_failed_env_write_names_the_workspace(
+def test_a_failed_env_write_names_the_workspace(  # noqa: PLR0913, PLR0917
     make_ctx: ContextFactory,
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
     key: str,
     fixtures: Sequence[Fixture | str],
+    left: Mapping[str, str],
 ) -> None:
     refuse_env_write(monkeypatch, key)
     ctx, transport = over(make_ctx, NAMES, *fixtures)
@@ -506,32 +523,38 @@ def test_a_failed_env_write_names_the_workspace(
         "portal, or fix .env and rerun create."
     )
     assert f"POST {WORKSPACES}" in sent(transport)
+    # The failed id is not in .env, and nothing after it was written.
+    assert env_left(tmp_path) == left
     transport.assert_all_used()
 
 
 @pytest.mark.parametrize(
-    ("key", "env", "fixtures"),
+    ("key", "env", "fixtures", "left"),
     [
-        ("FABRIC_WORKSPACE_ID", NAMES, ["capacities_list", *LISTED]),
+        ("FABRIC_WORKSPACE_ID", NAMES, ["capacities_list", *LISTED], {}),
         (
             "FABRIC_WORKSPACE_ID",
             {**NAMES, "FABRIC_WORKSPACE_ID": WS},
             ["capacities_list", "workspace_get"],
+            {},
         ),
         (
             "FABRIC_LAKEHOUSE_ID",
             IDS,
             ["capacities_list", "workspace_get", "lakehouse_get"],
+            {"FABRIC_WORKSPACE_ID": WS},
         ),
     ],
     ids=["workspace-by-name", "workspace-by-id", "lakehouse"],
 )
-def test_a_failed_env_write_on_a_reused_workspace_offers_no_delete(
+def test_a_failed_env_write_on_a_reused_workspace_offers_no_delete(  # noqa: PLR0913, PLR0917
     make_ctx: ContextFactory,
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
     key: str,
     env: Mapping[str, str],
     fixtures: Sequence[Fixture | str],
+    left: Mapping[str, str],
 ) -> None:
     refuse_env_write(monkeypatch, key)
     ctx, transport = over(make_ctx, env, *fixtures)
@@ -544,6 +567,39 @@ def test_a_failed_env_write_on_a_reused_workspace_offers_no_delete(
     )
     assert "delete" not in message.casefold()
     assert all(line.startswith("GET ") for line in sent(transport))
+    # The failed id is not in .env, and nothing after it was written.
+    assert env_left(tmp_path) == left
+    transport.assert_all_used()
+
+
+def test_a_failed_lakehouse_id_write_after_a_reused_workspace_offers_no_delete(
+    make_ctx: ContextFactory, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # The workspace is found by its id. The Lakehouse is new: create POSTs it.
+    refuse_env_write(monkeypatch, "FABRIC_LAKEHOUSE_ID")
+    env = {**NAMES, "FABRIC_WORKSPACE_ID": WS}
+    reads = ["workspace_get", fx("lakehouses_list", body=EMPTY)]
+    ctx, transport = over(
+        make_ctx, env, "capacities_list", *reads, *LAKEHOUSE_POSTED, "lakehouse_get"
+    )
+    with pytest.raises(InfraError) as excinfo:
+        workspace.run(ctx, "create")
+    message = str(excinfo.value)
+    assert message == (
+        f"Fabric workspace example-ws ({WS}) exists, but writing "
+        "FABRIC_LAKEHOUSE_ID to .env failed: disk full. Fix .env and rerun create."
+    )
+    assert "delete" not in message.casefold()
+    assert sent(transport) == [
+        f"GET {BASE}/capacities",
+        f"GET {WORKSPACES}/{WS}",
+        f"GET {LAKEHOUSES}",
+        f"POST {LAKEHOUSES}",
+        f"GET {OP_URL}",
+        f"GET {OP_URL}/result",
+        f"GET {LAKEHOUSES}/{LH}",
+    ]
+    assert env_left(tmp_path) == {"FABRIC_WORKSPACE_ID": WS}
     transport.assert_all_used()
 
 
@@ -866,7 +922,9 @@ def test_show_while_the_endpoint_provisions_prints_the_ids_and_raises(
     assert printed(capsys)[0] == ids
 
 
-def test_show_with_a_failed_endpoint_raises(make_ctx: ContextFactory) -> None:
+def test_show_with_a_failed_endpoint_raises(
+    make_ctx: ContextFactory, capsys: pytest.CaptureFixture[str]
+) -> None:
     got = fx("lakehouse_get").response.body
     assert isinstance(got, dict)
     properties = got["properties"]
@@ -886,6 +944,10 @@ def test_show_with_a_failed_endpoint_raises(make_ctx: ContextFactory) -> None:
         "Lakehouse in the Fabric portal, then rerun create to write "
         "FABRIC_SQL_ENDPOINT to .env."
     )
+    assert printed(capsys)[0] == [
+        f"FABRIC_WORKSPACE_ID={WS}",
+        f"FABRIC_LAKEHOUSE_ID={LH}",
+    ]
 
 
 def test_show_with_no_workspace_raises(make_ctx: ContextFactory) -> None:

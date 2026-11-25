@@ -461,7 +461,8 @@ def _show(ctx: Context, items: FabricItems) -> FabricIds:
     try:
         return _report(ctx, workspace_id, lakehouse)
     except InfraError:
-        # Only an endpoint that is not ready raises here. The ids are still good.
+        # Only the SQL endpoint check raises here: still provisioning, failed, or
+        # no connection string. The ids are still good.
         if lakehouse is not None:
             print(f"FABRIC_WORKSPACE_ID={workspace_id}")
             print(f"FABRIC_LAKEHOUSE_ID={lakehouse.id}")
