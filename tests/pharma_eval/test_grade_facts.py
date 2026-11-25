@@ -5,6 +5,7 @@ network call."""
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -157,6 +158,30 @@ def test_a_matching_hash_reuses_and_a_stale_hash_regrades(
     assert len(graders.llms[-1].requests) == 1
     assert read_fact_grades(path)[Q7].check_sha256 == first.check_sha256
     assert read_fact_grades(path)[Q7].score == 0.0
+
+
+def test_a_run_that_stops_deferring_keeps_its_paid_fact_grade(
+    root: Path, tmp_path: Path, graders: _Graders
+) -> None:
+    args = _batch(root, tmp_path, (Q7, "Q7"), (Q8, "Q8"))
+    graders.script(1.0, 1.0)
+    assert _grade(args) == 0
+    path = tmp_path / "fact_grades.jsonl"
+    first = read_fact_grades(path)
+    # Q7's re-run hit an infra error, so check writes no row and it defers nothing.
+    rerun = replace(_record(Q7, qid="Q7"), infra_error="gateway timeout")
+    append_run(tmp_path / "runs.jsonl", rerun)
+    assert score_main(["check", *args]) == 0
+    assert Q7 not in read_checks(tmp_path / "checks.jsonl")
+    stale = first[Q8].model_copy(update={"check_sha256": "0" * 64})
+    path.write_text(first[Q7].model_dump_json() + "\n" + stale.model_dump_json() + "\n")
+    graders.script(0.5)
+    assert _grade(args) == 0
+    assert len(graders.llms[-1].requests) == 1
+    rows = read_fact_grades(path)
+    assert set(rows) == {Q7, Q8}
+    assert rows[Q7] == first[Q7]
+    assert (rows[Q8].score, rows[Q8].check_sha256) == (0.5, first[Q8].check_sha256)
 
 
 def _hash(path: Path) -> str:

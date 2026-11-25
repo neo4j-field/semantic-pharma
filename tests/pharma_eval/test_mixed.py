@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import itertools
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -125,6 +126,33 @@ def test_deferred_facts_are_the_grader_facts_and_the_failed_either_facts() -> No
     assert deferred_facts(q2, _blank_facts(q2, _key("Q2"))) == ()
 
 
+DAYS = "days of supply within 20%"
+
+
+def _q7_facts_with_days(**changes: Any) -> list[Fact]:
+    q7 = _question("Q7")
+    facts = _blank_facts(q7, _key("Q7"))
+    assert DAYS in [f.name for f in facts]
+    return [replace(f, **changes) if f.name == DAYS else f for f in facts]
+
+
+def test_an_either_fact_whose_main_flag_differs_raises() -> None:
+    with pytest.raises(ConfigError, match=DAYS):
+        deferred_facts(_question("Q7"), _q7_facts_with_days(main=True))
+
+
+def test_an_either_grader_fact_the_checker_owns_raises() -> None:
+    with pytest.raises(ConfigError, match=DAYS):
+        deferred_facts(_question("Q7"), _q7_facts_with_days(owner=FactOwner.CHECKER))
+
+
+def test_a_grader_fact_named_like_a_checker_fact_raises() -> None:
+    q6 = _question("Q6")
+    clash = Fact("no unaffected product listed", True, main=False)
+    with pytest.raises(ConfigError, match="no unaffected product listed"):
+        deferred_facts(q6, [*_blank_facts(q6, _key("Q6")), clash])
+
+
 def test_a_failed_either_fact_with_no_grader_fact_raises() -> None:
     stray = Fact("stray fact", False, main=False, owner=FactOwner.EITHER)
     with pytest.raises(ConfigError, match="stray fact"):
@@ -148,6 +176,23 @@ def test_render_check_with_a_main_fact() -> None:
         "over any reasonable comparison window.\n"
         "Score 1.0 when every fact holds, 0.5 when only a supporting fact fails, "
         "0.0 when the main fact fails."
+    )
+
+
+def test_render_check_with_two_main_facts() -> None:
+    def fact(name: str, main: bool) -> GraderFact:
+        return GraderFact(name, main, f"The answer says {name}.", False, ("k",))
+
+    facts = [fact("a", True), fact("b", True), fact("c", False)]
+    assert render_check(facts) == (
+        f"{GRADE_ONLY}\n"
+        "Main facts:\n"
+        "- a: The answer says a.\n"
+        "- b: The answer says b.\n"
+        "Supporting facts:\n"
+        "- c: The answer says c.\n"
+        "Score 1.0 when every fact holds, 0.5 when only a supporting fact fails, "
+        "0.0 when a main fact fails."
     )
 
 
@@ -183,7 +228,8 @@ def test_key_subset_keeps_only_the_named_fields() -> None:
     key = _key("Q7")
     subset = key_subset(q7.id, key, [f for f in q7.grader_facts if not f.either])
     assert list(subset) == ["at_risk", "trx_trend", "lacrivia_trx_last4_vs_prior4"]
-    assert subset == {name: key[name] for name in subset}
+    if any(subset[name] is not key[name] for name in subset):
+        pytest.fail("the key subset changed a key value")
 
 
 def test_key_subset_raises_on_a_missing_field() -> None:
@@ -246,7 +292,10 @@ def _scored_questions() -> list[tuple[Question, dict[str, Any]]]:
         assert path.name in KEY_FILES, f"{path.name} has checker questions, no key"
         key = load_answer_key(KEY_FILES[path.name])
         for question in scored:
-            assert question.id in key, f"{question.id} has a checker and no key entry"
+            # pytest.fail, not assert: a failed assert would print the key, and
+            # the holdout key's values must never reach the output.
+            if question.id not in key:
+                pytest.fail(f"{question.id} has a checker and no key entry")
             out.append((question, key[question.id]))
     return out
 

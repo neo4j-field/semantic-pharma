@@ -481,14 +481,15 @@ def _fact_grade_row(
 
 def cmd_grade_facts(args: argparse.Namespace) -> int:
     """One fact-grader call for each run with deferred facts. A row whose hash
-    still matches is kept, and a stale one is graded again. The file keeps only
-    the runs that defer facts now."""
+    still matches is kept, and a stale one is graded again. Rows are paid
+    results, so a run that no longer defers keeps its row, and a regrade
+    replaces only that run's row."""
     inputs = _fact_grade_inputs(args)
     out_path = args.results_dir / FACT_GRADES
     existing = read_fact_grades(out_path)
     grader = _grader(args)
     model = _grader_model(args)
-    rows: dict[str, FactGradeRow] = {}
+    rows = dict(existing)
     todo = []
     for item in inputs:
         record = item.record
@@ -497,11 +498,11 @@ def cmd_grade_facts(args: argparse.Namespace) -> int:
         )
         digest = check_sha256(prompt, model)
         old = existing.get(record.run_id)
-        if old is not None and old.check_sha256 == digest:
-            rows[record.run_id] = old
-        else:
+        if old is None or old.check_sha256 != digest:
             todo.append((item, digest))
-    print(f"{len(rows)} fact grades still match; grading {len(todo)} runs")
+    print(
+        f"{len(inputs) - len(todo)} fact grades still match; grading {len(todo)} runs"
+    )
     for item, digest in todo:
         result = grader.grade(
             item.question.question,
@@ -513,9 +514,8 @@ def cmd_grade_facts(args: argparse.Namespace) -> int:
         rows[item.record.run_id] = _fact_grade_row(item, digest, result)
         write_jsonl(out_path, (r.model_dump(mode="json") for r in rows.values()))
         print(f"{item.record.run_id}: {result.verdict}", flush=True)
-    ordered = [rows[item.record.run_id].model_dump(mode="json") for item in inputs]
-    write_jsonl(out_path, ordered)
-    print(f"{len(ordered)} fact grades in {out_path}")
+    write_jsonl(out_path, (r.model_dump(mode="json") for r in rows.values()))
+    print(f"{len(rows)} fact grades in {out_path}")
     return EXIT_OK
 
 

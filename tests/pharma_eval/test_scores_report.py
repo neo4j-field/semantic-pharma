@@ -13,7 +13,7 @@ import yaml
 
 from pharma_eval.agent.base_tools import BaseTools
 from pharma_eval.agent.cli import main as eval_main
-from pharma_eval.agent.config import HarnessConfig, load_principals
+from pharma_eval.agent.config import ConfigError, HarnessConfig, load_principals
 from pharma_eval.agent.cost import Usage
 from pharma_eval.agent.fakes import (
     FakeSqlBackend,
@@ -893,7 +893,7 @@ def _sample_args(root: Path, results: Path, seed: int) -> list[str]:
         "--seed",
         str(seed),
         "--questions",
-        str(_checker_only_questions(root, results.parent)),
+        str(root / "eval/questions/questions.yaml"),
         "--key",
         str(root / "eval/golden/golden_answers.json"),
         "--grader-dir",
@@ -1034,9 +1034,14 @@ def test_sample_human_needs_the_check_rows_of_q12_runs(
     assert not (results / "human_review.csv").exists()
 
 
-def _check_q12(root: Path, results: Path) -> None:
+def _check_q12(root: Path, results: Path, *, for_scores: bool = False) -> None:
+    """Check the Q12 batch. A test that then runs scores checks with the Q12
+    grader facts removed, so the rows defer nothing."""
     batch = ["--results-dir", str(results)]
-    questions = ["--questions", str(_checker_only_questions(root, results.parent))]
+    path = root / "eval/questions/questions.yaml"
+    if for_scores:
+        path = _checker_only_questions(root, results.parent)
+    questions = ["--questions", str(path)]
     key = ["--key", str(root / "eval/golden/golden_answers.json")]
     assert score_main(["check", *batch, *questions, *key]) == 0
 
@@ -1103,7 +1108,7 @@ def test_the_report_counts_forced_runs_apart_from_the_random_draw(
 ) -> None:
     results = tmp_path / "B1"
     _q12_batch(results)
-    _check_q12(root, results)
+    _check_q12(root, results, for_scores=True)
     assert score_main(_sample_args(root, results, seed=7)) == 0
     sample = results / "human_review.csv"
     rows = _csv_rows(sample)
@@ -1172,7 +1177,7 @@ def _reviewed_q12_batch(root: Path, results: Path) -> None:
     """A checked Q12 batch whose drawn sample has a human score of 1.0 on every
     run, merged into scores.csv."""
     _q12_batch(results)
-    _check_q12(root, results)
+    _check_q12(root, results, for_scores=True)
     assert score_main(_sample_args(root, results, seed=7)) == 0
     sample = results / "human_review.csv"
     rows = _csv_rows(sample)
@@ -1359,4 +1364,91 @@ def test_check_defers_grader_facts_and_scores_refuses_them(
     assert "B1_W_Q7_r1" in err
     assert "B1_W_Q2_r1" not in err
     assert "pharma-score grade-facts" in err
+    assert not (tmp_path / "scores.csv").exists()
+
+
+TWO_RUNS = ("B1_W_Q1_r1", "B1_W_Q2_r1")
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"deferred": ["x"], "score": 1.0},
+        {"checker_part": 0.7, "score": 0.7},
+        {"surprise": 1},
+    ],
+    ids=["score with deferred", "checker part 0.7", "unknown field"],
+)
+def test_read_checks_names_every_bad_run(tmp_path: Path, bad: dict[str, Any]) -> None:
+    path = tmp_path / "checks.jsonl"
+    rows = [{**json.loads(_check_row(run_id, 1.0)), **bad} for run_id in TWO_RUNS]
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    with pytest.raises(ConfigError) as caught:
+        read_checks(path)
+    assert all(run_id in str(caught.value) for run_id in TWO_RUNS)
+
+
+def test_read_checks_refuses_a_bare_row_with_a_deferred_list(tmp_path: Path) -> None:
+    path = tmp_path / "checks.jsonl"
+    rows = [{"run_id": r, "deferred": ["x"], "score": 1.0} for r in TWO_RUNS]
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    with pytest.raises(ConfigError) as caught:
+        read_checks(path)
+    assert all(run_id in str(caught.value) for run_id in TWO_RUNS)
+
+
+def _deferring(run_id: str) -> CheckRow:
+    return CheckRow.model_validate(
+        {
+            "run_id": run_id,
+            "checker_part": 1.0,
+            "verdict": "correct",
+            "facts": [],
+            "deferred": ["at risk"],
+            "score": None,
+        }
+    )
+
+
+Q7_RUN = "B1_W_Q7_r1"
+
+
+@pytest.mark.parametrize(
+    ("records", "human", "verdict"),
+    [
+        (
+            [_record(Q7_RUN, qid="Q7"), _record(Q7_RUN, qid="Q7", infra="timeout")],
+            {},
+            INFRA_VERDICT,
+        ),
+        ([_too_long(Q7_RUN, qid="Q7")], {}, CONTEXT_TOO_LONG),
+        ([_record(Q7_RUN, qid="Q7")], {Q7_RUN: 1.0}, "correct"),
+    ],
+    ids=["latest record is infra", "context too long", "human score"],
+)
+def test_write_scores_allows_a_deferred_row_whose_score_it_does_not_use(
+    tmp_path: Path, records: list[RunRecord], human: dict[str, float], verdict: str
+) -> None:
+    inputs = ScoreInputs(
+        checks={Q7_RUN: _deferring(Q7_RUN)}, grades={}, audits={}, human=human
+    )
+    rows = write_scores(tmp_path / "scores.csv", records, inputs)
+    assert [r["verdict"] for r in rows] == [verdict]
+
+
+def test_write_scores_still_refuses_a_deferred_row_it_would_use(
+    tmp_path: Path,
+) -> None:
+    other = "B1_W_Q7_r2"
+    records = [_record(Q7_RUN, qid="Q7"), _record(other, qid="Q7", infra="timeout")]
+    inputs = ScoreInputs(
+        checks={r: _deferring(r) for r in (Q7_RUN, other)},
+        grades={},
+        audits={},
+        human={},
+    )
+    with pytest.raises(ConfigError, match="grade-facts") as caught:
+        write_scores(tmp_path / "scores.csv", records, inputs)
+    assert Q7_RUN in str(caught.value)
+    assert other not in str(caught.value)
     assert not (tmp_path / "scores.csv").exists()

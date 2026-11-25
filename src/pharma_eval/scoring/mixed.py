@@ -39,8 +39,9 @@ def deferred_facts(question: Question, facts: Sequence[Fact]) -> tuple[GraderFac
 
     facts are the checker's facts for the run. Each either grader fact must be a
     fact the checker returns as EITHER with the same main flag, and each EITHER
-    fact the checker returns must have an either grader fact. Otherwise the
-    question file and the checker disagree, which raises ConfigError.
+    fact the checker returns must have an either grader fact, and no grader-only
+    fact may share a checker fact's name. Otherwise the question file and the
+    checker disagree, which raises ConfigError.
     """
     by_name = {f.name: f for f in facts}
     either = {g.name: g for g in question.grader_facts if g.either}
@@ -56,6 +57,14 @@ def deferred_facts(question: Question, facts: Sequence[Fact]) -> tuple[GraderFac
                 f"question {question.id}: either fact {name!r} is main in one of "
                 "the checker and the question file but not the other"
             )
+    clash = sorted(
+        g.name for g in question.grader_facts if not g.either and g.name in by_name
+    )
+    if clash:
+        raise ConfigError(
+            f"question {question.id}: grader-only facts {clash} share a name with "
+            "a checker fact"
+        )
     stray = sorted(
         f.name for f in facts if f.owner is FactOwner.EITHER and f.name not in either
     )

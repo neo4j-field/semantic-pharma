@@ -120,20 +120,42 @@ def read_checks(path: Path) -> dict[str, CheckRow]:
             "an older checker; run pharma-score check again"
         )
     out = {}
+    bad: dict[str, str] = {}
     for run_id, row in rows.items():
         try:
             out[run_id] = CheckRow.model_validate(row)
         except ValidationError as exc:
-            raise ConfigError(
-                f"{path} row of run {run_id} is not valid: {exc}"
-            ) from exc
+            # The field and message only: the input values could hold answer text.
+            bad[run_id] = "; ".join(
+                f"{'.'.join(map(str, e['loc'])) or 'row'}: {e['msg']}"
+                for e in exc.errors()
+            )
+    if bad:
+        details = " | ".join(f"{run_id}: {why}" for run_id, why in sorted(bad.items()))
+        raise ConfigError(f"{path} rows of runs {sorted(bad)} are not valid: {details}")
     return out
 
 
-def require_no_deferred(checks: dict[str, CheckRow]) -> None:
-    """Refuse check rows with deferred facts, naming the runs. Their score needs
-    the fact grades."""
-    deferred = sorted(run_id for run_id, row in checks.items() if row.deferred)
+def require_no_deferred(
+    checks: dict[str, CheckRow],
+    records: Iterable[RunRecord],
+    human: dict[str, float],
+) -> None:
+    """Refuse check rows with deferred facts whose score scores would use, naming
+    the runs. Their score needs the fact grades. A run whose latest record is an
+    infra error or outgrew the context window, or that has a human score, does not
+    use its check score, so its row is skipped. Every other deferred row raises,
+    including one for a run that is not in records."""
+    unused = {
+        r.run_id
+        for r in latest_runs(records)
+        if r.infra_error or r.context_too_long or r.run_id in human
+    }
+    deferred = sorted(
+        run_id
+        for run_id, row in checks.items()
+        if row.deferred and run_id not in unused
+    )
     if deferred:
         raise ConfigError(
             f"runs {deferred} have deferred facts and no checker score; run "
@@ -279,8 +301,9 @@ def score_row(record: RunRecord, inputs: ScoreInputs) -> dict[str, Any]:
 def write_scores(
     path: Path, records: Iterable[RunRecord], inputs: ScoreInputs
 ) -> list[dict[str, Any]]:
-    require_no_deferred(inputs.checks)
-    rows = [score_row(r, inputs) for r in latest_runs(records)]
+    latest = latest_runs(records)
+    require_no_deferred(inputs.checks, latest, inputs.human)
+    rows = [score_row(r, inputs) for r in latest]
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(SCORES_COLUMNS))
