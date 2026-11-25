@@ -1,11 +1,12 @@
 """pharma-score: check, grade, audit, score and report a batch.
 
 pharma-score check --results-dir eval/results/B1 [--holdout-key holdout.json]
-pharma-score grade --results-dir eval/results/B1          # calls the AI Gateway
+pharma-score grade --results-dir eval/results/B1 --max-calls 74  # the gateway
 pharma-score grade-facts --results-dir eval/results/B1 --max-calls 74  # the gateway
 pharma-score audit --results-dir eval/results/B1 [--query-history-csv history.csv]
 pharma-score sample-human --results-dir eval/results/B1 --seed 7
 pharma-score scores --results-dir eval/results/B1 [--human human_review.csv]
+    [--no-checker]
 pharma-score report --results-dir eval/results/B1
 pharma-score replay-checker --original-dir <experiment-1-conversation>
 pharma-score replay-grader --original-dir <experiment-1-conversation>  # the gateway
@@ -81,6 +82,7 @@ from pharma_eval.scoring.scores import (
     CheckRow,
     FactGradeRow,
     ScoreInputs,
+    latest_runs,
     read_checks,
     read_fact_grades,
     read_jsonl,
@@ -123,6 +125,9 @@ ORIGINAL_KEY = Path("inputs/golden_answers.json")
 DEV_PREFIX = "DEV"
 # One or more lower-case SQL identifiers joined by dots, with no quotes or spaces.
 BARE_TABLE_NAME = re.compile(r"[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)*")
+# The same in any case, as fresh_query_tables writes a Fabric name such as
+# SUPPLY_DEMO.dbo.PURCH_ORD. sql_reads_table matches names case-insensitively.
+TABLE_NAME = re.compile(BARE_TABLE_NAME.pattern, re.IGNORECASE)
 # The recovery_allocation checker's fact for the Q12 recovery date. The checker
 # keeps this name stable, and a test checks that the checker returns it.
 Q12_ID = "Q12"
@@ -136,12 +141,15 @@ Q12_REVIEW_NOTE = (
 class RunFactKey(BaseModel):
     """The key entry fields run_facts reads. Other fields are ignored.
 
-    A bare str is refused for must_not_use, though a str is a sequence of str.
+    must_not_use names tables the run must not read. fresh_query_tables names the
+    tables a fresh query reads, as Q14's checker reads them. A bare str is refused
+    for either, though a str is a sequence of str.
     """
 
     model_config = ConfigDict(frozen=True, extra="ignore")
 
     must_not_use: tuple[str, ...] = ()
+    fresh_query_tables: tuple[str, ...] = ()
 
     @field_validator("must_not_use")
     @classmethod
@@ -151,6 +159,15 @@ class RunFactKey(BaseModel):
         bad = [n for n in names if not BARE_TABLE_NAME.fullmatch(n)]
         if bad:
             raise ValueError(f"{bad} are not bare lower-case table names")
+        return names
+
+    @field_validator("fresh_query_tables")
+    @classmethod
+    def _table_names(cls, names: tuple[str, ...]) -> tuple[str, ...]:
+        """A quoted name never matches the SQL, as for must_not_use."""
+        bad = [n for n in names if not TABLE_NAME.fullmatch(n)]
+        if bad:
+            raise ValueError(f"{bad} are not table names")
         return names
 
 
@@ -225,30 +242,39 @@ def _read_fact(table: str, record: RunRecord) -> str:
 
 
 def run_facts(question: Question, entry: Any, record: RunRecord) -> tuple[str, ...]:
-    """One RUN FACT line per must_not_use table, for a question with no checker.
+    """One RUN FACT line per must_not_use table, then one per fresh_query_tables
+    table, for every question.
 
-    The tables are the key entry's top-level must_not_use. A question with a checker
-    gets no facts, because its checker scores the rule. A question with no checker
-    and no key entry is a ConfigError, since its facts cannot be known. The facts
-    read the SQL the agent and Genie ran, as the checker does, and leave out the
-    harness's describe_table samples. Each fact names only the table and whether
-    the run read it, so the grader and the reviewer stay blind to the arm.
+    The tables are the key entry's top-level must_not_use and fresh_query_tables.
+    The grader scores every run, so a question with a checker gets the facts too.
+    A question with a checker and no key entry gets none and is graded with a null
+    key, as check skips it. A question with no checker and no key entry is a
+    ConfigError, since its facts cannot be known. The facts read the SQL the agent
+    and Genie ran, as the checker does, and leave out the harness's describe_table
+    samples. Each fact names only the table and whether the run read it, so the
+    grader and the reviewer stay blind to the arm.
     """
-    if question.checker is not None:
-        return ()
     if entry is None:
+        if question.checker is not None:
+            return ()
         raise _no_key_error(record)
     if not isinstance(entry, dict):
         return ()
     try:
         key = RunFactKey.model_validate(entry)
     except ValidationError as exc:
+        field = str(exc.errors()[0]["loc"][0])
+        rule = (
+            "bare lower-case table names, such as raw_3p.pathpt_lvl"
+            if field == "must_not_use"
+            else "table names, such as SUPPLY_DEMO.dbo.PURCH_ORD"
+        )
         raise ConfigError(
-            f"key entry {record.question_id} has must_not_use "
-            f"{entry.get('must_not_use')!r}; it must be a list of bare lower-case "
-            "table names, such as raw_3p.pathpt_lvl"
+            f"key entry {record.question_id} has {field} {entry.get(field)!r}; "
+            f"it must be a list of {rule}"
         ) from exc
-    return tuple(_read_fact(t, record) for t in key.must_not_use)
+    tables = (*key.must_not_use, *key.fresh_query_tables)
+    return tuple(_read_fact(t, record) for t in tables)
 
 
 def cmd_check(args: argparse.Namespace) -> int:
@@ -352,18 +378,35 @@ def _grade_row(run_id: str, result: GradeResult) -> dict[str, Any]:
 
 
 def cmd_grade(args: argparse.Namespace) -> int:
+    """One grader call for each completed run with no grades.jsonl row, or for
+    the --run-id runs. Like grade-facts, it stops before the first call when more
+    runs need a grade than --max-calls allows."""
+    max_calls: int | None = args.max_calls
+    if max_calls is None:
+        raise ConfigError(
+            "grade needs --max-calls N, the most grader calls this run may make"
+        )
+    if max_calls < 0:
+        raise ConfigError(f"--max-calls {max_calls} is below 0")
     questions = _questions(args.questions)
     records = _runs(args.results_dir)
     key = _keys(args, records)
     out_path = args.results_dir / "grades.jsonl"
     existing = read_jsonl(out_path)
-    todo = [
-        record
-        for record in records
-        if not (
-            record.infra_error or record.context_too_long or record.run_id in existing
+    completed = [r for r in records if not (r.infra_error or r.context_too_long)]
+    if args.run_id:
+        unknown = sorted(set(args.run_id) - {r.run_id for r in completed})
+        if unknown:
+            raise ConfigError(
+                f"--run-id {unknown} are not completed runs in {args.results_dir}"
+            )
+        completed = [r for r in completed if r.run_id in args.run_id]
+    todo = [r for r in completed if r.run_id not in existing]
+    if len(todo) > max_calls:
+        raise ConfigError(
+            f"{len(todo)} runs to grade, more than --max-calls {max_calls}; raise "
+            "--max-calls or name runs with --run-id"
         )
-    ]
     # Every key entry and run fact is read before the first grader call, so a
     # config error stops the batch before it spends anything.
     _require_fact_keys(todo, questions, key)
@@ -889,16 +932,54 @@ def _forced_runs(key_path: Path) -> frozenset[str] | None:
     return frozenset(r.run_id for r in rows if r.forced)
 
 
+def _score_checks(results_dir: Path, no_checker: bool) -> dict[str, CheckRow]:
+    """The check rows scores merges. With no_checker the grader is the scorer, so
+    checks.jsonl is not read. Without it a missing checks.jsonl is a ConfigError,
+    so a batch that was never checked does not score by the grader unnoticed."""
+    if no_checker:
+        return {}
+    path = results_dir / "checks.jsonl"
+    if not path.exists():
+        raise ConfigError(
+            f"{path} does not exist; run pharma-score check, or pass --no-checker "
+            "to score by the grader alone"
+        )
+    return read_checks(path)
+
+
+def _require_grades(
+    path: Path, records: Sequence[RunRecord], grades: Mapping[str, object]
+) -> None:
+    """With --no-checker the grader scores every run, so a completed latest run
+    with no grade row is a ConfigError, and a missing file is too. grade skips
+    infra_error and context_too_long runs, so they need no row."""
+    missing = sorted(
+        r.run_id
+        for r in latest_runs(records)
+        if not (r.infra_error or r.context_too_long) and r.run_id not in grades
+    )
+    if missing:
+        raise ConfigError(
+            f"runs {missing} have no row in {path}; --no-checker scores by the "
+            "grader alone, so run pharma-score grade first"
+        )
+
+
 def cmd_scores(args: argparse.Namespace) -> int:
     d = args.results_dir
+    no_checker: bool = args.no_checker
     require_one_response_model(d / FACT_GRADES, read_fact_grades(d / FACT_GRADES))
+    records = read_runs(d / "runs.jsonl")
+    grades = read_jsonl(d / "grades.jsonl")
+    if no_checker:
+        _require_grades(d / "grades.jsonl", records, grades)
     inputs = ScoreInputs(
-        checks=read_checks(d / "checks.jsonl"),
-        grades=read_jsonl(d / "grades.jsonl"),
+        checks=_score_checks(d, no_checker),
+        grades=grades,
         audits=read_jsonl(d / "audit.jsonl"),
         human=_human_scores(args.human, args.human_key),
     )
-    rows = write_scores(d / "scores.csv", read_runs(d / "runs.jsonl"), inputs)
+    rows = write_scores(d / "scores.csv", records, inputs)
     print(f"wrote {len(rows)} rows to {d / 'scores.csv'}")
     return EXIT_OK
 
@@ -999,6 +1080,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
     batch(p)
     grading(p)
+    p.add_argument(
+        "--max-calls",
+        type=int,
+        help="required: the most grader calls this run may make. When more runs "
+        "need a grade, it grades none and stops before the first call",
+    )
+    p.add_argument(
+        "--run-id",
+        action="append",
+        help="grade only this completed run, repeatable. An unknown run id stops "
+        "the run before any call",
+    )
     p.set_defaults(func=cmd_grade)
 
     p = sub.add_parser(
@@ -1063,6 +1156,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--human-key",
         type=Path,
         help=f"review id to run id map; default {HUMAN_SAMPLE_KEY} next to --human",
+    )
+    p.add_argument(
+        "--no-checker",
+        action="store_true",
+        help="score by the grader alone: checks.jsonl is not read, the grader "
+        "score is the final score, and every completed run needs a grades.jsonl "
+        "row. Without it a missing checks.jsonl is an error",
     )
     p.set_defaults(func=cmd_scores)
 

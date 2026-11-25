@@ -182,6 +182,8 @@ def test_scoring_refuses_key_for_a_different_manifest(
     ]
     if command == "sample-human":
         args += ["--seed", "7"]
+    if command == "grade":
+        args += ["--max-calls", "99"]  # grade refuses to run without a cap
     assert score_main(args) == 2
     assert "manifest_hash" in capsys.readouterr().err
     assert not any(
@@ -207,6 +209,8 @@ def test_scores_requires_a_human_score_from_the_benchmark_scale(
         human.write_text(f"run_id,human_score\n{record.run_id},{value}\n")
     output = tmp_path / "scores.csv"
     output.write_text("run_id,score\nprevious,0.5\n")
+    # A checked batch: scores refuses a missing checks.jsonl without --no-checker.
+    (tmp_path / "checks.jsonl").write_text("")
     assert (
         score_main(["scores", "--results-dir", str(tmp_path), "--human", str(human)])
         == 2

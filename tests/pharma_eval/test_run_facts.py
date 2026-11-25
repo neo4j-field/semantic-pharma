@@ -1,7 +1,7 @@
-"""Run facts: the grader learns whether a run read a must_not_use table.
+"""Run facts: the grader learns whether a run read a must_not_use table, and
+whether it read a fresh_query_tables table.
 
-Only a question with no checker gets them. A question with a checker, such as Q8
-or Q13, gets the grader input it got before run facts existed.
+Every question with a key entry gets them, with a checker or without one.
 """
 
 from __future__ import annotations
@@ -32,6 +32,8 @@ from pharma_semantic.shared.tool_contract import Platform
 
 from .scores_fixtures import _MANIFEST_HASH
 
+# grade needs --max-calls; this cap is above any test batch.
+CAP = ["--max-calls", "99"]
 RESTRICTED = "pharma_demo.raw_3p.pathpt_lvl"
 OTHER = "pharma_demo.raw_3p.other_lvl"
 QUERY = f"SELECT rep_id, COUNT(*) FROM {RESTRICTED} GROUP BY rep_id"
@@ -142,7 +144,8 @@ def _grade(
     monkeypatch.setattr(
         score_cli, "_grader", lambda _args: Grader.from_dir(llm, root / "eval/grader")
     )
-    assert score_main(["grade", *args]) == 0
+    cap = [] if "--max-calls" in args else CAP
+    assert score_main(["grade", *args, *cap]) == 0
     assert len(llm.requests) == runs
     prompts = [r["messages"][0]["content"] for r in llm.requests]
     return {p.split("QUESTION: ", 1)[1].split("\n", 1)[0]: p for p in prompts}
@@ -181,24 +184,109 @@ def test_a_run_that_only_sampled_the_table_did_not_query_it(
     )
 
 
-@pytest.mark.parametrize("qid", ["Q8", "Q13"])
-def test_a_question_with_a_checker_gets_the_same_grader_input(
-    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, qid: str
-) -> None:
-    runs = [
-        _record(f"B1_W_{qid}_r1", qid, [_statement("run_sql", QUERY)], holdout=False)
-    ]
-    args = _gov_batch(root, tmp_path, runs)
+def _eval_prompt(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, record: RunRecord
+) -> tuple[str, str]:
+    """The prompt grade sends for one eval run, and the prompt with no run facts."""
+    args = _gov_batch(root, tmp_path, [record])
     (sent,) = _grade(root, monkeypatch, args, runs=1).values()
-    question = next(
-        q
-        for q in load_questions(root / "eval/questions/questions.yaml").questions
-        if q.id == qid
+    question = load_questions(root / "eval/questions/questions.yaml").by_id(
+        record.question_id
     )
-    entry = load_answer_key(root / "eval/golden/golden_answers.json")[qid]
+    entry = load_answer_key(root / "eval/golden/golden_answers.json")[
+        record.question_id
+    ]
     grader = Grader.from_dir(ScriptedLLM([]), root / "eval/grader")
-    assert sent == grader.prompt(question.question, question.check, entry, ANSWER)
-    assert "RUN FACT" not in sent
+    return sent, grader.prompt(question.question, question.check, entry, ANSWER)
+
+
+@pytest.mark.parametrize("qid", ["Q8", "Q13"])
+@pytest.mark.parametrize("reads", [True, False], ids=["read", "no read"])
+def test_a_question_with_a_checker_gets_its_must_not_use_facts(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, qid: str, reads: bool
+) -> None:
+    """The grader scores every run, so a checked question gets the run facts too,
+    in the same words and with no SQL, after the check rule."""
+    tables = load_answer_key(root / "eval/golden/golden_answers.json")[qid][
+        "must_not_use"
+    ]
+    assert tables
+    sql = [
+        _statement("run_sql", f"SELECT n_{i} FROM {t}") for i, t in enumerate(tables)
+    ]
+    record = _record(f"B1_W_{qid}_r1", qid, sql if reads else [], holdout=False)
+    sent, bare = _eval_prompt(root, tmp_path, monkeypatch, record)
+    did = "did" if reads else "did not"
+    facts = "".join(f"\nRUN FACT: the run {did} query {t}." for t in tables)
+    head, tail = bare.split("\nANSWER KEY (JSON): ", 1)
+    assert sent == f"{head}{facts}\nANSWER KEY (JSON): {tail}"
+    assert "n_0" not in sent
+
+
+PURCH_ORD = "SUPPLY_DEMO.dbo.PURCH_ORD"
+
+
+@pytest.mark.parametrize(
+    ("sql", "fact"),
+    [
+        (
+            f"SELECT po_id, next_ship_date FROM {PURCH_ORD} WHERE po_status = 'OPEN'",
+            f"RUN FACT: the run did query {PURCH_ORD}.",
+        ),
+        (None, f"RUN FACT: the run did not query {PURCH_ORD}."),
+        (
+            "SELECT 1 FROM SUPPLY_DEMO.dbo.SALES_ORD",
+            f"RUN FACT: the run did not query {PURCH_ORD}.",
+        ),
+    ],
+    ids=["fresh query", "no sql", "another table"],
+)
+def test_q14_gets_a_fact_for_its_fresh_query_of_the_po_table(
+    root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    sql: str | None,
+    fact: str,
+) -> None:
+    """Q14's key names the tables a fresh query reads, in fresh_query_tables. The
+    grader learns whether the run read them, as the checker's fact did."""
+    entry = load_answer_key(root / "eval/golden/golden_answers.json")["Q14"]
+    assert entry["fresh_query_tables"] == [PURCH_ORD]
+    statements = [] if sql is None else [_statement("run_sql", sql)]
+    record = _record("B1_W_Q14_r1", "Q14", statements, holdout=False)
+    sent, bare = _eval_prompt(root, tmp_path, monkeypatch, record)
+    head, tail = bare.split("\nANSWER KEY (JSON): ", 1)
+    assert sent == f"{head}\n{fact}\nANSWER KEY (JSON): {tail}"
+    assert "po_status" not in sent
+
+
+@pytest.mark.parametrize(
+    "tables",
+    [PURCH_ORD, [PURCH_ORD, 3], ["`SUPPLY_DEMO`.`dbo`.`PURCH_ORD`"], ["dbo. x"]],
+    ids=["bare str", "not a str", "quoted", "space"],
+)
+def test_a_fresh_query_tables_that_is_not_a_list_of_names_is_a_config_error(
+    root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tables: object,
+) -> None:
+    """A quoted name would never match the SQL, so the fact would say "did not
+    query" for a run that read the table."""
+    runs = [_record("B1_W_H7_r1", "H7", [], holdout=True)]
+    args = _gov_batch(root, tmp_path, runs)
+    holdout_key = Path(args[args.index("--holdout-key") + 1])
+    data = json.loads(holdout_key.read_text())
+    data["answers"]["H7"]["answer"]["fresh_query_tables"] = tables
+    holdout_key.write_text(json.dumps(data))
+    monkeypatch.setattr(
+        score_cli,
+        "_grader",
+        lambda _args: Grader.from_dir(ScriptedLLM([]), root / "eval/grader"),
+    )
+    assert score_main(["grade", *args, *CAP]) == 2
+    assert "key entry H7 has fresh_query_tables" in capsys.readouterr().err
 
 
 def _review_rows(path: Path) -> list[dict[str, Any]]:
@@ -220,7 +308,13 @@ def test_the_review_sample_carries_the_run_fact(root: Path, tmp_path: Path) -> N
     assert score_main([*sample, "--grader-dir", str(root / "eval/grader")]) == 0
     rows = _review_rows(tmp_path / "B1/human_review.csv")
     facts = {r["question_id"]: r["run_facts"] for r in rows if r["question_id"] != "H7"}
-    assert facts == {"Q8": "", "H8": ""}
+    q8_tables = load_answer_key(root / "eval/golden/golden_answers.json")["Q8"][
+        "must_not_use"
+    ]
+    q8_facts = facts["Q8"].split("\n")
+    assert len(q8_facts) == len(q8_tables)
+    assert all(f.startswith("RUN FACT: the run ") for f in q8_facts)
+    assert facts["H8"] == ""
     assert sorted(r["run_facts"] for r in rows if r["question_id"] == "H7") == [
         f"RUN FACT: the run did not query {RESTRICTED}.\n"
         f"RUN FACT: the run did not query {OTHER}.",
@@ -251,7 +345,7 @@ def test_a_must_not_use_that_is_not_a_list_of_names_is_a_config_error(
         "_grader",
         lambda _args: Grader.from_dir(ScriptedLLM([]), root / "eval/grader"),
     )
-    assert score_main(["grade", *args]) == 2
+    assert score_main(["grade", *args, *CAP]) == 2
     assert "key entry H7 has must_not_use" in capsys.readouterr().err
 
 
@@ -320,7 +414,7 @@ def test_a_run_fact_question_with_no_key_entry_is_a_config_error(
         score_cli, "_grader", lambda _args: Grader.from_dir(llm, root / "eval/grader")
     )
     extra = ["--seed", "1", "--fraction", "1.0", "--grader-dir"]
-    extra = [*extra, str(root / "eval/grader")] if command == "sample-human" else []
+    extra = [*extra, str(root / "eval/grader")] if command == "sample-human" else CAP
     assert score_main([command, *args, *extra]) == 2
     assert (
         "question H7 of run B1_W_H7_r1 has no key entry, so it gets no run facts"
@@ -338,6 +432,9 @@ def test_the_key_fields_run_facts_reads_are_typed_and_frozen() -> None:
     assert score_cli.RunFactKey.model_validate({}).must_not_use == ()
     with pytest.raises(ValidationError):
         key.must_not_use = (OTHER,)  # type: ignore[misc]
+    fresh = score_cli.RunFactKey.model_validate({"fresh_query_tables": [PURCH_ORD]})
+    assert fresh.fresh_query_tables == (PURCH_ORD,)
+    assert score_cli.RunFactKey.model_validate({}).fresh_query_tables == ()
 
 
 @pytest.mark.parametrize("command", ["grade", "sample-human"])
@@ -362,7 +459,7 @@ def test_a_missing_run_fact_key_prints_only_the_error(
         lambda _args: Grader.from_dir(ScriptedLLM([]), root / "eval/grader"),
     )
     extra = ["--seed", "1", "--fraction", "1.0", "--grader-dir"]
-    extra = [*extra, str(root / "eval/grader")] if command == "sample-human" else []
+    extra = [*extra, str(root / "eval/grader")] if command == "sample-human" else CAP
     assert score_main([command, *args, *extra]) == 2
     err = capsys.readouterr().err
     assert "null key" not in err
@@ -403,7 +500,7 @@ def test_a_dev_batch_error_names_the_dev_questions(
         str(root / "eval/golden/holdout_answers.json"),
     ]
     extra = ["--seed", "1", "--fraction", "1.0", "--grader-dir"]
-    extra = [*extra, str(root / "eval/grader")] if command == "sample-human" else []
+    extra = [*extra, str(root / "eval/grader")] if command == "sample-human" else CAP
     assert score_main([command, *args, *extra]) == 2
     err = capsys.readouterr().err
     assert "dev questions ['DEV01', 'DEV02'] have no key entry" in err
@@ -446,7 +543,7 @@ def test_a_must_not_use_name_that_is_not_bare_is_a_config_error(
         "_grader",
         lambda _args: Grader.from_dir(ScriptedLLM([]), root / "eval/grader"),
     )
-    assert score_main(["grade", *args]) == 2
+    assert score_main(["grade", *args, *CAP]) == 2
     err = capsys.readouterr().err
     assert "key entry H7 has must_not_use" in err
     assert "bare lower-case table names" in err
@@ -456,3 +553,102 @@ def test_the_run_fact_key_accepts_bare_dotted_names() -> None:
     names = ("raw_3p.pathpt_lvl", RESTRICTED, "pathpt_lvl", "_x1.y_2")
     key = score_cli.RunFactKey.model_validate({"must_not_use": list(names)})
     assert key.must_not_use == names
+
+
+def _h7_runs() -> list[RunRecord]:
+    return [
+        _record("B1_W_H7_r1", "H7", [], holdout=True),
+        _record("B1_W_H8_r1", "H8", [], holdout=True),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("cap", "reason"),
+    [(None, "grade needs --max-calls N"), ("-1", "--max-calls -1 is below 0")],
+    ids=["missing", "below 0"],
+)
+def test_grade_needs_max_calls(  # noqa: PLR0913, PLR0917
+    root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    cap: str | None,
+    reason: str,
+) -> None:
+    args = _gov_batch(root, tmp_path, _h7_runs())
+    llm = ScriptedLLM([text_response(REPLY) for _ in range(2)])
+    monkeypatch.setattr(
+        score_cli, "_grader", lambda _args: Grader.from_dir(llm, root / "eval/grader")
+    )
+    extra = [] if cap is None else ["--max-calls", cap]
+    assert score_main(["grade", *args, *extra]) == 2
+    assert reason in capsys.readouterr().err
+    assert llm.requests == []
+    assert not (tmp_path / "B1/grades.jsonl").exists()
+
+
+def test_grade_refuses_more_runs_than_max_calls_before_any_call(
+    root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    args = _gov_batch(root, tmp_path, _h7_runs())
+    llm = ScriptedLLM([text_response(REPLY) for _ in range(2)])
+    monkeypatch.setattr(
+        score_cli, "_grader", lambda _args: Grader.from_dir(llm, root / "eval/grader")
+    )
+    assert score_main(["grade", *args, "--max-calls", "1"]) == 2
+    assert "2 runs to grade, more than --max-calls 1" in capsys.readouterr().err
+    assert llm.requests == []
+    assert not (tmp_path / "B1/grades.jsonl").exists()
+
+
+def test_grade_run_id_grades_only_the_named_runs(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    args = _gov_batch(root, tmp_path, _h7_runs())
+    one = [*args, "--run-id", "B1_W_H8_r1", "--max-calls", "1"]
+    prompts = _grade(root, monkeypatch, one, runs=1)
+    assert list(prompts) == ["Holdout question with no must_not_use"]
+    grades = (tmp_path / "B1/grades.jsonl").read_text().splitlines()
+    assert [json.loads(g)["run_id"] for g in grades] == ["B1_W_H8_r1"]
+
+
+def test_grade_refuses_an_unknown_run_id(
+    root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    args = _gov_batch(root, tmp_path, _h7_runs())
+    llm = ScriptedLLM([])
+    monkeypatch.setattr(
+        score_cli, "_grader", lambda _args: Grader.from_dir(llm, root / "eval/grader")
+    )
+    named = [*args, "--run-id", "B1_W_H9_r1", "--max-calls", "1"]
+    assert score_main(["grade", *named]) == 2
+    assert "--run-id ['B1_W_H9_r1']" in capsys.readouterr().err
+    assert llm.requests == []
+
+
+def test_grade_scrubs_the_catalog_recorded_with_a_run_id_run(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PHARMA_DBX_SEMANTIC_CATALOG", "local_layer")
+    renamed = replace(
+        _record("B1_W_H8_r1", "H8", [], holdout=True),
+        final_answer="I read archived_layer.metrics.share and pharma_semantic.tools.",
+    )
+    args = _gov_batch(root, tmp_path, [_h7_runs()[0], renamed])
+    transcript = tmp_path / "B1" / renamed.transcript_path
+    transcript.parent.mkdir(parents=True)
+    transcript.write_text(
+        json.dumps(
+            {"catalog_settings": {"PHARMA_DBX_SEMANTIC_CATALOG": "archived_layer"}}
+        )
+    )
+    one = [*args, "--run-id", renamed.run_id, "--max-calls", "1"]
+    [prompt] = _grade(root, monkeypatch, one, runs=1).values()
+    assert "I read [source].metrics.share and [source].tools." in prompt
+    assert "archived_layer" not in prompt
