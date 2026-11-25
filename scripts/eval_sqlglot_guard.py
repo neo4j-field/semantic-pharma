@@ -10,7 +10,7 @@ sqlglot under the Databricks and T-SQL dialects, and the report lists the
 statements each approach accepts and rejects where it differs from the current
 guard.
 
-Run: uv run python scripts/eval_sqlglot_guard.py --out report.md [pytest args]
+Run: uv run python scripts/eval_sqlglot_guard.py --out report.md [test paths]
 """
 
 from __future__ import annotations
@@ -32,12 +32,16 @@ from sqlglot.errors import SqlglotError
 
 from pharma_eval.agent import sql_guard
 from pharma_eval.agent.sql_guard import ReadOnlyViolationError, SemanticFence
+from pharma_eval.scoring.audit_models import AuditCall, Flag
+from pharma_eval.scoring.auditor import Auditor
 
 DIALECTS = ("databricks", "tsql")
 TESTS_DIR = Path(__file__).resolve().parents[1] / "tests"
 # This script's own tests run the recorder on statements of their own.
 OWN_TESTS = TESTS_DIR / "scripts" / "test_eval_sqlglot_guard.py"
-DEFAULT_PYTEST_ARGS = ("-m", "not docker", f"--ignore={OWN_TESTS}", str(TESTS_DIR))
+# Always passed, so naming other test paths keeps the docker filter, and the
+# recorder never records its own tests.
+FIXED_PYTEST_ARGS = ("-m", "not docker", f"--ignore={OWN_TESTS}")
 # Nodes that change data, schema, grants or session state, and Command, which is
 # a statement sqlglot could not parse and kept as text.
 _NOT_READ_ONLY = (
@@ -160,8 +164,13 @@ def _names_a_target(tree: exp.Expr, fence: SemanticFence) -> bool:
         word = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(name)}(?![A-Za-z0-9_])", re.I)
         if any(word.search(text) for text in texts):
             return True
-    for table in tree.find_all(exp.Table):
-        parts = [part.name.lower() for part in table.parts]
+    # A column's qualifier names a table the same way a table reference does,
+    # as in information_schema.tables.table_name.
+    qualifiers = [table.parts for table in tree.find_all(exp.Table)] + [
+        column.parts[:-1] for column in tree.find_all(exp.Column)
+    ]
+    for qualifier in qualifiers:
+        parts = [part.name.lower() for part in qualifier]
         if set(parts) & fence.schemas or (
             len(parts) >= 3 and parts[0] in fence.catalogs
         ):
@@ -195,13 +204,17 @@ def _recording() -> Iterator[
     """Record every check_read_only call and fence check until the block ends.
 
     check_read_only is replaced on its module before the tests import it, so
-    each test module and tool module binds the recording version.
+    each test module and tool module binds the recording version. The auditor
+    also passes the table names from a tool's input through the fence. Those
+    are not statements, so only the statements of an audited call are recorded.
     """
     guard: dict[str, GuardCase] = {}
     fence: dict[tuple[str, SemanticFence], FenceCase] = {}
+    auditing: list[bool] = []
     check = sql_guard.check_read_only
     reasons = SemanticFence.reasons
     refusal = SemanticFence.refusal
+    flags = Auditor._flags
 
     def recorded_check(sql: str) -> None:
         try:
@@ -213,8 +226,19 @@ def _recording() -> Iterator[
 
     def recorded_reasons(self: SemanticFence, sql: str) -> list[str]:
         found = reasons(self, sql)
-        fence.setdefault((sql, self), FenceCase(sql, self, bool(found)))
+        if not auditing:
+            fence.setdefault((sql, self), FenceCase(sql, self, bool(found)))
         return found
+
+    def recorded_flags(self: Auditor, call: AuditCall, arm: str) -> list[Flag]:
+        if arm in self.policy.fence.arms:
+            for sql in call.sql:
+                recorded_reasons(self.policy.fence, sql)
+        auditing.append(True)
+        try:
+            return flags(self, call, arm)
+        finally:
+            auditing.pop()
 
     def recorded_refusal(self: SemanticFence, sql: str) -> str | None:
         found = refusal(self, sql)
@@ -224,19 +248,21 @@ def _recording() -> Iterator[
     sql_guard.check_read_only = recorded_check
     SemanticFence.reasons = recorded_reasons  # type: ignore[method-assign]
     SemanticFence.refusal = recorded_refusal  # type: ignore[method-assign]
+    Auditor._flags = recorded_flags  # type: ignore[method-assign]
     try:
         yield guard, fence
     finally:
         sql_guard.check_read_only = check
         SemanticFence.reasons = reasons  # type: ignore[method-assign]
         SemanticFence.refusal = refusal  # type: ignore[method-assign]
+        Auditor._flags = flags  # type: ignore[method-assign]
 
 
 def record_cases(pytest_args: Sequence[str]) -> tuple[list[GuardCase], list[FenceCase]]:
     """Run pytest with the guard and the fence recorded. Raises RuntimeError
     when the run fails, since a failed test's verdict is not the expected one."""
     with _recording() as (guard, fence):
-        code = pytest.main(["-q", *pytest_args])
+        code = pytest.main(["-q", *FIXED_PYTEST_ARGS, *pytest_args])
     if code != pytest.ExitCode.OK:
         raise RuntimeError(f"the recorded test run failed with exit code {code}")
     return list(guard.values()), list(fence.values())
@@ -312,7 +338,12 @@ def write_report(
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, required=True, help="the report file")
-    parser.add_argument("pytest_args", nargs="*", default=list(DEFAULT_PYTEST_ARGS))
+    parser.add_argument(
+        "pytest_args",
+        nargs="*",
+        default=[str(TESTS_DIR)],
+        help="test paths, after the fixed docker filter and --ignore",
+    )
     args = parser.parse_args(argv)
     # sqlglot logs a warning for each statement it keeps as a Command.
     logging.getLogger("sqlglot").setLevel(logging.ERROR)
