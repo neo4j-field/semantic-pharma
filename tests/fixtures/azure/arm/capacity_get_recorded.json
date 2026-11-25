@@ -1,0 +1,37 @@
+{
+  "source": "recorded",
+  "doc": null,
+  "request": {
+    "method": "GET",
+    "url": "https://management.azure.com/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/TestRG/providers/Microsoft.Fabric/capacities/pharmacap?api-version=2023-11-01"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "properties": {
+        "provisioningState": "Succeeded",
+        "state": "Paused",
+        "administration": {
+          "members": [
+            "user1@example.com"
+          ]
+        }
+      },
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/TestRG/providers/Microsoft.Fabric/capacities/pharmacap",
+      "name": "pharmacap",
+      "type": "Microsoft.Fabric/capacities",
+      "location": "East US",
+      "sku": {
+        "name": "F2",
+        "tier": "Fabric"
+      },
+      "tags": {
+        "project": "semantic-pharma",
+        "CreatedBy": "user1@example.com"
+      }
+    }
+  }
+}
