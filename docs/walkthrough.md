@@ -82,7 +82,7 @@ The packages form one chain. Lower packages never import higher ones.
 **CLI:** `pharma-load`
 
 - **`databricks`:** This command stages each parquet file in a UC volume and loads the `pharma_demo` tables.
-- **`fabric`:** This command loads the `SUPPLY_DEMO.dbo` tables into the Lakehouse. `--method api|fab` picks the loader.
+- **`fabric`:** This command loads the `SUPPLY_DEMO.dbo` tables into the Lakehouse. It uploads with the OneLake DFS API and loads with the Lakehouse Load Table API.
 - **`verify`:** This command compares each platform with the manifest. `--platform` picks `databricks`, `fabric` or `all`, and `--no-foreign` skips the `supply_demo` foreign catalog.
 
 **Modules:**

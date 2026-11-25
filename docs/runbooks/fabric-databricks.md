@@ -421,7 +421,7 @@ uv run pharma-infra fabric principals show
 | "OpenSSL library could not be loaded" | The Homebrew `openssl` alias points to OpenSSL 4. The ODBC driver loads only OpenSSL 1.0, 1.1 or 3. | Export `DYLD_LIBRARY_PATH="$(brew --prefix openssl@3)/lib"`, or allow the repo `.envrc` with direnv. |
 | "Invalid object name 'dbo.<table>'" after a load | The SQL endpoint metadata has not synced yet. | Run the refreshMetadata call in `fabric-commands.md`, or pass `--wait-seconds` to `pharma-load verify`. |
 | A Fabric command hangs or fails with capacity errors | The capacity is suspended. | Run `uv run pharma-infra fabric capacity resume`. |
-| `UnsupportedOperationForSchemasEnabledLakehouse` | `--method fab` does not support a Lakehouse with schemas. | Use the default `--method api`. |
+| `UnsupportedOperationForSchemasEnabledLakehouse` | `fab table load` does not support a Lakehouse with schemas. | Load with `pharma-load fabric`, which uses the Load Schema Table API. |
 | Federated read fails with 401 "Access token validation failed" | A OneLake SAS setting is off. | Check the tenant settings in step 2 and the workspace setting in step 4. |
 | Federated read fails while Fabric works | The capacity is suspended, or the connector lost its workspace role. | Resume the capacity. Run `uv run pharma-infra databricks federation show` and check the workspace role. |
 | `supply_demo` table not found | The foreign catalog lowercases table names. | Query `supply_demo.dbo.material_ndc_xref`, not `MATERIAL_NDC_XREF`. |
