@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from types import TracebackType
@@ -54,6 +54,9 @@ SP, GROUP = (
     "00000000-0000-0000-0000-0000000000d1",
 )
 ADDED_TEXT = "fake-secret-text-not-real-0000"
+ADDED_KEY = "00000000-0000-0000-0000-0000000000f1"
+ADDED_END = datetime(2026, 12, 31, tzinfo=UTC)
+ADD_PASSWORD = f"POST /applications/{APP_OBJ}/addPassword"
 END = datetime(2026, 12, 24, tzinfo=UTC)
 PASSWORDS = f"{GRAPH}/applications(appId='{APP_ID}')?$select=passwordCredentials"
 
@@ -450,7 +453,7 @@ def test_add_password_returns_the_secret_and_never_logs_it(
     caplog.set_level(logging.DEBUG)
     added = graph.add_password(APP_ID, "pharma-infra", END)
     assert added is not None
-    assert (added.text, added.end) == (ADDED_TEXT, END)
+    assert (added.key_id, added.end, added.text) == (ADDED_KEY, ADDED_END, ADDED_TEXT)
     lookup, sent = served.sent
     assert (lookup.method, lookup.path, lookup.query) == (
         "GET",
@@ -469,6 +472,74 @@ def test_add_password_returns_the_secret_and_never_logs_it(
     }
     out = capsys.readouterr()
     assert ADDED_TEXT not in out.out + out.err + caplog.text + repr(added)
+
+
+def _add_password_answer(**body: JsonValue) -> Fixture:
+    """The addPassword fixture with ``body`` merged in; ``None`` drops a key."""
+    made = load_fixture("graph", "add_password")
+    assert isinstance(made.response.body, dict)
+    merged = {**made.response.body, **body}
+    kept = {k: v for k, v in merged.items() if v is not None}
+    response = made.response.model_copy(update={"body": kept})
+    return made.model_copy(update={"response": response})
+
+
+@pytest.mark.parametrize("secret", [None, ""])
+def test_add_password_raises_without_a_secret(
+    replay: tuple[Entra, GraphReplay], secret: str | None
+) -> None:
+    graph, served = replay
+    serve(served, "application_object_id", _add_password_answer(secretText=secret))
+    with pytest.raises(InfraError) as raised:
+        graph.add_password(APP_ID, "pharma-infra", END)
+    assert str(raised.value) == f"{ADD_PASSWORD} returned no secretText"
+
+
+def test_add_password_parse_error_hides_the_response(
+    replay: tuple[Entra, GraphReplay],
+) -> None:
+    graph, served = replay
+    bad = "not-a-date-" + ADDED_TEXT
+    serve(served, "application_object_id", _add_password_answer(endDateTime=bad))
+    with pytest.raises(InfraError) as raised:
+        graph.add_password(APP_ID, "pharma-infra", END)
+    assert str(raised.value) == (
+        f"{ADD_PASSWORD} returned a response that did not parse"
+    )
+    assert raised.value.__cause__ is None
+    assert raised.value.__suppress_context__
+    assert bad not in str(raised.value)
+
+
+WRITES_BY_ID: list[tuple[str, Callable[[Entra, str], object]]] = [
+    ("delete_app", lambda g, v: g.delete_app(v)),
+    ("delete_group", lambda g, v: g.delete_group(v)),
+    ("add_group_owner group", lambda g, v: g.add_group_owner(v, ME)),
+    ("add_group_owner owner", lambda g, v: g.add_group_owner(GROUP, v)),
+    ("add_group_member group", lambda g, v: g.add_group_member(v, SP)),
+    ("add_group_member member", lambda g, v: g.add_group_member(GROUP, v)),
+    ("create_service_principal", lambda g, v: g.create_service_principal(v)),
+    ("add_password", lambda g, v: g.add_password(v, "pharma-infra", END)),
+]
+
+
+@pytest.mark.parametrize("bad", ["", "../applications/x", f"{{{GROUP}}}"])
+@pytest.mark.parametrize(
+    ("name", "write"), WRITES_BY_ID, ids=[n for n, _ in WRITES_BY_ID]
+)
+def test_writes_refuse_an_id_that_is_not_a_guid(
+    replay: tuple[Entra, GraphReplay],
+    capsys: pytest.CaptureFixture[str],
+    name: str,
+    write: Callable[[Entra, str], object],
+    bad: str,
+) -> None:
+    graph, served = replay
+    with pytest.raises(InfraError, match=r"is not a GUID: ") as raised:
+        write(graph, bad)
+    assert served.sent == []
+    assert repr(bad) in str(raised.value)
+    assert "+ " not in capsys.readouterr().err
 
 
 def test_add_password_raises_when_the_app_is_missing(

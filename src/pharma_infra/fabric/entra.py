@@ -14,6 +14,7 @@ and never logged.
 from __future__ import annotations
 
 import asyncio
+import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -158,6 +159,17 @@ def _reason(exc: Exception) -> str:
             return f"{status} {error.code}: {error.message}"
         return f"{status}: {exc.message or type(exc).__name__}"
     return f"{type(exc).__name__}: {exc}"
+
+
+def _guid(label: str, value: str) -> str:
+    """``value`` if it is a GUID in canonical form, so it is safe in a URL."""
+    try:
+        canonical = str(uuid.UUID(value))
+    except ValueError:
+        canonical = None
+    if canonical != value.lower():
+        raise InfraError(f"{label}: is not a GUID: {value!r}")
+    return value
 
 
 def _ref(object_id: str) -> ReferenceCreate:
@@ -376,16 +388,24 @@ class Entra:
         return self._change(label, action)
 
     def add_group_owner(self, group_id: str, owner_id: str) -> None:
+        label = f"POST /groups/{group_id}/owners/$ref"
+        _guid(label, group_id)
+        _guid(label, owner_id)
+
         async def action(c: GraphServiceClient) -> None:
             await c.groups.by_group_id(group_id).owners.ref.post(_ref(owner_id))
 
-        self._change(f"POST /groups/{group_id}/owners/$ref", action)
+        self._change(label, action)
 
     def add_group_member(self, group_id: str, member_id: str) -> None:
+        label = f"POST /groups/{group_id}/members/$ref"
+        _guid(label, group_id)
+        _guid(label, member_id)
+
         async def action(c: GraphServiceClient) -> None:
             await c.groups.by_group_id(group_id).members.ref.post(_ref(member_id))
 
-        self._change(f"POST /groups/{group_id}/members/$ref", action)
+        self._change(label, action)
 
     def create_app(self, name: str) -> App | None:
         body = Application(display_name=name, sign_in_audience="AzureADMyOrg")
@@ -399,9 +419,8 @@ class Entra:
         return self._change(label, action)
 
     def create_service_principal(self, app_id: str) -> ServicePrincipal | None:
-        body = GraphServicePrincipal(app_id=app_id)
-
         label = "POST /servicePrincipals"
+        body = GraphServicePrincipal(app_id=_guid(label, app_id))
 
         async def action(c: GraphServiceClient) -> ServicePrincipal:
             sp = _need(
@@ -423,6 +442,7 @@ class Entra:
         query = by_app_id.ApplicationsWithAppIdRequestBuilderGetQueryParameters
 
         found = f"GET /applications(appId='{app_id}')?$select=id"
+        _guid(found, app_id)
 
         async def lookup(c: GraphServiceClient) -> str:
             config = RequestConfiguration(query_parameters=query(select=["id"]))
@@ -440,26 +460,43 @@ class Entra:
 
         async def action(c: GraphServiceClient) -> NewSecret:
             add = c.applications.by_application_id(object_id).add_password
-            made = _need(label, await add.post(body), "password credential")
+            try:
+                made = await add.post(body)
+            except ValueError:
+                # kiota's parse errors quote the bad value, which may be the
+                # secret, so neither the message nor the chain is kept.
+                msg = f"{label} returned a response that did not parse"
+                raise InfraError(msg) from None
+            made = _need(label, made, "password credential")
+            key_id, end, text = made.key_id, made.end_date_time, made.secret_text
+            del made  # its repr shows secret_text
+            if not text:
+                raise InfraError(f"{label} returned no secretText")
             return NewSecret(
-                key_id=str(_need(label, made.key_id, "keyId")),
-                end=_need(label, made.end_date_time, "endDateTime"),
-                text=_need(label, made.secret_text, "secretText"),
+                key_id=str(_need(label, key_id, "keyId")),
+                end=_need(label, end, "endDateTime"),
+                text=text,
             )
 
         return self._change(label, action)
 
     def delete_app(self, app_id: str) -> None:
+        label = f"DELETE /applications(appId='{app_id}')"
+        _guid(label, app_id)
+
         async def action(c: GraphServiceClient) -> None:
             await c.applications_with_app_id(app_id).delete()
 
-        self._change(f"DELETE /applications(appId='{app_id}')", action)
+        self._change(label, action)
 
     def delete_group(self, group_id: str) -> None:
+        label = f"DELETE /groups/{group_id}"
+        _guid(label, group_id)
+
         async def action(c: GraphServiceClient) -> None:
             await c.groups.by_group_id(group_id).delete()
 
-        self._change(f"DELETE /groups/{group_id}", action)
+        self._change(label, action)
 
 
 def _client(
