@@ -36,7 +36,7 @@ Run these commands before either layer compiles.
 
 ## Databricks layer: pharma-dbx
 
-`pharma-dbx compile` reads the manifest, the knowledge, the dev questions and the reference rows. It takes the reference rows from `--data` with hash checks, or from the imported reference files. It writes everything to `semantic/databricks/` by default. The committed copy is compiled from the test fixtures, and a test checks it. Real-data compiles go to the gitignored `data/semantic/databricks/` with `--out`. The output is deterministic, so two runs on the same inputs write the same bytes.
+`pharma-dbx compile` reads the manifest, the knowledge, the dev questions and the reference rows. It takes the reference rows from `--data` with hash checks, or from the imported reference files. The compiler writes deployment artifacts to `data/semantic/databricks/` by default. The committed reference uses the test fixtures. Compile tests verify the artifact structure and deployment targets.
 
 ### Compiled files
 
@@ -46,10 +46,10 @@ Run these commands before either layer compiles.
 - **`sql/30_certification.sql`:** The file sets the `system.certification_status` tag on tables and ratified metric views.
 - **`sql/40_governance.sql`:** The file creates the governance functions and sets the column mask and row filter on each table.
 - **`sql/41_governance_abac.sql`:** The file holds the ABAC variant of the same controls.
-- **`sql/50_reference_load.sql`:** The file loads the reference sets, policies, table status and prior decisions into tables.
-- **`sql/60_functions.sql`:** The file creates the four mirrored UC functions. They walk the bill of materials with a recursive CTE.
-- **`sql/61_functions_bounded.sql`:** The file holds a fixed-depth version of the trace and lead time functions. It is a fallback for a workspace without recursive CTE support.
-- **`sql/70_metric_views.sql`:** The file creates the 11 metric views from `metric_views/*.yaml`.
+- **`sql/50_reference_load*.sql`:** Load the reference sets, policies, table status and prior decisions into tables.
+- **`sql/60_functions*.sql`:** Create the four mirrored UC functions. They walk the bill of materials with a recursive CTE.
+- **`sql/61_functions_bounded*.sql`:** Hold a fixed-depth version of the trace and lead time functions. It is a fallback for a workspace without recursive CTE support.
+- **`sql/70_metric_views*.sql`:** Create the 11 metric views from `metric_views/*.yaml`.
 - **`sql/80_domain_tags.sql`:** The file tags each table and metric view with its domain.
 - **`genie/`:** The folder holds the Genie space. `serialized_space.json` is the readable form, and `space.json` is the API request body.
 - **`knowledge/`:** The folder holds `domains.json` and `pages.json`. The compile writes 7 domains and 28 pages.
@@ -76,7 +76,7 @@ Every step is safe to run again. `--dry-run` prints the steps without running th
 
 ## Neo4j layer: pharma-neo
 
-- **`pharma-neo render`:** The command renders `semantic/neo4j/schema.cypher` and `semantic/neo4j/load.cypher` from `src/pharma_semantic/neo4j/model.py`. The model defines 39 node labels, each with one key and a uniqueness constraint. A test checks that the rendered files match the model.
+- **`pharma-neo render`:** The command renders `semantic/neo4j/schema.cypher` and the three `load_*.cypher` files from `src/pharma_semantic/neo4j/model.py`. The model defines 39 node labels, each with one key and a uniqueness constraint. Tests validate the named statements and their parameters.
 - **`pharma-neo build`:** The command builds a plan, then loads it into the graph. The plan adds a `Layer` node with the as-of date, manifest hash and seed. It then adds the catalog, the semantics, the supply network and the reference sets.
 - **`pharma-neo check`:** The command compares the graph with the plan and with the source row counts.
 - **`pharma-neo snapshot`:** The command writes a deterministic Cypher export to `semantic/neo4j/snapshot/layer.cypher`. It also records the SHA-256 of that export.

@@ -1,0 +1,16 @@
+{
+  "source": "docs",
+  "doc": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/async-operations (hand-edited from the example: the operation id and URL of access_connector_delete_lro)",
+  "request": {"method": "GET", "url": "https://management.azure.com/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg/providers/Microsoft.Databricks/accessConnectors/pharma-onelake-connector/operationStatus/00000000-0000-0000-0000-0000000000d1?api-version=2026-01-01"},
+  "response": {
+    "status": 200,
+    "headers": {"Content-Type": "application/json; charset=utf-8"},
+    "body": {
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg/providers/Microsoft.Databricks/accessConnectors/pharma-onelake-connector/operationStatus/00000000-0000-0000-0000-0000000000d1",
+      "name": "00000000-0000-0000-0000-0000000000d1",
+      "status": "Succeeded",
+      "startTime": "2026-01-06T20:56:36.002812+00:00",
+      "endTime": "2026-01-06T20:56:56.002812+00:00"
+    }
+  }
+}

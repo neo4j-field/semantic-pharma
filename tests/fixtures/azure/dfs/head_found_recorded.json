@@ -1,0 +1,21 @@
+{
+  "source": "recorded",
+  "doc": null,
+  "request": {
+    "method": "HEAD",
+    "url": "https://onelake.blob.fabric.microsoft.com/11111111-1111-1111-1111-111111111111/22222222-2222-2222-2222-222222222222/Tables/dbo/MATERIAL_NDC_XREF"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "ETag": "\"0x8DF4AC4BB9DA0C4\"",
+      "Last-Modified": "Wed, 25 Nov 2026 07:21:33 GMT",
+      "x-ms-version": "2026-10-06",
+      "x-ms-resource-type": "directory",
+      "x-ms-meta-hdi_isfolder": "true",
+      "x-ms-blob-type": "BlockBlob",
+      "x-ms-server-encrypted": "true"
+    },
+    "body": null
+  }
+}

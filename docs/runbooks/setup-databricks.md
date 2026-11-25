@@ -40,7 +40,7 @@ Turn these on in the workspace **Previews** page, or ask the account admin to. E
 |---|---|---|
 | OneLake catalog federation | `pharma-infra databricks federation` | The `supply_demo` foreign catalog |
 | Genie Agents API | `pharma-infra databricks smoke-genie`, the harness, `pharma-dbx deploy` | Arm D `genie_ask` and the space deploy |
-| Metric view agent metadata | `70_metric_views.sql` | Display names, synonyms and formats. It needs DBSQL on DBR 17.3 or later. |
+| Metric view agent metadata | `70_metric_views*.sql` | Display names, synonyms and formats. It needs DBSQL on DBR 17.3 or later. |
 | UC Domains | `pharma-dbx deploy` knowledge phase | The 7 domains |
 | Pages | `pharma-dbx deploy` knowledge phase | The 28 knowledge pages |
 
@@ -93,7 +93,7 @@ The commands in steps 1 and 2 write their values into `.env` themselves.
 - **Step 3:** Before step 3, a Fabric admin must turn on the Fabric tenant and workspace settings listed in `infra/README.md`.
 - **Step 9:** Run `uv run pharma-dbx deploy --plan data/semantic/databricks/deploy_plan.json --profile <admin profile> --var WAREHOUSE_ID=<warehouse id> --only metadata` after every reload. A reload replaces the tables, which removes the comments, tags, constraints, masks and row filters that deploy adds. The harness checks that the masks and row filters are present before it runs arm D, and refuses to start if they are missing.
 - **Step 10:** Compile into `data/semantic/databricks`, not the committed `semantic/databricks`. The committed tree is compiled from the test fixtures, and a test checks that it matches them. Its reference rows and the prior decision are fixture data. The real compile differs only in its manifest hash, the reference rows and the prior decision. Both compiles give layer snapshot `sha256:d1708948…b351`.
-- **Step 11:** Run `uv run pharma-dbx validate --plan data/semantic/databricks/deploy_plan.json --profile <admin profile> --var WAREHOUSE_ID=<warehouse id>` before the dry run. It creates the plan's functions and metric views in a scratch schema `pharma_semantic.validate_<8 hex digits>`, reports each statement Databricks rejects, and drops the schema. It needs `USE CATALOG` and `CREATE SCHEMA` on `pharma_semantic`. It does not check the fallback functions in `61_functions_bounded.sql`. Fix every failure before step 12. When you deploy one phase at a time, stop if `--only build` fails, and do not run `--only metadata`.
+- **Step 11:** Run `uv run pharma-dbx validate --plan data/semantic/databricks/deploy_plan.json --profile <admin profile> --var WAREHOUSE_ID=<warehouse id>` before the dry run. It creates the plan's functions and metric views in a scratch schema `pharma_semantic.validate_<8 hex digits>`, reports each statement Databricks rejects, and drops the schema. It needs `USE CATALOG` and `CREATE SCHEMA` on `pharma_semantic`. It does not check the fallback functions in `61_functions_bounded*.sql`. Fix every failure before step 12. When you deploy one phase at a time, stop if `--only build` fails, and do not run `--only metadata`.
 - **Step 12:** The first deploy creates the Genie space and prints its id. Pass `--var GENIE_SPACE_ID=<id>` on later runs, so deploy updates the space instead of creating a second one.
 - **Step 12, governance:** Step 12 applies the direct masks and row filters. That is the default, `--governance direct`.
 - **Step 13:** Set `PHARMA_GENIE_SPACE_ID` before step 13. Deploy creates the Genie space with no grants, and step 13 adds `CAN_RUN` for each role group. Step 13 then reads the space as each role's service principal. It exits 1 when a role cannot open the space.
@@ -122,7 +122,7 @@ These are open. Each one needs a fix or a decision before step 12 can run cleanl
 
 1. **Pages request shape:** The Pages body and path in `deploy_plan.json` are assumptions. The live client should send one page first and stop on the first error.
 2. **Domains request shape:** The compiled Domains bodies must match the SDK `Domain` type. The client builds the request from the SDK type, so a mismatch shows up in the dry run.
-3. **Recursive CTE inside a SQL function:** This is unverified. If step 6 passes but the function fails, deploy uses `61_functions_bounded.sql`.
+3. **Recursive CTE inside a SQL function:** This is unverified. If step 6 passes but the function fails, deploy uses `61_functions_bounded*.sql`.
 4. **Narrowed grants:** The first live run must check two things as a role principal. `uc_describe` must work on a `ref` table with BROWSE alone, and Genie must answer a question that uses `ref.dc_service_regions`.
 5. **Fabric credentials for the roles:** The four Entra app registrations do not exist yet. `uv run pharma-infra fabric principals create` creates them. The tenant blocks normal users from creating apps and security groups, so it needs an Entra admin, or the Application Developer role plus a role that can create security groups. Arm W and arm N need them to read Fabric as each role. `fabric.auth: azure_cli` in `eval/config/harness.yaml` lets the eval run without the role apps, with no per-role security on Fabric.
 

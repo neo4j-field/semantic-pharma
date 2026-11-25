@@ -15,6 +15,7 @@ from databricks.sdk.service.sql import StatementState, WarehousePermissionLevel
 
 from pharma_infra import cli
 from pharma_infra.core.context import InfraError
+from pharma_infra.core.roles import role_names
 from pharma_infra.databricks import grants
 
 ROLES = ["FIELD_SALES", "COMP_ANALYST", "MARKET_ACCESS", "SUPPLY_PLANNER"]
@@ -116,9 +117,61 @@ def test_grants_every_role(make_ctx, dbx, space_files) -> None:  # type: ignore[
     ]
 
 
-def test_grants_skip_what_does_not_exist_yet(
+def test_grants_use_configured_resources_and_role_group(  # type: ignore[no-untyped-def]
+    make_ctx, dbx, space_files
+) -> None:
+    layer = "benchmark_layer.ref.dc_service_regions"
+    group = "benchmark-sales"
+    env = {
+        **ENV,
+        "PHARMA_DBX_DATA_CATALOG": "benchmark_data",
+        "PHARMA_DBX_SEMANTIC_CATALOG": "benchmark_layer",
+        "PHARMA_DBX_FOREIGN_CATALOG": "benchmark_foreign",
+        "PHARMA_DBX_FIELD_SALES_GROUP": group,
+        "PHARMA_GENIE_SPACE_ID": "benchmark-genie",
+    }
+    dbx.existing = {"benchmark_foreign", layer}
+    assert grants.run(make_ctx(env, workspace=dbx.client())) == 0
+    assert f"GRANT SELECT ON TABLE {layer} TO `{group}`" in dbx.statements
+    assert f"GRANT USE CATALOG, BROWSE ON CATALOG benchmark_layer TO `{group}`" in (
+        dbx.statements
+    )
+    assert dbx.acl[0].group_name == group
+    assert dbx.space_acl[0][1] == "benchmark-genie"
+    assert dbx.space_acl[0][2].group_name == group
+    assert not any(
+        "pharma_semantic." in s or "TO `FIELD_SALES`" in s for s in dbx.statements
+    )
+
+
+def test_renamed_grants_reject_a_compiled_space_from_another_target(  # type: ignore[no-untyped-def]
+    make_ctx, dbx, space_files
+) -> None:
+    compiled, _ = space_files
+    compiled.parent.mkdir()
+    compiled.write_text(_space(SPACE_TABLES))
+    env = {**ENV, "PHARMA_DBX_SEMANTIC_CATALOG": "benchmark_layer"}
+    with pytest.raises(InfraError, match="references unexpected catalogs"):
+        grants.run(make_ctx(env, workspace=dbx.client()))
+    assert not dbx.statements
+    assert not dbx.acl
+
+
+def test_default_grants_reject_a_compiled_space_from_a_renamed_target(  # type: ignore[no-untyped-def]
+    make_ctx, dbx, space_files
+) -> None:
+    compiled, _ = space_files
+    compiled.parent.mkdir()
+    compiled.write_text(_space(["benchmark_layer.ref.dc_service_regions"]))
+    with pytest.raises(InfraError, match="references unexpected catalogs"):
+        grants.run(make_ctx(ENV, workspace=dbx.client()))
+    assert not dbx.statements
+    assert not dbx.acl
+
+
+def test_grants_skip_what_does_not_exist_yet(  # type: ignore[no-untyped-def]
     make_ctx, dbx, space_files, capsys
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     grants.run(make_ctx(ENV, workspace=dbx.client()))
     assert not any("supply_demo" in s or LAYER in s for s in dbx.statements)
     err = capsys.readouterr().err
@@ -167,9 +220,9 @@ LEGACY_ROWS = [
 ]
 
 
-def test_legacy_grants_are_listed_not_revoked(
+def test_legacy_grants_are_listed_not_revoked(  # type: ignore[no-untyped-def]
     make_ctx, dbx, space_files, capsys
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     dbx.grant_rows = LEGACY_ROWS
     grants.run(make_ctx(ENV, workspace=dbx.client()))
     assert not any(s.startswith("REVOKE") for s in dbx.statements)
@@ -231,9 +284,9 @@ def test_dry_run_calls_nothing(make_ctx, space_files, capsys, revoke) -> None:  
     assert "+ update permissions on warehouse wh-1: CAN_USE for FIELD_SALES" in err
 
 
-def test_dry_run_lists_the_grants_it_cannot_check(
+def test_dry_run_lists_the_grants_it_cannot_check(  # type: ignore[no-untyped-def]
     make_ctx, space_files, capsys
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     assert grants.run(make_ctx(ENV, dry_run=True)) == 0
     err = capsys.readouterr().err
     assert "not found yet" not in err
@@ -264,7 +317,7 @@ SPACE_ID = "space-1"
 def _role_env() -> dict[str, str]:
     """ENV plus the space id and every role's client id and secret."""
     env = {**ENV, "PHARMA_GENIE_SPACE_ID": SPACE_ID}
-    for names in grants.role_names():
+    for names in role_names():
         env[names.dbx_client_id_key] = f"id-{names.role.value}"
         env[names.dbx_client_secret_key] = "secret"
     return env
@@ -290,9 +343,52 @@ class RoleClients:
         return SimpleNamespace(genie=SimpleNamespace(get_space=get_space))
 
 
+@pytest.mark.parametrize(
+    ("title", "parent", "mismatch"),
+    [("Main", "/Shared/pilot", "title"), ("Pilot", "/Shared/main", "parent path")],
+)
+def test_grants_reject_a_stale_genie_id(  # type: ignore[no-untyped-def]
+    make_ctx, dbx, space_files, title, parent, mismatch
+) -> None:
+    client = dbx.client()
+    client.genie = SimpleNamespace(
+        get_space=lambda _: SimpleNamespace(title=title, parent_path=parent)
+    )
+    env = {
+        **_role_env(),
+        "PHARMA_GENIE_SPACE_TITLE": "Pilot",
+        "GENIE_PARENT_PATH": "/Shared/pilot",
+    }
+    with pytest.raises(InfraError, match=mismatch):
+        grants.run(make_ctx(env, workspace=client), make_role_client=RoleClients().make)
+    assert dbx.statements == dbx.acl == dbx.space_acl == []
+
+
+def test_grants_reject_a_stale_named_warehouse_id(make_ctx, dbx, space_files) -> None:  # type: ignore[no-untyped-def]
+    client = dbx.client()
+    client.warehouses.get = lambda _: SimpleNamespace(name="main", state=None)
+    env = {**ENV, "DATABRICKS_WAREHOUSE_NAME": "pilot"}
+    with pytest.raises(InfraError, match=r"DATABRICKS_WAREHOUSE_NAME.*pilot"):
+        grants.run(make_ctx(env, workspace=client))
+    assert dbx.statements == dbx.acl == dbx.space_acl == []
+
+
 def test_grants_can_run_on_the_genie_space(make_ctx, dbx, space_files, capsys) -> None:  # type: ignore[no-untyped-def]
     roles = RoleClients()
-    ctx = make_ctx(_role_env(), workspace=dbx.client())
+    client = dbx.client()
+    client.genie = SimpleNamespace(
+        get_space=lambda _: SimpleNamespace(
+            title="Pilot", parent_path="/Workspace/Shared/pilot"
+        )
+    )
+    client.warehouses.get = lambda _: SimpleNamespace(name="pilot", state=None)
+    env = {
+        **_role_env(),
+        "GENIE_PARENT_PATH": "/Shared/pilot",
+        "PHARMA_GENIE_SPACE_TITLE": "Pilot",
+        "DATABRICKS_WAREHOUSE_NAME": "pilot",
+    }
+    ctx = make_ctx(env, workspace=client)
     assert grants.run(ctx, make_role_client=roles.make) == 0
     assert [(t, i, a.group_name, a.permission_level) for t, i, a in dbx.space_acl] == [
         ("genie", SPACE_ID, role, PermissionLevel.CAN_RUN) for role in ROLES
@@ -303,9 +399,9 @@ def test_grants_can_run_on_the_genie_space(make_ctx, dbx, space_files, capsys) -
         assert f"RESULT PASS: {role} can open Genie space {SPACE_ID}" in out
 
 
-def test_a_role_that_cannot_open_the_space_fails(
+def test_a_role_that_cannot_open_the_space_fails(  # type: ignore[no-untyped-def]
     make_ctx, dbx, space_files, capsys
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     roles = RoleClients(denied={"id-SUPPLY_PLANNER"})
     ctx = make_ctx(_role_env(), workspace=dbx.client())
     assert grants.run(ctx, make_role_client=roles.make) == 1
@@ -332,10 +428,10 @@ def test_a_role_that_cannot_sign_in_fails(make_ctx, dbx, space_files, capsys) ->
     assert "client_id=abc" not in out
 
 
-def test_a_network_error_fails_that_role_and_checks_the_rest(
+def test_a_network_error_fails_that_role_and_checks_the_rest(  # type: ignore[no-untyped-def]
     make_ctx, dbx, space_files, capsys
-) -> None:  # type: ignore[no-untyped-def]
-    first = grants.role_names()[0]
+) -> None:
+    first = role_names()[0]
     reads: list[str] = []
 
     def make(host: str, client_id: str, client_secret: str) -> Any:
@@ -364,11 +460,11 @@ def test_the_prompt_names_the_genie_space(make_ctx, dbx, space_files, asker) -> 
     assert f"CAN_RUN on Genie space {SPACE_ID}" in asker.prompts[0]
 
 
-def test_a_role_without_credentials_is_skipped(
+def test_a_role_without_credentials_is_skipped(  # type: ignore[no-untyped-def]
     make_ctx, dbx, space_files, capsys
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     env = _role_env()
-    names = grants.role_names()[0]
+    names = role_names()[0]
     del env[names.dbx_client_secret_key]
     roles = RoleClients()
     ctx = make_ctx(env, workspace=dbx.client())

@@ -22,9 +22,44 @@ from pharma_semantic.shared.cli_common import (
     load_settings,
 )
 from pharma_semantic.shared.errors import ConfigError
-from pharma_semantic.shared.knowledge import DEFAULT_KNOWLEDGE_DIR
+from pharma_semantic.shared.knowledge import DEFAULT_KNOWLEDGE_DIR, REPO_KNOWLEDGE_DIR
+from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
-DEFAULT_OUT = Path("semantic/databricks")
+DEFAULT_OUT = Path("data/semantic/databricks")
+COMMITTED_OUT = Path("semantic/databricks")
+
+
+def _compiled_out() -> Path:
+    if (DEFAULT_OUT / "deploy_plan.json").is_file():
+        return DEFAULT_OUT
+    return COMMITTED_OUT
+
+
+def _load_target_plan(
+    path: Path, *, knowledge: Path = REPO_KNOWLEDGE_DIR
+) -> dict[str, Any]:
+    plan = deploy.load_plan(path, knowledge=knowledge)
+    expected = ResourceNames.from_env().compiled_settings()
+    actual = plan.get("resource_names", DEFAULT_NAMES.compiled_settings())
+    if expected != actual:
+        raise ConfigError(
+            f"{path}: resource settings differ from the active environment. "
+            "Compile for this environment before deploying or validating."
+        )
+    return plan
+
+
+def _deployment_vars(items: list[str]) -> dict[str, str]:
+    configured = {
+        key: value
+        for key, setting in (
+            ("WAREHOUSE_ID", "DATABRICKS_WAREHOUSE_ID"),
+            ("PARENT_PATH", "GENIE_PARENT_PATH"),
+            (deploy.GENIE_SPACE_VAR, "PHARMA_GENIE_SPACE_ID"),
+        )
+        if (value := os.environ.get(setting))
+    }
+    return {**configured, **deploy.parse_vars(items)}
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -49,7 +84,13 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Print every step without calling Databricks.",
     )
-    d.add_argument("--plan", type=Path, default=DEFAULT_OUT / "deploy_plan.json")
+    d.add_argument("--plan", type=Path, default=_compiled_out() / "deploy_plan.json")
+    d.add_argument(
+        "--knowledge",
+        type=Path,
+        default=REPO_KNOWLEDGE_DIR,
+        help="Use the same knowledge directory that compiled a renamed plan.",
+    )
     d.add_argument("--governance", choices=deploy.GOVERNANCE_CHOICES, default="direct")
     d.add_argument(
         "--only",
@@ -90,7 +131,13 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Print the statements without calling Databricks.",
     )
-    v.add_argument("--plan", type=Path, default=DEFAULT_OUT / "deploy_plan.json")
+    v.add_argument("--plan", type=Path, default=_compiled_out() / "deploy_plan.json")
+    v.add_argument(
+        "--knowledge",
+        type=Path,
+        default=REPO_KNOWLEDGE_DIR,
+        help="Use the same knowledge directory that compiled a renamed plan.",
+    )
     v.add_argument("--governance", choices=deploy.GOVERNANCE_CHOICES, default="direct")
     v.add_argument(
         "--var",
@@ -106,7 +153,7 @@ def _parser() -> argparse.ArgumentParser:
     )
 
     s = sub.add_parser("snapshot", help="Print the C4 layer snapshot hash.")
-    s.add_argument("--dir", type=Path, default=DEFAULT_OUT)
+    s.add_argument("--dir", type=Path, default=_compiled_out())
     s.add_argument(
         "--serialized-space",
         type=Path,
@@ -132,7 +179,12 @@ def _live_deploy(
     steps = deploy.select_steps(plan, **selection)
     deploy.check_live(steps, variables)
     workspace = deploy.workspace_client(args.profile)
-    client = deploy.LiveClient(workspace, variables)
+    default_names = DEFAULT_NAMES.compiled_settings()
+    client = deploy.LiveClient(
+        workspace,
+        variables,
+        strict_genie_target=plan.get("resource_names", default_names) != default_names,
+    )
     filters = "".join(
         f" {key}={selection[key]}"
         for key in ("section", "step")
@@ -144,17 +196,27 @@ def _live_deploy(
         f"steps={len(steps)}",
         flush=True,
     )
-    count = deploy.run(plan, client, variables=variables, log=sys.stderr, **selection)
+    count = deploy.run(
+        plan,
+        client,
+        variables=variables,
+        log=sys.stderr,
+        knowledge=args.knowledge,
+        **selection,
+    )
     if client.genie_space_id:
         print(f"Genie space {client.genie_action}: {client.genie_space_id}")
-        print(f"Store it: --var {deploy.GENIE_SPACE_VAR}={client.genie_space_id}")
+        print(
+            f"Store PHARMA_GENIE_SPACE_ID={client.genie_space_id}, "
+            f"or pass --var {deploy.GENIE_SPACE_VAR}={client.genie_space_id}"
+        )
     return count
 
 
 def _validate(args: argparse.Namespace) -> int:
     """Create the plan's functions and metric views in a scratch schema."""
-    plan = deploy.load_plan(args.plan)
-    variables = deploy.parse_vars(args.var)
+    plan = _load_target_plan(args.plan, knowledge=args.knowledge)
+    variables = _deployment_vars(args.var)
     schema = validate.scratch_schema(validate.plan_catalog(plan))
     found = validate.targets(plan, schema, args.governance, variables)
     client: deploy.DeployClient
@@ -189,13 +251,14 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"wrote {args.out}")
                 print(f"layer snapshot {report['snapshot']}")
             case "deploy":
-                plan = deploy.load_plan(args.plan)
-                variables = deploy.parse_vars(args.var)
+                plan = _load_target_plan(args.plan, knowledge=args.knowledge)
+                variables = _deployment_vars(args.var)
                 if args.dry_run:
                     count = deploy.run(
                         plan,
                         deploy.DryRunClient(),
                         variables=variables,
+                        knowledge=args.knowledge,
                         **_selection(args),
                     )
                 else:

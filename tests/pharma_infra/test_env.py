@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from pharma_infra import cli, env
-from pharma_infra.core.context import Completed
+from pharma_infra.core.context import Completed, InfraConfigError
 from pharma_settings import read_env_file
 
 DATABRICKS_CFG = """\
@@ -79,6 +79,20 @@ def test_migrate_overwrite_replaces_values(make_ctx, secrets, tmp_path) -> None:
     assert read_env_file(tmp_path / ".env")["NEO4J_PASSWORD"] == "aura-pw"
 
 
+def test_migrate_warns_for_a_missing_role_profile(make_ctx, secrets, capsys) -> None:  # type: ignore[no-untyped-def]
+    env.migrate(make_ctx(), secrets, overwrite=False)
+    err = capsys.readouterr().err
+    assert "databrickscfg has no [role_field_sales] profile" not in err
+    assert "databrickscfg has no [role_" in err
+
+
+def test_migrate_refuses_a_malformed_databrickscfg(make_ctx, secrets, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    (secrets / "databrickscfg").write_text("client_id = no-section\n")
+    with pytest.raises(InfraConfigError, match="cannot parse"):
+        env.migrate(make_ctx(), secrets, overwrite=False)
+    assert not (tmp_path / ".env").exists()
+
+
 def test_migrate_dry_run_writes_nothing(make_ctx, secrets, tmp_path) -> None:  # type: ignore[no-untyped-def]
     env.migrate(make_ctx(dry_run=True), secrets, overwrite=False)
     assert not (tmp_path / ".env").exists()
@@ -121,9 +135,9 @@ def _check_expiry(make_ctx, shell, tmp_path, expires: str) -> int:  # type: igno
     return env.check(ctx, today=TODAY)
 
 
-def test_check_passes_a_secret_far_from_expiry(
+def test_check_passes_a_secret_far_from_expiry(  # type: ignore[no-untyped-def]
     make_ctx, shell, tmp_path, capsys
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     assert _check_expiry(make_ctx, shell, tmp_path, "2027-02-23") == 0
     out = capsys.readouterr().out
     assert f"RESULT PASS: {EXPIRES}: the secret expires in 15 days" in out
@@ -133,9 +147,9 @@ def test_check_passes_a_secret_far_from_expiry(
 @pytest.mark.parametrize(
     ("expires", "left"), [("2027-02-22", "14 days"), ("2027-02-09", "1 day")]
 )
-def test_check_warns_near_expiry(
+def test_check_warns_near_expiry(  # type: ignore[no-untyped-def]
     make_ctx, shell, tmp_path, capsys, expires, left
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     assert _check_expiry(make_ctx, shell, tmp_path, expires) == 0
     out = capsys.readouterr().out
     assert f"RESULT WARN: {EXPIRES}: the secret expires in {left}. Empty " in out
@@ -149,18 +163,18 @@ def test_check_fails_an_expired_secret(make_ctx, shell, tmp_path, capsys) -> Non
 
 
 @pytest.mark.parametrize("expires", ["2027-02-30", "2027-2-22", "20270222", "soon"])
-def test_check_fails_a_malformed_expiry(
+def test_check_fails_a_malformed_expiry(  # type: ignore[no-untyped-def]
     make_ctx, shell, tmp_path, capsys, expires
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     assert _check_expiry(make_ctx, shell, tmp_path, expires) == 1
     out = capsys.readouterr().out
     assert f"RESULT FAIL: {EXPIRES} is not a date in YYYY-MM-DD form or never." in out
     assert expires not in out
 
 
-def test_check_fails_a_secret_that_expires_today(
+def test_check_fails_a_secret_that_expires_today(  # type: ignore[no-untyped-def]
     make_ctx, shell, tmp_path, capsys
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     assert _check_expiry(make_ctx, shell, tmp_path, TODAY.isoformat()) == 1
     out = capsys.readouterr().out
     assert f"RESULT FAIL: {EXPIRES}: the secret expires today. Empty " in out
@@ -175,9 +189,9 @@ def test_check_lists_an_empty_expiry(make_ctx, shell, tmp_path, capsys) -> None:
     )
 
 
-def test_check_lists_a_secret_that_never_expires(
+def test_check_lists_a_secret_that_never_expires(  # type: ignore[no-untyped-def]
     make_ctx, shell, tmp_path, capsys
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     assert _check_expiry(make_ctx, shell, tmp_path, "never") == 0
     out = capsys.readouterr().out
     assert f"RESULT INFO: {EXPIRES}: the secret never expires." in out

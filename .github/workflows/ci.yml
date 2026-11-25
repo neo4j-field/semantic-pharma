@@ -1,0 +1,80 @@
+# Offline checks for every push and pull request.
+#
+# The tests marked `docker` start a local Neo4j container. They are left out here
+# because the hosted runners have Docker and the job must not start containers.
+# No step needs a secret or reaches Databricks, Fabric, Aura or a model.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    name: Offline checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.9"
+
+      - name: Check the lockfile
+        run: uv lock --check
+
+      - name: Install
+        run: uv sync --locked
+
+      - name: Dependencies
+        run: uv run --no-sync deptry .
+
+      - name: Import contracts
+        run: uv run --no-sync lint-imports
+
+      # Checks every locked package, dev group included, against PyPI's
+      # advisory service. It is the one check that calls a network service, so
+      # it runs here and not in pre-commit.
+      - name: Vulnerability audit
+        run: |
+          uv export --quiet --frozen --no-emit-project --format requirements-txt \
+            -o "$RUNNER_TEMP/requirements.txt"
+          uv run --no-sync pip-audit -r "$RUNNER_TEMP/requirements.txt" \
+            --require-hashes --disable-pip --strict --progress-spinner off
+
+      - name: Ruff lint
+        run: uv run --no-sync ruff check
+
+      - name: Ruff baseline
+        run: uv run --no-sync python scripts/check_ruff_baseline.py
+
+      - name: Ruff format
+        run: uv run --no-sync ruff format --check
+
+      - name: Mypy
+        run: uv run --no-sync mypy
+
+      - name: Mypy overrides
+        run: uv run --no-sync python scripts/check_mypy_overrides.py
+
+      - name: Mypy strict on scripts
+        run: >-
+          uv run --no-sync mypy --strict
+          scripts/check_ruff_baseline.py scripts/check_mypy_overrides.py
+
+      - name: Tests
+        run: uv run --no-sync pytest -m "not docker"

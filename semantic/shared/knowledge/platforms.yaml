@@ -2,13 +2,13 @@
 # A reference is <namespace>.<table> or <namespace>.<table>.<column>.
 platforms:
   - name: databricks
-    namespace_prefix: pharma_demo
+    namespace_prefix: ${PHARMA_DBX_DATA_CATALOG}
     schemas: [biz, core, mart, raw_3p, ref, sandbox]
     case: lower
-    description: "Commercial data in Unity Catalog. Names are pharma_demo.<schema>.<table>, all lower case."
+    description: "Commercial data in Unity Catalog. Names are ${PHARMA_DBX_DATA_CATALOG}.<schema>.<table>, all lower case."
   - name: fabric
-    namespace_prefix: SUPPLY_DEMO
+    namespace_prefix: ${FABRIC_LAKEHOUSE_NAME}
     schemas: [dbo]
     case: upper
-    federated_namespace: supply_demo.dbo
-    description: "Supply data on the Fabric SQL analytics endpoint. Names are SUPPLY_DEMO.dbo.<TABLE>, with upper-case table and column names. Databricks reaches the same tables through the OneLake foreign catalog as supply_demo.dbo.<table>."
+    federated_namespace: ${PHARMA_DBX_FOREIGN_CATALOG}.dbo
+    description: "Supply data on the Fabric SQL analytics endpoint. Names are ${FABRIC_LAKEHOUSE_NAME}.dbo.<TABLE>, with upper-case table and column names. Databricks reaches the same tables through the OneLake foreign catalog as ${PHARMA_DBX_FOREIGN_CATALOG}.dbo.<table>."

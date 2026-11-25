@@ -1,0 +1,18 @@
+{
+  "source": "docs",
+  "doc": "https://learn.microsoft.com/en-us/rest/api/microsoftfabric/fabric-capacities/get?view=rest-microsoftfabric-2023-11-01",
+  "request": {
+    "method": "GET",
+    "url": "https://management.azure.com/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/TestRG/providers/Microsoft.Fabric/capacities/pharmacap?api-version=2023-11-01"
+  },
+  "response": {
+    "status": 500,
+    "headers": {"Content-Type": "application/json; charset=utf-8"},
+    "body": {
+      "error": {
+        "code": "InternalServerError",
+        "message": "An internal server error occurred. Retry the request."
+      }
+    }
+  }
+}

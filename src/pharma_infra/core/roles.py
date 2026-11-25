@@ -7,6 +7,8 @@ Secrets live in the root ``.env``.
 
 from __future__ import annotations
 
+import os
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -15,6 +17,7 @@ import yaml
 
 from pharma_eval.records import Role
 from pharma_infra.core.context import REPO_DIR, InfraConfigError
+from pharma_settings.resources import principal_name
 
 PRINCIPALS_YAML = REPO_DIR / "eval" / "config" / "principals.yaml"
 
@@ -72,7 +75,9 @@ def _databricks(role: Role, entry: Any) -> tuple[str, str, str]:
     )
 
 
-def role_names(path: Path = PRINCIPALS_YAML) -> list[RoleNames]:
+def role_names(
+    path: Path = PRINCIPALS_YAML, *, env: Mapping[str, str] = os.environ
+) -> list[RoleNames]:
     """Every role in principals.yaml, in the file's order."""
     data = yaml.safe_load(path.read_text(encoding="utf-8"))
     entries = data.get("principals") if isinstance(data, dict) else None
@@ -92,7 +97,7 @@ def role_names(path: Path = PRINCIPALS_YAML) -> list[RoleNames]:
         found.append(
             RoleNames(
                 role,
-                str(entry["name"]),
+                principal_name(role.value, str(entry["name"]), env),
                 _fabric(entry.get("fabric")),
                 client_id_key,
                 client_secret_key,

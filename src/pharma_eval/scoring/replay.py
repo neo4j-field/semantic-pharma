@@ -36,8 +36,17 @@ class OriginalRun:
 
 def load_answer_key(path: Path) -> dict[str, Any]:
     """Question id to its answer object, from a golden_answers.json file."""
+    answers, _ = load_key_with_manifest(path)
+    return answers
+
+
+def load_key_with_manifest(path: Path) -> tuple[dict[str, Any], str | None]:
+    """Load the answer key and its dataset hash from the same document."""
     data = json.loads(path.read_text(encoding="utf-8"))
-    return {qid: entry["answer"] for qid, entry in data["answers"].items()}
+    return (
+        {qid: entry["answer"] for qid, entry in data["answers"].items()},
+        data.get("manifest_hash"),
+    )
 
 
 def load_original_runs(original_dir: Path) -> list[OriginalRun]:

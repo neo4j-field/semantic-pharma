@@ -40,6 +40,8 @@ from pharma_eval.scoring.replay import load_answer_key
 from pharma_eval.scoring.scores import FactGradeRow, read_checks, read_fact_grades
 from pharma_semantic.shared.cli_common import EXIT_FAILED, EXIT_OK
 
+from .scores_fixtures import _MANIFEST_HASH
+
 Q7, Q8, Q2, Q1 = "B1_W_Q7_r1", "B1_W_Q8_r1", "B1_W_Q2_r1", "B1_W_Q1_r1"
 # The id the stub responses carry. It differs from every endpoint the tests send,
 # as a gateway endpoint name differs from the model id it serves.
@@ -61,7 +63,7 @@ def _record(run_id: str, *, qid: str, answer: str = "answer") -> RunRecord:
         replicate=1,
         holdout=False,
         model="claude-opus-5-5",
-        manifest_hash="abc",
+        manifest_hash=_MANIFEST_HASH,
         layer_snapshot="none",
         started_at="2026-11-01T12:00:00+00:00",
         latency_s=10.0,

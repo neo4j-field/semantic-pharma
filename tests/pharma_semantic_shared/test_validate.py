@@ -96,7 +96,8 @@ def test_missing_manifest_table_is_an_error(
 def test_sandbox_table_needs_status(knowledge_copy: Path, manifest: Manifest) -> None:
     _edit(
         knowledge_copy / "table_status.yaml",
-        "  - {table: pharma_demo.sandbox.pull_for_jen, status: sandbox}\n",
+        '  - {table: "${PHARMA_DBX_DATA_CATALOG}.sandbox.pull_for_jen", '
+        "status: sandbox}\n",
         "",
     )
     report = validate(load_knowledge(knowledge_copy), manifest)

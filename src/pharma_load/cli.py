@@ -1,7 +1,7 @@
 """``pharma-load``: load the generator's data into both platforms and verify it.
 
     uv run pharma-load databricks --manifest data/manifest.json
-    uv run pharma-load fabric --manifest data/manifest.json [--method api|fab]
+    uv run pharma-load fabric --manifest data/manifest.json
     uv run pharma-load verify --manifest data/manifest.json [--platform all]
 
 Every command writes a JSON run log that records the manifest hash.
@@ -21,11 +21,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from pharma_load.azure_auth import azure_auth
 from pharma_load.config import (
     ConfigError,
     DatabricksSqlSettings,
     DatabricksStagingSettings,
-    FabCliSettings,
     FabricSqlSettings,
     OneLakeApiSettings,
 )
@@ -36,14 +36,8 @@ from pharma_load.engines import (
     connect_databricks,
     connect_fabric,
 )
-from pharma_load.fabric_loader import (
-    AzureTokenSource,
-    FabCliLoader,
-    FabricLoader,
-    OneLakeApiLoader,
-    SubprocessRunner,
-    UrllibHttpClient,
-)
+from pharma_load.fabric_loader import FabricLoader, OneLakeApiLoader
+from pharma_load.fabric_target import verify_fabric_sql_target
 from pharma_load.manifest import Manifest, ManifestError, load_manifest
 from pharma_load.report import LoadError
 from pharma_load.verify import run_verify
@@ -70,7 +64,7 @@ class Clients:
     fabric_engine: Callable[[str], AbstractContextManager[SqlEngine]]
     volume_files: Callable[[], VolumeFiles]
     staging_volume: Callable[[], str]
-    fabric_loader: Callable[[str], FabricLoader]
+    fabric_loader: Callable[[], FabricLoader]
 
 
 def default_clients(env: Mapping[str, str] = os.environ) -> Clients:
@@ -81,26 +75,26 @@ def default_clients(env: Mapping[str, str] = os.environ) -> Clients:
 
         return SdkVolumeFiles(WorkspaceClient())
 
-    def fabric_loader(method: str) -> FabricLoader:
-        if method == "fab":
-            return FabCliLoader(
-                SubprocessRunner(), FabCliSettings.from_env(env).workspace
-            )
+    def fabric_loader() -> FabricLoader:
         settings = OneLakeApiSettings.from_env(env)
         return OneLakeApiLoader(
-            UrllibHttpClient(),
-            AzureTokenSource(),
+            azure_auth(env),
             settings.workspace_id,
             settings.lakehouse_id,
+            workspace_name=settings.workspace_name,
+            lakehouse_name=settings.lakehouse_name,
         )
+
+    def fabric_engine(database: str) -> AbstractContextManager[SqlEngine]:
+        settings = FabricSqlSettings.from_env(env)
+        verify_fabric_sql_target(env, database, settings.sql_endpoint)
+        return connect_fabric(settings, database)
 
     return Clients(
         databricks_engine=lambda: connect_databricks(
             DatabricksSqlSettings.from_env(env)
         ),
-        fabric_engine=lambda database: connect_fabric(
-            FabricSqlSettings.from_env(env), database
-        ),
+        fabric_engine=fabric_engine,
         volume_files=volume_files,
         staging_volume=lambda: DatabricksStagingSettings.from_env(env).staging_volume,
         fabric_loader=fabric_loader,
@@ -131,17 +125,8 @@ def build_parser() -> argparse.ArgumentParser:
         parents=[common],
         help="stage parquet in the UC volume and load pharma_demo",
     )
-    fabric = commands.add_parser(
+    commands.add_parser(
         "fabric", parents=[common], help="load SUPPLY_DEMO.dbo into the Lakehouse"
-    )
-    fabric.add_argument(
-        "--method",
-        choices=["api", "fab"],
-        default="api",
-        help=(
-            "api: OneLake DFS and the Load Schema Table API (default); "
-            "fab: fab cp and fab table load, which schema-enabled Lakehouses reject"
-        ),
     )
     verify = commands.add_parser(
         "verify", parents=[common], help="compare each platform with the manifest"
@@ -212,7 +197,7 @@ def _run(
                 )
                 load_report = loader.load(manifest)
         case "fabric":
-            load_report = clients.fabric_loader(args.method).load(manifest)
+            load_report = clients.fabric_loader().load(manifest)
         case _:
             return _verify(args, manifest, clients)
     for warning in load_report.warnings:

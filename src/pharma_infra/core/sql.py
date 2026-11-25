@@ -15,6 +15,7 @@ from pharma_infra.core.context import Context, InfraError
 from pharma_load.config import FabricSqlSettings
 from pharma_load.dialects import DatabricksDialect
 from pharma_load.engines import DbApiEngine, EngineError, SqlEngine, connect_fabric
+from pharma_load.fabric_target import verify_fabric_sql_target
 
 Connect = Callable[[Mapping[str, str]], AbstractContextManager[SqlEngine]]
 
@@ -28,17 +29,16 @@ def fabric_sql(env: Mapping[str, str]) -> Iterator[SqlEngine]:
     import mssql_python
     from azure.core.exceptions import ClientAuthenticationError
 
-    endpoint = env["FABRIC_SQL_ENDPOINT"]
+    settings = FabricSqlSettings.from_env(env)
+    database = env["FABRIC_LAKEHOUSE_NAME"]
+    verify_fabric_sql_target(env, database, settings.sql_endpoint)
     with ExitStack() as stack:
         try:
-            engine = stack.enter_context(
-                connect_fabric(
-                    FabricSqlSettings(sql_endpoint=endpoint),
-                    env["FABRIC_LAKEHOUSE_NAME"],
-                )
-            )
+            engine = stack.enter_context(connect_fabric(settings, database))
         except (mssql_python.Error, ClientAuthenticationError) as err:
-            raise InfraError(f"Could not connect to {endpoint}: {err}") from err
+            raise InfraError(
+                f"Could not connect to {settings.sql_endpoint}: {err}"
+            ) from err
         yield engine
 
 

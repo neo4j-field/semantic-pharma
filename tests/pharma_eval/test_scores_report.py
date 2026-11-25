@@ -33,7 +33,6 @@ from pharma_eval.records import (
     SCORES_COLUMNS,
     Arm,
     ExecutedStatement,
-    Role,
     RunRecord,
     append_run,
     read_runs,
@@ -69,37 +68,7 @@ from pharma_eval.scoring.scores import (
 )
 from pharma_semantic.shared.tool_contract import Platform
 
-
-def _record(
-    run_id: str, *, arm: Arm = Arm.WAREHOUSE, qid: str = "Q1", infra: str | None = None
-) -> RunRecord:
-    return RunRecord(
-        run_id=run_id,
-        batch="B1",
-        arm=arm,
-        question_id=qid,
-        category="commercial",
-        role=Role.FIELD_SALES,
-        replicate=1,
-        holdout=False,
-        model="claude-opus-5-5",
-        manifest_hash="abc",
-        layer_snapshot="none",
-        started_at="2026-11-01T12:00:00+00:00",
-        latency_s=10.0,
-        model_turns=3,
-        tool_calls=2,
-        sql_queries=1,
-        sql_errors=0,
-        genie_calls=0,
-        genie_sql_statements=0,
-        cost_usd=0.1,
-        compute_usd=None,
-        final_answer="answer",
-        transcript_path=f"transcripts/{run_id}.json",
-        raw_path=f"raw/{run_id}.jsonl",
-        infra_error=infra,
-    )
+from .scores_fixtures import _MANIFEST_HASH, _record, _section, _too_long
 
 
 def _empty() -> ScoreInputs:
@@ -172,10 +141,6 @@ def test_scores_csv_columns_and_verdicts(tmp_path: Path) -> None:
     assert rows["c"]["verdict"] == INFRA_VERDICT
     assert rows["c"]["score"] == ""
     assert rows["a"]["holdout"] == "false"
-
-
-def _too_long(run_id: str, *, arm: Arm = Arm.WAREHOUSE, qid: str = "Q1") -> RunRecord:
-    return replace(_record(run_id, arm=arm, qid=qid), stop_reason=CONTEXT_TOO_LONG)
 
 
 def test_a_run_over_the_context_window_scores_zero() -> None:
@@ -477,12 +442,6 @@ def test_scoring_cli_end_to_end(
     assert "## Governance and cost" in out.read_text()
     missing = tmp_path / "missing"
     assert score_main(["check", "--results-dir", str(missing)]) == 2
-
-
-def _section(text: str, heading: str) -> str:
-    """The body of one ``## heading`` section of a report."""
-    body = text.split(f"## {heading}\n", 1)[1]
-    return body.split("\n## ", 1)[0]
 
 
 def test_split_replicates_leaves_the_middle_of_an_odd_count_out() -> None:
@@ -789,7 +748,7 @@ def _run_batch(root: Path, holdout_yaml: Path, results: Path) -> None:
         principals=load_principals(root / "eval/config/principals.yaml"),
         llm=_RecordedLLM(turns),
         as_of="2026-09-30",
-        manifest_hash="abc",
+        manifest_hash=_MANIFEST_HASH,
     )
     schedule = build_schedule("B1", [Arm.WAREHOUSE], questions, 1, seed=0)
     records = runner.run_all(schedule)
@@ -1018,7 +977,7 @@ def test_sample_human_adds_every_q12_run_that_fails_the_recovery_date(
     ]
     assert f"The key date is {key_date}." in Q12_REVIEW_NOTE
     assert key_date in KEY_DATE
-    assert EARLY_DATE.split(" on ")[1].split(",")[0] in Q12_REVIEW_NOTE
+    assert EARLY_DATE.split(" on ")[1].split(",", maxsplit=1)[0] in Q12_REVIEW_NOTE
 
 
 def test_sample_human_needs_the_check_rows_of_q12_runs(

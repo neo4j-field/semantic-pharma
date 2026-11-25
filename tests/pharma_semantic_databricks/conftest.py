@@ -9,6 +9,7 @@ the two arms without a database.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
@@ -350,3 +351,14 @@ def arm_n(ctx: BuildContext) -> NeoTools:
     compile_catalog(graph_plan, ManifestCatalogReader(ctx.manifest), ctx.kb)
     compile_semantics(graph_plan, ctx.kb)
     return NeoTools(PlanGraph(graph_plan))
+
+
+RFC_1034_LABEL = re.compile(r"[a-z]([a-z0-9-]{0,61}[a-z0-9])?")
+
+
+def compiled_files(root: Path) -> dict[str, bytes]:
+    return {
+        str(p.relative_to(root)): p.read_bytes()
+        for p in sorted(root.rglob("*"))
+        if p.is_file() and p.name != "README.md"
+    }

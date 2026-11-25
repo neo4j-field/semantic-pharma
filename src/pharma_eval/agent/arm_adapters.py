@@ -24,6 +24,7 @@ import os
 import re
 from collections.abc import Iterator, Mapping
 from contextlib import ExitStack, contextmanager
+from dataclasses import replace
 from datetime import date
 from typing import Any
 
@@ -41,6 +42,7 @@ from pharma_semantic.neo4j.graph import Graph
 from pharma_semantic.neo4j.graph import connect as connect_graph
 from pharma_semantic.neo4j.tools import NeoTools, Tool
 from pharma_semantic.shared.tool_contract import ToolResult
+from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
 _neo_tools: dict[str, Tool] | None = None
 
@@ -94,8 +96,19 @@ def neo_tool(name: str) -> ToolHandler:
             )
         if name not in _neo_tools:
             return ToolResult(result=None, error=f"{name}: no arm N tool by that name")
+        names = ResourceNames.from_env()
+        tables = tool_input.get("tables")
+        if (
+            name == "check_policy"
+            and isinstance(tables, list)
+            and all(isinstance(table, str) for table in tables)
+        ):
+            tool_input = {**tool_input, "tables": [names.logical(t) for t in tables]}
         try:
-            return _neo_tools[name](tool_input)
+            result = _neo_tools[name](tool_input)
+            if names.catalog_settings() != DEFAULT_NAMES.catalog_settings():
+                return replace(result, result=names.physical_value(result.result))
+            return result
         except DriverError as exc:
             # NeoTools reports Neo4jError itself. A lost connection ends the run;
             # any other driver error is reported to the model.
@@ -118,7 +131,13 @@ def arm_n_catalog(catalog: TableCatalog, graph: Graph) -> TableCatalog:
         raise ConfigError(
             f"could not read table descriptions from Neo4j: {exc}"
         ) from exc
-    return catalog.with_comments(texts)
+    names = ResourceNames.from_env()
+    return catalog.with_comments(
+        {
+            names.physical(name): names.physical(text) if text is not None else None
+            for name, text in texts.items()
+        }
+    )
 
 
 def neo4j_settings(env: Mapping[str, str] | None = None) -> Neo4jSettings:

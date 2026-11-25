@@ -1,0 +1,13 @@
+{
+  "source": "docs",
+  "doc": "https://learn.microsoft.com/en-us/graph/api/group-delete?view=graph-rest-1.0 (also stands for the 204 No Content on group-post-owners, group-post-members and application-delete)",
+  "request": {
+    "method": "DELETE",
+    "url": "https://graph.microsoft.com/v1.0/groups/00000000-0000-0000-0000-0000000000d1"
+  },
+  "response": {
+    "status": 204,
+    "headers": {},
+    "body": null
+  }
+}

@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 from pharma_settings import EnvFileError, load_env
+from pharma_settings.resources import ResourceNames
 
 EXIT_OK = 0
 EXIT_FAILED = 1
@@ -36,6 +37,7 @@ def load_settings(prog: str) -> None:
     """
     try:
         load_env()
+        ResourceNames.from_env()
     except EnvFileError as exc:
         print(f"{prog}: {exc}", file=sys.stderr)
         raise SystemExit(EXIT_CONFIG) from exc

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -9,6 +11,7 @@ from pharma_eval.agent.base_tools import BaseTools
 from pharma_eval.agent.cli import _print_record
 from pharma_eval.agent.cli import main as eval_main
 from pharma_eval.agent.config import (
+    ConfigError,
     HarnessConfig,
     Prices,
     Principal,
@@ -188,7 +191,7 @@ class OutgrowsTheWindowLLM:
 
 def test_loop_ends_a_conversation_over_the_context_window(ctx: ToolContext) -> None:
     run = run_agent(
-        llm=OutgrowsTheWindowLLM(),  # type: ignore[arg-type]
+        llm=OutgrowsTheWindowLLM(),
         registry=_registry(),
         system="sys",
         user="q",
@@ -265,3 +268,74 @@ def test_dry_run_cli(
     records = read_runs(tmp_path / "runs.jsonl")
     assert {r.arm for r in records} == set(Arm)
     assert all(r.infra_error is None for r in records)
+
+
+@pytest.mark.parametrize(
+    "setting",
+    [
+        "manifest_hash",
+        "model",
+        "model_endpoint",
+        "effort",
+        "max_turns",
+        "max_tokens",
+        "thinking_display",
+        "layer_snapshot",
+        "catalog_settings",
+        "fabric_auth",
+    ],
+)
+def test_rerun_refuses_changed_batch_inputs(
+    setting: str, root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    question = load_questions(root / "eval/questions/questions.yaml").by_id("Q1")
+    spec = RunSpec("B1", Arm.WAREHOUSE, question, 1)
+    first = _runner(root, tmp_path, FailingLLM())
+    previous = first.run_one(spec)
+    assert previous.infra_error
+    llm = ScriptedLLM([text_response("unexpected")])
+    retry = _runner(root, tmp_path, llm)
+    match setting:
+        case "manifest_hash":
+            retry.manifest_hash = "another-manifest"
+        case "model_endpoint":
+            llm_settings = replace(retry.harness.llm, endpoint="another-endpoint")
+            retry.harness = replace(retry.harness, llm=llm_settings)
+        case "model" | "effort" | "thinking_display":
+            text_change: dict[str, Any] = {setting: "different"}
+            retry.harness = replace(retry.harness, **text_change)
+        case "max_turns" | "max_tokens":
+            limit_change: dict[str, Any] = {setting: 1}
+            retry.harness = replace(retry.harness, **limit_change)
+        case "fabric_auth":
+            retry.harness = replace(retry.harness, fabric={"auth": "azure_cli"})
+        case "layer_snapshot":
+            retry.layer_snapshots = {Arm.WAREHOUSE: "another-layer"}
+        case "catalog_settings":
+            monkeypatch.setenv("PHARMA_DBX_DATA_CATALOG", "another_data")
+    with pytest.raises(ConfigError, match=setting):
+        retry.run_all([spec], only_failed=True)
+    assert not llm.requests
+    assert read_runs(retry.runs_path) == [previous]
+
+
+def test_rerun_accepts_a_transcript_written_before_model_settings_were_recorded(
+    root: Path, tmp_path: Path
+) -> None:
+    question = load_questions(root / "eval/questions/questions.yaml").by_id("Q1")
+    spec = RunSpec("B1", Arm.WAREHOUSE, question, 1)
+    failed = _runner(root, tmp_path, FailingLLM()).run_one(spec)
+    transcript_path = tmp_path / failed.transcript_path
+    legacy = json.loads(transcript_path.read_text())
+    for field in ("model_endpoint", "max_turns", "max_tokens", "thinking_display"):
+        del legacy[field]
+    transcript_path.write_text(json.dumps(legacy))
+
+    retry = _runner(root, tmp_path, ScriptedLLM([text_response("recovered")]))
+    [record] = retry.run_all([spec], only_failed=True)
+    assert record.final_answer == "recovered"
+    assert record.transcript_path != failed.transcript_path
+    assert read_runs(retry.runs_path) == [failed, record]
+    transcript = json.loads((tmp_path / record.transcript_path).read_text())
+    assert transcript["model_endpoint"] == retry.harness.llm.endpoint
+    assert transcript["max_turns"] == retry.harness.max_turns

@@ -1,0 +1,17 @@
+{
+  "source": "docs",
+  "doc": "https://learn.microsoft.com/en-us/rest/api/fabric/sqlendpoint/items/refresh-sql-endpoint-metadata",
+  "request": {
+    "method": "POST",
+    "url": "https://api.fabric.microsoft.com/v1/workspaces/11111111-1111-4111-8111-111111111111/sqlEndpoints/44444444-4444-4444-8444-444444444444/refreshMetadata"
+  },
+  "response": {
+    "status": 202,
+    "headers": {
+      "Location": "https://api.fabric.microsoft.com/v1/operations/55555555-5555-4555-8555-555555555555",
+      "x-ms-operation-id": "55555555-5555-4555-8555-555555555555",
+      "Retry-After": "60"
+    },
+    "body": null
+  }
+}

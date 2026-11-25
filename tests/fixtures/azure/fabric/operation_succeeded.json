@@ -1,0 +1,22 @@
+{
+  "source": "docs",
+  "doc": "https://learn.microsoft.com/en-us/rest/api/fabric/core/long-running-operations/get-operation-state",
+  "request": {
+    "method": "GET",
+    "url": "https://api.fabric.microsoft.com/v1/operations/55555555-5555-4555-8555-555555555555"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "Location": "https://api.fabric.microsoft.com/v1/operations/55555555-5555-4555-8555-555555555555/result",
+      "x-ms-operation-id": "55555555-5555-4555-8555-555555555555"
+    },
+    "body": {
+      "status": "Succeeded",
+      "createdTimeUtc": "2023-09-13T14:56:18.477Z",
+      "lastUpdatedTimeUtc": "2023-09-13T15:01:10.532Z",
+      "percentComplete": 100
+    }
+  }
+}

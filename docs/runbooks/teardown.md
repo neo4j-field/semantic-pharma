@@ -1,0 +1,118 @@
+# Stop paid resources and tear down the deployment
+
+[Evaluation and scoring runbook](eval-and-teardown.md)
+
+## Daily stop checklist
+
+Run this at the end of every working session. Each command prints what it does and asks for confirmation. Add `--yes` to skip the question.
+
+### 1. Suspend the Fabric capacity
+
+```bash
+uv run pharma-infra fabric capacity suspend
+uv run pharma-infra fabric capacity show
+```
+
+The state reads `Paused`.
+
+### 2. Stop the warehouse
+
+```bash
+uv run pharma-infra databricks warehouse stop
+uv run pharma-infra databricks warehouse show
+```
+
+The `state` field in the JSON reads `STOPPED` or `STOPPING`. Both commands print the warehouse state. Both commands act on the warehouse in `DATABRICKS_WAREHOUSE_ID`. When the id is empty, they act on the warehouse named in `DATABRICKS_WAREHOUSE_NAME`.
+
+### 3. Leave the Aura instances running
+
+Aura is never paused. Run no `aura pause`. Both instances stay running.
+
+### 4. Check the portals
+
+- **Azure portal:** The Fabric capacity shows the status Paused.
+- **Databricks workspace:** SQL Warehouses shows the warehouse in `DATABRICKS_WAREHOUSE_ID` as Stopped.
+- **Aura console:** Both Aura instances show Running. If one shows Paused, it paused itself. Resume it in the Aura console.
+
+## Delete everything
+
+This procedure deletes every resource and all cloud data. Results in `eval/results/` stay on your disk. Use `--dry-run` first to see every command.
+
+### 1. Save the results
+
+Git does not track `eval/results/` yet. Copy it somewhere safe before you start.
+
+```bash
+cp -R eval/results ~/semantic-pharma-results-$(date +%Y%m%d)
+```
+
+### 2. Resume the Fabric capacity
+
+The Fabric principal delete needs the workspace, and Fabric calls need an active capacity.
+
+```bash
+uv run pharma-infra fabric capacity resume
+```
+
+### 3. Delete the Fabric role principals
+
+`pharma-infra teardown all` in step 5 also deletes them, so this step is optional. Run it to delete only the Fabric principals, or to read the dry run first. Run it before the workspace goes away, because it removes the workspace roles first. It deletes the apps and the `pharma-fabric-sps` group. It empties their keys in `.env`.
+
+- **Signed-in account:** The delete needs `az` signed in as a user. Under a service principal `az login`, the step fails. `teardown all` then reports that step as failed and runs the rest.
+
+```bash
+uv run pharma-infra fabric principals delete --dry-run
+uv run pharma-infra fabric principals delete
+```
+
+### 4. Delete the arm D Genie space
+
+`pharma-infra teardown all` does not delete the Genie space that `pharma-dbx deploy` created. This step makes the same `genie trash-space` call that `pharma-infra teardown smoke` makes.
+
+```bash
+databricks genie trash-space "$PHARMA_GENIE_SPACE_ID"
+```
+
+### 5. Run the full teardown
+
+`pharma-infra teardown all` first resumes a paused Fabric capacity. It then deletes, in order: the smoke objects, the Aura instance only with `--delete-aura`, the OneLake federation objects and access connector, the Databricks role principals and groups, the Fabric role principals with the `pharma-fabric-sps` group, both UC catalogs, the SQL warehouse, the Fabric workspace with the Lakehouse, and the Fabric capacity. Aura is kept unless `--delete-aura` is passed. Without the flag, the run and the dry run print `WARN: Step skipped: Aura instance: Aura is kept. Pass --delete-aura to delete it.` The summary lists that skip. `--delete-aura` with an empty `AURA_INSTANCE_ID` stops with exit 2 before anything runs. Aura is never deleted. Before any `teardown all`, the operator confirms that `AURA_INSTANCE_ID` is empty, as a second guard. Run no `teardown all` before scoring. Type `delete everything` when it asks.
+
+> **Shared warehouse:** `pharma-infra databricks warehouse delete` deletes only the warehouse in `DATABRICKS_WAREHOUSE_ID`. It deletes it only when the warehouse has the tag `project=semantic-pharma`. It never deletes the shared warehouse `1ad956697a680c71`. A reused shared warehouse stays, and the SQL warehouse step reports a failure.
+
+```bash
+uv run pharma-infra teardown all --dry-run
+uv run pharma-infra teardown all
+```
+
+A failed step does not stop the others. The command lists every failed step at the end and exits 1. Run the owning command for each failed step by hand.
+
+```bash
+uv run pharma-infra databricks federation delete
+uv run pharma-infra databricks principals delete
+uv run pharma-infra databricks catalogs delete
+uv run pharma-infra databricks warehouse delete
+uv run pharma-infra fabric workspace delete
+uv run pharma-infra fabric capacity delete
+```
+
+- **Principals delete:** `databricks principals delete` deletes a role principal only when its application id matches `PHARMA_DBX_<ROLE>_CLIENT_ID` in `.env`. It deletes a role group only when the group is empty or holds only principals being deleted. It empties a role's three keys in `.env` only when that role's principal was deleted or did not exist. A kept principal, its group and its keys stay, and the command prints a WARN.
+- **Duplicate names:** Every `principals` action stops when two groups or two principals share a role name. Delete or rename the extra ones by hand.
+- **Catalogs delete:** `catalogs delete` empties `PHARMA_STAGING_VOLUME_PATH` in `.env` only when the `.env` value is the staging volume path. A different path in `.env` stays, with a WARN.
+- **Warehouse delete:** `warehouse delete` empties `DATABRICKS_WAREHOUSE_ID` after it deletes the warehouse. It also empties the id when the warehouse is already `DELETED` or `DELETING`. It empties the id in `.env` only when the `.env` value is that warehouse. A different id in `.env` stays, with a WARN.
+- **Warehouse not found:** When the warehouse is not in the workspace, `warehouse delete` keeps `DATABRICKS_WAREHOUSE_ID`. It prints a WARN that names the id and the host, and it exits 0. Check the host, then empty the id by hand.
+- **Workspace delete:** `fabric workspace delete` deletes only the workspace `FABRIC_WORKSPACE_ID`. It never finds the workspace by name. It checks that the workspace's name is exactly `FABRIC_WORKSPACE_NAME`. A different name stops it with exit 1 before the delete. With no `FABRIC_WORKSPACE_ID`, it stops with exit 2 before any call. Get it from the read-only `pharma-infra fabric workspace show` with `FABRIC_WORKSPACE_ID` empty, or from the Fabric portal.
+- **Shell setting:** After a delete, the command warns when your shell still sets `DATABRICKS_WAREHOUSE_ID`. Run `unset DATABRICKS_WAREHOUSE_ID` to clear it.
+
+### 6. Check the portals
+
+- **Azure portal:** The resource group holds no Fabric capacity and no `pharma-onelake-connector`. The teardown keeps the resource group itself. Delete it by hand if nothing else uses it.
+- **Microsoft Entra admin center:** App registrations shows no `pharma-sp-*` app. Groups shows no `pharma-fabric-sps`.
+- **Fabric portal:** The workspace is gone.
+- **Databricks account console:** Service principals shows no `pharma-sp-*`. Groups shows no role group. A principal or group that `principals delete` kept still shows, and its WARN names it.
+- **Databricks workspace:** Catalog Explorer shows no `pharma_demo`, `pharma_semantic` or `supply_demo`. SQL Warehouses shows no `pharma-serverless`. A reused shared warehouse is still there. Genie shows no semantic-pharma space.
+- **Aura console:** Both Aura instances are still there. The teardown never deletes them.
+- **Old credential files:** `uv run pharma-infra env check` lists any old credential file that still exists. Delete each one by hand.
+
+```bash
+uv run pharma-infra env check
+```

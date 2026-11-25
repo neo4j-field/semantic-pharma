@@ -78,9 +78,9 @@ def ws(api: FakeWarehouses) -> Any:
     return SimpleNamespace(warehouses=api, config=config)
 
 
-def test_create_makes_a_tagged_serverless_warehouse(
+def test_create_makes_a_tagged_serverless_warehouse(  # type: ignore[no-untyped-def]
     make_ctx, api, ws, tmp_path
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     ctx = make_ctx(workspace=ws)
     assert warehouse.run(ctx, "create") == 0
     [kwargs] = api.created
@@ -237,6 +237,22 @@ def test_show_and_stop_use_the_id_over_the_name(make_ctx, api, ws, capsys) -> No
     assert json.loads(capsys.readouterr().out)["id"] == "wh-2"
     warehouse.run(ctx, "stop")
     assert api.stopped == ["wh-2"]
+
+
+@pytest.mark.parametrize("action", ["create", "stop", "delete"])
+def test_explicit_warehouse_name_rejects_a_stale_id(  # type: ignore[no-untyped-def]
+    make_ctx, api, ws, action
+) -> None:
+    api.add("wh-main", "pharma-serverless")
+    ctx = make_ctx(
+        {"DATABRICKS_WAREHOUSE_ID": "wh-main", "DATABRICKS_WAREHOUSE_NAME": "pilot"},
+        workspace=ws,
+    )
+
+    with pytest.raises(InfraError, match=r"DATABRICKS_WAREHOUSE_NAME.*pilot"):
+        warehouse.run(ctx, action)
+
+    assert api.created == api.stopped == api.deleted == []
 
 
 @pytest.mark.parametrize("state", [State.RUNNING, State.DELETED, State.DELETING])

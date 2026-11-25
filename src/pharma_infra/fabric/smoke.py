@@ -2,9 +2,12 @@
 
 The Lakehouse is created with schemas enabled. ``fab table load`` and the
 schema-less Load Table API do not support that (fabric-cli issue #279:
-UnsupportedOperationForSchemasEnabledLakehouse), so the smoke load defaults to
+UnsupportedOperationForSchemasEnabledLakehouse), so the smoke load uses
 ``OneLakeApiLoader``. It uploads with the OneLake DFS API and loads with the
-Load Schema Table (beta) API.
+Load Schema Table (beta) API. The landing check lists and checks the table
+folders through ``OneLake`` and prints the columns from the OneLake table API.
+Each REST call is logged with a label before it runs. A dry run prints the
+labels and sends nothing.
 """
 
 from __future__ import annotations
@@ -12,6 +15,7 @@ from __future__ import annotations
 import sys
 import tempfile
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 import pyarrow.parquet as pq
@@ -25,14 +29,13 @@ from pharma_infra.core.context import (
     InfraError,
 )
 from pharma_infra.core.sql import Connect, fabric_sql, scalar
-from pharma_infra.fabric.workspace import DEFAULT_LAKEHOUSE, fab_exists, lakehouse_path
+from pharma_infra.fabric.workspace import DEFAULT_LAKEHOUSE
 from pharma_load.engines import EngineError, SqlEngine
-from pharma_load.fabric_loader import (
-    AzureTokenSource,
-    OneLakeApiLoader,
-    UrllibHttpClient,
-)
+from pharma_load.fabric_api import FABRIC_API
+from pharma_load.fabric_loader import OneLakeApiLoader
 from pharma_load.manifest import TableSpec
+from pharma_load.onelake import ONELAKE_DFS, OneLake
+from pharma_load.onelake_table import OneLakeTableError, OneLakeTables
 from pharma_semantic.shared.tool_contract import Platform
 
 SMOKE_TABLE = "MATERIAL_NDC_XREF"
@@ -43,18 +46,18 @@ MAKE_SMOKE_PARQUET = INFRA_DIR / "smoke" / "make_smoke_parquet.py"
 TSQL_DIR = INFRA_DIR / "fabric" / "sql"
 LANDING_POLLS = 12
 LANDING_POLL_S = 10.0
+# OneLake.exists checks a path with a HEAD on the blob endpoint.
+ONELAKE_BLOB = "https://onelake.blob.fabric.microsoft.com"
 
 SMOKE_LOAD_EPILOG = """\
 Loads data/fabric/dbo/<FABRIC_SMOKE_TABLE>.parquet if the generator has written it.
 Otherwise it writes the five-row MATERIAL_NDC_XREF smoke file. The file goes to
-Files/smoke in the Lakehouse, then into Tables/dbo/<table>.
-
-  --method api  OneLake DFS upload, then the Load Schema Table (beta) API. Default.
-  --method fab  fab cp, then fab table load. fab table load does not support
-                schema-enabled Lakehouses (fabric-cli issue #279), so expect a FAIL.
+Files/smoke in the Lakehouse with the OneLake DFS API, then into
+Tables/dbo/<table> with the Load Schema Table (beta) API. The check lists the
+table folders through OneLake and prints the columns from the OneLake table API.
 
 Needs: FABRIC_WORKSPACE_NAME FABRIC_LAKEHOUSE_NAME (default SUPPLY_DEMO)
-       FABRIC_WORKSPACE_ID FABRIC_LAKEHOUSE_ID (--method api), "az login" for the token
+       FABRIC_WORKSPACE_ID FABRIC_LAKEHOUSE_ID, "az login" for the token
        FABRIC_SMOKE_TABLE (default MATERIAL_NDC_XREF)
 Cost: draws a little Fabric capacity. The capacity must be active.
 """
@@ -106,83 +109,111 @@ def smoke_table_spec(lakehouse: str, table: str, parquet: Path) -> TableSpec:
     )
 
 
-class _NoTokens:
-    """Token source for dry runs. Dry runs build URLs but never call the API."""
-
-    def token(self, scope: str) -> str:
-        raise InfraError(f"a dry run does not fetch tokens ({scope})")
+ApiLoaderFactory = Callable[[Context], OneLakeApiLoader]
 
 
-ApiLoaderFactory = Callable[[str, str, bool], OneLakeApiLoader]
+def default_api_loader(ctx: Context) -> OneLakeApiLoader:
+    """A loader over ``ctx.azure()``. Building it sends nothing, so dry runs can."""
+    return OneLakeApiLoader(
+        ctx.azure(), ctx.get("FABRIC_WORKSPACE_ID"), ctx.get("FABRIC_LAKEHOUSE_ID")
+    )
 
 
-def default_api_loader(
-    workspace_id: str, lakehouse_id: str, dry_run: bool
-) -> OneLakeApiLoader:
-    tokens = _NoTokens() if dry_run else AzureTokenSource()
-    return OneLakeApiLoader(UrllibHttpClient(), tokens, workspace_id, lakehouse_id)
+@dataclass(frozen=True)
+class LakehouseFolders:
+    """OneLake reads and deletes in one Lakehouse, each behind a REST label."""
+
+    ctx: Context
+    onelake: OneLake
+    workspace_id: str
+    lakehouse_id: str
+
+    def _path(self, path: str) -> str:
+        return f"{self.workspace_id}/{self.lakehouse_id}/{path}"
+
+    def list(self, path: str) -> tuple[str, ...]:
+        label = (
+            f"GET {ONELAKE_DFS}/{self.workspace_id}?resource=filesystem"
+            f"&directory={self.lakehouse_id}/{path}&recursive=false"
+        )
+        return self.ctx.read(label, lambda: self.onelake.list(path), ())
+
+    def exists(self, path: str) -> bool:
+        label = f"HEAD {ONELAKE_BLOB}/{self._path(path)} # existence check"
+        return self.ctx.read(label, lambda: self.onelake.exists(path), False)
+
+    def delete(self, path: str) -> None:
+        label = f"DELETE {ONELAKE_DFS}/{self._path(path)}?recursive=true"
+        self.ctx.change(label, lambda: self.onelake.delete_directory(path))
 
 
-def _check_landing(ctx: Context, table: str) -> bool:
-    lh = lakehouse_path(ctx)
+def lakehouse_folders(ctx: Context) -> LakehouseFolders:
+    """The folders of the Lakehouse named by the ids. Building it sends nothing."""
+    ctx.require_env("FABRIC_WORKSPACE_ID", "FABRIC_LAKEHOUSE_ID")
+    workspace_id = ctx.get("FABRIC_WORKSPACE_ID")
+    lakehouse_id = ctx.get("FABRIC_LAKEHOUSE_ID")
+    onelake = OneLake(ctx.azure(), workspace_id, lakehouse_id)
+    return LakehouseFolders(ctx, onelake, workspace_id, lakehouse_id)
+
+
+def refresh_label(workspace_id: str, lakehouse_id: str) -> str:
+    """The REST calls of ``OneLakeApiLoader.refresh_metadata``."""
+    workspace = f"{FABRIC_API}/workspaces/{workspace_id}"
+    return (
+        f"GET {workspace}/lakehouses/{lakehouse_id}, "
+        f"then POST {workspace}/sqlEndpoints/<sql-endpoint-id>/refreshMetadata"
+    )
+
+
+def verify_label(workspace_id: str, lakehouse_id: str) -> str:
+    """The REST calls of ``OneLakeApiLoader.verify_target``."""
+    workspace = f"{FABRIC_API}/workspaces/{workspace_id}"
+    return (
+        f"GET {workspace}, then GET {workspace}/lakehouses/{lakehouse_id} "
+        "# target check"
+    )
+
+
+def _print_schema(ctx: Context, folders: LakehouseFolders, table: str) -> None:
+    """Print the columns of dbo.<table>. Information only: a failure warns."""
+    tables = OneLakeTables(ctx.azure(), folders.workspace_id, folders.lakehouse_id)
+    ctx.log(f"+ GET {tables.table_url('dbo', table)}")
+    try:
+        columns = tables.columns("dbo", table)
+    except OneLakeTableError as err:
+        ctx.warn(f"The schema read for dbo.{table} failed: {err}")
+        return
+    ctx.log(f"Columns of dbo.{table}:")
+    for column in columns:
+        nullable = "NULL" if column.nullable else "NOT NULL"
+        ctx.log(f"  {column.position} {column.name} {column.type_name} {nullable}")
+
+
+def _check_landing(ctx: Context, folders: LakehouseFolders, table: str) -> bool:
     ctx.log("Checking where the table landed.")
-    ctx.run(["fab", "ls", f"{lh}/Tables"], check=False)
-    ctx.run(["fab", "ls", f"{lh}/Tables/dbo"], check=False)
-    if fab_exists(ctx, f"{lh}/Tables/dbo/{table}"):
-        ctx.result("PASS", f"Table landed in dbo as {lh}/Tables/dbo/{table}")
-        ctx.run(["fab", "table", "schema", f"{lh}/Tables/dbo/{table}"], check=False)
+    for path in ("Tables", "Tables/dbo"):
+        ctx.log(f"{path}: {', '.join(folders.list(path)) or 'empty'}")
+    if folders.exists(f"Tables/dbo/{table}"):
+        ctx.result("PASS", f"Table landed in dbo as Tables/dbo/{table}")
+        _print_schema(ctx, folders, table)
         return True
-    if fab_exists(ctx, f"{lh}/Tables/{table}"):
+    if folders.exists(f"Tables/{table}"):
         ctx.result(
             "FAIL",
-            f"Table landed outside a schema at {lh}/Tables/{table}. "
+            f"Table landed outside a schema at Tables/{table}. "
             "The Load Table API ignored dbo.",
         )
         return False
-    ctx.result("FAIL", f"Table not found under {lh}/Tables/dbo or {lh}/Tables.")
+    ctx.result("FAIL", "Table not found under Tables/dbo or Tables.")
     return False
 
 
-def _wait_for_table(ctx: Context, table: str) -> None:
+def _wait_for_table(ctx: Context, folders: LakehouseFolders, table: str) -> None:
     """Give the Lakehouse metadata a little time to show the new table."""
-    lh = lakehouse_path(ctx)
     for _ in range(LANDING_POLLS):
-        if fab_exists(ctx, f"{lh}/Tables/dbo/{table}") or fab_exists(
-            ctx, f"{lh}/Tables/{table}"
-        ):
+        if folders.exists(f"Tables/dbo/{table}") or folders.exists(f"Tables/{table}"):
             return
         ctx.sleep(LANDING_POLL_S)
-
-
-def _smoke_load_fab(ctx: Context, table: str, parquet: Path, remote_file: str) -> bool:
-    lh = lakehouse_path(ctx)
-    ctx.log("Method: fab cp and fab table load")
-    if not fab_exists(ctx, f"{lh}/Files/{SMOKE_FABRIC_DIR}"):
-        ctx.run(["fab", "mkdir", f"{lh}/Files/{SMOKE_FABRIC_DIR}"])
-    ctx.run(["fab", "cp", str(parquet), f"{lh}/{remote_file}", "-f"])
-    returncode = ctx.run(
-        [
-            "fab",
-            "table",
-            "load",
-            f"{lh}/Tables/dbo/{table}",
-            "--file",
-            f"{lh}/{remote_file}",
-            "--format",
-            "format=parquet",
-            "--mode",
-            "overwrite",
-        ],
-        check=False,
-    )
-    if returncode != 0:
-        ctx.result(
-            "FAIL",
-            f"fab table load exited with {returncode}. fab table load does not support "
-            "schema-enabled Lakehouses (fabric-cli issue #279).",
-        )
-        return False
-    return True
 
 
 def _smoke_load_api(
@@ -193,15 +224,22 @@ def _smoke_load_api(
     make_loader: ApiLoaderFactory,
 ) -> None:
     ctx.log("Method: OneLake DFS upload, then the Load Schema Table (beta) API")
-    loader = make_loader(
-        ctx.get("FABRIC_WORKSPACE_ID"), ctx.get("FABRIC_LAKEHOUSE_ID"), ctx.dry_run
-    )
+    loader = make_loader(ctx)
     spec = smoke_table_spec(ctx.get("FABRIC_LAKEHOUSE_NAME"), table, parquet)
-    ctx.log(f"+ OneLake DFS create, append, flush {loader.file_url(remote_file)}")
-    ctx.log(f"+ POST {loader.load_url(spec)}")
-    ctx.log(f"+ POST {loader.refresh_url('<sql-endpoint-id>')}")
+    workspace_id = ctx.get("FABRIC_WORKSPACE_ID")
+    lakehouse_id = ctx.get("FABRIC_LAKEHOUSE_ID")
+    workspace = f"{FABRIC_API}/workspaces/{workspace_id}"
+    lakehouse = f"{workspace}/lakehouses/{lakehouse_id}"
+    ctx.log(f"+ {verify_label(workspace_id, lakehouse_id)}")
+    ctx.log(
+        "+ PUT, PATCH append, PATCH flush "
+        f"{ONELAKE_DFS}/{workspace_id}/{lakehouse_id}/{remote_file}"
+    )
+    ctx.log(f"+ POST {lakehouse}/schemas/dbo/tables/{table}/load?beta=True")
+    ctx.log(f"+ {refresh_label(workspace_id, lakehouse_id)}")
     if ctx.dry_run:
         return
+    loader.verify_target(ctx.get("FABRIC_WORKSPACE_NAME"), spec.catalog)
     loader.upload(parquet, remote_file)
     ctx.result(
         "INFO",
@@ -212,17 +250,14 @@ def _smoke_load_api(
     ctx.result("INFO", f"Refreshed the SQL endpoint metadata for {len(synced)} tables")
 
 
-def smoke_load(
-    ctx: Context, method: str, make_loader: ApiLoaderFactory = default_api_loader
-) -> int:
+def smoke_load(ctx: Context, make_loader: ApiLoaderFactory = default_api_loader) -> int:
     """Load one parquet file into the Lakehouse as dbo.<FABRIC_SMOKE_TABLE>.
 
     Draws a little Fabric capacity. The capacity must be active.
     """
-    ctx.require_cmd("fab")
-    ctx.require_env("FABRIC_WORKSPACE_NAME")
-    if method == "api":
-        ctx.require_env("FABRIC_WORKSPACE_ID", "FABRIC_LAKEHOUSE_ID")
+    ctx.require_env(
+        "FABRIC_WORKSPACE_NAME", "FABRIC_WORKSPACE_ID", "FABRIC_LAKEHOUSE_ID"
+    )
     ctx.default_env("FABRIC_LAKEHOUSE_NAME", DEFAULT_LAKEHOUSE)
     table = ctx.default_env("FABRIC_SMOKE_TABLE", SMOKE_TABLE)
     remote_file = f"Files/{SMOKE_FABRIC_DIR}/{table}.parquet"
@@ -233,18 +268,15 @@ def smoke_load(
         )
         parquet = smoke_parquet(ctx, table)
         ctx.log(f"Parquet file: {parquet}")
-        if method == "fab":
-            if not _smoke_load_fab(ctx, table, parquet, remote_file):
-                return 1
-        else:
-            _smoke_load_api(ctx, table, parquet, remote_file, make_loader)
+        _smoke_load_api(ctx, table, parquet, remote_file, make_loader)
         if ctx.dry_run:
             ctx.log(
                 "[dry-run] Would wait for the table and check that it landed in dbo."
             )
             return 0
-        _wait_for_table(ctx, table)
-        if not _check_landing(ctx, table):
+        folders = lakehouse_folders(ctx)
+        _wait_for_table(ctx, folders, table)
+        if not _check_landing(ctx, folders, table):
             ctx.log(
                 "The smoke load did not land the table in dbo. "
                 "See infra/README.md, Fallbacks."
@@ -386,13 +418,12 @@ def smoke_tsql(ctx: Context, connect: Connect = fabric_sql) -> int:
 
 
 def register(group: CommandGroup) -> None:
-    parser = group.command(
+    group.command(
         "smoke-load",
         "smoke test: load one parquet file into dbo",
         SMOKE_LOAD_EPILOG,
-        lambda args, ctx: smoke_load(ctx, args.method),
+        lambda args, ctx: smoke_load(ctx),
     )
-    parser.add_argument("--method", choices=["api", "fab"], default="api")
     group.command(
         "smoke-tsql",
         "smoke test: the T-SQL traps",

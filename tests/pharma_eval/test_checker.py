@@ -8,8 +8,8 @@ from typing import Any
 
 import pytest
 
-import pharma_eval.scoring.checker as checker_module
 from pharma_eval.questions import load_questions
+from pharma_eval.scoring import checker_governance, checker_models
 from pharma_eval.scoring.checker import (
     CHECKERS,
     CheckerError,
@@ -21,6 +21,7 @@ from pharma_eval.scoring.checker import (
     snippets,
     sql_reads_table,
 )
+from pharma_settings.resources import ResourceNames
 
 SHARE_KEY = {
     "by_channel": [
@@ -790,14 +791,15 @@ def test_check_parses_the_answers_tables_once(
 ) -> None:
     """Each rule reads the answer's tables from one parse, however many labels
     it looks up."""
-    parsed = checker_module._markdown_tables
+    parsed = checker_models._markdown_tables
     calls: list[str] = []
 
     def counted(text: str) -> list[list[list[tuple[int, str]]]]:
         calls.append(text)
         return parsed(text)
 
-    monkeypatch.setattr(checker_module, "_markdown_tables", counted)
+    for module in (checker_models, checker_governance):
+        monkeypatch.setattr(module, "_markdown_tables", counted)
     answer = _BUDGET_SHAPES["table_rows"][:2000]
     for rule, qid in {CHECKER[q]: q for q in QIDS if CHECKER[q]}.items():
         assert rule is not None
@@ -1639,3 +1641,14 @@ def test_q14_fresh_query_tables_come_from_the_key_when_present() -> None:
     assert check("memory_recall", CheckInput(answer, k, po_table)).score == 0.5
     header = ["SELECT * FROM SUPPLY_DEMO.DBO.PO_HEADER WHERE SUPPLIER_ID = 'S-104'"]
     assert check("memory_recall", CheckInput(answer, k, header)).score == 1.0
+
+
+@pytest.mark.parametrize(("catalog", "expected"), [("bench_lake", 1.0), ("other", 0.5)])
+def test_q14_matches_renamed_fabric_table(catalog: str, expected: float) -> None:
+    """A run against a renamed lakehouse reads the PO table under its own name."""
+    names = ResourceNames(lakehouse="BENCH_LAKE", foreign_catalog="bench_foreign")
+    key = KEY["Q14"]
+    inp = CheckInput(
+        q14(key), key, [f"SELECT * FROM {catalog}.dbo.PURCH_ORD"], resources=names
+    )
+    assert check("memory_recall", inp).score == expected

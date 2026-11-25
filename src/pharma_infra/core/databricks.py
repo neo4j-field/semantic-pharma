@@ -14,12 +14,11 @@ Execution API. It waits 50 seconds, then polls every 3 seconds.
 
 from __future__ import annotations
 
-import configparser
 from collections.abc import Callable, Mapping
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from pharma_infra.core.context import Context, InfraConfigError, InfraError
+from pharma_settings.databricks_profiles import ProfileError, config_file, read_profile
 
 if TYPE_CHECKING:
     from databricks.sdk import AccountClient, WorkspaceClient
@@ -51,24 +50,6 @@ def role_workspace_client(
     )
 
 
-def config_file(env: Mapping[str, str]) -> Path:
-    """The Databricks CLI config: DATABRICKS_CONFIG_FILE or ~/.databrickscfg."""
-    return Path(env.get("DATABRICKS_CONFIG_FILE") or "~/.databrickscfg").expanduser()
-
-
-def profile_section(env: Mapping[str, str], name: str) -> dict[str, str]:
-    """One profile from the Databricks CLI config. Values stay in memory."""
-    path = config_file(env)
-    parser = configparser.ConfigParser(interpolation=None)
-    parser.read(path)
-    if not parser.has_section(name):
-        raise InfraConfigError(
-            f"{path} has no [{name}] profile. "
-            f"Run: databricks auth login --profile {name}"
-        )
-    return dict(parser.items(name))
-
-
 def workspace_client(env: Mapping[str, str]) -> WorkspaceClient:
     """The admin's workspace client from DATABRICKS_CONFIG_PROFILE."""
     from databricks.sdk import WorkspaceClient
@@ -88,12 +69,20 @@ def account_client(env: Mapping[str, str]) -> AccountClient:
         raise InfraConfigError(
             "Set DATABRICKS_ACCOUNT_PROFILE in .env to an account-level profile"
         )
-    section = profile_section(env, name)
-    if not section.get("host") or not section.get("account_id"):
+    # The host and account id come from the profile, so a workspace
+    # DATABRICKS_HOST in the environment cannot reach the account client.
+    try:
+        profile = read_profile(config_file(env), name)
+    except ProfileError as err:
+        fix = (
+            f"Run: databricks auth login --profile {name}"
+            if err.login_fixes
+            else "Fix the file"
+        )
+        raise InfraConfigError(f"{err}. {fix}") from err
+    if not profile.host or not profile.account_id:
         raise InfraConfigError(f"Profile [{name}] needs host and account_id")
-    return AccountClient(
-        profile=name, host=section["host"], account_id=section["account_id"]
-    )
+    return AccountClient(profile=name, host=profile.host, account_id=profile.account_id)
 
 
 def run_sql(

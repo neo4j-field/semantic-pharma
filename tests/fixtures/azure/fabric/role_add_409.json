@@ -1,0 +1,20 @@
+{
+  "source": "docs",
+  "doc": "https://learn.microsoft.com/en-us/rest/api/fabric/core/workspaces/add-workspace-role-assignment (hand-edited: PrincipalAlreadyHasWorkspaceRolePermissions is assumed, not on Learn)",
+  "request": {
+    "method": "POST",
+    "url": "https://api.fabric.microsoft.com/v1/workspaces/11111111-1111-4111-8111-111111111111/roleAssignments"
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "requestId": "99999999-9999-4999-8999-999999999999",
+      "errorCode": "PrincipalAlreadyHasWorkspaceRolePermissions",
+      "message": "The principal already has a role in this workspace.",
+      "isRetriable": false
+    }
+  }
+}

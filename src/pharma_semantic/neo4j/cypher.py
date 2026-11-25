@@ -4,10 +4,9 @@ Each file holds named statements. A line ``// name: <name>`` starts a statement,
 and the statement runs to the next such line. Values always travel as parameters.
 No statement text is ever built from data.
 
-``schema.cypher`` and ``load.cypher`` are rendered from the graph model in
-``model.py``. ``render_schema`` and ``render_load`` produce them, and a test checks
-that the committed files match. The tool, check and snapshot statements are
-written by hand.
+The schema, node upserts, relationship upserts and pruning statements are
+rendered from the graph model in ``model.py``. The tool, check and snapshot
+statements are written by hand.
 """
 
 from __future__ import annotations
@@ -29,6 +28,7 @@ from pharma_semantic.neo4j.model import (
 CYPHER_DIR = Path(__file__).resolve().parents[3] / "semantic" / "neo4j"
 SCHEMA_FILE = "schema.cypher"
 LOAD_FILE = "load.cypher"
+LOAD_PARTS = ("load_nodes.cypher", "load_relationships.cypher", "load_prune.cypher")
 TOOLS_FILE = "tools.cypher"
 CHECKS_FILE = "checks.cypher"
 SNAPSHOT_FILE = "snapshot.cypher"
@@ -81,10 +81,15 @@ def parse_named(text: str, where: str) -> dict[str, str]:
 @cache
 def load_file(file: str, root: Path = CYPHER_DIR) -> dict[str, str]:
     path = root / file
+    parts = (
+        [root / name for name in LOAD_PARTS]
+        if file == LOAD_FILE and (root / LOAD_PARTS[0]).exists()
+        else [path]
+    )
     try:
-        text = path.read_text(encoding="utf-8")
+        text = "\n".join(part.read_text(encoding="utf-8") for part in parts)
     except FileNotFoundError as exc:
-        raise CypherFileError(f"missing Cypher file {path}") from exc
+        raise CypherFileError(f"missing Cypher file {exc.filename}") from exc
     return parse_named(text, str(path))
 
 
@@ -239,10 +244,24 @@ def render_load() -> str:
     return "\n".join(parts)
 
 
+def render_load_parts() -> dict[str, str]:
+    text = render_load()
+    relationships = text.index(f"// name: {rel_statement_name(REL_SPECS[0])}\n")
+    prune = text.index(f"// name: {prune_statement_name(NODE_SPECS[0])}\n")
+    parts = (
+        text[:relationships],
+        _LOAD_HEADER + "\n" + text[relationships:prune],
+        _LOAD_HEADER + "\n" + text[prune:],
+    )
+    return {
+        name: part.rstrip() + "\n" for name, part in zip(LOAD_PARTS, parts, strict=True)
+    }
+
+
 def write_rendered(root: Path = CYPHER_DIR) -> list[Path]:
     root.mkdir(parents=True, exist_ok=True)
     written = []
-    for file, text in ((SCHEMA_FILE, render_schema()), (LOAD_FILE, render_load())):
+    for file, text in {SCHEMA_FILE: render_schema(), **render_load_parts()}.items():
         path = root / file
         path.write_text(text, encoding="utf-8")
         written.append(path)

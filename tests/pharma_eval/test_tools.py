@@ -31,6 +31,7 @@ from pharma_eval.agent.sql_backends import QueryResult, SqlBackend
 from pharma_eval.agent.sql_guard import semantic_fence
 from pharma_eval.records import Arm
 from pharma_semantic.shared.knowledge import load_knowledge, role_names
+from pharma_semantic.shared.knowledge_schema import ImportedSet, WarehouseSet
 from pharma_semantic.shared.tool_contract import (
     ARM_D_FIXED_TOOLS,
     ARM_N_TOOLS,
@@ -317,6 +318,10 @@ def test_genie_ask_requires_a_role(root: Path, ctx: ToolContext) -> None:
 
 def test_reference_sets_match_the_knowledge_layer() -> None:
     kb = load_knowledge()
-    names = [s.name for s in (*kb.imported_sets, *kb.warehouse_sets)]
+    sets: tuple[ImportedSet | WarehouseSet, ...] = (
+        *kb.imported_sets,
+        *kb.warehouse_sets,
+    )
+    names = [s.name for s in sets]
     assert sorted(REFERENCE_SETS) == sorted(names)
     assert len(REFERENCE_SETS) == 11

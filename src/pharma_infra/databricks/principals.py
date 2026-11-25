@@ -251,12 +251,13 @@ def _create_role(
     """
     role = names.role.value
     # Look up both before creating either, so a duplicate name stops first.
-    gid = _group_id(ctx, role)
+    group = ctx.resources.group(role)
+    gid = _group_id(ctx, group)
     sp = _principal(ctx, names.name)
     if gid:
-        ctx.log(f"Group {role} exists with id {gid}.")
+        ctx.log(f"Group {group} exists with id {gid}.")
     else:
-        gid = _create_group(ctx, role)
+        gid = _create_group(ctx, group)
 
     if sp:
         ctx.log(f"Service principal {names.name} exists.")
@@ -336,7 +337,7 @@ def _create_all(ctx: Context, found: list[RoleNames]) -> None:
 
 def _show(ctx: Context, found: list[RoleNames]) -> None:
     for names in found:
-        gid = _group_id(ctx, names.role.value)
+        gid = _group_id(ctx, ctx.resources.group(names.role.value))
         sp = _principal(ctx, names.name)
         app_id = sp.application_id if sp else ""
         print(f"{names.role.value} group={gid} sp={app_id}")
@@ -393,7 +394,9 @@ def _delete(ctx: Context, found: list[RoleNames]) -> None:
     for names in found:
         role = names.role.value
         sp_ids[role] = _owned_principal(ctx, names)
-        gid = _group_id(ctx, role) or (f"<group-id-{role}>" if ctx.dry_run else "")
+        gid = _group_id(ctx, ctx.resources.group(role)) or (
+            f"<group-id-{role}>" if ctx.dry_run else ""
+        )
         gids[role] = gid
         members[role] = _group_members(ctx, gid) if gid else []
     deleting = {sp_id for sp_id in sp_ids.values() if sp_id}
@@ -426,7 +429,7 @@ def run(ctx: Context, action: str) -> int:
     """Create, show or delete the role service principals and groups."""
     ctx.require_env("DATABRICKS_ACCOUNT_PROFILE")
     ctx.default_env("DATABRICKS_SP_SECRET_LIFETIME_SECONDS", DEFAULT_SECRET_LIFETIME_S)
-    found = role_names()
+    found = role_names(env=ctx.env)
     match action:
         case "create":
             _create_all(ctx, found)

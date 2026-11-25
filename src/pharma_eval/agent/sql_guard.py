@@ -32,6 +32,7 @@ from pharma_semantic.shared.knowledge import (
     KnowledgeError,
     load_knowledge,
 )
+from pharma_settings.resources import ResourceNames
 
 _ALLOWED_FIRST = frozenset({"SELECT", "WITH"})
 _FORBIDDEN = frozenset(
@@ -373,10 +374,11 @@ class SemanticFence:
     functions: frozenset[str] = frozenset()
 
     @classmethod
-    def from_flags(cls, flags: AuditorFlags) -> SemanticFence:
+    def from_flags(cls, flags: AuditorFlags, resources: ResourceNames) -> SemanticFence:
+        names = frozenset(flags.names)
         return cls(
             arms=frozenset(flags.arms),
-            names=frozenset(flags.names),
+            names=names.union(resources.physical(name) for name in names),
             schemas=frozenset(s.lower() for s in flags.schemas),
             statements=frozenset(s.upper() for s in flags.statements),
             catalogs=frozenset(c.lower() for c in flags.catalogs),
@@ -424,9 +426,15 @@ class SemanticFence:
         return f"permission denied: this agent cannot use {', '.join(targets)}"
 
 
+def semantic_fence(resources: ResourceNames | None = None) -> SemanticFence:
+    """The fence for the given resources, or for the active run's settings."""
+    return _semantic_fence(
+        resources if resources is not None else ResourceNames.from_env()
+    )
+
+
 @cache
-def semantic_fence() -> SemanticFence:
-    """The fence from the one policy in policies.yaml that has auditor_flags."""
+def _semantic_fence(resources: ResourceNames) -> SemanticFence:
     flags = [
         p.auditor_flags
         for p in load_knowledge(REPO_KNOWLEDGE_DIR).policies
@@ -436,4 +444,4 @@ def semantic_fence() -> SemanticFence:
         raise KnowledgeError(
             f"policies.yaml: expected one policy with auditor_flags, found {len(flags)}"
         )
-    return SemanticFence.from_flags(flags[0])
+    return SemanticFence.from_flags(flags[0], resources)

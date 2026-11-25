@@ -17,7 +17,7 @@ from pharma_eval.agent.fakes import FakeSqlBackend, dry_run_catalog
 from pharma_eval.agent.registry import ToolContext
 from pharma_semantic.shared.tool_contract import Platform
 
-ROWS = [
+ROWS: list[dict[str, Any]] = [
     {
         "table": "pharma_demo.raw_3p.rxt_wkly",
         "description": "Curated: retail TRx by week and region.",

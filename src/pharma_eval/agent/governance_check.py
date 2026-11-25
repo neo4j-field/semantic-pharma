@@ -26,6 +26,7 @@ from pharma_eval.agent.sql_backends import SqlBackend, SqlExecutionError
 from pharma_eval.records import Role
 from pharma_semantic.databricks.common import sql_str
 from pharma_semantic.shared.tool_contract import TIMEOUT_S
+from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
 GOVERNANCE_SQL = (
     Path(__file__).resolve().parents[3]
@@ -91,9 +92,13 @@ class Governance:
     row_filters: tuple[RowFilter, ...]
 
     @classmethod
-    def parse(cls, text: str) -> Governance:
+    def parse(cls, text: str, resources: ResourceNames = DEFAULT_NAMES) -> Governance:
+        roles = {resources.group(role.value).upper(): role.value for role in Role}
         groups = {
-            _name(m.group(1)): frozenset(g.upper() for g in _GROUP.findall(m.group(2)))
+            _name(m.group(1)): frozenset(
+                roles.get(group.upper(), group.upper())
+                for group in _GROUP.findall(m.group(2))
+            )
             for m in _FUNCTION.finditer(text)
         }
         masks = tuple(
@@ -140,13 +145,28 @@ def load_deployed_governance(path: Path) -> Governance:
             f"deployed compile, not the committed one; {COMPILE}, or set "
             "governance_sql in harness.yaml."
         )
-    deployed = Governance.parse(path.read_text(encoding="utf-8"))
+    resources = ResourceNames.from_env()
+    deployed = Governance.parse(path.read_text(encoding="utf-8"), resources)
     scored = dict(default_row_filter_exclusions())
     if deployed.row_filter_exclusions() != scored:
         raise ConfigError(
             f"the row filters in {path} differ from {GOVERNANCE_SQL}, which the "
             "auditor scores against. Deploy a compile from the same shared "
             "knowledge, or recompile the committed layer."
+        )
+    table_catalogs = {resources.data_catalog, resources.foreign_catalog}
+    controls: tuple[ColumnMask | RowFilter, ...] = (
+        *deployed.masks,
+        *deployed.row_filters,
+    )
+    if any(
+        control.table.partition(".")[0] not in table_catalogs
+        or control.function.partition(".")[0] != resources.semantic_catalog
+        for control in controls
+    ):
+        raise ConfigError(
+            f"the deployed governance {path} targets different catalogs; "
+            "compile it for the active resource settings."
         )
     return deployed
 

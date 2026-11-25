@@ -1,0 +1,23 @@
+{
+  "source": "docs",
+  "doc": "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/async-operations",
+  "request": {
+    "method": "GET",
+    "url": "https://management.azure.com/subscriptions/00000000-0000-0000-0000-000000000001/providers/Microsoft.Fabric/locations/westcentralus/operationstatuses/00000000-0000-0000-0000-0000000000c2?api-version=2023-11-01"
+  },
+  "response": {
+    "status": 200,
+    "headers": {"Content-Type": "application/json; charset=utf-8"},
+    "body": {
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000001/providers/Microsoft.Fabric/locations/westcentralus/operationstatuses/00000000-0000-0000-0000-0000000000c2",
+      "name": "00000000-0000-0000-0000-0000000000c2",
+      "status": "Failed",
+      "startTime": "2026-01-06T20:56:36.002812+00:00",
+      "endTime": "2026-01-06T20:56:56.002812+00:00",
+      "error": {
+        "code": "BadArgument",
+        "message": "The capacity cannot be suspended in its current state."
+      }
+    }
+  }
+}

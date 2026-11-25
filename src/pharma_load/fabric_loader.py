@@ -1,48 +1,37 @@
 """Load every ``SUPPLY_DEMO.dbo`` table into the Fabric Lakehouse.
 
-Two loaders sit behind one interface:
+``OneLakeApiLoader`` uploads with the OneLake DFS API through ``onelake`` and
+loads with the Lakehouse Load Table API for schema-enabled lakehouses through
+``fabric_items``.
 
-- ``FabCliLoader`` copies each parquet file to the Lakehouse ``Files`` area
-  with ``fab cp`` and loads it with ``fab table load``. ``fab`` is an external
-  CLI run through subprocess.
-- ``OneLakeApiLoader`` is the fallback. It uploads with the OneLake DFS API and
-  loads with the Lakehouse Load Table API for schema-enabled lakehouses, using
-  plain HTTPS and ``azure-identity`` tokens.
-
-Both overwrite the staged file and load in overwrite mode, so they are
-idempotent. The Lakehouse takes column types from the parquet file, so both
-first check that the parquet types map to the manifest types. Neither can set
+It overwrites the staged file and loads in overwrite mode, so it is
+idempotent. The Lakehouse takes column types from the parquet file, so it
+first checks that the parquet types map to the manifest types. It cannot set
 table or column comments, so manifest comments on Fabric tables are reported
 as warnings instead.
 """
 
 from __future__ import annotations
 
-import json
 import logging
-import subprocess
-import time
-import urllib.error
-import urllib.request
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Protocol
 from urllib.parse import quote
 
+from pharma_load.azure_auth import AzureAuth
+from pharma_load.fabric_api import FABRIC_API, FabricApiError, FabricClient, Pacing
+from pharma_load.fabric_items import FabricItems, Lakehouse, TableSyncStatus
 from pharma_load.manifest import Manifest, TableSpec
+from pharma_load.onelake import ONELAKE_DFS, OneLake
 from pharma_load.report import LoadError, LoadReport, precheck_parquet
 from pharma_semantic.shared.tool_contract import Platform
+from pharma_settings.resources import DEFAULT_NAMES
 
 log = logging.getLogger(__name__)
 
 STAGING_FOLDER = "staging"
-ONELAKE_DFS = "https://onelake.dfs.fabric.microsoft.com"
-FABRIC_API = "https://api.fabric.microsoft.com/v1"
-STORAGE_SCOPE = "https://storage.azure.com/.default"
-FABRIC_SCOPE = "https://api.fabric.microsoft.com/.default"
-DFS_API_VERSION = "2023-11-03"
-UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024
 
 
 class FabricLoader(Protocol):
@@ -69,175 +58,117 @@ def _new_report(manifest: Manifest, method: str, tables: list[TableSpec]) -> Loa
     return report
 
 
-# fab CLI loader
+# OneLake DFS plus Load Table API
+
+# These keys hold ids, which Fabric may return in another case.
+_ID_KEYS = frozenset({"id", "workspaceId"})
 
 
-@dataclass(frozen=True)
-class CommandResult:
-    returncode: int
-    stdout: str
-    stderr: str
+@contextmanager
+def _step(what: str) -> Iterator[None]:
+    """Name the step in a Fabric error, keeping its type, status and error code."""
+    try:
+        yield
+    except FabricApiError as error:
+        raise type(error)(
+            f"{what} failed: {error}", status=error.status, error_code=error.error_code
+        ) from error
 
 
-class CommandRunner(Protocol):
-    def run(self, args: Sequence[str]) -> CommandResult: ...
-
-
-class SubprocessRunner:
-    """Runs a command with no shell and captures its output."""
-
-    def __init__(self, timeout_s: float = 1800) -> None:
-        self._timeout_s = timeout_s
-
-    def run(self, args: Sequence[str]) -> CommandResult:
-        try:
-            done = subprocess.run(
-                list(args),
-                capture_output=True,
-                text=True,
-                check=False,
-                timeout=self._timeout_s,
-            )
-        except (OSError, subprocess.TimeoutExpired) as err:
-            raise LoadError(f"cannot run {args[0]}: {err}") from err
-        return CommandResult(done.returncode, done.stdout, done.stderr)
-
-
-class FabCliLoader:
-    def __init__(self, runner: CommandRunner, workspace: str, fab: str = "fab") -> None:
-        self._runner = runner
-        self._workspace = workspace
-        self._fab = fab
-
-    def lakehouse_path(self, table: TableSpec) -> str:
-        return f"{self._workspace}.Workspace/{table.catalog}.Lakehouse"
-
-    def commands(self, table: TableSpec) -> list[list[str]]:
-        """The two ``fab`` commands that stage and load one table."""
-        root = self.lakehouse_path(table)
-        remote_file = f"{root}/{staged_file(table)}"
-        return [
-            [self._fab, "cp", str(table.path), remote_file, "-f"],
-            [
-                self._fab,
-                "table",
-                "load",
-                f"{root}/Tables/{table.schema}/{table.name}",
-                "--file",
-                remote_file,
-                "--mode",
-                "overwrite",
-                "--format",
-                "format=parquet",
-            ],
-        ]
-
-    def load(self, manifest: Manifest) -> LoadReport:
-        tables = manifest.for_platform(Platform.FABRIC)
-        precheck_parquet(tables)
-        report = _new_report(manifest, "fab-cli", tables)
-        for table in tables:
-            for command in self.commands(table):
-                log.info("running %s", " ".join(command))
-                result = self._runner.run(command)
-                if result.returncode != 0:
-                    raise LoadError(
-                        f"{table.qualified_name}: {' '.join(command[:3])} failed "
-                        f"with exit code {result.returncode}: "
-                        f"{result.stderr.strip() or result.stdout.strip()}"
-                    )
-            report.tables.append(table.qualified_name)
-        return report
-
-
-# OneLake DFS plus Load Table API fallback
-
-
-@dataclass(frozen=True)
-class HttpResponse:
-    status: int
-    headers: dict[str, str] = field(default_factory=dict)
-    body: bytes = b""
-
-    def json(self) -> dict[str, object]:
-        return json.loads(self.body) if self.body else {}
-
-
-class HttpClient(Protocol):
-    def request(
-        self, method: str, url: str, headers: dict[str, str], body: bytes | None = None
-    ) -> HttpResponse: ...
-
-
-class UrllibHttpClient:
-    """``HttpClient`` over the standard library, so no new dependency."""
-
-    def __init__(self, timeout_s: float = 300) -> None:
-        self._timeout_s = timeout_s
-
-    def request(
-        self, method: str, url: str, headers: dict[str, str], body: bytes | None = None
-    ) -> HttpResponse:
-        request = urllib.request.Request(url, data=body, headers=headers, method=method)
-        try:
-            with urllib.request.urlopen(request, timeout=self._timeout_s) as response:
-                return HttpResponse(
-                    response.status,
-                    {k.lower(): v for k, v in response.headers.items()},
-                    response.read(),
-                )
-        except urllib.error.HTTPError as err:
-            return HttpResponse(
-                err.code, {k.lower(): v for k, v in err.headers.items()}, err.read()
-            )
-        except urllib.error.URLError as err:
-            raise LoadError(f"{method} {url} failed: {err.reason}") from err
-
-
-class TokenSource(Protocol):
-    def token(self, scope: str) -> str: ...
-
-
-class AzureTokenSource:
-    """Entra tokens from ``DefaultAzureCredential``."""
-
-    def __init__(self) -> None:
-        from azure.identity import DefaultAzureCredential
-
-        self._credential = DefaultAzureCredential()
-
-    def token(self, scope: str) -> str:
-        return self._credential.get_token(scope).token
-
-
-def _expect(response: HttpResponse, allowed: tuple[int, ...], what: str) -> None:
-    if response.status not in allowed:
-        detail = response.body.decode(errors="replace")[:500]
-        raise LoadError(f"{what} returned HTTP {response.status}: {detail}")
+def _check(what: str, *fields: tuple[str, str, str]) -> None:
+    """Raise on the first ``(key, expected, actual)`` field that differs."""
+    for key, expected, actual in fields:
+        if key in _ID_KEYS:
+            matches = actual.lower() == expected.lower()
+        else:
+            matches = actual == expected
+        if not matches:
+            raise LoadError(f"{what}: expected {key} {expected!r}, got {actual!r}")
 
 
 class OneLakeApiLoader:
+    """Upload through ``OneLake`` and load, verify and refresh through ``FabricItems``.
+
+    Building one sends nothing. Each loader builds its own clients over
+    ``auth``. An injected transport is shared and never closed.
+    """
+
     def __init__(
         self,
-        http: HttpClient,
-        tokens: TokenSource,
+        auth: AzureAuth,
         workspace_id: str,
         lakehouse_id: str,
         *,
-        poll_timeout_s: float = 1800,
-        default_poll_s: float = 5,
-        sleep: Callable[[float], None] = time.sleep,
-        clock: Callable[[], float] = time.monotonic,
+        workspace_name: str | None = None,
+        lakehouse_name: str | None = None,
+        pacing: Pacing | None = None,
     ) -> None:
-        self._http = http
-        self._tokens = tokens
+        self._items = FabricItems(FabricClient(auth, pacing))
+        self._onelake = OneLake(auth, workspace_id, lakehouse_id)
         self._workspace_id = workspace_id
         self._lakehouse_id = lakehouse_id
-        self._poll_timeout_s = poll_timeout_s
-        self._default_poll_s = default_poll_s
-        self._sleep = sleep
-        self._clock = clock
+        self._workspace_name = workspace_name
+        self._lakehouse_name = lakehouse_name
 
+    def verify_target(
+        self,
+        workspace_name: str | None,
+        lakehouse_name: str,
+        *,
+        sql_endpoint: str | None = None,
+    ) -> None:
+        """Verify the named Fabric target and, when needed, its SQL endpoint."""
+        if self._lakehouse_name and lakehouse_name != self._lakehouse_name:
+            raise LoadError(
+                f"FABRIC_LAKEHOUSE_NAME {self._lakehouse_name!r} does not match "
+                f"manifest Lakehouse {lakehouse_name!r}"
+            )
+        if not workspace_name:
+            if lakehouse_name == DEFAULT_NAMES.lakehouse and sql_endpoint is None:
+                return
+            raise LoadError(
+                "FABRIC_WORKSPACE_NAME is required to verify a renamed Fabric target"
+            )
+
+        what = "Get Fabric workspace for FABRIC_WORKSPACE_ID"
+        with _step(what):
+            workspace = self._items.get_workspace(self._workspace_id)
+        _check(
+            what,
+            ("id", self._workspace_id, workspace.id),
+            ("displayName", workspace_name, workspace.display_name),
+        )
+        what = "Get Fabric Lakehouse for FABRIC_LAKEHOUSE_ID"
+        lakehouse = self._lakehouse(what)
+        _check(
+            what,
+            ("id", self._lakehouse_id, lakehouse.id),
+            ("workspaceId", self._workspace_id, lakehouse.workspace_id),
+            ("displayName", lakehouse_name, lakehouse.display_name),
+        )
+
+        if sql_endpoint is not None:
+            endpoint = lakehouse.properties.sql_endpoint_properties
+            actual = endpoint.connection_string if endpoint else None
+            if not actual or not actual.strip():
+                raise LoadError(
+                    "Cannot verify FABRIC_SQL_ENDPOINT. "
+                    "The Lakehouse returned no SQL endpoint."
+                )
+            if (
+                actual.strip().rstrip(".").casefold()
+                != sql_endpoint.strip().rstrip(".").casefold()
+            ):
+                raise LoadError(
+                    "FABRIC_SQL_ENDPOINT does not match the SQL endpoint of "
+                    f"Lakehouse {lakehouse_name!r}."
+                )
+
+    def _lakehouse(self, what: str) -> Lakehouse:
+        with _step(what):
+            return self._items.get_lakehouse(self._workspace_id, self._lakehouse_id)
+
+    # The URL helpers stay for the dry-run labels until changes C and G.
     def file_url(self, relative_path: str) -> str:
         return (
             f"{ONELAKE_DFS}/{self._workspace_id}/{self._lakehouse_id}/"
@@ -252,67 +183,21 @@ class OneLakeApiLoader:
         )
 
     def upload(self, local: Path, relative_path: str) -> None:
-        """Create or overwrite one file with the DFS create, append, flush calls."""
-        url = self.file_url(relative_path)
-        headers = {
-            "Authorization": f"Bearer {self._tokens.token(STORAGE_SCOPE)}",
-            "x-ms-version": DFS_API_VERSION,
-        }
-        response = self._http.request("PUT", f"{url}?resource=file", headers, b"")
-        _expect(response, (200, 201), f"OneLake create {relative_path}")
-        position = 0
-        with local.open("rb") as handle:
-            while chunk := handle.read(UPLOAD_CHUNK_BYTES):
-                response = self._http.request(
-                    "PATCH", f"{url}?action=append&position={position}", headers, chunk
-                )
-                _expect(response, (200, 202), f"OneLake append {relative_path}")
-                position += len(chunk)
-        response = self._http.request(
-            "PATCH", f"{url}?action=flush&position={position}", headers, b""
-        )
-        _expect(response, (200,), f"OneLake flush {relative_path}")
+        """Create or overwrite one file. The storage SDK sends it in chunks."""
+        self._onelake.upload(relative_path, local.read_bytes())
 
     def load_table(self, table: TableSpec, relative_path: str) -> None:
         """Start a Load Table operation and wait for it to finish."""
-        headers = {
-            "Authorization": f"Bearer {self._tokens.token(FABRIC_SCOPE)}",
-            "Content-Type": "application/json",
-        }
-        body = {
-            "relativePath": relative_path,
-            "pathType": "File",
-            "mode": "Overwrite",
-            "recursive": False,
-            "formatOptions": {"format": "Parquet"},
-        }
-        response = self._http.request(
-            "POST", self.load_url(table), headers, json.dumps(body).encode()
-        )
-        what = f"Load Table {table.qualified_name}"
-        _expect(response, (200, 202), what)
-        if response.status == 202:
-            self._wait(response, headers, what)
+        with _step(f"Load Table {table.qualified_name}"):
+            self._items.load_table(
+                self._workspace_id,
+                self._lakehouse_id,
+                table.schema,
+                table.name,
+                relative_path,
+            )
 
-    def _wait(self, response: HttpResponse, headers: dict[str, str], what: str) -> str:
-        """Poll a long running operation until it succeeds. Returns its URL."""
-        location = response.headers.get("location")
-        if not location:
-            raise LoadError(f"{what}: no Location header")
-        deadline = self._clock() + self._poll_timeout_s
-        while True:
-            wait = float(response.headers.get("retry-after", self._default_poll_s))
-            self._sleep(wait)
-            response = self._http.request("GET", location, headers)
-            _expect(response, (200,), f"{what} status")
-            status = str(response.json().get("status", ""))
-            if status == "Succeeded":
-                return location
-            if status == "Failed":
-                raise LoadError(f"{what} failed: {response.json().get('error')}")
-            if self._clock() > deadline:
-                raise LoadError(f"{what} timed out")
-
+    # The URL helpers stay for the dry-run labels until changes C and G.
     def lakehouse_url(self) -> str:
         return (
             f"{FABRIC_API}/workspaces/{self._workspace_id}/lakehouses/"
@@ -327,53 +212,32 @@ class OneLakeApiLoader:
 
     def sql_endpoint_id(self) -> str:
         """The id of the Lakehouse's SQL analytics endpoint."""
-        headers = {"Authorization": f"Bearer {self._tokens.token(FABRIC_SCOPE)}"}
-        response = self._http.request("GET", self.lakehouse_url(), headers)
-        _expect(response, (200,), "Get Lakehouse")
-        properties = response.json().get("properties")
-        endpoint = (
-            properties.get("sqlEndpointProperties")
-            if isinstance(properties, dict)
-            else None
-        )
-        endpoint_id = endpoint.get("id") if isinstance(endpoint, dict) else None
-        if not endpoint_id:
+        endpoint = self._lakehouse("Get Lakehouse").properties.sql_endpoint_properties
+        if endpoint is None or not endpoint.id:
             raise LoadError("Get Lakehouse returned no sqlEndpointProperties.id")
-        return str(endpoint_id)
+        return endpoint.id
 
-    def refresh_metadata(self) -> list[dict[str, object]]:
+    def refresh_metadata(self) -> list[TableSyncStatus]:
         """Sync the SQL analytics endpoint with the Lakehouse tables.
 
         A loaded table can take minutes to show on the endpoint without this.
-        Returns one status entry per table. Raises if any table failed to sync.
+        Returns one status per table. Raises if any table failed to sync, or
+        if the result has no list of statuses.
         """
-        headers = {
-            "Authorization": f"Bearer {self._tokens.token(FABRIC_SCOPE)}",
-            "Content-Type": "application/json",
-        }
-        what = "Refresh SQL endpoint metadata"
-        response = self._http.request(
-            "POST", self.refresh_url(self.sql_endpoint_id()), headers, b"{}"
-        )
-        _expect(response, (200, 202), what)
-        if response.status == 202:
-            location = self._wait(response, headers, what)
-            response = self._http.request("GET", f"{location}/result", headers)
-            _expect(response, (200,), f"{what} result")
-        value = response.json().get("value")
-        tables = (
-            [t for t in value if isinstance(t, dict)] if isinstance(value, list) else []
-        )
-        failed = [
-            str(t.get("tableName")) for t in tables if t.get("status") == "Failure"
-        ]
-        if failed:
-            raise LoadError(f"{what} failed for {', '.join(failed)}")
-        return tables
+        endpoint_id = self.sql_endpoint_id()
+        with _step("Refresh SQL endpoint metadata"):
+            return self._items.refresh_sql_endpoint(self._workspace_id, endpoint_id)
 
     def load(self, manifest: Manifest) -> LoadReport:
         tables = manifest.for_platform(Platform.FABRIC)
         precheck_parquet(tables)
+        catalogs = {table.catalog for table in tables}
+        if len(catalogs) > 1:
+            raise LoadError(f"expected one Fabric Lakehouse, found {sorted(catalogs)}")
+        lakehouse_name = next(
+            iter(catalogs), self._lakehouse_name or DEFAULT_NAMES.lakehouse
+        )
+        self.verify_target(self._workspace_name, lakehouse_name)
         report = _new_report(manifest, "onelake-api", tables)
         for table in tables:
             relative_path = staged_file(table)

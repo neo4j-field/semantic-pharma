@@ -82,7 +82,7 @@ The packages form one chain. Lower packages never import higher ones.
 **CLI:** `pharma-load`
 
 - **`databricks`:** This command stages each parquet file in a UC volume and loads the `pharma_demo` tables.
-- **`fabric`:** This command loads the `SUPPLY_DEMO.dbo` tables into the Lakehouse. `--method api|fab` picks the loader.
+- **`fabric`:** This command loads the `SUPPLY_DEMO.dbo` tables into the Lakehouse. It uploads with the OneLake DFS API and loads with the Lakehouse Load Table API.
 - **`verify`:** This command compares each platform with the manifest. `--platform` picks `databricks`, `fabric` or `all`, and `--no-foreign` skips the `supply_demo` foreign catalog.
 
 **Modules:**
@@ -94,7 +94,7 @@ The packages form one chain. Lower packages never import higher ones.
 - **dialects.py:** This module holds the SQL dialects for Databricks, T-SQL and DuckDB. Each dialect quotes names, writes DDL and the parquet insert, lists tables and columns, and maps raw type names to one canonical form.
 - **engines.py:** This module puts Databricks, Fabric and DuckDB behind one small `SqlEngine` interface.
 - **databricks_loader.py:** This module stages files with the Files API and creates or replaces each table.
-- **fabric_loader.py:** This module holds `FabCliLoader`, which uses the `fab` CLI, and `OneLakeApiLoader`, which uses the OneLake DFS and Load Table APIs.
+- **fabric_loader.py:** This module holds `OneLakeApiLoader`, which uses the OneLake DFS and Load Table APIs.
 - **fingerprint.py:** This module builds one fingerprint query per table that every engine runs the same way.
 - **verify.py:** This module checks data only. Per table it checks `exists`, `types`, `row_count`, `fingerprint` and `extra_tables`. It lists the foreign catalog with `SHOW TABLES` and `DESCRIBE TABLE`, because a OneLake foreign catalog has no `information_schema`. A table with a row filter skips `row_count` and `fingerprint`. A masked column is left out of the fingerprint and shows as a skipped `fingerprint.<col>` check. For the foreign catalog, `matches_lakehouse` compares each table with the Lakehouse.
 - **report.py:** This module holds the load report and the parquet pre-check both loaders run.
@@ -279,7 +279,7 @@ This subpackage scores a batch. Each command reads and writes files in one resul
 **CLI:** `pharma-infra`. Every command takes `--dry-run` and `--yes`.
 
 - **`fabric capacity`:** This command creates, suspends, resumes, shows or deletes the Fabric capacity.
-- **`fabric workspace`:** This command creates, shows or deletes the workspace and the `SUPPLY_DEMO` Lakehouse.
+- **`fabric workspace`:** This command creates, shows or deletes the workspace and the `SUPPLY_DEMO` Lakehouse. `delete` needs `FABRIC_WORKSPACE_ID`, because it never finds the workspace by name.
 - **`fabric smoke-load`:** This command loads one parquet file into `dbo`.
 - **`fabric smoke-tsql`:** This command checks the recursive CTE trap and the dashed NDC trap.
 - **`fabric load`:** This command runs `pharma-load fabric`, then `pharma-load verify --platform fabric`.
@@ -377,7 +377,7 @@ Each folder's `conftest.py` provides its fakes and fixtures:
 - **`pharma_eval`:** The fixtures give a test principal and a tool context. `pharma_eval/agent/fakes.py` provides the fake SQL backend, Genie client, clock and scripted model.
 - **`pharma_infra`:** `FakeShell`, `Asker` and `FakeEngine` replace subprocess calls, prompts and SQL connections.
 
-One group needs Docker. `tests/pharma_semantic_neo4j/test_integration_docker.py` carries the `docker` marker and starts a local Neo4j container. It skips when Docker is not available. Run `uv run pytest -m "not docker"` to leave it out.
+One group needs Docker. `tests/pharma_semantic_neo4j/test_integration_docker.py` carries the `docker` marker and starts a local Neo4j container. A plain `uv run pytest` leaves it out. Run `uv run pytest -m docker` to run it. It skips when Docker is not available.
 
 Run these checks before you push:
 

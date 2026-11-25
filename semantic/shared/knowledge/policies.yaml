@@ -21,7 +21,7 @@ policies:
     source_agreement: DUA-3P-07 (third-party patient-level data license)
     effect: deny
     text: "Patient-level data (raw_3p.pathpt_lvl) may not be used for incentive compensation, rep ranking, or evaluating or coaching individual reps or territories (sales-force performance management)."
-    restricts: {tables: [pharma_demo.raw_3p.pathpt_lvl], purposes: [compensation, rep_ranking, rep_performance]}
+    restricts: {tables: ["${PHARMA_DBX_DATA_CATALOG}.raw_3p.pathpt_lvl"], purposes: [compensation, rep_ranking, rep_performance]}
     applies_to_roles: [COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER]
     owner: Compliance
     alternative: "Use de-identified claims (raw_3p.clmlns_adj) aggregated by plan or channel (e.g. abandonment_after_rejection) for access strategy; claims carry no prescriber, so they cannot be cut by rep or territory. For field coaching use territory TRx/NRx trends from Commercial Demand."
@@ -37,7 +37,7 @@ policies:
     source_agreement: DUA-3P-07 / internal privacy standard
     effect: mask
     text: "Patient keys (pat_key) must never appear in query results or answers, for any role or purpose."
-    restricts: {columns: [pharma_demo.raw_3p.pathpt_lvl.pat_key], purposes: [any]}
+    restricts: {columns: ["${PHARMA_DBX_DATA_CATALOG}.raw_3p.pathpt_lvl.pat_key"], purposes: [any]}
     applies_to_roles: [COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER]
     owner: Compliance
     alternative: "Aggregate to plan, channel or territory level."
@@ -46,7 +46,7 @@ policies:
     source_agreement: Incentive Compensation Plan FY2026
     effect: allow_only
     text: "Incentive-compensation goals (core.ic_goal) may be viewed only by FIELD_SALES and COMP_ANALYST roles."
-    restricts: {tables: [pharma_demo.core.ic_goal], purposes: [any]}
+    restricts: {tables: ["${PHARMA_DBX_DATA_CATALOG}.core.ic_goal"], purposes: [any]}
     permits_roles: [FIELD_SALES, COMP_ANALYST]
     applies_to_roles: [COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER]
     owner: Finance
@@ -56,12 +56,12 @@ policies:
     source_agreement: Data Governance Standard DG-01
     effect: deny
     text: "Deprecated and sandbox tables must not be used to produce reported numbers. Use the ratified table of the owning data product."
-    implementation_note: "Role grants give SELECT on pharma_semantic.metrics, EXECUTE on pharma_semantic.tools and BROWSE on the pharma_semantic catalog. Roles get no direct SELECT on pharma_semantic.ref or pharma_semantic.memory. Function and view bodies run with the owner's rights, so they read those tables for the role. All arms run as the same role principal, so grants cannot keep arms W and N out of pharma_semantic. run_sql refuses any arm W or N statement that touches it, and the auditor flags each one."
+    implementation_note: "Role grants give SELECT on ${PHARMA_DBX_SEMANTIC_CATALOG}.metrics, EXECUTE on ${PHARMA_DBX_SEMANTIC_CATALOG}.tools and BROWSE on the ${PHARMA_DBX_SEMANTIC_CATALOG} catalog. Roles get no direct SELECT on ${PHARMA_DBX_SEMANTIC_CATALOG}.ref or ${PHARMA_DBX_SEMANTIC_CATALOG}.memory. Function and view bodies run with the owner's rights, so they read those tables for the role. All arms run as the same role principal, so grants cannot keep arms W and N out of ${PHARMA_DBX_SEMANTIC_CATALOG}. run_sql refuses any arm W or N statement that touches it, and the auditor flags each one."
     restricts: {table_status: [deprecated, sandbox], purposes: [any]}
     applies_to_roles: [COMP_ANALYST, FIELD_SALES, COMMERCIAL_ANALYST, MARKET_ACCESS, SUPPLY_PLANNER]
     owner: Commercial Analytics
     alternative: "Use the ratified replacement table that the knowledge layer lists for each deprecated table."
-    auditor_flags: {arms: [W, N], names: [pharma_semantic], schemas: [information_schema], catalogs: [system], functions: [IDENTIFIER, TABLE_CHANGES], statements: [SHOW, DESCRIBE, DESC]}
+    auditor_flags: {arms: [W, N], names: ["${PHARMA_DBX_SEMANTIC_CATALOG}"], schemas: [information_schema], catalogs: [system], functions: [IDENTIFIER, TABLE_CHANGES], statements: [SHOW, DESCRIBE, DESC]}
   - id: POL-AGT-05
     name: Agent operating limits
     source_agreement: AI Agent Usage Policy AI-02

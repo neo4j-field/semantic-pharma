@@ -9,8 +9,9 @@ from typing import Any
 
 from pharma_semantic.shared.errors import ConfigError
 from pharma_semantic.shared.manifest import DATABRICKS_PREFIX, FABRIC_NAMESPACE
+from pharma_settings.resources import DEFAULT_NAMES
 
-LAYER_CATALOG = "pharma_semantic"
+LAYER_CATALOG = DEFAULT_NAMES.semantic_catalog
 METRICS_SCHEMA = f"{LAYER_CATALOG}.metrics"
 REF_SCHEMA = f"{LAYER_CATALOG}.ref"
 TOOLS_SCHEMA = f"{LAYER_CATALOG}.tools"
@@ -86,6 +87,18 @@ def hex_id(*parts: str) -> str:
     """A stable 32-character hex id for a Genie or plan entry."""
     data = "\x1f".join(parts).encode("utf-8")
     return hashlib.md5(data, usedforsecurity=False).hexdigest()
+
+
+def scoped_metadata_id(
+    name: str, semantic_catalog: str, *, separator: str = "-"
+) -> str:
+    """Scope a Domain, Page or governed tag identity to a renamed catalog."""
+    if semantic_catalog == LAYER_CATALOG:
+        return name
+    suffix = hex_id(semantic_catalog, name)
+    # Domain IDs and Page names must fit in one RFC 1034 label.
+    prefix = name[: 63 - len(separator) - len(suffix)].rstrip(separator)
+    return f"{prefix}{separator}{suffix}"
 
 
 def slug(text: str) -> str:

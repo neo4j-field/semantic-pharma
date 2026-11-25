@@ -15,16 +15,16 @@ Databricks secrets that expire soon, expire today or have expired.
 from __future__ import annotations
 
 import argparse
-import configparser
 import re
 import stat
 from datetime import UTC, date, datetime
 from pathlib import Path
 
 from pharma_infra.core.cli import CommandGroup, add_group
-from pharma_infra.core.context import REPO_DIR, Context
+from pharma_infra.core.context import REPO_DIR, Context, InfraConfigError
 from pharma_infra.core.roles import role_names
 from pharma_settings import SAMPLE_ENV_FILE, read_env_file, shell_overrides
+from pharma_settings.databricks_profiles import ConfigFileError, read_profiles
 
 DEFAULT_SECRETS_DIR = Path("~/.config/semantic-pharma")
 DATABRICKS_CFG = "databrickscfg"
@@ -71,21 +71,23 @@ def _secrets_dir(ctx: Context, source: Path | None) -> Path:
 
 
 def _from_databrickscfg(ctx: Context, path: Path) -> dict[str, str]:
-    parser = configparser.ConfigParser(interpolation=None)
-    parser.read(path)
+    try:
+        profiles = read_profiles(path)
+    except ConfigFileError as err:
+        raise InfraConfigError(str(err)) from err
     found: dict[str, str] = {}
     for names in role_names():
-        profile = f"role_{names.role.value.lower()}"
-        if not parser.has_section(profile):
-            ctx.warn(f"{path.name} has no [{profile}] profile")
+        name = f"role_{names.role.value.lower()}"
+        profile = profiles.get(name)
+        if profile is None:
+            ctx.warn(f"{path.name} has no [{name}] profile")
             continue
-        section = parser[profile]
-        if section.get("client_id"):
-            found[names.dbx_client_id_key] = section["client_id"]
-        if section.get("client_secret"):
-            found[names.dbx_client_secret_key] = section["client_secret"]
-        if section.get("host") and "DATABRICKS_HOST" not in found:
-            found["DATABRICKS_HOST"] = section["host"]
+        if profile.client_id:
+            found[names.dbx_client_id_key] = profile.client_id
+        if profile.client_secret:
+            found[names.dbx_client_secret_key] = profile.client_secret
+        if profile.host and "DATABRICKS_HOST" not in found:
+            found["DATABRICKS_HOST"] = profile.host
     return found
 
 

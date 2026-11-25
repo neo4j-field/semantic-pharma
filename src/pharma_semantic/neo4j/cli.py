@@ -137,7 +137,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="pharma-neo", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
 
-    render = sub.add_parser("render", help="write schema.cypher and load.cypher")
+    render = sub.add_parser("render", help="write schema and load statements")
     render.add_argument("--out", type=Path, default=cypher.CYPHER_DIR)
     render.set_defaults(func=cmd_render)
 

@@ -32,11 +32,12 @@ from pharma_infra.core.databricks import (
 from pharma_infra.core.names import (
     PHARMA_ROLES,
     PHARMA_SEMANTIC_CATALOG,
-    SUPPLY_FOREIGN_CATALOG,
 )
 from pharma_infra.core.roles import role_names
 from pharma_infra.core.templates import sql_statements
 from pharma_infra.databricks.catalogs import catalog_exists, exists
+from pharma_infra.databricks.warehouse import verify_named_warehouse
+from pharma_settings.resources import same_workspace_path
 
 SQL_DIR = INFRA_DIR / "databricks" / "sql"
 GRANTS_PHARMA_SQL = SQL_DIR / "grants_pharma.sql"
@@ -48,8 +49,6 @@ GENIE_SPACE_FILES = (
     REPO_DIR / "data" / "semantic" / "databricks" / "genie" / "serialized_space.json",
     REPO_DIR / "semantic" / "databricks" / "genie" / "serialized_space.json",
 )
-LAYER_PREFIX = f"{PHARMA_SEMANTIC_CATALOG}."
-METRICS_PREFIX = f"{PHARMA_SEMANTIC_CATALOG}.metrics."
 
 # What commit 7f79556 granted on the pharma_semantic catalog and commit e9e77eb
 # narrowed to schema grants. USE CATALOG is still granted, so it is not legacy.
@@ -116,12 +115,14 @@ def genie_tables(files: tuple[Path, ...] | None = None) -> tuple[Path, list[str]
     return path, tables
 
 
-def layer_tables(tables: list[str]) -> list[str]:
+def layer_tables(
+    tables: list[str], catalog: str = PHARMA_SEMANTIC_CATALOG
+) -> list[str]:
     """The pharma_semantic tables outside pharma_semantic.metrics."""
     return [
         t
         for t in tables
-        if t.startswith(LAYER_PREFIX) and not t.startswith(METRICS_PREFIX)
+        if t.startswith(f"{catalog}.") and not t.startswith(f"{catalog}.metrics.")
     ]
 
 
@@ -133,7 +134,9 @@ def _normal(privilege: str) -> str:
     return " ".join(privilege.replace("_", " ").upper().split())
 
 
-def legacy_grants(rows: Rows) -> dict[str, list[str]]:
+def legacy_grants(
+    rows: Rows, catalog: str = LEGACY_CATALOG, groups: tuple[str, ...] = PHARMA_ROLES
+) -> dict[str, list[str]]:
     """The legacy privileges each role holds, from SHOW GRANTS ON CATALOG rows.
 
     The rows are principal, action type, object type and object key. Only
@@ -145,22 +148,23 @@ def legacy_grants(rows: Rows) -> dict[str, list[str]]:
             continue
         principal = str(row[0]).strip("`")
         privilege = _normal(str(row[1]))
-        on_catalog = str(row[2]).upper() == "CATALOG" and str(row[3]) == LEGACY_CATALOG
-        if principal in PHARMA_ROLES and privilege in LEGACY_PRIVILEGES and on_catalog:
+        on_catalog = str(row[2]).upper() == "CATALOG" and str(row[3]) == catalog
+        if principal in groups and privilege in LEGACY_PRIVILEGES and on_catalog:
             held = found.setdefault(principal, [])
             if privilege not in held:
                 held.append(privilege)
     return {
         role: [p for p in LEGACY_PRIVILEGES if p in found[role]]
-        for role in PHARMA_ROLES
+        for role in groups
         if role in found
     }
 
 
 def _legacy(ctx: Context, warehouse: str, revoke: bool) -> None:
+    catalog = ctx.resources.semantic_catalog
     rows = run_sql(
         ctx,
-        f"SHOW GRANTS ON CATALOG {LEGACY_CATALOG}",
+        f"SHOW GRANTS ON CATALOG {catalog}",
         warehouse_id=warehouse,
         changes=False,
     )
@@ -168,21 +172,21 @@ def _legacy(ctx: Context, warehouse: str, revoke: bool) -> None:
         action = "revoke" if revoke else "list"
         ctx.log(f"[dry-run] Would {action} the legacy grants that SHOW GRANTS finds.")
         return
-    found = legacy_grants(rows)
+    found = legacy_grants(rows, catalog, ctx.resources.role_groups)
     if not found:
-        ctx.log(f"No legacy grants on catalog {LEGACY_CATALOG}.")
+        ctx.log(f"No legacy grants on catalog {catalog}.")
         return
     for role, privileges in found.items():
         listed = ", ".join(privileges)
         if not revoke:
             ctx.warn(
-                f"Legacy grant: {listed} ON CATALOG {LEGACY_CATALOG} TO `{role}`. "
+                f"Legacy grant: {listed} ON CATALOG {catalog} TO `{role}`. "
                 "Re-run with --revoke-legacy to revoke it."
             )
             continue
         run_sql(
             ctx,
-            f"REVOKE {listed} ON CATALOG {LEGACY_CATALOG} FROM `{role}`",
+            f"REVOKE {listed} ON CATALOG {catalog} FROM `{role}`",
             warehouse_id=warehouse,
         )
 
@@ -197,11 +201,11 @@ def _warehouse_can_use(ctx: Context, warehouse: str) -> None:
         WarehouseAccessControlRequest(
             group_name=role, permission_level=WarehousePermissionLevel.CAN_USE
         )
-        for role in PHARMA_ROLES
+        for role in ctx.resources.role_groups
     ]
     ctx.change(
         f"update permissions on warehouse {warehouse}: CAN_USE for "
-        + ", ".join(PHARMA_ROLES),
+        + ", ".join(ctx.resources.role_groups),
         lambda: ctx.workspace().warehouses.update_permissions(
             warehouse, access_control_list=acl
         ),
@@ -241,11 +245,12 @@ def run(
     """
     ctx.require_env("DATABRICKS_WAREHOUSE_ID")
     warehouse = ctx.get("DATABRICKS_WAREHOUSE_ID")
+    resources = ctx.resources
     question = f"Run the UC grants on warehouse {warehouse}?"
     if revoke_legacy:
         question = (
-            f"Run the UC grants and revoke the legacy grants on {LEGACY_CATALOG} "
-            f"on warehouse {warehouse}?"
+            "Run the UC grants and revoke the legacy grants on "
+            f"{resources.semantic_catalog} on warehouse {warehouse}?"
         )
     space_id = ctx.get(GENIE_SPACE_ENV)
     if space_id:
@@ -254,21 +259,39 @@ def run(
             "each role can open it."
         )
     ctx.confirm(f"{question} This starts the warehouse if it is stopped.")
-
-    has_supply = _found(
-        ctx,
-        catalog_exists(ctx, SUPPLY_FOREIGN_CATALOG),
-        f"Catalog {SUPPLY_FOREIGN_CATALOG}",
-        f"Catalog {SUPPLY_FOREIGN_CATALOG} not found yet. Skipping its grants. "
-        "Re-run after pharma-infra databricks federation create.",
-    )
+    verify_named_warehouse(ctx, warehouse)
+    if space_id:
+        _verify_genie_target(ctx, space_id)
 
     # Genie reads these tables as the user, so each needs a table grant once
     # pharma-dbx deploy has created it.
     space_file, tables = genie_tables()
     ctx.log(f"Genie table list: {space_file}")
+    if space_file == GENIE_SPACE_FILES[1]:
+        tables = [resources.physical(table) for table in tables]
+    else:
+        catalogs = {
+            resources.data_catalog,
+            resources.semantic_catalog,
+            resources.foreign_catalog,
+        }
+        unexpected = sorted({table.partition(".")[0] for table in tables} - catalogs)
+        if unexpected:
+            raise InfraError(
+                f"{space_file} references unexpected catalogs: "
+                f"{', '.join(unexpected)}. "
+                "Recompile for this environment before grants."
+            )
+    has_supply = _found(
+        ctx,
+        catalog_exists(ctx, resources.foreign_catalog),
+        f"Catalog {resources.foreign_catalog}",
+        f"Catalog {resources.foreign_catalog} not found yet. Skipping its grants. "
+        "Re-run after pharma-infra databricks federation create.",
+    )
+
     found_tables = []
-    for table in layer_tables(tables):
+    for table in layer_tables(tables, resources.semantic_catalog):
         if _found(
             ctx,
             table_exists(ctx, table),
@@ -278,14 +301,20 @@ def run(
         ):
             found_tables.append(table)
 
-    for role in PHARMA_ROLES:
-        statements = sql_statements(GRANTS_PHARMA_SQL, {"ROLE": role})
+    for role in ctx.resources.role_groups:
+        statements = sql_statements(
+            GRANTS_PHARMA_SQL, {"ROLE": role}, resources=ctx.resources
+        )
         for table in found_tables:
             statements += sql_statements(
-                GRANTS_LAYER_TABLE_SQL, {"ROLE": role, "LAYER_TABLE": table}
+                GRANTS_LAYER_TABLE_SQL,
+                {"ROLE": role, "LAYER_TABLE": table},
+                resources=ctx.resources,
             )
         if has_supply:
-            statements += sql_statements(GRANTS_SUPPLY_SQL, {"ROLE": role})
+            statements += sql_statements(
+                GRANTS_SUPPLY_SQL, {"ROLE": role}, resources=ctx.resources
+            )
         for statement in statements:
             run_sql(ctx, statement, warehouse_id=warehouse)
 
@@ -301,6 +330,35 @@ def run(
     return 0 if _check_genie_access(ctx, space_id, make_role_client) else 1
 
 
+def _verify_genie_target(ctx: Context, space_id: str) -> None:
+    title = ctx.get("PHARMA_GENIE_SPACE_TITLE")
+    parent = ctx.get("GENIE_PARENT_PATH")
+    if not (title or parent):
+        return
+    space = ctx.read(
+        f"genie get-space {space_id} # check grant target",
+        lambda: ctx.workspace().genie.get_space(space_id),
+        None,
+    )
+    if ctx.dry_run:
+        return
+    if space is None:
+        raise InfraError(f"Genie space {space_id} did not return target metadata.")
+    expected_title = title or ctx.resources.genie_title
+    if space.title != expected_title:
+        raise InfraError(
+            f"Genie space {space_id} has title {space.title!r}, "
+            f"expected {expected_title!r}. Check {GENIE_SPACE_ENV}."
+        )
+    if parent and (
+        not space.parent_path or not same_workspace_path(space.parent_path, parent)
+    ):
+        raise InfraError(
+            f"Genie space {space_id} has parent path {space.parent_path!r}, "
+            f"expected {parent!r}. Check {GENIE_SPACE_ENV}."
+        )
+
+
 def _genie_can_run(ctx: Context, space_id: str) -> None:
     """Add CAN_RUN on the Genie space for every role group.
 
@@ -310,11 +368,11 @@ def _genie_can_run(ctx: Context, space_id: str) -> None:
     """
     acl = [
         AccessControlRequest(group_name=role, permission_level=PermissionLevel.CAN_RUN)
-        for role in PHARMA_ROLES
+        for role in ctx.resources.role_groups
     ]
     ctx.change(
         f"update permissions on genie space {space_id}: CAN_RUN for "
-        + ", ".join(PHARMA_ROLES),
+        + ", ".join(ctx.resources.role_groups),
         lambda: ctx.workspace().permissions.update(
             "genie", space_id, access_control_list=acl
         ),
@@ -331,7 +389,7 @@ def _check_genie_access(
     check. Returns False when any role failed.
     """
     ok = True
-    for names in role_names():
+    for names in role_names(env=ctx.env):
         client_id = ctx.get(names.dbx_client_id_key)
         client_secret = ctx.get(names.dbx_client_secret_key)
         label = f"genie get-space {space_id} as {names.name}"

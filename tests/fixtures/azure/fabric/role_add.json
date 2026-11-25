@@ -1,0 +1,23 @@
+{
+  "source": "docs",
+  "doc": "https://learn.microsoft.com/en-us/rest/api/fabric/core/workspaces/add-workspace-role-assignment",
+  "request": {
+    "method": "POST",
+    "url": "https://api.fabric.microsoft.com/v1/workspaces/11111111-1111-4111-8111-111111111111/roleAssignments"
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "Location": "https://api.fabric.microsoft.com/v1/workspaces/11111111-1111-4111-8111-111111111111/roleAssignments/66666666-6666-4666-8666-666666666666"
+    },
+    "body": {
+      "id": "66666666-6666-4666-8666-666666666666",
+      "principal": {
+        "id": "66666666-6666-4666-8666-666666666666",
+        "type": "ServicePrincipal"
+      },
+      "role": "Contributor"
+    }
+  }
+}

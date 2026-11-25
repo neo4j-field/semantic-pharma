@@ -1,0 +1,55 @@
+{
+  "source": "recorded",
+  "doc": null,
+  "request": {
+    "method": "GET",
+    "url": "https://api.fabric.microsoft.com/v1/capacities"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "value": [
+        {
+          "id": "ffffffff-ffff-4fff-8fff-000000000005",
+          "displayName": "Other Item 5",
+          "sku": "F4",
+          "region": "West US",
+          "state": "Active",
+          "azureResourceId": "/subscriptions/ffffffff-ffff-4fff-8fff-000000000007/resourceGroups/OtherRG6/providers/Microsoft.Fabric/capacities/othercap7"
+        },
+        {
+          "id": "22222222-2222-4222-8222-222222222222",
+          "displayName": "pharmacap",
+          "sku": "F2",
+          "region": "East US",
+          "state": "Inactive",
+          "azureResourceId": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/TestRG/providers/Microsoft.Fabric/capacities/pharmacap"
+        },
+        {
+          "id": "ffffffff-ffff-4fff-8fff-000000000008",
+          "displayName": "Other Item 8",
+          "sku": "FTL64",
+          "region": "West US",
+          "state": "Active"
+        },
+        {
+          "id": "ffffffff-ffff-4fff-8fff-000000000009",
+          "displayName": "Other Item 9",
+          "sku": "FTL64",
+          "region": "West US",
+          "state": "Active"
+        },
+        {
+          "id": "ffffffff-ffff-4fff-8fff-000000000010",
+          "displayName": "Other Item 10",
+          "sku": "PP3",
+          "region": "West US",
+          "state": "Active"
+        }
+      ]
+    }
+  }
+}

@@ -1,9 +1,14 @@
 """``pharma-infra teardown smoke|all``: remove the smoke objects or every resource.
 
 ``smoke`` removes every object the P1 smoke tests create and leaves the
-infrastructure in place:
+infrastructure in place. Before it asks or removes anything, it checks
+FABRIC_WORKSPACE_NAME and FABRIC_LAKEHOUSE_NAME against FABRIC_WORKSPACE_ID and
+FABRIC_LAKEHOUSE_ID with ``verify_target``, so a stale id cannot point the
+deletes at another Lakehouse. A mismatch raises and removes nothing.
 
-- Fabric: Files/smoke in the Lakehouse, and the smoke table dbo.<FABRIC_SMOKE_TABLE>.
+- Fabric: Files/smoke in the Lakehouse, and the smoke table dbo.<FABRIC_SMOKE_TABLE>,
+  through the OneLake API. A deleted table is followed by a SQL endpoint
+  metadata refresh.
 - Databricks: the Genie space "semantic-pharma P1 smoke" and the schema
   pharma_demo.p1_smoke.
 - Local: the generated smoke parquet file.
@@ -13,7 +18,16 @@ runs RETURN 1 only, so it leaves nothing behind.
 
 ``all`` deletes every resource the infra commands create, in reverse dependency
 order. Each step runs the owning command's ``delete``. A failed step is reported
-and the rest still run.
+and the rest still run. Before any capacity resume it reads the Fabric target
+settings, and a missing FABRIC_WORKSPACE_NAME stops it with nothing sent. After
+the resume and before the first delete, it checks the Fabric target the same
+way. A mismatch stops the whole teardown and deletes nothing. A failed read is
+a failed step. When FABRIC_LAKEHOUSE_ID is unset, the setup is half built: only
+the workspace is checked, and the smoke step is skipped, since the workspace
+step deletes what is left. A "Smoke Genie space" step still trashes the smoke
+Genie space. The Aura instance is kept unless --delete-aura is passed: without
+it the Aura step is skipped and listed in the summary. --delete-aura without
+AURA_INSTANCE_ID stops before the confirm, with nothing read or sent.
 """
 
 from __future__ import annotations
@@ -28,20 +42,33 @@ from databricks.sdk.errors import DatabricksError
 from databricks.sdk.service.dashboards import GenieSpace
 
 from pharma_infra.core.cli import CommandGroup, add_group
-from pharma_infra.core.context import REPO_DIR, Context, InfraError
+from pharma_infra.core.context import (
+    REPO_DIR,
+    Context,
+    InfraConfigError,
+    InfraError,
+)
 from pharma_infra.core.names import (
-    PHARMA_DEMO_CATALOG,
-    SMOKE_GENIE_TITLE,
     SMOKE_SCHEMA,
 )
 from pharma_infra.databricks import catalogs, federation, principals, warehouse
 from pharma_infra.databricks.smoke import smoke_space_ids
 from pharma_infra.fabric import capacity, workspace
 from pharma_infra.fabric import principals as fabric_principals
-from pharma_infra.fabric.smoke import SMOKE_FABRIC_DIR, SMOKE_TABLE
-from pharma_infra.fabric.workspace import DEFAULT_LAKEHOUSE, fab_exists, lakehouse_path
+from pharma_infra.fabric.smoke import (
+    SMOKE_FABRIC_DIR,
+    SMOKE_TABLE,
+    LakehouseFolders,
+    lakehouse_folders,
+    refresh_label,
+    verify_label,
+)
+from pharma_infra.fabric.workspace import DEFAULT_LAKEHOUSE
 from pharma_infra.neo4j import aura
 from pharma_load.engines import EngineError
+from pharma_load.fabric_api import FABRIC_API, FabricApiError, FabricClient, Pacing
+from pharma_load.fabric_items import FabricItems
+from pharma_load.fabric_loader import OneLakeApiLoader
 from pharma_load.report import LoadError
 from pharma_semantic.shared.errors import ConfigError
 from pharma_settings import EnvFileError
@@ -62,25 +89,36 @@ The Aura smoke test runs RETURN 1 only, so it leaves nothing behind.
                        P2 loader has loaded the real table under the same name.
 
 Needs: FABRIC_WORKSPACE_NAME FABRIC_LAKEHOUSE_NAME (default SUPPLY_DEMO)
+       FABRIC_WORKSPACE_ID FABRIC_LAKEHOUSE_ID, "az login" for the token
        DATABRICKS_CONFIG_PROFILE or DATABRICKS_HOST
        FABRIC_SMOKE_TABLE (default MATERIAL_NDC_XREF)
+       GENIE_PARENT_PATH for automatic deletion of a unique smoke Genie space
 Cost: none. The warehouse is not needed. Fabric calls need the capacity active.
 """
 
 ALL_EPILOG = """\
 Deletes every resource the infra commands create, in reverse dependency order:
-  smoke objects, the Aura instance, the OneLake federation objects and access
-  connector, the Databricks role principals and groups, the Fabric role
-  principals (Entra apps) and their group, the UC catalogs, the SQL warehouse,
-  the Fabric workspace and the Fabric capacity.
+  smoke objects, the Aura instance (only with --delete-aura), the OneLake
+  federation objects and access connector, the Databricks role principals and
+  groups, the Fabric role principals (Entra apps) and their group, the UC
+  catalogs, the SQL warehouse, the Fabric workspace and the Fabric capacity.
 Each step runs the owning command's delete. A failed step is reported and the
-rest still run. Data in the catalogs, the Lakehouse and Aura is lost.
+rest still run. Data in the catalogs and the Lakehouse is lost.
+The Aura instance is kept unless --delete-aura is passed.
+Before the first delete, a set FABRIC_WORKSPACE_ID is checked against
+FABRIC_WORKSPACE_NAME and FABRIC_LAKEHOUSE_NAME. A missing
+FABRIC_WORKSPACE_NAME stops the teardown before the capacity is resumed. A
+mismatch stops it, suspends a capacity it resumed, and deletes nothing. Without
+FABRIC_LAKEHOUSE_ID only the workspace is checked, and the smoke objects step
+is skipped except for the smoke Genie space.
 Without --yes it asks you to type 'delete everything'. The steps then do not
 ask again.
 
+  --delete-aura  Delete the Aura instance too. It needs AURA_INSTANCE_ID, and
+                 stops before the confirm and any delete when it is unset.
+
 Needs: the settings of each command it runs. A step whose settings are missing
-       fails and is reported at the end. Set AURA_INSTANCE_ID to delete the
-       Aura instance.
+       fails and is reported at the end. --delete-aura needs AURA_INSTANCE_ID.
 Cost: stops every charge. A paused capacity is resumed first so the Fabric
       workspace can be deleted. That bills for the few minutes the teardown takes.
 """
@@ -93,6 +131,44 @@ STEP_ERRORS = (
     EngineError,
     LoadError,
 )
+RESUME_STEP = "Resume Fabric capacity for teardown"
+TARGET_STEP = "Verify Fabric target"
+NO_LAKEHOUSE = "FABRIC_LAKEHOUSE_ID unset"
+STOPPED = "Teardown stopped before any delete."
+AURA_STEP = "Aura instance"
+
+
+class TargetMismatchError(Exception):
+    """The Fabric target exists but its id or name differs from the settings.
+
+    It derives from ``Exception`` only, so the ``STEP_ERRORS`` handler cannot
+    catch it and ``teardown all`` stops.
+    """
+
+
+@dataclasses.dataclass(frozen=True)
+class Skipped:
+    """A ``teardown all`` step that does not run, why, and what it leaves."""
+
+    reason: str
+    left: str = ""
+
+
+AURA_KEPT = Skipped("Aura is kept", "Pass --delete-aura to delete it.")
+
+
+@dataclasses.dataclass(frozen=True)
+class FabricTarget:
+    """The Fabric ids and the names they must have.
+
+    ``lakehouse_id`` is None for a half-built setup, so only the workspace is
+    checked.
+    """
+
+    workspace_id: str
+    lakehouse_id: str | None
+    workspace_name: str
+    lakehouse_name: str
 
 
 def _schema_exists(ctx: Context, full_name: str) -> bool:
@@ -116,44 +192,114 @@ def _trash_space(ctx: Context, space_id: str) -> None:
     )
 
 
+def _smoke_work_dir() -> Path:
+    """The local smoke parquet folder, written by pharma-infra fabric smoke-load."""
+    return Path(tempfile.gettempdir()) / SMOKE_WORK_DIR
+
+
+def _remove_smoke_genie(ctx: Context) -> None:
+    """Trash the one smoke Genie space in GENIE_PARENT_PATH. No Lakehouse needed.
+
+    Several matching spaces warn and trash nothing. An unset GENIE_PARENT_PATH
+    warns, since an unscoped match could be another deployment's space.
+    """
+    parent_path = ctx.get("GENIE_PARENT_PATH")
+    if parent_path:
+        placeholder = [
+            GenieSpace(
+                space_id="<space-id>",
+                title=ctx.resources.smoke_genie_title,
+                parent_path=parent_path,
+            )
+        ]
+        space_ids = smoke_space_ids(ctx, placeholder, parent_path=parent_path)
+        if len(space_ids) == 1:
+            _trash_space(ctx, space_ids[0])
+        elif space_ids:
+            ctx.warn(
+                f"Found multiple matching Genie spaces in {parent_path}: "
+                f"{', '.join(space_ids)}. "
+                "Verify which space belongs to this deployment."
+            )
+    else:
+        ctx.warn("Skipping smoke Genie cleanup. To scope it, set GENIE_PARENT_PATH.")
+
+
+def _remove_fabric_smoke(
+    ctx: Context,
+    folders: LakehouseFolders,
+    loader: OneLakeApiLoader,
+    table: str | None,
+) -> None:
+    """Delete Files/smoke and, unless ``table`` is None, the smoke table.
+
+    A deleted table is followed by a SQL endpoint metadata refresh, so the
+    endpoint stops listing it.
+    """
+    files = f"Files/{SMOKE_FABRIC_DIR}"
+    if folders.exists(files) or ctx.dry_run:
+        folders.delete(files)
+    if table is None:
+        return
+    deleted = False
+    for path in (f"Tables/dbo/{table}", f"Tables/{table}"):
+        if folders.exists(path) or ctx.dry_run:
+            folders.delete(path)
+            deleted = True
+    if deleted:
+        ctx.change(
+            refresh_label(folders.workspace_id, folders.lakehouse_id),
+            loader.refresh_metadata,
+        )
+
+
 def smoke(ctx: Context, keep_fabric_table: bool) -> int:
     """Remove the smoke files, the Genie space, the smoke schema and the table.
 
     ``keep_fabric_table`` leaves dbo.<FABRIC_SMOKE_TABLE> in place, for when the
     P2 loader has loaded the real table under the same name.
-    """
-    ctx.require_cmd("fab")
-    ctx.require_env("FABRIC_WORKSPACE_NAME")
-    ctx.default_env("FABRIC_LAKEHOUSE_NAME", DEFAULT_LAKEHOUSE)
-    table = ctx.default_env("FABRIC_SMOKE_TABLE", SMOKE_TABLE)
-    lh = lakehouse_path(ctx)
-    schema = f"{PHARMA_DEMO_CATALOG}.{SMOKE_SCHEMA}"
 
+    The names are checked against the ids first, so a stale id raises
+    ``LoadError`` before anything is removed.
+    """
+    ctx.require_env(
+        "FABRIC_WORKSPACE_NAME", "FABRIC_WORKSPACE_ID", "FABRIC_LAKEHOUSE_ID"
+    )
+    workspace_name = ctx.get("FABRIC_WORKSPACE_NAME")
+    lakehouse = ctx.default_env("FABRIC_LAKEHOUSE_NAME", DEFAULT_LAKEHOUSE)
+    folders = lakehouse_folders(ctx)
+    loader = OneLakeApiLoader(
+        ctx.azure(),
+        folders.workspace_id,
+        folders.lakehouse_id,
+        pacing=Pacing(sleep=ctx.sleep),
+    )
+    ctx.read(
+        verify_label(folders.workspace_id, folders.lakehouse_id),
+        lambda: loader.verify_target(workspace_name, lakehouse),
+        None,
+    )
+    table = ctx.default_env("FABRIC_SMOKE_TABLE", SMOKE_TABLE)
+    schema = f"{ctx.resources.data_catalog}.{SMOKE_SCHEMA}"
+
+    parent_path = ctx.get("GENIE_PARENT_PATH")
+    genie_target = f", the smoke Genie space in {parent_path}" if parent_path else ""
+    files = f"the smoke files in Lakehouse {lakehouse} of workspace {workspace_name}"
     if keep_fabric_table:
         ctx.confirm(
-            f"Remove the smoke files, Genie space and {schema}? "
-            "The Fabric table is kept."
+            f"Remove {files}{genie_target} and {schema}? The Fabric table is kept."
         )
     else:
         ctx.confirm(
-            f"Remove the smoke files, Genie space, {schema} and Fabric table "
-            f"dbo.{table}? If P2 has loaded the real table, re-run with "
-            "--keep-fabric-table."
+            f"Remove {files}{genie_target}, {schema} and "
+            f"Fabric table dbo.{table}? "
+            "If P2 has loaded the real table, re-run with --keep-fabric-table."
         )
 
-    # Fabric
-    files = f"{lh}/Files/{SMOKE_FABRIC_DIR}"
-    if fab_exists(ctx, files) or ctx.dry_run:
-        ctx.run(["fab", "rm", files, "-f"])
-    if not keep_fabric_table:
-        for path in (f"{lh}/Tables/dbo/{table}", f"{lh}/Tables/{table}"):
-            if fab_exists(ctx, path) or ctx.dry_run:
-                ctx.run(["fab", "rm", path, "-f"])
+    _remove_fabric_smoke(ctx, folders, loader, None if keep_fabric_table else table)
 
     # Databricks Genie space
-    placeholder = [GenieSpace(space_id="<space-id>", title=SMOKE_GENIE_TITLE)]
-    for space_id in smoke_space_ids(ctx, placeholder):
-        _trash_space(ctx, space_id)
+    _remove_smoke_genie(ctx)
 
     # Databricks smoke schema
     if _schema_exists(ctx, schema) or ctx.dry_run:
@@ -163,44 +309,207 @@ def smoke(ctx: Context, keep_fabric_table: bool) -> int:
         )
 
     # Local smoke parquet, written by pharma-infra fabric smoke-load
-    ctx.run(["rm", "-rf", str(Path(tempfile.gettempdir()) / SMOKE_WORK_DIR)])
+    ctx.run(["rm", "-rf", str(_smoke_work_dir())])
     logs = ctx.log_dir
     shown = logs.relative_to(REPO_DIR) if logs.is_relative_to(REPO_DIR) else logs
-    ctx.log(f"Smoke objects removed. Logs kept in {shown}.")
+    ctx.log(f"Smoke cleanup finished. Logs kept in {shown}.")
     return 0
 
 
 def _capacity_paused(ctx: Context) -> bool:
-    """True when the Fabric capacity exists and is paused. A dry run says no."""
+    """True when the Fabric capacity exists and is paused.
+
+    False when a capacity setting is unset, when the capacity is not found,
+    and in a dry run, which reads nothing. Any other failed read raises
+    ``InfraError``, so ``teardown all`` stops before it deletes anything.
+    """
     names = ("AZURE_SUBSCRIPTION_ID", "AZURE_RESOURCE_GROUP", "FABRIC_CAPACITY_NAME")
     if not all(ctx.get(name) for name in names):
         return False
-    done = ctx.execute(
-        ["az", "fabric", "capacity", "show",
-         "--resource-group", ctx.get("AZURE_RESOURCE_GROUP"),
-         "--capacity-name", ctx.get("FABRIC_CAPACITY_NAME"),
-         "--subscription", ctx.get("AZURE_SUBSCRIPTION_ID"),
-         "--query", "state", "-o", "tsv"]
-    )  # fmt: skip
-    return done.returncode == 0 and done.stdout.strip() == "Paused"
+    return capacity.state(ctx) == "Paused"
 
 
-def _steps(ctx: Context) -> list[tuple[str, Callable[[], object]]]:
-    """Every delete step, in reverse dependency order."""
-    steps: list[tuple[str, Callable[[], object]]] = []
-    if _capacity_paused(ctx):
-        steps.append(
-            ("Resume Fabric capacity for teardown", lambda: capacity.run(ctx, "resume"))
-        )
-    steps.append(("Smoke objects", lambda: smoke(ctx, keep_fabric_table=False)))
-    if ctx.get("AURA_INSTANCE_ID"):
-        steps.append(("Aura instance", lambda: aura.run(ctx, "delete")))
-    elif ctx.dry_run:
+def _fabric_target(ctx: Context) -> FabricTarget | None:
+    """The Fabric target to check, or None when FABRIC_WORKSPACE_ID is unset.
+
+    Raises ``InfraConfigError`` when the id is set but FABRIC_WORKSPACE_NAME is
+    not: without the name ``verify_target`` checks nothing. An unset
+    FABRIC_LAKEHOUSE_ID gives a target with no Lakehouse id.
+    """
+    if not ctx.get("FABRIC_WORKSPACE_ID"):
+        ctx.log("FABRIC_WORKSPACE_ID is not set. Skipping the Fabric target check.")
+        return None
+    ctx.require_env("FABRIC_WORKSPACE_NAME")
+    return FabricTarget(
+        workspace_id=ctx.get("FABRIC_WORKSPACE_ID"),
+        lakehouse_id=ctx.get("FABRIC_LAKEHOUSE_ID") or None,
+        workspace_name=ctx.get("FABRIC_WORKSPACE_NAME"),
+        lakehouse_name=ctx.default_env("FABRIC_LAKEHOUSE_NAME", DEFAULT_LAKEHOUSE),
+    )
+
+
+def _verify_target(ctx: Context, target: FabricTarget) -> None:
+    """Check the target with ``verify_target``, as ``smoke`` does.
+
+    A mismatch raises ``TargetMismatchError``. A failed read raises the
+    ``FabricApiError`` unchanged, so it stays a failed step. Without a Lakehouse
+    id only the workspace is checked.
+    """
+    lakehouse_id = target.lakehouse_id
+    if lakehouse_id is None:
+        _verify_workspace(ctx, target)
+        return
+    loader = OneLakeApiLoader(
+        ctx.azure(),
+        target.workspace_id,
+        lakehouse_id,
+        pacing=Pacing(sleep=ctx.sleep),
+    )
+    if ctx.dry_run:
         ctx.log(
-            "[dry-run] Would delete the Aura instance once AURA_INSTANCE_ID is set."
+            f"[dry-run] Would verify target Lakehouse {target.lakehouse_name} "
+            f"in workspace {target.workspace_name} before any delete."
         )
+    try:
+        ctx.read(
+            verify_label(target.workspace_id, lakehouse_id),
+            lambda: loader.verify_target(target.workspace_name, target.lakehouse_name),
+            None,
+        )
+    except FabricApiError:
+        raise  # A failed read, not a mismatch. Check first: it is a LoadError.
+    except LoadError as err:
+        raise TargetMismatchError(
+            f"The Fabric target does not match the settings. {err}"
+        ) from err
+
+
+def _verify_workspace(ctx: Context, target: FabricTarget) -> None:
+    """Check the workspace alone, for a setup half built without a Lakehouse.
+
+    As in ``verify_target``, the id must match in any case and the displayName
+    exactly. A mismatch raises ``TargetMismatchError``. A failed read raises
+    the ``FabricApiError`` unchanged, so it stays a failed step.
+    """
+    ctx.log("FABRIC_LAKEHOUSE_ID is not set. Checking the Fabric workspace only.")
+    if ctx.dry_run:
+        ctx.log(
+            f"[dry-run] Would verify target workspace {target.workspace_name} "
+            "(no Lakehouse) before any delete."
+        )
+    # Azure C2 folds this into the shared workspace helper.
+    items = FabricItems(FabricClient(ctx.azure(), Pacing(sleep=ctx.sleep)))
+    found = ctx.read(
+        f"GET {FABRIC_API}/workspaces/{target.workspace_id} # target check",
+        lambda: items.get_workspace(target.workspace_id),
+        None,
+    )
+    if found is None:  # A dry run reads nothing.
+        return
+    if found.id.lower() != target.workspace_id.lower():
+        key, expected, actual = "id", target.workspace_id, found.id
+    elif found.display_name != target.workspace_name:
+        key, expected, actual = "displayName", target.workspace_name, found.display_name
     else:
-        ctx.warn("AURA_INSTANCE_ID is not set. Skipping the Aura instance.")
+        return
+    raise TargetMismatchError(
+        "The Fabric target does not match the settings. "
+        "Get Fabric workspace for FABRIC_WORKSPACE_ID: "
+        f"expected {key} {expected!r}, got {actual!r}"
+    )
+
+
+def _run_step(
+    ctx: Context, name: str, step: Callable[[], object], failed: list[str]
+) -> bool:
+    """Run one step. A ``STEP_ERRORS`` failure is reported and returns False."""
+    ctx.log("")
+    ctx.log(f"=== {name}")
+    try:
+        step()
+    except STEP_ERRORS as err:
+        ctx.warn(f"Step failed: {name}: {err}")
+        failed.append(name)
+        return False
+    return True
+
+
+def _skip_step(ctx: Context, name: str, step: Skipped, skipped: list[str]) -> None:
+    """Report a step that does not run. It is never a failure."""
+    ctx.log("")
+    ctx.log(f"=== {name}")
+    line = f"Step skipped: {name}: {step.reason}"
+    ctx.warn(f"{line}. {step.left}" if step.left else line)
+    skipped.append(f"{name} ({step.reason})")
+
+
+def _suspend_again(ctx: Context) -> None:
+    """Undo the resume of this teardown. A failure warns, so the stop still shows."""
+    try:
+        capacity.run(ctx, "suspend")
+    except STEP_ERRORS as err:
+        ctx.warn(
+            f"Could not suspend the Fabric capacity again: {err}. "
+            "Run: pharma-infra fabric capacity suspend"
+        )
+
+
+def _suspend_after_failed_resume(ctx: Context) -> str:
+    """Suspend a capacity that a failed resume may have started.
+
+    Reads the state once, through ``capacity.state``, since the settings were
+    checked before the resume. A capacity that is not Paused is suspended, and a
+    Paused or missing one gets nothing. Returns a note for the stop message when
+    the state cannot be read, and "" otherwise.
+    """
+    try:
+        found = capacity.state(ctx)
+    except STEP_ERRORS as err:
+        return (
+            f" The Fabric capacity state is unknown after the failed resume ({err})."
+            " Run: pharma-infra fabric capacity suspend."
+        )
+    if found is None:
+        ctx.log("The Fabric capacity was not found. Nothing to suspend.")
+    elif found != "Paused":
+        _suspend_again(ctx)
+    return ""
+
+
+def _undo_resume(ctx: Context, *, resumed: bool, attempted: bool) -> str:
+    """Undo this teardown's resume before a preflight stop. Every stop calls it.
+
+    A resume that worked is suspended with no state read. After a failed resume
+    the state is read once. Returns a note for the stop message, or "".
+    """
+    if resumed:
+        _suspend_again(ctx)
+        return ""
+    if attempted:
+        return _suspend_after_failed_resume(ctx)
+    return ""
+
+
+def _steps(
+    ctx: Context, *, delete_aura: bool
+) -> list[tuple[str, Callable[[], object] | Skipped]]:
+    """Every delete step, in reverse dependency order.
+
+    Without ``delete_aura`` the Aura step is skipped, so Aura is kept.
+    """
+    steps: list[tuple[str, Callable[[], object] | Skipped]] = []
+    if ctx.get("FABRIC_WORKSPACE_ID") and not ctx.get("FABRIC_LAKEHOUSE_ID"):
+        # Half built: smoke needs the Lakehouse id. The workspace step below
+        # deletes the workspace and whatever is in it, but not the Genie space.
+        left = f"The local smoke parquet in {_smoke_work_dir()} is not removed."
+        steps.append(("Smoke objects", Skipped(NO_LAKEHOUSE, left)))
+        steps.append(("Smoke Genie space", lambda: _remove_smoke_genie(ctx)))
+    else:
+        steps.append(("Smoke objects", lambda: smoke(ctx, keep_fabric_table=False)))
+    if delete_aura:
+        steps.append((AURA_STEP, lambda: aura.run(ctx, "delete")))
+    else:
+        steps.append((AURA_STEP, AURA_KEPT))
     steps += [
         ("OneLake federation", lambda: federation.run(ctx, "delete")),
         ("Role principals and groups", lambda: principals.run(ctx, "delete")),
@@ -213,12 +522,46 @@ def _steps(ctx: Context) -> list[tuple[str, Callable[[], object]]]:
     return steps
 
 
-def teardown_all(ctx: Context) -> int:
+def _settings_target(child: Context) -> FabricTarget | None:
+    """The Fabric target, read from the settings before anything is resumed.
+
+    A missing FABRIC_WORKSPACE_NAME stops the teardown with nothing sent.
+    """
+    try:
+        # Outside the step handler: InfraConfigError is a step error.
+        return _fabric_target(child)
+    except InfraConfigError as err:
+        raise InfraConfigError(
+            f"{STOPPED} FABRIC_WORKSPACE_ID is set, so the Fabric target is "
+            f"checked first. {err}. Nothing was deleted."
+        ) from err
+
+
+def _require_aura_id(ctx: Context, *, delete_aura: bool) -> None:
+    """Stop when --delete-aura is passed without AURA_INSTANCE_ID.
+
+    It runs first, in a dry run too, so nothing is asked, read or sent.
+    """
+    if delete_aura and not ctx.get("AURA_INSTANCE_ID"):
+        raise InfraConfigError(
+            f"{STOPPED} --delete-aura needs AURA_INSTANCE_ID. Set it in "
+            f"{ctx.env_file}, or leave out --delete-aura to keep Aura. "
+            "Nothing was deleted."
+        )
+
+
+def teardown_all(ctx: Context, *, delete_aura: bool = False) -> int:
     """Delete every resource. Returns 1 when any step failed.
+
+    A skipped step is listed at the end and never counts as a failure. The
+    target settings are read before any resume, and the target is checked after
+    it and before any delete. Aura is kept unless ``delete_aura`` is True,
+    which needs AURA_INSTANCE_ID and is checked before anything else.
 
     The steps run with ``--yes``, so the one 'delete everything' question is
     the only prompt.
     """
+    _require_aura_id(ctx, delete_aura=delete_aura)
     if not ctx.dry_run and not ctx.assume_yes:
         if not ctx.interactive():
             raise InfraError("Run from a terminal, or pass --yes.")
@@ -230,15 +573,27 @@ def teardown_all(ctx: Context) -> int:
             raise InfraError("Stopped by user.")
     child = dataclasses.replace(ctx, assume_yes=True)
     failed: list[str] = []
-    for name, step in _steps(child):
-        ctx.log("")
-        ctx.log(f"=== {name}")
+    skipped: list[str] = []
+    target = _settings_target(child)
+    attempted = _capacity_paused(child)
+    resumed = attempted and _run_step(
+        ctx, RESUME_STEP, lambda: capacity.run(child, "resume"), failed
+    )
+    if target is not None:
         try:
-            step()
-        except STEP_ERRORS as err:
-            ctx.warn(f"Step failed: {name}: {err}")
-            failed.append(name)
+            _run_step(ctx, TARGET_STEP, lambda: _verify_target(child, target), failed)
+        except TargetMismatchError as err:
+            # Every stop after the resume undoes it.
+            note = _undo_resume(child, resumed=resumed, attempted=attempted)
+            raise InfraError(f"{STOPPED} {err}.{note} Nothing was deleted.") from err
+    for name, step in _steps(child, delete_aura=delete_aura):
+        if isinstance(step, Skipped):
+            _skip_step(ctx, name, step, skipped)
+        else:
+            _run_step(ctx, name, step, failed)
     ctx.log("")
+    if skipped:
+        ctx.warn(f"Teardown skipped: {', '.join(skipped)}")
     if failed:
         ctx.warn(f"Teardown finished with failures: {', '.join(failed)}")
         ctx.warn("Check each one by hand. A resource left running keeps billing.")
@@ -268,9 +623,14 @@ def register(
         action="store_true",
         help="leave dbo.<FABRIC_SMOKE_TABLE> in place",
     )
-    group.command(
+    parser = group.command(
         "all",
         "delete every resource the infra commands create",
         ALL_EPILOG,
-        lambda args, ctx: teardown_all(ctx),
+        lambda args, ctx: teardown_all(ctx, delete_aura=args.delete_aura),
+    )
+    parser.add_argument(
+        "--delete-aura",
+        action="store_true",
+        help="delete the Aura instance too; it is kept by default",
     )

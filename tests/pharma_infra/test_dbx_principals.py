@@ -2,150 +2,23 @@
 
 from __future__ import annotations
 
-import re
 import stat
-from dataclasses import dataclass, field
-from types import SimpleNamespace
-from typing import Any
 
 import pytest
-from databricks.sdk.service.iam import PatchOp, WorkspacePermission
+from databricks.sdk.service.iam import WorkspacePermission
 
 from pharma_infra import cli
 from pharma_infra.core.context import InfraConfigError, InfraError
 from pharma_infra.databricks import principals
 from pharma_settings import read_env_file, update_env
 
-ROLES = ["FIELD_SALES", "COMP_ANALYST", "MARKET_ACCESS", "SUPPLY_PLANNER"]
-SP_NAMES = [
-    "pharma-sp-field-sales",
-    "pharma-sp-comp-analyst",
-    "pharma-sp-market-access",
-    "pharma-sp-supply-planner",
-]
-ENV = {
-    "DATABRICKS_ACCOUNT_PROFILE": "acct",
-    "DATABRICKS_WORKSPACE_ID": "1234",
-    "DATABRICKS_HOST": "https://adb-1.azuredatabricks.net",
-}
+from ._dbx_account import ENV, FS_EXPIRES, ROLES, SP_NAMES
+from ._dbx_account import account as account
 
 
-def _name(scim_filter: str) -> str:
-    match = re.fullmatch(r'displayName eq "(.+)"', scim_filter)
-    assert match, scim_filter
-    return match.group(1)
-
-
-@dataclass
-class FakeAccount:
-    """An account with groups, service principals, assignments and secrets."""
-
-    groups_by_name: dict[str, str] = field(default_factory=dict)
-    sps_by_name: dict[str, tuple[str, str]] = field(default_factory=dict)
-    members: dict[str, list[str]] = field(default_factory=dict)
-    assignments: list[tuple[int, int, list[WorkspacePermission]]] = field(
-        default_factory=list
-    )
-    secrets: list[tuple[str, str]] = field(default_factory=list)
-    secret_infos: dict[str, list[Any]] = field(default_factory=dict)
-    expire_time: str | None = "2027-02-22T10:30:00Z"
-    calls: list[str] = field(default_factory=list)
-    duplicates: set[str] = field(default_factory=set)
-
-    @property
-    def groups(self) -> Any:
-        return SimpleNamespace(
-            list=self._list_groups,
-            get=self._get_group,
-            create=self._create_group,
-            patch=self._patch_group,
-            delete=self._delete_group,
-        )
-
-    @property
-    def service_principals(self) -> Any:
-        return SimpleNamespace(
-            list=self._list_sps, create=self._create_sp, delete=self._delete_sp
-        )
-
-    @property
-    def workspace_assignment(self) -> Any:
-        return SimpleNamespace(update=self._assign)
-
-    @property
-    def service_principal_secrets(self) -> Any:
-        return SimpleNamespace(create=self._create_secret, list=self._list_secrets)
-
-    def _list_groups(self, *, filter: str, attributes: str) -> list[Any]:
-        name = _name(filter)
-        gid = self.groups_by_name.get(name)
-        found = [SimpleNamespace(id=gid)] if gid else []
-        return found * 2 if name in self.duplicates else found
-
-    def _get_group(self, gid: str) -> Any:
-        members = self.members.get(gid)
-        return SimpleNamespace(
-            id=gid,
-            members=[SimpleNamespace(value=m) for m in members] if members else None,
-        )
-
-    def _create_group(self, *, display_name: str) -> Any:
-        self.calls.append(f"group create {display_name}")
-        gid = str(100 + len(self.groups_by_name))
-        self.groups_by_name[display_name] = gid
-        return SimpleNamespace(id=gid)
-
-    def _patch_group(self, gid: str, *, operations: list[Any], schemas: Any) -> None:
-        (op,) = operations
-        assert op.op == PatchOp.ADD and op.path == "members"
-        self.members.setdefault(gid, []).extend(v["value"] for v in op.value)
-
-    def _delete_group(self, gid: str) -> None:
-        self.calls.append(f"group delete {gid}")
-        self.groups_by_name = {k: v for k, v in self.groups_by_name.items() if v != gid}
-
-    def _list_sps(self, *, filter: str, attributes: str) -> list[Any]:
-        name = _name(filter)
-        found = self.sps_by_name.get(name)
-        if not found:
-            return []
-        sp = SimpleNamespace(id=found[0], application_id=found[1])
-        return [sp, sp] if name in self.duplicates else [sp]
-
-    def _create_sp(self, *, display_name: str) -> Any:
-        self.calls.append(f"sp create {display_name}")
-        slug = display_name.removeprefix("pharma-sp-")
-        self.sps_by_name[display_name] = (f"sp-{slug}", f"app-{slug}")
-        return SimpleNamespace(id=f"sp-{slug}", application_id=f"app-{slug}")
-
-    def _delete_sp(self, sp_id: str) -> None:
-        self.calls.append(f"sp delete {sp_id}")
-        self.sps_by_name = {k: v for k, v in self.sps_by_name.items() if v[0] != sp_id}
-
-    def _assign(
-        self, workspace_id: int, principal_id: int, *, permissions: Any
-    ) -> None:
-        self.assignments.append((workspace_id, principal_id, permissions))
-
-    def _create_secret(self, sp_id: str, *, lifetime: str) -> Any:
-        self.secrets.append((sp_id, lifetime))
-        return SimpleNamespace(
-            secret=f"secret-{sp_id}-{len(self.secrets)}", expire_time=self.expire_time
-        )
-
-    def _list_secrets(self, sp_id: str) -> list[Any]:
-        self.calls.append(f"secrets list {sp_id}")
-        return self.secret_infos.get(sp_id, [])
-
-
-@pytest.fixture
-def account() -> FakeAccount:
-    return FakeAccount()
-
-
-def test_create_makes_groups_principals_and_secrets(
+def test_create_makes_groups_principals_and_secrets(  # type: ignore[no-untyped-def]
     make_ctx, account, tmp_path, capsys
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     assert principals.run(make_ctx(ENV, account=account), "create") == 0
     assert [c for c in account.calls if c.startswith("group create")] == [
         f"group create {role}" for role in ROLES
@@ -173,9 +46,9 @@ def test_create_makes_groups_principals_and_secrets(
     assert "Next: pharma-infra databricks grants" in captured.err
 
 
-def test_create_again_reuses_everything_and_keeps_secrets(
+def test_create_again_reuses_everything_and_keeps_secrets(  # type: ignore[no-untyped-def]
     make_ctx, account, tmp_path
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     principals.run(make_ctx(ENV, account=account), "create")
     before = read_env_file(tmp_path / ".env")
     account.calls.clear()
@@ -212,9 +85,9 @@ def test_create_replaces_a_stale_secret(make_ctx, account, tmp_path) -> None:  #
     assert made == ["sp-field-sales", "sp-market-access", "sp-supply-planner"]
 
 
-def test_create_makes_a_secret_when_only_the_id_is_stored(
+def test_create_makes_a_secret_when_only_the_id_is_stored(  # type: ignore[no-untyped-def]
     make_ctx, account, tmp_path
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     update_env(
         {"PHARMA_DBX_FIELD_SALES_CLIENT_ID": "app-field-sales"}, tmp_path / ".env"
     )
@@ -243,9 +116,9 @@ def test_create_needs_the_workspace_settings(make_ctx, account) -> None:  # type
         )
 
 
-def test_dry_run_builds_no_client_and_writes_nothing(
+def test_dry_run_builds_no_client_and_writes_nothing(  # type: ignore[no-untyped-def]
     make_ctx, tmp_path, capsys
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     for action in ("create", "show", "delete"):
         ctx = make_ctx({}, dry_run=True)
 
@@ -313,9 +186,9 @@ def test_delete_asks_first(make_ctx, account, asker) -> None:  # type: ignore[no
     assert "Delete the role service principals and groups" in asker.prompts[0]
 
 
-def test_delete_keeps_a_principal_with_another_application_id(
+def test_delete_keeps_a_principal_with_another_application_id(  # type: ignore[no-untyped-def]
     make_ctx, account, tmp_path, capsys
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     """A same-name principal that .env does not name is someone else's."""
     principals.run(make_ctx(ENV, account=account), "create")
     update_env({"PHARMA_DBX_FIELD_SALES_CLIENT_ID": "other-app"}, tmp_path / ".env")
@@ -345,9 +218,9 @@ def test_delete_keeps_a_principal_with_another_application_id(
     assert "WARN: Group FIELD_SALES (100) has members other than" in err
 
 
-def test_delete_keeps_a_principal_when_env_has_no_client_id(
+def test_delete_keeps_a_principal_when_env_has_no_client_id(  # type: ignore[no-untyped-def]
     make_ctx, account, tmp_path, capsys
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     principals.run(make_ctx(ENV, account=account), "create")
     update_env({"PHARMA_DBX_COMP_ANALYST_CLIENT_ID": ""}, tmp_path / ".env")
     account.calls.clear()
@@ -374,9 +247,9 @@ def test_delete_keeps_a_principal_when_env_has_no_client_id(
     assert "secret-sp" not in err
 
 
-def test_delete_empties_the_keys_of_a_role_with_no_principal(
+def test_delete_empties_the_keys_of_a_role_with_no_principal(  # type: ignore[no-untyped-def]
     make_ctx, account, tmp_path
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     update_env(
         {"PHARMA_DBX_MARKET_ACCESS_CLIENT_ID": "gone-app",
          "PHARMA_DBX_MARKET_ACCESS_CLIENT_SECRET": "gone-secret"},
@@ -416,9 +289,9 @@ def test_refuses_two_groups_with_a_role_name(make_ctx, account, action) -> None:
     assert account.calls == []
 
 
-def test_delete_changes_nothing_when_a_later_role_has_two_groups(
+def test_delete_changes_nothing_when_a_later_role_has_two_groups(  # type: ignore[no-untyped-def]
     make_ctx, account, tmp_path
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     principals.run(make_ctx(ENV, account=account), "create")
     before = read_env_file(tmp_path / ".env")
     account.duplicates.add("COMP_ANALYST")
@@ -441,110 +314,9 @@ def test_refuses_two_principals_with_a_role_name(make_ctx, account, action) -> N
     assert account.calls == []
 
 
-FS_EXPIRES = "PHARMA_DBX_FIELD_SALES_SECRET_EXPIRES"
-
-
-def _secret(expire_time: str | None, status: str | None = "ACTIVE") -> Any:
-    return SimpleNamespace(expire_time=expire_time, status=status)
-
-
-def _keep_field_sales_secret(account: FakeAccount, tmp_path: Any) -> None:
-    """Store FIELD_SALES's id and secret with no expiry, as before the expiry key."""
-    update_env(
-        {"PHARMA_DBX_FIELD_SALES_CLIENT_ID": "app-field-sales",
-         "PHARMA_DBX_FIELD_SALES_CLIENT_SECRET": "kept-secret"},
-        tmp_path / ".env",
-    )  # fmt: skip
-    account.sps_by_name["pharma-sp-field-sales"] = ("sp-field-sales", "app-field-sales")
-
-
-def test_create_writes_never_for_a_secret_with_no_expiry(
+def test_delete_keeps_earlier_roles_emptied_when_a_later_role_fails(  # type: ignore[no-untyped-def]
     make_ctx, account, tmp_path
-) -> None:  # type: ignore[no-untyped-def]
-    account.expire_time = None
-    principals.run(make_ctx(ENV, account=account), "create")
-    assert read_env_file(tmp_path / ".env")[FS_EXPIRES] == "never"
-
-
-def test_create_leaves_an_unreadable_expiry_empty(
-    make_ctx, account, tmp_path, capsys
-) -> None:  # type: ignore[no-untyped-def]
-    account.expire_time = "soon"
-    principals.run(make_ctx(ENV, account=account), "create")
-    values = read_env_file(tmp_path / ".env")
-    assert values[FS_EXPIRES] == ""
-    assert values["PHARMA_DBX_FIELD_SALES_CLIENT_SECRET"].startswith("secret-")
-    err = capsys.readouterr().err
-    assert (
-        "WARN: The new secret for pharma-sp-field-sales has an expiry time that "
-        f"cannot be read. Leaving {FS_EXPIRES} empty." in err
-    )
-
-
-def test_create_fills_the_expiry_of_a_kept_secret(make_ctx, account, tmp_path) -> None:  # type: ignore[no-untyped-def]
-    _keep_field_sales_secret(account, tmp_path)
-    account.secret_infos["sp-field-sales"] = [_secret("2027-03-01T08:00:00Z")]
-    principals.run(make_ctx(ENV, account=account), "create")
-    values = read_env_file(tmp_path / ".env")
-    assert values[FS_EXPIRES] == "2027-03-01"
-    assert values["PHARMA_DBX_FIELD_SALES_CLIENT_SECRET"] == "kept-secret"
-    assert values["DATABRICKS_HOST"] == ENV["DATABRICKS_HOST"]
-    assert "secrets list sp-field-sales" in account.calls
-    assert "sp-field-sales" not in [sp_id for sp_id, _ in account.secrets]
-
-
-def test_create_writes_never_for_a_kept_secret_with_no_expiry(
-    make_ctx, account, tmp_path
-) -> None:  # type: ignore[no-untyped-def]
-    _keep_field_sales_secret(account, tmp_path)
-    account.secret_infos["sp-field-sales"] = [_secret(None)]
-    principals.run(make_ctx(ENV, account=account), "create")
-    assert read_env_file(tmp_path / ".env")[FS_EXPIRES] == "never"
-
-
-def test_create_writes_the_earliest_expiry_of_several_active_secrets(
-    make_ctx, account, tmp_path, capsys
-) -> None:  # type: ignore[no-untyped-def]
-    _keep_field_sales_secret(account, tmp_path)
-    account.secret_infos["sp-field-sales"] = [
-        _secret("2027-05-01T08:00:00Z"),
-        _secret(None),
-        _secret("2027-03-01T08:00:00Z"),
-        _secret("2027-01-01T08:00:00Z", status="EXPIRED"),
-    ]
-    principals.run(make_ctx(ENV, account=account), "create")
-    assert read_env_file(tmp_path / ".env")[FS_EXPIRES] == "2027-03-01"
-    err = capsys.readouterr().err
-    assert "WARN: Service principal pharma-sp-field-sales has 3 active secrets" in err
-
-
-def test_create_leaves_the_expiry_empty_with_no_active_secret(
-    make_ctx, account, tmp_path, capsys
-) -> None:  # type: ignore[no-untyped-def]
-    _keep_field_sales_secret(account, tmp_path)
-    account.secret_infos["sp-field-sales"] = [_secret("2027-03-01", "EXPIRED")]
-    principals.run(make_ctx(ENV, account=account), "create")
-    assert read_env_file(tmp_path / ".env").get(FS_EXPIRES, "") == ""
-    err = capsys.readouterr().err
-    assert (
-        "WARN: Service principal pharma-sp-field-sales has no active secret in "
-        f"the account. Leaving {FS_EXPIRES} empty." in err
-    )
-
-
-def test_create_keeps_a_stored_expiry_without_listing_secrets(
-    make_ctx, account, tmp_path
-) -> None:  # type: ignore[no-untyped-def]
-    _keep_field_sales_secret(account, tmp_path)
-    update_env({FS_EXPIRES: "2027-04-01"}, tmp_path / ".env")
-    principals.run(make_ctx(ENV, account=account), "create")
-    assert read_env_file(tmp_path / ".env")[FS_EXPIRES] == "2027-04-01"
-    assert "secrets list sp-field-sales" not in account.calls
-
-
-def test_delete_keeps_earlier_roles_emptied_when_a_later_role_fails(
-    make_ctx, account, tmp_path
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     principals.run(make_ctx(ENV, account=account), "create")
     real_delete = account._delete_sp
 
@@ -553,7 +325,7 @@ def test_delete_keeps_earlier_roles_emptied_when_a_later_role_fails(
             raise InfraError("delete failed")
         real_delete(sp_id)
 
-    account._delete_sp = fail_comp_analyst  # type: ignore[method-assign]
+    account._delete_sp = fail_comp_analyst
     with pytest.raises(InfraError, match="delete failed"):
         principals.run(make_ctx(ENV, account=account), "delete")
     values = read_env_file(tmp_path / ".env")
@@ -565,16 +337,16 @@ def test_delete_keeps_earlier_roles_emptied_when_a_later_role_fails(
     assert values["PHARMA_DBX_COMP_ANALYST_SECRET_EXPIRES"] == "2027-02-22"
 
 
-def test_delete_empties_the_keys_when_the_group_delete_fails(
+def test_delete_empties_the_keys_when_the_group_delete_fails(  # type: ignore[no-untyped-def]
     make_ctx, account, tmp_path
-) -> None:  # type: ignore[no-untyped-def]
+) -> None:
     """The principal is gone, so its keys are emptied before the group delete."""
     principals.run(make_ctx(ENV, account=account), "create")
 
     def fail_group(gid: str) -> None:
         raise InfraError("group delete failed")
 
-    account._delete_group = fail_group  # type: ignore[method-assign]
+    account._delete_group = fail_group
     with pytest.raises(InfraError, match="group delete failed"):
         principals.run(make_ctx(ENV, account=account), "delete")
     assert "pharma-sp-field-sales" not in account.sps_by_name

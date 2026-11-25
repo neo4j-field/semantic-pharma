@@ -11,43 +11,83 @@ from typing import Any
 import pytest
 import yaml
 
-from pharma_semantic.databricks import genie
+from pharma_semantic.databricks import deploy, genie, genie_examples
 from pharma_semantic.databricks.cli import main
 from pharma_semantic.databricks.common import (
     CERTIFIED,
     DEPRECATED,
+    LAYER_CATALOG,
     CompileError,
     uc_table,
 )
 from pharma_semantic.databricks.compile import compile_all
 from pharma_semantic.databricks.context import BuildContext
+from pharma_semantic.databricks.snapshot import snapshot_dir
 from pharma_semantic.shared.cli_common import EXIT_CONFIG
 from pharma_semantic.shared.question_file import QuestionFileError
+
+from .conftest import (
+    RFC_1034_LABEL,
+    compiled_files,
+)
 
 REPO = Path(__file__).resolve().parents[2]
 DEV_QUESTIONS = REPO / "eval" / "questions" / "dev.yaml"
 EVAL_QUESTIONS = REPO / "eval" / "questions" / "questions.yaml"
 COMMITTED = REPO / "semantic" / "databricks"
-RFC_1034_LABEL = re.compile(r"[a-z]([a-z0-9-]{0,61}[a-z0-9])?")
-
-
-def _files(root: Path) -> dict[str, bytes]:
-    return {
-        str(p.relative_to(root)): p.read_bytes()
-        for p in sorted(root.rglob("*"))
-        if p.is_file() and p.name != "README.md"
-    }
 
 
 def test_compile_is_deterministic(
     ctx: BuildContext, compiled: Path, tmp_path: Path
 ) -> None:
     compile_all(ctx, tmp_path, DEV_QUESTIONS)
-    assert _files(tmp_path) == _files(compiled)
+    assert compiled_files(tmp_path) == compiled_files(compiled)
 
 
-def test_committed_artifacts_match_a_fresh_compile(compiled: Path) -> None:
-    assert _files(COMMITTED) == _files(compiled)
+@pytest.mark.parametrize("reference", [True, False], ids=["reference", "fresh"])
+def test_deployment_artifacts_agree_on_semantic_targets(
+    ctx: BuildContext, compiled: Path, reference: bool
+) -> None:
+    root = COMMITTED if reference else compiled
+    plan = deploy.load_plan(root / "deploy_plan.json")
+    assert plan["catalog_prerequisite"] == LAYER_CATALOG
+    steps = deploy.select_steps(plan)
+    deploy.check_live(
+        steps,
+        {"WAREHOUSE_ID": "warehouse", "PARENT_PATH": "/Shared", "PAGE_OWNER_ID": "id"},
+    )
+
+    domain_calls = {
+        step["body"]["domain_id"]: step["body"]["tag_key"]
+        for _, step in steps
+        if step["section"] == "domains"
+    }
+    assert set(domain_calls) == {product.id for product in ctx.kb.data_products}
+    governed_tags = {
+        step["body"]["tag_key"]
+        for _, step in steps
+        if step["section"] == "tag_policies"
+    }
+    assert set(domain_calls.values()) == governed_tags
+    pages = {
+        step["body"]["name"]: step["body"]["domain"]
+        for _, step in steps
+        if step["section"] == "pages" and step["method"] == "POST"
+    }
+    assert set(pages) == {concept.id for concept in ctx.kb.concepts}
+    assert {domain for domain in pages.values() if domain} <= set(domain_calls)
+
+    [request] = [step["body"] for _, step in steps if step["section"] == "genie"]
+    serialized = json.loads(request["serialized_space"])
+    assert serialized == json.loads((root / "genie/serialized_space.json").read_text())
+    assert {
+        view["identifier"] for view in serialized["data_sources"]["metric_views"]
+    } == {
+        f"{LAYER_CATALOG}.metrics.{link.name}"
+        for link in ctx.kb.metric_links
+        if link.status == "ratified"
+    }
+    assert snapshot_dir(root) == json.loads((root / "snapshot.json").read_text())
 
 
 def test_every_metric_link_has_a_metric_view(ctx: BuildContext, compiled: Path) -> None:
@@ -82,7 +122,7 @@ def test_policy_implementation_notes_reach_no_arm(
 ) -> None:
     notes = [p.implementation_note for p in ctx.kb.policies if p.implementation_note]
     assert notes
-    files = {name: data.decode() for name, data in _files(compiled).items()}
+    files = {name: data.decode() for name, data in compiled_files(compiled).items()}
     for note in notes:
         for name, data in files.items():
             assert note not in data, name
@@ -296,7 +336,9 @@ def test_an_unknown_dev_file_key_is_refused(tmp_path: Path) -> None:
 def test_every_eval_question_key_is_long_enough_to_guard() -> None:
     evals = yaml.safe_load(EVAL_QUESTIONS.read_text())["questions"]
     assert evals
-    short = [q["id"] for q in evals if len(genie._squashed(q["question"])) < 40]
+    short = [
+        q["id"] for q in evals if len(genie_examples._squashed(q["question"])) < 40
+    ]
     assert not short
 
 

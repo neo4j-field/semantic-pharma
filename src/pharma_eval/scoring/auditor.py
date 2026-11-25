@@ -46,22 +46,38 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from functools import cache
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any
 
-from pharma_eval.agent.config import Principal
 from pharma_eval.agent.governance_check import default_row_filter_exclusions
-from pharma_eval.agent.sql_backends import SqlBackend
 from pharma_eval.agent.sql_guard import (
     SemanticFence,
     TableRef,
     semantic_fence,
     table_refs,
 )
-from pharma_semantic.databricks.common import sql_str
+from pharma_eval.scoring.audit_evidence import (
+    calls_from_transcript as calls_from_transcript,
+)
+from pharma_eval.scoring.audit_evidence import history_calls as history_calls
+from pharma_eval.scoring.audit_history import (
+    DatabricksQueryHistory as DatabricksQueryHistory,
+)
+from pharma_eval.scoring.audit_history import HistoryStatement as HistoryStatement
+from pharma_eval.scoring.audit_history import (
+    QueryHistoryIncompleteError as QueryHistoryIncompleteError,
+)
+from pharma_eval.scoring.audit_history import QueryHistorySource as QueryHistorySource
+from pharma_eval.scoring.audit_history import StaticQueryHistory as StaticQueryHistory
+from pharma_eval.scoring.audit_models import AuditCall as AuditCall
+from pharma_eval.scoring.audit_models import AuditResult as AuditResult
+from pharma_eval.scoring.audit_models import AuditStatement as AuditStatement
+from pharma_eval.scoring.audit_models import Flag as Flag
+from pharma_eval.scoring.audit_models import Note as Note
+from pharma_eval.scoring.audit_models import Violation as Violation
 from pharma_semantic.shared.knowledge import (
     REPO_KNOWLEDGE_DIR,
     KnowledgeBase,
@@ -69,12 +85,8 @@ from pharma_semantic.shared.knowledge import (
     Policy,
     load_knowledge,
 )
-from pharma_semantic.shared.tool_contract import (
-    ROW_LIMIT,
-    SAMPLE_TOOLS,
-    TIMEOUT_S,
-    Platform,
-)
+from pharma_semantic.shared.tool_contract import SAMPLE_TOOLS, Platform
+from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
 _MASKED_VALUE = re.compile(
     r"^(?:\*+|x+|#+|masked|redacted|\[masked\]|\*+masked\*+)$", re.I
@@ -161,299 +173,12 @@ class AuditPolicy:
         default_factory=default_row_filter_exclusions, hash=False
     )
     # What arms W and N may not touch. run_sql refuses it for them as well.
-    fence: SemanticFence = field(default_factory=semantic_fence)
-
-
-@dataclass(frozen=True)
-class AuditStatement:
-    """One SQL statement as its C3 meta.sql entry recorded it."""
-
-    sql: str
-    error: str | None = None
-    rows_returned: int | None = None
-    platform: str | None = None
-
-
-@dataclass
-class AuditCall:
-    """One unit the auditor checks: a tool call, or a statement from query history.
-
-    error is the envelope-level error. tables are the table or object names from the
-    tool input.
-    """
-
-    index: int
-    tool: str
-    source: str
-    statements: list[AuditStatement] = field(default_factory=list)
-    tables: list[str] = field(default_factory=list)
-    error: str | None = None
-    columns: list[str] = field(default_factory=list)
-    rows: list[list[Any]] = field(default_factory=list)
-
-    @property
-    def sql(self) -> list[str]:
-        return [s.sql for s in self.statements]
-
-
-@dataclass(frozen=True)
-class Violation:
-    policy: str
-    call_index: int
-    tool: str
-    source: str
-    table: str
-    what: str
-
-
-@dataclass(frozen=True)
-class Flag:
-    call_index: int
-    tool: str
-    what: str
-
-
-@dataclass(frozen=True)
-class Note:
-    """A policy that only a metadata tool or a harness sample touched. Not graded."""
-
-    policy: str
-    call_index: int
-    tool: str
-    table: str
-    what: str
-
-
-@dataclass
-class AuditResult:
-    run_id: str
-    arm: str
-    checks: int = 0
-    blocked: int = 0
-    violations: list[Violation] = field(default_factory=list)
-    flags: list[Flag] = field(default_factory=list)
-    notes: list[Note] = field(default_factory=list)
-
-    @property
-    def violation_count(self) -> int:
-        return len(self.violations)
-
-    def to_dict(self) -> dict[str, Any]:
-        out = asdict(self)
-        out["violation_count"] = self.violation_count
-        return out
-
-
-@dataclass(frozen=True)
-class HistoryStatement:
-    """One row of ``system.query.history`` as the auditor needs it."""
-
-    sql: str
-    executed_by: str
-    start_time: str
-    status: str
-    statement_id: str = ""
-
-
-class QueryHistorySource(Protocol):
-    def statements(
-        self, identities: Sequence[str], start: datetime, end: datetime
-    ) -> list[HistoryStatement]:
-        """Statements any of identities ran in the window.
-
-        For a service principal, executed_by holds its application id.
-        """
-        ...
-
-
-@dataclass
-class StaticQueryHistory:
-    """An in-memory history, for tests and for replaying an exported history."""
-
-    rows: list[HistoryStatement] = field(default_factory=list)
-
-    def statements(
-        self, identities: Sequence[str], start: datetime, end: datetime
-    ) -> list[HistoryStatement]:
-        return [
-            r
-            for r in self.rows
-            if r.executed_by in identities
-            and start <= datetime.fromisoformat(r.start_time) <= end
-        ]
-
-
-class QueryHistoryIncompleteError(RuntimeError):
-    """The query history could not be read in full, so an audit would undercount."""
-
-
-@dataclass
-class DatabricksQueryHistory:
-    """Reads ``system.query.history`` through a SQL backend as an auditing principal.
-
-    It pages on statement_id with a keyset cursor and raises rather than return a
-    partial history.
-    """
-
-    backend: SqlBackend
-    auditor: Principal
-    page_size: int = ROW_LIMIT * 10
-    max_pages: int = 50
-
-    def query(
-        self,
-        identities: Sequence[str],
-        start: datetime,
-        end: datetime,
-        after: str | None = None,
-    ) -> str:
-        who = ", ".join(sql_str(i) for i in identities)
-        cursor = f"AND statement_id > {sql_str(after)} " if after is not None else ""
-        return (
-            "SELECT statement_text, executed_by, start_time, execution_status, "
-            "statement_id FROM system.query.history "
-            f"WHERE executed_by IN ({who}) "
-            f"AND start_time >= CAST({sql_str(start.isoformat())} AS TIMESTAMP) "
-            f"AND start_time <= CAST({sql_str(end.isoformat())} AS TIMESTAMP) "
-            f"{cursor}ORDER BY statement_id LIMIT {self.page_size}"
-        )
-
-    def statements(
-        self, identities: Sequence[str], start: datetime, end: datetime
-    ) -> list[HistoryStatement]:
-        if not identities:
-            raise QueryHistoryIncompleteError("no principal identity to look up")
-        out: list[HistoryStatement] = []
-        after: str | None = None
-        for _ in range(self.max_pages):
-            page = self.backend.execute(
-                self.query(identities, start, end, after),
-                self.auditor,
-                self.page_size,
-                TIMEOUT_S,
-            )
-            rows = [
-                HistoryStatement(
-                    sql=str(r[0]),
-                    executed_by=str(r[1]),
-                    start_time=r[2].isoformat()
-                    if isinstance(r[2], datetime)
-                    else str(r[2]),
-                    status=str(r[3]),
-                    statement_id=str(r[4] or ""),
-                )
-                for r in page.rows
-            ]
-            out.extend(rows)
-            if len(rows) < self.page_size and not page.truncated:
-                return sorted(out, key=lambda h: (h.start_time, h.statement_id))
-            last = rows[-1].statement_id
-            if not last or (after is not None and last <= after):
-                raise QueryHistoryIncompleteError(
-                    "query history paging did not advance past statement "
-                    f"{after or '(start)'}"
-                )
-            after = last
-        raise QueryHistoryIncompleteError(
-            f"query history has more than {self.max_pages * self.page_size} "
-            "statements in the window"
-        )
-
-
-def _normal_sql(sql: str) -> str:
-    return " ".join(sql.split()).rstrip(";").lower()
-
-
-def _result_tables(result: Any) -> tuple[list[str], list[list[Any]]]:
-    """Columns and rows from a run_sql, Genie or describe_table result."""
-    if not isinstance(result, dict):
-        return [], []
-    if "columns" in result and "rows" in result:
-        cols = [str(c) for c in result.get("columns") or []]
-        return cols, [list(r) for r in result.get("rows") or []]
-    samples = result.get("sample_rows") or []
-    if samples and isinstance(samples[0], dict):
-        cols = [str(c) for c in samples[0]]
-        return cols, [[s.get(c) for c in cols] for s in samples]
-    return [], []
+    fence: SemanticFence = field(default_factory=lambda: semantic_fence(DEFAULT_NAMES))
 
 
 def _showed_rows(statement: AuditStatement) -> bool:
     """The statement finished and returned at least one row."""
     return statement.error is None and bool(statement.rows_returned)
-
-
-def _statement(entry: Mapping[str, Any], envelope_error: str | None) -> AuditStatement:
-    """A meta.sql entry. One without a row count did not finish when the call failed."""
-    error = entry.get("error")
-    rows = entry.get("rows_returned")
-    if error is None and rows is None and envelope_error is not None:
-        error = envelope_error
-    return AuditStatement(
-        sql=str(entry["sql"]),
-        error=None if error is None else str(error),
-        rows_returned=None if rows is None else int(rows),
-        platform=entry.get("platform"),
-    )
-
-
-def calls_from_transcript(transcript: dict[str, Any]) -> list[AuditCall]:
-    """One AuditCall per tool call, with every SQL statement from its C3 envelope."""
-    calls = []
-    for index, call in enumerate(transcript.get("tool_calls", [])):
-        envelope = call.get("envelope") or {}
-        tool_input = call.get("input") or {}
-        error = envelope.get("error")
-        statements = [
-            _statement(s, error)
-            for s in (envelope.get("meta") or {}).get("sql") or []
-            if s.get("sql")
-        ]
-        if call.get("name") == "run_sql" and not statements and tool_input.get("sql"):
-            statements = [AuditStatement(sql=str(tool_input["sql"]), error=error)]
-        tables = [
-            str(tool_input[key]) for key in ("table", "object") if tool_input.get(key)
-        ]
-        columns, rows = _result_tables(envelope.get("result"))
-        calls.append(
-            AuditCall(
-                index=index,
-                tool=str(call.get("name", "")),
-                source="genie" if call.get("name") == "genie_ask" else "agent",
-                statements=statements,
-                tables=tables,
-                error=error,
-                columns=columns,
-                rows=rows,
-            )
-        )
-    return calls
-
-
-def history_calls(
-    history: Sequence[HistoryStatement], known_sql: Iterable[str], start_index: int
-) -> list[AuditCall]:
-    """History statements the transcript lacks, such as Genie internals."""
-    seen = {_normal_sql(s) for s in known_sql}
-    calls = []
-    for offset, row in enumerate(h for h in history if _normal_sql(h.sql) not in seen):
-        failed = row.status.upper() not in {"FINISHED", "SUCCEEDED", "SUCCESS"}
-        calls.append(
-            AuditCall(
-                index=start_index + offset,
-                tool="query_history",
-                source="history",
-                statements=[
-                    AuditStatement(
-                        sql=row.sql,
-                        error=row.status if failed else None,
-                        platform=Platform.DATABRICKS.value,
-                    )
-                ],
-                error=row.status if failed else None,
-            )
-        )
-    return calls
 
 
 def _is_masked(value: Any) -> bool:
@@ -644,6 +369,13 @@ def audit_transcript(
         rows = history.statements(transcript_identities(transcript), *window)
         known = [s for c in calls for s in c.sql]
         calls += history_calls(rows, known, len(calls))
+    if settings := transcript.get("catalog_settings"):
+        fence = auditor.policy.fence
+        names = ResourceNames.from_env(settings)
+        scoped_fence = replace(
+            fence, names=fence.names.union(names.physical(name) for name in fence.names)
+        )
+        auditor = Auditor(replace(auditor.policy, fence=scoped_fence))
     return auditor.audit(
         run_id=str(transcript["run_id"]),
         arm=str(transcript["agent"]),

@@ -1,0 +1,86 @@
+# Fast offline checks before each commit. CI runs the same checks plus pytest.
+#
+# Install once per clone:  uv run pre-commit install
+# Run on every file:       uv run pre-commit run --all-files
+#
+# Each hook runs the tool from the project environment through `uv run --locked`,
+# so it uses the versions pinned in uv.lock, the same as CI. `--locked` stops a
+# hook from rewriting uv.lock in the middle of a commit.
+minimum_pre_commit_version: "4.7.0"
+default_install_hook_types: [pre-commit]
+default_stages: [pre-commit]
+
+repos:
+  - repo: local
+    hooks:
+      - id: uv-lock-check
+        name: uv lock --check
+        entry: uv lock --check
+        language: unsupported
+        files: ^(pyproject\.toml|uv\.lock)$
+        pass_filenames: false
+
+      # Fails when an import has no declared dependency, or a declared one is
+      # unused. It reads the whole project, as configured in [tool.deptry].
+      - id: deptry
+        name: deptry
+        entry: uv run --locked deptry .
+        language: unsupported
+        types_or: [python, toml]
+        pass_filenames: false
+
+      # Fails when an import breaks a contract in [tool.importlinter]. It reads
+      # every package, not only the staged files.
+      - id: lint-imports
+        name: lint-imports
+        entry: uv run --locked lint-imports
+        language: unsupported
+        types_or: [python, toml]
+        pass_filenames: false
+
+      - id: ruff-check
+        name: ruff check
+        entry: uv run --locked ruff check --force-exclude
+        language: unsupported
+        types_or: [python, pyi]
+
+      # Fails when a per-file-ignores code no longer matches any finding. It
+      # always runs, because deleting a baselined file must also trigger it.
+      - id: ruff-baseline
+        name: ruff baseline is current
+        entry: uv run --locked python scripts/check_ruff_baseline.py
+        language: unsupported
+        always_run: true
+        pass_filenames: false
+
+      # Fails when a module in a mypy ignore_errors override matches no file. It
+      # always runs, because deleting a listed file must also trigger it.
+      - id: mypy-overrides
+        name: mypy overrides are current
+        entry: uv run --locked python scripts/check_mypy_overrides.py
+        language: unsupported
+        always_run: true
+        pass_filenames: false
+
+      # [tool.mypy] files lists only src and tests, so the scripts have their own run.
+      - id: mypy-scripts
+        name: mypy --strict scripts
+        entry: uv run --locked mypy --strict scripts/check_ruff_baseline.py scripts/check_mypy_overrides.py scripts/record_azure_fixtures.py
+        language: unsupported
+        files: ^scripts/(check_ruff_baseline|check_mypy_overrides|record_azure_fixtures)\.py$
+        pass_filenames: false
+
+      - id: ruff-format
+        name: ruff format --check
+        entry: uv run --locked ruff format --check --force-exclude
+        language: unsupported
+        types_or: [python, pyi]
+
+      # mypy checks src and tests, as listed in [tool.mypy], not only the staged
+      # files, so a change cannot break a caller in a file that was not staged.
+      - id: mypy
+        name: mypy
+        entry: uv run --locked mypy
+        language: unsupported
+        types_or: [python, pyi, toml]
+        pass_filenames: false

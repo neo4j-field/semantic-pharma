@@ -44,7 +44,7 @@ def _sse(model: str, reply: str) -> str:
         "cache_read_input_tokens": 0,
         "cache_creation_input_tokens": 0,
     }
-    message = {
+    message: dict[str, object] = {
         "id": "msg_1",
         "type": "message",
         "role": "assistant",
@@ -57,7 +57,7 @@ def _sse(model: str, reply: str) -> str:
     text = {"type": "text", "text": ""}
     delta = {"type": "text_delta", "text": reply}
     stop = {"stop_reason": "end_turn", "stop_sequence": None}
-    events = [
+    events: list[dict[str, object]] = [
         {"type": "message_start", "message": message},
         {"type": "content_block_start", "index": 0, "content_block": text},
         {"type": "content_block_delta", "index": 0, "delta": delta},

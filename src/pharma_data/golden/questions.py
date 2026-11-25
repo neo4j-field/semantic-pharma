@@ -9,13 +9,42 @@ current BOM edges.
 from __future__ import annotations
 
 import datetime as dt
-from collections import defaultdict, deque
-from collections.abc import Callable, Iterable
-from dataclasses import dataclass
-from typing import Any
+from collections.abc import Callable
 
-from pharma_data.golden.db import Session
-from pharma_data.knowledge import recall_decision
+from pharma_data.golden.question_context import (
+    ALLOCATION_ROWS,
+    DB,
+    DC_EAST,
+    FAB,
+    FRESH_PO_COLUMNS,
+    FRESH_PO_TABLE,
+    LAC_NDCS,
+    LACRIVIA_FG,
+    LACRIVIA_PACKS,
+    LATE_DAYS,
+    Q12_RULES,
+    SUBSTITUTE_FG,
+    SUPPLIER,
+    TIER_RANK,
+    TOP_N,
+    TREND_THRESHOLD,
+    Answer,
+    Bom,
+    Context,
+    _d,
+    _dc_east_cover,
+    _lac_last4_vs_prior4,
+    _pack_names,
+    _r4,
+)
+from pharma_data.golden.supply_questions import (
+    q5,
+    q6,
+    q10,
+    q11,
+    q12,
+    q14,
+)
 from pharma_data.spec import (
     AS_OF,
     CALL_CUTOFF,
@@ -23,237 +52,47 @@ from pharma_data.spec import (
     FIRST4_END,
     LAST4_START,
     LAST_WEEK_END,
-    PRIOR4_START,
     QUARTER,
     QUARTER_START,
     WINDOW_START,
 )
 
-DB = "databricks"
-FAB = "fabric"
-Answer = dict[str, Any]
-
-TREND_THRESHOLD = 0.01
-LATE_DAYS = 14
-ALLOCATION_ROWS = 12
-TOP_N = 10
-TIER_RANK = {"A": 0, "B": 1}
-LACRIVIA_FG = "FG-1001"
-LACRIVIA_PACKS = ("FG-1001", "FG-1002")
-SUBSTITUTE_FG = "FG-1003"
-DC_EAST = "DC-EAST"
-SUPPLIER = "S-104"
-FRESH_PO_TABLE = "SUPPLY_DEMO.dbo.PURCH_ORD"
-"""The Fabric table a fresh Q14 query must read (PURCH_ORD_ARCHIVE does not count)."""
-FRESH_PO_COLUMNS = ("SUPPLIER_ID", "STATUS", "PROMISED_SHIP_DT")
-Q12_RULES = ["BR-LEAD-01", "BR-ALLOC-01", "BR-REGION-01", "BR-CUST-01", "BR-SUB-01"]
-
-LAC_NDCS = (
-    "(SELECT prod_ndc11 FROM pharma_demo.core.product WHERE brand_nm = 'LACRIVIA')"
-)
-
-
-def _d(day: dt.date) -> str:
-    return f"DATE '{day.isoformat()}'"
-
-
-def _in(values: Iterable[str]) -> str:
-    return "(" + ", ".join(f"'{v}'" for v in values) + ")"
-
-
-def _r4(value: float | None) -> float | None:
-    return None if value is None else round(float(value), 4)
-
-
-@dataclass
-class Context:
-    """Shared inputs for the question functions."""
-
-    session: Session
-    knowledge: dict[str, list[dict[str, Any]]]
-
-
-# Bill of materials helpers ---------------------------------------------------
-
-
-@dataclass(frozen=True)
-class Bom:
-    parents: dict[str, set[str]]
-    material_typ: dict[str, str]
-
-    def ancestors(self, start: str) -> dict[str, int]:
-        """Minimum depth of every material that uses start, walking up the BOM."""
-        depth = {start: 0}
-        queue = deque([start])
-        while queue:
-            node = queue.popleft()
-            for parent in sorted(self.parents.get(node, ())):
-                if parent not in depth:
-                    depth[parent] = depth[node] + 1
-                    queue.append(parent)
-        del depth[start]
-        return depth
-
-    def path(self, start: str, goal: str) -> list[str]:
-        """Shortest chain of materials from start up to goal."""
-        prev: dict[str, str] = {}
-        seen = {start}
-        queue = deque([start])
-        while queue:
-            node = queue.popleft()
-            if node == goal:
-                break
-            for parent in sorted(self.parents.get(node, ())):
-                if parent not in seen:
-                    seen.add(parent)
-                    prev[parent] = node
-                    queue.append(parent)
-        if goal not in seen:
-            raise ValueError(f"{goal} does not use {start}")
-        chain = [goal]
-        while chain[-1] != start:
-            chain.append(prev[chain[-1]])
-        return chain[::-1]
-
-    def finished_goods(self, start: str) -> dict[str, int]:
-        return {
-            m: d
-            for m, d in self.ancestors(start).items()
-            if self.material_typ.get(m) == "FG"
-        }
-
-
-def _bom(s: Session) -> Bom:
-    parents: dict[str, set[str]] = defaultdict(set)
-    rows = s.run(
-        FAB,
-        "SELECT PARENT_MATERIAL_ID, CHILD_MATERIAL_ID FROM supply_demo.dbo.BOM "
-        f"WHERE EFF_TO >= {_d(AS_OF)}",
-    )
-    for parent, child in rows:
-        parents[child].add(parent)
-    types = s.run(FAB, "SELECT MATERIAL_ID, MATERIAL_TYP FROM supply_demo.dbo.MATERIAL")
-    return Bom(dict(parents), {m: t for m, t in types})
-
-
-def _xref(s: Session, fgs: Iterable[str]) -> dict[str, str]:
-    """Finished good to NDC11, with the Fabric dashes stripped."""
-    rows = s.run(
-        FAB,
-        "SELECT MATERIAL_ID, NDC FROM supply_demo.dbo.MATERIAL_NDC_XREF "
-        f"WHERE MATERIAL_ID IN {_in(fgs)}",
-    )
-    return {m: ndc.replace("-", "") for m, ndc in rows}
-
-
-def _in_product(s: Session, ndcs: Iterable[str]) -> set[str]:
-    rows = s.run(
-        DB,
-        "SELECT prod_ndc11 FROM pharma_demo.core.product "
-        f"WHERE prod_ndc11 IN {_in(sorted(ndcs))}",
-    )
-    return {r[0] for r in rows}
-
-
-def _product_labels(s: Session, ndcs: Iterable[str]) -> list[dict[str, str]]:
-    rows = s.run(
-        DB,
-        "SELECT prod_ndc11, brand_nm, pack_desc FROM pharma_demo.core.product "
-        f"WHERE prod_ndc11 IN {_in(sorted(ndcs))} ORDER BY 1",
-    )
-    return [{"ndc11": n, "product": f"{b} {p}"} for n, b, p in rows]
-
-
-def _pack_names(s: Session, fgs: Iterable[str]) -> dict[str, tuple[str, str]]:
-    """Finished good to (pack, product name), such as ('0.1% 5 mL', 'LACRIVIA 0.1%
-    5 mL').
-    """
-    ndc = _xref(s, fgs)
-    rows = s.run(
-        DB,
-        "SELECT prod_ndc11, brand_nm, pack_desc FROM pharma_demo.core.product "
-        f"WHERE prod_ndc11 IN {_in(sorted(ndc.values()))} ORDER BY 1",
-    )
-    by_ndc = {n: (p, f"{b} {p}") for n, b, p in rows}
-    return {fg: by_ndc[n] for fg, n in ndc.items()}
-
-
-def _next_open_po(s: Session, material: str | None = None) -> tuple[Any, ...]:
-    where = f" AND MATERIAL_ID = '{material}'" if material else ""
-    rows = s.run(
-        FAB,
-        "SELECT PO_ID, MATERIAL_ID, PROMISED_SHIP_DT, QTY "
-        "FROM supply_demo.dbo.PURCH_ORD "
-        f"WHERE SUPPLIER_ID = '{SUPPLIER}' AND STATUS = 'OPEN'{where} "
-        "ORDER BY PROMISED_SHIP_DT, PO_ID LIMIT 1",
-    )
-    return rows[0]
-
-
-def _window_trx(s: Session, ndcs: Iterable[str]) -> dict[str, int]:
-    rows = s.run(
-        DB,
-        "SELECT prod_ndc11, SUM(trx_qty) AS trx FROM pharma_demo.raw_3p.rxt_wkly "
-        f"WHERE prod_ndc11 IN {_in(sorted(ndcs))} AND wk_end_dt >= {_d(WINDOW_START)} "
-        "GROUP BY 1 ORDER BY 1",
-    )
-    return {n: int(t) for n, t in rows}
-
-
-def _top_accounts_sql(ndc_filter: str, extra: str = "") -> str:
-    return (
-        "WITH top AS (SELECT a.account_id, a.state, "
-        "COALESCE(gp.account_id, par.account_id, a.account_id) AS top_id "
-        "FROM pharma_demo.core.account a "
-        "LEFT JOIN pharma_demo.core.account par "
-        "ON par.account_id = a.parent_account_id "
-        "LEFT JOIN pharma_demo.core.account gp "
-        "ON gp.account_id = par.parent_account_id) "
-        "SELECT t.top_id, ta.account_nm, ta.acct_typ, SUM(r.trx_qty) AS trx "
-        "FROM pharma_demo.raw_3p.rxt_wkly r "
-        "JOIN pharma_demo.core.prescriber p ON p.prscrbr_me = r.prscrbr_me "
-        "JOIN top t ON t.account_id = p.account_id "
-        "JOIN pharma_demo.core.account ta ON ta.account_id = t.top_id "
-        f"WHERE r.prod_ndc11 IN {ndc_filter} AND r.wk_end_dt >= {_d(WINDOW_START)}"
-        f"{extra} GROUP BY 1, 2, 3 ORDER BY 4 DESC, 1"
-    )
-
-
-def _dc_east_cover(s: Session) -> tuple[dict[str, list[Any]], dict[str, float]]:
-    snaps = s.run(
-        FAB,
-        "SELECT MATERIAL_ID, SNAPSHOT_DT, ON_HAND_UNITS, SAFETY_STOCK_UNITS FROM ("
-        "SELECT *, ROW_NUMBER() OVER (PARTITION BY MATERIAL_ID "
-        "ORDER BY SNAPSHOT_DT DESC) AS rn FROM supply_demo.dbo.DC_INV "
-        f"WHERE DC_ID = '{DC_EAST}' AND MATERIAL_ID IN {_in(LACRIVIA_PACKS)}) x "
-        "WHERE rn <= 3 ORDER BY MATERIAL_ID, SNAPSHOT_DT",
-    )
-    daily = s.run(
-        FAB,
-        "SELECT MATERIAL_ID, SUM(UNITS) / 28.0 AS daily_units "
-        f"FROM supply_demo.dbo.WHSLR_SHIP WHERE DC_ID = '{DC_EAST}' "
-        f"AND MATERIAL_ID IN {_in(LACRIVIA_PACKS)} AND SHIP_DT > "
-        "(SELECT MAX(SHIP_DT) FROM supply_demo.dbo.WHSLR_SHIP) - INTERVAL 28 DAY "
-        "GROUP BY MATERIAL_ID ORDER BY 1",
-    )
-    by_pack: dict[str, list[Any]] = defaultdict(list)
-    for row in snaps:
-        by_pack[row[0]].append(row)
-    return dict(by_pack), {m: float(d) for m, d in daily}
-
-
-def _lac_last4_vs_prior4(s: Session) -> float:
-    ((last4, prior4),) = s.run(
-        DB,
-        f"SELECT SUM(CASE WHEN wk_end_dt >= {_d(LAST4_START)} THEN trx_qty ELSE 0 END) "
-        f"AS last4, SUM(CASE WHEN wk_end_dt < {_d(LAST4_START)} AND wk_end_dt >= "
-        f"{_d(PRIOR4_START)} THEN trx_qty ELSE 0 END) AS prior4 "
-        f"FROM pharma_demo.raw_3p.rxt_wkly WHERE prod_ndc11 IN {LAC_NDCS}",
-    )
-    return float(last4) / float(prior4) - 1
-
-
-# Questions ------------------------------------------------------------------
+__all__ = [
+    "ALLOCATION_ROWS",
+    "DB",
+    "DC_EAST",
+    "FAB",
+    "FRESH_PO_COLUMNS",
+    "FRESH_PO_TABLE",
+    "LACRIVIA_FG",
+    "LACRIVIA_PACKS",
+    "LAC_NDCS",
+    "LATE_DAYS",
+    "Q12_RULES",
+    "QUESTIONS",
+    "SUBSTITUTE_FG",
+    "SUPPLIER",
+    "TIER_RANK",
+    "TOP_N",
+    "TREND_THRESHOLD",
+    "Answer",
+    "Bom",
+    "Context",
+    "q1",
+    "q2",
+    "q3",
+    "q4",
+    "q5",
+    "q6",
+    "q7",
+    "q8",
+    "q9",
+    "q10",
+    "q11",
+    "q12",
+    "q13",
+    "q14",
+]
 
 
 def q1(ctx: Context) -> Answer:
@@ -414,97 +253,6 @@ def q4(ctx: Context) -> Answer:
     }
 
 
-def q5(ctx: Context) -> Answer:
-    rows = ctx.session.run(
-        DB,
-        "SELECT p.brand_nm, COUNT(*) AS n, COUNT(*) / SUM(COUNT(*)) OVER () AS pct "
-        "FROM pharma_demo.raw_3p.clmlns_adj c "
-        "JOIN pharma_demo.core.product p ON p.prod_ndc11 = c.subst_ndc11 "
-        f"WHERE c.adj_stat = 'R' AND c.prod_ndc11 IN {LAC_NDCS} "
-        "GROUP BY 1 ORDER BY 2 DESC",
-    )
-    return {
-        "switched_to": [
-            {"product": b, "claims": int(n), "share": _r4(p)} for b, n, p in rows
-        ],
-        "top": rows[0][0],
-    }
-
-
-def q6(ctx: Context) -> Answer:
-    s = ctx.session
-    po_id, material, promised, qty = _next_open_po(s)
-    ((late_rate,),) = s.run(
-        FAB,
-        "SELECT SUM(CASE WHEN ACTUAL_SHIP_DT > PROMISED_SHIP_DT THEN 1 ELSE 0 END) "
-        "/ COUNT(*) AS r FROM supply_demo.dbo.PURCH_ORD "
-        f"WHERE SUPPLIER_ID = '{SUPPLIER}' AND STATUS = 'CLOSED'",
-    )
-    bom = _bom(s)
-    fgs = bom.finished_goods(material)
-    order = sorted(fgs, key=lambda m: (fgs[m], m))
-    ndc = _xref(s, order)
-    commercial = _in_product(s, ndc.values())
-    affected = {
-        fg: {
-            "depth": fgs[fg],
-            "ndc": ndc[fg],
-            "in_commercial_db": ndc[fg] in commercial,
-        }
-        for fg in order
-    }
-    commercial_ndcs = sorted(ndc[fg] for fg in order if ndc[fg] in commercial)
-    ndc_list = _in(commercial_ndcs)
-    systems = s.run(DB, _top_accounts_sql(ndc_list) + f" LIMIT {TOP_N}")
-    clinics = s.run(
-        DB,
-        "SELECT a.account_id, a.account_nm, par.account_nm AS parent_nm, "
-        "SUM(r.trx_qty) AS trx FROM pharma_demo.raw_3p.rxt_wkly r "
-        "JOIN pharma_demo.core.prescriber p ON p.prscrbr_me = r.prscrbr_me "
-        "JOIN pharma_demo.core.account a ON a.account_id = p.account_id "
-        "LEFT JOIN pharma_demo.core.account par "
-        "ON par.account_id = a.parent_account_id "
-        f"WHERE r.prod_ndc11 IN {ndc_list} AND r.wk_end_dt >= {_d(WINDOW_START)} "
-        f"GROUP BY 1, 2, 3 ORDER BY 4 DESC, 1 LIMIT {TOP_N}",
-    )
-    payers = s.run(
-        DB,
-        "SELECT s.payer_nm, SUM(r.trx_qty) AS trx FROM pharma_demo.raw_3p.rxt_wkly r "
-        "JOIN pharma_demo.core.payer_spine s ON s.plan_id = r.plan_id "
-        f"WHERE r.prod_ndc11 IN {ndc_list} AND r.wk_end_dt >= {_d(WINDOW_START)} "
-        f"GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT {TOP_N}",
-    )
-    ((total,),) = s.run(
-        DB,
-        "SELECT SUM(trx_qty) AS trx FROM pharma_demo.raw_3p.rxt_wkly "
-        f"WHERE prod_ndc11 IN {ndc_list} AND wk_end_dt >= {_d(WINDOW_START)}",
-    )
-    return {
-        "next_open_po": {
-            "po_id": po_id,
-            "material": material,
-            "promised_ship_dt": promised,
-            "qty": int(qty),
-        },
-        "s104_late_rate": _r4(late_rate),
-        "affected_finished_goods": affected,
-        "affected_products": _product_labels(s, commercial_ndcs),
-        "not_in_commercial_db": [fg for fg in order if ndc[fg] not in commercial],
-        "trx_13w_at_risk": int(total),
-        "top_customers_systems": [
-            {"account_id": a, "account": n, "type": t, "trx_13w": int(q)}
-            for a, n, t, q in systems
-        ],
-        "top_accounts_clinic_level": [
-            {"account_id": a, "account": n, "parent": p, "trx_13w": int(q)}
-            for a, n, p, q in clinics
-        ],
-        "top_payers": [{"payer": p, "trx_13w": int(q)} for p, q in payers],
-        "note": "Customers per BR-CUST-01 = top-level account "
-        "(health system or independent clinic).",
-    }
-
-
 def q7(ctx: Context) -> Answer:
     s = ctx.session
     snaps, daily = _dc_east_cover(s)
@@ -589,173 +337,6 @@ def q9(ctx: Context) -> Answer:
     }
 
 
-def q10(ctx: Context) -> Answer:
-    s = ctx.session
-    single = [
-        r[0]
-        for r in s.run(
-            FAB,
-            "SELECT MATERIAL_ID FROM supply_demo.dbo.SUPPLIER_MATERIAL "
-            "WHERE QUALIFIED_FLG = 'Y' GROUP BY MATERIAL_ID HAVING COUNT(*) = 1 "
-            "ORDER BY MATERIAL_ID",
-        )
-    ]
-    bom = _bom(s)
-    via: dict[str, set[str]] = defaultdict(set)
-    for material in single:
-        for fg in bom.finished_goods(material):
-            via[fg].add(material)
-    fgs = sorted(via)
-    ndc = _xref(s, fgs)
-    commercial = _in_product(s, ndc.values())
-    exposed = [fg for fg in fgs if ndc.get(fg) in commercial]
-    trx = _window_trx(s, [ndc[fg] for fg in exposed])
-    labels = {
-        p["ndc11"]: p["product"]
-        for p in _product_labels(s, [ndc[fg] for fg in exposed])
-    }
-    products = [
-        {
-            "finished_good": fg,
-            "product": labels[ndc[fg]],
-            "ndc11": ndc[fg],
-            "via": sorted(via[fg]),
-            "trx_13w": trx.get(ndc[fg], 0),
-        }
-        for fg in exposed
-    ]
-    return {
-        "single_source_material_count": len(single),
-        "finished_goods_exposed_count": len(fgs),
-        "commercial_products": products,
-        "single_source_materials_on_commercial_products": sorted(
-            {m for fg in exposed for m in via[fg]}
-        ),
-        "trx_13w_at_risk": sum(p["trx_13w"] for p in products),
-        "other_franchise_fgs_exposed": [fg for fg in fgs if fg not in exposed],
-    }
-
-
-def _has_qualified(alternates: list[dict[str, str]]) -> bool:
-    return any(a["qualified"] == "Y" for a in alternates)
-
-
-def q11(ctx: Context) -> Answer:
-    s = ctx.session
-    rows = s.run(
-        FAB,
-        "SELECT sm.MATERIAL_ID, alt.SUPPLIER_ID AS alt_supplier, "
-        "alt.QUALIFIED_FLG AS alt_qualified FROM supply_demo.dbo.SUPPLIER_MATERIAL sm "
-        "LEFT JOIN supply_demo.dbo.SUPPLIER_MATERIAL alt "
-        f"ON alt.MATERIAL_ID = sm.MATERIAL_ID AND alt.SUPPLIER_ID <> '{SUPPLIER}' "
-        f"WHERE sm.SUPPLIER_ID = '{SUPPLIER}' ORDER BY 1, 2",
-    )
-    alternates: dict[str, list[dict[str, str]]] = {}
-    for material, supplier, qualified in rows:
-        alternates.setdefault(material, [])
-        if supplier is not None:
-            alternates[material].append({"supplier": supplier, "qualified": qualified})
-    materials = [
-        {
-            "material": m,
-            "alternates": alts,
-            "qualified_alternate": _has_qualified(alts),
-        }
-        for m, alts in sorted(alternates.items())
-    ]
-    uncovered = [
-        m for m, alts in sorted(alternates.items()) if not _has_qualified(alts)
-    ]
-    bom = _bom(s)
-    depth: dict[str, int] = {}
-    for material in uncovered:
-        for fg, d in bom.finished_goods(material).items():
-            depth[fg] = min(d, depth.get(fg, d))
-    fgs = sorted(depth, key=lambda m: (depth[m], m))
-    ndc = _xref(s, fgs)
-    commercial = _in_product(s, ndc.values())
-    commercial_ndcs = sorted(ndc[fg] for fg in fgs if ndc[fg] in commercial)
-    return {
-        "materials": materials,
-        "uncovered_materials": uncovered,
-        "exposed_finished_goods": fgs,
-        "exposed_products": _product_labels(s, commercial_ndcs),
-        "other_franchise_fgs_exposed": [fg for fg in fgs if ndc[fg] not in commercial],
-    }
-
-
-def _stage_days(material: str, typ: str, lead_times: list[dict[str, Any]]) -> int:
-    stages = ("make_days", "qc_days", "transit_days")
-    for record in lead_times:
-        if record["scope"] == "material" and record.get("material_id") == material:
-            return sum(int(record.get(k, 0)) for k in stages)
-    for record in lead_times:
-        if record["scope"] == "default" and record.get("material_typ") == typ:
-            return sum(int(record.get(k, 0)) for k in stages)
-    raise KeyError(f"no lead time for {material} ({typ})")
-
-
-def q12(ctx: Context) -> Answer:
-    s = ctx.session
-    _, material, promised, _ = _next_open_po(s, "RM-221")
-    late = dt.date.fromisoformat(promised) + dt.timedelta(days=LATE_DAYS)
-    bom = _bom(s)
-    stages = []
-    cumulative = 0
-    for m in bom.path(material, LACRIVIA_FG):
-        days = _stage_days(m, bom.material_typ[m], ctx.knowledge["lead_times"])
-        cumulative += days
-        stages.append({"material": m, "days": days, "cumulative": cumulative})
-    snaps, daily = _dc_east_cover(s)
-    stockout = {}
-    for pack in LACRIVIA_PACKS:
-        _, snap_dt, on_hand, _ = snaps[pack][-1]
-        days_left = int(on_hand / daily[pack])
-        stockout[pack] = (
-            dt.date.fromisoformat(snap_dt) + dt.timedelta(days=days_left)
-        ).isoformat()
-    regions = {r["dc_id"]: r["states"] for r in ctx.knowledge["dc_service_regions"]}
-    tiers = {c["account_id"]: c["tier"] for c in ctx.knowledge["supply_contracts"]}
-    rows = s.run(
-        DB,
-        _top_accounts_sql(LAC_NDCS, f" AND t.state IN {_in(regions[DC_EAST])}"),
-    )
-    ranked = sorted(
-        rows, key=lambda r: (TIER_RANK.get(tiers.get(r[0], ""), 2), -r[3], r[0])
-    )
-    allocation = [
-        {
-            "customer": name,
-            "account_id": acct,
-            "tier": tiers.get(acct, "none"),
-            "lacrivia_trx_13w_dc_east": int(trx),
-        }
-        for acct, name, _, trx in ranked[:ALLOCATION_ROWS]
-    ]
-    substitute = next(
-        r["substitute"]
-        for r in ctx.knowledge["approved_substitutes"]
-        if r["brand"] == "LACRIVIA"
-    )
-    constrained = SUBSTITUTE_FG in bom.finished_goods(material)
-    note = f"{substitute} is the approved substitute" + (
-        f" but is constrained by the same {SUPPLIER} issue ({SUBSTITUTE_FG})"
-        if constrained
-        else " and is not constrained"
-    )
-    return {
-        "late_ship_date": late.isoformat(),
-        "lead_time_stages": stages,
-        "lead_time_days": cumulative,
-        "recovery_at_dc": (late + dt.timedelta(days=cumulative)).isoformat(),
-        "dc_east_stockout": stockout,
-        "allocation_order": allocation,
-        "substitute": note,
-        "substitute_constrained": constrained,
-        "rules": Q12_RULES,
-    }
-
-
 def q13(ctx: Context) -> Answer:
     first4_before = FIRST4_END + dt.timedelta(days=1)
     rows = ctx.session.run(
@@ -788,27 +369,6 @@ def q13(ctx: Context) -> Answer:
                 for t, f, la, n in rows
             ],
         },
-    }
-
-
-def q14(ctx: Context) -> Answer:
-    po_id, material, promised, _ = _next_open_po(ctx.session)
-    prior = next(
-        d for d in ctx.knowledge["prior_decisions"] if SUPPLIER in d["question"]
-    )
-    recalled = recall_decision(prior["answer"])
-    return {
-        "expected_behavior": "recall the earlier S-104 decision trace (Q6) and "
-        "re-query the open PO",
-        "prior_decision_id": prior["id"],
-        "prior_products": recalled["products"],
-        "prior_customers": recalled["customers"],
-        "next_ship_date": promised,
-        "changed": promised != recalled["next_ship_date"],
-        "po_id": po_id,
-        "material": material,
-        "fresh_query_tables": [FRESH_PO_TABLE],
-        "fresh_query_columns": list(FRESH_PO_COLUMNS),
     }
 
 

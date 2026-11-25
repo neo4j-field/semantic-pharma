@@ -16,7 +16,6 @@ from __future__ import annotations
 import argparse
 import csv
 import json
-import random
 import re
 import sys
 from collections import Counter
@@ -59,6 +58,14 @@ from pharma_eval.scoring.grader import (
     GradeResult,
     Scrubber,
 )
+from pharma_eval.scoring.human_review import HUMAN_SAMPLE as HUMAN_SAMPLE
+from pharma_eval.scoring.human_review import (
+    HUMAN_SAMPLE_COLUMNS as HUMAN_SAMPLE_COLUMNS,
+)
+from pharma_eval.scoring.human_review import HUMAN_SAMPLE_KEY as HUMAN_SAMPLE_KEY
+from pharma_eval.scoring.human_review import SampledRun as SampledRun
+from pharma_eval.scoring.human_review import _human_scores, _write_csv
+from pharma_eval.scoring.human_review import sample_human as sample_human
 from pharma_eval.scoring.mixed import (
     FactGradeRequest,
     check_sha256,
@@ -67,27 +74,32 @@ from pharma_eval.scoring.mixed import (
     render_check,
 )
 from pharma_eval.scoring.recording import CapturingTransport, write_recording
-from pharma_eval.scoring.replay import (
-    OriginalRun,
-    load_answer_key,
-    replay_checker,
-    replay_grader,
-)
+from pharma_eval.scoring.replay import OriginalRun, replay_checker, replay_grader
 from pharma_eval.scoring.report import build_report
 from pharma_eval.scoring.scores import (
     CheckFact,
     CheckRow,
     FactGradeRow,
     ScoreInputs,
-    latest_runs,
     read_checks,
     read_fact_grades,
-    read_human,
     read_jsonl,
     read_scores,
     require_one_response_model,
     write_jsonl,
     write_scores,
+)
+from pharma_eval.scoring.scoring_files import DEFAULT_HOLDOUT_KEY as DEFAULT_HOLDOUT_KEY
+from pharma_eval.scoring.scoring_files import (
+    DEFAULT_HOLDOUT_QUESTIONS as DEFAULT_HOLDOUT_QUESTIONS,
+)
+from pharma_eval.scoring.scoring_files import (
+    _key,
+    _key_entry,
+    _keys,
+    _questions,
+    _run_resources,
+    _runs,
 )
 from pharma_semantic.shared.cli_common import (
     DEFAULT_CONFIG,
@@ -99,27 +111,14 @@ from pharma_semantic.shared.cli_common import (
     EXIT_OK,
     load_settings,
 )
+from pharma_settings import EnvFileError
+from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
-DEFAULT_HOLDOUT_QUESTIONS = Path("eval/questions/holdout.yaml")
-DEFAULT_HOLDOUT_KEY = Path("eval/golden/holdout_answers.json")
-HUMAN_SAMPLE = "human_review.csv"
-HUMAN_SAMPLE_KEY = "human_review_key.csv"
 FACT_GRADES = "fact_grades.jsonl"
 # Fact-grader replies that did not parse. Nothing reads it as a grade, and no
 # command prints it, since a reply can quote the key.
 FACT_GRADE_FAILURES = "fact_grade_failures.jsonl"
 HUMAN_KEY_COLUMNS = ("review_id", "run_id", "arm", "forced")
-HUMAN_SAMPLE_COLUMNS = (
-    "review_id",
-    "question_id",
-    "question",
-    "check",
-    "answer_key",
-    "run_facts",
-    "note",
-    "answer",
-    "human_score",
-)
 ORIGINAL_KEY = Path("inputs/golden_answers.json")
 DEV_PREFIX = "DEV"
 # One or more lower-case SQL identifiers joined by dots, with no quotes or spaces.
@@ -168,14 +167,6 @@ class _ReviewKeyRow(BaseModel):
     forced: bool = False
 
 
-def _questions(paths: Sequence[Path]) -> dict[str, Question]:
-    out: dict[str, Question] = {}
-    for path in paths:
-        for question in load_questions(path).questions:
-            out[question.id] = question
-    return out
-
-
 def _question(questions: dict[str, Question], record: RunRecord) -> Question:
     """The record's question, or a ConfigError that names the missing id."""
     if record.question_id not in questions:
@@ -184,61 +175,6 @@ def _question(questions: dict[str, Question], record: RunRecord) -> Question:
             "file; pass every question file the batch used with --questions"
         )
     return questions[record.question_id]
-
-
-def _runs(results_dir: Path) -> list[RunRecord]:
-    path = results_dir / "runs.jsonl"
-    if not path.exists():
-        raise ConfigError(f"{path} does not exist")
-    return latest_runs(read_runs(path))
-
-
-def _key(path: Path) -> dict[str, Any]:
-    if not path.exists():
-        raise ConfigError(f"answer key {path} does not exist")
-    return load_answer_key(path)
-
-
-def _manifest_hash(path: Path) -> Any:
-    return json.loads(path.read_text(encoding="utf-8")).get("manifest_hash")
-
-
-def _keys(args: argparse.Namespace) -> dict[str, Any]:
-    """The eval key merged with the holdout key.
-
-    The holdout key is ``--holdout-key``, or eval/golden/holdout_answers.json when
-    that file exists. It must carry the eval key's manifest_hash and no eval
-    question id.
-    """
-    key = _key(args.key)
-    holdout_path: Path | None = args.holdout_key
-    if holdout_path is None and DEFAULT_HOLDOUT_KEY.exists():
-        holdout_path = DEFAULT_HOLDOUT_KEY
-    if holdout_path is None:
-        return key
-    holdout = _key(holdout_path)
-    eval_hash, holdout_hash = _manifest_hash(args.key), _manifest_hash(holdout_path)
-    if holdout_hash != eval_hash:
-        raise ConfigError(
-            f"holdout key {holdout_path} has manifest_hash {holdout_hash}, "
-            f"but eval key {args.key} has {eval_hash}"
-        )
-    shared = sorted(key.keys() & holdout.keys())
-    if shared:
-        raise ConfigError(f"holdout key {holdout_path} repeats eval questions {shared}")
-    return {**key, **holdout}
-
-
-def _key_entry(key: dict[str, Any], record: RunRecord, consequence: str) -> Any:
-    """The record's key entry, or None with a warning when neither key has it."""
-    if record.question_id in key:
-        return key[record.question_id]
-    print(
-        f"warning: {record.run_id}: question {record.question_id} is in neither "
-        f"answer key; {consequence}",
-        file=sys.stderr,
-    )
-    return None
 
 
 def _no_key_error(record: RunRecord) -> ConfigError:
@@ -317,9 +253,10 @@ def run_facts(question: Question, entry: Any, record: RunRecord) -> tuple[str, .
 
 def cmd_check(args: argparse.Namespace) -> int:
     questions = _questions(args.questions)
-    key = _keys(args)
+    records = _runs(args.results_dir)
+    key = _keys(args, records)
     rows = []
-    for record in _runs(args.results_dir):
+    for record in records:
         question = _question(questions, record)
         if record.infra_error or record.context_too_long or question.checker is None:
             continue
@@ -327,7 +264,8 @@ def cmd_check(args: argparse.Namespace) -> int:
         if entry is None:
             continue
         try:
-            result = check(question.checker, _check_input(record, entry))
+            resources = _run_resources(args.results_dir, record)
+            result = check(question.checker, _check_input(record, entry, resources))
         except CheckerError as exc:
             print(f"{record.run_id}: checker error {exc}", file=sys.stderr)
             continue
@@ -346,16 +284,20 @@ def cmd_check(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def _check_input(record: RunRecord, entry: Any) -> CheckInput:
+def _check_input(record: RunRecord, entry: Any, resources: ResourceNames) -> CheckInput:
     return CheckInput(
         record.final_answer,
         entry,
         [s.sql for s in record.executed_sql if s.agent_written],
+        resources,
     )
 
 
 def _no_check_row_cause(
-    record: RunRecord, question: Question, key: dict[str, Any]
+    record: RunRecord,
+    question: Question,
+    key: dict[str, Any],
+    resources: ResourceNames,
 ) -> str:
     """Why check wrote no row for a completed run of a checked question, so the
     error points at the fix instead of a rerun of check that changes nothing."""
@@ -368,7 +310,7 @@ def _no_check_row_cause(
     if question.checker is None:
         raise RuntimeError(f"question {question.id} has no checker")
     try:
-        check(question.checker, _check_input(record, entry))
+        check(question.checker, _check_input(record, entry, resources))
     except CheckerError:
         return (
             f"the {record.question_id} checker raises on it, and pharma-score check "
@@ -411,12 +353,13 @@ def _grade_row(run_id: str, result: GradeResult) -> dict[str, Any]:
 
 def cmd_grade(args: argparse.Namespace) -> int:
     questions = _questions(args.questions)
-    key = _keys(args)
+    records = _runs(args.results_dir)
+    key = _keys(args, records)
     out_path = args.results_dir / "grades.jsonl"
     existing = read_jsonl(out_path)
     todo = [
         record
-        for record in _runs(args.results_dir)
+        for record in records
         if not (
             record.infra_error or record.context_too_long or record.run_id in existing
         )
@@ -432,7 +375,13 @@ def cmd_grade(args: argparse.Namespace) -> int:
     grader = _grader(args)
     rows = dict(existing)
     for record, question, entry, facts in inputs:
-        result = grader.grade(
+        resources = _run_resources(args.results_dir, record)
+        active_grader = grader
+        if resources.semantic_catalog != DEFAULT_NAMES.semantic_catalog:
+            active_grader = replace(
+                grader, scrubber=grader.scrubber.for_resources(resources)
+            )
+        result = active_grader.grade(
             question.question,
             question.check,
             entry,
@@ -551,19 +500,25 @@ def _fact_grade_inputs(args: argparse.Namespace) -> list[_FactGradeInput]:
     one, since the question file changed after ``check``.
     """
     questions = _questions(args.questions)
-    key = _keys(args)
+    runs = _runs(args.results_dir)
+    key = _keys(args, runs)
     checks_path = args.results_dir / "checks.jsonl"
     if not checks_path.exists():
         raise ConfigError(f"{checks_path} does not exist; run pharma-score check")
     checks = read_checks(checks_path)
     records = [
         r
-        for r in _runs(args.results_dir)
+        for r in runs
         if not (r.infra_error or r.context_too_long)
         and _question(questions, r).checker is not None
     ]
     causes = {
-        r.run_id: _no_check_row_cause(r, _question(questions, r), key)
+        r.run_id: _no_check_row_cause(
+            r,
+            _question(questions, r),
+            key,
+            _run_resources(args.results_dir, r),
+        )
         for r in sorted(records, key=lambda r: r.run_id)
         if r.run_id not in checks
     }
@@ -839,60 +794,6 @@ def cmd_audit(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def _sample_size(n: int, fraction: float) -> int:
-    """fraction of n, rounded half up, and at least 1 when n > 0."""
-    return min(n, max(1, int(n * fraction + 0.5))) if n else 0
-
-
-@dataclass(frozen=True)
-class SampledRun:
-    """A run in the human review sample. ``forced`` is True when the run joined
-    by a rule, such as the Q12 rule, and not by the random draw."""
-
-    record: RunRecord
-    forced: bool
-
-
-def sample_human(
-    records: Sequence[RunRecord],
-    *,
-    seed: int,
-    fraction: float,
-    always: Collection[str] = (),
-) -> list[SampledRun]:
-    """A fraction of completed runs from each arm, in a seeded random order.
-
-    Runs sort by run id inside each arm before the draw, so the same runs and seed
-    always give the same sample. The completed runs named in ``always`` join the
-    sample after the draw, so they do not change which runs the draw picks. Those
-    the draw did not pick are marked forced. The final order is shuffled so the
-    reviewer cannot read the arm from a run's position in the file.
-    """
-    if isinstance(always, str):
-        raise TypeError("always must be a collection of run ids, not one str")
-    rng = random.Random(seed)
-    by_arm: dict[str, list[RunRecord]] = {}
-    for record in records:
-        if not record.infra_error and not record.context_too_long:
-            by_arm.setdefault(record.arm.value, []).append(record)
-    sample: list[SampledRun] = []
-    for arm in sorted(by_arm):
-        runs = sorted(by_arm[arm], key=lambda r: r.run_id)
-        sample += [
-            SampledRun(r, forced=False)
-            for r in rng.sample(runs, _sample_size(len(runs), fraction))
-        ]
-    drawn = {s.record.run_id for s in sample}
-    sample += [
-        SampledRun(r, forced=True)
-        for arm in sorted(by_arm)
-        for r in sorted(by_arm[arm], key=lambda r: r.run_id)
-        if r.run_id in always and r.run_id not in drawn
-    ]
-    rng.shuffle(sample)
-    return sample
-
-
 def _q12_review_runs(records: Sequence[RunRecord], checks_path: Path) -> set[str]:
     """The completed Q12 runs whose checker failed the recovery date fact.
 
@@ -924,13 +825,6 @@ def _q12_review_runs(records: Sequence[RunRecord], checks_path: Path) -> set[str
     return failed
 
 
-def _write_csv(path: Path, header: Sequence[str], rows: list[dict[str, Any]]) -> None:
-    with path.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=list(header))
-        writer.writeheader()
-        writer.writerows(rows)
-
-
 def cmd_sample_human(args: argparse.Namespace) -> int:
     d = args.results_dir
     out, out_key = d / HUMAN_SAMPLE, d / HUMAN_SAMPLE_KEY
@@ -938,9 +832,9 @@ def cmd_sample_human(args: argparse.Namespace) -> int:
         if path.exists():
             raise ConfigError(f"{path} exists; move it before drawing a new sample")
     questions = _questions(args.questions)
-    key = _keys(args)
-    scrubber = Scrubber.load(args.grader_dir / "scrub.yaml")
     records = _runs(d)
+    key = _keys(args, records)
+    scrubber = Scrubber.load(args.grader_dir / "scrub.yaml")
     review_q12 = _q12_review_runs(records, d / "checks.jsonl")
     sample = sample_human(
         records, seed=args.seed, fraction=args.fraction, always=review_q12
@@ -961,7 +855,9 @@ def cmd_sample_human(args: argparse.Namespace) -> int:
                 "answer_key": json.dumps(entry, ensure_ascii=False),
                 "run_facts": "\n".join(run_facts(question, entry, record)),
                 "note": Q12_REVIEW_NOTE if record.run_id in review_q12 else "",
-                "answer": scrubber.scrub(record.final_answer),
+                "answer": scrubber.for_resources(_run_resources(d, record)).scrub(
+                    record.final_answer
+                ),
                 "human_score": "",
             }
         )
@@ -977,28 +873,6 @@ def cmd_sample_human(args: argparse.Namespace) -> int:
     _write_csv(out_key, HUMAN_KEY_COLUMNS, private)
     print(f"sampled {len(blind)} runs into {out}; the run key is in {out_key}")
     return EXIT_OK
-
-
-def _human_scores(path: Path | None, key_path: Path | None) -> dict[str, float]:
-    """run_id to human score. A reviewer file from sample-human has review_id
-    instead of run_id; its key file maps each review_id back to a run_id."""
-    if path is None or not path.exists():
-        return {}
-    with path.open(encoding="utf-8", newline="") as handle:
-        header = next(csv.reader(handle), [])
-    if "review_id" not in header:
-        return read_human(path)
-    key_path = key_path or path.with_name(HUMAN_SAMPLE_KEY)
-    if not key_path.exists():
-        raise ConfigError(f"{path} has review ids but {key_path} does not exist")
-    with key_path.open(encoding="utf-8", newline="") as handle:
-        run_ids = {r["review_id"]: r["run_id"] for r in csv.DictReader(handle)}
-    with path.open(encoding="utf-8", newline="") as handle:
-        rows = [r for r in csv.DictReader(handle) if r.get("human_score", "").strip()]
-    unknown = sorted(r["review_id"] for r in rows if r["review_id"] not in run_ids)
-    if unknown:
-        raise ConfigError(f"review ids {unknown} are not in {key_path}")
-    return {run_ids[r["review_id"]]: float(r["human_score"]) for r in rows}
 
 
 def _forced_runs(key_path: Path) -> frozenset[str] | None:
@@ -1052,7 +926,8 @@ def cmd_report(args: argparse.Namespace) -> int:
 
 
 def _original_key(args: argparse.Namespace) -> dict[str, Any]:
-    return _key(args.key or args.original_dir / ORIGINAL_KEY)
+    key, _ = _key(args.key or args.original_dir / ORIGINAL_KEY)
+    return key
 
 
 def cmd_replay_checker(args: argparse.Namespace) -> int:
@@ -1239,7 +1114,7 @@ def main(argv: list[str] | None = None) -> int:
             args.questions.append(DEFAULT_HOLDOUT_QUESTIONS)
     try:
         return int(args.func(args))
-    except ConfigError as exc:
+    except (ConfigError, EnvFileError) as exc:
         print(f"config error: {exc}", file=sys.stderr)
         return EXIT_CONFIG
     except LLMRequestError as exc:

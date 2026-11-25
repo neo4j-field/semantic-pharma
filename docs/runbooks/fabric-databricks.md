@@ -130,7 +130,7 @@ uv run pharma-infra fabric workspace show
 - **Creates:** The command creates the workspace `semantic-pharma` on the capacity. It then creates the Lakehouse `SUPPLY_DEMO` with schemas turned on.
 - **Adds to .env:** `workspace create` writes `FABRIC_WORKSPACE_ID`, `FABRIC_LAKEHOUSE_ID` and `FABRIC_SQL_ENDPOINT`.
 - **Cost:** The capacity covers it. Storage is close to free.
-- **Stop:** Suspend the capacity. `uv run pharma-infra fabric workspace delete` deletes the workspace and everything in it.
+- **Stop:** Suspend the capacity. `uv run pharma-infra fabric workspace delete` deletes the workspace `FABRIC_WORKSPACE_ID` and everything in it. It needs that id and never finds the workspace by name. It checks that the workspace's name is exactly `FABRIC_WORKSPACE_NAME`. A different name stops it with exit 1 before the delete.
 
 ### 4. Turn on the workspace SAS setting
 
@@ -341,7 +341,7 @@ uv run pharma-dbx deploy --plan data/semantic/databricks/deploy_plan.json \
 - **Compile:** `compile` writes the layer into `data/semantic/databricks`. Do not compile into the committed `semantic/databricks`, because a test checks that tree against the test fixtures.
 - **Validate:** `pharma-dbx validate` creates each function and metric view of the plan in a scratch schema named `pharma_semantic.validate_<8 hex digits>`. It reports every statement that Databricks rejects, and it exits 1 if any fails. It drops the scratch schema at the end.
 - **Validate rights:** Validate needs `USE CATALOG` and `CREATE SCHEMA` on `pharma_semantic`.
-- **Validate gap:** Validate does not check the fallback functions in `61_functions_bounded.sql`. They are not in the deploy plan.
+- **Validate gap:** Validate does not check the fallback functions in `61_functions_bounded*.sql`. They are not in the deploy plan.
 - **Dry run:** The dry run prints every step and makes no calls. Read it before the live run.
 - **Build first:** Fix every validate failure before you deploy. When you deploy one phase at a time, stop if `--only build` fails, and do not run `--only metadata`. The metadata phase sets masks and row filters that call functions from the build phase, so it fails without them.
 - **Phases:** The deploy runs three phases in order. `build` creates the schemas, reference tables, UC functions and metric views. `metadata` writes comments, constraints, certification tags, masks, row filters and domain tags. `knowledge` creates the governed tags, Domains, Pages and the Genie space.
@@ -421,7 +421,7 @@ uv run pharma-infra fabric principals show
 | "OpenSSL library could not be loaded" | The Homebrew `openssl` alias points to OpenSSL 4. The ODBC driver loads only OpenSSL 1.0, 1.1 or 3. | Export `DYLD_LIBRARY_PATH="$(brew --prefix openssl@3)/lib"`, or allow the repo `.envrc` with direnv. |
 | "Invalid object name 'dbo.<table>'" after a load | The SQL endpoint metadata has not synced yet. | Run the refreshMetadata call in `fabric-commands.md`, or pass `--wait-seconds` to `pharma-load verify`. |
 | A Fabric command hangs or fails with capacity errors | The capacity is suspended. | Run `uv run pharma-infra fabric capacity resume`. |
-| `UnsupportedOperationForSchemasEnabledLakehouse` | `--method fab` does not support a Lakehouse with schemas. | Use the default `--method api`. |
+| `UnsupportedOperationForSchemasEnabledLakehouse` | `fab table load` does not support a Lakehouse with schemas. | Load with `pharma-load fabric`, which uses the Load Schema Table API. |
 | Federated read fails with 401 "Access token validation failed" | A OneLake SAS setting is off. | Check the tenant settings in step 2 and the workspace setting in step 4. |
 | Federated read fails while Fabric works | The capacity is suspended, or the connector lost its workspace role. | Resume the capacity. Run `uv run pharma-infra databricks federation show` and check the workspace role. |
 | `supply_demo` table not found | The foreign catalog lowercases table names. | Query `supply_demo.dbo.material_ndc_xref`, not `MATERIAL_NDC_XREF`. |

@@ -20,7 +20,6 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from pharma_semantic.databricks.common import TABLE_DOCS_FUNCTION, TOOLS_SCHEMA, sql_str
-from pharma_semantic.shared.manifest import FABRIC_NAMESPACE
 from pharma_semantic.shared.tool_contract import (
     ARM_D_FIXED_TOOL_SCHEMAS,
     ARM_N_TOOL_SCHEMAS,
@@ -31,6 +30,7 @@ from pharma_semantic.shared.tool_contract import (
     ToolMeta,
     ToolResult,
 )
+from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
 
 class QueryRows(Protocol):
@@ -48,7 +48,8 @@ class SqlExecutor(Protocol):
 
 
 class _Principal(Protocol):
-    name: str
+    @property
+    def name(self) -> str: ...
 
 
 class Context(Protocol):
@@ -114,7 +115,7 @@ TOOL_NAMES = (UC_DESCRIBE, *(t.tool for t in MIRRORED))
 
 _NAME_PART = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
-FOREIGN_CATALOGS = frozenset({FABRIC_NAMESPACE.split(".", 1)[0].lower()})
+FOREIGN_CATALOGS = frozenset({DEFAULT_NAMES.foreign_catalog})
 """UC catalogs that Databricks reads through a read-only foreign catalog. Their
 tables hold no UC comments, so ``uc_describe`` reads their table docs. These are
 the catalogs of the ``federated_namespace`` values in platforms.yaml."""
@@ -154,7 +155,8 @@ def literal(value: Any) -> str:
 
 def function_sql(tool: MirroredTool, tool_input: dict[str, Any]) -> str:
     args = ", ".join(literal(tool_input.get(p.name)) for p in tool.params)
-    return f"SELECT * FROM {tool.fq_function}({args})"
+    function = ResourceNames.from_env().physical(tool.fq_function)
+    return f"SELECT * FROM {function}({args})"
 
 
 def _name_parts(obj: str) -> list[str]:
@@ -206,7 +208,7 @@ def describe_sql(obj: str) -> str:
 
 def is_foreign_object(obj: str) -> bool:
     """Whether the object sits in a foreign catalog."""
-    return _name_parts(obj)[0].lower() in FOREIGN_CATALOGS
+    return _name_parts(obj)[0].lower() == ResourceNames.from_env().foreign_catalog
 
 
 def docs_sql(obj: str) -> str:
@@ -217,9 +219,10 @@ def docs_sql(obj: str) -> str:
     description.
     """
     full = ".".join(p.lower() for p in _name_parts(obj))
+    function = ResourceNames.from_env().physical(TABLE_DOCS_FUNCTION)
     return (
         "SELECT column_name AS name, comment "
-        f"FROM {TABLE_DOCS_FUNCTION}({sql_str(full)}) ORDER BY name"
+        f"FROM {function}({sql_str(full)}) ORDER BY name"
     )
 
 

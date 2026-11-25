@@ -1,0 +1,17 @@
+{
+  "source": "docs",
+  "doc": "https://learn.microsoft.com/en-us/graph/api/organization-list?view=graph-rest-1.0 (hand-edited from the example: value removed)",
+  "request": {
+    "method": "GET",
+    "url": "https://graph.microsoft.com/v1.0/organization"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#organization"
+    }
+  }
+}

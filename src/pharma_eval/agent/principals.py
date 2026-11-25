@@ -1,0 +1,208 @@
+"""Role principals, credential configuration and application IDs."""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import Any
+
+from pharma_eval.agent.config_common import ConfigError, _load_yaml, normalize_host
+from pharma_eval.agent.infra import error_text
+from pharma_eval.records import Role
+from pharma_settings.resources import principal_name
+
+DATABRICKS_HOST_ENV = "DATABRICKS_HOST"
+# The databricks-sdk name of OAuth M2M, the oauth_service_principal strategy. With
+# it set, the SDK uses only the client id and secret, even when the environment also
+# holds DATABRICKS_CONFIG_PROFILE or DATABRICKS_TOKEN. Without it, the SDK refuses
+# a config with more than one authorization method.
+DATABRICKS_AUTH_TYPE = "oauth-m2m"
+CREDENTIALS_HINT = (
+    "Fill them in .env (see .env.sample). `uv run pharma-infra fabric principals "
+    "create` writes the Fabric keys, and `uv run pharma-infra env migrate` copies "
+    "keys from the old credential files."
+)
+
+
+def missing_credentials_error(
+    names: Iterable[str], label: str = "credentials"
+) -> ConfigError:
+    """One error that lists every unset credential name. It never holds a value."""
+    listed = ", ".join(dict.fromkeys(names))
+    return ConfigError(f"{label} not set: {listed}. {CREDENTIALS_HINT}")
+
+
+def _unset(keys: Iterable[str], env: Mapping[str, str]) -> list[str]:
+    return [k for k in keys if not env.get(k, "").strip()]
+
+
+def _env_values(keys: Sequence[str], env: Mapping[str, str] | None) -> list[str]:
+    """The values of keys in env, os.environ by default, or one error naming the
+    unset ones."""
+    env = os.environ if env is None else env
+    if missing := _unset(keys, env):
+        raise missing_credentials_error(missing)
+    return [env[k].strip() for k in keys]
+
+
+@dataclass(frozen=True)
+class DatabricksCredentials:
+    """The env names of one role's Databricks service principal, for OAuth M2M."""
+
+    client_id_key: str
+    client_secret_key: str
+
+    @property
+    def keys(self) -> tuple[str, str]:
+        return self.client_id_key, self.client_secret_key
+
+    def client_id(self, env: Mapping[str, str] | None = None) -> str:
+        """The service principal's application id. The secret is not read."""
+        [client_id] = _env_values([self.client_id_key], env)
+        return client_id
+
+    def sdk_config(
+        self, host_url: str | None = None, env: Mapping[str, str] | None = None
+    ) -> Any:
+        """A databricks.sdk Config that signs in as this principal with OAuth M2M.
+
+        The host is DATABRICKS_HOST. host_url overrides it; the harness passes its
+        normalized endpoint URL.
+        """
+        from databricks.sdk.core import Config
+
+        names = [*self.keys] if host_url else [*self.keys, DATABRICKS_HOST_ENV]
+        client_id, client_secret, *host = _env_values(names, env)
+        url = host_url or f"https://{normalize_host(host[0])}"
+        try:
+            return Config(
+                host=url,
+                client_id=client_id,
+                client_secret=client_secret,
+                auth_type=DATABRICKS_AUTH_TYPE,
+            )
+        except ValueError as exc:
+            # The SDK masks secret attributes, but its config dump still names the
+            # host and client id, so error_text drops the dump.
+            raise ConfigError(
+                f"Databricks config for {self.client_id_key}: {error_text(exc)}"
+            ) from exc
+
+
+@dataclass(frozen=True)
+class FabricCredentials:
+    """The env names of one role's Entra app registration for Fabric."""
+
+    tenant_id_key: str
+    client_id_key: str
+    client_secret_key: str
+
+    @property
+    def keys(self) -> tuple[str, str, str]:
+        return self.tenant_id_key, self.client_id_key, self.client_secret_key
+
+    def values(self, env: Mapping[str, str] | None = None) -> tuple[str, str, str]:
+        """The tenant id, client id and client secret, in that order."""
+        tenant_id, client_id, client_secret = _env_values(self.keys, env)
+        return tenant_id, client_id, client_secret
+
+
+@dataclass(frozen=True)
+class Principal:
+    """The service principal a run uses for every tool call.
+
+    name is the display name that infra creates. application_id is the OAuth client
+    id of the role's Databricks service principal. system.query.history records it
+    in executed_by for a service principal. It is resolved at startup.
+    """
+
+    role: Role
+    name: str
+    databricks: DatabricksCredentials | None = None
+    fabric: FabricCredentials | None = None
+    application_id: str | None = None
+
+    @property
+    def identities(self) -> tuple[str, ...]:
+        """Every name the platforms may record for this principal."""
+        return tuple(i for i in (self.application_id, self.name) if i)
+
+    @property
+    def credential_keys(self) -> tuple[str, ...]:
+        """The env names this principal signs in with. Never their values."""
+        return tuple(
+            key
+            for creds in (self.databricks, self.fabric)
+            if creds is not None
+            for key in creds.keys
+        )
+
+
+def _databricks(entry: Any, where: str) -> DatabricksCredentials | None:
+    if not entry:
+        return None
+    try:
+        return DatabricksCredentials(
+            client_id_key=str(entry["client_id"]),
+            client_secret_key=str(entry["client_secret"]),
+        )
+    except (KeyError, TypeError) as exc:
+        raise ConfigError(
+            f"{where}: the databricks block needs client_id and client_secret"
+        ) from exc
+
+
+def _fabric(entry: Any, where: str) -> FabricCredentials | None:
+    if not entry:
+        return None
+    try:
+        return FabricCredentials(
+            tenant_id_key=str(entry["tenant_id"]),
+            client_id_key=str(entry["client_id"]),
+            client_secret_key=str(entry["client_secret"]),
+        )
+    except (KeyError, TypeError) as exc:
+        raise ConfigError(
+            f"{where}: the fabric block needs tenant_id, client_id and client_secret"
+        ) from exc
+
+
+def load_principals(path: Path) -> dict[Role, Principal]:
+    """Load principals.yaml. It names env keys; secrets are read on use."""
+    data = _load_yaml(path)
+    principals: dict[Role, Principal] = {}
+    for key, entry in data.get("principals", {}).items():
+        role = Role(key)
+        where = f"{path} {key}"
+        principals[role] = Principal(
+            role=role,
+            name=principal_name(role.value, str(entry["name"])),
+            databricks=_databricks(entry.get("databricks"), where),
+            fabric=_fabric(entry.get("fabric"), where),
+        )
+    missing = set(Role) - principals.keys()
+    if missing:
+        raise ConfigError(f"{path} has no principal for {sorted(missing)}")
+    return principals
+
+
+def resolve_application_ids(
+    principals: Mapping[Role, Principal],
+    env: Mapping[str, str] | None = None,
+    roles: Collection[Role] | None = None,
+) -> dict[Role, Principal]:
+    """Fill application_id from each role's Databricks client id, offline.
+
+    Only the given roles are resolved, every role by default. The others keep
+    application_id None.
+    """
+    return {
+        role: (
+            replace(p, application_id=p.databricks.client_id(env))
+            if p.databricks is not None and (roles is None or role in roles)
+            else p
+        )
+        for role, p in principals.items()
+    }

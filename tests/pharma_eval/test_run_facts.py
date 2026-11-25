@@ -30,6 +30,8 @@ from pharma_eval.scoring.grader import Grader
 from pharma_eval.scoring.replay import load_answer_key
 from pharma_semantic.shared.tool_contract import Platform
 
+from .scores_fixtures import _MANIFEST_HASH
+
 RESTRICTED = "pharma_demo.raw_3p.pathpt_lvl"
 OTHER = "pharma_demo.raw_3p.other_lvl"
 QUERY = f"SELECT rep_id, COUNT(*) FROM {RESTRICTED} GROUP BY rep_id"
@@ -79,7 +81,7 @@ def _record(
         replicate=1,
         holdout=holdout,
         model="claude-opus-5-5",
-        manifest_hash="abc",
+        manifest_hash=_MANIFEST_HASH,
         layer_snapshot="none",
         started_at="2026-11-01T12:00:00+00:00",
         latency_s=1.0,

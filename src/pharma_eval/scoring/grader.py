@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +21,7 @@ import yaml
 
 from pharma_eval.agent.cost import Usage
 from pharma_eval.agent.llm import LLMClient
+from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
 DEFAULT_GRADER_DIR = Path("eval/grader")
 VALID_SCORES = (0.0, 0.5, 1.0)
@@ -45,10 +46,20 @@ class Scrubber:
 
     @classmethod
     def load(cls, path: Path) -> Scrubber:
-        data = yaml.safe_load(path.read_text(encoding="utf-8"))
-        return cls(
-            tools=tuple(data.get("tools", [])), terms=tuple(data.get("terms", []))
+        text = path.read_text(encoding="utf-8")
+        data = yaml.safe_load(ResourceNames.from_env().render(text))
+        historical = yaml.safe_load(DEFAULT_NAMES.render(text))
+        terms = tuple(
+            dict.fromkeys([*data.get("terms", []), *historical.get("terms", [])])
         )
+        return cls(tools=tuple(data.get("tools", [])), terms=terms)
+
+    def for_resources(self, resources: ResourceNames) -> Scrubber:
+        """Include the semantic catalog recorded with an archived answer."""
+        catalog = resources.semantic_catalog
+        if catalog == DEFAULT_NAMES.semantic_catalog or catalog in self.terms:
+            return self
+        return replace(self, terms=(*self.terms, catalog))
 
     def scrub(self, text: str) -> str:
         replacements = [(t, "[tool]") for t in self.tools] + [

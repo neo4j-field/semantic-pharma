@@ -66,7 +66,8 @@ def test_arrow_type_matches_catches_lost_types() -> None:
 
 
 def test_check_parquet_schema() -> None:
-    schema = pa.schema([("a", pa.string()), ("extra", pa.int32())])
+    fields: list[tuple[str, pa.DataType]] = [("a", pa.string()), ("extra", pa.int32())]
+    schema = pa.schema(fields)
     problems = check_parquet_schema(
         [("a", SqlType("STRING")), ("b", SqlType("DATE"))], schema
     )

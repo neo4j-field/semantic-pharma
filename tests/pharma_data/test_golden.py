@@ -14,6 +14,7 @@ from pharma_data.golden.checks import CHECKS
 from pharma_data.golden.questions import QUESTIONS
 from pharma_data.knowledge import recall_decision
 from pharma_data.master import TOP_PA_PLAN
+from pharma_settings.resources import DEFAULT_NAMES
 
 QIDS = [f"Q{i}" for i in range(1, 15)]
 S104_PRODUCTS = [
@@ -314,8 +315,12 @@ def test_prior_decision_artifacts(data_dir: Path, manifest: dict[str, Any]) -> N
     )
     tables = {f"{t['namespace']}.{t['name']}" for t in manifest["tables"]}
     knowledge = Path(__file__).parents[2] / "semantic" / "shared" / "knowledge"
-    domain = yaml.safe_load((knowledge / "domain.yaml").read_text())
-    paths = yaml.safe_load((knowledge / "join_paths.yaml").read_text())
+    domain = yaml.safe_load(
+        DEFAULT_NAMES.render((knowledge / "domain.yaml").read_text())
+    )
+    paths = yaml.safe_load(
+        DEFAULT_NAMES.render((knowledge / "join_paths.yaml").read_text())
+    )
     concepts = {c["name"] for c in domain["concepts"]}
     join_paths = {p["name"] for p in paths["join_paths"]}
     tools = Path(__file__).parents[2] / "contracts" / "tools.md"

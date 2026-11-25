@@ -35,6 +35,7 @@ from pharma_semantic.shared.tool_contract import (
     ToolMeta,
     ToolResult,
 )
+from pharma_settings.resources import ResourceNames
 
 
 @dataclass(frozen=True)
@@ -110,7 +111,8 @@ class TableCatalog:
 
     @classmethod
     def load(cls, path: Path) -> TableCatalog:
-        return cls.from_dict(json.loads(path.read_text(encoding="utf-8")))
+        text = path.read_text(encoding="utf-8")
+        return cls.from_dict(json.loads(ResourceNames.from_env().physical(text)))
 
     def with_comments(self, comments: Mapping[str, str | None]) -> TableCatalog:
         """A copy whose table comments come from comments, keyed by fq name.
