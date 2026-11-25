@@ -54,6 +54,7 @@ from pharma_load.fabric_api import (
     FabricNotFoundError,
     Pacing,
 )
+from pharma_load.fabric_items import FabricItems, Workspace
 from pharma_settings import read_env_file, update_env
 
 from ..azure_replay import Fixture, ReplayTransport, StaticCredential
@@ -107,6 +108,9 @@ PROVISIONING = (
     "pharma-infra fabric workspace show. "
     "Rerun create to write FABRIC_SQL_ENDPOINT to .env."
 )
+# The fix steps for a configured id that names another item.
+CHECK_WORKSPACE = "Check FABRIC_WORKSPACE_ID and FABRIC_WORKSPACE_NAME."
+CHECK_LAKEHOUSE = "Check FABRIC_LAKEHOUSE_ID and FABRIC_LAKEHOUSE_NAME."
 
 
 def over(
@@ -273,8 +277,13 @@ def test_create_with_no_capacity_raises_and_writes_nothing(
     make_ctx: ContextFactory, tmp_path: Path
 ) -> None:
     ctx, transport = over(make_ctx, NAMES, fx("capacities_list", body=EMPTY))
-    with pytest.raises(InfraError, match="No Fabric capacity named 'F4 Capacity'"):
+    with pytest.raises(InfraError) as excinfo:
         workspace.run(ctx, "create")
+    assert str(excinfo.value) == (
+        "No Fabric capacity named 'F4 Capacity' is visible to this sign-in. "
+        "create wrote nothing to .env. Check FABRIC_CAPACITY_NAME, or run "
+        "pharma-infra fabric capacity create. Then rerun create."
+    )
     assert sent(transport) == [f"GET {BASE}/capacities"]
     assert not (tmp_path / ".env").exists()
 
@@ -538,6 +547,91 @@ def test_a_failed_env_write_on_a_reused_workspace_offers_no_delete(
     transport.assert_all_used()
 
 
+@pytest.mark.parametrize(
+    ("fixtures", "fix"),
+    [
+        (
+            CREATED_THEN_LAKEHOUSE,
+            "Delete the workspace by hand in the Fabric portal, or fix .env and "
+            "rerun create.",
+        ),
+        (["capacities_list", *LISTED, "lakehouses_list"], "Fix .env and rerun create."),
+    ],
+    ids=["created", "reused"],
+)
+def test_a_failed_endpoint_write_exits_with_a_clean_error(
+    make_ctx: ContextFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    fixtures: Sequence[Fixture | str],
+    fix: str,
+) -> None:
+    refuse_env_write(monkeypatch, "FABRIC_SQL_ENDPOINT")
+    code, transport = from_cli(make_ctx, CREATE, *fixtures)
+    assert code == 1
+    err = printed(capsys)[1]
+    assert "Traceback" not in err
+    assert err.splitlines()[-1] == (
+        f"ERROR: Fabric workspace example-ws ({WS}) exists, but writing "
+        f"FABRIC_SQL_ENDPOINT to .env failed: disk full. {fix}"
+    )
+    transport.assert_all_used()
+
+
+def test_an_env_file_that_is_not_utf8_exits_with_a_clean_error(
+    make_ctx: ContextFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    real = FabricItems.create_workspace
+
+    def create_then_corrupt(
+        items: FabricItems, name: str, capacity_id: str
+    ) -> Workspace:
+        made = real(items, name, capacity_id)
+        (tmp_path / ".env").write_bytes(b"\xff\xfe\x00")
+        return made
+
+    monkeypatch.setattr(FabricItems, "create_workspace", create_then_corrupt)
+    code, transport = from_cli(make_ctx, CREATE, *BEFORE_WORKSPACE, "workspace_create")
+    assert code == 1
+    err = printed(capsys)[1]
+    assert "Traceback" not in err
+    error = err.splitlines()[-1]
+    assert error.startswith(
+        f"ERROR: Fabric workspace example-ws ({WS}) exists, but writing "
+        "FABRIC_WORKSPACE_ID to .env failed: 'utf-8' codec can't decode"
+    )
+    assert error.endswith(
+        "Delete the workspace by hand in the Fabric portal, or fix .env and "
+        "rerun create."
+    )
+    transport.assert_all_used()
+
+
+def test_a_workspace_id_in_another_case_clears_nothing(
+    make_ctx: ContextFactory, tmp_path: Path
+) -> None:
+    # Fabric answers with a lower-case id. The setting holds it upper case.
+    ws = "aaaaaaaa-1111-4111-8111-bbbbbbbbbbbb"
+    env = {**IDS, "FABRIC_WORKSPACE_ID": ws.upper()}
+    found = at(changed("workspace_get", id=ws), f"{WORKSPACES}/{ws.upper()}")
+    lakehouse_url = f"{WORKSPACES}/{ws}/lakehouses/{LH}"
+    lakehouse = at(changed("lakehouse_get", workspaceId=ws), lakehouse_url)
+    ctx, transport = over(make_ctx, env, "capacities_list", found, lakehouse)
+    assert workspace.run(ctx, "create") == 0
+    # The workspace was reused, and FABRIC_LAKEHOUSE_ID was not cleared, so the
+    # lookup GETs it and never lists by name.
+    assert sent(transport) == [
+        f"GET {BASE}/capacities",
+        f"GET {WORKSPACES}/{ws.upper()}",
+        f"GET {lakehouse_url}",
+    ]
+    assert fabric_saved(tmp_path) == {**SAVED, "FABRIC_WORKSPACE_ID": ws}
+    transport.assert_all_used()
+
+
 def test_a_rerun_with_the_workspace_id_reuses_it_and_posts_the_lakehouse(
     make_ctx: ContextFactory, tmp_path: Path
 ) -> None:
@@ -606,11 +700,13 @@ def test_create_refuses_a_workspace_on_another_capacity(
     ctx, transport = over(make_ctx, env, "capacities_list", *reads)
     with pytest.raises(InfraError) as excinfo:
         workspace.run(ctx, "create")
-    assert str(excinfo.value).startswith(
+    assert str(excinfo.value) == (
         f"Fabric workspace example-ws is on {actual}, "
-        f"not on FABRIC_CAPACITY_NAME F4 Capacity ({CAP}). create changed nothing."
+        f"not on FABRIC_CAPACITY_NAME F4 Capacity ({CAP}). "
+        "create wrote nothing to .env. Assign the workspace to that capacity in "
+        "the Fabric portal, or set FABRIC_CAPACITY_NAME to the capacity it is on. "
+        "Then rerun create."
     )
-    assert str(excinfo.value).endswith(NOTHING_WRITTEN)
     assert all(line.startswith("GET ") for line in sent(transport))
     assert not (tmp_path / ".env").exists()
     transport.assert_all_used()
@@ -645,8 +741,13 @@ def test_a_configured_id_with_another_name_raises(
 ) -> None:
     env = {**IDS, "FABRIC_WORKSPACE_NAME": name}
     ctx, transport = over(make_ctx, env, "capacities_list", "workspace_get")
-    with pytest.raises(InfraError, match=f"displayName '{name}', got 'example-ws'"):
+    with pytest.raises(InfraError) as excinfo:
         workspace.run(ctx, "create")
+    assert str(excinfo.value) == (
+        "Get Fabric workspace for FABRIC_WORKSPACE_ID: expected displayName "
+        f"'{name}', got 'example-ws'. create wrote nothing to .env. "
+        f"{CHECK_WORKSPACE} Then rerun create."
+    )
     assert len(sent(transport)) == 2
 
 
@@ -677,13 +778,18 @@ def test_a_configured_lakehouse_id_that_does_not_match_raises(  # noqa: PLR0913,
     match: str,
 ) -> None:
     ctx, transport = over(make_ctx, IDS, *before, wrong)
-    with pytest.raises(InfraError, match=match) as excinfo:
+    with pytest.raises(InfraError) as excinfo:
         workspace.run(ctx, action)
     assert all(line.startswith("GET ") for line in sent(transport))
+    problem = f"Get Fabric Lakehouse for FABRIC_LAKEHOUSE_ID: {match}."
     if action == "create":
-        assert str(excinfo.value).endswith(WORKSPACE_WRITTEN)
+        assert str(excinfo.value) == (
+            f"{problem} create wrote FABRIC_WORKSPACE_ID to .env, not "
+            f"FABRIC_LAKEHOUSE_ID. {CHECK_LAKEHOUSE} Then rerun create."
+        )
         assert fabric_saved(tmp_path) == {"FABRIC_WORKSPACE_ID": WS}
     else:
+        assert str(excinfo.value) == f"{problem} {CHECK_LAKEHOUSE}"
         assert not (tmp_path / ".env").exists()
     transport.assert_all_used()
 
@@ -722,12 +828,14 @@ def test_a_lakehouse_with_no_default_schema_warns(
         (
             {**IDS, "FABRIC_WORKSPACE_NAME": "Example-WS"},
             ["workspace_get"],
-            "expected displayName 'Example-WS', got 'example-ws'",
+            "Get Fabric workspace for FABRIC_WORKSPACE_ID: expected displayName "
+            f"'Example-WS', got 'example-ws'. {CHECK_WORKSPACE}",
         ),
         (
             {**IDS, "FABRIC_LAKEHOUSE_NAME": "Example_LH"},
             ["workspace_get", "lakehouse_get"],
-            "expected displayName 'Example_LH', got 'example_lh'",
+            "Get Fabric Lakehouse for FABRIC_LAKEHOUSE_ID: expected displayName "
+            f"'Example_LH', got 'example_lh'. {CHECK_LAKEHOUSE}",
         ),
     ],
     ids=["workspace", "lakehouse"],
@@ -740,16 +848,22 @@ def test_show_with_a_name_that_differs_only_in_case_raises(
     match: str,
 ) -> None:
     ctx, transport = over(make_ctx, env, *reads)
-    with pytest.raises(InfraError, match=match):
+    with pytest.raises(InfraError) as excinfo:
         workspace.run(ctx, "show")
-    assert "FABRIC_LAKEHOUSE_ID" not in printed(capsys)[0]
+    assert str(excinfo.value) == match
+    assert printed(capsys)[0] == []
     transport.assert_all_used()
 
 
-def test_show_while_the_endpoint_provisions_raises(make_ctx: ContextFactory) -> None:
+def test_show_while_the_endpoint_provisions_prints_the_ids_and_raises(
+    make_ctx: ContextFactory, capsys: pytest.CaptureFixture[str]
+) -> None:
     ctx, _ = over(make_ctx, IDS, "workspace_get", "lakehouse_get_provisioning")
-    with pytest.raises(InfraError, match=r"still provisioning.*rerun.*show"):
+    with pytest.raises(InfraError) as excinfo:
         workspace.run(ctx, "show")
+    assert str(excinfo.value) == PROVISIONING
+    ids = [f"FABRIC_WORKSPACE_ID={WS}", f"FABRIC_LAKEHOUSE_ID={LH}"]
+    assert printed(capsys)[0] == ids
 
 
 def test_show_with_a_failed_endpoint_raises(make_ctx: ContextFactory) -> None:
@@ -883,6 +997,27 @@ def test_delete_refuses_without_a_delete(
     transport.assert_all_used()
 
 
+def test_a_create_stopped_by_the_user_says_it_wrote_nothing(
+    make_ctx: ContextFactory, tmp_path: Path
+) -> None:
+    transport = ReplayTransport(
+        [fx("capacities_list"), fx("workspaces_list", body=EMPTY)]
+    )
+    auth = AzureAuth(StaticCredential(), transport)
+    ctx = make_ctx(dict(NAMES), assume_yes=False, azure=auth)
+    ctx.ask = lambda _: "no"
+    with pytest.raises(InfraError) as excinfo:
+        workspace.run(ctx, "create")
+    # A plain infra error keeps its type and gets "Rerun create.".
+    assert type(excinfo.value) is InfraError
+    assert str(excinfo.value) == (
+        "Stopped by user. create wrote nothing to .env. Rerun create."
+    )
+    assert not any(line.startswith("POST") for line in sent(transport))
+    assert not (tmp_path / ".env").exists()
+    transport.assert_all_used()
+
+
 def test_delete_stops_when_the_answer_is_no(make_ctx: ContextFactory) -> None:
     transport = ReplayTransport([fx("workspace_get")])
     auth = AzureAuth(StaticCredential(), transport)
@@ -997,8 +1132,11 @@ def test_verify_raises_on_a_difference(
     match: str,
 ) -> None:
     ctx, _ = over(make_ctx, env, *fixtures)
-    with pytest.raises(InfraError, match=match):
+    with pytest.raises(InfraError) as excinfo:
         workspace.verify_workspace_ids(ctx)
+    # verify gives no fix steps, so the message ends at the difference.
+    assert type(excinfo.value) is InfraError
+    assert str(excinfo.value).endswith(f": {match}")
 
 
 def test_verify_workspace_id_reads_only_the_workspace(

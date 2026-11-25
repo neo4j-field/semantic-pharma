@@ -38,6 +38,8 @@ LAKEHOUSE_PLACEHOLDER = "<lakehouse-id>"
 ENDPOINT_PLACEHOLDER = "<sql-endpoint>"
 GET_WORKSPACE = "Get Fabric workspace for FABRIC_WORKSPACE_ID"
 GET_LAKEHOUSE = "Get Fabric Lakehouse for FABRIC_LAKEHOUSE_ID"
+CHECK_WORKSPACE = "Check FABRIC_WORKSPACE_ID and FABRIC_WORKSPACE_NAME."
+CHECK_LAKEHOUSE = "Check FABRIC_LAKEHOUSE_ID and FABRIC_LAKEHOUSE_NAME."
 SAVED_BY = "Written by pharma-infra fabric workspace create"
 _ID_KEYS = frozenset({"id", "workspaceId"})
 DELETE_NEEDS_ID = (
@@ -116,18 +118,34 @@ def _step[T](what: str, call: Callable[[], T]) -> T:
         raise _reworded(error, f"{what} failed: {error}") from error
 
 
-@contextmanager
-def _rerun_hint(hint: str) -> Iterator[None]:
-    """Add ``hint`` to a Fabric or infra error raised in the block.
+class NeedsFixError(InfraError):
+    """An error the user fixes before a rerun. ``fix`` says how."""
 
-    The error keeps its type, and a Fabric error keeps its status.
+    def __init__(self, problem: str, fix: str) -> None:
+        super().__init__(f"{problem} {fix}")
+        self.problem = problem
+        self.fix = fix
+
+
+@contextmanager
+def _rerun_hint(written: str) -> Iterator[None]:
+    """Say what create ``written`` to .env in an error raised in the block.
+
+    A ``NeedsFixError`` ends with its fix, then "Then rerun create.". Any other
+    Fabric or infra error ends with "Rerun create.". The error keeps its
+    type, and a Fabric error keeps its status.
     """
     try:
         yield
+    except NeedsFixError as error:
+        problem = f"{error.problem} {written}"
+        raise NeedsFixError(problem, f"{error.fix} Then rerun create.") from error
     except FabricApiError as error:
-        raise _reworded(error, f"{str(error).rstrip('.')}. {hint}") from error
+        message = f"{str(error).rstrip('.')}. {written} Rerun create."
+        raise _reworded(error, message) from error
     except InfraError as error:
-        raise type(error)(f"{str(error).rstrip('.')}. {hint}") from error
+        message = f"{str(error).rstrip('.')}. {written} Rerun create."
+        raise type(error)(message) from error
 
 
 def _or_none[T](what: str, call: Callable[[], T]) -> T | None:
@@ -138,18 +156,23 @@ def _or_none[T](what: str, call: Callable[[], T]) -> T | None:
         return None
 
 
-def _check(what: str, *fields: tuple[str, str, str]) -> None:
+def _check(what: str, *fields: tuple[str, str, str], fix: str | None = None) -> None:
     """Raise on the first ``(key, expected, actual)`` field that differs.
 
-    Ids match in any case. Names must match exactly.
+    Ids match in any case. Names must match exactly. With ``fix``, the error
+    is a ``NeedsFixError`` that ends with it.
     """
     for key, expected, actual in fields:
         if key in _ID_KEYS:
             same = actual.casefold() == expected.casefold()
         else:
             same = actual == expected
-        if not same:
-            raise InfraError(f"{what}: expected {key} {expected!r}, got {actual!r}")
+        if same:
+            continue
+        problem = f"{what}: expected {key} {expected!r}, got {actual!r}"
+        if fix is None:
+            raise InfraError(problem)
+        raise NeedsFixError(f"{problem}.", fix)
 
 
 def _capacity_id(ctx: Context, items: FabricItems, name: str) -> str:
@@ -158,10 +181,10 @@ def _capacity_id(ctx: Context, items: FabricItems, name: str) -> str:
     def call() -> str:
         found = _step(f"Find Fabric capacity {name}", lambda: items.find_capacity(name))
         if found is None:
-            raise InfraError(
-                f"No Fabric capacity named {name!r} is visible to this sign-in. "
+            raise NeedsFixError(
+                f"No Fabric capacity named {name!r} is visible to this sign-in.",
                 "Check FABRIC_CAPACITY_NAME, "
-                "or run pharma-infra fabric capacity create."
+                "or run pharma-infra fabric capacity create.",
             )
         return found.id
 
@@ -175,11 +198,11 @@ def _on_capacity(ctx: Context, found: Workspace, capacity_id: str) -> None:
         return
     where = "no capacity" if actual is None else f"capacity id {actual}"
     capacity_name = ctx.get("FABRIC_CAPACITY_NAME")
-    raise InfraError(
+    raise NeedsFixError(
         f"Fabric workspace {found.display_name} is on {where}, not on "
-        f"FABRIC_CAPACITY_NAME {capacity_name} ({capacity_id}). create changed "
-        "nothing. Assign the workspace to that capacity in the Fabric portal, "
-        "or set FABRIC_CAPACITY_NAME to the capacity it is on."
+        f"FABRIC_CAPACITY_NAME {capacity_name} ({capacity_id}).",
+        "Assign the workspace to that capacity in the Fabric portal, "
+        "or set FABRIC_CAPACITY_NAME to the capacity it is on.",
     )
 
 
@@ -216,7 +239,11 @@ def _workspace_id(
         found = _or_none(GET_WORKSPACE, lambda: items.get_workspace(configured))
         if found is None:
             return None
-        _check(GET_WORKSPACE, ("displayName", name, found.display_name))
+        _check(
+            GET_WORKSPACE,
+            ("displayName", name, found.display_name),
+            fix=CHECK_WORKSPACE,
+        )
         return kept(found)
 
     return ctx.read(f"GET /v1/workspaces/{configured}", by_id, placeholder)
@@ -247,6 +274,7 @@ def _lakehouse(ctx: Context, items: FabricItems, workspace_id: str) -> Lakehouse
                 GET_LAKEHOUSE,
                 ("workspaceId", workspace_id, found.workspace_id),
                 ("displayName", name, found.display_name),
+                fix=CHECK_LAKEHOUSE,
             )
         return found
 
@@ -292,10 +320,8 @@ def _report(ctx: Context, workspace_id: str, lakehouse: Lakehouse | None) -> Fab
 
 
 STALE_WITH_A_NEW_WORKSPACE = ("FABRIC_LAKEHOUSE_ID", "FABRIC_SQL_ENDPOINT")
-NOTHING_WRITTEN = "create wrote nothing to .env. Rerun create."
-WORKSPACE_WRITTEN = (
-    "create wrote FABRIC_WORKSPACE_ID to .env, not FABRIC_LAKEHOUSE_ID. Rerun create."
-)
+NOTHING_WRITTEN = "create wrote nothing to .env."
+WORKSPACE_WRITTEN = "create wrote FABRIC_WORKSPACE_ID to .env, not FABRIC_LAKEHOUSE_ID."
 
 
 FIX_ENV = "Fix .env and rerun create."
@@ -334,7 +360,9 @@ def _create(ctx: Context, items: FabricItems) -> FabricIds:
     # Only a dry run has no Lakehouse here, and it writes nothing.
     lakehouse_id = LAKEHOUSE_PLACEHOLDER if lakehouse is None else lakehouse.id
     _save_id(ctx, "FABRIC_LAKEHOUSE_ID", lakehouse_id, target)
-    return _report(ctx, workspace_id, lakehouse)
+    ids = _report(ctx, workspace_id, lakehouse)
+    _save_id(ctx, "FABRIC_SQL_ENDPOINT", ids.sql_endpoint, target)
+    return ids
 
 
 def _find_or_create_workspace(ctx: Context, items: FabricItems) -> CreateTarget:
@@ -404,7 +432,8 @@ def _save_id(
     """
     try:
         ctx.save_env({key: value} | dict.fromkeys(clear, ""), SAVED_BY)
-    except OSError as error:
+    except (OSError, ValueError) as error:
+        # A .env that is not UTF-8 raises a ValueError.
         name = ctx.get("FABRIC_WORKSPACE_NAME")
         fix = FIX_OR_DELETE if target.created else FIX_ENV
         raise InfraError(
@@ -429,7 +458,14 @@ def _show(ctx: Context, items: FabricItems) -> FabricIds:
             f"Fabric Lakehouse {ctx.resources.lakehouse} does not exist in workspace "
             f"{name}. Run pharma-infra fabric workspace create."
         )
-    return _report(ctx, workspace_id, lakehouse)
+    try:
+        return _report(ctx, workspace_id, lakehouse)
+    except InfraError:
+        # Only an endpoint that is not ready raises here. The ids are still good.
+        if lakehouse is not None:
+            print(f"FABRIC_WORKSPACE_ID={workspace_id}")
+            print(f"FABRIC_LAKEHOUSE_ID={lakehouse.id}")
+        raise
 
 
 def _delete(ctx: Context, items: FabricItems) -> None:
@@ -521,8 +557,7 @@ def run(ctx: Context, action: str) -> int:
     match action:
         case "create":
             ctx.require_env("FABRIC_CAPACITY_NAME")
-            ids = _create(ctx, _items(ctx))
-            ctx.save_env({"FABRIC_SQL_ENDPOINT": ids.sql_endpoint}, SAVED_BY)
+            _create(ctx, _items(ctx))
             ctx.log(
                 "Next: set the workspace OneLake SAS setting by hand. "
                 "See infra/README.md, Fabric settings."
