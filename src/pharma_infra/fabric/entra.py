@@ -55,6 +55,9 @@ from pharma_load.azure_errors import azure_reason
 
 type Action[T] = Callable[[GraphServiceClient], Awaitable[T]]
 
+# The timeouts msgraph-core gives a client it builds itself.
+_TIMEOUT = httpx.Timeout(100, connect=30)
+
 
 @dataclass(frozen=True)
 class App:
@@ -84,9 +87,9 @@ class _Owners(Protocol):
     def with_url(self, raw_url: str) -> _Owners: ...
 
 
-def _need[T](value: T | None, what: str) -> T:
+def _need[T](label: str, value: T | None, what: str) -> T:
     if value is None:
-        raise InfraError(f"Graph returned no {what}")
+        raise InfraError(f"{label} returned no {what}")
     return value
 
 
@@ -97,25 +100,27 @@ def _eq(name: str, value: str) -> str:
 
 
 async def _all[T](
-    first: Awaitable[_Page[T] | None], more: Callable[[str], Awaitable[_Page[T] | None]]
+    label: str,
+    first: Awaitable[_Page[T] | None],
+    more: Callable[[str], Awaitable[_Page[T] | None]],
 ) -> list[T]:
     """Every item of a collection, following ``@odata.nextLink`` to the end."""
-    page = _need(await first, "collection")
-    items = list(page.value or [])
+    page = _need(label, await first, "collection")
+    items = list(_need(label, page.value, "value"))
     while page.odata_next_link:
-        page = _need(await more(page.odata_next_link), "collection page")
-        items += page.value or []
+        page = _need(label, await more(page.odata_next_link), "collection page")
+        items += _need(label, page.value, "value")
     return items
 
 
-async def _or_none[T](call: Awaitable[T | None], what: str) -> T | None:
+async def _or_none[T](label: str, call: Awaitable[T | None], what: str) -> T | None:
     try:
         found = await call
     except ODataError as exc:
         if exc.response_status_code == HTTPStatus.NOT_FOUND:
             return None
         raise
-    return _need(found, what)
+    return _need(label, found, what)
 
 
 def _one[T](label: str, found: list[T]) -> T | None:
@@ -125,18 +130,23 @@ def _one[T](label: str, found: list[T]) -> T | None:
 
 
 def _reason(exc: Exception) -> str:
+    """``<status> <code>: <message>``, the form ``azure_reason`` uses."""
     if isinstance(exc, AzureError):
         return azure_reason(exc)
-    if isinstance(exc, ODataError) and exc.error is not None:
-        status = exc.response_status_code
-        return f"HTTP {status} {exc.error.code}: {exc.error.message}"
     if isinstance(exc, APIError):
-        return f"HTTP {exc.response_status_code}: {exc.message}"
+        status = exc.response_status_code
+        error = exc.error if isinstance(exc, ODataError) else None
+        if error is not None and error.code and error.message:
+            return f"{status} {error.code}: {error.message}"
+        return f"{status}: {exc.message or type(exc).__name__}"
     return f"{type(exc).__name__}: {exc}"
 
 
 class Entra:
-    """One method per Graph call in plan section 2.3."""
+    """One method per Graph call in plan section 2.3.
+
+    Callers must not hold a running event loop: each call runs ``asyncio.run``.
+    """
 
     def __init__(self, ctx: Context) -> None:
         self._ctx = ctx
@@ -144,24 +154,37 @@ class Entra:
     def _run[T](self, label: str, action: Action[T]) -> T:
         try:
             return asyncio.run(self._call(action))
-        except (APIError, httpx.HTTPError, AzureError) as exc:
+        # ValueError covers a body that is not JSON and a date that is not ISO.
+        except (APIError, httpx.HTTPError, AzureError, ValueError) as exc:
             raise InfraError(f"{label} failed: {_reason(exc)}") from exc
 
     async def _call[T](self, action: Action[T]) -> T:
-        auth = self._ctx.azure()
-        # With no transport, msgraph-core builds its default Graph client.
-        http = (
-            None
-            if auth.graph_transport is None
-            else httpx.AsyncClient(transport=auth.graph_transport)
-        )
+        injected = self._ctx.azure().graph_transport
+        if injected is not None:
+            # The caller owns an injected transport, so it is never closed here.
+            return await self._send(action, injected)
+        # msgraph-core's AsyncGraphTransport has no aclose, so closing the
+        # client never closes the transport inside it. This call owns its
+        # transport and closes it. httpx reads the proxy variables only for a
+        # transport it builds itself, so HTTPS_PROXY and the rest are not read.
+        async with httpx.AsyncHTTPTransport(http2=True) as transport:
+            return await self._send(action, transport)
+
+    async def _send[T](
+        self, action: Action[T], transport: httpx.AsyncBaseTransport
+    ) -> T:
+        # No base_url: httpx ends it with "/", so kiota's "{+baseurl}/me" would
+        # send /v1.0//me. With none, GraphServiceClient uses its own
+        # https://graph.microsoft.com/v1.0, and every request URL is absolute.
+        http = httpx.AsyncClient(transport=transport, timeout=_TIMEOUT)
         async with GraphClientFactory.create_with_default_middleware(
             client=http, options=options
         ) as graph_http:
-            if auth.graph_credential is not None:
-                return await action(_client(auth.graph_credential, graph_http))
-            async with DefaultAzureCredential() as credential:
+            credential = self._ctx.azure().graph_credential
+            if credential is not None:
                 return await action(_client(credential, graph_http))
+            async with DefaultAzureCredential() as default:
+                return await action(_client(default, graph_http))
 
     def _read[T](self, label: str, action: Action[T], placeholder: T) -> T:
         return self._ctx.read(label, lambda: self._run(label, action), placeholder)
@@ -169,10 +192,12 @@ class Entra:
     # Reads
 
     def me(self) -> str:
-        async def action(c: GraphServiceClient) -> str:
-            return _need(_need(await c.me.get(), "user").id, "user id")
+        label = "GET /me"
 
-        return self._read("GET /me", action, "<my-object-id>")
+        async def action(c: GraphServiceClient) -> str:
+            return _need(label, _need(label, await c.me.get(), "user").id, "user id")
+
+        return self._read(label, action, "<my-object-id>")
 
     def app_owners(self, object_id: str) -> frozenset[str]:
         return self._owners(
@@ -191,8 +216,10 @@ class Entra:
     ) -> frozenset[str]:
         async def action(c: GraphServiceClient) -> frozenset[str]:
             builder = owners(c)
-            found = await _all(builder.get(), lambda url: builder.with_url(url).get())
-            return frozenset(_need(o.id, "owner id") for o in found)
+            found = await _all(
+                label, builder.get(), lambda url: builder.with_url(url).get()
+            )
+            return frozenset(_need(label, o.id, "owner id") for o in found)
 
         return self._read(label, action, frozenset())
 
@@ -205,10 +232,14 @@ class Entra:
                 query_parameters=query(filter=_eq("displayName", name))
             )
             found = await _all(
+                label,
                 c.applications.get(config),
                 lambda url: c.applications.with_url(url).get(),
             )
-            return [App(_need(a.app_id, "appId"), _need(a.id, "id")) for a in found]
+            return [
+                App(_need(label, a.app_id, "appId"), _need(label, a.id, "id"))
+                for a in found
+            ]
 
         return _one(label, self._read(label, action, list[App]()))
 
@@ -221,9 +252,9 @@ class Entra:
                 query_parameters=query(filter=_eq("displayName", name))
             )
             found = await _all(
-                c.groups.get(config), lambda url: c.groups.with_url(url).get()
+                label, c.groups.get(config), lambda url: c.groups.with_url(url).get()
             )
-            return [Group(_need(g.id, "id")) for g in found]
+            return [Group(_need(label, g.id, "id")) for g in found]
 
         return _one(label, self._read(label, action, list[Group]()))
 
@@ -237,39 +268,50 @@ class Entra:
                 query_parameters=query(filter=_eq("appId", app_id))
             )
             sps = c.service_principals
-            found = await _all(sps.get(config), lambda url: sps.with_url(url).get())
-            return [ServicePrincipal(_need(s.id, "id")) for s in found]
+            found = await _all(
+                label, sps.get(config), lambda url: sps.with_url(url).get()
+            )
+            return [ServicePrincipal(_need(label, s.id, "id")) for s in found]
 
         return _one(label, self._read(label, action, list[ServicePrincipal]()))
 
     def tenant_id(self) -> str:
+        label = "GET /organization"
+
         async def action(c: GraphServiceClient) -> str:
             orgs = await _all(
-                c.organization.get(), lambda url: c.organization.with_url(url).get()
+                label,
+                c.organization.get(),
+                lambda url: c.organization.with_url(url).get(),
             )
             if len(orgs) != 1:
-                raise InfraError(
-                    f"GET /organization returned {len(orgs)} tenants; expected one"
-                )
-            return _need(orgs[0].id, "tenant id")
+                raise InfraError(f"{label} returned {len(orgs)} tenants; expected one")
+            return _need(label, orgs[0].id, "tenant id")
 
-        return self._read("GET /organization", action, "<tenant-id>")
+        return self._read(label, action, "<tenant-id>")
 
     def is_member(self, sp_id: str, group_id: str) -> bool:
+        """Whether the principal is in the group, by checkMemberGroups.
+
+        checkMemberGroups takes up to 20 groups per request and is not paged.
+        Learn says groups the caller cannot evaluate may be left out, so False
+        can be a false negative.
+        """
+        label = f"POST /directoryObjects/{sp_id}/checkMemberGroups"
+
         async def action(c: GraphServiceClient) -> bool:
             body = CheckMemberGroupsPostRequestBody(group_ids=[group_id])
             check = c.directory_objects.by_directory_object_id(
                 sp_id
             ).check_member_groups
-            found = _need(await check.post(body), "checkMemberGroups result")
-            return group_id in (found.value or [])
+            found = _need(label, await check.post(body), "checkMemberGroups result")
+            return group_id in _need(label, found.value, "value")
 
-        return self._read(
-            f"POST /directoryObjects/{sp_id}/checkMemberGroups", action, False
-        )
+        return self._read(label, action, False)
 
     def password_expiries(self, app_id: str) -> tuple[datetime, ...] | None:
         """The end dates of the app's secrets, or None when the app is missing."""
+        label = f"GET /applications(appId='{app_id}')?$select=passwordCredentials"
         by_app_id = ApplicationsWithAppIdRequestBuilder
         query = by_app_id.ApplicationsWithAppIdRequestBuilderGetQueryParameters
 
@@ -278,16 +320,15 @@ class Entra:
                 query_parameters=query(select=["passwordCredentials"])
             )
             app = await _or_none(
-                c.applications_with_app_id(app_id).get(config), "application"
+                label, c.applications_with_app_id(app_id).get(config), "application"
             )
             if app is None:
                 return None
+            credentials = _need(label, app.password_credentials, "passwordCredentials")
             return tuple(
-                _need(p.end_date_time, "endDateTime")
-                for p in app.password_credentials or []
+                _need(label, p.end_date_time, "endDateTime") for p in credentials
             )
 
-        label = f"GET /applications(appId='{app_id}')?$select=passwordCredentials"
         return self._read(label, action, None)
 
 

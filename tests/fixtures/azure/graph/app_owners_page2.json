@@ -12,6 +12,7 @@
     },
     "body": {
       "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#directoryObjects",
+      "@odata.nextLink": "https://graph.microsoft.com/v1.0/applications/00000000-0000-0000-0000-0000000000b2/owners?$skiptoken=fake-page-3",
       "value": [
         {
           "@odata.type": "#microsoft.graph.user",
