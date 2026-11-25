@@ -22,10 +22,12 @@ Before a file is written, the scrubber swaps real values for fixed fakes:
 - the displayName and description of any other object whose id is not one of
   the known ids, such as other workspaces, capacities, groups and service
   principals. Objects with known ids are the repo's own and keep their names.
-  The displayName is swapped on that object only, the same fake for the same
-  name in every file, so a field such as "role": "Admin" survives a group
-  named Admin. Free-text mentions of such a name elsewhere are left to the
-  hand diff;
+  The displayName, and any string or list item of that object equal to it
+  (appDisplayName, alternativeNames), is swapped on that object only, the same
+  fake for the same name in every file, so a field such as "role": "Admin"
+  survives a group named Admin. Free-text mentions of such a name elsewhere,
+  and derived forms such as a group's mailNickname or uniqueName, are not
+  caught and are left to the hand diff;
 - secretText, hint and the SQL endpoint connectionString;
 - bearer tokens and JWTs, in URLs, headers and bodies.
 Only the headers the replay fixtures use are kept. Then a check reads each
@@ -437,7 +439,12 @@ class Scrubber:
             label = kind[:1].upper() + kind[1:] if isinstance(kind, str) else ""
             fake = f"Other {label or 'Item'} {next(self._names)}"
             self._other_names[name.lower()] = fake
-        return obj | {"displayName": self._other_names[name.lower()]}
+        real, fake = name.lower(), self._other_names[name.lower()]
+        # Sibling fields such as appDisplayName or alternativeNames repeat it.
+        renamed = {k: _swap_name(v, real, fake) for k, v in obj.items()}
+        if any(_holds_name(v, real) for v in renamed.values()):
+            raise ScrubError("an Other object still holds its real name")
+        return renamed
 
     def _learn_name(self, name: JsonValue) -> None:
         if isinstance(name, str) and name.lower() not in self._aliases:
@@ -490,6 +497,20 @@ class Scrubber:
             either = "|".join(map(re.escape, keys))
             self._compiled = re.compile(rf"(?<![\w-])(?:{either})(?![\w-])", re.I)
         return self._compiled
+
+
+def _swap_name(value: JsonValue, real: str, fake: str) -> JsonValue:
+    """``fake`` for ``value``, or for each list item, that equals ``real``."""
+    if isinstance(value, str):
+        return fake if value.lower() == real else value
+    if isinstance(value, list):
+        return [fake if isinstance(i, str) and i.lower() == real else i for i in value]
+    return value
+
+
+def _holds_name(value: JsonValue, real: str) -> bool:
+    items = value if isinstance(value, list) else [value]
+    return any(isinstance(i, str) and i.lower() == real for i in items)
 
 
 def _is_guid(value: object) -> bool:

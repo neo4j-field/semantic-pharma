@@ -415,3 +415,37 @@ def test_a_one_word_name_gets_a_plain_fake() -> None:
     assert scrubbed[1].response.body["value"][0]["displayName"] == "Example Org"
     assert scrubbed[2].response.body["displayName"].startswith("Other Workspace ")
     assert "%20" not in _text(scrubbed)
+
+
+_SP_OWNER = {
+    "value": [
+        {
+            "@odata.type": "#microsoft.graph.servicePrincipal",
+            "id": "5a7c9e1a-3c5e-4a7c-8e1a-5c7e9a1c3e5a",
+            "displayName": "Realcorp Deploy Bot",
+            "appDisplayName": "realcorp deploy bot",
+            "alternativeNames": ["Realcorp Deploy Bot", "isExplicit=False"],
+        }
+    ]
+}
+
+
+def test_an_other_object_loses_every_copy_of_its_name() -> None:
+    # fab1's probe: an SP owner repeats its name in appDisplayName.
+    [scrubbed] = _scrubber().scrub_all([_exchange(f"{API}/owners", _SP_OWNER)])
+    [owner] = scrubbed.response.body["value"]
+    fake = owner["displayName"]
+    assert fake.startswith("Other ServicePrincipal ")
+    assert owner["appDisplayName"] == fake
+    assert owner["alternativeNames"] == [fake, "isExplicit=False"]
+    assert "realcorp" not in _text([scrubbed]).lower()
+
+
+def test_an_other_object_that_keeps_its_name_raises(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A rename bug: the swap passes values through. The self-check refuses.
+    monkeypatch.setattr(raf, "_swap_name", lambda value, real, fake: value)
+    with pytest.raises(raf.ScrubError) as caught:
+        _scrubber().scrub_all([_exchange(f"{API}/owners", _SP_OWNER)])
+    assert "realcorp" not in str(caught.value).lower()
