@@ -1,22 +1,68 @@
-"""``pharma-infra teardown smoke`` with a fake shell and a fake SDK client."""
+"""``pharma-infra teardown smoke|all`` with replayed Azure calls and fake SDK clients.
+
+Rules:
+
+- ``teardown smoke`` needs FABRIC_WORKSPACE_NAME as well as the ids. Before it
+  asks or removes anything, it checks the names against the ids with
+  ``verify_target``: GET the workspace, then GET the Lakehouse. A different
+  displayName, a Lakehouse in another workspace or a failed GET raises, and
+  nothing is deleted.
+- ``teardown smoke`` needs no ``fab`` CLI. For Files/smoke, then
+  Tables/dbo/<t>, then Tables/<t>, it checks the path with ``OneLake.exists``
+  and deletes it with ``OneLake.delete_directory``. A deleted table is
+  followed by one SQL endpoint metadata refresh. A dry run prints a label for
+  each call and sends no request.
+- ``_capacity_paused`` reads the capacity through ``capacity.state``: Paused
+  is True, Active and 404 are False, a 403 or 500 raises ``InfraError`` so
+  ``teardown all`` stops before it deletes anything, and a dry run reads
+  nothing.
+- ``teardown all`` goes on after a wrapped SDK error in a step.
+"""
 
 from __future__ import annotations
 
 import tempfile
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from urllib.parse import urlsplit
 
 import pytest
+from azure.core.pipeline.transport import HttpTransport
 from databricks.sdk.errors import NotFound
 from databricks.sdk.service.dashboards import GenieListSpacesResponse, GenieSpace
 
 from pharma_infra import cli, teardown
-from pharma_infra.core.context import Completed, InfraError
+from pharma_infra.core.context import Context, InfraConfigError, InfraError
+from pharma_infra.fabric import smoke
+from pharma_infra.fabric.workspace import DEFAULT_LAKEHOUSE
+from pharma_load.azure_auth import AzureAuth
+from pharma_load.report import LoadError
 
-ENV = {"FABRIC_WORKSPACE_NAME": "ws", "GENIE_PARENT_PATH": "/Shared/smoke"}
-LH = "ws.Workspace/SUPPLY_DEMO.Lakehouse"
+from ..azure_replay import (
+    Fixture,
+    NoSleepReplay,
+    StaticCredential,
+    load_fixture,
+)
+from .conftest import ContextFactory
+from .test_fabric_smoke import BASE as FABRIC
+from .test_fabric_smoke import BLOB, DFS, LH, WS, dfs, fabric, sent
+
+ENV = {
+    "FABRIC_WORKSPACE_NAME": "example-ws",
+    "FABRIC_LAKEHOUSE_NAME": "example_lh",
+    "FABRIC_WORKSPACE_ID": WS,
+    "FABRIC_LAKEHOUSE_ID": LH,
+    "FABRIC_SMOKE_TABLE": "table_a",
+    "GENIE_PARENT_PATH": "/Shared/smoke",
+}
+SQL_ENDPOINT = "44444444-4444-4444-8444-444444444444"
+OPERATION = "55555555-5555-4555-8555-555555555555"
+# teardown.smoke as imported, before the steps fixture replaces it.
+REAL_SMOKE = teardown.smoke
 WORK_DIR = str(Path(tempfile.gettempdir()) / "semantic-pharma-smoke")
 
 
@@ -66,39 +112,121 @@ def _workspace(schema_exists: bool = True) -> Any:
     )
 
 
-def _fab_exists(shell, *paths: str) -> None:  # type: ignore[no-untyped-def]
-    for path in paths:
-        shell.responses[("fab", "exists", path)] = Completed(0, "* true\n")
+DBO_TABLE = "Tables/dbo/table_a"
+FLAT_TABLE = "Tables/table_a"
+REFRESH = ("lakehouse_get", "refresh_202", "operation_succeeded", "refresh_result")
+
+
+# The workspace and Lakehouse GETs of verify_target, which match ENV.
+VERIFY = (fabric("workspace_get"), fabric("lakehouse_get"))
+VERIFY_SENT = [
+    ("GET", f"/v1/workspaces/{WS}"),
+    ("GET", f"/v1/workspaces/{WS}/lakehouses/{LH}"),
+]
+
+
+def delete(path: str) -> Fixture:
+    return dfs("delete", path)
+
+
+def assert_removed_nothing(transport: NoSleepReplay) -> None:
+    """No HEAD existence check, no DELETE and no refreshMetadata POST was sent."""
+    methods = {request.method for request in transport.received}
+    assert "HEAD" not in methods
+    assert "DELETE" not in methods
+    assert not any(
+        request.method == "POST"
+        and urlsplit(request.url).path.endswith("/refreshMetadata")
+        for request in transport.received
+    )
+
+
+def with_body(name: str, **fields: object) -> Fixture:
+    """The Fabric fixture ``name`` with some response body fields replaced."""
+    data = fabric(name).model_dump(mode="json")
+    data["response"]["body"].update(fields)
+    return Fixture.model_validate(data)
+
+
+def failing(name: str, status: int) -> Fixture:
+    """The Fabric fixture ``name`` answered with an error ``status``."""
+    data = fabric(name).model_dump(mode="json")
+    data["response"]["status"] = status
+    data["response"]["body"] = {"errorCode": "Denied", "message": "no"}
+    return Fixture.model_validate(data)
+
+
+def over(
+    make_ctx: ContextFactory, fixtures: Sequence[Fixture], **kwargs: Any
+) -> tuple[NoSleepReplay, Context]:
+    transport = NoSleepReplay(fixtures)
+    auth = AzureAuth(StaticCredential(), transport)
+    return transport, make_ctx(kwargs.pop("env", ENV), azure=auth, **kwargs)
 
 
 def test_teardown_smoke_removes_every_object(make_ctx, shell, capsys) -> None:  # type: ignore[no-untyped-def]
-    _fab_exists(shell, f"{LH}/Files/smoke", f"{LH}/Tables/dbo/MATERIAL_NDC_XREF")
-    ws = _workspace()
-    assert teardown.smoke(make_ctx(ENV, workspace=ws), keep_fabric_table=False) == 0
-    removed = [call[2] for call in shell.calls if call[:2] == ["fab", "rm"]]
-    assert removed == [f"{LH}/Files/smoke", f"{LH}/Tables/dbo/MATERIAL_NDC_XREF"]
-    assert shell.ran("fab", "exists", f"{LH}/Tables/MATERIAL_NDC_XREF")
+    transport, ctx = over(
+        make_ctx,
+        [
+            *VERIFY,
+            dfs("head_found", "Files/smoke"),
+            delete("Files/smoke"),
+            dfs("head_found", DBO_TABLE),
+            delete(DBO_TABLE),
+            dfs("head_404", FLAT_TABLE),
+            *[fabric(name) for name in REFRESH],
+        ],
+        workspace=(ws := _workspace()),
+    )
+    assert teardown.smoke(ctx, keep_fabric_table=False) == 0
+    path = f"/{WS}/{LH}"
+    assert sent(transport) == [
+        *VERIFY_SENT,
+        ("HEAD", f"{path}/Files/smoke"),
+        ("DELETE", f"{path}/Files/smoke"),
+        ("HEAD", f"{path}/{DBO_TABLE}"),
+        ("DELETE", f"{path}/{DBO_TABLE}"),
+        ("HEAD", f"{path}/{FLAT_TABLE}"),
+        ("GET", f"/v1/workspaces/{WS}/lakehouses/{LH}"),
+        ("POST", f"/v1/workspaces/{WS}/sqlEndpoints/{SQL_ENDPOINT}/refreshMetadata"),
+        ("GET", f"/v1/operations/{OPERATION}"),
+        ("GET", f"/v1/operations/{OPERATION}/result"),
+    ]
+    transport.assert_all_used()
     assert ws.genie.trashed == ["a"]
     assert ws.schemas.deleted == [("pharma_demo.p1_smoke", True)]
-    assert shell.calls[-1] == ["rm", "-rf", WORK_DIR]
+    assert shell.calls == [["rm", "-rf", WORK_DIR]]
     err = capsys.readouterr().err
-    assert "Remove the smoke files, the smoke Genie space in /Shared/smoke" in err
+    assert (
+        "Remove the smoke files in Lakehouse example_lh of workspace example-ws, "
+        "the smoke Genie space in /Shared/smoke"
+    ) in err
     assert "Smoke cleanup finished. Logs kept in" in err
 
 
-def test_teardown_smoke_keeps_the_fabric_table(make_ctx, shell, capsys) -> None:  # type: ignore[no-untyped-def]
-    _fab_exists(shell, f"{LH}/Files/smoke", f"{LH}/Tables/dbo/MATERIAL_NDC_XREF")
-    ctx = make_ctx({**ENV, "FABRIC_SMOKE_TABLE": "BOM"}, workspace=_workspace())
+def test_teardown_smoke_keeps_the_fabric_table(make_ctx, capsys) -> None:  # type: ignore[no-untyped-def]
+    transport, ctx = over(
+        make_ctx,
+        [*VERIFY, dfs("head_found", "Files/smoke"), delete("Files/smoke")],
+        workspace=_workspace(),
+    )
     assert teardown.smoke(ctx, keep_fabric_table=True) == 0
-    assert not any("Tables" in " ".join(call) for call in shell.calls)
+    transport.assert_all_used()
+    assert not any("Tables" in request.url for request in transport.received)
     assert "The Fabric table is kept." in capsys.readouterr().err
 
 
 def test_teardown_smoke_skips_what_is_gone(make_ctx, shell) -> None:  # type: ignore[no-untyped-def]
     ws = _workspace(schema_exists=False)
     ws.genie.spaces = []
-    assert teardown.smoke(make_ctx(ENV, workspace=ws), keep_fabric_table=False) == 0
-    assert not shell.ran("fab", "rm")
+    paths = ("Files/smoke", DBO_TABLE, FLAT_TABLE)
+    transport, ctx = over(
+        make_ctx, [*VERIFY, *(dfs("head_404", path) for path in paths)], workspace=ws
+    )
+    assert teardown.smoke(ctx, keep_fabric_table=False) == 0
+    methods = [request.method for request in transport.received]
+    assert methods == ["GET"] * 2 + ["HEAD"] * 3
+    transport.assert_all_used()
     assert ws.genie.trashed == []
     assert ws.schemas.deleted == []
     assert shell.ran("rm", "-rf", WORK_DIR)
@@ -107,17 +235,21 @@ def test_teardown_smoke_skips_what_is_gone(make_ctx, shell) -> None:  # type: ig
 def test_teardown_smoke_stops_when_refused(make_ctx, shell, asker) -> None:  # type: ignore[no-untyped-def]
     asker.answer = "no"
     ws = _workspace()
-    ctx = make_ctx(ENV, workspace=ws, assume_yes=False)
+    transport, ctx = over(make_ctx, VERIFY, workspace=ws, assume_yes=False)
     with pytest.raises(InfraError, match="Stopped by user"):
         teardown.smoke(ctx, keep_fabric_table=False)
     assert "--keep-fabric-table" in asker.prompts[0]
+    assert sent(transport) == VERIFY_SENT
     assert shell.calls == []
     assert ws.genie.trashed == []
 
 
 def test_teardown_smoke_does_not_trash_without_a_parent(make_ctx, capsys) -> None:  # type: ignore[no-untyped-def]
     ws = _workspace()
-    ctx = make_ctx({**ENV, "GENIE_PARENT_PATH": ""}, workspace=ws)
+    env = {**ENV, "GENIE_PARENT_PATH": ""}
+    _, ctx = over(
+        make_ctx, [*VERIFY, dfs("head_404", "Files/smoke")], env=env, workspace=ws
+    )
     assert teardown.smoke(ctx, keep_fabric_table=True) == 0
     assert ws.genie.trashed == []
     assert "set GENIE_PARENT_PATH" in capsys.readouterr().err
@@ -132,20 +264,40 @@ def test_teardown_smoke_leaves_duplicate_scoped_spaces(make_ctx, capsys) -> None
             parent_path="/Shared/smoke",
         )
     )
-    assert teardown.smoke(make_ctx(ENV, workspace=ws), keep_fabric_table=True) == 0
+    _, ctx = over(make_ctx, [*VERIFY, dfs("head_404", "Files/smoke")], workspace=ws)
+    assert teardown.smoke(ctx, keep_fabric_table=True) == 0
     assert ws.genie.trashed == []
     assert "multiple matching Genie spaces" in capsys.readouterr().err
 
 
 def test_teardown_smoke_dry_run_calls_nothing(make_ctx, shell, capsys) -> None:  # type: ignore[no-untyped-def]
-    ctx = make_ctx(ENV, dry_run=True)
+    transport, ctx = over(make_ctx, [], dry_run=True)
     assert teardown.smoke(ctx, keep_fabric_table=False) == 0
     assert shell.calls == []
+    assert transport.received == []
     err = capsys.readouterr().err
+    verify = (
+        f"+ GET {FABRIC}/workspaces/{WS}, then GET {FABRIC}/workspaces/{WS}/"
+        f"lakehouses/{LH} # target check"
+    )
+    first_delete = f"+ DELETE {DFS}/{LH}/Files/smoke?recursive=true"
+    assert verify in err
+    assert first_delete in err
+    ask = (
+        "[dry-run] Would ask: Remove the smoke files in Lakehouse example_lh "
+        "of workspace example-ws"
+    )
+    assert ask in err
+    assert err.index(verify) < err.index(ask)
+    assert err.index(verify) < err.index(first_delete)
     for line in (
-        f"+ fab rm {LH}/Files/smoke -f",
-        f"+ fab rm {LH}/Tables/dbo/MATERIAL_NDC_XREF -f",
-        f"+ fab rm {LH}/Tables/MATERIAL_NDC_XREF -f",
+        f"+ HEAD {BLOB}/{LH}/Files/smoke # existence check",
+        f"+ DELETE {DFS}/{LH}/Files/smoke?recursive=true",
+        f"+ HEAD {BLOB}/{LH}/{DBO_TABLE} # existence check",
+        f"+ DELETE {DFS}/{LH}/{DBO_TABLE}?recursive=true",
+        f"+ DELETE {DFS}/{LH}/{FLAT_TABLE}?recursive=true",
+        f"+ GET {FABRIC}/workspaces/{WS}/lakehouses/{LH}, then POST {FABRIC}/"
+        f"workspaces/{WS}/sqlEndpoints/<sql-endpoint-id>/refreshMetadata",
         "+ genie trash-space <space-id>",
         "+ schemas delete pharma_demo.p1_smoke --force",
         f"+ rm -rf {WORK_DIR}",
@@ -153,9 +305,148 @@ def test_teardown_smoke_dry_run_calls_nothing(make_ctx, shell, capsys) -> None: 
         assert line in err
 
 
-def test_teardown_smoke_needs_the_workspace_name(make_ctx) -> None:  # type: ignore[no-untyped-def]
-    with pytest.raises(InfraError, match="FABRIC_WORKSPACE_NAME"):
+def test_teardown_smoke_needs_the_lakehouse_ids(make_ctx) -> None:  # type: ignore[no-untyped-def]
+    with pytest.raises(InfraError, match="FABRIC_WORKSPACE_ID"):
         teardown.smoke(make_ctx(), keep_fabric_table=False)
+    env = {"FABRIC_WORKSPACE_ID": WS}
+    with pytest.raises(InfraError, match="FABRIC_LAKEHOUSE_ID"):
+        teardown.smoke(make_ctx(env), keep_fabric_table=False)
+
+
+@pytest.mark.parametrize("lakehouse", [DEFAULT_LAKEHOUSE, ""])
+def test_teardown_smoke_needs_the_workspace_name(  # type: ignore[no-untyped-def]
+    make_ctx, shell, lakehouse
+) -> None:
+    # Without it verify_target would return early for the default Lakehouse
+    # name and check nothing. An empty FABRIC_LAKEHOUSE_NAME is the default.
+    env = {
+        "FABRIC_WORKSPACE_NAME": "",
+        "FABRIC_LAKEHOUSE_NAME": lakehouse,
+        "FABRIC_WORKSPACE_ID": WS,
+        "FABRIC_LAKEHOUSE_ID": LH,
+    }
+    transport, ctx = over(make_ctx, [], env=env, workspace=(ws := _workspace()))
+    with pytest.raises(InfraConfigError, match="FABRIC_WORKSPACE_NAME"):
+        teardown.smoke(ctx, keep_fabric_table=False)
+    assert transport.received == []
+    assert ws.genie.trashed == []
+    assert ws.schemas.deleted == []
+    assert shell.calls == []
+
+
+def test_an_empty_lakehouse_name_is_the_default_and_still_checked(make_ctx) -> None:  # type: ignore[no-untyped-def]
+    env = {**ENV, "FABRIC_LAKEHOUSE_NAME": ""}
+    transport, ctx = over(make_ctx, VERIFY, env=env, workspace=_workspace())
+    with pytest.raises(
+        LoadError, match=f"expected displayName '{DEFAULT_LAKEHOUSE}', got 'example_lh'"
+    ):
+        teardown.smoke(ctx, keep_fabric_table=False)
+    assert ctx.get("FABRIC_LAKEHOUSE_NAME") == DEFAULT_LAKEHOUSE
+    assert sent(transport) == VERIFY_SENT
+
+
+# The workspaceId in fabric/lakehouse_get_other_workspace.json.
+OTHER_WS = "11111111-1111-4111-8111-999999999999"
+
+
+@pytest.mark.parametrize(
+    ("fixtures", "error"),
+    [
+        pytest.param(
+            [with_body("workspace_get", displayName="other-ws")],
+            "expected displayName 'example-ws', got 'other-ws'",
+            id="workspace-name",
+        ),
+        pytest.param(
+            [VERIFY[0], with_body("lakehouse_get", displayName="other_lh")],
+            "expected displayName 'example_lh', got 'other_lh'",
+            id="lakehouse-name",
+        ),
+        pytest.param(
+            [VERIFY[0], fabric("lakehouse_get_other_workspace")],
+            f"expected workspaceId '{WS}', got '{OTHER_WS}'",
+            id="lakehouse-workspace",
+        ),
+        pytest.param(
+            [failing("workspace_get", 403)],
+            "Get Fabric workspace for FABRIC_WORKSPACE_ID failed: .*403",
+            id="workspace-403",
+        ),
+        pytest.param(
+            [VERIFY[0], failing("lakehouse_get", 403)],
+            "Get Fabric Lakehouse for FABRIC_LAKEHOUSE_ID failed: .*403",
+            id="lakehouse-403",
+        ),
+        pytest.param(
+            [failing("workspace_get", 500)] * 4,
+            "Get Fabric workspace for FABRIC_WORKSPACE_ID failed: .*500",
+            id="workspace-500",
+        ),
+    ],
+)
+def test_a_wrong_target_deletes_nothing(  # type: ignore[no-untyped-def]
+    make_ctx, shell, fixtures, error
+) -> None:
+    transport, ctx = over(make_ctx, fixtures, workspace=(ws := _workspace()))
+    with pytest.raises(LoadError, match=error):
+        teardown.smoke(ctx, keep_fabric_table=False)
+    transport.assert_all_used()
+    assert_removed_nothing(transport)
+    assert {method for method, _ in sent(transport)} == {"GET"}
+    assert ws.genie.trashed == []
+    assert ws.schemas.deleted == []
+    assert shell.calls == []
+
+
+def test_a_failed_refresh_stops_the_rest(make_ctx, shell) -> None:  # type: ignore[no-untyped-def]
+    failed_refresh = (*REFRESH[:-1], "refresh_result_failure")
+    transport, ctx = over(
+        make_ctx,
+        [
+            *VERIFY,
+            dfs("head_404", "Files/smoke"),
+            dfs("head_found", DBO_TABLE),
+            delete(DBO_TABLE),
+            dfs("head_404", FLAT_TABLE),
+            *[fabric(name) for name in failed_refresh],
+        ],
+        workspace=(ws := _workspace()),
+    )
+    with pytest.raises(LoadError, match="Refresh SQL endpoint metadata"):
+        teardown.smoke(ctx, keep_fabric_table=False)
+    transport.assert_all_used()
+    assert sent(transport)[-1] == ("GET", f"/v1/operations/{OPERATION}/result")
+    assert ws.genie.trashed == []
+    assert ws.schemas.deleted == []
+    assert shell.calls == []
+
+
+@pytest.mark.parametrize(
+    ("fixtures", "status"),
+    [
+        pytest.param([*VERIFY, dfs("head_403", "Files/smoke")], 403, id="403"),
+        pytest.param([*VERIFY, *[dfs("head_500", "Files/smoke")] * 4], 500, id="500"),
+    ],
+)
+def test_a_failed_exists_check_raises(  # type: ignore[no-untyped-def]
+    make_ctx, shell, monkeypatch, fixtures, status
+) -> None:
+    # The storage SDK backs off through HttpTransport.sleep, not the replay's.
+    monkeypatch.setattr(HttpTransport, "sleep", lambda _self, _seconds: None)
+    transport, ctx = over(make_ctx, fixtures, workspace=_workspace())
+    with pytest.raises(
+        LoadError, match=f"OneLake exists Files/smoke failed: HTTP {status}"
+    ):
+        teardown.smoke(ctx, keep_fabric_table=False)
+    transport.assert_all_used()
+    assert shell.calls == []
+
+
+def test_grep_smoke_and_teardown_use_no_fab_cli() -> None:
+    for module in (teardown, smoke):
+        source = Path(module.__file__ or "").read_text()
+        assert '"fab"' not in source
+        assert "fab_exists" not in source
 
 
 def test_cli_parses_teardown_smoke() -> None:
@@ -184,9 +475,9 @@ ORDER = [
     "capacity delete",
 ]
 CAPACITY_ENV = {
-    "AZURE_SUBSCRIPTION_ID": "sub",
-    "AZURE_RESOURCE_GROUP": "rg",
-    "FABRIC_CAPACITY_NAME": "cap",
+    "AZURE_SUBSCRIPTION_ID": "00000000-0000-0000-0000-000000000001",
+    "AZURE_RESOURCE_GROUP": "TestRG",
+    "FABRIC_CAPACITY_NAME": "pharmacap",
 }
 
 
@@ -251,17 +542,97 @@ def test_teardown_all_keeps_going_after_a_failed_step(make_ctx, steps, capsys) -
     assert "Teardown finished with failures: OneLake federation" in err
 
 
-def test_teardown_all_resumes_a_paused_capacity_first(make_ctx, shell, steps) -> None:  # type: ignore[no-untyped-def]
-    shell.responses[("az", "fabric", "capacity", "show")] = Completed(0, "Paused\n")
-    assert teardown.teardown_all(make_ctx(CAPACITY_ENV)) == 0
+def capacity(*names: str) -> list[Fixture]:
+    return [load_fixture("arm", name) for name in names]
+
+
+def test_teardown_all_resumes_a_paused_capacity_first(make_ctx, steps) -> None:  # type: ignore[no-untyped-def]
+    transport, ctx = over(make_ctx, capacity("capacity_get_paused"), env=CAPACITY_ENV)
+    assert teardown.teardown_all(ctx) == 0
+    transport.assert_all_used()
     assert steps.calls[0] == "capacity resume"
     assert steps.calls[-1] == "capacity delete"
 
 
-def test_teardown_all_leaves_an_active_capacity_alone(make_ctx, shell, steps) -> None:  # type: ignore[no-untyped-def]
-    shell.responses[("az", "fabric", "capacity", "show")] = Completed(0, "Active\n")
-    teardown.teardown_all(make_ctx(CAPACITY_ENV))
+@pytest.mark.parametrize("name", ["capacity_get", "capacity_get_404"])
+def test_teardown_all_resumes_no_active_or_missing_capacity(
+    make_ctx, steps, name
+) -> None:  # type: ignore[no-untyped-def]
+    transport, ctx = over(make_ctx, capacity(name), env=CAPACITY_ENV)
+    assert teardown.teardown_all(ctx) == 0
+    transport.assert_all_used()
+    assert steps.calls[0] == "smoke"
     assert "capacity resume" not in steps.calls
+
+
+@pytest.mark.parametrize(
+    ("names", "status"),
+    [
+        pytest.param(["capacity_get_403"], 403, id="403"),
+        pytest.param(["capacity_get_500"] * 4, 500, id="500"),
+    ],
+)
+def test_a_failed_capacity_read_stops_before_any_delete(  # type: ignore[no-untyped-def]
+    make_ctx, steps, names, status
+) -> None:
+    transport, ctx = over(make_ctx, capacity(*names), env=CAPACITY_ENV)
+    with pytest.raises(InfraError, match=str(status)):
+        teardown.teardown_all(ctx)
+    transport.assert_all_used()
+    assert steps.calls == []
+
+
+def test_capacity_paused_reads_nothing_in_a_dry_run(make_ctx, capsys) -> None:  # type: ignore[no-untyped-def]
+    transport, ctx = over(make_ctx, [], env=CAPACITY_ENV, dry_run=True)
+    assert teardown._capacity_paused(ctx) is False
+    assert transport.received == []
+    assert "pharmacap" in capsys.readouterr().err
+
+
+def test_capacity_paused_is_false_without_the_settings(make_ctx) -> None:  # type: ignore[no-untyped-def]
+    for name in CAPACITY_ENV:
+        transport, ctx = over(make_ctx, [], env={**CAPACITY_ENV, name: ""})
+        assert teardown._capacity_paused(ctx) is False
+        assert transport.received == []
+
+
+def test_teardown_all_goes_on_after_a_onelake_error(make_ctx, steps, capsys) -> None:  # type: ignore[no-untyped-def]
+    steps_smoke = teardown.smoke
+    try:
+        teardown.smoke = REAL_SMOKE  # type: ignore[assignment]
+        transport, ctx = over(
+            make_ctx, [*VERIFY, dfs("head_403", "Files/smoke")], workspace=_workspace()
+        )
+        assert teardown.teardown_all(ctx) == 1
+    finally:
+        teardown.smoke = steps_smoke  # type: ignore[assignment]
+    transport.assert_all_used()
+    assert steps.calls == [s for s in ORDER if s not in {"smoke", "aura delete"}]
+    err = capsys.readouterr().err
+    assert (
+        "Step failed: Smoke objects: OneLake exists Files/smoke failed: HTTP 403" in err
+    )
+
+
+def test_teardown_all_checks_the_target_before_the_smoke_deletes(  # type: ignore[no-untyped-def]
+    make_ctx, steps, shell, monkeypatch, capsys
+) -> None:
+    monkeypatch.setattr(teardown, "smoke", REAL_SMOKE)
+    transport, ctx = over(
+        make_ctx,
+        [with_body("workspace_get", displayName="other-ws")],
+        workspace=(ws := _workspace()),
+    )
+    assert teardown.teardown_all(ctx) == 1
+    transport.assert_all_used()
+    assert sent(transport) == VERIFY_SENT[:1]
+    assert_removed_nothing(transport)
+    assert ws.genie.trashed == []
+    assert ws.schemas.deleted == []
+    assert shell.calls == []
+    assert "Step failed: Smoke objects: Get Fabric workspace for " in (
+        capsys.readouterr().err
+    )
 
 
 def test_teardown_all_needs_the_phrase(make_ctx, asker, steps) -> None:  # type: ignore[no-untyped-def]
