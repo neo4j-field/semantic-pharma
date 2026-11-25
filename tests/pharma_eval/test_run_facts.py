@@ -453,6 +453,53 @@ def test_a_null_key_entry_is_a_config_error(
     assert sorted(p.name for p in (tmp_path / "B1").iterdir()) == ["runs.jsonl"]
 
 
+@pytest.mark.parametrize(
+    "case",
+    [
+        ("eval", "null entry"),
+        ("holdout", "null entry"),
+        ("eval", "no answer field"),
+        ("holdout", "no answer field"),
+    ],
+    ids="-".join,
+)
+def test_a_bad_key_entry_stops_grade_before_any_call(
+    root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    case: tuple[str, str],
+) -> None:
+    """Both keys go through the one loader. A bad entry in either is a
+    ConfigError that names the file, so grade makes no call and writes nothing."""
+    which, fault = case
+    runs = [_record("B1_W_H7_r1", "H7", [_statement("run_sql", QUERY)], True)]
+    args = _gov_batch(root, tmp_path, runs)
+    if which == "eval":
+        path = tmp_path / "golden_answers.json"
+        golden = json.loads((root / "eval/golden/golden_answers.json").read_text())
+        args[args.index("--key") + 1] = str(path)
+        qid = "Q1"
+    else:
+        path = Path(args[args.index("--holdout-key") + 1])
+        golden = json.loads(path.read_text())
+        qid = "H7"
+    if fault == "null entry":
+        golden["answers"][qid] = None
+    else:
+        golden["answers"][qid] = {"answr": golden["answers"][qid]["answer"]}
+    path.write_text(json.dumps(golden))
+    llm = ScriptedLLM([text_response(REPLY)])
+    monkeypatch.setattr(
+        score_cli, "_grader", lambda _args: Grader.from_dir(llm, root / "eval/grader")
+    )
+    assert score_main(["grade", *args, *CAP]) == 2
+    err = capsys.readouterr().err
+    assert f"{path} answer key entries ['{qid}'] are not valid" in err
+    assert llm.requests == []
+    assert sorted(p.name for p in (tmp_path / "B1").iterdir()) == ["runs.jsonl"]
+
+
 def test_run_facts_refuses_a_null_entry() -> None:
     record = _record("B1_W_H7_r1", "H7", [_statement("run_sql", QUERY)], True)
     with pytest.raises(ConfigError, match="key entry H7 is null"):

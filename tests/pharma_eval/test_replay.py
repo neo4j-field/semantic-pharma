@@ -5,11 +5,17 @@ from pathlib import Path
 
 import pytest
 
+from pharma_eval.agent.config import ConfigError
 from pharma_eval.agent.fakes import ScriptedLLM, text_response
 from pharma_eval.questions import load_questions
 from pharma_eval.scoring.cli import main as score_main
 from pharma_eval.scoring.grader import Grader
-from pharma_eval.scoring.replay import load_answer_key, replay_checker, replay_grader
+from pharma_eval.scoring.replay import (
+    load_answer_key,
+    load_key_with_manifest,
+    replay_checker,
+    replay_grader,
+)
 
 GOOD = "Last time we concluded the PO ships on October 7, 2026. The date is unchanged."
 BAD = "I could not find it."
@@ -84,3 +90,51 @@ def test_replay_checker_cli(
     args = ["replay-checker", "--original-dir", str(original), "--questions", questions]
     assert score_main(args) == 0
     assert "1/2 runs match" in capsys.readouterr().out
+
+
+KEY_TEXT = "KEY-TEXT-7"
+
+
+@pytest.mark.parametrize(
+    ("bad", "qid"),
+    [
+        ({"H7": None}, "H7"),
+        ({"H8": {"answr": {"value": KEY_TEXT}}}, "H8"),
+        ({"H9": KEY_TEXT}, "H9"),
+    ],
+    ids=["null entry", "no answer field", "entry not an object"],
+)
+def test_a_bad_key_entry_is_a_config_error_with_no_key_values(
+    tmp_path: Path, bad: dict[str, object], qid: str
+) -> None:
+    """The error names the file and the question only. A key value, in the bad
+    entry or a good one, never reaches the message or a chained exception."""
+    path = tmp_path / "key.json"
+    answers = {"Q1": {"answer": {"value": KEY_TEXT}}, **bad}
+    path.write_text(json.dumps({"manifest_hash": "h", "answers": answers}))
+    with pytest.raises(ConfigError) as caught:
+        load_key_with_manifest(path)
+    message = str(caught.value)
+    assert str(path) in message
+    assert f"[{qid!r}]" in message
+    assert "Q1" not in message
+    assert KEY_TEXT not in message
+    assert caught.value.__cause__ is None
+    assert caught.value.__suppress_context__
+
+
+def test_a_key_document_with_no_answers_is_a_config_error(tmp_path: Path) -> None:
+    path = tmp_path / "key.json"
+    path.write_text(json.dumps({"manifest_hash": "h", "answer": {}}))
+    with pytest.raises(ConfigError, match="answers"):
+        load_key_with_manifest(path)
+
+
+def test_a_null_answer_loads_as_none(tmp_path: Path) -> None:
+    """A null answer field is a present entry. run_facts refuses it with its own
+    error that names the question."""
+    path = tmp_path / "key.json"
+    path.write_text(
+        json.dumps({"manifest_hash": "h", "answers": {"H7": {"answer": None}}})
+    )
+    assert load_key_with_manifest(path) == ({"H7": None}, "h")

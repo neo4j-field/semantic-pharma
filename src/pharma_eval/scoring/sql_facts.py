@@ -229,10 +229,10 @@ def _run_fact_key(entry: object, record: RunRecord) -> RunFactKey | None:
             if field == "must_not_use"
             else "table names, such as SUPPLY_DEMO.dbo.PURCH_ORD"
         )
+        # The field name only: the value is key text.
         raise ConfigError(
-            f"key entry {record.question_id} has {field} {entry.get(field)!r}; "
-            f"it must be a list of {rule}"
-        ) from exc
+            f"key entry {record.question_id} has {field} that is not a list of {rule}"
+        ) from None
 
 
 def run_facts(entry: object, record: RunRecord) -> tuple[str, ...]:

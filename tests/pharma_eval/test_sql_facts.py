@@ -227,3 +227,14 @@ def test_a_null_entry_has_no_cap_to_give() -> None:
 def test_a_bad_table_list_is_a_config_error() -> None:
     with pytest.raises(ConfigError, match="key entry Q1 has must_not_use"):
         sql_cap({"must_not_use": "raw_3p.pathpt_lvl"}, _ran())
+
+
+@pytest.mark.parametrize("field", ["must_not_use", "fresh_query_tables"])
+def test_a_bad_table_list_error_prints_no_key_value(field: str) -> None:
+    """The message names the question and the field, never the value."""
+    with pytest.raises(ConfigError) as caught:
+        sql_cap({field: ["KEY-TEXT-9 ", 7]}, _ran())
+    assert f"key entry Q1 has {field}" in str(caught.value)
+    assert "KEY-TEXT" not in str(caught.value)
+    assert caught.value.__cause__ is None
+    assert caught.value.__suppress_context__
