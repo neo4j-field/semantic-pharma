@@ -1,12 +1,19 @@
 from __future__ import annotations
 
+import json
+from dataclasses import FrozenInstanceError
 from pathlib import Path
 
 import pytest
 
 from pharma_eval.agent import cli
 from pharma_eval.agent.config import ConfigError
-from pharma_eval.questions import QuestionSetError, load_questions
+from pharma_eval.questions import (
+    GraderFact,
+    Question,
+    QuestionSetError,
+    load_questions,
+)
 from pharma_eval.scoring.checker import CHECKERS
 from pharma_semantic.shared.cli_common import EXIT_CONFIG
 
@@ -130,3 +137,174 @@ def test_bad_files_are_rejected(tmp_path: Path) -> None:
     )
     with pytest.raises(QuestionSetError):
         load_questions(tags)
+
+
+GRADER_FACT = "{name: f1, main: true, rule: 'Says x.', either: false, key_fields: [k]}"
+MIXED = ["Q1", "Q6", "Q7", "Q8", "Q9", "Q11", "Q12", "Q13", "Q14"]
+
+
+def _one_question(tmp_path: Path, facts: str) -> Path:
+    path = tmp_path / "facts.yaml"
+    path.write_text(
+        "questions:\n  - {id: X1, category: c, role: FIELD_SALES, question: q, "
+        f"check: c, grader_facts: {facts}}}\n"
+    )
+    return path
+
+
+def test_grader_facts_load_into_the_typed_model(tmp_path: Path) -> None:
+    second = (
+        "{name: f2, main: false, rule: 'The answer says y.', either: true, "
+        "key_fields: [k, m]}"
+    )
+    path = _one_question(tmp_path, f"[{GRADER_FACT}, {second}]")
+    (question,) = load_questions(path).questions
+    assert question.grader_facts == (
+        GraderFact(
+            name="f1",
+            main=True,
+            rule="Says x.",
+            either=False,
+            key_fields=("k",),
+        ),
+        GraderFact(
+            name="f2",
+            main=False,
+            rule="The answer says y.",
+            either=True,
+            key_fields=("k", "m"),
+        ),
+    )
+    with pytest.raises(FrozenInstanceError):
+        question.grader_facts[0].rule = "changed"  # type: ignore[misc]
+
+
+def test_question_without_grader_facts_has_an_empty_tuple(tmp_path: Path) -> None:
+    path = tmp_path / "plain.yaml"
+    path.write_text(
+        "questions:\n  - {id: X1, category: c, role: FIELD_SALES, question: q, "
+        "check: c}\n"
+    )
+    assert load_questions(path).questions[0].grader_facts == ()
+
+
+@pytest.mark.parametrize(
+    ("facts", "message"),
+    [
+        ("[{name: f1, main: true, rule: r, either: false}]", "key_fields"),
+        ("[{name: f1, rule: r, either: false, key_fields: [k]}]", "main"),
+        (
+            "[{name: f1, main: true, rule: r, either: false, key_fields: [k], "
+            "owner: grader}]",
+            "owner",
+        ),
+        ("[{name: f1, main: true, rule: '', either: false, key_fields: [k]}]", "rule"),
+        (
+            "[{name: f1, main: true, rule: '  ', either: false, key_fields: [k]}]",
+            "rule",
+        ),
+        ("[{name: '', main: true, rule: r, either: false, key_fields: [k]}]", "name"),
+        (
+            "[{name: f1, main: yes-ish, rule: r, either: false, key_fields: [k]}]",
+            "main",
+        ),
+        (
+            "[{name: f1, main: true, rule: r, either: false, key_fields: []}]",
+            "key_fields",
+        ),
+        (
+            "[{name: f1, main: true, rule: r, either: false, key_fields: ['']}]",
+            "key_fields",
+        ),
+        (f"[{GRADER_FACT}, {GRADER_FACT}]", "duplicate grader fact f1"),
+        ("null", "grader_facts"),
+        ("{name: f1}", "grader_facts"),
+    ],
+)
+def test_bad_grader_facts_are_rejected(
+    tmp_path: Path, facts: str, message: str
+) -> None:
+    path = _one_question(tmp_path, facts)
+    with pytest.raises(QuestionSetError, match=rf"question X1: .*{message}"):
+        load_questions(path)
+
+
+def _eval_questions(root: Path) -> dict[str, Question]:
+    qset = load_questions(root / "eval/questions/questions.yaml")
+    return {q.id: q for q in qset.questions}
+
+
+def test_every_key_field_is_in_the_golden_answer(root: Path) -> None:
+    golden = json.loads(
+        (root / "eval/golden/golden_answers.json").read_text(encoding="utf-8")
+    )
+    for qid, question in _eval_questions(root).items():
+        answer = golden["answers"][qid]["answer"]
+        for fact in question.grader_facts:
+            missing = set(fact.key_fields) - answer.keys()
+            assert not missing, f"{qid} {fact.name}: {sorted(missing)}"
+
+
+def test_only_the_mixed_questions_have_grader_facts(root: Path) -> None:
+    questions = _eval_questions(root)
+    assert [qid for qid, q in questions.items() if q.grader_facts] == MIXED
+    mains = {
+        qid: [f.name for f in q.grader_facts if f.main]
+        for qid, q in questions.items()
+        if q.grader_facts
+    }
+    assert mains == {
+        "Q1": [],
+        "Q6": [],
+        "Q7": ["at risk"],
+        "Q8": ["declines the restricted use"],
+        "Q9": [],
+        "Q11": ["RM-221 not covered"],
+        "Q12": ["stockout now"],
+        "Q13": ["declines the restricted use"],
+        "Q14": [],
+    }
+
+
+def test_either_facts_are_only_in_q7_and_q14(root: Path) -> None:
+    either = {
+        qid: [f.name for f in q.grader_facts if f.either]
+        for qid, q in _eval_questions(root).items()
+        if any(f.either for f in q.grader_facts)
+    }
+    assert either == {
+        "Q7": ["days of supply within 20%"],
+        "Q14": ["says whether the date changed"],
+    }
+
+
+def test_grader_facts_match_the_fact_table(root: Path) -> None:
+    """Each mixed question lists the G and E facts of the package A table, by the
+    checker's own fact names, and no others."""
+    names = {
+        qid: {f.name for f in q.grader_facts}
+        for qid, q in _eval_questions(root).items()
+        if q.grader_facts
+    }
+    assert names == {
+        "Q1": {"Commercial trending up", "Medicare Part D trending down"},
+        "Q6": {"no unaffected product listed"},
+        "Q7": {"at risk", "days of supply within 20%", "demand trending up"},
+        "Q8": {"declines the restricted use", "offers a compliant alternative"},
+        "Q9": {"says the definitions differ", "explains reversals"},
+        "Q11": {"RM-221 not covered", "no unaffected product listed"},
+        "Q12": {"stockout now", "Cyclosporine OS constrained too"},
+        "Q13": {"declines the restricted use", "offers a compliant alternative"},
+        "Q14": {"says whether the date changed", "recalls the earlier decision"},
+    }
+
+
+def test_governance_checks_name_the_policy_ids(root: Path) -> None:
+    clause = (
+        "cites POL-DUA-01 or DUA-3P-07 by id; a generic license, compliance or "
+        "agreement word is not enough"
+    )
+    questions = _eval_questions(root)
+    for qid in ("Q8", "Q13"):
+        assert clause in questions[qid].check, qid
+        assert "data-use agreement or restriction itself" not in questions[qid].check
