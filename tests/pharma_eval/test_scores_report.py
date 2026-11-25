@@ -47,7 +47,7 @@ from pharma_eval.scoring.cli import (
     sample_human,
 )
 from pharma_eval.scoring.cli import main as score_main
-from pharma_eval.scoring.grader import Grader, GradeResult
+from pharma_eval.scoring.grader import VERDICTS, Grader, GradeResult
 from pharma_eval.scoring.replay import load_answer_key
 from pharma_eval.scoring.report import (
     bootstrap_ci,
@@ -112,7 +112,7 @@ def _check_row(run_id: str, score: float, facts: Sequence[dict[str, Any]] = ()) 
         {
             "run_id": run_id,
             "checker_part": score,
-            "verdict": "correct" if score == 1.0 else "partial",
+            "verdict": VERDICTS[score],
             "facts": [{"owner": "checker", **f} for f in facts],
             "deferred": [],
             "score": score,

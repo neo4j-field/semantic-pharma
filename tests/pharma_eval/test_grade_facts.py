@@ -17,7 +17,7 @@ import yaml
 from anthropic.types import Message, TextBlock, Usage
 from pydantic import ValidationError
 
-from pharma_eval.agent.config import load_harness_config
+from pharma_eval.agent.config import ConfigError, load_harness_config
 from pharma_eval.agent.fakes import ScriptedLLM
 from pharma_eval.questions import load_questions
 from pharma_eval.records import Arm, Role, RunRecord, append_run
@@ -28,6 +28,7 @@ from pharma_eval.scoring.grader import Grader
 from pharma_eval.scoring.mixed import check_sha256, key_subset, render_check
 from pharma_eval.scoring.replay import load_answer_key
 from pharma_eval.scoring.scores import FactGradeRow, read_checks, read_fact_grades
+from pharma_semantic.shared.cli_common import EXIT_FAILED, EXIT_OK
 
 Q7, Q8, Q2, Q1 = "B1_W_Q7_r1", "B1_W_Q8_r1", "B1_W_Q2_r1", "B1_W_Q1_r1"
 # The id the stub responses carry. It differs from every endpoint the tests send,
@@ -68,7 +69,8 @@ def _record(run_id: str, *, qid: str, answer: str = "answer") -> RunRecord:
     )
 
 
-def _message(score: float, model: str) -> Message:
+def _message(score: float, model: str, text: str | None = None) -> Message:
+    """A reply with score, or with text as the raw reply instead."""
     reply = {
         "score": score,
         "correct_facts": ["at risk"],
@@ -80,7 +82,9 @@ def _message(score: float, model: str) -> Message:
         type="message",
         role="assistant",
         model=model,
-        content=[TextBlock(type="text", text=json.dumps(reply))],
+        content=[
+            TextBlock(type="text", text=json.dumps(reply) if text is None else text)
+        ],
         stop_reason="end_turn",
         stop_sequence=None,
         usage=Usage(
@@ -109,12 +113,12 @@ class _Stream:
 
 
 class _Messages:
-    """The SDK's messages resource. Each call takes the next scripted score, or
-    raises the next scripted exception, and keeps the request it was sent. The
-    response of call i carries models[i], or RESPONSE_MODEL."""
+    """The SDK's messages resource. Each call takes the next scripted score or
+    raw reply text, or raises the next scripted exception, and keeps the request
+    it was sent. The response of call i carries models[i], or RESPONSE_MODEL."""
 
     def __init__(
-        self, replies: Sequence[float | Exception], models: Sequence[str] = ()
+        self, replies: Sequence[float | str | Exception], models: Sequence[str] = ()
     ) -> None:
         self.replies = list(replies)
         self.models = list(models)
@@ -127,6 +131,8 @@ class _Messages:
         if isinstance(reply, Exception):
             raise reply
         model = self.models[index] if self.models else RESPONSE_MODEL
+        if isinstance(reply, str):
+            return _Stream(_message(0.0, model, text=reply))
         return _Stream(_message(reply, model))
 
 
@@ -138,7 +144,7 @@ class _Graders:
         self.scripts: list[_Messages] = []
 
     def script(
-        self, *replies: float | Exception, models: Sequence[str] = ()
+        self, *replies: float | str | Exception, models: Sequence[str] = ()
     ) -> _Messages:
         self.scripts.append(_Messages(replies, models))
         return self.scripts[-1]
@@ -423,7 +429,13 @@ def test_a_run_whose_check_row_stops_deferring_keeps_its_fact_grade(
     checks = tmp_path / "checks.jsonl"
     row = read_checks(checks)[Q7]
     passed = tuple(f.model_copy(update={"ok": True}) for f in row.facts)
-    update = {"deferred": (), "score": 1.0, "checker_part": 1.0, "facts": passed}
+    update = {
+        "deferred": (),
+        "score": 1.0,
+        "checker_part": 1.0,
+        "verdict": "correct",
+        "facts": passed,
+    }
     checks.write_text(row.model_copy(update=update).model_dump_json() + "\n")
     script = graders.script()
     assert _grade(args) == 0
@@ -715,3 +727,86 @@ def test_scores_refuses_fact_grades_with_mixed_ids(
     capsys.readouterr()
     assert score_main(["scores", "--results-dir", str(tmp_path)]) == 2
     assert capsys.readouterr().err == _mixed_error(path, {"a": [Q7], "b": [Q8]})
+
+
+MARKER = "MARKER-7f3a-quoted-key-value"
+
+
+def test_a_bad_fact_grade_row_error_quotes_no_row_value(tmp_path: Path) -> None:
+    row = {
+        "run_id": Q7,
+        "facts": ["at risk"],
+        "owns_main": True,
+        "check_sha256": "a" * 64,
+        "response_model": RESPONSE_MODEL,
+        "score": 0.7,
+        "verdict": "partial",
+        "correct_facts": [MARKER],
+        "missed_or_wrong": [MARKER],
+        "rationale": MARKER,
+        "usage": {},
+    }
+    path = tmp_path / "fact_grades.jsonl"
+    # pydantic quotes a short wrong-type value whole, and a long one cut short.
+    short = {**row, "run_id": Q8, "score": 1.0, "verdict": "correct"}
+    short["correct_facts"] = MARKER
+    path.write_text(json.dumps(row) + "\n" + json.dumps(short) + "\n")
+    with pytest.raises(ConfigError) as caught:
+        read_fact_grades(path)
+    text = str(caught.value)
+    assert MARKER not in text
+    assert f"runs {[Q7, Q8]}" in text
+    assert "score 0.7 and verdict partial differ" in text
+    assert f"{Q8}: correct_facts: Input should be a valid tuple" in text
+
+
+def test_an_unparseable_reply_is_kept_and_the_batch_goes_on(
+    root: Path,
+    tmp_path: Path,
+    graders: _Graders,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    args = _batch(root, tmp_path, (Q7, "Q7"), (Q8, "Q8"))
+    bad = f"Here is my grade: {MARKER}"
+    script = graders.script(bad, 1.0)
+    capsys.readouterr()
+    assert _grade(args) == EXIT_FAILED != EXIT_OK
+    out, err = capsys.readouterr()
+    assert MARKER not in out
+    assert MARKER not in err
+    assert err == (
+        f"fact grader replies of runs {[Q7]} did not parse; a rerun of grade-facts "
+        "retries them\n"
+    )
+    assert len(script.requests) == 2
+    rows = read_fact_grades(tmp_path / "fact_grades.jsonl")
+    assert list(rows) == [Q8]
+    failures = [
+        json.loads(line)
+        for line in (tmp_path / "fact_grade_failures.jsonl").read_text().splitlines()
+    ]
+    harness = load_harness_config(root / "eval/config/harness.yaml")
+    assert failures == [
+        {
+            "run_id": Q7,
+            "check_sha256": check_sha256(script.requests[0], harness.model),
+            "reply": bad,
+            "error": failures[0]["error"],
+        }
+    ]
+    assert failures[0]["error"].startswith("unparseable grader reply")
+    # No row, so scores still refuses the failed run.
+    assert score_main(["scores", "--results-dir", str(tmp_path)]) == 2
+    assert Q7 in capsys.readouterr().err
+    # A rerun that fails again adds a line and keeps the first.
+    again = graders.script(f"still {MARKER}")
+    assert _grade(args) == EXIT_FAILED
+    assert len(again.requests) == 1
+    assert MARKER not in "".join(capsys.readouterr())
+    assert len((tmp_path / "fact_grade_failures.jsonl").read_text().splitlines()) == 2
+    # A rerun with a good reply grades it and keeps the failure lines.
+    retry = graders.script(0.5)
+    assert _grade(args) == EXIT_OK
+    assert len(retry.requests) == 1
+    assert read_fact_grades(tmp_path / "fact_grades.jsonl")[Q7].score == 0.5
+    assert len((tmp_path / "fact_grade_failures.jsonl").read_text().splitlines()) == 2

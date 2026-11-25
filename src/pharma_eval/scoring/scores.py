@@ -94,6 +94,11 @@ class CheckRow(BaseModel):
     def _consistent(self) -> Self:
         if self.checker_part not in VALID_SCORES:
             raise ValueError(f"checker_part {self.checker_part} is not a valid score")
+        if VERDICTS[self.checker_part] != self.verdict:
+            part = self.checker_part
+            raise ValueError(
+                f"verdict {self.verdict} does not match checker_part {part}"
+            )
         if self.deferred and self.score is not None:
             raise ValueError("score must be None while facts are deferred")
         if not self.deferred and self.score != self.checker_part:
@@ -119,13 +124,22 @@ def read_checks(path: Path) -> dict[str, CheckRow]:
             f"{path} rows of runs {old} have no deferred list, so the file is from "
             "an older checker; run pharma-score check again"
         )
+    return _validate_rows(path, rows, CheckRow)
+
+
+def _validate_rows[RowT: BaseModel](
+    path: Path, rows: Mapping[str, object], model: type[RowT]
+) -> dict[str, RowT]:
+    """rows validated as model, by run id. Rows the model refuses raise one
+    ConfigError naming every such run with each field and message."""
     out = {}
     bad: dict[str, str] = {}
     for run_id, row in rows.items():
         try:
-            out[run_id] = CheckRow.model_validate(row)
+            out[run_id] = model.model_validate(row)
         except ValidationError as exc:
-            # The field and message only: the input values could hold answer text.
+            # The field and message only: the input values could hold answer or
+            # key text.
             bad[run_id] = "; ".join(
                 f"{'.'.join(map(str, e['loc'])) or 'row'}: {e['msg']}"
                 for e in exc.errors()
@@ -209,15 +223,7 @@ class FactGradeRow(BaseModel):
 def read_fact_grades(path: Path) -> dict[str, FactGradeRow]:
     """fact_grades.jsonl rows by run id, or none when the file does not exist. A
     row the model refuses raises ConfigError with its run id."""
-    out = {}
-    for run_id, row in read_jsonl(path).items():
-        try:
-            out[run_id] = FactGradeRow.model_validate(row)
-        except ValidationError as exc:
-            raise ConfigError(
-                f"{path} row of run {run_id} is not valid: {exc}"
-            ) from exc
-    return out
+    return _validate_rows(path, read_jsonl(path), FactGradeRow)
 
 
 def require_one_response_model(path: Path, rows: Mapping[str, FactGradeRow]) -> None:

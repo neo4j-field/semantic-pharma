@@ -55,6 +55,7 @@ from pharma_eval.scoring.checker import (
 from pharma_eval.scoring.grader import (
     DEFAULT_GRADER_DIR,
     Grader,
+    GraderError,
     GradeResult,
     Scrubber,
 )
@@ -91,6 +92,7 @@ from pharma_semantic.shared.cli_common import (
     DEFAULT_GOLDEN,
     DEFAULT_QUESTIONS,
     EXIT_CONFIG,
+    EXIT_FAILED,
     EXIT_INFRA,
     EXIT_OK,
     load_settings,
@@ -101,6 +103,9 @@ DEFAULT_HOLDOUT_KEY = Path("eval/golden/holdout_answers.json")
 HUMAN_SAMPLE = "human_review.csv"
 HUMAN_SAMPLE_KEY = "human_review_key.csv"
 FACT_GRADES = "fact_grades.jsonl"
+# Fact-grader replies that did not parse. Nothing reads it as a grade, and no
+# command prints it, since a reply can quote the key.
+FACT_GRADE_FAILURES = "fact_grade_failures.jsonl"
 HUMAN_KEY_COLUMNS = ("review_id", "run_id", "arm", "forced")
 HUMAN_SAMPLE_COLUMNS = (
     "review_id",
@@ -430,6 +435,7 @@ class _Recorder:
     send: bool
     request: dict[str, Any] | None = None
     response_model: str | None = None
+    reply: str | None = None
 
     def create(
         self,
@@ -453,6 +459,9 @@ class _Recorder:
         response = self.client.create(**kwargs)
         # LLMResponse.model is the response's own Message.model field.
         self.response_model = response.model
+        self.reply = "".join(
+            b.get("text", "") for b in response.content if b.get("type") == "text"
+        )
         return response
 
 
@@ -619,15 +628,26 @@ def cmd_grade_facts(args: argparse.Namespace) -> int:
     print(
         f"{len(inputs) - len(todo)} fact grades still match; grading {len(todo)} runs"
     )
+    failures_path = args.results_dir / FACT_GRADE_FAILURES
+    failed = []
     for item in todo:
         recorder = _Recorder(fact_grader.client, send=True)
-        result = replace(fact_grader.grader, llm=recorder).grade(
-            item.question.question,
-            item.check_text,
-            item.key,
-            item.record.final_answer,
-            run_facts=(),
-        )
+        try:
+            result = replace(fact_grader.grader, llm=recorder).grade(
+                item.question.question,
+                item.check_text,
+                item.key,
+                item.record.final_answer,
+                run_facts=(),
+            )
+        except GraderError as exc:
+            _record_failure(
+                failures_path, item.record.run_id, recorder, fact_grader, exc
+            )
+            failed.append(item.record.run_id)
+            # The run id only: the reply and the error can quote the key.
+            print(f"{item.record.run_id}: reply did not parse", flush=True)
+            continue
         if recorder.request is None:
             raise RuntimeError("Grader.grade returned without calling its client")
         if not recorder.response_model:
@@ -647,7 +667,39 @@ def cmd_grade_facts(args: argparse.Namespace) -> int:
         rows[item.record.run_id] = row
         require_one_response_model(out_path, rows)
     print(f"{len(lines)} fact grades in {out_path}")
+    if failed:
+        print(
+            f"fact grader replies of runs {failed} did not parse; a rerun of "
+            "grade-facts retries them",
+            file=sys.stderr,
+        )
+        return EXIT_FAILED
     return EXIT_OK
+
+
+def _record_failure(
+    path: Path,
+    run_id: str,
+    recorder: _Recorder,
+    fact_grader: _FactGrader,
+    exc: GraderError,
+) -> None:
+    """Adds one line for a reply that did not parse, keeping every earlier line.
+    The run gets no fact grade row, so scores still refuses it and a rerun
+    grades it again."""
+    if recorder.request is None or recorder.reply is None:
+        raise RuntimeError("Grader.grade raised GraderError without a reply")
+    line = json.dumps(
+        {
+            "run_id": run_id,
+            "check_sha256": check_sha256(recorder.request, fact_grader.harness_model),
+            "reply": recorder.reply,
+            "error": str(exc),
+        },
+        sort_keys=True,
+    )
+    old = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    _write_lines(path, [*old, line])
 
 
 def _history_csv(path: Path) -> StaticQueryHistory:

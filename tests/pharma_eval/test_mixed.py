@@ -23,6 +23,7 @@ from pharma_eval.scoring.checker import (
     score_checker_facts,
 )
 from pharma_eval.scoring.mixed import (
+    check_sha256,
     deferred_facts,
     fact_grader_part,
     grader_part,
@@ -391,3 +392,36 @@ def test_the_identity_test_refuses_a_question_with_too_many_facts() -> None:
     big = Question(**{**question.__dict__, "grader_facts": extra})
     with pytest.raises(AssertionError, match="Q1 has"):
         _identity(big, entry)
+
+
+def test_check_sha256_hashes_no_credential_header() -> None:
+    def request(token: str, key: str) -> dict[str, Any]:
+        return {
+            "model": "endpoint-a",
+            "messages": [{"role": "user", "content": "prompt"}],
+            "extra_headers": {
+                "authorization": f"Bearer {token}",
+                "x-api-key": key,
+                "x-request-tags": "{}",
+            },
+        }
+
+    first = check_sha256(request("token-one", "key-one"), "claude-opus-5-5")
+    assert first == check_sha256(request("token-two", "key-two"), "claude-opus-5-5")
+    tagged = request("token-one", "key-one")
+    tagged["extra_headers"]["x-request-tags"] = '{"run": "other"}'
+    assert check_sha256(tagged, "claude-opus-5-5") != first
+
+
+def test_check_row_refuses_a_verdict_that_differs_from_its_checker_part() -> None:
+    row = {
+        "run_id": "B1_W_Q2_r1",
+        "checker_part": 1.0,
+        "verdict": "correct",
+        "facts": [],
+        "deferred": [],
+        "score": 1.0,
+    }
+    assert CheckRow.model_validate(row).verdict == "correct"
+    with pytest.raises(ValidationError, match="verdict partial does not match"):
+        CheckRow.model_validate({**row, "verdict": "partial"})
