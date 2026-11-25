@@ -50,6 +50,7 @@ from ._harness_fakes import (
     _with_auth,
 )
 from ._harness_fakes import no_credentials as no_credentials
+from ._harness_fakes import prepared_harness as prepared_harness
 
 FABRIC_ROLE_KEYS = {
     "AZURE_TENANT_ID",
@@ -234,8 +235,9 @@ def test_cmd_run_arm_w_in_azure_cli_mode_needs_no_fabric_keys(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     no_credentials: dict[Role, Principal],
+    prepared_harness: HarnessConfig,
 ) -> None:
-    harness = _with_auth(cli.load_harness_config(Path()), FabricAuth.AZURE_CLI)
+    harness = _with_auth(prepared_harness, FabricAuth.AZURE_CLI)
     monkeypatch.setattr(cli, "load_harness_config", lambda path: harness)
     role = load_questions(root / "eval/questions/questions.yaml").by_id("Q1").role
     dbx = no_credentials[role].databricks
@@ -277,10 +279,11 @@ def test_cmd_run_stops_before_any_backend_when_the_probe_fails(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     no_credentials: dict[Role, Principal],
+    prepared_harness: HarnessConfig,
 ) -> None:
     from azure.identity import CredentialUnavailableError
 
-    harness = _with_auth(cli.load_harness_config(Path()), FabricAuth.AZURE_CLI)
+    harness = _with_auth(prepared_harness, FabricAuth.AZURE_CLI)
     monkeypatch.setattr(cli, "load_harness_config", lambda path: harness)
     for key in {k for p in no_credentials.values() for k in p.credential_keys}:
         monkeypatch.setenv(key, SECRET)
@@ -309,7 +312,7 @@ def _auth_runner(root: Path, tmp_path: Path, auth: FabricAuth) -> Runner:
         arm_prompts={Arm.WAREHOUSE: "warehouse"},
         registries={Arm.WAREHOUSE: ToolRegistry()},
         principals=load_principals(root / "eval/config/principals.yaml"),
-        llm=ScriptedLLM([text_response("Done.")]),  # type: ignore[arg-type]
+        llm=ScriptedLLM([text_response("Done.")]),
         as_of="2026-10-01",
     )
 

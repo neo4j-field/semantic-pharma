@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -190,7 +191,7 @@ class OutgrowsTheWindowLLM:
 
 def test_loop_ends_a_conversation_over_the_context_window(ctx: ToolContext) -> None:
     run = run_agent(
-        llm=OutgrowsTheWindowLLM(),  # type: ignore[arg-type]
+        llm=OutgrowsTheWindowLLM(),
         registry=_registry(),
         system="sys",
         user="q",
@@ -301,9 +302,11 @@ def test_rerun_refuses_changed_batch_inputs(
             llm_settings = replace(retry.harness.llm, endpoint="another-endpoint")
             retry.harness = replace(retry.harness, llm=llm_settings)
         case "model" | "effort" | "thinking_display":
-            retry.harness = replace(retry.harness, **{setting: "different"})
+            text_change: dict[str, Any] = {setting: "different"}
+            retry.harness = replace(retry.harness, **text_change)
         case "max_turns" | "max_tokens":
-            retry.harness = replace(retry.harness, **{setting: 1})
+            limit_change: dict[str, Any] = {setting: 1}
+            retry.harness = replace(retry.harness, **limit_change)
         case "fabric_auth":
             retry.harness = replace(retry.harness, fabric={"auth": "azure_cli"})
         case "layer_snapshot":

@@ -133,7 +133,7 @@ def test_runner_safety_net_records_unmapped_errors(root: Path, tmp_path: Path) -
         arm_prompts={Arm.WAREHOUSE: "warehouse"},
         registries={Arm.WAREHOUSE: registry},
         principals=load_principals(root / "eval/config/principals.yaml"),
-        llm=ScriptedLLM([tool_response(tool_use("probe", {}))]),  # type: ignore[arg-type]
+        llm=ScriptedLLM([tool_response(tool_use("probe", {}))]),
         as_of="2026-10-01",
     )
     question = load_questions(root / "eval/questions/questions.yaml").by_id("Q1")

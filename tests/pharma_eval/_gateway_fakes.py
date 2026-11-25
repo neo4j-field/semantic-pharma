@@ -64,7 +64,7 @@ def _sse(usage: dict[str, Any] | None = None, text: str = "OK") -> bytes:
             "cache_read_input_tokens": 4,
             "cache_creation_input_tokens": 2,
         }
-    message = {
+    message: dict[str, Any] = {
         "id": "msg_1",
         "type": "message",
         "role": "assistant",

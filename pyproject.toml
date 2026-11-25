@@ -274,8 +274,12 @@ files = ["src", "tests"]
 # files, which would change how pytest imports the tests.
 explicit_package_bases = true
 strict = true
-# FieldMask's __init__ has no annotations in the Databricks SDK.
-untyped_calls_exclude = ["databricks.sdk.common.types.fieldmask.FieldMask"]
+# These __init__ methods have no annotations: FieldMask in the Databricks SDK
+# and the DB-API exceptions in the Databricks SQL connector.
+untyped_calls_exclude = [
+    "databricks.sdk.common.types.fieldmask.FieldMask",
+    "databricks.sql.exc",
+]
 
 # pyarrow and jsonschema ship no type information, and stub packages are not
 # added yet. Every other import must resolve.
@@ -292,11 +296,16 @@ implicit_reexport = true
 # the checked files. Delete each entry when its area passes strict.
 [[tool.mypy.overrides]]
 module = [
-    "tests.pharma_eval.*",
     "tests.pharma_infra.*",
     # Files that fab2's open branches change.
     "tests.pharma_data.test_golden",
     "tests.pharma_data.test_holdout",
+    "tests.pharma_eval.test_checker",
+    "tests.pharma_eval.test_grader",
+    "tests.pharma_eval.test_harness_setup",
+    "tests.pharma_eval.test_questions",
+    "tests.pharma_eval.test_scores_report",
+    "tests.pharma_eval.test_sql_guard",
     "tests.pharma_semantic_databricks.test_compile",
 ]
 ignore_errors = true

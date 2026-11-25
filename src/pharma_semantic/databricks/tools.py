@@ -48,7 +48,8 @@ class SqlExecutor(Protocol):
 
 
 class _Principal(Protocol):
-    name: str
+    @property
+    def name(self) -> str: ...
 
 
 class Context(Protocol):
