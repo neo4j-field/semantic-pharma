@@ -21,7 +21,8 @@ Rules:
   GET, the endpoint once it is ready. A new workspace id clears the old
   Lakehouse id and endpoint in the same write. It never writes a placeholder
   or "None". A failed step says what create wrote to .env and to rerun
-  create. A failed .env write names the workspace.
+  create. A failed .env write names the workspace. It offers a delete by
+  hand only for a workspace this create POSTed, never for one it reused.
 - A Lakehouse with no ``defaultSchema`` warns. A SQL endpoint that is not
   ready raises with a hint to rerun ``show``, and ``create`` for the endpoint.
 - ``show`` prints the ids and writes nothing. A missing Lakehouse raises
@@ -53,7 +54,7 @@ from pharma_load.fabric_api import (
     FabricNotFoundError,
     Pacing,
 )
-from pharma_settings import read_env_file
+from pharma_settings import read_env_file, update_env
 
 from ..azure_replay import Fixture, ReplayTransport, StaticCredential
 from ..pharma_load.fabric_replay import (
@@ -456,22 +457,84 @@ def test_a_new_workspace_clears_the_stale_lakehouse_id_and_endpoint(
     assert old_endpoint not in text
 
 
-def test_a_failed_env_write_names_the_workspace(
-    make_ctx: ContextFactory, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def refuse(*_args: object, **_kwargs: object) -> Path:
-        raise OSError("disk full")
+def refuse_env_write(monkeypatch: pytest.MonkeyPatch, key: str) -> None:
+    """Make each .env write that sets ``key`` to a value raise OSError.
+
+    Other writes go on, including one that only clears ``key``.
+    """
+
+    def refuse(values: Mapping[str, str], path: Path | None = None, **kw: str) -> Path:
+        if values.get(key):
+            raise OSError("disk full")
+        return update_env(values, path, **kw)
 
     monkeypatch.setattr("pharma_infra.core.context.update_env", refuse)
-    ctx, transport = over(make_ctx, NAMES, *BEFORE_WORKSPACE, "workspace_create")
+
+
+CREATED_THEN_LAKEHOUSE = [*BEFORE_LAKEHOUSE, *LAKEHOUSE_POSTED, "lakehouse_get"]
+
+
+@pytest.mark.parametrize(
+    ("key", "fixtures"),
+    [
+        ("FABRIC_WORKSPACE_ID", [*BEFORE_WORKSPACE, "workspace_create"]),
+        ("FABRIC_LAKEHOUSE_ID", CREATED_THEN_LAKEHOUSE),
+    ],
+)
+def test_a_failed_env_write_names_the_workspace(
+    make_ctx: ContextFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    key: str,
+    fixtures: Sequence[Fixture | str],
+) -> None:
+    refuse_env_write(monkeypatch, key)
+    ctx, transport = over(make_ctx, NAMES, *fixtures)
     with pytest.raises(InfraError) as excinfo:
         workspace.run(ctx, "create")
     assert str(excinfo.value) == (
-        f"Fabric workspace example-ws ({WS}) exists, but writing FABRIC_WORKSPACE_ID "
+        f"Fabric workspace example-ws ({WS}) exists, but writing {key} "
         "to .env failed: disk full. Delete the workspace by hand in the Fabric "
         "portal, or fix .env and rerun create."
     )
-    assert sent(transport)[-1] == f"POST {WORKSPACES}"
+    assert f"POST {WORKSPACES}" in sent(transport)
+    transport.assert_all_used()
+
+
+@pytest.mark.parametrize(
+    ("key", "env", "fixtures"),
+    [
+        ("FABRIC_WORKSPACE_ID", NAMES, ["capacities_list", *LISTED]),
+        (
+            "FABRIC_WORKSPACE_ID",
+            {**NAMES, "FABRIC_WORKSPACE_ID": WS},
+            ["capacities_list", "workspace_get"],
+        ),
+        (
+            "FABRIC_LAKEHOUSE_ID",
+            IDS,
+            ["capacities_list", "workspace_get", "lakehouse_get"],
+        ),
+    ],
+    ids=["workspace-by-name", "workspace-by-id", "lakehouse"],
+)
+def test_a_failed_env_write_on_a_reused_workspace_offers_no_delete(
+    make_ctx: ContextFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    key: str,
+    env: Mapping[str, str],
+    fixtures: Sequence[Fixture | str],
+) -> None:
+    refuse_env_write(monkeypatch, key)
+    ctx, transport = over(make_ctx, env, *fixtures)
+    with pytest.raises(InfraError) as excinfo:
+        workspace.run(ctx, "create")
+    message = str(excinfo.value)
+    assert message == (
+        f"Fabric workspace example-ws ({WS}) exists, but writing {key} "
+        "to .env failed: disk full. Fix .env and rerun create."
+    )
+    assert "delete" not in message.casefold()
+    assert all(line.startswith("GET ") for line in sent(transport))
     transport.assert_all_used()
 
 

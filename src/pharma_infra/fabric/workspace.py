@@ -298,6 +298,20 @@ WORKSPACE_WRITTEN = (
 )
 
 
+FIX_ENV = "Fix .env and rerun create."
+FIX_OR_DELETE = (
+    "Delete the workspace by hand in the Fabric portal, or fix .env and rerun create."
+)
+
+
+@dataclass(frozen=True)
+class CreateTarget:
+    """The workspace ``create`` works in. ``created`` is True when its POST made it."""
+
+    id: str
+    created: bool
+
+
 def _create(ctx: Context, items: FabricItems) -> FabricIds:
     """Create what is missing on the capacity, and return the ids.
 
@@ -305,11 +319,12 @@ def _create(ctx: Context, items: FabricItems) -> FabricIds:
     create wrote and to rerun it.
     """
     with _rerun_hint(NOTHING_WRITTEN):
-        workspace_id = _find_or_create_workspace(ctx, items)
+        target = _find_or_create_workspace(ctx, items)
+    workspace_id = target.id
     # A new workspace id makes the old Lakehouse id and endpoint stale.
     same = ctx.get("FABRIC_WORKSPACE_ID").casefold() == workspace_id.casefold()
     clear = () if same else STALE_WITH_A_NEW_WORKSPACE
-    _save_id(ctx, "FABRIC_WORKSPACE_ID", workspace_id, workspace_id, clear)
+    _save_id(ctx, "FABRIC_WORKSPACE_ID", workspace_id, target, clear)
     with _rerun_hint(WORKSPACE_WRITTEN):
         lakehouse = _lakehouse(ctx, items, workspace_id)
         if lakehouse is not None:
@@ -318,19 +333,19 @@ def _create(ctx: Context, items: FabricItems) -> FabricIds:
             lakehouse = _create_lakehouse(ctx, items, workspace_id)
     # Only a dry run has no Lakehouse here, and it writes nothing.
     lakehouse_id = LAKEHOUSE_PLACEHOLDER if lakehouse is None else lakehouse.id
-    _save_id(ctx, "FABRIC_LAKEHOUSE_ID", lakehouse_id, workspace_id)
+    _save_id(ctx, "FABRIC_LAKEHOUSE_ID", lakehouse_id, target)
     return _report(ctx, workspace_id, lakehouse)
 
 
-def _find_or_create_workspace(ctx: Context, items: FabricItems) -> str:
-    """The id of the workspace on the capacity, POSTing it when it is missing."""
+def _find_or_create_workspace(ctx: Context, items: FabricItems) -> CreateTarget:
+    """The workspace on the capacity, POSTing it when it is missing."""
     name = ctx.get("FABRIC_WORKSPACE_NAME")
     capacity_name = ctx.get("FABRIC_CAPACITY_NAME")
     capacity_id = _capacity_id(ctx, items, capacity_name)
     found_id = _workspace_id(ctx, items, None, capacity_id)
     if found_id is not None:
         ctx.log(f"Workspace {name} already exists.")
-        return found_id
+        return CreateTarget(found_id, created=False)
     ctx.confirm(
         f"Create Fabric workspace {name} on capacity {capacity_name}? "
         "It adds no charge beyond the capacity."
@@ -342,7 +357,9 @@ def _find_or_create_workspace(ctx: Context, items: FabricItems) -> str:
             lambda: items.create_workspace(name, capacity_id),
         ),
     )
-    return WORKSPACE_PLACEHOLDER if made is None else made.id
+    # A dry run sends no POST and writes nothing, so ``created`` changes no output.
+    made_id = WORKSPACE_PLACEHOLDER if made is None else made.id
+    return CreateTarget(made_id, created=True)
 
 
 def _create_lakehouse(
@@ -376,22 +393,23 @@ def _save_id(
     ctx: Context,
     key: str,
     value: str,
-    workspace_id: str,
+    target: CreateTarget,
     clear: tuple[str, ...] = (),
 ) -> None:
     """Write one id to .env, and set each name in ``clear`` empty in the same write.
 
     A dry run writes nothing. The workspace exists by now, so a failed write
-    names it for a delete by hand.
+    names it. Only a workspace this create POSTed gets a delete by hand: a
+    reused one may hold real data.
     """
     try:
         ctx.save_env({key: value} | dict.fromkeys(clear, ""), SAVED_BY)
     except OSError as error:
         name = ctx.get("FABRIC_WORKSPACE_NAME")
+        fix = FIX_OR_DELETE if target.created else FIX_ENV
         raise InfraError(
-            f"Fabric workspace {name} ({workspace_id}) exists, but writing {key} "
-            f"to .env failed: {error}. Delete the workspace by hand in the Fabric "
-            "portal, or fix .env and rerun create."
+            f"Fabric workspace {name} ({target.id}) exists, but writing {key} "
+            f"to .env failed: {error}. {fix}"
         ) from error
 
 
