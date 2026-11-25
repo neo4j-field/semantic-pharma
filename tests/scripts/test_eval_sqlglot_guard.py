@@ -143,9 +143,12 @@ def test_the_report_lists_each_miss() -> None:
 
 
 def test_the_recorder_skips_the_table_names_the_auditor_checks() -> None:
+    def fairness_reasons(sql: str) -> list[str]:
+        # Looked up at call time, so it reaches the recording SemanticFence.reasons.
+        return FENCE.reasons(sql)
+
     auditor = SimpleNamespace(
-        policy=SimpleNamespace(fence=FENCE),
-        fairness_reasons=FENCE.reasons,
+        policy=SimpleNamespace(fence=FENCE), fairness_reasons=fairness_reasons
     )
     call = AuditCall(
         index=0,
