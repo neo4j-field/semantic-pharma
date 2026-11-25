@@ -320,10 +320,13 @@ Record instance 2 first.
 ( set -a; . ./.env; set +a
   host_check semantic-pharma-aura-dev "$TWO_NEO4J_URI" ) &&
 ( cd "$SCRATCH" || exit 1
-  aura_q semantic-pharma-aura-dev "$AURA_ID_Q" > aura-2.id.new &&
-  [ -s aura-2.id.new ] &&
-  mv aura-2.id.new aura-2.id &&
-  printf '%s recorded aura-2.id\n' "$(date -u +%FT%TZ)" >> aura-ids.log )
+  if aura_q semantic-pharma-aura-dev "$AURA_ID_Q" > aura-2.id.new && [ -s aura-2.id.new ]; then
+    mv aura-2.id.new aura-2.id &&
+    printf '%s recorded aura-2.id\n' "$(date -u +%FT%TZ)" >> aura-ids.log
+  else
+    rm -f aura-2.id.new
+    echo "STOP: the aura-2 query failed or printed nothing" >&2; exit 1
+  fi )
 ```
 
 Record instance 1 after the B1 slice build.
@@ -345,7 +348,7 @@ Record instance 1 after the B1 slice build.
 
 - **Host compare:** `semantic-pharma-aura` must point at the `NEO4J_URI` host. `semantic-pharma-aura-dev` must point at the `TWO_NEO4J_URI` host.
 - **JSON fields unverified:** `host_check` reads the `name` and `uri` fields from `credential dbms list --format json`. These docs have not confirmed those field names. If they differ, `host_check` prints `mismatch`, so it fails closed.
-- **Two ids:** Record each instance with its own block. Never derive the instance 2 id from the instance 1 id. The instance 1 block records only an output that has content and differs from `aura-2.id`. Otherwise it prints `STOP` and removes `aura-1.id.new`.
+- **Two ids:** Record each instance with its own block. Never derive the instance 2 id from the instance 1 id. The instance 2 block records only an output that has content. The instance 1 block records only an output that has content and differs from `aura-2.id`. Otherwise each block prints `STOP` and removes its `.id.new` file.
 - **Empty ids:** No record block writes an empty id file. Each wipe gate stops when its id file is empty or missing, so an empty query output can never match.
 - **Instance 1 timing:** The instance 1 id counts only when the instance 1 node count equals the frozen build count. Run the count check for `semantic-pharma-aura` after the B1 slice build. Record the id only when the check prints that count.
 - **Dates:** Each block appends the UTC date and the file name to `aura-ids.log`.

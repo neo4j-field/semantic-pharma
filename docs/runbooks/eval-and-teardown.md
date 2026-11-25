@@ -205,7 +205,7 @@ uv run pharma-eval schedule --batch B1 --arms W D N --replicates 5 --seed 7 \
 
 ### Reset the arm N graph
 
-Run this reset before each scored batch, starting with the B1 slice. The pilot skips it. Only this reset writes to Aura instance 1, and one session owns each reset window. The wipe needs the stored Bolt profile `semantic-pharma-aura`. Store it once before the first wipe, as "Store the Bolt profiles" in [neo4j-aura.md](neo4j-aura.md) shows.
+Run this reset before each scored batch after the B1 slice. For the B1 slice, b1-aura.sh's empty-instance check stands in for the wipe, and aura-1.id is recorded after its build. The pilot skips it. Only this reset writes to Aura instance 1, and one session owns each reset window. The wipe needs the stored Bolt profile `semantic-pharma-aura`. Store it once before the first wipe, as "Store the Bolt profiles" in [neo4j-aura.md](neo4j-aura.md) shows.
 
 Only the operator runs the check and the wipe, in bash or zsh. First run the setup block in "Check and wipe an instance" in [neo4j-aura.md](neo4j-aura.md). Record the instance 1 id once, as "Record the instance ids" there shows. A `.env` that `neo4j-cli` finds by walking up from the current folder beats `--credential`, and from the repo that `.env` points at instance 1.
 
@@ -236,7 +236,9 @@ uv run pharma-neo snapshot
 - **Fails closed:** If the identity output holds anything that changes between runs, `cmp` always fails. The operator then compares the output with `aura-1.id` by eye, and wipes only on a match.
 - **Window:** During a reset window, no other session stores, changes or removes the Bolt profiles, `$EMPTY_ENV` or the id files.
 - **Commit:** Run the reset from the frozen run commit. `git rev-parse HEAD` must print the harness version from step 7.
-- **Freeze order:** The reset's snapshot hash is the arm N hash that step 7 records.
+- **Step 7:** Step 7 freezes the commit only.
+- **B1 slice reference:** The arm N reference hash is the before-batch snapshot of the `~/b1-aura.sh` build from the frozen commit. It is recorded in `docs/freeze/B1-slice.md`. The operator records `aura-1.id` after that build and runs the host compare first.
+- **Later batches:** Each later scored batch runs this reset before step 10. The reset wipes, builds from the frozen commit, then takes a snapshot. The snapshot hash must equal the B1 slice reference. A mismatch stops the batch.
 - **B1 slice:** The operator's wrapper `~/b1-aura.sh` runs no wipe. Its build refuses to run unless instance 1 is empty.
 - **Graph size:** One `DETACH DELETE` is fine at about 5,100 nodes and 20,300 relationships. A larger graph needs `CALL { ... } IN TRANSACTIONS`.
 - **Frozen N hash:** The frozen N hash is the before-batch snapshot hash in the first batch freeze file, `docs/freeze/B1-slice.md`.
