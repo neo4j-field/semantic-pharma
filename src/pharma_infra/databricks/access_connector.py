@@ -2,8 +2,10 @@
 
 ``read``, ``create`` and ``delete`` go through ``ctx.read`` or ``ctx.change``
 with the ARM resource path as the REST label, so a dry run logs the label,
-builds no client and sends nothing. A 404 read is a missing connector. Any
-other Azure failure raises ``InfraError`` with the reason. Each call returns
+builds no client and sends nothing. A 404 read whose code names the
+connector or its resource group is a missing connector. Any other Azure
+failure, a ``SubscriptionNotFound`` 404 among them, raises ``InfraError``
+with the reason. Each call returns
 a frozen ``Connector``, never an SDK model.
 """
 
@@ -23,6 +25,9 @@ from pharma_infra.core.context import Context, InfraError
 from pharma_load.azure_errors import azure_reason
 
 TAGS = {"project": "semantic-pharma"}
+# The 404 codes that mean the connector is not there. Any other 404, such as
+# SubscriptionNotFound from the wrong tenant, is a failed read.
+MISSING_CODES = frozenset({"ResourceNotFound", "ResourceGroupNotFound"})
 
 
 @dataclass(frozen=True)
@@ -87,18 +92,27 @@ def _connector(target: ConnectorTarget, found: AccessConnector) -> Connector:
     return Connector(found.id, identity.principal_id, found.location)
 
 
+def _is_missing(exc: AzureError) -> bool:
+    """Whether ``exc`` is a 404 that says the connector or its group is gone."""
+    return (
+        isinstance(exc, ResourceNotFoundError)
+        and exc.error is not None
+        and exc.error.code in MISSING_CODES
+    )
+
+
 def read(
     ctx: Context, target: ConnectorTarget, placeholder: Connector | None
 ) -> Connector | None:
-    """The connector, or None on a 404. A dry run returns ``placeholder``."""
+    """The connector, or None when it is missing. A dry run returns ``placeholder``."""
 
     def call() -> Connector | None:
         try:
             with _client(ctx, target) as ops:
                 found = ops.get(target.group, target.name)
-        except ResourceNotFoundError:
-            return None
         except AzureError as exc:
+            if _is_missing(exc):
+                return None
             raise InfraError(
                 f"Cannot read access connector {target.name}: {azure_reason(exc)}"
             ) from exc
