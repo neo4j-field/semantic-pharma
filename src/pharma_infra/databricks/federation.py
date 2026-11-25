@@ -280,7 +280,8 @@ def _show(ctx: Context) -> None:
     credential = ctx.get("DATABRICKS_ONELAKE_CREDENTIAL")
     connection = ctx.get("DATABRICKS_ONELAKE_CONNECTION")
     missing: list[str] = []
-    # Only a 404 is a missing connector. Any other failure raises.
+    # Only a 404 with ResourceNotFound or ResourceGroupNotFound is a missing
+    # connector. Any other failure raises.
     found = access_connector.read(ctx, _target(ctx), None)
     if found is not None:
         shown = {

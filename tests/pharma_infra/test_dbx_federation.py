@@ -8,6 +8,7 @@ is stubbed: its own tests cover the id checks.
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any
@@ -127,11 +128,26 @@ def stale(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
     monkeypatch.setattr(federation, name, check)
 
 
+class SlowReplay(NoSleepReplay):
+    """Replay that holds each request for 0.2 s before it is received.
+
+    azure-core's LROPoller sends its first status poll from a background
+    thread at once, so the poll reaches a plain replay even when the caller
+    never waits for ``.result()``. Held this long, the poll is received only
+    by a caller that waits.
+    """
+
+    def send(self, request: object, **kwargs: object) -> object:
+        time.sleep(0.2)
+        return super().send(request, **kwargs)
+
+
 def over(
     make_ctx: ContextFactory,
     workspace: FakeWorkspace,
     *fixtures: Fixture | str,
     env: dict[str, str] = ENV,
+    replay: type[NoSleepReplay] = NoSleepReplay,
     **kwargs: Any,
 ) -> tuple[Context, NoSleepReplay]:
     """A context whose Azure calls replay ``fixtures``: ARM, then Fabric names."""
@@ -143,7 +159,7 @@ def over(
         else fx(f)
         for f in fixtures
     ]
-    transport = NoSleepReplay(loaded)
+    transport = replay(loaded)
     auth = AzureAuth(StaticCredential(), transport)
     return make_ctx(env, workspace=workspace, azure=auth, **kwargs), transport
 
@@ -342,6 +358,24 @@ def test_show_logs_a_missing_workspace_without_failing(
     assert "Fabric workspace gone-ws is missing." in capsys.readouterr().err
 
 
+def test_show_raises_when_the_role_list_fails(
+    make_ctx: ContextFactory, workspace: FakeWorkspace
+) -> None:
+    failed = error_fx("roles_list", 403, "InsufficientPrivileges")
+    ctx, _ = over(make_ctx, workspace, "access_connector_get", *FIND, failed)
+    with pytest.raises(FabricApiError, match="403"):
+        federation.run(ctx, "show")
+
+
+def test_show_raises_when_the_workspace_read_fails(
+    make_ctx: ContextFactory, workspace: FakeWorkspace
+) -> None:
+    failed = error_fx("workspaces_list", 403, "InsufficientScopes")
+    ctx, _ = over(make_ctx, workspace, "access_connector_get", failed)
+    with pytest.raises(FabricApiError, match="403"):
+        federation.run(ctx, "show")
+
+
 @pytest.mark.parametrize("action", ["show", "delete"])
 def test_an_arm_error_other_than_404_raises(
     make_ctx: ContextFactory,
@@ -349,6 +383,12 @@ def test_an_arm_error_other_than_404_raises(
     action: str,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    # A catalog that delete would remove, so the empty calls check is real.
+    workspace.catalogs.names.add("supply_demo")
+    workspace.catalogs.metadata["supply_demo"] = {
+        "connection_name": "onelake_supply_demo",
+        "options": {"data_item": "lh-guid"},
+    }
     data = load_fixture("arm", "access_connector_get_404").model_dump(mode="json")
     data["response"]["status"] = 403
     data["response"]["body"] = {
@@ -407,7 +447,8 @@ def test_delete_removes_everything_in_order(
         env.pop("FABRIC_WORKSPACE_ID")
         env.pop("FABRIC_LAKEHOUSE_ID")
     fixtures = ("access_connector_get", *FIND, "roles_list", "role_delete", *DELETE)
-    ctx, transport = over(make_ctx, workspace, *fixtures, env=env)
+    # SlowReplay holds the poll, so it is sent by now only if delete waited.
+    ctx, transport = over(make_ctx, workspace, *fixtures, env=env, replay=SlowReplay)
     federation.run(ctx, "delete")
     transport.assert_all_used()
     assert verified == (["id"] if with_ids else [])
