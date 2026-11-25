@@ -465,7 +465,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_report)
 
     p = sub.add_parser(
-        "holdout-audit", help="check that holdout content stays out of eval files"
+        "holdout-audit",
+        help=(
+            "check that holdout content stays out of the eval agents' inputs "
+            "(system prompt, question, tool names) and out of scores.csv and "
+            "report.md"
+        ),
     )
     batch(p)
     p.add_argument(
