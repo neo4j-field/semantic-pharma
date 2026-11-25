@@ -792,6 +792,39 @@ def test_two_workspaces_with_the_name_raise(make_ctx: ContextFactory) -> None:
     assert not any(line.startswith("POST") for line in sent(transport))
 
 
+CASE_ONLY = (
+    "Find Fabric workspace Example-WS failed: no workspaces named exactly "
+    "'Example-WS'; 'example-ws' differ only in case. "
+    "create wrote nothing to .env. Rerun create."
+)
+
+
+def test_create_sends_no_post_when_the_name_differs_only_in_case(
+    make_ctx: ContextFactory, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The list holds example-ws. A case-only match must not read as missing.
+    env = {**NAMES, "FABRIC_WORKSPACE_NAME": "Example-WS"}
+    ctx, transport = over(make_ctx, env, "capacities_list", *LISTED)
+    with pytest.raises(FabricApiError) as excinfo:
+        workspace.run(ctx, "create")
+    assert str(excinfo.value) == CASE_ONLY
+    assert not any(line.startswith("POST") for line in sent(transport))
+    transport.assert_all_used()
+
+    replay = ReplayTransport([fx(f) for f in ("capacities_list", *LISTED)])
+
+    def make(*, dry_run: bool, assume_yes: bool) -> Context:
+        auth = AzureAuth(StaticCredential(), replay)
+        return make_ctx(dict(env), dry_run=dry_run, assume_yes=assume_yes, azure=auth)
+
+    capsys.readouterr()
+    assert cli.main(["fabric", "workspace", "create", "--yes"], make) == 1
+    assert f"ERROR: {CASE_ONLY}" in printed(capsys)[1]
+    assert not any(line.startswith("POST") for line in sent(replay))
+    replay.assert_all_used()
+    assert fabric_saved(tmp_path) == {}
+
+
 @pytest.mark.parametrize("name", ["renamed-ws", "Example-WS"])
 def test_a_configured_id_with_another_name_raises(
     make_ctx: ContextFactory, name: str
