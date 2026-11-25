@@ -124,6 +124,18 @@ def listed_on(capacity: str) -> Fixture:
     return changed("workspaces_list", value=[moved, *listed[1:]])
 
 
+def fabric_saved(tmp_path: Path) -> dict[str, str]:
+    """The FABRIC_ names set in tmp_path/.env, or none when there is no file.
+
+    A name set empty is cleared, so it is left out.
+    """
+    env_file = tmp_path / ".env"
+    if not env_file.exists():
+        return {}
+    saved = read_env_file(env_file)
+    return {k: v for k, v in saved.items() if k.startswith("FABRIC_") and v}
+
+
 def at(fixture: Fixture, url: str) -> Fixture:
     """The fixture, answering ``url`` instead of its recorded URL."""
     request = fixture.request.model_copy(update={"url": url})
@@ -283,7 +295,7 @@ def test_a_first_create_saves_the_ids_before_the_endpoint_check(
     transport.assert_all_used()
     saved = read_env_file(env_file)
     assert (saved["FABRIC_WORKSPACE_ID"], saved["FABRIC_LAKEHOUSE_ID"]) == (WS, LH)
-    assert "FABRIC_SQL_ENDPOINT" not in saved
+    assert not saved.get("FABRIC_SQL_ENDPOINT")
     assert "None" not in env_file.read_text()
     # The rerun GETs both saved ids, then writes the endpoint.
     reads = ("capacities_list", "workspace_get", "lakehouse_get")
@@ -303,6 +315,156 @@ def test_a_delete_after_a_failed_first_create_finds_the_id(
     code, transport = from_cli(make_ctx, delete, "workspace_get", "workspace_delete")
     assert code == 0
     assert sent(transport) == [f"GET {WORKSPACES}/{WS}", f"DELETE {WORKSPACES}/{WS}"]
+
+
+# Through the workspace POST: no id exists yet.
+BEFORE_WORKSPACE = ["capacities_list", fx("workspaces_list", body=EMPTY)]
+# Through the empty Lakehouse list: the new workspace exists, no Lakehouse yet.
+BEFORE_LAKEHOUSE = [
+    *BEFORE_WORKSPACE,
+    "workspace_create",
+    fx("lakehouses_list", body=EMPTY),
+]
+LAKEHOUSE_POSTED = [
+    "lakehouse_create_202",
+    "operation_succeeded",
+    "lakehouse_create_result",
+]
+
+
+@pytest.mark.parametrize(
+    ("before", "failing", "saved"),
+    [
+        (BEFORE_WORKSPACE, "workspace_create", {}),
+        (
+            BEFORE_LAKEHOUSE,
+            "lakehouse_create_202",
+            {"FABRIC_WORKSPACE_ID": WS},
+        ),
+        (
+            [*BEFORE_LAKEHOUSE, *LAKEHOUSE_POSTED],
+            "lakehouse_get",
+            {"FABRIC_WORKSPACE_ID": WS},
+        ),
+    ],
+    ids=["workspace-post", "lakehouse-post", "lakehouse-get"],
+)
+@pytest.mark.parametrize(
+    ("status", "code"), [(400, "InvalidInput"), (500, "InternalError")]
+)
+@pytest.mark.usefixtures("no_retry")
+def test_a_failed_create_step_saves_only_what_exists(  # noqa: PLR0913, PLR0917
+    make_ctx: ContextFactory,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    before: Sequence[Fixture | str],
+    failing: str,
+    saved: Mapping[str, str],
+    status: int,
+    code: str,
+) -> None:
+    fixtures = [*before, error_fx(failing, status, code)]
+    exit_code, transport = from_cli(make_ctx, CREATE, *fixtures)
+    assert exit_code == 1
+    assert len(sent(transport)) == len(fixtures)
+    transport.assert_all_used()
+    assert fabric_saved(tmp_path) == saved
+    assert "None" not in ((tmp_path / ".env").read_text() if saved else "")
+    error = printed(capsys)[1].splitlines()[-1]
+    assert error.startswith("ERROR: ")
+    assert error.endswith(f"{status}: {code}: no")
+
+
+@pytest.mark.usefixtures("no_retry")
+def test_a_failed_lakehouse_post_sends_and_saves_only_the_workspace(
+    make_ctx: ContextFactory, tmp_path: Path
+) -> None:
+    failing = error_fx("lakehouse_create_202", 500, "InternalError")
+    exit_code, transport = from_cli(make_ctx, CREATE, *BEFORE_LAKEHOUSE, failing)
+    assert exit_code == 1
+    assert sent(transport) == [
+        f"GET {BASE}/capacities",
+        f"GET {WORKSPACES}",
+        f"POST {WORKSPACES}",
+        f"GET {LAKEHOUSES}",
+        f"POST {LAKEHOUSES}",
+    ]
+    assert fabric_saved(tmp_path) == {"FABRIC_WORKSPACE_ID": WS}
+
+
+@pytest.mark.usefixtures("no_retry")
+def test_a_new_workspace_clears_the_stale_lakehouse_id_and_endpoint(
+    make_ctx: ContextFactory, tmp_path: Path
+) -> None:
+    env_file = tmp_path / ".env"
+    old_lh = "33333333-3333-4333-8333-444444444444"
+    old_endpoint = "old.datawarehouse.fabric.microsoft.com"
+    env_file.write_text(
+        f"FABRIC_WORKSPACE_ID={WS2}\nFABRIC_LAKEHOUSE_ID={old_lh}\n"
+        f"FABRIC_SQL_ENDPOINT={old_endpoint}\n"
+    )
+    gone = at(
+        error_fx("workspace_get", 404, "WorkspaceNotFound"), f"{WORKSPACES}/{WS2}"
+    )
+    failing = error_fx("lakehouse_create_202", 500, "InternalError")
+    reads = [fx("lakehouses_list", body=EMPTY), failing]
+    exit_code, transport = from_cli(
+        make_ctx, CREATE, "capacities_list", gone, "workspace_create", *reads
+    )
+    assert exit_code == 1
+    # The Lakehouse lookup goes by name: the old Lakehouse id is gone by then.
+    assert sent(transport) == [
+        f"GET {BASE}/capacities",
+        f"GET {WORKSPACES}/{WS2}",
+        f"POST {WORKSPACES}",
+        f"GET {LAKEHOUSES}",
+        f"POST {LAKEHOUSES}",
+    ]
+    assert fabric_saved(tmp_path) == {"FABRIC_WORKSPACE_ID": WS}
+    text = env_file.read_text()
+    assert old_lh not in text
+    assert old_endpoint not in text
+
+
+def test_a_failed_env_write_names_the_workspace(
+    make_ctx: ContextFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*_args: object, **_kwargs: object) -> Path:
+        raise OSError("disk full")
+
+    monkeypatch.setattr("pharma_infra.core.context.update_env", refuse)
+    ctx, transport = over(make_ctx, NAMES, *BEFORE_WORKSPACE, "workspace_create")
+    with pytest.raises(InfraError) as excinfo:
+        workspace.run(ctx, "create")
+    assert str(excinfo.value) == (
+        f"Fabric workspace example-ws ({WS}) exists, but writing FABRIC_WORKSPACE_ID "
+        "to .env failed: disk full. Delete the workspace by hand in the Fabric "
+        "portal, or fix .env and rerun create."
+    )
+    assert sent(transport)[-1] == f"POST {WORKSPACES}"
+    transport.assert_all_used()
+
+
+def test_a_rerun_with_the_workspace_id_reuses_it_and_posts_the_lakehouse(
+    make_ctx: ContextFactory, tmp_path: Path
+) -> None:
+    env = {**NAMES, "FABRIC_WORKSPACE_ID": WS}
+    reads = ["workspace_get", fx("lakehouses_list", body=EMPTY)]
+    ctx, transport = over(
+        make_ctx, env, "capacities_list", *reads, *LAKEHOUSE_POSTED, "lakehouse_get"
+    )
+    assert workspace.run(ctx, "create") == 0
+    assert sent(transport) == [
+        f"GET {BASE}/capacities",
+        f"GET {WORKSPACES}/{WS}",
+        f"GET {LAKEHOUSES}",
+        f"POST {LAKEHOUSES}",
+        f"GET {OP_URL}",
+        f"GET {OP_URL}/result",
+        f"GET {LAKEHOUSES}/{LH}",
+    ]
+    assert fabric_saved(tmp_path) == SAVED
+    transport.assert_all_used()
 
 
 @pytest.mark.parametrize(
@@ -405,7 +567,10 @@ def test_a_configured_lakehouse_id_that_does_not_match_raises(  # noqa: PLR0913,
     with pytest.raises(InfraError, match=match):
         workspace.run(ctx, action)
     assert all(line.startswith("GET ") for line in sent(transport))
-    assert not (tmp_path / ".env").exists()
+    if action == "create":
+        assert fabric_saved(tmp_path) == {"FABRIC_WORKSPACE_ID": WS}
+    else:
+        assert not (tmp_path / ".env").exists()
     transport.assert_all_used()
 
 
@@ -743,7 +908,9 @@ def test_a_failed_read_raises_and_names_the_step(  # noqa: PLR0913, PLR0917
     with pytest.raises(FabricApiError, match=f"Fabric .* failed: .* {status}: {code}"):
         act(ctx, action)
     assert not any(line.startswith(("POST", "DELETE")) for line in sent(transport))
-    assert not (tmp_path / ".env").exists()
+    # In create, the workspace id is saved before any Lakehouse call.
+    wrote = action == "create" and failing.startswith("lakehouse")
+    assert fabric_saved(tmp_path) == ({"FABRIC_WORKSPACE_ID": WS} if wrote else {})
     transport.assert_all_used()
 
 
@@ -762,6 +929,17 @@ def test_create_dry_run_sends_nothing_and_logs_each_label(
         "POST /v1/workspaces",
         "GET /v1/workspaces/<workspace-id>/lakehouses # find example_lh",
         "POST /v1/workspaces/<workspace-id>/lakehouses",
+    ]
+    env_file = tmp_path / ".env"
+    steps = [s for s in err.splitlines() if s.startswith(("+ ", "[dry-run] Would w"))]
+    assert steps[2:] == [
+        "+ POST /v1/workspaces",
+        "[dry-run] Would write FABRIC_LAKEHOUSE_ID, FABRIC_SQL_ENDPOINT, "
+        f"FABRIC_WORKSPACE_ID to {env_file} (mode 600)",
+        "+ GET /v1/workspaces/<workspace-id>/lakehouses # find example_lh",
+        "+ POST /v1/workspaces/<workspace-id>/lakehouses",
+        f"[dry-run] Would write FABRIC_LAKEHOUSE_ID to {env_file} (mode 600)",
+        f"[dry-run] Would write FABRIC_SQL_ENDPOINT to {env_file} (mode 600)",
     ]
     assert out == [
         "FABRIC_WORKSPACE_ID=<workspace-id>",

@@ -2,10 +2,10 @@
 
 The workspace has no charge of its own. Everything in it runs on the capacity.
 ``create`` writes the workspace id, the Lakehouse id and the SQL
-analytics endpoint to the root ``.env``. It writes the two ids before it
-checks the endpoint, so a first create that stops on a provisioning endpoint
-leaves them for the rerun and for ``delete``. It keeps an existing workspace
-only when it is on FABRIC_CAPACITY_NAME.
+analytics endpoint to the root ``.env``, each as soon as it exists. So a create
+that stops later, on a failed Lakehouse POST or a provisioning endpoint,
+leaves the workspace id for the rerun and for ``delete``. It keeps an existing
+workspace only when it is on FABRIC_CAPACITY_NAME.
 
 Every call goes to the Fabric REST API through ``FabricItems``, inside
 ``ctx.read`` or ``ctx.change``, so a dry run logs the REST label and sends
@@ -268,35 +268,51 @@ def _report(ctx: Context, workspace_id: str, lakehouse: Lakehouse | None) -> Fab
     return ids
 
 
+STALE_WITH_A_NEW_WORKSPACE = ("FABRIC_LAKEHOUSE_ID", "FABRIC_SQL_ENDPOINT")
+
+
 def _create(ctx: Context, items: FabricItems) -> FabricIds:
-    """Create what is missing on the capacity, and return the ids."""
+    """Create what is missing on the capacity, and return the ids.
+
+    Each id goes to .env as soon as its item exists.
+    """
+    workspace_id = _find_or_create_workspace(ctx, items)
+    # A new workspace id makes the old Lakehouse id and endpoint stale.
+    same = ctx.get("FABRIC_WORKSPACE_ID").casefold() == workspace_id.casefold()
+    clear = () if same else STALE_WITH_A_NEW_WORKSPACE
+    _save_id(ctx, "FABRIC_WORKSPACE_ID", workspace_id, workspace_id, clear)
+    lakehouse = _lakehouse(ctx, items, workspace_id)
+    if lakehouse is not None:
+        ctx.log(f"Lakehouse {ctx.resources.lakehouse} already exists.")
+    else:
+        lakehouse = _create_lakehouse(ctx, items, workspace_id)
+    # Only a dry run has no Lakehouse here, and it writes nothing.
+    lakehouse_id = LAKEHOUSE_PLACEHOLDER if lakehouse is None else lakehouse.id
+    _save_id(ctx, "FABRIC_LAKEHOUSE_ID", lakehouse_id, workspace_id)
+    return _report(ctx, workspace_id, lakehouse)
+
+
+def _find_or_create_workspace(ctx: Context, items: FabricItems) -> str:
+    """The id of the workspace on the capacity, POSTing it when it is missing."""
     name = ctx.get("FABRIC_WORKSPACE_NAME")
     capacity_name = ctx.get("FABRIC_CAPACITY_NAME")
     capacity_id = _capacity_id(ctx, items, capacity_name)
     found_id = _workspace_id(ctx, items, None, capacity_id)
     if found_id is not None:
         ctx.log(f"Workspace {name} already exists.")
-        workspace_id = found_id
-    else:
-        ctx.confirm(
-            f"Create Fabric workspace {name} on capacity {capacity_name}? "
-            "It adds no charge beyond the capacity."
-        )
-        made = ctx.change(
-            "POST /v1/workspaces",
-            lambda: _step(
-                f"Create Fabric workspace {name}",
-                lambda: items.create_workspace(name, capacity_id),
-            ),
-        )
-        workspace_id = WORKSPACE_PLACEHOLDER if made is None else made.id
-    lakehouse = _lakehouse(ctx, items, workspace_id)
-    if lakehouse is not None:
-        ctx.log(f"Lakehouse {ctx.resources.lakehouse} already exists.")
-    else:
-        lakehouse = _create_lakehouse(ctx, items, workspace_id)
-    _save_ids(ctx, workspace_id, lakehouse)
-    return _report(ctx, workspace_id, lakehouse)
+        return found_id
+    ctx.confirm(
+        f"Create Fabric workspace {name} on capacity {capacity_name}? "
+        "It adds no charge beyond the capacity."
+    )
+    made = ctx.change(
+        "POST /v1/workspaces",
+        lambda: _step(
+            f"Create Fabric workspace {name}",
+            lambda: items.create_workspace(name, capacity_id),
+        ),
+    )
+    return WORKSPACE_PLACEHOLDER if made is None else made.id
 
 
 def _create_lakehouse(
@@ -326,15 +342,27 @@ def _create_lakehouse(
     )
 
 
-def _save_ids(ctx: Context, workspace_id: str, lakehouse: Lakehouse | None) -> None:
-    """Write the two ids to .env before the SQL endpoint check.
+def _save_id(
+    ctx: Context,
+    key: str,
+    value: str,
+    workspace_id: str,
+    clear: tuple[str, ...] = (),
+) -> None:
+    """Write one id to .env, and set each name in ``clear`` empty in the same write.
 
-    A first create can stop on an endpoint that is still provisioning. The
-    ids let the rerun, show and delete find what it made.
+    A dry run writes nothing. The workspace exists by now, so a failed write
+    names it for a delete by hand.
     """
-    lakehouse_id = LAKEHOUSE_PLACEHOLDER if lakehouse is None else lakehouse.id
-    ids = {"FABRIC_WORKSPACE_ID": workspace_id, "FABRIC_LAKEHOUSE_ID": lakehouse_id}
-    ctx.save_env(ids, SAVED_BY)
+    try:
+        ctx.save_env({key: value} | dict.fromkeys(clear, ""), SAVED_BY)
+    except OSError as error:
+        name = ctx.get("FABRIC_WORKSPACE_NAME")
+        raise InfraError(
+            f"Fabric workspace {name} ({workspace_id}) exists, but writing {key} "
+            f"to .env failed: {error}. Delete the workspace by hand in the Fabric "
+            "portal, or fix .env and rerun create."
+        ) from error
 
 
 def _show(ctx: Context, items: FabricItems) -> FabricIds:
