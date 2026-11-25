@@ -2,7 +2,7 @@
 
 pharma-score check --results-dir eval/results/B1 [--holdout-key holdout.json]
 pharma-score grade --results-dir eval/results/B1          # calls the AI Gateway
-pharma-score grade-facts --results-dir eval/results/B1    # calls the AI Gateway
+pharma-score grade-facts --results-dir eval/results/B1 --max-calls 74  # the gateway
 pharma-score audit --results-dir eval/results/B1 [--query-history-csv history.csv]
 pharma-score sample-human --results-dir eval/results/B1 --seed 7
 pharma-score scores --results-dir eval/results/B1 [--human human_review.csv]
@@ -631,7 +631,24 @@ def cmd_grade_facts(args: argparse.Namespace) -> int:
     still matches is kept, and a stale one is graded again. Rows are paid
     results, so every write starts from all existing rows and replaces only the
     run just graded. The hash covers the full request the client sends."""
+    max_calls: int | None = args.max_calls
+    if max_calls is None:
+        raise ConfigError(
+            "grade-facts needs --max-calls N, the most fact-grader calls this run "
+            "may make"
+        )
+    if max_calls < 0:
+        raise ConfigError(f"--max-calls {max_calls} is below 0")
     inputs = _fact_grade_inputs(args)
+    if args.run_id:
+        known = {item.record.run_id for item in inputs}
+        unknown = sorted(set(args.run_id) - known)
+        if unknown:
+            raise ConfigError(
+                f"--run-id {unknown} are not runs with deferred facts in "
+                f"{args.results_dir}"
+            )
+        inputs = [item for item in inputs if item.record.run_id in args.run_id]
     out_path = args.results_dir / FACT_GRADES
     existing = read_fact_grades(out_path)
     require_one_response_model(out_path, existing)
@@ -654,8 +671,15 @@ def cmd_grade_facts(args: argparse.Namespace) -> int:
         if old is None or old.check_sha256 != digest:
             todo.append(item)
     print(
-        f"{len(inputs) - len(todo)} fact grades still match; grading {len(todo)} runs"
+        f"{len(inputs) - len(todo)} fact grades still match; grading {len(todo)} "
+        f"runs, --max-calls {max_calls}",
+        flush=True,
     )
+    if len(todo) > max_calls:
+        raise ConfigError(
+            f"{len(todo)} runs to grade, more than --max-calls {max_calls}; raise "
+            "--max-calls or name runs with --run-id"
+        )
     failures_path = args.results_dir / FACT_GRADE_FAILURES
     failed = []
     for item in todo:
@@ -1056,6 +1080,21 @@ def build_parser() -> argparse.ArgumentParser:
     )
     batch(p)
     grading(p)
+    p.add_argument(
+        "--max-calls",
+        type=int,
+        help="required: the most fact-grader calls this run may make. When more "
+        "runs need a grade, it grades none and stops before the first call, so a "
+        "paid run never spends more than the operator chose",
+    )
+    p.add_argument(
+        "--run-id",
+        action="append",
+        help="grade only this run, repeatable. A run id with no deferred facts in "
+        "the batch stops the run before any call. The first paid batch runs "
+        "--run-id <first run> --max-calls 1 to check one recorded call, then "
+        "--max-calls 73 for the rest",
+    )
     p.set_defaults(func=cmd_grade_facts)
 
     p = sub.add_parser("audit", help="governance audit over the run transcripts")

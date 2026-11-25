@@ -189,8 +189,17 @@ def _batch(root: Path, results: Path, *runs: tuple[str, str]) -> list[str]:
     return args
 
 
-def _grade(args: list[str], model: str = "model-a") -> int:
-    return score_main(["grade-facts", *args, "--grader-endpoint", model])
+def _grade(args: list[str], model: str = "model-a", max_calls: int = 9) -> int:
+    return score_main(
+        [
+            "grade-facts",
+            *args,
+            "--grader-endpoint",
+            model,
+            "--max-calls",
+            str(max_calls),
+        ]
+    )
 
 
 def test_grade_facts_grades_only_runs_with_deferred_facts(
@@ -733,16 +742,16 @@ def test_changing_one_request_input_changes_the_hash(
     ]
     path = results / "fact_grades.jsonl"
     graders.script(1.0)
-    assert score_main(["grade-facts", *flags]) == 0
+    assert score_main(["grade-facts", *flags, "--max-calls", "1"]) == 0
     first = read_fact_grades(path)[Q7].check_sha256
     # Changing nothing keeps the hash, so nothing is graded again.
     unchanged = graders.script()
-    assert score_main(["grade-facts", *flags]) == 0
+    assert score_main(["grade-facts", *flags, "--max-calls", "1"]) == 0
     assert unchanged.requests == []
     assert read_fact_grades(path)[Q7].check_sha256 == first
     changed = graders.script(1.0)
     extra = HASH_INPUTS[name](base, monkeypatch)
-    assert score_main(["grade-facts", *flags, *extra]) == 0
+    assert score_main(["grade-facts", *flags, *extra, "--max-calls", "1"]) == 0
     assert len(changed.requests) == 1
     assert read_fact_grades(path)[Q7].check_sha256 != first
 
@@ -945,3 +954,93 @@ def test_an_unparseable_reply_is_kept_and_the_batch_goes_on(
     assert len(retry.requests) == 1
     assert read_fact_grades(tmp_path / "fact_grades.jsonl")[Q7].score == 0.5
     assert len((tmp_path / "fact_grade_failures.jsonl").read_text().splitlines()) == 2
+
+
+def _many(root: Path, results: Path, count: int) -> tuple[list[str], list[str]]:
+    run_ids = [f"B1_W_Q7_r{n}" for n in range(1, count + 1)]
+    return _batch(root, results, *((run_id, "Q7") for run_id in run_ids)), run_ids
+
+
+def test_more_runs_to_grade_than_max_calls_grades_none(
+    root: Path,
+    tmp_path: Path,
+    graders: _Graders,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    args, _ = _many(root, tmp_path, 74)
+    script = graders.script(*([1.0] * 74))
+    capsys.readouterr()
+    assert _grade(args, max_calls=1) == 2
+    out, err = capsys.readouterr()
+    assert out == "0 fact grades still match; grading 74 runs, --max-calls 1\n"
+    assert err == (
+        "config error: 74 runs to grade, more than --max-calls 1; raise --max-calls "
+        "or name runs with --run-id\n"
+    )
+    assert script.requests == []
+    assert not (tmp_path / "fact_grades.jsonl").exists()
+
+
+def test_one_run_id_with_max_calls_one_sends_one_request(
+    root: Path, tmp_path: Path, graders: _Graders
+) -> None:
+    args, run_ids = _many(root, tmp_path, 3)
+    script = graders.script(1.0, 1.0, 1.0)
+    assert _grade([*args, "--run-id", run_ids[1]], max_calls=1) == 0
+    assert len(script.requests) == 1
+    assert list(read_fact_grades(tmp_path / "fact_grades.jsonl")) == [run_ids[1]]
+
+
+def test_grade_facts_needs_max_calls(
+    root: Path,
+    tmp_path: Path,
+    graders: _Graders,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    args = _batch(root, tmp_path, (Q7, "Q7"))
+    script = graders.script(1.0)
+    capsys.readouterr()
+    assert score_main(["grade-facts", *args, "--grader-endpoint", "model-a"]) == 2
+    assert capsys.readouterr().err == (
+        "config error: grade-facts needs --max-calls N, the most fact-grader calls "
+        "this run may make\n"
+    )
+    assert script.requests == []
+
+
+def test_an_unknown_run_id_grades_none(
+    root: Path,
+    tmp_path: Path,
+    graders: _Graders,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    args = _batch(root, tmp_path, (Q7, "Q7"), (Q2, "Q2"))
+    script = graders.script(1.0)
+    capsys.readouterr()
+    assert _grade([*args, "--run-id", Q7, "--run-id", Q2, "--run-id", "B9"]) == 2
+    assert capsys.readouterr().err == (
+        f"config error: --run-id {[Q2, 'B9']} are not runs with deferred facts in "
+        f"{tmp_path}\n"
+    )
+    assert script.requests == []
+
+
+def test_the_count_line_prints_before_the_first_request(
+    root: Path,
+    tmp_path: Path,
+    graders: _Graders,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    args = _batch(root, tmp_path, (Q7, "Q7"), (Q8, "Q8"))
+    script = graders.script(1.0, 1.0)
+    stream = script.stream
+    printed: list[str] = []
+
+    def watched(**kwargs: Any) -> object:
+        printed.append(capsys.readouterr().out)
+        return stream(**kwargs)
+
+    script.stream = watched  # type: ignore[method-assign]
+    capsys.readouterr()
+    assert _grade(args, max_calls=2) == 0
+    assert printed[0] == "0 fact grades still match; grading 2 runs, --max-calls 2\n"

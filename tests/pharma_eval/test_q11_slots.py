@@ -7,7 +7,7 @@ exist. Nothing here records a call.
 
 To record a slot, with the user's approval for the paid call: put the slot answer
 in a Q11 run, run `pharma-score check` and then `pharma-score grade-facts
---results-dir <dir> --grader-endpoint <endpoint>`, and save
+--results-dir <dir> --grader-endpoint <endpoint> --max-calls 1`, and save
 {"endpoint": <endpoint>, "fact_grade": <its fact_grades.jsonl row>} as
 recordings/q11/<slot>.json.
 """
