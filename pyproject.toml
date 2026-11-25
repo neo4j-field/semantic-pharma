@@ -23,6 +23,7 @@ dependencies = [
     "pydantic>=2.14",
     "python-dotenv>=1.2.4",
     "pyyaml",
+    "requests>=2.34.2",
 ]
 
 [project.scripts]
@@ -37,6 +38,7 @@ pharma-infra = "pharma_infra.cli:main"
 
 [dependency-groups]
 dev = [
+    "httpx>=0.28.1",
     "mypy",
     "pre-commit>=4.7",
     "pytest",
