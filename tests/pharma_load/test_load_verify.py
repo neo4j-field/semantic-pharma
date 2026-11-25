@@ -16,7 +16,8 @@ from pharma_load.report import LoadError
 from pharma_load.verify import VerifyReport, run_verify
 
 if TYPE_CHECKING:
-    from conftest import FixtureTable, LocalPlatforms
+    from ._fixture_data import FixtureTable
+    from .conftest import LocalPlatforms
 
 PlatformFactory = Callable[..., "LocalPlatforms"]
 

@@ -9,6 +9,7 @@ from pharma_semantic.databricks import uc_metadata
 from pharma_semantic.databricks.common import ident, slug, uc_column, uc_table
 from pharma_semantic.databricks.context import BuildContext
 
+from ..conftest import Row
 from .conftest import (
     COLUMN_CONCEPT,
     COLUMN_METRICS,
@@ -17,7 +18,6 @@ from .conftest import (
     TAG_KEY_FORBIDDEN,
     TAG_MAX_CHARS,
     ArmN,
-    Row,
     _governed,
     _list,
     _same,

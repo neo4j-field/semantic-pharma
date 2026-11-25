@@ -324,7 +324,7 @@ def test_get_context_returns_related_prior_decisions() -> None:
     assert result["prior_decisions"] == []
 
 
-TABLE_TEXT_ROWS = [
+TABLE_TEXT_ROWS: list[dict[str, str | None]] = [
     {
         "table": "SUPPLY_DEMO.dbo.BOM",
         "description": "Curated: the current bill of materials.",

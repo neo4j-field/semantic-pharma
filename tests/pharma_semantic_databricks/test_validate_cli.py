@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import secrets
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
@@ -70,7 +71,7 @@ def workspace(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         return ws
 
     monkeypatch.setattr(deploy, "workspace_client", factory)
-    monkeypatch.setattr(validate.secrets, "token_hex", lambda _: "0a1b2c3d")
+    monkeypatch.setattr(secrets, "token_hex", lambda _: "0a1b2c3d")
     return ws
 
 

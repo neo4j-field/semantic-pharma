@@ -209,7 +209,7 @@ class _NotFound(requests.adapters.HTTPAdapter):
     """Answers the SDK's host metadata probe with a 404, so it never leaves the
     process."""
 
-    def send(  # type: ignore[override]
+    def send(
         self, request: requests.PreparedRequest, *args: object, **kwargs: object
     ) -> requests.Response:
         response = requests.Response()

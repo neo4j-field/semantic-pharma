@@ -236,7 +236,7 @@ max-complexity = 10
 "tests/pharma_infra/test_teardown.py" = ["ANN001", "ANN202", "ANN401"]
 "tests/pharma_load/_fabric_fakes.py" = ["PLR0911", "S608"]
 "tests/pharma_load/conftest.py" = ["S608"]
-"tests/pharma_load/test_cli.py" = ["ANN001", "ANN202", "PLR0913", "PLR0917", "S108"]
+"tests/pharma_load/test_cli.py" = ["ANN001", "PLR0913", "PLR0917", "S108"]
 "tests/pharma_load/test_fabric_loader.py" = ["ANN001"]
 "tests/pharma_load/test_load_verify.py" = ["ANN201"]
 "tests/pharma_load/test_types_manifest.py" = ["ANN001", "DTZ001"]
@@ -264,8 +264,12 @@ max-complexity = 10
 
 [tool.mypy]
 python_version = "3.13"
-mypy_path = "src"
-packages = ["pharma_data", "pharma_load", "pharma_semantic", "pharma_eval", "pharma_infra", "pharma_settings"]
+mypy_path = "src:."
+files = ["src", "tests"]
+# Many test folders have their own conftest.py. Package bases from mypy_path give
+# each one its own module name (tests.pharma_load.conftest) without __init__.py
+# files, which would change how pytest imports the tests.
+explicit_package_bases = true
 strict = true
 # FieldMask's __init__ has no annotations in the Databricks SDK.
 untyped_calls_exclude = ["databricks.sdk.common.types.fieldmask.FieldMask"]
@@ -280,3 +284,16 @@ ignore_missing_imports = true
 [[tool.mypy.overrides]]
 module = ["databricks.sdk.errors"]
 implicit_reexport = true
+
+# Test areas not yet moved to strict stay unchecked, as before tests joined
+# the checked files. Delete each entry when its area passes strict.
+[[tool.mypy.overrides]]
+module = [
+    "tests.pharma_eval.*",
+    "tests.pharma_infra.*",
+    # Files that fab2's open branches change.
+    "tests.pharma_data.test_golden",
+    "tests.pharma_data.test_holdout",
+    "tests.pharma_semantic_databricks.test_compile",
+]
+ignore_errors = true

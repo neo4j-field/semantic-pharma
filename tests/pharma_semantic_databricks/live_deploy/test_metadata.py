@@ -74,7 +74,8 @@ def test_domain_that_matches_is_left_alone() -> None:
         domains=FakeDomains(existing={"domains/commercial-demand": existing})
     )
     _call_domain(_client(ws), _domain_body())
-    assert ws.domains.created == ws.domains.updated == []
+    assert ws.domains.created == []
+    assert ws.domains.updated == []
 
 
 def test_domain_body_must_fit_the_sdk_type() -> None:
@@ -132,7 +133,8 @@ def test_tag_policy_that_matches_is_left_alone() -> None:
     )
     ws = FakeWorkspace(tag_policies=FakeTagPolicies(existing={TAG: existing}))
     _call_tag_policy(_client(ws), _tag_body())
-    assert ws.tag_policies.created == ws.tag_policies.updated == []
+    assert ws.tag_policies.created == []
+    assert ws.tag_policies.updated == []
 
 
 def test_tag_policy_get_error_other_than_not_found_stops() -> None:

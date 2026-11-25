@@ -23,7 +23,7 @@ from pharma_load.verify import (
 from .test_load_verify import failed, load_all, verify_all
 
 if TYPE_CHECKING:
-    from conftest import LocalPlatforms
+    from .conftest import LocalPlatforms
 
 FILL_RATE = "pharma_demo.mart.dc_fill_rate"
 PRODUCT = "pharma_demo.core.product"

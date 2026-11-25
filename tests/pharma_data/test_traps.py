@@ -135,7 +135,9 @@ def test_expired_bom_edges_exist(q: Query) -> None:
 
 
 def test_fabric_ndcs_are_dashed(q: Query) -> None:
-    xref = dict(q("SELECT MATERIAL_ID, NDC FROM supply_demo.dbo.MATERIAL_NDC_XREF"))
+    xref: dict[str, str] = dict(
+        q("SELECT MATERIAL_ID, NDC FROM supply_demo.dbo.MATERIAL_NDC_XREF")
+    )
     assert all(re.fullmatch(r"\d{5}-\d{4}-\d{2}", ndc) for ndc in xref.values())
     products = {r[0] for r in q("SELECT prod_ndc11 FROM pharma_demo.core.product")}
     assert all(re.fullmatch(r"\d{11}", ndc) for ndc in products)
@@ -179,7 +181,7 @@ def test_covered_lives_repeat_per_product(q: Query) -> None:
 
 
 def test_patient_level_table_holds_abandonment(q: Query) -> None:
-    flags = dict(
+    flags: dict[str, int] = dict(
         q(
             "SELECT abndn_flg, count(*) FROM pharma_demo.raw_3p.pathpt_lvl "
             "WHERE prscrbr_me IS NOT NULL AND pat_key IS NOT NULL GROUP BY 1"

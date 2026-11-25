@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from contextlib import AbstractContextManager
 from functools import partial
 from pathlib import Path
 
@@ -21,7 +22,8 @@ from pharma_load.config import (
     FabricSqlSettings,
     OneLakeApiSettings,
 )
-from pharma_load.fabric_loader import FABRIC_SCOPE, STORAGE_SCOPE
+from pharma_load.engines import DuckDbEngine
+from pharma_load.fabric_loader import FABRIC_SCOPE, STORAGE_SCOPE, OneLakeApiLoader
 from pharma_load.manifest import load_manifest
 from pharma_load.report import LoadError
 
@@ -140,7 +142,7 @@ def fabric_api_env(platforms, monkeypatch) -> dict[str, str]:  # type: ignore[no
     monkeypatch.setattr(
         cli,
         "OneLakeApiLoader",
-        partial(cli.OneLakeApiLoader, sleep=platforms.sleeps.append),
+        partial(OneLakeApiLoader, sleep=platforms.sleeps.append),
     )
     return {
         "FABRIC_WORKSPACE_ID": platforms.http.workspace_metadata["id"],
@@ -269,10 +271,13 @@ def test_fabric_verify_checks_the_named_sql_target(  # type: ignore[no-untyped-d
     platforms.http.sql_endpoint = metadata_endpoint
     connections = []
 
-    def connect(settings: FabricSqlSettings, database: str):
+    def connect(
+        settings: FabricSqlSettings, database: str
+    ) -> AbstractContextManager[DuckDbEngine]:
         connections.append((settings.sql_endpoint, database))
         # Main and pilot can hold identical data, so either endpoint can pass.
-        return platforms.fabric_engine(database)
+        engine: AbstractContextManager[DuckDbEngine] = platforms.fabric_engine(database)
+        return engine
 
     monkeypatch.setattr(cli, "connect_fabric", connect)
     env = {

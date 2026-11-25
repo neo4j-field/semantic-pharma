@@ -9,6 +9,7 @@ from pharma_eval.agent.prompts import DATABRICKS_SUFFIX, NEO4J_SUFFIX
 from pharma_semantic.databricks.common import uc_table
 from pharma_semantic.databricks.context import BuildContext
 
+from ..conftest import Row
 from .conftest import (
     CONCEPT_LINE,
     MAPS_TO_ITEM,
@@ -17,7 +18,6 @@ from .conftest import (
     RULE_LINE,
     UNRATIFIED_LINE,
     ArmN,
-    Row,
     _list,
     _match,
     _same,
