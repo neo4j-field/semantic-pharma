@@ -118,6 +118,12 @@ class NeedsFixError(InfraError):
         self.fix = fix
 
 
+class WorkspaceKeptError(InfraError):
+    """The delete step kept the workspace because FABRIC_WORKSPACE_ID names a
+    workspace with another name.
+    """
+
+
 @contextmanager
 def _rerun_hint(written: str) -> Iterator[None]:
     """Say what create ``written`` to .env in an error raised in the block.
@@ -464,12 +470,27 @@ def _delete(ctx: Context, items: FabricItems) -> None:
     """Delete the workspace FABRIC_WORKSPACE_ID, after checking its name.
 
     It never finds the workspace by name, so an unset id raises before any call.
+    Another name raises ``WorkspaceKeptError`` before the question.
     """
     name = ctx.get("FABRIC_WORKSPACE_NAME")
     workspace_id = ctx.get("FABRIC_WORKSPACE_ID")
     if not workspace_id:
         raise InfraConfigError(DELETE_NEEDS_ID)
-    found = _workspace_id(ctx, items, workspace_id)
+
+    def by_id() -> str | None:
+        found = _or_none(GET_WORKSPACE, lambda: items.get_workspace(workspace_id))
+        if found is None:
+            return None
+        if found.display_name != name:
+            # Raised before the confirm, so nobody is asked about a kept workspace.
+            raise WorkspaceKeptError(
+                f"{GET_WORKSPACE}: expected displayName {name!r}, "
+                f"got {found.display_name!r}. {CHECK_WORKSPACE}"
+            )
+        return found.id
+
+    placeholder: str | None = workspace_id  # A dry run reads nothing.
+    found = ctx.read(f"GET /v1/workspaces/{workspace_id}", by_id, placeholder)
     if found is None:
         ctx.log(f"Workspace {name} ({workspace_id}) does not exist. Nothing to delete.")
         return

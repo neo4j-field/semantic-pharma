@@ -35,7 +35,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 from databricks.sdk.errors import DatabricksError
@@ -136,6 +136,7 @@ TARGET_STEP = "Verify Fabric target"
 NO_LAKEHOUSE = "FABRIC_LAKEHOUSE_ID unset"
 STOPPED = "Teardown stopped before any delete."
 AURA_STEP = "Aura instance"
+WORKSPACE_STEP = "Fabric workspace and Lakehouse"
 CAPACITY_STEP = "Fabric capacity"
 
 
@@ -156,6 +157,11 @@ class Skipped:
 
 
 AURA_KEPT = Skipped("Aura is kept", "Pass --delete-aura to delete it.")
+WORKSPACE_KEPT = Skipped(
+    "the Fabric workspace was kept",
+    "Fix FABRIC_WORKSPACE_ID or FABRIC_WORKSPACE_NAME, then rerun "
+    "pharma-infra teardown all.",
+)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -511,11 +517,24 @@ def _undo_at_exit(ctx: Context, *, resumed: bool, attempted: bool) -> None:
 
 def _steps(
     ctx: Context, *, delete_aura: bool
-) -> list[tuple[str, Callable[[], object] | Skipped]]:
+) -> Iterator[tuple[str, Callable[[], object] | Skipped]]:
     """Every delete step, in reverse dependency order.
 
-    Without ``delete_aura`` the Aura step is skipped, so Aura is kept.
+    Without ``delete_aura`` the Aura step is skipped, so Aura is kept. The
+    steps are yielded one at a time, so the capacity step is chosen after the
+    workspace step has run: a workspace that step kept, by raising
+    ``WorkspaceKeptError``, skips the capacity step and keeps the capacity.
     """
+    kept = False
+
+    def delete_workspace() -> object:
+        nonlocal kept
+        try:
+            return workspace.run(ctx, "delete")
+        except workspace.WorkspaceKeptError:
+            kept = True  # By type, never by message. It is still a failed step.
+            raise
+
     steps: list[tuple[str, Callable[[], object] | Skipped]] = []
     if ctx.get("FABRIC_WORKSPACE_ID") and not ctx.get("FABRIC_LAKEHOUSE_ID"):
         # Half built: smoke needs the Lakehouse id. The workspace step below
@@ -536,10 +555,13 @@ def _steps(
         ("Fabric role principals", lambda: fabric_principals.run(ctx, "delete")),
         ("UC catalogs", lambda: catalogs.run(ctx, "delete")),
         ("SQL warehouse", lambda: warehouse.run(ctx, "delete")),
-        ("Fabric workspace and Lakehouse", lambda: workspace.run(ctx, "delete")),
-        (CAPACITY_STEP, lambda: capacity.run(ctx, "delete")),
+        (WORKSPACE_STEP, delete_workspace),
     ]
-    return steps
+    yield from steps
+    if kept:
+        yield CAPACITY_STEP, WORKSPACE_KEPT
+    else:
+        yield CAPACITY_STEP, lambda: capacity.run(ctx, "delete")
 
 
 def _settings_target(child: Context) -> FabricTarget | None:

@@ -1123,6 +1123,42 @@ def test_delete_refuses_without_a_delete(
     transport.assert_all_used()
 
 
+RENAMED = {**IDS, "FABRIC_WORKSPACE_NAME": "renamed-ws"}
+KEPT = (
+    "Get Fabric workspace for FABRIC_WORKSPACE_ID: expected displayName "
+    f"'renamed-ws', got 'example-ws'. {CHECK_WORKSPACE}"
+)
+
+
+def test_delete_of_a_renamed_workspace_keeps_it_and_asks_nothing(
+    make_ctx: ContextFactory, asker: Asker
+) -> None:
+    # Teardown tells a kept workspace by its type, never by its message.
+    transport = ReplayTransport([fx("workspace_get")])
+    auth = AzureAuth(StaticCredential(), transport)
+    ctx = make_ctx(dict(RENAMED), assume_yes=False, azure=auth)
+    with pytest.raises(workspace.WorkspaceKeptError) as excinfo:
+        workspace.run(ctx, "delete")
+    assert isinstance(excinfo.value, InfraError)
+    assert str(excinfo.value) == KEPT
+    assert asker.prompts == []
+    assert sent(transport) == [f"GET {WORKSPACES}/{WS}"]
+    transport.assert_all_used()
+
+
+def test_create_on_a_renamed_workspace_still_needs_a_fix(
+    make_ctx: ContextFactory,
+) -> None:
+    # Only delete keeps a workspace. Create and show raise the fix error.
+    ctx, transport = over(make_ctx, RENAMED, "capacities_list", "workspace_get")
+    with pytest.raises(workspace.NeedsFixError) as excinfo:
+        workspace.run(ctx, "create")
+    assert not isinstance(excinfo.value, workspace.WorkspaceKeptError)
+    assert excinfo.value.fix == f"{CHECK_WORKSPACE} Then rerun create."
+    assert not any(line.startswith("POST") for line in sent(transport))
+    transport.assert_all_used()
+
+
 def test_a_create_stopped_by_the_user_says_it_wrote_nothing(
     make_ctx: ContextFactory, tmp_path: Path
 ) -> None:
