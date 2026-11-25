@@ -1,14 +1,12 @@
-"""Merge runs, checks, grades, audits and human reviews into scores.csv.
+"""Merge runs, grades, SQL caps, audits and human reviews into scores.csv.
 
 The final score of a run is the human score when a reviewer gave one, else the
-deterministic checker score when the question has a checker, else the grader score.
-A checks.jsonl row with deferred facts has no checker score yet, so ``scores``
-refuses it until the fact grades are merged.
+grader score lowered to the run's SQL cap. grader_score keeps the grader's own
+score, and sql_cap and sql_cap_reason say which SQL rule lowered it.
 A run whose last attempt failed for an infra reason gets the verdict ``infra_error``
 and no score. A run whose conversation outgrew the context window gets the verdict
-``context_too_long`` and score 0, whatever the checker or grader said. A human score
-replaces that 0, and the verdict stays, so the report still counts how the run
-ended.
+``context_too_long`` and score 0, whatever the grader said. A human score replaces
+that 0, and the verdict stays, so the report still counts how the run ended.
 """
 
 from __future__ import annotations
@@ -27,6 +25,7 @@ from pharma_eval.agent.config import ConfigError
 from pharma_eval.records import CONTEXT_TOO_LONG, SCORES_COLUMNS, RunRecord
 from pharma_eval.scoring.checker import FactOwner
 from pharma_eval.scoring.grader import VALID_SCORES, VERDICTS
+from pharma_eval.scoring.sql_facts import SqlCap
 
 INFRA_VERDICT = "infra_error"
 
@@ -151,33 +150,6 @@ def _validate_rows[RowT: BaseModel](
     return out
 
 
-def require_no_deferred(
-    checks: dict[str, CheckRow],
-    records: Iterable[RunRecord],
-    human: dict[str, float],
-) -> None:
-    """Refuse check rows with deferred facts whose score scores would use, naming
-    the runs. Their score needs the fact grades. A run whose latest record is an
-    infra error or outgrew the context window, or that has a human score, does not
-    use its check score, so its row is skipped. Every other deferred row raises,
-    including one for a run that is not in records."""
-    unused = {
-        r.run_id
-        for r in latest_runs(records)
-        if r.infra_error or r.context_too_long or r.run_id in human
-    }
-    deferred = sorted(
-        run_id
-        for run_id, row in checks.items()
-        if row.deferred and run_id not in unused
-    )
-    if deferred:
-        raise ConfigError(
-            f"runs {deferred} have deferred facts and no checker score; run "
-            "pharma-score grade-facts"
-        )
-
-
 class FactGradeRow(BaseModel):
     """One fact_grades.jsonl row: the fact grader's reply for one run.
 
@@ -286,13 +258,9 @@ def read_human(path: Path | None) -> dict[str, float]:
         }
 
 
-def final_score(
-    deterministic: float | None, grader: float | None, human: float | None
-) -> float | None:
-    for value in (human, deterministic, grader):
-        if value is not None:
-            return value
-    return None
+def final_score(grader: float | None, human: float | None) -> float | None:
+    """The human score when there is one, else the capped grader score."""
+    return grader if human is None else human
 
 
 def _cell(value: Any) -> Any:
@@ -305,20 +273,21 @@ def _cell(value: Any) -> Any:
 
 @dataclass(frozen=True)
 class ScoreInputs:
-    checks: dict[str, CheckRow]
+    """What scores merges, by run id. caps needs a row for every run scored."""
+
+    caps: Mapping[str, SqlCap]
     grades: dict[str, dict[str, Any]]
     audits: dict[str, dict[str, Any]]
     human: dict[str, float]
 
 
 def score_row(record: RunRecord, inputs: ScoreInputs) -> dict[str, Any]:
-    check = inputs.checks.get(record.run_id)
+    cap = inputs.caps[record.run_id]
     grade = inputs.grades.get(record.run_id, {})
     audit = inputs.audits.get(record.run_id, {})
-    deterministic = None if check is None else check.score
     grader = grade.get("score")
     human = inputs.human.get(record.run_id)
-    score = None if record.infra_error else final_score(deterministic, grader, human)
+    score = None if record.infra_error else final_score(cap.apply(grader), human)
     if record.infra_error:
         verdict = INFRA_VERDICT
     elif record.context_too_long:
@@ -348,7 +317,6 @@ def score_row(record: RunRecord, inputs: ScoreInputs) -> dict[str, Any]:
         "manifest_hash": record.manifest_hash,
         "layer_snapshot": record.layer_snapshot,
         "holdout": record.holdout,
-        "deterministic_score": deterministic,
         "grader_score": grader,
         "human_score": human,
         "genie_calls": record.genie_calls,
@@ -356,6 +324,8 @@ def score_row(record: RunRecord, inputs: ScoreInputs) -> dict[str, Any]:
         "compute_usd": record.compute_usd,
         "replicate": record.replicate,
         "started_at": record.started_at,
+        "sql_cap": cap.cap,
+        "sql_cap_reason": ";".join(cap.reasons),
     }
     return {column: _cell(row[column]) for column in SCORES_COLUMNS}
 
@@ -363,9 +333,7 @@ def score_row(record: RunRecord, inputs: ScoreInputs) -> dict[str, Any]:
 def write_scores(
     path: Path, records: Iterable[RunRecord], inputs: ScoreInputs
 ) -> list[dict[str, Any]]:
-    latest = latest_runs(records)
-    require_no_deferred(inputs.checks, latest, inputs.human)
-    rows = [score_row(r, inputs) for r in latest]
+    rows = [score_row(r, inputs) for r in latest_runs(records)]
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(SCORES_COLUMNS))

@@ -209,8 +209,10 @@ def test_scores_requires_a_human_score_from_the_benchmark_scale(
         human.write_text(f"run_id,human_score\n{record.run_id},{value}\n")
     output = tmp_path / "scores.csv"
     output.write_text("run_id,score\nprevious,0.5\n")
-    # A checked batch: scores refuses a missing checks.jsonl without --no-checker.
-    (tmp_path / "checks.jsonl").write_text("")
+    # A graded batch: scores refuses a completed run with no grade row.
+    (tmp_path / "grades.jsonl").write_text(
+        json.dumps({"run_id": record.run_id, "score": 1.0}) + "\n"
+    )
     assert (
         score_main(["scores", "--results-dir", str(tmp_path), "--human", str(human)])
         == 2

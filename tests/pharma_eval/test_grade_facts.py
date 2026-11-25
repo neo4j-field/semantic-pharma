@@ -46,10 +46,6 @@ Q7, Q8, Q2, Q1 = "B1_W_Q7_r1", "B1_W_Q8_r1", "B1_W_Q2_r1", "B1_W_Q1_r1"
 # The id the stub responses carry. It differs from every endpoint the tests send,
 # as a gateway endpoint name differs from the model id it serves.
 RESPONSE_MODEL = "claude-opus-5-5-20261101"
-REFUSAL = (
-    "config error: runs {runs} have deferred facts and no checker score; run "
-    "pharma-score grade-facts\n"
-)
 
 
 def _record(run_id: str, *, qid: str, answer: str = "answer") -> RunRecord:
@@ -488,10 +484,7 @@ def test_a_write_keeps_the_lines_of_runs_it_did_not_grade_byte_for_byte(
 
 
 def test_a_crash_keeps_every_paid_row_and_a_stale_row_is_never_used(
-    root: Path,
-    tmp_path: Path,
-    graders: _Graders,
-    capsys: pytest.CaptureFixture[str],
+    root: Path, tmp_path: Path, graders: _Graders
 ) -> None:
     args = _batch(root, tmp_path, (Q7, "Q7"), (Q8, "Q8"))
     graders.script(1.0, 1.0)
@@ -508,11 +501,6 @@ def test_a_crash_keeps_every_paid_row_and_a_stale_row_is_never_used(
     new = read_fact_grades(path)[Q7]
     assert new.score == 0.5
     assert new.check_sha256 != old[Q7].check_sha256
-    # scores refuses Q8, whose only row is stale. The rule_score merge in wave 3
-    # will read only rows with the current hash.
-    capsys.readouterr()
-    assert score_main(["scores", "--results-dir", str(tmp_path)]) == 2
-    assert capsys.readouterr().err == REFUSAL.format(runs=[Q7, Q8])
     # The next batch reuses Q7's new row and regrades Q8's stale one.
     script = graders.script(0.0)
     assert _grade(args, model="endpoint-b") == 0
@@ -880,24 +868,6 @@ def test_a_new_row_with_another_id_is_written_and_then_the_run_raises(
     assert len(script.requests) == 2
     rows = read_fact_grades(path)
     assert {r: rows[r].response_model for r in rows} == {Q7: "a", Q8: "b"}
-
-
-def test_scores_refuses_fact_grades_with_mixed_ids(
-    root: Path,
-    tmp_path: Path,
-    graders: _Graders,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    args = _batch(root, tmp_path, (Q7, "Q7"), (Q8, "Q8"))
-    graders.script(1.0, 1.0, models=["a", "a"])
-    assert _grade(args) == 0
-    path = tmp_path / "fact_grades.jsonl"
-    rows = read_fact_grades(path)
-    rows[Q8] = rows[Q8].model_copy(update={"response_model": "b"})
-    path.write_text("".join(r.model_dump_json() + "\n" for r in rows.values()))
-    capsys.readouterr()
-    assert score_main(["scores", "--results-dir", str(tmp_path)]) == 2
-    assert capsys.readouterr().err == _mixed_error(path, {"a": [Q7], "b": [Q8]})
 
 
 MARKER = "MARKER-7f3a-quoted-key-value"

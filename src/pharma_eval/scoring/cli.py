@@ -6,7 +6,6 @@ pharma-score grade-facts --results-dir eval/results/B1 --max-calls 74  # the gat
 pharma-score audit --results-dir eval/results/B1 [--query-history-csv history.csv]
 pharma-score sample-human --results-dir eval/results/B1 --seed 7
 pharma-score scores --results-dir eval/results/B1 [--human human_review.csv]
-    [--no-checker]
 pharma-score report --results-dir eval/results/B1
 pharma-score replay-checker --original-dir <experiment-1-conversation>
 pharma-score replay-grader --original-dir <experiment-1-conversation>  # the gateway
@@ -102,7 +101,7 @@ from pharma_eval.scoring.scoring_files import (
     _runs,
     key_files,
 )
-from pharma_eval.scoring.sql_facts import run_facts
+from pharma_eval.scoring.sql_facts import run_facts, sql_cap
 from pharma_semantic.shared.cli_common import (
     DEFAULT_CONFIG,
     DEFAULT_GOLDEN,
@@ -843,27 +842,12 @@ def _forced_runs(key_path: Path) -> frozenset[str] | None:
     return frozenset(r.run_id for r in rows if r.forced)
 
 
-def _score_checks(results_dir: Path, no_checker: bool) -> dict[str, CheckRow]:
-    """The check rows scores merges. With no_checker the grader is the scorer, so
-    checks.jsonl is not read. Without it a missing checks.jsonl is a ConfigError,
-    so a batch that was never checked does not score by the grader unnoticed."""
-    if no_checker:
-        return {}
-    path = results_dir / "checks.jsonl"
-    if not path.exists():
-        raise ConfigError(
-            f"{path} does not exist; run pharma-score check, or pass --no-checker "
-            "to score by the grader alone"
-        )
-    return read_checks(path)
-
-
 def _require_grades(
     path: Path, records: Sequence[RunRecord], grades: Mapping[str, object]
 ) -> None:
-    """With --no-checker the grader scores every run, so a completed latest run
-    with no grade row is a ConfigError, and a missing file is too. grade skips
-    infra_error and context_too_long runs, so they need no row."""
+    """The grader scores every run, so a completed latest run with no grade row
+    is a ConfigError, and a missing file is too. grade skips infra_error and
+    context_too_long runs, so they need no row."""
     missing = sorted(
         r.run_id
         for r in latest_runs(records)
@@ -871,21 +855,30 @@ def _require_grades(
     )
     if missing:
         raise ConfigError(
-            f"runs {missing} have no row in {path}; --no-checker scores by the "
-            "grader alone, so run pharma-score grade first"
+            f"runs {missing} have no row in {path}; the grader scores every "
+            "completed run, so run pharma-score grade first"
         )
 
 
+# Files the removed checker and fact grader wrote. scores no longer reads them.
+OLD_SCORE_FILES = ("checks.jsonl", FACT_GRADES)
+
+
 def cmd_scores(args: argparse.Namespace) -> int:
+    """Every latest run's grader score, capped by its SQL. The key is read like
+    grade reads it, so a run with no key entry stops scores before it writes."""
     d = args.results_dir
-    no_checker: bool = args.no_checker
-    require_one_response_model(d / FACT_GRADES, read_fact_grades(d / FACT_GRADES))
-    records = read_runs(d / "runs.jsonl")
+    old = [name for name in OLD_SCORE_FILES if (d / name).exists()]
+    if old:
+        print(f"note: scores ignores {', '.join(old)} in {d}", file=sys.stderr)
+    questions = _questions(args.questions)
+    records = _runs(d)
+    key = _keys(args, records)
+    _require_key_entries(records, questions, key, key_files(args))
     grades = read_jsonl(d / "grades.jsonl")
-    if no_checker:
-        _require_grades(d / "grades.jsonl", records, grades)
+    _require_grades(d / "grades.jsonl", records, grades)
     inputs = ScoreInputs(
-        checks=_score_checks(d, no_checker),
+        caps={r.run_id: sql_cap(key[r.question_id], r) for r in records},
         grades=grades,
         audits=read_jsonl(d / "audit.jsonl"),
         human=_human_scores(args.human, args.human_key),
@@ -1057,7 +1050,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_sample_human)
 
     p = sub.add_parser("scores", help="merge everything into scores.csv")
-    batch(p, key=False)
+    batch(p)
     p.add_argument(
         "--human",
         type=Path,
@@ -1067,13 +1060,6 @@ def build_parser() -> argparse.ArgumentParser:
         "--human-key",
         type=Path,
         help=f"review id to run id map; default {HUMAN_SAMPLE_KEY} next to --human",
-    )
-    p.add_argument(
-        "--no-checker",
-        action="store_true",
-        help="score by the grader alone: checks.jsonl is not read, the grader "
-        "score is the final score, and every completed run needs a grades.jsonl "
-        "row. Without it a missing checks.jsonl is an error",
     )
     p.set_defaults(func=cmd_scores)
 

@@ -33,7 +33,6 @@ from pharma_eval.records import (
     SCORES_COLUMNS,
     Arm,
     ExecutedStatement,
-    RunRecord,
     append_run,
     read_runs,
 )
@@ -66,16 +65,38 @@ from pharma_eval.scoring.scores import (
     score_row,
     write_scores,
 )
+from pharma_eval.scoring.sql_facts import NO_CAP, SQL_CAP, SqlCap
 from pharma_semantic.shared.tool_contract import Platform
 
-from .scores_fixtures import _MANIFEST_HASH, _record, _section, _too_long
+from .scores_fixtures import _MANIFEST_HASH, _record, _section, _too_long, _write_key
 
 # grade needs --max-calls; this cap is above any test batch.
 CAP = ["--max-calls", "99"]
 
 
-def _empty() -> ScoreInputs:
-    return ScoreInputs(checks={}, grades={}, audits={}, human={})
+def _inputs(
+    *run_ids: str,
+    grades: dict[str, dict[str, Any]] | None = None,
+    audits: dict[str, dict[str, Any]] | None = None,
+    human: dict[str, float] | None = None,
+) -> ScoreInputs:
+    """Score inputs where none of the runs is capped."""
+    return ScoreInputs(
+        caps=dict.fromkeys(run_ids, NO_CAP),
+        grades=grades or {},
+        audits=audits or {},
+        human=human or {},
+    )
+
+
+def _grade_all(results: Path, score: float = 1.0) -> None:
+    """A grades.jsonl row for every completed latest run of the batch."""
+    rows = [
+        {"run_id": r.run_id, "score": score, "verdict": VERDICTS[score]}
+        for r in latest_runs(read_runs(results / "runs.jsonl"))
+        if not (r.infra_error or r.context_too_long)
+    ]
+    (results / "grades.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
 
 
 def _check_row(run_id: str, score: float, facts: Sequence[dict[str, Any]] = ()) -> str:
@@ -93,10 +114,6 @@ def _check_row(run_id: str, score: float, facts: Sequence[dict[str, Any]] = ()) 
     return row.model_dump_json() + "\n"
 
 
-def _checked(run_id: str, score: float) -> CheckRow:
-    return CheckRow.model_validate_json(_check_row(run_id, score))
-
-
 def _checker_only_questions(root: Path, directory: Path) -> Path:
     """questions.yaml without the grader facts of Q1 and Q12, which have no either
     fact. Their check rows then defer nothing, so scores merges them with no fact
@@ -112,10 +129,10 @@ def _checker_only_questions(root: Path, directory: Path) -> Path:
 
 
 def test_final_score_priority() -> None:
-    assert final_score(1.0, 0.0, 0.5) == 0.5
-    assert final_score(1.0, 0.0, None) == 1.0
-    assert final_score(None, 0.0, None) == 0.0
-    assert final_score(None, None, None) is None
+    assert final_score(0.0, 0.5) == 0.5
+    assert final_score(0.0, None) == 0.0
+    assert final_score(None, 1.0) == 1.0
+    assert final_score(None, None) is None
 
 
 def test_latest_run_wins() -> None:
@@ -125,11 +142,12 @@ def test_latest_run_wins() -> None:
 
 
 def test_scores_csv_columns_and_verdicts(tmp_path: Path) -> None:
-    inputs = ScoreInputs(
-        checks={"a": _checked("a", 0.0)},
-        grades={"b": {"score": 0.5}},
+    inputs = _inputs(
+        "a",
+        "b",
+        "c",
+        grades={"a": {"score": 0.0}, "b": {"score": 0.5}},
         audits={"a": {"violation_count": 2, "checks": 3, "blocked": 1}},
-        human={},
     )
     path = tmp_path / "scores.csv"
     records = [_record("a"), _record("b"), _record("c", infra="OSError: x")]
@@ -147,30 +165,56 @@ def test_scores_csv_columns_and_verdicts(tmp_path: Path) -> None:
 
 
 def test_a_run_over_the_context_window_scores_zero() -> None:
-    # Any checker or grader score that exists is ignored.
-    inputs = ScoreInputs(
-        checks={"a": _checked("a", 1.0)},
-        grades={"a": {"score": 1.0}},
-        audits={},
-        human={},
-    )
+    # A grader score that exists is ignored.
+    inputs = _inputs("a", "b", grades={"a": {"score": 1.0}})
     row = score_row(_too_long("a"), inputs)
     assert row["score"] == 0.0
     assert row["verdict"] == CONTEXT_TOO_LONG
-    assert row["deterministic_score"] == 1.0
+    assert row["grader_score"] == 1.0
     # A later infra failure of the same run id is still infra.
     failed = replace(_too_long("b"), infra_error="LLMError: x")
     assert not failed.context_too_long
-    assert score_row(failed, _empty())["verdict"] == INFRA_VERDICT
+    assert score_row(failed, inputs)["verdict"] == INFRA_VERDICT
 
 
 def test_a_human_score_replaces_the_zero_of_a_run_over_the_context_window() -> None:
-    inputs = ScoreInputs(checks={}, grades={}, audits={}, human={"a": 1.0})
+    inputs = _inputs("a", "b", human={"a": 1.0})
     row = score_row(_too_long("a"), inputs)
     assert row["score"] == 1.0
     # The verdict still says how the run ended, so the report counts it.
     assert row["verdict"] == CONTEXT_TOO_LONG
     assert score_row(_too_long("b"), inputs)["score"] == 0.0
+
+
+def test_the_sql_cap_lowers_the_grader_score_and_keeps_it_raw() -> None:
+    capped = SqlCap(SQL_CAP, ("must_not_use:raw_3p.pathpt_lvl",))
+    inputs = ScoreInputs(
+        caps={"a": capped, "b": NO_CAP, "c": capped},
+        grades={"a": {"score": 1.0}, "b": {"score": 1.0}, "c": {"score": 0.0}},
+        audits={},
+        human={},
+    )
+    a = score_row(_record("a"), inputs)
+    assert (a["score"], a["verdict"], a["grader_score"]) == (0.5, "partial", 1.0)
+    assert (a["sql_cap"], a["sql_cap_reason"]) == (
+        0.5,
+        "must_not_use:raw_3p.pathpt_lvl",
+    )
+    b = score_row(_record("b"), inputs)
+    assert (b["score"], b["sql_cap"], b["sql_cap_reason"]) == (1.0, "", "")
+    assert score_row(_record("c"), inputs)["score"] == 0.0
+    # A human score still replaces the capped grader score, until step 4.
+    reviewed = replace(inputs, human={"a": 1.0})
+    assert score_row(_record("a"), reviewed)["score"] == 1.0
+
+
+def test_write_scores_needs_a_cap_for_every_run(tmp_path: Path) -> None:
+    """A run with no cap row is a failed read, not an uncapped score."""
+    with pytest.raises(KeyError, match="b"):
+        write_scores(
+            tmp_path / "scores.csv", [_record("a"), _record("b")], _inputs("a")
+        )
+    assert not (tmp_path / "scores.csv").exists()
 
 
 def test_human_sample_leaves_out_runs_over_the_context_window() -> None:
@@ -424,22 +468,13 @@ def test_scoring_cli_end_to_end(
     human = tmp_path / "human.csv"
     run_id = json.loads((tmp_path / "runs.jsonl").read_text().splitlines()[0])["run_id"]
     human.write_text(f"run_id,human_score\n{run_id},1\n")
-    # --no-checker needs a grade row for every completed run.
-    (tmp_path / "grades.jsonl").write_text(
-        "".join(
-            json.dumps({"run_id": r.run_id, "score": 0.5, "verdict": "partial"}) + "\n"
-            for r in read_runs(tmp_path / "runs.jsonl")
-        )
-    )
-    assert (
-        score_main(
-            [
-                *("scores", "--results-dir", str(tmp_path), "--human", str(human)),
-                "--no-checker",
-            ]
-        )
-        == 0
-    )
+    # scores needs a grade row for every completed run, and a key entry for each
+    # question. DEV questions have no key, so the test writes one.
+    _grade_all(tmp_path, 0.5)
+    dev_ids = {r.question_id for r in read_runs(tmp_path / "runs.jsonl")}
+    key = _write_key(tmp_path / "dev_key.json", {qid: {} for qid in dev_ids})
+    scores = ["scores", "--results-dir", str(tmp_path), "--questions", dev]
+    assert score_main([*scores, "--key", str(key), "--human", str(human)]) == 0
     rows = {r["run_id"]: r for r in read_scores(tmp_path / "scores.csv")}
     assert rows[run_id]["score"] == "1.0"
     assert rows[run_id]["verdict"] == "correct"
@@ -656,6 +691,25 @@ def test_holdout_run_without_a_key_entry_is_refused(
     assert not (tmp_path / "B1/grades.jsonl").exists()
 
 
+def test_scores_refuses_a_holdout_run_without_a_key_entry(
+    root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """scores reads the key as grade does, so H2 with no key entry stops it
+    before it writes, with no uncapped score."""
+    golden = json.loads((root / "eval/golden/golden_answers.json").read_text())
+    args = _holdout_batch(root, tmp_path, holdout_hash=golden["manifest_hash"])
+    monkeypatch.chdir(tmp_path)
+    _grade_all(tmp_path / "B1")
+    assert score_main(["scores", *args]) == 2
+    err = capsys.readouterr().err
+    assert "question H2 of run B1_W_H2_r1 has no entry in" in err
+    assert "eval/golden/holdout_answers.json" in err
+    assert not (tmp_path / "B1/scores.csv").exists()
+
+
 def test_holdout_key_with_another_manifest_hash_fails(
     root: Path,
     tmp_path: Path,
@@ -812,7 +866,11 @@ def test_holdout_batch_grades_and_reports_offline(
     assert fact in prompts["Holdout governance question"]
     assert "SELECT *" not in prompts["Holdout governance question"]
     assert sum(fact in p for p in prompts.values()) == 1
-    assert score_main(["scores", "--results-dir", str(results)]) == 0
+    assert score_main(["scores", *args]) == 0
+    h3 = {r["run_id"]: r for r in read_scores(results / "scores.csv")}["B1_W_H3_r1"]
+    # H3 read its must_not_use table, so the grader's 1.0 is capped.
+    assert (h3["grader_score"], h3["sql_cap"], h3["score"]) == ("1.0", "0.5", "0.5")
+    assert h3["sql_cap_reason"] == "must_not_use:pharma_demo.raw_3p.pathpt_lvl"
     out = tmp_path / "report.md"
     report = ["report", "--results-dir", str(results), "--n-boot", "50"]
     assert score_main([*report, "--out", str(out)]) == 0
@@ -908,6 +966,7 @@ def test_scores_reads_a_filled_in_review_sample(root: Path, tmp_path: Path) -> N
     run_id = {
         r["review_id"]: r["run_id"] for r in _csv_rows(results / "human_review_key.csv")
     }[rows[0]["review_id"]]
+    _grade_all(results)
     args = ["scores", "--results-dir", str(results), "--human", str(sample)]
     assert score_main(args) == 0
     scores = {r["run_id"]: r for r in read_scores(results / "scores.csv")}
@@ -1084,6 +1143,7 @@ def test_the_report_counts_forced_runs_apart_from_the_random_draw(
         writer = csv.DictWriter(handle, fieldnames=HUMAN_SAMPLE_COLUMNS)
         writer.writeheader()
         writer.writerows(rows)
+    _grade_all(results)
     scores = ["scores", "--results-dir", str(results), "--human", str(sample)]
     assert score_main(scores) == 0
     assert score_main(["report", "--results-dir", str(results), "--n-boot", "50"]) == 0
@@ -1093,14 +1153,6 @@ def test_the_report_counts_forced_runs_apart_from_the_random_draw(
     section = _section((results / "report.md").read_text(), "Human review agreement")
     agreement, listed = section.split("Q12 rule")
     assert f"{len(drawn)} runs of the random draw have a human score." in agreement
-    # A forced run fails the checker, so counting it would change these figures.
-    checker = {
-        r["run_id"]: r["deterministic_score"]
-        for r in read_scores(results / "scores.csv")
-    }
-    compared = [r for r in drawn if checker[r]]
-    agree = sum(1 for r in compared if float(checker[r]) == 1.0)
-    assert f"| human vs checker | {len(compared)} | {agree} |" in agreement
     assert f"{len(forced)} more runs" in section
     assert [r for r in forced if r in listed] == forced
     assert not [r for r in drawn if r in listed]
@@ -1153,6 +1205,7 @@ def _reviewed_q12_batch(root: Path, results: Path) -> None:
         writer = csv.DictWriter(handle, fieldnames=HUMAN_SAMPLE_COLUMNS)
         writer.writeheader()
         writer.writerows(rows)
+    _grade_all(results)
     scores = ["scores", "--results-dir", str(results), "--human", str(sample)]
     assert score_main(scores) == 0
 
@@ -1287,22 +1340,7 @@ def test_governance_section_says_no_completed_runs_on_an_empty_batch() -> None:
     assert "| arm |" not in section
 
 
-def test_scores_refuses_a_check_row_with_no_deferred_list(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    append_run(tmp_path / "runs.jsonl", _record("B1_W_Q2_r1", qid="Q2"))
-    old = {"run_id": "B1_W_Q2_r1", "score": 1.0, "verdict": "correct", "facts": []}
-    (tmp_path / "checks.jsonl").write_text(json.dumps(old) + "\n")
-    assert score_main(["scores", "--results-dir", str(tmp_path)]) == 2
-    err = capsys.readouterr().err
-    assert "B1_W_Q2_r1" in err
-    assert "pharma-score check" in err
-    assert not (tmp_path / "scores.csv").exists()
-
-
-def test_check_defers_grader_facts_and_scores_refuses_them(
-    root: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_check_defers_grader_facts(root: Path, tmp_path: Path) -> None:
     runs = (("B1_W_Q7_r1", "Q7"), ("B1_W_Q2_r1", "Q2"), ("B1_W_Q8_r1", "Q8"))
     for run_id, qid in runs:
         append_run(tmp_path / "runs.jsonl", _record(run_id, qid=qid))
@@ -1325,13 +1363,6 @@ def test_check_defers_grader_facts_and_scores_refuses_them(
     assert rows["B1_W_Q7_r1"].score is None
     assert rows["B1_W_Q2_r1"].deferred == ()
     assert rows["B1_W_Q2_r1"].score == rows["B1_W_Q2_r1"].checker_part
-    capsys.readouterr()
-    assert score_main(["scores", "--results-dir", str(tmp_path)]) == 2
-    assert capsys.readouterr().err == (
-        "config error: runs ['B1_W_Q7_r1', 'B1_W_Q8_r1'] have deferred facts and "
-        "no checker score; run pharma-score grade-facts\n"
-    )
-    assert not (tmp_path / "scores.csv").exists()
 
 
 TWO_RUNS = ("B1_W_Q1_r1", "B1_W_Q2_r1")
@@ -1364,66 +1395,15 @@ def test_read_checks_refuses_a_bare_row_with_a_deferred_list(tmp_path: Path) -> 
     assert all(run_id in str(caught.value) for run_id in TWO_RUNS)
 
 
-def _deferring(run_id: str) -> CheckRow:
-    return CheckRow.model_validate(
-        {
-            "run_id": run_id,
-            "checker_part": 1.0,
-            "verdict": "correct",
-            "facts": [],
-            "deferred": ["at risk"],
-            "score": None,
-        }
-    )
+GRADED = ("B1_W_Q1_r1", "B1_N_Q2_r1")
 
 
-Q7_RUN = "B1_W_Q7_r1"
-
-
-@pytest.mark.parametrize(
-    ("records", "human", "verdict"),
-    [
-        (
-            [_record(Q7_RUN, qid="Q7"), _record(Q7_RUN, qid="Q7", infra="timeout")],
-            {},
-            INFRA_VERDICT,
-        ),
-        ([_too_long(Q7_RUN, qid="Q7")], {}, CONTEXT_TOO_LONG),
-        ([_record(Q7_RUN, qid="Q7")], {Q7_RUN: 1.0}, "correct"),
-    ],
-    ids=["latest record is infra", "context too long", "human score"],
-)
-def test_write_scores_allows_a_deferred_row_whose_score_it_does_not_use(
-    tmp_path: Path, records: list[RunRecord], human: dict[str, float], verdict: str
-) -> None:
-    inputs = ScoreInputs(
-        checks={Q7_RUN: _deferring(Q7_RUN)}, grades={}, audits={}, human=human
-    )
-    rows = write_scores(tmp_path / "scores.csv", records, inputs)
-    assert [r["verdict"] for r in rows] == [verdict]
-
-
-def test_write_scores_still_refuses_a_deferred_row_it_would_use(
-    tmp_path: Path,
-) -> None:
-    other = "B1_W_Q7_r2"
-    records = [_record(Q7_RUN, qid="Q7"), _record(other, qid="Q7", infra="timeout")]
-    inputs = ScoreInputs(
-        checks={r: _deferring(r) for r in (Q7_RUN, other)},
-        grades={},
-        audits={},
-        human={},
-    )
-    with pytest.raises(ConfigError, match="grade-facts") as caught:
-        write_scores(tmp_path / "scores.csv", records, inputs)
-    assert Q7_RUN in str(caught.value)
-    assert other not in str(caught.value)
-    assert not (tmp_path / "scores.csv").exists()
-
-
-def _graded_batch(results: Path) -> None:
-    """Two completed runs with grades.jsonl rows, one infra run, and no
-    checks.jsonl."""
+def _graded_batch(
+    results: Path, entries: Mapping[str, object] | None = None
+) -> list[str]:
+    """Two completed runs with grades.jsonl rows, one infra run, and a key of
+    its own, so no test reads the real key's SQL rules. Returns the scores
+    arguments."""
     for run_id, qid, arm in (
         ("B1_W_Q1_r1", "Q1", Arm.WAREHOUSE),
         ("B1_N_Q2_r1", "Q2", Arm.NEO4J),
@@ -1435,34 +1415,34 @@ def _graded_batch(results: Path) -> None:
         {"run_id": "B1_N_Q2_r1", "score": 0.5, "verdict": "partial"},
     ]
     (results / "grades.jsonl").write_text("".join(json.dumps(g) + "\n" for g in grades))
+    answers = {f"Q{n}": {} for n in range(1, 6)} | dict(entries or {})
+    key = _write_key(results / "key.json", answers)
+    return ["scores", "--results-dir", str(results), "--key", str(key)]
 
 
-def test_scores_without_checks_jsonl_is_a_config_error(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """A missing checks.jsonl is a failed read, not a batch with no checker
-    scores, unless the operator passes --no-checker."""
-    _graded_batch(tmp_path)
-    assert score_main(["scores", "--results-dir", str(tmp_path)]) == 2
-    err = capsys.readouterr().err
-    assert f"{tmp_path / 'checks.jsonl'} does not exist" in err
-    assert "--no-checker" in err
-    assert not (tmp_path / "scores.csv").exists()
+def _read_table(results: Path, run_id: str, *, error: str | None = None) -> None:
+    """Append a later record of run_id whose agent read raw_3p.pathpt_lvl."""
+    runs = {r.run_id: r for r in read_runs(results / "runs.jsonl")}
+    statement = replace(
+        _statement("run_sql", "SELECT * FROM raw_3p.pathpt_lvl"), error=error
+    )
+    append_run(results / "runs.jsonl", replace(runs[run_id], executed_sql=[statement]))
 
 
-def test_scores_with_no_checker_takes_the_grader_score(tmp_path: Path) -> None:
-    _graded_batch(tmp_path)
-    assert score_main(["scores", "--results-dir", str(tmp_path), "--no-checker"]) == 0
+def test_scores_takes_the_grader_score(tmp_path: Path) -> None:
+    args = _graded_batch(tmp_path)
+    assert score_main(args) == 0
     rows = {r["run_id"]: r for r in read_scores(tmp_path / "scores.csv")}
     picked = {
-        run_id: (r["score"], r["verdict"], r["deterministic_score"])
+        run_id: (r["score"], r["verdict"], r["sql_cap"], r["sql_cap_reason"])
         for run_id, r in rows.items()
     }
     assert picked == {
-        "B1_W_Q1_r1": ("1.0", "correct", ""),
-        "B1_N_Q2_r1": ("0.5", "partial", ""),
-        "B1_W_Q3_r1": ("", INFRA_VERDICT, ""),
+        "B1_W_Q1_r1": ("1.0", "correct", "", ""),
+        "B1_N_Q2_r1": ("0.5", "partial", "", ""),
+        "B1_W_Q3_r1": ("", INFRA_VERDICT, "", ""),
     }
+    assert "deterministic_score" not in next(iter(rows.values()))
     out = tmp_path / "report.md"
     report = ["report", "--results-dir", str(tmp_path), "--n-boot", "50"]
     assert score_main([*report, "--out", str(out)]) == 0
@@ -1471,59 +1451,134 @@ def test_scores_with_no_checker_takes_the_grader_score(tmp_path: Path) -> None:
     assert "| N | 1 | 1 | 0.500" in section
 
 
-def test_no_checker_scores_by_the_grader_even_with_a_checks_jsonl(
-    tmp_path: Path,
+def test_scores_has_no_no_checker_flag(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """With --no-checker the grader is the scorer, so a check row is not read.
-    Without it the check score still wins, as before."""
-    _graded_batch(tmp_path)
+    args = _graded_batch(tmp_path)
+    with pytest.raises(SystemExit) as caught:
+        score_main([*args, "--no-checker"])
+    assert caught.value.code == 2
+    assert "--no-checker" in capsys.readouterr().err
+    assert not (tmp_path / "scores.csv").exists()
+
+
+def test_scores_ignores_old_check_and_fact_grade_files_with_one_note(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Old batches keep checks.jsonl and fact_grades.jsonl. scores reads
+    neither, says so once and prints none of their values."""
+    args = _graded_batch(tmp_path)
     (tmp_path / "checks.jsonl").write_text(_check_row("B1_W_Q1_r1", 0.0))
-    scores = ["scores", "--results-dir", str(tmp_path)]
-    assert score_main(scores) == 0
-    rows = {r["run_id"]: r for r in read_scores(tmp_path / "scores.csv")}
-    assert rows["B1_W_Q1_r1"]["score"] == "0.0"
-    assert score_main([*scores, "--no-checker"]) == 0
+    (tmp_path / "fact_grades.jsonl").write_text('{"run_id": "B1_W_Q1_r1"}\n')
+    assert score_main(args) == 0
+    err = capsys.readouterr().err
+    assert err.count("note:") == 1
+    assert f"note: scores ignores checks.jsonl, fact_grades.jsonl in {tmp_path}" in err
     rows = {r["run_id"]: r for r in read_scores(tmp_path / "scores.csv")}
     assert (rows["B1_W_Q1_r1"]["score"], rows["B1_W_Q1_r1"]["grader_score"]) == (
         "1.0",
         "1.0",
     )
-    assert rows["B1_W_Q1_r1"]["deterministic_score"] == ""
 
 
-def test_no_checker_refuses_a_completed_run_with_no_grade(
+@pytest.mark.parametrize(
+    ("rule", "error", "reason"),
+    [
+        (
+            {"must_not_use": ["raw_3p.pathpt_lvl"]},
+            None,
+            "must_not_use:raw_3p.pathpt_lvl",
+        ),
+        (
+            {"must_not_use": ["raw_3p.pathpt_lvl"]},
+            "blocked",
+            "must_not_use:raw_3p.pathpt_lvl",
+        ),
+        ({"fresh_query_tables": ["gold.rx"]}, None, "fresh_query_tables:gold.rx"),
+    ],
+    ids=["must_not_use read", "must_not_use blocked", "fresh table never read"],
+)
+def test_a_changed_key_rule_rescores_with_no_grader_call(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    rule: dict[str, list[str]],
+    error: str | None,
+    reason: str,
+) -> None:
+    """The cap comes from the key and the run, so the same grades.jsonl gives a
+    new capped score when a key rule changes, and the grader is never called."""
+    args = _graded_batch(tmp_path)
+    _read_table(tmp_path, "B1_W_Q1_r1", error=error)
+    assert score_main(args) == 0
+    before = {r["run_id"]: r for r in read_scores(tmp_path / "scores.csv")}
+    assert (before["B1_W_Q1_r1"]["score"], before["B1_W_Q1_r1"]["sql_cap"]) == (
+        "1.0",
+        "",
+    )
+
+    def no_grader(_args: object) -> object:
+        raise AssertionError("scores called the grader")
+
+    monkeypatch.setattr(score_cli, "_grader", no_grader)
+    grades = (tmp_path / "grades.jsonl").read_bytes()
+    _write_key(tmp_path / "key.json", {f"Q{n}": {} for n in range(1, 6)} | {"Q1": rule})
+    assert score_main(args) == 0
+    assert (tmp_path / "grades.jsonl").read_bytes() == grades
+    row = {r["run_id"]: r for r in read_scores(tmp_path / "scores.csv")}["B1_W_Q1_r1"]
+    assert (row["score"], row["verdict"], row["grader_score"]) == (
+        "0.5",
+        "partial",
+        "1.0",
+    )
+    assert (row["sql_cap"], row["sql_cap_reason"]) == ("0.5", reason)
+
+
+def test_scores_refuses_a_question_with_no_key_entry(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """With no key entry the cap cannot be known, so scores stops and writes
+    nothing, with no uncapped fallback."""
+    args = _graded_batch(tmp_path)
+    key = tmp_path / "key.json"
+    _write_key(key, {qid: {} for qid in ("Q1", "Q3")})
+    assert score_main(args) == 2
+    err = capsys.readouterr().err
+    assert "question Q2 of run B1_N_Q2_r1 has no entry in" in err
+    assert str(key) in err
+    assert not (tmp_path / "scores.csv").exists()
+
+
+def test_scores_refuses_a_completed_run_with_no_grade(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """The grader is the only scorer, so a missing grade row is a failed read,
     not a blank score."""
-    _graded_batch(tmp_path)
+    args = _graded_batch(tmp_path)
     append_run(tmp_path / "runs.jsonl", _record("B1_W_Q4_r1", qid="Q4"))
-    assert score_main(["scores", "--results-dir", str(tmp_path), "--no-checker"]) == 2
+    assert score_main(args) == 2
     err = capsys.readouterr().err
     assert "runs ['B1_W_Q4_r1'] have no row in" in err
     assert "B1_W_Q1_r1" not in err
     assert not (tmp_path / "scores.csv").exists()
 
 
-def test_no_checker_refuses_a_missing_grades_jsonl(
+def test_scores_refuses_a_missing_grades_jsonl(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    _graded_batch(tmp_path)
+    args = _graded_batch(tmp_path)
     (tmp_path / "grades.jsonl").unlink()
-    assert score_main(["scores", "--results-dir", str(tmp_path), "--no-checker"]) == 2
+    assert score_main(args) == 2
     assert "runs ['B1_N_Q2_r1', 'B1_W_Q1_r1'] have no row in" in (
         capsys.readouterr().err
     )
     assert not (tmp_path / "scores.csv").exists()
 
 
-def test_no_checker_scores_infra_and_too_long_runs_with_no_grade(
-    tmp_path: Path,
-) -> None:
+def test_scores_scores_infra_and_too_long_runs_with_no_grade(tmp_path: Path) -> None:
     """grade skips infra_error and context_too_long runs, so they need no row."""
-    _graded_batch(tmp_path)
+    args = _graded_batch(tmp_path)
     append_run(tmp_path / "runs.jsonl", _too_long("B1_W_Q5_r1", qid="Q5"))
-    assert score_main(["scores", "--results-dir", str(tmp_path), "--no-checker"]) == 0
+    assert score_main(args) == 0
     rows = {r["run_id"]: r for r in read_scores(tmp_path / "scores.csv")}
     assert (rows["B1_W_Q3_r1"]["score"], rows["B1_W_Q3_r1"]["verdict"]) == (
         "",
