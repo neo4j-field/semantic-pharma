@@ -377,7 +377,7 @@ Each folder's `conftest.py` provides its fakes and fixtures:
 - **`pharma_eval`:** The fixtures give a test principal and a tool context. `pharma_eval/agent/fakes.py` provides the fake SQL backend, Genie client, clock and scripted model.
 - **`pharma_infra`:** `FakeShell`, `Asker` and `FakeEngine` replace subprocess calls, prompts and SQL connections.
 
-One group needs Docker. `tests/pharma_semantic_neo4j/test_integration_docker.py` carries the `docker` marker and starts a local Neo4j container. It skips when Docker is not available. Run `uv run pytest -m "not docker"` to leave it out.
+One group needs Docker. `tests/pharma_semantic_neo4j/test_integration_docker.py` carries the `docker` marker and starts a local Neo4j container. A plain `uv run pytest` leaves it out. Run `uv run pytest -m docker` to run it. It skips when Docker is not available.
 
 Run these checks before you push:
 
