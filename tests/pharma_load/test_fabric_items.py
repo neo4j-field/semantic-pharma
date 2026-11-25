@@ -13,7 +13,13 @@ Rules:
 - A lakehouse read keeps its SQL endpoint and default schema. One whose
   endpoint is still provisioning has no endpoint id. Checking the name is
   the caller's job.
-- Adding a role a principal already has raises ``FabricConflictError``.
+- A create whose target already exists raises ``FabricConflictError``,
+  matched on the Fabric ``errorCode`` at any status, or on a 409. Learn
+  documents ``ItemDisplayNameAlreadyInUse`` for create lakehouse, with no
+  status. It documents no such code for create workspace or add role
+  assignment, so ``WorkspaceNameAlreadyExists`` (seen with a 409 in
+  Microsoft's fabric-toolbox) and ``PrincipalAlreadyHasWorkspaceRolePermissions``
+  are assumed. Any other error code stays a plain ``FabricApiError``.
 """
 
 from __future__ import annotations
@@ -26,7 +32,19 @@ from pharma_load.fabric_api import FabricApiError, FabricConflictError
 from pharma_load.fabric_items import FabricItems
 
 from ..azure_replay import Fixture, ReplayTransport
-from .test_fabric_api import BASE, LH, OP_URL, WS, WS2, FakeTime, body, fx, replay, sent
+from .test_fabric_api import (
+    BASE,
+    LH,
+    OP_URL,
+    WS,
+    WS2,
+    FakeTime,
+    body,
+    error_fx,
+    fx,
+    replay,
+    sent,
+)
 
 CAP2 = "22222222-2222-4222-8222-333333333333"
 LH2 = "33333333-3333-4333-8333-444444444444"
@@ -242,3 +260,73 @@ def test_an_existing_role_raises_a_conflict(make: Make) -> None:
     with pytest.raises(FabricConflictError) as raised:
         items.add_role_assignment(WS, SP, "Contributor")
     assert raised.value.error_code == "PrincipalAlreadyHasWorkspaceRolePermissions"
+
+
+ROLE_EXISTS = "PrincipalAlreadyHasWorkspaceRolePermissions"
+
+
+def failed_operation(code: str) -> Fixture:
+    error = {"errorCode": code, "message": "no"}
+    return fx("operation_failed", body={"status": "Failed", "error": error})
+
+
+def test_an_existing_role_raises_a_conflict_at_any_status(make: Make) -> None:
+    items, _, _ = make(error_fx("role_add", 400, ROLE_EXISTS))
+    with pytest.raises(FabricConflictError) as raised:
+        items.add_role_assignment(WS, SP, "Contributor")
+    assert (raised.value.status, raised.value.error_code) == (400, ROLE_EXISTS)
+
+
+def test_an_existing_workspace_raises_a_conflict(make: Make) -> None:
+    items, _, _ = make(error_fx("workspace_create", 400, "WorkspaceNameAlreadyExists"))
+    with pytest.raises(FabricConflictError) as raised:
+        items.create_workspace("example-ws", "cap-1")
+    assert raised.value.status == 400
+
+
+@pytest.mark.parametrize(
+    ("fixtures", "status"),
+    [
+        ([error_fx("lakehouse_create_202", 400, "ItemDisplayNameAlreadyInUse")], 400),
+        (
+            ["lakehouse_create_202", failed_operation("ItemDisplayNameAlreadyInUse")],
+            None,
+        ),
+    ],
+)
+def test_an_existing_lakehouse_raises_a_conflict(
+    make: Make, fixtures: list[Fixture], status: int | None
+) -> None:
+    items, _, _ = make(*fixtures)
+    with pytest.raises(FabricConflictError) as raised:
+        items.create_lakehouse(WS, "example_lh")
+    assert (raised.value.status, raised.value.error_code) == (
+        status,
+        "ItemDisplayNameAlreadyInUse",
+    )
+
+
+@pytest.mark.parametrize(
+    ("create", "fixture"),
+    [
+        (
+            lambda items: items.create_lakehouse(WS, "example_lh"),
+            error_fx("lakehouse_create_202", 400, "WorkspaceNameAlreadyExists"),
+        ),
+        (
+            lambda items: items.create_workspace("example-ws", "cap-1"),
+            error_fx("workspace_create", 400, ROLE_EXISTS),
+        ),
+        (
+            lambda items: items.add_role_assignment(WS, SP, "Admin"),
+            error_fx("role_add", 400, "InvalidPrincipal"),
+        ),
+    ],
+)
+def test_another_error_code_is_not_a_conflict(
+    make: Make, create: Callable[[FabricItems], object], fixture: Fixture
+) -> None:
+    items, _, _ = make(fixture)
+    with pytest.raises(FabricApiError) as raised:
+        create(items)
+    assert type(raised.value) is FabricApiError

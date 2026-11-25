@@ -2,11 +2,14 @@
 
 ``FabricItems`` wraps one ``FabricClient`` and returns frozen models. Name
 lookups return None for no match and raise for two or more. Every failure is
-a ``FabricApiError`` from ``fabric_api``.
+a ``FabricApiError`` from ``fabric_api``. A create whose target already
+exists raises ``FabricConflictError``.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Literal
 from urllib.parse import quote
 
@@ -16,6 +19,7 @@ from pharma_load.fabric_api import (
     ErrorDetail,
     FabricApiError,
     FabricClient,
+    FabricConflictError,
     FabricModel,
     Page,
     one_named,
@@ -23,6 +27,33 @@ from pharma_load.fabric_api import (
 )
 
 WorkspaceRole = Literal["Admin", "Member", "Contributor", "Viewer"]
+
+# The error codes that say a create's target already exists, at any status.
+# Learn documents ItemDisplayNameAlreadyInUse for create lakehouse, with no
+# status. It documents none for create workspace or add role assignment:
+# WorkspaceNameAlreadyExists is the code Microsoft's fabric-toolbox shows
+# with a 409, and PrincipalAlreadyHasWorkspaceRolePermissions is assumed.
+LAKEHOUSE_EXISTS = frozenset({"ItemDisplayNameAlreadyInUse"})
+WORKSPACE_EXISTS = frozenset({"WorkspaceNameAlreadyExists"})
+ROLE_EXISTS = frozenset({"PrincipalAlreadyHasWorkspaceRolePermissions"})
+
+
+@contextmanager
+def _exists_is_conflict(codes: frozenset[str]) -> Iterator[None]:
+    """Raise ``FabricConflictError`` for an error whose code is in ``codes``.
+
+    A 409 is already a ``FabricConflictError``, whatever its code.
+    """
+    try:
+        yield
+    except FabricConflictError:
+        raise
+    except FabricApiError as error:
+        if error.error_code not in codes:
+            raise
+        raise FabricConflictError(
+            str(error), status=error.status, error_code=error.error_code
+        ) from error
 
 
 class _Named(FabricModel):
@@ -100,8 +131,11 @@ class FabricItems:
         return one_named(self.list_workspaces(), name, "workspaces")
 
     def create_workspace(self, name: str, capacity_id: str) -> Workspace:
+        """Create a workspace. One with the name already raises a conflict."""
         body: JsonValue = {"displayName": name, "capacityId": capacity_id}
-        return parse(Workspace, self._client.send("POST", "/workspaces", body))
+        with _exists_is_conflict(WORKSPACE_EXISTS):
+            response = self._client.send("POST", "/workspaces", body)
+        return parse(Workspace, response)
 
     def delete_workspace(self, workspace_id: str) -> None:
         self._client.send("DELETE", f"/workspaces/{workspace_id}")
@@ -124,13 +158,18 @@ class FabricItems:
         return one_named(self.list_lakehouses(workspace_id), name, "lakehouses")
 
     def create_lakehouse(self, workspace_id: str, name: str) -> Item:
-        """Create a schema-enabled lakehouse. Read it back for its SQL endpoint."""
+        """Create a schema-enabled lakehouse. Read it back for its SQL endpoint.
+
+        A name already in use raises a conflict, from the POST or the operation.
+        """
         path = f"/workspaces/{workspace_id}/lakehouses"
         body: JsonValue = {
             "displayName": name,
             "creationPayload": {"enableSchemas": True},
         }
-        return parse(Item, self._client.send_for_result("POST", path, body))
+        with _exists_is_conflict(LAKEHOUSE_EXISTS):
+            response = self._client.send_for_result("POST", path, body)
+        return parse(Item, response)
 
     def load_table(
         self,
@@ -181,7 +220,9 @@ class FabricItems:
             "principal": {"id": principal_id, "type": "ServicePrincipal"},
             "role": role,
         }
-        return parse(RoleAssignment, self._client.send("POST", path, body))
+        with _exists_is_conflict(ROLE_EXISTS):
+            response = self._client.send("POST", path, body)
+        return parse(RoleAssignment, response)
 
     def update_role_assignment(
         self, workspace_id: str, assignment_id: str, role: WorkspaceRole
