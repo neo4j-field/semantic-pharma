@@ -26,6 +26,23 @@ repos:
         language: unsupported
         types_or: [python, pyi]
 
+      # Fails when a per-file-ignores code no longer matches any finding. It
+      # always runs, because deleting a baselined file must also trigger it.
+      - id: ruff-baseline
+        name: ruff baseline is current
+        entry: uv run --locked python scripts/check_ruff_baseline.py
+        language: unsupported
+        always_run: true
+        pass_filenames: false
+
+      # scripts/ is not a package, so [tool.mypy] packages cannot list it.
+      - id: mypy-scripts
+        name: mypy --strict scripts
+        entry: uv run --locked mypy --strict scripts/check_ruff_baseline.py
+        language: unsupported
+        files: ^scripts/check_ruff_baseline\.py$
+        pass_filenames: false
+
       - id: ruff-format
         name: ruff format --check
         entry: uv run --locked ruff format --check --force-exclude

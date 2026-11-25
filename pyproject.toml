@@ -65,7 +65,7 @@ src = ["src", "tests"]
 [tool.ruff.lint]
 select = [
     "E", "F", "W", "I", "N", "UP", "B", "SIM", "RUF", "PTH",
-    "ANN", "BLE", "TRY", "S", "C90", "PL", "T20", "DTZ", "PERF", "TID",
+    "ANN", "BLE", "TRY", "S", "C90", "PL", "T20", "DTZ", "PERF", "TID251",
 ]
 ignore = [
     "TRY003",  # long exception messages: style only
@@ -78,11 +78,16 @@ max-complexity = 10
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "subprocess".msg = "Run commands through pharma_infra.core.context, the one subprocess adapter."
+"asyncio.create_subprocess_exec".msg = "Run commands through pharma_infra.core.context, the one subprocess adapter."
+"asyncio.create_subprocess_shell".msg = "Run commands through pharma_infra.core.context, the one subprocess adapter."
+"asyncio.subprocess".msg = "Run commands through pharma_infra.core.context, the one subprocess adapter."
+"pty".msg = "Run commands through pharma_infra.core.context, the one subprocess adapter."
 "configparser".msg = "Read Databricks profiles through pharma_settings.databricks_profiles."
 
 [tool.ruff.lint.per-file-ignores]
 # Policy: these entries stay.
 "tests/**" = ["S101"]
+"scripts/check_ruff_baseline.py" = ["S603", "T201", "TID251"]
 "src/**/cli.py" = ["T201"]
 "src/**/cli_*.py" = ["T201"]
 "src/pharma_infra/core/context.py" = ["PLC0415", "S101", "S603", "S607", "T201", "TID251"]  # TID251 stays; the rest is baseline
@@ -112,7 +117,7 @@ max-complexity = 10
 "src/pharma_eval/agent/base_tools.py" = ["ANN401", "S608"]
 "src/pharma_eval/agent/cli.py" = ["PLR0913", "PLR0915", "PLR0917"]
 "src/pharma_eval/agent/config.py" = ["ANN401"]
-"src/pharma_eval/agent/gateway.py" = ["ANN401", "PLC0415", "TID251"]
+"src/pharma_eval/agent/gateway.py" = ["ANN401", "PLC0415"]
 "src/pharma_eval/agent/genie.py" = ["ANN401", "PLC0415"]
 "src/pharma_eval/agent/governance_check.py" = ["S608"]
 "src/pharma_eval/agent/infra.py" = ["PLC0415", "S105"]
@@ -132,7 +137,7 @@ max-complexity = 10
 "src/pharma_eval/scoring/report.py" = ["ANN401", "C901", "PLR0913", "PLR0915"]
 "src/pharma_eval/scoring/scores.py" = ["ANN401"]
 "src/pharma_eval/scoring/scoring_files.py" = ["ANN401", "T201"]
-"src/pharma_infra/core/databricks.py" = ["PLC0415", "TID251"]
+"src/pharma_infra/core/databricks.py" = ["PLC0415"]
 "src/pharma_infra/core/roles.py" = ["ANN401"]
 "src/pharma_infra/core/sql.py" = ["PLC0415"]
 "src/pharma_infra/databricks/catalogs.py" = ["PERF401", "PLC0415", "T201"]
@@ -142,7 +147,6 @@ max-complexity = 10
 "src/pharma_infra/databricks/smoke.py" = ["ANN401", "PLR0915", "S608", "T201"]
 "src/pharma_infra/databricks/smoke_genie.py" = ["ANN401", "T201"]
 "src/pharma_infra/databricks/warehouse.py" = ["PLC0415", "T201"]
-"src/pharma_infra/env.py" = ["TID251"]
 "src/pharma_infra/fabric/principals.py" = ["C901", "PLR0912", "S105", "T201"]
 "src/pharma_infra/fabric/smoke.py" = ["T201"]
 "src/pharma_infra/fabric/workspace.py" = ["T201"]
@@ -240,7 +244,7 @@ max-complexity = 10
 "tests/pharma_load/test_types_manifest.py" = ["ANN001", "DTZ001"]
 "tests/pharma_load/test_verify_catalog.py" = ["S608"]
 "tests/pharma_semantic_databricks/conftest.py" = ["ANN401", "PERF401"]
-"tests/pharma_semantic_databricks/knowledge_parity/conftest.py" = ["ANN401", "TID252"]
+"tests/pharma_semantic_databricks/knowledge_parity/conftest.py" = ["ANN401"]
 "tests/pharma_semantic_databricks/live_deploy/conftest.py" = ["ANN401"]
 "tests/pharma_semantic_databricks/live_deploy/test_cli.py" = ["PLR0913", "PLR0917"]
 "tests/pharma_semantic_databricks/live_deploy/test_sql_and_genie.py" = ["ANN401"]
@@ -257,9 +261,6 @@ max-complexity = 10
 "tests/pharma_semantic_neo4j/test_graph.py" = ["ANN401"]
 "tests/pharma_semantic_neo4j/test_snapshot.py" = ["ANN401", "DTZ001", "S311"]
 "tests/pharma_semantic_neo4j/tools/conftest.py" = ["ANN401"]
-"tests/pharma_semantic_neo4j/tools/test_context.py" = ["TID252"]
-"tests/pharma_semantic_neo4j/tools/test_policy.py" = ["TID252"]
-"tests/pharma_semantic_neo4j/tools/test_supply_and_reference.py" = ["TID252"]
 "tests/pharma_semantic_shared/test_org_roles.py" = ["ANN401"]
 "tests/pharma_semantic_shared/test_results_schema.py" = ["ANN401"]
 
@@ -269,10 +270,11 @@ mypy_path = "src"
 packages = ["pharma_data", "pharma_load", "pharma_semantic", "pharma_eval", "pharma_infra", "pharma_settings"]
 ignore_missing_imports = true
 check_untyped_defs = true
+warn_redundant_casts = true
 
 # Strict mode, one package at a time. `strict = true` is global-only, so each
 # block lists the per-module flags that --strict turns on. warn_redundant_casts
-# is global-only and is left out.
+# is global-only and is set above for every package.
 [[tool.mypy.overrides]]
 module = ["pharma_settings", "pharma_settings.*"]
 disallow_any_generics = true
