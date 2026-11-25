@@ -1,0 +1,42 @@
+# Fast offline checks before each commit. CI runs the same checks plus pytest.
+#
+# Install once per clone:  uv run pre-commit install
+# Run on every file:       uv run pre-commit run --all-files
+#
+# Each hook runs the tool from the project environment through `uv run --locked`,
+# so it uses the versions pinned in uv.lock, the same as CI. `--locked` stops a
+# hook from rewriting uv.lock in the middle of a commit.
+minimum_pre_commit_version: "4.7.0"
+default_install_hook_types: [pre-commit]
+default_stages: [pre-commit]
+
+repos:
+  - repo: local
+    hooks:
+      - id: uv-lock-check
+        name: uv lock --check
+        entry: uv lock --check
+        language: unsupported
+        files: ^(pyproject\.toml|uv\.lock)$
+        pass_filenames: false
+
+      - id: ruff-check
+        name: ruff check
+        entry: uv run --locked ruff check --force-exclude
+        language: unsupported
+        types_or: [python, pyi]
+
+      - id: ruff-format
+        name: ruff format --check
+        entry: uv run --locked ruff format --check --force-exclude
+        language: unsupported
+        types_or: [python, pyi]
+
+      # mypy checks the packages listed in [tool.mypy], not only the staged
+      # files, so a change cannot break a caller in a file that was not staged.
+      - id: mypy
+        name: mypy
+        entry: uv run --locked mypy
+        language: unsupported
+        types_or: [python, pyi, toml]
+        pass_filenames: false
