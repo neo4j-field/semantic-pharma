@@ -16,7 +16,11 @@ from dataclasses import dataclass
 from typing import Literal
 
 from pharma_infra.core.context import Context, InfraError
-from pharma_load.fabric_api import FabricClient, FabricConflictError
+from pharma_load.fabric_api import (
+    FabricClient,
+    FabricConflictError,
+    FabricNotFoundError,
+)
 from pharma_load.fabric_items import FabricItems, RoleAssignment, WorkspaceRole
 
 RoleAction = Literal["added", "kept", "updated", "removed", "absent", "dry-run"]
@@ -88,12 +92,10 @@ def _assign(
         ctx.log(f"Principal {principal_id} already has role {role}.")
         return RoleChange("kept", found)
     ctx.log(f"Changing principal {principal_id} from role {found.role} to {role}.")
-    updated = ctx.change(
-        f"PATCH {path}/{found.id}",
-        lambda: items.update_role_assignment(workspace_id, found.id, role),
-    )
-    if updated is None:
-        return RoleChange("dry-run", None)
+    # _assign runs only on a real run, inside assign_role's ctx.change, so the
+    # PATCH is sent directly and its label logged in the same "+ " form.
+    ctx.log(f"+ PATCH {path}/{found.id}")
+    updated = items.update_role_assignment(workspace_id, found.id, role)
     return RoleChange("updated", _check_role(updated, workspace_id, principal_id, role))
 
 
@@ -125,10 +127,18 @@ def remove_role(ctx: Context, workspace_id: str, principal_id: str) -> RoleChang
             "Nothing to remove."
         )
         return RoleChange("absent", None)
-    ctx.change(
-        f"DELETE {path}/{found.id}",
-        lambda: _items(ctx).delete_role_assignment(workspace_id, found.id),
-    )
+    try:
+        ctx.change(
+            f"DELETE {path}/{found.id}",
+            lambda: _items(ctx).delete_role_assignment(workspace_id, found.id),
+        )
+    except FabricNotFoundError:
+        # Removed between the list and the DELETE. Any other error raises.
+        ctx.log(
+            f"Principal {principal_id} lost its role on workspace {workspace_id} "
+            "before the DELETE. Nothing to remove."
+        )
+        return RoleChange("absent", found)
     return RoleChange("removed", found)
 
 
