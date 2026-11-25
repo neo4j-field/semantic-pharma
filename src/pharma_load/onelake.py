@@ -6,9 +6,17 @@ blob endpoint it derives for ``exists``, its API version, retries and upload
 chunking. The workspace id is the file system, and every path is relative to
 the Lakehouse folder, ``{lakehouse_id}/...``.
 
-Only ``exists`` turns "not found" into False. Every other azure-core error,
-including a 403 or 500 on a read, is raised as ``OneLakeError``. Dry runs are
-the caller's job, through ``ctx.read`` and ``ctx.change``.
+Only ``exists`` turns "not found" into False. A wrong workspace or Lakehouse
+id can also answer 404, so callers verify the target first. Every other
+azure-core error, including a 403 or 500 on a read, is raised as
+``OneLakeError``. Dry runs are the caller's job, through ``ctx.read`` and
+``ctx.change``.
+
+A path must name something below the Lakehouse folder. An empty path, a
+leading or trailing ``/``, or an empty, ``.`` or ``..`` segment raises before
+any request, so a delete can never reach the Lakehouse root or another item.
+An empty upload raises too, because the SDK sends nothing for it and the old
+file would stay.
 """
 
 from __future__ import annotations
@@ -54,27 +62,35 @@ class OneLake:
         self._files = service.get_file_system_client(workspace_id)
         self._lakehouse_id = lakehouse_id
 
-    def _path(self, path: str) -> str:
+    def _path(self, call: str, path: str) -> str:
+        if any(part in {"", ".", ".."} for part in path.split("/")):
+            raise OneLakeError(f"OneLake {call} {path!r} failed: not a Lakehouse path")
         return f"{self._lakehouse_id}/{path}"
 
     def list(self, path: str) -> tuple[str, ...]:
         """The names directly under the folder ``path``, from every page."""
+        full = self._path("list", path)
         with _wrapped("list", path):
-            found = self._files.get_paths(path=self._path(path), recursive=False)
+            found = self._files.get_paths(path=full, recursive=False)
             return tuple(item.name.rsplit("/", 1)[-1] for item in found)
 
     def exists(self, path: str) -> bool:
         """True when the file or folder exists, False when it is not found."""
+        full = self._path("exists", path)
         with _wrapped("exists", path):
-            return self._files.get_directory_client(self._path(path)).exists()
+            return self._files.get_directory_client(full).exists()
 
     def delete_directory(self, path: str) -> None:
         """Delete the folder ``path`` and everything under it."""
+        full = self._path("delete_directory", path)
         with _wrapped("delete_directory", path):
-            self._files.get_directory_client(self._path(path)).delete_directory()
+            self._files.get_directory_client(full).delete_directory()
 
     def upload(self, path: str, data: bytes) -> None:
         """Create or replace the file ``path`` with ``data``."""
+        full = self._path("upload", path)
+        if not data:
+            raise OneLakeError(f"OneLake upload {path} failed: no data")
         with _wrapped("upload", path):
-            client = self._files.get_file_client(self._path(path))
+            client = self._files.get_file_client(full)
             client.upload_data(data, overwrite=True)

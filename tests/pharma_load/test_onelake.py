@@ -13,6 +13,10 @@ Rules:
 - Every other error, including a 403 or 500 on ``exists`` and ``list``, a 404
   on delete, a failed sign-in and a network failure, raises ``OneLakeError``,
   a ``LoadError`` that names the call, the path and any HTTP status.
+- An empty path, a leading or trailing ``/``, or an empty, ``.`` or ``..``
+  segment raises ``OneLakeError`` before any request, on every call. So does
+  an empty upload, which the SDK would otherwise skip without a word.
+- A delete follows ``x-ms-continuation`` until the service sends none.
 - An empty replay transport fails on every call, so nothing is sent unseen.
 """
 
@@ -24,7 +28,11 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from azure.core.credentials import AccessToken
-from azure.core.exceptions import ClientAuthenticationError, ServiceRequestError
+from azure.core.exceptions import (
+    ClientAuthenticationError,
+    HttpResponseError,
+    ServiceRequestError,
+)
 from azure.core.pipeline.transport import HttpTransport
 
 from pharma_load.azure_auth import AzureAuth
@@ -110,8 +118,9 @@ def test_failed_reads_raise(call: str, fixture: str, status: int) -> None:
     read: Callable[[str], object] = getattr(client, call)
     with pytest.raises(
         OneLakeError, match=f"OneLake {call} {path} failed: HTTP {status} {code}:"
-    ):
+    ) as info:
         read(path)
+    assert isinstance(info.value.__cause__, HttpResponseError)
     assert issubclass(OneLakeError, LoadError)
     transport.assert_all_used()
 
@@ -123,6 +132,15 @@ def test_delete_directory_deletes_recursively() -> None:
     assert received.method == "DELETE"
     assert urlsplit(received.url).path == f"/{WORKSPACE_ID}/{LAKEHOUSE_ID}/Files/smoke"
     assert query(received.url)["recursive"] == ["true"]
+    transport.assert_all_used()
+
+
+def test_delete_follows_every_continuation() -> None:
+    transport = replay("delete_page1", "delete_page2")
+    onelake(transport).delete_directory("Files/smoke")
+    first, second = transport.received
+    assert "continuation" not in query(first.url)
+    assert query(second.url)["continuation"] == ["deletetoken"]
     transport.assert_all_used()
 
 
@@ -173,6 +191,35 @@ def test_an_empty_transport_fails_on_every_call(
     with pytest.raises(UnrecordedRequestError):
         call(onelake(transport))
     assert len(transport.received) == 1
+
+
+CALLS: dict[str, Callable[[OneLake, str], object]] = {
+    "list": lambda c, p: c.list(p),
+    "exists": lambda c, p: c.exists(p),
+    "delete_directory": lambda c, p: c.delete_directory(p),
+    "upload": lambda c, p: c.upload(p, DATA),
+}
+
+
+@pytest.mark.parametrize("name", CALLS)
+@pytest.mark.parametrize(
+    "path",
+    ["", "/Files/smoke", "Files/smoke/", "Tables//t", "./Files", "Files/../x", ".."],
+)
+def test_a_bad_path_raises_before_any_request(name: str, path: str) -> None:
+    transport = replay()
+    with pytest.raises(OneLakeError, match="not a Lakehouse path"):
+        CALLS[name](onelake(transport), path)
+    assert transport.received == []
+
+
+def test_an_empty_upload_raises_before_any_request() -> None:
+    transport = replay()
+    with pytest.raises(
+        OneLakeError, match=r"OneLake upload Files/smoke/a\.parquet failed: no data"
+    ):
+        onelake(transport).upload("Files/smoke/a.parquet", b"")
+    assert transport.received == []
 
 
 class _FailingCredential:
