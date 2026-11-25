@@ -66,6 +66,7 @@ from pharma_eval.scoring.mixed import (
     key_subset,
     render_check,
 )
+from pharma_eval.scoring.recording import CapturingTransport, write_recording
 from pharma_eval.scoring.replay import (
     OriginalRun,
     load_answer_key,
@@ -377,7 +378,9 @@ def _no_check_row_cause(
 
 
 def _messages_client(
-    args: argparse.Namespace, harness: HarnessConfig
+    args: argparse.Namespace,
+    harness: HarnessConfig,
+    transport: CapturingTransport | None = None,
 ) -> AnthropicMessagesClient:
     return AnthropicMessagesClient.for_gateway(
         Gateway.from_env(harness),
@@ -385,6 +388,7 @@ def _messages_client(
         max_tokens=harness.max_tokens,
         effort=harness.effort,
         thinking_display=harness.thinking_display,
+        transport=transport,
     )
 
 
@@ -519,9 +523,11 @@ class _FactGrader:
     harness_model: str
 
 
-def _fact_grader(args: argparse.Namespace) -> _FactGrader:
+def _fact_grader(
+    args: argparse.Namespace, transport: CapturingTransport | None
+) -> _FactGrader:
     harness = load_harness_config(args.config_dir / "harness.yaml")
-    client = _messages_client(args, harness)
+    client = _messages_client(args, harness, transport)
     return _FactGrader(Grader.from_dir(client, args.grader_dir), client, harness.model)
 
 
@@ -639,6 +645,9 @@ def cmd_grade_facts(args: argparse.Namespace) -> int:
         )
     if max_calls < 0:
         raise ConfigError(f"--max-calls {max_calls} is below 0")
+    record_path: Path | None = args.record_response
+    if record_path is not None:
+        _check_record_path(record_path, args.run_id or [], max_calls)
     inputs = _fact_grade_inputs(args)
     if args.run_id:
         known = {item.record.run_id for item in inputs}
@@ -649,12 +658,20 @@ def cmd_grade_facts(args: argparse.Namespace) -> int:
                 f"{args.results_dir}"
             )
         inputs = [item for item in inputs if item.record.run_id in args.run_id]
+    for item in inputs if record_path is not None else []:
+        if item.record.holdout or item.question.holdout:
+            raise ConfigError(
+                f"run {item.record.run_id} is a holdout run; --record-response "
+                "never records one, since the reply can quote its key and the file "
+                "is committed"
+            )
     out_path = args.results_dir / FACT_GRADES
     existing = read_fact_grades(out_path)
     require_one_response_model(out_path, existing)
     rows = dict(existing)
     lines = _fact_grade_lines(out_path)
-    fact_grader = _fact_grader(args)
+    capture = CapturingTransport() if record_path is not None else None
+    fact_grader = _fact_grader(args, capture)
     todo = []
     for item in inputs:
         record = item.record
@@ -675,6 +692,11 @@ def cmd_grade_facts(args: argparse.Namespace) -> int:
         f"runs, --max-calls {max_calls}",
         flush=True,
     )
+    if record_path is not None and not todo:
+        raise ConfigError(
+            f"run {args.run_id[0]} has a fact grade that still matches, so "
+            "--record-response would record no call"
+        )
     if len(todo) > max_calls:
         raise ConfigError(
             f"{len(todo)} runs to grade, more than --max-calls {max_calls}; raise "
@@ -694,7 +716,7 @@ def cmd_grade_facts(args: argparse.Namespace) -> int:
             )
         except GraderError as exc:
             _record_failure(
-                failures_path, item.record.run_id, recorder, fact_grader, exc
+                failures_path, item.record.run_id, recorder, fact_grader, str(exc)
             )
             failed.append(item.record.run_id)
             # The run id only: the reply and the error can quote the key.
@@ -702,18 +724,31 @@ def cmd_grade_facts(args: argparse.Namespace) -> int:
             continue
         if recorder.request is None:
             raise RuntimeError("Grader.grade returned without calling its client")
-        if not recorder.response_model:
+        response_model = recorder.response_model or ""
+        if not response_model.strip():
+            # The paid reply is kept, as for a reply that did not parse.
+            _record_failure(
+                failures_path,
+                item.record.run_id,
+                recorder,
+                fact_grader,
+                "response has no model id",
+            )
             raise ConfigError(
                 f"run {item.record.run_id}: the fact grader's response from "
                 f"{fact_grader.client.model} has no model id, so its row could not "
                 "say which model graded it"
             )
         digest = check_sha256(recorder.request, fact_grader.harness_model)
-        row = _fact_grade_row(item, digest, recorder.response_model, result)
+        row = _fact_grade_row(item, digest, response_model, result)
         lines[item.record.run_id] = json.dumps(
             row.model_dump(mode="json"), sort_keys=True
         )
         _write_lines(out_path, lines.values())
+        if record_path is not None:
+            # Only a 200 whose row is written becomes the fixture.
+            last = None if capture is None else capture.last
+            write_recording(record_path, fact_grader.client.model, last)
         print(f"{item.record.run_id}: {result.verdict}", flush=True)
         # The paid row is written first, so a mismatch loses nothing.
         rows[item.record.run_id] = row
@@ -734,24 +769,42 @@ def _record_failure(
     run_id: str,
     recorder: _Recorder,
     fact_grader: _FactGrader,
-    exc: GraderError,
+    error: str,
 ) -> None:
-    """Adds one line for a reply that did not parse, keeping every earlier line.
-    The run gets no fact grade row, so scores still refuses it and a rerun
+    """Adds one line for a paid reply that gives no row, keeping every earlier
+    line. The run gets no fact grade row, so scores still refuses it and a rerun
     grades it again."""
     if recorder.request is None or recorder.reply is None:
-        raise RuntimeError("Grader.grade raised GraderError without a reply")
+        raise RuntimeError(f"no reply to keep for the failure {error!r}")
     line = json.dumps(
         {
             "run_id": run_id,
             "check_sha256": check_sha256(recorder.request, fact_grader.harness_model),
             "reply": recorder.reply,
-            "error": str(exc),
+            "error": error,
         },
         sort_keys=True,
     )
     old = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
     _write_lines(path, [*old, line])
+
+
+def _check_record_path(path: Path, run_ids: Sequence[str], max_calls: int) -> None:
+    """--record-response records one paid response to a new file, so every
+    refusal comes before the first call."""
+    if len(run_ids) != 1 or max_calls != 1:
+        raise ConfigError(
+            "--record-response needs exactly one --run-id and --max-calls 1, so the "
+            "file holds one paid response"
+        )
+    if path.exists():
+        raise ConfigError(
+            f"--record-response {path} already exists; a recording is never overwritten"
+        )
+    if not path.parent.is_dir():
+        raise ConfigError(
+            f"--record-response {path}: folder {path.parent} does not exist"
+        )
 
 
 def _history_csv(path: Path) -> StaticQueryHistory:
@@ -1094,6 +1147,14 @@ def build_parser() -> argparse.ArgumentParser:
         "the batch stops the run before any call. The first paid batch runs "
         "--run-id <first run> --max-calls 1 to check one recorded call, then "
         "--max-calls 73 for the rest",
+    )
+    p.add_argument(
+        "--record-response",
+        type=Path,
+        help="write the one gateway response as the replay fixture, for example "
+        "tests/fixtures/fact_grade_response.json. Needs one --run-id and "
+        "--max-calls 1, refuses a holdout run and an existing file, and writes "
+        "only a 200 whose row was written",
     )
     p.set_defaults(func=cmd_grade_facts)
 

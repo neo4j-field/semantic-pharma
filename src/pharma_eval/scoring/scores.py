@@ -227,11 +227,18 @@ def read_fact_grades(path: Path) -> dict[str, FactGradeRow]:
     with more than one line, since either line could be the paid one."""
     if not path.exists():
         return {}
-    rows = [
-        json.loads(line)
-        for line in path.read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
+    rows = []
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError as exc:
+            # exc.msg names the fault and quotes none of the line.
+            raise ConfigError(f"{path} line {number} is not JSON: {exc.msg}") from exc
+        if not isinstance(row, dict) or "run_id" not in row:
+            raise ConfigError(f"{path} line {number} is not a row with a run_id")
+        rows.append(row)
     counts = Counter(str(row["run_id"]) for row in rows)
     repeated = sorted(run_id for run_id, n in counts.items() if n > 1)
     if repeated:

@@ -4,14 +4,17 @@ scripted SDK, so every test makes no network call."""
 
 from __future__ import annotations
 
+import gzip
 import json
 import shutil
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Generator, Sequence
 from dataclasses import replace
+from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import httpx2
 import pytest
 import yaml
 from anthropic.types import Message, TextBlock, Usage
@@ -19,6 +22,7 @@ from pydantic import ValidationError
 
 from pharma_eval.agent.config import ConfigError, load_harness_config
 from pharma_eval.agent.fakes import ScriptedLLM
+from pharma_eval.agent.llm import Gateway
 from pharma_eval.questions import load_questions
 from pharma_eval.records import Arm, Role, RunRecord, append_run
 from pharma_eval.scoring import cli as score_cli
@@ -31,6 +35,7 @@ from pharma_eval.scoring.mixed import (
     key_subset,
     render_check,
 )
+from pharma_eval.scoring.recording import CapturingTransport
 from pharma_eval.scoring.replay import load_answer_key
 from pharma_eval.scoring.scores import FactGradeRow, read_checks, read_fact_grades
 from pharma_semantic.shared.cli_common import EXIT_FAILED, EXIT_OK
@@ -769,22 +774,42 @@ def test_a_row_records_the_response_model_not_the_request_model(
     assert row.response_model == "claude-served-model"
 
 
-def test_a_response_with_no_model_id_raises_and_writes_no_row(
+@pytest.mark.parametrize("blank", ["", " "])
+def test_a_response_with_no_model_id_keeps_the_reply_and_raises(
     root: Path,
     tmp_path: Path,
     graders: _Graders,
     capsys: pytest.CaptureFixture[str],
+    blank: str,
 ) -> None:
     args = _batch(root, tmp_path, (Q7, "Q7"))
-    script = graders.script(1.0, models=[""])
+    reply = {"score": 1.0, "correct_facts": [], "missed_or_wrong": []}
+    text = json.dumps(reply | {"rationale": MARKER})
+    script = graders.script(text, models=[blank])
     capsys.readouterr()
     assert _grade(args, model="endpoint-a") == 2
-    assert capsys.readouterr().err.endswith(
+    out, err = capsys.readouterr()
+    assert err.endswith(
         f"config error: run {Q7}: the fact grader's response from endpoint-a has "
         "no model id, so its row could not say which model graded it\n"
     )
+    assert MARKER not in out + err
     assert len(script.requests) == 1
     assert not (tmp_path / "fact_grades.jsonl").exists()
+    harness = load_harness_config(root / "eval/config/harness.yaml")
+    failures = (tmp_path / "fact_grade_failures.jsonl").read_text().splitlines()
+    assert [json.loads(line) for line in failures] == [
+        {
+            "run_id": Q7,
+            "check_sha256": check_sha256(
+                FactGradeRequest(script.requests[0]), harness.model
+            ),
+            "reply": text,
+            "error": "response has no model id",
+        }
+    ]
+    assert score_main(["scores", "--results-dir", str(tmp_path)]) == 2
+    assert Q7 in capsys.readouterr().err
 
 
 def test_fact_grade_row_needs_a_response_model() -> None:
@@ -902,6 +927,25 @@ def test_a_bad_fact_grade_row_error_quotes_no_row_value(tmp_path: Path) -> None:
     assert f"runs {[Q7, Q8]}" in text
     assert "score 0.7 and verdict partial differ" in text
     assert f"{Q8}: correct_facts: Input should be a valid tuple" in text
+
+
+@pytest.mark.parametrize(
+    ("bad", "error"),
+    [
+        (f'{{"rationale": "{MARKER}"', "line 3 is not JSON: "),
+        (f'{{"rationale": "{MARKER}"}}', "line 3 is not a row with a run_id"),
+        (f'["{MARKER}"]', "line 3 is not a row with a run_id"),
+    ],
+)
+def test_a_line_that_is_not_a_row_raises_naming_its_number(
+    tmp_path: Path, bad: str, error: str
+) -> None:
+    path = tmp_path / "fact_grades.jsonl"
+    path.write_text(f'{{"run_id": "{Q7}"}}\n\n{bad}\n', encoding="utf-8")
+    with pytest.raises(ConfigError) as caught:
+        read_fact_grades(path)
+    assert str(caught.value).startswith(f"{path} {error}")
+    assert MARKER not in str(caught.value)
 
 
 def test_an_unparseable_reply_is_kept_and_the_batch_goes_on(
@@ -1046,3 +1090,238 @@ def test_the_count_line_prints_before_the_first_request(
     capsys.readouterr()
     assert _grade(args, max_calls=2) == 0
     assert printed[0] == "0 fact grades still match; grading 2 runs, --max-calls 2\n"
+
+
+TOKEN = "dapi-TOKEN-5c1e"
+CANNED_HEADERS = {
+    "content-type": "text/event-stream",
+    "content-encoding": "gzip",
+    "x-request-id": "req-1",
+    "x-databricks-org-id": "1234567890",
+    "authorization": f"Bearer {TOKEN}",
+}
+
+
+class _TokenAuth(httpx2.Auth):
+    def auth_flow(
+        self, request: httpx2.Request
+    ) -> Generator[httpx2.Request, httpx2.Response]:
+        request.headers["Authorization"] = f"Bearer {TOKEN}"
+        yield request
+
+
+class _HttpGateway:
+    """Stands in for Gateway with the real SDK over a MockTransport that serves
+    one canned gzip stream, so --record-response sees a real HTTP response."""
+
+    def __init__(self, body: str) -> None:
+        self.body = body
+        self.requests: list[httpx2.Request] = []
+
+    def from_env(self, _harness: object) -> _HttpGateway:
+        return self
+
+    def auth(self) -> httpx2.Auth:
+        return _TokenAuth()
+
+    def check_sign_in(self, _auth: object) -> None:
+        return None
+
+    def sdk_client(
+        self,
+        auth: httpx2.Auth,
+        *,
+        max_retries: int,
+        transport: CapturingTransport | None = None,
+    ) -> object:
+        mock = httpx2.MockTransport(self._serve)
+        if transport is not None:
+            transport.inner = mock
+        gateway = Gateway(host="gateway.invalid", profile="test")
+        return gateway.sdk_client(auth, max_retries=0, transport=transport or mock)
+
+    def _serve(self, request: httpx2.Request) -> httpx2.Response:
+        self.requests.append(request)
+        content = gzip.compress(self.body.encode())
+        return httpx2.Response(200, headers=CANNED_HEADERS, content=content)
+
+
+def _recording(
+    root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    body: str,
+) -> tuple[list[str], _HttpGateway]:
+    args = _batch(root, tmp_path, (Q7, "Q7"), (Q8, "Q8"))
+    gateway = _HttpGateway(body)
+    monkeypatch.setattr(score_cli, "Gateway", gateway)
+    return [*args, "--run-id", Q7, "--record-response"], gateway
+
+
+def test_record_response_writes_the_one_response_with_allowed_headers(
+    root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    sse_body: Callable[[str, str], str],
+) -> None:
+    reply = {"score": 1.0, "correct_facts": [], "missed_or_wrong": []}
+    body = sse_body(RESPONSE_MODEL, json.dumps(reply | {"rationale": MARKER}))
+    args, gateway = _recording(root, tmp_path, monkeypatch, body)
+    path = tmp_path / "fact_grade_response.json"
+    capsys.readouterr()
+    assert _grade([*args, str(path)], model="endpoint-a", max_calls=1) == 0
+    assert MARKER not in "".join(capsys.readouterr())
+    assert len(gateway.requests) == 1
+    assert gateway.requests[0].headers["authorization"] == f"Bearer {TOKEN}"
+    text = path.read_text(encoding="utf-8")
+    assert TOKEN not in text
+    assert json.loads(text) == {
+        "source": "recorded",
+        "date": date.today().isoformat(),
+        "endpoint": "endpoint-a",
+        "status": 200,
+        "headers": {"content-type": "text/event-stream"},
+        "body": body,
+    }
+    row = read_fact_grades(tmp_path / "fact_grades.jsonl")[Q7]
+    assert row.response_model == RESPONSE_MODEL
+    assert not path.with_name(path.name + ".tmp").exists()
+
+
+def test_record_response_writes_nothing_when_no_row_is_written(
+    root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    sse_body: Callable[[str, str], str],
+) -> None:
+    args, gateway = _recording(
+        root, tmp_path, monkeypatch, sse_body(RESPONSE_MODEL, f"no JSON {MARKER}")
+    )
+    path = tmp_path / "fact_grade_response.json"
+    assert _grade([*args, str(path)], max_calls=1) == EXIT_FAILED
+    assert len(gateway.requests) == 1
+    assert not path.exists()
+
+
+RECORD_ONE = (
+    "config error: --record-response needs exactly one --run-id and --max-calls "
+    "1, so the file holds one paid response\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("run_ids", "max_calls"),
+    [((), 1), ((Q7, Q8), 1), ((Q7,), 2), ((Q7,), 0), ((Q7, Q7), 1)],
+)
+def test_record_response_needs_one_run_id_and_max_calls_one(
+    root: Path,
+    tmp_path: Path,
+    graders: _Graders,
+    capsys: pytest.CaptureFixture[str],
+    run_ids: tuple[str, ...],
+    max_calls: int,
+) -> None:
+    args = _batch(root, tmp_path, (Q7, "Q7"), (Q8, "Q8"))
+    script = graders.script(1.0, 1.0)
+    named = [arg for run_id in run_ids for arg in ("--run-id", run_id)]
+    path = tmp_path / "fact_grade_response.json"
+    capsys.readouterr()
+    assert (
+        _grade([*args, *named, "--record-response", str(path)], max_calls=max_calls)
+        == 2
+    )
+    assert capsys.readouterr().err == RECORD_ONE
+    assert script.requests == []
+    assert not path.exists()
+
+
+def _refused(
+    args: list[str],
+    graders: _Graders,
+    capsys: pytest.CaptureFixture[str],
+    path: Path,
+) -> str:
+    """Runs --record-response for Q7 and returns stderr; it must send nothing."""
+    script = graders.script(1.0)
+    capsys.readouterr()
+    record = ["--run-id", Q7, "--record-response", str(path)]
+    assert _grade([*args, *record], max_calls=1) == 2
+    assert script.requests == []
+    return capsys.readouterr().err
+
+
+def test_record_response_never_overwrites_a_recording(
+    root: Path,
+    tmp_path: Path,
+    graders: _Graders,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    path = tmp_path / "fact_grade_response.json"
+    path.write_text("old", encoding="utf-8")
+    args = _batch(root, tmp_path, (Q7, "Q7"))
+    assert _refused(args, graders, capsys, path) == (
+        f"config error: --record-response {path} already exists; a recording is "
+        "never overwritten\n"
+    )
+    assert path.read_text(encoding="utf-8") == "old"
+
+
+def test_record_response_needs_its_folder(
+    root: Path,
+    tmp_path: Path,
+    graders: _Graders,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    path = tmp_path / "fixtures" / "fact_grade_response.json"
+    args = _batch(root, tmp_path, (Q7, "Q7"))
+    assert _refused(args, graders, capsys, path) == (
+        f"config error: --record-response {path}: folder {path.parent} does not exist\n"
+    )
+
+
+@pytest.mark.parametrize("flag", ["record", "question"])
+def test_record_response_refuses_a_holdout_run(
+    root: Path,
+    tmp_path: Path,
+    graders: _Graders,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    flag: str,
+) -> None:
+    args = _batch(root, tmp_path, (Q7, "Q7"))
+    runs, questions = score_cli._runs, score_cli._questions
+    if flag == "record":
+        monkeypatch.setattr(
+            score_cli,
+            "_runs",
+            lambda d: [replace(r, holdout=True) for r in runs(d)],
+        )
+    else:
+        monkeypatch.setattr(
+            score_cli,
+            "_questions",
+            lambda p: {i: replace(q, holdout=True) for i, q in questions(p).items()},
+        )
+    path = tmp_path / "fact_grade_response.json"
+    assert _refused(args, graders, capsys, path) == (
+        f"config error: run {Q7} is a holdout run; --record-response never "
+        "records one, since the reply can quote its key and the file is "
+        "committed\n"
+    )
+
+
+def test_record_response_refuses_a_run_whose_grade_still_matches(
+    root: Path,
+    tmp_path: Path,
+    graders: _Graders,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    args = _batch(root, tmp_path, (Q7, "Q7"))
+    graders.script(1.0)
+    assert _grade(args) == 0
+    path = tmp_path / "fact_grade_response.json"
+    assert _refused(args, graders, capsys, path).endswith(
+        f"config error: run {Q7} has a fact grade that still matches, so "
+        "--record-response would record no call\n"
+    )
