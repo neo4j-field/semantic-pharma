@@ -174,7 +174,7 @@ Fix only infra and contract bugs. Apply each fix to every arm. Log each fix in t
 The freeze has no single command. Record these three values in the change log of [analysis-plan.md](../analysis-plan.md).
 
 - **Arm D hash:** The arm D hash is `layer_snapshot` in `semantic/databricks/snapshot.json`.
-- **Arm N hash:** The arm N hash is the sha256 that `pharma-neo snapshot` prints. The command reads the live graph and writes `semantic/neo4j/snapshot/layer.cypher`.
+- **Arm N hash:** The arm N hash is the sha256 that `pharma-neo snapshot` prints. The command reads the live graph and writes `semantic/neo4j/snapshot/layer.cypher`. The N hash is not recorded here. It comes from the reset before step 10 and is written to the batch freeze file.
 - **Harness version:** The harness version is the git commit you run the batch from.
 
 ```bash
@@ -223,7 +223,7 @@ Then wipe and rebuild. The wipe runs only when the identity query prints exactly
 ```bash
 : "${SCRATCH:?set SCRATCH to your scratch folder}"
 ( cd "$SCRATCH" || exit 1
-  if aura_q semantic-pharma-aura "$AURA_ID_Q" | cmp -s - aura-1.id; then
+  if [ -s aura-1.id ] && aura_q semantic-pharma-aura "$AURA_ID_Q" | cmp -s - aura-1.id; then
     aura_q semantic-pharma-aura "MATCH (n) DETACH DELETE n" --rw
   else
     echo "STOP: instance 1 does not match aura-1.id" >&2; exit 1
@@ -236,7 +236,7 @@ uv run pharma-neo snapshot
 - **Fails closed:** If the identity output holds anything that changes between runs, `cmp` always fails. The operator then compares the output with `aura-1.id` by eye, and wipes only on a match.
 - **Window:** During a reset window, no other session stores, changes or removes the Bolt profiles, `$EMPTY_ENV` or the id files.
 - **Commit:** Run the reset from the frozen run commit. `git rev-parse HEAD` must print the harness version from step 7.
-- **Freeze order:** The reset's snapshot hash is the arm N hash that step 7 records. For the first scored batch, the reset therefore runs before the step 7 freeze.
+- **Freeze order:** The reset's snapshot hash is the arm N hash that step 7 records.
 - **B1 slice:** The operator's wrapper `~/b1-aura.sh` runs no wipe. Its build refuses to run unless instance 1 is empty.
 - **Graph size:** One `DETACH DELETE` is fine at about 5,100 nodes and 20,300 relationships. A larger graph needs `CALL { ... } IN TRANSACTIONS`.
 - **Frozen N hash:** The frozen N hash is the before-batch snapshot hash in the first batch freeze file, `docs/freeze/B1-slice.md`.

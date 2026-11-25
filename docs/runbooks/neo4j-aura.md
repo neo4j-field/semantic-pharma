@@ -47,6 +47,7 @@ Every command reads the root `.env` when it starts. A variable set in the shell 
 - **`NEO4J_PASSWORD`:** This secret holds the database password. `create` writes it to `.env` and never prints it.
 - **`NEO4J_DATABASE`:** This optional variable picks the database. The default is `neo4j`.
 - **`TWO_NEO4J_URI`, `TWO_NEO4J_USERNAME`, `TWO_NEO4J_PASSWORD` and `TWO_NEO4J_DATABASE`:** These variables hold the login of instance 2. No code reads them.
+- **`SSL_CERT_FILE`:** Python's default CA file lacks the SSL.com 2022 root, so scored runs set `SSL_CERT_FILE` to the certifi bundle in the venv. Never use `neo4j+ssc`, and never turn off certificate checks. `certificate-issues.md` at the root of the main repo explains the fix.
 
 ## Create and load the graph
 
@@ -173,7 +174,7 @@ A rebuild is the same build command. The `MERGE` statements update existing node
    ```bash
    : "${SCRATCH:?set SCRATCH to your scratch folder}"
    ( cd "$SCRATCH" || exit 1
-     if aura_q semantic-pharma-aura-dev "$AURA_ID_Q" | cmp -s - aura-2.id; then
+     if [ -s aura-2.id ] && aura_q semantic-pharma-aura-dev "$AURA_ID_Q" | cmp -s - aura-2.id; then
        aura_q semantic-pharma-aura-dev "MATCH (n) DETACH DELETE n" --rw
      else
        echo "STOP: instance 2 does not match aura-2.id" >&2; exit 1
@@ -320,6 +321,7 @@ Record instance 2 first.
   host_check semantic-pharma-aura-dev "$TWO_NEO4J_URI" ) &&
 ( cd "$SCRATCH" || exit 1
   aura_q semantic-pharma-aura-dev "$AURA_ID_Q" > aura-2.id.new &&
+  [ -s aura-2.id.new ] &&
   mv aura-2.id.new aura-2.id &&
   printf '%s recorded aura-2.id\n' "$(date -u +%FT%TZ)" >> aura-ids.log )
 ```
@@ -331,15 +333,20 @@ Record instance 1 after the B1 slice build.
 ( set -a; . ./.env; set +a
   host_check semantic-pharma-aura "$NEO4J_URI" ) &&
 ( cd "$SCRATCH" || exit 1
-  aura_q semantic-pharma-aura "$AURA_ID_Q" > aura-1.id.new &&
-  [ -s aura-2.id ] && ! cmp -s aura-1.id.new aura-2.id &&
-  mv aura-1.id.new aura-1.id &&
-  printf '%s recorded aura-1.id\n' "$(date -u +%FT%TZ)" >> aura-ids.log )
+  if aura_q semantic-pharma-aura "$AURA_ID_Q" > aura-1.id.new &&
+     [ -s aura-1.id.new ] && [ -s aura-2.id ] && ! cmp -s aura-1.id.new aura-2.id; then
+    mv aura-1.id.new aura-1.id &&
+    printf '%s recorded aura-1.id\n' "$(date -u +%FT%TZ)" >> aura-ids.log
+  else
+    rm -f aura-1.id.new
+    echo "STOP: the aura-1 query failed or printed nothing, aura-2.id is missing, or both profiles reach the same instance" >&2; exit 1
+  fi )
 ```
 
 - **Host compare:** `semantic-pharma-aura` must point at the `NEO4J_URI` host. `semantic-pharma-aura-dev` must point at the `TWO_NEO4J_URI` host.
 - **JSON fields unverified:** `host_check` reads the `name` and `uri` fields from `credential dbms list --format json`. These docs have not confirmed those field names. If they differ, `host_check` prints `mismatch`, so it fails closed.
-- **Two ids:** Record each instance with its own block. Never derive the instance 2 id from the instance 1 id. The instance 1 block stops unless `aura-2.id` exists and differs from the new instance 1 output.
+- **Two ids:** Record each instance with its own block. Never derive the instance 2 id from the instance 1 id. The instance 1 block records only an output that has content and differs from `aura-2.id`. Otherwise it prints `STOP` and removes `aura-1.id.new`.
+- **Empty ids:** No record block writes an empty id file. Each wipe gate stops when its id file is empty or missing, so an empty query output can never match.
 - **Instance 1 timing:** The instance 1 id counts only when the instance 1 node count equals the frozen build count. Run the count check for `semantic-pharma-aura` after the B1 slice build. Record the id only when the check prints that count.
 - **Dates:** Each block appends the UTC date and the file name to `aura-ids.log`.
 - **Rerun:** Run the host compare again whenever a profile is stored again or `.env` changes. Stop on a mismatch.
