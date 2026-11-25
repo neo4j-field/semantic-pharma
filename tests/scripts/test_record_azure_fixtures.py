@@ -51,6 +51,7 @@ REAL_SUB = "9b2c4e6f-1a3d-4c5e-8f70-2b4d6f8a0c1e"
 REAL_WS = "5d7f9b1c-3e5a-4b7c-9d1e-3f5a7b9c1d3e"
 REAL_USER = "7e9a1c3b-5d7f-4a1c-8e3b-5d7f9a1c3e5b"
 REAL_TENANT = "2c4e6a8b-0d2f-4e6a-8c0e-2f4a6c8e0a2c"
+REAL_LH = "4f6b8d0a-2c4e-4f6b-8d0a-2c4e6f8b0d2a"
 API = "https://api.fabric.microsoft.com/v1"
 ARM = "https://management.azure.com"
 CAPACITIES = "Microsoft.Fabric/capacities"
@@ -571,3 +572,45 @@ def test_main_fills_the_connector_default_before_any_group(
     monkeypatch.setitem(raf.GROUPS, "arm", group)
     assert raf.main(["--only", "arm", "--out", str(tmp_path)]) == 0
     assert seen == [(DEFAULT_CONNECTOR, "/accessConnectors/pharma-connector")]
+
+
+def test_a_lakehouse_with_no_sql_endpoint_records_and_passes_the_check(
+    tmp_path: Path,
+) -> None:
+    ctx = Context.create(
+        dry_run=False,
+        assume_yes=False,
+        environ={"FABRIC_WORKSPACE_ID": REAL_WS, "FABRIC_LAKEHOUSE_ID": REAL_LH},
+    )
+    tables = f"https://onelake.dfs.fabric.microsoft.com/{REAL_WS}/{REAL_LH}/Tables"
+    properties = {"oneLakeTablesPath": tables, "defaultSchema": "dbo"}
+    ours = {
+        "id": REAL_LH,
+        "type": "Lakehouse",
+        "displayName": "SUPPLY_DEMO",
+        "description": "",
+        "workspaceId": REAL_WS,
+        "properties": properties,
+    }
+    live_side = ReplayTransport(
+        [_fx(f"{API}/workspaces/{REAL_WS}/lakehouses", {"value": [ours]})]
+    )
+    recorder = raf.RecordingTransport(live_side, lambda line: None)
+    graph = raf.RecordingGraphTransport(unrecorded_graph_transport, lambda line: None)
+    live = raf.Live(ctx, AzureAuth(StaticCredential(), recorder), recorder, graph)
+    scrubber = raf.Scrubber(raf._settings_aliases(ctx, "lakehouses"))
+    raf.write_all(tmp_path, raf._lakehouses(live, scrubber), scrubber)
+    live_side.assert_all_used()
+
+    text = (tmp_path / "fabric" / "lakehouses_list.json").read_text()
+    assert REAL_WS not in text
+    assert REAL_LH not in text
+    replay = ReplayTransport([load_fixture("fabric", "lakehouses_list", root=tmp_path)])
+    items = FabricItems(FabricClient(AzureAuth(StaticCredential(), replay)))
+    [lakehouse] = items.list_lakehouses(raf.FABRIC_WORKSPACE)
+    replay.assert_all_used()
+    assert (lakehouse.id, lakehouse.display_name) == (
+        raf.FABRIC_LAKEHOUSE,
+        "SUPPLY_DEMO",
+    )
+    assert lakehouse.properties.sql_endpoint_properties is None

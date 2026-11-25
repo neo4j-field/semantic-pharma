@@ -677,9 +677,10 @@ def _lakehouses(live: Live, scrubber: Scrubber) -> list[Recorded]:
     items, reads = FabricItems(FabricClient(live.auth)), Reads("fabric", live.azure)
     ws, lh = live.ctx.get("FABRIC_WORKSPACE_ID"), live.ctx.get("FABRIC_LAKEHOUSE_ID")
     for lakehouse in reads("lakehouses_list", lambda: items.list_lakehouses(ws)):
-        if lakehouse.id == lh:
-            endpoint = lakehouse.properties.sql_endpoint_properties.id
-            scrubber.alias(endpoint, FABRIC_SQL_ENDPOINT)
+        # A lakehouse with no SQL endpoint yet has no endpoint id to alias.
+        endpoint = lakehouse.properties.sql_endpoint_properties
+        if lakehouse.id == lh and endpoint is not None:
+            scrubber.alias(endpoint.id, FABRIC_SQL_ENDPOINT)
     return reads.recorded
 
 
