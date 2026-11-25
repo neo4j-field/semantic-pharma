@@ -108,6 +108,7 @@ uv run pharma-infra fabric capacity delete
 - **Catalogs delete:** `catalogs delete` empties `PHARMA_STAGING_VOLUME_PATH` in `.env` only when the `.env` value is the staging volume path. A different path in `.env` stays, with a WARN.
 - **Warehouse delete:** `warehouse delete` empties `DATABRICKS_WAREHOUSE_ID` after it deletes the warehouse. It also empties the id when the warehouse is already `DELETED` or `DELETING`. It empties the id in `.env` only when the `.env` value is that warehouse. A different id in `.env` stays, with a WARN.
 - **Warehouse not found:** When the warehouse is not in the workspace, `warehouse delete` keeps `DATABRICKS_WAREHOUSE_ID`. It prints a WARN that names the id and the host, and it exits 0. Check the host, then empty the id by hand.
+- **Workspace delete:** `fabric workspace delete` deletes only the workspace `FABRIC_WORKSPACE_ID`. It never finds the workspace by name. It checks that the workspace's name is exactly `FABRIC_WORKSPACE_NAME`. A different name stops it with exit 1 before the delete. With no `FABRIC_WORKSPACE_ID`, it stops with exit 2 before any call. Get it from the read-only `pharma-infra fabric workspace show` with `FABRIC_WORKSPACE_ID` empty, or from the Fabric portal.
 - **Shell setting:** After a delete, the command warns when your shell still sets `DATABRICKS_WAREHOUSE_ID`. Run `unset DATABRICKS_WAREHOUSE_ID` to clear it.
 
 ### 6. Check the portals

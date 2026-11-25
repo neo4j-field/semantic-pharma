@@ -279,7 +279,7 @@ This subpackage scores a batch. Each command reads and writes files in one resul
 **CLI:** `pharma-infra`. Every command takes `--dry-run` and `--yes`.
 
 - **`fabric capacity`:** This command creates, suspends, resumes, shows or deletes the Fabric capacity.
-- **`fabric workspace`:** This command creates, shows or deletes the workspace and the `SUPPLY_DEMO` Lakehouse.
+- **`fabric workspace`:** This command creates, shows or deletes the workspace and the `SUPPLY_DEMO` Lakehouse. `delete` needs `FABRIC_WORKSPACE_ID`, because it never finds the workspace by name.
 - **`fabric smoke-load`:** This command loads one parquet file into `dbo`.
 - **`fabric smoke-tsql`:** This command checks the recursive CTE trap and the dashed NDC trap.
 - **`fabric load`:** This command runs `pharma-load fabric`, then `pharma-load verify --platform fabric`.
