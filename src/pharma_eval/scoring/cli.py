@@ -82,6 +82,7 @@ from pharma_eval.scoring.scores import (
     read_human,
     read_jsonl,
     read_scores,
+    require_one_response_model,
     write_jsonl,
     write_scores,
 )
@@ -428,6 +429,7 @@ class _Recorder:
     client: AnthropicMessagesClient
     send: bool
     request: dict[str, Any] | None = None
+    response_model: str | None = None
 
     def create(
         self,
@@ -448,7 +450,10 @@ class _Recorder:
         self.request = self.client.request_kwargs(**kwargs)
         if not self.send:
             raise _NotSentError(self.request)
-        return self.client.create(**kwargs)
+        response = self.client.create(**kwargs)
+        # LLMResponse.model is the response's own Message.model field.
+        self.response_model = response.model
+        return response
 
 
 def fact_grade_request(
@@ -547,13 +552,14 @@ def _fact_grade_inputs(args: argparse.Namespace) -> list[_FactGradeInput]:
 
 
 def _fact_grade_row(
-    item: _FactGradeInput, digest: str, result: GradeResult
+    item: _FactGradeInput, digest: str, response_model: str, result: GradeResult
 ) -> FactGradeRow:
     return FactGradeRow(
         run_id=item.record.run_id,
         facts=tuple(f.name for f in item.facts),
         owns_main=any(f.main for f in item.facts),
         check_sha256=digest,
+        response_model=response_model,
         score=result.score,
         verdict=result.verdict,
         correct_facts=tuple(result.correct_facts),
@@ -591,6 +597,8 @@ def cmd_grade_facts(args: argparse.Namespace) -> int:
     inputs = _fact_grade_inputs(args)
     out_path = args.results_dir / FACT_GRADES
     existing = read_fact_grades(out_path)
+    require_one_response_model(out_path, existing)
+    rows = dict(existing)
     lines = _fact_grade_lines(out_path)
     fact_grader = _fact_grader(args)
     todo = []
@@ -622,13 +630,22 @@ def cmd_grade_facts(args: argparse.Namespace) -> int:
         )
         if recorder.request is None:
             raise RuntimeError("Grader.grade returned without calling its client")
+        if not recorder.response_model:
+            raise ConfigError(
+                f"run {item.record.run_id}: the fact grader's response from "
+                f"{fact_grader.client.model} has no model id, so its row could not "
+                "say which model graded it"
+            )
         digest = check_sha256(recorder.request, fact_grader.harness_model)
-        row = _fact_grade_row(item, digest, result)
+        row = _fact_grade_row(item, digest, recorder.response_model, result)
         lines[item.record.run_id] = json.dumps(
             row.model_dump(mode="json"), sort_keys=True
         )
         _write_lines(out_path, lines.values())
         print(f"{item.record.run_id}: {result.verdict}", flush=True)
+        # The paid row is written first, so a mismatch loses nothing.
+        rows[item.record.run_id] = row
+        require_one_response_model(out_path, rows)
     print(f"{len(lines)} fact grades in {out_path}")
     return EXIT_OK
 
@@ -843,6 +860,7 @@ def _forced_runs(key_path: Path) -> frozenset[str] | None:
 
 def cmd_scores(args: argparse.Namespace) -> int:
     d = args.results_dir
+    require_one_response_model(d / FACT_GRADES, read_fact_grades(d / FACT_GRADES))
     inputs = ScoreInputs(
         checks=read_checks(d / "checks.jsonl"),
         grades=read_jsonl(d / "grades.jsonl"),

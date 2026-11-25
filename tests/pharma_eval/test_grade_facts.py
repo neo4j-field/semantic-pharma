@@ -30,6 +30,9 @@ from pharma_eval.scoring.replay import load_answer_key
 from pharma_eval.scoring.scores import FactGradeRow, read_checks, read_fact_grades
 
 Q7, Q8, Q2, Q1 = "B1_W_Q7_r1", "B1_W_Q8_r1", "B1_W_Q2_r1", "B1_W_Q1_r1"
+# The id the stub responses carry. It differs from every endpoint the tests send,
+# as a gateway endpoint name differs from the model id it serves.
+RESPONSE_MODEL = "claude-opus-5-5-20261101"
 REFUSAL = (
     "config error: runs {runs} have deferred facts and no checker score; run "
     "pharma-score grade-facts\n"
@@ -107,18 +110,24 @@ class _Stream:
 
 class _Messages:
     """The SDK's messages resource. Each call takes the next scripted score, or
-    raises the next scripted exception, and keeps the request it was sent."""
+    raises the next scripted exception, and keeps the request it was sent. The
+    response of call i carries models[i], or RESPONSE_MODEL."""
 
-    def __init__(self, replies: Sequence[float | Exception]) -> None:
+    def __init__(
+        self, replies: Sequence[float | Exception], models: Sequence[str] = ()
+    ) -> None:
         self.replies = list(replies)
+        self.models = list(models)
         self.requests: list[dict[str, Any]] = []
 
     def stream(self, **kwargs: Any) -> _Stream:
         self.requests.append(kwargs)
-        reply = self.replies[len(self.requests) - 1]
+        index = len(self.requests) - 1
+        reply = self.replies[index]
         if isinstance(reply, Exception):
             raise reply
-        return _Stream(_message(reply, kwargs["model"]))
+        model = self.models[index] if self.models else RESPONSE_MODEL
+        return _Stream(_message(reply, model))
 
 
 class _Graders:
@@ -128,8 +137,10 @@ class _Graders:
     def __init__(self) -> None:
         self.scripts: list[_Messages] = []
 
-    def script(self, *replies: float | Exception) -> _Messages:
-        self.scripts.append(_Messages(replies))
+    def script(
+        self, *replies: float | Exception, models: Sequence[str] = ()
+    ) -> _Messages:
+        self.scripts.append(_Messages(replies, models))
         return self.scripts[-1]
 
     def from_env(self, _harness: object) -> _Graders:
@@ -356,6 +367,7 @@ def test_fact_grade_row_checks_its_verdict_and_hash() -> None:
         "facts": ["at risk"],
         "owns_main": True,
         "check_sha256": "a" * 64,
+        "response_model": RESPONSE_MODEL,
         "score": 0.5,
         "verdict": "partial",
         "correct_facts": [],
@@ -378,6 +390,7 @@ def test_fact_grade_row_refuses_a_bad_score_and_an_extra_field() -> None:
         "facts": ["at risk"],
         "owns_main": True,
         "check_sha256": "a" * 64,
+        "response_model": RESPONSE_MODEL,
         "score": 0.5,
         "verdict": "partial",
         "correct_facts": [],
@@ -587,3 +600,118 @@ def test_changing_one_request_input_changes_the_hash(
     assert score_main(["grade-facts", *flags, *extra]) == 0
     assert len(changed.requests) == 1
     assert read_fact_grades(path)[Q7].check_sha256 != first
+
+
+def test_a_row_records_the_response_model_not_the_request_model(
+    root: Path, tmp_path: Path, graders: _Graders
+) -> None:
+    args = _batch(root, tmp_path, (Q7, "Q7"))
+    script = graders.script(1.0, models=["claude-served-model"])
+    assert _grade(args, model="endpoint-a") == 0
+    assert script.requests[0]["model"] == "endpoint-a"
+    row = read_fact_grades(tmp_path / "fact_grades.jsonl")[Q7]
+    assert row.response_model == "claude-served-model"
+
+
+def test_a_response_with_no_model_id_raises_and_writes_no_row(
+    root: Path,
+    tmp_path: Path,
+    graders: _Graders,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    args = _batch(root, tmp_path, (Q7, "Q7"))
+    script = graders.script(1.0, models=[""])
+    capsys.readouterr()
+    assert _grade(args, model="endpoint-a") == 2
+    assert capsys.readouterr().err.endswith(
+        f"config error: run {Q7}: the fact grader's response from endpoint-a has "
+        "no model id, so its row could not say which model graded it\n"
+    )
+    assert len(script.requests) == 1
+    assert not (tmp_path / "fact_grades.jsonl").exists()
+
+
+def test_fact_grade_row_needs_a_response_model() -> None:
+    row = {
+        "run_id": Q7,
+        "facts": ["at risk"],
+        "owns_main": True,
+        "check_sha256": "a" * 64,
+        "score": 1.0,
+        "verdict": "correct",
+        "correct_facts": [],
+        "missed_or_wrong": [],
+        "rationale": "",
+        "usage": {},
+    }
+    with pytest.raises(ValidationError, match="response_model"):
+        FactGradeRow.model_validate(row)
+    with pytest.raises(ValidationError, match="response_model"):
+        FactGradeRow.model_validate({**row, "response_model": " "})
+
+
+def _mixed_error(path: Path, ids: dict[str, list[str]]) -> str:
+    return (
+        f"config error: {path} rows record more than one response model, {ids}; "
+        "one file holds one grader model, so move it aside to grade under "
+        "another\n"
+    )
+
+
+def test_matching_stored_ids_reuse_and_mixed_stored_ids_raise_before_any_call(
+    root: Path,
+    tmp_path: Path,
+    graders: _Graders,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    args = _batch(root, tmp_path, (Q7, "Q7"), (Q8, "Q8"), (Q1, "Q1"))
+    graders.script(1.0, 1.0, 1.0, models=["a", "a", "a"])
+    assert _grade(args) == 0
+    path = tmp_path / "fact_grades.jsonl"
+    reuse = graders.script()
+    assert _grade(args) == 0
+    assert reuse.requests == []
+    rows = read_fact_grades(path)
+    rows[Q1] = rows[Q1].model_copy(update={"response_model": "b"})
+    rows[Q7] = rows[Q7].model_copy(update={"check_sha256": "0" * 64})
+    path.write_text("".join(r.model_dump_json() + "\n" for r in rows.values()))
+    script = graders.script(1.0, models=["a"])
+    capsys.readouterr()
+    assert _grade(args) == 2
+    assert capsys.readouterr().err == _mixed_error(path, {"a": [Q7, Q8], "b": [Q1]})
+    assert script.requests == []
+
+
+def test_a_new_row_with_another_id_is_written_and_then_the_run_raises(
+    root: Path,
+    tmp_path: Path,
+    graders: _Graders,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    args = _batch(root, tmp_path, (Q7, "Q7"), (Q8, "Q8"), (Q1, "Q1"))
+    script = graders.script(1.0, 0.5, 0.0, models=["a", "b", "b"])
+    capsys.readouterr()
+    assert _grade(args) == 2
+    path = tmp_path / "fact_grades.jsonl"
+    assert capsys.readouterr().err.endswith(_mixed_error(path, {"a": [Q7], "b": [Q8]}))
+    assert len(script.requests) == 2
+    rows = read_fact_grades(path)
+    assert {r: rows[r].response_model for r in rows} == {Q7: "a", Q8: "b"}
+
+
+def test_scores_refuses_fact_grades_with_mixed_ids(
+    root: Path,
+    tmp_path: Path,
+    graders: _Graders,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    args = _batch(root, tmp_path, (Q7, "Q7"), (Q8, "Q8"))
+    graders.script(1.0, 1.0, models=["a", "a"])
+    assert _grade(args) == 0
+    path = tmp_path / "fact_grades.jsonl"
+    rows = read_fact_grades(path)
+    rows[Q8] = rows[Q8].model_copy(update={"response_model": "b"})
+    path.write_text("".join(r.model_dump_json() + "\n" for r in rows.values()))
+    capsys.readouterr()
+    assert score_main(["scores", "--results-dir", str(tmp_path)]) == 2
+    assert capsys.readouterr().err == _mixed_error(path, {"a": [Q7], "b": [Q8]})

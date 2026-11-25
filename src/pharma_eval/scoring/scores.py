@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import csv
 import json
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Self
@@ -170,6 +170,9 @@ class FactGradeRow(BaseModel):
     owns_main says whether a judged fact is main, which ``grader_part`` needs.
     check_sha256 hashes the full request the client sent and harness.yaml model,
     so a changed answer, key, model or request setting makes the row stale.
+    response_model is the model id the response itself reports, and one file
+    holds rows of one id. A model swap behind the same endpoint is caught only
+    once a new row records the new id.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -178,6 +181,9 @@ class FactGradeRow(BaseModel):
     facts: tuple[str, ...]
     owns_main: bool
     check_sha256: str
+    # The Messages API response's own `model` field (Message.model, carried as
+    # LLMResponse.model), not the endpoint name the request sent.
+    response_model: str
     score: float
     verdict: str
     correct_facts: tuple[str, ...]
@@ -193,6 +199,8 @@ class FactGradeRow(BaseModel):
             c in "0123456789abcdef" for c in self.check_sha256
         ):
             raise ValueError("check_sha256 must be 64 lowercase hex digits")
+        if not self.response_model.strip():
+            raise ValueError("response_model must name the model that graded")
         if self.score not in VALID_SCORES or VERDICTS[self.score] != self.verdict:
             raise ValueError(f"score {self.score} and verdict {self.verdict} differ")
         return self
@@ -210,6 +218,20 @@ def read_fact_grades(path: Path) -> dict[str, FactGradeRow]:
                 f"{path} row of run {run_id} is not valid: {exc}"
             ) from exc
     return out
+
+
+def require_one_response_model(path: Path, rows: Mapping[str, FactGradeRow]) -> None:
+    """Raises ConfigError naming the runs on each id when rows record more than
+    one response model."""
+    ids: dict[str, list[str]] = {}
+    for run_id, row in rows.items():
+        ids.setdefault(row.response_model, []).append(run_id)
+    if len(ids) > 1:
+        named = {model: sorted(runs) for model, runs in sorted(ids.items())}
+        raise ConfigError(
+            f"{path} rows record more than one response model, {named}; one file "
+            "holds one grader model, so move it aside to grade under another"
+        )
 
 
 def read_human(path: Path | None) -> dict[str, float]:
