@@ -1529,9 +1529,10 @@ def test_no_action_runs_fab(
 
 
 def test_workspace_runs_no_fab() -> None:
-    """A tripwire next to the behavior tests. ``fab_exists`` is gone too."""
+    """A tripwire next to the behavior tests."""
     source = inspect.getsource(workspace)
     assert '"fab"' not in source
-    assert not hasattr(workspace, "fab_exists")
+    for name in ("fab_exists", "workspace_path", "lakehouse_path"):
+        assert not hasattr(workspace, name), name
     assert "require_cmd" not in source
     assert "fab auth login" not in source

@@ -18,13 +18,12 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Protocol
-from urllib.parse import quote
 
 from pharma_load.azure_auth import AzureAuth
-from pharma_load.fabric_api import FABRIC_API, FabricApiError, FabricClient, Pacing
+from pharma_load.fabric_api import FabricApiError, FabricClient, Pacing
 from pharma_load.fabric_items import FabricItems, Lakehouse, TableSyncStatus
 from pharma_load.manifest import Manifest, TableSpec
-from pharma_load.onelake import ONELAKE_DFS, OneLake
+from pharma_load.onelake import OneLake
 from pharma_load.report import LoadError, LoadReport, precheck_parquet
 from pharma_semantic.shared.tool_contract import Platform
 from pharma_settings.resources import DEFAULT_NAMES
@@ -168,20 +167,6 @@ class OneLakeApiLoader:
         with _step(what):
             return self._items.get_lakehouse(self._workspace_id, self._lakehouse_id)
 
-    # The URL helpers stay for the dry-run labels until changes C and G.
-    def file_url(self, relative_path: str) -> str:
-        return (
-            f"{ONELAKE_DFS}/{self._workspace_id}/{self._lakehouse_id}/"
-            f"{quote(relative_path)}"
-        )
-
-    def load_url(self, table: TableSpec) -> str:
-        return (
-            f"{FABRIC_API}/workspaces/{self._workspace_id}/lakehouses/"
-            f"{self._lakehouse_id}/schemas/{quote(table.schema)}/tables/"
-            f"{quote(table.name)}/load?beta=True"
-        )
-
     def upload(self, local: Path, relative_path: str) -> None:
         """Create or overwrite one file. The storage SDK sends it in chunks."""
         self._onelake.upload(relative_path, local.read_bytes())
@@ -196,19 +181,6 @@ class OneLakeApiLoader:
                 table.name,
                 relative_path,
             )
-
-    # The URL helpers stay for the dry-run labels until changes C and G.
-    def lakehouse_url(self) -> str:
-        return (
-            f"{FABRIC_API}/workspaces/{self._workspace_id}/lakehouses/"
-            f"{self._lakehouse_id}"
-        )
-
-    def refresh_url(self, sql_endpoint_id: str) -> str:
-        return (
-            f"{FABRIC_API}/workspaces/{self._workspace_id}/sqlEndpoints/"
-            f"{quote(sql_endpoint_id)}/refreshMetadata"
-        )
 
     def sql_endpoint_id(self) -> str:
         """The id of the Lakehouse's SQL analytics endpoint."""

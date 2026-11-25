@@ -64,14 +64,6 @@ Run "az login" first. The workspace name must not contain spaces or slashes.
 """
 
 
-def workspace_path(ctx: Context) -> str:
-    return f"{ctx.get('FABRIC_WORKSPACE_NAME')}.Workspace"
-
-
-def lakehouse_path(ctx: Context) -> str:
-    return f"{workspace_path(ctx)}/{ctx.resources.lakehouse}.Lakehouse"
-
-
 @dataclass(frozen=True)
 class FabricIds:
     """The ids ``create`` writes to .env. None of them is secret."""

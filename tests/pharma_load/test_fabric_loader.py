@@ -44,6 +44,13 @@ def test_the_fab_cli_path_is_gone(module: str, name: str) -> None:
         getattr(importlib.import_module(module), name)
 
 
+@pytest.mark.parametrize(
+    "name", ["file_url", "load_url", "lakehouse_url", "refresh_url"]
+)
+def test_the_dry_run_url_helpers_are_gone(name: str) -> None:
+    assert not hasattr(OneLakeApiLoader, name)
+
+
 def test_fabric_comments_become_warnings(  # type: ignore[no-untyped-def]
     make_platforms, fixture_tables
 ) -> None:
@@ -375,8 +382,9 @@ def test_refresh_returns_typed_statuses() -> None:
         ("trial", "NotRun"),
     ]
     assert all(isinstance(s, TableSyncStatus) for s in synced)
-    assert transport.received[1].url == loader.refresh_url(
-        "44444444-4444-4444-8444-444444444444"
+    assert transport.received[1].url == (
+        f"{BASE}/workspaces/{WS}/sqlEndpoints/"
+        "44444444-4444-4444-8444-444444444444/refreshMetadata"
     )
     assert time.sleeps == [60.0]
     transport.assert_all_used()
@@ -401,8 +409,6 @@ def test_refresh_raises_on_a_missing_or_malformed_value(body: object) -> None:
 def test_the_default_target_and_construction_send_nothing() -> None:
     loader, transport, _ = _replay_loader(lakehouse_name=None)
     loader.verify_target(None, DEFAULT_NAMES.lakehouse)
-    loader.file_url("Files/a.parquet")
-    loader.lakehouse_url()
     assert transport.received == []
 
 
