@@ -111,6 +111,20 @@ The stage order and commands are in [pipeline.md](pipeline.md). The layers behin
 - **Scrub rules:** The scrub ignores case and matches whole words. It replaces longer terms first, so "Neo4j knowledge layer" becomes one `[source]`. It keeps base tool names and platform names, because every arm has them.
 - **Output file:** `pharma-score grade` writes `grades.jsonl`. This step calls the model through the AI Gateway.
 - **Skipped runs:** The checker and the grader skip infra failures and `context_too_long` runs. The auditor still audits `context_too_long` runs.
+- **Full-check grade:** `grade` keeps one call on every run with the full check text. Its score is `grader_score`. It feeds the agreement table and the comparison with experiment 1.
+
+## Mixed scoring
+
+The checker scores the facts it can read from the run. The fact grader judges the deferred facts. [analysis-plan.md](analysis-plan.md) gives the rule and the fact table.
+
+- **Deferred list:** Each `checks.jsonl` row has a `deferred` list. It names the grader facts of the question and each either fact the checker failed. The row's `checker_part` scores the checker's own facts and the either facts it passed. The row's `score` equals `checker_part` when `deferred` is empty, and it is empty otherwise.
+- **Old rows:** `scores` and `grade-facts` refuse a `checks.jsonl` row that has no `deferred` list. Such a row comes from an older checker, so run `pharma-score check` again.
+- **Fact grader:** `pharma-score grade-facts` makes one call for each run with deferred facts. The call gets only the deferred facts and the key fields they name. It uses the same grader prompt and model as `grade`. A run with an empty deferred list gets no call.
+- **fact_grades.jsonl:** `grade-facts` writes one row per graded run. The row holds `run_id`, `facts`, `owns_main`, `check_sha256`, `score`, `verdict`, `correct_facts`, `missed_or_wrong`, `rationale` and `usage`. `facts` names the deferred facts the call judged. `score` is the grader's own `s`. `owns_main` says whether a judged fact is main. The row also records `response_model`, the model id the response named.
+- **Stale rows:** `check_sha256` hashes the full request and the harness model. A changed answer, key, model or request setting makes the row stale. A rerun of `grade-facts` grades a stale row again and keeps every row whose hash still matches.
+- **fact_grade_failures.jsonl:** `grade-facts` adds one line here for each reply that did not parse. The line holds `run_id`, `check_sha256`, `reply` and `error`. The run gets no fact grade row, and the batch goes on. The command then exits 1 and names the runs. A rerun of `grade-facts` retries them. No command reads this file as a grade or prints it, because a reply can quote the key.
+- **Rule score:** `rule_score` is the lower of `checker_part` and the grader part. The grader part is `s` when a judged fact is main. When no judged fact is main, an `s` below 1 becomes 0.5. A run with an empty deferred list has a grader part of 1.0.
+- **Missing fact grade:** `scores` refuses a run that has deferred facts and no fact grade, and it names the runs. A run with an infra error, a `context_too_long` run or a run with a human score does not use its rule score, so `scores` skips its check row.
 
 ## Human review
 
@@ -121,7 +135,7 @@ The stage order and commands are in [pipeline.md](pipeline.md). The layers behin
 - **Note:** The `note` column is set on each Q12 run that failed the recovery date fact. It asks the reviewer to check for the 2026-12-03 reading. It is empty for every other run. A failed Q12 run that the random draw picked also carries the note, so the reviewer knows the checker failed its date fact. That run still counts in the agreement figures.
 - **Key file:** `human_review_key.csv` maps each review id to its run id and arm. Its `forced` column is `true` for a run the Q12 rule added and `false` for a run from the random draw. A failed Q12 run that the draw picked is `false`. Keep the key file away from the reviewer.
 - **Merge:** `pharma-score scores --human human_review.csv` reads the filled-in scores and maps them back through the key.
-- **Agreement:** The report gives how often the human score agrees with the checker score and with the grader score. These figures count only the random draw. The report reads `forced` from `human_review_key.csv` in the batch folder and lists the forced runs in their own table. Pass `pharma-score report --human-key <path>` when the key file is kept somewhere else. When no key file is found and a run has a human score, the report says so: "No human_review_key.csv was found, so every reviewed run counts as part of the random draw."
+- **Agreement:** The report gives how often the human score agrees with the rule score and with the grader score. These figures count only the random draw. The report reads `forced` from `human_review_key.csv` in the batch folder and lists the forced runs in their own table. Pass `pharma-score report --human-key <path>` when the key file is kept somewhere else. When no key file is found and a run has a human score, the report says so: "No human_review_key.csv was found, so every reviewed run counts as part of the random draw."
 
 ## Governance auditor
 
@@ -144,8 +158,8 @@ The policies live in `semantic/shared/knowledge/policies.yaml`.
 
 ## scores.csv
 
-- **Build:** `pharma-score scores` writes one row per run id from the last attempt. It merges `runs.jsonl`, `checks.jsonl`, `grades.jsonl`, `audit.jsonl` and the human scores.
-- **Final score:** The final score is the human score when present, else the checker score, else the grader score. A run whose last attempt failed for infra gets the verdict `infra_error` and no score.
+- **Build:** `pharma-score scores` writes one row per run id from the last attempt. It merges `runs.jsonl`, `checks.jsonl`, `fact_grades.jsonl`, `grades.jsonl`, `audit.jsonl` and the human scores.
+- **Final score:** The final score is the human score when present, else `rule_score`, else `grader_score`. A run whose last attempt failed for infra gets the verdict `infra_error` and no score.
 - **Context too long:** A run that outgrew the context window gets the verdict `context_too_long` and the score 0. The checker and grader scores do not count for it. A human score replaces the 0, and the verdict stays `context_too_long`.
 - **Schema:** `contracts/results.schema.json` defines the columns.
 
@@ -187,6 +201,8 @@ The new columns follow the original ones.
 | `compute_usd` | The warehouse and Genie compute cost. The harness leaves it empty until billing data is available. |
 | `replicate` | The replicate number. |
 | `started_at` | The run start time. |
+| `fact_grader_score` | The fact grader's `s` for the run's deferred facts. |
+| `rule_score` | The lower of the checker part and the grader part. |
 
 ## Statistics
 
@@ -227,3 +243,15 @@ The write-up must disclose these asymmetries.
 - **Synthetic traps:** The data holds planted traps. The parity questions show the no-trap baseline.
 - **Semantic fence:** Arms W and N share role grants with arm D. `run_sql` refuses their semantic-layer SQL. Arm D has no such limit.
 - **Arm N base metadata:** Arm N's `list_tables` and `describe_table` return the graph's curated table descriptions in place of the frozen comments. This breaks the plan's "Base metadata" rule and needs disclosure or a fix.
+
+## Known limits
+
+sem1 accepted these limits on 2026-11-24. They stay as they are, and the final report lists each one.
+
+- **Changed-like headers:** The Q14 cell rule reads any column whose header holds the word "changed". So `Not changed`, `Qty changed` and `Changed by` count as Changed columns.
+- **PO id forms:** PO005788.02 and PO005788/02 still match PO005788, because only a hyphen or a word character ends a whole id. PO005788-02 is another PO.
+- **Replacement rows:** The row `| PO009999 (replaces PO005788) | No |` names the open PO, so its "No" passes.
+- **The rest of the row:** The checker reads only the Changed cell. So `| PO005788 | No | the date changed last week |` passes.
+- **Transposed tables:** The checker does not read a Field/Value table that has "Changed" as a row label instead of a column header. The fact defers to the grader.
+- **DNS in tests:** The planned pytest-socket guard blocks sockets, but a test can still make a DNS lookup.
+- **Unparseable full-check replies:** `grade` still stops on a grader reply that does not parse. Only `grade-facts` records such a reply and goes on.

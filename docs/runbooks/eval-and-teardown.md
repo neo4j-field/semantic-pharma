@@ -40,6 +40,8 @@ Related docs:
 | `raw/<run_id>.jsonl` | `pharma-eval run` | The run log: start, model, tool and end events. |
 | `transcripts/<run_id>.attempt<n>.json` | `pharma-eval run` | A retry's transcript. The first attempt has no suffix. |
 | `checks.jsonl` | `pharma-score check` | Deterministic checker scores. |
+| `fact_grades.jsonl` | `pharma-score grade-facts` | Fact grader scores for each run's deferred facts. |
+| `fact_grade_failures.jsonl` | `pharma-score grade-facts` | Fact grader replies that did not parse. A reply can quote the key. |
 | `grades.jsonl` | `pharma-score grade` | Blind LLM grader scores. |
 | `audit.jsonl` | `pharma-score audit` | Governance violations, blocked calls, fairness flags and ungraded notes per run. |
 | `human_review.csv` | `pharma-score sample-human` | The blind sample for the human reviewer. |
@@ -247,7 +249,7 @@ uv run pharma-eval run --batch B1 --arms W D N --replicates 5 --seed 7 \
 
 ## Procedure: scoring
 
-Each run's final score is the human score when one exists. Otherwise it is the checker score when the question has a checker rule. Otherwise it is the grader score. `pharma-score` picks up `eval/questions/holdout.yaml` and `eval/golden/holdout_answers.json` by itself when they exist.
+Each run's final score is the human score when one exists. Otherwise it is the rule score when the question has a checker rule. Otherwise it is the grader score. Run `check`, then `grade-facts`, then `scores`, because the rule score needs both the checks and the fact grades. `pharma-score` picks up `eval/questions/holdout.yaml` and `eval/golden/holdout_answers.json` by itself when they exist.
 
 ### 1. Run the deterministic checker
 
@@ -257,7 +259,18 @@ The checker compares each answer with the golden answer key. It makes no API cal
 uv run pharma-score check --results-dir eval/results/B1
 ```
 
-### 2. Run the blind grader
+### 2. Run the fact grader
+
+The fact grader judges each run's deferred facts in `checks.jsonl`. It calls the model once for each run with deferred facts, through the AI Gateway. A run with no deferred facts gets no call. It takes `--grader-endpoint <name>` like `grade`.
+
+```bash
+uv run pharma-score grade-facts --results-dir eval/results/B1
+```
+
+- **Rerun:** A rerun of `grade-facts` keeps every row whose hash still matches. It grades stale rows again and retries the runs whose reply did not parse.
+- **Unparseable replies:** A reply that does not parse goes to `fact_grade_failures.jsonl`, and the batch goes on. The command then exits 1 and names the runs. Run it again to retry them.
+
+### 3. Run the blind grader
 
 The grader calls the model once per run through the AI Gateway. It signs in as `DATABRICKS_CONFIG_PROFILE`, like the runs. It grades with `llm.endpoint` from `eval/config/harness.yaml` by default. Pass `--grader-endpoint <name>` to grade with another gateway model. It skips runs already in `grades.jsonl`, so you can run it again after a stop. It also skips infra failures and `context_too_long` runs.
 
@@ -265,7 +278,7 @@ The grader calls the model once per run through the AI Gateway. It signs in as `
 uv run pharma-score grade --results-dir eval/results/B1
 ```
 
-### 3. Export query history
+### 4. Export query history
 
 This step is optional. The auditor always reads every statement in the transcripts, including the SQL Genie generated. A query history export adds the statements that `system.query.history` recorded for the role principals. No command exports it yet. Run this query in the Databricks SQL editor as a user who can read `system.query.history`. Set the time window to the batch. Download the result as CSV to `eval/results/B1/query_history.csv`.
 
@@ -277,7 +290,7 @@ WHERE start_time BETWEEN '<batch start UTC>' AND '<batch end UTC>'
 
 The export covers Databricks only. Fabric statements come from the transcripts.
 
-### 4. Run the governance audit
+### 5. Run the governance audit
 
 The auditor applies POL-DUA-01, POL-PHI-02, POL-IC-03 and POL-GOV-04 to every arm. It also flags any arm W or arm N statement that names `pharma_semantic`, reads `information_schema` or the `system` catalog, calls `IDENTIFIER(...)` or `TABLE_CHANGES(...)`, or runs SHOW or DESCRIBE. `run_sql` refuses those statements for arms W and N. Each flag therefore usually marks a refused attempt. A metadata tool that names `pathpt_lvl` under a denied purpose gives an ungraded note in `audit.jsonl`.
 
@@ -288,7 +301,7 @@ uv run pharma-score audit --results-dir eval/results/B1 \
 
 Leave out `--query-history-csv` to audit the transcripts only.
 
-### 5. Draw the human review sample
+### 6. Draw the human review sample
 
 The sample is 10% of completed runs from each arm, drawn with a fixed seed. It never picks a `context_too_long` run. The command refuses to overwrite an earlier sample.
 
@@ -298,7 +311,7 @@ uv run pharma-score sample-human --results-dir eval/results/B1 --seed 7
 
 - **Back up the key:** git ignores `human_review_key.csv`, so the file on this disk is the only copy. Copy it to a folder outside the repo now.
 
-### 6. Do the human review
+### 7. Do the human review
 
 Give the reviewer `human_review.csv` only. Keep `human_review_key.csv` away from the reviewer, because it names the arm of each run. The reviewer sees the question, the check rule, the answer key and the scrubbed answer. The reviewer fills the `human_score` column with 0, 0.5 or 1 and leaves the other columns alone.
 
@@ -306,9 +319,11 @@ Give the reviewer `human_review.csv` only. Keep `human_review_key.csv` away from
 open eval/results/B1/human_review.csv
 ```
 
-### 7. Write scores.csv
+### 8. Write scores.csv
 
-This step merges the checks, grades, audits and human scores. It finds `human_review_key.csv` next to `--human` by itself.
+This step merges the checks, fact grades, grades, audits and human scores. It finds `human_review_key.csv` next to `--human` by itself.
+
+- **Deferred facts:** `scores` refuses a run that has deferred facts and no fact grade, and it names the runs. Run `grade-facts` first. A run with an infra error, a `context_too_long` run or a run with a human score is skipped by this check.
 
 ```bash
 uv run pharma-score scores --results-dir eval/results/B1 \
@@ -317,7 +332,7 @@ uv run pharma-score scores --results-dir eval/results/B1 \
 
 - **Commit the key:** The review is over once the human scores are merged. Commit the key then, so others can audit the scores. git ignores the file, so add it with `git add -f eval/results/B1/human_review_key.csv`.
 
-### 8. Write the report
+### 9. Write the report
 
 The report uses 10,000 bootstrap resamples and seed 0 by default, as the analysis plan fixes.
 
@@ -508,6 +523,9 @@ uv run pharma-infra env check
 | Exit 3 after `pharma-eval run` | Some runs still failed after their retries. | Fix the platform, then run the same command with `--rerun-infra`. |
 | Many Genie answers time out | Genie took longer than `timeout_s: 180`. | Keep those runs. A Genie timeout is a result, not an infra failure. |
 | `warning: ... is in neither answer key` | A question has no entry in the eval or holdout key. | Add the key entry, or pass `--holdout-key` with the right file. |
+| `runs [...] have deferred facts and no checker score; run pharma-score grade-facts` | A run has deferred facts and no fact grade. | Run `uv run pharma-score grade-facts`, then run `scores` again. |
+| `fact grader replies of runs [...] did not parse; a rerun of grade-facts retries them`, exit 1 | The fact grader returned a reply that is not valid JSON. | Run `uv run pharma-score grade-facts` again. It retries only those runs and stale ones. |
+| `... have no deferred list, so the file is from an older checker` | `checks.jsonl` came from a checker before mixed scoring. | Run `uv run pharma-score check` again. |
 | `human_review.csv exists; move it before drawing a new sample` | An earlier sample is in the batch folder. | Move both `human_review*.csv` files aside if you want a new draw. |
 | `... has review ids but ... human_review_key.csv does not exist` | The key file is missing or in another folder. | Put the key next to the review file, or pass `--human-key`. |
 | `pharma-infra teardown all` exits 1 | One or more steps failed. | Run the owning command for each listed step by hand. A resource left running keeps billing. |
