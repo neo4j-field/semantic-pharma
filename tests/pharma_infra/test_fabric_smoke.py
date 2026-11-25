@@ -192,6 +192,10 @@ def test_smoke_load_api(make_ctx, shell, data_dbo, capsys) -> None:  # type: ign
         "  1 NDC string NULL",
         f"+ GET {DFS}?resource=filesystem&directory={LH}/Tables/dbo&recursive=false",
         f"+ HEAD {BLOB}/{LH}/{DBO_TABLE} # existence check",
+        f"+ GET {BASE}/workspaces/{WS}, then GET {BASE}/workspaces/{WS}/"
+        f"lakehouses/{LH} # target check",
+        "+ GET https://onelake.table.fabric.microsoft.com/delta/"
+        f"{WS}/{LH}/api/2.1/unity-catalog/tables/{LH}.dbo.{TABLE}",
     ):
         assert line in captured.err
     assert len(list(ctx.log_dir.glob("fabric_smoke_load_*.log"))) == 1
@@ -342,6 +346,8 @@ def test_smoke_load_dry_run_labels_the_rest_calls_and_sends_nothing(
     assert idle.received == []
     err = capsys.readouterr().err
     for line in (
+        f"+ GET {BASE}/workspaces/{WS}, then GET {BASE}/workspaces/{WS}/"
+        f"lakehouses/{LH} # target check",
         f"+ PUT, PATCH append, PATCH flush {DFS}/{LH}/Files/smoke/"
         "MATERIAL_NDC_XREF.parquet",
         f"+ POST {BASE}/workspaces/{WS}/lakehouses/{LH}/schemas/dbo/tables/"

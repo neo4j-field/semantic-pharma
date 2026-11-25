@@ -219,7 +219,9 @@ def _smoke_load_api(
     spec = smoke_table_spec(ctx.get("FABRIC_LAKEHOUSE_NAME"), table, parquet)
     workspace_id = ctx.get("FABRIC_WORKSPACE_ID")
     lakehouse_id = ctx.get("FABRIC_LAKEHOUSE_ID")
-    lakehouse = f"{FABRIC_API}/workspaces/{workspace_id}/lakehouses/{lakehouse_id}"
+    workspace = f"{FABRIC_API}/workspaces/{workspace_id}"
+    lakehouse = f"{workspace}/lakehouses/{lakehouse_id}"
+    ctx.log(f"+ GET {workspace}, then GET {lakehouse} # target check")
     ctx.log(
         "+ PUT, PATCH append, PATCH flush "
         f"{ONELAKE_DFS}/{workspace_id}/{lakehouse_id}/{remote_file}"

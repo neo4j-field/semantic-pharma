@@ -56,6 +56,7 @@ from ..azure_replay import (
     StaticCredential,
     load_fixture,
 )
+from ..pharma_load.test_fabric_loader import _ids_in_upper_case
 from .conftest import ContextFactory
 from .test_fabric_smoke import BASE as FABRIC
 from .test_fabric_smoke import BLOB, DFS, LH, WS, dfs, fabric, sent
@@ -127,7 +128,8 @@ REFRESH = ("lakehouse_get", "refresh_202", "operation_succeeded", "refresh_resul
 
 
 # The workspace and Lakehouse GETs of verify_target, which match ENV.
-VERIFY = (fabric("workspace_get"), fabric("lakehouse_get"))
+VERIFY_NAMES = ("workspace_get", "lakehouse_get")
+VERIFY = tuple(fabric(name) for name in VERIFY_NAMES)
 VERIFY_SENT = [
     ("GET", f"/v1/workspaces/{WS}"),
     ("GET", f"/v1/workspaces/{WS}/lakehouses/{LH}"),
@@ -352,6 +354,29 @@ def test_an_empty_lakehouse_name_is_the_default_and_still_checked(make_ctx) -> N
         teardown.smoke(ctx, keep_fabric_table=False)
     assert ctx.get("FABRIC_LAKEHOUSE_NAME") == DEFAULT_LAKEHOUSE
     assert sent(transport) == VERIFY_SENT
+
+
+# Ids with hex letters, so an upper-case id in a body differs from the setting.
+HEX_WS = "aaaaaaaa-1111-4111-8111-111111111111"
+HEX_LH = "bbbbbbbb-3333-4333-8333-333333333333"
+
+
+def _at_hex_ids(fixture: Fixture) -> Fixture:
+    text = fixture.model_dump_json().replace(WS, HEX_WS).replace(LH, HEX_LH)
+    return Fixture.model_validate_json(text)
+
+
+def test_teardown_smoke_matches_ids_in_any_case(make_ctx) -> None:  # type: ignore[no-untyped-def]
+    # Fabric may answer with the ids in upper case. The check still passes.
+    upper = [_ids_in_upper_case(name, HEX_WS, HEX_LH) for name in VERIFY_NAMES]
+    files = [dfs("head_found", "Files/smoke"), delete("Files/smoke")]
+    env = {**ENV, "FABRIC_WORKSPACE_ID": HEX_WS, "FABRIC_LAKEHOUSE_ID": HEX_LH}
+    transport, ctx = over(
+        make_ctx, [*upper, *map(_at_hex_ids, files)], env=env, workspace=_workspace()
+    )
+    assert teardown.smoke(ctx, keep_fabric_table=True) == 0
+    transport.assert_all_used()
+    assert sent(transport)[-1] == ("DELETE", f"/{HEX_WS}/{HEX_LH}/Files/smoke")
 
 
 # The workspaceId in fabric/lakehouse_get_other_workspace.json.
@@ -605,18 +630,16 @@ def test_capacity_paused_is_false_without_the_settings(make_ctx) -> None:  # typ
         assert transport.received == []
 
 
-def test_teardown_all_goes_on_after_a_onelake_error(make_ctx, steps, capsys) -> None:  # type: ignore[no-untyped-def]
-    steps_smoke = teardown.smoke
-    try:
-        teardown.smoke = REAL_SMOKE  # type: ignore[assignment]
-        transport, ctx = over(
-            make_ctx,
-            [*VERIFY, *VERIFY, dfs("head_403", "Files/smoke")],
-            workspace=_workspace(),
-        )
-        assert teardown.teardown_all(ctx) == 1
-    finally:
-        teardown.smoke = steps_smoke  # type: ignore[assignment]
+def test_teardown_all_goes_on_after_a_onelake_error(  # type: ignore[no-untyped-def]
+    make_ctx, steps, monkeypatch, capsys
+) -> None:
+    monkeypatch.setattr(teardown, "smoke", REAL_SMOKE)
+    transport, ctx = over(
+        make_ctx,
+        [*VERIFY, *VERIFY, dfs("head_403", "Files/smoke")],
+        workspace=_workspace(),
+    )
+    assert teardown.teardown_all(ctx) == 1
     transport.assert_all_used()
     assert steps.calls == [s for s in ORDER if s not in {"smoke", "aura delete"}]
     err = capsys.readouterr().err
