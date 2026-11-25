@@ -113,9 +113,12 @@ def shell_overrides(
 def _assignment(name: str, value: str) -> str:
     """One ``NAME=value`` line that bash ``source`` and read_env_file both read
     as ``value``."""
-    if "\n" in value or "\r" in value:
+    # update_env splits the file with str.splitlines, which breaks on more
+    # characters than \n and \r.
+    if value.splitlines() not in ([], [value]):
         raise EnvFileError(f"{name}: a value cannot hold a line break")
-    if not value or shlex.quote(value) == value:
+    # zsh reads an unquoted word that starts with = as a command path.
+    if not value or (shlex.quote(value) == value and not value.startswith("=")):
         return f"{name}={value}"
     if "'" not in value and "\\" not in value:
         return f"{name}='{value}'"

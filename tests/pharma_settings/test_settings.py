@@ -78,6 +78,9 @@ def test_the_sample_reads_as_the_shlex_reader_read_it() -> None:
         (r"A=back\ slash", r"back\ slash", "back slash"),
         (r"A='it\'s'", "it's", None),
         ("A = spaced", "spaced", None),
+        ("A=b#c", "b#c", "b"),
+        ('A=pre"q r"', 'pre"q r"', "preq r"),
+        (r"A='a\\b'", "a\\b", r"a\\b"),
     ],
     ids=[
         "unquoted spaces",
@@ -86,6 +89,9 @@ def test_the_sample_reads_as_the_shlex_reader_read_it() -> None:
         "backslash outside quotes",
         "escaped single quote",
         "spaces around equals",
+        "hash inside a word",
+        "quotes inside a word",
+        "two backslashes in single quotes",
     ],
 )
 def test_the_known_differences_from_the_shlex_reader(
@@ -105,6 +111,16 @@ def test_double_quote_escapes_are_decoded(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
     env_file.write_text('A="tab\\there \\"q\\" back\\\\slash"\n')
     assert read_env_file(env_file) == {"A": 'tab\there "q" back\\slash'}
+
+
+def test_a_line_the_shlex_writer_wrote_for_a_single_quote_raises(
+    tmp_path: Path,
+) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text("A=" + shlex.quote("it's") + "\n")
+    assert _shlex_reader(env_file) == {"A": "it's"}
+    with pytest.raises(EnvFileError, match=r"\.env:1: expected NAME=value"):
+        read_env_file(env_file)
 
 
 def test_references_are_not_expanded(tmp_path: Path) -> None:
@@ -226,6 +242,7 @@ def test_update_env_follows_a_symlink(tmp_path: Path) -> None:
     [
         ("plain-1.2/x@y:z", "plain-1.2/x@y:z"),
         ("has space", "'has space'"),
+        ("=x", "'=x'"),
         ("a$b `c` #d", "'a$b `c` #d'"),
         ("it's", '"it\'s"'),
         ("back\\slash", '"back\\\\slash"'),
@@ -252,6 +269,18 @@ def test_update_env_refuses_a_value_no_quoting_keeps_for_both(
     env_file = tmp_path / ".env"
     with pytest.raises(EnvFileError, match="A: a value cannot hold"):
         update_env({"A": value}, env_file)
+    assert not env_file.exists()
+
+
+@pytest.mark.parametrize(
+    "char", ["\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"]
+)
+def test_update_env_refuses_every_character_splitlines_breaks_on(
+    tmp_path: Path, char: str
+) -> None:
+    env_file = tmp_path / ".env"
+    with pytest.raises(EnvFileError, match="line break"):
+        update_env({"A": f"x{char}y"}, env_file)
     assert not env_file.exists()
 
 
