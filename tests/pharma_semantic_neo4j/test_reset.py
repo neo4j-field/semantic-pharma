@@ -288,20 +288,66 @@ def test_a_refusal_is_a_settings_error() -> None:
 
 
 SCORED_OUT = Path("semantic/neo4j/snapshot/layer.cypher")
+# The real repo's snapshot directory, from this file's place in the tree and not
+# from cli or cypher.
+REPO_SNAPSHOT_DIR = Path(__file__).resolve().parents[2] / SCORED_OUT.parent
 
 
-def test_a_dev_reset_without_out_is_refused(
+@pytest.fixture
+def repo_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """tmp_path as a stand-in repo root: the cwd, with cli.SNAPSHOT_OUT under it."""
+    monkeypatch.setattr(cli, "SNAPSHOT_OUT", tmp_path / SCORED_OUT)
+    monkeypatch.chdir(tmp_path)
+    return tmp_path
+
+
+def _outside(snapshot_dir: Path) -> str:
+    return f"outside {snapshot_dir.as_posix()}/"
+
+
+def test_the_snapshot_default_is_anchored_to_the_repo_root() -> None:
+    expected = REPO_SNAPSHOT_DIR / "layer.cypher"
+    assert cli.SNAPSHOT_OUT.is_absolute()
+    assert expected == cli.SNAPSHOT_OUT
+    assert (expected.parent.parent / "schema.cypher").is_file()
+
+
+def test_a_dev_reset_from_another_cwd_into_the_repo_snapshot_dir_is_refused(
     cli_env: CliEnv,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    # The relative default resolved against the cwd let an absolute --out into
+    # the real snapshot directory pass. The stub stops any write if it does.
+    calls: list[Neo4jSettings] = []
+
+    def refuse(settings: Neo4jSettings) -> None:
+        calls.append(settings)
+        raise AssertionError("reset connected")
+
+    monkeypatch.setattr(cli, "connect", refuse)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv(INSTANCE_VAR, "dev")
+    out = REPO_SNAPSHOT_DIR / "dev.cypher"
+    assert not out.exists()
+    assert main(["reset", "--expect-db-id", DB_ID, "--out", str(out)]) == 2
+    assert _outside(REPO_SNAPSHOT_DIR) in capsys.readouterr().err
+    assert calls == []
+    assert not out.exists()
+
+
+def test_a_dev_reset_without_out_is_refused(
+    cli_env: CliEnv,
+    repo_root: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv(INSTANCE_VAR, "dev")
     assert main(["reset", "--expect-db-id", DB_ID]) == 2
-    assert "outside semantic/neo4j/snapshot/" in capsys.readouterr().err
+    assert _outside(repo_root / SCORED_OUT.parent) in capsys.readouterr().err
     assert cli_env.connect.calls == []
-    assert not (tmp_path / "semantic").exists()
+    assert not (repo_root / "semantic").exists()
 
 
 @pytest.mark.parametrize(
@@ -317,59 +363,73 @@ def test_a_dev_reset_without_out_is_refused(
 def test_a_dev_reset_into_the_scored_snapshot_directory_is_refused(
     out: str,
     cli_env: CliEnv,
+    repo_root: Path,
     monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.chdir(tmp_path)
+    # Relative outs are relative to the cwd, the stand-in repo root.
     monkeypatch.setenv(INSTANCE_VAR, "dev")
-    argv = ["reset", "--expect-db-id", DB_ID, "--out", out.format(tmp=tmp_path)]
+    argv = ["reset", "--expect-db-id", DB_ID, "--out", out.format(tmp=repo_root)]
     assert main(argv) == 2
-    assert "outside semantic/neo4j/snapshot/" in capsys.readouterr().err
+    assert _outside(repo_root / SCORED_OUT.parent) in capsys.readouterr().err
     assert cli_env.connect.calls == []
-    assert not (tmp_path / "semantic").exists()
+    assert not (repo_root / "semantic").exists()
 
 
 def test_a_dev_reset_writes_an_out_outside_the_scored_directory(
-    cli_env: CliEnv, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    cli_env: CliEnv, repo_root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.chdir(tmp_path)
     monkeypatch.setenv(INSTANCE_VAR, "dev")
-    out = tmp_path / "dev" / "layer.cypher"
+    out = repo_root / "dev" / "layer.cypher"
     assert main(["reset", "--expect-db-id", DB_ID, "--out", str(out)]) == 0
     assert out.read_text(encoding="utf-8") == export(ResetGraph()).text
     assert len(cli_env.connect.calls) == 1
-    assert not (tmp_path / "semantic").exists()
+    assert not (repo_root / "semantic").exists()
 
 
 def test_a_scored_reset_without_out_writes_the_snapshot_default(
     cli_env: CliEnv,
+    repo_root: Path,
     monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.chdir(tmp_path)
     monkeypatch.setenv(INSTANCE_VAR, "scored")
     assert main(["reset", "--expect-db-id", DB_ID]) == 0
     snapshot = export(ResetGraph())
-    assert (tmp_path / SCORED_OUT).read_text(encoding="utf-8") == snapshot.text
+    assert (repo_root / SCORED_OUT).read_text(encoding="utf-8") == snapshot.text
     assert capsys.readouterr().out.splitlines()[-1] == (
-        f"{snapshot.sha256}  {SCORED_OUT}"
+        f"{snapshot.sha256}  {repo_root / SCORED_OUT}"
+    )
+    assert len(cli_env.connect.calls) == 1
+
+
+def test_a_snapshot_without_out_writes_the_patched_default(
+    cli_env: CliEnv,
+    repo_root: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # main builds the parser, so the --out default is read after the patch.
+    monkeypatch.delenv(INSTANCE_VAR, raising=False)
+    assert main(["snapshot"]) == 0
+    snapshot = export(ResetGraph())
+    assert (repo_root / SCORED_OUT).read_text(encoding="utf-8") == snapshot.text
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        f"{snapshot.sha256}  {repo_root / SCORED_OUT}"
     )
     assert len(cli_env.connect.calls) == 1
 
 
 def test_an_unset_selector_is_refused_before_the_out_check(
     cli_env: CliEnv,
+    repo_root: Path,
     monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.chdir(tmp_path)
     monkeypatch.delenv(INSTANCE_VAR, raising=False)
     assert main(["reset", "--expect-db-id", DB_ID]) == 2
     err = capsys.readouterr().err
     assert INSTANCE_VAR in err
     assert "outside" not in err
     assert cli_env.connect.calls == []
-    assert not (tmp_path / "semantic").exists()
+    assert not (repo_root / "semantic").exists()

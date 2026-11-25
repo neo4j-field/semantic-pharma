@@ -8,7 +8,7 @@ unset reads NEO4J_*. The selector is read from the shell only, never from .env.
 refuses a localhost URI, and refuses before any write unless ``db.info()`` returns
 exactly that id. It then wipes the graph, runs the build and writes the snapshot,
 all on one connection. A scored reset writes the snapshot path by default. A dev
-reset needs ``--out`` outside semantic/neo4j/snapshot/.
+reset needs ``--out`` outside the repo's semantic/neo4j/snapshot/.
 ``build --dry-run`` and ``render`` never connect.
 """
 
@@ -60,7 +60,7 @@ from pharma_semantic.shared.reference import load_imported
 from pharma_semantic.shared.tool_contract import ToolResult
 from pharma_settings.neo4j_instance import INSTANCE_VAR
 
-SNAPSHOT_OUT = Path("semantic/neo4j/snapshot/layer.cypher")
+SNAPSHOT_OUT = cypher.CYPHER_DIR / "snapshot" / "layer.cypher"
 
 
 def _inputs(args: argparse.Namespace) -> BuildInputs:
