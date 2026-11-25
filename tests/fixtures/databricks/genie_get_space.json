@@ -1,0 +1,19 @@
+{
+  "doc": "Hand-built, not recorded live. It has the shape of GET /api/2.0/genie/spaces/{space_id}?include_serialized_space=true as databricks-sdk 0.170.0 parses it into GenieSpace. Recording against the live workspace needs the user's approval. The round-trip test puts the committed serialized_space and the test's space id in place of the samples here.",
+  "request": {
+    "method": "GET",
+    "path": "/api/2.0/genie/spaces/{space_id}",
+    "query": {"include_serialized_space": true}
+  },
+  "response": {
+    "space_id": "{space_id}",
+    "title": "Pharma Genie Agent",
+    "description": "Curated Genie Agent.",
+    "warehouse_id": "{warehouse_id}",
+    "parent_path": "/Workspace/Shared/pharma",
+    "etag": "1764064800000",
+    "create_time": "2026-11-25T10:00:00Z",
+    "update_time": "2026-11-25T10:00:00Z",
+    "serialized_space": "{\"version\":2}"
+  }
+}

@@ -1,5 +1,5 @@
 """``pharma-dbx``: compile, deploy, validate and snapshot the Databricks semantic
-layer."""
+layer, and export the live Genie space."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from pharma_semantic.databricks import deploy, validate
+from pharma_semantic.databricks import deploy, genie_export, validate
 from pharma_semantic.databricks.compile import compile_all
 from pharma_semantic.databricks.context import load_context
 from pharma_semantic.databricks.snapshot import snapshot_dir
@@ -159,6 +159,19 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         help="Hash this exported serialized_space instead of the compiled one.",
     )
+
+    g = sub.add_parser(
+        "genie-export",
+        help="Write the live Genie space's serialized_space to --out. Read-only.",
+        description="Read the Genie space in PHARMA_GENIE_SPACE_ID and write "
+        '{"serialized_space": ...} to --out, for snapshot --serialized-space.',
+    )
+    g.add_argument("--out", type=Path, required=True, help="The file to write.")
+    g.add_argument(
+        "--profile",
+        default=os.environ.get("DATABRICKS_CONFIG_PROFILE"),
+        help="Databricks config profile. Defaults to DATABRICKS_CONFIG_PROFILE.",
+    )
     return parser
 
 
@@ -270,6 +283,12 @@ def main(argv: list[str] | None = None) -> int:
                 print(
                     json.dumps(snapshot_dir(args.dir, args.serialized_space), indent=2)
                 )
+            case "genie-export":
+                space_id = genie_export.space_id(_deployment_vars([]))
+                workspace = deploy.workspace_client(args.profile)
+                text = genie_export.export_space(workspace.genie, space_id)
+                genie_export.write_export(args.out, text)
+                print(f"wrote {args.out}")
     except (ConfigError, FileNotFoundError) as exc:
         print(f"pharma-dbx: {exc}", file=sys.stderr)
         return EXIT_CONFIG
