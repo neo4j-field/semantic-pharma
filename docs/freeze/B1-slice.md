@@ -22,5 +22,5 @@
 - **Aura instance:** Aura instance 1, given by the user via NEO4J_URI, running at 2026-11-25T16:00:24Z (epoch 1795622424, first good check). Not resumed by pharma-infra.
 - **Aura left running:** yes, left running, per the user.
 - **Ruling:** The freeze is the harness at 620023f. Nothing from langgraph integration merges into the run line before the real pilot and the full benchmark are scored.
-- **Superseded:** On 2026-11-25, sem1 ruled that the pilot and B1 run from the merged main tip, because 620023f cannot run the Stage 1 grader. That Stage 1 move to main supersedes the Ruling's rule that nothing merges before the pilot and the full benchmark are scored.
+- **Superseded:** sem1 ruled at about 18:05Z on 2026-11-25 that the pilot and B1 run from the final merge tip, once the user approves the merge to main. The reason is that 620023f cannot run the Stage 1 grader. This ruling is the exception the Ruling allows, so the rule that nothing merges before the pilot and the full benchmark are scored no longer applies. The pilot and B1 each get their own new freeze record, docs/freeze/PILOT.md and docs/freeze/B1.md. The change is recorded in the "2026-11-25, run commit" entry of docs/analysis-plan.md.
 - **Record commit:** This record is committed in its own docs-only commit after 620023f. The run commit is 620023f, not the record's commit.
