@@ -6,6 +6,43 @@ One shared knowledge source feeds both semantic layers. The source lives in `sem
 
 Related docs: [architecture.md](architecture.md), [pipeline.md](pipeline.md), [evaluation.md](evaluation.md), [runbooks/local-dev.md](runbooks/local-dev.md), [runbooks/fabric-databricks.md](runbooks/fabric-databricks.md), [runbooks/neo4j-aura.md](runbooks/neo4j-aura.md) and [runbooks/eval-and-teardown.md](runbooks/eval-and-teardown.md).
 
+## Overview
+
+A knowledge layer gives an AI agent the business knowledge that raw tables lack. A table shows column names and values. It does not say which table is out of date, how a metric is computed, or which data a policy forbids. The layer supplies those answers, so the agent writes correct queries and follows the rules.
+
+The project builds two layers from one set of knowledge files. One layer lives in Databricks. The other lives in a Neo4j graph. Both hold the same facts, so the test compares the platforms and not the knowledge.
+
+- **Shared knowledge:** One set of files holds every business fact. It covers business terms, metric formulas, business rules, data-use policies, how tables join, which tables are out of date, and reference data that no warehouse holds.
+- **Check before build:** A check confirms that every table and column the knowledge names exists in the generated data. A wrong name stops the build.
+- **Two builds:** One build turns the knowledge into Databricks objects. A second build turns the same knowledge into a graph. Neither build reads the other's output.
+- **Same tools:** Both layers offer four tools that take the same inputs and return the same facts. They trace supplier exposure, look up lead times, fetch reference data and check a policy.
+- **Frozen before the test:** Each layer records a fingerprint of its contents before the scored runs. A changed layer gets a different fingerprint, so any change during the test shows.
+
+### Databricks layer
+
+The Databricks layer spreads the knowledge across several Databricks features. The agent in arm D reaches it mostly through Genie, the Databricks assistant that turns a question into SQL.
+
+- **Descriptions on the tables:** Each table and column gets a plain description of what it holds and how to use it. The descriptions tell Genie and the agent what the data means.
+- **Metrics defined once:** Each of the 11 business metrics gets one fixed formula. Genie uses the fixed formula, so it does not rebuild the math and get it wrong.
+- **Trust labels:** Approved tables and metrics get a certified label. Out-of-date tables get a deprecated label, so the agent knows to avoid them.
+- **Built-in protection:** Databricks hides patient keys and limits who sees sales goals. These rules apply to every query, whoever runs it.
+- **Stored reference data:** Reference data, policies and past decisions are loaded as tables. The agent can query facts that no warehouse table holds.
+- **Helper functions:** Four SQL functions do multi-step work. One walks the bill of materials from a supplier to the finished products.
+- **Genie space:** A curated Genie room holds the approved tables, the metrics, the functions, written instructions and example questions. It leaves out tables the agent should avoid.
+- **Fabric data:** The supply data lives in Microsoft Fabric. Databricks shows those tables in place without copying them, so Genie and the functions can join both platforms.
+
+### Neo4j layer
+
+The Neo4j layer puts the knowledge into one connected graph. The agent in arm N reaches it through graph tools that follow the links between facts.
+
+- **Map of the data:** The graph holds a node for every database, schema, table and column on both platforms. The agent sees both platforms in one place.
+- **Business meaning:** Business terms, metrics, rules and policies are nodes too. Each one links to the tables and columns it describes.
+- **Linked terms:** Business terms link to each other, such as a product to its brand. The agent follows a link to find related facts.
+- **Supply network:** The bill of materials is loaded as links from part to product. A trace from a supplier to the affected products is a walk along those links.
+- **Reference data:** Contracts, lead times, regions and past decisions are typed nodes. The agent looks them up by name.
+- **Context search:** One tool takes a question and returns the matching terms, tables, rules, policies and past decisions. The agent gets the context it needs in one call.
+- **Safe rebuild:** A rebuild updates each node in place and removes nodes that left the knowledge. Running the build twice gives the same graph.
+
 ## The shared knowledge
 
 `semantic/shared/knowledge/` holds 13 YAML files.
@@ -36,43 +73,23 @@ Run these commands before either layer compiles.
 
 ## Databricks layer: pharma-dbx
 
-`pharma-dbx compile` reads the manifest, the knowledge, the dev questions and the reference rows. It takes the reference rows from `--data` with hash checks, or from the imported reference files. The compiler writes deployment artifacts to `data/semantic/databricks/` by default. The committed reference uses the test fixtures. Compile tests verify the artifact structure and deployment targets.
+`pharma-dbx` builds the Databricks layer in two steps. The compile step turns the shared knowledge into files on disk. The deploy step loads those files into Databricks.
 
-### Compiled files
+- **Compile:** The compile step reads the knowledge, the data list, the dev questions and the reference data. It writes SQL scripts, metric definitions and a Genie space definition. Two compiles of the same inputs write the same files.
+- **Deploy:** The deploy step runs the compiled files against the workspace in three phases. The first phase creates the tables, functions and metric views. The second phase adds the descriptions, trust labels and protection rules. The third phase creates the Genie space.
+- **Safe to repeat:** Every deploy step can run again without harm. A data reload can wipe the descriptions and labels, so each deploy adds them back.
+- **Curated Genie space:** The Genie space holds only approved tables, metrics and functions, plus instructions and example questions. The compile stops when the space grows past Genie's size limits.
+- **Fingerprint:** The compile records one hash of the Genie space, the metric views and the metadata. The freeze uses this hash to show the layer did not change.
 
-- **`sql/00_schemas.sql`:** The file creates the `metrics`, `ref`, `tools` and `memory` schemas in `pharma_semantic`.
-- **`sql/10_uc_comments.sql`:** The file sets rich table and column comments from the concepts, descriptions and rules.
-- **`sql/20_constraints.sql`:** The file sets informational primary and foreign keys from the join paths.
-- **`sql/30_certification.sql`:** The file sets the `system.certification_status` tag on tables and ratified metric views.
-- **`sql/40_governance.sql`:** The file creates the governance functions and sets the column mask and row filter on each table.
-- **`sql/41_governance_abac.sql`:** The file holds the ABAC variant of the same controls.
-- **`sql/50_reference_load*.sql`:** Load the reference sets, policies, table status and prior decisions into tables.
-- **`sql/60_functions*.sql`:** Create the four mirrored UC functions. They walk the bill of materials with a recursive CTE.
-- **`sql/61_functions_bounded*.sql`:** Hold a fixed-depth version of the trace and lead time functions. It is a fallback for a workspace without recursive CTE support.
-- **`sql/70_metric_views*.sql`:** Create the 11 metric views from `metric_views/*.yaml`.
-- **`sql/80_domain_tags.sql`:** The file tags each table and metric view with its domain.
-- **`genie/`:** The folder holds the Genie space. `serialized_space.json` is the readable form, and `space.json` is the API request body.
-- **`knowledge/`:** The folder holds `domains.json` and `pages.json`. The compile writes 7 domains and 28 pages.
-- **`uc_metadata.json`:** The file records every comment, constraint, certification tag, governance control, function and domain.
-- **`deploy_plan.json`:** The file lists every deploy step in order.
-- **`snapshot.json`:** The file holds the layer snapshot hash.
-- **`compile_report.md`:** The file reports counts, Genie limit use, trims and the objects left out of Genie.
+The file list, the Genie space rules and the deploy options are in [Databricks build details](#databricks-build-details) at the end of this page.
 
-### Genie space
+### How arm D uses the layer
 
-The space holds the certified tables, the ratified metric views, the mirrored functions, text instructions and knowledge snippets. Example SQL comes from the dev questions DEV01 to DEV10. DEV08 has no example, because it expects a refusal. The space leaves out deprecated and sandbox tables, `pathpt_lvl`, `paid_rate_rep_v1` and the bounded functions. The compiler checks Genie's limits. A space over the limit of 200 knowledge store snippets fails the compile with a `CompileError`. The error lists the biggest contributors. The current compile uses 40 of 50 data sources.
+The rich metadata does not reach the agent through the base `describe_table`. That tool serves the same frozen metadata to every arm, so the base tools give arm D no extra knowledge. Arm D reaches the layer through three tools of its own.
 
-### Deploy
-
-`pharma-dbx deploy` runs `deploy_plan.json` in three phases.
-
-- **Build:** The build phase creates the schemas, loads the reference sets and creates the governance functions, the UC functions and the metric views.
-- **Metadata:** The metadata phase sets comments, constraints, certification tags, governance controls, tag policies and domain tags. The tag policies run before the domain tags. A data reload can wipe this metadata, so deploy re-applies it on every run.
-- **Knowledge:** The knowledge phase creates the domains, pages and the Genie space. Deploy finds the Genie space by `GENIE_SPACE_ID`, or by the same title and parent path. It updates a found space with PATCH and creates a new one with POST.
-
-> **Known today (2026-11-24):** The Pages API is gated at the account level, so the live deploy skips the `pages` section. Every other section is deployed.
-
-Every step is safe to run again. `--dry-run` prints the steps without running them. `--only build|metadata|knowledge` runs one phase. `--governance direct|abac` picks the governance variant, and `direct` is the default. The `abac` variant creates the governed tag `pharma_governance` in its first step, before its policies. The tag allows only the values `pol_phi_02` and `pol_ic_03`, which are the policy ids in use.
+- **`genie_ask`:** The tool hands a question to the Genie space. Genie uses the table comments, metric views, instructions and example SQL to write and run the SQL. The tool returns Genie's answer, its SQL and the result rows.
+- **`uc_describe`:** The tool returns the rich comments, tags and definition of one table, view, metric view or function. The agent reads the layer's metadata directly.
+- **`uc_*` tools:** The four mirrored tools each call one UC function in `pharma_semantic.tools`. The functions do multi-step work, such as walking the bill of materials.
 
 ## Neo4j layer: pharma-neo
 
@@ -116,3 +133,43 @@ Both layers offer the same four tools with the same inputs. Arm N reads the grap
 - **Output shape:** Arm N returns nested JSON from the Cypher in `tools.cypher`. Arm D returns the function's result rows.
 - **Execution:** Arm D handlers run one SELECT as the role principal. UC masks and filters apply to that statement, and it appears in `meta.sql`. Arm N tools run Cypher, so their `meta.sql` is empty.
 - **Context:** Arm N's `get_context` has no single arm D twin. Arm D covers the same need with `genie_ask` and `uc_describe`.
+
+## Databricks build details
+
+`pharma-dbx compile` reads the manifest, the knowledge, the dev questions and the reference rows. It takes the reference rows from `--data` with hash checks, or from the imported reference files. It writes everything to the gitignored `data/semantic/databricks/` by default. The committed copy in `semantic/databricks/` is compiled from the test fixtures, and tests check its file layout and deploy targets. The output is deterministic, so two runs on the same inputs write the same bytes.
+
+### Compiled files
+
+- **`sql/00_schemas.sql`:** The file creates the `metrics`, `ref`, `tools` and `memory` schemas in `pharma_semantic`.
+- **`sql/10_uc_comments.sql`:** The file sets rich table and column comments from the concepts, descriptions and rules.
+- **`sql/20_constraints.sql`:** The file sets informational primary and foreign keys from the join paths.
+- **`sql/30_certification.sql`:** The file sets the `system.certification_status` tag on tables and ratified metric views.
+- **`sql/40_governance.sql`:** The file creates the governance functions and sets the column mask and row filter on each table.
+- **`sql/41_governance_abac.sql`:** The file holds the ABAC variant of the same controls.
+- **`sql/50_reference_load*.sql`:** The files load the reference sets, policies, table status and prior decisions into tables.
+- **`sql/60_functions*.sql`:** The files create the four mirrored UC functions. They walk the bill of materials with a recursive CTE.
+- **`sql/61_functions_bounded*.sql`:** The files hold a fixed-depth version of the trace and lead time functions. It is a fallback for a workspace without recursive CTE support.
+- **`sql/70_metric_views*.sql`:** The files create the 11 metric views from `metric_views/*.yaml`.
+- **`sql/80_domain_tags.sql`:** The file tags each table and metric view with its domain.
+- **`genie/`:** The folder holds the Genie space. `serialized_space.json` is the readable form, and `space.json` is the API request body.
+- **`knowledge/`:** The folder holds `domains.json` and `pages.json`. The compile writes 7 domains and 28 pages.
+- **`uc_metadata.json`:** The file records every comment, constraint, certification tag, governance control, function and domain.
+- **`deploy_plan.json`:** The file lists every deploy step in order.
+- **`snapshot.json`:** The file holds the layer snapshot hash.
+- **`compile_report.md`:** The file reports counts, Genie limit use, trims and the objects left out of Genie.
+
+### Genie space
+
+The space holds the certified tables, the ratified metric views, the mirrored functions, text instructions and knowledge snippets. Example SQL comes from the dev questions DEV01 to DEV10. DEV08 has no example, because it expects a refusal. The space leaves out deprecated and sandbox tables, `pathpt_lvl`, `paid_rate_rep_v1` and the bounded functions. The compiler checks Genie's limits. A space over the limit of 200 knowledge store snippets fails the compile with a `CompileError`. The error lists the biggest contributors. The current compile uses 40 of 50 data sources.
+
+### Deploy
+
+`pharma-dbx deploy` runs `deploy_plan.json` in three phases.
+
+- **Build:** The build phase creates the schemas, loads the reference sets and creates the governance functions, the UC functions and the metric views.
+- **Metadata:** The metadata phase sets comments, constraints, certification tags, governance controls, tag policies and domain tags. The tag policies run before the domain tags. A data reload can wipe this metadata, so deploy re-applies it on every run.
+- **Knowledge:** The knowledge phase creates the domains, pages and the Genie space. Deploy finds the Genie space by `GENIE_SPACE_ID`, or by the same title and parent path. It updates a found space with PATCH and creates a new one with POST.
+
+> **Known today (2026-11-24):** The Pages API is gated at the account level, so the live deploy skips the `pages` section. Every other section is deployed.
+
+Every step is safe to run again. `--dry-run` prints the steps without running them. `--only build|metadata|knowledge` runs one phase. `--governance direct|abac` picks the governance variant, and `direct` is the default. The `abac` variant creates the governed tag `pharma_governance` in its first step, before its policies. The tag allows only the values `pol_phi_02` and `pol_ic_03`, which are the policy ids in use.

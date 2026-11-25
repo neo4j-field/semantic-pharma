@@ -1,127 +1,141 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="840" viewBox="0 0 1200 840" font-family="Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+<svg xmlns="http://www.w3.org/2000/svg" width="1320" height="956" viewBox="0 0 1320 956" font-family="Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
 <title id="t">semantic-pharma architecture</title>
-<desc id="d">The generator writes data and golden answers. pharma-load loads Unity Catalog and a Fabric Lakehouse. One shared knowledge source compiles into the Databricks layer and the Neo4j Aura graph. The eval harness runs arms W, D and N and scores them.</desc>
+<desc id="d">A data generator builds fake company data and the answer keys. A loader puts the data into Databricks and Microsoft Fabric. Databricks reads the Fabric tables in place without copying them. One set of shared business facts builds two knowledge layers. The Databricks layer holds table descriptions, fixed metric formulas, helper functions and a Genie space. The Neo4j layer is a graph of the tables and the business facts that describe them. A test runner asks every question in three arms. Arm W uses the raw warehouse only, arm D adds the Databricks layer and Genie, and arm N adds the Neo4j graph. A scorer then checks facts, grades answers and audits policy.</desc>
 <defs>
 <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#334155"/></marker>
 <marker id="arrow-start" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#334155"/></marker>
 </defs>
-<rect x="0" y="0" width="1200" height="840" fill="#ffffff"/>
+<rect x="0" y="0" width="1320" height="956" fill="#ffffff"/>
 <text x="20" y="34" font-size="16" font-weight="bold" text-anchor="start" fill="#1f2937">semantic-pharma architecture</text>
-<text x="20" y="54" font-size="13" text-anchor="start" fill="#475569">One generated dataset on two platforms, two semantic layers from one knowledge source, one harness</text>
-<rect x="20" y="72" width="200" height="60" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="1.5"/>
-<text x="120.0" y="97.55" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">pharma-knowledge</text>
-<text x="120.0" y="115.55" font-size="12" text-anchor="middle" fill="#475569">validate · import-reference</text>
-<rect x="262" y="72" width="278" height="60" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="1.5"/>
-<text x="401.0" y="97.55" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">semantic/shared/knowledge/</text>
-<text x="401.0" y="115.55" font-size="12" text-anchor="middle" fill="#475569">13 YAML files · one source</text>
-<rect x="400" y="166" width="160" height="52" rx="8" fill="#fde8e1" stroke="#c2410c" stroke-width="1.5"/>
-<text x="480.0" y="187.55" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">pharma-dbx</text>
-<text x="480.0" y="205.55" font-size="12" text-anchor="middle" fill="#475569">compile · deploy</text>
-<rect x="730" y="166" width="160" height="52" rx="8" fill="#e0ecfb" stroke="#1d4ed8" stroke-width="1.5"/>
-<text x="810.0" y="187.55" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">pharma-neo</text>
-<text x="810.0" y="205.55" font-size="12" text-anchor="middle" fill="#475569">render · build</text>
+<text x="20" y="54" font-size="13" text-anchor="start" fill="#475569">Fake company data on two platforms, two knowledge layers built from the same business facts, and one test that compares them</text>
+<rect x="20" y="72" width="200" height="72" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="1.5"/>
+<text x="120" y="98" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">Knowledge checker</text>
+<text x="120" y="116" font-size="12" text-anchor="middle" fill="#475569">checks names against the data</text>
+<text x="120" y="132" font-size="12" text-anchor="middle" fill="#475569">imports reference data</text>
+<rect x="262" y="72" width="278" height="72" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="1.5"/>
+<text x="401" y="98" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">Shared knowledge</text>
+<text x="401" y="116" font-size="12" text-anchor="middle" fill="#475569">one set of business facts</text>
+<text x="401" y="132" font-size="12" text-anchor="middle" fill="#475569">for both layers</text>
+<rect x="390" y="166" width="180" height="52" rx="8" fill="#fde8e1" stroke="#c2410c" stroke-width="1.5"/>
+<text x="480" y="187.55" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">Databricks builder</text>
+<text x="480" y="205.55" font-size="12" text-anchor="middle" fill="#475569">compiles and deploys</text>
+<rect x="765" y="166" width="180" height="52" rx="8" fill="#e0ecfb" stroke="#1d4ed8" stroke-width="1.5"/>
+<text x="855" y="187.55" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">Neo4j builder</text>
+<text x="855" y="205.55" font-size="12" text-anchor="middle" fill="#475569">writes and loads the graph</text>
 <text x="488" y="244" font-size="12" text-anchor="start" fill="#475569">deploy</text>
-<text x="878" y="244" font-size="12" text-anchor="start" fill="#475569">build</text>
-<rect x="262" y="256" width="428" height="264" rx="8" fill="#fde8e1" stroke="#c2410c" stroke-width="1.5"/>
+<text x="863" y="244" font-size="12" text-anchor="start" fill="#475569">build</text>
+<rect x="262" y="256" width="468" height="262" rx="8" fill="#fde8e1" stroke="#c2410c" stroke-width="1.5"/>
 <text x="276" y="278" font-size="14" font-weight="bold" text-anchor="start" fill="#1f2937">Azure Databricks</text>
 <rect x="276" y="292" width="244" height="212" rx="8" fill="#ffffff" stroke="#c2410c" stroke-width="1.5"/>
 <text x="290" y="312" font-size="13" font-weight="bold" text-anchor="start" fill="#1f2937">Unity Catalog</text>
-<rect x="290" y="324" width="216" height="56" rx="8" fill="#fde8e1" stroke="#c2410c" stroke-width="1.5"/>
-<text x="398.0" y="340.55" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">pharma_semantic</text>
-<text x="398.0" y="356.55" font-size="12" text-anchor="middle" fill="#475569">metric views · UC functions</text>
-<text x="398.0" y="372.55" font-size="12" text-anchor="middle" fill="#475569">reference tables · arm D</text>
-<rect x="290" y="390" width="216" height="42" rx="8" fill="#fde8e1" stroke="#c2410c" stroke-width="1.5"/>
-<text x="398.0" y="407.55" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">pharma_demo</text>
-<text x="398.0" y="423.55" font-size="12" text-anchor="middle" fill="#475569">29 tables · 6 schemas</text>
-<rect x="290" y="442" width="216" height="48" rx="8" fill="#fde8e1" stroke="#c2410c" stroke-width="1.5"/>
-<text x="398.0" y="462.55" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">supply_demo</text>
-<text x="398.0" y="478.55" font-size="12" text-anchor="middle" fill="#475569">foreign catalog · 14 tables</text>
-<rect x="536" y="300" width="140" height="50" rx="8" fill="#ffffff" stroke="#c2410c" stroke-width="1.5"/>
-<text x="606.0" y="321.55" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">Genie space</text>
-<text x="606.0" y="337.55" font-size="12" text-anchor="middle" fill="#475569">arm D</text>
-<rect x="536" y="362" width="140" height="50" rx="8" fill="#ffffff" stroke="#c2410c" stroke-width="1.5"/>
-<text x="606.0" y="383.55" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">SQL warehouse</text>
-<text x="606.0" y="399.55" font-size="12" text-anchor="middle" fill="#475569">serverless</text>
-<rect x="536" y="440" width="140" height="60" rx="8" fill="#ffffff" stroke="#c2410c" stroke-width="1.5"/>
-<text x="606.0" y="466.05" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">query history</text>
-<text x="606.0" y="483.05" font-size="12" text-anchor="middle" fill="#475569">system.query.history</text>
-<rect x="720" y="256" width="170" height="108" rx="8" fill="#e0ecfb" stroke="#1d4ed8" stroke-width="1.5"/>
-<text x="734" y="278" font-size="14" font-weight="bold" text-anchor="start" fill="#1f2937">Neo4j Aura</text>
-<rect x="734" y="290" width="142" height="62" rx="8" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.5"/>
-<text x="805.0" y="309.55" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">knowledge graph</text>
-<text x="805.0" y="325.55" font-size="12" text-anchor="middle" fill="#475569">arm N layer</text>
-<text x="805.0" y="341.55" font-size="12" text-anchor="middle" fill="#475569">spans both platforms</text>
+<rect x="290" y="322" width="216" height="76" rx="8" fill="#fde8e1" stroke="#c2410c" stroke-width="1.5"/>
+<text x="398" y="341" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">Databricks layer, arm D</text>
+<text x="398" y="358" font-size="12" text-anchor="middle" fill="#475569">table descriptions</text>
+<text x="398" y="374" font-size="12" text-anchor="middle" fill="#475569">fixed metric formulas</text>
+<text x="398" y="390" font-size="12" text-anchor="middle" fill="#475569">helper functions, reference data</text>
+<rect x="290" y="406" width="216" height="40" rx="8" fill="#fde8e1" stroke="#c2410c" stroke-width="1.5"/>
+<text x="398" y="422" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">Commercial data</text>
+<text x="398" y="438" font-size="12" text-anchor="middle" fill="#475569">29 tables</text>
+<rect x="290" y="454" width="216" height="42" rx="8" fill="#fde8e1" stroke="#c2410c" stroke-width="1.5"/>
+<text x="398" y="471" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">Linked Fabric tables</text>
+<text x="398" y="487" font-size="12" text-anchor="middle" fill="#475569">14 tables, read in place</text>
+<rect x="536" y="298" width="180" height="62" rx="8" fill="#ffffff" stroke="#c2410c" stroke-width="1.5"/>
+<text x="626" y="318" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">Genie space</text>
+<text x="626" y="335" font-size="12" text-anchor="middle" fill="#475569">turns questions into SQL</text>
+<text x="626" y="351" font-size="12" text-anchor="middle" fill="#475569">for arm D</text>
+<rect x="536" y="372" width="180" height="50" rx="8" fill="#ffffff" stroke="#c2410c" stroke-width="1.5"/>
+<text x="626" y="393.55" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">SQL warehouse</text>
+<text x="626" y="409.55" font-size="12" text-anchor="middle" fill="#475569">runs every query</text>
+<rect x="536" y="436" width="180" height="50" rx="8" fill="#ffffff" stroke="#c2410c" stroke-width="1.5"/>
+<text x="626" y="457.55" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">Query log</text>
+<text x="626" y="473.55" font-size="12" text-anchor="middle" fill="#475569">records every query</text>
+<rect x="750" y="256" width="210" height="130" rx="8" fill="#e0ecfb" stroke="#1d4ed8" stroke-width="1.5"/>
+<text x="764" y="278" font-size="14" font-weight="bold" text-anchor="start" fill="#1f2937">Neo4j Aura</text>
+<rect x="764" y="290" width="182" height="84" rx="8" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.5"/>
+<text x="855" y="309" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">Neo4j layer, arm N</text>
+<text x="855" y="326" font-size="12" text-anchor="middle" fill="#475569">graph of the tables on both</text>
+<text x="855" y="342" font-size="12" text-anchor="middle" fill="#475569">platforms and the business</text>
+<text x="855" y="358" font-size="12" text-anchor="middle" fill="#475569">facts that describe them</text>
 <rect x="262" y="560" width="428" height="184" rx="8" fill="#dff3ee" stroke="#0f766e" stroke-width="1.5"/>
 <text x="276" y="582" font-size="14" font-weight="bold" text-anchor="start" fill="#1f2937">Microsoft Fabric</text>
-<text x="676" y="582" font-size="13" text-anchor="end" fill="#475569">capacity pharmacap</text>
 <rect x="276" y="596" width="400" height="134" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.5"/>
-<text x="290" y="616" font-size="13" font-weight="bold" text-anchor="start" fill="#1f2937">workspace semantic-pharma</text>
+<text x="290" y="616" font-size="13" font-weight="bold" text-anchor="start" fill="#1f2937">Fabric workspace</text>
 <rect x="290" y="628" width="216" height="88" rx="8" fill="#dff3ee" stroke="#0f766e" stroke-width="1.5"/>
-<text x="398.0" y="658.55" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">Lakehouse SUPPLY_DEMO</text>
-<text x="398.0" y="676.55" font-size="12" text-anchor="middle" fill="#475569">schema dbo</text>
-<text x="398.0" y="694.55" font-size="12" text-anchor="middle" fill="#475569">14 tables</text>
+<text x="398" y="658.55" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">Supply chain data</text>
+<text x="398" y="676.55" font-size="12" text-anchor="middle" fill="#475569">Lakehouse</text>
+<text x="398" y="694.55" font-size="12" text-anchor="middle" fill="#475569">14 tables</text>
 <rect x="526" y="628" width="136" height="88" rx="8" fill="#dff3ee" stroke="#0f766e" stroke-width="1.5"/>
 <text x="594" y="660" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">SQL analytics</text>
 <text x="594" y="678" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">endpoint</text>
-<text x="594" y="698" font-size="12" text-anchor="middle" fill="#475569">T-SQL</text>
-<text x="506" y="545" font-size="12" text-anchor="start" fill="#475569">OneLake catalog federation · zero copy</text>
-<rect x="20" y="256" width="200" height="50" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="1.5"/>
-<text x="120.0" y="277.55" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">pharma-data</text>
-<text x="120.0" y="293.55" font-size="12" text-anchor="middle" fill="#475569">generate · golden</text>
-<rect x="48" y="346" width="172" height="86" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="1.5"/>
-<text x="134.0" y="368.05" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">data/</text>
-<text x="134.0" y="385.05" font-size="12" text-anchor="middle" fill="#475569">43 parquet tables</text>
-<text x="134.0" y="402.05" font-size="12" text-anchor="middle" fill="#475569">manifest.json</text>
-<text x="134.0" y="419.05" font-size="12" text-anchor="middle" fill="#475569">knowledge/ reference</text>
-<rect x="48" y="476" width="172" height="60" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="1.5"/>
-<text x="134.0" y="494.55" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">pharma-load</text>
-<text x="134.0" y="510.55" font-size="12" text-anchor="middle" fill="#475569">databricks · fabric</text>
-<text x="134.0" y="526.55" font-size="12" text-anchor="middle" fill="#475569">verify</text>
-<rect x="950" y="256" width="230" height="488" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="1.5"/>
-<text x="964" y="278" font-size="14" font-weight="bold" text-anchor="start" fill="#1f2937">Eval harness</text>
-<rect x="964" y="292" width="202" height="90" rx="8" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
-<text x="1065.0" y="316.05" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">pharma-eval run</text>
-<text x="1065.0" y="333.05" font-size="12" text-anchor="middle" fill="#475569">Claude Opus 5.5</text>
-<text x="1065.0" y="350.05" font-size="12" text-anchor="middle" fill="#475569">arms W · D · N</text>
-<text x="1065.0" y="367.05" font-size="12" text-anchor="middle" fill="#475569">role service principals</text>
-<text x="1073" y="415" font-size="12" text-anchor="start" fill="#475569">runs.jsonl</text>
-<rect x="964" y="440" width="202" height="50" rx="8" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
-<text x="1065.0" y="461.55" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">pharma-score</text>
-<text x="1065.0" y="477.55" font-size="12" text-anchor="middle" fill="#475569">check · grade · audit</text>
-<rect x="964" y="560" width="86" height="44" rx="8" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
-<text x="1007.0" y="586.55" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">scores.csv</text>
-<rect x="1062" y="560" width="104" height="44" rx="8" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
-<text x="1114.0" y="586.55" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">eval/golden/</text>
-<text x="920" y="312" font-size="12" text-anchor="middle" fill="#475569">N tools</text>
-<text x="813" y="404" font-size="12" text-anchor="middle" fill="#475569">SQL · Genie · UC functions</text>
-<text x="820" y="462" font-size="12" text-anchor="middle" fill="#475569">auditor reads</text>
-<text x="813" y="664" font-size="12" text-anchor="middle" fill="#475569">T-SQL</text>
-<text x="480" y="776" font-size="12" text-anchor="start" fill="#475569">golden answers, same code and seed as the data</text>
-<rect x="20" y="811" width="16" height="14" rx="3" fill="#fde8e1" stroke="#c2410c" stroke-width="1.5"/>
-<text x="42" y="822" font-size="12" text-anchor="start" fill="#475569">Azure Databricks</text>
-<rect x="149.28000000000003" y="811" width="16" height="14" rx="3" fill="#dff3ee" stroke="#0f766e" stroke-width="1.5"/>
-<text x="171.28000000000003" y="822" font-size="12" text-anchor="start" fill="#475569">Microsoft Fabric</text>
-<rect x="275.44000000000005" y="811" width="16" height="14" rx="3" fill="#e0ecfb" stroke="#1d4ed8" stroke-width="1.5"/>
-<text x="297.44000000000005" y="822" font-size="12" text-anchor="start" fill="#475569">Neo4j Aura</text>
-<rect x="371.36000000000007" y="811" width="16" height="14" rx="3" fill="#f1f5f9" stroke="#475569" stroke-width="1.5"/>
-<text x="393.36000000000007" y="822" font-size="12" text-anchor="start" fill="#475569">repo, CLIs and harness</text>
-<path d="M220,102 L262,102" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
-<path d="M480,132 L480,166" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
-<path d="M540,102 L810,102 L810,166" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
-<path d="M480,218 L480,324" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
-<path d="M870,218 L870,290" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
+<text x="594" y="698" font-size="12" text-anchor="middle" fill="#475569">read-only queries</text>
+<text x="506" y="543" font-size="12" text-anchor="start" fill="#475569">Databricks reads these tables in place, no copy</text>
+<rect x="20" y="256" width="200" height="66" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="1.5"/>
+<text x="120" y="279" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">Data generator</text>
+<text x="120" y="296" font-size="12" text-anchor="middle" fill="#475569">builds fake company data</text>
+<text x="120" y="312" font-size="12" text-anchor="middle" fill="#475569">and the answer keys</text>
+<rect x="48" y="350" width="172" height="86" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="1.5"/>
+<text x="134" y="372" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">Generated files</text>
+<text x="134" y="389" font-size="12" text-anchor="middle" fill="#475569">43 tables</text>
+<text x="134" y="406" font-size="12" text-anchor="middle" fill="#475569">a list of every table</text>
+<text x="134" y="423" font-size="12" text-anchor="middle" fill="#475569">reference data</text>
+<rect x="48" y="470" width="172" height="76" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="1.5"/>
+<text x="134" y="490" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">Loader</text>
+<text x="134" y="507" font-size="12" text-anchor="middle" fill="#475569">loads the data into</text>
+<text x="134" y="523" font-size="12" text-anchor="middle" fill="#475569">Databricks and Fabric,</text>
+<text x="134" y="539" font-size="12" text-anchor="middle" fill="#475569">then checks it</text>
+<rect x="1040" y="256" width="260" height="488" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="1.5"/>
+<text x="1054" y="278" font-size="14" font-weight="bold" text-anchor="start" fill="#1f2937">Evaluation</text>
+<rect x="1054" y="292" width="232" height="90" rx="8" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="1170" y="316" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">Test runner</text>
+<text x="1170" y="333" font-size="12" text-anchor="middle" fill="#475569">asks each arm every question</text>
+<text x="1170" y="350" font-size="12" text-anchor="middle" fill="#475569">as the question's role</text>
+<text x="1170" y="367" font-size="12" text-anchor="middle" fill="#475569">with Claude Opus 5.5</text>
+<text x="1178" y="415" font-size="12" text-anchor="start" fill="#475569">run records</text>
+<rect x="1054" y="440" width="232" height="60" rx="8" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="1170" y="462" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">Scorer</text>
+<text x="1170" y="479" font-size="12" text-anchor="middle" fill="#475569">checks facts, grades answers</text>
+<text x="1170" y="494" font-size="12" text-anchor="middle" fill="#475569">and audits policy</text>
+<rect x="1054" y="560" width="110" height="50" rx="8" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="1109" y="581" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">Scores</text>
+<text x="1109" y="598" font-size="12" text-anchor="middle" fill="#475569">and report</text>
+<rect x="1176" y="560" width="110" height="50" rx="8" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="1231" y="589.55" font-size="13" font-weight="bold" text-anchor="middle" fill="#1f2937">Answer keys</text>
+<text x="1000" y="312" font-size="12" text-anchor="middle" fill="#475569">graph tools</text>
+<text x="878" y="418" font-size="12" text-anchor="middle" fill="#475569">SQL, Genie, helper functions</text>
+<text x="878" y="453" font-size="12" text-anchor="middle" fill="#475569">scorer reads the query log</text>
+<text x="851" y="664" font-size="12" text-anchor="middle" fill="#475569">SQL queries</text>
+<text x="480" y="776" font-size="12" text-anchor="start" fill="#475569">answer keys, built from the same data</text>
+<rect x="20" y="804" width="680" height="104" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="1.5"/>
+<text x="34" y="826" font-size="13" font-weight="bold" text-anchor="start" fill="#1f2937">The three test arms</text>
+<text x="34" y="846" font-size="12" text-anchor="start" fill="#475569"><tspan font-weight="bold" fill="#1f2937">Arm W:</tspan> raw warehouse only.</text>
+<text x="34" y="863" font-size="12" text-anchor="start" fill="#475569"><tspan font-weight="bold" fill="#1f2937">Arm D:</tspan> adds the Databricks layer and asks Genie.</text>
+<text x="34" y="880" font-size="12" text-anchor="start" fill="#475569"><tspan font-weight="bold" fill="#1f2937">Arm N:</tspan> adds the Neo4j graph.</text>
+<text x="34" y="897" font-size="12" text-anchor="start" fill="#475569">Arms D and N also share four helper tools: supplier exposure, lead times, reference data, policy check.</text>
+<rect x="20" y="925" width="16" height="14" rx="3" fill="#fde8e1" stroke="#c2410c" stroke-width="1.5"/>
+<text x="42" y="936" font-size="12" text-anchor="start" fill="#475569">Azure Databricks</text>
+<rect x="149.28" y="925" width="16" height="14" rx="3" fill="#dff3ee" stroke="#0f766e" stroke-width="1.5"/>
+<text x="171.28" y="936" font-size="12" text-anchor="start" fill="#475569">Microsoft Fabric</text>
+<rect x="275.44" y="925" width="16" height="14" rx="3" fill="#e0ecfb" stroke="#1d4ed8" stroke-width="1.5"/>
+<text x="297.44" y="936" font-size="12" text-anchor="start" fill="#475569">Neo4j Aura</text>
+<rect x="371.36" y="925" width="16" height="14" rx="3" fill="#f1f5f9" stroke="#475569" stroke-width="1.5"/>
+<text x="393.36" y="936" font-size="12" text-anchor="start" fill="#475569">project steps and the test</text>
+<path d="M220,108 L262,108" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M480,144 L480,166" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M540,108 L855,108 L855,166" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M480,218 L480,322" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M855,218 L855,290" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
 <path d="M506,672 L526,672" fill="none" stroke="#334155" stroke-width="1.6"/>
-<path d="M496,628 L496,490" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
-<path d="M134,306 L134,346" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
-<path d="M134,432 L134,476" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
-<path d="M220,506 L241,506 L241,411 L290,411" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
-<path d="M220,506 L241,506 L241,672 L290,672" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
-<path d="M1065,382 L1065,440" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
-<path d="M1007,490 L1007,560" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
-<path d="M1114,560 L1114,490" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
-<path d="M950,320 L890,320" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
-<path d="M950,387 L676,387" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
-<path d="M676,470 L964,470" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
-<path d="M950,672 L662,672" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
-<path d="M34,306 L34,784 L1114,784 L1114,604" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M496,628 L496,496" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M134,322 L134,350" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M134,436 L134,470" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M220,508 L241,508 L241,426 L290,426" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M220,508 L241,508 L241,672 L290,672" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M1170,382 L1170,440" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M1109,500 L1109,560" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M1231,560 L1231,500" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M1040,320 L960,320" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M1040,400 L716,400" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M716,461 L1054,461" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M1040,672 L662,672" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M34,322 L34,784 L1231,784 L1231,610" fill="none" stroke="#334155" stroke-width="1.6" marker-end="url(#arrow)"/>
 </svg>
