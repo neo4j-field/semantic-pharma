@@ -36,6 +36,8 @@ from pharma_settings.resources import ResourceNames
 if TYPE_CHECKING:
     from databricks.sdk import AccountClient, WorkspaceClient
 
+    from pharma_load.azure_auth import AzureAuth
+
 REPO_DIR = Path(__file__).resolve().parents[3]
 INFRA_DIR = REPO_DIR / "infra"
 SMOKE_LOG_DIR = INFRA_DIR / "smoke" / "logs"
@@ -128,6 +130,12 @@ def _account_client(env: Mapping[str, str]) -> AccountClient:
     return account_client(env)
 
 
+def _azure_auth(env: Mapping[str, str]) -> AzureAuth:
+    from pharma_load.azure_auth import azure_auth
+
+    return azure_auth(env)
+
+
 @dataclass
 class Context:
     """Flags, settings and side-effect hooks shared by every command."""
@@ -142,6 +150,7 @@ class Context:
     log_dir: Path = SMOKE_LOG_DIR
     make_workspace: ClientFactory = _workspace_client
     make_account: ClientFactory = _account_client
+    make_azure: ClientFactory = _azure_auth
     _clients: dict[str, Any] = field(default_factory=dict, init=False, repr=False)
 
     @classmethod
@@ -289,6 +298,12 @@ class Context:
         if "account" not in self._clients:
             self._clients["account"] = self.make_account(self.env)
         return self._clients["account"]  # type: ignore[no-any-return]
+
+    def azure(self) -> AzureAuth:
+        """The Azure credential and transport for SDK clients, made on first use."""
+        if "azure" not in self._clients:
+            self._clients["azure"] = self.make_azure(self.env)
+        return self._clients["azure"]  # type: ignore[no-any-return]
 
     def read(self, label: str, call: Callable[[], T], placeholder: T) -> T:
         """Run an API read. A dry run prints ``label`` and returns the placeholder."""
