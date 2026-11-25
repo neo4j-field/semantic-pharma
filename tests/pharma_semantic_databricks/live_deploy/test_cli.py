@@ -161,6 +161,8 @@ def _renamed_genie_plan(
     genie = plan["steps"][_index(plan, "genie")]
     renamed_plan = {
         **plan,
+        "catalog_prerequisite": settings["PHARMA_DBX_SEMANTIC_CATALOG"],
+        "metadata_scope": settings["PHARMA_DBX_SEMANTIC_CATALOG"],
         "resource_names": ResourceNames.from_env(settings).compiled_settings(),
         "steps": [{**genie, "body": {**genie["body"], "title": title}}],
     }

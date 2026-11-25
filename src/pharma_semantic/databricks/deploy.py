@@ -43,8 +43,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol, TextIO
 
-from pharma_semantic.databricks.common import LAYER_CATALOG, CompileError
+from pharma_semantic.databricks.common import CompileError
 from pharma_semantic.databricks.compile import METADATA_SECTIONS
+from pharma_semantic.databricks.deploy_scope import check_metadata_scope
+from pharma_semantic.shared.knowledge import REPO_KNOWLEDGE_DIR
 
 from .deploy_live import (
     GENIE_SPACE_VAR,
@@ -219,12 +221,15 @@ def run(
     step: int | None = None,
     variables: dict[str, str] | None = None,
     log: TextIO | None = None,
+    knowledge: Path = REPO_KNOWLEDGE_DIR,
 ) -> int:
     """Run the selected steps through ``client`` and return how many ran.
 
+    Validate renamed metadata against the compiling knowledge before selection.
     The run stops at the first failed step. Its ``DeployError`` names the step
     index, the section and the SQL first line or the API call.
     """
+    check_metadata_scope(plan, knowledge, "Deploy plan")
     steps = select_steps(plan, governance, only, section, step)
     variables = variables or {}
     for index, raw in steps:
@@ -249,14 +254,12 @@ def run(
     return len(steps)
 
 
-def load_plan(path: Path) -> dict[str, Any]:
+def load_plan(path: Path, *, knowledge: Path = REPO_KNOWLEDGE_DIR) -> dict[str, Any]:
     plan: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
     sections = set(plan.get("metadata_sections", []))
     if sections != set(METADATA_SECTIONS):
         raise CompileError(f"{path}: metadata sections do not match this build")
-    catalog = plan.get("catalog_prerequisite", LAYER_CATALOG)
-    if catalog != LAYER_CATALOG and plan.get("metadata_scope") != catalog:
-        raise CompileError(f"{path}: recompile to scope metadata to {catalog}")
+    check_metadata_scope(plan, knowledge, str(path))
     return plan
 
 
