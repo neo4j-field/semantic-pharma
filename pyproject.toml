@@ -254,7 +254,6 @@ max-complexity = 10
 "tests/pharma_infra/test_env.py" = ["ANN001", "PLR0913", "PLR0917", "S105"]
 "tests/pharma_infra/test_fabric_load.py" = ["ANN001"]
 "tests/pharma_infra/test_fabric_smoke.py" = ["ANN001", "ANN201", "ANN202"]
-"tests/pharma_infra/test_fabric_workspace.py" = ["ANN001", "ANN202"]
 "tests/pharma_infra/test_neo4j_aura.py" = ["ANN001", "ANN206", "PLR0913", "PLR0917", "S105"]
 "tests/pharma_infra/test_neo4j_aura_lifecycle.py" = ["ANN001"]
 "tests/pharma_infra/test_neo4j_local.py" = ["ANN001", "PLR0913", "PLR0917", "S105"]

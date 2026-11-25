@@ -40,13 +40,19 @@ Rules:
   names "pharma-infra fabric capacity suspend" in the stop when the read fails.
   A stop with no resume tried reads no state and suspends nothing.
 - The smoke work dir is under the temp folder, which the tests move to tmp_path.
+- Cross-test: a ``fabric workspace create`` whose Lakehouse POST fails leaves
+  FABRIC_WORKSPACE_ID alone in .env. ``teardown all`` on that .env reads the
+  settings before any ARM request, checks the workspace alone after the
+  capacity GET, skips the smoke step and trashes the smoke Genie space. Its
+  workspace step GETs FABRIC_WORKSPACE_ID once, needs the exact displayName,
+  then DELETEs that id once. It never lists the workspaces.
 """
 
 from __future__ import annotations
 
 import re
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
@@ -67,6 +73,7 @@ from pharma_infra.fabric.workspace import DEFAULT_LAKEHOUSE
 from pharma_load.azure_auth import AzureAuth
 from pharma_load.fabric_api import FabricApiError, FabricNotFoundError
 from pharma_load.report import LoadError
+from pharma_settings import read_env_file
 
 from ..azure_replay import (
     Fixture,
@@ -93,6 +100,7 @@ OPERATION = "55555555-5555-4555-8555-555555555555"
 # replaces them.
 REAL_SMOKE = teardown.smoke
 REAL_GENIE = teardown._remove_smoke_genie
+REAL_WORKSPACE_RUN = teardown.workspace.run
 
 
 @pytest.fixture
@@ -964,10 +972,17 @@ def _time_out_capacity_rereads(
     monkeypatch.setattr(transport, "send", timed_out)
 
 
+# The whole reason a capacity read that ends on capacity_get_500 gives.
+CAPACITY_500 = (
+    "(Cannot read Fabric capacity pharmacap: 500 InternalServerError: "
+    "An internal server error occurred. Retry the request.)"
+)
+
+
 @pytest.mark.parametrize(
     "case",
     [
-        pytest.param((["capacity_get_500"] * 4, False, "500"), id="500"),
+        pytest.param((["capacity_get_500"] * 4, False, CAPACITY_500), id="500"),
         pytest.param(([], True, "Read timed out."), id="timeout"),
     ],
 )
@@ -1063,14 +1078,11 @@ HALF_BUILT_ENV = {**ENV, "FABRIC_LAKEHOUSE_ID": "", "AURA_INSTANCE_ID": "abc"}
 WORKSPACE_ONLY = "FABRIC_LAKEHOUSE_ID is not set. Checking the Fabric workspace only."
 
 
-def smoke_skipped() -> str:
-    """The skip warning, which names the local smoke parquet that is left.
-
-    Call it in a test that uses the work_dir fixture.
-    """
+def smoke_skipped(work_dir: str) -> str:
+    """The skip warning, which names the local smoke parquet ``work_dir`` left."""
     return (
         "WARN: Step skipped: Smoke objects: FABRIC_LAKEHOUSE_ID unset. "
-        f"The local smoke parquet in {teardown._smoke_work_dir()} is not removed.\n"
+        f"The local smoke parquet in {work_dir} is not removed.\n"
     )
 
 
@@ -1079,9 +1091,8 @@ SKIPPED_SUMMARY = "Teardown skipped: Smoke objects (FABRIC_LAKEHOUSE_ID unset)\n
 HALF_BUILT_ORDER = ["smoke genie", *ORDER[1:]]
 
 
-@pytest.mark.usefixtures("work_dir")
 def test_teardown_all_checks_the_workspace_alone_without_a_lakehouse_id(  # type: ignore[no-untyped-def]
-    make_ctx, steps, monkeypatch, capsys
+    make_ctx, steps, monkeypatch, capsys, work_dir
 ) -> None:
     monkeypatch.setattr(teardown, "smoke", REAL_SMOKE)
     transport, ctx = over(make_ctx, VERIFY[:1], env=HALF_BUILT_ENV)
@@ -1098,7 +1109,7 @@ def test_teardown_all_checks_the_workspace_alone_without_a_lakehouse_id(  # type
         err.index("=== Verify Fabric target"),
         err.index(WORKSPACE_ONLY),
         err.index("=== Smoke objects"),
-        err.index(smoke_skipped()),
+        err.index(smoke_skipped(work_dir)),
         err.index("=== Smoke Genie space"),
         err.index(SKIPPED_SUMMARY),
         err.index("Teardown finished. Check the Azure portal"),
@@ -1166,9 +1177,8 @@ def test_teardown_all_stops_when_the_lone_workspace_differs(  # type: ignore[no-
     assert shell.calls == []
 
 
-@pytest.mark.usefixtures("work_dir")
-def test_a_half_built_teardown_trashes_the_smoke_genie_space(  # type: ignore[no-untyped-def]
-    make_ctx, steps, shell, monkeypatch, capsys
+def test_a_half_built_teardown_trashes_the_smoke_genie_space(  # type: ignore[no-untyped-def]  # noqa: PLR0913, PLR0917
+    make_ctx, steps, shell, monkeypatch, capsys, work_dir
 ) -> None:
     monkeypatch.setattr(teardown, "smoke", REAL_SMOKE)
     monkeypatch.setattr(teardown, "_remove_smoke_genie", REAL_GENIE)
@@ -1188,7 +1198,7 @@ def test_a_half_built_teardown_trashes_the_smoke_genie_space(  # type: ignore[no
     assert steps.calls == ORDER[1:]
     err = capsys.readouterr().err
     order = [
-        err.index(smoke_skipped()),
+        err.index(smoke_skipped(work_dir)),
         err.index("=== Smoke Genie space"),
         err.index("+ genie list-spaces"),
         err.index("+ genie trash-space a"),
@@ -1264,9 +1274,8 @@ def test_another_missing_setting_fails_the_smoke_step(  # type: ignore[no-untype
     assert "skipped" not in err
 
 
-@pytest.mark.usefixtures("work_dir")
 def test_teardown_all_dry_run_names_the_lone_workspace_check(  # type: ignore[no-untyped-def]
-    make_ctx, steps, capsys
+    make_ctx, steps, capsys, work_dir
 ) -> None:
     env = {**HALF_BUILT_ENV, **CAPACITY_ENV}
     transport, ctx = over(make_ctx, [], env=env, dry_run=True)
@@ -1286,9 +1295,169 @@ def test_teardown_all_dry_run_names_the_lone_workspace_check(  # type: ignore[no
         err.index(would),
         err.index(label),
         err.index("=== Smoke objects"),
-        err.index(smoke_skipped()),
+        err.index(smoke_skipped(work_dir)),
     ]
     assert order == sorted(order)
+
+
+# Cross-test: a create whose Lakehouse POST fails, then teardown all on its .env.
+# One set of settings for both commands, with no Fabric ids: those come from the
+# .env that create writes. capacities_list names the capacity CAPACITY_ENV reads.
+CROSS_ENV = {
+    **{k: v for k, v in ENV.items() if not k.endswith("_ID")},
+    **CAPACITY_ENV,
+    "AURA_INSTANCE_ID": "abc",
+}
+CAP = "22222222-2222-4222-8222-222222222222"
+CAPACITY = {"id": CAP, "displayName": "pharmacap"}
+CAPACITY_FIELDS = {**CAPACITY, "sku": "F2", "region": "West US", "state": "Active"}
+NO_PAGES = {"continuationToken": None, "continuationUri": None}
+HALF_CREATE = [
+    with_body("capacities_list", value=[CAPACITY_FIELDS]),
+    with_body("workspaces_list", value=[], **NO_PAGES),
+    fabric("workspace_create"),
+    with_body("lakehouses_list", value=[]),
+    failing("lakehouse_create_202", 500),
+]
+WORKSPACE_PATH = f"/v1/workspaces/{WS}"
+HALF_CREATE_SENT = [
+    ("GET", "/v1/capacities"),
+    ("GET", "/v1/workspaces"),
+    ("POST", "/v1/workspaces"),
+    ("GET", f"{WORKSPACE_PATH}/lakehouses"),
+    ("POST", f"{WORKSPACE_PATH}/lakehouses"),
+]
+ARM_GET = ("GET", urlsplit(capacity("capacity_get_paused")[0].request.url).path)
+RENAMED = with_body("workspace_get", displayName="EXAMPLE-WS")
+# What the cross-test spies on, with the teardown requests sent before each.
+Events = list[tuple[str, int]]
+CrossRun = Callable[[Sequence[Fixture]], tuple[int, NoSleepReplay, Any, Events]]
+
+
+@pytest.fixture
+def create_then_teardown(make_ctx, steps, monkeypatch, tmp_path) -> CrossRun:  # type: ignore[no-untyped-def]
+    """Run the failing create, check its .env, then ``teardown all`` on it.
+
+    The real smoke, Genie and workspace steps run, the rest are recorders.
+    Returns teardown's exit code and transport, the fake Databricks workspace
+    and the spied calls.
+    """
+    return lambda fixtures: _create_then_teardown(
+        make_ctx, steps, monkeypatch, tmp_path, fixtures
+    )
+
+
+def _create_then_teardown(  # type: ignore[no-untyped-def]
+    make_ctx, steps, monkeypatch, tmp_path, fixtures: Sequence[Fixture]
+) -> tuple[int, NoSleepReplay, Any, Events]:
+    created, transport = NoSleepReplay(HALF_CREATE), NoSleepReplay(fixtures)
+    events: Events = []
+
+    def spy(name: str, real: Any) -> Any:
+        def record(*args: object) -> object:
+            events.append((name, len(transport.received)))
+            return real(*args)
+
+        return record
+
+    for name in ("_settings_target", "_fabric_target", "_verify_target"):
+        monkeypatch.setattr(teardown, name, spy(name, getattr(teardown, name)))
+
+    def workspace_run(ctx: Context, action: str) -> int:
+        steps.calls.append(f"workspace {action}")
+        return int(spy(f"workspace {action}", REAL_WORKSPACE_RUN)(ctx, action))
+
+    monkeypatch.setattr(teardown.workspace, "run", workspace_run)
+    monkeypatch.setattr(teardown, "smoke", REAL_SMOKE)
+    monkeypatch.setattr(teardown, "_remove_smoke_genie", REAL_GENIE)
+    ws = _workspace()
+
+    def over_env(replay: NoSleepReplay) -> ContextFactory:
+        auth = AzureAuth(StaticCredential(), replay)
+        return lambda **kw: make_ctx(CROSS_ENV, azure=auth, workspace=ws, **kw)
+
+    assert cli.main(["fabric", "workspace", "create", "--yes"], over_env(created)) == 1
+    created.assert_all_used()
+    assert sent(created) == HALF_CREATE_SENT
+    saved = read_env_file(tmp_path / ".env")
+    assert saved["FABRIC_WORKSPACE_ID"] == WS
+    assert not saved.get("FABRIC_LAKEHOUSE_ID")
+    assert steps.calls == ["workspace create"]
+    code = cli.main(["teardown", "all", "--yes"], over_env(transport))
+    return code, transport, ws, events
+
+
+def test_a_failed_lakehouse_post_then_teardown_all_deletes_the_workspace_by_id(  # type: ignore[no-untyped-def]
+    create_then_teardown, steps, shell, capsys, work_dir
+) -> None:
+    fixtures = [*capacity("capacity_get_paused"), VERIFY[0], VERIFY[0]]
+    code, transport, ws, events = create_then_teardown(
+        [*fixtures, fabric("workspace_delete")]
+    )
+    assert code == 0
+    transport.assert_all_used()
+    # The target check GETs the workspace, then its step GETs it once and
+    # DELETEs it by id. No list, no Lakehouse call and no smoke call.
+    assert sent(transport) == [
+        ARM_GET,
+        ("GET", WORKSPACE_PATH),
+        ("GET", WORKSPACE_PATH),
+        ("DELETE", WORKSPACE_PATH),
+    ]
+    assert events == [
+        ("workspace create", 0),
+        ("_settings_target", 0),
+        ("_fabric_target", 0),
+        ("_verify_target", 1),
+        ("workspace delete", 2),
+    ]
+    assert steps.calls == ["workspace create", "capacity resume", *ORDER[1:]]
+    assert ws.genie.trashed == ["a"]
+    assert ws.schemas.deleted == []
+    assert shell.calls == []
+    err = capsys.readouterr().err
+    assert err.count(WORKSPACE_ONLY) == 1
+    assert "Step failed" not in err
+    order = [
+        err.index("=== Verify Fabric target"),
+        err.index(smoke_skipped(work_dir)),
+        err.index("=== Smoke Genie space"),
+        err.index("+ genie trash-space a"),
+        err.index(f"+ DELETE /v1/workspaces/{WS}"),
+        err.index(SKIPPED_SUMMARY),
+        err.index("Teardown finished. Check the Azure portal"),
+    ]
+    assert order == sorted(order)
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(
+            ([RENAMED], ["capacity resume", "capacity suspend"], []),
+            id="target-check",
+        ),
+        pytest.param(
+            ([VERIFY[0], RENAMED], ["capacity resume", *ORDER[1:]], ["a"]),
+            id="its-step",
+        ),
+    ],
+)
+def test_a_half_created_workspace_with_another_name_is_kept(  # type: ignore[no-untyped-def]
+    create_then_teardown, steps, capsys, case
+) -> None:
+    # The names must match exactly: a case change alone keeps the workspace.
+    gets, calls, trashed = case
+    fixtures = [*capacity("capacity_get_paused"), *gets]
+    code, transport, ws, _ = create_then_teardown(fixtures)
+    assert code == 1
+    transport.assert_all_used()
+    assert_removed_nothing(transport)
+    assert sent(transport) == [ARM_GET, *[("GET", WORKSPACE_PATH)] * len(gets)]
+    assert steps.calls == ["workspace create", *calls]
+    assert ws.genie.trashed == trashed
+    err = capsys.readouterr().err
+    assert "expected displayName 'example-ws', got 'EXAMPLE-WS'" in err
 
 
 def test_teardown_all_needs_the_phrase(make_ctx, asker, steps) -> None:  # type: ignore[no-untyped-def]
