@@ -471,11 +471,12 @@ class AnthropicMessagesClient:
         thinking_display: str = "summarized",
         max_retries: int = 5,
         check_sign_in: bool = True,
+        transport: httpx2.BaseTransport | None = None,
     ) -> AnthropicMessagesClient:
         """A client for the gateway, signed in as the gateway's profile.
 
         With check_sign_in, it gets one token first, so a bad profile stops the
-        batch before the first run.
+        batch before the first run. transport, when given, carries every request.
         """
         auth = gateway.auth()
         if check_sign_in:
@@ -485,7 +486,9 @@ class AnthropicMessagesClient:
             max_tokens=max_tokens,
             effort=effort,
             thinking_display=thinking_display,
-            client=gateway.sdk_client(auth, max_retries=max_retries),
+            client=gateway.sdk_client(
+                auth, max_retries=max_retries, transport=transport
+            ),
         )
 
     def request_kwargs(

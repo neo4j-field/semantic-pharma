@@ -163,7 +163,9 @@ class _Graders:
     def check_sign_in(self, _auth: object) -> None:
         return None
 
-    def sdk_client(self, _auth: object, *, max_retries: int) -> SimpleNamespace:
+    def sdk_client(
+        self, _auth: object, *, max_retries: int, transport: object = None
+    ) -> SimpleNamespace:
         return SimpleNamespace(messages=self.scripts[-1])
 
 
