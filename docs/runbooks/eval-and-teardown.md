@@ -362,8 +362,13 @@ uv run pharma-score replay-mixed --original-dir <experiment-1-conversation> --ma
 The grader calls the model once per run through the AI Gateway. It signs in as `DATABRICKS_CONFIG_PROFILE`, like the runs. It grades with `llm.endpoint` from `eval/config/harness.yaml` by default. Pass `--grader-endpoint <name>` to grade with another gateway model. It skips runs already in `grades.jsonl`, so you can run it again after a stop. It also skips infra failures and `context_too_long` runs.
 
 ```bash
-uv run pharma-score grade --results-dir eval/results/B1
+uv run pharma-score grade --results-dir eval/results/B1 --run-id <first> --max-calls 1
+uv run pharma-score grade --results-dir eval/results/B1 --max-calls 299
 ```
+
+- **`--max-calls N`:** Every `grade` command needs `--max-calls`. N is the approved call count. When more runs need a grade than N, the command stops before any call.
+- **`--run-id`:** `--run-id` limits the runs it grades. The flag can be repeated. A run id that is not a completed run stops the command before any call.
+- **Two steps:** The first command grades one run. Check its row in `grades.jsonl` before the second command. The cap is one call per B1 run. The grader calls need their own approval before they run.
 
 ### 4. Export query history
 
@@ -625,7 +630,7 @@ uv run pharma-infra env check
 | `model request refused: ...` with 404, exit 2 | The gateway has no model with the `llm.endpoint` name. | Check `llm.endpoint` in `eval/config/harness.yaml`. Check that AI Gateway is on in the account previews. |
 | `model request refused: ...` with 413, exit 2 | The gateway or a proxy in front of it refused the request body as too large. | Check the proxy and the gateway limits. A 413 that says `prompt is too long` ends only its run as `context_too_long`. |
 | `model request refused: Databricks sign-in with profile ... failed` | The Databricks login expired during the batch, or the token server returned an oauth2 400. | Run `databricks auth login --profile <name>`, then run the same command again. |
-| `model call failed with an infra error: ...`, exit 3 | The gateway or the network still failed after the client's retries, in `gateway-check` or `pharma-score grade`. | Run the same command again later. `pharma-score grade` skips runs it already graded. |
+| `model call failed with an infra error: ...`, exit 3 | The gateway or the network still failed after the client's retries, in `gateway-check` or `pharma-score grade`. | Run the same command again later. `pharma-score grade` skips runs it already graded. A `grade` re-run needs `--max-calls` too. Set it to the number of runs still ungraded. |
 | Warning `the response from ... has no cache_read_input_tokens ...` | The gateway left a cache usage field out. `cost_usd` counts those tokens as 0. | Check the cost in the Databricks usage tables. |
 | Exit 3 after `pharma-eval run` | Some runs still failed after their retries. | Fix the platform, then run the same command with `--rerun-infra`. |
 | Many Genie answers time out | Genie took longer than `timeout_s: 180`. | Keep those runs. A Genie timeout is a result, not an infra failure. |

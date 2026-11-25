@@ -164,7 +164,7 @@ The policies live in `semantic/shared/knowledge/policies.yaml`.
 
 - **Build:** `pharma-score scores` writes one row per run id from the last attempt. It merges `runs.jsonl`, `checks.jsonl`, `fact_grades.jsonl`, `grades.jsonl`, `audit.jsonl` and the human scores.
 - **Final score:** The final score is the human score when present, else `rule_score`, else `grader_score`. The human score and `rule_score` parts of this rule are superseded. The change log entry "2026-11-25, one grader" in analysis-plan.md removed all human scoring and mixed scoring. Since 2026-11-25 the final score is `grader_score`. A run whose last attempt failed for infra gets the verdict `infra_error` and no score.
-- **No checker:** `pharma-score scores --no-checker` skips `checks.jsonl` and makes the grader score the final score. Without the flag, a missing `checks.jsonl` is an error.
+- **No checker:** `pharma-score scores --no-checker` skips `checks.jsonl` and makes the grader score the final score. With the flag, every completed run needs a `grades.jsonl` row. A missing row or a missing file is an error that names the runs. `infra_error` and `context_too_long` runs need none. Without the flag, a missing `checks.jsonl` is an error.
 - **Context too long:** A run that outgrew the context window gets the verdict `context_too_long` and the score 0. The checker and grader scores do not count for it. A human score replaces the 0, and the verdict stays `context_too_long`. This human score rule is superseded. The change log entry "2026-11-25, one grader" in analysis-plan.md removed all human scoring.
 - **Schema:** `contracts/results.schema.json` defines the columns.
 

@@ -166,7 +166,8 @@ The harness and its rules are in [evaluation.md](evaluation.md). Batch steps are
 
 ```bash
 uv run pharma-score check --results-dir eval/results/B1
-uv run pharma-score grade --results-dir eval/results/B1
+uv run pharma-score grade --results-dir eval/results/B1 --run-id <first> --max-calls 1
+uv run pharma-score grade --results-dir eval/results/B1 --max-calls 299
 uv run pharma-score audit --results-dir eval/results/B1
 uv run pharma-score sample-human --results-dir eval/results/B1 --seed <seed>
 uv run pharma-score scores --results-dir eval/results/B1 \
@@ -175,7 +176,7 @@ uv run pharma-score report --results-dir eval/results/B1
 ```
 
 - **Check:** `check` runs the deterministic checker and writes `checks.jsonl`.
-- **Grade:** `grade` runs the blind LLM grader and writes `grades.jsonl`. This step calls the model API.
+- **Grade:** `grade` runs the blind LLM grader and writes `grades.jsonl`. This step calls the model API. `--max-calls` is the approved call count. `grade` stops before any call when more runs need a grade than that. The first command grades one run. Check its row before the second command. The cap is one call per B1 run. The grader calls need their own approval before they run.
 - **Audit:** `audit` runs the governance auditor and writes `audit.jsonl`. `--query-history-csv` adds platform query history.
 - **Human sample:** `sample-human` draws 10% of completed runs from each arm. It writes the blind `human_review.csv` and the private `human_review_key.csv`. It refuses to overwrite an earlier sample.
 - **Scores:** `scores` merges runs, checks, grades, audits and human scores into `scores.csv`.
