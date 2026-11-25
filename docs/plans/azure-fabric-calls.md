@@ -58,7 +58,7 @@ I checked for a Fabric REST SDK. `microsoft-fabric-api` 0.1.0b31 exists, but it 
 
 All Entra calls move to `msgraph-sdk`. The Fabric role calls move to the Fabric client.
 
-`_find_app` at :110 keeps only the appId and drops the object id. Graph's `/applications/{id}` path needs the object id, so the rows at :211, :245 and :279 use `/applications(appId='{appId}')` instead. `msgraph-sdk` exposes it as `applications_with_app_id`. `_find_app` stays as it is.
+`_find_app` at :110 keeps only the appId and drops the object id. Graph's `/applications/{id}` path needs the object id, so the rows at :245 and :279 use `/applications(appId='{appId}')` instead. `msgraph-sdk` exposes it as `applications_with_app_id`. The SDK has no `addPassword` builder on that form, so the row at :211 first reads the object id with `GET /applications(appId='{appId}')?$select=id` and then posts to `/applications/{id}/addPassword`. `_find_app` stays as it is.
 
 | Line | Call | Reads or writes | Replacement | Fixture |
 |---|---|---|---|---|
@@ -77,7 +77,7 @@ All Entra calls move to `msgraph-sdk`. The Fabric role calls move to the Fabric 
 | :190-194 | `az ad sp create` | Writes the service principal | `POST /servicePrincipals` with `appId` | `graph/service_principal_create.json` |
 | :196 | `az ad group member check` | Reads membership | `POST /directoryObjects/{spId}/checkMemberGroups` with the group id | `graph/check_member_groups.json` |
 | :199 | `az ad group member add` | Writes membership | `POST /groups/{id}/members/$ref` | `graph/no_content.json` |
-| :208-214 | `az ad app credential reset --append --display-name pharma-infra --end-date` | Writes a client secret. The secret goes to `.env` only and is never printed. | `POST /applications(appId='{appId}')/addPassword` with `displayName` and `endDateTime` | `graph/add_password.json`, a docs fixture only, with `secretText` and `hint` set to fake values |
+| :208-214 | `az ad app credential reset --append --display-name pharma-infra --end-date` | Writes a client secret. The secret goes to `.env` only and is never printed. | `GET /applications(appId='{appId}')?$select=id` for the object id, where a 404 raises. Then `POST /applications/{id}/addPassword` with `displayName` and `endDateTime`. | `graph/application_object_id.json`, and `graph/add_password.json`, a docs fixture only, with `secretText` and `hint` set to fake values |
 | :245 | `az ad app credential list --query [].endDateTime` | Reads the secret expiry | `GET /applications(appId='{appId}')?$select=passwordCredentials` | `graph/application_passwords.json` |
 | :225 | `fab acl set <ws> -I <sp> -R Viewer -f` | Writes the Viewer role | `POST /v1/workspaces/{id}/roleAssignments` with `principal.type: ServicePrincipal`. When the principal already has a role, `PATCH /v1/workspaces/{id}/roleAssignments/{assignmentId}`. | `fabric/role_add.json`, `fabric/role_add_409.json`, `fabric/role_update.json` |
 | :255 | `fab acl ls <ws>` | Reads and prints the roles | `GET /v1/workspaces/{id}/roleAssignments`, printed one JSON line per role | `fabric/roles_list.json` |
