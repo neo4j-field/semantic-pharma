@@ -69,7 +69,7 @@ from ..pharma_load.fabric_replay import (
     fx,
     sent,
 )
-from .conftest import ContextFactory
+from .conftest import Asker, ContextFactory
 
 CAP = "22222222-2222-4222-8222-222222222222"
 # F8 Capacity in capacities_list.
@@ -93,7 +93,8 @@ SAVED = {
 }
 NEEDS_ID = (
     "workspace delete needs FABRIC_WORKSPACE_ID. Get it from the read-only "
-    "`pharma-infra fabric workspace show` or from the Fabric portal."
+    "`pharma-infra fabric workspace show` with `FABRIC_WORKSPACE_ID` empty, "
+    "or from the Fabric portal."
 )
 READ_ERRORS = pytest.mark.parametrize(
     ("status", "code"), [(403, "InsufficientScopes"), (500, "InternalError")]
@@ -992,8 +993,38 @@ def test_delete_asks_then_deletes(
     assert sent(transport) == [f"GET {WORKSPACES}/{WS}", f"DELETE {WORKSPACES}/{WS}"]
     assert (
         f"Confirmed by --yes: Delete Fabric workspace example-ws ({WS}) and every "
-        "item in it, including example_lh?"
+        f"item in it, including Lakehouse example_lh ({LH})?"
     ) in printed(capsys)[1]
+    transport.assert_all_used()
+
+
+@pytest.mark.parametrize(
+    ("env", "question"),
+    [
+        (
+            IDS,
+            f"Delete Fabric workspace example-ws ({WS}) and every item in it, "
+            f"including Lakehouse example_lh ({LH})?",
+        ),
+        (
+            {**NAMES, "FABRIC_WORKSPACE_ID": WS},
+            f"Delete Fabric workspace example-ws ({WS}) and every item in it?",
+        ),
+    ],
+    ids=["with-lakehouse-id", "workspace-id-only"],
+)
+def test_delete_names_the_lakehouse_only_when_its_id_is_set(
+    make_ctx: ContextFactory,
+    asker: Asker,
+    env: Mapping[str, str],
+    question: str,
+) -> None:
+    transport = ReplayTransport([fx("workspace_get"), fx("workspace_delete")])
+    auth = AzureAuth(StaticCredential(), transport)
+    ctx = make_ctx(dict(env), assume_yes=False, azure=auth)
+    assert workspace.run(ctx, "delete") == 0
+    assert asker.prompts == [f"{question} Type yes to continue: "]
+    assert sent(transport) == [f"GET {WORKSPACES}/{WS}", f"DELETE {WORKSPACES}/{WS}"]
     transport.assert_all_used()
 
 
@@ -1357,10 +1388,10 @@ def test_no_action_runs_fab(
     transport.assert_all_used()
 
 
-def test_only_fab_exists_still_runs_fab() -> None:
-    """A tripwire next to the behavior tests. C2 deletes ``fab_exists`` too."""
+def test_workspace_runs_no_fab() -> None:
+    """A tripwire next to the behavior tests. ``fab_exists`` is gone too."""
     source = inspect.getsource(workspace)
-    rest = source.replace(inspect.getsource(workspace.fab_exists), "")
-    assert '"fab"' not in rest
+    assert '"fab"' not in source
+    assert not hasattr(workspace, "fab_exists")
     assert "require_cmd" not in source
     assert "fab auth login" not in source
