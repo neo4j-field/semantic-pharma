@@ -15,7 +15,6 @@ failed read raises a ``FabricApiError`` that names the step.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -44,7 +43,8 @@ SAVED_BY = "Written by pharma-infra fabric workspace create"
 _ID_KEYS = frozenset({"id", "workspaceId"})
 DELETE_NEEDS_ID = (
     "workspace delete needs FABRIC_WORKSPACE_ID. Get it from the read-only "
-    "`pharma-infra fabric workspace show` or from the Fabric portal."
+    "`pharma-infra fabric workspace show` with `FABRIC_WORKSPACE_ID` empty, "
+    "or from the Fabric portal."
 )
 
 EPILOG = """\
@@ -70,15 +70,6 @@ def workspace_path(ctx: Context) -> str:
 
 def lakehouse_path(ctx: Context) -> str:
     return f"{workspace_path(ctx)}/{ctx.resources.lakehouse}.Lakehouse"
-
-
-def fab_exists(ctx: Context, path: str) -> bool:
-    """True when ``fab exists`` reports the path. A dry run reports missing."""
-    ctx.log(f"+ fab exists {path} # existence check")
-    if ctx.dry_run:
-        return False
-    done = ctx.shell(["fab", "exists", path], ctx.env, capture=True)
-    return re.search(r"\btrue\b", done.stdout, re.IGNORECASE) is not None
 
 
 @dataclass(frozen=True)
@@ -482,9 +473,17 @@ def _delete(ctx: Context, items: FabricItems) -> None:
     if found is None:
         ctx.log(f"Workspace {name} ({workspace_id}) does not exist. Nothing to delete.")
         return
+    # Only FABRIC_LAKEHOUSE_ID says a Lakehouse is in this workspace. No call
+    # looks for one, so without the id the question names none.
+    lakehouse_id = ctx.get("FABRIC_LAKEHOUSE_ID")
+    including = (
+        f", including Lakehouse {ctx.resources.lakehouse} ({lakehouse_id})"
+        if lakehouse_id
+        else ""
+    )
     ctx.confirm(
-        f"Delete Fabric workspace {name} ({workspace_id}) and every item in it, "
-        f"including {ctx.resources.lakehouse}?"
+        f"Delete Fabric workspace {name} ({workspace_id}) and every item in "
+        f"it{including}?"
     )
     ctx.change(
         f"DELETE /v1/workspaces/{workspace_id}",
