@@ -47,7 +47,7 @@ Every command reads the root `.env` when it starts. A variable set in the shell 
 - **`NEO4J_PASSWORD`:** This secret holds the database password. `create` writes it to `.env` and never prints it.
 - **`NEO4J_DATABASE`:** This optional variable picks the database. The default is `neo4j`.
 - **`TWO_NEO4J_URI`, `TWO_NEO4J_USERNAME`, `TWO_NEO4J_PASSWORD` and `TWO_NEO4J_DATABASE`:** These variables hold the login of instance 2. No code reads them.
-- **`SSL_CERT_FILE`:** Python's default CA file lacks the SSL.com 2022 root, so scored runs set `SSL_CERT_FILE` to the certifi bundle in the venv. Never use `neo4j+ssc`, and never turn off certificate checks. `certificate-issues.md` at the root of the main repo explains the fix.
+- **`SSL_CERT_FILE`:** Python's default CA file lacks the SSL.com 2022 root, so scored runs set `SSL_CERT_FILE` to the certifi bundle in the venv. Never use `neo4j+ssc`, and never turn off certificate checks. [aura-certificate.md](../aura-certificate.md) explains the fix.
 
 ## Create and load the graph
 
