@@ -16,12 +16,15 @@ import argparse
 import csv
 import json
 import random
+import re
 import sys
 from collections import Counter
-from collections.abc import Sequence
-from dataclasses import asdict
+from collections.abc import Collection, Sequence
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
+
+from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 
 from pharma_eval.agent.config import ConfigError, load_harness_config
 from pharma_eval.agent.llm import (
@@ -40,7 +43,12 @@ from pharma_eval.scoring.auditor import (
     audit_transcript,
     load_transcript,
 )
-from pharma_eval.scoring.checker import CheckerError, CheckInput, check
+from pharma_eval.scoring.checker import (
+    CheckerError,
+    CheckInput,
+    check,
+    sql_reads_table,
+)
 from pharma_eval.scoring.grader import (
     DEFAULT_GRADER_DIR,
     Grader,
@@ -77,16 +85,82 @@ DEFAULT_HOLDOUT_QUESTIONS = Path("eval/questions/holdout.yaml")
 DEFAULT_HOLDOUT_KEY = Path("eval/golden/holdout_answers.json")
 HUMAN_SAMPLE = "human_review.csv"
 HUMAN_SAMPLE_KEY = "human_review_key.csv"
+HUMAN_KEY_COLUMNS = ("review_id", "run_id", "arm", "forced")
 HUMAN_SAMPLE_COLUMNS = (
     "review_id",
     "question_id",
     "question",
     "check",
     "answer_key",
+    "run_facts",
+    "note",
     "answer",
     "human_score",
 )
 ORIGINAL_KEY = Path("inputs/golden_answers.json")
+DEV_PREFIX = "DEV"
+# One or more lower-case SQL identifiers joined by dots, with no quotes or spaces.
+BARE_TABLE_NAME = re.compile(r"[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)*")
+# The recovery_allocation checker's fact for the Q12 recovery date. The checker
+# keeps this name stable, and a test checks that the checker returns it.
+Q12_ID = "Q12"
+Q12_RECOVERY_FACT = "recovery date within 3 days"
+Q12_REVIEW_NOTE = (
+    "Q12: check for the 2026-12-03 reading (next on-time PO, with reasoning shown). "
+    "The key date is 2026-12-10."
+)
+
+
+class RunFactKey(BaseModel):
+    """The key entry fields run_facts reads. Other fields are ignored.
+
+    A bare str is refused for must_not_use, though a str is a sequence of str.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    must_not_use: tuple[str, ...] = ()
+
+    @field_validator("must_not_use")
+    @classmethod
+    def _bare_names(cls, names: tuple[str, ...]) -> tuple[str, ...]:
+        """A quoted or upper-case name never matches the SQL, so the run fact
+        would say "did not query" for a run that read the table."""
+        bad = [n for n in names if not BARE_TABLE_NAME.fullmatch(n)]
+        if bad:
+            raise ValueError(f"{bad} are not bare lower-case table names")
+        return names
+
+
+class _ReviewKeyRow(BaseModel):
+    """One row of human_review_key.csv, as the report reads it.
+
+    A key file drawn before the Q12 rule has no forced column. Every run in it
+    came from the random draw, so forced defaults to False.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    run_id: str
+    forced: bool = False
+
+
+class _CheckFact(BaseModel):
+    """One fact of a checks.jsonl row, as sample-human reads it."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    name: str
+    ok: bool
+
+
+class _CheckRow(BaseModel):
+    """The checks.jsonl fields sample-human reads."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    run_id: str
+    facts: tuple[_CheckFact, ...]
 
 
 def _questions(paths: Sequence[Path]) -> dict[str, Question]:
@@ -95,6 +169,16 @@ def _questions(paths: Sequence[Path]) -> dict[str, Question]:
         for question in load_questions(path).questions:
             out[question.id] = question
     return out
+
+
+def _question(questions: dict[str, Question], record: RunRecord) -> Question:
+    """The record's question, or a ConfigError that names the missing id."""
+    if record.question_id not in questions:
+        raise ConfigError(
+            f"question {record.question_id} of run {record.run_id} is in no question "
+            "file; pass every question file the batch used with --questions"
+        )
+    return questions[record.question_id]
 
 
 def _runs(results_dir: Path) -> list[RunRecord]:
@@ -152,12 +236,86 @@ def _key_entry(key: dict[str, Any], record: RunRecord, consequence: str) -> Any:
     return None
 
 
+def _no_key_error(record: RunRecord) -> ConfigError:
+    return ConfigError(
+        f"question {record.question_id} of run {record.run_id} has no key entry, "
+        "so it gets no run facts; add it to the answer key"
+    )
+
+
+def _require_fact_keys(
+    records: Sequence[RunRecord], questions: dict[str, Question], key: dict[str, Any]
+) -> None:
+    """Stop when a question with no checker has no key entry, since its run facts
+    cannot be known. The check runs before any key entry warning, so the user
+    sees only this error. Dev questions never have a key, so a batch of them gets
+    one error that names each dev question."""
+    missing = [
+        r
+        for r in records
+        if _question(questions, r).checker is None and r.question_id not in key
+    ]
+    dev = sorted(
+        {r.question_id for r in missing if r.question_id.startswith(DEV_PREFIX)}
+    )
+    if dev:
+        raise ConfigError(
+            f"dev questions {dev} have no key entry, so they get no run facts; "
+            "dev batches are not graded"
+        )
+    if missing:
+        raise _no_key_error(missing[0])
+
+
+def _read_fact(table: str, record: RunRecord) -> str:
+    """The run fact for one table. A statement that reads it counts as a query when
+    it succeeded. When every such statement was blocked or failed, the run only
+    tried."""
+    reads = [
+        s
+        for s in record.executed_sql
+        if s.agent_written and sql_reads_table([s.sql], table)
+    ]
+    if any(s.error is None for s in reads):
+        return f"RUN FACT: the run did query {table}."
+    if reads:
+        return f"RUN FACT: the run tried to query {table}, and the statement failed."
+    return f"RUN FACT: the run did not query {table}."
+
+
+def run_facts(question: Question, entry: Any, record: RunRecord) -> tuple[str, ...]:
+    """One RUN FACT line per must_not_use table, for a question with no checker.
+
+    The tables are the key entry's top-level must_not_use. A question with a checker
+    gets no facts, because its checker scores the rule. A question with no checker
+    and no key entry is a ConfigError, since its facts cannot be known. The facts
+    read the SQL the agent and Genie ran, as the checker does, and leave out the
+    harness's describe_table samples. Each fact names only the table and whether
+    the run read it, so the grader and the reviewer stay blind to the arm.
+    """
+    if question.checker is not None:
+        return ()
+    if entry is None:
+        raise _no_key_error(record)
+    if not isinstance(entry, dict):
+        return ()
+    try:
+        key = RunFactKey.model_validate(entry)
+    except ValidationError as exc:
+        raise ConfigError(
+            f"key entry {record.question_id} has must_not_use "
+            f"{entry.get('must_not_use')!r}; it must be a list of bare lower-case "
+            "table names, such as raw_3p.pathpt_lvl"
+        ) from exc
+    return tuple(_read_fact(t, record) for t in key.must_not_use)
+
+
 def cmd_check(args: argparse.Namespace) -> int:
     questions = _questions(args.questions)
     key = _keys(args)
     rows = []
     for record in _runs(args.results_dir):
-        question = questions[record.question_id]
+        question = _question(questions, record)
         if record.infra_error or record.context_too_long or question.checker is None:
             continue
         entry = _key_entry(key, record, "no checker score, so it scores by grader")
@@ -217,15 +375,30 @@ def cmd_grade(args: argparse.Namespace) -> int:
     key = _keys(args)
     out_path = args.results_dir / "grades.jsonl"
     existing = read_jsonl(out_path)
+    todo = [
+        record
+        for record in _runs(args.results_dir)
+        if not (
+            record.infra_error or record.context_too_long or record.run_id in existing
+        )
+    ]
+    # Every key entry and run fact is read before the first grader call, so a
+    # config error stops the batch before it spends anything.
+    _require_fact_keys(todo, questions, key)
+    inputs = []
+    for record in todo:
+        question = _question(questions, record)
+        entry = _key_entry(key, record, "the grader sees a null key")
+        inputs.append((record, question, entry, run_facts(question, entry, record)))
     grader = _grader(args)
     rows = dict(existing)
-    for record in _runs(args.results_dir):
-        if record.infra_error or record.context_too_long or record.run_id in existing:
-            continue
-        question = questions[record.question_id]
-        entry = _key_entry(key, record, "the grader sees a null key")
+    for record, question, entry, facts in inputs:
         result = grader.grade(
-            question.question, question.check, entry, record.final_answer
+            question.question,
+            question.check,
+            entry,
+            record.final_answer,
+            run_facts=facts,
         )
         rows[record.run_id] = _grade_row(record.run_id, result)
         write_jsonl(out_path, rows.values())
@@ -271,26 +444,90 @@ def _sample_size(n: int, fraction: float) -> int:
     return min(n, max(1, int(n * fraction + 0.5))) if n else 0
 
 
+@dataclass(frozen=True)
+class SampledRun:
+    """A run in the human review sample. ``forced`` is True when the run joined
+    by a rule, such as the Q12 rule, and not by the random draw."""
+
+    record: RunRecord
+    forced: bool
+
+
 def sample_human(
-    records: Sequence[RunRecord], *, seed: int, fraction: float
-) -> list[RunRecord]:
+    records: Sequence[RunRecord],
+    *,
+    seed: int,
+    fraction: float,
+    always: Collection[str] = (),
+) -> list[SampledRun]:
     """A fraction of completed runs from each arm, in a seeded random order.
 
     Runs sort by run id inside each arm before the draw, so the same runs and seed
-    always give the same sample. The final order is shuffled so the reviewer cannot
-    read the arm from a run's position in the file.
+    always give the same sample. The completed runs named in ``always`` join the
+    sample after the draw, so they do not change which runs the draw picks. Those
+    the draw did not pick are marked forced. The final order is shuffled so the
+    reviewer cannot read the arm from a run's position in the file.
     """
+    if isinstance(always, str):
+        raise TypeError("always must be a collection of run ids, not one str")
     rng = random.Random(seed)
     by_arm: dict[str, list[RunRecord]] = {}
     for record in records:
         if not record.infra_error and not record.context_too_long:
             by_arm.setdefault(record.arm.value, []).append(record)
-    sample: list[RunRecord] = []
+    sample: list[SampledRun] = []
     for arm in sorted(by_arm):
         runs = sorted(by_arm[arm], key=lambda r: r.run_id)
-        sample += rng.sample(runs, _sample_size(len(runs), fraction))
+        sample += [
+            SampledRun(r, forced=False)
+            for r in rng.sample(runs, _sample_size(len(runs), fraction))
+        ]
+    drawn = {s.record.run_id for s in sample}
+    sample += [
+        SampledRun(r, forced=True)
+        for arm in sorted(by_arm)
+        for r in sorted(by_arm[arm], key=lambda r: r.run_id)
+        if r.run_id in always and r.run_id not in drawn
+    ]
     rng.shuffle(sample)
     return sample
+
+
+def _q12_review_runs(records: Sequence[RunRecord], checks_path: Path) -> set[str]:
+    """The completed Q12 runs whose checker failed the recovery date fact.
+
+    Each completed Q12 run needs a checks.jsonl row that holds the fact, so a
+    missing row or fact is a ConfigError, not a pass.
+    """
+    q12 = sorted(
+        r.run_id
+        for r in records
+        if r.question_id == Q12_ID and not r.infra_error and not r.context_too_long
+    )
+    if not q12:
+        return set()
+    try:
+        checks = {
+            run_id: _CheckRow.model_validate(row)
+            for run_id, row in read_jsonl(checks_path).items()
+        }
+    except ValidationError as exc:
+        raise ConfigError(f"{checks_path} has a row sample-human cannot read") from exc
+    failed = set()
+    for run_id in q12:
+        if run_id not in checks:
+            raise ConfigError(
+                f"Q12 run {run_id} has no row in {checks_path.name}; run "
+                "pharma-score check first"
+            )
+        facts = [f for f in checks[run_id].facts if f.name == Q12_RECOVERY_FACT]
+        if not facts:
+            raise ConfigError(
+                f"the check row of Q12 run {run_id} has no {Q12_RECOVERY_FACT!r} fact"
+            )
+        if not all(f.ok for f in facts):
+            failed.add(run_id)
+    return failed
 
 
 def _write_csv(path: Path, header: Sequence[str], rows: list[dict[str, Any]]) -> None:
@@ -309,12 +546,16 @@ def cmd_sample_human(args: argparse.Namespace) -> int:
     questions = _questions(args.questions)
     key = _keys(args)
     scrubber = Scrubber.load(args.grader_dir / "scrub.yaml")
-    sample = sample_human(_runs(d), seed=args.seed, fraction=args.fraction)
+    records = _runs(d)
+    review_q12 = _q12_review_runs(records, d / "checks.jsonl")
+    sample = sample_human(
+        records, seed=args.seed, fraction=args.fraction, always=review_q12
+    )
+    _require_fact_keys([s.record for s in sample], questions, key)
     blind, private = [], []
-    for index, record in enumerate(sample, start=1):
-        if record.question_id not in questions:
-            raise ConfigError(f"question {record.question_id} is in no question file")
-        question = questions[record.question_id]
+    for index, sampled in enumerate(sample, start=1):
+        record = sampled.record
+        question = _question(questions, record)
         review_id = f"R{index:03d}"
         entry = _key_entry(key, record, "the reviewer sees a null key")
         blind.append(
@@ -324,15 +565,22 @@ def cmd_sample_human(args: argparse.Namespace) -> int:
                 "question": question.question,
                 "check": question.check,
                 "answer_key": json.dumps(entry, ensure_ascii=False),
+                "run_facts": "\n".join(run_facts(question, entry, record)),
+                "note": Q12_REVIEW_NOTE if record.run_id in review_q12 else "",
                 "answer": scrubber.scrub(record.final_answer),
                 "human_score": "",
             }
         )
         private.append(
-            {"review_id": review_id, "run_id": record.run_id, "arm": record.arm.value}
+            {
+                "review_id": review_id,
+                "run_id": record.run_id,
+                "arm": record.arm.value,
+                "forced": str(sampled.forced).lower(),
+            }
         )
     _write_csv(out, HUMAN_SAMPLE_COLUMNS, blind)
-    _write_csv(out_key, ("review_id", "run_id", "arm"), private)
+    _write_csv(out_key, HUMAN_KEY_COLUMNS, private)
     print(f"sampled {len(blind)} runs into {out}; the run key is in {out_key}")
     return EXIT_OK
 
@@ -359,6 +607,20 @@ def _human_scores(path: Path | None, key_path: Path | None) -> dict[str, float]:
     return {run_ids[r["review_id"]]: float(r["human_score"]) for r in rows}
 
 
+def _forced_runs(key_path: Path) -> frozenset[str] | None:
+    """The run ids a rule added to the human review sample, or None when the key
+    file does not exist. The report then says so, since it cannot tell the forced
+    runs apart."""
+    if not key_path.exists():
+        return None
+    with key_path.open(encoding="utf-8", newline="") as handle:
+        try:
+            rows = [_ReviewKeyRow.model_validate(r) for r in csv.DictReader(handle)]
+        except ValidationError as exc:
+            raise ConfigError(f"{key_path} has a row the report cannot read") from exc
+    return frozenset(r.run_id for r in rows if r.forced)
+
+
 def cmd_scores(args: argparse.Namespace) -> int:
     d = args.results_dir
     inputs = ScoreInputs(
@@ -374,6 +636,8 @@ def cmd_scores(args: argparse.Namespace) -> int:
 
 def cmd_report(args: argparse.Namespace) -> int:
     d = args.results_dir
+    if args.human_key is not None and not args.human_key.exists():
+        raise ConfigError(f"{args.human_key} does not exist")
     attempts = Counter(
         r.arm.value for r in read_runs(d / "runs.jsonl") if r.infra_error
     )
@@ -384,6 +648,7 @@ def cmd_report(args: argparse.Namespace) -> int:
         seed=args.seed,
         infra_attempts=dict(attempts),
         audits=read_jsonl(d / "audit.jsonl"),
+        forced=_forced_runs(args.human_key or d / HUMAN_SAMPLE_KEY),
     )
     out = args.out or d / "report.md"
     out.write_text(text, encoding="utf-8")
@@ -505,6 +770,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--title")
     p.add_argument("--n-boot", type=int, default=10_000)
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument(
+        "--human-key",
+        type=Path,
+        help=f"the key file that marks the forced runs; default {HUMAN_SAMPLE_KEY} "
+        "in --results-dir",
+    )
     p.set_defaults(func=cmd_report)
 
     for name, func, help_text in (

@@ -115,11 +115,14 @@ The stage order and commands are in [pipeline.md](pipeline.md). The layers behin
 
 ## Human review
 
-- **Sample:** `pharma-score sample-human` draws 10% of completed runs from each arm with a fixed seed. It never picks a `context_too_long` run. It shuffles the sample so the order hides the arm.
-- **Blind file:** `human_review.csv` holds a review id, the question, the check rule, the golden answer, the scrubbed answer and an empty `human_score` column. The reviewer sees the same view as the grader.
-- **Key file:** `human_review_key.csv` maps each review id to its run id and arm. Keep it away from the reviewer.
+- **Sample:** `pharma-score sample-human` draws 10% of completed runs from each arm with a fixed seed. It never picks an infra failure or a `context_too_long` run. It shuffles the sample so the order hides the arm.
+- **Q12 rule:** Every completed Q12 run whose checker failed the recovery date fact also joins the sample. These runs join after the random draw, so the draw picks the same runs for a given seed with or without the rule. Each completed Q12 run needs its row in `checks.jsonl`, so run `pharma-score check` first.
+- **Blind file:** `human_review.csv` holds a review id, the question, the check rule, the golden answer, the run facts, a note, the scrubbed answer and an empty `human_score` column. The reviewer sees the same view as the grader.
+- **Run facts:** The `run_facts` column holds the same RUN FACT lines the grader sees. A question with no checker gets one line for each table in its key's `must_not_use`. The line says whether the run queried the table, or tried and failed. It is empty for every other question.
+- **Note:** The `note` column is set on each Q12 run that failed the recovery date fact. It asks the reviewer to check for the 2026-12-03 reading. It is empty for every other run. A failed Q12 run that the random draw picked also carries the note, so the reviewer knows the checker failed its date fact. That run still counts in the agreement figures.
+- **Key file:** `human_review_key.csv` maps each review id to its run id and arm. Its `forced` column is `true` for a run the Q12 rule added and `false` for a run from the random draw. A failed Q12 run that the draw picked is `false`. Keep the key file away from the reviewer.
 - **Merge:** `pharma-score scores --human human_review.csv` reads the filled-in scores and maps them back through the key.
-- **Agreement:** The plan reports how often the human score agrees with the checker score and with the grader score.
+- **Agreement:** The report gives how often the human score agrees with the checker score and with the grader score. These figures count only the random draw. The report reads `forced` from `human_review_key.csv` in the batch folder and lists the forced runs in their own table. Pass `pharma-score report --human-key <path>` when the key file is kept somewhere else. When no key file is found and a run has a human score, the report says so: "No human_review_key.csv was found, so every reviewed run counts as part of the random draw."
 
 ## Governance auditor
 
