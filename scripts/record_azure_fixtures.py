@@ -15,13 +15,23 @@ Before a file is written, the scrubber swaps real values for fixed fakes:
   tenant, me, app, service principal and group) for the fake GUIDs the docs
   fixtures use, and every other GUID for a numbered fake;
 - the resource group, capacity and access connector names;
-- every email address, the names of each user object, and the organization's
-  name and domains. A user or organization object keeps only listed keys;
+- every email address, guest UPNs (name_domain#EXT#@tenant) included, the
+  names of each user object, and the organization's name and domains. A user or
+  organization object keeps only listed keys, and its mail and
+  userPrincipalName become one fake email;
+- the displayName and description of any other object whose id is not one of
+  the known ids, such as other workspaces, capacities, groups and service
+  principals. Objects with known ids are the repo's own and keep their names;
 - secretText, hint and the SQL endpoint connectionString;
 - bearer tokens and JWTs, in URLs, headers and bodies.
 Only the headers the replay fixtures use are kept. Then a check reads each
 file's text, as written and percent-decoded. A real GUID, a known real value, a
-real email or a token raises ScrubError, and the group writes no file.
+real email, a guest marker (#EXT#) or a token raises ScrubError, and the group
+writes no file. The check cannot see a name it never learned, so sem1's diff
+before copying stays the last gate.
+
+A read whose response is not 2xx raises RecorderError, so a retry, a claims
+challenge or a 404 is never saved under a success name.
 
 Groups, chosen with --only (repeatable, default all):
   arm, graph, fabric   step L item 1. The capacity may be suspended.
@@ -37,7 +47,8 @@ MATERIAL_NDC_XREF), and principals.yaml for the app name.
 Run: PHARMA_ENV_FILE=<env> uv run python scripts/record_azure_fixtures.py
          --only graph --out <dir> < /dev/null
 Each call writes one line to stderr: a counter, the method, the host and the
-status. The Entra reads also print their REST labels, which hold real ids.
+status. The Entra reads also print their REST labels, which hold real ids, so
+never copy this log into the repo.
 """
 
 from __future__ import annotations
@@ -47,8 +58,8 @@ import itertools
 import json
 import re
 import sys
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from types import TracebackType
 from typing import Any, Literal, Protocol
@@ -95,7 +106,8 @@ FABRIC_SQL_ENDPOINT = "44444444-4444-4444-8444-444444444444"
 ONELAKE_WORKSPACE = "11111111-1111-1111-1111-111111111111"
 ONELAKE_LAKEHOUSE = "22222222-2222-2222-2222-222222222222"
 SQL_CONNECTION = "11111111.datawarehouse.fabric.microsoft.com"
-_NUMBERED = "ffffffff-ffff-4fff-8fff-{:012d}"
+_NUMBERED_PREFIX = "ffffffff-ffff-4fff-8fff-"
+_NUMBERED = _NUMBERED_PREFIX + "{:012d}"
 
 _READS = frozenset({"GET", "HEAD"})
 _KEPT_HEADERS = frozenset({
@@ -119,9 +131,12 @@ _FIELD_FAKES = {
     "secretText": "fake-secret-text", "hint": "fak", "connectionString": SQL_CONNECTION,
 }  # fmt: skip
 _FAKE_EMAIL = "@example.com"
+_GUEST = "#ext#"
+_EMAIL_KEYS = ("mail", "userPrincipalName")
+_FAKE_DESCRIPTION = "Fake description."
 
 _GUID = re.compile(r"\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b", re.IGNORECASE)
-_EMAIL = re.compile(r"[\w.%+'-]+@(?:[\w-]+\.)+[a-z]{2,}", re.IGNORECASE)
+_EMAIL = re.compile(r"[\w.%+'#-]+@(?:[\w-]+\.)+[a-z]{2,}", re.IGNORECASE)
 _TOKEN = re.compile(r"\bbearer\s+\S+|\beyJ[\w-]+\.[\w-]+(?:\.[\w-]*)?", re.IGNORECASE)
 
 
@@ -281,15 +296,25 @@ def _is_person(obj: Mapping[str, JsonValue]) -> bool:
     )
 
 
+@dataclass(frozen=True)
+class Counters:
+    """Numbering shared by a run's scrubbers, so a fake never means two values."""
+
+    guids: Iterator[int] = field(default_factory=lambda: itertools.count(1))
+    names: Iterator[int] = field(default_factory=lambda: itertools.count(1))
+
+
 class Scrubber:
     """Swaps real values for fixed fakes, the same fake for a value every time."""
 
-    def __init__(self, aliases: Mapping[str, str]) -> None:
+    def __init__(
+        self, aliases: Mapping[str, str], counters: Counters | None = None
+    ) -> None:
         self._aliases: dict[str, str] = {}
         self._fakes = {g.lower() for g in globals().values() if _is_guid(g)}
         self._compiled: re.Pattern[str] | None = None
-        self._guids = itertools.count(1)
-        self._names = itertools.count(1)
+        counters = counters or Counters()
+        self._guids, self._names = counters.guids, counters.names
         for real, fake in aliases.items():
             self.alias(real, fake)
 
@@ -314,6 +339,8 @@ class Scrubber:
         for view in (text, unquote(text)):
             if _TOKEN.search(view):
                 raise ScrubError(f"{name}: a bearer token is left")
+            if _GUEST in view.lower():
+                raise ScrubError(f"{name}: a guest UPN is left")
             if any(g.lower() not in self._fakes for g in _GUID.findall(view)):
                 raise ScrubError(f"{name}: a real GUID is left")
             if any(not e.lower().endswith(_FAKE_EMAIL) for e in _EMAIL.findall(view)):
@@ -353,9 +380,12 @@ class Scrubber:
             obj = {k: v for k, v in obj.items() if k in _PERSON_KEYS}
             obj |= {k: v for k, v in _PERSON_FAKES.items() if k in obj}
             self._learn_name(obj.get("displayName"))
+            obj |= self._person_emails(obj)
         elif "verifiedDomains" in obj:
             obj = {k: v for k, v in obj.items() if k in _ORG_KEYS}
             self._learn_org(obj)
+        elif self._is_other(obj):
+            self._learn_other(obj)
         scrubbed: dict[str, JsonValue] = {}
         for key, value in obj.items():
             fake = _FIELD_FAKES.get(key)
@@ -365,6 +395,34 @@ class Scrubber:
             else:
                 scrubbed[self._text(key)] = self._value(value)
         return scrubbed
+
+    def _person_emails(self, person: Mapping[str, JsonValue]) -> dict[str, JsonValue]:
+        reals = [v for k in _EMAIL_KEYS if isinstance(v := person.get(k), str)]
+        known = [self._aliases[r.lower()] for r in reals if r.lower() in self._aliases]
+        fake = known[0] if known else f"user{next(self._names)}{_FAKE_EMAIL}"
+        for real in reals:
+            if not real.lower().endswith(_FAKE_EMAIL):
+                self._learn_domain(real.rsplit("@", 1)[-1])
+                self.alias(real, fake)
+        return {k: fake for k in _EMAIL_KEYS if k in person}
+
+    def _is_other(self, obj: Mapping[str, JsonValue]) -> bool:
+        # An id that maps to a numbered fake is not one of the repo's own.
+        ident = obj.get("id")
+        return (
+            isinstance(ident, str)
+            and _is_guid(ident)
+            and self._guid(ident).startswith(_NUMBERED_PREFIX)
+        )
+
+    def _learn_other(self, obj: Mapping[str, JsonValue]) -> None:
+        if isinstance(name := obj.get("displayName"), str):
+            kind = obj.get("type") or str(obj.get("@odata.type", "")).split(".")[-1]
+            label = kind[:1].upper() + kind[1:] if isinstance(kind, str) else ""
+            if name.lower() not in self._aliases:
+                self.alias(name, f"Other {label or 'Item'} {next(self._names)}")
+        if isinstance(description := obj.get("description"), str):
+            self.alias(description, _FAKE_DESCRIPTION)
 
     def _learn_name(self, name: JsonValue) -> None:
         if isinstance(name, str) and name.lower() not in self._aliases:
@@ -403,9 +461,13 @@ class Scrubber:
         if email.lower().endswith(_FAKE_EMAIL):
             return email
         if email.lower() not in self._aliases:
-            self.alias(email.split("@")[1], "example.com")
+            self._learn_domain(email.rsplit("@", 1)[-1])
             self.alias(email, f"user{next(self._names)}{_FAKE_EMAIL}")
         return self._aliases[email.lower()]
+
+    def _learn_domain(self, domain: str) -> None:
+        if domain.lower() not in self._aliases:
+            self.alias(domain, "example.com")
 
     def _pattern(self) -> re.Pattern[str] | None:
         if self._compiled is None and self._aliases:
@@ -446,6 +508,11 @@ class Reads:
         made = tuple(self._recorder.exchanges[start:])
         if not made:
             raise RecorderError(f"{self._area}/{name} sent no request")
+        for exchange in made:
+            if not 200 <= exchange.status < 300:
+                raise RecorderError(
+                    f"{self._area}/{name} got status {exchange.status}, not saved"
+                )
         self.recorded.append(Recorded(self._area, name, made))
         return result
 
@@ -612,10 +679,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         auth = AzureAuth(DefaultAzureCredential(), azure, graph_transport=graph)
         ctx.make_azure = lambda env: auth
-        live = Live(ctx, auth, azure, graph)
+        live, counters = Live(ctx, auth, azure, graph), Counters()
         for group in args.only or list(GROUPS):
             _log(f"group {group}: start")
-            scrubber = Scrubber(_settings_aliases(ctx, group))
+            scrubber = Scrubber(_settings_aliases(ctx, group), counters)
             written = write_all(args.out, GROUPS[group](live, scrubber), scrubber)
             _log(f"group {group}: wrote {len(written)} files under {args.out}")
     return 0

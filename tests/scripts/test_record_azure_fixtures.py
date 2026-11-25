@@ -44,6 +44,7 @@ REAL_WS = "5d7f9b1c-3e5a-4b7c-9d1e-3f5a7b9c1d3e"
 REAL_USER = "7e9a1c3b-5d7f-4a1c-8e3b-5d7f9a1c3e5b"
 REAL_TENANT = "2c4e6a8b-0d2f-4e6a-8c0e-2f4a6c8e0a2c"
 API = "https://api.fabric.microsoft.com/v1"
+GUEST_UPN = "dana.realname_realcorp.com#EXT#@realtenant.onmicrosoft.com"
 
 
 def _fx(url: str, body: Any, headers: dict[str, str] | None = None) -> Fixture:  # noqa: ANN401
@@ -274,3 +275,104 @@ def test_a_recorded_group_replays_through_the_replay_transport(tmp_path: Path) -
     assert listed == got
     assert listed.id == raf.FABRIC_WORKSPACE
     assert listed.capacity_id not in (None, live_ws["capacityId"])
+
+
+def test_a_guest_upn_keeps_no_real_domain() -> None:
+    # fab1's probe: a guest's UPN carries the home domain before #EXT#.
+    me = {
+        "@odata.type": "#microsoft.graph.user",
+        "id": REAL_USER,
+        "displayName": "Dana Realname",
+        "mail": "dana.realname@realcorp.com",
+        "userPrincipalName": GUEST_UPN,
+    }
+    org = {
+        "value": [
+            {
+                "id": REAL_TENANT,
+                "displayName": "Real Tenant",
+                "verifiedDomains": [{"name": "realtenant.onmicrosoft.com"}],
+            }
+        ]
+    }
+    scrubber = raf.Scrubber({})
+    scrubbed = scrubber.scrub_all(
+        [
+            _exchange("https://graph.microsoft.com/v1.0/me", me),
+            _exchange("https://graph.microsoft.com/v1.0/organization", org),
+        ]
+    )
+    text = _text(scrubbed)
+    for real in ("realcorp", "realtenant", "#EXT#", "Dana", "Real Tenant"):
+        assert real not in text
+    body = scrubbed[0].response.body
+    assert body["mail"] == body["userPrincipalName"]
+    assert body["mail"].endswith("@example.com")
+    scrubber.check("me.json", text)
+
+
+def test_a_guest_upn_outside_a_person_is_swapped() -> None:
+    admins = {"members": ["dana_realcorp.com#EXT#@realtenant.onmicrosoft.com"]}
+    [scrubbed] = _scrubber().scrub_all([_exchange(f"{API}/x", admins)])
+    [member] = scrubbed.response.body["members"]
+    assert member.endswith("@example.com")
+    assert "realcorp" not in member
+
+
+def test_the_final_check_refuses_a_guest_marker() -> None:
+    with pytest.raises(raf.ScrubError):
+        _scrubber().check("me.json", json.dumps({"upn": "x#EXT#y"}))
+
+
+def test_a_read_with_a_failed_exchange_raises() -> None:
+    recorder = raf.RecordingTransport(ReplayTransport([]), lambda line: None)
+    reads = raf.Reads("onelake_table", recorder)
+
+    def missing() -> None:
+        recorder.exchanges.append(raf.Exchange("GET", f"{API}/t", 404, {}, b"{}"))
+
+    with pytest.raises(raf.RecorderError) as caught:
+        reads("get_table", missing)
+    assert "onelake_table/get_table" in str(caught.value)
+    assert "404" in str(caught.value)
+    assert reads.recorded == []
+
+
+def test_objects_the_repo_does_not_own_lose_their_names() -> None:
+    other_ws = "6c8e0a2c-4e6a-4c8e-8a2c-6e8a0c2e4a6c"
+    other_group = "8a0c2e4a-6c8e-4a0c-8e4a-8c0e2a4c6e8a"
+    workspaces = {
+        "value": [
+            {"id": REAL_WS, "displayName": "our-ws", "description": "ours"},
+            {"id": other_ws, "displayName": "Their WS", "type": "Workspace",
+             "description": "secret project"},
+        ]
+    }  # fmt: skip
+    roles = {
+        "value": [
+            {"principal": {"id": other_group, "displayName": "Their Group",
+                           "type": "Group"}}
+        ]
+    }  # fmt: skip
+    scrubbed = _scrubber().scrub_all(
+        [_exchange(f"{API}/workspaces", workspaces), _exchange(f"{API}/r", roles)]
+    )
+    text = _text(scrubbed)
+    for real in ("Their WS", "secret project", "Their Group"):
+        assert real not in text
+    ours, theirs = scrubbed[0].response.body["value"]
+    assert (ours["displayName"], ours["description"]) == ("our-ws", "ours")
+    assert theirs["displayName"].startswith("Other Workspace ")
+    principal = scrubbed[1].response.body["value"][0]["principal"]
+    assert principal["displayName"].startswith("Other Group ")
+
+
+def test_numbered_fakes_never_repeat_across_groups() -> None:
+    counters = raf.Counters()
+    first = raf.Scrubber({}, counters).scrub_all(
+        [_exchange(f"{API}/a", {"id": REAL_USER})]
+    )
+    second = raf.Scrubber({}, counters).scrub_all(
+        [_exchange(f"{API}/b", {"id": REAL_TENANT})]
+    )
+    assert first[0].response.body["id"] != second[0].response.body["id"]
