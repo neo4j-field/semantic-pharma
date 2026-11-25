@@ -101,7 +101,7 @@ The benchmark runs in four phases, so an early failure costs little. Each phase 
 - **Resets:** P0, MB1 and B1 each reset the Aura graph once, before block 1. Each reset is one live write. Aura is never paused or deleted.
 - **Caps:** A watcher stops a block when its spend reaches the cap. The cap is $6 for P0, $22 for P1, $15 per MB1 block and $30 per B1 block. Each approval figure is the cap plus one grader call per run at $0.022.
 - **Approvals:** The user approves each phase on its own, before it starts.
-- **Go rules:** Every planned run finishes, and infra attempts stay at or under 10% of a block's runs. Every completed run gets one grade. Every run's hashes equal the frozen ones. The arm N graph hash does not change. The holdout check passes, and the spend stays under the cap. For MB1 and B1, the script checks these after each block.
+- **Go rules:** Every planned run finishes, and infra attempts stay at or under 10% of a block's runs. Every completed run gets one grade. A `context_too_long` run scores 0 with no grade. Every run's hashes equal the frozen ones. The arm N graph hash does not change. The holdout check passes, and the spend stays under the cap. For MB1 and B1, the script checks these after each block.
 - **Stop rules:** An infra error after retries, the cost cap or a step timeout stops the phase. So do a grader failure, a failed holdout check, a hash mismatch and a failed reset. A failed reset is never retried. Any need to change a layer, prompt, key, config or code between blocks also stops the phase.
 - **After a stop:** The next step waits for a ruling. MB1 and B1 can resume at the stopped block with `START_BLOCK`. A resume never resets the graph again.
 
