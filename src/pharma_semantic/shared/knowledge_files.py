@@ -119,14 +119,12 @@ class _ConceptIn(Input):
 class DomainFile(Input):
     """``domain.yaml``. Standards are keyed by their short name."""
 
-    standards: dict[str, _StandardIn] | None
+    standards: dict[str, _StandardIn]
     concepts: tuple[_ConceptIn, ...]
     relationships: tuple[Triple, ...]
 
     def build_standards(self) -> tuple[Standard, ...]:
-        return tuple(
-            Standard(key, s.name, s.uri) for key, s in (self.standards or {}).items()
-        )
+        return tuple(Standard(key, s.name, s.uri) for key, s in self.standards.items())
 
     def build_relationships(self) -> tuple[ConceptRelationship, ...]:
         return tuple(ConceptRelationship(*r) for r in self.relationships)

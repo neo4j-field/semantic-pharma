@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 import pytest
+import yaml
 
 from pharma_semantic.shared.knowledge import KnowledgeError, load_knowledge
 
@@ -202,3 +203,19 @@ def test_a_file_without_its_sections_fails(
     with pytest.raises(KnowledgeError) as caught:
         load_knowledge(knowledge_copy)
     assert str(caught.value) == f"{file}: missing keys {keys}"
+
+
+@pytest.mark.parametrize(
+    ("file", "key"),
+    [("metric_links.yaml", "metrics"), ("domain.yaml", "standards")],
+)
+def test_a_null_mapping_section_fails(
+    knowledge_copy: Path, file: str, key: str
+) -> None:
+    path = knowledge_copy / file
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    data[key] = None
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+    with pytest.raises(KnowledgeError) as caught:
+        load_knowledge(knowledge_copy)
+    assert str(caught.value) == f"{file}:{key}: expected a mapping, got NoneType"
