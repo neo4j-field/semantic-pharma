@@ -259,17 +259,21 @@ def _supplier_material(
     return rows
 
 
+# (supplier, material, order_dt, promised, actual, qty, status)
+type PoRow = tuple[str, str, dt.date, dt.date, dt.date | None, int, str]
+
+
 def _purchase_orders(
     rng: np.random.Generator, sm_rows: list[tuple[str, str, str, str]]
-) -> tuple[list[tuple], list[tuple]]:
+) -> tuple[list[PoRow], list[PoRow]]:
     """Return (archive rows, current rows) without PO ids.
 
     Each row is (supplier, material, order_dt, promised, actual, qty, status).
     """
-    current: list[tuple] = []
-    archive: list[tuple] = []
+    current: list[PoRow] = []
+    archive: list[PoRow] = []
     # S-104 RM-221: 46 closed weekly through 2026-09-30, then 4 open.
-    s104_closed: list[tuple] = []
+    s104_closed: list[tuple[str, str, dt.date, int]] = []
     for i in range(50):
         promised = dt.date(2025, 11, 19) + dt.timedelta(weeks=i)
         qty = NEXT_PO_QTY if promised == NEXT_PO_PROMISED else _po_qty(rng, 4200)
@@ -354,7 +358,7 @@ def _purchase_orders(
 
 def _generic_po(
     rng: np.random.Generator, sup: str, mat: str, lo: dt.date, hi: dt.date
-) -> tuple:
+) -> PoRow:
     order = _date_between(rng, lo, hi)
     promised = order + dt.timedelta(days=int(rng.integers(14, 61)))
     if rng.random() < 0.25:
@@ -372,7 +376,7 @@ def _po_qty(rng: np.random.Generator, base: int) -> int:
     return round(base * float(rng.uniform(0.85, 1.15)) / 100.0) * 100
 
 
-def _po_columns(rows: list[tuple], first_id: int) -> dict[str, list[object]]:
+def _po_columns(rows: list[PoRow], first_id: int) -> dict[str, list[object]]:
     return {
         "PO_ID": [f"PO{first_id + i:06d}" for i in range(len(rows))],
         "SUPPLIER_ID": [r[0] for r in rows],

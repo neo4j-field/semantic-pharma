@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from databricks.sdk.errors import DatabricksError
+from databricks.sdk.errors.base import DatabricksError
 
 from pharma_infra.core.cli import CommandGroup
 from pharma_infra.core.context import (
