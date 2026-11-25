@@ -14,7 +14,10 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
+
+from pydantic import JsonValue
 
 from pharma_eval.agent.config import ConfigError
 from pharma_eval.agent.llm import redact_headers
@@ -150,7 +153,25 @@ def fact_grader_part(deferred: Sequence[GraderFact], grade: FactGrade) -> float:
     return grader_part(grade(deferred), owns_main=any(f.main for f in deferred))
 
 
-def check_sha256(request: Mapping[str, Any], harness_model: str) -> str:
+def _headers(value: object) -> dict[str, str]:
+    """extra_headers as sent: header names to text values. Any other shape raises,
+    since the hash must not hide a change to it."""
+    if not isinstance(value, dict) or not all(
+        isinstance(v, str) for v in value.values()
+    ):
+        raise TypeError(f"extra_headers is not a map of text values: {type(value)}")
+    return {name: str(v) for name, v in value.items()}
+
+
+@dataclass(frozen=True)
+class FactGradeRequest:
+    """The keyword arguments the fact grader's client sends, as built by
+    AnthropicMessagesClient.request_kwargs."""
+
+    sent: Mapping[str, JsonValue]
+
+
+def check_sha256(request: FactGradeRequest, harness_model: str) -> str:
     """The hash of the fact grader's full request and harness.yaml model.
 
     request is what the client sends: the endpoint as model, max_tokens, the
@@ -159,9 +180,9 @@ def check_sha256(request: Mapping[str, Any], harness_model: str) -> str:
     headers are redacted, so no secret is hashed. Any change to them, the answer
     or the key gives a new hash, so the old fact grade is stale.
     """
-    sent = dict(request)
+    sent: dict[str, object] = dict(request.sent)
     if "extra_headers" in sent:
-        sent["extra_headers"] = redact_headers(sent["extra_headers"])
+        sent["extra_headers"] = redact_headers(_headers(sent["extra_headers"]))
     payload = json.dumps(
         {"harness_model": harness_model, "request": sent},
         sort_keys=True,

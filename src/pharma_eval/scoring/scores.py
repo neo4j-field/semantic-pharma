@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import csv
 import json
+from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -222,8 +223,23 @@ class FactGradeRow(BaseModel):
 
 def read_fact_grades(path: Path) -> dict[str, FactGradeRow]:
     """fact_grades.jsonl rows by run id, or none when the file does not exist. A
-    row the model refuses raises ConfigError with its run id."""
-    return _validate_rows(path, read_jsonl(path), FactGradeRow)
+    row the model refuses raises ConfigError with its run id, and so does a run
+    with more than one line, since either line could be the paid one."""
+    if not path.exists():
+        return {}
+    rows = [
+        json.loads(line)
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    counts = Counter(str(row["run_id"]) for row in rows)
+    repeated = sorted(run_id for run_id, n in counts.items() if n > 1)
+    if repeated:
+        raise ConfigError(
+            f"{path} has more than one line for runs {repeated}; one run has one "
+            "fact grade"
+        )
+    return _validate_rows(path, {str(row["run_id"]): row for row in rows}, FactGradeRow)
 
 
 def require_one_response_model(path: Path, rows: Mapping[str, FactGradeRow]) -> None:

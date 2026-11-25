@@ -67,7 +67,7 @@ CACHE_USAGE_FIELDS = ("cache_read_input_tokens", "cache_creation_input_tokens")
 # coding-agent shell can set it, and the runs must not carry its headers.
 SDK_HEADERS_ENV = "ANTHROPIC_CUSTOM_HEADERS"
 REDACTED = "<redacted>"
-SECRET_HEADERS = frozenset({"authorization", "x-api-key"})
+SECRET_HEADERS = frozenset({"authorization", "proxy-authorization", "x-api-key"})
 # The gateway signs in with the operator's `databricks auth login` profile only.
 # Naming the auth type stops the SDK from taking DATABRICKS_TOKEN,
 # DATABRICKS_CLIENT_ID and DATABRICKS_CLIENT_SECRET, or DATABRICKS_AUTH_TYPE, from

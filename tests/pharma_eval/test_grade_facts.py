@@ -25,7 +25,12 @@ from pharma_eval.scoring import cli as score_cli
 from pharma_eval.scoring import grader as grader_module
 from pharma_eval.scoring.cli import main as score_main
 from pharma_eval.scoring.grader import Grader
-from pharma_eval.scoring.mixed import check_sha256, key_subset, render_check
+from pharma_eval.scoring.mixed import (
+    FactGradeRequest,
+    check_sha256,
+    key_subset,
+    render_check,
+)
 from pharma_eval.scoring.replay import load_answer_key
 from pharma_eval.scoring.scores import FactGradeRow, read_checks, read_fact_grades
 from pharma_semantic.shared.cli_common import EXIT_FAILED, EXIT_OK
@@ -211,7 +216,7 @@ def test_grade_facts_grades_only_runs_with_deferred_facts(
     assert (row.facts, row.owns_main) == (deferred, True)
     assert (row.score, row.verdict) == (0.5, "partial")
     harness = load_harness_config(root / "eval/config/harness.yaml")
-    assert row.check_sha256 == check_sha256(sent, harness.model)
+    assert row.check_sha256 == check_sha256(FactGradeRequest(sent), harness.model)
 
 
 def test_a_run_whose_deferred_facts_are_not_main_does_not_own_main(
@@ -512,12 +517,140 @@ def test_a_completed_run_with_no_check_row_stops_the_batch_before_any_call(
     script = graders.script(1.0, 1.0, 1.0)
     capsys.readouterr()
     assert _grade(args) == 2
-    assert capsys.readouterr().err == (
-        f"config error: runs {[Q1, Q7]} have no row in "
-        f"{tmp_path / 'checks.jsonl'}; run pharma-score check again\n"
+    assert capsys.readouterr().err == _no_row_error(
+        tmp_path, {Q1: STALE.format(qid="Q1"), Q7: STALE.format(qid="Q7")}
     )
     assert script.requests == []
     assert not (tmp_path / "fact_grades.jsonl").exists()
+
+
+STALE = "checks.jsonl is older than the run; run pharma-score check again"
+NO_KEY = "question {qid} has no key entry, so check skips it; add it to the answer key"
+CHECKER_ERROR = (
+    "the {qid} checker raises on it, and pharma-score check prints why; fix the "
+    "key entry or the checker rule"
+)
+
+
+def _no_row_error(results: Path, causes: dict[str, str]) -> str:
+    why = "; ".join(f"{run_id}: {cause}" for run_id, cause in causes.items())
+    return (
+        f"config error: runs {list(causes)} have no row in "
+        f"{results / 'checks.jsonl'}: {why}\n"
+    )
+
+
+def _key_without(
+    root: Path, tmp_path: Path, edit: Callable[[dict[str, Any]], None]
+) -> Path:
+    golden = json.loads((root / "eval/golden/golden_answers.json").read_text())
+    edit(golden["answers"])
+    key = tmp_path / "golden.json"
+    key.write_text(json.dumps(golden))
+    return key
+
+
+@pytest.mark.parametrize(
+    ("edit", "cause"),
+    [
+        (lambda answers: answers.pop("Q7"), NO_KEY),
+        (lambda answers: answers["Q7"].update(answer={}), CHECKER_ERROR),
+    ],
+    ids=["no key entry", "checker error"],
+)
+def test_a_run_check_skips_names_why_and_a_second_check_does_not_hide_it(
+    edit: Callable[[dict[str, Any]], None],
+    cause: str,
+    root: Path,
+    tmp_path: Path,
+    graders: _Graders,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    key = _key_without(root, tmp_path, edit)
+    results = tmp_path / "results"
+    args = [*_batch(root, results, (Q7, "Q7"), (Q8, "Q8")), "--key", str(key)]
+    script = graders.script(1.0)
+    for _attempt in (1, 2):
+        assert score_main(["check", *args]) == 0
+        capsys.readouterr()
+        assert _grade(args) == 2
+        err = capsys.readouterr().err
+        assert err == _no_row_error(results, {Q7: cause.format(qid="Q7")})
+    assert script.requests == []
+
+
+def test_a_run_of_a_question_with_no_checker_needs_no_check_row(
+    root: Path, tmp_path: Path, graders: _Graders
+) -> None:
+    data = yaml.safe_load((root / "eval/questions/questions.yaml").read_text())
+    for question in data["questions"]:
+        if question["id"] == "Q1":
+            question["checker"] = None
+    questions = tmp_path / "questions.yaml"
+    questions.write_text(yaml.safe_dump(data, sort_keys=False))
+    results = tmp_path / "results"
+    args = [*_batch(root, results, (Q7, "Q7")), "--questions", str(questions)]
+    append_run(results / "runs.jsonl", _record(Q1, qid="Q1"))
+    script = graders.script(1.0)
+    assert _grade(args) == 0
+    assert len(script.requests) == 1
+    assert list(read_fact_grades(results / "fact_grades.jsonl")) == [Q7]
+
+
+def test_two_lines_for_one_run_raise_naming_the_run(tmp_path: Path) -> None:
+    row = FactGradeRow(
+        run_id=Q7,
+        facts=("at risk",),
+        owns_main=True,
+        check_sha256="a" * 64,
+        response_model=RESPONSE_MODEL,
+        score=1.0,
+        verdict="correct",
+        correct_facts=(),
+        missed_or_wrong=(),
+        rationale="first",
+        usage={},
+    )
+    second = row.model_copy(update={"rationale": "second"})
+    other = row.model_copy(update={"run_id": Q8})
+    path = tmp_path / "fact_grades.jsonl"
+    path.write_text(
+        "".join(r.model_dump_json() + "\n" for r in (row, other, second, second))
+    )
+    with pytest.raises(ConfigError) as caught:
+        read_fact_grades(path)
+    assert str(caught.value) == (
+        f"{path} has more than one line for runs {[Q7]}; one run has one fact grade"
+    )
+
+
+def test_a_failed_rename_leaves_the_old_file_byte_for_byte(
+    root: Path,
+    tmp_path: Path,
+    graders: _Graders,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two grade-facts runs on one folder at once are a known limit: no lock."""
+    args = _batch(root, tmp_path, (Q7, "Q7"), (Q8, "Q8"))
+    graders.script(1.0, 1.0)
+    assert _grade(args) == 0
+    path = tmp_path / "fact_grades.jsonl"
+    rows = read_fact_grades(path)
+    stale = rows[Q7].model_copy(update={"check_sha256": "0" * 64})
+    before = (
+        stale.model_dump_json() + "\n" + rows[Q8].model_dump_json() + "\n"
+    ).encode()
+    path.write_bytes(before)
+
+    def fail(_self: Path, _target: object) -> Path:
+        raise OSError("rename failed")
+
+    monkeypatch.setattr(Path, "replace", fail)
+    script = graders.script(0.5)
+    with pytest.raises(OSError, match="rename failed"):
+        _grade(args)
+    assert len(script.requests) == 1
+    assert path.read_bytes() == before
 
 
 Change = Callable[[Path, pytest.MonkeyPatch], list[str]]
@@ -789,7 +922,9 @@ def test_an_unparseable_reply_is_kept_and_the_batch_goes_on(
     assert failures == [
         {
             "run_id": Q7,
-            "check_sha256": check_sha256(script.requests[0], harness.model),
+            "check_sha256": check_sha256(
+                FactGradeRequest(script.requests[0]), harness.model
+            ),
             "reply": bad,
             "error": failures[0]["error"],
         }

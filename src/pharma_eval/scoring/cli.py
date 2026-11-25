@@ -25,7 +25,7 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError, field_validator
 
 from pharma_eval.agent.config import ConfigError, HarnessConfig, load_harness_config
 from pharma_eval.agent.llm import (
@@ -60,6 +60,7 @@ from pharma_eval.scoring.grader import (
     Scrubber,
 )
 from pharma_eval.scoring.mixed import (
+    FactGradeRequest,
     check_sha256,
     deferred_facts,
     key_subset,
@@ -325,14 +326,7 @@ def cmd_check(args: argparse.Namespace) -> int:
         if entry is None:
             continue
         try:
-            result = check(
-                question.checker,
-                CheckInput(
-                    record.final_answer,
-                    entry,
-                    [s.sql for s in record.executed_sql if s.agent_written],
-                ),
-            )
+            result = check(question.checker, _check_input(record, entry))
         except CheckerError as exc:
             print(f"{record.run_id}: checker error {exc}", file=sys.stderr)
             continue
@@ -349,6 +343,37 @@ def cmd_check(args: argparse.Namespace) -> int:
     count = write_jsonl(args.results_dir / "checks.jsonl", rows)
     print(f"checked {count} runs into {args.results_dir / 'checks.jsonl'}")
     return EXIT_OK
+
+
+def _check_input(record: RunRecord, entry: Any) -> CheckInput:
+    return CheckInput(
+        record.final_answer,
+        entry,
+        [s.sql for s in record.executed_sql if s.agent_written],
+    )
+
+
+def _no_check_row_cause(
+    record: RunRecord, question: Question, key: dict[str, Any]
+) -> str:
+    """Why check wrote no row for a completed run of a checked question, so the
+    error points at the fix instead of a rerun of check that changes nothing."""
+    entry = key.get(record.question_id)
+    if entry is None:
+        return (
+            f"question {record.question_id} has no key entry, so check skips it; add "
+            "it to the answer key"
+        )
+    if question.checker is None:
+        raise RuntimeError(f"question {question.id} has no checker")
+    try:
+        check(question.checker, _check_input(record, entry))
+    except CheckerError:
+        return (
+            f"the {record.question_id} checker raises on it, and pharma-score check "
+            "prints why; fix the key entry or the checker rule"
+        )
+    return "checks.jsonl is older than the run; run pharma-score check again"
 
 
 def _messages_client(
@@ -420,7 +445,7 @@ def cmd_grade(args: argparse.Namespace) -> int:
 class _NotSentError(Exception):
     """A dry run's request, which it never sends."""
 
-    def __init__(self, request: dict[str, Any]) -> None:
+    def __init__(self, request: FactGradeRequest) -> None:
         super().__init__("dry run")
         self.request = request
 
@@ -433,7 +458,7 @@ class _Recorder:
 
     client: AnthropicMessagesClient
     send: bool
-    request: dict[str, Any] | None = None
+    request: FactGradeRequest | None = None
     response_model: str | None = None
     reply: str | None = None
 
@@ -453,7 +478,7 @@ class _Recorder:
             "output_format": output_format,
             "tags": tags,
         }
-        self.request = self.client.request_kwargs(**kwargs)
+        self.request = FactGradeRequest(self.client.request_kwargs(**kwargs))
         if not self.send:
             raise _NotSentError(self.request)
         response = self.client.create(**kwargs)
@@ -470,9 +495,9 @@ def fact_grade_request(
     client: AnthropicMessagesClient,
     question: str,
     check: str,
-    key: Any,
+    key: Mapping[str, JsonValue],
     answer: str,
-) -> dict[str, Any]:
+) -> FactGradeRequest:
     """The full request a fact grade sends, built by Grader.grade itself over
     client and never sent."""
     try:
@@ -508,7 +533,7 @@ class _FactGradeInput:
     question: Question
     facts: tuple[GraderFact, ...]
     check_text: str
-    key: dict[str, Any]
+    key: dict[str, JsonValue]
 
 
 def _fact_grade_inputs(args: argparse.Namespace) -> list[_FactGradeInput]:
@@ -531,11 +556,14 @@ def _fact_grade_inputs(args: argparse.Namespace) -> list[_FactGradeInput]:
         if not (r.infra_error or r.context_too_long)
         and _question(questions, r).checker is not None
     ]
-    missing = sorted(r.run_id for r in records if r.run_id not in checks)
-    if missing:
-        raise ConfigError(
-            f"runs {missing} have no row in {checks_path}; run pharma-score check again"
-        )
+    causes = {
+        r.run_id: _no_check_row_cause(r, _question(questions, r), key)
+        for r in sorted(records, key=lambda r: r.run_id)
+        if r.run_id not in checks
+    }
+    if causes:
+        why = "; ".join(f"{run_id}: {cause}" for run_id, cause in causes.items())
+        raise ConfigError(f"runs {list(causes)} have no row in {checks_path}: {why}")
     inputs = []
     for record in records:
         row = checks[record.run_id]

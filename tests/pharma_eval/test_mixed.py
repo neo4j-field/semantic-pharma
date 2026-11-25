@@ -3,7 +3,9 @@ key subset, and the score identity over every fact assignment."""
 
 from __future__ import annotations
 
+import hashlib
 import itertools
+import json
 from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -13,6 +15,7 @@ import pytest
 from pydantic import ValidationError
 
 from pharma_eval.agent.config import ConfigError
+from pharma_eval.agent.llm import REDACTED
 from pharma_eval.questions import GraderFact, Question, load_questions
 from pharma_eval.scoring.checker import (
     CheckInput,
@@ -23,6 +26,7 @@ from pharma_eval.scoring.checker import (
     score_checker_facts,
 )
 from pharma_eval.scoring.mixed import (
+    FactGradeRequest,
     check_sha256,
     deferred_facts,
     fact_grader_part,
@@ -394,23 +398,48 @@ def test_the_identity_test_refuses_a_question_with_too_many_facts() -> None:
         _identity(big, entry)
 
 
-def test_check_sha256_hashes_no_credential_header() -> None:
-    def request(token: str, key: str) -> dict[str, Any]:
-        return {
+def _headed(headers: dict[str, str]) -> FactGradeRequest:
+    return FactGradeRequest(
+        {
             "model": "endpoint-a",
             "messages": [{"role": "user", "content": "prompt"}],
-            "extra_headers": {
-                "authorization": f"Bearer {token}",
-                "x-api-key": key,
-                "x-request-tags": "{}",
-            },
+            "extra_headers": {"x-request-tags": "{}", **headers},
         }
+    )
 
-    first = check_sha256(request("token-one", "key-one"), "claude-opus-5-5")
-    assert first == check_sha256(request("token-two", "key-two"), "claude-opus-5-5")
-    tagged = request("token-one", "key-one")
-    tagged["extra_headers"]["x-request-tags"] = '{"run": "other"}'
-    assert check_sha256(tagged, "claude-opus-5-5") != first
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "authorization",
+        "Authorization",
+        "x-api-key",
+        "X-API-Key",
+        "proxy-authorization",
+        "Proxy-Authorization",
+    ],
+)
+def test_check_sha256_hashes_no_credential_header(name: str) -> None:
+    first = check_sha256(_headed({name: "Bearer token-one"}), "claude-opus-5-5")
+    assert first == check_sha256(_headed({name: "Bearer token-two"}), "claude-opus-5-5")
+
+
+def test_check_sha256_hashes_every_other_header() -> None:
+    tags = check_sha256(_headed({"x-request-tags": '{"run": "a"}'}), "claude-opus-5-5")
+    other = check_sha256(_headed({"x-request-tags": '{"run": "b"}'}), "claude-opus-5-5")
+    assert tags != other
+
+
+def test_check_sha256_hashes_the_redacted_request_and_harness_model() -> None:
+    """The hash bytes of 2e: stored rows stay valid."""
+    sent = {"model": "endpoint-a", "extra_headers": {"x-api-key": "secret"}}
+    payload = {
+        "harness_model": "claude-opus-5-5",
+        "request": {"model": "endpoint-a", "extra_headers": {"x-api-key": REDACTED}},
+    }
+    text = json.dumps(payload, sort_keys=True, ensure_ascii=False)
+    expected = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    assert check_sha256(FactGradeRequest(sent), "claude-opus-5-5") == expected
 
 
 def test_check_row_refuses_a_verdict_that_differs_from_its_checker_part() -> None:
