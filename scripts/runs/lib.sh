@@ -78,7 +78,7 @@ inputs() {
     START=1; RESUME=no
     [ ! -s "$LOG" ] || bad "log exists, a fresh start needs a new SCRATCH or START_BLOCK"
     [ ! -e "$R" ] || bad "batch dir $R exists"
-    for f in "$NREF_FILE" "$FREEZE_IN" "$FREEZE_REF" "$D"/block-*.done; do
+    for f in "$NREF_FILE" "$FREEZE_IN" "$FREEZE_REF" "$D/cap.txt" "$D"/block-*.done; do
       [ ! -e "$f" ] || bad "$f exists from an earlier start"
     done
   else
@@ -129,6 +129,6 @@ in_check() {
 
 # The shell's NEO4J_* values never reach a uv run, so only MAIN_ENV sets them.
 env_prefix() {
-  E=(env -u NEO4J_URI -u NEO4J_USERNAME -u NEO4J_PASSWORD -u NEO4J_DATABASE
+  E=(env -u NEO4J_URI -u NEO4J_USERNAME -u NEO4J_PASSWORD -u NEO4J_DATABASE -u CAP_USD
     PHARMA_ENV_FILE="$MAIN_ENV" SSL_CERT_FILE="$1" PHARMA_NEO4J_INSTANCE=scored)
 }
