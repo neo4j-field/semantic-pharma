@@ -1,6 +1,6 @@
 # Draft: run the real benchmark in phases
 
-Status: draft by doq, revision 25. Revision 25 points the base doc at its new path, `docs/benchmark-overview.md`. Revision 24 takes fab1's review of revision 23 and sem1's final `CAP_USD` rulings. An empty `CAP_USD` uses the default, `E` drops `CAP_USD` from every child, and each `cap.txt` line carries `start_block`. Revision 23 adds the user's optional run-time cap, `CAP_USD`, with sem1's rulings and fab1's wording points. It also notes that results stay JSONL and CSV. Revision 22 takes fab1's rev 20 review: one Databricks profile for every live step, an exact file loop in the delta report and a comment against a tree check after the link. It also states both `phase.sh` exit codes. Revision 21 adds sem1's start tag gate to `phase.sh`, with `START_TAG` in `lib.sh` for both scripts and exit 2 on a gate failure, and says the backup name comes from the run. Revision 20 applies sem1's redeploy redesign and the user's start tag rule. The redeploy compiles from the real data at the start tag, checks the compile against the committed snapshot, writes a delta report, dry-runs, deploys without pages, reruns the grants and links `data` to `MAIN_DATA`. `phase.sh` checks the link, the plan pin and A2, and runs the live Genie check on `data/semantic/databricks`. Revision 19 applies sem1's G1 ruling on revision 18: the redeploy parses no id from `deploy.out`, and the live part check after the deploy is the id proof. Revision 18 applies sem1's four rulings on revision 17 and fab1's rev 17 review: the id chain in `phase.sh` and the export's `space_id` are gone, the redeploy compares the deployed id with the configured one, and `redeploy-d.sh` is sem4's. Revision 17 adds sem1's live Genie check before the first paid call, an arm D redeploy from `RUN_SHA` before P0, and fab1's SQL pin, space id and canonical hash additions. Revision 16 takes fab1's rev 15 nit: the `scripts/runs` clean check now stops when `git status` itself fails. Revision 15 makes fab1's rev 14 fix P3: the `RUN_SHA` checks and a clean check of `scripts/runs` run before `lib.sh` is sourced. Revision 14 fixes the watcher at `scripts/runs/watch.sh`, so `WATCHER` is no longer an input, and adds sem4's script location and gateway amount checks. It also makes fab1's rev 13 fixes P1 and P2 and takes fab1's `MAIN_ENV` nit. Revision 13 applies sem1's six rulings on revision 12 and fab1's four required fixes. One script, `scripts/runs/phase.sh`, runs every phase. `RUN_SHA` is a required input, the cert path comes from the run venv, the grade count step is gone and the holdout audit is `pharma-score holdout-audit`. The hash check now fails on an empty or unknown run set. Revision 8 moves scoring to the Stage 2 `scores` flags. Revision 9 adds the B1 block input-hash check. Revision 10 adds the `sha256:` prefix to the arm N hash. Revision 11 adds the run commit and clean-tree checks, the locked sync and the freeze reference hash. Revision 12 follows the user's choices of about 20:30Z on 2026-11-25 and sem1's rulings on them. It adds the mini-B1 phase, MB1. It runs MB1 and B1 each from one script that resets Aura once and checks the go rules after every block. It also sets the run commit to the new main tip. It has fab1's review fixes, sem4's review fixes, fab2's rulings on S2 to S4, on the fail-closed reset, on the NREF and K checks and on the NREF shape check, and sem1's rulings on the six design questions. sem1 ruled that it goes in the repo as `docs/runs/b1-plan.md`, so the start tag `b1-start-2026-11-26` pins it. Any later revision is a new commit after the tag, with its own review. It is not an approval. The user approves each phase through fab2.
+Status: draft by doq, revision 26. Revision 26 records the user's split of the redeploy into `databricks-layer-gate.sh`, `databricks-layer-dryrun.sh` and `databricks-layer-deploy.sh`, with two user approvals after the start tag. By sem1's ruling, the redeploy section is now a spec of the committed scripts, with no code listing. It adds the one-live-attempt rule, sem1's departures from revision 25 and fab1's offline sync rulings. It also makes fab1's D1 fixes in `benchmark-phase.sh`: a fresh Genie export, the empty `SEL` expansion and `BASH_SOURCE[0]`. The report and done log lines no longer repeat the phase. Revision 25 points the base doc at its new path, `docs/benchmark-overview.md`. Revision 24 takes fab1's review of revision 23 and sem1's final `CAP_USD` rulings. An empty `CAP_USD` uses the default, `E` drops `CAP_USD` from every child, and each `cap.txt` line carries `start_block`. Revision 23 adds the user's optional run-time cap, `CAP_USD`, with sem1's rulings and fab1's wording points. It also notes that results stay JSONL and CSV. Revision 22 takes fab1's rev 20 review: one Databricks profile for every live step, an exact file loop in the delta report and a comment against a tree check after the link. It also states both `phase.sh` exit codes. Revision 21 adds sem1's start tag gate to `phase.sh`, with `START_TAG` in `lib.sh` for both scripts and exit 2 on a gate failure, and says the backup name comes from the run. Revision 20 applies sem1's redeploy redesign and the user's start tag rule. The redeploy compiles from the real data at the start tag, checks the compile against the committed snapshot, writes a delta report, dry-runs, deploys without pages, reruns the grants and links `data` to `MAIN_DATA`. `phase.sh` checks the link, the plan pin and A2, and runs the live Genie check on `data/semantic/databricks`. Revision 19 applies sem1's G1 ruling on revision 18: the redeploy parses no id from `deploy.out`, and the live part check after the deploy is the id proof. Revision 18 applies sem1's four rulings on revision 17 and fab1's rev 17 review: the id chain in `phase.sh` and the export's `space_id` are gone, the redeploy compares the deployed id with the configured one, and `redeploy-d.sh` is sem4's. Revision 17 adds sem1's live Genie check before the first paid call, an arm D redeploy from `RUN_SHA` before P0, and fab1's SQL pin, space id and canonical hash additions. Revision 16 takes fab1's rev 15 nit: the `scripts/runs` clean check now stops when `git status` itself fails. Revision 15 makes fab1's rev 14 fix P3: the `RUN_SHA` checks and a clean check of `scripts/runs` run before `lib.sh` is sourced. Revision 14 fixes the watcher at `scripts/runs/watch.sh`, so `WATCHER` is no longer an input, and adds sem4's script location and gateway amount checks. It also makes fab1's rev 13 fixes P1 and P2 and takes fab1's `MAIN_ENV` nit. Revision 13 applies sem1's six rulings on revision 12 and fab1's four required fixes. One script, `scripts/runs/phase.sh`, runs every phase. `RUN_SHA` is a required input, the cert path comes from the run venv, the grade count step is gone and the holdout audit is `pharma-score holdout-audit`. The hash check now fails on an empty or unknown run set. Revision 8 moves scoring to the Stage 2 `scores` flags. Revision 9 adds the B1 block input-hash check. Revision 10 adds the `sha256:` prefix to the arm N hash. Revision 11 adds the run commit and clean-tree checks, the locked sync and the freeze reference hash. Revision 12 follows the user's choices of about 20:30Z on 2026-11-25 and sem1's rulings on them. It adds the mini-B1 phase, MB1. It runs MB1 and B1 each from one script that resets Aura once and checks the go rules after every block. It also sets the run commit to the new main tip. It has fab1's review fixes, sem4's review fixes, fab2's rulings on S2 to S4, on the fail-closed reset, on the NREF and K checks and on the NREF shape check, and sem1's rulings on the six design questions. sem1 ruled that it goes in the repo as `docs/runs/b1-plan.md`, so the start tag `b1-start-2026-11-26` pins it. Any later revision is a new commit after the tag, with its own review. It is not an approval. The user approves each phase through fab2.
 
 The plan runs the benchmark in small phases, so an early failure costs little. Each phase must pass its go rules before the next one starts. The order is P0, P1, MB1 and then B1.
 
@@ -64,10 +64,10 @@ Every phase scores the same way. One LLM grader call scores each completed run. 
 | B1, 5 blocks | spend so far + $30 | 14,400 s | 300 | $156.60 for all 5 blocks |
 
 - **Approval figure:** Each approval figure is the spend cap plus one grader call per run at $0.022. The MB1 figure is 2 × $15 + 36 × $0.022 = $30.79. The B1 figure is 5 × $30 + 300 × $0.022 = $156.60.
-- **Run-time cap:** The operator may set `CAP_USD` at the start of a `phase.sh` run. It replaces the default cap per block of any phase, and it can be higher or lower than the default. The user ruled this and trusts the operator to type the value. The defaults are $6 for P0, $22 for P1, $15 for MB1 and $30 for B1, each per block.
-- **Cap shape:** An unset or empty `CAP_USD` uses the default. A set value must be a positive decimal with at most 2 places. Any other value makes `phase.sh` exit 2 before the first command. sem1 ruled this.
-- **Cap rules:** The cap is one total for the block. In MB1 and B1 it is added to the spend so far, as the default is. It applies the same way to every arm. It is never passed to the agents, because `E` runs every child with `-u CAP_USD`. So the arms' environment is the same with or without a typed cap. `phase.sh` reads it once, at the start of each run.
-- **Cap record:** `phase.sh` logs the cap as `cap_usd=<value> source=<default|CAP_USD> start_block=<START>`. It also writes that line to `$D/cap.txt`. A fresh start writes the first line, and each resume appends one. A leftover `cap.txt` on a fresh start exits 1 through `bad`, like the other leftover files. So a resume may change the cap, and the file and the log record it. The operator copies the cap into `docs/freeze/<BATCH>.md`.
+- **Run-time cap:** The operator may set `CAP_USD` at the start of a `benchmark-phase.sh` run. It replaces the default cap per block of any phase, and it can be higher or lower than the default. The user ruled this and trusts the operator to type the value. The defaults are $6 for P0, $22 for P1, $15 for MB1 and $30 for B1, each per block.
+- **Cap shape:** An unset or empty `CAP_USD` uses the default. A set value must be a positive decimal with at most 2 places. Any other value makes `benchmark-phase.sh` exit 2 before the first command. sem1 ruled this.
+- **Cap rules:** The cap is one total for the block. In MB1 and B1 it is added to the spend so far, as the default is. It applies the same way to every arm. It is never passed to the agents, because `E` runs every child with `-u CAP_USD`. So the arms' environment is the same with or without a typed cap. `benchmark-phase.sh` reads it once, at the start of each run.
+- **Cap record:** `benchmark-phase.sh` logs the cap as `cap_usd=<value> source=<default|CAP_USD> start_block=<START>`. It also writes that line to `$D/cap.txt`. A fresh start writes the first line, and each resume appends one. A leftover `cap.txt` on a fresh start exits 1 through `bad`, like the other leftover files. So a resume may change the cap, and the file and the log record it. The operator copies the cap into `docs/freeze/<BATCH>.md`.
 - **Approval with a typed cap:** The operator is the user, who types the value. The approval covers the typed cap. Its figure is the block count × `CAP_USD` plus the grader calls at $0.022 each. `docs/freeze/<BATCH>.inputs.sha256` does not change.
 - **Spend cap scope:** The watcher's spend cap covers the agent runs, the gateway check and the wall cost. The grader is capped by `--max-calls` instead.
 - **No run limit:** Every phase sets `MAX_RUNS=999`, as B1S did. The schedule already fixes the run count, and the runner ends by itself. A run limit equal to the count would race the runner's exit, because the watcher sends SIGINT as soon as the limit is reached. The dollar cap is the only stop.
@@ -77,7 +77,7 @@ Every phase scores the same way. One LLM grader call scores each completed run. 
 
 ## Commands
 
-The code blocks below are the reference for `scripts/runs/phase.sh`. sem4 builds it in the repo, as the user chose. One script runs every phase. A required `PHASE` of P0, P1, MB1 or B1 picks it. The only other run tool is the watcher, which also moves into the repo. `phase.sh` calls `uv run pharma-neo reset` directly, so there is no reset wrapper. sem1 ruled this. P0 and P1 run one block. MB1 runs 2 blocks and B1 runs 5, each in one script run.
+The code blocks below are the reference for `scripts/runs/benchmark-phase.sh`. sem4 builds it in the repo, as the user chose. One script runs every phase. A required `PHASE` of P0, P1, MB1 or B1 picks it. The only other run tool is the watcher, which also moves into the repo. `benchmark-phase.sh` calls `uv run pharma-neo reset` directly, so there is no reset wrapper. sem1 ruled this. P0 and P1 run one block. MB1 runs 2 blocks and B1 runs 5, each in one script run.
 
 - **Where it runs:** Every phase runs from the commit of the start tag `b1-start-2026-11-26`. The user ruled that all code merges and is reviewed, and worktrees and branches are cleaned up, before main is tagged. That commit is the run commit, not 98db877. The operator passes it as `RUN_SHA`. The user ruled that everything merges and is reviewed before any run.
 - **P0 needs the port and Stage 2:** The grader flags `grade --max-calls` and `grade --run-id` come from 2df17b6, which is ported into main. `scores --key` and `scores --holdout-key` come from Stage 2, which also removes `scores --no-checker`. The script's first checks confirm the flags.
@@ -86,10 +86,10 @@ The code blocks below are the reference for `scripts/runs/phase.sh`. sem4 builds
 - **Secrets:** `PHARMA_ENV_FILE` points at the main repo's `.env`. Nobody prints its values.
 - **One environment:** Every step runs with the same prefix, held in `E`. It removes any shell `NEO4J_*` value, because a shell value beats `.env` and could point at another instance. It sets `PHARMA_ENV_FILE`, `SSL_CERT_FILE` and `PHARMA_NEO4J_INSTANCE=scored`. `SSL_CERT_FILE` is the certifi bundle of the run venv, so `E` is set after the locked sync. `pharma-eval` also gets `DYLD_LIBRARY_PATH=/opt/homebrew/opt/openssl@3/lib` through `/usr/bin/env`. These are the "2026-11-25, B1S slice grades" settings.
 - **Watcher files:** The script sets the watcher's `LOG_FILE` and `CHILD_OUT` to the phase folder, one pair per block. No phase overwrites the B1S evidence.
-- **Script and watcher:** To fix the run tools with the code, `phase.sh` and the watcher live in the repo. The run commit then fixes their contents. The freeze files record their repo paths and exact command lines, with no secret values. The watcher is `scripts/runs/watch.sh`, per sem1's Q2 ruling. `phase.sh` sets `WATCHER` from its own folder, so `WATCHER` is not an input. A set `WATCHER` stops the script. The watcher requires `RUNS_FILE`, `LOG_FILE`, `CHILD_OUT` and `SPEND_CAP`, after fab1's F1 fix, and the block loop passes all four.
-- **Script location:** The script stops unless its own folder is `$(pwd -P)/scripts/runs`. The run commit then fixes the `phase.sh`, `lib.sh` and `watch.sh` that actually run. sem4 added this check, and fab1 reviews it.
-- **Shared functions:** `phase.sh` sources `scripts/runs/lib.sh`, which holds the shared functions. The reference code below shows them inline.
-- **Run tools clean:** Before it sources `lib.sh`, `phase.sh` checks inline that HEAD is `RUN_SHA` and that `scripts/runs` has no change or untracked file. A changed `lib.sh` therefore never runs, and its own `clean` never checks itself. A changed `phase.sh` cannot be fully caught from inside itself, but the check runs inline, not from the file it checks. fab1 required this as P3.
+- **Script and watcher:** To fix the run tools with the code, `benchmark-phase.sh` and the watcher live in the repo. The run commit then fixes their contents. The freeze files record their repo paths and exact command lines, with no secret values. The watcher is `scripts/runs/benchmark-spend-stop.sh`, per sem1's Q2 ruling. `benchmark-phase.sh` sets `WATCHER` from its own folder, so `WATCHER` is not an input. A set `WATCHER` stops the script. The watcher requires `RUNS_FILE`, `LOG_FILE`, `CHILD_OUT` and `SPEND_CAP`, after fab1's F1 fix, and the block loop passes all four.
+- **Script location:** The script stops unless its own folder is `$(pwd -P)/scripts/runs`. The run commit then fixes the `benchmark-phase.sh`, `benchmark-checks.sh` and `benchmark-spend-stop.sh` that actually run. sem4 added this check, and fab1 reviews it.
+- **Shared functions:** `benchmark-phase.sh` sources `scripts/runs/benchmark-checks.sh`, which holds the shared functions. The reference code below shows them inline.
+- **Run tools clean:** Before it sources `benchmark-checks.sh`, `benchmark-phase.sh` checks inline that HEAD is `RUN_SHA` and that `scripts/runs` has no change or untracked file. A changed `benchmark-checks.sh` therefore never runs, and its own `clean` never checks itself. A changed `benchmark-phase.sh` cannot be fully caught from inside itself, but the check runs inline, not from the file it checks. fab1 required this as P3.
 - **Gateway amount:** `GATEWAY_CHECK_USD` must be digits with an optional decimal part. The watcher's awk would read a typo as 0. sem4 added this check, and fab1 reviews it.
 - **Exit checks:** The script ends each critical step with `|| exit 1` or a `stop`. `set -e` already does this. The no-stall rules ask for both.
 
@@ -99,15 +99,15 @@ The code blocks below are the reference for `scripts/runs/phase.sh`. sem4 builds
 set -euo pipefail
 export PAGER=cat GIT_EDITOR=true
 T=/opt/homebrew/bin/timeout
-bad() { echo "phase.sh: $*. Nothing was logged." >&2; exit 1; }
-gate() { echo "phase.sh: $*. Nothing was logged." >&2; exit 2; }
+bad() { echo "benchmark-phase.sh: $*. Nothing was logged." >&2; exit 1; }
+gate() { echo "benchmark-phase.sh: $*. Nothing was logged." >&2; exit 2; }
 : "${SCRATCH:?}" "${PHASE:?}" "${RUN_SHA:?}" "${MAIN_ENV:?}" "${MAIN_DATA:?}" "${DEPLOY_PLAN_SHA:?}" "${DBX_PROFILE:?}"
 : "${GATEWAY_CHECK_USD:?}"
 [ -z "${CERT+x}" ] || bad "CERT is not an input, the script takes it from the run venv"
-[ -z "${WATCHER+x}" ] || bad "WATCHER is not an input, the script uses scripts/runs/watch.sh"
-HERE="$(cd "$(dirname "$0")" && pwd -P)" || bad "script folder"
-[ "$HERE" = "$(pwd -P)/scripts/runs" ] || bad "run scripts/runs/phase.sh from the run tree root"
-WATCHER="$HERE/watch.sh"
+[ -z "${WATCHER+x}" ] || bad "WATCHER is not an input, the script uses scripts/runs/benchmark-spend-stop.sh"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" || bad "script folder"
+[ "$HERE" = "$(pwd -P)/scripts/runs" ] || bad "run scripts/runs/benchmark-phase.sh from the run tree root"
+WATCHER="$HERE/benchmark-spend-stop.sh"
 [ -x "$WATCHER" ] || bad "no watcher at $WATCHER"
 [[ $RUN_SHA =~ ^[0123456789abcdef]{40}$ ]] || bad "RUN_SHA is not 40 lowercase hex"
 [ "$(git --no-pager rev-parse HEAD < /dev/null)" = "$RUN_SHA" ] || bad "HEAD is not RUN_SHA $RUN_SHA"
@@ -115,12 +115,12 @@ ST="$(git --no-pager status --porcelain --untracked-files=all -- scripts/runs < 
   || bad "git status failed on scripts/runs"
 [ -z "$ST" ] || bad "scripts/runs is not clean at RUN_SHA"
 [[ $MAIN_DATA == /* ]] || bad "MAIN_DATA is not an absolute path"
-[ -L data ] || bad "data is not a link, run redeploy-d.sh first"
+[ -L data ] || bad "data is not a link, run databricks-layer-deploy.sh first"
 [ "$(readlink data)" = "$MAIN_DATA" ] || bad "data does not link to MAIN_DATA"
 [ -f data/semantic/databricks/deploy_plan.json ] || bad "data/semantic/databricks does not resolve"
 [[ $DEPLOY_PLAN_SHA =~ ^[0123456789abcdef]{64}$ ]] || bad "DEPLOY_PLAN_SHA is not 64 lowercase hex"
-source "$HERE/lib.sh" || bad "lib.sh"
-[ -n "${START_TAG:-}" ] || gate "lib.sh sets no START_TAG"
+source "$HERE/benchmark-checks.sh" || bad "benchmark-checks.sh"
+[ -n "${START_TAG:-}" ] || gate "benchmark-checks.sh sets no START_TAG"
 TAGC="$(git --no-pager rev-parse --verify -q "refs/tags/$START_TAG^{commit}" < /dev/null)" || gate "no tag $START_TAG"
 [ "$TAGC" = "$RUN_SHA" ] || gate "tag $START_TAG is not RUN_SHA"
 [[ $GATEWAY_CHECK_USD =~ ^[0123456789]+(\.[0123456789]+)?$ ]] || bad "GATEWAY_CHECK_USD is not a dollar amount"
@@ -218,7 +218,7 @@ step "cap_usd=$CAP source=$CAP_SRC start_block=$START"
 ```
 
 - **Phase allow-list:** The `case` fails closed. The phase name alone sets the batch, block count, run count, default cap, timeout, seed and question flags. The operator sets none of them except the optional `CAP_USD`, so no wrong pair can occur. Any other name, such as `PILOT2` or a typo, prints one line and exits 1 before any Aura call.
-- **Start tag gate:** `lib.sh` sets `START_TAG=b1-start-2026-11-26` for both scripts. Right after `lib.sh` is sourced, `phase.sh` requires `RUN_SHA` == HEAD == the tag commit. Otherwise it prints one line and exits 2, before the first log line. The earlier `RUN_SHA` shape and HEAD == `RUN_SHA` checks from commit 2 still exit 1 through `bad`. So exit 1 is a bad input or tree, and exit 2 is a start tag failure. sem1 ruled both codes. A bad `CAP_USD` also exits 2, through `gate`, per sem1's rev 23 ruling.
+- **Start tag gate:** `benchmark-checks.sh` sets `START_TAG=b1-start-2026-11-26`. `benchmark-phase.sh` and `databricks-layer-gate.sh` both source it. Right after `benchmark-checks.sh` is sourced, `benchmark-phase.sh` requires `RUN_SHA` == HEAD == the tag commit. Otherwise it prints one line and exits 2, before the first log line. The earlier `RUN_SHA` shape and HEAD == `RUN_SHA` checks from commit 2 still exit 1 through `bad`. So exit 1 is a bad input or tree, and exit 2 is a start tag failure. sem1 ruled both codes. A bad `CAP_USD` also exits 2, through `gate`, per sem1's rev 23 ruling.
 - **Run commit input:** `RUN_SHA` is a required input. It must be 40 lowercase hex and equal HEAD, and the start line logs it. The script holds no placeholder line. sem1 ruled this.
 - **Cert input:** `CERT` is not an input. A set `CERT` stops the script. The script takes the bundle path from `certifi.where()` in the run venv after the locked sync. sem1 ruled this.
 - **Checks before the log:** Every check in this block runs before the first log line. A failed check prints one line to the operator's terminal, exits 1 and writes no log. So a rerun with the same `SCRATCH` is still a fresh start. This follows fab1's note N1.
@@ -239,7 +239,7 @@ step "cap_usd=$CAP source=$CAP_SRC start_block=$START"
 - **Scratch:** `SCRATCH` must be outside the run tree. A `SCRATCH` inside it stops the phase before the first log line. The nref file, the freeze reference and the done markers live there, outside the repo and outside every exclude.
 - **Freeze reference:** When block 1 writes the freeze input file, it also writes that file's own sha256 to the freeze reference and logs it. `in_check` recomputes the file's sha256 and compares it with the reference before `shasum -a 256 -c`. A missing reference or any difference stops the phase. MB1 and B1 run `in_check` at each later block's start, on a resume, before grading and before `scores`. Each `in_check` logs the freeze file's sha256. sem1 ruled this on fab1's point.
 - **New pilot:** A `PILOT2` needs its own approval and its own allow-list entry, added in review.
-- **SEL:** `SEL` is an array, so its flags pass as separate words. The run step adds `--replicates "$K"`.
+- **SEL:** `SEL` is an array, so its flags pass as separate words. The run step adds `--replicates "$K"`. P1 sets an empty `SEL`. So the schedule and run steps both expand it as `${SEL[@]+"${SEL[@]}"}`, which `set -u` accepts when the array is empty. This is fab1's D1.
 
 ### Before the runs
 
@@ -293,6 +293,7 @@ LSNAP="$(jq -er .layer_snapshot data/semantic/databricks/snapshot.json < /dev/nu
 [ "$LSNAP" = "$DSNAP" ] || stop "linked snapshot $LSNAP is not arm D hash $DSNAP"
 step "data links to MAIN_DATA, deploy plan sha256 $LPLANH, linked snapshot matches arm D hash"
 GREF="$(jq -er .parts.genie_space semantic/databricks/snapshot.json < /dev/null)" || stop "genie ref"
+rm -f "$D/genie-live.json" "$D/genie-live.snapshot.json" || stop "remove the old genie files"
 "${E[@]}" "$T" 300 uv run pharma-dbx genie-export --profile "$DBX_PROFILE" --out "$D/genie-live.json" < /dev/null \
   || stop "genie export exit $?"
 "${E[@]}" "$T" 300 uv run pharma-dbx snapshot --dir data/semantic/databricks \
@@ -304,7 +305,7 @@ step "live Genie part $GLIVE, ref $GREF, match"
 "${E[@]}" "$T" 300 uv run pharma-eval gateway-check < /dev/null || stop "gateway-check exit $?"
 step "gateway-check ok"
 if [ "$MULTI" = yes ]; then
-  S=(uv run pharma-eval schedule --batch "$BATCH" --arms W D N --seed "$SEED" "${SEL[@]}")
+  S=(uv run pharma-eval schedule --batch "$BATCH" --arms W D N --seed "$SEED" ${SEL[@]+"${SEL[@]}"})
   "${E[@]}" "$T" 300 "${S[@]}" --replicates "$BLOCKS" > "$D/order-all.txt" < /dev/null || stop "schedule"
   for ((k = 1; k <= BLOCKS; k++)); do
     "${E[@]}" "$T" 300 "${S[@]}" --replicates "$k" > "$D/order-$k.txt" < /dev/null || stop "schedule $k"
@@ -320,15 +321,16 @@ fi
 - **Holdout audit flag:** MB1 and B1 check that `holdout-audit` has `--before-report` before any paid call. This is my addition, so a missing flag stops before block 1, not after it. fab1 checks it.
 - **Tests:** pytest runs without `E`. It uses `PHARMA_ENV_FILE=.env.sample`, as fab2's test rule says, and drops the shell `NEO4J_*` values.
 - **Live Genie check:** To prove arm D's live Genie space is the one at `RUN_SHA`, the script exports the live space and hashes it before the first paid call. It stops unless the Genie part equals `GREF`, the committed part in `semantic/databricks/snapshot.json`. sem1 ruled this.
-- **When it runs:** The live Genie check runs once per `phase.sh` run, for every phase. It also runs on every `START_BLOCK` resume. It does not run at each block start. sem1 ruled this.
+- **When it runs:** The live Genie check runs once per `benchmark-phase.sh` run, for every phase. It also runs on every `START_BLOCK` resume. It does not run at each block start. sem1 ruled this.
+- **Fresh export:** Before the export, the script removes any `genie-live.json` and `genie-live.snapshot.json` left in `$D` by an earlier run or resume. A failed export then cannot leave an old file for the hash step to read. This follows sem1's stale-export rule, and it is fab1's D1.
 - **One space id:** `pharma-dbx genie-export` and arm D's tools both read one config value, `PHARMA_GENIE_SPACE_ID`, through `GENIE_SPACE_VAR`. So a matching part proves that the space the tools point at holds `RUN_SHA`'s Genie content. The check reads no id file and logs no id. sem1 ruled this, and it is fab1's G1 option 1.
 - **Canonical hash:** `pharma-dbx snapshot --serialized-space` hashes the export with `snapshot_dir`, which hashes canonical JSON. The check never hashes the export's raw bytes. It logs only the two Genie part hashes and the match result.
 - **Explicit dir:** The snapshot call passes `--dir data/semantic/databricks`, the compile the redeploy deployed. `--dir` is explicit, so `_compiled_out()` never guesses. The call runs after the plan pin and A2 checks. `DSNAP` and `GREF` still come from the committed `semantic/databricks/snapshot.json`. sem1 ruled this.
-- **Data link:** `MAIN_DATA` is a required input and must be an absolute path. Before the first log line, `data` must be a link whose `readlink` is exactly `MAIN_DATA`, and `data/semantic/databricks` must resolve. `redeploy-d.sh` makes the link in its step 7. fab1's B1.
+- **Data link:** `MAIN_DATA` is a required input and must be an absolute path. Before the first log line, `data` must be a link whose `readlink` is exactly `MAIN_DATA`, and `data/semantic/databricks` must resolve. `databricks-layer-deploy.sh` makes the link in its step 7. fab1's B1.
 - **Profile:** `DBX_PROFILE` is a required input. The live Genie export passes `--profile "$DBX_PROFILE"`, the profile the redeploy used. This is fab1's S1.
 - **Plan pin:** `DEPLOY_PLAN_SHA` is the deploy plan sha256 from the redeploy log and the freeze. It must be 64 lowercase hex. The script stops unless `data/semantic/databricks/deploy_plan.json` has that sha256.
 - **A2:** The script stops unless the linked `snapshot.json` `layer_snapshot` equals `DSNAP`. This is fab1's A2.
-- **Round-trip risk:** No live export has been compared with the committed part yet. The harness feeds the committed file, so it proves only the plumbing. If `get_space` returns the space normalized, the first real check stops after the redeploy and stalls P0. sem1 ruled G2 as one read-only export in the redeploy dialog, which fab2 handles, after the start tag. The recorded fixture comes from that first real export, with no extra call.
+- **Round-trip risk:** No live export has been compared with the committed part yet. The harness feeds the committed file, so it proves only the plumbing. If `get_space` returns the space normalized, the first real check stops after the redeploy and stalls P0. sem1 ruled G2 as one read-only export in the live redeploy dialog, which fab2 handles, after the start tag. The recorded fixture comes from that first real export, with no extra call.
 - **Server fields:** If the first live export differs only by fields the server adds, the check stops. The case goes to sem1 as a design question. Nobody filters fields to make it pass.
 - **No D deploy:** No arm D deploy runs between the redeploy's check and the end of B1. A redeploy during a batch is not allowed. A need for one stops the phase under the "Change needed" rule.
 - **Order check:** To prove the blocks keep one batch's seeded order, the check compares the run ids of `--replicates k` with the first `PLANNED × k` ids of `--replicates BLOCKS`, for every k. `schedule` prints one run id per line and makes no call. For MB1 the count also proves that `--ids` selected H5 and H6.
@@ -497,13 +499,13 @@ Then the grader. The script counts the runs to grade with the same rule as `cmd_
   step "block $K go rules pass"
 done
 "${E[@]}" "$T" 300 uv run pharma-score report --results-dir "$R" < /dev/null || stop "report exit $?"
-step "$PHASE report"
+step "report"
 if [ "$PHASE" = MB1 ] || [ "$PHASE" = B1 ]; then
   "${E[@]}" "$T" 300 uv run pharma-score holdout-audit --results-dir "$R" "${KEYS[@]}" \
     > "$D/final-holdout_audit.txt" < /dev/null || stop "holdout audit exit $? after report"
   step "final holdout audit ok, output in final-holdout_audit.txt"
 fi
-step "$PHASE done"
+step "done"
 ```
 
 - **Count:** `N` comes from the jq count alone. The script makes no `grade --max-calls 0` call and parses no prose. Then one call grades the first run with `--run-id` and `--max-calls 1`, one call grades the rest with `--max-calls N-1`, and a jq recount must give 0. sem1 ruled this.
@@ -524,200 +526,63 @@ step "$PHASE done"
 - **Done marker:** To let a resume skip passed blocks, a block that passes every check writes `$D/block-<k>.done`. sem1 ruled this.
 - **Warehouse:** Stop the warehouse after the run unless it is the shared warehouse 1ad956697a680c71. Nobody touches that one. It stops by its own auto-stop.
 - **Per-block scoring:** Each block is graded and scored when it ends, for operational checks only. Interim scores are not shared as results. sem1 agreed.
-- **Report once:** `report` runs once, after the last block. The holdout audit then runs again, so it also scans `report.md`. The last log line is `<PHASE> done`.
+- **Report once:** `report` runs once, after the last block. The holdout audit then runs again, so it also scans `report.md`. The last log line is `<PHASE> done`. `step` already adds the phase, so the script logs `step "report"` and `step "done"`.
 
 ## Before P0: arm D redeploy
 
-sem1 ruled that arm D gets one redeploy from `RUN_SHA` before P0. The live Genie check in `phase.sh` then verifies it. sem4 builds the script as `scripts/runs/redeploy-d.sh`, next to `phase.sh`. The reference code below is its spec. The operator runs it once, from a clean checkout of `RUN_SHA`. It logs to `$SCRATCH/redeploy/log.txt`, one line per step.
+sem1 ruled that arm D gets one redeploy from `RUN_SHA` before P0. The live Genie check in `benchmark-phase.sh` then verifies it. The user chose to split the redeploy into three scripts in `scripts/runs`, next to `benchmark-phase.sh`. The user ruled that sem1 builds all three. The committed scripts are the code. This section is their spec and holds no code listing, by sem1's ruling. The operator runs prep once and then live once, from a clean checkout of `RUN_SHA`. Both log to `$SCRATCH/redeploy/log.txt`, one line per step.
 
 - **After the start tag:** The user ruled that all code merges and is reviewed, worktrees and branches are cleaned up, and main is tagged before any deploy. The redeploy and every live Genie check run only after that start tag. `RUN_SHA` is the tagged commit.
-- **Offline steps first:** Steps 1 to 5 make no live call. They give the delta report and the snapshot check. Nothing runs ahead of time. The real-data compile, the delta report and any read of `data/semantic/` wait for the start tag and their own user dialog. sem1 and fab2 ruled this.
+- **Offline steps first:** Steps 1 to 5 run in prep and make no live call. They give the delta report and the snapshot check. Nothing runs ahead of time. The real-data compile, the delta report and any read of `data/semantic/` wait for the start tag and their own user dialog. sem1 and fab2 ruled this.
+- **Scripts:**
+  - `databricks-layer-gate.sh` is sourced by prep and live. It only defines functions and constants. It runs nothing when sourced.
+  - `databricks-layer-dryrun.sh`, called prep below, runs `rd_check`, then steps 1 to 5 offline, and writes the pins file.
+  - `databricks-layer-deploy.sh`, called live below, runs `rd_check` again, re-checks the pins, and then runs steps 6 and 7.
 - **Steps:**
-  1. Compile into `$SCRATCH/redeploy/compile` from the clean `RUN_SHA` tree, reading `$MAIN_DATA/manifest.json` and `$MAIN_DATA` only.
-  2. Check the compile's snapshot against the committed one.
-  3. Log the pins.
-  4. Write the delta report against the current `$MAIN_DATA/semantic/databricks`.
-  5. Dry-run the deploy.
-  6. Deploy live, rerun the grants and run the live Genie check.
-  7. Swap in the new compile and link `data`.
-
-```bash
-set -euo pipefail
-export PAGER=cat GIT_EDITOR=true
-T=/opt/homebrew/bin/timeout
-bad() { echo "redeploy-d.sh: $*. Nothing was logged." >&2; exit 1; }
-gate() { echo "redeploy-d.sh: $*. Nothing was logged." >&2; exit 2; }
-: "${SCRATCH:?}" "${RUN_SHA:?}" "${APPROVED_REDEPLOY_SHA:?}" "${MAIN_ENV:?}" "${MAIN_DATA:?}" "${MANIFEST_SHA:?}" "${DBX_PROFILE:?}"
-MANIFEST_HASH=f9650b5adcc4da9a63370820957fe2004717757728872e69ad968fe9317698f1
-HERE="$(cd "$(dirname "$0")" && pwd -P)" || bad "script folder"
-[ "$HERE" = "$(pwd -P)/scripts/runs" ] || bad "run scripts/runs/redeploy-d.sh from the run tree root"
-[[ $RUN_SHA =~ ^[0123456789abcdef]{40}$ ]] || bad "RUN_SHA is not 40 lowercase hex"
-[ "$(git --no-pager rev-parse HEAD < /dev/null)" = "$RUN_SHA" ] || bad "HEAD is not RUN_SHA $RUN_SHA"
-[ "$APPROVED_REDEPLOY_SHA" = "$RUN_SHA" ] || gate "APPROVED_REDEPLOY_SHA is not RUN_SHA"
-ST="$(git --no-pager status --porcelain --untracked-files=all < /dev/null)" || bad "git status failed"
-[ -z "$ST" ] || bad "the run tree is not clean at RUN_SHA"
-[ ! -e data ] && [ ! -L data ] || bad "the run tree has a data entry"
-[ -f "$MAIN_ENV" ] || bad "no MAIN_ENV file"
-[[ $MAIN_DATA == /* ]] || bad "MAIN_DATA is not an absolute path"
-[ -f "$MAIN_DATA/manifest.json" ] || bad "no manifest in MAIN_DATA"
-[ -f "$MAIN_DATA/semantic/databricks/deploy_plan.json" ] || bad "no current compile in MAIN_DATA"
-[[ $MANIFEST_SHA =~ ^[0123456789abcdef]{64}$ ]] || bad "MANIFEST_SHA is not 64 lowercase hex"
-R="$SCRATCH/redeploy"; L="$R/log.txt"; C="$R/compile"
-[ ! -e "$R" ] || bad "$R exists from an earlier redeploy"
-source "$HERE/lib.sh" || bad "lib.sh"
-[ -n "${START_TAG:-}" ] || gate "lib.sh sets no START_TAG"
-TAGC="$(git --no-pager rev-parse --verify -q "refs/tags/$START_TAG^{commit}" < /dev/null)" || gate "no tag $START_TAG"
-[ "$TAGC" = "$RUN_SHA" ] || gate "tag $START_TAG is not RUN_SHA"
-mkdir -p "$R" || bad "cannot make $R"
-step() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*" >> "$L"; }
-stop() { step "STOP $*"; exit 1; }
-sqlh() { find "$1/sql" -maxdepth 1 -type f -name '*.sql' -print0 < /dev/null | LC_ALL=C sort -z | xargs -0 cat \
-  | shasum -a 256 | cut -d' ' -f1; }
-sqln() { find "$1/sql" -maxdepth 1 -type f -name '*.sql' < /dev/null | wc -l | tr -d ' '; }
-planh() { shasum -a 256 "$1/deploy_plan.json" < /dev/null | cut -d' ' -f1; }
-treeok() { [ -z "$(git --no-pager status --porcelain --untracked-files=all < /dev/null)" ] || stop "tree changed, $1"; }
-step "tree $(pwd -P), HEAD $RUN_SHA, tag $START_TAG, approved sha match, clean, no data entry"
-# Step 1: compile from the clean tree.
-MSHA="$(shasum -a 256 "$MAIN_DATA/manifest.json" < /dev/null | cut -d' ' -f1)" || stop "manifest sha256"
-[ "$MSHA" = "$MANIFEST_SHA" ] || stop "manifest sha256 $MSHA is not MANIFEST_SHA"
-MH="$(jq -er .manifest_hash "$MAIN_DATA/manifest.json" < /dev/null)" || stop "manifest_hash"
-[ "$MH" = "$MANIFEST_HASH" ] || stop "manifest_hash $MH is not $MANIFEST_HASH"
-step "manifest sha256 $MSHA, manifest_hash $MH"
-CERT_SHA=bb92c6ac31c92f4f553bffd6bf093db02c858c23e111b0b4df9bafa3fdbe00d1
-"$T" 900 uv sync --locked < /dev/null || stop "uv sync --locked exit $?"
-CERT="$(.venv/bin/python -I -c 'import certifi; print(certifi.where())' < /dev/null)" || stop "certifi path"
-[ "$(shasum -a 256 "$CERT" < /dev/null | cut -d' ' -f1)" = "$CERT_SHA" ] || stop "cert bundle hash"
-E=(env -u NEO4J_URI -u NEO4J_USERNAME -u NEO4J_PASSWORD -u NEO4J_DATABASE
-   PHARMA_ENV_FILE="$MAIN_ENV" SSL_CERT_FILE="$CERT" DATABRICKS_CONFIG_PROFILE="$DBX_PROFILE")
-"${E[@]}" "$T" 900 uv run pharma-dbx compile --manifest "$MAIN_DATA/manifest.json" --data "$MAIN_DATA" \
-  --out "$C" > "$R/compile.out" 2>&1 < /dev/null || stop "compile exit $?"
-treeok "compile"
-step "compile ok, compile.out sha256 $(shasum -a 256 "$R/compile.out" | cut -d' ' -f1)"
-# Step 2: the compile must match the committed snapshot.
-DSNAP="$(jq -er .layer_snapshot semantic/databricks/snapshot.json < /dev/null)" || stop "arm D hash"
-GREF="$(jq -er .parts.genie_space semantic/databricks/snapshot.json < /dev/null)" || stop "genie ref"
-CSNAP="$(jq -er .layer_snapshot "$C/snapshot.json" < /dev/null)" || stop "compile snapshot"
-CGEN="$(jq -er .parts.genie_space "$C/snapshot.json" < /dev/null)" || stop "compile genie part"
-[ "$CSNAP" = "$DSNAP" ] && [ "$CGEN" = "$GREF" ] \
-  || stop "compile snapshot $CSNAP genie $CGEN, committed $DSNAP genie $GREF, no-match"
-step "compile snapshot $CSNAP, genie $CGEN, match"
-# Step 3: pins over the real compile.
-NSQL="$(sqln "$C")"; [ "$NSQL" -gt 0 ] || stop "no sql files in the compile"
-SQLH="$(sqlh "$C")" || stop "sql hash"; PLANH="$(planh "$C")" || stop "plan hash"
-step "pins: $NSQL sql files sha256 $SQLH, deploy plan sha256 $PLANH"
-# Step 4: delta report against the current compile, hashes and counts only.
-O="$MAIN_DATA/semantic/databricks"
-OSNAP="$(jq -er .layer_snapshot "$O/snapshot.json" < /dev/null)" || stop "current snapshot"
-[[ $OSNAP =~ ^sha256:[0123456789abcdef]{64}$ ]] || stop "current snapshot shape"
-OLD8="${OSNAP:7:8}"; OPLANH="$(planh "$O")" || stop "current plan hash"
-steps() { jq -r '.steps[] | "\(.section)\t\(.kind // "api")\t\(tojson | @base64)"' "$1" < /dev/null \
-  | while IFS=$'\t' read -r s k b; do printf '%s\t%s\t%s\n' "$s" "$k" "$(printf '%s' "$b" | shasum -a 256 | cut -d' ' -f1)"; done \
-  | LC_ALL=C sort; }
-steps "$O/deploy_plan.json" > "$R/steps-old.tsv" || stop "old steps"
-steps "$C/deploy_plan.json" > "$R/steps-new.tsv" || stop "new steps"
-{ echo "current snapshot $OSNAP, plan sha256 $OPLANH"; echo "compile snapshot $CSNAP, plan sha256 $PLANH"
-  echo "removed or changed steps by section:"; LC_ALL=C comm -23 "$R/steps-old.tsv" "$R/steps-new.tsv" | cut -f1,2 | uniq -c
-  echo "added or changed steps by section:"; LC_ALL=C comm -13 "$R/steps-old.tsv" "$R/steps-new.tsv" | cut -f1,2 | uniq -c
-  echo "files:"; (cd "$O" && find . -type f -print0; cd "$C" && find . -type f -print0) < /dev/null | LC_ALL=C sort -zu \
-  | while IFS= read -r -d '' f; do
-    if [ ! -f "$O/$f" ]; then echo "added $f"; elif [ ! -f "$C/$f" ]; then echo "removed $f"
-    elif ! cmp -s "$O/$f" "$C/$f"; then echo "changed $f"; fi; done
-} > "$R/delta.txt" || stop "delta report"
-NSQLD="$(LC_ALL=C comm -3 "$R/steps-old.tsv" "$R/steps-new.tsv" \
-  | awk -F'\t' '{ k = ($1 == "" ? $3 : $2) } k == "sql"' | wc -l | tr -d ' ')" || stop "sql step diff"
-if [ "$NSQLD" -gt 0 ]; then VALIDATE=yes; else VALIDATE=no; fi
-step "delta report delta.txt sha256 $(shasum -a 256 "$R/delta.txt" | cut -d' ' -f1), current $OSNAP, $NSQLD sql step lines differ, validate $VALIDATE"
-# Step 5: dry run, with no live call. Pages stay out, as in the current deploy.
-SECTIONS=("--only build" "--only metadata" "--section domains" "--section genie")
-CFG="$("${E[@]}" "$T" 120 uv run python -I -c 'import hashlib, os
-from pharma_settings import load_env
-load_env()
-v = os.environ.get("PHARMA_GENIE_SPACE_ID", "")
-print(hashlib.sha256((v + "\n").encode()).hexdigest() if v else "unset")' < /dev/null)" || stop "configured id hash"
-[[ $CFG =~ ^[0123456789abcdef]{64}$ ]] || stop "PHARMA_GENIE_SPACE_ID not set, deploy would create a new space"
-step "configured space id set"
-if [ "$VALIDATE" = yes ]; then
-  "${E[@]}" "$T" 300 uv run pharma-dbx validate --dry-run --plan "$C/deploy_plan.json" \
-    >> "$R/dry-run.out" 2>&1 < /dev/null || stop "validate dry run exit $?"
-fi
-for s in "${SECTIONS[@]}"; do
-  # shellcheck disable=SC2086
-  "${E[@]}" "$T" 300 uv run pharma-dbx deploy --dry-run --plan "$C/deploy_plan.json" $s \
-    >> "$R/dry-run.out" 2>&1 < /dev/null || stop "dry run $s exit $?"
-done
-treeok "dry run"
-step "dry run ok, dry-run.out sha256 $(shasum -a 256 "$R/dry-run.out" | cut -d' ' -f1)"
-# Step 6: live, from the RUN_SHA tree with no data entry.
-[ ! -e data ] && [ ! -L data ] || stop "data entry before the live steps"
-step "no data entry, grants will read the committed Genie space"
-if [ "$VALIDATE" = yes ]; then
-  "${E[@]}" "$T" 1800 uv run pharma-dbx validate --plan "$C/deploy_plan.json" --profile "$DBX_PROFILE" \
-    >> "$R/deploy.out" 2>> "$R/deploy.err" < /dev/null || stop "validate exit $?"
-  step "validate ok"
-fi
-for s in "${SECTIONS[@]}"; do
-  # shellcheck disable=SC2086
-  "${E[@]}" "$T" 1800 uv run pharma-dbx deploy --plan "$C/deploy_plan.json" --profile "$DBX_PROFILE" $s \
-    >> "$R/deploy.out" 2>> "$R/deploy.err" < /dev/null || stop "deploy $s exit $?"
-  step "deploy $s ok"
-done
-CR=0; grep -qF "Genie space created" "$R/deploy.out" < /dev/null || CR=$?
-[ "$CR" -eq 1 ] || stop "deploy.out has a created Genie line, or grep exit $CR"
-treeok "deploy"
-step "deploy ok, no created Genie line, deploy.out sha256 $(shasum -a 256 "$R/deploy.out" | cut -d' ' -f1)"
-"${E[@]}" "$T" 1800 uv run pharma-infra databricks grants > "$R/grants.out" 2>&1 < /dev/null || stop "grants exit $?"
-treeok "grants"
-step "grants ok, grants.out sha256 $(shasum -a 256 "$R/grants.out" | cut -d' ' -f1)"
-"${E[@]}" "$T" 300 uv run pharma-dbx genie-export --profile "$DBX_PROFILE" --out "$R/genie-live.json" < /dev/null || stop "genie export exit $?"
-"${E[@]}" "$T" 300 uv run pharma-dbx snapshot --dir "$C" \
-  --serialized-space "$R/genie-live.json" > "$R/genie-live.snapshot.json" < /dev/null || stop "genie hash exit $?"
-GLIVE="$(jq -er .parts.genie_space "$R/genie-live.snapshot.json" < /dev/null)" || stop "genie live part"
-[ "$GLIVE" = "$GREF" ] || stop "live part $GLIVE, ref $GREF, no-match"
-step "live part $GLIVE, ref $GREF, match"
-# Step 7: back up the current compile, swap in the new one, link data.
-B="$R/before-$OLD8"
-[ ! -e "$MAIN_DATA/semantic/.databricks.new" ] || stop "MAIN_DATA has a .databricks.new from an earlier swap"
-cp -Rp "$C" "$MAIN_DATA/semantic/.databricks.new" || stop "copy compile into MAIN_DATA"
-mv "$O" "$B" || stop "back up current compile"
-mv "$MAIN_DATA/semantic/.databricks.new" "$O" || stop "swap in new compile, backup at $B"
-step "backup $B, snapshot $OSNAP, plan sha256 $OPLANH"
-ln -s "$MAIN_DATA" data || stop "data link"
-# No treeok after this line: the untracked data link shows as "?? data" and would trip it.
-[ -L data ] && [ "$(readlink data)" = "$MAIN_DATA" ] || stop "data link target"
-[ "$(planh data/semantic/databricks)" = "$PLANH" ] || stop "linked plan sha256 is not the pin"
-[ "$(sqlh data/semantic/databricks)" = "$SQLH" ] || stop "linked sql sha256 is not the pin"
-[ "$(jq -er .layer_snapshot data/semantic/databricks/snapshot.json < /dev/null)" = "$DSNAP" ] || stop "linked snapshot"
-printf '%s\n' "$CFG" > "$R/space-id.sha256" || stop "space id hash file"
-step "data linked to MAIN_DATA, plan, sql and snapshot pins match"
-```
-
-- **Start gate:** `APPROVED_REDEPLOY_SHA` is the commit the user approves in the redeploy dialog. It must equal `RUN_SHA`. The commit of tag `b1-start-2026-11-26` must equal both. sem1 ruled this gate. `START_TAG` comes from `lib.sh`, shared with `phase.sh`, so the tag check runs right after `lib.sh` is sourced. The whole tree is already checked clean at `RUN_SHA` by then, so `lib.sh` is the tagged one. A gate failure prints one line and exits 2. It runs before the first log line, so no step runs before the tag, not even the offline compile.
-- **Checks before the log:** The location, `RUN_SHA`, start gate, whole-tree clean, no `data` entry, `MAIN_ENV`, `MAIN_DATA`, `MANIFEST_SHA` and folder checks run before `lib.sh` is sourced and before the first log line, as in `phase.sh`. A changed `lib.sh` therefore never runs. The reference code shows the shared functions inline.
-- **Inputs:** `MAIN_DATA` is the absolute path of the main checkout's `data/`. `MANIFEST_SHA` is the manifest's sha256, from the user's redeploy dialog. `MANIFEST_HASH` is fixed in the script. Both go in the freeze.
+  1. Prep compiles into `$SCRATCH/redeploy/compile` from the clean `RUN_SHA` tree, reading `$MAIN_DATA/manifest.json` and `$MAIN_DATA` only.
+  2. Prep checks the compile's snapshot against the committed one.
+  3. Prep records the pins.
+  4. Prep writes the delta report against the current `$MAIN_DATA/semantic/databricks`.
+  5. Prep dry-runs the deploy, with `--dry-run` and no `--profile`.
+  6. Live deploys, reruns the grants and runs the live Genie check.
+  7. Live swaps in the new compile and links `data`.
+- **Gate functions:** `databricks-layer-gate.sh` defines `rd_check`, `rd_bad`, `rd_gate`, `rd_step`, `rd_stop`, `rd_treeok`, `rd_sha`, `rd_sqlh`, `rd_sqln`, `rd_env`, `rd_space_id`, `rd_nsqld`, `rd_pin`, `rd_pins` and `rd_pin_value`. It sets the constants `RD_MANIFEST_HASH` and `RD_SECTIONS`.
+- **Exit codes:** `rd_check` exits 1 through `rd_bad` on a bad setting or tree. It exits 2 through `rd_gate` when the start gate fails.
+- **Start gate:** `APPROVED_REDEPLOY_SHA` must equal `RUN_SHA`, and both must equal the commit of `refs/tags/$START_TAG^{commit}`. `START_TAG` comes from `benchmark-checks.sh`, shared with `benchmark-phase.sh`. Each check is an explicit line that exits 2. A `:?` check would not give exit 2. A gate failure prints one line before the first log line, so no step runs before the tag, not even the offline compile. sem1 ruled this gate.
+- **Required settings:** `rd_check` checks `SCRATCH`, `RUN_SHA`, `APPROVED_REDEPLOY_SHA`, `MAIN_ENV`, `MAIN_DATA`, `MANIFEST_SHA` and `DBX_PROFILE` one at a time. Each missing setting exits 1 with its own message, not through `:?`.
+- **Shared values:** `T` and `CERT_SHA` come from `benchmark-checks.sh`, so the redeploy and `benchmark-phase.sh` use one timeout path and one cert hash.
+- **Offline sync:** Prep runs `uv sync --locked --offline` before the compile. So prep never reaches the package index. A missing package cache stops prep at step 1, before any `pharma-dbx` call. The operator then syncs on their own and reruns prep in a new `SCRATCH`. `rd_env` also puts `UV_OFFLINE=1` and `UV_LOCKED=1` in `E`, so no `uv run` reaches the index either. fab1 ruled both.
+- **Script folder:** The gate finds its folder from `${BASH_SOURCE[0]}`, because it is sourced. `$0` would name the calling script instead. Each script stops unless that folder is `$(pwd -P)/scripts/runs`.
+- **Data entry first:** `rd_check` checks for a `data` entry before the clean-tree check. `.gitignore` holds `/data/`, which ignores a folder but not a link. So a leftover `data` link gets its own message, not a dirty-tree one.
 - **Clean checkout:** The redeploy stops unless HEAD is `RUN_SHA` and the whole tree is clean. It checks the tree again after the compile, the dry run, the deploy and the grants. The first log line gives the tree path and HEAD.
+- **Inputs:** `MAIN_DATA` is the absolute path of the main checkout's `data/`. `MANIFEST_SHA` is the manifest's sha256, from the user's prep dialog. `RD_MANIFEST_HASH` is fixed in the gate. Both go in the freeze.
+- **Pins file:** Prep writes `$SCRATCH/redeploy/pins.txt`, with one `key value` line per pin. The 15 keys, in order, are `run_sha`, `manifest_sha256`, `committed_snapshot`, `committed_genie`, `compile_snapshot`, `compile_genie`, `sql_files`, `sql_sha256`, `plan_sha256`, `current_snapshot`, `current_plan_sha256`, `sql_step_lines_differ`, `delta_sha256`, `dry_run_sha256` and `space_id_sha256`. Live re-checks the pins before any live call.
 - **Explicit plan:** Every deploy and validate call passes `--plan "$C/deploy_plan.json"`, so `_compiled_out()` cannot pick a plan under `data/`. `_load_plan` also refuses a plan whose resource names differ from the active environment.
-- **Read only:** Steps 1 to 6 only read `$MAIN_DATA`. The compile writes to `$SCRATCH/redeploy/compile`. The script checks the tree after each step that runs a tool.
+- **Read only:** Steps 1 to 6 only read `$MAIN_DATA`. The compile writes to `$SCRATCH/redeploy/compile`. The scripts check the tree after each step that runs a tool.
 - **Snapshot check:** Step 2 stops unless the compile's `layer_snapshot` equals `DSNAP` and its Genie part equals `GREF`. Both come from the committed `semantic/databricks/snapshot.json`. Any difference goes to sem1.
-- **Pins:** The pins are the manifest sha256, `manifest_hash`, the compile's `deploy_plan.json` sha256 and the SQL pin over the compile's `sql/*.sql`. The SQL pin sorts the file names with `LC_ALL=C`. The script stops on zero SQL files. The pins go in the log lines and the freeze.
+- **Pins:** The pins include the manifest sha256, the compile's `deploy_plan.json` sha256 and the SQL pin over the compile's `sql/*.sql`. The SQL pin sorts the file names with `LC_ALL=C`. A failed SQL file count stops, and so do zero SQL files. The pins go in the log lines and the freeze.
 - **Deploy input:** The deploy runs the SQL embedded in `deploy_plan.json`. It does not read `sql/*.sql`. So the plan pin pins the real deploy input. The SQL pin stays too. sem1 ruled both.
-- **Delta report:** `delta.txt` compares the compile with the current `$MAIN_DATA/semantic/databricks`. It gives step counts by section and kind, from one sha256 per plan step, and the names of added, removed and changed files. It holds no SQL text and no reference-row value. When any SQL step differs, `pharma-dbx validate` joins the dry run and the live steps, before the deploy.
-- **Pages:** Pages stay out, as in the current deploy. `select_steps` in `deploy.py:166-202` has no exclude filter. So the script runs `--only build`, `--only metadata`, `--section domains` and `--section genie`. That is the list in `docs/runbooks/fabric-databricks.md` step 15 and `docs/pipeline.md:100`. The knowledge phase holds the 56 page steps, 7 domain steps and the one Genie step.
-- **One identity:** `E` sets `DATABRICKS_CONFIG_PROFILE="$DBX_PROFILE"`, and the shell value wins over `load_env`. So the grants rerun uses the same profile as the deploy. `genie-export` also gets `--profile "$DBX_PROFILE"`. Every live step then runs as the catalog owner the runbook expects. This is fab1's S1.
+- **Delta report:** `delta.txt` compares the compile with the current `$MAIN_DATA/semantic/databricks`. It gives step counts by section and kind, from one sha256 per plan step, and the names of added, removed and changed files. It holds no SQL text and no reference-row value.
+- **Validate:** When `sql_step_lines_differ` is above 0, prep adds `pharma-dbx validate --dry-run --plan` to the dry run. Live then runs `pharma-dbx validate --plan --profile "$DBX_PROFILE"` before the deploy.
+- **Pages:** Pages stay out, as in the current deploy. `select_steps` in `deploy.py:166-202` has no exclude filter. So `RD_SECTIONS` holds `--only build`, `--only metadata`, `--section domains` and `--section genie`. That is the list in `docs/runbooks/fabric-databricks.md` step 15 and `docs/pipeline.md:100`. The knowledge phase holds the 56 page steps, 7 domain steps and the one Genie step.
+- **One identity:** `rd_env` sets `DATABRICKS_CONFIG_PROFILE="$DBX_PROFILE"`, and the shell value wins over `load_env`. So the grants rerun uses the same profile as the deploy. `genie-export` also gets `--profile "$DBX_PROFILE"`. Every live step then runs as the catalog owner the runbook expects. This is fab1's S1.
 - **Runbook vars:** The dry run and the deploy take `WAREHOUSE_ID`, `PARENT_PATH` and `GENIE_SPACE_ID` from `MAIN_ENV`. `cli.py:55-60` maps `DATABRICKS_WAREHOUSE_ID`, `GENIE_PARENT_PATH` and `PHARMA_GENIE_SPACE_ID` to them. No `--var` is passed. `PAGE_OWNER_ID` is only for pages.
-- **Configured id:** The script reads `PHARMA_GENIE_SPACE_ID` through `pharma_settings.load_env`, the same loader every console script uses. It prints only the id's sha256, or `unset`. An unset id stops before the dry run, with "PHARMA_GENIE_SPACE_ID not set, deploy would create a new space". It never prints the value.
-- **Same space:** At 266c29f, `_upsert_genie` in `deploy_live.py:334-347` updates the space that `GENIE_SPACE_VAR` names when it is set. The script parses no id from `deploy.out`. Parsing prose output is what `CLAUDE.md` bars. sem1 ruled this.
+- **Configured id:** `rd_space_id` reads `PHARMA_GENIE_SPACE_ID` through `pharma_settings.load_env`, the same loader every console script uses. It prints only the id's sha256, or `unset`. An unset id stops before the dry run, with "PHARMA_GENIE_SPACE_ID not set, deploy would create a new space". It never prints the value.
+- **Same space:** At 266c29f, `_upsert_genie` in `deploy_live.py:334-347` updates the space that `GENIE_SPACE_VAR` names when it is set. The scripts parse no id from `deploy.out`. Parsing prose output is what `CLAUDE.md` bars. sem1 ruled this.
 - **Id proof:** The live check after the grants exports the configured space and hashes it. If the deploy had written any other space, the configured space would still hold the old content, and the check would stop.
-- **Created guard:** The script stops when `deploy.out` holds the fixed string `Genie space created`, or when grep fails. It reads no value. fab1 and sem1 kept it, with no pin test.
+- **Created guard:** Live stops when `deploy.out` holds the fixed string `Genie space created`, or when grep fails. It reads no value. fab1 and sem1 kept it, with no pin test.
 - **Grants:** Step 13 of `docs/runbooks/setup-databricks.md` reruns `pharma-infra databricks grants` after the Genie deploy. `grants.py:48-50` prefers `data/semantic/databricks/genie/serialized_space.json` and then the committed copy. Step 6 runs with no `data` entry, so grants reads the committed file. Step 2 proved that file has the same canonical hash as the deployed one. `grants.out` prints the space id, so it stays in scratch. This is fab1's A1.
 - **Export format:** `genie-export` writes `{"serialized_space": "<json string>"}` and nothing else. It reads `PHARMA_GENIE_SPACE_ID` through `GENIE_SPACE_VAR`, the value arm D's tools read. So a matching part proves that the space the tools point at holds `RUN_SHA`'s Genie content. sem1 ruled this.
 - **Live check dir:** The snapshot call passes `--dir "$C"`, the deployed compile. `--dir` is explicit, so `_compiled_out()` never guesses. sem1 ruled this.
-- **Swap:** Step 7 runs only after step 6 matches. It copies the compile next to the current one, moves the current one to `$SCRATCH/redeploy/before-<8 hex>`, then moves the copy into place. Only `$MAIN_DATA/semantic/databricks` changes. Nothing runs `rm -rf`. The script computes the 8 hex characters at run time from the `snapshot.json` it is about to replace. sem1 ruled this. sem1 expects `4a8003c3` today. The run confirms it, and no script holds it.
-- **Data link:** Step 7 then runs `ln -s "$MAIN_DATA" data` in the run tree. It checks the link target and the plan, SQL and snapshot pins through the link. sem1 ruled this as fab1's option (a).
-- **Space id hash:** `space-id.sha256` holds the configured id's sha256, for the freeze only. It is written last, after the link pins match. No log holds the id.
+- **One live attempt:** Before any live call, live refuses when `$SCRATCH/redeploy` already holds `deploy.out`, `deploy.err`, `grants.out`, `genie-live.json`, `genie-live.snapshot.json` or `space-id.sha256`. So each `$SCRATCH/redeploy` gets one live attempt. Nothing deletes these files.
+- **Retry:** A retry after a failed live attempt uses a new `SCRATCH`. That means a fresh prep, a new `delta.txt` and dry run, and a new user prep approval. The old `$SCRATCH/redeploy` stays as evidence.
+- **Swap:** Step 7 runs only after step 6 matches. It copies the compile next to the current one, moves the current one to `$SCRATCH/redeploy/before-<8 hex>`, then moves the copy into place. Only `$MAIN_DATA/semantic/databricks` changes. Nothing runs `rm -rf`. Live computes the 8 hex characters at run time from the `snapshot.json` it is about to replace. sem1 ruled this. sem1 expects `4a8003c3` today. The run confirms it, and no script holds it.
+- **Data link:** Step 7 then runs `ln -s "$MAIN_DATA" data` in the run tree. It checks the link target and the plan, SQL and snapshot pins through the link. sem1 ruled this as fab1's option (a). No tree check runs after the link, because the untracked link would trip it.
+- **Space id hash:** `space-id.sha256` holds the configured id's sha256, for the freeze only. Live writes it last, after the link pins match. No log holds the id.
 - **Deploy output:** `deploy.out`, `deploy.err`, `dry-run.out`, `compile.out` and `grants.out` stay in scratch. They can hold the host, the space id or SQL text. The log and the freeze give only their sha256.
-- **Tests:** sem4's tests use a stub `uv` and make no live call. They cover each stop, the delta report on a changed and an unchanged plan, the `validate` switch and the swap.
-- **Commit:** `redeploy-d.sh` is its own commit after the `phase.sh` commits. fab1 reviews it. It merges to main as code only, before the start tag. The user ruled that the tag waits for it. Nobody runs it before the tag.
-- **Approval:** The compile reads real data, the deploy and the grants are live writes, and the export is a live read. The user approves them through fab2 in one dialog after the start tag. Only the operator runs the script.
+- **Tests:** The scripts' tests use a stub `uv` and make no live call. They cover each stop that a test can reach. The prep commit message lists each stop that an earlier check guards, with that check. fab2 ruled this. The tests also cover the delta report on a changed and an unchanged plan, the `validate` switch, the one-attempt refusal and the swap.
+- **Commits:** Each script is its own commit after the `benchmark-phase.sh` commits. fab1 reviews the gate and live. The user chose doq to review prep. They merge to main as code only, before the start tag. The user ruled that the tag waits for them. Nobody runs them before the tag.
+- **Two approvals:** The compile reads real data, the deploy and the grants are live writes, and the export is a live read. The user approves prep through fab2 in one dialog after the start tag. fab2 then shows the user `delta.txt` and the dry-run result. The user approves live in a second dialog. Only the operator runs the scripts.
 
 ## P0: smoke on the merged main
 
@@ -728,7 +593,7 @@ P0 proves that the whole Stage 1 path runs on main. The path is the arm N reset,
 - **Reported as:** The results report gives P0 one pass or fail line. Its scores are not reported.
 - **P0 approval text:** "P0: 9 runs, Q1, Q7 and Q8 × arms W, D and N, once, on main. Spend cap $6 per block by default, or the `CAP_USD` the operator types at the start, which the operator's approval covers. The value used is logged and frozen. It adds 9 grader calls, $6.20 in all at the default cap. It includes one live write to Aura instance 1: `pharma-neo reset --expect-db-id`, which wipes and rebuilds the scored graph. Aura is not paused or deleted. It also makes one live read-only Genie export before the first paid call."
 - **Size:** P0 has 9 runs: Q1, Q7 and Q8, times arms W, D and N, once.
-- **Who runs it:** P0 includes a reset, and only the operator runs a reset. So the operator runs `phase.sh` with `PHASE=P0`, not a session. The same holds for MB1 and B1.
+- **Who runs it:** P0 includes a reset, and only the operator runs a reset. So the operator runs `benchmark-phase.sh` with `PHASE=P0`, not a session. The same holds for MB1 and B1.
 - **Go:** fab2 gives the go to P1 when every P0 go rule holds and fab1's check passes.
 
 ## P1: pilot
@@ -748,7 +613,7 @@ P1 is the runbook's pilot. It runs all 14 eval questions on every arm once, for 
   - **Arm D hash:** The file gives `layer_snapshot` from `semantic/databricks/snapshot.json` at the run commit.
   - **Arm N reference:** The file gives the post-reset arm N hash the phases compare against.
   - **TLS:** The file gives the certifi version, the bundle path from the log, the bundle sha256 and the scope. `SSL_CERT_FILE` is set process-wide for every step, as sem1's TLS ruling says.
-  - **Script and watcher:** The file gives the repo paths and the exact command lines of `scripts/runs/phase.sh` and the watcher.
+  - **Script and watcher:** The file gives the repo paths and the exact command lines of `scripts/runs/benchmark-phase.sh` and the watcher.
   - **Arm D deploy:** The file gives the deploy commit, which must equal the run commit. It gives the deploy log path in scratch and the sha256 of `log.txt` and `deploy.out`.
   - **SQL and plan pins:** The file gives the SQL pin and the `deploy_plan.json` sha256 from the redeploy log, with the SQL pin's one-line command.
   - **Genie space:** The file gives the sha256 of the Genie space id, from `space-id.sha256`. It gives the live Genie part and says it matched the committed part. The id itself stays in `MAIN_ENV`, unless sem1 rules that the id is not sensitive.
@@ -781,7 +646,7 @@ MB1 tests the B1 path at small size before the paid B1 runs. It runs 6 questions
 - **MB1 approval text:** "MB1: 36 runs in 2 blocks, Q1, Q8, Q11, Q14, H5 and H6 × arms W, D and N, one replicate per block. Spend cap $15 per block above the spend so far by default, or the `CAP_USD` the operator types at the start, which the operator's approval covers. The value used is logged and frozen. It adds 36 grader calls, $30.79 in all at the default cap. Block 1 starts with one live write to Aura instance 1: `pharma-neo reset --expect-db-id`, which wipes and rebuilds the scored graph. Block 2 checks the graph hash and makes no write. Aura is not paused or deleted. It also makes one live read-only Genie export before the first paid call. A resume makes one more."
 - **Reported as:** The results report gives MB1 one pass or fail line, its run count and its infra counts. Its scores are not reported.
 - **Fix after MB1:** A fix found in MB1 is a code change, so it changes the run commit. What must rerun after such a fix is a design point for sem1.
-- **Go:** fab2 gives the go to B1 when `phase.sh` with `PHASE=MB1` exits 0 and fab1's check passes.
+- **Go:** fab2 gives the go to B1 when `benchmark-phase.sh` with `PHASE=MB1` exits 0 and fab1's check passes.
 
 ## B1: one script, five blocks
 
@@ -819,10 +684,10 @@ sem1's rulings on revision 12 remove these:
 - **Run commit line:** The `RUN_SHA` placeholder line is gone. `RUN_SHA` is a required input.
 - **Cert input:** The `CERT` input is gone. The script takes the path from the run venv.
 - **Count step:** The `grade --max-calls 0` call and its grep on the count line are gone. The jq count replaces them.
-- **Reset wrapper:** The reset wrapper is gone from the script list. `phase.sh` calls `uv run pharma-neo reset` directly.
+- **Reset wrapper:** The reset wrapper is gone from the script list. `benchmark-phase.sh` calls `uv run pharma-neo reset` directly.
 - **Module call:** `python -m pharma_eval.scoring.holdout_audit` is gone. The script calls `pharma-score holdout-audit`.
 - **Audit output in the log:** The holdout audit's stdout no longer goes to `log.txt`. It goes to one file per call in `$D`.
-- **Separate phase scripts:** P0, P1, MB1 and B1 no longer have their own scripts. `doq-scratch/p0/p0.sh` is superseded by `phase.sh` with `PHASE=P0`.
+- **Separate phase scripts:** P0, P1, MB1 and B1 no longer have their own scripts. `doq-scratch/p0/p0.sh` is superseded by `benchmark-phase.sh` with `PHASE=P0`.
 
 ## Go rules for every phase
 
@@ -858,8 +723,8 @@ Any one of these stops the phase. The next step waits for a ruling from fab2, or
 - **Flags or certificate:** The `grade`, `scores` or `holdout-audit` flags are missing, a key or question file is missing, or the certifi bundle's hash is wrong.
 - **Inputs changed:** An MB1 or B1 check against its `docs/freeze/<BATCH>.inputs.sha256` fails.
 - **Redeploy:** A redeploy gate, manifest pin, snapshot check, dry run, deploy, grants or link pin stops. A compile whose snapshot differs from the committed one goes to sem1. Nobody edits the compile, the manifest or the committed snapshot to make it pass.
-- **Data link:** `phase.sh` finds no `data` link to `MAIN_DATA`, a deploy plan sha256 other than `DEPLOY_PLAN_SHA`, or a linked snapshot other than `DSNAP`.
-- **Live Genie:** The live Genie part differs from the committed part, at the redeploy or at a `phase.sh` start. Or the redeploy finds `PHARMA_GENIE_SPACE_ID` unset, or `deploy.out` has a created Genie line. Nobody redeploys arm D or repoints the config to clear it during a batch. The case goes to fab2, and to sem1 on a design point.
+- **Data link:** `benchmark-phase.sh` finds no `data` link to `MAIN_DATA`, a deploy plan sha256 other than `DEPLOY_PLAN_SHA`, or a linked snapshot other than `DSNAP`.
+- **Live Genie:** The live Genie part differs from the committed part, at the redeploy or at a `benchmark-phase.sh` start. Or the redeploy finds `PHARMA_GENIE_SPACE_ID` unset, or `deploy.out` has a created Genie line. Nobody redeploys arm D or repoints the config to clear it during a batch. The case goes to fab2, and to sem1 on a design point.
 
 ## Who approves what
 
@@ -868,7 +733,7 @@ Any one of these stops the phase. The next step waits for a ruling from fab2, or
 - **Go between phases:** fab2 gives each go after fab1 checks the phase output.
 - **Stops and resumes:** fab2 rules on an infra or grader stop and gives the go for a resume. sem1 rules on a design stop.
 - **Writes to Aura:** Only the operator runs a reset. Aura is never paused or deleted.
-- **Arm D redeploy:** The user approves the redeploy through fab2, in one dialog after the start tag. The dialog covers the real-data compile, the read of `data/semantic/`, the live deploy, the grants rerun and the live Genie export. It names `APPROVED_REDEPLOY_SHA` and `MANIFEST_SHA`. Only the operator runs the redeploy.
+- **Arm D redeploy:** The user approves the redeploy through fab2, in two dialogs after the start tag. The prep dialog covers the real-data compile, the read of `data/semantic/` and the dry run. It names `APPROVED_REDEPLOY_SHA` and `MANIFEST_SHA`. fab2 then shows the user `delta.txt` and the dry-run result. The live dialog covers the live deploy, the grants rerun and the live Genie export. A retry after a failed live attempt needs a new prep dialog. Only the operator runs the redeploy.
 
 ## Rulings
 
@@ -900,4 +765,5 @@ Any one of these stops the phase. The next step waits for a ruling from fab2, or
 - **Pinned at the tag:** sem1 ruled that this plan and the freeze template go in the repo, in doq's last merge, so the tag pins them. Any later revision is a new commit after the tag, with its own review.
 - **User, run-time cap:** The user asked for an optional cap at run time that can raise or lower the default. The user trusts the operator to type the value. The results stay JSONL and CSV, and the user picks an analysis export format after B1.
 - **Rev 23 rulings by sem1:** sem1 named the input `CAP_USD`. It replaces the per-block cap of any phase. Unset or empty, the default applies. A set value that is not a positive decimal with at most 2 places exits 2. The check runs after the tag gate through `gate`, before `mkdir -p "$SCRATCH"` and before any log line. The cap used is logged as `cap_usd=<value> source=<default|CAP_USD> start_block=<START>`, written to `$D/cap.txt` and copied into the freeze file. A resume appends a line to `cap.txt`. A leftover `cap.txt` on a fresh start exits 1 through `bad`. `E` runs every child with `-u CAP_USD`. `<BATCH>.inputs.sha256` does not change. fab1 added that the cap is one block total, applies the same to every arm, is never passed to the agents and is read once per run. sem4 builds it in `phase.sh`.
+- **Rev 26 rulings:** The user split the redeploy into a sourced gate, an offline prep and a live script, with two approvals after the tag. The user ruled that sem1 builds all three. fab1 reviews the gate and live, and the user chose doq to review prep. sem1 ruled that the plan holds a spec of the scripts, not a code listing. sem1 and rez ruled that live refuses when `$SCRATCH/redeploy` already holds live output, and that nothing deletes it. fab1 ruled that the stale Genie file removal goes in `benchmark-phase.sh` only. The user renamed the run scripts. The redeploy gate, prep and live are `databricks-layer-gate.sh`, `databricks-layer-dryrun.sh` and `databricks-layer-deploy.sh`. `phase.sh`, `lib.sh` and `watch.sh` became `benchmark-phase.sh`, `benchmark-checks.sh` and `benchmark-spend-stop.sh`. Older rulings above keep the old names. fab1 ruled that prep runs `uv sync --locked --offline` and that `E` sets `UV_OFFLINE=1` and `UV_LOCKED=1`. fab2 ruled that a stop guarded by an earlier check gets a line in the commit message, not a test.
 - **Approvals:** None of these rulings is an approval. P0, P1, MB1 and B1 each need the user, through fab2.
