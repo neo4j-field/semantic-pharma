@@ -58,7 +58,7 @@ START_TAG = "b1-start-2026-11-26"
 MANIFEST_HASH = "f9650b5adcc4da9a63370820957fe2004717757728872e69ad968fe9317698f1"
 _certifi = find_spec("certifi")
 assert _certifi is not None and _certifi.origin is not None
-# The run venv's certifi bundle, which lib.sh's CERT_SHA pins.
+# The run venv's certifi bundle, which benchmark-checks.sh's CERT_SHA pins.
 CERT = Path(_certifi.origin).parent / "cacert.pem"
 DSNAP = "sha256:" + "d" * 64
 GREF = "e" * 64
@@ -414,22 +414,22 @@ def test_gate_refuses_without_the_tag_on_run_sha(
 
 @pytest.mark.parametrize("script", SCRIPTS)
 def test_gate_needs_lib_to_set_the_tag(run: Run, tree: Tree, script: str) -> None:
-    lib = tree.root / "scripts" / "runs" / "lib.sh"
+    lib = tree.root / "scripts" / "runs" / "benchmark-checks.sh"
     lib.write_text(lib.read_text().replace(f"START_TAG={START_TAG}\n", ""))
-    _git(tree.root, "commit", "-q", "-am", "lib.sh without START_TAG")
+    _git(tree.root, "commit", "-q", "-am", "benchmark-checks.sh without START_TAG")
     sha = _git(tree.root, "rev-parse", "HEAD")
     _git(tree.root, "tag", "-f", "-a", "-m", "start", START_TAG)
     ran = run(script, RUN_SHA=sha, APPROVED_REDEPLOY_SHA=sha)
-    _gated(ran, tree, script, "lib.sh sets no START_TAG")
+    _gated(ran, tree, script, "benchmark-checks.sh sets no START_TAG")
 
 
-# lib.sh runs only after the tree checks pass. This tail shows that lib.sh
-# ran: it writes a stderr line and makes SCRATCH.
+# benchmark-checks.sh runs only after the tree checks pass. This tail shows
+# that benchmark-checks.sh ran: it writes a stderr line and makes SCRATCH.
 LIB_RAN = '\necho LIB_RAN >&2\nmkdir -p "$SCRATCH" && touch "$SCRATCH/lib-ran"\n'
 
 
 def _show_lib_ran(tree: Tree) -> None:
-    lib = tree.root / "scripts" / "runs" / "lib.sh"
+    lib = tree.root / "scripts" / "runs" / "benchmark-checks.sh"
     lib.write_text(lib.read_text() + LIB_RAN)
 
 
@@ -446,7 +446,7 @@ def test_gate_does_not_source_a_changed_lib_on_a_new_head(
     run: Run, tree: Tree, script: str
 ) -> None:
     _show_lib_ran(tree)
-    _git(tree.root, "commit", "-q", "-am", "lib.sh that shows it ran")
+    _git(tree.root, "commit", "-q", "-am", "benchmark-checks.sh that shows it ran")
     _refused(run(script), tree, script, f"HEAD is not RUN_SHA {tree.sha}")
 
 

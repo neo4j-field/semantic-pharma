@@ -23,7 +23,8 @@ rd_check
 mkdir -p "$R" || rd_bad "cannot make $R"
 rd_step "prep: tree $(pwd -P), HEAD $RUN_SHA, tag $START_TAG, approved sha match, clean, no data entry"
 
-# Step 1: compile from the clean tree. T and CERT_SHA come from lib.sh.
+# Step 1: compile from the clean tree. T and CERT_SHA come from
+# benchmark-checks.sh.
 MSHA="$(rd_sha "$MAIN_DATA/manifest.json")" || rd_stop "manifest sha256"
 [ "$MSHA" = "$MANIFEST_SHA" ] || rd_stop "manifest sha256 $MSHA is not MANIFEST_SHA"
 MH="$(jq -er .manifest_hash "$MAIN_DATA/manifest.json" < /dev/null)" || rd_stop "manifest_hash"

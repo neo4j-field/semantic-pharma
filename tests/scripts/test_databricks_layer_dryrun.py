@@ -38,7 +38,7 @@ START_TAG = "b1-start-2026-11-26"
 MANIFEST_HASH = "f9650b5adcc4da9a63370820957fe2004717757728872e69ad968fe9317698f1"
 _certifi = find_spec("certifi")
 assert _certifi is not None and _certifi.origin is not None
-# The run venv's certifi bundle, which lib.sh's CERT_SHA pins.
+# The run venv's certifi bundle, which benchmark-checks.sh's CERT_SHA pins.
 CERT = Path(_certifi.origin).parent / "cacert.pem"
 DSNAP = "sha256:" + "d" * 64
 GREF = "e" * 64

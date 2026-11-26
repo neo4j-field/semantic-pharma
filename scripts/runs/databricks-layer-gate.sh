@@ -7,9 +7,10 @@
 # rd_check runs every check before the first log line, from the run tree root.
 # It exits 1 on a bad setting or tree, with one stderr line and nothing logged.
 # It exits 2 when the start gate fails: APPROVED_REDEPLOY_SHA is unset, not 40
-# lowercase hex or not RUN_SHA, or the tag START_TAG from lib.sh is missing or
-# not on RUN_SHA. It sources lib.sh only after the tree checks pass, so a
-# changed lib.sh never runs, and it makes no folder, uv call or log line.
+# lowercase hex or not RUN_SHA, or the tag START_TAG from benchmark-checks.sh
+# is missing or not on RUN_SHA. It sources benchmark-checks.sh only after the
+# tree checks pass, so a changed benchmark-checks.sh never runs, and it makes
+# no folder, uv call or log line.
 # It sets R, L, C, O and PINS. The caller then checks R for its own half.
 RD_MANIFEST_HASH=f9650b5adcc4da9a63370820957fe2004717757728872e69ad968fe9317698f1
 RD_SECTIONS=("--only build" "--only metadata" "--section domains" "--section genie")
@@ -37,9 +38,9 @@ rd_check() {
   [ -f "$MAIN_DATA/manifest.json" ] || rd_bad "no manifest in MAIN_DATA"
   [ -f "$MAIN_DATA/semantic/databricks/deploy_plan.json" ] || rd_bad "no current compile in MAIN_DATA"
   [[ $MANIFEST_SHA =~ ^[0123456789abcdef]{64}$ ]] || rd_bad "MANIFEST_SHA is not 64 lowercase hex"
-  # shellcheck source=lib.sh
-  source "$here/lib.sh" || rd_bad "lib.sh"
-  [ -n "${START_TAG:-}" ] || rd_gate "lib.sh sets no START_TAG"
+  # shellcheck source=benchmark-checks.sh
+  source "$here/benchmark-checks.sh" || rd_bad "benchmark-checks.sh"
+  [ -n "${START_TAG:-}" ] || rd_gate "benchmark-checks.sh sets no START_TAG"
   tagc="$(git --no-pager rev-parse --verify -q "refs/tags/$START_TAG^{commit}" < /dev/null)" \
     || rd_gate "no tag $START_TAG"
   [ "$tagc" = "$RUN_SHA" ] || rd_gate "tag $START_TAG is not RUN_SHA"
@@ -47,7 +48,8 @@ rd_check() {
   PINS="$R/pins.txt"
 }
 
-# Logging to $L. lib.sh's step and stop log to the phase log, so these differ.
+# Logging to $L. benchmark-checks.sh's step and stop log to the phase log, so
+# these differ.
 rd_step() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*" >> "$L"; }
 rd_stop() { rd_step "STOP $*"; exit 1; }
 rd_treeok() {
@@ -60,10 +62,11 @@ rd_sqlh() {
 }
 rd_sqln() { find "$1/sql" -maxdepth 1 -type f -name '*.sql' < /dev/null | wc -l | tr -d ' '; }
 
-# rd_env checks the run venv's cert bundle against lib.sh's CERT_SHA and sets
-# E, the env prefix for every uv run. E sets UV_OFFLINE=1 and UV_LOCKED=1,
-# so no uv run fetches a package or changes uv.lock. rd_space_id prints the sha256 of the
-# configured PHARMA_GENIE_SPACE_ID plus a newline, or "unset".
+# rd_env checks the run venv's cert bundle against benchmark-checks.sh's
+# CERT_SHA and sets E, the env prefix for every uv run. E sets UV_OFFLINE=1
+# and UV_LOCKED=1, so no uv run fetches a package or changes uv.lock.
+# rd_space_id prints the sha256 of the configured PHARMA_GENIE_SPACE_ID plus
+# a newline, or "unset".
 rd_env() {
   local cert
   cert="$(.venv/bin/python -I -c 'import certifi; print(certifi.where())' < /dev/null)" || rd_stop "certifi path"
