@@ -101,6 +101,9 @@ case "$line" in
     printf '{"layer_snapshot": "sha256:x", "parts": {"genie_space": "%s"}}\\n' \\
       "$LIVE_PART" ;;
   "run pharma-dbx deploy "*) echo "ran $line"; echo "${DEPLOY_SAYS:-}" ;;
+  "run pharma-infra databricks grants")
+    echo "ERROR: Confirmation needed, stdin is not a terminal. Re-run with --yes." >&2
+    exit 1 ;;
   *) echo "ran $line" ;;
 esac
 """
@@ -374,7 +377,7 @@ def test_deploy_runs_steps_6_and_7_and_swaps_with_a_backup(
     assert ran.calls[1].startswith("run python -I -c ") and "load_env" in ran.calls[1]
     assert ran.calls[2:] == [
         *[f"run pharma-dbx deploy {plan} {s}" for s in SECTIONS],
-        "run pharma-infra databricks grants",
+        "run pharma-infra databricks grants --yes",
         f"run pharma-dbx genie-export --profile {PROFILE} --out {export}",
         f"run pharma-dbx snapshot --dir {c} --serialized-space {export}",
     ]

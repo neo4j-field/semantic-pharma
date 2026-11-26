@@ -1350,12 +1350,16 @@ def test_in_check_compares_with_block_1(
 
 @pytest.mark.parametrize("bash", BASHES)
 def test_env_prefix_drops_shell_neo4j_values(tmp_path: Path, bash: str) -> None:
-    script = 'MAIN_ENV=/m/.env; env_prefix /c/cacert.pem; "${E[@]}" /usr/bin/env'
+    script = (
+        "MAIN_ENV=/m/.env; DBX_PROFILE=run-profile; env_prefix /c/cacert.pem; "
+        '"${E[@]}" /usr/bin/env'
+    )
     shell = {
         "NEO4J_URI": "bolt://elsewhere",
         "NEO4J_USERNAME": "u",
         "NEO4J_PASSWORD": "p",
         "NEO4J_DATABASE": "d",
+        "DATABRICKS_CONFIG_PROFILE": "shell-profile",
         "KEEP": "1",
     }
     ran = _lib(bash, script, shell, tmp_path)
@@ -1368,6 +1372,10 @@ def test_env_prefix_drops_shell_neo4j_values(tmp_path: Path, bash: str) -> None:
         "KEEP=1",
     } <= lines
     assert not [ln for ln in lines if ln.startswith("NEO4J_")]
+    # Every uv run uses DBX_PROFILE, the redeploy's profile, so a stale .env or
+    # shell profile never reaches the gateway or the grader.
+    profiles = [ln for ln in lines if ln.startswith("DATABRICKS_CONFIG_PROFILE=")]
+    assert profiles == ["DATABRICKS_CONFIG_PROFILE=run-profile"]
 
 
 # Rev 22's data link, plan pin, live Genie check and order check.

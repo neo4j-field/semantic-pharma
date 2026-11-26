@@ -66,7 +66,8 @@ CR=0; grep -qF "Genie space created" "$R/deploy.out" < /dev/null || CR=$?
 [ "$CR" -eq 1 ] || rd_stop "deploy.out has a created Genie line, or grep exit $CR"
 rd_treeok "deploy"
 rd_step "deploy ok, no created Genie line, deploy.out sha256 $(rd_sha "$R/deploy.out")"
-"${E[@]}" "$T" 1800 uv run pharma-infra databricks grants > "$R/grants.out" 2>&1 < /dev/null \
+# stdin is /dev/null, so grants needs --yes or it stops at its confirmation.
+"${E[@]}" "$T" 1800 uv run pharma-infra databricks grants --yes > "$R/grants.out" 2>&1 < /dev/null \
   || rd_stop "grants exit $?"
 rd_treeok "grants"
 rd_step "grants ok, grants.out sha256 $(rd_sha "$R/grants.out")"

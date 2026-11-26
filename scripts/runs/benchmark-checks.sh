@@ -129,7 +129,10 @@ in_check() {
 }
 
 # The shell's NEO4J_* values never reach a uv run, so only MAIN_ENV sets them.
+# Every uv run uses DBX_PROFILE, the redeploy's profile. The shell value wins
+# over MAIN_ENV, so a stale .env profile never reaches the gateway.
 env_prefix() {
   E=(env -u NEO4J_URI -u NEO4J_USERNAME -u NEO4J_PASSWORD -u NEO4J_DATABASE -u CAP_USD
-    PHARMA_ENV_FILE="$MAIN_ENV" SSL_CERT_FILE="$1" PHARMA_NEO4J_INSTANCE=scored)
+    PHARMA_ENV_FILE="$MAIN_ENV" SSL_CERT_FILE="$1" PHARMA_NEO4J_INSTANCE=scored
+    DATABRICKS_CONFIG_PROFILE="$DBX_PROFILE")
 }

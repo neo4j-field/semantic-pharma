@@ -48,5 +48,5 @@ A command that waits for input never exits, so no notice ever comes and the agen
 - The user approves these in advance, for every session:
   - Running the Docker tests, when `docker ps` shows no running container first. Run them one session at a time.
   - Adding a dependency named in the library plan in `langgraph.md`: `pydantic`, `sqlglot`, `hypothesis`, `azure-identity`, `azure-mgmt-databricks`, `msgraph-sdk` and `azure-storage-file-datalake`.
-  - Committing on your own local branch. Commits on `smoke1-fixes` or `main`, and every push, still need the user.
+  - Committing fixes directly on `main` in the main checkout. With one session, no branch or worktree is needed. Every push still needs the user.
 - Everything else that needs approval still goes to the user: other dependencies, live or paid calls, and load, deploy, grant or teardown actions.
