@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Shared parts of scripts/runs/phase.sh, from doq's plan rev 16, "Inputs".
+# Shared parts of scripts/runs/phase.sh, from doq's plan rev 22, "Inputs".
 # Sourced, never run: it only defines constants and functions.
 #
 # inputs   checks the rest of the operator's settings, sets the phase
