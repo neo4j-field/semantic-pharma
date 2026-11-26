@@ -61,6 +61,7 @@ LIVE_OUTPUTS = (
     "deploy.out",
     "deploy.err",
     "grants.out",
+    "genie-export.out",
     "genie-live.json",
     "genie-live.snapshot.json",
     "space-id.sha256",
@@ -72,7 +73,8 @@ PREP_LOG = ["prep: pins written"]
 # holding UV_FAIL exits 3, and one holding UV_DIRTY leaves a stray file in the
 # run tree, and one holding UV_EDIT writes EDIT_TEXT over EDIT_FILE. compile
 # copies COMPILE_SRC to --out, the configured id call prints SPACE_HASH,
-# genie-export writes --out, snapshot
+# genie-export writes --out, or with GENIE_SAY prints it on stdout and stderr
+# and exits 1, snapshot
 # prints LIVE_PART as the Genie part, and a deploy prints DEPLOY_SAYS.
 UV_STUB = """#!/bin/bash
 set -euo pipefail
@@ -90,7 +92,11 @@ for a in "$@"; do if [ "$prev" = "--out" ]; then out="$a"; fi; prev="$a"; done
 case "$line" in
   "run pharma-dbx compile "*) cp -R "$COMPILE_SRC" "$out"; echo compiled ;;
   "run python -I -c "*) echo "$SPACE_HASH" ;;
-  "run pharma-dbx genie-export "*) echo '{"serialized_space": "{}"}' > "$out" ;;
+  "run pharma-dbx genie-export "*)
+    if [ -n "${GENIE_SAY:-}" ]; then
+      echo "$GENIE_SAY"; echo "$GENIE_SAY" >&2; exit 1
+    fi
+    echo '{"serialized_space": "{}"}' > "$out" ;;
   "run pharma-dbx snapshot "*)
     printf '{"layer_snapshot": "sha256:x", "parts": {"genie_space": "%s"}}\\n' \\
       "$LIVE_PART" ;;
@@ -620,6 +626,20 @@ def test_a_step_6_stop_leaves_main_data_untouched(
     run: Run, tree: Tree, settings: dict[str, str], message: str
 ) -> None:
     _stopped(run(**settings), tree, message)
+
+
+SAY = "genie-error host.example.invalid space 01ef-sentinel"
+
+
+def test_deploy_keeps_genie_export_output_off_the_terminal(
+    run: Run, tree: Tree
+) -> None:
+    """A failed export's text, which can hold the host or space id, stays in $R."""
+    ran = run(GENIE_SAY=SAY)
+    _stopped(ran, tree, "genie export exit 1")
+    assert SAY not in ran.out + ran.err + "\n".join(ran.log)
+    out = tree.redeploy / "genie-export.out"
+    assert out.read_text() == f"{SAY}\n{SAY}\n"
 
 
 def test_deploy_refuses_a_leftover_swap_folder(run: Run, tree: Tree) -> None:

@@ -78,6 +78,8 @@ def watch(request: pytest.FixtureRequest, tmp_path: Path) -> Watch:
     The child exits with ``child_rc`` once its lines are written, or, with
     ``hold``, waits for a signal and exits 130 on SIGINT. With ``ignore_int``
     it ignores SIGINT, so only the SIGTERM after the grace period stops it.
+    With the setting TERM_PARENT=1 it sends SIGTERM to the watcher, as the block
+    timeout does, after its lines and a short wait for the watcher's trap.
     """
     bash: str = request.param
 
@@ -95,6 +97,7 @@ def watch(request: pytest.FixtureRequest, tmp_path: Path) -> Watch:
         body = "".join(f"echo '{ln}' >> '{runs}'\n" for ln in lines)
         if tail:
             body += f"printf '%s' '{tail}' >> '{runs}'\n"
+        body += '[ -z "${TERM_PARENT:-}" ] || { sleep 0.5; kill -TERM "$PPID"; }\n'
         # Short foreground sleeps, so a signal to the group reaches them too.
         wait = "for _ in $(seq 300); do sleep 0.1; done\n" if hold else ""
         child = tmp_path / "child.sh"
@@ -210,6 +213,92 @@ def test_watch_sends_sigterm_when_the_child_ignores_sigint(watch: Watch) -> None
             in " ".join(ran.log))  # fmt: skip
 
 
+def test_watch_passes_a_sigterm_on_to_the_child(watch: Watch) -> None:
+    """The block timeout's SIGTERM reaches the watcher's trap, which SIGINTs."""
+    ran = watch([_line("r1")], hold=True, TERM_PARENT="1")
+    assert ran.code == 130
+    trapped = "watch signal received by watcher; sending SIGINT to child group "
+    assert any(ln.startswith(trapped) for ln in ran.log)
+    assert ran.log[-1] == "watch exit rc=130 finished=1 spend=1.0 signalled=1"
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [_line("r2").replace('"r2"', "null"), _line("r2", cost_usd="0.5")],
+    ids=["null-id", "string-cost"],
+)
+def test_watch_fails_closed_on_a_bad_record(watch: Watch, bad: str) -> None:
+    """A read that fails SIGINTs the child, and the watcher waits for it.
+
+    The held child exits 130 only on SIGINT, so the code shows it got one.
+    """
+    ran = watch([_line("r1"), bad], hold=True)
+    assert ran.code == 130
+    assert any(
+        ln.startswith("watch read failed at summarize; SIGINT sent to group ")
+        for ln in ran.log
+    )
+    assert not any("SIGTERM sent to group" in ln for ln in ran.log)
+    assert ran.log[-2:] == [
+        "watch read failed at final summarize",
+        "watch exit rc=130 finished=unknown spend=unknown signalled=1",
+    ]
+
+
+def test_watch_fails_closed_on_a_spend_that_is_not_a_number(watch: Watch) -> None:
+    """jq adds string costs without an error, so the watcher checks the total."""
+    ran = watch([_line("r1", cost_usd="x")], hold=True, ignore_int=True)
+    assert ran.code == 143
+    assert any(
+        ln.startswith("watch read failed at read; SIGINT sent to group ")
+        for ln in ran.log
+    )
+    assert any("SIGTERM sent to group" in ln for ln in ran.log)
+    assert ran.log[-1] == "watch exit rc=143 finished=1 spend=x signalled=1"
+
+
+# A jq whose first call sends SIGTERM to the watcher and its subshell, as the
+# block timeout does to the watcher's group, and dies by it mid read.
+JQ_STUB = """#!/bin/bash
+if [ ! -e "$JQ_MARK" ]; then
+  : > "$JQ_MARK"
+  p=$PPID; up=""
+  while [ "$p" -gt 1 ]; do
+    case "$(ps -o command= -p "$p")" in
+      *timeout*) break ;;
+      *benchmark-spend-stop.sh*) up="$up $p" ;;
+      *) break ;;
+    esac
+    p="$(ps -o ppid= -p "$p" | tr -d ' ')"
+  done
+  kill -TERM $up
+  kill -TERM $$
+fi
+exec /usr/bin/jq "$@"
+"""
+
+
+def test_watch_waits_for_the_child_after_a_signal_mid_read(
+    watch: Watch, tmp_path: Path
+) -> None:
+    jq = tmp_path / "bin" / "jq"
+    jq.parent.mkdir()
+    jq.write_text(JQ_STUB)
+    jq.chmod(0o755)
+    ran = watch(
+        [_line("r1")],
+        hold=True,
+        ignore_int=True,
+        PATH=f"{jq.parent}:/usr/bin:/bin",
+        JQ_MARK=str(tmp_path / "mark"),
+    )
+    assert (tmp_path / "mark").exists()
+    assert ran.code == 143
+    assert any(ln.startswith("watch read failed at summarize") for ln in ran.log)
+    assert any("SIGTERM sent to group" in ln for ln in ran.log)
+    assert ran.log[-1] == "watch exit rc=143 finished=1 spend=1.0 signalled=1"
+
+
 # benchmark-phase.sh inputs and benchmark-checks.sh, run in a throwaway git repo
 # holding a copy of scripts/runs and the four key and question files.
 
@@ -253,7 +342,8 @@ HELP = {
 }
 # A stub uv: it logs each call with the env values the phase must set, fails
 # a call that holds UV_FAIL, and prints the help text the test chooses.
-# genie-export writes its --out file unless GENIE_NOWRITE is set. snapshot
+# genie-export writes its --out file unless GENIE_NOWRITE is set. With
+# GENIE_SAY set, it prints GENIE_SAY on stdout and stderr and exits 1. snapshot
 # exits 5 without its --serialized-space file, and prints SNAP_JSON.
 # schedule prints SCHED_N run ids per replicate. SCHED_SHORT=k drops the last
 # id and SCHED_SWAP=k swaps the first two, for --replicates k only.
@@ -293,6 +383,9 @@ case "$*" in
   "run pharma-score scores --help") echo "$SCORES_HELP" ;;
   "run pharma-score holdout-audit --help") echo "$AUDIT_HELP" ;;
   "run pharma-dbx genie-export "*)
+    if [ -n "${GENIE_SAY:-}" ]; then
+      echo "$GENIE_SAY"; echo "$GENIE_SAY" >&2; exit 1
+    fi
     [ -n "${GENIE_NOWRITE:-}" ] || echo '{"space": 1}' > "$out" ;;
   "run pharma-dbx snapshot "*) [ -f "$space" ] || exit 5; echo "$SNAP_JSON" ;;
   "run pharma-eval schedule "*)
@@ -1418,6 +1511,20 @@ def test_phase_never_matches_a_stale_genie_export(phase: Phase, tree: Tree) -> N
     _stopped(phase("P0", GENIE_NOWRITE="1"), "P0", "genie hash exit 5")
     assert not (d / "genie-live.json").exists()
     assert "gateway-check" not in tree.calls.read_text()
+
+
+SAY = "genie-error host.example.invalid space 01ef-sentinel"
+
+
+def test_phase_keeps_genie_export_output_off_the_terminal(
+    phase: Phase, tree: Tree
+) -> None:
+    """A failed export's text, which can hold the host or space id, stays in $D."""
+    ran = phase("P0", GENIE_SAY=SAY)
+    _stopped(ran, "P0", "genie export exit 1")
+    assert SAY not in ran.out + ran.err + "\n".join(ran.log)
+    out = tree.scratch / "P0" / "genie-export.out"
+    assert out.read_text() == f"{SAY}\n{SAY}\n"
 
 
 def test_phase_keeps_the_live_genie_files(phase: Phase, tree: Tree) -> None:

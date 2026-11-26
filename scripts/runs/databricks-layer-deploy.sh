@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The live half of the one arm D redeploy before P0, from doq's plan rev 25,
+# The live half of the one arm D redeploy before P0, from doq's plan rev 26,
 # "Before P0: arm D redeploy", steps 6 and 7. The operator runs it once, after
 # databricks-layer-dryrun.sh and the user's live approval, with the same
 # settings and the same SCRATCH, from the same clean checkout of RUN_SHA:
@@ -27,7 +27,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/databricks-layer-gate.sh" \
 rd_check
 [ -f "$PINS" ] || rd_bad "no $PINS, run databricks-layer-dryrun.sh first"
 LEFT=""
-for f in deploy.out deploy.err grants.out genie-live.json genie-live.snapshot.json space-id.sha256; do
+for f in deploy.out deploy.err grants.out genie-export.out genie-live.json genie-live.snapshot.json space-id.sha256; do
   if [ -e "$R/$f" ] || [ -L "$R/$f" ]; then LEFT="${LEFT:+$LEFT }$f"; fi
 done
 [ -z "$LEFT" ] || rd_bad "live output from an earlier attempt in $R: $LEFT, retry with a new SCRATCH and a fresh dry run"
@@ -70,8 +70,8 @@ rd_step "deploy ok, no created Genie line, deploy.out sha256 $(rd_sha "$R/deploy
   || rd_stop "grants exit $?"
 rd_treeok "grants"
 rd_step "grants ok, grants.out sha256 $(rd_sha "$R/grants.out")"
-"${E[@]}" "$T" 300 uv run pharma-dbx genie-export --profile "$DBX_PROFILE" --out "$R/genie-live.json" < /dev/null \
-  || rd_stop "genie export exit $?"
+"${E[@]}" "$T" 300 uv run pharma-dbx genie-export --profile "$DBX_PROFILE" --out "$R/genie-live.json" \
+  > "$R/genie-export.out" 2>&1 < /dev/null || rd_stop "genie export exit $?"
 "${E[@]}" "$T" 300 uv run pharma-dbx snapshot --dir "$C" \
   --serialized-space "$R/genie-live.json" > "$R/genie-live.snapshot.json" < /dev/null || rd_stop "genie hash exit $?"
 GLIVE="$(jq -er .parts.genie_space "$R/genie-live.snapshot.json" < /dev/null)" || rd_stop "genie live part"

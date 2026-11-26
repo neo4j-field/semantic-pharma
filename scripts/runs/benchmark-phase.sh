@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One benchmark phase, P0, P1, MB1 or B1, from doq's plan rev 22.
+# One benchmark phase, P0, P1, MB1 or B1, from doq's plan rev 26.
 #
 # Run it from the root of a clean run tree whose HEAD is RUN_SHA, after
 # databricks-layer-deploy.sh has linked data to MAIN_DATA:
@@ -119,7 +119,7 @@ GREF="$(jq -er .parts.genie_space semantic/databricks/snapshot.json < /dev/null)
 # MAIN_ENV, and nothing here prints it. It logs only the two part hashes.
 rm -f "$D/genie-live.json" "$D/genie-live.snapshot.json" || stop "remove the old genie files"
 "${E[@]}" "$T" 300 uv run pharma-dbx genie-export --profile "$DBX_PROFILE" --out "$D/genie-live.json" \
-  < /dev/null || stop "genie export exit $?"
+  > "$D/genie-export.out" 2>&1 < /dev/null || stop "genie export exit $?"
 "${E[@]}" "$T" 300 uv run pharma-dbx snapshot --dir data/semantic/databricks \
   --serialized-space "$D/genie-live.json" > "$D/genie-live.snapshot.json" < /dev/null \
   || stop "genie hash exit $?"

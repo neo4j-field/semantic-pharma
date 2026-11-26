@@ -101,30 +101,65 @@ log "start pid=$pid max_runs=$MAX_RUNS cap=$SPEND_CAP hourly=$HOURLY_USD" \
 logged=0
 signalled=0
 signal_at=0
+termed=0
+finished=0
+spend=0
+wall_usd=0
+total_usd=0
+now=$(date +%s) || now=$START_EPOCH
+last_line=$now
 
 stop_child() {
     log "signal received by watcher; sending SIGINT to child group $pid"
     kill -INT -- "-$pid" 2> /dev/null || true
     if (( signalled == 0 )); then
         signalled=1
-        signal_at=$(date +%s)
+        signal_at=$(date +%s) || signal_at=$now
     fi
 }
 trap stop_child INT TERM
 
-termed=0
-last_line=$(date +%s)
+# Fail closed (the user's ruling, 2026-11-26): a read that fails, or a bad
+# record, SIGINTs the child as a cap would, and the loop goes on through the
+# grace period and SIGTERM. The watcher never exits while the child lives.
+read_failed() {
+    if (( signalled == 0 )); then
+        kill -INT -- "-$pid" 2> /dev/null || true
+        signalled=1
+        signal_at=$now
+        log "read failed at $1; SIGINT sent to group $pid"
+    else
+        log "read failed at $1"
+    fi
+    last_line=$now
+}
 
+count_re='^[0-9]+$'
+usd_re='^[0-9]+([.][0-9]+)?([eE][-+]?[0-9]+)?$'
 while kill -0 "$pid" 2> /dev/null; do
-    summary=$(summarize)
-    total_line=$(tail -n 1 <<< "$summary")
-    read -r _ finished spend <<< "$total_line"
-    now=$(date +%s)
-    costs=$(awk -v s="$spend" -v e="$EXTRA_USD" -v h="$HOURLY_USD" \
-        -v t0="$START_EPOCH" -v t="$now" \
-        'BEGIN { w = (t - t0) / 3600 * h; printf "%.4f %.4f", w, s + e + w }')
-    read -r wall_usd total_usd <<< "$costs"
-    if (( finished > logged )); then
+    step=""
+    summary=$(summarize) || step=summarize
+    [[ -n $step ]] || total_line=$(tail -n 1 <<< "$summary") || step=tail
+    [[ -n $step ]] || read -r _ new_finished new_spend <<< "$total_line" || step=read
+    if [[ -z $step ]]; then
+        if [[ $new_finished =~ $count_re && $new_spend =~ $usd_re ]]; then
+            finished=$new_finished
+            spend=$new_spend
+        else
+            step=read
+        fi
+    fi
+    now=$(date +%s) || step=${step:-date}
+    if [[ -z $step ]]; then
+        costs=$(awk -v s="$spend" -v e="$EXTRA_USD" -v h="$HOURLY_USD" \
+            -v t0="$START_EPOCH" -v t="$now" \
+            'BEGIN { w = (t - t0) / 3600 * h; printf "%.4f %.4f", w, s + e + w }') \
+            || step=awk
+    fi
+    [[ -n $step ]] || read -r wall_usd total_usd <<< "$costs" || step=read
+    if [[ -n $step ]]; then
+        read_failed "$step"
+    elif (( finished > logged )); then
         while read -r _ run_id arm qid status cost; do
             logged=$((logged + 1))
             log "RUN $logged/$MAX_RUNS $run_id arm=$arm q=$qid status=$status" \
@@ -163,11 +198,19 @@ done
 
 rc=0
 wait "$pid" || rc=$?
-summary=$(summarize)
-while read -r _ run_id arm qid status cost; do
-    logged=$((logged + 1))
-    log "RUN $logged/$MAX_RUNS $run_id arm=$arm q=$qid status=$status cost=$cost"
-done < <(grep '^RUN ' <<< "$summary" | tail -n +"$((logged + 1))")
-read -r _ finished spend <<< "$(tail -n 1 <<< "$summary")"
+if summary=$(summarize); then
+    while read -r _ run_id arm qid status cost; do
+        logged=$((logged + 1))
+        log "RUN $logged/$MAX_RUNS $run_id arm=$arm q=$qid status=$status cost=$cost"
+    done < <(grep '^RUN ' <<< "$summary" | tail -n +"$((logged + 1))")
+    read -r _ finished spend <<< "$(tail -n 1 <<< "$summary")"
+else
+    # The child is gone. The counts are not known, and a clean child exit
+    # still fails here, so no one reads this block as a clean finish.
+    log "read failed at final summarize"
+    finished=unknown
+    spend=unknown
+    (( rc != 0 )) || rc=1
+fi
 log "exit rc=$rc finished=$finished spend=$spend signalled=$signalled"
 exit "$rc"

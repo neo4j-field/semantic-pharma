@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # Sourced by databricks-layer-dryrun.sh and databricks-layer-deploy.sh, from
-# doq's plan rev 25, "Before P0: arm D redeploy". It only defines constants
+# doq's plan rev 26, "Before P0: arm D redeploy". It only defines constants
 # and functions, and nothing runs when it is sourced. The caller sets
 # -euo pipefail first.
 #
