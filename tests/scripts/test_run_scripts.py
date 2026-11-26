@@ -235,6 +235,7 @@ PROFILE = "fake-profile"
 # Each phase's PLANNED, which the stub schedule prints per replicate.
 PLANNED = {"P0": 9, "P1": 42, "MB1": 18, "B1": 60}
 BLOCKS = {"P0": 1, "P1": 1, "MB1": 2, "B1": 5}
+BATCH = {"P0": "SMOKE3", "P1": "PILOT", "MB1": "MB1", "B1": "B1"}
 _certifi = find_spec("certifi")
 assert _certifi is not None and _certifi.origin is not None
 # The run venv's certifi bundle, which lib.sh's CERT_SHA pins.
@@ -261,9 +262,13 @@ set -euo pipefail
 printf '%s|%s|%s|%s|%s\\n' "$*" "${PHARMA_ENV_FILE-unset}" "${SSL_CERT_FILE-unset}" \\
   "${PHARMA_NEO4J_INSTANCE-unset}" "${NEO4J_URI-unset}" >> "$UV_CALLS"
 if [ -n "${UV_FAIL:-}" ] && [[ $* == *"$UV_FAIL"* ]]; then exit 3; fi
-out=""; space=""; reps=""; db=""; prev=""
+out=""; space=""; reps=""; db=""; rdir=""; runid=""; max=""; before=no; prev=""
 for a in "$@"; do
+  [ "$a" != --before-report ] || before=yes
   case "$prev" in
+    --results-dir) rdir="$a" ;;
+    --run-id) runid="$a" ;;
+    --max-calls) max="$a" ;;
     --out) out="$a" ;;
     --serialized-space) space="$a" ;;
     --replicates) reps="$a" ;;
@@ -297,6 +302,35 @@ case "$*" in
     echo "$(nhash)  $out"
     exit "${NEO_RESET_RC:-0}" ;;
   "run pharma-neo snapshot "*) echo "// snapshot" > "$out"; echo "$(nhash)  $out" ;;
+  "run pharma-score grade "*)
+    g="$rdir/grades.jsonl"; [ -e "$g" ] || : > "$g"
+    todo="$(jq -rs --slurpfile d "$g" '($d | map(.run_id)) as $done
+      | group_by(.run_id) | map(last)
+      | map(select(.infra_error == null and .stop_reason != "context_too_long"))
+      | map(.run_id) | map(select(. as $i | $done | index($i) | not)) | .[]' \\
+      "$rdir/runs.jsonl")"
+    if [ -n "$runid" ]; then
+      [ -z "${GRADE_NOROW:-}" ] || exit 0
+      grep -qx -- "$runid" <<< "$todo" || exit 7
+      ids="$runid"
+    else
+      n="$(printf '%s' "$todo" | grep -c . || true)"
+      [ "$n" -le "$max" ] || exit 6
+      ids="$(head -n "$((n - ${GRADE_LEAVE:-0}))" <<< "$todo")"
+    fi
+    for id in $ids; do printf '{"run_id": "%s", "score": 1}\\n' "$id" >> "$g"; done ;;
+  "run pharma-score scores "*)
+    [ -n "${SCORES_NOWRITE:-}" ] || echo "run_id,score" > "$rdir/scores.csv" ;;
+  "run pharma-score holdout-audit "*)
+    echo "holdout audit: 3 tests, 0 findings"
+    if [ "$before" = yes ]; then
+      { [ -f "$rdir/runs.jsonl" ] && [ -f "$rdir/scores.csv" ]; } || exit 2
+      exit "${AUDIT_RC:-0}"
+    fi
+    [ -f "$rdir/report.md" ] || exit 2
+    exit "${AUDIT_FINAL_RC:-0}" ;;
+  "run pharma-score report "*)
+    [ -n "${REPORT_NOWRITE:-}" ] || echo "# report" > "$rdir/report.md" ;;
 esac
 """
 # A stub run venv pharma-eval run: it logs its call like the stub uv, then
@@ -304,9 +338,14 @@ esac
 # with run ids <batch>_<arm>_Q<n>_r<K> and arms W, D and N in turn. Arm D and
 # N records carry the --layer-snapshot values. For block EVAL_AT only (every
 # block when unset), the first EVAL_LOST runs get only an infra attempt, the
-# next EVAL_INFRA runs get an infra attempt first, and the stub exits EVAL_RC.
+# next EVAL_INFRA runs get an infra attempt first, the EVAL_CTL runs after the
+# lost ones stop with context_too_long, and the stub exits EVAL_RC. Each record costs
+# EVAL_COST. EVAL_MANIFEST, EVAL_MANIFEST_N (arm N only), EVAL_DLAYER and
+# EVAL_NLAYER replace the JSON hash values. EVAL_NO_W makes the W slots arm D,
+# EVAL_EXTRA adds one more W record, and EVAL_TRAP ignores the watcher's SIGINT.
 EVAL_STUB = f"""#!/bin/bash
 set -euo pipefail
+[ -z "${{EVAL_TRAP:-}}" ] || trap '' INT
 [ -z "${{CAP_USD+x}}" ] || echo "CAP_USD seen by $0" >> "$UV_CALLS"
 printf 'pharma-eval %s|%s|%s|%s|%s\\n' "$*" "${{PHARMA_ENV_FILE-unset}}" \\
   "${{SSL_CERT_FILE-unset}}" "${{PHARMA_NEO4J_INSTANCE-unset}}" \\
@@ -321,25 +360,40 @@ for a in "$@"; do
   esac
   prev="$a"
 done
-infra=0; lost=0; rc=0
+infra=0; lost=0; rc=0; ctl=0
 if [ -z "${{EVAL_AT:-}}" ] || [ "$EVAL_AT" = "$reps" ]; then
   infra="${{EVAL_INFRA:-0}}"; lost="${{EVAL_LOST:-0}}"; rc="${{EVAL_RC:-0}}"
+  ctl="${{EVAL_CTL:-0}}"
 fi
 mkdir -p "eval/results/$batch"
 f="eval/results/$batch/runs.jsonl"
-rec='{{"run_id": "%s", "arm": "%s", "question_id": "%s", "cost_usd": 0.25, '
-rec+='"infra_error": %s, "stop_reason": "end_turn", "layer_snapshot": %s, '
-rec+='"manifest_hash": "{MANIFEST}"}}\\n'
+rec='{{"run_id": "%s", "arm": "%s", "question_id": "%s", "cost_usd": %s, '
+rec+='"infra_error": %s, "stop_reason": "%s", "layer_snapshot": %s, '
+rec+='"manifest_hash": %s}}\\n'
+cost="${{EVAL_COST:-0.25}}"; man="${{EVAL_MANIFEST:-\\"{MANIFEST}\\"}}"
 i=1
 while [ "$i" -le "$SCHED_N" ]; do
-  case $((i % 3)) in 1) arm=W; l=null ;; 2) arm=D; l="$dl" ;; *) arm=N; l="$nl" ;; esac
-  q="Q$(((i + 2) / 3))"; id="${{batch}}_${{arm}}_${{q}}_r$reps"
+  case $((i % 3)) in
+    1) slot=W; arm=W; l=null
+      if [ -n "${{EVAL_NO_W:-}}" ]; then arm=D; l="$dl"; fi ;;
+    2) slot=D; arm=D; l="${{EVAL_DLAYER:-$dl}}" ;;
+    *) slot=N; arm=N; l="${{EVAL_NLAYER:-$nl}}" ;;
+  esac
+  m="$man"; [ "$arm" != N ] || m="${{EVAL_MANIFEST_N:-$man}}"
+  sr=end_turn
+  [ "$i" -le "$lost" ] || [ "$i" -gt "$((lost + ctl))" ] || sr=context_too_long
+  q="Q$(((i + 2) / 3))"; id="${{batch}}_${{slot}}_${{q}}_r$reps"
   if [ "$i" -le "$((infra + lost))" ]; then
-    printf "$rec" "$id" "$arm" "$q" '"timeout"' "$l" >> "$f"
+    printf "$rec" "$id" "$arm" "$q" "$cost" '"timeout"' end_turn "$l" "$m" >> "$f"
   fi
-  if [ "$i" -gt "$lost" ]; then printf "$rec" "$id" "$arm" "$q" null "$l" >> "$f"; fi
+  if [ "$i" -gt "$lost" ]; then
+    printf "$rec" "$id" "$arm" "$q" "$cost" null "$sr" "$l" "$m" >> "$f"
+  fi
   i=$((i + 1))
 done
+[ -z "${{EVAL_EXTRA:-}}" ] \\
+  || printf "$rec" "${{batch}}_W_Qx_extra" W Qx "$cost" null end_turn null "$man" \\
+  >> "$f"
 exit "$rc"
 """
 # A stub run venv python: it prints PY_CERT as the certifi path.
@@ -517,9 +571,8 @@ def _err(ran: Ran) -> str:
 
 
 def _passed(ran: Ran, name: str) -> None:
-    """The phase passed every check so far, and logged the last one."""
-    last = f"block {BLOCKS[name]} finished {PLANNED[name]} runs"
-    assert (ran.code, _err(ran), ran.log[-1]) == (0, "", f"{name} {last}"), ran.log
+    """The phase passed every check, and logged its done line last."""
+    assert (ran.code, _err(ran), ran.log[-1]) == (0, "", f"{name} done"), ran.log
 
 
 def _go(phase: Phase, name: str, **settings: str) -> Ran:
@@ -563,6 +616,15 @@ def test_phase_p0_runs_the_checks_before_the_runs(phase: Phase, tree: Tree) -> N
         "P0 block 1 after hash matches",
         "P0 block 1 infra attempts 0 of 9 runs",
         "P0 block 1 finished 9 runs",
+        "P0 block 1 runs to grade 9",
+        "P0 block 1 graded 9 runs, none left",
+        "P0 block 1 audit",
+        "P0 block 1 scores",
+        "P0 block 1 hashes match",
+        "P0 block 1 spend 2.25, context_too_long runs 0",
+        "P0 block 1 go rules pass",
+        "P0 report",
+        "P0 done",
     ]
     assert (d / "commit.txt").read_text() == f"{tree.sha}\n"
     assert (d / "inputs.sha256").read_text() == _hashes(tree)
@@ -815,8 +877,39 @@ def test_phase_fresh_start_refuses_anything_left(
     _refused(phase("MB1"), message.format(d=d), kept)
 
 
+def _ids(name: str, k: int) -> list[str]:
+    """Block ``k``'s run ids, in the order the stub run writes them."""
+    slots = {1: "W", 2: "D", 0: "N"}
+    return [
+        f"{BATCH[name]}_{slots[i % 3]}_Q{(i + 2) // 3}_r{k}"
+        for i in range(1, PLANNED[name] + 1)
+    ]
+
+
+def _first(name: str, k: int) -> str:
+    """The first run id to grade in block ``k``: group_by sorts the ids as text."""
+    return min(i for i in _ids(name, k) if "_D_" in i)
+
+
+def _done_block(tree: Tree, k: int) -> None:
+    """Leave B1 block ``k``'s finished runs and grades, as the stubs write them."""
+    r = tree.root / "eval/results/B1"
+    r.mkdir(parents=True, exist_ok=True)
+    layers = {"W": None, "D": DSNAP, "N": NREF}
+    with (r / "runs.jsonl").open("a") as runs, (r / "grades.jsonl").open("a") as grades:
+        for run_id in _ids("B1", k):
+            arm = run_id.split("_")[1]
+            record = {
+                "run_id": run_id, "arm": arm, "question_id": run_id.split("_")[2],
+                "cost_usd": 0.25, "infra_error": None, "stop_reason": "end_turn",
+                "layer_snapshot": layers[arm], "manifest_hash": MANIFEST,
+            }  # fmt: skip
+            runs.write(json.dumps(record) + "\n")
+            grades.write(json.dumps({"run_id": run_id, "score": 1}) + "\n")
+
+
 def _resume(tree: Tree, nref: str | None, done: Sequence[int]) -> None:
-    """Leave what a B1 block 1 leaves: its nref, freeze files and done markers."""
+    """Leave what B1's done blocks leave: nref, freeze files, markers, runs, grades."""
     d = tree.scratch / "B1"
     d.mkdir()
     freeze = tree.root / "docs/freeze/B1.inputs.sha256"
@@ -826,6 +919,7 @@ def _resume(tree: Tree, nref: str | None, done: Sequence[int]) -> None:
         (d / "nref.sha256").write_text(f"{nref}\n")
     for k in done:
         (d / f"block-{k}.done").touch()
+        _done_block(tree, k)
 
 
 @pytest.mark.parametrize("start", ["1", "3"])
@@ -949,8 +1043,12 @@ def test_phase_runs_each_tool_with_its_env(phase: Phase, tree: Tree, name: str) 
         *[
             c
             for k in range(1, BLOCKS[name] + 1)
-            for c in _block_calls(tree, name, k, run)
+            for c in [
+                *_block_calls(tree, name, k, run),
+                *_block_grade_calls(name, k, run, PLANNED[name]),
+            ]
         ],
+        *_report_calls(name, run),
     ]
 
 
@@ -1482,21 +1580,43 @@ def test_phase_resume_checks_each_block_after_the_first(
     checks = [ln.split(", freeze")[0] for ln in ran.log if "inputs match" in ln]
     assert checks == [
         "B1 inputs match block 1, resume at block 3",
+        "B1 inputs match block 1, block 3 before grade",
+        "B1 inputs match block 1, block 3 before scores",
         "B1 inputs match block 1, block 4 start",
+        "B1 inputs match block 1, block 4 before grade",
+        "B1 inputs match block 1, block 4 before scores",
         "B1 inputs match block 1, block 5 start",
+        "B1 inputs match block 1, block 5 before grade",
+        "B1 inputs match block 1, block 5 before scores",
     ]
+    # Only the runs of blocks 3 to 5 get a grade call, and none from blocks 1 and 2.
+    assert "B1 block 3 runs to grade 60" in ran.log
     assert not [ln for ln in ran.log if "reset" in ln.split(",")[0]]
 
 
 def test_phase_stops_on_a_changed_tree_at_a_later_block(
     phase: Phase, tree: Tree
 ) -> None:
-    """A run tree file that changes during block 1 stops block 2."""
+    """A tracked run tree file that changes during block 1 stops block 2."""
+    stub = tree.root / ".venv/bin/pharma-eval"
+    readme = tree.root / "docs/freeze/README.md"
+    stub.write_text(stub.read_text().replace(
+        'exit "$rc"', f'echo changed >> "{readme}"\nexit "$rc"'
+    ))  # fmt: skip
+    _stopped(phase("MB1"), "MB1", "run tree is not clean, block 2 start")
+
+
+def test_phase_stops_on_a_key_file_changed_during_a_block(
+    phase: Phase, tree: Tree
+) -> None:
+    """A key file that changes during block 1 stops before block 1's grade."""
     stub = tree.root / ".venv/bin/pharma-eval"
     stub.write_text(stub.read_text().replace(
         'exit "$rc"', f'echo changed >> "{tree.root / INPUT_FILES[0]}"\nexit "$rc"'
     ))  # fmt: skip
-    _stopped(phase("MB1"), "MB1", "run tree is not clean, block 2 start")
+    message = "key or question file changed since block 1, block 1 before grade"
+    _stopped(phase("MB1"), "MB1", message)
+    assert "run pharma-score grade --results-dir" not in tree.calls.read_text()
 
 
 def _watch_start(tree: Tree, name: str, k: int) -> str:
@@ -1675,7 +1795,8 @@ def test_phase_resume_appends_a_changed_cap(phase: Phase, tree: Tree) -> None:
     _passed(ran, "B1")
     assert cap.read_text() == first + "cap_usd=40 source=CAP_USD start_block=3\n"
     assert ran.log[1] == "B1 cap_usd=40 source=CAP_USD start_block=3"
-    assert " cap=40.0000 " in _watch_start(tree, "B1", 3)
+    # Blocks 1 and 2 left 120 runs at 0.25, so block 3's cap is 30 + 40.
+    assert " cap=70.0000 " in _watch_start(tree, "B1", 3)
 
 
 @pytest.mark.parametrize("name", ["P0", "MB1"])
@@ -1690,3 +1811,273 @@ def test_phase_fresh_start_refuses_a_left_cap_record(
     assert cap.read_text() == "cap_usd=6 source=default start_block=1\n"
     assert sorted(p.name for p in cap.parent.iterdir()) == ["cap.txt"]
     assert not tree.calls.exists()
+
+
+# Rev 25's grading, scores, hash check, holdout audit, spend check and report.
+
+GRADE_KEYS = (
+    "--key eval/golden/golden_answers.json "
+    "--holdout-key eval/golden/holdout_answers.json "
+    "--questions eval/questions/questions.yaml --questions eval/questions/holdout.yaml"
+)
+
+
+def _grades(tree: Tree, name: str) -> list[str]:
+    """The run ids in the batch's grades.jsonl, in file order."""
+    batch = BATCH[name]
+    rows = (tree.root / f"eval/results/{batch}/grades.jsonl").read_text().splitlines()
+    return [json.loads(row)["run_id"] for row in rows]
+
+
+def _block_grade_calls(name: str, k: int, run: str, n: int) -> list[str]:
+    """Block ``k``'s grade, audit, scores and holdout-audit calls, ``n`` to grade."""
+    r = f"--results-dir eval/results/{BATCH[name]}"
+    first = _first(name, k)
+    calls = [
+        f"run pharma-score grade {r} {GRADE_KEYS} --run-id {first} --max-calls 1|{run}"
+    ]
+    if n > 1:
+        calls.append(
+            f"run pharma-score grade {r} {GRADE_KEYS} --max-calls {n - 1}|{run}"
+        )
+    calls += [
+        f"run pharma-score audit {r}|{run}",
+        f"run pharma-score scores {r} {GRADE_KEYS}|{run}",
+    ]
+    if name in {"MB1", "B1"}:
+        calls.append(
+            f"run pharma-score holdout-audit {r} {GRADE_KEYS} --before-report|{run}"
+        )
+    return calls
+
+
+def _report_calls(name: str, run: str) -> list[str]:
+    r = f"--results-dir eval/results/{BATCH[name]}"
+    calls = [f"run pharma-score report {r}|{run}"]
+    if name in {"MB1", "B1"}:
+        calls.append(f"run pharma-score holdout-audit {r} {GRADE_KEYS}|{run}")
+    return calls
+
+
+@pytest.mark.parametrize("name", ["P0", "P1", "MB1", "B1"])
+def test_phase_grades_every_finished_run_once(
+    phase: Phase, tree: Tree, name: str
+) -> None:
+    _passed(_go(phase, name), name)
+    graded = _grades(tree, name)
+    assert len(graded) == len(set(graded)) == PLANNED[name] * BLOCKS[name]
+    for k in range(1, BLOCKS[name] + 1):
+        block = graded[PLANNED[name] * (k - 1) : PLANNED[name] * k]
+        # The first call grades one run, the rest call the others, all from block k.
+        assert block[0] == _first(name, k)
+        assert all(g.endswith(f"_r{k}") for g in block)
+
+
+@pytest.mark.parametrize("name", ["MB1", "B1"])
+def test_phase_logs_each_block_grade_and_check(
+    phase: Phase, tree: Tree, name: str
+) -> None:
+    ran = phase(name)
+    _passed(ran, name)
+    n, spent = PLANNED[name], 0.0
+    h = _sha(tree.root / f"docs/freeze/{BATCH[name]}.inputs.sha256")
+    for k in range(1, BLOCKS[name] + 1):
+        spent += n * 0.25
+        i = ran.log.index(f"{name} block {k} finished {n} runs")
+        check = f"{name} inputs match block 1, block {k} before"
+        lines = [x for x in ran.log[i + 1 :] if x != "OK"]
+        assert lines[:10] == [
+            f"{name} block {k} runs to grade {n}",
+            f"{check} grade, freeze file sha256 {h}",
+            f"{name} block {k} graded {n} runs, none left",
+            f"{name} block {k} audit",
+            f"{check} scores, freeze file sha256 {h}",
+            f"{name} block {k} scores",
+            f"{name} block {k} hashes match",
+            f"{name} block {k} holdout audit ok, output in b{k}-holdout_audit.txt",
+            f"{name} block {k} spend {spent:g}, context_too_long runs 0",
+            f"{name} block {k} go rules pass",
+        ]
+    assert ran.log[-3:] == [
+        f"{name} report",
+        f"{name} final holdout audit ok, output in final-holdout_audit.txt",
+        f"{name} done",
+    ]
+
+
+@pytest.mark.parametrize("name", ["MB1", "B1"])
+def test_phase_keeps_the_holdout_audit_output_out_of_the_log(
+    phase: Phase, tree: Tree, name: str
+) -> None:
+    ran = phase(name)
+    _passed(ran, name)
+    d = tree.scratch / name
+    said = "holdout audit: 3 tests, 0 findings\n"
+    files = [f"b{k}-holdout_audit.txt" for k in range(1, BLOCKS[name] + 1)]
+    for f in [*files, "final-holdout_audit.txt"]:
+        assert (d / f).read_text() == said
+    assert not any("findings" in line for line in ran.log)
+    assert (
+        tree.root / f"eval/results/{BATCH[name]}/report.md"
+    ).read_text() == "# report\n"
+
+
+@pytest.mark.parametrize("name", ["MB1", "B1"])
+def test_phase_marks_each_passed_block_done(
+    phase: Phase, tree: Tree, name: str
+) -> None:
+    _passed(phase(name), name)
+    d = tree.scratch / name
+    done = sorted(p.name for p in d.glob("block-*.done"))
+    assert done == [f"block-{k}.done" for k in range(1, BLOCKS[name] + 1)]
+
+
+def test_phase_marks_no_block_done_that_failed(phase: Phase, tree: Tree) -> None:
+    ran = phase("MB1", EVAL_AT="2", EVAL_CTL="18")
+    _stopped(ran, "MB1", "no run to grade, block 2")
+    d = tree.scratch / "MB1"
+    assert sorted(p.name for p in d.glob("block-*.done")) == ["block-1.done"]
+
+
+@pytest.mark.parametrize(
+    ("ctl", "n", "calls"),
+    [
+        ("2", 7, ["--max-calls 1", "--max-calls 6"]),
+        ("8", 1, ["--max-calls 1"]),
+    ],
+)
+def test_phase_grades_no_context_too_long_run(
+    phase: Phase, tree: Tree, ctl: str, n: int, calls: list[str]
+) -> None:
+    ran = phase("P0", EVAL_CTL=ctl)
+    _passed(ran, "P0")
+    assert f"P0 block 1 runs to grade {n}" in ran.log
+    assert f"P0 block 1 spend 2.25, context_too_long runs {ctl}" in ran.log
+    lines = tree.calls.read_text().splitlines()
+    grade = [c.split("|")[0] for c in lines if "pharma-score grade --results-dir" in c]
+    assert [c[c.index("--max-calls") :] for c in grade] == calls
+    assert len(_grades(tree, "P0")) == n
+
+
+def _no_score_call(tree: Tree, *tools: str) -> None:
+    calls = tree.calls.read_text()
+    for tool in tools:
+        assert f"pharma-score {tool} --results-dir" not in calls, tool
+
+
+@pytest.mark.parametrize(
+    ("settings", "message", "never"),
+    [
+        ({"EVAL_CTL": "9"}, "no run to grade, block 1", ("grade", "audit", "report")),
+        ({"GRADE_NOROW": "1"}, "no row for SMOKE3_D_Q1_r1", ("audit", "report")),
+        ({"GRADE_LEAVE": "1"}, "runs still need a grade, block 1", ("audit", "report")),
+        (
+            {"UV_FAIL": "--max-calls 1"},
+            "grade first exit 3, block 1",
+            ("audit", "report"),
+        ),
+        (
+            {"UV_FAIL": "--max-calls 8"},
+            "grade rest exit 3, block 1",
+            ("audit", "report"),
+        ),
+        ({"UV_FAIL": "pharma-score audit"}, "audit exit 3", ("scores", "report")),
+        ({"UV_FAIL": "scores --results-dir"}, "scores exit 3, block 1", ("report",)),
+        ({"UV_FAIL": "pharma-score report"}, "report exit 3", ()),
+    ],
+)
+def test_phase_stops_on_a_grade_or_score_failure(
+    phase: Phase,
+    tree: Tree,
+    settings: dict[str, str],
+    message: str,
+    never: tuple[str, ...],
+) -> None:
+    _stopped(phase("P0", **settings), "P0", message)
+    _no_score_call(tree, *never)
+
+
+@pytest.mark.parametrize("name", ["MB1", "B1"])
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        ({"AUDIT_RC": "1"}, "holdout audit exit 1, block 1"),
+        ({"AUDIT_RC": "2"}, "holdout audit exit 2, block 1"),
+        # rez's case: no scores.csv makes --before-report exit 2.
+        ({"SCORES_NOWRITE": "1"}, "holdout audit exit 2, block 1"),
+        ({"UV_FAIL": "--before-report"}, "holdout audit exit 3, block 1"),
+        ({"AUDIT_FINAL_RC": "1"}, "holdout audit exit 1 after report"),
+        ({"AUDIT_FINAL_RC": "2"}, "holdout audit exit 2 after report"),
+        # No report.md makes the final call exit 2.
+        ({"REPORT_NOWRITE": "1"}, "holdout audit exit 2 after report"),
+    ],
+)
+def test_phase_stops_on_any_holdout_audit_failure(
+    phase: Phase, tree: Tree, name: str, settings: dict[str, str], message: str
+) -> None:
+    ran = phase(name, **settings)
+    _stopped(ran, name, message)
+    if "block 1" in message:
+        assert not list((tree.scratch / name).glob("block-*.done"))
+        assert f"{name} block 1 go rules pass" not in ran.log
+
+
+BAD_HASH = "run hashes do not match the references, block 1"
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"EVAL_MANIFEST": "null"},
+        {"EVAL_MANIFEST": '"unknown"'},
+        {"EVAL_MANIFEST": '"dry-run"'},
+        {"EVAL_MANIFEST": json.dumps("C" * 64)},
+        {"EVAL_MANIFEST": json.dumps("c" * 63)},
+        {"EVAL_MANIFEST_N": json.dumps("b" * 64)},
+        {"EVAL_DLAYER": json.dumps("sha256:" + "f" * 64)},
+        {"EVAL_DLAYER": "null"},
+        {"EVAL_NLAYER": json.dumps("sha256:" + "f" * 64)},
+        {"EVAL_NO_W": "1"},
+        {"EVAL_EXTRA": "1"},
+    ],
+)
+def test_phase_stops_unless_every_run_has_the_frozen_hashes(
+    phase: Phase, tree: Tree, settings: dict[str, str]
+) -> None:
+    ran = phase("P0", **settings)
+    _stopped(ran, "P0", BAD_HASH)
+    assert ran.log[-2] == "P0 block 1 scores"
+
+
+@pytest.mark.parametrize(
+    ("name", "cap", "message"),
+    [
+        ("P0", "2.25", "spend 2.25 reached the cap 2.2500, block 1"),
+        ("P0", "1", "spend 2.25 reached the cap 1.0000, block 1"),
+        ("MB1", "4.5", "spend 4.5 reached the cap 4.5000, block 1"),
+        ("B1", "15", "spend 15 reached the cap 15.0000, block 1"),
+    ],
+)
+def test_phase_stops_when_the_spend_reaches_the_cap(
+    phase: Phase, tree: Tree, name: str, cap: str, message: str
+) -> None:
+    # The stub run ignores the watcher's signals, so only the phase's check stops.
+    ran = phase(name, CAP_USD=cap, EVAL_TRAP="1")
+    _stopped(ran, name, message)
+    assert ran.log[-2].startswith(f"{name} block 1 ")
+    assert not list((tree.scratch / name).glob("block-*.done"))
+    _no_score_call(tree, "report")
+
+
+@pytest.mark.parametrize(
+    ("name", "cap", "spent"),
+    [("P0", "2.26", "2.25"), ("MB1", "4.51", "9"), ("B1", "15.01", "75")],
+)
+def test_phase_passes_a_spend_just_under_each_block_cap(
+    phase: Phase, tree: Tree, name: str, cap: str, spent: str
+) -> None:
+    """Each block's cap is the spend before it plus CAP, so later blocks pass too."""
+    ran = phase(name, CAP_USD=cap, EVAL_TRAP="1")
+    _passed(ran, name)
+    k = BLOCKS[name]
+    assert f"{name} block {k} spend {spent}, context_too_long runs 0" in ran.log
