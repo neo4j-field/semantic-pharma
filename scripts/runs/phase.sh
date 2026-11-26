@@ -215,4 +215,64 @@ for ((K = START; K <= BLOCKS; K++)); do
     < /dev/null)" || stop "finished count"
   [ "$FIN" -eq "$PLANNED" ] || stop "block $K finished $FIN of $PLANNED runs"
   step "block $K finished $FIN runs"
+  todo() { G="$R/grades.jsonl"; [ -e "$G" ] || G=/dev/null
+    jq -rs --slurpfile g "$G" '
+      ($g | map(.run_id)) as $done
+      | group_by(.run_id) | map(last)
+      | map(select(.infra_error == null and .stop_reason != "context_too_long") | .run_id)
+      | map(select(. as $id | $done | index($id) | not)) | .[]' "$R/runs.jsonl" > "$D/b$K-todo.txt" \
+      < /dev/null || stop "grade list"
+    wc -l < "$D/b$K-todo.txt" | tr -d ' '; }
+  N="$(todo)"; FIRST="$(head -n 1 "$D/b$K-todo.txt")"
+  [ "$N" -ge 1 ] || stop "no run to grade, block $K"
+  step "block $K runs to grade $N"
+  if [ "$MULTI" = yes ]; then in_check "block $K before grade"; fi
+  "${E[@]}" "$T" 900 uv run pharma-score grade --results-dir "$R" "${KEYS[@]}" \
+    --run-id "$FIRST" --max-calls 1 < /dev/null || stop "grade first exit $?, block $K"
+  jq -e --arg id "$FIRST" 'select(.run_id == $id)' "$R/grades.jsonl" > /dev/null < /dev/null \
+    || stop "no row for $FIRST"
+  if [ "$N" -gt 1 ]; then
+    "${E[@]}" "$T" 3600 uv run pharma-score grade --results-dir "$R" "${KEYS[@]}" \
+      --max-calls "$((N - 1))" < /dev/null || stop "grade rest exit $?, block $K"
+  fi
+  [ "$(todo)" -eq 0 ] || stop "runs still need a grade, block $K"
+  step "block $K graded $N runs, none left"
+  "${E[@]}" "$T" 300 uv run pharma-score audit --results-dir "$R" < /dev/null || stop "audit exit $?"
+  step "block $K audit"
+  if [ "$MULTI" = yes ]; then in_check "block $K before scores"; fi
+  "${E[@]}" "$T" 300 uv run pharma-score scores --results-dir "$R" "${KEYS[@]}" < /dev/null \
+    || stop "scores exit $?, block $K"
+  step "block $K scores"
+  jq -es --arg d "$DSNAP" --arg n "$NREF" --argjson want "$((PLANNED * K))" '
+    group_by(.run_id) | map(last) | map(select(.infra_error == null)) as $r
+    | ($r | length) == $want
+      and ($r | map(.manifest_hash) | all(type == "string" and test("^[0123456789abcdef]{64}$")))
+      and ($r | map(.manifest_hash) | unique | length) == 1
+      and (["D", "N", "W"] | all(. as $a | $r | any(.arm == $a)))
+      and ($r | map(select(.arm == "D") | .layer_snapshot) | all(. == $d))
+      and ($r | map(select(.arm == "N") | .layer_snapshot) | all(. == $n))' "$R/runs.jsonl" \
+    > /dev/null < /dev/null || stop "run hashes do not match the references, block $K"
+  step "block $K hashes match"
+  if [ "$PHASE" = MB1 ] || [ "$PHASE" = B1 ]; then
+    "${E[@]}" "$T" 300 uv run pharma-score holdout-audit --results-dir "$R" "${KEYS[@]}" \
+      --before-report > "$D/b$K-holdout_audit.txt" < /dev/null || stop "holdout audit exit $?, block $K"
+    step "block $K holdout audit ok, output in b$K-holdout_audit.txt"
+  fi
+  SPENT_NOW="$(jq -s 'map(.cost_usd // 0) | add // 0' "$R/runs.jsonl" < /dev/null)" || stop "spend"
+  awk -v s="$SPENT_NOW" -v c="$CAP_TOTAL" 'BEGIN { exit !(s < c) }' < /dev/null \
+    || stop "spend $SPENT_NOW reached the cap $CAP_TOTAL, block $K"
+  CTL="$(jq -rs --arg re "$RE" 'group_by(.run_id) | map(last)
+    | map(select((.run_id | test($re)) and .stop_reason == "context_too_long")) | length' \
+    "$R/runs.jsonl" < /dev/null)" || stop "context count"
+  step "block $K spend $SPENT_NOW, context_too_long runs $CTL"
+  if [ "$MULTI" = yes ]; then touch "$D/block-$K.done" || exit 1; fi
+  step "block $K go rules pass"
 done
+"${E[@]}" "$T" 300 uv run pharma-score report --results-dir "$R" < /dev/null || stop "report exit $?"
+step "report"
+if [ "$PHASE" = MB1 ] || [ "$PHASE" = B1 ]; then
+  "${E[@]}" "$T" 300 uv run pharma-score holdout-audit --results-dir "$R" "${KEYS[@]}" \
+    > "$D/final-holdout_audit.txt" < /dev/null || stop "holdout audit exit $? after report"
+  step "final holdout audit ok, output in final-holdout_audit.txt"
+fi
+step "done"
