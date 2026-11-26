@@ -2,7 +2,9 @@
 
 Each test builds prep's outputs in the redeploy folder and writes pins.txt
 with the gate's own rd_pins, so these tests do not depend on the dry run
-script. The stub uv and the stub venv python log every call, so a test can
+script. The one exception runs the real dry run script first, to show that
+its pins.txt is what this script checks. The stub uv and the stub venv
+python log every call, so a test can
 show that a stop made no call. Each run has stdin from /dev/null and a
 timeout, under the macOS /bin/bash 3.2 and a newer bash. The helpers are
 copied, not shared, so each test file stands alone.
@@ -24,6 +26,7 @@ from pharma_infra.core.context import subprocess_shell
 
 RUNS = Path(__file__).resolve().parents[2] / "scripts" / "runs"
 LIVE = "databricks-layer-deploy.sh"
+PREP = "databricks-layer-dryrun.sh"
 TIMEOUT = "/opt/homebrew/bin/timeout"
 BASHES = [b for b in ("/bin/bash", "/opt/homebrew/bin/bash") if Path(b).exists()]
 GIT_ENV = {
@@ -35,6 +38,8 @@ GIT_ENV = {
     "GIT_COMMITTER_EMAIL": "t@example.invalid",
 }
 START_TAG = "b1-start-2026-11-26"
+# The gate's RD_MANIFEST_HASH, which the dry run checks in MAIN_DATA's manifest.
+MANIFEST_HASH = "f9650b5adcc4da9a63370820957fe2004717757728872e69ad968fe9317698f1"
 _certifi = find_spec("certifi")
 assert _certifi is not None and _certifi.origin is not None
 # The run venv's certifi bundle, which lib.sh's CERT_SHA pins.
@@ -65,8 +70,9 @@ PREP_LOG = ["prep: pins written"]
 
 # A stub uv. It logs each call and the env values the script must set. A call
 # holding UV_FAIL exits 3, and one holding UV_DIRTY leaves a stray file in the
-# run tree, and one holding UV_EDIT writes EDIT_TEXT over EDIT_FILE. The
-# configured id call prints SPACE_HASH, genie-export writes --out, snapshot
+# run tree, and one holding UV_EDIT writes EDIT_TEXT over EDIT_FILE. compile
+# copies COMPILE_SRC to --out, the configured id call prints SPACE_HASH,
+# genie-export writes --out, snapshot
 # prints LIVE_PART as the Genie part, and a deploy prints DEPLOY_SAYS.
 UV_STUB = """#!/bin/bash
 set -euo pipefail
@@ -82,6 +88,7 @@ fi
 out=""; prev=""
 for a in "$@"; do if [ "$prev" = "--out" ]; then out="$a"; fi; prev="$a"; done
 case "$line" in
+  "run pharma-dbx compile "*) cp -R "$COMPILE_SRC" "$out"; echo compiled ;;
   "run python -I -c "*) echo "$SPACE_HASH" ;;
   "run pharma-dbx genie-export "*) echo '{"serialized_space": "{}"}' > "$out" ;;
   "run pharma-dbx snapshot "*)
@@ -185,8 +192,8 @@ def _prep(
     assert done.returncode == 0, done.stderr
 
 
-@pytest.fixture
-def tree(tmp_path: Path) -> Tree:
+def _make_tree(tmp_path: Path) -> Tree:
+    """A tagged run tree, MAIN_DATA and the stubs, with no redeploy folder yet."""
     base = tmp_path.resolve()
     root = base / "run"
     shutil.copytree(RUNS, root / "scripts" / "runs")
@@ -203,15 +210,60 @@ def tree(tmp_path: Path) -> Tree:
     _stub(root / ".venv" / "bin" / "python", PY_STUB)
     _stub(base / "bin" / "uv", UV_STUB)
     main_data = base / "main-data"
-    _write_json(main_data / "manifest.json", {"manifest_hash": "m"})
+    _write_json(main_data / "manifest.json", {"manifest_hash": MANIFEST_HASH})
     current = main_data / "semantic" / "databricks"
     _compile(current, snapshot=OSNAP, genie="f" * 64, sql={"01_a.sql": "old;\n"})
     (current / "old_only.txt").write_text("only in the current compile\n")
     main_env = base / "main.env"
     main_env.write_text("# not a real .env\n")
-    made = Tree(root, main_data, base / "scratch", main_env, sha, base / "uv.calls")
+    return Tree(root, main_data, base / "scratch", main_env, sha, base / "uv.calls")
+
+
+@pytest.fixture
+def tree(tmp_path: Path) -> Tree:
+    made = _make_tree(tmp_path)
     _prep(made)
     return made
+
+
+def _go(tree: Tree, bash: str, script: str, settings: Mapping[str, str]) -> Ran:
+    """Run one of the tree's scripts with the usual settings.
+
+    ``settings`` adds or replaces settings. The log holds every line in
+    log.txt, and calls holds every uv and venv python call.
+    """
+    env = {
+        "SCRATCH": str(tree.scratch),
+        "RUN_SHA": tree.sha,
+        "APPROVED_REDEPLOY_SHA": tree.sha,
+        "MAIN_ENV": str(tree.main_env),
+        "MAIN_DATA": str(tree.main_data),
+        "MANIFEST_SHA": _sha(tree.main_data / "manifest.json"),
+        "DBX_PROFILE": PROFILE,
+        "PATH": f"{tree.root.parent / 'bin'}:/usr/bin:/bin",
+        "UV_CALLS": str(tree.calls),
+        "PY_CERT": str(CERT),
+        "SPACE_HASH": SPACE_HASH,
+        "LIVE_PART": GREF,
+        "NEO4J_URI": "bolt://shell",
+        **GIT_ENV,
+        **settings,
+    }
+    path = tree.root / "scripts" / "runs" / script
+    wrap = 'cd "$0" && exec "$@" < /dev/null'
+    command = [TIMEOUT, "60", bash, "-c", wrap, str(tree.root), bash, str(path)]
+    done = subprocess_shell(command, env, capture=True)
+    log = tree.redeploy / "log.txt"
+    lines = log.read_text().splitlines() if log.exists() else []
+    calls = tree.calls.read_text().splitlines() if tree.calls.exists() else []
+    # Drop the timestamp, so a test compares only the text after it.
+    return Ran(
+        done.returncode,
+        done.stdout,
+        done.stderr,
+        [ln.split(" ", 1)[1] for ln in lines],
+        [c.split("|", 1)[0] for c in calls],
+    )
 
 
 Run = Callable[..., Ran]
@@ -219,46 +271,11 @@ Run = Callable[..., Ran]
 
 @pytest.fixture(params=BASHES)
 def run(request: pytest.FixtureRequest, tree: Tree) -> Run:
-    """Run the tree's deploy script with the usual settings.
-
-    ``settings`` adds or replaces settings. The log holds every line in
-    log.txt, and calls holds every uv and venv python call.
-    """
+    """Run the tree's deploy script, with settings added or replaced."""
     bash: str = request.param
 
     def go(**settings: str) -> Ran:
-        env = {
-            "SCRATCH": str(tree.scratch),
-            "RUN_SHA": tree.sha,
-            "APPROVED_REDEPLOY_SHA": tree.sha,
-            "MAIN_ENV": str(tree.main_env),
-            "MAIN_DATA": str(tree.main_data),
-            "MANIFEST_SHA": _sha(tree.main_data / "manifest.json"),
-            "DBX_PROFILE": PROFILE,
-            "PATH": f"{tree.root.parent / 'bin'}:/usr/bin:/bin",
-            "UV_CALLS": str(tree.calls),
-            "PY_CERT": str(CERT),
-            "SPACE_HASH": SPACE_HASH,
-            "LIVE_PART": GREF,
-            "NEO4J_URI": "bolt://shell",
-            **GIT_ENV,
-            **settings,
-        }
-        path = tree.root / "scripts" / "runs" / LIVE
-        wrap = 'cd "$0" && exec "$@" < /dev/null'
-        command = [TIMEOUT, "60", bash, "-c", wrap, str(tree.root), bash, str(path)]
-        done = subprocess_shell(command, env, capture=True)
-        log = tree.redeploy / "log.txt"
-        lines = log.read_text().splitlines() if log.exists() else []
-        calls = tree.calls.read_text().splitlines() if tree.calls.exists() else []
-        # Drop the timestamp, so a test compares only the text after it.
-        return Ran(
-            done.returncode,
-            done.stdout,
-            done.stderr,
-            [ln.split(" ", 1)[1] for ln in lines],
-            [c.split("|", 1)[0] for c in calls],
-        )
+        return _go(tree, bash, LIVE, settings)
 
     return go
 
@@ -372,6 +389,29 @@ def test_every_uv_run_gets_the_env_and_no_shell_neo4j(run: Run, tree: Tree) -> N
     assert len(runs) == 8
     for call in runs:
         assert call.split("|")[1:] == [str(tree.main_env), str(CERT), PROFILE, "unset"]
+
+
+@pytest.mark.parametrize("bash", BASHES)
+@pytest.mark.parametrize("changed", [None, "delta.txt"])
+def test_deploy_checks_the_pins_the_real_dry_run_wrote(
+    tmp_path: Path, bash: str, changed: str | None
+) -> None:
+    fresh = _make_tree(tmp_path)
+    src = tmp_path / "compile-src"
+    _compile(src, snapshot=DSNAP, genie=GREF, sql=SQL_FILES)
+    prep = _go(fresh, bash, PREP, {"COMPILE_SRC": str(src)})
+    assert (prep.code, prep.err) == (0, ""), prep.log
+    assert prep.log[-1].startswith("prep done, pins.txt sha256 "), prep.log
+    # Keep only the deploy script's calls.
+    fresh.calls.unlink()
+    if changed:
+        (fresh.redeploy / changed).write_text("edited after prep\n")
+    ran = _go(fresh, bash, LIVE, {})
+    if changed:
+        _no_live(ran, fresh, "pins on disk differ from prep's pins.txt")
+        return
+    assert (ran.code, ran.err) == (0, ""), ran.log
+    assert ran.log[len(prep.log) :] == _expected_log(fresh)[len(PREP_LOG) :]
 
 
 # Refusals before any uv or python call.
