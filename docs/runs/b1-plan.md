@@ -4,6 +4,8 @@ Status: draft by doq, revision 26. Revision 26 records the user's split of the r
 
 The plan runs the benchmark in small phases, so an early failure costs little. Each phase must pass its go rules before the next one starts. The order is P0, P1, MB1 and then B1.
 
+- **Runbook:** [runbook.md](runbook.md) is the step-by-step checklist for MB1 and B1. This plan stays the full reference.
+
 ## Sources
 
 - **Base doc:** The base doc is `docs/benchmark-overview.md`. doq rewrites it on branch doq-real-tests from 98db877.

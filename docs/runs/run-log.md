@@ -1,6 +1,6 @@
 # Run log: start tag to B1
 
-This log records what happened in each phase, for audit. Section 8 of [benchmark-overview.md](../benchmark-overview.md#8-run-plan) gives each phase's plan. [b1-plan.md](b1-plan.md) gives the exact steps.
+This log records what happened in each phase, for audit. Section 8 of [benchmark-overview.md](../benchmark-overview.md#8-run-plan) gives each phase's plan. [b1-plan.md](b1-plan.md) gives the exact steps. [runbook.md](runbook.md) is the checklist to follow for MB1 and B1.
 
 - **Who fills it:** fab2 fills each section from the phase log, `cap.txt` and the results files. fab2 shows the filled section to the user with the next phase's approval.
 - **Where it is committed:** Each section is committed in a docs-only commit on main after the start tag. It is never committed under `eval/results/`.
