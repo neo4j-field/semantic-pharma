@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# One benchmark phase, P0, P1, MB1 or B1, from doq's plan rev 16.
+# One benchmark phase, P0, P1, MB1 or B1, from doq's plan rev 22.
 #
-# Run it from the root of a clean run tree whose HEAD is RUN_SHA:
+# Run it from the root of a clean run tree whose HEAD is RUN_SHA, after
+# redeploy-d.sh has linked data to MAIN_DATA:
 #   PHASE=P0 SCRATCH=<dir outside the tree> MAIN_ENV=<main .env> \
-#   RUN_SHA=<40 hex> GATEWAY_CHECK_USD=<usd> AURA1_DB_ID=<id> \
-#   scripts/runs/phase.sh < /dev/null
+#   MAIN_DATA=<main data/, absolute> DEPLOY_PLAN_SHA=<64 hex> \
+#   DBX_PROFILE=<profile> RUN_SHA=<40 hex> GATEWAY_CHECK_USD=<usd> \
+#   AURA1_DB_ID=<id> scripts/runs/phase.sh < /dev/null
 # P1 needs NREF, and only a fresh start that resets needs AURA1_DB_ID.
 # A resume of MB1 or B1 sets START_BLOCK.
 # Every step logs one line to $SCRATCH/$PHASE/log.txt. A STOP line exits 1.
@@ -15,7 +17,8 @@ set -euo pipefail
 export PAGER=cat GIT_EDITOR=true
 bad() { echo "phase.sh: $*. Nothing was logged." >&2; exit 1; }
 gate() { echo "phase.sh: $*. Nothing was logged." >&2; exit 2; }
-: "${SCRATCH:?}" "${PHASE:?}" "${RUN_SHA:?}" "${MAIN_ENV:?}" "${GATEWAY_CHECK_USD:?}"
+: "${SCRATCH:?}" "${PHASE:?}" "${RUN_SHA:?}" "${MAIN_ENV:?}" "${MAIN_DATA:?}" "${DEPLOY_PLAN_SHA:?}"
+: "${DBX_PROFILE:?}" "${GATEWAY_CHECK_USD:?}"
 [ -z "${CERT+x}" ] || bad "CERT is not an input, the script takes it from the run venv"
 [ -z "${WATCHER+x}" ] || bad "WATCHER is not an input, the script uses scripts/runs/watch.sh"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" || bad "script folder"
@@ -28,6 +31,11 @@ WATCHER="$HERE/watch.sh"
 ST="$(git --no-pager status --porcelain --untracked-files=all -- scripts/runs < /dev/null)" \
   || bad "git status failed on scripts/runs"
 [ -z "$ST" ] || bad "scripts/runs is not clean at RUN_SHA"
+[[ $MAIN_DATA == /* ]] || bad "MAIN_DATA is not an absolute path"
+[ -L data ] || bad "data is not a link, run redeploy-d.sh first"
+[ "$(readlink data)" = "$MAIN_DATA" ] || bad "data does not link to MAIN_DATA"
+[ -f data/semantic/databricks/deploy_plan.json ] || bad "data/semantic/databricks does not resolve"
+[[ $DEPLOY_PLAN_SHA =~ ^[0123456789abcdef]{64}$ ]] || bad "DEPLOY_PLAN_SHA is not 64 lowercase hex"
 # shellcheck source=lib.sh
 source "$HERE/lib.sh" || bad "lib.sh"
 [ -n "${START_TAG:-}" ] || gate "lib.sh sets no START_TAG"
@@ -75,3 +83,43 @@ step "pytest ok"
 step "env check ok"
 "${E[@]}" "$T" 300 uv run pharma-infra fabric capacity show < /dev/null || stop "fabric show exit $?"
 step "fabric shown"
+# DSNAP and GREF come from the committed snapshot. The linked compile must be
+# the one the redeploy pinned, with the same layer hash (fab1's A2).
+DSNAP="$(jq -er .layer_snapshot semantic/databricks/snapshot.json < /dev/null)" || stop "arm D hash"
+[[ $DSNAP =~ ^sha256:[0123456789abcdef]{64}$ ]] || stop "arm D hash shape"
+step "arm D hash $DSNAP"
+LPLANH="$(shasum -a 256 data/semantic/databricks/deploy_plan.json < /dev/null | cut -d' ' -f1)" \
+  || stop "linked plan hash"
+[ "$LPLANH" = "$DEPLOY_PLAN_SHA" ] || stop "linked deploy plan sha256 $LPLANH is not DEPLOY_PLAN_SHA"
+LSNAP="$(jq -er .layer_snapshot data/semantic/databricks/snapshot.json < /dev/null)" \
+  || stop "linked snapshot"
+[ "$LSNAP" = "$DSNAP" ] || stop "linked snapshot $LSNAP is not arm D hash $DSNAP"
+step "data links to MAIN_DATA, deploy plan sha256 $LPLANH, linked snapshot matches arm D hash"
+GREF="$(jq -er .parts.genie_space semantic/databricks/snapshot.json < /dev/null)" || stop "genie ref"
+# The two genie files are removed first, so a failed export never matches a
+# stale one (sem1). The space id comes only from PHARMA_GENIE_SPACE_ID through
+# MAIN_ENV, and nothing here prints it. It logs only the two part hashes.
+rm -f "$D/genie-live.json" "$D/genie-live.snapshot.json" || stop "remove the old genie files"
+"${E[@]}" "$T" 300 uv run pharma-dbx genie-export --profile "$DBX_PROFILE" --out "$D/genie-live.json" \
+  < /dev/null || stop "genie export exit $?"
+"${E[@]}" "$T" 300 uv run pharma-dbx snapshot --dir data/semantic/databricks \
+  --serialized-space "$D/genie-live.json" > "$D/genie-live.snapshot.json" < /dev/null \
+  || stop "genie hash exit $?"
+GLIVE="$(jq -er .parts.genie_space "$D/genie-live.snapshot.json" < /dev/null)" || stop "genie live part"
+[ "$GLIVE" = "$GREF" ] || stop "live Genie space is not RUN_SHA's, live $GLIVE, ref $GREF, no-match"
+[ "$(jq -er .layer_snapshot "$D/genie-live.snapshot.json" < /dev/null)" = "$DSNAP" ] \
+  || stop "live arm D hash no-match"
+step "live Genie part $GLIVE, ref $GREF, match"
+"${E[@]}" "$T" 300 uv run pharma-eval gateway-check < /dev/null || stop "gateway-check exit $?"
+step "gateway-check ok"
+if [ "$MULTI" = yes ]; then
+  S=(uv run pharma-eval schedule --batch "$BATCH" --arms W D N --seed "$SEED" ${SEL[@]+"${SEL[@]}"})
+  "${E[@]}" "$T" 300 "${S[@]}" --replicates "$BLOCKS" > "$D/order-all.txt" < /dev/null || stop "schedule"
+  for ((k = 1; k <= BLOCKS; k++)); do
+    "${E[@]}" "$T" 300 "${S[@]}" --replicates "$k" > "$D/order-$k.txt" < /dev/null || stop "schedule $k"
+    [ "$(wc -l < "$D/order-$k.txt" | tr -d ' ')" -eq "$((PLANNED * k))" ] || stop "order count, block $k"
+    head -n "$((PLANNED * k))" "$D/order-all.txt" | cmp -s - "$D/order-$k.txt" \
+      || stop "order differs, block $k"
+  done
+  step "order check ok for $BLOCKS blocks"
+fi

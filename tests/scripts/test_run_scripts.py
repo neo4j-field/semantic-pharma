@@ -225,6 +225,12 @@ INPUT_FILES = (
 NREF = "sha256:" + "a" * 64
 NEW = "start a new batch after a ruling, never a second reset"
 START_TAG = "b1-start-2026-11-26"
+DSNAP = "sha256:" + "d" * 64
+GREF = "sha256:" + "e" * 64
+PROFILE = "fake-profile"
+# Each phase's PLANNED, which the stub schedule prints per replicate.
+PLANNED = {"P0": 9, "P1": 42, "MB1": 18, "B1": 60}
+BLOCKS = {"P0": 1, "P1": 1, "MB1": 2, "B1": 5}
 _certifi = find_spec("certifi")
 assert _certifi is not None and _certifi.origin is not None
 # The run venv's certifi bundle, which lib.sh's CERT_SHA pins.
@@ -237,15 +243,36 @@ HELP = {
 }
 # A stub uv: it logs each call with the env values the phase must set, fails
 # a call that holds UV_FAIL, and prints the help text the test chooses.
+# genie-export writes its --out file unless GENIE_NOWRITE is set. snapshot
+# exits 5 without its --serialized-space file, and prints SNAP_JSON.
+# schedule prints SCHED_N run ids per replicate. SCHED_SHORT=k drops the last
+# id and SCHED_SWAP=k swaps the first two, for --replicates k only.
 UV_STUB = """#!/bin/bash
 set -euo pipefail
 printf '%s|%s|%s|%s|%s\\n' "$*" "${PHARMA_ENV_FILE-unset}" "${SSL_CERT_FILE-unset}" \\
   "${PHARMA_NEO4J_INSTANCE-unset}" "${NEO4J_URI-unset}" >> "$UV_CALLS"
 if [ -n "${UV_FAIL:-}" ] && [[ $* == *"$UV_FAIL"* ]]; then exit 3; fi
+out=""; space=""; reps=""; prev=""
+for a in "$@"; do
+  case "$prev" in
+    --out) out="$a" ;;
+    --serialized-space) space="$a" ;;
+    --replicates) reps="$a" ;;
+  esac
+  prev="$a"
+done
 case "$*" in
   "run pharma-score grade --help") echo "$GRADE_HELP" ;;
   "run pharma-score scores --help") echo "$SCORES_HELP" ;;
   "run pharma-score holdout-audit --help") echo "$AUDIT_HELP" ;;
+  "run pharma-dbx genie-export "*)
+    [ -n "${GENIE_NOWRITE:-}" ] || echo '{"space": 1}' > "$out" ;;
+  "run pharma-dbx snapshot "*) [ -f "$space" ] || exit 5; echo "$SNAP_JSON" ;;
+  "run pharma-eval schedule "*)
+    n=$((SCHED_N * reps))
+    [ "${SCHED_SHORT:-}" != "$reps" ] || n=$((n - 1))
+    if [ "${SCHED_SWAP:-}" = "$reps" ]; then echo run-2; echo run-1; i=3; else i=1; fi
+    while [ "$i" -le "$n" ]; do echo "run-$i"; i=$((i + 1)); done ;;
 esac
 """
 # A stub run venv python: it prints PY_CERT as the certifi path.
@@ -258,6 +285,11 @@ echo "$PY_CERT"
 
 def _sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _snap(layer: str = DSNAP, genie: str = GREF) -> str:
+    """A snapshot.json, as pharma-dbx snapshot prints it."""
+    return json.dumps({"layer_snapshot": layer, "parts": {"genie_space": genie}})
 
 
 def _stub(path: Path, text: str) -> None:
@@ -275,13 +307,19 @@ def _git(repo: Path, *args: str) -> str:
 
 @dataclass(frozen=True)
 class Tree:
-    """A committed run tree, with scratch, MAIN_ENV and a uv call log outside it."""
+    """A committed run tree, with scratch, MAIN_ENV and a uv call log outside it.
+
+    Its data is a link to main_data, as redeploy-d.sh leaves it, and plan_sha
+    is the linked deploy plan's sha256.
+    """
 
     root: Path
     scratch: Path
     main_env: Path
     sha: str
     calls: Path
+    main_data: Path
+    plan_sha: str
 
 
 @pytest.fixture
@@ -294,6 +332,8 @@ def tree(tmp_path: Path) -> Tree:
     (root / "docs" / "freeze").mkdir(parents=True)
     (root / "docs" / "freeze" / "README.md").write_text("freeze files\n")
     (root / ".gitignore").write_text("eval/results/SMOKE*/\n.venv/\n")
+    (root / "semantic/databricks").mkdir(parents=True)
+    (root / "semantic/databricks/snapshot.json").write_text(_snap() + "\n")
     _git(root, "init", "-q", "-b", "main")
     _git(root, "add", "-A")
     _git(root, "commit", "-q", "-m", "base")
@@ -303,9 +343,25 @@ def tree(tmp_path: Path) -> Tree:
     main_env.write_text("# not a real .env\n")
     _stub(root / ".venv" / "bin" / "python", PY_STUB)
     _stub(root.parent / "bin" / "uv", UV_STUB)
+    main_data = root.parent / "main-data"
+    compiled = main_data / "semantic/databricks"
+    compiled.mkdir(parents=True)
+    (compiled / "deploy_plan.json").write_text('{"plan": "fixture"}\n')
+    (compiled / "snapshot.json").write_text(_snap() + "\n")
+    (root / "data").symlink_to(main_data)
     sha = _git(root, "rev-parse", "HEAD")
     _git(root, "tag", "-a", "-m", "start", START_TAG)
-    return Tree(root, scratch, main_env, sha, root.parent / "uv.calls")
+    plan_sha = _sha(compiled / "deploy_plan.json")
+    return Tree(
+        root, scratch, main_env, sha, root.parent / "uv.calls", main_data, plan_sha
+    )
+
+
+def _recommit(tree: Tree, message: str) -> str:
+    """Commit the tracked changes, move the start tag there, and return HEAD."""
+    _git(tree.root, "commit", "-q", "-am", message)
+    _git(tree.root, "tag", "-f", "-a", "-m", "start", START_TAG)
+    return _git(tree.root, "rev-parse", "HEAD")
 
 
 Phase = Callable[..., Ran]
@@ -329,12 +385,17 @@ def phase(request: pytest.FixtureRequest, tree: Tree) -> Phase:
             "PHASE": name,
             "SCRATCH": str(tree.scratch),
             "MAIN_ENV": str(tree.main_env),
+            "MAIN_DATA": str(tree.main_data),
+            "DEPLOY_PLAN_SHA": tree.plan_sha,
+            "DBX_PROFILE": PROFILE,
             "RUN_SHA": tree.sha,
             "GATEWAY_CHECK_USD": "0.02",
             "AURA1_DB_ID": "fake-db-id",
             "PATH": f"{tree.root.parent / 'bin'}:/usr/bin:/bin",
             "UV_CALLS": str(tree.calls),
             "PY_CERT": str(CERT),
+            "SNAP_JSON": _snap(),
+            "SCHED_N": str(PLANNED.get(name, 1)),
             "NEO4J_URI": "bolt://shell",
             **{var: " ".join(flags) for var, flags in HELP.items()},
             **GIT_ENV,
@@ -368,7 +429,10 @@ def _stopped(ran: Ran, name: str, message: str) -> None:
 
 def _passed(ran: Ran, name: str) -> None:
     """The phase passed every check so far, and logged the last one."""
-    assert (ran.code, ran.err, ran.log[-1]) == (0, "", f"{name} fabric shown"), ran.log
+    last = "gateway-check ok"
+    if BLOCKS[name] > 1:
+        last = f"order check ok for {BLOCKS[name]} blocks"
+    assert (ran.code, ran.err, ran.log[-1]) == (0, "", f"{name} {last}"), ran.log
 
 
 def _go(phase: Phase, name: str, **settings: str) -> Ran:
@@ -396,6 +460,11 @@ def test_phase_p0_runs_the_checks_before_the_runs(phase: Phase, tree: Tree) -> N
         "P0 pytest ok",
         "P0 env check ok",
         "P0 fabric shown",
+        f"P0 arm D hash {DSNAP}",
+        f"P0 data links to MAIN_DATA, deploy plan sha256 {tree.plan_sha}, "
+        "linked snapshot matches arm D hash",
+        f"P0 live Genie part {GREF}, ref {GREF}, match",
+        "P0 gateway-check ok",
     ]
     assert (d / "commit.txt").read_text() == f"{tree.sha}\n"
     assert (d / "inputs.sha256").read_text() == _hashes(tree)
@@ -403,7 +472,17 @@ def test_phase_p0_runs_the_checks_before_the_runs(phase: Phase, tree: Tree) -> N
 
 
 @pytest.mark.parametrize(
-    "missing", ["SCRATCH", "PHASE", "MAIN_ENV", "RUN_SHA", "GATEWAY_CHECK_USD"]
+    "missing",
+    [
+        "SCRATCH",
+        "PHASE",
+        "MAIN_ENV",
+        "MAIN_DATA",
+        "DEPLOY_PLAN_SHA",
+        "DBX_PROFILE",
+        "RUN_SHA",
+        "GATEWAY_CHECK_USD",
+    ],
 )
 def test_phase_needs_each_setting(phase: Phase, tree: Tree, missing: str) -> None:
     ran = phase("P0", drop=[missing])
@@ -707,11 +786,24 @@ def test_clean_checks_head_each_time(tree: Tree, bash: str, moved: bool) -> None
         )
 
 
+SEL = {
+    "MB1": "--ids Q1 Q8 Q11 Q14 H5 H6 --holdout-questions eval/questions/holdout.yaml",
+    "B1": "--holdout-questions eval/questions/holdout.yaml",
+}
+
+
 @pytest.mark.parametrize("name", ["P0", "P1", "MB1", "B1"])
 def test_phase_runs_each_tool_with_its_env(phase: Phase, tree: Tree, name: str) -> None:
     _passed(_go(phase, name), name)
     run = f"{tree.main_env}|{CERT}|scored|unset"
     audit = [f"run pharma-score holdout-audit --help|{run}"]
+    live = tree.scratch / name / "genie-live.json"
+    order = []
+    if name in SEL:
+        blocks = BLOCKS[name]
+        s = f"pharma-eval schedule --batch {name} --arms W D N --seed 7 {SEL[name]}"
+        reps = (blocks, *range(1, blocks + 1))
+        order = [f"run {s} --replicates {k}|{run}" for k in reps]
     assert tree.calls.read_text().splitlines() == [
         "sync --locked|unset|unset|unset|bolt://shell",
         "python -I -c import certifi; print(certifi.where())",
@@ -721,6 +813,11 @@ def test_phase_runs_each_tool_with_its_env(phase: Phase, tree: Tree, name: str) 
         "run pytest -q|.env.sample|unset|unset|unset",
         f"run pharma-infra env check|{run}",
         f"run pharma-infra fabric capacity show|{run}",
+        f"run pharma-dbx genie-export --profile {PROFILE} --out {live}|{run}",
+        "run pharma-dbx snapshot --dir data/semantic/databricks "
+        f"--serialized-space {live}|{run}",
+        f"run pharma-eval gateway-check|{run}",
+        *order,
     ]
 
 
@@ -734,6 +831,12 @@ def test_phase_runs_each_tool_with_its_env(phase: Phase, tree: Tree, name: str) 
         ("B1", "run pytest", "pytest exit 3"),
         ("P0", "env check", "env check exit 3"),
         ("P0", "fabric capacity show", "fabric show exit 3"),
+        ("P0", "genie-export", "genie export exit 3"),
+        ("P1", "pharma-dbx snapshot", "genie hash exit 3"),
+        ("P0", "gateway-check", "gateway-check exit 3"),
+        ("MB1", "--replicates 2", "schedule"),
+        ("B1", "--replicates 1", "schedule 1"),
+        ("B1", "--replicates 4", "schedule 4"),
     ],
 )
 def test_phase_stops_when_a_tool_fails(
@@ -833,14 +936,13 @@ def test_phase_resume_checks_the_block_1_freeze_file(
 def test_phase_excludes_only_the_top_level_data_link(
     phase: Phase, tree: Tree, path: str, clean: bool
 ) -> None:
-    main_data = tree.root.parent / "main-data"
-    (main_data / "semantic").mkdir(parents=True)
+    """The tree already has the data link, so path data adds nothing."""
     where = tree.root / path
     where.parent.mkdir(parents=True, exist_ok=True)
     if path.endswith(".txt"):
         where.write_text("x\n")
-    else:
-        where.symlink_to(main_data)
+    elif path != "data":
+        where.symlink_to(tree.main_data)
     ran = phase("P0")
     if clean:
         _passed(ran, "P0")
@@ -924,3 +1026,179 @@ def test_env_prefix_drops_shell_neo4j_values(tmp_path: Path, bash: str) -> None:
         "KEEP=1",
     } <= lines
     assert not [ln for ln in lines if ln.startswith("NEO4J_")]
+
+
+# Rev 22's data link, plan pin, live Genie check and order check.
+
+
+def _no_calls(ran: Ran, tree: Tree, message: str) -> None:
+    """A link or pin check refused before lib.sh: nothing logged and no tool ran."""
+    _refused(ran, message)
+    assert list(tree.scratch.iterdir()) == []
+    assert not tree.calls.exists()
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ("relative", "MAIN_DATA is not an absolute path"),
+        ("no link", "data is not a link, run redeploy-d.sh first"),
+        ("real dir", "data is not a link, run redeploy-d.sh first"),
+        ("other target", "data does not link to MAIN_DATA"),
+        ("trailing slash", "data does not link to MAIN_DATA"),
+        ("no plan", "data/semantic/databricks does not resolve"),
+        ("dangling", "data/semantic/databricks does not resolve"),
+    ],
+)
+def test_phase_refuses_a_bad_data_link(
+    phase: Phase, tree: Tree, change: str, message: str
+) -> None:
+    link = tree.root / "data"
+    settings: dict[str, str] = {}
+    if change == "relative":
+        settings["MAIN_DATA"] = "main-data"
+    elif change in {"no link", "real dir"}:
+        link.unlink()
+        if change == "real dir":
+            shutil.copytree(tree.main_data, link)
+    elif change == "other target":
+        settings["MAIN_DATA"] = str(tree.root.parent / "other-data")
+    elif change == "trailing slash":
+        settings["MAIN_DATA"] = f"{tree.main_data}/"
+    elif change == "no plan":
+        (tree.main_data / "semantic/databricks/deploy_plan.json").unlink()
+    elif change == "dangling":
+        shutil.rmtree(tree.main_data)
+    _no_calls(phase("P0", **settings), tree, message)
+
+
+@pytest.mark.parametrize("bad", ["A" * 64, "0" * 63, "0" * 65, "sha256:" + "0" * 64])
+def test_phase_refuses_a_bad_plan_pin(phase: Phase, tree: Tree, bad: str) -> None:
+    message = "DEPLOY_PLAN_SHA is not 64 lowercase hex"
+    _no_calls(phase("P0", DEPLOY_PLAN_SHA=bad), tree, message)
+
+
+def _no_live_call(tree: Tree) -> None:
+    """No Genie export and no paid call ran."""
+    calls = tree.calls.read_text()
+    assert ("genie-export" in calls, "gateway-check" in calls) == (False, False)
+
+
+@pytest.mark.parametrize(
+    ("snapshot", "message"),
+    [
+        ({"parts": {"genie_space": GREF}}, "arm D hash"),
+        ({"layer_snapshot": "sha256:" + "D" * 64, "parts": {}}, "arm D hash shape"),
+        ({"layer_snapshot": DSNAP[:-1], "parts": {}}, "arm D hash shape"),
+        ({"layer_snapshot": DSNAP}, "genie ref"),
+        ({"layer_snapshot": DSNAP, "parts": {"genie_space": None}}, "genie ref"),
+    ],
+)
+def test_phase_stops_on_a_bad_committed_snapshot(
+    phase: Phase, tree: Tree, snapshot: dict[str, object], message: str
+) -> None:
+    text = json.dumps(snapshot) + "\n"
+    (tree.root / "semantic/databricks/snapshot.json").write_text(text)
+    # The linked compile matches the committed one, so only the shape can stop.
+    layer = str(snapshot.get("layer_snapshot", DSNAP))
+    (tree.main_data / "semantic/databricks/snapshot.json").write_text(
+        _snap(layer) + "\n"
+    )
+    sha = _recommit(tree, "another snapshot")
+    _stopped(phase("P0", RUN_SHA=sha), "P0", message)
+    _no_live_call(tree)
+
+
+OTHER = "sha256:" + "f" * 64
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ("pin", "linked deploy plan sha256 {plan} is not DEPLOY_PLAN_SHA"),
+        ("layer", f"linked snapshot {OTHER} is not arm D hash {DSNAP}"),
+        ("no layer", "linked snapshot"),
+    ],
+)
+def test_phase_stops_unless_the_link_is_the_pinned_compile(
+    phase: Phase, tree: Tree, change: str, message: str
+) -> None:
+    linked = tree.main_data / "semantic/databricks/snapshot.json"
+    settings: dict[str, str] = {}
+    if change == "pin":
+        settings["DEPLOY_PLAN_SHA"] = "0" * 64
+    elif change == "layer":
+        linked.write_text(_snap(OTHER) + "\n")
+    else:
+        linked.write_text('{"parts": {}}\n')
+    ran = phase("P0", **settings)
+    _stopped(ran, "P0", message.format(plan=tree.plan_sha))
+    assert ran.log[-2] == f"P0 arm D hash {DSNAP}"
+    _no_live_call(tree)
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        ({"GENIE_NOWRITE": "1"}, "genie hash exit 5"),
+        ({"SNAP_JSON": "not json"}, "genie live part"),
+        ({"SNAP_JSON": '{"layer_snapshot": "x"}'}, "genie live part"),
+        (
+            {"SNAP_JSON": _snap(genie=OTHER)},
+            f"live Genie space is not RUN_SHA's, live {OTHER}, ref {GREF}, no-match",
+        ),
+        ({"SNAP_JSON": _snap(layer=OTHER)}, "live arm D hash no-match"),
+    ],
+)
+def test_phase_stops_unless_the_live_genie_space_is_run_shas(
+    phase: Phase, tree: Tree, settings: dict[str, str], message: str
+) -> None:
+    _stopped(phase("P1", NREF=NREF, **settings), "P1", message)
+    assert "gateway-check" not in tree.calls.read_text()
+
+
+def test_phase_never_matches_a_stale_genie_export(phase: Phase, tree: Tree) -> None:
+    """A failed export after an earlier good one still stops (sem1)."""
+    d = tree.scratch / "P0"
+    d.mkdir()
+    (d / "genie-live.json").write_text('{"space": 1}\n')
+    (d / "genie-live.snapshot.json").write_text(_snap() + "\n")
+    _stopped(phase("P0", GENIE_NOWRITE="1"), "P0", "genie hash exit 5")
+    assert not (d / "genie-live.json").exists()
+    assert "gateway-check" not in tree.calls.read_text()
+
+
+def test_phase_keeps_the_live_genie_files(phase: Phase, tree: Tree) -> None:
+    _passed(phase("P0"), "P0")
+    d = tree.scratch / "P0"
+    assert (d / "genie-live.json").read_text() == '{"space": 1}\n'
+    assert (d / "genie-live.snapshot.json").read_text() == _snap() + "\n"
+
+
+@pytest.mark.parametrize(
+    ("name", "settings", "message"),
+    [
+        ("MB1", {"SCHED_SHORT": "1"}, "order count, block 1"),
+        ("MB1", {"SCHED_SHORT": "2"}, "order count, block 2"),
+        ("B1", {"SCHED_SHORT": "4"}, "order count, block 4"),
+        ("B1", {"SCHED_SWAP": "3"}, "order differs, block 3"),
+        ("B1", {"SCHED_SWAP": "5"}, "order differs, block 1"),
+        ("MB1", {"SCHED_N": "17"}, "order count, block 1"),
+    ],
+)
+def test_phase_stops_unless_each_block_keeps_the_batch_order(
+    phase: Phase, name: str, settings: dict[str, str], message: str
+) -> None:
+    _stopped(phase(name, **settings), name, message)
+
+
+@pytest.mark.parametrize("name", ["MB1", "B1"])
+def test_phase_records_the_order_of_each_block(
+    phase: Phase, tree: Tree, name: str
+) -> None:
+    _passed(phase(name), name)
+    d, n = tree.scratch / name, PLANNED[name]
+    every = [f"run-{i}" for i in range(1, n * BLOCKS[name] + 1)]
+    assert (d / "order-all.txt").read_text().splitlines() == every
+    for k in range(1, BLOCKS[name] + 1):
+        assert (d / f"order-{k}.txt").read_text().splitlines() == every[: n * k]
