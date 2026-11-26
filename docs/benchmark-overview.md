@@ -85,7 +85,7 @@ Each estimate below uses the B1S basis in section 5: 61 to 134 seconds and $0.29
 
 ## 8. Run plan
 
-The benchmark runs in four phases, so an early failure costs little. Each phase must pass its go rules before the next one starts. Every phase runs from one main commit, after every change is merged and reviewed. `scripts/runs/benchmark-phase.sh` runs every phase, chosen by `PHASE`.
+The benchmark runs in four phases, so an early failure costs little. Each phase must pass its go rules before the next one starts. Every phase runs from one main commit, after every change is merged and reviewed. `scripts/runs/benchmark-phase.sh` runs every phase, chosen by `PHASE`. The [run log](runs/run-log.md) records each phase as it runs.
 
 | Phase | Batch | Runs | Time | Cost | Approval asks for |
 |---|---|---|---|---|---|
@@ -95,12 +95,42 @@ The benchmark runs in four phases, so an early failure costs little. Each phase 
 | B1, 5 blocks | `B1` | 300 | 5.1 to 11.2 h | $86.68 to $134.12 | $156.60 |
 | Every phase | | 387 | 6.6 to 14.4 h | $111.82 to $173.01 | $216.51 |
 
+### Setup
+
 - **Start tag:** Main is tagged `b1-start-2026-11-26` before any deploy or run. That commit is `RUN_SHA`, and every phase runs from it.
 - **Arm D redeploy:** Before P0, two scripts redeploy arm D from the start tag. `scripts/runs/databricks-layer-dryrun.sh` compiles and dry-runs offline. `scripts/runs/databricks-layer-deploy.sh` then deploys live. Both source `scripts/runs/databricks-layer-gate.sh` for the start gate and the input checks. Each phase then checks the live Genie space before its first paid call. The user approves the dry run and the live deploy in two separate dialogs.
-- **P0:** P0 runs Q1, Q7 and Q8 on every arm once. It proves that the reset, the run, the grade, the audit, the scores and the report all work on main. Its scores are not reported.
-- **P1:** P1 is the pilot. It runs the 14 eval questions on every arm once. It reuses P0's graph and makes no reset.
-- **MB1:** MB1 runs Q1, Q8, Q11, Q14, H5 and H6 on every arm in 2 blocks of one replicate. It tests the B1 path at small size. Its scores are not reported.
-- **B1:** B1 runs all 20 questions on every arm in 5 blocks of one replicate. One script run does all 5 blocks. Its report is the benchmark result.
+- **Run log:** The [Setup section](runs/run-log.md#setup) records the tag, both redeploy approvals and the Genie check.
+
+### P0
+
+- **Size:** P0 is batch `SMOKE3`, with 9 runs. It takes 9 to 20 minutes and costs $2.60 to $4.02. The approval asks for $6.20.
+- **Plan:** P0 runs Q1, Q7 and Q8 on every arm once. It proves that the reset, the run, the grade, the audit, the scores and the report all work on main. Its scores are not reported.
+- **Reset and cap:** P0 resets the Aura graph once, before block 1. Its cap is $6.
+- **Run log:** The [P0 section](runs/run-log.md#p0) records the phase.
+
+### P1
+
+- **Size:** P1 is batch `PILOT`, with 42 runs. It takes 43 to 94 minutes and costs $12.14 to $18.78. The approval asks for $22.92.
+- **Plan:** P1 is the pilot. It runs the 14 eval questions on every arm once. It reuses P0's graph and makes no reset.
+- **Cap:** P1's cap is $22.
+- **Run log:** The [P1 section](runs/run-log.md#p1) records the phase.
+
+### MB1
+
+- **Size:** MB1 is batch `MB1`, with 36 runs in 2 blocks. It takes 37 to 80 minutes and costs $10.40 to $16.09. The approval asks for $30.79.
+- **Plan:** MB1 runs Q1, Q8, Q11, Q14, H5 and H6 on every arm in 2 blocks of one replicate. It tests the B1 path at small size. Its scores are not reported.
+- **Reset and cap:** MB1 resets the Aura graph once, before block 1. Its cap is $15 per block.
+- **Run log:** The [MB1 section](runs/run-log.md#mb1) records the phase, block by block.
+
+### B1
+
+- **Size:** B1 is batch `B1`, with 300 runs in 5 blocks. It takes 5.1 to 11.2 hours and costs $86.68 to $134.12. The approval asks for $156.60.
+- **Plan:** B1 runs all 20 questions on every arm in 5 blocks of one replicate. One script run does all 5 blocks. Its report is the benchmark result.
+- **Reset and cap:** B1 resets the Aura graph once, before block 1. Its cap is $30 per block.
+- **Run log:** The [B1 section](runs/run-log.md#b1) records the phase, block by block.
+
+### Rules for every phase
+
 - **Resets:** P0, MB1 and B1 each reset the Aura graph once, before block 1. Each reset is one live write. Aura is never paused or deleted.
 - **Caps:** A watcher stops a block when its spend reaches the cap. The cap is $6 for P0, $22 for P1, $15 per MB1 block and $30 per B1 block. Each approval figure is the cap plus one grader call per run at $0.022. The operator may set `CAP_USD` at the start to replace the per-block cap, higher or lower. The cap used is logged and recorded in the freeze file.
 - **Approvals:** The user approves each phase on its own, before it starts.
