@@ -28,7 +28,7 @@ This file is the checklist the operator follows for MB1 and B1, step by step. [b
 1. **P1 record:** Fill the P1 section of `run-log.md` from `$S/phases-3/P1/log.txt`, `cap.txt` and the watcher log `b1-watch.log`.
 2. **PILOT.md:** `docs/freeze/PILOT.md` must exist in the run tree. It uses the fields of [TEMPLATE.md](../freeze/TEMPLATE.md), without the Blocks table. It stays uncommitted until after B1.
 3. **B1.md:** Write `docs/freeze/B1.md` in the run tree from `TEMPLATE.md`. Fill every field known now. Leave the arm N reference, the cap and the Blocks table as `<fill>`, because they come from the B1 log. It stays uncommitted until after B1.
-4. **Tree check:** Run `git -C "$S/run-413ab6a" --no-pager status --porcelain --untracked-files=all`. It may list only `data`, `eval/results/SMOKE3`, `eval/results/PILOT`, `docs/freeze/PILOT.md` and `docs/freeze/B1.md`. Anything else stops MB1 at its first clean check.
+4. **Tree check:** Run `git -C "$S/run-413ab6a" --no-pager status --porcelain --untracked-files=all`. It may list only `data`, `eval/results/PILOT`, `docs/freeze/PILOT.md` and `docs/freeze/B1.md`. The P0 results in `eval/results/SMOKE3` are git-ignored, so they do not show. Anything else stops MB1 at its first clean check.
 5. **Commit check:** HEAD of the run tree must equal `RUN_SHA`. A docs commit on main after the tag is fine, because the run tree stays on the tag commit.
 6. **No NREF:** Run `env | grep -c '^NREF='`. It must print 0. MB1 refuses a set `NREF`.
 7. **Fresh folder:** `$S/phases-3/MB1` must not exist, and `eval/results/MB1` must not exist in the run tree.

@@ -63,26 +63,26 @@ The plan is in [P0](../benchmark-overview.md#p0). The batch is `SMOKE3`.
 
 The plan is in [P1](../benchmark-overview.md#p1). The batch is `PILOT`.
 
-- [ ] **Approval dialog:** The user approved P1 at `<fill>` UTC, for `<fill>` USD.
-- [ ] **Cap:** `cap.txt` reads `<fill>`. The cap source is `<fill>`, and the cap is `<fill>` USD.
-- [ ] **Run commit:** `RUN_SHA`, HEAD and the tag commit are all `<fill>`.
-- [ ] **Times:** The phase started at `<fill>` UTC and ended at `<fill>` UTC.
-- [ ] **No reset:** P1 made no reset. It compares against P0's post-reset hash, the arm N reference in [PILOT.md](../freeze/PILOT.md).
-- [ ] **Runs:** `<fill>` runs were planned, and `<fill>` completed.
-- [ ] **Infra attempts:** There were `<fill>` infra attempts. The go rule allows at most 10% of the block's runs.
-- [ ] **Grades:** Every completed run has one grade, except a `context_too_long` run, which scores 0 with no grade. There are `<fill>` grades and `<fill>` `context_too_long` runs.
-- [ ] **Hashes:** Every run's hashes equal the frozen ones. The arm N graph hash did not change.
-- [ ] **Holdout check:** The holdout check passed.
-- [ ] **Spend:** The spend was `<fill>` USD against the cap of `<fill>` USD.
-- [ ] **Stops:** The stops table lists each stop with its ruling. It says none when there was no stop.
-- [ ] **Results:** The results are in `eval/results/PILOT/`.
-- [ ] **Freeze record:** The freeze record is [PILOT.md](../freeze/PILOT.md).
-- [ ] **Scores reported:** P1 scores are not reported.
+- [x] **Approval dialog:** The user's run approval at 14:11:12 UTC covered P1, at the default cap of 22 USD. After the `097ed82` push, the user chose "Move tag, then P1" in a dialog.
+- [x] **Cap:** `cap.txt` reads `cap_usd=22 source=default start_block=1`. The cap source is `default`, and the cap is 22 USD.
+- [x] **Run commit:** `RUN_SHA`, HEAD and the tag commit are all `097ed82fcb6a4a9468770b5b83b11328a233e973`.
+- [x] **Times:** The phase started at 19:52:11 UTC and ended at 21:03:34 UTC, with `SCRATCH` `fab2-scratch/phases-3`.
+- [x] **No reset:** P1 made no reset. Its before hash, `sha256:1ee3af8f497081ed470b47901b3156dffe5ecd1d06467fab661db4c3815d5c9c`, equals P0's post-reset hash, the arm N reference in [PILOT.md](../freeze/PILOT.md).
+- [x] **Runs:** 42 runs were planned, and 42 completed.
+- [x] **Infra attempts:** There were 0 infra attempts. The go rule allows at most 10% of the block's runs.
+- [x] **Grades:** Every completed run has one grade, except a `context_too_long` run, which scores 0 with no grade. There are 42 grades and 0 `context_too_long` runs.
+- [x] **Hashes:** Every run's hashes equal the frozen ones. The arm N after hash equals the before hash.
+- [x] **Holdout check:** P1 runs no holdout check. MB1 and B1 run it.
+- [x] **Spend:** The spend was 11.30 USD against the cap of 22 USD. The watcher ended with `finished=42 spend=11.302499999999998 signalled=0`.
+- [x] **Stops:** There was no stop.
+- [x] **Results:** The results are in `eval/results/PILOT/` in the run tree.
+- [x] **Freeze record:** The freeze record is [PILOT.md](../freeze/PILOT.md). The plan says to fill it before the first pilot call. fab2 missed that step and filled it at 21:39 UTC, after P1, from the P1 log and scratch files. The user chose this in a dialog after P1.
+- [x] **Scores reported:** P1 scores are not reported.
 - [ ] **Filled by:** This section was filled in commit `<fill>`.
 
 | UTC | Stop | Ruling |
 |---|---|---|
-| `<fill>` | | |
+| none | | |
 
 ## MB1
 
