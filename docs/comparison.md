@@ -145,7 +145,7 @@ The table uses only Q1, Q7 and Q8, so the projects line up. The original figures
 
 ## Replacing the checker with an LLM call
 
-The checker in `src/pharma_eval/scoring/checker.py` can mostly be replaced. An LLM grader already exists in `grader.py`, and it already grades every run. Before Stage 2, `final_score` in `scores.py` took the checker score before the grader score. When the checker is gone, `final_score` falls through to the grader score with no other change. So the change is mostly deleting code.
+Stage 2 replaced the checker with the LLM grader in `grader.py`. It merged as `98db877` on 2026-11-25, and `checker.py` is gone from `src/`. Before Stage 2, `final_score` in `scores.py` took the checker score before the grader score. Now `scores.py` takes the grader score, lowered to the run's SQL cap. This section keeps the analysis behind the change. The status of each step follows the table.
 
 **Final score:** The grader score is the final score, capped by the SQL-fact rule.
 
@@ -163,11 +163,12 @@ Q7 is the only question where arm D lost points in the smoke tests. In SMOKE1 th
 - **SQL facts:** Q8 and Q13 check that the run never queried the patient table. Q14 checks that the run made a fresh query of `PURCH_ORD`. The grader sees only the final answer, so it cannot judge these facts.
 - **Option 1:** Keep the 100-line SQL-read check as a small rule that caps the score.
 - **Option 2:** Give the grader the list of tables the run read. This changes the grader prompt, which today matches the experiment 1 prompt word for word.
+- **Chosen:** Stage 2 took Option 1. `sql_facts.py` holds the SQL-read check, and `scores.py` lowers the grader score to the run's SQL cap.
 
 ### What the change gives up
 
 - **Repeatability:** The grader can give the same answer different scores. Arm W's Q8 got 1.0 in SMOKE1 and 0.0 in SMOKE2. Grading 3 times and taking the middle score reduces this, but it triples the grader calls.
-- **A fairness claim:** The plan names the deterministic checker as its fix for relying on one grader. With no checker, nothing checks the grader. This needs a ruling from sem1 and the owner.
+- **A fairness claim:** The plan names the deterministic checker as its fix for relying on one grader. With no checker, nothing checks the grader. The owner ruled on 2026-11-25 to remove all human scoring too, so the grader score stands with no second check.
 
 ### Ranked steps
 
@@ -181,21 +182,25 @@ The steps are ranked by how much each one simplifies the project.
 | 4 | Optional: grade 3 times | Grade each run 3 times and take the middle score. About 50 lines. This triples grader cost. |
 | 5 | Score from the grader | Remove the human score path from `final_score`, the human-review sampling code and their tests. The grader score is then always the final score. This step comes last, because `final_score` already falls through to the grader. |
 
-- **Time:** The work takes about 1 day of agent work and 1 or 2 review rounds. Steps 1 and 2 go in one change, so every run keeps a score and the SQL facts stay checked. The other steps go in a second change. The first change deletes about 3,800 lines, which is over the 400-line review limit. Ask sem1 whether a change that is mostly deletions can go in one review.
-- **Cost:** The change adds no paid calls unless runs are graded 3 times. The grader already runs on every run.
-- **Middle option:** Keep the simple number, date and ID checks, about 500 lines. Delete only the Q7 wording parsers and let the grader own those facts. This keeps most of the repeatability and removes most of the fragile code.
+### Status
+
+- **Done:** Steps 1, 2, 3 and 5 are done. `d982e09` caps the grader score with the SQL facts. `2bccf08` deleted the checker, `685a900` removed human scoring and `3f63ccd` updated the docs. `scores` no longer reads `checks.jsonl` or `human_review.csv`.
+- **Not built:** Step 4 was not built, so each run is graded once.
+- **Size:** The commits from `ba53ebf` to `98db877` deleted about 10,900 lines and added about 700. The estimate above was about 3,800 lines.
+- **Middle option:** Stage 2 did not take the middle option. It deleted the whole checker, including the number, date and ID checks.
+- **Cost:** The change added no paid calls.
 
 ## Other simplifications
 
-The items are ranked by how much each one simplifies the project, against the work it takes.
+The items are ranked by how much each one simplifies the project, against the work it takes. Item 1 is done. Items 2 and 3 stay as they are. Items 4 to 8 are still open.
 
-1. **One grader call per run:** The plan had a fact-grade call and a full-check call. Without the checker, one call is enough. This halves the paid grader calls.
-2. **Extra studies:** The 54-run replay of experiment 1 and the query history export add paid runs, commands and review steps. They do not change the arm means.
-3. **`describe_table` samples:** The sample rows from `describe_table` cause many special auditor rules for the patient table. Dropping the samples would simplify the 681-line auditor.
-4. **Infra code:** `pharma-infra` holds about 5,500 lines. A short runbook plus Databricks Asset Bundles or Terraform could replace much of it. It ranks lower because it is a large rewrite, and the new tool needs the owner's approval.
+1. **One grader call per run:** This is done. The plan had a fact-grade call and a full-check call. `804719b` deleted the fact grader, so each run now gets one call. This halved the paid grader calls.
+2. **Extra studies:** These stay. `replay-grader` grades the experiment 1 transcripts with the new grader. It is the last check of the grader against an outside score. The query history export adds platform statements to the governance audit. B1 uses neither step, and neither changes the arm means.
+3. **`describe_table` samples:** The samples stay. Experiment 1's baseline prompt told the agent to inspect sample rows, and arm W's prompt says the same. Arm W has no semantic layer, so the samples are how it sees real codes and formats. In SMOKE2 and B1S, arm W took about 9 samples per run. Dropping them would weaken arm W against the experiment 1 baseline. They cost about 40 lines of auditor rules, mostly for a sample of the patient table.
+4. **Infra code:** `pharma-infra` holds about 7,800 lines. A short runbook plus Databricks Asset Bundles or Terraform could replace much of it. It ranks lower because it is a large rewrite, and the new tool needs the owner's approval.
 5. **One governance variant:** `40_governance.sql` and `41_governance_abac.sql` set up the same controls in two ways. Only the direct variant runs by default, so the ABAC variant can go.
 6. **Bounded functions:** `61_functions_bounded.sql` is a fallback for workspaces without recursive SQL. The workspace in use runs the recursive version, so the fallback can go.
-7. **Fabric role principals:** Fabric already runs as the operator's `az login`. Either drop the code that creates Fabric service principals, or use it. Keeping it unused costs upkeep for no gain.
+7. **Fabric role principals:** `eval/config/harness.yaml` sets `fabric.auth` to `azure_cli`, so the runs sign in to Fabric as the operator's `az login`. The `service_principal` mode, `pharma-infra fabric principals` and its teardown step go unused. Either drop that code, about 970 lines, or use it. Keeping it unused costs upkeep for no gain.
 8. **Genie pages:** The deploy code builds knowledge pages, but the live deploy skips them because the Pages API is gated. This code can wait until the API opens.
 
 ### Parts to keep
