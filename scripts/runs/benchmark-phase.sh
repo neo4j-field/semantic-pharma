@@ -128,7 +128,8 @@ for ((K = START; K <= BLOCKS; K++)); do
     : "${AURA1_DB_ID:?}"
     clean "before reset"
     rrc=0
-    OUT="$("${E[@]}" "$T" 1800 uv run pharma-neo reset --expect-db-id "$AURA1_DB_ID" \
+    OUT="$("${E[@]}" PHARMA_NEO4J_INSTANCE=scored "$T" 1800 uv run pharma-neo reset \
+      --expect-db-id "$AURA1_DB_ID" \
       --out "$D/b1-n-before.cypher" < /dev/null)" || rrc=$?
     if [ "$rrc" -ne 0 ]; then
       printf '%s\n' "$OUT" >> "$LOG"

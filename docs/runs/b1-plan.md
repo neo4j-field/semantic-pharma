@@ -84,7 +84,8 @@ The code blocks below are the reference for `scripts/runs/benchmark-phase.sh`. s
 - **Freeze check:** P0 on main is also the freeze check.
 - **Fence:** To keep arms W and N off the foreign catalog, the third push fences them from Databricks statements that name `supply_demo`. `run_sql` refuses such a statement, and the auditor flags it. W and N's Fabric statements on the `SUPPLY_DEMO` lakehouse stay allowed. Arm D does not change. rez builds the fence, and fab1 reviews it.
 - **Secrets:** `PHARMA_ENV_FILE` points at the main repo's `.env`. Nobody prints its values.
-- **One environment:** Every step runs with the same prefix, held in `E`. It removes any shell `NEO4J_*` value, because a shell value beats `.env` and could point at another instance. It sets `PHARMA_ENV_FILE`, `SSL_CERT_FILE`, `PHARMA_NEO4J_INSTANCE=scored` and `DATABRICKS_CONFIG_PROFILE="$DBX_PROFILE"`. The shell profile beats `.env`, so a stale `.env` profile never reaches the gateway. `SSL_CERT_FILE` is the certifi bundle of the run venv, so `E` is set after the locked sync. `pharma-eval` also gets `DYLD_LIBRARY_PATH=/opt/homebrew/opt/openssl@3/lib` through `/usr/bin/env`. These are the "2026-11-25, B1S slice grades" settings.
+- **One environment:** Every step runs with the same prefix, held in `E`. It removes any shell `NEO4J_*` value, because a shell value beats `.env` and could point at another instance. It also removes `PHARMA_NEO4J_INSTANCE`, because `pharma-eval` refuses to start when it is set. Unset reads the `NEO4J_*` names, which are instance 1. It sets `PHARMA_ENV_FILE`, `SSL_CERT_FILE` and `DATABRICKS_CONFIG_PROFILE="$DBX_PROFILE"`. The shell profile beats `.env`, so a stale `.env` profile never reaches the gateway. `SSL_CERT_FILE` is the certifi bundle of the run venv, so `E` is set after the locked sync. `pharma-eval` also gets `DYLD_LIBRARY_PATH=/opt/homebrew/opt/openssl@3/lib` through `/usr/bin/env`. These are the "2026-11-25, B1S slice grades" settings.
+- **Reset selector:** Only the `pharma-neo reset` call adds `PHARMA_NEO4J_INSTANCE=scored`, because reset refuses to run without it. The user chose this fix on 2026-11-26, after P0 stopped at gateway-check.
 - **Watcher files:** The script sets the watcher's `LOG_FILE` and `CHILD_OUT` to the phase folder, one pair per block. No phase overwrites the B1S evidence.
 - **Script and watcher:** To fix the run tools with the code, `benchmark-phase.sh` and the watcher live in the repo. The run commit then fixes their contents. The freeze files record their repo paths and exact command lines, with no secret values. The watcher is `scripts/runs/benchmark-spend-stop.sh`, per sem1's Q2 ruling. `benchmark-phase.sh` sets `WATCHER` from its own folder, so `WATCHER` is not an input. A set `WATCHER` stops the script. The watcher requires `RUNS_FILE`, `LOG_FILE`, `CHILD_OUT` and `SPEND_CAP`, after fab1's F1 fix, and the block loop passes all four.
 - **Script location:** The script stops unless its own folder is `$(pwd -P)/scripts/runs`. The run commit then fixes the `benchmark-phase.sh`, `benchmark-checks.sh` and `benchmark-spend-stop.sh` that actually run. sem4 added this check, and fab1 reviews it.
@@ -254,7 +255,7 @@ CERT="$(.venv/bin/python -I -c 'import certifi; print(certifi.where())' < /dev/n
 [ "$(shasum -a 256 "$CERT" < /dev/null | cut -d' ' -f1)" = "$CERT_SHA" ] || stop "cert bundle hash"
 step "cert bundle $CERT, sha256 $CERT_SHA"
 E=(env -u NEO4J_URI -u NEO4J_USERNAME -u NEO4J_PASSWORD -u NEO4J_DATABASE -u CAP_USD
-   PHARMA_ENV_FILE="$MAIN_ENV" SSL_CERT_FILE="$CERT" PHARMA_NEO4J_INSTANCE=scored
+   -u PHARMA_NEO4J_INSTANCE PHARMA_ENV_FILE="$MAIN_ENV" SSL_CERT_FILE="$CERT"
    DATABRICKS_CONFIG_PROFILE="$DBX_PROFILE")
 git --no-pager rev-parse HEAD > "$D/commit.txt" < /dev/null || stop "commit"
 step "commit $(cat "$D/commit.txt")"
@@ -325,7 +326,8 @@ for ((K = START; K <= BLOCKS; K++)); do
     : "${AURA1_DB_ID:?}"
     clean "before reset"
     rrc=0
-    OUT="$("${E[@]}" "$T" 1800 uv run pharma-neo reset --expect-db-id "$AURA1_DB_ID" \
+    OUT="$("${E[@]}" PHARMA_NEO4J_INSTANCE=scored "$T" 1800 uv run pharma-neo reset \
+      --expect-db-id "$AURA1_DB_ID" \
       --out "$D/b1-n-before.cypher" < /dev/null)" || rrc=$?
     if [ "$rrc" -ne 0 ]; then
       printf '%s\n' "$OUT" >> "$LOG"

@@ -1102,14 +1102,16 @@ SEED = {"P0": 7, "P1": 1, "MB1": 7, "B1": 7}
 def _block_calls(tree: Tree, name: str, k: int, run: str) -> list[str]:
     """The uv and pharma-eval calls of block ``k``, as the stubs log them."""
     d = tree.scratch / name
-    before = f"pharma-neo snapshot --out {d}/b{k}-n-before.cypher"
+    before = f"pharma-neo snapshot --out {d}/b{k}-n-before.cypher|{run}"
     if k == 1 and name != "P1":
+        # Only the reset gets the selector. pharma-eval refuses any set value.
         before = (
             f"pharma-neo reset --expect-db-id fake-db-id --out {d}/b1-n-before.cypher"
+            f"|{tree.main_env}|{CERT}|scored|unset"
         )
     layers = f"--layer-snapshot D={DSNAP} --layer-snapshot N={NREF}"
     return [
-        f"run {before}|{run}",
+        f"run {before}",
         f"run pharma-neo check|{run}",
         f"pharma-eval run {RUN_ARGS[name]} --replicates {k} --seed {SEED[name]} "
         f"{layers}|{run}",
@@ -1120,7 +1122,7 @@ def _block_calls(tree: Tree, name: str, k: int, run: str) -> list[str]:
 @pytest.mark.parametrize("name", ["P0", "P1", "MB1", "B1"])
 def test_phase_runs_each_tool_with_its_env(phase: Phase, tree: Tree, name: str) -> None:
     _passed(_go(phase, name), name)
-    run = f"{tree.main_env}|{CERT}|scored|unset"
+    run = f"{tree.main_env}|{CERT}|unset|unset"
     live = tree.scratch / name / "genie-live.json"
     order = []
     if name in SEL:
@@ -1314,6 +1316,7 @@ def test_env_prefix_drops_shell_neo4j_values(tmp_path: Path, bash: str) -> None:
         "NEO4J_PASSWORD": "p",
         "NEO4J_DATABASE": "d",
         "DATABRICKS_CONFIG_PROFILE": "shell-profile",
+        "PHARMA_NEO4J_INSTANCE": "dev",
         "KEEP": "1",
     }
     ran = _lib(bash, script, shell, tmp_path)
@@ -1322,10 +1325,12 @@ def test_env_prefix_drops_shell_neo4j_values(tmp_path: Path, bash: str) -> None:
     assert {
         "PHARMA_ENV_FILE=/m/.env",
         "SSL_CERT_FILE=/c/cacert.pem",
-        "PHARMA_NEO4J_INSTANCE=scored",
         "KEEP=1",
     } <= lines
     assert not [ln for ln in lines if ln.startswith("NEO4J_")]
+    # pharma-eval refuses any set selector, so E drops the shell's value. Only
+    # the reset call adds PHARMA_NEO4J_INSTANCE=scored.
+    assert not [ln for ln in lines if ln.startswith("PHARMA_NEO4J_INSTANCE=")]
     # Every uv run uses DBX_PROFILE, the redeploy's profile, so a stale .env or
     # shell profile never reaches the gateway or the grader.
     profiles = [ln for ln in lines if ln.startswith("DATABRICKS_CONFIG_PROFILE=")]
