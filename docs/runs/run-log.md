@@ -13,21 +13,25 @@ This log records what happened in each phase, for audit. Section 8 of [benchmark
 
 The plan is in [Setup](../benchmark-overview.md#setup).
 
-- [ ] **Start tag:** Main is tagged `b1-start-2026-11-26` at commit `<fill>`. That commit is `RUN_SHA`.
-- [ ] **Tag push:** The user approved the tag push at `<fill>` UTC. The push finished at `<fill>` UTC.
-- [ ] **Prep dialog:** The user approved the dry run at `<fill>` UTC. `APPROVED_REDEPLOY_SHA` is `<fill>`, and it equals `RUN_SHA`.
-- [ ] **Run commit:** `RUN_SHA`, HEAD and the tag commit are equal for both scripts.
-- [ ] **Dry run:** `databricks-layer-dryrun.sh` started at `<fill>` UTC and ended at `<fill>` UTC.
-- [ ] **Live deploy dialog:** fab2 showed the user `delta.txt` and the dry-run result. The user approved the live deploy at `<fill>` UTC.
-- [ ] **Live deploy:** `databricks-layer-deploy.sh` started at `<fill>` UTC and ended at `<fill>` UTC. The "Arm D deploy" field of [PILOT.md](../freeze/PILOT.md) gives the deploy commit and log hashes.
-- [ ] **Grants rerun:** The grants rerun after the Genie deploy finished at `<fill>` UTC.
-- [ ] **Genie check:** The live Genie part matched the committed part. The "Genie space" field of [PILOT.md](../freeze/PILOT.md) records it.
-- [ ] **Stops:** The stops table lists each stop with its ruling and its new `SCRATCH`. It says none when there was no stop.
+- [x] **Start tag:** Main is tagged `b1-start-2026-11-26` at commit `91e07ce8ffe6601427a9a19e30a767b084e3df2c`. That commit is `RUN_SHA`. The tag first pointed at `413ab6a`, then at `9ad91a4`. Each move followed a deploy stop and its fix, as the stops table shows.
+- [x] **Tag push:** The user approved the tag push at 16:10:23 UTC. The tag was made at 16:10:42 UTC and pushed by name in the same command.
+- [ ] **Prep dialog:** The user's run approval at 14:11:12 UTC covered the dry runs and the live deploy. The user approved redeploy-3 in the push dialog at 16:10:23 UTC. `APPROVED_REDEPLOY_SHA` is `91e07ce8ffe6601427a9a19e30a767b084e3df2c`, and it equals `RUN_SHA`.
+- [x] **Run commit:** `RUN_SHA`, HEAD and the tag commit are equal for both scripts. Both scripts check this before their first step.
+- [x] **Dry run:** `databricks-layer-dryrun.sh` started at 16:11:21 UTC and ended at 16:11:35 UTC, with `SCRATCH` `fab2-scratch/redeploy-3`.
+- [ ] **Live deploy dialog:** fab2 did not show `delta.txt` to the user before redeploy-3. fab2 checked that `delta.txt` and `dry-run.out` have the same sha256 as in redeploy-1 and redeploy-2. fab2 also checked that `pins.txt` differs from redeploy-2's only in `run_sha`. The user approved the live deploy in the push dialog at 16:10:23 UTC.
+- [x] **Live deploy:** `databricks-layer-deploy.sh` started at 16:12:03 UTC and ended at 16:18:18 UTC. Its log has 22 lines, with sha256 `ed36ebeef0ddb46d28c5e82e8cb7e2a8679b1ec51413e6f5f80d82023e751ce1`. The "Arm D deploy" field of [PILOT.md](../freeze/PILOT.md) will give the deploy commit and log hashes.
+- [x] **Grants rerun:** The grants rerun after the Genie deploy finished at 16:18:14 UTC.
+- [x] **Genie check:** `pharma-dbx genie-check` found the live Genie content equal to the compile's. `genie-check.out` has sha256 `4ea2fad61704e69a68f9c58d00daf53107d3d0ffacbea41116313b33b795608e`. The user chose a content check over a hash check at 15:28:51 UTC. The "Genie space" field of [PILOT.md](../freeze/PILOT.md) will record it.
+- [x] **Data link:** The compile swap backed up the old compile, snapshot `4a8003c3`, to `redeploy-3/redeploy/before-4a8003c3`. The run tree's `data` now links to `MAIN_DATA`, and the plan, SQL and snapshot pins match.
+- [x] **Env fix:** `.env` held a stale Databricks profile. fab2 fixed it with a script that the user approved. The scripts now also set `DATABRICKS_CONFIG_PROFILE="$DBX_PROFILE"`, which beats `.env`.
+- [x] **Aura id:** fab2 read the Aura instance 1 database id with a script into scratch, for the P0 reset. No log holds the id.
+- [x] **Stops:** The stops table lists each stop with its ruling and its new `SCRATCH`.
 - [ ] **Filled by:** This section was filled in commit `<fill>`.
 
 | UTC | Script | Stop | Ruling | New `SCRATCH` |
 |---|---|---|---|---|
-| `<fill>` | | | | |
+| 14:20:45 | `databricks-layer-deploy.sh` | `grants exit 1`. Grants asked for a confirmation, and stdin was `/dev/null`. | At 14:28:13 UTC the user chose to fix the script, move the tag and redo. Commit `9ad91a4` passes `--yes` to grants and pins the Databricks profile. | `redeploy-2` |
+| 15:16:38 | `databricks-layer-deploy.sh` | The live Genie part did not match. The Genie server stores the space in its own form, so its hash never equals the compile's. | At 15:28:51 UTC the user chose a content check. Commit `91e07ce` adds `pharma-dbx genie-check`. At 16:07:59 UTC the user also approved a fix for a test that would have stopped P0's pytest step. | `redeploy-3` |
 
 ## P0
 
