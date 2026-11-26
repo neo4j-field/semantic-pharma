@@ -6,7 +6,7 @@ The plan runs the benchmark in small phases, so an early failure costs little. E
 
 ## Sources
 
-- **Base doc:** The base doc is `docs/benchmark-overview.md`, which was `REAL_TESTS.md`. doq rewrites it on branch doq-real-tests from 98db877.
+- **Base doc:** The base doc is `docs/benchmark-overview.md`. doq rewrites it on branch doq-real-tests from 98db877.
 - **Plan docs:** The plan docs are `docs/analysis-plan.md`, `docs/pipeline.md`, `docs/evaluation.md`, `docs/runbooks/eval-and-teardown.md` and `docs/freeze/B1-slice.md` on main at the run commit. All five exist at f60b1d3.
 - **Code read:** I read `build_schedule` and `run_all` in `src/pharma_eval/agent/runner.py` at 620023f, `cmd_grade` in `src/pharma_eval/scoring/cli.py` at 2df17b6, and `cmd_reset` in `src/pharma_semantic/neo4j/cli.py` at 6137f4d. I also read the B1S watcher `fab2-scratch/b1/b1-watch.sh`. At 98db877 I read `cmd_run`, `cmd_schedule`, `select_questions` and `score_row`. At f60b1d3 I read `frozen_manifest_hash` in `src/pharma_eval/agent/cli.py`. fab1 checked the run id suffix, the `run` and `schedule` flags and the smoke ignore rule at f60b1d3.
 - **Third push:** I read rez-followups at 2db57ab, which adds the holdout-flag check, and rez's fence design in `rez-scratch/followups/fence-design.md`.
