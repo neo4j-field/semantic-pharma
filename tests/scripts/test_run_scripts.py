@@ -341,8 +341,6 @@ CERT_SHA = "bb92c6ac31c92f4f553bffd6bf093db02c858c23e111b0b4df9bafa3fdbe00d1"
 # GENIE_SAY set, it prints GENIE_SAY on stdout and stderr and exits 1.
 # genie-check exits 5 without its --live file, exits 1 with GENIE_DIFFERS
 # set, and prints a match otherwise.
-# schedule prints SCHED_N run ids per replicate. SCHED_SHORT=k drops the last
-# id and SCHED_SWAP=k swaps the first two, for --replicates k only.
 # pharma-neo reset and snapshot write their --out file and print the real
 # formats, ending in "<hex>  <out>". The hex is NHASH, or NEO_BEFORE for block
 # NEO_AT's before snapshot and NEO_AFTER for its after one. reset prints no
@@ -386,11 +384,6 @@ case "$*" in
       echo "genie content differs at 1 paths"; echo '$.config: value differs'; exit 1
     fi
     echo "genie content match" ;;
-  "run pharma-eval schedule "*)
-    n=$((SCHED_N * reps))
-    [ "${SCHED_SHORT:-}" != "$reps" ] || n=$((n - 1))
-    if [ "${SCHED_SWAP:-}" = "$reps" ]; then echo run-2; echo run-1; i=3; else i=1; fi
-    while [ "$i" -le "$n" ]; do echo "run-$i"; i=$((i + 1)); done ;;
   "run pharma-neo reset "*)
     echo "// reset" > "$out"
     [ -n "${NEO_NOID:-}" ] || echo "reset: instance aura1, database id $db"
@@ -699,7 +692,6 @@ def test_phase_p0_runs_the_checks_before_the_runs(phase: Phase, tree: Tree) -> N
         "P0 live Genie content matches the linked compile",
         "P0 gateway-check ok",
         "P0 block 1 of 1 starts",
-        f"P0 HEAD is {tree.sha} and the tree is clean, before reset",
         "P0 reset: instance aura1, database id fake-db-id",
         f"P0 block 1 arm N hash {NREF}, reference {NREF}, equals B1S reference: no",
         "P0 neo check ok, block 1",
@@ -1112,7 +1104,8 @@ def _block_calls(tree: Tree, name: str, k: int, run: str) -> list[str]:
     layers = f"--layer-snapshot D={DSNAP} --layer-snapshot N={NREF}"
     return [
         f"run {before}",
-        f"run pharma-neo check|{run}",
+        # A fresh start checks the graph in block 1 only.
+        *([f"run pharma-neo check|{run}"] if k == 1 else []),
         f"pharma-eval run {RUN_ARGS[name]} --replicates {k} --seed {SEED[name]} "
         f"{layers}|{run}",
         f"run pharma-neo snapshot --out {d}/b{k}-n-after.cypher|{run}",
@@ -1124,12 +1117,6 @@ def test_phase_runs_each_tool_with_its_env(phase: Phase, tree: Tree, name: str) 
     _passed(_go(phase, name), name)
     run = f"{tree.main_env}|{CERT}|unset|unset"
     live = tree.scratch / name / "genie-live.json"
-    order = []
-    if name in SEL:
-        blocks = BLOCKS[name]
-        s = f"pharma-eval schedule --batch {name} --arms W D N --seed 7 {SEL[name]}"
-        reps = (blocks, *range(1, blocks + 1))
-        order = [f"run {s} --replicates {k}|{run}" for k in reps]
     assert tree.calls.read_text().splitlines() == [
         "sync --locked|unset|unset|unset|bolt://shell",
         "python -I -c import certifi; print(certifi.where())",
@@ -1137,7 +1124,6 @@ def test_phase_runs_each_tool_with_its_env(phase: Phase, tree: Tree, name: str) 
         "run pharma-dbx genie-check --dir data/semantic/databricks "
         f"--live {live}|{run}",
         f"run pharma-eval gateway-check|{run}",
-        *order,
         *[
             c
             for k in range(1, BLOCKS[name] + 1)
@@ -1157,9 +1143,6 @@ def test_phase_runs_each_tool_with_its_env(phase: Phase, tree: Tree, name: str) 
         ("P0", "genie-export", "genie export exit 3"),
         ("P1", "genie-check", "live Genie space is not RUN_SHA's, genie-check exit 3"),
         ("P0", "gateway-check", "gateway-check exit 3"),
-        ("MB1", "--replicates 2", "schedule"),
-        ("B1", "--replicates 1", "schedule 1"),
-        ("B1", "--replicates 4", "schedule 4"),
     ],
 )
 def test_phase_stops_when_a_tool_fails(
@@ -1337,7 +1320,7 @@ def test_env_prefix_drops_shell_neo4j_values(tmp_path: Path, bash: str) -> None:
     assert profiles == ["DATABRICKS_CONFIG_PROFILE=run-profile"]
 
 
-# Rev 22's data link, plan pin, live Genie check and order check.
+# Rev 22's data link, plan pin and live Genie check.
 
 
 def _no_calls(ran: Ran, tree: Tree, message: str) -> None:
@@ -1358,8 +1341,6 @@ def _no_calls(ran: Ran, tree: Tree, message: str) -> None:
         ("real dir", "data is not a link, run databricks-layer-deploy.sh first"),
         ("other target", "data does not link to MAIN_DATA"),
         ("trailing slash", "data does not link to MAIN_DATA"),
-        ("no plan", "data/semantic/databricks does not resolve"),
-        ("dangling", "data/semantic/databricks does not resolve"),
     ],
 )
 def test_phase_refuses_a_bad_data_link(
@@ -1377,11 +1358,20 @@ def test_phase_refuses_a_bad_data_link(
         settings["MAIN_DATA"] = str(tree.root.parent / "other-data")
     elif change == "trailing slash":
         settings["MAIN_DATA"] = f"{tree.main_data}/"
-    elif change == "no plan":
-        (tree.main_data / "semantic/databricks/deploy_plan.json").unlink()
-    elif change == "dangling":
-        shutil.rmtree(tree.main_data)
     _no_calls(phase("P0", **settings), tree, message)
+
+
+@pytest.mark.parametrize("change", ["no plan", "dangling"])
+def test_phase_stops_when_the_linked_plan_is_missing(
+    phase: Phase, tree: Tree, change: str
+) -> None:
+    # The plan pin stops on a missing plan, so no separate check runs first.
+    if change == "no plan":
+        (tree.main_data / "semantic/databricks/deploy_plan.json").unlink()
+    else:
+        shutil.rmtree(tree.main_data)
+    _stopped(phase("P0"), "P0", "linked plan hash")
+    assert "genie-export" not in tree.calls.read_text()
 
 
 @pytest.mark.parametrize("bad", ["A" * 64, "0" * 63, "0" * 65, "sha256:" + "0" * 64])
@@ -1501,32 +1491,27 @@ def test_phase_keeps_the_live_genie_files(phase: Phase, tree: Tree) -> None:
 
 
 @pytest.mark.parametrize(
-    ("name", "settings", "message"),
+    ("fail", "message"),
     [
-        ("MB1", {"SCHED_SHORT": "1"}, "order count, block 1"),
-        ("MB1", {"SCHED_SHORT": "2"}, "order count, block 2"),
-        ("B1", {"SCHED_SHORT": "4"}, "order count, block 4"),
-        ("B1", {"SCHED_SWAP": "3"}, "order differs, block 3"),
-        ("B1", {"SCHED_SWAP": "5"}, "order differs, block 1"),
-        ("MB1", {"SCHED_N": "17"}, "order count, block 1"),
+        ("genie-export", "genie export exit 3"),
+        ("genie-check", "live Genie space is not RUN_SHA's, genie-check exit 3"),
+        ("gateway-check", "gateway-check exit 3"),
     ],
 )
-def test_phase_stops_unless_each_block_keeps_the_batch_order(
-    phase: Phase, name: str, settings: dict[str, str], message: str
+def test_phase_mb1_writes_no_freeze_file_when_a_setup_call_fails(
+    phase: Phase, tree: Tree, fail: str, message: str
 ) -> None:
-    _stopped(phase(name, **settings), name, message)
+    # The freeze file is written after the setup calls, so a failed setup call
+    # leaves nothing in the run tree that blocks a fresh start.
+    _stopped(_go(phase, "MB1", UV_FAIL=fail), "MB1", message)
+    assert not (tree.root / "docs/freeze/MB1.inputs.sha256").exists()
+    assert not (tree.scratch / "MB1/freeze-in.sha256").exists()
 
 
-@pytest.mark.parametrize("name", ["MB1", "B1"])
-def test_phase_records_the_order_of_each_block(
-    phase: Phase, tree: Tree, name: str
-) -> None:
-    _passed(phase(name), name)
-    d, n = tree.scratch / name, PLANNED[name]
-    every = [f"run-{i}" for i in range(1, n * BLOCKS[name] + 1)]
-    assert (d / "order-all.txt").read_text().splitlines() == every
-    for k in range(1, BLOCKS[name] + 1):
-        assert (d / f"order-{k}.txt").read_text().splitlines() == every[: n * k]
+def test_phase_checks_the_graph_in_block_1_only(phase: Phase, tree: Tree) -> None:
+    ran = phase("B1")
+    _passed(ran, "B1")
+    assert [ln for ln in ran.log if "neo check" in ln] == ["B1 neo check ok, block 1"]
 
 
 # Rev 22's block loop: reset or snapshot, arm N hash, check, run, after hash
@@ -1552,7 +1537,7 @@ def test_phase_logs_the_reset_output_when_the_reset_fails(
     )
     # The reset's own lines have no timestamp, so read them from the file.
     raw = (d / "log.txt").read_text().splitlines()
-    assert ran.log[-5] == f"P0 HEAD is {tree.sha} and the tree is clean, before reset"
+    assert ran.log[-5] == "P0 block 1 of 1 starts"
     assert raw[-4:-1] == [
         "reset: instance aura1, database id fake-db-id",
         "ran 12 statements",
@@ -1685,6 +1670,8 @@ def test_phase_resume_checks_each_block_after_the_first(
     ]
     # Only the runs of blocks 3 to 5 get a grade call, and none from blocks 1 and 2.
     assert "B1 block 3 runs to grade 60" in ran.log
+    # A resume does not rerun the graph check. The snapshot hash must equal NREF.
+    assert not [ln for ln in ran.log if "neo check" in ln]
     assert not [ln for ln in ran.log if "reset" in ln.split(",")[0]]
 
 

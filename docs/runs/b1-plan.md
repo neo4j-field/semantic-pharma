@@ -80,7 +80,7 @@ Every phase scores the same way. One LLM grader call scores each completed run. 
 The code blocks below are the reference for `scripts/runs/benchmark-phase.sh`. sem4 builds it in the repo, as the user chose. One script runs every phase. A required `PHASE` of P0, P1, MB1 or B1 picks it. The only other run tool is the watcher, which also moves into the repo. `benchmark-phase.sh` calls `uv run pharma-neo reset` directly, so there is no reset wrapper. sem1 ruled this. P0 and P1 run one block. MB1 runs 2 blocks and B1 runs 5, each in one script run.
 
 - **Where it runs:** Every phase runs from the commit of the start tag `b1-start-2026-11-26`. The user ruled that all code merges and is reviewed, and worktrees and branches are cleaned up, before main is tagged. That commit is the run commit, not 98db877. The operator passes it as `RUN_SHA`. The user ruled that everything merges and is reviewed before any run.
-- **P0 needs the port and Stage 2:** The grader flags `grade --max-calls` and `grade --run-id` come from 2df17b6, which is ported into main. `scores --key` and `scores --holdout-key` come from Stage 2, which also removes `scores --no-checker`. The script's first checks confirm the flags.
+- **P0 needs the port and Stage 2:** The grader flags `grade --max-calls` and `grade --run-id` come from 2df17b6, which is ported into main. `scores --key` and `scores --holdout-key` come from Stage 2, which also removes `scores --no-checker`. The tests at the run commit confirm the flags.
 - **Freeze check:** P0 on main is also the freeze check.
 - **Fence:** To keep arms W and N off the foreign catalog, the third push fences them from Databricks statements that name `supply_demo`. `run_sql` refuses such a statement, and the auditor flags it. W and N's Fabric statements on the `SUPPLY_DEMO` lakehouse stay allowed. Arm D does not change. rez builds the fence, and fab1 reviews it.
 - **Secrets:** `PHARMA_ENV_FILE` points at the main repo's `.env`. Nobody prints its values.
@@ -118,7 +118,6 @@ ST="$(git --no-pager status --porcelain --untracked-files=all -- scripts/runs < 
 [[ $MAIN_DATA == /* ]] || bad "MAIN_DATA is not an absolute path"
 [ -L data ] || bad "data is not a link, run databricks-layer-deploy.sh first"
 [ "$(readlink data)" = "$MAIN_DATA" ] || bad "data does not link to MAIN_DATA"
-[ -f data/semantic/databricks/deploy_plan.json ] || bad "data/semantic/databricks does not resolve"
 [[ $DEPLOY_PLAN_SHA =~ ^[0123456789abcdef]{64}$ ]] || bad "DEPLOY_PLAN_SHA is not 64 lowercase hex"
 source "$HERE/benchmark-checks.sh" || bad "benchmark-checks.sh"
 [ -n "${START_TAG:-}" ] || gate "benchmark-checks.sh sets no START_TAG"
@@ -236,7 +235,7 @@ step "cap_usd=$CAP source=$CAP_SRC start_block=$START"
 - **Freeze input hashes:** Each multi-block batch writes its own `docs/freeze/<BATCH>.inputs.sha256` at block 1, with its reference at `$SCRATCH/<BATCH>/freeze-in.sha256`. MB1 does not reuse B1's file. sem1 ruled this. The SQL cap comes from the key at scores time, so a changed key would change scores without notice. The file holds hashes and paths only. P0 and P1 run no check.
 - **Run commit check:** The input block and `clean` check that HEAD is `RUN_SHA` by plain equality. HEAD stays at `RUN_SHA` from P0 to the end of B1, because no freeze file or result is committed during the phases. sem1 ruled this. A mid-run commit would need a new sem1 ruling first.
 - **Clean tree:** `clean` also checks that `git status --porcelain --untracked-files=all` is empty, apart from the `data` link and the exact paths in `XP`. The `:(exclude,top)data` pathspec drops only the top-level `data` entry. P0 excludes nothing, since git ignores `eval/results/SMOKE*/`. P1 excludes `eval/results/PILOT` and `docs/freeze/PILOT.md`. MB1 adds `docs/freeze/B1.md`, `eval/results/MB1` and `docs/freeze/MB1.inputs.sha256`. B1 adds `eval/results/B1` and `docs/freeze/B1.inputs.sha256`. Earlier phases' files stay uncommitted, so later phases exclude them too. A failed `git status` stops the phase, so the check cannot pass on empty output.
-- **When it runs:** `clean` runs at the script start, before the first `uv` call. It runs again right before the reset, and at the start of every block that does not reset. That includes P1's one block and the first block of a resume, after the locked sync and pytest. This follows fab1's note N2.
+- **When it runs:** `clean` runs at the script start, before the first `uv` call. It runs again at the start of every block that does not reset. That includes P1's one block and the first block of a resume, after the locked sync. This follows fab1's note N2.
 - **Scratch:** `SCRATCH` must be outside the run tree. A `SCRATCH` inside it stops the phase before the first log line. The nref file, the freeze reference and the done markers live there, outside the repo and outside every exclude.
 - **Freeze reference:** When block 1 writes the freeze input file, it also writes that file's own sha256 to the freeze reference and logs it. `in_check` recomputes the file's sha256 and compares it with the reference before `shasum -a 256 -c`. A missing reference or any difference stops the phase. MB1 and B1 run `in_check` at each later block's start, on a resume, before grading and before `scores`. Each `in_check` logs the freeze file's sha256. sem1 ruled this on fab1's point.
 - **New pilot:** A `PILOT2` needs its own approval and its own allow-list entry, added in review.
@@ -261,13 +260,7 @@ git --no-pager rev-parse HEAD > "$D/commit.txt" < /dev/null || stop "commit"
 step "commit $(cat "$D/commit.txt")"
 shasum -a 256 "$KEY" "$HKEY" "$QS" "$HQS" > "$D/inputs.sha256" < /dev/null || stop "input hashes"
 step "input hashes recorded"
-if [ "$MULTI" = yes ] && [ "$RESUME" = no ]; then
-  cp "$D/inputs.sha256" "$FREEZE_IN" || exit 1
-  shasum -a 256 "$FREEZE_IN" < /dev/null | cut -d' ' -f1 > "$FREEZE_REF" || exit 1
-  step "freeze input hashes written, freeze file sha256 $(cat "$FREEZE_REF")"
-elif [ "$MULTI" = yes ]; then
-  in_check "resume at block $START"
-fi
+if [ "$MULTI" = yes ] && [ "$RESUME" = yes ]; then in_check "resume at block $START"; fi
 DSNAP="$(jq -er .layer_snapshot semantic/databricks/snapshot.json < /dev/null)" || stop "arm D hash"
 [[ $DSNAP =~ ^sha256:[0123456789abcdef]{64}$ ]] || stop "arm D hash shape"
 step "arm D hash $DSNAP"
@@ -285,15 +278,10 @@ rm -f "$D/genie-live.json" "$D/genie-check.out" || stop "remove the old genie fi
 step "live Genie content matches the linked compile"
 "${E[@]}" "$T" 300 uv run pharma-eval gateway-check < /dev/null || stop "gateway-check exit $?"
 step "gateway-check ok"
-if [ "$MULTI" = yes ]; then
-  S=(uv run pharma-eval schedule --batch "$BATCH" --arms W D N --seed "$SEED" ${SEL[@]+"${SEL[@]}"})
-  "${E[@]}" "$T" 300 "${S[@]}" --replicates "$BLOCKS" > "$D/order-all.txt" < /dev/null || stop "schedule"
-  for ((k = 1; k <= BLOCKS; k++)); do
-    "${E[@]}" "$T" 300 "${S[@]}" --replicates "$k" > "$D/order-$k.txt" < /dev/null || stop "schedule $k"
-    [ "$(wc -l < "$D/order-$k.txt" | tr -d ' ')" -eq "$((PLANNED * k))" ] || stop "order count, block $k"
-    head -n "$((PLANNED * k))" "$D/order-all.txt" | cmp -s - "$D/order-$k.txt" || stop "order differs, block $k"
-  done
-  step "order check ok for $BLOCKS blocks"
+if [ "$MULTI" = yes ] && [ "$RESUME" = no ]; then
+  cp "$D/inputs.sha256" "$FREEZE_IN" || exit 1
+  shasum -a 256 "$FREEZE_IN" < /dev/null | cut -d' ' -f1 > "$FREEZE_REF" || exit 1
+  step "freeze input hashes written, freeze file sha256 $(cat "$FREEZE_REF")"
 fi
 ```
 
@@ -306,14 +294,15 @@ fi
 - **One space id:** `pharma-dbx genie-export` and arm D's tools both read one config value, `PHARMA_GENIE_SPACE_ID`, through `GENIE_SPACE_VAR`. So a matching part proves that the space the tools point at holds `RUN_SHA`'s Genie content. The check reads no id file and logs no id. sem1 ruled this, and it is fab1's G1 option 1.
 - **Content compare:** The Genie server stores a space in its own form. It sorts the tables and benchmark questions by id, stores the metric views under `data_sources.tables` and drops empty lists. So a hash of the export never equals the compile's hash. `genie-check` makes the same three rewrites to both sides, then compares them as JSON. Every other list keeps its order. `genie-check.out` names JSON paths only, never values.
 - **Explicit dir:** The `genie-check` call passes `--dir data/semantic/databricks`, the compile the redeploy deployed. `--dir` is explicit, so `_compiled_out()` never guesses. The call runs after the plan pin and A2 checks. `DSNAP` still comes from the committed `semantic/databricks/snapshot.json`. sem1 ruled this.
-- **Data link:** `MAIN_DATA` is a required input and must be an absolute path. Before the first log line, `data` must be a link whose `readlink` is exactly `MAIN_DATA`, and `data/semantic/databricks` must resolve. `databricks-layer-deploy.sh` makes the link in its step 7. fab1's B1.
+- **Data link:** `MAIN_DATA` is a required input and must be an absolute path. Before the first log line, `data` must be a link whose `readlink` is exactly `MAIN_DATA`. The plan pin check later stops the phase if the linked plan is missing. `databricks-layer-deploy.sh` makes the link in its step 7. fab1's B1.
 - **Profile:** `DBX_PROFILE` is a required input. The live Genie export passes `--profile "$DBX_PROFILE"`, the profile the redeploy used. This is fab1's S1.
 - **Plan pin:** `DEPLOY_PLAN_SHA` is the deploy plan sha256 from the redeploy log and the freeze. It must be 64 lowercase hex. The script stops unless `data/semantic/databricks/deploy_plan.json` has that sha256.
 - **A2:** The script stops unless the linked `snapshot.json` `layer_snapshot` equals `DSNAP`. This is fab1's A2.
 - **Round-trip risk:** No live export has been compared with the committed part yet. The harness feeds the committed file, so it proves only the plumbing. If `get_space` returns the space normalized, the first real check stops after the redeploy and stalls P0. sem1 ruled G2 as one read-only export in the live redeploy dialog, which fab2 handles, after the start tag. The recorded fixture comes from that first real export, with no extra call.
 - **Server fields:** If the first live export differs only by fields the server adds, the check stops. The case goes to sem1 as a design question. Nobody filters fields to make it pass.
 - **No D deploy:** No arm D deploy runs between the redeploy's check and the end of B1. A redeploy during a batch is not allowed. A need for one stops the phase under the "Change needed" rule.
-- **Order check:** To prove the blocks keep one batch's seeded order, the check compares the run ids of `--replicates k` with the first `PLANNED × k` ids of `--replicates BLOCKS`, for every k. `schedule` prints one run id per line and makes no call. For MB1 the count also proves that `--ids` selected H5 and H6.
+- **Freeze write last:** A fresh MB1 or B1 writes the freeze input file after gateway-check, the last setup call. A failed setup call then leaves no freeze file, so a fresh start can run again. The user chose this on 2026-11-26.
+- **Removed checks:** The user removed four checks on 2026-11-26. They are the offline order check, the plan-exists check before the first log line, the clean check right before the reset and the neo check in later blocks. The code already fixes the seeded order. The plan pin check reads the plan, so a missing plan still stops the phase.
 
 ### Each block
 
@@ -324,7 +313,6 @@ for ((K = START; K <= BLOCKS; K++)); do
   step "block $K of $BLOCKS starts"
   if [ "$RESET" = yes ] && [ "$RESUME" = no ] && [ "$K" -eq 1 ]; then
     : "${AURA1_DB_ID:?}"
-    clean "before reset"
     rrc=0
     OUT="$("${E[@]}" PHARMA_NEO4J_INSTANCE=scored "$T" 1800 uv run pharma-neo reset \
       --expect-db-id "$AURA1_DB_ID" \
@@ -356,14 +344,16 @@ for ((K = START; K <= BLOCKS; K++)); do
     if [ "$NSNAP" = "$(cat "$SCRATCH/MB1/nref.sha256")" ]; then MB=yes; else MB=no; fi
     step "block $K arm N hash equals MB1 reference: $MB"
   fi
-  "${E[@]}" "$T" 900 uv run pharma-neo check < /dev/null || stop "neo check exit $?, block $K"
-  step "neo check ok, block $K"
+  if [ "$RESUME" = no ] && [ "$K" -eq 1 ]; then
+    "${E[@]}" "$T" 900 uv run pharma-neo check < /dev/null || stop "neo check exit $?, block $K"
+    step "neo check ok, block $K"
+  fi
 ```
 
 - **One reset:** To give every block the same graph with one Aura write, the script resets only at block 1 of a fresh start. Every later block and every resume runs `pharma-neo snapshot` and compares its hash with `NREF`. A mismatch stops the phase. This is the user's choice, and it supersedes sem1's Q5 ruling.
 - **Reference file:** Block 1 writes `NREF` to `$D/nref.sha256` right after the hash check. A resume reads it.
 - **Reset failure:** A failed reset writes only its stdout and exit code to the phase log. Then the phase stops. It writes no nref file, so a resume also stops. The freeze input file already exists, so a fresh start also stops. Nobody retries the reset. The graph is treated as possibly wiped, and the operator tells sem1 and fab2.
-- **Neo check:** `pharma-neo check` runs in every block, so it checks the graph that block uses.
+- **Neo check:** `pharma-neo check` runs once, in block 1 of a fresh start, after the reset. Later blocks and a resume rely on the snapshot hash, which must equal `NREF`.
 - **Identity line:** The reset's `reset: instance ..., database id ...` line goes in the log, as evidence of the identity gate.
 - **No secrets in the log:** The log must never hold the Aura URI, host, user or password. The reset's stdout holds only the identity line, the statement count and the hash line. Its stderr can name the Aura host in a driver error, so stderr stays on the operator's terminal and never goes into a log file. Nobody filters stderr to make it safe.
 - **Reset:** Each reset is a live write to Aura instance 1. `pharma-neo reset` refuses before any write unless `db.info()` returns `AURA1_DB_ID`. Then it wipes, builds from the checkout and writes the snapshot, all on one connection. P0, MB1 and B1 each make one reset, and each approval names it. Aura is never paused or deleted.
@@ -611,7 +601,7 @@ P1 is the runbook's pilot. It runs all 14 eval questions on every arm once, for 
 
 MB1 tests the B1 path at small size before the paid B1 runs. It runs 6 questions on every arm in 2 blocks of one replicate, for 36 runs. Its scores are not reported.
 
-- **Purpose:** MB1 tests the holdout path, the holdout audit, the multi-block steps and scoring across repeats. The multi-block steps are the hash match, the order check and the input-hash check.
+- **Purpose:** MB1 tests the holdout path, the holdout audit, the multi-block steps and scoring across repeats. The multi-block steps are the hash match and the input-hash check.
 - **Questions:** MB1 runs Q1, Q8, Q11, Q14, H5 and H6. sem1 approved them. Together they run every scoring path at least once.
   - **Numeric tolerance:** Q1 is a parity question with a numeric tolerance.
   - **Governance refusal and SQL cap:** Q8 is a governance question, so it tests the refusal and the SQL cap.
@@ -634,7 +624,7 @@ MB1 tests the B1 path at small size before the paid B1 runs. It runs 6 questions
 Each block runs one replicate of all 20 questions on every arm, for 60 runs. Five blocks give the 300 runs of B1. One script run does all five.
 
 - **Order:** The schedule seeds each replicate block on its own, with the string `"<seed>:<replicate>"`. So `--replicates k` gives the same first k blocks as `--replicates 5`. The block runs therefore keep the exact seeded order of one 300-run batch. Only the time gaps between blocks change.
-- **Order check:** The code already guarantees the order. The script's offline order check confirms it for all five blocks before block 1.
+- **Order check:** The code already guarantees the order. The user removed the script's offline order check on 2026-11-26.
 - **Reset:** `pharma-neo reset --expect-db-id` runs once, before block 1. Blocks 2 to 5 run `pharma-neo snapshot` first and stop if the hash differs from block 1's post-reset hash. This is the user's choice.
 - **Self-checks:** After each block, the script checks the go rules itself and stops on any failure. They cover the run exit code, the finished count, the infra count, the grade rows, the hashes, the holdout audit and the spend.
 - **Freeze table:** After the script ends, the operator fills the table in `docs/freeze/B1.md` from the log. Each row gives the block, commit, start and end time in UTC, and the arm N hashes.

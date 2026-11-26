@@ -38,7 +38,6 @@ ST="$(git --no-pager status --porcelain --untracked-files=all -- scripts/runs < 
 [[ $MAIN_DATA == /* ]] || bad "MAIN_DATA is not an absolute path"
 [ -L data ] || bad "data is not a link, run databricks-layer-deploy.sh first"
 [ "$(readlink data)" = "$MAIN_DATA" ] || bad "data does not link to MAIN_DATA"
-[ -f data/semantic/databricks/deploy_plan.json ] || bad "data/semantic/databricks does not resolve"
 [[ $DEPLOY_PLAN_SHA =~ ^[0123456789abcdef]{64}$ ]] || bad "DEPLOY_PLAN_SHA is not 64 lowercase hex"
 # shellcheck source=benchmark-checks.sh
 source "$HERE/benchmark-checks.sh" || bad "benchmark-checks.sh"
@@ -76,13 +75,7 @@ git --no-pager rev-parse HEAD > "$D/commit.txt" < /dev/null || stop "commit"
 step "commit $(cat "$D/commit.txt")"
 shasum -a 256 "$KEY" "$HKEY" "$QS" "$HQS" > "$D/inputs.sha256" < /dev/null || stop "input hashes"
 step "input hashes recorded"
-if [ "$MULTI" = yes ] && [ "$RESUME" = no ]; then
-  cp "$D/inputs.sha256" "$FREEZE_IN" || exit 1
-  shasum -a 256 "$FREEZE_IN" < /dev/null | cut -d' ' -f1 > "$FREEZE_REF" || exit 1
-  step "freeze input hashes written, freeze file sha256 $(cat "$FREEZE_REF")"
-elif [ "$MULTI" = yes ]; then
-  in_check "resume at block $START"
-fi
+if [ "$MULTI" = yes ] && [ "$RESUME" = yes ]; then in_check "resume at block $START"; fi
 # DSNAP comes from the committed snapshot. The linked compile must be
 # the one the redeploy pinned, with the same layer hash (fab1's A2).
 DSNAP="$(jq -er .layer_snapshot semantic/databricks/snapshot.json < /dev/null)" || stop "arm D hash"
@@ -109,16 +102,12 @@ rm -f "$D/genie-live.json" "$D/genie-check.out" || stop "remove the old genie fi
 step "live Genie content matches the linked compile"
 "${E[@]}" "$T" 300 uv run pharma-eval gateway-check < /dev/null || stop "gateway-check exit $?"
 step "gateway-check ok"
-if [ "$MULTI" = yes ]; then
-  S=(uv run pharma-eval schedule --batch "$BATCH" --arms W D N --seed "$SEED" ${SEL[@]+"${SEL[@]}"})
-  "${E[@]}" "$T" 300 "${S[@]}" --replicates "$BLOCKS" > "$D/order-all.txt" < /dev/null || stop "schedule"
-  for ((k = 1; k <= BLOCKS; k++)); do
-    "${E[@]}" "$T" 300 "${S[@]}" --replicates "$k" > "$D/order-$k.txt" < /dev/null || stop "schedule $k"
-    [ "$(wc -l < "$D/order-$k.txt" | tr -d ' ')" -eq "$((PLANNED * k))" ] || stop "order count, block $k"
-    head -n "$((PLANNED * k))" "$D/order-all.txt" | cmp -s - "$D/order-$k.txt" \
-      || stop "order differs, block $k"
-  done
-  step "order check ok for $BLOCKS blocks"
+# The freeze file is written after the setup calls, so a failed setup call
+# leaves no file in the run tree that blocks a fresh start.
+if [ "$MULTI" = yes ] && [ "$RESUME" = no ]; then
+  cp "$D/inputs.sha256" "$FREEZE_IN" || exit 1
+  shasum -a 256 "$FREEZE_IN" < /dev/null | cut -d' ' -f1 > "$FREEZE_REF" || exit 1
+  step "freeze input hashes written, freeze file sha256 $(cat "$FREEZE_REF")"
 fi
 
 # Each block, START to BLOCKS. P0 and P1 have one block.
@@ -126,7 +115,6 @@ for ((K = START; K <= BLOCKS; K++)); do
   step "block $K of $BLOCKS starts"
   if [ "$RESET" = yes ] && [ "$RESUME" = no ] && [ "$K" -eq 1 ]; then
     : "${AURA1_DB_ID:?}"
-    clean "before reset"
     rrc=0
     OUT="$("${E[@]}" PHARMA_NEO4J_INSTANCE=scored "$T" 1800 uv run pharma-neo reset \
       --expect-db-id "$AURA1_DB_ID" \
@@ -158,8 +146,12 @@ for ((K = START; K <= BLOCKS; K++)); do
     if [ "$NSNAP" = "$(cat "$SCRATCH/MB1/nref.sha256")" ]; then MB=yes; else MB=no; fi
     step "block $K arm N hash equals MB1 reference: $MB"
   fi
-  "${E[@]}" "$T" 900 uv run pharma-neo check < /dev/null || stop "neo check exit $?, block $K"
-  step "neo check ok, block $K"
+  # A fresh start checks the graph once, in block 1. Later blocks and a resume
+  # rely on the snapshot hash, which must equal NREF.
+  if [ "$RESUME" = no ] && [ "$K" -eq 1 ]; then
+    "${E[@]}" "$T" 900 uv run pharma-neo check < /dev/null || stop "neo check exit $?, block $K"
+    step "neo check ok, block $K"
+  fi
   SPENT=0
   if [ -s "$R/runs.jsonl" ]; then
     SPENT="$(jq -s 'map(.cost_usd // 0) | add // 0' "$R/runs.jsonl" < /dev/null)" || stop "spend so far"
