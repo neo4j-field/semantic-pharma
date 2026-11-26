@@ -177,7 +177,7 @@ The steps are ranked by how much each one simplifies the project.
 |---|---|---|
 | 1 | Delete the checker | Remove `checker.py`, `test_checker.py`, the `check` command and the `checks.jsonl` merge. About 3,800 lines deleted. This is the biggest simplification. |
 | 2 | Keep the SQL facts | Move `sql_reads_table` and its helpers to a small module, and cap the grader score with it. About 150 lines. |
-| 3 | Update the docs | Cut the checker section of `evaluation.md` and update `REAL_TESTS.md`. |
+| 3 | Update the docs | Cut the checker section of `evaluation.md` and update `docs/benchmark-overview.md`. |
 | 4 | Optional: grade 3 times | Grade each run 3 times and take the middle score. About 50 lines. This triples grader cost. |
 | 5 | Score from the grader | Remove the human score path from `final_score`, the human-review sampling code and their tests. The grader score is then always the final score. This step comes last, because `final_score` already falls through to the grader. |
 
