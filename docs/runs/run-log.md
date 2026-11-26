@@ -37,26 +37,27 @@ The plan is in [Setup](../benchmark-overview.md#setup).
 
 The plan is in [P0](../benchmark-overview.md#p0). The batch is `SMOKE3`.
 
-- [ ] **Approval dialog:** The user approved P0 at `<fill>` UTC, for `<fill>` USD.
-- [ ] **Cap:** `cap.txt` reads `<fill>`. The cap source is `<fill>`, and the cap is `<fill>` USD.
-- [ ] **Run commit:** `RUN_SHA`, HEAD and the tag commit are all `<fill>`.
-- [ ] **Times:** The phase started at `<fill>` UTC and ended at `<fill>` UTC.
-- [ ] **Reset:** The reset ran once, before block 1. Its post-reset hash is the arm N reference in [PILOT.md](../freeze/PILOT.md).
-- [ ] **Runs:** `<fill>` runs were planned, and `<fill>` completed.
-- [ ] **Infra attempts:** There were `<fill>` infra attempts. The go rule allows at most 10% of the block's runs.
-- [ ] **Grades:** Every completed run has one grade, except a `context_too_long` run, which scores 0 with no grade. There are `<fill>` grades and `<fill>` `context_too_long` runs.
-- [ ] **Hashes:** Every run's hashes equal the frozen ones. The arm N graph hash did not change.
-- [ ] **Holdout check:** The holdout check passed.
-- [ ] **Spend:** The spend was `<fill>` USD against the cap of `<fill>` USD.
-- [ ] **Stops:** The stops table lists each stop with its ruling. It says none when there was no stop.
-- [ ] **Results:** The results are in `eval/results/SMOKE3/`.
-- [ ] **Freeze record:** P0 has no freeze record of its own. Its reset hash goes in [PILOT.md](../freeze/PILOT.md).
-- [ ] **Scores reported:** P0 scores are not reported.
+- [x] **Approval dialog:** The user's run approval at 14:11:12 UTC covered P0, at the default cap of 6 USD. Each rerun followed a user dialog, as the stops table shows.
+- [x] **Cap:** `cap.txt` reads `cap_usd=6 source=default start_block=1`. The cap source is `default`, and the cap is 6 USD.
+- [x] **Run commit:** `RUN_SHA`, HEAD and the tag commit are all `88e4797324cd6a37df9f0e8bb8b0da6469b8ca6e` for the passing run. The tag moved to that commit at 18:33:12 UTC, after the user approved the push.
+- [x] **Times:** The passing run started at 18:40:34 UTC and ended at 18:57:49 UTC, with `SCRATCH` `fab2-scratch/phases-3`.
+- [x] **Reset:** The reset ran once, before block 1. Its post-reset hash is `sha256:1ee3af8f497081ed470b47901b3156dffe5ecd1d06467fab661db4c3815d5c9c`, and it equals the B1S reference. The "Arm N reference" field of [PILOT.md](../freeze/PILOT.md) will record it.
+- [x] **Runs:** 9 runs were planned, and 9 completed.
+- [x] **Infra attempts:** There were 0 infra attempts. The go rule allows at most 10% of the block's runs.
+- [x] **Grades:** Every completed run has one grade, except a `context_too_long` run, which scores 0 with no grade. There are 9 grades and 0 `context_too_long` runs.
+- [x] **Hashes:** Every run's hashes equal the frozen ones. The arm D hash is `sha256:4ff4b40882021b2de0a6a44e133fcef4aa16a1a507e46f00b8fddb173f97b7e4`. The arm N after hash equals the before hash.
+- [x] **Holdout check:** P0 runs no holdout check. MB1 and B1 run it.
+- [x] **Spend:** The spend was 2.149 USD against the cap of 6 USD.
+- [x] **Stops:** The stops table lists each stop with its ruling.
+- [x] **Results:** The results are in `eval/results/SMOKE3/` in the run tree.
+- [x] **Freeze record:** P0 has no freeze record of its own. Its reset hash goes in [PILOT.md](../freeze/PILOT.md).
+- [x] **Scores reported:** P0 scores are not reported.
 - [ ] **Filled by:** This section was filled in commit `<fill>`.
 
 | UTC | Stop | Ruling |
 |---|---|---|
-| `<fill>` | | |
+| 16:45:50 | `env check exit 1`, in `fab2-scratch/phases` at `91e07ce`. The env check failed on a git-ignore check. | At 16:48:25 UTC the user removed that check. The user also removed the repeated setup checks. Commit `69594aa` has both. The user approved its push and the tag move at 17:27:15 UTC. The rerun used `fab2-scratch/phases-2`. |
+| 17:28:52 | `gateway-check exit 2`, in `fab2-scratch/phases-2` at `69594aa`. Every step set `PHARMA_NEO4J_INSTANCE=scored`, and `pharma-eval` refuses to start when it is set. | At 17:31:54 UTC the user chose to set it on the reset call only. Commit `88e4797` has the fix. The user approved its push and the tag move at 18:33:12 UTC. The rerun used `fab2-scratch/phases-3` and passed. |
 
 ## P1
 
