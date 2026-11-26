@@ -85,7 +85,7 @@ Each estimate below uses the B1S basis in section 5: 61 to 134 seconds and $0.29
 
 ## 8. Run plan
 
-The benchmark runs in four phases, so an early failure costs little. Each phase must pass its go rules before the next one starts. Every phase runs from one main commit, after every change is merged and reviewed. `scripts/runs/phase.sh` runs every phase, chosen by `PHASE`.
+The benchmark runs in four phases, so an early failure costs little. Each phase must pass its go rules before the next one starts. Every phase runs from one main commit, after every change is merged and reviewed. `scripts/runs/benchmark-phase.sh` runs every phase, chosen by `PHASE`.
 
 | Phase | Batch | Runs | Time | Cost | Approval asks for |
 |---|---|---|---|---|---|
@@ -96,7 +96,7 @@ The benchmark runs in four phases, so an early failure costs little. Each phase 
 | Every phase | | 387 | 6.6 to 14.4 h | $111.82 to $173.01 | $216.51 |
 
 - **Start tag:** Main is tagged `b1-start-2026-11-26` before any deploy or run. That commit is `RUN_SHA`, and every phase runs from it.
-- **Arm D redeploy:** Before P0, `scripts/runs/redeploy-d.sh` redeploys arm D from the start tag. Each phase then checks the live Genie space before its first paid call. The redeploy needs its own user dialog.
+- **Arm D redeploy:** Before P0, two scripts redeploy arm D from the start tag. `scripts/runs/databricks-layer-dryrun.sh` compiles and dry-runs offline. `scripts/runs/databricks-layer-deploy.sh` then deploys live. Both source `scripts/runs/databricks-layer-gate.sh` for the start gate and the input checks. Each phase then checks the live Genie space before its first paid call. The user approves the dry run and the live deploy in two separate dialogs.
 - **P0:** P0 runs Q1, Q7 and Q8 on every arm once. It proves that the reset, the run, the grade, the audit, the scores and the report all work on main. Its scores are not reported.
 - **P1:** P1 is the pilot. It runs the 14 eval questions on every arm once. It reuses P0's graph and makes no reset.
 - **MB1:** MB1 runs Q1, Q8, Q11, Q14, H5 and H6 on every arm in 2 blocks of one replicate. It tests the B1 path at small size. Its scores are not reported.
@@ -137,6 +137,6 @@ The benchmark is fair when every arm gets the same questions, the same setup and
 - **Design:** `docs/analysis-plan.md`, `docs/evaluation.md`, `docs/knowledge-layers.md` and `docs/pipeline.md` on main hold the design.
 - **Steps and costs:** `docs/runbooks/eval-and-teardown.md` and `docs/runbooks/neo4j-aura.md` on main hold the steps and resource costs.
 - **Harness:** `eval/config/harness.yaml` and `eval/config/arms.yaml` on main hold the harness settings.
-- **Run plan:** `scripts/runs/phase.sh` holds the exact phase steps, caps and checks.
+- **Run plan:** `scripts/runs/benchmark-phase.sh` holds the exact phase steps, caps and checks.
 - **Data figures:** `data/manifest.json` and `data/load-logs/` in this repo give the row counts and load times.
 - **Cost figures:** The B1S slice's `runs.jsonl` gives the per-arm run time and token cost. `docs/freeze/B1-slice.md` records that slice.
