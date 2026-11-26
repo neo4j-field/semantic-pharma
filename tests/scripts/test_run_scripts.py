@@ -335,17 +335,12 @@ assert _certifi is not None and _certifi.origin is not None
 # The run venv's certifi bundle, which benchmark-checks.sh's CERT_SHA pins.
 CERT = Path(_certifi.origin).parent / "cacert.pem"
 CERT_SHA = "bb92c6ac31c92f4f553bffd6bf093db02c858c23e111b0b4df9bafa3fdbe00d1"
-HELP = {
-    "GRADE_HELP": ("--max-calls", "--run-id", "--key", "--holdout-key", "--questions"),
-    "SCORES_HELP": ("--key", "--holdout-key", "--questions"),
-    "AUDIT_HELP": ("--before-report",),
-}
 # A stub uv: it logs each call with the env values the phase must set, fails
-# a call that holds UV_FAIL, and prints the help text the test chooses.
+# a call that holds UV_FAIL.
 # genie-export writes its --out file unless GENIE_NOWRITE is set. With
-# GENIE_SAY set, it prints GENIE_SAY on stdout and stderr and exits 1. snapshot
-# prints SNAP_JSON. genie-check exits 5 without its --live file, exits 1 with
-# GENIE_DIFFERS set, and prints a match otherwise.
+# GENIE_SAY set, it prints GENIE_SAY on stdout and stderr and exits 1.
+# genie-check exits 5 without its --live file, exits 1 with GENIE_DIFFERS
+# set, and prints a match otherwise.
 # schedule prints SCHED_N run ids per replicate. SCHED_SHORT=k drops the last
 # id and SCHED_SWAP=k swaps the first two, for --replicates k only.
 # pharma-neo reset and snapshot write their --out file and print the real
@@ -380,15 +375,11 @@ nhash() {
   esac
 }
 case "$*" in
-  "run pharma-score grade --help") echo "$GRADE_HELP" ;;
-  "run pharma-score scores --help") echo "$SCORES_HELP" ;;
-  "run pharma-score holdout-audit --help") echo "$AUDIT_HELP" ;;
   "run pharma-dbx genie-export "*)
     if [ -n "${GENIE_SAY:-}" ]; then
       echo "$GENIE_SAY"; echo "$GENIE_SAY" >&2; exit 1
     fi
     [ -n "${GENIE_NOWRITE:-}" ] || echo '{"space": 1}' > "$out" ;;
-  "run pharma-dbx snapshot "*) echo "$SNAP_JSON" ;;
   "run pharma-dbx genie-check "*)
     [ -f "$live" ] || exit 5
     if [ -n "${GENIE_DIFFERS:-}" ]; then
@@ -624,13 +615,11 @@ def phase(request: pytest.FixtureRequest, tree: Tree) -> Phase:
             "PATH": f"{tree.root.parent / 'bin'}:/usr/bin:/bin",
             "UV_CALLS": str(tree.calls),
             "PY_CERT": str(CERT),
-            "SNAP_JSON": _snap(),
             "SCHED_N": str(PLANNED.get(name, 1)),
             "NHASH": NHASH,
             "POLL_S": "0.05",
             "GRACE_S": "1",
             "NEO4J_URI": "bolt://shell",
-            **{var: " ".join(flags) for var, flags in HELP.items()},
             **GIT_ENV,
             **settings,
         }
@@ -704,15 +693,10 @@ def test_phase_p0_runs_the_checks_before_the_runs(phase: Phase, tree: Tree) -> N
         f"P0 cert bundle {CERT}, sha256 {CERT_SHA}",
         f"P0 commit {tree.sha}",
         "P0 input hashes recorded",
-        "P0 flags ok",
-        "P0 pytest ok",
-        "P0 env check ok",
-        "P0 fabric shown",
         f"P0 arm D hash {DSNAP}",
         f"P0 data links to MAIN_DATA, deploy plan sha256 {tree.plan_sha}, "
         "linked snapshot matches arm D hash",
-        "P0 linked files hash to arm D hash, "
-        "live Genie content matches the linked compile",
+        "P0 live Genie content matches the linked compile",
         "P0 gateway-check ok",
         "P0 block 1 of 1 starts",
         f"P0 HEAD is {tree.sha} and the tree is clean, before reset",
@@ -1137,7 +1121,6 @@ def _block_calls(tree: Tree, name: str, k: int, run: str) -> list[str]:
 def test_phase_runs_each_tool_with_its_env(phase: Phase, tree: Tree, name: str) -> None:
     _passed(_go(phase, name), name)
     run = f"{tree.main_env}|{CERT}|scored|unset"
-    audit = [f"run pharma-score holdout-audit --help|{run}"]
     live = tree.scratch / name / "genie-live.json"
     order = []
     if name in SEL:
@@ -1148,13 +1131,6 @@ def test_phase_runs_each_tool_with_its_env(phase: Phase, tree: Tree, name: str) 
     assert tree.calls.read_text().splitlines() == [
         "sync --locked|unset|unset|unset|bolt://shell",
         "python -I -c import certifi; print(certifi.where())",
-        f"run pharma-score grade --help|{run}",
-        f"run pharma-score scores --help|{run}",
-        *(audit if name in {"MB1", "B1"} else []),
-        "run pytest -q|.env.sample|unset|unset|unset",
-        f"run pharma-infra env check|{run}",
-        f"run pharma-infra fabric capacity show|{run}",
-        f"run pharma-dbx snapshot --dir data/semantic/databricks|{run}",
         f"run pharma-dbx genie-export --profile {PROFILE} --out {live}|{run}",
         "run pharma-dbx genie-check --dir data/semantic/databricks "
         f"--live {live}|{run}",
@@ -1176,14 +1152,7 @@ def test_phase_runs_each_tool_with_its_env(phase: Phase, tree: Tree, name: str) 
     ("name", "fail", "message"),
     [
         ("P0", "sync --locked", "uv sync --locked exit 3"),
-        ("P0", "grade --help", "grade help exit 3"),
-        ("P1", "scores --help", "scores help exit 3"),
-        ("MB1", "holdout-audit --help", "holdout-audit help exit 3"),
-        ("B1", "run pytest", "pytest exit 3"),
-        ("P0", "env check", "env check exit 3"),
-        ("P0", "fabric capacity show", "fabric show exit 3"),
         ("P0", "genie-export", "genie export exit 3"),
-        ("P1", "pharma-dbx snapshot", "linked hash exit 3"),
         ("P1", "genie-check", "live Genie space is not RUN_SHA's, genie-check exit 3"),
         ("P0", "gateway-check", "gateway-check exit 3"),
         ("MB1", "--replicates 2", "schedule"),
@@ -1195,31 +1164,6 @@ def test_phase_stops_when_a_tool_fails(
     phase: Phase, name: str, fail: str, message: str
 ) -> None:
     _stopped(_go(phase, name, UV_FAIL=fail), name, message)
-
-
-AUDIT_GONE = "holdout-audit has no --before-report"
-
-
-@pytest.mark.parametrize(
-    ("name", "var", "gone", "message"),
-    [
-        ("P0", "GRADE_HELP", "--max-calls", "grade flags"),
-        ("P0", "GRADE_HELP", "--run-id", "grade flags"),
-        ("P0", "GRADE_HELP", "--key", "grade has no --key"),
-        ("P0", "GRADE_HELP", "--holdout-key", "grade has no --holdout-key"),
-        ("P0", "GRADE_HELP", "--questions", "grade has no --questions"),
-        ("P0", "SCORES_HELP", "--key", "scores has no --key"),
-        ("P0", "SCORES_HELP", "--holdout-key", "scores has no --holdout-key"),
-        ("P0", "SCORES_HELP", "--questions", "scores has no --questions"),
-        ("MB1", "AUDIT_HELP", "--before-report", AUDIT_GONE),
-        ("B1", "AUDIT_HELP", "--before-report", AUDIT_GONE),
-    ],
-)  # fmt: skip
-def test_phase_stops_on_a_missing_flag(
-    phase: Phase, name: str, var: str, gone: str, message: str
-) -> None:
-    kept = " ".join(flag for flag in HELP[var] if flag != gone)
-    _stopped(phase(name, **{var: kept}), name, message)
 
 
 @pytest.mark.parametrize(
@@ -1501,11 +1445,6 @@ def test_phase_stops_unless_the_link_is_the_pinned_compile(
 @pytest.mark.parametrize(
     ("settings", "message"),
     [
-        ({"SNAP_JSON": "not json"}, f"linked files do not hash to arm D hash {DSNAP}"),
-        (
-            {"SNAP_JSON": _snap(layer=OTHER)},
-            f"linked files do not hash to arm D hash {DSNAP}",
-        ),
         (
             {"GENIE_NOWRITE": "1"},
             "live Genie space is not RUN_SHA's, genie-check exit 5",
@@ -1554,7 +1493,6 @@ def test_phase_keeps_the_live_genie_files(phase: Phase, tree: Tree) -> None:
     d = tree.scratch / "P0"
     assert (d / "genie-live.json").read_text() == '{"space": 1}\n'
     assert (d / "genie-check.out").read_text() == "genie content match\n"
-    assert (d / "linked.snapshot.json").read_text() == _snap() + "\n"
 
 
 @pytest.mark.parametrize(

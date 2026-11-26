@@ -21,7 +21,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 from pharma_infra.core.cli import CommandGroup, add_group
-from pharma_infra.core.context import REPO_DIR, Context, InfraConfigError
+from pharma_infra.core.context import Context, InfraConfigError
 from pharma_infra.core.roles import role_names
 from pharma_settings import SAMPLE_ENV_FILE, read_env_file, shell_overrides
 from pharma_settings.databricks_profiles import ConfigFileError, read_profiles
@@ -156,7 +156,7 @@ def migrate(ctx: Context, source: Path | None, overwrite: bool) -> int:
 def check(ctx: Context, today: date | None = None) -> int:
     """Report .env problems by name.
 
-    Exits 1 on a missing, loose or tracked file, or an expired or malformed role
+    Exits 1 on a missing or loose file, or an expired or malformed role
     secret expiry. ``today`` is the UTC date, for tests.
     """
     path = ctx.env_file
@@ -170,12 +170,6 @@ def check(ctx: Context, today: date | None = None) -> int:
         failures += 1
     else:
         ctx.result("PASS", f"{path} is mode {mode:o}")
-    ignored = ctx.execute(["git", "-C", str(REPO_DIR), "check-ignore", "-q", str(path)])
-    if ignored.returncode == 0 or ctx.dry_run:
-        ctx.result("PASS", f"git ignores {path.name}")
-    else:
-        ctx.result("FAIL", f"git does not ignore {path}. Add it to .gitignore.")
-        failures += 1
     overridden = shell_overrides(ctx.env, path)
     if overridden:
         ctx.result(

@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from pharma_infra import cli, env
-from pharma_infra.core.context import Completed, InfraConfigError
+from pharma_infra.core.context import InfraConfigError
 from pharma_settings import read_env_file
 
 DATABRICKS_CFG = """\
@@ -98,21 +98,21 @@ def test_migrate_dry_run_writes_nothing(make_ctx, secrets, tmp_path) -> None:  #
     assert not (tmp_path / ".env").exists()
 
 
-def test_check_passes_a_private_ignored_file(make_ctx, shell, tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
+def test_check_passes_a_private_file(make_ctx, shell, tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
     (tmp_path / ".env").write_text("A=a\n")
     (tmp_path / ".env").chmod(0o600)
-    shell.responses[("git",)] = Completed(0)
     ctx = make_ctx({"A": "shell", "PHARMA_SECRETS_DIR": str(tmp_path / "none")})
     assert env.check(ctx) == 0
     out = capsys.readouterr().out
     assert "The shell overrides these .env names: A" in out
     assert "shell" not in out.replace("The shell overrides", "")
+    # The check makes no git call, so a .env outside the repo passes.
+    assert not shell.ran("git")
 
 
-def test_check_fails_a_loose_or_tracked_file(make_ctx, shell, tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_check_fails_a_loose_file(make_ctx, tmp_path) -> None:  # type: ignore[no-untyped-def]
     (tmp_path / ".env").write_text("A=a\n")
     (tmp_path / ".env").chmod(0o644)
-    shell.responses[("git",)] = Completed(1)
     assert env.check(make_ctx({"PHARMA_SECRETS_DIR": str(tmp_path)})) == 1
 
 
@@ -125,12 +125,11 @@ EXPIRES = "PHARMA_DBX_FIELD_SALES_SECRET_EXPIRES"
 
 
 def _check_expiry(make_ctx, shell, tmp_path, expires: str) -> int:  # type: ignore[no-untyped-def]
-    """Run check over a private, ignored .env with FIELD_SALES's secret set."""
+    """Run check over a private .env with FIELD_SALES's secret set."""
     (tmp_path / ".env").write_text(
         f"PHARMA_DBX_FIELD_SALES_CLIENT_SECRET=fs-secret\n{EXPIRES}={expires}\n"
     )
     (tmp_path / ".env").chmod(0o600)
-    shell.responses[("git",)] = Completed(0)
     ctx = make_ctx({"PHARMA_SECRETS_DIR": str(tmp_path / "none")})
     return env.check(ctx, today=TODAY)
 

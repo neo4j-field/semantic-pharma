@@ -267,24 +267,6 @@ if [ "$MULTI" = yes ] && [ "$RESUME" = no ]; then
 elif [ "$MULTI" = yes ]; then
   in_check "resume at block $START"
 fi
-H="$("${E[@]}" "$T" 900 uv run pharma-score grade --help < /dev/null)" || stop "grade help exit $?"
-grep -q -- '--max-calls' <<< "$H" && grep -q -- '--run-id' <<< "$H" || stop "grade flags"
-for f in --key --holdout-key --questions; do grep -q -- "$f" <<< "$H" || stop "grade has no $f"; done
-H="$("${E[@]}" "$T" 300 uv run pharma-score scores --help < /dev/null)" || stop "scores help exit $?"
-for f in --key --holdout-key --questions; do grep -q -- "$f" <<< "$H" || stop "scores has no $f"; done
-if [ "$PHASE" = MB1 ] || [ "$PHASE" = B1 ]; then
-  H="$("${E[@]}" "$T" 300 uv run pharma-score holdout-audit --help < /dev/null)" \
-    || stop "holdout-audit help exit $?"
-  grep -q -- '--before-report' <<< "$H" || stop "holdout-audit has no --before-report"
-fi
-step "flags ok"
-env -u NEO4J_URI -u NEO4J_USERNAME -u NEO4J_PASSWORD -u NEO4J_DATABASE \
-  PHARMA_ENV_FILE=.env.sample "$T" 1800 uv run pytest -q < /dev/null || stop "pytest exit $?"
-step "pytest ok"
-"${E[@]}" "$T" 300 uv run pharma-infra env check < /dev/null || stop "env check exit $?"
-step "env check ok"
-"${E[@]}" "$T" 300 uv run pharma-infra fabric capacity show < /dev/null || stop "fabric show exit $?"
-step "fabric shown"
 DSNAP="$(jq -er .layer_snapshot semantic/databricks/snapshot.json < /dev/null)" || stop "arm D hash"
 [[ $DSNAP =~ ^sha256:[0123456789abcdef]{64}$ ]] || stop "arm D hash shape"
 step "arm D hash $DSNAP"
@@ -293,17 +275,13 @@ LPLANH="$(shasum -a 256 data/semantic/databricks/deploy_plan.json < /dev/null | 
 LSNAP="$(jq -er .layer_snapshot data/semantic/databricks/snapshot.json < /dev/null)" || stop "linked snapshot"
 [ "$LSNAP" = "$DSNAP" ] || stop "linked snapshot $LSNAP is not arm D hash $DSNAP"
 step "data links to MAIN_DATA, deploy plan sha256 $LPLANH, linked snapshot matches arm D hash"
-"${E[@]}" "$T" 300 uv run pharma-dbx snapshot --dir data/semantic/databricks \
-  > "$D/linked.snapshot.json" < /dev/null || stop "linked hash exit $?"
-[ "$(jq -er .layer_snapshot "$D/linked.snapshot.json" < /dev/null)" = "$DSNAP" ] \
-  || stop "linked files do not hash to arm D hash $DSNAP"
 rm -f "$D/genie-live.json" "$D/genie-check.out" || stop "remove the old genie files"
 "${E[@]}" "$T" 300 uv run pharma-dbx genie-export --profile "$DBX_PROFILE" --out "$D/genie-live.json" \
   > "$D/genie-export.out" 2>&1 < /dev/null || stop "genie export exit $?"
 "${E[@]}" "$T" 300 uv run pharma-dbx genie-check --dir data/semantic/databricks \
   --live "$D/genie-live.json" > "$D/genie-check.out" 2>&1 < /dev/null \
   || stop "live Genie space is not RUN_SHA's, genie-check exit $?"
-step "linked files hash to arm D hash, live Genie content matches the linked compile"
+step "live Genie content matches the linked compile"
 "${E[@]}" "$T" 300 uv run pharma-eval gateway-check < /dev/null || stop "gateway-check exit $?"
 step "gateway-check ok"
 if [ "$MULTI" = yes ]; then
@@ -320,15 +298,13 @@ fi
 
 - **Locked sync:** The first `uv` call is `uv sync --locked`. It fails if `uv.lock` does not match `pyproject.toml`, so the lock cannot drift. sem1 ruled this.
 - **Cert bundle:** The run venv's Python prints `certifi.where()`. The bundle must exist and match `CERT_SHA`, and the log records its path and hash. Only then is `E` set. The lock pins certifi, so the hash stays the same for every phase on one run commit.
-- **Holdout audit flag:** MB1 and B1 check that `holdout-audit` has `--before-report` before any paid call. This is my addition, so a missing flag stops before block 1, not after it. fab1 checks it.
-- **Tests:** pytest runs without `E`. It uses `PHARMA_ENV_FILE=.env.sample`, as fab2's test rule says, and drops the shell `NEO4J_*` values.
+- **No setup rechecks:** The script runs no pytest, `--help` flag greps, `pharma-infra env check`, `fabric capacity show` or linked rehash. These were validated before the start tag, and the tagged code cannot change. The user removed them on 2026-11-26.
 - **Live Genie check:** To prove arm D's live Genie space is the one at `RUN_SHA`, the script exports the live space before the first paid call. `pharma-dbx genie-check` then compares its content with the linked compile's Genie space. It stops on any difference. sem1 ruled the check, and the user chose a content compare over a hash on 2026-11-26.
 - **When it runs:** The live Genie check runs once per `benchmark-phase.sh` run, for every phase. It also runs on every `START_BLOCK` resume. It does not run at each block start. sem1 ruled this.
 - **Fresh export:** Before the export, the script removes any `genie-live.json` and `genie-check.out` left in `$D` by an earlier run or resume. A failed export then cannot leave an old file for the check to read. This follows sem1's stale-export rule, and it is fab1's D1.
 - **One space id:** `pharma-dbx genie-export` and arm D's tools both read one config value, `PHARMA_GENIE_SPACE_ID`, through `GENIE_SPACE_VAR`. So a matching part proves that the space the tools point at holds `RUN_SHA`'s Genie content. The check reads no id file and logs no id. sem1 ruled this, and it is fab1's G1 option 1.
 - **Content compare:** The Genie server stores a space in its own form. It sorts the tables and benchmark questions by id, stores the metric views under `data_sources.tables` and drops empty lists. So a hash of the export never equals the compile's hash. `genie-check` makes the same three rewrites to both sides, then compares them as JSON. Every other list keeps its order. `genie-check.out` names JSON paths only, never values.
-- **Linked hash:** Before the export, `pharma-dbx snapshot --dir data/semantic/databricks` recomputes the linked compile's `layer_snapshot`. It must equal `DSNAP`. This keeps the A2 check on the files themselves, not only on the hash they record.
-- **Explicit dir:** The snapshot and `genie-check` calls pass `--dir data/semantic/databricks`, the compile the redeploy deployed. `--dir` is explicit, so `_compiled_out()` never guesses. The calls run after the plan pin and A2 checks. `DSNAP` still comes from the committed `semantic/databricks/snapshot.json`. sem1 ruled this.
+- **Explicit dir:** The `genie-check` call passes `--dir data/semantic/databricks`, the compile the redeploy deployed. `--dir` is explicit, so `_compiled_out()` never guesses. The call runs after the plan pin and A2 checks. `DSNAP` still comes from the committed `semantic/databricks/snapshot.json`. sem1 ruled this.
 - **Data link:** `MAIN_DATA` is a required input and must be an absolute path. Before the first log line, `data` must be a link whose `readlink` is exactly `MAIN_DATA`, and `data/semantic/databricks` must resolve. `databricks-layer-deploy.sh` makes the link in its step 7. fab1's B1.
 - **Profile:** `DBX_PROFILE` is a required input. The live Genie export passes `--profile "$DBX_PROFILE"`, the profile the redeploy used. This is fab1's S1.
 - **Plan pin:** `DEPLOY_PLAN_SHA` is the deploy plan sha256 from the redeploy log and the freeze. It must be 64 lowercase hex. The script stops unless `data/semantic/databricks/deploy_plan.json` has that sha256.
@@ -611,7 +587,7 @@ P1 is the runbook's pilot. It runs all 14 eval questions on every arm once, for 
 - **Demo:** Whether the pilot also serves as the demo is the user's call. fab2 brings it in the next dialog. Until the user answers, the pilot is not a demo.
 - **Freeze fields:** `docs/freeze/PILOT.md` and `docs/freeze/B1.md` hold the same fields, so the two can be compared field by field. No field may hold a secret value.
   - **Run commit:** The file gives the full main commit sha.
-  - **Grader:** The file gives the grader pin, 2df17b6, and the main commit it is ported into. It also says the flags check passed. That check covers `grade --max-calls` and `grade --run-id`, and `--key`, `--holdout-key` and `--questions` on both `grade` and `scores`.
+  - **Grader:** The file gives the grader pin, 2df17b6, and the main commit it is ported into.
   - **Key and question files:** The file gives the sha256 of `KEY`, `HKEY`, `QS` and `HQS` from `inputs.sha256`. It gives hashes only, never contents.
   - **Arm D hash:** The file gives `layer_snapshot` from `semantic/databricks/snapshot.json` at the run commit.
   - **Arm N reference:** The file gives the post-reset arm N hash the phases compare against.
@@ -620,7 +596,7 @@ P1 is the runbook's pilot. It runs all 14 eval questions on every arm once, for 
   - **Arm D deploy:** The file gives the deploy commit, which must equal the run commit. It gives the deploy log path in scratch and the sha256 of `log.txt` and `deploy.out`.
   - **SQL and plan pins:** The file gives the SQL pin and the `deploy_plan.json` sha256 from the redeploy log, with the SQL pin's one-line command.
   - **Genie space:** The file gives the sha256 of the Genie space id, from `space-id.sha256`. It gives the live Genie part and says it matched the committed part. The id itself stays in `MAIN_ENV`, unless sem1 rules that the id is not sensitive.
-- **Pilot freeze:** Before the first pilot call, the operator records `docs/freeze/PILOT.md` with the freeze fields. Its arm N reference is P0's post-reset hash. The "Flags or certificate" stop rule checks P1 against this file.
+- **Pilot freeze:** Before the first pilot call, the operator records `docs/freeze/PILOT.md` with the freeze fields. Its arm N reference is P0's post-reset hash. The "Files or certificate" stop rule checks P1 against this file.
 - **Freeze:** After a clean pilot and before MB1, the operator records `docs/freeze/B1.md` with the freeze fields, at the main commit. Its arm N reference is B1 block 1's post-reset hash, added from the B1 log. B1.md also has a per-block table, filled from the B1 log after the script ends. No freeze file and no MB1 or B1 result is committed during the phases. Committing them is one step after B1 ends, and it needs its own user approval. sem1 ruled this. If the pilot forces a layer change, the layer change rules below apply. The new pilot then gets its own file, `docs/freeze/PILOT2.md`, under the Q2 and S3 rules. Step 8 checks the holdout set.
   - **Layer change:** A layer change found by the pilot is a code change. It goes through a branch, fab1 review, a merge to main and its own user-approved push.
   - **New run commit:** The new pushed commit becomes `RUN_SHA` in a new plan revision, under the Q2 and S3 rules. B1.md names it. HEAD then equals the new `RUN_SHA` for every later phase.
@@ -723,7 +699,7 @@ Any one of these stops the phase. The next step waits for a ruling from fab2, or
 - **Start or resume:** A fresh start finds state from an earlier start. Or a resume finds no nref file, a bad nref shape, a missing done marker or a done marker for its own block. Or `NREF` or `CERT` is set against the phase's rule, or `RUN_SHA` is not HEAD. A bad nref file or a resume hash mismatch never leads to a second reset. The operator starts a new batch after a ruling.
 - **Change needed:** Something between blocks seems to need a layer, prompt, key, config or code change.
 - **Freeze hashes:** A run's hashes do not equal the phase reference.
-- **Flags or certificate:** The `grade`, `scores` or `holdout-audit` flags are missing, a key or question file is missing, or the certifi bundle's hash is wrong.
+- **Files or certificate:** A key or question file is missing, or the certifi bundle's hash is wrong.
 - **Inputs changed:** An MB1 or B1 check against its `docs/freeze/<BATCH>.inputs.sha256` fails.
 - **Redeploy:** A redeploy gate, manifest pin, snapshot check, dry run, deploy, grants or link pin stops. A compile whose snapshot differs from the committed one goes to sem1. Nobody edits the compile, the manifest or the committed snapshot to make it pass.
 - **Data link:** `benchmark-phase.sh` finds no `data` link to `MAIN_DATA`, a deploy plan sha256 other than `DEPLOY_PLAN_SHA`, or a linked snapshot other than `DSNAP`.

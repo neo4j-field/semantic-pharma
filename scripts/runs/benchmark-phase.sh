@@ -83,24 +83,6 @@ if [ "$MULTI" = yes ] && [ "$RESUME" = no ]; then
 elif [ "$MULTI" = yes ]; then
   in_check "resume at block $START"
 fi
-H="$("${E[@]}" "$T" 900 uv run pharma-score grade --help < /dev/null)" || stop "grade help exit $?"
-{ grep -q -- '--max-calls' <<< "$H" && grep -q -- '--run-id' <<< "$H"; } || stop "grade flags"
-for f in --key --holdout-key --questions; do grep -q -- "$f" <<< "$H" || stop "grade has no $f"; done
-H="$("${E[@]}" "$T" 300 uv run pharma-score scores --help < /dev/null)" || stop "scores help exit $?"
-for f in --key --holdout-key --questions; do grep -q -- "$f" <<< "$H" || stop "scores has no $f"; done
-if [ "$PHASE" = MB1 ] || [ "$PHASE" = B1 ]; then
-  H="$("${E[@]}" "$T" 300 uv run pharma-score holdout-audit --help < /dev/null)" \
-    || stop "holdout-audit help exit $?"
-  grep -q -- '--before-report' <<< "$H" || stop "holdout-audit has no --before-report"
-fi
-step "flags ok"
-env -u NEO4J_URI -u NEO4J_USERNAME -u NEO4J_PASSWORD -u NEO4J_DATABASE \
-  PHARMA_ENV_FILE=.env.sample "$T" 1800 uv run pytest -q < /dev/null || stop "pytest exit $?"
-step "pytest ok"
-"${E[@]}" "$T" 300 uv run pharma-infra env check < /dev/null || stop "env check exit $?"
-step "env check ok"
-"${E[@]}" "$T" 300 uv run pharma-infra fabric capacity show < /dev/null || stop "fabric show exit $?"
-step "fabric shown"
 # DSNAP comes from the committed snapshot. The linked compile must be
 # the one the redeploy pinned, with the same layer hash (fab1's A2).
 DSNAP="$(jq -er .layer_snapshot semantic/databricks/snapshot.json < /dev/null)" || stop "arm D hash"
@@ -113,11 +95,6 @@ LSNAP="$(jq -er .layer_snapshot data/semantic/databricks/snapshot.json < /dev/nu
   || stop "linked snapshot"
 [ "$LSNAP" = "$DSNAP" ] || stop "linked snapshot $LSNAP is not arm D hash $DSNAP"
 step "data links to MAIN_DATA, deploy plan sha256 $LPLANH, linked snapshot matches arm D hash"
-# The linked files must hash to the arm D hash, not only record it.
-"${E[@]}" "$T" 300 uv run pharma-dbx snapshot --dir data/semantic/databricks \
-  > "$D/linked.snapshot.json" < /dev/null || stop "linked hash exit $?"
-[ "$(jq -er .layer_snapshot "$D/linked.snapshot.json" < /dev/null)" = "$DSNAP" ] \
-  || stop "linked files do not hash to arm D hash $DSNAP"
 # The genie files are removed first, so a failed export never matches a stale
 # one (sem1). The space id comes only from PHARMA_GENIE_SPACE_ID through
 # MAIN_ENV, and nothing here prints it. The server stores the space in its own
@@ -129,7 +106,7 @@ rm -f "$D/genie-live.json" "$D/genie-check.out" || stop "remove the old genie fi
 "${E[@]}" "$T" 300 uv run pharma-dbx genie-check --dir data/semantic/databricks \
   --live "$D/genie-live.json" > "$D/genie-check.out" 2>&1 < /dev/null \
   || stop "live Genie space is not RUN_SHA's, genie-check exit $?"
-step "linked files hash to arm D hash, live Genie content matches the linked compile"
+step "live Genie content matches the linked compile"
 "${E[@]}" "$T" 300 uv run pharma-eval gateway-check < /dev/null || stop "gateway-check exit $?"
 step "gateway-check ok"
 if [ "$MULTI" = yes ]; then
