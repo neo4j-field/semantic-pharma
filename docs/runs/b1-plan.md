@@ -293,16 +293,17 @@ LPLANH="$(shasum -a 256 data/semantic/databricks/deploy_plan.json < /dev/null | 
 LSNAP="$(jq -er .layer_snapshot data/semantic/databricks/snapshot.json < /dev/null)" || stop "linked snapshot"
 [ "$LSNAP" = "$DSNAP" ] || stop "linked snapshot $LSNAP is not arm D hash $DSNAP"
 step "data links to MAIN_DATA, deploy plan sha256 $LPLANH, linked snapshot matches arm D hash"
-GREF="$(jq -er .parts.genie_space semantic/databricks/snapshot.json < /dev/null)" || stop "genie ref"
-rm -f "$D/genie-live.json" "$D/genie-live.snapshot.json" || stop "remove the old genie files"
-"${E[@]}" "$T" 300 uv run pharma-dbx genie-export --profile "$DBX_PROFILE" --out "$D/genie-live.json" < /dev/null \
-  || stop "genie export exit $?"
 "${E[@]}" "$T" 300 uv run pharma-dbx snapshot --dir data/semantic/databricks \
-  --serialized-space "$D/genie-live.json" > "$D/genie-live.snapshot.json" < /dev/null || stop "genie hash exit $?"
-GLIVE="$(jq -er .parts.genie_space "$D/genie-live.snapshot.json" < /dev/null)" || stop "genie live part"
-[ "$GLIVE" = "$GREF" ] || stop "live Genie space is not RUN_SHA's, live $GLIVE, ref $GREF, no-match"
-[ "$(jq -er .layer_snapshot "$D/genie-live.snapshot.json" < /dev/null)" = "$DSNAP" ] || stop "live arm D hash no-match"
-step "live Genie part $GLIVE, ref $GREF, match"
+  > "$D/linked.snapshot.json" < /dev/null || stop "linked hash exit $?"
+[ "$(jq -er .layer_snapshot "$D/linked.snapshot.json" < /dev/null)" = "$DSNAP" ] \
+  || stop "linked files do not hash to arm D hash $DSNAP"
+rm -f "$D/genie-live.json" "$D/genie-check.out" || stop "remove the old genie files"
+"${E[@]}" "$T" 300 uv run pharma-dbx genie-export --profile "$DBX_PROFILE" --out "$D/genie-live.json" \
+  > "$D/genie-export.out" 2>&1 < /dev/null || stop "genie export exit $?"
+"${E[@]}" "$T" 300 uv run pharma-dbx genie-check --dir data/semantic/databricks \
+  --live "$D/genie-live.json" > "$D/genie-check.out" 2>&1 < /dev/null \
+  || stop "live Genie space is not RUN_SHA's, genie-check exit $?"
+step "linked files hash to arm D hash, live Genie content matches the linked compile"
 "${E[@]}" "$T" 300 uv run pharma-eval gateway-check < /dev/null || stop "gateway-check exit $?"
 step "gateway-check ok"
 if [ "$MULTI" = yes ]; then
@@ -321,12 +322,13 @@ fi
 - **Cert bundle:** The run venv's Python prints `certifi.where()`. The bundle must exist and match `CERT_SHA`, and the log records its path and hash. Only then is `E` set. The lock pins certifi, so the hash stays the same for every phase on one run commit.
 - **Holdout audit flag:** MB1 and B1 check that `holdout-audit` has `--before-report` before any paid call. This is my addition, so a missing flag stops before block 1, not after it. fab1 checks it.
 - **Tests:** pytest runs without `E`. It uses `PHARMA_ENV_FILE=.env.sample`, as fab2's test rule says, and drops the shell `NEO4J_*` values.
-- **Live Genie check:** To prove arm D's live Genie space is the one at `RUN_SHA`, the script exports the live space and hashes it before the first paid call. It stops unless the Genie part equals `GREF`, the committed part in `semantic/databricks/snapshot.json`. sem1 ruled this.
+- **Live Genie check:** To prove arm D's live Genie space is the one at `RUN_SHA`, the script exports the live space before the first paid call. `pharma-dbx genie-check` then compares its content with the linked compile's Genie space. It stops on any difference. sem1 ruled the check, and the user chose a content compare over a hash on 2026-11-26.
 - **When it runs:** The live Genie check runs once per `benchmark-phase.sh` run, for every phase. It also runs on every `START_BLOCK` resume. It does not run at each block start. sem1 ruled this.
-- **Fresh export:** Before the export, the script removes any `genie-live.json` and `genie-live.snapshot.json` left in `$D` by an earlier run or resume. A failed export then cannot leave an old file for the hash step to read. This follows sem1's stale-export rule, and it is fab1's D1.
+- **Fresh export:** Before the export, the script removes any `genie-live.json` and `genie-check.out` left in `$D` by an earlier run or resume. A failed export then cannot leave an old file for the check to read. This follows sem1's stale-export rule, and it is fab1's D1.
 - **One space id:** `pharma-dbx genie-export` and arm D's tools both read one config value, `PHARMA_GENIE_SPACE_ID`, through `GENIE_SPACE_VAR`. So a matching part proves that the space the tools point at holds `RUN_SHA`'s Genie content. The check reads no id file and logs no id. sem1 ruled this, and it is fab1's G1 option 1.
-- **Canonical hash:** `pharma-dbx snapshot --serialized-space` hashes the export with `snapshot_dir`, which hashes canonical JSON. The check never hashes the export's raw bytes. It logs only the two Genie part hashes and the match result.
-- **Explicit dir:** The snapshot call passes `--dir data/semantic/databricks`, the compile the redeploy deployed. `--dir` is explicit, so `_compiled_out()` never guesses. The call runs after the plan pin and A2 checks. `DSNAP` and `GREF` still come from the committed `semantic/databricks/snapshot.json`. sem1 ruled this.
+- **Content compare:** The Genie server stores a space in its own form. It sorts the tables and benchmark questions by id, stores the metric views under `data_sources.tables` and drops empty lists. So a hash of the export never equals the compile's hash. `genie-check` makes the same three rewrites to both sides, then compares them as JSON. Every other list keeps its order. `genie-check.out` names JSON paths only, never values.
+- **Linked hash:** Before the export, `pharma-dbx snapshot --dir data/semantic/databricks` recomputes the linked compile's `layer_snapshot`. It must equal `DSNAP`. This keeps the A2 check on the files themselves, not only on the hash they record.
+- **Explicit dir:** The snapshot and `genie-check` calls pass `--dir data/semantic/databricks`, the compile the redeploy deployed. `--dir` is explicit, so `_compiled_out()` never guesses. The calls run after the plan pin and A2 checks. `DSNAP` still comes from the committed `semantic/databricks/snapshot.json`. sem1 ruled this.
 - **Data link:** `MAIN_DATA` is a required input and must be an absolute path. Before the first log line, `data` must be a link whose `readlink` is exactly `MAIN_DATA`, and `data/semantic/databricks` must resolve. `databricks-layer-deploy.sh` makes the link in its step 7. fab1's B1.
 - **Profile:** `DBX_PROFILE` is a required input. The live Genie export passes `--profile "$DBX_PROFILE"`, the profile the redeploy used. This is fab1's S1.
 - **Plan pin:** `DEPLOY_PLAN_SHA` is the deploy plan sha256 from the redeploy log and the freeze. It must be 64 lowercase hex. The script stops unless `data/semantic/databricks/deploy_plan.json` has that sha256.
@@ -570,12 +572,12 @@ sem1 ruled that arm D gets one redeploy from `RUN_SHA` before P0. The live Genie
 - **Runbook vars:** The dry run and the deploy take `WAREHOUSE_ID`, `PARENT_PATH` and `GENIE_SPACE_ID` from `MAIN_ENV`. `cli.py:55-60` maps `DATABRICKS_WAREHOUSE_ID`, `GENIE_PARENT_PATH` and `PHARMA_GENIE_SPACE_ID` to them. No `--var` is passed. `PAGE_OWNER_ID` is only for pages.
 - **Configured id:** `rd_space_id` reads `PHARMA_GENIE_SPACE_ID` through `pharma_settings.load_env`, the same loader every console script uses. It prints only the id's sha256, or `unset`. An unset id stops before the dry run, with "PHARMA_GENIE_SPACE_ID not set, deploy would create a new space". It never prints the value.
 - **Same space:** At 266c29f, `_upsert_genie` in `deploy_live.py:334-347` updates the space that `GENIE_SPACE_VAR` names when it is set. The scripts parse no id from `deploy.out`. Parsing prose output is what `CLAUDE.md` bars. sem1 ruled this.
-- **Id proof:** The live check after the grants exports the configured space and hashes it. If the deploy had written any other space, the configured space would still hold the old content, and the check would stop.
+- **Id proof:** The live check after the grants exports the configured space and compares its content with the compile. If the deploy had written any other space, the configured space would still hold the old content, and the check would stop.
 - **Created guard:** Live stops when `deploy.out` holds the fixed string `Genie space created`, or when grep fails. It reads no value. fab1 and sem1 kept it, with no pin test.
 - **Grants:** Step 13 of `docs/runbooks/setup-databricks.md` reruns `pharma-infra databricks grants` after the Genie deploy. `grants.py:48-50` prefers `data/semantic/databricks/genie/serialized_space.json` and then the committed copy. Step 6 runs with no `data` entry, so grants reads the committed file. Step 2 proved that file has the same canonical hash as the deployed one. `grants.out` prints the space id, so it stays in scratch. This is fab1's A1.
 - **Export format:** `genie-export` writes `{"serialized_space": "<json string>"}` and nothing else. It reads `PHARMA_GENIE_SPACE_ID` through `GENIE_SPACE_VAR`, the value arm D's tools read. So a matching part proves that the space the tools point at holds `RUN_SHA`'s Genie content. sem1 ruled this.
-- **Live check dir:** The snapshot call passes `--dir "$C"`, the deployed compile. `--dir` is explicit, so `_compiled_out()` never guesses. sem1 ruled this.
-- **One live attempt:** Before any live call, live refuses when `$SCRATCH/redeploy` already holds `deploy.out`, `deploy.err`, `grants.out`, `genie-live.json`, `genie-live.snapshot.json` or `space-id.sha256`. So each `$SCRATCH/redeploy` gets one live attempt. Nothing deletes these files.
+- **Live check dir:** The `genie-check` call passes `--dir "$C"`, the deployed compile. `--dir` is explicit, so `_compiled_out()` never guesses. sem1 ruled this.
+- **One live attempt:** Before any live call, live refuses when `$SCRATCH/redeploy` already holds `deploy.out`, `deploy.err`, `grants.out`, `genie-export.out`, `genie-live.json`, `genie-check.out` or `space-id.sha256`. So each `$SCRATCH/redeploy` gets one live attempt. Nothing deletes these files.
 - **Retry:** A retry after a failed live attempt uses a new `SCRATCH`. That means a fresh prep, a new `delta.txt` and dry run, and a new user prep approval. The old `$SCRATCH/redeploy` stays as evidence.
 - **Swap:** Step 7 runs only after step 6 matches. It copies the compile next to the current one, moves the current one to `$SCRATCH/redeploy/before-<8 hex>`, then moves the copy into place. Only `$MAIN_DATA/semantic/databricks` changes. Nothing runs `rm -rf`. Live computes the 8 hex characters at run time from the `snapshot.json` it is about to replace. sem1 ruled this. sem1 expects `4a8003c3` today. The run confirms it, and no script holds it.
 - **Data link:** Step 7 then runs `ln -s "$MAIN_DATA" data` in the run tree. It checks the link target and the plan, SQL and snapshot pins through the link. sem1 ruled this as fab1's option (a). No tree check runs after the link, because the untracked link would trip it.

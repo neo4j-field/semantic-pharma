@@ -63,7 +63,7 @@ LIVE_OUTPUTS = (
     "grants.out",
     "genie-export.out",
     "genie-live.json",
-    "genie-live.snapshot.json",
+    "genie-check.out",
     "space-id.sha256",
 )
 REFUSED = f"{LIVE}: {{}}. Nothing was logged.\n"
@@ -74,8 +74,8 @@ PREP_LOG = ["prep: pins written"]
 # run tree, and one holding UV_EDIT writes EDIT_TEXT over EDIT_FILE. compile
 # copies COMPILE_SRC to --out, the configured id call prints SPACE_HASH,
 # genie-export writes --out, or with GENIE_SAY prints it on stdout and stderr
-# and exits 1, snapshot
-# prints LIVE_PART as the Genie part, and a deploy prints DEPLOY_SAYS.
+# and exits 1, genie-check prints a match, or with GENIE_DIFFERS a difference
+# and exits 1, and a deploy prints DEPLOY_SAYS.
 UV_STUB = """#!/bin/bash
 set -euo pipefail
 line="$(printf '%s' "$*" | tr '\\n' ' ')"
@@ -97,9 +97,11 @@ case "$line" in
       echo "$GENIE_SAY"; echo "$GENIE_SAY" >&2; exit 1
     fi
     echo '{"serialized_space": "{}"}' > "$out" ;;
-  "run pharma-dbx snapshot "*)
-    printf '{"layer_snapshot": "sha256:x", "parts": {"genie_space": "%s"}}\\n' \\
-      "$LIVE_PART" ;;
+  "run pharma-dbx genie-check "*)
+    if [ -n "${GENIE_DIFFERS:-}" ]; then
+      echo "genie content differs at 1 paths"; echo '$.config: value differs'; exit 1
+    fi
+    echo "genie content match" ;;
   "run pharma-dbx deploy "*) echo "ran $line"; echo "${DEPLOY_SAYS:-}" ;;
   "run pharma-infra databricks grants")
     echo "ERROR: Confirmation needed, stdin is not a terminal. Re-run with --yes." >&2
@@ -253,7 +255,6 @@ def _go(tree: Tree, bash: str, script: str, settings: Mapping[str, str]) -> Ran:
         "UV_CALLS": str(tree.calls),
         "PY_CERT": str(CERT),
         "SPACE_HASH": SPACE_HASH,
-        "LIVE_PART": GREF,
         "NEO4J_URI": "bolt://shell",
         **GIT_ENV,
         **settings,
@@ -350,7 +351,8 @@ def _expected_log(tree: Tree, *, nsqld: int = 0) -> list[str]:
     lines += [
         f"deploy ok, no created Genie line, deploy.out sha256 {_sha(r / 'deploy.out')}",
         f"grants ok, grants.out sha256 {_sha(r / 'grants.out')}",
-        f"live part {GREF}, ref {GREF}, match",
+        "live Genie content matches the compile, "
+        f"genie-check.out sha256 {_sha(r / 'genie-check.out')}",
         f"backup {backup}, snapshot {OSNAP}, "
         f"plan sha256 {_sha(backup / 'deploy_plan.json')}",
         "data linked to MAIN_DATA, plan, sql and snapshot pins match",
@@ -379,8 +381,9 @@ def test_deploy_runs_steps_6_and_7_and_swaps_with_a_backup(
         *[f"run pharma-dbx deploy {plan} {s}" for s in SECTIONS],
         "run pharma-infra databricks grants --yes",
         f"run pharma-dbx genie-export --profile {PROFILE} --out {export}",
-        f"run pharma-dbx snapshot --dir {c} --serialized-space {export}",
+        f"run pharma-dbx genie-check --dir {c} --live {export}",
     ]
+    assert (tree.redeploy / "genie-check.out").read_text() == "genie content match\n"
     backup = tree.redeploy / f"before-{OLD8}"
     assert json.loads((backup / "snapshot.json").read_text())["layer_snapshot"] == OSNAP
     assert (backup / "old_only.txt").is_file()
@@ -492,14 +495,11 @@ def test_deploy_refuses_a_folder_with_live_output(
 def test_a_stale_matching_export_never_stands_in_for_a_failed_export(
     run: Run, tree: Tree
 ) -> None:
-    # The stale export matches GREF, and the new export would fail.
+    # The stale check output says match, and the new export would fail.
     r = tree.redeploy
     (r / "genie-live.json").write_text('{"serialized_space": "{}"}\n')
-    _write_json(
-        r / "genie-live.snapshot.json",
-        {"layer_snapshot": "sha256:x", "parts": {"genie_space": GREF}},
-    )
-    names = "genie-live.json genie-live.snapshot.json"
+    (r / "genie-check.out").write_text("genie content match\n")
+    names = "genie-live.json genie-check.out"
     message = (
         f"live output from an earlier attempt in {r}: {names}, "
         "retry with a new SCRATCH and a fresh dry run"
@@ -621,8 +621,14 @@ def test_deploy_stops_on_a_cert_bundle_hash(run: Run, tree: Tree) -> None:
         ({"UV_FAIL": "pharma-infra databricks grants"}, "grants exit 3"),
         ({"UV_DIRTY": "pharma-infra databricks grants"}, "tree changed, grants"),
         ({"UV_FAIL": "genie-export"}, "genie export exit 3"),
-        ({"UV_FAIL": "run pharma-dbx snapshot"}, "genie hash exit 3"),
-        ({"LIVE_PART": "c" * 64}, f"live part {'c' * 64}, ref {GREF}, no-match"),
+        (
+            {"UV_FAIL": "genie-check"},
+            "live Genie content is not the compile's, genie-check exit 3",
+        ),
+        (
+            {"GENIE_DIFFERS": "1"},
+            "live Genie content is not the compile's, genie-check exit 1",
+        ),
     ],
 )
 def test_a_step_6_stop_leaves_main_data_untouched(

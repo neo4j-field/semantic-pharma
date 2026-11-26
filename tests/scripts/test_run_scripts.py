@@ -344,7 +344,8 @@ HELP = {
 # a call that holds UV_FAIL, and prints the help text the test chooses.
 # genie-export writes its --out file unless GENIE_NOWRITE is set. With
 # GENIE_SAY set, it prints GENIE_SAY on stdout and stderr and exits 1. snapshot
-# exits 5 without its --serialized-space file, and prints SNAP_JSON.
+# prints SNAP_JSON. genie-check exits 5 without its --live file, exits 1 with
+# GENIE_DIFFERS set, and prints a match otherwise.
 # schedule prints SCHED_N run ids per replicate. SCHED_SHORT=k drops the last
 # id and SCHED_SWAP=k swaps the first two, for --replicates k only.
 # pharma-neo reset and snapshot write their --out file and print the real
@@ -357,7 +358,7 @@ set -euo pipefail
 printf '%s|%s|%s|%s|%s\\n' "$*" "${PHARMA_ENV_FILE-unset}" "${SSL_CERT_FILE-unset}" \\
   "${PHARMA_NEO4J_INSTANCE-unset}" "${NEO4J_URI-unset}" >> "$UV_CALLS"
 if [ -n "${UV_FAIL:-}" ] && [[ $* == *"$UV_FAIL"* ]]; then exit 3; fi
-out=""; space=""; reps=""; db=""; rdir=""; runid=""; max=""; before=no; prev=""
+out=""; live=""; reps=""; db=""; rdir=""; runid=""; max=""; before=no; prev=""
 for a in "$@"; do
   [ "$a" != --before-report ] || before=yes
   case "$prev" in
@@ -365,7 +366,7 @@ for a in "$@"; do
     --run-id) runid="$a" ;;
     --max-calls) max="$a" ;;
     --out) out="$a" ;;
-    --serialized-space) space="$a" ;;
+    --live) live="$a" ;;
     --replicates) reps="$a" ;;
     --expect-db-id) db="$a" ;;
   esac
@@ -387,7 +388,13 @@ case "$*" in
       echo "$GENIE_SAY"; echo "$GENIE_SAY" >&2; exit 1
     fi
     [ -n "${GENIE_NOWRITE:-}" ] || echo '{"space": 1}' > "$out" ;;
-  "run pharma-dbx snapshot "*) [ -f "$space" ] || exit 5; echo "$SNAP_JSON" ;;
+  "run pharma-dbx snapshot "*) echo "$SNAP_JSON" ;;
+  "run pharma-dbx genie-check "*)
+    [ -f "$live" ] || exit 5
+    if [ -n "${GENIE_DIFFERS:-}" ]; then
+      echo "genie content differs at 1 paths"; echo '$.config: value differs'; exit 1
+    fi
+    echo "genie content match" ;;
   "run pharma-eval schedule "*)
     n=$((SCHED_N * reps))
     [ "${SCHED_SHORT:-}" != "$reps" ] || n=$((n - 1))
@@ -704,7 +711,8 @@ def test_phase_p0_runs_the_checks_before_the_runs(phase: Phase, tree: Tree) -> N
         f"P0 arm D hash {DSNAP}",
         f"P0 data links to MAIN_DATA, deploy plan sha256 {tree.plan_sha}, "
         "linked snapshot matches arm D hash",
-        f"P0 live Genie part {GREF}, ref {GREF}, match",
+        "P0 linked files hash to arm D hash, "
+        "live Genie content matches the linked compile",
         "P0 gateway-check ok",
         "P0 block 1 of 1 starts",
         f"P0 HEAD is {tree.sha} and the tree is clean, before reset",
@@ -1146,9 +1154,10 @@ def test_phase_runs_each_tool_with_its_env(phase: Phase, tree: Tree, name: str) 
         "run pytest -q|.env.sample|unset|unset|unset",
         f"run pharma-infra env check|{run}",
         f"run pharma-infra fabric capacity show|{run}",
+        f"run pharma-dbx snapshot --dir data/semantic/databricks|{run}",
         f"run pharma-dbx genie-export --profile {PROFILE} --out {live}|{run}",
-        "run pharma-dbx snapshot --dir data/semantic/databricks "
-        f"--serialized-space {live}|{run}",
+        "run pharma-dbx genie-check --dir data/semantic/databricks "
+        f"--live {live}|{run}",
         f"run pharma-eval gateway-check|{run}",
         *order,
         *[
@@ -1174,7 +1183,8 @@ def test_phase_runs_each_tool_with_its_env(phase: Phase, tree: Tree, name: str) 
         ("P0", "env check", "env check exit 3"),
         ("P0", "fabric capacity show", "fabric show exit 3"),
         ("P0", "genie-export", "genie export exit 3"),
-        ("P1", "pharma-dbx snapshot", "genie hash exit 3"),
+        ("P1", "pharma-dbx snapshot", "linked hash exit 3"),
+        ("P1", "genie-check", "live Genie space is not RUN_SHA's, genie-check exit 3"),
         ("P0", "gateway-check", "gateway-check exit 3"),
         ("MB1", "--replicates 2", "schedule"),
         ("B1", "--replicates 1", "schedule 1"),
@@ -1443,8 +1453,6 @@ def _no_live_call(tree: Tree) -> None:
         ({"parts": {"genie_space": GREF}}, "arm D hash"),
         ({"layer_snapshot": "sha256:" + "D" * 64, "parts": {}}, "arm D hash shape"),
         ({"layer_snapshot": DSNAP[:-1], "parts": {}}, "arm D hash shape"),
-        ({"layer_snapshot": DSNAP}, "genie ref"),
-        ({"layer_snapshot": DSNAP, "parts": {"genie_space": None}}, "genie ref"),
     ],
 )
 def test_phase_stops_on_a_bad_committed_snapshot(
@@ -1493,14 +1501,19 @@ def test_phase_stops_unless_the_link_is_the_pinned_compile(
 @pytest.mark.parametrize(
     ("settings", "message"),
     [
-        ({"GENIE_NOWRITE": "1"}, "genie hash exit 5"),
-        ({"SNAP_JSON": "not json"}, "genie live part"),
-        ({"SNAP_JSON": '{"layer_snapshot": "x"}'}, "genie live part"),
+        ({"SNAP_JSON": "not json"}, f"linked files do not hash to arm D hash {DSNAP}"),
         (
-            {"SNAP_JSON": _snap(genie=OTHER)},
-            f"live Genie space is not RUN_SHA's, live {OTHER}, ref {GREF}, no-match",
+            {"SNAP_JSON": _snap(layer=OTHER)},
+            f"linked files do not hash to arm D hash {DSNAP}",
         ),
-        ({"SNAP_JSON": _snap(layer=OTHER)}, "live arm D hash no-match"),
+        (
+            {"GENIE_NOWRITE": "1"},
+            "live Genie space is not RUN_SHA's, genie-check exit 5",
+        ),
+        (
+            {"GENIE_DIFFERS": "1"},
+            "live Genie space is not RUN_SHA's, genie-check exit 1",
+        ),
     ],
 )
 def test_phase_stops_unless_the_live_genie_space_is_run_shas(
@@ -1515,8 +1528,9 @@ def test_phase_never_matches_a_stale_genie_export(phase: Phase, tree: Tree) -> N
     d = tree.scratch / "P0"
     d.mkdir()
     (d / "genie-live.json").write_text('{"space": 1}\n')
-    (d / "genie-live.snapshot.json").write_text(_snap() + "\n")
-    _stopped(phase("P0", GENIE_NOWRITE="1"), "P0", "genie hash exit 5")
+    (d / "genie-check.out").write_text("genie content match\n")
+    message = "live Genie space is not RUN_SHA's, genie-check exit 5"
+    _stopped(phase("P0", GENIE_NOWRITE="1"), "P0", message)
     assert not (d / "genie-live.json").exists()
     assert "gateway-check" not in tree.calls.read_text()
 
@@ -1539,7 +1553,8 @@ def test_phase_keeps_the_live_genie_files(phase: Phase, tree: Tree) -> None:
     _passed(phase("P0"), "P0")
     d = tree.scratch / "P0"
     assert (d / "genie-live.json").read_text() == '{"space": 1}\n'
-    assert (d / "genie-live.snapshot.json").read_text() == _snap() + "\n"
+    assert (d / "genie-check.out").read_text() == "genie content match\n"
+    assert (d / "linked.snapshot.json").read_text() == _snap() + "\n"
 
 
 @pytest.mark.parametrize(

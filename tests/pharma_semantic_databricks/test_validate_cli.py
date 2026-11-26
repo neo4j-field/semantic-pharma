@@ -153,7 +153,12 @@ def test_cli_dry_run_prints_the_statements_without_calls(
     assert f"statements in {SCRATCH}" in captured.err
 
 
-def test_cli_parses_the_deploy_options() -> None:
+def test_cli_parses_the_deploy_options(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # The --plan default prefers data/semantic/databricks when it holds a plan,
+    # so check the committed default from a folder with no data/.
+    monkeypatch.chdir(tmp_path)
     args = _parser().parse_args(
         ["validate", "--governance", "direct", "--var", "A=1", "--profile", "p"]
     )

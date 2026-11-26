@@ -101,7 +101,7 @@ step "pytest ok"
 step "env check ok"
 "${E[@]}" "$T" 300 uv run pharma-infra fabric capacity show < /dev/null || stop "fabric show exit $?"
 step "fabric shown"
-# DSNAP and GREF come from the committed snapshot. The linked compile must be
+# DSNAP comes from the committed snapshot. The linked compile must be
 # the one the redeploy pinned, with the same layer hash (fab1's A2).
 DSNAP="$(jq -er .layer_snapshot semantic/databricks/snapshot.json < /dev/null)" || stop "arm D hash"
 [[ $DSNAP =~ ^sha256:[0123456789abcdef]{64}$ ]] || stop "arm D hash shape"
@@ -113,21 +113,23 @@ LSNAP="$(jq -er .layer_snapshot data/semantic/databricks/snapshot.json < /dev/nu
   || stop "linked snapshot"
 [ "$LSNAP" = "$DSNAP" ] || stop "linked snapshot $LSNAP is not arm D hash $DSNAP"
 step "data links to MAIN_DATA, deploy plan sha256 $LPLANH, linked snapshot matches arm D hash"
-GREF="$(jq -er .parts.genie_space semantic/databricks/snapshot.json < /dev/null)" || stop "genie ref"
-# The two genie files are removed first, so a failed export never matches a
-# stale one (sem1). The space id comes only from PHARMA_GENIE_SPACE_ID through
-# MAIN_ENV, and nothing here prints it. It logs only the two part hashes.
-rm -f "$D/genie-live.json" "$D/genie-live.snapshot.json" || stop "remove the old genie files"
+# The linked files must hash to the arm D hash, not only record it.
+"${E[@]}" "$T" 300 uv run pharma-dbx snapshot --dir data/semantic/databricks \
+  > "$D/linked.snapshot.json" < /dev/null || stop "linked hash exit $?"
+[ "$(jq -er .layer_snapshot "$D/linked.snapshot.json" < /dev/null)" = "$DSNAP" ] \
+  || stop "linked files do not hash to arm D hash $DSNAP"
+# The genie files are removed first, so a failed export never matches a stale
+# one (sem1). The space id comes only from PHARMA_GENIE_SPACE_ID through
+# MAIN_ENV, and nothing here prints it. The server stores the space in its own
+# form, so genie-check compares content, not a hash. genie-check.out holds JSON
+# paths only, never values.
+rm -f "$D/genie-live.json" "$D/genie-check.out" || stop "remove the old genie files"
 "${E[@]}" "$T" 300 uv run pharma-dbx genie-export --profile "$DBX_PROFILE" --out "$D/genie-live.json" \
   > "$D/genie-export.out" 2>&1 < /dev/null || stop "genie export exit $?"
-"${E[@]}" "$T" 300 uv run pharma-dbx snapshot --dir data/semantic/databricks \
-  --serialized-space "$D/genie-live.json" > "$D/genie-live.snapshot.json" < /dev/null \
-  || stop "genie hash exit $?"
-GLIVE="$(jq -er .parts.genie_space "$D/genie-live.snapshot.json" < /dev/null)" || stop "genie live part"
-[ "$GLIVE" = "$GREF" ] || stop "live Genie space is not RUN_SHA's, live $GLIVE, ref $GREF, no-match"
-[ "$(jq -er .layer_snapshot "$D/genie-live.snapshot.json" < /dev/null)" = "$DSNAP" ] \
-  || stop "live arm D hash no-match"
-step "live Genie part $GLIVE, ref $GREF, match"
+"${E[@]}" "$T" 300 uv run pharma-dbx genie-check --dir data/semantic/databricks \
+  --live "$D/genie-live.json" > "$D/genie-check.out" 2>&1 < /dev/null \
+  || stop "live Genie space is not RUN_SHA's, genie-check exit $?"
+step "linked files hash to arm D hash, live Genie content matches the linked compile"
 "${E[@]}" "$T" 300 uv run pharma-eval gateway-check < /dev/null || stop "gateway-check exit $?"
 step "gateway-check ok"
 if [ "$MULTI" = yes ]; then

@@ -12,7 +12,7 @@
 # call unless they equal the dry run's pins.txt. Step 6 validates when a sql
 # step changed, deploys, reruns the grants and checks the live Genie space.
 # Step 7 swaps the compile into MAIN_DATA, with a backup, and links data to
-# MAIN_DATA, only after the live part matches. space-id.sha256 holds only the
+# MAIN_DATA, only after the live Genie content matches. space-id.sha256 holds only the
 # configured id's sha256, never the id.
 # Retry: one live attempt per SCRATCH. After a failed live attempt, start over
 # with a new SCRATCH: a fresh dry run, a new delta.txt and a new user approval
@@ -27,7 +27,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/databricks-layer-gate.sh" \
 rd_check
 [ -f "$PINS" ] || rd_bad "no $PINS, run databricks-layer-dryrun.sh first"
 LEFT=""
-for f in deploy.out deploy.err grants.out genie-export.out genie-live.json genie-live.snapshot.json space-id.sha256; do
+for f in deploy.out deploy.err grants.out genie-export.out genie-live.json genie-check.out space-id.sha256; do
   if [ -e "$R/$f" ] || [ -L "$R/$f" ]; then LEFT="${LEFT:+$LEFT }$f"; fi
 done
 [ -z "$LEFT" ] || rd_bad "live output from an earlier attempt in $R: $LEFT, retry with a new SCRATCH and a fresh dry run"
@@ -73,11 +73,11 @@ rd_treeok "grants"
 rd_step "grants ok, grants.out sha256 $(rd_sha "$R/grants.out")"
 "${E[@]}" "$T" 300 uv run pharma-dbx genie-export --profile "$DBX_PROFILE" --out "$R/genie-live.json" \
   > "$R/genie-export.out" 2>&1 < /dev/null || rd_stop "genie export exit $?"
-"${E[@]}" "$T" 300 uv run pharma-dbx snapshot --dir "$C" \
-  --serialized-space "$R/genie-live.json" > "$R/genie-live.snapshot.json" < /dev/null || rd_stop "genie hash exit $?"
-GLIVE="$(jq -er .parts.genie_space "$R/genie-live.snapshot.json" < /dev/null)" || rd_stop "genie live part"
-[ "$GLIVE" = "$GREF" ] || rd_stop "live part $GLIVE, ref $GREF, no-match"
-rd_step "live part $GLIVE, ref $GREF, match"
+# The server stores the space in its own form, so genie-check compares content,
+# not a hash. genie-check.out holds JSON paths only, never values.
+"${E[@]}" "$T" 300 uv run pharma-dbx genie-check --dir "$C" --live "$R/genie-live.json" \
+  > "$R/genie-check.out" 2>&1 < /dev/null || rd_stop "live Genie content is not the compile's, genie-check exit $?"
+rd_step "live Genie content matches the compile, genie-check.out sha256 $(rd_sha "$R/genie-check.out")"
 
 # Step 7: back up the current compile, swap in the new one, link data.
 B="$R/before-${OSNAP:7:8}"

@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from pharma_semantic.databricks import deploy, genie_export, validate
+from pharma_semantic.databricks import deploy, genie_check, genie_export, validate
 from pharma_semantic.databricks.compile import compile_all
 from pharma_semantic.databricks.context import load_context
 from pharma_semantic.databricks.snapshot import snapshot_dir
@@ -27,6 +27,7 @@ from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
 DEFAULT_OUT = Path("data/semantic/databricks")
 COMMITTED_OUT = Path("semantic/databricks")
+GENIE_PATHS_SHOWN = 40
 
 
 def _compiled_out() -> Path:
@@ -172,6 +173,15 @@ def _parser() -> argparse.ArgumentParser:
         default=os.environ.get("DATABRICKS_CONFIG_PROFILE"),
         help="Databricks config profile. Defaults to DATABRICKS_CONFIG_PROFILE.",
     )
+
+    c = sub.add_parser(
+        "genie-check",
+        help="Check that a genie-export file holds the compile's Genie content.",
+        description="Compare the compile's serialized_space with a genie-export "
+        "file, both in the server's form. Prints JSON paths only, never values.",
+    )
+    c.add_argument("--dir", type=Path, default=_compiled_out())
+    c.add_argument("--live", type=Path, required=True, help="A genie-export file.")
     return parser
 
 
@@ -253,6 +263,17 @@ def _validate(args: argparse.Namespace) -> int:
     return EXIT_OK if result.ok else EXIT_FAILED
 
 
+def _genie_check(args: argparse.Namespace) -> int:
+    """Compare the live export with the compile. Prints JSON paths, never values."""
+    found = genie_check.check(args.dir, args.live)
+    if not found:
+        print("genie content match")
+        return EXIT_OK
+    print(f"genie content differs at {len(found)} paths")
+    print("\n".join(found[:GENIE_PATHS_SHOWN]))
+    return EXIT_FAILED
+
+
 def main(argv: list[str] | None = None) -> int:
     load_settings("pharma-dbx")
     args = _parser().parse_args(argv)
@@ -289,6 +310,8 @@ def main(argv: list[str] | None = None) -> int:
                 text = genie_export.export_space(workspace.genie, space_id)
                 genie_export.write_export(args.out, text)
                 print(f"wrote {args.out}")
+            case "genie-check":
+                return _genie_check(args)
     except (ConfigError, FileNotFoundError) as exc:
         print(f"pharma-dbx: {exc}", file=sys.stderr)
         return EXIT_CONFIG
