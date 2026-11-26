@@ -6,11 +6,13 @@ timeout, under both the macOS /bin/bash 3.2 and a newer bash when one exists.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from importlib.util import find_spec
 from pathlib import Path
 
 import pytest
@@ -222,6 +224,46 @@ INPUT_FILES = (
 )
 NREF = "sha256:" + "a" * 64
 NEW = "start a new batch after a ruling, never a second reset"
+START_TAG = "b1-start-2026-11-26"
+_certifi = find_spec("certifi")
+assert _certifi is not None and _certifi.origin is not None
+# The run venv's certifi bundle, which lib.sh's CERT_SHA pins.
+CERT = Path(_certifi.origin).parent / "cacert.pem"
+CERT_SHA = "bb92c6ac31c92f4f553bffd6bf093db02c858c23e111b0b4df9bafa3fdbe00d1"
+HELP = {
+    "GRADE_HELP": ("--max-calls", "--run-id", "--key", "--holdout-key", "--questions"),
+    "SCORES_HELP": ("--key", "--holdout-key", "--questions"),
+    "AUDIT_HELP": ("--before-report",),
+}
+# A stub uv: it logs each call with the env values the phase must set, fails
+# a call that holds UV_FAIL, and prints the help text the test chooses.
+UV_STUB = """#!/bin/bash
+set -euo pipefail
+printf '%s|%s|%s|%s|%s\\n' "$*" "${PHARMA_ENV_FILE-unset}" "${SSL_CERT_FILE-unset}" \\
+  "${PHARMA_NEO4J_INSTANCE-unset}" "${NEO4J_URI-unset}" >> "$UV_CALLS"
+if [ -n "${UV_FAIL:-}" ] && [[ $* == *"$UV_FAIL"* ]]; then exit 3; fi
+case "$*" in
+  "run pharma-score grade --help") echo "$GRADE_HELP" ;;
+  "run pharma-score scores --help") echo "$SCORES_HELP" ;;
+  "run pharma-score holdout-audit --help") echo "$AUDIT_HELP" ;;
+esac
+"""
+# A stub run venv python: it prints PY_CERT as the certifi path.
+PY_STUB = """#!/bin/bash
+echo "python $*" >> "$UV_CALLS"
+[ -z "${PY_FAIL:-}" ] || exit 4
+echo "$PY_CERT"
+"""
+
+
+def _sha(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _stub(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    path.chmod(0o755)
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -233,12 +275,13 @@ def _git(repo: Path, *args: str) -> str:
 
 @dataclass(frozen=True)
 class Tree:
-    """A committed run tree, a scratch folder and a MAIN_ENV file outside it."""
+    """A committed run tree, with scratch, MAIN_ENV and a uv call log outside it."""
 
     root: Path
     scratch: Path
     main_env: Path
     sha: str
+    calls: Path
 
 
 @pytest.fixture
@@ -248,7 +291,9 @@ def tree(tmp_path: Path) -> Tree:
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         (root / name).write_text(f"{name}\n")
     shutil.copytree(RUNS, root / "scripts" / "runs")
-    (root / ".gitignore").write_text("eval/results/SMOKE*/\n")
+    (root / "docs" / "freeze").mkdir(parents=True)
+    (root / "docs" / "freeze" / "README.md").write_text("freeze files\n")
+    (root / ".gitignore").write_text("eval/results/SMOKE*/\n.venv/\n")
     _git(root, "init", "-q", "-b", "main")
     _git(root, "add", "-A")
     _git(root, "commit", "-q", "-m", "base")
@@ -256,7 +301,11 @@ def tree(tmp_path: Path) -> Tree:
     scratch.mkdir()
     main_env = root.parent / "main.env"
     main_env.write_text("# not a real .env\n")
-    return Tree(root, scratch, main_env, _git(root, "rev-parse", "HEAD"))
+    _stub(root / ".venv" / "bin" / "python", PY_STUB)
+    _stub(root.parent / "bin" / "uv", UV_STUB)
+    sha = _git(root, "rev-parse", "HEAD")
+    _git(root, "tag", "-a", "-m", "start", START_TAG)
+    return Tree(root, scratch, main_env, sha, root.parent / "uv.calls")
 
 
 Phase = Callable[..., Ran]
@@ -268,12 +317,14 @@ def phase(request: pytest.FixtureRequest, tree: Tree) -> Phase:
 
     ``settings`` adds or replaces settings, and ``drop`` removes some.
     ``SCRIPT`` picks another phase.sh, and ``CWD`` another folder to run in.
+    ``LOG_AT`` reads the log from another path, for a SCRATCH the test cannot read.
     """
     bash: str = request.param
 
     def go(name: str, *, drop: Sequence[str] = (), **settings: str) -> Ran:
         script = settings.pop("SCRIPT", str(tree.root / "scripts/runs/phase.sh"))
         cwd = Path(settings.pop("CWD", str(tree.root)))
+        log_at = settings.pop("LOG_AT", "")
         env = {
             "PHASE": name,
             "SCRATCH": str(tree.scratch),
@@ -281,12 +332,17 @@ def phase(request: pytest.FixtureRequest, tree: Tree) -> Phase:
             "RUN_SHA": tree.sha,
             "GATEWAY_CHECK_USD": "0.02",
             "AURA1_DB_ID": "fake-db-id",
+            "PATH": f"{tree.root.parent / 'bin'}:/usr/bin:/bin",
+            "UV_CALLS": str(tree.calls),
+            "PY_CERT": str(CERT),
+            "NEO4J_URI": "bolt://shell",
+            **{var: " ".join(flags) for var, flags in HELP.items()},
             **GIT_ENV,
             **settings,
         }
         for key in drop:
             del env[key]
-        log = Path(env.get("SCRATCH", tree.scratch)) / name / "log.txt"
+        log = Path(log_at or Path(env.get("SCRATCH", tree.scratch)) / name / "log.txt")
         return _run(bash, [script], env, log, cwd=cwd)
 
     return go
@@ -310,14 +366,40 @@ def _stopped(ran: Ran, name: str, message: str) -> None:
     assert (ran.code, ran.log[-1]) == (1, f"{name} STOP {message}")
 
 
-def test_phase_p0_passes_its_inputs(phase: Phase, tree: Tree) -> None:
+def _passed(ran: Ran, name: str) -> None:
+    """The phase passed every check so far, and logged the last one."""
+    assert (ran.code, ran.err, ran.log[-1]) == (0, "", f"{name} fabric shown"), ran.log
+
+
+def _go(phase: Phase, name: str, **settings: str) -> Ran:
+    """Run ``name`` with the NREF that only P1 takes."""
+    return phase(name, **({"NREF": NREF} if name == "P1" else {}), **settings)
+
+
+def _hashes(tree: Tree) -> str:
+    """The four input hashes in shasum's format, as block 1 records them."""
+    return "".join(f"{_sha(tree.root / f)}  {f}\n" for f in INPUT_FILES)
+
+
+def test_phase_p0_runs_the_checks_before_the_runs(phase: Phase, tree: Tree) -> None:
     ran = phase("P0")
+    d = tree.scratch / "P0"
     assert (ran.code, ran.err) == (0, "")
     assert ran.log == [
         _start("P0", "SMOKE3", tree.sha, "1 to 1", "no"),
         f"P0 HEAD is {tree.sha} and the tree is clean, script start",
-        "P0 inputs ok",
+        "P0 uv sync locked",
+        f"P0 cert bundle {CERT}, sha256 {CERT_SHA}",
+        f"P0 commit {tree.sha}",
+        "P0 input hashes recorded",
+        "P0 flags ok",
+        "P0 pytest ok",
+        "P0 env check ok",
+        "P0 fabric shown",
     ]
+    assert (d / "commit.txt").read_text() == f"{tree.sha}\n"
+    assert (d / "inputs.sha256").read_text() == _hashes(tree)
+    assert not list((tree.root / "docs/freeze").glob("*.inputs.sha256"))
 
 
 @pytest.mark.parametrize(
@@ -385,10 +467,54 @@ def test_phase_refuses_a_changed_script_before_it_sources_lib(
     assert list(tree.scratch.iterdir()) == []
 
 
+def _gated(ran: Ran, tree: Tree, message: str) -> None:
+    """The start tag gate refused: one stderr line, exit 2, and no later step ran."""
+    said = f"phase.sh: {message}. Nothing was logged.\n"
+    assert (ran.code, ran.err, ran.log) == (2, said, [])
+    assert list(tree.scratch.iterdir()) == []
+    assert not tree.calls.exists()
+
+
+@pytest.mark.parametrize("change", ["no tag", "a branch only", "tag on another commit"])
+def test_phase_start_tag_gate_refuses(phase: Phase, tree: Tree, change: str) -> None:
+    sha = tree.sha
+    message = f"no tag {START_TAG}"
+    if change != "tag on another commit":
+        _git(tree.root, "tag", "-d", START_TAG)
+    if change == "a branch only":
+        _git(tree.root, "branch", START_TAG)
+    if change == "tag on another commit":
+        (tree.root / "docs/freeze/README.md").write_text("later\n")
+        _git(tree.root, "commit", "-q", "-am", "after the tag")
+        sha = _git(tree.root, "rev-parse", "HEAD")
+        message = f"tag {START_TAG} is not RUN_SHA"
+    _gated(phase("P0", RUN_SHA=sha), tree, message)
+
+
+def test_phase_start_tag_gate_needs_lib_to_set_the_tag(
+    phase: Phase, tree: Tree
+) -> None:
+    lib = tree.root / "scripts/runs/lib.sh"
+    lib.write_text(lib.read_text().replace(f"START_TAG={START_TAG}\n", ""))
+    _git(tree.root, "commit", "-q", "-am", "lib.sh without START_TAG")
+    sha = _git(tree.root, "rev-parse", "HEAD")
+    _git(tree.root, "tag", "-f", "-a", "-m", "start", START_TAG)
+    _gated(phase("P0", RUN_SHA=sha), tree, "lib.sh sets no START_TAG")
+
+
+@pytest.mark.parametrize("kind", ["annotated", "lightweight"])
+def test_phase_start_tag_gate_passes_on_the_tag_commit(
+    phase: Phase, tree: Tree, kind: str
+) -> None:
+    if kind == "lightweight":
+        _git(tree.root, "tag", "-f", START_TAG)
+    _passed(phase("P0"), "P0")
+
+
 def test_phase_makes_a_missing_scratch_folder(phase: Phase, tree: Tree) -> None:
     scratch = tree.scratch / "new" / "deeper"
     ran = phase("P0", SCRATCH=str(scratch))
-    assert (ran.code, ran.log[-1]) == (0, "P0 inputs ok")
+    _passed(ran, "P0")
     assert (scratch / "P0" / "log.txt").is_file()
 
 
@@ -432,10 +558,10 @@ def test_phase_needs_the_aura_id_only_for_a_fresh_reset(
     gone = "AURA1_DB_ID is not set, and the reset needs it"
     _refused(phase("B1", drop=["AURA1_DB_ID"]), gone)
     ran = phase("P1", NREF=NREF, drop=["AURA1_DB_ID"])
-    assert (ran.code, ran.log[-1]) == (0, "P1 inputs ok")
+    _passed(ran, "P1")
     _resume(tree, NREF, [1])
     ran = phase("B1", START_BLOCK="2", drop=["AURA1_DB_ID"])
-    assert (ran.code, ran.log[-1]) == (0, "B1 inputs ok")
+    _passed(ran, "B1")
 
 
 def test_phase_rerun_after_a_refusal_is_a_fresh_start(phase: Phase, tree: Tree) -> None:
@@ -466,7 +592,7 @@ def test_phase_excludes_only_the_paths_of_earlier_phases(
     (tree.root / path).write_text("x\n")
     ran = phase(name, NREF=NREF) if name == "P1" else phase(name)
     if clean:
-        assert (ran.code, ran.log[-1]) == (0, f"{name} inputs ok"), ran.log
+        _passed(ran, name)
     else:
         _stopped(ran, name, "run tree is not clean, script start")
 
@@ -508,8 +634,12 @@ def test_phase_fresh_start_refuses_anything_left(
 
 
 def _resume(tree: Tree, nref: str | None, done: Sequence[int]) -> None:
+    """Leave what a B1 block 1 leaves: its nref, freeze files and done markers."""
     d = tree.scratch / "B1"
     d.mkdir()
+    freeze = tree.root / "docs/freeze/B1.inputs.sha256"
+    freeze.write_text(_hashes(tree))
+    (d / "freeze-in.sha256").write_text(f"{_sha(freeze)}\n")
     if nref is not None:
         (d / "nref.sha256").write_text(f"{nref}\n")
     for k in done:
@@ -522,7 +652,7 @@ def test_phase_resume_reads_its_reference(phase: Phase, tree: Tree, start: str) 
     ran = phase("B1", START_BLOCK=start)
     assert ran.code == 0, ran.err
     assert ran.log[0] == _start("B1", "B1", tree.sha, f"{start} to 5", "yes")
-    assert ran.log[-1] == "B1 inputs ok"
+    _passed(ran, "B1")
 
 
 @pytest.mark.parametrize(
@@ -575,3 +705,222 @@ def test_clean_checks_head_each_time(tree: Tree, bash: str, moved: bool) -> None
             0,
             [f"B1 HEAD is {sha} and the tree is clean, t"],
         )
+
+
+@pytest.mark.parametrize("name", ["P0", "P1", "MB1", "B1"])
+def test_phase_runs_each_tool_with_its_env(phase: Phase, tree: Tree, name: str) -> None:
+    _passed(_go(phase, name), name)
+    run = f"{tree.main_env}|{CERT}|scored|unset"
+    audit = [f"run pharma-score holdout-audit --help|{run}"]
+    assert tree.calls.read_text().splitlines() == [
+        "sync --locked|unset|unset|unset|bolt://shell",
+        "python -I -c import certifi; print(certifi.where())",
+        f"run pharma-score grade --help|{run}",
+        f"run pharma-score scores --help|{run}",
+        *(audit if name in {"MB1", "B1"} else []),
+        "run pytest -q|.env.sample|unset|unset|unset",
+        f"run pharma-infra env check|{run}",
+        f"run pharma-infra fabric capacity show|{run}",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("name", "fail", "message"),
+    [
+        ("P0", "sync --locked", "uv sync --locked exit 3"),
+        ("P0", "grade --help", "grade help exit 3"),
+        ("P1", "scores --help", "scores help exit 3"),
+        ("MB1", "holdout-audit --help", "holdout-audit help exit 3"),
+        ("B1", "run pytest", "pytest exit 3"),
+        ("P0", "env check", "env check exit 3"),
+        ("P0", "fabric capacity show", "fabric show exit 3"),
+    ],
+)
+def test_phase_stops_when_a_tool_fails(
+    phase: Phase, name: str, fail: str, message: str
+) -> None:
+    _stopped(_go(phase, name, UV_FAIL=fail), name, message)
+
+
+AUDIT_GONE = "holdout-audit has no --before-report"
+
+
+@pytest.mark.parametrize(
+    ("name", "var", "gone", "message"),
+    [
+        ("P0", "GRADE_HELP", "--max-calls", "grade flags"),
+        ("P0", "GRADE_HELP", "--run-id", "grade flags"),
+        ("P0", "GRADE_HELP", "--key", "grade has no --key"),
+        ("P0", "GRADE_HELP", "--holdout-key", "grade has no --holdout-key"),
+        ("P0", "GRADE_HELP", "--questions", "grade has no --questions"),
+        ("P0", "SCORES_HELP", "--key", "scores has no --key"),
+        ("P0", "SCORES_HELP", "--holdout-key", "scores has no --holdout-key"),
+        ("P0", "SCORES_HELP", "--questions", "scores has no --questions"),
+        ("MB1", "AUDIT_HELP", "--before-report", AUDIT_GONE),
+        ("B1", "AUDIT_HELP", "--before-report", AUDIT_GONE),
+    ],
+)  # fmt: skip
+def test_phase_stops_on_a_missing_flag(
+    phase: Phase, name: str, var: str, gone: str, message: str
+) -> None:
+    kept = " ".join(flag for flag in HELP[var] if flag != gone)
+    _stopped(phase(name, **{var: kept}), name, message)
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        ({"PY_FAIL": "1"}, "certifi path"),
+        ({"PY_CERT": "/nowhere/cacert.pem"}, "no cert bundle at /nowhere/cacert.pem"),
+        ({"PY_CERT": str(RUNS / "lib.sh")}, "cert bundle hash"),
+    ],
+)
+def test_phase_stops_on_a_bad_cert_bundle(
+    phase: Phase, tree: Tree, settings: dict[str, str], message: str
+) -> None:
+    _stopped(phase("P0", **settings), "P0", message)
+    # No uv run has the bad bundle.
+    assert tree.calls.read_text().splitlines()[-1].startswith("python ")
+
+
+def test_phase_mb1_writes_its_block_1_freeze_file(phase: Phase, tree: Tree) -> None:
+    ran = phase("MB1")
+    _passed(ran, "MB1")
+    freeze = tree.root / "docs/freeze/MB1.inputs.sha256"
+    assert freeze.read_text() == _hashes(tree)
+    h = _sha(freeze)
+    assert (tree.scratch / "MB1/freeze-in.sha256").read_text() == f"{h}\n"
+    assert f"MB1 freeze input hashes written, freeze file sha256 {h}" in ran.log
+
+
+@pytest.mark.parametrize("change", ["", "reference", "no freeze file", "freeze file"])
+def test_phase_resume_checks_the_block_1_freeze_file(
+    phase: Phase, tree: Tree, change: str
+) -> None:
+    _resume(tree, NREF, [1, 2])
+    freeze = tree.root / "docs/freeze/B1.inputs.sha256"
+    ref = tree.scratch / "B1/freeze-in.sha256"
+    h = _sha(freeze)
+    at = "resume at block 3"
+    if change == "reference":
+        ref.write_text("0" * 64 + "\n")
+    elif change == "no freeze file":
+        freeze.unlink()
+    elif change == "freeze file":
+        # A freeze file and reference that agree, but not with the key files.
+        first = _sha(tree.root / INPUT_FILES[0])
+        freeze.write_text(_hashes(tree).replace(first, "0" * 64))
+        ref.write_text(f"{_sha(freeze)}\n")
+    ran = phase("B1", START_BLOCK="3")
+    messages = {
+        "reference": f"freeze file hash {h} is not the block 1 reference, {at}",
+        "no freeze file": f"no freeze input hashes, {at}",
+        "freeze file": f"key or question file changed since block 1, {at}",
+    }
+    if change:
+        _stopped(ran, "B1", messages[change])
+    else:
+        _passed(ran, "B1")
+        assert f"B1 inputs match block 1, {at}, freeze file sha256 {h}" in ran.log
+        assert not [ln for ln in ran.log if "freeze input hashes written" in ln]
+
+
+@pytest.mark.parametrize(
+    ("path", "clean"),
+    [("data", True), ("data2", False), ("data.txt", False), ("sub/data", False),
+     ("stray.txt", False)],
+)  # fmt: skip
+def test_phase_excludes_only_the_top_level_data_link(
+    phase: Phase, tree: Tree, path: str, clean: bool
+) -> None:
+    main_data = tree.root.parent / "main-data"
+    (main_data / "semantic").mkdir(parents=True)
+    where = tree.root / path
+    where.parent.mkdir(parents=True, exist_ok=True)
+    if path.endswith(".txt"):
+        where.write_text("x\n")
+    else:
+        where.symlink_to(main_data)
+    ran = phase("P0")
+    if clean:
+        _passed(ran, "P0")
+    else:
+        _stopped(ran, "P0", "run tree is not clean, script start")
+
+
+def test_phase_refuses_a_scratch_it_cannot_enter(phase: Phase, tree: Tree) -> None:
+    tree.scratch.chmod(0o600)
+    try:
+        ran = phase("P0", LOG_AT=str(tree.root.parent / "no-log.txt"))
+    finally:
+        tree.scratch.chmod(0o700)
+    said = "phase.sh: SCRATCH unreadable. Nothing was logged.\n"
+    # bash prints its own cd error line first.
+    assert (ran.code, ran.err.endswith(said), ran.log) == (1, True, [])
+    assert list(tree.scratch.iterdir()) == []
+
+
+def _lib(bash: str, script: str, env: Mapping[str, str], cwd: Path) -> Ran:
+    """Source lib.sh in ``bash`` and run ``script``, logging to cwd/log.txt."""
+    body = f'set -euo pipefail; source "{RUNS / "lib.sh"}"; {script}'
+    log = cwd / "log.txt"
+    return _run(bash, ["-c", body], {"LOG": str(log), **env}, log, cwd=cwd)
+
+
+@pytest.mark.parametrize("bash", BASHES)
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ("", ""),
+        ("input", "key or question file changed since block 1, t"),
+        ("reference", "freeze file hash {h} is not the block 1 reference, t"),
+        ("no freeze file", "no freeze input hashes, t"),
+        ("empty reference", "no freeze reference hash, t"),
+    ],
+)
+def test_in_check_compares_with_block_1(
+    tmp_path: Path, bash: str, change: str, message: str
+) -> None:
+    key = tmp_path / "key.json"
+    key.write_text("key\n")
+    freeze, ref = tmp_path / "in.sha256", tmp_path / "ref"
+    freeze.write_text(f"{_sha(key)}  key.json\n")
+    h = _sha(freeze)
+    ref.write_text(f"{h}\n")
+    if change == "input":
+        key.write_text("other\n")
+    elif change == "reference":
+        ref.write_text("0" * 64 + "\n")
+    elif change == "no freeze file":
+        freeze.unlink()
+    elif change == "empty reference":
+        ref.write_text("")
+    env = {"PHASE": "MB1", "FREEZE_IN": str(freeze), "FREEZE_REF": str(ref)}
+    ran = _lib(bash, "in_check t", env, tmp_path)
+    if change:
+        _stopped(ran, "MB1", message.format(h=h))
+    else:
+        assert ran.code == 0, ran.err
+        assert ran.log[-1] == f"MB1 inputs match block 1, t, freeze file sha256 {h}"
+
+
+@pytest.mark.parametrize("bash", BASHES)
+def test_env_prefix_drops_shell_neo4j_values(tmp_path: Path, bash: str) -> None:
+    script = 'MAIN_ENV=/m/.env; env_prefix /c/cacert.pem; "${E[@]}" /usr/bin/env'
+    shell = {
+        "NEO4J_URI": "bolt://elsewhere",
+        "NEO4J_USERNAME": "u",
+        "NEO4J_PASSWORD": "p",
+        "NEO4J_DATABASE": "d",
+        "KEEP": "1",
+    }
+    ran = _lib(bash, script, shell, tmp_path)
+    lines = set(ran.out.splitlines())
+    assert ran.code == 0, ran.err
+    assert {
+        "PHARMA_ENV_FILE=/m/.env",
+        "SSL_CERT_FILE=/c/cacert.pem",
+        "PHARMA_NEO4J_INSTANCE=scored",
+        "KEEP=1",
+    } <= lines
+    assert not [ln for ln in lines if ln.startswith("NEO4J_")]
