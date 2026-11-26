@@ -94,16 +94,25 @@ The benchmark runs in four phases, so an early failure costs little. Each phase 
 | B1, 5 blocks | `B1` | 300 | 5.1 to 11.2 h | $86.68 to $134.12 | $156.60 |
 | Every phase | | 387 | 6.6 to 14.4 h | $111.82 to $173.01 | $216.51 |
 
+- **Start tag:** Main is tagged `b1-start-2026-11-26` before any deploy or run. That commit is `RUN_SHA`, and every phase runs from it.
+- **Arm D redeploy:** Before P0, `scripts/runs/redeploy-d.sh` redeploys arm D from the start tag. Each phase then checks the live Genie space before its first paid call. The redeploy needs its own user dialog.
 - **P0:** P0 runs Q1, Q7 and Q8 on every arm once. It proves that the reset, the run, the grade, the audit, the scores and the report all work on main. Its scores are not reported.
 - **P1:** P1 is the pilot. It runs the 14 eval questions on every arm once. It reuses P0's graph and makes no reset.
 - **MB1:** MB1 runs Q1, Q8, Q11, Q14, H5 and H6 on every arm in 2 blocks of one replicate. It tests the B1 path at small size. Its scores are not reported.
 - **B1:** B1 runs all 20 questions on every arm in 5 blocks of one replicate. One script run does all 5 blocks. Its report is the benchmark result.
 - **Resets:** P0, MB1 and B1 each reset the Aura graph once, before block 1. Each reset is one live write. Aura is never paused or deleted.
-- **Caps:** A watcher stops a block when its spend reaches the cap. The cap is $6 for P0, $22 for P1, $15 per MB1 block and $30 per B1 block. Each approval figure is the cap plus one grader call per run at $0.022.
+- **Caps:** A watcher stops a block when its spend reaches the cap. The cap is $6 for P0, $22 for P1, $15 per MB1 block and $30 per B1 block. Each approval figure is the cap plus one grader call per run at $0.022. The operator may set `CAP_USD` at the start to replace the per-block cap, higher or lower. The cap used is logged and recorded in the freeze file.
 - **Approvals:** The user approves each phase on its own, before it starts.
 - **Go rules:** Every planned run finishes, and infra attempts stay at or under 10% of a block's runs. Every completed run gets one grade. A `context_too_long` run scores 0 with no grade. Every run's hashes equal the frozen ones. The arm N graph hash does not change. The holdout check passes, and the spend stays under the cap. For MB1 and B1, the script checks these after each block.
 - **Stop rules:** An infra error after retries, the cost cap or a step timeout stops the phase. So do a grader failure, a failed holdout check, a hash mismatch and a failed reset. A failed reset is never retried. Any need to change a layer, prompt, key, config or code between blocks also stops the phase.
 - **After a stop:** The next step waits for a ruling. MB1 and B1 can resume at the stopped block with `START_BLOCK`. A resume never resets the graph again.
+
+### Where the results go
+
+- **Batch results:** Each batch writes to `eval/results/<BATCH>/`. It holds `runs.jsonl`, `transcripts/`, `raw/`, `grades.jsonl`, `audit.jsonl`, `scores.csv` and `report.md`.
+- **Freeze files:** The freeze files go in `docs/freeze/`.
+- **Phase logs:** Each phase logs to `$SCRATCH/<PHASE>/`, outside the repo.
+- **Formats:** The results stay JSONL and CSV. The format for an agent-analysis export is chosen after B1.
 
 ## 9. Why each test step keeps the comparison fair
 
