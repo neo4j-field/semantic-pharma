@@ -16,6 +16,7 @@ The benchmark asks one AI agent the same pharma business questions three times, 
 - **Parity questions:** Q1 and Q3 have no planted trap. They show whether a layer hurts accuracy on plain questions.
 - **Holdout set:** Six extra questions test whether a layer was tuned to the eval set. A separate agent wrote them on 2026-11-24 without reading the layers. The report shows holdout scores in their own section. They never count toward the eval mean.
 - **Holdout rewrite:** The plan has one more rule. If the pilot forces a layer change, the holdout set is rewritten before B1.
+- **Holdout text stays out of the layers:** Never copy a holdout question, check text or answer into a semantic layer. This covers the shared knowledge YAML, Genie sample questions and benchmarks, metric views, Unity Catalog comments, the Neo4j graph and the tool descriptions in code. The holdout audit does not scan layer content, so this rule is the guard.
 - **Dev set:** DEV01 to DEV10 are for builders only. Their runs are never reported.
 - **Replicates:** Each arm answers each question 5 times. The runs interleave across arms in a seeded random order.
 - **Agent:** Every arm uses `claude-opus-5-5` at high effort through the Databricks AI Gateway. A run stops at 25 model turns or 16,000 output tokens per turn.

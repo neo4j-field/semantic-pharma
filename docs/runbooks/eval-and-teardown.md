@@ -199,6 +199,8 @@ ls eval/questions/holdout.yaml eval/golden/holdout_answers.json
 jq -r .manifest_hash eval/golden/golden_answers.json eval/golden/holdout_answers.json
 ```
 
+Do not copy any holdout question, check text or answer into a semantic layer: the shared knowledge YAML, Genie samples and benchmarks, metric views, Unity Catalog comments, the Neo4j graph or tool descriptions. The holdout audit does not scan layer content.
+
 ### 9. Preview the run order
 
 The schedule interleaves arms and questions and shuffles them inside each replicate block. The seed fixes the order.

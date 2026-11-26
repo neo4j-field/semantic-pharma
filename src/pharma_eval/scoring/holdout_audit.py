@@ -15,8 +15,9 @@ these are the transcript's system prompt and question text, and the tool names
 on the raw log's start line. The terms are holdout-only key values in their
 str(x) and :g forms, the exact holdout question and check texts, multi-word
 holdout-only key texts, 6-word holdout shingles and holdout question ids. The
-run records only tool names, not tool definitions, so the definitions in code
-are left to an offline scan of the knowledge layers after B1.
+run records only tool names, not tool definitions. The audit does not scan
+layer content, including tool definitions in code. The rule in REAL_TESTS.md
+section 2 keeps holdout text out of the layers.
 
 Published files are scores.csv and report.md. They are scanned for the exact
 texts, the multi-word key texts and the shingles, not for single values: a
