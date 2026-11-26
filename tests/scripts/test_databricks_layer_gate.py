@@ -412,6 +412,33 @@ def test_gate_needs_lib_to_set_the_tag(run: Run, tree: Tree, script: str) -> Non
     _gated(ran, tree, script, "lib.sh sets no START_TAG")
 
 
+# lib.sh runs only after the tree checks pass. This tail shows that lib.sh
+# ran: it writes a stderr line and makes SCRATCH.
+LIB_RAN = '\necho LIB_RAN >&2\nmkdir -p "$SCRATCH" && touch "$SCRATCH/lib-ran"\n'
+
+
+def _show_lib_ran(tree: Tree) -> None:
+    lib = tree.root / "scripts" / "runs" / "lib.sh"
+    lib.write_text(lib.read_text() + LIB_RAN)
+
+
+@pytest.mark.parametrize("script", SCRIPTS)
+def test_gate_does_not_source_a_changed_lib_on_a_dirty_tree(
+    run: Run, tree: Tree, script: str
+) -> None:
+    _show_lib_ran(tree)
+    _refused(run(script), tree, script, "the run tree is not clean at RUN_SHA")
+
+
+@pytest.mark.parametrize("script", SCRIPTS)
+def test_gate_does_not_source_a_changed_lib_on_a_new_head(
+    run: Run, tree: Tree, script: str
+) -> None:
+    _show_lib_ran(tree)
+    _git(tree.root, "commit", "-q", "-am", "lib.sh that shows it ran")
+    _refused(run(script), tree, script, f"HEAD is not RUN_SHA {tree.sha}")
+
+
 @pytest.mark.parametrize("script", SCRIPTS)
 def test_gate_passes_on_a_lightweight_tag(run: Run, tree: Tree, script: str) -> None:
     _git(tree.root, "tag", "-f", START_TAG)
