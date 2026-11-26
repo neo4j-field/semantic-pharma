@@ -34,6 +34,15 @@ source "$(dirname "${BASH_SOURCE[0]}")/databricks-layer-gate.sh"
 rd_check
 echo "gate ok $R $L $C $O $PINS $T $START_TAG"
 """
+# A second caller: it runs rd_check and rd_env, then one uv run through E.
+ENV_CALLER = "gate-env-caller.sh"
+ENV_CALLER_SH = """#!/usr/bin/env bash
+set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/databricks-layer-gate.sh"
+rd_check
+rd_env
+"${E[@]}" uv run probe < /dev/null
+"""
 SCRIPTS = [CALLER]
 TIMEOUT = "/opt/homebrew/bin/timeout"
 BASHES = [b for b in ("/bin/bash", "/opt/homebrew/bin/bash") if Path(b).exists()]
@@ -72,9 +81,10 @@ REFUSED = "{}: {}. Nothing was logged.\n"
 UV_STUB = """#!/bin/bash
 set -euo pipefail
 line="$(printf '%s' "$*" | tr '\\n' ' ')"
-printf '%s|%s|%s|%s|%s\\n' "$line" "${PHARMA_ENV_FILE-unset}" \\
+printf '%s|%s|%s|%s|%s|%s|%s\\n' "$line" "${PHARMA_ENV_FILE-unset}" \\
   "${SSL_CERT_FILE-unset}" \\
-  "${DATABRICKS_CONFIG_PROFILE-unset}" "${NEO4J_URI-unset}" >> "$UV_CALLS"
+  "${DATABRICKS_CONFIG_PROFILE-unset}" "${NEO4J_URI-unset}" \\
+  "${UV_OFFLINE-unset}" "${UV_LOCKED-unset}" >> "$UV_CALLS"
 if [ -n "${UV_FAIL:-}" ] && [[ $line == *"$UV_FAIL"* ]]; then exit 3; fi
 if [ -n "${UV_DIRTY:-}" ] && [[ $line == *"$UV_DIRTY"* ]]; then touch stray.txt; fi
 out=""; prev=""
@@ -180,6 +190,7 @@ def tree(tmp_path: Path) -> Tree:
     root = base / "run"
     shutil.copytree(RUNS, root / "scripts" / "runs")
     _stub(root / "scripts" / "runs" / CALLER, CALLER_SH)
+    _stub(root / "scripts" / "runs" / ENV_CALLER, ENV_CALLER_SH)
     _write_json(
         root / "semantic" / "databricks" / "snapshot.json",
         {"layer_snapshot": DSNAP, "parts": {"genie_space": GREF}},
@@ -437,6 +448,19 @@ def test_gate_does_not_source_a_changed_lib_on_a_new_head(
     _show_lib_ran(tree)
     _git(tree.root, "commit", "-q", "-am", "lib.sh that shows it ran")
     _refused(run(script), tree, script, f"HEAD is not RUN_SHA {tree.sha}")
+
+
+@pytest.mark.parametrize(
+    "shell", [{}, {"UV_OFFLINE": "0", "UV_LOCKED": "0"}], ids=["unset", "shell 0"]
+)
+def test_gate_env_runs_uv_offline_and_locked(
+    run: Run, tree: Tree, shell: dict[str, str]
+) -> None:
+    ran = run(ENV_CALLER, **shell)
+    assert (ran.code, ran.err) == (0, ""), ran.err
+    assert tree.calls.read_text().splitlines() == [
+        f"run probe|{tree.main_env}|{CERT}|{PROFILE}|unset|1|1"
+    ]
 
 
 @pytest.mark.parametrize("script", SCRIPTS)

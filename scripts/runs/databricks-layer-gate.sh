@@ -61,14 +61,16 @@ rd_sqlh() {
 rd_sqln() { find "$1/sql" -maxdepth 1 -type f -name '*.sql' < /dev/null | wc -l | tr -d ' '; }
 
 # rd_env checks the run venv's cert bundle against lib.sh's CERT_SHA and sets
-# E, the env prefix for every uv run. rd_space_id prints the sha256 of the
+# E, the env prefix for every uv run. E sets UV_OFFLINE=1 and UV_LOCKED=1,
+# so no uv run fetches a package or changes uv.lock. rd_space_id prints the sha256 of the
 # configured PHARMA_GENIE_SPACE_ID plus a newline, or "unset".
 rd_env() {
   local cert
   cert="$(.venv/bin/python -I -c 'import certifi; print(certifi.where())' < /dev/null)" || rd_stop "certifi path"
   [ "$(rd_sha "$cert")" = "$CERT_SHA" ] || rd_stop "cert bundle hash"
   E=(env -u NEO4J_URI -u NEO4J_USERNAME -u NEO4J_PASSWORD -u NEO4J_DATABASE
-     PHARMA_ENV_FILE="$MAIN_ENV" SSL_CERT_FILE="$cert" DATABRICKS_CONFIG_PROFILE="$DBX_PROFILE")
+     PHARMA_ENV_FILE="$MAIN_ENV" SSL_CERT_FILE="$cert" DATABRICKS_CONFIG_PROFILE="$DBX_PROFILE"
+     UV_OFFLINE=1 UV_LOCKED=1)
 }
 rd_space_id() {
   "${E[@]}" "$T" 120 uv run python -I -c 'import hashlib, os
