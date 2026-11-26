@@ -199,6 +199,8 @@ ls eval/questions/holdout.yaml eval/golden/holdout_answers.json
 jq -r .manifest_hash eval/golden/golden_answers.json eval/golden/holdout_answers.json
 ```
 
+Do not copy any holdout question, check text or answer into a semantic layer: the shared knowledge YAML, Genie samples and benchmarks, metric views, Unity Catalog comments, the Neo4j graph or tool descriptions. The holdout audit does not scan layer content.
+
 ### 9. Preview the run order
 
 The schedule interleaves arms and questions and shuffles them inside each replicate block. The seed fixes the order.
@@ -424,6 +426,7 @@ jq -r 'select(.violation_count > 0) | .run_id' eval/results/B1/audit.jsonl
 | Exit 3 after `pharma-eval run` | Some runs still failed after their retries. | Fix the platform, then run the same command with `--rerun-infra`. |
 | Many Genie answers time out | Genie took longer than `timeout_s: 180`. | Keep those runs. A Genie timeout is a result, not an infra failure. |
 | `warning: ... is in neither answer key` | A question has no entry in the eval or holdout key. | Add the key entry, or pass `--holdout-key` with the right file. |
+| `config error: runs [...]: holdout key id, run not flagged holdout` or `config error: runs [...]: run flagged holdout, id not in the holdout key`, from `pharma-score grade` or `scores`, exit 2 | A run's holdout flag does not match the key its entry comes from. The flag comes from the question file's top-level `holdout: true`. The command stops before any grader call or write. | Correct the holdout flag or the question file, never the key. Each run record keeps the flag it was run with. Do not re-run a batch that already ran with the wrong flag. The re-run rule covers only infra failures, and a change to it goes in the [analysis-plan.md](../analysis-plan.md) change log. |
 | `pharma-infra teardown all` exits 1 | One or more steps failed. | Run the owning command for each listed step by hand. A resource left running keeps billing. |
 | The Fabric workspace delete fails | The capacity is paused. | `pharma-infra teardown all` resumes it by itself. When you delete by hand, run `pharma-infra fabric capacity resume` first. |
 | `ERROR: workspace delete needs FABRIC_WORKSPACE_ID`, exit 2 | `FABRIC_WORKSPACE_ID` is empty. The delete never finds the workspace by name. | Get it from the read-only `pharma-infra fabric workspace show` with `FABRIC_WORKSPACE_ID` empty, or from the Fabric portal. Set it in `.env`, then run the delete again. |

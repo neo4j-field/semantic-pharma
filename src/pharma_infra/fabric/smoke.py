@@ -4,7 +4,7 @@ The Lakehouse is created with schemas enabled. ``fab table load`` and the
 schema-less Load Table API do not support that (fabric-cli issue #279:
 UnsupportedOperationForSchemasEnabledLakehouse), so the smoke load uses
 ``OneLakeApiLoader``. It uploads with the OneLake DFS API and loads with the
-Load Schema Table (beta) API. The landing check lists and checks the table
+Load Schema Table API. The landing check lists and checks the table
 folders through ``OneLake`` and prints the columns from the OneLake table API.
 Each REST call is logged with a label before it runs. A dry run prints the
 labels and sends nothing.
@@ -53,7 +53,7 @@ SMOKE_LOAD_EPILOG = """\
 Loads data/fabric/dbo/<FABRIC_SMOKE_TABLE>.parquet if the generator has written it.
 Otherwise it writes the five-row MATERIAL_NDC_XREF smoke file. The file goes to
 Files/smoke in the Lakehouse with the OneLake DFS API, then into
-Tables/dbo/<table> with the Load Schema Table (beta) API. The check lists the
+Tables/dbo/<table> with the Load Schema Table API. The check lists the
 table folders through OneLake and prints the columns from the OneLake table API.
 
 Needs: FABRIC_WORKSPACE_NAME FABRIC_LAKEHOUSE_NAME (default SUPPLY_DEMO)
@@ -223,7 +223,7 @@ def _smoke_load_api(
     remote_file: str,
     make_loader: ApiLoaderFactory,
 ) -> None:
-    ctx.log("Method: OneLake DFS upload, then the Load Schema Table (beta) API")
+    ctx.log("Method: OneLake DFS upload, then the Load Schema Table API")
     loader = make_loader(ctx)
     spec = smoke_table_spec(ctx.get("FABRIC_LAKEHOUSE_NAME"), table, parquet)
     workspace_id = ctx.get("FABRIC_WORKSPACE_ID")

@@ -1,7 +1,7 @@
 """Load every ``SUPPLY_DEMO.dbo`` table into the Fabric Lakehouse.
 
 ``OneLakeApiLoader`` uploads with the OneLake DFS API through ``onelake`` and
-loads with the Lakehouse Load Table API for schema-enabled lakehouses through
+loads with the Load Schema Table API for schema-enabled lakehouses through
 ``fabric_items``.
 
 It overwrites the staged file and loads in overwrite mode, so it is
@@ -57,7 +57,7 @@ def _new_report(manifest: Manifest, method: str, tables: list[TableSpec]) -> Loa
     return report
 
 
-# OneLake DFS plus Load Table API
+# OneLake DFS plus Load Schema Table API
 
 # These keys hold ids, which Fabric may return in another case.
 _ID_KEYS = frozenset({"id", "workspaceId"})

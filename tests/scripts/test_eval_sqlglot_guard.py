@@ -109,7 +109,7 @@ def test_the_recorder_keeps_each_verdict_and_restores_the_guard(tmp_path: Path) 
         "    check_read_only('SELECT 1')\n"
         "    with pytest.raises(ReadOnlyViolationError):\n"
         "        check_read_only('DROP TABLE a')\n"
-        "    assert FENCE.reasons('SELECT x') == ['referenced x']\n"
+        "    assert FENCE.reasons('SELECT x', platform=None) == ['referenced x']\n"
     )
     original = sql_guard.check_read_only
     guard, fence = esg.record_cases(["-p", "no:cacheprovider", str(test_file)])
@@ -143,9 +143,9 @@ def test_the_report_lists_each_miss() -> None:
 
 
 def test_the_recorder_skips_the_table_names_the_auditor_checks() -> None:
-    def fairness_reasons(sql: str) -> list[str]:
+    def fairness_reasons(sql: str, *, platform: str | None) -> list[str]:
         # Looked up at call time, so it reaches the recording SemanticFence.reasons.
-        return FENCE.reasons(sql)
+        return FENCE.reasons(sql, platform=platform)
 
     auditor = SimpleNamespace(
         policy=SimpleNamespace(fence=FENCE), fairness_reasons=fairness_reasons

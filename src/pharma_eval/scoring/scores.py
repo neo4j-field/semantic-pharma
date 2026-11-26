@@ -4,7 +4,8 @@ The final score of a run is the grader score lowered to the run's SQL cap.
 grader_score keeps the grader's own score. sql_cap and sql_cap_reason give the
 cap and the SQL rules the run broke. They are filled whenever a rule fires, even
 when the cap does not lower the score, and on infra_error and context_too_long
-rows too.
+rows too. A holdout run's sql_cap_reason names the rules only, since its tables
+are holdout key content.
 A run whose last attempt failed for an infra reason gets the verdict ``infra_error``
 and no score. A run whose conversation outgrew the context window gets the verdict
 ``context_too_long`` and score 0, whatever the grader said.
@@ -116,7 +117,7 @@ def score_row(record: RunRecord, inputs: ScoreInputs) -> dict[str, Any]:
         "replicate": record.replicate,
         "started_at": record.started_at,
         "sql_cap": cap.cap,
-        "sql_cap_reason": ";".join(cap.reasons),
+        "sql_cap_reason": ";".join(cap.rules() if record.holdout else cap.reasons),
     }
     return {column: _cell(row[column]) for column in SCORES_COLUMNS}
 

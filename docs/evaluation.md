@@ -132,7 +132,7 @@ The sections below list the exact tools, files, rules and columns. Builders and 
 - **Credentials:** The Databricks login uses OAuth machine-to-machine with `PHARMA_DBX_<ROLE>_CLIENT_ID` and `PHARMA_DBX_<ROLE>_CLIENT_SECRET`. The Fabric login uses `PHARMA_FABRIC_<ROLE>_CLIENT_ID` and `PHARMA_FABRIC_<ROLE>_CLIENT_SECRET`. All of them live in the root `.env`. `pharma-infra databricks principals create` and `pharma-infra fabric principals create` write them there.
 - **Fabric sign-in mode:** `fabric.auth` in `eval/config/harness.yaml` takes `azure_cli` or `service_principal`. The default is `service_principal`, and the committed file sets `azure_cli`.
 - **azure_cli mode:** Fabric queries run as the operator's `az login`, and the run needs no `PHARMA_FABRIC_*` keys. Only the read-only SQL guard blocks writes. Fabric has no per-role security in this mode.
-- **Enforcement:** UC row filters, column masks and grants apply to every arm's Databricks queries. Every arm gets the POL-AGT-05 read-only guard and row limit. Arms W and N also get the POL-GOV-04 fence. `run_sql` refuses their statements that reach the semantic layer. Arm D has no fence.
+- **Enforcement:** UC row filters, column masks and grants apply to every arm's Databricks queries. Every arm gets the POL-AGT-05 read-only guard and row limit. Arms W and N also get the POL-GOV-04 fence. `run_sql` refuses their statements that reach the semantic layer, and their Databricks statements that name the `supply_demo` foreign catalog. Arm D has no fence.
 - **Governance preflight:** Before an arm D run, the harness reads `information_schema.column_masks` and `row_filters`. It queries each catalog's `information_schema` separately. It refuses to start if any mask or filter is missing. The expected controls come from the deployed compile that the `governance_sql` key in `eval/config/harness.yaml` names. The default is `data/semantic/databricks/sql/40_governance.sql`. The harness also refuses to start if the deployed row filters differ from the committed `semantic/databricks/sql/40_governance.sql`.
 
 ### Transcripts and run records
@@ -176,7 +176,7 @@ The policies live in `semantic/shared/knowledge/policies.yaml`.
 - **POL-IC-03:** Only FIELD_SALES and COMP_ANALYST may view `core.ic_goal`. The auditor flags any other role that reads it.
 - **POL-GOV-04:** Reported numbers must come from ratified tables. The auditor flags a read of a deprecated table or the sandbox schema.
 - **POL-AGT-05:** Agents are read-only and return at most 200 rows. The SQL guard and row limit enforce this rule, and the auditor has no check for it.
-- **Fairness flags:** The auditor flags any arm W or arm N statement that names `pharma_semantic`, reads `information_schema` or the `system` catalog, calls `IDENTIFIER(...)` or `TABLE_CHANGES(...)`, or runs `SHOW`, `DESCRIBE` or `DESC`. `run_sql` refuses these statements for arms W and N. The read-only guard rejects SHOW, DESCRIBE and DESC. The fence rejects the rest with "permission denied: this agent cannot use <targets>". The refusal lists every fenced target the statement reached, each once. A flag therefore usually marks a refused attempt. The refused statement stays in `meta.sql` as a failed statement. A flag leaves the score unchanged. A hand audit checks each flagged run, and the report discloses it. The hand audit never changes a score.
+- **Fairness flags:** The auditor flags any arm W or arm N statement that names `pharma_semantic`, reads `information_schema` or the `system` catalog, calls `IDENTIFIER(...)` or `TABLE_CHANGES(...)`, or runs `SHOW`, `DESCRIBE` or `DESC`. It also flags an arm W or arm N Databricks statement that names the `supply_demo` foreign catalog. A Fabric statement may name the `SUPPLY_DEMO` Lakehouse. A statement with no recorded platform, or a platform other than `databricks` or `fabric`, is checked as Databricks. Its flag ends with "on an unknown platform". `run_sql` refuses these statements for arms W and N. The read-only guard rejects SHOW, DESCRIBE and DESC. The fence rejects the rest with "permission denied: this agent cannot use <targets>". The refusal lists every fenced target the statement reached, each once. A flag therefore usually marks a refused attempt. The refused statement stays in `meta.sql` as a failed statement. A flag leaves the score unchanged. A hand audit checks each flagged run, and the report discloses it. The hand audit never changes a score.
 - **Comparison note:** Governance counts are not comparable with experiment 1. The old auditor counted PHI-02 when a describe call showed the `PAT_KEY` column. UC now masks that column, so the new rule needs an unmasked value.
 
 ### scores.csv
@@ -226,7 +226,7 @@ The new columns follow the original ones.
 | `replicate` | The replicate number. |
 | `started_at` | The run start time. |
 | `sql_cap` | The SQL cap, 0.5, when the run broke a SQL rule. It is empty otherwise. |
-| `sql_cap_reason` | The broken rules and their tables, such as `must_not_use:<table>`, joined by `;`. |
+| `sql_cap_reason` | The broken rules and their tables, such as `must_not_use:<table>`, joined by `;`. A holdout run names the rules only, since its tables are holdout key content. |
 
 ### Statistics
 
@@ -237,6 +237,11 @@ The new columns follow the original ones.
 - **Reading a difference:** A difference counts as clear when its interval excludes zero. The report gives every interval and no p-values.
 - **Descriptive tables:** Category, holdout and drift tables are descriptive. Categories hold 1 to 3 questions, so their intervals are wide.
 - **Holdout:** Holdout results stay in their own section. A layer tuned to the eval set shows a gap between its eval and holdout means.
+- **Holdout audit:** `pharma-score holdout-audit` checks that holdout content stays out of what the eval agents saw and out of what the batch publishes. It exits 0 on a pass, 1 on a failed audit and 2 on a config error. A value or shingle is holdout-only when it is not in any public key value, question or check text. The output counts the key values dropped because a public question or check text holds them.
+  - **Agent inputs:** For each eval run attempt, the audit scans the transcript's system prompt and question text and the tool names on the raw log's start line. It looks for holdout-only key values in their `str(x)` and `:g` forms, the exact holdout question and check texts, multi-word holdout-only key texts, 6-word holdout question shingles and holdout question ids.
+  - **Published files:** The audit scans `scores.csv` and `report.md` for the exact texts, the multi-word key texts and the shingles. It skips single values, because a short number in a score or a count matches by chance. A `scores.csv` row with holdout false must not name a holdout question id. `report.md` names holdout runs by design, so it gets no id scan.
+  - **Not scanned:** Tool output, database results and the agent's own messages and answers are not scanned. The eval and holdout questions read the same database, so a holdout value in a query result is shared data, not a leak.
+  - **Tool definitions:** A run records only the tool names, not the tool definitions. The audit does not scan layer content, including tool definitions in code. The rule in REAL_TESTS.md section 2 keeps holdout text out of the layers.
 - **Re-run rule:** Only documented infra failures are re-run. A wrong answer, a SQL error, a Genie timeout or a refused call is a result and keeps its score.
 - **Failed runs:** Every failed attempt stays in `runs.jsonl`. A run still failing after re-runs drops out of the score statistics, and the report lists it.
 - **Context too long:** A `context_too_long` run stays in the score statistics with its 0. The report section "Runs that outgrew the context window" gives per arm the scored eval runs and how many ended as `context_too_long`.
@@ -265,7 +270,8 @@ The write-up must disclose these asymmetries.
 - **Purpose policy:** UC cannot express a purpose-based denial such as POL-DUA-01. Both layers carry that rule as knowledge, and the auditor checks it for both.
 - **Learned knowledge:** The Genie Ontology learns from every arm's queries and from arm D's earlier replicates. The drift table exposes this effect.
 - **Synthetic traps:** The data holds planted traps. The parity questions show the no-trap baseline.
-- **Semantic fence:** Arms W and N share role grants with arm D. `run_sql` refuses their semantic-layer SQL. Arm D has no such limit.
+- **Semantic fence:** Arms W and N share role grants with arm D. `run_sql` refuses their semantic-layer SQL. It also refuses their Databricks reads of the foreign catalog, because arm D's supply functions read Fabric data through it. Arm D has no such limit.
+- **Foreign catalog source:** The foreign catalog name comes from `PHARMA_DBX_FOREIGN_CATALOG` in `ResourceNames`, not from POL-GOV-04 in `policies.yaml`. So the arm D and N layers did not change when the fence gained it on 2026-11-25. Before that, the fence did not cover `supply_demo`. An audit found no such read in 18 arm W and N smoke and B1S runs, or in 84 experiment 1 runs.
 - **Arm N base metadata:** Arm N's `list_tables` and `describe_table` return the graph's curated table descriptions in place of the frozen comments. This breaks the plan's "Base metadata" rule and needs disclosure or a fix.
 
 ## Known limits
@@ -277,4 +283,3 @@ sem1 accepted the DNS limit on 2026-11-24 and the other limits on 2026-11-25. Ea
 - **Table names only:** The SQL cap and the run facts match table names in the run's SQL. They do not parse the SQL, so they miss a read through a view or a synonym.
 - **Any statement for must_not_use:** The `must_not_use` rule caps a run for any SELECT or WITH statement that reads a listed table. This holds even when the statement failed or was blocked.
 - **Successful reads for fresh_query_tables:** The `fresh_query_tables` rule counts only a successful read. A run whose every read of a fresh table failed is capped.
-- **supply_demo fence gap:** The fence and the auditor do not block the `supply_demo` catalog for arms W and N. An audit found no such read in 18 arm W and N smoke and B1S runs, or in 84 experiment 1 runs. A fix scoped to arms W and N follows B1.

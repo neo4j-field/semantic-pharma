@@ -17,6 +17,11 @@ and TABLE_CHANGES reads a table named in a string, where the name checks cannot 
 it. The fence comes from the auditor_flags of POL-GOV-04 in policies.yaml. run_sql
 refuses a statement the fence catches for those arms, and the auditor flags one in
 any transcript.
+
+The fence also holds the federated foreign catalog, ``supply_demo`` by default,
+which arm D's supply functions read. That name comes from ResourceNames, not from
+policies.yaml, so the arm D and N layers do not change. It is checked on Databricks
+only, because the Fabric lakehouse W and N query is also named SUPPLY_DEMO.
 """
 
 from __future__ import annotations
@@ -32,8 +37,11 @@ from pharma_semantic.shared.knowledge import (
     KnowledgeError,
     load_knowledge,
 )
+from pharma_semantic.shared.tool_contract import Platform
 from pharma_settings.resources import ResourceNames
 
+# Platform is a StrEnum, so a canonical platform string is a member here.
+_PLATFORMS = frozenset(Platform)
 _ALLOWED_FIRST = frozenset({"SELECT", "WITH"})
 _FORBIDDEN = frozenset(
     {
@@ -372,6 +380,10 @@ class SemanticFence:
     statements: frozenset[str]
     catalogs: frozenset[str] = frozenset()
     functions: frozenset[str] = frozenset()
+    # Names fenced on every platform but Fabric, matched like names. A statement
+    # with no platform or a non-canonical one is checked as Databricks, so an
+    # unknown platform fails closed.
+    databricks_names: frozenset[str] = frozenset()
 
     @classmethod
     def from_flags(cls, flags: AuditorFlags, resources: ResourceNames) -> SemanticFence:
@@ -383,6 +395,7 @@ class SemanticFence:
             statements=frozenset(s.upper() for s in flags.statements),
             catalogs=frozenset(c.lower() for c in flags.catalogs),
             functions=frozenset(f.upper() for f in flags.functions),
+            databricks_names=frozenset({resources.foreign_catalog}),
         )
 
     def _reads(self, ref: TableRef) -> bool:
@@ -390,11 +403,14 @@ class SemanticFence:
             return True
         return len(ref.parts) >= 3 and ref.parts[0] in self.catalogs
 
-    def _matches(self, sql: str) -> list[tuple[str, str]]:
+    def _matches(self, sql: str, platform: str | None) -> list[tuple[str, str]]:
         """Each (verb, target) the statement reaches, in a fixed order."""
         readings = _readings(sql)
         found = []
-        for name in sorted(self.names):
+        names = sorted(self.names)
+        if platform != Platform.FABRIC:
+            names += sorted(self.databricks_names - self.names)
+        for name in names:
             pattern = _name_pattern(name)
             if any(pattern.search(text) for text in readings):
                 found.append(("referenced", name))
@@ -413,14 +429,25 @@ class SemanticFence:
             found.append(("ran", first.group(0).upper()))
         return list(dict.fromkeys(found))
 
-    def reasons(self, sql: str) -> list[str]:
-        """How the statement reaches the semantic layer, such as "read
-        information_schema.tables". Empty when it does not."""
-        return [f"{verb} {target}" for verb, target in self._matches(sql)]
+    def reasons(self, sql: str, *, platform: str | None) -> list[str]:
+        """How the statement on the platform reaches the semantic layer, such as
+        "read information_schema.tables". Empty when it does not. None or a
+        value that is not a Platform is unknown and is checked as Databricks, and
+        a Databricks-only name it reaches says so."""
+        return [
+            f"{verb} {target}"
+            + (
+                " on an unknown platform"
+                if platform not in _PLATFORMS
+                and target in self.databricks_names - self.names
+                else ""
+            )
+            for verb, target in self._matches(sql, platform)
+        ]
 
-    def refusal(self, sql: str) -> str | None:
+    def refusal(self, sql: str, *, platform: str | None) -> str | None:
         """The error run_sql returns for the statement, or None when it may run."""
-        targets = [target for _, target in self._matches(sql)]
+        targets = [target for _, target in self._matches(sql, platform)]
         if not targets:
             return None
         return f"permission denied: this agent cannot use {', '.join(targets)}"

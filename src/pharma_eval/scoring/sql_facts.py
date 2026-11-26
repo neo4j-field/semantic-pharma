@@ -274,6 +274,13 @@ class SqlCap:
             return score
         return min(score, self.cap)
 
+    def rules(self) -> tuple[str, ...]:
+        """The rules that fired, each once and in order, with no table names.
+
+        scores writes these for a holdout run, whose tables are holdout key
+        content. sql_cap builds each reason as ``<rule>:<table>``."""
+        return tuple(dict.fromkeys(r.partition(":")[0] for r in self.reasons))
+
 
 NO_CAP = SqlCap(None)
 

@@ -749,7 +749,8 @@ def test_holdout_batch_grades_and_reports_offline(
     h3 = {r["run_id"]: r for r in read_scores(results / "scores.csv")}["B1_W_H3_r1"]
     # H3 read its must_not_use table, so the grader's 1.0 is capped.
     assert (h3["grader_score"], h3["sql_cap"], h3["score"]) == ("1.0", "0.5", "0.5")
-    assert h3["sql_cap_reason"] == "must_not_use:pharma_demo.raw_3p.pathpt_lvl"
+    # H3 is a holdout run, so its reason names the rule and not the table.
+    assert h3["sql_cap_reason"] == "must_not_use"
     out = tmp_path / "report.md"
     report = ["report", "--results-dir", str(results), "--n-boot", "50"]
     assert score_main([*report, "--out", str(out)]) == 0

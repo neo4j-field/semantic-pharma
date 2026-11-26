@@ -4,6 +4,7 @@ pharma-score grade --results-dir eval/results/B1 --max-calls 74  # the gateway
 pharma-score audit --results-dir eval/results/B1 [--query-history-csv history.csv]
 pharma-score scores --results-dir eval/results/B1
 pharma-score report --results-dir eval/results/B1
+pharma-score holdout-audit --results-dir eval/results/B1
 pharma-score replay-grader --original-dir <experiment-1-conversation>  # the gateway
 """
 
@@ -41,6 +42,7 @@ from pharma_eval.scoring.grader import (
     Grader,
     GradeResult,
 )
+from pharma_eval.scoring.holdout_audit import AuditInputs, holdout_audit
 from pharma_eval.scoring.replay import OriginalRun, replay_grader
 from pharma_eval.scoring.report import build_report
 from pharma_eval.scoring.scores import (
@@ -57,11 +59,12 @@ from pharma_eval.scoring.scoring_files import (
 )
 from pharma_eval.scoring.scoring_files import (
     _key,
-    _keys,
-    _questions,
     _run_resources,
-    _runs,
+    holdout_path,
     key_files,
+    keys,
+    questions,
+    runs,
 )
 from pharma_eval.scoring.sql_facts import run_facts, sql_cap
 from pharma_semantic.shared.cli_common import (
@@ -69,6 +72,7 @@ from pharma_semantic.shared.cli_common import (
     DEFAULT_GOLDEN,
     DEFAULT_QUESTIONS,
     EXIT_CONFIG,
+    EXIT_FAILED,
     EXIT_INFRA,
     EXIT_OK,
     load_settings,
@@ -116,6 +120,30 @@ def _require_key_entries(
         )
 
 
+def _require_holdout_match(
+    records: Sequence[RunRecord], holdout_ids: frozenset[str]
+) -> None:
+    """Stop when a run's holdout flag does not match the key its entry comes
+    from. scores hides a holdout run's cap tables by record.holdout, so a run
+    with a holdout key entry and no flag would print holdout key tables. The
+    error names run ids and the direction only."""
+    unflagged = sorted(
+        r.run_id for r in records if r.question_id in holdout_ids and not r.holdout
+    )
+    flagged = sorted(
+        r.run_id for r in records if r.holdout and r.question_id not in holdout_ids
+    )
+    problems = []
+    if unflagged:
+        problems.append(f"runs {unflagged}: holdout key id, run not flagged holdout")
+    if flagged:
+        problems.append(
+            f"runs {flagged}: run flagged holdout, id not in the holdout key"
+        )
+    if problems:
+        raise ConfigError("; ".join(problems))
+
+
 def _messages_client(
     args: argparse.Namespace,
     harness: HarnessConfig,
@@ -157,12 +185,14 @@ def cmd_grade(args: argparse.Namespace) -> int:
         )
     if max_calls < 0:
         raise ConfigError(f"--max-calls {max_calls} is below 0")
-    questions = _questions(args.questions)
-    records = _runs(args.results_dir)
-    key = _keys(args, records)
+    question_map = questions(args.questions)
+    records = runs(args.results_dir)
+    answer_keys = keys(args, records)
+    key = answer_keys.entries
     # Every run of the batch, whatever --run-id selects, and before the count,
     # so the --max-calls 0 count step also refuses a missing entry, at no cost.
-    _require_key_entries(records, questions, key, key_files(args))
+    _require_key_entries(records, question_map, key, key_files(args))
+    _require_holdout_match(records, answer_keys.holdout_ids)
     out_path = args.results_dir / "grades.jsonl"
     existing = read_jsonl(out_path)
     completed = [r for r in records if not (r.infra_error or r.context_too_long)]
@@ -187,7 +217,7 @@ def cmd_grade(args: argparse.Namespace) -> int:
         inputs.append(
             (
                 record,
-                _question(questions, record),
+                _question(question_map, record),
                 entry,
                 run_facts(entry, record),
                 _run_resources(args.results_dir, record),
@@ -236,7 +266,7 @@ def cmd_audit(args: argparse.Namespace) -> int:
         history = _history_csv(args.query_history_csv)
     auditor = Auditor()
     rows = []
-    for record in _runs(args.results_dir):
+    for record in runs(args.results_dir):
         if record.infra_error:
             continue
         transcript = load_transcript(args.results_dir / record.transcript_path)
@@ -282,10 +312,12 @@ def cmd_scores(args: argparse.Namespace) -> int:
     old = [name for name in OLD_SCORE_FILES if (d / name).exists()]
     if old:
         print(f"note: scores ignores {', '.join(old)} in {d}", file=sys.stderr)
-    questions = _questions(args.questions)
-    records = _runs(d)
-    key = _keys(args, records)
-    _require_key_entries(records, questions, key, key_files(args))
+    question_map = questions(args.questions)
+    records = runs(d)
+    answer_keys = keys(args, records)
+    key = answer_keys.entries
+    _require_key_entries(records, question_map, key, key_files(args))
+    _require_holdout_match(records, answer_keys.holdout_ids)
     grades = read_jsonl(d / "grades.jsonl")
     _require_grades(d / "grades.jsonl", records, grades)
     inputs = ScoreInputs(
@@ -315,6 +347,22 @@ def cmd_report(args: argparse.Namespace) -> int:
     out.write_text(text, encoding="utf-8")
     print(f"wrote {out}")
     return EXIT_OK
+
+
+def cmd_holdout_audit(args: argparse.Namespace) -> int:
+    """Check the holdout runs of a batch. Writes nothing."""
+    inputs = AuditInputs(
+        results_dir=args.results_dir,
+        questions=tuple(args.questions),
+        key=args.key,
+        holdout_key=holdout_path(args),
+        before_report=args.before_report,
+    )
+    # keys reads the two key paths from a Namespace, so it gets one built here.
+    key_args = argparse.Namespace(key=inputs.key, holdout_key=inputs.holdout_key)
+    report = holdout_audit(inputs, lambda records: keys(key_args, records))
+    print(report.format())
+    return EXIT_OK if report.passed else EXIT_FAILED
 
 
 def _original_key(args: argparse.Namespace) -> dict[str, Any]:
@@ -415,6 +463,22 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--n-boot", type=int, default=10_000)
     p.add_argument("--seed", type=int, default=0)
     p.set_defaults(func=cmd_report)
+
+    p = sub.add_parser(
+        "holdout-audit",
+        help=(
+            "check that holdout content stays out of the eval agents' inputs "
+            "(system prompt, question, tool names) and out of scores.csv and "
+            "report.md"
+        ),
+    )
+    batch(p)
+    p.add_argument(
+        "--before-report",
+        action="store_true",
+        help="allow a missing report.md; an existing one is still scanned",
+    )
+    p.set_defaults(func=cmd_holdout_audit)
 
     p = sub.add_parser("replay-grader", help="replay experiment 1 through the grader")
     p.add_argument("--original-dir", type=Path, required=True)
