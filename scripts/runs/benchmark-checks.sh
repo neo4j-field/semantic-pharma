@@ -1,9 +1,9 @@
 # shellcheck shell=bash
-# Shared parts of scripts/runs/phase.sh, from doq's plan rev 22, "Inputs".
-# Sourced, never run: it only defines constants and functions.
+# Shared parts of scripts/runs/benchmark-phase.sh, from doq's plan rev 22,
+# "Inputs". Sourced, never run: it only defines constants and functions.
 #
 # inputs   checks the rest of the operator's settings, sets the phase
-#          table, and logs the start line. phase.sh defines bad, sets
+#          table, and logs the start line. benchmark-phase.sh defines bad, sets
 #          WATCHER, and has already checked the required settings, CERT,
 #          the script folder, the watcher, RUN_SHA against HEAD and a clean
 #          scripts/runs. A check before the start line uses bad, which
@@ -15,8 +15,9 @@
 # env_prefix sets E, the env prefix for every uv run after the cert check.
 
 T=/opt/homebrew/bin/timeout
-# The fixed start point for every live step. phase.sh and redeploy-d.sh both
-# require RUN_SHA == HEAD == this tag's commit.
+# The fixed start point for every live step. benchmark-phase.sh,
+# databricks-layer-gate.sh, databricks-layer-dryrun.sh and
+# databricks-layer-deploy.sh all require RUN_SHA == HEAD == this tag's commit.
 START_TAG=b1-start-2026-11-26
 CERT_SHA=bb92c6ac31c92f4f553bffd6bf093db02c858c23e111b0b4df9bafa3fdbe00d1
 B1S_NREF=sha256:1ee3af8f497081ed470b47901b3156dffe5ecd1d06467fab661db4c3815d5c9c

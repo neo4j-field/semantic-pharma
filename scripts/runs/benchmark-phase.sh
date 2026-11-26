@@ -2,45 +2,47 @@
 # One benchmark phase, P0, P1, MB1 or B1, from doq's plan rev 22.
 #
 # Run it from the root of a clean run tree whose HEAD is RUN_SHA, after
-# redeploy-d.sh has linked data to MAIN_DATA:
+# databricks-layer-deploy.sh has linked data to MAIN_DATA:
 #   PHASE=P0 SCRATCH=<dir outside the tree> MAIN_ENV=<main .env> \
 #   MAIN_DATA=<main data/, absolute> DEPLOY_PLAN_SHA=<64 hex> \
 #   DBX_PROFILE=<profile> RUN_SHA=<40 hex> GATEWAY_CHECK_USD=<usd> \
-#   AURA1_DB_ID=<id> scripts/runs/phase.sh < /dev/null
+#   AURA1_DB_ID=<id> scripts/runs/benchmark-phase.sh < /dev/null
 # P1 needs NREF, and only a fresh start that resets needs AURA1_DB_ID.
 # A resume of MB1 or B1 sets START_BLOCK. An optional CAP_USD, such as 50 or
-# 12.5, replaces the phase's per-block cap in lib.sh, up or down.
+# 12.5, replaces the phase's per-block cap in benchmark-checks.sh, up or down.
 # Every step logs one line to $SCRATCH/$PHASE/log.txt. A STOP line exits 1.
 # A check before the start line prints to stderr and logs nothing. It exits 1
 # for a bad input or tree, such as HEAD not RUN_SHA or a fresh start with a
 # cap.txt left in $SCRATCH/$PHASE, and 2 when the start tag gate fails, the
-# tag START_TAG in lib.sh is missing or not on RUN_SHA, or for a bad CAP_USD.
+# tag START_TAG in benchmark-checks.sh is missing or not on RUN_SHA, or for a
+# bad CAP_USD.
 set -euo pipefail
 export PAGER=cat GIT_EDITOR=true
-bad() { echo "phase.sh: $*. Nothing was logged." >&2; exit 1; }
-gate() { echo "phase.sh: $*. Nothing was logged." >&2; exit 2; }
+bad() { echo "benchmark-phase.sh: $*. Nothing was logged." >&2; exit 1; }
+gate() { echo "benchmark-phase.sh: $*. Nothing was logged." >&2; exit 2; }
 : "${SCRATCH:?}" "${PHASE:?}" "${RUN_SHA:?}" "${MAIN_ENV:?}" "${MAIN_DATA:?}" "${DEPLOY_PLAN_SHA:?}"
 : "${DBX_PROFILE:?}" "${GATEWAY_CHECK_USD:?}"
 [ -z "${CERT+x}" ] || bad "CERT is not an input, the script takes it from the run venv"
-[ -z "${WATCHER+x}" ] || bad "WATCHER is not an input, the script uses scripts/runs/watch.sh"
+[ -z "${WATCHER+x}" ] || bad "WATCHER is not an input, the script uses scripts/runs/benchmark-spend-stop.sh"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" || bad "script folder"
-[ "$HERE" = "$(pwd -P)/scripts/runs" ] || bad "run scripts/runs/phase.sh from the run tree root"
-WATCHER="$HERE/watch.sh"
+[ "$HERE" = "$(pwd -P)/scripts/runs" ] || bad "run scripts/runs/benchmark-phase.sh from the run tree root"
+WATCHER="$HERE/benchmark-spend-stop.sh"
 [ -x "$WATCHER" ] || bad "no watcher at $WATCHER"
-# lib.sh holds clean, so these checks run here, before a changed lib.sh could run.
+# benchmark-checks.sh holds clean, so these checks run here, before a changed
+# benchmark-checks.sh could run.
 [[ $RUN_SHA =~ ^[0123456789abcdef]{40}$ ]] || bad "RUN_SHA is not 40 lowercase hex"
 [ "$(git --no-pager rev-parse HEAD < /dev/null)" = "$RUN_SHA" ] || bad "HEAD is not RUN_SHA $RUN_SHA"
 ST="$(git --no-pager status --porcelain --untracked-files=all -- scripts/runs < /dev/null)" \
   || bad "git status failed on scripts/runs"
 [ -z "$ST" ] || bad "scripts/runs is not clean at RUN_SHA"
 [[ $MAIN_DATA == /* ]] || bad "MAIN_DATA is not an absolute path"
-[ -L data ] || bad "data is not a link, run redeploy-d.sh first"
+[ -L data ] || bad "data is not a link, run databricks-layer-deploy.sh first"
 [ "$(readlink data)" = "$MAIN_DATA" ] || bad "data does not link to MAIN_DATA"
 [ -f data/semantic/databricks/deploy_plan.json ] || bad "data/semantic/databricks does not resolve"
 [[ $DEPLOY_PLAN_SHA =~ ^[0123456789abcdef]{64}$ ]] || bad "DEPLOY_PLAN_SHA is not 64 lowercase hex"
-# shellcheck source=lib.sh
-source "$HERE/lib.sh" || bad "lib.sh"
-[ -n "${START_TAG:-}" ] || gate "lib.sh sets no START_TAG"
+# shellcheck source=benchmark-checks.sh
+source "$HERE/benchmark-checks.sh" || bad "benchmark-checks.sh"
+[ -n "${START_TAG:-}" ] || gate "benchmark-checks.sh sets no START_TAG"
 TAGC="$(git --no-pager rev-parse --verify -q "refs/tags/$START_TAG^{commit}" < /dev/null)" \
   || gate "no tag $START_TAG"
 [ "$TAGC" = "$RUN_SHA" ] || gate "tag $START_TAG is not RUN_SHA"
