@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The offline half of the one arm D redeploy before P0, from doq's plan rev 25,
+# The offline half of the one arm D redeploy before P0, from doq's plan rev 26,
 # "Before P0: arm D redeploy", steps 1 to 5. The operator runs it once, after
 # the start tag and the user's prep approval, from the root of a clean
 # checkout of RUN_SHA with no data entry:
@@ -29,7 +29,8 @@ MSHA="$(rd_sha "$MAIN_DATA/manifest.json")" || rd_stop "manifest sha256"
 MH="$(jq -er .manifest_hash "$MAIN_DATA/manifest.json" < /dev/null)" || rd_stop "manifest_hash"
 [ "$MH" = "$RD_MANIFEST_HASH" ] || rd_stop "manifest_hash $MH is not $RD_MANIFEST_HASH"
 rd_step "manifest sha256 $MSHA, manifest_hash $MH"
-"$T" 900 uv sync --locked < /dev/null || rd_stop "uv sync --locked exit $?"
+"$T" 900 uv sync --locked --offline < /dev/null || rd_stop "uv sync --locked --offline exit $?"
+rd_step "uv sync locked offline"
 rd_env
 "${E[@]}" "$T" 900 uv run pharma-dbx compile --manifest "$MAIN_DATA/manifest.json" --data "$MAIN_DATA" \
   --out "$C" > "$R/compile.out" 2>&1 < /dev/null || rd_stop "compile exit $?"

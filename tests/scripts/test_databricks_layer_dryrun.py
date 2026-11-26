@@ -91,13 +91,17 @@ echo "$PY_CERT"
 
 @dataclass(frozen=True)
 class Ran:
-    """One finished script run: its exit code, output, log lines and uv calls."""
+    """One finished script run: its exit code, output, log lines and uv calls.
+
+    ``data_before`` is the MAIN_DATA listing from just before the run.
+    """
 
     code: int
     out: str
     err: str
     log: list[str]
     calls: list[str]
+    data_before: list[tuple[str, str]]
 
 
 @dataclass(frozen=True)
@@ -123,6 +127,17 @@ class Tree:
 
 def _sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _listing(folder: Path) -> list[tuple[str, str]]:
+    """Every path under folder in sorted order, with a sha256 for each file."""
+    return sorted(
+        (
+            str(p.relative_to(folder)),
+            "link" if p.is_symlink() else _sha(p) if p.is_file() else "dir",
+        )
+        for p in folder.rglob("*")
+    )
 
 
 def _stub(path: Path, text: str) -> None:
@@ -238,6 +253,7 @@ def run(request: pytest.FixtureRequest, tree: Tree) -> Run:
         path = tree.root / "scripts" / "runs" / script
         wrap = 'cd "$0" && exec "$@" < /dev/null'
         command = [TIMEOUT, "60", bash, "-c", wrap, str(cwd), bash, str(path)]
+        before = _listing(tree.main_data)
         done = subprocess_shell(command, env, capture=True)
         log = tree.redeploy / "log.txt"
         lines = log.read_text().splitlines() if log.exists() else []
@@ -249,6 +265,7 @@ def run(request: pytest.FixtureRequest, tree: Tree) -> Run:
             done.stderr,
             [ln.split(" ", 1)[1] for ln in lines],
             [c.split("|", 1)[0] for c in calls],
+            before,
         )
 
     return go
@@ -271,12 +288,10 @@ def _stopped(ran: Ran, message: str) -> None:
     assert (ran.code, ran.log[-1]) == (1, f"STOP {message}"), ran.log
 
 
-def _untouched(tree: Tree) -> None:
-    """MAIN_DATA still holds the current compile, and the run tree has no link."""
-    assert (
-        json.loads((tree.current / "snapshot.json").read_text())["layer_snapshot"]
-        == OSNAP
-    )
+def _untouched(ran: Ran, tree: Tree) -> None:
+    """Every MAIN_DATA path and file is as before, and the run tree has no link."""
+    assert ran.data_before
+    assert _listing(tree.main_data) == ran.data_before
     assert not (tree.root / "data").exists() and not (tree.root / "data").is_symlink()
     assert not (tree.main_data / "semantic" / ".databricks.new").exists()
 
@@ -291,6 +306,7 @@ def _expected_log(tree: Tree, *, validate: bool = False, nsqld: int = 0) -> list
         "approved sha match, clean, no data entry",
         f"manifest sha256 {_sha(tree.main_data / 'manifest.json')}, "
         f"manifest_hash {MANIFEST_HASH}",
+        "uv sync locked offline",
         f"compile ok, compile.out sha256 {_sha(r / 'compile.out')}",
         f"compile snapshot {DSNAP}, genie {GREF}, match",
         f"pins: 2 sql files sha256 {sql}, deploy plan sha256 {plan}",
@@ -342,7 +358,7 @@ def _offline_only(ran: Ran, tree: Tree) -> None:
         )
         for c in ran.calls
     )
-    _untouched(tree)
+    _untouched(ran, tree)
     assert not (tree.redeploy / "deploy.out").exists()
     assert not (tree.redeploy / "live.started").exists()
 
@@ -354,7 +370,7 @@ def test_prep_runs_steps_1_to_5_and_writes_the_pins(run: Run, tree: Tree) -> Non
     c = tree.redeploy / "compile"
     plan = f"--plan {c}/deploy_plan.json"
     assert [x for x in ran.calls if not x.startswith("run python ")] == [
-        "sync --locked",
+        "sync --locked --offline",
         f"run pharma-dbx compile --manifest {tree.main_data}/manifest.json "
         f"--data {tree.main_data} --out {c}",
         *[f"run pharma-dbx deploy --dry-run {plan} {s}" for s in SECTIONS],
@@ -444,7 +460,7 @@ def test_prep_refuses_an_earlier_redeploy_folder(run: Run, tree: Tree) -> None:
 def _offline_stop(ran: Ran, tree: Tree, message: str) -> None:
     _stopped(ran, message)
     assert _live(ran.calls) == []
-    _untouched(tree)
+    _untouched(ran, tree)
     assert not (tree.redeploy / "pins.txt").exists()
 
 
@@ -465,7 +481,7 @@ def test_prep_stops_on_a_manifest_hash_mismatch(run: Run, tree: Tree) -> None:
 @pytest.mark.parametrize(
     ("fail", "message"),
     [
-        ("sync --locked", "uv sync --locked exit 3"),
+        ("sync --locked --offline", "uv sync --locked --offline exit 3"),
         ("compile", "compile exit 3"),
         ("run python", "configured id hash"),
         ("deploy --dry-run", "dry run --only build exit 3"),
@@ -517,12 +533,86 @@ def test_prep_stops_on_a_compile_with_no_sql_files(run: Run, tree: Tree) -> None
 def test_prep_stops_on_a_bad_current_snapshot_shape(run: Run, tree: Tree) -> None:
     snap = tree.current / "snapshot.json"
     snap.write_text(snap.read_text().replace(OSNAP, OLD8))
-    ran = run(PREP)
-    _stopped(ran, "current snapshot shape")
-    assert _live(ran.calls) == []
+    _offline_stop(run(PREP), tree, "current snapshot shape")
     assert json.loads(snap.read_text())["layer_snapshot"] == OLD8
-    assert not (tree.root / "data").is_symlink()
-    assert not (tree.redeploy / "pins.txt").exists()
+
+
+# Read stops: a value the dry run reads is missing, so it logs a STOP line.
+
+
+def _snapshot_without(part: str, snapshot: str, genie: str) -> dict[str, object]:
+    """A snapshot.json value with the layer_snapshot or the Genie part left out."""
+    if part == "layer_snapshot":
+        return {"parts": {"genie_space": genie}}
+    return {"layer_snapshot": snapshot, "parts": {}}
+
+
+def test_prep_stops_on_a_manifest_with_no_manifest_hash(run: Run, tree: Tree) -> None:
+    _write_json(tree.main_data / "manifest.json", {"manifest": "no hash"})
+    ran = run(PREP, MANIFEST_SHA=_sha(tree.main_data / "manifest.json"))
+    _offline_stop(ran, tree, "manifest_hash")
+    assert ran.calls == []
+
+
+@pytest.mark.parametrize(
+    ("part", "message"),
+    [("layer_snapshot", "arm D hash"), ("genie_space", "genie ref")],
+)
+def test_prep_stops_on_a_committed_snapshot_with_a_part_missing(
+    run: Run, tree: Tree, part: str, message: str
+) -> None:
+    _write_json(
+        tree.root / "semantic" / "databricks" / "snapshot.json",
+        _snapshot_without(part, DSNAP, GREF),
+    )
+    _git(tree.root, "commit", "-q", "-am", f"committed snapshot without {part}")
+    sha = _git(tree.root, "rev-parse", "HEAD")
+    _git(tree.root, "tag", "-f", "-a", "-m", "start", START_TAG)
+    _offline_stop(run(PREP, RUN_SHA=sha, APPROVED_REDEPLOY_SHA=sha), tree, message)
+
+
+@pytest.mark.parametrize(
+    ("part", "message"),
+    [("layer_snapshot", "compile snapshot"), ("genie_space", "compile genie part")],
+)
+def test_prep_stops_on_a_compile_snapshot_with_a_part_missing(
+    run: Run, tree: Tree, part: str, message: str
+) -> None:
+    _write_json(
+        tree.compile_src / "snapshot.json", _snapshot_without(part, DSNAP, GREF)
+    )
+    _offline_stop(run(PREP), tree, message)
+
+
+def test_prep_stops_on_a_compile_with_no_sql_folder(run: Run, tree: Tree) -> None:
+    shutil.rmtree(tree.compile_src / "sql")
+    _offline_stop(run(PREP), tree, "sql file count")
+
+
+def test_prep_stops_on_a_compile_with_no_deploy_plan(run: Run, tree: Tree) -> None:
+    (tree.compile_src / "deploy_plan.json").unlink()
+    _offline_stop(run(PREP), tree, "plan hash")
+
+
+def test_prep_stops_on_a_current_snapshot_with_no_layer_snapshot(
+    run: Run, tree: Tree
+) -> None:
+    _write_json(
+        tree.current / "snapshot.json",
+        _snapshot_without("layer_snapshot", OSNAP, "f" * 64),
+    )
+    _offline_stop(run(PREP), tree, "current snapshot")
+
+
+@pytest.mark.parametrize(
+    ("plan", "message"), [("current", "old steps"), ("compile", "new steps")]
+)
+def test_prep_stops_on_a_plan_with_no_steps_array(
+    run: Run, tree: Tree, plan: str, message: str
+) -> None:
+    folder = tree.current if plan == "current" else tree.compile_src
+    _write_json(folder / "deploy_plan.json", {"plan": "no steps"})
+    _offline_stop(run(PREP), tree, message)
 
 
 def test_prep_stops_before_the_dry_run_on_an_unset_space_id(
@@ -585,7 +675,7 @@ def test_prep_does_not_validate_on_a_non_sql_change(run: Run, tree: Tree) -> Non
     _write_json(tree.current / "deploy_plan.json", old)
     ran = run(PREP)
     assert ran.code == 0, ran.log
-    assert "0 sql step lines differ, validate no" in ran.log[5]
+    assert "0 sql step lines differ, validate no" in ran.log[6]
     assert not any(c.startswith("run pharma-dbx validate ") for c in ran.calls)
 
 
