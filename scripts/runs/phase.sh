@@ -8,11 +8,13 @@
 #   DBX_PROFILE=<profile> RUN_SHA=<40 hex> GATEWAY_CHECK_USD=<usd> \
 #   AURA1_DB_ID=<id> scripts/runs/phase.sh < /dev/null
 # P1 needs NREF, and only a fresh start that resets needs AURA1_DB_ID.
-# A resume of MB1 or B1 sets START_BLOCK.
+# A resume of MB1 or B1 sets START_BLOCK. An optional CAP_USD, such as 50 or
+# 12.5, replaces the phase's per-block cap in lib.sh, up or down.
 # Every step logs one line to $SCRATCH/$PHASE/log.txt. A STOP line exits 1.
 # A check before the start line prints to stderr and logs nothing. It exits 1
-# for a bad input or tree, such as HEAD not RUN_SHA, and 2 when the start tag
-# gate fails: the tag START_TAG in lib.sh is missing or not on RUN_SHA.
+# for a bad input or tree, such as HEAD not RUN_SHA or a fresh start with a
+# cap.txt left in $SCRATCH/$PHASE, and 2 when the start tag gate fails, the
+# tag START_TAG in lib.sh is missing or not on RUN_SHA, or for a bad CAP_USD.
 set -euo pipefail
 export PAGER=cat GIT_EDITOR=true
 bad() { echo "phase.sh: $*. Nothing was logged." >&2; exit 1; }
@@ -42,8 +44,22 @@ source "$HERE/lib.sh" || bad "lib.sh"
 TAGC="$(git --no-pager rev-parse --verify -q "refs/tags/$START_TAG^{commit}" < /dev/null)" \
   || gate "no tag $START_TAG"
 [ "$TAGC" = "$RUN_SHA" ] || gate "tag $START_TAG is not RUN_SHA"
+# CAP_USD is read once, after the tag gate and before SCRATCH is made, and
+# unset, so no uv call, watcher or agent sees it (sem1). Unset or empty keeps
+# the phase's cap. A set value is a decimal above 0 with at most 2 places, so
+# 0, 0.0 and 0.00 are refused (plan rev 24).
+CAP_IN="${CAP_USD:-}"
+unset CAP_USD
+if [ -n "$CAP_IN" ]; then
+  [[ $CAP_IN =~ ^[0123456789]+(\.[0123456789]{1,2})?$ ]] \
+    && awk -v c="$CAP_IN" 'BEGIN { exit !(c > 0) }' < /dev/null \
+    || gate "CAP_USD is not a positive dollar amount with at most 2 decimal places"
+fi
 
 inputs
+if [ -n "$CAP_IN" ]; then CAP="$CAP_IN"; CAP_SRC=CAP_USD; else CAP_SRC=default; fi
+printf 'cap_usd=%s source=%s start_block=%s\n' "$CAP" "$CAP_SRC" "$START" >> "$D/cap.txt" || stop "cap file"
+step "cap_usd=$CAP source=$CAP_SRC start_block=$START"
 clean "script start"
 
 # Before the runs, once per script run.
@@ -123,3 +139,80 @@ if [ "$MULTI" = yes ]; then
   done
   step "order check ok for $BLOCKS blocks"
 fi
+
+# Each block, START to BLOCKS. P0 and P1 have one block.
+for ((K = START; K <= BLOCKS; K++)); do
+  step "block $K of $BLOCKS starts"
+  if [ "$RESET" = yes ] && [ "$RESUME" = no ] && [ "$K" -eq 1 ]; then
+    : "${AURA1_DB_ID:?}"
+    clean "before reset"
+    rrc=0
+    OUT="$("${E[@]}" "$T" 1800 uv run pharma-neo reset --expect-db-id "$AURA1_DB_ID" \
+      --out "$D/b1-n-before.cypher" < /dev/null)" || rrc=$?
+    if [ "$rrc" -ne 0 ]; then
+      printf '%s\n' "$OUT" >> "$LOG"
+      stop "reset exit $rrc, instance 1 may be wiped or partial, tell sem1 and fab2"
+    fi
+    L="$(grep -m 1 '^reset: ' <<< "$OUT")" || stop "no reset identity line"
+    step "$L"
+  else
+    clean "block $K start"
+    if [ "$MULTI" = yes ] && [ "$K" -gt "$START" ]; then in_check "block $K start"; fi
+    OUT="$("${E[@]}" "$T" 900 uv run pharma-neo snapshot --out "$D/b$K-n-before.cypher" \
+      < /dev/null)" || stop "before snapshot exit $?, block $K"
+  fi
+  read -r NSNAP _ <<< "$(tail -n 1 <<< "$OUT")"
+  [[ $NSNAP =~ ^[0123456789abcdef]{64}$ ]] || stop "arm N hash is not 64 lowercase hex, block $K"
+  NSNAP="sha256:$NSNAP"
+  if [ -n "$NREF" ]; then
+    [ "$NSNAP" = "$NREF" ] || stop "arm N hash $NSNAP is not $NREF, block $K, $NEW"
+  else
+    NREF="$NSNAP"
+    if [ "$MULTI" = yes ]; then printf '%s\n' "$NREF" > "$NREF_FILE" || exit 1; fi
+  fi
+  if [ "$NSNAP" = "$B1S_NREF" ]; then B1S_MATCH=yes; else B1S_MATCH=no; fi
+  step "block $K arm N hash $NSNAP, reference $NREF, equals B1S reference: $B1S_MATCH"
+  if [ "$PHASE" = B1 ] && [ -s "$SCRATCH/MB1/nref.sha256" ]; then
+    if [ "$NSNAP" = "$(cat "$SCRATCH/MB1/nref.sha256")" ]; then MB=yes; else MB=no; fi
+    step "block $K arm N hash equals MB1 reference: $MB"
+  fi
+  "${E[@]}" "$T" 900 uv run pharma-neo check < /dev/null || stop "neo check exit $?, block $K"
+  step "neo check ok, block $K"
+  SPENT=0
+  if [ -s "$R/runs.jsonl" ]; then
+    SPENT="$(jq -s 'map(.cost_usd // 0) | add // 0' "$R/runs.jsonl" < /dev/null)" || stop "spend so far"
+  fi
+  CAP_TOTAL="$(awk -v s="$SPENT" -v c="$CAP" 'BEGIN { printf "%.4f", s + c }' < /dev/null)"
+  step "block $K spend so far $SPENT, watcher cap $CAP_TOTAL"
+  # The watcher's spend also counts wall time, HOURLY_USD per hour (default
+  # $3.36/h) since START_EPOCH, toward this block's CAP_TOTAL (fab1's N3).
+  rc=0
+  "${E[@]}" RUNS_FILE="$R/runs.jsonl" MAX_RUNS=999 SPEND_CAP="$CAP_TOTAL" \
+    START_EPOCH="$(date +%s)" EXTRA_USD="$GATEWAY_CHECK_USD" \
+    LOG_FILE="$D/b$K-watch.log" CHILD_OUT="$D/b$K-run.out" \
+    "$T" -k 300 "$TIMEOUT" "$WATCHER" -- \
+    /usr/bin/env DYLD_LIBRARY_PATH=/opt/homebrew/opt/openssl@3/lib \
+    .venv/bin/pharma-eval run --batch "$BATCH" --arms W D N ${SEL[@]+"${SEL[@]}"} \
+    --replicates "$K" --seed "$SEED" --layer-snapshot "D=$DSNAP" --layer-snapshot "N=$NSNAP" \
+    < /dev/null || rc=$?
+  step "block $K run exit $rc"
+  OUT="$("${E[@]}" "$T" 900 uv run pharma-neo snapshot --out "$D/b$K-n-after.cypher" \
+    < /dev/null)" || stop "after snapshot exit $?, block $K"
+  read -r NAFTER _ <<< "$(tail -n 1 <<< "$OUT")"
+  [[ $NAFTER =~ ^[0123456789abcdef]{64}$ ]] || stop "after hash is not 64 lowercase hex, block $K"
+  NAFTER="sha256:$NAFTER"
+  [ "$NAFTER" = "$NSNAP" ] || stop "arm N after hash $NAFTER is not $NSNAP, block $K"
+  step "block $K after hash matches"
+  [ "$rc" -eq 0 ] || stop "run exit $rc, block $K"
+  RE="_r${K}\$"
+  INFRA="$(jq -rs --arg re "$RE" \
+    'map(select((.run_id | test($re)) and .infra_error != null)) | length' "$R/runs.jsonl" \
+    < /dev/null)" || stop "infra count"
+  step "block $K infra attempts $INFRA of $PLANNED runs"
+  [ $((INFRA * 10)) -le "$PLANNED" ] || stop "infra attempts $INFRA exceed 10% of $PLANNED, block $K"
+  FIN="$(jq -rs --arg re "$RE" 'group_by(.run_id) | map(last)
+    | map(select((.run_id | test($re)) and .infra_error == null)) | length' "$R/runs.jsonl" \
+    < /dev/null)" || stop "finished count"
+  [ "$FIN" -eq "$PLANNED" ] || stop "block $K finished $FIN of $PLANNED runs"
+  step "block $K finished $FIN runs"
+done
