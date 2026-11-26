@@ -20,7 +20,7 @@ import pytest
 from pharma_infra.core.context import subprocess_shell
 
 RUNS = Path(__file__).resolve().parents[2] / "scripts" / "runs"
-WATCH = RUNS / "watch.sh"
+WATCH = RUNS / "benchmark-spend-stop.sh"
 TIMEOUT = "/opt/homebrew/bin/timeout"
 BASHES = [b for b in ("/bin/bash", "/opt/homebrew/bin/bash") if Path(b).exists()]
 
@@ -73,7 +73,7 @@ def _runs(ran: Ran) -> list[str]:
 
 @pytest.fixture(params=BASHES)
 def watch(request: pytest.FixtureRequest, tmp_path: Path) -> Watch:
-    """Run watch.sh over a child that writes ``lines`` to runs.jsonl, then waits.
+    """Run benchmark-spend-stop.sh over a child that writes ``lines`` to runs.jsonl.
 
     The child exits with ``child_rc`` once its lines are written, or, with
     ``hold``, waits for a signal and exits 130 on SIGINT. With ``ignore_int``
@@ -125,7 +125,10 @@ def test_watch_needs_a_command(tmp_path: Path) -> None:
     log = tmp_path / "log.txt"
     for bash in BASHES:
         ran = _run(bash, [str(WATCH)], {"LOG_FILE": str(log), "CHILD_OUT": "x"}, log)
-        assert (ran.code, ran.err) == (64, "usage: watch.sh -- <command> [args...]\n")
+        assert (ran.code, ran.err) == (
+            64,
+            "usage: benchmark-spend-stop.sh -- <command> [args...]\n",
+        )
 
 
 @pytest.mark.parametrize("missing", ["RUNS_FILE", "LOG_FILE", "CHILD_OUT", "SPEND_CAP"])
@@ -138,7 +141,9 @@ def test_watch_needs_each_required_setting(missing: str, tmp_path: Path) -> None
         "SPEND_CAP": "5",
     }
     del env[missing]
-    needs = "watch.sh needs RUNS_FILE, LOG_FILE, CHILD_OUT and SPEND_CAP\n"
+    needs = (
+        "benchmark-spend-stop.sh needs RUNS_FILE, LOG_FILE, CHILD_OUT and SPEND_CAP\n"
+    )
     for bash in BASHES:
         ran = _run(bash, [str(WATCH), "--", "/usr/bin/true"], env, tmp_path / "log.txt")
         assert (ran.code, ran.err) == (64, needs)
@@ -205,8 +210,8 @@ def test_watch_sends_sigterm_when_the_child_ignores_sigint(watch: Watch) -> None
             in " ".join(ran.log))  # fmt: skip
 
 
-# phase.sh inputs and lib.sh, run in a throwaway git repo holding a copy of
-# scripts/runs and the four key and question files.
+# benchmark-phase.sh inputs and benchmark-checks.sh, run in a throwaway git repo
+# holding a copy of scripts/runs and the four key and question files.
 
 GIT_ENV = {
     "GIT_CONFIG_GLOBAL": "/dev/null",
@@ -238,7 +243,7 @@ BLOCKS = {"P0": 1, "P1": 1, "MB1": 2, "B1": 5}
 BATCH = {"P0": "SMOKE3", "P1": "PILOT", "MB1": "MB1", "B1": "B1"}
 _certifi = find_spec("certifi")
 assert _certifi is not None and _certifi.origin is not None
-# The run venv's certifi bundle, which lib.sh's CERT_SHA pins.
+# The run venv's certifi bundle, which benchmark-checks.sh's CERT_SHA pins.
 CERT = Path(_certifi.origin).parent / "cacert.pem"
 CERT_SHA = "bb92c6ac31c92f4f553bffd6bf093db02c858c23e111b0b4df9bafa3fdbe00d1"
 HELP = {
@@ -431,8 +436,8 @@ def _git(repo: Path, *args: str) -> str:
 class Tree:
     """A committed run tree, with scratch, MAIN_ENV and a uv call log outside it.
 
-    Its data is a link to main_data, as redeploy-d.sh leaves it, and plan_sha
-    is the linked deploy plan's sha256.
+    Its data is a link to main_data, as databricks-layer-deploy.sh leaves it, and
+    plan_sha is the linked deploy plan's sha256.
     """
 
     root: Path
@@ -492,16 +497,18 @@ Phase = Callable[..., Ran]
 
 @pytest.fixture(params=BASHES)
 def phase(request: pytest.FixtureRequest, tree: Tree) -> Phase:
-    """Run the tree's phase.sh for ``name`` with the usual settings.
+    """Run the tree's benchmark-phase.sh for ``name`` with the usual settings.
 
     ``settings`` adds or replaces settings, and ``drop`` removes some.
-    ``SCRIPT`` picks another phase.sh, and ``CWD`` another folder to run in.
+    ``SCRIPT`` picks another benchmark-phase.sh, and ``CWD`` another folder to run in.
     ``LOG_AT`` reads the log from another path, for a SCRATCH the test cannot read.
     """
     bash: str = request.param
 
     def go(name: str, *, drop: Sequence[str] = (), **settings: str) -> Ran:
-        script = settings.pop("SCRIPT", str(tree.root / "scripts/runs/phase.sh"))
+        script = settings.pop(
+            "SCRIPT", str(tree.root / "scripts/runs/benchmark-phase.sh")
+        )
         cwd = Path(settings.pop("CWD", str(tree.root)))
         log_at = settings.pop("LOG_AT", "")
         env = {
@@ -545,7 +552,7 @@ def _start(name: str, batch: str, sha: str, blocks: str, resume: str) -> str:
 
 def _refused(ran: Ran, message: str, log: Sequence[str] = ()) -> None:
     """A check before the start line: one stderr line, exit 1, nothing logged."""
-    said = f"phase.sh: {message}. Nothing was logged.\n"
+    said = f"benchmark-phase.sh: {message}. Nothing was logged.\n"
     assert (ran.code, ran.err, ran.log) == (1, said, list(log))
 
 
@@ -554,7 +561,7 @@ def _stopped(ran: Ran, name: str, message: str) -> None:
 
 
 def _err(ran: Ran) -> str:
-    """stderr without bash's job control race line from watch.sh's set -m.
+    """stderr without bash's job control race line from the watcher's set -m.
 
     bash on macOS can print "child setpgid (P to P): Operation not permitted"
     when its child joins the group the parent already set. The group is still
@@ -564,7 +571,7 @@ def _err(ran: Ran) -> str:
         ln
         for ln in ran.err.splitlines(keepends=True)
         if not (
-            "/watch.sh: child setpgid (" in ln
+            "/benchmark-spend-stop.sh: child setpgid (" in ln
             and ln.endswith("): Operation not permitted\n")
         )
     )
@@ -657,19 +664,22 @@ def test_phase_needs_each_setting(phase: Phase, tree: Tree, missing: str) -> Non
 
 def test_phase_refuses_a_bad_place_or_a_fixed_setting(phase: Phase, tree: Tree) -> None:
     inside = tree.root / "s"
-    root = "run scripts/runs/phase.sh from the run tree root"
+    root = "run scripts/runs/benchmark-phase.sh from the run tree root"
     cases = [
         ("unknown phase PILOT2", phase("PILOT2")),
         ("SCRATCH is inside the run tree", phase("P0", SCRATCH=str(inside))),
-        (root, phase("P0", SCRIPT=str(RUNS / "phase.sh"))),
+        (root, phase("P0", SCRIPT=str(RUNS / "benchmark-phase.sh"))),
         (root, phase("P0", CWD=str(tree.root / "scripts"))),
         (
             "CERT is not an input, the script takes it from the run venv",
             phase("P0", CERT="/c/cacert.pem"),
         ),
         (
-            "WATCHER is not an input, the script uses scripts/runs/watch.sh",
-            phase("P0", WATCHER=str(tree.root / "scripts/runs/watch.sh")),
+            "WATCHER is not an input, the script uses "
+            "scripts/runs/benchmark-spend-stop.sh",
+            phase(
+                "P0", WATCHER=str(tree.root / "scripts/runs/benchmark-spend-stop.sh")
+            ),
         ),
     ]
     for message, ran in cases:
@@ -679,7 +689,7 @@ def test_phase_refuses_a_bad_place_or_a_fixed_setting(phase: Phase, tree: Tree) 
 
 
 def test_phase_refuses_a_watcher_it_cannot_run(phase: Phase, tree: Tree) -> None:
-    watcher = tree.root / "scripts/runs/watch.sh"
+    watcher = tree.root / "scripts/runs/benchmark-spend-stop.sh"
     watcher.chmod(0o644)
     _git(tree.root, "commit", "-q", "-am", "watcher not executable")
     sha = _git(tree.root, "rev-parse", "HEAD")
@@ -688,20 +698,26 @@ def test_phase_refuses_a_watcher_it_cannot_run(phase: Phase, tree: Tree) -> None
 
 @pytest.mark.parametrize(
     "change",
-    ["lib.sh", "watch.sh", "phase.sh mode", "new file", "lib.sh staged"],
+    [
+        "benchmark-checks.sh",
+        "benchmark-spend-stop.sh",
+        "benchmark-phase.sh mode",
+        "new file",
+        "benchmark-checks.sh staged",
+    ],
 )
 def test_phase_refuses_a_changed_script_before_it_sources_lib(
     phase: Phase, tree: Tree, change: str
 ) -> None:
     runs = tree.root / "scripts/runs"
     name = change.split(maxsplit=1)[0]
-    if change == "phase.sh mode":
-        # The tests run phase.sh through bash, so it still runs at mode 644.
+    if change == "benchmark-phase.sh mode":
+        # The tests run benchmark-phase.sh through bash, so it still runs at mode 644.
         (runs / name).chmod(0o644)
     elif change == "new file":
         (runs / "extra.sh").write_text("echo extra\n")
     else:
-        # A changed lib.sh would log here, so a pass shows it never ran.
+        # A changed benchmark-checks.sh would log here, so a pass shows it never ran.
         with (runs / name).open("a") as script:
             script.write(f'echo changed >> "{tree.scratch}/ran"\n')
     if change.endswith("staged"):
@@ -712,7 +728,7 @@ def test_phase_refuses_a_changed_script_before_it_sources_lib(
 
 def _gated(ran: Ran, tree: Tree, message: str) -> None:
     """The start tag gate refused: one stderr line, exit 2, and no later step ran."""
-    said = f"phase.sh: {message}. Nothing was logged.\n"
+    said = f"benchmark-phase.sh: {message}. Nothing was logged.\n"
     assert (ran.code, ran.err, ran.log) == (2, said, [])
     assert list(tree.scratch.iterdir()) == []
     assert not tree.calls.exists()
@@ -737,12 +753,12 @@ def test_phase_start_tag_gate_refuses(phase: Phase, tree: Tree, change: str) -> 
 def test_phase_start_tag_gate_needs_lib_to_set_the_tag(
     phase: Phase, tree: Tree
 ) -> None:
-    lib = tree.root / "scripts/runs/lib.sh"
+    lib = tree.root / "scripts/runs/benchmark-checks.sh"
     lib.write_text(lib.read_text().replace(f"START_TAG={START_TAG}\n", ""))
-    _git(tree.root, "commit", "-q", "-am", "lib.sh without START_TAG")
+    _git(tree.root, "commit", "-q", "-am", "benchmark-checks.sh without START_TAG")
     sha = _git(tree.root, "rev-parse", "HEAD")
     _git(tree.root, "tag", "-f", "-a", "-m", "start", START_TAG)
-    _gated(phase("P0", RUN_SHA=sha), tree, "lib.sh sets no START_TAG")
+    _gated(phase("P0", RUN_SHA=sha), tree, "benchmark-checks.sh sets no START_TAG")
 
 
 @pytest.mark.parametrize("kind", ["annotated", "lightweight"])
@@ -957,7 +973,9 @@ def test_phase_resume_refuses_without_its_evidence(
 def test_phase_refuses_when_git_status_fails(phase: Phase, tree: Tree) -> None:
     (tree.root / ".git" / "index").write_bytes(b"not an index")
     ran = phase("P0")
-    said = "phase.sh: git status failed on scripts/runs. Nothing was logged.\n"
+    said = (
+        "benchmark-phase.sh: git status failed on scripts/runs. Nothing was logged.\n"
+    )
     # git prints its own error line first.
     assert (ran.code, ran.err.endswith(said), ran.log) == (1, True, [])
     assert list(tree.scratch.iterdir()) == []
@@ -970,7 +988,7 @@ def test_clean_checks_head_each_time(tree: Tree, bash: str, moved: bool) -> None
     log = tree.scratch / "log.txt"
     sha = "0" * 40 if moved else tree.sha
     body = (
-        "set -euo pipefail; source scripts/runs/lib.sh; "
+        "set -euo pipefail; source scripts/runs/benchmark-checks.sh; "
         f'PHASE=B1 LOG="{log}" RUN_SHA={sha}; XP=(); clean t'
     )
     ran = _run(bash, ["-c", body], GIT_ENV, log, cwd=tree.root)
@@ -1106,7 +1124,7 @@ def test_phase_stops_on_a_missing_flag(
     [
         ({"PY_FAIL": "1"}, "certifi path"),
         ({"PY_CERT": "/nowhere/cacert.pem"}, "no cert bundle at /nowhere/cacert.pem"),
-        ({"PY_CERT": str(RUNS / "lib.sh")}, "cert bundle hash"),
+        ({"PY_CERT": str(RUNS / "benchmark-checks.sh")}, "cert bundle hash"),
     ],
 )
 def test_phase_stops_on_a_bad_cert_bundle(
@@ -1187,15 +1205,15 @@ def test_phase_refuses_a_scratch_it_cannot_enter(phase: Phase, tree: Tree) -> No
         ran = phase("P0", LOG_AT=str(tree.root.parent / "no-log.txt"))
     finally:
         tree.scratch.chmod(0o700)
-    said = "phase.sh: SCRATCH unreadable. Nothing was logged.\n"
+    said = "benchmark-phase.sh: SCRATCH unreadable. Nothing was logged.\n"
     # bash prints its own cd error line first.
     assert (ran.code, ran.err.endswith(said), ran.log) == (1, True, [])
     assert list(tree.scratch.iterdir()) == []
 
 
 def _lib(bash: str, script: str, env: Mapping[str, str], cwd: Path) -> Ran:
-    """Source lib.sh in ``bash`` and run ``script``, logging to cwd/log.txt."""
-    body = f'set -euo pipefail; source "{RUNS / "lib.sh"}"; {script}'
+    """Source benchmark-checks.sh in ``bash``, run ``script``, log to cwd/log.txt."""
+    body = f'set -euo pipefail; source "{RUNS / "benchmark-checks.sh"}"; {script}'
     log = cwd / "log.txt"
     return _run(bash, ["-c", body], {"LOG": str(log), **env}, log, cwd=cwd)
 
@@ -1263,7 +1281,10 @@ def test_env_prefix_drops_shell_neo4j_values(tmp_path: Path, bash: str) -> None:
 
 
 def _no_calls(ran: Ran, tree: Tree, message: str) -> None:
-    """A link or pin check refused before lib.sh: nothing logged and no tool ran."""
+    """A link or pin check refused before benchmark-checks.sh.
+
+    Nothing is logged and no tool ran.
+    """
     _refused(ran, message)
     assert list(tree.scratch.iterdir()) == []
     assert not tree.calls.exists()
@@ -1273,8 +1294,8 @@ def _no_calls(ran: Ran, tree: Tree, message: str) -> None:
     ("change", "message"),
     [
         ("relative", "MAIN_DATA is not an absolute path"),
-        ("no link", "data is not a link, run redeploy-d.sh first"),
-        ("real dir", "data is not a link, run redeploy-d.sh first"),
+        ("no link", "data is not a link, run databricks-layer-deploy.sh first"),
+        ("real dir", "data is not a link, run databricks-layer-deploy.sh first"),
         ("other target", "data does not link to MAIN_DATA"),
         ("trailing slash", "data does not link to MAIN_DATA"),
         ("no plan", "data/semantic/databricks does not resolve"),

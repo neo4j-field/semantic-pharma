@@ -5,9 +5,10 @@ set -euo pipefail
 # ignored, and Python then never raises KeyboardInterrupt.
 set -m
 
-# watch.sh: start a command, watch its runs.jsonl, and stop it with SIGINT.
+# benchmark-spend-stop.sh: start a command, watch its runs.jsonl, and stop it
+# with SIGINT.
 #
-# Usage: watch.sh -- <command> [args...]
+# Usage: benchmark-spend-stop.sh -- <command> [args...]
 #
 # Settings, from the environment:
 #   RUNS_FILE     runs.jsonl to watch (required)
@@ -43,11 +44,11 @@ HEARTBEAT_S=${HEARTBEAT_S:-300}
 GRACE_S=${GRACE_S:-180}
 
 if [[ ${1:-} != "--" || $# -lt 2 ]]; then
-    echo "usage: watch.sh -- <command> [args...]" >&2
+    echo "usage: benchmark-spend-stop.sh -- <command> [args...]" >&2
     exit 64
 fi
 if [[ -z $RUNS_FILE || -z $LOG_FILE || -z $CHILD_OUT || -z $SPEND_CAP ]]; then
-    echo "watch.sh needs RUNS_FILE, LOG_FILE, CHILD_OUT and SPEND_CAP" >&2
+    echo "benchmark-spend-stop.sh needs RUNS_FILE, LOG_FILE, CHILD_OUT and SPEND_CAP" >&2
     exit 64
 fi
 shift
