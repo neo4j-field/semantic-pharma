@@ -10,8 +10,14 @@
 #          writes no log, so a rerun with the same SCRATCH is still a
 #          fresh start.
 # clean    stops unless HEAD is RUN_SHA and the run tree is clean.
+# in_check stops unless the freeze input file still has its block 1 hash
+#          and every key and question file still matches it.
+# env_prefix sets E, the env prefix for every uv run after the cert check.
 
 T=/opt/homebrew/bin/timeout
+# The fixed start point for every live step. phase.sh and redeploy-d.sh both
+# require RUN_SHA == HEAD == this tag's commit.
+START_TAG=b1-start-2026-11-26
 CERT_SHA=bb92c6ac31c92f4f553bffd6bf093db02c858c23e111b0b4df9bafa3fdbe00d1
 B1S_NREF=sha256:1ee3af8f497081ed470b47901b3156dffe5ecd1d06467fab661db4c3815d5c9c
 KEY=eval/golden/golden_answers.json
@@ -28,7 +34,7 @@ step() { echo "$(date -u +%FT%TZ) $PHASE $*" >> "$LOG"; }
 stop() { step "STOP $*"; exit 1; }
 
 inputs() {
-  local tree
+  local tree sp
   tree="$(pwd -P)"
   [[ $GATEWAY_CHECK_USD =~ $USD_RE ]] || bad "GATEWAY_CHECK_USD is not a dollar amount"
   case "$PHASE" in
@@ -43,7 +49,8 @@ inputs() {
     *) bad "unknown phase $PHASE" ;;
   esac
   mkdir -p "$SCRATCH" || exit 1
-  case "$(cd "$SCRATCH" && pwd -P)/" in "$tree/"*) bad "SCRATCH is inside the run tree" ;; esac
+  sp="$(cd "$SCRATCH" && pwd -P)" || bad "SCRATCH unreadable"
+  case "$sp/" in "$tree/"*) bad "SCRATCH is inside the run tree" ;; esac
   D="$SCRATCH/$PHASE"
   LOG="$D/log.txt"
   R="eval/results/$BATCH"
@@ -97,12 +104,31 @@ inputs() {
 }
 
 clean() {
-  local head st p x=()
+  # data is main's data/ through a symlink, which /data/ in .gitignore does
+  # not match, so exactly that top-level entry is excluded. 3b checks the link.
+  local head st p x=(':(exclude,top)data')
   head="$(git --no-pager rev-parse HEAD < /dev/null)" || stop "git rev-parse failed, $1"
   [ "$head" = "$RUN_SHA" ] || stop "HEAD is not $RUN_SHA, $1"
   for p in ${XP[@]+"${XP[@]}"}; do x+=(":(exclude)$p"); done
-  st="$(git --no-pager status --porcelain --untracked-files=all -- . ${x[@]+"${x[@]}"} < /dev/null)" \
+  st="$(git --no-pager status --porcelain --untracked-files=all -- . "${x[@]}" < /dev/null)" \
     || stop "git status failed, $1"
   [ -z "$st" ] || stop "run tree is not clean, $1"
   step "HEAD is $RUN_SHA and the tree is clean, $1"
+}
+
+in_check() {
+  local fh
+  [ -f "$FREEZE_IN" ] || stop "no freeze input hashes, $1"
+  [ -s "$FREEZE_REF" ] || stop "no freeze reference hash, $1"
+  fh="$(shasum -a 256 "$FREEZE_IN" < /dev/null | cut -d' ' -f1)" || stop "freeze file hash, $1"
+  [ "$fh" = "$(cat "$FREEZE_REF")" ] || stop "freeze file hash $fh is not the block 1 reference, $1"
+  shasum -a 256 -c "$FREEZE_IN" >> "$LOG" 2>&1 < /dev/null \
+    || stop "key or question file changed since block 1, $1"
+  step "inputs match block 1, $1, freeze file sha256 $fh"
+}
+
+# The shell's NEO4J_* values never reach a uv run, so only MAIN_ENV sets them.
+env_prefix() {
+  E=(env -u NEO4J_URI -u NEO4J_USERNAME -u NEO4J_PASSWORD -u NEO4J_DATABASE
+    PHARMA_ENV_FILE="$MAIN_ENV" SSL_CERT_FILE="$1" PHARMA_NEO4J_INSTANCE=scored)
 }
