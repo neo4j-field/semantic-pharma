@@ -1,6 +1,6 @@
 # Draft: run the real benchmark in phases
 
-Status: draft by doq, revision 22. Revision 22 takes fab1's rev 20 review: one Databricks profile for every live step, an exact file loop in the delta report and a comment against a tree check after the link. It also states both `phase.sh` exit codes. Revision 21 adds sem1's start tag gate to `phase.sh`, with `START_TAG` in `lib.sh` for both scripts and exit 2 on a gate failure, and says the backup name comes from the run. Revision 20 applies sem1's redeploy redesign and the user's start tag rule. The redeploy compiles from the real data at the start tag, checks the compile against the committed snapshot, writes a delta report, dry-runs, deploys without pages, reruns the grants and links `data` to `MAIN_DATA`. `phase.sh` checks the link, the plan pin and A2, and runs the live Genie check on `data/semantic/databricks`. Revision 19 applies sem1's G1 ruling on revision 18: the redeploy parses no id from `deploy.out`, and the live part check after the deploy is the id proof. Revision 18 applies sem1's four rulings on revision 17 and fab1's rev 17 review: the id chain in `phase.sh` and the export's `space_id` are gone, the redeploy compares the deployed id with the configured one, and `redeploy-d.sh` is sem4's. Revision 17 adds sem1's live Genie check before the first paid call, an arm D redeploy from `RUN_SHA` before P0, and fab1's SQL pin, space id and canonical hash additions. Revision 16 takes fab1's rev 15 nit: the `scripts/runs` clean check now stops when `git status` itself fails. Revision 15 makes fab1's rev 14 fix P3: the `RUN_SHA` checks and a clean check of `scripts/runs` run before `lib.sh` is sourced. Revision 14 fixes the watcher at `scripts/runs/watch.sh`, so `WATCHER` is no longer an input, and adds sem4's script location and gateway amount checks. It also makes fab1's rev 13 fixes P1 and P2 and takes fab1's `MAIN_ENV` nit. Revision 13 applies sem1's six rulings on revision 12 and fab1's four required fixes. One script, `scripts/runs/phase.sh`, runs every phase. `RUN_SHA` is a required input, the cert path comes from the run venv, the grade count step is gone and the holdout audit is `pharma-score holdout-audit`. The hash check now fails on an empty or unknown run set. Revision 8 moves scoring to the Stage 2 `scores` flags. Revision 9 adds the B1 block input-hash check. Revision 10 adds the `sha256:` prefix to the arm N hash. Revision 11 adds the run commit and clean-tree checks, the locked sync and the freeze reference hash. Revision 12 follows the user's choices of about 20:30Z on 2026-11-25 and sem1's rulings on them. It adds the mini-B1 phase, MB1. It runs MB1 and B1 each from one script that resets Aura once and checks the go rules after every block. It also sets the run commit to the new main tip. It has fab1's review fixes, sem4's review fixes, fab2's rulings on S2 to S4, on the fail-closed reset, on the NREF and K checks and on the NREF shape check, and sem1's rulings on the six design questions. sem1 ruled that it goes in the repo as `docs/runs/b1-plan.md`, so the start tag `b1-start-2026-11-26` pins it. Any later revision is a new commit after the tag, with its own review. It is not an approval. The user approves each phase through fab2.
+Status: draft by doq, revision 23. Revision 23 adds the user's optional run-time cap, `CAP_USD`, with sem1's rulings and fab1's wording points. It also notes that results stay JSONL and CSV. Revision 22 takes fab1's rev 20 review: one Databricks profile for every live step, an exact file loop in the delta report and a comment against a tree check after the link. It also states both `phase.sh` exit codes. Revision 21 adds sem1's start tag gate to `phase.sh`, with `START_TAG` in `lib.sh` for both scripts and exit 2 on a gate failure, and says the backup name comes from the run. Revision 20 applies sem1's redeploy redesign and the user's start tag rule. The redeploy compiles from the real data at the start tag, checks the compile against the committed snapshot, writes a delta report, dry-runs, deploys without pages, reruns the grants and links `data` to `MAIN_DATA`. `phase.sh` checks the link, the plan pin and A2, and runs the live Genie check on `data/semantic/databricks`. Revision 19 applies sem1's G1 ruling on revision 18: the redeploy parses no id from `deploy.out`, and the live part check after the deploy is the id proof. Revision 18 applies sem1's four rulings on revision 17 and fab1's rev 17 review: the id chain in `phase.sh` and the export's `space_id` are gone, the redeploy compares the deployed id with the configured one, and `redeploy-d.sh` is sem4's. Revision 17 adds sem1's live Genie check before the first paid call, an arm D redeploy from `RUN_SHA` before P0, and fab1's SQL pin, space id and canonical hash additions. Revision 16 takes fab1's rev 15 nit: the `scripts/runs` clean check now stops when `git status` itself fails. Revision 15 makes fab1's rev 14 fix P3: the `RUN_SHA` checks and a clean check of `scripts/runs` run before `lib.sh` is sourced. Revision 14 fixes the watcher at `scripts/runs/watch.sh`, so `WATCHER` is no longer an input, and adds sem4's script location and gateway amount checks. It also makes fab1's rev 13 fixes P1 and P2 and takes fab1's `MAIN_ENV` nit. Revision 13 applies sem1's six rulings on revision 12 and fab1's four required fixes. One script, `scripts/runs/phase.sh`, runs every phase. `RUN_SHA` is a required input, the cert path comes from the run venv, the grade count step is gone and the holdout audit is `pharma-score holdout-audit`. The hash check now fails on an empty or unknown run set. Revision 8 moves scoring to the Stage 2 `scores` flags. Revision 9 adds the B1 block input-hash check. Revision 10 adds the `sha256:` prefix to the arm N hash. Revision 11 adds the run commit and clean-tree checks, the locked sync and the freeze reference hash. Revision 12 follows the user's choices of about 20:30Z on 2026-11-25 and sem1's rulings on them. It adds the mini-B1 phase, MB1. It runs MB1 and B1 each from one script that resets Aura once and checks the go rules after every block. It also sets the run commit to the new main tip. It has fab1's review fixes, sem4's review fixes, fab2's rulings on S2 to S4, on the fail-closed reset, on the NREF and K checks and on the NREF shape check, and sem1's rulings on the six design questions. sem1 ruled that it goes in the repo as `docs/runs/b1-plan.md`, so the start tag `b1-start-2026-11-26` pins it. Any later revision is a new commit after the tag, with its own review. It is not an approval. The user approves each phase through fab2.
 
 The plan runs the benchmark in small phases, so an early failure costs little. Each phase must pass its go rules before the next one starts. The order is P0, P1, MB1 and then B1.
 
@@ -56,7 +56,7 @@ Every phase scores the same way. One LLM grader call scores each completed run. 
 
 ## Phase caps
 
-| Phase | `SPEND_CAP` per block | `timeout` per block | Grader calls | Approval asks for |
+| Phase | Default cap per block | `timeout` per block | Grader calls | Approval asks for, at the default cap |
 |---|---|---|---|---|
 | P0 | $6 | 2,700 s | 9 | $6.20 |
 | P1 | $22 | 10,800 s | 42 | $22.92 |
@@ -64,6 +64,11 @@ Every phase scores the same way. One LLM grader call scores each completed run. 
 | B1, 5 blocks | spend so far + $30 | 14,400 s | 300 | $156.60 for all 5 blocks |
 
 - **Approval figure:** Each approval figure is the spend cap plus one grader call per run at $0.022. The MB1 figure is 2 × $15 + 36 × $0.022 = $30.79. The B1 figure is 5 × $30 + 300 × $0.022 = $156.60.
+- **Run-time cap:** The operator may set `CAP_USD` at the start of a `phase.sh` run. It replaces the default cap per block of any phase, and it can be higher or lower than the default. The user ruled this and trusts the operator to type the value. The defaults are $6 for P0, $22 for P1, $15 for MB1 and $30 for B1, each per block.
+- **Cap shape:** `CAP_USD` must be a positive decimal with at most 2 places. Any other value makes `phase.sh` exit 2 before the first command. sem1 ruled this.
+- **Cap rules:** The cap is one total for the block. In MB1 and B1 it is added to the spend so far, as the default is. It applies the same way to every arm. It is never passed to the agents. `phase.sh` reads it once, at the start of each run.
+- **Cap record:** `phase.sh` logs the cap as `cap_usd=<value> source=<default|CAP_USD>`. It also writes that line to `$D/cap.txt`. A fresh start writes the first line, and each resume appends one. So a resume may change the cap, and the file and the log record it. The operator copies the cap into `docs/freeze/<BATCH>.md`.
+- **Approval with a typed cap:** The operator is the user, who types the value. The approval covers the typed cap. Its figure is the block count × `CAP_USD` plus the grader calls at $0.022 each. `docs/freeze/<BATCH>.inputs.sha256` does not change.
 - **Spend cap scope:** The watcher's spend cap covers the agent runs, the gateway check and the wall cost. The grader is capped by `--max-calls` instead.
 - **No run limit:** Every phase sets `MAX_RUNS=999`, as B1S did. The schedule already fixes the run count, and the runner ends by itself. A run limit equal to the count would race the runner's exit, because the watcher sends SIGINT as soon as the limit is reached. The dollar cap is the only stop.
 - **Spend so far:** The watcher's spend is the sum of `cost_usd` over every attempt line in `runs.jsonl`, plus `EXTRA_USD`, plus the wall cost since `START_EPOCH`. All blocks of one batch share `eval/results/<BATCH>/runs.jsonl`. So the script computes the spend so far as that exact `cost_usd` sum at each block's start. It adds no earlier wall or grader cost, because that would loosen the cap.
@@ -137,6 +142,13 @@ case "$PHASE" in
     SEL=(--holdout-questions "$HQS") ;;
   *) bad "unknown phase $PHASE" ;;
 esac
+CAP_SRC=default
+if [ -n "${CAP_USD+x}" ]; then
+  [[ $CAP_USD =~ ^[0123456789]+(\.[0123456789]{1,2})?$ ]] \
+    && awk -v c="$CAP_USD" 'BEGIN { exit !(c > 0) }' < /dev/null \
+    || gate "CAP_USD is not a positive dollar amount with at most 2 decimal places"
+  CAP="$CAP_USD"; CAP_SRC=CAP_USD
+fi
 mkdir -p "$SCRATCH" || exit 1
 case "$(cd "$SCRATCH" && pwd -P)/" in "$(pwd -P)/"*) bad "SCRATCH is inside the run tree" ;; esac
 D="$SCRATCH/$PHASE"
@@ -182,7 +194,7 @@ if [ -z "${START_BLOCK+x}" ]; then
   START=1; RESUME=no
   [ ! -s "$LOG" ] || bad "log exists, a fresh start needs a new SCRATCH or START_BLOCK"
   [ ! -e "$R" ] || bad "batch dir $R exists"
-  for f in "$NREF_FILE" "$FREEZE_IN" "$FREEZE_REF" "$D"/block-*.done; do
+  for f in "$NREF_FILE" "$FREEZE_IN" "$FREEZE_REF" "$D/cap.txt" "$D"/block-*.done; do
     [ ! -e "$f" ] || bad "$f exists from an earlier start"; done
 else
   [ "$MULTI" = yes ] || bad "$PHASE takes no START_BLOCK"
@@ -201,15 +213,17 @@ if [ "$RESET" = yes ] && [ "$RESUME" = no ]; then
 fi
 mkdir -p "$D" || exit 1
 step "start, phase $PHASE, batch $BATCH, RUN_SHA $RUN_SHA, blocks $START to $BLOCKS, resume $RESUME, reset $RESET"
+printf 'cap_usd=%s source=%s\n' "$CAP" "$CAP_SRC" >> "$D/cap.txt" || stop "cap file"
+step "cap_usd=$CAP source=$CAP_SRC"
 ```
 
-- **Phase allow-list:** The `case` fails closed. The phase name alone sets the batch, block count, run count, cap, timeout, seed and question flags. The operator sets none of them, so no wrong pair can occur. Any other name, such as `PILOT2` or a typo, prints one line and exits 1 before any Aura call.
-- **Start tag gate:** `lib.sh` sets `START_TAG=b1-start-2026-11-26` for both scripts. Right after `lib.sh` is sourced, `phase.sh` requires `RUN_SHA` == HEAD == the tag commit. Otherwise it prints one line and exits 2, before the first log line. The earlier `RUN_SHA` shape and HEAD == `RUN_SHA` checks from commit 2 still exit 1 through `bad`. So exit 1 is a bad input or tree, and exit 2 is a start tag failure. sem1 ruled both codes.
+- **Phase allow-list:** The `case` fails closed. The phase name alone sets the batch, block count, run count, default cap, timeout, seed and question flags. The operator sets none of them except the optional `CAP_USD`, so no wrong pair can occur. Any other name, such as `PILOT2` or a typo, prints one line and exits 1 before any Aura call.
+- **Start tag gate:** `lib.sh` sets `START_TAG=b1-start-2026-11-26` for both scripts. Right after `lib.sh` is sourced, `phase.sh` requires `RUN_SHA` == HEAD == the tag commit. Otherwise it prints one line and exits 2, before the first log line. The earlier `RUN_SHA` shape and HEAD == `RUN_SHA` checks from commit 2 still exit 1 through `bad`. So exit 1 is a bad input or tree, and exit 2 is a start tag failure. sem1 ruled both codes. A bad `CAP_USD` also exits 2, through `gate`, per sem1's rev 23 ruling.
 - **Run commit input:** `RUN_SHA` is a required input. It must be 40 lowercase hex and equal HEAD, and the start line logs it. The script holds no placeholder line. sem1 ruled this.
 - **Cert input:** `CERT` is not an input. A set `CERT` stops the script. The script takes the bundle path from `certifi.where()` in the run venv after the locked sync. sem1 ruled this.
 - **Checks before the log:** Every check in this block runs before the first log line. A failed check prints one line to the operator's terminal, exits 1 and writes no log. So a rerun with the same `SCRATCH` is still a fresh start. This follows fab1's note N1.
 - **NREF:** P1 needs `NREF`, which is P0's reset hash. It must be `sha256:` and 64 lowercase hex characters. Every other phase stops if `NREF` is set. The class lists the 16 characters, not a range, so the match does not depend on the locale.
-- **Fresh start:** To stop a second reset by accident, a fresh start needs an empty log, no batch folder, no nref file, no freeze input file, no freeze reference and no done marker. A stopped phase that left any of these needs a resume or a ruling.
+- **Fresh start:** To stop a second reset by accident, a fresh start needs an empty log, no batch folder, no nref file, no freeze input file, no freeze reference, no cap file and no done marker. A stopped phase that left any of these needs a resume or a ruling.
 - **Resume:** To restart MB1 or B1 after a stop without a second reset, the operator sets `START_BLOCK=k`. The script reads `NREF` from `$D/nref.sha256` and checks its shape. Markers `block-1.done` to `block-<k-1>.done` must exist, and `block-<k>.done` must not. HEAD must still equal `RUN_SHA`. A resume skips the reset. It still needs fab2's go after the stop. sem1 ruled this.
 - **Resume at block 1:** `START_BLOCK=1` resumes a block 1 that passed its reset and hash check and then stopped. sem1 ruled these conditions:
   - **No reset:** A resume never resets.
@@ -712,7 +726,7 @@ P0 proves that the whole Stage 1 path runs on main. The path is the arm N reset,
 - **Starts when:** Every merge has been reviewed, worktrees and branches are cleaned up, main is tagged `b1-start-2026-11-26`, `RUN_SHA` is the tag commit, and the user has approved P0. The arm D redeploy has also ended with "data linked to MAIN_DATA, plan, sql and snapshot pins match" in its log.
 - **Export tool first:** `pharma-dbx genie-export` merges to main before `RUN_SHA` is set. sem3 builds it, with a recorded-fixture test first, and fab1 reviews it. sem1 ruled this.
 - **Reported as:** The results report gives P0 one pass or fail line. Its scores are not reported.
-- **P0 approval text:** "P0: 9 runs, Q1, Q7 and Q8 × arms W, D and N, once, on main. Spend cap $6 for the runs and 9 grader calls, $6.20 in all. It includes one live write to Aura instance 1: `pharma-neo reset --expect-db-id`, which wipes and rebuilds the scored graph. Aura is not paused or deleted. It also makes one live read-only Genie export before the first paid call."
+- **P0 approval text:** "P0: 9 runs, Q1, Q7 and Q8 × arms W, D and N, once, on main. Spend cap $6 per block by default, or the `CAP_USD` the operator types at the start, which the operator's approval covers. The value used is logged and frozen. It adds 9 grader calls, $6.20 in all at the default cap. It includes one live write to Aura instance 1: `pharma-neo reset --expect-db-id`, which wipes and rebuilds the scored graph. Aura is not paused or deleted. It also makes one live read-only Genie export before the first paid call."
 - **Size:** P0 has 9 runs: Q1, Q7 and Q8, times arms W, D and N, once.
 - **Who runs it:** P0 includes a reset, and only the operator runs a reset. So the operator runs `phase.sh` with `PHASE=P0`, not a session. The same holds for MB1 and B1.
 - **Go:** fab2 gives the go to P1 when every P0 go rule holds and fab1's check passes.
@@ -722,7 +736,7 @@ P0 proves that the whole Stage 1 path runs on main. The path is the arm N reset,
 P1 is the runbook's pilot. It runs all 14 eval questions on every arm once, for 42 runs. Its purpose is to find infra and contract bugs.
 
 - **Starts when:** fab2 has given the go after P0, and the user has approved P1. The operator fills `docs/freeze/PILOT.md` before the first pilot call. It stays uncommitted during the phases. The "2026-11-25, run commit" change-log entry is already in main, in `docs/analysis-plan.md`.
-- **P1 approval text:** "P1: the 42-run pilot, 14 eval questions × arms W, D and N, once. Spend cap $22 for the runs and 42 grader calls, $22.92 in all. This approval covers only the infra re-runs inside this batch. A whole new pilot, such as one after a layer fix, needs its own approval. It also makes one live read-only Genie export before the first paid call."
+- **P1 approval text:** "P1: the 42-run pilot, 14 eval questions × arms W, D and N, once. Spend cap $22 per block by default, or the `CAP_USD` the operator types at the start, which the operator's approval covers. The value used is logged and frozen. It adds 42 grader calls, $22.92 in all at the default cap. This approval covers only the infra re-runs inside this batch. A whole new pilot, such as one after a layer fix, needs its own approval. It also makes one live read-only Genie export before the first paid call."
 - **Fixes:** A fix found in P1 applies to every arm. It goes in the analysis-plan change log. A new pilot then runs as `PILOT2`, after its own approval.
 - **Layer change:** If the pilot forces a layer change, the holdout set is rewritten before B1, and the new pilot needs its own approval. If the pilot forces no layer change, nothing is rewritten.
 - **Reported as:** P1 scores do not go in the results report. The report names the pilot as a tuning step and gives its run count and infra counts only.
@@ -764,7 +778,7 @@ MB1 tests the B1 path at small size before the paid B1 runs. It runs 6 questions
 - **Reset:** MB1 resets once, before block 1. Block 2 checks the arm N hash against block 1's and makes no write.
 - **Inputs file:** MB1 writes its own `docs/freeze/MB1.inputs.sha256`. It does not reuse B1's file.
 - **Starts when:** fab2 has given the go after P1, `docs/freeze/B1.md` is recorded, and the user has approved MB1.
-- **MB1 approval text:** "MB1: 36 runs in 2 blocks, Q1, Q8, Q11, Q14, H5 and H6 × arms W, D and N, one replicate per block. Spend cap $15 per block above the spend so far, plus 36 grader calls, $30.79 in all. Block 1 starts with one live write to Aura instance 1: `pharma-neo reset --expect-db-id`, which wipes and rebuilds the scored graph. Block 2 checks the graph hash and makes no write. Aura is not paused or deleted. It also makes one live read-only Genie export before the first paid call. A resume makes one more."
+- **MB1 approval text:** "MB1: 36 runs in 2 blocks, Q1, Q8, Q11, Q14, H5 and H6 × arms W, D and N, one replicate per block. Spend cap $15 per block above the spend so far by default, or the `CAP_USD` the operator types at the start, which the operator's approval covers. The value used is logged and frozen. It adds 36 grader calls, $30.79 in all at the default cap. Block 1 starts with one live write to Aura instance 1: `pharma-neo reset --expect-db-id`, which wipes and rebuilds the scored graph. Block 2 checks the graph hash and makes no write. Aura is not paused or deleted. It also makes one live read-only Genie export before the first paid call. A resume makes one more."
 - **Reported as:** The results report gives MB1 one pass or fail line, its run count and its infra counts. Its scores are not reported.
 - **Fix after MB1:** A fix found in MB1 is a code change, so it changes the run commit. What must rerun after such a fix is a design point for sem1.
 - **Go:** fab2 gives the go to B1 when `phase.sh` with `PHASE=MB1` exits 0 and fab1's check passes.
@@ -780,10 +794,11 @@ Each block runs one replicate of all 20 questions on every arm, for 60 runs. Fiv
 - **Freeze table:** After the script ends, the operator fills the table in `docs/freeze/B1.md` from the log. Each row gives the block, commit, start and end time in UTC, and the arm N hashes.
 - **No change between blocks:** No layer, prompt, key, config or code change happens between blocks, for any reason. If something seems to need one, the phase stops and the point goes to sem1.
 - **Drift:** The drift table still compares early replicates with late ones. Its window is the full block span. The report gives each block's start and end time in UTC, and the drift table says so.
-- **Starts when:** The user has approved the B1 total of $156.60, and fab2 has given the go after MB1.
-- **B1 approval text:** "B1: five blocks of 60 runs, 20 questions × arms W, D and N, one replicate per block, in one script run. Spend cap $30 per block above the spend so far, plus 60 grader calls per block, $156.60 in all. Block 1 starts with one live write to Aura instance 1: `pharma-neo reset --expect-db-id`, which wipes and rebuilds the scored graph. Blocks 2 to 5 check the graph hash and make no write. Aura is not paused or deleted. It also makes one live read-only Genie export before the first paid call. A resume makes one more."
+- **Starts when:** The user has approved the B1 total, $156.60 at the default cap, and fab2 has given the go after MB1.
+- **B1 approval text:** "B1: five blocks of 60 runs, 20 questions × arms W, D and N, one replicate per block, in one script run. Spend cap $30 per block above the spend so far by default, or the `CAP_USD` the operator types at the start, which the operator's approval covers. The value used is logged and frozen. It adds 60 grader calls per block, $156.60 in all at the default cap. Block 1 starts with one live write to Aura instance 1: `pharma-neo reset --expect-db-id`, which wipes and rebuilds the scored graph. Blocks 2 to 5 check the graph hash and make no write. Aura is not paused or deleted. It also makes one live read-only Genie export before the first paid call. A resume makes one more."
 - **Stop inside B1:** A stop ends the script. The next step waits for fab2's go, and a resume uses `START_BLOCK`.
 - **After block 5:** `report` on all 300 runs gives the B1 result.
+- **Results format:** The results stay JSONL and CSV. An analysis export comes after B1. The user picks its format then.
 
 ### Guards removed in revision 12
 
@@ -795,7 +810,7 @@ The user asked to drop the guards that existed only for hand-started blocks. The
 - **P2 rerun branch:** The branch that let a P2 rerun find the freeze input file and check it is gone. A fresh start now needs no freeze file, and a resume uses `START_BLOCK`.
 - **Go between blocks:** fab2's and fab1's go between blocks is gone. The script's checks after each block replace it.
 - **Operator row per block:** The operator's freeze-table row after each block is gone. The operator fills the rows from the log after the script.
-- **Phase values as inputs:** `BATCH`, `PLANNED`, `CAP`, `TIMEOUT`, `SEED` and `SELECT` are no longer inputs. The phase `case` sets them. This is my change, not a ruling, and fab1 reviews it.
+- **Phase values as inputs:** `BATCH`, `PLANNED`, `CAP`, `TIMEOUT`, `SEED` and `SELECT` are no longer inputs. The phase `case` sets them. This is my change, not a ruling, and fab1 reviews it. Revision 23 adds `CAP_USD` back as an optional override of the default cap, per the user.
 
 ### Removed in revision 13
 
@@ -848,7 +863,7 @@ Any one of these stops the phase. The next step waits for a ruling from fab2, or
 
 ## Who approves what
 
-- **Paid spend:** The user approves P0, P1, MB1 and the B1 total, through fab2. Each approval uses the text and figure in its phase section. No ruling in this plan is an approval.
+- **Paid spend:** The user approves P0, P1, MB1 and the B1 total, through fab2. Each approval uses the text and figure in its phase section. An approval with a typed `CAP_USD` covers the figure at that cap. No ruling in this plan is an approval.
 - **Aura write:** The P0, MB1 and B1 approvals each name one live Aura write.
 - **Go between phases:** fab2 gives each go after fab1 checks the phase output.
 - **Stops and resumes:** fab2 rules on an infra or grader stop and gives the go for a resume. sem1 rules on a design stop.
@@ -883,4 +898,6 @@ Any one of these stops the phase. The next step waits for a ruling from fab2, or
 - **Rev 21 rulings by sem1:** `START_TAG=b1-start-2026-11-26` lives in `lib.sh`, used by both scripts. `phase.sh` requires `RUN_SHA` == HEAD == the tag commit and exits 2 otherwise. `redeploy-d.sh` computes `before-<8 hex>` at run time from the snapshot it replaces. Gate failures exit 2 in both scripts. Other checks before the log exit 1.
 - **fab1 on rev 20:** fab1 approved rev 20 and template v12 in design. Revision 21 takes N2, exit 2 on the gate. Revision 22 takes S1, one Databricks profile for every live step in both scripts, and nits N1, the exact file loop, and N4, the no-treeok comment. N3, the literal tag name in the tag dialog, is fab2's.
 - **Pinned at the tag:** sem1 ruled that this plan and the freeze template go in the repo, in doq's last merge, so the tag pins them. Any later revision is a new commit after the tag, with its own review.
+- **User, run-time cap:** The user asked for an optional cap at run time that can raise or lower the default. The user trusts the operator to type the value. The results stay JSONL and CSV, and the user picks an analysis export format after B1.
+- **Rev 23 rulings by sem1:** sem1 named the input `CAP_USD`. It replaces the per-block cap of any phase. A value that is not a positive decimal with at most 2 places exits 2. The cap used is logged as `cap_usd=<value> source=<default|CAP_USD>`, written to `$D/cap.txt` and copied into the freeze file. A resume appends a line to `cap.txt`. `<BATCH>.inputs.sha256` does not change. fab1 added that the cap is one block total, applies the same to every arm, is never passed to the agents and is read once per run. sem4 builds it in `phase.sh`.
 - **Approvals:** None of these rulings is an approval. P0, P1, MB1 and B1 each need the user, through fab2.

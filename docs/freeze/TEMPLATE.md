@@ -1,6 +1,6 @@
 # Freeze record: B1
 
-Template by doq, version 12. sem1 ruled that it goes in the repo as `docs/freeze/TEMPLATE.md`, so the start tag `b1-start-2026-11-26` pins it. Any later version is a new commit after the tag, with its own review. The operator fills it after a clean pilot and before MB1. The operator fills the Blocks table from the B1 log after `phase.sh` with `PHASE=B1` ends. PILOT.md has the same fields, without the Blocks table. Every `<...>` is a value to fill. No value in this file may be a secret, an Aura URI, a host, a user or a password.
+Template by doq, version 13. sem1 ruled that it goes in the repo as `docs/freeze/TEMPLATE.md`, so the start tag `b1-start-2026-11-26` pins it. Any later version is a new commit after the tag, with its own review. The operator fills it after a clean pilot and before MB1. The operator fills the Blocks table from the B1 log after `phase.sh` with `PHASE=B1` ends. PILOT.md has the same fields, without the Blocks table. Every `<...>` is a value to fill. No value in this file may be a secret, an Aura URI, a host, a user or a password.
 
 - **Run commit:** The harness runs from main commit `<full sha>` (`<short sha>`, "<subject>"). The command `git -C <run tree> rev-parse HEAD` printed it.
 - **Start tag:** The commit of tag `b1-start-2026-11-26` is `<full sha>`. It equals the run commit. The command `git -C <run tree> rev-parse 'refs/tags/b1-start-2026-11-26^{commit}'` printed it.
@@ -24,6 +24,7 @@ Template by doq, version 12. sem1 ruled that it goes in the repo as `docs/freeze
 - **Watcher:** The watcher is at repo path `scripts/runs/watch.sh`, fixed by the run commit. Its exact command line is `<command line, no secret values>`.
 - **Phase script:** `scripts/runs/phase.sh` ran with `PHASE=B1` and `RUN_SHA` set to the run commit. The run commit fixes its contents. Its exact start command is `<command line, no secret values>`. It ran all 5 blocks in one run, with resumes `<none, or START_BLOCK values and fab2's go>`.
 - **Schedule:** The batch is B1, arms W D N, 20 questions, seed 7, with `--holdout-questions eval/questions/holdout.yaml`. Block k runs replicate k, so 60 runs per block and 300 in all.
+- **Cap:** The cap per block was `cap_usd=<value> source=<default or CAP_USD>`, copied from `$SCRATCH/B1/cap.txt`. The default for B1 is $30 per block. If a resume changed the cap, this line gives each `cap.txt` line in order, with the block it started at.
 - **Reset command:** The exact command line is `<command line, no secret values>`.
 - **Run command:** The exact command line for block k is `<command line, no secret values>`.
 - **Grade commands:** The exact command lines are `<first call>` and `<rest>`. The script took each block's count from its jq count. It made no count call.
