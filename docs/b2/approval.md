@@ -1,6 +1,6 @@
 # B2 approval record
 
-**Status:** NOT APPROVED
+**Status:** APPROVED
 
 The operator approves this record once, by changing the status line to `**Status:** APPROVED` and committing it. The launch script's `setup` refuses to start until the line reads that way and every hash below matches. The text of each item comes from section 11 of `docs/plans/fix-benchmarking.md`.
 
