@@ -52,6 +52,7 @@
       "Bash(git log)",
       "Bash(git log *)",
       "Bash(git merge-tree *)",
+      "Bash(git merge-base *)",
       "Bash(git show *)",
       "Bash(git rev-parse *)",
       "Bash(git branch)",

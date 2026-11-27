@@ -29,7 +29,9 @@ Every brief you write states both.
 
 ## How one branch moves
 
-1. **Brief:** Write `docs/b2/briefs/<name>.md` and commit it on `b2` before the builder starts, because the fence reads it from `b2`. A brief gives:
+Before the first builder starts, push `b2` with `git push origin b2` and run `uv run python scripts/b2/ci_wait.py b2 <b2 SHA> < /dev/null`. It must exit 0. CI's checks job reads `origin/b2`, so no branch run passes until it exists.
+
+1. **Brief:** Write `docs/b2/briefs/<name>.md`, commit it on `b2` and push `b2` with `git push origin b2` before the builder starts. CI's fence reads the brief from `origin/b2`. A brief gives:
    - the goal and the acceptance rules;
    - a fenced `paths` block listing the paths the branch may touch, one per line. Matching `tests/` paths and the docs the brief names are added for you;
    - the docs to update, the checks to run and the expected size, at most about 400 changed lines;
@@ -41,10 +43,11 @@ Every brief you write states both.
    - `git rev-parse wp/<name>` equals the reported tip.
    - `<worktree>/.fast-checks.txt` starts with `tip: <that SHA>` and `tree: clean`, and ends with `CLEAN`.
    - `uv run python scripts/b2/ci_wait.py wp/<name> <sha> < /dev/null` exits 0. Run it in the background and wait for its notice.
+   - **After a `git merge b2`:** When the builder merged `b2` after the review of tip R, the new tip needs no new review only when all four hold: `git rev-parse <tip>^1` is R; `git merge-base --is-ancestor <tip>^2 b2` succeeds; `git rev-parse --verify -q <tip>^3` fails, so the merge has two parents; and `git rev-parse <tip>^{tree}` equals the first line of `git merge-tree --write-tree R <tip>^2`. Then the tip is that clean merge and nothing else. If any fails, run steps 4 and 5 again.
    If one fails, send the builder back once with what is wrong. That is not a fix round.
 5. **Review:** Start a fresh `reviewer` in the background. Give it the brief path, the branch, the tip SHA, the worktree path and the merge base. Never give it the builder's summary or your view of the diff.
 6. **Fix round:** On CHANGES REQUESTED, send the findings word for word to the same builder with SendMessage, then repeat steps 4 and 5 with a new reviewer. After 2 rounds, merge as is, cut scope or drop the branch, and log the ruling.
-7. **Merge:** Run `git merge-base --is-ancestor b2 <sha>`. It must succeed, so the branch holds the `b2` tip and its CI run tested the tree that lands on `b2`. The guard blocks a merge of any other branch. If it fails, the builder runs `git merge b2` in its worktree and pushes. With a conflict, steps 4 and 5 repeat. With none, step 4 repeats. Builders never rebase, because force pushes are denied. Then `git merge --no-ff wp/<name>` on `b2`. The message names the branch, the reviewed tip SHA, APPROVED and the CI run. Push `b2` with `git push origin b2`, then run `uv run python scripts/b2/ci_wait.py b2 <new b2 SHA> < /dev/null` in the background. A red run on `b2` is a stop: write a `docs/b2/blocked.md` entry and merge nothing else until a fix branch makes `b2` green. A budget FAIL there means the next branch for that package cuts lines.
+7. **Merge:** Run `git merge-base --is-ancestor b2 <sha>`. If it fails, run `git diff --name-only <sha>...b2`. The branch may merge when it holds the `b2` tip, or when every path that diff names is under `docs/`, so `b2` moved on only by docs, which run no tests. Then its CI run tested the code that lands on `b2`. The guard blocks a merge of any other branch. Otherwise the builder runs `git merge b2` in its worktree and pushes, and step 4 repeats with its after-merge check. Builders never rebase, because force pushes are denied. Then `git merge --no-ff <sha>` on `b2`, with the checked SHA, never the branch name, so the merge takes the commit you checked. The message names the branch, the reviewed tip R, the merged tip, APPROVED and the CI run. Push `b2` with `git push origin b2`, then run `uv run python scripts/b2/ci_wait.py b2 <new b2 SHA> < /dev/null` in the background. A red run on `b2` is a stop: write a `docs/b2/blocked.md` entry and merge nothing else until a fix branch makes `b2` green. A budget FAIL there means the next branch for that package cuts lines.
 8. **After the merge:** Tick the plan item, update the board, then `git worktree remove <path>` and `git branch -d wp/<name>`.
 
 ## Limits

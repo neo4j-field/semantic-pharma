@@ -584,8 +584,9 @@ def check_merge(args: list[str], where: Path) -> None:
 
 
 def check_up_to_date(args: list[str], where: Path) -> None:
-    """In the lead's worktree, a merge brings in only a branch that already holds
-    the b2 tip. The merged tree is then the tree CI tested on that branch."""
+    """In the lead's worktree, a merge brings in only a branch that holds the b2
+    tip, or lacks only b2 commits that change docs/. The merged tree is then the
+    tree CI tested on that branch, apart from docs, which run no tests."""
     if MERGE_STATE_FLAGS & set(args):
         return
     revs = positional(args, MERGE_OPTS_WITH_VALUE)
@@ -593,10 +594,14 @@ def check_up_to_date(args: list[str], where: Path) -> None:
         block("name the branch to merge")
     for rev in revs:
         # Exit 1 means rev lacks HEAD; a failure blocks the same way.
-        if git_out(where, "merge-base", "--is-ancestor", "HEAD", rev) is None:
+        if git_out(where, "merge-base", "--is-ancestor", "HEAD", rev) is not None:
+            continue
+        # The paths b2 changed since it and rev split.
+        lacked = git_must(where, "diff", "--name-only", f"{rev}...HEAD").split()
+        if not all(path.startswith("docs/") for path in lacked):
             block(
-                f"{rev} does not hold the b2 tip, so its CI run did not test the "
-                "merge; the builder merges b2, pushes and waits for CI again"
+                f"{rev} lacks b2 commits outside docs/, so its CI run did not "
+                "test the merge; the builder merges b2, pushes and waits for CI"
             )
 
 

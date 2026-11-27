@@ -15,8 +15,9 @@ the query can read no other file. It writes the absolute path of the SQL file
 and each loaded file to --log, one per line, so the lead can check the reads
 against the author allow list. It prints one JSON row per line, then the row
 count and run time. With --transpile it also turns the SQL into that dialect
-with sqlglot and reports any error. It sets temp_directory to /tmp and installs
-no extensions.
+with sqlglot and reports any error. Its temp_directory is a new empty folder
+that it removes at the end, because DuckDB lets a query read that folder even
+with external access off. It installs no extensions.
 
 It is standalone: it imports only the standard library, duckdb and sqlglot,
 never src/, so the authors' small venv runs it. The catalog names are literals.
@@ -27,6 +28,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -54,10 +56,11 @@ def sources(data: Path) -> list[Source]:
     return found
 
 
-def connect(found: list[Source]) -> duckdb.DuckDBPyConnection:
-    """An in-memory DuckDB holding every data file, with file access then off."""
+def connect(found: list[Source], temp: Path) -> duckdb.DuckDBPyConnection:
+    """An in-memory DuckDB holding every data file, with file access then off.
+    temp is its temp folder, which a query can still read, so keep it empty."""
     con = duckdb.connect(
-        config={"temp_directory": "/tmp", "autoinstall_known_extensions": False}
+        config={"temp_directory": str(temp), "autoinstall_known_extensions": False}
     )
     for catalog in ("pharma_demo", "supply_demo", "knowledge"):
         con.execute(f"ATTACH ':memory:' AS {catalog}")
@@ -96,11 +99,15 @@ def main(argv: list[str] | None = None) -> int:
     found = sources(DATA)
     paths = [args.sql_file, *(src[4] for src in found)]
     args.log.write_text("".join(f"{p.resolve()}\n" for p in paths))
-    started = time.perf_counter()
-    cursor = connect(found).execute(sql)
-    names = [col[0] for col in cursor.description or []]
-    rows = cursor.fetchall()
-    seconds = time.perf_counter() - started
+    with (
+        tempfile.TemporaryDirectory(prefix="duck-") as temp,
+        connect(found, Path(temp)) as con,
+    ):
+        started = time.perf_counter()
+        cursor = con.execute(sql)
+        names = [col[0] for col in cursor.description or []]
+        rows = cursor.fetchall()
+        seconds = time.perf_counter() - started
     for row in rows:
         print(json.dumps(dict(zip(names, row, strict=True)), default=str))
     print(f"-- {len(rows)} rows in {seconds:.3f} s")

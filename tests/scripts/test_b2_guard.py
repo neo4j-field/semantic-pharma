@@ -370,14 +370,29 @@ def test_merge_before_b2a_is_not_checked(merge_repo: Path) -> None:
     assert not _blocked(rules.check_bash, "git merge code", merge_repo, None)
 
 
+def _b2_gains(repo: Path, path: str) -> None:
+    (repo / path).parent.mkdir(exist_ok=True)
+    (repo / path).write_text("new\n")
+    _git(repo, "add", path)
+    _git(repo, "commit", "-q", "-m", f"b2 gains {path}")
+
+
 def test_the_lead_merges_only_a_branch_that_holds_the_b2_tip(
     merge_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(rules, "LEAD_TREE", merge_repo)
+    sha = subprocess.run(
+        ["git", "-C", str(merge_repo), "rev-parse", "code"],
+        capture_output=True, text=True, check=True,
+    ).stdout.strip()  # fmt: skip
     merge = "git merge --no-ff -m 'merge code' code"
     assert not _blocked(rules.check_bash, merge, merge_repo, None)
-    _git(merge_repo, "commit", "-q", "--allow-empty", "-m", "b2 moves on")
+    _b2_gains(merge_repo, "docs/board.md")
+    assert not _blocked(rules.check_bash, merge, merge_repo, None)
+    assert not _blocked(rules.check_bash, f"git merge --no-ff {sha}", merge_repo, None)
+    _b2_gains(merge_repo, "scripts/y.py")
     assert _blocked(rules.check_bash, merge, merge_repo, None)
+    assert _blocked(rules.check_bash, f"git merge --no-ff {sha}", merge_repo, None)
     assert _blocked(rules.check_bash, "git merge docs-only", merge_repo, None)
     assert _blocked(rules.check_bash, "git merge no-such-branch", merge_repo, None)
     assert _blocked(rules.check_bash, "git merge", merge_repo, None)

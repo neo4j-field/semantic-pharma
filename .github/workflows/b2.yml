@@ -9,8 +9,10 @@
 # /opt/homebrew/bin/timeout, so it links that path to GNU timeout, and the
 # guard reads files at its tree paths under ~/projects/neo4j-field, so it runs
 # the suite from a copy of the checkout at the lead's path, next to a stand-in
-# main tree. TMPDIR sits outside /tmp, as it does on macOS, because duck.py
-# leaves /tmp readable as its temp folder.
+# main tree. TMPDIR sits outside /tmp, as it does on macOS.
+#
+# A newer push to a wp/<name> branch cancels its older run. A b2 run always
+# runs to the end, because the lead waits on each b2 tip it pushes.
 # scripts/b2/ci_wait.py waits for this run and prints the result. No step needs a secret or reaches
 # Databricks, Fabric, Aura or a model.
 name: B2
@@ -24,7 +26,7 @@ permissions:
 
 concurrency:
   group: b2-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/b2' }}
 
 jobs:
   checks:
@@ -49,6 +51,8 @@ jobs:
 
       - name: Make a local b2
         run: |
+          git rev-parse --verify -q origin/b2 > /dev/null \
+            || { echo "origin/b2 is missing: the lead pushes b2 first"; exit 1; }
           if [ "$(git rev-parse --abbrev-ref HEAD)" != b2 ]; then
             git branch -f b2 origin/b2
           fi

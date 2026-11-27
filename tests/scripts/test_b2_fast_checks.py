@@ -340,6 +340,10 @@ def test_the_ci_matrix_runs_every_shard() -> None:
         str(s.get("run", "")) for s in workflow["jobs"]["checks"]["steps"]
     )
     assert f"fast_checks.py {fc.NO_PYTEST_FLAG}" in checks
+    # A newer push cancels an older run on a wp branch, never on b2.
+    cancel = workflow["concurrency"]["cancel-in-progress"]
+    assert cancel == "${{ github.ref != 'refs/heads/b2' }}"
+    assert "origin/b2 is missing" in checks
 
 
 def test_the_tests_job_gives_the_kit_the_mac_layout() -> None:

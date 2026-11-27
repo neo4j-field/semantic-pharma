@@ -4,6 +4,7 @@ import ast
 import importlib.util
 import json
 import sys
+import tempfile
 from pathlib import Path
 from types import ModuleType
 
@@ -70,11 +71,36 @@ def test_query_reads_every_catalog_and_logs_each_file(
     ]
 
 
-def test_a_query_cannot_read_other_files(tmp_path: Path, data: Path) -> None:
-    other = tmp_path / "other.csv"
-    other.write_text("a\n1\n")
-    with pytest.raises(duckdb.Error):
-        _run(tmp_path, f"SELECT * FROM read_csv('{other}')")
+# /tmp on purpose: the test shows a query cannot read it.
+@pytest.mark.parametrize("folder", ["/tmp", tempfile.gettempdir(), None])  # noqa: S108
+def test_a_query_cannot_read_other_files(
+    tmp_path: Path, data: Path, folder: str | None
+) -> None:
+    """Not even under /tmp or the system temp folder, where other sessions keep
+    scratch files."""
+    with tempfile.TemporaryDirectory(dir=folder or tmp_path) as where:
+        other = Path(where) / "other.csv"
+        other.write_text("a\n1\n")
+        with pytest.raises(duckdb.Error):
+            _run(tmp_path, f"SELECT * FROM read_csv('{other}')")
+
+
+def test_the_private_temp_folder_is_gone_after_a_run(
+    tmp_path: Path, data: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made: list[str] = []
+    real = tempfile.TemporaryDirectory
+
+    def spy(prefix: str) -> tempfile.TemporaryDirectory[str]:
+        folder = real(prefix=prefix)
+        made.append(folder.name)
+        return folder
+
+    monkeypatch.setattr(duck.tempfile, "TemporaryDirectory", spy)
+    assert _run(tmp_path, "SELECT 1 AS x")[0] == 0
+    (name,) = made
+    assert Path(name).name.startswith("duck-")
+    assert not Path(name).exists()
 
 
 def test_a_query_that_does_not_transpile_fails(
