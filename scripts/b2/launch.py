@@ -52,6 +52,8 @@ WATCHER_TMUX = "b2-watcher"
 BRANCH = "b2"
 APPROVED = "**Status:** APPROVED"
 HASH_LINE = re.compile(r"^([0-9a-f]{64})  (\S+)$", re.MULTILINE)
+# Files that must each have a pin line, so a new guard or kit test is pinned too.
+MUST_PIN = ("tests/scripts/test_b2_*.py",)
 GIT_ENV = {
     "GIT_TERMINAL_PROMPT": "0",
     "GIT_SSH_COMMAND": "ssh -o BatchMode=yes",
@@ -114,12 +116,19 @@ def hash_failures() -> list[str]:
     pins = HASH_LINE.findall(text)
     if not pins:
         return ["the approval record lists no hashes"]
-    return [
+    failures = [
         f"{path} does not match its pinned hash"
         for digest, path in pins
         if not (ROOT / path).is_file()
         or hashlib.sha256((ROOT / path).read_bytes()).hexdigest() != digest
     ]
+    pinned = {path for _, path in pins}
+    found = sorted(
+        p.relative_to(ROOT).as_posix()
+        for pattern in MUST_PIN
+        for p in ROOT.glob(pattern)
+    )
+    return failures + [f"{path} is not pinned" for path in found if path not in pinned]
 
 
 def check_tree() -> int:

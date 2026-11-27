@@ -82,12 +82,18 @@ def _not_approved(root: Path) -> None:
     path.write_text(path.read_text().replace("APPROVED", "NOT APPROVED"))
 
 
+def _unpinned_test(root: Path) -> None:
+    (root / "tests" / "scripts").mkdir(parents=True)
+    (root / "tests" / "scripts" / "test_b2_new.py").write_text("x = 1\n")
+
+
 REFUSALS: list[tuple[Callable[[Path], object], str]] = [
     (_not_approved, "does not say **Status:** APPROVED"),
     (lambda root: (root / PINNED).write_text("changed\n"), "CLAUDE.md does not match"),
     (lambda root: (root / PINNED).unlink(), "CLAUDE.md does not match"),
     (lambda root: (root / ".env").write_text("A=1\n"), "the worktree has a .env"),
     (lambda root: _git(root, "switch", "-q", "-c", "main"), "is on main, not b2"),
+    (_unpinned_test, "tests/scripts/test_b2_new.py is not pinned"),
 ]
 
 
