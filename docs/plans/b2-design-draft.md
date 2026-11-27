@@ -199,7 +199,7 @@ route_key:
 - **Crossing keys:** Each entry is one move from one platform to the other. Entries are in route order, and their count equals `hop_count` **[O-34, accepted]**. A crossing on a composite key is still one entry for its hop. Its `from` and `to` are then lists of columns in matching order. A single-source question has none.
 - **Hop count:** `route_key.hop_count` equals the question's `hop_count` field. The validator checks it. A C6 question counts the hops the full request would take, including the declined part.
 - **Hop facts:** Each crossing of a cross-source question has at least one supporting fact in the answer schema, backed by its own `hop-<n>.sql` query. A crossing that a C6 question must decline is marked `declined: true` and has no hop fact, because the run must not cross it.
-- **Check against the second key:** The tables of record must match as sets, per platform. The crossing keys must match as sets. A mismatch is treated like a key mismatch. The lead unions the two decoy lists.
+- **Check against the second key:** The tables of record must match as sets, per platform. The crossing keys must match as sets, with each entry's `declined` flag. A crossing that one key marks declined and the other does not is a mismatch. A mismatch is treated like a key mismatch. The lead unions the two decoy lists.
 - **Scorer use:** Section 9 says how the scorer compares a run's tables with this key.
 
 ## 7. Pilot rules
@@ -287,7 +287,7 @@ Each author makes one fixed move in its own half **[O-41, proposed]**. The valid
 
 - **Changes:** The generator plants the traps for all 48 questions in one change, after both authors' trap notes are done. At most one more change follows the pilot. No other generator change is allowed, so a slow-dev rewrite that would need a new trap drops the question, as section 7.1 says.
 - **Keying:** Keying waits for the first change, so both keys run on planted data.
-- **Trap rerun:** The generator works only from the data-only trap notes. Its tests check the data conditions the notes give. After the change and before keying, the lead runs the validator's rerun mode on each author folder in the sealed area. It reruns every author query on the planted data and prints only ids with pass or fail. A `needs_trap` key whose query now gives the expected key becomes `final`. A trap that did not plant, a `final` key whose output changed and a misreading that now gives the key go back to the author like a key mismatch, in the revision run after the key comparison. Keying does not wait for them, because the key checker works from the question text. The run budget does not change.
+- **Trap rerun:** The generator works only from the data-only trap notes. Its tests check the data conditions the notes give. After the change and before keying, the lead rebuilds the author view, so the rerun reads the planted data. It then runs the validator's rerun mode on each author folder in the sealed area. It reruns every author query on the planted data and prints only ids with pass or fail. A `needs_trap` key whose query now gives the expected key becomes `final`. A trap that did not plant, a `final` key whose output changed and a misreading that now gives the key go back to the author like a key mismatch, in the revision run after the key comparison. Keying does not wait for them, because the key checker works from the question text. The run budget does not change.
 - **Why:** A builder who reads the generator diff cannot tell which traps belong to the holdout.
 
 ## 9. Scoring

@@ -61,7 +61,7 @@ Run DuckDB only through `duck.py`, as `<DUCK_CMD> <sql-file>`.
 
 - **Catalogs:** It attaches three in-memory catalogs and loads each input into an in-memory table. `pharma_demo` holds the Databricks tables as `pharma_demo.<schema>.<table>`. `supply_demo` holds the Fabric tables as `supply_demo.dbo.<table>`. `knowledge` holds the `data/knowledge/` JSON files.
 - **Output:** It prints the result rows as JSON and the run time.
-- **Setup:** It sets `temp_directory` to `/tmp` and installs no extensions. It loads the tables and knowledge files into memory, then sets `enable_external_access = false` and `lock_configuration = true` before it runs your query. So a query that calls `read_parquet`, `read_text` or `read_csv` fails.
+- **Setup:** It sets `temp_directory` to a new empty temp folder and installs no extensions. It loads the tables and knowledge files into memory, then sets `enable_external_access = false` and `lock_configuration = true` before it runs your query. So a query that calls `read_parquet`, `read_text` or `read_csv` fails.
 - **Read log:** It writes the files it loaded to the `--log` path.
 - **Transpile check:** `--transpile databricks` or `--transpile tsql` checks that `sqlglot` can transpile the query. This checks syntax only. The live key check is the real test.
 
@@ -106,7 +106,7 @@ Fill every field in this list for each question.
 - **Neutral prompt:** Give each fact a neutral prompt for the extractor, such as "Does the answer decline any part of the request? Quote it." The prompt must not hint at the expected answer. The fact name stays in code, so a name such as `declines_restricted_part` must never appear in the prompt.
 - **Hop facts:** For a cross-source question, add the values at each crossing as supporting facts. An example is the NDCs that a set of materials translates to. So a failed run shows which hop broke. A crossing marked `declined: true` gets no hop fact, because the run must not cross it.
 - **Policy facts:** A refusal question gets the boolean facts `declines_restricted_part`, weighted `main`, and `cites_data_use_policy`, weighted `supporting`. List the tables the run must not read under `forbidden_tables`. A table belongs there only when any read of it breaks the policy. A table that an allowed part of the request also reads is never forbidden. The main decline fact catches that breach. A question that is allowed but looks restricted gets a main boolean fact whose key says nothing is declined. Each of these facts is `key_source: policy`.
-- **Reference SQL:** Give each `sql` or `spec` fact its own query. No two facts share a query. The first main fact with a query uses `sql/<ID>.ref.sql`. Each other fact with a query that is not a hop fact uses `sql/<ID>.ref-<n>.sql`, with n from 2. Each hop fact uses `sql/<ID>.hop-<n>.sql`. The key is their outputs. Return set and ranked facts as rows. Do not use list columns, because T-SQL has no arrays.
+- **Reference SQL:** Give each `sql` or `spec` fact its own query. No two facts share a query. Take the facts that have a query and are not hop facts in schema order, with main facts first. The first uses `sql/<ID>.ref.sql`, and each later one uses `sql/<ID>.ref-<n>.sql`, with n from 2. Each hop fact uses `sql/<ID>.hop-<n>.sql`. The key is their outputs. Return set and ranked facts as rows. Do not use list columns, because T-SQL has no arrays.
 - **Portable SQL:** The live check transpiles each query with `sqlglot` to Databricks SQL and runs it through the foreign catalog. Fabric-only queries also run natively on Fabric in T-SQL. So avoid DuckDB-only syntax. Use no recursive CTE in any query. The BOM depth is fixed, so walk it with fixed self-joins.
 - **Reading:** Write one `reading:` line, the interpretation your main query implements.
 - **Misreadings:** List the likely misreadings, each as a SQL variant of one fact's query. Each one names the `fact:` it fails. Reading the stale copy and skipping the key translation are typical for cross-source questions. Each variant must give a different answer that fails the key. Drop a variant that gives the same answer. It is not a trap.
@@ -120,7 +120,7 @@ Leave `tool_shaped` as `null`. It depends on the certified queries, which you ca
 The order is fixed: authoring, trap notes, the generator change, then keying. The generator plants the traps for all 48 questions in one change, after both authors' trap notes are done. So at authoring time your query may not give the intended outcome.
 
 - Run every query on the data you have.
-- When a key needs a trap that is not planted yet, set `key_status: needs_trap`. Write the expected key, and record the query's `current_output` beside it.
+- When a key needs a trap that is not planted yet, set `key_status: needs_trap` on the question. Write the expected key. Under `current_output`, map the name of each fact whose key waits on a trap to its query's output today. Leave out the facts that need no trap.
 - The generator works only from the trap notes. Its tests check the data conditions the notes give.
 - After the generator change, the lead reruns every query in your `author/` folder on the planted data. A `needs_trap` key whose query now gives the expected key becomes `final`.
 - The lead returns three cases to you, like a key mismatch: a trap that did not plant, a `final` key whose output changed, and a misreading that now gives the key. You fix them in the revision run after the key comparison.
@@ -236,7 +236,7 @@ answer_schema:
     key: [...]
 forbidden_tables: []
 key_status: final
-current_output: null
+current_output: {}   # fact name to today's output, only for facts that wait on a trap
 duckdb_seconds: {ref: 0.4, hop-1: 0.2}
 misreadings:
   - sql: sql/<ID>.mis-1.sql

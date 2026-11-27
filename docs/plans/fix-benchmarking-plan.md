@@ -262,7 +262,7 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
   - It prints the rows as JSON and the run time.
   - It loads the tables and knowledge files into memory, then sets `enable_external_access = false` and `lock_configuration = true` before it runs the query file. So SQL can read no other file. A test checks that a query calling `read_text` fails.
   - It takes `--log <path>` and writes the files it loaded there, so the lead can check reads against the allow list. Each author passes a path in its own sealed folder, because Codex cannot write the worktree.
-  - It sets the temp folder to `/tmp` and installs no extensions.
+  - It sets `temp_directory` to a new empty temp folder and installs no extensions.
   - It is standalone. It and `check_questions.py` import only the standard library, `duckdb`, `sqlglot`, `pydantic` and `pyyaml`, never anything from `src/`. The validator needs `pyyaml` for the question files. B1's `src/pharma_data/golden/db.py` imports `pharma_data.spec` and `pharma_semantic.shared.manifest`, which are outside the author worktree, so it is not copied. `duck.py` names its catalogs as literals. The validator carries its own copy of the question model. A test asserts that neither script imports from `src/`.
   - `<VENV_PYTHON>` is one small venv with only those four packages, not the project venv. It has no `pyarrow`, because DuckDB reads parquet itself.
   - With `--transpile databricks` or `--transpile tsql`, it also checks the `sqlglot` transpile. This catches parse errors and a few unsupported functions only, because `sqlglot` accepts almost any DuckDB SQL. The live key check is the real test.
