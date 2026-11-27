@@ -90,6 +90,7 @@ The plan is in [MB1](../benchmark-overview.md#mb1). The batch is `MB1`, in 2 blo
 
 - [ ] **Approval dialog:** The user approved MB1 at `<fill>` UTC, for `<fill>` USD.
 - [ ] **Cap:** `cap.txt` has one line per start or resume. They read `<fill>`. The cap source is `<fill>`, and the cap is `<fill>` USD per block.
+- [x] **Tag move:** At 02:50:11 UTC on 2026-11-27, the user approved the push and the tag move after the full `tests/scripts` suite passed. The suite passed 1027 tests at `d5c337c`. The later commits up to `d4944e9` change `docs/` only. Main was pushed from `097ed82` to `d4944e9`. The tag `b1-start-2026-11-26` was made again at 02:59:48 UTC as an annotated tag on `d4944e945e12fc85ab82afaf06678d666741166e` and pushed by name with a force push. P0 and P1 ran at `097ed82`. From `097ed82` to `d4944e9`, the diff changes `.gitignore`, `docs/`, `scripts/runs/`, `src/pharma_eval/`, `tests/pharma_eval/` and `tests/scripts/` only.
 - [ ] **Run commit:** `RUN_SHA`, HEAD and the tag commit are all `<fill>`.
 - [ ] **Times:** The phase started at `<fill>` UTC and ended at `<fill>` UTC.
 - [ ] **Reset:** The reset ran once, before block 1. The arm N reference hash is `<fill>`, from `$SCRATCH/MB1/nref.sha256`.
