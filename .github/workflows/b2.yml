@@ -4,8 +4,13 @@
 # line budgets and the scope fence. The fence and the budgets diff against b2,
 # so it fetches the full history and makes a local b2 from origin/b2. The tests
 # job runs the whole suite in one job per shard of scripts/b2/fast_checks.py,
-# and a kit test keeps the matrix equal to its shards. The run scripts call
-# /opt/homebrew/bin/timeout, so the tests job links that path to GNU timeout.
+# and a kit test keeps the matrix equal to its shards. The tests job gives the
+# kit the layout of the operator's Mac: the run scripts call
+# /opt/homebrew/bin/timeout, so it links that path to GNU timeout, and the
+# guard reads files at its tree paths under ~/projects/neo4j-field, so it runs
+# the suite from a copy of the checkout at the lead's path, next to a stand-in
+# main tree. TMPDIR sits outside /tmp, as it does on macOS, because duck.py
+# leaves /tmp readable as its temp folder.
 # scripts/b2/ci_wait.py waits for this run and prints the result. No step needs a secret or reaches
 # Databricks, Fabric, Aura or a model.
 name: B2
@@ -63,11 +68,21 @@ jobs:
       fail-fast: false
       matrix:
         shard: [0, 1, 2, 3, 4]
+    defaults:
+      run:
+        working-directory: /home/runner/projects/neo4j-field/semantic-pharma-b2
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Copy the tree to the lead's path
+        working-directory: ${{ github.workspace }}
+        run: |
+          mkdir -p ~/projects/neo4j-field/semantic-pharma/runs-local
+          : > ~/projects/neo4j-field/semantic-pharma/runs-local/aura1-db-id.txt
+          cp -a . ~/projects/neo4j-field/semantic-pharma-b2
 
       - name: Set up uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
@@ -78,12 +93,14 @@ jobs:
       - name: Install
         run: uv sync --locked
 
-      - name: Link the macOS tool paths
+      - name: Link the macOS timeout path
         run: |
           sudo mkdir -p /opt/homebrew/bin
           sudo ln -sf "$(command -v timeout)" /opt/homebrew/bin/timeout
 
       - name: Tests
+        env:
+          TMPDIR: ${{ runner.temp }}
         run: uv run --no-sync python scripts/b2/fast_checks.py --shard ${{ matrix.shard }} < /dev/null
 
       - name: Show the result

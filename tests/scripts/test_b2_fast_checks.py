@@ -342,11 +342,19 @@ def test_the_ci_matrix_runs_every_shard() -> None:
     assert f"fast_checks.py {fc.NO_PYTEST_FLAG}" in checks
 
 
-def test_the_tests_job_links_the_timeout_the_run_scripts_call() -> None:
+def test_the_tests_job_gives_the_kit_the_mac_layout() -> None:
     workflow = yaml.safe_load((_REPO / ".github/workflows/b2.yml").read_text())
-    runs = [str(s.get("run", "")) for s in workflow["jobs"]["tests"]["steps"]]
+    job = workflow["jobs"]["tests"]
+    steps = job["steps"]
+    runs = [str(s.get("run", "")) for s in steps]
+    shard = next(i for i, r in enumerate(runs) if "--shard" in r)
     link = next(i for i, r in enumerate(runs) if "/opt/homebrew/bin/timeout" in r)
-    assert link < next(i for i, r in enumerate(runs) if "--shard" in r)
+    copy = next(i for i, r in enumerate(runs) if "semantic-pharma-b2" in r)
+    assert link < shard
+    assert copy < shard
+    lead = Path(job["defaults"]["run"]["working-directory"])
+    assert lead.parts[-3:] == ("projects", "neo4j-field", "semantic-pharma-b2")
+    assert steps[shard]["env"]["TMPDIR"] == "${{ runner.temp }}"
 
 
 def test_a_failed_check_keeps_the_tail_it_was_given(tmp_path: Path) -> None:

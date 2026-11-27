@@ -1,0 +1,11 @@
+#!/bin/bash
+# Test stat. The run helpers call the BSD form `stat -f %m <file>...` for a
+# file's change time. On macOS this passes every call to /usr/bin/stat. On a
+# GNU system, such as the CI runner, it runs that form as `stat -c %Y`, the
+# GNU spelling, and passes any other call through.
+set -euo pipefail
+if [ "${1-}" = -f ] && [ "${2-}" = %m ] && /usr/bin/stat -c %Y / > /dev/null 2>&1; then
+  shift 2
+  exec /usr/bin/stat -c %Y "$@"
+fi
+exec /usr/bin/stat "$@"
