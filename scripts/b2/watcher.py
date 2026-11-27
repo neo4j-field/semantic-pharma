@@ -9,7 +9,10 @@ Every 5 minutes it:
   stop marker. While the marker exists it never resumes or nudges the lead.
 - resumes the lead through `launch.py resume` when no claude process holds the
   lead's session id, at most 3 times an hour. Past that it logs a stop and
-  never resumes again until the watcher itself is restarted.
+  never resumes again until the watcher itself is restarted. A ug process that
+  holds the id is a lead still starting, because ug execs claude in the same
+  process after its auth check. The watcher then logs it and does not resume.
+  On the next tick a ug process that is still there gets a stop notice.
 - nudges the lead in its tmux session with the fixed nudge when the lead is
   idle: its transcript and subagent files are unchanged for 30 minutes and it
   runs no shell child. Claude Code keeps helper children such as MCP servers
@@ -54,6 +57,8 @@ STAGE_STOP = STATE / "stage-stop"
 TRANSCRIPTS = Path.home() / ".claude" / "projects"
 LAUNCH = Path(__file__).resolve().parent / "launch.py"
 TMUX = "/opt/homebrew/bin/tmux"
+# The same ug as launch.py's UG; a test keeps the two equal.
+UG = "/Users/ryanknight/.local/bin/ug"
 LEAD_TMUX = "b2-lead"
 # The same text as launch.py's NUDGE; a test keeps the two equal.
 NUDGE = (
@@ -165,6 +170,12 @@ def lead_pids(sid: str, procs: list[Proc]) -> list[int]:
     ]
 
 
+def starting_pids(sid: str, procs: list[Proc]) -> list[int]:
+    """ug processes whose arguments hold the lead's session id. ug runs as
+    `python <ug> claude ...` until it execs claude."""
+    return [p.pid for p in procs if UG in p.words[:2] and sid in p.words]
+
+
 def has_shell_child(pids: list[int], procs: list[Proc]) -> bool:
     return any(
         p.ppid in pids and p.words and Path(p.words[0]).name in SHELLS for p in procs
@@ -231,7 +242,13 @@ def check_lead(state: State, now: float) -> None:
     sid = SESSION_FILE.read_text(encoding="utf-8").strip()
     procs = processes()
     pids = lead_pids(sid, procs)
-    if not pids:
+    if not pids and (starting := starting_pids(sid, procs)):
+        for pid in starting:
+            if state.first("ug-start", str(pid)):
+                log(f"the lead is starting under ug, pid {pid}, so no resume")
+            elif state.first("ug-stuck", str(pid)):
+                alert(f"stop: the lead's ug process {pid} has not started claude")
+    elif not pids:
         resume(state, now)
     elif idle_for(sid, now) >= IDLE_S and not has_shell_child(pids, procs):
         nudge()
