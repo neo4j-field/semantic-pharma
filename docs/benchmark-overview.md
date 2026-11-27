@@ -140,9 +140,9 @@ The benchmark runs in four phases, so an early failure costs little. Each phase 
 
 ### Where the results go
 
-- **Batch results:** Each batch writes to `eval/results/<BATCH>/`. It holds `runs.jsonl`, `transcripts/`, `raw/`, `grades.jsonl`, `audit.jsonl`, `scores.csv` and `report.md`.
-- **Freeze files:** The freeze files go in `docs/freeze/`.
-- **Phase logs:** Each phase logs to `$SCRATCH/<PHASE>/`, outside the repo.
+- **Batch results:** Each batch writes to `$SCRATCH/results/<BATCH>/`. `SCRATCH` is one attempt folder, `runs-local/set-<N>`, which git ignores. It holds `runs.jsonl`, `transcripts/`, `raw/`, `grades.jsonl`, `audit.jsonl`, `scores.csv` and `report.md`. Where the results are committed after B1 is not ruled yet.
+- **Freeze files:** The freeze input hashes go in `$SCRATCH/freeze/<BATCH>.inputs.sha256`. The freeze records go in `docs/freeze/`.
+- **Phase logs:** Each phase logs to `$SCRATCH/<PHASE>/`.
 - **Formats:** The results stay JSONL and CSV. The format for an agent-analysis export is chosen after B1.
 
 ## 9. Why each test step keeps the comparison fair
@@ -151,7 +151,7 @@ The benchmark is fair when every arm gets the same questions, the same setup and
 
 - **Holdout:** To catch a layer tuned to the eval set, six extra questions come from an author who never read the layers. Their scores sit in their own section and never count toward the eval mean. A gap between an arm's eval and holdout means would show tuning. To keep holdout answers out of the eval results, `grade` and `scores` check each run's holdout flag against the key they score it with. A mismatch stops before any call.
 - **Repeats:** To measure how much answers vary, each arm answers each question 5 times. One run per question cannot tell a real gap from luck.
-- **Seeded order:** To spread time effects evenly, the runs follow a seeded random order across arms, shuffled once per replicate. A slow hour or a service change then hits every arm alike. The fixed seed makes the order repeatable. The script checks that running block by block keeps the same order as one batch.
+- **Seeded order:** To spread time effects evenly, the runs follow a seeded random order across arms, shuffled once per replicate. A slow hour or a service change then hits every arm alike. The fixed seed makes the order repeatable.
 - **Blind grader:** To keep the grader from favoring an arm, tool names and layer words are scrubbed from each answer first. The grader sees the question, the check rule, the golden answer and the scrubbed answer. It never sees the arm.
 - **SQL facts cap:** To score how an answer was found, the scorer reads each run's own SQL. A run that reads a forbidden table, or never reads a required one, scores at most 0.5. Code computes this cap, so the grader's judgment cannot move it.
 - **Freeze and hashes:** To prove every run used the same setup, the operator records a freeze file before the scored runs. It gives the run commit, the grader pin, the hashes of the key and question files and the layer hashes. Every run records its data and layer hashes, and the script stops when one differs. One mean must never mix two setups.

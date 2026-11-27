@@ -95,7 +95,7 @@ The plan is in [MB1](../benchmark-overview.md#mb1). The batch is `MB1`, in 2 blo
 - [ ] **Reset:** The reset ran once, before block 1. The arm N reference hash is `<fill>`, from `$SCRATCH/MB1/nref.sha256`.
 - [ ] **Blocks:** The block table gives each block's runs, infra attempts, grades, `context_too_long` runs, checks and spend.
 - [ ] **Stops and resumes:** The stops table lists each stop and each `START_BLOCK` resume with its ruling. It says none when there was no stop.
-- [ ] **Results:** The results are in `eval/results/MB1/`.
+- [ ] **Results:** The results are in `runs-local/set-<fill>/results/MB1/`, which git ignores.
 - [ ] **Freeze record:** The freeze record is [B1.md](../freeze/B1.md).
 - [ ] **Scores reported:** MB1 scores are not reported.
 - [ ] **Filled by:** This section was filled in commit `<fill>`.
@@ -107,6 +107,7 @@ The plan is in [MB1](../benchmark-overview.md#mb1). The batch is `MB1`, in 2 blo
 
 | UTC | Stop or resume | Block | Ruling |
 |---|---|---|---|
+| 22:07:13 | `STOP holdout audit exit 1, block 1`, in `fab2-scratch/phases-3` at `097ed82`. The audit flagged a public table name as a holdout-only phrase. It appears in Q8's public key and in H6's check text. | 1 | At 23:13:43 UTC the user chose to drop public key phrases from the audit's shingles. Commit `8adf048` has the fix. MB1 starts again as a fresh attempt in `runs-local/set-<fill>`, with a new reset. |
 | `<fill>` | | | |
 
 ## B1
@@ -120,7 +121,7 @@ The plan is in [B1](../benchmark-overview.md#b1). The batch is `B1`, in 5 blocks
 - [ ] **Reset:** The reset ran once, before block 1. Its post-reset hash is the arm N reference in [B1.md](../freeze/B1.md).
 - [ ] **Blocks:** The block table gives each block's runs, infra attempts, grades, `context_too_long` runs, checks and spend.
 - [ ] **Stops and resumes:** The stops table lists each stop and each `START_BLOCK` resume with its ruling. It says none when there was no stop.
-- [ ] **Results:** The results are in `eval/results/B1/`.
+- [ ] **Results:** The results are in `runs-local/set-<fill>/results/B1/`, which git ignores.
 - [ ] **Freeze record:** The freeze record is [B1.md](../freeze/B1.md).
 - [ ] **Scores reported:** B1 scores are reported. Its report is the benchmark result.
 - [ ] **Filled by:** This section was filled in commit `<fill>`.
