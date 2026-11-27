@@ -14,7 +14,7 @@ These rules apply to every session in the B2 worktree: the lead, every builder, 
 ### Stages
 
 - B2 runs in stages of 4 to 5 hours, as the plan's Stages section says. The operator starts each stage, and a stage start is a go to continue, not a new approval.
-- At the end of a stage the lead commits `docs/b2/stages/stage-<n>.md`, writes the stage number to `runs-local/b2/stage-stop` and stops. The operator starts the next stage with `uv run python scripts/b2/launch.py next`.
+- At the end of a stage the lead commits `docs/b2/stages/stage-<n>.md`, writes the stage name, such as O2, to `runs-local/b2/stage-stop` and stops. The operator starts the next stage with `uv run python scripts/b2/launch.py next`.
 
 ### Keep the implementation simple and in scope
 
@@ -45,7 +45,7 @@ The lead stops a track and writes one `blocked.md` entry when any of these happe
 - A live action is not on the approved list.
 - A new dependency is not on the approved list.
 - A change outside `docs/` is needed after B2.a starts.
-- The pilot shows a ceiling a second time.
+- The pilot shows a ceiling or a floor a second time.
 - P0 fails twice.
 - A section fails its go rules twice.
 - A live step fails twice.
@@ -124,6 +124,6 @@ A command that waits for input never exits, so no notice ever comes and the sess
 - The run budget is 1 authoring run, 4 revision runs, 2 keying runs and 3 rekey runs. Each run gets 2 attempts, one try and one retry. The script counts the attempts in the sealed budget file and refuses a third one. The audit log records each run.
 - A run succeeds only with exit 0, which means the question validator passed on its outputs. A run that exits 0 but fails the validator is a failed attempt.
 - An auth failure is an infra stop, exit 5. The script checks auth before the run and again after a run that fails. An infra stop uses no attempt and never starts the Claude fallback. The script logs it to the watcher log, and the lead copies it into `blocked.md`. Only a model-side failure counts toward the fallback.
-- If Codex fails twice on one run, the Claude author writes the rest of that half and a fresh Claude key checker keys it, so those keys are same-model keys. Each question's author field records who wrote it.
+- If Codex authoring fails twice on the model side, the Claude author writes the rest of that half. Codex still keys those questions if its keying runs work. Only if they fail twice too does a fresh Claude key checker key them, so those keys are same-model keys. Each question's author and key fields record who did it.
 - After each Codex run and each Claude key checker run, the lead runs `/Users/ryanknight/projects/neo4j-field/semantic-pharma-b2/scripts/b2/codex-readcheck.sh`. It prints only paths, never question text.
 - The lead copies only the question text into the key checker's folder. A checker never sees the other model's SQL or route key until both keys exist.

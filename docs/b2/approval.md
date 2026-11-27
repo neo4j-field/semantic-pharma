@@ -71,7 +71,7 @@ Codex writes half the questions and keys the other half. This sends the business
 | Rekey runs | 3, timeout 3600 s each |
 | Attempts per run | 2; a third attempt is refused |
 
-The script refuses any other ug or Codex version. An update during B2 is a stop that waits for the operator's re-approval. A run succeeds only when the question validator passes on its outputs. A failed `ug auth-token` is an infra stop: it uses no attempt, writes a line to the watcher log and `blocked.md`, and never starts the Claude fallback.
+The script refuses any other ug or Codex version. An update during B2 is a stop that waits for the operator's re-approval. A run succeeds only when the question validator passes on its outputs. A failed `ug auth-token` is an infra stop. It uses no attempt and never starts the Claude fallback. The script writes a line to the watcher log, and the lead copies it into `blocked.md`.
 
 ## Lead
 
