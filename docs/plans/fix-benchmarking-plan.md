@@ -362,9 +362,9 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
 - [x] In the smoke test, check that the small four-package venv runs `duck.py` and `check_questions.py` from an author view, and record its path.
 - [x] In the smoke test, run one Codex exec with a short timeout, then check with `ps` that no `codex` process is left. If one is, the script runs ug in its own process group and kills the group on timeout. The smoke found a Codex tool child left in its own process group, which a group kill misses. So after every run the script also finds any process whose working folder is under the sealed area's `codex/` folder, kills it and logs the kill. Only one Codex run happens at a time. A test reruns the short-timeout case and asserts nothing is left.
 - [ ] Check that B1's `azure-rk-knight` profile does not use the token cache ug refreshes, and whether ug locks its home files.
-- [ ] In the smoke test, print the effective rules and hooks with project settings only, run the real command shapes from a sample brief, make one commit and push one throwaway branch.
+- [x] In the smoke test, print the effective rules and hooks with project settings only, run the real command shapes from a sample brief, make one commit and push one throwaway branch.
 - [x] Run the offline checks on the kit.
-- [ ] Have a fresh reviewer subagent review the kit.
+- [x] Have a fresh reviewer subagent review the kit.
 - [x] Write the approval record with the file hashes.
 - [ ] The operator reads the setup files and approves once.
 - [ ] Run the launch script's setup and start.
@@ -376,7 +376,7 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
 
 **Validation:** The smoke test log, the reviewer's APPROVED on the kit's SHA and the launch script's status output.
 
-**Status:** In progress. The kit tip is `41562f9` on `b2`, local only, and its full gate is CLEAN.
+**Status:** In progress. The fresh review and olliz's re-checks are done. The ucode-settings key list and launch check, C-12 and the exact author rules are in. On 2026-11-27 the operator chose to approve the record once olliz OKs the new tip, and to push `b2`. The operator runs the launch.
 
 **Notes:**
 - **Author views:** They are plain copied folders, not git worktrees.
@@ -384,8 +384,8 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
 - **Subagents:** A subagent inherits the allow rules, and the hook sees its `agent_id` and `agent_type`. The Notification hook is untested, because no prompt can appear in `dontAsk` mode.
 - **Leftover process:** The short-timeout run left a Codex tool child in its own process group. The script now also kills any process whose working folder is under the sealed `codex/` folder.
 - **Token cache:** The token cache and lock check is blocked. ug writes its two home files without a lock.
-- **Push:** The throwaway branch push is not done, because every push needs the operator.
-- **Reviews:** olliz reviewed the kit three times, and every finding is applied. The stale B1 test line from `c7a0e7b` is fixed on `b2`. The same fix goes on main after B1.
+- **Push:** On 2026-11-27, with the operator's go, the throwaway branch `b2-smoke-push` was pushed under the launch git env with no prompt. It points at `c7a0e7b`, which was already on origin. The operator deletes it from their own shell.
+- **Reviews:** olliz reviewed the kit three times, and every finding is applied. A fresh reviewer then listed 18 fixes, all applied. The permission classifier first denied two parts, the key list for `~/.claude/ucode-settings.json` and the launch check of that file. On 2026-11-27 the operator approved them, and both are in. olliz's last rounds closed redirect gaps after `cd`, `pushd` and inside `sh -c` or `eval` bodies, and OK'd the result. The stale B1 test line from `c7a0e7b` is fixed on `b2`. The same fix goes on main after B1.
 
 ### Phase 2: design doc
 

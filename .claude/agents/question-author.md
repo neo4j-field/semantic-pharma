@@ -91,7 +91,7 @@ Each author writes 24 questions: 12 cross-source, 8 single-source and 4 dev.
 | Dev, single-source | 1 | 2 | As above. |
 
 - **Platforms:** Of your 8 single-source questions, 5 touch only Databricks and 3 only Fabric.
-- **Dev skills:** Your dev questions lean to C2, C4 and C5.
+- **Dev skills:** Every one of your cross-source dev questions is C2, C4 or C5. The validator checks it.
 - **Difficulty:** Your 20 scored questions are 4 easy, 8 medium and 8 hard. Your 4 dev questions are 1 easy, 1 medium and 2 hard.
 - **Policy kinds:** GPT's S6 question is a partial decline. Claude's S6 question looks restricted but is allowed. Of GPT's 2 C6 questions, one is allowed and looks restricted, and the other is a decline. Claude's C6 question is a decline. So each author writes at least one decline and one question that is allowed but looks restricted.
 
@@ -100,7 +100,7 @@ Each author writes 24 questions: 12 cross-source, 8 single-source and 4 dev.
 Fill every field in this list for each question.
 
 - **Identity:** Fill `id`, `set`, `skill`, `platforms`, `difficulty`, `hop_count`, `author`, `role`, `purpose` and `question`. The author is `GPT` or `Claude`. Use `set: dev` for dev questions and `set: eval` for the rest. A seeded draw later moves 8 scored questions to holdout. Take roles and purposes from the business spec.
-- **Hop count:** A hop is one move from one platform to the other. A single-source question has 0 hops. Spread your 12 cross-source questions across 1 to 4 hops. A C6 question is cross-source by skill. Its hop count is the route the full request would take, including the part that must be declined. Hop count is one input to difficulty.
+- **Hop count:** A hop is one move from one platform to the other. A single-source question has 0 hops. Spread your 12 cross-source questions across 1 to 4 hops. The validator checks these exact rules on your 12 cross-source questions. They cover every hop count from 1 to 4 at least once. At least 3 have 1 hop. At least 4 have 3 or more hops, with at least one at 3 and one at 4. At least 2 of those with 3 or more hops have a skill other than C2. Removing any 2 of those non-C2 questions still leaves one question with 3 hops and one with 4. A C6 question is cross-source by skill. Its hop count is the route the full request would take, including the part that must be declined. Hop count is one input to difficulty.
 - **Route key:** List the tables of record on each platform, the decoy and stale tables, each key that crosses and the hop count.
 - **Answer schema:** List each fact with its name, type, tolerance, weight and key source. A type is `value`, `set`, `ranked_list` or `boolean`. A weight is `main` or `supporting`. The strict score needs every main fact.
 - **Key source:** A fact whose query reads only the warehouse catalogs gets `key_source: sql`. A fact whose query reads the `knowledge` catalog gets `key_source: spec`. A decline fact, a policy cite fact and a nothing-is-declined fact get `key_source: policy`. A `policy` fact has no SQL. It gives `policy_cite`, the business spec's policy section it rests on. The live key check skips each `spec` and `policy` fact and lists it. The validator counts the `spec` facts, and the report lists them.
