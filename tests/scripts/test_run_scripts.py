@@ -2648,3 +2648,182 @@ def test_preflight_refuses_a_bad_input(tree: Tree, env: dict[str, str]) -> None:
         e = {"SCRATCH": str(tree.scratch), **GIT_ENV, **env}
         ran = _helper(bash, "phase-preflight.sh", e, cwd=tree.root)
         assert (ran.code, ran.out) == (2, "")
+
+
+# phase-check.sh: the runbook's end-of-phase list, run over a phase's SCRATCH.
+
+
+def _check(tree: Tree, name: str, console: str | None = "exit 0") -> list[Ran]:
+    """Run phase-check.sh under each bash, after writing the operator's console."""
+    if console is not None:
+        (tree.scratch / f"{name}.console").write_text(f"phase output\n{console}\n")
+    env = {"PHASE": name, "SCRATCH": str(tree.scratch), **GIT_ENV}
+    runs = [_helper(b, "phase-check.sh", env, cwd=tree.root) for b in BASHES]
+    for ran in runs:
+        assert "fake-db-id" not in ran.out + ran.err
+        assert not any(ln.startswith("reset:") for ln in ran.out.splitlines())
+    return runs
+
+
+@pytest.mark.parametrize("name", ["P0", "P1", "MB1", "B1"])
+def test_phase_check_passes_a_finished_phase(
+    phase: Phase, tree: Tree, name: str
+) -> None:
+    if name == "B1":
+        (tree.scratch / "MB1").mkdir()
+        (tree.scratch / "MB1/nref.sha256").write_text(f"{NREF}\n")
+    _passed(_go(phase, name), name)
+    for ran in _check(tree, name):
+        assert (ran.code, _fails(ran)) == (0, []), ran.out
+        lines = ran.out.splitlines()
+        assert lines[-1] == "ALL PASS: every item passes"
+        assert f"commit: {tree.sha}" in lines
+        assert "docs-only commits after RUN_SHA: 0" in lines
+        assert f"script run 1: HEAD {tree.sha}, 0 docs-only commits" in lines
+        assert "PASS script run 1: gateway-check ok" in lines
+        for k in range(1, BLOCKS[name] + 1):
+            assert f"PASS block {k} arm N hash {NREF}" in lines
+            assert f"block {k}: infra attempts 0 of {PLANNED[name]} runs" in lines
+        if BLOCKS[name] > 1:
+            h = _sha(_freeze(tree, BATCH[name]))
+            assert f"freeze file sha256: {h}" in lines
+        if name == "B1":
+            assert "block 5: arm N hash equals MB1 reference: yes" in lines
+
+
+def test_phase_check_fails_a_stopped_phase(phase: Phase, tree: Tree) -> None:
+    _stopped(
+        phase("MB1", EVAL_AT="2", EVAL_CTL="18"), "MB1", "no run to grade, block 2"
+    )
+    for ran in _check(tree, "MB1", console="exit 1"):
+        assert ran.code == 1
+        fails = _fails(ran)
+        assert fails[:2] == [
+            f"FAIL console {tree.scratch}/MB1.console ends in exit 0",
+            "FAIL STOP line: STOP no run to grade, block 2",
+        ]
+        assert "FAIL block 2 go rules pass" in fails
+        assert "FAIL block 1 go rules pass" not in fails
+        assert ran.out.splitlines()[-1] == f"CHECK FAILED: {len(fails)} items fail"
+
+
+def test_phase_check_passes_a_resumed_phase(phase: Phase, tree: Tree) -> None:
+    _stopped(
+        phase("MB1", EVAL_AT="2", EVAL_CTL="18"), "MB1", "no run to grade, block 2"
+    )
+    _passed(phase("MB1", START_BLOCK="2"), "MB1")
+    for ran in _check(tree, "MB1"):
+        assert (ran.code, _fails(ran)) == (0, []), ran.out
+        assert "NOTE 1 STOP lines in earlier script runs, before a resume" in ran.out
+        for i in (1, 2):
+            assert f"PASS script run {i}: clean at script start" in ran.out
+
+
+@pytest.mark.parametrize("console", [None, "exit 1", "exit 0 later"])
+def test_phase_check_needs_the_console_exit_line(
+    phase: Phase, tree: Tree, console: str | None
+) -> None:
+    _passed(phase("P0"), "P0")
+    for ran in _check(tree, "P0", console=console):
+        assert ran.code == 1
+        assert _fails(ran) == [f"FAIL console {tree.scratch}/P0.console ends in exit 0"]
+
+
+@pytest.mark.parametrize("env", [{"PHASE": "X1"}, {"PHASE": "MB1"}])
+def test_phase_check_refuses_a_bad_input(tree: Tree, env: dict[str, str]) -> None:
+    # MB1 has no log in this SCRATCH.
+    for bash in BASHES:
+        e = {"SCRATCH": str(tree.scratch), **GIT_ENV, **env}
+        ran = _helper(bash, "phase-check.sh", e, cwd=tree.root)
+        assert (ran.code, ran.out) == (2, "")
+
+
+def _log_lines(tree: Tree, name: str) -> list[str]:
+    return (tree.scratch / name / "log.txt").read_text().splitlines()
+
+
+def _write_log(tree: Tree, name: str, lines: list[str]) -> None:
+    (tree.scratch / name / "log.txt").write_text("".join(f"{ln}\n" for ln in lines))
+
+
+def test_phase_check_notes_a_b1_hash_that_differs_from_mb1(
+    phase: Phase, tree: Tree
+) -> None:
+    (tree.scratch / "MB1").mkdir()
+    (tree.scratch / "MB1/nref.sha256").write_text("sha256:" + "b" * 64 + "\n")
+    _passed(phase("B1"), "B1")
+    for ran in _check(tree, "B1"):
+        assert (ran.code, _fails(ran)) == (0, []), ran.out
+        for k in range(1, 6):
+            assert (
+                f"NOTE block {k} arm N hash differs from the MB1 reference,"
+                " report it to the user"
+            ) in ran.out.splitlines()
+
+
+def test_phase_check_fails_a_b1_with_no_mb1_line(phase: Phase, tree: Tree) -> None:
+    _passed(phase("B1"), "B1")
+    for ran in _check(tree, "B1"):
+        assert ran.code == 1
+        want = [
+            f"FAIL block {k} arm N hash equals MB1 reference line" for k in range(1, 6)
+        ]
+        assert _fails(ran) == want
+
+
+def test_phase_check_passes_a_resume_with_no_block_start_check(
+    phase: Phase, tree: Tree
+) -> None:
+    # The first run stops at block 2's clean check, before its inputs check.
+    _stopped(
+        phase("MB1", EVAL_AT="2", EVAL_CTL="18"), "MB1", "no run to grade, block 2"
+    )
+    lines = _log_lines(tree, "MB1")
+    cut = lines.index(
+        next(ln for ln in lines if ln.endswith(" MB1 block 2 of 2 starts"))
+    )
+    _write_log(tree, "MB1", [*lines[: cut + 1], f"{STAMP} MB1 STOP tree is not clean"])
+    _passed(phase("MB1", START_BLOCK="2"), "MB1")
+    assert not any(
+        " MB1 inputs match block 1, block 2 start" in ln
+        for ln in _log_lines(tree, "MB1")
+    )
+    for ran in _check(tree, "MB1"):
+        assert (ran.code, _fails(ran)) == (0, []), ran.out
+        assert "PASS block 2 inputs match block 1 at start or resume" in ran.out
+
+
+def test_phase_check_notes_a_run_that_stopped_before_its_block(
+    phase: Phase, tree: Tree
+) -> None:
+    _stopped(
+        phase("MB1", EVAL_AT="2", EVAL_CTL="18"), "MB1", "no run to grade, block 2"
+    )
+    _stopped(
+        phase("MB1", START_BLOCK="2", UV_FAIL="gateway-check"),
+        "MB1",
+        "gateway-check exit 3",
+    )
+    _passed(phase("MB1", START_BLOCK="2"), "MB1")
+    for ran in _check(tree, "MB1"):
+        assert (ran.code, _fails(ran)) == (0, []), ran.out
+        lines = ran.out.splitlines()
+        assert (
+            "NOTE script run 2 stopped before a block start, so its start lines are"
+            " not checked"
+        ) in lines
+        assert "PASS script run 3: gateway-check ok" in lines
+        assert "NOTE 2 STOP lines in earlier script runs, before a resume" in lines
+
+
+def test_phase_check_fails_a_block_run_without_its_start_lines(
+    phase: Phase, tree: Tree
+) -> None:
+    _passed(phase("MB1"), "MB1")
+    lines = _log_lines(tree, "MB1")
+    _write_log(
+        tree, "MB1", [ln for ln in lines if not ln.endswith(" MB1 gateway-check ok")]
+    )
+    for ran in _check(tree, "MB1"):
+        assert ran.code == 1
+        assert _fails(ran) == ["FAIL script run 1: gateway-check ok"]
