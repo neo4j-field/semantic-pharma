@@ -329,7 +329,7 @@ GREF = "sha256:" + "e" * 64
 PROFILE = "fake-profile"
 # Each phase's PLANNED, which the stub schedule prints per replicate.
 PLANNED = {"P0": 9, "P1": 42, "MB1": 18, "B1": 60}
-BLOCKS = {"P0": 1, "P1": 1, "MB1": 2, "B1": 5}
+BLOCKS = {"P0": 1, "P1": 1, "MB1": 2, "B1": 3}
 BATCH = {"P0": "SMOKE3", "P1": "PILOT", "MB1": "MB1", "B1": "B1"}
 _certifi = find_spec("certifi")
 assert _certifi is not None and _certifi.origin is not None
@@ -915,7 +915,8 @@ def test_phase_makes_a_missing_scratch_folder(phase: Phase, tree: Tree) -> None:
         ("P1", {"NREF": NREF, "START_BLOCK": "1"}, "P1 takes no START_BLOCK"),
         ("MB1", {"START_BLOCK": "0"}, "START_BLOCK is not 1 to 2"),
         ("MB1", {"START_BLOCK": "3"}, "START_BLOCK is not 1 to 2"),
-        ("B1", {"START_BLOCK": "01"}, "START_BLOCK is not 1 to 5"),
+        ("B1", {"START_BLOCK": "01"}, "START_BLOCK is not 1 to 3"),
+        ("B1", {"START_BLOCK": "4"}, "START_BLOCK is not 1 to 3"),
         ("P0", {"AURA1_DB_ID": ""}, "AURA1_DB_ID is not set, and the reset needs it"),
         ("MB1", {"AURA1_DB_ID": ""}, "AURA1_DB_ID is not set, and the reset needs it"),
         ("B1", {"MAIN_ENV": "/nowhere/.env"}, "no MAIN_ENV file"),
@@ -1643,8 +1644,8 @@ def test_phase_stops_without_a_reset_identity_line(phase: Phase, tree: Tree) -> 
          f"arm N hash sha256:{OTHER_HEX} is not {NREF}, block 1, {NEW}"),
         ("MB1", {"NEO_AT": "2", "NEO_BEFORE": OTHER_HEX},
          f"arm N hash sha256:{OTHER_HEX} is not {NREF}, block 2, {NEW}"),
-        ("B1", {"NEO_AT": "5", "NEO_BEFORE": "x"},
-         "arm N hash is not 64 lowercase hex, block 5"),
+        ("B1", {"NEO_AT": "3", "NEO_BEFORE": "x"},
+         "arm N hash is not 64 lowercase hex, block 3"),
         ("P0", {"UV_FAIL": "pharma-neo check"}, "neo check exit 3, block 1"),
         ("MB1", {"UV_FAIL": "b2-n-before"}, "before snapshot exit 3, block 2"),
         ("P1", {"UV_FAIL": "b1-n-before"}, "before snapshot exit 3, block 1"),
@@ -1718,7 +1719,8 @@ def test_phase_b1_compares_arm_n_with_the_mb1_reference(
     if mb1:
         same = "yes" if mb1 == NREF else "no"
         assert said == [
-            f"B1 block {k} arm N hash equals MB1 reference: {same}" for k in range(1, 6)
+            f"B1 block {k} arm N hash equals MB1 reference: {same}"
+            for k in range(1, BLOCKS["B1"] + 1)
         ]
     else:
         assert said == []
@@ -1740,25 +1742,22 @@ def test_phase_checks_each_later_block_start(phase: Phase, tree: Tree) -> None:
 def test_phase_resume_checks_each_block_after_the_first(
     phase: Phase, tree: Tree
 ) -> None:
-    _resume(tree, NREF, [1, 2])
-    ran = phase("B1", START_BLOCK="3")
+    _resume(tree, NREF, [1])
+    ran = phase("B1", START_BLOCK="2")
     _passed(ran, "B1")
     starts = [ln for ln in ran.log if "the tree is clean, block" in ln]
-    assert starts == [_clean("B1", tree.sha, f"block {k} start") for k in (3, 4, 5)]
+    assert starts == [_clean("B1", tree.sha, f"block {k} start") for k in (2, 3)]
     checks = [ln.split(", freeze")[0] for ln in ran.log if "inputs match" in ln]
     assert checks == [
-        "B1 inputs match block 1, resume at block 3",
+        "B1 inputs match block 1, resume at block 2",
+        "B1 inputs match block 1, block 2 before grade",
+        "B1 inputs match block 1, block 2 before scores",
+        "B1 inputs match block 1, block 3 start",
         "B1 inputs match block 1, block 3 before grade",
         "B1 inputs match block 1, block 3 before scores",
-        "B1 inputs match block 1, block 4 start",
-        "B1 inputs match block 1, block 4 before grade",
-        "B1 inputs match block 1, block 4 before scores",
-        "B1 inputs match block 1, block 5 start",
-        "B1 inputs match block 1, block 5 before grade",
-        "B1 inputs match block 1, block 5 before scores",
     ]
-    # Only the runs of blocks 3 to 5 get a grade call, and none from blocks 1 and 2.
-    assert "B1 block 3 runs to grade 60" in ran.log
+    # Only the runs of blocks 2 and 3 get a grade call, and none from block 1.
+    assert "B1 block 2 runs to grade 60" in ran.log
     # A resume does not rerun the graph check. The snapshot hash must equal NREF.
     assert not [ln for ln in ran.log if "neo check" in ln]
     assert not [ln for ln in ran.log if "reset" in ln.split(",")[0]]
@@ -1860,7 +1859,7 @@ def test_phase_stops_unless_the_after_hash_matches(
         ("MB1", {"EVAL_AT": "2", "EVAL_INFRA": "2"},
          "infra attempts 2 exceed 10% of 18, block 2"),
         ("MB1", {"EVAL_AT": "1", "EVAL_LOST": "1"}, "block 1 finished 17 of 18 runs"),
-        ("B1", {"EVAL_AT": "4", "EVAL_LOST": "6"}, "block 4 finished 54 of 60 runs"),
+        ("B1", {"EVAL_AT": "3", "EVAL_LOST": "6"}, "block 3 finished 54 of 60 runs"),
         ("B1", {"EVAL_AT": "2", "EVAL_LOST": "7"},
          "infra attempts 7 exceed 10% of 60, block 2"),
     ],
@@ -1908,13 +1907,13 @@ def test_phase_keeps_each_phase_cap_without_cap_usd(
 @pytest.mark.parametrize(
     ("name", "value", "caps"),
     [
-        ("B1", "50", ["50.0000", "65.0000", "80.0000", "95.0000", "110.0000"]),
+        ("B1", "50", ["50.0000", "65.0000", "80.0000"]),
         ("MB1", "12.5", ["12.5000", "17.0000"]),
         ("P0", "3", ["3.0000"]),
         ("P1", "100.25", ["100.2500"]),
         ("P0", "6", ["6.0000"]),
         ("MB1", "30.5", ["30.5000", "35.0000"]),
-        ("B1", "30.55", ["30.5500", "45.5500", "60.5500", "75.5500", "90.5500"]),
+        ("B1", "30.55", ["30.5500", "45.5500", "60.5500"]),
     ],
 )
 def test_phase_uses_the_operator_cap_usd(
@@ -2239,7 +2238,7 @@ def test_phase_stops_when_the_spend_reaches_the_cap(
 
 @pytest.mark.parametrize(
     ("name", "cap", "spent"),
-    [("P0", "2.26", "2.25"), ("MB1", "4.51", "9"), ("B1", "15.01", "75")],
+    [("P0", "2.26", "2.25"), ("MB1", "4.51", "9"), ("B1", "15.01", "45")],
 )
 def test_phase_passes_a_spend_just_under_each_block_cap(
     phase: Phase, tree: Tree, name: str, cap: str, spent: str
@@ -2699,7 +2698,7 @@ def test_phase_check_passes_a_finished_phase(
             h = _sha(_freeze(tree, BATCH[name]))
             assert f"freeze file sha256: {h}" in lines
         if name == "B1":
-            assert "block 5: arm N hash equals MB1 reference: yes" in lines
+            assert "block 3: arm N hash equals MB1 reference: yes" in lines
 
 
 def test_phase_check_fails_a_stopped_phase(phase: Phase, tree: Tree) -> None:
@@ -2765,7 +2764,7 @@ def test_phase_check_notes_a_b1_hash_that_differs_from_mb1(
     _passed(phase("B1"), "B1")
     for ran in _check(tree, "B1"):
         assert (ran.code, _fails(ran)) == (0, []), ran.out
-        for k in range(1, 6):
+        for k in range(1, BLOCKS["B1"] + 1):
             assert (
                 f"NOTE block {k} arm N hash differs from the MB1 reference,"
                 " report it to the user"
@@ -2777,7 +2776,8 @@ def test_phase_check_fails_a_b1_with_no_mb1_line(phase: Phase, tree: Tree) -> No
     for ran in _check(tree, "B1"):
         assert ran.code == 1
         want = [
-            f"FAIL block {k} arm N hash equals MB1 reference line" for k in range(1, 6)
+            f"FAIL block {k} arm N hash equals MB1 reference line"
+            for k in range(1, BLOCKS["B1"] + 1)
         ]
         assert _fails(ran) == want
 

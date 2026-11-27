@@ -46,7 +46,7 @@ phase_table() {
       SEL=() ;;
     MB1) BATCH=MB1; BLOCKS=2; PLANNED=18; CAP=15; TIMEOUT=5400; SEED=7; RESET=yes
       SEL=(--ids Q1 Q8 Q11 Q14 H5 H6 --holdout-questions "$HQS") ;;
-    B1) BATCH=B1; BLOCKS=5; PLANNED=60; CAP=30; TIMEOUT=14400; SEED=7; RESET=yes
+    B1) BATCH=B1; BLOCKS=3; PLANNED=60; CAP=30; TIMEOUT=14400; SEED=7; RESET=yes
       SEL=(--holdout-questions "$HQS") ;;
     *) return 1 ;;
   esac
