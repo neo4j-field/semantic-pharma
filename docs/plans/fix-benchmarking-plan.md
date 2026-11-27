@@ -105,7 +105,9 @@ The operator chose four more guards on 2026-11-27, because a prose rule alone di
   - On `b2`, the gate compares each merge commit with its first parent, the `b2` before the merge, and runs before the next merge. So two branches that each pass alone cannot together push a package over budget unseen. On a failure, the lead does not push `b2` and writes a `blocked.md` entry, and the next branch for that package must cut lines to get back under. No revert or reset rule is added.
   - The full target is checked once, in Phase 8. A miss is reported, not a stop.
 - **Scope fence check:** Each brief is saved under `docs/b2/briefs/` with the list of paths the branch may touch. The fence finds the brief from the branch name. Each list also covers the matching `tests/` paths and the docs the brief names. `pyproject.toml` and `uv.lock` are allowed only for dependency removals. The fast check fails a branch that changes any other path. Only the lead can widen a list, and each change gets a ruling in the audit log. The fence applies to work branches only. The lead's own commits on `b2` may touch `docs/`, plus `eval/questions` for the C-5 import.
-- **Test scope in the fast check:** pytest runs only the test folders for the paths that changed since the gate's base. It also runs the folders of every package above a changed one in the import-linter layers in `pyproject.toml`, because those may import it. The root tests and the `test_b2_*` kit tests always run. They are fast, and one of them reads the approval record. A change to `pyproject.toml`, `uv.lock`, `tests/conftest.py`, `tests/fixtures/` or any path with no rule runs the whole suite. A docs-only change runs only the always tests. `fast_checks.py --full` runs the whole suite. CI passes `--full` on every push. The lead also runs `--full` at each stage end and on the final tip before the tag. The ruff, mypy and import checks still run on the whole tree, because they take seconds. `.fast-checks.txt` names the scope on its third line.
+- **Gate in CI:** The gate is the local fast check plus a green CI run on the pushed tip. CI runs every check and the whole suite on each push of `b2` or a `wp/<name>` branch, in a checks job and 5 test shards. `scripts/b2/ci_wait.py` finds the run for the exact commit, waits for it and prints green, or the failed jobs and the end of their logs. Agents run it in the background, so a session spends no turns on tests it does not run. Each stage end and the final tip before the tag need a green CI run on that `b2` tip.
+- **Test scope in the fast check:** Locally, pytest runs only the test folders for the paths that changed. A change under `scripts/`, `.claude/`, `.github/` or `CLAUDE.md` runs `tests/scripts/`, and a change under `tests/<dir>/` runs that folder. The root tests and the `test_b2_*` kit tests always run. They are fast, and one of them reads the approval record. A docs-only change runs only those. A change under `src/`, to `pyproject.toml`, `uv.lock`, `tests/conftest.py`, `tests/fixtures/` or any path with no rule needs the whole suite, which the local run leaves to CI. On a branch the base is the merge base with `b2`. On `b2` it is `origin/b2`, and when that is missing or not below the tip the whole suite is due. The budgets still diff from `HEAD^1` on `b2`. The ruff, mypy and import checks run on the whole tree, because they take seconds. `.fast-checks.txt` names the scope on its third line.
+- **Up-to-date merges:** The lead merges a branch only when it already holds the `b2` tip, and the guard blocks any other merge in the lead's worktree. Otherwise the builder runs `git merge b2`, pushes and waits for CI again. The merged tree is then the tree CI tested, so `b2` needs no local test run after a merge. The lead pushes `b2` and waits for its CI run. A red run on `b2` is a stop in `blocked.md`.
 - **Test rules:**
   - Each acceptance rule gets one test.
   - Edge cases of one rule go in one table-driven test.
@@ -411,7 +413,7 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
 **Completion criteria:**
 - The design doc is on `b2`, reviewed, with its hash in the audit log.
 
-**Validation:** The reviewer's APPROVED on the exact SHA and a green fast check.
+**Validation:** The reviewer's APPROVED on the exact SHA, a green fast check and a green CI run.
 
 **Notes:** None yet.
 
@@ -441,7 +443,7 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
 - Every B step in the proposal's section 9 has merged with a reviewer's APPROVED and a green check.
 - The offline checks pass on the `b2` tip.
 
-**Validation:** The fast check result for the `b2` tip, and the board showing every B step merged.
+**Validation:** The green CI run for the `b2` tip, and the board showing every B step merged.
 
 **Notes:** None yet.
 
