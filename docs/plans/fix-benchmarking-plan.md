@@ -1,6 +1,6 @@
 # Fix the benchmark: B2 implementation plan
 
-**Status:** 2026-11-27. Phases 0 and 1 are ready for the launch, and the operator approves this plan with the approval record. At kickoff the lead marks Phase 1 Complete and starts Phase 2. The plan turns revision 4 of the proposal in `docs/plans/fix-benchmarking.md` into phases. The operator attended Phase 0 and Phase 1. After the approval, the lead runs Phases 2 to 8 with no more questions.
+**Status:** 2026-11-27T22:03:08Z. Phases 0 and 1 are Complete. Phase 2 is In progress: the design doc branch and two X Cleanup deletion branches. B1 is done. The plan turns revision 4 of the proposal in `docs/plans/fix-benchmarking.md` into phases. The operator attended Phase 0 and Phase 1. After the approval, the lead runs Phases 2 to 8 with no more questions.
 
 ## Proposal
 
@@ -228,7 +228,7 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
 
 ### Phase 1: launch kit and the one approval
 
-**Status:** Pending.
+**Status:** Complete, 2026-11-27T22:03:08Z. Setup passed with all 29 pinned hashes matching, the watcher started and the lead started under ug.
 
 **Goal:** A B2 worktree holds a tested launch kit. The operator has approved its exact text. One command starts the lead, and nothing in the setup can raise a prompt.
 
@@ -367,8 +367,8 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
 - [x] Run the offline checks on the kit.
 - [x] Have a fresh reviewer subagent review the kit.
 - [x] Write the approval record with the file hashes.
-- [ ] The operator reads the setup files and approves once. The lead ticks this at kickoff, because the launch refuses without the approval.
-- [ ] Run the launch script's setup and start. The lead ticks this at kickoff.
+- [x] The operator reads the setup files and approves once. The lead ticks this at kickoff, because the launch refuses without the approval. Ticked 2026-11-27T22:03:08Z.
+- [x] Run the launch script's setup and start. The lead ticks this at kickoff. Ticked 2026-11-27T22:03:08Z.
 
 **Completion criteria:**
 - The smoke test passes with no prompt.
@@ -377,7 +377,7 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
 
 **Validation:** The smoke test log, the reviewer's APPROVED on the kit's SHA and the launch script's status output.
 
-**Status:** Ready for the launch. At kickoff the lead ticks the last two items and marks this phase Complete. The fresh review and olliz's re-checks are done. The ucode-settings key list and launch check, C-12 and the exact author rules are in. On 2026-11-27 the operator chose to approve the record once olliz OKs the new tip, and to push `b2`. The operator runs the launch.
+**Status:** Complete, 2026-11-27T22:03:08Z. Validation: setup's 29 hash checks passed, the watcher log shows it started and wrote the B1 done marker, and the lead is running. Before the launch: the fresh review and olliz's re-checks are done. The ucode-settings key list and launch check, C-12 and the exact author rules are in. On 2026-11-27 the operator chose to approve the record once olliz OKs the new tip, and to push `b2`. The operator runs the launch.
 
 **Notes:**
 - **Author views:** They are plain copied folders, not git worktrees.
@@ -399,7 +399,7 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
 
 ### Phase 2: design doc
 
-**Status:** Pending.
+**Status:** In progress, started 2026-11-27T22:03:08Z. The lead copied the draft to `docs/b2/design.md`. Branches: `b2-design`, `x-record-azure-fixtures` and `x-sqlglot-guard-harness`.
 
 **Goal:** `docs/b2/design.md` fixes every rule the later steps depend on.
 
