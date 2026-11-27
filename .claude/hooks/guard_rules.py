@@ -11,7 +11,7 @@ They also hold the rules a pattern cannot express:
   commit on `b2` may hold only `docs/` and `eval/questions/` files. After the
   B2.a marker exists, no commit may change anything outside `docs/`.
 - Main checkout: B1 runs there. When the working folder or `git -C` resolves
-  there, only git reads run, and `uv sync` and `uv lock` are blocked.
+  there, only git reads run. `git worktree add` may not put a worktree there.
 - Never list: no command that names warehouse 1ad956697a680c71, pauses Aura,
   deletes a cloud resource, names a secret file, or names the Databricks,
   Codex or ucode home folders or the main checkout's runs-local/. Each path
@@ -20,7 +20,27 @@ They also hold the rules a pattern cannot express:
   blocked too. So is a recursive search, such as `grep -r` or `find`, whose
   root holds runs-local/.
 - Pinned files: no Bash write to a pinned setup file through `sed -i`, a sed
-  `w` command, `sort -o`, `find -fprint`, `tee` or a redirect.
+  `w` command, `sort -o`, `find -fprint`, `tee`, a redirect, `git --output`,
+  `git rm`, `git mv`, `git restore`, `git checkout -- <path>`, `ruff --fix` or
+  `ruff format` without `--check`.
+- Globs: a path word with a glob is expanded before the runs-local, secret and
+  sealed checks, with `**` as `*` and at most 500 matches. A home folder word
+  with a glob, such as `~/.d*`, is blocked, and so is a `**` glob over a
+  hidden folder and any path under ~/.databricks, ~/.codex or ~/.ucode.
+- uv: no uv command runs in the main checkout, either from a working folder
+  there or through `--project`, `--directory` or `--cwd`.
+- Merges: after the B2.a marker exists, `git merge <rev>` runs only when
+  `git diff --name-only HEAD...<rev>` lists docs/ files alone.
+- Environment: no command prints the environment, such as a bare `env`,
+  `printenv`, `export -p`, a bare `set`, `declare -p`, jq with `env` or
+  `$ENV`, or ps with `-E` or `e`. ~/.claude/ucode-settings.json holds secret
+  env values, so no command or file tool names it, as a literal or a glob.
+- Git failures: a rule that needs git output blocks when git fails or takes
+  over 5 seconds.
+- The reviewer is read-only: only git reads, and no `uv sync`, `uv lock`,
+  `mkdir`, `ruff --fix` or `ruff format` without `--check`.
+- File tools: a Grep or Glob root that holds runs-local/ is blocked, like a
+  recursive Bash search.
 - Codex runs only through scripts/b2/codex-run.sh. A command whose command
   word is `ug` or `codex`, after env assignments and wrappers such as
   `timeout`, is blocked. Paths that hold the word, such as codex-run.sh, pass.
@@ -54,6 +74,7 @@ Python 3.9 safe, because /usr/bin/python3 runs it on every tool call.
 from __future__ import annotations
 
 import fnmatch
+import itertools
 import json
 import os
 import re
@@ -75,6 +96,14 @@ AUTHOR_VENV = WP / "author-venv"
 RUNS_LOCAL = MAIN_TREE / "runs-local"
 B1_DONE = SCRATCH / "b1-done"
 B2A_STARTED = SCRATCH / "b2a-started"
+HOME = Path.home()
+HOME_SECRET_DIRS = tuple(HOME / f".{n}" for n in ("databricks", "codex", "ucode"))
+GIT_TIMEOUT = 5
+GLOB_CAP = 500
+UCODE_SETTINGS = HOME / ".claude" / "ucode-settings.json"
+ENV_LISTERS = {"export", "declare", "typeset"}
+JQ_ENV = re.compile(r"\$ENV|(?<![\w.$])env(?!\w)")
+PS_OPTS_WITH_VALUE = {"-o", "-O", "-p", "-t", "-U", "-u", "-G", "-g", "-M", "-N"}
 
 LEAD_BRANCH = "b2"
 BUILDER_PREFIX = "wp/"
@@ -97,6 +126,7 @@ NEVER_TEXT = (
     "PHARMA_SECRETS_DIR",
     ".config/semantic-pharma",
     "semantic-pharma/runs-local",
+    "ucode-settings",
 )
 HOME_DIRS = re.compile(r"/\.(databricks|codex|ucode)(?![\w-])")
 SECRET_NAME = re.compile(r"(^|/)(\.env[\w.-]*|\.databrickscfg)$")
@@ -112,6 +142,30 @@ CLOUD_DELETE_WORDS = {"delete", "destroy", "purge", "pause", "remove", "rm"}
 LIVE_DIR = "scripts/live/"
 FIXED_PYTHON = (("scripts", "b2"), ("scripts", "live"))
 GIT_OPTS_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree"}
+UV_DIR_OPTS = {"--project", "--directory", "--cwd"}
+UV_OPTS_WITH_VALUE = UV_DIR_OPTS | {
+    "--with",
+    "--with-requirements",
+    "--python",
+    "-p",
+    "--extra",
+    "--group",
+    "--package",
+    "--env-file",
+    "--index",
+    "--index-url",
+    "--config-file",
+    "--cache-dir",
+}
+MERGE_OPTS_WITH_VALUE = {"-m", "-F", "--file", "-s", "--strategy", "-X"}
+MERGE_OPTS_WITH_VALUE |= {"--strategy-option", "--cleanup", "--into-name"}
+MERGE_STATE_FLAGS = {"--abort", "--continue", "--quit"}
+WORKTREE_ADD_OPTS_WITH_VALUE = {"-b", "-B", "--reason", "--orphan"}
+RESTORE_OPTS_WITH_VALUE = {"-s", "--source", "--pathspec-from-file"}
+RUFF_CHECK_ONLY = {"--check", "--diff"}
+RUFF_FIX = {"--fix", "--fix-only"}
+WALK_SKIP = {".git", ".venv", "node_modules", "__pycache__", "runs-local"}
+WALK_SKIP |= {".mypy_cache", ".ruff_cache", ".pytest_cache"}
 GIT_READS = {
     "status",
     "diff",
@@ -150,7 +204,7 @@ WRAPPERS_WITH_ARG = {"timeout"}
 SHELL_KEYWORDS = {"if", "then", "elif", "else", "do", "while", "until", "!", "{"}
 HEREDOC_START = re.compile(r"(?<!<)<<(?!<)-?[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
 SEALED_REF = re.compile(re.escape(SEALED_NAME) + r"/?([^/\s'\"]*)")
-SED_WRITE = re.compile(r"(^|[;\s}/])w\s+(\S+)")
+SED_WRITE = re.compile(r"(^|[;\s}/\d$])[wW]\s*(\S+)")
 PATH_KEYS = ("file_path", "path", "notebook_path")
 
 
@@ -160,14 +214,29 @@ def block(reason: str) -> NoReturn:
 
 
 def git_out(path: Path, *args: str) -> str | None:
-    """Stdout of a git command run at path, or None when it fails."""
-    run = subprocess.run(
-        ["git", "-C", str(path), *args],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    """Stdout of a git command run at path, or None when it fails or times out.
+
+    Every caller treats None as a reason to block, never as "no files".
+    """
+    try:
+        run = subprocess.run(
+            ["git", "-C", str(path), *args],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=GIT_TIMEOUT,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
     return run.stdout.strip() if run.returncode == 0 else None
+
+
+def git_must(path: Path, *args: str) -> str:
+    """Stdout of a git command the decision needs, or a block when it fails."""
+    out = git_out(path, *args)
+    if out is None:
+        block(f"git {args[0]} failed or timed out, so the guard cannot decide")
+    return out
 
 
 def current_branch(path: Path) -> str | None:
@@ -182,8 +251,11 @@ def resolve(cwd: Path, value: str) -> Path:
     return (cwd / Path(value).expanduser()).resolve()
 
 
-def command_words(tokens: list[str]) -> list[str]:
-    """Drop leading VAR=value words, shell keywords and wrappers such as timeout."""
+def command_words(tokens: list[str], keep_uv: bool = False) -> list[str]:
+    """Drop leading VAR=value words, shell keywords and wrappers such as timeout.
+
+    `uv run` and its options are dropped too, unless keep_uv is set.
+    """
     i = 0
     while i < len(tokens):
         tok = tokens[i]
@@ -195,16 +267,39 @@ def command_words(tokens: list[str]) -> list[str]:
                 i += 2 if tokens[i] in WRAPPER_OPTS_WITH_VALUE[tok] else 1
             if tok in WRAPPERS_WITH_ARG:
                 i += 1
-        elif tok == "uv" and tokens[i + 1 : i + 2] == ["run"]:
-            i += 2
-            while i < len(tokens) and tokens[i].startswith("-"):
-                i += 1
+        elif tok == "uv" and not keep_uv and (j := uv_sub(tokens, i)) < len(tokens):
+            if tokens[j] != "run":
+                break
+            i = skip_uv_opts(tokens, j + 1)
         else:
             break
     words = tokens[i:]
     if words:
         words = [Path(words[0]).name, *words[1:]]
     return words
+
+
+def skip_uv_opts(tokens: list[str], i: int) -> int:
+    """The index of the first word after uv options that start at i."""
+    while i < len(tokens) and tokens[i].startswith("-"):
+        i += 2 if tokens[i] in UV_OPTS_WITH_VALUE else 1
+    return i
+
+
+def uv_sub(tokens: list[str], i: int) -> int:
+    """The index of the uv subcommand for the `uv` word at i."""
+    return skip_uv_opts(tokens, i + 1)
+
+
+def uv_dirs(args: list[str], cwd: Path) -> list[Path]:
+    """The folders a uv command's --project, --directory or --cwd name."""
+    out: list[Path] = []
+    for i, arg in enumerate(args):
+        name, _, value = arg.partition("=")
+        if name in UV_DIR_OPTS:
+            value = value or (args[i + 1] if i + 1 < len(args) else "")
+            out.append(normal(cwd, value))
+    return out
 
 
 def drop_heredoc_bodies(command: str) -> str:
@@ -292,11 +387,53 @@ def write_targets(words: list[str]) -> list[str]:
         in_place = any(a.startswith(("-i", "--in-place")) for a in args)
         return named + scripts if in_place else scripts
     if name == "sort":
-        out = [args[i + 1] for i, a in enumerate(args[:-1]) if a == "-o"]
-        return out + [a.split("=", 1)[1] for a in args if a.startswith("--output=")]
+        return sort_outputs(args)
     if name == "find":
         return [args[i + 1] for i, a in enumerate(args[:-1]) if a.startswith("-fprint")]
     return []
+
+
+def sort_outputs(args: list[str]) -> list[str]:
+    """The files `sort -o F`, `-oF`, `-ro F`, `--output F` or `--output=F` name."""
+    out: list[str] = []
+    for i, arg in enumerate(args):
+        nxt = args[i + 1] if i + 1 < len(args) else ""
+        if arg == "--output":
+            out.append(nxt)
+        elif arg.startswith("--output="):
+            out.append(arg.split("=", 1)[1])
+        elif arg.startswith("-") and not arg.startswith("--"):
+            short = re.match(r"-[bdfgiMhnRrucCmsz]*([koStT])(.*)", arg)
+            if short and short.group(1) == "o":
+                out.append(short.group(2) or nxt)
+    return [o for o in out if o]
+
+
+def ruff_targets(args: list[str], cwd: Path) -> list[str]:
+    """Files a ruff command rewrites: --fix, or format without --check."""
+    fixes = bool(set(args) & RUFF_FIX)
+    formats = "format" in args and not set(args) & RUFF_CHECK_ONLY
+    if not (fixes or formats):
+        return []
+    named = [
+        a
+        for a in args
+        if not a.startswith("-") and a not in {"check", "format"} and path_like(a, cwd)
+    ]
+    out: list[str] = []
+    for target in named or ["."]:
+        path = resolve(cwd, target)
+        out += python_files(path) if path.is_dir() else [str(path)]
+    return out
+
+
+def python_files(root: Path) -> list[str]:
+    """The .py files under root, skipping the folders ruff skips."""
+    out: list[str] = []
+    for folder, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if d not in WALK_SKIP]
+        out += [str(Path(folder) / f) for f in files if f.endswith(".py")]
+    return out
 
 
 def check_pinned(targets: list[str], cwd: Path) -> None:
@@ -349,7 +486,7 @@ def commit_paths(args: list[str], where: Path) -> list[str]:
             named.append(tok)
     if named:
         return named
-    return (git_out(where, "diff", "--cached", "--name-only") or "").split()
+    return git_must(where, "diff", "--cached", "--name-only").split()
 
 
 def outside(paths: list[str], dirs: tuple[str, ...]) -> list[str]:
@@ -365,10 +502,89 @@ def check_main_git(sub: str, args: list[str]) -> None:
         block("B1 runs in the main checkout, so only git reads run there")
 
 
+def git_write_paths(sub: str, args: list[str]) -> list[str]:
+    """Worktree files git rm, mv, restore, checkout -- or --output would write."""
+    out = [a.split("=", 1)[1] for a in args if a.startswith("--output=")]
+    out += [args[i + 1] for i, a in enumerate(args[:-1]) if a == "--output"]
+    if sub == "format-patch":
+        out += [args[i + 1] for i, a in enumerate(args[:-1]) if a == "-o"]
+    if sub == "checkout" and "--" in args:
+        out += args[args.index("--") + 1 :]
+    if sub in {"rm", "mv", "restore"}:
+        skip = False
+        for arg in args:
+            if skip:
+                skip = False
+            elif sub == "restore" and arg in RESTORE_OPTS_WITH_VALUE:
+                skip = True
+            elif not arg.startswith("-"):
+                out.append(arg)
+    return out
+
+
+def positional(args: list[str], with_value: set[str]) -> list[str]:
+    """Args that are not options or option values."""
+    out: list[str] = []
+    skip = False
+    for arg in args:
+        if skip:
+            skip = False
+        elif arg in with_value:
+            skip = True
+        elif not arg.startswith("-"):
+            out.append(arg)
+    return out
+
+
+def check_merge(args: list[str], where: Path) -> None:
+    """After B2.a starts, a merge may bring in docs/ files only."""
+    if MERGE_STATE_FLAGS & set(args):
+        return
+    revs = positional(args, MERGE_OPTS_WITH_VALUE)
+    if not revs:
+        block("after B2.a starts, name the branch to merge")
+    for rev in revs:
+        paths = git_must(where, "diff", "--name-only", f"HEAD...{rev}").split()
+        if bad := outside(paths, LATE_COMMIT_DIRS):
+            block(f"after B2.a starts, merges hold only docs/, not {bad[0]}")
+
+
+def check_worktree_add(args: list[str], where: Path) -> None:
+    targets = positional(args[1:], WORKTREE_ADD_OPTS_WITH_VALUE)
+    if not targets or in_tree(resolve(where, targets[0]), MAIN_TREE):
+        block("git worktree add needs a path outside the main checkout")
+
+
+def check_reviewer(words: list[str], cwd: Path) -> None:
+    """The reviewer reads only: git reads, and no sync, lock, mkdir or fixes."""
+    raw_uv = words[0] == "uv" and uv_sub(words, 0) < len(words)
+    if raw_uv and words[uv_sub(words, 0)] in {"sync", "lock"}:
+        block("the reviewer is read-only, so no uv sync or uv lock")
+    if words[0] == "mkdir":
+        block("the reviewer is read-only, so no mkdir")
+    if words[0] == "ruff" and (
+        set(words) & RUFF_FIX
+        or ("format" in words and not set(words) & RUFF_CHECK_ONLY)
+    ):
+        block("the reviewer is read-only, so ruff runs with --check and no --fix")
+    if (call := git_call(words, cwd)) and call[0] not in GIT_READS:
+        block(f"the reviewer is read-only, so no git {call[0]}")
+
+
+def check_git_writes(sub: str, args: list[str], where: Path) -> None:
+    """Pinned files, worktree targets and late merges."""
+    check_pinned(git_write_paths(sub, args), where)
+    if sub == "worktree" and args[:1] == ["add"]:
+        check_worktree_add(args, where)
+    if sub == "merge" and B2A_STARTED.exists():
+        check_merge(args, where)
+
+
 def check_git(sub: str, args: list[str], where: Path) -> None:
     flags = set(args)
     if in_tree(where, MAIN_TREE):
         check_main_git(sub, args)
+    check_git_writes(sub, args, where)
     if sub == "push":
         check_push(args, where)
     elif sub == "remote" and args and args[0] not in REMOTE_READ_ONLY:
@@ -541,8 +757,9 @@ def simple_paths(raw: list[str], cwd: Path) -> tuple[list[Path], Path, str | Non
     deep = recursive(name, args)
     if name in LISTERS and not named and (name not in GREPS or deep):
         paths.append(cwd)
-    if deep and any(in_tree(RUNS_LOCAL, p) for p in paths):
-        paths.append(RUNS_LOCAL)
+    for hidden in (RUNS_LOCAL, UCODE_SETTINGS):
+        if deep and any(in_tree(hidden, p) for p in paths):
+            paths.append(hidden)
     return paths, cwd, None
 
 
@@ -619,6 +836,63 @@ def author_allowed(path: Path, agent: str) -> bool:
     return in_tree(path, AUTHOR_VENV) or any(in_tree(real, r) for r in roots)
 
 
+def fixed_prefix(path: Path) -> Path:
+    """The part of a path before its first glob word."""
+    parts = path.parts
+    cut = next((i for i, p in enumerate(parts) if set(p) & GLOB_CHARS), len(parts))
+    return Path(*parts[:cut]) if cut else Path(path.anchor or ".")
+
+
+def expanded(path: Path) -> list[Path]:
+    """The path, plus its first matches when it holds a glob.
+
+    `**` expands as `*`, so a glob never walks a whole tree inside the hook.
+    """
+    if not set(str(path)) & GLOB_CHARS:
+        return [path]
+    try:
+        rest = str(path.relative_to(path.anchor)).replace("**", "*")
+        return [path, *itertools.islice(Path(path.anchor).glob(rest), GLOB_CAP)]
+    except (OSError, ValueError, re.error):
+        return [path]
+
+
+def deep_glob(path: Path) -> bool:
+    """A `**` glob whose fixed part holds a hidden or secret folder."""
+    if "**" not in str(path):
+        return False
+    root = fixed_prefix(path)
+    hidden = (RUNS_LOCAL, UCODE_SETTINGS, SEALED, *HOME_SECRET_DIRS)
+    return any(in_tree(h, root) for h in hidden)
+
+
+def home_glob(path: Path) -> bool:
+    """A home folder word that holds a glob, such as ~/.d*/x or ~/*/x."""
+    if not in_tree(path, HOME) or path == HOME:
+        return False
+    first = path.relative_to(HOME).parts[0]
+    return bool(set(first) & GLOB_CHARS)
+
+
+def check_path(path: Path, agent: str | None) -> None:
+    """The runs-local, secret, home and sealed rules on one path."""
+    if any(in_tree(p, RUNS_LOCAL) for p in (path, path.resolve())):
+        block("commands may not use the main checkout's runs-local/")
+    if secret_path(path):
+        block("commands may not name .env, .envrc or .databrickscfg files")
+    if deep_glob(path):
+        block("a ** glob may not reach a hidden or secret folder")
+    if home_glob(path) or any(in_tree(path, d) for d in HOME_SECRET_DIRS):
+        block("commands may not name ~/.databricks, ~/.codex or ~/.ucode")
+    if UCODE_SETTINGS in (path, path.resolve()):
+        block("commands may not name ~/.claude/ucode-settings.json")
+    if agent is not None and in_tree(path, SEALED):
+        if agent not in AUTHORS:
+            block("the sealed question folder is for the lead and the two authors")
+        if path != SEALED and not in_tree(path, SEALED / agent):
+            block(f"{agent} may use only {SEALED}/{agent}/")
+
+
 def check_named_paths(command: str, cwd: Path, agent: str | None) -> None:
     """No path into runs-local/ or a .env* file; authors stay in their roots."""
     paths = command_paths(command, cwd)
@@ -627,10 +901,8 @@ def check_named_paths(command: str, cwd: Path, agent: str | None) -> None:
             block(f"{agent} commands must parse, so this one is blocked")
         return
     for path in paths:
-        if any(in_tree(p, RUNS_LOCAL) for p in (path, path.resolve())):
-            block("commands may not use the main checkout's runs-local/")
-        if secret_path(path):
-            block("commands may not name .env, .envrc or .databrickscfg files")
+        for one in expanded(path):
+            check_path(one, agent)
         if agent in AUTHORS and not author_allowed(path, agent):
             block(confined(agent))
 
@@ -650,16 +922,64 @@ def check_text(text: str, agent: str | None) -> None:
             block(f"{agent} may use only {SEALED}/{agent}/")
 
 
+def ps_shows_env(args: list[str]) -> bool:
+    """ps with -E, or a BSD-style word such as `e` or `eww`, prints env."""
+    skip = False
+    for arg in args:
+        if skip:
+            skip = False
+        elif arg in PS_OPTS_WITH_VALUE:
+            skip = True
+        elif arg.startswith("-"):
+            letters = re.match(r"-[A-Za-z]*?(?=[oOptUuGgMN]|$)", arg)
+            if "E" in (letters.group(0) if letters else arg):
+                return True
+        elif "e" in arg:
+            return True
+    return False
+
+
+def check_env_dump(raw: list[str], words: list[str]) -> None:
+    """No command that prints the whole environment or a process's env."""
+    if not words:
+        if any(Path(t).name == "env" for t in raw):
+            block("a bare env prints the environment")
+        return
+    name, args = words[0], words[1:]
+    names = [a for a in args if not a.startswith(("-", "+"))]
+    if name == "printenv" or (name == "env" and not names):
+        block("printenv and a bare env print the environment")
+    if name in ENV_LISTERS and not names:
+        block(f"{name} with no names prints the environment")
+    if name == "set" and not args:
+        block("a bare set prints the environment")
+    if name == "jq" and any(JQ_ENV.search(a) for a in args):
+        block("jq may not read env or $ENV")
+    if name == "ps" and ps_shows_env(args):
+        block("ps may not print process environments")
+
+
+def check_uv(raw: list[str], cwd: Path) -> None:
+    """No uv command in the main checkout, by working folder or by option."""
+    tokens = command_words(raw, keep_uv=True)
+    if tokens[:1] != ["uv"]:
+        return
+    if any(in_tree(d, MAIN_TREE) for d in [cwd, *uv_dirs(tokens[1:], cwd)]):
+        block("B1 runs in the main checkout, so no uv command runs there")
+
+
 def check_segment(words: list[str], cwd: Path, agent: str | None) -> None:
     if words[0] in CODEX_WORDS:
         block("run Codex only through scripts/b2/codex-run.sh")
     if words[0] in CLOUD_TOOLS and set(words) & CLOUD_DELETE_WORDS:
         block("no resource delete or Aura pause; the never list holds")
-    if in_tree(cwd, MAIN_TREE) and words[:2] in (["uv", "sync"], ["uv", "lock"]):
-        block("B1 runs in the main checkout, and uv sync or uv lock would change it")
     if agent in AUTHORS and words[0] == "git":
         block(f"{agent} runs no git")
+    if agent == "reviewer":
+        check_reviewer(words, cwd)
     check_pinned(write_targets(words), cwd)
+    if words[0] == "ruff":
+        check_pinned(ruff_targets(words[1:], cwd), cwd)
     check_python(words, cwd)
     if is_live(words):
         check_live(cwd)
@@ -675,11 +995,15 @@ def check_bash(command: str, cwd: Path, agent: str | None) -> None:
         if any(SECRET_NAME.search(tok) for tok in raw):
             block("commands may not name .env, .envrc or .databrickscfg files")
         words = command_words(raw)
+        check_env_dump(raw, words)
         if not words:
             continue
         if words[0] == "cd" and len(words) > 1:
             cwd = resolve(cwd, words[1])
             continue
+        check_uv(raw, cwd)
+        if agent == "reviewer":
+            check_reviewer(command_words(raw, keep_uv=True), cwd)
         check_segment(words, cwd, agent)
 
 
@@ -688,13 +1012,31 @@ def check_paths(
 ) -> None:
     """File tools: the text rules on each path, and the author roots."""
     paths = [str(tool_input[k]) for k in PATH_KEYS if tool_input.get(k)]
-    glob = [str(tool_input.get("pattern", ""))] if tool == "Glob" else []
-    check_text(" ".join(paths + glob), agent)
+    pattern = [str(tool_input.get("pattern", ""))] if tool == "Glob" else []
+    check_text(" ".join(paths + pattern), agent)
+    if tool in {"Grep", "Glob"}:
+        root = search_root(tool, tool_input, cwd)
+        if in_tree(RUNS_LOCAL, root) or in_tree(root, RUNS_LOCAL):
+            block("searches may not reach the main checkout's runs-local/")
+    for value in paths:
+        check_path(normal(cwd, value), agent)
     if agent not in AUTHORS:
         return
     for value in paths or [str(cwd)]:
         if not author_allowed(normal(cwd, value), agent):
             block(confined(agent))
+
+
+def search_root(tool: str, tool_input: dict[str, object], cwd: Path) -> Path:
+    """The folder a Grep or Glob call searches: its path, else the cwd.
+
+    An absolute Glob pattern searches from its part before the first glob.
+    """
+    base = normal(cwd, str(tool_input.get("path") or cwd))
+    pattern = str(tool_input.get("pattern", ""))
+    if tool == "Glob" and pattern.startswith(("/", "~")):
+        base = fixed_prefix(Path(pattern).expanduser())
+    return base
 
 
 def agent_of(data: dict[str, object]) -> str | None:
