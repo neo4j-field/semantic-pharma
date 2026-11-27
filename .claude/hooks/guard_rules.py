@@ -14,7 +14,11 @@ They also hold the rules a pattern cannot express:
   there, only git reads run, and `uv sync` and `uv lock` are blocked.
 - Never list: no command that names warehouse 1ad956697a680c71, pauses Aura,
   deletes a cloud resource, names a secret file, or names the Databricks,
-  Codex or ucode home folders or the main checkout's runs-local/.
+  Codex or ucode home folders or the main checkout's runs-local/. Each path
+  word is also resolved against the working folder, with each `cd` in the
+  command chain tracked, so a relative path into runs-local/ or a .env* file is
+  blocked too. So is a recursive search, such as `grep -r` or `find`, whose
+  root holds runs-local/.
 - Pinned files: no Bash write to a pinned setup file through `sed -i`, a sed
   `w` command, `sort -o`, `find -fprint`, `tee` or a redirect.
 - Codex runs only through scripts/b2/codex-run.sh. A command whose command
@@ -27,8 +31,16 @@ They also hold the rules a pattern cannot express:
   worktree, on `b2`, with no local change under `scripts/live/`.
 - The sealed question folder: the lead may use all of it. The question author
   and the key checker may use only their own subfolder. Every other subagent
-  is blocked. The two authors also run no git, and name no layer or B1 key
-  path in the main or lead tree.
+  is blocked. The two authors also run no git.
+- The two authors are confined: every path word in their commands, resolved
+  against the working folder, must sit under the author view, their own sealed
+  subfolder or the author venv, the same allow list the file tools use. A
+  listing or recursive search with no path, such as `ls` or `grep -r x`, names
+  the working folder. A command that will not parse is blocked.
+- Agent identity: a call with no agent_id and no agent_type is the lead's. A
+  call that has either must carry one of the four project agent types, or it
+  is blocked. That blocks built-ins such as general-purpose and Explore. The
+  session id is never used, because a subagent carries its parent's.
 
 These rules stop honest mistakes. They read command text, so a command hidden
 in a variable or an alias can get past them. They guard against accidents, not
@@ -41,6 +53,7 @@ Python 3.9 safe, because /usr/bin/python3 runs it on every tool call.
 
 from __future__ import annotations
 
+import fnmatch
 import json
 import os
 import re
@@ -58,6 +71,8 @@ SCRATCH = BASE / "semantic-pharma-b2-scratch"
 SEALED_NAME = "semantic-pharma-b2-sealed"
 SEALED = BASE / SEALED_NAME
 AUTHOR_VIEW = WP / "author-view"
+AUTHOR_VENV = WP / "author-venv"
+RUNS_LOCAL = MAIN_TREE / "runs-local"
 B1_DONE = SCRATCH / "b1-done"
 B2A_STARTED = SCRATCH / "b2a-started"
 
@@ -68,11 +83,15 @@ PUSH_FLAGS = {"-q", "--quiet", "-n", "--dry-run", "-u", "--set-upstream"}
 LEAD_COMMIT_DIRS = ("docs", "eval/questions")
 LATE_COMMIT_DIRS = ("docs",)
 AUTHORS = {"question-author", "key-checker"}
-# Path parts the two authors never name in the main or lead tree: the layers
-# and the B1 questions and keys.
-AUTHOR_EXCLUDED = re.compile(
-    r"semantic|pharma_semantic.*|eval|pharma_eval.*|golden.*|holdout.*|questions\.py"
-)
+AGENT_TYPES = AUTHORS | {"builder", "reviewer"}
+NO_FILE = Path("/dev/null")
+# Commands that read the working folder when no path is named.
+LISTERS = {"ls", "find", "tree", "du", "rg", "grep", "egrep", "fgrep"}
+GREPS = {"grep", "egrep", "fgrep", "rg"}
+GREP_OPTS_WITH_VALUE = {"-A", "-B", "-C", "-m", "-d", "-D", "-g", "--glob", "-t"}
+GREP_PATTERN_OPTS = {"-e", "--regexp"}
+GREP_FILE_OPTS = {"-f", "--file"}
+GLOB_CHARS = set("*?[")
 NEVER_TEXT = (
     "1ad956697a680c71",
     "PHARMA_SECRETS_DIR",
@@ -80,7 +99,7 @@ NEVER_TEXT = (
     "semantic-pharma/runs-local",
 )
 HOME_DIRS = re.compile(r"/\.(databricks|codex|ucode)(?![\w-])")
-SECRET_NAME = re.compile(r"(^|/)(\.env(rc)?(\.[\w.-]*)?|\.databrickscfg)$")
+SECRET_NAME = re.compile(r"(^|/)(\.env[\w.-]*|\.databrickscfg)$")
 PINNED = re.compile(
     r"(^|/)(\.claude/|\.github/|CLAUDE\.md$|docs/b2/approval\.md$"
     r"|scripts/live/guard\.py$"
@@ -430,13 +449,190 @@ def is_live(words: list[str]) -> bool:
     return bool(words) and LIVE_DIR in words[0]
 
 
-def check_author_token(token: str, cwd: Path, agent: str) -> None:
-    """Authors name no layer or B1 key path in the main or lead tree."""
-    path = resolve(cwd, token)
-    for root in (MAIN_TREE, LEAD_TREE):
-        parts = path.relative_to(root).parts if in_tree(path, root) else ()
-        if any(AUTHOR_EXCLUDED.fullmatch(part) for part in parts):
-            block(f"{agent} does not read layer or B1 key paths such as {token}")
+def normal(cwd: Path, value: str) -> Path:
+    """The absolute path a word names, with no symlink followed."""
+    return Path(os.path.normpath(cwd / Path(value).expanduser()))
+
+
+def path_like(word: str, cwd: Path, strong_only: bool = False) -> bool:
+    """A word that names a path: a slash, ~, . or .., else a glob or a file."""
+    if "/" in word or word.startswith("~") or word in {".", ".."}:
+        return True
+    if strong_only or not word:
+        return False
+    try:
+        return bool(GLOB_CHARS & set(word)) or (cwd / word).exists()
+    except (OSError, ValueError):
+        return True
+
+
+def operand_words(name: str, args: list[str], cwd: Path) -> list[str]:
+    """The path words in a command's arguments.
+
+    A flag's `=value` counts when it holds a slash or ~. A grep pattern counts
+    only then too, so `.*` or `[a-z]` is not a path. find's operands end at its
+    first expression word.
+    """
+    out: list[str] = []
+    pattern_due = name in GREPS
+    i = 0
+    while i < len(args):
+        word = args[i]
+        value = args[i + 1] if i + 1 < len(args) else ""
+        if word.startswith("-") and len(word) > 1 and word != "--":
+            if name == "find":
+                break
+            if name in GREPS and word in GREP_PATTERN_OPTS | GREP_FILE_OPTS:
+                pattern_due = False
+                strong = word in GREP_PATTERN_OPTS
+                out += [value] if path_like(value, cwd, strong) else []
+                i += 2
+                continue
+            if name in GREPS and word in GREP_OPTS_WITH_VALUE:
+                i += 2
+                continue
+            if "=" in word and path_like(word.split("=", 1)[1], cwd, True):
+                out.append(word.split("=", 1)[1])
+        elif word != "--" and path_like(word, cwd, pattern_due):
+            out.append(word)
+        if word != "--" and not word.startswith("-"):
+            pattern_due = False
+        i += 1
+    return out
+
+
+def recursive(name: str, args: list[str]) -> bool:
+    if name in {"find", "tree", "du", "rg"}:
+        return True
+    flags = [a for a in args if a.startswith("-") and not a.startswith("--")]
+    if name == "ls":
+        return any("R" in a for a in flags)
+    return name in GREPS and (
+        "--recursive" in args or any(set(a) & {"r", "R"} for a in flags)
+    )
+
+
+def simple_paths(raw: list[str], cwd: Path) -> tuple[list[Path], Path, str | None]:
+    """Paths one simple command names, its new working folder and any body.
+
+    The body is the text of `sh -c '...'` or `eval ...`, which is walked again.
+    """
+    words = command_words(raw)
+    if not words:
+        values = [t.split("=", 1)[1] for t in raw if "=" in t]
+        return [normal(cwd, v) for v in values if path_like(v, cwd, True)], cwd, None
+    prefix, head = raw[: len(raw) - len(words)], raw[len(raw) - len(words)]
+    name, args = words[0], words[1:]
+    found = [t.split("=", 1)[1] for t in prefix if "=" in t]
+    found = [v for v in found if path_like(v, cwd, True)]
+    if "/" in head:
+        found.append(head)
+    if name == "cd":
+        target = normal(cwd, args[0] if args else str(Path.home()))
+        return [normal(cwd, w) for w in found] + [target], target, None
+    if name == "eval":
+        return [normal(cwd, w) for w in found], cwd, " ".join(args)
+    flag = next((a for a in args if SHELL_C_FLAG.fullmatch(a)), None)
+    if name in SHELLS and flag is not None:
+        rest = args[args.index(flag) + 1 :]
+        return [normal(cwd, w) for w in found], cwd, rest[0] if rest else ""
+    named = operand_words(name, args, cwd)
+    paths = [normal(cwd, w) for w in found + named]
+    deep = recursive(name, args)
+    if name in LISTERS and not named and (name not in GREPS or deep):
+        paths.append(cwd)
+    if deep and any(in_tree(RUNS_LOCAL, p) for p in paths):
+        paths.append(RUNS_LOCAL)
+    return paths, cwd, None
+
+
+def command_paths(command: str, cwd: Path) -> list[Path] | None:
+    """Every path a command names, with each `cd` in the chain tracked.
+
+    Redirect targets count. A heredoc delimiter, a here-string and the fd after
+    `>&` do not. None means the command will not parse.
+    """
+    tokens = tokens_of(command)
+    if tokens is None:
+        return None
+    paths: list[Path] = []
+    raw: list[str] = []
+
+    def flush() -> bool:
+        nonlocal cwd
+        found, cwd, body = simple_paths(raw, cwd)
+        paths.extend(found)
+        raw.clear()
+        if body is None:
+            return True
+        inner = command_paths(body, cwd)
+        paths.extend(inner or [])
+        return inner is not None
+
+    i = 0
+    while i < len(tokens):
+        tok = tokens[i]
+        nxt = tokens[i + 1] if i + 1 < len(tokens) else ""
+        if not is_operator(tok):
+            if not (tok.isdigit() and nxt[:1] in {">", "<"}):
+                raw.append(tok)
+            i += 1
+            continue
+        if (set(tok) & set(";|()\n") or tok in {"&", "&&"}) and not flush():
+            return None
+        if ">" in tok or "<" in tok:
+            skip = tok.startswith("<<") or (
+                tok.endswith("&") and (nxt.isdigit() or nxt == "-")
+            )
+            if nxt and not is_operator(nxt) and not skip:
+                paths.append(normal(cwd, nxt))
+            i += 1 if is_operator(nxt) else 2
+            continue
+        i += 1
+    return paths if flush() else None
+
+
+def secret_path(path: Path) -> bool:
+    """A .env* or .databrickscfg name, or a dot glob that matches one."""
+    name = path.name
+    if name.startswith(".") and set(name) & GLOB_CHARS:
+        return any(fnmatch.fnmatch(n, name) for n in (".env", ".databrickscfg"))
+    return name.startswith(".env") or name == ".databrickscfg"
+
+
+def confined(agent: str) -> str:
+    return f"{agent} works only in {AUTHOR_VIEW}, {SEALED}/{agent}/ and {AUTHOR_VENV}"
+
+
+def author_allowed(path: Path, agent: str) -> bool:
+    """Under the author view, the agent's sealed folder or the author venv.
+
+    The path must sit there both as written and with symlinks followed. Only
+    the venv may link out, because its python links to uv's python.
+    """
+    roots = (AUTHOR_VIEW, SEALED / agent, AUTHOR_VENV)
+    if path == NO_FILE:
+        return True
+    if not any(in_tree(path, r) for r in roots):
+        return False
+    real = path.resolve()
+    return in_tree(path, AUTHOR_VENV) or any(in_tree(real, r) for r in roots)
+
+
+def check_named_paths(command: str, cwd: Path, agent: str | None) -> None:
+    """No path into runs-local/ or a .env* file; authors stay in their roots."""
+    paths = command_paths(command, cwd)
+    if paths is None:
+        if agent in AUTHORS:
+            block(f"{agent} commands must parse, so this one is blocked")
+        return
+    for path in paths:
+        if any(in_tree(p, RUNS_LOCAL) for p in (path, path.resolve())):
+            block("commands may not use the main checkout's runs-local/")
+        if secret_path(path):
+            block("commands may not name .env, .envrc or .databrickscfg files")
+        if agent in AUTHORS and not author_allowed(path, agent):
+            block(confined(agent))
 
 
 def check_text(text: str, agent: str | None) -> None:
@@ -474,12 +670,10 @@ def check_segment(words: list[str], cwd: Path, agent: str | None) -> None:
 def check_bash(command: str, cwd: Path, agent: str | None) -> None:
     check_text(command, agent)
     check_pinned(redirect_targets(command), cwd)
+    check_named_paths(command, cwd, agent)
     for raw in segments(command):
         if any(SECRET_NAME.search(tok) for tok in raw):
             block("commands may not name .env, .envrc or .databrickscfg files")
-        if agent in AUTHORS:
-            for tok in (t for t in raw if "/" in t):
-                check_author_token(tok, cwd, agent)
         words = command_words(raw)
         if not words:
             continue
@@ -498,19 +692,28 @@ def check_paths(
     check_text(" ".join(paths + glob), agent)
     if agent not in AUTHORS:
         return
-    roots = (AUTHOR_VIEW, SEALED / agent)
     for value in paths or [str(cwd)]:
-        if not any(in_tree(resolve(cwd, value), r) for r in roots):
-            block(f"{agent} works only in {AUTHOR_VIEW} and {SEALED}/{agent}/")
+        if not author_allowed(normal(cwd, value), agent):
+            block(confined(agent))
+
+
+def agent_of(data: dict[str, object]) -> str | None:
+    """None for the lead, else the agent type, which must be a project type."""
+    agent_id, agent = data.get("agent_id"), data.get("agent_type")
+    if agent_id is None and agent is None:
+        return None
+    if not isinstance(agent, str) or agent not in AGENT_TYPES:
+        block(f"agent type {agent!r} is not one of {', '.join(sorted(AGENT_TYPES))}")
+    return agent
 
 
 def main() -> None:
     data = json.load(sys.stdin)
     if not isinstance(data, dict):
         block("the hook input is not a JSON object")
+    agent = agent_of(data)
     tool_input = data.get("tool_input") or {}
     cwd = Path(data.get("cwd") or ".")
-    agent = data.get("agent_type")
     if data.get("tool_name") == "Bash":
         check_bash(str(tool_input.get("command", "")), cwd, agent)
     else:

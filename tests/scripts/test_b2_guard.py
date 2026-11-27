@@ -101,6 +101,44 @@ BASH_CASES = [
     ("git status", VIEW, "question-author", True),
     (f"cat {LEAD}/src/pharma_eval/holdout_key.py", VIEW, "key-checker", True),
     (f"cat {MAIN}/eval/questions/golden.yaml", VIEW, "question-author", True),
+    # Authors: every path word must sit under the view, their sealed folder or
+    # the venv. A subagent's working folder is the lead tree.
+    (f"cat {LEAD}/docs/pharma-schema.md", LEAD, "question-author", True),
+    ("cat docs/pharma-schema.md", LEAD, "question-author", True),
+    ("ls eval", LEAD, "question-author", True),
+    ("ls", LEAD, "question-author", True),
+    (f"grep -r rate {rules.BASE}", LEAD, "question-author", True),
+    ("grep -rn rate", LEAD, "question-author", True),
+    (f"cat {MAIN}/docs/runs/run-log.md", LEAD, "key-checker", True),
+    ("sh -c 'cat docs/x.md'", LEAD, "question-author", True),
+    (f"cd {VIEW} && cat ../../semantic-pharma-b2/CLAUDE.md", LEAD, "key-checker", True),
+    (f"find {VIEW} {LEAD} -name '*.md'", LEAD, "question-author", True),
+    (f"grep -f {LEAD}/p.txt {VIEW}/x.md", LEAD, "question-author", True),
+    (f"cat {VIEW}/x.md > {LEAD}/out.md", LEAD, "question-author", True),
+    ("cat 'unclosed", LEAD, "question-author", True),
+    (DUCK, LEAD, "question-author", False),
+    (f"{DUCK} < /dev/null 2>&1", LEAD, "question-author", False),
+    (f"grep -n '.*[a-z]' {VIEW}/docs/b2/business-spec.md", LEAD, "key-checker", False),
+    (f"cd {VIEW} && cat docs/b2/business-spec.md", LEAD, "key-checker", False),
+    ("grep -rn rate", VIEW, "question-author", False),
+    (f"find {VIEW} -name '*.md'", LEAD, "question-author", False),
+    (
+        f"cat > {SEALED}/key-checker/k.md <<'EOF'\nx /etc\nEOF",
+        LEAD,
+        "key-checker",
+        False,
+    ),
+    # Everyone: cd is tracked and relative paths resolve, so runs-local and
+    # .env* files stay out of reach.
+    (f"cd {MAIN} && cat runs-local/aura1-db-id.txt", LEAD, None, True),
+    (f"cd {MAIN}/runs-local && ls", LEAD, None, True),
+    (f"cd {MAIN}; cd runs-local; cat x.txt", LEAD, None, True),
+    (f"grep -r token {MAIN}", LEAD, None, True),
+    (f"cd {MAIN} && cat docs/runs/runbook.md", LEAD, None, False),
+    (f"cd {MAIN} && git status", LEAD, None, False),
+    ("cat .env_old", LEAD, None, True),
+    ("cat .en*", LEAD, None, True),
+    ("cat x 2>&1 > out.txt", LEAD, None, False),
 ]
 
 # (tool, input, agent type, blocked)
@@ -113,6 +151,8 @@ FILE_CASES = [
     ("Write", {"file_path": f"{SEALED}/question-author/q.md"}, "key-checker", True),
     ("Glob", {"pattern": "**/*", "path": f"{SEALED}/codex"}, "builder", True),
     ("Edit", {"file_path": f"{LEAD}/docs/b2/board.md"}, None, False),
+    ("Read", {"file_path": f"{MAIN}/docs/runs/run-log.md"}, "key-checker", True),
+    ("Grep", {"pattern": "rate"}, "question-author", True),
 ]
 
 
@@ -144,11 +184,11 @@ def test_file_tool_rules(
     assert _blocked(check, tool, tool_input, Path(LEAD), agent) is blocked
 
 
-def _hook(entry: Path, command: str) -> int:
+def _hook(entry: Path, command: str, **identity: str) -> int:
     payload = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": LEAD}
     run = subprocess.run(
         [str(_SYSTEM_PYTHON), str(entry)],
-        input=json.dumps(payload),
+        input=json.dumps({**payload, **identity}),
         capture_output=True,
         text=True,
         check=False,
@@ -165,6 +205,27 @@ def test_entry_blocks_and_allows_under_system_python() -> None:
     assert _hook(entry, "ls -la") == 0
 
 
+# (identity keys in the hook input, command, exit code)
+IDENTITY_CASES = [
+    ({}, f"ls {SEALED}/question-author", 0),
+    ({"agent_id": "a1"}, "ls -la", 2),
+    ({"agent_id": "a1", "agent_type": ""}, "ls -la", 2),
+    ({"agent_id": "a1", "agent_type": "general-purpose"}, f"ls {SEALED}/codex", 2),
+    ({"agent_id": "a1", "agent_type": "Explore"}, "ls -la", 2),
+    ({"agent_type": "general-purpose"}, "ls -la", 2),
+    ({"agent_id": "a1", "agent_type": "builder"}, "ls -la", 0),
+    ({"agent_id": "a1", "agent_type": "builder"}, f"ls {SEALED}/codex", 2),
+]
+
+
+@pytest.mark.skipif(not _SYSTEM_PYTHON.exists(), reason="no /usr/bin/python3")
+@pytest.mark.parametrize(("identity", "command", "code"), IDENTITY_CASES)
+def test_entry_fails_closed_on_agent_identity(
+    identity: dict[str, str], command: str, code: int
+) -> None:
+    assert _hook(_HOOKS / "guard_bash.py", command, **identity) == code
+
+
 @pytest.mark.skipif(not _SYSTEM_PYTHON.exists(), reason="no /usr/bin/python3")
 @pytest.mark.parametrize(
     "broken", ["raise RuntimeError('boom')\n", "def main(:\n", "def main():\n    1/0\n"]
@@ -173,3 +234,24 @@ def test_entry_fails_closed(tmp_path: Path, broken: str) -> None:
     shutil.copy(_HOOKS / "guard_bash.py", tmp_path / "guard_bash.py")
     (tmp_path / "guard_rules.py").write_text(broken)
     assert _hook(tmp_path / "guard_bash.py", "ls -la") == 2
+
+
+# (hook input identity keys, agent type returned, or None when blocked)
+AGENT_OF_CASES = [
+    ({}, None, False),
+    ({"session_id": "s1"}, None, False),
+    ({"agent_id": "a1", "agent_type": "builder"}, "builder", False),
+    ({"agent_id": "a1", "agent_type": "key-checker"}, "key-checker", False),
+    ({"agent_id": "a1"}, None, True),
+    ({"agent_id": "a1", "agent_type": ""}, None, True),
+    ({"agent_id": "a1", "agent_type": "Explore"}, None, True),
+    ({"agent_id": "a1", "agent_type": 3}, None, True),
+]
+
+
+@pytest.mark.parametrize(("data", "agent", "blocked"), AGENT_OF_CASES)
+def test_agent_of(data: dict[str, object], agent: str | None, blocked: bool) -> None:
+    if blocked:
+        assert _blocked(rules.agent_of, data)
+    else:
+        assert rules.agent_of(data) == agent
