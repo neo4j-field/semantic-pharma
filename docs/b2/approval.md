@@ -124,7 +124,7 @@ Each line is `<sha256>  <path>`, with the path relative to the B2 worktree. The 
 27a9c042f7f3261196018600c86e91b38f8d9e5f4e464507554bb6adb33c112a  CLAUDE.md
 867704f68a458efbbb9e9263c1356f58a18f5d2738378fe98c939336cce59375  .claude/settings.json
 cc4f6cede7ca5ca61ac061ed6a8223509f25d70061e94b9e9077bf7758570acb  .claude/hooks/guard_bash.py
-4b62db3bcbcae653d19dd84797c83190bdab514d337c75c645174a66a6612bef  .claude/hooks/guard_rules.py
+36ccfbaca1cdeafb75d17566d92ecdb8102bd014da2e0894f9af280c43e81bba  .claude/hooks/guard_rules.py
 cf8f04e437b5869699731606773bcf738072c92515aae4ec8f93a1ed326eb793  .claude/hooks/notify.py
 9461d6bc2377c7c2fcb759610b23b04d98910ec56e41ffec13e9685a8b2b7bda  .claude/agents/builder.md
 0437f5d2900124567745e67de8b95584328cb383edeafee52788ccfd8109dc5a  .claude/agents/key-checker.md
@@ -146,6 +146,6 @@ f3b6eaf83ae898916fe451053df6f51e79ce17506ce7885da381cb7d575ef078  scripts/live/g
 9f89538bf246a8add5e55dedb6bb2469d9c89aebd95a61e1b0b0d994369b07f1  tests/scripts/test_b2_codex_scripts.py
 4480a7407e032e5ca5605d2c12f00f1bb50f696212afca88a6f5da1bc9678eca  tests/scripts/test_b2_duck.py
 384bf1b3367136fc07bebe1224e8b2f1ea8f59c4aa72130712db8c8b233ba2f1  tests/scripts/test_b2_fast_checks.py
-d40a9536b1264ea662eb1648f895345a0318942f47cb634d781fec2c3b4ab5dc  tests/scripts/test_b2_guard.py
+79e35ab3ee8b3e9d8044b135fd39be063926b3b62515456a51854f735ce15db8  tests/scripts/test_b2_guard.py
 783abec8f7ecb2eef77a419a4455103a84962637bfe044aa9dc20c4116353250  tests/scripts/test_b2_launch.py
 ```
