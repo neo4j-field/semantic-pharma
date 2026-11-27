@@ -138,7 +138,7 @@ Then:
 1. **Run log:** Fill the MB1 section of `run-log.md` from the helper's values, with one row per block and every stop or resume. `commit.txt` holds only the last script run's HEAD, so take each run's HEAD from the helper's `script run <i>: HEAD` lines. Write the results path as `runs-local/set-<N>/results/MB1`.
 2. **Commit:** Commit `run-log.md` docs-only on main. The push needs the user.
 3. **Results:** The results stay in `$SCRATCH/results/MB1`, which git ignores. Nothing from `runs-local/` is committed until the step after B1.
-4. **Go:** fab2 gives the go to B1 after fab1's check passes.
+4. **Go:** fab2 gives the go to B1 after olliz's read-only check of the MB1 results and run log passes.
 
 ## Before B1
 
@@ -213,9 +213,13 @@ Resume only after the user rules on the stop and fab2 gives the go.
 - **Check after resume:** For each block after block 1, `phase-check.sh` takes either `inputs match block 1, block <k> start` or `inputs match block 1, resume at block <k>`. A resume logs the second one for its first block.
 - **Start lines per run:** Each script run that reached a `block <k> of <M> starts` line needs its own clean, Genie and gateway lines. A script run that stopped before any block gets a `NOTE` only.
 
-The B1 resume command, from `MAIN` with `SCRATCH`, `RUN_SHA` and `PLAN` set as above. A resume does not read the earlier cap. It uses the phase default unless the command sets `CAP_USD`, so a phase that started with `CAP_USD=<cap>` resumes with the same `CAP_USD=<cap>` in place of `-u CAP_USD`. For MB1, use `PHASE=MB1`, `MB1.console` and `timeout 36000`.
+The B1 resume command is below. It sets `SCRATCH`, `RUN_SHA` and `PLAN` itself, so it works in a new terminal. Replace `<N>` with the folder number and `<k>` with the block. A resume does not read the earlier cap. It uses the phase default unless the command sets `CAP_USD`, so a phase that started with `CAP_USD=<cap>` resumes with the same `CAP_USD=<cap>` in place of `-u CAP_USD`. For MB1, use `PHASE=MB1`, `MB1.console` and `timeout 36000`.
 
 ```bash
+cd /Users/ryanknight/projects/neo4j-field/semantic-pharma
+SCRATCH=runs-local/set-<N>
+RUN_SHA="$(git --no-pager rev-parse 'refs/tags/b1-start-2026-11-26^{commit}' < /dev/null)"
+PLAN=09528468016bbcbabd5725608a8e373d289efe70361aaea9d2e65d599af0fbce
 rc=0; env -u NREF -u AURA1_DB_ID -u CAP_USD -u CERT -u WATCHER START_BLOCK=<k> \
   PHASE=B1 SCRATCH="$SCRATCH" RUN_SHA="$RUN_SHA" \
   MAIN_ENV="$PWD/.env" MAIN_DATA="$PWD/data" DEPLOY_PLAN_SHA="$PLAN" \
@@ -226,6 +230,7 @@ echo "exit $rc" >> "$SCRATCH/B1.console"
 ```
 
 - **Console:** The `>>` appends to the same console file, so the last line is the exit line of the last script run.
+- **Watch again:** The old watch exited 1 on the stop. Paste the watch block from "Watch a running phase" again in the second terminal.
 
 ## New attempt
 

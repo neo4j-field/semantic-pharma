@@ -137,7 +137,7 @@ The function `phase_table` in `scripts/runs/benchmark-checks.sh` sets every valu
 - **`DEPLOY_PLAN_SHA`:** `DEPLOY_PLAN_SHA` is required. It is the deploy plan sha256 from the redeploy log, as 64 lowercase hex.
 - **`DBX_PROFILE`:** `DBX_PROFILE` is required. It is the Databricks profile the redeploy used. Every `uv run` and the Genie export use it.
 - **`GATEWAY_CHECK_USD`:** `GATEWAY_CHECK_USD` is required. It must be digits with an optional decimal part, because the watcher's awk would read a typo as 0.
-- **`AURA1_DB_ID`:** A fresh start that resets needs `AURA1_DB_ID`. It is the bare id that `CALL db.info() YIELD id RETURN id` returns on instance 1. The operator passes it as `$(cat "$S/aura1-db-id.txt")`. No log holds it.
+- **`AURA1_DB_ID`:** A fresh start that resets needs `AURA1_DB_ID`. It is the bare id that `CALL db.info() YIELD id RETURN id` returns on instance 1. The operator passes it as `$(cat runs-local/aura1-db-id.txt)`. That file is git-ignored, inside `MAIN`. No log holds it.
 - **`NREF`:** P1 needs `NREF`, which is P0's reset hash, as `sha256:` and 64 lowercase hex. Every other phase stops if `NREF` is set.
 - **`START_BLOCK`:** A resume of MB1 or B1 sets `START_BLOCK`. P0 and P1 stop if it is set.
 - **`CAP_USD`:** `CAP_USD` is optional. It is described in "Phase caps".
@@ -275,7 +275,7 @@ MB1 tests the B1 path at small size before the paid B1 runs. It runs 6 questions
 - **MB1 approval text:** "MB1: 36 runs in 2 blocks, Q1, Q8, Q11, Q14, H5 and H6 × arms W, D and N, one replicate per block. Spend cap $15 per block above the spend so far by default, or the `CAP_USD` the operator types at the start, which the operator's approval covers. The value used is logged and frozen. It adds 36 grader calls, $30.79 in all at the default cap. Block 1 starts with one live write to Aura instance 1: `pharma-neo reset --expect-db-id`, which wipes and rebuilds the scored graph. Block 2 checks the graph hash and makes no write. Aura is not paused or deleted. It also makes one live read-only Genie export before the first paid call. A resume makes one more."
 - **Reported as:** The results report gives MB1 one pass or fail line, its run count and its infra counts.
 - **Fix after MB1:** A fix found in MB1 is a code change, so it changes the run commit. What must rerun after such a fix is a design point for sem1.
-- **Go:** fab2 gives the go to B1 when `benchmark-phase.sh` with `PHASE=MB1` exits 0, `phase-check.sh` prints `ALL PASS` and fab1's check passes.
+- **Go:** fab2 gives the go to B1 when `benchmark-phase.sh` with `PHASE=MB1` exits 0, `phase-check.sh` prints `ALL PASS` and olliz's check passes. fab1 was shut down on 2026-11-26, so the user named olliz on 2026-11-27.
 
 ## B1: one script, five blocks
 
@@ -360,7 +360,7 @@ Any one of these stops the phase. The next step waits for a ruling from fab2, or
 - **Paid spend:** The user approves P0, P1, MB1 and the B1 total, each in its own dialog. Each approval uses the text and figure in its phase section. An approval with a typed `CAP_USD` covers the figure at that cap. No ruling in this plan is an approval.
 - **Aura write:** The P0, MB1 and B1 approvals each name one live Aura write.
 - **Tag move:** Each move of the start tag needs a user dialog.
-- **Go between phases:** fab2 gives each go after fab1 checks the phase output.
+- **Go between phases:** fab2 gives each go after olliz checks the phase output.
 - **Stops and resumes:** fab2 rules on an infra or grader stop and gives the go for a resume. sem1 rules on a design stop.
 - **Writes to Aura:** Only the operator runs a reset. Aura is never paused or deleted.
 - **Commit after B1:** Committing the freeze records and the MB1 and B1 results needs its own user dialog.
