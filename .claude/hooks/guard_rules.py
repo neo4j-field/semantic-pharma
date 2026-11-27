@@ -38,7 +38,23 @@ They also hold the rules a pattern cannot express:
 - Git failures: a rule that needs git output blocks when git fails or takes
   over 5 seconds.
 - The reviewer is read-only: only git reads, and no `uv sync`, `uv lock`,
-  `mkdir`, `ruff --fix` or `ruff format` without `--check`.
+  `mkdir`, `ruff --fix` or `ruff format` without `--check`. The one git write
+  it runs is `git switch --detach <sha>`, which moves its own worktree to the
+  commit under review.
+- Own worktree: a builder or reviewer call runs only when its working folder
+  sits in WP/agent-<agent_id>, the worktree the WorktreeCreate hook made for
+  that subagent. A call from the lead's worktree, another subagent's worktree
+  or the author view is blocked. What it writes or moves to stays there too:
+  Edit, Write and NotebookEdit paths, cd and pushd targets, `git -C` folders,
+  redirects other than /dev/null, tee, sed, sort and find outputs, mkdir
+  folders, ruff fix and format targets and uv folder options. `git --git-dir`
+  and `--work-tree` are blocked, and so are every git worktree command but
+  `list` and every branch delete or rename, because the hook makes the
+  worktree and the lead removes it and the branch. Reads stay open, so a
+  reviewer reads the builder's fast check file.
+- find: no caller runs find with -delete, -exec, -execdir, -ok or -okdir.
+  The settings deny these too, but a deny rule that ends in ` *` may need a
+  word after the action.
 - File tools: a Grep or Glob root that holds runs-local/ is blocked, like a
   recursive Bash search.
 - Codex runs only through scripts/b2/codex-run.sh. A command whose command
@@ -112,7 +128,14 @@ PUSH_FLAGS = {"-q", "--quiet", "-n", "--dry-run", "-u", "--set-upstream"}
 LEAD_COMMIT_DIRS = ("docs", "eval/questions")
 LATE_COMMIT_DIRS = ("docs",)
 AUTHORS = {"question-author", "key-checker"}
-AGENT_TYPES = AUTHORS | {"builder", "reviewer"}
+ISOLATED = {"builder", "reviewer"}
+AGENT_TYPES = AUTHORS | ISOLATED
+AGENT_ID = re.compile(r"[A-Za-z0-9]{1,64}")
+SHA_ARG = re.compile(r"[0-9a-fA-F]{7,40}")
+WRITE_TOOLS = {"Edit", "MultiEdit", "Write", "NotebookEdit"}
+GIT_TREE_OPTS = ("--git-dir", "--work-tree")
+BRANCH_DROP_FLAGS = {"-d", "-D", "--delete", "-m", "-M", "--move"}
+FIND_ACTIONS = {"-delete", "-exec", "-execdir", "-ok", "-okdir"}
 NO_FILE = Path("/dev/null")
 # Commands that read the working folder when no path is named.
 LISTERS = {"ls", "find", "tree", "du", "rg", "grep", "egrep", "fgrep"}
@@ -626,8 +649,19 @@ def check_reviewer(words: list[str], cwd: Path) -> None:
         or ("format" in words and not set(words) & RUFF_CHECK_ONLY)
     ):
         block("the reviewer is read-only, so ruff runs with --check and no --fix")
-    if (call := git_call(words, cwd)) and call[0] not in GIT_READS:
+    call = git_call(words, cwd)
+    if call and call[0] not in GIT_READS and not detach_to_sha(*call[:2]):
         block(f"the reviewer is read-only, so no git {call[0]}")
+
+
+def detach_to_sha(sub: str, args: list[str]) -> bool:
+    """`git switch --detach <sha>`, the reviewer's move to the commit it reviews."""
+    return (
+        sub == "switch"
+        and len(args) == 2
+        and args[0] == "--detach"
+        and bool(SHA_ARG.fullmatch(args[1]))
+    )
 
 
 def check_git_writes(sub: str, args: list[str], where: Path) -> None:
@@ -1030,6 +1064,8 @@ def check_uv(raw: list[str], cwd: Path) -> None:
 
 
 def check_segment(words: list[str], cwd: Path, agent: str | None) -> None:
+    if words[0] == "find" and set(words) & FIND_ACTIONS:
+        block("find runs no -delete, -exec, -execdir, -ok or -okdir")
     if words[0] in CODEX_WORDS:
         block("run Codex only through scripts/b2/codex-run.sh")
     if words[0] in CLOUD_TOOLS and set(words) & CLOUD_DELETE_WORDS:
@@ -1048,9 +1084,48 @@ def check_segment(words: list[str], cwd: Path, agent: str | None) -> None:
         check_git(*call)
 
 
-def check_bash(command: str, cwd: Path, agent: str | None) -> None:
+def check_inside(paths: list[Path], home: Path, what: str) -> None:
+    """Each path, as named and with symlinks followed, sits in home."""
+    for path in paths:
+        if path == NO_FILE:
+            continue
+        if not (in_tree(path, home) and in_tree(path.resolve(), home.resolve())):
+            block(f"{what} {path} is outside this subagent's own worktree {home}")
+
+
+def check_home_segment(raw: list[str], words: list[str], cwd: Path, home: Path) -> None:
+    """A builder's or reviewer's writes, folders and git targets stay in home."""
+    targets = [resolve(cwd, t) for t in write_targets(words)]
+    if words[0] == "mkdir":
+        targets += [resolve(cwd, a) for a in words[1:] if not a.startswith("-")]
+    tokens = command_words(raw, keep_uv=True)
+    if tokens[:1] == ["uv"]:
+        targets += uv_dirs(tokens[1:], cwd)
+    if words[0] == "ruff":
+        targets += [resolve(cwd, t) for t in ruff_targets(words[1:], cwd)]
+    check_inside(targets, home, "a write or folder")
+    if words[0] != "git":
+        return
+    if any(w.startswith(GIT_TREE_OPTS) for w in words):
+        block("a builder or reviewer runs no git --git-dir or --work-tree")
+    if not (call := git_call(words, cwd)):
+        return
+    sub, args, where = call
+    check_inside([where], home, "git in")
+    if sub == "worktree" and args[:1] != ["list"]:
+        block("a builder or reviewer runs only git worktree list")
+    if sub == "branch" and set(args) & BRANCH_DROP_FLAGS:
+        block("a builder or reviewer deletes or renames no branch; the lead does that")
+
+
+def check_bash(
+    command: str, cwd: Path, agent: str | None, home: Path | None = None
+) -> None:
     check_text(command, agent)
-    check_pinned([str(p) for p in redirect_paths(command, cwd)], cwd)
+    redirects = redirect_paths(command, cwd)
+    check_pinned([str(p) for p in redirects], cwd)
+    if home is not None:
+        check_inside(redirects, home, "a redirect to")
     check_named_paths(command, cwd, agent)
     for raw in segments(command):
         if any(SECRET_NAME.search(tok) for tok in raw):
@@ -1061,17 +1136,25 @@ def check_bash(command: str, cwd: Path, agent: str | None) -> None:
             continue
         if words[0] in CD_WORDS and len(words) > 1:
             cwd = resolve(cwd, words[1])
+            if home is not None:
+                check_inside([cwd], home, "cd to")
             continue
         check_uv(raw, cwd)
+        if home is not None:
+            check_home_segment(raw, words, cwd, home)
         if agent == "reviewer":
             check_reviewer(command_words(raw, keep_uv=True), cwd)
         check_segment(words, cwd, agent)
 
 
 def check_paths(
-    tool: str, tool_input: dict[str, object], cwd: Path, agent: str | None
+    tool: str,
+    tool_input: dict[str, object],
+    cwd: Path,
+    agent: str | None,
+    home: Path | None = None,
 ) -> None:
-    """File tools: the text rules on each path, and the author roots."""
+    """File tools: the text rules, the author roots and a subagent's home."""
     paths = [str(tool_input[k]) for k in PATH_KEYS if tool_input.get(k)]
     pattern = [str(tool_input.get("pattern", ""))] if tool == "Glob" else []
     check_text(" ".join(paths + pattern), agent)
@@ -1081,6 +1164,8 @@ def check_paths(
             block("searches may not reach the main checkout's runs-local/")
     for value in paths:
         check_path(normal(cwd, value), agent)
+    if home is not None and tool in WRITE_TOOLS:
+        check_inside([normal(cwd, v) for v in paths], home, f"{tool} of")
     if agent not in AUTHORS:
         return
     for value in paths or [str(cwd)]:
@@ -1110,6 +1195,23 @@ def agent_of(data: dict[str, object]) -> str | None:
     return agent
 
 
+def check_own_tree(agent: str | None, agent_id: object, cwd: Path) -> Path | None:
+    """A builder's or reviewer's own worktree, which must hold its cwd.
+
+    None for every other caller, whose calls have no home to stay in.
+    """
+    if agent not in ISOLATED:
+        return None
+    if not isinstance(agent_id, str) or not AGENT_ID.fullmatch(agent_id):
+        block(f"{agent} needs an agent id that matches {AGENT_ID.pattern}")
+    if not in_tree(Path(os.path.normpath(cwd)), WP / f"agent-{agent_id}"):
+        block(
+            f"a {agent} works only in its own worktree {WP}/agent-{agent_id}, "
+            "which `isolation: worktree` makes"
+        )
+    return WP / f"agent-{agent_id}"
+
+
 def main() -> None:
     data = json.load(sys.stdin)
     if not isinstance(data, dict):
@@ -1117,7 +1219,8 @@ def main() -> None:
     agent = agent_of(data)
     tool_input = data.get("tool_input") or {}
     cwd = Path(data.get("cwd") or ".")
+    home = check_own_tree(agent, data.get("agent_id"), cwd)
     if data.get("tool_name") == "Bash":
-        check_bash(str(tool_input.get("command", "")), cwd, agent)
+        check_bash(str(tool_input.get("command", "")), cwd, agent, home)
     else:
-        check_paths(str(data.get("tool_name")), tool_input, cwd, agent)
+        check_paths(str(data.get("tool_name")), tool_input, cwd, agent, home)

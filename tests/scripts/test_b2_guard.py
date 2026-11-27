@@ -31,6 +31,9 @@ MAIN = str(rules.MAIN_TREE)
 SEALED = str(rules.SEALED)
 VIEW = str(rules.AUTHOR_VIEW)
 VENV_PY = f"{rules.WP}/author-venv/bin/python"
+# A builder or reviewer worktree, made by the WorktreeCreate hook.
+WPA = f"{rules.WP}/agent-a1"
+SHA = "a" * 40
 DUCK = (
     f"{VENV_PY} {VIEW}/scripts/b2/duck.py --log {SEALED}/question-author/duck-1.log "
     f"{SEALED}/question-author/q1.sql"
@@ -190,6 +193,21 @@ BASH_CASES = [
     ("uv run ruff format --check scripts/b2", LEAD, "reviewer", False),
     ("git diff HEAD~1 -- scripts/b2", LEAD, "reviewer", False),
     ("uv run pytest -q tests/scripts", LEAD, "reviewer", False),
+    # The reviewer moves its own worktree to the commit under review, and
+    # nothing else.
+    (f"git switch --detach {SHA}", WPA, "reviewer", False),
+    ("git switch --detach abc1234", WPA, "reviewer", False),
+    ("git switch --detach ABC1234", WPA, "reviewer", False),
+    ("git switch --detach", WPA, "reviewer", True),
+    (f"git switch --detach {SHA} {SHA}", WPA, "reviewer", True),
+    ("git switch --detach main", WPA, "reviewer", True),
+    (f"git switch --discard-changes --detach {SHA}", WPA, "reviewer", True),
+    ("git switch -c wp/x", WPA, "reviewer", True),
+    ("git switch main", WPA, "reviewer", True),
+    (f"git checkout {SHA}", WPA, "reviewer", True),
+    (f"git switch --detach {SHA}", LEAD, None, True),
+    # A builder names its branch in its own worktree.
+    ("git switch -c wp/b2-design", WPA, "builder", False),
     # git writes to pinned files.
     ("git rm .claude/settings.json", LEAD, None, True),
     ("git mv CLAUDE.md x.md", LEAD, None, True),
@@ -449,8 +467,8 @@ def test_settings_hook_timeout_covers_git_timeout() -> None:
         assert f"{tool}(**/tests/scripts/test_b2_*.py)" in deny
 
 
-def _hook(entry: Path, command: str, **identity: str) -> int:
-    payload = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": LEAD}
+def _hook(entry: Path, command: str, cwd: str = LEAD, **identity: str) -> int:
+    payload = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": cwd}
     run = subprocess.run(
         [str(_SYSTEM_PYTHON), str(entry)],
         input=json.dumps({**payload, **identity}),
@@ -470,25 +488,197 @@ def test_entry_blocks_and_allows_under_system_python() -> None:
     assert _hook(entry, "ls -la") == 0
 
 
-# (identity keys in the hook input, command, exit code)
+# (identity keys in the hook input, working folder, command, exit code)
 IDENTITY_CASES = [
-    ({}, f"ls {SEALED}/question-author", 0),
-    ({"agent_id": "a1"}, "ls -la", 2),
-    ({"agent_id": "a1", "agent_type": ""}, "ls -la", 2),
-    ({"agent_id": "a1", "agent_type": "general-purpose"}, f"ls {SEALED}/codex", 2),
-    ({"agent_id": "a1", "agent_type": "Explore"}, "ls -la", 2),
-    ({"agent_type": "general-purpose"}, "ls -la", 2),
-    ({"agent_id": "a1", "agent_type": "builder"}, "ls -la", 0),
-    ({"agent_id": "a1", "agent_type": "builder"}, f"ls {SEALED}/codex", 2),
+    ({}, LEAD, f"ls {SEALED}/question-author", 0),
+    ({"agent_id": "a1"}, LEAD, "ls -la", 2),
+    ({"agent_id": "a1", "agent_type": ""}, LEAD, "ls -la", 2),
+    (
+        {"agent_id": "a1", "agent_type": "general-purpose"},
+        LEAD,
+        f"ls {SEALED}/codex",
+        2,
+    ),
+    ({"agent_id": "a1", "agent_type": "Explore"}, LEAD, "ls -la", 2),
+    ({"agent_type": "general-purpose"}, LEAD, "ls -la", 2),
+    ({"agent_id": "a1", "agent_type": "builder"}, WPA, "ls -la", 0),
+    ({"agent_id": "a1", "agent_type": "builder"}, WPA, f"ls {SEALED}/codex", 2),
+    ({"agent_id": "a1", "agent_type": "builder"}, LEAD, "ls -la", 2),
+    ({"agent_id": "a1", "agent_type": "reviewer"}, WPA, "git status", 0),
+    ({"agent_id": "a1", "agent_type": "reviewer"}, f"{rules.WP}/agent-b2", "ls", 2),
+    ({"agent_id": "a1", "agent_type": "key-checker"}, VIEW, "ls", 0),
 ]
 
 
 @pytest.mark.skipif(not _SYSTEM_PYTHON.exists(), reason="no /usr/bin/python3")
-@pytest.mark.parametrize(("identity", "command", "code"), IDENTITY_CASES)
+@pytest.mark.parametrize(("identity", "cwd", "command", "code"), IDENTITY_CASES)
 def test_entry_fails_closed_on_agent_identity(
-    identity: dict[str, str], command: str, code: int
+    identity: dict[str, str], cwd: str, command: str, code: int
 ) -> None:
-    assert _hook(_HOOKS / "guard_bash.py", command, **identity) == code
+    assert _hook(_HOOKS / "guard_bash.py", command, cwd, **identity) == code
+
+
+# (tool, file path, working folder, exit code) for builder a1
+ENTRY_FILE_CASES = [
+    ("Read", f"{LEAD}/CLAUDE.md", LEAD, 2),
+    ("Read", f"{LEAD}/CLAUDE.md", WPA, 0),
+    ("Edit", f"{LEAD}/src/x.py", WPA, 2),
+    ("Write", f"{rules.WP}/agent-b2/src/x.py", WPA, 2),
+    ("Write", f"{WPA}/src/x.py", WPA, 0),
+]
+
+
+@pytest.mark.skipif(not _SYSTEM_PYTHON.exists(), reason="no /usr/bin/python3")
+@pytest.mark.parametrize(("tool", "path", "cwd", "code"), ENTRY_FILE_CASES)
+def test_entry_checks_the_working_folder_and_write_paths_for_file_tools(
+    tool: str, path: str, cwd: str, code: int
+) -> None:
+    payload = {
+        "tool_name": tool,
+        "tool_input": {"file_path": path},
+        "cwd": cwd,
+        "agent_id": "a1",
+        "agent_type": "builder",
+    }
+    run = subprocess.run(
+        [str(_SYSTEM_PYTHON), str(_HOOKS / "guard_bash.py")],
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    assert run.returncode == code
+    assert ("own worktree" in run.stderr) is (code == 2)
+
+
+OTHER = f"{rules.WP}/agent-b2"
+
+# (command, working folder, agent type, blocked), with home = WPA
+CONFINED_BASH_CASES = [
+    ("git status", WPA, "builder", False),
+    ("cd src && git status", WPA, "builder", False),
+    (f"git -C {WPA}/src status", WPA, "builder", False),
+    ("echo x > notes.txt", WPA, "builder", False),
+    ("uv run pytest -q > /dev/null 2>&1", WPA, "builder", False),
+    ("mkdir -p build/x", WPA, "builder", False),
+    (f"ls {LEAD}", WPA, "builder", False),
+    (f"cat {OTHER}/.fast-checks.txt", WPA, "reviewer", False),
+    (f"git --no-pager diff {SHA}", WPA, "reviewer", False),
+    (f"cd {LEAD} && git commit -m x docs/a.md", WPA, "builder", True),
+    (f"cd {OTHER} && git switch --detach abc1234", WPA, "reviewer", True),
+    (f"cd {WPA}/../agent-b2", WPA, "builder", True),
+    (f"pushd {LEAD}", WPA, "builder", True),
+    (f"git -C {LEAD} status", WPA, "builder", True),
+    (f"git -C {OTHER} log -1", WPA, "reviewer", True),
+    (f"git --work-tree={LEAD} status", WPA, "builder", True),
+    (f"git --git-dir {LEAD}/.git log -1", WPA, "builder", True),
+    (f"echo x > {LEAD}/docs/a.md", WPA, "builder", True),
+    (f"cd src && echo x > {OTHER}/a.md", WPA, "builder", True),
+    (f"mkdir -p {LEAD}/x", WPA, "builder", True),
+    (f"tee {OTHER}/x.txt < /dev/null", WPA, "builder", True),
+    (f"sed -i '' s/a/b/ {LEAD}/docs/a.md", WPA, "builder", True),
+    (f"uv run --directory {LEAD} pytest -q", WPA, "builder", True),
+    ("uv run ruff format", WPA, "builder", False),
+    ("uv run ruff check --fix src", WPA, "builder", False),
+    (f"uv run ruff check {LEAD}/src", WPA, "builder", False),
+    (f"uv run ruff format {LEAD}/src/x.py", WPA, "builder", True),
+    (f"uv run ruff check --fix {LEAD}/src", WPA, "builder", True),
+    (f"uv run ruff format {OTHER}", WPA, "builder", True),
+    ("git worktree list", WPA, "builder", False),
+    (f"git worktree remove --force {OTHER}", WPA, "builder", True),
+    (f"git worktree add {rules.WP}/agent-zz b2", WPA, "builder", True),
+    ("git worktree prune", WPA, "builder", True),
+    ("git branch --show-current", WPA, "builder", False),
+    ("git branch --list 'wp/*'", WPA, "builder", False),
+    ("git branch -d wp/other", WPA, "builder", True),
+    ("git branch -D wp/other", WPA, "builder", True),
+    ("git branch --delete wp/other", WPA, "builder", True),
+    ("git branch -m wp/other wp/x", WPA, "builder", True),
+]
+
+# find actions that write or run commands are blocked for every caller.
+FIND_CASES = [
+    (f"find {LEAD}/src -name x.py", None, False),
+    (f"find {LEAD}/src -name x.py -delete", None, True),
+    (f"find {LEAD}/src -name x.py -exec rm {{}} +", None, True),
+    ("find . -execdir ls ;", "builder", True),
+    ("find . -ok rm {} ;", "builder", True),
+    ("find . -okdir rm {} ;", None, True),
+]
+
+
+@pytest.mark.parametrize(("command", "agent", "blocked"), FIND_CASES)
+def test_find_runs_no_delete_or_exec(
+    command: str, agent: str | None, blocked: bool
+) -> None:
+    cwd, home = (Path(WPA), Path(WPA)) if agent else (Path(LEAD), None)
+    assert _blocked(rules.check_bash, command, cwd, agent, home) is blocked
+
+
+@pytest.mark.parametrize(("command", "cwd", "agent", "blocked"), CONFINED_BASH_CASES)
+def test_builder_and_reviewer_bash_stays_in_their_own_worktree(
+    command: str, cwd: str, agent: str, blocked: bool
+) -> None:
+    check = rules.check_bash
+    assert _blocked(check, command, Path(cwd), agent, Path(WPA)) is blocked
+
+
+# (tool, input, working folder, blocked), for a builder whose home is WPA
+CONFINED_FILE_CASES = [
+    ("Write", {"file_path": f"{WPA}/src/x.py"}, WPA, False),
+    ("Edit", {"file_path": "src/x.py"}, WPA, False),
+    ("Read", {"file_path": f"{LEAD}/CLAUDE.md"}, WPA, False),
+    ("Read", {"file_path": f"{OTHER}/.fast-checks.txt"}, WPA, False),
+    ("Grep", {"pattern": "x", "path": f"{LEAD}/scripts"}, WPA, False),
+    ("Edit", {"file_path": f"{LEAD}/src/x.py"}, WPA, True),
+    ("Write", {"file_path": f"{OTHER}/src/x.py"}, WPA, True),
+    ("Write", {"file_path": f"{WPA}/../agent-b2/x.py"}, WPA, True),
+    ("Write", {"file_path": "../agent-b2/x.py"}, WPA, True),
+    ("NotebookEdit", {"notebook_path": f"{LEAD}/x.ipynb"}, WPA, True),
+    ("Write", {"file_path": f"{rules.SCRATCH}/b2a-started"}, WPA, True),
+]
+
+
+@pytest.mark.parametrize(("tool", "tool_input", "cwd", "blocked"), CONFINED_FILE_CASES)
+def test_builder_file_writes_stay_in_their_own_worktree(
+    tool: str, tool_input: dict[str, object], cwd: str, blocked: bool
+) -> None:
+    check = rules.check_paths
+    args = (tool, tool_input, Path(cwd), "builder", Path(WPA))
+    assert _blocked(check, *args) is blocked
+
+
+# (agent type, agent id, working folder, blocked)
+OWN_TREE_CASES = [
+    (None, None, LEAD, False),
+    ("question-author", "a1", VIEW, False),
+    ("key-checker", "a1", LEAD, False),
+    ("builder", "a1", WPA, False),
+    ("builder", "a1", f"{WPA}/src/pharma_eval", False),
+    ("reviewer", "a1", WPA, False),
+    ("builder", "a1", LEAD, True),
+    ("builder", "a1", f"{LEAD}/docs", True),
+    ("builder", "a1", str(rules.WP), True),
+    ("builder", "a1", f"{rules.WP}/b2-design", True),
+    ("builder", "a1", f"{WPA}/../agent-b2", True),
+    ("reviewer", "a1", f"{rules.WP}/agent-b2", True),
+    ("reviewer", "a1", f"{rules.WP}/agent-a10", True),
+    ("reviewer", "a1", VIEW, True),
+    ("reviewer", "a1", MAIN, True),
+    ("builder", None, f"{rules.WP}/agent-None", True),
+    ("builder", "", f"{rules.WP}/agent-", True),
+    ("builder", "a1/..", WPA, True),
+    ("builder", 7, f"{rules.WP}/agent-7", True),
+]
+
+
+@pytest.mark.parametrize(("agent", "agent_id", "cwd", "blocked"), OWN_TREE_CASES)
+def test_builders_and_reviewers_work_only_in_their_own_worktree(
+    agent: str | None, agent_id: object, cwd: str, blocked: bool
+) -> None:
+    check = rules.check_own_tree
+    assert _blocked(check, agent, agent_id, Path(cwd)) is blocked
 
 
 @pytest.mark.skipif(not _SYSTEM_PYTHON.exists(), reason="no /usr/bin/python3")

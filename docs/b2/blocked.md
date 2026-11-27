@@ -23,3 +23,10 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
   - Start each builder with its worktree as its working folder.
   - Some other route the operator picks.
   After the fix, the lead resends the same briefs to the same builders.
+- **Operator answer, 2026-11-27:** Fixed by starting each builder and reviewer in its own worktree. A smoke test with dontAsk subagents proved the route.
+  - The `builder` and `reviewer` agent files now set `isolation: worktree`. A new WorktreeCreate hook, `.claude/hooks/make_worktree.py`, makes each subagent's worktree at `~/projects/neo4j-field/semantic-pharma-b2-wp/agent-<id>`, detached at the `b2` tip. Every call of that subagent starts there, so it runs plain git with no `cd` and no `git -C`.
+  - A builder's first git step is `git switch -c wp/<name>`. A reviewer runs `git switch --detach <sha>`, and the guard allows only that one git write for it. The guard blocks any builder or reviewer call from outside its own worktree.
+  - `scripts/b2/worktree.py` no longer has a `builder` mode. Lead step 2 now only checks that `wp/<name>` does not exist yet. Step 8 removes the builder's worktree and each reviewer's worktree, because Claude Code never removes a worktree the hook made.
+  - The plan's text on builder worktrees, `worktree.py builder` and `cd <worktree>` is now out of date. The lead updates it.
+  - The three old worktrees and their local branches are removed. The branches were never pushed. Their uncommitted diffs are saved in `~/projects/neo4j-field/semantic-pharma-b2-scratch/blk1-saved/`. The `b2-design` diff holds the design doc edits, and the `x-sqlglot-guard-harness` diff holds the `langgraph.md` edit.
+  - Start fresh builders for `b2-design`, `x-record-azure-fixtures` and `x-sqlglot-guard-harness` with the same briefs. The old builders cannot be resumed, because their working folder is the lead's worktree. Then close this entry.

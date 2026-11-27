@@ -1,10 +1,9 @@
-"""Make a builder worktree or rebuild the author view.
+"""Rebuild the author view.
 
-    uv run python scripts/b2/worktree.py builder <name>
     uv run python scripts/b2/worktree.py author
 
-builder: `git worktree add` on a new branch wp/<name> from b2, in the builder
-worktree folder.
+Builder and reviewer worktrees come from the WorktreeCreate hook,
+.claude/hooks/make_worktree.py, not from this script.
 
 author: rebuild the author view, a plain folder that holds only the files on
 the author allow list. The tracked files come from the b2 branch through
@@ -20,10 +19,8 @@ without uv or the project venv.
 from __future__ import annotations
 
 import argparse
-import re
 import shutil
 import subprocess
-import sys
 import tomllib
 from pathlib import Path
 
@@ -42,23 +39,12 @@ AUTHOR_FILES = (
 )
 AUTHOR_DATA = ("data/databricks", "data/fabric", "data/knowledge", "data/manifest.json")
 VENV_PACKAGES = ("duckdb", "sqlglot", "pydantic", "pyyaml")
-NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 
 
 def git(*args: str) -> subprocess.CompletedProcess[bytes]:
     return subprocess.run(
         ["git", *args], cwd=LEAD_TREE, capture_output=True, check=False
     )
-
-
-def make_builder(name: str) -> None:
-    if not NAME.fullmatch(name):
-        sys.exit(f"name must match {NAME.pattern}")
-    path = WP / name
-    run = git("worktree", "add", "-b", f"wp/{name}", str(path), LEAD_BRANCH)
-    if run.returncode != 0:
-        sys.exit(run.stderr.decode().strip())
-    print(f"{path} on wp/{name} from {LEAD_BRANCH}")
 
 
 def pins(lock: Path) -> list[str]:
@@ -114,13 +100,9 @@ def make_author() -> None:
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="mode", required=True)
-    sub.add_parser("builder").add_argument("name")
     sub.add_parser("author")
-    args = parser.parse_args(argv)
-    if args.mode == "builder":
-        make_builder(args.name)
-    else:
-        make_author()
+    parser.parse_args(argv)
+    make_author()
 
 
 if __name__ == "__main__":

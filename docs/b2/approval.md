@@ -1,6 +1,6 @@
 # B2 approval record
 
-**Status:** APPROVED
+**Status:** NOT APPROVED
 
 The operator approves this record once, by changing the status line to `**Status:** APPROVED` and committing it. The launch script's `setup` refuses to start until the line reads that way and every hash below matches. The text of each item comes from section 11 of `docs/plans/fix-benchmarking.md`.
 
@@ -135,16 +135,17 @@ The holdout questions and keys never enter git. The tag manifest pins the hash o
 Each line is `<sha256>  <path>`, with the path relative to the B2 worktree. The guard and kit tests `tests/scripts/test_b2_*.py` are pinned, so a builder cannot weaken them, and the launch script refuses a `test_b2_` file with no line here. The live scripts other than `scripts/live/guard.py` are not pinned, because their bodies merge later under review.
 
 ```
-94cc9f2feb500143761e9aa42e71fa3865c09d3b17485c46196e68603ffad475  CLAUDE.md
-4fc94550b033b7518d59cf13da041617215efdfcf72918001f52b04cceb11f95  .claude/settings.json
+eec89683cc01e4da16b67abd0e3137a4670b9fbb6fbe183f8f95180e3af5eb19  CLAUDE.md
+bc8aad90e1709b653d78d6576676fb6f717c19de89275e327c67457afd3dd061  .claude/settings.json
 cc4f6cede7ca5ca61ac061ed6a8223509f25d70061e94b9e9077bf7758570acb  .claude/hooks/guard_bash.py
-d19d520834e87f984d7bee8ca175d86a9ae1ba8c986ef6ab15b7f1d38e89035a  .claude/hooks/guard_rules.py
+577d376d682d5abc2b274602f0353726e8b4cc466a867a174caf773ac5bbc4a0  .claude/hooks/guard_rules.py
+97a534ad8030ad275849c6681d30ee084bd6ed94f3e05893d12fafa9bdc5a5c1  .claude/hooks/make_worktree.py
 cf8f04e437b5869699731606773bcf738072c92515aae4ec8f93a1ed326eb793  .claude/hooks/notify.py
-ac8a8a51476c8e1207f5ea9ea1def522f1898ea209d5545e794c0838411cc6f6  .claude/agents/builder.md
+4ddc20b1f8cf8aacdf23b16cd0200f91a2740d55703c5ca4081062e7f2eb4b31  .claude/agents/builder.md
 fb5744218f3022a42795ab8514f382fc7a55673432e4d7dcfc17a87ba64087fe  .claude/agents/key-checker.md
 42b2b6efbdc986e99f29d5798b80d800a168bbb8919bbd3f9ef9fe40c3722698  .claude/agents/question-author.md
-98e05e29b9d82047260005743772589336875a1d8fc673b26e0914689a757866  .claude/agents/reviewer.md
-c7159620bf81c3fad61047518537cff1e07849d9eab4d4d7a14436a78f87a5ae  .claude/personas/lead.md
+488cc31c9277ff923da13ff5eaa0d6cc4242f2d405b38ef057f3d0a93587aca4  .claude/agents/reviewer.md
+2edd76ff98264f88f1cd38cd23f06068f625e0d672ec5de1d73e3c94c1e1bbdb  .claude/personas/lead.md
 214e1220ec6f3122722adbf7b746917a850f9b1beb745f629a54a0755872eb2f  .claude/skills/no-emdash/SKILL.md
 32fa5c5f59d67e872b054223781b2c65873a7823059835ebb75dd8d3efe9d062  .claude/skills/python-focus/SKILL.md
 aa505a66546030b10862f42ffc329e2ad8b01bf94bc6421df53641bb666a6c7d  .github/workflows/b2.yml
@@ -156,12 +157,13 @@ fbc307938d44c41f6f320b701fdfa839d7aefb3053bc8476288ef8c0ecbbc854  scripts/b2/ci_
 7a55cff7b8d1a1bc7dd02eb62a7f4a525af59617542f7d8f6b183f65f614af13  scripts/b2/launch.py
 c79e82aa0c80b0d19b8b4e7f73b275b846465902b7e3fcfe364fb1045b2f10e9  scripts/b2/wait_b1.py
 2fb77a1269729f18568bbdb6c41f1671794ddf5fddd640623436bbfe53212944  scripts/b2/watcher.py
-5e0c63c120f524bc958a34ff44563174742b42ea0323d88283b832ae2ebf732a  scripts/b2/worktree.py
+9a931feb5e1779a32f7670c25871791e0239a97c55a39b35a41af61abeb9b8b3  scripts/b2/worktree.py
 f3b6eaf83ae898916fe451053df6f51e79ce17506ce7885da381cb7d575ef078  scripts/live/guard.py
 9f89538bf246a8add5e55dedb6bb2469d9c89aebd95a61e1b0b0d994369b07f1  tests/scripts/test_b2_codex_scripts.py
 5010f06857f777338e5047e81aecdd7d933a184a7e175f43db93b156678af5a3  tests/scripts/test_b2_ci_wait.py
 0595d9a497b973b2c074e896a1c9be61ca93eeda239118d0f2836f2ed4881baa  tests/scripts/test_b2_duck.py
 9f242b4aa874c921381cc97920c3d3dd2f4c1e946eee775b3714b9db5eacd6cf  tests/scripts/test_b2_fast_checks.py
-e561de2495a0413d1bdc634b9dcb0aac544f0a0a15b299d678bcc7e6baefa10d  tests/scripts/test_b2_guard.py
+9a0a8e88838b009bbb46ee24de4754b396c1f9d75f7f23bcd769be68b21b5e2f  tests/scripts/test_b2_guard.py
 e786b53f9e6cec0dcbe9f4545c369987b1836811105915ea970078da464a9c58  tests/scripts/test_b2_launch.py
+1f60586248df2bffc95ff7365dfcf4099090d4f38e0716a0dcb9b3d8b51ab735  tests/scripts/test_b2_worktree_hook.py
 ```

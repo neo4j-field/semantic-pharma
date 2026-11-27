@@ -71,7 +71,7 @@ The lead stops a track and writes one `blocked.md` entry when any of these happe
 ## Paths
 
 - **Lead worktree:** `~/projects/neo4j-field/semantic-pharma-b2`, on branch `b2`.
-- **Builder worktrees:** `~/projects/neo4j-field/semantic-pharma-b2-wp/<name>`, on branch `wp/<name>`. The lead makes one with `uv run python scripts/b2/worktree.py builder <name>`.
+- **Builder and reviewer worktrees:** `~/projects/neo4j-field/semantic-pharma-b2-wp/agent-<id>`, one per subagent. The WorktreeCreate hook `.claude/hooks/make_worktree.py` makes each one, detached at the `b2` tip, when the lead starts the subagent. A builder then runs `git switch -c wp/<name>`.
 - **Author view:** `~/projects/neo4j-field/semantic-pharma-b2-wp/author-view`, made with `uv run python scripts/b2/worktree.py author`. It is a plain copied folder, not a git worktree. It holds only the business spec, the data dictionary, the author examples, the data, `duck.py` and `check_questions.py`.
 - **Author venv:** `~/projects/neo4j-field/semantic-pharma-b2-wp/author-venv` holds only `duckdb`, `sqlglot`, `pydantic` and `pyyaml`. It is not the project venv.
 - **Scratch:** `~/projects/neo4j-field/semantic-pharma-b2-scratch` holds run and probe logs and the B1 markers.

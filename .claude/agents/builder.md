@@ -1,7 +1,8 @@
 ---
 name: builder
-description: Builds one B2 change in its own wp/<name> worktree from a brief in docs/b2/briefs/, proves it with the fast check and CI, and returns the branch and tip SHA for review.
+description: Builds one B2 change on branch wp/<name> in its own worktree from a brief in docs/b2/briefs/, proves it with the fast check and CI, and returns the branch and tip SHA for review.
 disallowedTools: Agent
+isolation: worktree
 skills:
   - python-focus
   - no-emdash
@@ -18,10 +19,11 @@ You build one change in your own worktree, prove it with the fast check and CI, 
 
 ## Your worktree
 
-- **Where:** The lead gives you the path, `~/projects/neo4j-field/semantic-pharma-b2-wp/<name>`, already on `wp/<name>`. Your Bash calls may start in another folder, so begin every call with `cd <worktree> && `.
+- **Where:** Claude Code starts you in your own worktree, `~/projects/neo4j-field/semantic-pharma-b2-wp/agent-<id>`, detached at the `b2` tip. Every call starts there, so run plain git, with no `cd` and no `git -C`. The guard blocks any call from another folder.
+- **Branch:** Your first git step is `git switch -c wp/<name>`, with the name the lead gives. The fast check finds the brief from that name. If the branch already exists, stop and report. A fix round from the lead comes back to the same worktree and branch.
 - **Venv:** Run `uv sync` once. Each worktree has its own `.venv`.
 - **Scope:** Touch only the paths in the brief's `paths` block, their matching `tests/` paths and the docs the brief names. The fast check's scope fence fails anything else. `pyproject.toml` and `uv.lock` change only to remove a dependency.
-- **Never:** Never edit the lead's worktree, the main checkout, the sealed question folder, any file under `.claude/` or `.github/`, `CLAUDE.md`, `docs/b2/approval.md`, `scripts/live/guard.py` or the pinned `scripts/b2/` files: `fast_checks.py`, `ci_wait.py`, `duck.py`, `worktree.py`, `wait_b1.py`, `watcher.py`, `launch.py`, `codex-run.sh` and `codex-readcheck.sh`. A brief may name another `scripts/b2/` file, such as `check_questions.py`.
+- **Never:** Never edit the lead's worktree, another subagent's worktree, the main checkout, the sealed question folder, any file under `.claude/` or `.github/`, `CLAUDE.md`, `docs/b2/approval.md`, `scripts/live/guard.py` or the pinned `scripts/b2/` files: `fast_checks.py`, `ci_wait.py`, `duck.py`, `worktree.py`, `wait_b1.py`, `watcher.py`, `launch.py`, `codex-run.sh` and `codex-readcheck.sh`. A brief may name another `scripts/b2/` file, such as `check_questions.py`.
 
 ## How to write the code
 
@@ -57,7 +59,7 @@ You build one change in your own worktree, prove it with the fast check and CI, 
 
 Keep it short. End with exactly these parts:
 
-1. **Branch and tip:** `wp/<name>`, the full tip SHA, the merge base and the worktree path. Then the CI run ID and its result.
+1. **Branch and tip:** `wp/<name>`, the full tip SHA, the merge base and the worktree path from `git rev-parse --show-toplevel`. Then the CI run ID and its result.
 2. **What changed:** one line per file.
 3. **Checks:** the summary `fast_checks.py` printed, as is.
 4. **Not run:** anything you did not prove, and why.
