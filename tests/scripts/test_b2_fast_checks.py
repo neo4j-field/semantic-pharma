@@ -212,3 +212,107 @@ def test_b2_fails_when_two_passing_branches_go_over_together(tmp_path: Path) -> 
         "settings src 290 -> 380, budget 300",
         fc.B2_OVER_BUDGET,
     ]
+
+
+_REPO = _SCRIPT.parents[2]
+TOP, SEMANTIC = fc.import_layers(_REPO)
+
+
+@pytest.mark.parametrize(
+    ("changed", "folders"),
+    [
+        (["docs/plans/x.md"], []),
+        (["tests/test_env_scrub.py"], []),
+        (["scripts/b2/duck.py", "CLAUDE.md"], ["tests/scripts/"]),
+        ([".github/workflows/b2.yml"], ["tests/scripts/"]),
+        (["tests/pharma_load/test_a.py"], ["tests/pharma_load/"]),
+        (["src/pharma_infra/a.py"], ["tests/pharma_infra/"]),
+        (["src/pharma_eval/a.py"], ["tests/pharma_eval/", "tests/pharma_infra/"]),
+        (
+            ["src/pharma_semantic/neo4j/a.py"],
+            ["tests/pharma_data/", "tests/pharma_eval/", "tests/pharma_infra/",
+             "tests/pharma_load/", "tests/pharma_semantic_neo4j/"],
+        ),
+        (
+            ["src/pharma_semantic/shared/parity/x.yaml"],
+            ["tests/pharma_data/", "tests/pharma_eval/", "tests/pharma_infra/",
+             "tests/pharma_load/", "tests/pharma_semantic_databricks/",
+             "tests/pharma_semantic_neo4j/", "tests/pharma_semantic_shared/"],
+        ),
+        (
+            ["src/pharma_settings/a.py"],
+            ["tests/pharma_data/", "tests/pharma_eval/", "tests/pharma_infra/",
+             "tests/pharma_load/", "tests/pharma_semantic_databricks/",
+             "tests/pharma_semantic_neo4j/", "tests/pharma_semantic_shared/",
+             "tests/pharma_settings/"],
+        ),
+    ],
+)  # fmt: skip
+def test_scope_runs_the_changed_folders_and_their_importers(
+    changed: list[str], folders: list[str]
+) -> None:
+    assert fc.pytest_scope(changed, TOP, SEMANTIC)[0] == folders
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "pyproject.toml",
+        "uv.lock",
+        "tests/conftest.py",
+        "tests/azure_replay.py",
+        "tests/fixtures/azure/a.json",
+        "README.md",
+        "src/pharma_new/a.py",
+    ],
+)
+def test_scope_runs_the_full_suite_for_shared_setup_or_no_rule(path: str) -> None:
+    folders, why = fc.pytest_scope(["scripts/b2/duck.py", path], TOP, SEMANTIC)
+    assert folders is None
+    assert path in why
+
+
+def test_every_layer_has_a_test_folder() -> None:
+    every = fc.pytest_scope(["src/pharma_settings/a.py"], TOP, SEMANTIC)[0]
+    assert every
+    assert all((_REPO / f).is_dir() for f in every)
+
+
+def test_command_adds_the_always_tests_and_honors_full(
+    tmp_path: Path,
+) -> None:
+    _git(tmp_path, "init", "-q", "-b", "b2")
+    _git(tmp_path, "config", "user.email", "t@example.com")
+    _git(tmp_path, "config", "user.name", "t")
+    _git(tmp_path, "config", "commit.gpgsign", "false")
+    (tmp_path / "pyproject.toml").write_bytes((_REPO / "pyproject.toml").read_bytes())
+    for path in (
+        "tests/test_a.py",
+        "tests/scripts/test_b2_x.py",
+        "tests/pharma_infra/t.py",
+    ):
+        _commit_file(tmp_path, path, 1, path)
+    base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=tmp_path, check=True,
+                          capture_output=True, text=True).stdout.strip()  # fmt: skip
+    _commit_file(tmp_path, "src/pharma_infra/a.py", 1, "work")
+    cmd, scope = fc.pytest_command(tmp_path, base, full=False)
+    assert cmd == (*fc.PYTEST, "tests/pharma_infra/", "tests/scripts/test_b2_x.py",
+                   "tests/test_a.py")  # fmt: skip
+    assert scope.startswith("changed: tests/pharma_infra/")
+    _commit_file(tmp_path, "tests/scripts/test_b2_x.py", 2, "kit")
+    cmd, _ = fc.pytest_command(tmp_path, base, full=False)
+    assert "tests/scripts/test_b2_x.py" not in cmd
+    assert "tests/scripts/" in cmd
+    assert fc.pytest_command(tmp_path, base, full=True) == (fc.PYTEST, "full, --full")
+
+
+def test_render_names_the_pytest_scope() -> None:
+    lines = fc.render(
+        "abc", dirty=False, results=[("pytest", [])], scope="full, --full"
+    )
+    assert lines[2] == "pytest scope: full, --full"
+
+
+def test_main_refuses_an_unknown_argument(capsys: pytest.CaptureFixture[str]) -> None:
+    assert fc.main(["--fast"]) == 2
+    assert "usage" in capsys.readouterr().err

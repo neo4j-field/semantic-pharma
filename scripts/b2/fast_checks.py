@@ -1,6 +1,6 @@
 """The B2 merge gate: offline checks, line budgets and the scope fence.
 
-    uv run python scripts/b2/fast_checks.py < /dev/null
+    uv run python scripts/b2/fast_checks.py [--full] < /dev/null
 
 Run it from the worktree to check. It waits for one of SLOTS check slots,
 because the checks use every core. A slot is a lock on a file in SLOT_DIR in
@@ -19,6 +19,13 @@ package cuts lines.
   fails when its count rises and ends over its budget. When the branch adds
   source lines, the lines it adds may hold at most TEST_RATIO test lines per
   source line.
+- Test scope: pytest runs only the test folders for the paths that changed
+  since the base, plus the root tests and tests/scripts/test_b2_*.py. A change
+  under src/pharma_<x>/ also runs the folders of every package above x in the
+  import-linter layers in pyproject.toml, since those may import it. A change
+  to pyproject.toml, uv.lock, tests/conftest.py, tests/fixtures/ or any path
+  with no rule runs the full suite, and so does --full. CI, each stage end and
+  the tip before the tag pass --full. The scope line names what ran.
 - Scope fence, on wp/<name> branches only: every changed path must be in the
   brief docs/b2/briefs/<name>.md on b2. Its ```paths block lists the paths. A
   listed path also covers the matching tests/ paths, and every file the brief
@@ -31,7 +38,7 @@ package cuts lines.
 The full block goes to .fast-checks.txt. Its top says which commit was checked
 and whether the tree was clean, and its last line is CLEAN or NOT CLEAN. A tree
 with uncommitted changes is NOT CLEAN. Exit
-0 is CLEAN and 1 is NOT CLEAN.
+0 is CLEAN, 1 is NOT CLEAN and 2 is a bad argument.
 """
 
 from __future__ import annotations
@@ -41,6 +48,7 @@ import re
 import subprocess
 import sys
 import time
+import tomllib
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
@@ -66,8 +74,23 @@ NEVER_FENCED = (
     "docs/b2/briefs/",
 )
 KIT_DIRS = ("scripts/b2", "scripts/live", ".claude/hooks")
+PYTEST = ("uv", "run", "pytest", "-q")
+FULL_FLAG = "--full"
+# A change here runs the full suite: shared test setup and the dependencies.
+FULL_PATHS = (
+    "pyproject.toml",
+    "uv.lock",
+    "tests/conftest.py",
+    "tests/azure_replay.py",
+    "tests/fixtures/",
+)
+# Paths whose tests live in tests/scripts/.
+SCRIPT_PATHS = ("scripts/", ".claude/", ".github/", "CLAUDE.md")
+SCRIPT_TESTS = "tests/scripts/"
+# Always run: cheap, and test_b2_launch.py reads docs/b2/approval.md.
+ALWAYS = ("tests/test_*.py", "tests/scripts/test_b2_*.py")
+# The checks after pytest, whose command depends on the test scope.
 CHECKS = (
-    ("pytest", ("uv", "run", "pytest", "-q")),
     ("ruff check", ("uv", "run", "ruff", "check")),
     ("ruff format", ("uv", "run", "ruff", "format", "--check")),
     ("mypy", ("uv", "run", "mypy")),
@@ -238,13 +261,96 @@ def fence_failures(
     return failures
 
 
+def base_rev(root: Path, branch: str) -> str:
+    """HEAD^1 on b2, else the merge base with b2."""
+    if branch == LEAD_BRANCH:
+        return git(root, "rev-parse", "HEAD^1")
+    return git(root, "merge-base", LEAD_BRANCH, "HEAD")
+
+
+def layer_names(contract: dict[str, object]) -> list[list[str]]:
+    """An import-linter layers list, top first, with each "a | b" split."""
+    layers = contract["layers"]
+    if not isinstance(layers, list):
+        raise TypeError(f"contract {contract['id']} has no layers list")
+    return [[name.strip() for name in str(layer).split("|")] for layer in layers]
+
+
+def import_layers(root: Path) -> tuple[list[list[str]], list[list[str]]]:
+    """The top-level and pharma_semantic layers. A missing contract raises."""
+    data = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+    by_id = {c["id"]: c for c in data["tool"]["importlinter"]["contracts"]}
+    return layer_names(by_id["top-layers"]), layer_names(by_id["semantic-layers"])
+
+
+def importers(layers: list[list[str]], name: str) -> list[str] | None:
+    """name and every module above it, which may import it. Siblings in its own
+    layer are independent. None when name is in no layer."""
+    for i, layer in enumerate(layers):
+        if name in layer:
+            return [n for above in layers[:i] for n in above] + [name]
+    return None
+
+
+def source_tests(
+    parts: list[str], top: list[list[str]], semantic: list[list[str]]
+) -> set[str] | None:
+    """Test folders for a changed src/ path. None means no rule fits."""
+    found = importers(top, parts[1]) if len(parts) > 2 else None
+    if found is None:
+        return None
+    folders = {f"tests/{pkg}/" for pkg in found if pkg != "pharma_semantic"}
+    if "pharma_semantic" in found:
+        sub = parts[2] if parts[1] == "pharma_semantic" and len(parts) > 3 else ""
+        subs = importers(semantic, sub) if sub else None
+        every = [n for layer in semantic for n in layer]
+        folders |= {f"tests/pharma_semantic_{s}/" for s in subs or every}
+    return folders
+
+
+def pytest_scope(
+    changed: list[str], top: list[list[str]], semantic: list[list[str]]
+) -> tuple[list[str] | None, str]:
+    """(test folders, why). None folders means the full suite."""
+    folders: set[str] = set()
+    for path in changed:
+        parts = path.split("/")
+        if parts[0] == "docs":
+            continue
+        if any(covered(path, p) for p in FULL_PATHS):
+            return None, f"full, {path} changed"
+        if any(covered(path, p) for p in SCRIPT_PATHS):
+            folders.add(SCRIPT_TESTS)
+        elif parts[0] == "tests" and len(parts) > 2:
+            folders.add(f"tests/{parts[1]}/")
+        elif parts[0] == "tests" and parts[1].startswith("test_"):
+            continue
+        elif parts[0] == "src" and (found := source_tests(parts, top, semantic)):
+            folders |= found
+        else:
+            return None, f"full, no test rule for {path}"
+    return sorted(folders), "changed: " + (", ".join(sorted(folders)) or "none")
+
+
+def pytest_command(root: Path, base: str, full: bool) -> tuple[tuple[str, ...], str]:
+    """The pytest command for the changes since base, and the scope line."""
+    if full:
+        return PYTEST, f"full, {FULL_FLAG}"
+    changed = git(root, "diff", "--name-only", "--no-renames", base, "HEAD")
+    folders, why = pytest_scope(changed.splitlines(), *import_layers(root))
+    if folders is None:
+        return PYTEST, why
+    present = [f for f in folders if (root / f).is_dir()]
+    always = sorted(
+        p.relative_to(root).as_posix() for g in ALWAYS for p in root.glob(g)
+    )
+    extra = [p for p in always if not any(p.startswith(f) for f in present)]
+    return (*PYTEST, *present, *extra), f"{why}, plus the root and test_b2_* tests"
+
+
 def diff_checks(root: Path, branch: str) -> list[tuple[str, list[str]]]:
     on_b2 = branch == LEAD_BRANCH
-    base = (
-        git(root, "rev-parse", "HEAD^1")
-        if on_b2
-        else (git(root, "merge-base", LEAD_BRANCH, "HEAD"))
-    )
+    base = base_rev(root, branch)
     budgets = budget_failures(line_counts(root, base), line_counts(root, "HEAD"))
     if on_b2 and budgets:
         budgets.append(B2_OVER_BUDGET)
@@ -266,9 +372,11 @@ def diff_checks(root: Path, branch: str) -> list[tuple[str, list[str]]]:
     return results
 
 
-def run_checks(root: Path) -> list[tuple[str, list[str]]]:
+def run_checks(
+    root: Path, checks: tuple[tuple[str, tuple[str, ...]], ...]
+) -> list[tuple[str, list[str]]]:
     results = []
-    for name, cmd in CHECKS:
+    for name, cmd in checks:
         try:
             run = subprocess.run(
                 cmd,
@@ -287,11 +395,13 @@ def run_checks(root: Path) -> list[tuple[str, list[str]]]:
     return results
 
 
-def render(tip: str, dirty: bool, results: list[tuple[str, list[str]]]) -> list[str]:
+def render(
+    tip: str, dirty: bool, results: list[tuple[str, list[str]]], scope: str = ""
+) -> list[str]:
     tree = "clean"
     if dirty:
         tree = "UNCOMMITTED CHANGES: these results are not for the tip"
-    lines = [f"tip: {tip}", f"tree: {tree}", ""]
+    lines = [f"tip: {tip}", f"tree: {tree}", f"pytest scope: {scope}", ""]
     failed = ["uncommitted changes"] if dirty else []
     failed += [name for name, problems in results if problems]
     for name, problems in results:
@@ -301,7 +411,10 @@ def render(tip: str, dirty: bool, results: list[tuple[str, list[str]]]) -> list[
     return lines
 
 
-def main() -> int:
+def main(argv: list[str]) -> int:
+    if argv not in ([], [FULL_FLAG]):
+        print(f"usage: fast_checks.py [{FULL_FLAG}]", file=sys.stderr)
+        return 2
     root = Path(git(Path.cwd(), "rev-parse", "--show-toplevel"))
     slot = wait_for_slot(SLOT_DIR)
     if slot is None:
@@ -311,12 +424,14 @@ def main() -> int:
         tip = git(root, "rev-parse", "HEAD")
         dirty = bool(git(root, "status", "--porcelain"))
         branch = git(root, "branch", "--show-current")
-        results = run_checks(root) + diff_checks(root, branch)
-    lines = render(tip, dirty, results)
+        pytest, scope = pytest_command(root, base_rev(root, branch), bool(argv))
+        checks = (("pytest", pytest), *CHECKS)
+        results = run_checks(root, checks) + diff_checks(root, branch)
+    lines = render(tip, dirty, results, scope)
     (root / OUTPUT_NAME).write_text("\n".join(lines) + "\n")
-    print("\n".join([*lines[:2], *(ln for ln in lines if "FAIL" in ln), lines[-1]]))
+    print("\n".join([*lines[:3], *(ln for ln in lines if "FAIL" in ln), lines[-1]]))
     return 0 if lines[-1] == "CLEAN" else 1
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))
