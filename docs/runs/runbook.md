@@ -47,6 +47,8 @@ Each helper only reads files and git. None makes a live call or prints a secret.
 
 ## Preflight and start MB1
 
+- **Stray settings:** Every command below unsets `CAP_USD`, `CERT` and `WATCHER`, so a value left in the shell cannot reach the phase. If the user approves another cap, replace `-u CAP_USD` with `CAP_USD=<cap>` in the preflight, start and resume commands of that phase.
+
 The operator runs this from `MAIN`, in their own terminal. Set `N` first.
 
 ```bash
@@ -55,7 +57,7 @@ cd /Users/ryanknight/projects/neo4j-field/semantic-pharma
 SCRATCH=runs-local/set-<N>
 RUN_SHA="$(git --no-pager rev-parse 'refs/tags/b1-start-2026-11-26^{commit}' < /dev/null)"
 PLAN=09528468016bbcbabd5725608a8e373d289efe70361aaea9d2e65d599af0fbce
-env -u NREF -u START_BLOCK AURA1_DB_ID="$(cat "$S/aura1-db-id.txt")" \
+env -u NREF -u START_BLOCK -u CAP_USD -u CERT -u WATCHER AURA1_DB_ID="$(cat "$S/aura1-db-id.txt")" \
   PHASE=MB1 SCRATCH="$SCRATCH" RUN_SHA="$RUN_SHA" \
   MAIN_ENV="$PWD/.env" MAIN_DATA="$PWD/data" DEPLOY_PLAN_SHA="$PLAN" \
   DBX_PROFILE=azure-rk-knight GATEWAY_CHECK_USD=0.0002 \
@@ -66,7 +68,7 @@ It must print `READY`. Run the preflight as its own command. In one command with
 
 ```bash
 mkdir -p "$SCRATCH"
-rc=0; env -u NREF -u START_BLOCK AURA1_DB_ID="$(cat "$S/aura1-db-id.txt")" \
+rc=0; env -u NREF -u START_BLOCK -u CAP_USD -u CERT -u WATCHER AURA1_DB_ID="$(cat "$S/aura1-db-id.txt")" \
   PHASE=MB1 SCRATCH="$SCRATCH" RUN_SHA="$RUN_SHA" \
   MAIN_ENV="$PWD/.env" MAIN_DATA="$PWD/data" DEPLOY_PLAN_SHA="$PLAN" \
   DBX_PROFILE=azure-rk-knight GATEWAY_CHECK_USD=0.0002 \
@@ -127,7 +129,7 @@ cd /Users/ryanknight/projects/neo4j-field/semantic-pharma
 SCRATCH=runs-local/set-<N>
 RUN_SHA="$(git --no-pager rev-parse 'refs/tags/b1-start-2026-11-26^{commit}' < /dev/null)"
 PLAN=09528468016bbcbabd5725608a8e373d289efe70361aaea9d2e65d599af0fbce
-env -u NREF -u START_BLOCK AURA1_DB_ID="$(cat "$S/aura1-db-id.txt")" \
+env -u NREF -u START_BLOCK -u CAP_USD -u CERT -u WATCHER AURA1_DB_ID="$(cat "$S/aura1-db-id.txt")" \
   PHASE=B1 SCRATCH="$SCRATCH" RUN_SHA="$RUN_SHA" \
   MAIN_ENV="$PWD/.env" MAIN_DATA="$PWD/data" DEPLOY_PLAN_SHA="$PLAN" \
   DBX_PROFILE=azure-rk-knight GATEWAY_CHECK_USD=0.0002 \
@@ -137,7 +139,7 @@ env -u NREF -u START_BLOCK AURA1_DB_ID="$(cat "$S/aura1-db-id.txt")" \
 It checks the MB1 reference, the MB1 `done` line and that `$SCRATCH/B1` holds no file from an earlier start. It must print `READY`. Then, in the same shell:
 
 ```bash
-rc=0; env -u NREF -u START_BLOCK AURA1_DB_ID="$(cat "$S/aura1-db-id.txt")" \
+rc=0; env -u NREF -u START_BLOCK -u CAP_USD -u CERT -u WATCHER AURA1_DB_ID="$(cat "$S/aura1-db-id.txt")" \
   PHASE=B1 SCRATCH="$SCRATCH" RUN_SHA="$RUN_SHA" \
   MAIN_ENV="$PWD/.env" MAIN_DATA="$PWD/data" DEPLOY_PLAN_SHA="$PLAN" \
   DBX_PROFILE=azure-rk-knight GATEWAY_CHECK_USD=0.0002 \
@@ -177,10 +179,10 @@ Resume only after the user rules on the stop and fab2 gives the go.
 - **Check after resume:** For each block after block 1, `phase-check.sh` takes either `inputs match block 1, block <k> start` or `inputs match block 1, resume at block <k>`. A resume logs the second one for its first block.
 - **Start lines per run:** Each script run that reached a `block <k> of <M> starts` line needs its own clean, Genie and gateway lines. A script run that stopped before any block gets a `NOTE` only.
 
-The B1 resume command, from `MAIN` with `S`, `SCRATCH`, `RUN_SHA` and `PLAN` set as above. For MB1, use `PHASE=MB1`, `MB1.console` and `timeout 36000`.
+The B1 resume command, from `MAIN` with `S`, `SCRATCH`, `RUN_SHA` and `PLAN` set as above. A resume keeps the cap of the fresh start. For MB1, use `PHASE=MB1`, `MB1.console` and `timeout 36000`.
 
 ```bash
-rc=0; env -u NREF -u AURA1_DB_ID START_BLOCK=<k> \
+rc=0; env -u NREF -u AURA1_DB_ID -u CAP_USD -u CERT -u WATCHER START_BLOCK=<k> \
   PHASE=B1 SCRATCH="$SCRATCH" RUN_SHA="$RUN_SHA" \
   MAIN_ENV="$PWD/.env" MAIN_DATA="$PWD/data" DEPLOY_PLAN_SHA="$PLAN" \
   DBX_PROFILE=azure-rk-knight GATEWAY_CHECK_USD=0.0002 \

@@ -107,7 +107,7 @@ The plan is in [MB1](../benchmark-overview.md#mb1). The batch is `MB1`, in 2 blo
 
 | UTC | Stop or resume | Block | Ruling |
 |---|---|---|---|
-| 22:07:13 | `STOP holdout audit exit 1, block 1`, in `fab2-scratch/phases-3` at `097ed82`. The audit flagged a public table name as a holdout-only phrase. It appears in Q8's public key and in H6's check text. | 1 | At 23:13:43 UTC the user chose to drop public key phrases from the audit's shingles. Commit `8adf048` has the fix. MB1 starts again as a fresh attempt in `runs-local/set-<fill>`, with a new reset. |
+| 22:07:13 | `STOP holdout audit exit 1, block 1`, in `fab2-scratch/phases-3` at `097ed82`. The audit flagged a phrase from a public key as holdout-only. | 1 | At 23:13:43 UTC the user chose to drop public key phrases from the audit's shingles. Commit `8adf048` has the fix. MB1 starts again as a fresh attempt in `runs-local/set-<fill>`, with a new reset. |
 | `<fill>` | | | |
 
 ## B1
