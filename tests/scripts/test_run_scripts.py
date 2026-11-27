@@ -423,7 +423,7 @@ case "$*" in
 esac
 """
 # A stub run venv pharma-eval run: it logs its call like the stub uv, then
-# appends SCHED_N records for --replicates K to eval/results/<batch>/runs.jsonl,
+# appends SCHED_N records for --replicates K to <--results-root>/<batch>/runs.jsonl,
 # with run ids <batch>_<arm>_Q<n>_r<K> and arms W, D and N in turn. Arm D and
 # N records carry the --layer-snapshot values. For block EVAL_AT only (every
 # block when unset), the first EVAL_LOST runs get only an infra attempt, the
@@ -439,10 +439,11 @@ set -euo pipefail
 printf 'pharma-eval %s|%s|%s|%s|%s\\n' "$*" "${{PHARMA_ENV_FILE-unset}}" \\
   "${{SSL_CERT_FILE-unset}}" "${{PHARMA_NEO4J_INSTANCE-unset}}" \\
   "${{NEO4J_URI-unset}}" >> "$UV_CALLS"
-batch=""; reps=""; dl=null; nl=null; prev=""
+batch=""; reps=""; dl=null; nl=null; prev=""; root=eval/results
 for a in "$@"; do
   case "$prev" in
     --batch) batch="$a" ;;
+    --results-root) root="$a" ;;
     --replicates) reps="$a" ;;
     --layer-snapshot)
       case "$a" in D=*) dl="\\"${{a#D=}}\\"" ;; N=*) nl="\\"${{a#N=}}\\"" ;; esac ;;
@@ -454,8 +455,8 @@ if [ -z "${{EVAL_AT:-}}" ] || [ "$EVAL_AT" = "$reps" ]; then
   infra="${{EVAL_INFRA:-0}}"; lost="${{EVAL_LOST:-0}}"; rc="${{EVAL_RC:-0}}"
   ctl="${{EVAL_CTL:-0}}"
 fi
-mkdir -p "eval/results/$batch"
-f="eval/results/$batch/runs.jsonl"
+mkdir -p "$root/$batch"
+f="$root/$batch/runs.jsonl"
 rec='{{"run_id": "%s", "arm": "%s", "question_id": "%s", "cost_usd": %s, '
 rec+='"infra_error": %s, "stop_reason": "%s", "layer_snapshot": %s, '
 rec+='"manifest_hash": %s}}\\n'
@@ -518,10 +519,10 @@ def _git(repo: Path, *args: str) -> str:
 
 @dataclass(frozen=True)
 class Tree:
-    """A committed run tree, with scratch, MAIN_ENV and a uv call log outside it.
+    """A committed checkout, like main, with MAIN_ENV and a uv call log outside it.
 
-    Its data is a link to main_data, as databricks-layer-deploy.sh leaves it, and
-    plan_sha is the linked deploy plan's sha256.
+    scratch is the git-ignored runs-local/set-1 inside it. main_data is its
+    git-ignored data folder, and plan_sha is that deploy plan's sha256.
     """
 
     root: Path
@@ -542,31 +543,42 @@ def tree(tmp_path: Path) -> Tree:
     shutil.copytree(RUNS, root / "scripts" / "runs")
     (root / "docs" / "freeze").mkdir(parents=True)
     (root / "docs" / "freeze" / "README.md").write_text("freeze files\n")
-    (root / ".gitignore").write_text("eval/results/SMOKE*/\n.venv/\n")
+    (root / ".gitignore").write_text(
+        "eval/results/SMOKE*/\n.venv/\n/data/\n/runs-local/\n"
+    )
     (root / "semantic/databricks").mkdir(parents=True)
     (root / "semantic/databricks/snapshot.json").write_text(_snap() + "\n")
     _git(root, "init", "-q", "-b", "main")
     _git(root, "add", "-A")
     _git(root, "commit", "-q", "-m", "base")
-    scratch = root.parent / "scratch"
-    scratch.mkdir()
+    scratch = root / "runs-local" / "set-1"
+    scratch.mkdir(parents=True)
     main_env = root.parent / "main.env"
     main_env.write_text("# not a real .env\n")
     _stub(root / ".venv" / "bin" / "python", PY_STUB)
     _stub(root / ".venv" / "bin" / "pharma-eval", EVAL_STUB)
     _stub(root.parent / "bin" / "uv", UV_STUB)
-    main_data = root.parent / "main-data"
+    main_data = root / "data"
     compiled = main_data / "semantic/databricks"
     compiled.mkdir(parents=True)
     (compiled / "deploy_plan.json").write_text('{"plan": "fixture"}\n')
     (compiled / "snapshot.json").write_text(_snap() + "\n")
-    (root / "data").symlink_to(main_data)
     sha = _git(root, "rev-parse", "HEAD")
     _git(root, "tag", "-a", "-m", "start", START_TAG)
     plan_sha = _sha(compiled / "deploy_plan.json")
     return Tree(
         root, scratch, main_env, sha, root.parent / "uv.calls", main_data, plan_sha
     )
+
+
+def _results(tree: Tree, batch: str) -> Path:
+    """The batch's results folder, under SCRATCH."""
+    return tree.scratch / "results" / batch
+
+
+def _freeze(tree: Tree, batch: str) -> Path:
+    """The batch's freeze input file, under SCRATCH."""
+    return tree.scratch / "freeze" / f"{batch}.inputs.sha256"
 
 
 def _recommit(tree: Tree, message: str) -> str:
@@ -632,6 +644,14 @@ def _start(name: str, batch: str, sha: str, blocks: str, resume: str) -> str:
     )
 
 
+def _clean(name: str, head: str, where: str, docs: int = 0) -> str:
+    """The log line of a passed clean check."""
+    return (
+        f"{name} HEAD is {head}, {docs} docs-only commits after RUN_SHA, "
+        f"and the tree is clean, {where}"
+    )
+
+
 def _refused(ran: Ran, message: str, log: Sequence[str] = ()) -> None:
     """A check before the start line: one stderr line, exit 1, nothing logged."""
     said = f"benchmark-phase.sh: {message}. Nothing was logged.\n"
@@ -681,13 +701,13 @@ def test_phase_p0_runs_the_checks_before_the_runs(phase: Phase, tree: Tree) -> N
     assert ran.log == [
         _start("P0", "SMOKE3", tree.sha, "1 to 1", "no"),
         "P0 cap_usd=6 source=default start_block=1",
-        f"P0 HEAD is {tree.sha} and the tree is clean, script start",
+        _clean("P0", tree.sha, "script start"),
         "P0 uv sync locked",
         f"P0 cert bundle {CERT}, sha256 {CERT_SHA}",
         f"P0 commit {tree.sha}",
         "P0 input hashes recorded",
         f"P0 arm D hash {DSNAP}",
-        f"P0 data links to MAIN_DATA, deploy plan sha256 {tree.plan_sha}, "
+        f"P0 data is MAIN_DATA, deploy plan sha256 {tree.plan_sha}, "
         "linked snapshot matches arm D hash",
         "P0 live Genie content matches the linked compile",
         "P0 gateway-check ok",
@@ -712,7 +732,11 @@ def test_phase_p0_runs_the_checks_before_the_runs(phase: Phase, tree: Tree) -> N
     ]
     assert (d / "commit.txt").read_text() == f"{tree.sha}\n"
     assert (d / "inputs.sha256").read_text() == _hashes(tree)
+    assert not (tree.scratch / "freeze").exists()
     assert not list((tree.root / "docs/freeze").glob("*.inputs.sha256"))
+    # The results go under SCRATCH, never under eval/results.
+    assert (_results(tree, "SMOKE3") / "report.md").is_file()
+    assert not (tree.root / "eval/results").exists()
     assert (d / "b1-n-before.cypher").read_text() == "// reset\n"
     assert (d / "b1-n-after.cypher").read_text() == "// snapshot\n"
     # A single block writes no reference or done marker for a resume.
@@ -741,10 +765,13 @@ def test_phase_needs_each_setting(phase: Phase, tree: Tree, missing: str) -> Non
 
 def test_phase_refuses_a_bad_place_or_a_fixed_setting(phase: Phase, tree: Tree) -> None:
     inside = tree.root / "s"
-    root = "run scripts/runs/benchmark-phase.sh from the run tree root"
+    root = "run scripts/runs/benchmark-phase.sh from the checkout root"
+    tracked = "SCRATCH is inside the checkout and not git-ignored"
     cases = [
         ("unknown phase PILOT2", phase("PILOT2")),
-        ("SCRATCH is inside the run tree", phase("P0", SCRATCH=str(inside))),
+        (tracked, phase("P0", SCRATCH=str(inside))),
+        (tracked, phase("P0", SCRATCH=str(tree.root))),
+        (tracked, phase("P0", SCRATCH=str(tree.root / "docs/runs-local"))),
         (root, phase("P0", SCRIPT=str(RUNS / "benchmark-phase.sh"))),
         (root, phase("P0", CWD=str(tree.root / "scripts"))),
         (
@@ -763,6 +790,17 @@ def test_phase_refuses_a_bad_place_or_a_fixed_setting(phase: Phase, tree: Tree) 
         _refused(ran, message)
     assert list(tree.scratch.iterdir()) == []
     assert list(inside.iterdir()) == []
+    assert list((tree.root / "docs/runs-local").iterdir()) == []
+
+
+@pytest.mark.parametrize("where", ["outside", "ignored"])
+def test_phase_takes_a_scratch_outside_or_git_ignored(
+    phase: Phase, tree: Tree, where: str
+) -> None:
+    base = tree.root.parent if where == "outside" else tree.root / "eval/results"
+    scratch = base / "SMOKE-scratch"
+    _passed(phase("P0", SCRATCH=str(scratch)), "P0")
+    assert (scratch / "results/SMOKE3/report.md").is_file()
 
 
 def test_phase_refuses_a_watcher_it_cannot_run(phase: Phase, tree: Tree) -> None:
@@ -859,7 +897,8 @@ def test_phase_makes_a_missing_scratch_folder(phase: Phase, tree: Tree) -> None:
     [
         ("P0", {"RUN_SHA": "abc1234"}, "RUN_SHA is not 40 lowercase hex"),
         ("P0", {"RUN_SHA": "A" * 40}, "RUN_SHA is not 40 lowercase hex"),
-        ("P0", {"RUN_SHA": "0" * 40}, f"HEAD is not RUN_SHA {'0' * 40}"),
+        ("P0", {"RUN_SHA": "0" * 40},
+         f"HEAD is not RUN_SHA {'0' * 40} or a docs-only commit after it"),
         ("P0", {"GATEWAY_CHECK_USD": "1e9"},
          "GATEWAY_CHECK_USD is not a dollar amount"),
         ("P0", {"GATEWAY_CHECK_USD": "0.02 "},
@@ -911,17 +950,18 @@ def test_phase_rerun_after_a_refusal_is_a_fresh_start(phase: Phase, tree: Tree) 
 @pytest.mark.parametrize(
     ("name", "path", "clean"),
     [
-        ("P0", "docs/freeze/PILOT.md", False),
+        ("P0", "docs/freeze/PILOT.md", True),
+        ("P1", "docs/runs/notes.md", True),
+        ("MB1", ".claude/settings.json", True),
+        ("B1", "runs-local/set-0/MB1/log.txt", True),
         ("P0", "eval/results/SMOKE2/runs.jsonl", True),
-        ("P1", "docs/freeze/PILOT.md", True),
-        ("P1", "docs/freeze/B1.md", False),
-        ("MB1", "docs/freeze/B1.md", True),
         ("MB1", "eval/results/B1/runs.jsonl", False),
-        ("B1", "eval/results/PILOT/runs.jsonl", True),
         ("B1", "eval/golden/extra.json", False),
+        ("B1", ".claude/other.json", False),
+        ("P1", "sub/docs/x.md", False),
     ],
 )
-def test_phase_excludes_only_the_paths_of_earlier_phases(
+def test_phase_ignores_only_docs_and_the_claude_settings(
     phase: Phase, tree: Tree, name: str, path: str, clean: bool
 ) -> None:
     (tree.root / path).parent.mkdir(parents=True, exist_ok=True)
@@ -930,14 +970,52 @@ def test_phase_excludes_only_the_paths_of_earlier_phases(
     if clean:
         _passed(ran, name)
     else:
-        _stopped(ran, name, "run tree is not clean, script start")
+        _stopped(ran, name, "tree is not clean, script start")
 
 
-def test_phase_logs_a_stop_on_a_changed_tracked_file(phase: Phase, tree: Tree) -> None:
-    (tree.root / INPUT_FILES[0]).write_text("changed\n")
+@pytest.mark.parametrize("path", [INPUT_FILES[0], "docs/freeze/README.md"])
+def test_phase_logs_a_stop_on_a_changed_tracked_file(
+    phase: Phase, tree: Tree, path: str
+) -> None:
+    (tree.root / path).write_text("changed\n")
     ran = phase("P0")
     assert ran.log[0] == _start("P0", "SMOKE3", tree.sha, "1 to 1", "no")
-    _stopped(ran, "P0", "run tree is not clean, script start")
+    if path.startswith("docs/"):
+        _passed(ran, "P0")
+    else:
+        _stopped(ran, "P0", "tree is not clean, script start")
+
+
+def _after_tag(tree: Tree, path: str) -> str:
+    """Commit a change to ``path`` after the start tag and return the new HEAD."""
+    (tree.root / path).parent.mkdir(parents=True, exist_ok=True)
+    (tree.root / path).write_text("after the tag\n")
+    _git(tree.root, "add", path)
+    _git(tree.root, "commit", "-q", "-m", f"change {path}")
+    return _git(tree.root, "rev-parse", "HEAD")
+
+
+def test_phase_runs_on_docs_only_commits_after_run_sha(
+    phase: Phase, tree: Tree
+) -> None:
+    _after_tag(tree, "docs/runs/run-log.md")
+    head = _after_tag(tree, "docs/freeze/README.md")
+    ran = phase("P0")
+    _passed(ran, "P0")
+    assert ran.log[2] == _clean("P0", head, "script start", docs=2)
+    # commit.txt holds HEAD, so the docs-only commits are on record.
+    assert (tree.scratch / "P0/commit.txt").read_text() == f"{head}\n"
+
+
+@pytest.mark.parametrize("path", ["eval/golden/extra.json", "docs.txt", "x/docs/a.md"])
+def test_phase_refuses_a_code_commit_after_run_sha(
+    phase: Phase, tree: Tree, path: str
+) -> None:
+    _after_tag(tree, "docs/runs/run-log.md")
+    _after_tag(tree, path)
+    message = f"HEAD is not RUN_SHA {tree.sha} or a docs-only commit after it"
+    _refused(phase("P0"), message)
+    assert list(tree.scratch.iterdir()) == []
 
 
 def test_phase_refuses_a_missing_key_file(phase: Phase, tree: Tree) -> None:
@@ -949,10 +1027,10 @@ def test_phase_refuses_a_missing_key_file(phase: Phase, tree: Tree) -> None:
     ("left", "message"),
     [
         ("MB1/log.txt", "log exists, a fresh start needs a new SCRATCH or START_BLOCK"),
-        ("run:eval/results/MB1/x", "batch dir eval/results/MB1 exists"),
+        ("results/MB1/x", "batch dir {s}/results/MB1 exists"),
         ("MB1/nref.sha256", "{d}/nref.sha256 exists from an earlier start"),
-        ("run:docs/freeze/MB1.inputs.sha256",
-         "docs/freeze/MB1.inputs.sha256 exists from an earlier start"),
+        ("freeze/MB1.inputs.sha256",
+         "{s}/freeze/MB1.inputs.sha256 exists from an earlier start"),
         ("MB1/freeze-in.sha256", "{d}/freeze-in.sha256 exists from an earlier start"),
         ("MB1/block-2.done", "{d}/block-2.done exists from an earlier start"),
         ("MB1/cap.txt", "{d}/cap.txt exists from an earlier start"),
@@ -961,13 +1039,12 @@ def test_phase_refuses_a_missing_key_file(phase: Phase, tree: Tree) -> None:
 def test_phase_fresh_start_refuses_anything_left(
     phase: Phase, tree: Tree, left: str, message: str
 ) -> None:
-    where, _, rel = left.rpartition(":")
-    path = (tree.root if where == "run" else tree.scratch) / rel
+    path = tree.scratch / left
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("2026-11-25T00:00:00Z MB1 left\n")
     d = tree.scratch / "MB1"
-    kept = ["MB1 left"] if rel == "MB1/log.txt" else []
-    _refused(phase("MB1"), message.format(d=d), kept)
+    kept = ["MB1 left"] if left == "MB1/log.txt" else []
+    _refused(phase("MB1"), message.format(d=d, s=tree.scratch), kept)
 
 
 def _ids(name: str, k: int) -> list[str]:
@@ -986,7 +1063,7 @@ def _first(name: str, k: int) -> str:
 
 def _done_block(tree: Tree, k: int) -> None:
     """Leave B1 block ``k``'s finished runs and grades, as the stubs write them."""
-    r = tree.root / "eval/results/B1"
+    r = _results(tree, "B1")
     r.mkdir(parents=True, exist_ok=True)
     layers = {"W": None, "D": DSNAP, "N": NREF}
     with (r / "runs.jsonl").open("a") as runs, (r / "grades.jsonl").open("a") as grades:
@@ -1005,7 +1082,8 @@ def _resume(tree: Tree, nref: str | None, done: Sequence[int]) -> None:
     """Leave what B1's done blocks leave: nref, freeze files, markers, runs, grades."""
     d = tree.scratch / "B1"
     d.mkdir()
-    freeze = tree.root / "docs/freeze/B1.inputs.sha256"
+    freeze = _freeze(tree, "B1")
+    freeze.parent.mkdir(exist_ok=True)
     freeze.write_text(_hashes(tree))
     (d / "freeze-in.sha256").write_text(f"{_sha(freeze)}\n")
     if nref is not None:
@@ -1059,23 +1137,28 @@ def test_phase_refuses_when_git_status_fails(phase: Phase, tree: Tree) -> None:
 
 
 @pytest.mark.parametrize("bash", BASHES)
-@pytest.mark.parametrize("moved", [False, True])
-def test_clean_checks_head_each_time(tree: Tree, bash: str, moved: bool) -> None:
+@pytest.mark.parametrize("moved", ["", "docs", "code", "other line"])
+def test_clean_checks_head_each_time(tree: Tree, bash: str, moved: str) -> None:
     """clean runs again later in a phase, so it checks HEAD itself."""
     log = tree.scratch / "log.txt"
-    sha = "0" * 40 if moved else tree.sha
+    sha = "0" * 40 if moved == "other line" else tree.sha
+    head = tree.sha
+    if moved == "docs":
+        head = _after_tag(tree, "docs/runs/run-log.md")
+    elif moved == "code":
+        head = _after_tag(tree, "eval/golden/extra.json")
     body = (
         "set -euo pipefail; source scripts/runs/benchmark-checks.sh; "
-        f'PHASE=B1 LOG="{log}" RUN_SHA={sha}; XP=(); clean t'
+        f'PHASE=B1 LOG="{log}" RUN_SHA={sha}; clean t'
     )
     ran = _run(bash, ["-c", body], GIT_ENV, log, cwd=tree.root)
-    if moved:
-        _stopped(ran, "B1", f"HEAD is not {sha}, t")
+    if moved == "other line":
+        _stopped(ran, "B1", f"HEAD is not {sha} or a docs-only commit after it, t")
+    elif moved == "code":
+        _stopped(ran, "B1", f"commits after {sha} change files outside docs/, t")
     else:
-        assert (ran.code, ran.log) == (
-            0,
-            [f"B1 HEAD is {sha} and the tree is clean, t"],
-        )
+        docs = 1 if moved == "docs" else 0
+        assert (ran.code, ran.log) == (0, [_clean("B1", head, "t", docs)])
 
 
 SEL = {
@@ -1107,7 +1190,7 @@ def _block_calls(tree: Tree, name: str, k: int, run: str) -> list[str]:
         # A fresh start checks the graph in block 1 only.
         *([f"run pharma-neo check|{run}"] if k == 1 else []),
         f"pharma-eval run {RUN_ARGS[name]} --replicates {k} --seed {SEED[name]} "
-        f"{layers}|{run}",
+        f"{layers} --results-root {tree.scratch}/results|{run}",
         f"run pharma-neo snapshot --out {d}/b{k}-n-after.cypher|{run}",
     ]
 
@@ -1129,10 +1212,10 @@ def test_phase_runs_each_tool_with_its_env(phase: Phase, tree: Tree, name: str) 
             for k in range(1, BLOCKS[name] + 1)
             for c in [
                 *_block_calls(tree, name, k, run),
-                *_block_grade_calls(name, k, run, PLANNED[name]),
+                *_block_grade_calls(tree, name, k, run, PLANNED[name]),
             ]
         ],
-        *_report_calls(name, run),
+        *_report_calls(tree, name, run),
     ]
 
 
@@ -1170,8 +1253,9 @@ def test_phase_stops_on_a_bad_cert_bundle(
 def test_phase_mb1_writes_its_block_1_freeze_file(phase: Phase, tree: Tree) -> None:
     ran = phase("MB1")
     _passed(ran, "MB1")
-    freeze = tree.root / "docs/freeze/MB1.inputs.sha256"
+    freeze = _freeze(tree, "MB1")
     assert freeze.read_text() == _hashes(tree)
+    assert not list((tree.root / "docs/freeze").glob("*.inputs.sha256"))
     h = _sha(freeze)
     assert (tree.scratch / "MB1/freeze-in.sha256").read_text() == f"{h}\n"
     assert f"MB1 freeze input hashes written, freeze file sha256 {h}" in ran.log
@@ -1182,7 +1266,7 @@ def test_phase_resume_checks_the_block_1_freeze_file(
     phase: Phase, tree: Tree, change: str
 ) -> None:
     _resume(tree, NREF, [1, 2])
-    freeze = tree.root / "docs/freeze/B1.inputs.sha256"
+    freeze = _freeze(tree, "B1")
     ref = tree.scratch / "B1/freeze-in.sha256"
     h = _sha(freeze)
     at = "resume at block 3"
@@ -1211,24 +1295,24 @@ def test_phase_resume_checks_the_block_1_freeze_file(
 
 @pytest.mark.parametrize(
     ("path", "clean"),
-    [("data", True), ("data2", False), ("data.txt", False), ("sub/data", False),
-     ("stray.txt", False)],
+    [("data/extra.txt", True), ("data2", False), ("data.txt", False),
+     ("sub/data", False), ("stray.txt", False)],
 )  # fmt: skip
-def test_phase_excludes_only_the_top_level_data_link(
+def test_phase_ignores_only_the_top_level_data_folder(
     phase: Phase, tree: Tree, path: str, clean: bool
 ) -> None:
-    """The tree already has the data link, so path data adds nothing."""
+    """The checkout's .gitignore names /data/, so only that folder is ignored."""
     where = tree.root / path
     where.parent.mkdir(parents=True, exist_ok=True)
     if path.endswith(".txt"):
         where.write_text("x\n")
-    elif path != "data":
+    else:
         where.symlink_to(tree.main_data)
     ran = phase("P0")
     if clean:
         _passed(ran, "P0")
     else:
-        _stopped(ran, "P0", "run tree is not clean, script start")
+        _stopped(ran, "P0", "tree is not clean, script start")
 
 
 def test_phase_refuses_a_scratch_it_cannot_enter(phase: Phase, tree: Tree) -> None:
@@ -1337,39 +1421,35 @@ def _no_calls(ran: Ran, tree: Tree, message: str) -> None:
     ("change", "message"),
     [
         ("relative", "MAIN_DATA is not an absolute path"),
-        ("no link", "data is not a link, run databricks-layer-deploy.sh first"),
-        ("real dir", "data is not a link, run databricks-layer-deploy.sh first"),
-        ("other target", "data does not link to MAIN_DATA"),
-        ("trailing slash", "data does not link to MAIN_DATA"),
+        ("no data", "no data folder"),
+        ("a link", "data is a link, phases run from the main checkout"),
+        ("other path", "data is not MAIN_DATA"),
+        ("trailing slash", "data is not MAIN_DATA"),
     ],
 )
-def test_phase_refuses_a_bad_data_link(
+def test_phase_refuses_a_bad_data_folder(
     phase: Phase, tree: Tree, change: str, message: str
 ) -> None:
-    link = tree.root / "data"
+    data = tree.root / "data"
     settings: dict[str, str] = {}
     if change == "relative":
-        settings["MAIN_DATA"] = "main-data"
-    elif change in {"no link", "real dir"}:
-        link.unlink()
-        if change == "real dir":
-            shutil.copytree(tree.main_data, link)
-    elif change == "other target":
+        settings["MAIN_DATA"] = "data"
+    elif change in {"no data", "a link"}:
+        other = tree.root.parent / "other-data"
+        shutil.move(data, other)
+        if change == "a link":
+            data.symlink_to(other)
+            settings["MAIN_DATA"] = str(other)
+    elif change == "other path":
         settings["MAIN_DATA"] = str(tree.root.parent / "other-data")
     elif change == "trailing slash":
         settings["MAIN_DATA"] = f"{tree.main_data}/"
     _no_calls(phase("P0", **settings), tree, message)
 
 
-@pytest.mark.parametrize("change", ["no plan", "dangling"])
-def test_phase_stops_when_the_linked_plan_is_missing(
-    phase: Phase, tree: Tree, change: str
-) -> None:
+def test_phase_stops_when_the_linked_plan_is_missing(phase: Phase, tree: Tree) -> None:
     # The plan pin stops on a missing plan, so no separate check runs first.
-    if change == "no plan":
-        (tree.main_data / "semantic/databricks/deploy_plan.json").unlink()
-    else:
-        shutil.rmtree(tree.main_data)
+    (tree.main_data / "semantic/databricks/deploy_plan.json").unlink()
     _stopped(phase("P0"), "P0", "linked plan hash")
     assert "genie-export" not in tree.calls.read_text()
 
@@ -1502,9 +1582,9 @@ def test_phase_mb1_writes_no_freeze_file_when_a_setup_call_fails(
     phase: Phase, tree: Tree, fail: str, message: str
 ) -> None:
     # The freeze file is written after the setup calls, so a failed setup call
-    # leaves nothing in the run tree that blocks a fresh start.
+    # leaves nothing in SCRATCH that blocks a fresh start.
     _stopped(_go(phase, "MB1", UV_FAIL=fail), "MB1", message)
-    assert not (tree.root / "docs/freeze/MB1.inputs.sha256").exists()
+    assert not _freeze(tree, "MB1").exists()
     assert not (tree.scratch / "MB1/freeze-in.sha256").exists()
 
 
@@ -1636,10 +1716,10 @@ def test_phase_checks_each_later_block_start(phase: Phase, tree: Tree) -> None:
     ran = phase("MB1")
     _passed(ran, "MB1")
     i = ran.log.index("MB1 block 2 of 2 starts")
-    h = _sha(tree.root / "docs/freeze/MB1.inputs.sha256")
+    h = _sha(_freeze(tree, "MB1"))
     # in_check logs shasum's four "<file>: OK" lines, without a timestamp.
     assert ran.log[i + 1 : i + 7] == [
-        f"MB1 HEAD is {tree.sha} and the tree is clean, block 2 start",
+        _clean("MB1", tree.sha, "block 2 start"),
         *["OK"] * len(INPUT_FILES),
         f"MB1 inputs match block 1, block 2 start, freeze file sha256 {h}",
     ]
@@ -1652,10 +1732,7 @@ def test_phase_resume_checks_each_block_after_the_first(
     ran = phase("B1", START_BLOCK="3")
     _passed(ran, "B1")
     starts = [ln for ln in ran.log if "the tree is clean, block" in ln]
-    assert starts == [
-        f"B1 HEAD is {tree.sha} and the tree is clean, block {k} start"
-        for k in (3, 4, 5)
-    ]
+    assert starts == [_clean("B1", tree.sha, f"block {k} start") for k in (3, 4, 5)]
     checks = [ln.split(", freeze")[0] for ln in ran.log if "inputs match" in ln]
     assert checks == [
         "B1 inputs match block 1, resume at block 3",
@@ -1678,13 +1755,13 @@ def test_phase_resume_checks_each_block_after_the_first(
 def test_phase_stops_on_a_changed_tree_at_a_later_block(
     phase: Phase, tree: Tree
 ) -> None:
-    """A tracked run tree file that changes during block 1 stops block 2."""
+    """A tracked file outside docs/ that changes during block 1 stops block 2."""
     stub = tree.root / ".venv/bin/pharma-eval"
-    readme = tree.root / "docs/freeze/README.md"
+    readme = tree.root / ".gitignore"
     stub.write_text(stub.read_text().replace(
         'exit "$rc"', f'echo changed >> "{readme}"\nexit "$rc"'
     ))  # fmt: skip
-    _stopped(phase("MB1"), "MB1", "run tree is not clean, block 2 start")
+    _stopped(phase("MB1"), "MB1", "tree is not clean, block 2 start")
 
 
 def test_phase_stops_on_a_key_file_changed_during_a_block(
@@ -1710,11 +1787,12 @@ def test_phase_gives_the_watcher_each_block_cap(phase: Phase, tree: Tree) -> Non
     _passed(ran, "MB1")
     assert "MB1 block 1 spend so far 0, watcher cap 15.0000" in ran.log
     assert "MB1 block 2 spend so far 4.5, watcher cap 19.5000" in ran.log
-    runs = "eval/results/MB1/runs.jsonl"
+    runs = f"{tree.scratch}/results/MB1/runs.jsonl"
     cmd = (
         "cmd=/usr/bin/env DYLD_LIBRARY_PATH=/opt/homebrew/opt/openssl@3/lib "
         f".venv/bin/pharma-eval run {RUN_ARGS['MB1']} --replicates {{k}} --seed 7 "
-        f"--layer-snapshot D={DSNAP} --layer-snapshot N={NREF}"
+        f"--layer-snapshot D={DSNAP} --layer-snapshot N={NREF} "
+        f"--results-root {tree.scratch}/results"
     )
     for k, cap in ((1, "15.0000"), (2, "19.5000")):
         assert _watch_start(tree, "MB1", k).split(" pid=")[0] == "start"
@@ -1905,14 +1983,13 @@ GRADE_KEYS = (
 
 def _grades(tree: Tree, name: str) -> list[str]:
     """The run ids in the batch's grades.jsonl, in file order."""
-    batch = BATCH[name]
-    rows = (tree.root / f"eval/results/{batch}/grades.jsonl").read_text().splitlines()
+    rows = (_results(tree, BATCH[name]) / "grades.jsonl").read_text().splitlines()
     return [json.loads(row)["run_id"] for row in rows]
 
 
-def _block_grade_calls(name: str, k: int, run: str, n: int) -> list[str]:
+def _block_grade_calls(tree: Tree, name: str, k: int, run: str, n: int) -> list[str]:
     """Block ``k``'s grade, audit, scores and holdout-audit calls, ``n`` to grade."""
-    r = f"--results-dir eval/results/{BATCH[name]}"
+    r = f"--results-dir {_results(tree, BATCH[name])}"
     first = _first(name, k)
     calls = [
         f"run pharma-score grade {r} {GRADE_KEYS} --run-id {first} --max-calls 1|{run}"
@@ -1932,8 +2009,8 @@ def _block_grade_calls(name: str, k: int, run: str, n: int) -> list[str]:
     return calls
 
 
-def _report_calls(name: str, run: str) -> list[str]:
-    r = f"--results-dir eval/results/{BATCH[name]}"
+def _report_calls(tree: Tree, name: str, run: str) -> list[str]:
+    r = f"--results-dir {_results(tree, BATCH[name])}"
     calls = [f"run pharma-score report {r}|{run}"]
     if name in {"MB1", "B1"}:
         calls.append(f"run pharma-score holdout-audit {r} {GRADE_KEYS}|{run}")
@@ -1961,7 +2038,7 @@ def test_phase_logs_each_block_grade_and_check(
     ran = phase(name)
     _passed(ran, name)
     n, spent = PLANNED[name], 0.0
-    h = _sha(tree.root / f"docs/freeze/{BATCH[name]}.inputs.sha256")
+    h = _sha(_freeze(tree, BATCH[name]))
     for k in range(1, BLOCKS[name] + 1):
         spent += n * 0.25
         i = ran.log.index(f"{name} block {k} finished {n} runs")
@@ -1998,9 +2075,7 @@ def test_phase_keeps_the_holdout_audit_output_out_of_the_log(
     for f in [*files, "final-holdout_audit.txt"]:
         assert (d / f).read_text() == said
     assert not any("findings" in line for line in ran.log)
-    assert (
-        tree.root / f"eval/results/{BATCH[name]}/report.md"
-    ).read_text() == "# report\n"
+    assert (_results(tree, BATCH[name]) / "report.md").read_text() == "# report\n"
 
 
 @pytest.mark.parametrize("name", ["MB1", "B1"])

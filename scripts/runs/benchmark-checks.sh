@@ -5,11 +5,12 @@
 # inputs   checks the rest of the operator's settings, sets the phase
 #          table, and logs the start line. benchmark-phase.sh defines bad, sets
 #          WATCHER, and has already checked the required settings, CERT,
-#          the script folder, the watcher, RUN_SHA against HEAD and a clean
-#          scripts/runs. A check before the start line uses bad, which
-#          writes no log, so a rerun with the same SCRATCH is still a
-#          fresh start.
-# clean    stops unless HEAD is RUN_SHA and the run tree is clean.
+#          the script folder, the watcher, RUN_SHA against HEAD, a clean
+#          scripts/runs and the data folder. A check before the start line
+#          uses bad, which writes no log, so a rerun with the same SCRATCH
+#          is still a fresh start.
+# clean    stops unless HEAD is RUN_SHA or a docs-only commit after it, and
+#          the checkout is clean outside docs/ and .claude/settings.json.
 # in_check stops unless the freeze input file still has its block 1 hash
 #          and every key and question file still matches it.
 # env_prefix sets E, the env prefix for every uv run after the cert check.
@@ -17,7 +18,8 @@
 T=/opt/homebrew/bin/timeout
 # The fixed start point for every live step. benchmark-phase.sh,
 # databricks-layer-gate.sh, databricks-layer-dryrun.sh and
-# databricks-layer-deploy.sh all require RUN_SHA == HEAD == this tag's commit.
+# databricks-layer-deploy.sh all require RUN_SHA == this tag's commit.
+# benchmark-phase.sh also takes a HEAD that is RUN_SHA plus docs-only commits.
 START_TAG=b1-start-2026-11-26
 CERT_SHA=bb92c6ac31c92f4f553bffd6bf093db02c858c23e111b0b4df9bafa3fdbe00d1
 B1S_NREF=sha256:1ee3af8f497081ed470b47901b3156dffe5ecd1d06467fab661db4c3815d5c9c
@@ -51,22 +53,22 @@ inputs() {
   esac
   mkdir -p "$SCRATCH" || exit 1
   sp="$(cd "$SCRATCH" && pwd -P)" || bad "SCRATCH unreadable"
-  case "$sp/" in "$tree/"*) bad "SCRATCH is inside the run tree" ;; esac
+  # SCRATCH holds every log and result, so inside the checkout it must be
+  # git-ignored, such as runs-local/set-1. git check-ignore exits 0 only then.
+  if [ "$sp" = "$tree" ]; then
+    bad "SCRATCH is inside the checkout and not git-ignored"
+  fi
+  case "$sp/" in
+    "$tree/"*) git --no-pager check-ignore -q -- "${sp#"$tree"/}" < /dev/null \
+      || bad "SCRATCH is inside the checkout and not git-ignored" ;;
+  esac
   D="$SCRATCH/$PHASE"
   LOG="$D/log.txt"
-  R="eval/results/$BATCH"
+  R="$SCRATCH/results/$BATCH"
   if [ "$BLOCKS" -gt 1 ]; then MULTI=yes; else MULTI=no; fi
   NREF_FILE="$D/nref.sha256"
-  FREEZE_IN="docs/freeze/$BATCH.inputs.sha256"
+  FREEZE_IN="$SCRATCH/freeze/$BATCH.inputs.sha256"
   FREEZE_REF="$D/freeze-in.sha256"
-  local pil=(eval/results/PILOT docs/freeze/PILOT.md)
-  local mb=(eval/results/MB1 docs/freeze/MB1.inputs.sha256)
-  case "$PHASE" in
-    P0) XP=() ;;
-    P1) XP=("${pil[@]}") ;;
-    MB1) XP=("${pil[@]}" docs/freeze/B1.md "${mb[@]}") ;;
-    B1) XP=("${pil[@]}" docs/freeze/B1.md "${mb[@]}" eval/results/B1 "$FREEZE_IN") ;;
-  esac
   if [ "$PHASE" = P1 ]; then
     [ -n "${NREF:-}" ] || bad "P1 needs NREF"
     [[ $NREF =~ $NREF_RE ]] || bad "P1 NREF is not sha256: and 64 lowercase hex"
@@ -105,16 +107,24 @@ inputs() {
 }
 
 clean() {
-  # data is main's data/ through a symlink, which /data/ in .gitignore does
-  # not match, so exactly that top-level entry is excluded. 3b checks the link.
-  local head st p x=(':(exclude,top)data')
+  # Phases run from the main checkout. A commit after RUN_SHA may change
+  # docs/ only, such as a run-log.md entry. The status check skips docs/ and
+  # the operator's .claude/settings.json. data/ and runs-local/ are
+  # git-ignored, so git status never lists them.
+  local head n st x=(':(exclude,top)docs')
   head="$(git --no-pager rev-parse HEAD < /dev/null)" || stop "git rev-parse failed, $1"
-  [ "$head" = "$RUN_SHA" ] || stop "HEAD is not $RUN_SHA, $1"
-  for p in ${XP[@]+"${XP[@]}"}; do x+=(":(exclude)$p"); done
+  git --no-pager merge-base --is-ancestor "$RUN_SHA" "$head" > /dev/null 2>&1 < /dev/null \
+    || stop "HEAD is not $RUN_SHA or a docs-only commit after it, $1"
+  st="$(git --no-pager diff --name-only "$RUN_SHA" "$head" -- . "${x[@]}" < /dev/null)" \
+    || stop "git diff failed, $1"
+  [ -z "$st" ] || stop "commits after $RUN_SHA change files outside docs/, $1"
+  n="$(git --no-pager rev-list --count "$RUN_SHA..$head" < /dev/null)" \
+    || stop "git rev-list failed, $1"
+  x+=(':(exclude,top).claude/settings.json')
   st="$(git --no-pager status --porcelain --untracked-files=all -- . "${x[@]}" < /dev/null)" \
     || stop "git status failed, $1"
-  [ -z "$st" ] || stop "run tree is not clean, $1"
-  step "HEAD is $RUN_SHA and the tree is clean, $1"
+  [ -z "$st" ] || stop "tree is not clean, $1"
+  step "HEAD is $head, $n docs-only commits after RUN_SHA, and the tree is clean, $1"
 }
 
 in_check() {

@@ -241,3 +241,4 @@ temp/
 eval/results/*/human_review_key.csv
 # Smoke batches are test runs, not results. They stay untracked.
 eval/results/SMOKE*/
+/runs-local/

@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # One benchmark phase, P0, P1, MB1 or B1, from doq's plan rev 26.
 #
-# Run it from the root of a clean run tree whose HEAD is RUN_SHA, after
-# databricks-layer-deploy.sh has linked data to MAIN_DATA:
-#   PHASE=P0 SCRATCH=<dir outside the tree> MAIN_ENV=<main .env> \
-#   MAIN_DATA=<main data/, absolute> DEPLOY_PLAN_SHA=<64 hex> \
+# Run it from the root of the main checkout. HEAD is RUN_SHA or a docs-only
+# commit after it, and data/ holds the compile databricks-layer-deploy.sh
+# deployed. SCRATCH holds every log and result, such as runs-local/set-1:
+#   PHASE=P0 SCRATCH=<git-ignored or outside dir> MAIN_ENV=<main .env> \
+#   MAIN_DATA=<this checkout's data/, absolute> DEPLOY_PLAN_SHA=<64 hex> \
 #   DBX_PROFILE=<profile> RUN_SHA=<40 hex> GATEWAY_CHECK_USD=<usd> \
 #   AURA1_DB_ID=<id> scripts/runs/benchmark-phase.sh < /dev/null
 # P1 needs NREF, and only a fresh start that resets needs AURA1_DB_ID.
@@ -25,19 +26,23 @@ gate() { echo "benchmark-phase.sh: $*. Nothing was logged." >&2; exit 2; }
 [ -z "${CERT+x}" ] || bad "CERT is not an input, the script takes it from the run venv"
 [ -z "${WATCHER+x}" ] || bad "WATCHER is not an input, the script uses scripts/runs/benchmark-spend-stop.sh"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" || bad "script folder"
-[ "$HERE" = "$(pwd -P)/scripts/runs" ] || bad "run scripts/runs/benchmark-phase.sh from the run tree root"
+[ "$HERE" = "$(pwd -P)/scripts/runs" ] || bad "run scripts/runs/benchmark-phase.sh from the checkout root"
 WATCHER="$HERE/benchmark-spend-stop.sh"
 [ -x "$WATCHER" ] || bad "no watcher at $WATCHER"
 # benchmark-checks.sh holds clean, so these checks run here, before a changed
 # benchmark-checks.sh could run.
 [[ $RUN_SHA =~ ^[0123456789abcdef]{40}$ ]] || bad "RUN_SHA is not 40 lowercase hex"
-[ "$(git --no-pager rev-parse HEAD < /dev/null)" = "$RUN_SHA" ] || bad "HEAD is not RUN_SHA $RUN_SHA"
+# HEAD may be ahead of RUN_SHA by commits that change docs/ only.
+git --no-pager merge-base --is-ancestor "$RUN_SHA" HEAD > /dev/null 2>&1 < /dev/null \
+  && [ -z "$(git --no-pager diff --name-only "$RUN_SHA" HEAD -- . ':(exclude,top)docs' < /dev/null)" ] \
+  || bad "HEAD is not RUN_SHA $RUN_SHA or a docs-only commit after it"
 ST="$(git --no-pager status --porcelain --untracked-files=all -- scripts/runs < /dev/null)" \
   || bad "git status failed on scripts/runs"
 [ -z "$ST" ] || bad "scripts/runs is not clean at RUN_SHA"
 [[ $MAIN_DATA == /* ]] || bad "MAIN_DATA is not an absolute path"
-[ -L data ] || bad "data is not a link, run databricks-layer-deploy.sh first"
-[ "$(readlink data)" = "$MAIN_DATA" ] || bad "data does not link to MAIN_DATA"
+[ ! -L data ] || bad "data is a link, phases run from the main checkout"
+[ -d data ] || bad "no data folder"
+[ "$(pwd -P)/data" = "$MAIN_DATA" ] || bad "data is not MAIN_DATA"
 [[ $DEPLOY_PLAN_SHA =~ ^[0123456789abcdef]{64}$ ]] || bad "DEPLOY_PLAN_SHA is not 64 lowercase hex"
 # shellcheck source=benchmark-checks.sh
 source "$HERE/benchmark-checks.sh" || bad "benchmark-checks.sh"
@@ -87,7 +92,7 @@ LPLANH="$(shasum -a 256 data/semantic/databricks/deploy_plan.json < /dev/null | 
 LSNAP="$(jq -er .layer_snapshot data/semantic/databricks/snapshot.json < /dev/null)" \
   || stop "linked snapshot"
 [ "$LSNAP" = "$DSNAP" ] || stop "linked snapshot $LSNAP is not arm D hash $DSNAP"
-step "data links to MAIN_DATA, deploy plan sha256 $LPLANH, linked snapshot matches arm D hash"
+step "data is MAIN_DATA, deploy plan sha256 $LPLANH, linked snapshot matches arm D hash"
 # The genie files are removed first, so a failed export never matches a stale
 # one (sem1). The space id comes only from PHARMA_GENIE_SPACE_ID through
 # MAIN_ENV, and nothing here prints it. The server stores the space in its own
@@ -103,8 +108,9 @@ step "live Genie content matches the linked compile"
 "${E[@]}" "$T" 300 uv run pharma-eval gateway-check < /dev/null || stop "gateway-check exit $?"
 step "gateway-check ok"
 # The freeze file is written after the setup calls, so a failed setup call
-# leaves no file in the run tree that blocks a fresh start.
+# leaves no file in SCRATCH that blocks a fresh start.
 if [ "$MULTI" = yes ] && [ "$RESUME" = no ]; then
+  mkdir -p "$SCRATCH/freeze" || exit 1
   cp "$D/inputs.sha256" "$FREEZE_IN" || exit 1
   shasum -a 256 "$FREEZE_IN" < /dev/null | cut -d' ' -f1 > "$FREEZE_REF" || exit 1
   step "freeze input hashes written, freeze file sha256 $(cat "$FREEZE_REF")"
@@ -168,7 +174,7 @@ for ((K = START; K <= BLOCKS; K++)); do
     /usr/bin/env DYLD_LIBRARY_PATH=/opt/homebrew/opt/openssl@3/lib \
     .venv/bin/pharma-eval run --batch "$BATCH" --arms W D N ${SEL[@]+"${SEL[@]}"} \
     --replicates "$K" --seed "$SEED" --layer-snapshot "D=$DSNAP" --layer-snapshot "N=$NSNAP" \
-    < /dev/null || rc=$?
+    --results-root "$SCRATCH/results" < /dev/null || rc=$?
   step "block $K run exit $rc"
   OUT="$("${E[@]}" "$T" 900 uv run pharma-neo snapshot --out "$D/b$K-n-after.cypher" \
     < /dev/null)" || stop "after snapshot exit $?, block $K"
