@@ -179,7 +179,7 @@ Resume only after the user rules on the stop and fab2 gives the go.
 - **Check after resume:** For each block after block 1, `phase-check.sh` takes either `inputs match block 1, block <k> start` or `inputs match block 1, resume at block <k>`. A resume logs the second one for its first block.
 - **Start lines per run:** Each script run that reached a `block <k> of <M> starts` line needs its own clean, Genie and gateway lines. A script run that stopped before any block gets a `NOTE` only.
 
-The B1 resume command, from `MAIN` with `S`, `SCRATCH`, `RUN_SHA` and `PLAN` set as above. A resume keeps the cap of the fresh start. For MB1, use `PHASE=MB1`, `MB1.console` and `timeout 36000`.
+The B1 resume command, from `MAIN` with `S`, `SCRATCH`, `RUN_SHA` and `PLAN` set as above. A resume does not read the earlier cap. It uses the phase default unless the command sets `CAP_USD`, so a phase that started with `CAP_USD=<cap>` resumes with the same `CAP_USD=<cap>` in place of `-u CAP_USD`. For MB1, use `PHASE=MB1`, `MB1.console` and `timeout 36000`.
 
 ```bash
 rc=0; env -u NREF -u AURA1_DB_ID -u CAP_USD -u CERT -u WATCHER START_BLOCK=<k> \
