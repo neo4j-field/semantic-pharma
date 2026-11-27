@@ -5,7 +5,7 @@ This file is the checklist the operator follows for MB1 and B1, step by step. [b
 - **Order:** Do the sections in order. Tick nothing in your head. Each step that has a result goes in `run-log.md`.
 - **One phase at a time:** MB1 runs only after P1 passed. B1 runs only after MB1 passed and the user approved B1 in its own dialog.
 - **Stop rule:** Stop and ask the user on any `STOP` line, a non-zero exit, a cap hit, a failed go rule or anything unexpected. Do not fix, retry or resume without a ruling.
-- **Who runs what:** The operator runs `benchmark-phase.sh` in their own terminal, outside the Claude sandbox. Claude runs only the three read-only helpers and reads the logs.
+- **Who runs what:** The operator runs every command in this file in their own terminal, outside the Claude sandbox. That covers the preflight, the phase, the watch and the check. Each command is a code block to copy and paste. Claude reads the logs and the helper output, and fills the run log.
 
 ## Names used below
 
@@ -83,19 +83,47 @@ echo "exit $rc" >> "$SCRATCH/MB1.console"
 
 ## Watch a running phase
 
-- **Helper:** Claude runs the watch loop in the background, inside a timeout, with the phase's `PHASE`. For B1, use `PHASE=B1 SCRATCH=runs-local/set-<N> INTERVAL=300 /opt/homebrew/bin/timeout 120000 scripts/runs/phase-watch.sh < /dev/null`. For MB1, use `PHASE=MB1` and `timeout 36000`.
+The operator runs the watch in a second terminal, while the phase runs in the first. It prints a status every 5 minutes. Replace `<N>` with the folder number.
+
+For MB1:
+
+```bash
+cd /Users/ryanknight/projects/neo4j-field/semantic-pharma
+PHASE=MB1 SCRATCH=runs-local/set-<N> INTERVAL=300 /opt/homebrew/bin/timeout 36000 scripts/runs/phase-watch.sh < /dev/null
+```
+
+For B1:
+
+```bash
+cd /Users/ryanknight/projects/neo4j-field/semantic-pharma
+PHASE=B1 SCRATCH=runs-local/set-<N> INTERVAL=300 /opt/homebrew/bin/timeout 120000 scripts/runs/phase-watch.sh < /dev/null
+```
+
 - **Loop ends:** The loop ends with exit 0 on `done`. It ends with exit 1 on a `STOP` line, a `STALL` line or a missing process `WARNING`. Report every exit 1 to the user.
 - **Killed phase:** An outer timeout kills the phase without a `STOP` line. The console then ends in `exit 124`, and the watch shows `WARNING: no benchmark-phase.sh process`. Report it.
 - **Two logs:** The phase log is `$SCRATCH/<PHASE>/log.txt`. The watcher log is `$SCRATCH/<PHASE>/b<K>-watch.log`, one per block.
 - **Quiet phase log:** The phase log writes no line while a block's runs are going. The watcher log writes one line per run, every few minutes. The helper watches both.
-- **Stall:** If neither log gains a line for 10 minutes, check with `ps -o pid,etime,stat,command`. Report it to the user before stopping anything.
-- **Slow block 1 start:** The reset and the neo check write no line while they run, for up to 1800 and 900 seconds. A `STALL` exit in that window can be a slow step on a healthy phase. Check `ps` before you act on it, and restart the watch loop if the phase is still running.
+- **Stall:** If neither log gains a line for 10 minutes, the watch exits with a `STALL` line. Check the phase processes with the block below. It shows each process's run time and program name, but not its command line, because the reset command line holds the Aura database id. Report it to the user before stopping anything.
+
+```bash
+pids="$(pgrep -d, -f 'scripts/runs/benchmark-phase.sh|pharma-neo|pharma-eval|pharma-score' < /dev/null || true)"
+if [ -n "$pids" ]; then ps -o pid,etime,stat,comm -p "$pids" < /dev/null; else echo "no phase process"; fi
+```
+
+- **Slow block 1 start:** The reset and the neo check write no line while they run, for up to 1800 and 900 seconds. A `STALL` exit in that window can be a slow step on a healthy phase. Run the stall check block before you act on it. If the phase is still running, paste the watch block again.
 - **No test runs:** Do not run the `tests/scripts` suite while a phase runs. The watch helper's `pgrep` would see the test fixtures' fake phase processes.
 - **Spend:** Each watcher line shows `total`, which is run cost plus clock time at $3.36 per hour. The watcher stops the block when `total` reaches the block's cap.
 
 ## Check MB1 when it ends
 
-Run `PHASE=MB1 SCRATCH=runs-local/set-<N> scripts/runs/phase-check.sh < /dev/null`. It checks every line below and must print `ALL PASS`.
+The operator runs this after the phase ends. Replace `<N>` with the folder number.
+
+```bash
+cd /Users/ryanknight/projects/neo4j-field/semantic-pharma
+PHASE=MB1 SCRATCH=runs-local/set-<N> scripts/runs/phase-check.sh < /dev/null
+```
+
+It checks every line below and must print `ALL PASS`.
 
 - **Console:** `MB1.console` ends in `exit 0`, and the last log line is `done`.
 - **Start:** The log shows `HEAD is <sha>, <n> docs-only commits after RUN_SHA, and the tree is clean, script start`. Then it shows `live Genie content matches the linked compile` and `gateway-check ok`, once per script run.
@@ -149,11 +177,18 @@ echo "exit $rc" >> "$SCRATCH/B1.console"
 
 - **What it runs:** B1 runs 300 runs in 5 blocks of 60, in one script run. It resets Aura once, before block 1.
 - **Outer timeout:** The inner timeouts of a fresh B1 add up to 113700 seconds in the worst case, under the outer 120000. Each block has a 14400 second run step, up to 4500 seconds of grading and snapshot steps of up to 900 seconds each.
-- **Watch:** Start the B1 watch loop from "Watch a running phase".
+- **Watch:** Paste the B1 watch block from "Watch a running phase" in a second terminal.
 
 ## Check B1 when it ends
 
-Run `PHASE=B1 SCRATCH=runs-local/set-<N> scripts/runs/phase-check.sh < /dev/null`. It must print `ALL PASS`.
+The operator runs this after the phase ends. Replace `<N>` with the folder number.
+
+```bash
+cd /Users/ryanknight/projects/neo4j-field/semantic-pharma
+PHASE=B1 SCRATCH=runs-local/set-<N> scripts/runs/phase-check.sh < /dev/null
+```
+
+It must print `ALL PASS`.
 
 - **Lines:** Each block shows the same lines as an MB1 block, with 60 runs. Blocks 2 to 5 show `inputs match block 1, block <k> start` at their start.
 - **MB1 compare:** Every block shows `arm N hash equals MB1 reference: yes` or `no`. The phase script logs a `no` and goes on. `phase-check.sh` prints a `NOTE` for a `no` and a `FAIL` when the line is missing. Report a `no` to the user before you fill anything.
@@ -178,7 +213,7 @@ Resume only after the user rules on the stop and fab2 gives the go.
 - **Check after resume:** For each block after block 1, `phase-check.sh` takes either `inputs match block 1, block <k> start` or `inputs match block 1, resume at block <k>`. A resume logs the second one for its first block.
 - **Start lines per run:** Each script run that reached a `block <k> of <M> starts` line needs its own clean, Genie and gateway lines. A script run that stopped before any block gets a `NOTE` only.
 
-The B1 resume command, from `MAIN` with `S`, `SCRATCH`, `RUN_SHA` and `PLAN` set as above. A resume does not read the earlier cap. It uses the phase default unless the command sets `CAP_USD`, so a phase that started with `CAP_USD=<cap>` resumes with the same `CAP_USD=<cap>` in place of `-u CAP_USD`. For MB1, use `PHASE=MB1`, `MB1.console` and `timeout 36000`.
+The B1 resume command, from `MAIN` with `SCRATCH`, `RUN_SHA` and `PLAN` set as above. A resume does not read the earlier cap. It uses the phase default unless the command sets `CAP_USD`, so a phase that started with `CAP_USD=<cap>` resumes with the same `CAP_USD=<cap>` in place of `-u CAP_USD`. For MB1, use `PHASE=MB1`, `MB1.console` and `timeout 36000`.
 
 ```bash
 rc=0; env -u NREF -u AURA1_DB_ID -u CAP_USD -u CERT -u WATCHER START_BLOCK=<k> \
