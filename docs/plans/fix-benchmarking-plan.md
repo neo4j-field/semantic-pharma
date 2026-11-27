@@ -1,6 +1,6 @@
 # Fix the benchmark: B2 implementation plan
 
-**Status:** 2026-11-27T22:03:08Z. Phases 0 and 1 are Complete. Phase 2 is In progress: the design doc branch and two X Cleanup deletion branches. B1 is done. The plan turns revision 4 of the proposal in `docs/plans/fix-benchmarking.md` into phases. The operator attended Phase 0 and Phase 1. After the approval, the lead runs Phases 2 to 8 with no more questions.
+**Status:** 2026-11-27T22:10:39Z. Phases 0 and 1 are Complete. Phase 2 is Blocked on BLK-1 in `docs/b2/blocked.md`: builder subagents cannot run git in their worktrees, so no branch can commit. Stage O1 stopped for the operator. B1 is done. The plan turns revision 4 of the proposal in `docs/plans/fix-benchmarking.md` into phases. The operator attended Phase 0 and Phase 1. After the approval, the lead runs Phases 2 to 8 with no more questions.
 
 ## Proposal
 
@@ -399,7 +399,7 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
 
 ### Phase 2: design doc
 
-**Status:** In progress, started 2026-11-27T22:03:08Z. The lead copied the draft to `docs/b2/design.md`. Branches: `b2-design`, `x-record-azure-fixtures` and `x-sqlglot-guard-harness`.
+**Status:** Blocked, 2026-11-27T22:10:39Z, on BLK-1 in `docs/b2/blocked.md`: builders cannot run git in their worktrees. Started 2026-11-27T22:03:08Z. The lead copied the draft to `docs/b2/design.md`. Branches: `b2-design`, `x-record-azure-fixtures` and `x-sqlglot-guard-harness`, all still at `89eb39f` with no commit.
 
 **Goal:** `docs/b2/design.md` fixes every rule the later steps depend on.
 
