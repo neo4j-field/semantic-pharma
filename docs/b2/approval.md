@@ -122,15 +122,15 @@ Each line is `<sha256>  <path>`, with the path relative to the B2 worktree. The 
 
 ```
 27a9c042f7f3261196018600c86e91b38f8d9e5f4e464507554bb6adb33c112a  CLAUDE.md
-4ec621388bb90425d2950d25eb93903a5c36b063a940e962788b61ce35145de9  .claude/settings.json
+867704f68a458efbbb9e9263c1356f58a18f5d2738378fe98c939336cce59375  .claude/settings.json
 cc4f6cede7ca5ca61ac061ed6a8223509f25d70061e94b9e9077bf7758570acb  .claude/hooks/guard_bash.py
-ed23c10a73cdaa26b4be3615592da20e95759218561f76ad253dd35dc86463ce  .claude/hooks/guard_rules.py
+18d8e7b6d53ce591896ee5204e9fc7e5f83b177cd3720bddd7b1502dcfafc3ea  .claude/hooks/guard_rules.py
 cf8f04e437b5869699731606773bcf738072c92515aae4ec8f93a1ed326eb793  .claude/hooks/notify.py
 9461d6bc2377c7c2fcb759610b23b04d98910ec56e41ffec13e9685a8b2b7bda  .claude/agents/builder.md
 0437f5d2900124567745e67de8b95584328cb383edeafee52788ccfd8109dc5a  .claude/agents/key-checker.md
 5064ff00f0e9bdbcb9b69bd115af877a2ec6e7fd76cd864967e8139d7ccba814  .claude/agents/question-author.md
 1cb7d567dca0daeaa19f916fd5b448a855f1b15fba24d26cd2364646dc152437  .claude/agents/reviewer.md
-3bfe516b3aa443966638b5aa10316e9de50e04e5dda6e7ec5591a553317d50d5  .claude/personas/lead.md
+f127de25df7a986ae7e0220bd6af336423716ee9d545164c90c5df886a08ef61  .claude/personas/lead.md
 214e1220ec6f3122722adbf7b746917a850f9b1beb745f629a54a0755872eb2f  .claude/skills/no-emdash/SKILL.md
 32fa5c5f59d67e872b054223781b2c65873a7823059835ebb75dd8d3efe9d062  .claude/skills/python-focus/SKILL.md
 65888e4df81cbd78d11d2439b4eb3a561c07d0c975d874cbf22e9aca18ed7617  .github/workflows/b2.yml
@@ -146,6 +146,6 @@ f3b6eaf83ae898916fe451053df6f51e79ce17506ce7885da381cb7d575ef078  scripts/live/g
 9f89538bf246a8add5e55dedb6bb2469d9c89aebd95a61e1b0b0d994369b07f1  tests/scripts/test_b2_codex_scripts.py
 4480a7407e032e5ca5605d2c12f00f1bb50f696212afca88a6f5da1bc9678eca  tests/scripts/test_b2_duck.py
 384bf1b3367136fc07bebe1224e8b2f1ea8f59c4aa72130712db8c8b233ba2f1  tests/scripts/test_b2_fast_checks.py
-3e8da4873590f0665261a063f6a957cad28357c90b9df1ce9d9d340a97f2c15b  tests/scripts/test_b2_guard.py
+fe7bfdfdda08763b88fe5b520f36d35d9acdb45ae5ca628f6b6e96aae3f1793a  tests/scripts/test_b2_guard.py
 783abec8f7ecb2eef77a419a4455103a84962637bfe044aa9dc20c4116353250  tests/scripts/test_b2_launch.py
 ```
