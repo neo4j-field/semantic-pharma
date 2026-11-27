@@ -187,6 +187,7 @@ BROAD_ADD = {"-A", "--all", ".", "-u", "--update", ":/", "*"}
 BROAD_ADD_FLAGS = re.compile(r"-[a-zA-Z]*[Au][a-zA-Z]*")
 REMOTE_READ_ONLY = {"-v", "--verbose", "show", "get-url"}
 OPERATOR_CHARS = "();<>|&\n"
+CD_WORDS = {"cd", "pushd"}
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
 SHELL_C_FLAG = re.compile(r"-[A-Za-z]*c[A-Za-z]*")
 WRAPPER_OPTS_WITH_VALUE: dict[str, set[str]] = {
@@ -392,7 +393,7 @@ def redirect_paths(command: str, cwd: Path) -> list[Path]:
             skip = target
         elif is_operator(tok):
             cmd = command_words(words)
-            if cmd[:1] == ["cd"] and len(cmd) > 1:
+            if cmd[:1] and cmd[0] in CD_WORDS and len(cmd) > 1:
                 here = resolve(here, cmd[1])
             words = []
         elif not (tok.isdigit() and nxt[:1] in {">", "<"}):
@@ -776,7 +777,7 @@ def simple_paths(raw: list[str], cwd: Path) -> tuple[list[Path], Path, str | Non
     found = [v for v in found if path_like(v, cwd, True)]
     if "/" in head:
         found.append(head)
-    if name == "cd":
+    if name in CD_WORDS:
         target = normal(cwd, args[0] if args else str(Path.home()))
         return [normal(cwd, w) for w in found] + [target], target, None
     if name == "eval":
@@ -1031,7 +1032,7 @@ def check_bash(command: str, cwd: Path, agent: str | None) -> None:
         check_env_dump(raw, words)
         if not words:
             continue
-        if words[0] == "cd" and len(words) > 1:
+        if words[0] in CD_WORDS and len(words) > 1:
             cwd = resolve(cwd, words[1])
             continue
         check_uv(raw, cwd)

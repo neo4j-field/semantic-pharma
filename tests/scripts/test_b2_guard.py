@@ -97,6 +97,8 @@ BASH_CASES = [
     ('cd "tests/scripts" && cat a 2> test_b2_guard.py', LEAD, None, True),
     ("(cd docs) && cat a > docs/b2/approval.md", LEAD, None, True),
     ("cd docs/b2 && cat a > board.md", LEAD, None, False),
+    ("pushd docs/b2 && cat a > approval.md", LEAD, None, True),
+    ("pushd docs/b2 && cat a > board.md", LEAD, None, False),
     ("sh -c 'cat a > CLAUDE.md'", LEAD, None, True),
     ("eval 'cat a > CLAUDE.md'", LEAD, None, True),
     ('bash -c "cd docs/b2 && cat a > approval.md"', LEAD, None, True),
