@@ -8,8 +8,12 @@ scratch, never in the shared git folder, which is the main checkout's .git
 where B1 runs. The system frees the lock when the process ends. If no slot frees up
 within MAX_WAIT_SECONDS, it exits 3 without running anything. Run it again.
 
-It then runs the offline checks and two diff checks against the merge base
-with b2:
+It then runs the offline checks and two diff checks against a base. On a
+branch the base is the merge base with b2. On b2 it is HEAD^1, which is b2
+before the last `git merge --no-ff`, so two branches that each pass but
+together go over a budget fail on b2. That failure says what happens next: the
+lead does not push b2, writes a blocked.md entry, and the next branch for that
+package cuts lines.
 
 - Line budgets: Python lines under src/ and tests/ per package. A package
   fails when its count rises and ends over its budget. When the branch adds
@@ -81,6 +85,10 @@ BUDGETS: dict[str, tuple[int | None, int | None]] = {
     "scripts": (None, None),
     "root": (None, 500),
 }
+B2_OVER_BUDGET = (
+    "the merged branches together go over: do not push b2, write a blocked.md "
+    "entry, and the next branch for that package cuts lines"
+)
 PACKAGE = re.compile(r"(src|tests)/(?:pharma_([a-z]+)|(scripts))[/_]")
 DOCS_NAMED = re.compile(r"docs/[\w./-]*\w")
 
@@ -231,8 +239,15 @@ def fence_failures(
 
 
 def diff_checks(root: Path, branch: str) -> list[tuple[str, list[str]]]:
-    base = git(root, "merge-base", LEAD_BRANCH, "HEAD")
+    on_b2 = branch == LEAD_BRANCH
+    base = (
+        git(root, "rev-parse", "HEAD^1")
+        if on_b2
+        else (git(root, "merge-base", LEAD_BRANCH, "HEAD"))
+    )
     budgets = budget_failures(line_counts(root, base), line_counts(root, "HEAD"))
+    if on_b2 and budgets:
+        budgets.append(B2_OVER_BUDGET)
     results = [
         ("line budgets", budgets),
         ("test ratio", ratio_failures(*added_lines(root, base))),

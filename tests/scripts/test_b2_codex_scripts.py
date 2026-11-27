@@ -136,17 +136,30 @@ esac
 """
 
 
-def _fake_run_script(base: Path, auth_ok: int, codex_rc: int) -> Path:
+# A fake timeout that reports 124 for a 120 s call naming HANG, and runs the
+# real timeout for everything else.
+_FAKE_TIMEOUT = """#!/bin/bash
+if [[ $1 == 120 && " $* " == *" {hang} "* ]]; then exit 124; fi
+exec {real} "$@"
+"""
+
+
+def _fake_run_script(
+    base: Path, auth_ok: int, codex_rc: int, hang: str = "no-such-word"
+) -> Path:
     state = base / "fake"
     state.mkdir()
-    ug, codex = state / "ug", state / "codex"
+    ug, codex, wrap = state / "ug", state / "codex", state / "timeout"
     ug.write_text(_FAKE_UG.format(state=state, auth_ok=auth_ok, codex_rc=codex_rc))
     codex.write_text("#!/bin/sh\necho 'codex-cli 0.172.0'\n")
-    for tool in (ug, codex):
+    real = shutil.which("timeout") or "/opt/homebrew/bin/timeout"
+    wrap.write_text(_FAKE_TIMEOUT.format(hang=hang, real=real))
+    for tool in (ug, codex, wrap):
         tool.chmod(0o755)
     script = _copy(base, "codex-run.sh")
     text = script.read_text()
-    for name, value in (("UG", ug), ("CODEX", codex), ("MANAGED", state / "none")):
+    names = (("UG", ug), ("CODEX", codex), ("MANAGED", state / "none"))
+    for name, value in (*names, ("TIMEOUT", wrap)):
         start = text.index(f"\n{name}=") + 1
         text = text[:start] + f"{name}={value}" + text[text.index("\n", start) :]
     script.write_text(text)
@@ -227,6 +240,30 @@ def test_codex_run_spares_a_parent_working_in_codex(base: Path) -> None:
         if child.exists():
             with contextlib.suppress(ProcessLookupError):
                 os.kill(int(child.read_text()), 9)
+
+
+# (word the fake timeout hangs on, script exit, log text, refusal text)
+HANG_CASES = [
+    ("auth-token", 5, "ug auth-token timed out before the run", None),
+    ("--version", 2, None, "ug --version failed or timed out"),
+]
+
+
+@pytest.mark.parametrize(("hang", "code", "log", "refusal"), HANG_CASES)
+def test_codex_run_times_out_its_checks(
+    base: Path, hang: str, code: int, log: str | None, refusal: str | None
+) -> None:
+    script = _fake_run_script(base, 1, 0, hang)
+    got, out = _run(script, "key", _brief(base))
+    assert got == code, out
+    budget = base / f"{_LEAD}-sealed" / "codex-budget.tsv"
+    assert not budget.exists() or budget.read_text() == ""
+    watch = base / _LEAD / "runs-local" / "b2" / "watcher.log"
+    if log is not None:
+        assert log in watch.read_text()
+    if refusal is not None:
+        assert refusal in out
+        assert not watch.exists()
 
 
 def _event(command: str) -> str:

@@ -185,3 +185,30 @@ def test_line_counts_on_a_tree_with_no_python(tmp_path: Path) -> None:
     assert fc.line_counts(tmp_path, "HEAD") == Counter()
     with pytest.raises(subprocess.CalledProcessError):
         fc.line_counts(tmp_path, "no-such-rev")
+
+
+def _commit_file(root: Path, path: str, lines: int, message: str) -> None:
+    (root / path).parent.mkdir(parents=True, exist_ok=True)
+    (root / path).write_text("x = 1\n" * lines)
+    _git(root, "add", path)
+    _git(root, "commit", "-q", "-m", message)
+
+
+def test_b2_fails_when_two_passing_branches_go_over_together(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "-q", "-b", "b2")
+    _git(tmp_path, "config", "user.email", "t@example.com")
+    _git(tmp_path, "config", "user.name", "t")
+    _git(tmp_path, "config", "commit.gpgsign", "false")
+    _commit_file(tmp_path, "src/pharma_settings/a.py", 200, "base")
+    for name in ("a", "b"):
+        _git(tmp_path, "switch", "-q", "-c", f"wp/{name}", "b2")
+        _commit_file(tmp_path, f"src/pharma_settings/{name}2.py", 90, name)
+        assert dict(fc.diff_checks(tmp_path, f"wp/{name}"))["line budgets"] == []
+    _git(tmp_path, "switch", "-q", "b2")
+    _git(tmp_path, "merge", "-q", "--no-ff", "-m", "merge a", "wp/a")
+    assert dict(fc.diff_checks(tmp_path, "b2"))["line budgets"] == []
+    _git(tmp_path, "merge", "-q", "--no-ff", "-m", "merge b", "wp/b")
+    assert dict(fc.diff_checks(tmp_path, "b2"))["line budgets"] == [
+        "settings src 290 -> 380, budget 300",
+        fc.B2_OVER_BUDGET,
+    ]

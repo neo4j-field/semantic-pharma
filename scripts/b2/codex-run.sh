@@ -31,8 +31,9 @@
 #   2   refused before the run: bad input, version, managed config or validator
 #   3   refused by the budget
 #   4   Codex exited 0 with an empty final message
-#   5   infra stop: `ug auth-token` failed, before the run or on the recheck
-#       after a run that exited with neither 0 nor 124. No attempt is used and
+#   5   infra stop: `ug auth-token` failed or took over 120 s, before the run
+#       or on the recheck after a run that exited with neither 0 nor 124. The
+#       version checks have the same 120 s limit. No attempt is used and
 #       no budget row is written. A line goes to the watcher log, the lead
 #       copies it into blocked.md, and the Claude fallback never starts.
 #   6   the validator failed on the outputs
@@ -66,11 +67,20 @@ watch_log() {
   echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) codex-run $task: $1" >> "$LEAD/runs-local/b2/watcher.log"
 }
 
-# An infra stop: auth failed. It writes no budget row.
+# An infra stop: auth failed or timed out. It writes no budget row.
 infra_stop() {
-  watch_log "ug auth-token failed $1, an infra stop; no attempt used. The operator renews Databricks auth, then the lead runs it again."
-  echo "codex $task exit=5 infra stop: auth failed $1; logged to watcher.log"
+  watch_log "ug auth-token $1, an infra stop; no attempt used. The operator renews Databricks auth, then the lead runs it again."
+  echo "codex $task exit=5 infra stop: auth $1; logged to watcher.log"
   exit 5
+}
+
+# Check Databricks auth, with a 120 s limit. Exit 124 is a timeout.
+auth_check() {
+  local code=0
+  "$TIMEOUT" 120 "$UG" auth-token > /dev/null 2>&1 < /dev/null || code=$?
+  (( code == 0 )) && return 0
+  (( code == 124 )) && infra_stop "timed out $1"
+  infra_stop "failed $1"
 }
 
 # The pids of processes whose working folder is under the sealed codex/ folder.
@@ -114,8 +124,10 @@ brief=$(cd "$(dirname "$brief_arg")" && pwd -P)/$(basename "$brief_arg")
 [[ $dir == "$ROOT" || $dir == "$ROOT"/* ]] || refuse 2 "the folder must be under $ROOT"
 [[ $brief == "$SEALED"/briefs/* ]] || refuse 2 "the brief must be in $SEALED/briefs"
 
-ug_version=$("$UG" --version < /dev/null)
-codex_version=$("$CODEX" --version < /dev/null)
+ug_version=$("$TIMEOUT" 120 "$UG" --version < /dev/null) ||
+  refuse 2 "ug --version failed or timed out"
+codex_version=$("$TIMEOUT" 120 "$CODEX" --version < /dev/null) ||
+  refuse 2 "codex --version failed or timed out"
 [[ $ug_version == "$UG_VERSION" ]] || refuse 2 "ug is $ug_version, not $UG_VERSION"
 [[ $codex_version == "$CODEX_VERSION" ]] || refuse 2 "Codex is $codex_version, not $CODEX_VERSION"
 if [[ -e $MANAGED ]] && grep -qE '^[[:space:]]*(\[+[[:space:]]*)?"?(hooks|mcp_servers|plugins|notify)([^[:alnum:]_]|$)' "$MANAGED"; then
@@ -136,9 +148,7 @@ stamp=$(date -u +%Y%m%dT%H%M%SZ)
 log=$LOGS/$task-$stamp.jsonl
 final=$dir/final-$task-$stamp.md
 
-if ! "$UG" auth-token > /dev/null 2>&1 < /dev/null; then
-  infra_stop "before the run"
-fi
+auth_check "before the run"
 
 export CODEX_HOME=$SEALED/codex-home PYTHONDONTWRITEBYTECODE=1
 echo "# ug $ug_version, $codex_version, task $task, model $MODEL, effort $EFFORT" > "$log"
@@ -152,8 +162,8 @@ set +e
 rc=$?
 set -e
 kill_leftovers
-if (( rc != 0 && rc != 124 )) && ! "$UG" auth-token > /dev/null 2>&1 < /dev/null; then
-  infra_stop "after a run that exited $rc"
+if (( rc != 0 && rc != 124 )); then
+  auth_check "after a run that exited $rc"
 fi
 if (( rc == 0 )) && [[ ! -s $final ]]; then
   rc=4
