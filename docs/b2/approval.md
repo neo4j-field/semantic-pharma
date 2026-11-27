@@ -51,10 +51,6 @@ No dependency beyond the library plan in `langgraph.md`. DuckDB and sqlglot are 
 
 The lead commits on `b2` and on work branches. It pushes `b2` and work branches to `origin` so CI runs. The operator merges and pushes `main`.
 
-## Second opinion
-
-`ask-codex` sends the design doc, the question set and the scorer code to an outside model service. Strike this section to drop it.
-
 ## GPT co-author
 
 Codex writes half the questions and keys the other half. This sends the business spec, the data dictionary, sample data and the holdout text to the GPT model through the Databricks AI Gateway on the `aws-partner-rk` workspace. Codex spend is billed on that workspace and sits outside the $236 cap.
@@ -139,16 +135,16 @@ The holdout questions and keys never enter git. The tag manifest pins the hash o
 Each line is `<sha256>  <path>`, with the path relative to the B2 worktree. The guard and kit tests `tests/scripts/test_b2_*.py` are pinned, so a builder cannot weaken them, and the launch script refuses a `test_b2_` file with no line here. The live scripts other than `scripts/live/guard.py` are not pinned, because their bodies merge later under review.
 
 ```
-ccaab653f59749efd18e456d28b584a87fa12f6aba95ed565fddd5b0847faccb  CLAUDE.md
+d23fd3a0999d9be1d986b8146c26c81bb1692adfd2c5b0f335b3dacbaa055e9f  CLAUDE.md
 4fc94550b033b7518d59cf13da041617215efdfcf72918001f52b04cceb11f95  .claude/settings.json
 cc4f6cede7ca5ca61ac061ed6a8223509f25d70061e94b9e9077bf7758570acb  .claude/hooks/guard_bash.py
 d19d520834e87f984d7bee8ca175d86a9ae1ba8c986ef6ab15b7f1d38e89035a  .claude/hooks/guard_rules.py
 cf8f04e437b5869699731606773bcf738072c92515aae4ec8f93a1ed326eb793  .claude/hooks/notify.py
 ac8a8a51476c8e1207f5ea9ea1def522f1898ea209d5545e794c0838411cc6f6  .claude/agents/builder.md
-66c69742171ae7dc13e671388d9ba7d28efbbd214a680b6f6af6ae04e737ed34  .claude/agents/key-checker.md
-48169e874a1f542ccc997c6e6f8bc3b888c5a198e9342390075639aee8fb34cc  .claude/agents/question-author.md
+720f642eebb9ecbdc7a7e968640ccc58aa2fe8f0103587e985162baac2112e90  .claude/agents/key-checker.md
+734b653c10cf567f6468ea4d501c71af161ae1d555a519735c7ab2b7855d2904  .claude/agents/question-author.md
 98e05e29b9d82047260005743772589336875a1d8fc673b26e0914689a757866  .claude/agents/reviewer.md
-7dbcb532fc2430c13e687ce4afedc00bee61e5859b1f782ba5461290f47c7096  .claude/personas/lead.md
+6933da36766dc9122a328f48ec7379819caddf0fb6913d054aab9aca6633265f  .claude/personas/lead.md
 214e1220ec6f3122722adbf7b746917a850f9b1beb745f629a54a0755872eb2f  .claude/skills/no-emdash/SKILL.md
 32fa5c5f59d67e872b054223781b2c65873a7823059835ebb75dd8d3efe9d062  .claude/skills/python-focus/SKILL.md
 aa505a66546030b10862f42ffc329e2ad8b01bf94bc6421df53641bb666a6c7d  .github/workflows/b2.yml
