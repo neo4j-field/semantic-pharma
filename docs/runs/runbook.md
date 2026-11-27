@@ -13,7 +13,7 @@ This file is the checklist the operator follows for MB1 and B1, step by step. [b
 - **`S`:** `S` is the old scratch folder, `/Users/ryanknight/projects/neo4j-field/semantic-pharma-langgraph/fab2-scratch`. It holds the P0 and P1 outputs. No command below reads or writes it.
 - **Aura id file:** The Aura database id file is `runs-local/aura1-db-id.txt`, relative to `MAIN`. It is git-ignored. fab2 copied it from `S` on 2026-11-27.
 - **`RUN_SHA`:** `RUN_SHA` is the commit of the tag that `START_TAG` names in `scripts/runs/benchmark-checks.sh`. The commands below read it with `git rev-parse`. HEAD may be `RUN_SHA` or a docs-only commit after it.
-- **`SCRATCH`:** `SCRATCH` is one attempt folder, `runs-local/set-<N>`, relative to `MAIN`. `runs-local/` is git-ignored. Each fresh attempt gets a new `N`. A resume keeps the same folder. MB1 and B1 share one folder, because B1 compares its graph hash with the MB1 reference in it.
+- **`SCRATCH`:** `SCRATCH` is one attempt folder, `runs-local/set-<N>`, relative to `MAIN`. `runs-local/` is git-ignored. Each fresh attempt gets a new `N`. A resume keeps the same folder. MB1 and B1 share one folder, because B1 compares its graph hash with the MB1 reference in it. This set of runs uses `runs-local/set-1`, so the commands below say `set-1`. A future fresh attempt picks a new number and changes `set-1` in each command.
 - **Folder layout:** Inside `SCRATCH`, the phase log and watcher logs are in `<PHASE>/`. The results are in `results/<BATCH>/`. The freeze input file is `freeze/<BATCH>.inputs.sha256`. The console output is `<PHASE>.console`.
 
 ## Rules for every step
@@ -54,7 +54,7 @@ The operator runs this from `MAIN`, in their own terminal. Set `N` first.
 
 ```bash
 cd /Users/ryanknight/projects/neo4j-field/semantic-pharma
-SCRATCH=runs-local/set-<N>
+SCRATCH=runs-local/set-1
 RUN_SHA="$(git --no-pager rev-parse 'refs/tags/b1-start-2026-11-26^{commit}' < /dev/null)"
 PLAN=09528468016bbcbabd5725608a8e373d289efe70361aaea9d2e65d599af0fbce
 env -u NREF -u START_BLOCK -u CAP_USD -u CERT -u WATCHER AURA1_DB_ID="$(cat runs-local/aura1-db-id.txt)" \
@@ -83,20 +83,20 @@ echo "exit $rc" >> "$SCRATCH/MB1.console"
 
 ## Watch a running phase
 
-The operator runs the watch in a second terminal, while the phase runs in the first. It prints a status every 5 minutes. Replace `<N>` with the folder number.
+The operator runs the watch in a second terminal, while the phase runs in the first. It prints a status every 5 minutes.
 
 For MB1:
 
 ```bash
 cd /Users/ryanknight/projects/neo4j-field/semantic-pharma
-PHASE=MB1 SCRATCH=runs-local/set-<N> INTERVAL=300 /opt/homebrew/bin/timeout 36000 scripts/runs/phase-watch.sh < /dev/null
+PHASE=MB1 SCRATCH=runs-local/set-1 INTERVAL=300 /opt/homebrew/bin/timeout 36000 scripts/runs/phase-watch.sh < /dev/null
 ```
 
 For B1:
 
 ```bash
 cd /Users/ryanknight/projects/neo4j-field/semantic-pharma
-PHASE=B1 SCRATCH=runs-local/set-<N> INTERVAL=300 /opt/homebrew/bin/timeout 120000 scripts/runs/phase-watch.sh < /dev/null
+PHASE=B1 SCRATCH=runs-local/set-1 INTERVAL=300 /opt/homebrew/bin/timeout 120000 scripts/runs/phase-watch.sh < /dev/null
 ```
 
 - **Loop ends:** The loop ends with exit 0 on `done`. It ends with exit 1 on a `STOP` line, a `STALL` line or a missing process `WARNING`. Report every exit 1 to the user.
@@ -116,11 +116,11 @@ if [ -n "$pids" ]; then ps -o pid,etime,stat,comm -p "$pids" < /dev/null; else e
 
 ## Check MB1 when it ends
 
-The operator runs this after the phase ends. Replace `<N>` with the folder number.
+The operator runs this after the phase ends.
 
 ```bash
 cd /Users/ryanknight/projects/neo4j-field/semantic-pharma
-PHASE=MB1 SCRATCH=runs-local/set-<N> scripts/runs/phase-check.sh < /dev/null
+PHASE=MB1 SCRATCH=runs-local/set-1 scripts/runs/phase-check.sh < /dev/null
 ```
 
 It checks every line below and must print `ALL PASS`.
@@ -135,7 +135,7 @@ It checks every line below and must print `ALL PASS`.
 
 Then:
 
-1. **Run log:** Fill the MB1 section of `run-log.md` from the helper's values, with one row per block and every stop or resume. `commit.txt` holds only the last script run's HEAD, so take each run's HEAD from the helper's `script run <i>: HEAD` lines. Write the results path as `runs-local/set-<N>/results/MB1`.
+1. **Run log:** Fill the MB1 section of `run-log.md` from the helper's values, with one row per block and every stop or resume. `commit.txt` holds only the last script run's HEAD, so take each run's HEAD from the helper's `script run <i>: HEAD` lines. Write the results path as `runs-local/set-1/results/MB1`.
 2. **Commit:** Commit `run-log.md` docs-only on main. The push needs the user.
 3. **Results:** The results stay in `$SCRATCH/results/MB1`, which git ignores. Nothing from `runs-local/` is committed until the step after B1.
 4. **Go:** fab2 gives the go to B1 after olliz's read-only check of the MB1 results and run log passes.
@@ -153,7 +153,7 @@ The operator runs this from `MAIN`, in their own terminal. `N` is the MB1 folder
 
 ```bash
 cd /Users/ryanknight/projects/neo4j-field/semantic-pharma
-SCRATCH=runs-local/set-<N>
+SCRATCH=runs-local/set-1
 RUN_SHA="$(git --no-pager rev-parse 'refs/tags/b1-start-2026-11-26^{commit}' < /dev/null)"
 PLAN=09528468016bbcbabd5725608a8e373d289efe70361aaea9d2e65d599af0fbce
 env -u NREF -u START_BLOCK -u CAP_USD -u CERT -u WATCHER AURA1_DB_ID="$(cat runs-local/aura1-db-id.txt)" \
@@ -181,11 +181,11 @@ echo "exit $rc" >> "$SCRATCH/B1.console"
 
 ## Check B1 when it ends
 
-The operator runs this after the phase ends. Replace `<N>` with the folder number.
+The operator runs this after the phase ends.
 
 ```bash
 cd /Users/ryanknight/projects/neo4j-field/semantic-pharma
-PHASE=B1 SCRATCH=runs-local/set-<N> scripts/runs/phase-check.sh < /dev/null
+PHASE=B1 SCRATCH=runs-local/set-1 scripts/runs/phase-check.sh < /dev/null
 ```
 
 It must print `ALL PASS`.
@@ -197,7 +197,7 @@ It must print `ALL PASS`.
 Then:
 
 1. **B1.md:** Fill the arm N reference in `docs/freeze/B1.md` from the `block 1 arm N hash` line. Fill the cap with every line of `$SCRATCH/B1/cap.txt`. Fill the Blocks table with each block's start and end time in UTC from the B1 log.
-2. **Run log:** Fill the B1 section of `run-log.md` from the helper's values. Write the results path as `runs-local/set-<N>/results/B1`.
+2. **Run log:** Fill the B1 section of `run-log.md` from the helper's values. Write the results path as `runs-local/set-1/results/B1`.
 3. **Run log commit:** Commit `run-log.md` docs-only on main. The push needs the user.
 4. **Commit dialog:** Committing `docs/freeze/PILOT.md`, `docs/freeze/B1.md` and the MB1 and B1 results is one step after B1. Ask the user in a dialog with the exact source and target paths. The target path for the results is not ruled yet, so ask sem1 or the user for it first.
 
@@ -214,11 +214,11 @@ Resume only after the user rules on the stop and fab2 gives the go.
 - **Check after resume:** For each block after block 1, `phase-check.sh` takes either `inputs match block 1, block <k> start` or `inputs match block 1, resume at block <k>`. A resume logs the second one for its first block.
 - **Start lines per run:** Each script run that reached a `block <k> of <M> starts` line needs its own clean, Genie and gateway lines. A script run that stopped before any block gets a `NOTE` only.
 
-The B1 resume command is below. It sets `SCRATCH`, `RUN_SHA` and `PLAN` itself, so it works in a new terminal. Replace `<N>` with the folder number and `<k>` with the block. A resume does not read the earlier cap. It uses the phase default unless the command sets `CAP_USD`, so a phase that started with `CAP_USD=<cap>` resumes with the same `CAP_USD=<cap>` in place of `-u CAP_USD`. For MB1, use `PHASE=MB1`, `MB1.console` and `timeout 36000`.
+The B1 resume command is below. It sets `SCRATCH`, `RUN_SHA` and `PLAN` itself, so it works in a new terminal. Replace `<k>` with the block. A resume does not read the earlier cap. It uses the phase default unless the command sets `CAP_USD`, so a phase that started with `CAP_USD=<cap>` resumes with the same `CAP_USD=<cap>` in place of `-u CAP_USD`. For MB1, use `PHASE=MB1`, `MB1.console` and `timeout 36000`.
 
 ```bash
 cd /Users/ryanknight/projects/neo4j-field/semantic-pharma
-SCRATCH=runs-local/set-<N>
+SCRATCH=runs-local/set-1
 RUN_SHA="$(git --no-pager rev-parse 'refs/tags/b1-start-2026-11-26^{commit}' < /dev/null)"
 PLAN=09528468016bbcbabd5725608a8e373d289efe70361aaea9d2e65d599af0fbce
 rc=0; env -u NREF -u AURA1_DB_ID -u CAP_USD -u CERT -u WATCHER START_BLOCK=<k> \
