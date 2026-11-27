@@ -46,8 +46,8 @@ package cuts lines.
 The full block goes to .fast-checks.txt. Its top says which commit was checked
 and whether the tree was clean, and its last line is CLEAN or NOT CLEAN. A tree
 with uncommitted changes is NOT CLEAN. --shard N runs only that shard's
-tests, with no other check. Exit 0 is CLEAN, 1 is NOT CLEAN and 2 is a bad
-argument.
+tests, with no other check, and keeps up to SHARD_TAIL lines of a failure.
+Exit 0 is CLEAN, 1 is NOT CLEAN and 2 is a bad argument.
 """
 
 from __future__ import annotations
@@ -67,6 +67,9 @@ MAX_WAIT_SECONDS = 360
 POLL_SECONDS = 5
 NO_SLOT_EXIT = 3
 STEP_TIMEOUT = 1500
+# Output lines kept per failed check. A CI shard keeps every failure line.
+TAIL = 15
+SHARD_TAIL = 400
 OUTPUT_NAME = ".fast-checks.txt"
 SLOT_DIR = Path.home() / "projects/neo4j-field/semantic-pharma-b2-scratch/check-slots"
 LEAD_BRANCH = "b2"
@@ -413,7 +416,9 @@ def diff_checks(root: Path, branch: str) -> list[tuple[str, list[str]]]:
     return results
 
 
-def run_checks(root: Path, checks: Checks) -> list[tuple[str, list[str]]]:
+def run_checks(
+    root: Path, checks: Checks, tail_lines: int = TAIL
+) -> list[tuple[str, list[str]]]:
     results = []
     for name, cmd in checks:
         try:
@@ -429,7 +434,7 @@ def run_checks(root: Path, checks: Checks) -> list[tuple[str, list[str]]]:
         except subprocess.TimeoutExpired:
             results.append((name, [f"timed out after {STEP_TIMEOUT}s"]))
             continue
-        tail = (run.stdout + run.stderr).strip().splitlines()[-15:]
+        tail = (run.stdout + run.stderr).strip().splitlines()[-tail_lines:]
         results.append((name, [] if run.returncode == 0 else tail or ["failed"]))
     return results
 
@@ -466,7 +471,8 @@ def main(argv: list[str]) -> int:
         dirty = bool(git(root, "status", "--porcelain"))
         branch = git(root, "branch", "--show-current")
         checks, scope, diffs = checks_for(root, branch, *mode)
-        results = run_checks(root, checks)
+        tail = SHARD_TAIL if mode[0] == SHARD_FLAG else TAIL
+        results = run_checks(root, checks, tail)
         if diffs:
             results += diff_checks(root, branch)
     lines = render(tip, dirty, results, scope)

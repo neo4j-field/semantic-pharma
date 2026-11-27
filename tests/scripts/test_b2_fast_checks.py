@@ -342,6 +342,22 @@ def test_the_ci_matrix_runs_every_shard() -> None:
     assert f"fast_checks.py {fc.NO_PYTEST_FLAG}" in checks
 
 
+def test_the_tests_job_links_the_timeout_the_run_scripts_call() -> None:
+    workflow = yaml.safe_load((_REPO / ".github/workflows/b2.yml").read_text())
+    runs = [str(s.get("run", "")) for s in workflow["jobs"]["tests"]["steps"]]
+    link = next(i for i, r in enumerate(runs) if "/opt/homebrew/bin/timeout" in r)
+    assert link < next(i for i, r in enumerate(runs) if "--shard" in r)
+
+
+def test_a_failed_check_keeps_the_tail_it_was_given(tmp_path: Path) -> None:
+    say = "import sys; print(*range(50), sep=chr(10)); sys.exit(1)"
+    checks = (("noisy", (sys.executable, "-c", say)),)
+    ((_, short),) = fc.run_checks(tmp_path, checks)
+    assert short == [str(n) for n in range(50 - fc.TAIL, 50)]
+    ((_, long),) = fc.run_checks(tmp_path, checks, fc.SHARD_TAIL)
+    assert long == [str(n) for n in range(50)]
+
+
 def test_modes_pick_their_checks(tmp_path: Path) -> None:
     _scope_repo(tmp_path, "wp/x")
     full, scope, diffs = fc.checks_for(tmp_path, "wp/x", fc.FULL_FLAG, 0)

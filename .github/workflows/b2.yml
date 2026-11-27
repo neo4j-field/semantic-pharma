@@ -4,8 +4,9 @@
 # line budgets and the scope fence. The fence and the budgets diff against b2,
 # so it fetches the full history and makes a local b2 from origin/b2. The tests
 # job runs the whole suite in one job per shard of scripts/b2/fast_checks.py,
-# and a kit test keeps the matrix equal to its shards. scripts/b2/ci_wait.py
-# waits for this run and prints the result. No step needs a secret or reaches
+# and a kit test keeps the matrix equal to its shards. The run scripts call
+# /opt/homebrew/bin/timeout, so the tests job links that path to GNU timeout.
+# scripts/b2/ci_wait.py waits for this run and prints the result. No step needs a secret or reaches
 # Databricks, Fabric, Aura or a model.
 name: B2
 
@@ -76,6 +77,11 @@ jobs:
 
       - name: Install
         run: uv sync --locked
+
+      - name: Link the macOS tool paths
+        run: |
+          sudo mkdir -p /opt/homebrew/bin
+          sudo ln -sf "$(command -v timeout)" /opt/homebrew/bin/timeout
 
       - name: Tests
         run: uv run --no-sync python scripts/b2/fast_checks.py --shard ${{ matrix.shard }} < /dev/null
