@@ -22,7 +22,7 @@ You are GPT, running through the Codex CLI. You write half of the B2 benchmark q
 - **Reads rest on you:** Your sandbox limits writes and network. It does not block reads. So the read rule in Part 2 rests on you alone. Reading outside it spoils the benchmark. Never read Databricks config, token or credential files.
 - **Writes:** Write only inside `<CODEX_FOLDER>` and `/tmp`. Keep every question, key and SQL file in `<CODEX_FOLDER>`. Use `/tmp` for DuckDB scratch only. Edit nothing in any worktree.
 - **No git or network:** Run no git command. Make no commit. Use no network. Your folder is outside git, and the holdout text must never enter git.
-- **Commands:** For you, `<DUCK_CMD>` is `<VENV_PYTHON> <SPARSE_WORKTREE>/scripts/b2/duck.py --log <CODEX_FOLDER>/duck-reads.log`, and `<CHECK_CMD>` is `<VENV_PYTHON> <SPARSE_WORKTREE>/scripts/b2/check_questions.py`. Do not use `uv run`, because uv writes its cache and the `.venv` outside your sandbox.
+- **Commands:** For you, `<DUCK_CMD>` is `<VENV_PYTHON> <SPARSE_WORKTREE>/scripts/b2/duck.py --log <CODEX_FOLDER>/duck-<stamp>.log`, and `<CHECK_CMD>` is `<VENV_PYTHON> <SPARSE_WORKTREE>/scripts/b2/check_questions.py`. Do not use `uv run`, because uv writes its cache and the `.venv` outside your sandbox. Use a new `<stamp>` for each run, such as the current time.
 - **No bytecode:** The Codex script sets `PYTHONDONTWRITEBYTECODE=1`, so Python writes no cache files into the worktree. Do not unset it.
 - **Event log:** The Codex script writes its JSON event log in the sealed area. It never goes in a scratch folder in git or in the worktree. The lead greps the logged commands and your session transcripts for reads outside the allow list.
 - **Run budget:** You get 1 authoring run, 4 revision runs, 2 keying runs and 3 rekeys. The first revision run comes right after authoring and before keying. It handles the neutral wording check and the dedupe, and needs no rekey. The other 3 revision runs are one after the key comparison, one for slow dev questions before the pilot and one for the pilot. The other model rekeys the changed questions after each of those 3, and you rekey the other author's changes at the same points. Fixes to your own half are batched into the revision runs. Finish each task in one run, and run the self-check before you end.
@@ -59,7 +59,7 @@ The author view holds only these:
 
 Run DuckDB only through `duck.py`, as `<DUCK_CMD> <sql-file>`.
 
-- **Catalogs:** It attaches three in-memory catalogs with read-only views. `pharma_demo` holds the Databricks tables as `pharma_demo.<schema>.<table>`. `supply_demo` holds the Fabric tables as `supply_demo.dbo.<table>`. `knowledge` holds the `data/knowledge/` JSON files.
+- **Catalogs:** It attaches three in-memory catalogs and loads each input into an in-memory table. `pharma_demo` holds the Databricks tables as `pharma_demo.<schema>.<table>`. `supply_demo` holds the Fabric tables as `supply_demo.dbo.<table>`. `knowledge` holds the `data/knowledge/` JSON files.
 - **Output:** It prints the result rows as JSON and the run time.
 - **Setup:** It sets `temp_directory` to `/tmp` and installs no extensions. It loads the tables and knowledge files into memory, then sets `enable_external_access = false` and `lock_configuration = true` before it runs your query. So a query that calls `read_parquet`, `read_text` or `read_csv` fails.
 - **Read log:** It writes the files it loaded to the `--log` path.
