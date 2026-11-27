@@ -226,8 +226,11 @@ def _terms(loaded: dict[str, Question], keys: AnswerKeys) -> HoldoutTerms:
     public_texts = [
         text for q in loaded.values() if not q.holdout for text in (q.question, q.check)
     ]
+    # A public key value, such as a table name an eval run's sql_cap_reason
+    # names, is public text even when a holdout check text names it too.
     public_shingles = set[tuple[str, ...]]().union(
-        *(_shingles(text) for text in public_texts)
+        *(_shingles(text) for text in public_texts),
+        *(_shingles(value) for value in public),
     )
     holdout = [q for q in loaded.values() if q.holdout]
     question_texts = tuple(

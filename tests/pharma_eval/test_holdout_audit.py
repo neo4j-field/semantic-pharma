@@ -515,3 +515,37 @@ def test_a_key_value_in_a_public_question_or_check_text_is_not_holdout_only(
     else:
         assert code == 0
         assert out.splitlines()[-1] == "PASS"
+
+
+# A table name of 7 words once split on dots and underscores, so it has two 6-word
+# shingles of its own.
+TABLE = "lake.gold.zebra_pharmacy_capsule_orders_daily"
+
+
+@pytest.mark.parametrize("in_public_key", [True, False])
+def test_a_public_key_value_in_holdout_check_text_is_not_a_holdout_shingle(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    in_public_key: bool,
+) -> None:
+    # An eval run's sql_cap_reason names its own key's tables. A holdout check
+    # text that names the same public table does not make that text holdout-only.
+    args = _batch(tmp_path)
+    (tmp_path / "holdout.yaml").write_text(
+        HOLDOUT_YAML.replace(HOLD_CHECK, f"{HOLD_CHECK} from {TABLE}")
+    )
+    entry: dict[str, object] = {"value": SHARED_VALUE}
+    if in_public_key:
+        entry["must_not_use"] = [TABLE]
+    _write_key(tmp_path / "eval_key.json", {"Q1": entry})
+    _edit_scores(tmp_path / "B1", EVAL_ID, "sql_cap_reason", f"must_not_use:{TABLE}")
+    code, out = _audit(args, capsys, monkeypatch)
+    if in_public_key:
+        assert code == 0
+        # A finding line is printed only when a scan finds something.
+        assert not any(line.startswith("scores.csv") for line in out.splitlines())
+        assert out.splitlines()[-1] == "PASS"
+    else:
+        assert code == 1
+        assert "scores.csv: exact texts 0, shingles 2" in out
