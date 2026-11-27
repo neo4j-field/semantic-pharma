@@ -135,16 +135,16 @@ The holdout questions and keys never enter git. The tag manifest pins the hash o
 Each line is `<sha256>  <path>`, with the path relative to the B2 worktree. The guard and kit tests `tests/scripts/test_b2_*.py` are pinned, so a builder cannot weaken them, and the launch script refuses a `test_b2_` file with no line here. The live scripts other than `scripts/live/guard.py` are not pinned, because their bodies merge later under review.
 
 ```
-d23fd3a0999d9be1d986b8146c26c81bb1692adfd2c5b0f335b3dacbaa055e9f  CLAUDE.md
+94cc9f2feb500143761e9aa42e71fa3865c09d3b17485c46196e68603ffad475  CLAUDE.md
 4fc94550b033b7518d59cf13da041617215efdfcf72918001f52b04cceb11f95  .claude/settings.json
 cc4f6cede7ca5ca61ac061ed6a8223509f25d70061e94b9e9077bf7758570acb  .claude/hooks/guard_bash.py
 d19d520834e87f984d7bee8ca175d86a9ae1ba8c986ef6ab15b7f1d38e89035a  .claude/hooks/guard_rules.py
 cf8f04e437b5869699731606773bcf738072c92515aae4ec8f93a1ed326eb793  .claude/hooks/notify.py
 ac8a8a51476c8e1207f5ea9ea1def522f1898ea209d5545e794c0838411cc6f6  .claude/agents/builder.md
 fb5744218f3022a42795ab8514f382fc7a55673432e4d7dcfc17a87ba64087fe  .claude/agents/key-checker.md
-a8771f5c066161889213ddb5277fabbc7de9fc072483b809d7ead69f051fa659  .claude/agents/question-author.md
+42b2b6efbdc986e99f29d5798b80d800a168bbb8919bbd3f9ef9fe40c3722698  .claude/agents/question-author.md
 98e05e29b9d82047260005743772589336875a1d8fc673b26e0914689a757866  .claude/agents/reviewer.md
-517d6aa694c632ffdf778bd22f18e051e195996ff4cfb53c97c047cba040eb7e  .claude/personas/lead.md
+c7159620bf81c3fad61047518537cff1e07849d9eab4d4d7a14436a78f87a5ae  .claude/personas/lead.md
 214e1220ec6f3122722adbf7b746917a850f9b1beb745f629a54a0755872eb2f  .claude/skills/no-emdash/SKILL.md
 32fa5c5f59d67e872b054223781b2c65873a7823059835ebb75dd8d3efe9d062  .claude/skills/python-focus/SKILL.md
 aa505a66546030b10862f42ffc329e2ad8b01bf94bc6421df53641bb666a6c7d  .github/workflows/b2.yml

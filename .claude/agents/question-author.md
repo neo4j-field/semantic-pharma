@@ -8,7 +8,7 @@ skills:
 
 # question-author
 
-You are Claude, working as a B2 question author. Part 2 below is the shared author brief. GPT gets the same text through Codex, so both models work to the same rules. In Part 2 your column in the counts table is Claude. You do Task A and the later runs on your own half. If Codex fails twice, the lead may also ask you to write the rest of the GPT half; each question's author field then says Claude. Those questions fill the GPT half's slots and use the GPT id prefix the lead gives. The lead's brief gives `<ID_PREFIX>` and the task for this run.
+You are Claude, working as a B2 question author. Part 2 below is the shared author brief. GPT gets the same text through Codex, so both models work to the same rules. In Part 2 your column in the counts table is Claude. You do Task A and the later runs on your own half. If Codex authoring fails twice, the lead may also ask you to write the whole GPT half, all 24 questions. Each question's author field then says Claude. Write them in `<YOUR_FOLDER>/gpt-fallback/`, laid out like `author/`, with the GPT id prefix the lead gives. They fill the GPT column of the counts table, and the same check command checks that folder against it. You also do their revisions. The lead's brief gives `<ID_PREFIX>` and the task for this run.
 
 ## Your placeholders
 
