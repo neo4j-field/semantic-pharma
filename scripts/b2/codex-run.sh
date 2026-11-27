@@ -17,7 +17,8 @@
 # exits 0 the question validator checks the folder, and its output goes beside
 # the event log. After every run the script kills any process left with its
 # working folder under the sealed codex/ folder, such as a command Codex started
-# in the background, and logs the pids to the watcher log.
+# in the background, and logs the pids to the watcher log. It never kills
+# itself or its parent, so a lead shell working in codex/ survives.
 #
 # Budget: codex-budget.tsv holds one row per attempt: stamp, task, exit code,
 # brief and event log. A run is one brief. Each task may use LIMIT runs, and
@@ -74,10 +75,14 @@ infra_stop() {
 
 # The pids of processes whose working folder is under the sealed codex/ folder.
 leftovers() {
-  { lsof -d cwd -Fpn 2> /dev/null < /dev/null || true; } | awk -v root="$ROOT" -v self="$$" '
+  # This runs in a subshell, so cd / keeps lsof, awk and sort out of codex/.
+  cd /
+  { lsof -d cwd -Fpn 2> /dev/null < /dev/null || true; } |
+    awk -v root="$ROOT" -v self="$$" -v parent="$PPID" '
     /^p/ { pid = substr($0, 2) }
     /^n/ { n = substr($0, 2)
-           if ((n == root || index(n, root "/") == 1) && pid != self) print pid }' | sort -u
+           if ((n == root || index(n, root "/") == 1) && pid != self && pid != parent) print pid }' |
+    sort -u
 }
 
 kill_leftovers() {

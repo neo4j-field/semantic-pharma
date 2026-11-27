@@ -201,6 +201,34 @@ def test_codex_run_rechecks_auth_and_kills_leftovers(
                 os.kill(int(child.read_text()), 9)
 
 
+@pytest.mark.skipif(shutil.which("lsof") is None, reason="no lsof")
+def test_codex_run_spares_a_parent_working_in_codex(base: Path) -> None:
+    script = _fake_run_script(base, 1, 0)
+    codex = base / f"{_LEAD}-sealed" / "codex"
+    child = base / "fake" / "child"
+    parent = base / "fake" / "parent"
+    run = f"/bin/bash {script} key {_brief(base)}"
+    shell = f"cd {codex}; echo $$ > {parent}; {run}; exit $?"
+    try:
+        done = subprocess.run(
+            ["/bin/bash", "-c", shell],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+            stdin=subprocess.DEVNULL,
+        )
+        assert done.returncode == 0, done.stdout + done.stderr
+        watch = (base / _LEAD / "runs-local" / "b2" / "watcher.log").read_text()
+        killed = f"killed leftover processes with a working folder under {codex}"
+        assert f"{killed}: {int(child.read_text())}\n" in watch
+        assert parent.read_text().strip() not in watch.split(killed)[1]
+    finally:
+        if child.exists():
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(int(child.read_text()), 9)
+
+
 def _event(command: str) -> str:
     item = {"type": "command_execution", "command": command, "text": "QUESTION TEXT"}
     return json.dumps({"type": "item.completed", "item": item}) + "\n"

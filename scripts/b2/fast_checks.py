@@ -17,8 +17,8 @@ with b2:
   source line.
 - Scope fence, on wp/<name> branches only: every changed path must be in the
   brief docs/b2/briefs/<name>.md on b2. Its ```paths block lists the paths. A
-  listed path also covers the matching tests/ paths, and every docs/ path the
-  file the brief names under docs/ is covered. A docs name counts only when it
+  listed path also covers the matching tests/ paths, and every file the brief
+  names under docs/ is covered. A docs name counts only when it
   has a file extension. The plan doc, the approval record, the lead's board,
   audit log and blocked.md, and docs/b2/briefs/ belong to the lead, so no
   branch may change them. pyproject.toml and uv.lock may change only to remove
