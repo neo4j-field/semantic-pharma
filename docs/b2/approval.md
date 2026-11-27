@@ -121,26 +121,26 @@ The holdout questions and keys never enter git. The tag manifest pins the hash o
 Each line is `<sha256>  <path>`, with the path relative to the B2 worktree. The live scripts other than `scripts/live/guard.py` are not pinned, because their bodies merge later under review.
 
 ```
-d593d903f474c38bf94268151e3fef655d948d36801c9f7b60d86cea79248853  CLAUDE.md
-eacdd38afc4613d0c977e41d847708fce9e1e4308670a20b6b09a9fa1ffc17b8  .claude/settings.json
+e9508327bb5a98c3d19eb05e3c89e6ab2cb61b49d2e082e5d2a2dad281a2c706  CLAUDE.md
+3ca0e27da78a85d0d514cdba23bd06b2e594fa0e5bc4bece9d4e1ad440eaf02c  .claude/settings.json
 cc4f6cede7ca5ca61ac061ed6a8223509f25d70061e94b9e9077bf7758570acb  .claude/hooks/guard_bash.py
-1c92c67cac7fbad28d33516b4166126024259e96275899c5eefc66d2ca1c48ee  .claude/hooks/guard_rules.py
+644277340625a13b32b2e9b237458e4dce3ded2206f7595fcd9d74fa5e581434  .claude/hooks/guard_rules.py
 cf8f04e437b5869699731606773bcf738072c92515aae4ec8f93a1ed326eb793  .claude/hooks/notify.py
 9461d6bc2377c7c2fcb759610b23b04d98910ec56e41ffec13e9685a8b2b7bda  .claude/agents/builder.md
-471f421cbea421875fd5c9023e578b630ccf49aa460b5151cc862b1913fae642  .claude/agents/key-checker.md
-809423150f0f7a415172768d81a5ce43128a4de3197b0f1a901e73bb706563d4  .claude/agents/question-author.md
+0437f5d2900124567745e67de8b95584328cb383edeafee52788ccfd8109dc5a  .claude/agents/key-checker.md
+5064ff00f0e9bdbcb9b69bd115af877a2ec6e7fd76cd864967e8139d7ccba814  .claude/agents/question-author.md
 1cb7d567dca0daeaa19f916fd5b448a855f1b15fba24d26cd2364646dc152437  .claude/agents/reviewer.md
-75afa7e068dab595f36c95f1267f2f44d637fe35ed72380a8d2e9855166514cf  .claude/personas/lead.md
+e94c039fa3ee2d17016d47112a8b1f07444676a991e7a3f8b5c8127d70ca3c41  .claude/personas/lead.md
 214e1220ec6f3122722adbf7b746917a850f9b1beb745f629a54a0755872eb2f  .claude/skills/no-emdash/SKILL.md
 32fa5c5f59d67e872b054223781b2c65873a7823059835ebb75dd8d3efe9d062  .claude/skills/python-focus/SKILL.md
 65888e4df81cbd78d11d2439b4eb3a561c07d0c975d874cbf22e9aca18ed7617  .github/workflows/b2.yml
-a988b30b2d1b8a3c9c5683239a8f61c1af753a26f771dd432f3aa45058e0bed7  scripts/b2/codex-readcheck.sh
-9a1b86d73d9312516188add652cbb5afe643aef77d1d85605ba73b1c93df82a9  scripts/b2/codex-run.sh
+b8c157b3da3816a24c7730089444432483e3c965c327a6e196040007b95a8f50  scripts/b2/codex-readcheck.sh
+d5209b4295f6830161c76906843170492e9bbdf2e267e34da433ed049b3e5fc8  scripts/b2/codex-run.sh
 70043548f2a7ad648a00d36e4fc22b085d02154ba1156febd62a293aa6b65e1d  scripts/b2/duck.py
-6c5f000a54239a35339fc3ad1057f2aaee53ef0bad8460a2a2377ce26be880c7  scripts/b2/fast_checks.py
-0e75d63ba40c5c81b747ddad094ecd755bc402e799bc8469d72e5b20686514a9  scripts/b2/launch.py
-6d3c8c4bda9d73810ee21745464ae3faacab7ec27004fd274e2490ed7474b727  scripts/b2/wait_b1.py
-0b6c82f68544e607b45d6436686d9882bf7502b5b3de904380c937a635ab21f5  scripts/b2/watcher.py
+829bab685c4d9be1bc3a5414f26009c3df411d53489bf93c2baa15b1ff94f23c  scripts/b2/fast_checks.py
+2f77ef71f9c1f92e5904244d7862decee9b7a7aa00a4c3975598648864c2785f  scripts/b2/launch.py
+c79e82aa0c80b0d19b8b4e7f73b275b846465902b7e3fcfe364fb1045b2f10e9  scripts/b2/wait_b1.py
+7c050677515206d4cd80805d16421a1b72a94d6e6e12bf6195ecb6478ffaa8c3  scripts/b2/watcher.py
 5e0c63c120f524bc958a34ff44563174742b42ea0323d88283b832ae2ebf732a  scripts/b2/worktree.py
 f3b6eaf83ae898916fe451053df6f51e79ce17506ce7885da381cb7d575ef078  scripts/live/guard.py
 ```
