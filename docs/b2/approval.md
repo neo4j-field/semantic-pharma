@@ -79,7 +79,7 @@ The lead runs Claude `opus` at effort `high`, in `dontAsk` mode with project set
 
 ## Flag settings file
 
-`ug claude` rewrites `~/.claude/ucode-settings.json` at each launch and passes it to Claude as `--settings`. The file holds the AI Gateway login. The launch script passes no `--settings` of its own. With one, ug would merge both files and pass the result inline, where `ps` shows it. On a launch from a terminal, ug also mirrors the file into the OS-managed file `/Library/Application Support/ClaudeCode/managed-settings.json`. Claude loads that file in every session, whatever `--setting-sources` says. This list holds the key paths of both files, never their values. `setup`, `start` and every lead resume refuse when either file's key paths differ from this list, or when either holds `hooks`, `permissions.allow`, `permissions.defaultMode` or `permissions.additionalDirectories`. A list counts as one value, so a new deny rule changes no key path. Neither file's hash is pinned, so a rotated header does not stop the launch.
+`ug claude` rewrites `~/.claude/ucode-settings.json` at each launch and passes it to Claude as `--settings`. The file holds the AI Gateway login. The launch script passes no `--settings` of its own. With one, ug would merge both files and pass the result inline, where `ps` shows it. On a launch from a terminal, ug also mirrors the file into the OS-managed file `/Library/Application Support/ClaudeCode/managed-settings.json`. Claude loads that file in every session, whatever `--setting-sources` says. This list holds the key paths of both files, never their values. `setup`, `start` and every lead resume refuse when either file's key paths differ from this list, or when either holds `hooks`, `permissions.allow`, `permissions.defaultMode` or `permissions.additionalDirectories`. A list counts as one value, so a new deny rule changes no key path. They also refuse when the two files' text differs. ug would then ask for a sudo password in the lead's pane, and the lead would stall. The operator syncs them by running `ug claude` once in a terminal. Neither file's hash is pinned, so a rotated header does not stop the launch.
 
 - `apiKeyHelper`
 - `env`
@@ -156,7 +156,7 @@ b8c157b3da3816a24c7730089444432483e3c965c327a6e196040007b95a8f50  scripts/b2/cod
 085c7d23622c673eca6b5d53b80f7ce8d61ec96254179f07ddad9edc577e98ff  scripts/b2/codex-run.sh
 70043548f2a7ad648a00d36e4fc22b085d02154ba1156febd62a293aa6b65e1d  scripts/b2/duck.py
 cecfc78196339811f008f4f013482d6322a043732dba449b0b63e1b444f336f1  scripts/b2/fast_checks.py
-7a43f232db0e49e1b47c49091c4092fa70af57783e916a8910432fdc46b139f0  scripts/b2/launch.py
+7a55cff7b8d1a1bc7dd02eb62a7f4a525af59617542f7d8f6b183f65f614af13  scripts/b2/launch.py
 c79e82aa0c80b0d19b8b4e7f73b275b846465902b7e3fcfe364fb1045b2f10e9  scripts/b2/wait_b1.py
 2fb77a1269729f18568bbdb6c41f1671794ddf5fddd640623436bbfe53212944  scripts/b2/watcher.py
 5e0c63c120f524bc958a34ff44563174742b42ea0323d88283b832ae2ebf732a  scripts/b2/worktree.py
@@ -165,5 +165,5 @@ f3b6eaf83ae898916fe451053df6f51e79ce17506ce7885da381cb7d575ef078  scripts/live/g
 4480a7407e032e5ca5605d2c12f00f1bb50f696212afca88a6f5da1bc9678eca  tests/scripts/test_b2_duck.py
 384bf1b3367136fc07bebe1224e8b2f1ea8f59c4aa72130712db8c8b233ba2f1  tests/scripts/test_b2_fast_checks.py
 79e35ab3ee8b3e9d8044b135fd39be063926b3b62515456a51854f735ce15db8  tests/scripts/test_b2_guard.py
-4f1f85ffa6b65c4597f2deb80ad10dbe20ba5d8b53543c0f7eadc333b1643a76  tests/scripts/test_b2_launch.py
+e786b53f9e6cec0dcbe9f4545c369987b1836811105915ea970078da464a9c58  tests/scripts/test_b2_launch.py
 ```

@@ -151,6 +151,16 @@ REFUSALS: list[tuple[Callable[[Path], object], str]] = [
         lambda root: (root.parent / "managed.json").unlink(),
         "cannot read the managed settings file: FileNotFoundError",
     ),
+    (
+        lambda root: _flag(root, env={"BASE_URL": "rotated"}),
+        "the flag settings file and the managed settings file differ, so ug would",
+    ),
+    (
+        lambda root: (root.parent / "managed.json").write_text(
+            json.dumps(FLAG_SETTINGS, indent=2)
+        ),
+        "run ug claude once in your own terminal",
+    ),
     (lambda root: _ug(root, "echo 0.2.0"), "ug is '0.2.0', not 0.1.0+161.gf26daf3"),
     (lambda root: _ug(root, "exit 3"), "ug --version exited 3"),
     (
@@ -183,7 +193,10 @@ def test_setup_refuses(
 
 
 def test_setup_allows_a_new_deny_rule_and_a_changed_value(tree: Path) -> None:
-    _flag(tree, env={"BASE_URL": "rotated"}, permissions={"deny": ["a", "b"]})
+    # ug mirrors the flag settings file into the managed file, so both change.
+    changed = {"env": {"BASE_URL": "rotated"}, "permissions": {"deny": ["a", "b"]}}
+    _flag(tree, **changed)
+    _managed(tree, **changed)
     assert launch.main(["setup"]) == 0
 
 
@@ -314,6 +327,7 @@ def test_resume_starts_the_lead_through_ug_with_the_nudge(
             "the managed settings file holds permissions.allow",
         ),
         (lambda root: _ug(root, "echo 0.2.0"), "ug is '0.2.0'"),
+        (lambda root: _managed(root, env={"BASE_URL": "old"}), "settings file differ"),
     ],
 )
 def test_resume_checks_ug_and_both_settings_files(

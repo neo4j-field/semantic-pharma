@@ -231,9 +231,28 @@ def ug_failures() -> list[str]:
     return []
 
 
+def sync_failures() -> list[str]:
+    """ug asks for a sudo password in the lead's pane when the managed file's
+    text differs from the flag settings file, so the lead would stall there."""
+    try:
+        same = Path(UCODE_SETTINGS).read_bytes() == Path(MANAGED_SETTINGS).read_bytes()
+    except OSError as err:
+        reason = type(err).__name__
+        raise RefusedError(f"cannot compare the settings files: {reason}") from err
+    if same:
+        return []
+    return [
+        "the flag settings file and the managed settings file differ, so ug would "
+        "ask for sudo in the lead's pane; run ug claude once in your own terminal "
+        "to sync them, then exit it"
+    ]
+
+
 def launch_failures() -> list[str]:
-    """The checks every lead launch runs: the ug version and both settings files."""
-    return ug_failures() + flag_failures(APPROVAL.read_text(encoding="utf-8"))
+    """The checks every lead launch runs: the ug version, both settings files'
+    key paths, and that the two files match."""
+    approval = APPROVAL.read_text(encoding="utf-8")
+    return ug_failures() + flag_failures(approval) + sync_failures()
 
 
 def check_tree() -> int:
