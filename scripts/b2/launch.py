@@ -15,7 +15,8 @@ in detached tmux sessions. The lead runs in the dontAsk mode with only the
 project and local settings, a fixed session id and the launch git env, so no
 git command can prompt. resume and next refuse while a lead process holds that
 session id, so two leads never share one conversation. next needs the stage
-stop marker the lead writes at the end of a stage. Exit 0 is done, 1 is a
+stop marker the lead writes at the end of a stage, which holds a stage name
+such as O2 or L5. Exit 0 is done, 1 is a
 refusal, 2 is a bad command.
 """
 
@@ -45,6 +46,7 @@ TRANSCRIPTS = Path.home() / ".claude" / "projects"
 CLAUDE = str(Path.home() / ".local" / "bin" / "claude")
 UCODE_SETTINGS = str(Path.home() / ".claude" / "ucode-settings.json")
 TMUX = "/opt/homebrew/bin/tmux"
+STAGE_NAME = re.compile(r"[OL][1-9][0-9]?")
 LEAD_TMUX = "b2-lead"
 WATCHER_TMUX = "b2-watcher"
 BRANCH = "b2"
@@ -70,9 +72,9 @@ KICKOFF = (
     "then start Phase 2."
 )
 NEXT_KICKOFF = (
-    "The operator started stage {next}. Read docs/b2/board.md, docs/b2/audit-log.md, "
-    "docs/b2/blocked.md and docs/b2/stages/stage-{stage}.md first, then go on "
-    "with the plan."
+    "Stage {stage} is done and the operator started the next stage. Read "
+    "docs/b2/board.md, docs/b2/audit-log.md, docs/b2/blocked.md and "
+    "docs/b2/stages/stage-{stage}.md first, then go on with the plan."
 )
 # The same text as watcher.py's NUDGE; a test keeps the two equal.
 NUDGE = (
@@ -206,8 +208,10 @@ def start() -> None:
         return
     sid = str(uuid.uuid4())
     STATE.mkdir(parents=True, exist_ok=True)
-    SESSION_FILE.write_text(sid + "\n", encoding="utf-8")
     run(*lead_command("--session-id", sid, KICKOFF), check=True)
+    # Only a lead that tmux started gets a session file, so a failed start
+    # can run again.
+    SESSION_FILE.write_text(sid + "\n", encoding="utf-8")
     print(f"lead: started in tmux session {LEAD_TMUX}, session id {sid}")
 
 
@@ -224,14 +228,18 @@ def resume_with(text: str) -> None:
 def next_stage() -> None:
     if not STAGE_STOP.is_file():
         raise RefusedError("no stage stop marker; the lead has not ended a stage")
-    stage = int(STAGE_STOP.read_text(encoding="utf-8").strip())
-    text = NEXT_KICKOFF.format(stage=stage, next=stage + 1)
+    stage = STAGE_STOP.read_text(encoding="utf-8").strip()
+    if not STAGE_NAME.fullmatch(stage):
+        raise RefusedError(
+            f"the stage stop marker holds {stage[:20]!r}, not a stage name such as O2"
+        )
+    text = NEXT_KICKOFF.format(stage=stage)
     sid = session_id()
     STAGE_STOP.unlink()
     if lead_alive(sid):
         run(TMUX, "send-keys", "-t", LEAD_TMUX, "-l", text, check=True)
         run(TMUX, "send-keys", "-t", LEAD_TMUX, "Enter", check=True)
-        print(f"lead: sent the stage {stage + 1} kickoff")
+        print(f"lead: sent the kickoff after stage {stage}")
     else:
         resume_with(text)
 

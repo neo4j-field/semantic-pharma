@@ -111,6 +111,67 @@ def test_next_needs_the_stage_marker(
     assert "no stage stop marker" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("marker", ["", "2", "O", "X2", "o2", "O2 L3", "O123"])
+def test_next_refuses_a_bad_stage_marker(
+    tree: Path, capsys: pytest.CaptureFixture[str], marker: str
+) -> None:
+    launch.STATE.mkdir(parents=True)
+    launch.STAGE_STOP.write_text(marker + "\n")
+    assert launch.main(["next"]) == 1
+    assert "not a stage name such as O2" in capsys.readouterr().err
+    assert launch.STAGE_STOP.exists()
+
+
+def _record_runs(
+    monkeypatch: pytest.MonkeyPatch, fail_lead: bool = False
+) -> list[tuple[str, ...]]:
+    """Record launch.run calls; a lead start sees whether the session file exists."""
+    calls: list[tuple[str, ...]] = []
+
+    def fake(*args: str, check: bool = False) -> subprocess.CompletedProcess[str]:
+        calls.append((*args, f"session-file={launch.SESSION_FILE.exists()}"))
+        if fail_lead and launch.CLAUDE in args:
+            raise subprocess.CalledProcessError(1, args)
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(launch, "run", fake)
+    return calls
+
+
+def test_next_sends_the_kickoff_with_the_stage_name(
+    tree: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    launch.STATE.mkdir(parents=True)
+    launch.STAGE_STOP.write_text("O2\n")
+    launch.SESSION_FILE.write_text("sid-1\n")
+    monkeypatch.setattr(launch, "lead_alive", lambda sid: sid == "sid-1")
+    calls = _record_runs(monkeypatch)
+    assert launch.main(["next"]) == 0
+    sent = calls[0][calls[0].index("-l") + 1]
+    assert sent == launch.NEXT_KICKOFF.format(stage="O2")
+    assert "docs/b2/stages/stage-O2.md" in sent
+    assert not launch.STAGE_STOP.exists()
+
+
+@pytest.mark.parametrize("fail_lead", [True, False])
+def test_start_writes_the_session_file_after_tmux(
+    tree: Path, monkeypatch: pytest.MonkeyPatch, fail_lead: bool
+) -> None:
+    monkeypatch.setattr(launch, "check_tree", lambda: 1)
+    monkeypatch.setattr(launch, "start_watcher", lambda: None)
+    calls = _record_runs(monkeypatch, fail_lead)
+    if fail_lead:
+        with pytest.raises(subprocess.CalledProcessError):
+            launch.start()
+        assert not launch.SESSION_FILE.exists()
+        return
+    launch.start()
+    (lead_call,) = [c for c in calls if launch.CLAUDE in c]
+    assert lead_call[-1] == "session-file=False"
+    sid = lead_call[lead_call.index("--session-id") + 1]
+    assert launch.SESSION_FILE.read_text() == sid + "\n"
+
+
 def test_bad_command_exits_2() -> None:
     assert launch.main(["launch-everything"]) == 2
     assert launch.main([]) == 2
@@ -120,6 +181,8 @@ def test_the_lead_runs_in_dont_ask_with_project_settings_only() -> None:
     cmd = launch.lead_command("--session-id", "abc", "go")
     assert cmd[cmd.index("--permission-mode") + 1] == "dontAsk"
     assert cmd[cmd.index("--setting-sources") + 1] == "project,local"
+    flag_file = str(Path.home() / ".claude" / "ucode-settings.json")
+    assert cmd[cmd.index("--settings") + 1] == flag_file
     assert cmd[cmd.index("--model") + 1] == launch.persona_value("model")
     assert "-eGIT_TERMINAL_PROMPT=0" in cmd
     assert cmd[-3:] == ["--session-id", "abc", "go"]
