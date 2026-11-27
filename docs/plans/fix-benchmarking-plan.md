@@ -1,6 +1,6 @@
 # Fix the benchmark: B2 implementation plan
 
-**Status:** This is the first draft, written on 2026-11-26. It is not yet approved. It turns revision 4 of the proposal in `docs/plans/fix-benchmarking.md` into phases. The operator attends Phase 0 and Phase 1. After that, one approval starts the sessions, and they run Phases 2 to 8 with no more questions.
+**Status:** 2026-11-27. Phases 0 and 1 are ready for the launch, and the operator approves this plan with the approval record. At kickoff the lead marks Phase 1 Complete and starts Phase 2. The plan turns revision 4 of the proposal in `docs/plans/fix-benchmarking.md` into phases. The operator attended Phase 0 and Phase 1. After the approval, the lead runs Phases 2 to 8 with no more questions.
 
 ## Proposal
 
@@ -170,17 +170,15 @@ C-3 also needs B-4 and B-5. C-4 also needs B-7 and B-9. C-8 also needs B-8 and B
 
 ## Stages
 
-The operator decided on 2026-11-27 that B2 runs in stages of 4 to 5 hours. The operator starts each stage. The one approval still covers all the work inside the plan. A stage start is a go to continue, not a new approval.
+The operator decided on 2026-11-27 that B2 runs in stages of about 5 hours. The same day the operator chose that the lead goes on from one stage to the next by itself. It stops only when no track can go on without the operator. The one approval still covers all the work inside the plan.
 
 **Stage rules:**
 
-- **Time box:** A stage aims for 4.5 hours and ends by 5 hours. The lead starts a subagent, a Codex run or a live step only when its timeout ends before the 5-hour mark. A Codex authoring run needs 2 hours left, and every other Codex run needs 1 hour.
-- **Clean cut:** A stage never ends with a Codex run, a live step or a merge half done. At the 4.5-hour mark the lead starts nothing new. It waits for running work, merges what has passed review and leaves the rest on its branches.
-- **Scored sections:** A scored section runs to its end inside its stage when it can. If it reaches the 5-hour mark, the runner finishes the current question's arm runs and stops. The next stage resumes it by run id. A question's arm runs are never split.
-- **Stage report:** The lead writes `docs/b2/stages/stage-<n>.md` and commits it on `b2`. It lists what merged, what is in flight on branches, spend against each cap, open `blocked.md` entries and the next stage's planned work. It holds no question text, keys or SQL, because the holdout must never enter git.
-- **Stop marker:** The lead then writes the stop marker `runs-local/b2/stage-stop` with the stage number and stops. The watcher sees the marker. It logs "stage n done", sends a desktop notice and never resumes or nudges the lead while the marker exists.
-- **Next stage:** The operator reads the report and runs the launch script's `next` command. It checks the marker, removes it and resumes the lead with the fixed kickoff text for the next stage. The lead reads the board, the audit log, `blocked.md` and the last stage report first.
-- **Caps:** The stages do not change any cap. Each cap still holds per phase or section, across stage cuts.
+- **Checkpoint:** About every 5 hours, at a point where no merge is half done, the lead writes `docs/b2/stages/stage-<name>.md` and commits it on `b2`. A name is `O` or `L` and a number, such as O2. The report lists what merged, what is in flight on branches, spend against each cap, open `blocked.md` entries and the next stage's planned work. It holds no question text, keys or SQL, because the holdout must never enter git. The lead then goes on with the next stage. Running work goes on across a checkpoint.
+- **Stop only to wait:** A stop rule stops its track, and the other tracks go on. The lead stops only when every track left is Blocked on a `blocked.md` entry that needs the operator. It then writes a stage report, writes the stage name to the stop marker `runs-local/b2/stage-stop` and stops. The watcher logs "stage <name> done", sends a desktop notice and never resumes or nudges the lead while the marker exists.
+- **Restart:** The operator answers the entries and runs the launch script's `next` command. It checks the marker, removes it and sends the lead the fixed kickoff text. The lead reads the board, the audit log, `blocked.md` and the last stage report first.
+- **Scored sections:** A question's arm runs are never split.
+- **Caps:** The stages do not change any cap. Each cap still holds per phase or section, across stages.
 
 **Estimated stages:** The design doc draft's step estimates give these figures. They are estimates, and the lead updates this table in each stage report.
 
@@ -203,7 +201,7 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
 
 ### Phase 0: finish the proposal
 
-**Status:** In progress.
+**Status:** Complete, 2026-11-27. Every item is done, and the approval record approves the proposal with this plan.
 
 **Goal:** The proposal is final and agrees with this plan.
 
@@ -357,20 +355,20 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
 - [x] Create the B2 worktree on branch `b2`, cut from the B1 run commit, with no `.env`. The first commit copies in both plan docs, because they are not in that commit. After the approval the `b2` copies are the only ones that change.
 - [x] Write the setup files above, with tests for the guard hook, the launch script and the watcher.
 - [x] Add the line budget check and the scope fence check to the fast-check script, and write the per-package budgets into the approval record.
-- [ ] Check which memory and `CLAUDE.md` files load in the B2 worktree, including the user-level `CLAUDE.md` and `RTK.md`. The old memory must not load there.
+- [x] Check which memory and `CLAUDE.md` files load in the B2 worktree, including the user-level `CLAUDE.md` and `RTK.md`. The old memory must not load there. This is a known gap with a backstop. See Notes.
 - [x] Choose how the author, checker and builder worktrees leave out their excluded paths. Check whether Claude Code's worktree isolation can do it. If it cannot, the worktree script makes them.
 - [x] Run the smoke test. It starts a throwaway session with the B2 rules and the `dontAsk` mode, then tries every allowed command form and every denied action. Each allowed form runs, each denied action is denied, and no prompt appears.
-- [ ] In the smoke test, check that a subagent inherits the mode and the rules, and that the Notification hook fires on a forced prompt.
+- [x] In the smoke test, check that a subagent inherits the mode and the rules, and that the Notification hook fires on a forced prompt. The mode and rules are checked. The hook is a known gap with a backstop. See Notes.
 - [x] In the smoke test, run the Codex script once through the authoring path and once through the keying path on a toy fixture. Confirm that a background run and the stdin redirect match the script's allow rule under `dontAsk`, that a direct `ug` or `codex` command is denied, and that the event log and session transcripts land in the sealed area. Check that it runs `duck.py`, writes the event log in the sealed area and uses the clean config. Run the exact `<DUCK_CMD>` and `<CHECK_CMD>` shapes under the Codex sandbox, and the Claude agent files' shapes under `dontAsk`.
 - [x] In the smoke test, check that the small four-package venv runs `duck.py` and `check_questions.py` from an author view, and record its path.
 - [x] In the smoke test, run one Codex exec with a short timeout, then check with `ps` that no `codex` process is left. If one is, the script runs ug in its own process group and kills the group on timeout. The smoke found a Codex tool child left in its own process group, which a group kill misses. So after every run the script also finds any process whose working folder is under the sealed area's `codex/` folder, kills it and logs the kill. Only one Codex run happens at a time. A test reruns the short-timeout case and asserts nothing is left.
-- [ ] Check that B1's `azure-rk-knight` profile does not use the token cache ug refreshes, and whether ug locks its home files.
+- [x] Check that B1's `azure-rk-knight` profile does not use the token cache ug refreshes, and whether ug locks its home files. Both share it, and ug does not lock. See Notes for the hold.
 - [x] In the smoke test, print the effective rules and hooks with project settings only, run the real command shapes from a sample brief, make one commit and push one throwaway branch.
 - [x] Run the offline checks on the kit.
 - [x] Have a fresh reviewer subagent review the kit.
 - [x] Write the approval record with the file hashes.
-- [ ] The operator reads the setup files and approves once.
-- [ ] Run the launch script's setup and start.
+- [ ] The operator reads the setup files and approves once. The lead ticks this at kickoff, because the launch refuses without the approval.
+- [ ] Run the launch script's setup and start. The lead ticks this at kickoff.
 
 **Completion criteria:**
 - The smoke test passes with no prompt.
@@ -379,7 +377,7 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
 
 **Validation:** The smoke test log, the reviewer's APPROVED on the kit's SHA and the launch script's status output.
 
-**Status:** In progress. The fresh review and olliz's re-checks are done. The ucode-settings key list and launch check, C-12 and the exact author rules are in. On 2026-11-27 the operator chose to approve the record once olliz OKs the new tip, and to push `b2`. The operator runs the launch.
+**Status:** Ready for the launch. At kickoff the lead ticks the last two items and marks this phase Complete. The fresh review and olliz's re-checks are done. The ucode-settings key list and launch check, C-12 and the exact author rules are in. On 2026-11-27 the operator chose to approve the record once olliz OKs the new tip, and to push `b2`. The operator runs the launch.
 
 **Notes:**
 - **Author views:** They are plain copied folders, not git worktrees.
@@ -391,6 +389,13 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
 - **Reviews:** olliz reviewed the kit three times, and every finding is applied. A fresh reviewer then listed 18 fixes, all applied. The permission classifier first denied two parts, the key list for `~/.claude/ucode-settings.json` and the launch check of that file. On 2026-11-27 the operator approved them, and both are in. olliz's last rounds closed redirect gaps after `cd`, `pushd` and inside `sh -c` or `eval` bodies, and OK'd the result. The stale B1 test line from `c7a0e7b` is fixed on `b2`. The same fix goes on main after B1.
 - **Stub pgrep:** The run-script helper tests saw the live B1 phase through the real `pgrep`, so 19 failed on `b2`. They now use `tests/scripts/stubs/pgrep`, which counts only processes under pytest's temp folder. The `stub_pgrep` fixture in `tests/scripts/conftest.py` makes it reusable. The same fix goes on main after B1.
 - **Settings sync:** `setup`, `start` and every resume refuse when the flag settings file and the OS-managed file differ. ug would otherwise ask for a sudo password in the lead's pane. The operator syncs them by running `ug claude` once in a terminal.
+- **Known gap, memory and `CLAUDE.md`:** The smoke loaded the B2 memory folder, not the old one. The user-level `CLAUDE.md` loads, and the operator declines its `RTK.md` import at the first launch, so B2 runs without RTK. Its rules fit B2: an approved plan counts as the request, and questions go where the plan says, which is `blocked.md`.
+- **Known gap, Notification hook:** No prompt can appear under `dontAsk`, so the hook could not be fired in the smoke. The watcher's idle and stall checks are the backstop.
+- **Known gap, token cache:** B1's `azure-rk-knight` profile and ug's `aws-partner-rk` profile both use the shared Databricks CLI token cache, and ug writes it without a lock. So every ug call during B1 has a small chance of breaking B1's login. The operator chose to launch during B1 and accepts that risk for `start`, `resume` and the watcher's resumes. To keep the other ug calls out of B1, no Codex run starts until `wait_b1.py` has exited 0, which means the B1 done marker exists. Phase 3 Track Q says so too.
+- **Second opinion:** On 2026-11-27 the operator struck it from the approval. The guard blocks `ug codex`, so `ask-codex` cannot run, and the GPT cross-keying already gives a second model's check.
+- **Audit log entries for the lead:** `setup` creates `docs/b2/audit-log.md`. Right after kickoff, copy these two entries into it as its first entries, dated 2026-11-27:
+  - The Claude agent files differ from brief Part 2 by one line, the brief-only No stalls line. Each agent file's header holds its own no-stall rules, so the difference is harmless.
+  - The leftover kill finds processes by working folder under the sealed `codex/` folder. A child that moves out of that folder escapes the kill. The stall check and `ps` are the backstop.
 
 ### Phase 2: design doc
 
@@ -406,7 +411,7 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
 
 **Checklist:**
 - [ ] A builder writes the design doc with every item in the proposal's step B-2. It starts from `docs/plans/b2-design-draft.md`, which the lead copies to `docs/b2/design.md`. The builder fills or proposes each open slot the draft lists, and applies the resolved contradictions in its section 15. The reviewer accepts or replaces each proposed value.
-- [ ] A fresh reviewer reviews it. If the second opinion line stays in the approval, a second model reviews it too.
+- [ ] A fresh reviewer reviews it.
 - [ ] The lead merges it and records its hash in the audit log. That hash is the pre-registered one. Each later fill of a named slot is logged with the new hash and is not a deviation.
 - [ ] In parallel, X Cleanup branches start on pure deletions.
 
@@ -432,7 +437,7 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
 - **Leaks to the author:** The author's worktree leaves out the layer code and the B1 questions, and the guard hook blocks git reads of them.
 
 **Checklist:**
-- [ ] Track Q: B-3 business spec, then B-4 questions and keys. A Claude author and GPT through Codex each write half, and each keys the other's half, from separate author views. Before the first authoring run, the lead records the commit and data hash both authors start from. The order is: author, trap notes, one generator change, then keying, so both keys run on planted data. After the generator change, the lead reruns the author queries on the planted data in the sealed area and marks each confirmed `needs_trap` key final. Before the first keying run, the lead records the data hash again, and the freshness test pins that one. The lead dedupes clashes. They alternate between the authors, and the design doc's seed picks who replaces the first one. Both keys and both route keys match for every question.
+- [ ] Track Q: B-3 business spec, then B-4 questions and keys. A Claude author and GPT through Codex each write half, and each keys the other's half, from separate author views. No Codex run starts until `wait_b1.py` has exited 0, which means the B1 done marker exists, because ug shares B1's token cache. The Claude author may start before that. Before the first authoring run, the lead records the commit and data hash both authors start from. The order is: author, trap notes, one generator change, then keying, so both keys run on planted data. After the generator change, the lead reruns the author queries on the planted data in the sealed area and marks each confirmed `needs_trap` key final. Before the first keying run, the lead records the data hash again, and the freshness test pins that one. The lead dedupes clashes. They alternate between the authors, and the design doc's seed picks who replaces the first one. Both keys and both route keys match for every question.
 - [ ] Track L: B-5 layer changes, then B-8 knowledge parity. An item one platform cannot express goes in `semantic/shared/parity/not_expressible.yaml`, with its item id, the platform and a one-line reason.
 - [ ] Track S: B-6 B1 answer schemas and B-7 scorer, with the scorer test suite.
 - [ ] Track R: B-9 runner with the report code run on simulated scores, then the run-script rows of B-10.
