@@ -152,7 +152,7 @@ uv run pharma-eval run --batch B1 --rerun-infra \
 - **Gateway check:** Run `uv run pharma-eval gateway-check` once before the pilot. It sends one short message through the Databricks AI Gateway as `DATABRICKS_CONFIG_PROFILE`. `--dry-run` prints the request and sends nothing.
 - **Preflight:** The harness checks four things before it connects. The manifest hash must equal the golden answers' hash. The arm D snapshot must equal `semantic/databricks/snapshot.json`. `contracts/tables.json` must exist. Every arm D mask and row filter must still be in place.
 - **Order:** The harness shuffles arms and questions inside each replicate block with a fixed seed. The default is 5 replicates and seed 0.
-- **Outputs:** Each batch writes to `eval/results/<batch>/`. `runs.jsonl` gets one record per attempt. `transcripts/<run_id>.json` holds the readable transcript, and `raw/<run_id>.jsonl` holds the raw events.
+- **Outputs:** Each batch writes to `eval/results/<batch>/`. The phase scripts write to `runs-local/set-<N>/results/<batch>/` instead, through `--results-root`. `runs.jsonl` gets one record per attempt. `transcripts/<run_id>.json` holds the readable transcript, and `raw/<run_id>.jsonl` holds the raw events.
 - **Re-runs:** `--rerun-infra` re-runs only the runs whose last attempt failed for an infra reason. A retry adds a new record, and the scorer keeps the last one.
 - **Exit codes:** The harness exits 2 on a config error or a refused model request, and 3 when infra failures remain.
 - **Pilot gate:** The pilot runs one replicate per arm per eval question. It must finish with zero infra failures. Pilot scores are never reported.
@@ -171,7 +171,7 @@ uv run pharma-score scores --results-dir eval/results/B1
 uv run pharma-score report --results-dir eval/results/B1
 ```
 
-- **Grade:** `grade` runs the blind LLM grader and writes `grades.jsonl`. This step calls the model API. `--max-calls` is the approved call count. `grade` stops before any call when more runs need a grade than that. The first command grades one run. Check its row before the second command. N is the number of completed B1 runs. It is 300 when no run is an `infra_error` or `context_too_long` run. `grade` skips `infra_error` and `context_too_long` runs. The cap is one call per B1 run. The grader calls need their own approval before they run.
+- **Grade:** `grade` runs the blind LLM grader and writes `grades.jsonl`. This step calls the model API. `--max-calls` is the approved call count. `grade` stops before any call when more runs need a grade than that. The first command grades one run. Check its row before the second command. N is the number of completed B1 runs. It is 180 when no run is an `infra_error` or `context_too_long` run. `grade` skips `infra_error` and `context_too_long` runs. The cap is one call per B1 run. The grader calls need their own approval before they run.
 - **Audit:** `audit` runs the governance auditor and writes `audit.jsonl`. `--query-history-csv` adds platform query history.
 - **Scores:** `scores` merges runs, grades, audits and the answer key into `scores.csv`. The final score is the grader score, lowered to 0.5 when the run breaks a SQL rule in its answer key entry. Every completed run needs a `grades.jsonl` row.
 - **Report:** `report` writes `report.md` with per-arm and per-category tables and bootstrap intervals. The defaults are 10,000 resamples and seed 0.
@@ -188,22 +188,4 @@ After the batch, suspend the Fabric capacity and stop the warehouse. Teardown is
 
 ## Phase status
 
-The plan in [semantic-plan.md](semantic-plan.md) still marks every phase Pending. The table below shows the state of the code at commit `88bc074` instead.
-
-- **Built:** The code exists, its tests pass, and the tree holds evidence that the phase's validation step ran.
-- **Partly built:** Some code or output exists, but a piece of the phase or its validation evidence is missing.
-- **Not started:** The tree holds no code or output for the phase.
-- **Evidence:** The judgment comes from reading the code and committed outputs, the load logs in `data/load-logs/`, the smoke logs in `infra/smoke/logs/`, and a full `uv run pytest` run with 964 passing tests. No cloud resource was queried for this table.
-
-| Phase | Name | Status | Evidence |
-| --- | --- | --- | --- |
-| P0 | Data generator | Built | The generator, its tests, `data/manifest.json` and `eval/golden/golden_answers.json` exist. |
-| P1 | Infra and smoke tests | Partly built | Databricks and Fabric smoke tests have smoke logs. `pharma-infra neo4j aura` and `pharma-infra databricks smoke-genie` have no smoke log. |
-| P2 | Load and verify | Built | Load logs show 29 Databricks tables and 14 Fabric tables. The last verify passed 337 checks. |
-| P3 | Shared knowledge and contracts | Partly built | The knowledge source, `contracts/tables.json` and the imported reference sets exist. |
-| P4a | Databricks semantic layer | Built | The layer is deployed live from a real-data compile, except the Pages. The Genie space exists. The verify log shows the row filter and mask live on Databricks. |
-| P4b | Neo4j knowledge layer | Partly built | The builder and Cypher files exist. No build, check or snapshot output exists. |
-| P5 | Agent and eval harness | Built | The harness, scorer, auditor, report and dry run exist with tests. No batch has run. |
-| P6 | Pilot and freeze | Not started | `eval/results/` does not exist. The holdout set was added after `88bc074`, in `e891a83` on 2026-11-24. |
-| P7 | Full runs | Not started | No batch results exist. |
-| P8 | Write-up | Not started | `docs/results.md` does not exist. |
+The layers are built and deployed. P0 (batch `SMOKE3`), P1 (batch `PILOT`) and MB1 have passed. B1 has not run yet. [runs/run-log.md](runs/run-log.md) tracks each phase.

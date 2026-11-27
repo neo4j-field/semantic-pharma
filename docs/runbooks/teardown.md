@@ -40,10 +40,11 @@ This procedure deletes every resource and all cloud data. Results in `eval/resul
 
 ### 1. Save the results
 
-Git does not track `eval/results/` yet. Copy it somewhere safe before you start.
+Git does not track `eval/results/` or `runs-local/` yet. The phase results for P0 to B1 live in `runs-local/`. Copy both somewhere safe before you start. Commit any docs/freeze records that are still untracked.
 
 ```bash
 cp -R eval/results ~/semantic-pharma-results-$(date +%Y%m%d)
+cp -R runs-local ~/semantic-pharma-runs-local-$(date +%Y%m%d)
 ```
 
 ### 2. Resume the Fabric capacity

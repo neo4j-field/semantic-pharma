@@ -52,10 +52,19 @@ Each agent is called an arm. All three arms use the same AI model, the same inst
 - **Main result:** The main result is each arm's mean score on the eval set. Each question counts the same.
 - **Two comparisons:** The report compares arm D with arm W, and arm N with arm W, question by question.
 - **Ranges:** Each result gets a 95% range from resampling the questions. A gap is clear only when its whole range sits above or below zero.
-- **Repeats:** The full batch asks each question five times per arm.
+- **Repeats:** The full batch asks each question three times per arm.
 - **Drift:** Genie may learn from past queries during the batch. The report compares early and late repeats to show any change.
 - **Cost and speed:** The report gives each arm's token cost, time and turns.
 - **Pilot:** A single pass over every question finds bugs before the full batch. Its scores are never reported.
+- **Experiment 1:** The earlier demo ran 84 graded runs: 2 agents, 14 questions and 3 replicates. Its results are below, for the write-up's side-by-side view.
+
+| | Agent A, SQL only | Agent B, with Neo4j |
+|---|---|---|
+| Accuracy | 0.75 | 1.00 |
+| Cost per answer | $0.33 | $0.19 |
+| Time per answer | 148 s | 67 s |
+| Mean tool calls | 23.5 | 7.1 |
+| Runs with a policy violation | 13 of 42 | 0 of 42 |
 
 ## What keeps it fair
 
@@ -64,7 +73,7 @@ Each agent is called an arm. All three arms use the same AI model, the same inst
 - **Mixed order:** Runs from all three arms are shuffled into one random order.
 - **Genie's model:** Genie runs its own AI model, and Databricks does not say which one. The write-up must disclose this.
 - **Fabric inside Databricks:** Arm D sees the Fabric supply tables inside Databricks. A question that spans both platforms becomes a one-platform question for arm D.
-- **Richer descriptions for arm N:** Arm N's table descriptions come from the graph and hold more detail than the other arms get. This gap needs a fix or a disclosure.
+- **Curated descriptions for arm N:** Arm N's table list shows the curated table descriptions from the graph. Arm W sees only the frozen comments. Arm D reads the same curated text, plus column docs, through `uc_describe`. The gap is in how arm N gets the text, and the write-up discloses it.
 
 ## Technical details
 
@@ -138,7 +147,7 @@ The sections below list the exact tools, files, rules and columns. Builders and 
 ### Transcripts and run records
 
 - **Run id:** A run id has the form `<batch>_<arm>_<question>_r<replicate>`.
-- **Files:** Each batch writes to `eval/results/<batch>/`. `runs.jsonl` holds one record per attempt. `transcripts/<run_id>.json` holds the readable transcript. `raw/<run_id>.jsonl` holds the raw model events. A retry adds `.attempt<n>` to its file names.
+- **Files:** Each batch writes to `eval/results/<batch>/`. The phase scripts write to `runs-local/set-<N>/results/<batch>/` instead, through `--results-root`. `runs.jsonl` holds one record per attempt. `transcripts/<run_id>.json` holds the readable transcript. `raw/<run_id>.jsonl` holds the raw model events. A retry adds `.attempt<n>` to its file names.
 - **Run record:** Each record holds the run id, batch, arm, question, category, role, replicate and holdout flag. It also holds the model, manifest hash and layer snapshot that pin the setup.
 - **Counts:** Each record counts model turns, tool calls, SQL queries, SQL errors, Genie calls and Genie statements. It also records latency, token cost and the final answer.
 - **Executed SQL:** Each record lists every statement with its platform, principal, start time, row count, error and source. The source is `agent` or `genie`.
@@ -149,7 +158,7 @@ The sections below list the exact tools, files, rules and columns. Builders and 
 ### Blind LLM grader
 
 - **Prompt:** The grader prompt in `eval/grader/grader_prompt.md` is the experiment 1 prompt, word for word.
-- **Input:** The grader sees the question, the check rule, the golden answer and the scrubbed final answer. It never sees the arm.
+- **Input:** The grader sees the question, the check rule, the golden answer, the scrubbed final answer and the run's SQL facts. It never sees the arm.
 - **Output:** The grader returns a verdict, a score, the correct facts, the missed or wrong facts and a rationale as JSON. The score snaps to 0, 0.5 or 1.
 - **Model:** The grader calls the model through the same AI Gateway and profile as the runs. It uses `llm.endpoint` by default. `pharma-score grade --grader-endpoint <name>` picks another gateway model.
 - **Tool-name scrub:** `eval/grader/scrub.yaml` replaces every arm D and arm N tool name with `[tool]`. It replaces layer words such as Neo4j, Cypher, Aura, Genie, metric view, knowledge layer and semantic layer with `[source]`.
@@ -245,7 +254,7 @@ The new columns follow the original ones.
 - **Re-run rule:** Only documented infra failures are re-run. A wrong answer, a SQL error, a Genie timeout or a refused call is a result and keeps its score.
 - **Failed runs:** Every failed attempt stays in `runs.jsonl`. A run still failing after re-runs drops out of the score statistics, and the report lists it.
 - **Context too long:** A `context_too_long` run stays in the score statistics with its 0. The report section "Runs that outgrew the context window" gives per arm the scored eval runs and how many ended as `context_too_long`.
-- **Drift:** The Genie Ontology learns from query history during the batch. The report splits replicates into an early half and a late half. With 5 replicates, early is 1 and 2, late is 4 and 5, and replicate 3 sits out. A late minus early gap in arm D alone suggests Ontology drift.
+- **Drift:** The Genie Ontology learns from query history during the batch. The report splits replicates into an early half and a late half. With 3 replicates, early is 1, late is 3, and replicate 2 sits out. A late minus early gap in arm D alone suggests Ontology drift.
 - **Cost and latency:** The report gives each arm's mean token cost, latency and model turns. Token cost uses $4 input, $20 output, $0.20 cache read and $5 cache write per million tokens.
 - **Pilot:** The pilot runs one replicate to find infra and contract bugs. Its scores are never reported.
 
@@ -272,13 +281,13 @@ The write-up must disclose these asymmetries.
 - **Synthetic traps:** The data holds planted traps. The parity questions show the no-trap baseline.
 - **Semantic fence:** Arms W and N share role grants with arm D. `run_sql` refuses their semantic-layer SQL. It also refuses their Databricks reads of the foreign catalog, because arm D's supply functions read Fabric data through it. Arm D has no such limit.
 - **Foreign catalog source:** The foreign catalog name comes from `PHARMA_DBX_FOREIGN_CATALOG` in `ResourceNames`, not from POL-GOV-04 in `policies.yaml`. So the arm D and N layers did not change when the fence gained it on 2026-11-25. Before that, the fence did not cover `supply_demo`. An audit found no such read in 18 arm W and N smoke and B1S runs, or in 84 experiment 1 runs.
-- **Arm N base metadata:** Arm N's `list_tables` and `describe_table` return the graph's curated table descriptions in place of the frozen comments. This breaks the plan's "Base metadata" rule and needs disclosure or a fix.
+- **Arm N base metadata:** Arm N's `list_tables` and `describe_table` return the graph's curated table descriptions in place of the frozen comments. This breaks the plan's "Base metadata" rule. Arm D reads the same curated text through `uc_describe`, so the gap is in delivery, not content. The write-up discloses it.
 
 ## Known limits
 
 sem1 accepted the DNS limit on 2026-11-24 and the other limits on 2026-11-25. Each limit stays as it is, and the final report lists each one.
 
-- **DNS in tests:** The planned pytest-socket guard blocks sockets, but a test can still make a DNS lookup.
+- **DNS in tests:** The pytest-socket guard blocks sockets, but a test can still make a DNS lookup.
 - **Unparseable grader replies:** `grade` stops on a grader reply that does not parse.
 - **Table names only:** The SQL cap and the run facts match table names in the run's SQL. They do not parse the SQL, so they miss a read through a view or a synonym.
 - **Any statement for must_not_use:** The `must_not_use` rule caps a run for any SELECT or WITH statement that reads a listed table. This holds even when the statement failed or was blocked.

@@ -93,8 +93,11 @@ The loads upload with the OneLake DFS API and load with the Load Schema Table AP
 
 | Command | What it checks |
 |---|---|
+| `uv run pharma-infra fabric smoke-load` | One table, `MATERIAL_NDC_XREF`, loads into `dbo` in the Lakehouse. |
 | `uv run pharma-infra fabric smoke-tsql` | A recursive CTE fails on the endpoint, and every NDC in `MATERIAL_NDC_XREF` keeps its dashes. |
 | `uv run pharma-infra databricks smoke-federation` | `supply_demo.dbo.material_ndc_xref` reads through OneLake federation, and its count matches the Lakehouse. |
+
+`smoke-load` uses `data/fabric/dbo/MATERIAL_NDC_XREF.parquet` when the generator has written it. If not, it writes a 5-row file with `infra/smoke/make_smoke_parquet.py`. It uploads with the OneLake DFS API and loads with the Load Schema Table API, because `fab table load` does not support schema-enabled Lakehouses. It needs `FABRIC_WORKSPACE_NAME`, `FABRIC_WORKSPACE_ID`, `FABRIC_LAKEHOUSE_ID` and `az login`. The capacity must be active. `--dry-run` shows the steps without running them. The test checks the upload and load commands, not the `pharma-load` code.
 
 Each smoke test writes a log to `infra/smoke/logs/<test>_<UTC time>.log`. Lines that start with `RESULT PASS`, `RESULT FAIL` or `RESULT INFO` are the outcome.
 
@@ -211,6 +214,5 @@ The endpoint speaks T-SQL. Use `TOP`, not `LIMIT`. Recursive CTEs are not suppor
 ## Sources
 
 - `infra/README.md`: the run order, costs, open decisions and fallbacks.
-- `fabric-test.md`: the two small data sets for testing loads.
 - `setup-databricks.md`: the Databricks side, including OneLake federation.
 - `uv run pharma-infra fabric -h`: the current command list.

@@ -1,5 +1,7 @@
 # Runbook: run the evaluation, then stop cost and tear down
 
+The benchmark phases P0, P1, MB1 and B1 run through the phase scripts, as [docs/runs/runbook.md](../runs/runbook.md) describes. This runbook is the reference for the manual commands.
+
 This runbook runs the agent evaluation from pilot to report. It then stops the cloud bill each day and deletes every resource at the end. Run every command from the repository root.
 
 ![One eval run](../images/eval-run.svg)
@@ -22,7 +24,7 @@ Related docs:
 - **Batch:** A batch is one named set of runs. Its files land in `eval/results/<batch>/`.
 - **Smoke batch:** A smoke batch is a short test batch. Name it `SMOKE<n>`, for example `SMOKE2`. git ignores `eval/results/SMOKE*/`, so smoke batches stay out of git. Use capital letters, because git on Linux matches the name by case.
 - **Run:** A run is one arm answering one question once. Its id is `<batch>_<arm>_<question>_r<replicate>`, for example `B1_D_Q7_r3`.
-- **Replicate:** A replicate is one repeat of a run. The full batch uses 5 replicates.
+- **Replicate:** A replicate is one repeat of a run. The full batch uses 3 replicates.
 - **Pilot:** The pilot is one replicate per arm per eval question. It finds infra and contract bugs. Pilot scores are never reported.
 - **Freeze:** The freeze fixes both layers and the harness before the full batch. After the freeze, nothing in the layers or the harness changes.
 - **Holdout set:** The holdout set is six questions by an author who never read the semantic layers. The layers take no changes based on them. It tests whether a layer was tuned to the eval set.
@@ -253,7 +255,7 @@ uv run pharma-neo snapshot
 
 ### 10. Run the full batch
 
-The full batch runs 5 replicates of every arm on every eval and holdout question. With 14 eval and 6 holdout questions, that is 300 runs.
+The full batch runs 3 replicates of every arm on every eval and holdout question. With 14 eval and 6 holdout questions, that is 180 runs.
 
 ```bash
 uv run pharma-eval run --batch B1 --arms W D N --replicates 5 --seed 7 \
@@ -316,7 +318,7 @@ uv run pharma-score grade --results-dir eval/results/B1 --max-calls <N-1>
 
 - **`--max-calls`:** Every `grade` command needs `--max-calls`. Its value is the approved call count. When more runs need a grade than that, the command stops before any call.
 - **`--run-id`:** `--run-id` limits the runs it grades. The flag can be repeated. A run id that is not a completed run stops the command before any call.
-- **Two steps:** The first command grades one run. Check its row in `grades.jsonl` before the second command. N is the number of completed B1 runs. It is 300 when no run is an `infra_error` or `context_too_long` run. `grade` skips `infra_error` and `context_too_long` runs. The cap is one call per B1 run. The grader calls need their own approval before they run.
+- **Two steps:** The first command grades one run. Check its row in `grades.jsonl` before the second command. N is the number of completed B1 runs. It is 180 when no run is an `infra_error` or `context_too_long` run. `grade` skips `infra_error` and `context_too_long` runs. The cap is one call per B1 run. The grader calls need their own approval before they run.
 
 ### 2. Export query history
 

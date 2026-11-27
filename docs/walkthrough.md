@@ -28,7 +28,7 @@ Read the repository in this order:
 - **`tests/`:** The tests mirror `src/` with one folder per package. They run offline against fakes and fixtures.
 - **`docs/`:** This folder holds the plans, the schema reference and these guides.
 
-The detailed command guides live in `docs/runbooks/`. `fabric-commands.md` is the day-to-day guide for the Fabric commands. `setup-databricks.md` covers the Databricks build and the deploy design. `fabric-test.md` describes the small data sets for load tests.
+The detailed command guides live in `docs/runbooks/`. `fabric-commands.md` is the day-to-day guide for the Fabric commands. `setup-databricks.md` covers the Databricks build and the deploy design.
 
 Every setting and secret lives in one root `.env`. Copy it from `.env.sample`, which lists every name. Git ignores `.env`. Every command loads it at start through `src/pharma_settings/`, and a variable set in the shell wins. The create commands write their ids and credentials into it.
 

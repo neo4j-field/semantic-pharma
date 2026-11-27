@@ -8,7 +8,7 @@ The data lives in two places. Databricks holds 29 tables in the Unity Catalog ca
 
 ![Setup order](../images/setup-order.svg)
 
-- **Detail guides:** `fabric-commands.md` covers every Fabric command. `setup-databricks.md` covers the Databricks build and the deploy design. `fabric-test.md` covers the small load tests. `infra/README.md` holds the full command list, costs and open decisions.
+- **Detail guides:** `fabric-commands.md` covers every Fabric command. `setup-databricks.md` covers the Databricks build and the deploy design. `infra/README.md` holds the full command list, costs and open decisions.
 - **Other runbooks:** `local-dev.md` sets up the machine. `neo4j-aura.md` stands up arm N. `eval-and-teardown.md` runs the evaluation and deletes everything.
 - **Design docs:** `../architecture.md` explains the three arms. `../pipeline.md` explains the data flow. `../knowledge-layers.md` explains what each layer holds. `../evaluation.md` explains the scoring.
 
@@ -153,7 +153,6 @@ uv run pharma-infra fabric smoke-tsql
 - **Cost:** The tests draw a little capacity time.
 - **Check:** Each test writes a log to `infra/smoke/logs/`. A line that starts with `RESULT PASS` is a pass.
 
-`fabric-test.md` describes the two small data sets for load tests.
 
 ### 6. Generate the data
 

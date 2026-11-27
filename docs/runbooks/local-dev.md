@@ -183,7 +183,7 @@ uv run pharma-infra databricks smoke-federation --dry-run
 PHARMA_ENV_FILE=.env.sample uv run pharma-infra fabric capacity show --dry-run
 ```
 
-For the real commands, see `fabric-commands.md` and `fabric-test.md`.
+For the real commands, see `fabric-commands.md`.
 
 ### 13. Run the fake eval
 

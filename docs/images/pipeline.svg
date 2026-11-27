@@ -77,7 +77,7 @@
 <rect x="856.0" y="156.0" width="134.0" height="92.0" rx="6" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
 <text x="923.0" y="180.4" font-size="13" text-anchor="middle" fill="#1f2937" font-weight="bold">pharma-eval run</text>
 <text x="923.0" y="197.6" font-size="12" text-anchor="middle" fill="#1f2937">3 arms × 20 questions</text>
-<text x="923.0" y="214.6" font-size="12" text-anchor="middle" fill="#1f2937">× 5 replicates</text>
+<text x="923.0" y="214.6" font-size="12" text-anchor="middle" fill="#1f2937">× 3 replicates</text>
 <text x="923.0" y="231.6" font-size="12" text-anchor="middle" fill="#1f2937">interleaved</text>
 <rect x="1006.0" y="156.0" width="134.0" height="92.0" rx="6" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
 <text x="1073.0" y="180.4" font-size="13" text-anchor="middle" fill="#1f2937" font-weight="bold">pharma-score</text>
@@ -112,7 +112,7 @@
 <rect x="856.0" y="278.0" width="134.0" height="92.0" rx="6" fill="#f1f5f9" stroke="#475569" stroke-width="1.5"/>
 <text x="923.0" y="310.6" font-size="12" text-anchor="middle" fill="#1f2937">runs.jsonl</text>
 <text x="923.0" y="327.6" font-size="12" text-anchor="middle" fill="#1f2937">transcripts/</text>
-<text x="923.0" y="344.6" font-size="12" text-anchor="middle" fill="#1f2937">300 runs</text>
+<text x="923.0" y="344.6" font-size="12" text-anchor="middle" fill="#1f2937">180 runs</text>
 <path d="M 923.0 248.0 L 923.0 277.0" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
 <path d="M 923.0 144.0 L 923.0 155.0" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#arrow)"/>
 <rect x="1006.0" y="278.0" width="134.0" height="92.0" rx="6" fill="#f1f5f9" stroke="#475569" stroke-width="1.5"/>

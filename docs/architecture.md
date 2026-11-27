@@ -130,7 +130,7 @@ Each package under `src/` has a console script in `pyproject.toml`. The project 
 - **`semantic/shared/knowledge/`:** The folder holds the shared knowledge in 13 YAML files. Both layers compile from it.
 - **`semantic/databricks/`:** The folder holds the compiled Databricks artifacts. `pharma-dbx compile` writes everything except its README. The committed copy is compiled from the test fixtures, and a test checks it. Real-data compiles go to the gitignored `data/semantic/databricks/` with `--out`.
 - **`semantic/neo4j/`:** The folder holds the graph schema, the load Cypher, the tool queries, the checks and the snapshot.
-- **`eval/`:** The folder holds the harness config, the questions, the golden answers and the grader files. Each batch writes its results to `eval/results/<batch>/`.
+- **`eval/`:** The folder holds the harness config, the questions, the golden answers and the grader files. Each batch writes its results to `eval/results/<batch>/`. The phase scripts write to `runs-local/set-<N>/results/<batch>/` instead, through `--results-root`.
 - **`infra/`:** The folder holds the SQL files that the `pharma-infra` commands run, the smoke parquet maker and the smoke logs. The command code lives in `src/pharma_infra/`.
 - **`data/`:** The folder holds the generated tables, the manifest, the reference files and the load logs. Git ignores it.
 - **`tests/`:** The folder holds the tests for each package.

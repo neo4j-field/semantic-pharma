@@ -1,6 +1,6 @@
 # Semantic Layer Comparison Plan
 
-**Status:** This plan is a draft for review. Nothing in it has been built. No cloud resource exists yet. Every decision marked **Open** needs the owner's call before the phase that depends on it starts.
+**Status:** This plan has been built. Both layers are deployed, and the P0, P1 and MB1 phases have passed. The **Open** decisions below were settled during the build. [architecture.md](architecture.md) and [evaluation.md](evaluation.md) describe what was built. This file keeps the original design and fairness rules.
 
 **As of:** 2026-11-23. Product status labels come from the documentation pages linked in the feature reference. Each label is a reading of that page on this date, so re-check it before the build.
 
@@ -27,7 +27,7 @@ The original experiments admitted several biases. The biggest were that only the
 
 - Knowledge asymmetry. Only agent B had contracts, rules and prices before. Now both layers compile from the same shared knowledge source.
 - Gating asymmetry. B was gated and A was audited afterwards before. Now every arm runs under the same platform enforcement and the same audit.
-- Small samples. The original used three runs per question. Now each arm runs five times per question, and results carry confidence intervals.
+- Small samples. The original used three runs per question and gave no confidence intervals. B1 also runs each arm three times per question, and its results carry confidence intervals.
 - Grader dependence. The original relied on one LLM grader. Now SQL facts from each run's own queries ground one blind LLM grader and cap its score. Scores still rest on that one grader.
 - Tuning to the test. The original refined scenarios during development. Now both layers freeze before the full runs. An author who never read the layers writes a holdout question set, and the layers take no changes based on it.
 
@@ -85,7 +85,7 @@ A comparison is fair when the arms differ only in the semantic layer. Everything
 |---|---|
 | Synthetic data with planted traps | Results are reported by category. The parity questions show the no-trap baseline. |
 | Knowledge only B had | One shared knowledge source compiles into both layers. |
-| n = 3 | Each arm and question runs 5 times, with bootstrap 95% confidence intervals. |
+| n = 3 | Each arm and question runs 3 times in B1, and results carry bootstrap 95% confidence intervals. More questions, not more repeats, would narrow them. |
 | One model | One outer model stays as a control. A second model is an optional robustness run. |
 | LLM grader | SQL facts from each run's own queries ground one blind LLM grader and cap its score. |
 | Oracle approves everything | This applies only to experiment 2, which this plan does not run. |
@@ -170,7 +170,7 @@ Each needs the owner's call. The recommendation comes first.
 
 **Open 6: Aura tier.** Recommendation: use Aura Free for development and the smallest Aura Professional instance for the pilot and full runs. The expected graph has about 5,100 nodes and 20,300 relationships, which fits Free. Free instances pause when idle, and a pause during a batch would count as an infra failure.
 
-**Open 7: Sample size and holdout.** Recommendation: use n = 5 per arm and question, plus six holdout questions. That gives 3 arms times 20 questions times 5 runs, or 300 graded runs. Raising n to 10 roughly doubles token and compute cost.
+**Open 7: Sample size and holdout.** Recommendation: use n = 5 per arm and question, plus six holdout questions. That gives 3 arms times 20 questions times 5 runs, or 300 graded runs. Raising n to 10 roughly doubles token and compute cost. On 2026-11-27 B1 moved to n = 3, or 180 graded runs, because the question count sets the range width more than the repeat count.
 
 **Open 8: Who builds each layer.** Recommendation: two separate builder agents, each in its own git worktree, each given only the shared knowledge and contracts. A third agent or person who builds neither layer writes the holdout questions after the freeze. If one person must build both, disclose it, and rely on the freeze and the holdout.
 
@@ -193,8 +193,3 @@ Each needs the owner's call. The recommendation comes first.
 - [ ] The write-up lists every known asymmetry and every preview feature the result depends on.
 - [ ] Every cloud resource can be suspended or deleted by a script in `infra/`.
 
----
-
-## Execution plan
-
-[Phase checklist, contracts and workstreams](semantic-execution-plan.md)
