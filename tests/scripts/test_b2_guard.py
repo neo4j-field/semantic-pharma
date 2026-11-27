@@ -97,6 +97,15 @@ BASH_CASES = [
     ('cd "tests/scripts" && cat a 2> test_b2_guard.py', LEAD, None, True),
     ("(cd docs) && cat a > docs/b2/approval.md", LEAD, None, True),
     ("cd docs/b2 && cat a > board.md", LEAD, None, False),
+    ("sh -c 'cat a > CLAUDE.md'", LEAD, None, True),
+    ("eval 'cat a > CLAUDE.md'", LEAD, None, True),
+    ('bash -c "cd docs/b2 && cat a > approval.md"', LEAD, None, True),
+    ("sh -c 'cat a >> tests/scripts/test_b2_guard.py'", LEAD, None, True),
+    ("timeout 5 sh -c 'cat a 2> .claude/settings.json'", LEAD, None, True),
+    ("sh -c \"sh -c 'cat a > CLAUDE.md'\"", LEAD, None, True),
+    ("sh -c 'cat a > docs/b2/board.md'", LEAD, None, False),
+    ('sh -c "cat a > \'CLAUDE.md"', LEAD, None, True),
+    ("eval 'cat a > x\\'", LEAD, None, True),
     ("cat CLAUDE.md", LEAD, None, False),
     ("echo x > docs/b2/board.md", LEAD, None, False),
     ("python -c 'print(1)'", LEAD, None, True),
@@ -271,6 +280,16 @@ def _no_b1_marker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.parametrize(("command", "cwd", "agent", "blocked"), BASH_CASES)
 def test_bash_rules(command: str, cwd: str, agent: str | None, blocked: bool) -> None:
     assert _blocked(rules.check_bash, command, Path(cwd), agent) is blocked
+
+
+@pytest.mark.parametrize(
+    "command", ['sh -c "cat a > \'CLAUDE.md"', "eval 'cat a > x\\'"]
+)
+def test_a_body_that_will_not_parse_is_denied_with_a_reason(
+    command: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _blocked(rules.check_bash, command, Path(LEAD), None)
+    assert "body that will not parse" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(("tool", "tool_input", "agent", "blocked"), FILE_CASES)

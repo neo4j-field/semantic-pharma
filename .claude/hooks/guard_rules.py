@@ -355,11 +355,7 @@ def segments(command: str) -> list[list[str]]:
             continue
         if tok.isdigit() and nxt[:1] in {">", "<"}:
             continue
-        head = command_words(out[-1])
-        body_next = bool(nxt) and (
-            (not head and tok == "eval")
-            or (bool(head) and head[0] in SHELLS and bool(SHELL_C_FLAG.fullmatch(tok)))
-        )
+        body_next = bool(nxt) and opens_body(command_words(out[-1]), tok)
         out[-1].append(tok)
         if body_next:
             out.extend(segments(nxt))
@@ -367,11 +363,19 @@ def segments(command: str) -> list[list[str]]:
     return [seg for seg in out if seg]
 
 
+def opens_body(head: list[str], tok: str) -> bool:
+    """Whether the word after tok is a command body: `eval X` or `sh -c X`."""
+    if not head:
+        return tok == "eval"
+    return head[0] in SHELLS and bool(SHELL_C_FLAG.fullmatch(tok))
+
+
 def redirect_paths(command: str, cwd: Path) -> list[Path]:
     """The file after each `>`, `>>` or `&>` operator, resolved twice.
 
     Once from the start folder, and once from the folder the earlier cd
-    commands lead to, so `cd docs && cat a > b2/approval.md` is seen.
+    commands lead to, so `cd docs && cat a > b2/approval.md` is seen. The
+    body of `sh -c '...'` or `eval '...'` is walked the same way, from both.
     """
     tokens = tokens_of(command) or command.split()
     here, skip = cwd, False
@@ -392,8 +396,17 @@ def redirect_paths(command: str, cwd: Path) -> list[Path]:
                 here = resolve(here, cmd[1])
             words = []
         elif not (tok.isdigit() and nxt[:1] in {">", "<"}):
+            if target and opens_body(command_words(words), tok):
+                out += body_paths(nxt, (cwd, here))
             words.append(tok)
     return out
+
+
+def body_paths(body: str, bases: tuple[Path, Path]) -> list[Path]:
+    """The redirect targets in a sh -c or eval body, from each base folder."""
+    if tokens_of(body) is None:
+        block("a sh -c or eval body that will not parse is blocked")
+    return [p for base in dict.fromkeys(bases) for p in redirect_paths(body, base)]
 
 
 def write_targets(words: list[str]) -> list[str]:
