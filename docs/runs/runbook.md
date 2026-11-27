@@ -10,7 +10,8 @@ This file is the checklist the operator follows for MB1 and B1, step by step. [b
 ## Names used below
 
 - **`MAIN`:** `MAIN` is the main checkout, `/Users/ryanknight/projects/neo4j-field/semantic-pharma`. Every phase and every helper runs from its root.
-- **`S`:** `S` is the old scratch folder, `/Users/ryanknight/projects/neo4j-field/semantic-pharma-langgraph/fab2-scratch`. It holds the Aura database id file and the P0 and P1 outputs. New phases write nothing there.
+- **`S`:** `S` is the old scratch folder, `/Users/ryanknight/projects/neo4j-field/semantic-pharma-langgraph/fab2-scratch`. It holds the P0 and P1 outputs. No command below reads or writes it.
+- **Aura id file:** The Aura database id file is `runs-local/aura1-db-id.txt`, relative to `MAIN`. It is git-ignored. fab2 copied it from `S` on 2026-11-27.
 - **`RUN_SHA`:** `RUN_SHA` is the commit of the tag that `START_TAG` names in `scripts/runs/benchmark-checks.sh`. The commands below read it with `git rev-parse`. HEAD may be `RUN_SHA` or a docs-only commit after it.
 - **`SCRATCH`:** `SCRATCH` is one attempt folder, `runs-local/set-<N>`, relative to `MAIN`. `runs-local/` is git-ignored. Each fresh attempt gets a new `N`. A resume keeps the same folder. MB1 and B1 share one folder, because B1 compares its graph hash with the MB1 reference in it.
 - **Folder layout:** Inside `SCRATCH`, the phase log and watcher logs are in `<PHASE>/`. The results are in `results/<BATCH>/`. The freeze input file is `freeze/<BATCH>.inputs.sha256`. The console output is `<PHASE>.console`.
@@ -19,7 +20,7 @@ This file is the checklist the operator follows for MB1 and B1, step by step. [b
 
 - **No stalls:** End every command with `< /dev/null`. Wrap long runs in `/opt/homebrew/bin/timeout`. Exit code 124 means the run timed out, so report it.
 - **No prompts:** Use `git --no-pager`, `PAGER=cat` and `GIT_EDITOR=true`.
-- **Secrets:** Never print `.env` values, the Aura URI, host, user or password, the Aura database id, the Genie space id or the warehouse id. The Aura database id lives in `$S/aura1-db-id.txt` and is passed only as `$(cat ...)`. Never print a `reset: ...` log line, because it holds the Aura database id.
+- **Secrets:** Never print `.env` values, the Aura URI, host, user or password, the Aura database id, the Genie space id or the warehouse id. The Aura database id lives in `runs-local/aura1-db-id.txt` and is passed only as `$(cat ...)`. Never print a `reset: ...` log line, because it holds the Aura database id.
 - **Holdout:** Never print holdout questions, holdout answers or key values.
 - **Clean tree:** Outside `docs/` and `.claude/settings.json`, the checkout must match `RUN_SHA` with no untracked file. Any other change makes the clean check stop the phase.
 - **Aura and Fabric:** Never pause or delete Aura. Leave Fabric running. Never touch warehouse `1ad956697a680c71`.
@@ -52,12 +53,11 @@ Each helper only reads files and git. None makes a live call or prints a secret.
 The operator runs this from `MAIN`, in their own terminal. Set `N` first.
 
 ```bash
-S=/Users/ryanknight/projects/neo4j-field/semantic-pharma-langgraph/fab2-scratch
 cd /Users/ryanknight/projects/neo4j-field/semantic-pharma
 SCRATCH=runs-local/set-<N>
 RUN_SHA="$(git --no-pager rev-parse 'refs/tags/b1-start-2026-11-26^{commit}' < /dev/null)"
 PLAN=09528468016bbcbabd5725608a8e373d289efe70361aaea9d2e65d599af0fbce
-env -u NREF -u START_BLOCK -u CAP_USD -u CERT -u WATCHER AURA1_DB_ID="$(cat "$S/aura1-db-id.txt")" \
+env -u NREF -u START_BLOCK -u CAP_USD -u CERT -u WATCHER AURA1_DB_ID="$(cat runs-local/aura1-db-id.txt)" \
   PHASE=MB1 SCRATCH="$SCRATCH" RUN_SHA="$RUN_SHA" \
   MAIN_ENV="$PWD/.env" MAIN_DATA="$PWD/data" DEPLOY_PLAN_SHA="$PLAN" \
   DBX_PROFILE=azure-rk-knight GATEWAY_CHECK_USD=0.0002 \
@@ -68,7 +68,7 @@ It must print `READY`. Run the preflight as its own command. In one command with
 
 ```bash
 mkdir -p "$SCRATCH"
-rc=0; env -u NREF -u START_BLOCK -u CAP_USD -u CERT -u WATCHER AURA1_DB_ID="$(cat "$S/aura1-db-id.txt")" \
+rc=0; env -u NREF -u START_BLOCK -u CAP_USD -u CERT -u WATCHER AURA1_DB_ID="$(cat runs-local/aura1-db-id.txt)" \
   PHASE=MB1 SCRATCH="$SCRATCH" RUN_SHA="$RUN_SHA" \
   MAIN_ENV="$PWD/.env" MAIN_DATA="$PWD/data" DEPLOY_PLAN_SHA="$PLAN" \
   DBX_PROFILE=azure-rk-knight GATEWAY_CHECK_USD=0.0002 \
@@ -124,12 +124,11 @@ Then:
 The operator runs this from `MAIN`, in their own terminal. `N` is the MB1 folder number.
 
 ```bash
-S=/Users/ryanknight/projects/neo4j-field/semantic-pharma-langgraph/fab2-scratch
 cd /Users/ryanknight/projects/neo4j-field/semantic-pharma
 SCRATCH=runs-local/set-<N>
 RUN_SHA="$(git --no-pager rev-parse 'refs/tags/b1-start-2026-11-26^{commit}' < /dev/null)"
 PLAN=09528468016bbcbabd5725608a8e373d289efe70361aaea9d2e65d599af0fbce
-env -u NREF -u START_BLOCK -u CAP_USD -u CERT -u WATCHER AURA1_DB_ID="$(cat "$S/aura1-db-id.txt")" \
+env -u NREF -u START_BLOCK -u CAP_USD -u CERT -u WATCHER AURA1_DB_ID="$(cat runs-local/aura1-db-id.txt)" \
   PHASE=B1 SCRATCH="$SCRATCH" RUN_SHA="$RUN_SHA" \
   MAIN_ENV="$PWD/.env" MAIN_DATA="$PWD/data" DEPLOY_PLAN_SHA="$PLAN" \
   DBX_PROFILE=azure-rk-knight GATEWAY_CHECK_USD=0.0002 \
@@ -139,7 +138,7 @@ env -u NREF -u START_BLOCK -u CAP_USD -u CERT -u WATCHER AURA1_DB_ID="$(cat "$S/
 It checks the MB1 reference, the MB1 `done` line and that `$SCRATCH/B1` holds no file from an earlier start. It must print `READY`. Then, in the same shell:
 
 ```bash
-rc=0; env -u NREF -u START_BLOCK -u CAP_USD -u CERT -u WATCHER AURA1_DB_ID="$(cat "$S/aura1-db-id.txt")" \
+rc=0; env -u NREF -u START_BLOCK -u CAP_USD -u CERT -u WATCHER AURA1_DB_ID="$(cat runs-local/aura1-db-id.txt)" \
   PHASE=B1 SCRATCH="$SCRATCH" RUN_SHA="$RUN_SHA" \
   MAIN_ENV="$PWD/.env" MAIN_DATA="$PWD/data" DEPLOY_PLAN_SHA="$PLAN" \
   DBX_PROFILE=azure-rk-knight GATEWAY_CHECK_USD=0.0002 \
