@@ -367,14 +367,33 @@ def segments(command: str) -> list[list[str]]:
     return [seg for seg in out if seg]
 
 
-def redirect_targets(command: str) -> list[str]:
-    """The word after each `>`, `>>` or `&>` operator."""
+def redirect_paths(command: str, cwd: Path) -> list[Path]:
+    """The file after each `>`, `>>` or `&>` operator, resolved twice.
+
+    Once from the start folder, and once from the folder the earlier cd
+    commands lead to, so `cd docs && cat a > b2/approval.md` is seen.
+    """
     tokens = tokens_of(command) or command.split()
-    return [
-        tokens[i + 1]
-        for i, tok in enumerate(tokens[:-1])
-        if is_operator(tok) and ">" in tok and not is_operator(tokens[i + 1])
-    ]
+    here, skip = cwd, False
+    words: list[str] = []
+    out: list[Path] = []
+    for i, tok in enumerate(tokens):
+        nxt = tokens[i + 1] if i + 1 < len(tokens) else ""
+        target = bool(nxt) and not is_operator(nxt)
+        if skip:
+            skip = False
+        elif is_operator(tok) and (">" in tok or "<" in tok):
+            if ">" in tok and target:
+                out += [resolve(cwd, nxt), resolve(here, nxt)]
+            skip = target
+        elif is_operator(tok):
+            cmd = command_words(words)
+            if cmd[:1] == ["cd"] and len(cmd) > 1:
+                here = resolve(here, cmd[1])
+            words = []
+        elif not (tok.isdigit() and nxt[:1] in {">", "<"}):
+            words.append(tok)
+    return out
 
 
 def write_targets(words: list[str]) -> list[str]:
@@ -990,7 +1009,7 @@ def check_segment(words: list[str], cwd: Path, agent: str | None) -> None:
 
 def check_bash(command: str, cwd: Path, agent: str | None) -> None:
     check_text(command, agent)
-    check_pinned(redirect_targets(command), cwd)
+    check_pinned([str(p) for p in redirect_paths(command, cwd)], cwd)
     check_named_paths(command, cwd, agent)
     for raw in segments(command):
         if any(SECRET_NAME.search(tok) for tok in raw):
