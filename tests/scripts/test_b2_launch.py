@@ -1,0 +1,275 @@
+"""Behavior of scripts/b2/launch.py, watcher.py and wait_b1.py."""
+
+import hashlib
+import importlib.util
+import os
+import shutil
+import subprocess
+import sys
+import time
+from collections.abc import Callable
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+
+_B2 = Path(__file__).resolve().parents[2] / "scripts" / "b2"
+
+
+def _load(name: str) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(f"b2_{name}", _B2 / f"{name}.py")
+    if spec is None or spec.loader is None:
+        raise ImportError(name)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+launch = _load("launch")
+watcher = _load("watcher")
+wait_b1 = _load("wait_b1")
+PINNED = "CLAUDE.md"
+
+
+def _git(root: Path, *args: str) -> None:
+    subprocess.run(["git", *args], cwd=root, check=True, capture_output=True)
+
+
+@pytest.fixture
+def tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A throwaway lead tree on b2 with one pinned file and an approved record."""
+    root = tmp_path / "lead"
+    (root / "docs" / "b2").mkdir(parents=True)
+    _git(root, "init", "-q", "-b", "b2")
+    _git(root, "-c", "user.name=t", "-c", "user.email=t@example.com",
+         "commit", "-q", "--allow-empty", "--no-gpg-sign", "-m", "base")  # fmt: skip
+    (root / PINNED).write_text("rules\n")
+    digest = hashlib.sha256(b"rules\n").hexdigest()
+    (root / "docs/b2/approval.md").write_text(
+        f"# Approval\n\n**Status:** APPROVED\n\n```\n{digest}  {PINNED}\n```\n"
+    )
+    state = root / "runs-local" / "b2"
+    for name, value in {
+        "ROOT": root,
+        "WP": tmp_path / "wp",
+        "STATE": state,
+        "SESSION_FILE": state / "lead-session-id",
+        "STAGE_STOP": state / "stage-stop",
+        "APPROVAL": root / "docs/b2/approval.md",
+        "BOARD": root / "docs/b2/board.md",
+        "AUDIT": root / "docs/b2/audit-log.md",
+        "BLOCKED": root / "docs/b2/blocked.md",
+    }.items():
+        monkeypatch.setattr(launch, name, value)
+    return root
+
+
+def test_setup_makes_the_folders_and_logs(
+    tree: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert launch.main(["setup"]) == 0
+    assert (
+        capsys.readouterr().out == "setup ok: on b2, no .env, 1 pinned hashes match\n"
+    )
+    assert launch.WP.is_dir()
+    assert launch.BOARD.read_text() == launch.BOARD_HEAD
+    assert "1 pinned hashes match" in launch.AUDIT.read_text()
+
+
+def _not_approved(root: Path) -> None:
+    path = root / "docs/b2/approval.md"
+    path.write_text(path.read_text().replace("APPROVED", "NOT APPROVED"))
+
+
+REFUSALS: list[tuple[Callable[[Path], object], str]] = [
+    (_not_approved, "does not say **Status:** APPROVED"),
+    (lambda root: (root / PINNED).write_text("changed\n"), "CLAUDE.md does not match"),
+    (lambda root: (root / PINNED).unlink(), "CLAUDE.md does not match"),
+    (lambda root: (root / ".env").write_text("A=1\n"), "the worktree has a .env"),
+    (lambda root: _git(root, "switch", "-q", "-c", "main"), "is on main, not b2"),
+]
+
+
+@pytest.mark.parametrize(("change", "reason"), REFUSALS)
+def test_setup_refuses(
+    tree: Path,
+    capsys: pytest.CaptureFixture[str],
+    change: Callable[[Path], object],
+    reason: str,
+) -> None:
+    change(tree)
+    assert launch.main(["setup"]) == 1
+    assert reason in capsys.readouterr().err
+    assert not launch.WP.exists()
+
+
+def test_next_needs_the_stage_marker(
+    tree: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert launch.main(["next"]) == 1
+    assert "no stage stop marker" in capsys.readouterr().err
+
+
+def test_bad_command_exits_2() -> None:
+    assert launch.main(["launch-everything"]) == 2
+    assert launch.main([]) == 2
+
+
+def test_the_lead_runs_in_dont_ask_with_project_settings_only() -> None:
+    cmd = launch.lead_command("--session-id", "abc", "go")
+    assert cmd[cmd.index("--permission-mode") + 1] == "dontAsk"
+    assert cmd[cmd.index("--setting-sources") + 1] == "project,local"
+    assert cmd[cmd.index("--model") + 1] == launch.persona_value("model")
+    assert "-eGIT_TERMINAL_PROMPT=0" in cmd
+    assert cmd[-3:] == ["--session-id", "abc", "go"]
+
+
+def test_launch_and_watcher_share_the_nudge() -> None:
+    assert launch.NUDGE == watcher.NUDGE
+    assert launch.LEAD_TMUX == watcher.LEAD_TMUX
+
+
+@pytest.fixture
+def watched(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Point the watcher at tmp files and record its notices and resumes."""
+    calls: list[str] = []
+    for name in ("LOG", "SESSION_FILE", "STAGE_STOP", "B1_DONE", "B1_CONSOLE"):
+        monkeypatch.setattr(watcher, name, tmp_path / name.lower())
+    monkeypatch.setattr(watcher, "SCRATCH", tmp_path / "scratch")
+    monkeypatch.setattr(watcher, "CODEX_LOGS", tmp_path / "codex-logs")
+    monkeypatch.setattr(watcher, "notice", lambda text: calls.append(f"notice {text}"))
+    monkeypatch.setattr(watcher, "nudge", lambda: calls.append("nudge"))
+    return calls
+
+
+def test_stage_marker_logs_once_and_holds_the_lead(
+    watched: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    watcher.STAGE_STOP.write_text("2\n")
+    watcher.SESSION_FILE.write_text("sid\n")
+    monkeypatch.setattr(watcher, "processes", list)
+    state = watcher.State()
+    watcher.check_lead(state, 0.0)
+    watcher.check_lead(state, 0.0)
+    assert watched == ["notice stage 2 done"]
+    assert state.resumes == []
+
+
+# (lead process args, child process name, idle seconds, expected action)
+LEAD_CASES = [
+    (("node",), "zsh", 0.0, "resume"),
+    (("claude", "--resume", "sid"), "caffeinate", 3600.0, "nudge"),
+    (("claude", "--resume", "sid"), "zsh", 3600.0, None),
+    (("claude", "--resume", "sid"), "caffeinate", 60.0, None),
+    (("/x/claude", "--session-id", "other"), "caffeinate", 0.0, "resume"),
+]
+
+
+@pytest.mark.parametrize(("lead", "child", "idle", "action"), LEAD_CASES)
+def test_lead_check(
+    watched: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    lead: tuple[str, ...],
+    child: str,
+    idle: float,
+    action: str | None,
+) -> None:
+    watcher.SESSION_FILE.write_text("sid\n")
+    procs = [watcher.Proc(10, 1, lead), watcher.Proc(11, 10, (child,))]
+    monkeypatch.setattr(watcher, "processes", lambda: procs)
+    monkeypatch.setattr(watcher, "idle_for", lambda sid, now: idle)
+    monkeypatch.setattr(watcher, "resume", lambda state, now: watched.append("resume"))
+    watcher.check_lead(watcher.State(), 0.0)
+    assert watched == ([action] if action else [])
+
+
+def test_resume_stops_after_three_an_hour(
+    watched: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runs: list[list[str]] = []
+
+    def fake_run(cmd: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        runs.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(watcher.subprocess, "run", fake_run)
+    state = watcher.State()
+    for minute in range(5):
+        watcher.resume(state, minute * 60.0)
+    assert len(runs) == 3
+    assert runs[0][-1] == "resume"
+    assert watched == [
+        "notice stop: the lead died 3 times in an hour, so no more resumes"
+    ]
+    watcher.resume(state, 3700.0)
+    assert len(runs) == 4
+
+
+@pytest.mark.parametrize(
+    ("end", "check_out", "done", "notices"),
+    [
+        ("exit 1", "", False, ["notice B1 stop: the console ends in 'exit 1'"]),
+        ("exit 0", "ALL PASS\n", True, ["notice B1 done: phase check ALL PASS, "
+                                        "wrote the B1 done marker"]),
+        ("exit 0", "FAIL\n", False, ["notice B1 console ends in exit 0 but phase "
+                                     "check exit 0"]),
+        ("block 2 of 3", "", False, []),
+    ],
+)  # fmt: skip
+def test_b1_check(
+    watched: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    end: str,
+    check_out: str,
+    done: bool,
+    notices: list[str],
+) -> None:
+    def fake_run(cmd: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(cmd, 0, stdout=check_out)
+
+    monkeypatch.setattr(watcher.subprocess, "run", fake_run)
+    watcher.B1_CONSOLE.write_text(f"audited 60 runs\n{end}\n")
+    state = watcher.State()
+    watcher.check_b1(state)
+    watcher.check_b1(state)
+    assert watcher.B1_DONE.exists() is done
+    assert watched == notices
+
+
+@pytest.mark.skipif(shutil.which("lsof") is None, reason="no lsof")
+def test_stall_only_for_an_old_log_a_process_holds_open(watched: list[str]) -> None:
+    folder = watcher.SCRATCH / "runs"
+    folder.mkdir(parents=True)
+    held, closed, fresh = (folder / f"{n}.log" for n in ("held", "closed", "fresh"))
+    for path in (held, closed, fresh):
+        path.write_text("line\n")
+    old = time.time() - 1200
+    for path in (held, closed):
+        os.utime(path, (old, old))
+    state = watcher.State()
+    with held.open(), fresh.open():
+        watcher.check_stalls(state, time.time())
+        watcher.check_stalls(state, time.time())
+    assert watched == [f"notice stall: {held} has no new line for 20 minutes"]
+
+
+@pytest.mark.parametrize(
+    ("done", "console", "expected"),
+    [
+        (True, "exit 1\n", 0),
+        (False, "audited\nexit 1\n", 1),
+        (False, "audited\nexit 0\n", None),
+        (False, "block 1 running\n", None),
+        (False, None, None),
+    ],
+)
+def test_wait_b1_state(
+    tmp_path: Path, done: bool, console: str | None, expected: int | None
+) -> None:
+    marker, log = tmp_path / "b1-done", tmp_path / "B1.console"
+    if done:
+        marker.write_text("x\n")
+    if console is not None:
+        log.write_text(console)
+    assert wait_b1.b1_state(marker, log) == expected

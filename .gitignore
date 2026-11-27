@@ -242,3 +242,5 @@ eval/results/*/human_review_key.csv
 # Smoke batches are test runs, not results. They stay untracked.
 eval/results/SMOKE*/
 /runs-local/
+# The B2 fast check writes its result here.
+/.fast-checks.txt

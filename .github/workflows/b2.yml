@@ -1,0 +1,51 @@
+# The B2 merge gate on every push of b2 or a wp/<name> branch.
+#
+# It runs the same fast check the lead merges on: the offline checks, the line
+# budgets and the scope fence. The fence and the budgets diff against b2, so
+# the job fetches the full history and makes a local b2 from origin/b2. No step
+# needs a secret or reaches Databricks, Fabric, Aura or a model.
+name: B2
+
+on:
+  push:
+    branches: [b2, "wp/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: b2-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fast-checks:
+    name: Fast checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.9"
+
+      - name: Install
+        run: uv sync --locked
+
+      - name: Make a local b2
+        run: |
+          if [ "$(git rev-parse --abbrev-ref HEAD)" != b2 ]; then
+            git branch -f b2 origin/b2
+          fi
+
+      - name: Fast checks
+        run: uv run --no-sync python scripts/b2/fast_checks.py < /dev/null
+
+      - name: Show the result
+        if: always()
+        run: cat .fast-checks.txt

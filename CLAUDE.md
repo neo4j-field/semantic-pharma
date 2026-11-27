@@ -1,52 +1,129 @@
-# Agent rules for semantic-pharma
+# Agent rules for B2
 
-These rules come from the lessons at the top of `langgraph.md`. They apply to every session that changes code in this repository.
+These rules apply to every session in the B2 worktree: the lead, every builder, reviewer, question author and key checker. The plan is `docs/plans/fix-benchmarking-plan.md` and the proposal is `docs/plans/fix-benchmarking.md`. The operator approved both once, with the setup files pinned in `docs/b2/approval.md`.
+
+## Key requirements
+
+### Keep the plan current
+
+- Only the lead edits the plan. It holds the status of every phase.
+- The lead updates the plan when a phase starts, when a checklist item is done, when a track stops and when a phase ends. Each update carries the time from `date -u`.
+- Adding or removing work changes the scope, so it goes to `docs/b2/blocked.md`, not into the plan.
+- The lead does not start the next phase until the plan shows the current one Complete or Blocked.
+
+### Stages
+
+- B2 runs in stages of 4 to 5 hours, as the plan's Stages section says. The operator starts each stage, and a stage start is a go to continue, not a new approval.
+- At the end of a stage the lead commits `docs/b2/stages/stage-<n>.md`, writes the stage number to `runs-local/b2/stage-stop` and stops. The operator starts the next stage with `uv run python scripts/b2/launch.py next`.
+
+### Keep the implementation simple and in scope
+
+- The proposal's section 6 list and section 9 steps are the whole scope. An idea outside them goes under "Later" in the audit log, not into code.
+- Write the least code that meets the brief's acceptance rules. A maintained library or stock tool beats hand-written code.
+- Each acceptance rule gets one test. Edge cases of one rule go in one table-driven test. A review fix extends an existing test. One-off scripts get no tests.
+- Add no option, flag, setting, abstraction or process code that the plan does not name.
+- The fast check holds a line budget ratchet and a scope fence. The approval record gives the budgets, and each brief in `docs/b2/briefs/` lists the paths its branch may touch.
+
+## Roles
+
+- **Lead:** One long-lived session. It plans, briefs, starts subagents, merges into `b2`, and keeps the board, the audit log and `blocked.md`. It never writes product code. Its persona is `.claude/personas/lead.md`.
+- **Watcher:** A plain script with no model. It writes the B1 done marker, resumes or nudges the lead, and logs stalls to `runs-local/b2/watcher.log`. It leaves the lead alone while the stage stop marker `runs-local/b2/stage-stop` exists.
+- **Builder, reviewer, question author, key checker:** These are subagents in `.claude/agents/`. Builders and authors cannot start subagents. The reviewer is read only.
+- **GPT author and key checker:** Codex does this half. Only the lead runs it, through `scripts/b2/codex-run.sh`.
+
+## Questions and blocks
+
+- There are no dialogs and no sem1. A question or a block goes to `docs/b2/blocked.md` as one entry. Work goes on in every track that does not depend on it.
+- The approval counts as the discussion for every fix inside the approved plan. A fix that changes scope goes to `blocked.md`.
+- Never edit memory, user settings or any setup file pinned in the approval record.
+
+## Stop rules
+
+The lead stops a track and writes one `blocked.md` entry when any of these happen:
+
+- A step needs money beyond the approved caps.
+- A live action is not on the approved list.
+- A new dependency is not on the approved list.
+- A change outside `docs/` is needed after B2.a starts.
+- The pilot shows a ceiling a second time.
+- P0 fails twice.
+- A section fails its go rules twice.
+- A live step fails twice.
+- A review is still open after 2 fix rounds on a branch that B2 needs.
+
+## Never
+
+- Aura is never paused. Warehouse `1ad956697a680c71` is never touched. No teardown, no grant to a new principal and no resource delete.
+- Never read or name `.env`, `.envrc`, `~/.databrickscfg`, `$PHARMA_SECRETS_DIR` or `~/.config/semantic-pharma`.
+- Never push `main`, force push, delete a remote branch, or delete a tag. The tag never moves after B2.a starts.
+- Never write in the main checkout at `~/projects/neo4j-field/semantic-pharma`. B1 runs there.
+
+## Permissions
+
+- Every session runs in the `dontAsk` mode with only the project and local settings. An action the allow list names runs. Any other action is denied at once and never prompts.
+- The allow list and the guard hook guard against accidents, not intent. They read command text, so they cannot stop a determined workaround. The live boundary is that no credentials are in reach of a session, plus the fixed live scripts in `scripts/live/`.
+- A denied command is a finding, not a puzzle. Never retry it another way. Report it, or write a `blocked.md` entry.
+- Do not use `rtk` commands. The user-level `CLAUDE.md` imports `RTK.md`, but RTK is off in B2.
+- Python runs only the fixed scripts in `scripts/b2/` and `scripts/live/`, as `uv run python scripts/b2/<script>.py`, plus the checks through `uv run`. There is no open `uv run python`. The two authors run `duck.py` and `check_questions.py` with the author venv, in the exact shapes their agent files give.
+- Write files with the Edit and Write tools, not with shell redirects.
+- Run git in the worktree you are in. Do not use `git -C` or `git --no-pager`. The launch env already sets `PAGER=cat`.
+
+## Paths
+
+- **Lead worktree:** `~/projects/neo4j-field/semantic-pharma-b2`, on branch `b2`.
+- **Builder worktrees:** `~/projects/neo4j-field/semantic-pharma-b2-wp/<name>`, on branch `wp/<name>`. The lead makes one with `uv run python scripts/b2/worktree.py builder <name>`.
+- **Author view:** `~/projects/neo4j-field/semantic-pharma-b2-wp/author-view`, made with `uv run python scripts/b2/worktree.py author`. It is a plain copied folder, not a git worktree. It holds only the business spec, the data dictionary, the author examples, the data, `duck.py` and `check_questions.py`.
+- **Author venv:** `~/projects/neo4j-field/semantic-pharma-b2-wp/author-venv` holds only `duckdb`, `sqlglot`, `pydantic` and `pyyaml`. It is not the project venv.
+- **Scratch:** `~/projects/neo4j-field/semantic-pharma-b2-scratch` holds run and probe logs and the B1 markers.
+- **Sealed question area:** `~/projects/neo4j-field/semantic-pharma-b2-sealed` sits outside git. The question author uses only `question-author/`, the key checker only `key-checker/`, and Codex only `codex/`. Builders and reviewers never read it.
 
 ## Library first
 
-- Before writing a parser, client, retry loop, tokenizer, or config reader, search the vendor SDKs and PyPI for a maintained library. Record what you found in the change description.
-- Use the Databricks SDK for Databricks auth. Read `~/.databrickscfg` profiles only through `pharma_settings/databricks_profiles.py`. Do not add another reader.
+- Before writing a parser, client, retry loop, tokenizer or config reader, search the vendor SDKs and PyPI for a maintained library. Record what you found in the report.
+- Use the Databricks SDK for Databricks auth. Read `~/.databrickscfg` profiles only through `pharma_settings/databricks_profiles.py`.
 - Do not parse `az` or `fab` text output. Use an SDK or REST API, or request JSON output and validate it.
-- A new dependency needs user approval before it is added.
+- A new dependency outside the library plan in `langgraph.md` is a stop rule.
 
 ## Typed boundaries
 
-- Values that pass between modules have declared types. Use frozen dataclasses for internal values. Use Pydantic models where outside data enters the code, such as keys, records, tool envelopes, and CLI or API output.
+- Values that pass between modules have declared types. Use frozen dataclasses for internal values and Pydantic models where outside data enters the code.
 - Do not pass `dict[str, Any]` between modules in new code.
 - A failed read raises an error. Never return an empty value that looks like "not found".
-- Load the `python-focus` skill before writing or changing Python.
+- Load the `python-focus` skill before writing or changing Python. Load `no-emdash` before writing docs.
 
-## Tests first
+## Tests and checks
 
 - Write the acceptance rules and a failing test before the code. Use a recorded fixture for anything that calls a live service.
-- Run the offline checks before any live check: `uv run pytest`, `uv run ruff check`, `uv run ruff format --check`, and `uv run mypy`.
-- A test checks behavior, not only that IDs or keys exist. Committed generated files must match a fresh build.
-- Do not add a regex to handle one more answer wording. If prose needs parsing, raise it with the user as a design question.
+- The gate is `uv run python scripts/b2/fast_checks.py`. It runs pytest, ruff check, the format check, mypy and the import contracts, then the line budgets and the scope fence. It writes `.fast-checks.txt`. Exit 3 means no check slot came free, so run it again.
+- A test checks behavior, not only that IDs or keys exist.
+- Do not add a regex to handle one more answer wording.
+- Docker tests wait until B1 ends. Run one container at a time, after `docker ps` shows none.
 
-## Small changes
+## Git
 
-- Each file has one owner at a time. Do not edit files another session owns.
-- Keep each change small enough for one review round, about 400 changed lines.
-- Measure before optimizing. Profile with `cProfile` or `pyinstrument`, and add a time budget test for any path that was slow.
+- Stage by path: `git add <file>`, then `git commit`. Never `git add -A`, `git add .` or `git commit -a`.
+- The lead's worktree stays on `b2`. Lead commits on `b2` hold only `docs/`, plus `eval/questions/` for the C-5 import. Every other change goes through a `wp/<name>` branch, a review and a merge.
+- The lead pushes `b2` and a builder pushes its own `wp/<name>` branch, both to `origin`, so CI runs. The operator merges and pushes `main`.
+- Never stash, hard reset or clean in the lead's worktree. Never run `git gc` or a prune.
 
 ## No stalls
 
-A command that waits for input never exits, so no notice ever comes and the agent waits forever. Every session and every subagent follows these rules:
+A command that waits for input never exits, so no notice ever comes and the session waits forever. Every session and every subagent follows these rules, and every brief copies them:
 
-- End every script or long command with `< /dev/null`. A stray `cat` or prompt then gets end of input and exits.
-- Wrap every run that can take more than a minute in `timeout`, for example `timeout 900 uv run python mutants.py < /dev/null`. It is at /opt/homebrew/bin/timeout. Exit code 124 means the run timed out. Report it.
-- Start shell scripts with `set -euo pipefail`, so an unset variable raises an error instead of reading input.
-- Never prompt. Use `GIT_EDITOR=true`, `git --no-pager`, `PAGER=cat` and `-y` flags.
-- Mutant, replay and probe scripts write one line per step to a log file in scratch. If a background run's log gains no line for 10 minutes, check it with `ps -o pid,etime,stat,command`, stop it, and report.
-- A parent agent watches its subagents' logs the same way.
-- Copy these rules into every subagent brief.
+- End every script or long command with `< /dev/null`. A stray prompt then gets end of input and exits.
+- Wrap every run that can take more than a minute in `timeout`, for example `timeout 900 uv run pytest tests/pharma_eval < /dev/null`. Exit code 124 means the run timed out. Report it.
+- The one exception is `scripts/b2/codex-run.sh`. It applies its own timeout, and a wrapped call does not match its allow rule. `wait_b1.py` also applies its own 8-hour timeout.
+- Start shell scripts with `set -euo pipefail`.
+- Never prompt. The launch env sets `GIT_EDITOR=true`, `PAGER=cat`, `GIT_TERMINAL_PROMPT=0` and no gpg signing. Use `-y` flags where a tool asks.
+- Run and probe scripts write one line per step to a log file in scratch. If a background run's log gains no line for 10 minutes, check it with `ps -o pid,etime,stat,command`, stop it, and report.
+- The lead watches its subagents' logs the same way.
 
-## Questions and standing approvals
+## Codex
 
-- Send questions to sem1, not the user. sem1 answers design, scope, ownership and review questions, and takes the rest to the user.
-- Fixes that fab1, fab2 or sem1 decide in review are approved. Implement them without asking.
-- The user approves these in advance, for every session:
-  - Running the Docker tests, when `docker ps` shows no running container first. Run them one session at a time.
-  - Adding a dependency named in the library plan in `langgraph.md`: `pydantic`, `sqlglot`, `hypothesis`, `azure-identity`, `azure-mgmt-databricks`, `msgraph-sdk` and `azure-storage-file-datalake`.
-  - Committing fixes directly on `main` in the main checkout. With one session, no branch or worktree is needed. Every push still needs the user.
-- Everything else that needs approval still goes to the user: other dependencies, live or paid calls, and load, deploy, grant or teardown actions.
+- The lead runs Codex only through `~/projects/neo4j-field/semantic-pharma-b2/scripts/b2/codex-run.sh <author|revise|key|rekey> <brief> [folder] < /dev/null`, in the background and with no `timeout` wrapper. No session runs `ug` or `codex` directly, and the guard hook denies both. Codex works in the sealed `codex/` folder and reads its inputs by absolute path from the author view.
+- The run budget is 1 authoring run, 4 revision runs, 2 keying runs and 3 rekey runs. Each run gets 2 attempts, one try and one retry. The script counts the attempts in the sealed budget file and refuses a third one. The audit log records each run.
+- A run succeeds only with exit 0, which means the question validator passed on its outputs. A run that exits 0 but fails the validator is a failed attempt.
+- An auth failure is an infra stop, exit 5. It uses no attempt, goes to the watcher log and `blocked.md`, and never starts the Claude fallback. Only a model-side failure counts toward the fallback.
+- If Codex fails twice on one run, the Claude author writes the rest of that half and a fresh Claude key checker keys it, so those keys are same-model keys. Each question's author field records who wrote it.
+- After each Codex run and each Claude key checker run, the lead runs `scripts/b2/codex-readcheck.sh`. It prints only paths, never question text.
+- The lead copies only the question text into the key checker's folder. A checker never sees the other model's SQL or route key until both keys exist.

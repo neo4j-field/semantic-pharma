@@ -1,0 +1,299 @@
+"""Start and look after the B2 lead. Adapted from the kit's .claude/team.py.
+
+    uv run python scripts/b2/launch.py setup    check the worktree, make the folders
+    uv run python scripts/b2/launch.py start    start the watcher, then the lead
+    uv run python scripts/b2/launch.py status   lead, watcher, blocks and board
+    uv run python scripts/b2/launch.py attach   open the lead's tmux session here
+    uv run python scripts/b2/launch.py resume   resume the lead with the nudge
+    uv run python scripts/b2/launch.py next     start the next stage
+    uv run python scripts/b2/launch.py stop     stop the lead and the watcher
+
+It never prompts, and every command is safe to repeat. setup and start check
+that the worktree is on b2, has no .env, and matches every pinned hash in the
+approval record, and that the record is approved. The lead and the watcher run
+in detached tmux sessions. The lead runs in the dontAsk mode with only the
+project and local settings, a fixed session id and the launch git env, so no
+git command can prompt. resume and next refuse while a lead process holds that
+session id, so two leads never share one conversation. next needs the stage
+stop marker the lead writes at the end of a stage. Exit 0 is done, 1 is a
+refusal, 2 is a bad command.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import hashlib
+import os
+import re
+import subprocess
+import sys
+import uuid
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+WP = ROOT.parent / f"{ROOT.name}-wp"
+STATE = ROOT / "runs-local" / "b2"
+SESSION_FILE = STATE / "lead-session-id"
+STAGE_STOP = STATE / "stage-stop"
+PERSONA = ROOT / ".claude" / "personas" / "lead.md"
+APPROVAL = ROOT / "docs" / "b2" / "approval.md"
+BOARD = ROOT / "docs" / "b2" / "board.md"
+AUDIT = ROOT / "docs" / "b2" / "audit-log.md"
+BLOCKED = ROOT / "docs" / "b2" / "blocked.md"
+WATCHER = ROOT / "scripts" / "b2" / "watcher.py"
+TRANSCRIPTS = Path.home() / ".claude" / "projects"
+CLAUDE = str(Path.home() / ".local" / "bin" / "claude")
+UCODE_SETTINGS = str(Path.home() / ".claude" / "ucode-settings.json")
+TMUX = "/opt/homebrew/bin/tmux"
+LEAD_TMUX = "b2-lead"
+WATCHER_TMUX = "b2-watcher"
+BRANCH = "b2"
+APPROVED = "**Status:** APPROVED"
+HASH_LINE = re.compile(r"^([0-9a-f]{64})  (\S+)$", re.MULTILINE)
+GIT_ENV = {
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "ssh -o BatchMode=yes",
+    "GIT_EDITOR": "true",
+    "PAGER": "cat",
+    "GIT_CONFIG_COUNT": "2",
+    "GIT_CONFIG_KEY_0": "commit.gpgsign",
+    "GIT_CONFIG_VALUE_0": "false",
+    "GIT_CONFIG_KEY_1": "tag.gpgsign",
+    "GIT_CONFIG_VALUE_1": "false",
+}
+KICKOFF = (
+    "You are the B2 lead. Read CLAUDE.md and docs/plans/fix-benchmarking-plan.md, "
+    "then start Phase 2."
+)
+NEXT_KICKOFF = (
+    "The operator started stage {next}. Read docs/b2/board.md, docs/b2/audit-log.md, "
+    "docs/b2/blocked.md and docs/b2/stages/stage-{stage}.md first, then go on "
+    "with the plan."
+)
+# The same text as watcher.py's NUDGE; a test keeps the two equal.
+NUDGE = (
+    "Watcher nudge: you look idle. Read docs/b2/board.md, docs/b2/audit-log.md "
+    "and docs/b2/blocked.md, then go on with the plan."
+)
+BOARD_HEAD = (
+    "# B2 board\n\n"
+    "| Branch | Track | Brief | Owned paths | State | Tip | Round |\n"
+    "|---|---|---|---|---|---|---|\n"
+)
+AUDIT_HEAD = "# B2 audit log\n\n"
+
+
+class RefusedError(Exception):
+    """A check failed. The message says which."""
+
+
+def run(*args: str, check: bool = False) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        args,
+        cwd=ROOT,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=check,
+    )
+
+
+def stamp() -> str:
+    return dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def hash_failures() -> list[str]:
+    text = APPROVAL.read_text(encoding="utf-8")
+    pins = HASH_LINE.findall(text)
+    if not pins:
+        return ["the approval record lists no hashes"]
+    return [
+        f"{path} does not match its pinned hash"
+        for digest, path in pins
+        if not (ROOT / path).is_file()
+        or hashlib.sha256((ROOT / path).read_bytes()).hexdigest() != digest
+    ]
+
+
+def check_tree() -> int:
+    """Raise RefusedError unless the worktree may start the lead. Return the pins."""
+    branch = run("git", "rev-parse", "--abbrev-ref", "HEAD", check=True).stdout.strip()
+    if branch != BRANCH:
+        raise RefusedError(f"the worktree is on {branch}, not {BRANCH}")
+    if (ROOT / ".env").exists():
+        raise RefusedError("the worktree has a .env")
+    if APPROVED not in APPROVAL.read_text(encoding="utf-8").splitlines():
+        raise RefusedError(f"the approval record does not say {APPROVED}")
+    failures = hash_failures()
+    if failures:
+        raise RefusedError("; ".join(failures))
+    return len(HASH_LINE.findall(APPROVAL.read_text(encoding="utf-8")))
+
+
+def setup() -> None:
+    pins = check_tree()
+    WP.mkdir(parents=True, exist_ok=True)
+    STATE.mkdir(parents=True, exist_ok=True)
+    if not BOARD.exists():
+        BOARD.write_text(BOARD_HEAD, encoding="utf-8")
+    if not AUDIT.exists():
+        line = f"- {stamp()} setup: on {BRANCH}, no .env, {pins} pinned hashes match.\n"
+        AUDIT.write_text(AUDIT_HEAD + line, encoding="utf-8")
+    print(f"setup ok: on {BRANCH}, no .env, {pins} pinned hashes match")
+
+
+def persona_value(key: str) -> str:
+    found = re.search(rf"^{key}:\s*(\S+)", PERSONA.read_text(encoding="utf-8"), re.M)
+    if not found:
+        raise RefusedError(f"the lead persona has no {key}: line")
+    return found.group(1)
+
+
+def lead_command(*tail: str) -> list[str]:
+    env = [f"-e{key}={value}" for key, value in GIT_ENV.items()]
+    return [
+        TMUX, "new-session", "-d", "-s", LEAD_TMUX, "-c", str(ROOT), *env,
+        CLAUDE,
+        "--settings", UCODE_SETTINGS,
+        "--setting-sources", "project,local",
+        "--append-system-prompt-file", str(PERSONA),
+        "--model", persona_value("model"),
+        "--effort", persona_value("effort"),
+        "--permission-mode", "dontAsk",
+        "--add-dir", str(WP),
+        *tail,
+    ]  # fmt: skip
+
+
+def session_id() -> str:
+    if not SESSION_FILE.is_file():
+        raise RefusedError("no lead session id yet; run start first")
+    return SESSION_FILE.read_text(encoding="utf-8").strip()
+
+
+def lead_alive(sid: str) -> bool:
+    out = run("ps", "-axo", "command=", check=True).stdout
+    return any(
+        words and Path(words[0]).name == "claude" and sid in words
+        for words in (line.split() for line in out.splitlines())
+    )
+
+
+def has_session(name: str) -> bool:
+    return run(TMUX, "has-session", "-t", name).returncode == 0
+
+
+def start_watcher() -> None:
+    if has_session(WATCHER_TMUX):
+        print("watcher: already running")
+        return
+    cmd = [TMUX, "new-session", "-d", "-s", WATCHER_TMUX, "-c", str(ROOT)]
+    run(*cmd, sys.executable, str(WATCHER), check=True)
+    print("watcher: started")
+
+
+def start() -> None:
+    check_tree()
+    start_watcher()
+    if SESSION_FILE.is_file():
+        state = "running" if lead_alive(session_id()) else "not running"
+        print(f"lead: started before and {state}; use resume or status")
+        return
+    sid = str(uuid.uuid4())
+    STATE.mkdir(parents=True, exist_ok=True)
+    SESSION_FILE.write_text(sid + "\n", encoding="utf-8")
+    run(*lead_command("--session-id", sid, KICKOFF), check=True)
+    print(f"lead: started in tmux session {LEAD_TMUX}, session id {sid}")
+
+
+def resume_with(text: str) -> None:
+    sid = session_id()
+    if lead_alive(sid):
+        raise RefusedError("a lead process already holds the session id")
+    if has_session(LEAD_TMUX):
+        run(TMUX, "kill-session", "-t", LEAD_TMUX, check=True)
+    run(*lead_command("--resume", sid, text), check=True)
+    print(f"lead: resumed session {sid} in tmux session {LEAD_TMUX}")
+
+
+def next_stage() -> None:
+    if not STAGE_STOP.is_file():
+        raise RefusedError("no stage stop marker; the lead has not ended a stage")
+    stage = int(STAGE_STOP.read_text(encoding="utf-8").strip())
+    text = NEXT_KICKOFF.format(stage=stage, next=stage + 1)
+    sid = session_id()
+    STAGE_STOP.unlink()
+    if lead_alive(sid):
+        run(TMUX, "send-keys", "-t", LEAD_TMUX, "-l", text, check=True)
+        run(TMUX, "send-keys", "-t", LEAD_TMUX, "Enter", check=True)
+        print(f"lead: sent the stage {stage + 1} kickoff")
+    else:
+        resume_with(text)
+
+
+def status() -> None:
+    sid = (
+        SESSION_FILE.read_text(encoding="utf-8").strip()
+        if SESSION_FILE.is_file()
+        else ""
+    )
+    print(f"lead: {'alive' if sid and lead_alive(sid) else 'not running'} {sid}")
+    print(f"watcher: {'alive' if has_session(WATCHER_TMUX) else 'not running'}")
+    folder = TRANSCRIPTS / re.sub(r"[^A-Za-z0-9]", "-", str(ROOT))
+    files = (
+        [folder / f"{sid}.jsonl", *(folder / sid / "subagents").glob("*")]
+        if sid
+        else []
+    )
+    times = [p.stat().st_mtime for p in files if p.is_file()]
+    last = (
+        dt.datetime.fromtimestamp(max(times), dt.UTC).isoformat() if times else "none"
+    )
+    print(f"last activity: {last}")
+    if STAGE_STOP.is_file():
+        print(
+            f"stage stop marker: stage {STAGE_STOP.read_text(encoding='utf-8').strip()}"
+        )
+    for path, label in ((BLOCKED, "blocked"), (BOARD, "board")):
+        lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+        rows = [ln for ln in lines if ln.startswith(("- ", "| ")) and "---" not in ln]
+        print(f"{label}: {len(rows)} entries")
+        for row in rows:
+            print(f"  {row}")
+
+
+def stop() -> None:
+    for name in (LEAD_TMUX, WATCHER_TMUX):
+        if has_session(name):
+            run(TMUX, "kill-session", "-t", name, check=True)
+            print(f"{name}: stopped")
+        else:
+            print(f"{name}: not running")
+
+
+def main(argv: list[str]) -> int:
+    commands = {
+        "setup": setup,
+        "start": start,
+        "status": status,
+        "resume": lambda: resume_with(NUDGE),
+        "next": next_stage,
+        "stop": stop,
+    }
+    name = argv[0] if len(argv) == 1 else ""
+    if name == "attach":
+        os.execv(TMUX, [TMUX, "attach", "-t", LEAD_TMUX])  # noqa: S606
+    if name not in commands:
+        print((__doc__ or "").split("\n\n")[1], file=sys.stderr)
+        return 2
+    try:
+        commands[name]()
+    except RefusedError as err:
+        print(f"{name} refused: {err}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
