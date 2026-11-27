@@ -7,10 +7,23 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 - 2026-11-27T21:56:08Z watcher: started. Informational, closed.
 - 2026-11-27T21:56:09Z watcher: B1 done: phase check ALL PASS, wrote the B1 done marker. Informational, closed.
 - 2026-11-27T21:56:09Z watcher: the lead is starting under ug, pid 95975, so no resume. Informational, closed.
+- 2026-11-27T22:06:46Z notification idle_prompt: Claude is waiting for your input. The lead was waiting on background builders and CI. Informational, closed.
+- 2026-11-27T22:14:44Z notification idle_prompt: Claude is waiting for your input. The lead was waiting on the b2-design builder. Informational, closed.
+- 2026-11-27T22:18:12Z notification idle_prompt: Claude is waiting for your input. The lead was waiting on CI before the stage stop. Informational, closed.
+- 2026-11-27T22:21:22Z watcher: stage O1 done. Informational, closed.
+- 2026-11-27T23:39:55Z watcher: started. Informational, closed.
+- 2026-11-27T23:39:55Z watcher: stage O1 done. Informational, closed.
 
 ## Open
 
+None.
+
+## Closed
+
 ### BLK-1 2026-11-27T22:10:39Z Builders cannot run git in their worktrees
+
+**Closed 2026-11-27T23:40:50Z** by the lead, after the operator's fix in `61a28b0` and re-approval in `bc289f9`. Fresh builders started with the same briefs. The plan's Phase 1 Notes record the new worktree route.
+
 
 - **What happened:** The `x-record-azure-fixtures` and `x-sqlglot-guard-harness` builders were denied every git command. The denied forms were `cd <worktree> && git status` and `cd <worktree> && git rm <two files>`. `cd <worktree> && grep ...`, `ls` and `wc` run. `.claude/settings.json` allows `Bash(cd *)`, `Bash(git status)` and `Bash(git rm *)`, and the guard hook printed no "Blocked by" message. So the denial most likely comes from Claude Code's built-in check, which treats `cd` followed by `git` in one command as needing approval. `dontAsk` turns that into a denial.
 - **Why there is no way round it:** The builder agent file says to begin every call with `cd <worktree> && `. A subagent's `cd` does not carry over to its next Bash call. `CLAUDE.md` forbids `git -C`. A bare `git` in a subagent runs in the lead's worktree. The rules say a denied command is never retried another way. So the lead did not try other shapes and does not run git for the builders.

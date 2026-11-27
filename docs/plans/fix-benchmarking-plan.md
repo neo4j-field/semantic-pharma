@@ -1,6 +1,6 @@
 # Fix the benchmark: B2 implementation plan
 
-**Status:** 2026-11-27T22:10:39Z. Phases 0 and 1 are Complete. Phase 2 is Blocked on BLK-1 in `docs/b2/blocked.md`: builder subagents cannot run git in their worktrees, so no branch can commit. Stage O1 stopped for the operator. B1 is done. The plan turns revision 4 of the proposal in `docs/plans/fix-benchmarking.md` into phases. The operator attended Phase 0 and Phase 1. After the approval, the lead runs Phases 2 to 8 with no more questions.
+**Status:** 2026-11-27T23:40:50Z. Phases 0 and 1 are Complete. Phase 2 is In progress in stage O2: the design doc branch and two X Cleanup deletion branches. BLK-1 is closed. B1 is done. The plan turns revision 4 of the proposal in `docs/plans/fix-benchmarking.md` into phases. The operator attended Phase 0 and Phase 1. After the approval, the lead runs Phases 2 to 8 with no more questions.
 
 ## Proposal
 
@@ -396,10 +396,14 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
 - **Audit log entries for the lead:** `setup` creates `docs/b2/audit-log.md`. Right after kickoff, copy these two entries into it as its first entries, dated 2026-11-27:
   - The Claude agent files differ from brief Part 2 by one line, the brief-only No stalls line. Each agent file's header holds its own no-stall rules, so the difference is harmless.
   - The leftover kill finds processes by working folder under the sealed `codex/` folder. A child that moves out of that folder escapes the kill. The stall check and `ps` are the backstop.
+- **Builder and reviewer worktrees, after BLK-1:** Updated 2026-11-27T23:40:50Z. Claude Code denies `cd <worktree> && git ...` from a subagent, and a subagent's `cd` does not carry over. So, as of the operator's fix in `bc289f9`, the `builder` and `reviewer` agent files set `isolation: worktree`. The WorktreeCreate hook `.claude/hooks/make_worktree.py` makes each subagent's own worktree at `~/projects/neo4j-field/semantic-pharma-b2-wp/agent-<id>`, detached at the `b2` tip, and every call of that subagent starts there.
+  - A builder runs `git switch -c wp/<name>` first. A reviewer runs `git switch --detach <sha>`.
+  - `scripts/b2/worktree.py` has only its author mode. The lead makes no builder worktree. It checks that `wp/<name>` does not exist, then removes the builder's and each reviewer's worktree after the merge.
+  - Where this plan says builder worktrees are made by the worktree script or named `wp/<name>` folders, read the hook-made `agent-<id>` folders instead.
 
 ### Phase 2: design doc
 
-**Status:** Blocked, 2026-11-27T22:10:39Z, on BLK-1 in `docs/b2/blocked.md`: builders cannot run git in their worktrees. Started 2026-11-27T22:03:08Z. The lead copied the draft to `docs/b2/design.md`. Branches: `b2-design`, `x-record-azure-fixtures` and `x-sqlglot-guard-harness`, all still at `89eb39f` with no commit.
+**Status:** In progress again, 2026-11-27T23:40:50Z, after the operator's BLK-1 fix. Started 2026-11-27T22:03:08Z, and Blocked from 2026-11-27T22:10:39Z on BLK-1. The lead copied the draft to `docs/b2/design.md`. Fresh builders run `b2-design`, `x-record-azure-fixtures` and `x-sqlglot-guard-harness` with the same briefs.
 
 **Goal:** `docs/b2/design.md` fixes every rule the later steps depend on.
 
