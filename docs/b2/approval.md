@@ -75,11 +75,11 @@ The script refuses any other ug or Codex version. An update during B2 is a stop 
 
 ## Lead
 
-The lead runs Claude `opus` at effort `high`, in `dontAsk` mode with project settings only.
+The lead runs Claude `opus` at effort `high`, in `dontAsk` mode with project settings only. The launch script starts it through `ug claude`, at the ug path and version in the table above. ug checks the Databricks login, then execs `claude` in the same process. Every Claude flag goes after `--`, so ug reads none of them. `setup`, `start` and every lead resume refuse when `ug --version` is not the pinned version. The lead's environment holds the Databricks token that ug sets, the same as a Codex run.
 
 ## Flag settings file
 
-The launch script passes `--settings ~/.claude/ucode-settings.json`, which holds the AI Gateway login. This list holds its key paths, never its values. `setup` and `start` refuse when the file's key paths differ from this list, or when it holds `hooks`, `permissions.allow`, `permissions.defaultMode` or `permissions.additionalDirectories`. A list counts as one value, so a new deny rule changes no key path. The file's hash is not pinned, so a rotated header does not stop the launch.
+`ug claude` rewrites `~/.claude/ucode-settings.json` at each launch and passes it to Claude as `--settings`. The file holds the AI Gateway login. The launch script passes no `--settings` of its own. With one, ug would merge both files and pass the result inline, where `ps` shows it. On a launch from a terminal, ug also mirrors the file into the OS-managed file `/Library/Application Support/ClaudeCode/managed-settings.json`. Claude loads that file in every session, whatever `--setting-sources` says. This list holds the key paths of both files, never their values. `setup`, `start` and every lead resume refuse when either file's key paths differ from this list, or when either holds `hooks`, `permissions.allow`, `permissions.defaultMode` or `permissions.additionalDirectories`. A list counts as one value, so a new deny rule changes no key path. Neither file's hash is pinned, so a rotated header does not stop the launch.
 
 - `apiKeyHelper`
 - `env`
