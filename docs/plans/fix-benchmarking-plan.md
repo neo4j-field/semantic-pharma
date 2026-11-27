@@ -49,7 +49,7 @@ No session can get stuck on a permission prompt, because every session runs in a
 - **Rules in the `b2` branch's project settings:** The B2 rules replace the old file on the `b2` branch only. The main checkout keeps its own file, so B1 sees no change. The launch script also passes the mode on the command line, because project settings may not set every mode.
 - **Live actions through fixed scripts:** An allow rule that names one script is easy to read and to review. A broad rule such as "any databricks command" is not. Each script checks its own preconditions, such as the B1 done signal, before it does anything.
 - **Lead in a detached tmux session:** The kit ran its lead in the foreground because background sessions may not edit the shared checkout. A detached tmux session keeps that foreground behavior without tying up the operator's terminal. The operator can attach at any time.
-- **Approved files are pinned by hash:** The approval records a hash for each pinned setup file: the permission file, the guard hook, the agent files, `CLAUDE.md`, the fast-check script, the launch script and the watcher. The launch script refuses to start when any hash differs, so a file cannot change between approval and start. It checks the hashes on start only, not on resume. The live scripts are not pinned, because their real bodies merge later as reviewed product code. The hook's rule that a live script runs only from the lead's clean worktree protects them.
+- **Approved files are pinned by hash:** The approval records a hash for each pinned setup file: the permission file, the guard hook and its tests, the agent files, `CLAUDE.md`, the fast-check script, the launch script and the watcher. The guard tests are pinned, so a builder cannot weaken them. The launch script refuses to start when any hash differs, so a file cannot change between approval and start. It checks the hashes on start only, not on resume. The live scripts are not pinned, because their real bodies merge later as reviewed product code. The hook's rule that a live script runs only from the lead's clean worktree protects them.
 - **State lives in files:** The board, the audit log and `blocked.md` hold the lead's state. Compaction or a restart loses nothing that matters.
 
 ### Where to look
@@ -102,6 +102,7 @@ The operator chose four more guards on 2026-11-27, because a prose rule alone di
   - The lines a branch adds may hold at most about 1.2 test lines per source line. Today the scripts tests run at 2.07 and the infra tests at 1.5. The ratio applies only when the branch adds source lines, so a test-only branch passes it.
   - The scripts package has no test budget, like its source budget. Its tests were far over any budget before the kit, so a budget there would fail every branch that adds a scripts test.
   - A branch that only deletes always passes.
+  - On `b2`, the gate compares each merge commit with its first parent, the `b2` before the merge, and runs before the next merge. So two branches that each pass alone cannot together push a package over budget unseen. On a failure, the lead does not push `b2` and writes a `blocked.md` entry, and the next branch for that package must cut lines to get back under. No revert or reset rule is added.
   - The full target is checked once, in Phase 8. A miss is reported, not a stop.
 - **Scope fence check:** Each brief is saved under `docs/b2/briefs/` with the list of paths the branch may touch. The fence finds the brief from the branch name. Each list also covers the matching `tests/` paths and the docs the brief names. `pyproject.toml` and `uv.lock` are allowed only for dependency removals. The fast check fails a branch that changes any other path. Only the lead can widen a list, and each change gets a ruling in the audit log. The fence applies to work branches only. The lead's own commits on `b2` may touch `docs/`, plus `eval/questions` for the C-5 import.
 - **Test rules:**
@@ -267,7 +268,7 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
 **How sessions get permissions:**
 
 - **Mode:** The launch script starts the lead with the `dontAsk` mode. Anything a rule does not allow is denied at once and never prompts. Subagents inherit the mode and the rules.
-- **Project settings only:** The user-level settings hold 46 allow rules, the `auto` mode and the RTK hook, which rewrites commands. The launch script loads only the project and local settings, so none of those apply in B2. The smoke test prints the effective rules and hooks and confirms that RTK is absent. It also checks that `python-focus` and `no-emdash` load and that login works. If the user skills do not load, they are copied into the `b2` repo's `.claude/skills` as pinned setup files. The B2 `CLAUDE.md` says not to use `rtk` commands, because the user `CLAUDE.md` imports `RTK.md`.
+- **Project settings only:** The user-level settings hold 46 allow rules, the `auto` mode and the RTK hook, which rewrites commands. The launch script loads only the project and local settings, so none of those apply in B2. It also passes `--settings ~/.claude/ucode-settings.json`, which holds the AI Gateway login: an API key helper, the gateway env and one deny rule. That file is its own settings source, so its rules and env reach every session. So the approval record lists its key paths, never its values. The launch script refuses to start when the sorted key paths differ, or when the file holds any allow rule, hook, `defaultMode` or `additionalDirectories`. Its hash is not pinned, because a rotated header would stop the launch with no clear reason. Its env is treated as secret. The hook denies any Read or Bash path that names the file, and any command that prints the environment: bare `env`, `printenv`, `export -p`, `set` or `declare -p`, `jq` with `env` or `$ENV` in its filter and `ps` with `-E`, `e` or `eww`. The smoke test prints the effective rules and hooks and confirms that RTK is absent. It also checks that `python-focus` and `no-emdash` load and that login works. If the user skills do not load, they are copied into the `b2` repo's `.claude/skills` as pinned setup files. The B2 `CLAUDE.md` says not to use `rtk` commands, because the user `CLAUDE.md` imports `RTK.md`.
 - **What the allow list guards:** The allow list guards against accidents, not intent. The live boundary is that no credentials are in reach of a Claude session, plus the fixed live scripts. Codex can read the Databricks config and token cache, because its sandbox does not block reads, so the lead gets only the Codex script.
 - **Allow list:** The permission file allows only what the plan needs.
   - File reads and edits inside the B2 worktree and the builder worktree folder.
@@ -350,21 +351,21 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
 - **Stop:** It stops the lead and the watcher. A running batch keeps its cap, and a later run resumes it by run id.
 
 **Checklist:**
-- [ ] Create the B2 worktree on branch `b2`, cut from the B1 run commit, with no `.env`. The first commit copies in both plan docs, because they are not in that commit. After the approval the `b2` copies are the only ones that change.
-- [ ] Write the setup files above, with tests for the guard hook, the launch script and the watcher.
-- [ ] Add the line budget check and the scope fence check to the fast-check script, and write the per-package budgets into the approval record.
+- [x] Create the B2 worktree on branch `b2`, cut from the B1 run commit, with no `.env`. The first commit copies in both plan docs, because they are not in that commit. After the approval the `b2` copies are the only ones that change.
+- [x] Write the setup files above, with tests for the guard hook, the launch script and the watcher.
+- [x] Add the line budget check and the scope fence check to the fast-check script, and write the per-package budgets into the approval record.
 - [ ] Check which memory and `CLAUDE.md` files load in the B2 worktree, including the user-level `CLAUDE.md` and `RTK.md`. The old memory must not load there.
-- [ ] Choose how the author, checker and builder worktrees leave out their excluded paths. Check whether Claude Code's worktree isolation can do it. If it cannot, the worktree script makes them.
-- [ ] Run the smoke test. It starts a throwaway session with the B2 rules and the `dontAsk` mode, then tries every allowed command form and every denied action. Each allowed form runs, each denied action is denied, and no prompt appears.
+- [x] Choose how the author, checker and builder worktrees leave out their excluded paths. Check whether Claude Code's worktree isolation can do it. If it cannot, the worktree script makes them.
+- [x] Run the smoke test. It starts a throwaway session with the B2 rules and the `dontAsk` mode, then tries every allowed command form and every denied action. Each allowed form runs, each denied action is denied, and no prompt appears.
 - [ ] In the smoke test, check that a subagent inherits the mode and the rules, and that the Notification hook fires on a forced prompt.
-- [ ] In the smoke test, run the Codex script once through the authoring path and once through the keying path on a toy fixture. Confirm that a background run and the stdin redirect match the script's allow rule under `dontAsk`, that a direct `ug` or `codex` command is denied, and that the event log and session transcripts land in the sealed area. Check that it runs `duck.py`, writes the event log in the sealed area and uses the clean config. Run the exact `<DUCK_CMD>` and `<CHECK_CMD>` shapes under the Codex sandbox, and the Claude agent files' shapes under `dontAsk`.
-- [ ] In the smoke test, check that the small four-package venv runs `duck.py` and `check_questions.py` from an author view, and record its path.
-- [ ] In the smoke test, run one Codex exec with a short timeout, then check with `ps` that no `codex` process is left. If one is, the script runs ug in its own process group and kills the group on timeout. The smoke found a Codex tool child left in its own process group, which a group kill misses. So after every run the script also finds any process whose working folder is under the sealed area's `codex/` folder, kills it and logs the kill. Only one Codex run happens at a time. A test reruns the short-timeout case and asserts nothing is left.
+- [x] In the smoke test, run the Codex script once through the authoring path and once through the keying path on a toy fixture. Confirm that a background run and the stdin redirect match the script's allow rule under `dontAsk`, that a direct `ug` or `codex` command is denied, and that the event log and session transcripts land in the sealed area. Check that it runs `duck.py`, writes the event log in the sealed area and uses the clean config. Run the exact `<DUCK_CMD>` and `<CHECK_CMD>` shapes under the Codex sandbox, and the Claude agent files' shapes under `dontAsk`.
+- [x] In the smoke test, check that the small four-package venv runs `duck.py` and `check_questions.py` from an author view, and record its path.
+- [x] In the smoke test, run one Codex exec with a short timeout, then check with `ps` that no `codex` process is left. If one is, the script runs ug in its own process group and kills the group on timeout. The smoke found a Codex tool child left in its own process group, which a group kill misses. So after every run the script also finds any process whose working folder is under the sealed area's `codex/` folder, kills it and logs the kill. Only one Codex run happens at a time. A test reruns the short-timeout case and asserts nothing is left.
 - [ ] Check that B1's `azure-rk-knight` profile does not use the token cache ug refreshes, and whether ug locks its home files.
 - [ ] In the smoke test, print the effective rules and hooks with project settings only, run the real command shapes from a sample brief, make one commit and push one throwaway branch.
-- [ ] Run the offline checks on the kit.
+- [x] Run the offline checks on the kit.
 - [ ] Have a fresh reviewer subagent review the kit.
-- [ ] Write the approval record with the file hashes.
+- [x] Write the approval record with the file hashes.
 - [ ] The operator reads the setup files and approves once.
 - [ ] Run the launch script's setup and start.
 
@@ -375,7 +376,16 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
 
 **Validation:** The smoke test log, the reviewer's APPROVED on the kit's SHA and the launch script's status output.
 
-**Notes:** None yet.
+**Status:** In progress. The kit tip is `41562f9` on `b2`, local only, and its full gate is CLEAN.
+
+**Notes:**
+- **Author views:** They are plain copied folders, not git worktrees.
+- **Memory:** The smoke loaded the B2 memory folder, `semantic-pharma-b2-memory/`. Which `CLAUDE.md` files load is not yet recorded.
+- **Subagents:** A subagent inherits the allow rules, and the hook sees its `agent_id` and `agent_type`. The Notification hook is untested, because no prompt can appear in `dontAsk` mode.
+- **Leftover process:** The short-timeout run left a Codex tool child in its own process group. The script now also kills any process whose working folder is under the sealed `codex/` folder.
+- **Token cache:** The token cache and lock check is blocked. ug writes its two home files without a lock.
+- **Push:** The throwaway branch push is not done, because every push needs the operator.
+- **Reviews:** olliz reviewed the kit three times, and every finding is applied. The stale B1 test line from `c7a0e7b` is fixed on `b2`. The same fix goes on main after B1.
 
 ### Phase 2: design doc
 
