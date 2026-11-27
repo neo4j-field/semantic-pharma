@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -2237,3 +2238,413 @@ def test_phase_passes_a_spend_just_under_each_block_cap(
     _passed(ran, name)
     k = BLOCKS[name]
     assert f"{name} block {k} spend {spent}, context_too_long runs 0" in ran.log
+
+
+# phase-watch.sh and phase-preflight.sh: read-only helpers for the operator.
+# They make no live call and never print AURA1_DB_ID or the reset line. Their
+# process check matches any benchmark-phase.sh on this machine, so these tests
+# assume no real phase runs at the same time.
+
+STAMP = "2026-11-26T00:00:00Z"
+
+
+def _helper(
+    bash: str, script: str, env: Mapping[str, str], *, cwd: Path = RUNS.parents[1]
+) -> Ran:
+    """Run a helper from ``cwd``'s scripts/runs, with no log of its own."""
+    path = cwd / "scripts" / "runs" / script
+    return _run(bash, [str(path)], env, cwd / "no-such-log", cwd=cwd)
+
+
+def _phase_log(scratch: Path, name: str, *lines: str) -> None:
+    """A phase log of ``lines``, each with a timestamp."""
+    d = scratch / name
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "log.txt").write_text("".join(f"{STAMP} {name} {ln}\n" for ln in lines))
+
+
+def _age(path: Path, seconds: int) -> None:
+    """Set the file's change time ``seconds`` in the past."""
+    then = time.time() - seconds
+    os.utime(path, (then, then))
+
+
+def _watch_with_a_phase(tmp_path: Path, bash: str, env: Mapping[str, str]) -> Ran:
+    """Run phase-watch.sh while a fake benchmark-phase.sh process runs. A
+    driver starts the fake in the background, runs the helper and stops the
+    fake."""
+    fake = tmp_path / "fake" / "scripts" / "runs" / "benchmark-phase.sh"
+    fake.parent.mkdir(parents=True)
+    fake.write_text("for _ in $(seq 300); do sleep 0.1; done\n")
+    helper = RUNS / "phase-watch.sh"
+    driver = tmp_path / "driver.sh"
+    driver.write_text(
+        f"/bin/bash {fake} < /dev/null > /dev/null 2>&1 & p=$!\n"
+        f"rc=0; {bash} {helper} || rc=$?\n"
+        'kill "$p"; wait "$p" || true; exit "$rc"\n'
+    )
+    return _run(bash, [str(driver)], env, tmp_path / "no-log", cwd=RUNS.parents[1])
+
+
+@pytest.mark.parametrize("bash", BASHES)
+@pytest.mark.parametrize("interval", [None, "1"])
+def test_watch_helper_with_no_log_and_no_process_ends_with_a_warning(
+    tmp_path: Path, bash: str, interval: str | None
+) -> None:
+    # A phase that exits before its start line logs nothing and leaves no
+    # process, so a watch loop ends at once instead of waiting forever.
+    env = {"PHASE": "MB1", "SCRATCH": str(tmp_path)}
+    if interval:
+        env["INTERVAL"] = interval
+    ran = _helper(bash, "phase-watch.sh", env)
+    assert ran.code == 1, ran.err
+    lines = ran.out.splitlines()
+    assert f"phase log: none yet at {tmp_path}/MB1/log.txt" in lines
+    assert lines[-1] == "WARNING: no benchmark-phase.sh process and no phase log"
+    assert sum(ln.startswith("== MB1") for ln in lines) == 1
+
+
+@pytest.mark.parametrize("bash", BASHES)
+def test_watch_helper_waits_for_the_log_of_a_running_phase(
+    tmp_path: Path, bash: str
+) -> None:
+    ran = _watch_with_a_phase(
+        tmp_path, bash, {"PHASE": "MB1", "SCRATCH": str(tmp_path)}
+    )
+    assert ran.code == 0, ran.err
+    lines = ran.out.splitlines()
+    assert lines[-2:] == [
+        f"phase log: none yet at {tmp_path}/MB1/log.txt",
+        "benchmark-phase.sh process: running",
+    ]
+
+
+@pytest.mark.parametrize("bash", BASHES)
+@pytest.mark.parametrize(
+    "env",
+    [
+        {"PHASE": "X1"},
+        {"PHASE": "MB1", "INTERVAL": "0"},
+        {"PHASE": "MB1", "INTERVAL": "a"},
+    ],
+)
+def test_watch_helper_refuses_a_bad_input(
+    tmp_path: Path, bash: str, env: dict[str, str]
+) -> None:
+    ran = _helper(bash, "phase-watch.sh", {"SCRATCH": str(tmp_path), **env})
+    assert (ran.code, ran.out) == (2, "")
+
+
+@pytest.mark.parametrize("bash", BASHES)
+def test_watch_helper_shows_a_stop_line_and_hides_the_reset_line(
+    tmp_path: Path, bash: str
+) -> None:
+    _phase_log(
+        tmp_path,
+        "MB1",
+        "block 1 of 2 starts",
+        "reset: instance aura1, database id fake-db-id",
+    )
+    ran = _helper(bash, "phase-watch.sh", {"PHASE": "MB1", "SCRATCH": str(tmp_path)})
+    assert "fake-db-id" not in ran.out
+    assert "ago: reset: (identity line not shown)" in ran.out
+    _phase_log(tmp_path, "MB1", "block 1 of 2 starts", "STOP run exit 3, block 1")
+    ran = _helper(bash, "phase-watch.sh", {"PHASE": "MB1", "SCRATCH": str(tmp_path)})
+    assert ran.code == 1
+    assert ran.out.splitlines()[-1] == "STOP line: STOP run exit 3, block 1"
+
+
+@pytest.mark.parametrize("bash", BASHES)
+def test_watch_helper_warns_when_no_phase_process_runs(
+    tmp_path: Path, bash: str
+) -> None:
+    # With INTERVAL set, a missing process ends the loop after one status.
+    _phase_log(tmp_path, "P0", "block 1 of 1 starts")
+    env = {"PHASE": "P0", "SCRATCH": str(tmp_path), "INTERVAL": "1"}
+    ran = _helper(bash, "phase-watch.sh", env)
+    assert ran.code == 1
+    assert "benchmark-phase.sh process: none" in ran.out
+    assert ran.out.splitlines()[-1].startswith("WARNING: no benchmark-phase.sh process")
+    assert ran.out.count("== P0") == 1
+
+
+@pytest.mark.parametrize("bash", BASHES)
+def test_watch_helper_reads_only_the_last_script_run(tmp_path: Path, bash: str) -> None:
+    # A resume appends to the same log, so a STOP line of an earlier script run
+    # does not stop the watch of a healthy resume.
+    start = (
+        "start, phase MB1, batch MB1, RUN_SHA x, blocks {} to 2, resume {}, reset {}"
+    )
+    _phase_log(
+        tmp_path,
+        "MB1",
+        start.format(1, "no", "yes"),
+        "block 1 of 2 starts",
+        "block 2 of 2 starts",
+        "STOP run exit 3, block 2",
+        start.format(2, "yes", "no"),
+        "inputs match block 1, resume at block 2, freeze file sha256 x",
+    )
+    ran = _watch_with_a_phase(
+        tmp_path, bash, {"PHASE": "MB1", "SCRATCH": str(tmp_path)}
+    )
+    assert ran.code == 0, ran.out
+    assert "STOP" not in ran.out
+    assert "block: none started yet" in ran.out.splitlines()
+
+
+@pytest.mark.parametrize("bash", BASHES)
+def test_watch_helper_says_when_the_runs_file_is_busy(
+    tmp_path: Path, bash: str
+) -> None:
+    # A line that pharma-eval is still writing does not end the watch.
+    _phase_log(tmp_path, "MB1", "block 1 of 2 starts")
+    runs = tmp_path / "results" / "MB1" / "runs.jsonl"
+    runs.parent.mkdir(parents=True)
+    runs.write_text('{"run_id": "a", "cost_usd": 0.2}\n{"run_id": "b", "co')
+    ran = _helper(bash, "phase-watch.sh", {"PHASE": "MB1", "SCRATCH": str(tmp_path)})
+    assert "runs file busy, a line is being written" in ran.out.splitlines()
+    assert ran.out.splitlines()[-1].startswith("WARNING: no benchmark-phase.sh process")
+
+
+@pytest.mark.parametrize("bash", BASHES)
+@pytest.mark.parametrize(
+    ("quiet", "fresh"),
+    [(0, None), (590, None), (600, None), (600, "grades.jsonl"), (600, "b2-n-after")],
+)
+def test_watch_helper_flags_a_stall_after_ten_quiet_minutes(
+    tmp_path: Path, bash: str, quiet: int, fresh: str | None
+) -> None:
+    # The newest file in the phase folder or the results folder counts, so
+    # grading and snapshots are signs of life while both logs are quiet.
+    _phase_log(tmp_path, "MB1", "block 2 of 2 starts")
+    watcher = tmp_path / "MB1" / "b2-watch.log"
+    watcher.write_text(f"{STAMP} watch alive pid=1 finished=3 spend=1 total=2\n")
+    _age(tmp_path / "MB1" / "log.txt", 3600)
+    _age(watcher, quiet)
+    if fresh == "grades.jsonl":
+        (tmp_path / "results" / "MB1").mkdir(parents=True)
+        (tmp_path / "results" / "MB1" / fresh).write_text("{}\n")
+    elif fresh:
+        (tmp_path / "MB1" / f"{fresh}.cypher").write_text("x\n")
+    ran = _watch_with_a_phase(
+        tmp_path, bash, {"PHASE": "MB1", "SCRATCH": str(tmp_path)}
+    )
+    lines = ran.out.splitlines()
+    assert "block 2 of 2" in lines
+    assert "benchmark-phase.sh process: running" in lines
+    assert any(
+        ln.endswith("ago: watch alive pid=1 finished=3 spend=1 total=2") for ln in lines
+    )
+    stalled = lines[-1].startswith("STALL: no new log line or file for 10m")
+    want = (1, True) if quiet >= 600 and not fresh else (0, False)
+    assert (ran.code, stalled) == want
+
+
+@pytest.mark.parametrize("name", ["P0", "MB1"])
+def test_watch_helper_reports_a_finished_phase(
+    phase: Phase, tree: Tree, name: str
+) -> None:
+    _passed(phase(name), name)
+    n = PLANNED[name] * BLOCKS[name]
+    for bash in BASHES:
+        ran = _helper(
+            bash,
+            "phase-watch.sh",
+            {"PHASE": name, "SCRATCH": str(tree.scratch)},
+            cwd=tree.root,
+        )
+        assert ran.code == 0, ran.err
+        lines = ran.out.splitlines()
+        assert f"block {BLOCKS[name]} of {BLOCKS[name]}" in lines
+        cost = f"{n * 0.25:g}"
+        assert (
+            f"runs finished {n} of {n} planned, infra attempts 0, run cost ${cost}"
+            in lines
+        )
+        assert "fake-db-id" not in ran.out
+        assert lines[-1] == "phase done. Run scripts/runs/phase-check.sh next."
+
+
+def _preflight_env(tree: Tree, name: str, **extra: str) -> dict[str, str]:
+    env = {
+        "PHASE": name,
+        "SCRATCH": str(tree.scratch),
+        "RUN_SHA": tree.sha,
+        "MAIN_DATA": str(tree.main_data),
+        "MAIN_ENV": str(tree.main_env),
+        "DEPLOY_PLAN_SHA": tree.plan_sha,
+        "AURA1_DB_ID": "fake-db-id",
+        "DBX_PROFILE": PROFILE,
+        "GATEWAY_CHECK_USD": "0.0002",
+        **GIT_ENV,
+        **extra,
+    }
+    if name == "P1":
+        env |= {"NREF": NREF}
+    return env
+
+
+def _preflight(tree: Tree, name: str, **extra: str) -> list[Ran]:
+    env = _preflight_env(tree, name, **extra)
+    runs = [_helper(b, "phase-preflight.sh", env, cwd=tree.root) for b in BASHES]
+    for ran in runs:
+        assert "fake-db-id" not in ran.out + ran.err
+    return runs
+
+
+def _fails(ran: Ran) -> list[str]:
+    return [ln for ln in ran.out.splitlines() if ln.startswith("FAIL ")]
+
+
+def _mb1_done(tree: Tree) -> None:
+    _phase_log(tree.scratch, "MB1", "done")
+    (tree.scratch / "MB1" / "nref.sha256").write_text(f"{NREF}\n")
+
+
+@pytest.mark.parametrize("name", ["P0", "P1", "MB1", "B1"])
+def test_preflight_passes_a_ready_fresh_start(tree: Tree, name: str) -> None:
+    if name == "B1":
+        _mb1_done(tree)
+    for ran in _preflight(tree, name):
+        assert (ran.code, _fails(ran)) == (0, []), ran.out
+        assert ran.out.splitlines()[-1] == "READY: every item passes"
+        assert f"PASS linked snapshot is arm D hash {DSNAP}" in ran.out
+
+
+def test_preflight_fails_a_scratch_left_by_an_earlier_start(
+    phase: Phase, tree: Tree
+) -> None:
+    _passed(phase("MB1"), "MB1")
+    d, r = tree.scratch / "MB1", _results(tree, "MB1")
+    for ran in _preflight(tree, "MB1"):
+        assert ran.code == 1
+        left = [f"{d}/log.txt", str(r), f"{d}/nref.sha256", str(_freeze(tree, "MB1"))]
+        left += [f"{d}/freeze-in.sha256", f"{d}/cap.txt"]
+        left += [f"{d}/block-{k}.done" for k in (1, 2)]
+        said = f"FAIL fresh start, files from an earlier start: {' '.join(left)}"
+        assert _fails(ran) == [said]
+        assert ran.out.splitlines()[-1] == "NOT READY: 1 items fail"
+
+
+def test_preflight_counts_docs_only_commits(tree: Tree) -> None:
+    (tree.root / "docs" / "runs.md").write_text("notes\n")
+    _git(tree.root, "add", "-A")
+    _git(tree.root, "commit", "-q", "-m", "docs")
+    for ran in _preflight(tree, "MB1"):
+        assert ran.code == 0, ran.out
+        assert (
+            "PASS HEAD is RUN_SHA or docs-only after it, 1 docs-only commits" in ran.out
+        )
+
+
+def _first_fail(tree: Tree, failed: str, **extra: str) -> None:
+    """MB1's preflight fails, and its first FAIL line starts with ``failed``."""
+    for ran in _preflight(tree, "MB1", **extra):
+        assert ran.code == 1
+        fails = _fails(ran)
+        assert fails[0].startswith(failed), fails
+        assert ran.out.splitlines()[-1].startswith("NOT READY: ")
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "failed"),
+    [
+        ("RUN_SHA", "0" * 40, "FAIL RUN_SHA is the commit of tag b1-start-2026-11-26"),
+        ("MAIN_DATA", "/no/data", "FAIL data is a real folder and equals MAIN_DATA"),
+        (
+            "DEPLOY_PLAN_SHA",
+            "0" * 64,
+            "FAIL linked deploy plan sha256 is DEPLOY_PLAN_SHA",
+        ),
+        ("MAIN_ENV", "/no/main.env", "FAIL MAIN_ENV is a file"),
+        ("AURA1_DB_ID", "", "FAIL AURA1_DB_ID is set for the reset"),
+        ("SCRATCH", "eval", "FAIL SCRATCH is outside the checkout or git-ignored"),
+        ("NREF", NREF, "FAIL NREF is unset for MB1"),
+        ("DBX_PROFILE", "", "FAIL DBX_PROFILE is set"),
+        ("GATEWAY_CHECK_USD", "1e9", "FAIL GATEWAY_CHECK_USD is a dollar amount"),
+        ("GATEWAY_CHECK_USD", "", "FAIL GATEWAY_CHECK_USD is a dollar amount"),
+        ("CAP_USD", "0.00", "FAIL CAP_USD is a positive dollar amount"),
+        ("CAP_USD", "12.345", "FAIL CAP_USD is a positive dollar amount"),
+        ("CAP_USD", "-5", "FAIL CAP_USD is a positive dollar amount"),
+        ("CERT", "", "FAIL CERT is unset"),
+        ("WATCHER", "/bin/true", "FAIL WATCHER is unset"),
+    ],
+)
+def test_preflight_fails_a_bad_setting(
+    tree: Tree, key: str, value: str, failed: str
+) -> None:
+    if key == "SCRATCH":
+        value = str(tree.root / value)
+    _first_fail(tree, failed, **{key: value})
+
+
+@pytest.mark.parametrize(
+    ("change", "failed"),
+    [
+        ("code commit", "FAIL HEAD is RUN_SHA or docs-only after it"),
+        (
+            "untracked file",
+            "FAIL tree is clean outside docs/ and .claude/settings.json",
+        ),
+        ("no tag", "FAIL tag b1-start-2026-11-26 exists"),
+        ("linked snapshot", "FAIL linked snapshot is the committed arm D hash"),
+    ],
+)
+def test_preflight_fails_a_bad_tree(tree: Tree, change: str, failed: str) -> None:
+    if change == "code commit":
+        (tree.root / "eval" / "extra.txt").write_text("x\n")
+        _git(tree.root, "add", "-A")
+        _git(tree.root, "commit", "-q", "-m", "code")
+    elif change == "untracked file":
+        (tree.root / "stray.txt").write_text("x\n")
+    elif change == "no tag":
+        _git(tree.root, "tag", "-d", START_TAG)
+    else:
+        snap = tree.main_data / "semantic/databricks/snapshot.json"
+        snap.write_text(_snap(layer="sha256:" + "0" * 64) + "\n")
+    _first_fail(tree, failed)
+
+
+@pytest.mark.parametrize(
+    ("cap", "said"),
+    [
+        (None, "PASS CAP_USD is unset, the phase cap $15 per block applies"),
+        ("", "PASS CAP_USD is unset, the phase cap $15 per block applies"),
+        (
+            "12.5",
+            "PASS CAP_USD $12.5 per block is a positive dollar amount with at most"
+            " 2 decimal places",
+        ),
+    ],
+)
+def test_preflight_passes_a_good_cap(tree: Tree, cap: str | None, said: str) -> None:
+    extra = {} if cap is None else {"CAP_USD": cap}
+    for ran in _preflight(tree, "MB1", **extra):
+        assert (ran.code, _fails(ran)) == (0, []), ran.out
+        assert said in ran.out.splitlines()
+
+
+def test_preflight_fails_a_missing_key_file(tree: Tree) -> None:
+    (tree.root / "eval" / "questions" / "holdout.yaml").unlink()
+    for ran in _preflight(tree, "MB1"):
+        assert ran.code == 1
+        said = "FAIL the key and question files exist, missing: "
+        assert said + "eval/questions/holdout.yaml" in _fails(ran)
+
+
+def test_preflight_b1_needs_a_finished_mb1(tree: Tree) -> None:
+    _phase_log(tree.scratch, "MB1", "STOP run exit 3, block 1")
+    for ran in _preflight(tree, "B1"):
+        assert _fails(ran) == [
+            f"FAIL MB1 reference {tree.scratch}/MB1/nref.sha256 exists",
+            "FAIL MB1 log ends in done",
+        ]
+
+
+@pytest.mark.parametrize("env", [{"PHASE": "X1"}, {"PHASE": "MB1", "START_BLOCK": "2"}])
+def test_preflight_refuses_a_bad_input(tree: Tree, env: dict[str, str]) -> None:
+    for bash in BASHES:
+        e = {"SCRATCH": str(tree.scratch), **GIT_ENV, **env}
+        ran = _helper(bash, "phase-preflight.sh", e, cwd=tree.root)
+        assert (ran.code, ran.out) == (2, "")

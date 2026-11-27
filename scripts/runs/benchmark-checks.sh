@@ -36,10 +36,9 @@ NEW="start a new batch after a ruling, never a second reset"
 step() { echo "$(date -u +%FT%TZ) $PHASE $*" >> "$LOG"; }
 stop() { step "STOP $*"; exit 1; }
 
-inputs() {
-  local tree sp
-  tree="$(pwd -P)"
-  [[ $GATEWAY_CHECK_USD =~ $USD_RE ]] || bad "GATEWAY_CHECK_USD is not a dollar amount"
+# phase_table sets the batch, blocks, planned runs, cap, timeout, seed, reset
+# and question selection of PHASE. It returns 1 for an unknown phase.
+phase_table() {
   case "$PHASE" in
     P0) BATCH=SMOKE3; BLOCKS=1; PLANNED=9; CAP=6; TIMEOUT=2700; SEED=7; RESET=yes
       SEL=(--ids Q1 Q7 Q8) ;;
@@ -49,8 +48,15 @@ inputs() {
       SEL=(--ids Q1 Q8 Q11 Q14 H5 H6 --holdout-questions "$HQS") ;;
     B1) BATCH=B1; BLOCKS=5; PLANNED=60; CAP=30; TIMEOUT=14400; SEED=7; RESET=yes
       SEL=(--holdout-questions "$HQS") ;;
-    *) bad "unknown phase $PHASE" ;;
+    *) return 1 ;;
   esac
+}
+
+inputs() {
+  local tree sp
+  tree="$(pwd -P)"
+  [[ $GATEWAY_CHECK_USD =~ $USD_RE ]] || bad "GATEWAY_CHECK_USD is not a dollar amount"
+  phase_table || bad "unknown phase $PHASE"
   mkdir -p "$SCRATCH" || exit 1
   sp="$(cd "$SCRATCH" && pwd -P)" || bad "SCRATCH unreadable"
   # SCRATCH holds every log and result, so inside the checkout it must be
