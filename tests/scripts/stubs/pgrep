@@ -1,0 +1,13 @@
+#!/bin/bash
+# Test pgrep. It matches the last argument only in processes whose command
+# line holds PGREP_ROOT, so a real run on this machine never counts. It skips
+# itself and its forks, whose command line holds the pattern too. Exit 0 is a
+# match, 1 is none, the same as pgrep -f. Tests put it first on PATH through
+# the stub_pgrep fixture in tests/scripts/conftest.py.
+set -euo pipefail
+: "${PGREP_ROOT:?set PGREP_ROOT to the folder whose processes count}"
+export SELF="$0" PAT="${!#}"
+/bin/ps -axo pid=,command= | /usr/bin/awk '
+  index($0, ENVIRON["PGREP_ROOT"]) && index($0, ENVIRON["PAT"]) \
+    && !index($0, ENVIRON["SELF"]) { found = 1 }
+  END { exit !found }'

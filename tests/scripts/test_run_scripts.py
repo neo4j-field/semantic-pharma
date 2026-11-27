@@ -2252,10 +2252,18 @@ def test_phase_passes_a_spend_just_under_each_block_cap(
 
 # phase-watch.sh and phase-preflight.sh: read-only helpers for the operator.
 # They make no live call and never print AURA1_DB_ID or the reset line. Their
-# process check matches any benchmark-phase.sh on this machine, so these tests
-# assume no real phase runs at the same time.
+# process check matches any benchmark-phase.sh on this machine, so the tests
+# put the stub pgrep in tests/scripts/stubs first on PATH. It matches only
+# processes under this pytest run's temp folder, so a real phase or another
+# pytest run never counts.
 
 STAMP = "2026-11-26T00:00:00Z"
+PGREP_ENV: dict[str, str] = {}
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _use_stub_pgrep(stub_pgrep: dict[str, str]) -> None:
+    PGREP_ENV.update(stub_pgrep)
 
 
 def _helper(
@@ -2263,7 +2271,7 @@ def _helper(
 ) -> Ran:
     """Run a helper from ``cwd``'s scripts/runs, with no log of its own."""
     path = cwd / "scripts" / "runs" / script
-    return _run(bash, [str(path)], env, cwd / "no-such-log", cwd=cwd)
+    return _run(bash, [str(path)], {**env, **PGREP_ENV}, cwd / "no-such-log", cwd=cwd)
 
 
 def _phase_log(scratch: Path, name: str, *lines: str) -> None:
@@ -2293,6 +2301,7 @@ def _watch_with_a_phase(tmp_path: Path, bash: str, env: Mapping[str, str]) -> Ra
         f"rc=0; {bash} {helper} || rc=$?\n"
         'kill "$p"; wait "$p" || true; exit "$rc"\n'
     )
+    env = {**env, **PGREP_ENV}
     return _run(bash, [str(driver)], env, tmp_path / "no-log", cwd=RUNS.parents[1])
 
 
