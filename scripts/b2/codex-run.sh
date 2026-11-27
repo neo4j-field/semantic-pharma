@@ -15,7 +15,9 @@
 # goes to codex-logs/<task>-<stamp>.jsonl and starts with a version line. The
 # final message goes to <folder>/final-<task>-<stamp>.md. After a run that
 # exits 0 the question validator checks the folder, and its output goes beside
-# the event log.
+# the event log. After every run the script kills any process left with its
+# working folder under the sealed codex/ folder, such as a command Codex started
+# in the background, and logs the pids to the watcher log.
 #
 # Budget: codex-budget.tsv holds one row per attempt: stamp, task, exit code,
 # brief and event log. A run is one brief. Each task may use LIMIT runs, and
@@ -28,8 +30,10 @@
 #   2   refused before the run: bad input, version, managed config or validator
 #   3   refused by the budget
 #   4   Codex exited 0 with an empty final message
-#   5   infra stop: `ug auth-token` failed. No attempt is used, a line goes to
-#       the watcher log and blocked.md, and the Claude fallback never starts.
+#   5   infra stop: `ug auth-token` failed, before the run or on the recheck
+#       after a run that exited with neither 0 nor 124. No attempt is used and
+#       no budget row is written. A line goes to the watcher log, the lead
+#       copies it into blocked.md, and the Claude fallback never starts.
 #   6   the validator failed on the outputs
 #   124 timeout; any other code is Codex's own
 set -euo pipefail
@@ -54,6 +58,39 @@ EFFORT=high
 export PATH=/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin:/Users/ryanknight/.local/bin
 
 refuse() { echo "codex-run refused: $2" >&2; exit "$1"; }
+
+# Log one line to the lead's watcher log.
+watch_log() {
+  mkdir -p "$LEAD/runs-local/b2"
+  echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) codex-run $task: $1" >> "$LEAD/runs-local/b2/watcher.log"
+}
+
+# An infra stop: auth failed. It writes no budget row.
+infra_stop() {
+  watch_log "ug auth-token failed $1, an infra stop; no attempt used. The operator renews Databricks auth, then the lead runs it again."
+  echo "codex $task exit=5 infra stop: auth failed $1; logged to watcher.log"
+  exit 5
+}
+
+# The pids of processes whose working folder is under the sealed codex/ folder.
+leftovers() {
+  { lsof -d cwd -Fpn 2> /dev/null < /dev/null || true; } | awk -v root="$ROOT" -v self="$$" '
+    /^p/ { pid = substr($0, 2) }
+    /^n/ { n = substr($0, 2)
+           if ((n == root || index(n, root "/") == 1) && pid != self) print pid }' | sort -u
+}
+
+kill_leftovers() {
+  local pid pids=()
+  while IFS= read -r pid; do
+    pids+=("$pid")
+  done < <(leftovers)
+  (( ${#pids[@]} > 0 )) || return 0
+  kill -TERM "${pids[@]}" 2> /dev/null || true
+  sleep 2
+  kill -KILL "${pids[@]}" 2> /dev/null || true
+  watch_log "killed leftover processes with a working folder under $ROOT: ${pids[*]}"
+}
 
 task=${1:-}
 brief_arg=${2:-}
@@ -95,12 +132,7 @@ log=$LOGS/$task-$stamp.jsonl
 final=$dir/final-$task-$stamp.md
 
 if ! "$UG" auth-token > /dev/null 2>&1 < /dev/null; then
-  line="$stamp codex-run $task: ug auth-token failed, an infra stop; no attempt used"
-  mkdir -p "$LEAD/runs-local/b2" "$LEAD/docs/b2"
-  echo "$line" >> "$LEAD/runs-local/b2/watcher.log"
-  echo "- $line. The operator renews Databricks auth, then the lead runs it again." >> "$LEAD/docs/b2/blocked.md"
-  echo "codex $task exit=5 infra stop: auth failed; logged to watcher.log and blocked.md"
-  exit 5
+  infra_stop "before the run"
 fi
 
 export CODEX_HOME=$SEALED/codex-home PYTHONDONTWRITEBYTECODE=1
@@ -114,6 +146,10 @@ set +e
   -C "$dir" -o "$final" - < "$brief" >> "$log" 2> "$log.stderr"
 rc=$?
 set -e
+kill_leftovers
+if (( rc != 0 && rc != 124 )) && ! "$UG" auth-token > /dev/null 2>&1 < /dev/null; then
+  infra_stop "after a run that exited $rc"
+fi
 if (( rc == 0 )) && [[ ! -s $final ]]; then
   rc=4
 fi

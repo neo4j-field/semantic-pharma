@@ -8,7 +8,8 @@ Every 5 minutes it:
 - logs "stage n done" once and sends a notice when the lead writes the stage
   stop marker. While the marker exists it never resumes or nudges the lead.
 - resumes the lead through `launch.py resume` when no claude process holds the
-  lead's session id, at most 3 times an hour. Past that it logs a stop.
+  lead's session id, at most 3 times an hour. Past that it logs a stop and
+  never resumes again until the watcher itself is restarted.
 - nudges the lead in its tmux session with the fixed nudge when the lead is
   idle: its transcript and subagent files are unchanged for 30 minutes and it
   runs no shell child. Claude Code keeps helper children such as MCP servers
@@ -73,6 +74,8 @@ class State:
 
     seen: set[tuple[str, ...]] = field(default_factory=set)
     resumes: list[float] = field(default_factory=list)
+    # Set past the resume cap. Only a watcher restart, with a new State, clears it.
+    stopped: bool = False
 
     def first(self, *key: str) -> bool:
         if key in self.seen:
@@ -181,10 +184,12 @@ def idle_for(sid: str, now: float) -> float:
 
 
 def resume(state: State, now: float) -> None:
+    if state.stopped:
+        return
     state.resumes = [t for t in state.resumes if now - t < 3600]
     if len(state.resumes) >= RESUMES_PER_HOUR:
-        if state.first("resume-cap", str(int(state.resumes[0]))):
-            alert("stop: the lead died 3 times in an hour, so no more resumes")
+        state.stopped = True
+        alert("stop: the lead died 3 times in an hour, so no more resumes")
         return
     state.resumes.append(now)
     done = subprocess.run(

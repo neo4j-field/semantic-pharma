@@ -18,6 +18,7 @@
 # - a Codex command that names another agent's folder, a secret or config
 #   folder, or the main or lead tree, even as a relative path.
 # - a duck.py read log line outside the author view and the caller's folder.
+#   It finds every duck-*.log under each sealed folder, in subfolders too.
 #
 # Each flag is one line: the file it came from and the path or name it found.
 # It ends with one summary line and exits 0 when nothing is flagged, else 1.
@@ -77,7 +78,6 @@ check_file() {
   done < <(calls "$file" | grep -oE "$names" | sort -u)
 }
 
-shopt -s nullglob
 while IFS= read -r file; do
   check_file "$file" "$CODEX_NAMES" "${CODEX_ALLOWED[@]}"
 done < <(find "$SEALED/codex-logs" "$SEALED/codex-home/sessions" -name '*.jsonl' \
@@ -86,12 +86,12 @@ for file in "$@"; do
   check_file "$file" "" "${CLAUDE_ALLOWED[@]}"
 done
 for who in codex question-author key-checker; do
-  for file in "$SEALED/$who"/duck-*.log; do
+  while IFS= read -r file; do
     files=$((files + 1))
     while IFS= read -r path; do
       allowed "$path" "$VIEW" "$SEALED/$who" || flag "$file" "$path"
     done < "$file"
-  done
+  done < <(find "$SEALED/$who" -name 'duck-*.log' -type f 2> /dev/null | sort)
 done
 if ((flags == 0)); then
   echo "CLEAN: $files files checked"

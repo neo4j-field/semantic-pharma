@@ -1,13 +1,16 @@
 """Behavior of scripts/b2/codex-run.sh refusals and scripts/b2/codex-readcheck.sh.
 
 Each test copies the script into a throwaway tree, because both find their
-folders from the script's own path. No test reaches `ug auth-token` or Codex.
+folders from the script's own path. No test reaches the real `ug auth-token`
+or Codex. The run tests point the copy at a fake ug and Codex.
 """
 
+import contextlib
 import json
 import os
 import shutil
 import subprocess
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -108,6 +111,96 @@ def test_codex_run_budget(
     assert reason in out
 
 
+# A fake ug. Each auth-token call adds a line to auth-calls and passes while
+# there are at most AUTH_OK lines. `codex exec` starts a background sleep in its
+# -C folder, the way a Codex shell call can, writes the final message and exits
+# CODEX_RC.
+_FAKE_UG = """#!/bin/bash
+state={state}
+case $1 in
+  --version) echo 0.1.0+161.gf26daf3 ;;
+  auth-token)
+    echo x >> "$state/auth-calls"
+    (( $(wc -l < "$state/auth-calls") <= {auth_ok} )) ;;
+  codex)
+    while (( $# > 0 )); do
+      case $1 in -C) dir=$2 ;; -o) final=$2 ;; esac
+      shift
+    done
+    cd "$dir"
+    sleep 300 > /dev/null 2>&1 < /dev/null &
+    echo $! > "$state/child"
+    echo done > "$final"
+    exit {codex_rc} ;;
+esac
+"""
+
+
+def _fake_run_script(base: Path, auth_ok: int, codex_rc: int) -> Path:
+    state = base / "fake"
+    state.mkdir()
+    ug, codex = state / "ug", state / "codex"
+    ug.write_text(_FAKE_UG.format(state=state, auth_ok=auth_ok, codex_rc=codex_rc))
+    codex.write_text("#!/bin/sh\necho 'codex-cli 0.172.0'\n")
+    for tool in (ug, codex):
+        tool.chmod(0o755)
+    script = _copy(base, "codex-run.sh")
+    text = script.read_text()
+    for name, value in (("UG", ug), ("CODEX", codex), ("MANAGED", state / "none")):
+        start = text.index(f"\n{name}=") + 1
+        text = text[:start] + f"{name}={value}" + text[text.index("\n", start) :]
+    script.write_text(text)
+    return script
+
+
+def _alive(pid: int) -> bool:
+    for _ in range(50):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        time.sleep(0.1)
+    return True
+
+
+# (auth-token calls that pass, Codex exit, script exit, budget rows, log text)
+RUN_CASES = [
+    (1, 0, 0, 1, None),
+    (0, 0, 5, 0, "failed before the run"),
+    (1, 1, 5, 0, "failed after a run that exited 1"),
+    (2, 1, 1, 1, None),
+    (1, 124, 124, 1, None),
+]
+
+
+@pytest.mark.skipif(shutil.which("lsof") is None, reason="no lsof")
+@pytest.mark.parametrize(("auth_ok", "codex_rc", "code", "rows", "text"), RUN_CASES)
+def test_codex_run_rechecks_auth_and_kills_leftovers(
+    base: Path, auth_ok: int, codex_rc: int, code: int, rows: int, text: str | None
+) -> None:
+    script = _fake_run_script(base, auth_ok, codex_rc)
+    child = base / "fake" / "child"
+    try:
+        got, out = _run(script, "key", _brief(base))
+        assert got == code, out
+        budget = base / f"{_LEAD}-sealed" / "codex-budget.tsv"
+        assert len(budget.read_text().splitlines()) == rows
+        watch = (base / _LEAD / "runs-local" / "b2" / "watcher.log").read_text()
+        assert not (base / _LEAD / "docs" / "b2" / "blocked.md").exists()
+        if text is not None:
+            assert text in watch
+        if child.exists():
+            pid = int(child.read_text())
+            assert not _alive(pid)
+            codex = base / f"{_LEAD}-sealed" / "codex"
+            killed = f"killed leftover processes with a working folder under {codex}"
+            assert f"{killed}: {pid}\n" in watch
+    finally:
+        if child.exists():
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(int(child.read_text()), 9)
+
+
 def _event(command: str) -> str:
     item = {"type": "command_execution", "command": command, "text": "QUESTION TEXT"}
     return json.dumps({"type": "item.completed", "item": item}) + "\n"
@@ -129,7 +222,9 @@ def test_readcheck(base: Path) -> None:
     transcript = base / "checker.jsonl"
     use = {"type": "tool_use", "input": {"command": f"cat {sealed}/codex/q1.md"}}
     transcript.write_text(json.dumps({"message": {"content": [use]}}) + "\n")
-    (sealed / "codex" / "duck-1.log").write_text(f"{view}/q.sql\n{base}/other.sql\n")
+    (sealed / "codex" / "run-1").mkdir()
+    duck_log = sealed / "codex" / "run-1" / "duck-1.log"
+    duck_log.write_text(f"{view}/q.sql\n{base}/other.sql\n")
     code, out = _run(script, str(transcript), home=base)
     assert code == 1
     assert f"{sealed}/question-author/q.md" in out

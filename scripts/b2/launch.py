@@ -55,11 +55,15 @@ GIT_ENV = {
     "GIT_SSH_COMMAND": "ssh -o BatchMode=yes",
     "GIT_EDITOR": "true",
     "PAGER": "cat",
-    "GIT_CONFIG_COUNT": "2",
+    "GIT_CONFIG_COUNT": "3",
     "GIT_CONFIG_KEY_0": "commit.gpgsign",
     "GIT_CONFIG_VALUE_0": "false",
     "GIT_CONFIG_KEY_1": "tag.gpgsign",
     "GIT_CONFIG_VALUE_1": "false",
+    # The worktrees share the main checkout's .git, where B1 runs, so no git
+    # call may start a background gc there.
+    "GIT_CONFIG_KEY_2": "gc.auto",
+    "GIT_CONFIG_VALUE_2": "0",
 }
 KICKOFF = (
     "You are the B2 lead. Read CLAUDE.md and docs/plans/fix-benchmarking-plan.md, "

@@ -40,7 +40,6 @@ The agent under test is Claude. Questions written only by Claude may suit how Cl
 ## 2. How you work
 
 - **No questions:** Nobody answers questions during a run. When something is unclear, make the most careful choice, record it under `open_items` in the summary file and go on.
-- **No stalls:** End every long command with `< /dev/null`. Wrap any run that can take more than a minute in `timeout`. Start shell scripts with `set -euo pipefail`. Never wait for input.
 
 ## 3. What you may read
 

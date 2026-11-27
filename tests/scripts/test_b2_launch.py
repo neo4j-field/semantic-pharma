@@ -184,7 +184,7 @@ def test_lead_check(
     assert watched == ([action] if action else [])
 
 
-def test_resume_stops_after_three_an_hour(
+def test_resume_stops_for_good_after_three_an_hour(
     watched: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     runs: list[list[str]] = []
@@ -203,7 +203,9 @@ def test_resume_stops_after_three_an_hour(
         "notice stop: the lead died 3 times in an hour, so no more resumes"
     ]
     watcher.resume(state, 3700.0)
-    assert len(runs) == 4
+    watcher.resume(state, 90000.0)
+    assert len(runs) == 3
+    assert state.stopped
 
 
 @pytest.mark.parametrize(
@@ -259,7 +261,9 @@ def test_stall_only_for_an_old_log_a_process_holds_open(watched: list[str]) -> N
     [
         (True, "exit 1\n", 0),
         (False, "audited\nexit 1\n", 1),
+        (False, "audited\nexit 124\n", 1),
         (False, "audited\nexit 0\n", None),
+        (False, "audited\nexit 10 runs left\n", None),
         (False, "block 1 running\n", None),
         (False, None, None),
     ],
@@ -272,4 +276,38 @@ def test_wait_b1_state(
         marker.write_text("x\n")
     if console is not None:
         log.write_text(console)
-    assert wait_b1.b1_state(marker, log) == expected
+    assert wait_b1.b1_state(marker, log, None) == expected
+
+
+def test_wait_b1_ignores_a_stop_it_saw_at_start(tmp_path: Path) -> None:
+    marker, log = tmp_path / "b1-done", tmp_path / "B1.console"
+    log.write_text("audited\nexit 1\n")
+    start = wait_b1.console_end(log)
+    assert wait_b1.b1_state(marker, log, start) is None
+    log.write_text("audited\nexit 1\nresumed\n")
+    assert wait_b1.b1_state(marker, log, start) is None
+    log.write_text("audited\nexit 1\nresumed\nexit 3\n")
+    assert wait_b1.b1_state(marker, log, start) == 1
+
+
+def test_wait_b1_sees_the_same_stop_line_written_again(tmp_path: Path) -> None:
+    marker, log = tmp_path / "b1-done", tmp_path / "B1.console"
+    log.write_text("exit 1\n")
+    os.utime(log, (1000.0, 1000.0))
+    start = wait_b1.console_end(log)
+    log.write_text("resumed\nexit 1\n")
+    assert wait_b1.b1_state(marker, log, start) == 1
+
+
+def test_git_env_turns_off_background_gc(tmp_path: Path) -> None:
+    env = {**os.environ, **launch.GIT_ENV}
+    _git(tmp_path, "init", "-q")
+    done = subprocess.run(
+        ["git", "config", "gc.auto"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert done.stdout.strip() == "0"

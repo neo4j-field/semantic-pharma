@@ -86,7 +86,8 @@ def test_test_dir(path: str, expected: str | None) -> None:
 BRIEF = """# Brief eval-fix
 
 Owns these paths. See docs/b2/notes/eval.md, docs/plans/fix-benchmarking-plan.md
-and docs/b2/approval.md.
+and docs/b2/approval.md. Log it in docs/b2/board.md, docs/b2/blocked.md,
+docs/b2/audit-log.md and docs/b2/briefs/x.md. Notes live under docs/b2.
 
 ```paths
 src/pharma_eval/agent/
@@ -104,6 +105,11 @@ FENCE_CASES = [
     ("docs/b2/notes/eval.md", False),
     ("docs/plans/fix-benchmarking-plan.md", True),
     ("docs/b2/approval.md", True),
+    ("docs/b2/board.md", True),
+    ("docs/b2/blocked.md", True),
+    ("docs/b2/audit-log.md", True),
+    ("docs/b2/briefs/x.md", True),
+    ("docs/b2/other.md", True),
     ("src/pharma_infra/core/sql.py", True),
     ("pyproject.toml", False),
     ("uv.lock", True),
@@ -120,8 +126,26 @@ def test_fence(path: str, outside: bool) -> None:
 def test_render_marks_dirty_trees_and_failures() -> None:
     lines = fc.render("abc", dirty=True, results=[("pytest", []), ("mypy", ["x"])])
     assert lines[1].startswith("tree: UNCOMMITTED")
-    assert lines[-1] == "NOT CLEAN: failed: mypy"
+    assert lines[-1] == "NOT CLEAN: failed: uncommitted changes; mypy"
+    dirty_only = fc.render("abc", dirty=True, results=[("pytest", [])])
+    assert dirty_only[-1] == "NOT CLEAN: failed: uncommitted changes"
     assert fc.render("abc", dirty=False, results=[("pytest", [])])[-1] == "CLEAN"
+
+
+@pytest.mark.parametrize(
+    ("src", "tests", "fails"),
+    [(10, 12, False), (10, 13, True), (0, 500, False), (1, 10, True)],
+)
+def test_ratio_only_when_source_lines_are_added(
+    src: int, tests: int, fails: bool
+) -> None:
+    assert bool(fc.ratio_failures(src, tests)) is fails
+
+
+def test_scripts_tests_have_no_budget() -> None:
+    base = Counter({("scripts", "tests"): 0})
+    head = Counter({("scripts", "tests"): 99999})
+    assert fc.budget_failures(base, head) == []
 
 
 def _git(root: Path, *args: str) -> None:
@@ -150,3 +174,14 @@ def test_diff_checks_on_a_builder_branch(tmp_path: Path) -> None:
     assert results["line budgets"] == []
     assert results["test ratio"] == ["adds 10 test lines for 1 source lines, cap 1.2"]
     assert results["scope fence"] == ["src/pharma_infra/a.py is outside the brief"]
+
+
+def test_line_counts_on_a_tree_with_no_python(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "-q", "-b", "b2")
+    (tmp_path / "README.md").write_text("x\n")
+    _git(tmp_path, "add", "README.md")
+    _git(tmp_path, "-c", "user.name=t", "-c", "user.email=t@example.com",
+         "-c", "commit.gpgsign=false", "commit", "-q", "-m", "base")  # fmt: skip
+    assert fc.line_counts(tmp_path, "HEAD") == Counter()
+    with pytest.raises(subprocess.CalledProcessError):
+        fc.line_counts(tmp_path, "no-such-rev")

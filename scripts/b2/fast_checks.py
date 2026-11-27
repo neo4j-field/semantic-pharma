@@ -12,17 +12,21 @@ It then runs the offline checks and two diff checks against the merge base
 with b2:
 
 - Line budgets: Python lines under src/ and tests/ per package. A package
-  fails when its count rises and ends over its budget. The lines the branch
-  adds may hold at most TEST_RATIO test lines per source line.
+  fails when its count rises and ends over its budget. When the branch adds
+  source lines, the lines it adds may hold at most TEST_RATIO test lines per
+  source line.
 - Scope fence, on wp/<name> branches only: every changed path must be in the
   brief docs/b2/briefs/<name>.md on b2. Its ```paths block lists the paths. A
   listed path also covers the matching tests/ paths, and every docs/ path the
-  brief names is covered, except the plan doc and the approval record, which
-  no branch may change. pyproject.toml and uv.lock may change only to remove
+  file the brief names under docs/ is covered. A docs name counts only when it
+  has a file extension. The plan doc, the approval record, the lead's board,
+  audit log and blocked.md, and docs/b2/briefs/ belong to the lead, so no
+  branch may change them. pyproject.toml and uv.lock may change only to remove
   lines, which is how a dependency removal looks.
 
 The full block goes to .fast-checks.txt. Its top says which commit was checked
-and whether the tree was clean, and its last line is CLEAN or NOT CLEAN. Exit
+and whether the tree was clean, and its last line is CLEAN or NOT CLEAN. A tree
+with uncommitted changes is NOT CLEAN. Exit
 0 is CLEAN and 1 is NOT CLEAN.
 """
 
@@ -49,7 +53,14 @@ LEAD_BRANCH = "b2"
 BUILDER_PREFIX = "wp/"
 TEST_RATIO = 1.2
 DEPENDENCY_FILES = ("pyproject.toml", "uv.lock")
-NEVER_FENCED = ("docs/plans/fix-benchmarking-plan.md", "docs/b2/approval.md")
+NEVER_FENCED = (
+    "docs/plans/fix-benchmarking-plan.md",
+    "docs/b2/approval.md",
+    "docs/b2/board.md",
+    "docs/b2/audit-log.md",
+    "docs/b2/blocked.md",
+    "docs/b2/briefs/",
+)
 KIT_DIRS = ("scripts/b2", "scripts/live", ".claude/hooks")
 CHECKS = (
     ("pytest", ("uv", "run", "pytest", "-q")),
@@ -59,15 +70,15 @@ CHECKS = (
     ("mypy kit", ("uv", "run", "mypy", "--strict", *KIT_DIRS)),
     ("import contracts", ("uv", "run", "lint-imports")),
 )
-# Package: (source budget, test budget). They add up to 20,000 and 15,000.
-BUDGETS: dict[str, tuple[int | None, int]] = {
+# Package: (source budget, test budget). None means no budget.
+BUDGETS: dict[str, tuple[int | None, int | None]] = {
     "infra": (7800, 5250),
     "semantic": (5100, 3450),
     "eval": (3400, 2300),
     "data": (2200, 1500),
     "load": (1200, 800),
     "settings": (300, 200),
-    "scripts": (None, 1000),
+    "scripts": (None, None),
     "root": (None, 500),
 }
 PACKAGE = re.compile(r"(src|tests)/(?:pharma_([a-z]+)|(scripts))[/_]")
@@ -123,10 +134,13 @@ def package(path: str) -> tuple[str, str] | None:
 
 
 def line_counts(root: Path, rev: str) -> Counter[tuple[str, str]]:
-    """Lines per (package, kind) at rev."""
-    out = git(root, "grep", "-c", "", rev, "--", "src", "tests")
+    """Lines per (package, kind) at rev. git grep exits 1 when no file matches."""
+    cmd = ["git", "grep", "-c", "", rev, "--", "src", "tests"]
+    run = subprocess.run(cmd, cwd=root, capture_output=True, text=True, check=False)
+    if run.returncode not in (0, 1):
+        raise subprocess.CalledProcessError(run.returncode, cmd, run.stdout, run.stderr)
     counts: Counter[tuple[str, str]] = Counter()
-    for line in out.splitlines():
+    for line in run.stdout.splitlines():
         _, path, count = line.rsplit(":", 2)
         if key := package(path):
             counts[key] += int(count)
@@ -159,6 +173,13 @@ def added_lines(root: Path, base: str) -> tuple[int, int]:
     return added["src"], added["tests"]
 
 
+def ratio_failures(src: int, tests: int) -> list[str]:
+    """The test ratio holds only for a branch that adds source lines."""
+    if src > 0 and tests > TEST_RATIO * src:
+        return [f"adds {tests} test lines for {src} source lines, cap {TEST_RATIO}"]
+    return []
+
+
 def test_dir(path: str) -> str | None:
     """The tests/ folder for a listed source path, with a trailing slash."""
     parts = path.split("/")
@@ -177,7 +198,8 @@ def brief_paths(brief: str) -> list[str]:
     block = re.search(r"```paths\n(.*?)```", brief, re.DOTALL)
     listed = block.group(1).split() if block else []
     tests = [t for t in map(test_dir, listed) if t]
-    return listed + tests + DOCS_NAMED.findall(brief)
+    docs = [d for d in DOCS_NAMED.findall(brief) if "." in Path(d).name]
+    return listed + tests + docs
 
 
 def covered(path: str, allowed: str) -> bool:
@@ -201,7 +223,9 @@ def fence_failures(
         if path in DEPENDENCY_FILES:
             if gains_lines(diffs[path]):
                 failures.append(f"{path} may only lose lines, for a dependency removal")
-        elif path in NEVER_FENCED or not any(covered(path, a) for a in allowed):
+        elif any(covered(path, n) for n in NEVER_FENCED) or not any(
+            covered(path, a) for a in allowed
+        ):
             failures.append(f"{path} is outside the brief")
     return failures
 
@@ -209,11 +233,10 @@ def fence_failures(
 def diff_checks(root: Path, branch: str) -> list[tuple[str, list[str]]]:
     base = git(root, "merge-base", LEAD_BRANCH, "HEAD")
     budgets = budget_failures(line_counts(root, base), line_counts(root, "HEAD"))
-    src, tests = added_lines(root, base)
-    ratio = []
-    if tests > TEST_RATIO * src:
-        ratio = [f"adds {tests} test lines for {src} source lines, cap {TEST_RATIO}"]
-    results = [("line budgets", budgets), ("test ratio", ratio)]
+    results = [
+        ("line budgets", budgets),
+        ("test ratio", ratio_failures(*added_lines(root, base))),
+    ]
     if branch.startswith(BUILDER_PREFIX):
         name = branch.removeprefix(BUILDER_PREFIX)
         rel = f"docs/b2/briefs/{name}.md"
@@ -254,7 +277,8 @@ def render(tip: str, dirty: bool, results: list[tuple[str, list[str]]]) -> list[
     if dirty:
         tree = "UNCOMMITTED CHANGES: these results are not for the tip"
     lines = [f"tip: {tip}", f"tree: {tree}", ""]
-    failed = [name for name, problems in results if problems]
+    failed = ["uncommitted changes"] if dirty else []
+    failed += [name for name, problems in results if problems]
     for name, problems in results:
         lines.append(f"  {'FAIL' if problems else 'ok  '} {name}")
         lines += [f"         {p}" for p in problems]

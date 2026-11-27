@@ -3,16 +3,20 @@
     uv run python scripts/b2/wait_b1.py < /dev/null
 
 It checks once a minute and writes one line per check to wait_b1.log in
-scratch. It exits 0 when the watcher's B1 done marker exists, 1 when B1's
-console ends in a nonzero exit line, and 124 after 8 hours, like `timeout`.
-After 124 the lead starts it again.
+scratch. At start it records the last line and time of B1's console. It exits
+0 when the watcher's B1 done marker exists, 1 when the console ends in a stop
+line that is new since the start, and 124 after 8 hours, like `timeout`. A stop
+line is any `exit <rc>` line other than `exit 0`. After 1 or 124 the lead
+starts it again, so a stop it already reported does not end the next wait.
 """
 
 from __future__ import annotations
 
 import datetime as dt
+import re
 import sys
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 BASE = Path.home() / "projects" / "neo4j-field"
@@ -22,16 +26,37 @@ LOG = BASE / "semantic-pharma-b2-scratch" / "wait_b1.log"
 DEADLINE_S = 28800
 POLL_S = 60
 TIMED_OUT = 124
+STOP_LINE = re.compile(r"exit (\S+)")
 
 
-def b1_state(done: Path, console: Path) -> int | None:
-    """0 for done, 1 for a B1 stop, None while B1 runs."""
+@dataclass(frozen=True)
+class ConsoleEnd:
+    """The console's last line and modification time."""
+
+    line: str
+    mtime: float
+
+
+def console_end(console: Path) -> ConsoleEnd | None:
+    if not console.is_file():
+        return None
+    mtime = console.stat().st_mtime
+    lines = console.read_text(encoding="utf-8").splitlines()
+    return ConsoleEnd(lines[-1] if lines else "", mtime)
+
+
+def is_stop(line: str) -> bool:
+    match = STOP_LINE.fullmatch(line)
+    return match is not None and match.group(1) != "0"
+
+
+def b1_state(done: Path, console: Path, start: ConsoleEnd | None) -> int | None:
+    """0 for done, 1 for a B1 stop that is new since start, None while B1 runs."""
     if done.exists():
         return 0
-    if console.is_file():
-        lines = console.read_text(encoding="utf-8").splitlines()
-        if lines and lines[-1].startswith("exit ") and lines[-1] != "exit 0":
-            return 1
+    end = console_end(console)
+    if end is not None and end != start and is_stop(end.line):
+        return 1
     return None
 
 
@@ -44,8 +69,10 @@ def log(text: str) -> None:
 
 def main() -> int:
     end = time.monotonic() + DEADLINE_S
+    start = console_end(B1_CONSOLE)
+    log(f"wait started, console ends in {start.line if start else 'no file'!r}")
     while True:
-        state = b1_state(B1_DONE, B1_CONSOLE)
+        state = b1_state(B1_DONE, B1_CONSOLE, start)
         if state is not None:
             log(f"B1 {'done' if state == 0 else 'stopped'}, exit {state}")
             return state

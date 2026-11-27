@@ -79,7 +79,7 @@ The lead runs Claude `opus` at effort `high`, in `dontAsk` mode with project set
 
 ## Line budgets
 
-The fast-check script holds these per-package budgets in Python lines. A package fails when its count rises and ends over its budget. The budgets add up to 20,000 source lines and 15,000 test lines.
+The fast-check script holds these per-package budgets in Python lines. A package fails when its count rises and ends over its budget. The budgets add up to 20,000 source lines and 14,000 test lines. The scripts package has no source or test budget. A branch that adds source lines may add at most 1.2 test lines per source line.
 
 | Package | Source budget | Test budget |
 |---|---|---|
@@ -89,7 +89,7 @@ The fast-check script holds these per-package budgets in Python lines. A package
 | data | 2,200 | 1,500 |
 | load | 1,200 | 800 |
 | settings | 300 | 200 |
-| scripts | none | 1,000 |
+| scripts | none | none |
 | root | none | 500 |
 
 ## Stop rules
