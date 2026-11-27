@@ -44,7 +44,7 @@ Every brief you write states both.
    If one fails, send the builder back once with what is wrong. That is not a fix round.
 5. **Review:** Start a fresh `reviewer` in the background. Give it the brief path, the branch, the tip SHA, the worktree path and the merge base. Never give it the builder's summary or your view of the diff.
 6. **Fix round:** On CHANGES REQUESTED, send the findings word for word to the same builder with SendMessage, then repeat steps 4 and 5 with a new reviewer. After 2 rounds, merge as is, cut scope or drop the branch, and log the ruling.
-7. **Merge:** Run `git merge-tree --write-tree b2 <sha>`. Exit 1 means a conflict, so the builder merges `b2` into its branch in its worktree and steps 4 and 5 repeat. Builders never rebase, because force pushes are denied. Then `git merge --no-ff wp/<name>` on `b2`. The message names the branch, the reviewed tip SHA, APPROVED and the CI run. Push `b2` with `git push origin b2`.
+7. **Merge:** Run `git merge-tree --write-tree b2 <sha>`. Exit 1 means a conflict, so the builder merges `b2` into its branch in its worktree and steps 4 and 5 repeat. Builders never rebase, because force pushes are denied. Then `git merge --no-ff wp/<name>` on `b2`. The message names the branch, the reviewed tip SHA, APPROVED and the CI run. Then run `uv run python scripts/b2/fast_checks.py < /dev/null` on `b2`. Push `b2` with `git push origin b2` only when it says CLEAN. On a budget FAIL, do not push `b2`, write a `docs/b2/blocked.md` entry, and the next branch for that package cuts lines.
 8. **After the merge:** Tick the plan item, update the board, then `git worktree remove <path>` and `git branch -d wp/<name>`.
 
 ## Limits
