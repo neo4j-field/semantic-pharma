@@ -1,11 +1,12 @@
 # The B2 merge gate on every push of b2 or a wp/<name> branch.
 #
-# It runs the same fast check the lead merges on: the offline checks, the line
-# budgets and the scope fence. --full makes pytest run the whole suite, not
-# only the folders for the changed paths. The fence and the budgets diff
-# against b2, so the job fetches the full history and makes a local b2 from
-# origin/b2. No step needs a secret or reaches Databricks, Fabric, Aura or a
-# model.
+# The checks job runs the fast check with --no-pytest: the offline checks, the
+# line budgets and the scope fence. The fence and the budgets diff against b2,
+# so it fetches the full history and makes a local b2 from origin/b2. The tests
+# job runs the whole suite in one job per shard of scripts/b2/fast_checks.py,
+# and a kit test keeps the matrix equal to its shards. scripts/b2/ci_wait.py
+# waits for this run and prints the result. No step needs a secret or reaches
+# Databricks, Fabric, Aura or a model.
 name: B2
 
 on:
@@ -20,10 +21,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  fast-checks:
-    name: Fast checks
+  checks:
+    name: Checks
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -35,6 +36,7 @@ jobs:
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           version: "0.13.9"
+          enable-cache: true
 
       - name: Install
         run: uv sync --locked
@@ -45,8 +47,38 @@ jobs:
             git branch -f b2 origin/b2
           fi
 
-      - name: Fast checks
-        run: uv run --no-sync python scripts/b2/fast_checks.py --full < /dev/null
+      - name: Checks
+        run: uv run --no-sync python scripts/b2/fast_checks.py --no-pytest < /dev/null
+
+      - name: Show the result
+        if: always()
+        run: cat .fast-checks.txt
+
+  tests:
+    name: Tests ${{ matrix.shard }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4]
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.9"
+          enable-cache: true
+
+      - name: Install
+        run: uv sync --locked
+
+      - name: Tests
+        run: uv run --no-sync python scripts/b2/fast_checks.py --shard ${{ matrix.shard }} < /dev/null
 
       - name: Show the result
         if: always()

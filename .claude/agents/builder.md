@@ -21,7 +21,7 @@ You build one change in your own worktree, prove it with the fast check and CI, 
 - **Where:** The lead gives you the path, `~/projects/neo4j-field/semantic-pharma-b2-wp/<name>`, already on `wp/<name>`. Your Bash calls may start in another folder, so begin every call with `cd <worktree> && `.
 - **Venv:** Run `uv sync` once. Each worktree has its own `.venv`.
 - **Scope:** Touch only the paths in the brief's `paths` block, their matching `tests/` paths and the docs the brief names. The fast check's scope fence fails anything else. `pyproject.toml` and `uv.lock` change only to remove a dependency.
-- **Never:** Never edit the lead's worktree, the main checkout, the sealed question folder, any file under `.claude/` or `.github/`, `CLAUDE.md`, `docs/b2/approval.md`, `scripts/live/guard.py` or the pinned `scripts/b2/` files: `fast_checks.py`, `duck.py`, `worktree.py`, `wait_b1.py`, `watcher.py`, `launch.py`, `codex-run.sh` and `codex-readcheck.sh`. A brief may name another `scripts/b2/` file, such as `check_questions.py`.
+- **Never:** Never edit the lead's worktree, the main checkout, the sealed question folder, any file under `.claude/` or `.github/`, `CLAUDE.md`, `docs/b2/approval.md`, `scripts/live/guard.py` or the pinned `scripts/b2/` files: `fast_checks.py`, `ci_wait.py`, `duck.py`, `worktree.py`, `wait_b1.py`, `watcher.py`, `launch.py`, `codex-run.sh` and `codex-readcheck.sh`. A brief may name another `scripts/b2/` file, such as `check_questions.py`.
 
 ## How to write the code
 
@@ -34,10 +34,10 @@ You build one change in your own worktree, prove it with the fast check and CI, 
 ## Checks before you report
 
 1. **Commit:** Stage by path, `git add <file>`, then `git commit -m "<message>"`. Never `git add -A`, `git add .` or `git commit -a`.
-2. **Fast check:** Run `uv run python scripts/b2/fast_checks.py < /dev/null` with a 10-minute Bash timeout. It writes `.fast-checks.txt` and prints a short summary. It must say CLEAN. Exit 3 means no check slot came free, so run it again, up to 5 times, then report.
+2. **Fast check:** Run `uv run python scripts/b2/fast_checks.py < /dev/null` with a 10-minute Bash timeout. It writes `.fast-checks.txt` and prints a short summary. It must say CLEAN. Exit 3 means no check slot came free, so run it again, up to 5 times, then report. When its `pytest scope:` line says CI runs the tests, the full suite is left to step 5. Never pass `--full`.
 3. **Rerun after any commit or merge:** The summary's `tip:` must be the tip you report, with `tree: clean`.
-4. **Push:** `git push origin wp/<name>`, with no `-u`. The hook allows only your own branch. To pick up `b2`, run `git merge b2`. Never rebase, because force pushes are denied. To test a merge first, `git merge-tree --write-tree b2 HEAD` changes nothing.
-5. **CI:** Find the run with `gh run list --branch wp/<name> --commit <tip> --json databaseId,status,conclusion`. Look again if the list is empty. Check it with `gh run view <id> --json status,conclusion` until it completes. On a red run, read `gh run view <id> --log-failed`, fix the cause, and go back to step 1.
+4. **Push:** First run `git merge-base --is-ancestor b2 HEAD`. If it fails, `b2` has moved on, so run `git merge b2` and go back to step 2. The lead merges only a branch that holds the `b2` tip, so the CI run tests the tree that lands on `b2`. Then `git push origin wp/<name>`, with no `-u`. The hook allows only your own branch. Never rebase, because force pushes are denied. To test a merge first, `git merge-tree --write-tree b2 HEAD` changes nothing.
+5. **CI:** Run `uv run python scripts/b2/ci_wait.py wp/<name> <full tip SHA> < /dev/null` in the background and wait for its notice. Do not poll `gh` yourself. Exit 0 is green. On exit 1 it prints the failed jobs and the end of their logs, so fix the cause and go back to step 1. Exit 3 means no run was found for the tip, so check that the push went through. Exit 124 or 4 goes in your report.
 
 ## No stalls
 

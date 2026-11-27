@@ -40,11 +40,11 @@ Every brief you write states both.
 4. **Check the return:** Confirm these yourself before any review:
    - `git rev-parse wp/<name>` equals the reported tip.
    - `<worktree>/.fast-checks.txt` starts with `tip: <that SHA>` and `tree: clean`, and ends with `CLEAN`.
-   - `gh run list --branch wp/<name> --commit <sha>` shows a green run.
+   - `uv run python scripts/b2/ci_wait.py wp/<name> <sha> < /dev/null` exits 0. Run it in the background and wait for its notice.
    If one fails, send the builder back once with what is wrong. That is not a fix round.
 5. **Review:** Start a fresh `reviewer` in the background. Give it the brief path, the branch, the tip SHA, the worktree path and the merge base. Never give it the builder's summary or your view of the diff.
 6. **Fix round:** On CHANGES REQUESTED, send the findings word for word to the same builder with SendMessage, then repeat steps 4 and 5 with a new reviewer. After 2 rounds, merge as is, cut scope or drop the branch, and log the ruling.
-7. **Merge:** Run `git merge-tree --write-tree b2 <sha>`. Exit 1 means a conflict, so the builder merges `b2` into its branch in its worktree and steps 4 and 5 repeat. Builders never rebase, because force pushes are denied. Then `git merge --no-ff wp/<name>` on `b2`. The message names the branch, the reviewed tip SHA, APPROVED and the CI run. Then run `uv run python scripts/b2/fast_checks.py < /dev/null` on `b2`. Push `b2` with `git push origin b2` only when it says CLEAN. On a budget FAIL, do not push `b2`, write a `docs/b2/blocked.md` entry, and the next branch for that package cuts lines.
+7. **Merge:** Run `git merge-base --is-ancestor b2 <sha>`. It must succeed, so the branch holds the `b2` tip and its CI run tested the tree that lands on `b2`. The guard blocks a merge of any other branch. If it fails, the builder runs `git merge b2` in its worktree and pushes. With a conflict, steps 4 and 5 repeat. With none, step 4 repeats. Builders never rebase, because force pushes are denied. Then `git merge --no-ff wp/<name>` on `b2`. The message names the branch, the reviewed tip SHA, APPROVED and the CI run. Push `b2` with `git push origin b2`, then run `uv run python scripts/b2/ci_wait.py b2 <new b2 SHA> < /dev/null` in the background. A red run on `b2` is a stop: write a `docs/b2/blocked.md` entry and merge nothing else until a fix branch makes `b2` green. A budget FAIL there means the next branch for that package cuts lines.
 8. **After the merge:** Tick the plan item, update the board, then `git worktree remove <path>` and `git branch -d wp/<name>`.
 
 ## Limits
@@ -52,7 +52,7 @@ Every brief you write states both.
 - **Builders at once:** At most 4 builder or author subagents while B1 runs, and at most 6 after.
 - **Agent types:** Start only the four project agent types: `builder`, `reviewer`, `question-author` and `key-checker`. The guard hook denies every tool call from any other agent type. That covers built-ins such as `general-purpose` and `Explore`.
 - **One owner per path:** Each open branch owns the paths its brief lists. Do not start a branch that would touch a path another open branch owns. The knowledge YAML belongs to track L, the question files to track Q and the plan file in `eval/plans/` to track R. Another track that needs a change there goes in the owner's next branch.
-- **Heavy checks:** The fast check holds one of two slots. Exit 3 means none came free.
+- **Heavy checks:** The local fast check holds one of two slots. Exit 3 means none came free. The full suite runs only in CI, never locally.
 - **Docker:** One container at a time, only after B1 ends and `docker ps` shows none.
 - **Live steps:** One at a time, except C-1 beside C-2. Run only the fixed live scripts, from this worktree, on `b2`. The guard hook blocks them until the B1 done marker exists.
 - **Live script bodies:** When a merge brings in a live script body, record its hash from `shasum -a 256 scripts/live/<name>.py` in the audit log. A later branch that changes a merged body is a `blocked.md` entry, not a merge.

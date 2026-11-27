@@ -139,31 +139,33 @@ The holdout questions and keys never enter git. The tag manifest pins the hash o
 Each line is `<sha256>  <path>`, with the path relative to the B2 worktree. The guard and kit tests `tests/scripts/test_b2_*.py` are pinned, so a builder cannot weaken them, and the launch script refuses a `test_b2_` file with no line here. The live scripts other than `scripts/live/guard.py` are not pinned, because their bodies merge later under review.
 
 ```
-27a9c042f7f3261196018600c86e91b38f8d9e5f4e464507554bb6adb33c112a  CLAUDE.md
-867704f68a458efbbb9e9263c1356f58a18f5d2738378fe98c939336cce59375  .claude/settings.json
+ccaab653f59749efd18e456d28b584a87fa12f6aba95ed565fddd5b0847faccb  CLAUDE.md
+fdb48b9ef42064f35c96e2227e2405e63bce08981ccb266199f219e0e5327820  .claude/settings.json
 cc4f6cede7ca5ca61ac061ed6a8223509f25d70061e94b9e9077bf7758570acb  .claude/hooks/guard_bash.py
-36ccfbaca1cdeafb75d17566d92ecdb8102bd014da2e0894f9af280c43e81bba  .claude/hooks/guard_rules.py
+b0ff6de495cf1f36f690f0eb28afff39c76bed809f3c0c901d753b8d942e2e31  .claude/hooks/guard_rules.py
 cf8f04e437b5869699731606773bcf738072c92515aae4ec8f93a1ed326eb793  .claude/hooks/notify.py
-9461d6bc2377c7c2fcb759610b23b04d98910ec56e41ffec13e9685a8b2b7bda  .claude/agents/builder.md
+f499792b19a5674f00f7083f595d0b857e296651072757f165664c5581d898ba  .claude/agents/builder.md
 4a2ce0005448efad40ea0ed866af73b98ee0a48afce85f64a7e29569c4406bf5  .claude/agents/key-checker.md
 cd6796e053c30b1a5f3875559c4a33396b98e58cb418ead8480b5498cc5eae92  .claude/agents/question-author.md
-1cb7d567dca0daeaa19f916fd5b448a855f1b15fba24d26cd2364646dc152437  .claude/agents/reviewer.md
-f127de25df7a986ae7e0220bd6af336423716ee9d545164c90c5df886a08ef61  .claude/personas/lead.md
+98e05e29b9d82047260005743772589336875a1d8fc673b26e0914689a757866  .claude/agents/reviewer.md
+9603ce22f3dbfe3a43a0d526cd1b1f4c6933896bddd033d4aaae7b3e167f5540  .claude/personas/lead.md
 214e1220ec6f3122722adbf7b746917a850f9b1beb745f629a54a0755872eb2f  .claude/skills/no-emdash/SKILL.md
 32fa5c5f59d67e872b054223781b2c65873a7823059835ebb75dd8d3efe9d062  .claude/skills/python-focus/SKILL.md
-f668fcba012d6469bd246c323421dec7a6269d43d230a983b9b629dc7a04518b  .github/workflows/b2.yml
+61dc16074610561aca5703a7556ce848f0e73c73b6e337bc7d91f002b5fa11f4  .github/workflows/b2.yml
 b8c157b3da3816a24c7730089444432483e3c965c327a6e196040007b95a8f50  scripts/b2/codex-readcheck.sh
 085c7d23622c673eca6b5d53b80f7ce8d61ec96254179f07ddad9edc577e98ff  scripts/b2/codex-run.sh
+fbc307938d44c41f6f320b701fdfa839d7aefb3053bc8476288ef8c0ecbbc854  scripts/b2/ci_wait.py
 70043548f2a7ad648a00d36e4fc22b085d02154ba1156febd62a293aa6b65e1d  scripts/b2/duck.py
-7097ba52430b6896b8829876ae0a09e4b13aa687ef1a884c92600b8712a2bfad  scripts/b2/fast_checks.py
+a18f930e69c9d591aaa7897a688b8fa7f13076cf16c29230a9c805310392558c  scripts/b2/fast_checks.py
 7a55cff7b8d1a1bc7dd02eb62a7f4a525af59617542f7d8f6b183f65f614af13  scripts/b2/launch.py
 c79e82aa0c80b0d19b8b4e7f73b275b846465902b7e3fcfe364fb1045b2f10e9  scripts/b2/wait_b1.py
 2fb77a1269729f18568bbdb6c41f1671794ddf5fddd640623436bbfe53212944  scripts/b2/watcher.py
 5e0c63c120f524bc958a34ff44563174742b42ea0323d88283b832ae2ebf732a  scripts/b2/worktree.py
 f3b6eaf83ae898916fe451053df6f51e79ce17506ce7885da381cb7d575ef078  scripts/live/guard.py
 9f89538bf246a8add5e55dedb6bb2469d9c89aebd95a61e1b0b0d994369b07f1  tests/scripts/test_b2_codex_scripts.py
+5010f06857f777338e5047e81aecdd7d933a184a7e175f43db93b156678af5a3  tests/scripts/test_b2_ci_wait.py
 4480a7407e032e5ca5605d2c12f00f1bb50f696212afca88a6f5da1bc9678eca  tests/scripts/test_b2_duck.py
-d1f71fdcef441007a6a8008af26251a57c27b9f0720c5b011a616a89f76dd3ec  tests/scripts/test_b2_fast_checks.py
-79e35ab3ee8b3e9d8044b135fd39be063926b3b62515456a51854f735ce15db8  tests/scripts/test_b2_guard.py
+6f622e8bad2d423883a927b09e54019c1a831c8b172b2ebb78387fc9c76a63ef  tests/scripts/test_b2_fast_checks.py
+c8edbc8c35ef6c99cae343ace2a504fede05c32b49c395af51439ec8eeb56237  tests/scripts/test_b2_guard.py
 e786b53f9e6cec0dcbe9f4545c369987b1836811105915ea970078da464a9c58  tests/scripts/test_b2_launch.py
 ```

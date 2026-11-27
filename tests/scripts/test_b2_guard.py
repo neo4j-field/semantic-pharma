@@ -81,6 +81,7 @@ BASH_CASES = [
     ("echo x > .claude/settings.json", LEAD, None, True),
     ("echo x >> docs/b2/approval.md", LEAD, None, True),
     ("tee scripts/b2/launch.py < /dev/null", LEAD, None, True),
+    ("tee scripts/b2/ci_wait.py < /dev/null", LEAD, None, True),
     ("sort -o scripts/live/guard.py a", LEAD, None, True),
     ("echo x > tests/scripts/test_b2_guard.py", LEAD, None, True),
     ("sed -i s/a/b/ tests/scripts/test_b2_guard.py", LEAD, None, True),
@@ -115,6 +116,18 @@ BASH_CASES = [
     ("python /tmp/x.py", LEAD, None, True),
     ("python3 src/pharma_eval/cli.py", LEAD, None, True),
     ("uv run python scripts/b2/fast_checks.py < /dev/null", LEAD, None, False),
+    (
+        f"uv run python scripts/b2/ci_wait.py b2 {'a' * 40} < /dev/null",
+        LEAD,
+        None,
+        False,
+    ),
+    (
+        "uv run python scripts/b2/fast_checks.py --shard 0 < /dev/null",
+        LEAD,
+        None,
+        False,
+    ),
     ("uv run python scripts/b2/fast_checks.py", MAIN, None, True),
     ("uv run python scripts/live/deploy_layers.py", LEAD, None, True),
     ("ls -la", LEAD, None, False),
@@ -355,6 +368,22 @@ def test_merge_after_b2a_brings_docs_only(
 
 def test_merge_before_b2a_is_not_checked(merge_repo: Path) -> None:
     assert not _blocked(rules.check_bash, "git merge code", merge_repo, None)
+
+
+def test_the_lead_merges_only_a_branch_that_holds_the_b2_tip(
+    merge_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(rules, "LEAD_TREE", merge_repo)
+    merge = "git merge --no-ff -m 'merge code' code"
+    assert not _blocked(rules.check_bash, merge, merge_repo, None)
+    _git(merge_repo, "commit", "-q", "--allow-empty", "-m", "b2 moves on")
+    assert _blocked(rules.check_bash, merge, merge_repo, None)
+    assert _blocked(rules.check_bash, "git merge docs-only", merge_repo, None)
+    assert _blocked(rules.check_bash, "git merge no-such-branch", merge_repo, None)
+    assert _blocked(rules.check_bash, "git merge", merge_repo, None)
+    assert not _blocked(rules.check_bash, "git merge --abort", merge_repo, None)
+    monkeypatch.setattr(rules, "LEAD_TREE", tmp_path / "elsewhere")
+    assert not _blocked(rules.check_bash, merge, merge_repo, None)
 
 
 def test_git_failure_blocks_a_commit(monkeypatch: pytest.MonkeyPatch) -> None:

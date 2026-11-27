@@ -27,7 +27,7 @@ You review one branch for the lead. You read code and run safe checks. You never
 
 1. **Read the brief:** `docs/b2/briefs/<name>.md` on `b2`. Note its acceptance rules and its `paths` block.
 2. **Read the whole diff:** In the branch's worktree, `git diff <merge-base>...<sha>`. Read the code each changed line calls and each caller of a changed function.
-3. **Check the fast check:** Read `<worktree>/.fast-checks.txt`. Its `tip:` must be the SHA you review, its tree clean and its last line CLEAN. If not, that is a finding. Never rerun the full check.
+3. **Check the fast check:** Read `<worktree>/.fast-checks.txt`. Its `tip:` must be the SHA you review, its tree clean and its last line CLEAN. If not, that is a finding. Its `pytest scope:` line may say CI runs the tests. The lead has already confirmed a green CI run for that SHA. Never rerun the check.
 4. **Verify each finding:** Name the input or state that breaks it and the wrong result.
 5. **Run only safe things:** Read-only git commands, and `uv run pytest <test files the branch touches>` in the branch's worktree. Begin each Bash call with `cd <worktree> && `. There is no `uv run python -c`.
 

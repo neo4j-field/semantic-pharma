@@ -1,6 +1,11 @@
 """The B2 merge gate: offline checks, line budgets and the scope fence.
 
-    uv run python scripts/b2/fast_checks.py [--full] < /dev/null
+    uv run python scripts/b2/fast_checks.py [--full | --no-pytest] < /dev/null
+    uv run python scripts/b2/fast_checks.py --shard N < /dev/null
+
+The gate is this local check plus a green CI run of .github/workflows/b2.yml on
+the pushed tip, which scripts/b2/ci_wait.py waits for. CI runs the whole suite
+in SHARD_COUNT test jobs with --shard N, and the other checks with --no-pytest.
 
 Run it from the worktree to check. It waits for one of SLOTS check slots,
 because the checks use every core. A slot is a lock on a file in SLOT_DIR in
@@ -19,13 +24,16 @@ package cuts lines.
   fails when its count rises and ends over its budget. When the branch adds
   source lines, the lines it adds may hold at most TEST_RATIO test lines per
   source line.
-- Test scope: pytest runs only the test folders for the paths that changed
-  since the base, plus the root tests and tests/scripts/test_b2_*.py. A change
-  under src/pharma_<x>/ also runs the folders of every package above x in the
-  import-linter layers in pyproject.toml, since those may import it. A change
-  to pyproject.toml, uv.lock, tests/conftest.py, tests/fixtures/ or any path
-  with no rule runs the full suite, and so does --full. CI, each stage end and
-  the tip before the tag pass --full. The scope line names what ran.
+- Test scope: with no argument, pytest runs only the test folders for the
+  paths that changed, plus the root tests and tests/scripts/test_b2_*.py. A
+  change to docs/ runs nothing, one to scripts/, .claude/, .github/ or
+  CLAUDE.md runs tests/scripts/, and one under tests/<dir>/ runs that folder.
+  A change under src/, to pyproject.toml, uv.lock, tests/conftest.py,
+  tests/fixtures/ or to any path with no rule needs the full suite, which this
+  local run leaves to CI. On a branch the paths are those changed since the
+  merge base with b2. On b2 they are those changed since origin/b2, and when
+  origin/b2 is missing or not below HEAD the full suite is due. --full runs the
+  full suite here. The scope line names what ran.
 - Scope fence, on wp/<name> branches only: every changed path must be in the
   brief docs/b2/briefs/<name>.md on b2. Its ```paths block lists the paths. A
   listed path also covers the matching tests/ paths, and every file the brief
@@ -37,8 +45,9 @@ package cuts lines.
 
 The full block goes to .fast-checks.txt. Its top says which commit was checked
 and whether the tree was clean, and its last line is CLEAN or NOT CLEAN. A tree
-with uncommitted changes is NOT CLEAN. Exit
-0 is CLEAN, 1 is NOT CLEAN and 2 is a bad argument.
+with uncommitted changes is NOT CLEAN. --shard N runs only that shard's
+tests, with no other check. Exit 0 is CLEAN, 1 is NOT CLEAN and 2 is a bad
+argument.
 """
 
 from __future__ import annotations
@@ -48,7 +57,6 @@ import re
 import subprocess
 import sys
 import time
-import tomllib
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
@@ -76,8 +84,26 @@ NEVER_FENCED = (
 KIT_DIRS = ("scripts/b2", "scripts/live", ".claude/hooks")
 PYTEST = ("uv", "run", "pytest", "-q")
 FULL_FLAG = "--full"
-# A change here runs the full suite: shared test setup and the dependencies.
+NO_PYTEST_FLAG = "--no-pytest"
+SHARD_FLAG = "--shard"
+ORIGIN_LEAD = f"refs/remotes/origin/{LEAD_BRANCH}"
+# The CI test jobs. Shard N < len(SHARDS) runs those folders, and the last
+# shard runs every other test, so a new folder is never missed.
+SHARDS = (
+    ("tests/scripts/",),
+    ("tests/pharma_eval/",),
+    ("tests/pharma_infra/",),
+    (
+        "tests/pharma_semantic_databricks/",
+        "tests/pharma_semantic_neo4j/",
+        "tests/pharma_semantic_shared/",
+    ),
+)
+SHARD_COUNT = len(SHARDS) + 1
+# A change here needs the full suite: source, shared test setup and the
+# dependencies.
 FULL_PATHS = (
+    "src/",
     "pyproject.toml",
     "uv.lock",
     "tests/conftest.py",
@@ -268,49 +294,24 @@ def base_rev(root: Path, branch: str) -> str:
     return git(root, "merge-base", LEAD_BRANCH, "HEAD")
 
 
-def layer_names(contract: dict[str, object]) -> list[list[str]]:
-    """An import-linter layers list, top first, with each "a | b" split."""
-    layers = contract["layers"]
-    if not isinstance(layers, list):
-        raise TypeError(f"contract {contract['id']} has no layers list")
-    return [[name.strip() for name in str(layer).split("|")] for layer in layers]
+def scope_base(root: Path, branch: str) -> str | None:
+    """The base for the test scope. On b2 it is origin/b2, the tip CI last
+    checked, and None when that is missing or not below HEAD."""
+    if branch != LEAD_BRANCH:
+        return base_rev(root, branch)
+    for check in (
+        ("rev-parse", "--verify", "-q", ORIGIN_LEAD),
+        ("merge-base", "--is-ancestor", ORIGIN_LEAD, "HEAD"),
+    ):
+        run = subprocess.run(
+            ["git", *check], cwd=root, capture_output=True, check=False
+        )
+        if run.returncode != 0:
+            return None
+    return ORIGIN_LEAD
 
 
-def import_layers(root: Path) -> tuple[list[list[str]], list[list[str]]]:
-    """The top-level and pharma_semantic layers. A missing contract raises."""
-    data = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
-    by_id = {c["id"]: c for c in data["tool"]["importlinter"]["contracts"]}
-    return layer_names(by_id["top-layers"]), layer_names(by_id["semantic-layers"])
-
-
-def importers(layers: list[list[str]], name: str) -> list[str] | None:
-    """name and every module above it, which may import it. Siblings in its own
-    layer are independent. None when name is in no layer."""
-    for i, layer in enumerate(layers):
-        if name in layer:
-            return [n for above in layers[:i] for n in above] + [name]
-    return None
-
-
-def source_tests(
-    parts: list[str], top: list[list[str]], semantic: list[list[str]]
-) -> set[str] | None:
-    """Test folders for a changed src/ path. None means no rule fits."""
-    found = importers(top, parts[1]) if len(parts) > 2 else None
-    if found is None:
-        return None
-    folders = {f"tests/{pkg}/" for pkg in found if pkg != "pharma_semantic"}
-    if "pharma_semantic" in found:
-        sub = parts[2] if parts[1] == "pharma_semantic" and len(parts) > 3 else ""
-        subs = importers(semantic, sub) if sub else None
-        every = [n for layer in semantic for n in layer]
-        folders |= {f"tests/pharma_semantic_{s}/" for s in subs or every}
-    return folders
-
-
-def pytest_scope(
-    changed: list[str], top: list[list[str]], semantic: list[list[str]]
-) -> tuple[list[str] | None, str]:
+def pytest_scope(changed: list[str]) -> tuple[list[str] | None, str]:
     """(test folders, why). None folders means the full suite."""
     folders: set[str] = set()
     for path in changed:
@@ -325,27 +326,67 @@ def pytest_scope(
             folders.add(f"tests/{parts[1]}/")
         elif parts[0] == "tests" and parts[1].startswith("test_"):
             continue
-        elif parts[0] == "src" and (found := source_tests(parts, top, semantic)):
-            folders |= found
         else:
             return None, f"full, no test rule for {path}"
     return sorted(folders), "changed: " + (", ".join(sorted(folders)) or "none")
 
 
-def pytest_command(root: Path, base: str, full: bool) -> tuple[tuple[str, ...], str]:
-    """The pytest command for the changes since base, and the scope line."""
-    if full:
-        return PYTEST, f"full, {FULL_FLAG}"
+def scoped_pytest(root: Path, base: str | None) -> tuple[tuple[str, ...] | None, str]:
+    """The pytest command for the changes since base, and the scope line. None
+    means the full suite is due."""
+    if base is None:
+        return None, f"full, {ORIGIN_LEAD} is missing or not below HEAD"
     changed = git(root, "diff", "--name-only", "--no-renames", base, "HEAD")
-    folders, why = pytest_scope(changed.splitlines(), *import_layers(root))
+    folders, why = pytest_scope(changed.splitlines())
     if folders is None:
-        return PYTEST, why
+        return None, why
     present = [f for f in folders if (root / f).is_dir()]
     always = sorted(
         p.relative_to(root).as_posix() for g in ALWAYS for p in root.glob(g)
     )
     extra = [p for p in always if not any(p.startswith(f) for f in present)]
     return (*PYTEST, *present, *extra), f"{why}, plus the root and test_b2_* tests"
+
+
+def shard_command(shard: int) -> tuple[str, ...]:
+    """Shard N's folders, or for the last shard every test not in a folder."""
+    if shard < len(SHARDS):
+        return (*PYTEST, *SHARDS[shard])
+    ignored = [f"--ignore={f.rstrip('/')}" for folders in SHARDS for f in folders]
+    return (*PYTEST, *ignored)
+
+
+def parse_mode(argv: list[str]) -> tuple[str, int] | None:
+    """(flag, shard) for a good argument list, else None. No flag is ""."""
+    if argv in ([], [FULL_FLAG], [NO_PYTEST_FLAG]):
+        return (argv[0] if argv else "", 0)
+    if len(argv) == 2 and argv[0] == SHARD_FLAG and argv[1].isdigit():
+        shard = int(argv[1])
+        return (SHARD_FLAG, shard) if shard < SHARD_COUNT else None
+    return None
+
+
+Checks = tuple[tuple[str, tuple[str, ...]], ...]
+
+
+def checks_for(
+    root: Path, branch: str, flag: str, shard: int
+) -> tuple[Checks, str, bool]:
+    """(checks to run, scope line, whether the diff checks run)."""
+    if flag == SHARD_FLAG:
+        return (
+            ((f"pytest shard {shard}", shard_command(shard)),),
+            f"shard {shard} of {SHARD_COUNT}",
+            False,
+        )
+    if flag == FULL_FLAG:
+        return (("pytest", PYTEST), *CHECKS), f"full, {FULL_FLAG}", True
+    if flag == NO_PYTEST_FLAG:
+        return CHECKS, f"none, {NO_PYTEST_FLAG}; the CI test shards run it", True
+    cmd, why = scoped_pytest(root, scope_base(root, branch))
+    if cmd is None:
+        return CHECKS, f"{why}; not run here, CI runs it", True
+    return (("pytest", cmd), *CHECKS), why, True
 
 
 def diff_checks(root: Path, branch: str) -> list[tuple[str, list[str]]]:
@@ -372,9 +413,7 @@ def diff_checks(root: Path, branch: str) -> list[tuple[str, list[str]]]:
     return results
 
 
-def run_checks(
-    root: Path, checks: tuple[tuple[str, tuple[str, ...]], ...]
-) -> list[tuple[str, list[str]]]:
+def run_checks(root: Path, checks: Checks) -> list[tuple[str, list[str]]]:
     results = []
     for name, cmd in checks:
         try:
@@ -412,8 +451,10 @@ def render(
 
 
 def main(argv: list[str]) -> int:
-    if argv not in ([], [FULL_FLAG]):
-        print(f"usage: fast_checks.py [{FULL_FLAG}]", file=sys.stderr)
+    mode = parse_mode(argv)
+    if mode is None:
+        usage = f"[{FULL_FLAG} | {NO_PYTEST_FLAG} | {SHARD_FLAG} 0-{SHARD_COUNT - 1}]"
+        print(f"usage: fast_checks.py {usage}", file=sys.stderr)
         return 2
     root = Path(git(Path.cwd(), "rev-parse", "--show-toplevel"))
     slot = wait_for_slot(SLOT_DIR)
@@ -424,12 +465,14 @@ def main(argv: list[str]) -> int:
         tip = git(root, "rev-parse", "HEAD")
         dirty = bool(git(root, "status", "--porcelain"))
         branch = git(root, "branch", "--show-current")
-        pytest, scope = pytest_command(root, base_rev(root, branch), bool(argv))
-        checks = (("pytest", pytest), *CHECKS)
-        results = run_checks(root, checks) + diff_checks(root, branch)
+        checks, scope, diffs = checks_for(root, branch, *mode)
+        results = run_checks(root, checks)
+        if diffs:
+            results += diff_checks(root, branch)
     lines = render(tip, dirty, results, scope)
     (root / OUTPUT_NAME).write_text("\n".join(lines) + "\n")
-    print("\n".join([*lines[:3], *(ln for ln in lines if "FAIL" in ln), lines[-1]]))
+    shown = [ln for ln in lines[4:-1] if not ln.startswith("  ok")]
+    print("\n".join([*lines[:3], *shown, lines[-1]]))
     return 0 if lines[-1] == "CLEAN" else 1
 
 

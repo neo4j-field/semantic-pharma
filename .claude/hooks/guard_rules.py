@@ -133,7 +133,7 @@ SECRET_NAME = re.compile(r"(^|/)(\.env[\w.-]*|\.databrickscfg)$")
 PINNED = re.compile(
     r"(^|/)(\.claude/|\.github/|CLAUDE\.md$|docs/b2/approval\.md$"
     r"|scripts/live/guard\.py$"
-    r"|scripts/b2/(fast_checks|duck|worktree|wait_b1|watcher|launch)\.py$"
+    r"|scripts/b2/(fast_checks|ci_wait|duck|worktree|wait_b1|watcher|launch)\.py$"
     r"|scripts/b2/codex-(run|readcheck)\.sh$"
     r"|tests/scripts/test_b2_[^/]*\.py$)"
 )
@@ -583,6 +583,23 @@ def check_merge(args: list[str], where: Path) -> None:
             block(f"after B2.a starts, merges hold only docs/, not {bad[0]}")
 
 
+def check_up_to_date(args: list[str], where: Path) -> None:
+    """In the lead's worktree, a merge brings in only a branch that already holds
+    the b2 tip. The merged tree is then the tree CI tested on that branch."""
+    if MERGE_STATE_FLAGS & set(args):
+        return
+    revs = positional(args, MERGE_OPTS_WITH_VALUE)
+    if not revs:
+        block("name the branch to merge")
+    for rev in revs:
+        # Exit 1 means rev lacks HEAD; a failure blocks the same way.
+        if git_out(where, "merge-base", "--is-ancestor", "HEAD", rev) is None:
+            block(
+                f"{rev} does not hold the b2 tip, so its CI run did not test the "
+                "merge; the builder merges b2, pushes and waits for CI again"
+            )
+
+
 def check_worktree_add(args: list[str], where: Path) -> None:
     targets = positional(args[1:], WORKTREE_ADD_OPTS_WITH_VALUE)
     if not targets or in_tree(resolve(where, targets[0]), MAIN_TREE):
@@ -606,10 +623,12 @@ def check_reviewer(words: list[str], cwd: Path) -> None:
 
 
 def check_git_writes(sub: str, args: list[str], where: Path) -> None:
-    """Pinned files, worktree targets and late merges."""
+    """Pinned files, worktree targets, lead merges and late merges."""
     check_pinned(git_write_paths(sub, args), where)
     if sub == "worktree" and args[:1] == ["add"]:
         check_worktree_add(args, where)
+    if sub == "merge" and in_tree(where, LEAD_TREE):
+        check_up_to_date(args, where)
     if sub == "merge" and B2A_STARTED.exists():
         check_merge(args, where)
 

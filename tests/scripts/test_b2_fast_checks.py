@@ -8,6 +8,7 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
+import yaml
 
 _SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "b2" / "fast_checks.py"
 
@@ -215,7 +216,6 @@ def test_b2_fails_when_two_passing_branches_go_over_together(tmp_path: Path) -> 
 
 
 _REPO = _SCRIPT.parents[2]
-TOP, SEMANTIC = fc.import_layers(_REPO)
 
 
 @pytest.mark.parametrize(
@@ -226,84 +226,138 @@ TOP, SEMANTIC = fc.import_layers(_REPO)
         (["scripts/b2/duck.py", "CLAUDE.md"], ["tests/scripts/"]),
         ([".github/workflows/b2.yml"], ["tests/scripts/"]),
         (["tests/pharma_load/test_a.py"], ["tests/pharma_load/"]),
-        (["src/pharma_infra/a.py"], ["tests/pharma_infra/"]),
-        (["src/pharma_eval/a.py"], ["tests/pharma_eval/", "tests/pharma_infra/"]),
         (
-            ["src/pharma_semantic/neo4j/a.py"],
-            ["tests/pharma_data/", "tests/pharma_eval/", "tests/pharma_infra/",
-             "tests/pharma_load/", "tests/pharma_semantic_neo4j/"],
-        ),
-        (
-            ["src/pharma_semantic/shared/parity/x.yaml"],
-            ["tests/pharma_data/", "tests/pharma_eval/", "tests/pharma_infra/",
-             "tests/pharma_load/", "tests/pharma_semantic_databricks/",
-             "tests/pharma_semantic_neo4j/", "tests/pharma_semantic_shared/"],
-        ),
-        (
-            ["src/pharma_settings/a.py"],
-            ["tests/pharma_data/", "tests/pharma_eval/", "tests/pharma_infra/",
-             "tests/pharma_load/", "tests/pharma_semantic_databricks/",
-             "tests/pharma_semantic_neo4j/", "tests/pharma_semantic_shared/",
-             "tests/pharma_settings/"],
+            ["tests/pharma_infra/a.py", "tests/pharma_eval/b.py"],
+            ["tests/pharma_eval/", "tests/pharma_infra/"],
         ),
     ],
-)  # fmt: skip
-def test_scope_runs_the_changed_folders_and_their_importers(
+)
+def test_scope_runs_the_changed_test_folders(
     changed: list[str], folders: list[str]
 ) -> None:
-    assert fc.pytest_scope(changed, TOP, SEMANTIC)[0] == folders
+    assert fc.pytest_scope(changed)[0] == folders
 
 
 @pytest.mark.parametrize(
     "path",
     [
+        "src/pharma_infra/a.py",
+        "src/pharma_semantic/shared/parity/x.yaml",
         "pyproject.toml",
         "uv.lock",
         "tests/conftest.py",
         "tests/azure_replay.py",
         "tests/fixtures/azure/a.json",
         "README.md",
-        "src/pharma_new/a.py",
     ],
 )
-def test_scope_runs_the_full_suite_for_shared_setup_or_no_rule(path: str) -> None:
-    folders, why = fc.pytest_scope(["scripts/b2/duck.py", path], TOP, SEMANTIC)
+def test_scope_needs_the_full_suite_for_source_shared_setup_or_no_rule(
+    path: str,
+) -> None:
+    folders, why = fc.pytest_scope(["scripts/b2/duck.py", path])
     assert folders is None
     assert path in why
 
 
-def test_every_layer_has_a_test_folder() -> None:
-    every = fc.pytest_scope(["src/pharma_settings/a.py"], TOP, SEMANTIC)[0]
-    assert every
-    assert all((_REPO / f).is_dir() for f in every)
-
-
-def test_command_adds_the_always_tests_and_honors_full(
-    tmp_path: Path,
-) -> None:
-    _git(tmp_path, "init", "-q", "-b", "b2")
-    _git(tmp_path, "config", "user.email", "t@example.com")
-    _git(tmp_path, "config", "user.name", "t")
-    _git(tmp_path, "config", "commit.gpgsign", "false")
-    (tmp_path / "pyproject.toml").write_bytes((_REPO / "pyproject.toml").read_bytes())
+def _scope_repo(root: Path, branch: str) -> str:
+    _git(root, "init", "-q", "-b", branch)
+    _git(root, "config", "user.email", "t@example.com")
+    _git(root, "config", "user.name", "t")
+    _git(root, "config", "commit.gpgsign", "false")
     for path in (
         "tests/test_a.py",
         "tests/scripts/test_b2_x.py",
         "tests/pharma_infra/t.py",
     ):
-        _commit_file(tmp_path, path, 1, path)
-    base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=tmp_path, check=True,
-                          capture_output=True, text=True).stdout.strip()  # fmt: skip
-    _commit_file(tmp_path, "src/pharma_infra/a.py", 1, "work")
-    cmd, scope = fc.pytest_command(tmp_path, base, full=False)
+        _commit_file(root, path, 1, path)
+    return _git_out(root, "rev-parse", "HEAD")
+
+
+def _git_out(root: Path, *args: str) -> str:
+    run = subprocess.run(
+        ["git", *args], cwd=root, check=True, capture_output=True, text=True
+    )
+    return run.stdout.strip()
+
+
+def test_scoped_command_adds_the_always_tests(tmp_path: Path) -> None:
+    base = _scope_repo(tmp_path, "wp/x")
+    _commit_file(tmp_path, "tests/pharma_infra/t.py", 2, "work")
+    cmd, scope = fc.scoped_pytest(tmp_path, base)
     assert cmd == (*fc.PYTEST, "tests/pharma_infra/", "tests/scripts/test_b2_x.py",
                    "tests/test_a.py")  # fmt: skip
     assert scope.startswith("changed: tests/pharma_infra/")
     _commit_file(tmp_path, "tests/scripts/test_b2_x.py", 2, "kit")
-    cmd, _ = fc.pytest_command(tmp_path, base, full=False)
+    cmd, _ = fc.scoped_pytest(tmp_path, base)
+    assert cmd is not None
     assert "tests/scripts/test_b2_x.py" not in cmd
     assert "tests/scripts/" in cmd
-    assert fc.pytest_command(tmp_path, base, full=True) == (fc.PYTEST, "full, --full")
+    _commit_file(tmp_path, "src/pharma_infra/a.py", 1, "source")
+    assert fc.scoped_pytest(tmp_path, base)[0] is None
+
+
+def test_b2_scope_diffs_from_origin_b2_or_needs_the_full_suite(
+    tmp_path: Path,
+) -> None:
+    _scope_repo(tmp_path, "b2")
+    assert fc.scope_base(tmp_path, "b2") is None
+    cmd, why = fc.scoped_pytest(tmp_path, None)
+    assert cmd is None
+    assert "origin/b2" in why
+    pushed = _git_out(tmp_path, "rev-parse", "HEAD")
+    _git(tmp_path, "update-ref", fc.ORIGIN_LEAD, pushed)
+    _commit_file(tmp_path, "tests/pharma_infra/t.py", 2, "merge")
+    _commit_file(tmp_path, "tests/pharma_infra/t.py", 3, "merge")
+    assert fc.scope_base(tmp_path, "b2") == fc.ORIGIN_LEAD
+    cmd, _ = fc.scoped_pytest(tmp_path, fc.scope_base(tmp_path, "b2"))
+    assert cmd is not None
+    assert "tests/pharma_infra/" in cmd
+    _git(
+        tmp_path, "update-ref", fc.ORIGIN_LEAD, _git_out(tmp_path, "rev-parse", "HEAD")
+    )
+    _git(tmp_path, "reset", "-q", "--hard", pushed)
+    assert fc.scope_base(tmp_path, "b2") is None
+
+
+def test_shards_cover_every_test_folder_once() -> None:
+    named = [f for folders in fc.SHARDS for f in folders]
+    assert len(named) == len(set(named))
+    assert all((_REPO / f).is_dir() for f in named)
+    last = fc.shard_command(fc.SHARD_COUNT - 1)
+    assert [a for a in last if a.startswith("--ignore=")] == [
+        f"--ignore={f.rstrip('/')}" for f in named
+    ]
+    assert fc.shard_command(0) == (*fc.PYTEST, *fc.SHARDS[0])
+
+
+def test_the_ci_matrix_runs_every_shard() -> None:
+    workflow = yaml.safe_load((_REPO / ".github/workflows/b2.yml").read_text())
+    shards = workflow["jobs"]["tests"]["strategy"]["matrix"]["shard"]
+    assert shards == list(range(fc.SHARD_COUNT))
+    steps = " ".join(str(s.get("run", "")) for s in workflow["jobs"]["tests"]["steps"])
+    assert "fast_checks.py --shard ${{ matrix.shard }}" in steps
+    checks = " ".join(
+        str(s.get("run", "")) for s in workflow["jobs"]["checks"]["steps"]
+    )
+    assert f"fast_checks.py {fc.NO_PYTEST_FLAG}" in checks
+
+
+def test_modes_pick_their_checks(tmp_path: Path) -> None:
+    _scope_repo(tmp_path, "wp/x")
+    full, scope, diffs = fc.checks_for(tmp_path, "wp/x", fc.FULL_FLAG, 0)
+    assert full[0] == ("pytest", fc.PYTEST)
+    assert diffs
+    assert scope == "full, --full"
+    checks, _, diffs = fc.checks_for(tmp_path, "wp/x", fc.NO_PYTEST_FLAG, 0)
+    assert checks == fc.CHECKS
+    assert diffs
+    checks, scope, diffs = fc.checks_for(tmp_path, "wp/x", fc.SHARD_FLAG, 2)
+    assert checks == (("pytest shard 2", fc.shard_command(2)),)
+    assert not diffs
+    _git(tmp_path, "checkout", "-q", "-b", "b2")
+    checks, scope, _ = fc.checks_for(tmp_path, "b2", "", 0)
+    assert checks == fc.CHECKS
+    assert "CI runs it" in scope
 
 
 def test_render_names_the_pytest_scope() -> None:
@@ -313,6 +367,22 @@ def test_render_names_the_pytest_scope() -> None:
     assert lines[2] == "pytest scope: full, --full"
 
 
-def test_main_refuses_an_unknown_argument(capsys: pytest.CaptureFixture[str]) -> None:
-    assert fc.main(["--fast"]) == 2
+@pytest.mark.parametrize(
+    "argv",
+    [["--fast"], ["--shard"], ["--shard", "9"], ["--shard", "-1"],
+     ["--full", "--no-pytest"]],
+)  # fmt: skip
+def test_main_refuses_a_bad_argument(
+    argv: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert fc.main(argv) == 2
     assert "usage" in capsys.readouterr().err
+
+
+def test_parse_mode() -> None:
+    assert fc.parse_mode([]) == ("", 0)
+    assert fc.parse_mode(["--no-pytest"]) == ("--no-pytest", 0)
+    assert fc.parse_mode(["--shard", str(fc.SHARD_COUNT - 1)]) == (
+        "--shard",
+        fc.SHARD_COUNT - 1,
+    )
