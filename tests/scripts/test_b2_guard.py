@@ -139,6 +139,80 @@ BASH_CASES = [
     ("cat .env_old", LEAD, None, True),
     ("cat .en*", LEAD, None, True),
     ("cat x 2>&1 > out.txt", LEAD, None, False),
+    # The reviewer only reads.
+    ("git commit -m x docs/b2/board.md", LEAD, "reviewer", True),
+    ("git merge b2-pkg-a", LEAD, "reviewer", True),
+    ("git -C . stash", LEAD, "reviewer", True),
+    ("uv sync", LEAD, "reviewer", True),
+    ("uv lock", LEAD, "reviewer", True),
+    ("mkdir /tmp/x", LEAD, "reviewer", True),
+    ("uv run ruff format scripts/b2", LEAD, "reviewer", True),
+    ("uv run ruff check --fix scripts/b2", LEAD, "reviewer", True),
+    ("uv run ruff format --check scripts/b2", LEAD, "reviewer", False),
+    ("git diff HEAD~1 -- scripts/b2", LEAD, "reviewer", False),
+    ("uv run pytest -q tests/scripts", LEAD, "reviewer", False),
+    # git writes to pinned files.
+    ("git rm .claude/settings.json", LEAD, None, True),
+    ("git mv CLAUDE.md x.md", LEAD, None, True),
+    ("git restore --source HEAD~1 scripts/b2/launch.py", LEAD, None, True),
+    ("git checkout -- CLAUDE.md", LEAD, None, True),
+    ("git diff --output=CLAUDE.md", LEAD, None, True),
+    ("git diff --output CLAUDE.md", LEAD, None, True),
+    ("git diff --output=/tmp/d.txt", LEAD, None, False),
+    # No uv command in the main checkout.
+    (f"uv sync --directory {MAIN}", LEAD, None, True),
+    (f"uv --directory={MAIN} run pytest", LEAD, None, True),
+    (f"uv run --project {MAIN} pytest", LEAD, None, True),
+    (f"cd {MAIN} && uv run pytest", LEAD, None, True),
+    (f"timeout 60 uv run --cwd {MAIN} pytest", LEAD, None, True),
+    ("uv run --directory . pytest -q", LEAD, None, False),
+    # Globs are expanded, and home folder globs are blocked.
+    ("cat ~/.d*/token-cache.json", LEAD, None, True),
+    ("cat ~/.c?dex/auth.json", LEAD, None, True),
+    ("cat ~/*/auth.json", LEAD, None, True),
+    ("cat ~/.databricks/token-cache.json", LEAD, None, True),
+    (f"cat {MAIN}/runs-l*/aura1-db-id.txt", LEAD, None, True),
+    (f"cat {rules.BASE}/**/token.txt", LEAD, None, True),
+    ("cat ~/.claude/ucode-settings.json", LEAD, None, True),
+    ("ls scripts/b2/*.py", LEAD, None, False),
+    # More write forms on pinned files.
+    ("sort -oCLAUDE.md x", LEAD, None, True),
+    ("sort -ro CLAUDE.md x", LEAD, None, True),
+    ("sort --output CLAUDE.md x", LEAD, None, True),
+    ("sort -o /tmp/out.txt x", LEAD, None, False),
+    ("sed -n '1w CLAUDE.md' x", LEAD, None, True),
+    ("sed -n '$w CLAUDE.md' x", LEAD, None, True),
+    ("uv run ruff format scripts/b2/launch.py", LEAD, None, True),
+    ("uv run ruff check --fix scripts/b2", LEAD, None, True),
+    ("uv run ruff format", LEAD, None, True),
+    ("uv run ruff format --check scripts/b2", LEAD, None, False),
+    ("uv run ruff format tests/scripts/test_run_scripts.py", LEAD, None, False),
+    # A worktree may not go into the main checkout.
+    (f"git worktree add {MAIN}/wt b2-pkg-a", LEAD, None, True),
+    (f"git worktree add -b x {MAIN}/wt", LEAD, None, True),
+    (f"git -C {MAIN} worktree add ./wt b2-pkg-a", LEAD, None, True),
+    # Nothing prints the environment.
+    ("env", LEAD, None, True),
+    ("env -0", LEAD, None, True),
+    ("timeout 5 env", LEAD, None, True),
+    ("printenv", LEAD, None, True),
+    ("printenv HOME", LEAD, None, True),
+    ("export", LEAD, None, True),
+    ("export -p", LEAD, None, True),
+    ("set", LEAD, None, True),
+    ("declare -p", LEAD, None, True),
+    ("typeset -p", LEAD, None, True),
+    ("jq -n env", LEAD, None, True),
+    ("jq -n '$ENV.HOME'", LEAD, None, True),
+    ("ps eww", LEAD, None, True),
+    ("ps -E -p 1", LEAD, None, True),
+    ("ps -o pid,etime,stat,command", LEAD, None, False),
+    ("ps -o pid,etime,stat,command -p 1", LEAD, None, False),
+    ("ps aux", LEAD, None, False),
+    ("set -euo pipefail", LEAD, None, False),
+    ("export A=1", LEAD, None, False),
+    ("env A=1 uv run pytest -q", LEAD, None, False),
+    ("jq -r .name x.json", LEAD, None, False),
 ]
 
 # (tool, input, agent type, blocked)
@@ -153,6 +227,14 @@ FILE_CASES = [
     ("Edit", {"file_path": f"{LEAD}/docs/b2/board.md"}, None, False),
     ("Read", {"file_path": f"{MAIN}/docs/runs/run-log.md"}, "key-checker", True),
     ("Grep", {"pattern": "rate"}, "question-author", True),
+    ("Grep", {"pattern": "x", "path": "~/projects/neo4j-field"}, None, True),
+    ("Grep", {"pattern": "x", "path": MAIN}, None, True),
+    ("Glob", {"pattern": "~/projects/neo4j-field/**/*.txt"}, None, True),
+    ("Grep", {"pattern": "x", "path": f"{LEAD}/scripts"}, None, False),
+    ("Glob", {"pattern": "**/*.md"}, None, False),
+    ("Read", {"file_path": "~/.claude/ucode-settings.json"}, None, True),
+    ("Read", {"file_path": "~/.databricks/token-cache.json"}, None, True),
+    ("Read", {"file_path": "~/.ucode/x.json"}, "builder", True),
 ]
 
 
@@ -182,6 +264,104 @@ def test_file_tool_rules(
 ) -> None:
     check = rules.check_paths
     assert _blocked(check, tool, tool_input, Path(LEAD), agent) is blocked
+
+
+def _git(repo: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
+
+
+@pytest.fixture
+def merge_repo(tmp_path: Path) -> Path:
+    """A repo with a docs-only branch and a branch that changes code."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", "b2")
+    _git(repo, "config", "user.email", "t@example.com")
+    _git(repo, "config", "user.name", "t")
+    (repo / "docs").mkdir()
+    (repo / "docs" / "a.md").write_text("a\n")
+    _git(repo, "add", "docs/a.md")
+    _git(repo, "commit", "-q", "-m", "base")
+    for branch, path in (("docs-only", "docs/b.md"), ("code", "scripts/x.py")):
+        _git(repo, "checkout", "-q", "-b", branch, "b2")
+        (repo / path).parent.mkdir(exist_ok=True)
+        (repo / path).write_text("x\n")
+        _git(repo, "add", path)
+        _git(repo, "commit", "-q", "-m", branch)
+    _git(repo, "checkout", "-q", "b2")
+    return repo
+
+
+@pytest.mark.parametrize(
+    ("command", "blocked"),
+    [
+        ("git merge docs-only", False),
+        ("git merge --no-ff -m 'merge docs' docs-only", False),
+        ("git merge code", True),
+        ("git merge docs-only code", True),
+        ("git merge no-such-branch", True),
+        ("git merge", True),
+        ("git merge --abort", False),
+    ],
+)
+def test_merge_after_b2a_brings_docs_only(
+    merge_repo: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    command: str,
+    blocked: bool,
+) -> None:
+    marker = tmp_path / "b2a-started"
+    marker.write_text("")
+    monkeypatch.setattr(rules, "B2A_STARTED", marker)
+    assert _blocked(rules.check_bash, command, merge_repo, None) is blocked
+
+
+def test_merge_before_b2a_is_not_checked(merge_repo: Path) -> None:
+    assert not _blocked(rules.check_bash, "git merge code", merge_repo, None)
+
+
+def test_git_failure_blocks_a_commit(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(rules, "git_out", lambda *_: None)
+    assert _blocked(rules.check_bash, "git commit -m x", Path(LEAD), None)
+
+
+def test_git_timeout_reads_as_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    def slow(*_: object, **kwargs: object) -> None:
+        assert kwargs["timeout"] == rules.GIT_TIMEOUT
+        raise subprocess.TimeoutExpired("git", rules.GIT_TIMEOUT)
+
+    monkeypatch.setattr(rules.subprocess, "run", slow)
+    assert rules.git_out(Path(LEAD), "status") is None
+    assert _blocked(rules.git_must, Path(LEAD), "status")
+
+
+def test_globs_find_hidden_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = tmp_path / "dot-claude" / "ucode-settings.json"
+    settings.parent.mkdir()
+    settings.write_text("{}")
+    sealed = tmp_path / "sealed-folder"
+    (sealed / "codex").mkdir(parents=True)
+    monkeypatch.setattr(rules, "UCODE_SETTINGS", settings)
+    monkeypatch.setattr(rules, "SEALED", sealed)
+    check, here = rules.check_bash, Path(LEAD)
+    assert _blocked(check, f"cat {tmp_path}/dot-claude/u*-s*.json", here, None)
+    assert _blocked(check, f"grep -r x {tmp_path}/dot-claude", here, None)
+    assert _blocked(check, f"ls {tmp_path}/sealed-f*/codex", here, "builder")
+    assert not _blocked(check, f"ls {tmp_path}/sealed-f*/codex", here, None)
+    assert not _blocked(check, f"ls {tmp_path}/dot-claude", here, None)
+
+
+def test_settings_hook_timeout_covers_git_timeout() -> None:
+    settings = json.loads((_HOOKS.parent / "settings.json").read_text())
+    hooks = [h for e in settings["hooks"]["PreToolUse"] for h in e["hooks"]]
+    assert all(h["timeout"] >= 30 for h in hooks)
+    deny = settings["permissions"]["deny"]
+    for rule in ("~/.databricks/**", "~/.codex/**", "~/.ucode/**"):
+        assert f"Read({rule})" in deny
+    assert "Read(~/.claude/ucode-settings.json)" in deny
 
 
 def _hook(entry: Path, command: str, **identity: str) -> int:
