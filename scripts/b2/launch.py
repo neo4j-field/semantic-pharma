@@ -10,7 +10,9 @@
 
 It never prompts, and every command is safe to repeat. setup and start check
 that the worktree is on b2, has no .env, and matches every pinned hash in the
-approval record, and that the record is approved. The lead and the watcher run
+approval record, and that the record is approved. They also check that the
+flag settings file holds only the key paths the record lists, and no allow
+rule, hook, defaultMode or additionalDirectories. The lead and the watcher run
 in detached tmux sessions. The lead runs in the dontAsk mode with only the
 project and local settings, a fixed session id and the launch git env, so no
 git command can prompt. resume and next refuse while a lead process holds that
@@ -24,6 +26,7 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
+import json
 import os
 import re
 import subprocess
@@ -52,6 +55,16 @@ WATCHER_TMUX = "b2-watcher"
 BRANCH = "b2"
 APPROVED = "**Status:** APPROVED"
 HASH_LINE = re.compile(r"^([0-9a-f]{64})  (\S+)$", re.MULTILINE)
+# The approval record's list of the flag settings file's key paths.
+FLAG_HEAD = "## Flag settings file"
+FLAG_KEY = re.compile(r"^- `([^`]+)`$")
+# Key paths the flag settings file must never hold, or anything under them.
+FLAG_FORBIDDEN = (
+    "hooks",
+    "permissions.allow",
+    "permissions.defaultMode",
+    "permissions.additionalDirectories",
+)
 # Files that must each have a pin line, so a new guard or kit test is pinned too.
 MUST_PIN = ("tests/scripts/test_b2_*.py",)
 GIT_ENV = {
@@ -131,6 +144,62 @@ def hash_failures() -> list[str]:
     return failures + [f"{path} is not pinned" for path in found if path not in pinned]
 
 
+def key_paths(value: object, prefix: str = "") -> list[str]:
+    """Dotted paths of every object key. A list is a leaf, so a new deny rule
+    changes no path."""
+    if not isinstance(value, dict):
+        return []
+    paths: list[str] = []
+    for key, child in value.items():
+        path = f"{prefix}{key}"
+        paths += [path, *key_paths(child, f"{path}.")]
+    return paths
+
+
+def approved_flag_keys(text: str) -> list[str]:
+    lines = text.splitlines()
+    if FLAG_HEAD not in lines:
+        raise RefusedError(f"the approval record has no {FLAG_HEAD} section")
+    keys: list[str] = []
+    for line in lines[lines.index(FLAG_HEAD) + 1 :]:
+        if line.startswith("## "):
+            break
+        if found := FLAG_KEY.match(line):
+            keys.append(found.group(1))
+    if not keys:
+        raise RefusedError(f"the approval record's {FLAG_HEAD} section lists no keys")
+    return sorted(keys)
+
+
+def flag_failures(approval_text: str) -> list[str]:
+    """Compare the flag settings file's key paths, never its values, with the
+    approval record."""
+    try:
+        data = json.loads(Path(UCODE_SETTINGS).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as err:
+        raise RefusedError(
+            f"cannot read the flag settings file: {type(err).__name__}"
+        ) from err
+    found = sorted(key_paths(data))
+    approved = approved_flag_keys(approval_text)
+    failures = [
+        f"the flag settings file holds {path}"
+        for path in found
+        if any(path == bad or path.startswith(f"{bad}.") for bad in FLAG_FORBIDDEN)
+    ]
+    failures += [
+        f"the flag settings file has key {path}, not listed in the approval record"
+        for path in found
+        if path not in approved
+    ]
+    failures += [
+        f"the flag settings file lacks key {path}, which the approval record lists"
+        for path in approved
+        if path not in found
+    ]
+    return failures
+
+
 def check_tree() -> int:
     """Raise RefusedError unless the worktree may start the lead. Return the pins."""
     branch = run("git", "rev-parse", "--abbrev-ref", "HEAD", check=True).stdout.strip()
@@ -140,7 +209,7 @@ def check_tree() -> int:
         raise RefusedError("the worktree has a .env")
     if APPROVED not in APPROVAL.read_text(encoding="utf-8").splitlines():
         raise RefusedError(f"the approval record does not say {APPROVED}")
-    failures = hash_failures()
+    failures = hash_failures() + flag_failures(APPROVAL.read_text(encoding="utf-8"))
     if failures:
         raise RefusedError("; ".join(failures))
     return len(HASH_LINE.findall(APPROVAL.read_text(encoding="utf-8")))

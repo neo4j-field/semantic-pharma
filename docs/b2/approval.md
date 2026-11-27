@@ -77,6 +77,24 @@ The script refuses any other ug or Codex version. An update during B2 is a stop 
 
 The lead runs Claude `opus` at effort `high`, in `dontAsk` mode with project settings only.
 
+## Flag settings file
+
+The launch script passes `--settings ~/.claude/ucode-settings.json`, which holds the AI Gateway login. This list holds its key paths, never its values. `setup` and `start` refuse when the file's key paths differ from this list, or when it holds `hooks`, `permissions.allow`, `permissions.defaultMode` or `permissions.additionalDirectories`. A list counts as one value, so a new deny rule changes no key path. The file's hash is not pinned, so a rotated header does not stop the launch.
+
+- `apiKeyHelper`
+- `env`
+- `env.ANTHROPIC_BASE_URL`
+- `env.ANTHROPIC_CUSTOM_HEADERS`
+- `env.ANTHROPIC_DEFAULT_HAIKU_MODEL`
+- `env.ANTHROPIC_DEFAULT_OPUS_MODEL`
+- `env.ANTHROPIC_DEFAULT_SONNET_MODEL`
+- `env.CLAUDE_CODE_API_KEY_HELPER_TTL_MS`
+- `env.CLAUDE_CODE_USE_GATEWAY`
+- `env.ENABLE_PROMPT_CACHING_1H`
+- `env.ENABLE_TOOL_SEARCH`
+- `permissions`
+- `permissions.deny`
+
 ## Line budgets
 
 The fast-check script holds these per-package budgets in Python lines. A package fails when its count rises and ends over its budget. The budgets add up to 20,000 source lines and 14,000 test lines. The scripts package has no source or test budget. A branch that adds source lines may add at most 1.2 test lines per source line.

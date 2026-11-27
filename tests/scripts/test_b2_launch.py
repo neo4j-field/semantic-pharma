@@ -2,6 +2,7 @@
 
 import hashlib
 import importlib.util
+import json
 import os
 import shutil
 import subprocess
@@ -30,6 +31,13 @@ launch = _load("launch")
 watcher = _load("watcher")
 wait_b1 = _load("wait_b1")
 PINNED = "CLAUDE.md"
+HIDDEN = "hidden-header-value"
+FLAG_SETTINGS = {
+    "apiKeyHelper": "/bin/helper",
+    "env": {"BASE_URL": HIDDEN},
+    "permissions": {"deny": ["Read(x)"]},
+}
+FLAG_KEYS = ["apiKeyHelper", "env", "env.BASE_URL", "permissions", "permissions.deny"]
 
 
 def _git(root: Path, *args: str) -> None:
@@ -46,11 +54,16 @@ def tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
          "commit", "-q", "--allow-empty", "--no-gpg-sign", "-m", "base")  # fmt: skip
     (root / PINNED).write_text("rules\n")
     digest = hashlib.sha256(b"rules\n").hexdigest()
+    keys = "".join(f"- `{key}`\n" for key in FLAG_KEYS)
     (root / "docs/b2/approval.md").write_text(
-        f"# Approval\n\n**Status:** APPROVED\n\n```\n{digest}  {PINNED}\n```\n"
+        f"# Approval\n\n**Status:** APPROVED\n\n{launch.FLAG_HEAD}\n\n{keys}\n"
+        f"## Pinned files\n\n```\n{digest}  {PINNED}\n```\n"
     )
+    flag = tmp_path / "flag.json"
+    flag.write_text(json.dumps(FLAG_SETTINGS))
     state = root / "runs-local" / "b2"
     for name, value in {
+        "UCODE_SETTINGS": str(flag),
         "ROOT": root,
         "WP": tmp_path / "wp",
         "STATE": state,
@@ -87,7 +100,36 @@ def _unpinned_test(root: Path) -> None:
     (root / "tests" / "scripts" / "test_b2_new.py").write_text("x = 1\n")
 
 
+def _flag(root: Path, **extra: object) -> None:
+    (root.parent / "flag.json").write_text(json.dumps({**FLAG_SETTINGS, **extra}))
+
+
+def _drop_flag_section(root: Path) -> None:
+    path = root / "docs/b2/approval.md"
+    path.write_text(path.read_text().replace(launch.FLAG_HEAD, "## Other"))
+
+
 REFUSALS: list[tuple[Callable[[Path], object], str]] = [
+    (lambda root: _flag(root, hooks={}), "the flag settings file holds hooks"),
+    (
+        lambda root: _flag(root, permissions={"deny": [], "allow": ["Bash(x)"]}),
+        "holds permissions.allow",
+    ),
+    (
+        lambda root: _flag(root, permissions={"deny": [], "defaultMode": "auto"}),
+        "holds permissions.defaultMode",
+    ),
+    (
+        lambda root: _flag(
+            root, permissions={"deny": [], "additionalDirectories": ["/"]}
+        ),
+        "holds permissions.additionalDirectories",
+    ),
+    (lambda root: _flag(root, model="x"), "has key model, not listed"),
+    (lambda root: _flag(root, env={}), "lacks key env.BASE_URL"),
+    (lambda root: (root.parent / "flag.json").unlink(), "FileNotFoundError"),
+    (lambda root: (root.parent / "flag.json").write_text("{"), "JSONDecodeError"),
+    (_drop_flag_section, "has no ## Flag settings file section"),
     (_not_approved, "does not say **Status:** APPROVED"),
     (lambda root: (root / PINNED).write_text("changed\n"), "CLAUDE.md does not match"),
     (lambda root: (root / PINNED).unlink(), "CLAUDE.md does not match"),
@@ -106,8 +148,26 @@ def test_setup_refuses(
 ) -> None:
     change(tree)
     assert launch.main(["setup"]) == 1
-    assert reason in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert reason in err
+    assert HIDDEN not in err
     assert not launch.WP.exists()
+
+
+def test_setup_allows_a_new_deny_rule_and_a_changed_value(tree: Path) -> None:
+    _flag(tree, env={"BASE_URL": "rotated"}, permissions={"deny": ["a", "b"]})
+    assert launch.main(["setup"]) == 0
+
+
+def test_setup_refusal_never_prints_a_flag_value(
+    tree: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _flag(tree, hooks={"PreToolUse": HIDDEN}, extra=HIDDEN)
+    assert launch.main(["setup"]) == 1
+    err = capsys.readouterr().err
+    assert "holds hooks" in err
+    assert "has key extra" in err
+    assert HIDDEN not in err
 
 
 def test_next_needs_the_stage_marker(
