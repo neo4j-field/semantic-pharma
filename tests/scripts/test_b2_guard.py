@@ -82,6 +82,9 @@ BASH_CASES = [
     ("echo x >> docs/b2/approval.md", LEAD, None, True),
     ("tee scripts/b2/launch.py < /dev/null", LEAD, None, True),
     ("sort -o scripts/live/guard.py a", LEAD, None, True),
+    ("echo x > tests/scripts/test_b2_guard.py", LEAD, None, True),
+    ("sed -i s/a/b/ tests/scripts/test_b2_guard.py", LEAD, None, True),
+    ("cat tests/scripts/test_b2_guard.py", LEAD, None, False),
     ("cat CLAUDE.md", LEAD, None, False),
     ("echo x > docs/b2/board.md", LEAD, None, False),
     ("python -c 'print(1)'", LEAD, None, True),
@@ -362,6 +365,8 @@ def test_settings_hook_timeout_covers_git_timeout() -> None:
     for rule in ("~/.databricks/**", "~/.codex/**", "~/.ucode/**"):
         assert f"Read({rule})" in deny
     assert "Read(~/.claude/ucode-settings.json)" in deny
+    for tool in ("Edit", "Write"):
+        assert f"{tool}(**/tests/scripts/test_b2_*.py)" in deny
 
 
 def _hook(entry: Path, command: str, **identity: str) -> int:

@@ -124,6 +124,8 @@
       "Edit(**/scripts/live/guard.py)",
       "Edit(**/.github/**)",
       "Edit(**/docs/b2/approval.md)",
+      "Edit(**/tests/scripts/test_b2_*.py)",
+      "Write(**/tests/scripts/test_b2_*.py)",
       "Read(**/.env*)",
       "Read(~/.databrickscfg)",
       "Read(~/.databricks/**)",

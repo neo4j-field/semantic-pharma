@@ -134,7 +134,8 @@ PINNED = re.compile(
     r"(^|/)(\.claude/|\.github/|CLAUDE\.md$|docs/b2/approval\.md$"
     r"|scripts/live/guard\.py$"
     r"|scripts/b2/(fast_checks|duck|worktree|wait_b1|watcher|launch)\.py$"
-    r"|scripts/b2/codex-(run|readcheck)\.sh$)"
+    r"|scripts/b2/codex-(run|readcheck)\.sh$"
+    r"|tests/scripts/test_b2_[^/]*\.py$)"
 )
 CODEX_WORDS = {"ug", "codex"}
 CLOUD_TOOLS = {"az", "databricks", "fab", "aura", "aura-cli", "neo4j-admin"}
