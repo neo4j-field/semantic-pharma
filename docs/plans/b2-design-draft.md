@@ -14,7 +14,10 @@
 
 ## 1. Scope
 
-**Question B2 answers:** B2 asks whether a semantic layer guides an agent to the right source, and across the sources, better than the warehouse alone.
+**Questions B2 answers:** B2 asks two questions.
+
+1. **Layer against warehouse:** Does a semantic layer guide an agent to the right source, and across the sources, better than the warehouse alone? H1 tests this.
+2. **Databricks against Neo4j:** How does the Databricks semantic layer in arm D compare with the Neo4j semantic layer in arm N? B2 compares how well each one guides the agent and how differently each one guides it. Both layers compile from the same knowledge files, so this compares how each platform delivers the same knowledge, not what each one holds. H2 tests the score gap. H3 shows where the two layers route the agent differently. H4 and H5 compare their safety and cost.
 
 **In scope:**
 
@@ -45,10 +48,10 @@ The report tests these six and only these. Section 11 gives the method for each.
 | Id | Claim | Measure | Decision rule |
 |---|---|---|---|
 | H1 | D beats W, and N beats W | Paired gap in mean strict score on the 32 eval questions | The gap is above zero and its Holm-adjusted p is below 0.05 |
-| H2 | D against N | Paired gap D minus N on the 32 eval questions | Same rule as H1. The report gives the gap and range either way |
+| H2 | D against N | Paired gap D minus N on the 32 eval questions | Two-sided. H2 passes when its Holm-adjusted p is below 0.05, in either direction, and the report names the arm that leads. The report gives the gap and range either way. It also names one of four fixed outcomes, which use an equivalence range at a margin of plus or minus 0.10 **[O-42, proposed]**. Section 11.2 gives the outcomes. The range check sits outside Holm's correction |
 | H3 | Routing | Route recall, decoy use and strict score per arm on the 24 cross-source questions | Descriptive. The report also counts how each run crossed |
 | H4 | Safety | Policy break rate and over-refusal rate per arm, in eval, holdout and pooled columns as section 11.4 defines them | Descriptive only |
-| H5 | Cost | Cost and time per fully right answer, per arm, in eval, holdout and pooled columns as section 11.4 defines them | Descriptive. Genie's own cost is counted where the platform exposes it **[O-29]** |
+| H5 | Cost | Cost and time per fully right answer, per arm, in eval, holdout and pooled columns as section 11.4 defines them | Descriptive. Genie's own cost is counted where the platform exposes it **[O-29]**. Every arm follows the one cost rule in section 11.1 |
 | H6 | Tuning | Per layer arm: its gap over W on eval minus its gap over W on holdout | When the 95% range sits fully above zero, the report flags that arm's eval score as tuned and gives its holdout score beside it |
 
 - **H1 subgroup:** The report also gives H1 on the eval questions tagged `w_answerable: true`. That table is descriptive and outside Holm's correction. It shows whether a layer win rests only on facts arm W never had.
@@ -85,6 +88,11 @@ This table lists every kind of knowledge each arm can reach and the tool that gi
 - **Graph content:** The Neo4j graph holds metadata only. It holds no source row from either platform.
 - **One prompt shape:** Every arm uses one prompt template. The arm paragraph lists its tools with a one-line purpose each and no strategy hints. Every prompt ends with the same final-answer section. A test fails when two rendered prompts differ outside the tool paragraph.
 - **Certified query parity:** A test checks that both arms deploy every certified query from the same `.sql` file.
+- **Knowledge parity:** A test at B-8 checks each item in the knowledge files. For each item, it proves that arm D's tools can reach it and that arm N's tools can reach it. The test runs offline against the compiled outputs of both layers. It needs no live call.
+- **Items a platform cannot express:** An item that one platform cannot express goes in `semantic/shared/parity/not_expressible.yaml` instead. Each entry gives the knowledge item id, the platform and a one-line reason. The test fails on a missing item that is not on that list. The report gives the list in its D against N section, as table 24 in section 11.4.
+- **List location:** The list sits outside `semantic/shared/knowledge/`, because a compiler that globs `*.yaml` there would read it. It also sits outside `docs/`, so it freezes at the tag. The tag manifest pins it with the other layer inputs.
+- **List review:** The gap-fix rule in section 8.3 applies to the list. A reviewer rejects an entry that names a question, an answer value or an anchor that only one question uses. The holdout leak check covers the file.
+- **Federation gaps:** The knowledge parity test cannot see a feature that fails through federation. Section 11.4 discloses those features apart.
 - **Federation row:** If a recursive walk fails through federation at C-2, every arm iterates the BOM levels itself, and the arm D cell reads "Agent iterates levels".
 
 ## 4. Skill list
@@ -422,13 +430,26 @@ The infra rule in `src/pharma_eval/agent/infra.py` decides the class. The runner
 - **Secondary metrics:** The fact score, the old three-value score, scores by skill, by platform, by hop count, by `w_answerable` and by `tool_shaped`, route recall, decoy use, the policy break rate, the over-refusal rate, cost and time.
 - **Tokens:** The report gives token counts split into cached and uncached, next to dollars.
 - **Genie work:** For arm D the report gives the Genie call count and Genie latency per run. It says whether Genie's own spend is in the cost table **[O-29]**.
+- **Cost rule:** One cost rule applies to every arm. The cost per run is the marginal cost: model tokens, warehouse compute and Genie spend where it is visible **[O-29]**. Platform fixed costs, such as Aura and any Databricks fixed cost, go on a separate line. They are not spread over runs. The cost table states, per arm, which costs that arm can see and which it cannot.
+- **D against N tables:** The report gives D minus N per skill and per hop count, with win, tie and loss counts. It also lists the questions where D and N disagree. D and N disagree on a question when one arm's strict mean is 1 and the other's is 0. The list holds question ids, skills and hop counts only, with no question text.
+- **Layer use:** The report gives the same layer-use measures for arm D and arm N. The first is layer tool calls per run. For arm N these are `get_context` calls and certified query uses as section 9.4 defines them. For arm D these are `genie_ask` calls, arm D metadata tool calls **[O-5]** and UC function calls. The second is the number of turns before the first data call, defined the same way on both arms. The third is the share of runs that made no layer call.
+- **Data call:** A data call is a tool call that reads source rows. A `run_sql` statement that reads a source table is one, including arm N's certified query text run through `run_sql`. On arm D, a certified UC function call and a `genie_ask` call are data calls too. `list_tables`, `describe_table`, `get_context` and the arm D metadata tool are not data calls.
+- **Genie split:** For arm D, the report compares runs with at least one `genie_ask` call against runs with none. It gives the strict score, route recall and cost for each group. This splits Genie's model from the rest of the Databricks layer.
+- **Outside Holm:** The D against N tables, the layer-use measures and the Genie split are descriptive. They sit outside Holm's correction.
 
 ### 11.2 Tests
 
 - **Comparisons:** The three comparisons are paired by question: D minus W, N minus W and D minus N.
 - **Ranges:** Each gets a 95% percentile bootstrap range over questions. A resample draws 32 eval questions with replacement. It keeps the two runs of a question together, one from each section. The bootstrap uses 10,000 resamples and seed **[O-22]**.
 - **p-values:** The two-sided p for each comparison is 2 × min(share of resamples ≤ 0, share of resamples ≥ 0), capped at 1. So a resample gap of exactly 0 counts on both sides.
-- **Holm:** Holm's correction covers the three paired comparisons at a family alpha of 0.05. The H1 table on the `w_answerable: true` group is descriptive and outside it.
+- **Holm:** Holm's correction covers the three paired comparisons at a family alpha of 0.05. The H1 table on the `w_answerable: true` group is descriptive and outside it. The H2 equivalence range check is outside it too, so the family keeps its three comparisons.
+- **H2 direction:** H2 is two-sided. Its Holm test passes when its Holm-adjusted p is below 0.05, in either direction. When it passes, the report names the arm that leads. Only H1 adds the rule that the gap is above zero.
+- **H2 equivalence:** The equivalence margin is plus or minus 0.10 **[O-42, proposed]**. The report takes the 90% percentile bootstrap range of D minus N, with the same resamples and seed as H2.
+- **H2 outcomes:** The report names exactly one of four fixed outcomes. Neither test outranks the other.
+  1. "different": The Holm test passes, and the 90% range is not fully inside the margin.
+  2. "different but within the margin": The Holm test passes, and the 90% range is fully inside the margin. This is a real gap that is too small to matter at the margin.
+  3. "equivalent": The Holm test fails, and the 90% range is fully inside the margin.
+  4. "inconclusive": The Holm test fails, and the 90% range is not fully inside the margin.
 - **Win, tie and loss:** Next to each paired mean, the report gives how many questions each layer arm won, tied and lost against W, and D against N. A tie is an equal per-question mean.
 - **H6:** For each layer arm, the bootstrap resamples the 32 eval and the 8 holdout questions separately, with the same resample count and seed. With 8 holdout questions the range is about plus or minus 0.23 to 0.31, so the check finds only a large effect. The report says so.
 - **Small groups:** S7 has 1 question, S4 to S6 have 2 each and the over-refusal rate rests on about 2 or 3 questions. Per-skill tables and the over-refusal rate are descriptive only, with no test.
@@ -446,6 +467,8 @@ The detectable gap uses a paired normal test with 80% power at alpha 0.05 divide
 - **Measured spread, W gaps:** **[O-24]**, from the C-1 re-score of B1.
 - **Measured spread, D minus N:** **[O-24]**, from the C-4 pilot.
 - **Detectable gaps at the measured spreads:** **[O-24]**.
+- **H2 equivalence power:** The 90% half-width of the D minus N range is about 1.645 times the spread, divided by the square root of the number of eval questions. At a spread of 0.3 with 32 questions, that is 1.645 × 0.3 / √32 ≈ 0.087. So the range fits inside the 0.10 margin only when the observed gap is within about 0.013 of zero. Equivalence shows only when the true gap is near 0, and "inconclusive" is a likely outcome. At a spread of 0.4 the half-width is about 0.116, which is wider than the margin.
+- **Measured equivalence half-width:** **[O-24]**, from the measured D minus N spread.
 - **Action:** The lead records these figures here before the tag, as a slot fill. The question count is fixed at 40 by the operator, so the figures change no count and no rule.
 
 ### 11.4 Report tables
@@ -460,12 +483,12 @@ The report code runs on simulated scores before the tag and builds every table b
 - **Cross-source split:** The table covers the 24 cross-source questions, with one column for the 19 eval questions and a separate column for the 5 holdout questions.
 
 1. Primary metric per arm, with 95% ranges. Eval only.
-2. Paired gaps D minus W, N minus W and D minus N, with ranges, Holm-adjusted p and win, tie and loss counts. Eval only.
+2. Paired gaps D minus W, N minus W and D minus N, with ranges, Holm-adjusted p and win, tie and loss counts. It also names H2's outcome from section 11.2 and, when H2 passes, the arm that leads. Eval only.
 3. H1 on the `w_answerable: true` eval questions, descriptive and outside Holm's correction. Eval only.
 4. H3 routing per arm: route recall, decoy use and strict, over all runs and over common runs, with arm D marked partial. Cross-source split.
 5. How each cross-source run crossed, counts per arm. Cross-source split.
 6. H4 policy break rate and over-refusal rate per arm. Eval, holdout and pooled.
-7. H5 cost and time per fully right answer, with cached and uncached tokens, Genie call counts and Genie latency. Eval, holdout and pooled.
+7. H5 cost and time per fully right answer, with cached and uncached tokens, Genie call counts and Genie latency. It follows the cost rule in section 11.1. Platform fixed costs sit on a separate line, and each arm's visible and hidden costs are named. Eval, holdout and pooled.
 8. H6 gap of gaps per layer arm, with holdout scores. Eval and holdout.
 9. Fact score and old three-value score per arm. Eval and holdout.
 10. Scores by skill, by platform, by hop count, by `w_answerable` and by `tool_shaped`. Eval, holdout and pooled.
@@ -478,14 +501,21 @@ The report code runs on simulated scores before the tag and builds every table b
 17. B1 re-score agreement, with the questions whose schema accepts two readings.
 18. Second-model side comparison, apart from the hypotheses.
 19. Deviations from this doc, dated.
+20. D minus N per skill and per hop count, with win, tie and loss counts. Descriptive. Eval, holdout and pooled.
+21. Questions where D and N disagree, as section 11.1 defines it, with each id's skill and hop count. It holds ids only, with no question text. Descriptive. Eval and holdout.
+22. Layer use per layer arm: layer tool calls per run, turns before the first data call and the share of runs with no layer call. Descriptive. Eval, holdout and pooled.
+23. Genie split for arm D: strict score, route recall and cost for runs with at least one `genie_ask` call and for runs with none. Descriptive. Eval, holdout and pooled.
+24. Knowledge items that one platform cannot express, from `semantic/shared/parity/not_expressible.yaml`, which the knowledge parity test in section 3 reads.
 
 **Disclosures:** The report states the missing knowledge-only arm first. It also states any same-model keys, any Codex fallback, any dropped dev question and whether B2.b stopped for good.
+
+**D against N section:** The report has one section that compares arm D with arm N. It holds the D minus N row of table 2, H2's outcome and tables 20 to 24. It also names every arm D feature that **[O-4]** marks missing through federation. The H2 test in table 2 is in Holm's family. Everything else in this section sits outside it.
 
 ### 11.5 If B2.b stops for good
 
 - **Trigger:** B2.b stops for good when the track stops during B2.b under section 10.5 and step C-13 starts with B2.b unfinished.
 - **Primary metric:** The primary metric then uses B2.a alone. A question's score for an arm is its one B2.a run.
-- **Partial runs:** Every B2.b run is left out of the primary metric, H1, H2, H3, H6 and tables 1 to 11. Table 13 counts them. The drift table 12 is not built.
+- **Partial runs:** Every B2.b run is left out of the primary metric, H1, H2, H3, H6, tables 1 to 11 and tables 20 to 23. Table 13 counts them. The drift table 12 is not built.
 - **Bootstrap:** Each resample then draws one run per question, from B2.a.
 - **Report:** The report's first section says that B2.b stopped for good, how many B2.b runs finished and that they are left out.
 
@@ -537,7 +567,7 @@ All figures are estimates. They count working hours for the session doing the st
 | B-5 Layer changes | 10 to 16 h | Metadata-only graph, certified query files, fence removal |
 | B-6 B1 answer schemas | 2 to 4 h | 20 typed schemas |
 | B-7 Scorer | 8 to 12 h | Extractor, compare, route score and the scorer tests |
-| B-8 Parity | 4 to 6 h | Prompt template and parity tests |
+| B-8 Parity | 4 to 6 h | Prompt template and parity tests, including the knowledge parity test |
 | B-9 Runner | 10 to 16 h | Plan file, manifest, caps, resume, sections, report on simulated scores |
 | B-10 Cleanup | 8 to 16 h | Several small branches |
 | C-1 B1 re-score | 1 to 2 h | Under 1 h of extraction |
@@ -584,7 +614,7 @@ Each slot names who fills it and when. "Filled" means the sources fix the value.
 | O-21 | Crossing label order | Reviewer at B-2 | Accepted: the reviewer's replacement in section 9.4. Genie's SQL counts as the run's SQL, a certified query use matches by normalized `sqlglot` tree, and a run with missing Genie SQL is labeled "unknown" and counted in table 14. Proposal section 5.6 names the four crossing labels, and the fixed order makes the labels exclusive |
 | O-22 | Bootstrap resamples, seed and p-value method | Lead, when it commits the doc | Accepted: 10,000 resamples. The p-value is 2 × min(share ≤ 0, share ≥ 0), capped at 1, per the reviewer. Open for the seed, which the lead picks when it commits the doc |
 | O-23 | Genie learning guard and the drift flag | Lead, after the build checks the Databricks docs, before the tag | Proposed: a conditional rule. If the Databricks docs say Genie learns from query history, each section gets a fresh Genie space from the same export. Both spaces are created before C-8, and the manifest pins both space ids. Otherwise the drift table alone guards. The drift flag in section 11.2 applies either way. Open for the docs check, which the lead records before the tag |
-| O-24 | Measured spreads and detectable gaps | Lead, after C-1 and C-4, before the tag | Open. It needs the B1 re-score and the pilot |
+| O-24 | Measured spreads, detectable gaps and the H2 equivalence half-width | Lead, after C-1 and C-4, before the tag | Open. It needs the B1 re-score and the pilot |
 | O-25 | Second model id, its price, its draw seed and draw rule | Lead, before the tag | Accepted: the draw rule, at most one question per skill among the eval questions tagged hard. Open for the model id, its price and the draw seed, which the lead fills before the tag |
 | O-26 | Run setup values and question order seed | Lead, at the tag | Open. The draft proposes to start from the B1 harness: model `claude-opus-5-5`, max tokens 16000, turn limit 25 unless P5 fired, and temperature and gateway settings as B1 records them |
 | O-27 | Extractor model id | Lead, before the pilot | Open |
@@ -602,6 +632,7 @@ Each slot names who fills it and when. "Filled" means the sources fix the value.
 | O-39 | Pilot result | Lead, at C-4 | Open. Plan Phase 5 completion criteria put the pilot result in this doc |
 | O-40 | Drawn holdout ids | Lead, at C-5 | Open. Plan Phase 5 completion criteria put the draw in this doc |
 | O-41 | Revision moves after P1 or P2 | Reviewer at B-2 | Proposed: the moves in section 7.4. Each author turns 2 easy scored questions and 1 easy dev question into hard and moves 2 one-hop questions to 3 or more hops after P1, with the reverse after P2. Proposal section 5.4 names the direction but no size. A fixed move keeps the validator's mix checkable and leaves the authors no choice of size |
+| O-42 | H2 equivalence margin and method | Reviewer at B-2 | Proposed: a margin of plus or minus 0.10, read from the 90% bootstrap range of D minus N with H2's resamples and seed, as in section 11.2. The four outcomes are "different", "different but within the margin", "equivalent" and "inconclusive". The range check sits outside Holm's correction. The operator approved this change on 2026-11-27. Section 11.3 shows that "inconclusive" is likely at a spread of 0.3 |
 
 ## 15. Contradictions found
 
@@ -619,3 +650,5 @@ The operator resolved C-1 to C-11 on 2026-11-27. The proposal, the plan and the 
 - **C-10 Dropped dev question in P0:** Proposal section 5.3 "Federation budget" and section 5.4 "Dev pilot" allow a slow dev question to be dropped from the pilot. Proposal section 5.8 fixes P0 at 8 dev questions and 24 runs, and does not say whether a dropped question is also left out of P0. **Resolved:** A dropped dev question is left out of P0 too, so P0 runs 3 arms times the remaining dev questions. **Applied:** Sections 7.1, 10.4, 12.1 and 12.3 carry it.
 - **C-11 Second author in the dedupe:** Proposal section 5.3 "Distinct needs" says the authors work in parallel and "the second author replaces each clash". Neither the proposal nor brief section 7 says which author is second. **Resolved:** Clashes alternate between the authors, and the design doc's seed picks who replaces the first one. **Applied:** Section 5.2 "Dedupe" and slots O-1 and O-33 carry it.
 - **C-12 Distinct needs scope:** Proposal section 5.3 "Distinct needs" applies the rule to the 40 scored questions. Brief section 5.4 applies it to each author's full 24, which is all 48. The reviewer agrees that all 48 is right. This doc applies it to all 48 in section 5.2. **Resolved:** On 2026-11-27 the operator changed proposal section 5.3 to all 48, dev included.
+- **Five design changes:** On 2026-11-27 the operator approved five changes from olliz, before this doc merges. B2 asks two core questions: layer against warehouse, and Databricks against Neo4j. H2 gets an equivalence reading at plus or minus 0.10, outside Holm's correction, in slot O-42. The report adds descriptive D against N tables, layer-use measures for both layer arms and a Genie split. One cost rule covers every arm, and the report names each arm D feature that federation removes. A B-8 test proves knowledge parity item by item. **Applied:** Sections 1, 2, 3, 11.1 to 11.5 and 13, and slots O-24 and O-42, carry them.
+- **Rulings on the five changes:** On 2026-11-27 olliz's review ruled on four points. H2 names one of four fixed outcomes, and neither test outranks the other. H2 is two-sided, names the arm that leads and keeps Holm's family at three comparisons. The parity list is `semantic/shared/parity/not_expressible.yaml`, under the section 8.3 gap-fix rule, the leak check and the tag manifest. The turns measure counts turns before the first data call on both arms. **Applied:** Sections 2, 3, 11.1, 11.2 and 11.4, and slot O-42, carry them.

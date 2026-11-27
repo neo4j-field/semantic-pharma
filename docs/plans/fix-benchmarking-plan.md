@@ -105,6 +105,7 @@ The operator chose four more guards on 2026-11-27, because a prose rule alone di
   - On `b2`, the gate compares each merge commit with its first parent, the `b2` before the merge, and runs before the next merge. So two branches that each pass alone cannot together push a package over budget unseen. On a failure, the lead does not push `b2` and writes a `blocked.md` entry, and the next branch for that package must cut lines to get back under. No revert or reset rule is added.
   - The full target is checked once, in Phase 8. A miss is reported, not a stop.
 - **Scope fence check:** Each brief is saved under `docs/b2/briefs/` with the list of paths the branch may touch. The fence finds the brief from the branch name. Each list also covers the matching `tests/` paths and the docs the brief names. `pyproject.toml` and `uv.lock` are allowed only for dependency removals. The fast check fails a branch that changes any other path. Only the lead can widen a list, and each change gets a ruling in the audit log. The fence applies to work branches only. The lead's own commits on `b2` may touch `docs/`, plus `eval/questions` for the C-5 import.
+- **Test scope in the fast check:** pytest runs only the test folders for the paths that changed since the gate's base. It also runs the folders of every package above a changed one in the import-linter layers in `pyproject.toml`, because those may import it. The root tests and the `test_b2_*` kit tests always run. They are fast, and one of them reads the approval record. A change to `pyproject.toml`, `uv.lock`, `tests/conftest.py`, `tests/fixtures/` or any path with no rule runs the whole suite. A docs-only change runs only the always tests. `fast_checks.py --full` runs the whole suite. CI passes `--full` on every push. The lead also runs `--full` at each stage end and on the final tip before the tag. The ruff, mypy and import checks still run on the whole tree, because they take seconds. `.fast-checks.txt` names the scope on its third line.
 - **Test rules:**
   - Each acceptance rule gets one test.
   - Edge cases of one rule go in one table-driven test.
@@ -384,8 +385,10 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
 - **Subagents:** A subagent inherits the allow rules, and the hook sees its `agent_id` and `agent_type`. The Notification hook is untested, because no prompt can appear in `dontAsk` mode.
 - **Leftover process:** The short-timeout run left a Codex tool child in its own process group. The script now also kills any process whose working folder is under the sealed `codex/` folder.
 - **Token cache:** The token cache and lock check is blocked. ug writes its two home files without a lock.
-- **Push:** On 2026-11-27, with the operator's go, the throwaway branch `b2-smoke-push` was pushed under the launch git env with no prompt. It points at `c7a0e7b`, which was already on origin. The operator deletes it from their own shell.
+- **Push:** On 2026-11-27, with the operator's go, the throwaway branch `b2-smoke-push` was pushed under the launch git env with no prompt. It points at `c7a0e7b`, which was already on origin. The operator deleted it from their own shell on 2026-11-27.
 - **Reviews:** olliz reviewed the kit three times, and every finding is applied. A fresh reviewer then listed 18 fixes, all applied. The permission classifier first denied two parts, the key list for `~/.claude/ucode-settings.json` and the launch check of that file. On 2026-11-27 the operator approved them, and both are in. olliz's last rounds closed redirect gaps after `cd`, `pushd` and inside `sh -c` or `eval` bodies, and OK'd the result. The stale B1 test line from `c7a0e7b` is fixed on `b2`. The same fix goes on main after B1.
+- **Stub pgrep:** The run-script helper tests saw the live B1 phase through the real `pgrep`, so 19 failed on `b2`. They now use `tests/scripts/stubs/pgrep`, which counts only processes under pytest's temp folder. The `stub_pgrep` fixture in `tests/scripts/conftest.py` makes it reusable. The same fix goes on main after B1.
+- **Settings sync:** `setup`, `start` and every resume refuse when the flag settings file and the OS-managed file differ. ug would otherwise ask for a sudo password in the lead's pane. The operator syncs them by running `ug claude` once in a terminal.
 
 ### Phase 2: design doc
 
@@ -428,7 +431,7 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
 
 **Checklist:**
 - [ ] Track Q: B-3 business spec, then B-4 questions and keys. A Claude author and GPT through Codex each write half, and each keys the other's half, from separate author views. Before the first authoring run, the lead records the commit and data hash both authors start from. The order is: author, trap notes, one generator change, then keying, so both keys run on planted data. Before the first keying run, the lead records the data hash again, and the freshness test pins that one. The lead dedupes clashes. They alternate between the authors, and the design doc's seed picks who replaces the first one. Both keys and both route keys match for every question.
-- [ ] Track L: B-5 layer changes, then B-8 parity.
+- [ ] Track L: B-5 layer changes, then B-8 knowledge parity. An item one platform cannot express goes in `semantic/shared/parity/not_expressible.yaml`, with its item id, the platform and a one-line reason.
 - [ ] Track S: B-6 B1 answer schemas and B-7 scorer, with the scorer test suite.
 - [ ] Track R: B-9 runner with the report code run on simulated scores, then the run-script rows of B-10.
 - [ ] Track X: the other B-10 rows, one small branch each.

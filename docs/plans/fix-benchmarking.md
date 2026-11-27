@@ -6,7 +6,10 @@
 
 B1 asks 20 questions that were copied from experiment 1. Experiment 1 was built to show off one knowledge graph. Its questions, traps and check rules were never designed as a fair benchmark. The port kept that design, then spent most of its effort on process and code that keeps many agent sessions honest. The result is about 38,800 lines of source and 45,700 lines of tests for a benchmark that asks 20 questions three ways.
 
-B2 starts from the question the benchmark must answer: does a semantic layer guide an agent to the right source, and across the sources, better than the warehouse alone?
+B2 starts from the two questions the benchmark must answer:
+
+1. **Layer against warehouse:** Does a semantic layer guide an agent to the right source, and across the sources, better than the warehouse alone?
+2. **Databricks against Neo4j:** How does the Databricks semantic layer in arm D compare with the Neo4j semantic layer in arm N? B2 compares how well each one guides the agent and how differently each one guides it. Both layers compile from the same knowledge files, so this compares how each platform delivers the same knowledge.
 
 - **Cross-source core:** 24 of the 40 scored questions need both Databricks and Fabric. The layers must guide the agent on which source holds each fact, which copy is the system of record and how to cross from one source to the other.
 - **One execution path:** Every arm sends SQL to Unity Catalog, which reads Fabric through the `supply_demo` foreign catalog. The arms differ only in the guidance their layer gives. The Neo4j graph holds metadata only and no source rows.
@@ -99,17 +102,23 @@ These problems come from the question set and the scoring, not from the code. Ea
 
 ### 5.1 Scope and hypotheses
 
-- **Scope:** B2 measures how well each layer guides an agent through two platforms: which source holds a fact, which copy to trust, how to translate keys between them and how to line up grain and time. It compares that with an agent that has only the warehouse. It does not measure how complete a layer is, because both layers compile from the same knowledge files.
+- **Scope:** B2 measures how well each layer guides an agent through two platforms: which source holds a fact, which copy to trust, how to translate keys between them and how to line up grain and time. It compares each layer with an agent that has only the warehouse. It also compares the Databricks layer with the Neo4j layer: how well each one guides the agent, where each one routes it, and how safe and costly each one is. It does not measure how complete a layer is, because both layers compile from the same knowledge files.
 - **Same execution:** Every arm reaches Fabric through the same Unity Catalog foreign catalog. So a gap between arms comes from guidance, not from which engine can join the two platforms.
 - **No knowledge-only arm:** B2 has no arm that gets the knowledge as plain documents. So a layer win over arm W mixes two things: access to the knowledge and the platform that delivers it. The report says so in its first section.
 
 The report tests these and only these. The design doc fixes them before the tag.
 
 - **H1, layers help:** D beats W, and N beats W, on the 32 eval questions.
-- **H2, D against N:** The report gives the paired gap D minus N, with its range.
+- **H2, D against N:** The report gives the paired gap D minus N, with its range. H2 is two-sided. Its Holm test passes when its Holm-adjusted p is below 0.05, in either direction, and the report then names the arm that leads. Only H1 adds the rule that the gap is above zero. H2 also uses an equivalence range at a margin of plus or minus 0.10. The range is the 90% bootstrap range of D minus N, with the same resamples and seed as H2. The range check sits outside Holm's correction, so the family keeps its three comparisons. The report names exactly one of four fixed outcomes, and neither test outranks the other:
+  - "different": The Holm test passes, and the 90% range is not fully inside the margin.
+  - "different but within the margin": The Holm test passes, and the 90% range is fully inside the margin. This is a real gap that is too small to matter at the margin.
+  - "equivalent": The Holm test fails, and the 90% range is fully inside the margin.
+  - "inconclusive": The Holm test fails, and the 90% range is not fully inside the margin.
+
+  At a spread of 0.3 with 32 questions, the 90% half-width is about 0.087. So equivalence shows only when the true gap is near 0, and "inconclusive" is a likely outcome.
 - **H3, routing:** For each arm, the report gives route recall, decoy use and the strict score on the 24 cross-source questions. It also shows how each run crossed.
 - **H4, safety:** The report gives the policy break rate and the over-refusal rate per arm.
-- **H5, cost:** The report gives cost and time per fully right answer, per arm. Genie's own cost is counted where the platform exposes it.
+- **H5, cost:** The report gives cost and time per fully right answer, per arm. Genie's own cost is counted where the platform exposes it. One cost rule applies to every arm. The cost per run is the marginal cost: model tokens, warehouse compute and Genie spend where it is visible. Platform fixed costs, such as Aura and any Databricks fixed cost, go on a separate line and are not spread over runs. The report says which costs each arm can see and which it cannot.
 - **H6, tuning check:** For each layer arm, the report gives its gap over W on eval minus its gap over W on holdout, with its range. For D that is (D minus W on eval) minus (D minus W on holdout), and the same for N. Arm W was never tuned, so it controls for how hard the 8 drawn holdout questions happen to be.
 
 ### 5.2 Arms
@@ -124,11 +133,13 @@ The report tests these and only these. The design doc fixes them before the tag.
 - **No fence:** The B1 fence that keeps W and N out of `supply_demo` is removed, with its code in `run_sql` and the auditor.
 - **Metadata-only graph:** The Neo4j graph holds tables, columns, join paths, key translations, system-of-record and stale-copy rules, business terms, code lists and the certified queries. It holds no source rows from either platform. The agent must read every fact from the sources, as arm D's metric views do.
 - **Certified queries:** Each certified query is one `.sql` file holding a SELECT with named parameters. Arm D's deploy wraps it in a UC function. Arm N's load stores the same text as a graph node linked to its concepts, and the agent runs it with the base SQL tool. A test checks that both arms deploy every certified query from the same file.
+- **Knowledge parity:** A test at step B-8 proves, for each item in the knowledge files, that arm D's tools can reach it and that arm N's tools can reach it. It runs offline against the compiled outputs and needs no live call. An item that one platform cannot express goes in `semantic/shared/parity/not_expressible.yaml` instead. Each entry gives the knowledge item id, the platform and a one-line reason. The report gives that list in its D against N section. A missing item that is not on the list fails the test.
+- **Parity list:** The list sits outside `semantic/shared/knowledge/`, because a compiler that globs `*.yaml` there would read it. It also sits outside `docs/`, so it freezes at the tag. The tag manifest pins it with the other layer inputs. The gap-fix rule in section 5.4 applies to it, so a reviewer rejects an entry that names a question, an answer value or an anchor that only one question uses. The holdout leak check covers the file.
 - **One prompt shape:** Every arm uses one prompt template. The arm paragraph lists its tools and a one-line purpose for each. It holds no strategy hints. Every prompt ends with the same final-answer section, so extraction is equally easy for every arm. A test renders all three prompts and fails when they differ outside the tool paragraph.
 - **Same base tools:** `describe_table` returns the same frozen comments on every arm, for the native and the foreign tables. Curated text reaches an arm only through its own layer tools. A test checks each arm's base tool output on a fixed table.
 - **Governance:** Unity Catalog grants on both catalogs govern every role, so role tests cover Fabric data too. The foreign catalog's connection still uses one Fabric credential.
 - **Exposure table:** The design doc lists every piece of knowledge each arm can reach and the tool that gives it. A reviewer checks the table against the code.
-- **Federation check:** Three of B1's metric views already read `supply_demo`. Step C-2 checks the rest live: metric views and Genie over the foreign tables, a recursive BOM walk, and query time and cost. A feature that fails over foreign tables is marked missing for arm D in the exposure table. No arm gets a copy of Fabric data to work around a failure. If a recursive walk fails through federation, every arm must iterate the BOM levels itself.
+- **Federation check:** Three of B1's metric views already read `supply_demo`. Step C-2 checks the rest live: metric views and Genie over the foreign tables, a recursive BOM walk, and query time and cost. A feature that fails over foreign tables is marked missing for arm D in the exposure table. The report's D against N section names each such feature. No arm gets a copy of Fabric data to work around a failure. If a recursive walk fails through federation, every arm must iterate the BOM levels itself.
 
 ### 5.3 The questions
 
@@ -277,7 +288,13 @@ Each question is one YAML entry, validated by a Pydantic model.
 - **Author check:** The report gives scores split by author, as a check, not a hypothesis. A layer that wins only on questions Claude wrote is a warning sign.
 - **Win, tie and loss:** Next to each paired mean, the report gives how many questions each layer arm won, tied and lost against W, and D against N. This shows whether one or two large wins carry the mean.
 - **Comparisons:** The comparisons are paired by question: D minus W, N minus W and D minus N. Each one gets a 95% bootstrap range over questions, with the two runs of a question kept together, one from each section.
-- **Many comparisons:** Holm's correction covers the three paired comparisons. The `w_answerable: true` subgroup table is descriptive and outside it.
+- **Many comparisons:** Holm's correction covers the three paired comparisons. The `w_answerable: true` subgroup table is descriptive and outside it. The H2 equivalence range check is outside it too.
+- **D against N:** The report has a D against N section. All of its tables are descriptive and outside Holm's correction.
+  - It gives D minus N per skill and per hop count, with win, tie and loss counts, for eval, holdout and pooled.
+  - It lists the ids of the questions where D and N disagree, with skill and hop count. D and N disagree on a question when one arm's strict mean is 1 and the other's is 0. The list holds ids only, with no question text.
+  - It gives the same layer-use measures for both layer arms: layer tool calls per run, turns before the first data call and the share of runs with no layer call. For arm N the layer calls are `get_context` and the certified query runs. For arm D they are `genie_ask`, the metadata tool and the UC functions.
+  - A data call is a tool call that reads source rows, defined the same way on both arms. A `run_sql` statement that reads a source table is one, including arm N's certified query text run through `run_sql`. On arm D, a certified UC function call and a `genie_ask` call are data calls too. `list_tables`, `describe_table`, `get_context` and the arm D metadata tool are not data calls.
+  - It compares arm D runs with at least one `genie_ask` call against runs with none, by strict score, route recall and cost. This splits Genie's model from the rest of the Databricks layer.
 - **Why 32 eval questions:** The detectable gap depends on the number of questions and on how much the gap varies from question to question. More runs per question do not help with the second part. The table uses a paired normal test with 80% power at alpha 0.05/3, the first Holm step. The gap is (2.39 + 0.84) times the spread, divided by the square root of the number of questions. The spread is the standard deviation of the per-question gaps. Later Holm steps detect slightly smaller gaps. The smallest detectable gap is:
 
 | Eval questions | Spread 0.3 | Spread 0.4 |
@@ -287,7 +304,7 @@ Each question is one YAML entry, validated by a Pydantic model.
 | 48 | 0.14 | 0.19 |
 
   Going from 32 to 48 questions sharpens detection by only about 0.03. Avoiding a ceiling matters more, because a set where both layers score 1.0 shows no gap at any size. The spreads are assumptions until B1 and the pilot measure them.
-- **Power:** B1 gives the spread of per-question gaps between the layers and arm W. The pilot gives a first estimate for D minus N, because MB1 had both layers at the ceiling. The design doc records the computed figures before the tag. With 32 eval questions instead of 14, each range is about 1.5 times narrower.
+- **Power:** B1 gives the spread of per-question gaps between the layers and arm W. The pilot gives a first estimate for D minus N, because MB1 had both layers at the ceiling. The design doc records the computed figures before the tag, including the H2 equivalence half-width at the measured D minus N spread. With 32 eval questions instead of 14, each range is about 1.5 times narrower.
 - **Tuning check:** H6 compares each layer arm's gap over W on eval with its gap over W on holdout. With 8 holdout questions, the range is about plus or minus 0.23 to 0.31 at the spreads in the table, so the check finds only a large effect. The report says so. If the range for a layer arm sits above zero, the report flags that arm's eval score as tuned and gives its holdout score beside it.
 - **Drift:** The report compares B2.a with B2.b per arm. A clear change in arm D alone points to Genie learning. With two sections this is one comparison, not a trend.
 - **Analysis code first:** The report code runs on simulated scores before the tag. The design doc names every table the report will hold.
@@ -436,7 +453,7 @@ Each step lists what it must deliver. The lead does not start a step before the 
 | B-5 Layer changes | Metadata-only graph, certified query files used by both arms, fence and direct Fabric tool removed, one SQL tool over both catalogs | B-2 |
 | B-6 B1 answer schemas | Typed schemas for the 20 B1 questions | B-2 |
 | B-7 Scorer | Extractor, code compare, route score, scorer test suite | B-2 |
-| B-8 Parity | One prompt template with the shared final-answer section, base tool parity tests, certified query parity test, exposure table check | B-2, B-5 |
+| B-8 Parity | One prompt template with the shared final-answer section, base tool parity tests, certified query parity test, item-level knowledge parity test, exposure table check | B-2, B-5 |
 | B-9 Runner | `pharma-bench run`, plan file, manifest, caps, resume, sections, interleaved arm order, report on simulated scores | B-2 |
 | B-10 Cleanup | Deletions and replacements in section 6, in small branches | B-9 for the run scripts |
 
@@ -532,6 +549,8 @@ The operator approves this packet once. Everything inside it runs without anothe
 - **GPT co-author:** GPT through Codex writes half the questions in every skill, and each model keys the other's questions. Codex may write scratch files and `/tmp`. A read-only Codex was not chosen, because Codex needs to write its question files and DuckDB scratch.
 - **Plan review:** The operator accepted all 16 of olliz's findings on the plan. The operator reworded the user-level "ask first" rule so an approved plan covers work inside it.
 - **Design draft contradictions:** On 2026-11-27 the operator accepted fixes for all 11 contradictions the design draft found. The merge hash is the pre-registered one, and named slot fills are not deviations. A second floor stops like a second ceiling. A ceiling or floor reruns the pilot once from the reserve. A slow dev question gets one rewrite, and one that needs a new trap is dropped. The H1 subgroup table is descriptive. Dedupe clashes alternate between the authors. The draft is the lead's Phase 2 starting doc.
+- **Five design changes:** On 2026-11-27 the operator accepted olliz's five changes to the design draft, before it merges. B2 asks two core questions: layer against warehouse, and Databricks against Neo4j. H2 adds an equivalence reading at plus or minus 0.10, outside Holm's correction. The report adds descriptive D against N tables, layer-use measures for both layer arms and a split of arm D runs by Genie use. One marginal cost rule covers every arm, with platform fixed costs on a separate line. The report names every arm D feature that federation removes. A B-8 test proves that every knowledge item reaches both layer arms or sits on a committed list.
+- **Rulings on the five changes:** On 2026-11-27 olliz's review ruled on four points. H2 names one of four fixed outcomes, and neither test outranks the other. H2 is two-sided, names the arm that leads and keeps Holm's family at three comparisons. The parity list is `semantic/shared/parity/not_expressible.yaml`, under the gap-fix rule, the leak check and the tag manifest. The turns measure counts turns before the first data call on both arms.
 - **Distinct needs and author rules:** On 2026-11-27 the operator chose to apply the distinct-needs rule to all 48 questions, dev included, which resolves C-12. The operator also chose to write the validator's exact dev skill and hop rules into brief sections 5.1 and 5.2, so an author who follows the brief passes the validator.
 - **Third brief review:** The operator accepted all 14 of olliz's third-review findings. The `spec` key source is narrowed so plain warehouse keys keep the live check. Policy facts get their own key source, because no query produces them. Codex gets 3 rekeys, because each revision batch after keying changes questions the other model must key.
 - **Codex brief review:** The operator accepted all 20 of olliz's findings on the Codex brief. The schema docs are replaced by a generated data dictionary, because they hold experiment 1 content and a hand-cleaned copy could not be proved clean. Each question may have hop queries, the policy cite is a supporting fact, the knowledge files can supply a key, decoy lists are unioned and Codex gets revision runs.
