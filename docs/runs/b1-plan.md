@@ -149,7 +149,7 @@ The function `phase_table` in `scripts/runs/benchmark-checks.sh` sets every valu
 
 - **Fresh start:** To stop a second reset by accident, a fresh start needs an empty log, no batch folder, no nref file, no freeze input file, no freeze reference, no cap file and no done marker. `inputs` checks each one.
 - **Resume:** To restart MB1 or B1 after a stop without a second reset, the operator sets `START_BLOCK=k`. The script reads `NREF` from `$SCRATCH/<PHASE>/nref.sha256` and checks its shape. Markers `block-1.done` to `block-<k-1>.done` must exist, and `block-<k>.done` must not. A resume skips the reset. It still needs fab2's go after the stop. sem1 ruled this.
-- **Resume at block 1:** `START_BLOCK=1` resumes a block 1 that passed its reset and hash check and then stopped. A resume never resets. It needs a valid nref file. It takes a fresh snapshot, which must equal `NREF` before any run. A missing or bad nref file, or a hash mismatch, is a hard stop. sem1 ruled these conditions.
+- **Resume at block 1:** `START_BLOCK=1` resumes a block 1 that passed its reset, hash check and neo check and then stopped. A resume never resets. It needs a valid nref file. It takes a fresh snapshot, which must equal `NREF` before any run. A missing or bad nref file, or a hash mismatch, is a hard stop. sem1 ruled these conditions.
 - **Graded runs:** On a resume, the grade count skips runs that already have a grade row, and the runner skips runs that already finished.
 - **Resume cost:** A resume makes one more live Genie export and one more gateway check.
 - **New attempt:** A stop that rules out a resume needs a new batch after a ruling. The operator then uses a new `runs-local/set-<N>`. The stop message says "start a new batch after a ruling, never a second reset".
@@ -189,7 +189,7 @@ The script repeats these steps for blocks `START` to `BLOCKS`. P0 and P1 have on
 - **No secrets in the log:** The reset's stdout holds only the identity line, the statement count and the hash line. Its stderr can name the Aura host, so stderr stays on the operator's terminal and never goes into a log file. Nobody filters stderr to make it safe.
 - **Snapshot output:** `--out` keeps each snapshot in `$SCRATCH/<PHASE>/`, off the tracked `semantic/neo4j/snapshot/` path. The hash is on the last output line.
 - **Hash prefix:** `pharma-neo` prints bare hex. The script checks that each hash is exactly 64 lowercase hex, and only then adds `sha256:`. A value that fails the check stops the phase. sem1 ruled this.
-- **Reference file:** Block 1 of MB1 or B1 writes `NREF` to `$SCRATCH/<PHASE>/nref.sha256`. A resume reads it.
+- **Reference file:** Block 1 of MB1 or B1 writes `NREF` to `$SCRATCH/<PHASE>/nref.sha256` after the neo check passes. A resume reads it. A failed neo check leaves no nref file, so a resume stops.
 - **B1S compare:** Each block logs whether its hash equals the B1S reference, `B1S_NREF`. It is not a stop, because main's build can give another graph than 620023f's.
 - **MB1 compare:** Each B1 block also logs whether its hash equals `$SCRATCH/MB1/nref.sha256`. It is not a stop.
 - **Neo check:** `pharma-neo check` runs once, in block 1 of a fresh start, after the reset. Later blocks and a resume rely on the snapshot hash.

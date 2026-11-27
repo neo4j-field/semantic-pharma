@@ -87,6 +87,8 @@ echo "exit $rc" >> "$SCRATCH/MB1.console"
 - **Two logs:** The phase log is `$SCRATCH/<PHASE>/log.txt`. The watcher log is `$SCRATCH/<PHASE>/b<K>-watch.log`, one per block.
 - **Quiet phase log:** The phase log writes no line while a block's runs are going. The watcher log writes one line per run, every few minutes. The helper watches both.
 - **Stall:** If neither log gains a line for 10 minutes, check with `ps -o pid,etime,stat,command`. Report it to the user before stopping anything.
+- **Slow block 1 start:** The reset and the neo check write no line while they run, for up to 1800 and 900 seconds. A `STALL` exit in that window can be a slow step on a healthy phase. Check `ps` before you act on it, and restart the watch loop if the phase is still running.
+- **No test runs:** Do not run the `tests/scripts` suite while a phase runs. The watch helper's `pgrep` would see the test fixtures' fake phase processes.
 - **Spend:** Each watcher line shows `total`, which is run cost plus clock time at $3.36 per hour. The watcher stops the block when `total` reaches the block's cap.
 
 ## Check MB1 when it ends
@@ -167,7 +169,7 @@ Then:
 
 Resume only after the user rules on the stop and fab2 gives the go.
 
-- **Pick the block:** Set `k` to the first block without a `block-<k>.done` file in `$SCRATCH/<PHASE>/`. A block that passed its reset and then stopped resumes at `k=1`.
+- **Pick the block:** Set `k` to the first block without a `block-<k>.done` file in `$SCRATCH/<PHASE>/`. A block 1 that passed its neo check and then stopped resumes at `k=1`. A block 1 that stopped at or before its neo check has no `nref.sha256`, so it cannot resume and needs a new attempt.
 - **No preflight:** `phase-preflight.sh` checks fresh starts only, so it refuses a set `START_BLOCK`.
 - **No reset:** A resume never resets. It needs no `AURA1_DB_ID`. It reads `NREF` from `nref.sha256`.
 - **Extra calls:** A resume makes one more live Genie export and one more gateway check.
