@@ -210,6 +210,7 @@ Resume only after the user rules on the stop and fab2 gives the go.
 - **No reset:** A resume never resets. It needs no `AURA1_DB_ID`. It reads `NREF` from `nref.sha256`.
 - **Extra calls:** A resume makes one more live Genie export and one more gateway check.
 - **Cap line:** A resume adds one line to `cap.txt`. Record every line in the run log.
+- **Infra limit:** A resume does not clear a stop for too many infra attempts. The count keeps every earlier attempt of the block's runs, so each resume stops at the same check. Stop and ask the user.
 - **Check after resume:** For each block after block 1, `phase-check.sh` takes either `inputs match block 1, block <k> start` or `inputs match block 1, resume at block <k>`. A resume logs the second one for its first block.
 - **Start lines per run:** Each script run that reached a `block <k> of <M> starts` line needs its own clean, Genie and gateway lines. A script run that stopped before any block gets a `NOTE` only.
 
