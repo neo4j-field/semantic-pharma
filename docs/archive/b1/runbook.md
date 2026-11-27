@@ -1,6 +1,6 @@
 # Runbook: MB1 and B1
 
-This file is the checklist the operator follows for MB1 and B1, step by step. [b1-plan.md](b1-plan.md) is the full reference and explains why each step exists. [run-log.md](run-log.md) records what happened. If this file and `b1-plan.md` disagree, stop and ask the user.
+This file is the checklist the operator follows for MB1 and B1, step by step. [b1-plan.md](b1-plan.md) is the full reference and explains why each step exists. [run-log.md](../../runs/run-log.md) records what happened. If this file and `b1-plan.md` disagree, stop and ask the user.
 
 - **Order:** Do the sections in order. Tick nothing in your head. Each step that has a result goes in `run-log.md`.
 - **One phase at a time:** MB1 runs only after P1 passed. B1 runs only after MB1 passed and the user approved B1 in its own dialog.
@@ -40,7 +40,7 @@ Each helper only reads files and git. None makes a live call or prints a secret.
 2. **Tag:** The tag `b1-start-2026-11-26` must point at the last code commit. Moving it needs a user dialog. Check it with `git --no-pager rev-parse "refs/tags/b1-start-2026-11-26^{commit}" < /dev/null`.
 3. **P1 record:** The P1 section of `run-log.md` is filled.
 4. **MB1 stop record:** The MB1 stop of 2026-11-26 is in `run-log.md`, with its fix commit, 8adf048.
-5. **Freeze records:** `docs/freeze/PILOT.md` and `docs/freeze/B1.md` exist in `MAIN`, uncommitted. B1.md names the moved tag's commit and the main checkout. B1.md keeps the arm N reference, the cap and the Blocks table as `<fill>`, because they come from the B1 log. Both stay uncommitted until after B1.
+5. **Freeze records:** `docs/archive/b1/PILOT.md` and `docs/archive/b1/B1.md` exist in `MAIN`, uncommitted. B1.md names the moved tag's commit and the main checkout. B1.md keeps the arm N reference, the cap and the Blocks table as `<fill>`, because they come from the B1 log. Both stay uncommitted until after B1.
 6. **Approval:** A fresh MB1 needs its own user dialog, with the "MB1 approval text" in `b1-plan.md`. The default cap is $15 per block, $30.79 in all. Any other cap needs the user. Note the UTC time of the answer for the run log.
 7. **Fresh folder:** Pick a new `runs-local/set-<N>` that does not exist yet.
 8. **No redeploy:** The phase's Genie check compares the live space with `data/semantic/databricks` in `MAIN`. That is the folder the last deploy linked, so MB1 and B1 need no redeploy.
@@ -196,10 +196,10 @@ It must print `ALL PASS`.
 
 Then:
 
-1. **B1.md:** Fill the arm N reference in `docs/freeze/B1.md` from the `block 1 arm N hash` line. Fill the cap with every line of `$SCRATCH/B1/cap.txt`. Fill the Blocks table with each block's start and end time in UTC from the B1 log.
+1. **B1.md:** Fill the arm N reference in `docs/archive/b1/B1.md` from the `block 1 arm N hash` line. Fill the cap with every line of `$SCRATCH/B1/cap.txt`. Fill the Blocks table with each block's start and end time in UTC from the B1 log.
 2. **Run log:** Fill the B1 section of `run-log.md` from the helper's values. Write the results path as `runs-local/set-1/results/B1`.
 3. **Run log commit:** Commit `run-log.md` docs-only on main. The push needs the user.
-4. **Commit dialog:** Committing `docs/freeze/PILOT.md`, `docs/freeze/B1.md` and the MB1 and B1 results is one step after B1. Ask the user in a dialog with the exact source and target paths. The target path for the results is not ruled yet, so ask sem1 or the user for it first.
+4. **Commit dialog:** Committing `docs/archive/b1/PILOT.md`, `docs/archive/b1/B1.md` and the MB1 and B1 results is one step after B1. Ask the user in a dialog with the exact source and target paths. The target path for the results is not ruled yet, so ask sem1 or the user for it first.
 
 ## Resume after a stop
 

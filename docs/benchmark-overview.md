@@ -47,7 +47,7 @@ The benchmark asks one AI agent the same pharma business questions three times, 
 - **Databricks:** 29 tables with 873,161 rows load into the Unity Catalog catalog `pharma_demo`. The biggest are `clmlns_adj` with 322,726 rows, `rxt_wkly` with 259,059 rows and `pathpt_lvl` with 128,961 rows.
 - **Fabric:** 14 tables with 64,511 rows load into the `SUPPLY_DEMO` Lakehouse. The biggest is `BOM_FLAT_LEGACY` with 33,604 rows.
 - **Knowledge files:** Six small JSON files of about 6 KB hold contracts, lead times, prices, substitutes, service regions and prior decisions.
-- **Neo4j graph:** The built graph on Aura has 4,264 nodes and 14,863 relationships, as recorded in `docs/freeze/B1-slice.md`.
+- **Neo4j graph:** The built graph on Aura has 4,264 nodes and 14,863 relationships, as recorded in `docs/archive/b1/B1-slice.md`.
 - **Databricks layer:** `pharma-dbx deploy` adds reference tables, 11 metric views, 4 UC functions, governance controls and one Genie space. It copies only small reference sets from the warehouse.
 - **Load time:** The 2026-11-25 logs show the Databricks load took about 2 minutes 20 seconds. The Fabric load took about 5 minutes. On 2026-11-25 each verify run took 20 seconds to under 2 minutes.
 - **Layer build time:** The time to deploy the Databricks layer and build the graph is not confirmed.
@@ -141,7 +141,7 @@ The benchmark runs in four phases, so an early failure costs little. Each phase 
 ### Where the results go
 
 - **Batch results:** Each batch writes to `$SCRATCH/results/<BATCH>/`. `SCRATCH` is one attempt folder, `runs-local/set-<N>`, which git ignores. It holds `runs.jsonl`, `transcripts/`, `raw/`, `grades.jsonl`, `audit.jsonl`, `scores.csv` and `report.md`. Where the results are committed after B1 is not ruled yet.
-- **Freeze files:** The freeze input hashes go in `$SCRATCH/freeze/<BATCH>.inputs.sha256`. The freeze records go in `docs/freeze/`.
+- **Freeze files:** The freeze input hashes go in `$SCRATCH/freeze/<BATCH>.inputs.sha256`. The freeze records for P1, MB1 and B1 are in `docs/archive/b1/`.
 - **Phase logs:** Each phase logs to `$SCRATCH/<PHASE>/`.
 - **Formats:** The results stay JSONL and CSV. The format for an agent-analysis export is chosen after B1.
 
@@ -164,9 +164,9 @@ The benchmark is fair when every arm gets the same questions, the same setup and
 
 ## Sources
 
-- **Design:** `docs/analysis-plan.md`, `docs/evaluation.md`, `docs/knowledge-layers.md` and `docs/pipeline.md` on main hold the design.
+- **Design:** `docs/evaluation.md`, `docs/knowledge-layers.md` and `docs/pipeline.md` on main hold the design. `docs/analysis-plan.md` at tag `b1-start-2026-11-26` holds the recorded statistics plan.
 - **Steps and costs:** `docs/runbooks/eval-and-teardown.md` and `docs/runbooks/neo4j-aura.md` on main hold the steps and resource costs.
 - **Harness:** `eval/config/harness.yaml` and `eval/config/arms.yaml` on main hold the harness settings.
 - **Run plan:** `scripts/runs/benchmark-phase.sh` holds the exact phase steps, caps and checks.
 - **Data figures:** `data/manifest.json` and `data/load-logs/` in this repo give the row counts and load times.
-- **Cost figures:** The B1S slice's `runs.jsonl` gives the per-arm run time and token cost. `docs/freeze/B1-slice.md` records that slice.
+- **Cost figures:** The B1S slice's `runs.jsonl` gives the per-arm run time and token cost. `docs/archive/b1/B1-slice.md` records that slice.

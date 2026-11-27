@@ -1,6 +1,6 @@
 # Evaluation
 
-The evaluation asks three AI agents the same business questions and scores their answers the same way. The agents differ only in the knowledge they can reach. The test shows whether a semantic layer helps an agent give right and safe answers. The statistics are fixed in advance in [analysis-plan.md](analysis-plan.md).
+The evaluation asks three AI agents the same business questions and scores their answers the same way. The agents differ only in the knowledge they can reach. The test shows whether a semantic layer helps an agent give right and safe answers. The statistics are fixed in advance in `docs/analysis-plan.md` at tag `b1-start-2026-11-26`.
 
 The stage order and commands are in [pipeline.md](pipeline.md). The layers behind arms D and N are in [knowledge-layers.md](knowledge-layers.md). Batch steps are in [runbooks/eval-and-teardown.md](runbooks/eval-and-teardown.md).
 
@@ -167,7 +167,7 @@ The sections below list the exact tools, files, rules and columns. Builders and 
 - **Skipped runs:** The grader skips infra failures and `context_too_long` runs. The auditor still audits `context_too_long` runs.
 - **One call:** `grade` makes one call per run with the full check text and the run's SQL facts. Its score is `grader_score`. The final score is `grader_score` lowered to the SQL cap. The score also feeds the comparison with experiment 1.
 
-The rule checker, mixed scoring and human review were removed on 2026-11-25. [analysis-plan.md](analysis-plan.md) keeps their rules as the record.
+The rule checker, mixed scoring and human review were removed on 2026-11-25. `docs/analysis-plan.md` at tag `b1-start-2026-11-26` keeps their rules as the record.
 
 ### Governance auditor
 
@@ -260,7 +260,7 @@ The new columns follow the original ones.
 
 ### Fairness rules
 
-The arms differ only in the semantic layer. The plan in [semantic-plan.md](semantic-plan.md) holds everything else equal.
+The arms differ only in the semantic layer. The rules below hold everything else equal.
 
 - **Data:** Every arm queries the same loaded snapshot, and every row records its manifest hash.
 - **Model:** Every arm uses the same model, effort and turn cap through the same API endpoint.

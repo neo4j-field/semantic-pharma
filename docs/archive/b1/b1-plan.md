@@ -5,7 +5,7 @@ Status: revision 27. It rewrites revision 26 for commit 2b647d8, which moved the
 The plan runs the benchmark in small phases, so an early failure costs little. Each phase must pass its go rules before the next one starts. The order is P0, P1, MB1 and then B1.
 
 - **Runbook:** [runbook.md](runbook.md) is the operator's checklist for MB1 and B1. This plan gives the reasons behind each step.
-- **Run log:** [run-log.md](run-log.md) records what happened in each phase.
+- **Run log:** [run-log.md](../../runs/run-log.md) records what happened in each phase.
 - **Code is the reference:** The scripts in `scripts/runs/` hold the exact steps. This plan names each script and function and holds no code listing. If this plan and a script disagree, stop and ask the user, as the runbook says.
 
 ## Where things stand
@@ -27,8 +27,8 @@ The plan runs the benchmark in small phases, so an early failure costs little. E
 - **Helpers:** `phase-preflight.sh`, `phase-watch.sh` and `phase-check.sh` only read files and git. They are described in "Helpers" below.
 - **Redeploy scripts:** `databricks-layer-gate.sh`, `databricks-layer-dryrun.sh` and `databricks-layer-deploy.sh` redeployed arm D before P0.
 - **Base doc:** `docs/benchmark-overview.md` section 8 gives the run plan in short form.
-- **Plan docs:** `docs/analysis-plan.md`, `docs/pipeline.md`, `docs/evaluation.md`, `docs/runbooks/eval-and-teardown.md` and `docs/freeze/B1-slice.md` hold the design.
-- **Freeze template:** `docs/freeze/TEMPLATE.md` gives the freeze record fields.
+- **Plan docs:** `docs/analysis-plan.md` at tag `b1-start-2026-11-26`, `docs/pipeline.md`, `docs/evaluation.md`, `docs/runbooks/eval-and-teardown.md` and `docs/archive/b1/B1-slice.md` hold the design.
+- **Freeze template:** `docs/freeze/TEMPLATE.md` at tag `b1-start-2026-11-26` gives the freeze record fields.
 - **Run figures:** The cost and time figures come from `fab2-scratch/c2/B1S-copy/runs.jsonl`.
 
 ## Stage 1 scoring path
@@ -251,7 +251,7 @@ P1 is the runbook's pilot. It runs all 14 eval questions on every arm once, for 
 
 - **P1 approval text:** "P1: the 42-run pilot, 14 eval questions × arms W, D and N, once. Spend cap $22 per block by default, or the `CAP_USD` the operator types at the start, which the operator's approval covers. The value used is logged and frozen. It adds 42 grader calls, $22.92 in all at the default cap. This approval covers only the infra re-runs inside this batch. A whole new pilot, such as one after a layer fix, needs its own approval. It also makes one live read-only Genie export before the first paid call."
 - **Reference:** P1 sets `NREF` to P0's reset hash and skips the reset.
-- **Fixes:** A fix found in P1 applies to every arm. It goes in the analysis-plan change log. A new pilot then runs as `PILOT2`, after its own approval.
+- **Fixes:** A fix found in P1 applies to every arm. It goes in the change log of `docs/analysis-plan.md` at tag `b1-start-2026-11-26`. A new pilot then runs as `PILOT2`, after its own approval.
 - **Layer change:** If the pilot forces a layer change, the holdout set is rewritten before B1, and the new pilot needs its own approval. P1 forced no layer change.
 - **Reported as:** P1 scores do not go in the results report. The report names the pilot as a tuning step and gives its run count and infra counts only.
 - **Demo:** Whether the pilot also serves as the demo is the user's call. Until the user answers, the pilot is not a demo.
@@ -271,7 +271,7 @@ MB1 tests the B1 path at small size before the paid B1 runs. It runs 6 questions
 - **Seed:** MB1 uses seed 7, the B1 seed, so it runs the same schedule code as B1.
 - **Reset:** MB1 resets once, before block 1. Block 2 checks the arm N hash against block 1's and makes no write.
 - **Inputs file:** MB1 writes its own `$SCRATCH/freeze/MB1.inputs.sha256`. It does not reuse B1's file. sem1 ruled this.
-- **Starts when:** The tag has moved to the new run commit, `docs/freeze/B1.md` is recorded, and the user has approved a fresh MB1 in a new dialog.
+- **Starts when:** The tag has moved to the new run commit, `docs/archive/b1/B1.md` is recorded, and the user has approved a fresh MB1 in a new dialog.
 - **MB1 approval text:** "MB1: 36 runs in 2 blocks, Q1, Q8, Q11, Q14, H5 and H6 × arms W, D and N, one replicate per block. Spend cap $15 per block above the spend so far by default, or the `CAP_USD` the operator types at the start, which the operator's approval covers. The value used is logged and frozen. It adds 36 grader calls, $30.79 in all at the default cap. Block 1 starts with one live write to Aura instance 1: `pharma-neo reset --expect-db-id`, which wipes and rebuilds the scored graph. Block 2 checks the graph hash and makes no write. Aura is not paused or deleted. It also makes one live read-only Genie export before the first paid call. A resume makes one more."
 - **Reported as:** The results report gives MB1 one pass or fail line, its run count and its infra counts.
 - **Fix after MB1:** A fix found in MB1 is a code change, so it changes the run commit. What must rerun after such a fix is a design point for sem1.
@@ -290,16 +290,16 @@ Each block runs one replicate of all 20 questions on every arm, for 60 runs. Fiv
 - **Starts when:** The user has approved the B1 total, $156.60 at the default cap, in its own dialog, and fab2 has given the go after MB1.
 - **B1 approval text:** "B1: five blocks of 60 runs, 20 questions × arms W, D and N, one replicate per block, in one script run. Spend cap $30 per block above the spend so far by default, or the `CAP_USD` the operator types at the start, which the operator's approval covers. The value used is logged and frozen. It adds 60 grader calls per block, $156.60 in all at the default cap. Block 1 starts with one live write to Aura instance 1: `pharma-neo reset --expect-db-id`, which wipes and rebuilds the scored graph. Blocks 2 to 5 check the graph hash and make no write. Aura is not paused or deleted. It also makes one live read-only Genie export before the first paid call. A resume makes one more."
 - **Stop inside B1:** A stop ends the script. The next step waits for fab2's go, and a resume uses `START_BLOCK`.
-- **Freeze table:** After the script ends, the operator fills the Blocks table in `docs/freeze/B1.md` from the B1 log.
+- **Freeze table:** After the script ends, the operator fills the Blocks table in `docs/archive/b1/B1.md` from the B1 log.
 - **After block 5:** `report` on all 300 runs gives the B1 result.
 - **Results format:** The results stay JSONL and CSV. The user picks an analysis export format after B1.
 
 ## Freeze records
 
-- **Two records:** `docs/freeze/PILOT.md` and `docs/freeze/B1.md` hold the same fields, so the two can be compared field by field. B1.md adds a Blocks table. No field may hold a secret value.
+- **Two records:** `docs/archive/b1/PILOT.md` and `docs/archive/b1/B1.md` hold the same fields, so the two can be compared field by field. B1.md adds a Blocks table. No field may hold a secret value.
 - **When filled:** PILOT.md is filled before the first pilot call. B1.md is filled after a clean pilot and before MB1. Its arm N reference, its cap and its Blocks table come from the B1 log after B1 ends.
 - **Late PILOT.md:** fab2 filled PILOT.md after P1, at 21:39 UTC, from the P1 log. The user chose this in a dialog.
-- **Where they are now:** Both records were filled in the old run tree, at `fab2-scratch/run-413ab6a/docs/freeze/`. Copies are now in `docs/freeze/` in the main checkout, uncommitted. The old copies stay where they are.
+- **Where they are now:** Both records were filled in the old run tree, at `fab2-scratch/run-413ab6a/docs/freeze/`. Copies were then in `docs/freeze/` in the main checkout, uncommitted. They are now in `docs/archive/b1/`. The old copies stay where they are.
 - **B1.md refresh:** P1 ran at 097ed82 in the run tree, so PILOT.md keeps its values. B1.md names 097ed82 and the run tree. After the tag moves, fab2 refills its run commit, start tag and data fields for the main checkout, before MB1.
 - **Not committed during the phases:** No freeze record and no MB1 or B1 result is committed during the phases. Committing them is one step after B1 ends, and it needs its own user approval. sem1 ruled this.
 - **Fields:** Each record gives these fields:
@@ -316,7 +316,7 @@ Each block runs one replicate of all 20 questions on every arm, for 60 runs. Fiv
   - **Genie space:** The file gives the sha256 of the Genie space id, from `space-id.sha256`. It says the live Genie content matched the compile. The id itself stays in `MAIN_ENV`.
 - **Layer change:** A layer change found by the pilot is a code change. It goes through review, a merge to main and its own user-approved push. The new commit becomes `RUN_SHA`, and B1.md names it. This is allowed only before the first scored B1 call. A layer change mid-B1 stops the phase, and the case goes to sem1 and then the user.
 - **One commit per batch:** Mixed `RUN_SHA` values inside one batch are never allowed.
-- **B1-slice record:** `docs/freeze/B1-slice.md` stays as the B1S slice record. It gains one dated line: the rule that nothing merges before the pilot and full benchmark are scored is superseded by the Stage 1 move to main, per sem1's ruling.
+- **B1-slice record:** `docs/archive/b1/B1-slice.md` stays as the B1S slice record. It gains one dated line: the rule that nothing merges before the pilot and full benchmark are scored is superseded by the Stage 1 move to main, per sem1's ruling.
 
 ## Go rules for every phase
 

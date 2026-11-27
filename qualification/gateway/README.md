@@ -1,6 +1,6 @@
 # Phase 1 Gateway qualification
 
-`ChatAnthropic` 1.7.12 with `anthropic` 2.13.0 is blocked for the benchmark. Its Anthropic SDK retries reuse the original OAuth bearer. Streaming can also lose input and cache usage when the terminal event carries only output usage. Use the existing Anthropic Messages client and loop for the next batch and defer Phase 2, following [the Phase 1 fallback](../../langgraph.md#phase-1--qualify-a-maintained-model-integration).
+`ChatAnthropic` 1.7.12 with `anthropic` 2.13.0 is blocked for the benchmark. Its Anthropic SDK retries reuse the original OAuth bearer. Streaming can also lose input and cache usage when the terminal event carries only output usage. Use the existing Anthropic Messages client and loop for the next batch and defer Phase 2, following [the Phase 1 fallback](../../docs/plans/langgraph.md#phase-1--qualify-a-maintained-model-integration).
 
 ## Reproduce
 

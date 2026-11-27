@@ -10,7 +10,7 @@ The graph comes from two inputs. The first input is the shared knowledge in `sem
 
 - **Instance command:** `uv run pharma-infra neo4j aura` creates, shows, pauses, resumes, smoke-tests and deletes the Aura instance through `neo4j-cli`. The runbooks never pause or delete Aura.
 - **Graph command:** `uv run pharma-neo` renders the Cypher files, builds the graph, checks it, snapshots it and serves the tools.
-- **Tier:** Open 6 in `../semantic-plan.md` picks Aura Free for development and the smallest Aura Professional instance for the pilot and the full runs.
+- **Tier:** Open 6 in `docs/semantic-plan.md` at tag `b1-start-2026-11-26` picks Aura Free for development and the smallest Aura Professional instance for the pilot and the full runs.
 - **Graph size:** The plan expects about 5,100 nodes and 20,300 relationships. This size fits Aura Free.
 - **Build source:** `pharma-neo build` reads the local parquet files under `data/`. It does not query Databricks or Fabric.
 - **Table metadata:** The Table and Column nodes come from `data/manifest.json`. A live reader over the warehouse `information_schema` is planned but not built.
@@ -363,7 +363,7 @@ See `eval-and-teardown.md` for the teardown order across all platforms.
 
 ## Costs
 
-These figures come from `../semantic-plan.md` and `pharma-infra neo4j aura --help`. Check current Aura pricing before you create a Professional instance.
+These figures come from `docs/semantic-plan.md` at tag `b1-start-2026-11-26` and `pharma-infra neo4j aura --help`. Check current Aura pricing before you create a Professional instance.
 
 - **Aura Free:** Free costs nothing. It pauses itself when idle. A pause during an eval batch counts as an infra failure.
 - **Aura Professional:** Professional bills roughly $65 per GB per month while it runs. The default 1GB instance costs roughly $65 per month. One month covers the pilot and the runs.

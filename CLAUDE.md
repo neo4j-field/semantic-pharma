@@ -1,6 +1,6 @@
 # Agent rules for semantic-pharma
 
-These rules come from the lessons at the top of `langgraph.md`. They apply to every session that changes code in this repository.
+These rules come from the lessons at the top of `docs/plans/langgraph.md`. They apply to every session that changes code in this repository.
 
 ## Library first
 
@@ -47,6 +47,6 @@ A command that waits for input never exits, so no notice ever comes and the agen
 - Fixes that fab1, fab2 or sem1 decide in review are approved. Implement them without asking.
 - The user approves these in advance, for every session:
   - Running the Docker tests, when `docker ps` shows no running container first. Run them one session at a time.
-  - Adding a dependency named in the library plan in `langgraph.md`: `pydantic`, `sqlglot`, `hypothesis`, `azure-identity`, `azure-mgmt-databricks`, `msgraph-sdk` and `azure-storage-file-datalake`.
+  - Adding a dependency named in the library plan in `docs/plans/langgraph.md`: `pydantic`, `sqlglot`, `hypothesis`, `azure-identity`, `azure-mgmt-databricks`, `msgraph-sdk` and `azure-storage-file-datalake`.
   - Committing fixes directly on `main` in the main checkout. With one session, no branch or worktree is needed. Every push still needs the user.
 - Everything else that needs approval still goes to the user: other dependencies, live or paid calls, and load, deploy, grant or teardown actions.

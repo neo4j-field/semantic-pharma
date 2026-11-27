@@ -4,7 +4,7 @@ Phase P1 commands. The `pharma-infra` commands create, suspend and delete every 
 
 `docs/runbooks/fabric-commands.md` is the day-to-day guide for the Fabric commands.
 
-P1 depends on the owner's cost approval and on Open 1, 2, 6 and 9 in `docs/semantic-plan.md`.
+P1 depends on the owner's cost approval and on Open 1, 2, 6 and 9 in `docs/semantic-plan.md` at tag `b1-start-2026-11-26`.
 
 ## Layout
 

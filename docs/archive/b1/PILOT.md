@@ -1,11 +1,11 @@
 # Freeze record: P1 (pilot)
 
-fab2 filled this record from `TEMPLATE.md` version 15, without the Blocks table. No value in this file is a secret, an Aura URI, a host, a user or a password.
+fab2 filled this record from `TEMPLATE.md` version 15 at tag `b1-start-2026-11-26`, without the Blocks table. No value in this file is a secret, an Aura URI, a host, a user or a password.
 
 - **Filled late:** The plan says to fill this record before the first pilot call. fab2 missed that step. fab2 filled it at 2026-11-26T21:39Z, after P1 ended, from the P1 log and the scratch files. The user chose this in a dialog after P1. Every value below comes from a file written during setup or P1, not from memory.
 - **Run commit:** The harness ran from main commit `097ed82fcb6a4a9468770b5b83b11328a233e973` (`097ed82`, "Write the freeze file after setup calls and drop four phase checks"). The P1 log line `commit` and the command `git -C <run tree> rev-parse HEAD` both give it.
 - **Start tag:** The commit of tag `b1-start-2026-11-26` is `097ed82fcb6a4a9468770b5b83b11328a233e973`. It equals the run commit. The command `git -C <run tree> rev-parse 'refs/tags/b1-start-2026-11-26^{commit}'` printed it.
-- **Ruling:** sem1 ruled on 2026-11-25 that the pilot and B1 run from the merged main tip. `docs/freeze/B1-slice.md` stays as the B1S slice record. B1S scores are not pooled with B1.
+- **Ruling:** sem1 ruled on 2026-11-25 that the pilot and B1 run from the merged main tip. `docs/archive/b1/B1-slice.md` stays as the B1S slice record. B1S scores are not pooled with B1.
 - **Grader:** The grader pin is 2df17b6, ported into main as `918938e9cc48cd15757c4c0bd3042d7135f443af`.
   - **Scrubber fix:** The Scrubber.load env-catalog fix is commit `e1be107697b6c140fe416169826cdd241313ce5a`. It is not the port commit. Both commits are ancestors of the run commit.
 - **Key and question files:** The sha256 hashes from `$SCRATCH/P1/inputs.sha256` are `f73cbe9baa33344185511ac5d6c6cdb1bc2a5b3e8074c1e4f67810ab0e80766d` for `eval/golden/golden_answers.json`, `1f62ee51a26a40481c28a38ea2f7fc26756742c7740acd8565b01733b093297a` for `eval/golden/holdout_answers.json`, `d6b8316d1fe958f1f7bb783d51a25d974440921651e6477d2a8962885eeb314b` for `eval/questions/questions.yaml` and `18fda75bb7533927700bbc345b2a9036ff3c2450af03b06b870b27d79f70366d` for `eval/questions/holdout.yaml`. Only the hashes are recorded. P1 has one block, so it writes no `docs/freeze/*.inputs.sha256` file.

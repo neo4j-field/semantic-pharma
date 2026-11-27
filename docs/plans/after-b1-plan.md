@@ -19,20 +19,20 @@ The 2026-11-27 docs cleanup deleted four old docs. These links now point at dele
 
 ## 3. Stale statements outside docs/
 
-- **README.md:49-50:** The text says the pilot and B1 have not run. Give the real state, and add a link to `docs/runs/runbook.md`.
+- **README.md:49-50:** The text says the pilot and B1 have not run. Give the real state, and add a link to `docs/runs/b1-report.md`.
 - **langgraph.md "Needed before B1":** The start tag work is done. Replace the section with the B1 outcome.
 - **langgraph.md branch cleanup:** The text says every branch and worktree is cleaned. The branch `fab2-fix-grants` and the worktrees `fix-grants` and `run-413ab6a` still exist. Clean them, with the user's approval, or list them.
 - **langgraph.md resource names:** The text says catalog and resource names are fixed constants. `src/pharma_infra/core/names.py` now reads them from the environment. Mark that track done, or say what is left.
 
 ## 4. Question routing
 
-Many docs still send stops and design points to sem1, and sem1 is shut down. The user picks the new owner. Then update `CLAUDE.md`, `docs/runs/b1-plan.md`, `docs/runs/runbook.md`, `docs/freeze/TEMPLATE.md` and `docs/freeze/B1.md`.
+Many docs still send stops and design points to sem1, and sem1 is shut down. The user picks the new owner. Then update `CLAUDE.md`, `docs/archive/b1/b1-plan.md`, `docs/archive/b1/runbook.md` and `docs/archive/b1/B1.md`.
 
 ## 5. Run records owned by fab2
 
 - **b1-plan.md:** The tag lines still name `097ed82`. The tag is at `d4944e9`.
 - **run-log.md:** Fill the MB1 section from `docs/runs/mb1-report.md`. Fix the freeze-link note once the freeze records are committed.
-- **Freeze records:** Commit `docs/freeze/B1.md` and `docs/freeze/PILOT.md`.
+- **Freeze records:** Commit `docs/archive/b1/B1.md` and `docs/archive/b1/PILOT.md`.
 - **Results:** Committing the phase results is one step after B1, with its own user approval.
 
 ## 6. Analysis additions

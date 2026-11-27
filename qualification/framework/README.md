@@ -5,7 +5,7 @@ on macOS arm64, LangChain 1.5.2, LangChain Core 1.8.4, LangGraph 1.2.24, and
 LangGraph Prebuilt 1.1.3. `create_agent` owns model and tool iteration, state
 updates, dispatch and correlation. The probe uses a local `BaseChatModel`
 fixture, real C3 tool envelopes, and public middleware and callback APIs.
-[Probe](qualify.py) · [Recorded evidence](evidence.json) · [Benchmark requirements](../../langgraph.md#benchmark-behavior-to-preserve)
+[Probe](qualify.py) · [Recorded evidence](evidence.json) · [Benchmark requirements](../../docs/plans/langgraph.md#benchmark-behavior-to-preserve)
 
 ## Reproduce offline
 
