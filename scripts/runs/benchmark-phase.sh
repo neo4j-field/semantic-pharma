@@ -117,6 +117,7 @@ if [ "$MULTI" = yes ] && [ "$RESUME" = no ]; then
 fi
 
 # Each block, START to BLOCKS. P0 and P1 have one block.
+NEW_NREF=no
 for ((K = START; K <= BLOCKS; K++)); do
   step "block $K of $BLOCKS starts"
   if [ "$RESET" = yes ] && [ "$RESUME" = no ] && [ "$K" -eq 1 ]; then
@@ -144,7 +145,7 @@ for ((K = START; K <= BLOCKS; K++)); do
     [ "$NSNAP" = "$NREF" ] || stop "arm N hash $NSNAP is not $NREF, block $K, $NEW"
   else
     NREF="$NSNAP"
-    if [ "$MULTI" = yes ]; then printf '%s\n' "$NREF" > "$NREF_FILE" || exit 1; fi
+    NEW_NREF=yes
   fi
   if [ "$NSNAP" = "$B1S_NREF" ]; then B1S_MATCH=yes; else B1S_MATCH=no; fi
   step "block $K arm N hash $NSNAP, reference $NREF, equals B1S reference: $B1S_MATCH"
@@ -157,6 +158,12 @@ for ((K = START; K <= BLOCKS; K++)); do
   if [ "$RESUME" = no ] && [ "$K" -eq 1 ]; then
     "${E[@]}" "$T" 900 uv run pharma-neo check < /dev/null || stop "neo check exit $?, block $K"
     step "neo check ok, block $K"
+  fi
+  # Write the resume reference only after the neo check passes, so a failed
+  # check leaves no reference that would allow a resume at block 1.
+  if [ "$NEW_NREF" = yes ]; then
+    if [ "$MULTI" = yes ]; then printf '%s\n' "$NREF" > "$NREF_FILE" || exit 1; fi
+    NEW_NREF=no
   fi
   SPENT=0
   if [ -s "$R/runs.jsonl" ]; then

@@ -1681,6 +1681,17 @@ def test_phase_keeps_the_arm_n_reference_only_for_a_resume(
         assert not nref.exists()
 
 
+@pytest.mark.parametrize("name", ["MB1", "B1"])
+def test_phase_writes_no_arm_n_reference_when_the_neo_check_fails(
+    phase: Phase, tree: Tree, name: str
+) -> None:
+    # A reference written before a failed neo check would allow a resume at
+    # block 1 on a graph that never passed the check.
+    ran = _go(phase, name, UV_FAIL="pharma-neo check")
+    _stopped(ran, name, "neo check exit 3, block 1")
+    assert not (tree.scratch / name / "nref.sha256").exists()
+
+
 @pytest.mark.parametrize("hex_", [NHASH, B1S_NREF.removeprefix("sha256:")])
 def test_phase_says_whether_arm_n_is_the_b1s_reference(phase: Phase, hex_: str) -> None:
     ran = phase("MB1", NHASH=hex_)
