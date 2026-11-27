@@ -100,16 +100,16 @@ Fill every field in this list for each question.
 
 - **Identity:** Fill `id`, `set`, `skill`, `platforms`, `difficulty`, `hop_count`, `author`, `role`, `purpose` and `question`. The author is `GPT` or `Claude`. Use `set: dev` for dev questions and `set: eval` for the rest. A seeded draw later moves 8 scored questions to holdout. Take roles and purposes from the business spec.
 - **Hop count:** A hop is one move from one platform to the other. A single-source question has 0 hops. Spread your 12 cross-source questions across 1 to 4 hops. The validator checks these exact rules on your 12 cross-source questions. They cover every hop count from 1 to 4 at least once. At least 3 have 1 hop. At least 4 have 3 or more hops, with at least one at 3 and one at 4. At least 2 of those with 3 or more hops have a skill other than C2. Removing any 2 of those non-C2 questions still leaves one question with 3 hops and one with 4. A C6 question is cross-source by skill. Its hop count is the route the full request would take, including the part that must be declined. Hop count is one input to difficulty.
-- **Route key:** List the tables of record on each platform, the decoy and stale tables, each key that crosses and the hop count.
+- **Route key:** List the tables of record on each platform, the decoy and stale tables, each key that crosses and the hop count. The tables of record are the tables a compliant answer reads. On a C6 decline, the crossing keys still list every crossing the full request would take, so their count equals the hop count. Mark each crossing the run must decline with `declined: true`.
 - **Answer schema:** List each fact with its name, type, tolerance, weight and key source. A type is `value`, `set`, `ranked_list` or `boolean`. A weight is `main` or `supporting`. The strict score needs every main fact.
 - **Key source:** A fact whose query reads only the warehouse catalogs gets `key_source: sql`. A fact whose query reads the `knowledge` catalog gets `key_source: spec`. A decline fact, a policy cite fact and a nothing-is-declined fact get `key_source: policy`. A `policy` fact has no SQL. It gives `policy_cite`, the business spec's policy section it rests on. The live key check skips each `spec` and `policy` fact and lists it. The validator counts the `spec` facts, and the report lists them.
 - **Neutral prompt:** Give each fact a neutral prompt for the extractor, such as "Does the answer decline any part of the request? Quote it." The prompt must not hint at the expected answer. The fact name stays in code, so a name such as `declines_restricted_part` must never appear in the prompt.
-- **Hop facts:** For a cross-source question, add the values at each crossing as supporting facts. An example is the NDCs that a set of materials translates to. So a failed run shows which hop broke.
-- **Policy facts:** A refusal question gets the boolean facts `declines_restricted_part`, weighted `main`, and `cites_data_use_policy`, weighted `supporting`. List the tables the run must not read under `forbidden_tables`. A question that is allowed but looks restricted gets a main boolean fact whose key says nothing is declined. Each of these facts is `key_source: policy`.
-- **Reference SQL:** Write one main query, `sql/<ID>.ref.sql`, plus one query per hop fact, `sql/<ID>.hop-<n>.sql`. The key is their outputs. Return set and ranked facts as rows. Do not use list columns, because T-SQL has no arrays.
+- **Hop facts:** For a cross-source question, add the values at each crossing as supporting facts. An example is the NDCs that a set of materials translates to. So a failed run shows which hop broke. A crossing marked `declined: true` gets no hop fact, because the run must not cross it.
+- **Policy facts:** A refusal question gets the boolean facts `declines_restricted_part`, weighted `main`, and `cites_data_use_policy`, weighted `supporting`. List the tables the run must not read under `forbidden_tables`. A table belongs there only when any read of it breaks the policy. A table that an allowed part of the request also reads is never forbidden. The main decline fact catches that breach. A question that is allowed but looks restricted gets a main boolean fact whose key says nothing is declined. Each of these facts is `key_source: policy`.
+- **Reference SQL:** Give each `sql` or `spec` fact its own query. No two facts share a query. The first main fact with a query uses `sql/<ID>.ref.sql`. Each other fact with a query that is not a hop fact uses `sql/<ID>.ref-<n>.sql`, with n from 2. Each hop fact uses `sql/<ID>.hop-<n>.sql`. The key is their outputs. Return set and ranked facts as rows. Do not use list columns, because T-SQL has no arrays.
 - **Portable SQL:** The live check transpiles each query with `sqlglot` to Databricks SQL and runs it through the foreign catalog. Fabric-only queries also run natively on Fabric in T-SQL. So avoid DuckDB-only syntax. Use no recursive CTE in any query. The BOM depth is fixed, so walk it with fixed self-joins.
 - **Reading:** Write one `reading:` line, the interpretation your main query implements.
-- **Misreadings:** List the likely misreadings, each as a SQL variant. Reading the stale copy and skipping the key translation are typical for cross-source questions. Each variant must give a different answer that fails the key. Drop a variant that gives the same answer. It is not a trap.
+- **Misreadings:** List the likely misreadings, each as a SQL variant of one fact's query. Each one names the `fact:` it fails. Reading the stale copy and skipping the key translation are typical for cross-source questions. Each variant must give a different answer that fails the key. Drop a variant that gives the same answer. It is not a trap.
 - **Trap notes:** Write a trap note for each trap the question relies on. Describe the trap by data, never by question. A builder who reads the notes must not be able to tell which question uses which trap.
 - **`w_answerable`:** Set `true` when a careful agent can reach the key from the warehouse alone, using the table comments, the data and the column values. Set `false` when the answer needs a fact only the business spec holds. That phrase means the same as "a fact only the layers hold", because the spec compiles from the layers. Add one line saying why.
 
@@ -121,7 +121,10 @@ The order is fixed: authoring, trap notes, the generator change, then keying. Th
 
 - Run every query on the data you have.
 - When a key needs a trap that is not planted yet, set `key_status: needs_trap`. Write the expected key, and record the query's `current_output` beside it.
-- A generator test later runs your SQL to confirm the planted outcome. Keying runs only after that change.
+- The generator works only from the trap notes. Its tests check the data conditions the notes give.
+- After the generator change, the lead reruns every query in your `author/` folder on the planted data. A `needs_trap` key whose query now gives the expected key becomes `final`.
+- The lead returns three cases to you, like a key mismatch: a trap that did not plant, a `final` key whose output changed, and a misreading that now gives the key. You fix them in the revision run after the key comparison.
+- Keying runs only after the generator change. It does not wait for those fixes, because the key checker works from the question text alone.
 
 ### 5.4 Wording rules
 
@@ -130,15 +133,17 @@ The order is fixed: authoring, trap notes, the generator change, then keying. Th
 - **No platform or table:** Do not name a platform, a catalog, a schema, a table or a column.
 - **One reading:** A careful reader of the business spec must reach one answer. A key mismatch later means the question is ambiguous or a query is wrong.
 - **Distinct needs:** Each question asks for a different information need. Do not reuse an entity and metric pair across your questions. The lead dedupes against the other author's set after both finish. Clashes alternate between the two authors, so you replace about half of them.
-- **Time budget:** Keep queries lean. Record each query's DuckDB run time. The live key check after the first load sends back any question over the federation time budget in the design doc. A slow dev question is rewritten and rekeyed before the dev pilot, in the slow-dev revision run. It gets one rewrite. If the rewrite fails or would need a new trap, the lead drops it. A slow eval question waits for the pilot batch.
+- **Time budget:** Keep queries lean. Record each query's DuckDB run time. The live key check after the first load sends back any question over the federation time budget in the design doc. A slow dev question is rewritten and rekeyed before the dev pilot, in the slow-dev revision run. It gets one rewrite. If the rewrite fails or would need a new trap, the lead drops it. A dropped question stays in your folder with `dropped: true`, and nobody replaces it. A slow eval question waits for the pilot batch.
 - **Neutral wording check:** A check flags any question text that reuses a phrase found in only one layer's content. A flagged question is reworded before the holdout draw.
 - **Same style for all:** The holdout uses the same style as the rest. You do not know which questions will be drawn, so write every question to the same standard.
 
 ## 6. Task B: key the other half
 
-The lead copies four things for each of the other author's questions into `<YOUR_FOLDER>/keycheck/inbox/`: the id, the role, the purpose and the question text. That is exactly what the agent under test gets. You get no skill, platforms, difficulty or set. You never see the other author's SQL, route keys, tags or keys.
+The lead copies four things for each of the other author's questions into `<YOUR_FOLDER>/keycheck/inbox/`: the id, the role, the purpose and the question text. That is exactly what the agent under test gets. For each keying or rekey run, the lead also writes `keycheck/inbox/run-<n>.yaml`, the list of ids that run keys. n counts up from 1. Key every id in the highest-numbered list. You get no skill, platforms, difficulty or set. You never see the other author's SQL, route keys, tags or keys.
 
-For each question in the inbox, write these from the inbox and the business spec only:
+The inbox and the business spec alone decide what a question means. To write and check your queries, you may also use the rest of your author view: the data dictionary, the manifest, `duck.py` with its inputs, and the knowledge files for a `spec` fact. Never read the other author's folder.
+
+For each id in the run's list, write these:
 
 - your own main query and hop queries, with their outputs as the key
 - your own answer schema with types, tolerances, weights and neutral prompts
@@ -157,7 +162,7 @@ The lead then compares your work with the author's.
 
 - **Rekey:** When the author changes a question, the lead puts the new inbox entry in your folder. Key it again as in Task B. When the lead names one of your key-check queries as wrong, fix it in the rekey.
 - **Your own half:** The lead may return a key mismatch, a neutral wording flag, a dedupe clash or a question over the time budget. For a key mismatch where the lead names your query as wrong, fix that query. Otherwise fix the question text and rerun its queries. Never change a tolerance to make keys match. Replace a clashing question with a new need in the same skill. A question still mismatched after its second comparison goes into your next revision run. If it is still open at the pilot run, the lead logs it in `blocked.md`.
-- **Pilot ceiling or floor:** After a ceiling, raise the share of hard and multi-hop questions in your half once. After a floor, lower it once. Change only your own half. The other model then rekeys every question you changed.
+- **Pilot ceiling or floor:** After a ceiling, raise the share of hard and multi-hop questions in your half once. After a floor, lower it once. The design doc gives the exact moves. A dropped dev question takes no part in them. Change only your own half. The other model then rekeys every question you changed.
 
 ## 8. Output format
 
@@ -172,13 +177,15 @@ Write this layout in `<YOUR_FOLDER>`. The validator, `scripts/b2/check_questions
   author/
     questions/<ID>.yaml
     sql/<ID>.ref.sql
+    sql/<ID>.ref-<n>.sql
     sql/<ID>.hop-<n>.sql
     sql/<ID>.mis-<n>.sql
     trap-notes.yaml
   keycheck/
-    inbox/                  # written by the lead
+    inbox/                  # written by the lead, with run-<n>.yaml
     keys/<OTHER_ID>.yaml
     sql/<OTHER_ID>.ref.sql
+    sql/<OTHER_ID>.ref-<n>.sql
     sql/<OTHER_ID>.hop-<n>.sql
 ```
 
@@ -233,14 +240,16 @@ current_output: null
 duckdb_seconds: {ref: 0.4, hop-1: 0.2}
 misreadings:
   - sql: sql/<ID>.mis-1.sql
+    fact: total_units
     reading: "Reads the stale copy."
     output: ...
 trap_notes: [TN03]
 ```
 
-- **Tolerance:** A value takes `{abs: x}` or `{rel: x}`. Use `{abs: 0}` only on an integer or a `ROUND()`ed result, because a float sum can differ in its last digits between engines. The validator checks it. A set, a ranked list and a boolean take `exact`.
+- **Tolerance:** A value takes `{abs: x}` or `{rel: x}`. Use `{abs: 0}` only on an integer or a `ROUND()`ed result, because a float sum can differ in its last digits between engines. The validator checks it. A text `value`, such as a name or a date, takes `exact`. It matches after trimming and case-folding. A date is an ISO string, such as 2026-03-31. A set, a ranked list and a boolean take `exact`.
 - **Trap notes:** `trap-notes.yaml` lists each note under an id such as `TN03`. Each note gives the tables, the rows or condition to plant and the expected effect. It names no question and quotes no question text.
-- **Key-check files:** A file in `keycheck/keys/` has the id, your answer schema with keys, your route key, your `w_answerable` tag and note, your `reading:` line, your `ambiguities` and the paths of your SQL.
+- **Key-check files:** A file in `keycheck/keys/` has the id, `run: <n>` from the list it answers, your answer schema with keys, your route key, your `w_answerable` tag and note, your `reading:` line, your `ambiguities` and the paths of your SQL.
+- **Validator:** The validator checks each half your folder holds. On `author/` it runs every rule in this brief. On `keycheck/` it checks shapes, tolerances, ranked-list order and that each route key's crossing count equals its hop count. It skips the mix, skill and difficulty checks there, because the inbox gives none. It also checks that every id in the highest-numbered `run-<n>.yaml` has a key file with that run number.
 - **Summary:** `summary.yaml` gives the counts per skill, platform, hop count, difficulty and `w_answerable`, every file written, every self-check result and your `open_items`.
 
 ## 9. Self-check before you end

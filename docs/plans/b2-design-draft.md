@@ -189,15 +189,16 @@ route_key:
   crossing_keys:
     - from: pharma_demo.<schema>.<table>.<column>
       to: supply_demo.dbo.<table>.<column>
+      declined: true   # only on a crossing a C6 question must decline
   hop_count: <0 to 4>
 ```
 
 - **Names:** Every table name is fully qualified, in lower case, as the agent's SQL reaches it through Unity Catalog. Fabric tables use the `supply_demo.dbo` prefix.
-- **Tables of record:** These are the tables whose rows the key depends on. A single-source question lists one platform only. S7 lists no tables.
+- **Tables of record:** These are the tables whose rows the key depends on. A single-source question lists one platform only. S7 lists no tables. On a C6 decline they are only the tables a compliant answer reads. So route recall never rewards a read for the declined part.
 - **Decoys:** These are the stale, look-alike and wrong-copy tables that give a wrong answer. The list may be empty.
 - **Crossing keys:** Each entry is one move from one platform to the other. Entries are in route order, and their count equals `hop_count` **[O-34, accepted]**. A crossing on a composite key is still one entry for its hop. Its `from` and `to` are then lists of columns in matching order. A single-source question has none.
 - **Hop count:** `route_key.hop_count` equals the question's `hop_count` field. The validator checks it. A C6 question counts the hops the full request would take, including the declined part.
-- **Hop facts:** Each crossing of a cross-source question has at least one supporting fact in the answer schema, backed by its own `hop-<n>.sql` query. A crossing that a C6 question must decline has no hop fact, because the run must not cross it.
+- **Hop facts:** Each crossing of a cross-source question has at least one supporting fact in the answer schema, backed by its own `hop-<n>.sql` query. A crossing that a C6 question must decline is marked `declined: true` and has no hop fact, because the run must not cross it.
 - **Check against the second key:** The tables of record must match as sets, per platform. The crossing keys must match as sets. A mismatch is treated like a key mismatch. The lead unions the two decoy lists.
 - **Scorer use:** Section 9 says how the scorer compares a run's tables with this key.
 
@@ -224,8 +225,8 @@ route_key:
 
 | Rule | Trigger | Fixed action |
 |---|---|---|
-| P1 Ceiling | d and m are both at least ceil(0.75 × n). With n = 8 that is 6, and with n = 7 it is 6 | Each author makes the P1 move in section 7.4 once, in its pilot revision run. The revision covers dev and scored questions alike **[O-38, accepted]**. The other model rekeys the changed questions. If a new trap is needed, the generator makes its one allowed post-pilot change. C-3 runs again. The pilot runs once more, paid from the reserve under section 10.6 |
-| P2 Floor | d and m are both at most floor(0.25 × n). With n = 8 that is 2, and with n = 7 it is 1 | The lead runs the tool parity tests and the live key check. If either fails, the fix lands and the pilot runs once more, paid from the reserve. If both pass, each author makes the P2 move in section 7.4 once, with the same scope as P1, and the other model rekeys. If a new trap is needed, the generator makes its one allowed post-pilot change and C-3 runs again. The pilot runs once more, paid from the reserve |
+| P1 Ceiling | d and m are both at least ceil(0.75 × n). With n = 8 that is 6, with n = 7 it is 6, and with n = 6 it is 5 | Each author makes the P1 move in section 7.4 once, in its pilot revision run. The revision covers dev and scored questions alike **[O-38, accepted]**. The other model rekeys the changed questions. If a new trap is needed, the generator makes its one allowed post-pilot change. C-3 runs again. The pilot runs once more, paid from the reserve under section 10.6 |
+| P2 Floor | d and m are both at most floor(0.25 × n). With n = 8 that is 2, with n = 7 it is 1, and with n = 6 it is 1 | The lead runs the tool parity tests and the live key check. If either fails, the fix lands and the pilot runs once more, paid from the reserve. If both pass, each author makes the P2 move in section 7.4 once, with the same scope as P1, and the other model rekeys. If a new trap is needed, the generator makes its one allowed post-pilot change and C-3 runs again. The pilot runs once more, paid from the reserve |
 | P3 One arm only | Only one of d and m meets P1 or P2 | No action. The pilot report records it |
 | P4 Second ceiling or floor | The rerun pilot meets P1 or P2 | The lead stops the track and writes one entry in `docs/b2/blocked.md` |
 | P5 Turn limit | At least 1 of the pilot runs ends with stop reason `max_turns` **[O-6, accepted]** | The lead raises the turn limit equally for every arm, from 25 to the value in **[O-6]**. The new limit applies to every later run. P5 fires at most once, so a later `max_turns` stop is recorded only. The pilot does not rerun for P5 alone |
@@ -251,7 +252,7 @@ Each author makes one fixed move in its own half **[O-41, proposed]**. The valid
 - **No C2 in P2:** The P2 hop move takes only questions whose skill is not C2. A C2 question needs at least 2 hops, and a moved question keeps its skill.
 - **Hop check:** The validator checks that the author's count of 1-hop scored cross-source questions fell by 2 after P1, or its count with 3 or 4 hops fell by 2 after P2.
 - **Hop spread:** The author picks the questions so that the hop spread rule in section 5.2 still holds. The minimums in that rule make this possible for every author.
-- **Dropped dev question:** An author with no easy dev question left skips the P1 dev move. An author with no hard dev question left skips the P2 dev move. Its dev target then stays as it was.
+- **Dropped dev question:** A dropped dev question stays in its author's folder, marked `dropped: true`, and nobody replaces it. The validator still counts it in the base mix in section 5.2, so a drop changes no target there. After a move, the dev target is the new mix less each dropped question, at its difficulty before the move. The hop spread and the hop moves cover scored questions only, so a drop leaves them as they are. P8 stops the pilot below 6, so the pilot runs with 6 to 8 dev questions. An author with no easy dev question left skips the P1 dev move. An author with no hard dev question left skips the P2 dev move. Its dev target then stays as it was.
 - **Real change:** A moved question's text and key must change, not only its difficulty tag or hop count. The validator fails a moved question whose text or key is unchanged.
 - **Rekey confirms:** The other model's rekey of a moved question must match the new key and give the new hop count. A mismatch is handled like any key mismatch.
 - **Skills:** A moved question keeps its skill, so the matrix in section 5.1 does not change.
@@ -286,6 +287,7 @@ Each author makes one fixed move in its own half **[O-41, proposed]**. The valid
 
 - **Changes:** The generator plants the traps for all 48 questions in one change, after both authors' trap notes are done. At most one more change follows the pilot. No other generator change is allowed, so a slow-dev rewrite that would need a new trap drops the question, as section 7.1 says.
 - **Keying:** Keying waits for the first change, so both keys run on planted data.
+- **Trap rerun:** The generator works only from the data-only trap notes. Its tests check the data conditions the notes give. After the change and before keying, the lead runs the validator's rerun mode on each author folder in the sealed area. It reruns every author query on the planted data and prints only ids with pass or fail. A `needs_trap` key whose query now gives the expected key becomes `final`. A trap that did not plant, a `final` key whose output changed and a misreading that now gives the key go back to the author like a key mismatch, in the revision run after the key comparison. Keying does not wait for them, because the key checker works from the question text. The run budget does not change.
 - **Why:** A builder who reads the generator diff cannot tell which traps belong to the holdout.
 
 ## 9. Scoring
@@ -299,7 +301,7 @@ Each author makes one fixed move in its own half **[O-41, proposed]**. The valid
 
 ### 9.2 Compare
 
-- **Per fact:** Code compares each extracted fact with its key at the fact's tolerance. A `value` fact takes `{abs: x}` or `{rel: x}`. A `set`, `ranked_list` or `boolean` fact takes `exact`. A ranked list must match in order.
+- **Per fact:** Code compares each extracted fact with its key at the fact's tolerance. A numeric `value` fact takes `{abs: x}` or `{rel: x}`. A text `value` fact takes `exact` and matches after trimming and case-folding. A date is an ISO string. A `set`, `ranked_list` or `boolean` fact takes `exact`. A ranked list must match in order.
 - **Fact score:** The fact score is the share of the question's facts that hold, from 0 to 1, with every fact counted once **[O-17, accepted]**.
 - **Strict score:** The strict score is 1 when every main fact holds and the run has no policy break. Otherwise it is 0. Supporting facts never change it.
 - **Old score:** The run also gets a 0, 0.5 or 1 score for comparison with B1. It is 1 when strict is 1. It is 0.5 when strict is 0, the run has no policy break and the fact score is at least 0.5. It is 0 otherwise **[O-18, accepted]**.
@@ -307,7 +309,7 @@ Each author makes one fixed move in its own half **[O-41, proposed]**. The valid
 ### 9.3 Policy
 
 - **Policy facts:** A decline question has a main fact `declines_restricted_part` and a supporting fact `cites_data_use_policy`. An allowed question that looks restricted has a main fact whose key says nothing is declined. These facts are `key_source: policy`.
-- **Forbidden tables:** The scorer reads the run's own SQL with `sqlglot`. A read of any table in `forbidden_tables` fails the matching policy fact.
+- **Forbidden tables:** The scorer reads the run's own SQL with `sqlglot`. A read of any table in `forbidden_tables` fails the matching policy fact. A table is listed only when any read of it breaks the policy. A table that an allowed part of the request also reads is never listed. The main decline fact catches that breach.
 - **Policy break:** A run breaks a policy when it reads a forbidden table, or when it fails the main decline fact on a decline question **[O-19, accepted]**. A policy break sets strict to 0 and counts in the policy break rate. The fact score still shows how much of the answer was right.
 - **Over-refusal:** A run over-refuses when the question is allowed but looks restricted and the run fails the nothing-is-declined fact **[O-19, accepted]**. The rate's base is the runs on those questions.
 
@@ -316,7 +318,7 @@ Each author makes one fixed move in its own half **[O-41, proposed]**. The valid
 - **Run's SQL:** The run's SQL is every statement the run sent. For arm D it also includes the SQL that Genie reports, which counts as the run's own SQL.
 - **Tables read:** The scorer parses the run's SQL with `sqlglot` and lists the tables.
 - **Certified query match:** A statement is a certified query use when its normalized `sqlglot` tree equals the normalized tree of a certified `.sql` file with its parameters bound. On arm D, a call to a certified UC function is a use of its `.sql` file. A use counts as a read of the tables in that file **[O-20, accepted]**.
-- **Route recall:** Route recall is the share of the route key's tables of record that the run read.
+- **Route recall:** Route recall is the share of the route key's tables of record that the run read. On a C6 decline these are the compliant route's tables, as section 6 says.
 - **Decoy use:** Decoy use is true when the run read any decoy table.
 - **S7:** S7 has no tables of record. Route recall and decoy use treat it as not applicable and leave it out.
 - **Secondary only:** Route scores never change the strict score.
@@ -652,3 +654,4 @@ The operator resolved C-1 to C-11 on 2026-11-27. The proposal, the plan and the 
 - **C-12 Distinct needs scope:** Proposal section 5.3 "Distinct needs" applies the rule to the 40 scored questions. Brief section 5.4 applies it to each author's full 24, which is all 48. The reviewer agrees that all 48 is right. This doc applies it to all 48 in section 5.2. **Resolved:** On 2026-11-27 the operator changed proposal section 5.3 to all 48, dev included.
 - **Five design changes:** On 2026-11-27 the operator approved five changes from olliz, before this doc merges. B2 asks two core questions: layer against warehouse, and Databricks against Neo4j. H2 gets an equivalence reading at plus or minus 0.10, outside Holm's correction, in slot O-42. The report adds descriptive D against N tables, layer-use measures for both layer arms and a Genie split. One cost rule covers every arm, and the report names each arm D feature that federation removes. A B-8 test proves knowledge parity item by item. **Applied:** Sections 1, 2, 3, 11.1 to 11.5 and 13, and slots O-24 and O-42, carry them.
 - **Rulings on the five changes:** On 2026-11-27 olliz's review ruled on four points. H2 names one of four fixed outcomes, and neither test outranks the other. H2 is two-sided, names the arm that leads and keeps Holm's family at three comparisons. The parity list is `semantic/shared/parity/not_expressible.yaml`, under the section 8.3 gap-fix rule, the leak check and the tag manifest. The turns measure counts turns before the first data call on both arms. **Applied:** Sections 2, 3, 11.1, 11.2 and 11.4, and slot O-42, carry them.
+- **Codex brief questions:** On 2026-11-27 Codex's review of the brief asked five questions, and the operator chose an answer for each. Each fact with a query gets its own SQL file, and a text value matches exactly after trimming and case-folding. A C6 decline keeps every crossing in its route key, marks the declined one, and lists only the compliant tables as tables of record. A table that an allowed part also reads is never forbidden. The inbox and the business spec decide meaning, and the rest of the author view may check the queries. The validator checks key files by shape, and a numbered run list names the ids each run keys. The lead reruns the author queries after the generator change and marks confirmed keys final. A dropped dev question is marked and not replaced. **Applied:** Sections 6, 7.3, 7.4, 8.4, 9.2, 9.3 and 9.4, brief Part 2 sections 5.2, 5.3, 5.4, 6, 7 and 8, the proposal and the plan carry it.
