@@ -543,7 +543,7 @@ The report code runs on simulated scores before the tag and builds every table b
 | Reserve: one pilot rerun, one P0 rerun or one section resume, as section 10.6 says | any | | | | $50 |
 | Total | | 333 runs with all 8 dev questions, 180 extractions | 7 to 14 h | about $101 to $152 | $236 |
 
-- **Basis:** The figures come from B1's actual costs in the B1 report. On eval questions an agent run cost $0.261 and took 131.0 seconds on arm D, $0.238 and 62.5 seconds on arm N, and $0.344 and 108.7 seconds on arm W. Over all 180 B1 runs the mean was $0.245 on D, $0.217 on N and $0.299 on W. An extraction costs about $0.022.
+- **Basis:** The figures use the B1 plan's basis of $0.21 to $0.30 and 61 to 134 seconds a run. B1's actual costs, from the B1 report, follow. On eval questions an agent run cost $0.261 and took 131.0 seconds on arm D, $0.238 and 62.5 seconds on arm N, and $0.344 and 108.7 seconds on arm W. Over all 180 B1 runs the mean was $0.245 on D, $0.217 on N and $0.299 on W. An extraction costs about $0.022.
 - **Cost risk:** The table above still uses the B1 plan's range of $0.21 to $0.30 a run, and arm W's eval cost of $0.344 is above its top. The B1 eval mean across arms is about $0.281, or about $0.30 with extraction. That leaves about 18% headroom under the G4 basis of $0.37, and B2's harder multi-hop questions will use some of it. The caps and the reserve in section 10.6 still bound the spend. The wall cost is $3.36 an hour for the warehouse and Fabric. Aura is not counted.
 - **Caps in code:** The runner reads the caps from `eval/plans/b2.yaml` and enforces each one.
 - **Codex spend:** Codex is billed separately and sits outside the $236 cap.
