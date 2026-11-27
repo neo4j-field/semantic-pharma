@@ -222,6 +222,7 @@ _REPO = _SCRIPT.parents[2]
     ("changed", "folders"),
     [
         (["docs/plans/x.md"], []),
+        (["docs/b2/approval.md"], ["tests/scripts/"]),
         (["tests/test_env_scrub.py"], []),
         (["scripts/b2/duck.py", "CLAUDE.md"], ["tests/scripts/"]),
         ([".github/workflows/b2.yml"], ["tests/scripts/"]),
@@ -340,9 +341,13 @@ def test_the_ci_matrix_runs_every_shard() -> None:
         str(s.get("run", "")) for s in workflow["jobs"]["checks"]["steps"]
     )
     assert f"fast_checks.py {fc.NO_PYTEST_FLAG}" in checks
-    # A newer push cancels an older run on a wp branch, never on b2.
-    cancel = workflow["concurrency"]["cancel-in-progress"]
-    assert cancel == "${{ github.ref != 'refs/heads/b2' }}"
+    # A newer push cancels an older run on a wp branch. Each b2 SHA has its
+    # own group, so no b2 run is pending behind another and cancelled.
+    concurrency = workflow["concurrency"]
+    assert concurrency["cancel-in-progress"] == "${{ github.ref != 'refs/heads/b2' }}"
+    assert concurrency["group"] == (
+        "b2-${{ github.ref == 'refs/heads/b2' && github.sha || github.ref }}"
+    )
     assert "origin/b2 is missing" in checks
 
 

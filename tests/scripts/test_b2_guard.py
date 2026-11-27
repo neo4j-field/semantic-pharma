@@ -390,6 +390,9 @@ def test_the_lead_merges_only_a_branch_that_holds_the_b2_tip(
     _b2_gains(merge_repo, "docs/board.md")
     assert not _blocked(rules.check_bash, merge, merge_repo, None)
     assert not _blocked(rules.check_bash, f"git merge --no-ff {sha}", merge_repo, None)
+    # A test reads the approval record, so a change to it is not docs-only.
+    _b2_gains(merge_repo, "docs/b2/approval.md")
+    assert _blocked(rules.check_bash, merge, merge_repo, None)
     _b2_gains(merge_repo, "scripts/y.py")
     assert _blocked(rules.check_bash, merge, merge_repo, None)
     assert _blocked(rules.check_bash, f"git merge --no-ff {sha}", merge_repo, None)

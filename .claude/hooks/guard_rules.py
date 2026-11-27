@@ -161,6 +161,8 @@ UV_OPTS_WITH_VALUE = UV_DIR_OPTS | {
 MERGE_OPTS_WITH_VALUE = {"-m", "-F", "--file", "-s", "--strategy", "-X"}
 MERGE_OPTS_WITH_VALUE |= {"--strategy-option", "--cleanup", "--into-name"}
 MERGE_STATE_FLAGS = {"--abort", "--continue", "--quit"}
+# Docs a test reads, so b2 lacking a change to one is not docs-only drift.
+TESTED_DOCS = ("docs/b2/approval.md",)
 WORKTREE_ADD_OPTS_WITH_VALUE = {"-b", "-B", "--reason", "--orphan"}
 RESTORE_OPTS_WITH_VALUE = {"-s", "--source", "--pathspec-from-file"}
 RUFF_CHECK_ONLY = {"--check", "--diff"}
@@ -586,7 +588,8 @@ def check_merge(args: list[str], where: Path) -> None:
 def check_up_to_date(args: list[str], where: Path) -> None:
     """In the lead's worktree, a merge brings in only a branch that holds the b2
     tip, or lacks only b2 commits that change docs/. The merged tree is then the
-    tree CI tested on that branch, apart from docs, which run no tests."""
+    tree CI tested on that branch, apart from docs, which run no tests. The
+    TESTED_DOCS files are read by a test, so they count as code here."""
     if MERGE_STATE_FLAGS & set(args):
         return
     revs = positional(args, MERGE_OPTS_WITH_VALUE)
@@ -598,7 +601,7 @@ def check_up_to_date(args: list[str], where: Path) -> None:
             continue
         # The paths b2 changed since it and rev split.
         lacked = git_must(where, "diff", "--name-only", f"{rev}...HEAD").split()
-        if not all(path.startswith("docs/") for path in lacked):
+        if not all(p.startswith("docs/") and p not in TESTED_DOCS for p in lacked):
             block(
                 f"{rev} lacks b2 commits outside docs/, so its CI run did not "
                 "test the merge; the builder merges b2, pushes and waits for CI"

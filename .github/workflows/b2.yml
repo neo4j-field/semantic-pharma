@@ -11,8 +11,10 @@
 # the suite from a copy of the checkout at the lead's path, next to a stand-in
 # main tree. TMPDIR sits outside /tmp, as it does on macOS.
 #
-# A newer push to a wp/<name> branch cancels its older run. A b2 run always
-# runs to the end, because the lead waits on each b2 tip it pushes.
+# A newer push to a wp/<name> branch cancels its older run. Each b2 SHA gets
+# its own group, so a b2 run never waits as a pending run that a newer push
+# would cancel. It always runs to the end, because the lead waits on each b2
+# tip it pushes.
 # scripts/b2/ci_wait.py waits for this run and prints the result. No step needs a secret or reaches
 # Databricks, Fabric, Aura or a model.
 name: B2
@@ -25,7 +27,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: b2-${{ github.ref }}
+  group: b2-${{ github.ref == 'refs/heads/b2' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/b2' }}
 
 jobs:

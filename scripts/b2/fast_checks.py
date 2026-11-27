@@ -26,8 +26,9 @@ package cuts lines.
   source line.
 - Test scope: with no argument, pytest runs only the test folders for the
   paths that changed, plus the root tests and tests/scripts/test_b2_*.py. A
-  change to docs/ runs nothing, one to scripts/, .claude/, .github/ or
-  CLAUDE.md runs tests/scripts/, and one under tests/<dir>/ runs that folder.
+  change to docs/ runs nothing, one to scripts/, .claude/, .github/,
+  CLAUDE.md or a TESTED_DOCS file runs tests/scripts/, and one under
+  tests/<dir>/ runs that folder.
   A change under src/, to pyproject.toml, uv.lock, tests/conftest.py,
   tests/fixtures/ or to any path with no rule needs the full suite, which this
   local run leaves to CI. On a branch the paths are those changed since the
@@ -113,8 +114,10 @@ FULL_PATHS = (
     "tests/azure_replay.py",
     "tests/fixtures/",
 )
+# Docs a test reads: test_b2_launch.py reads the approval record.
+TESTED_DOCS = ("docs/b2/approval.md",)
 # Paths whose tests live in tests/scripts/.
-SCRIPT_PATHS = ("scripts/", ".claude/", ".github/", "CLAUDE.md")
+SCRIPT_PATHS = ("scripts/", ".claude/", ".github/", "CLAUDE.md", *TESTED_DOCS)
 SCRIPT_TESTS = "tests/scripts/"
 # Always run: cheap, and test_b2_launch.py reads docs/b2/approval.md.
 ALWAYS = ("tests/test_*.py", "tests/scripts/test_b2_*.py")
@@ -319,7 +322,7 @@ def pytest_scope(changed: list[str]) -> tuple[list[str] | None, str]:
     folders: set[str] = set()
     for path in changed:
         parts = path.split("/")
-        if parts[0] == "docs":
+        if parts[0] == "docs" and path not in TESTED_DOCS:
             continue
         if any(covered(path, p) for p in FULL_PATHS):
             return None, f"full, {path} changed"
