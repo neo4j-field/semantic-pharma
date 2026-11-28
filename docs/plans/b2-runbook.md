@@ -18,7 +18,7 @@ This file is the operator's checklist for B2. B2 has one lead Claude Code sessio
 
 ### 1.1 Decisions
 
-- **Still yours:** Decide the C2 question: if you want to see each live script body before it first runs, tell the lead, and each live step becomes a `blocked.md` stop.
+- **C2:** Decided 2026-11-28: you do not see live script bodies before their first run. They run after review under the `approval.md` caps and the stop rules. The lead has the ruling.
 - **Managed settings:** Every `start` and `resume` checks `/Library/Application Support/ClaudeCode/managed-settings.json`, reading key names only. No file passes. A file that holds `hooks`, `permissions.allow`, `permissions.defaultMode`, `permissions.additionalDirectories`, `disableAllHooks`, `apiKeyHelper`, `env.ANTHROPIC_BASE_URL` or `env.CLAUDE_CODE_USE_GATEWAY` refuses the launch. `next` checks it only when it resumes a dead lead; a live lead gets the kickoff through tmux.
 - **Second opinion:** Struck on 2026-11-27. The guard blocks `ug codex`, and the GPT cross-keying already gives a second model's check.
 - **Stages:** On 2026-11-27 you chose that the lead goes on from stage to stage by itself. It stops only when every track left waits on you, and the operator then drives the next stage.
