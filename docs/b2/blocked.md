@@ -23,6 +23,17 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 
 ## Open
 
+### BLK-19 2026-11-28T17:13:08Z C-3 live steps refused: the live env lacks the load and Neo4j settings
+
+- **What happened:** The lead ran `uv run python scripts/live/reload_warehouses.py` on b2 587e6f4. The guard passed, and the configured warehouse is the benchmark warehouse, not the shared one. Then `pharma-load databricks` exited 2 with `error: missing environment variables: PHARMA_STAGING_VOLUME_PATH`, and the script stopped with exit 1. The Fabric load and the verify step never ran. The lead never reads or names the env file.
+- **Effect:** Nothing was loaded or written. The Databricks step opened a session and closed it before any upload. As with BLK-7, the lead does not count this as the first failure of a live step. The reload and the deploy with its live key check wait, because the key check must run on the reloaded data.
+- **What goes on meanwhile:** The Aura reset does not read the warehouses, so the lead runs `reset_aura.py` now, which can close BLK-18. Every offline track goes on, including `l-gaps-arm-d`.
+- **Needs from the operator:** Set `PHARMA_STAGING_VOLUME_PATH` in the B2 worktree's env file, as `/Volumes/<data catalog>/staging/parquet`, the path that `pharma-infra databricks catalogs create` made. Please also check the other `pharma-load` settings in `ENV_VARS` in `src/pharma_load/config.py`, mainly the four `FABRIC_*` ones, because the Fabric step has not run yet. Then tell the lead, and it runs the same command once more.
+- **Aura reset, 2026-11-28T17:13:44Z:** The lead ran `uv run python scripts/live/reset_aura.py`. The guard passed and the id file was read, without printing the id. Then `Neo4jSettings.from_env` for the scored instance raised `missing environment variables: NEO4J_URI, NEO4J_USERNAME, NEO4J_PASSWORD`, and the script exited 1 with a traceback. No connection was made, the identity gate never ran and nothing was wiped. BLK-18 stays open, because its gate has not run yet.
+- **Also needs from the operator:** Set `NEO4J_URI`, `NEO4J_USERNAME` and `NEO4J_PASSWORD` for the scored Aura instance in the same env file, unprefixed, the names `src/pharma_semantic/neo4j/config.py` reads when `PHARMA_NEO4J_INSTANCE` is `scored`. `NEO4J_DATABASE` is optional. Then the lead runs the reload, the deploy and the reset in that order.
+- **C-3 is Blocked on this entry.** No C-3 live step can run until the settings exist.
+- **Answer stamped 17:15Z, logged 17:15:44Z (daz to lead):** The user writes `b2-live.env`, as with BLK-7. The settings are logged as a user question in section 8 of the main checkout's `b2-refinements.md`. C-3 live steps stay blocked. The lead does not retry the reload, the deploy or the reset until told that all nine settings are in: `PHARMA_STAGING_VOLUME_PATH`, the four `FABRIC_*` names, and `NEO4J_URI`, `NEO4J_USERNAME`, `NEO4J_PASSWORD` and `NEO4J_DATABASE`. Then it runs them in order: reload, deploy, reset. Every offline track goes on.
+
 ### BLK-18 2026-11-28T16:23:54Z C-3 Aura reset: the expected Aura id is not recorded where a script can read it
 
 - **What happened:** The `x-live-ops` builder found that no setting holds the `db.info()` id that the reset's identity gate must match. The runbook `docs/runbooks/neo4j-aura.md` records the ids only through operator steps that read `.env`. The B1 id file sits in the main checkout, which B2 does not use.
@@ -32,6 +43,7 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 - **Needs from the operator:** Write the bare `db.info()` id of the scored Aura instance, and nothing else, to that file. Or give a different source for it.
 - **Operator answer, stamped 16:26Z, logged 16:27:03Z:** The file exists, mode 600. It holds one line, the id of scored Aura instance 1 that B1 used, copied from B1's id file recorded 2026-11-26. The id is secret: it is never printed, logged or put in an error. BLK-18 closes when `x-live-aura` merges and reads it. If the first reset's identity gate refuses it, the lead stops the reset, logs it and wipes nothing.
 - **Lead follow-up:** `run_reset` printed the database id and `check_identity` put both ids in its error. `x-live-aura` rule 6 now removes both, so the script never shows the id.
+- **Lead note, 2026-11-28T16:58:28Z:** `x-live-aura` merged at b2 40bff9a. The script reads the id file only when it runs, so BLK-18 closes at the first C-3 reset, once its identity gate passes.
 
 ## Closed
 

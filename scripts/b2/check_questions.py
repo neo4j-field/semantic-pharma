@@ -815,13 +815,18 @@ def norm(cell: object) -> float | str:
 
 
 def fact_value(con: duckdb.DuckDBPyConnection, kind: str, sql: str) -> object:
-    """The query's rows as a fact of type kind: a value or boolean is the one
-    cell, a set the distinct cells and a ranked list the cells in order, all of
-    one column. Any other result shape raises ValueError."""
+    """The query's rows as a fact of type kind, by fact_shape."""
     cursor = con.execute(sql)
     cells = [row[0] for row in cursor.fetchall()]
+    return fact_shape(kind, len(cursor.description or ()), cells)
+
+
+def fact_shape(kind: str, width: int, cells: list[object]) -> object:
+    """The first cells of a result width columns wide as a fact of type kind: a
+    value or boolean is the one cell, a set the distinct cells and a ranked list
+    the cells in order, all of one column. Any other shape raises ValueError."""
     single = kind in ("value", "boolean")
-    if len(cursor.description or ()) != 1 or (single and len(cells) != 1):
+    if width != 1 or (single and len(cells) != 1):
         raise ValueError(kind)
     if kind == "boolean" and not isinstance(cells[0], bool):
         raise ValueError(kind)
