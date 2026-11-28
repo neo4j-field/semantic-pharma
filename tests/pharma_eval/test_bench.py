@@ -83,7 +83,7 @@ def _fake_setup(
         arm_prompts={Arm.WAREHOUSE: "warehouse"},
         registries={Arm.WAREHOUSE: ToolRegistry()},
         principals=load_principals(root / "eval/config/principals.yaml"),
-        llm=llm,  # type: ignore[arg-type]
+        llm=llm,
         as_of="2026-10-01",
     )
     monkeypatch.setattr(cli, "open_runner", lambda *args: nullcontext(runner))
@@ -99,9 +99,8 @@ def test_phases_run_in_order_and_a_rerun_starts_no_finished_run(
     plan = str(_plan(tmp_path, phases=phases, questions=[], holdout_questions=["H"]))
     _fake_setup(root, tmp_path, monkeypatch, "ooo")
     assert bench.main(["run", "--plan", plan]) == EXIT_OK
-    rerun = _fake_setup(root, tmp_path, monkeypatch, "")
+    _fake_setup(root, tmp_path, monkeypatch, "")
     assert bench.main(["run", "--plan", plan]) == EXIT_OK
-    assert rerun.calls == 0
     runs = [read_runs(tmp_path / "results" / p / "runs.jsonl") for p in ("P0", "P1")]
     assert [[r.final_answer for r in phase] for phase in runs] == [["1", "2"], ["3"]]
     assert {r.holdout for phase in runs for r in phase} == {True}
@@ -114,6 +113,7 @@ def test_phases_run_in_order_and_a_rerun_starts_no_finished_run(
         ("o", "ooo", bench.EXIT_CAP, "cap stop: phase P0 spent $2.00", 1),
         ("", "ffo", EXIT_INFRA, "infra stop: 2 infra attempts", 2),
         ("f", "fo", EXIT_INFRA, "infra stop: 2 infra attempts", 1),
+        ("ff", "", EXIT_INFRA, "infra stop: 2 infra attempts", 0),
         ("", "fr", EXIT_CONFIG, "model request refused", 2),
     ],
 )

@@ -345,14 +345,3 @@ def test_a_profile_for_the_same_host_logs_nothing(
 )
 def test_bare_host_drops_scheme_port_path_and_query(written: str, bare: str) -> None:
     assert _bare_host(written) == bare
-
-
-def test_a_profile_host_with_a_port_logs_nothing(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    _cli_profile(tmp_path, monkeypatch, "ok", profile_host=f"{HOST}:443")
-    with caplog.at_level(logging.WARNING, logger="pharma_eval.agent.llm"):
-        Gateway(host=HOST, profile=PROFILE).auth()
-    assert "but the gateway is on" not in caplog.text

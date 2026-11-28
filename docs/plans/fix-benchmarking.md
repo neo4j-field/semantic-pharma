@@ -2,6 +2,8 @@
 
 **Status:** This is revision 4, written on 2026-11-27 while B1 waits to run. Section 12 records every operator decision. It is not yet approved. The operator gives one approval, described in section 11, and then the work runs to the end of B2 with no more questions. `docs/plans/fix-benchmarking-plan.md` gives the phases and the session setup. Section 14 lists what changed from revisions 1, 2 and 3.
 
+**History, 2026-11-28:** This proposal is now history, except sections 6 and 9, which stay live as the B2 scope. `docs/b2/design.md` binds the rules.
+
 ## 1. Summary
 
 B1 asks 20 questions that were copied from experiment 1. Experiment 1 was built to show off one knowledge graph. Its questions, traps and check rules were never designed as a fair benchmark. The port kept that design, then spent most of its effort on process and code that keeps many agent sessions honest. The result is about 38,800 lines of source and 45,700 lines of tests for a benchmark that asks 20 questions three ways.
@@ -214,10 +216,10 @@ The difficulty leans hard because both layer arms hit the ceiling in MB1. The po
   - The DuckDB script loads its fixed inputs into memory, then turns off file access before it runs a query. So SQL can read nothing else. It logs the files it loaded, and the lead checks that log and the author's own read log against the allow list.
   - The script writes Codex's JSON event log in the sealed area, because the events carry question text and keys. The watcher reads only the log's size and time. The log starts with banner lines, and it can miss command events. So the lead greps both the logged commands and the session transcripts for reads outside the allow list.
   - It runs with a clean `CODEX_HOME` and no hooks. So it neither reads the relate memory store, which holds facts about the layers, nor writes holdout text into it. The clean home needs no login or config. Codex writes its state and full session transcripts into it, so it sits in the sealed area.
-  - The managed config at `/etc/codex/managed_config.toml` applies whatever `CODEX_HOME` is. The script refuses to run if it gains hooks, MCP servers or plugins.
-  - The clean home drops the user's model and effort, so the script pins `gpt-6.2-sol` at effort `high`.
-  - The script refuses to run on any ug or Codex version other than the ones the approval record pins.
-  - Codex's sandbox limits writes and network, but not reads. So its read isolation rests on its brief, `docs/plans/codex-questions.md`. Codex could read `~/.databrickscfg` and the Databricks token cache. So the lead gets only the fixed script, never a rule for `ug` or `codex`.
+  - The managed config at `/etc/codex/managed_config.toml` applies whatever `CODEX_HOME` is. On 2026-11-28 the user removed the script's check on it.
+  - The clean home drops the user's model and effort, so the script pins `gpt-6-sol` at effort `high`.
+  - The script logs the Codex version in each run's log and refuses no version. Codex runs directly on the operator's ChatGPT login, with no ug.
+  - Codex's sandbox limits writes and network, but not reads. So its read isolation rests on its brief, `docs/plans/codex-questions.md`. Codex could read `~/.databrickscfg` and the Databricks token cache. So the lead gets only the fixed script, never a rule for `codex`.
 - **Codex budget:** Codex gets 1 authoring run, 4 revision runs, 2 keying runs and 3 rekeys, each logged in the audit log. The first revision run follows authoring, before keying, and handles the neutral wording check and the dedupe, so it needs no rekey. The other 3 revision runs are one after the key comparison, one for slow dev questions before the pilot and one for the pilot. Each of those 3 is followed by a rekey. A question still mismatched after its second comparison rides in the next revision batch, and one still open at the pilot batch goes to `blocked.md`. The authoring run has a 2-hour timeout, and every other run has 1 hour. A step may be retried once after a failure, and a retry does not count against the budget. A run succeeds only when the question validator passes on its outputs. An auth or gateway failure is an infra stop that goes to `blocked.md`. It uses no attempt and never triggers the fallback. If Codex fails twice on one step on the model side, the Claude author writes that whole half again, the author field records it and the report says so. Codex still keys those questions if its keying runs work. If they fail too, a fresh Claude key-checker subagent with no access to the author's folder keys them. The report marks them as same-model keys and leaves them out of the author split check. So a Codex failure never stops B2.
 
 ### 5.4 Pilot, eval, holdout and the freeze
@@ -230,7 +232,7 @@ Everything is set up before one tag freezes it. A dev pilot checks the difficult
 - **After the pilot:** On a ceiling, each author raises the share of hard and multi-hop questions in its own half once, and the other model rekeys the changed questions. Then C-3 runs again, and the pilot runs once more from the reserve. On a floor, the lead first runs the tool parity tests and the live key check. If one fails, the fix lands and the pilot runs again from the reserve. If both pass, each author lowers the share of hard and multi-hop questions in its own half once, the other model rekeys and the pilot runs once more from the reserve. If the turn limit cuts off routes, the lead raises it equally for every arm, to the value the design doc sets. A second ceiling or floor goes to `docs/b2/blocked.md`. No eval or holdout question runs in the pilot.
 - **Draw:** After the pilot rules are met, code draws the 8 holdout questions at random: 5 from the 24 cross-source questions and 3 from the 16 single-source questions, with at most one per skill. The seed and the draw are in the design doc. No person picks a holdout question. The draw has no author rule, so the split of the 8 between the two authors is left to chance. A constrained draw was dropped earlier because it could stop the run.
 - **Seal:** Sparse checkout only hides files from a worktree, and `git show` or the remote still reads them. So the holdout questions and keys never enter git. All 40 scored questions and their keys stay in a git-ignored folder outside the worktrees until the draw. After the draw, the 32 eval questions and keys are committed, and the 8 holdout ones stay in that folder, with a second copy beside it. Only the lead, both authors, both key checkers and the runner read it. The tag manifest pins the hash of the holdout questions and keys subfolder only, so Codex state and logs in the sealed area never change it.
-- **Leak check:** The existing holdout audit checks the layer content for text from the holdout questions and keys. It runs on every layer merge and again at the tag. A hit stops the merge.
+- **Leak check:** The existing holdout audit never checked layer content. In B2, go rule G5 means one leak scan from the `s-leak-scan` branch. It checks the layer side for text from all 40 scored questions and keys. The lead runs it at the tag, and it is not wired to layer merges. A hit or a failed run stops the tag.
 - **Data for the holdout:** The generator plants the traps for all 48 questions in one change, plus at most one more change after the pilot. The first change waits until both authors' trap notes are done. Keying waits until that change lands, so both keys run on planted data. The trap notes describe each trap by data, never by question. So a builder who reads the generator diff cannot tell which traps belong to the holdout.
 - **What builders see:** Layer builders may read the text of the 32 eval questions, without keys, route keys or reference SQL, after the draw. They use them to check that the layers hold the knowledge the questions need. They may run the 8 dev questions. No one runs an eval or holdout question on any arm before the tag.
 - **Gap fixes:** A knowledge change after the draw must be a general business rule, written in the knowledge YAML and shown in the business spec. A reviewer rejects any change that names a question, an answer value or an anchor that only one question uses. A change may add a missing item. It may not change a definition that a key depends on.
@@ -327,7 +329,7 @@ Each question is one YAML entry, validated by a Pydantic model.
 - **One section is one full run:** Each section runs every question once on every arm. The question order is random, with a seed in the manifest. Each question's three arm runs go back to back in a random arm order, so drift over time hits every arm equally. So B2.a alone gives a complete first result on all 40 questions. B2.b adds the second run per question.
 - **Between sections:** After each section the runner scores it, writes a section report and checks the go rules. If they pass, the next section starts on its own. The operator can read each report and stop the work, but the plan does not wait for the operator.
 - **No early stop on scores:** Both sections run unless a stop rule in section 7.3 fires. Section results never change the plan, the questions or the layers. Stopping or changing course because of a score would bias the result.
-- **One worker:** Runs go one at a time, as in B1. The SQL audit in `src/pharma_eval/scoring/audit_history.py` finds a run's SQL by principal and time window. Two workers that share a principal and overlap in time would get each other's SQL, which breaks the SQL facts and the route scores. Parallel runs wait until a later batch gives each statement or each worker its own attribution.
+- **One worker:** Runs go one at a time, as in B1. The SQL audit in `src/pharma_eval/scoring/audit_history.py` finds a run's SQL by principal and time window. Two workers that share a principal and overlap in time would get each other's SQL, which breaks the SQL facts and the route scores. Parallel runs wait until a later batch gives each statement or each worker its own attribution. Lower bound, 2026-11-28: the audit cannot see Genie's internal statements on a run with no Genie SQL. So the arm D rows of the SQL quality and safety tables say "lower bound" and give the share of arm D runs with no Genie SQL. The query-history read in design section 9.4 is the fallback.
 - **Run setup:** The manifest pins the exact model id, the gateway settings, the temperature, the max tokens and the turn limit.
 - **Second model:** After B2.b, a cheaper second model, such as Sonnet 5.5, runs 5 hard eval questions on every arm, 3 times each. Before the tag, a seeded draw picks the 5 from the questions the author tagged hard, spread across skills. No score picks them. The report gives this as a small side comparison, apart from the hypotheses, because 5 questions cannot support a test. The build checks that the gateway serves the model and reads its price. The estimate assumes a run costs no more than on Opus 5.5.
 - **Genie learning:** The build checks the Databricks docs on whether Genie learns from query history. If it does, the design doc picks a guard: a fresh Genie space from the same export per section, or the drift table alone.
@@ -350,7 +352,7 @@ The rule is to keep what holds benchmark content, replace what holds process, an
 | Databricks build output | Commit none of `sql/`, `metric_views/` or `deploy_plan.json`. The deploy builds the plan in memory. A compile command writes it to scratch for review. |
 | Fence and Fabric agent tool | Delete the `supply_demo` fence in `run_sql` and the auditor. Remove the agent's direct Fabric SQL tool. The loader and the live key check keep their Fabric access. |
 | Agent loop, SQL guard, auditor | Keep. |
-| Holdout audit | Keep. It guards the sealed holdout. |
+| Holdout audit | Keep. The G5 check is now the leak scan at the tag (scope ruling R12, 2026-11-28). |
 | Grader, checker remnants, replay | Replace with the extractor, the code compare and the route score. |
 | `scripts/runs/*.sh` and their tests | Replace with one Python runner, described below. |
 | Freeze files and block hash checks | Replace with one input manifest per batch, written at the tag and checked in every run record. |
@@ -458,18 +460,18 @@ Each step lists what it must deliver. The lead does not start a step before the 
 
 ### Phase C: after B1 ends
 
-Steps C-5 and C-6 run offline, but they come after the pilot.
+Step C-5 runs offline, but it comes after the pilot (scope ruling R13, 2026-11-28).
 
 | Step | Delivers | Gate |
 |---|---|---|
 | C-1 B1 re-score | Agreement table, per-question spread for the power check | B-6, B-7, B1 done |
 | C-2 Federation check | Metric views and Genie over the foreign tables, a recursive BOM walk, query time and cost. The design doc gets the time budget and the exposure table gets any missing feature | B1 done |
 | C-3 Load and first deploy | New data loaded on both platforms, both layers built and deployed, Genie redeployed, Aura reset | B-4, B-5, C-2 |
-| C-4 Dev pilot | 24 runs on the dev questions, scored, with the pilot rules applied. On a ceiling, B-4 reopens once, C-3 runs again and the pilot reruns once from the reserve | C-3, B-7, B-9 |
-| C-5 Holdout draw and seal | Seeded draw of 8, the 32 eval questions committed, the 8 holdout questions kept in the git-ignored sealed folder with their hash recorded, holdout audit wired to layer merges | C-4 |
-| C-6 Coverage check | Builders read the 32 eval question texts and fill knowledge gaps with general rules. The holdout audit passes | C-5 |
-| C-7 Final deploy | Layers rebuilt and deployed, Genie redeployed, Aura reset, live key check passes | C-6 |
-| C-8 Tag | Tag `b2-start` and the manifest, with every condition in section 5.4 met | C-7, B-8, B-9 |
+| C-4 Dev pilot | 24 runs on the dev questions, scored, with the pilot rules applied. A ceiling or a floor stops the track with one `blocked.md` entry, and the pilot never reruns (scope ruling R17, 2026-11-28) | C-3, B-7, B-9 |
+| C-5 Seal and hash | No draw. All 40 scored questions stay in the git-ignored sealed folder, and the lead records their hash. They are committed under `docs/b2/questions/` after the last scored run and the second-model check. The leak check is the G5 scan at the tag, not a holdout audit wired to layer merges (scope rulings R9, R10 and R12, 2026-11-28) | C-4 |
+| C-6 removed | Removed. Gap fixes apply to dev questions only (scope ruling R13, 2026-11-28) | |
+| C-7 Final deploy | Layers rebuilt and deployed, Genie redeployed, Aura reset, live key check passes | C-5 |
+| C-8 Tag | Tag `b2-start` and the manifest, with every tag condition in `docs/b2/design.md` met (scope ruling R18, 2026-11-28) | C-7, B-8, B-9 |
 | C-9 P0 | P0 passes its go rules at the tag | C-8 |
 | C-10 B2.a | 120 runs, scored, audited, section report | C-9 |
 | C-11 B2.b | 120 runs, scored, audited, section report | C-10 |
@@ -506,7 +508,7 @@ The operator approves this packet once. Everything inside it runs without anothe
 - **Never:** Aura is never paused. Warehouse `1ad956697a680c71` is never touched. No teardown, no grant to a new principal and no resource delete. A resource here means a cloud resource, such as a warehouse, workspace, catalog, capacity, principal or Aura instance. Replacing tables in the benchmark schemas, the Aura reset and the Genie redeploy are approved live actions.
 - **Dependencies:** No dependency beyond the library plan in `langgraph.md`. DuckDB and sqlglot are already present.
 - **Git:** The lead commits on `b2` and on work branches, and pushes `b2` and work branches to `origin` so CI runs. The operator merges and pushes `main`.
-- **GPT co-author:** Codex writes half the questions and keys the other half. This sends the business spec, the data dictionary, sample data and the holdout text to the GPT model through the Databricks AI Gateway on the `aws-partner-rk` workspace. Codex spend is billed on that workspace and sits outside the $236 cap. Section 5.3 bounds the number of Codex runs.
+- **GPT co-author:** Codex writes half the questions and keys the other half. This sends the business spec, the data dictionary, sample data and the holdout text to OpenAI on the operator's ChatGPT login. Codex spend is billed to that login and sits outside the $236 cap. Section 5.3 bounds the number of Codex runs.
 - **Agent setup:** The exact text of the new `CLAUDE.md`, the agent files, the permission file, the guard hook, the fixed live scripts, the fast-check script, CI, the launch script and the watcher. The approval record pins each pinned file by hash. The live scripts are not pinned, because their bodies merge later under review.
 - **Bug fixes:** The approval counts as the discussion for every fix inside the approved plan. A fix that changes scope goes to `blocked.md`.
 - **Memory reset:** The memory folder starts over.

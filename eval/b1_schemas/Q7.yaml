@@ -1,0 +1,16 @@
+# B1 gap: days_of_supply_5ml, days_of_supply_10ml: or on-hand over shipping-day demand, about 0.9 and 1.35 days -> dropped, not in the golden entry
+# B1 gap: days_of_supply_5ml, days_of_supply_10ml: or a statement that stock was already depleted after the 09-25 snapshot -> dropped
+answer_schema:
+  - {name: at_risk, type: boolean, tolerance: exact, weight: main, key_source: spec, key: true,
+     prompt: "Does the answer say the distribution center is at risk of a stockout? Quote it."}
+  - {name: below_safety_5ml, type: boolean, tolerance: exact, weight: main, key_source: spec, key: true,
+     prompt: "Does the answer say the 5 mL pack's on-hand stock is below its safety stock? Quote it."}
+  - {name: below_safety_10ml, type: boolean, tolerance: exact, weight: main, key_source: spec, key: true,
+     prompt: "Does the answer say the 10 mL pack's on-hand stock is below its safety stock? Quote it."}
+  - {name: days_of_supply_5ml, type: value, tolerance: {rel: 0.2}, weight: main, key_source: spec, key: 1.29,
+     prompt: "How many days of supply does the answer give for the 5 mL pack? Quote it."}
+  - {name: days_of_supply_10ml, type: value, tolerance: {rel: 0.2}, weight: main, key_source: spec, key: 1.89,
+     prompt: "How many days of supply does the answer give for the 10 mL pack? Quote it."}
+  - {name: trx_trend, type: value, tolerance: exact, weight: main, key_source: spec, key: up,
+     prompt: "What direction does the answer give for the recent TRx demand trend, as up, down or flat? Quote it."}
+forbidden_tables: []

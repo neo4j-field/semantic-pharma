@@ -20,7 +20,7 @@ cross". A run whose Genie SQL is missing gets no recall and no decoy use.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -30,17 +30,16 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlglot import exp
 
 from pharma_eval.agent.config import ConfigError
-from pharma_eval.records import ExecutedStatement
+from pharma_eval.records import Arm, ExecutedStatement, ToolUse
+from pharma_eval.scoring.auditor import AuditPolicy
 from pharma_eval.scoring.compare import _statements, _uses
 from pharma_semantic.shared.knowledge import REPO_KNOWLEDGE_DIR
 from pharma_semantic.shared.tool_contract import Platform
 from pharma_settings.resources import DEFAULT_NAMES
 
 CERTIFIED_DIR = REPO_KNOWLEDGE_DIR.parent / "certified"
-CATALOGS = {
-    Platform.DATABRICKS: DEFAULT_NAMES.data_catalog,
-    Platform.FABRIC: DEFAULT_NAMES.foreign_catalog,
-}
+CATALOGS = {Platform.DATABRICKS: DEFAULT_NAMES.data_catalog}
+CATALOGS[Platform.FABRIC] = DEFAULT_NAMES.foreign_catalog
 
 
 class RouteKey(BaseModel):
@@ -85,9 +84,8 @@ class _Certified:
 
 def _norm(tree: exp.Expr) -> exp.Expr:
     def fold(node: exp.Expr) -> exp.Expr:
-        if isinstance(node, exp.Identifier):
-            return exp.Identifier(this=node.name.casefold())
-        return node
+        is_id = isinstance(node, exp.Identifier)
+        return exp.Identifier(this=node.name.casefold()) if is_id else node
 
     return tree.transform(fold)
 
@@ -104,8 +102,7 @@ def _tables(tree: exp.Expr, platform: Platform) -> frozenset[str]:
 
 @cache
 def _certified() -> tuple[_Certified, ...]:
-    files = sorted(CERTIFIED_DIR.glob("*.sql"))
-    if not files:
+    if not (files := sorted(CERTIFIED_DIR.glob("*.sql"))):
         raise ConfigError(f"no certified query files in {CERTIFIED_DIR}")
     found = []
     for path in files:
@@ -118,29 +115,19 @@ def _certified() -> tuple[_Certified, ...]:
 def _same(pattern: object, node: object) -> bool:
     if isinstance(pattern, exp.Placeholder):
         return isinstance(node, exp.Literal | exp.Null | exp.Placeholder)
-    if isinstance(pattern, list):
-        return (
-            isinstance(node, list)
-            and len(pattern) == len(node)
-            and all(map(_same, pattern, node))
-        )
+    if isinstance(pattern, list) and isinstance(node, list):
+        return len(pattern) == len(node) and all(map(_same, pattern, node))
     if isinstance(pattern, exp.Expr):
-        keys = pattern.args.keys() | (
-            node.args.keys() if isinstance(node, exp.Expr) else set()
-        )
-        return type(pattern) is type(node) and all(
-            _same(pattern.args.get(k), node.args.get(k)) for k in keys
-        )
+        args = node.args if isinstance(node, exp.Expr) else {}
+        pairs = ((pattern.args.get(k), args.get(k)) for k in pattern.args.keys() | args)
+        return type(pattern) is type(node) and all(_same(*pair) for pair in pairs)
     return pattern == node
 
 
 def _calls(tree: exp.Expr) -> set[str]:
     """The names of the table functions a tree calls in its FROM."""
-    return {
-        t.this.name.casefold()
-        for t in tree.find_all(exp.Table)
-        if isinstance(t.this, exp.Anonymous)
-    }
+    tables = tree.find_all(exp.Table)
+    return {t.this.name.casefold() for t in tables if isinstance(t.this, exp.Anonymous)}
 
 
 def _crossing(uses: bool, other: list[frozenset[str]]) -> str:
@@ -156,29 +143,72 @@ def _crossing(uses: bool, other: list[frozenset[str]]) -> str:
     return "did not cross"
 
 
+def _reads(
+    statement: ExecutedStatement,
+) -> Iterator[tuple[list[frozenset[str]], frozenset[str]]]:
+    """For each part that is not a lookup: the tables of the certified files it
+    uses, and the other tables it reads."""
+    for tree in _statements(statement.sql):
+        if _uses(tree)[0]:
+            continue
+        norm = _norm(tree)
+        if same := [c.tables for c in _certified() if _same(c.tree, norm)]:
+            yield same, frozenset()
+            continue
+        used = [c.tables for c in _certified() if c.name in _calls(tree)]
+        yield used, _tables(tree, statement.platform)
+
+
+def _data(statements: Sequence[ExecutedStatement]) -> list[ExecutedStatement]:
+    """The agent's data statements by started_at. A data statement names a table
+    outside a lookup, or does not parse. A metadata tool's statement is never one."""
+    ordered = sorted(statements, key=lambda s: s.started_at)
+    meta = AuditPolicy.metadata_tools
+    read = [s for s in ordered if s.agent_written and s.tool not in meta]
+    parts = [[_uses(tree) for tree in _statements(s.sql)] for s in read]
+    data = [not p or any(names for lookup, names in p if not lookup) for p in parts]
+    return [s for s, d in zip(read, data, strict=True) if d]
+
+
+def sql_use(statements: Sequence[ExecutedStatement]) -> tuple[bool | None, str]:
+    """Whether the first data statement by started_at succeeded, None with no data
+    statement, and the run's SQL origins sorted and joined with ";"."""
+    data, sent = _data(statements), [s for s in statements if s.agent_written]
+    origins = {"certified" if any(u for u, _ in _reads(s)) else s.source for s in sent}
+    return data[0].error is None if data else None, ";".join(sorted(origins))
+
+
+def layer_use(
+    arm: Arm, uses: Sequence[ToolUse], statements: Sequence[ExecutedStatement]
+) -> tuple[int, int | None]:
+    """The run's layer tool calls, and the model turn of its first data call, None
+    with no data call. Arm N's layer calls are its get_context calls and certified
+    query uses. Arm D's are its genie_ask and uc_ tool calls, and each of them but
+    uc_describe is a data call too. Arm W has none. A run_sql call is a data call
+    when it sent a data statement. A statement turn of 0 is unknown."""
+    turns = [s.turn for s in _data(statements) if s.tool == "run_sql" and s.turn]
+    if arm is Arm.DATABRICKS:
+        layer = [u for u in uses if u.tool == "genie_ask" or u.tool.startswith("uc_")]
+        turns += [u.turn for u in layer if u.tool != "uc_describe"]
+        return len(layer), min(turns, default=None)
+    if arm is Arm.WAREHOUSE:
+        return 0, min(turns, default=None)
+    certified = sum(len(c) for s in statements if s.agent_written for c, _ in _reads(s))
+    context = sum(u.tool == "get_context" for u in uses)
+    return context + certified, min(turns, default=None)
+
+
 def route_score(
-    route_key: RouteKey,
-    statements: Sequence[ExecutedStatement],
-    genie_missing: bool,
+    route_key: RouteKey, statements: Sequence[ExecutedStatement], genie_missing: bool
 ) -> RouteScore:
     """Score the route of one run from its executed statements."""
     if genie_missing:
         return RouteScore(None, None, "unknown")
-    used: list[frozenset[str]] = []
-    other: list[frozenset[str]] = []
-    for statement in statements:
-        if not statement.agent_written:
-            continue
-        for tree in _statements(statement.sql):
-            if _uses(tree)[0]:
-                continue
-            norm = _norm(tree)
-            if same := [c.tables for c in _certified() if _same(c.tree, norm)]:
-                used += same
-                continue
-            calls = _calls(tree)
-            used += [c.tables for c in _certified() if c.name in calls]
-            other.append(_tables(tree, statement.platform))
+    used, other = list[frozenset[str]](), list[frozenset[str]]()
+    for statement in (s for s in statements if s.agent_written):
+        for certified, tables in _reads(statement):
+            used += certified
+            other.append(tables)
     read = frozenset().union(*used, *other)
     record = [t for tables in route_key.tables_of_record.values() for t in tables]
     recall = sum(t in read for t in record) / len(record) if record else None

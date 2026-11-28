@@ -97,8 +97,8 @@ def compile_all(
         write_text(out / path, names.physical(text))
 
     def physical_statement(statement: Statement) -> Statement:
-        # Governance functions render catalog names before adding group literals.
-        if statement.section == "governance":
+        # Governance renders catalog names before adding group literals.
+        if statement.section.startswith("governance"):
             return statement
         return Statement(statement.section, names.physical(statement.sql))
 
@@ -108,9 +108,9 @@ def compile_all(
     views = metric_views.compile_metric_views(ctx)
     certification = _certification(ctx, views)
     policy_tags = uc_metadata.policy_tag_statements(ctx)
-    gov_functions = governance.function_statements(ctx, names)
-    gov_direct = governance.direct_statements(ctx)
-    gov_abac = governance.abac_statements(ctx, names)
+    gov_functions = governance.function_statements(names)
+    gov_direct = governance.direct_statements(names)
+    gov_abac = governance.abac_statements(names)
     gov_abac_tag = governance.abac_tag_policy(ctx, names)
     schemas = reference_load.schema_statements()
     loads = reference_load.load_statements(ctx)

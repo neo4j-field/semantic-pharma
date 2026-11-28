@@ -38,21 +38,16 @@ from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
 # AI Gateway request tags, so the extractor's usage is kept apart from the runs'.
 EXTRACTOR_TAGS = {"role": "extractor"}
-EXTRACTOR_SYSTEM = (
-    "You read one answer and report what it states for each numbered item. For each"
-    " item give: given, true only if the answer states it; value, as the answer"
-    " states it; quote, the words of the answer that state it, copied word for word."
-    " A yes or no item the answer does not state is false. Reply only with the JSON"
-    " object."
-)
-HINTS = {
-    "value": "one number or text",
-    "set": "a list in any order",
-    "ranked_list": "a list in rank order",
-    "boolean": "true or false",
-}
+EXTRACTOR_SYSTEM = "You read one answer and report what it states for each numbered "
+EXTRACTOR_SYSTEM += "item. For each item give: given, true only if the answer states "
+EXTRACTOR_SYSTEM += "it; value, as the answer states it; quote, the words of the "
+EXTRACTOR_SYSTEM += "answer that state it, copied word for word. A yes or no item the "
+EXTRACTOR_SYSTEM += "answer does not state is false. Reply only with the JSON object."
+HINTS = {"value": "one number or text", "set": "a list in any order"}
+HINTS |= {"ranked_list": "a list in rank order", "boolean": "true or false"}
 INFRA_TRIES = 3
 EXTRACTIONS = 2
+UNSCORED = "the extractor call failed {} times; the run stays unscored"
 
 
 @dataclass(frozen=True)
@@ -73,17 +68,9 @@ class Scrubber:
         names = ResourceNames.from_env()
         data = yaml.safe_load(names.render(text))
         historical = yaml.safe_load(DEFAULT_NAMES.render(text))
-        renamed = (
-            [names.semantic_catalog]
-            if names.semantic_catalog != DEFAULT_NAMES.semantic_catalog
-            else []
-        )
-        terms = tuple(
-            dict.fromkeys(
-                [*data.get("terms", []), *historical.get("terms", []), *renamed]
-            )
-        )
-        return cls(tools=tuple(data.get("tools", [])), terms=terms)
+        renamed = {names.semantic_catalog} - {DEFAULT_NAMES.semantic_catalog}
+        terms = [*data.get("terms", []), *historical.get("terms", []), *renamed]
+        return cls(tuple(data.get("tools", [])), tuple(dict.fromkeys(terms)))
 
     def for_resources(self, resources: ResourceNames) -> Scrubber:
         """Include the semantic catalog recorded with an archived answer."""
@@ -93,9 +80,8 @@ class Scrubber:
         return replace(self, terms=(*self.terms, catalog))
 
     def scrub(self, text: str) -> str:
-        replacements = [(t, "[tool]") for t in self.tools] + [
-            (t, "[source]") for t in self.terms
-        ]
+        replacements = [(t, "[tool]") for t in self.tools]
+        replacements += [(t, "[source]") for t in self.terms]
         for term, token in sorted(replacements, key=lambda r: len(r[0]), reverse=True):
             pattern = rf"(?<![\w]){re.escape(term)}(?![\w])"
             text = re.sub(pattern, token, text, flags=re.IGNORECASE)
@@ -126,12 +112,8 @@ class _Boolean(_Item):
     value: bool | None
 
 
-ITEMS: Mapping[str, type[_Item]] = {
-    "value": _Value,
-    "set": _List,
-    "ranked_list": _List,
-    "boolean": _Boolean,
-}
+ITEMS: dict[str, type[_Item]] = {"value": _Value, "set": _List}
+ITEMS |= {"ranked_list": _List, "boolean": _Boolean}
 
 
 @dataclass(frozen=True)
@@ -145,13 +127,7 @@ class Extraction:
 
 
 def _not_given(fact: Fact) -> KeyValue | None:
-    match fact.type:
-        case "boolean":
-            return False
-        case "set":
-            return []
-        case _:
-            return None
+    return False if fact.type == "boolean" else [] if fact.type == "set" else None
 
 
 def _quoted(item: _Item, fact: Fact, answer: str) -> bool:
@@ -188,30 +164,22 @@ class Extractor:
         self, content: str, output_format: dict[str, Any]
     ) -> tuple[LLMResponse, int]:
         """One reply and the calls it took. An infra error is retried twice."""
-        request: dict[str, Any] = {
-            "system": EXTRACTOR_SYSTEM,
-            "messages": [{"role": "user", "content": content}],
-            "output_format": output_format,
-            "tags": EXTRACTOR_TAGS,
-        }
+        request: dict[str, Any] = {"system": EXTRACTOR_SYSTEM, "tags": EXTRACTOR_TAGS}
+        request |= {"messages": [{"role": "user", "content": content}]}
+        request["output_format"] = output_format
         for tries in range(1, INFRA_TRIES):
             with suppress(LLMError):
                 return self.llm.create(**request), tries
         try:
             return self.llm.create(**request), INFRA_TRIES
         except LLMError as exc:
-            raise ExtractionError(
-                f"the extractor call failed {INFRA_TRIES} times; the run stays unscored"
-            ) from exc
+            raise ExtractionError(UNSCORED.format(INFRA_TRIES)) from exc
 
     def extract(self, answer: str, schema: AnswerSchema) -> Extraction:
-        facts = schema.answer_schema
-        scrubbed = self.scrubber.scrub(answer)
-        fields: dict[str, Any] = {
-            f"f{i}": (ITEMS[fact.type], ...) for i, fact in enumerate(facts, 1)
-        }
-        config = ConfigDict(extra="forbid", strict=True)
-        reply = create_model("Reply", __config__=config, **fields)
+        facts, scrubbed = schema.answer_schema, self.scrubber.scrub(answer)
+        fields: dict[str, Any] = {}
+        fields |= {f"f{i}": (ITEMS[f.type], ...) for i, f in enumerate(facts, 1)}
+        reply = create_model("Reply", __config__=_Item.model_config, **fields)
         output_format = {"type": "json_schema", "schema": transform_schema(reply)}
         items = [f"f{i} ({HINTS[f.type]}): {f.prompt}" for i, f in enumerate(facts, 1)]
         content = "Items:\n" + "\n".join(items) + f"\n\nAnswer:\n{scrubbed}"
@@ -220,9 +188,8 @@ class Extractor:
             response, tries = self._create(content, output_format)
             calls += tries
             usage.add(response.usage)
-            text = "".join(
-                b.get("text", "") for b in response.content if b.get("type") == "text"
-            )
+            blocks = [b for b in response.content if b.get("type") == "text"]
+            text = "".join(b.get("text", "") for b in blocks)
             values, failed = _read(text, facts, reply, scrubbed)
             if not failed:
                 break

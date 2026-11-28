@@ -39,12 +39,12 @@ from pharma_eval.agent.config import (
     Service,
     arm_services,
     load_arms_config,
-    load_harness_config,
     load_principals,
     require_env,
     require_environment,
     resolve_application_ids,
 )
+from pharma_eval.agent.config import load_harness_config as load_harness_config
 from pharma_eval.agent.fakes import (
     DryRunLLM,
     FakeClock,

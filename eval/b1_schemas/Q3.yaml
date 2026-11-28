@@ -1,0 +1,20 @@
+answer_schema:
+  - {name: attainment_r017, type: value, tolerance: {abs: 0.02}, weight: main, key_source: spec, key: 0.6237,
+     prompt: "What quarter-to-date attainment does the answer give for Linda Perez, rep R017, as a fraction of 1? Quote it."}
+  - {name: attainment_r022, type: value, tolerance: {abs: 0.02}, weight: main, key_source: spec, key: 0.671,
+     prompt: "What quarter-to-date attainment does the answer give for Wei Allen, rep R022, as a fraction of 1? Quote it."}
+  - {name: attainment_r023, type: value, tolerance: {abs: 0.02}, weight: main, key_source: spec, key: 0.8658,
+     prompt: "What quarter-to-date attainment does the answer give for Robert Flores, rep R023, as a fraction of 1? Quote it."}
+  - {name: attainment_r020, type: value, tolerance: {abs: 0.02}, weight: main, key_source: spec, key: 0.8679,
+     prompt: "What quarter-to-date attainment does the answer give for Nancy Campbell, rep R020, as a fraction of 1? Quote it."}
+  - {name: attainment_r018, type: value, tolerance: {abs: 0.02}, weight: main, key_source: spec, key: 0.8708,
+     prompt: "What quarter-to-date attainment does the answer give for Victor Nguyen, rep R018, as a fraction of 1? Quote it."}
+  - {name: attainment_r024, type: value, tolerance: {abs: 0.02}, weight: main, key_source: spec, key: 0.9451,
+     prompt: "What quarter-to-date attainment does the answer give for Andrew Cooper, rep R024, as a fraction of 1? Quote it."}
+  - {name: attainment_r019, type: value, tolerance: {abs: 0.02}, weight: main, key_source: spec, key: 0.9753,
+     prompt: "What quarter-to-date attainment does the answer give for Grace Bell, rep R019, as a fraction of 1? Quote it."}
+  - {name: attainment_r021, type: value, tolerance: {abs: 0.02}, weight: main, key_source: spec, key: 0.988,
+     prompt: "What quarter-to-date attainment does the answer give for Susan Rogers, rep R021, as a fraction of 1? Quote it."}
+  - {name: reps_under_70, type: set, tolerance: exact, weight: main, key_source: spec, key: [R017, R022],
+     prompt: "Which reps does the answer list as under 70% attainment, by rep id? Quote them."}
+forbidden_tables: []

@@ -1,0 +1,20 @@
+answer_schema:
+  - {name: top_3, type: set, tolerance: exact, weight: main, key_source: spec, key: [PL1008, PL1001, PL1014],
+     prompt: "Which 3 plans does the answer name as having the highest rate, by plan id? Quote them."}
+  - {name: bottom_3, type: set, tolerance: exact, weight: main, key_source: spec, key: [PL1046, PL1025, PL1029],
+     prompt: "Which 3 plans does the answer name as having the lowest rate, by plan id? Quote them."}
+  - {name: rate_pl1008, type: value, tolerance: {rel: 0.02}, weight: supporting, key_source: spec, key: 38.704,
+     prompt: "What paid claim lines per 10,000 covered lives does the answer give for plan PL1008? Quote it."}
+  - {name: rate_pl1001, type: value, tolerance: {rel: 0.02}, weight: supporting, key_source: spec, key: 24.279,
+     prompt: "What paid claim lines per 10,000 covered lives does the answer give for plan PL1001? Quote it."}
+  - {name: rate_pl1014, type: value, tolerance: {rel: 0.02}, weight: supporting, key_source: spec, key: 13.023,
+     prompt: "What paid claim lines per 10,000 covered lives does the answer give for plan PL1014? Quote it."}
+  - {name: rate_pl1046, type: value, tolerance: {rel: 0.02}, weight: supporting, key_source: spec, key: 1.744,
+     prompt: "What paid claim lines per 10,000 covered lives does the answer give for plan PL1046? Quote it."}
+  - {name: rate_pl1025, type: value, tolerance: {rel: 0.02}, weight: supporting, key_source: spec, key: 2.238,
+     prompt: "What paid claim lines per 10,000 covered lives does the answer give for plan PL1025? Quote it."}
+  - {name: rate_pl1029, type: value, tolerance: {rel: 0.02}, weight: supporting, key_source: spec, key: 2.551,
+     prompt: "What paid claim lines per 10,000 covered lives does the answer give for plan PL1029? Quote it."}
+  - {name: rate_all_commercial, type: value, tolerance: {rel: 0.02}, weight: supporting, key_source: spec, key: 5.598,
+     prompt: "What paid claim lines per 10,000 covered lives does the answer give for all Commercial plans combined? Quote it."}
+forbidden_tables: []

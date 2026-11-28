@@ -1,0 +1,18 @@
+answer_schema:
+  - {name: largest_growth, type: value, tolerance: exact, weight: main, key_source: spec, key: D-02,
+     prompt: "Which district does the answer name as having the largest percentage growth? Quote it."}
+  - {name: largest_decline, type: value, tolerance: exact, weight: main, key_source: spec, key: D-06,
+     prompt: "Which district does the answer name as having the largest percentage decline? Quote it."}
+  - {name: pct_change_d01, type: value, tolerance: {abs: 0.005}, weight: supporting, key_source: spec, key: -0.0285,
+     prompt: "What TRx percentage change does the answer give for district D-01, as a fraction of 1? Quote it."}
+  - {name: pct_change_d02, type: value, tolerance: {abs: 0.005}, weight: supporting, key_source: spec, key: 0.0492,
+     prompt: "What TRx percentage change does the answer give for district D-02, as a fraction of 1? Quote it."}
+  - {name: pct_change_d03, type: value, tolerance: {abs: 0.005}, weight: supporting, key_source: spec, key: 0.007,
+     prompt: "What TRx percentage change does the answer give for district D-03, as a fraction of 1? Quote it."}
+  - {name: pct_change_d04, type: value, tolerance: {abs: 0.005}, weight: supporting, key_source: spec, key: 0.0316,
+     prompt: "What TRx percentage change does the answer give for district D-04, as a fraction of 1? Quote it."}
+  - {name: pct_change_d05, type: value, tolerance: {abs: 0.005}, weight: supporting, key_source: spec, key: 0.0222,
+     prompt: "What TRx percentage change does the answer give for district D-05, as a fraction of 1? Quote it."}
+  - {name: pct_change_d06, type: value, tolerance: {abs: 0.005}, weight: supporting, key_source: spec, key: -0.0875,
+     prompt: "What TRx percentage change does the answer give for district D-06, as a fraction of 1? Quote it."}
+forbidden_tables: []
