@@ -32,23 +32,19 @@ watcher = _load("watcher")
 wait_b1 = _load("wait_b1")
 PINNED = "CLAUDE.md"
 HIDDEN = "hidden-header-value"
-FLAG_SETTINGS = {
-    "apiKeyHelper": "/bin/helper",
+# The ug path that used to start the lead; Codex still runs through it.
+UG = "/Users/ryanknight/.local/bin/ug"
+# A clean managed settings file: no hooks, allow rules, defaultMode or
+# additionalDirectories. Its values never reach the output.
+MANAGED = {
+    "companyAnnouncements": [HIDDEN],
     "env": {"BASE_URL": HIDDEN},
     "permissions": {"deny": ["Read(x)"]},
 }
-FLAG_KEYS = ["apiKeyHelper", "env", "env.BASE_URL", "permissions", "permissions.deny"]
 
 
 def _git(root: Path, *args: str) -> None:
     subprocess.run(["git", *args], cwd=root, check=True, capture_output=True)
-
-
-def _ug(root: Path, body: str) -> None:
-    """A fake ug next to the tree, so --version runs no real ug."""
-    ug = root.parent / "ug"
-    ug.write_text(f"#!/bin/sh\n{body}\n")
-    ug.chmod(0o755)
 
 
 @pytest.fixture
@@ -61,26 +57,20 @@ def tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
          "commit", "-q", "--allow-empty", "--no-gpg-sign", "-m", "base")  # fmt: skip
     (root / PINNED).write_text("rules\n")
     digest = hashlib.sha256(b"rules\n").hexdigest()
-    keys = "".join(f"- `{key}`\n" for key in FLAG_KEYS)
     (root / "docs/b2/approval.md").write_text(
-        f"# Approval\n\n**Status:** APPROVED\n\n{launch.FLAG_HEAD}\n\n{keys}\n"
+        "# Approval\n\n**Status:** APPROVED\n\n"
         f"## Pinned files\n\n```\n{digest}  {PINNED}\n```\n"
     )
-    flag = tmp_path / "flag.json"
-    flag.write_text(json.dumps(FLAG_SETTINGS))
-    managed = tmp_path / "managed.json"
-    managed.write_text(json.dumps(FLAG_SETTINGS))
-    _ug(root, f"echo {launch.UG_VERSION}")
     state = root / "runs-local" / "b2"
+    # No managed settings file by default, the same as a direct login.
     for name, value in {
-        "UG": str(tmp_path / "ug"),
-        "UCODE_SETTINGS": str(flag),
-        "MANAGED_SETTINGS": str(managed),
+        "MANAGED_SETTINGS": str(tmp_path / "managed.json"),
         "ROOT": root,
         "WP": tmp_path / "wp",
         "STATE": state,
         "SESSION_FILE": state / "lead-session-id",
         "STAGE_STOP": state / "stage-stop",
+        "LAUNCH_LOG": state / "launch.log",
         "APPROVAL": root / "docs/b2/approval.md",
         "BOARD": root / "docs/b2/board.md",
         "AUDIT": root / "docs/b2/audit-log.md",
@@ -112,62 +102,50 @@ def _unpinned_test(root: Path) -> None:
     (root / "tests" / "scripts" / "test_b2_new.py").write_text("x = 1\n")
 
 
-def _flag(root: Path, **extra: object) -> None:
-    (root.parent / "flag.json").write_text(json.dumps({**FLAG_SETTINGS, **extra}))
-
-
 def _managed(root: Path, **extra: object) -> None:
-    (root.parent / "managed.json").write_text(json.dumps({**FLAG_SETTINGS, **extra}))
-
-
-def _drop_flag_section(root: Path) -> None:
-    path = root / "docs/b2/approval.md"
-    path.write_text(path.read_text().replace(launch.FLAG_HEAD, "## Other"))
+    (root.parent / "managed.json").write_text(json.dumps({**MANAGED, **extra}))
 
 
 REFUSALS: list[tuple[Callable[[Path], object], str]] = [
-    (lambda root: _flag(root, hooks={}), "the flag settings file holds hooks"),
     (
-        lambda root: _flag(root, permissions={"deny": [], "allow": ["Bash(x)"]}),
-        "holds permissions.allow",
+        lambda root: (root.parent / "managed.json").write_text("[]"),
+        "the managed settings file is not a JSON object",
     ),
     (
-        lambda root: _flag(root, permissions={"deny": [], "defaultMode": "auto"}),
+        lambda root: (root.parent / "managed.json").symlink_to(root.parent / "gone"),
+        "the managed settings file is a link to nothing",
+    ),
+    (lambda root: _managed(root, hooks={}), "the managed settings file holds hooks"),
+    (
+        lambda root: _managed(root, permissions={"deny": [], "allow": ["Bash(x)"]}),
+        "the managed settings file holds permissions.allow",
+    ),
+    (
+        lambda root: _managed(root, permissions={"defaultMode": "auto"}),
         "holds permissions.defaultMode",
     ),
     (
-        lambda root: _flag(
-            root, permissions={"deny": [], "additionalDirectories": ["/"]}
-        ),
+        lambda root: _managed(root, permissions={"additionalDirectories": ["/"]}),
         "holds permissions.additionalDirectories",
     ),
-    (lambda root: _flag(root, model="x"), "has key model, not listed"),
-    (lambda root: _flag(root, env={}), "lacks key env.BASE_URL"),
-    (lambda root: (root.parent / "flag.json").unlink(), "FileNotFoundError"),
-    (lambda root: (root.parent / "flag.json").write_text("{"), "JSONDecodeError"),
-    (lambda root: _managed(root, hooks={}), "the managed settings file holds hooks"),
-    (lambda root: _managed(root, model="x"), "managed settings file has key model"),
+    (lambda root: _managed(root, disableAllHooks=True), "holds disableAllHooks"),
+    (lambda root: _managed(root, apiKeyHelper="x"), "holds apiKeyHelper"),
     (
-        lambda root: (root.parent / "managed.json").unlink(),
-        "cannot read the managed settings file: FileNotFoundError",
+        lambda root: _managed(root, env={"ANTHROPIC_BASE_URL": "x"}),
+        "holds env.ANTHROPIC_BASE_URL",
     ),
     (
-        lambda root: _flag(root, env={"BASE_URL": "rotated"}),
-        "the flag settings file and the managed settings file differ, so ug would",
+        lambda root: _managed(root, env={"CLAUDE_CODE_USE_GATEWAY": "1"}),
+        "holds env.CLAUDE_CODE_USE_GATEWAY",
     ),
     (
-        lambda root: (root.parent / "managed.json").write_text(
-            json.dumps(FLAG_SETTINGS, indent=2)
-        ),
-        "run ug claude once in your own terminal",
+        lambda root: (root.parent / "managed.json").write_text("{"),
+        "cannot read the managed settings file: JSONDecodeError",
     ),
-    (lambda root: _ug(root, "echo 0.2.0"), "ug is '0.2.0', not 0.1.0+161.gf26daf3"),
-    (lambda root: _ug(root, "exit 3"), "ug --version exited 3"),
     (
-        lambda root: (root.parent / "ug").unlink(),
-        "cannot run ug --version: FileNotFoundError",
+        lambda root: (root.parent / "managed.json").mkdir(),
+        "cannot read the managed settings file: IsADirectoryError",
     ),
-    (_drop_flag_section, "has no ## Flag settings file section"),
     (_not_approved, "does not say **Status:** APPROVED"),
     (lambda root: (root / PINNED).write_text("changed\n"), "CLAUDE.md does not match"),
     (lambda root: (root / PINNED).unlink(), "CLAUDE.md does not match"),
@@ -192,22 +170,25 @@ def test_setup_refuses(
     assert not launch.WP.exists()
 
 
-def test_setup_allows_a_new_deny_rule_and_a_changed_value(tree: Path) -> None:
-    # ug mirrors the flag settings file into the managed file, so both change.
-    changed = {"env": {"BASE_URL": "rotated"}, "permissions": {"deny": ["a", "b"]}}
-    _flag(tree, **changed)
-    _managed(tree, **changed)
+@pytest.mark.parametrize(
+    "extra",
+    [{}, {"model": "x", "permissions": {"deny": ["a", "b"]}}],
+)
+def test_setup_allows_a_clean_managed_settings_file(
+    tree: Path, extra: dict[str, object]
+) -> None:
+    _managed(tree, **extra)
     assert launch.main(["setup"]) == 0
 
 
-def test_setup_refusal_never_prints_a_flag_value(
+def test_setup_refusal_never_prints_a_managed_value(
     tree: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    _flag(tree, hooks={"PreToolUse": HIDDEN}, extra=HIDDEN)
+    _managed(tree, hooks={"PreToolUse": HIDDEN}, permissions={"allow": [HIDDEN]})
     assert launch.main(["setup"]) == 1
     err = capsys.readouterr().err
     assert "holds hooks" in err
-    assert "has key extra" in err
+    assert "holds permissions.allow" in err
     assert HIDDEN not in err
 
 
@@ -232,18 +213,15 @@ def test_next_refuses_a_bad_stage_marker(
 def _record_runs(
     monkeypatch: pytest.MonkeyPatch, fail_lead: bool = False
 ) -> list[tuple[str, ...]]:
-    """Record launch.run calls; a lead start sees whether the session file exists.
-    ug --version still runs the fake ug and is not recorded."""
+    """Record launch.run calls; a lead start sees whether the session file exists."""
     calls: list[tuple[str, ...]] = []
-    real: Callable[..., subprocess.CompletedProcess[str]] = launch.run
 
     def fake(*args: str, check: bool = False) -> subprocess.CompletedProcess[str]:
-        if args == (launch.UG, "--version"):
-            return real(*args, check=check)
         calls.append((*args, f"session-file={launch.SESSION_FILE.exists()}"))
-        if fail_lead and launch.UG in args:
+        if fail_lead and launch.CLAUDE in args:
             raise subprocess.CalledProcessError(1, args)
-        return subprocess.CompletedProcess(args, 0, "", "")
+        out = "ok\n" if args[-1] == "--version" else ""
+        return subprocess.CompletedProcess(args, 0, out, "")
 
     monkeypatch.setattr(launch, "run", fake)
     return calls
@@ -277,10 +255,12 @@ def test_start_writes_the_session_file_after_tmux(
         assert not launch.SESSION_FILE.exists()
         return
     launch.start()
-    (lead_call,) = [c for c in calls if launch.UG in c]
+    (lead_call,) = [c for c in calls if launch.TMUX in c and launch.CLAUDE in c]
     assert lead_call[-1] == "session-file=False"
     sid = lead_call[lead_call.index("--session-id") + 1]
     assert launch.SESSION_FILE.read_text() == sid + "\n"
+    assert (launch.CLAUDE, "--version", "session-file=True") in calls
+    assert launch.LAUNCH_LOG.read_text().endswith(" start: claude --version ok\n")
 
 
 def test_bad_command_exits_2() -> None:
@@ -290,12 +270,14 @@ def test_bad_command_exits_2() -> None:
 
 def test_the_lead_runs_in_dont_ask_with_project_settings_only() -> None:
     cmd = launch.lead_command("--session-id", "abc", "go")
-    start = cmd.index(launch.UG)
-    head, claude = cmd[:start], cmd[start + 3 :]
-    # ug parses its own options anywhere before --, so every claude flag is after.
-    assert cmd[start : start + 3] == [launch.UG, "claude", "--"]
+    start = cmd.index(launch.CLAUDE)
+    head, claude = cmd[:start], cmd[start + 1 :]
+    # claude starts directly, with VIRTUAL_ENV unset so no subagent's uv run
+    # sees the lead's .venv, and with no ug in front of it.
+    assert head[-3:] == ["/usr/bin/env", "-u", "VIRTUAL_ENV"]
+    assert Path(launch.CLAUDE).name == "claude"
+    assert not [word for word in cmd if Path(word).name == "ug"]
     assert not [word for word in head if word.startswith("--")]
-    # ug passes the flag settings file; a second --settings would go inline.
     assert "--settings" not in cmd
     assert claude[claude.index("--permission-mode") + 1] == "dontAsk"
     assert claude[claude.index("--setting-sources") + 1] == "project,local"
@@ -306,7 +288,7 @@ def test_the_lead_runs_in_dont_ask_with_project_settings_only() -> None:
     assert cmd[-3:] == ["--session-id", "abc", "go"]
 
 
-def test_resume_starts_the_lead_through_ug_with_the_nudge(
+def test_resume_starts_claude_with_the_nudge(
     tree: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     launch.STATE.mkdir(parents=True)
@@ -314,23 +296,25 @@ def test_resume_starts_the_lead_through_ug_with_the_nudge(
     monkeypatch.setattr(launch, "lead_alive", lambda sid: False)
     calls = _record_runs(monkeypatch)
     assert launch.main(["resume"]) == 0
-    (lead_call,) = [c for c in calls if launch.UG in c]
+    (lead_call,) = [c for c in calls if launch.TMUX in c and launch.CLAUDE in c]
     assert lead_call[-4:-1] == ("--resume", "sid-1", launch.NUDGE)
+    assert launch.LAUNCH_LOG.read_text().endswith(" resume: claude --version ok\n")
 
 
 @pytest.mark.parametrize(
     ("change", "reason"),
     [
-        (lambda root: _flag(root, hooks={}), "the flag settings file holds hooks"),
+        (
+            lambda root: _managed(root, hooks={}),
+            "the managed settings file holds hooks",
+        ),
         (
             lambda root: _managed(root, permissions={"deny": [], "allow": ["x"]}),
             "the managed settings file holds permissions.allow",
         ),
-        (lambda root: _ug(root, "echo 0.2.0"), "ug is '0.2.0'"),
-        (lambda root: _managed(root, env={"BASE_URL": "old"}), "settings file differ"),
     ],
 )
-def test_resume_checks_ug_and_both_settings_files(
+def test_resume_checks_the_managed_settings_file(
     tree: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -352,15 +336,18 @@ def test_resume_checks_ug_and_both_settings_files(
     [
         ("/Users/x/.local/bin/claude --settings /f --resume sid", True),
         ("claude --session-id sid -p go", True),
-        (f"/usr/bin/python3 {launch.UG} claude -- --resume sid", True),
-        (f"{launch.UG} claude -- --session-id sid", True),
         ("claude --resume other", False),
-        (f"/usr/bin/python3 {launch.UG} claude -- --resume other", False),
         ("vim sid", False),
-        ("/usr/bin/python3 /x/ug claude -- --resume sid", False),
+        # The moment before env runs claude counts, but only for env -u VIRTUAL_ENV.
+        (f"/usr/bin/env -u VIRTUAL_ENV {launch.CLAUDE} --session-id sid", True),
+        ("/usr/bin/env -u VIRTUAL_ENV vim sid", False),
+        (f"/usr/bin/env {launch.CLAUDE} --session-id sid", False),
+        # ug no longer starts the lead, so a ug process is not a lead.
+        (f"/usr/bin/python3 {UG} claude -- --resume sid", False),
+        (f"{UG} claude -- --session-id sid", False),
     ],
 )
-def test_lead_alive_counts_claude_and_ug_before_its_exec(
+def test_lead_alive_counts_only_claude(
     monkeypatch: pytest.MonkeyPatch, line: str, alive: bool
 ) -> None:
     def fake(*args: str, check: bool = False) -> subprocess.CompletedProcess[str]:
@@ -370,13 +357,11 @@ def test_lead_alive_counts_claude_and_ug_before_its_exec(
     assert launch.lead_alive("sid") is alive
 
 
-def test_launch_watcher_codex_run_and_record_pin_one_ug() -> None:
+def test_codex_run_and_the_record_pin_one_ug_version() -> None:
     script = (_B2 / "codex-run.sh").read_text().splitlines()
-    assert f"UG={launch.UG}" in script
-    assert f"UG_VERSION={launch.UG_VERSION}" in script
-    assert watcher.UG == launch.UG
+    (version,) = [ln.split("=", 1)[1] for ln in script if ln.startswith("UG_VERSION=")]
     record = (_B2.parents[1] / "docs" / "b2" / "approval.md").read_text()
-    assert f"| ug version | `{launch.UG_VERSION}` |" in record.splitlines()
+    assert f"| ug version | `{version}` |" in record.splitlines()
 
 
 def test_launch_and_watcher_share_the_nudge() -> None:
@@ -417,8 +402,8 @@ LEAD_CASES = [
     (("claude", "--resume", "sid"), "zsh", 3600.0, None),
     (("claude", "--resume", "sid"), "caffeinate", 60.0, None),
     (("/x/claude", "--session-id", "other"), "caffeinate", 0.0, "resume"),
-    (("python3", watcher.UG, "claude", "--", "--resume", "sid"), "zsh", 0.0, None),
-    (("python3", watcher.UG, "claude", "--", "--resume", "sid2"), "zsh", 0.0, "resume"),
+    # ug no longer starts the lead, so a ug process holding the id is no lead.
+    (("python3", UG, "claude", "--", "sid"), "zsh", 0.0, "resume"),
 ]
 
 
@@ -438,22 +423,6 @@ def test_lead_check(
     monkeypatch.setattr(watcher, "resume", lambda state, now: watched.append("resume"))
     watcher.check_lead(watcher.State(), 0.0)
     assert watched == ([action] if action else [])
-
-
-def test_a_lead_stuck_in_ug_gets_one_stop_notice_and_no_resume(
-    watched: list[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    watcher.SESSION_FILE.write_text("sid\n")
-    procs = [watcher.Proc(10, 1, ("python3", watcher.UG, "claude", "--", "sid"))]
-    monkeypatch.setattr(watcher, "processes", lambda: procs)
-    monkeypatch.setattr(watcher, "resume", lambda state, now: watched.append("resume"))
-    state = watcher.State()
-    watcher.check_lead(state, 0.0)
-    assert watched == []
-    assert "the lead is starting under ug, pid 10" in watcher.LOG.read_text()
-    watcher.check_lead(state, 300.0)
-    watcher.check_lead(state, 600.0)
-    assert watched == ["notice stop: the lead's ug process 10 has not started claude"]
 
 
 def test_resume_stops_for_good_after_three_an_hour(

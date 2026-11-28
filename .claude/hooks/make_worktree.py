@@ -8,7 +8,15 @@ names the worktree `agent-<agent_id>`. The hook runs
 subagent starts in its own folder, detached at the b2 tip. Its working folder
 is then its own worktree, and it runs plain git with no `cd` and no `git -C`.
 A builder names its branch with `git switch -c wp/<name>`. A reviewer moves
-to the commit under review with `git switch --detach <sha>`.
+to the commit under review with `git switch --detach <sha>`. The hook links
+the lead's git-ignored `data/manifest.json` into the new worktree, so the
+question validator checks table names against the real manifest. It is a
+link, not a copy, so every worktree sees the manifest the data step last
+wrote. The guard resolves links for tool writes, so a builder's own Write or
+Edit of the link is blocked. A program the builder runs that writes
+data/manifest.json writes through the link to the lead's file. Code a builder
+runs can already write to the lead tree by its absolute path, so the link
+adds an accidental path, not a new power.
 
 Claude Code reads the last stdout line as the worktree path, so git output
 goes to stderr and the path is the only stdout line. Claude Code keeps every
@@ -17,7 +25,8 @@ after the merge.
 
 Any refusal exits 1, which makes the worktree creation fail, so the subagent
 does not start. A name other than `agent-<letters and digits>`, a folder that
-already exists, bad hook input or a git failure is refused. The paths come
+already exists, a lead tree with no `data/manifest.json`, bad hook input or a
+git failure is refused. The paths come
 from guard_rules.py, so the guard and this hook agree on WP. Standard library
 only and Python 3.9 safe, because /usr/bin/python3 runs it.
 """
@@ -35,6 +44,7 @@ from guard_rules import LEAD_BRANCH, LEAD_TREE, WP
 
 NAME = re.compile(r"agent-[A-Za-z0-9]{1,64}")
 GIT_TIMEOUT = 60
+MANIFEST = Path("data") / "manifest.json"
 
 
 class RefusedError(Exception):
@@ -56,10 +66,16 @@ def worktree_name(text: str) -> str:
 
 
 def make(name: str) -> Path:
-    """Add the worktree WP/<name>, detached at the b2 tip."""
+    """Add the worktree WP/<name>, detached at the b2 tip, with the manifest."""
     path = WP / name
     if path.exists():
         raise RefusedError(f"{path} already exists")
+    manifest = LEAD_TREE / MANIFEST
+    if not manifest.is_file():
+        raise RefusedError(
+            f"{LEAD_TREE} has no {MANIFEST.as_posix()}: run the data step,"
+            " scripts/live/regenerate_data.py, in the lead tree first"
+        )
     try:
         run = subprocess.run(
             [
@@ -83,6 +99,20 @@ def make(name: str) -> Path:
     sys.stderr.write(run.stdout + run.stderr)
     if run.returncode != 0:
         raise RefusedError(f"git worktree add exited {run.returncode}")
+    try:
+        (path / MANIFEST.parent).mkdir(exist_ok=True)
+        (path / MANIFEST).symlink_to(manifest)
+    except OSError as err:
+        remove = ["git", "worktree", "remove", "--force", str(path)]
+        subprocess.run(
+            remove,
+            cwd=LEAD_TREE,
+            capture_output=True,
+            check=False,
+            timeout=GIT_TIMEOUT,
+            stdin=subprocess.DEVNULL,
+        )
+        raise RefusedError(f"cannot link {MANIFEST.as_posix()}: {err}") from err
     return path
 
 

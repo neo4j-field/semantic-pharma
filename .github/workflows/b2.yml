@@ -1,4 +1,7 @@
-# The B2 merge gate on every push of b2 or a wp/<name> branch.
+# The B2 merge gate on every push of b2 or a wp/<name> branch. It also runs on
+# an op/<name> branch, where the operator tests a kit fix before putting it on
+# b2. The scope fence covers only wp/ branches, so an op/ branch gets the
+# offline checks, the line budgets and every test shard.
 #
 # The checks job runs the fast check with --no-pytest: the offline checks, the
 # line budgets and the scope fence. The fence and the budgets diff against b2,
@@ -15,13 +18,18 @@
 # its own group, so a b2 run never waits as a pending run that a newer push
 # would cancel. It always runs to the end, because the lead waits on each b2
 # tip it pushes.
+# The mypy job runs full mypy only on a b2 push that adds or changes a stage
+# report in docs/b2/stages/, or on a manual run. Otherwise its steps skip and
+# it passes. The checks job runs strict mypy on the kit folders only.
+#
 # scripts/b2/ci_wait.py waits for this run and prints the result. No step needs a secret or reaches
 # Databricks, Fabric, Aura or a model.
 name: B2
 
 on:
   push:
-    branches: [b2, "wp/**"]
+    branches: [b2, "wp/**", "op/**"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -112,3 +120,43 @@ jobs:
       - name: Show the result
         if: always()
         run: cat .fast-checks.txt
+
+  mypy:
+    name: Stage mypy
+    if: github.ref == 'refs/heads/b2'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Stage report pushed?
+        id: stage
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # A zero or unknown BEFORE cannot be diffed, so it runs mypy.
+          if [ "$EVENT" = workflow_dispatch ] \
+            || ! git cat-file -e "$BEFORE^{commit}" 2> /dev/null \
+            || git diff --name-only "$BEFORE" HEAD -- docs/b2/stages | grep -q .; then
+            echo run=true >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up uv
+        if: steps.stage.outputs.run == 'true'
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.9"
+          enable-cache: true
+
+      - name: Install
+        if: steps.stage.outputs.run == 'true'
+        run: uv sync --locked
+
+      - name: Full mypy
+        if: steps.stage.outputs.run == 'true'
+        run: uv run --no-sync mypy < /dev/null

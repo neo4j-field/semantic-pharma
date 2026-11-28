@@ -40,18 +40,49 @@ They also hold the rules a pattern cannot express:
 - The reviewer is read-only: only git reads, and no `uv sync`, `uv lock`,
   `mkdir`, `ruff --fix` or `ruff format` without `--check`. The one git write
   it runs is `git switch --detach <sha>`, which moves its own worktree to the
-  commit under review.
+  commit under review. It runs `git branch` only to list: with listing flags
+  such as `-a`, `-r`, `-v` and `--show-current`, alone or grouped as `-av`,
+  the rev filters `--contains`, `--no-contains`, `--merged`, `--no-merged` and
+  `--points-at`, and names only as `--list` patterns, so it makes, moves and
+  deletes no branch. It writes no file through git `--output`.
+- git -C: the `git -C * log *` allow rules match any words between -C and the
+  read, such as `-c core.pager=<cmd>` or `reset --hard`. So for every caller,
+  git with -C runs only a read, a branch listing or `git worktree list`, with
+  no option but -C before the subcommand and no `--ext-diff` or `--textconv`.
+- git grep: no caller runs `git grep -O` or `--open-files-in-pager`, which run
+  a command on the matched files.
+- git env: no command sets a GIT_*, PAGER, EDITOR or VISUAL variable, such
+  as `GIT_PAGER=<cmd>`, apart from GIT_EDITOR=true, GIT_PAGER=cat and
+  PAGER=cat. This holds for a word before any command, not only git, since
+  scripts and tests run git. It holds for a segment that only assigns, and
+  for export, declare, typeset, readonly and local, since the launch exports
+  some of these names and a plain assignment changes what git sees. No
+  command unsets one of them, and env neither clears the environment nor
+  unsets a variable.
+- git branch: a group of short flags such as `-fd` counts letter by letter, so
+  it meets the same force, move and delete rules as `-f -d`. A value given as
+  its own word, as in `--sort -committerdate`, counts as flags too, so write
+  `--sort=-committerdate`.
 - Own worktree: a builder or reviewer call runs only when its working folder
   sits in WP/agent-<agent_id>, the worktree the WorktreeCreate hook made for
   that subagent. A call from the lead's worktree, another subagent's worktree
   or the author view is blocked. What it writes or moves to stays there too:
   Edit, Write and NotebookEdit paths, cd and pushd targets, `git -C` folders,
-  redirects other than /dev/null, tee, sed, sort and find outputs, mkdir
-  folders, ruff fix and format targets and uv folder options. `git --git-dir`
+  redirects other than /dev/null, tee, sed, sort and find outputs, git
+  `--output` and `format-patch -o` files, mkdir folders, ruff fix and format
+  targets and uv folder options. `git --git-dir`
   and `--work-tree` are blocked, and so are every git worktree command but
   `list` and every branch delete or rename, because the hook makes the
   worktree and the lead removes it and the branch. Reads stay open, so a
   reviewer reads the builder's fast check file.
+- rm: only a builder runs rm, and only to remove its own untracked files, such
+  as a probe test. Each word after `rm` is a plain path with no flag, glob,
+  `$`, `~` or brace. Each names a regular file, not a folder or a symlink,
+  inside the builder's own worktree, with each part in its case on disk, so
+  `SRC/x.py` cannot reach `src/x.py` on the macOS disk. `git ls-files --others
+  --exclude-standard` lists it, so it is neither tracked, staged nor ignored,
+  and no index entry matches it in any case.
+  rm under xargs is blocked, because its files come from stdin.
 - find: no caller runs find with -delete, -exec, -execdir, -ok or -okdir.
   The settings deny these too, but a deny rule that ends in ` *` may need a
   word after the action.
@@ -135,7 +166,12 @@ SHA_ARG = re.compile(r"[0-9a-fA-F]{7,40}")
 WRITE_TOOLS = {"Edit", "MultiEdit", "Write", "NotebookEdit"}
 GIT_TREE_OPTS = ("--git-dir", "--work-tree")
 BRANCH_DROP_FLAGS = {"-d", "-D", "--delete", "-m", "-M", "--move"}
+BRANCH_LIST_FLAGS = {"-a", "--all", "-r", "--remotes", "-v", "-vv", "--verbose"}
+BRANCH_LIST_FLAGS |= {"--show-current", "-l", "--list"}
+BRANCH_REV_FLAGS = {"--contains", "--no-contains", "--merged", "--no-merged"}
+BRANCH_REV_FLAGS |= {"--points-at"}
 FIND_ACTIONS = {"-delete", "-exec", "-execdir", "-ok", "-okdir"}
+RM_OPERAND = re.compile(r"[\w./@+,=-]+")
 NO_FILE = Path("/dev/null")
 # Commands that read the working folder when no path is named.
 LISTERS = {"ls", "find", "tree", "du", "rg", "grep", "egrep", "fgrep"}
@@ -206,6 +242,16 @@ GIT_READS = {
     "describe",
     "merge-tree",
 }
+# Options that make git run a command, each with the shortest abbreviation git
+# takes for it. `--text` is its own option, so textconv needs `--textc`.
+GIT_RUN_OPTS = (("--ext-diff", 3), ("--textconv", 7))
+GREP_PAGER_OPT = ("--open-files-in-pager", 4)
+SAFE_GIT_ENV = {"GIT_EDITOR=true", "GIT_PAGER=cat", "PAGER=cat"}
+ASSIGNMENT = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)(\[[^]]*\])?\+?=.*", re.DOTALL)
+GUARDED_ENV = re.compile(r"GIT_[A-Za-z0-9_]*|PAGER|EDITOR|VISUAL")
+ENV_SETTERS = {"export", "declare", "typeset", "readonly", "local"}
+ENV_DROP_OPT = re.compile(r"-|--[iu].*|-[^-]*[iu].*")
+SHORT_GROUP = re.compile(r"-[A-Za-z]{2,}")
 COMMIT_OPTS_WITH_VALUE = {"-m", "--message", "-F", "--file", "-C", "-c", "--author"}
 BRANCH_CHANGE_FLAGS = {"-D", "-f", "--force", "-M", "-m", "--move", "-C", "-c"}
 BROAD_ADD = {"-A", "--all", ".", "-u", "--update", ":/", "*"}
@@ -286,7 +332,7 @@ def command_words(tokens: list[str], keep_uv: bool = False) -> list[str]:
     i = 0
     while i < len(tokens):
         tok = tokens[i]
-        if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", tok) or tok in SHELL_KEYWORDS:
+        if ASSIGNMENT.fullmatch(tok) or tok in SHELL_KEYWORDS:
             i += 1
         elif tok in WRAPPER_OPTS_WITH_VALUE:
             i += 1
@@ -650,8 +696,123 @@ def check_reviewer(words: list[str], cwd: Path) -> None:
     ):
         block("the reviewer is read-only, so ruff runs with --check and no --fix")
     call = git_call(words, cwd)
-    if call and call[0] not in GIT_READS and not detach_to_sha(*call[:2]):
+    if (
+        call
+        and call[0] not in GIT_READS
+        and not detach_to_sha(*call[:2])
+        and not lists_branches(*call[:2])
+    ):
         block(f"the reviewer is read-only, so no git {call[0]}")
+    if call and git_write_paths(*call[:2]):
+        block("the reviewer is read-only, so git writes no --output file")
+
+
+def lists_branches(sub: str, args: list[str]) -> bool:
+    """`git branch` that only lists, with names only as `--list` patterns."""
+    if sub != "branch":
+        return False
+    names = []
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg in BRANCH_REV_FLAGS:
+            has_rev = i + 1 < len(args) and not args[i + 1].startswith("-")
+            i += 2 if has_rev else 1
+            continue
+        if arg.split("=", 1)[0] in BRANCH_REV_FLAGS and "=" in arg:
+            i += 1
+            continue
+        if arg.startswith("-") and not branch_list_flag(arg):
+            return False
+        if not arg.startswith("-"):
+            names.append(arg)
+        i += 1
+    return not names or bool(set(args) & {"-l", "--list"})
+
+
+def branch_list_flag(arg: str) -> bool:
+    """A `git branch` listing flag, or a group of short ones such as `-av`."""
+    if arg in BRANCH_LIST_FLAGS:
+        return True
+    grouped = arg[:1] == "-" and arg[1:2] not in {"", "-"}
+    return grouped and all(f"-{letter}" in BRANCH_LIST_FLAGS for letter in arg[1:])
+
+
+def names_option(arg: str, option: str, shortest: int) -> bool:
+    """Whether arg is the long option, or an abbreviation of it git takes."""
+    name = arg.split("=", 1)[0]
+    return len(name) >= shortest and option.startswith(name)
+
+
+def git_globals(tokens: list[str]) -> list[str]:
+    """The options between `git` and its subcommand, without their values."""
+    opts: list[str] = []
+    i = 1
+    while i < len(tokens) and tokens[i].startswith("-"):
+        opts.append(tokens[i])
+        i += 2 if tokens[i] in GIT_OPTS_WITH_VALUE else 1
+    return opts
+
+
+def check_git_c(words: list[str], sub: str, args: list[str]) -> None:
+    """With -C, git runs only a read, and -C is its only option before it."""
+    opts = git_globals(words)
+    if "-C" not in opts:
+        return
+    if set(opts) != {"-C"}:
+        block("git -C takes no other option before the subcommand, such as -c")
+    reads = sub in GIT_READS or lists_branches(sub, args)
+    if not reads and not (sub == "worktree" and args[:1] == ["list"]):
+        block(f"git -C runs only reads, not git {sub}")
+    if any(names_option(a, opt, n) for a in args for opt, n in GIT_RUN_OPTS):
+        block("git -C runs no --ext-diff or --textconv command")
+
+
+def check_git_grep(sub: str, args: list[str]) -> None:
+    """No `git grep -O` or `--open-files-in-pager`, which run a command on matches."""
+    if sub != "grep":
+        return
+    for arg in args:
+        if arg == "--":
+            return
+        grouped_o = arg[:1] == "-" and arg[1:2] != "-" and "O" in arg
+        if grouped_o or names_option(arg, *GREP_PAGER_OPT):
+            block("git grep runs no -O or --open-files-in-pager command")
+
+
+def short_flags(args: list[str]) -> set[str]:
+    """The args, with each letter of a short flag group such as `-fd` added."""
+    flags = set(args)
+    for arg in args:
+        if SHORT_GROUP.fullmatch(arg):
+            flags |= {f"-{letter}" for letter in arg[1:]}
+    return flags
+
+
+def env_options(prefix: list[str]) -> list[str]:
+    """The options given to each env wrapper in a segment's prefix."""
+    opts: list[str] = []
+    for i, tok in enumerate(prefix):
+        j = i + 1
+        while Path(tok).name == "env" and j < len(prefix) and prefix[j][:1] == "-":
+            opts.append(prefix[j])
+            j += 2 if prefix[j] in WRAPPER_OPTS_WITH_VALUE["env"] else 1
+    return opts
+
+
+def check_git_env(raw: list[str], words: list[str]) -> None:
+    """No segment sets, unsets or clears a variable git uses, such as GIT_PAGER."""
+    prefix = raw[: len(raw) - len(words)]
+    if any(ENV_DROP_OPT.fullmatch(opt) for opt in env_options(prefix)):
+        block("env may not clear the environment or unset a variable")
+    head, args = (words[0], words[1:]) if words else ("", [])
+    if head == "unset" and any(GUARDED_ENV.fullmatch(a) for a in args):
+        block("no command unsets a GIT_*, PAGER, EDITOR or VISUAL variable")
+    for tok in prefix + (args if head in ENV_SETTERS else []):
+        name = m.group(1) if (m := ASSIGNMENT.fullmatch(tok)) else ""
+        if GUARDED_ENV.fullmatch(name) and tok not in SAFE_GIT_ENV:
+            safe = ", ".join(sorted(SAFE_GIT_ENV))
+            block(f"no command sets {name}, apart from {safe}")
 
 
 def detach_to_sha(sub: str, args: list[str]) -> bool:
@@ -680,6 +841,7 @@ def check_git(sub: str, args: list[str], where: Path) -> None:
     if in_tree(where, MAIN_TREE):
         check_main_git(sub, args)
     check_git_writes(sub, args, where)
+    check_git_grep(sub, args)
     if sub == "push":
         check_push(args, where)
     elif sub == "remote" and args and args[0] not in REMOTE_READ_ONLY:
@@ -692,7 +854,7 @@ def check_git(sub: str, args: list[str], where: Path) -> None:
         block("tag deletes are denied")
     elif sub == "tag" and flags & {"-f", "--force"} and B2A_STARTED.exists():
         block("the tag never moves once B2.a starts")
-    elif sub == "branch" and flags & BRANCH_CHANGE_FLAGS:
+    elif sub == "branch" and short_flags(args) & BRANCH_CHANGE_FLAGS:
         block("only `git branch -d` and new branches; no force, move or copy")
     elif sub == "commit":
         check_commit(args, where)
@@ -1018,7 +1180,7 @@ def check_text(text: str, agent: str | None) -> None:
 
 
 def ps_shows_env(args: list[str]) -> bool:
-    """ps with -E, or a BSD-style word such as `e` or `eww`, prints env."""
+    """ps with -E, or a BSD-style word holding e or E, such as `axE`, shows env."""
     skip = False
     for arg in args:
         if skip:
@@ -1029,7 +1191,9 @@ def ps_shows_env(args: list[str]) -> bool:
             letters = re.match(r"-[A-Za-z]*?(?=[oOptUuGgMN]|$)", arg)
             if "E" in (letters.group(0) if letters else arg):
                 return True
-        elif "e" in arg:
+            # A grouped flag such as -axo takes the next arg as its value.
+            skip = len(arg) > 2 and f"-{arg[-1]}" in PS_OPTS_WITH_VALUE
+        elif "e" in arg.lower():
             return True
     return False
 
@@ -1081,6 +1245,7 @@ def check_segment(words: list[str], cwd: Path, agent: str | None) -> None:
     if is_live(words):
         check_live(cwd)
     if call := git_call(words, cwd):
+        check_git_c(words, *call[:2])
         check_git(*call)
 
 
@@ -1091,6 +1256,59 @@ def check_inside(paths: list[Path], home: Path, what: str) -> None:
             continue
         if not (in_tree(path, home) and in_tree(path.resolve(), home.resolve())):
             block(f"{what} {path} is outside this subagent's own worktree {home}")
+
+
+def check_rm(
+    raw: list[str], words: list[str], cwd: Path, agent: str | None, home: Path | None
+) -> None:
+    """A builder removes only its own untracked files, each named plainly."""
+    if agent != "builder" or home is None:
+        block("only a builder runs rm, and only on its own untracked files")
+    if any(Path(t).name == "xargs" for t in raw[: len(raw) - len(words)]):
+        block("rm names its files and runs under no xargs")
+    names = words[1:]
+    if not names:
+        block("rm names at least one file")
+    for name in names:
+        if name.startswith("-") or not RM_OPERAND.fullmatch(name):
+            block(f"rm takes plain file paths, with no flag or glob, not {name!r}")
+    paths = [normal(cwd, n) for n in names]
+    check_inside(paths, home, "rm of")
+    check_pinned(names, cwd)
+    for path in paths:
+        if not exact_case(path, home):
+            block(f"rm names each path in its case on disk, and {path} does not")
+        if path.is_symlink() or not path.is_file():
+            block(f"rm removes only a regular file, and {path} is not one")
+    check_untracked(paths, home)
+
+
+def check_untracked(paths: list[Path], home: Path) -> None:
+    """Git lists each path as untracked, and no index entry matches it in any case."""
+    rel = sorted({str(p.relative_to(home)) for p in paths})
+    listed = git_must(home, "ls-files", "--others", "--exclude-standard", "--", *rel)
+    if sorted(set(listed.splitlines())) != rel:
+        block("rm removes only files git lists as untracked and not ignored")
+    icase = [f":(icase){r}" for r in rel]
+    if git_must(home, "ls-files", "--cached", "--", *icase):
+        block("rm removes no file the index holds, in any case")
+
+
+def exact_case(path: Path, home: Path) -> bool:
+    """Whether each part of path below home is listed, in that case, in its folder.
+
+    A macOS disk ignores case, so `SRC/x.py` opens the tracked `src/x.py`
+    while git and the pin rules read it as another, untracked path.
+    """
+    folder = home
+    for part in path.relative_to(home).parts:
+        try:
+            if part not in {child.name for child in folder.iterdir()}:
+                return False
+        except OSError:
+            return False
+        folder = folder / part
+    return True
 
 
 def check_home_segment(raw: list[str], words: list[str], cwd: Path, home: Path) -> None:
@@ -1112,9 +1330,11 @@ def check_home_segment(raw: list[str], words: list[str], cwd: Path, home: Path) 
         return
     sub, args, where = call
     check_inside([where], home, "git in")
+    outputs = [resolve(where, p) for p in git_write_paths(sub, args)]
+    check_inside(outputs, home, "git output")
     if sub == "worktree" and args[:1] != ["list"]:
         block("a builder or reviewer runs only git worktree list")
-    if sub == "branch" and set(args) & BRANCH_DROP_FLAGS:
+    if sub == "branch" and short_flags(args) & BRANCH_DROP_FLAGS:
         block("a builder or reviewer deletes or renames no branch; the lead does that")
 
 
@@ -1132,6 +1352,7 @@ def check_bash(
             block("commands may not name .env, .envrc or .databrickscfg files")
         words = command_words(raw)
         check_env_dump(raw, words)
+        check_git_env(raw, words)
         if not words:
             continue
         if words[0] in CD_WORDS and len(words) > 1:
@@ -1140,6 +1361,8 @@ def check_bash(
                 check_inside([cwd], home, "cd to")
             continue
         check_uv(raw, cwd)
+        if words[0] == "rm":
+            check_rm(raw, words, cwd, agent, home)
         if home is not None:
             check_home_segment(raw, words, cwd, home)
         if agent == "reviewer":

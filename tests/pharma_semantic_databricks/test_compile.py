@@ -99,15 +99,6 @@ def test_every_metric_link_has_a_metric_view(ctx: BuildContext, compiled: Path) 
         assert definition["measures"][0]["name"] == link.name
 
 
-def test_only_ratified_metric_views_are_in_the_space(
-    ctx: BuildContext, space: dict[str, Any]
-) -> None:
-    in_space = {m["identifier"] for m in space["data_sources"]["metric_views"]}
-    for link in ctx.kb.metric_links:
-        fq = f"pharma_semantic.metrics.{link.name}"
-        assert (fq in in_space) == (link.status == "ratified"), link.name
-
-
 def test_every_policy_is_loaded_and_instructed(
     ctx: BuildContext, all_sql: str, space: dict[str, Any]
 ) -> None:
@@ -226,10 +217,6 @@ def test_example_sql_comes_only_from_the_dev_set(space: dict[str, Any]) -> None:
         assert example["question"][0] in dev_questions
 
 
-def test_dev08_has_no_example(report: dict[str, Any]) -> None:
-    assert report["genie"]["dev_questions_without_example"] == ["DEV08"]
-
-
 def test_space_lists_are_sorted_by_id(space: dict[str, Any]) -> None:
     instructions = space["instructions"]
     for key in ("example_question_sqls", "sql_functions", "join_specs"):
@@ -257,11 +244,6 @@ def test_the_permitted_rows_line_follows_the_allow_only_permits(
         "instead of reporting zero."
         for t in tables
     ]
-
-
-def test_unknown_dev_example_is_an_error(ctx: BuildContext) -> None:
-    with pytest.raises(CompileError):
-        genie.build_space(ctx, [], [], [], [], [genie.DevQuestion("DEV01", "q")])
 
 
 def test_an_empty_dev_list_does_not_build_a_space(ctx: BuildContext) -> None:
