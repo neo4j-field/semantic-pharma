@@ -2,6 +2,7 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
+| `wp/x-stage-mypy-o6` | X (Stage mypy) | `docs/b2/briefs/x-stage-mypy-o6.md` | `tests/pharma_semantic_databricks/live_deploy/test_sql_and_genie.py`, `tests/scripts/test_live_bench.py`, `tests/scripts/test_question_set.py` | building | none | 0 |
 
 **Merged in O6:**
 - **`x-ic-goal-members`:** The read-only ic_goal group membership check merged at b2 93820a3. The body hash is in the audit log.
