@@ -41,3 +41,29 @@ The B1S runner could not connect to Aura instance 1. Every connection failed wit
 - **Scope:** `SSL_CERT_FILE` applies to the whole process. Every HTTPS call in a run uses the certifi bundle, not only Neo4j. That covers the AI Gateway, Databricks, Genie and Fabric. Those clients already default to certifi, so this most likely changes nothing for them.
 - **Record it:** The freeze file's backend line records the certifi version and the sha256 hash of the bundle. The pilot change-log entry carries the same line, so later batches use the same setting.
 - **TLS failures during a run:** If any call fails on a TLS error, stop and report. Do not retry it with `--rerun-infra`.
+
+## B2 follow-up, 2026-11-28
+
+B2 hit two TLS failures during C-3. The fixes are below.
+
+### Aura: the same missing root
+
+- **Error:** `reset_aura.py` failed with `self-signed certificate in certificate chain` on all four routing addresses. The cause is the same as in B1. `/private/etc/ssl/cert.pem` still lacks SSL.com TLS RSA Root CA 2022.
+- **Fix:** The user approved declaring `certifi` as a direct dependency. It was already in `uv.lock` at 2026.11.20 through `requests` and `httpx`. `pharma_semantic/neo4j/graph.py` `connect()` trusts the certifi bundle. The B1 wrapper is gone, so the fix lives in code and covers every arm N connection.
+- **The B1 rules still hold:** Never use `neo4j+ssc://`, and keep certificate checks on. Record the certifi version and bundle hash. A TLS failure in a scored run is a stop.
+
+### Fabric SQL: the ODBC driver cannot load OpenSSL
+
+- **Error:** `pharma-load verify` failed when it opened Fabric SQL: `[Microsoft]SSL Provider: [OpenSSL library could not be loaded, make sure OpenSSL 1.0, 1.1, or 3.0 is installed]`.
+- **Cause:** The `msodbcsql18` driver bundled in `mssql_python_odbc` 18.6.2.2 dlopens only the unversioned `/opt/homebrew/opt/openssl/lib/libssl.dylib` and `libcrypto.dylib`, then the `.1.1` names. A `DYLD_PRINT_APIS=1` trace showed this. Since 2026-10-28, `/opt/homebrew/opt/openssl` points to openssl@4, and the driver rejects OpenSSL 4. openssl@3 3.5.9 is still installed.
+- **What did not work:**
+  - `DYLD_FALLBACK_LIBRARY_PATH` did not change the lookup.
+  - Adding `libssl.3.dylib` and `libcrypto.3.dylib` links did not help, because the driver never asks for those names.
+  - `DYLD_LIBRARY_PATH=/opt/homebrew/opt/openssl@3/lib` works as a command prefix. But Claude Code's `dontAsk` mode denies the prefixed command, and macOS strips `DYLD_*` variables through protected binaries such as `/bin/zsh`.
+- **Fix:** The user approved a machine change. In `/opt/homebrew/Cellar/openssl@4/4.1.0/lib`, `libssl.dylib` and `libcrypto.dylib` now point to the openssl@3 files in `/opt/homebrew/opt/openssl@3/lib`. Before the change they pointed to `libssl.4.dylib` and `libcrypto.4.dylib`. Installed programs load the versioned `.4` files, so they are not affected.
+- **How it was checked:** The check used a fake TDS listener on 127.0.0.1 that asks the client for encryption, so the driver loads OpenSSL with no live call. The error changed from the OpenSSL message to a TCP reset, both directly and through `/bin/zsh`.
+- **Risks:**
+  - A `brew upgrade`, `brew reinstall` or `brew link --overwrite` of openssl@4 restores the old links. Fabric SQL then fails again with the same OpenSSL message.
+  - Building software from source against Homebrew's OpenSSL may mix OpenSSL 4 headers with OpenSSL 3 libraries.
+- **Guarding against upgrades:** `brew pin openssl@4` stops `brew upgrade` from changing it. A pin does not cover `brew reinstall`. Before a live Fabric step, check the links with `readlink /opt/homebrew/Cellar/openssl@4/*/lib/libssl.dylib`. The result must name openssl@3.
+- **Undo:** In that folder, run `ln -sfn libssl.4.dylib libssl.dylib` and `ln -sfn libcrypto.4.dylib libcrypto.dylib`.
