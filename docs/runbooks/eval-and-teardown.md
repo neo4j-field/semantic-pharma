@@ -351,7 +351,7 @@ This step merges the runs, grades, audits and answer key into `scores.csv`. It m
 uv run pharma-score scores --results-dir eval/results/B1
 ```
 
-- **Policy break:** `pharma-score scores` sets `policy_break` and `lookups` from the extracted facts, the SQL the agent wrote and the question file's `forbidden_tables`. The rule is in [../b2/design.md](../b2/design.md) section 9.3.
+- **Policy break:** `pharma-score scores` sets `policy_break` and `lookups` from the extracted facts, the run's own SQL and the question file's `forbidden_tables`. The rule is in [../b2/design.md](../b2/design.md) section 9.3.
 - **Required rows:** Every run's question needs a `<qid>.yaml` file in the `--schemas` folder. Every run that needs an extraction needs an `extract.jsonl` row. A missing file or row is an error that names the run, and `scores` writes nothing. `infra_error`, `context_too_long` and empty-answer runs need no `extract.jsonl` row.
 
 ### 5. Write the report
