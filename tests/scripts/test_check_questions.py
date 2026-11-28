@@ -1037,10 +1037,11 @@ def test_rows_turn_into_a_fact_value(kind: str, sql: str, value: object) -> None
         cursor = con.execute(sql)
         cells = [row[0] for row in cursor.fetchall()]
         width = len(cursor.description or ())
-        for call in (
+        calls: tuple[Callable[[], object], ...] = (
             lambda: check_questions.fact_value(con, kind, sql),
             lambda: check_questions.fact_shape(kind, width, cells),
-        ):
+        )
+        for call in calls:
             if value is ValueError:
                 with pytest.raises(ValueError, match=kind):
                     call()

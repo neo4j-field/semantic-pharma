@@ -22,7 +22,7 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from neo4j import Driver, GraphDatabase
@@ -157,7 +157,8 @@ def test_load_statements_seek_the_key_index(
     for name, text in cypher.load_file(cypher.LOAD_FILE).items():
         filled = build.with_labels(text, sample[name])
         explain = filled.replace("CYPHER 25\n", "CYPHER 25 EXPLAIN\n", 1)
-        ops = _operators(neo4j_driver.execute_query(explain, sample[name]).summary.plan)
+        plan = neo4j_driver.execute_query(explain, sample[name]).summary.plan
+        ops = _operators(cast("dict[str, Any]", plan))
         # A prune reads every node of its label, to catch nodes with no key.
         prune = name.startswith("prune_")
         seek = prune or any("IndexSeek" in op or op == "MergeUniqueNode" for op in ops)

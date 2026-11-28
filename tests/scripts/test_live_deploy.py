@@ -14,6 +14,7 @@ import yaml
 from pharma_infra.core.context import Context
 from pharma_infra.databricks.warehouse import SHARED_WAREHOUSE_ID
 from pharma_load.engines import EngineError
+from pharma_semantic.databricks.deploy import select_steps
 
 _LIVE = Path(__file__).resolve().parents[2] / "scripts" / "live"
 _ENV = {
@@ -23,12 +24,14 @@ _ENV = {
     "PHARMA_DBX_FOREIGN_CATALOG": "supply_b2",
 }
 KEY = 98765
-FACT = {"name": "total", "type": "value", "tolerance": {"abs": 0.5}}
+FACT: dict[str, object] = {"name": "total", "type": "value", "tolerance": {"abs": 0.5}}
 FACT |= {"weight": "main", "key_source": "sql", "prompt": "Quote the sum."}
 FACT |= {"key": KEY, "sql": "sql/CQ01.ref.sql"}
 SPEC = FACT | {"name": "rule", "key_source": "spec", "sql": "sql/CQ01.ref-2.sql"}
-ROUTE = {"tables_of_record": {}, "decoy_tables": [], "crossing_keys": []}
-QUESTION = {"id": "CQ01", "set": "dev", "skill": "C1", "difficulty": "easy"}
+ROUTE: dict[str, object] = {"tables_of_record": {}, "decoy_tables": []}
+ROUTE |= {"crossing_keys": []}
+QUESTION: dict[str, object] = {"id": "CQ01", "set": "dev", "skill": "C1"}
+QUESTION |= {"difficulty": "easy"}
 QUESTION |= {"platforms": ["databricks", "fabric"], "hop_count": 0, "role": "r"}
 QUESTION |= {"w_answerable": True, "w_answerable_note": "n", "tool_shaped": None}
 QUESTION |= {"author": "Claude", "purpose": [], "question": "Which hidden sum?"}
@@ -60,17 +63,25 @@ def _space(warehouse_id: str) -> SimpleNamespace:
     return SimpleNamespace(genie=SimpleNamespace(get_space=lambda space_id: space))
 
 
-DONE = ["guard", "settings", "sign in", "deploy"]
+DONE = ["guard", "settings", "sign in"]
+PASS = [0, 0, 0, 0]
+SELECTIONS = [
+    ["--only", "build"],
+    ["--only", "metadata"],
+    ["--section", "domains"],
+    ["--section", "genie"],
+]
 
 
 @pytest.mark.parametrize(
-    ("refused", "warehouses", "deploy_code", "steps"),
+    ("refused", "warehouses", "deploy_codes", "steps"),
     [
-        (True, ("wh-bench", "wh-bench"), 0, ["guard"]),
-        (False, (SHARED_WAREHOUSE_ID, "wh-bench"), 0, ["guard", "settings"]),
-        (False, ("wh-bench", SHARED_WAREHOUSE_ID), 0, DONE[:3]),
-        (False, ("wh-bench", "wh-bench"), 2, DONE),
-        (False, ("wh-bench", "wh-bench"), 0, [*DONE, "key check"]),
+        (True, ("wh-bench", "wh-bench"), PASS, ["guard"]),
+        (False, (SHARED_WAREHOUSE_ID, "wh-bench"), PASS, ["guard", "settings"]),
+        (False, ("wh-bench", SHARED_WAREHOUSE_ID), PASS, DONE),
+        (False, ("wh-bench", "wh-bench"), [2], [*DONE, "deploy"]),
+        (False, ("wh-bench", "wh-bench"), [0, 0, 2], [*DONE, *["deploy"] * 3]),
+        (False, ("wh-bench", "wh-bench"), PASS, [*DONE, *["deploy"] * 4, "key check"]),
     ],
 )
 def test_guard_refusals_and_a_failed_deploy_stop_before_the_key_check(  # noqa: PLR0913, PLR0917
@@ -78,12 +89,13 @@ def test_guard_refusals_and_a_failed_deploy_stop_before_the_key_check(  # noqa: 
     script: ModuleType,
     refused: bool,
     warehouses: tuple[str, str],
-    deploy_code: int,
+    deploy_codes: list[int],
     steps: list[str],
 ) -> None:
-    """``warehouses`` is the configured warehouse and the Genie space's warehouse."""
+    """``warehouses`` is the configured warehouse and the Genie space's warehouse.
+    ``deploy_codes`` holds each deploy call's exit code, in order."""
     calls: list[str] = []
-    argv: list[str] = []
+    argv: list[list[str]] = []
 
     def ready() -> None:
         calls.append("guard")
@@ -101,21 +113,28 @@ def test_guard_refusals_and_a_failed_deploy_stop_before_the_key_check(  # noqa: 
 
     def deploy(args: list[str]) -> int:
         calls.append("deploy")
-        argv.extend(args)
-        return deploy_code
+        argv.append(args)
+        return deploy_codes[len(argv) - 1]
+
+    def key_check(ctx: Context) -> int:
+        calls.append("key check")
+        return 0
 
     monkeypatch.setattr(script.guard, "require_ready", ready)
     monkeypatch.setattr(script.Context, "create", create)
     monkeypatch.setattr(script.cli, "main", deploy)
-    monkeypatch.setattr(script, "key_check", lambda ctx: calls.append("key check") or 0)
+    monkeypatch.setattr(script, "key_check", key_check)
     with pytest.raises(SystemExit) as stop:
         script.main()
     assert calls == steps
     assert (stop.value.code == 0) is ("key check" in steps)
-    if argv:
+    if argv and deploy_codes[-1]:
+        assert stop.value.code == f"deploy failed with exit code {deploy_codes[-1]}"
+    assert [args[-2:] for args in argv] == SELECTIONS[: len(argv)]
+    for args in argv:
         root = script.guard.ROOT
-        assert argv[0] == "deploy"
-        options = dict(zip(argv[1::2], argv[2::2], strict=True))
+        assert args[0] == "deploy"
+        options = dict(zip(args[1:-2:2], args[2:-2:2], strict=True))
         assert options["--manifest"] == str(root / "data" / "manifest.json")
         assert options["--data"] == str(root / "data")
         assert sorted(options) == [
@@ -126,6 +145,20 @@ def test_guard_refusals_and_a_failed_deploy_stop_before_the_key_check(  # noqa: 
         ]
         assert all(Path(p).is_relative_to(root) for p in options.values())
         assert all(Path(p).is_absolute() for p in options.values())
+
+
+def test_no_deploy_call_runs_the_knowledge_pages(script: ModuleType) -> None:
+    """Each call's filters, applied to a plan with one step per section."""
+    sections = [("build", "schemas"), ("metadata", "tag_policies")]
+    sections += [("knowledge", s) for s in ("domains", "pages", "genie")]
+    plan = {"steps": [{"phase": p, "section": s} for p, s in sections]}
+    ran = []
+    for args in script.deploy_argv():
+        assert "pages" not in args
+        parsed = script.cli._parser().parse_args(args)
+        selected = select_steps(plan, only=parsed.only, section=parsed.section)
+        ran += [step["section"] for _, step in selected]
+    assert ran == ["schemas", "tag_policies", "domains", "genie"]
 
 
 class FakeEngine:
@@ -145,7 +178,7 @@ class FakeEngine:
 A = "question-author/author"
 G = "codex/gpt-fallback"
 DBX = "SELECT SUM(units) FROM pharma_b2.core.sales CROSS JOIN supply_b2.dbo.stock"
-ONE = ([DBX], [])
+ONE: tuple[list[str], list[str]] = ([DBX], [])
 WRITE = {"ref": "DELETE FROM pharma_demo.core.sales WHERE units > 0"}
 TRUE = FACT | {"type": "boolean", "tolerance": "exact", "key": True}
 FABRIC_BOOL = {"platforms": ["fabric"], "answer_schema": [TRUE]}

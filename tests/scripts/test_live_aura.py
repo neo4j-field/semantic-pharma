@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from types import ModuleType
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -94,7 +94,8 @@ def test_refusals_exit_before_settings_or_a_connection(
     with pytest.raises(SystemExit, match=message) as exc:
         script.main()
     assert exc.value.code not in (0, None)
-    assert fakes.settings_loads == fakes.connects == fakes.writes == []
+    connects = cast("list[object]", fakes.connects)
+    assert fakes.settings_loads == connects == fakes.writes == []
 
 
 def test_resets_scored_behind_the_recorded_id(
