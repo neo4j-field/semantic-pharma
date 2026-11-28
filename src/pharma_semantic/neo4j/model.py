@@ -66,6 +66,7 @@ NODE_SPECS: tuple[NodeSpec, ...] = (
     NodeSpec("Policy", "id"),
     NodeSpec("DataProduct", "id"),
     NodeSpec("Report", "name"),
+    NodeSpec("CertifiedQuery", "name"),
     # reference data
     NodeSpec("ReferenceSet", "name"),
     NodeSpec("ReferenceRow", "id"),
@@ -118,6 +119,7 @@ REL_SPECS: tuple[RelSpec, ...] = (
     RelSpec("PUBLISHES", "Team", "Report"),
     RelSpec("READS", "Report", "Table"),
     RelSpec("HAS_METRIC", "Report", "Metric"),
+    RelSpec("READS", "CertifiedQuery", "Table"),
     # reference data
     RelSpec("HAS_ROW", "ReferenceSet", "ReferenceRow"),
     RelSpec("GOVERNED_BY", "ReferenceSet", "BusinessRule"),

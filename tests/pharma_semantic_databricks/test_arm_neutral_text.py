@@ -20,6 +20,8 @@ from pathlib import Path
 from typing import Any
 
 from pharma_eval.agent.prompts import DATABRICKS_SUFFIX
+from pharma_semantic.neo4j.tools import NeoTools
+from pharma_semantic.shared.tool_contract import ARM_N_TOOLS as CONTRACT_TOOLS
 
 ARM_N_WORDS = re.compile(r"\barm N\b|neo4j|mirrors the", re.IGNORECASE)
 ARM_N_TOOLS = re.compile(
@@ -27,10 +29,8 @@ ARM_N_TOOLS = re.compile(
     r"|check_policy)\b(?!\.\w|\(| function)"
 )
 SHARED_KNOWLEDGE = (
-    # BR-LEAD-01 and the supply domain instructions in semantic/shared/knowledge
-    # name a tool both arms have under this name. Both arms read these words.
-    "Use get_lead_times for the stage durations",
-    "use trace_supply_exposure or explicit self-joins",
+    # A certified query's file name is arm D's function name. Both arms read it.
+    "the certified query `trace_supply_exposure`",
 )
 SQL_TEXT = re.compile(r"'(?:[^'\\]|\\.|'')*'|--[^\n]*")
 
@@ -100,13 +100,17 @@ def test_the_scan_sees_each_kind_of_arm_n_mention() -> None:
         "WHERE r.set_name = get_reference.set_name",
         "Use uc_get_reference.",
         "The check_policy function reads it.",
-        "Supply recovers at the DC. Use get_lead_times for the stage durations.",
+        "Walk the BOM; use the certified query `trace_supply_exposure`.",
     ):
         assert not _findings(text), text
 
 
-def test_the_shared_knowledge_words_are_still_in_the_knowledge() -> None:
+def test_the_knowledge_names_no_tool_arm_n_lacks(arm_n: NeoTools) -> None:
     knowledge = Path(__file__).resolve().parents[2] / "semantic" / "shared"
     text = " ".join(p.read_text() for p in (knowledge / "knowledge").glob("*.yaml"))
     for allowed in SHARED_KNOWLEDGE:
         assert allowed in text, allowed
+    gone = ({"get_lead_times"} | set(CONTRACT_TOOLS)) - set(arm_n.registry())
+    assert gone == {"get_lead_times", "trace_supply_exposure"}
+    text = re.sub(r"the certified query `\w+`", "", text)
+    assert not [w for w in sorted(gone) if re.search(rf"\b{w}\b", text)]

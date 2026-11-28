@@ -90,6 +90,7 @@ class PlanGraph:
             "context_products": self._context_products,
             "context_tables": self._context_tables,
             "context_decisions": self._context_decisions,
+            "context_certified": self._context_certified,
             "policy_roles": self._policy_roles,
             "policy_tables": self._policy_tables,
             "policy_rules": self._policy_rules,
@@ -303,6 +304,13 @@ class PlanGraph:
         # with the reference data.
         assert not self.nodes("DecisionTrace"), "PlanGraph models no decisions"
         return []
+
+    def _context_certified(self, params: Row) -> list[Row]:
+        return [
+            {"name": key, **q}
+            for key, q in self.nodes("CertifiedQuery").items()
+            if {*params["tables"]} & {*self.ends("READS:CertifiedQuery->Table", key)}
+        ]
 
     def _policy_roles(self, _: Row) -> list[Row]:
         return [{"role": name} for name in sorted(self.nodes("Role"))]

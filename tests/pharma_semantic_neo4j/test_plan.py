@@ -14,6 +14,7 @@ from pharma_semantic.neo4j.build import BuildInputs, build_plan
 from pharma_semantic.neo4j.catalog import table_aliases
 from pharma_semantic.neo4j.model import NODE_KEYS, LoadPlan, PlanError
 from pharma_semantic.neo4j.reference import ReferenceDataError
+from pharma_semantic.shared.certified import load_certified
 from pharma_semantic.shared.knowledge import load_knowledge
 from pharma_semantic.shared.manifest import Manifest
 
@@ -169,6 +170,19 @@ def test_reference_rows_and_decision_trace(plan: LoadPlan) -> None:
     assert used["DataProduct"] == ["supply-network"]
     assert plan.has_node("LeadTime", "material:RM-221")
     assert plan.has_node("LeadTime", "type:FILL")
+
+
+def test_each_certified_query_is_a_node_that_reads_its_tables(plan: LoadPlan) -> None:
+    reads: set[tuple[str, str]] = set()
+    for q in load_certified():
+        want = {"description": q.description, "text": q.text, "inputs": [*q.inputs]}
+        assert plan.nodes["CertifiedQuery"][q.name]["props"] == want, q.name
+        reads |= {(q.name, t) for t in q.tables}
+    rows = plan.rel_rows("READS:CertifiedQuery->Table")
+    ends = {(r["start"], r["end"]) for r in rows}
+    # Each end is a Table key: a Fabric table's fqName, found from its federated name.
+    assert all(plan.has_node("Table", e) for _, e in ends)
+    assert {(s, e.lower()) for s, e in ends} == reads
 
 
 def test_plan_holds_no_source_rows(inputs: BuildInputs, plan: LoadPlan) -> None:

@@ -166,7 +166,7 @@ Market share always divides by the brand's market definition (pharma_demo.biz.mk
 
 ### supply metrics
 
-The BOM is up to 9 levels deep and the Fabric SQL endpoint has no recursive CTEs; use trace_supply_exposure or explicit self-joins. Only QUALIFIED_FLG = 'Y' suppliers count as sources. NDCs here are dashed; strip dashes to join Databricks.
+The BOM is up to 9 levels deep and the Fabric SQL endpoint has no recursive CTEs; use the certified query `trace_supply_exposure` or explicit self-joins. Only QUALIFIED_FLG = 'Y' suppliers count as sources. NDCs here are dashed; strip dashes to join Databricks.
 
 #### late_ship_rate
 
@@ -229,7 +229,7 @@ During a Lacrivia shortage the approved company substitute is Cyclosporine OS 0.
 
 Owner: Supply Planning. Concepts: Material, Plant, PurchaseOrder.
 
-Supply recovers at the DC only after every downstream stage completes: supplier transit, make and QC at each BOM level, QC release of the finished good (incl. 14-day sterility test for ophthalmics) and DC transit. Use get_lead_times for the stage durations (MES standard times).
+Supply recovers at the DC only after every downstream stage completes: supplier transit, make and QC at each BOM level, QC release of the finished good (incl. 14-day sterility test for ophthalmics) and DC transit. Use the `lead_times` reference set for the stage durations (MES standard times) and the certified query `shortest_bom_path` for the stages.
 
 ## Policies
 
@@ -305,7 +305,7 @@ From Supplier to Material, on fabric.
 
 A supplier supplies a material (supply_demo.dbo.supplier_material); follow current BOM edges from CHILD_MATERIAL_ID to PARENT_MATERIAL_ID repeatedly until MATERIAL_TYP = 'FG'. Depth varies by franchise (up to 10); tier-2 raw materials reach ophthalmic finished goods at depth 5. Ignore superseded rows (EFF_TO < today). Do not use supply_demo.dbo.bom_flat_legacy.
 
-- **Key transform:** walk current BOM (EFF_TO >= today) child -> parent up to 10 levels (no recursive CTEs in Fabric); use trace_supply_exposure
+- **Key transform:** walk current BOM (EFF_TO >= today) child -> parent up to 10 levels (no recursive CTEs in Fabric); use the certified query `trace_supply_exposure`
 - **Most levels:** 10
 - **Steps:** `supply_demo.dbo.supplier_material.SUPPLIER_ID` then `supply_demo.dbo.supplier_material.MATERIAL_ID` then `supply_demo.dbo.bom.CHILD_MATERIAL_ID` then `supply_demo.dbo.bom.PARENT_MATERIAL_ID` then `supply_demo.dbo.material.MATERIAL_TYP`
 

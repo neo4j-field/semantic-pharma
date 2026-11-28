@@ -116,6 +116,12 @@ MATCH (n:Report)
 WHERE n.name IS NULL OR NOT n.name IN $keys
 DETACH DELETE n
 
+// name: prune_CertifiedQuery
+CYPHER 25
+MATCH (n:CertifiedQuery)
+WHERE n.name IS NULL OR NOT n.name IN $keys
+DETACH DELETE n
+
 // name: prune_ReferenceSet
 CYPHER 25
 MATCH (n:ReferenceSet)

@@ -13,6 +13,7 @@ CONTEXT_KEYS = {
     "tables",
     "policies",
     "prior_decisions",
+    "certified_queries",
 }
 CONTEXT_POLICY_KEYS = {
     "policy",
