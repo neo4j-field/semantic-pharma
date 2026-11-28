@@ -20,7 +20,7 @@ cross". A run whose Genie SQL is missing gets no recall and no decoy use.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -156,6 +156,37 @@ def _crossing(uses: bool, other: list[frozenset[str]]) -> str:
     return "did not cross"
 
 
+def _reads(
+    statement: ExecutedStatement,
+) -> Iterator[tuple[list[frozenset[str]], frozenset[str]]]:
+    """For each part that is not a lookup: the tables of the certified files it
+    uses, and the other tables it reads."""
+    for tree in _statements(statement.sql):
+        if _uses(tree)[0]:
+            continue
+        norm = _norm(tree)
+        if same := [c.tables for c in _certified() if _same(c.tree, norm)]:
+            yield same, frozenset()
+            continue
+        calls = _calls(tree)
+        used = [c.tables for c in _certified() if c.name in calls]
+        yield used, _tables(tree, statement.platform)
+
+
+def sql_use(statements: Sequence[ExecutedStatement]) -> tuple[bool | None, str]:
+    """Whether the first data statement by started_at succeeded, None with no data
+    statement, and the run's SQL origins sorted and joined with ";". A data
+    statement names a table outside a lookup, or does not parse."""
+    sent = [
+        s for s in sorted(statements, key=lambda s: s.started_at) if s.agent_written
+    ]
+    parts = [[_uses(tree) for tree in _statements(s.sql)] for s in sent]
+    data = [not p or any(names for lookup, names in p if not lookup) for p in parts]
+    first = next((s.error is None for s, d in zip(sent, data, strict=True) if d), None)
+    origins = {"certified" if any(u for u, _ in _reads(s)) else s.source for s in sent}
+    return first, ";".join(sorted(origins))
+
+
 def route_score(
     route_key: RouteKey,
     statements: Sequence[ExecutedStatement],
@@ -167,18 +198,10 @@ def route_score(
     used: list[frozenset[str]] = []
     other: list[frozenset[str]] = []
     for statement in statements:
-        if not statement.agent_written:
-            continue
-        for tree in _statements(statement.sql):
-            if _uses(tree)[0]:
-                continue
-            norm = _norm(tree)
-            if same := [c.tables for c in _certified() if _same(c.tree, norm)]:
-                used += same
-                continue
-            calls = _calls(tree)
-            used += [c.tables for c in _certified() if c.name in calls]
-            other.append(_tables(tree, statement.platform))
+        if statement.agent_written:
+            for certified, tables in _reads(statement):
+                used += certified
+                other.append(tables)
     read = frozenset().union(*used, *other)
     record = [t for tables in route_key.tables_of_record.values() for t in tables]
     recall = sum(t in read for t in record) / len(record) if record else None

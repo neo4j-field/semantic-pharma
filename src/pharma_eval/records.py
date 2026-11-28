@@ -72,6 +72,10 @@ NEW_SCORES_COLUMNS: tuple[str, ...] = (
     "route_recall",
     "decoy_use",
     "crossing",
+    "first_sql_ok",
+    "sql_origins",
+    "gov04_deprecated",
+    "gov04_sandbox",
 )
 
 SCORES_COLUMNS: tuple[str, ...] = ORIGINAL_SCORES_COLUMNS + NEW_SCORES_COLUMNS

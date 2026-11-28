@@ -8,6 +8,11 @@ counts and the route recall, decoy use and crossing label. No column holds a
 table name, a key or a value. The run's own SQL leaves out the harness's
 describe_table samples.
 
+- first_sql_ok: whether the first data statement by started_at succeeded.
+- sql_origins: the run's SQL origins, from agent, genie and certified, joined by ";".
+- gov04_deprecated: the audit's POL-GOV-04 hits on a deprecated table.
+- gov04_sandbox: the audit's POL-GOV-04 hits on a sandbox schema.
+
 A run whose last attempt failed for an infra reason gets the verdict
 ``infra_error``, and a run whose conversation outgrew the context window gets
 ``context_too_long``. Both score 0 with no extraction. A run with an empty final
@@ -27,9 +32,11 @@ from pharma_eval.agent.config import ConfigError
 from pharma_eval.agent.cost import Usage
 from pharma_eval.records import CONTEXT_TOO_LONG, SCORES_COLUMNS, RunRecord
 from pharma_eval.scoring.answer_schema import AnswerSchema
+from pharma_eval.scoring.audit_models import Violation
+from pharma_eval.scoring.auditor import gov04_kinds
 from pharma_eval.scoring.compare import score_run
 from pharma_eval.scoring.extract import Extraction
-from pharma_eval.scoring.route import RouteKey, route_score
+from pharma_eval.scoring.route import RouteKey, route_score, sql_use
 
 INFRA_VERDICT = "infra_error"
 VERDICTS = {1.0: "correct", 0.5: "partial", 0.0: "incorrect"}
@@ -54,13 +61,9 @@ def read_jsonl(path: Path) -> dict[str, dict[str, Any]]:
     """Rows keyed by run_id. A later row for the same run replaces an earlier one."""
     if not path.exists():
         return {}
-    out = {}
-    with path.open(encoding="utf-8") as handle:
-        for line in handle:
-            if line.strip():
-                row = json.loads(line)
-                out[str(row["run_id"])] = row
-    return out
+    lines = path.read_text(encoding="utf-8").splitlines()
+    rows = [json.loads(line) for line in lines if line.strip()]
+    return {str(row["run_id"]): row for row in rows}
 
 
 def read_extracts(path: Path) -> dict[str, Extraction]:
@@ -75,12 +78,9 @@ def read_extracts(path: Path) -> dict[str, Extraction]:
 
 def write_jsonl(path: Path, rows: Iterable[dict[str, Any]]) -> int:
     path.parent.mkdir(parents=True, exist_ok=True)
-    count = 0
-    with path.open("w", encoding="utf-8") as handle:
-        for row in rows:
-            handle.write(json.dumps(row, sort_keys=True) + "\n")
-            count += 1
-    return count
+    lines = [json.dumps(row, sort_keys=True) + "\n" for row in rows]
+    path.write_text("".join(lines), encoding="utf-8")
+    return len(lines)
 
 
 def _cell(value: Any) -> Any:
@@ -154,6 +154,10 @@ def score_row(
         "replicate": record.replicate,
         "started_at": record.started_at,
     } | _scored(record, schema, extraction)
+    row["first_sql_ok"], row["sql_origins"] = sql_use(record.executed_sql)
+    if (violations := audit.get("violations")) is not None:
+        kinds = gov04_kinds(Violation(**v) for v in violations)
+        row["gov04_deprecated"], row["gov04_sandbox"] = kinds
     return {column: _cell(row.get(column)) for column in SCORES_COLUMNS}
 
 

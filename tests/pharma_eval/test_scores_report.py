@@ -28,6 +28,7 @@ from pharma_eval.agent.runner import Runner, RunSpec
 from pharma_eval.questions import load_questions
 from pharma_eval.records import (
     CONTEXT_TOO_LONG,
+    NEW_SCORES_COLUMNS,
     SCORES_COLUMNS,
     Arm,
     ExecutedStatement,
@@ -35,6 +36,7 @@ from pharma_eval.records import (
     append_run,
     read_runs,
 )
+from pharma_eval.scoring.auditor import AuditCall, AuditStatement
 from pharma_eval.scoring.cli import main as score_main
 from pharma_eval.scoring.report import FLOOR, N_BOOT, SEED, build_report, holm
 from pharma_eval.scoring.scores import (
@@ -45,7 +47,8 @@ from pharma_eval.scoring.scores import (
 )
 from pharma_semantic.shared.tool_contract import Platform
 
-from .scores_fixtures import _MANIFEST_HASH, _record, _section, _too_long
+from .audit_fixtures import AUDITOR
+from .scores_fixtures import _MANIFEST_HASH, _record, _section
 
 FORBIDDEN = "pharma_demo.raw_3p.pathpt_lvl"
 UNITS = {"name": "units", "type": "value", "tolerance": "exact", "key": 4217}
@@ -79,16 +82,12 @@ def test_latest_run_wins() -> None:
     assert latest_runs([first, second]) == [second]
 
 
-def _statement(tool: str, sql: str) -> ExecutedStatement:
-    return ExecutedStatement(
-        platform=Platform.DATABRICKS,
-        sql=sql,
-        principal="sp-comp",
-        started_at="2026-11-01T12:00:01+00:00",
-        source="agent",
-        rows_returned=3,
-        tool=tool,
-    )
+def _statement(
+    tool: str, sql: str, second: int = 1, **fields: Any
+) -> ExecutedStatement:
+    at = f"2026-11-01T12:00:0{second}+00:00"
+    statement = ExecutedStatement(Platform.DATABRICKS, sql, "sp", at, "agent", 3)
+    return replace(statement, tool=tool, **fields)
 
 
 def test_statements_keep_their_tool_and_old_ones_count_as_the_agents(
@@ -101,13 +100,14 @@ def test_statements_keep_their_tool_and_old_ones_count_as_the_agents(
     )
     append_run(path, record)
     old = json.loads(record.to_json())
-    del old["executed_sql"][0]["tool"]
+    del old["executed_sql"][0]["tool"], old["stop_reason"]
     path.write_text(path.read_text() + json.dumps(old) + "\n")
     new, legacy = read_runs(path)
     assert new.executed_sql[0].tool == "describe_table"
     assert not new.executed_sql[0].agent_written
     assert legacy.executed_sql[0].tool == ""
     assert legacy.executed_sql[0].agent_written
+    assert (legacy.stop_reason, legacy.context_too_long) == ("", False)
 
 
 def _run(*sql: str, tool: str = "run_sql", **fields: Any) -> RunRecord:
@@ -203,6 +203,62 @@ def test_scores_scores_each_run_kind(
     assert "4217" not in text and "pathpt" not in text and "product" not in text
 
 
+UC_CALL = "SELECT * FROM pharma_semantic.tools.trace_supply_exposure('S-1', NULL)"
+
+
+def _sent(*statements: ExecutedStatement, arm: Arm = Arm.WAREHOUSE) -> RunRecord:
+    return replace(_record(f"B1_{arm}_Q1_r1", arm=arm), executed_sql=list(statements))
+
+
+def _fails_first(sql: str) -> RunRecord:
+    return _sent(_statement("run_sql", sql, error="E"), _statement("run_sql", READ, 2))
+
+
+@pytest.mark.parametrize(
+    ("record", "want"),
+    [
+        (_run(), "- - 0 0"),
+        (_fails_first("SELECT brand_nm FROM product"), "false agent 0 0"),
+        (_fails_first("SELECT brand_nm FROM ("), "false agent 0 0"),
+        (
+            _sent(
+                _statement("run_sql", READ, 5),
+                _statement("describe_table", READ),
+                _statement("run_sql", "DESCRIBE TABLE pharma_demo.core.product", 2),
+                _statement("run_sql", READ, 3, error="TABLE_NOT_FOUND"),
+            ),
+            "false agent 0 0",
+        ),
+        (
+            _sent(
+                _statement("genie_ask", READ, source="genie"),
+                _statement("uc_trace_supply_exposure", UC_CALL),
+                arm=Arm.DATABRICKS,
+            ),
+            "true certified;genie 0 0",
+        ),
+        (_run("SELECT * FROM core.pyr_shr_wk_old"), "true agent 1 0"),
+        (_run("SELECT * FROM pharma_demo.sandbox.x"), "true agent 0 1"),
+    ],
+    ids=["no sql", "bare", "no parse", "failed", "arm D", "deprecated", "sandbox"],
+)
+def test_scores_writes_the_sql_and_safety_columns(
+    tmp_path: Path, record: RunRecord, want: str
+) -> None:
+    append_run(tmp_path / "runs.jsonl", record)
+    _extract_all(tmp_path)
+    calls = [
+        AuditCall(i, s.tool, s.source, [AuditStatement(s.sql, s.error, 3)])
+        for i, s in enumerate(record.executed_sql)
+    ]
+    audit = AUDITOR.audit(record.run_id, record.arm, "FIELD_SALES", (), calls)
+    write_jsonl(tmp_path / "audit.jsonl", [audit.to_dict()])
+    schemas = str(_schema_files(tmp_path / "schemas", ["Q1"]))
+    code = score_main(["scores", "--results-dir", str(tmp_path), "--schemas", schemas])
+    [row] = read_scores(tmp_path / "scores.csv")
+    assert (code, " ".join(row[c] or "-" for c in NEW_SCORES_COLUMNS[-4:])) == (0, want)
+
+
 def test_scores_reads_only_the_schemas_folder(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -215,18 +271,6 @@ def test_scores_reads_only_the_schemas_folder(
     assert not (tmp_path / "eval").exists()
     [row] = read_scores(tmp_path / "scores.csv")
     assert (row["run_id"], row["strict"]) == ("B2_W_Q1_r1", "1")
-
-
-def test_run_records_without_a_stop_reason_still_load(tmp_path: Path) -> None:
-    path = tmp_path / "runs.jsonl"
-    old = json.loads(_record("a").to_json())
-    del old["stop_reason"]
-    path.write_text(json.dumps(old) + "\n")
-    append_run(path, _too_long("b"))
-    first, second = read_runs(path)
-    assert first.stop_reason == ""
-    assert not first.context_too_long
-    assert second.stop_reason == CONTEXT_TOO_LONG
 
 
 QIDS = [f"S{i:02d}" for i in range(1, 41)]
@@ -509,20 +553,10 @@ def test_holdout_batch_scores_offline(
     assert (h3["fact_score"], h3["policy_break"], h3["score"]) == ("1.0", "true", "0.0")
 
 
-def test_scores_has_no_no_checker_flag(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    args = ["scores", "--results-dir", str(tmp_path), "--schemas", str(tmp_path)]
-    with pytest.raises(SystemExit) as caught:
-        score_main([*args, "--no-checker"])
-    assert caught.value.code == 2
-    assert "--no-checker" in capsys.readouterr().err
-    assert not (tmp_path / "scores.csv").exists()
-
-
 @pytest.mark.parametrize(
     "args",
     [
+        ["scores", "--results-dir", "x", "--schemas", "s", "--no-checker"],
         ["sample-human", "--results-dir", "x"],
         ["scores", "--results-dir", "x", "--human", "h.csv"],
         ["scores", "--results-dir", "x", "--human-key", "k.csv"],
