@@ -1,7 +1,7 @@
 // Constraints and indexes for the pharma knowledge layer.
-// Rendered from src/pharma_semantic/neo4j/model.py by `pharma-neo render`.
-// Do not edit by hand. A test checks this file against the model.
-// Every node label has one key property with a uniqueness constraint.
+// Written by hand. Every node label has one key property with a uniqueness
+// constraint, the key that the label-to-key map in src/pharma_semantic/neo4j/
+// model.py gives it.
 // Concept and DataProduct are keyed by their stable id. Their names are unique too.
 // The drop statements come first. They remove constraint names that older schemas
 // created, so a database built before the id keys gets the current constraints.

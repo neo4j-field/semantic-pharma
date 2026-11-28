@@ -8,9 +8,18 @@ MATCH (n:$($label))
 RETURN properties(n) AS props
 
 // name: snapshot_relationships
+// Every relationship between two managed nodes, except concept to concept.
+// $keys maps each managed label to its key property.
 CYPHER 25
-MATCH (a:$($start))-[r:$($type)]->(b:$($end))
-RETURN a[$startKey] AS source, b[$endKey] AS target, properties(r) AS props
+MATCH (a)-[r]->(b)
+WHERE NOT (a:Concept AND b:Concept)
+WITH a, r, b,
+  [l IN labels(a) WHERE l IN keys($keys)][0] AS startLabel,
+  [l IN labels(b) WHERE l IN keys($keys)][0] AS endLabel
+WHERE startLabel IS NOT NULL AND endLabel IS NOT NULL
+RETURN startLabel, endLabel, type(r) AS type,
+  a[$keys[startLabel]] AS source, b[$keys[endLabel]] AS target,
+  properties(r) AS props
 
 // name: snapshot_concept_relationships
 CYPHER 25

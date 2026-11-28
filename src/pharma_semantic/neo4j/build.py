@@ -6,9 +6,11 @@ is built in a fixed order: catalog, semantics and reference data. Later steps lo
 up nodes the earlier steps created, for example to link a prior decision to the
 tables it used.
 
-The load applies ``schema.cypher`` first, then every node statement, then every
-relationship statement. Each statement runs as ``UNWIND $rows`` over batches.
-All statements MERGE on keys, so running the load twice changes nothing.
+The load applies ``schema.cypher`` first, then the nodes label by label, then the
+relationships group by group. ``load.cypher`` has one statement per key property
+name, or per pair of them, and the label and type travel as parameters. Each
+statement runs as ``UNWIND $rows`` over batches. All statements MERGE on keys, so
+running the load twice changes nothing.
 
 Last, the load prunes: for each label the plan manages, it deletes the nodes the
 plan does not hold, with their relationships. A rebuild therefore drops data that
@@ -25,7 +27,7 @@ from typing import Any
 from pharma_semantic.neo4j import cypher
 from pharma_semantic.neo4j.catalog import CatalogReader, compile_catalog
 from pharma_semantic.neo4j.graph import Graph
-from pharma_semantic.neo4j.model import NODE_SPECS, REL_SPECS, LoadPlan, chunks
+from pharma_semantic.neo4j.model import NODE_KEYS, LoadPlan, chunks
 from pharma_semantic.neo4j.reference import compile_reference
 from pharma_semantic.neo4j.semantic import compile_semantics
 from pharma_semantic.shared.knowledge import KnowledgeBase
@@ -73,17 +75,24 @@ def load(graph: Graph, plan: LoadPlan, batch_size: int = BATCH_SIZE) -> int:
     Returns the number of statements run.
     """
     runs = apply_schema(graph)
-    for spec in NODE_SPECS:
-        text = cypher.query(cypher.LOAD_FILE, cypher.node_statement_name(spec))
-        for batch in chunks(plan.node_rows(spec.label), batch_size):
-            graph.write(text, {"rows": batch})
+    for label, key in NODE_KEYS.items():
+        text = cypher.query(cypher.LOAD_FILE, f"node_{key}")
+        for batch in chunks(plan.node_rows(label), batch_size):
+            graph.write(text, {"label": label, "rows": batch})
             runs += 1
-    for rel in REL_SPECS:
-        text = cypher.query(cypher.LOAD_FILE, cypher.rel_statement_name(rel))
-        for batch in chunks(plan.rel_rows(rel.name), batch_size):
-            graph.write(text, {"rows": batch})
+    for name in plan.rels:
+        rows = plan.rel_rows(name)
+        first = rows[0]
+        start, end = first["startLabel"], first["endLabel"]
+        statement = f"rel_{NODE_KEYS[start]}_{NODE_KEYS[end]}"
+        if first["mergeProp"] is not None:
+            statement += f"_by_{first['mergeProp']}"
+        text = cypher.query(cypher.LOAD_FILE, statement)
+        params = {"type": name.split(":")[0], "start": start, "end": end}
+        for batch in chunks(rows, batch_size):
+            graph.write(text, {**params, "rows": batch})
             runs += 1
-    text = cypher.query(cypher.LOAD_FILE, cypher.CONCEPT_REL_STATEMENT)
+    text = cypher.query(cypher.LOAD_FILE, "rel_concept_to_concept")
     for batch in chunks(plan.concept_rel_rows(), batch_size):
         graph.write(text, {"rows": batch})
         runs += 1
@@ -96,8 +105,8 @@ def prune(graph: Graph, plan: LoadPlan) -> int:
     ``DETACH DELETE`` removes their relationships too. Returns the number of
     statements run, one per managed label.
     """
-    for spec in NODE_SPECS:
-        keys = [row["key"] for row in plan.node_rows(spec.label)]
-        text = cypher.query(cypher.LOAD_FILE, cypher.prune_statement_name(spec))
-        graph.write(text, {"keys": keys})
-    return len(NODE_SPECS)
+    for label, key in NODE_KEYS.items():
+        keys = [row["key"] for row in plan.node_rows(label)]
+        text = cypher.query(cypher.LOAD_FILE, f"prune_{key}")
+        graph.write(text, {"label": label, "keys": keys})
+    return len(NODE_KEYS)
