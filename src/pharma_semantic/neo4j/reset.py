@@ -51,9 +51,7 @@ def check_identity(graph: Graph, expected_id: str) -> str:
         raise ResetRefusedError(f"db.info() returned {len(rows)} rows, expected 1")
     db_id = rows[0].get("id")
     if not isinstance(db_id, str) or db_id != expected_id:
-        raise ResetRefusedError(
-            f"database id {db_id!r} is not --expect-db-id {expected_id!r}"
-        )
+        raise ResetRefusedError("the database id does not match the recorded id")
     return db_id
 
 
