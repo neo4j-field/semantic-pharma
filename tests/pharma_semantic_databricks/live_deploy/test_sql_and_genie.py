@@ -174,7 +174,7 @@ def test_genie_update_request_carries_no_title(plan: dict[str, Any]) -> None:
     title = raw["title"]
     api = RecordingApi()
     ws = FakeWorkspace()
-    ws.genie = GenieAPI(api)  # type: ignore[assignment]
+    ws.genie = GenieAPI(api)  # type: ignore[assignment,no-untyped-call]
     request = deploy.substitute(raw, {"WAREHOUSE_ID": WH})
     _call_genie(_client(ws, GENIE_SPACE_ID="given"), request)
     [(method, path, body)] = api.calls
