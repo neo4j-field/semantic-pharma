@@ -26,6 +26,7 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 - **Effect:** It is an infra stop. It used no attempt and does not start the Claude fallback. The GPT half is paused. The Claude half, started in the same turn, goes on. Keying waits on both halves, the trap notes and the generator change, so it was not runnable yet anyway.
 - **What goes on meanwhile:** The Claude question author, every builder track and every review.
 - **Needs from the operator:** Renew the Databricks auth that `ug auth-token` uses. Then the lead runs the same brief again. It still has 2 attempts.
+- **Hold, 2026-11-28T06:16:33Z:** The operator put B-4 authoring on hold until a go and a re-pin of the author agent files. So the lead does not rerun `briefs/author-1.md` after the auth renewal. It writes a new Codex brief from the re-pinned text when the go comes.
 
 ## Closed
 

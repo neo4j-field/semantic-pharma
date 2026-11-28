@@ -126,6 +126,9 @@
 - 2026-11-28T06:14:32Z b2 8c3d734 CI green, after the q-check-mix merge.
 - 2026-11-28T06:14:32Z Authoring started. The author view was rebuilt from b2 f6278e7. Its data links this tree's manifest, hash `f9650b5a…98f1` from the live data run. `shasum` on the author view manifest was denied, so the lead did not hash it again. The Claude `question-author` started on Task A, prefix CQ.
 - 2026-11-28T06:14:32Z Codex run: `author`, brief `briefs/author-1.md`, exit 5. The auth check failed before the run, so it used no attempt. GPT half paused on BLK-5. Codex budget used: 0 of 1 author, 0 of 4 revise, 0 of 2 key, 0 of 3 rekey. No read check, because Codex never ran.
+- 2026-11-28T06:16:33Z Operator ruling, in session: HOLD B-4 authoring. No question author, key checker or Codex authoring run until the operator's go. The holdout split is dropped and other scope changes follow, which need a re-pin of the author and key checker agent files. Every other track goes on. The lead stopped the Claude author it had started at 06:14:32Z, because that run used the agent file due for re-pin. Its partial files in the sealed `question-author/` folder are left unused and unread. BLK-5 stays open but waits on the go as well. f6278e7 CI green.
+- 2026-11-28T06:16:33Z s-extract fix round 1 returned at 9aebce2, CI run 46115453361. Return check with `--checked 9c9a866` passed. Fresh reviewer started for round 2.
+- 2026-11-28T06:16:33Z Brief `q-check-rerun` written (validator part 4, the `--rerun` mode). It is tooling, not an authoring run, so the hold does not stop it.
 
 ## Later
 
