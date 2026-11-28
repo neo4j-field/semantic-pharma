@@ -20,9 +20,14 @@ from pathlib import Path
 import pytest
 
 from pharma_eval.records import RunRecord, append_run
+from pharma_eval.scoring.answer_schema import AnswerSchema
 from pharma_eval.scoring.cli import main as score_main
-from pharma_eval.scoring.scores import ScoreInputs, read_scores, write_scores
-from pharma_eval.scoring.sql_facts import SqlCap
+from pharma_eval.scoring.scores import (
+    read_extracts,
+    read_scores,
+    write_jsonl,
+    write_scores,
+)
 
 from .scores_fixtures import _record, _write_key
 
@@ -135,12 +140,17 @@ def _batch(tmp_path: Path, inputs: Inputs = CLEAN) -> list[str]:
         append_run(results / "runs.jsonl", record)
     _files(results, q1, inputs)
     _files(results, h1, Inputs(question=HOLD_Q, messages=UNSCANNED))
-    score_inputs = ScoreInputs(
-        caps={EVAL_ID: SqlCap(None), HOLD_ID: SqlCap(None)},
-        grades={EVAL_ID: {"score": 1.0}, HOLD_ID: {"score": 1.0}},
-        audits={},
+    fact = {"name": "n", "type": "boolean", "tolerance": "exact", "key": True}
+    fact |= {"weight": "main", "key_source": "spec", "prompt": "Holds?"}
+    schema = AnswerSchema.model_validate(
+        {"answer_schema": [fact], "forbidden_tables": []}
     )
-    write_scores(results / "scores.csv", [q1, h1], score_inputs)
+    row = {"values": {"n": True}, "failed": [], "calls": 1, "usage": {}}
+    rows = [row | {"run_id": run_id} for run_id in (EVAL_ID, HOLD_ID)]
+    write_jsonl(results / "extract.jsonl", rows)
+    extracts = read_extracts(results / "extract.jsonl")
+    schemas = {"Q1": (schema, None), "H1": (schema, None)}
+    write_scores(results / "scores.csv", [q1, h1], schemas, extracts, {})
     (results / "report.md").write_text(f"# Report\n\nHoldout run {HOLD_ID} of H1.\n")
     return [
         "holdout-audit",
@@ -450,7 +460,7 @@ def test_an_exact_text_in_scores_csv_fails(
     text: str,
 ) -> None:
     args = _batch(tmp_path)
-    _edit_scores(tmp_path / "B1", EVAL_ID, "sql_cap_reason", text)
+    _edit_scores(tmp_path / "B1", EVAL_ID, "crossing", text)
     code, out = _audit(args, capsys, monkeypatch)
     assert code == 1
     assert "scores.csv: exact texts 1, shingles" in out
@@ -465,7 +475,7 @@ def test_a_single_value_in_a_published_file_is_not_a_finding(
 ) -> None:
     # A short number in a score or a count matches by chance.
     args = _batch(tmp_path)
-    _edit_scores(tmp_path / "B1", EVAL_ID, "sql_cap_reason", value)
+    _edit_scores(tmp_path / "B1", EVAL_ID, "crossing", value)
     (tmp_path / "B1" / "report.md").write_text(f"# Report\n\n{value} runs.\n")
     code, out = _audit(args, capsys, monkeypatch)
     assert code == 0
@@ -476,7 +486,7 @@ def test_a_holdout_id_in_a_scores_csv_eval_row_fails(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     args = _batch(tmp_path)
-    _edit_scores(tmp_path / "B1", EVAL_ID, "sql_cap_reason", "must_not_use:H1")
+    _edit_scores(tmp_path / "B1", EVAL_ID, "crossing", "must_not_use:H1")
     code, out = _audit(args, capsys, monkeypatch)
     assert code == 1
     assert "scores.csv eval rows: ids 1" in out
@@ -529,7 +539,7 @@ def test_a_public_key_value_in_holdout_check_text_is_not_a_holdout_shingle(
     monkeypatch: pytest.MonkeyPatch,
     in_public_key: bool,
 ) -> None:
-    # An eval run's sql_cap_reason names its own key's tables. A holdout check
+    # An eval row's cell names its own key's tables. A holdout check
     # text that names the same public table does not make that text holdout-only.
     args = _batch(tmp_path)
     (tmp_path / "holdout.yaml").write_text(
@@ -539,7 +549,7 @@ def test_a_public_key_value_in_holdout_check_text_is_not_a_holdout_shingle(
     if in_public_key:
         entry["must_not_use"] = [TABLE]
     _write_key(tmp_path / "eval_key.json", {"Q1": entry})
-    _edit_scores(tmp_path / "B1", EVAL_ID, "sql_cap_reason", f"must_not_use:{TABLE}")
+    _edit_scores(tmp_path / "B1", EVAL_ID, "crossing", f"must_not_use:{TABLE}")
     code, out = _audit(args, capsys, monkeypatch)
     if in_public_key:
         assert code == 0

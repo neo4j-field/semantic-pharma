@@ -13,7 +13,9 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from pharma_eval.agent.config import ConfigError
 from pharma_eval.questions import Question, load_questions
 from pharma_eval.records import RunRecord, read_runs
+from pharma_eval.scoring.answer_schema import AnswerSchema, load_answer_schema
 from pharma_eval.scoring.auditor import load_transcript
+from pharma_eval.scoring.route import RouteKey, load_route_key
 from pharma_eval.scoring.scores import latest_runs
 from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
@@ -37,7 +39,7 @@ def runs(results_dir: Path) -> list[RunRecord]:
 
 
 class _KeyEntry(BaseModel):
-    """One answer key entry. answer may be null; sql_cap refuses that."""
+    """One answer key entry. answer may be null."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -98,10 +100,20 @@ def holdout_path(args: argparse.Namespace) -> Path | None:
     return path
 
 
-def key_files(args: argparse.Namespace) -> str:
-    """The answer key files keys reads, for an error message."""
-    holdout = holdout_path(args)
-    return str(args.key) if holdout is None else f"{args.key} or {holdout}"
+def schemas(
+    folder: Path, records: Sequence[RunRecord]
+) -> dict[str, tuple[AnswerSchema, RouteKey | None]]:
+    """The answer schema and route key of each run's question, from
+    ``<folder>/<qid>.yaml``. A missing file names only run and question ids."""
+    qids = sorted({r.question_id for r in records})
+    missing = [q for q in qids if not (folder / f"{q}.yaml").is_file()]
+    if missing:
+        run_ids = sorted(r.run_id for r in records if r.question_id in missing)
+        raise ConfigError(
+            f"runs {run_ids} questions {missing} have no file in {folder}"
+        )
+    paths = {q: folder / f"{q}.yaml" for q in qids}
+    return {q: (load_answer_schema(p), load_route_key(p)) for q, p in paths.items()}
 
 
 @dataclass(frozen=True)

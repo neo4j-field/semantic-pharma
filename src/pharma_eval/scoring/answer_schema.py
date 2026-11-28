@@ -2,7 +2,8 @@
 
 A question file lists its facts under ``answer_schema``. Each fact has a name, a
 type, a tolerance, a weight, a key source, a neutral prompt for the extractor and
-a key, plus the ``sql`` file or the ``policy_cite`` the key rests on. The file's
+a key, plus the ``sql`` file or the ``policy_cite`` the key rests on. An ``also``
+key is a second accepted reading of the same fact. The file's
 ``forbidden_tables`` names the tables a run must not read. An unquoted date key
 loads as a date and compares as its ISO string.
 """
@@ -49,6 +50,7 @@ class Fact(BaseModel):
     key_source: Literal["sql", "spec", "policy"]
     prompt: str
     key: KeyValue
+    also: KeyValue | None = None
     sql: str | None = None
     policy_cite: str | None = None
 
