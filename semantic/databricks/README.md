@@ -1,6 +1,6 @@
 # Databricks semantic layer
 
-This folder holds the arm D layer for phase P4a. `pharma-dbx compile` writes every file here from the shared knowledge and the C1 manifest. Only this README and the files in `governance/` are written by hand. Do not edit the generated files. Change the knowledge, the compilers or the governance files, then compile again.
+This folder holds the arm D layer for phase P4a. `pharma-dbx compile` writes every file here from the shared knowledge and the C1 manifest. Only this README is written by hand. Do not edit the generated files. Change the knowledge or the compilers, then compile again.
 
 ## Regenerate
 
@@ -23,9 +23,8 @@ The default output is `data/semantic/databricks`. Use `--out semantic/databricks
 | `sql/20_constraints.sql` | Informational primary and foreign keys on the Delta tables. |
 | `sql/30_certification.sql` | `system.certification_status` tags on tables and metric views. |
 | `sql/31_policy_tags.sql` | One `pharma_policy_<id>` tag per policy on each table and column it restricts. The value is the policy's effect. |
-| `governance/40_governance.sql` | Hand-written. The mask and row filter functions, then the direct masks and row filters, with the default resource names. A test checks them against the shared policies. |
-| `governance/41_governance_abac.sql` | Hand-written. The ABAC variant of the same controls. |
-| `sql/40_governance.sql`, `sql/41_governance_abac.sql` | The two governance files with the environment's catalogs, role groups and ABAC tag key filled in. |
+| `sql/40_governance.sql` | The mask and row filter functions, then the direct masks and row filters. |
+| `sql/41_governance_abac.sql` | The ABAC variant of the same controls. |
 | `sql/50_reference_load*.sql` | Reference sets, policies, table status and the prior decision memory. |
 | `sql/60_functions*.sql` | The UC functions behind arm D's tools. Each certified query in `semantic/shared/certified/` becomes one function, named after its file, with a recursive CTE. |
 | `sql/70_metric_views*.sql` | The metric views. Their YAML is also in `metric_views/`. |
