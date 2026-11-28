@@ -115,7 +115,7 @@ The load runs `schema.cypher` first, then nodes, then relationships. Each load u
 - **Manifest hash:** The manifest hash ties every artifact to one data set. It appears in the golden answers, the reference index, the Databricks compile report and the graph's `Layer` node.
 - **Databricks snapshot:** `snapshot.json` hashes three parts as canonical JSON: the Genie space, the metric views and the UC metadata. It then hashes the three part hashes together into one `sha256:...` value. `pharma-dbx snapshot` recomputes it from the compiled files or from an exported Genie space.
 - **Neo4j snapshot:** `layer.cypher` is a sorted export of the graph. Its SHA-256 identifies the graph state.
-- **Freeze check:** `pharma-eval run` checks the manifest hash against `eval/golden/golden_answers.json`. For arm D, it also requires `--layer-snapshot D=sha256:...` and compares it with `semantic/databricks/snapshot.json`. A mismatch stops the run before it connects to anything.
+- **Freeze check:** `pharma-bench run --plan <plan>` checks the input manifest that the plan names. [pipeline.md](pipeline.md) section 5 lists what it checks. A mismatch stops the run before it connects to anything.
 
 ## Mirrored tools
 
