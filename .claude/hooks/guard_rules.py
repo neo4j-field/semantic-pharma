@@ -55,8 +55,10 @@ They also hold the rules a pattern cannot express:
 - rm: only a builder runs rm, and only to remove its own untracked files, such
   as a probe test. Each word after `rm` is a plain path with no flag, glob,
   `$`, `~` or brace. Each names a regular file, not a folder or a symlink,
-  inside the builder's own worktree, and `git ls-files --others
-  --exclude-standard` lists it, so it is neither tracked, staged nor ignored.
+  inside the builder's own worktree, with each part in its case on disk, so
+  `SRC/x.py` cannot reach `src/x.py` on the macOS disk. `git ls-files --others
+  --exclude-standard` lists it, so it is neither tracked, staged nor ignored,
+  and no index entry matches it in any case.
   rm under xargs is blocked, because its files come from stdin.
 - find: no caller runs find with -delete, -exec, -execdir, -ok or -okdir.
   The settings deny these too, but a deny rule that ends in ` *` may need a
@@ -1118,12 +1120,39 @@ def check_rm(
     check_inside(paths, home, "rm of")
     check_pinned(names, cwd)
     for path in paths:
+        if not exact_case(path, home):
+            block(f"rm names each path in its case on disk, and {path} does not")
         if path.is_symlink() or not path.is_file():
             block(f"rm removes only a regular file, and {path} is not one")
+    check_untracked(paths, home)
+
+
+def check_untracked(paths: list[Path], home: Path) -> None:
+    """Git lists each path as untracked, and no index entry matches it in any case."""
     rel = sorted({str(p.relative_to(home)) for p in paths})
     listed = git_must(home, "ls-files", "--others", "--exclude-standard", "--", *rel)
     if sorted(set(listed.splitlines())) != rel:
         block("rm removes only files git lists as untracked and not ignored")
+    icase = [f":(icase){r}" for r in rel]
+    if git_must(home, "ls-files", "--cached", "--", *icase):
+        block("rm removes no file the index holds, in any case")
+
+
+def exact_case(path: Path, home: Path) -> bool:
+    """Whether each part of path below home is listed, in that case, in its folder.
+
+    A macOS disk ignores case, so `SRC/x.py` opens the tracked `src/x.py`
+    while git and the pin rules read it as another, untracked path.
+    """
+    folder = home
+    for part in path.relative_to(home).parts:
+        try:
+            if part not in {child.name for child in folder.iterdir()}:
+                return False
+        except OSError:
+            return False
+        folder = folder / part
+    return True
 
 
 def check_home_segment(raw: list[str], words: list[str], cwd: Path, home: Path) -> None:

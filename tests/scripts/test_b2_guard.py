@@ -624,16 +624,17 @@ def builder_home(tmp_path: Path) -> Path:
     _git(home, "init", "-q", "-b", "wp/x")
     _git(home, "config", "user.email", "t@example.com")
     _git(home, "config", "user.name", "t")
-    (home / "sub").mkdir()
-    (home / ".claude").mkdir()
+    for folder in ("sub", ".claude/hooks", "src", "docs/b2"):
+        (home / folder).mkdir(parents=True)
     files = ("tracked.py", "probe.py", "other.py", "sub/probe.py", "staged.py")
-    for name in (*files, "debug.log", ".claude/new.txt"):
+    pinned = (".claude/hooks/guard_rules.py", "docs/b2/approval.md")
+    for name in (*files, *pinned, "src/x.py", "debug.log", ".claude/new.txt"):
         (home / name).write_text("x\n")
     (home / ".gitignore").write_text("*.log\n")
     (tmp_path / "outside.py").write_text("x\n")
     (home / "link.py").symlink_to(tmp_path / "outside.py")
     (home / "inner-link.py").symlink_to(home / "probe.py")
-    _git(home, "add", "tracked.py", ".gitignore")
+    _git(home, "add", "tracked.py", ".gitignore", "src/x.py", *pinned)
     _git(home, "commit", "-q", "-m", "base")
     _git(home, "add", "staged.py")
     return home
@@ -674,6 +675,15 @@ RM_CASES = [
     ("echo tracked.py | xargs rm probe.py", True),
     ("sh -c 'rm tracked.py'", True),
     ("/bin/rm tracked.py", True),
+    # A macOS disk ignores case, so a case variant names the tracked file.
+    ("rm SRC/x.py", True),
+    ("rm src/X.py", True),
+    ("rm TRACKED.py", True),
+    ("cd SRC && rm x.py", True),
+    ("rm .CLAUDE/hooks/guard_rules.py", True),
+    ("rm DOCS/b2/approval.md", True),
+    ("rm SUB/probe.py", True),
+    ("rm Probe.py", True),
 ]
 
 
@@ -710,6 +720,23 @@ def test_rm_blocks_when_git_fails(
     monkeypatch.setattr(rules, "git_out", lambda *_: None)
     args = (builder_home, "builder", builder_home)
     assert _blocked(rules.check_bash, "rm probe.py", *args)
+
+
+def test_exact_case_needs_each_part_as_listed_on_disk(builder_home: Path) -> None:
+    assert rules.exact_case(builder_home / "sub" / "probe.py", builder_home)
+    assert rules.exact_case(builder_home, builder_home)
+    for wrong in ("SUB/probe.py", "sub/Probe.py", "missing.py", "sub/x/y.py"):
+        assert not rules.exact_case(builder_home / wrong, builder_home)
+
+
+def test_the_index_check_catches_a_case_variant_the_name_check_misses(
+    builder_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(rules, "exact_case", lambda *_: True)
+    monkeypatch.setattr(Path, "is_file", lambda _: True)
+    args = (builder_home, "builder", builder_home)
+    assert _blocked(rules.check_bash, "rm SRC/x.py", *args)
+    assert not _blocked(rules.check_bash, "rm probe.py", *args)
 
 
 def test_settings_allow_plain_rm() -> None:

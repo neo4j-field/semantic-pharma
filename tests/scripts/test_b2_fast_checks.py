@@ -175,6 +175,11 @@ def test_diff_checks_on_a_builder_branch(tmp_path: Path) -> None:
     assert results["line budgets"] == []
     assert results["test ratio"] == ["adds 10 test lines for 1 source lines, cap 1.2"]
     assert results["scope fence"] == ["src/pharma_infra/a.py is outside the brief"]
+    # An operator branch at the same commit gets the same checks but no fence.
+    _git(tmp_path, "branch", "op/x")
+    operator = dict(fc.diff_checks(tmp_path, "op/x"))
+    assert "scope fence" not in operator
+    assert operator["test ratio"] == results["test ratio"]
 
 
 def test_line_counts_on_a_tree_with_no_python(tmp_path: Path) -> None:
@@ -355,7 +360,6 @@ def test_ci_runs_on_b2_builder_and_operator_branches() -> None:
     workflow = yaml.safe_load((_REPO / ".github/workflows/b2.yml").read_text())
     # YAML reads the bare key `on` as True.
     assert workflow[True]["push"]["branches"] == ["b2", "wp/**", "op/**"]
-    assert not fc.BUILDER_PREFIX.startswith("op/")
 
 
 def test_the_tests_job_gives_the_kit_the_mac_layout() -> None:
