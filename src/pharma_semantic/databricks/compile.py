@@ -7,7 +7,7 @@ The output is deterministic: no timestamps, sorted keys and stable ids. Running
 from __future__ import annotations
 
 import json
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
@@ -83,19 +83,23 @@ def _step(item: Statement | ApiCall, phase: str) -> dict[str, Any]:
     return step
 
 
-def compile_all(
-    ctx: BuildContext,
-    out: Path,
-    dev_questions_path: Path,
-    *,
-    resources: ResourceNames | None = None,
-) -> dict[str, Any]:
-    """Write every artifact under ``out`` and return the compile report."""
-    names = resources or ResourceNames.from_env()
+@dataclass(frozen=True)
+class _Layer:
+    """One compile in memory: the deploy plan and the parts its files hold."""
 
-    def write(path: Path, text: str) -> None:
-        write_text(out / path, names.physical(text))
+    plan: dict[str, Any]
+    sql_files: list[SqlFile]
+    views: list[metric_views.MetricView]
+    space: genie.GenieBuild
+    physical_space: dict[str, Any]
+    space_request: dict[str, Any]
+    domain_list: list[dict[str, Any]]
+    page_list: list[dict[str, Any]]
+    uc_dump: dict[str, Any]
+    counts: dict[str, int]
 
+
+def _layer(ctx: BuildContext, dev_questions_path: Path, names: ResourceNames) -> _Layer:
     def physical_statement(statement: Statement) -> Statement:
         # Governance renders catalog names before adding group literals.
         if statement.section.startswith("governance"):
@@ -169,20 +173,15 @@ def compile_all(
         SqlFile("70_metric_views.sql", "Metric views.", mv_statements),
         SqlFile("80_domain_tags.sql", "Domain membership tags.", domain_tags),
     ]
-    for sql_file in sql_files:
-        physical_file = SqlFile(
+    physical_files = [
+        SqlFile(
             sql_file.name,
             names.physical(sql_file.title),
             [physical_statement(statement) for statement in sql_file.statements],
         )
-        write_sql_artifact(out, physical_file)
-    for v in views:
-        write(Path("metric_views") / f"{v.name}.yaml", v.yaml_text)
-    write_text(out / "genie/serialized_space.json", dump_json(physical_space))
+        for sql_file in sql_files
+    ]
     space_request = genie.space_request(serialized, title=names.genie_title)
-    write_text(out / "genie/space.json", dump_json(space_request))
-    write(Path("knowledge/domains.json"), dump_json(domain_list))
-    write(Path("knowledge/pages.json"), dump_json(page_list))
 
     uc_dump = {
         "tables": [asdict(d) for d in docs],
@@ -208,7 +207,6 @@ def compile_all(
             for d in domain_list
         ],
     }
-    write(Path("uc_metadata.json"), dump_json(uc_dump))
 
     tag_policies = pages.tag_policy_calls(domain_list)
     genie_calls = [
@@ -265,11 +263,72 @@ def compile_all(
         plan["resource_names"] = names.compiled_settings()
     if names.semantic_catalog != LAYER_CATALOG:
         plan["metadata_scope"] = names.semantic_catalog
-    write_text(out / "deploy_plan.json", dump_json(plan))
+    counts = {
+        "comment_statements": len(comments),
+        "constraint_statements": len(constraints),
+        "certification_tags": len(certification),
+        "policy_tags": len(policy_tags),
+        "metric_views": len(views),
+        "functions": len(fns),
+        "reference_statements": len(loads),
+        "tag_policies": len(tag_policies),
+        "domains": len(domain_list),
+        "pages": len(page_list),
+        "plan_steps": len(steps),
+    }
+    return _Layer(
+        plan,
+        physical_files,
+        views,
+        space,
+        physical_space,
+        space_request,
+        domain_list,
+        page_list,
+        uc_dump,
+        counts,
+    )
+
+
+def build_plan(
+    ctx: BuildContext,
+    dev_questions_path: Path,
+    *,
+    resources: ResourceNames | None = None,
+) -> dict[str, Any]:
+    """The deploy plan that ``compile_all`` writes, built in memory."""
+    return _layer(ctx, dev_questions_path, resources or ResourceNames.from_env()).plan
+
+
+def compile_all(
+    ctx: BuildContext,
+    out: Path,
+    dev_questions_path: Path,
+    *,
+    resources: ResourceNames | None = None,
+) -> dict[str, Any]:
+    """Write every artifact under ``out`` and return the compile report."""
+    names = resources or ResourceNames.from_env()
+    layer = _layer(ctx, dev_questions_path, names)
+    views, space = layer.views, layer.space
+
+    def write(path: Path, text: str) -> None:
+        write_text(out / path, names.physical(text))
+
+    for sql_file in layer.sql_files:
+        write_sql_artifact(out, sql_file)
+    for v in views:
+        write(Path("metric_views") / f"{v.name}.yaml", v.yaml_text)
+    write_text(out / "genie/serialized_space.json", dump_json(layer.physical_space))
+    write_text(out / "genie/space.json", dump_json(layer.space_request))
+    write(Path("knowledge/domains.json"), dump_json(layer.domain_list))
+    write(Path("knowledge/pages.json"), dump_json(layer.page_list))
+    write(Path("uc_metadata.json"), dump_json(layer.uc_dump))
+    write_text(out / "deploy_plan.json", dump_json(layer.plan))
 
     snapshot = layer_snapshot(
-        physical_space,
-        json.loads(names.physical(dump_json(uc_dump))),
+        layer.physical_space,
+        json.loads(names.physical(dump_json(layer.uc_dump))),
         {v.name: names.physical(v.yaml_text) for v in views},
     )
     write_text(out / "snapshot.json", dump_json(snapshot))
@@ -277,19 +336,7 @@ def compile_all(
     report: dict[str, Any] = {
         "as_of": ctx.as_of,
         "manifest_hash": ctx.manifest.manifest_hash,
-        "counts": {
-            "comment_statements": len(comments),
-            "constraint_statements": len(constraints),
-            "certification_tags": len(certification),
-            "policy_tags": len(policy_tags),
-            "metric_views": len(views),
-            "functions": len(fns),
-            "reference_statements": len(loads),
-            "tag_policies": len(tag_policies),
-            "domains": len(domain_list),
-            "pages": len(page_list),
-            "plan_steps": len(plan["steps"]),
-        },
+        "counts": layer.counts,
         "genie": {
             "counts": space.counts,
             "limits": {
@@ -404,4 +451,4 @@ def render_report(report: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
-__all__ = ["METADATA_SECTIONS", "compile_all", "dump_json", "render_report"]
+__all__ = ["METADATA_SECTIONS", "build_plan", "compile_all", "dump_json", "render_report"]

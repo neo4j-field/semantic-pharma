@@ -41,7 +41,7 @@ COMPILE = (
     "--out data/semantic/databricks`"
 )
 REDEPLOY = (
-    "run `pharma-dbx deploy --plan data/semantic/databricks/deploy_plan.json "
+    "run `pharma-dbx deploy --manifest data/manifest.json --data data "
     "--profile <admin profile> --var WAREHOUSE_ID=<warehouse id> --only metadata`"
 )
 MAX_ROWS = 1000

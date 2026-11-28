@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from pharma_semantic.databricks import deploy, genie_check, genie_export, validate
-from pharma_semantic.databricks.compile import compile_all
+from pharma_semantic.databricks.compile import build_plan, compile_all
 from pharma_semantic.databricks.context import load_context
 from pharma_semantic.databricks.snapshot import snapshot_dir
 from pharma_semantic.shared.cli_common import (
@@ -28,6 +28,10 @@ from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 DEFAULT_OUT = Path("data/semantic/databricks")
 COMMITTED_OUT = Path("semantic/databricks")
 GENIE_PATHS_SHOWN = 40
+DATA_HELP = (
+    "Generator data dir with knowledge/ reference files. Without it the rows come "
+    "from the imported reference files."
+)
 
 
 def _compiled_out() -> Path:
@@ -36,10 +40,13 @@ def _compiled_out() -> Path:
     return COMMITTED_OUT
 
 
-def _load_target_plan(
-    path: Path, *, knowledge: Path = REPO_KNOWLEDGE_DIR
-) -> dict[str, Any]:
-    plan = deploy.load_plan(path, knowledge=knowledge)
+def _target_plan(args: argparse.Namespace) -> dict[str, Any]:
+    """The ``--plan`` file, or the plan built in memory from the compile inputs."""
+    if args.plan is None:
+        ctx = load_context(args.manifest, args.knowledge, args.data)
+        return build_plan(ctx, args.dev_questions)
+    path: Path = args.plan
+    plan = deploy.load_plan(path, knowledge=args.knowledge)
     expected = ResourceNames.from_env().compiled_settings()
     actual = plan.get("resource_names", DEFAULT_NAMES.compiled_settings())
     if expected != actual:
@@ -63,18 +70,24 @@ def _deployment_vars(items: list[str]) -> dict[str, str]:
     return {**configured, **deploy.parse_vars(items)}
 
 
+def _plan_inputs(p: argparse.ArgumentParser) -> None:
+    """``--plan``, or the compile inputs that build the plan in memory."""
+    source = p.add_mutually_exclusive_group(required=True)
+    source.add_argument("--plan", type=Path, help="A compiled deploy_plan.json.")
+    source.add_argument(
+        "--manifest", type=Path, help="C1 manifest.json. Builds the plan in memory."
+    )
+    p.add_argument("--data", type=Path, help=DATA_HELP)
+    p.add_argument("--dev-questions", type=Path, default=DEFAULT_DEV_QUESTIONS)
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="pharma-dbx", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
 
     c = sub.add_parser("compile", help="Compile the shared knowledge into artifacts.")
     c.add_argument("--manifest", type=Path, required=True, help="C1 manifest.json")
-    c.add_argument(
-        "--data",
-        type=Path,
-        help="Generator data dir with knowledge/ reference files. Without it the "
-        "rows come from the imported reference files.",
-    )
+    c.add_argument("--data", type=Path, help=DATA_HELP)
     c.add_argument("--knowledge", type=Path, default=DEFAULT_KNOWLEDGE_DIR)
     c.add_argument("--dev-questions", type=Path, default=DEFAULT_DEV_QUESTIONS)
     c.add_argument("--out", type=Path, default=DEFAULT_OUT)
@@ -85,7 +98,7 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Print every step without calling Databricks.",
     )
-    d.add_argument("--plan", type=Path, default=_compiled_out() / "deploy_plan.json")
+    _plan_inputs(d)
     d.add_argument(
         "--knowledge",
         type=Path,
@@ -132,7 +145,7 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Print the statements without calling Databricks.",
     )
-    v.add_argument("--plan", type=Path, default=_compiled_out() / "deploy_plan.json")
+    _plan_inputs(v)
     v.add_argument(
         "--knowledge",
         type=Path,
@@ -238,7 +251,7 @@ def _live_deploy(
 
 def _validate(args: argparse.Namespace) -> int:
     """Create the plan's functions and metric views in a scratch schema."""
-    plan = _load_target_plan(args.plan, knowledge=args.knowledge)
+    plan = _target_plan(args)
     variables = _deployment_vars(args.var)
     schema = validate.scratch_schema(validate.plan_catalog(plan))
     found = validate.targets(plan, schema, args.governance, variables)
@@ -285,7 +298,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"wrote {args.out}")
                 print(f"layer snapshot {report['snapshot']}")
             case "deploy":
-                plan = _load_target_plan(args.plan, knowledge=args.knowledge)
+                plan = _target_plan(args)
                 variables = _deployment_vars(args.var)
                 if args.dry_run:
                     count = deploy.run(
