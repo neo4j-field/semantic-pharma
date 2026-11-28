@@ -26,13 +26,15 @@ Read these first:
 ## Paths
 
 ```paths
-src/pharma_semantic/neo4j/
 semantic/neo4j/tools.cypher
 contracts/tools.md
 tests/pharma_semantic_neo4j/
 tests/pharma_semantic_databricks/knowledge_parity/item_parity.yaml
 tests/pharma_semantic_databricks/conftest.py
+tests/pharma_eval/test_supply_demo_fence.py
 ```
+
+**Layer pin, 16:36:04Z:** `tests/pharma_eval/test_supply_demo_fence.py` pins the hash of the arm N Cypher files as `ARM_N_LAYER`. A B-8 change to `tools.cypher` moves it on purpose, so the file joins the fence for that one constant only. The file is not in the approval record.
 
 **Fence ruling, 2026-11-28T16:19Z:** The builder found that every arm N read lives in `semantic/neo4j/tools.cypher`, and that the item test's `PlanGraph` fake in `tests/pharma_semantic_databricks/conftest.py` models each read by hand. So both join the fence, plus `contracts/tools.md` if a nested result field is documented there. `x-dbx-build-output` owns that `conftest.py` until it merges. Change it only after the lead sends `merge b2` to say that branch merged.
 
@@ -61,6 +63,8 @@ size estimate: 150 changed lines
 - **Result shapes, 16:19Z:** Add no new top-level `get_context` key.
   - **Semantic models:** Each metric row in `context_concepts` gains its model's name and `instructions`, read from the `SemanticModel` node that the `Metric` node's `model` names.
   - **Sandbox tables:** The policy rule that bars a status from reported numbers (POL-GOV-04) returns the tables that hold that status, through the existing policy read in `get_context` or `check_policy`. Use whichever path needs fewer lines.
+- **Ratio, 16:25:57Z:** The pinned test ratio check runs once a branch adds one source line, so this branch adds none. The sandbox status goes on each table's `context_tables` row as its `status`, which `get_context` passes through whole, in place of the POL-GOV-04 path above. All `src/` changes are reverted, and at 16:27:03Z `src/pharma_semantic/neo4j/` left this fence, so `x-live-aura` can own two files in it.
+- **Rule 2 cut, 16:29:46Z:** The 16:25:57Z ruling had a wrong premise. `context_tables` already carries `status`, but the 9 sandbox tables never become rows, because no concept or data product names them. Returning every barred table would lengthen every arm N context, so it is not done. This branch closes rule 1 only. The `table_status:pharma_demo.sandbox.*` / `neo4j` pair stays in `open_gaps`, and the rule 2 case in `tests/pharma_semantic_neo4j/tools/test_context.py` is removed. The lead briefs the sandbox gap as its own branch later, so it is closed before C-8.
 - **Line budget, 16:19Z:** Try to pay for new `src/` and Cypher lines inside your fence. If the fast check still fails the semantic source budget, stop before you push and report the number. Do not cut a rule to fit.
 
 ## Key requirements
