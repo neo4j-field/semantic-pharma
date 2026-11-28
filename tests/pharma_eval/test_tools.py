@@ -152,6 +152,16 @@ def test_both_catalogs_are_listed_and_described_by_their_lower_case_names(
         assert out.result["comment"] == entry.get("comment"), name
         columns = [(c["column_name"], c["comment"]) for c in out.result["columns"]]
         assert columns == [(c["name"], c.get("comment")) for c in entry["columns"]]
+    # Arm N gets the same frozen comment as the other arms.
+    arms = load_arms_config(root / "eval/config/arms.yaml")
+    adapter = GenieAdapter("space", lambda p: FakeGenieClient(), sleep=lambda s: None)
+    product = {"table": "pharma_demo.core.product"}
+    comments = {
+        arm: registry.dispatch("describe_table", product, ctx).result["comment"]
+        for arm, registry in _registries(arms, list(Arm), base, adapter.handler).items()
+    }
+    frozen = "Product master, one row per 11-digit NDC (no dashes)."
+    assert comments == dict.fromkeys(Arm, frozen)
 
 
 def test_arm_registries_from_config(root: Path, ctx: ToolContext) -> None:

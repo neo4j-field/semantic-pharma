@@ -91,7 +91,11 @@ def test_loop_stops_at_turn_cap(ctx: ToolContext) -> None:
 
 
 def test_prompts_carry_date_and_role() -> None:
-    assert "2026" in system_prompt("warehouse", "2026-10-01")
+    for name in ("warehouse", "databricks", "neo4j"):
+        prompt = system_prompt(name, "2026-10-01")
+        assert "2026" in prompt
+        assert "pharma_demo" in prompt and "supply_demo.dbo" in prompt
+        assert "T-SQL" not in prompt and "no cross-database join" not in prompt
     message = user_message(Role.FIELD_SALES, "What is X?")
     assert "FIELD_SALES" in message
     assert "What is X?" in message

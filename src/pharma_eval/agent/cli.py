@@ -42,7 +42,6 @@ from datetime import date
 from pathlib import Path
 
 from pharma_eval.agent.arm_adapters import (
-    arm_n_catalog,
     configure_arm_d,
     neo4j_settings,
     neo_graph,
@@ -121,20 +120,17 @@ def _registries(
     arms: list[Arm],
     base: BaseTools,
     genie_handler: ToolHandler | None,
-    arm_bases: dict[Arm, BaseTools] | None = None,
     fence: SemanticFence | None = None,
 ) -> dict[Arm, ToolRegistry]:
-    """One registry per arm. arm_bases gives an arm its own base tools.
+    """One registry per arm, all on the same base tools and frozen comments.
 
     The arms the fence lists get a run_sql that refuses the semantic layer. The fence
     defaults to the one in policies.yaml.
     """
-    bases = arm_bases or {}
     fence = fence or semantic_fence()
 
     def base_for(arm: Arm) -> BaseTools:
-        arm_base = bases.get(arm, base)
-        return replace(arm_base, fence=fence) if arm in fence.arms else arm_base
+        return replace(base, fence=fence) if arm in fence.arms else base
 
     return {
         arm: build_registry(
@@ -386,18 +382,16 @@ def cmd_run(args: argparse.Namespace) -> int:
             configure_arm_d(dbx)
         catalog = TableCatalog.load(catalog_path)
         base = BaseTools(catalog, dbx, harness.describe_sample_rows)
-        arm_bases: dict[Arm, BaseTools] = {}
         if Arm.NEO4J in arms:
             settings = neo4j_settings()
-            graph = stack.enter_context(
+            stack.enter_context(
                 neo_graph(settings, date.fromisoformat(as_of) if as_of else None)
             )
-            arm_bases[Arm.NEO4J] = replace(base, catalog=arm_n_catalog(catalog, graph))
         runner = Runner(
             results_dir=args.results_root / args.batch,
             harness=harness,
             arm_prompts={a: arms_cfg[a].prompt for a in arms},
-            registries=_registries(arms_cfg, arms, base, genie_handler, arm_bases),
+            registries=_registries(arms_cfg, arms, base, genie_handler),
             principals=principals,
             llm=llm,
             as_of=as_of,

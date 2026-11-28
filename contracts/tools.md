@@ -11,7 +11,7 @@ Every tool returns `ToolResult.to_dict()`:
   "result": "<tool specific JSON>",
   "error": "<string, present only on failure>",
   "meta": {
-    "platform": "databricks | fabric | null",
+    "platform": "databricks | null",
     "latency_s": 0.42,
     "rows_returned": 12,
     "truncated": false,
@@ -75,8 +75,7 @@ Result: one entry per table of both catalogs, in name order.
 
 - Names are fully qualified and lower case: `pharma_demo.<schema>.<table>` or `supply_demo.dbo.<table>`.
 - `row_count` comes from `contracts/tables.json` for every table. This is a deliberate improvement on the original, where Fabric returned `null`.
-- `comment` is the frozen table comment. It is `null` when the original had none.
-- Arm N is the exception. Its `comment` is the graph's text for the table: the curated description when there is one, else the warehouse comment. `get_context` and arm D's UC comments follow the same rule.
+- `comment` is the frozen table comment on every arm. It is `null` when the original had none.
 
 ### describe_table
 
@@ -99,7 +98,7 @@ Result:
 ```
 
 - The tool takes the names `list_tables` returns, for native and federated tables alike. A shorter name that matches one table works too.
-- The columns, types, `is_nullable` and table comment come from `contracts/tables.json`. That file is the frozen, original-level snapshot. Arm N's table comment follows the `list_tables` rule above.
+- The columns, types, `is_nullable` and table comment come from `contracts/tables.json`. That file is the frozen, original-level snapshot, and every arm gets the same text.
 - Column comments are always `null`. The original served none.
 - `sample_rows` holds up to 3 rows from a live `SELECT`. That statement appears in `meta.sql`.
 - The tool never serves the `governance` block of `tables.json`, and it never serves the richer UC metadata that arm D writes.

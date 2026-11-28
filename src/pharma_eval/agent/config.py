@@ -104,10 +104,10 @@ DATABRICKS_PROFILE_ENV = "DATABRICKS_CONFIG_PROFILE"
 
 
 class FabricAuth(StrEnum):
-    """How the harness signs in to the Fabric SQL analytics endpoint.
+    """The Fabric sign-in mode in harness.yaml, kept only for the run records.
 
-    service_principal signs in as each role's Entra app registration from
-    principals.yaml. azure_cli signs in as the operator's az login for every role.
+    The harness opens no Fabric connection: every base tool runs on Databricks.
+    service_principal and azure_cli name the modes that older run records hold.
     """
 
     AZURE_CLI = "azure_cli"

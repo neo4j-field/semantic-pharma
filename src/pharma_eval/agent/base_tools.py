@@ -6,11 +6,9 @@ its fully qualified lower-case name, pharma_demo.<schema>.<table> or
 supply_demo.dbo.<table>, so one query may join the two.
 
 list_tables and describe_table serve the frozen, original-level metadata in
-contracts/tables.json. Arms W and D see its comments as they are; arm D reads its
-richer UC comments through uc_describe. Arm N's catalog swaps each table comment for
-the graph's text, the curated description when there is one, else the warehouse
-comment (TableCatalog.with_comments). describe_table adds a few sample rows fetched
-through the run's principal.
+contracts/tables.json, with the same comments on every arm. Arm D reads its richer
+UC comments through uc_describe and arm N reads curated text through its own layer
+tools. describe_table adds a few sample rows fetched through the run's principal.
 
 For arms W and N, run_sql also refuses a statement that reaches the semantic layer.
 The CLI gives those arms' base tools the fence from policies.yaml.
@@ -19,8 +17,7 @@ The CLI gives those arms' base tools the fence from policies.yaml.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -114,19 +111,6 @@ class TableCatalog:
     def load(cls, path: Path) -> TableCatalog:
         text = path.read_text(encoding="utf-8")
         return cls.from_dict(json.loads(ResourceNames.from_env().physical(text)))
-
-    def with_comments(self, comments: Mapping[str, str | None]) -> TableCatalog:
-        """A copy whose table comments come from comments, keyed by fq name.
-
-        Tables missing from comments keep their own comment. Column comments stay.
-        """
-        by_name = {name.lower(): text for name, text in comments.items()}
-        return TableCatalog(
-            tables=[
-                replace(t, comment=by_name[t.name]) if t.name in by_name else t
-                for t in self.tables
-            ]
-        )
 
     def ordered(self) -> list[TableInfo]:
         return sorted(self.tables, key=lambda t: t.name)
