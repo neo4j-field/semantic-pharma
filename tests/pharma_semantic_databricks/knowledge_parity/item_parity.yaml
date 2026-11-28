@@ -23,8 +23,6 @@ main_text:
 # Items a layer does not carry yet but could: an fnmatch pattern and a platform.
 # A pair that matches no missing item fails, so a fix removes its pairs.
 open_gaps:
-  - {pattern: "concept_relationships:*", platform: databricks}
-  - {pattern: "join_paths:*", platform: databricks}
   - {pattern: "platforms:*", platform: databricks}
   - {pattern: "platforms:*", platform: neo4j}
   - {pattern: "roles:*", platform: databricks}
