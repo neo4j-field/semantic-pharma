@@ -20,16 +20,21 @@ Read these first:
 ## Acceptance rules
 
 1. **Semantic models reach arm N:** For every semantic model, its name and its `instructions` appear in an arm N tool output, as the item test reads it. The `semantic_models:*` / `neo4j` pair is gone from `open_gaps`, and the item test passes.
-2. **Sandbox status reaches arm N:** For every `table_status` row of a `pharma_demo.sandbox.*` table, the table name and its `reason` appear in an arm N tool output. The `table_status:pharma_demo.sandbox.*` / `neo4j` pair is gone from `open_gaps`, and the item test passes.
+2. **Sandbox status reaches arm N:** For every `table_status` row of a `pharma_demo.sandbox.*` table, the table name and its status appear in an arm N tool output. The sandbox rows hold no `reason`, so the item test checks the name and the status only. The `table_status:pharma_demo.sandbox.*` / `neo4j` pair is gone from `open_gaps`, and the item test passes.
 3. **Real tool:** The text reaches arm N through the real `get_context` path from graph rows, or through the load output that the item test already reads as arm N's reach. No test-only copy of a query counts, as ruling 1 of `l-knowledge-parity` says. Extend the existing `get_context` tests in `tests/pharma_semantic_neo4j/` with one table-driven case per rule, for the tool's behavior on a fake graph.
 
 ## Paths
 
 ```paths
 src/pharma_semantic/neo4j/
+semantic/neo4j/tools.cypher
+contracts/tools.md
 tests/pharma_semantic_neo4j/
 tests/pharma_semantic_databricks/knowledge_parity/item_parity.yaml
+tests/pharma_semantic_databricks/conftest.py
 ```
+
+**Fence ruling, 2026-11-28T16:19Z:** The builder found that every arm N read lives in `semantic/neo4j/tools.cypher`, and that the item test's `PlanGraph` fake in `tests/pharma_semantic_databricks/conftest.py` models each read by hand. So both join the fence, plus `contracts/tools.md` if a nested result field is documented there. `x-dbx-build-output` owns that `conftest.py` until it merges. Change it only after the lead sends `merge b2` to say that branch merged.
 
 **Line budget:** Do not raise the semantic source count. Pay for each new `src/` line inside `src/pharma_semantic/neo4j/`, by removing code that nothing calls or that repeats other code. Name each removal in your report. If you cannot pay in full, stop before you push and report the number. New test lines are allowed: under the operator's ruling stamped 15:55Z, test-line payback waits until B2.b ends.
 
@@ -53,6 +58,10 @@ size estimate: 150 changed lines
 - **`not_expressible.yaml` stays `[]`:** Both gaps are ones a layer fix closes.
 - **No strategy text:** The tool returns the knowledge text as it is. Add no hint about how an agent should use it, because one prompt shape and no strategy hints is a design rule.
 - **Offline:** Add no live call, recorded or not.
+- **Result shapes, 16:19Z:** Add no new top-level `get_context` key.
+  - **Semantic models:** Each metric row in `context_concepts` gains its model's name and `instructions`, read from the `SemanticModel` node that the `Metric` node's `model` names.
+  - **Sandbox tables:** The policy rule that bars a status from reported numbers (POL-GOV-04) returns the tables that hold that status, through the existing policy read in `get_context` or `check_policy`. Use whichever path needs fewer lines.
+- **Line budget, 16:19Z:** Try to pay for new `src/` and Cypher lines inside your fence. If the fast check still fails the semantic source budget, stop before you push and report the number. Do not cut a rule to fit.
 
 ## Key requirements
 

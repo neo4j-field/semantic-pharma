@@ -49,7 +49,7 @@ def test_deployment_artifacts_agree_on_semantic_targets(
     ctx: BuildContext, compiled: Path, reference: bool
 ) -> None:
     root = COMMITTED if reference else compiled
-    plan = deploy.load_plan(root / "deploy_plan.json")
+    plan = deploy.load_plan(compiled / "deploy_plan.json")
     assert plan["catalog_prerequisite"] == LAYER_CATALOG
     steps = deploy.select_steps(plan)
     deploy.check_live(

@@ -20,7 +20,38 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 
 ## Open
 
-None.
+### BLK-17 2026-11-28T16:20:59Z C-1 extract: the lead's session has no Databricks settings
+
+- **What happened:** At 16:20:59Z the lead ran `uv run pharma-score extract --results-dir ~/projects/neo4j-field/semantic-pharma-b2-scratch/c1-rescore/B1 --schemas eval/b1_schemas --max-calls 180 < /dev/null`. It exited 2 before its first call with `Config error: environment variable DATABRICKS_HOST is not set`. No gateway call was made, so nothing was spent. The lead did not retry it another way.
+- **Why it is a hard limit:** By design no credentials are in reach of a session, and the lead never reads the settings files. Giving the extract its Databricks settings is the secrets limit.
+- **Effect:** C-1 cannot run. O-24, the measured spreads, waits on it. audit, scores and report follow extract, so they wait too.
+- **What goes on meanwhile:** Every other track. The C-3 live script bodies are being built in `x-live-ops`.
+- **Needs from the operator:** One of these:
+  1. The operator runs the four `pharma-score` steps on `c1-rescore/B1/` in their own shell, with `--max-calls 180` on extract, under the $100 cap. The lead then reads the outputs and writes the agreement table.
+  2. The operator starts the lead with the Databricks settings `pharma-score` needs already in its launch env, and the lead runs C-1 as written.
+  3. A ruling for a fixed live script that loads those settings the way the other live scripts do. The lead would brief it, and it needs its body approved.
+
+### BLK-18 2026-11-28T16:23:54Z C-3 Aura reset: the expected Aura id is not recorded where a script can read it
+
+- **What happened:** The `x-live-ops` builder found that no setting holds the `db.info()` id that the reset's identity gate must match. The runbook `docs/runbooks/neo4j-aura.md` records the ids only through operator steps that read `.env`. The B1 id file sits in the main checkout, which B2 does not use.
+- **Why it is a hard limit:** Recording the id needs the Aura credentials, which is the secrets limit. The lead never reads them.
+- **Lead ruling meanwhile:** `reset_aura.py` reads the bare id from the one-line file `~/projects/neo4j-field/semantic-pharma-b2-scratch/aura-b2.id`, and refuses before any connection when it is missing or empty. Branch `x-live-aura` builds that now, so the build does not wait.
+- **Effect:** The Aura reset at C-3 cannot run until the file exists. The rest of C-3 can go on.
+- **Needs from the operator:** Write the bare `db.info()` id of the scored Aura instance, and nothing else, to that file. Or give a different source for it.
+
+## Closed
+
+### BLK-16 2026-11-28T16:17:39Z C-1 B1 re-score: no writable copy of the input
+
+**Closed 2026-11-28T16:20:59Z** by the lead, on the operator answer stamped 16:20Z. Option 1 is done: `c1-rescore/B1/` holds a writable copy of all 365 input files, identical to `c1-input/B1` by `diff -rq`. `c1-input/B1` stays read only. C-1 extract started at 16:20:59Z.
+
+- **What happened:** Each `pharma-score` step (extract, audit, scores, report) writes into its `--results-dir`. The BLK-12 input folder `~/projects/neo4j-field/semantic-pharma-b2-scratch/c1-input/B1/` is read only. At 15:58Z the lead's `cp -R c1-input/B1 c1-rescore/B1` was denied, and the lead did not retry it another way. `c1-rescore/` is still empty at 16:17Z. The allow list is a pinned setup file, so the lead does not add a copy rule.
+- **Effect:** C-1 cannot start. O-24, the measured spreads, waits on it.
+- **What goes on meanwhile:** Every other track. C-3 waits only on the live script bodies in `x-live-ops` and `x-live-deploy`.
+- **Needs from the operator:** One of these:
+  1. A copy of the 365 input files at `~/projects/neo4j-field/semantic-pharma-b2-scratch/c1-rescore/B1/`.
+  2. A ruling that names another writable folder holding that copy.
+- **Then:** The lead runs `uv run pharma-score extract --results-dir <copy> --schemas eval/b1_schemas --max-calls 180 < /dev/null`, then audit, scores and report, under the $100 cap.
 
 ## Closed
 
