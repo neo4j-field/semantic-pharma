@@ -3,12 +3,12 @@
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
 | wp/l-knowledge-parity | L (B-8 part 1, item-level knowledge parity) | docs/b2/briefs/l-knowledge-parity.md | tests/pharma_semantic_databricks/, tests/pharma_semantic_neo4j/, tests/pharma_semantic_shared/ (covered-test deletions only outside the new test), semantic/shared/parity/not_expressible.yaml | Stopped at 2b9b84e on 113 items that reach one arm or neither, and +177 semantic test lines. Resumed under ruling 1 (08:54:34Z), with an `OPEN_GAPS` tuple and wider deletion paths. Stopped at 248ac2c, still +142 semantic test lines. Resumed under ruling 2 (09:02:19Z): the tables move to a YAML data file. Stopped at b0fd3a9, still +144 semantic test lines. Blocked on BLK-11, parked with its worktree kept | b0fd3a9 (not pushed) | 0 |
-| wp/d-scope-docs | lead docs (scope file design and proposal edits, R2 to R18) | docs/b2/briefs/d-scope-docs.md | docs/b2/design.md, docs/plans/fix-benchmarking.md | Round 2 APPROVED at 9c4c14d. It merges as is, and its one nit is logged under Later. The asked-for `git merge b2` is at 7585229, and its CI run is going | 7585229 | 2 |
 
 **Merged in O4:**
 - **`x-stage-mypy-o3`:** The src half of the Stage mypy fix merged at b2 a70dd89, from reviewed tip 6acbeb5, CI run 46135558453.
 - **`x-stage-mypy-o3-tests`:** The test half merged at b2 6498926, from reviewed tip 719bacf, with merged tip af8ef3e, CI run 46136208316.
 - **Result:** Full mypy is clean with both halves in.
+- **`d-scope-docs`:** The scope file's design and proposal edits, R2 to R18, merged at 10:52:29Z. It came from reviewed tip 9c4c14d, merged as is after round 2 with one nit under Later. The merged tip is f2d866e, after two asked-for `git merge b2`, and the CI run is 46136879799.
 
 **Plan history (R16):** at b2 71acb50 the proposal recap and Phases 0 and 1 moved to `docs/b2/plan-history.md`, with the R18 rewrites. The R9, R10, R12, R13 and R17 plan edits are in.
 
