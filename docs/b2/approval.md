@@ -100,7 +100,8 @@ The lead decides every block itself, logs the call on the board, and carries on.
 - Warehouse 1ad956697a680c71.
 - Secrets.
 - Sealed eval questions.
-- Deploy or teardown.
+- A deploy not on the approved list, or any teardown.
+- Codex login renewal.
 - Editing pinned files.
 
 Everything else, such as a scope fix, a ceiling or a floor in the pilot, a failed P0, section or live step, or a review still open after 2 fix rounds, the lead decides and logs on the board. After a config fix it may retry a failed live step once, within the cap. A stopped track does not stop the others.
@@ -118,7 +119,7 @@ The holdout questions and keys must not enter git while the benchmark runs. The 
 Each line is `<sha256>  <path>`, with the path relative to the B2 worktree. Only `.claude/`, `.github/`, `CLAUDE.md`, `scripts/b2/codex-run.sh` and `scripts/live/guard.py` are pinned. This file is not in its own table, but the guard and settings treat it as pinned too. The guard blocks Bash writes to these files, and the settings deny the edit tool on them. The other kit scripts under `scripts/b2/`, the kit tests `tests/scripts/test_b2_*.py` and the other live scripts are not pinned. They change only under review.
 
 ```
-6c4ce759d8bf186e6e8c61c140b1e6be76e7215e6221252ef792dd068ca21a41  CLAUDE.md
+aaa65a5cb6a7b6950b8f656236e5baf33c1d263dd26bbe5ccf2205bed1ea80a6  CLAUDE.md
 be1632018749e2b1aa19f02831e472a709940698765481e01ef47ad974811477  .claude/settings.json
 cc4f6cede7ca5ca61ac061ed6a8223509f25d70061e94b9e9077bf7758570acb  .claude/hooks/guard_bash.py
 6d2b70499dbff0723ea3d3737901384893a070117027048f5d949bf671ccad11  .claude/hooks/guard_rules.py
@@ -128,10 +129,11 @@ e0a69837022f65e00f1580dd877789e81f6151df7476596d942446896b2eb97e  .claude/agents
 2151e5101ffa0b2d4d86bb8de84758966947e4661ae7fa41524b55f6a8899305  .claude/agents/key-checker.md
 fbb7bc841bdd990c04a1c75819c071bcef4578036397a088622c91a406299c10  .claude/agents/question-author.md
 cb0c4d0a3071e607190d863daba92ff20ffc7b3962a4333f183a6252cbe33a0b  .claude/agents/reviewer.md
-fd8aad583dd205f96970a722589accc42958f25ad56fca8b28e27b0416a002cf  .claude/personas/lead.md
+2177153ccd73f1f78274186727e31ae90818c9a135ec1a4917a4bc63f408acdc  .claude/personas/lead.md
 214e1220ec6f3122722adbf7b746917a850f9b1beb745f629a54a0755872eb2f  .claude/skills/no-emdash/SKILL.md
 32fa5c5f59d67e872b054223781b2c65873a7823059835ebb75dd8d3efe9d062  .claude/skills/python-focus/SKILL.md
 445d94321082ae0772f84b8676262dbce2299d216c74ed79af5d2ed01d2551f1  .github/workflows/b2.yml
+c1517b945d497fd4eb327c9b969ea4efb3c2254a2ef2fb9a3b4cb2421f92a2be  .github/workflows/ci.yml
 5d72febf508e0780f7cf46cadf228a434b9f8a4a435f24b0ece8f6daa54d08a9  scripts/b2/codex-run.sh
 f3b6eaf83ae898916fe451053df6f51e79ce17506ce7885da381cb7d575ef078  scripts/live/guard.py
 ```
