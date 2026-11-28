@@ -181,6 +181,14 @@
 - 2026-11-28T08:18:27Z Merged `q-check-floor` (R1) at b2 33d3951. Reviewed tip and merged tip are both cfa1237, round 0 APPROVED with no nits, CI run 46124655028. b2 had moved since its base only by docs.
 - 2026-11-28T08:18:27Z C-2 is done. The federation check reran once on b2 85eacce and exited 0 (08:12:45Z to 08:16:10Z). The lead wrote the results to `docs/b2/federation-c2.md` and filled design slots O-3, O-4 and O-29 in the next commit, which also logs the doc's new hash. The O-3 ruling sets the budget at 30 s wall time per reference query, half the `run_sql` limit. The slowest cold query took 26.3 s, and one metric view run spiked to 32.6 s. Under O-4, no arm D feature is missing. Genie answered with status ok and 0 rows. Under O-29, Genie spend is not visible. One denied call: `shasum -a 256 docs/b2/design.md`. It was not retried, so the commit SHA stands as the doc's new hash.
 - 2026-11-28T08:18:27Z `l-certified-nodes`: The nit pass was APPROVED at f90af99. b2 had moved by code (`check_questions.py`), so the lead sent `merge b2, reviewed tip f90af99`.
+- 2026-11-28T08:19:40Z `s-leak-scan`: Round 0 APPROVED at 0c21ce2. Its one nit was marked later. b2 had moved by code, so the lead asked for a `git merge b2` from reviewed tip 0c21ce2.
+- 2026-11-28T08:24:00Z Brief `s-b1-schemas` (B-6, data only) written. Rulings:
+  - The folder is `eval/b1_schemas/`.
+  - Facts use `key_source: spec`, or `policy` with a cite, and no `sql`, so the code does not change.
+  - Files have no route key.
+  - The new test is paid for by pure deletions of redundant eval test lines.
+  - The 460-line size is accepted, because most of it is data.
+- Later (s-leak-scan review): Drop the redundant `not folder.is_dir()` check at `leak_scan.py:90`. A scored text under 6 words that is laid out differently in a layer file is caught only by an exact match. The builder also noted that a fact's `also` key is not scanned as a term.
 - Later (l-certified-nodes review): `test_arm_neutral_text.py:114` pins the gone set, so the branch that drops `trace_supply_exposure` from `ARM_N_TOOLS` edits it. `:115` strips any "the certified query `<name>`", not only real names. `read_certified` is public with no outside caller.
 - Later (q-check-rerun review): Rerun queries share one connection and are not checked as read only, so a DDL or DML author query could change the data for later questions. `norm(None)` reads as the text "none". The rule-1 test cannot tell whether `keycheck/` was skipped.
 - Later (s-scores nit pass): The `eval/config/harness.yaml` comment says results record `model`, not the endpoint. Extract rows now record `llm.endpoint`.
