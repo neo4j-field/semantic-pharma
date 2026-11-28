@@ -37,7 +37,10 @@ src/pharma_eval/agent/prompts.py
 src/pharma_eval/agent/principals.py
 src/pharma_eval/scoring/auditor.py
 src/pharma_eval/scoring/sql_facts.py
+src/pharma_eval/agent/arm_adapters.py
 ```
+
+Added by the lead at fix round 1 (2026-11-28T01:23:02Z): `arm_adapters.py`, only to delete arm N's curated-text swap in the base tools, so rule 2 holds on every arm.
 
 The fast check adds the matching test folders, such as `tests/pharma_eval/` and `tests/pharma_semantic_shared/`. Change the contracts files only if the least-code route needs it. If you need a path outside this list, such as `src/pharma_semantic/neo4j/catalog.py`, stop and report it. Do not touch `src/pharma_eval/scoring/cli.py`, `scoring_files.py`, `replay.py`, `answer_schema.py` or `compare.py`, because `wp/s-compare` owns them.
 

@@ -1,0 +1,365 @@
+"""Behavior of scripts/b2/check_questions.py, the question validator."""
+
+import ast
+import datetime
+import importlib.util
+import json
+import shutil
+import sys
+from collections.abc import Callable
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+import yaml
+
+_B2 = Path(__file__).resolve().parents[2] / "scripts" / "b2"
+TEXT = "Which region shipped the most units last quarter?"
+FACT = {
+    "name": "total_units",
+    "type": "value",
+    "tolerance": {"abs": 0},
+    "weight": "main",
+    "key_source": "sql",
+    "prompt": "What total does the answer give? Quote it.",
+    "key": 98765,
+    "sql": "sql/X.ref.sql",
+}
+DATE_FACT = FACT | {"name": "as_of", "tolerance": "exact"}
+DATE_FACT["key"] = datetime.date(2026, 3, 31)
+ROUTE = {
+    "tables_of_record": {"databricks": ["pharma_demo.core.sales"]},
+    "decoy_tables": [],
+    "crossing_keys": [{"from": "a.b.c.d", "to": "e.f.g.h"}],
+    "hop_count": 1,
+}
+QUESTION = {
+    "set": "eval",
+    "skill": "C1",
+    "platforms": ["databricks", "fabric"],
+    "difficulty": "medium",
+    "hop_count": 1,
+    "w_answerable": True,
+    "w_answerable_note": "n",
+    "tool_shaped": None,
+    "author": "Claude",
+    "role": "r",
+    "purpose": ["p"],
+    "question": TEXT,
+    "reading": "r",
+    "route_key": ROUTE,
+    "answer_schema": [FACT, DATE_FACT],
+    "forbidden_tables": [],
+    "key_status": "final",
+    "current_output": {},
+    "duckdb_seconds": {"ref": 0.1},
+    "misreadings": [{"sql": "s", "fact": "total_units", "reading": "r", "output": 1}],
+    "trap_notes": ["TN01"],
+}
+KEY = {
+    "run": 1,
+    "answer_schema": [FACT],
+    "route_key": ROUTE,
+    "w_answerable": True,
+    "w_answerable_note": "n",
+    "reading": "r",
+    "ambiguities": [{"reading": "r", "answer": 3}],
+}
+NOTE = {"tables": ["supply_demo.dbo.stock"], "plant": "rows", "effect": "e"}
+
+
+def _load() -> ModuleType:
+    spec = importlib.util.spec_from_file_location(
+        "b2_check", _B2 / "check_questions.py"
+    )
+    if spec is None or spec.loader is None:
+        raise ImportError(_B2)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+check_questions = _load()
+
+
+def _write(path: Path, data: object) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(yaml.safe_dump(data))
+
+
+def _question(folder: Path, half: str, qid: str, **changes: object) -> None:
+    _write(
+        folder / half / "questions" / f"{qid}.yaml", QUESTION | {"id": qid} | changes
+    )
+
+
+def _half(folder: Path, half: str, *ids: str) -> None:
+    (folder / half / "sql").mkdir(parents=True)
+    _write(folder / half / "trap-notes.yaml", {"TN01": NOTE})
+    for qid in ids:
+        _question(folder, half, qid)
+
+
+def _key(folder: Path, kid: str, **changes: object) -> None:
+    _write(folder / "keycheck" / "keys" / f"{kid}.yaml", KEY | {"id": kid} | changes)
+
+
+@pytest.fixture
+def folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A clean folder with author/ CQ01 and keycheck/ GQ01 in run 1."""
+    columns = [{"name": n} for n in ("region", "plant", "whslr", "ndc11")]
+    manifest = {"tables": [{"name": "ship_fact", "columns": columns}]}
+    (tmp_path / "manifest.json").write_text(json.dumps(manifest))
+    monkeypatch.setattr(check_questions, "MANIFEST", tmp_path / "manifest.json")
+    root = tmp_path / "sealed"
+    _half(root, "author", "CQ01")
+    (root / "keycheck" / "inbox").mkdir(parents=True)
+    _write(root / "keycheck" / "inbox" / "run-1.yaml", ["GQ01"])
+    _key(root, "GQ01")
+    (root / "reads.log").write_text("")
+    (root / "summary.yaml").write_text("{}")
+    return root
+
+
+def _fails(folder: Path) -> list[str]:
+    fails: list[str] = check_questions.check(folder)
+    return fails
+
+
+def test_command_prints_ok_or_one_line_per_failure_without_secrets(
+    folder: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert check_questions.main([str(folder)]) == 0
+    assert capsys.readouterr().out == "OK\n"
+    _question(folder, "author", "CQ01", question=TEXT + " On Databricks.")
+    (folder / "author" / "sql" / "CQ01.ref.sql").write_text("SELECT 98765")
+    _key(folder, "GQ01", run="x")
+    assert check_questions.main([str(folder)]) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        "author/questions/CQ01.yaml: question: a platform word",
+        "keycheck/keys/GQ01.yaml: run: Input should be a valid integer, "
+        "unable to parse string as an integer",
+        "keycheck/keys/GQ01.yaml: needs run 1",
+    ]
+
+
+def test_imports_only_the_author_venv_and_reads_the_repo_manifest() -> None:
+    tree = ast.parse((_B2 / "check_questions.py").read_text())
+    found = {
+        a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names
+    }
+    found |= {n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
+    allowed = {"duckdb", "sqlglot", "pydantic", "yaml", "duck", "__future__"}
+    tops = {name.split(".")[0] for name in found}
+    assert tops <= set(sys.stdlib_module_names) | allowed
+    assert {"pydantic", "yaml"} <= tops
+    manifest = _B2.parents[1] / "data" / "manifest.json"
+    assert manifest == check_questions.MANIFEST
+
+
+@pytest.mark.parametrize(
+    ("missing", "line"),
+    [
+        ("reads.log", "reads.log: missing"),
+        ("summary.yaml", "summary.yaml: missing"),
+        ("author/sql", "author/sql/: missing"),
+        ("author/questions", "author/questions/: missing"),
+        ("author/trap-notes.yaml", "author/trap-notes.yaml: missing"),
+        ("keycheck/inbox", "keycheck/inbox/: missing"),
+        ("keycheck/keys", "keycheck/keys/: missing"),
+        ("author keycheck", ".: needs author/, gpt-fallback/ or keycheck/"),
+    ],
+)
+def test_a_missing_required_file_fails(folder: Path, missing: str, line: str) -> None:
+    for path in (folder / name for name in missing.split()):
+        if path.is_dir():
+            shutil.rmtree(path)
+        else:
+            path.unlink()
+    assert line in _fails(folder)
+
+
+def _fallback(folder: Path, *ids: str) -> None:
+    _half(folder, "gpt-fallback", *ids)
+
+
+@pytest.mark.parametrize(
+    ("build", "lines"),
+    [
+        (lambda f: _fallback(f, "GQ02", "GQ24"), []),
+        (
+            lambda f: _fallback(f, "CQ02"),
+            ["gpt-fallback/: ids must have the GQ prefix"],
+        ),
+        (lambda f: _question(f, "author", "GQ02"), ["author/: ids mix prefixes"]),
+        (
+            lambda f: _question(f, "author", "CQ25"),
+            ["author/questions/CQ25.yaml: name is not an id 01 to 24"],
+        ),
+        (
+            lambda f: _question(f, "author", "CQ02", id="CQ03"),
+            ["author/questions/CQ02.yaml: id: is not the file name"],
+        ),
+        (
+            lambda f: _key(f, "CQ02"),
+            [
+                "keycheck/keys/: ids must have the GQ prefix",
+                "keycheck/keys/: ids mix prefixes",
+            ],
+        ),
+    ],
+)
+def test_ids_give_the_column_per_half(
+    folder: Path, build: Callable[[Path], None], lines: list[str]
+) -> None:
+    build(folder)
+    assert _fails(folder) == lines
+
+
+def _fact(**changes: object) -> dict[str, object]:
+    return {"answer_schema": [FACT | changes]}
+
+
+@pytest.mark.parametrize(
+    ("changes", "line"),
+    [
+        ({"dropped": True}, None),
+        ({"set": "holdout"}, "set: Input should be 'dev' or 'eval'"),
+        ({"skill": "C7"}, "skill: Input should be 'C1', "),
+        ({"platforms": []}, "platforms: Frozenset should have at least 1 item"),
+        ({"platforms": ["snowflake"]}, "platforms.0: Input should be 'databricks'"),
+        ({"difficulty": "trivial"}, "difficulty: Input should be 'easy', "),
+        ({"hop_count": 5}, "hop_count: Input should be less than or equal to 4"),
+        ({"author": "Gemini"}, "author: Input should be 'GPT' or 'Claude'"),
+        ({"tool_shaped": True}, "tool_shaped: Input should be None"),
+        (
+            {"key_status": "draft"},
+            "key_status: Input should be 'final' or 'needs_trap'",
+        ),
+        ({"dropped": False}, "dropped: Input should be True"),
+        ({"notes": "x"}, "notes: Extra inputs are not permitted"),
+        (_fact(type="number"), "answer_schema.0.type: Input should be 'value', "),
+        (_fact(weight="minor"), "answer_schema.0.weight: Input should be 'main' or"),
+        (_fact(key_source="web"), "answer_schema.0.key_source: Input should be 'sql'"),
+        (
+            _fact(policy_cite="4.2"),
+            "answer_schema.0: Value error, give sql or policy_cite",
+        ),
+        (_fact(tolerance="close"), "answer_schema.0.tolerance.literal['exact']: Input"),
+        ({"answer_schema": [{"name": "x"}]}, "answer_schema.0.type: Field required"),
+    ],
+)
+def test_question_file_must_load_into_its_model(
+    folder: Path, changes: dict[str, object], line: str | None
+) -> None:
+    _question(folder, "author", "CQ01", **changes)
+    fails = _fails(folder)
+    assert (
+        fails == []
+        if line is None
+        else any(f.startswith(f"author/questions/CQ01.yaml: {line}") for f in fails)
+    ), fails
+
+
+def test_key_file_must_load_into_its_model(folder: Path) -> None:
+    _key(folder, "GQ01", skill="C1", route_key=ROUTE | {"hop_count": 9})
+    assert _fails(folder) == [
+        "keycheck/keys/GQ01.yaml: route_key.hop_count: "
+        "Input should be less than or equal to 4",
+        "keycheck/keys/GQ01.yaml: skill: Extra inputs are not permitted",
+        "keycheck/keys/GQ01.yaml: needs run 1",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("runs", "keys", "lines"),
+    [
+        ({1: ["GQ01"], 2: ["GQ01", "GQ02"]}, {"GQ01": 2, "GQ02": 2}, []),
+        ({1: ["GQ01"], 2: ["GQ02"]}, {"GQ01": 1, "GQ02": 2}, []),
+        (
+            {1: ["GQ01"], 10: ["GQ01"]},
+            {"GQ01": 2},
+            ["keycheck/keys/GQ01.yaml: needs run 10"],
+        ),
+        (
+            {1: ["GQ01"], 2: ["GQ02"]},
+            {"GQ01": 1},
+            ["keycheck/keys/GQ02.yaml: needs run 2"],
+        ),
+    ],
+)
+def test_every_id_in_the_latest_run_list_has_a_key_for_that_run(
+    folder: Path, runs: dict[int, list[str]], keys: dict[str, int], lines: list[str]
+) -> None:
+    for n, ids in runs.items():
+        _write(folder / "keycheck" / "inbox" / f"run-{n}.yaml", ids)
+    for kid, run in keys.items():
+        _key(folder, kid, run=run)
+    assert _fails(folder) == lines
+
+
+@pytest.mark.parametrize(
+    ("notes", "trap_notes", "lines"),
+    [
+        ({"TN01": NOTE, "TN02": NOTE}, ["TN01", "TN02"], []),
+        (
+            {"TN01": NOTE},
+            ["TN01", "TN07"],
+            [
+                "author/questions/CQ01.yaml: trap_notes: "
+                "TN07 is not in author/trap-notes.yaml"
+            ],
+        ),
+        (
+            {"TN01": NOTE | {"effect": "breaks GQ05"}},
+            ["TN01"],
+            ["author/trap-notes.yaml: TN01: holds a question id"],
+        ),
+        (
+            {"TN01": NOTE | {"tables": ["CQ12"]}},
+            ["TN01"],
+            ["author/trap-notes.yaml: TN01: holds a question id"],
+        ),
+        (
+            {"T1": NOTE},
+            [],
+            [
+                "author/trap-notes.yaml: T1.[key]: "
+                "String should match pattern '^TN\\d{2}$'"
+            ],
+        ),
+    ],
+)
+def test_trap_notes_exist_and_name_no_question(
+    folder: Path, notes: dict[str, object], trap_notes: list[str], lines: list[str]
+) -> None:
+    _write(folder / "author" / "trap-notes.yaml", notes)
+    _question(folder, "author", "CQ01", trap_notes=trap_notes)
+    assert _fails(folder) == lines
+
+
+@pytest.mark.parametrize(
+    ("text", "rules"),
+    [
+        ("Which plant in each region shipped the top 10 codes in 2026?", []),
+        ("Which REGION shipped most?", []),
+        ("What is the ship_date of the last order?", ["a word with an underscore"]),
+        ("How many units in the lakehouse?", ["a platform word"]),
+        ("Is it in the Unity  Catalog?", ["a platform word"]),
+        ("Use the graph.", ["a platform word"]),
+        ("What does Neo4j say?", ["a platform word"]),
+        ("How many paragraphs?", []),
+        ("Which WHSLR sold most?", ["a table or column name"]),
+        ("Which ndc11 sold most?", ["a table or column name"]),
+        ("Which ndc11s sold most?", []),
+        ("Read ship_fact.", ["a word with an underscore", "a table or column name"]),
+    ],
+)
+def test_question_text_uses_neutral_words(
+    folder: Path, text: str, rules: list[str]
+) -> None:
+    _question(folder, "author", "CQ01", question=text)
+    assert _fails(folder) == [
+        f"author/questions/CQ01.yaml: question: {r}" for r in rules
+    ]
