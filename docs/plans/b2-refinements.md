@@ -28,6 +28,11 @@
 
 Each change is logged as a dated deviation in design table 19. Every change lands before any data exists.
 
+**Later changes, 2026-11-28.** The user's decisions today change three rows above. The ruling file `scope-1128.md` carries the details.
+- **Row "6, storage":** The 40 stay sealed only until the last scored run, including the design's second-model check after B2.b. Then the lead commits all 40 questions and keys under `docs/b2/questions/`, which the late-commit guard allows. This answers toq's section 8 question.
+- **Row "6, leak audit":** The B1 holdout audit cannot scan layer content. G5 now means one short leak scan script, `s-leak-scan`. The lead runs it at the tag, not on every layer merge. A hit stops the tag.
+- **Row "Codex" and the kit:** The user removed every Codex config-file check, the managed Claude settings check in `launch.py`, the exact Codex version refusal and the hash pins on test files. The Codex version is still logged, and the guard hook stays.
+
 ## 2. Who does what
 
 | Who | Role in this work |
