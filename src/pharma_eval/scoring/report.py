@@ -33,7 +33,7 @@ on the questions whose question file says ``w_answerable: true``, descriptively.
 - Tables 22 and 23: D and N layer calls and turns to data; D runs by genie_ask use.
 - Table 16: per question its key_source spec facts, then the share of spec facts.
 - Tables 17 and 19: copied from the C-1 doc and from the design doc's table 19 lines.
-- D against N ends with the features [O-4] marks missing, then table 24 [parity].
+- D against N ends with [O-4] and table 24: items a platform cannot express, open gaps.
 - Disclosures: the policy break rate misses a run that computes, then declines.
 """
 
@@ -215,8 +215,8 @@ class OpenGap(BaseModel, frozen=True, extra="forbid"):
 
 def table_24(listed: Path, parity: Path) -> list[str]:
     """A row per listed item, then per open gap pattern with its platforms."""
-    items = TypeAdapter(list[Gap]).validate_python(yaml.safe_load(listed.read_text()))
-    doc = yaml.safe_load(parity.read_text())
+    raw, doc = (yaml.safe_load(p.read_text(encoding="utf-8")) for p in (listed, parity))
+    items = TypeAdapter(list[Gap]).validate_python(raw)
     open_on: dict[str, list[str]] = defaultdict(list)
     for gap in TypeAdapter(list[OpenGap]).validate_python(doc["open_gaps"]):
         open_on[gap.pattern].append(gap.platform)
