@@ -3,6 +3,7 @@ settings load. No test makes a live call or reads a settings file."""
 
 import importlib.util
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -43,8 +44,12 @@ def test_a_refusal_exits_2_before_any_entry_function(
         monkeypatch.setenv(key, value)
     called: list[str] = []
 
-    def entry(name: str) -> object:
-        return lambda forwarded: called.append(name) or 0
+    def entry(name: str) -> Callable[[list[str] | None], int]:
+        def run(forwarded: list[str] | None) -> int:
+            called.append(name)
+            return 0
+
+        return run
 
     for name in ("pharma-bench", "pharma-score"):
         monkeypatch.setitem(script.ENTRIES, name, entry(name))

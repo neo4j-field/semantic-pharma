@@ -14,12 +14,13 @@ Each branch merged into `b2` from a reviewed tip with a green CI run on the merg
 | `x-ic-goal-members` | X | The read-only ic_goal group membership check for the BLK-26 condition. |
 | `r-pilot-inputs` | R | The question set script, the pilot plan file and two ignore lines. |
 | `x-live-bench` | X | The fixed live script `scripts/live/bench.py` for `pharma-bench` and `pharma-score`, BLK-28 option (3). |
+| `x-stage-mypy-o6` | X | The Stage mypy fix for this checkpoint, in three test files. |
 
 **Line budgets:** No merged branch raised the eval or semantic source counts. `r-report-tail` folded code until eval source stayed at 8002.
 
 **Live script hashes:** These are in the audit log for `deploy_layers.py` (4aa61e12...), `ic_goal_members.py` (13dff0a8...) and `bench.py` (2cb9ca8a...).
 
-**Stage mypy:** The fix for the O5 checkpoint merged inside `x-deploy-no-pages`, with full mypy `Success: no issues found in 362 source files`. This stage file's push runs full mypy again.
+**Stage mypy:** The fix for the O5 checkpoint merged inside `x-deploy-no-pages`, with full mypy `Success: no issues found in 362 source files`. This stage file's first push, b2 f740c5d, was red on Stage mypy in CI run 46196128237, with 3 errors in 3 test files. The fix `x-stage-mypy-o6` merged at 22:34:13Z from reviewed tip 46ca02e, with full mypy `Success: no issues found in 365 source files`. This line's push runs full mypy again.
 
 ## Live steps
 
