@@ -39,6 +39,7 @@ About 1,530 deleted lines and 2 changed lines. A pure deletion, so no new tests.
 
 - The proposal's section 6 lists this script for deletion with its tests.
 - Recorded fixtures stay. Only the recorder and its own test go.
+- **2026-11-28T00:30:50Z, scope cut (BLK-2):** No session can edit `.pre-commit-config.yaml`, because the Edit is denied. So rule 2 moves to the operator in `docs/b2/blocked.md` BLK-2. Rule 3 holds for every file except `.pre-commit-config.yaml`. The branch is reviewed without the config change.
 
 ## Key requirements
 

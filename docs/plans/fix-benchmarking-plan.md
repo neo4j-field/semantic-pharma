@@ -1,6 +1,6 @@
 # Fix the benchmark: B2 implementation plan
 
-**Status:** 2026-11-28T00:17:35Z. Phases 0, 1 and 2 are Complete. Phase 3 is In progress in stage O2: the lead is writing the first Phase 3 briefs, and the `x-record-azure-fixtures` deletion branch is still building. B1 is done. The plan turns revision 4 of the proposal in `docs/plans/fix-benchmarking.md` into phases. The operator attended Phase 0 and Phase 1. After the approval, the lead runs Phases 2 to 8 with no more questions.
+**Status:** 2026-11-28T01:21:39Z. Phases 0, 1 and 2 are Complete. Phase 3 is In progress in stage O2: `x-record-azure-fixtures` and `q-check-shapes` have merged, and four branches are open across Tracks Q, S and L. B1 is done. The plan turns revision 4 of the proposal in `docs/plans/fix-benchmarking.md` into phases. The operator attended Phase 0 and Phase 1. After the approval, the lead runs Phases 2 to 8 with no more questions.
 
 ## Proposal
 
@@ -457,7 +457,10 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
 
 **Validation:** The green CI run for the `b2` tip, and the board showing every B step merged.
 
-**Notes:** None yet.
+**Notes:**
+- 2026-11-28T00:36:03Z Track X: `record_azure_fixtures.py` merged (b2 5862c9f). Its `.pre-commit-config.yaml` lines wait on the operator (BLK-2). More B-10 rows follow.
+- 2026-11-28T00:36:03Z Track L: B-5 runs as several branches, starting with `l-one-sql-tool`. Track S: `s-compare` started. Track Q: B-3, the data regeneration body and validator part 1 are building.
+- 2026-11-28T01:21:39Z Track Q: validator part 1 (`q-check-shapes`) merged (b2 dce811b). Parts 2 to 4 follow on the same file. Track S: `s-compare` is in fix round 1. Track L: `l-one-sql-tool` is in review.
 
 ### Phase 4: live preparation
 
