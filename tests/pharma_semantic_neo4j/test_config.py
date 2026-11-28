@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -41,7 +40,7 @@ def test_each_selector_reads_its_names_and_ignores_the_other_set() -> None:
     assert Neo4jSettings.from_env(ONE).instance is None
     uri, username, password, database = TWO.values()
     scored = Neo4jSettings.from_env(ONE | TWO | {INSTANCE_VAR: "scored"})
-    assert scored == replace(INSTANCE_ONE, instance=Neo4jInstance.SCORED)
+    assert scored == INSTANCE_ONE.__replace__(instance=Neo4jInstance.SCORED)
     dev = Neo4jSettings.from_env(ONE | TWO | {INSTANCE_VAR: "dev"})
     assert dev == Neo4jSettings(uri, username, password, database, Neo4jInstance.DEV)
 
