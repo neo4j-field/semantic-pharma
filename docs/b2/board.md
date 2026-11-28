@@ -2,9 +2,9 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| wp/q-business-spec | Q (B-3) | docs/b2/briefs/q-business-spec.md | scripts/b2/spec_docs.py, docs/b2/business-spec.md, docs/b2/data-dictionary.md, its tests in tests/scripts/ | fix round 2 returned, CLEAN, CI 46105211303 green; needs return check and round 2 review | 65728c0 | 2 |
-| wp/q-check-facts | Q (B-4 tooling) | docs/b2/briefs/q-check-facts.md | scripts/b2/check_questions.py, its test in tests/scripts/ | returned, CLEAN, CI 46105238860 green; needs return check and round 0 review | 0121efb | 0 |
-| wp/r-input-manifest | R (B-9 part 2) | docs/b2/briefs/r-input-manifest.md | agent/*.py except prompts.py, eval/config/harness.yaml, their tests | fallback cut taken, CLEAN, CI 46105341573 green, src net 0; needs return check, round 0 review and a merge of b2 | 99a6e6c | 0 |
+| wp/q-business-spec-2 | Q (B-3) | docs/b2/briefs/q-business-spec-2.md | scripts/b2/spec_docs.py, docs/b2/business-spec.md, docs/b2/data-dictionary.md, its tests in tests/scripts/ | APPROVED at 65728c0 (round 2); fresh builder merges b2 onto it as the successor branch | 65728c0 | 2 |
+| wp/q-check-facts | Q (B-4 tooling) | docs/b2/briefs/q-check-facts.md | scripts/b2/check_questions.py, its test in tests/scripts/ | return check ok; round 0 review running; scope ruled at review | 0121efb | 0 |
+| wp/r-input-manifest | R (B-9 part 2) | docs/b2/briefs/r-input-manifest.md | agent/*.py except prompts.py, eval/config/harness.yaml, their tests | return check ok; round 0 review running; then a successor branch merges b2 | 99a6e6c | 0 |
 
 **Stage O3** started 2026-11-28T05:23:59Z at b2 361ab55. BLK-2 and BLK-3 are closed. The three open branches are behind b2 by code, so each needs one asked-for `git merge b2` after its review.
 
