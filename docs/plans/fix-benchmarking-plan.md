@@ -1,6 +1,6 @@
 # Fix the benchmark: B2 implementation plan
 
-**Status:** 2026-11-28T02:17:15Z. Phases 0, 1 and 2 are Complete. Phase 3 is In progress in stage O2: `x-record-azure-fixtures`, `q-check-shapes`, `l-one-sql-tool` and `r-plan-model` have merged, and five branches are open across Tracks Q, S and L. B1 is done. The plan turns revision 4 of the proposal in `docs/plans/fix-benchmarking.md` into phases. The operator attended Phase 0 and Phase 1. After the approval, the lead runs Phases 2 to 8 with no more questions.
+**Status:** 2026-11-28T02:41:59Z. Phases 0, 1 and 2 are Complete. Phase 3 is In progress in stage O2: `x-record-azure-fixtures`, `q-check-shapes`, `l-one-sql-tool`, `r-plan-model` and `s-compare` have merged, and five branches are open across Tracks Q, R and L. B1 is done. The plan turns revision 4 of the proposal in `docs/plans/fix-benchmarking.md` into phases. The operator attended Phase 0 and Phase 1. After the approval, the lead runs Phases 2 to 8 with no more questions.
 
 ## Proposal
 
@@ -463,6 +463,7 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
 - 2026-11-28T01:21:39Z Track Q: validator part 1 (`q-check-shapes`) merged (b2 dce811b). Parts 2 to 4 follow on the same file. Track S: `s-compare` is in fix round 1. Track L: `l-one-sql-tool` is in review.
 - 2026-11-28T01:37:56Z Track L: `l-one-sql-tool` merged (b2 aabde3b): one SQL tool over both catalogs, the fence and the direct Fabric tool removed, and the same frozen comments on every arm. `l-certified-sql` started. Track R: `r-plan-model` started. Track Q: the business spec leak test rule was narrowed (audit log, 01:37:56Z).
 - 2026-11-28T02:17:15Z Track R: B-9 part 1 `r-plan-model` merged (b2 3641423): the plan model, the seeded run order, resume, and the cap and infra stops; the old schedule command is gone. B-9 stays open for the input manifest and the `pharma-bench` command (BLK-3).
+- 2026-11-28T02:41:59Z Track S: B-7 part 1 `s-compare` merged (b2 032b3fa): the answer schema model, the fact compare, the scores and the policy count; the replay grader is gone. The B-6 and B-7 item stays open for the extractor, the route score and the B1 answer schemas.
 
 ### Phase 4: live preparation
 

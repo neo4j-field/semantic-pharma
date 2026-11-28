@@ -253,7 +253,6 @@ This subpackage scores a batch. Each command reads and writes files in one resul
 - **`audit`:** This command runs the governance audit over the transcripts and writes `audit.jsonl`.
 - **`scores`:** This command merges everything into `scores.csv`.
 - **`report`:** This command writes `report.md` with per-arm and per-category tables.
-- **`replay-grader`:** This command replays the original experiment 1 runs through the new grader.
 
 **Modules:**
 
@@ -262,7 +261,8 @@ This subpackage scores a batch. Each command reads and writes files in one resul
 - **auditor.py:** This module flags every statement that a policy denies or that exposes a masked column. A metadata tool that names `pathpt_lvl` under a denied purpose gets an ungraded note instead.
 - **scores.py:** This module sets the final score, which is the grader score lowered to the SQL cap.
 - **report.py:** This module computes per-question means with bootstrap intervals and paired arm differences.
-- **replay.py:** This module maps the original agent A to arm W and agent B to arm N, then replays them.
+- **answer_schema.py:** This module holds the typed answer schema of a B2 question file: its facts, their keys and tolerances, and the forbidden tables.
+- **compare.py:** This module scores one run against its question's answer schema with no model call. It also counts reads of forbidden tables as policy breaks and lists lookups of them.
 
 **Key names:** `grader.Grader`, `sql_facts.sql_cap`, `auditor.Auditor` and `scores.score_row`.
 
