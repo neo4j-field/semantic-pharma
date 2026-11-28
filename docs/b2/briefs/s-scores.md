@@ -49,10 +49,10 @@ src/pharma_eval/scoring/sql_facts.py
 src/pharma_eval/records.py
 ```
 
-**Tests:** Tests go in `tests/pharma_eval/test_route.py` (new) and in these existing files only: `test_compare.py`, `test_extract.py`, `test_run_facts.py`, `test_scores_report.py`, `test_scoring_cli.py`, `test_holdout_redaction.py` and `test_llm_gateway_cli.py`.
+**Tests:** Tests go in `tests/pharma_eval/test_route.py` (new) and in these existing files only: `test_compare.py`, `test_extract.py`, `test_run_facts.py`, `test_scores_report.py`, `test_scoring_cli.py`, `test_holdout_redaction.py` and `test_llm_gateway_cli.py`. Two more, by the lead's ruling at 2026-11-28T06:31Z: `test_sql_facts.py`, which goes whole under rule 7, and `test_holdout_audit.py`. In that file change only the fixture: `_batch` writes `extract.jsonl` and calls the new `write_scores`, and the four `sql_cap_reason` edits move to a column that still exists. Its holdout tests keep what they check.
 
 **Owned by other open branches:**
-- `wp/r-bench-run` owns every other file in `tests/pharma_eval/` and `src/pharma_eval/agent/`.
+- `wp/r-bench-run` owns every other file in `tests/pharma_eval/`, among them `scores_fixtures.py`, and `src/pharma_eval/agent/`.
 - `wp/l-metadata-graph` owns `test_tools.py`.
 
 If a change here breaks a test in a file you may not touch, stop and report it. Do not edit that file.
