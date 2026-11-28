@@ -10,7 +10,8 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any, Protocol
 
-from neo4j import Driver, GraphDatabase, Query, RoutingControl
+import certifi
+from neo4j import Driver, GraphDatabase, Query, RoutingControl, TrustCustomCAs
 
 from pharma_semantic.neo4j.config import Neo4jSettings
 from pharma_semantic.shared.tool_contract import TIMEOUT_S
@@ -61,8 +62,18 @@ class Neo4jGraph:
 
 @contextmanager
 def connect(settings: Neo4jSettings) -> Iterator[Neo4jGraph]:
+    """A +s URI trusts the certifi CAs, since the system bundle may lack Aura's root.
+
+    The driver takes trust settings only on the plain scheme, so a +s URI connects
+    on that scheme with TLS on. Certificate and hostname checks stay on.
+    """
+    scheme, tls, host = settings.uri.partition("+s://")
+    trust = TrustCustomCAs(certifi.where())
+    certifi_tls: dict[str, Any] = {"encrypted": True, "trusted_certificates": trust}
     with GraphDatabase.driver(
-        settings.uri, auth=(settings.username, settings.password)
+        f"{scheme}://{host}" if tls else settings.uri,
+        auth=(settings.username, settings.password),
+        **(certifi_tls if tls else {}),
     ) as driver:
         driver.verify_connectivity()
         yield Neo4jGraph(driver, settings.database)
