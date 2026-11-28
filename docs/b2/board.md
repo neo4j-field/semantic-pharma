@@ -4,7 +4,7 @@
 |---|---|---|---|---|---|---|
 | wp/q-business-spec | Q (B-3) | docs/b2/briefs/q-business-spec.md | scripts/b2/spec_docs.py, docs/b2/business-spec.md, docs/b2/data-dictionary.md, its tests in tests/scripts/ | fix round 2 returned, CLEAN, CI 46105211303 green; needs return check and round 2 review | 65728c0 | 2 |
 | wp/q-check-facts | Q (B-4 tooling) | docs/b2/briefs/q-check-facts.md | scripts/b2/check_questions.py, its test in tests/scripts/ | returned, CLEAN, CI 46105238860 green; needs return check and round 0 review | 0121efb | 0 |
-| wp/r-input-manifest | R (B-9 part 2) | docs/b2/briefs/r-input-manifest.md | agent/*.py except prompts.py, eval/config/harness.yaml, their tests | fallback cut taken, CLEAN, waiting on CI at the stop; needs return check and round 0 review | 99a6e6c | 0 |
+| wp/r-input-manifest | R (B-9 part 2) | docs/b2/briefs/r-input-manifest.md | agent/*.py except prompts.py, eval/config/harness.yaml, their tests | fallback cut taken, CLEAN, CI 46105341573 green, src net 0; needs return check, round 0 review and a merge of b2 | 99a6e6c | 0 |
 
 **Stopped:** stage O2 ended at the operator's request at 2026-11-28T04:00Z. No new branch, brief or subagent until the next stage.
 

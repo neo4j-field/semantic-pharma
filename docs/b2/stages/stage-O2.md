@@ -16,7 +16,7 @@ Into `b2` from work branches, each with a reviewer's APPROVED and a green CI run
 | `3641423` | `r-plan-model` | Track R: B-9 part 1, the plan model, the seeded run order, resume, the cap and infra stops. |
 | `032b3fa` | `s-compare` | Track S: B-7 part 1, the answer schema, the fact compare, the scores and the policy count. The replay grader is gone. |
 | `c8e530f` | `q-regenerate-data` | Track Q: the live data regeneration body. Its sha256 is in the audit log. |
-| `a8bf6de` | `l-certified-sql` | Track L: B-5 part 2, the certified queries as hand-written `.sql` files that arm D wraps. Reviewed tip 61c790e, merged tip 1c4b3dc (clean merge of b2 checked), CI run 46105212358 green. b2 CI on a8bf6de was still running at the stop. |
+| `a8bf6de` | `l-certified-sql` | Track L: B-5 part 2, the certified queries as hand-written `.sql` files that arm D wraps. Reviewed tip 61c790e, merged tip 1c4b3dc (clean merge of b2 checked), CI run 46105212358 green. b2 CI on a8bf6de green, run 46105488749. |
 
 Live step: `scripts/live/regenerate_data.py` ran once from the lead worktree, exit 0. The manifest hash is `f9650b5a…98f1`, unchanged, as expected before the one generator change.
 
@@ -28,7 +28,7 @@ Every builder below finishes its current step and keeps its worktree for the nex
 |---|---|---|---|
 | `wp/q-business-spec` | 2 | 65728c0 | The round 2 fix (7d9e4af, the cite pattern) plus a clean `b2` merge. Fast check CLEAN, CI run 46105211303 green. Needs the return check and a fresh round 2 reviewer, the last round. |
 | `wp/q-check-facts` | 0 | 0121efb | Built, `b2` merged at c8e530f. Fast check CLEAN, CI run 46105238860 green. Needs the return check and a round 0 review. It is +301 source lines against an estimate of about 180. |
-| `wp/r-input-manifest` | 0 | 99a6e6c | The fallback cut taken (11e1fa3: the `pharma-eval manifest` command and more dead code dropped), `b2` merged (85b87df), the manifest tests shortened (99a6e6c). Fast check CLEAN with line budgets and test ratio ok, pushed and waiting on CI. Needs the return check and a round 0 review. |
+| `wp/r-input-manifest` | 0 | 99a6e6c | The fallback cut taken (11e1fa3: the `pharma-eval manifest` command and more dead code dropped), `b2` merged (85b87df), the manifest tests shortened (99a6e6c). Fast check CLEAN, CI run 46105341573 green. Eval source net 0, tests net -6, test ratio 1.18. Needs the return check and a round 0 review. Its base 81b08c7 is now behind b2 by code (a8bf6de), so it needs one `git merge b2` before it can merge. The reviewer checks the `plan.infra_stop` simplification, which the builder says changes no result, and each dead-code deletion. |
 Worktrees kept: the three builder worktrees under `~/projects/neo4j-field/semantic-pharma-b2-wp/`. Every reviewer worktree from this stage is removed.
 
 ## Spend against caps
@@ -54,11 +54,10 @@ Worktrees kept: the three builder worktrees under `~/projects/neo4j-field/semant
 ## Next stage plan
 
 1. Read the operator's rulings and kit fixes, then the board, the audit log and `blocked.md`.
-2. Confirm b2 CI on a8bf6de is green with `ci_wait.py`. If it is red, that is a stop: a `blocked.md` entry, and nothing merges until a fix branch is green.
-3. Return checks, then reviews: `q-business-spec` round 2, `q-check-facts` round 0, `r-input-manifest` round 0.
-4. After `q-business-spec` merges: write `docs/b2/author-examples.md`, then rebuild the author view.
-5. After `q-check-facts`: brief `q-check-mix`, then `q-check-rerun`.
-6. `l-certified-sql` merged: add the certified names to O-5 in `docs/b2/design.md`, then brief the metadata-only graph branch.
-7. Track S: brief the extractor, the route score and the B1 answer schemas. Track X: the next B-10 rows. Track R: `pharma-bench` after BLK-3.
-8. Fix the stale run, schedule and layer-snapshot docs after `r-input-manifest` merges.
-9. Authoring starts after the spec, the validator through `q-check-mix`, the data run (done) and the author examples. Record the commit and data hash first.
+2. Return checks, then reviews: `q-business-spec` round 2, `q-check-facts` round 0, `r-input-manifest` round 0.
+3. After `q-business-spec` merges: write `docs/b2/author-examples.md`, then rebuild the author view.
+4. After `q-check-facts`: brief `q-check-mix`, then `q-check-rerun`.
+5. `l-certified-sql` merged: add the certified names to O-5 in `docs/b2/design.md`, then brief the metadata-only graph branch.
+6. Track S: brief the extractor, the route score and the B1 answer schemas. Track X: the next B-10 rows. Track R: `pharma-bench` after BLK-3, with the manifest-writing command on top of `write_manifest`.
+7. Fix the stale run, schedule and layer-snapshot docs after `r-input-manifest` merges.
+8. Authoring starts after the spec, the validator through `q-check-mix`, the data run (done) and the author examples. Record the commit and data hash first.
