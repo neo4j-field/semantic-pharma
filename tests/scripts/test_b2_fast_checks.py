@@ -287,9 +287,26 @@ def test_modes_pick_their_checks() -> None:
 def test_the_default_leaves_every_test_to_ci(flag: str) -> None:
     checks, scope, diffs = fc.checks_for(flag, 0)
     assert checks == fc.CHECKS
-    assert all(cmd[:3] != fc.PYTEST[:3] for _, cmd in checks)
+    # Full mypy runs only in the stage mypy CI job. Kit mypy stays here.
+    assert [cmd for _, cmd in checks if "mypy" in cmd] == [
+        ("uv", "run", "mypy", "--strict", *fc.KIT_DIRS)
+    ]
     assert diffs
     assert "CI" in scope
+
+
+def test_full_mypy_runs_in_ci_only_at_stage_end() -> None:
+    workflow = yaml.safe_load((_REPO / ".github/workflows/b2.yml").read_text())
+    # YAML reads the bare key `on` as True.
+    assert "workflow_dispatch" in workflow[True]
+    job = workflow["jobs"]["mypy"]
+    assert job["if"] == "github.ref == 'refs/heads/b2'"
+    gate = job["steps"][1]["run"]
+    assert "docs/b2/stages" in gate
+    assert "workflow_dispatch" in gate
+    last = job["steps"][-1]
+    assert last["run"] == "uv run --no-sync mypy < /dev/null"
+    assert last["if"] == "steps.stage.outputs.run == 'true'"
 
 
 def test_render_names_the_pytest_scope() -> None:

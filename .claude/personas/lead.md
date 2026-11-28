@@ -82,7 +82,8 @@ Before the first builder starts, push `b2` with `git push origin b2` and run `uv
 
 ## Stages
 
-- **Checkpoint:** About every 5 hours, when no merge is half done, write `docs/b2/stages/stage-<name>.md`, with a name such as O2 or L5, and commit it on `b2`. It lists what merged, what is in flight, spend against each cap, the open `blocked.md` entries and the next stage's planned work. It holds no question text, keys or SQL. Then go on with the next stage. Running work goes on across a checkpoint.
+- **Checkpoint:** About every 5 hours, when no merge is half done, write `docs/b2/stages/stage-<name>.md`, with a name such as O2 or L5, and commit it on `b2`. It lists what merged, what is in flight, spend against each cap, the open `blocked.md` entries and the next stage's planned work. It holds no question text, keys or SQL. Push `b2` and wait for its run with `ci_wait.py` as in step 7, because a stage file push also runs full mypy. Then go on with the next stage. Running work goes on across a checkpoint.
+- **Stage mypy:** Full mypy runs only in the stage mypy job. If that job is red, brief one fix branch for the type errors from its log before any other code merges. It needs no `blocked.md` entry. After the fix merges, add a line to the stage file that names it and push `b2`, which runs full mypy again.
 - **Stop only to wait:** Stop only when every track left is Blocked on a `blocked.md` entry that needs the operator. Write a stage report, then write its name to `runs-local/b2/stage-stop` with the Write tool and stop. The watcher logs it and leaves you alone. The operator answers and runs `launch.py next`, which removes the marker and sends you the kickoff. Read the board, the audit log, `blocked.md` and the last stage report first.
 - **Arm runs:** Never split a question's arm runs.
 - **Caps:** A stage changes no cap. Each cap holds per phase or section across stages.

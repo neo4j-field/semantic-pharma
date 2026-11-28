@@ -6,6 +6,9 @@
 The gate is this local check plus a green CI run of .github/workflows/b2.yml on
 the pushed tip, which scripts/b2/ci_wait.py waits for. CI runs the whole suite
 in SHARD_COUNT test jobs with --shard N, and the other checks with --no-pytest.
+Full mypy runs in neither. Its own CI job runs it when a b2 push adds or
+changes a stage report, so about once per stage. Strict mypy on KIT_DIRS
+runs here.
 
 Run it from the worktree to check. It waits for one of SLOTS check slots,
 because the checks use every core. A slot is a lock on a file in SLOT_DIR in
@@ -94,11 +97,11 @@ SHARDS = (
     ),
 )
 SHARD_COUNT = len(SHARDS) + 1
-# The checks besides pytest.
+# The checks besides pytest. Full mypy is not here: the stage mypy job in CI
+# runs it.
 CHECKS = (
     ("ruff check", ("uv", "run", "ruff", "check")),
     ("ruff format", ("uv", "run", "ruff", "format", "--check")),
-    ("mypy", ("uv", "run", "mypy")),
     ("mypy kit", ("uv", "run", "mypy", "--strict", *KIT_DIRS)),
     ("import contracts", ("uv", "run", "lint-imports")),
 )
