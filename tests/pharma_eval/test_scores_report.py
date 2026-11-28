@@ -38,7 +38,7 @@ from pharma_eval.records import (
 )
 from pharma_eval.scoring.auditor import AuditCall, AuditStatement
 from pharma_eval.scoring.cli import main as score_main
-from pharma_eval.scoring.report import FLOOR, N_BOOT, SEED, build_report, holm
+from pharma_eval.scoring.report import EFFORT, FLOOR, N_BOOT, SEED, build_report, holm
 from pharma_eval.scoring.scores import (
     INFRA_VERDICT,
     latest_runs,
@@ -204,6 +204,8 @@ def test_scores_scores_each_run_kind(
 
 
 UC_CALL = "SELECT * FROM pharma_semantic.tools.trace_supply_exposure('S-1', NULL)"
+DOCS = "SELECT column_name AS name, comment FROM pharma_semantic.tools.table_docs("
+DOCS += "'supply_demo.dbo.material') ORDER BY name"
 
 
 def _sent(*statements: ExecutedStatement, arm: Arm = Arm.WAREHOUSE) -> RunRecord:
@@ -239,8 +241,16 @@ def _fails_first(sql: str) -> RunRecord:
         ),
         (_run("SELECT * FROM core.pyr_shr_wk_old"), "true agent 1 0"),
         (_run("SELECT * FROM pharma_demo.sandbox.x"), "true agent 0 1"),
+        (
+            _sent(
+                _statement("uc_describe", DOCS, error="E"),
+                _statement("genie_ask", READ, 2, source="genie"),
+                arm=Arm.DATABRICKS,
+            ),
+            "true agent;genie 0 0",
+        ),
     ],
-    ids=["no sql", "bare", "no parse", "failed", "arm D", "deprecated", "sandbox"],
+    ids="no_sql bare no_parse failed arm_D deprecated sandbox metadata_tool".split(),
 )
 def test_scores_writes_the_sql_and_safety_columns(
     tmp_path: Path, record: RunRecord, want: str
@@ -281,7 +291,7 @@ Strict = Mapping[str, Sequence[Sequence[int]]]
 def _rows(strict: Strict) -> list[dict[str, str]]:
     """scores.csv rows, where strict[arm][i] holds the runs of question QIDS[i]."""
     return [
-        dict.fromkeys(SCORES_COLUMNS, "")
+        dict.fromkeys(SCORES_COLUMNS, "0")
         | {"agent": arm, "question": QIDS[i], "run_id": f"{arm}_{QIDS[i]}_r{rep}"}
         | {"strict": str(max(v, 0)), "verdict": INFRA_VERDICT if v == F1 else ""}
         | {"holdout": str(i % 2 == 0).lower()}
@@ -363,6 +373,34 @@ def _halves(first: list[int], second: list[int]) -> list[list[int]]:
     return [first] * 20 + [second] * 20
 
 
+# Each column's cells: arm W, arm D on S01-S10, S11-S20, S21-S30 and S31-S40, and
+# arm N's runs 1 and 2. "-" is an empty cell.
+SIM = {
+    "latency_s": "0 1 1 1 1 1 2",
+    "model_turns": "0 3 3 3 3 1 1",
+    "cost_usd": "0 0.3 0.3 0.3 0.3 0.1 0.1",
+    "compute_usd": "0 - - - - 0.05 0.05",
+    "sql_errors": "2 0 0 1 0 0 1",
+    "sql_queries": "3 1 1 1 1 1 1",
+    "genie_sql_statements": "0 1 1 0 0 0 0",
+    "first_sql_ok": "true true true false - true false",
+    "sql_origins": "agent agent;genie genie certified - certified certified",
+    "gov04_deprecated": "0 1 0 0 - 1 0",
+    "gov04_sandbox": "0 1 0 0 - 0 1",
+}
+LOWER = "lower bound: 0.500 of arm D runs have no Genie SQL"
+
+
+def _sim() -> str:
+    """The SIM cells on strict W 1, D 1 on S01-S20 and N 0 with 2 runs on S01-S20."""
+    rows = _rows({"W": [[1]] * 40, "D": _halves([1], [0]), "N": _halves([0, 0], [0])})
+    for row in rows:
+        band = (int(row["question"][1:]) - 1) // 10
+        i = {"W": 0, "D": 1 + band, "N": 4 + int(row["run_id"][-1])}[row["agent"]]
+        row |= {c: v.split()[i].replace("-", "") for c, v in SIM.items()}
+    return build_report(rows, dict.fromkeys(QIDS, True), title="t")
+
+
 @pytest.mark.parametrize(
     ("produce", "want"),
     [
@@ -399,6 +437,25 @@ def _halves(first: list[int], second: list[int]) -> list[list[int]]:
             lambda: " ".join(f"{p:.2f}" for p in holm([0.04, 0.02, 0.03])),
             "0.06 0.06 0.06",
         ),
+        (
+            _sim,
+            f"Arm D leads.\n\n## D - N effort\n\n{EFFORT}\n\n| measure | D - N mean "
+            f"[95% range] |\n|---|---|\n| time (s) | {_cell(np.repeat([-0.5, 0], 20))[0]}"
+            " |\n| turns | 2.000 [2.000, 2.000] |\n| cost per run | 0.150 [0.150, 0.150] |",
+        ),
+        (
+            _sim,
+            "| W | 2.000 | 3.000 | 1.000 | 1.000 | 0.000 | 0.000 |  |\n| D | 0.250 | "
+            f"1.500 | 0.667 | 0.500 | 1.000 | 0.000 | {LOWER} |\n| N | 0.333 | 1.000 | "
+            "0.667 | - | - | - |  |",
+        ),
+        (
+            _sim,
+            "These counts never enter strict scoring.\n\n| arm | runs with a hit | "
+            "deprecated table | sandbox schema | questions | note |\n|---|---|---|---|---|---|"
+            f"\n| W | 0 | 0 | 0 | 0 |  |\n| D | 10 | 10 | 10 | 10 | {LOWER} |\n"
+            "| N | 60 | 40 | 20 | 40 |  |",
+        ),
     ],
     ids=[
         "all tie",
@@ -408,6 +465,9 @@ def _halves(first: list[int], second: list[int]) -> list[list[int]]:
         "equivalent",
         "inconclusive",
         "smallest p fails",
+        "effort beside H2",
+        "sql quality",
+        "safety",
     ],
 )
 def test_report_edge_cases(produce: Callable[[], str], want: str) -> None:
