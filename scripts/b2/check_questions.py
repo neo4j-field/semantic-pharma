@@ -80,7 +80,8 @@ lists no tables of record. The scored questions are 4 easy, 8 medium and 8
 hard, and the dev ones 1, 1 and 2. A decline has a declines_restricted_part
 fact. An allowed question that looks restricted has none, but has a main
 boolean policy fact. The scored S6 and C6 questions hold the column's kinds.
-The scored cross-source questions meet the hop spread floors. A line reads
+The scored cross-source questions meet the hop spread floors. Every C1, C2,
+C4, C5, S1, S2 and S4 question, eval or dev, has w_answerable true. A line reads
 <half>/: <rule>: needs <want>, has <got>, with counts and ids only.
 
 Rerun: check_questions.py --rerun <folder> first runs the checks above. On a
@@ -165,6 +166,7 @@ DEV = {
     "GPT": {"cross-source": 2, "single-source": 2},
 }
 DEV_SKILLS = ("C2", "C4", "C5")
+W_FLOOR = ("C1", "C2", "C4", "C5", "S1", "S2", "S4")
 LEVELS = {
     "scored": {"easy": 4, "medium": 8, "hard": 8},
     "dev": {"easy": 1, "medium": 1, "hard": 2},
@@ -664,6 +666,12 @@ def mix_fails(half: str, column: str, questions: list[Question]) -> list[str]:
         fails += tally(half, group, LEVELS[group], levels)
     kinds = Counter(f"{q.skill} {policy_kind(q)}" for q in scored)
     fails += tally(half, "policy", POLICY_KINDS[column], kinds)
+    fails += named(
+        half,
+        "w floor",
+        "w_answerable true",
+        sorted(q.id for q in questions if q.skill in W_FLOOR and not q.w_answerable),
+    )
     return fails + hop_fails(half, [q for q in cross if q.set_ != "dev"])
 
 

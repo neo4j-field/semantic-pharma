@@ -21,6 +21,8 @@ Read these first. They are the spec:
 4. **Fixed text:** The report's first section says B2 has no knowledge-only arm, so a layer win over arm W mixes access to the knowledge with the platform that delivers it. The report also prints this sentence word for word: "Knowledge gaps for scored questions were never fixed after authoring, so layer scores are a floor on what a tuned layer would reach."
 5. **Simulated scores:** One test builds simulated scores for 3 arms × 40 questions × 2 runs from a fixed seed, with known per-arm strict rates, plus a `--schemas` fixture folder with the `w_answerable` tags, runs `pharma-score report` on them and checks tables 1 to 3 against values computed in the test. Edge cases go in one table-driven test: an all-tie pair, an F1 run, an H2 outcome per row of the four, and a Holm order where the smallest p fails.
 
+6. **Scorer reads only `--schemas` (R11, added 2026-11-28T08:16:30Z, moved from `r-sealed-inputs`):** One test runs `pharma-score scores --schemas <folder>` to a full run, with exit 0 and the scores rows written. The working folder is set with `monkeypatch.chdir(tmp_path)` and holds no `eval/questions/` and no `eval/golden/` file. Do not edit `src/pharma_eval/scoring/scoring_files.py`.
+
 ## Paths
 
 ```paths
