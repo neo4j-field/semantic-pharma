@@ -1,6 +1,6 @@
 # Fix the benchmark: B2 implementation plan
 
-**Status:** 2026-11-28T03:34:18Z. Phases 0, 1 and 2 are Complete. Phase 3 is In progress in stage O2: `x-record-azure-fixtures`, `q-check-shapes`, `l-one-sql-tool`, `r-plan-model`, `s-compare` and `q-regenerate-data` have merged, and four branches are open across Tracks Q, R and L. B1 is done. The plan turns revision 4 of the proposal in `docs/plans/fix-benchmarking.md` into phases. The operator attended Phase 0 and Phase 1. After the approval, the lead runs Phases 2 to 8 with no more questions.
+**Status:** 2026-11-28T04:00:27Z. Phases 0, 1 and 2 are Complete. Phase 3 is In progress; stage O2 ended at the operator's request. `x-record-azure-fixtures`, `q-check-shapes`, `l-one-sql-tool`, `r-plan-model`, `s-compare`, `q-regenerate-data` and `l-certified-sql` have merged, and three branches are open across Tracks Q and R. B1 is done. The plan turns revision 4 of the proposal in `docs/plans/fix-benchmarking.md` into phases. The operator attended Phase 0 and Phase 1. After the approval, the lead runs Phases 2 to 8 with no more questions.
 
 ## Proposal
 
@@ -465,6 +465,7 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
 - 2026-11-28T02:17:15Z Track R: B-9 part 1 `r-plan-model` merged (b2 3641423): the plan model, the seeded run order, resume, and the cap and infra stops; the old schedule command is gone. B-9 stays open for the input manifest and the `pharma-bench` command (BLK-3).
 - 2026-11-28T02:41:59Z Track S: B-7 part 1 `s-compare` merged (b2 032b3fa): the answer schema model, the fact compare, the scores and the policy count; the replay grader is gone. The B-6 and B-7 item stays open for the extractor, the route score and the B1 answer schemas.
 - 2026-11-28T03:34:18Z Track Q: the data regeneration body `q-regenerate-data` merged (b2 c8e530f); its hash is in the audit log. The live data run follows a green b2. B-3 is in its last fix round.
+- 2026-11-28T04:00:27Z Track L: B-5 part 2 `l-certified-sql` merged (b2 a8bf6de): the certified queries are hand-written `.sql` files that arm D wraps, and the Python bodies are gone. B-5 stays open for the metadata-only graph. Track Q: the live data run is done, with the manifest hash unchanged. Stage O2 ended at the operator's request; three branches are left open for the next stage (`docs/b2/stages/stage-O2.md`).
 
 ### Phase 4: live preparation
 

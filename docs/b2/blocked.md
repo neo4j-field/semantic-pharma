@@ -13,6 +13,7 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 - 2026-11-27T22:21:22Z watcher: stage O1 done. Informational, closed.
 - 2026-11-27T23:39:55Z watcher: started. Informational, closed.
 - 2026-11-27T23:39:55Z watcher: stage O1 done. Informational, closed.
+- 2026-11-27T23:43:40Z, 23:59:07Z, 2026-11-28T00:08:04Z, 00:15:58Z and 01:13:14Z notification idle_prompt: Claude is waiting for your input. Each time the lead was waiting on background builders, reviewers or CI. Informational, closed.
 
 ## Open
 
