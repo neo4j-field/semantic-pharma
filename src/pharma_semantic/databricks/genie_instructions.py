@@ -157,10 +157,7 @@ def text_instruction(
         *_concepts(ctx),
         "",
         "Join paths",
-        *(
-            f"- {j.name}: {j.description}"
-            for j in sorted(kb.join_paths, key=lambda j: j.name)
-        ),
+        *sorted(f"- {j.name}: {j.description}" for j in kb.join_paths),
         "",
         "Concept relationships",
         *sorted(f"- {r.source} {r.type} {r.target}." for r in kb.concept_relationships),
