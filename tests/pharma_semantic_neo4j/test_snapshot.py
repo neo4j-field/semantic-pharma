@@ -28,16 +28,12 @@ NODES: dict[str, list[dict[str, Any]]] = {
         {"props": {"id": "supplier", "name": "Supplier", "aliases": ["vendor"]}}
     ],
 }
-RELS: dict[str, list[dict[str, Any]]] = {
-    "VARIANT_OF": [
-        {
-            "source": "RM-221",
-            "target": "FG-1001",
-            "props": {"effFrom": Date(2024, 1, 1)},
-        },
-        {"source": "RM-300", "target": "FG-1001", "props": {"qtyPer": 1.5}},
-    ],
-}
+ENDS = {"type": "VARIANT_OF", "startLabel": "Metric", "endLabel": "Metric"}
+EFF = {"effFrom": Date(2024, 1, 1)}
+RELS: list[dict[str, Any]] = [
+    {**ENDS, "source": "RM-221", "target": "FG-1001", "props": EFF},
+    {**ENDS, "source": "RM-300", "target": "FG-1001", "props": {"qtyPer": 1.5}},
+]
 CONCEPT_RELS = [
     {"source": "supplier", "relType": "SUPPLIES", "target": "material"},
     {"source": "material", "relType": "COMPONENT_OF", "target": "material"},
@@ -46,19 +42,12 @@ CONCEPT_RELS = [
 
 def graph(shuffle: random.Random | None = None) -> FakeGraph:
     def order(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        rows = list(rows)
-        if shuffle is not None:
-            shuffle.shuffle(rows)
-        return rows
+        return sorted(rows, key=lambda _: shuffle.random()) if shuffle else list(rows)
 
     return FakeGraph(
         {
             "snapshot_nodes": lambda p: order(NODES.get(p["label"], [])),
-            "snapshot_relationships": lambda p: (
-                order(RELS.get(p["type"], []))
-                if (p["start"], p["end"]) == ("Metric", "Metric")
-                else []
-            ),
+            "snapshot_relationships": lambda p: order(RELS),
             "snapshot_concept_relationships": lambda p: order(CONCEPT_RELS),
         }
     )
@@ -68,8 +57,7 @@ def test_export_is_deterministic() -> None:
     first = export(graph())
     for seed in range(5):
         again = export(graph(random.Random(seed)))
-        assert again.text == first.text
-        assert again.sha256 == first.sha256
+        assert (again.text, again.sha256) == (first.text, first.sha256)
 
 
 def test_export_text() -> None:
@@ -133,6 +121,5 @@ def test_props_literal_sorts_keys_and_drops_nulls() -> None:
 
 def test_write(tmp_path: Any) -> None:
     snap = export(graph())
-    out = tmp_path / "snapshot" / "layer.cypher"
-    snap.write(out)
+    snap.write(out := tmp_path / "snapshot" / "layer.cypher")
     assert out.read_text(encoding="utf-8") == snap.text

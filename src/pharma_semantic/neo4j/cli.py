@@ -1,4 +1,4 @@
-"""``pharma-neo``: render, build, check, snapshot, reset and serve the knowledge layer.
+"""``pharma-neo``: build, check, snapshot, reset and serve the knowledge layer.
 
 ``build``, ``check``, ``snapshot`` and ``serve`` connect with NEO4J_URI,
 NEO4J_USERNAME and NEO4J_PASSWORD, plus NEO4J_DATABASE when it is set.
@@ -9,7 +9,7 @@ refuses a localhost URI, and refuses before any write unless ``db.info()`` retur
 exactly that id. It then wipes the graph, runs the build and writes the snapshot,
 all on one connection. A scored reset writes the snapshot path by default. A dev
 reset needs ``--out`` outside the repo's semantic/neo4j/snapshot/.
-``build --dry-run`` and ``render`` never connect.
+``build --dry-run`` never connects.
 """
 
 from __future__ import annotations
@@ -79,12 +79,6 @@ def _plan_summary(plan: LoadPlan, out: TextIO) -> None:
         print(f"{count:8d}  {name}", file=out)
     for line in plan.dangling():
         print(f"skipped   {line}", file=out)
-
-
-def cmd_render(args: argparse.Namespace) -> int:
-    for path in cypher.write_rendered(args.out):
-        print(f"wrote {path}")
-    return EXIT_OK
 
 
 def cmd_build(args: argparse.Namespace) -> int:
@@ -186,10 +180,6 @@ def cmd_serve(args: argparse.Namespace) -> int:
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="pharma-neo", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-
-    render = sub.add_parser("render", help="write schema and load statements")
-    render.add_argument("--out", type=Path, default=cypher.CYPHER_DIR)
-    render.set_defaults(func=cmd_render)
 
     def data_args(p: argparse.ArgumentParser) -> None:
         p.add_argument("--data", type=Path, default=DEFAULT_DATA)
