@@ -8,7 +8,8 @@ pharma-score holdout-audit --results-dir eval/results/B1
 
 extract calls the AI Gateway once per run that needs it; nothing else calls a model.
 The schemas folder holds one ``<qid>.yaml`` question file per question.
-report also reads the table 19 lines from the design doc, docs/b2/design.md.
+report also reads the table 19 lines from the design doc, docs/b2/design.md, table
+17 from docs/b2/c1-rescore.md and table 24 from the two parity files.
 """
 
 from __future__ import annotations
@@ -29,7 +30,14 @@ from pharma_eval.scoring import auditor as audit
 from pharma_eval.scoring import scores, scoring_files
 from pharma_eval.scoring.extract import ExtractionError, Extractor, Scrubber
 from pharma_eval.scoring.holdout_audit import AuditInputs, holdout_audit
-from pharma_eval.scoring.report import build_report, question_tags, table_19
+from pharma_eval.scoring.report import (
+    T19,
+    build_report,
+    doc_table,
+    question_tags,
+    table_17,
+    table_24,
+)
 from pharma_eval.scoring.scoring_files import DEFAULT_HOLDOUT_KEY as DEFAULT_HOLDOUT_KEY
 from pharma_eval.scoring.scoring_files import (
     DEFAULT_HOLDOUT_QUESTIONS as DEFAULT_HOLDOUT_QUESTIONS,
@@ -39,6 +47,9 @@ from pharma_settings import EnvFileError
 
 SCRUB = Path("eval/grader/scrub.yaml")
 DESIGN = Path("docs/b2/design.md")
+C1_RESCORE = Path("docs/b2/c1-rescore.md")
+NOT_EXPRESSIBLE = Path("semantic/shared/parity/not_expressible.yaml")
+PARITY = Path("tests/pharma_semantic_databricks/knowledge_parity/item_parity.yaml")
 
 
 def _messages_client(harness: HarnessConfig) -> AnthropicMessagesClient:
@@ -122,7 +133,9 @@ def cmd_report(args: argparse.Namespace) -> int:
     rows = scores.read_scores(d / "scores.csv")
     tags = question_tags(args.schemas, {row["question"] for row in rows})
     title = args.title or f"Eval report: {d.name}"
-    text = build_report(rows, tags, table_19(DESIGN), title=title)
+    t17, t19 = table_17(C1_RESCORE), doc_table(DESIGN, T19)
+    t24 = table_24(NOT_EXPRESSIBLE, PARITY)
+    text = build_report(rows, tags, t17, t19, t24, title=title)
     (out := args.out or d / "report.md").write_text(text, encoding="utf-8")
     print(f"wrote {out}")
     return common.EXIT_OK

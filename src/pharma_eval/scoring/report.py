@@ -34,8 +34,10 @@ and outside Holm's correction.
 - Table 22: layer calls and turns before the first data call, arms D and N.
 - Table 23: arm D runs with and without a genie_ask call, descriptive.
 - Table 16: per question its key_source spec facts, then the share of spec facts.
+- Table 17: the B1 re-score agreement table and two-readings line of the C-1 doc.
 - Table 19: the dated deviations, copied from the design doc's table 19 lines.
-- The D against N section ends with the arm D features [O-4] marks missing.
+- The D against N section ends with the arm D features [O-4] marks missing, then
+  table 24: the items a platform cannot express and the knowledge neither arm got.
 - Disclosures: the policy break rate misses a run that computes, then declines.
 """
 
@@ -50,7 +52,7 @@ from typing import Any, Literal
 
 import numpy as np
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from pharma_eval.agent.config import ConfigError
 from pharma_eval.records import FAILURES, Arm
@@ -113,7 +115,10 @@ O4 = "Arm D features that [O-4] marks missing through federation: {}."
 NO_O4 = "No arm D feature is missing through federation [O-4]."
 NO_SPEC = "No scored question has a `key_source: spec` fact."
 SPEC = "{} of {} facts are spec facts, {:.1f}%. The live key check skips these facts."
-TABLE_19 = re.compile(r"^\*\*Table 19 lines:\*\*\n\s*((?:\|.*\n?)+)", re.MULTILINE)
+T17, T19 = "## Agreement, all 180 runs", "**Table 19 lines:**"
+TWO_READINGS = re.compile(r"^.*\*\*Two readings:\*\*.*$", re.MULTILINE)
+NO_ITEM = "No item is listed as one a platform cannot express."
+PlatformName = Literal["databricks", "neo4j"]
 
 
 @dataclass(frozen=True)
@@ -205,11 +210,62 @@ def question_tags(folder: Path, qids: Iterable[str]) -> dict[str, Tags]:
     return tags
 
 
-def table_19(path: Path) -> list[str]:
-    """The table lines after the design doc's ``**Table 19 lines:**`` line."""
-    if found := TABLE_19.search(path.read_text(encoding="utf-8")):
+def doc_table(path: Path, heading: str) -> list[str]:
+    """The table lines right after the line ``heading`` of a doc."""
+    table = re.compile(rf"^{re.escape(heading)}\n\s*((?:\|.*\n?)+)", re.MULTILINE)
+    if found := table.search(path.read_text(encoding="utf-8")):
         return found[1].splitlines()
-    raise ConfigError(f"{path} has no table after a **Table 19 lines:** line")
+    raise ConfigError(f"{path} has no table after a {heading} line")
+
+
+def table_17(path: Path) -> list[str]:
+    """The C-1 doc's agreement table, then its two-readings line."""
+    if found := TWO_READINGS.search(path.read_text(encoding="utf-8")):
+        return [*doc_table(path, T17), "", found[0]]
+    raise ConfigError(f"{path} has no **Two readings:** line")
+
+
+class Gap(BaseModel):
+    """A knowledge item that one platform has no place for."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    item: str
+    platform: PlatformName
+    reason: str = Field(pattern=r"^[^\n]+$")
+
+
+class OpenGap(BaseModel):
+    """Items a layer does not carry, by fnmatch pattern."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    pattern: str
+    platform: PlatformName
+
+
+class Parity(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    open_gaps: tuple[OpenGap, ...]
+
+
+def _parsed[T](adapter: TypeAdapter[T], path: Path) -> T:
+    try:
+        return adapter.validate_python(yaml.safe_load(path.read_text(encoding="utf-8")))
+    except (yaml.YAMLError, ValidationError) as exc:
+        raise ConfigError(f"{path} is malformed: {exc}") from None
+
+
+def table_24(not_expressible: Path, parity: Path) -> list[str]:
+    """One row per item a platform cannot express, then the open gaps, the
+    knowledge neither arm got, with the platforms each pattern is open on."""
+    gaps = _parsed(TypeAdapter(tuple[Gap, ...]), not_expressible)
+    body = [[g.item, g.platform, g.reason] for g in gaps]
+    lines = _table(["item", "platform", "reason"], body) if body else [NO_ITEM]
+    open_on: dict[str, set[str]] = defaultdict(set)
+    for gap in _parsed(TypeAdapter(Parity), parity).open_gaps:
+        open_on[gap.pattern].add(gap.platform)
+    body = [[p, ", ".join(sorted(on))] for p, on in open_on.items()]
+    lines += ["", "#### Knowledge neither arm got", ""]
+    return lines + _table(["pattern", "open on"], body)
 
 
 def _question_means(
@@ -244,10 +300,16 @@ def _table(header: Sequence[str], body: Sequence[Sequence[Any]]) -> list[str]:
 
 
 def build_report(
-    rows: Rows, tags: Mapping[str, Tags], t19: Sequence[str], *, title: str
+    rows: Rows,
+    tags: Mapping[str, Tags],
+    t17: Sequence[str],
+    t19: Sequence[str],
+    t24: Sequence[str],
+    *,
+    title: str,
 ) -> str:
-    """The disclosures, tables 1 to 7, 9 to 14, 16 and 19 to 23, D - N effort, SQL
-    quality and safety. t19 holds the design doc's table 19 lines."""
+    """The disclosures, tables 1 to 7, 9 to 14, 16, 17 and 19 to 24, D - N effort,
+    SQL quality and safety. t17, t19 and t24 hold those tables' lines."""
     questions, means = _question_means(rows)
     runs = Counter(row["agent"] for row in rows)
     lines = [f"# {title}", "", "## Disclosures", "", NO_KNOWLEDGE_ARM, "", FLOOR, ""]
@@ -285,7 +347,8 @@ def build_report(
     d_n, groups = _group_tables(questions, means, tags)
     lines += [*_table(["measure", "D - N mean [95% range]"], body), *d_n]
     lines += _layer_use(rows) + _genie_split(_by_arm(rows)[Arm.DATABRICKS])
-    lines += ["", O4.format(", ".join(O4_MISSING)) if O4_MISSING else NO_O4]
+    lines += ["", O4.format(", ".join(O4_MISSING)) if O4_MISSING else NO_O4, ""]
+    lines += ["### Table 24: items a platform cannot express", "", *t24]
     tagged = np.array([tags[q].w_answerable for q in questions])
     lines += ["", "## Table 3: H1 on the w_answerable questions", ""]
     lines += [W_ONLY.format(int(tagged.sum())), ""]
@@ -295,11 +358,13 @@ def build_report(
     lines += _table([*header, "win", "tie", "loss"], body) + groups + _drift(rows)
     lines += _failures(rows) + _route_tables(rows, tags) + _sql_tables(rows)
     facts = {q: tags[q].answer_schema for q in questions}
-    return "\n".join([*lines, *_closing(facts, t19), ""])
+    return "\n".join([*lines, *_closing(facts, t17, t19), ""])
 
 
-def _closing(facts: Mapping[str, Sequence[Fact]], t19: Sequence[str]) -> list[str]:
-    """Table 16, the spec facts per question and their share, then table 19."""
+def _closing(
+    facts: Mapping[str, Sequence[Fact]], t17: Sequence[str], t19: Sequence[str]
+) -> list[str]:
+    """Table 16, the spec facts per question and their share, then tables 17, 19."""
     spec = {q: [f.name for f in v if f.key_source == "spec"] for q, v in facts.items()}
     body = [[q, ", ".join(s), len(s), len(facts[q])] for q, s in spec.items() if s]
     count, total = sum(map(len, spec.values())), sum(map(len, facts.values()))
@@ -307,6 +372,7 @@ def _closing(facts: Mapping[str, Sequence[Fact]], t19: Sequence[str]) -> list[st
     lines = ["", "## Table 16: spec facts", "", SCORED, ""]
     lines += [*(_table(head, body) if body else [NO_SPEC]), ""]
     lines += [SPEC.format(count, total, 100 * count / total)]
+    lines += ["", "## Table 17: B1 re-score agreement", "", *t17]
     return [*lines, "", "## Table 19: deviations", "", *t19]
 
 

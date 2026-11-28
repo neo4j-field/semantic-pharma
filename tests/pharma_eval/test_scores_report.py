@@ -611,14 +611,18 @@ def test_table_17_copies_the_agreement_table_and_two_readings_line(
 ) -> None:
     (path := tmp_path / "c1-rescore.md").write_text(C1)
     text = build_report(_rows(CALM), TAGS, report.table_17(path), *DOCS[1:], title="t")
-    t17 = "## Table 17: B1 re-score agreement\n\n| a |\n|---|\n\n\\* **Two readings:** Q4."
+    t17 = "## Table 17: B1 re-score agreement\n\n| a |\n|---|\n\n"
+    t17 += "\\* **Two readings:** Q4."
     assert f"{report.SPEC.format(0, 40, 0)}\n\n{t17}\n\n## Table 19: deviations" in text
 
 
 @pytest.mark.parametrize(
     "doc",
-    [C1.replace("Agreement", "By arm"), C1.replace("\n\n|", "\nText.\n|")]
-    + [C1.replace("Two", "Three")],
+    [
+        C1.replace("Agreement", "By arm"),
+        C1.replace("\n\n|", "\nText.\n|"),
+        C1.replace("Two", "Three"),
+    ],
     ids=["no-heading", "no-table", "no-two-readings"],
 )
 def test_table_17_needs_its_heading_table_and_line(tmp_path: Path, doc: str) -> None:
@@ -635,17 +639,13 @@ NEITHER = ["", "#### Knowledge neither arm got", ""]
 NEITHER += ["| pattern | open on |", "|---|---|"]
 ROW = ["| item | platform | reason |", "|---|---|---|"]
 ROW += ["| roles:R1 | neo4j | No role node. |"]
+OPEN_ROWS = ["| teams:* | databricks, neo4j |", "| roles:* | neo4j |"]
 
 
 @pytest.mark.parametrize(
     ("listed", "gaps", "want"),
     [
-        (
-            "[]",
-            BOTH,
-            [report.NO_ITEM, *NEITHER, "| teams:* | databricks, neo4j |"]
-            + ["| roles:* | neo4j |"],
-        ),
+        ("[]", BOTH, [report.NO_ITEM, *NEITHER, *OPEN_ROWS]),
         (ITEM, OPEN, [*ROW, *NEITHER, "| teams:* | neo4j |"]),
         ("- {item: x, platform: fabric, reason: r}", OPEN, None),
         ("[]", "open_gaps: [{pattern: x}]", None),
