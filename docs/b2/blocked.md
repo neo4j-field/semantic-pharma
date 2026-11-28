@@ -27,6 +27,13 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 - **What goes on meanwhile:** Every offline track, and B-4 authoring.
 - **Needs from the operator:** Check that `PHARMA_GENIE_SPACE_ID` names a space in the workspace that the script signs in to. Check also that the space is shared with the principal the script uses. The space must run on the benchmark warehouse `581c0f2b3ff0030c`. Then tell the lead, and it runs the same command once more.
 
+### BLK-9 2026-11-28T08:06:37Z Leak scan (R12): no allow rule to run it
+
+- **What happened:** R12 says the lead runs the new leak scan at the tag. It lands as `scripts/b2/leak_scan.py` on `wp/s-leak-scan`, run as `uv run python scripts/b2/leak_scan.py --schemas <folder> < /dev/null`. `.claude/settings.json` allows only the fixed `scripts/b2/` scripts. The guard's fixed script list at `.claude/hooks/guard_rules.py:195` also leaves it out. Both are pinned setup files, so the lead does not edit them.
+- **Effect:** Nothing is blocked now. The branch builds and merges as normal. Without the rule, the scan cannot run at the tag, and the tag waits on it.
+- **What goes on meanwhile:** Every track.
+- **Needs from the operator:** Add `Bash(uv run python scripts/b2/leak_scan.py *)` to the allow list, and `leak_scan` to the guard's fixed script list, in the next kit fix before the tag.
+
 ## Closed
 
 **Operator answer for BLK-5, BLK-6 and BLK-7, 2026-11-28T07:58Z:** The kit merge is done. `op/b2-scope` at 08a129a merged into b2 as f1a5c35. (1) Codex now runs directly on the operator's ChatGPT login with gpt-6-sol at effort high. No ug and no Databricks auth are in its path. (2) The lead's environment now has `PHARMA_ENV_FILE` pointing at the operator settings file. That file holds `DATABRICKS_WAREHOUSE_ID`, the benchmark warehouse `581c0f2b3ff0030c`, and `PHARMA_GENIE_SPACE_ID` `01f1eaf7c4f914bfb371ea48dd80df98`. (3) `duck` is allowed in the import list of `tests/scripts/test_b2_duck.py`. The ruling file `docs/b2/inputs/scope-1128/scope-1128.md` is committed unchanged on b2.

@@ -2,8 +2,10 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| wp/l-certified-nodes | L (B-5 part 4) | docs/b2/briefs/l-certified-nodes.md | shared/certified.py, shared/tool_contract.py; pharma_semantic/neo4j/; databricks/functions.py; semantic/neo4j/, semantic/databricks/; three knowledge YAML files; agent/prompts.py; contracts/tools.md; shared/knowledge.py and databricks/tools.py for unused re-exports (08:10Z); docs/b2/business-spec.md (07:58:29Z) | Merged b2 (47e5950) and fixed the spec (13d5779). The builder's return check with `--reviewed` is running, then a first review | 13d5779 | 0 |
-| wp/q-check-rerun | Q (B-4 tooling, validator part 4) | docs/b2/briefs/q-check-rerun.md | scripts/b2/check_questions.py, its test | Merged b2 (be4d274). The lead's return check with `--reviewed be4d274` is running, then a first review | be4d274 | 0 |
+| wp/l-certified-nodes | L (B-5 part 4) | docs/b2/briefs/l-certified-nodes.md | shared/certified.py, shared/tool_contract.py; pharma_semantic/neo4j/; databricks/functions.py; semantic/neo4j/, semantic/databricks/; three knowledge YAML files; agent/prompts.py; contracts/tools.md; shared/knowledge.py and databricks/tools.py for unused re-exports (08:10Z); docs/b2/business-spec.md (07:58:29Z) | Merged b2 (47e5950) and fixed the spec (13d5779). Return check ok, CI run 46123822560 green. Round 0 review running | 13d5779 | 0 |
+| wp/q-check-rerun | Q (B-4 tooling, validator part 4) | docs/b2/briefs/q-check-rerun.md | scripts/b2/check_questions.py, its test | Return check ok, CI run 46123800258 green. Round 0 review running | be4d274 | 0 |
+| wp/s-leak-scan | S (R12, go rule G5) | docs/b2/briefs/s-leak-scan.md | scripts/b2/leak_scan.py, its test | Building from b2 08:06:37Z. Running it at the tag waits on BLK-9 | - | 0 |
+| wp/r-sealed-inputs | R (R10, R11) | docs/b2/briefs/r-sealed-inputs.md | src/pharma_eval/agent/plan.py, tests for plan, bench and scoring cli | Building from b2 08:06:37Z | - | 0 |
 
 **B-4 authoring, run 1:** started 2026-11-28T08:03:05Z from b2 af6e9ce, data hash `f9650b5a…98f1`. The Claude author (CQ) and the Codex authoring run (GQ, 2-hour timeout) are running. Expected finish is by about 10:05Z.
 
