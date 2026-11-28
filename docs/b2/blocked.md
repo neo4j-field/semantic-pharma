@@ -41,6 +41,8 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 
 ### BLK-28 2026-11-28T21:52:56Z No `DATABRICKS_HOST` for the ic_goal check or the C-4 pilot
 
+**Closed 2026-11-28T22:14:39Z** by the lead, on the operator's close rule. The ic_goal rerun ran at 21:54Z and `x-live-bench` merged at 22:14:39Z, with body hash `2cb9ca8a...397966` in the audit log. The rerun's next missing setting, the role principal keys, is BLK-29, and the pilot waits on it. The entry stays here in Open order, next to BLK-29 and BLK-26, which it explains.
+
 **Operator ruling, logged 2026-11-28T21:55:50Z:** (a) plus (3). (a) is done: `DATABRICKS_HOST` is in `b2-live.env`, taken from the profile as the SDK normalises it, and it is the only key added. The lead reruns the ic_goal check once and briefs `scripts/live/bench.py` under the operator's five rules. It needs one reviewer and green CI, and its body hash goes in the audit log at merge. The pilot starts once it merges, under the $15 cap. A missing setting found later gets a new entry with no retry. BLK-28 closes when the ic_goal rerun has run and `bench.py` has merged. The rerun ran at 21:54Z and got past the host. It then stopped on the next missing setting, which is BLK-29.
 
 **Lead correction, 2026-11-28T21:55:50Z:** The "Same cause on C-4" point below is wrong. `pharma-bench` and `pharma-score` do load the env file. Each `main` calls `load_settings` (`src/pharma_semantic/shared/cli_common.py:31-43`), and that calls `load_env`. C-1 failed only because the file had no `DATABRICKS_HOST`. With (a) in place, `pharma-bench` would read the settings file itself. `bench.py` is still built as ruled, because it adds the guard, the shared-warehouse refusal and the allowlist. The operator may drop it.
