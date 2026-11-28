@@ -32,9 +32,10 @@ Read these first:
 ```paths
 semantic/neo4j/tools.cypher
 semantic/neo4j/README.md
-src/pharma_semantic/neo4j/
+src/pharma_semantic/neo4j/tool_context.py
+src/pharma_semantic/neo4j/tools.py
 contracts/tools.md
-tests/pharma_semantic_neo4j/
+tests/pharma_semantic_neo4j/tools/
 tests/pharma_semantic_databricks/knowledge_parity/item_parity.yaml
 tests/pharma_semantic_databricks/conftest.py
 tests/pharma_semantic_databricks/knowledge_parity/test_genie_knowledge.py
@@ -63,6 +64,8 @@ tests/pharma_eval/test_supply_demo_fence.py
 size estimate: 120 changed lines
 
 ## Rulings already made
+
+- **Paths narrowed, at 18:49:23Z:** The paths block now names only the files the first build changed. `graph.py`, `config.py` and `tests/pharma_semantic_neo4j/test_graph.py` go to `wp/x-aura-certifi`. The source-files note below still holds for `tool_context.py` and `tools.py`.
 
 - **Split, at 18:42:55Z:** The first build at 20a0697 failed only the pinned test ratio, at 77 test lines for 14 source lines. The ratio is pinned, so it is not waived, and the work splits by path into two branches that merge in order.
   - **This branch:** It keeps `tools.cypher`, `tool_context.py`, `tools.py`, `contracts/tools.md`, the `ARM_N_LAYER` pin and the 6 `"relationships": []` lines the existing `FakeGraph` rows in `test_context.py` need. It also fixes `semantic/neo4j/README.md` line 15 so it lists the two new fields.

@@ -51,6 +51,7 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
   2. **Aura:** `neo4j.io` now serves an SSL.com chain. Its root, SSL.com TLS RSA Root CA 2022, is missing from the macOS bundle `/private/etc/ssl/cert.pem` that the uv Python trusts. certifi has that root, and a TLS check of `console.neo4j.io` passes with it. This hits every arm N connection through `connect()` in `graph.py`, not only the reset.
   - **Fixes:** Both fixes need the user: a Homebrew symlink for (1), and certifi as a declared dependency for (2). daz is asking now. The lead builds no workaround meanwhile.
   - **Lead action:** The lead holds all three C-3 live steps. The prefixed reload denied at 18:32:37Z is not retried. BLK-20 stays open until the operator says the fixes are in.
+- **Operator update, logged 2026-11-28T18:49:23Z:** The symlink did not work, because the driver loads the unversioned `libssl.dylib`. daz is getting the user a new choice. The reload and the deploy stay on hold. The Aura reset leaves BLK-20 and goes on under BLK-18 after `wp/x-aura-certifi` merges.
 - **Lead note:** The ruling covers the OpenSSL error. The reset's certificate chain error came from Python's own TLS, not from the ODBC driver, so the prefix may not fix it. The lead runs the reset after the deploy, as planned, as its second attempt. If it fails the same way, the reset stops here for the operator, and nothing is wiped.
 
 ### BLK-19 2026-11-28T17:13:08Z C-3 live steps refused: the live env lacks the load and Neo4j settings
@@ -77,6 +78,12 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 - **Operator answer, stamped 16:26Z, logged 16:27:03Z:** The file exists, mode 600. It holds one line, the id of scored Aura instance 1 that B1 used, copied from B1's id file recorded 2026-11-26. The id is secret: it is never printed, logged or put in an error. BLK-18 closes when `x-live-aura` merges and reads it. If the first reset's identity gate refuses it, the lead stops the reset, logs it and wipes nothing.
 - **Lead follow-up:** `run_reset` printed the database id and `check_identity` put both ids in its error. `x-live-aura` rule 6 now removes both, so the script never shows the id.
 - **Operator update, logged 2026-11-28T18:44:05Z:** The reset's 18:29:26Z failure is a missing root certificate. `neo4j.io` now serves an SSL.com chain whose root, SSL.com TLS RSA Root CA 2022, is not in the macOS bundle the uv Python trusts. certifi has the root. The fix is certifi as a declared dependency, and the user must approve it. It is logged in full on BLK-20. The reset is held, with no retry and no workaround. The identity gate has still not run, so BLK-18 stays open.
+- **Operator ruling, logged 2026-11-28T18:49:23Z:** The user approved option (a): declare certifi in `pyproject.toml`. It is already in `uv.lock` at 2026.11.20, so no version changes. `connect()` in `graph.py` then trusts the certifi bundle, with a test, on a small branch through the usual review and CI. B1's rules from `docs/aura-certificate.md` in the main checkout hold:
+  - never use `neo4j+ssc`, and never turn off certificate checks;
+  - record the certifi version and the bundle sha256;
+  - a TLS failure in a scored run is a stop.
+  After the branch merges, the lead runs `reset_aura.py` as its second attempt.
+- **Lead action, 2026-11-28T18:49:23Z:** The Read tool was denied on `docs/aura-certificate.md` in the main checkout, under dontAsk. The lead did not retry it another way. The brief carries the rules the operator gave. The lead briefed `wp/x-aura-certifi` and narrowed `l-gaps-both-n`'s paths so `graph.py` has one owner. B2's run manifest has no backend line, so the lead records the certifi version and the bundle sha256 in the audit log at the merge. A manifest backend line goes under Later.
 - **Lead note, 2026-11-28T16:58:28Z:** `x-live-aura` merged at b2 40bff9a. The script reads the id file only when it runs, so BLK-18 closes at the first C-3 reset, once its identity gate passes.
 
 ## Closed
