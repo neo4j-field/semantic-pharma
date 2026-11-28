@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import dataclasses
 import json
-import re
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
 from pharma_semantic.neo4j import cypher
-from pharma_semantic.neo4j.build import BuildInputs, build_plan
+from pharma_semantic.neo4j.build import BuildInputs, build_plan, load
 from pharma_semantic.neo4j.catalog import table_aliases
 from pharma_semantic.neo4j.model import NODE_KEYS, LoadPlan, PlanError
 from pharma_semantic.neo4j.reference import ReferenceDataError
@@ -18,7 +18,7 @@ from pharma_semantic.shared.certified import load_certified
 from pharma_semantic.shared.knowledge import load_knowledge
 from pharma_semantic.shared.manifest import Manifest
 
-from .conftest import make_inputs, rename_concept
+from .conftest import FakeGraph, make_inputs, rename_concept
 
 
 def keys(plan: LoadPlan, label: str) -> set[object]:
@@ -75,18 +75,18 @@ def test_schema_keys_concepts_and_data_products_by_id() -> None:
 
 
 @pytest.mark.parametrize("label", ["Concept", "DataProduct"])
-def test_load_merges_matches_and_prunes_by_id(label: str) -> None:
-    statements = cypher.load_file(cypher.LOAD_FILE)
-    assert f"MERGE (n:{label} {{id: row.key}})" in statements[f"node_{label}"]
-    assert "NOT n.id IN $keys" in statements[f"prune_{label}"]
-    bound = re.compile(rf":{label} \{{(\w+):")
-    matched = [
-        (name, prop)
-        for name, text in statements.items()
-        for prop in bound.findall(text)
-    ]
-    assert matched
-    assert {prop for _, prop in matched} == {"id"}, matched
+def test_load_merges_matches_and_prunes_by_id(label: str, plan: LoadPlan) -> None:
+    graph = FakeGraph()
+    load(graph, plan)
+    bound = set()
+    for name, params in graph.calls:
+        # A load statement's name gives its start key, then its end key.
+        keys = name.split("_")[1:]
+        if label in (params.get("label"), params.get("start")):
+            bound.add(keys[0])
+        if params.get("end") == label:
+            bound.add(keys[1])
+    assert bound == {"id"}
 
 
 def test_a_renamed_concept_keeps_its_key_and_links(
@@ -207,14 +207,27 @@ def test_missing_reference_import_fails(inputs: BuildInputs) -> None:
         build_plan(empty)
 
 
-def test_plan_rejects_undeclared_shapes() -> None:
-    plan = LoadPlan()
-    with pytest.raises(PlanError):
-        plan.node("Nope", "x")
-    with pytest.raises(PlanError):
-        plan.rel("SUPPLIES", "Material", "a", "Supplier", "b")
-    with pytest.raises(PlanError):
-        plan.rel("USES_COLUMN", "JoinPath", "a", "Column", "b")
+@pytest.mark.parametrize(
+    ("add", "match"),
+    [
+        (lambda p: p.node("Nope", "x"), "undeclared node label Nope"),
+        (lambda p: p.node("Policy", ""), "Policy: empty key"),
+        (lambda p: p.rel("SUPPLIES", "Material", "a", "Team", "b"), "label Material"),
+        (lambda p: p.rel("READS", "Report", "r", "Table", None), "empty endpoint"),
+        (
+            lambda p: [
+                p.rel("USES_COLUMN", "JoinPath", "a", "Column", "b", merge=merge)
+                for merge in (("ordinal", 1), None)
+            ],
+            "merge property",
+        ),
+    ],
+)
+def test_plan_rejects_undeclared_shapes(
+    add: Callable[[LoadPlan], object], match: str
+) -> None:
+    with pytest.raises(PlanError, match=match):
+        add(LoadPlan())
 
 
 def test_table_aliases(manifest: Manifest) -> None:

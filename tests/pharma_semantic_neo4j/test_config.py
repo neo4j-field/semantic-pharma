@@ -131,7 +131,9 @@ def test_an_empty_selector_line_in_the_settings_file_counts_as_unset(
     # setenv first, so teardown removes the value the file loads.
     monkeypatch.setenv(INSTANCE_VAR, "")
     monkeypatch.delenv(INSTANCE_VAR)
-    assert main(["render", "--out", str(tmp_path / "rendered")]) == 0
+    # Help prints only once the selector check passes.
+    with pytest.raises(SystemExit, match="0"):
+        main(["--help"])
 
 
 def test_an_empty_selector_in_the_shell_with_no_file_line_counts_as_unset(
@@ -141,4 +143,5 @@ def test_an_empty_selector_in_the_shell_with_no_file_line_counts_as_unset(
     env_file.write_text("")
     monkeypatch.setenv(ENV_FILE_VAR, str(env_file))
     monkeypatch.setenv(INSTANCE_VAR, "")
-    assert main(["render", "--out", str(tmp_path / "rendered")]) == 0
+    with pytest.raises(SystemExit, match="0"):
+        main(["--help"])

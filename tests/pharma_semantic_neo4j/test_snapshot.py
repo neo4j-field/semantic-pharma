@@ -54,10 +54,12 @@ def graph(shuffle: random.Random | None = None) -> FakeGraph:
     return FakeGraph(
         {
             "snapshot_nodes": lambda p: order(NODES.get(p["label"], [])),
-            "snapshot_relationships": lambda p: (
-                order(RELS.get(p["type"], []))
-                if (p["start"], p["end"]) == ("Metric", "Metric")
-                else []
+            "snapshot_relationships": lambda p: order(
+                [
+                    {"type": t, "startLabel": "Metric", "endLabel": "Metric", **r}
+                    for t, rows in RELS.items()
+                    for r in rows
+                ]
             ),
             "snapshot_concept_relationships": lambda p: order(CONCEPT_RELS),
         }

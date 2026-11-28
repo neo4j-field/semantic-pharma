@@ -32,11 +32,12 @@ from pharma_semantic.neo4j import cypher
 from pharma_semantic.neo4j.build import BuildInputs, apply_schema, build_plan, load
 from pharma_semantic.neo4j.checks import mismatches, plan_checks, source_checks
 from pharma_semantic.neo4j.graph import Neo4jGraph
-from pharma_semantic.neo4j.model import SUPERSEDED_CONSTRAINTS, LoadPlan
+from pharma_semantic.neo4j.cypher import SUPERSEDED_CONSTRAINTS
+from pharma_semantic.neo4j.model import LoadPlan
 from pharma_semantic.neo4j.snapshot import export
 from pharma_semantic.neo4j.tools import NeoTools
 
-from .conftest import rename_concept
+from .conftest import FakeGraph, rename_concept
 
 IMAGE = os.environ.get("PHARMA_NEO4J_TEST_IMAGE", "neo4j:2026.06.0-enterprise")
 STARTUP_S = 120
@@ -136,6 +137,35 @@ def test_second_load_changes_nothing(
     assert after.sha256 == before.sha256
     assert mismatches(plan_checks(neo4j_graph, loaded["plan"])) == []
     assert "CREATE (:Layer {asOf: date('2026-09-30')" in after.text
+
+
+def _operators(plan: dict[str, Any]) -> list[str]:
+    """Every operator in an EXPLAIN plan, without its ``@neo4j`` suffix."""
+    ops = [plan["operatorType"].split("@")[0]]
+    for child in plan["children"]:
+        ops += _operators(child)
+    return ops
+
+
+def test_load_statements_seek_the_key_index(
+    neo4j_driver: Driver, loaded: dict[str, Any]
+) -> None:
+    """EXPLAINs each load statement with the first parameters the load passes it."""
+    fake = FakeGraph()
+    load(fake, loaded["plan"])
+    sample: dict[str, dict[str, Any]] = {}
+    for name, params in fake.calls:
+        sample.setdefault(name, params)
+    for name, text in cypher.load_file(cypher.LOAD_FILE).items():
+        explain = text.replace("CYPHER 25\n", "CYPHER 25 EXPLAIN\n", 1)
+        summary = neo4j_driver.execute_query(explain, sample[name]).summary
+        ops = _operators(summary.plan)
+        print(name, ops)
+        assert "AllNodesScan" not in ops, (name, ops)
+        # A prune reads every node of its label, to catch nodes with no key.
+        if not name.startswith("prune_"):
+            assert "NodeByLabelScan" not in ops, (name, ops)
+            assert any("UniqueIndexSeek" in op for op in ops), (name, ops)
 
 
 def test_reference_sets(neo4j_graph: Neo4jGraph, loaded: dict[str, Any]) -> None:
