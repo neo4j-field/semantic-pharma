@@ -2,7 +2,8 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| `wp/l-gaps-both-n` | L, B-8 part 5 | `docs/b2/briefs/l-gaps-both-n.md` | `semantic/neo4j/tools.cypher`, `src/pharma_semantic/neo4j/`, `contracts/tools.md`, `tests/pharma_semantic_neo4j/`, `item_parity.yaml`, `tests/pharma_semantic_databricks/conftest.py`, `test_genie_knowledge.py`, `test_supply_demo_fence.py` | building, from b2 b564478 | | 0 |
+| `wp/l-gaps-both-n` | L, B-8 part 5 | `docs/b2/briefs/l-gaps-both-n.md` | `semantic/neo4j/tools.cypher`, `src/pharma_semantic/neo4j/`, `contracts/tools.md`, `tests/pharma_semantic_neo4j/`, `item_parity.yaml`, `tests/pharma_semantic_databricks/conftest.py`, `test_genie_knowledge.py`, `test_supply_demo_fence.py` | split at 18:42:55Z on the ratio, rebuilding the source half | 20a0697 | 0 |
+| `wp/l-gaps-both-n-test` | L, B-8 part 5 | `docs/b2/briefs/l-gaps-both-n-test.md` | `tests/pharma_semantic_databricks/conftest.py`, `item_parity.yaml`, `tests/pharma_semantic_neo4j/tools/test_context.py` | queued, after `l-gaps-both-n` merges | | 0 |
 **Merged in O4:**
 - **`x-stage-mypy-o3`:** The src half of the Stage mypy fix merged at b2 a70dd89, from reviewed tip 6acbeb5, CI run 46135558453.
 - **`x-stage-mypy-o3-tests`:** The test half merged at b2 6498926, from reviewed tip 719bacf, with merged tip af8ef3e, CI run 46136208316.

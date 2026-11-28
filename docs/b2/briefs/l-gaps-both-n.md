@@ -31,6 +31,7 @@ Read these first:
 
 ```paths
 semantic/neo4j/tools.cypher
+semantic/neo4j/README.md
 src/pharma_semantic/neo4j/
 contracts/tools.md
 tests/pharma_semantic_neo4j/
@@ -63,6 +64,12 @@ size estimate: 120 changed lines
 
 ## Rulings already made
 
+- **Split, at 18:42:55Z:** The first build at 20a0697 failed only the pinned test ratio, at 77 test lines for 14 source lines. The ratio is pinned, so it is not waived, and the work splits by path into two branches that merge in order.
+  - **This branch:** It keeps `tools.cypher`, `tool_context.py`, `tools.py`, `contracts/tools.md`, the `ARM_N_LAYER` pin and the 6 `"relationships": []` lines the existing `FakeGraph` rows in `test_context.py` need. It also fixes `semantic/neo4j/README.md` line 15 so it lists the two new fields.
+  - **What this branch leaves out:** The branch drops the `PlanGraph` fake change, the `item_parity.yaml` removal and the new table-driven test. Restore those files to the merge base in a new commit. Do not rewrite or force push.
+  - **Pairs stay open for now:** The two `neo4j` pairs stay in `open_gaps` here. The unchanged `PlanGraph` fake still gives arm N no join path or relationship, so each pair still matches a missing item.
+  - **What the second branch carries:** `wp/l-gaps-both-n-test` carries the dropped parts, as `docs/b2/briefs/l-gaps-both-n-test.md` gives them. It adds no source line.
+  - **Gate for this branch:** The fast check must be CLEAN, including the ratio.
 - **Route, at 18:31:30Z:** The two kinds go inside each `concepts` entry, because a join path and a relationship each belong to the concepts at their ends. `get_context` keeps its top-level keys. The read follows the edges the load plan already writes. It adds no node, edge or property.
 - **One line per relationship:** A relationship is one string, so its three parts sit on one output line, as the item test requires. Do not change the item test.
 - **No knowledge change:** Do not change the knowledge YAML under `semantic/shared/knowledge/`, the load plan, the arm D compile code or the arm D tools.
