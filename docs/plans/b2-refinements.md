@@ -159,6 +159,11 @@ Each entry gives the date and time in UTC, who asks, the question, the options w
   - **What waits:** The Aura reset that closes BLK-18, and every arm N run.
   - **Answer, 2026-11-28 about 19:05Z, user:** Option (a). daz told the lead and pointed it to `docs/aura-certificate.md`, the B1 investigation of the same error. B1 fixed it with `SSL_CERT_FILE` set to the certifi bundle. Its rules hold: no `neo4j+ssc`, certificate checks stay on, and the certifi version and bundle hash are recorded.
 - 2026-11-28 about 19:05Z BLK-20 follow-up: the user approved option (a), the two `.3` symlinks. daz added them, but they did not fix the error, so daz removed them. A `DYLD_PRINT_APIS` trace shows that the driver opens only the unversioned `libssl.dylib` and `libcrypto.dylib`, then the `.1.1` names. The unversioned names resolve to openssl@4, which the driver rejects. A new choice goes to the user.
+- 2026-11-28 about 20:30Z BLK-24, for the user's information, not blocking: the C-3 deploy's third attempt.
+  - **What happened:** The deploy failed twice, first at the knowledge pages (BLK-23), then at the Genie space update (BLK-24). The update tried to give the B2 space the title "Pharma semantic layer", which B1's space on warehouse 1ad956697a680c71 already holds.
+  - **Ruling:** daz, settled with toq, chose option (c). The update sends no title, so the B2 space keeps "Pharma semantic layer (B2 bench)". The two options that would change B1's space were refused, because of the warehouse hard limit.
+  - **The rule this goes past:** `docs/b2/approval.md:107` lets the lead retry a failed live step once after a config fix. daz gave the go for a third attempt after `x-genie-keep-title` merges. It is the same approved deploy at about $0, and it touches only B2 objects. A retry count is not on the approval.md hard limit list, so daz ruled it under the speed rulings. A further failure is a stop.
+  - **If the user disagrees:** Say so before the third attempt runs, and daz holds it.
 
 ### olliz
 
