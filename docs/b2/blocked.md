@@ -55,6 +55,16 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
   2. A ruling that allows deleting tests whose checks the new test makes in part, with each loss named in the report.
   3. Another way to pay the 144 lines.
 
+### BLK-12 2026-11-28T09:10:52Z C-1 B1 re-score: no allow rule runs the scoring commands
+
+- **What happened:** B-6 merged at b2 a5258d4, so the B1 answer schemas in `eval/b1_schemas/` and the new scorer exist. The re-score of B1's 180 runs needs the `pharma-score extract`, `audit`, `scores` and `report` commands, with `--schemas eval/b1_schemas`. The extract step makes 180 gateway calls, under the $6 cap. `.claude/settings.json` allows only `uv run pharma-bench run *`. No allow rule or fixed script in `scripts/live/` runs `pharma-score`. The settings file is pinned, so the lead does not edit it.
+- **Also open:** The lead does not know which folder holds B1's 180 run records, and it may not write in the main checkout. The agreement table between the old grader and the new scorer (design report item 17) needs the B1 grader scores beside the new scores.
+- **Effect:** C-1 cannot start. O-24 (the measured spreads) waits on it.
+- **What goes on meanwhile:** Every offline track, and C-3 once its inputs exist.
+- **Needs from the operator:**
+  1. An allow rule for the four `pharma-score` commands, or a fixed C-1 script to brief.
+  2. The B1 results folder to read, and a folder in scratch for the re-score output.
+
 ## Closed
 
 ### BLK-8 2026-11-28T08:00:31Z C-2 federation check: the Genie space is not found
