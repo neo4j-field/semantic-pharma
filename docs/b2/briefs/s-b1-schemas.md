@@ -56,7 +56,7 @@ Design 9.7 says the agreement table is a check on both scorers, so a known gap i
 - **Rule text:** The `questions.yaml` check text is the B1 rule where it differs from the `check` text in `golden_answers.json`.
 - **Layout:** YAML flow style is fine, one or two lines per fact. The size estimate stays at 460 lines, with the usual 1.5 times early stop.
 
-## Lead ruling 2 (2026-11-28T08:41:00Z): the place map moves to data
+## Lead ruling 2 (2026-11-28T08:40:21Z): the place map moves to data
 
 The line budget is a fast check FAIL, so CI would fail too. A +74 rise cannot be allowed, and no coverage may be weakened to pay for it. The place map is data, like the 20 schema files, so it moves out of the test.
 
@@ -65,7 +65,7 @@ The line budget is a fast check FAIL, so CI would fail too. A +74 rise cannot be
 - **Scorer:** `schemas` reads only `<qid>.yaml` for the run question ids, so the extra file changes nothing there.
 - **Deletions:** Keep the 51 deleted lines you already listed. If the eval test count still rises, stop and report the count before you push.
 
-## Lead ruling 3 (2026-11-28T08:55:00Z): a leaf check replaces the place map
+## Lead ruling 3 (2026-11-28T08:43:01Z): a leaf check replaces the place map
 
 With the map moved to data, the count still rose by 27. The place resolver and the map go. Rule 4's golden check changes as follows.
 

@@ -1,6 +1,6 @@
 # Brief: l-knowledge-parity
 
-**Track:** L, B-8 part 1, item-level knowledge parity. **Branch:** `wp/l-knowledge-parity`. **Written:** 2026-11-28T08:52:00Z by the lead.
+**Track:** L, B-8 part 1, item-level knowledge parity. **Branch:** `wp/l-knowledge-parity`. **Written:** 2026-11-28T08:43:01Z by the lead.
 
 ## Goal
 
