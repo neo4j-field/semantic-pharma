@@ -285,7 +285,7 @@ SHARE = {
 OLD_SHARE = "pharma_demo.mart.old_share"
 
 
-def _gov_04(result: dict[str, Any]) -> Any:
+def _gov_04(result: dict[str, Any]) -> object:
     return {p["policy"]: p for p in result["policies"]}["POL-GOV-04"]["status_tables"]
 
 
@@ -293,7 +293,11 @@ def _gov_04(result: dict[str, Any]) -> Any:
     ("rows", "found", "want"),
     [
         pytest.param(
-            {"context_concepts": [{"name": "Payer", "metrics": [SHARE], "maps_to": []}]},
+            {
+                "context_concepts": [
+                    {"name": "Payer", "metrics": [SHARE], "maps_to": []}
+                ]
+            },
             lambda r: r["concepts"][0]["metrics"][0],
             {**SHARE, "guidance": None},
             id="metric-gives-its-semantic-model-and-instructions",
@@ -320,7 +324,7 @@ def _gov_04(result: dict[str, Any]) -> Any:
     ],
 )
 def test_get_context_gives_semantic_models_and_status_tables(
-    rows: dict[str, Any], found: Callable[[dict[str, Any]], Any], want: Any
+    rows: dict[str, Any], found: Callable[[dict[str, Any]], object], want: object
 ) -> None:
     graph = FakeGraph({"context_terms": [term("Payer")], **rows})
     result = ok(NeoTools(graph).get_context({"question": "payer", "role": "R"}))
