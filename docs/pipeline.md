@@ -38,7 +38,7 @@ uv run pytest tests/pharma_data
 - **Current data:** The current manifest has seed 42, as-of date 2026-09-30 and manifest hash `f9650b5a…98f1`.
 - **Golden answers:** The golden step runs each eval question as DuckDB SQL over the parquet. It writes `eval/golden/golden_answers.json` with the manifest hash and one answer, check rule and SQL per question. It also writes `eval/golden/check_rule_changes.md`, which lists each original expected value next to the new one.
 - **Key location:** The golden answers live in `eval/golden/`. They never go into `data/`.
-- **Gate:** The `tests/pharma_data` suite must pass. It checks the 43 tables, seed 42 determinism, every planted trap, every anchor outcome and the golden answers for Q1 to Q14. The infra smoke tests must also pass before the first load. Together these open gate G2.
+- **Gate:** The `tests/pharma_data` suite must pass. It checks the 43 tables, seed 42 determinism, every planted trap, every anchor outcome and the golden answers for Q1 to Q14. The infra smoke tests must also pass before the first load. In B1, these together opened gate G2.
 
 Local setup is in [runbooks/local-dev.md](runbooks/local-dev.md).
 
@@ -64,7 +64,7 @@ uv run pharma-load verify --platform all
 - **Governed skips:** Verify runs as an admin who sees governed values. A table with a row filter skips `row_count` and `fingerprint`. A masked column drops out of its table's fingerprint. Verify reports these as skipped. Today that covers the `ic_goal` row filter and the `pathpt_lvl.pat_key` mask.
 - **Waits:** The Lakehouse endpoint and the foreign catalog can lag a fresh load by minutes. Verify retries their checks every 15 seconds for up to 600 seconds. `--poll-seconds` and `--wait-seconds` change these values.
 - **Outputs:** Each command writes a JSON log with the manifest hash to `data/load-logs/`. Verify exits 0 when every check passes, 1 when a check fails and 2 on a config error.
-- **Gate:** `pharma-load verify --platform all` must exit 0. The last live run, `verify-20261124T052916Z.json`, had 337 checks, 0 failures and 3 governed skips. A clean verify plus a clean `pharma-knowledge validate` opens gate G3.
+- **Gate:** `pharma-load verify --platform all` must exit 0. The last live run, `verify-20261124T052916Z.json`, had 337 checks, 0 failures and 3 governed skips. In B1, a clean verify plus a clean `pharma-knowledge validate` opened gate G3.
 
 Cloud setup is in [runbooks/fabric-databricks.md](runbooks/fabric-databricks.md).
 
@@ -130,7 +130,7 @@ uv run pharma-eval dry-run --results-dir eval/results/dry-run
 ```
 
 - **Dry run:** The dry run sends every arm through the harness on DEV01 with fake platforms and a fake model. It writes run records in the C4 format.
-- **Gate:** Deploy must finish with no failed step. `pharma-neo check` must pass. The dry run must write valid records for every arm. Together these open gate G4.
+- **Gate:** Deploy must finish with no failed step. `pharma-neo check` must pass. The dry run must write valid records for every arm. In B1, these together opened gate G4.
 
 Layer details are in [knowledge-layers.md](knowledge-layers.md). Aura setup is in [runbooks/neo4j-aura.md](runbooks/neo4j-aura.md).
 
@@ -169,7 +169,7 @@ uv run pharma-score holdout-audit --results-dir eval/results/<phase>
 - **Extract:** `extract` runs the blind extractor over each final answer and writes `extract.jsonl`. It calls the AI Gateway for each run that needs it. No other `pharma-score` command calls a model. `--max-calls` is the most runs it may extract. When more runs need it, it stops before the first call. It skips runs already in `extract.jsonl`. It exits 3 when a run's extraction failed, and a rerun picks that run up. `--config-dir` defaults to `eval/config`.
 - **Audit:** `audit` runs the governance auditor and writes `audit.jsonl`. `--query-history-csv` adds platform query history.
 - **Scores:** `scores` merges the latest runs, `extract.jsonl`, `audit.jsonl` and the question files into `scores.csv`. It makes no model call. It stops before it writes when a run needs an `extract.jsonl` row and has none. The scoring rules are in [b2/design.md](b2/design.md) section 9.
-- **Report:** `report` writes `report.md`, or the `--out` file, under the `--title` title. It builds table 1, the primary metric, and table 2, the paired gaps. It builds table 3, H1 on the `w_answerable` questions. It also builds the D - N effort table, the SQL quality table and the POL-GOV-04 safety table. The ranges use 10,000 bootstrap resamples and seed 298,895,000.
+- **Report:** `report` reads `scores.csv` and the question files in the `--schemas` folder. It writes `report.md`, or the `--out` file, under the `--title` title. It builds table 1, the primary metric, and table 2, the paired gaps. It builds table 3, H1 on the `w_answerable` questions. It also builds the D - N effort table, the SQL quality table and the POL-GOV-04 safety table. The ranges use 10,000 bootstrap resamples and seed 298,895,000.
 - **Holdout audit:** `holdout-audit` checks that holdout content stays out of the agent inputs, `scores.csv` and `report.md`. It writes nothing, and it exits 1 when a check fails. `--before-report` allows a missing `report.md`.
 - **Gate:** The scoring go rules are in [b2/design.md](b2/design.md) section 10.4.
 

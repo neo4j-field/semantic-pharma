@@ -246,7 +246,7 @@ This subpackage is the harness. It runs Claude per arm and question as each role
 
 ### pharma_eval.scoring
 
-This subpackage scores a batch. Each command reads and writes files in one results folder.
+This subpackage scores a phase's runs. Each command reads and writes files in one results folder.
 
 **CLI:** `pharma-score`
 
@@ -340,7 +340,7 @@ This folder is the one knowledge source. Both layers compile from it.
 
 ### Other folders
 
-- **`semantic/databricks/`:** `pharma-dbx compile` writes everything here except `README.md`. The committed copy is compiled from the test fixtures, and a test checks it. Real-data compiles go to the gitignored `data/semantic/databricks/` with `--out`. It holds numbered SQL files, metric view YAML, the Genie space, Domains and Pages, the deploy plan, the compile report and the snapshot. Change the knowledge or the compiler and compile again.
+- **`semantic/databricks/`:** `pharma-dbx compile` writes everything here except `README.md` and the hand-written files in `governance/`. The committed copy is compiled from the test fixtures, and a test checks it. Real-data compiles go to the gitignored `data/semantic/databricks/` with `--out`. It holds numbered SQL files, metric view YAML, the Genie space, Domains and Pages, the deploy plan, the compile report and the snapshot. Change the knowledge or the compiler and compile again.
 - **`semantic/neo4j/`:** `schema.cypher` and `load.cypher` are rendered by `pharma-neo render`, and a test checks them against the model. `tools.cypher`, `checks.cypher` and `snapshot.cypher` are written by hand and hold named read statements.
 - **`contracts/`:** `tables.json` is the frozen table metadata. `tools.md` documents contract C3. `results.schema.json` is the JSON schema for one `runs.jsonl` line.
 - **`eval/config/`:** `harness.yaml` sets the model, limits, prices and endpoints. `arms.yaml` lists each arm's extra tools. `principals.yaml` names each role's principal and the `.env` keys of its credentials.
