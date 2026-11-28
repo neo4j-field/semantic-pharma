@@ -12,21 +12,24 @@ from pharma_infra.databricks.warehouse import SHARED_WAREHOUSE_ID
 
 _LIVE = Path(__file__).resolve().parents[2] / "scripts" / "live"
 _WAREHOUSE_ENV = DATABRICKS_ENV_DEFAULTS["warehouse_id_env"]
+_PATH_ENV = DATABRICKS_ENV_DEFAULTS["http_path_env"]
 _CHECKS = ["guard", "openssl", "load_env"]
+_RUN = ["pharma-bench", "run", "--plan", "p.yaml"]
 
 
 @pytest.mark.parametrize(
-    ("argv", "warehouse", "steps"),
+    ("argv", "env", "steps"),
     [
-        (["pharma-score", "holdout-audit", "--results-dir", "r"], None, []),
-        (["pharma-bench", "run", "--plan", "p.yaml"], SHARED_WAREHOUSE_ID, _CHECKS),
+        (["pharma-score", "holdout-audit", "--results-dir", "r"], {}, []),
+        (_RUN, {_WAREHOUSE_ENV: SHARED_WAREHOUSE_ID}, _CHECKS),
+        (_RUN, {_PATH_ENV: "/sql/1.0/warehouses/0123456789abcdef"}, _CHECKS),
     ],
 )
 def test_a_refusal_exits_2_before_any_entry_function(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     argv: list[str],
-    warehouse: str | None,
+    env: dict[str, str],
     steps: list[str],
 ) -> None:
     monkeypatch.syspath_prepend(str(_LIVE))
@@ -34,10 +37,10 @@ def test_a_refusal_exits_2_before_any_entry_function(
     assert spec is not None and spec.loader is not None
     script = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(script)
-    if warehouse is None:
-        monkeypatch.delenv(_WAREHOUSE_ENV, raising=False)
-    else:
-        monkeypatch.setenv(_WAREHOUSE_ENV, warehouse)
+    for key in (_WAREHOUSE_ENV, _PATH_ENV):
+        monkeypatch.delenv(key, raising=False)
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
     called: list[str] = []
 
     def entry(name: str) -> object:
@@ -54,4 +57,5 @@ def test_a_refusal_exits_2_before_any_entry_function(
     out, err = capsys.readouterr()
     assert (exit_info.value.code, called) == (2, steps), out + err
     assert (out, len(err.splitlines())) == ("", 1), out + err
-    assert SHARED_WAREHOUSE_ID not in err, err
+    for value in env.values():
+        assert value not in err, err
