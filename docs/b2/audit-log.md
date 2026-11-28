@@ -109,6 +109,8 @@
 - 2026-11-28T05:35:07Z q-business-spec-2: return check ok with `--reviewed 65728c0`, CI run 46112495506 green. b2 had moved only by docs (261c695). Merged at b2 3b47ff2. B-3 done. The builder's follow-up: a carry-over brief's `size estimate: 0` trips the 1.5x early stop on the carried lines; later carry-over briefs give the carried size.
 - 2026-11-28T05:37:55Z b2 3b47ff2 CI green. r-input-manifest-2 nit 2 raised eval source by 3 lines; ruling: offset by trimming the same `cli.py` docstring, one more commit after the merge.
 - 2026-11-28T05:37:55Z Track S: brief `s-extract` (extractor library, paid for by deleting the grader, the `grade` command and `run_facts`). Rulings: a `set` fact not given equals `[]` and needs no quote, so a `[]` key can hold (design 9.1); numbers in sets and ranked lists compare by value; the quote check collapses only whitespace runs. The extract command, the O-27 manifest field and the O-28 sample go to `s-scores`, because `agent/manifest.py` is owned by the open `r-input-manifest-2`. `scripts/runs/benchmark-phase.sh` still names `grade` until Track R's `pharma-bench` replaces it.
+- 2026-11-28T05:41:42Z q-check-facts-2: nit commit ceb4f73 plus one b2 merge, tip 9d6dfa9. Return check ok with `--reviewed 9d6dfa9`, CI run 46112838926 green. Nit reviewer: APPROVED, both nits fixed, merge clean. b2 had moved only by docs (8bf8388). Merged at b2 cd8d6be. Counts: 0 exit 3s, 1 denied call (a `git grep` with an escaped space), 0 fix rounds, 1 asked-for merge.
+- 2026-11-28T05:41:42Z r-input-manifest-2: nit commit 999254e, b2 merge 7a6b2cc, trim 6eacadc. Return check ok with `--reviewed 6eacadc`, CI run 46112893789 green. Nit reviewer: APPROVED, the two diffs add no source lines, merge clean. b2 then moved by code at cd8d6be, so the builder was asked for one `git merge b2`, checked with `--reviewed 6eacadc`. Counts so far: 0 exit 3s, 0 denied calls, 1 lead-ruled trim, 1 asked-for merge.
 
 ## Later
 
@@ -138,4 +140,8 @@
 - The `pharma-bench` branch adds the manifest-writing command on top of `write_manifest` (the r-input-manifest scope cut). This is scope already in B-9, moved, not new.
 - From the r-input-manifest builder, round 0: the `mssql_python` dependency has no use left in `pharma_eval`; its `pyproject.toml` removal waits on BLK-3. The `cli.py` docstring line that the run opens no Fabric connection stays, because it is still true.
 - From the r-input-manifest builder: `pyproject.toml:235` per-file ignore for the deleted `tests/pharma_eval/test_harness_fabric_auth.py` (BLK-3 style pyproject line); `contracts/results.schema.json` still describes `fabric_auth` as harness.yaml `fabric.auth`.
+- From the q-check-facts reviewer, round 0: the qid regex is built from an unescaped id; the prompt leak check matches whole words only; the manifest columns are read as a tuple where a set would do.
+- From the r-input-manifest reviewer, round 0: nothing calls `write_manifest` before C-8 (the `pharma-bench` branch adds it); `--holdout-questions` is not tied to `holdout_dir`; `eval/config/principals.yaml` and `docs/architecture.md` still carry stale Fabric sign-in text.
+- From the r-input-manifest-2 nit reviewer: the trim dropped the only `--rerun-infra` example from the agent `cli.py` docstring; one combined `--rerun-infra [--manifest PATH]` line could come back when the budget allows.
+- From the q-check-facts-2 builder: `builder.md` says to search with Grep, but builder sessions have no Grep tool.
 
