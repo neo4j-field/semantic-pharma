@@ -58,8 +58,6 @@ CLAUDE = "/Users/ryanknight/.local/bin/claude"
 # tmux -e cannot unset a variable, so the launch runs claude through env. It
 # also drops any PHARMA_ENV_FILE the tmux server inherited.
 ENV_UNSET = ("/usr/bin/env", "-u", "VIRTUAL_ENV", "-u", "PHARMA_ENV_FILE")
-# The old kit started the lead through this prefix, and such a lead still counts.
-OLD_ENV_UNSET = ("/usr/bin/env", "-u", "VIRTUAL_ENV")
 # Claude loads this OS-managed file in every session, whatever
 # --setting-sources says.
 MANAGED_SETTINGS = "/Library/Application Support/ClaudeCode/managed-settings.json"
@@ -281,14 +279,9 @@ def log_version(event: str) -> None:
 def is_lead(words: list[str], sid: str) -> bool:
     """A claude process whose args hold the session id. The launch's own env
     prefix counts too, with or without the PHARMA_ENV_FILE assignment, for the
-    moment before env runs claude, and so does the old kit's prefix.
+    moment before env runs claude.
     """
-    prefixes = (
-        [*ENV_UNSET, CLAUDE],
-        [*ENV_UNSET, *live_env(True), CLAUDE],
-        [*OLD_ENV_UNSET, CLAUDE],
-    )
-    for prefix in prefixes:
+    for prefix in ([*ENV_UNSET, CLAUDE], [*ENV_UNSET, *live_env(True), CLAUDE]):
         if words[: len(prefix)] == prefix:
             words = words[len(prefix) - 1 :]
             break

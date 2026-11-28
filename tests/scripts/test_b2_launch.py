@@ -36,9 +36,6 @@ HIDDEN = "hidden-header-value"
 UG = "/Users/ryanknight/.local/bin/ug"
 # The launch's env prefix in a ps line.
 _ENV = " ".join(launch.ENV_UNSET)
-# The old kit's env prefix, as 7491cd3 started the lead, and such a lead's ps line.
-_OLD_ENV = "/usr/bin/env -u VIRTUAL_ENV"
-_OLD_LEAD = f"{_OLD_ENV} {launch.CLAUDE} --session-id sid --model opus"
 
 
 @pytest.fixture(autouse=True)
@@ -416,17 +413,13 @@ def test_resume_checks_the_managed_settings_file(
         ("claude --resume other", False),
         ("vim sid", False),
         # The moment before env runs claude counts, but only for the launch's
-        # own env prefix, with or without the live env file assignment, and
-        # for the old kit's prefix.
+        # own env prefix, with or without the live env file assignment.
         (f"{_ENV} {launch.CLAUDE} --session-id sid", True),
         (f"{_ENV} PHARMA_ENV_FILE={{live}} {launch.CLAUDE} --resume sid", True),
         (f"{_ENV} PHARMA_ENV_FILE={{live}} vim sid", False),
         (f"{_ENV} PHARMA_ENV_FILE=/other.env {launch.CLAUDE} --resume sid", False),
         (f"{_ENV} vim sid", False),
-        (_OLD_LEAD, True),
-        (f"{_OLD_ENV} {launch.CLAUDE} --resume other", False),
-        (f"{_OLD_ENV} vim sid", False),
-        (f"{_OLD_ENV} PHARMA_ENV_FILE={{live}} {launch.CLAUDE} --resume sid", False),
+        (f"/usr/bin/env -u VIRTUAL_ENV {launch.CLAUDE} --session-id sid", False),
         (f"/usr/bin/env {launch.CLAUDE} --session-id sid", False),
         # ug no longer starts the lead, so a ug process is not a lead.
         (f"/usr/bin/python3 {UG} claude -- --resume sid", False),
@@ -443,68 +436,6 @@ def test_lead_alive_counts_only_claude(
 
     monkeypatch.setattr(launch, "run", fake)
     assert launch.lead_alive("sid") is alive
-
-
-def _old_lead_runs(
-    tree: Path, monkeypatch: pytest.MonkeyPatch
-) -> list[tuple[str, ...]]:
-    """Fake launch.run so ps shows an old-kit lead for session sid, and record
-    every call. The session file names sid."""
-    launch.STATE.mkdir(parents=True)
-    launch.SESSION_FILE.write_text("sid\n")
-    monkeypatch.setattr(launch, "TRANSCRIPTS", tree.parent / "transcripts")
-    calls: list[tuple[str, ...]] = []
-
-    def fake(*args: str, check: bool = False) -> subprocess.CompletedProcess[str]:
-        calls.append(args)
-        out = f"/sbin/launchd\n{_OLD_LEAD}\n" if args[0] == "ps" else ""
-        return subprocess.CompletedProcess(args, 0, out, "")
-
-    monkeypatch.setattr(launch, "run", fake)
-    return calls
-
-
-def test_start_sees_an_old_kit_lead_and_launches_nothing(
-    tree: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    calls = _old_lead_runs(tree, monkeypatch)
-    monkeypatch.setattr(launch, "check_tree", lambda: 1)
-    monkeypatch.setattr(launch, "start_watcher", lambda: None)
-    assert launch.main(["start"]) == 0
-    out = capsys.readouterr().out
-    assert out == "lead: started before and running; use resume or status\n"
-    assert [call[0] for call in calls] == ["ps"]
-
-
-def test_status_reports_an_old_kit_lead_alive(
-    tree: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    _old_lead_runs(tree, monkeypatch)
-    assert launch.main(["status"]) == 0
-    assert capsys.readouterr().out.startswith("lead: alive sid\n")
-
-
-def test_resume_refuses_while_an_old_kit_lead_runs(
-    tree: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    calls = _old_lead_runs(tree, monkeypatch)
-    assert launch.main(["resume"]) == 1
-    assert "a lead process already holds the session id" in capsys.readouterr().err
-    assert [call[0] for call in calls] == ["ps"]
-
-
-def test_next_sends_the_kickoff_to_an_old_kit_lead(
-    tree: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    calls = _old_lead_runs(tree, monkeypatch)
-    launch.STAGE_STOP.write_text("O2\n")
-    assert launch.main(["next"]) == 0
-    assert [call[:2] for call in calls] == [
-        ("ps", "-axo"),
-        (launch.TMUX, "send-keys"),
-        (launch.TMUX, "send-keys"),
-    ]
-    assert not [call for call in calls if launch.CLAUDE in call]
 
 
 def test_codex_run_and_the_record_pin_one_codex_version() -> None:
