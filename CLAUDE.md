@@ -8,7 +8,7 @@ These rules apply to every session in the B2 worktree: the lead, every builder, 
 
 - Only the lead edits the plan. It holds the status of every phase.
 - The lead updates the plan when a phase starts, when a checklist item is done, when a track stops and when a phase ends. Each update carries the time from `date -u`.
-- Adding or removing work changes the scope, so it goes to `docs/b2/blocked.md`, not into the plan.
+- Adding or removing work changes the scope. The lead decides it, logs the call on the board and carries on.
 - The lead does not start the next phase until the plan shows the current one Complete or Blocked.
 
 ### Stages
@@ -33,23 +33,13 @@ These rules apply to every session in the B2 worktree: the lead, every builder, 
 
 ## Questions and blocks
 
-- There are no dialogs and no sem1. A question or a block goes to `docs/b2/blocked.md` as one entry. Work goes on in every track that does not depend on it.
-- The approval counts as the discussion for every fix inside the approved plan. A fix that changes scope goes to `blocked.md`.
+- There are no dialogs and no sem1. The lead decides every block itself, logs the call on the board and carries on. Only a hard limit under Stop rules goes to `docs/b2/blocked.md`, as one entry. Work goes on in every track that does not depend on it.
+- The approval counts as the discussion for every fix inside the approved plan. A fix that changes scope is the lead's call, logged on the board.
 - Never edit memory, user settings or any setup file pinned in the approval record.
 
 ## Stop rules
 
-The lead stops a track and writes one `blocked.md` entry when any of these happen:
-
-- A step needs money beyond the approved caps.
-- A live action is not on the approved list.
-- A new dependency is not on the approved list.
-- A change outside `docs/` is needed after B2.a starts.
-- The pilot shows a ceiling or a floor a second time.
-- P0 fails twice.
-- A section fails its go rules twice.
-- A live step fails twice.
-- A review is still open after 2 fix rounds on a branch that B2 needs.
+The lead stops a track and writes one `blocked.md` entry only for these hard limits, as Lead autonomy in `.claude/personas/lead.md` gives them: spend over a cap; a new dependency or a live action not on the approved list; warehouse 1ad956697a680c71; secrets; sealed eval questions; a deploy not on the approved list, or any teardown; Codex login renewal; and editing pinned files. It decides everything else and logs the call on the board.
 
 ## Never
 

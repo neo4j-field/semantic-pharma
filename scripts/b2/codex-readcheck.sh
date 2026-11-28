@@ -20,7 +20,9 @@
 # - a duck.py read log line outside the author view and the caller's folder.
 #   It finds every duck-*.log under each sealed folder, in subfolders too.
 #
-# Each flag is one line: the file it came from and the path or name it found.
+# Each path has . and .. folded first, so cd-free escapes such as codex/../x
+# are caught. Each flag is one line: the file it came from and the path or
+# name it found.
 # The other author's files are the sealed question-author/ folder and the
 # Claude transcripts in ~/.claude/projects/ for Codex, and the sealed codex/ and
 # codex-home/ folders for a Claude agent. It ends with one summary line. It
@@ -55,6 +57,22 @@ calls() {
     | if type == "string" then . else tojson end' "$1"
 }
 
+# norm <absolute path>: the path with . and .. folded and repeated / dropped,
+# without touching the filesystem, so a missing path works too.
+norm() {
+  local part parts out=()
+  IFS=/ read -ra parts <<< "$1"
+  for part in ${parts[@]+"${parts[@]}"}; do
+    case $part in
+      '' | .) ;;
+      ..) if ((${#out[@]})); then unset 'out[${#out[@]}-1]'; fi ;;
+      *) out+=("$part") ;;
+    esac
+  done
+  local IFS=/
+  echo "/${out[*]+${out[*]}}"
+}
+
 allowed() {
   local path=$1
   shift
@@ -85,6 +103,7 @@ check_file() {
   files=$((files + 1))
   while IFS= read -r path; do
     path=${path/#\~/$HOME}
+    if [[ $path == /* ]]; then path=$(norm "$path"); fi
     if [[ $path == "$HOME"/* ]] && ! allowed "$path" "$@"; then
       flag_path "$file" "$path" "$other"
     fi
@@ -108,6 +127,7 @@ for who in codex question-author key-checker; do
   while IFS= read -r file; do
     files=$((files + 1))
     while IFS= read -r path; do
+      if [[ $path == /* ]]; then path=$(norm "$path"); fi
       allowed "$path" "$VIEW" "$SEALED/$who" || flag_path "$file" "$path" "$other"
     done < "$file"
   done < <(find "$SEALED/$who" -name 'duck-*.log' -type f 2> /dev/null | sort)

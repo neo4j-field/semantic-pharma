@@ -20,8 +20,8 @@ It then runs the offline checks and two diff checks against a base. On a
 branch the base is the merge base with b2. On b2 it is HEAD^1, which is b2
 before the last `git merge --no-ff`, so two branches that each pass but
 together go over a budget fail on b2. That failure says what happens next: the
-lead does not push b2, writes a blocked.md entry, and the next branch for that
-package cuts lines.
+lead does not push b2, logs the call on the board, and the next branch for
+that package cuts lines.
 
 - Line budgets: Python lines under src/ and tests/ per package. A package
   fails when its count rises and ends over its budget. The WARN_ONLY budgets
@@ -125,8 +125,8 @@ BUDGETS: dict[str, tuple[int | None, int | None]] = {
 WARN_ONLY = {("semantic", "tests")}
 WARNING = " (warning)"
 B2_OVER_BUDGET = (
-    "the merged branches together go over: do not push b2, write a blocked.md "
-    "entry, and the next branch for that package cuts lines"
+    "the merged branches together go over: do not push b2, log the call on the "
+    "board, and the next branch for that package cuts lines"
 )
 PACKAGE = re.compile(r"(src|tests)/(?:pharma_([a-z]+)|(scripts))[/_]")
 DOCS_NAMED = re.compile(r"docs/[\w./-]*\w")
