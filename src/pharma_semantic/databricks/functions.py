@@ -377,8 +377,9 @@ def certified_function(path: Path) -> UcFunction:
 def compile_functions(ctx: BuildContext, edges: list[JoinEdge]) -> list[UcFunction]:
     """One function per certified query file, then the reference and policy
     functions."""
-    certified = [certified_function(p) for p in sorted(CERTIFIED_DIR.glob("*.sql"))]
-    return [*certified, _reference(ctx, edges), _policy()]
+    if not (files := sorted(CERTIFIED_DIR.glob("*.sql"))):
+        raise CompileError(f"no certified query files in {CERTIFIED_DIR}")
+    return [*map(certified_function, files), _reference(ctx, edges), _policy()]
 
 
 def function_statements(functions: list[UcFunction], section: str) -> list[Statement]:

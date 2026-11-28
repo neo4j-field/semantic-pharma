@@ -8,13 +8,20 @@ import pytest
 import sqlglot
 from sqlglot import exp
 
-from pharma_semantic.databricks.functions import CERTIFIED_DIR, certified_function
+from pharma_semantic.databricks import functions
+from pharma_semantic.databricks.common import CompileError
+from pharma_semantic.databricks.context import BuildContext
 
-FILES = sorted(CERTIFIED_DIR.glob("*.sql"))
+FILES = sorted(functions.CERTIFIED_DIR.glob("*.sql"))
 
 
-def test_the_certified_set_is_the_trace_and_the_bom_path() -> None:
+def test_the_certified_set_is_the_trace_and_the_bom_path(
+    ctx: BuildContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
     assert [p.stem for p in FILES] == ["shortest_bom_path", "trace_supply_exposure"]
+    monkeypatch.setattr(functions, "CERTIFIED_DIR", functions.CERTIFIED_DIR / "x")
+    with pytest.raises(CompileError, match="no certified query files"):
+        functions.compile_functions(ctx, [])
 
 
 @pytest.mark.parametrize("path", FILES, ids=lambda p: p.stem)
@@ -31,7 +38,7 @@ def test_each_file_is_one_select_over_source_tables(path: Path) -> None:
 
 @pytest.mark.parametrize("path", FILES, ids=lambda p: p.stem)
 def test_arm_d_wraps_each_file_in_a_uc_function(path: Path) -> None:
-    fn = certified_function(path)
+    fn = functions.certified_function(path)
     tree = sqlglot.parse_one(path.read_text(), read="databricks")
     markers = dict.fromkeys(p.name for p in tree.find_all(exp.Placeholder))
     assert fn.name == path.stem
