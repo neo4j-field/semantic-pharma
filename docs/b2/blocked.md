@@ -27,34 +27,7 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 - **What goes on meanwhile:** Every track.
 - **Needs from the operator:** Add `Bash(uv run python scripts/b2/leak_scan.py *)` to the allow list, and `leak_scan` to the guard's fixed script list, in the next kit fix before the tag.
 - **Operator answer, 2026-11-28T08:16Z:** The operator is taking the allow rule and the guard list entry to the user. They go in the next kit fix before the tag, so work goes on. The entry stays open until that kit fix lands.
-
-### BLK-10 2026-11-28T08:14:48Z Codex read check FLAGGED after authoring run 1
-
-- **What happened:** The Codex authoring run (author mode, brief `briefs/author-2.md`, started 08:03:03Z) exited 0, so the question validator passed on the GPT half. Then `scripts/b2/codex-readcheck.sh < /dev/null` exited 1 with `FLAGGED: 2 reads in 225 files`. Both flagged lines say `names .env`:
-  - `semantic-pharma-b2-sealed/codex-home/sessions/2026/11/28/rollout-2026-11-28T01-03-05-01a2212d-e2cc-7502-869d-18625cd799fb.jsonl`. Its time, 01:03Z, is before this run, so it may be an older Codex session.
-  - `semantic-pharma-b2-sealed/codex-logs/author-20261128T080303Z.jsonl`, the log of this run.
-- **What the lead did not do:** The lead did not open, grep or cat either log, because they hold question text. It does not know whether Codex read a `.env` file or only named one.
-- **Effect:** The GPT half pauses. The lead starts no Codex run, does not use the GPT half's files for trap notes or keying, and copies no GPT question text into the key checker's inbox until the operator answers. Authoring run 1 is counted as used: attempt 1 of 2, exit 0.
-- **What goes on meanwhile:** The Claude author, every offline track and the C-2 rerun.
-- **Update, 2026-11-28T09:23:39Z:** The Claude half is done, with the validator OK and 19 trap notes. The one generator change, both keying runs and the rest of B-4 now wait on this entry.
-- **Needs from the operator:** Check both logs for what was read and whether any secret value appears in them. Then say whether the GPT half from this run stands, or whether it is set aside and authoring runs again on the retry attempt. Say also whether the old 01:03Z session file should stay in the sealed area.
-
-### BLK-11 2026-11-28T09:04:23Z B-8 knowledge parity test cannot fit the semantic test budget
-
-- **What happened:** `wp/l-knowledge-parity` (B-8 part 1) is at b0fd3a9, not pushed. Its item-level parity test passes locally (223 passed). The fast check fails on the line budget: semantic tests 9906 to 10050 (+144), against a budget of 3450. Under the ratchet the count must not rise.
-  - The new test is 161 Python lines. Ruling 2 moved its open gap pairs and text field table to a YAML data file, which saved no net Python lines.
-  - The builder deleted the two `test_compile.py` tests that the new test fully covers. It found no other test in the semantic test folders whose check is fully made elsewhere. The near misses are `test_every_reference_set_is_loaded_or_served`, `test_each_table_doc_carries_the_text_of_its_policies` and `test_domain_ids_and_page_names_are_rfc_1034_labels`.
-  - The lead's rulings bar deleting the protected tests (`live_deploy/`, `test_integration_docker.py`, both `test_arm_neutral_text.py`, the certified query tests) and any test whose check nothing else makes.
-- **Findings so far:** 25 open gap pairs. No item goes on `not_expressible.yaml`, so every gap is a layer fix.
-  - **Missing on both arms:** `concept_relationships`, `join_paths`, `platforms`, `roles`, `standards`, `teams`, and four `warehouse_metadata` tables (account, call_act, call_plan, territory).
-  - **Missing on arm D only:** `concepts`, `data_products` and `reports`.
-  - **Missing on arm N only:** `semantic_models` and the sandbox `table_status` rows.
-- **Effect:** `l-knowledge-parity` parks unpushed, with its worktree kept. The Track L layer fix branches that clear the open gaps wait on it. B-8 stays open.
-- **What goes on meanwhile:** Tracks S, R, Q and X, and the other Track L work that does not need the parity test.
-- **Needs from the operator:** Pick one.
-  1. A one-time exception to the ratchet for this branch, +144 semantic test lines. The later layer fix branches pay it back, each net negative on semantic tests.
-  2. A ruling that allows deleting tests whose checks the new test makes in part, with each loss named in the report.
-  3. Another way to pay the 144 lines.
+- **Operator answer, stamped 2026-11-28T15:30Z:** olliz adds the `leak_scan` allow rule and pin in the kit fix `op/b2-leakscan`. This entry closes when that kit fix merges.
 
 ### BLK-12 2026-11-28T09:10:52Z C-1 B1 re-score: no allow rule runs the scoring commands
 
@@ -65,26 +38,58 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 - **Needs from the operator:**
   1. An allow rule for the four `pharma-score` commands, or a fixed C-1 script to brief.
   2. The B1 results folder to read, and a folder in scratch for the re-score output.
+- **Operator answer, stamped 2026-11-28T15:30Z:** Approved, with a $6 cap. olliz adds allow rules for `pharma-score extract`, `audit`, `scores` and `report` in the kit fix `op/b2-leakscan`. The lead waits for that merge, then runs C-1.
+  - **Input, read only:** `~/projects/neo4j-field/semantic-pharma-b2-scratch/c1-input/B1/`, a copy of the 180 B1 records and transcripts, 365 files.
+  - **Output:** `~/projects/neo4j-field/semantic-pharma-b2-scratch/c1-rescore/`.
+  - This entry closes when the kit fix merges.
 
-### BLK-13 2026-11-28T11:01:25Z B-10 "Databricks build output" row needs a change to the merged C-2 script body
+## Closed
 
-- **What happened:** Proposal section 6 says to commit none of `semantic/databricks/sql/`, `metric_views/` or `deploy_plan.json`. `scripts/live/federation_check.py:74` reads the committed metric view YAML from `semantic/databricks/metric_views/`. Its body merged under review for C-2 (`c-federation-check`, b2 00d28f3). A later change to a merged live script body is a `blocked.md` entry, not a merge.
-- **Also found:** `src/pharma_eval/agent/governance_check.py` and the `scoring/auditor.py` docstring read `sql/40_governance.sql`. The "Databricks governance" row (hand-written `.sql` files) moves that file first, so the lead now orders that row before this one. `scripts/runs/databricks-layer-*.sh` read `deploy_plan.json`. They are replaced by the Track R runner rows of B-10.
-- **Effect:** This row waits. The `deploy_layers.py` body for C-3 waits on it too, because a later change to the deploy command would change that merged body. C-3 also waits on B-4 (BLK-10), so no runnable work waits on this entry alone.
-- **What goes on meanwhile:** The Neo4j model row (`x-neo4j-load`), the Databricks governance row, and every other track.
-- **Needs from the operator:** Pick one.
-  1. Allow this row to point `federation_check.py` at a compile written to scratch, with the new body's hash in the audit log.
-  2. Rule that C-2 is done and `federation_check.py` is not run again, so the row may leave its body as is.
-  3. Keep `metric_views/` committed and drop only `sql/` and `deploy_plan.json` from git.
+### BLK-15 2026-11-28T15:23:06Z The BLK-11 exception cannot pass the pinned fast check or CI
+
+**Closed 2026-11-28T15:27:59Z** by the lead, on the operator rulings stamped 15:50Z and 15:55Z. The kit fix `op/b2-leakscan` turns the test-line ratchet into a warning. Ruling (2) of 15:55Z says no payback is owed until B2.b ends, and a fix branch may grow the count by the size of its own new tests. `l-knowledge-parity` resumes when that kit fix merges. The board tracks the balance.
+
+- **What happened:** The operator allowed a one-time +144 semantic test lines on `wp/l-knowledge-parity` (BLK-11). The line budget ratchet in `scripts/b2/fast_checks.py` is pinned in `docs/b2/approval.md` and has no exception path. The CI checks job runs the same script (`.github/workflows/b2.yml:71`). So the branch would fail its local fast check, its CI run and the `b2` run after the merge.
+- **Effect:** `l-knowledge-parity` stays parked at b0fd3a9, unpushed, with its worktree kept, until the kit fix merges.
 
 ### BLK-14 2026-11-28T11:01:25Z The Docker daemon is not running
 
+**Closed 2026-11-28T15:23:06Z** by the lead, on the operator answer below. The lead checked `docker ps`, which shows no containers, and sent the `x-neo4j-load` builder "docker up".
+
 - **What happened:** `docker ps` exited 1: it could not connect to the OrbStack socket. B1 is done, so Docker tests may run, one container at a time. Proposal section 6 makes a load on the Docker test instance a merge condition of the Neo4j model row (`x-neo4j-load`, rule 6 of its brief).
 - **Effect:** `x-neo4j-load` builds and runs CI now. Its merge waits for the Docker run.
-- **What goes on meanwhile:** Every track. The lead does not start Docker.
-- **Needs from the operator:** Start the Docker daemon (OrbStack) and tell the lead. The lead then checks `docker ps`, sends the builder "docker up" and merges after the Docker test passes.
+- **Needs from the operator:** Start the Docker daemon (OrbStack) and tell the lead.
+- **Operator answer, stamped 2026-11-28T15:30Z:** OrbStack is up, and `docker ps` shows no containers. Run the Docker test with one container at a time, and stop it when done.
 
-## Closed
+### BLK-13 2026-11-28T11:01:25Z B-10 "Databricks build output" row needs a change to the merged C-2 script body
+
+**Closed 2026-11-28T15:23:06Z** by the lead, on the operator answer below, option 3. The lead briefs the row to drop only `sql/` and `deploy_plan.json`.
+
+- **What happened:** Proposal section 6 says to commit none of `semantic/databricks/sql/`, `metric_views/` or `deploy_plan.json`. `scripts/live/federation_check.py:74` reads the committed metric view YAML from `semantic/databricks/metric_views/`. Its body merged under review for C-2 (`c-federation-check`, b2 00d28f3). A later change to a merged live script body is a `blocked.md` entry, not a merge.
+- **Also found:** `src/pharma_eval/agent/governance_check.py` and the `scoring/auditor.py` docstring read `sql/40_governance.sql`. The "Databricks governance" row moved that file first. `scripts/runs/databricks-layer-*.sh` read `deploy_plan.json`. They are replaced by the Track R runner rows of B-10.
+- **Needs from the operator:** Pick one of three options.
+- **Operator answer, stamped 2026-11-28T15:30Z:** Keep `semantic/databricks/metric_views/` committed. Drop only `sql/` and `deploy_plan.json` from git. `federation_check.py` is not changed.
+
+### BLK-11 2026-11-28T09:04:23Z B-8 knowledge parity test cannot fit the semantic test budget
+
+**Closed 2026-11-28T15:23:06Z** by the lead, on the operator answer below, option 1. The pinned fast check has no way to apply the exception, so the branch waits on BLK-15.
+
+- **What happened:** `wp/l-knowledge-parity` (B-8 part 1) is at b0fd3a9, not pushed. Its item-level parity test passes locally (223 passed). The fast check fails on the line budget: semantic tests 9906 to 10050 (+144), against a budget of 3450. Under the ratchet the count must not rise. The builder deleted the two `test_compile.py` tests that the new test fully covers and found no other test whose check is fully made elsewhere.
+- **Findings so far:** 25 open gap pairs. No item goes on `not_expressible.yaml`, so every gap is a layer fix.
+  - **Missing on both arms:** `concept_relationships`, `join_paths`, `platforms`, `roles`, `standards`, `teams`, and four `warehouse_metadata` tables (account, call_act, call_plan, territory).
+  - **Missing on arm D only:** `concepts`, `data_products` and `reports`.
+  - **Missing on arm N only:** `semantic_models` and the sandbox `table_status` rows.
+- **Needs from the operator:** Pick one of three options.
+- **Operator answer, stamped 2026-11-28T15:30Z:** A one-time exception to the semantic test ratchet, +144 lines, on `l-knowledge-parity` only. Each later layer fix branch must be net negative on semantic tests until the 144 is paid back. The lead tracks the balance on the board.
+
+### BLK-10 2026-11-28T08:14:48Z Codex read check FLAGGED after authoring run 1
+
+**Closed 2026-11-28T15:23:06Z** by the lead, on the operator answer below. B-4 goes on with the generator change.
+
+- **What happened:** The Codex authoring run (author mode, brief `briefs/author-2.md`, started 08:03:03Z) exited 0, so the question validator passed on the GPT half. Then `scripts/b2/codex-readcheck.sh < /dev/null` exited 1 with `FLAGGED: 2 reads in 225 files`. Both flagged lines say `names .env`: the 01:03Z session file under `codex-home/sessions/` and the run log `codex-logs/author-20261128T080303Z.jsonl`. The lead did not open, grep or cat either log.
+- **Effect:** The GPT half paused, and the generator change, both keying runs and the rest of B-4 waited.
+- **Needs from the operator:** Say whether the GPT half from this run stands, and whether the 01:03Z session file stays in the sealed area.
+- **Operator answer, stamped 2026-11-28T15:30Z:** Accept the GPT half of authoring run 1 as it stands. The 01:03Z session file stays in the sealed area. Do not open either log. Go on with B-4: the generator change, both keying runs and the rest.
 
 ### BLK-8 2026-11-28T08:00:31Z C-2 federation check: the Genie space is not found
 
