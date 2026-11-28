@@ -74,7 +74,7 @@ def _refuse_tree_changes(root: Path, commit: str) -> None:
 
 
 def check_manifest(
-    path: Path, harness: HarnessConfig, genie_space_id: str, root: Path
+    path: Path, harness: HarnessConfig, genie_space_id: str, holdout: Path, root: Path
 ) -> str:
     """The manifest hash, once the run setup, the holdout and the tree match."""
     try:
@@ -87,7 +87,8 @@ def check_manifest(
     recorded = {f"run_setup.{k}": v for k, v in manifest.run_setup} | dict(manifest)
     current = {f"run_setup.{k}": v for k, v in run_setup(harness)} | {
         "genie_space_id": genie_space_id,
-        "holdout_sha256": holdout_sha256(Path(manifest.holdout_dir)),
+        "holdout_dir": str(holdout.resolve()),
+        "holdout_sha256": holdout_sha256(holdout),
     }
     if changed := [k for k, v in current.items() if recorded[k] != v]:
         raise ConfigError(f"manifest stop: {changed[0]} differs from {path}")

@@ -6,17 +6,12 @@ import argparse
 from collections.abc import Callable
 from pathlib import Path
 
-from pharma_semantic.shared.cli_common import (
-    DEFAULT_CONFIG,
-    DEFAULT_DEV_QUESTIONS,
-    DEFAULT_QUESTIONS,
-)
+from pharma_semantic.shared.cli_common import DEFAULT_CONFIG, DEFAULT_DEV_QUESTIONS
 
 DEFAULT_RESULTS = Path("eval/results")
 
 
 def _build_parser(
-    cmd_run: Callable[[argparse.Namespace], int],
     cmd_dry_run: Callable[[argparse.Namespace], int],
     cmd_gateway_check: Callable[[argparse.Namespace], int],
 ) -> argparse.ArgumentParser:
@@ -30,37 +25,6 @@ def _build_parser(
         p.add_argument(
             "--arms", nargs="+", default=["W", "D", "N"], choices=["W", "D", "N"]
         )
-
-    def question_files(p: argparse.ArgumentParser) -> None:
-        p.add_argument(
-            "--questions",
-            type=Path,
-            action="append",
-            help=f"an eval question file; repeatable; default {DEFAULT_QUESTIONS}",
-        )
-        p.add_argument(
-            "--holdout-questions",
-            type=Path,
-            action="append",
-            default=[],
-            help="a holdout question file; repeatable; runs in the same batch",
-        )
-
-    run = sub.add_parser("run", help="run a batch against the real platforms and API")
-    common(run)
-    question_files(run)
-    run.add_argument("--batch", required=True)
-    run.add_argument("--ids", nargs="*", help="question ids; default all")
-    run.add_argument("--replicates", type=int, default=5)
-    run.add_argument("--seed", type=int, default=0)
-    run.add_argument("--results-root", type=Path, default=DEFAULT_RESULTS)
-    run.add_argument("--manifest", type=Path, help="stop unless the inputs match it")
-    run.add_argument(
-        "--rerun-infra",
-        action="store_true",
-        help="re-run only runs whose last attempt failed for an infra reason",
-    )
-    run.set_defaults(func=cmd_run)
 
     dry = sub.add_parser("dry-run", help="every arm on one dev question with fakes")
     common(dry)

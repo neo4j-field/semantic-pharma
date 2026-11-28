@@ -11,8 +11,8 @@ Layout under eval/results/<batch>/:
 A run that fails for an infra reason gets a record with infra_error set, the error
 class and its message. pharma_eval.agent.infra decides what counts. The runner tries
 the same spec again, with the same seed and replicate, up to harness.infra_retries
-more times. `pharma-eval run --rerun-infra` re-runs the runs whose last attempt still
-failed. Every attempt stays in runs.jsonl, so the report can count them. A retry's
+more times, and a restart runs the ones whose last attempt still failed. Every
+attempt stays in runs.jsonl, so the report can count them. A retry's
 transcript and raw log are named <run_id>.attempt<n> so no attempt is overwritten.
 Resuming a batch checks the recorded manifest hash, model and resource settings.
 
@@ -109,13 +109,6 @@ class Runner:
     def completed_ids(self) -> set[str]:
         return finished_ids(self.runs_path)
 
-    def failed_ids(self) -> set[str]:
-        if not self.runs_path.exists():
-            return set()
-        return {r.run_id for r in read_runs(self.runs_path) if r.infra_error} - (
-            self.completed_ids()
-        )
-
     def _transcript_inputs(self) -> dict[str, Any]:
         return {
             "catalog_settings": ResourceNames.from_env().catalog_settings(),
@@ -161,26 +154,25 @@ class Runner:
         self,
         schedule: list[RunSpec],
         *,
-        only_failed: bool = False,
         on_record: Callable[[RunRecord], None] | None = None,
     ) -> list[RunRecord]:
         previous = read_runs(self.runs_path) if self.runs_path.exists() else []
         self._check_batch_inputs(schedule, previous)
         done = {r.run_id for r in previous if r.infra_error is None}
-        failed = {r.run_id for r in previous if r.infra_error} - done
         attempts = Counter(r.run_id for r in previous)
         records = []
         for spec in pending_runs(schedule, done):
-            if only_failed and spec.run_id not in failed:
-                continue
             for _ in range(1 + self.harness.infra_retries):
                 attempts[spec.run_id] += 1
                 record, fatal = self._attempt(spec, attempts[spec.run_id])
                 records.append(record)
-                if on_record is not None:
-                    on_record(record)
-                if fatal is not None:
-                    raise fatal
+                try:
+                    if on_record is not None:
+                        on_record(record)
+                finally:
+                    # A refused request stops the batch even when on_record raises.
+                    if fatal is not None:
+                        raise fatal
                 if record.infra_error is None:
                     break
         return records
@@ -247,8 +239,8 @@ class Runner:
             run = AgentRun(stop_reason="infra_error")
         except Exception as exc:
             # The run boundary. Any other failure, such as a driver or SDK error a
-            # tool did not map, ends this run only. The batch goes on and the
-            # record is marked for --rerun-infra.
+            # tool did not map, ends this run only. The batch goes on and a
+            # restart runs it again.
             log.exception("run %s failed", spec.run_id)
             infra_error = f"{type(exc).__name__}: {error_text(exc)}"
             run = AgentRun(stop_reason="infra_error")

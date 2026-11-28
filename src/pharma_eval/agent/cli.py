@@ -1,28 +1,27 @@
-"""pharma-eval: run the agent harness.
+"""pharma-eval: the agent harness checks, and the run setup pharma-bench uses.
 
-pharma-eval run --batch B1 --arms W D N --replicates 5 --seed 7
-    --holdout-questions eval/questions/holdout.yaml
 pharma-eval dry-run --results-dir /tmp/dry
 pharma-eval gateway-check [--dry-run]
 
-pharma-eval run and dry-run build a one-phase plan from their options, with one
-section per replicate, and run it in the plan's order (pharma_eval.agent.plan). A
-question file must sit under the option that matches its own holdout flag. A run
-requires only the endpoint settings and credentials of the services the selected
-arms and questions connect to (run_needs), and names every unset one in a single
-error. The base tools run on the Databricks warehouse only, where the Fabric supply
-tables are federated as supply_demo, so a run opens no Fabric connection. With
---manifest, a run stops before any backend connects when the run setup, the Genie
-space, the holdout hash or the tree outside docs/ differs from the manifest, and
-every record carries the manifest's SHA-256.
+dry-run builds a one-phase plan from its options, with one section per replicate,
+and runs it with fakes in the plan's order (pharma_eval.agent.plan). A question file
+must sit under the option that matches its own holdout flag. open_runner is the run
+setup for pharma-bench run. It requires only the endpoint settings and credentials
+of the services the arms and questions connect to (run_needs), and names every
+unset one in a single error. The base tools run on the Databricks warehouse only,
+where the Fabric supply tables are federated as supply_demo, so a run opens no
+Fabric connection. It stops before any backend connects when the run setup, the
+Genie space, the holdout folder or its hash, or the tree outside docs/ differs from
+the manifest, and every record carries the manifest's SHA-256.
 
 The model calls go through the Databricks AI Gateway as the DATABRICKS_CONFIG_PROFILE
 profile, which the run checks for a token before it starts. A request the gateway
 refuses with a 4xx other than 408, 409 or 429 stops the batch after that attempt is
-written. It exits 2 on a config error or a refused model request, and 3 when any run
-ends with an infra error. pharma-eval gateway-check sends one short message through
-the gateway with the run's settings and prints the reply and its usage. With --dry-run
-it prints the request instead, with the token redacted, and connects to nothing.
+written. run_main exits 2 on a config error or a refused model request, and 3 when a
+model call fails for an infra reason. pharma-eval gateway-check sends one short
+message through the gateway with the run's settings and prints the reply and its
+usage. With --dry-run it prints the request instead, with the token redacted, and
+connects to nothing.
 """
 
 from __future__ import annotations
@@ -31,8 +30,8 @@ import argparse
 import math
 import sys
 from collections import Counter
-from collections.abc import Iterable, Mapping
-from contextlib import ExitStack
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import ExitStack, contextmanager
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
@@ -48,7 +47,7 @@ from pharma_eval.agent.arm_adapters import (
 from pharma_eval.agent.arm_tools import ArmDeps, build_registry
 from pharma_eval.agent.base_tools import BaseTools, TableCatalog
 from pharma_eval.agent.cli_check import cmd_gateway_check
-from pharma_eval.agent.cli_options import _build_parser
+from pharma_eval.agent.cli_options import DEFAULT_RESULTS, _build_parser
 from pharma_eval.agent.config import (
     ArmConfig,
     ConfigError,
@@ -95,7 +94,7 @@ from pharma_eval.questions import (
 )
 from pharma_eval.records import CONTEXT_TOO_LONG, Arm, Role, RunRecord, read_runs
 from pharma_semantic.shared.cli_common import (
-    DEFAULT_QUESTIONS,
+    DEFAULT_CONFIG,
     EXIT_CONFIG,
     EXIT_INFRA,
     EXIT_OK,
@@ -178,25 +177,13 @@ def merge_question_sets(sets: list[QuestionSet]) -> tuple[str, list[Question]]:
     return as_ofs.pop(), questions
 
 
-def select_questions(
-    questions: list[Question], ids: list[str] | None
-) -> list[Question]:
-    if not ids:
-        return questions
-    by_id = {q.id: q for q in questions}
-    unknown = [i for i in ids if i not in by_id]
-    if unknown:
-        raise ConfigError(f"unknown question ids {unknown}")
-    return [by_id[i] for i in ids]
-
-
 def run_needs(
     arms_cfg: Mapping[Arm, ArmConfig], arms: Iterable[Arm], roles: Iterable[Role]
 ) -> Needs:
-    """Every service cmd_run connects to, with the roles it signs in as.
+    """Every service the run setup connects to, with the roles it signs in as.
 
     Each arm runs every question, so its tools sign in as every question's role.
-    cmd_run also connects at start-up: arm D's governance guard reads Unity Catalog
+    The setup also connects at start-up: arm D's governance guard reads Unity Catalog
     as every principal, and arm N reads its catalog from Neo4j. Every run calls the
     model through the AI Gateway, which signs in as no role.
     """
@@ -216,7 +203,7 @@ def run_needs(
     return needs
 
 
-def _print_record(record: RunRecord) -> None:
+def print_record(record: RunRecord) -> None:
     status = record.infra_error or (
         CONTEXT_TOO_LONG if record.context_too_long else "ok"
     )
@@ -227,32 +214,32 @@ def _print_record(record: RunRecord) -> None:
     )
 
 
-def cmd_run(args: argparse.Namespace) -> int:
-    harness = load_harness_config(args.config_dir / "harness.yaml")
-    arms_cfg = load_arms_config(args.config_dir / "arms.yaml")
-    principals = load_principals(args.config_dir / "principals.yaml")
-    question_sets = load_question_sets(
-        args.questions or [DEFAULT_QUESTIONS], args.holdout_questions
-    )
-    as_of, questions = merge_question_sets(question_sets)
-    arms = [Arm(a) for a in args.arms]
+@contextmanager
+def open_runner(
+    arms: list[Arm],
+    questions: list[Question],
+    as_of: str,
+    manifest: Path,
+    holdout: Path,
+) -> Iterator[Runner]:
+    """The run setup: checks, backends and a Runner whose results_dir is the
+    results root. The backends close when the block ends."""
+    harness = load_harness_config(DEFAULT_CONFIG / "harness.yaml")
+    arms_cfg = load_arms_config(DEFAULT_CONFIG / "arms.yaml")
+    principals = load_principals(DEFAULT_CONFIG / "principals.yaml")
     catalog_path = Path(harness.table_catalog)
     if not catalog_path.exists():
         raise ConfigError(
             f"{catalog_path} does not exist; run `pharma-knowledge contracts` to "
             "derive it from the C1 manifest"
         )
-    selected = select_questions(questions, args.ids)
-    schedule = _option_runs(args.batch, arms, selected, args.replicates, args.seed)
     # Only what the run connects to is required, so a run can start without the
     # endpoint or keys of a service it never uses. The checks where each service
     # is built stay as a backstop.
-    needs = run_needs(arms_cfg, arms, (q.role for q in selected))
+    needs = run_needs(arms_cfg, arms, (q.role for q in questions))
     require_environment(needs, principals, harness)
-    manifest_hash = Runner.manifest_hash
-    if args.manifest is not None:
-        space = require_env(harness.databricks_env("genie_space_id_env"))
-        manifest_hash = check_manifest(args.manifest, harness, space, Path.cwd())
+    space = require_env(harness.databricks_env("genie_space_id_env"))
+    manifest_hash = check_manifest(manifest, harness, space, holdout, Path.cwd())
     dbx_roles = needs.get(Service.DATABRICKS_SQL, frozenset()) | needs.get(
         Service.GENIE, frozenset()
     )
@@ -289,8 +276,8 @@ def cmd_run(args: argparse.Namespace) -> int:
             stack.enter_context(
                 neo_graph(settings, date.fromisoformat(as_of) if as_of else None)
             )
-        runner = Runner(
-            results_dir=args.results_root / args.batch,
+        yield Runner(
+            results_dir=DEFAULT_RESULTS,
             harness=harness,
             arm_prompts={a: arms_cfg[a].prompt for a in arms},
             registries=_registries(arms_cfg, arms, base, genie_handler),
@@ -299,16 +286,6 @@ def cmd_run(args: argparse.Namespace) -> int:
             as_of=as_of,
             manifest_hash=manifest_hash,
         )
-        records = runner.run_all(
-            schedule, only_failed=args.rerun_infra, on_record=_print_record
-        )
-    unresolved = sorted(runner.failed_ids() & {r.run_id for r in records})
-    attempts = sum(1 for r in records if r.infra_error)
-    print(
-        f"{len(records)} attempts written, {attempts} infra errors, "
-        f"{len(unresolved)} runs still failed after retries"
-    )
-    return EXIT_INFRA if unresolved else EXIT_OK
 
 
 def cmd_dry_run(args: argparse.Namespace) -> int:
@@ -344,7 +321,7 @@ def cmd_dry_run(args: argparse.Namespace) -> int:
         manifest_hash="dry-run",
     )
     schedule = _option_runs("dryrun", arms, [question], 1, 0)
-    runner.run_all(schedule, on_record=_print_record)
+    runner.run_all(schedule, on_record=print_record)
     records = read_runs(runner.runs_path)
     by_arm = Counter(r.arm.value for r in records)
     print(f"validated {len(records)} C4 records in {runner.runs_path}: {dict(by_arm)}")
@@ -352,17 +329,23 @@ def cmd_dry_run(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    return _build_parser(cmd_run, cmd_dry_run, cmd_gateway_check)
+    return _build_parser(cmd_dry_run, cmd_gateway_check)
 
 
 def main(argv: list[str] | None = None) -> int:
-    load_settings("pharma-eval")
+    return run_main("pharma-eval", build_parser(), argv)
+
+
+def run_main(prog: str, parser: argparse.ArgumentParser, argv: list[str] | None) -> int:
+    """Load the settings, parse argv and run its command, with one exit code and
+    one stderr line for each kind of failure."""
+    load_settings(prog)
     try:
         refuse_instance_selector()
     except ConfigError as exc:
-        print(f"pharma-eval: {exc}", file=sys.stderr)
+        print(f"{prog}: {exc}", file=sys.stderr)
         return EXIT_CONFIG
-    args = build_parser().parse_args(argv)
+    args = parser.parse_args(argv)
     try:
         return int(args.func(args))
     except ConfigError as exc:
