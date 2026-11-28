@@ -6,7 +6,7 @@ daz refreshes this sheet at each stage break. The full steps are in the [runbook
 
 ## Cheat sheet: stages and steps
 
-As of 2026-11-28 20:38Z, b2 at 69751e8. The source is `docs/plans/fix-benchmarking-plan.md` on b2, and `docs/b2/audit-log.md` for entries newer than the plan's status line.
+As of 2026-11-28 20:55Z, b2 at 1485f6e. The source is `docs/plans/fix-benchmarking-plan.md` on b2, `docs/b2/audit-log.md` for entries newer than the plan's status line, and section 8 of `docs/plans/b2-refinements.md` on main for operator rulings not yet on b2.
 
 O is offline and L is live. A stage is about 5 hours. At the end of each stage the lead writes `docs/b2/stages/stage-<name>.md`.
 
@@ -38,7 +38,7 @@ O is offline and L is live. A stage is about 5 hours. At the end of each stage t
 | B-10 | Cleanup, one small branch per row. | In progress |
 | C-1 | Re-score B1 with the new scorer. | Done |
 | C-2 | Check that federation works, and how fast. | Done |
-| C-3 | Load the warehouses, deploy both layers, reset Aura, first live key check. | In progress. The reload and the Aura reset passed. The deploy failed twice: at the knowledge pages (BLK-23), then at the Genie space title, which B1's space already uses (BLK-24). The fix that keeps the B2 title merged. The third and last attempt runs once b2 is green, and a further failure is a stop. |
+| C-3 | Load the warehouses, deploy both layers, reset Aura, first live key check. | In progress. The reload and the Aura reset passed. The deploy passed on its third attempt, and the Genie space keeps its own title. The key check then stopped on a missing setting (BLK-25). The setting is now set, and the user approved a fourth run. A further failure is a stop. |
 | C-4 | Dev pilot on the dev questions. | Pending |
 | C-5 | Seal the scored questions and record their hash. | Pending |
 | C-6 | Coverage check. | Removed |
