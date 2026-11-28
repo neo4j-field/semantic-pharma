@@ -30,6 +30,8 @@ Read these first:
 ```paths
 src/pharma_semantic/shared/certified.py
 src/pharma_semantic/shared/tool_contract.py
+src/pharma_semantic/shared/knowledge.py
+src/pharma_semantic/databricks/tools.py
 src/pharma_semantic/neo4j/
 src/pharma_semantic/databricks/functions.py
 semantic/neo4j/
@@ -67,6 +69,8 @@ size estimate: 400 changed lines, most of them the rendered Cypher and the recom
 - **Prior decisions:** `semantic/shared/knowledge/reference/prior_decisions.json` keeps `trace_supply_exposure` in its `used` list. That name now names a certified query. Add no relationship for it.
 - **Arm D unchanged:** The compiled Databricks function bodies, `eval/config/arms.yaml` and the arm D tools do not change. Only the recompiled knowledge text in `semantic/databricks/` changes, from rule 5.
 - **Other knowledge text stays:** Change only the words in rule 5 that name a tool. Other claims in those lines stay, even where they look out of date.
+- **Budget pay, 2026-11-28T08:10Z:** The first build stopped at 1a9722f with semantic source net +46 and semantic tests net +77. The fence now adds `shared/knowledge.py` and `databricks/tools.py`, for their unused re-exports and `__all__` entries only. Those take semantic source to net 0 or below. Pay the 77 test lines inside the fenced `tests/` folders by folding existing tests that repeat one shape into one table-driven test, and by deleting tests that only check that a name or key exists. Lose no check of behavior. List each folded or deleted test for the reviewer. The pinned budgets do not change.
+- **Accepted from the first build:** The two pinned hashes in `tests/pharma_eval/test_supply_demo_fence.py` change, because the layer changed. Arm D's `uc_get_reference` description changes with the shared schema. The rule 5 test sits in the databricks `test_arm_neutral_text.py`.
 - **Not here:** `ARM_N_TOOLS` still holding `trace_supply_exposure`, and the unused `as_of` that `arm_adapters` passes, stay for a later branch. `src/pharma_eval/agent/` other than `prompts.py` belongs to the R track.
 
 ## Key requirements

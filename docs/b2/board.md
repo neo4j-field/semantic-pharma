@@ -2,8 +2,8 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| wp/s-scores | S (B-7 part 3) | docs/b2/briefs/s-scores.md | scoring/ route, answer_schema, compare, extract, scores, cli, scoring_files, sql_facts; records.py SCORES_COLUMNS; the scoring test files the brief names | building | - | 0 |
-| wp/l-certified-nodes | L (B-5 part 4) | docs/b2/briefs/l-certified-nodes.md | shared/certified.py, shared/tool_contract.py; pharma_semantic/neo4j/; databricks/functions.py; semantic/neo4j/, semantic/databricks/; three knowledge YAML files; agent/prompts.py; contracts/tools.md | building | - | 0 |
+| wp/s-scores | S (B-7 part 3) | docs/b2/briefs/s-scores.md | scoring/ route, answer_schema, compare, extract, scores, cli, scoring_files, sql_facts; records.py SCORES_COLUMNS; the scoring test files the brief names | APPROVED at 8f96575 (round 1); nit pass with builder (extractor model field), then one asked-for `git merge b2` | 8f96575 | 1 |
+| wp/l-certified-nodes | L (B-5 part 4) | docs/b2/briefs/l-certified-nodes.md | shared/certified.py, shared/tool_contract.py; pharma_semantic/neo4j/; databricks/functions.py; semantic/neo4j/, semantic/databricks/; three knowledge YAML files; agent/prompts.py; contracts/tools.md; shared/knowledge.py and databricks/tools.py for unused re-exports (08:10Z) | budget stop at 1a9722f; fence widened, test fold under way | 1a9722f | 0 |
 | wp/q-check-rerun | Q (B-4 tooling, validator part 4) | docs/b2/briefs/q-check-rerun.md | scripts/b2/check_questions.py, its test | Blocked, BLK-6: CI red at 7ff0eea only on the pinned duck import test | 7ff0eea | 0 |
 
 **Stage O3** started 2026-11-28T05:23:59Z at b2 361ab55. BLK-2 and BLK-3 are closed. The three open branches are behind b2 by code, so each needs one asked-for `git merge b2` after its review.
