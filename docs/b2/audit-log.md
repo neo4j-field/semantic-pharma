@@ -306,6 +306,18 @@
 - 2026-11-28T12:11:47Z `d-stale-docs-2` built at a758f19: 38 lines added, 33 removed, CI run 46143154105.
   - **Denied call:** `git ls-files` with an `eval` path was denied, and the builder did not retry it.
   - **Ruling on the runbook conflict:** The brief's line list wins. Lines 354, 355 and 370 described the removed `grader_score` and `sql_cap` columns, so they were stale whatever B-10 does. The Holdout bullet at 369 waits for B-10.
+- 2026-11-28T12:15:26Z `r-report-groups` round 0 at 66819ec: CHANGES REQUESTED. The one fix-before-merge finding: an empty or list-shaped question file raises `IndexError` (`report.py:175`). Fix round 1 sent.
+- 2026-11-28T12:15:26Z `d-stale-docs-2` round 0 at a758f19: APPROVED, with one nit. Runbook line 354 must say "the run's own SQL", because Genie SQL counts too. I sent the nit pass.
+- 2026-11-28T12:21:22Z The `d-stale-docs-2` nit pass at debefbc was APPROVED, and the branch merged into b2. b2 had moved by docs only, and the CI run is 46143820409. `r-report-groups` fix round 1 at 0d8366d passed its return check (CI run 46143814288), and a fresh round 1 reviewer started.
+- Later (d-stale-docs-2 round 0 review): these lines join the final docs pass.
+  - **Runbook line 351:** The `scores` command lacks `--schemas`, and the prose above it is stale.
+  - **`evaluation.md:129-130` and 134:** They still describe `grader_score` and the SQL cap.
+  - **`evaluation.md:129`:** It says an infra run gets "no score", but `scores.py:98` writes 0.0.
+- Later (r-report-groups round 0 review):
+  - Tables 10 and 11 print between tables 3 and 4.
+  - The `_RecordedLLM.create(**request)` stub now accepts any keyword.
+  - The tag table has no missing-field case for `platforms`, `hop_count` or `author`.
+  - The table 21 cases check only the first row and the last 3 rows.
 - Later (d-stale-docs-2 builder): these stale lines were not in the brief's list.
   - **`architecture.md`:** 87 and 238 (`pharma-eval run`), 98 (batch), 131 (compile writes all but the README).
   - **`evaluation.md`:** 122, 134-135, 149, 194-195, 198, 231, 237-238, 246 ("no p-values", though Holm's correction now applies), 257 and 291-294.
