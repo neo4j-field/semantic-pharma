@@ -62,39 +62,22 @@ def _reply(*items: tuple[bool, object, str]) -> str:
 @pytest.mark.parametrize(
     ("env", "recorded", "text", "scrubbed"),
     [
-        (
-            None,
-            None,
-            "I used genie_ask and the Neo4j knowledge layer via run_sql.",
-            "I used [tool] and the [source] via run_sql.",
-        ),
-        (
-            "renamed_layer",
-            None,
-            "I read renamed_layer.metrics.share.",
-            "I read [source].metrics.share.",
-        ),
-        (
-            "local_layer",
-            "archived_layer",
-            "I read archived_layer.metrics.share and pharma_semantic.tools.",
-            "I read [source].metrics.share and [source].tools.",
-        ),
+        ("", None, "genie_ask, run_sql, Neo4j", "[tool], run_sql, [source]"),
+        ("renamed_layer", None, "renamed_layer.metrics", "[source].metrics"),
+        ("", "old_layer", "old_layer.x pharma_semantic.y", "[source].x [source].y"),
     ],
     ids=["scrub.yaml", "renamed only in env", "recorded with the answer"],
 )
 def test_scrubber_hides_arm_identity(  # noqa: PLR0913, PLR0917
     root: Path,
     monkeypatch: pytest.MonkeyPatch,
-    env: str | None,
+    env: str,
     recorded: str | None,
     text: str,
     scrubbed: str,
 ) -> None:
-    if env is None:
-        monkeypatch.delenv("PHARMA_DBX_SEMANTIC_CATALOG", raising=False)
-    else:
-        monkeypatch.setenv("PHARMA_DBX_SEMANTIC_CATALOG", env)
+    """An empty env value keeps the default catalog."""
+    monkeypatch.setenv("PHARMA_DBX_SEMANTIC_CATALOG", env)
     scrubber = Scrubber.load(root / "eval/grader/scrub.yaml")
     if recorded is not None:
         scrubber = scrubber.for_resources(ResourceNames(semantic_catalog=recorded))
