@@ -6,16 +6,16 @@ daz refreshes this sheet at each stage break. The full steps are in the [runbook
 
 ## Cheat sheet: stages and steps
 
-As of 2026-11-28 19:42Z, b2 at 4dc5d85. The source is `docs/plans/fix-benchmarking-plan.md` on b2, and `docs/b2/audit-log.md` for entries newer than the plan's status line.
+As of 2026-11-28 19:52Z, b2 at 061b978. The source is `docs/plans/fix-benchmarking-plan.md` on b2, and `docs/b2/audit-log.md` for entries newer than the plan's status line.
 
 O is offline and L is live. A stage is about 5 hours. At the end of each stage the lead writes `docs/b2/stages/stage-<name>.md`.
 
 | Stage | What happens | State |
 |---|---|---|
 | O1 | Design doc. Business spec and cleanup start. | Done |
-| O2 to O4 | Offline build: questions, layers, scorer, runner, cleanup. | Done |
-| O5 | Offline build goes on. Live steps run beside it. | Current |
-| O6 to O8 | More offline build, only if it runs long. | Maybe |
+| O2 to O5 | Offline build: questions, layers, scorer, runner, cleanup. | Done |
+| O6 | Offline build goes on. Live steps run beside it. | Current |
+| O7 to O8 | More offline build, only if it runs long. | Maybe |
 | L1 | C-1 and C-2. | Done, inside the O stages |
 | L2 | C-3. | In progress |
 | L3 | C-4 and C-5. | Next |
@@ -33,12 +33,12 @@ O is offline and L is live. A stage is about 5 hours. At the end of each stage t
 | B-5 | Change the semantic layers. | Done |
 | B-6 | B1 answer schemas. | Done |
 | B-7 | The new scorer. | Done |
-| B-8 | Same knowledge on every arm. | Part 5 is done on arm N. That leaves two gaps open on Databricks only, and C-8 needs them closed, so `l-gaps-both-d` is building. |
+| B-8 | Same knowledge on every arm. | Part 5 is done on both arms, so no one-sided gap is left. B-8 stays open until the deploy fix shows whether arm D got any knowledge only from the knowledge pages. |
 | B-9 | The runner and the report. | In progress, report tables left |
 | B-10 | Cleanup, one small branch per row. | In progress |
 | C-1 | Re-score B1 with the new scorer. | Done |
 | C-2 | Check that federation works, and how fast. | Done |
-| C-3 | Load the warehouses, deploy both layers, reset Aura, first live key check. | In progress. The reload and the Aura reset passed. The deploy's settings fix merged, and the deploy runs once b2 is green (BLK-21). |
+| C-3 | Load the warehouses, deploy both layers, reset Aura, first live key check. | In progress. The reload and the Aura reset passed. The deploy failed at the knowledge pages, which the account does not have (BLK-23). It leaves the pages out, as B1 did, and reruns as its second and last attempt. |
 | C-4 | Dev pilot on the dev questions. | Pending |
 | C-5 | Seal the scored questions and record their hash. | Pending |
 | C-6 | Coverage check. | Removed |
