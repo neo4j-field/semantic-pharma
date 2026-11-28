@@ -1032,12 +1032,20 @@ TWO_ROWS = "SELECT * FROM (VALUES ('b'), ('a'), ('b')) t(x)"
     ],
 )
 def test_rows_turn_into_a_fact_value(kind: str, sql: str, value: object) -> None:
+    """The live path gives fact_shape the same rows and width, for the same value."""
     with duckdb.connect() as con:
-        if value is ValueError:
-            with pytest.raises(ValueError, match=kind):
-                check_questions.fact_value(con, kind, sql)
-        else:
-            assert check_questions.fact_value(con, kind, sql) == value
+        cursor = con.execute(sql)
+        cells = [row[0] for row in cursor.fetchall()]
+        width = len(cursor.description or ())
+        for call in (
+            lambda: check_questions.fact_value(con, kind, sql),
+            lambda: check_questions.fact_shape(kind, width, cells),
+        ):
+            if value is ValueError:
+                with pytest.raises(ValueError, match=kind):
+                    call()
+            else:
+                assert call() == value
 
 
 SET = {"type": "set", "tolerance": "exact"}
