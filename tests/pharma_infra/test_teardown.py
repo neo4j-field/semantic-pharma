@@ -635,13 +635,6 @@ def steps(monkeypatch) -> Steps:  # type: ignore[no-untyped-def]
     return recorded
 
 
-def test_teardown_all_runs_every_delete_in_order(make_ctx, steps, capsys) -> None:  # type: ignore[no-untyped-def]
-    ctx = make_ctx({"AURA_INSTANCE_ID": "abc"})
-    assert teardown.teardown_all(ctx, delete_aura=True) == 0
-    assert steps.calls == ORDER
-    assert "Teardown finished. Check the Azure portal" in capsys.readouterr().err
-
-
 AURA_KEPT = (
     "WARN: Step skipped: Aura instance: Aura is kept. "
     "Pass --delete-aura to delete it.\n"

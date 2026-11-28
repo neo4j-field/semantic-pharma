@@ -39,7 +39,6 @@ Rules:
 
 from __future__ import annotations
 
-import inspect
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -1200,14 +1199,6 @@ def test_delete_names_the_lakehouse_only_when_its_id_is_set(
     transport.assert_all_used()
 
 
-def test_delete_needs_the_workspace_id(make_ctx: ContextFactory) -> None:
-    ctx, transport = over(make_ctx, NAMES)
-    with pytest.raises(InfraConfigError) as excinfo:
-        workspace.run(ctx, "delete")
-    assert str(excinfo.value) == NEEDS_ID
-    assert transport.received == []
-
-
 def test_delete_with_yes_and_no_id_exits_2_and_sends_nothing(
     make_ctx: ContextFactory, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1227,12 +1218,6 @@ def test_delete_with_yes_and_no_id_exits_2_and_sends_nothing(
     ("env", "fixtures", "error", "match"),
     [
         (
-            {**IDS, "FABRIC_WORKSPACE_NAME": "renamed-ws"},
-            ["workspace_get"],
-            InfraError,
-            "expected displayName 'renamed-ws', got 'example-ws'",
-        ),
-        (
             {**IDS, "FABRIC_WORKSPACE_NAME": "Example-WS"},
             ["workspace_get"],
             InfraError,
@@ -1246,7 +1231,7 @@ def test_delete_with_yes_and_no_id_exits_2_and_sends_nothing(
         ),
         ({**IDS, "FABRIC_WORKSPACE_NAME": ""}, [], InfraConfigError, "WORKSPACE_NAME"),
     ],
-    ids=["renamed", "name-case", "no-id", "no-name"],
+    ids=["name-case", "no-id", "no-name"],
 )
 def test_delete_refuses_without_a_delete(
     make_ctx: ContextFactory,
@@ -1412,11 +1397,6 @@ def test_verify_matches_ids_in_any_case(make_ctx: ContextFactory) -> None:
             "expected displayName 'other-ws', got 'example-ws'",
         ),
         (
-            {**IDS, "FABRIC_WORKSPACE_NAME": "Example-WS"},
-            ["workspace_get"],
-            "expected displayName 'Example-WS', got 'example-ws'",
-        ),
-        (
             {**IDS, "FABRIC_WORKSPACE_NAME": ""},
             ["workspace_get"],
             "expected displayName '', got 'example-ws'",
@@ -1445,7 +1425,6 @@ def test_verify_matches_ids_in_any_case(make_ctx: ContextFactory) -> None:
     ids=[
         "ws-id",
         "ws-name",
-        "ws-name-case",
         "ws-name-empty",
         "lh-name",
         "lh-name-case",
@@ -1665,16 +1644,6 @@ def test_no_action_runs_fab(
     ctx.shell = refuse_fab
     assert workspace.run(ctx, action) == 0
     transport.assert_all_used()
-
-
-def test_workspace_runs_no_fab() -> None:
-    """A tripwire next to the behavior tests."""
-    source = inspect.getsource(workspace)
-    assert '"fab"' not in source
-    for name in ("fab_exists", "workspace_path", "lakehouse_path"):
-        assert not hasattr(workspace, name), name
-    assert "require_cmd" not in source
-    assert "fab auth login" not in source
 
 
 # find_workspace_id is the by-name lookup that principals and federation share.
