@@ -28,16 +28,16 @@ NODES: dict[str, list[dict[str, Any]]] = {
         {"props": {"id": "supplier", "name": "Supplier", "aliases": ["vendor"]}}
     ],
 }
-RELS: dict[str, list[dict[str, Any]]] = {
-    "VARIANT_OF": [
-        {
-            "source": "RM-221",
-            "target": "FG-1001",
-            "props": {"effFrom": Date(2024, 1, 1)},
-        },
-        {"source": "RM-300", "target": "FG-1001", "props": {"qtyPer": 1.5}},
-    ],
-}
+ENDS = {"type": "VARIANT_OF", "startLabel": "Metric", "endLabel": "Metric"}
+RELS: list[dict[str, Any]] = [
+    {
+        **ENDS,
+        "source": "RM-221",
+        "target": "FG-1001",
+        "props": {"effFrom": Date(2024, 1, 1)},
+    },
+    {**ENDS, "source": "RM-300", "target": "FG-1001", "props": {"qtyPer": 1.5}},
+]
 CONCEPT_RELS = [
     {"source": "supplier", "relType": "SUPPLIES", "target": "material"},
     {"source": "material", "relType": "COMPONENT_OF", "target": "material"},
@@ -54,13 +54,7 @@ def graph(shuffle: random.Random | None = None) -> FakeGraph:
     return FakeGraph(
         {
             "snapshot_nodes": lambda p: order(NODES.get(p["label"], [])),
-            "snapshot_relationships": lambda p: order(
-                [
-                    {"type": t, "startLabel": "Metric", "endLabel": "Metric", **r}
-                    for t, rows in RELS.items()
-                    for r in rows
-                ]
-            ),
+            "snapshot_relationships": lambda p: order(RELS),
             "snapshot_concept_relationships": lambda p: order(CONCEPT_RELS),
         }
     )

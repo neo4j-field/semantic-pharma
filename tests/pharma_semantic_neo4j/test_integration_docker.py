@@ -31,8 +31,8 @@ from neo4j.exceptions import Neo4jError, ServiceUnavailable
 from pharma_semantic.neo4j import cypher
 from pharma_semantic.neo4j.build import BuildInputs, apply_schema, build_plan, load
 from pharma_semantic.neo4j.checks import mismatches, plan_checks, source_checks
-from pharma_semantic.neo4j.graph import Neo4jGraph
 from pharma_semantic.neo4j.cypher import SUPERSEDED_CONSTRAINTS
+from pharma_semantic.neo4j.graph import Neo4jGraph
 from pharma_semantic.neo4j.model import LoadPlan
 from pharma_semantic.neo4j.snapshot import export
 from pharma_semantic.neo4j.tools import NeoTools
@@ -140,11 +140,9 @@ def test_second_load_changes_nothing(
 
 
 def _operators(plan: dict[str, Any]) -> list[str]:
-    """Every operator in an EXPLAIN plan, without its ``@neo4j`` suffix."""
-    ops = [plan["operatorType"].split("@")[0]]
-    for child in plan["children"]:
-        ops += _operators(child)
-    return ops
+    return [plan["operatorType"].split("@")[0]] + [
+        op for child in plan["children"] for op in _operators(child)
+    ]
 
 
 def test_load_statements_seek_the_key_index(
@@ -153,14 +151,10 @@ def test_load_statements_seek_the_key_index(
     """EXPLAINs each load statement with the first parameters the load passes it."""
     fake = FakeGraph()
     load(fake, loaded["plan"])
-    sample: dict[str, dict[str, Any]] = {}
-    for name, params in fake.calls:
-        sample.setdefault(name, params)
+    sample = dict(reversed(fake.calls))
     for name, text in cypher.load_file(cypher.LOAD_FILE).items():
         explain = text.replace("CYPHER 25\n", "CYPHER 25 EXPLAIN\n", 1)
-        summary = neo4j_driver.execute_query(explain, sample[name]).summary
-        ops = _operators(summary.plan)
-        print(name, ops)
+        ops = _operators(neo4j_driver.execute_query(explain, sample[name]).summary.plan)
         assert "AllNodesScan" not in ops, (name, ops)
         # A prune reads every node of its label, to catch nodes with no key.
         if not name.startswith("prune_"):

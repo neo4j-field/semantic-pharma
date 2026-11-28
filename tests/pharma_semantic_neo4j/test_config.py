@@ -131,7 +131,6 @@ def test_an_empty_selector_line_in_the_settings_file_counts_as_unset(
     # setenv first, so teardown removes the value the file loads.
     monkeypatch.setenv(INSTANCE_VAR, "")
     monkeypatch.delenv(INSTANCE_VAR)
-    # Help prints only once the selector check passes.
     with pytest.raises(SystemExit, match="0"):
         main(["--help"])
 

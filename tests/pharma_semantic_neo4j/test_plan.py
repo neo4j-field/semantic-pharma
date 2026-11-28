@@ -82,10 +82,8 @@ def test_load_merges_matches_and_prunes_by_id(label: str, plan: LoadPlan) -> Non
     for name, params in graph.calls:
         # A load statement's name gives its start key, then its end key.
         keys = name.split("_")[1:]
-        if label in (params.get("label"), params.get("start")):
-            bound.add(keys[0])
-        if params.get("end") == label:
-            bound.add(keys[1])
+        ends = (params.get("label", params.get("start")), params.get("end"))
+        bound |= {key for key, end in zip(keys, ends, strict=False) if end == label}
     assert bound == {"id"}
 
 

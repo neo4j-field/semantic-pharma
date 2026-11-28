@@ -68,7 +68,6 @@ def test_load_uses_only_committed_statements(plan: LoadPlan) -> None:
     runs = load(graph, plan, batch_size=10)
     assert runs == len(graph.calls)
     names = {name for name, _ in graph.calls}
-    # Every load statement runs, so each serves a key or a key pair in use.
     assert set(cypher.load_file(cypher.LOAD_FILE)) <= names
     assert "MedicinalProduct" in {p["label"] for p in graph.called("node_name")}
     assert "APPROVED_SUBSTITUTE" in {p["type"] for p in graph.called("rel_name_name")}
