@@ -53,8 +53,8 @@ def test_every_arm_reads_supply_demo_and_the_auditor_flags_none(
 # The fence lives in code, so the arm D and N layers do not change. These are
 # the committed layers. test_committed_compile and
 # test_committed_render check that a fresh build matches them.
-ARM_D_LAYER = "sha256:9e1a3f5c7898afae3472fcfefa41e39a57991cfd30674e5d30506122e80833a7"
-ARM_N_LAYER = "7bbdd52dd2a7d29e1ab667b63e557323741d92faf14936399c3901f0ae59696e"
+ARM_D_LAYER = "sha256:444bcf8a76da721e7d2a2855463ef2b4d57d9c62cde2b69f0deedb54ce43e62e"
+ARM_N_LAYER = "8e57a5f1929958dd2b24c5dbc6c5f81e0e594c6d491d14b1b6a688056cbcf389"
 
 
 def test_the_fence_leaves_the_arm_d_and_n_layers_unchanged(root: Path) -> None:

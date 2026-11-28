@@ -95,7 +95,8 @@ BASE_TOOL_SCHEMAS: dict[str, ToolSchema] = {
 ARM_N_TOOL_SCHEMAS: dict[str, ToolSchema] = {
     "get_context": ToolSchema(
         "Get the business context for a question: the entities, metrics, tables, "
-        "business rules and policies that apply, and any related prior decisions.",
+        "business rules and policies that apply, any related prior decisions, and "
+        "the certified queries that read those tables.",
         _object_schema(
             {
                 "question": {"type": "string"},
@@ -118,8 +119,8 @@ ARM_N_TOOL_SCHEMAS: dict[str, ToolSchema] = {
         ),
     ),
     "get_reference": ToolSchema(
-        "Get a reference data set that the warehouses do not hold, optionally filtered "
-        "by key.",
+        "Get a reference data set, imported or held in a warehouse, optionally "
+        "filtered by key.",
         _object_schema(
             {
                 "set_name": {"type": "string", "enum": list(REFERENCE_SETS)},

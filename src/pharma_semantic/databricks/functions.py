@@ -1,15 +1,14 @@
 """UC SQL table functions for arm D's tools.
 
-The certified queries are hand-written files, one SELECT each. Each file becomes
-one function named after the file. The reference and policy functions take the
-same inputs as their arm N tools, and their bodies are generated here.
+Each certified query, read by ``pharma_semantic.shared.certified``, becomes one
+function named after its file, with the query text as its body. The reference
+and policy functions take the same inputs as their arm N tools, and their bodies
+are generated here.
 """
 
 from __future__ import annotations
 
-import itertools
 import re
-from pathlib import Path
 
 from pharma_semantic.databricks.common import (
     REF_SCHEMA,
@@ -23,9 +22,9 @@ from pharma_semantic.databricks.common import (
 )
 from pharma_semantic.databricks.context import BuildContext
 from pharma_semantic.databricks.joins import JoinEdge
+from pharma_semantic.shared.certified import CertifiedQuery, load_certified
 from pharma_semantic.shared.knowledge import (
     KNOWN_ROLES,
-    REPO_KNOWLEDGE_DIR,
     ROLE_SEPARATOR,
     UNKNOWN_ROLE,
     WarehouseSet,
@@ -42,9 +41,6 @@ from .function_definition import (
 from .function_definition import (
     UcFunction as UcFunction,
 )
-
-CERTIFIED_DIR = REPO_KNOWLEDGE_DIR.parent / "certified"
-"""One hand-written SELECT per certified query. ``:<input>`` marks an input."""
 
 _REF_COLUMNS: tuple[tuple[str, str], ...] = (
     ("set_name", "STRING"),
@@ -348,18 +344,15 @@ def docs_function() -> UcFunction:
     return out
 
 
-def certified_function(path: Path) -> UcFunction:
-    """The UC function for one certified query file, named after the file.
+def certified_function(query: CertifiedQuery) -> UcFunction:
+    """The UC function for one certified query, named after its file.
 
     Its inputs are the fields of the tool schema for the query, as STRING. Each
-    ``:<input>`` marker in the file reads as ``<function>.<input>``. The leading
-    ``--`` lines are the function comment and stay out of the body. The result
-    columns are the query's own, so the function declares none.
+    ``:<input>`` marker in the text reads as ``<function>.<input>``. The
+    description is the function comment. The result columns are the query's
+    own, so the function declares none.
     """
-    fn = path.stem
-    lines = path.read_text().splitlines()
-    header = list(itertools.takewhile(lambda line: line.startswith("--"), lines))
-    body = "\n".join(lines[len(header) :]).strip()
+    fn, body = query.name, query.text
     schema = ARM_N_TOOL_SCHEMAS.get(fn) or ARM_D_FIXED_TOOL_SCHEMAS[f"uc_{fn}"]
     fields = schema.input_schema["properties"]
     # Longest first, so no input name rewrites the start of a longer one.
@@ -370,16 +363,14 @@ def certified_function(path: Path) -> UcFunction:
         FunctionParam(name, "STRING", name in required, field["type"])
         for name, field in fields.items()
     )
-    comment = " ".join(line.removeprefix("--").strip() for line in header)
-    return UcFunction(fn, params, (), comment, body)
+    return UcFunction(fn, params, (), query.description, body)
 
 
 def compile_functions(ctx: BuildContext, edges: list[JoinEdge]) -> list[UcFunction]:
     """One function per certified query file, then the reference and policy
     functions."""
-    if not (files := sorted(CERTIFIED_DIR.glob("*.sql"))):
-        raise CompileError(f"no certified query files in {CERTIFIED_DIR}")
-    return [*map(certified_function, files), _reference(ctx, edges), _policy()]
+    queries = load_certified()
+    return [*map(certified_function, queries), _reference(ctx, edges), _policy()]
 
 
 def function_statements(functions: list[UcFunction], section: str) -> list[Statement]:
@@ -387,7 +378,6 @@ def function_statements(functions: list[UcFunction], section: str) -> list[State
 
 
 __all__ = [
-    "CERTIFIED_DIR",
     "UcFunction",
     "certified_function",
     "compile_functions",

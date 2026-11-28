@@ -30,7 +30,7 @@ SELECT COUNT(*) AS n FROM m JOIN pharma_demo.core.product AS p ON p.prod_ndc11 =
                 name="units",
                 description="Units of one supplier's materials in one product.",
                 text=GOOD.split("\n", 2)[2].strip(),
-                inputs=("supplier_id", "ndc"),
+                inputs=("ndc", "supplier_id"),
                 tables=(
                     "pharma_demo.core.product",
                     "supply_demo.dbo.supplier_material",
