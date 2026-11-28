@@ -65,42 +65,23 @@ def test_a_bad_fact_names_its_field(tmp_path: Path, field: str, bad: object) -> 
         load_answer_schema(path)
 
 
-NUMBERS = _schema(
-    [],
-    _fact("ids", "set", [1, 2.5]),
-    _fact("ranks", "ranked_list", [3, 1]),
-    _fact("tags", "set", [" Alpha", 2]),
-)
-NUMBER_CASES = [
-    ("ids", [2.5, 1.0], True),
-    ("ids", ["1", 2.5], False),
-    ("ranks", [3.0, 1], True),
-    ("ranks", [1, 3], False),
-    ("tags", ["alpha ", 2.0], True),
-]
-# A second accepted reading, and an exact number compared by value.
-SECOND = _schema(
-    [],
-    _fact("count", "value", 4217),
-    _fact("either", "value", "Plant A", also="Plant B"),
-    _fact("pair", "set", ["X"], also=["X", "Y"]),
-)
-SECOND_CASES = [
-    ("count", 4217.0, True),
-    ("either", " plant b", True),
-    ("either", "Plant A", True),
-    ("either", "Plant C", False),
-    ("pair", ["Y", "X"], True),
-    ("pair", ["Y"], False),
-]
+# Numbers compare by value, and an also key is a second accepted reading.
+EXTRA = [_fact("ids", "set", [1, 2.5]), _fact("ranks", "ranked_list", [3, 1])]
+EXTRA += [_fact("tags", "set", [" Alpha", 2]), _fact("count", "value", 4217)]
+EXTRA += [_fact("either", "value", "Plant A", also="Plant B")]
+MORE = _schema([], *EXTRA, _fact("pair", "set", ["X"], also=["X", "Y"]))
+Case = tuple[str, KeyValue | None, bool]
+OTHER: list[Case] = [("ids", [2.5, 1.0], True), ("ids", ["1", 2.5], False)]
+OTHER += [("ranks", [3.0, 1], True), ("ranks", [1, 3], False)]
+OTHER += [("tags", ["alpha ", 2.0], True), ("count", 4217.0, True)]
+OTHER += [("either", " plant b", True), ("either", "Plant A", True)]
+OTHER += [("either", "Plant C", False), ("pair", ["Y", "X"], True)]
+OTHER += [("pair", ["Y"], False), ("units", None, False)]
 
 
-@pytest.mark.parametrize(
-    ("name", "value", "holds"),
-    [*CASES, ("units", None, False), *NUMBER_CASES, *SECOND_CASES],
-)
+@pytest.mark.parametrize(("name", "value", "holds"), [*CASES, *OTHER])
 def test_each_fact_compares(name: str, value: KeyValue | None, holds: bool) -> None:
-    facts = {f.name: s for s in (SCHEMA, NUMBERS, SECOND) for f in s.answer_schema}
+    facts = {f.name: s for s in (SCHEMA, MORE) for f in s.answer_schema}
     assert score_run(facts[name], HOLDING | {name: value}, []).holds[name] is holds
 
 

@@ -47,12 +47,12 @@ def test_a_bad_key_never_shows_a_value(tmp_path: Path, doc: object, named: str) 
     assert caught.value.__cause__ is None and caught.value.__suppress_context__
 
 
-@pytest.mark.parametrize(
-    ("tag", "bad"),
-    [("w_answerable", None), ("skill", None), ("skill", 1), ("platforms", "fabric")]
-    + [("platforms", []), ("platforms", ["aws"]), ("hop_count", 5), ("author", "AI")]
-    + [("hop_count", True), ("tool_shaped", None), ("tool_shaped", "yes")],
-)
+TAGGED = "w_answerable skill skill platforms platforms platforms hop_count author "
+TAGGED += "hop_count tool_shaped tool_shaped"
+BAD = [None, None, 1, "fabric", [], ["aws"], 5, "AI", True, None, "yes"]
+
+
+@pytest.mark.parametrize(("tag", "bad"), [*zip(TAGGED.split(), BAD, strict=True)])
 def test_question_tags_need_every_tag(tmp_path: Path, tag: str, bad: object) -> None:
     """S01 has a null tool_shaped. A bad of None leaves the tag out."""
     good = TAGS["S01"].model_dump(mode="json")

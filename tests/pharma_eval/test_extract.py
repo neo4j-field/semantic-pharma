@@ -84,37 +84,18 @@ def test_scrubber_hides_arm_identity(  # noqa: PLR0913, PLR0917
     assert scrubber.scrub(text) == scrubbed
 
 
+ZZ_UNITS: dict[str, Any] = {"tolerance": {"rel": 0.137}, "sql": "queries/zz_marker.sql"}
+HELD = {"prompt": "Which lots were held?", "weight": "supporting", "key_source": "spec"}
+LATE = {"prompt": "Was the order late?", "key_source": "policy"}
 BLIND = [
+    [_fact("units_shipped", "value", 4217, "How many units shipped?", **ZZ_UNITS)],
     [
-        _fact(
-            "units_shipped",
-            "value",
-            4217,
-            "How many units shipped?",
-            tolerance={"rel": 0.137},
-            sql="queries/zz_marker.sql",
-        )
-    ],
-    [
-        _fact(
-            "lot_set",
-            "set",
-            ["LOT-ZZ1", "LOT-ZZ2"],
-            "Which lots were held?",
-            weight="supporting",
-            key_source="spec",
-        ),
+        _fact("lot_set", "set", ["LOT-ZZ1", "LOT-ZZ2"], **HELD),
         _fact("top_lots", "ranked_list", ["LOT-ZZ3"], "Which lots lead, in order?"),
-        _fact(
-            "is_late",
-            "boolean",
-            True,
-            "Was the order late?",
-            key_source="policy",
-            policy_cite="POLICY-ZZ-9",
-        ),
+        _fact("is_late", "boolean", True, policy_cite="POLICY-ZZ-9", **LATE),
     ],
 ]
+UNITS, PLANT = _fact("units", "value", 4217), _fact("plant", "value", "Plant Zeta")
 
 
 @pytest.mark.parametrize("facts", BLIND)
@@ -144,8 +125,7 @@ def test_one_blind_call_gives_each_fact_by_position(
 
 def test_a_typed_reply_maps_positions_back_to_names() -> None:
     reply = _reply((True, 4217, "4,217 units"), (True, "Plant Zeta", "Plant Zeta"))
-    units, plant = _fact("units", "value", 4217), _fact("plant", "value", "Plant Zeta")
-    extraction = _extract(_LLM([reply]), units, plant)
+    extraction = _extract(_LLM([reply]), UNITS, PLANT)
     values: dict[str, int | str] = {"units": 4217, "plant": "Plant Zeta"}
     assert extraction == Extraction(values, failed=(), calls=1, usage=FAKE_USAGE)
 
@@ -163,12 +143,8 @@ def test_a_fact_not_given_takes_its_type_default(
     kind: str, key: KeyValue, default: KeyValue | None
 ) -> None:
     llm = _LLM([_reply((False, key, "Q-ALPHA"))])
-    extraction = _extract(llm, _fact("x", kind, key))
-    assert (extraction.values, extraction.failed, extraction.calls) == (
-        {"x": default},
-        (),
-        1,
-    )
+    got = _extract(llm, _fact("x", kind, key))
+    assert (got.values, got.failed, got.calls) == ({"x": default}, (), 1)
 
 
 @pytest.mark.parametrize(
@@ -212,14 +188,13 @@ def test_an_infra_error_is_retried_twice_then_left_unscored(
     steps: list[str | Exception], error: type[Exception] | None, calls: int
 ) -> None:
     llm = _LLM(steps)
-    units = _fact("units", "value", 4217)
     if error is None:
-        extraction = _extract(llm, units)
+        extraction = _extract(llm, UNITS)
         assert (extraction.values, extraction.calls) == ({"units": 4217}, calls)
         assert extraction.usage == FAKE_USAGE
     else:
         with pytest.raises(error, match=r"unscored|403"):
-            _extract(llm, units)
+            _extract(llm, UNITS)
     assert len(llm.requests) == calls
 
 
@@ -245,9 +220,8 @@ def test_a_bad_quote_or_reply_runs_the_extraction_once_more(
     failed: tuple[str, ...],
     calls: int,
 ) -> None:
-    units, plant = _fact("units", "value", 4217), _fact("plant", "value", "Plant Zeta")
     llm = _LLM(steps)
-    extraction = _extract(llm, units, plant)
+    extraction = _extract(llm, UNITS, PLANT)
     assert (extraction.values, extraction.failed) == (values, failed)
     assert len(llm.requests) == extraction.calls == calls
     replies = sum(not isinstance(s, Exception) for s in steps)
