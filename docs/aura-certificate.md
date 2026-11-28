@@ -65,5 +65,5 @@ B2 hit two TLS failures during C-3. The fixes are below.
 - **Risks:**
   - A `brew upgrade`, `brew reinstall` or `brew link --overwrite` of openssl@4 restores the old links. Fabric SQL then fails again with the same OpenSSL message.
   - Building software from source against Homebrew's OpenSSL may mix OpenSSL 4 headers with OpenSSL 3 libraries.
-- **Guarding against upgrades:** `brew pin openssl@4` stops `brew upgrade` from changing it. A pin does not cover `brew reinstall`. Before a live Fabric step, check the links with `readlink /opt/homebrew/Cellar/openssl@4/*/lib/libssl.dylib`. The result must name openssl@3.
+- **Guarding against upgrades:** The user chose a check before each live Fabric step over `brew pin openssl@4`, because a pin does not cover `brew reinstall`. The check covers the reload, the deploy and each arm F run. On macOS it loads `/opt/homebrew/opt/openssl/lib/libssl.dylib`, the path the driver opens, and reads `OpenSSL_version_num()`. It refuses before any connection unless the major version is 3. The lead builds it on its own branch. A quick manual check is `readlink /opt/homebrew/Cellar/openssl@4/*/lib/libssl.dylib`, which must name openssl@3.
 - **Undo:** In that folder, run `ln -sfn libssl.4.dylib libssl.dylib` and `ln -sfn libcrypto.4.dylib libcrypto.dylib`.
