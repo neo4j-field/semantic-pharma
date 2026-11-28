@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from pharma_semantic.neo4j import cypher
-from pharma_semantic.neo4j.build import BuildInputs, build_plan, load
+from pharma_semantic.neo4j.build import BuildInputs, build_plan, load, with_labels
 from pharma_semantic.neo4j.catalog import table_aliases
 from pharma_semantic.neo4j.model import NODE_KEYS, LoadPlan, PlanError
 from pharma_semantic.neo4j.reference import ReferenceDataError
@@ -195,14 +195,8 @@ def test_plan_holds_no_source_rows(inputs: BuildInputs, plan: LoadPlan) -> None:
 
 
 def test_missing_reference_import_fails(inputs: BuildInputs) -> None:
-    empty = BuildInputs(
-        manifest=inputs.manifest,
-        kb=inputs.kb,
-        catalog=inputs.catalog,
-        imported={},
-    )
     with pytest.raises(ReferenceDataError, match="import-reference"):
-        build_plan(empty)
+        build_plan(dataclasses.replace(inputs, imported={}))
 
 
 @pytest.mark.parametrize(
@@ -212,6 +206,7 @@ def test_missing_reference_import_fails(inputs: BuildInputs) -> None:
         (lambda p: p.node("Policy", ""), "Policy: empty key"),
         (lambda p: p.rel("SUPPLIES", "Material", "a", "Team", "b"), "label Material"),
         (lambda p: p.rel("READS", "Report", "r", "Table", None), "empty endpoint"),
+        (lambda _: with_labels("(n:$($label))", {"label": "N)"}), "label 'N\\)'"),
         (
             lambda p: [
                 p.rel("USES_COLUMN", "JoinPath", "a", "Column", "b", merge=merge)

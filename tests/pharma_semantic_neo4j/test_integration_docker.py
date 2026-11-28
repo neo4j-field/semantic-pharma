@@ -149,8 +149,8 @@ def _operators(plan: dict[str, Any]) -> list[str]:
 def test_load_statements_seek_the_key_index(
     neo4j_driver: Driver, loaded: dict[str, Any]
 ) -> None:
-    """EXPLAINs each load statement with the first labels and parameters the load
-    passes it. ``MergeUniqueNode`` is a node MERGE's seek on its key's index."""
+    """EXPLAINs each load statement as the load first runs it. A node MERGE seeks
+    its key's index with ``MergeUniqueNode``."""
     load(fake := FakeGraph(), loaded["plan"])
     sample = dict(reversed(fake.calls))
     failed = []
