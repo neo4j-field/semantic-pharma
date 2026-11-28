@@ -2,11 +2,11 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| wp/x-record-azure-fixtures | X | docs/b2/briefs/x-record-azure-fixtures.md | scripts/record_azure_fixtures.py, tests/scripts/test_record_azure_fixtures.py, .pre-commit-config.yaml | in review (full, unreviewed merge of b2); config edit cut to BLK-2; CI run 46087845115 green | 2a4f35a | 0 |
 | wp/q-regenerate-data | Q | docs/b2/briefs/q-regenerate-data.md | scripts/live/regenerate_data.py, its test in tests/scripts/ | building since 00:28Z | - | 0 |
 | wp/q-business-spec | Q (B-3) | docs/b2/briefs/q-business-spec.md | scripts/b2/spec_docs.py, docs/b2/business-spec.md, docs/b2/data-dictionary.md, its tests in tests/scripts/ | building since 00:28Z | - | 0 |
 | wp/q-check-shapes | Q (B-4 tooling) | docs/b2/briefs/q-check-shapes.md | scripts/b2/check_questions.py, its test in tests/scripts/ | building since 00:28Z | - | 0 |
 | wp/s-compare | S (B-7 part 1) | docs/b2/briefs/s-compare.md | src/pharma_eval/scoring/answer_schema.py, compare.py, replay.py, cli.py, scoring_files.py, tests/pharma_eval/ | building since 00:31Z | - | 0 |
+| wp/l-one-sql-tool | L (B-5 part 1) | docs/b2/briefs/l-one-sql-tool.md | tool_contract.py, shared/contracts.py, contracts/tables.json, contracts/tools.md, agent/{base_tools,sql_guard,sql_backends,config,cli,fakes,prompts,principals}.py, scoring/{auditor,sql_facts}.py, their tests | building since 00:37Z | - | 0 |
 
 **Queued, Track Q:** `q-check-facts`, `q-check-mix` and `q-check-rerun` follow `q-check-shapes` on the same file. Authoring starts after the business spec, the validator through `q-check-mix`, the data run and the author examples.
 
