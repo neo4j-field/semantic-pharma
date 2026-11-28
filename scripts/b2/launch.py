@@ -10,11 +10,11 @@
 
 It never prompts, and every command is safe to repeat. setup and start check
 that the worktree is on b2, has no .env, and matches every pinned hash in the
-approval record, and that the record is approved. The lead starts through
-`ug claude`, which passes the flag settings file to claude and mirrors it into
-the OS-managed settings file. So setup, start and every lead resume check that
-ug is the pinned version and that both files hold only the key paths the
-record lists, and no allow rule, hook, defaultMode or additionalDirectories.
+approval record, and that the record is approved. The lead starts as
+`claude` directly, with VIRTUAL_ENV unset, so no subagent's `uv run` sees the
+lead's .venv. Claude loads the OS-managed settings file in every session, so
+setup, start and every lead resume check it: no file passes, and a file that
+holds an allow rule, a hook, defaultMode or additionalDirectories is refused.
 The lead and the watcher run in detached tmux sessions. The lead runs in the
 dontAsk mode with only the project and local settings, a fixed session id and
 the launch git env, so no git command can prompt. resume and next refuse while
@@ -48,12 +48,9 @@ AUDIT = ROOT / "docs" / "b2" / "audit-log.md"
 BLOCKED = ROOT / "docs" / "b2" / "blocked.md"
 WATCHER = ROOT / "scripts" / "b2" / "watcher.py"
 TRANSCRIPTS = Path.home() / ".claude" / "projects"
-# The same ug and pinned version as codex-run.sh; a test keeps them equal.
-UG = "/Users/ryanknight/.local/bin/ug"
-UG_VERSION = "0.1.0+161.gf26daf3"
-# ug passes the flag settings file to claude as --settings, and on a terminal
-# launch it mirrors the file into the OS-managed file, which every session loads.
-UCODE_SETTINGS = str(Path.home() / ".claude" / "ucode-settings.json")
+CLAUDE = "/Users/ryanknight/.local/bin/claude"
+# Claude loads this OS-managed file in every session, whatever
+# --setting-sources says.
 MANAGED_SETTINGS = "/Library/Application Support/ClaudeCode/managed-settings.json"
 TMUX = "/opt/homebrew/bin/tmux"
 STAGE_NAME = re.compile(r"[OL][1-9][0-9]?")
@@ -62,11 +59,8 @@ WATCHER_TMUX = "b2-watcher"
 BRANCH = "b2"
 APPROVED = "**Status:** APPROVED"
 HASH_LINE = re.compile(r"^([0-9a-f]{64})  (\S+)$", re.MULTILINE)
-# The approval record's list of the key paths of both settings files.
-FLAG_HEAD = "## Flag settings file"
-FLAG_KEY = re.compile(r"^- `([^`]+)`$")
-# Key paths neither settings file may hold, or anything under them.
-FLAG_FORBIDDEN = (
+# Key paths the managed settings file may not hold, or anything under them.
+MANAGED_FORBIDDEN = (
     "hooks",
     "permissions.allow",
     "permissions.defaultMode",
@@ -163,96 +157,22 @@ def key_paths(value: object, prefix: str = "") -> list[str]:
     return paths
 
 
-def approved_flag_keys(text: str) -> list[str]:
-    lines = text.splitlines()
-    if FLAG_HEAD not in lines:
-        raise RefusedError(f"the approval record has no {FLAG_HEAD} section")
-    keys: list[str] = []
-    for line in lines[lines.index(FLAG_HEAD) + 1 :]:
-        if line.startswith("## "):
-            break
-        if found := FLAG_KEY.match(line):
-            keys.append(found.group(1))
-    if not keys:
-        raise RefusedError(f"the approval record's {FLAG_HEAD} section lists no keys")
-    return sorted(keys)
-
-
-def file_key_failures(label: str, path: str, approved: list[str]) -> list[str]:
-    """Compare one settings file's key paths, never its values, with the list."""
+def launch_failures() -> list[str]:
+    """The check every lead launch runs on the managed settings file. No file
+    passes. A file's key paths are checked, never its values."""
+    label = "the managed settings file"
+    path = Path(MANAGED_SETTINGS)
+    if not path.exists():
+        return []
     try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as err:
         raise RefusedError(f"cannot read {label}: {type(err).__name__}") from err
-    found = sorted(key_paths(data))
-    failures = [
+    return [
         f"{label} holds {key}"
-        for key in found
-        if any(key == bad or key.startswith(f"{bad}.") for bad in FLAG_FORBIDDEN)
+        for key in sorted(key_paths(data))
+        if any(key == bad or key.startswith(f"{bad}.") for bad in MANAGED_FORBIDDEN)
     ]
-    failures += [
-        f"{label} has key {key}, not listed in the approval record"
-        for key in found
-        if key not in approved
-    ]
-    failures += [
-        f"{label} lacks key {key}, which the approval record lists"
-        for key in approved
-        if key not in found
-    ]
-    return failures
-
-
-def flag_failures(approval_text: str) -> list[str]:
-    """Check the flag settings file ug passes and the managed file it mirrors."""
-    approved = approved_flag_keys(approval_text)
-    files = {
-        "the flag settings file": UCODE_SETTINGS,
-        "the managed settings file": MANAGED_SETTINGS,
-    }
-    return [
-        failure
-        for label, path in files.items()
-        for failure in file_key_failures(label, path, approved)
-    ]
-
-
-def ug_failures() -> list[str]:
-    """The lead starts through ug, so ug must be the version the record pins."""
-    try:
-        done = run(UG, "--version")
-    except (OSError, subprocess.TimeoutExpired) as err:
-        raise RefusedError(f"cannot run ug --version: {type(err).__name__}") from err
-    version = done.stdout.strip()
-    if done.returncode != 0:
-        return [f"ug --version exited {done.returncode}"]
-    if version != UG_VERSION:
-        return [f"ug is {version[:40]!r}, not {UG_VERSION}"]
-    return []
-
-
-def sync_failures() -> list[str]:
-    """ug asks for a sudo password in the lead's pane when the managed file's
-    text differs from the flag settings file, so the lead would stall there."""
-    try:
-        same = Path(UCODE_SETTINGS).read_bytes() == Path(MANAGED_SETTINGS).read_bytes()
-    except OSError as err:
-        reason = type(err).__name__
-        raise RefusedError(f"cannot compare the settings files: {reason}") from err
-    if same:
-        return []
-    return [
-        "the flag settings file and the managed settings file differ, so ug would "
-        "ask for sudo in the lead's pane; run ug claude once in your own terminal "
-        "to sync them, then exit it"
-    ]
-
-
-def launch_failures() -> list[str]:
-    """The checks every lead launch runs: the ug version, both settings files'
-    key paths, and that the two files match."""
-    approval = APPROVAL.read_text(encoding="utf-8")
-    return ug_failures() + flag_failures(approval) + sync_failures()
 
 
 def check_tree() -> int:
@@ -290,12 +210,11 @@ def persona_value(key: str) -> str:
 
 
 def lead_command(*tail: str) -> list[str]:
-    """ug checks auth, then execs claude with --settings for the flag settings
-    file. Every claude flag goes after --, so ug parses none, such as --model."""
+    """tmux starts claude through env, which unsets VIRTUAL_ENV and execs it."""
     env = [f"-e{key}={value}" for key, value in GIT_ENV.items()]
     return [
         TMUX, "new-session", "-d", "-s", LEAD_TMUX, "-c", str(ROOT), *env,
-        UG, "claude", "--",
+        "/usr/bin/env", "-u", "VIRTUAL_ENV", CLAUDE,
         "--setting-sources", "project,local",
         "--append-system-prompt-file", str(PERSONA),
         "--model", persona_value("model"),
@@ -313,13 +232,8 @@ def session_id() -> str:
 
 
 def is_lead(words: list[str], sid: str) -> bool:
-    """A claude process whose args hold the session id, or ug in the seconds
-    before it execs claude in the same process."""
-    return (
-        bool(words)
-        and sid in words
-        and (Path(words[0]).name == "claude" or UG in words[:2])
-    )
+    """A claude process whose args hold the session id."""
+    return bool(words) and sid in words and Path(words[0]).name == "claude"
 
 
 def lead_alive(sid: str) -> bool:
@@ -360,7 +274,7 @@ def resume_with(text: str) -> None:
     sid = session_id()
     if lead_alive(sid):
         raise RefusedError("a lead process already holds the session id")
-    # ug rewrites the flag settings file at every launch, so each resume checks it.
+    # The managed file can change between launches, so each resume checks it.
     if failures := launch_failures():
         raise RefusedError("; ".join(failures))
     if has_session(LEAD_TMUX):

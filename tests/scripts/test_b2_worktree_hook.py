@@ -57,6 +57,8 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (root / "a.txt").write_text("b2\n")
     _git(root, "commit", "-q", "-am", "b2")
     _git(root, "switch", "-q", "main")
+    (root / "data").mkdir()
+    (root / "data" / "manifest.json").write_text('{"tables": []}\n')
     monkeypatch.setattr(hook, "LEAD_TREE", root)
     monkeypatch.setattr(hook, "WP", tmp_path / "wp")
     return root
@@ -86,6 +88,28 @@ def test_the_worktree_is_detached_at_the_b2_tip(
     assert _git(path, "branch", "--show-current") == ""
     assert (path / "a.txt").read_text() == "b2\n"
     assert _git(repo, "branch", "--list", "wp/*") == ""
+
+
+def test_the_worktree_links_the_lead_manifest(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, _, _ = _run(monkeypatch, capsys, _event("agent-m1"))
+    link = hook.WP / "agent-m1" / "data" / "manifest.json"
+    assert code == 0
+    assert link.is_symlink()
+    assert link.resolve() == (repo / "data" / "manifest.json").resolve()
+    assert link.read_text() == '{"tables": []}\n'
+
+
+def test_a_lead_tree_with_no_manifest_is_refused_and_nothing_is_made(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (repo / "data" / "manifest.json").unlink()
+    code, out, err = _run(monkeypatch, capsys, _event("agent-m2"))
+    assert (code, out) == (1, "")
+    assert "has no data/manifest.json" in err
+    assert not hook.WP.exists()
+    assert _git(repo, "worktree", "list", "--porcelain").count("worktree ") == 1
 
 
 def test_git_output_goes_to_stderr_so_the_path_is_the_last_line(

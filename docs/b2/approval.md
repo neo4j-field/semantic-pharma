@@ -71,25 +71,11 @@ The script refuses any other ug or Codex version. An update during B2 is a stop 
 
 ## Lead
 
-The lead runs Claude `opus` at effort `high`, in `dontAsk` mode with project settings only. The launch script starts it through `ug claude`, at the ug path and version in the table above. ug checks the Databricks login, then execs `claude` in the same process. Every Claude flag goes after `--`, so ug reads none of them. `setup`, `start` and every lead resume refuse when `ug --version` is not the pinned version. The lead's environment holds the Databricks token that ug sets, the same as a Codex run.
+The lead runs Claude `opus` at effort `high`, in `dontAsk` mode with project settings only. The launch script starts `claude` directly, with no ug, through `/usr/bin/env -u VIRTUAL_ENV`, so no subagent's `uv run` sees the lead's `.venv`. The lead uses the operator's own Claude login. Codex still runs through ug, at the version in the table above.
 
-## Flag settings file
+## Managed settings file
 
-`ug claude` rewrites `~/.claude/ucode-settings.json` at each launch and passes it to Claude as `--settings`. The file holds the AI Gateway login. The launch script passes no `--settings` of its own. With one, ug would merge both files and pass the result inline, where `ps` shows it. On a launch from a terminal, ug also mirrors the file into the OS-managed file `/Library/Application Support/ClaudeCode/managed-settings.json`. Claude loads that file in every session, whatever `--setting-sources` says. This list holds the key paths of both files, never their values. `setup`, `start` and every lead resume refuse when either file's key paths differ from this list, or when either holds `hooks`, `permissions.allow`, `permissions.defaultMode` or `permissions.additionalDirectories`. A list counts as one value, so a new deny rule changes no key path. They also refuse when the two files' text differs. ug would then ask for a sudo password in the lead's pane, and the lead would stall. The operator syncs them by running `ug claude` once in a terminal. Neither file's hash is pinned, so a rotated header does not stop the launch.
-
-- `apiKeyHelper`
-- `env`
-- `env.ANTHROPIC_BASE_URL`
-- `env.ANTHROPIC_CUSTOM_HEADERS`
-- `env.ANTHROPIC_DEFAULT_HAIKU_MODEL`
-- `env.ANTHROPIC_DEFAULT_OPUS_MODEL`
-- `env.ANTHROPIC_DEFAULT_SONNET_MODEL`
-- `env.CLAUDE_CODE_API_KEY_HELPER_TTL_MS`
-- `env.CLAUDE_CODE_USE_GATEWAY`
-- `env.ENABLE_PROMPT_CACHING_1H`
-- `env.ENABLE_TOOL_SEARCH`
-- `permissions`
-- `permissions.deny`
+Claude loads the OS-managed file `/Library/Application Support/ClaudeCode/managed-settings.json` in every session, whatever `--setting-sources` says. `setup`, `start` and every lead resume pass when the file is absent. When it is present, they refuse when it holds `hooks`, `permissions.allow`, `permissions.defaultMode` or `permissions.additionalDirectories`, or anything under them, or when it cannot be read as JSON. The check reads key paths only, never values.
 
 ## Line budgets
 
