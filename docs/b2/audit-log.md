@@ -382,6 +382,10 @@
   - `uc_get_reference` and the other `uc_` lookup tools count as data calls. Design 11.1 says "a certified UC function call".
 - Later (r-report-layer build): `runner.py` always writes `compute_usd` as None. Cost per run is therefore model cost only, and warehouse compute from the design 11.1 cost rule is missing.
 - Later (r-report-layer brief): Arm N's `get_reference`, `check_policy` and `trace_supply_exposure` are Neo4j layer tools, but design 11.1 counts only `get_context` and certified uses as N layer calls. Meanwhile, arm D's matching `uc_` tools do count. A design edit could make table 22 symmetric.
+- 2026-11-28T15:08:41Z Ruling: the rest of B-9's report splits by input, one branch each, as before.
+  - **Part 3e, `r-report-disclose`:** Tables 16 and 19, the [O-4] line and the policy break disclosure. Their inputs exist now: the question files, the design doc and the O-4 fill.
+  - **Next parts:** Table 15 needs the second extraction of design 9.6 (O-28). Table 17 needs the old grader's B1 scores beside the new ones. Table 18 groups by the scores `model` column. The G6 check reads the scores `manifest_hash` column.
+  - **Waiting:** Table 24 waits on BLK-11. The same-model key, Codex fallback and dropped dev question disclosures wait on the merged question file format at C-5, because today's question file has no keyer field.
 - Later (r-report-failures round 2 review): `report.py:353` raises `ValueError` on an empty `genie_calls` cell. Today the cell is always filled.
 - Later (r-report-failures round 1 review): `report.py:359` uses `np.mean` where the brief asked for `_mean`.
 - Later (r-report-failures build): add a shared constant for the `"max_turns"` stop reason. `loop.py` writes it as a literal, and the F4 check repeats it.
