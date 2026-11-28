@@ -6,7 +6,7 @@ daz refreshes this sheet at each stage break. The full steps are in the [runbook
 
 ## Cheat sheet: stages and steps
 
-As of 2026-11-28 22:57Z, b2 at 7d29fab. The source is `docs/plans/fix-benchmarking-plan.md` on b2, `docs/b2/audit-log.md` for entries newer than the plan's status line, and section 8 of `docs/plans/b2-refinements.md` on main for operator rulings not yet on b2.
+As of 2026-11-28 23:27Z, b2 at 2e46924. The source is `docs/plans/fix-benchmarking-plan.md` on b2, `docs/b2/audit-log.md` for entries newer than the plan's status line, and section 8 of `docs/plans/b2-refinements.md` on main for operator rulings not yet on b2.
 
 O is offline and L is live. A stage is about 5 hours. At the end of each stage the lead writes `docs/b2/stages/stage-<name>.md`.
 
@@ -35,7 +35,7 @@ O is offline and L is live. A stage is about 5 hours. At the end of each stage t
 | B-7 | The new scorer. | Done |
 | B-8 | Same knowledge on every arm. | In progress. No one-sided gap is left, and no knowledge reached arm D only through the knowledge pages. The gaps left on both arms wait until after the runs, and the report lists them as knowledge neither arm got. |
 | B-9 | The runner and the report. | In progress. Report tables 17 and 24 merged. The go rule checks for P0 and every section are being built. Tables 15 and 18 wait for the second model runs. |
-| B-10 | Cleanup, one small branch per row. | In progress |
+| B-10 | Cleanup, one small branch per row. | In progress. In O7 the old B1 run scripts and their tests were deleted, since `pharma-bench run --plan` and the live bench script replace them, and so were the dead test stubs they used. The lint rows are still open. |
 | C-1 | Re-score B1 with the new scorer. | Done |
 | C-2 | Check that federation works, and how fast. | Done |
 | C-3 | Load the warehouses, deploy both layers, reset Aura, first live key check. | Done. The reload and the Aura reset passed, and the deploy counts as done on its four passed calls. The key check gave 35 pass, 4 slow and 9 fail. Seven get a name-case fix with their keys unchanged. Two wait on a data check before C-5 (BLK-26). No question is dropped. |
