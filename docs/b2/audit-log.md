@@ -415,6 +415,13 @@
 - 2026-11-28T16:05Z Codex revise run 1, attempt 1, on GQ22 exited 0, with the validator passing. No key or tolerance changed. The read check showed only the 2 baseline flags. Budget: authoring 1 of 1, revise 1 of 4, key 1 of 2, rekey 0 of 3.
 - 2026-11-28T16:06Z The `question-author` finished its fixes with the validator OK and no denied calls. All 24 CQ questions agree. b2 CI run 46163037283 is green at b79528c.
 - 2026-11-28T16:07Z Started the `key-checker` on rekey run 2 (GQ13, GQ22).
+- 2026-11-28T16:15Z The `key-checker` finished rekey run 2 with the validator passing and no denied calls. The read check showed only the 2 baseline flags. GQ13 and GQ22 agree, so all 48 keys agree inside the Codex window. B-4's slice is the whole set. The `l-knowledge-parity` round 1 fix at f23c55f passed the lead's return check, and its round 2 reviewer started.
+- 2026-11-28T16:15Z `x-dbx-build-output` round 2 reviewer APPROVED at 5e921f8. The lead keeps the one low finding, the union test tidy in `test_governance_check.py`, because it pays the net 0 eval line ruling. The builder was asked to `merge b2, reviewed tip 5e921f8`, because b2 moved on by code at b79528c. It merged b2 b415864 at 66fc467, with CI run 46163814369 green.
+- 2026-11-28T16:15Z Merged `wp/l-knowledge-parity` at b2 7819a91, commit time 16:14:06Z. Reviewed tip f23c55f was APPROVED in round 2 with no findings, and CI run 46163287550 is green. b2 had moved by docs only. All 25 gap pairs stay open. Semantic tests went up 144 lines, owed only when B2.b ends. The reviewer's three notes are under Later.
+- 2026-11-28T16:15Z `x-dbx-build-output` was sent `merge b2, reviewed tip 5e921f8` again, because the parity merge moved b2 by code. Its new tip is edc4dce, and its CI wait is running.
+- 2026-11-28T16:15Z Stamp fix: the lead had written 16:20Z, 16:21Z and 16:24Z on three entries, which are later than the real time. `date -u` gave 16:15:33Z, so those entries are restated as 16:15Z, the time they are logged.
+- 2026-11-28T16:15Z Ruling, C-3 live bodies: two branches write them. `x-live-ops` writes `reload_warehouses.py`, `redeploy_genie.py` and `reset_aura.py`. `x-live-deploy` writes `deploy_layers.py` after `x-dbx-build-output` merges. The live key check of design 7.1 goes inside `deploy_layers.py`, because the plan pairs the deploy with the key check at C-3 and C-7, and a separate script would be a live action not on the approved list.
+- 2026-11-28T16:15Z Ruling, B-8 order: `l-gaps-arm-n` starts now and owns `item_parity.yaml` until it merges. `l-gaps-arm-d` and `l-gaps-both` follow it on that file, under the one-owner rule.
 - 2026-11-28T16:10Z GQ01 ruling: the author's route key stands. Slice so far: 24 CQ and 22 GQ questions. `x-dbx-build-output` round 2 is pushed at 5e921f8, with CI run 46163009810 green, and the lead's return check is running.
   - **Waiting:** Table 24 waits on BLK-11. The same-model key, Codex fallback and dropped dev question disclosures wait on the merged question file format at C-5, because today's question file has no keyer field.
 - Later (r-report-failures round 2 review): `report.py:353` raises `ValueError` on an empty `genie_calls` cell. Today the cell is always filled.
@@ -476,6 +483,19 @@
 - Later (r-bench-run follow-ups): on a resume past the infra limit, the stop fires after the first new record. `MAINS` in test_load_settings lacks `pharma-bench`. `scripts/runs/` still calls `pharma-eval run`. `QuestionSet.select`, `load_holdout_key` and `check_key_ids` have no src caller. `g6_mismatches` was deleted as unused. pipeline.md still describes batches, `--results-root` and the old exit codes, for the lead docs fix.
 
 ## Later
+
+- `l-knowledge-parity` round 2 reviewer, 16:15Z:
+  - `item_parity.yaml` writes each pair as a one-line flow mapping with two keys. The lead reads ruling 2's "one key per line" as one pair per line, so this stands.
+  - The item test matches an item's key and text against all of one arm's outputs joined. A per-output match would be stricter.
+  - A non-wildcard `open_gaps` pattern with `?` or `[` fails with the `not_expressible.yaml` message, which misleads. It still fails.
+- `x-dbx-build-output` round 2 reviewer, 16:15Z:
+  - Three line-paying rewrites read worse: compile.py:70-71 `step.update`, compile.py:539-540 in `_not_in_genie`, and cli.py:306 `_selection`.
+  - The `--knowledge` help text at cli.py:216 describes only the `--plan` case.
+  - With `--plan`, the flags `--data`, `--dev-questions` and `--knowledge` are accepted but ignored.
+  - compile.py:25 keeps a `dump_json` re-export that nothing imports.
+  - `RELOAD_WARNING` has no test of its own.
+  - `DEPLOYED_GOVERNANCE_SQL` in `config.py` is unchanged.
+  - Docs that still name the committed plan or `sql/` are a lead docs branch: docs/architecture.md:59, 189 and 193, plus any others under `docs/`.
 
 - From the l-knowledge-parity round 1 reviewer: `test_item_parity.py:81` overwrites silently when two items in one field share a key. An `OPEN_GAPS` pattern that uses `?` or `[..]` fails with the message "lists an unknown item". Whether `knowledge/pages.json` counts as an arm D output decides the databricks `concepts:*`, `data_products:*` and `reports:*` gaps, for the B-8 arm D branch.
 
