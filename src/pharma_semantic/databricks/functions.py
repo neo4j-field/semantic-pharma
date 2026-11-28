@@ -1,13 +1,15 @@
-"""UC SQL table functions that mirror the arm N knowledge tools.
+"""UC SQL table functions for arm D's tools.
 
-Each function takes the same inputs as its arm N tool and returns flat rows.
-The BOM walk uses a recursive CTE. A bounded variant unrolls the same walk into
-fixed levels, for a warehouse that rejects recursion inside a SQL function.
+The certified queries are hand-written files, one SELECT each. Each file becomes
+one function named after the file. The reference and policy functions take the
+same inputs as their arm N tools, and their bodies are generated here.
 """
 
 from __future__ import annotations
 
+import itertools
 import re
+from pathlib import Path
 
 from pharma_semantic.databricks.common import (
     REF_SCHEMA,
@@ -23,11 +25,16 @@ from pharma_semantic.databricks.context import BuildContext
 from pharma_semantic.databricks.joins import JoinEdge
 from pharma_semantic.shared.knowledge import (
     KNOWN_ROLES,
+    REPO_KNOWLEDGE_DIR,
     ROLE_SEPARATOR,
     UNKNOWN_ROLE,
     WarehouseSet,
 )
-from pharma_semantic.shared.tool_contract import INPUT_WHITESPACE
+from pharma_semantic.shared.tool_contract import (
+    ARM_D_FIXED_TOOL_SCHEMAS,
+    ARM_N_TOOL_SCHEMAS,
+    INPUT_WHITESPACE,
+)
 
 from .function_definition import (
     FunctionParam as FunctionParam,
@@ -35,43 +42,9 @@ from .function_definition import (
 from .function_definition import (
     UcFunction as UcFunction,
 )
-from .supply_functions import (
-    BOM as BOM,
-)
-from .supply_functions import (
-    BOM_PATH as BOM_PATH,
-)
-from .supply_functions import (
-    FAR_FUTURE as FAR_FUTURE,
-)
-from .supply_functions import (
-    LEAD_COLUMNS as LEAD_COLUMNS,
-)
-from .supply_functions import (
-    LEAD_RULE as LEAD_RULE,
-)
-from .supply_functions import (
-    MATERIAL as MATERIAL,
-)
-from .supply_functions import (
-    SUBSTITUTE_RULE as SUBSTITUTE_RULE,
-)
-from .supply_functions import (
-    SUPPLIER_MATERIAL as SUPPLIER_MATERIAL,
-)
-from .supply_functions import (
-    TRACE_COLUMNS as TRACE_COLUMNS,
-)
-from .supply_functions import (
-    XREF as XREF,
-)
-from .supply_functions import (
-    _lead_times,
-    _trace,
-)
-from .supply_functions import (
-    walk_ctes as walk_ctes,
-)
+
+CERTIFIED_DIR = REPO_KNOWLEDGE_DIR.parent / "certified"
+"""One hand-written SELECT per certified query. ``:<input>`` marks an input."""
 
 _REF_COLUMNS: tuple[tuple[str, str], ...] = (
     ("set_name", "STRING"),
@@ -375,35 +348,37 @@ def docs_function() -> UcFunction:
     return out
 
 
-def bom_max_depth(ctx: BuildContext) -> int:
-    path = next((p for p in ctx.kb.join_paths if p.name == BOM_PATH), None)
-    if path is None or path.max_depth is None:
-        raise CompileError(f"join path {BOM_PATH!r} needs a max_depth")
-    return path.max_depth
+def certified_function(path: Path) -> UcFunction:
+    """The UC function for one certified query file, named after the file.
+
+    Its inputs are the fields of the tool schema for the query, as STRING. Each
+    ``:<input>`` marker in the file reads as ``<function>.<input>``. The leading
+    ``--`` lines are the function comment and stay out of the body. The result
+    columns are the query's own, so the function declares none.
+    """
+    fn = path.stem
+    lines = path.read_text().splitlines()
+    header = list(itertools.takewhile(lambda line: line.startswith("--"), lines))
+    body = "\n".join(lines[len(header) :]).strip()
+    schema = ARM_N_TOOL_SCHEMAS.get(fn) or ARM_D_FIXED_TOOL_SCHEMAS[f"uc_{fn}"]
+    fields = schema.input_schema["properties"]
+    # Longest first, so no input name rewrites the start of a longer one.
+    for name in sorted(fields, key=len, reverse=True):
+        body = body.replace(f":{name}", f"{fn}.{name}")
+    required = set(schema.input_schema["required"])
+    params = tuple(
+        FunctionParam(name, "STRING", name in required, field["type"])
+        for name, field in fields.items()
+    )
+    comment = " ".join(line.removeprefix("--").strip() for line in header)
+    return UcFunction(fn, params, (), comment, body)
 
 
 def compile_functions(ctx: BuildContext, edges: list[JoinEdge]) -> list[UcFunction]:
-    """The four mirrored functions, with the recursive BOM walk."""
-    depth = bom_max_depth(ctx)
-    return [
-        _trace(ctx, depth, True, "trace_supply_exposure"),
-        _lead_times(ctx, depth, True, "get_lead_times"),
-        _reference(ctx, edges),
-        _policy(),
-    ]
-
-
-def compile_bounded(ctx: BuildContext) -> list[UcFunction]:
-    """Fallback trace and lead time functions with a fixed-depth BOM walk.
-
-    They replace the recursive ones under the same names when the warehouse
-    rejects a recursive CTE inside a SQL function.
-    """
-    depth = bom_max_depth(ctx)
-    return [
-        _trace(ctx, depth, False, "trace_supply_exposure"),
-        _lead_times(ctx, depth, False, "get_lead_times"),
-    ]
+    """One function per certified query file, then the reference and policy
+    functions."""
+    certified = [certified_function(p) for p in sorted(CERTIFIED_DIR.glob("*.sql"))]
+    return [*certified, _reference(ctx, edges), _policy()]
 
 
 def function_statements(functions: list[UcFunction], section: str) -> list[Statement]:
@@ -411,12 +386,12 @@ def function_statements(functions: list[UcFunction], section: str) -> list[State
 
 
 __all__ = [
+    "CERTIFIED_DIR",
     "UcFunction",
-    "compile_bounded",
+    "certified_function",
     "compile_functions",
     "docs_function",
     "function_statements",
     "uc_column",
-    "walk_ctes",
     "warehouse_set_sql",
 ]

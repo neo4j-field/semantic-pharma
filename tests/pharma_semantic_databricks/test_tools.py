@@ -17,6 +17,7 @@ from pharma_semantic.databricks.joins import join_edges
 from pharma_semantic.shared.tool_contract import (
     ARM_D_FIXED_TOOL_SCHEMAS,
     ARM_N_TOOL_SCHEMAS,
+    ARM_N_TOOLS,
     ROW_LIMIT,
     TIMEOUT_S,
     Platform,
@@ -67,12 +68,14 @@ def _arm_d_tools() -> dict[str, str | None]:
 def test_tool_names_match_the_harness_arm_d_tools() -> None:
     assert set(tools.TOOL_NAMES) == set(_arm_d_tools())
     for tool in tools.MIRRORED:
-        assert _arm_d_tools()[tool.tool] == tool.function
+        mirrors = _arm_d_tools()[tool.tool]
+        assert mirrors == (tool.function if tool.function in ARM_N_TOOLS else None)
 
 
 @pytest.mark.parametrize("tool", tools.MIRRORED, ids=lambda t: t.tool)
-def test_mirrored_inputs_match_the_arm_n_schema(tool: tools.MirroredTool) -> None:
-    schema = ARM_N_TOOL_SCHEMAS[tool.function].input_schema
+def test_mirrored_inputs_match_the_tool_schema(tool: tools.MirroredTool) -> None:
+    shape = ARM_D_FIXED_TOOL_SCHEMAS.get(tool.tool) or ARM_N_TOOL_SCHEMAS[tool.function]
+    schema = shape.input_schema
     assert [p.name for p in tool.params] == list(schema["properties"])
     assert {p.name for p in tool.params if p.required} == set(schema["required"])
     for p in tool.params:
@@ -88,6 +91,7 @@ def test_mirrored_tools_match_the_compiled_functions(ctx: BuildContext) -> None:
     compiled = {
         f.name: f for f in compile_functions(ctx, join_edges(ctx.kb, ctx.catalog))
     }
+    assert {t.function for t in tools.MIRRORED} == set(compiled)
     for tool in tools.MIRRORED:
         fn = compiled[tool.function]
         assert fn.fq_name == tool.fq_function
@@ -145,7 +149,7 @@ def test_quotes_are_escaped() -> None:
 def test_failed_statement_is_recorded() -> None:
     executor = FakeExecutor(fail="PERMISSION_DENIED")
     handlers = tools.DatabricksTools(executor, (FakeError,)).handlers()
-    out = handlers["uc_get_lead_times"](
+    out = handlers["uc_shortest_bom_path"](
         {"material_id": "RM-221", "finished_good": "FG-1001"}, Ctx()
     )
     assert out.result is None
@@ -160,7 +164,7 @@ def test_failed_statement_is_recorded() -> None:
 @pytest.mark.parametrize(
     ("name", "tool_input"),
     [
-        ("uc_get_lead_times", {"material_id": "RM-221"}),
+        ("uc_shortest_bom_path", {"material_id": "RM-221"}),
         ("uc_get_reference", {"set_name": 3}),
         ("uc_check_policy", {"tables": "t", "role": "r", "purpose": "p"}),
         ("uc_trace_supply_exposure", {"supplier_id": "S", "extra": 1}),
@@ -187,7 +191,7 @@ def test_every_tool_sql_passes_the_harness_guard() -> None:
     handlers["uc_describe"]({"object": "pharma_semantic.metrics.paid_rate"}, Ctx())
     handlers["uc_describe"]({"object": "supply_demo.dbo.bom"}, Ctx())
     handlers["uc_trace_supply_exposure"]({"supplier_id": "SUP-014"}, Ctx())
-    handlers["uc_get_lead_times"]({"material_id": "a", "finished_good": "b"}, Ctx())
+    handlers["uc_shortest_bom_path"]({"material_id": "a", "finished_good": "b"}, Ctx())
     handlers["uc_get_reference"]({"set_name": "lead_times", "key": "API"}, Ctx())
     handlers["uc_check_policy"]({"tables": [], "role": "r", "purpose": "p"}, Ctx())
     assert len(executor.calls) == 7

@@ -53,7 +53,6 @@ def _all_functions(ctx: BuildContext) -> list[functions.UcFunction]:
     edges = join_edges(ctx.kb, ctx.catalog)
     return [
         *functions.compile_functions(ctx, edges),
-        *functions.compile_bounded(ctx),
         functions.docs_function(),
     ]
 
@@ -81,7 +80,7 @@ def test_no_function_aggregates_an_input(ctx: BuildContext) -> None:
 
 def test_every_function_body_was_scanned(ctx: BuildContext) -> None:
     names = {fn.name for fn in _all_functions(ctx)}
-    assert {"check_policy", "trace_supply_exposure", "get_lead_times"} <= names
+    assert {"check_policy", "trace_supply_exposure", "shortest_bom_path"} <= names
     assert {"get_reference", "table_docs"} <= names
 
 
