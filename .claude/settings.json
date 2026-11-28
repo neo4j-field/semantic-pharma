@@ -140,7 +140,6 @@
       "Edit(**/scripts/b2/wait_b1.py)",
       "Edit(**/scripts/b2/watcher.py)",
       "Edit(**/scripts/b2/launch.py)",
-      "Edit(**/scripts/b2/leak_scan.py)",
       "Edit(**/scripts/b2/codex-run.sh)",
       "Edit(**/scripts/b2/codex-readcheck.sh)",
       "Edit(**/scripts/live/guard.py)",
