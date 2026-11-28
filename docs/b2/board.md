@@ -2,7 +2,8 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| wp/l-gaps-sandbox | L (B-8 part 4, the arm N sandbox gap) | docs/b2/briefs/l-gaps-sandbox.md | semantic/neo4j/tools.cypher, src/pharma_semantic/neo4j/tool_context.py, contracts/tools.md, tests/pharma_semantic_neo4j/, item_parity.yaml, tests/pharma_semantic_databricks/conftest.py, tests/pharma_eval/test_supply_demo_fence.py | Brief written at 17:17Z and pushed at b2 09dcf38. The builder started at 17:24:18Z from b2 7a63127 | | 0 |
+| wp/l-gaps-sandbox | L (B-8 part 4, the arm N sandbox gap) | docs/b2/briefs/l-gaps-sandbox.md | semantic/neo4j/tools.cypher, src/pharma_semantic/neo4j/tool_context.py, contracts/tools.md, tests/pharma_semantic_neo4j/, item_parity.yaml, tests/pharma_semantic_databricks/conftest.py, tests/pharma_eval/test_supply_demo_fence.py | Brief written at 17:17Z and pushed at b2 09dcf38. The builder started at 17:24:18Z from b2 7a63127. It stopped unpushed at 07fe8d5 (+50 -12) on the pinned test ratio, 36 test lines for 7 source lines. At 17:33:23Z the work was split three ways by path, and `test_genie_knowledge.py` joined the fence. Parked until `l-gaps-sandbox-fakes` merges | 07fe8d5 | 0 |
+| wp/l-gaps-sandbox-fakes | L (B-8 part 4, first of three) | docs/b2/briefs/l-gaps-sandbox-fakes.md | tests/pharma_semantic_databricks/conftest.py, tests/pharma_semantic_neo4j/tools/conftest.py | Brief written at 17:33:23Z. The test fakes return `status_tables`, with no source change. A fresh builder started | | 0 |
 
 **Merged in O4:**
 - **`x-stage-mypy-o3`:** The src half of the Stage mypy fix merged at b2 a70dd89, from reviewed tip 6acbeb5, CI run 46135558453.
