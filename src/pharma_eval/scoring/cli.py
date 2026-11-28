@@ -119,6 +119,8 @@ def cmd_scores(args: argparse.Namespace) -> int:
 
 
 def cmd_report(args: argparse.Namespace) -> int:
+    """Writes the whole report, the go rules last, then one stderr line per failed
+    rule. Any failed rule exits EXIT_FAILED."""
     d = args.results_dir
     rows = scores.read_scores(d / "scores.csv")
     tags = report.question_tags(args.schemas, {row["question"] for row in rows})

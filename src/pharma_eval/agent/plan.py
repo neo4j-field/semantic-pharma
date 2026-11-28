@@ -133,12 +133,8 @@ def cap_stop(phase: Phase, records: Iterable[RunRecord]) -> str | None:
     """Why the phase must not start or go on, once its records' spend reaches
     its cap."""
     spent = round(sum(r.cost_usd for r in records), 4)
-    if spent < phase.cap_usd:
-        return None
-    return (
-        f"cap stop: phase {phase.name} spent ${spent:.2f}, "
-        f"which reaches its ${phase.cap_usd:.2f} cap"
-    )
+    why = f"spent ${spent:.2f}, which reaches its ${phase.cap_usd:.2f} cap"
+    return None if spent < phase.cap_usd else f"cap stop: phase {phase.name} {why}"
 
 
 def infra_stop(
@@ -150,12 +146,9 @@ def infra_stop(
     limit = max(INFRA_MIN, planned // INFRA_SHARE)
     failed = sum(1 for r in records if r.infra_error)
     if failed >= limit:
-        return (
-            f"infra stop: {failed} infra attempts reached the limit of {limit} "
-            f"for {planned} planned runs"
-        )
-    attempts: Counter[str] = Counter()
-    in_a_row = 0
+        cap = f"the limit of {limit} for {planned} planned runs"
+        return f"infra stop: {failed} infra attempts reached {cap}"
+    attempts, in_a_row = Counter[str](), 0
     for r in records:
         attempts[r.run_id] += 1
         if r.infra_error is None:
@@ -163,8 +156,6 @@ def infra_stop(
         elif attempts[r.run_id] == attempts_per_run:
             in_a_row += 1
             if in_a_row == F1_IN_A_ROW:
-                return (
-                    f"infra stop: {in_a_row} runs in a row ended with an infra "
-                    f"error after {attempts_per_run} attempts each"
-                )
+                each = f"an infra error after {attempts_per_run} attempts each"
+                return f"infra stop: {in_a_row} runs in a row ended with {each}"
     return None

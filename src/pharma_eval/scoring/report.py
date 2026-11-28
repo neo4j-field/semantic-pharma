@@ -123,7 +123,8 @@ NO_SPEC = "No scored question has a `key_source: spec` fact."
 SPEC = "{} of {} facts are spec facts, {:.1f}%. The live key check skips these facts."
 T17, T19 = ("## Agreement, all 180 runs", "**Two readings:**"), "**Table 19 lines:**"
 NO_ITEM = "No item is listed as one a platform cannot express."
-P0, P0_MAX, GO_HEAD = "p0", 0.37, ["phase", "rule", "result", "reason"]
+P0, P0_MAX = "p0", 0.37  # G4: the p0 phase's mean cost per run, in dollars
+GO_HEAD = ["phase", "rule", "result", "reason"]
 Docs = tuple[Sequence[str], Sequence[str], Sequence[str]]  # tables 17, 19 and 24
 
 
@@ -520,9 +521,16 @@ def _sql_tables(rows: Rows) -> list[str]:
 
 def go_rules(plan: Plan, d: Path, config: HarnessConfig) -> tuple[list[str], list[str]]:
     """The go rules section, per plan phase with records in d, and a line per failed
-    rule. The manifest hash is the sha256 of its bytes, as pharma-bench run reads it."""
+    rule. The manifest hash is the sha256 of its bytes, as pharma-bench run reads it.
+
+    G1: no infra stop over every attempt, in run order. G2: every planned run has a
+    finished record. G3: every run that needs extraction has its extract row. G4, p0
+    only: the mean cost a run, with the priced extraction usage, is at most $0.37.
+    G6: every attempt records the manifest's hash.
+    """
     records = read_runs(runs := d / "runs.jsonl")
-    finished, extracts = finished_ids(runs), read_extracts(d / "extract.jsonl")
+    finished = finished_ids(runs)
+    extracts = read_extracts(d / "extract.jsonl")
     priced = {i: cost_usd(e.usage, config.prices) for i, e in extracts.items()}
     asked = list(questions([*plan.questions, *plan.holdout_questions]).values())
     manifest = hashlib.sha256(plan.manifest.read_bytes()).hexdigest()

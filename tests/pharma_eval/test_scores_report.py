@@ -22,7 +22,6 @@ from pharma_eval.agent.cli import main as eval_main
 from pharma_eval.agent.config import ConfigError, HarnessConfig, Prices, load_principals
 from pharma_eval.agent.fakes import FakeSqlBackend, dry_run_catalog
 from pharma_eval.agent.llm import LLMResponse
-from pharma_eval.agent.plan import load_plan, planned_runs
 from pharma_eval.agent.registry import ToolRegistry
 from pharma_eval.agent.runner import Runner, RunSpec
 from pharma_eval.questions import load_questions
@@ -276,8 +275,7 @@ Go = tuple[str, Edit, str]  # phase, edit, the rule that fails
 def _report_args(
     d: Path, strict: Strict, phase: str = "p0", edit: Edit = lambda r, x: (r, x)
 ) -> list[str]:
-    """scores.csv, question files with S01-S25 w_answerable, and a plan of one phase,
-    W and N on Q1 and Q2, with the runs at $0.30 and an extract row each, edited."""
+    """Scores, schemas, a plan of W and N on Q1 and Q2 and its $0.30 runs, edited."""
     with (d / "scores.csv").open("w", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(records.SCORES_COLUMNS))
         writer.writeheader()
@@ -292,8 +290,7 @@ def _report_args(
     doc = {"manifest": str(d / "m.json"), "holdout_dir": "h", "phases": [one]}
     doc |= {"questions": [str(common.DEFAULT_QUESTIONS)], "holdout_questions": []}
     (plan := d / "plan.yaml").write_text(yaml.safe_dump(doc))
-    questions = load_questions(common.DEFAULT_QUESTIONS).questions
-    planned = [s.run_id for s in planned_runs(load_plan(plan).phases[0], questions)]
+    planned = [f"{phase}_{arm}_{q}_r1" for q in ("Q1", "Q2") for arm in "WN"]
     done = {"batch": phase, "manifest_hash": sha256(b"{}").hexdigest(), "cost_usd": 0.3}
     row = {"values": {}, "failed": [], "calls": 1, "usage": {}}
     runs = [replace(_record(i), **done) for i in planned]
@@ -301,8 +298,7 @@ def _report_args(
     for record in runs:
         append_run(d / "runs.jsonl", record)
     write_jsonl(d / "extract.jsonl", rows)
-    args = ["report", "--results-dir", str(d), "--schemas", str(schemas)]
-    return [*args, "--plan", str(plan)]
+    return f"report --results-dir {d} --schemas {schemas} --plan {plan}".split()
 
 
 def test_report_builds_tables_1_to_3_from_simulated_scores(tmp_path: Path) -> None:

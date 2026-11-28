@@ -281,56 +281,41 @@ BAD_INPUTS: list[tuple[Setup, str]] = [
 ]
 
 
-@pytest.mark.parametrize(("setup", "error"), BAD_INPUTS)
-def test_a_missing_or_bad_input_is_a_config_error(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
-    setup: Setup,
-    error: str,
-) -> None:
-    """A run file without its input fields, a missing input or holdout key, or other
-    holdout ids. The error names the file or the ids, never a question or key text."""
-    args = _batch(tmp_path)
-    setup(tmp_path, args)
-    code, _, err = _run(args, capsys, monkeypatch)
-    assert (code, error in err) == (2, True), err
-    assert "depot" not in err and "other-holdout-value" not in err
-
-
 def _cell(run_id: str, column: str, value: str) -> Setup:
     return lambda t, _: _edit_scores(t / "B1", run_id, column, value)
 
 
 def _flags(q1: bool, h1: bool) -> Setup:
-    q, h = _record(EVAL_ID, qid="Q1"), _record(HOLD_ID, qid="H1")
-    pair = replace(q, holdout=q1), replace(h, holdout=h1)
-    return lambda t, _: _rewrite_runs(t / "B1", *pair)
+    q = replace(_record(EVAL_ID, qid="Q1"), holdout=q1)
+    h = replace(_record(HOLD_ID, qid="H1"), holdout=h1)
+    return lambda t, _: _rewrite_runs(t / "B1", q, h)
 
 
-FINDINGS: list[tuple[Setup, str]] = [
-    (_flags(False, False), f"['{HOLD_ID}']: holdout question id, run not flagged"),
-    (_flags(True, True), f"['{EVAL_ID}']: run flagged holdout, id not in the holdout"),
-    (_cell(HOLD_ID, "holdout", "false"), f"{HOLD_ID}: holdout column does not match"),
-    (_cell(EVAL_ID, "crossing", HOLD_Q), "scores.csv: exact texts 1, shingles"),
-    (_cell(EVAL_ID, "crossing", HOLD_LABEL), "scores.csv: exact texts 1, shingles"),
-    (_cell(EVAL_ID, "crossing", "must_not_use:H1"), "scores.csv eval rows: ids 1"),
-]
+EXACT = "scores.csv: exact texts 1, shingles"
+FINDINGS = [(_flags(True, True), f"runs ['{EVAL_ID}']: run flagged holdout, id not in")]
+FINDINGS += [(_flags(False, False), f"runs ['{HOLD_ID}']: holdout question id, run")]
+FINDINGS += [(_cell(HOLD_ID, "holdout", "false"), f"run {HOLD_ID}: holdout column")]
+FINDINGS += [(_cell(EVAL_ID, "crossing", t), EXACT) for t in (HOLD_Q, HOLD_LABEL)]
+FINDINGS += [(_cell(EVAL_ID, "crossing", "must_not_use:H1"), "eval rows: ids 1")]
+CASES = [(s, 2, t) for s, t in BAD_INPUTS] + [(s, 1, t) for s, t in FINDINGS]
 
 
-@pytest.mark.parametrize(("setup", "finding"), FINDINGS)
-def test_a_flag_mismatch_or_holdout_text_in_scores_csv_fails(
+@pytest.mark.parametrize(("setup", "want", "text"), CASES)
+def test_a_bad_input_or_a_holdout_finding_fails(  # noqa: PLR0913, PLR0917
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
     setup: Setup,
-    finding: str,
+    want: int,
+    text: str,
 ) -> None:
-    """A holdout flag that does not match, or holdout text or ids in scores.csv."""
+    """Exit 2 names a missing or bad input or other holdout ids. Exit 1 names a holdout
+    flag mismatch, or holdout text or ids in scores.csv. Neither prints key text."""
     args = _batch(tmp_path)
     setup(tmp_path, args)
-    code, out = _audit(args, capsys, monkeypatch)
-    assert (code, finding in out) == (1, True), out
+    code, out, err = _run(args, capsys, monkeypatch)
+    assert (code, text in (err if want == 2 else out)) == (want, True), out + err
+    assert "depot" not in err and "other-holdout-value" not in err
 
 
 def _input(field: str, text: str) -> Inputs:
