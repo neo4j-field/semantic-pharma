@@ -339,7 +339,6 @@ class LiveClient:
                     self._verify_genie_target(space_id, title, parent_path)
                 api.update_space(
                     space_id,
-                    title=title,
                     description=body.get("description"),
                     serialized_space=body["serialized_space"],
                     warehouse_id=body["warehouse_id"],

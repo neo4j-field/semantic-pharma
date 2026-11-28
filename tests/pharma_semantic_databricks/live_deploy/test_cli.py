@@ -12,8 +12,10 @@ from databricks.sdk.service.dashboards import GenieSpace
 from pharma_semantic.databricks import deploy
 from pharma_semantic.databricks.cli import main
 from pharma_semantic.databricks.common import CompileError
+from pharma_semantic.shared.knowledge import DEFAULT_KNOWLEDGE_DIR
 from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
+from ..conftest import DEV_QUESTIONS, FIXTURES
 from .conftest import (
     WH,
     FakeWorkspace,
@@ -146,6 +148,26 @@ def test_cli_genie_uses_configured_space_id(
     assert [call["space_id"] for call in fake_workspace.genie.updated] == [
         override or "configured-space"
     ]
+
+
+def test_live_genie_section_writes_only_the_configured_space(
+    fake_workspace: FakeWorkspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*args: object, **kwargs: object) -> None:
+        pytest.fail("the genie section listed or created a space")
+
+    monkeypatch.setattr(fake_workspace.genie, "list_spaces", refuse)
+    monkeypatch.setattr(fake_workspace.genie, "create_space", refuse)
+    monkeypatch.setenv("DATABRICKS_WAREHOUSE_ID", WH)
+    monkeypatch.setenv("PHARMA_GENIE_SPACE_ID", "configured-space")
+    monkeypatch.delenv("GENIE_PARENT_PATH", raising=False)
+    inputs = ["--manifest", str(FIXTURES / "manifest.json"), "--data", str(FIXTURES)]
+    inputs += ["--knowledge", str(DEFAULT_KNOWLEDGE_DIR)]
+    inputs += ["--dev-questions", str(DEV_QUESTIONS)]
+    assert main(["deploy", *inputs, "--section", "genie"]) == 0
+    assert fake_workspace.genie.listed == []
+    assert [c["space_id"] for c in fake_workspace.genie.updated] == ["configured-space"]
+    assert fake_workspace.call_count() == 1
 
 
 @pytest.mark.parametrize(
