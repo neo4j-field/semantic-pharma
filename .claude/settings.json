@@ -120,7 +120,11 @@
       "Bash(uv run python scripts/live/reset_aura.py *)",
       "Bash(uv run python scripts/live/grant_supply_demo.py *)",
       "Bash(uv run python scripts/live/warehouse.py *)",
-      "Bash(uv run pharma-bench run *)"
+      "Bash(uv run pharma-bench run *)",
+      "Bash(uv run pharma-score extract *)",
+      "Bash(uv run pharma-score audit *)",
+      "Bash(uv run pharma-score scores *)",
+      "Bash(uv run pharma-score report *)"
     ],
     "deny": [
       "AskUserQuestion",
