@@ -91,6 +91,7 @@ Each author writes 24 questions: 12 cross-source, 8 single-source and 4 dev.
 
 - **Platforms:** Of your 8 single-source questions, 5 touch only Databricks and 3 only Fabric.
 - **Dev skills:** Every one of your cross-source dev questions is C2, C4 or C5. The validator checks it.
+- **W floor:** Every eval and dev question in skills C1, C2, C4, C5, S1, S2 and S4 must be answerable from the warehouse alone, so its `w_answerable` tag is `true`. Before you hand off, rewrite any of those questions that needs a fact only the business spec holds. The validator checks the settled tags.
 - **Difficulty:** Your 20 scored questions are 4 easy, 8 medium and 8 hard. Your 4 dev questions are 1 easy, 1 medium and 2 hard.
 - **Policy kinds:** GPT's S6 question is a partial decline. Claude's S6 question looks restricted but is allowed. Of GPT's 2 C6 questions, one is allowed and looks restricted, and the other is a decline. Claude's C6 question is a decline. So each author writes at least one decline and one question that is allowed but looks restricted.
 
