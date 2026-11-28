@@ -31,6 +31,7 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 - **Lead ruling:** Branch `x-page-owner-env` adds `("PAGE_OWNER_ID", "PHARMA_PAGE_OWNER_ID")` to `_deployment_vars`, with a test row. That changes no live script body.
 - **Effect:** The deploy and its live key check wait on this entry. No arm D run can start until the deploy has run.
 - **Needs from the operator:** Set `PHARMA_PAGE_OWNER_ID` in `b2-live.env` to the Databricks principal id that owned B1's knowledge pages. Then tell the lead. The lead runs the deploy once `x-page-owner-env` has merged and the setting is in.
+- **Operator ruling, logged 2026-11-28T19:06:07Z:** `PHARMA_PAGE_OWNER_ID` is now set in `b2-live.env`. It is the Databricks user id of the profile that runs the deploy. `x-page-owner-env` is approved as briefed, through review and CI. The lead runs `deploy_layers.py` once it merges, and closes BLK-21 when the deploy passes. The setting reaches the deploy without a lead restart: each live script reads the file named by `PHARMA_ENV_FILE` through `pharma_settings` when it runs, and the lead's session holds no copy of it.
 
 ### BLK-20 2026-11-28T18:28:12Z C-3 reload failed twice: the Fabric SQL driver cannot load OpenSSL
 

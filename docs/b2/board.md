@@ -3,10 +3,9 @@
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
 | `wp/x-aura-certifi` | X, C-3 fix for BLK-18 | `docs/b2/briefs/x-aura-certifi.md` | `pyproject.toml`, `uv.lock`, `src/pharma_semantic/neo4j/graph.py`, `config.py`, `tests/pharma_semantic_neo4j/test_graph.py` | built, waits on `k-fence-certifi` for the fence | ff7764e | 0 |
-| `wp/k-fence-certifi` | K, kit fix for BLK-18 | `docs/b2/briefs/k-fence-certifi.md` | `scripts/b2/fast_checks.py`, `tests/scripts/test_b2_fast_checks.py` | building | | 0 |
+| `wp/k-fence-certifi` | K, kit fix for BLK-18 | `docs/b2/briefs/k-fence-certifi.md` | `scripts/b2/fast_checks.py`, `tests/scripts/test_b2_fast_checks.py` | APPROVED at 8e43df7, merging b2 on request | 8e43df7 | 0 |
 | `wp/x-openssl-check` | X, BLK-20 follow-up | `docs/b2/briefs/x-openssl-check.md` | `src/pharma_infra/core/openssl.py`, `tests/pharma_infra/`, `scripts/live/reload_warehouses.py`, `scripts/live/deploy_layers.py` | building | | 0 |
-| `wp/l-gaps-both-n-test` | L, B-8 part 5 | `docs/b2/briefs/l-gaps-both-n-test.md` | `tests/pharma_semantic_databricks/conftest.py`, `item_parity.yaml`, `tests/pharma_semantic_neo4j/tools/test_context.py` | in review, return check ok, CI run 46178622478 green | e57a1f8 | 0 |
-| `wp/x-page-owner-env` | X, C-3 fix for BLK-21 | `docs/b2/briefs/x-page-owner-env.md` | `src/pharma_semantic/databricks/cli.py`, `tests/pharma_semantic_databricks/live_deploy/test_cli.py`, `docs/runbooks/fabric-databricks.md` | building | | 0 |
+| `wp/x-page-owner-env` | X, C-3 fix for BLK-21 | `docs/b2/briefs/x-page-owner-env.md` | `src/pharma_semantic/databricks/`, `tests/pharma_semantic_databricks/live_deploy/test_cli.py`, `docs/runbooks/fabric-databricks.md` | split at 19:06Z on the pinned ratio and source budget, rebuilding as the source half | 392e95d | 0 |
 **Merged in O4:**
 - **`x-stage-mypy-o3`:** The src half of the Stage mypy fix merged at b2 a70dd89, from reviewed tip 6acbeb5, CI run 46135558453.
 - **`x-stage-mypy-o3-tests`:** The test half merged at b2 6498926, from reviewed tip 719bacf, with merged tip af8ef3e, CI run 46136208316.
