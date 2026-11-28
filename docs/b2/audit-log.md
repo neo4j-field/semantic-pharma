@@ -364,6 +364,16 @@
     - One folded test changed an input.
 
   I sent fix round 2, the last round.
+- 2026-11-28T14:55:38Z The stage O4 checkpoint is `docs/b2/stages/stage-O4.md`, pushed at b2 81f6a50. Its CI run is green, Stage mypy included, so full mypy is clean on b2. Stage O5 starts at once.
+- 2026-11-28T15:05:52Z `r-report-layer` fix round 2 at 9483011 changed tests only. It passed its return check (`--checked fc2c88f`, CI run 46157093438). Round 2 APPROVED it with one nit.
+  - **Merge:** Round 2 was the last round, so the approved tip merged as is, with `--no-ff` of 9483011. b2 had moved by docs only.
+  - **mypy:** The reviewer's mypy line was `Success: no issues found in 6 source files`.
+  - **Budgets:** Eval src went down 3 lines, eval tests stayed the same, and 462 lines were added.
+- Later (r-report-layer round 2 review):
+  - **Nit:** `test_loop_runner.py:121-139` has its one `run_sql` call at turn 1, so a runner that wrote `turn=1` for every statement would pass. The test should script `(ask, slow)` and then `(ask, sql)`, and expect statement turns `[2]`.
+  - **Retyped names:** `route.py:190-198` retypes `"genie_ask"`, `"run_sql"`, `"get_context"` and `"uc_describe"`, though `GENIE_TOOLS` and `UC_DESCRIBE` already exist.
+  - **Schema minimum:** The contract sets `ToolUse.turn` to at least 1, but the `turn-0` test row builds `ToolUse("run_sql", 0)`, and nothing checks it against the schema.
+  - **Eval tests:** They are at exactly their limit, 7307.
 - Later (r-report-layer round 1 review):
   - No scores row pins a non-zero `cached_input_tokens`, `uncached_input_tokens` or `genie_latency_s`.
   - No test tells table 7's per-run cost mean apart from a per-question mean.
