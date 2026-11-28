@@ -23,6 +23,7 @@
 | Clean 2 | Each unbuilt rare branch becomes "stop and write one `blocked.md` entry". This covers the P1 and P2 moves, the pre-pilot snapshot, the post-move validator mode, the `tool_shaped` shuffle, shifted outputs, the slow-dev rewrite path and the "B2.b stops for good" report variant. The P5 turn-limit raise, the gpt-fallback and the trap rerun mode stay. Only unbuilt code is cut. The hop minimums already built in `q-check-mix` stay as built. | Plan, design, briefs |
 | Clean 3 | `docs/b2/design.md` binds the rules. Proposal sections 6 and 9 stay live as scope. The rest of the proposal is marked as history. | Design, plan |
 | Clean 4 | A one-page operator sheet lives on `main`. | Main docs |
+| Codex | Codex runs directly, with no ug, because ug is disabled. Data goes to OpenAI on the operator's ChatGPT login instead of the Databricks AI Gateway. The model is `gpt-6-sol` at effort `high`. The sealed `CODEX_HOME` stays, and the user logged it in. `codex-run.sh` checks `codex login status` in place of `ug auth-token`. This closes BLK-5. It rides `op/b2-scope` as a second round, with the `approval.md` re-pin. The user chose this on 2026-11-28. | Kit |
 | 5 | Deferred. The trigger is fixed in the design now, so the choice to read is never made after seeing scores: when more than **10%** of arm D runs have no Genie SQL, the operator asks the user to approve one query-history read for those runs only. B1 had 16 of 60, about 27%, so expect it to fire. The request goes out right after the runs, because the system table keeps rows for a limited time. The user chose 10%, toq's figure, on 2026-11-28. | Design now, read later |
 
 Each change is logged as a dated deviation in design table 19. Every change lands before any data exists.
@@ -130,7 +131,8 @@ Each entry gives the date and time in UTC, who asks, the question, the options w
 
 ### daz
 
-- 2026-11-28 BLK-5: The GPT half of B-4 needs the user to renew the Databricks login that `ug auth-token` uses. Until then only the Claude author runs after the B-4 go, and keying waits on both halves.
+- 2026-11-28 BLK-5: Answered. ug is disabled, so the user chose to run Codex directly (the Codex row in section 1), and logged the sealed `CODEX_HOME` in.
+- 2026-11-28 BLK-7: The C-2 federation check needs `DATABRICKS_WAREHOUSE_ID` and `PHARMA_GENIE_SPACE_ID`. BLK-7 says the B2 worktree's env file, but runbook 1.2 checks that KIT has no `.env`. The user says where the two values go and sets them. C-2 and C-3 wait.
 
 ### olliz
 

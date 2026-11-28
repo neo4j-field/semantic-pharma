@@ -1,0 +1,87 @@
+# B2 operator sheet
+
+As of 2026-11-28 06:36 UTC, b2 at 97baddd.
+
+daz refreshes this sheet at each stage break. The full steps are in the [runbook](b2-runbook.md), and the pending work is in the [refinements plan](b2-refinements.md).
+
+## 1. Current stage
+
+- **Stage:** Stage O3 started 2026-11-28T05:23:59Z at b2 361ab55. Phase 3 is In progress, with Phase 4 beside it. B-4 authoring is on hold until daz's go and the re-pin of the author and key checker agent files.
+- **Checkpoint:** The lead writes `stage-O3.md` about 5 hours after the start, so an estimate of about 10:24Z, and goes on. That checkpoint is the stage break for the merge step in section 5. The stage also ends when every track left waits on a `blocked.md` entry that needs daz. The lead then writes `runs-local/b2/stage-stop`, and the watcher sends `stage O3 done`.
+
+## 2. Open branches and entries
+
+| Branch or entry | State |
+|---|---|
+| `wp/s-scores` | Building, no tip yet. |
+| `wp/l-metadata-graph` | Return check ok at 60421d6, CI 46116543611, in review. |
+| `wp/r-bench-run` | Test ratio pass at 91c19e6, ruling 06:33Z, not pushed. |
+| `wp/q-check-rerun` | Blocked on BLK-6 at 7ff0eea. CI is red only on the pinned duck import test. |
+| `op/b2-scope` | WP-1 round 1 pushed at 7491cd3, approved, CI 46117059569 green. Round 2, Codex without ug, is building. toq's single pass comes after round 2. |
+| BLK-5 | Codex authoring stopped on Databricks auth. ug is disabled, so the user chose to run Codex directly on the ChatGPT login, with `gpt-6-sol` at effort `high`, and logged the sealed `CODEX_HOME` in. It closes with round 2 of `op/b2-scope`. The lead does not rerun `briefs/author-1.md`. It writes a new Codex brief from the re-pinned text at the go. |
+| BLK-6 | daz picks one. Choice (a) adds `"duck"` to `_ALLOWED_IMPORTS` in `tests/scripts/test_b2_duck.py` and re-pins it, perhaps with the WP-1 re-pin. WP-1 is already pushed, so choice (a) needs its own op/ branch or a new fix round on op/b2-scope. Choice (b) rules that the script must not import `duck`. |
+| BLK-7 | The C-2 federation check was refused before any live call, so it is not a first live failure. `DATABRICKS_WAREHOUSE_ID` and `PHARMA_GENIE_SPACE_ID` are not set in the B2 worktree's env file. The operator sets both, with the benchmark warehouse, never `1ad956697a680c71`, and the Genie space bound to it. Then the lead runs the same command once more. |
+
+## 3. Gates
+
+- **Stage stop:** On `stage <name> done`, read the marker, the stage report and `blocked.md`. Send the answers with the tmux block first, then run `next`. If the lead process is gone, run `next` first and send the answers right after it.
+- **op/ merge rule:** daz merges `op/<name>` into `b2` in `KIT` and pushes `b2` only after olliz approves and CI is green. A bug that toq finds blocks the merge. A nit is fixed after the merge.
+- **Pins:** The pin count prints `0`, which means all 31 pins say OK. A kit fix re-pins the changed files once. A pin mismatch on `start` or `setup` means stop, and re-pin only through runbook section 4.1.
+- **CI waits:** `ci_wait` prints `green: run <id>, b2 at <sha>` and exits 0. olliz's subagent waits with `timeout 1800 gh run watch <id> --exit-status < /dev/null`. A recent `b2` run took about 4 minutes.
+- **Caps:** The caps in `docs/b2/approval.md` are B1 re-score $6, Dev pilot $15, P0 $25, B2.a $60, B2.b $60 and Second model $20. The reserve for one pilot rerun, one P0 rerun or one resume is $50. The total is $236. Codex spend sits outside the $236 cap. A cost past a cap or the used reserve needs the user. Each Codex run gets 2 attempts, and a third attempt is refused. A failed `codex login status` is an infra stop and uses no attempt, once round 2 of `op/b2-scope` merges.
+
+## 4. Commands
+
+Status and watch, from runbook 3.1:
+```bash
+cd /Users/ryanknight/projects/neo4j-field/semantic-pharma-b2
+/opt/homebrew/bin/timeout 120 uv run python scripts/b2/launch.py status < /dev/null
+tail -n 20 runs-local/b2/watcher.log < /dev/null
+tail -n 5 runs-local/b2/launch.log < /dev/null
+ls docs/b2/stages < /dev/null
+tail -n 30 docs/b2/audit-log.md < /dev/null
+cat docs/b2/blocked.md < /dev/null
+cat /Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-sealed/codex-budget.tsv < /dev/null
+git -c gc.auto=0 --no-pager log --oneline -15 b2 < /dev/null
+```
+
+Next, from runbook 4:
+```bash
+cd /Users/ryanknight/projects/neo4j-field/semantic-pharma-b2
+/opt/homebrew/bin/timeout 120 uv run python scripts/b2/launch.py next < /dev/null
+/opt/homebrew/bin/timeout 120 uv run python scripts/b2/launch.py status < /dev/null
+```
+
+Start, from runbook 2.2:
+```bash
+cd /Users/ryanknight/projects/neo4j-field/semantic-pharma-b2
+/opt/homebrew/bin/timeout 120 uv run python scripts/b2/launch.py start < /dev/null
+/opt/homebrew/bin/timeout 120 uv run python scripts/b2/launch.py status < /dev/null
+```
+
+A ruling to the lead, from runbook 5.3. Send it only while the lead is alive, and name the `blocked.md` entry.
+```bash
+/opt/homebrew/bin/tmux send-keys -t b2-lead -l "Operator: <your go or ruling, naming the blocked.md entry>" < /dev/null
+/opt/homebrew/bin/tmux send-keys -t b2-lead Enter < /dev/null
+```
+
+The pins check and `ci_wait`, from runbook 1.2:
+```bash
+cd /Users/ryanknight/projects/neo4j-field/semantic-pharma-b2
+grep -E '^[0-9a-f]{64}  ' docs/b2/approval.md < /dev/null | shasum -a 256 -c - | grep -vc ': OK$'
+/opt/homebrew/bin/timeout 3000 uv run python scripts/b2/ci_wait.py b2 "$(git -c gc.auto=0 rev-parse HEAD < /dev/null)" < /dev/null
+```
+
+## 5. Pending refinements work
+
+- **WP-1:** olliz builds the kit fix `op/b2-scope` in a fresh SCRATCH worktree from `origin/b2`. Pushed at 7491cd3. The WP-1 review approved it. CI run 46117059569 is green. It next needs toq's single pass. Its acceptance is `grep -ci holdout` at 0 on the three author files, and the two agent file hashes match `approval.md:131-132`.
+- **WP-2:** olliz writes `scope-1128.md` in SCRATCH. daz checks it against plan section 1 before it goes to the lead.
+- **WP-3:** This sheet is WP-3. daz reads it, commits it on `main` and pushes with `git push origin main`.
+- **Merge step:** The merge step runs at the next stage break and takes daz about 20 minutes:
+  1. olliz reports that WP-1 has a green CI run and an approving review, and toq has finished its single pass.
+  2. daz waits for a checkpoint where no builder, Codex run or CI wait is in flight, or for a real stage stop, then runs `launch.py stop`.
+     **`launch.py stop`:** It kills `b2-lead` without waiting for running Codex runs or waits, so use it only while the lead waits on you.
+  3. daz merges `op/b2-scope` into `b2` and pushes `b2`.
+  4. daz runs `launch.py resume`, or `next` if a stop marker exists. olliz is confirming whether resume checks the pins.
+     `start` does not restart a lead started before (`launch.py:287`). Use `resume` from runbook section 5.2, `/opt/homebrew/bin/timeout 120 uv run python scripts/b2/launch.py resume < /dev/null`. Send the step 5 message only after `status` shows the lead alive.
+  5. daz sends the lead the ruling file and the B-4 go in one tmux message. Round 2 of `op/b2-scope` closes BLK-5, so the Codex half can start too.
