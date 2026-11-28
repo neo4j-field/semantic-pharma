@@ -11,10 +11,9 @@ List calls follow ``continuationUri`` through ``azure.core.paging.ItemPaged``.
 A 202 is a long-running operation. The client polls the operation URL built
 from its ``x-ms-operation-id``, never its ``Location``. It waits each
 ``Retry-After``, raises on ``Failed`` or after ``poll_timeout_s``, and reads
-``/result`` only when asked. ``Retry-After`` counts only as whole
-seconds, the one form Learn documents; any other value waits
-``default_poll_s``. Retries and polls sleep through the injected ``sleep``,
-so tests never wait.
+``/result`` only when asked. ``Retry-After`` counts only as whole seconds, the
+one form Learn documents; any other value waits ``default_poll_s``. Retries
+and polls sleep through the injected ``sleep``, so tests never wait.
 
 Every failure raises ``FabricApiError``, a ``LoadError``. Bodies are parsed
 into frozen Pydantic models, and one that does not fit raises. The item

@@ -5,9 +5,8 @@ Rules:
 - Every request goes through one azure-core pipeline to
   ``https://api.fabric.microsoft.com/v1`` with a bearer token for exactly the
   Fabric scope. Retries and operation polls sleep through the injected
-  ``sleep``. A URL that does not start with ``FABRIC_API/``, such as a
-  ``continuationUri`` on another host, raises before any request, so the
-  token never leaves Fabric.
+  ``sleep``. A URL not under ``FABRIC_API/``, such as a ``continuationUri`` on
+  another host, raises before any request, so the token never leaves Fabric.
 - A GET is retried on a server error. A POST or PATCH is retried only on a
   429, with or without ``Retry-After``, since a retried create can run twice.
 - ``Retry-After`` counts only as whole seconds, the form Learn documents.
@@ -18,10 +17,9 @@ Rules:
 - ``list_all`` follows ``continuationUri`` until a page has none or an empty
   one. A page with a ``continuationToken`` but no ``continuationUri`` raises,
   and so does a ``continuationUri`` already fetched.
-- A 202 is polled at ``FABRIC_API/operations/`` plus its ``x-ms-operation-id``,
-  never at its ``Location``. Each poll waits its ``Retry-After`` first, or
+- A 202 is polled by its ``x-ms-operation-id``, waiting each ``Retry-After`` first, or
   ``default_poll_s`` when there is none, and never past ``poll_timeout_s``.
-  A 202 with no ``x-ms-operation-id`` raises. ``Succeeded`` ends the wait.
+  It never reads ``Location``, and one with no id raises. ``Succeeded`` ends the wait.
   ``send_for_result`` then reads ``/result``, and ``send_and_wait`` reads
   nothing more. ``Failed`` raises with the operation's error. A wait past
   ``poll_timeout_s`` raises. A 200 or 201 is returned as it is, with no poll.
