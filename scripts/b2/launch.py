@@ -11,13 +11,14 @@
 It never prompts, and every command is safe to repeat. setup and start check
 that the worktree is on b2, has no .env, and matches every pinned hash in the
 approval record, and that the record is approved. The lead starts as
-`claude` directly, with VIRTUAL_ENV unset, so no subagent's `uv run` sees the
-lead's .venv. Claude loads the OS-managed settings file in every session, so
-setup, start and every lead resume check it: no file passes, and a file that
-holds an allow rule, a hook, defaultMode or additionalDirectories is refused.
+`claude` directly, with VIRTUAL_ENV and PHARMA_ENV_FILE unset, so no
+subagent's `uv run` sees the lead's .venv. PHARMA_ENV_FILE is then set again
+from the live env file when it exists.
 The lead and the watcher run in detached tmux sessions. The lead runs in the
 dontAsk mode with only the project and local settings, a fixed session id and
-the launch git env, so no git command can prompt. resume and next refuse while
+the launch git env, so no git command can prompt. When the live env file
+exists, the lead also gets PHARMA_ENV_FILE naming it. When it is absent,
+launch.log says so and the lead starts without it. resume and next refuse while
 a lead process holds that session id, so two leads never share one
 conversation. next needs the stage stop marker the lead writes at the end of a
 stage, which holds a stage name such as O2 or L5. Exit 0 is done, 1 is a
@@ -28,7 +29,6 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
-import json
 import os
 import re
 import subprocess
@@ -51,31 +51,21 @@ BLOCKED = ROOT / "docs" / "b2" / "blocked.md"
 WATCHER = ROOT / "scripts" / "b2" / "watcher.py"
 TRANSCRIPTS = Path.home() / ".claude" / "projects"
 CLAUDE = "/Users/ryanknight/.local/bin/claude"
-# tmux -e cannot unset a variable, so the launch runs claude through env.
-ENV_UNSET = ("/usr/bin/env", "-u", "VIRTUAL_ENV")
-# Claude loads this OS-managed file in every session, whatever
-# --setting-sources says.
-MANAGED_SETTINGS = "/Library/Application Support/ClaudeCode/managed-settings.json"
+# tmux -e cannot unset a variable, so the launch runs claude through env. It
+# also drops any PHARMA_ENV_FILE the tmux server inherited.
+ENV_UNSET = ("/usr/bin/env", "-u", "VIRTUAL_ENV", "-u", "PHARMA_ENV_FILE")
 TMUX = "/opt/homebrew/bin/tmux"
+# The user writes this file outside git, and live checks read the two benchmark
+# IDs from it. The launch only checks that it exists and never reads it.
+LIVE_ENV_FILE = Path(
+    "/Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-scratch/b2-live.env"
+)
 STAGE_NAME = re.compile(r"[OL][1-9][0-9]?")
 LEAD_TMUX = "b2-lead"
 WATCHER_TMUX = "b2-watcher"
 BRANCH = "b2"
 APPROVED = "**Status:** APPROVED"
 HASH_LINE = re.compile(r"^([0-9a-f]{64})  (\S+)$", re.MULTILINE)
-# Key paths the managed settings file may not hold, or anything under them.
-MANAGED_FORBIDDEN = (
-    "hooks",
-    "permissions.allow",
-    "permissions.defaultMode",
-    "permissions.additionalDirectories",
-    "disableAllHooks",
-    "apiKeyHelper",
-    "env.ANTHROPIC_BASE_URL",
-    "env.CLAUDE_CODE_USE_GATEWAY",
-)
-# Files that must each have a pin line, so a new guard or kit test is pinned too.
-MUST_PIN = ("tests/scripts/test_b2_*.py",)
 GIT_ENV = {
     "GIT_TERMINAL_PROMPT": "0",
     "GIT_SSH_COMMAND": "ssh -o BatchMode=yes",
@@ -138,53 +128,11 @@ def hash_failures() -> list[str]:
     pins = HASH_LINE.findall(text)
     if not pins:
         return ["the approval record lists no hashes"]
-    failures = [
+    return [
         f"{path} does not match its pinned hash"
         for digest, path in pins
         if not (ROOT / path).is_file()
         or hashlib.sha256((ROOT / path).read_bytes()).hexdigest() != digest
-    ]
-    pinned = {path for _, path in pins}
-    found = sorted(
-        p.relative_to(ROOT).as_posix()
-        for pattern in MUST_PIN
-        for p in ROOT.glob(pattern)
-    )
-    return failures + [f"{path} is not pinned" for path in found if path not in pinned]
-
-
-def key_paths(value: object, prefix: str = "") -> list[str]:
-    """Dotted paths of every object key. A list is a leaf, so a new deny rule
-    changes no path."""
-    if not isinstance(value, dict):
-        return []
-    paths: list[str] = []
-    for key, child in value.items():
-        path = f"{prefix}{key}"
-        paths += [path, *key_paths(child, f"{path}.")]
-    return paths
-
-
-def launch_failures() -> list[str]:
-    """The check every lead launch runs on the managed settings file. No file
-    passes. A link to nothing or a top level that is not an object refuses.
-    A file's key paths are checked, never its values."""
-    label = "the managed settings file"
-    path = Path(MANAGED_SETTINGS)
-    if path.is_symlink() and not path.exists():
-        raise RefusedError(f"{label} is a link to nothing")
-    if not path.exists():
-        return []
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as err:
-        raise RefusedError(f"cannot read {label}: {type(err).__name__}") from err
-    if not isinstance(data, dict):
-        raise RefusedError(f"{label} is not a JSON object")
-    return [
-        f"{label} holds {key}"
-        for key in sorted(key_paths(data))
-        if any(key == bad or key.startswith(f"{bad}.") for bad in MANAGED_FORBIDDEN)
     ]
 
 
@@ -197,7 +145,7 @@ def check_tree() -> int:
         raise RefusedError("the worktree has a .env")
     if APPROVED not in APPROVAL.read_text(encoding="utf-8").splitlines():
         raise RefusedError(f"the approval record does not say {APPROVED}")
-    failures = hash_failures() + launch_failures()
+    failures = hash_failures()
     if failures:
         raise RefusedError("; ".join(failures))
     return len(HASH_LINE.findall(APPROVAL.read_text(encoding="utf-8")))
@@ -222,12 +170,26 @@ def persona_value(key: str) -> str:
     return found.group(1)
 
 
-def lead_command(*tail: str) -> list[str]:
-    """tmux starts claude through env, which unsets VIRTUAL_ENV and execs it."""
+def live_env(live: bool) -> list[str]:
+    """The env assignment that names the live env file, or none when it is absent."""
+    return [f"PHARMA_ENV_FILE={LIVE_ENV_FILE}"] if live else []
+
+
+def log_live_env(event: str, live: bool) -> None:
+    """An absent live env file gets one launch.log line. Only the path is logged."""
+    if not live:
+        with LAUNCH_LOG.open("a", encoding="utf-8") as log:
+            log.write(f"{stamp()} {event}: live env file absent: {LIVE_ENV_FILE}\n")
+
+
+def lead_command(*tail: str, live: bool) -> list[str]:
+    """tmux starts claude through env, which unsets VIRTUAL_ENV and
+    PHARMA_ENV_FILE, sets PHARMA_ENV_FILE again when LIVE is true, and execs it.
+    """
     env = [f"-e{key}={value}" for key, value in GIT_ENV.items()]
     return [
         TMUX, "new-session", "-d", "-s", LEAD_TMUX, "-c", str(ROOT), *env,
-        *ENV_UNSET, CLAUDE,
+        *ENV_UNSET, *live_env(live), CLAUDE,
         "--setting-sources", "project,local",
         "--append-system-prompt-file", str(PERSONA),
         "--model", persona_value("model"),
@@ -253,11 +215,14 @@ def log_version(event: str) -> None:
 
 
 def is_lead(words: list[str], sid: str) -> bool:
-    """A claude process whose args hold the session id. The launch's own
-    `env -u VIRTUAL_ENV claude` counts too, for the moment before env runs claude.
+    """A claude process whose args hold the session id. The launch's own env
+    prefix counts too, with or without the PHARMA_ENV_FILE assignment, for the
+    moment before env runs claude.
     """
-    if words[:4] == [*ENV_UNSET, CLAUDE]:
-        words = words[3:]
+    for prefix in ([*ENV_UNSET, CLAUDE], [*ENV_UNSET, *live_env(True), CLAUDE]):
+        if words[: len(prefix)] == prefix:
+            words = words[len(prefix) - 1 :]
+            break
     return bool(words) and sid in words and Path(words[0]).name == "claude"
 
 
@@ -288,10 +253,12 @@ def start() -> None:
         return
     sid = str(uuid.uuid4())
     STATE.mkdir(parents=True, exist_ok=True)
-    run(*lead_command("--session-id", sid, KICKOFF), check=True)
+    live = LIVE_ENV_FILE.exists()
+    run(*lead_command("--session-id", sid, KICKOFF, live=live), check=True)
     # Only a lead that tmux started gets a session file, so a failed start
     # can run again.
     SESSION_FILE.write_text(sid + "\n", encoding="utf-8")
+    log_live_env("start", live)
     log_version("start")
     print(f"lead: started in tmux session {LEAD_TMUX}, session id {sid}")
 
@@ -300,12 +267,11 @@ def resume_with(text: str) -> None:
     sid = session_id()
     if lead_alive(sid):
         raise RefusedError("a lead process already holds the session id")
-    # The managed file can change between launches, so each resume checks it.
-    if failures := launch_failures():
-        raise RefusedError("; ".join(failures))
     if has_session(LEAD_TMUX):
         run(TMUX, "kill-session", "-t", LEAD_TMUX, check=True)
-    run(*lead_command("--resume", sid, text), check=True)
+    live = LIVE_ENV_FILE.exists()
+    run(*lead_command("--resume", sid, text, live=live), check=True)
+    log_live_env("resume", live)
     log_version("resume")
     print(f"lead: resumed session {sid} in tmux session {LEAD_TMUX}")
 

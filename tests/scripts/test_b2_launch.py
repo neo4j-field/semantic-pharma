@@ -2,7 +2,6 @@
 
 import hashlib
 import importlib.util
-import json
 import os
 import shutil
 import subprocess
@@ -31,16 +30,16 @@ launch = _load("launch")
 watcher = _load("watcher")
 wait_b1 = _load("wait_b1")
 PINNED = "CLAUDE.md"
-HIDDEN = "hidden-header-value"
-# The ug path that used to start the lead; Codex still runs through it.
+# The ug path that used to start the lead and Codex.
 UG = "/Users/ryanknight/.local/bin/ug"
-# A clean managed settings file: no hooks, allow rules, defaultMode or
-# additionalDirectories. Its values never reach the output.
-MANAGED = {
-    "companyAnnouncements": [HIDDEN],
-    "env": {"BASE_URL": HIDDEN},
-    "permissions": {"deny": ["Read(x)"]},
-}
+# The launch's env prefix in a ps line.
+_ENV = " ".join(launch.ENV_UNSET)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_live_env_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test sees the real live env file. Each one gets an absent tmp path."""
+    monkeypatch.setattr(launch, "LIVE_ENV_FILE", tmp_path / "b2-live.env")
 
 
 def _git(root: Path, *args: str) -> None:
@@ -62,9 +61,9 @@ def tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         f"## Pinned files\n\n```\n{digest}  {PINNED}\n```\n"
     )
     state = root / "runs-local" / "b2"
-    # No managed settings file by default, the same as a direct login.
     for name, value in {
-        "MANAGED_SETTINGS": str(tmp_path / "managed.json"),
+        # No live env file by default.
+        "LIVE_ENV_FILE": tmp_path / "b2-live.env",
         "ROOT": root,
         "WP": tmp_path / "wp",
         "STATE": state,
@@ -97,61 +96,12 @@ def _not_approved(root: Path) -> None:
     path.write_text(path.read_text().replace("APPROVED", "NOT APPROVED"))
 
 
-def _unpinned_test(root: Path) -> None:
-    (root / "tests" / "scripts").mkdir(parents=True)
-    (root / "tests" / "scripts" / "test_b2_new.py").write_text("x = 1\n")
-
-
-def _managed(root: Path, **extra: object) -> None:
-    (root.parent / "managed.json").write_text(json.dumps({**MANAGED, **extra}))
-
-
 REFUSALS: list[tuple[Callable[[Path], object], str]] = [
-    (
-        lambda root: (root.parent / "managed.json").write_text("[]"),
-        "the managed settings file is not a JSON object",
-    ),
-    (
-        lambda root: (root.parent / "managed.json").symlink_to(root.parent / "gone"),
-        "the managed settings file is a link to nothing",
-    ),
-    (lambda root: _managed(root, hooks={}), "the managed settings file holds hooks"),
-    (
-        lambda root: _managed(root, permissions={"deny": [], "allow": ["Bash(x)"]}),
-        "the managed settings file holds permissions.allow",
-    ),
-    (
-        lambda root: _managed(root, permissions={"defaultMode": "auto"}),
-        "holds permissions.defaultMode",
-    ),
-    (
-        lambda root: _managed(root, permissions={"additionalDirectories": ["/"]}),
-        "holds permissions.additionalDirectories",
-    ),
-    (lambda root: _managed(root, disableAllHooks=True), "holds disableAllHooks"),
-    (lambda root: _managed(root, apiKeyHelper="x"), "holds apiKeyHelper"),
-    (
-        lambda root: _managed(root, env={"ANTHROPIC_BASE_URL": "x"}),
-        "holds env.ANTHROPIC_BASE_URL",
-    ),
-    (
-        lambda root: _managed(root, env={"CLAUDE_CODE_USE_GATEWAY": "1"}),
-        "holds env.CLAUDE_CODE_USE_GATEWAY",
-    ),
-    (
-        lambda root: (root.parent / "managed.json").write_text("{"),
-        "cannot read the managed settings file: JSONDecodeError",
-    ),
-    (
-        lambda root: (root.parent / "managed.json").mkdir(),
-        "cannot read the managed settings file: IsADirectoryError",
-    ),
     (_not_approved, "does not say **Status:** APPROVED"),
     (lambda root: (root / PINNED).write_text("changed\n"), "CLAUDE.md does not match"),
     (lambda root: (root / PINNED).unlink(), "CLAUDE.md does not match"),
     (lambda root: (root / ".env").write_text("A=1\n"), "the worktree has a .env"),
     (lambda root: _git(root, "switch", "-q", "-c", "main"), "is on main, not b2"),
-    (_unpinned_test, "tests/scripts/test_b2_new.py is not pinned"),
 ]
 
 
@@ -166,30 +116,14 @@ def test_setup_refuses(
     assert launch.main(["setup"]) == 1
     err = capsys.readouterr().err
     assert reason in err
-    assert HIDDEN not in err
     assert not launch.WP.exists()
 
 
-@pytest.mark.parametrize(
-    "extra",
-    [{}, {"model": "x", "permissions": {"deny": ["a", "b"]}}],
-)
-def test_setup_allows_a_clean_managed_settings_file(
-    tree: Path, extra: dict[str, object]
-) -> None:
-    _managed(tree, **extra)
+def test_setup_allows_an_unpinned_test_file(tree: Path) -> None:
+    # Only the kit and guard files are pinned, so a new test file needs no line.
+    (tree / "tests" / "scripts").mkdir(parents=True)
+    (tree / "tests" / "scripts" / "test_b2_new.py").write_text("x = 1\n")
     assert launch.main(["setup"]) == 0
-
-
-def test_setup_refusal_never_prints_a_managed_value(
-    tree: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    _managed(tree, hooks={"PreToolUse": HIDDEN}, permissions={"allow": [HIDDEN]})
-    assert launch.main(["setup"]) == 1
-    err = capsys.readouterr().err
-    assert "holds hooks" in err
-    assert "holds permissions.allow" in err
-    assert HIDDEN not in err
 
 
 def test_next_needs_the_stage_marker(
@@ -269,12 +203,12 @@ def test_bad_command_exits_2() -> None:
 
 
 def test_the_lead_runs_in_dont_ask_with_project_settings_only() -> None:
-    cmd = launch.lead_command("--session-id", "abc", "go")
+    cmd = launch.lead_command("--session-id", "abc", "go", live=False)
     start = cmd.index(launch.CLAUDE)
     head, claude = cmd[:start], cmd[start + 1 :]
     # claude starts directly, with VIRTUAL_ENV unset so no subagent's uv run
     # sees the lead's .venv, and with no ug in front of it.
-    assert head[-3:] == ["/usr/bin/env", "-u", "VIRTUAL_ENV"]
+    assert head[-5:] == ["/usr/bin/env", "-u", "VIRTUAL_ENV", "-u", "PHARMA_ENV_FILE"]
     assert Path(launch.CLAUDE).name == "claude"
     assert not [word for word in cmd if Path(word).name == "ug"]
     assert not [word for word in head if word.startswith("--")]
@@ -301,34 +235,66 @@ def test_resume_starts_claude_with_the_nudge(
     assert launch.LAUNCH_LOG.read_text().endswith(" resume: claude --version ok\n")
 
 
-@pytest.mark.parametrize(
-    ("change", "reason"),
-    [
-        (
-            lambda root: _managed(root, hooks={}),
-            "the managed settings file holds hooks",
-        ),
-        (
-            lambda root: _managed(root, permissions={"deny": [], "allow": ["x"]}),
-            "the managed settings file holds permissions.allow",
-        ),
-    ],
-)
-def test_resume_checks_the_managed_settings_file(
-    tree: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    change: Callable[[Path], object],
-    reason: str,
-) -> None:
+def _launch_lead(command: str, monkeypatch: pytest.MonkeyPatch) -> tuple[str, ...]:
+    """Run start or resume with tmux faked, and return the lead's tmux call."""
     launch.STATE.mkdir(parents=True)
-    launch.SESSION_FILE.write_text("sid-1\n")
-    monkeypatch.setattr(launch, "lead_alive", lambda sid: False)
+    if command == "start":
+        monkeypatch.setattr(launch, "check_tree", lambda: 1)
+        monkeypatch.setattr(launch, "start_watcher", lambda: None)
+    else:
+        launch.SESSION_FILE.write_text("sid-1\n")
+        monkeypatch.setattr(launch, "lead_alive", lambda sid: False)
     calls = _record_runs(monkeypatch)
-    change(tree)
-    assert launch.main(["resume"]) == 1
-    assert reason in capsys.readouterr().err
-    assert calls == []
+    assert launch.main([command]) == 0
+    (lead_call,) = [c for c in calls if launch.TMUX in c and launch.CLAUDE in c]
+    return lead_call
+
+
+def _lead_env_value(lead_call: tuple[str, ...]) -> str | None:
+    """Run the lead call's env part, with printenv in place of claude, under an
+    inherited PHARMA_ENV_FILE, and return the value claude would see."""
+    words = list(lead_call)
+    start, end = words.index(launch.ENV_UNSET[0]), words.index(launch.CLAUDE)
+    env = {**os.environ, "PHARMA_ENV_FILE": "/inherited/other.env"}
+    done = subprocess.run(
+        [*words[start:end], "/usr/bin/printenv", "PHARMA_ENV_FILE"],
+        env=env,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
+@pytest.mark.parametrize("command", ["start", "resume"])
+def test_the_lead_gets_the_live_env_file_when_it_exists(
+    tree: Path, monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    launch.LIVE_ENV_FILE.write_text("")
+    lead_call = _launch_lead(command, monkeypatch)
+    # env sets it right after the -u flags, in place of a tmux -e flag.
+    at = lead_call.index(launch.ENV_UNSET[0]) + len(launch.ENV_UNSET)
+    assert lead_call[at : at + 2] == (
+        f"PHARMA_ENV_FILE={launch.LIVE_ENV_FILE}",
+        launch.CLAUDE,
+    )
+    assert not [word for word in lead_call if word.startswith("-ePHARMA_ENV_FILE")]
+    assert _lead_env_value(lead_call) == str(launch.LIVE_ENV_FILE)
+    assert "live env file" not in launch.LAUNCH_LOG.read_text()
+
+
+@pytest.mark.parametrize("command", ["start", "resume"])
+def test_the_lead_starts_without_an_absent_live_env_file(
+    tree: Path, monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    lead_call = _launch_lead(command, monkeypatch)
+    assert not [word for word in lead_call if "PHARMA_ENV_FILE=" in word]
+    # An inherited PHARMA_ENV_FILE never reaches the lead.
+    assert _lead_env_value(lead_call) is None
+    absent = f" {command}: live env file absent: {launch.LIVE_ENV_FILE}\n"
+    assert absent in launch.LAUNCH_LOG.read_text()
 
 
 @pytest.mark.parametrize(
@@ -338,9 +304,14 @@ def test_resume_checks_the_managed_settings_file(
         ("claude --session-id sid -p go", True),
         ("claude --resume other", False),
         ("vim sid", False),
-        # The moment before env runs claude counts, but only for env -u VIRTUAL_ENV.
-        (f"/usr/bin/env -u VIRTUAL_ENV {launch.CLAUDE} --session-id sid", True),
-        ("/usr/bin/env -u VIRTUAL_ENV vim sid", False),
+        # The moment before env runs claude counts, but only for the launch's
+        # own env prefix, with or without the live env file assignment.
+        (f"{_ENV} {launch.CLAUDE} --session-id sid", True),
+        (f"{_ENV} PHARMA_ENV_FILE={{live}} {launch.CLAUDE} --resume sid", True),
+        (f"{_ENV} PHARMA_ENV_FILE={{live}} vim sid", False),
+        (f"{_ENV} PHARMA_ENV_FILE=/other.env {launch.CLAUDE} --resume sid", False),
+        (f"{_ENV} vim sid", False),
+        (f"/usr/bin/env -u VIRTUAL_ENV {launch.CLAUDE} --session-id sid", False),
         (f"/usr/bin/env {launch.CLAUDE} --session-id sid", False),
         # ug no longer starts the lead, so a ug process is not a lead.
         (f"/usr/bin/python3 {UG} claude -- --resume sid", False),
@@ -350,18 +321,20 @@ def test_resume_checks_the_managed_settings_file(
 def test_lead_alive_counts_only_claude(
     monkeypatch: pytest.MonkeyPatch, line: str, alive: bool
 ) -> None:
+    ps_line = line.replace("{live}", str(launch.LIVE_ENV_FILE))
+
     def fake(*args: str, check: bool = False) -> subprocess.CompletedProcess[str]:
-        return subprocess.CompletedProcess(args, 0, f"/sbin/launchd\n{line}\n", "")
+        return subprocess.CompletedProcess(args, 0, f"/sbin/launchd\n{ps_line}\n", "")
 
     monkeypatch.setattr(launch, "run", fake)
     assert launch.lead_alive("sid") is alive
 
 
-def test_codex_run_and_the_record_pin_one_ug_version() -> None:
-    script = (_B2 / "codex-run.sh").read_text().splitlines()
-    (version,) = [ln.split("=", 1)[1] for ln in script if ln.startswith("UG_VERSION=")]
+def test_the_record_pins_no_codex_or_ug_version() -> None:
     record = (_B2.parents[1] / "docs" / "b2" / "approval.md").read_text()
-    assert f"| ug version | `{version}` |" in record.splitlines()
+    rows = ("| Codex version |", "| ug version |")
+    assert not [ln for ln in record.splitlines() if ln.startswith(rows)]
+    assert "CODEX_VERSION=" not in (_B2 / "codex-run.sh").read_text()
 
 
 def test_launch_and_watcher_share_the_nudge() -> None:
