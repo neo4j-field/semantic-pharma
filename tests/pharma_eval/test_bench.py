@@ -83,7 +83,7 @@ def _fake_setup(
         arm_prompts={Arm.WAREHOUSE: "warehouse"},
         registries={Arm.WAREHOUSE: ToolRegistry()},
         principals=load_principals(root / "eval/config/principals.yaml"),
-        llm=llm,  # type: ignore[arg-type]
+        llm=llm,
         as_of="2026-10-01",
     )
     monkeypatch.setattr(cli, "open_runner", lambda *args: nullcontext(runner))
