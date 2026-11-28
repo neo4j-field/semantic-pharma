@@ -8,8 +8,8 @@ from typing import Any
 import pytest
 
 from pharma_eval.agent.base_tools import BaseTools
-from pharma_eval.agent.cli import _print_record
 from pharma_eval.agent.cli import main as eval_main
+from pharma_eval.agent.cli import print_record
 from pharma_eval.agent.config import (
     ConfigError,
     HarnessConfig,
@@ -153,10 +153,8 @@ def test_runner_records_infra_errors_and_reruns(root: Path, tmp_path: Path) -> N
     records = failing.run_all(schedule)
     assert len(records) == 3
     assert all(r.infra_error and "LLMError" in r.infra_error for r in records)
-    assert failing.failed_ids() == {"B1_W_Q2_r1"}
     fixed = _runner(root, tmp_path, ScriptedLLM([text_response("ok")]))
-    assert len(fixed.run_all(schedule, only_failed=True)) == 1
-    assert fixed.failed_ids() == set()
+    assert len(fixed.run_all(schedule)) == 1
     assert fixed.run_all(schedule) == []
     assert len(read_runs(fixed.runs_path)) == 4
 
@@ -231,7 +229,6 @@ def test_runner_goes_on_after_a_run_over_the_context_window(
         assert record.sql_queries == 1
     assert read_runs(runner.runs_path) == records
     assert runner.completed_ids() == {"B1_W_Q1_r1", "B1_W_Q2_r1"}
-    assert runner.failed_ids() == set()
     # A restart skips both runs.
     assert runner.run_all(schedule) == []
     raw = (tmp_path / records[0].raw_path).read_text().splitlines()
@@ -244,7 +241,7 @@ def test_run_progress_names_a_run_over_the_context_window(
     question = load_questions(root / "eval/questions/questions.yaml").by_id("Q1")
     runner = _runner(root, tmp_path, OutgrowsTheWindowLLM())
     record = runner.run_one(RunSpec("B1", Arm.WAREHOUSE, question, 1))
-    _print_record(record)
+    print_record(record)
     assert capsys.readouterr().out.rstrip().endswith(f" {CONTEXT_TOO_LONG}")
 
 
@@ -296,7 +293,7 @@ def test_rerun_refuses_changed_batch_inputs(
         case "catalog_settings":
             monkeypatch.setenv("PHARMA_DBX_DATA_CATALOG", "another_data")
     with pytest.raises(ConfigError, match=setting):
-        retry.run_all([spec], only_failed=True)
+        retry.run_all([spec])
     assert not llm.requests
     assert read_runs(retry.runs_path) == [previous]
 
@@ -314,7 +311,7 @@ def test_rerun_accepts_a_transcript_written_before_model_settings_were_recorded(
     transcript_path.write_text(json.dumps(legacy))
 
     retry = _runner(root, tmp_path, ScriptedLLM([text_response("recovered")]))
-    [record] = retry.run_all([spec], only_failed=True)
+    [record] = retry.run_all([spec])
     assert record.final_answer == "recovered"
     assert record.transcript_path != failed.transcript_path
     assert read_runs(retry.runs_path) == [failed, record]

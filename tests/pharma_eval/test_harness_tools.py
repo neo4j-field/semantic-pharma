@@ -139,4 +139,4 @@ def test_runner_safety_net_records_unmapped_errors(root: Path, tmp_path: Path) -
     question = load_questions(root / "eval/questions/questions.yaml").by_id("Q1")
     [record] = runner.run_all([RunSpec("B1", Arm.WAREHOUSE, question, 1)])
     assert record.infra_error == "KeyError: 'driver bug'"
-    assert runner.failed_ids() == {record.run_id}
+    assert runner.completed_ids() == set()

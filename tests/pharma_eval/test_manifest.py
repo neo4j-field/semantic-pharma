@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from pharma_eval import bench
 from pharma_eval.agent.config import ConfigError, HarnessConfig
 from pharma_eval.agent.manifest import (
     Manifest,
@@ -22,6 +23,7 @@ from pharma_eval.agent.manifest import (
     write_manifest,
 )
 
+from ._harness_fakes import _plan
 from .scores_fixtures import _record
 
 SPACE = "space-1"
@@ -83,7 +85,7 @@ def test_manifest_file_is_validated(
     path.write_text(json.dumps(data), encoding="utf-8")
     if field is not None:
         with pytest.raises(ConfigError, match=field):
-            check_manifest(path, HARNESS, SPACE, tmp_path)
+            check_manifest(path, HARNESS, SPACE, tmp_path, tmp_path)
         return
     assert json.loads(Manifest.model_validate(data).model_dump_json()) == MANIFEST
 
@@ -129,17 +131,32 @@ def test_run_start_stops_on_the_first_manifest_difference(
     stop: str | None,
 ) -> None:
     """The check compares the tree with the manifest's commit, not HEAD."""
-    path = repo.parent / "m.json"
-    write_manifest(path, HARNESS, SPACE, repo.parent / "holdout", repo)
+    path, holdout = repo.parent / "m.json", repo.parent / "holdout"
+    write_manifest(path, HARNESS, SPACE, holdout, repo)
     _files(repo.parent, files)
     _git(repo, "commit", "-qam", "edit", "--allow-empty")
     if stop is None:
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
-        assert check_manifest(path, setup, space, repo) == digest
+        assert check_manifest(path, setup, space, holdout, repo) == digest
         return
     with pytest.raises(ConfigError, match=stop) as exc:
-        check_manifest(path, setup, space, repo)
+        check_manifest(path, setup, space, holdout, repo)
     assert "\n" not in str(exc.value)
+
+
+def test_manifest_command_writes_the_plans_manifest(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path, holdout = repo.parent / "m.json", repo.parent / "holdout"
+    plan = _plan(repo.parent, holdout_dir=str(holdout))
+    monkeypatch.chdir(repo)
+    monkeypatch.setenv("PHARMA_GENIE_SPACE_ID", SPACE)
+    monkeypatch.setattr(bench, "load_harness_config", lambda path: HARNESS)
+    args = bench.build_parser().parse_args(["manifest", "--plan", str(plan)])
+    assert bench.cmd_manifest(args) == 0
+    assert capsys.readouterr().out == f"{path}\n"
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    assert check_manifest(path, HARNESS, SPACE, holdout, repo) == digest
 
 
 def test_manifest_is_written_only_for_a_clean_tree(repo: Path) -> None:

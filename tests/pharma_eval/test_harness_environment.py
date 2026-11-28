@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from pharma_eval import bench
 from pharma_eval.agent import arm_adapters, cli
 from pharma_eval.agent.config import (
     NEO4J_KEYS,
@@ -23,7 +24,6 @@ from pharma_eval.agent.config import (
 )
 from pharma_eval.questions import load_questions
 from pharma_eval.records import Arm, Role
-from pharma_semantic.shared.cli_common import EXIT_CONFIG
 
 from ._harness_fakes import (
     DBX_PATH,
@@ -34,6 +34,7 @@ from ._harness_fakes import (
     SECRET,
     _harness,
     _keys_of,
+    _passed_the_check,
     _PassedCheckError,
     _role_env,
     _run_args,
@@ -259,61 +260,47 @@ def test_cmd_run_requires_only_what_the_run_uses(
     root: Path,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
     no_credentials: dict[Role, Principal],
 ) -> None:
     """An arm W run of one question needs the Databricks SQL endpoint, that role's
     keys and the AI Gateway profile, and nothing else: no Genie space and no Neo4j."""
     role = load_questions(root / "eval/questions/questions.yaml").by_id("Q1").role
-    args = _run_args(root, tmp_path, "--arms", "W", "--ids", "Q1")
+    args = _run_args(tmp_path, "W")
     with pytest.raises(ConfigError) as exc:
-        cli.cmd_run(args)
+        bench.cmd_run(args)
     keys = {*no_credentials[role].credential_keys}
     assert _keys_of(str(exc.value)) == keys | {
         "DATABRICKS_HOST",
         DBX_PATH,
         "DATABRICKS_CONFIG_PROFILE",
     }
-    # With them set, the check passes and the run goes on to build its backends.
+    # With them set, and the manifest the run's own, the check passes and the run
+    # goes on to build its backends.
     for key in keys | {
         "DATABRICKS_WAREHOUSE_ID",
         "DATABRICKS_CONFIG_PROFILE",
+        "PHARMA_GENIE_SPACE_ID",
     }:
         monkeypatch.setenv(key, SECRET)
     monkeypatch.setenv("DATABRICKS_HOST", HOST)
-
-    def passed_the_check(endpoint: object) -> None:
-        raise _PassedCheckError
-
-    monkeypatch.setattr(cli, "databricks_backend", passed_the_check)
+    monkeypatch.setattr(cli, "check_manifest", lambda *args: "manifest-hash")
+    monkeypatch.setattr(cli, "databricks_backend", _passed_the_check)
     with pytest.raises(_PassedCheckError):
-        cli.cmd_run(args)
-    # A bad option or manifest is a config error before any backend connects.
-    monkeypatch.setenv("PHARMA_GENIE_SPACE_ID", SECRET)
-    run = ["run", "--batch", "B1", "--questions", str(args.questions[0]), "--ids", "Q1"]
-    for bad, field in (
-        (["--replicates", "0"], "sections"),
-        (["--arms", "W", "W"], "arms"),
-        (["--ids", "Q1", "Q1"], "questions"),
-        (["--manifest", str(tmp_path / "none.json")], "none.json"),
-    ):
-        assert cli.main([*run, "--arms", "W", *bad]) == EXIT_CONFIG
-        assert field in capsys.readouterr().err
+        bench.cmd_run(args)
 
 
 def test_cmd_run_arm_n_lists_neo4j_keys(
-    root: Path, tmp_path: Path, no_credentials: dict[Role, Principal]
+    tmp_path: Path, no_credentials: dict[Role, Principal]
 ) -> None:
-    args = _run_args(root, tmp_path, "--arms", "N", "--ids", "Q1")
+    args = _run_args(tmp_path, "N")
     with pytest.raises(ConfigError) as exc:
-        cli.cmd_run(args)
+        bench.cmd_run(args)
     listed = _keys_of(str(exc.value))
     assert set(NEO4J_KEYS) <= listed
     assert "PHARMA_GENIE_SPACE_ID" not in listed
 
 
 def test_cmd_run_arm_d_lists_the_genie_space_without_values(
-    root: Path,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     no_credentials: dict[Role, Principal],
@@ -322,9 +309,9 @@ def test_cmd_run_arm_d_lists_the_genie_space_without_values(
     is never shown."""
     for name in ("DATABRICKS_HOST", "DATABRICKS_HTTP_PATH"):
         monkeypatch.setenv(name, SECRET)
-    args = _run_args(root, tmp_path, "--arms", "D", "--ids", "Q1")
+    args = _run_args(tmp_path, "D")
     with pytest.raises(ConfigError) as exc:
-        cli.cmd_run(args)
+        bench.cmd_run(args)
     message = str(exc.value)
     listed = _keys_of(message)
     assert "PHARMA_GENIE_SPACE_ID" in listed
