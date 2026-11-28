@@ -4,30 +4,27 @@
 
 ## Goal
 
-Write the bodies of three approved live scripts in `scripts/live/`. Today each is a stub that refuses to run. The lead runs them from its own worktree at step C-3 and again at C-7. Each body calls code that already exists and copies none of its logic, the same way `scripts/live/regenerate_data.py` calls the generator.
+Write the bodies of two approved live scripts in `scripts/live/`. Today each is a stub that refuses to run. The lead runs them from its own worktree at step C-3 and again at C-7. Each body calls code that already exists and copies none of its logic, the same way `scripts/live/regenerate_data.py` calls the generator.
 
 - `reload_warehouses.py`, the approved action "Reload both warehouses": load `data/` into Databricks `pharma_demo` and the Fabric Lakehouse `SUPPLY_DEMO`, then verify both against the manifest. Reuse the code behind `pharma-load databricks`, `pharma-load fabric` and `pharma-load verify` in `src/pharma_load/cli.py`.
 - `redeploy_genie.py`, the approved action "Redeploy Genie": run only the Genie part of the Databricks deploy plan, built in memory from `data/manifest.json` and `data/`. Reuse `pharma_semantic.databricks.deploy` and the plan builder in `pharma_semantic.databricks.compile`. Find the plan section or step that creates or updates the Genie space, and run only that.
-- `reset_aura.py`, the approved action "Reset Aura": wipe the scored Neo4j instance, load the knowledge layer and write the snapshot. Reuse `run_reset` in `src/pharma_semantic/neo4j/cli.py`, with its identity gate. Aura is never paused.
-
-`deploy_layers.py` is not in this branch. A later branch `x-live-deploy` writes it, with the live key check.
+`deploy_layers.py` is not in this branch. A later branch `x-live-deploy` writes it, with the live key check. `reset_aura.py` left this branch at 16:23:54Z and goes to `x-live-aura`, by the ruling below.
 
 ## Acceptance rules
 
 1. **Guard first:** Each script calls `guard.require_ready()` before it loads a setting or a credential. When the guard refuses, no live call is made and nothing is written.
 2. **Shared warehouse:** `reload_warehouses.py` and `redeploy_genie.py` refuse, before any write, when the configured warehouse id is `SHARED_WAREHOUSE_ID` from `pharma_infra.databricks.warehouse`. `redeploy_genie.py` also refuses when the Genie space runs on that warehouse. Follow `scripts/live/federation_check.py` for both checks.
-3. **Fixed calls:** Each script takes no argument, option or flag. Each runs the existing code with the repo's `data/manifest.json` and `data/` under `guard.ROOT`, and the defaults that code already has. `reset_aura.py` uses the scored instance only, never the dev selector.
+3. **Fixed calls:** Each script takes no argument, option or flag. Each runs the existing code with the repo's `data/manifest.json` and `data/` under `guard.ROOT`, and the defaults that code already has.
 4. **Reload order:** `reload_warehouses.py` loads Databricks, then Fabric, then runs the verify for both platforms. A failed load stops the script with a nonzero exit before the next step.
 5. **Genie only:** `redeploy_genie.py` runs only the Genie step or section of the plan. Every other plan step stays unrun.
-6. **Aura gate:** `reset_aura.py` writes nothing unless `db.info()` returns the recorded id, which `run_reset` already checks. It never calls a pause.
-7. **One line per step:** Each script prints one line per step and a last line that names its result, such as the verify result, the Genie space id or the snapshot hash and path.
+6. Rule 6 moved to `x-live-aura` with `reset_aura.py`.
+7. **One line per step:** Each script prints one line per step and a last line that names its result, such as the verify result or the Genie space id.
 
 ## Paths
 
 ```paths
 scripts/live/reload_warehouses.py
 scripts/live/redeploy_genie.py
-scripts/live/reset_aura.py
 ```
 
 Matching tests go in `tests/scripts/`, in one new file such as `tests/scripts/test_live_ops.py`. Do not use the `test_b2_` prefix, because the launch script refuses an unpinned `test_b2_` file.
@@ -43,18 +40,18 @@ Only each script's own docstring. Keep each stub's first line, such as "Approved
 - Push `wp/x-live-ops` and run `uv run python scripts/b2/ci_wait.py wp/x-live-ops <full sha> --worktree <your full worktree path> < /dev/null` in the background. It must exit 0.
 - Do not run a live script yourself. The guard hook allows them only from the lead's worktree, and the lead runs them after the merge.
 
-size estimate: 220 changed lines
+size estimate: 380 changed lines
 
 ## Tests
 
-One test per rule, with the guard, the settings and every client patched. No test makes a live call, recorded or not. Rules 1 and 2 are one table-driven test over the three scripts. Rule 3 needs no test of its own: the rule 4, 5 and 6 tests check the paths and the instance they pass. Rule 7 is checked inside those same tests.
+One test per rule, with the guard, the settings and every client patched. No test makes a live call, recorded or not. Rules 1 and 2 are one table-driven test over the two scripts. Rule 3 needs no test of its own: the rule 4 and 5 tests check the paths they pass. Rule 7 is checked inside those same tests.
 
 ## Rulings already made
 
 - **Bodies are not pinned:** When the lead merges this branch, it records each body's sha256 in the audit log. A later change to a merged body is a `blocked.md` entry. So keep each body to the calls above.
-- **Expected Aura id:** `run_reset` needs the id that `db.info()` must return. Read it from the setting where the runbook `docs/runbooks/neo4j-aura.md` records it, through the existing settings code. If the only place for it is a file the rules forbid you to read, such as `.env` or `~/.config/semantic-pharma`, or no setting holds it, stop before you push and report. Do not add a setting.
+- **Split, 16:23:54Z:** The builder found that no setting holds the expected Aura id, so `reset_aura.py` moves to its own branch `x-live-aura`. Leave its stub as it is on b2. The size estimate rises from 220 to 380, to cover the two scripts as built.
+- **In-memory plan, 16:23:54Z:** `x-dbx-build-output` merged at b2 bbdc0b8, so `deploy` now takes `--manifest` and builds the plan in memory. After the lead's `merge b2`, `redeploy_genie.py` calls `deploy --manifest <root>/data/manifest.json --data <root>/data --section genie`, with no compile and no temporary folder. Pass each path the CLI defaults to a relative value, such as `--knowledge` and `--dev-questions`, as an absolute path under `guard.ROOT`.
 - **No new settings or dependencies:** Use only the settings and the clients the reused code already reads. A missing setting is a report, not a new setting.
-- **No Neo4j layer build here beyond the reset:** The reset loads the knowledge layer, so `deploy_layers.py` does not load Aura again.
 - **Never:** No call pauses Aura, touches warehouse `1ad956697a680c71`, deletes a resource or grants to a new principal.
 
 ## Key requirements

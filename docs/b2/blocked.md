@@ -31,6 +31,14 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
   2. The operator starts the lead with the Databricks settings `pharma-score` needs already in its launch env, and the lead runs C-1 as written.
   3. A ruling for a fixed live script that loads those settings the way the other live scripts do. The lead would brief it, and it needs its body approved.
 
+### BLK-18 2026-11-28T16:23:54Z C-3 Aura reset: the expected Aura id is not recorded where a script can read it
+
+- **What happened:** The `x-live-ops` builder found that no setting holds the `db.info()` id that the reset's identity gate must match. The runbook `docs/runbooks/neo4j-aura.md` records the ids only through operator steps that read `.env`. The B1 id file sits in the main checkout, which B2 does not use.
+- **Why it is a hard limit:** Recording the id needs the Aura credentials, which is the secrets limit. The lead never reads them.
+- **Lead ruling meanwhile:** `reset_aura.py` reads the bare id from the one-line file `~/projects/neo4j-field/semantic-pharma-b2-scratch/aura-b2.id`, and refuses before any connection when it is missing or empty. Branch `x-live-aura` builds that now, so the build does not wait.
+- **Effect:** The Aura reset at C-3 cannot run until the file exists. The rest of C-3 can go on.
+- **Needs from the operator:** Write the bare `db.info()` id of the scored Aura instance, and nothing else, to that file. Or give a different source for it.
+
 ## Closed
 
 ### BLK-16 2026-11-28T16:17:39Z C-1 B1 re-score: no writable copy of the input
