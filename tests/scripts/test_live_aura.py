@@ -103,9 +103,10 @@ def test_resets_scored_behind_the_recorded_id(
     root, id_file = _LIVE.parents[1], tmp_path / "aura-b2.id"
     id_file.write_text(f"  {DB_ID}\n", encoding="utf-8")
     script, other = _fake(monkeypatch, tmp_path, db_id="another-id")
-    with pytest.raises(ResetRefusedError) as refused:
+    with pytest.raises(SystemExit, match=r"gate refused the recorded id$") as refused:
         script.main()
-    shown = str(refused.value) + capsys.readouterr().out
+    assert isinstance(refused.value.__context__, ResetRefusedError)
+    shown = str(refused.value.code) + capsys.readouterr().out
     assert DB_ID not in shown
     assert "another-id" not in shown
     assert other.writes == []
@@ -126,5 +127,6 @@ def test_resets_scored_behind_the_recorded_id(
     assert cli.SNAPSHOT_OUT.read_text(encoding="utf-8") == "// snap\n"
     out = capsys.readouterr().out
     assert DB_ID not in out
+    assert "reset: instance scored, database id <recorded id>" in out.splitlines()
     assert out.splitlines()[-1] == f"done: snapshot abc123hash in {cli.SNAPSHOT_OUT}"
     assert len(out.splitlines()) == 7, out

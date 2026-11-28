@@ -124,8 +124,8 @@ def run_reset(
     connection. Nothing is written before the gate passes."""
     check_target(settings)
     with connect_fn(settings) as graph:
-        check_identity(graph, expected_id)
-        print(f"reset: instance {settings.instance}, identity gate passed")
+        db_id = check_identity(graph, expected_id)
+        print(f"reset: instance {settings.instance}, database id {db_id}")
         graph.write(WIPE_QUERY)
         runs = load(graph, plan, batch_size)
         print(f"ran {runs} statements")
