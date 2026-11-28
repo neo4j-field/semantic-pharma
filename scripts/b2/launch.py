@@ -11,10 +11,12 @@
 It never prompts, and every command is safe to repeat. setup and start check
 that the worktree is on b2, has no .env, and matches every pinned hash in the
 approval record, and that the record is approved. The lead starts as
-`claude` directly, with VIRTUAL_ENV unset, so no subagent's `uv run` sees the
-lead's .venv. Claude loads the OS-managed settings file in every session, so
-setup, start and every lead resume check it: no file passes, and a file that
-holds an allow rule, a hook, defaultMode or additionalDirectories is refused.
+`claude` directly, with VIRTUAL_ENV and PHARMA_ENV_FILE unset, so no
+subagent's `uv run` sees the lead's .venv. PHARMA_ENV_FILE is then set again
+from the live env file when it exists. Claude loads the OS-managed settings
+file in every session, so setup, start and every lead resume check it: no file
+passes, and a file that holds an allow rule, a hook, defaultMode or
+additionalDirectories is refused.
 The lead and the watcher run in detached tmux sessions. The lead runs in the
 dontAsk mode with only the project and local settings, a fixed session id and
 the launch git env, so no git command can prompt. When the live env file
