@@ -146,6 +146,7 @@
   - Holdout code stays untouched while the operator's holdout scope change is pending.
   - B-6 follows as `s-b1-schemas`, data only.
   - O-27 and O-28 wait for `wp/r-bench-run`.
+- 2026-11-28T06:29:10Z q-check-rerun: the brief said `check_questions.py` already imports `duck`, and it did not. The part 1 import test `tests/scripts/test_b2_duck.py` allows only four modules, and the builder's edit there was fenced out. Ruling: the brief now lists that test file, open only to add `"duck"` to `_ALLOWED_IMPORTS`. It is a brief error, not a scope change. No other open branch owns it.
 
 ## Later
 
