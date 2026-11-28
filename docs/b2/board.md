@@ -10,4 +10,6 @@
 
 **Queued, Track Q:** `q-check-facts`, `q-check-mix` and `q-check-rerun` follow `q-check-shapes` on the same file. Authoring starts after the business spec, the validator through `q-check-mix`, the data run and the author examples.
 
+**Queued, Tracks R and L:** `r-plan-model` and `l-certified-sql` start when `wp/l-one-sql-tool` merges. The `pharma-bench` command branch waits on BLK-3.
+
 **Totals:** not measured. The fast check prints no counts, and `find -exec wc` was denied. From `wc -l` on the source trees at f418b83: eval about 8,700 against 3,400, semantic about 13,000 against 5,100, data about 5,800 against 2,200. Every branch in those packages must not raise the package count.

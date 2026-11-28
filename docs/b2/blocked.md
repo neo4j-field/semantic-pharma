@@ -26,6 +26,15 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 - **Ruling:** The deletions merge without the config change. Brief rules 2 and 3 are cut down to the files a session can edit, and the config lines wait here.
 - **Needs from the operator:** Make the two-line edit on `b2` or `main`, or allow sessions to edit the file. Nothing else waits on it.
 
+### BLK-3 2026-11-28T00:39:55Z The `pharma-bench` command needs two `pyproject.toml` lines that the fence refuses
+
+- **What happened:** Proposal section 6 names one command, `pharma-bench run --plan eval/plans/b2.yaml`, and the allow list has `Bash(uv run pharma-bench run *)`. `pyproject.toml` has no `pharma-bench` entry point. The scope fence in the pinned `scripts/b2/fast_checks.py` lets a branch change `pyproject.toml` only by removing lines. The `eval-layers` import contract is exhaustive, so a new top-level module in `pharma_eval` also needs a line there.
+- **What is needed:** Two lines in `pyproject.toml`:
+  - under `[project.scripts]`: `pharma-bench = "pharma_eval.bench:main"`;
+  - in the `eval-layers` contract: `layers = ["bench", "scoring", "agent", "questions", "records", "holdout_key"]`. The runner calls the scorer at each section end, so it sits above `scoring`.
+- **What goes on meanwhile:** Track R builds the plan model, the run order, resume, the caps and the infra limit inside `pharma_eval.agent`, tested directly. Only the last R branch, the `pharma-bench` command and its section loop in `src/pharma_eval/bench.py`, waits on this entry.
+- **Needs from the operator:** Add the two lines on `b2` and re-pin if needed, or allow a branch to add them. Then the lead briefs the last R branch.
+
 ## Closed
 
 ### BLK-1 2026-11-27T22:10:39Z Builders cannot run git in their worktrees
