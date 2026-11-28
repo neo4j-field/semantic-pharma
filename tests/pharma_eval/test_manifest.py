@@ -34,6 +34,7 @@ MANIFEST = {
     "holdout_dir": "/sealed/holdout",
     "holdout_sha256": "b" * 64,
 }
+HARNESS = HarnessConfig(**SETUP)
 
 
 def _files(folder: Path, files: dict[str, str]) -> Path:
@@ -104,9 +105,6 @@ def test_holdout_hash_covers_each_path_and_its_bytes(
     second = _files(tmp_path / "two", dict(reversed(HOLDOUT.items())))
     change(second)
     assert (holdout_sha256(first) == holdout_sha256(second)) is same
-
-
-HARNESS = HarnessConfig(**SETUP)
 
 
 @pytest.mark.parametrize(

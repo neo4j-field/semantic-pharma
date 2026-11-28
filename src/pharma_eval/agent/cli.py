@@ -12,7 +12,10 @@ question file must sit under the option that matches its own holdout flag. A run
 requires only the endpoint settings and credentials of the services the selected
 arms and questions connect to (run_needs), and names every unset one in a single
 error. The base tools run on the Databricks warehouse only, where the Fabric supply
-tables are federated as supply_demo, so a run opens no Fabric connection.
+tables are federated as supply_demo, so a run opens no Fabric connection. With
+--manifest, a run stops before any backend connects when the run setup, the Genie
+space, the holdout hash or the tree outside docs/ differs from the manifest, and
+every record carries the manifest's SHA-256.
 
 The model calls go through the Databricks AI Gateway as the DATABRICKS_CONFIG_PROFILE
 profile, which the run checks for a token before it starts. A request the gateway
