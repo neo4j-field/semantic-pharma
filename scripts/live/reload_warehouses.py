@@ -1,9 +1,10 @@
 """Approved live action: reload both warehouses.
 
 The script calls guard.require_ready() first and loads nothing when the guard
-refuses. It then loads the settings and refuses the shared warehouse
-1ad956697a680c71 before any write. It runs ``pharma-load databricks``, then
-``pharma-load fabric``, then ``pharma-load verify`` for both platforms, each
+refuses or the Fabric driver's libssl is not OpenSSL 3. It then loads the
+settings and refuses the shared warehouse 1ad956697a680c71 before any write.
+It runs ``pharma-load databricks``, then ``pharma-load fabric``, then
+``pharma-load verify`` for both platforms, each
 with the repo's data/manifest.json and that command's other defaults. A step
 that exits nonzero stops the script with exit 1 before the next step.
 
@@ -16,6 +17,7 @@ import sys
 # name. Mypy's package bases name it scripts.live.guard instead.
 import guard  # type: ignore[import-not-found]
 
+from pharma_infra.core.openssl import require_openssl3
 from pharma_infra.databricks.warehouse import SHARED_WAREHOUSE_ID
 from pharma_load.cli import main as pharma_load
 from pharma_load.config import ConfigError, DatabricksSqlSettings
@@ -26,6 +28,7 @@ COMMANDS = ("databricks", "fabric", "verify")
 
 def main() -> None:
     guard.require_ready()
+    require_openssl3()
     print("guard passed")
     load_settings("reload_warehouses")
     try:
