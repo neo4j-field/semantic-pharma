@@ -1,33 +1,55 @@
-"""Report generator: per-arm and per-category tables with bootstrap intervals.
+"""B2 headline report: the primary metric, the paired gaps and the w_answerable table.
 
-Every mean weighs each question equally: it is the mean of per-question means. The
-bootstrap resamples questions with replacement and keeps all replicates of a drawn
-question together, so the interval reflects question-to-question variation. Arm
-differences are paired by question. Runs with an infra failure are counted and left
-out of every score statistic. Completed runs with no score are listed by name and
-left out too.
+All scored questions form one set. The report never reads the holdout column. A
+question's score for an arm is the mean ``strict`` over its runs, so each question
+has equal weight. A run flagged F1 counts as 0, as the scorer wrote it, and no run
+is dropped.
 
-Holdout runs never enter an eval table. The score tables and the governance and cost
-table come once for eval runs and once for holdout runs, and the drift and context
-window tables count eval runs only. The infra failure, unscored run and fairness
-flag tables cover both sets, and the unscored run and fairness flag tables have a
-holdout column.
+Every range is a percentile bootstrap over questions. A resample draws questions
+with replacement and keeps a question's runs together. Each table draws its
+resamples from the same seed, so table 2 pairs every gap on the same resamples.
+
+Table 2 tests D minus W, N minus W and D minus N. The two-sided p is
+2 x min(share of resamples <= 0, share >= 0), capped at 1. Holm's step-down adjusts
+the three at a family alpha of 0.05. H1 passes for a layer arm when its Holm test
+passes and its gap is above 0. H2 names one of four outcomes from its Holm test and
+its 90% range against the margin of plus or minus 0.10. Table 3 repeats the H1 gaps
+on the questions whose question file says ``w_answerable: true``. It is descriptive
+and outside Holm's correction.
 """
 
 from __future__ import annotations
 
-from collections import defaultdict
-from collections.abc import Mapping, Sequence
+from collections import Counter, defaultdict
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import numpy as np
+import yaml
+from pydantic import BaseModel, ConfigDict, ValidationError
 
-from pharma_eval.records import CONTEXT_TOO_LONG
-from pharma_eval.scoring.scores import INFRA_VERDICT
+from pharma_eval.agent.config import ConfigError
+from pharma_eval.records import Arm
 
-DEFAULT_BOOTSTRAP = 10_000
-REFERENCE_ARM = "W"
+N_BOOT = 10_000
+SEED = 298_895_000
+ALPHA = 0.05
+H2_MARGIN = 0.10
+COMPARISONS = (
+    (Arm.DATABRICKS, Arm.WAREHOUSE),
+    (Arm.NEO4J, Arm.WAREHOUSE),
+    (Arm.DATABRICKS, Arm.NEO4J),
+)
+NO_KNOWLEDGE_ARM = (
+    "B2 has no knowledge-only arm. So a layer win over arm W mixes access to the "
+    "knowledge with the platform that delivers it."
+)
+FLOOR = (
+    "Knowledge gaps for scored questions were never fixed after authoring, so layer "
+    "scores are a floor on what a tuned layer would reach."
+)
 
 
 @dataclass(frozen=True)
@@ -35,100 +57,97 @@ class Estimate:
     mean: float
     low: float
     high: float
-    questions: int
-    runs: int
 
     def cell(self) -> str:
-        if self.questions == 0:
-            return "n/a"
         return f"{self.mean:.3f} [{self.low:.3f}, {self.high:.3f}]"
 
 
-def bootstrap_ci(
-    values: Sequence[float],
-    *,
-    n_boot: int = DEFAULT_BOOTSTRAP,
-    seed: int = 0,
-    alpha: float = 0.05,
-) -> tuple[float, float, float]:
-    """Mean of ``values`` and a percentile bootstrap interval for that mean."""
-    data = np.asarray(values, dtype=float)
-    if data.size == 0:
-        return float("nan"), float("nan"), float("nan")
-    mean = float(data.mean())
-    if data.size == 1:
-        return mean, mean, mean
-    rng = np.random.default_rng(seed)
-    idx = rng.integers(0, data.size, size=(n_boot, data.size))
-    boots = data[idx].mean(axis=1)
-    low, high = np.quantile(boots, [alpha / 2, 1 - alpha / 2])
-    return mean, float(low), float(high)
+def _boots(values: np.ndarray) -> np.ndarray:
+    """The mean of each resample of ``values``, from the fixed seed."""
+    rng = np.random.default_rng(SEED)
+    idx = rng.integers(0, values.size, size=(N_BOOT, values.size))
+    means: np.ndarray = values[idx].mean(axis=1)
+    return means
 
 
-def _question_means(rows: Sequence[dict[str, Any]]) -> dict[str, float]:
-    groups: dict[str, list[float]] = defaultdict(list)
-    for row in rows:
-        groups[row["question"]].append(float(row["score"]))
-    return {q: sum(v) / len(v) for q, v in groups.items()}
+def _estimate(values: np.ndarray, boots: np.ndarray, level: float = 0.95) -> Estimate:
+    low, high = np.quantile(boots, [(1 - level) / 2, (1 + level) / 2])
+    return Estimate(float(values.mean()), float(low), float(high))
 
 
-def estimate(rows: Sequence[dict[str, Any]], *, n_boot: int, seed: int) -> Estimate:
-    means = _question_means(rows)
-    mean, low, high = bootstrap_ci(list(means.values()), n_boot=n_boot, seed=seed)
-    return Estimate(mean, low, high, len(means), len(rows))
+def p_value(boots: np.ndarray) -> float:
+    """Two-sided: a resample gap of exactly 0 counts on both sides."""
+    return min(1.0, 2 * min(float(np.mean(boots <= 0)), float(np.mean(boots >= 0))))
 
 
-def paired_difference(
-    rows_a: Sequence[dict[str, Any]],
-    rows_b: Sequence[dict[str, Any]],
-    *,
-    n_boot: int,
-    seed: int,
-) -> Estimate:
-    """Mean over shared questions of (arm a mean minus arm b mean), with an interval."""
-    a, b = _question_means(rows_a), _question_means(rows_b)
-    shared = sorted(a.keys() & b.keys())
-    diffs = [a[q] - b[q] for q in shared]
-    mean, low, high = bootstrap_ci(diffs, n_boot=n_boot, seed=seed)
-    return Estimate(mean, low, high, len(shared), len(rows_a) + len(rows_b))
+def holm(pvalues: Sequence[float]) -> list[float]:
+    """Holm's step-down adjusted p-values, in the input order."""
+    m = len(pvalues)
+    adjusted = [0.0] * m
+    running = 0.0
+    for rank, i in enumerate(sorted(range(m), key=pvalues.__getitem__)):
+        running = max(running, min(1.0, (m - rank) * pvalues[i]))
+        adjusted[i] = running
+    return adjusted
 
 
-def scored(rows: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
-    return [
-        r for r in rows if r.get("verdict") != INFRA_VERDICT and r.get("score") != ""
-    ]
-
-
-def unscored(rows: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Completed runs with no grader score."""
-    return [
-        r for r in rows if r.get("verdict") != INFRA_VERDICT and r.get("score") == ""
-    ]
-
-
-def split_replicates(
-    replicates: Sequence[int],
-) -> tuple[set[int], set[int], set[int]]:
-    """Early half, late half and the left-out middle of the replicate numbers.
-
-    Replicate numbers sort ascending. With an even count the lower half is early and
-    the upper half is late. With an odd count the middle replicate goes in neither
-    half, so both halves have the same size: with replicates 1 to 5, early is 1 and
-    2, late is 4 and 5, and 3 is left out. The report names the left-out replicate.
-    """
-    ordered = sorted(set(replicates))
-    half = len(ordered) // 2
-    early = set(ordered[:half])
-    late = set(ordered[len(ordered) - half :])
-    return early, late, set(ordered) - early - late
+def h2_outcome(holm_passes: bool, low: float, high: float) -> str:
+    """One of the four fixed H2 outcomes, from the Holm test and the 90% range."""
+    inside = -H2_MARGIN <= low and high <= H2_MARGIN
+    if holm_passes:
+        return "different but within the margin" if inside else "different"
+    return "equivalent" if inside else "inconclusive"
 
 
 def is_true(value: Any) -> bool:
     return str(value).strip().lower() in {"true", "1", "yes"}
 
 
-def _float(value: Any) -> float:
-    return float(value) if str(value).strip() else 0.0
+class _Tags(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    w_answerable: bool
+
+
+def w_answerable_tags(folder: Path, qids: Iterable[str]) -> dict[str, bool]:
+    """The ``w_answerable`` tag of each question, from ``<folder>/<qid>.yaml``."""
+    tags = {}
+    for qid in sorted(qids):
+        path = folder / f"{qid}.yaml"
+        if not path.is_file():
+            raise ConfigError(f"question {qid} has no file in {folder}")
+        try:
+            tags[qid] = _Tags.model_validate(
+                yaml.safe_load(path.read_text())
+            ).w_answerable
+        except ValidationError:
+            raise ConfigError(
+                f"{path}: w_answerable is missing or not a bool"
+            ) from None
+    return tags
+
+
+def _question_means(
+    rows: Sequence[Mapping[str, str]],
+) -> tuple[list[str], dict[Arm, np.ndarray]]:
+    """The question ids and, per arm, each question's mean strict in that order."""
+    groups: dict[tuple[str, str], list[float]] = defaultdict(list)
+    for row in rows:
+        try:
+            groups[row["agent"], row["question"]].append(float(row["strict"]))
+        except ValueError:
+            raise ConfigError(f"run {row['run_id']} has no strict score") from None
+    questions = sorted({q for _, q in groups})
+    missing = [f"{a}/{q}" for a in Arm for q in questions if (a, q) not in groups]
+    if missing:
+        raise ConfigError(f"no scored run for arm/question {missing}")
+    means = {a: np.array([np.mean(groups[a, q]) for q in questions]) for a in Arm}
+    return questions, means
+
+
+def _wtl(gap: np.ndarray) -> list[int]:
+    """Questions won, tied and lost. A tie is an equal per-question mean."""
+    return [int((gap > 0).sum()), int((gap == 0).sum()), int((gap < 0).sum())]
 
 
 def _table(header: Sequence[str], body: Sequence[Sequence[Any]]) -> list[str]:
@@ -137,258 +156,63 @@ def _table(header: Sequence[str], body: Sequence[Sequence[Any]]) -> list[str]:
     return lines
 
 
-def _context_section(ok: Sequence[dict[str, Any]], arms: Sequence[str]) -> list[str]:
-    """Runs that ended because the conversation no longer fit the context window,
-    out of the scored eval runs."""
-    lines = ["", "## Runs that outgrew the context window", ""]
-    lines.append(
-        "These runs ended when the conversation no longer fit the model's context "
-        "window. Each scores 0. Only eval "
-        "questions count; infra failures and holdout runs are left out."
-    )
-    lines.append("")
-    eval_rows = [r for r in ok if not is_true(r.get("holdout"))]
-    body = []
-    for arm in arms:
-        mine = [r for r in eval_rows if r["agent"] == arm]
-        too_long = sum(1 for r in mine if r.get("verdict") == CONTEXT_TOO_LONG)
-        body.append([arm, len(mine), too_long])
-    return lines + _table(["arm", "eval runs", "context too long"], body)
-
-
-def _drift_section(
-    ok: Sequence[dict[str, Any]], arms: Sequence[str], *, n_boot: int, seed: int
-) -> list[str]:
-    """Early against late replicates, on eval questions only."""
-    lines = ["", "## Early and late replicates", ""]
-    lines.append(
-        "Early runs are replicates in the lower half and late runs are replicates in "
-        "the upper half. A gap in arm D can show Genie Ontology drift. Only eval "
-        "questions count; holdout runs are left out."
-    )
-    eval_rows = [r for r in ok if not is_true(r.get("holdout"))]
-    early_set, late_set, middle = split_replicates(
-        [int(_float(r["replicate"])) for r in eval_rows]
-    )
-    if middle:
-        names = ", ".join(str(m) for m in sorted(middle))
-        lines.append(
-            f"The replicate count is odd, so replicate {names} sits in neither half."
-        )
-    lines.append("")
-    drift_body = []
-    for arm in arms:
-        mine = [r for r in eval_rows if r["agent"] == arm]
-        early = [r for r in mine if int(_float(r["replicate"])) in early_set]
-        late = [r for r in mine if int(_float(r["replicate"])) in late_set]
-        diff = paired_difference(late, early, n_boot=n_boot, seed=seed)
-        drift_body.append(
-            [
-                arm,
-                estimate(early, n_boot=n_boot, seed=seed).cell(),
-                estimate(late, n_boot=n_boot, seed=seed).cell(),
-                diff.cell(),
-            ]
-        )
-    return [*lines, *_table(["arm", "early", "late", "late - early"], drift_body)]
-
-
-def _unscored_section(rows: Sequence[dict[str, Any]]) -> list[str]:
-    lines = ["", "## Unscored runs", ""]
-    missing = unscored(rows)
-    if not missing:
-        return [*lines, "Every completed run has a score."]
-    lines.append(
-        f"{len(missing)} completed runs have no grader score. They are "
-        "left out of every score statistic."
-    )
-    body = [
-        [r.get("run_id", ""), r["agent"], r["question"], r.get("holdout", "")]
-        for r in sorted(missing, key=lambda r: str(r.get("run_id", "")))
-    ]
-    return [*lines, "", *_table(["run", "arm", "question", "holdout"], body)]
-
-
-def _fairness_section(
-    rows: Sequence[dict[str, Any]], audits: Mapping[str, dict[str, Any]]
-) -> list[str]:
-    """Runs whose audit.jsonl row carries flags, one table row per run."""
-    lines = ["", "## Fairness flags", ""]
-    lines.append(
-        "Arms W and N may not use the semantic layer. run_sql refuses their "
-        "statements that name pharma_semantic, read information_schema or the "
-        "system catalog, call IDENTIFIER(...) or TABLE_CHANGES(...), or run SHOW or "
-        "DESCRIBE. The auditor flags each one, so a flag usually marks a refused "
-        "attempt. A flag does not change a score. Each flagged run is reviewed by "
-        "hand and disclosed."
-    )
-    by_run = {r.get("run_id", ""): r for r in rows}
-    body = []
-    for run_id in sorted(audits):
-        flags = audits[run_id].get("flags") or []
-        if not flags:
-            continue
-        row = by_run.get(run_id, {})
-        what = "; ".join(
-            f"call {f.get('call_index')} {f.get('tool')}: {f.get('what')}"
-            for f in flags
-        )
-        body.append(
-            [
-                run_id,
-                row.get("agent", audits[run_id].get("arm", "")),
-                row.get("question", ""),
-                row.get("holdout", ""),
-                len(flags),
-                what,
-            ]
-        )
-    if not body:
-        return [*lines, "", "No run was flagged."]
-    header = ["run", "arm", "question", "holdout", "flags", "what"]
-    return [*lines, "", *_table(header, body)]
-
-
-def _governance_table(
-    completed: Sequence[dict[str, Any]], arms: Sequence[str]
-) -> list[str]:
-    gov_body = []
-    for arm in arms:
-        mine = [r for r in completed if r["agent"] == arm]
-        n = len(mine) or 1
-        violations = sum(int(_float(r["governance_violations"])) for r in mine)
-        runs_with = sum(1 for r in mine if _float(r["governance_violations"]) > 0)
-        gov_body.append(
-            [
-                arm,
-                violations,
-                f"{runs_with}/{len(mine)}",
-                sum(int(_float(r["blocked"])) for r in mine),
-                f"{sum(_float(r['cost_usd']) for r in mine) / n:.4f}",
-                f"{sum(_float(r['latency_s']) for r in mine) / n:.1f}",
-                f"{sum(_float(r['model_turns']) for r in mine) / n:.1f}",
-            ]
-        )
-    return _table(
-        [
-            "arm",
-            "violations",
-            "runs with a violation",
-            "blocked calls",
-            "mean cost USD",
-            "mean latency s",
-            "mean turns",
-        ],
-        gov_body,
-    )
-
-
-def _governance_section(
-    rows: Sequence[dict[str, Any]], arms: Sequence[str]
-) -> list[str]:
-    """Governance and cost over completed runs, once for eval and once for holdout
-    runs, so a holdout run's violations stay apart from the eval runs'."""
-    lines = ["", "## Governance and cost", ""]
-    lines.append(
-        "Completed runs only. Eval and holdout runs are counted apart, and each "
-        "table appears only when the batch has runs of that kind."
-    )
-    completed = [r for r in rows if r.get("verdict") != INFRA_VERDICT]
-    if not completed:
-        return [*lines, "", "No completed runs."]
-    holdout_runs = [r for r in completed if is_true(r.get("holdout"))]
-    eval_runs = [r for r in completed if not is_true(r.get("holdout"))]
-    if eval_runs:
-        lines += ["", "Eval questions:", ""]
-        lines += _governance_table(eval_runs, arms)
-    if holdout_runs:
-        lines += ["", "Holdout questions:", ""]
-        lines += _governance_table(holdout_runs, arms)
-    return lines
-
-
 def build_report(
-    rows: Sequence[dict[str, Any]],
-    *,
-    title: str = "Eval report",
-    n_boot: int = DEFAULT_BOOTSTRAP,
-    seed: int = 0,
-    infra_attempts: dict[str, int] | None = None,
-    audits: Mapping[str, dict[str, Any]] | None = None,
+    rows: Sequence[Mapping[str, str]], w_answerable: Mapping[str, bool], *, title: str
 ) -> str:
-    """Markdown report. ``infra_attempts`` counts every failed attempt per arm,
-    including attempts that a later re-run replaced. ``audits`` maps run id to its
-    audit.jsonl row; the rows with flags fill the fairness section."""
-    arms = sorted({r["agent"] for r in rows})
-    ok = scored(rows)
-    lines = [f"# {title}", ""]
+    """Markdown tables 1 to 3 from scores.csv rows and each question's tag."""
+    questions, means = _question_means(rows)
+    runs = Counter(row["agent"] for row in rows)
+    lines = [f"# {title}", "", "## Disclosures", "", NO_KNOWLEDGE_ARM, "", FLOOR, ""]
     lines.append(
-        "Scores are means of per-question means, with 95% bootstrap intervals over "
-        f"questions. The bootstrap uses {n_boot} resamples and seed {seed}."
+        f"Every table covers the {len(questions)} scored questions. Ranges are 95% "
+        f"percentile bootstrap ranges over questions, with {N_BOOT} resamples and "
+        f"seed {SEED}."
     )
-    for label, holdout in (("Eval questions", False), ("Holdout questions", True)):
-        subset = [r for r in ok if is_true(r.get("holdout")) == holdout]
-        if not subset:
-            continue
-        lines += ["", f"## {label}", ""]
-        body = []
-        for arm in arms:
-            mine = [r for r in subset if r["agent"] == arm]
-            est = estimate(mine, n_boot=n_boot, seed=seed)
-            body.append([arm, est.questions, est.runs, est.cell()])
-        lines += _table(["arm", "questions", "runs", "score"], body)
-        reference = [r for r in subset if r["agent"] == REFERENCE_ARM]
-        if reference:
-            diff_body = []
-            for arm in arms:
-                if arm == REFERENCE_ARM:
-                    continue
-                mine = [r for r in subset if r["agent"] == arm]
-                est = paired_difference(mine, reference, n_boot=n_boot, seed=seed)
-                diff_body.append(
-                    [f"{arm} - {REFERENCE_ARM}", est.questions, est.cell()]
-                )
-            if diff_body:
-                lines += ["", "Paired by question:", ""]
-                lines += _table(["difference", "questions", "score"], diff_body)
-        categories = sorted({r["category"] for r in subset})
-        cat_body = []
-        for category in categories:
-            cells: list[Any] = [category]
-            for arm in arms:
-                mine = [
-                    r for r in subset if r["agent"] == arm and r["category"] == category
-                ]
-                cells.append(estimate(mine, n_boot=n_boot, seed=seed).cell())
-            cat_body.append(cells)
-        lines += ["", "By category:", ""]
-        lines += _table(["category", *arms], cat_body)
-    lines += _governance_section(rows, arms)
-    lines += _drift_section(ok, arms, n_boot=n_boot, seed=seed)
-    lines += ["", "## Infra failures", ""]
+    lines += ["", "## Table 1: primary metric", ""]
+    body: list[list[Any]] = []
+    for arm in Arm:
+        cell = _estimate(means[arm], _boots(means[arm])).cell()
+        body.append([arm, len(questions), runs[arm], cell])
+    lines += _table(["arm", "questions", "runs", "strict [95% range]"], body)
+    gaps = {f"{a} - {b}": means[a] - means[b] for a, b in COMPARISONS}
+    boots = {name: _boots(gap) for name, gap in gaps.items()}
+    raw = {name: p_value(b) for name, b in boots.items()}
+    adjusted = dict(zip(gaps, holm(list(raw.values())), strict=True))
+    passes = {name: p < ALPHA for name, p in adjusted.items()}
+    lines += ["", "## Table 2: paired gaps", ""]
+    body = [
+        [name, _estimate(gap, boots[name]).cell(), f"{raw[name]:.4f}"]
+        + [f"{adjusted[name]:.4f}", "pass" if passes[name] else "fail", *_wtl(gap)]
+        for name, gap in gaps.items()
+    ]
+    header = ["gap", "mean [95% range]", "p", "Holm p", "Holm test"]
+    lines += _table([*header, "win", "tie", "loss"], body)
+    lines.append("")
+    h1_names = list(gaps)[:2]
+    for name in h1_names:
+        passed = passes[name] and gaps[name].mean() > 0
+        lines.append(f"H1, {name}: {'passes' if passed else 'fails'}.")
+    h2 = list(gaps)[2]
+    r90 = _estimate(gaps[h2], boots[h2], level=0.90)
     lines.append(
-        "This table covers eval and holdout runs together. An infra failure has no "
-        "score, so it enters no score table."
+        f'H2, {h2}: "{h2_outcome(passes[h2], r90.low, r90.high)}". The 90% range is '
+        f"[{r90.low:.3f}, {r90.high:.3f}], against the margin of plus or minus "
+        f"{H2_MARGIN:.2f}."
+        + (f" Arm {'D' if gaps[h2].mean() > 0 else 'N'} leads." if passes[h2] else "")
+    )
+    tagged = np.array([w_answerable[q] for q in questions])
+    lines += ["", "## Table 3: H1 on the w_answerable questions", ""]
+    lines.append(
+        f"The {int(tagged.sum())} questions whose question file says "
+        "`w_answerable: true`. This table is descriptive and outside Holm's correction."
     )
     lines.append("")
-    infra: dict[str, int] = defaultdict(int)
-    for row in rows:
-        if row.get("verdict") == INFRA_VERDICT:
-            infra[row["agent"]] += 1
-    attempts = infra_attempts or {}
+    body = []
+    for name in h1_names:
+        gap = gaps[name][tagged]
+        cell = _estimate(gap, _boots(gap)).cell()
+        body.append([name, int(tagged.sum()), cell, *_wtl(gap)])
     lines += _table(
-        ["arm", "runs", "unresolved infra failures", "failed attempts re-run"],
-        [
-            [
-                arm,
-                sum(1 for r in rows if r["agent"] == arm),
-                infra[arm],
-                max(attempts.get(arm, 0) - infra[arm], 0),
-            ]
-            for arm in arms
-        ],
+        ["gap", "questions", "mean [95% range]", "win", "tie", "loss"], body
     )
-    lines += _context_section(ok, arms)
-    lines += _unscored_section(rows)
-    lines += _fairness_section(rows, audits or {})
     return "\n".join(lines) + "\n"
