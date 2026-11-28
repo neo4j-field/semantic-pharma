@@ -17,7 +17,7 @@ Read these first. They are the spec:
 
 1. **Empty eval list:** A plan with `questions: []` and a non-empty `holdout_questions` list validates. A plan with both lists empty fails with a `ConfigError` that names `questions`. Extend the existing plan validation test table with these two rows.
 2. **Runner reads only the named files:** A `pharma-bench run --plan` on a plan with `questions: []` and holdout files under `holdout_dir` runs, in a working folder that holds no `eval/questions/` and no `eval/golden/` file. Every record carries `holdout: true`. Use the existing bench test fakes. Extend an existing bench run test if one fits, else add one.
-3. **Scorer reads only `--schemas`:** `pharma-score scores --schemas <folder>` runs, in a working folder that holds no `eval/questions/` and no `eval/golden/` file. Use `monkeypatch.chdir`. Extend the existing `scores` test in `tests/pharma_eval/test_scoring_cli.py`.
+3. **Moved out (lead ruling 2, 2026-11-28T08:16:30Z):** The proof that `scores` reads only `--schemas` is now rule 6 of `r-report-core`. This branch does not touch `tests/pharma_eval/test_scoring_cli.py`. It pays its net eval test lines only by deleting redundant lines in `test_plan.py` and `test_bench.py`.
 
 ## Paths
 

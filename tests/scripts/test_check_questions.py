@@ -803,6 +803,7 @@ def test_key_status_matches_current_output(
 A = "author/: "
 G = "gpt-fallback/: "
 Edits = dict[str, str | dict[str, object]]
+W = "w floor: needs w_answerable true, has "
 
 
 def _mix(folder: Path, edits: Edits, lines: list[str]) -> None:
@@ -829,6 +830,10 @@ def _mix(folder: Path, edits: Edits, lines: list[str]) -> None:
                 A + "dev single-source: needs 1, has 0",
             ],
         ),
+        ({}, []),
+        ({"CQ16": {"w_answerable": False}}, []),
+        ({"CQ01": {"w_answerable": False}}, [A + W + "CQ01"]),
+        ({"CQ22": {"w_answerable": False, "dropped": True}}, [A + W + "CQ22"]),
     ],
 )
 def test_skill_counts_match_the_column(
