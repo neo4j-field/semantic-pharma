@@ -1,6 +1,6 @@
 # Fix the benchmark: B2 implementation plan
 
-**Status:** 2026-11-28T07:58:29Z. Phases 0, 1 and 2 are Complete. Phase 3 is In progress in stage O3, after the operator's kit fixes and rulings at b2 361ab55 and the kit merge `op/b2-scope` at b2 f1a5c35. The operator's B-4 go came at 07:58Z with the scope ruling file `docs/b2/inputs/scope-1128/scope-1128.md`, so B-4 authoring starts. BLK-5, BLK-6 and BLK-7 are closed. `x-record-azure-fixtures`, `q-check-shapes`, `l-one-sql-tool`, `r-plan-model`, `s-compare`, `q-regenerate-data`, `l-certified-sql`, `q-business-spec-2` (B-3), `q-check-facts-2`, `r-input-manifest-2`, `q-check-mix`, `s-extract`, `c-federation-check`, `l-metadata-graph`, `r-bench-run` and `s-scores` have merged. Two branches are open across Tracks Q and L, `q-check-rerun` and `l-certified-nodes`, and both resume. B1 is done, so Phase 4 is In progress beside Phase 3. Its C-2 live run runs once more. The plan turns revision 4 of the proposal in `docs/plans/fix-benchmarking.md` into phases. The operator attended Phase 0 and Phase 1. After the approval, the lead runs Phases 2 to 8 with no more questions.
+**Status:** 2026-11-28T08:03:05Z. Phases 0, 1 and 2 are Complete. Phase 3 is In progress in stage O3, after the operator's kit fixes and rulings at b2 361ab55 and the kit merge `op/b2-scope` at b2 f1a5c35. The operator's B-4 go came at 07:58Z with the scope ruling file `docs/b2/inputs/scope-1128/scope-1128.md`. B-4 authoring started at 08:03Z, with both authors running. BLK-5, BLK-6 and BLK-7 are closed. `x-record-azure-fixtures`, `q-check-shapes`, `l-one-sql-tool`, `r-plan-model`, `s-compare`, `q-regenerate-data`, `l-certified-sql`, `q-business-spec-2` (B-3), `q-check-facts-2`, `r-input-manifest-2`, `q-check-mix`, `s-extract`, `c-federation-check`, `l-metadata-graph`, `r-bench-run` and `s-scores` have merged. Two branches are open across Tracks Q and L, `q-check-rerun` and `l-certified-nodes`, and both resume. B1 is done, so Phase 4 is In progress beside Phase 3. Its C-2 live run is Blocked on BLK-8, because the Genie space was not found. The plan turns revision 4 of the proposal in `docs/plans/fix-benchmarking.md` into phases. The operator attended Phase 0 and Phase 1. After the approval, the lead runs Phases 2 to 8 with no more questions.
 
 ## Proposal
 
@@ -476,6 +476,7 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
 - 2026-11-28T06:45:17Z Track L: B-5 part 3 `l-metadata-graph` merged (b2 cce3962): the Neo4j graph holds metadata only, and the supply nodes, their load files and the supply tools are gone. B-5 stays open for the certified query nodes (`l-certified-nodes`).
 - 2026-11-28T06:55:38Z Track R: B-9 part 3 `r-bench-run` merged (b2 9fc5983): `pharma-bench run --plan` and `pharma-bench manifest --plan`, and the old `pharma-eval run` is gone. B-9 stays open for the report code on simulated scores, with the infra stop at phase start and the G6 check brought back. Track L: B-5 part 4 `l-certified-nodes` started.
 - 2026-11-28T07:33:35Z Track S: B-7 part 3 `s-scores` merged (b2 458f012). It adds the route score, the `extract` command and the new scores file. The SQL fact path and its tests are gone. The B-7 scorer is done. The B-6 and B-7 item stays open for the B1 answer schemas (`s-b1-schemas`). At 07:27:56Z the operator approved the kit fix `op/b2-scope` and held new starts until its merge checkpoint.
+- 2026-11-28T08:03:05Z Track Q: B-4 authoring started, run 1. Both authors start from b2 af6e9ce, with data manifest hash `f9650b5a…98f1`. The Claude author and the Codex authoring run started in the same turn. `q-check-rerun` is in its return check before review. `l-certified-nodes` has merged b2 and fixed the business spec, and its return check is running.
 
 ### Phase 4: live preparation
 
@@ -505,6 +506,7 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
 **Notes:**
 - 2026-11-28T06:33:53Z C-2: the script body `c-federation-check` merged at b2 00d28f3. The first live run was refused before any live call, because two settings are missing. C-2 is Blocked on BLK-7. C-1 waits for the B1 answer schemas and the new scores (Track S).
 - 2026-11-28T07:58:29Z C-2: BLK-7 is closed by the operator's settings fix in the kit merge, so the lead runs the federation check once more.
+- 2026-11-28T08:00:31Z C-2: the rerun stopped in its read-only checks, because the Genie space was not found. No live work ran. C-2 is Blocked on BLK-8.
 
 ### Phase 5: pilot and seal
 

@@ -20,7 +20,12 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 
 ## Open
 
-None.
+### BLK-8 2026-11-28T08:00:31Z C-2 federation check: the Genie space is not found
+
+- **What happened:** `uv run python scripts/live/federation_check.py < /dev/null` at b2 af6e9ce exited 1. It printed "federation check could not sign in: Space with id 01f1eaf7c4f914bfb371ea48dd80df98 not found". The error comes from the read-only checks before any work, at `scripts/live/federation_check.py:366-371`. Sign-in passed. The warehouse check passed, or it would have failed first. Then `genie.get_space` did not find the space.
+- **Effect:** No warehouse query and no Genie question ran, so the lead does not count this as the first failure of a live step. The lead does not run it again until the operator answers. C-2 waits. C-3 waits on C-2 anyway.
+- **What goes on meanwhile:** Every offline track, and B-4 authoring.
+- **Needs from the operator:** Check that `PHARMA_GENIE_SPACE_ID` names a space in the workspace that the script signs in to. Check also that the space is shared with the principal the script uses. The space must run on the benchmark warehouse `581c0f2b3ff0030c`. Then tell the lead, and it runs the same command once more.
 
 ## Closed
 
