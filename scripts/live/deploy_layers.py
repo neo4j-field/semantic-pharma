@@ -1,9 +1,233 @@
 """Approved live action: build and deploy both layers.
 
-A stub that refuses to run. The track that owns this action writes the body
-under review. The body calls guard.require_ready() before it loads credentials.
+It takes no argument. After guard.require_ready() it refuses the shared
+warehouse, as the configured warehouse or as the Genie space's, before any
+write. It then runs the whole Databricks deploy with every input path absolute
+under the repository root. A failed deploy exits nonzero before the key check.
+
+The live key check reads each question under the sealed question-author/ and
+codex/ folders and skips a dropped one. It runs each sql fact's query, as
+transpiled from duckdb, on Databricks, and on Fabric too for a Fabric-only
+question. On Databricks supply_demo becomes the foreign catalog and
+pharma_demo the data catalog. On Fabric the catalog part is dropped. Spec and
+policy facts are skipped and counted. A fact passes when its rows, in its
+fact's shape, match its key. A query over 30 s of wall time marks its question
+slow, with no compare, and a query that raises marks it fail.
+
+Each question prints `<id> pass|fail|slow, skipped <n>`. The results JSON and
+the log in the scratch live-keycheck/ folder hold ids, statuses, platforms and
+seconds only, never SQL, a key, a value or question text. The last line is the
+results path. It exits 0 when no question fails, slow ones included, else 1.
 """
 
+import json
 import sys
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from time import monotonic
 
-sys.exit("deploy_layers.py is a stub: its track has not built it")
+import guard  # type: ignore[import-not-found]
+
+# The repository root for scripts.b2, and scripts/b2 for its bare duck import.
+sys.path.append(str(guard.ROOT))
+sys.path.append(str(guard.ROOT / "scripts" / "b2"))
+
+from databricks.sdk.errors import DatabricksError
+from scripts.b2.check_questions import (
+    AUTHOR_HALVES,
+    DIALECTS,
+    QUESTION,
+    Fact,
+    Question,
+    fact_shape,
+    load,
+    matches,
+    parse_sql,
+)
+from sqlglot import exp
+from sqlglot.errors import ErrorLevel, SqlglotError
+
+from pharma_eval.agent.config import DATABRICKS_ENV_DEFAULTS
+from pharma_infra.core.context import Context, InfraError
+from pharma_infra.core.sql import databricks_sql, fabric_sql
+from pharma_infra.databricks.warehouse import (
+    SHARED_WAREHOUSE_ID,
+    verify_named_warehouse,
+)
+from pharma_load.engines import EngineError, SqlEngine
+from pharma_semantic.databricks import cli
+from pharma_semantic.shared.cli_common import (
+    DEFAULT_DATA,
+    DEFAULT_DEV_QUESTIONS,
+    DEFAULT_MANIFEST,
+)
+from pharma_semantic.shared.knowledge import DEFAULT_KNOWLEDGE_DIR
+from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
+
+WAREHOUSE_ENV = DATABRICKS_ENV_DEFAULTS["warehouse_id_env"]
+SPACE_ENV = DATABRICKS_ENV_DEFAULTS["genie_space_id_env"]
+SEALED: Path = guard.ROOT.parent / f"{guard.ROOT.name}-sealed"
+SEALED_FOLDERS = ("question-author", "codex")
+OUT_DIR: Path = guard.B1_DONE.parent / "live-keycheck"
+SLOW_S = 30.0
+PLATFORMS = dict(zip(("databricks", "fabric"), DIALECTS, strict=True))
+
+
+class QueryError(Exception):
+    """A fact's query file is missing, does not parse or is not portable."""
+
+
+@dataclass(frozen=True)
+class Outcome:
+    id: str
+    status: str
+    skipped: int
+    seconds: dict[str, list[float]]
+
+
+def log(path: Path, line: str) -> None:
+    print(line)
+    with path.open("a") as out:
+        out.write(f"{datetime.now(UTC).isoformat(timespec='seconds')} {line}\n")
+
+
+def fact_tree(half: Path, fact: Fact, fabric_only: bool) -> exp.Expr:
+    """The fact's parsed query. A missing, broken or unportable one raises."""
+    tree, rule = parse_sql(half / fact.sql, fabric_only) if fact.sql else (None, None)
+    if rule is not None or tree is None:
+        raise QueryError(fact.name)
+    return tree
+
+
+def live_sql(tree: exp.Expr, platform: str, names: ResourceNames) -> str:
+    """The query for platform, with each table's catalog renamed or dropped."""
+    catalogs = {
+        DEFAULT_NAMES.foreign_catalog: names.foreign_catalog,
+        DEFAULT_NAMES.data_catalog: names.data_catalog,
+    }
+    tree = tree.copy()
+    for table in tree.find_all(exp.Table):
+        if platform == "fabric":
+            table.set("catalog", None)
+        elif table.catalog in catalogs:
+            table.set("catalog", exp.to_identifier(catalogs[table.catalog]))
+    return tree.sql(PLATFORMS[platform], unsupported_level=ErrorLevel.RAISE)
+
+
+def run_fact(engine: SqlEngine, sql: str, fact: Fact, took: list[float]) -> bool | None:
+    """Whether the query gives the fact's key, or None when it is slow."""
+    start = monotonic()
+    rows = engine.query(sql)
+    took.append(round(monotonic() - start, 3))
+    if took[-1] > SLOW_S:
+        return None
+    width = len(rows[0]) if rows else 1
+    try:
+        return matches(fact, fact_shape(fact.type, width, [row[0] for row in rows]))
+    except ValueError:
+        return False
+
+
+def check_question(
+    half: Path, question: Question, engines: dict[str, SqlEngine], names: ResourceNames
+) -> Outcome:
+    """Run each sql fact's query on Databricks, and on Fabric too for a
+    Fabric-only question."""
+    fabric_only = question.platforms == {"fabric"}
+    platforms = list(PLATFORMS) if fabric_only else ["databricks"]
+    facts = [f for f in question.answer_schema if f.key_source == "sql"]
+    seconds: dict[str, list[float]] = {p: [] for p in platforms}
+    results: list[bool | None] = []
+    try:
+        for platform in platforms:
+            for fact in facts:
+                sql = live_sql(fact_tree(half, fact, fabric_only), platform, names)
+                results.append(
+                    run_fact(engines[platform], sql, fact, seconds[platform])
+                )
+        status = "slow" if None in results else "pass" if all(results) else "fail"
+    except (EngineError, SqlglotError, QueryError):
+        status = "fail"
+    skipped = len(question.answer_schema) - len(facts)
+    return Outcome(question.id, status, skipped, seconds)
+
+
+def check_file(
+    root: Path, path: Path, engines: dict[str, SqlEngine], names: ResourceNames
+) -> Outcome | None:
+    """The question file's outcome, or None for a dropped question."""
+    question = load(root, path, QUESTION, [])
+    if question is None:
+        return Outcome(path.stem, "fail", 0, {})
+    if question.dropped:
+        return None
+    return check_question(root, question, engines, names)
+
+
+def key_check(ctx: Context) -> int:
+    """Check every sealed question live, and 1 when one fails."""
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    log_path = OUT_DIR / f"live_keycheck_{stamp}.log"
+    outcomes = []
+    with databricks_sql(ctx.env) as dbx, fabric_sql(ctx.env) as fab:
+        engines = {"databricks": dbx, "fabric": fab}
+        for folder in SEALED_FOLDERS:
+            for half in AUTHOR_HALVES:
+                root = SEALED / folder / half
+                for path in sorted(root.glob("questions/*.yaml")):
+                    if outcome := check_file(root, path, engines, ctx.resources):
+                        outcomes.append(outcome)
+                        line = f"{outcome.id} {outcome.status}"
+                        log(log_path, f"{line}, skipped {outcome.skipped}")
+    results = OUT_DIR / f"live_keycheck_{stamp}.json"
+    rows = [{"id": o.id, "status": o.status, "seconds": o.seconds} for o in outcomes]
+    results.write_text(json.dumps(rows, indent=2) + "\n")
+    log(log_path, str(results))
+    return int(any(o.status == "fail" for o in outcomes))
+
+
+def deploy_argv() -> list[str]:
+    """The deploy command, with each default input path absolute under the root."""
+    paths = {
+        "--manifest": DEFAULT_MANIFEST,
+        "--data": DEFAULT_DATA,
+        "--knowledge": DEFAULT_KNOWLEDGE_DIR,
+        "--dev-questions": DEFAULT_DEV_QUESTIONS,
+    }
+    pairs = [(flag, str(guard.ROOT / rel)) for flag, rel in paths.items()]
+    return ["deploy", *(part for pair in pairs for part in pair)]
+
+
+def main() -> None:
+    guard.require_ready()
+    ctx = Context.create(dry_run=False, assume_yes=False)
+    try:
+        ctx.require_env(WAREHOUSE_ENV, SPACE_ENV)
+    except InfraError as err:
+        sys.exit(f"deploy refused: {err}")
+    warehouse_id: str = ctx.get(WAREHOUSE_ENV)
+    space_id: str = ctx.get(SPACE_ENV)
+    if warehouse_id == SHARED_WAREHOUSE_ID:
+        sys.exit(f"deploy refused: {warehouse_id} is the shared warehouse")
+    try:
+        verify_named_warehouse(ctx, warehouse_id)
+        space_warehouse = ctx.workspace().genie.get_space(space_id).warehouse_id
+    except (DatabricksError, InfraError, ValueError) as err:
+        sys.exit(f"deploy could not sign in: {err}")
+    if space_warehouse == SHARED_WAREHOUSE_ID:
+        sys.exit(
+            f"deploy refused: Genie space {space_id} runs on {space_warehouse}, "
+            "the shared warehouse"
+        )
+    if code := cli.main(deploy_argv()):
+        sys.exit(f"deploy failed with exit code {code}")
+    try:
+        sys.exit(key_check(ctx))
+    except InfraError as err:
+        sys.exit(f"key check could not connect: {err}")
+
+
+if __name__ == "__main__":
+    main()

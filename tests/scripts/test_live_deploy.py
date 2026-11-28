@@ -36,7 +36,7 @@ QUESTION |= {"reading": "r", "route_key": ROUTE | {"hop_count": 0}}
 QUESTION |= {"answer_schema": [FACT], "forbidden_tables": [], "key_status": "final"}
 QUESTION |= {"current_output": {}, "duckdb_seconds": {}, "misreadings": []}
 QUESTION |= {"trap_notes": []}
-BOTH = "SELECT SUM(units) FROM pharma_demo.core.sales JOIN supply_demo.dbo.stock"
+BOTH = "SELECT SUM(units) FROM pharma_demo.core.sales CROSS JOIN supply_demo.dbo.stock"
 FABRIC = "SELECT SUM(units) FROM supply_demo.dbo.stock"
 
 
@@ -73,7 +73,7 @@ DONE = ["guard", "settings", "sign in", "deploy"]
         (False, ("wh-bench", "wh-bench"), 0, [*DONE, "key check"]),
     ],
 )
-def test_guard_refusals_and_a_failed_deploy_stop_before_the_key_check(
+def test_guard_refusals_and_a_failed_deploy_stop_before_the_key_check(  # noqa: PLR0913, PLR0917
     monkeypatch: pytest.MonkeyPatch,
     script: ModuleType,
     refused: bool,
@@ -107,9 +107,7 @@ def test_guard_refusals_and_a_failed_deploy_stop_before_the_key_check(
     monkeypatch.setattr(script.guard, "require_ready", ready)
     monkeypatch.setattr(script.Context, "create", create)
     monkeypatch.setattr(script.cli, "main", deploy)
-    monkeypatch.setattr(
-        script, "key_check", lambda ctx: calls.append("key check") or 0
-    )
+    monkeypatch.setattr(script, "key_check", lambda ctx: calls.append("key check") or 0)
     with pytest.raises(SystemExit) as stop:
         script.main()
     assert calls == steps
@@ -146,18 +144,19 @@ class FakeEngine:
 
 A = "question-author/author"
 G = "codex/gpt-fallback"
-DBX = "SELECT SUM(units) FROM pharma_b2.core.sales JOIN supply_b2.dbo.stock"
+DBX = "SELECT SUM(units) FROM pharma_b2.core.sales CROSS JOIN supply_b2.dbo.stock"
+ONE = ([DBX], [])
 
 
 @pytest.mark.parametrize(
     ("half", "changes", "rows", "line", "sql"),
     [
-        (A, {}, [(KEY + 0.4,)], "CQ01 pass, skipped 0", ([DBX], [])),
-        (A, {}, [(KEY + 0.6,)], "CQ01 fail, skipped 0", ([DBX], [])),
-        (A, {}, [(KEY, 1)], "CQ01 fail, skipped 0", ([DBX], [])),
-        (A, {}, EngineError("no table"), "CQ01 fail, skipped 0", ([DBX], [])),
-        (A, {}, "slow", "CQ01 slow, skipped 0", ([DBX], [])),
-        (A, {"answer_schema": [FACT, SPEC]}, [(KEY,)], "CQ01 pass, skipped 1", ([DBX], [])),
+        (A, {}, [(KEY + 0.4,)], "CQ01 pass, skipped 0", ONE),
+        (A, {}, [(KEY + 0.6,)], "CQ01 fail, skipped 0", ONE),
+        (A, {}, [(KEY, 1)], "CQ01 fail, skipped 0", ONE),
+        (A, {}, EngineError("no table"), "CQ01 fail, skipped 0", ONE),
+        (A, {}, "slow", "CQ01 slow, skipped 0", ONE),
+        (A, {"answer_schema": [FACT, SPEC]}, [(KEY,)], "CQ01 pass, skipped 1", ONE),
         (A, {"dropped": True}, [(KEY,)], None, ([], [])),
         (
             G,
@@ -171,7 +170,7 @@ DBX = "SELECT SUM(units) FROM pharma_b2.core.sales JOIN supply_b2.dbo.stock"
         ),
     ],
 )
-def test_key_check_prints_one_status_per_question_and_no_content(
+def test_key_check_prints_one_status_per_question_and_no_content(  # noqa: PLR0913, PLR0917
     monkeypatch: pytest.MonkeyPatch,
     script: ModuleType,
     capsys: pytest.CaptureFixture[str],
