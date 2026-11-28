@@ -2,9 +2,14 @@
 
 pharma-eval run --batch B1 --arms W D N --replicates 5 --seed 7
     --holdout-questions eval/questions/holdout.yaml
-pharma-eval run --batch B1 --rerun-infra
+pharma-eval run --batch B1 --rerun-infra --manifest runs-local/manifest.json
+pharma-eval manifest runs-local/manifest.json --holdout <sealed holdout folder>
 pharma-eval dry-run --results-dir /tmp/dry
 pharma-eval gateway-check [--dry-run]
+
+A bad option is a config error before anything connects. With --manifest, the run
+stops before any backend connects unless its inputs match the manifest
+(pharma_eval.agent.manifest), and every record holds the manifest hash.
 
 pharma-eval run and dry-run build a one-phase plan from their options, with one
 section per replicate, and run it in the plan's order (pharma_eval.agent.plan). A
@@ -36,6 +41,8 @@ from contextlib import ExitStack
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
+
+from pydantic import ValidationError
 
 from pharma_eval.agent.arm_adapters import (
     configure_arm_d,
@@ -84,6 +91,7 @@ from pharma_eval.agent.llm import (
     LLMError,
     LLMRequestError,
 )
+from pharma_eval.agent.manifest import check_manifest, first_error, write_manifest
 from pharma_eval.agent.plan import Phase, RunSpec, planned_runs
 from pharma_eval.agent.registry import ToolHandler, ToolRegistry
 from pharma_eval.agent.runner import Runner
@@ -136,15 +144,18 @@ def _option_runs(
 ) -> list[RunSpec]:
     """The run order of a one-phase plan with one section per replicate. The
     options name no cap, so the phase has none."""
-    phase = Phase(
-        name=batch,
-        sections=[f"r{n}" for n in range(1, replicates + 1)],
-        questions=[q.id for q in questions],
-        arms=arms,
-        seed=seed,
-        workers=1,
-        cap_usd=math.inf,
-    )
+    try:
+        phase = Phase(
+            name=batch,
+            sections=[f"r{n}" for n in range(1, replicates + 1)],
+            questions=[q.id for q in questions],
+            arms=arms,
+            seed=seed,
+            workers=1,
+            cap_usd=math.inf,
+        )
+    except ValidationError as exc:
+        raise ConfigError(f"run options: {first_error(exc)}") from exc
     return planned_runs(phase, questions)
 
 
@@ -242,11 +253,16 @@ def cmd_run(args: argparse.Namespace) -> int:
             "derive it from the C1 manifest"
         )
     selected = select_questions(questions, args.ids)
+    schedule = _option_runs(args.batch, arms, selected, args.replicates, args.seed)
     # Only what the run connects to is required, so a run can start without the
     # endpoint or keys of a service it never uses. The checks where each service
     # is built stay as a backstop.
     needs = run_needs(arms_cfg, arms, (q.role for q in selected))
     require_environment(needs, principals, harness)
+    manifest_hash = Runner.manifest_hash
+    if args.manifest is not None:
+        space = require_env(harness.databricks_env("genie_space_id_env"))
+        manifest_hash = check_manifest(args.manifest, harness, space, Path.cwd())
     dbx_roles = needs.get(Service.DATABRICKS_SQL, frozenset()) | needs.get(
         Service.GENIE, frozenset()
     )
@@ -291,8 +307,8 @@ def cmd_run(args: argparse.Namespace) -> int:
             principals=principals,
             llm=llm,
             as_of=as_of,
+            manifest_hash=manifest_hash,
         )
-        schedule = _option_runs(args.batch, arms, selected, args.replicates, args.seed)
         records = runner.run_all(
             schedule, only_failed=args.rerun_infra, on_record=_print_record
         )
@@ -345,8 +361,16 @@ def cmd_dry_run(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_manifest(args: argparse.Namespace) -> int:
+    harness = load_harness_config(args.config_dir / "harness.yaml")
+    space = require_env(harness.databricks_env("genie_space_id_env"))
+    manifest = write_manifest(args.path, harness, space, args.holdout, Path.cwd())
+    print(f"wrote {args.path} for commit {manifest.commit}")
+    return EXIT_OK
+
+
 def build_parser() -> argparse.ArgumentParser:
-    return _build_parser(cmd_run, cmd_dry_run, cmd_gateway_check)
+    return _build_parser(cmd_run, cmd_dry_run, cmd_gateway_check, cmd_manifest)
 
 
 def main(argv: list[str] | None = None) -> int:

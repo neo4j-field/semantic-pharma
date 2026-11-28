@@ -103,31 +103,6 @@ DATABRICKS_ENV_DEFAULTS = MappingProxyType(
 DATABRICKS_PROFILE_ENV = "DATABRICKS_CONFIG_PROFILE"
 
 
-class FabricAuth(StrEnum):
-    """The Fabric sign-in mode in harness.yaml, kept only for the run records.
-
-    The harness opens no Fabric connection: every base tool runs on Databricks.
-    service_principal and azure_cli name the modes that older run records hold.
-    """
-
-    AZURE_CLI = "azure_cli"
-    SERVICE_PRINCIPAL = "service_principal"
-
-
-def parse_fabric_auth(value: object) -> FabricAuth:
-    """The sign-in mode in harness.yaml's fabric.auth. A missing key means
-    service_principal."""
-    if value is None:
-        return FabricAuth.SERVICE_PRINCIPAL
-    try:
-        return FabricAuth(str(value))
-    except ValueError as exc:
-        allowed = ", ".join(mode.value for mode in FabricAuth)
-        raise ConfigError(
-            f"harness.yaml fabric.auth is {value!r}; use one of {allowed}"
-        ) from exc
-
-
 @dataclass(frozen=True)
 class HarnessConfig:
     """Settings shared by every arm."""
@@ -152,10 +127,6 @@ class HarnessConfig:
     def databricks_env(self, key: str) -> str:
         """The env name in harness.yaml's databricks block, or its default."""
         return str(self.databricks.get(key, DATABRICKS_ENV_DEFAULTS[key]))
-
-    @property
-    def fabric_auth(self) -> FabricAuth:
-        return parse_fabric_auth(self.fabric.get("auth"))
 
     def endpoint_env(self, service: Service) -> tuple[EnvRequirement, ...]:
         """The env names a service's endpoint is read from, without credentials.
@@ -216,7 +187,7 @@ def _retries(value: Any) -> int:
 
 def load_harness_config(path: Path) -> HarnessConfig:
     data = _load_yaml(path)
-    config = HarnessConfig(
+    return HarnessConfig(
         model=str(data.get("model", "claude-opus-5-5")),
         effort=str(data.get("effort", "high")),
         max_turns=int(data.get("max_turns", 25)),
@@ -232,9 +203,6 @@ def load_harness_config(path: Path) -> HarnessConfig:
         genie=GenieSettings(**data.get("genie", {})),
         infra_retries=_retries(data.get("infra_retries", 2)),
     )
-    # An unknown fabric.auth stops the load, not the first Fabric connection.
-    parse_fabric_auth(config.fabric.get("auth"))
-    return config
 
 
 @dataclass(frozen=True)

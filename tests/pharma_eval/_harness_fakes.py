@@ -12,7 +12,6 @@ import pytest
 from pharma_eval.agent import cli
 from pharma_eval.agent.config import (
     NEO4J_KEYS,
-    FabricAuth,
     HarnessConfig,
     Principal,
     Service,
@@ -97,16 +96,8 @@ def _keys_of(message: str) -> set[str]:
     return set(listed.split(", "))
 
 
-def _with_auth(harness: HarnessConfig, auth: FabricAuth) -> HarnessConfig:
-    return replace(harness, fabric={**harness.fabric, "auth": auth.value})
-
-
-def _harness(
-    root: Path, auth: FabricAuth = FabricAuth.SERVICE_PRINCIPAL
-) -> HarnessConfig:
-    """harness.yaml in one Fabric sign-in mode. The credential tests below check
-    service_principal mode, whatever the committed file sets."""
-    return _with_auth(load_harness_config(root / "eval/config/harness.yaml"), auth)
+def _harness(root: Path) -> HarnessConfig:
+    return load_harness_config(root / "eval/config/harness.yaml")
 
 
 class _PassedCheckError(Exception):

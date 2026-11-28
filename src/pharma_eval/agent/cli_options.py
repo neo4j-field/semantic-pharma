@@ -19,6 +19,7 @@ def _build_parser(
     cmd_run: Callable[[argparse.Namespace], int],
     cmd_dry_run: Callable[[argparse.Namespace], int],
     cmd_gateway_check: Callable[[argparse.Namespace], int],
+    cmd_manifest: Callable[[argparse.Namespace], int],
 ) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="pharma-eval", description="pharma-eval: run the agent harness."
@@ -54,6 +55,7 @@ def _build_parser(
     run.add_argument("--replicates", type=int, default=5)
     run.add_argument("--seed", type=int, default=0)
     run.add_argument("--results-root", type=Path, default=DEFAULT_RESULTS)
+    run.add_argument("--manifest", type=Path, help="stop unless the inputs match it")
     run.add_argument(
         "--rerun-infra",
         action="store_true",
@@ -78,4 +80,10 @@ def _build_parser(
         help="print the request with the token redacted, and send nothing",
     )
     check.set_defaults(func=cmd_gateway_check)
+
+    manifest = sub.add_parser("manifest", help="write the input manifest for HEAD")
+    manifest.add_argument("path", type=Path)
+    manifest.add_argument("--holdout", type=Path, required=True)
+    manifest.add_argument("--config-dir", type=Path, default=DEFAULT_CONFIG)
+    manifest.set_defaults(func=cmd_manifest)
     return parser

@@ -194,19 +194,6 @@ def is_infra_failure(exc: BaseException) -> bool:
     return False
 
 
-def fabric_capacity_paused(exc: BaseException) -> bool:
-    """True when exc, or an error it was raised from, says the Fabric capacity is
-    paused."""
-    current: BaseException | None = exc
-    for _ in range(MAX_CAUSES):
-        if current is None:
-            return False
-        if _fabric_paused(current):
-            return True
-        current = current.__cause__
-    return False
-
-
 def error_text(exc: BaseException) -> str:
     """The error message without the Databricks SDK's config dump."""
     return SDK_DEBUG_INFO.sub(".", str(exc))

@@ -14,7 +14,7 @@ the same spec again, with the same seed and replicate, up to harness.infra_retri
 more times. `pharma-eval run --rerun-infra` re-runs the runs whose last attempt still
 failed. Every attempt stays in runs.jsonl, so the report can count them. A retry's
 transcript and raw log are named <run_id>.attempt<n> so no attempt is overwritten.
-Resuming a batch checks the recorded dataset, model, layer and resource settings.
+Resuming a batch checks the recorded manifest hash, model and resource settings.
 
 An LLMRequestError is different: the gateway refused the request, or Databricks
 sign-in failed, and every later run would fail the same way. The runner writes that
@@ -34,7 +34,7 @@ import json
 import logging
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -101,7 +101,6 @@ class Runner:
     llm: LLMClient
     as_of: str
     manifest_hash: str = "unknown"
-    layer_snapshots: dict[Arm, str] = field(default_factory=dict)
 
     @property
     def runs_path(self) -> Path:
@@ -131,7 +130,6 @@ class Runner:
         self, schedule: list[RunSpec], previous: list[RunRecord]
     ) -> None:
         batches = {spec.batch for spec in schedule}
-        arms = {(spec.batch, spec.arm) for spec in schedule}
         expected = self._transcript_inputs()
         for record in previous:
             if record.batch not in batches:
@@ -141,14 +139,9 @@ class Runner:
                 for name, old, current in (
                     ("manifest_hash", record.manifest_hash, self.manifest_hash),
                     ("model", record.model, self.harness.model),
-                    ("fabric_auth", record.fabric_auth, self.harness.fabric_auth.value),
                 )
                 if old != current
             ]
-            if (record.batch, record.arm) in arms and record.layer_snapshot != (
-                self.layer_snapshots.get(record.arm, "none")
-            ):
-                changed.append("layer_snapshot")
             path = self.results_dir / record.transcript_path
             if path.is_file():
                 transcript = json.loads(path.read_text(encoding="utf-8"))
@@ -292,7 +285,7 @@ class Runner:
             holdout=spec.question.holdout,
             model=self.harness.model,
             manifest_hash=self.manifest_hash,
-            layer_snapshot=self.layer_snapshots.get(spec.arm, "none"),
+            layer_snapshot="none",
             started_at=started_at,
             latency_s=run.latency_s,
             model_turns=run.model_turns,
@@ -310,7 +303,6 @@ class Runner:
             raw_path=f"raw/{stem}.jsonl",
             executed_sql=executed_statements(run, principal),
             infra_error=infra_error,
-            fabric_auth=self.harness.fabric_auth.value,
             stop_reason=run.stop_reason,
         )
 
