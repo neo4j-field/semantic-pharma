@@ -144,8 +144,8 @@ Both layers offer the same four tools with the same inputs. Arm N reads the grap
 - **`sql/10_uc_comments.sql`:** The file sets rich table and column comments from the concepts, descriptions and rules.
 - **`sql/20_constraints.sql`:** The file sets informational primary and foreign keys from the join paths.
 - **`sql/30_certification.sql`:** The file sets the `system.certification_status` tag on tables and ratified metric views.
-- **`sql/40_governance.sql`:** The file creates the governance functions and sets the column mask and row filter on each table.
-- **`sql/41_governance_abac.sql`:** The file holds the ABAC variant of the same controls.
+- **`sql/40_governance.sql`:** The compile writes the hand-written `governance/40_governance.sql` here with the environment's names. The file creates the governance functions and sets the column mask and row filter on each table.
+- **`sql/41_governance_abac.sql`:** The compile writes the hand-written `governance/41_governance_abac.sql` here the same way. The file holds the ABAC variant of the same controls.
 - **`sql/50_reference_load*.sql`:** The files load the reference sets, policies, table status and prior decisions into tables.
 - **`sql/60_functions*.sql`:** The files create the four mirrored UC functions. They walk the bill of materials with a recursive CTE.
 - **`sql/61_functions_bounded*.sql`:** The files hold a fixed-depth version of the trace and lead time functions. It is a fallback for a workspace without recursive CTE support.
