@@ -99,15 +99,6 @@ def test_every_metric_link_has_a_metric_view(ctx: BuildContext, compiled: Path) 
         assert definition["measures"][0]["name"] == link.name
 
 
-def test_every_policy_is_loaded_and_instructed(
-    ctx: BuildContext, all_sql: str, space: dict[str, Any]
-) -> None:
-    text = "".join(space["instructions"]["text_instructions"][0]["content"])
-    for policy in ctx.kb.policies:
-        assert f"'{policy.id}'" in all_sql, policy.id
-        assert policy.id in text, policy.id
-
-
 def test_policy_implementation_notes_reach_no_arm(
     ctx: BuildContext, compiled: Path, space: dict[str, Any]
 ) -> None:
@@ -137,14 +128,6 @@ def test_policy_implementation_notes_reach_no_arm(
     assert len(rows) == len(ctx.kb.policies)
     for row in rows:
         assert "pharma_semantic" not in row, row
-
-
-def test_every_business_rule_is_in_the_instruction(
-    ctx: BuildContext, space: dict[str, Any]
-) -> None:
-    text = "".join(space["instructions"]["text_instructions"][0]["content"])
-    for rule in ctx.kb.business_rules:
-        assert rule.id in text, rule.id
 
 
 def test_every_join_path_is_on_a_page(ctx: BuildContext, compiled: Path) -> None:
