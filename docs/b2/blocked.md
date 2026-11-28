@@ -20,7 +20,15 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 
 ## Open
 
-None.
+### BLK-16 2026-11-28T16:17:39Z C-1 B1 re-score: no writable copy of the input
+
+- **What happened:** Each `pharma-score` step (extract, audit, scores, report) writes into its `--results-dir`. The BLK-12 input folder `~/projects/neo4j-field/semantic-pharma-b2-scratch/c1-input/B1/` is read only. At 15:58Z the lead's `cp -R c1-input/B1 c1-rescore/B1` was denied, and the lead did not retry it another way. `c1-rescore/` is still empty at 16:17Z. The allow list is a pinned setup file, so the lead does not add a copy rule.
+- **Effect:** C-1 cannot start. O-24, the measured spreads, waits on it.
+- **What goes on meanwhile:** Every other track. C-3 waits only on the live script bodies in `x-live-ops` and `x-live-deploy`.
+- **Needs from the operator:** One of these:
+  1. A copy of the 365 input files at `~/projects/neo4j-field/semantic-pharma-b2-scratch/c1-rescore/B1/`.
+  2. A ruling that names another writable folder holding that copy.
+- **Then:** The lead runs `uv run pharma-score extract --results-dir <copy> --schemas eval/b1_schemas --max-calls 180 < /dev/null`, then audit, scores and report, under the $100 cap.
 
 ## Closed
 
