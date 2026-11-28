@@ -9,8 +9,8 @@ from typing import Any
 
 import pytest
 import yaml
-from pydantic import ValidationError
 
+from pharma_eval.agent.config import ConfigError
 from pharma_eval.agent.plan import (
     Phase,
     Plan,
@@ -28,6 +28,10 @@ from .scores_fixtures import _record
 
 IDS = [f"Q{n}" for n in range(1, 9)]
 PLAN = f"""
+manifest: m.json
+questions: [eval/questions/questions.yaml]
+holdout_dir: sealed/holdout
+holdout_questions: [sealed/holdout/H1.yaml]
 phases:
 - {{name: P0, sections: [a, b], questions: {IDS}, arms: [W, D, N], seed: 7,
    workers: 1, cap_usd: 25}}
@@ -70,16 +74,22 @@ def _phase0(tmp_path: Path) -> Phase:
         (lambda p: p["phases"][0].update(budget=5), "budget"),
         (lambda p: p["phases"].append(p["phases"][0]), "phases"),
         (lambda p: p.update(phases=[]), "phases"),
+        (lambda p: p.pop("manifest"), "manifest"),
+        (lambda p: p.update(questions=[]), "questions"),
+        (lambda p: p.update(holdout_questions=["sealed/H1.yaml"]), "outside"),
+        (lambda p: p.update(holdout_questions=["sealed/holdout/../H"]), "outside"),
     ],
 )
 def test_plan_file_is_validated(
     tmp_path: Path, edit: Callable[[dict[str, Any]], object] | None, field: str | None
 ) -> None:
     if field is not None:
-        with pytest.raises(ValidationError, match=field):
+        with pytest.raises(ConfigError, match=field):
             _plan(tmp_path, edit)
         return
-    p0, b2a = _plan(tmp_path).phases
+    plan = _plan(tmp_path)
+    assert plan.holdout_questions == [Path("sealed/holdout/H1.yaml")]
+    p0, b2a = plan.phases
     assert (p0.name, p0.sections, p0.questions, p0.seed) == ("P0", ["a", "b"], IDS, 7)
     assert (p0.arms, p0.workers, p0.cap_usd) == (list(Arm), 1, 25.0)
     assert (b2a.name, b2a.arms, b2a.cap_usd) == (

@@ -4,13 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import subprocess  # noqa: TID251 - the tree check reads git's own output
-from collections.abc import Iterable
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from pharma_eval.agent.config import ConfigError, HarnessConfig
-from pharma_eval.records import RunRecord
 
 OUTSIDE_DOCS = ("--", ":/", ":(top,exclude)docs")
 
@@ -74,7 +72,7 @@ def _refuse_tree_changes(root: Path, commit: str) -> None:
 
 
 def check_manifest(
-    path: Path, harness: HarnessConfig, genie_space_id: str, root: Path
+    path: Path, harness: HarnessConfig, genie_space_id: str, holdout: Path, root: Path
 ) -> str:
     """The manifest hash, once the run setup, the holdout and the tree match."""
     try:
@@ -87,7 +85,8 @@ def check_manifest(
     recorded = {f"run_setup.{k}": v for k, v in manifest.run_setup} | dict(manifest)
     current = {f"run_setup.{k}": v for k, v in run_setup(harness)} | {
         "genie_space_id": genie_space_id,
-        "holdout_sha256": holdout_sha256(Path(manifest.holdout_dir)),
+        "holdout_dir": str(holdout.resolve()),
+        "holdout_sha256": holdout_sha256(holdout),
     }
     if changed := [k for k, v in current.items() if recorded[k] != v]:
         raise ConfigError(f"manifest stop: {changed[0]} differs from {path}")
@@ -110,8 +109,3 @@ def write_manifest(
     )
     path.write_text(manifest.model_dump_json(indent=1) + "\n", encoding="utf-8")
     return manifest
-
-
-def g6_mismatches(manifest_hash: str, records: Iterable[RunRecord]) -> list[str]:
-    """The run ids whose record holds another manifest hash."""
-    return [r.run_id for r in records if r.manifest_hash != manifest_hash]
