@@ -2,8 +2,7 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| `wp/x-openssl-check` | X, BLK-20 follow-up | `docs/b2/briefs/x-openssl-check.md` | `src/pharma_infra/core/openssl.py`, `tests/pharma_infra/`, `scripts/live/reload_warehouses.py`, `scripts/live/deploy_layers.py` | nit pass APPROVED at 725151b (CI run 46179912242), merging b2 on request | 725151b | 0 |
-| `wp/x-page-owner-env` | X, C-3 fix for BLK-21 | `docs/b2/briefs/x-page-owner-env.md` | `src/pharma_semantic/databricks/`, `tests/pharma_semantic_databricks/live_deploy/test_cli.py`, `docs/runbooks/fabric-databricks.md` | APPROVED at e79d8a7 (source half, CI run 46179681536), merging b2 on request | e79d8a7 | 0 |
+| `wp/x-page-owner-env` | X, C-3 fix for BLK-21 | `docs/b2/briefs/x-page-owner-env.md` | `src/pharma_semantic/databricks/`, `tests/pharma_semantic_databricks/live_deploy/test_cli.py`, `docs/runbooks/fabric-databricks.md` | APPROVED at e79d8a7 (source half, CI run 46179681536), merging b2 a third time on request, after `x-openssl-check` | e79d8a7 | 0 |
 **Merged in O4:**
 - **`x-stage-mypy-o3`:** The src half of the Stage mypy fix merged at b2 a70dd89, from reviewed tip 6acbeb5, CI run 46135558453.
 - **`x-stage-mypy-o3-tests`:** The test half merged at b2 6498926, from reviewed tip 719bacf, with merged tip af8ef3e, CI run 46136208316.
