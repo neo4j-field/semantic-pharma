@@ -1,7 +1,5 @@
 """The hand-written governance files match the shared policies."""
 
-from __future__ import annotations
-
 import re
 
 from pharma_semantic.databricks import governance as gov
