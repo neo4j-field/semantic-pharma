@@ -2,7 +2,6 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| `wp/x-deploy-no-pages` | X, BLK-23 option (b) | `docs/b2/briefs/x-deploy-no-pages.md` | `scripts/live/deploy_layers.py`, `tests/scripts/test_live_deploy.py` | briefed 19:46:17Z, building | | 0 |
 **Merged in O4:**
 - **`x-stage-mypy-o3`:** The src half of the Stage mypy fix merged at b2 a70dd89, from reviewed tip 6acbeb5, CI run 46135558453.
 - **`x-stage-mypy-o3-tests`:** The test half merged at b2 6498926, from reviewed tip 719bacf, with merged tip af8ef3e, CI run 46136208316.

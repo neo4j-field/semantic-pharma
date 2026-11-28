@@ -40,11 +40,13 @@ Each branch merged into `b2` from a reviewed tip with a green CI run on the merg
 
 **B-4:** All 48 keys agree inside the Codex window, so the scored set is the whole set.
 
+**Stage mypy:** The checkpoint push b2 061b978 was red only on Stage mypy, in CI run 46183443722, with 21 errors in 4 test files. `x-deploy-no-pages` carried the fix and merged with full mypy `Success: no issues found in 362 source files`. This line's push runs full mypy again.
+
 ## In flight
 
 | Branch | State |
 |---|---|
-| `wp/x-deploy-no-pages` | BLK-23 option (b): the live deploy runs B1's four calls and leaves the pages out. It is building. |
+| none | `x-deploy-no-pages` merged after the checkpoint, so no branch is open. |
 
 ## Spend against caps
 
@@ -57,7 +59,7 @@ Each branch merged into `b2` from a reviewed tip with a green CI run on the merg
 ## Open blocked entries
 
 - **BLK-21:** The deploy refused with no source for `PAGE_OWNER_ID`. The fix merged, and the entry closes when the deploy passes.
-- **BLK-23:** The deploy failed at the knowledge pages. The operator ruled option (b), and `x-deploy-no-pages` is building. The entry closes when the deploy and its key check pass.
+- **BLK-23:** The deploy failed at the knowledge pages. The operator ruled option (b), and `x-deploy-no-pages` merged at 20:09:33Z. The entry closes when the deploy and its key check pass.
 
 ## Counts for the stage
 
