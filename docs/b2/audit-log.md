@@ -299,6 +299,20 @@
 - 2026-11-28T11:49:02Z `x-dbx-governance` round 2 at 3638595: APPROVED, with one nit. Round 2 was the last, so the approved tip merges as is and the nit goes under Later. b2 has moved by code (`r-report-routes`), so I asked the builder for `merge b2, reviewed tip 3638595`.
 - 2026-11-28T11:54:06Z `x-dbx-governance` merged tip 0a40142 went red in CI run 46141670901, on the scope fence only. The cause was the lead: the builder merged local b2 5c29175 before I pushed it. CI's fence diffs against origin/b2, then 8bab254, so it counted b2's own board and audit-log commits as branch changes. I pushed b2 e28e89d. `gh run rerun` was denied, and I did not retry it. I asked the builder for one more `merge b2`. **Practice from now on:** push b2 before asking a builder to merge b2.
 - 2026-11-28T11:58:55Z `x-dbx-governance` merged into b2, from merged tip 7bfd347 (`--reviewed 3638595`, `ancestor: yes`, CI run 46142060433). The branch added 209 lines and removed 253.
+- 2026-11-28T12:00:28Z Brief `d-stale-docs-2` at b2 7d87e19, and its builder started. It covers the d-stale-docs Later lines and the generated governance lines. It does not cover the report table lists, which wait for report parts 3b and 3c, or the `pharma-neo render` lines, which wait for `x-neo4j-load`. It also leaves the `scoring/cli.py` docstrings, which `r-report-groups` owns, and the runbook batch steps, which wait for B-10.
+- 2026-11-28T12:11:47Z `r-report-groups` built at 66819ec, and the return check passed on CI run 46143097708. Eval source went down 3 lines and eval tests down 8, for a test ratio of 1.02. I started a round 0 reviewer.
+  - **Denied call:** A `cp` to the scratchpad was denied, and the builder did not retry it.
+  - **Process slip:** The builder ran the whole eval suite locally, 739 tests. The rules say the full suite runs only in CI, so later briefs must keep saying to run only the changed test files.
+- 2026-11-28T12:11:47Z `d-stale-docs-2` built at a758f19: 38 lines added, 33 removed, CI run 46143154105.
+  - **Denied call:** `git ls-files` with an `eval` path was denied, and the builder did not retry it.
+  - **Ruling on the runbook conflict:** The brief's line list wins. Lines 354, 355 and 370 described the removed `grader_score` and `sql_cap` columns, so they were stale whatever B-10 does. The Holdout bullet at 369 waits for B-10.
+- Later (d-stale-docs-2 builder): these stale lines were not in the brief's list.
+  - **`architecture.md`:** 87 and 238 (`pharma-eval run`), 98 (batch), 131 (compile writes all but the README).
+  - **`evaluation.md`:** 122, 134-135, 149, 194-195, 198, 231, 237-238, 246 ("no p-values", though Holm's correction now applies), 257 and 291-294.
+  - **`eval-and-teardown.md`:** 308-321, 348, 351 (`scores` lacks `--schemas`), 376, 426 and 431.
+  - **`pipeline.md`:** 41, 67 and 133 (G2 to G4).
+  - **`walkthrough.md`:** 249 and 338.
+  - **Plan:** These join the final docs pass, together with the report table lists and the `pharma-neo render` lines.
 - Later (x-dbx-governance round 2 review):
   - **Nit:** `test_compile_isolation.py:41-45` should bind exactly one `gov_filter_` step and assert that the step is in `sql/40_governance.sql`. The merged loop no longer checks that the plan and the file match. The owner is the next branch that touches that test.
   - **Drift test gaps:** The drift test does not check the `DROP MASK` and `DROP ROW FILTER` targets. It does not tie mask versus row filter to the control kind, or check `SET TAG ON COLUMN` versus `ON TABLE`.
