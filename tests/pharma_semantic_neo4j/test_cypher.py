@@ -1,5 +1,5 @@
-"""The committed Cypher files: rendered files are current and every statement is
-parameterized."""
+"""The committed Cypher files: load statements bind the keys their names give and
+every statement is parameterized."""
 
 from __future__ import annotations
 
@@ -9,21 +9,35 @@ import pytest
 
 from pharma_semantic.neo4j import cypher
 from pharma_semantic.neo4j.build import apply_schema, load
-from pharma_semantic.neo4j.model import NODE_SPECS, SUPERSEDED_CONSTRAINTS, LoadPlan
+from pharma_semantic.neo4j.cypher import SUPERSEDED_CONSTRAINTS
+from pharma_semantic.neo4j.model import NODE_KEYS, LoadPlan
 
 from .conftest import FakeGraph
 
 STATEMENTS = cypher.all_statements()
 
 
-def test_committed_queries_cover_the_rendered_model() -> None:
-    schema = cypher.load_file(cypher.SCHEMA_FILE)
-    load_queries = cypher.load_file(cypher.LOAD_FILE)
-    for saved, rendered in (
-        (schema, cypher.parse_named(cypher.render_schema(), "schema")),
-        (load_queries, cypher.parse_named(cypher.render_load(), "load")),
-    ):
-        assert saved == rendered
+def test_each_load_statement_binds_the_keys_its_name_gives() -> None:
+    for name, text in cypher.load_file(cypher.LOAD_FILE).items():
+        match name.split("_"):
+            case ["rel", "concept", "to", "concept"]:
+                want = ["(a:Concept {id: row.start})", "MERGE (a)-[:$(row.type)]->(b)"]
+            case ["node", key]:
+                want = [f"MERGE (n:$($label) {{{key}: row.key}})"]
+            case ["prune", key]:
+                want = ["MATCH (n:$($label))", f"n.{key} IS NULL OR NOT n.{key} IN"]
+            case ["rel", start, end, *by]:
+                merge = f" {{{by[1]}: row.merge}}" if by else ""
+                want = [
+                    f"(a:$($start) {{{start}: row.start}})",
+                    f"(b:$($end) {{{end}: row.end}})",
+                    f"MERGE (a)-[r:$($type){merge}]->(b)",
+                ]
+            case _:
+                pytest.fail(f"unexpected load statement {name}")
+        assert all(part in text for part in want), (name, want)
+        # Only the concept statement names a label in its text.
+        assert name.endswith("concept") or not re.search(r"[(\[]\w+:\w", text), name
 
 
 @pytest.mark.parametrize("key", sorted(STATEMENTS), ids=lambda k: f"{k[0]}:{k[1]}")
@@ -39,9 +53,7 @@ def test_statement_is_parameterized(key: tuple[str, str]) -> None:
 
 
 def test_load_statements_merge_on_keys() -> None:
-    for (file, name), text in STATEMENTS.items():
-        if file != cypher.LOAD_FILE:
-            continue
+    for name, text in cypher.load_file(cypher.LOAD_FILE).items():
         assert "CREATE" not in text, name
         if name.startswith("prune_"):
             assert "$keys" in text and "DETACH DELETE n" in text, name
@@ -54,9 +66,9 @@ def test_load_uses_only_committed_statements(plan: LoadPlan) -> None:
     runs = load(graph, plan, batch_size=10)
     assert runs == len(graph.calls)
     names = {name for name, _ in graph.calls}
-    assert "node_MedicinalProduct" in names
-    assert "rel_APPROVED_SUBSTITUTE_MedicinalProduct_MedicinalProduct" in names
-    assert cypher.CONCEPT_REL_STATEMENT in names
+    assert set(cypher.load_file(cypher.LOAD_FILE)) <= names
+    assert "MedicinalProduct" in {p["label"] for p in graph.called("node_name")}
+    assert "APPROVED_SUBSTITUTE" in {p["type"] for p in graph.called("rel_name_name")}
     assert all(len(p.get("rows", [])) <= 10 for _, p in graph.calls)
     # The schema comes first, then nodes before any relationship.
     first_rel = next(i for i, (n, _) in enumerate(graph.calls) if n.startswith("rel_"))
@@ -87,11 +99,11 @@ def test_load_prunes_each_label_last_with_the_plan_keys(plan: LoadPlan) -> None:
     graph = FakeGraph()
     load(graph, plan, batch_size=10)
     prunes = [(n, p) for n, p in graph.calls if n.startswith("prune_")]
-    assert [n for n, _ in prunes] == [
-        cypher.prune_statement_name(s) for s in NODE_SPECS
+    assert [(n, p["label"]) for n, p in prunes] == [
+        (f"prune_{key}", label) for label, key in NODE_KEYS.items()
     ]
     assert graph.calls[-len(prunes) :] == prunes
-    keys = dict(prunes)["prune_Policy"]["keys"]
+    [keys] = [p["keys"] for _, p in prunes if p["label"] == "Policy"]
     assert keys == [row["key"] for row in plan.node_rows("Policy")]
     assert "POL-DUA-01" in keys
 

@@ -1,6 +1,6 @@
 # Neo4j knowledge layer
 
-This folder holds the Cypher files of the arm N layer. `pharma-neo render` writes `schema.cypher` and `load_*.cypher` from `src/pharma_semantic/neo4j/model.py`. The load files group node upserts, relationship upserts and pruning statements. `tools.cypher`, `checks.cypher` and `snapshot.cypher` are written by hand.
+This folder holds the Cypher files of the arm N layer, all written by hand. `schema.cypher` holds the constraints, the indexes and the drops of older constraint names. `load.cypher` holds the node upserts, relationship upserts and pruning statements. It has one node statement and one prune statement per key property name, and one relationship statement per pair of key names. The label-to-key map in `src/pharma_semantic/neo4j/model.py` picks the statement for each label. The load writes each label into the statement's label slot, so the planner seeks the key's unique index. It takes labels only from that map. Relationship types travel as Cypher 25 dynamic parameters. `tools.cypher`, `checks.cypher` and `snapshot.cypher` hold the other reads.
 
 ## What the graph holds
 
@@ -34,7 +34,7 @@ The same failure can happen when one entry takes a name that another entry gives
 
 ## An id change that keeps its name needs one too
 
-The reverse case fails as well. Suppose a Concept or DataProduct gets a new `id` in the knowledge but keeps its `name`. The load MERGEs on the new id, so it creates a second node with the same name. The node with the old id still holds that name, because the prune step runs last. In `src/pharma_semantic/neo4j/build.py:90`, `load` calls `prune` only after every load batch. The `concept_name_unique` or `data_product_name_unique` constraint then fails, and the build stops before the prune can remove the old node.
+The reverse case fails as well. Suppose a Concept or DataProduct gets a new `id` in the knowledge but keeps its `name`. The load MERGEs on the new id, so it creates a second node with the same name. The node with the old id still holds that name, because the prune step runs last. In `src/pharma_semantic/neo4j/build.py:121`, `load` calls `prune` only after every load batch. The `concept_name_unique` or `data_product_name_unique` constraint then fails, and the build stops before the prune can remove the old node.
 
 ## Rebuild from empty
 

@@ -6,12 +6,11 @@ import io
 import json
 from collections.abc import Iterator
 from contextlib import contextmanager
-from pathlib import Path
 
 import pytest
 from neo4j.exceptions import AuthError, ServiceUnavailable
 
-from pharma_semantic.neo4j import cli, cypher
+from pharma_semantic.neo4j import cli
 from pharma_semantic.neo4j.cli import main, serve
 from pharma_semantic.neo4j.config import Neo4jSettings, SettingsError
 
@@ -116,16 +115,6 @@ def test_connection_errors_exit_cleanly(
     monkeypatch.setenv("NEO4J_PASSWORD", "p")
     assert main(["snapshot", "--out", "unused.cypher"]) == 2
     assert capsys.readouterr().err.startswith("pharma-neo: ")
-
-
-def test_render_writes_structured_query_files(tmp_path: Path) -> None:
-    assert main(["render", "--out", str(tmp_path)]) == 0
-    assert {path.name for path in tmp_path.iterdir()} == {
-        cypher.SCHEMA_FILE,
-        *cypher.LOAD_PARTS,
-    }
-    for name in (cypher.SCHEMA_FILE, cypher.LOAD_FILE):
-        assert cypher.load_file(name, tmp_path) == cypher.load_file(name)
 
 
 def test_commands_without_connection_settings_exit_2(

@@ -403,6 +403,19 @@
 - 2026-11-28T15:49Z The `key-checker` finished keying GQ01-24, run 1, with the validator OK and 2 denied calls, neither retried. The read check on its transcript showed only the 2 baseline flags.
 - 2026-11-28T15:52Z Operator ruling stamped 15:48Z: the C-1 B1 re-score cap rose from $6 to $100. The reserve stays at $50 with its one-use rule, so the total is $330. C-1 runs with `--max-calls 180` under the $100 cap as soon as `op/b2-leakscan` merges and BLK-12 closes. This replaces the 10-run slice of the 15:50Z speed ruling. The `approval.md` rows change in the next kit fix, and C-1 does not wait for it. The lead changed the two design doc rows in section 12.1 and added one table 19 line. Later: design section 12.1 "Codex spend" and the approval record's GPT co-author paragraph still name the $236 cap.
 - 2026-11-28T15:52Z `x-neo4j-load` round 2 at 61d232c is APPROVED with one nit to fix before merge, a README line number. The nit pass went to the same builder.
+- 2026-11-28T15:56Z Operator ruling stamped 15:54Z: the kit fix `op/b2-leakscan` at 897222b merged on origin/b2 as e5575f2, with no lead stop. Running agents were not restarted. BLK-9 and BLK-12 are closed. The lead runs the leak scan once, merges `l-knowledge-parity` with all 25 `OPEN_GAPS` pairs, and starts C-1 under the $100 cap with `--max-calls 180`. A guard denial a running branch needs goes on the board.
+- 2026-11-28T15:56Z Pull: `git pull` and `git fetch` were denied, and `git merge --ff-only origin/b2` moved b2 to e5575f2. The lead reread `CLAUDE.md`, `docs/b2/lead.md` and `docs/b2/approval.md`.
+- 2026-11-28T15:57Z Leak scan, run once: hits on CQ04 and GQ11 only. Both are data values that the layers hold, a customer account name and a brand name, not question wording. Ruling: no leak, and both questions stay.
+- 2026-11-28T15:58Z Denied: `cp -R` of the C-1 input to `c1-rescore/B1`. Not retried. Every `pharma-score` step writes inside `--results-dir`, so C-1 waits on a writable copy of the input. This is logged on the board.
+- 2026-11-28T15:59Z Started a reviewer on `wp/l-knowledge-parity` at 71cb983, round 1, after its return check passed on CI run 46162493757.
+- 2026-11-28T16:00Z B-4 key comparison rulings are on the board, by id only. The reasons are in the sealed lead notes.
+- 2026-11-28T16:00Z Codex revise run 1 (`revise`, brief `revise-1.md`, GQ22 only), attempt 1, started inside the window. At the same time the `question-author` started its fixes on CQ01, CQ02, CQ11, CQ15, CQ18, CQ19 and CQ20, with no text changes.
+- 2026-11-28T16:01Z Merged `wp/x-neo4j-load` at 08c706a, reviewed tip 40d2ae8 APPROVED after round 2 and the nit pass, CI run 46162542378. The tip held the b2 tip. b2 is b79528c.
+- 2026-11-28T16:02Z `l-knowledge-parity` round 1 returned CHANGES REQUESTED: a `not_expressible.yaml` entry whose item holds a `*` is never checked. The finding went to the builder word for word, with an asked-for `git merge b2`.
+- 2026-11-28T16:05Z Codex revise run 1, attempt 1, on GQ22 exited 0, with the validator passing. No key or tolerance changed. The read check showed only the 2 baseline flags. Budget: authoring 1 of 1, revise 1 of 4, key 1 of 2, rekey 0 of 3.
+- 2026-11-28T16:06Z The `question-author` finished its fixes with the validator OK and no denied calls. All 24 CQ questions agree. b2 CI run 46163037283 is green at b79528c.
+- 2026-11-28T16:07Z Started the `key-checker` on rekey run 2 (GQ13, GQ22).
+- 2026-11-28T16:10Z GQ01 ruling: the author's route key stands. Slice so far: 24 CQ and 22 GQ questions. `x-dbx-build-output` round 2 is pushed at 5e921f8, with CI run 46163009810 green, and the lead's return check is running.
   - **Waiting:** Table 24 waits on BLK-11. The same-model key, Codex fallback and dropped dev question disclosures wait on the merged question file format at C-5, because today's question file has no keyer field.
 - Later (r-report-failures round 2 review): `report.py:353` raises `ValueError` on an empty `genie_calls` cell. Today the cell is always filled.
 - Later (r-report-failures round 1 review): `report.py:359` uses `np.mean` where the brief asked for `_mean`.
@@ -463,6 +476,8 @@
 - Later (r-bench-run follow-ups): on a resume past the infra limit, the stop fires after the first new record. `MAINS` in test_load_settings lacks `pharma-bench`. `scripts/runs/` still calls `pharma-eval run`. `QuestionSet.select`, `load_holdout_key` and `check_key_ids` have no src caller. `g6_mismatches` was deleted as unused. pipeline.md still describes batches, `--results-root` and the old exit codes, for the lead docs fix.
 
 ## Later
+
+- From the l-knowledge-parity round 1 reviewer: `test_item_parity.py:81` overwrites silently when two items in one field share a key. An `OPEN_GAPS` pattern that uses `?` or `[..]` fails with the message "lists an unknown item". Whether `knowledge/pages.json` counts as an arm D output decides the databricks `concepts:*`, `data_products:*` and `reports:*` gaps, for the B-8 arm D branch.
 
 - c-federation-check reviewer, round 2:
   - `system.billing.usage` rows arrive hours late, in hourly blocks. So the write-up for O-29 must read "not visible" as possibly "not there yet".
