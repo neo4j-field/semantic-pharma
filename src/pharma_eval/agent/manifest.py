@@ -1,5 +1,4 @@
-"""The input manifest: the commit, run setup, Genie space and holdout a run uses.
-The manifest hash is the SHA-256 of the file's bytes."""
+"""The input manifest a run checks. Its hash is the SHA-256 of the file's bytes."""
 
 from __future__ import annotations
 
@@ -7,25 +6,17 @@ import hashlib
 import subprocess  # noqa: TID251 - the tree check reads git's own output
 from collections.abc import Iterable
 from pathlib import Path
-from typing import Annotated
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from pharma_eval.agent.config import ConfigError, HarnessConfig
 from pharma_eval.records import RunRecord
 
-FROZEN = ConfigDict(extra="forbid", frozen=True)
 OUTSIDE_DOCS = ("--", ":/", ":(top,exclude)docs")
 
 
-def _absolute(path: Path) -> Path:
-    if not path.is_absolute():
-        raise ValueError("must be an absolute path")
-    return path
-
-
 class RunSetup(BaseModel):
-    model_config = FROZEN
+    model_config = ConfigDict(extra="forbid", frozen=True)
 
     model: str
     effort: str
@@ -35,23 +26,19 @@ class RunSetup(BaseModel):
 
 
 class Manifest(BaseModel):
-    model_config = FROZEN
+    model_config = ConfigDict(extra="forbid", frozen=True)
 
     commit: str = Field(pattern="^[0-9a-f]{40}$")
     run_setup: RunSetup
     genie_space_id: str
-    holdout_dir: Annotated[Path, AfterValidator(_absolute)]
+    holdout_dir: str = Field(pattern="^/")  # an absolute path
     holdout_sha256: str = Field(pattern="^[0-9a-f]{64}$")
 
 
 def run_setup(harness: HarnessConfig) -> RunSetup:
-    return RunSetup(
-        model=harness.model,
-        effort=harness.effort,
-        max_turns=harness.max_turns,
-        max_tokens=harness.max_tokens,
-        llm_endpoint=harness.llm.endpoint,
-    )
+    names = ("model", "effort", "max_turns", "max_tokens")
+    setup = {name: getattr(harness, name) for name in names}
+    return RunSetup(**setup, llm_endpoint=harness.llm.endpoint)
 
 
 def holdout_sha256(folder: Path) -> str:
@@ -79,8 +66,7 @@ def _git(root: Path, *args: str) -> list[str]:
 
 
 def _refuse_tree_changes(root: Path, commit: str) -> None:
-    """Stop on the first file outside docs/ that differs from commit or is
-    untracked and not ignored."""
+    """Stop on a file outside docs/ that differs from commit, or is untracked."""
     names = _git(root, "diff", "--name-only", commit, *OUTSIDE_DOCS)
     names += _git(root, "ls-files", "--others", "--exclude-standard", *OUTSIDE_DOCS)
     if names:
@@ -101,7 +87,7 @@ def check_manifest(
     recorded = {f"run_setup.{k}": v for k, v in manifest.run_setup} | dict(manifest)
     current = {f"run_setup.{k}": v for k, v in run_setup(harness)} | {
         "genie_space_id": genie_space_id,
-        "holdout_sha256": holdout_sha256(manifest.holdout_dir),
+        "holdout_sha256": holdout_sha256(Path(manifest.holdout_dir)),
     }
     if changed := [k for k, v in current.items() if recorded[k] != v]:
         raise ConfigError(f"manifest stop: {changed[0]} differs from {path}")
@@ -119,7 +105,7 @@ def write_manifest(
         commit=commit,
         run_setup=run_setup(harness),
         genie_space_id=genie_space_id,
-        holdout_dir=holdout.resolve(),
+        holdout_dir=str(holdout.resolve()),
         holdout_sha256=holdout_sha256(holdout),
     )
     path.write_text(manifest.model_dump_json(indent=1) + "\n", encoding="utf-8")

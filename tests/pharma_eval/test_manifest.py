@@ -13,8 +13,7 @@ from typing import Any
 
 import pytest
 
-from pharma_eval.agent import cli
-from pharma_eval.agent.config import ConfigError, HarnessConfig, load_harness_config
+from pharma_eval.agent.config import ConfigError, HarnessConfig
 from pharma_eval.agent.manifest import (
     Manifest,
     check_manifest,
@@ -151,35 +150,12 @@ def test_run_start_stops_on_the_first_manifest_difference(
     assert "\n" not in str(exc.value)
 
 
-def test_manifest_is_written_only_for_a_clean_tree(
-    root: Path,
-    repo: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    monkeypatch.chdir(repo)
-    monkeypatch.setenv("PHARMA_GENIE_SPACE_ID", SPACE)
-    config = root / "eval/config"
-    argv = [
-        "manifest",
-        "../m.json",
-        "--holdout",
-        "../holdout",
-        "--config-dir",
-        str(config),
-    ]
-    assert cli.main(argv) == 0
-    harness = load_harness_config(config / "harness.yaml")
+def test_manifest_is_written_only_for_a_clean_tree(repo: Path) -> None:
     path = repo.parent / "m.json"
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    assert check_manifest(path, harness, SPACE, repo) == digest
-    assert json.loads(path.read_text())["holdout_dir"] == str(repo.parent / "holdout")
     (repo / "src/a.py").write_text("b", encoding="utf-8")
-    with pytest.raises(ConfigError) as stop:
-        check_manifest(path, harness, SPACE, repo)
-    capsys.readouterr()
-    assert cli.main(argv) == 2
-    assert capsys.readouterr().err == f"config error: {stop.value}\n"
+    with pytest.raises(ConfigError, match=r"src/a\.py differs from commit"):
+        write_manifest(path, HARNESS, SPACE, repo.parent / "holdout", repo)
+    assert not path.exists()
 
 
 @pytest.mark.parametrize(

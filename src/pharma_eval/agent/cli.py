@@ -3,7 +3,6 @@
 pharma-eval run --batch B1 --arms W D N --replicates 5 --seed 7
     --holdout-questions eval/questions/holdout.yaml
 pharma-eval run --batch B1 --rerun-infra --manifest runs-local/manifest.json
-pharma-eval manifest runs-local/manifest.json --holdout <sealed holdout folder>
 pharma-eval dry-run --results-dir /tmp/dry
 pharma-eval gateway-check [--dry-run]
 
@@ -48,12 +47,7 @@ from pharma_eval.agent.arm_adapters import (
 )
 from pharma_eval.agent.arm_tools import ArmDeps, build_registry
 from pharma_eval.agent.base_tools import BaseTools, TableCatalog
-from pharma_eval.agent.cli_check import CHECK_MAX_TOKENS as CHECK_MAX_TOKENS
-from pharma_eval.agent.cli_check import CHECK_MESSAGE as CHECK_MESSAGE
-from pharma_eval.agent.cli_check import CHECK_SYSTEM as CHECK_SYSTEM
-from pharma_eval.agent.cli_check import CHECK_TAGS as CHECK_TAGS
-from pharma_eval.agent.cli_check import cmd_gateway_check as cmd_gateway_check
-from pharma_eval.agent.cli_options import DEFAULT_RESULTS as DEFAULT_RESULTS
+from pharma_eval.agent.cli_check import cmd_gateway_check
 from pharma_eval.agent.cli_options import _build_parser
 from pharma_eval.agent.config import (
     ArmConfig,
@@ -87,7 +81,7 @@ from pharma_eval.agent.llm import (
     LLMError,
     LLMRequestError,
 )
-from pharma_eval.agent.manifest import check_manifest, first_error, write_manifest
+from pharma_eval.agent.manifest import check_manifest, first_error
 from pharma_eval.agent.plan import Phase, RunSpec, planned_runs
 from pharma_eval.agent.registry import ToolHandler, ToolRegistry
 from pharma_eval.agent.runner import Runner
@@ -357,16 +351,8 @@ def cmd_dry_run(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def cmd_manifest(args: argparse.Namespace) -> int:
-    harness = load_harness_config(args.config_dir / "harness.yaml")
-    space = require_env(harness.databricks_env("genie_space_id_env"))
-    manifest = write_manifest(args.path, harness, space, args.holdout, Path.cwd())
-    print(f"wrote {args.path} for commit {manifest.commit}")
-    return EXIT_OK
-
-
 def build_parser() -> argparse.ArgumentParser:
-    return _build_parser(cmd_run, cmd_dry_run, cmd_gateway_check, cmd_manifest)
+    return _build_parser(cmd_run, cmd_dry_run, cmd_gateway_check)
 
 
 def main(argv: list[str] | None = None) -> int:

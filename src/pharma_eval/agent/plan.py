@@ -136,14 +136,12 @@ def infra_stop(
             f"for {planned} planned runs"
         )
     attempts: Counter[str] = Counter()
-    ended: set[str] = set()  # a run that ends F1 again on a resume counts once
     in_a_row = 0
     for r in records:
         attempts[r.run_id] += 1
         if r.infra_error is None:
             in_a_row = 0
-        elif attempts[r.run_id] % attempts_per_run == 0 and r.run_id not in ended:
-            ended.add(r.run_id)
+        elif attempts[r.run_id] == attempts_per_run:
             in_a_row += 1
             if in_a_row == F1_IN_A_ROW:
                 return (

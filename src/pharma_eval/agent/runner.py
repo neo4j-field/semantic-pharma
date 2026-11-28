@@ -185,12 +185,6 @@ class Runner:
                     break
         return records
 
-    def attempt_counts(self) -> Counter[str]:
-        """How many attempts runs.jsonl already holds for each run id."""
-        if not self.runs_path.exists():
-            return Counter()
-        return Counter(r.run_id for r in read_runs(self.runs_path))
-
     def run_one(self, spec: RunSpec, attempt: int = 1) -> RunRecord:
         """Run one attempt and write it. Raises LLMRequestError after writing an
         attempt the gateway refused."""

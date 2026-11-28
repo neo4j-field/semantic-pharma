@@ -112,9 +112,7 @@ def test_section_order_is_seeded_with_each_question_back_to_back(
     assert IDS not in orders
     assert len(arm_orders) > 1
     renamed = planned_runs(phase.model_copy(update={"name": "P1"}), _questions(root))
-    assert [(r.question.id, r.arm) for r in renamed] != [
-        (r.question.id, r.arm) for r in runs
-    ]
+    assert [r.question.id for r in renamed] != [r.question.id for r in runs]
 
 
 def test_every_planned_run_has_its_own_fixed_id(root: Path, tmp_path: Path) -> None:
