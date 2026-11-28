@@ -241,6 +241,15 @@ BASH_CASES = [
     ("git -C . diff --ext-diff HEAD", LEAD, None, True),
     ("git -C . log -p --textconv", LEAD, None, True),
     ("git -C . show --textc HEAD", LEAD, None, True),
+    ("git -C . --exec-path=/tmp/x log -1", LEAD, None, True),
+    ("git -C . --exec-path /tmp/x log -1", LEAD, None, True),
+    ("git -C . --git-dir=/tmp/x/.git log -1", LEAD, None, True),
+    ("git -C . --git-dir /tmp/x/.git log -1", LEAD, None, True),
+    ("git -C . --work-tree=/tmp/x log -1", LEAD, None, True),
+    ("git -C . --work-tree /tmp/x log -1", LEAD, None, True),
+    # git reads a relative second -C against the first, not against cwd.
+    (f"git -C {LEAD} -C . status", WPA, "builder", True),
+    ("git -C . -C src log -1", LEAD, None, True),
     # git grep runs no command on the files it matches, for every caller.
     ("git grep -n x -- src", LEAD, None, False),
     ("git grep -e FOO", WPA, "reviewer", False),

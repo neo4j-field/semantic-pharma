@@ -756,8 +756,8 @@ def check_git_c(words: list[str], sub: str, args: list[str]) -> None:
     opts = git_globals(words)
     if "-C" not in opts:
         return
-    if set(opts) != {"-C"}:
-        block("git -C takes no other option before the subcommand, such as -c")
+    if opts != ["-C"]:
+        block("git -C takes no other option, and no second -C, before the subcommand")
     reads = sub in GIT_READS or lists_branches(sub, args)
     if not reads and not (sub == "worktree" and args[:1] == ["list"]):
         block(f"git -C runs only reads, not git {sub}")
