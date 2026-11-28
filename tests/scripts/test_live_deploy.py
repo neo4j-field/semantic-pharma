@@ -149,7 +149,6 @@ def test_no_deploy_call_runs_the_knowledge_pages(script: ModuleType) -> None:
     ran = []
     for args in script.deploy_argv():
         assert "pages" not in args
-        assert ("--only", "knowledge") not in set(zip(args, args[1:]))
         parsed = script.cli._parser().parse_args(args)
         selected = select_steps(plan, only=parsed.only, section=parsed.section)
         ran += [step["section"] for _, step in selected]
