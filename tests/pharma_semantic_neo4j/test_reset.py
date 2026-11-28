@@ -102,7 +102,7 @@ def _expected_steps(plan: LoadPlan) -> list[Step]:
 
 def _refused(graph: ResetGraph, settings: Neo4jSettings, plan: LoadPlan) -> FakeConnect:
     connect = FakeConnect(graph)
-    with pytest.raises(ResetRefusedError):
+    with pytest.raises(ResetRefusedError) as refused:
         run_reset(
             settings,
             plan,
@@ -111,6 +111,8 @@ def _refused(graph: ResetGraph, settings: Neo4jSettings, plan: LoadPlan) -> Fake
             connect_fn=connect,
         )
     assert graph.writes == []
+    ids = [DB_ID, *(str(r["id"]) for r in graph.id_rows if r.get("id"))]
+    assert not [i for i in ids if i in str(refused.value)], str(refused.value)
     return connect
 
 
@@ -132,9 +134,10 @@ def test_reset_reads_the_id_then_wipes_builds_and_snapshots(
     assert snapshot == export(ResetGraph())
     printed = capsys.readouterr().out
     assert printed.splitlines()[0] == (
-        f"reset: instance {instance.value}, database id {DB_ID}"
+        f"reset: instance {instance.value}, identity gate passed"
     )
     assert HIDDEN not in printed
+    assert DB_ID not in printed
     assert "urlpass" not in printed
 
 
@@ -259,7 +262,8 @@ def test_the_command_uses_one_settings_value_and_one_connection(
     assert out.read_text(encoding="utf-8") == snapshot.text
     printed = capsys.readouterr()
     lines = printed.out.splitlines()
-    assert lines[0] == f"reset: instance {selector}, database id {DB_ID}"
+    assert lines[0] == f"reset: instance {selector}, identity gate passed"
+    assert DB_ID not in printed.out + printed.err
     assert lines[-1] == f"{snapshot.sha256}  {out}"
     assert HIDDEN not in printed.out + printed.err
     assert host not in printed.out + printed.err
