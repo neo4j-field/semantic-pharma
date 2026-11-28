@@ -30,7 +30,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlglot import exp
 
 from pharma_eval.agent.config import ConfigError
-from pharma_eval.records import ExecutedStatement
+from pharma_eval.records import Arm, ExecutedStatement, ToolUse
 from pharma_eval.scoring.auditor import AuditPolicy
 from pharma_eval.scoring.compare import _statements, _uses
 from pharma_semantic.shared.knowledge import REPO_KNOWLEDGE_DIR
@@ -160,19 +160,43 @@ def _reads(
         yield used, _tables(tree, statement.platform)
 
 
-def sql_use(statements: Sequence[ExecutedStatement]) -> tuple[bool | None, str]:
-    """Whether the first data statement by started_at succeeded, None with no data
-    statement, and the run's SQL origins sorted and joined with ";". A data
-    statement names a table outside a lookup, or does not parse. A metadata tool's
-    statement is never one."""
+def _data(statements: Sequence[ExecutedStatement]) -> list[ExecutedStatement]:
+    """The agent's data statements by started_at. A data statement names a table
+    outside a lookup, or does not parse. A metadata tool's statement is never one."""
     ordered = sorted(statements, key=lambda s: s.started_at)
-    sent = [s for s in ordered if s.agent_written]
-    read = [s for s in sent if s.tool not in AuditPolicy.metadata_tools]
+    meta = AuditPolicy.metadata_tools
+    read = [s for s in ordered if s.agent_written and s.tool not in meta]
     parts = [[_uses(tree) for tree in _statements(s.sql)] for s in read]
     data = [not p or any(names for lookup, names in p if not lookup) for p in parts]
-    first = next((s.error is None for s, d in zip(read, data, strict=True) if d), None)
+    return [s for s, d in zip(read, data, strict=True) if d]
+
+
+def sql_use(statements: Sequence[ExecutedStatement]) -> tuple[bool | None, str]:
+    """Whether the first data statement by started_at succeeded, None with no data
+    statement, and the run's SQL origins sorted and joined with ";"."""
+    data, sent = _data(statements), [s for s in statements if s.agent_written]
     origins = {"certified" if any(u for u, _ in _reads(s)) else s.source for s in sent}
-    return first, ";".join(sorted(origins))
+    return data[0].error is None if data else None, ";".join(sorted(origins))
+
+
+def layer_use(
+    arm: Arm, uses: Sequence[ToolUse], statements: Sequence[ExecutedStatement]
+) -> tuple[int, int | None]:
+    """The run's layer tool calls, and the model turn of its first data call, None
+    with no data call. Arm N's layer calls are its get_context calls and certified
+    query uses. Arm D's are its genie_ask and uc_ tool calls, and each of them but
+    uc_describe is a data call too. Arm W has none. A run_sql call is a data call
+    when it sent a data statement. A statement turn of 0 is unknown."""
+    turns = [s.turn for s in _data(statements) if s.tool == "run_sql" and s.turn]
+    if arm is Arm.DATABRICKS:
+        layer = [u for u in uses if u.tool == "genie_ask" or u.tool.startswith("uc_")]
+        turns += [u.turn for u in layer if u.tool != "uc_describe"]
+        return len(layer), min(turns, default=None)
+    if arm is Arm.WAREHOUSE:
+        return 0, min(turns, default=None)
+    certified = sum(len(c) for s in statements if s.agent_written for c, _ in _reads(s))
+    context = sum(u.tool == "get_context" for u in uses)
+    return context + certified, min(turns, default=None)
 
 
 def route_score(

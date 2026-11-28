@@ -64,7 +64,15 @@
     },
     "infra_error": {"type": ["string", "null"]},
     "fabric_auth": {"enum": ["azure_cli", "service_principal"], "description": "harness.yaml fabric.auth. In azure_cli mode every Fabric statement ran as the operator's az login. Optional: records without it ran as service_principal."},
-    "stop_reason": {"type": "string", "description": "Why the agent loop ended: a Messages API stop reason such as end_turn or max_tokens, or max_turns, infra_error or context_too_long. context_too_long is a completed run whose conversation outgrew the model's context window; it scores 0. Optional: records without it read as the empty string."}
+    "stop_reason": {"type": "string", "description": "Why the agent loop ended: a Messages API stop reason such as end_turn or max_tokens, or max_turns, infra_error or context_too_long. context_too_long is a completed run whose conversation outgrew the model's context window; it scores 0. Optional: records without it read as the empty string."},
+    "cached_input_tokens": {"type": "integer", "minimum": 0, "description": "Input tokens read from the prompt cache. Optional: records without it read as 0."},
+    "uncached_input_tokens": {"type": "integer", "minimum": 0, "description": "Input tokens not read from the cache, including cache writes. Optional: records without it read as 0."},
+    "genie_latency_s": {"type": "number", "minimum": 0, "description": "Seconds spent in genie_ask calls. Optional: records without it read as 0."},
+    "tool_uses": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/ToolUse"},
+      "description": "Each tool call of the run, in call order. Optional: records without it read as an empty list."
+    }
   },
   "$defs": {
     "ExecutedStatement": {
@@ -82,8 +90,19 @@
           "type": "string",
           "description": "The tool that issued the statement. describe_table statements are harness samples, which scoring leaves out. Records written before the field existed lack it."
         },
+        "turn": {"type": "integer", "minimum": 0, "description": "The model turn of the tool call that sent it. Records written before the field existed lack it."},
         "rows_returned": {"type": ["integer", "null"], "minimum": 0},
         "error": {"type": ["string", "null"]}
+      }
+    },
+    "ToolUse": {
+      "description": "One tool call of a run: the tool and the 1-based model turn that called it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tool", "turn"],
+      "properties": {
+        "tool": {"type": "string", "minLength": 1},
+        "turn": {"type": "integer", "minimum": 1}
       }
     }
   }

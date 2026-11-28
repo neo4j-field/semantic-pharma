@@ -24,45 +24,16 @@ from pharma_eval.agent.llm import AnthropicMessagesClient, LLMError, LLMRequestE
 
 # tests/conftest.py patches Gateway here to refuse live clients.
 from pharma_eval.agent.llm import Gateway as Gateway
-from pharma_eval.scoring.auditor import (
-    Auditor,
-    HistoryStatement,
-    StaticQueryHistory,
-    audit_transcript,
-    load_transcript,
-)
+from pharma_eval.scoring import auditor as audit
+from pharma_eval.scoring import scores, scoring_files
 from pharma_eval.scoring.extract import ExtractionError, Extractor, Scrubber
 from pharma_eval.scoring.holdout_audit import AuditInputs, holdout_audit
 from pharma_eval.scoring.report import build_report, question_tags
-from pharma_eval.scoring.scores import (
-    needs_extract,
-    read_extracts,
-    read_jsonl,
-    read_scores,
-    write_jsonl,
-    write_scores,
-)
 from pharma_eval.scoring.scoring_files import DEFAULT_HOLDOUT_KEY as DEFAULT_HOLDOUT_KEY
 from pharma_eval.scoring.scoring_files import (
     DEFAULT_HOLDOUT_QUESTIONS as DEFAULT_HOLDOUT_QUESTIONS,
 )
-from pharma_eval.scoring.scoring_files import (
-    _run_resources,
-    holdout_path,
-    keys,
-    runs,
-    schemas,
-)
-from pharma_semantic.shared.cli_common import (
-    DEFAULT_CONFIG,
-    DEFAULT_GOLDEN,
-    DEFAULT_QUESTIONS,
-    EXIT_CONFIG,
-    EXIT_FAILED,
-    EXIT_INFRA,
-    EXIT_OK,
-    load_settings,
-)
+from pharma_semantic.shared import cli_common as common
 from pharma_settings import EnvFileError
 
 SCRUB = Path("eval/grader/scrub.yaml")
@@ -83,11 +54,11 @@ def cmd_extract(args: argparse.Namespace) -> int:
     row. It stops before the first call when more runs need one than --max-calls
     allows. A run whose calls all fail gets no row, so a rerun picks it up."""
     d = args.results_dir
-    records = runs(d)
-    question_schemas = schemas(args.schemas, records)
+    records = scoring_files.runs(d)
+    question_schemas = scoring_files.schemas(args.schemas, records)
     out_path = d / "extract.jsonl"
-    done = read_jsonl(out_path)
-    todo = [r for r in records if needs_extract(r) and r.run_id not in done]
+    done = scores.read_jsonl(out_path)
+    todo = [r for r in records if scores.needs_extract(r) and r.run_id not in done]
     if len(todo) > (cap := args.max_calls):
         raise ConfigError(f"{len(todo)} runs to extract, more than --max-calls {cap}")
     harness = load_harness_config(args.config_dir / "harness.yaml")
@@ -95,7 +66,7 @@ def cmd_extract(args: argparse.Namespace) -> int:
     failed = 0
     with out_path.open("a", encoding="utf-8") as handle:
         for record in todo:
-            scrub = scrubber.for_resources(_run_resources(d, record))
+            scrub = scrubber.for_resources(scoring_files._run_resources(d, record))
             schema = question_schemas[record.question_id][0]
             try:
                 extraction = Extractor(llm, scrub).extract(record.final_answer, schema)
@@ -108,27 +79,28 @@ def cmd_extract(args: argparse.Namespace) -> int:
             handle.write(json.dumps(row, sort_keys=True, default=str) + "\n")
             handle.flush()
     print(f"extracted {len(todo) - failed} runs, {failed} failed, into {out_path}")
-    return EXIT_INFRA if failed else EXIT_OK
+    return common.EXIT_INFRA if failed else common.EXIT_OK
 
 
-def _history_csv(path: Path) -> StaticQueryHistory:
+def _history_csv(path: Path) -> audit.StaticQueryHistory:
     columns = ("statement_text", "executed_by", "start_time", "execution_status")
     with path.open(encoding="utf-8", newline="") as handle:
         rows = [[row[c] for c in columns] for row in csv.DictReader(handle)]
-    return StaticQueryHistory([HistoryStatement(*row) for row in rows])
+    return audit.StaticQueryHistory([audit.HistoryStatement(*row) for row in rows])
 
 
 def cmd_audit(args: argparse.Namespace) -> int:
     history = None if (h := args.query_history_csv) is None else _history_csv(h)
-    auditor = Auditor()
+    auditor = audit.Auditor()
     rows = []
-    for record in (r for r in runs(args.results_dir) if not r.infra_error):
-        transcript = load_transcript(args.results_dir / record.transcript_path)
-        rows.append(audit_transcript(transcript, auditor, history).to_dict())
-    count = write_jsonl(args.results_dir / "audit.jsonl", rows)
+    d = args.results_dir
+    for record in (r for r in scoring_files.runs(d) if not r.infra_error):
+        transcript = audit.load_transcript(d / record.transcript_path)
+        rows.append(audit.audit_transcript(transcript, auditor, history).to_dict())
+    count = scores.write_jsonl(d / "audit.jsonl", rows)
     total = sum(r["violation_count"] for r in rows)
     print(f"audited {count} runs, {total} violations")
-    return EXIT_OK
+    return common.EXIT_OK
 
 
 def cmd_scores(args: argparse.Namespace) -> int:
@@ -136,34 +108,35 @@ def cmd_scores(args: argparse.Namespace) -> int:
     file, or that needs an extract.jsonl row and has none, stops it before it
     writes."""
     d = args.results_dir
-    records = runs(d)
-    question_schemas = schemas(args.schemas, records)
-    extracts, audits = read_extracts(d / "extract.jsonl"), read_jsonl(d / "audit.jsonl")
-    rows = write_scores(d / "scores.csv", records, question_schemas, extracts, audits)
+    records = scoring_files.runs(d)
+    schemas = scoring_files.schemas(args.schemas, records)
+    extracts = scores.read_extracts(d / "extract.jsonl")
+    audits = scores.read_jsonl(d / "audit.jsonl")
+    rows = scores.write_scores(d / "scores.csv", records, schemas, extracts, audits)
     print(f"wrote {len(rows)} rows to {d / 'scores.csv'}")
-    return EXIT_OK
+    return common.EXIT_OK
 
 
 def cmd_report(args: argparse.Namespace) -> int:
     d = args.results_dir
-    rows = read_scores(d / "scores.csv")
+    rows = scores.read_scores(d / "scores.csv")
     tags = question_tags(args.schemas, {row["question"] for row in rows})
     text = build_report(rows, tags, title=args.title or f"Eval report: {d.name}")
     out = args.out or d / "report.md"
     out.write_text(text, encoding="utf-8")
     print(f"wrote {out}")
-    return EXIT_OK
+    return common.EXIT_OK
 
 
 def cmd_holdout_audit(args: argparse.Namespace) -> int:
     """Check the holdout runs of a batch. Writes nothing."""
-    holdout = holdout_path(args)
+    holdout = scoring_files.holdout_path(args)
     inputs = AuditInputs(
         args.results_dir, tuple(args.questions), args.key, holdout, args.before_report
     )
-    report = holdout_audit(inputs, lambda records: keys(args, records))
+    report = holdout_audit(inputs, lambda records: scoring_files.keys(args, records))
     print(report.format())
-    return EXIT_OK if report.passed else EXIT_FAILED
+    return common.EXIT_OK if report.passed else common.EXIT_FAILED
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -172,10 +145,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     def batch(p: argparse.ArgumentParser, *, key: bool = True) -> None:
         p.add_argument("--results-dir", type=Path, required=True)
-        many = f"question file, repeatable; default {DEFAULT_QUESTIONS}"
+        many = f"question file, repeatable; default {common.DEFAULT_QUESTIONS}"
         p.add_argument("--questions", type=Path, action="append", help=many)
         if key:
-            p.add_argument("--key", type=Path, default=DEFAULT_GOLDEN)
+            p.add_argument("--key", type=Path, default=common.DEFAULT_GOLDEN)
             hold = f"holdout answer key; default {DEFAULT_HOLDOUT_KEY} if it exists"
             p.add_argument("--holdout-key", type=Path, help=hold)
 
@@ -190,7 +163,7 @@ def build_parser() -> argparse.ArgumentParser:
     cap = "the most runs this run may extract. When more runs need it, it extracts "
     cap += "none and stops before the first call"
     p.add_argument("--max-calls", type=int, required=True, help=cap)
-    p.add_argument("--config-dir", type=Path, default=DEFAULT_CONFIG)
+    p.add_argument("--config-dir", type=Path, default=common.DEFAULT_CONFIG)
     p.set_defaults(func=cmd_extract)
 
     p = sub.add_parser("audit", help="governance audit over the run transcripts")
@@ -221,25 +194,25 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    load_settings("pharma-score")
+    common.load_settings("pharma-score")
     args = build_parser().parse_args(argv)
     if getattr(args, "questions", None) is None and "questions" in vars(args):
-        args.questions = [DEFAULT_QUESTIONS]
+        args.questions = [common.DEFAULT_QUESTIONS]
         if DEFAULT_HOLDOUT_QUESTIONS.exists():
             args.questions.append(DEFAULT_HOLDOUT_QUESTIONS)
     try:
         return int(args.func(args))
     except (ConfigError, EnvFileError) as exc:
         print(f"config error: {exc}", file=sys.stderr)
-        return EXIT_CONFIG
+        return common.EXIT_CONFIG
     except LLMRequestError as exc:
         print(f"model request refused: {exc}", file=sys.stderr)
-        return EXIT_CONFIG
+        return common.EXIT_CONFIG
     except LLMError as exc:
         # The gateway or the network failed after the client's own retries. A
         # restart picks up where this one stopped.
         print(f"model call failed with an infra error: {exc}", file=sys.stderr)
-        return EXIT_INFRA
+        return common.EXIT_INFRA
 
 
 if __name__ == "__main__":

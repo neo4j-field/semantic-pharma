@@ -34,7 +34,7 @@ import json
 import logging
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
@@ -52,18 +52,14 @@ from pharma_eval.records import (
     ExecutedStatement,
     Role,
     RunRecord,
+    ToolUse,
     append_run,
     read_runs,
 )
 from pharma_semantic.shared.tool_contract import Platform, utc_timestamp
 from pharma_settings.resources import ResourceNames
 
-INFRA_ERRORS: tuple[type[Exception], ...] = (
-    InfraError,
-    LLMError,
-    ConfigError,
-    OSError,
-)
+INFRA_ERRORS: tuple[type[Exception], ...] = (InfraError, LLMError, ConfigError, OSError)
 GENIE_TOOLS = frozenset({"genie_ask"})
 
 log = logging.getLogger(__name__)
@@ -74,18 +70,11 @@ def executed_statements(run: AgentRun, principal: Principal) -> list[ExecutedSta
     for call in run.tool_calls:
         source = "genie" if call.name in GENIE_TOOLS else "agent"
         for stmt in call.envelope.get("meta", {}).get("sql", []):
-            statements.append(
-                ExecutedStatement(
-                    platform=Platform(stmt["platform"]),
-                    sql=stmt["sql"],
-                    principal=stmt.get("principal") or principal.name,
-                    started_at=stmt.get("started_at") or call.started_at,
-                    source=source,
-                    rows_returned=stmt.get("rows_returned"),
-                    error=stmt.get("error"),
-                    tool=call.name,
-                )
-            )
+            who = stmt.get("principal") or principal.name
+            when = stmt.get("started_at") or call.started_at
+            head = (Platform(stmt["platform"]), stmt["sql"], who, when, source)
+            tail = (stmt.get("rows_returned"), stmt.get("error"), call.name, call.step)
+            statements.append(ExecutedStatement(*head, *tail))
     return statements
 
 
@@ -124,28 +113,17 @@ class Runner:
         for record in previous:
             if record.batch not in batches:
                 continue
-            changed = [
-                name
-                for name, old, current in (
-                    ("manifest_hash", record.manifest_hash, self.manifest_hash),
-                    ("model", record.model, self.harness.model),
-                )
-                if old != current
-            ]
+            pairs = {"manifest_hash": (record.manifest_hash, self.manifest_hash)}
+            pairs["model"] = (record.model, self.harness.model)
+            changed = [name for name, (old, current) in pairs.items() if old != current]
             path = self.results_dir / record.transcript_path
             if path.is_file():
                 transcript = json.loads(path.read_text(encoding="utf-8"))
-                changed.extend(
-                    key
-                    for key, value in expected.items()
-                    if key in transcript and transcript[key] != value
-                )
+                changed += [k for k, v in expected.items() if transcript.get(k, v) != v]
             if changed:
                 fields = ", ".join(changed)
-                raise ConfigError(
-                    f"{record.run_id} used different batch inputs ({fields}). "
-                    "Restore those inputs or start a new batch."
-                )
+                why = f"{record.run_id} used different batch inputs ({fields})"
+                raise ConfigError(f"{why}. Restore those inputs or start a new batch.")
 
     def run_all(
         self,
@@ -189,30 +167,18 @@ class Runner:
         batch, if there is one, so run_all can report the record first."""
         question = spec.question
         principal = self.principals[question.role]
-        ctx = ToolContext(
-            run_id=spec.run_id,
-            question_id=question.id,
-            role=question.role,
-            principal=principal,
-            purpose=question.purpose,
-        )
+        who = (question.id, question.role, principal, question.purpose)
+        ctx = ToolContext(spec.run_id, *who)
         system = system_prompt(self.arm_prompts[spec.arm], self.as_of)
         registry = self.registries[spec.arm]
         started_at = utc_timestamp()
-        start_event = {
-            "ts": started_at,
-            "type": "start",
-            "run_id": spec.run_id,
-            "attempt": attempt,
-            "agent": spec.arm.value,
-            "qid": question.id,
-            "question": question.question,
-            "role": question.role.value,
-            "principal": principal.name,
-            "effort": self.harness.effort,
-            "model": self.harness.model,
-            "tools": registry.names(),
-        }
+        start_event: dict[str, Any] = {"ts": started_at, "type": "start"}
+        start_event |= {"run_id": spec.run_id, "attempt": attempt}
+        start_event |= {"agent": spec.arm.value, "qid": question.id}
+        start_event["question"] = question.question
+        start_event |= {"role": question.role.value, "principal": principal.name}
+        start_event |= {"effort": self.harness.effort, "model": self.harness.model}
+        start_event["tools"] = registry.names()
         infra_error: str | None = None
         fatal: LLMRequestError | None = None
         try:
@@ -225,20 +191,14 @@ class Runner:
                 max_turns=self.harness.max_turns,
                 tags={"run_id": spec.run_id, "arm": spec.arm.value},
             )
-        except LLMRequestError as exc:
-            # Checked before the run boundary below, which would let the batch go
-            # on. The attempt is written first, then the batch stops.
-            fatal = exc
-            infra_error = f"{type(exc).__name__}: {error_text(exc)}"
-            run = AgentRun(stop_reason="infra_error")
-        except INFRA_ERRORS as exc:
-            infra_error = f"{type(exc).__name__}: {error_text(exc)}"
-            run = AgentRun(stop_reason="infra_error")
         except Exception as exc:
-            # The run boundary. Any other failure, such as a driver or SDK error a
-            # tool did not map, ends this run only. The batch goes on and a
-            # restart runs it again.
-            log.exception("run %s failed", spec.run_id)
+            # The run boundary. A refused request is written, then stops the batch.
+            # Any other failure, such as a driver or SDK error a tool did not map,
+            # ends this run only. The batch goes on and a restart runs it again.
+            if isinstance(exc, LLMRequestError):
+                fatal = exc
+            elif not isinstance(exc, INFRA_ERRORS):
+                log.exception("run %s failed", spec.run_id)
             infra_error = f"{type(exc).__name__}: {error_text(exc)}"
             run = AgentRun(stop_reason="infra_error")
         stem = spec.run_id if attempt == 1 else f"{spec.run_id}.attempt{attempt}"
@@ -257,6 +217,8 @@ class Runner:
     ) -> RunRecord:
         sql_calls = [c for c in run.tool_calls if c.name == "run_sql"]
         genie_calls = [c for c in run.tool_calls if c.name in GENIE_TOOLS]
+        secs = sum(e["elapsed_s"] for e in run.events if e.get("tool") in GENIE_TOOLS)
+        usage = run.usage
         return RunRecord(
             run_id=spec.run_id,
             batch=spec.batch,
@@ -287,6 +249,11 @@ class Runner:
             executed_sql=executed_statements(run, principal),
             infra_error=infra_error,
             stop_reason=run.stop_reason,
+            cached_input_tokens=usage.cache_read_input_tokens,
+            uncached_input_tokens=usage.input_tokens
+            + usage.cache_creation_input_tokens,
+            genie_latency_s=round(secs, 2),
+            tool_uses=tuple(ToolUse(c.name, c.step) for c in run.tool_calls),
         )
 
     def _write(
@@ -298,60 +265,31 @@ class Runner:
         start_event: dict[str, Any],
         principal_id: str | None = None,
     ) -> None:
-        transcript = {
-            "run_id": record.run_id,
-            "attempt": start_event["attempt"],
-            "agent": spec.arm.value,
-            "qid": spec.question.id,
-            "question": spec.question.question,
-            "role": spec.question.role.value,
-            "principal": start_event["principal"],
-            "principal_id": principal_id,
-            **self._transcript_inputs(),
-            "purpose": list(spec.question.purpose),
-            "model": self.harness.model,
-            "system": system,
-            "answer": run.answer,
-            "stop_reason": run.stop_reason,
-            "model_turns": run.model_turns,
-            "usage": run.usage.as_dict(),
-            "cost_usd": record.cost_usd,
-            "latency_s": run.latency_s,
-            "infra_error": record.infra_error,
-            "tool_calls": [
-                {
-                    "step": c.step,
-                    "tool_use_id": c.tool_use_id,
-                    "name": c.name,
-                    "input": c.input,
-                    "started_at": c.started_at,
-                    "is_error": c.is_error,
-                    "envelope": c.envelope,
-                }
-                for c in run.tool_calls
-            ],
-            "messages": run.messages,
-        }
+        question = spec.question
+        transcript: dict[str, Any] = {"run_id": record.run_id}
+        transcript |= {"attempt": start_event["attempt"], "agent": spec.arm.value}
+        transcript |= {"qid": question.id, "question": question.question}
+        transcript["role"] = question.role.value
+        transcript["principal"] = start_event["principal"]
+        transcript |= {"principal_id": principal_id, **self._transcript_inputs()}
+        transcript |= {"purpose": list(question.purpose), "model": self.harness.model}
+        ending: dict[str, Any] = {"answer": run.answer, "stop_reason": run.stop_reason}
+        ending |= {"model_turns": run.model_turns}
+        cost: dict[str, Any] = {"usage": run.usage.as_dict()}
+        cost |= {"cost_usd": record.cost_usd, "latency_s": run.latency_s}
+        cost["infra_error"] = record.infra_error
+        transcript |= {"system": system, **ending, **cost}
+        transcript["tool_calls"] = [asdict(c) for c in run.tool_calls]
+        transcript["messages"] = run.messages
         transcript_path = self.results_dir / record.transcript_path
         transcript_path.parent.mkdir(parents=True, exist_ok=True)
         transcript_path.write_text(
             json.dumps(transcript, indent=1, default=str), encoding="utf-8"
         )
-        end_event = {
-            "ts": utc_timestamp(),
-            "type": "end",
-            "run_id": record.run_id,
-            "agent": spec.arm.value,
-            "qid": spec.question.id,
-            "answer": run.answer,
-            "stop_reason": run.stop_reason,
-            "model_turns": run.model_turns,
-            "tool_calls": [c.name for c in run.tool_calls],
-            "usage": run.usage.as_dict(),
-            "cost_usd": record.cost_usd,
-            "latency_s": run.latency_s,
-            "infra_error": record.infra_error,
-        }
+        end_event: dict[str, Any] = {"ts": utc_timestamp(), "type": "end"}
+        end_event["run_id"] = record.run_id
+        end_event |= {"agent": spec.arm.value, "qid": question.id} | ending
+        end_event |= {"tool_calls": [c.name for c in run.tool_calls]} | cost
         raw_path = self.results_dir / record.raw_path
         raw_path.parent.mkdir(parents=True, exist_ok=True)
         with raw_path.open("w", encoding="utf-8") as handle:

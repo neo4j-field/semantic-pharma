@@ -128,12 +128,10 @@ def test_extract_writes_one_row_per_run(  # noqa: PLR0913, PLR0917
     schemas = str(_schema_files(tmp_path / "schemas", ["Q1"]))
     args = ["extract", "--results-dir", str(tmp_path), "--schemas", schemas]
     args += ["--max-calls", str(max_calls), "--config-dir", str(root / "eval/config")]
-    assert score_main(args) == code
-    assert len(llm.requests) == calls
+    assert (score_main(args), len(llm.requests)) == (code, calls)
     written = read_jsonl(tmp_path / "extract.jsonl")
     assert sorted(written) == sorted(RUNS[kind].run_id for kind in rows)
-    if "done" in kinds:
-        assert written[str(DONE_ROW["run_id"])] == DONE_ROW
+    assert "done" not in kinds or written[str(DONE_ROW["run_id"])] == DONE_ROW
     if "new" in rows:
         new = DONE_ROW | {"run_id": "B1_W_Q1_r1", "values": {"units": 4217}}
         new |= {"usage": asdict(FAKE_USAGE), "model": "system.ai.claude-opus-5-5"}

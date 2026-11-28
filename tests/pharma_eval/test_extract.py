@@ -135,8 +135,7 @@ DEFAULTS += [("set", ["Q-ALPHA"], [])]
 def test_a_fact_not_given_takes_its_type_default(
     kind: str, key: KeyValue, default: KeyValue | None
 ) -> None:
-    llm = _LLM([_reply((False, key, "Q-ALPHA"))])
-    got = _extract(llm, _fact("x", kind, key))
+    got = _extract(_LLM([_reply((False, key, "Q-ALPHA"))]), _fact("x", kind, key))
     assert (got.values, got.failed, got.calls) == ({"x": default}, (), 1)
 
 
@@ -152,8 +151,7 @@ QUOTES += [("ranked_list", [], "", False)]
 def test_each_given_value_needs_its_quote_word_for_word(
     kind: str, value: KeyValue, quote: str, holds: bool
 ) -> None:
-    reply = _reply((True, value, quote))
-    llm = _LLM([reply, reply])
+    llm = _LLM([_reply((True, value, quote))] * 2)
     extraction = _extract(llm, _fact("x", kind, value))
     assert extraction.values == {"x": value if holds else None}
     assert extraction.failed == (() if holds else ("x",))
@@ -209,8 +207,7 @@ def test_a_bad_quote_or_reply_runs_the_extraction_once_more(
     failed: tuple[str, ...],
     calls: int,
 ) -> None:
-    llm = _LLM(steps)
-    extraction = _extract(llm, UNITS, PLANT)
+    extraction = _extract(llm := _LLM(steps), UNITS, PLANT)
     assert (extraction.values, extraction.failed) == (values, failed)
     assert len(llm.requests) == extraction.calls == calls
     replies = sum(not isinstance(s, Exception) for s in steps)

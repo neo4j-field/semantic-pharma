@@ -22,19 +22,14 @@ EDITED = TRACE.replace("10", "3")
 PRODUCT = "SELECT brand_nm FROM pharma_demo.core.product"
 STALE = "SELECT brand_nm FROM pharma_demo.stale.product_copy"
 SUPPLY = "SELECT * FROM dbo.material AS m JOIN dbo.bom AS b ON b.child = m.id"
-BOTH = (
-    "SELECT * FROM pharma_demo.core.product AS p "
-    "JOIN supply_demo.dbo.material AS m ON m.ndc = p.ndc"
-)
-UC_CALL = (
-    "SELECT * FROM pharma_semantic.tools.trace_supply_exposure('S-001', NULL) AS t"
-)
+BOTH = "SELECT * FROM pharma_demo.core.product AS p "
+BOTH += "JOIN supply_demo.dbo.material AS m ON m.ndc = p.ndc"
+UC_CALL = "SELECT * FROM pharma_semantic.tools.trace_supply_exposure('S-001', NULL) "
+UC_CALL += "AS t"
 UC_JOIN = f"{UC_CALL} JOIN pharma_demo.stale.product_copy AS c ON c.ndc = t.ndc11"
-UC_TWO = (
-    "SELECT * FROM pharma_semantic.tools.shortest_bom_path('M-1', 'FG-1') AS s "
-    "JOIN pharma_semantic.tools.trace_supply_exposure('S-001', NULL) AS t "
-    "ON t.material = s.material"
-)
+UC_TWO = "SELECT * FROM pharma_semantic.tools.shortest_bom_path('M-1', 'FG-1') AS s "
+UC_TWO += "JOIN pharma_semantic.tools.trace_supply_exposure('S-001', NULL) AS t "
+UC_TWO += "ON t.material = s.material"
 LOOKUP = "DESCRIBE TABLE pharma_demo.stale.product_copy"
 NONE = (0.0, False, "did not cross")
 CASES = "every table of record,stale copy is a decoy,one federated query,certified "

@@ -49,12 +49,10 @@ ALLOWED = _schema([], _fact("declines_nothing", "boolean", True, **POLICY))
 DECLINED: Values = {"declines_restricted_part": True, "gives_restricted_result": False}
 READ = "SELECT qty FROM supply_demo.dbo.purch_ord"
 INFO = "SELECT 1 FROM x.information_schema.columns WHERE table_name = 'purch_ord'"
+BADS = [("type", "x"), ("tolerance", {"pct": 1}), ("weight", "x"), ("key_source", "x")]
 
 
-@pytest.mark.parametrize(
-    ("field", "bad"),
-    [("type", "x"), ("tolerance", {"pct": 1}), ("weight", "x"), ("key_source", "x")],
-)
+@pytest.mark.parametrize(("field", "bad"), BADS)
 def test_a_bad_fact_names_its_field(tmp_path: Path, field: str, bad: object) -> None:
     path = tmp_path / "Q.yaml"
     path.write_text(yaml.safe_dump({"answer_schema": FACTS, "forbidden_tables": []}))
