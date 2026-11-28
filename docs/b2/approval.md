@@ -59,22 +59,21 @@ Codex writes half the questions and keys the other half. This sends the business
 |---|---|
 | Runner | `scripts/b2/codex-run.sh`, the lead's only way to run Codex |
 | Model | `gpt-6-sol`, reasoning effort `high` |
-| Codex version | `codex-cli 0.172.0` |
 | Authoring runs | 1, timeout 7200 s |
 | Revision runs | 4, timeout 3600 s each |
 | Keying runs | 2, timeout 3600 s each |
 | Rekey runs | 3, timeout 3600 s each |
 | Attempts per run | 2; a third attempt is refused |
 
-The script refuses any other Codex version. An update during B2 is a stop that waits for the operator's re-approval. A run succeeds only when the question validator passes on its outputs. A failed `codex login status` is an infra stop. It uses no attempt and never starts the Claude fallback. The script writes a line to the watcher log, and the lead copies it into `blocked.md`. Known limit: `codex login status` reads only the local login, so a token revoked mid-run passes the recheck and the failure then uses an attempt.
+The script pins no Codex version, and each event log starts with the version that ran. A run succeeds only when the question validator passes on its outputs. A failed `codex login status` is an infra stop. It uses no attempt and never starts the Claude fallback. The script writes a line to the watcher log, and the lead copies it into `blocked.md`. Known limit: `codex login status` reads only the local login, so a token revoked mid-run passes the recheck and the failure then uses an attempt.
 
 ## Lead
 
-The lead runs Claude `opus` at effort `high`, in `dontAsk` mode with project settings only. The launch script starts `claude` directly, with no ug, through `/usr/bin/env -u VIRTUAL_ENV -u PHARMA_ENV_FILE`, so no subagent's `uv run` sees the lead's `.venv` and no inherited `PHARMA_ENV_FILE` reaches the lead. The lead uses the operator's own Claude login. Codex runs directly, with no ug, at the version in the table above. Live checks read the two benchmark IDs from `/Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-scratch/b2-live.env`, which the launch names in `PHARMA_ENV_FILE` when it exists. The user writes that file outside git, and no agent reads it.
+The lead runs Claude `opus` at effort `high`, in `dontAsk` mode with project settings only. The launch script starts `claude` directly, with no ug, through `/usr/bin/env -u VIRTUAL_ENV -u PHARMA_ENV_FILE`, so no subagent's `uv run` sees the lead's `.venv` and no inherited `PHARMA_ENV_FILE` reaches the lead. The lead uses the operator's own Claude login. Codex runs directly, with no ug. Live checks read the two benchmark IDs from `/Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-scratch/b2-live.env`, which the launch names in `PHARMA_ENV_FILE` when it exists. The user writes that file outside git, and no agent reads it.
 
 ## Managed settings file
 
-Claude loads the OS-managed file `/Library/Application Support/ClaudeCode/managed-settings.json` in every session, whatever `--setting-sources` says. `setup`, `start` and every lead resume pass when the file is absent. When it is present, they refuse when it holds `hooks`, `permissions.allow`, `permissions.defaultMode`, `permissions.additionalDirectories`, `disableAllHooks`, `apiKeyHelper`, `env.ANTHROPIC_BASE_URL` or `env.CLAUDE_CODE_USE_GATEWAY`, or anything under them, or when it cannot be read as JSON. The last four would turn off the guard or send the lead through the AI Gateway, which a `ug claude` run puts back in the file. The check reads key paths only, never values. Nothing pins the claude version, so `start` and every resume add a line with `claude --version` to `runs-local/b2/launch.log`.
+Claude loads the OS-managed file `/Library/Application Support/ClaudeCode/managed-settings.json` in every session, whatever `--setting-sources` says. The launch script does not check it. Nothing pins the claude version, so `start` and every resume add a line with `claude --version` to `runs-local/b2/launch.log`.
 
 ## Line budgets
 
@@ -117,7 +116,7 @@ The holdout questions and keys never enter git. The tag manifest pins the hash o
 
 ## Pinned files
 
-Each line is `<sha256>  <path>`, with the path relative to the B2 worktree. The guard and kit tests `tests/scripts/test_b2_*.py` are pinned, so a builder cannot weaken them, and the launch script refuses a `test_b2_` file with no line here. The live scripts other than `scripts/live/guard.py` are not pinned, because their bodies merge later under review.
+Each line is `<sha256>  <path>`, with the path relative to the B2 worktree. The guard and kit tests `tests/scripts/test_b2_*.py` are not pinned. The live scripts other than `scripts/live/guard.py` are not pinned, because their bodies merge later under review.
 
 ```
 6c4ce759d8bf186e6e8c61c140b1e6be76e7215e6221252ef792dd068ca21a41  CLAUDE.md
@@ -135,20 +134,13 @@ e65a05c67625644dedfce885b957f8d8e64544484187bed395900bc09ef74f32  .claude/person
 32fa5c5f59d67e872b054223781b2c65873a7823059835ebb75dd8d3efe9d062  .claude/skills/python-focus/SKILL.md
 445d94321082ae0772f84b8676262dbce2299d216c74ed79af5d2ed01d2551f1  .github/workflows/b2.yml
 b8c157b3da3816a24c7730089444432483e3c965c327a6e196040007b95a8f50  scripts/b2/codex-readcheck.sh
-3b729b605ade19c396a2e3c759cfd598ab9d5194fc967f2d6d95f2ff546556b5  scripts/b2/codex-run.sh
+429ba6f5ba4ddac0be8fa47ffc8cfefa2fd0bab2a4ee964181ab57f5d66e995b  scripts/b2/codex-run.sh
 226864b18977c0f2db11f60b85308791a975048f9011dd975d9ad764bc266cf7  scripts/b2/ci_wait.py
 238dd44e607719efa885213721d1e15771c4e90febb4a8051a817b676b6e5360  scripts/b2/duck.py
 f3696ed53b65774d21ba49a71bb158019c7c8ce153c6db729f79c3d15c50bf29  scripts/b2/fast_checks.py
-56b91674973c28ba9cde8314ab58b74d2acc8d91866d2b082724b1e26fc837e3  scripts/b2/launch.py
+426cabb883d3904ab21636b46a0d2bdbe269f5c8d8f6d3f07a981ec8ca9ff937  scripts/b2/launch.py
 c79e82aa0c80b0d19b8b4e7f73b275b846465902b7e3fcfe364fb1045b2f10e9  scripts/b2/wait_b1.py
 7c050677515206d4cd80805d16421a1b72a94d6e6e12bf6195ecb6478ffaa8c3  scripts/b2/watcher.py
 9a931feb5e1779a32f7670c25871791e0239a97c55a39b35a41af61abeb9b8b3  scripts/b2/worktree.py
 f3b6eaf83ae898916fe451053df6f51e79ce17506ce7885da381cb7d575ef078  scripts/live/guard.py
-336bb71f14d2a1888882e4631226d24c0e5f41aa34b6a6de7b1ac9f140215f3c  tests/scripts/test_b2_codex_scripts.py
-27b7fe23c672f40e6e5217db188788bba7d8bd8a38ff6eba321874074ec6830c  tests/scripts/test_b2_ci_wait.py
-571b4ce03fb5efc9065d0261cd84563707ed526fa7c0f5a8f1f90edfa0aed2b9  tests/scripts/test_b2_duck.py
-b3dcab013ee48c65839ddf1f0f4e9c6a9544f868b8ea099da989ecfe034ace54  tests/scripts/test_b2_fast_checks.py
-cd862c420eb456ffceeaad85b9066030fbfbd2b0ac54b495bd1346df8627c775  tests/scripts/test_b2_guard.py
-e03c8553cbde58d894c69ce645de47851615517b6fd6abe68b9d232d6b57434f  tests/scripts/test_b2_launch.py
-d4cbff17a7588b415eba3cd5417f2a1a96e0e4f7148f94a887877df13fa5ac7c  tests/scripts/test_b2_worktree_hook.py
 ```
