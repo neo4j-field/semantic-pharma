@@ -2,7 +2,7 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| wp/x-live-deploy | X (C-3 live bodies, part 3) | docs/b2/briefs/x-live-deploy.md | scripts/live/deploy_layers.py, scripts/b2/check_questions.py | Brief written at 16:28:58Z and committed at b2 f37cf21. The builder started at 16:30Z. At 16:42:38Z the size estimate rose to 480. It returned green at 3db9053 (+464 -12), the return check passed, and review round 1 started at 16:46Z. Round 1 CHANGES REQUESTED at 16:55Z: refuse non-SELECT key queries, read a Fabric 0 or 1 int as a bool (lead ruling), and one nit. Sent to the builder | 3db9053 | 2 |
+| wp/x-live-deploy | X (C-3 live bodies, part 3) | docs/b2/briefs/x-live-deploy.md | scripts/live/deploy_layers.py, scripts/b2/check_questions.py | Brief written at 16:28:58Z and committed at b2 f37cf21. The builder started at 16:30Z. At 16:42:38Z the size estimate rose to 480. It returned green at 3db9053 (+464 -12), the return check passed, and review round 1 started at 16:46Z. Round 1 CHANGES REQUESTED at 16:55Z: refuse non-SELECT key queries, read a Fabric 0 or 1 int as a bool (lead ruling), and one nit. Sent to the builder. The fixes returned green at b4ac43c (+501 -12), the return check passed with `--checked 3db9053`, and review round 2 started | b4ac43c | 2 |
 | wp/l-gaps-arm-d | L (B-8 part 3, arm D one-sided gaps) | docs/b2/briefs/l-gaps-arm-d.md | src/pharma_semantic/databricks/uc_metadata.py, tests/pharma_semantic_databricks/, tests/pharma_eval/test_supply_demo_fence.py | Brief written at 16:56:30Z. Closes `concepts:*`, `data_products:*` and `reports:*` on databricks through `table_doc` | - | 0 |
 
 **Merged in O4:**
