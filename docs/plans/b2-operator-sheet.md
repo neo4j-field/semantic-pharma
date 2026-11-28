@@ -6,15 +6,15 @@ daz refreshes this sheet at each stage break. The full steps are in the [runbook
 
 ## Cheat sheet: stages and steps
 
-As of 2026-11-28 22:40Z, b2 at 1d65200. The source is `docs/plans/fix-benchmarking-plan.md` on b2, `docs/b2/audit-log.md` for entries newer than the plan's status line, and section 8 of `docs/plans/b2-refinements.md` on main for operator rulings not yet on b2.
+As of 2026-11-28 22:57Z, b2 at 7d29fab. The source is `docs/plans/fix-benchmarking-plan.md` on b2, `docs/b2/audit-log.md` for entries newer than the plan's status line, and section 8 of `docs/plans/b2-refinements.md` on main for operator rulings not yet on b2.
 
 O is offline and L is live. A stage is about 5 hours. At the end of each stage the lead writes `docs/b2/stages/stage-<name>.md`.
 
 | Stage | What happens | State |
 |---|---|---|
 | O1 | Design doc. Business spec and cleanup start. | Done |
-| O2 to O6 | Offline build: questions, layers, scorer, runner, cleanup. Live steps ran beside it from O5. | Done. O6 ended in a stop on BLK-29. The O6 kit fix and the stage mypy fix are merged. The lead is stopped at the O6 stop marker, and the watcher is running. |
-| O7 | Starts with the BLK-29 answer, the ic_goal check rerun, then the C-4 pilot. | Next. The operator runs `next` once the user adds the BLK-29 keys. |
+| O2 to O6 | Offline build: questions, layers, scorer, runner, cleanup. Live steps ran beside it from O5. | Done. O6 ended in a stop on BLK-29. The O6 kit fix and the stage mypy fix are merged. |
+| O7 | Offline work on the B-9 go rule checks. The live steps, the ic_goal check and the C-4 pilot, wait on BLK-29. | Current. Started 22:47Z. The ic_goal check refused again before sign-in, with no SQL run and $0 spent. |
 | O8 | More offline build, only if it runs long. | Maybe |
 | L1 | C-1 and C-2. | Done, inside the O stages |
 | L2 | C-3. | Done, inside stages O5 and O6 |
@@ -34,7 +34,7 @@ O is offline and L is live. A stage is about 5 hours. At the end of each stage t
 | B-6 | B1 answer schemas. | Done |
 | B-7 | The new scorer. | Done |
 | B-8 | Same knowledge on every arm. | In progress. No one-sided gap is left, and no knowledge reached arm D only through the knowledge pages. The gaps left on both arms wait until after the runs, and the report lists them as knowledge neither arm got. |
-| B-9 | The runner and the report. | In progress. Report tables 17 and 24 merged. Tables 15 and 18 wait for the second model runs. |
+| B-9 | The runner and the report. | In progress. Report tables 17 and 24 merged. The go rule checks for P0 and every section are being built. Tables 15 and 18 wait for the second model runs. |
 | B-10 | Cleanup, one small branch per row. | In progress |
 | C-1 | Re-score B1 with the new scorer. | Done |
 | C-2 | Check that federation works, and how fast. | Done |
