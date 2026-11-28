@@ -4,7 +4,7 @@ This folder holds the Cypher files of the arm N layer. `pharma-neo render` write
 
 ## What the graph holds
 
-The graph holds metadata only: the catalog of tables and columns, the shared knowledge and the imported reference sets. The build reads no row from a Fabric or Databricks source table. A warehouse reference set is a `ReferenceSet` node with its source table, key, fields and join, and no rows.
+The graph holds metadata only: the catalog of tables and columns, the shared knowledge and the imported reference sets. The build reads no row from a Fabric or Databricks source table. A warehouse reference set is a `ReferenceSet` node with its source table, key, fields and join, and no rows. A graph built before the supply data left the build still holds its old supply nodes, because the prune step leaves alone the labels the plan does not manage, so rebuild it from empty with the steps in "Rebuild from empty" below.
 
 Arm N has three tools: `get_context`, `get_reference` and `check_policy`. `get_reference` returns an imported set's rows, and for a warehouse set the table to query.
 
