@@ -38,11 +38,6 @@ def _stop(line: str | None, code: int) -> None:
 
 
 def _run_phase(phase: plans.Phase, planned: list[plans.RunSpec], root: Runner) -> None:
-    runner = replace(root, results_dir=root.results_dir / phase.name)
-    if not plans.pending_runs(planned, plans.finished_ids(runner.runs_path)):
-        return
-    records = read_runs(runner.runs_path) if runner.runs_path.exists() else []
-    attempts = 1 + runner.harness.infra_retries
     def check(*new: RunRecord) -> None:
         for record in new:
             cli.print_record(record)
@@ -50,6 +45,11 @@ def _run_phase(phase: plans.Phase, planned: list[plans.RunSpec], root: Runner) -
         _stop(plans.cap_stop(phase, records), EXIT_CAP)
         _stop(plans.infra_stop(len(planned), records, attempts), EXIT_INFRA)
 
+    runner = replace(root, results_dir=root.results_dir / phase.name)
+    if not plans.pending_runs(planned, plans.finished_ids(runner.runs_path)):
+        return
+    records = read_runs(runner.runs_path) if runner.runs_path.exists() else []
+    attempts = 1 + runner.harness.infra_retries
     check()
     runner.run_all(planned, on_record=check)
 
