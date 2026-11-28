@@ -339,6 +339,20 @@
     - **Tokens:** Cached tokens are cache reads. Uncached tokens are input tokens plus cache writes.
     - **Fixed costs:** Fixed costs get a line with no number.
     - **Placement:** Table 7 goes after table 6. Tables 22 and 23 go after table 21, in the D against N section.
+- 2026-11-28T13:59:35Z `r-report-layer` builder stopped before the push, at e304e8a. The import contract keeps `agent` from importing `scoring`, so the runner cannot apply the certified and metadata tests.
+  - **Ruling, option A:** The record carries the facts and `scores.py` interprets them, the same way it already works out `first_sql_ok`.
+    - `ExecutedStatement` gains `turn`.
+    - `RunRecord` gains a typed list of (tool, turn) pairs.
+    - scores.csv gains `layer_calls` and `first_data_turn`.
+  - **Size:** The deletions that pay the budget do not count toward the stop limit, so the 261 added lines are under 360. The builder goes on.
+- 2026-11-28T14:07:59Z `r-report-layer` builder stopped again before the push, at 569575d. Option A brought it to +383 added lines, and the line budgets were not paid: eval src +14, eval tests +30.
+  - **Ruling:** I raised this branch's added-line limit to 480 and kept table 22 in the branch. A split would only move the same budget debt to the next branch.
+  - **Next:** The builder pays both counts back to the merge base with safe compressions and lists each one for the reviewer.
+- 2026-11-28T14:21:44Z `r-report-layer` CI run 46153750116 on 45cc7b0 is red in Tests 3, with 2 failures in `test_results_schema.py`.
+  - **Cause:** The C4 contract `contracts/results.schema.json` sets `additionalProperties: false`, and the branch's new fields are not listed in it.
+  - **Ruling:** I added the contract file to the brief's paths, because the brief's own record fields need it. The file is not pinned and no open branch owns it. The existing schema tests cover it.
+  - **Budget:** The line budgets are paid at 45cc7b0: eval src went down 5 and eval tests down 1. Added lines are 427, under the limit of 480.
+- Later (r-report-layer build): `runner.py` always writes `compute_usd` as None. Cost per run is therefore model cost only, and warehouse compute from the design 11.1 cost rule is missing.
 - Later (r-report-layer brief): Arm N's `get_reference`, `check_policy` and `trace_supply_exposure` are Neo4j layer tools, but design 11.1 counts only `get_context` and certified uses as N layer calls. Meanwhile, arm D's matching `uc_` tools do count. A design edit could make table 22 symmetric.
 - Later (r-report-failures round 2 review): `report.py:353` raises `ValueError` on an empty `genie_calls` cell. Today the cell is always filled.
 - Later (r-report-failures round 1 review): `report.py:359` uses `np.mean` where the brief asked for `_mean`.

@@ -88,8 +88,11 @@ src/pharma_eval/scoring/route.py
 src/pharma_eval/scoring/cli.py
 src/pharma_eval/scoring/compare.py
 src/pharma_eval/scoring/extract.py
+contracts/results.schema.json
 tests/pharma_eval/
 ```
+
+- **Contract file:** `contracts/results.schema.json` was added at 2026-11-28T14:21Z. It lists each new `RunRecord` and `ExecutedStatement` field as an optional property, the way `stop_reason` and `tool` are listed now. The existing tests in `tests/pharma_semantic_shared/test_results_schema.py` cover it, so the branch does not edit that test file.
 
 - **Budget-only files:** `cli.py`, `compare.py` and `extract.py` are listed only to pay the line budget.
 - **Test files not to touch:**
