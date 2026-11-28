@@ -128,7 +128,7 @@ KINDS += "no-route-key infra context-too-long empty-answer turn-limit no-extract
         (_run(READ, genie_calls=1), HELD, f"{DONE} - - unknown -"),
         (_run(READ, question_id="Q2"), HELD, f"{DONE} - - - -"),
         (_run(infra_error="LLMError: x"), None, UNSCORED.format(INFRA_VERDICT, 1)),
-        (_run(stop_reason=CONTEXT_TOO_LONG, final_answer=""), None, TOO_LONG),
+        (_run(stop_reason=CONTEXT_TOO_LONG), None, TOO_LONG),
         (_run(final_answer=" "), None, f"{LOST} 0 {MISS} F5"),
         (_run(stop_reason="max_turns", final_answer=""), None, f"{LOST} 0 {MISS} F4"),
         (_run(), None, None),
@@ -502,7 +502,7 @@ def _sim() -> str:
             "and arms W and N do not.\n\n## Table 13",
         ),
         (
-            lambda: _drift({"W": PAIRS, "D": PAIRS, "N": [[0, 1]] * 40}),
+            lambda: _drift(dict(W=PAIRS, D=_halves([0, 1], [0, 0]), N=[[0, 1]] * 40)),
             "| N | 40 | 1.000 [1.000, 1.000] |\n\n## Table 13",
         ),
         (
