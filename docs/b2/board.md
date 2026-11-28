@@ -3,6 +3,7 @@
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
 | wp/q-check-mix | Q (B-4 tooling, validator part 3) | docs/b2/briefs/q-check-mix.md | scripts/b2/check_questions.py, its test | building | - | 0 |
+| wp/c-federation-check | Phase 4 (C-2 script body) | docs/b2/briefs/c-federation-check.md | scripts/live/federation_check.py, its test | building | - | 0 |
 | wp/l-metadata-graph | L (B-5 part 3) | docs/b2/briefs/l-metadata-graph.md | pharma_semantic/neo4j/; semantic/neo4j/; shared/tool_contract.py; agent/prompts.py; eval/config/arms.yaml; contracts/tools.md; tests/pharma_eval/test_tools.py | building | - | 0 |
 | wp/r-bench-run | R (B-9 part 3) | docs/b2/briefs/r-bench-run.md | pharma_eval/bench.py; agent cli, cli_options, plan, manifest, runner; docs/pipeline.md, docs/walkthrough.md; tests/pharma_eval/ | building | - | 0 |
 | wp/s-extract | S (B-6, B-7 part 2) | docs/b2/briefs/s-extract.md | scoring/ extract, grader, compare, cli, scores, sql_facts, scoring_files; eval/grader/; their tests | building | - | 0 |
