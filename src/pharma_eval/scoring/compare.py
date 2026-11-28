@@ -1,9 +1,10 @@
 """Score one run against its question's answer schema, with no model call.
 
 A fact holds when the extracted value matches its key at the fact's tolerance.
+A fact's ``also`` key is a second accepted reading, so either key may match.
 A numeric value takes ``{abs: x}`` or ``{rel: x}``. Any other fact is ``exact``
-and compares as trimmed, case-folded text, a set in any order. A number member of
-a set or ranked list compares by value, so 1 matches 1.0. Not given fails.
+and compares as trimmed, case-folded text, a set in any order. A number, alone or
+in a set or ranked list, compares by value, so 1 matches 1.0. Not given fails.
 
 sqlglot parses each statement as Databricks SQL, else as T-SQL; one that parses as
 neither read nothing. A read of a ``forbidden_tables`` table, or of a short name it
@@ -48,16 +49,20 @@ def _member(item: object) -> str | float:
 
 
 def _text(value: KeyValue) -> list[str | float]:
-    if isinstance(value, list):
-        return [_member(item) for item in value]
-    return [str(value).strip().casefold()]
+    return [_member(item) for item in (value if isinstance(value, list) else [value])]
 
 
 def fact_holds(fact: Fact, value: KeyValue | None) -> bool:
-    """Whether one extracted value matches the fact's key at its tolerance."""
-    key, tolerance = fact.key, fact.tolerance
-    if value is None:
-        return False
+    """Whether one extracted value matches the fact's key, or its ``also`` key,
+    at the fact's tolerance."""
+    keys = (fact.key, fact.also)
+    return value is not None and any(
+        _matches(fact, key, value) for key in keys if key is not None
+    )
+
+
+def _matches(fact: Fact, key: KeyValue, value: KeyValue) -> bool:
+    tolerance = fact.tolerance
     if isinstance(tolerance, Abs | Rel):
         if not (isinstance(key, int | float) and isinstance(value, int | float)):
             return False

@@ -58,14 +58,20 @@ NEW_SCORES_COLUMNS: tuple[str, ...] = (
     "manifest_hash",
     "layer_snapshot",
     "holdout",
-    "grader_score",
     "genie_calls",
     "genie_sql_statements",
     "compute_usd",
     "replicate",
     "started_at",
-    "sql_cap",
-    "sql_cap_reason",
+    "fact_score",
+    "strict",
+    "policy_break",
+    "over_refusal",
+    "lookups",
+    "failed_quotes",
+    "route_recall",
+    "decoy_use",
+    "crossing",
 )
 
 SCORES_COLUMNS: tuple[str, ...] = ORIGINAL_SCORES_COLUMNS + NEW_SCORES_COLUMNS

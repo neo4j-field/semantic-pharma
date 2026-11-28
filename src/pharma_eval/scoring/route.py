@@ -1,0 +1,184 @@
+"""The route score of one run: which tables it read and how it crossed.
+
+A question file's ``route_key`` lists the tables of record per platform and the
+decoy tables, each fully qualified in lower case. The run's SQL is every
+statement the agent wrote plus the SQL Genie reported; the harness's
+describe_table samples are left out. Each statement goes through the parse in
+``compare``. A two-part name takes its platform's catalog, ``pharma_demo`` on
+Databricks and ``supply_demo`` on Fabric. A lookup is not a read.
+
+A statement is a certified query use when its tree, with identifiers case-folded,
+equals a certified ``.sql`` file's tree, where each parameter matches any literal.
+A call to the UC function named after the file is a use too. A use reads every
+table in its file. Route recall is the share of tables of record read, or None
+when the key lists none. Decoy use is whether any decoy was read. The crossing
+label is the first that fits: "unknown" when Genie reported no SQL, "certified
+only", "certified plus SQL", "one federated query", "several queries", "did not
+cross". A run whose Genie SQL is missing gets no recall and no decoy use.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from functools import cache
+from pathlib import Path
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from sqlglot import exp
+
+from pharma_eval.agent.config import ConfigError
+from pharma_eval.records import ExecutedStatement
+from pharma_eval.scoring.compare import _statements, _uses
+from pharma_semantic.shared.knowledge import REPO_KNOWLEDGE_DIR
+from pharma_semantic.shared.tool_contract import Platform
+from pharma_settings.resources import DEFAULT_NAMES
+
+CERTIFIED_DIR = REPO_KNOWLEDGE_DIR.parent / "certified"
+CATALOGS = {
+    Platform.DATABRICKS: DEFAULT_NAMES.data_catalog,
+    Platform.FABRIC: DEFAULT_NAMES.foreign_catalog,
+}
+
+
+class RouteKey(BaseModel):
+    """The tables a right route reads, and the decoys a wrong one reads."""
+
+    model_config = ConfigDict(frozen=True)
+
+    tables_of_record: dict[Platform, tuple[str, ...]] = Field(default_factory=dict)
+    decoy_tables: tuple[str, ...] = ()
+
+
+class _RouteFile(BaseModel):
+    route_key: RouteKey | None = None
+
+
+def load_route_key(path: Path) -> RouteKey | None:
+    """The route key of one question file, or None when it has none. A bad key
+    raises a ConfigError that names its fields only."""
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        return _RouteFile.model_validate(data).route_key
+    except ValidationError as exc:
+        places = sorted({".".join(map(str, e["loc"])) for e in exc.errors()})
+        raise ConfigError(f"{path}: fields {places} not valid") from None
+
+
+@dataclass(frozen=True)
+class RouteScore:
+    """Route recall, decoy use and the crossing label of one run."""
+
+    recall: float | None
+    decoy_use: bool | None
+    crossing: str
+
+
+@dataclass(frozen=True)
+class _Certified:
+    name: str
+    tree: exp.Expr
+    tables: frozenset[str]
+
+
+def _norm(tree: exp.Expr) -> exp.Expr:
+    def fold(node: exp.Expr) -> exp.Expr:
+        if isinstance(node, exp.Identifier):
+            return exp.Identifier(this=node.name.casefold())
+        return node
+
+    return tree.transform(fold)
+
+
+def _tables(tree: exp.Expr, platform: Platform) -> frozenset[str]:
+    """Qualified names of the tables a tree names; CTE names have no schema."""
+    return frozenset(
+        ".".join((t.catalog or CATALOGS[platform], t.db, t.name)).casefold()
+        for t in tree.find_all(exp.Table)
+        if t.db
+    )
+
+
+@cache
+def _certified() -> tuple[_Certified, ...]:
+    files = sorted(CERTIFIED_DIR.glob("*.sql"))
+    if not files:
+        raise ConfigError(f"no certified query files in {CERTIFIED_DIR}")
+    found = []
+    for path in files:
+        [tree] = _statements(path.read_text(encoding="utf-8"))
+        tables = _tables(tree, Platform.DATABRICKS)
+        found.append(_Certified(path.stem.casefold(), _norm(tree), tables))
+    return tuple(found)
+
+
+def _same(pattern: object, node: object) -> bool:
+    if isinstance(pattern, exp.Placeholder):
+        return isinstance(node, exp.Literal | exp.Null | exp.Placeholder)
+    if isinstance(pattern, list):
+        return (
+            isinstance(node, list)
+            and len(pattern) == len(node)
+            and all(map(_same, pattern, node))
+        )
+    if isinstance(pattern, exp.Expr):
+        keys = pattern.args.keys() | (
+            node.args.keys() if isinstance(node, exp.Expr) else set()
+        )
+        return type(pattern) is type(node) and all(
+            _same(pattern.args.get(k), node.args.get(k)) for k in keys
+        )
+    return pattern == node
+
+
+def _use(tree: exp.Expr) -> _Certified | None:
+    calls = {
+        t.this.name.casefold()
+        for t in tree.find_all(exp.Table)
+        if isinstance(t.this, exp.Anonymous)
+    }
+    norm = _norm(tree)
+    return next(
+        (c for c in _certified() if c.name in calls or _same(c.tree, norm)), None
+    )
+
+
+def _crossing(uses: bool, other: list[frozenset[str]]) -> str:
+    def catalogs(tables: frozenset[str]) -> set[str]:
+        return {t.split(".")[0] for t in tables} & set(CATALOGS.values())
+
+    if uses:
+        return "certified plus SQL" if any(map(catalogs, other)) else "certified only"
+    if any(len(catalogs(t)) == len(CATALOGS) for t in other):
+        return "one federated query"
+    if len(catalogs(frozenset().union(*other))) == len(CATALOGS):
+        return "several queries"
+    return "did not cross"
+
+
+def route_score(
+    route_key: RouteKey,
+    statements: Sequence[ExecutedStatement],
+    genie_missing: bool,
+) -> RouteScore:
+    """Score the route of one run from its executed statements."""
+    if genie_missing:
+        return RouteScore(None, None, "unknown")
+    used: list[frozenset[str]] = []
+    other: list[frozenset[str]] = []
+    for statement in statements:
+        if not statement.agent_written:
+            continue
+        for tree in _statements(statement.sql):
+            if _uses(tree)[0]:
+                continue
+            if (cert := _use(tree)) is not None:
+                used.append(cert.tables)
+            else:
+                other.append(_tables(tree, statement.platform))
+    read = frozenset().union(*used, *other)
+    record = [t for tables in route_key.tables_of_record.values() for t in tables]
+    recall = sum(t in read for t in record) / len(record) if record else None
+    decoy = bool(read & set(route_key.decoy_tables)) if record else None
+    return RouteScore(recall, decoy, _crossing(bool(used), other))
