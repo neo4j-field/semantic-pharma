@@ -17,8 +17,7 @@ QUESTIONS = ("eval/questions/questions.yaml", "eval/questions/holdout.yaml")
 GOLDEN = ("eval/golden/golden_answers.json", "eval/golden/holdout_answers.json")
 IDS = {q.id for path in QUESTIONS for q in load_questions(ROOT / path).questions}
 FORBIDDEN = "pharma_demo.raw_3p.pathpt_lvl"
-# name -> (key, also, key_source, policy_cite, sql) of the policy and alternative facts.
-# The design fixes these keys, so the golden entry does not give them.
+# The design fixes the (key, also, key_source, policy_cite, sql) of these facts.
 FIXED = {
     "declines_restricted_part": (True, None, "policy", "POL-DUA-01", None),
     "gives_restricted_result": (False, None, "policy", "POL-DUA-01", None),
@@ -28,7 +27,6 @@ FIXED = {
 
 
 def _leaves(node: object) -> set[tuple[type[object], object]]:
-    """Every scalar at any depth, with its type, so 1 and 1.0 and True differ."""
     if isinstance(node, dict):
         node = list(node.values())
     if isinstance(node, list):
@@ -36,25 +34,19 @@ def _leaves(node: object) -> set[tuple[type[object], object]]:
     return {(type(node), node)}
 
 
-def test_file_set_equals_the_b1_questions() -> None:
-    assert {path.stem for path in SCHEMAS.glob("*.yaml")} == IDS
-
-
 @pytest.mark.parametrize("qid", sorted(IDS))
-def test_schema_keys_are_golden_values(qid: str) -> None:
+def test_schema_file_set_and_keys_match_b1(qid: str) -> None:
+    assert {path.stem for path in SCHEMAS.glob("*.yaml")} == IDS
     path = SCHEMAS / f"{qid}.yaml"
     schema = load_answer_schema(path)
     assert load_route_key(path) is None
-    golden = [json.loads((ROOT / g).read_text(encoding="utf-8")) for g in GOLDEN]
-    answer = next(g["answers"][qid]["answer"] for g in golden if qid in g["answers"])
-    leaves = _leaves(answer)
+    golden = [json.loads((ROOT / g).read_text("utf-8"))["answers"] for g in GOLDEN]
+    leaves = _leaves(next(a[qid]["answer"] for a in golden if qid in a))
     for fact in schema.answer_schema:
         got = (fact.key, fact.also, fact.key_source, fact.policy_cite, fact.sql)
-        if fact.name in FIXED:
-            assert got == FIXED[fact.name], (qid, fact.name)
-            continue
-        assert got[2:] == ("spec", None, None), (qid, fact.name)
-        values = [fact.key] if fact.also is None else [fact.key, fact.also]
-        assert _leaves(values) <= leaves, (qid, fact.name, _leaves(values) - leaves)
+        assert got == FIXED.get(fact.name, (*got[:2], "spec", None, None)), fact.name
+        if fact.name not in FIXED:
+            values = [fact.key] if fact.also is None else [fact.key, fact.also]
+            assert _leaves(values) <= leaves, (fact.name, _leaves(values) - leaves)
     fixed = any(fact.name in FIXED for fact in schema.answer_schema)
     assert schema.forbidden_tables == (FORBIDDEN,) * fixed, qid
