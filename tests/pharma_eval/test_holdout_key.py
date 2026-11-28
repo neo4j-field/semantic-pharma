@@ -113,8 +113,10 @@ def test_invalid_json_raises(tmp_path: Path) -> None:
             r"answers\.H2\.note: Extra inputs are not permitted",
         ),
         (
-            lambda d: d["answers"]["H3"]["golden_sql"][0].update(dialect=""),
-            r"answers\.H3\.golden_sql\.0\.dialect: String should have at least 1",
+            lambda d: d["answers"]["H3"]["golden_sql"][0].update(
+                dialect="", catalog=""
+            ),
+            r"0\.dialect: (String should have at least 1).*0\.catalog: \1",
         ),
         (
             lambda d: d["answers"]["H3"]["golden_sql"][0].update(note="x"),
@@ -137,8 +139,8 @@ def test_invalid_json_raises(tmp_path: Path) -> None:
             r"dev question ids \['DEV02'\] do not belong in the holdout key",
         ),
         (
-            lambda d: d["answers"].update(X7=d["answers"]["H1"]),
-            r"ids \['X7'\] are not H<number>",
+            lambda d: (a := d["answers"]).update(X7=a["H1"], H0=a["H1"]),
+            r"ids \['H0', 'X7'\] are not H<number>",
         ),
     ],
 )
