@@ -73,47 +73,36 @@ _VIEW = "SELECT MEASURE(`late_ship_rate`) FROM pharma_semantic.metrics.late_ship
 
 
 @pytest.mark.parametrize(
-    ("name", "status", "error", "row_count", "runs", "built"),
+    ("name", "expected", "built"),
     [
         (
             "certified shortest_bom_path",
-            "ok",
-            None,
-            2,
-            3,
+            ("ok", None, 2, 3),
             ({"material_id": "RM-221", "finished_good": "FG-1001"}, "WITH RECURSIVE"),
         ),
         (
             "certified trace_supply_exposure",
-            "ok",
-            None,
-            2,
-            3,
+            ("ok", None, 2, 3),
             ({"supplier_id": "S-104", "material_id": "RM-221"}, "w.depth < 10"),
         ),
         (
             "plain recursive walk",
-            "failed",
-            "walk failed",
-            None,
-            3,
+            ("failed", "walk failed", None, 3),
             ({"material_id": "RM-221"}, "JOIN supply_demo.dbo.bom"),
         ),
-        ("metric view days_of_supply", "missing", None, None, 0, None),
-        ("metric view late_ship_rate", "ok", None, 2, 3, ({}, _VIEW)),
-        ("metric view qualified_supplier_count", "ok", None, 2, 3, None),
-        ("genie supply question", "ok", None, 3, 1, None),
+        ("metric view days_of_supply", ("missing", None, None, 0), None),
+        ("metric view late_ship_rate", ("ok", None, 2, 3), ({}, _VIEW)),
+        ("metric view qualified_supplier_count", ("ok", None, 2, 3), None),
+        ("genie supply question", ("ok", None, 3, 1), None),
     ],
 )
 def test_every_check_runs_and_records_each_timed_run(
     script: ModuleType,
     name: str,
-    status: str,
-    error: str | None,
-    row_count: int | None,
-    runs: int,
+    expected: tuple[str, str | None, int | None, int],
     built: tuple[dict[str, str], str] | None,
 ) -> None:
+    status, error, row_count, runs = expected
     checks = {c["name"]: c for c in _run(script, [])["checks"]}  # type: ignore[attr-defined]
     assert list(checks) == [
         "certified shortest_bom_path",
