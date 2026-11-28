@@ -2,7 +2,8 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| wp/l-certified-nodes | L (B-5 part 4) | docs/b2/briefs/l-certified-nodes.md | shared/certified.py, shared/tool_contract.py; pharma_semantic/neo4j/; databricks/functions.py; semantic/neo4j/, semantic/databricks/; three knowledge YAML files; agent/prompts.py; contracts/tools.md; shared/knowledge.py and databricks/tools.py for unused re-exports (08:10Z); docs/b2/business-spec.md (07:58:29Z) | Merged b2 (47e5950) and fixed the spec (13d5779). Return check ok, CI run 46123822560 green. Round 0 review running | 13d5779 | 0 |
+| wp/l-certified-nodes | L (B-5 part 4) | docs/b2/briefs/l-certified-nodes.md | shared/certified.py, shared/tool_contract.py; pharma_semantic/neo4j/; databricks/functions.py; semantic/neo4j/, semantic/databricks/; three knowledge YAML files; agent/prompts.py; contracts/tools.md; shared/knowledge.py and databricks/tools.py for unused re-exports (08:10Z); docs/b2/business-spec.md (07:58:29Z) | Merged b2 (47e5950) and fixed the spec (13d5779). Round 0 APPROVED at 13d5779 with one nit (lost Select, placeholder and source-table checks). Nit pass at the builder | 13d5779 | 0 |
+| wp/r-report-core | R (B-9 part 4, report part 1: tables 1 to 3, R3, R13) | docs/b2/briefs/r-report-core.md | scoring/report.py, scoring/cli.py, test_scores_report.py | Building from b2 08:11:00Z | - | 0 |
 | wp/q-check-floor | Q (R1, validator part 5) | docs/b2/briefs/q-check-floor.md | scripts/b2/check_questions.py, its test | Building from b2 08:08:21Z | - | 0 |
 | wp/s-leak-scan | S (R12, go rule G5) | docs/b2/briefs/s-leak-scan.md | scripts/b2/leak_scan.py, its test | Building from b2 08:06:37Z. Running it at the tag waits on BLK-9 | - | 0 |
 | wp/r-sealed-inputs | R (R10, R11) | docs/b2/briefs/r-sealed-inputs.md | src/pharma_eval/agent/plan.py, tests for plan, bench and scoring cli | Building from b2 08:06:37Z | - | 0 |
