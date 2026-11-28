@@ -1191,6 +1191,8 @@ def ps_shows_env(args: list[str]) -> bool:
             letters = re.match(r"-[A-Za-z]*?(?=[oOptUuGgMN]|$)", arg)
             if "E" in (letters.group(0) if letters else arg):
                 return True
+            # A grouped flag such as -axo takes the next arg as its value.
+            skip = len(arg) > 2 and f"-{arg[-1]}" in PS_OPTS_WITH_VALUE
         elif "e" in arg:
             return True
     return False
