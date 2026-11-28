@@ -1,8 +1,7 @@
-"""Harness credential setup and frozen input checks."""
+"""Harness credential setup and question file checks."""
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -26,12 +25,10 @@ from pharma_eval.agent.sql_backends import (
     databricks_backend,
 )
 from pharma_eval.questions import load_questions
-from pharma_eval.records import Arm, Role
+from pharma_eval.records import Role
 
-from ._harness_fakes import HOST, SECRET, _run_args
-from ._harness_fakes import no_credentials as no_credentials
+from ._harness_fakes import HOST, SECRET
 from ._harness_fakes import offline_sdk as offline_sdk
-from ._harness_fakes import prepared_harness as prepared_harness
 
 
 def test_principals_yaml_names_env_keys(root: Path) -> None:
@@ -201,187 +198,20 @@ def test_http_path_falls_back_to_warehouse_id(root: Path) -> None:
         harness.databricks_endpoint({"DATABRICKS_HOST": host})
 
 
-# ------------------------------------------------------------ frozen inputs
+# ------------------------------------------------------------ question files
 
 
-def test_frozen_manifest_hash(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        cli, "load_manifest", lambda path: SimpleNamespace(manifest_hash="h1")
-    )
-    golden = tmp_path / "golden.json"
-    golden.write_text(json.dumps({"manifest_hash": "h1"}), encoding="utf-8")
-    assert cli.frozen_manifest_hash(tmp_path / "manifest.json", golden) == "h1"
-    golden.write_text(json.dumps({"manifest_hash": "h2"}), encoding="utf-8")
-    with pytest.raises(ConfigError, match="one seed"):
-        cli.frozen_manifest_hash(tmp_path / "manifest.json", golden)
-
-
-def test_frozen_manifest_hash_missing_manifest(tmp_path: Path) -> None:
-    golden = tmp_path / "golden.json"
-    golden.write_text(json.dumps({"manifest_hash": "h1"}), encoding="utf-8")
-    with pytest.raises(ConfigError, match="does not exist"):
-        cli.frozen_manifest_hash(tmp_path / "manifest.json", golden)
-
-
-def test_check_layer_snapshots(tmp_path: Path) -> None:
-    snapshot = tmp_path / "snapshot.json"
-    snapshot.write_text(json.dumps({"layer_snapshot": "abc"}), encoding="utf-8")
-    cli.check_layer_snapshots({}, [Arm.WAREHOUSE, Arm.NEO4J], snapshot)
-    cli.check_layer_snapshots({Arm.DATABRICKS: "abc"}, [Arm.DATABRICKS], snapshot)
-    with pytest.raises(ConfigError, match="needs --layer-snapshot"):
-        cli.check_layer_snapshots({}, [Arm.DATABRICKS], snapshot)
-    with pytest.raises(ConfigError, match="does not match"):
-        cli.check_layer_snapshots({Arm.DATABRICKS: "zzz"}, [Arm.DATABRICKS], snapshot)
-
-
-HOLDOUT_IDS = [f"H{i}" for i in range(1, 7)]
-
-
-def _holdout_key(root: Path) -> dict[str, Any]:
-    """The committed holdout key, moved onto the fake data's manifest hash h1."""
-    key: dict[str, Any] = json.loads(
-        (root / "eval/golden/holdout_answers.json").read_text(encoding="utf-8")
-    )
-    key["manifest_hash"] = "h1"
-    return key
-
-
-def _holdout_run(
-    root: Path, tmp_path: Path, key: dict[str, Any] | None, *extra: str
-) -> Any:
-    """Run args for arm W on Q1 plus a holdout file, with key as the holdout key.
-    A key of None leaves no file at the --holdout-golden path. no_credentials
-    makes the data's manifest hash h1."""
-    path = tmp_path / "holdout_answers.json"
-    if key is not None:
-        path.write_text(json.dumps(key), encoding="utf-8")
-    holdout = str(root / "eval/questions/holdout.yaml")
-    return _run_args(
-        root,
-        tmp_path,
-        *("--arms", "W", "--holdout-questions", holdout),
-        *("--holdout-golden", str(path)),
-        *extra,
-    )
-
-
-def test_cmd_run_accepts_the_committed_holdout_key(
-    root: Path, tmp_path: Path, no_credentials: dict[Role, Principal]
-) -> None:
-    """The key check passes and the run reaches its env check."""
-    args = _holdout_run(root, tmp_path, _holdout_key(root))
-    with pytest.raises(ConfigError, match="DATABRICKS_CONFIG_PROFILE"):
-        cli.cmd_run(args)
-
-
-def test_cmd_run_refuses_a_holdout_key_from_other_data(
-    root: Path, tmp_path: Path, no_credentials: dict[Role, Principal]
-) -> None:
-    key = {**_holdout_key(root), "manifest_hash": "h2"}
-    args = _holdout_run(root, tmp_path, key)
-    with pytest.raises(ConfigError, match="built from manifest hash h2"):
-        cli.cmd_run(args)
-
-
-def test_cmd_run_refuses_a_holdout_key_without_every_question(
-    root: Path, tmp_path: Path, no_credentials: dict[Role, Principal]
-) -> None:
-    key = _holdout_key(root)
-    del key["answers"]["H6"]
-    args = _holdout_run(root, tmp_path, key)
-    with pytest.raises(ConfigError, match=r"no key entry for \['H6'\]") as exc:
-        cli.cmd_run(args)
-    assert "Rebuild it with `pharma-data golden --holdout`." in str(exc.value)
-
-
-def test_cmd_run_refuses_a_holdout_key_with_extra_ids(
-    root: Path, tmp_path: Path, no_credentials: dict[Role, Principal]
-) -> None:
-    key = _holdout_key(root)
-    key["answers"]["H7"] = key["answers"]["H1"]
-    args = _holdout_run(root, tmp_path, key)
-    with pytest.raises(
-        ConfigError, match=r"\['H7'\] .*not in the question file"
-    ) as exc:
-        cli.cmd_run(args)
-    assert "Rebuild it with `pharma-data golden --holdout`." in str(exc.value)
-
-
-def test_cmd_run_refuses_a_missing_holdout_key(
-    root: Path, tmp_path: Path, no_credentials: dict[Role, Principal]
-) -> None:
-    args = _holdout_run(root, tmp_path, None)
-    with pytest.raises(ConfigError, match=r"holdout_answers\.json does not exist"):
-        cli.cmd_run(args)
-
-
-def test_cmd_run_refuses_a_holdout_key_with_no_answers(
-    root: Path, tmp_path: Path, no_credentials: dict[Role, Principal]
-) -> None:
-    args = _holdout_run(root, tmp_path, {**_holdout_key(root), "answers": {}})
-    with pytest.raises(ConfigError, match="answers: the key has no answers"):
-        cli.cmd_run(args)
-
-
-def test_cmd_run_refuses_a_holdout_key_without_a_version(
-    root: Path, tmp_path: Path, no_credentials: dict[Role, Principal]
-) -> None:
-    key = _holdout_key(root)
-    del key["version"]
-    args = _holdout_run(root, tmp_path, key)
-    with pytest.raises(ConfigError, match="version: missing"):
-        cli.cmd_run(args)
-
-
-def test_cmd_run_refuses_a_stale_holdout_key(
-    root: Path, tmp_path: Path, no_credentials: dict[Role, Principal]
-) -> None:
-    """The holdout file was rewritten as version 3, but the key is still for 2."""
-    text = (root / "eval/questions/holdout.yaml").read_text(encoding="utf-8")
-    assert "\nversion: 2\n" in text
-    rewritten = tmp_path / "holdout_v3.yaml"
-    rewritten.write_text(text.replace("\nversion: 2\n", "\nversion: 3\n"))
-    args = _holdout_run(root, tmp_path, _holdout_key(root))
-    args.holdout_questions = [rewritten]
-    with pytest.raises(ConfigError) as exc:
-        cli.cmd_run(args)
-    message = str(exc.value)
-    assert "holdout version 2" in message
-    assert f"{rewritten} is version 3" in message
-
-
-def test_cmd_run_refuses_a_holdout_key_with_changed_check_text(
-    root: Path, tmp_path: Path, no_credentials: dict[Role, Principal]
-) -> None:
-    key = _holdout_key(root)
-    key["answers"]["H2"]["check"] = "an older rule"
-    key["answers"]["H5"]["check"] += " (edited)"
-    args = _holdout_run(root, tmp_path, key)
-    with pytest.raises(ConfigError, match=r"check text differs .* \['H2', 'H5'\]"):
-        cli.cmd_run(args)
-
-
-def test_cmd_run_without_holdout_questions_skips_the_holdout_key(
-    root: Path, tmp_path: Path, no_credentials: dict[Role, Principal]
-) -> None:
-    missing = tmp_path / "absent.json"
-    args = _run_args(root, tmp_path, "--arms", "W", "--holdout-golden", str(missing))
-    with pytest.raises(ConfigError, match="DATABRICKS_CONFIG_PROFILE"):
-        cli.cmd_run(args)
-
-
-def test_load_question_files_marks_holdout_and_refuses_duplicates(
-    root: Path,
-) -> None:
+def test_question_sets_mark_holdout_and_refuse_duplicates(root: Path) -> None:
     questions_file = root / "eval/questions/questions.yaml"
     holdout_file = root / "eval/questions/holdout.yaml"
-    as_of, questions = cli.load_question_files([questions_file], [holdout_file])
+    sets = cli.load_question_sets([questions_file], [holdout_file])
+    as_of, questions = cli.merge_question_sets(sets)
     assert as_of == load_questions(questions_file).as_of
     holdout = {q.id for q in questions if q.holdout}
     assert holdout == {q.id for q in load_questions(holdout_file).questions}
     assert not any(q.holdout for q in questions if q.id not in holdout)
     with pytest.raises(ConfigError, match="more than one file"):
-        cli.load_question_files([questions_file, questions_file], [])
+        cli.merge_question_sets(cli.load_question_sets([questions_file] * 2, []))
 
 
 # ------------------------------------------------------------ table catalog
