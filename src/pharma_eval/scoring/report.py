@@ -537,7 +537,8 @@ def go_rules(plan: Plan, d: Path, config: HarnessConfig) -> tuple[list[str], lis
     body: list[list[str]] = []
     for phase in (p for p in plan.phases if any(r.batch == p.name for r in records)):
         tried = [r for r in records if r.batch == phase.name]
-        planned, runs = planned_runs(phase, asked), latest_runs(tried)
+        planned = planned_runs(phase, asked)
+        runs = latest_runs(tried)
         unfinished = [s.run_id for s in planned if s.run_id not in finished]
         bare = [r.run_id for r in runs if needs_extract(r) and r.run_id not in extracts]
         other = [r.run_id for r in tried if r.manifest_hash != manifest]

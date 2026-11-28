@@ -285,18 +285,19 @@ def _cell(run_id: str, column: str, value: str) -> Setup:
     return lambda t, _: _edit_scores(t / "B1", run_id, column, value)
 
 
-def _flags(q1: bool, h1: bool) -> Setup:
-    q = replace(_record(EVAL_ID, qid="Q1"), holdout=q1)
-    h = replace(_record(HOLD_ID, qid="H1"), holdout=h1)
-    return lambda t, _: _rewrite_runs(t / "B1", q, h)
+def _flags(flag: bool, why: str) -> tuple[Setup, str]:
+    q, h = (replace(_record(i, qid=i[5:7]), holdout=flag) for i in (EVAL_ID, HOLD_ID))
+    why = f"runs.jsonl: runs ['{EVAL_ID if flag else HOLD_ID}']: {why}"
+    return lambda t, _: _rewrite_runs(t / "B1", q, h), why
 
 
-EXACT = "scores.csv: exact texts 1, shingles"
-FINDINGS = [(_flags(True, True), f"runs ['{EVAL_ID}']: run flagged holdout, id not in")]
-FINDINGS += [(_flags(False, False), f"runs ['{HOLD_ID}']: holdout question id, run")]
-FINDINGS += [(_cell(HOLD_ID, "holdout", "false"), f"run {HOLD_ID}: holdout column")]
+EXACT, ROWS = "scores.csv: exact texts 1, shingles", "scores.csv eval rows: ids 1"
+COLUMN = f"scores.csv: run {HOLD_ID}: holdout column does not match"
+FINDINGS = [_flags(True, "run flagged holdout, id not in the holdout")]
+FINDINGS += [_flags(False, "holdout question id, run not flagged holdout")]
+FINDINGS += [(_cell(HOLD_ID, "holdout", "false"), COLUMN)]
 FINDINGS += [(_cell(EVAL_ID, "crossing", t), EXACT) for t in (HOLD_Q, HOLD_LABEL)]
-FINDINGS += [(_cell(EVAL_ID, "crossing", "must_not_use:H1"), "eval rows: ids 1")]
+FINDINGS += [(_cell(EVAL_ID, "crossing", "must_not_use:H1"), ROWS)]
 CASES = [(s, 2, t) for s, t in BAD_INPUTS] + [(s, 1, t) for s, t in FINDINGS]
 
 
@@ -309,11 +310,11 @@ def test_a_bad_input_or_a_holdout_finding_fails(  # noqa: PLR0913, PLR0917
     want: int,
     text: str,
 ) -> None:
-    """Exit 2 names a missing or bad input or other holdout ids. Exit 1 names a holdout
-    flag mismatch, or holdout text or ids in scores.csv. Neither prints key text."""
+    """Even with --before-report, exit 2 names a bad input or other holdout ids, and
+    exit 1 a flag mismatch or holdout text or ids in scores.csv, never key text."""
     args = _batch(tmp_path)
     setup(tmp_path, args)
-    code, out, err = _run(args, capsys, monkeypatch)
+    code, out, err = _run([*args, "--before-report"], capsys, monkeypatch)
     assert (code, text in (err if want == 2 else out)) == (want, True), out + err
     assert "depot" not in err and "other-holdout-value" not in err
 
