@@ -2,7 +2,6 @@
 
 pharma-eval run --batch B1 --arms W D N --replicates 5 --seed 7
     --holdout-questions eval/questions/holdout.yaml
-pharma-eval run --batch B1 --rerun-infra --manifest runs-local/manifest.json
 pharma-eval dry-run --results-dir /tmp/dry
 pharma-eval gateway-check [--dry-run]
 
@@ -21,11 +20,9 @@ The model calls go through the Databricks AI Gateway as the DATABRICKS_CONFIG_PR
 profile, which the run checks for a token before it starts. A request the gateway
 refuses with a 4xx other than 408, 409 or 429 stops the batch after that attempt is
 written. It exits 2 on a config error or a refused model request, and 3 when any run
-ends with an infra error.
-
-pharma-eval gateway-check sends one short message through the gateway with the run's
-settings and prints the reply and its usage. With --dry-run it prints the request
-instead, with the token redacted, and connects to nothing.
+ends with an infra error. pharma-eval gateway-check sends one short message through
+the gateway with the run's settings and prints the reply and its usage. With --dry-run
+it prints the request instead, with the token redacted, and connects to nothing.
 """
 
 from __future__ import annotations
