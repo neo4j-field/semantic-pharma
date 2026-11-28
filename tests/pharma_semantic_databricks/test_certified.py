@@ -24,6 +24,7 @@ def test_both_arms_serve_each_file_from_its_certified_query(
     [node] = [n for n in out.result["certified_queries"] if n["name"] == q.name]
     tree = sqlglot.parse_one(q.text, read="databricks")
     markers = q.inputs
+    assert isinstance(tree, exp.Select) and q.inputs
     assert (fn.comment, node["text"]) == (q.description, q.text)
     assert [(p.name, p.sql_type) for p in fn.params] == [(m, "STRING") for m in markers]
     bound = tree.transform(
