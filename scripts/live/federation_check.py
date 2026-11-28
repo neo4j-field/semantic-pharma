@@ -2,7 +2,8 @@
 
 The script calls guard.require_ready() first, then loads the settings, refuses
 the shared warehouse 1ad956697a680c71, signs in with the admin's Databricks
-profile and verifies DATABRICKS_WAREHOUSE_NAME when it is set. It reads only.
+profile and verifies DATABRICKS_WAREHOUSE_NAME when it is set. It also refuses
+a Genie space that runs on the shared warehouse. It reads only.
 
 It runs each of these statements 3 times on DATABRICKS_WAREHOUSE_ID:
 
@@ -18,15 +19,17 @@ Genie's own usage shows apart from the warehouse's. The Genie message carries
 no usage field. A failed billing read is recorded as not visible.
 
 Each check records its status, its error, its row count and each run's wall
-time and the warehouse duration from the query history API. A failed check
-does not stop the next one.
+time and the warehouse duration from the query history API. The wall time
+stops before the history read, and a failed history read leaves the duration
+empty. A failed check does not stop the next one.
 
 It writes one results JSON file and one log line per step in the scratch
 folder federation/, and nothing in the git worktree. The last line printed is
 the results file path.
 
 Exit codes: 0 when every check ran, even if some failed. 1 when the guard
-refuses, a setting is missing, the warehouse is the shared one or sign-in fails.
+refuses, a setting is missing, sign-in fails, or the configured warehouse or the
+Genie space's warehouse is the shared one.
 """
 
 import json
@@ -106,12 +109,14 @@ class CheckError(Exception):
 @dataclass(frozen=True)
 class Ran:
     row_count: int
-    rows: list[list[str]]
-    warehouse_ms: int | None
+    rows: list[list[str | None]]
+    statement_id: str | None
 
 
 class Warehouse(Protocol):
     def run(self, sql: str, params: dict[str, str]) -> Ran: ...
+
+    def warehouse_ms(self, statement_id: str) -> int | None: ...
 
     def exists(self, full_name: str) -> bool: ...
 
@@ -124,7 +129,7 @@ class SdkWarehouse:
     """Runs statements with bound parameters through the Statement Execution API.
 
     pharma_infra.core.databricks.run_sql binds no parameters and returns no
-    statement id, so this polls the same way and reads the query history too.
+    statement id, so this polls the same way and returns the statement id.
     """
 
     ctx: Context
@@ -154,16 +159,19 @@ class SdkWarehouse:
         if status is None or state != StatementState.SUCCEEDED:
             error = status.error if status else None
             raise CheckError(f"statement {sid}: {error.message if error else state}")
-        history = self.ctx.workspace().query_history.list(
-            filter_by=QueryFilter(statement_ids=[sid])
-        )
-        found = [q.duration for q in history.res or () if q.duration is not None]
         manifest, result = response.manifest, response.result
         return Ran(
             row_count=(manifest.total_row_count if manifest else None) or 0,
-            rows=list(result.data_array or []) if result else [],
-            warehouse_ms=found[0] if found else None,
+            rows=[list(row) for row in result.data_array or []] if result else [],
+            statement_id=sid,
         )
+
+    def warehouse_ms(self, statement_id: str) -> int | None:
+        history = self.ctx.workspace().query_history.list(
+            filter_by=QueryFilter(statement_ids=[statement_id])
+        )
+        found = [q.duration for q in history.res or () if q.duration is not None]
+        return found[0] if found else None
 
     def exists(self, full_name: str) -> bool:
         return self.ctx.workspace().tables.exists(full_name).table_exists is True
@@ -200,7 +208,7 @@ class Spend:
     in_genie_response: bool
     visible: bool
     error: str | None
-    rows: list[list[str]]
+    rows: list[list[str | None]]
 
 
 @dataclass(frozen=True)
@@ -238,8 +246,18 @@ def check_list() -> list[Check]:
     return checks
 
 
-def timed(name: str, call: Callable[[], Ran], runs: int, log: Log) -> CheckResult:
-    """Run ``call`` ``runs`` times. A failed run is recorded and the next one runs."""
+def timed(
+    name: str,
+    call: Callable[[], Ran],
+    runs: int,
+    log: Log,
+    duration: Callable[[str], int | None] | None = None,
+) -> CheckResult:
+    """Run ``call`` ``runs`` times. A failed run is recorded and the next one runs.
+
+    The clock stops before ``duration`` reads the warehouse's own time, and a
+    failed read leaves that time empty without failing the run.
+    """
     done: list[Run] = []
     row_count = None
     for n in range(1, runs + 1):
@@ -250,7 +268,14 @@ def timed(name: str, call: Callable[[], Ran], runs: int, log: Log) -> CheckResul
             done.append(Run(round(time.monotonic() - start, 3), error=str(err)))
             log(f"{name} run {n}: failed: {err}")
             continue
-        done.append(Run(round(time.monotonic() - start, 3), ran.warehouse_ms))
+        wall_s = round(time.monotonic() - start, 3)
+        warehouse_ms = None
+        if duration is not None and ran.statement_id is not None:
+            try:
+                warehouse_ms = duration(ran.statement_id)
+            except CHECK_ERRORS as err:
+                log(f"{name} run {n}: no warehouse duration: {err}")
+        done.append(Run(wall_s, warehouse_ms))
         row_count = ran.row_count
         log(f"{name} run {n}: ok, {ran.row_count} rows, {done[-1].wall_s} s")
     error = next((r.error for r in done if r.error is not None), None)
@@ -267,7 +292,11 @@ def run_check(warehouse: Warehouse, check: Check, log: Log) -> CheckResult:
     if missing:
         log(f"{check.name}: missing")
         return CheckResult(check.name, "missing")
-    return timed(check.name, lambda: warehouse.run(check.sql, check.params), RUNS, log)
+
+    def call() -> Ran:
+        return warehouse.run(check.sql, check.params)
+
+    return timed(check.name, call, RUNS, log, warehouse.warehouse_ms)
 
 
 def ask_genie(client: GenieClient, space_id: str, log: Log) -> CheckResult:
@@ -337,8 +366,14 @@ def main() -> None:
     try:
         ctx.workspace().current_user.me()
         verify_named_warehouse(ctx, warehouse_id)
+        space_warehouse = ctx.workspace().genie.get_space(space_id).warehouse_id
     except (DatabricksError, InfraError, ValueError) as err:
         sys.exit(f"federation check could not sign in: {err}")
+    if space_warehouse == SHARED_WAREHOUSE_ID:
+        sys.exit(
+            f"federation check refused: Genie space {space_id} runs on"
+            f" {space_warehouse}, the shared warehouse"
+        )
     warehouse = SdkWarehouse(ctx, warehouse_id)
     print(run(warehouse, SdkGenieClient(ctx.workspace()), warehouse_id, space_id))
 

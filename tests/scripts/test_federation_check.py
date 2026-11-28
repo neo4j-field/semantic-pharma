@@ -30,7 +30,8 @@ def script(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> ModuleType:
 
 
 class FakeWarehouse:
-    """Fails the plain walk, lacks the days_of_supply view, returns billing rows."""
+    """Fails the plain walk and the qualified_supplier_count history read, lacks
+    the days_of_supply view, returns billing rows. Each statement id is its SQL."""
 
     def __init__(self, script: ModuleType, billing: list[list[str | None]]) -> None:
         self.script = script
@@ -43,7 +44,12 @@ class FakeWarehouse:
             if not self.billing:
                 raise self.script.CheckError("billing denied")
             return self.script.Ran(len(self.billing), self.billing, None)
-        return self.script.Ran(2, [], 40)
+        return self.script.Ran(2, [], sql)
+
+    def warehouse_ms(self, statement_id: str) -> int:
+        if "qualified_supplier_count" in statement_id:
+            raise self.script.CheckError("history denied")
+        return 40
 
     def exists(self, full_name: str) -> bool:
         return not full_name.endswith(".days_of_supply")
@@ -77,32 +83,33 @@ _VIEW = "SELECT MEASURE(`late_ship_rate`) FROM pharma_semantic.metrics.late_ship
     [
         (
             "certified shortest_bom_path",
-            ("ok", None, 2, 3),
+            ("ok", None, 2, 3, 40),
             ({"material_id": "RM-221", "finished_good": "FG-1001"}, "WITH RECURSIVE"),
         ),
         (
             "certified trace_supply_exposure",
-            ("ok", None, 2, 3),
+            ("ok", None, 2, 3, 40),
             ({"supplier_id": "S-104", "material_id": "RM-221"}, "w.depth < 10"),
         ),
         (
             "plain recursive walk",
-            ("failed", "walk failed", None, 3),
+            ("failed", "walk failed", None, 3, None),
             ({"material_id": "RM-221"}, "JOIN supply_demo.dbo.bom"),
         ),
-        ("metric view days_of_supply", ("missing", None, None, 0), None),
-        ("metric view late_ship_rate", ("ok", None, 2, 3), ({}, _VIEW)),
-        ("metric view qualified_supplier_count", ("ok", None, 2, 3), None),
-        ("genie supply question", ("ok", None, 3, 1), None),
+        ("metric view days_of_supply", ("missing", None, None, 0, None), None),
+        ("metric view late_ship_rate", ("ok", None, 2, 3, 40), ({}, _VIEW)),
+        # A failed history read keeps the run ok with no warehouse duration.
+        ("metric view qualified_supplier_count", ("ok", None, 2, 3, None), None),
+        ("genie supply question", ("ok", None, 3, 1, None), None),
     ],
 )
 def test_every_check_runs_and_records_each_timed_run(
     script: ModuleType,
     name: str,
-    expected: tuple[str, str | None, int | None, int],
+    expected: tuple[str, str | None, int | None, int, int | None],
     built: tuple[dict[str, str], str] | None,
 ) -> None:
-    status, error, row_count, runs = expected
+    status, error, row_count, runs, warehouse_ms = expected
     checks = {c["name"]: c for c in _run(script, [])["checks"]}  # type: ignore[attr-defined]
     assert list(checks) == [
         "certified shortest_bom_path",
@@ -123,7 +130,7 @@ def test_every_check_runs_and_records_each_timed_run(
     for run in check["runs"]:
         assert run["wall_s"] >= 0
         assert run["error"] == error
-        assert run["warehouse_ms"] == (40 if status == "ok" and runs == 3 else None)
+        assert run["warehouse_ms"] == warehouse_ms
     if built is not None:
         check_sql = {c.name: c for c in script.check_list()}[name]
         assert check_sql.params == built[0]
@@ -154,13 +161,20 @@ def test_genie_spend_is_recorded_and_a_failed_read_is_not_visible(
     }
 
 
+def _workspace(space_warehouse: str) -> SimpleNamespace:
+    space = SimpleNamespace(warehouse_id=space_warehouse)
+    return SimpleNamespace(
+        current_user=SimpleNamespace(me=lambda: None),
+        genie=SimpleNamespace(get_space=lambda space_id: space),
+    )
+
+
 def test_main_exits_zero_with_a_failed_check_and_prints_the_results_path_last(
     monkeypatch: pytest.MonkeyPatch,
     script: ModuleType,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    workspace = SimpleNamespace(current_user=SimpleNamespace(me=lambda: None))
-    ctx = Context(env=dict(_ENV), make_workspace=lambda env: workspace)
+    ctx = Context(env=dict(_ENV), make_workspace=lambda env: _workspace("wh-bench"))
     monkeypatch.setattr(script.guard, "require_ready", lambda: None)
     monkeypatch.setattr(script.Context, "create", lambda **kw: ctx)
     monkeypatch.setattr(script, "SdkWarehouse", lambda c, w: FakeWarehouse(script, []))
@@ -175,22 +189,44 @@ def test_main_exits_zero_with_a_failed_check_and_prints_the_results_path_last(
     assert "plain recursive walk run 3: failed: walk failed" in logs[0].read_text()
 
 
-def test_refuses_the_shared_warehouse_before_signing_in(
-    monkeypatch: pytest.MonkeyPatch, script: ModuleType
+@pytest.mark.parametrize(
+    ("warehouses", "message", "steps"),
+    [
+        (
+            ("1ad956697a680c71", "wh-bench"),
+            "1ad956697a680c71 is the shared warehouse",
+            ["guard", "settings"],
+        ),
+        (
+            ("wh-bench", "1ad956697a680c71"),
+            "space-1 runs on 1ad956697a680c71, the shared warehouse",
+            ["guard", "settings", "sign in"],
+        ),
+    ],
+)
+def test_refuses_the_shared_warehouse_before_any_check(
+    monkeypatch: pytest.MonkeyPatch,
+    script: ModuleType,
+    warehouses: tuple[str, str],
+    message: str,
+    steps: list[str],
 ) -> None:
+    """``warehouses`` is the configured warehouse and the Genie space's warehouse."""
+    configured, space_warehouse = warehouses
     calls: list[str] = []
 
-    def sign_in(env: object) -> object:
+    def sign_in(env: object) -> SimpleNamespace:
         calls.append("sign in")
-        raise AssertionError("signed in")
+        return _workspace(space_warehouse)
 
     def create(**kw: object) -> Context:
         calls.append("settings")
-        env = {**_ENV, "DATABRICKS_WAREHOUSE_ID": "1ad956697a680c71"}
+        env = {**_ENV, "DATABRICKS_WAREHOUSE_ID": configured}
         return Context(env=env, make_workspace=sign_in)
 
     monkeypatch.setattr(script.guard, "require_ready", lambda: calls.append("guard"))
     monkeypatch.setattr(script.Context, "create", create)
-    with pytest.raises(SystemExit, match="1ad956697a680c71 is the shared warehouse"):
+    monkeypatch.setattr(script, "run", lambda *a: calls.append("checks"))
+    with pytest.raises(SystemExit, match=message):
         script.main()
-    assert calls == ["guard", "settings"]
+    assert calls == steps
