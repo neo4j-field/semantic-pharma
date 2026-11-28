@@ -4,11 +4,17 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 from typing import Any, cast
+from unittest.mock import MagicMock
 
-from neo4j import Driver, Query, RoutingControl
+import certifi
+import pytest
+from neo4j import Driver, GraphDatabase, Query, RoutingControl
 
-from pharma_semantic.neo4j.graph import Neo4jGraph
+from pharma_semantic.neo4j.config import Neo4jSettings
+from pharma_semantic.neo4j.graph import Neo4jGraph, connect
 from pharma_semantic.shared.tool_contract import TIMEOUT_S
+
+TLS = {"encrypted": True, "trusted_certificates": (certifi.where(),)}
 
 
 class RecordingDriver:
@@ -46,3 +52,19 @@ def test_writes_have_no_timeout() -> None:
     ((query, _, kw),) = driver.calls
     assert query == "CREATE (:X)"
     assert kw["routing_"] == RoutingControl.WRITE
+
+
+@pytest.mark.parametrize(
+    ("uri", "driver_uri", "tls"),
+    [("neo4j+s://a.io", "neo4j://a.io", TLS), ("bolt://a:7687", "bolt://a:7687", {})],
+)
+def test_connect_trusts_certifi_only_on_a_tls_uri(
+    monkeypatch: pytest.MonkeyPatch, uri: str, driver_uri: str, tls: dict[str, Any]
+) -> None:
+    monkeypatch.setattr(GraphDatabase, "driver", driver := MagicMock())
+    with connect(Neo4jSettings(uri, "u", "p")):
+        pass
+    kw = driver.call_args.kwargs
+    if trust := kw.get("trusted_certificates"):  # TrustAll has no certs
+        kw["trusted_certificates"] = trust.certs
+    assert (driver.call_args.args, kw) == ((driver_uri,), {"auth": ("u", "p"), **tls})
