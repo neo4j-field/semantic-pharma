@@ -8,7 +8,7 @@
 | wp/s-leak-scan | S (R12, go rule G5) | docs/b2/briefs/s-leak-scan.md | scripts/b2/leak_scan.py, its test | Building from b2 08:06:37Z. Running it at the tag waits on BLK-9 | - | 0 |
 | wp/r-sealed-inputs | R (R10, R11) | docs/b2/briefs/r-sealed-inputs.md | src/pharma_eval/agent/plan.py, tests for plan, bench and scoring cli | Building from b2 08:06:37Z | - | 0 |
 
-**B-4 authoring, run 1:** started 2026-11-28T08:03:05Z from b2 af6e9ce, data hash `f9650b5a…98f1`. The Claude author (CQ) and the Codex authoring run (GQ, 2-hour timeout) are running. Expected finish is by about 10:05Z.
+**B-4 authoring, run 1:** started 2026-11-28T08:03:05Z from b2 af6e9ce, data hash `f9650b5a…98f1`. The Claude author (CQ) is running, with expected finish by about 10:05Z. The Codex authoring run (GQ) exited 0 at 08:14Z with the validator passing, but the read check FLAGGED 2 files naming `.env`. The GPT half is paused on BLK-10.
 
 **Kit merge hold (operator, 07:27:56Z):** No new builder, reviewer, Codex run or CI wait. In-flight work finishes. `l-certified-nodes` parks unreviewed after its builder reports.
 
