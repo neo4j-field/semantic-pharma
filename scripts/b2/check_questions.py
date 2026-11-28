@@ -1,6 +1,6 @@
 """Check a sealed question author folder: its layout, its files and its wording.
 
-Usage: check_questions.py <folder>
+Usage: check_questions.py [--rerun] <folder>
 
 It prints one line per failure as `<path relative to the folder>: <rule>` and
 exits 1. With no failure it prints OK and exits 0. A line names the file, the
@@ -80,11 +80,23 @@ lists no tables of record. The scored questions are 4 easy, 8 medium and 8
 hard, and the dev ones 1, 1 and 2. A decline has a declines_restricted_part
 fact. An allowed question that looks restricted has none, but has a main
 boolean policy fact. The scored S6 and C6 questions hold the column's kinds.
-The scored cross-source questions meet the hop spread floors. A line reads
+The scored cross-source questions meet the hop spread floors. Every C1, C2,
+C4, C5, S1, S2 and S4 question, eval or dev, has w_answerable true. A line reads
 <half>/: <rule>: needs <want>, has <got>, with counts and ids only.
 
-It is standalone: it imports only the standard library, pydantic, sqlglot and
-yaml, never src/, so the authors' small venv runs it.
+Rerun: check_questions.py --rerun <folder> first runs the checks above. On a
+failure it prints those lines and runs no query. Then it loads the data once
+with duck.py and reruns every query in author/ and gpt-fallback/, hops and
+misreadings included, on that one connection. keycheck/ is left alone. A
+question passes when each sql and spec fact's query gives its key within its
+tolerance and no misreading gives its fact's key. A query that raises fails
+it. Policy facts have no query, and a dropped question is skipped. It prints
+<id> pass or <id> fail, sorted by id, and nothing else, so no key or SQL
+shows. It exits 0 only when every question passes, and writes no file.
+
+It is standalone: it imports only the standard library, duckdb, pydantic,
+sqlglot, yaml and duck.py beside it, never src/, so the authors' small venv
+runs it.
 """
 
 from __future__ import annotations
@@ -92,10 +104,17 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import tempfile
 from collections import Counter
+from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Literal, get_args
 
+# Python puts this script's folder on sys.path, so duck imports by its bare
+# name. Mypy's package bases name it scripts.b2.duck instead.
+import duck  # type: ignore[import-not-found]
+import duckdb
 import sqlglot
 import yaml
 from pydantic import (
@@ -147,6 +166,7 @@ DEV = {
     "GPT": {"cross-source": 2, "single-source": 2},
 }
 DEV_SKILLS = ("C2", "C4", "C5")
+W_FLOOR = ("C1", "C2", "C4", "C5", "S1", "S2", "S4")
 LEVELS = {
     "scored": {"easy": 4, "medium": 8, "hard": 8},
     "dev": {"easy": 1, "medium": 1, "hard": 2},
@@ -646,6 +666,12 @@ def mix_fails(half: str, column: str, questions: list[Question]) -> list[str]:
         fails += tally(half, group, LEVELS[group], levels)
     kinds = Counter(f"{q.skill} {policy_kind(q)}" for q in scored)
     fails += tally(half, "policy", POLICY_KINDS[column], kinds)
+    fails += named(
+        half,
+        "w floor",
+        "w_answerable true",
+        sorted(q.id for q in questions if q.skill in W_FLOOR and not q.w_answerable),
+    )
     return fails + hop_fails(half, [q for q in cross if q.set_ != "dev"])
 
 
@@ -779,12 +805,93 @@ def check(folder: Path) -> list[str]:
     return fails
 
 
+def norm(cell: object) -> float | str:
+    """A cell or key item as a number, or as trimmed, case-folded text with a
+    date in ISO form."""
+    if isinstance(cell, int | float | Decimal) and not isinstance(cell, bool):
+        return float(cell)
+    text = cell.isoformat() if isinstance(cell, date) else str(cell)
+    return text.strip().casefold()
+
+
+def fact_value(con: duckdb.DuckDBPyConnection, kind: str, sql: str) -> object:
+    """The query's rows as a fact of type kind: a value or boolean is the one
+    cell, a set the distinct cells and a ranked list the cells in order, all of
+    one column. Any other result shape raises ValueError."""
+    cursor = con.execute(sql)
+    cells = [row[0] for row in cursor.fetchall()]
+    single = kind in ("value", "boolean")
+    if len(cursor.description or ()) != 1 or (single and len(cells) != 1):
+        raise ValueError(kind)
+    if kind == "boolean" and not isinstance(cells[0], bool):
+        raise ValueError(kind)
+    if kind == "set":
+        return list({norm(cell): cell for cell in cells}.values())
+    return cells if kind == "ranked_list" else cells[0]
+
+
+def matches(fact: Fact, value: object) -> bool:
+    """True when a fact value matches the fact's key within its tolerance."""
+    key, tolerance = fact.key, fact.tolerance
+    if isinstance(value, list) and isinstance(key, list):
+        got, want = [norm(c) for c in value], [norm(k) for k in key]
+        return got == want if fact.type == "ranked_list" else set(got) == set(want)
+    if isinstance(value, bool) or isinstance(key, bool):
+        return value is key
+    if isinstance(tolerance, Abs | Rel):
+        if not isinstance(value, int | float | Decimal) or not isinstance(
+            key, int | float
+        ):
+            return False
+        slack = tolerance.abs_ if isinstance(tolerance, Abs) else tolerance.rel * key
+        return abs(float(value) - key) <= abs(slack)
+    return norm(value) == norm(key)
+
+
+def passes(con: duckdb.DuckDBPyConnection, half: Path, question: Question) -> bool:
+    """True when each fact with a query gives its key and each misreading does
+    not give its fact's key. A policy fact has no query."""
+    facts = {fact.name: fact for fact in question.answer_schema}
+    runs = [(f, f.sql, True) for f in question.answer_schema if f.sql is not None]
+    runs += [(facts[m.fact], m.sql, False) for m in question.misreadings]
+    try:
+        return all(
+            matches(fact, fact_value(con, fact.type, (half / sql).read_text())) == want
+            for fact, sql, want in runs
+        )
+    except (duckdb.Error, ValueError):
+        return False
+
+
+def rerun(folder: Path) -> list[tuple[str, bool]]:
+    """Each author half question that is not dropped, by id, and whether it
+    passes, after one load of the data."""
+    results = []
+    with (
+        tempfile.TemporaryDirectory() as temp,
+        duck.connect(duck.sources(duck.DATA), Path(temp)) as con,
+    ):
+        for half in AUTHOR_HALVES:
+            for path in sorted((folder / half).glob("questions/*.yaml")):
+                question = load(folder, path, QUESTION, [])
+                if question is not None and not question.dropped:
+                    results.append((question.id, passes(con, folder / half, question)))
+    return sorted(results)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Check a sealed author folder.")
+    parser.add_argument("--rerun", action="store_true", help="rerun author queries")
     parser.add_argument("folder", type=Path)
-    fails = check(parser.parse_args(argv).folder)
-    print("\n".join(fails) or "OK")
-    return 1 if fails else 0
+    args = parser.parse_args(argv)
+    fails = check(args.folder)
+    if fails or not args.rerun:
+        print("\n".join(fails) or "OK")
+        return 1 if fails else 0
+    results = rerun(args.folder)
+    for qid, ok in results:
+        print(qid, "pass" if ok else "fail")
+    return 0 if all(ok for _, ok in results) else 1
 
 
 if __name__ == "__main__":
