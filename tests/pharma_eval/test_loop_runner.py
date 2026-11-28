@@ -136,7 +136,7 @@ def test_runner_records_tokens_and_genie_latency(
     [read] = read_runs(runner.runs_path)
     got = (read.cached_input_tokens, read.uncached_input_tokens, read.genie_latency_s)
     assert got == (3 * 1000, 3 * (10 + 500), 2.5) and read == record
-    uses = [*map(ToolUse, "genie_ask run_sql genie_ask slow".split(), [1, 1, 2, 2])]
+    uses = [*map(ToolUse, ["genie_ask", "run_sql", "genie_ask", "slow"], [1, 1, 2, 2])]
     assert (list(read.tool_uses), [s.turn for s in read.executed_sql]) == (uses, [1])
 
 
