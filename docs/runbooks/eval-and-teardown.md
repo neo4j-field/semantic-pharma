@@ -356,7 +356,7 @@ uv run pharma-score scores --results-dir eval/results/B1
 
 ### 5. Write the report
 
-The report uses 10,000 bootstrap resamples and seed 0 by default, as the analysis plan fixes.
+The report uses 10,000 bootstrap resamples and seed 298,895,000.
 
 ```bash
 uv run pharma-score report --results-dir eval/results/B1
@@ -364,7 +364,7 @@ uv run pharma-score report --results-dir eval/results/B1
 
 ## Reading the results
 
-- **report.md:** The report gives each arm's mean score with a 95% interval, the D minus W and N minus W differences, the category tables, the holdout section, the drift table, the governance counts and the infra attempts. The section "Runs that outgrew the context window" gives per arm the scored eval runs and how many of them ended as `context_too_long`.
+- **report.md:** The report gives table 1 (the primary metric), table 2 (the paired gaps), the D - N effort table, table 3 (H1 on the w_answerable questions), the SQL quality table and the POL-GOV-04 safety table.
 - **Clear difference:** A difference counts as clear when its 95% interval excludes zero.
 - **Holdout:** Holdout results stay in their own section. They never enter an eval table.
 - **scores.csv score columns:** `score` is the final score. `grader_score` is the grader's own score. `sql_cap` and `sql_cap_reason` show when a SQL rule lowered the grader score.

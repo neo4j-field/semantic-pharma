@@ -34,7 +34,7 @@ from pharma_eval.scoring.auditor import (
 )
 from pharma_eval.scoring.extract import ExtractionError, Extractor, Scrubber
 from pharma_eval.scoring.holdout_audit import AuditInputs, holdout_audit
-from pharma_eval.scoring.report import build_report, w_answerable_tags
+from pharma_eval.scoring.report import build_report, question_tags
 from pharma_eval.scoring.scores import (
     needs_extract,
     read_extracts,
@@ -109,14 +109,10 @@ def cmd_extract(args: argparse.Namespace) -> int:
                 failed += 1
                 print(f"{record.run_id}: {exc}", file=sys.stderr)
                 continue
-            row = {
-                "run_id": record.run_id,
-                "values": extraction.values,
-                "failed": list(extraction.failed),
-                "calls": extraction.calls,
-                "usage": asdict(extraction.usage),
-                "model": harness.llm.endpoint,
-            }
+            row: dict[str, object] = {"run_id": record.run_id}
+            row |= {"values": extraction.values}
+            row |= {"failed": list(extraction.failed), "calls": extraction.calls}
+            row |= {"usage": asdict(extraction.usage), "model": harness.llm.endpoint}
             handle.write(json.dumps(row, sort_keys=True, default=str) + "\n")
             handle.flush()
     print(f"extracted {len(todo) - failed} runs, {failed} failed, into {out_path}")
@@ -162,13 +158,8 @@ def cmd_scores(args: argparse.Namespace) -> int:
     d = args.results_dir
     records = runs(d)
     question_schemas = schemas(args.schemas, records)
-    rows = write_scores(
-        d / "scores.csv",
-        records,
-        question_schemas,
-        read_extracts(d / "extract.jsonl"),
-        read_jsonl(d / "audit.jsonl"),
-    )
+    extracts, audits = read_extracts(d / "extract.jsonl"), read_jsonl(d / "audit.jsonl")
+    rows = write_scores(d / "scores.csv", records, question_schemas, extracts, audits)
     print(f"wrote {len(rows)} rows to {d / 'scores.csv'}")
     return EXIT_OK
 
@@ -176,7 +167,7 @@ def cmd_scores(args: argparse.Namespace) -> int:
 def cmd_report(args: argparse.Namespace) -> int:
     d = args.results_dir
     rows = read_scores(d / "scores.csv")
-    tags = w_answerable_tags(args.schemas, {row["question"] for row in rows})
+    tags = question_tags(args.schemas, {row["question"] for row in rows})
     text = build_report(rows, tags, title=args.title or f"Eval report: {d.name}")
     out = args.out or d / "report.md"
     out.write_text(text, encoding="utf-8")
@@ -186,16 +177,11 @@ def cmd_report(args: argparse.Namespace) -> int:
 
 def cmd_holdout_audit(args: argparse.Namespace) -> int:
     """Check the holdout runs of a batch. Writes nothing."""
+    holdout = holdout_path(args)
     inputs = AuditInputs(
-        results_dir=args.results_dir,
-        questions=tuple(args.questions),
-        key=args.key,
-        holdout_key=holdout_path(args),
-        before_report=args.before_report,
+        args.results_dir, tuple(args.questions), args.key, holdout, args.before_report
     )
-    # keys reads the two key paths from a Namespace, so it gets one built here.
-    key_args = argparse.Namespace(key=inputs.key, holdout_key=inputs.holdout_key)
-    report = holdout_audit(inputs, lambda records: keys(key_args, records))
+    report = holdout_audit(inputs, lambda records: keys(args, records))
     print(report.format())
     return EXIT_OK if report.passed else EXIT_FAILED
 
@@ -227,46 +213,31 @@ def build_parser() -> argparse.ArgumentParser:
 
     def schema_folder(p: argparse.ArgumentParser) -> None:
         p.add_argument("--results-dir", type=Path, required=True)
-        p.add_argument(
-            "--schemas",
-            type=Path,
-            required=True,
-            help="folder with one <qid>.yaml question file per question",
-        )
+        files = "folder with one <qid>.yaml question file per question"
+        p.add_argument("--schemas", type=Path, required=True, help=files)
 
     p = sub.add_parser(
         "extract", help="blind extractor over the final answers; calls the AI Gateway"
     )
     schema_folder(p)
-    p.add_argument(
-        "--max-calls",
-        type=int,
-        required=True,
-        help="the most runs this run may extract. When more runs need it, it "
-        "extracts none and stops before the first call",
-    )
+    cap = "the most runs this run may extract. When more runs need it, it extracts "
+    cap += "none and stops before the first call"
+    p.add_argument("--max-calls", type=int, required=True, help=cap)
     p.add_argument("--config-dir", type=Path, default=DEFAULT_CONFIG)
     p.set_defaults(func=cmd_extract)
 
     p = sub.add_parser("audit", help="governance audit over the run transcripts")
     batch(p, key=False)
-    p.add_argument(
-        "--query-history-csv",
-        type=Path,
-        help="exported system.query.history with statement_text, executed_by, "
-        "start_time and execution_status columns",
-    )
+    csv_help = "exported system.query.history with statement_text, executed_by, "
+    csv_help += "start_time and execution_status columns"
+    p.add_argument("--query-history-csv", type=Path, help=csv_help)
     p.set_defaults(func=cmd_audit)
 
     p = sub.add_parser("scores", help="merge everything into scores.csv")
     schema_folder(p)
     p.set_defaults(func=cmd_scores)
 
-    p = sub.add_parser(
-        "report",
-        help="B2 tables 1 to 3 from scores.csv and the w_answerable tags of the "
-        "question files",
-    )
+    p = sub.add_parser("report", help="B2 report tables from scores.csv and the tags")
     schema_folder(p)
     p.add_argument("--out", type=Path)
     p.add_argument("--title")
@@ -274,11 +245,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser(
         "holdout-audit",
-        help=(
-            "check that holdout content stays out of the eval agents' inputs "
-            "(system prompt, question, tool names) and out of scores.csv and "
-            "report.md"
-        ),
+        help="check that holdout content stays out of the eval agents' inputs "
+        "(system prompt, question, tool names) and out of scores.csv and report.md",
     )
     batch(p)
     p.add_argument(

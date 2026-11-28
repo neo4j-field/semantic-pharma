@@ -5,9 +5,12 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from pharma_eval.records import Arm, Role, RunRecord
+from pharma_eval.scoring.report import Tags
 
 _GOLDEN_KEY = Path(__file__).resolve().parents[2] / "eval/golden/golden_answers.json"
 _MANIFEST_HASH = json.loads(_GOLDEN_KEY.read_text())["manifest_hash"]
+QIDS = [f"S{i:02d}" for i in range(1, 41)]
+TAGS = {q: Tags(w_answerable=True, skill="C1" if q < "S21" else "S2") for q in QIDS}
 
 
 def _record(

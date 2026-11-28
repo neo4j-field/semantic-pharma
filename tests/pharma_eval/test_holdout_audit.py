@@ -387,66 +387,32 @@ def _label(field: str) -> str:
 
 
 FIELDS = ["system", "question", "tools"]
+SHINGLE = "the violet capsule order total for each pharmacy"
 
 
 @pytest.mark.parametrize("field", FIELDS)
-@pytest.mark.parametrize("value", [*HOLD_VALUES, G_VALUE])
-def test_a_holdout_only_value_in_an_agent_input_fails(
+@pytest.mark.parametrize(
+    ("value", "counts"),
+    [
+        *[(v, "values 1, exact texts 0,") for v in (*HOLD_VALUES, G_VALUE)],
+        (HOLD_LABEL, "values 1, exact texts 1,"),
+        (SHINGLE, "values 0, exact texts 0, shingles 2, ids 0"),
+        ("H1", "values 0, exact texts 0, shingles 0, ids 1"),
+    ],
+)
+def test_holdout_content_in_an_agent_input_fails(  # noqa: PLR0913, PLR0917
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
     field: str,
     value: str,
+    counts: str,
 ) -> None:
     # G_VALUE matches only the f"{x:g}" form of the float 4321.0.
     args = _batch(tmp_path, _input(field, value))
     code, out = _audit(args, capsys, monkeypatch)
     assert code == 1
-    assert f"{_label(field)}: holdout-only values 1, exact texts 0," in out
-
-
-@pytest.mark.parametrize("field", FIELDS)
-def test_a_multi_word_key_text_in_an_agent_input_fails(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
-    field: str,
-) -> None:
-    args = _batch(tmp_path, _input(field, HOLD_LABEL))
-    code, out = _audit(args, capsys, monkeypatch)
-    assert code == 1
-    assert f"{_label(field)}: holdout-only values 1, exact texts 1," in out
-
-
-@pytest.mark.parametrize("field", FIELDS)
-def test_a_holdout_shingle_in_an_agent_input_fails(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
-    field: str,
-) -> None:
-    text = "the violet capsule order total for each pharmacy"
-    args = _batch(tmp_path, _input(field, text))
-    code, out = _audit(args, capsys, monkeypatch)
-    assert code == 1
-    assert (
-        f"{_label(field)}: holdout-only values 0, exact texts 0, shingles 2, ids 0"
-        in out
-    )
-
-
-@pytest.mark.parametrize("field", FIELDS)
-def test_a_holdout_id_in_an_agent_input_fails(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
-    field: str,
-) -> None:
-    args = _batch(tmp_path, _input(field, "H1"))
-    code, out = _audit(args, capsys, monkeypatch)
-    assert code == 1
-    assert f"{_label(field)}: holdout-only values 0, exact texts 0, " in out
-    assert "shingles 0, ids 1" in out
+    assert f"{_label(field)}: holdout-only {counts}" in out
     # scores.csv and report.md name H1 in holdout rows and sections by design.
     assert "scores.csv" not in out
     assert "report.md:" not in out

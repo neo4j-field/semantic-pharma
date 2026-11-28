@@ -39,8 +39,15 @@ tests/pharma_semantic_databricks/test_governance.py
 tests/pharma_semantic_databricks/test_compile_isolation.py
 tests/pharma_eval/test_governance_check.py
 tests/pharma_eval/test_auditor.py
+tests/pharma_semantic_databricks/conftest.py
+semantic/databricks/README.md
+tests/pharma_semantic_databricks/
 pyproject.toml
 ```
+
+`tests/pharma_semantic_databricks/` was added at 11:25:20Z, and only to pay the line budget for fix round 1. It excludes `test_compile.py` and `knowledge_parity/`, which belong to `wp/l-knowledge-parity`, and `live_deploy/`, which is protected. Fold tests that check the same behavior into one table-driven test, or share repeated fixtures. Never drop a check that no other test makes.
+
+The conftest and the README lines were added at 11:14:15Z. In `conftest.py`, change only the line in `compiled_files()` that skips the `governance/` folder. Ownership of the conftest moved here from `wp/x-neo4j-load`, which had not changed it.
 
 `pyproject.toml` may only lose the per-file ruff ignore line of a changed file, which the fence allows. `tests/pharma_semantic_databricks/test_compile.py` and `knowledge_parity/` belong to the parked `wp/l-knowledge-parity`, so do not touch them. `tests/pharma_semantic_databricks/live_deploy/` is protected.
 
