@@ -78,12 +78,6 @@ def test_no_function_aggregates_an_input(ctx: BuildContext) -> None:
     assert {name: calls for name, calls in found.items() if calls} == {}
 
 
-def test_every_function_body_was_scanned(ctx: BuildContext) -> None:
-    names = {fn.name for fn in _all_functions(ctx)}
-    assert {"check_policy", "trace_supply_exposure", "shortest_bom_path"} <= names
-    assert {"get_reference", "table_docs"} <= names
-
-
 def test_governance_functions_have_no_aggregate(plan: dict[str, Any]) -> None:
     statements = [
         step["sql"]

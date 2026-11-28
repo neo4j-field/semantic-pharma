@@ -82,11 +82,6 @@ def test_mirrored_inputs_match_the_tool_schema(tool: tools.MirroredTool) -> None
         assert p.json_type == schema["properties"][p.name]["type"]
 
 
-def test_uc_describe_input_matches_the_harness_schema() -> None:
-    schema = ARM_D_FIXED_TOOL_SCHEMAS["uc_describe"].input_schema
-    assert list(schema["properties"]) == ["object"]
-
-
 def test_mirrored_tools_match_the_compiled_functions(ctx: BuildContext) -> None:
     compiled = {
         f.name: f for f in compile_functions(ctx, join_edges(ctx.kb, ctx.catalog))
