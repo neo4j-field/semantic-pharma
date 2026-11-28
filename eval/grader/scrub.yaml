@@ -17,7 +17,7 @@ tools:
   - genie_ask
   - uc_describe
   - uc_trace_supply_exposure
-  - uc_get_lead_times
+  - uc_shortest_bom_path
   - uc_get_reference
   - uc_check_policy
 terms:

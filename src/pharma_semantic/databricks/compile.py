@@ -115,7 +115,6 @@ def compile_all(
     schemas = reference_load.schema_statements()
     loads = reference_load.load_statements(ctx)
     fns = functions.compile_functions(ctx, edges)
-    bounded = functions.compile_bounded(ctx)
     domain_list = pages.domains(ctx, views, names)
     page_list = pages.pages(ctx, views, names)
     domain_tags = pages.domain_tag_statements(domain_list)
@@ -123,7 +122,6 @@ def compile_all(
     fn_statements = functions.function_statements(
         [*fns, functions.docs_function()], "functions"
     )
-    bounded_statements = functions.function_statements(bounded, "functions_bounded")
 
     dev_questions = genie.load_dev_questions(dev_questions_path)
     space = genie.build_space(ctx, docs, views, fns, edges, dev_questions)
@@ -165,13 +163,8 @@ def compile_all(
         ),
         SqlFile(
             "60_functions.sql",
-            "Mirrored tool functions, recursive walk, and the table docs lookup.",
+            "Certified query functions, tool functions and the table docs lookup.",
             fn_statements,
-        ),
-        SqlFile(
-            "61_functions_bounded.sql",
-            "Fallback trace and lead time functions with a fixed-depth walk.",
-            bounded_statements,
         ),
         SqlFile("70_metric_views.sql", "Metric views.", mv_statements),
         SqlFile("80_domain_tags.sql", "Domain membership tags.", domain_tags),
@@ -354,12 +347,6 @@ def _not_in_genie(
                     "reason": "Unratified variant. It is compiled but kept out.",
                 }
             )
-    out.append(
-        {
-            "object": "functions_bounded",
-            "reason": "Fallback only. It replaces the recursive functions if needed.",
-        }
-    )
     return out
 
 
