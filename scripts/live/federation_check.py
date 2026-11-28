@@ -106,7 +106,7 @@ class CheckError(Exception):
 @dataclass(frozen=True)
 class Ran:
     row_count: int
-    rows: list[list[str | None]]
+    rows: list[list[str]]
     warehouse_ms: int | None
 
 
@@ -200,7 +200,7 @@ class Spend:
     in_genie_response: bool
     visible: bool
     error: str | None
-    rows: list[list[str | None]]
+    rows: list[list[str]]
 
 
 @dataclass(frozen=True)
@@ -330,7 +330,8 @@ def main() -> None:
         ctx.require_env(WAREHOUSE_ENV, SPACE_ENV)
     except InfraError as err:
         sys.exit(f"federation check refused: {err}")
-    warehouse_id, space_id = ctx.get(WAREHOUSE_ENV), ctx.get(SPACE_ENV)
+    warehouse_id: str = ctx.get(WAREHOUSE_ENV)
+    space_id: str = ctx.get(SPACE_ENV)
     if warehouse_id == SHARED_WAREHOUSE_ID:
         sys.exit(f"federation check refused: {warehouse_id} is the shared warehouse")
     try:
