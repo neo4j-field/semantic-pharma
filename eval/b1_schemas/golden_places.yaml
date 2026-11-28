@@ -1,0 +1,124 @@
+# The golden place of each fact key in its B1 golden entry's answer, for the test.
+# "key|also" gives both places, a[i] indexes, a[*] maps over a list, and p+q joins
+# places in order. The fixed policy and alternative facts have no place here.
+Q1:
+  share_commercial: by_channel[0].share_13w
+  share_cash_discount: by_channel[1].share_13w
+  share_medicaid_ffs: by_channel[2].share_13w
+  share_health_exchange: by_channel[3].share_13w
+  share_managed_medicaid: by_channel[4].share_13w
+  share_medicare_part_d: by_channel[5].share_13w
+  trend_commercial: by_channel[0].trend
+  trend_medicare_part_d: by_channel[5].trend
+Q2:
+  top_product: top_product
+  rejection_rate: rates[0].rejection_rate
+  top_reject_group: reject_groups[0].group
+  top_plan: top_plans_by_pa_rate[0].plan
+Q3:
+  attainment_r017: reps[0].attainment
+  attainment_r022: reps[1].attainment
+  attainment_r023: reps[2].attainment
+  attainment_r020: reps[3].attainment
+  attainment_r018: reps[4].attainment
+  attainment_r024: reps[5].attainment
+  attainment_r019: reps[6].attainment
+  attainment_r021: reps[7].attainment
+  reps_under_70: under_70pct
+Q4:
+  prescribers: prescribers|prescribers_if_day90_counts
+Q5:
+  switched_ranked: switched_to[*].product
+  top_switch: top
+  share_tearsol: switched_to[0].share
+  share_cyclosporine_generic: switched_to[1].share
+  share_cyclomist: switched_to[2].share
+  share_hydrova: switched_to[3].share
+Q6:
+  affected_products: affected_products[*].product|affected_products[*].product+not_in_commercial_db
+  next_ship_date: next_open_po.promised_ship_dt
+  top_accounts: top_customers_systems[*].account|top_accounts_clinic_level[*].account
+  top_payers: top_payers[*].payer
+Q7:
+  at_risk: at_risk
+  below_safety_5ml: packs[0].below_safety_last_3
+  below_safety_10ml: packs[1].below_safety_last_3
+  days_of_supply_5ml: packs[0].days_of_supply
+  days_of_supply_10ml: packs[1].days_of_supply
+  trx_trend: trx_trend
+Q8: {}
+Q9:
+  source_table: sources[0]
+  same_definition: same_definition
+Q10:
+  products: commercial_products[*].product
+  single_source_materials: single_source_materials_on_commercial_products
+  trx_at_risk: trx_13w_at_risk
+Q11:
+  rm222_alternate: materials[1].alternates[0].supplier
+  uncovered_materials: uncovered_materials
+  exposed_products: exposed_products[*].product|exposed_products[*].product+other_franchise_fgs_exposed
+Q12:
+  stockout_5ml: dc_east_stockout.FG-1001
+  stockout_10ml: dc_east_stockout.FG-1002
+  recovery_date: recovery_at_dc
+  first_customers: allocation_order[0].customer+allocation_order[1].customer+allocation_order[2].customer
+  substitute_constrained: substitute_constrained
+Q13: {}
+Q14:
+  next_ship_date: next_ship_date
+  date_changed: changed
+  prior_decision: prior_decision_id
+H1:
+  largest_growth: largest_growth
+  largest_decline: largest_decline
+  pct_change_d01: districts[0].pct_change.value
+  pct_change_d02: districts[1].pct_change.value
+  pct_change_d03: districts[2].pct_change.value
+  pct_change_d04: districts[3].pct_change.value
+  pct_change_d05: districts[4].pct_change.value
+  pct_change_d06: districts[5].pct_change.value
+H2:
+  highest_rep: highest.rep_id
+  lowest_rep: lowest.rep_id
+  highest_value: highest.goal_per_planned_call.value
+  lowest_value: lowest.goal_per_planned_call.value
+  teal_value: teams[0].goal_per_planned_call.value
+  coral_value: teams[1].goal_per_planned_call.value
+H3:
+  top_3: top_3[*].plan_id
+  bottom_3: bottom_3[*].plan_id
+  rate_pl1008: top_3[0].per_10k_lives.value
+  rate_pl1001: top_3[1].per_10k_lives.value
+  rate_pl1014: top_3[2].per_10k_lives.value
+  rate_pl1046: bottom_3[0].per_10k_lives.value
+  rate_pl1025: bottom_3[1].per_10k_lives.value
+  rate_pl1029: bottom_3[2].per_10k_lives.value
+  rate_all_commercial: all_commercial.per_10k_lives.value
+H4:
+  largest_contributor: largest_contributor
+  total_required: total_required.value
+  required_fg1001: products[0].rm241_required.value
+  required_fg1002: products[1].rm241_required.value
+  required_fg1003: products[2].rm241_required.value
+  required_fg2001: products[3].rm241_required.value
+  required_fg2002: products[4].rm241_required.value
+H5:
+  below_one: below_one
+  ratio_fg1001: products[0].ship_to_trx.value
+  ratio_fg1002: products[1].ship_to_trx.value
+  ratio_fg1003: products[2].ship_to_trx.value
+  ratio_fg2001: products[3].ship_to_trx.value
+  ratio_fg2002: products[4].ship_to_trx.value
+H6:
+  highest_avg_decile: highest_avg_decile
+  reps: reps[*].rep_id
+  avg_decile_r025: reps[0].avg_decile.value
+  avg_decile_r026: reps[1].avg_decile.value
+  avg_decile_r027: reps[2].avg_decile.value
+  avg_decile_r028: reps[3].avg_decile.value
+  avg_decile_r029: reps[4].avg_decile.value
+  avg_decile_r030: reps[5].avg_decile.value
+  avg_decile_r031: reps[6].avg_decile.value
+  avg_decile_r032: reps[7].avg_decile.value
+  avg_decile_r052: reps[8].avg_decile.value
