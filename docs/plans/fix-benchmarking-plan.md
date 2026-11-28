@@ -1,6 +1,6 @@
 # Fix the benchmark: B2 implementation plan
 
-**Status:** 2026-11-27. Phases 0 and 1 are ready for the launch, and the operator approves this plan with the approval record. At kickoff the lead marks Phase 1 Complete and starts Phase 2. The plan turns revision 4 of the proposal in `docs/plans/fix-benchmarking.md` into phases. The operator attended Phase 0 and Phase 1. After the approval, the lead runs Phases 2 to 8 with no more questions.
+**Status:** 2026-11-28T01:30Z, copied by the operator from the live plan on `b2`, where the lead keeps it current. Phases 0, 1 and 2 are Complete. Phase 3 is In progress in stage O2, the second stage. Stage O1 ended at 22:21Z on BLK-1, which the operator fixed, and O2 started at 23:40Z. Two Track X deletions have merged. Builders run across Tracks Q, S and L. BLK-2 and BLK-3 are open, and they block only the `.pre-commit-config.yaml` lines and the last Track R branch. The plan turns revision 4 of the proposal in `docs/plans/fix-benchmarking.md` into phases. The operator attended Phase 0 and Phase 1. After the approval, the lead runs Phases 2 to 8 with no more questions.
 
 ## Proposal
 
@@ -228,7 +228,7 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
 
 ### Phase 1: launch kit and the one approval
 
-**Status:** Pending.
+**Status:** Complete, 2026-11-27T22:03:08Z. Setup passed with all 29 pinned hashes matching, the watcher started and the lead started under ug.
 
 **Goal:** A B2 worktree holds a tested launch kit. The operator has approved its exact text. One command starts the lead, and nothing in the setup can raise a prompt.
 
@@ -377,7 +377,7 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
 
 **Validation:** The smoke test log, the reviewer's APPROVED on the kit's SHA and the launch script's status output.
 
-**Status:** Ready for the launch. At kickoff the lead ticks the last two items and marks this phase Complete. The fresh review and olliz's re-checks are done. The ucode-settings key list and launch check, C-12 and the exact author rules are in. On 2026-11-27 the operator chose to approve the record once olliz OKs the new tip, and to push `b2`. The operator runs the launch.
+**Status:** Complete, 2026-11-27T22:03:08Z. Validation: setup's 29 hash checks passed, the watcher log shows it started and wrote the B1 done marker, and the lead is running. The BLK-1 fix later re-pinned the kit to 31 hashes, approved in `bc289f9`.
 
 **Notes:**
 - **Author views:** They are plain copied folders, not git worktrees.
@@ -399,7 +399,7 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
 
 ### Phase 2: design doc
 
-**Status:** Pending.
+**Status:** Complete, 2026-11-28T00:17:35Z. Validation: the round 2 reviewer's APPROVED on `ece51bd`, green CI run 46086144421 on the branch and green CI run 46086787953 on the `b2` merge tip `8edaa48`. The pre-registered hash is in the audit log. Started 2026-11-27T22:03:08Z, Blocked from 22:10:39Z to 23:40:50Z on BLK-1.
 
 **Goal:** `docs/b2/design.md` fixes every rule the later steps depend on.
 
@@ -424,7 +424,7 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
 
 ### Phase 3: offline build
 
-**Status:** Pending.
+**Status:** In progress, 2026-11-28T00:17:35Z. As of 01:30Z, Track X has merged `x-sqlglot-guard-harness` and `x-record-azure-fixtures`. Building: Track Q `q-regenerate-data`, `q-business-spec` and `q-check-shapes`; Track S `s-compare`; Track L `l-one-sql-tool`. Track R waits on `l-one-sql-tool`, and its last branch waits on BLK-3.
 
 **Goal:** Tracks Q, L, S, R and X are done. Everything that does not need a live call is built, reviewed and merged on `b2`.
 
