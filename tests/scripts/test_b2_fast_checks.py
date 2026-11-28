@@ -218,108 +218,6 @@ def test_b2_fails_when_two_passing_branches_go_over_together(tmp_path: Path) -> 
 _REPO = _SCRIPT.parents[2]
 
 
-@pytest.mark.parametrize(
-    ("changed", "folders"),
-    [
-        (["docs/plans/x.md"], []),
-        (["docs/b2/approval.md"], ["tests/scripts/"]),
-        (["tests/test_env_scrub.py"], []),
-        (["scripts/b2/duck.py", "CLAUDE.md"], ["tests/scripts/"]),
-        ([".github/workflows/b2.yml"], ["tests/scripts/"]),
-        (["tests/pharma_load/test_a.py"], ["tests/pharma_load/"]),
-        (
-            ["tests/pharma_infra/a.py", "tests/pharma_eval/b.py"],
-            ["tests/pharma_eval/", "tests/pharma_infra/"],
-        ),
-    ],
-)
-def test_scope_runs_the_changed_test_folders(
-    changed: list[str], folders: list[str]
-) -> None:
-    assert fc.pytest_scope(changed)[0] == folders
-
-
-@pytest.mark.parametrize(
-    "path",
-    [
-        "src/pharma_infra/a.py",
-        "src/pharma_semantic/shared/parity/x.yaml",
-        "pyproject.toml",
-        "uv.lock",
-        "tests/conftest.py",
-        "tests/azure_replay.py",
-        "tests/fixtures/azure/a.json",
-        "README.md",
-    ],
-)
-def test_scope_needs_the_full_suite_for_source_shared_setup_or_no_rule(
-    path: str,
-) -> None:
-    folders, why = fc.pytest_scope(["scripts/b2/duck.py", path])
-    assert folders is None
-    assert path in why
-
-
-def _scope_repo(root: Path, branch: str) -> str:
-    _git(root, "init", "-q", "-b", branch)
-    _git(root, "config", "user.email", "t@example.com")
-    _git(root, "config", "user.name", "t")
-    _git(root, "config", "commit.gpgsign", "false")
-    for path in (
-        "tests/test_a.py",
-        "tests/scripts/test_b2_x.py",
-        "tests/pharma_infra/t.py",
-    ):
-        _commit_file(root, path, 1, path)
-    return _git_out(root, "rev-parse", "HEAD")
-
-
-def _git_out(root: Path, *args: str) -> str:
-    run = subprocess.run(
-        ["git", *args], cwd=root, check=True, capture_output=True, text=True
-    )
-    return run.stdout.strip()
-
-
-def test_scoped_command_adds_the_always_tests(tmp_path: Path) -> None:
-    base = _scope_repo(tmp_path, "wp/x")
-    _commit_file(tmp_path, "tests/pharma_infra/t.py", 2, "work")
-    cmd, scope = fc.scoped_pytest(tmp_path, base)
-    assert cmd == (*fc.PYTEST, "tests/pharma_infra/", "tests/scripts/test_b2_x.py",
-                   "tests/test_a.py")  # fmt: skip
-    assert scope.startswith("changed: tests/pharma_infra/")
-    _commit_file(tmp_path, "tests/scripts/test_b2_x.py", 2, "kit")
-    cmd, _ = fc.scoped_pytest(tmp_path, base)
-    assert cmd is not None
-    assert "tests/scripts/test_b2_x.py" not in cmd
-    assert "tests/scripts/" in cmd
-    _commit_file(tmp_path, "src/pharma_infra/a.py", 1, "source")
-    assert fc.scoped_pytest(tmp_path, base)[0] is None
-
-
-def test_b2_scope_diffs_from_origin_b2_or_needs_the_full_suite(
-    tmp_path: Path,
-) -> None:
-    _scope_repo(tmp_path, "b2")
-    assert fc.scope_base(tmp_path, "b2") is None
-    cmd, why = fc.scoped_pytest(tmp_path, None)
-    assert cmd is None
-    assert "origin/b2" in why
-    pushed = _git_out(tmp_path, "rev-parse", "HEAD")
-    _git(tmp_path, "update-ref", fc.ORIGIN_LEAD, pushed)
-    _commit_file(tmp_path, "tests/pharma_infra/t.py", 2, "merge")
-    _commit_file(tmp_path, "tests/pharma_infra/t.py", 3, "merge")
-    assert fc.scope_base(tmp_path, "b2") == fc.ORIGIN_LEAD
-    cmd, _ = fc.scoped_pytest(tmp_path, fc.scope_base(tmp_path, "b2"))
-    assert cmd is not None
-    assert "tests/pharma_infra/" in cmd
-    _git(
-        tmp_path, "update-ref", fc.ORIGIN_LEAD, _git_out(tmp_path, "rev-parse", "HEAD")
-    )
-    _git(tmp_path, "reset", "-q", "--hard", pushed)
-    assert fc.scope_base(tmp_path, "b2") is None
-
-
 def test_shards_cover_every_test_folder_once() -> None:
     named = [f for folders in fc.SHARDS for f in folders]
     assert len(named) == len(set(named))
@@ -375,22 +273,23 @@ def test_a_failed_check_keeps_the_tail_it_was_given(tmp_path: Path) -> None:
     assert long == [str(n) for n in range(50)]
 
 
-def test_modes_pick_their_checks(tmp_path: Path) -> None:
-    _scope_repo(tmp_path, "wp/x")
-    full, scope, diffs = fc.checks_for(tmp_path, "wp/x", fc.FULL_FLAG, 0)
+def test_modes_pick_their_checks() -> None:
+    full, scope, diffs = fc.checks_for(fc.FULL_FLAG, 0)
     assert full[0] == ("pytest", fc.PYTEST)
     assert diffs
     assert scope == "full, --full"
-    checks, _, diffs = fc.checks_for(tmp_path, "wp/x", fc.NO_PYTEST_FLAG, 0)
-    assert checks == fc.CHECKS
-    assert diffs
-    checks, scope, diffs = fc.checks_for(tmp_path, "wp/x", fc.SHARD_FLAG, 2)
+    checks, _, diffs = fc.checks_for(fc.SHARD_FLAG, 2)
     assert checks == (("pytest shard 2", fc.shard_command(2)),)
     assert not diffs
-    _git(tmp_path, "checkout", "-q", "-b", "b2")
-    checks, scope, _ = fc.checks_for(tmp_path, "b2", "", 0)
+
+
+@pytest.mark.parametrize("flag", ["", fc.NO_PYTEST_FLAG])
+def test_the_default_leaves_every_test_to_ci(flag: str) -> None:
+    checks, scope, diffs = fc.checks_for(flag, 0)
     assert checks == fc.CHECKS
-    assert "CI runs it" in scope
+    assert all(cmd[:3] != fc.PYTEST[:3] for _, cmd in checks)
+    assert diffs
+    assert "CI" in scope
 
 
 def test_render_names_the_pytest_scope() -> None:

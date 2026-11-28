@@ -94,7 +94,7 @@ The lead stops a track and writes one `blocked.md` entry when any of these happe
 ## Tests and checks
 
 - Write the acceptance rules and a failing test before the code. Use a recorded fixture for anything that calls a live service.
-- The gate is the local fast check plus a green CI run on the pushed tip. The local check is `uv run python scripts/b2/fast_checks.py < /dev/null`. It runs ruff check, the format check, mypy, the import contracts, the line budgets and the scope fence. It runs pytest only on the changed test folders, and only when the change touches no `src/` path or shared test setup. It writes `.fast-checks.txt`. Exit 3 means no check slot came free, so run it again.
+- The gate is the local fast check plus a green CI run on the pushed tip. The local check is `uv run python scripts/b2/fast_checks.py < /dev/null`. It runs ruff check, the format check, mypy, the import contracts, the line budgets and the scope fence. It runs no pytest. The CI test shards run the full suite on the pushed tip. It writes `.fast-checks.txt`. Exit 3 means no check slot came free, so run it again.
 - CI runs every check and the whole suite on each push of `b2` or a `wp/<name>` branch. `uv run python scripts/b2/ci_wait.py <branch> <full sha> < /dev/null` waits for that run and prints the result. It has its own deadline, so run it in the background with no `timeout`. Exit 0 is green, 1 is red, 3 is no run found and 124 is no result in time. Never pass `--full`, because CI runs the whole suite.
 - A test checks behavior, not only that IDs or keys exist.
 - Do not add a regex to handle one more answer wording.
