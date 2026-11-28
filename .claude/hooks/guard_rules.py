@@ -51,6 +51,10 @@ They also hold the rules a pattern cannot express:
   no option but -C before the subcommand and no `--ext-diff` or `--textconv`.
 - git grep: no caller runs `git grep -O` or `--open-files-in-pager`, which run
   a command on the matched files.
+- git env: no caller sets a GIT_* or PAGER word before git, such as
+  `GIT_PAGER=<cmd>`, apart from GIT_EDITOR=true, GIT_PAGER=cat and PAGER=cat.
+- git branch: a group of short flags such as `-fd` counts letter by letter, so
+  it meets the same force, move and delete rules as `-f -d`.
 - Own worktree: a builder or reviewer call runs only when its working folder
   sits in WP/agent-<agent_id>, the worktree the WorktreeCreate hook made for
   that subagent. A call from the lead's worktree, another subagent's worktree
@@ -234,6 +238,9 @@ GIT_READS = {
 # takes for it. `--text` is its own option, so textconv needs `--textc`.
 GIT_RUN_OPTS = (("--ext-diff", 3), ("--textconv", 7))
 GREP_PAGER_OPT = ("--open-files-in-pager", 4)
+SAFE_GIT_ENV = {"GIT_EDITOR=true", "GIT_PAGER=cat", "PAGER=cat"}
+ASSIGNMENT = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)=.*", re.DOTALL)
+SHORT_GROUP = re.compile(r"-[A-Za-z]{2,}")
 COMMIT_OPTS_WITH_VALUE = {"-m", "--message", "-F", "--file", "-C", "-c", "--author"}
 BRANCH_CHANGE_FLAGS = {"-D", "-f", "--force", "-M", "-m", "--move", "-C", "-c"}
 BROAD_ADD = {"-A", "--all", ".", "-u", "--update", ":/", "*"}
@@ -762,6 +769,26 @@ def check_git_grep(sub: str, args: list[str]) -> None:
             block("git grep runs no -O or --open-files-in-pager command")
 
 
+def short_flags(args: list[str]) -> set[str]:
+    """The args, with each letter of a short flag group such as `-fd` added."""
+    flags = set(args)
+    for arg in args:
+        if SHORT_GROUP.fullmatch(arg):
+            flags |= {f"-{letter}" for letter in arg[1:]}
+    return flags
+
+
+def check_git_env(raw: list[str], words: list[str]) -> None:
+    """No env word before git sets a command git runs, such as GIT_PAGER."""
+    if words[:1] != ["git"]:
+        return
+    for tok in raw[: len(raw) - len(words)]:
+        name = m.group(1) if (m := ASSIGNMENT.fullmatch(tok)) else ""
+        if (name.startswith("GIT_") or name == "PAGER") and tok not in SAFE_GIT_ENV:
+            safe = ", ".join(sorted(SAFE_GIT_ENV))
+            block(f"git runs with no {name} set before it, apart from {safe}")
+
+
 def detach_to_sha(sub: str, args: list[str]) -> bool:
     """`git switch --detach <sha>`, the reviewer's move to the commit it reviews."""
     return (
@@ -801,7 +828,7 @@ def check_git(sub: str, args: list[str], where: Path) -> None:
         block("tag deletes are denied")
     elif sub == "tag" and flags & {"-f", "--force"} and B2A_STARTED.exists():
         block("the tag never moves once B2.a starts")
-    elif sub == "branch" and flags & BRANCH_CHANGE_FLAGS:
+    elif sub == "branch" and short_flags(args) & BRANCH_CHANGE_FLAGS:
         block("only `git branch -d` and new branches; no force, move or copy")
     elif sub == "commit":
         check_commit(args, where)
@@ -1279,7 +1306,7 @@ def check_home_segment(raw: list[str], words: list[str], cwd: Path, home: Path) 
     check_inside(outputs, home, "git output")
     if sub == "worktree" and args[:1] != ["list"]:
         block("a builder or reviewer runs only git worktree list")
-    if sub == "branch" and set(args) & BRANCH_DROP_FLAGS:
+    if sub == "branch" and short_flags(args) & BRANCH_DROP_FLAGS:
         block("a builder or reviewer deletes or renames no branch; the lead does that")
 
 
@@ -1297,6 +1324,7 @@ def check_bash(
             block("commands may not name .env, .envrc or .databrickscfg files")
         words = command_words(raw)
         check_env_dump(raw, words)
+        check_git_env(raw, words)
         if not words:
             continue
         if words[0] in CD_WORDS and len(words) > 1:

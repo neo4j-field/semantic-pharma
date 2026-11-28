@@ -248,6 +248,21 @@ BASH_CASES = [
     ("git grep --open-files-in-pager=vim x", LEAD, None, True),
     ("git grep --open x", LEAD, None, True),
     ("git -C . grep -O x", WPA, "reviewer", True),
+    # Grouped short branch flags count letter by letter.
+    ("git branch -av", LEAD, None, False),
+    ("git branch -fd wp/x", LEAD, None, True),
+    ("git branch -df wp/x", LEAD, None, True),
+    ("git branch -Dq wp/x", LEAD, None, True),
+    ("git branch -mf wp/x wp/y", LEAD, None, True),
+    # No env word before git sets a command git runs, for every caller.
+    ("GIT_PAGER='sh -c x' git log -1", LEAD, None, True),
+    ("GIT_EXTERNAL_DIFF=x git diff", LEAD, None, True),
+    ("env GIT_PAGER=less git log", LEAD, None, True),
+    ("PAGER='sh -c x' git log -1", WPA, "reviewer", True),
+    ("GIT_EDITOR=true git merge --continue", LEAD, None, False),
+    ("GIT_PAGER=cat git log -1", WPA, "reviewer", False),
+    ("PAGER=cat git log -1", LEAD, None, False),
+    ("FOO=1 git status", LEAD, None, False),
     # The reviewer moves its own worktree to the commit under review, and
     # nothing else.
     (f"git switch --detach {SHA}", WPA, "reviewer", False),
@@ -662,6 +677,9 @@ CONFINED_BASH_CASES = [
     ("git branch -D wp/other", WPA, "builder", True),
     ("git branch --delete wp/other", WPA, "builder", True),
     ("git branch -m wp/other wp/x", WPA, "builder", True),
+    ("git branch -av", WPA, "builder", False),
+    ("git branch -ad wp/other", WPA, "builder", True),
+    ("git branch -Dq wp/other", WPA, "builder", True),
 ]
 
 # find actions that write or run commands are blocked for every caller.

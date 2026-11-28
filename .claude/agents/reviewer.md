@@ -30,7 +30,7 @@ You review one branch for the lead. You read code and run safe checks. You never
 2. **Read the whole diff:** Claude Code starts you in your own worktree, detached at the `b2` tip. Every call starts there, so run plain git, with no `cd` and no `git -C`. First run `git switch --detach <sha>`, so your worktree holds the commit you review. Then `git diff <merge-base>...<sha>`. Read the code each changed line calls and each caller of a changed function.
 3. **Check the fast check:** Read `.fast-checks.txt` in the builder's worktree, at the path the lead gives. Its `tip:` must be the SHA you review, its tree clean and its last line CLEAN. If not, that is a finding. Its `pytest scope:` line may say CI runs the tests. The lead has already confirmed a green CI run for that SHA. Never rerun the check.
 4. **Verify each finding:** Name the input or state that breaks it and the wrong result.
-5. **Run only safe things:** Read-only git commands, and `uv run pytest <test files the branch touches>` in your own worktree. The first `uv run` makes its `.venv`. There is no `uv run python -c`.
+5. **Run only safe things:** Read-only git commands, and `uv run pytest <test files the branch touches>` in your own worktree. The first `uv run` makes its `.venv`. There is no `uv run python -c`. Use no shell variables, such as `P=<path>; ls $P`, and no `$?`. Commands with them were denied in B2. Write each path out, and read the exit status from the tool result.
 
 ## What to check
 
