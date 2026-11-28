@@ -306,6 +306,51 @@ def test_get_context_gives_each_metric_its_semantic_model() -> None:
     assert result["concepts"][0]["metrics"] == [{**share, "guidance": None}]
 
 
+PATH = {
+    "name": "supplier_material",
+    "description": "Suppliers to the materials they supply.",
+    "transform": None,
+    "steps": ["SUPPLY_DEMO.dbo.BOM.supplier_id"],
+    "platforms": ["fabric"],
+    "max_depth": 1,
+}
+WRITTEN_BY = "Prescription WRITTEN_BY Prescriber"
+
+
+@pytest.mark.parametrize(
+    ("concept", "join_paths", "relationships"),
+    [
+        ("Supplier", [PATH], []),
+        ("Material", [PATH], []),
+        ("Prescription", [], [WRITTEN_BY]),
+        ("Prescriber", [], [WRITTEN_BY]),
+        ("Payer", [], []),
+    ],
+)
+def test_get_context_concepts_carry_join_paths_and_relationships(
+    concept: str, join_paths: list[Any], relationships: list[str]
+) -> None:
+    """The read gives each concept the join paths and relationships at its ends."""
+    graph = FakeGraph(
+        {
+            "context_terms": [term(concept)],
+            "context_concepts": lambda p: [
+                {
+                    "name": n,
+                    "metrics": [],
+                    "maps_to": [],
+                    "join_paths": [PATH] if n in ("Supplier", "Material") else [],
+                    "relationships": [WRITTEN_BY] if n in WRITTEN_BY.split() else [],
+                }
+                for n in p["names"]
+            ],
+        }
+    )
+    result = ok(NeoTools(graph).get_context({"question": concept, "role": "R"}))
+    (found,) = result["concepts"]
+    assert (found["join_paths"], found["relationships"]) == (join_paths, relationships)
+
+
 DECISION = {
     "id": "DEC-0001",
     "question": "Which customers are exposed if supplier S-104 misses its next "
