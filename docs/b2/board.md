@@ -26,12 +26,18 @@
 - **15:27:59Z, generator change is empty:** All 48 keys are `final`, with no `needs_trap`. The 24 trap notes describe data already present. `--rerun` passed all 48 on the author view rebuilt from b2 data. So keying runs on data hash `f9650b5a…98f1`, unchanged.
 - **15:27:59Z, BLK-15 closed:** The kit fix makes the ratchet a warning, and ruling (2) of 15:55Z drops the payback until B2.b ends.
 - **15:29Z, `x-neo4j-load` rule 6:** `DynamicLabelNodeLookup` is a lookup by label, not a seek on the key's unique index. So the builder groups rows by label and puts the label in the statement text, taken only from the model's closed label set. The rule 6 test passes a statement with any `IndexSeek` operator and fails one with `AllNodesScan`, `NodeByLabelScan` or `DynamicLabelNodeLookup`. Reason: the proposal makes measured index use the merge condition, and static text is the only form that seeks.
+- **15:33Z, `x-neo4j-load` rerun:** 7 of 23 statements still fail rule 6, and the output was cut short. The builder reruns once with `-vv`. Prunes keep their exemption, and the unused label parameters are dropped.
+
+**B-4 slice (operator ruling stamped 15:31Z):** Codex gets at most 2 hours of wall-clock time on B-4, all runs together. The scored set is every question whose two keys agree inside that window, plus the dev questions C-4 needs. C-3 onward run on the slice. The rest of B-4 goes to one background key checker. Questions that agree before the C-8 tag join as a second sealed batch before C-9.
+- **Codex window:** It opened at 15:32Z with key run 1 on CQ01-24. It closes at 17:32Z. After the close, no new Codex run starts.
+- **Background key checker:** It started at 15:32Z on GQ01-24, run 1.
+- **Slice count:** Pending the key comparison.
 
 **Test-line balance (ruling 2, operator stamp 15:55Z):** No payback is owed until B2.b ends. A fix branch may grow the count by the size of its own new tests. One cleanup branch pays it all back after the runs. Owed so far: semantic tests +144 when `l-knowledge-parity` merges.
 
 **Plan history (R16):** at b2 71acb50 the proposal recap and Phases 0 and 1 moved to `docs/b2/plan-history.md`, with the R18 rewrites. The R9, R10, R12, R13 and R17 plan edits are in.
 
-**B-4 authoring, run 1:** started 2026-11-28T08:03:05Z from b2 af6e9ce, data hash `f9650b5a…98f1`. The Claude author (CQ) finished at 09:23Z, with the validator OK, 24 questions, 19 trap notes and every key final (no `needs_trap`). The author view was rebuilt at 09:23Z. The generator change and both keying runs wait on the GPT half. The Codex authoring run (GQ) exited 0 at 08:14Z with the validator passing, but the read check FLAGGED 2 files naming `.env`. The GPT half is paused on BLK-10. BLK-10 closed with the operator answer stamped 15:30Z, which accepts the GPT half. The generator change is empty (see Calls). Keying run 1 starts at 15:3xZ: the `key-checker` keys GQ01-24 and the Codex `key` run keys CQ01-24.
+**B-4 authoring, run 1:** started 2026-11-28T08:03:05Z from b2 af6e9ce, data hash `f9650b5a…98f1`. The Claude author (CQ) finished at 09:23Z, with the validator OK, 24 questions, 19 trap notes and every key final (no `needs_trap`). The author view was rebuilt at 09:23Z. The generator change and both keying runs wait on the GPT half. The Codex authoring run (GQ) exited 0 at 08:14Z with the validator passing, but the read check FLAGGED 2 files naming `.env`. The GPT half is paused on BLK-10. BLK-10 closed with the operator answer stamped 15:30Z, which accepts the GPT half. The generator change is empty (see Calls). Keying run 1 started at 15:32Z: the `key-checker` keys GQ01-24 and the Codex `key` run keys CQ01-24. B-4 is cut to a slice (see above).
 
 **Kit merge hold (operator, 07:27:56Z):** No new builder, reviewer, Codex run or CI wait. In-flight work finishes. `l-certified-nodes` parks unreviewed after its builder reports.
 
