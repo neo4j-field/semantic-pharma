@@ -566,18 +566,17 @@ def test_settings_hook_timeout_covers_git_timeout() -> None:
     for rule in ("~/.databricks/**", "~/.codex/**", "~/.ucode/**"):
         assert f"Read({rule})" in deny
     assert "Read(~/.claude/ucode-settings.json)" in deny
-    assert "Edit(**/scripts/b2/codex-run.sh)" in deny
-    assert not [r for r in deny if "test_b2_" in r or "scripts/b2/" in r
-                and r != "Edit(**/scripts/b2/codex-run.sh)"]  # fmt: skip
+    kit = [r for r in deny if "test_b2_" in r or "scripts/b2/" in r]
+    assert kit == ["Edit(**/scripts/b2/codex-run.sh)"]
 
 
 def test_lead_runs_the_b2_scripts_and_the_scorer() -> None:
-    allow = json.loads((_HOOKS.parent / "settings.json").read_text())["permissions"]
-    allow = allow["allow"]
+    settings = json.loads((_HOOKS.parent / "settings.json").read_text())
+    allow = settings["permissions"]["allow"]
     for rule in ("python scripts/b2/*", "python scripts/live/*", "pharma-score *"):
         assert f"Bash(uv run {rule})" in allow
-    assert not [r for r in allow if r.startswith("Bash(uv run python scripts/b2/")
-                and r != "Bash(uv run python scripts/b2/*)"]  # fmt: skip
+    b2 = [r for r in allow if r.startswith("Bash(uv run python scripts/b2/")]
+    assert b2 == ["Bash(uv run python scripts/b2/*)"]
     for command in (
         f"uv run python scripts/b2/leak_scan.py --schemas {SEALED}/q < /dev/null",
         "uv run pharma-score extract --max-calls 5 x < /dev/null",
