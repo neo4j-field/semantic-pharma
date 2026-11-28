@@ -144,6 +144,7 @@ Each entry gives the date and time in UTC, who asks, the question, the options w
   - **Option (a), recommended:** The user copies those nine lines from `MAIN/.env` into `b2-live.env` and keeps mode 600. These are the same catalog, Fabric workspace and Aura instance that B1 used.
   - **Option (b):** The user gives other values for B2.
   - **What waits:** Every C-3 live step: the warehouse reload, the Genie deploy with its live key check, and the Aura reset that closes BLK-18. All offline tracks go on.
+  - **Answer, 2026-11-28 about 17:45Z, user:** Option (a). The user copied the nine lines from `MAIN/.env` into `b2-live.env`, mode 600. daz checked that all names are present, by name only, and told the lead to run C-3.
 
 ### olliz
 
