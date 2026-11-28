@@ -3,6 +3,7 @@
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
 | wp/l-knowledge-parity | L (B-8 part 1, item-level knowledge parity) | docs/b2/briefs/l-knowledge-parity.md | tests/pharma_semantic_databricks/, tests/pharma_semantic_neo4j/, tests/pharma_semantic_shared/ (covered-test deletions only outside the new test), semantic/shared/parity/not_expressible.yaml | Stopped at 2b9b84e on 113 items that reach one arm or neither, and +177 semantic test lines. Resumed under ruling 1 (08:54:34Z), with an `OPEN_GAPS` tuple and wider deletion paths. Stopped at 248ac2c, still +142 semantic test lines. Resumed under ruling 2 (09:02:19Z): the tables move to a YAML data file. Stopped at b0fd3a9, still +144 semantic test lines. Blocked on BLK-11, parked with its worktree kept | b0fd3a9 (not pushed) | 0 |
+| wp/r-report-routes | R (B-9 part 6, report part 3a: tables 4, 5, 6 and 9) | docs/b2/briefs/r-report-routes.md | src/pharma_eval/scoring/report.py, cli.py, compare.py, scores.py and their tests | Brief pushed; builder starting | - | 0 |
 
 **Merged in O4:**
 - **`x-stage-mypy-o3`:** The src half of the Stage mypy fix merged at b2 a70dd89, from reviewed tip 6acbeb5, CI run 46135558453.
