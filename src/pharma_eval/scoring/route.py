@@ -102,8 +102,7 @@ def _tables(tree: exp.Expr, platform: Platform) -> frozenset[str]:
 
 @cache
 def _certified() -> tuple[_Certified, ...]:
-    files = sorted(CERTIFIED_DIR.glob("*.sql"))
-    if not files:
+    if not (files := sorted(CERTIFIED_DIR.glob("*.sql"))):
         raise ConfigError(f"no certified query files in {CERTIFIED_DIR}")
     found = []
     for path in files:
@@ -205,8 +204,7 @@ def route_score(
     """Score the route of one run from its executed statements."""
     if genie_missing:
         return RouteScore(None, None, "unknown")
-    used: list[frozenset[str]] = []
-    other: list[frozenset[str]] = []
+    used, other = list[frozenset[str]](), list[frozenset[str]]()
     for statement in (s for s in statements if s.agent_written):
         for certified, tables in _reads(statement):
             used += certified

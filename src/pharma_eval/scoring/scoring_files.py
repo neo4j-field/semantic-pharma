@@ -24,16 +24,11 @@ DEFAULT_HOLDOUT_KEY = Path("eval/golden/holdout_answers.json")
 
 
 def questions(paths: Sequence[Path]) -> dict[str, Question]:
-    out: dict[str, Question] = {}
-    for path in paths:
-        for question in load_questions(path).questions:
-            out[question.id] = question
-    return out
+    return {q.id: q for path in paths for q in load_questions(path).questions}
 
 
 def runs(results_dir: Path) -> list[RunRecord]:
-    path = results_dir / "runs.jsonl"
-    if not path.exists():
+    if not (path := results_dir / "runs.jsonl").exists():
         raise ConfigError(f"{path} does not exist")
     return latest_runs(read_runs(path))
 
@@ -65,12 +60,8 @@ def _key_error(path: Path, exc: ValidationError) -> ConfigError:
             qids.add(str(loc[1]))
         else:
             fields.add(".".join(map(str, loc)) or "document")
-    parts = []
-    if qids:
-        parts.append(
-            f"answer key entries {sorted(qids)} are not valid; each entry must be "
-            "an object with an answer field"
-        )
+    entries = f"answer key entries {sorted(qids)} are not valid; each entry must be an "
+    parts = [entries + "object with an answer field"] if qids else []
     if fields:
         parts.append(f"answer key fields {sorted(fields)} are missing or not valid")
     return ConfigError(f"{path} {'; '.join(parts)}")
@@ -79,11 +70,10 @@ def _key_error(path: Path, exc: ValidationError) -> ConfigError:
 def load_key_with_manifest(path: Path) -> tuple[dict[str, Any], str | None]:
     """Load the answer key and its dataset hash from the same document."""
     try:
-        document = _KeyDocument.model_validate_json(path.read_text(encoding="utf-8"))
+        doc = _KeyDocument.model_validate_json(path.read_text(encoding="utf-8"))
     except ValidationError as exc:
         raise _key_error(path, exc) from None
-    answers = {qid: entry.answer for qid, entry in document.answers.items()}
-    return answers, document.manifest_hash
+    return {qid: e.answer for qid, e in doc.answers.items()}, doc.manifest_hash
 
 
 def _key(path: Path) -> tuple[dict[str, Any], str | None]:
@@ -95,9 +85,7 @@ def _key(path: Path) -> tuple[dict[str, Any], str | None]:
 def holdout_path(args: argparse.Namespace) -> Path | None:
     """--holdout-key, or eval/golden/holdout_answers.json when that file exists."""
     path: Path | None = args.holdout_key
-    if path is None and DEFAULT_HOLDOUT_KEY.exists():
-        return DEFAULT_HOLDOUT_KEY
-    return path
+    return path or (DEFAULT_HOLDOUT_KEY if DEFAULT_HOLDOUT_KEY.exists() else None)
 
 
 def schemas(
@@ -105,14 +93,10 @@ def schemas(
 ) -> dict[str, tuple[AnswerSchema, RouteKey | None]]:
     """The answer schema and route key of each run's question, from
     ``<folder>/<qid>.yaml``. A missing file names only run and question ids."""
-    qids = sorted({r.question_id for r in records})
-    missing = [q for q in qids if not (folder / f"{q}.yaml").is_file()]
-    if missing:
-        run_ids = sorted(r.run_id for r in records if r.question_id in missing)
-        raise ConfigError(
-            f"runs {run_ids} questions {missing} have no file in {folder}"
-        )
-    paths = {q: folder / f"{q}.yaml" for q in qids}
+    paths = {q: folder / f"{q}.yaml" for q in sorted({r.question_id for r in records})}
+    if missing := [q for q, p in paths.items() if not p.is_file()]:
+        ids = sorted(r.run_id for r in records if r.question_id in missing)
+        raise ConfigError(f"runs {ids} questions {missing} have no file in {folder}")
     return {q: (load_answer_schema(p), load_route_key(p)) for q, p in paths.items()}
 
 
@@ -141,8 +125,7 @@ def keys(args: argparse.Namespace, records: Sequence[RunRecord]) -> AnswerKeys:
             f"{args.key} has manifest_hash {eval_hash!r}, but run {record.run_id} "
             f"records {record.manifest_hash!r}; use the answer key for that dataset"
         )
-    holdout_file = holdout_path(args)
-    if holdout_file is None:
+    if (holdout_file := holdout_path(args)) is None:
         return AnswerKeys(key, frozenset())
     holdout, holdout_hash = _key(holdout_file)
     if holdout_hash != eval_hash:
@@ -150,15 +133,13 @@ def keys(args: argparse.Namespace, records: Sequence[RunRecord]) -> AnswerKeys:
             f"holdout key {holdout_file} has manifest_hash {holdout_hash}, "
             f"but eval key {args.key} has {eval_hash}"
         )
-    shared = sorted(key.keys() & holdout.keys())
-    if shared:
+    if shared := sorted(key.keys() & holdout.keys()):
         raise ConfigError(f"holdout key {holdout_file} repeats eval questions {shared}")
     return AnswerKeys({**key, **holdout}, frozenset(holdout))
 
 
 def _run_resources(results_dir: Path, record: RunRecord) -> ResourceNames:
-    path = results_dir / record.transcript_path
-    if not path.is_file():
+    if not (path := results_dir / record.transcript_path).is_file():
         return DEFAULT_NAMES
     settings = load_transcript(path).get("catalog_settings")
     return ResourceNames.from_env(settings) if settings else DEFAULT_NAMES

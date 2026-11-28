@@ -46,10 +46,9 @@ NEW_SCORES_COLUMNS += ("holdout", "genie_calls", "genie_sql_statements", "comput
 NEW_SCORES_COLUMNS += ("batch", "replicate", "started_at", "fact_score", "strict")
 NEW_SCORES_COLUMNS += ("policy_break", "over_refusal", "lookups", "failed_quotes")
 NEW_SCORES_COLUMNS += ("route_recall", "decoy_use", "crossing", "failure")
-NEW_SCORES_COLUMNS += ("cached_input_tokens", "uncached_input_tokens")
-NEW_SCORES_COLUMNS += ("layer_calls", "first_data_turn")
-NEW_SCORES_COLUMNS += ("genie_latency_s", "first_sql_ok", "sql_origins")
-NEW_SCORES_COLUMNS += ("gov04_deprecated", "gov04_sandbox")
+NEW_SCORES_COLUMNS += ("cached_input_tokens", "uncached_input_tokens", "layer_calls")
+NEW_SCORES_COLUMNS += ("first_data_turn", "genie_latency_s", "first_sql_ok")
+NEW_SCORES_COLUMNS += ("sql_origins", "gov04_deprecated", "gov04_sandbox")
 
 SCORES_COLUMNS: tuple[str, ...] = ORIGINAL_SCORES_COLUMNS + NEW_SCORES_COLUMNS
 

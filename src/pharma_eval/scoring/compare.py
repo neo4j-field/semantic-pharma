@@ -97,8 +97,7 @@ def forbidden_use(
     sql: Sequence[str], forbidden: Sequence[str]
 ) -> tuple[frozenset[str], tuple[str, ...]]:
     """The forbidden tables the run read, and each lookup text that names one."""
-    reads: set[str] = set()
-    lookups: list[str] = []
+    reads, lookups = set[str](), list[str]()
     for text in sql:
         uses = [_uses(s) for s in _statements(text)]
         reads |= {t for t in forbidden for look, ns in uses if not look and _hit(t, ns)}
