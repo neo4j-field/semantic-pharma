@@ -1,8 +1,4 @@
-"""The B1 answer schemas in eval/b1_schemas/ restate the B1 golden keys as typed facts.
-
-Each key and `also` must equal the golden value at its place in the answer, so a
-schema never drifts from the key the B1 run was scored against.
-"""
+"""Each B1 answer schema key and `also` equals the golden value at its place."""
 
 from __future__ import annotations
 

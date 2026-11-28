@@ -317,8 +317,6 @@ def test_sql_connect_errors_hide_the_sdk_config_dump(principal: Principal) -> No
         backend.execute("SELECT 1", principal, 10, 60)
     text = str(caught.value)
     assert text == f"could not connect as {principal.name}: Invalid access token."
-    for leaked in ("Config:", "sp-client-id", "operator-profile", "adb-1.2"):
-        assert leaked not in text
 
 
 def test_sql_statement_errors_hide_the_sdk_config_dump(principal: Principal) -> None:
@@ -327,8 +325,6 @@ def test_sql_statement_errors_hide_the_sdk_config_dump(principal: Principal) -> 
     with pytest.raises(SqlExecutionError) as caught:
         backend.execute("SELECT * FROM nope", principal, 10, 60)
     assert str(caught.value) == "TABLE_OR_VIEW_NOT_FOUND."
-    for leaked in ("Config:", "sp-client-id", "operator-profile", "adb-1.2"):
-        assert leaked not in str(caught.value)
 
 
 def test_neo4j_lost_connection_is_infra(

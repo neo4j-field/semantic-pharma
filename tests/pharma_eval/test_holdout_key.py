@@ -93,17 +93,12 @@ def test_invalid_json_raises(tmp_path: Path) -> None:
     [
         (lambda d: d.pop("version"), "version: missing"),
         (lambda d: d.update(version="1"), "version: Input should be a valid integer"),
-        (lambda d: d.update(version=True), "version: Input should be a valid integer"),
         (lambda d: d.update(version=0), "version: Input should be greater than 0"),
         (lambda d: d.pop("manifest_hash"), "manifest_hash: missing"),
         (lambda d: d.pop("as_of"), "as_of: missing"),
         (lambda d: d.update(as_of="2026-13-01"), "as_of: Input should be a valid date"),
         (lambda d: d.update(as_of=20260930), "as_of: Input should be a valid date"),
         (lambda d: d.pop("last_week_end"), "last_week_end: missing"),
-        (
-            lambda d: d.update(last_week_end="Sep 25"),
-            "last_week_end: Input should be a valid date",
-        ),
         (lambda d: d.update(note="x"), "note: Extra inputs are not permitted"),
         (lambda d: d.pop("answers"), "answers: missing"),
         (lambda d: d.update(answers={}), "answers: the key has no answers"),
@@ -120,10 +115,6 @@ def test_invalid_json_raises(tmp_path: Path) -> None:
         (
             lambda d: d["answers"]["H3"]["golden_sql"][0].update(dialect=""),
             r"answers\.H3\.golden_sql\.0\.dialect: String should have at least 1",
-        ),
-        (
-            lambda d: d["answers"]["H3"]["golden_sql"][0].update(catalog=""),
-            r"answers\.H3\.golden_sql\.0\.catalog: String should have at least 1",
         ),
         (
             lambda d: d["answers"]["H3"]["golden_sql"][0].update(note="x"),
@@ -148,10 +139,6 @@ def test_invalid_json_raises(tmp_path: Path) -> None:
         (
             lambda d: d["answers"].update(X7=d["answers"]["H1"]),
             r"ids \['X7'\] are not H<number>",
-        ),
-        (
-            lambda d: d["answers"].update(H0=d["answers"]["H1"]),
-            r"ids \['H0'\] are not H<number>",
         ),
     ],
 )

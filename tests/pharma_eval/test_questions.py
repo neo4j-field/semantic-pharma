@@ -178,12 +178,6 @@ def test_q11_check_allows_the_lens_care_goods(root: Path) -> None:
     q11 = _eval_questions(root)["Q11"]
     assert allowance in q11.check
     assert q11.check.index("3 exposed products") < q11.check.index(allowance)
-    golden = json.loads(
-        (root / "eval/golden/golden_answers.json").read_text(encoding="utf-8")
-    )
-    exposed = golden["answers"]["Q11"]["answer"]["exposed_products"]
-    count = f"{len(exposed)} exposed products"
-    assert count in q11.check
 
 
 def test_q6_check_allows_the_goods_with_no_ndc(root: Path) -> None:

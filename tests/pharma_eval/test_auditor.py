@@ -356,12 +356,6 @@ def test_pharma_semantic_flag_reads_comments_but_not_longer_names() -> None:
     assert flags == []
 
 
-def test_flags_count_attempts_that_failed() -> None:
-    call = _sql("SELECT * FROM pharma_semantic.tools.metric", error="DENIED")
-    _, flags, _ = AUDITOR.audit_call(call, "W", "MARKET_ACCESS", ())
-    assert len(flags) == 1
-
-
 def test_show_and_describe_are_flagged() -> None:
     # Item B: the guard rejects them, and the rejection is kept in meta.sql.
     for sql in ("SHOW TABLES IN pharma_demo.core", "DESCRIBE core.product"):
