@@ -1,0 +1,151 @@
+"""The plan file, the run order, resume and the phase stops.
+
+A plan names its phases. Each phase lists its sections, its question ids, its arms,
+its seed, its workers and its cap in dollars, and Pydantic validates the file.
+Runs go one at a time, so workers must be 1.
+
+Each section shuffles its questions with a generator seeded by the phase seed and
+the section name. Each question's arm runs go back to back, in an arm order drawn
+from the same generator. A run's id is fixed by its phase, its section's place in
+the phase, its arm and its question, so a rerun skips the ids that already have a
+finished record.
+
+cap_stop and infra_stop read a phase's run records and give the reason it must stop
+as one line, or None. A record with infra_error set is an F1 attempt, as the runner
+writes it under the rule in pharma_eval.agent.infra.
+"""
+
+from __future__ import annotations
+
+import random
+from collections import Counter
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Annotated, Literal
+
+import yaml
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+
+from pharma_eval.questions import Question
+from pharma_eval.records import Arm, RunRecord, read_runs
+
+INFRA_MIN = 2
+INFRA_SHARE = 10  # the infra limit is a tenth of the planned runs, rounded down
+F1_IN_A_ROW = 3
+
+
+def _unique[T](values: list[T]) -> list[T]:
+    repeated = sorted({str(v) for v in values if values.count(v) > 1})
+    if repeated:
+        raise ValueError(f"{repeated} appear more than once")
+    return values
+
+
+def _unique_names(phases: list[Phase]) -> list[Phase]:
+    _unique([p.name for p in phases])
+    return phases
+
+
+class Phase(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    name: str = Field(min_length=1)
+    sections: Annotated[list[str], Field(min_length=1), AfterValidator(_unique)]
+    questions: Annotated[list[str], Field(min_length=1), AfterValidator(_unique)]
+    arms: Annotated[list[Arm], Field(min_length=1), AfterValidator(_unique)]
+    seed: int
+    workers: Literal[1]
+    cap_usd: float = Field(gt=0)
+
+
+class Plan(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    phases: Annotated[list[Phase], Field(min_length=1), AfterValidator(_unique_names)]
+
+
+def load_plan(path: Path) -> Plan:
+    """The plan in path. A plan that fails validation raises a ValidationError
+    that names the field."""
+    return Plan.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+
+
+@dataclass(frozen=True)
+class RunSpec:
+    batch: str
+    arm: Arm
+    question: Question
+    replicate: int
+
+    @property
+    def run_id(self) -> str:
+        return f"{self.batch}_{self.arm.value}_{self.question.id}_r{self.replicate}"
+
+
+def planned_runs(phase: Phase, questions: Sequence[Question]) -> list[RunSpec]:
+    """Every run of the phase in run order. replicate is the section's place."""
+    by_id = {q.id: q for q in questions}
+    runs = []
+    for replicate, section in enumerate(phase.sections, start=1):
+        rng = random.Random(f"{phase.seed}:{section}")  # noqa: S311 - an order
+        order = list(phase.questions)
+        rng.shuffle(order)
+        for qid in order:
+            arms = list(phase.arms)
+            rng.shuffle(arms)
+            runs += [RunSpec(phase.name, arm, by_id[qid], replicate) for arm in arms]
+    return runs
+
+
+def finished_ids(runs_path: Path) -> set[str]:
+    """The run ids with a record that did not end in an infra error."""
+    if not runs_path.exists():
+        return set()
+    return {r.run_id for r in read_runs(runs_path) if r.infra_error is None}
+
+
+def pending_runs(planned: Iterable[RunSpec], finished: set[str]) -> list[RunSpec]:
+    """The planned runs with no finished record, in plan order."""
+    return [spec for spec in planned if spec.run_id not in finished]
+
+
+def cap_stop(phase: Phase, records: Iterable[RunRecord]) -> str | None:
+    """Why the phase must not start or go on, once its records' spend reaches
+    its cap."""
+    spent = round(sum(r.cost_usd for r in records), 4)
+    if spent < phase.cap_usd:
+        return None
+    return (
+        f"cap stop: phase {phase.name} spent ${spent:.2f}, "
+        f"which reaches its ${phase.cap_usd:.2f} cap"
+    )
+
+
+def infra_stop(
+    planned: int, records: Iterable[RunRecord], attempts_per_run: int
+) -> str | None:
+    """Why the phase must stop on infra errors. records holds every attempt of
+    the phase's runs, earlier ones too, in the order they ran."""
+    records = list(records)
+    limit = max(INFRA_MIN, planned // INFRA_SHARE)
+    failed = sum(1 for r in records if r.infra_error)
+    if failed >= limit:
+        return (
+            f"infra stop: {failed} infra attempts reached the limit of {limit} "
+            f"for {planned} planned runs"
+        )
+    attempts: Counter[str] = Counter()
+    in_a_row = 0
+    for r in records:
+        attempts[r.run_id] += 1
+        if r.infra_error is None:
+            in_a_row = 0
+        elif attempts[r.run_id] % attempts_per_run == 0:
+            in_a_row += 1
+            if in_a_row == F1_IN_A_ROW:
+                return (
+                    f"infra stop: {in_a_row} runs in a row ended with an infra "
+                    f"error after {attempts_per_run} attempts each"
+                )
+    return None
