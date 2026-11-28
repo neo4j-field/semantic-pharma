@@ -23,6 +23,26 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 
 ## Open
 
+### BLK-23 2026-11-28T19:41:37Z C-3 deploy failed at the knowledge pages: the feature is not enabled for the account
+
+- **What happened:** The lead ran `uv run python scripts/live/deploy_layers.py < /dev/null` on b2 35ea75a, which is docs only on top of dc8517b, whose CI is green. The OpenSSL check and the warehouse checks passed, and the plan had 360 steps with `governance=direct`. Steps 0 to 307 ran:
+  - the schemas and the reference loads;
+  - the governance functions, the UC functions and the metric views;
+  - the UC comments, the constraints, and the certification and policy tags;
+  - the direct mask and row filter, the tag policies, the domain tags and the domains.
+- **The failure:** Step 308, the first `POST /api/2.0/knowledge/pages`, failed with `PermissionDenied [PERMISSION_DENIED]: Knowledge pages are not enabled for this account.` The script exited 1. The Genie space steps after the pages and the live key check did not run.
+- **Count:** It is the deploy's first real failure, because it made live calls. The page owner id was accepted, so the BLK-21 refusal is fixed. A rerun of the same body would fail at the same step and use the last attempt, so the lead does not rerun.
+- **Why it is a hard limit:** Turning on an account feature is a live action that is not on the approved list. Skipping the pages needs a change to the deploy flow, which the merged live script body runs. The lead does not know whether B1's account had the feature on. B1 passed `PAGE_OWNER_ID` by hand, which suggests its deploy reached the pages.
+- **Effect:**
+  - Databricks now holds everything up to step 307, including the comments, tags, constraints, the mask and the row filter.
+  - The 28 knowledge pages, the Genie space update and the live key check are missing.
+  - No arm D run can start, so C-4 onward wait.
+  - Every offline track goes on, including `l-gaps-both-d`, whose Genie text reaches Databricks at the next deploy.
+- **Needs from the operator:** Choose one.
+  - (a) Turn on knowledge pages for the account. Then tell the lead, and it reruns the deploy as its second and last attempt.
+  - (b) Rule the knowledge pages out of B2's arm D. The lead then briefs a branch that leaves the `pages` section out of the live deploy, and reruns the deploy as its second attempt after the merge. The design's knowledge table may then need a line for what arm D loses.
+  - (c) Give another route.
+
 ### BLK-22 2026-11-28T19:18:32Z The certifi bundle sha256 cannot be recorded: shasum on it is denied
 
 **Closed 2026-11-28T19:19:23Z** on the operator's answer. The operator ran the hash in the b2 worktree at 19:20Z: certifi 2026.11.20, `.venv/lib/python3.13/site-packages/certifi/cacert.pem` sha256 `bb92c6ac31c92f4f553bffd6bf093db02c858c23e111b0b4df9bafa3fdbe00d1`. It is logged in the audit log. No allow rule is added.
@@ -40,6 +60,7 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 - **Effect:** The deploy and its live key check wait on this entry. No arm D run can start until the deploy has run.
 - **Needs from the operator:** Set `PHARMA_PAGE_OWNER_ID` in `b2-live.env` to the Databricks principal id that owned B1's knowledge pages. Then tell the lead. The lead runs the deploy once `x-page-owner-env` has merged and the setting is in.
 - **Operator ruling, logged 2026-11-28T19:06:07Z:** `PHARMA_PAGE_OWNER_ID` is now set in `b2-live.env`. It is the Databricks user id of the profile that runs the deploy. `x-page-owner-env` is approved as briefed, through review and CI. The lead runs `deploy_layers.py` once it merges, and closes BLK-21 when the deploy passes. The setting reaches the deploy without a lead restart: each live script reads the file named by `PHARMA_ENV_FILE` through `pharma_settings` when it runs, and the lead's session holds no copy of it.
+- **Lead note, 2026-11-28T19:41:37Z:** `x-page-owner-env` and its test half merged. The deploy accepted the owner id and passed the refusal, then failed later at the pages POST for a different cause, BLK-23. This entry stays open until the deploy passes, as the ruling says.
 
 ### BLK-20 2026-11-28T18:28:12Z C-3 reload failed twice: the Fabric SQL driver cannot load OpenSSL
 

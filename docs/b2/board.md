@@ -2,8 +2,7 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| `wp/x-page-owner-env-test` | X, test half of BLK-21 fix | `docs/b2/briefs/x-page-owner-env-test.md` | `tests/pharma_semantic_databricks/live_deploy/test_cli.py` | building from dc8517b | - | 0 |
-| `wp/l-gaps-both-d` | L, B-8 part 5 arm D | `docs/b2/briefs/l-gaps-both-d.md` | `src/pharma_semantic/databricks/`, the four test files its brief names, but not `live_deploy/test_cli.py` | building from dc8517b | - | 0 |
+| `wp/l-gaps-both-d` | L, B-8 part 5 arm D | `docs/b2/briefs/l-gaps-both-d.md` | `src/pharma_semantic/databricks/`, `semantic/databricks/`, the `ARM_D_LAYER` pin and the four test files its brief names | widened at 19:39:11Z, recompiled, waiting on CI | 741ea58 | 0 |
 **Merged in O4:**
 - **`x-stage-mypy-o3`:** The src half of the Stage mypy fix merged at b2 a70dd89, from reviewed tip 6acbeb5, CI run 46135558453.
 - **`x-stage-mypy-o3-tests`:** The test half merged at b2 6498926, from reviewed tip 719bacf, with merged tip af8ef3e, CI run 46136208316.
