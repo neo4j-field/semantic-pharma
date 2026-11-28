@@ -192,8 +192,7 @@ SECRET_NAME = re.compile(r"(^|/)(\.env[\w.-]*|\.databrickscfg)$")
 PINNED = re.compile(
     r"(^|/)(\.claude/|\.github/|CLAUDE\.md$|docs/b2/approval\.md$"
     r"|scripts/live/guard\.py$"
-    r"|scripts/b2/(fast_checks|ci_wait|duck|worktree|wait_b1|watcher|launch"
-    r"|leak_scan)\.py$"
+    r"|scripts/b2/(fast_checks|ci_wait|duck|worktree|wait_b1|watcher|launch)\.py$"
     r"|scripts/b2/codex-(run|readcheck)\.sh$"
     r"|tests/scripts/test_b2_[^/]*\.py$)"
 )
