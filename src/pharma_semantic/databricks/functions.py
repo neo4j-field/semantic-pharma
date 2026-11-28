@@ -17,7 +17,6 @@ from pharma_semantic.databricks.common import (
     CompileError,
     Statement,
     sql_str,
-    uc_column,
     uc_table,
 )
 from pharma_semantic.databricks.context import BuildContext
@@ -383,6 +382,4 @@ __all__ = [
     "compile_functions",
     "docs_function",
     "function_statements",
-    "uc_column",
-    "warehouse_set_sql",
 ]

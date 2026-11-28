@@ -17,9 +17,6 @@ from typing import Any
 from pharma_eval.agent.prompts import NEO4J_SUFFIX
 from pharma_semantic.neo4j import cypher, tools
 from pharma_semantic.neo4j.model import LoadPlan
-from pharma_semantic.shared.tool_contract import ARM_N_TOOLS
-
-from .conftest import KNOWLEDGE_DIR, FakeGraph
 
 ARM_D_WORDS = re.compile(
     r"\barm D\b|\bgenie\b|unity catalog|mirrors the|\bpharma_semantic\.\w+"
@@ -87,15 +84,6 @@ def test_no_arm_n_tool_text_names_arm_d() -> None:
     assert not _findings(iter(queries))
     assert not _findings(_code_strings())
     assert not _findings(iter([NEO4J_SUFFIX]))
-
-
-def test_no_shared_knowledge_names_a_tool_arm_n_does_not_hold() -> None:
-    held = tools.NeoTools(FakeGraph()).registry()
-    gone = ({"get_lead_times"} | set(ARM_N_TOOLS)) - set(held)
-    assert gone == {"get_lead_times", "trace_supply_exposure"}
-    text = " ".join(p.read_text(encoding="utf-8") for p in KNOWLEDGE_DIR.glob("*.yaml"))
-    text = re.sub(r"certified query `\w+`", "", text)
-    assert [w for w in sorted(gone) if re.search(rf"\b{w}\b", text)] == []
 
 
 def test_the_scan_sees_each_kind_of_arm_d_mention() -> None:

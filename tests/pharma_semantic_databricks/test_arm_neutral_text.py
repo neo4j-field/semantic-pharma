@@ -20,6 +20,8 @@ from pathlib import Path
 from typing import Any
 
 from pharma_eval.agent.prompts import DATABRICKS_SUFFIX
+from pharma_semantic.neo4j.tools import NeoTools
+from pharma_semantic.shared.tool_contract import ARM_N_TOOLS as CONTRACT_TOOLS
 
 ARM_N_WORDS = re.compile(r"\barm N\b|neo4j|mirrors the", re.IGNORECASE)
 ARM_N_TOOLS = re.compile(
@@ -104,8 +106,14 @@ def test_the_scan_sees_each_kind_of_arm_n_mention() -> None:
         assert not _findings(text), text
 
 
-def test_the_shared_knowledge_words_are_still_in_the_knowledge() -> None:
+def test_the_shared_knowledge_names_no_tool_arm_n_does_not_hold(
+    arm_n: NeoTools,
+) -> None:
     knowledge = Path(__file__).resolve().parents[2] / "semantic" / "shared"
     text = " ".join(p.read_text() for p in (knowledge / "knowledge").glob("*.yaml"))
     for allowed in SHARED_KNOWLEDGE:
         assert allowed in text, allowed
+    gone = ({"get_lead_times"} | set(CONTRACT_TOOLS)) - set(arm_n.registry())
+    assert gone == {"get_lead_times", "trace_supply_exposure"}
+    text = re.sub(r"the certified query `\w+`", "", text)
+    assert not [w for w in sorted(gone) if re.search(rf"\b{w}\b", text)]

@@ -176,16 +176,17 @@ def test_each_certified_query_is_a_node_that_reads_its_tables(plan: LoadPlan) ->
     for q in load_certified():
         want = {"description": q.description, "text": q.text, "inputs": [*q.inputs]}
         assert plan.nodes["CertifiedQuery"][q.name]["props"] == want, q.name
-    reads: dict[str, list[str]] = {}
-    for r in plan.rel_rows("READS:CertifiedQuery->Table"):
-        reads.setdefault(r["start"], []).append(r["end"])
+    rows = plan.rel_rows("READS:CertifiedQuery->Table")
     bom = ["SUPPLY_DEMO.dbo.BOM", "SUPPLY_DEMO.dbo.MATERIAL"]
-    assert reads == {
-        "shortest_bom_path": bom,
-        "trace_supply_exposure": [*bom, "SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF",
-                                  "SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL",
-                                  "pharma_demo.core.product"],
-    }  # fmt: skip
+    trace = [
+        *bom,
+        "SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF",
+        "SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL",
+    ]
+    assert [(r["start"], r["end"]) for r in rows] == [
+        *(("shortest_bom_path", t) for t in bom),
+        *(("trace_supply_exposure", t) for t in [*trace, "pharma_demo.core.product"]),
+    ]
 
 
 def test_plan_holds_no_source_rows(inputs: BuildInputs, plan: LoadPlan) -> None:

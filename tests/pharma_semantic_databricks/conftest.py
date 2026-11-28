@@ -354,18 +354,12 @@ class PlanGraph:
 
 
 @pytest.fixture(scope="session")
-def arm_n_plan(ctx: BuildContext) -> LoadPlan:
-    """The arm N load plan for the catalog and the knowledge."""
+def arm_n(ctx: BuildContext) -> NeoTools:
+    """Arm N's tools over a graph that answers from the arm N load plan."""
     graph_plan = LoadPlan()
     compile_catalog(graph_plan, ManifestCatalogReader(ctx.manifest), ctx.kb)
     compile_semantics(graph_plan, ctx.kb)
-    return graph_plan
-
-
-@pytest.fixture(scope="session")
-def arm_n(arm_n_plan: LoadPlan) -> NeoTools:
-    """Arm N's tools over a graph that answers from the arm N load plan."""
-    return NeoTools(PlanGraph(arm_n_plan))
+    return NeoTools(PlanGraph(graph_plan))
 
 
 RFC_1034_LABEL = re.compile(r"[a-z]([a-z0-9-]{0,61}[a-z0-9])?")

@@ -12,36 +12,33 @@ from sqlglot import exp
 
 from pharma_semantic.databricks import functions, joins
 from pharma_semantic.databricks.context import BuildContext
-from pharma_semantic.neo4j.model import LoadPlan
 from pharma_semantic.neo4j.tools import NeoTools
-from pharma_semantic.shared.certified import CertifiedQuery, load_certified
+from pharma_semantic.shared.certified import load_certified
 
 QUERIES = {q.name: q for q in load_certified()}
 
 
-def _bound(q: CertifiedQuery) -> exp.Expression:
-    """The text with each ``:<input>`` read as ``<query>.<input>``."""
-    return sqlglot.parse_one(q.text, read="databricks").transform(
-        lambda n: (
-            exp.column(n.name, table=q.name) if isinstance(n, exp.Placeholder) else n
-        )
-    )
-
-
 def test_both_arms_serve_each_file_from_its_certified_query(
-    ctx: BuildContext, arm_n_plan: LoadPlan
+    ctx: BuildContext, arm_n: NeoTools
 ) -> None:
     assert list(QUERIES) == ["shortest_bom_path", "trace_supply_exposure"]
     edges = joins.join_edges(ctx.kb, ctx.catalog)
     compiled = {f.name: f for f in functions.compile_functions(ctx, edges)}
+    out = arm_n.get_context({"question": "BOM of RM-221", "role": "SUPPLY_PLANNER"})
+    node_text = {q["name"]: q["text"] for q in out.result["certified_queries"]}
     for name, q in QUERIES.items():
         fn = compiled[name]
-        assert fn.comment == q.description
+        assert (fn.comment, node_text[name]) == (q.description, q.text)
         assert [(p.name, p.sql_type) for p in fn.params] == [
             (i, "STRING") for i in q.inputs
         ]
-        assert sqlglot.parse_one(fn.body, read="databricks") == _bound(q), name
-        assert arm_n_plan.nodes["CertifiedQuery"][name]["props"]["text"] == q.text
+        # The body is the text with each :<input> read as <query>.<input>.
+        bound = sqlglot.parse_one(q.text, read="databricks").transform(
+            lambda n, q=q: (
+                exp.column(n.name, q.name) if isinstance(n, exp.Placeholder) else n
+            )
+        )
+        assert sqlglot.parse_one(fn.body, read="databricks") == bound, name
 
 
 @pytest.mark.parametrize(
@@ -57,10 +54,9 @@ def test_get_context_returns_the_certified_queries_that_read_its_tables(
     arm_n: NeoTools, question: str, names: list[str]
 ) -> None:
     out = arm_n.get_context({"question": question, "role": "SUPPLY_PLANNER"})
-    assert out.error is None, out.error
-    assert bool(out.result["concepts"]) == (question != "zzz qqq")
+    assert bool(out.result["concepts"]) == (question != "zzz qqq"), out.error
     assert out.result["certified_queries"] == [
-        {k: getattr(QUERIES[n], k) for k in ("name", "description", "text")}
-        | {"inputs": [*QUERIES[n].inputs]}
+        {"name": n, "description": QUERIES[n].description,
+         "inputs": [*QUERIES[n].inputs], "text": QUERIES[n].text}
         for n in names
-    ]
+    ]  # fmt: skip
