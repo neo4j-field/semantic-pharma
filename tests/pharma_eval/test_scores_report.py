@@ -163,8 +163,7 @@ def test_scores_scores_each_run_kind(  # noqa: PLR0913, PLR0917
     code = score_main(["scores", "--results-dir", ".", "--schemas", str(schemas)])
     assert not (tmp_path / "eval").exists()
     if want is None:
-        assert code == 2
-        assert "runs ['B1_W_Q1_r1']" in capsys.readouterr().err
+        assert (code, "runs ['B1_W_Q1_r1']" in capsys.readouterr().err) == (2, True)
         assert not (tmp_path / "scores.csv").exists()
         return
     assert code == 0
@@ -261,8 +260,7 @@ def test_report_builds_tables_1_to_3_from_simulated_scores(tmp_path: Path) -> No
         writer = csv.DictWriter(handle, fieldnames=list(SCORES_COLUMNS))
         writer.writeheader()
         writer.writerows(_rows({a: s.tolist() for a, s in strict.items()}))
-    schemas = tmp_path / "schemas"
-    schemas.mkdir()
+    (schemas := tmp_path / "schemas").mkdir()
     for i, qid in enumerate(QIDS):
         doc = TAGS[qid].model_dump(mode="json") | {"w_answerable": i < 25}
         (schemas / f"{qid}.yaml").write_text(yaml.safe_dump(doc))
@@ -366,6 +364,10 @@ EDGES += "three-sections missing-pair failed-runs missing-route-scores table-7 "
 EDGES += "genie-split genie-split-none-asked no-drift batch-only"
 PAIRS = [[0, 0]] * 40
 W_DRIFT = dict(W=[[0, 1]] * 40, D=_halves([0, 1], [0, 0]), N=PAIRS)
+CALM = dict(W=PAIRS, D=PAIRS, N=PAIRS)
+QUIET = "| N | 40 | 0.000 [0.000, 0.000] |\n\n## Table 13"
+ENDS = "| S09 | C1 | 1 |\n| S10 | C1 | 1 |\n| S40 | S2 | 4 |\n\n### Table 2"
+NONE = "|---|---|---|\n| none |  |  |\n\n### Table 2"
 HALF = "| W | 40 | 80 | 0.500 [0.500, 0.500] |"
 HOLM = "0.06 0.06 0.06"
 EQUIVALENT = {"W": ZERO, "D": _halves(TWENTIETH, [0]), "N": _halves([0], TWENTIETH)}
@@ -492,14 +494,8 @@ def _sim() -> str:
             "Question set: Scored.\n\n| question | skill | hop count |\n|---|---|---|\n"
             "| S01 | C1 | 1 |\n",
         ),
-        (
-            lambda: _report(DN),
-            "| S09 | C1 | 1 |\n| S10 | C1 | 1 |\n| S40 | S2 | 4 |\n\n### Table 2",
-        ),
-        (
-            lambda: _report({"W": ZERO, "D": ZERO, "N": ZERO}),
-            "|---|---|---|\n| none |  |  |\n\n### Table 2",
-        ),
+        (lambda: _report(DN), ENDS),
+        (lambda: _report({"W": ZERO, "D": ZERO, "N": ZERO}), NONE),
         (
             lambda: _drift(dict(W=PAIRS, D=_halves([0, 1], [0, 0]), N=[[1, 1]] * 40)),
             "## Table 12: drift between sections\n\nQuestion set: Scored.\n\nB2 r1 "
@@ -513,7 +509,7 @@ def _sim() -> str:
             lambda: _drift(dict(W=PAIRS, D=_halves([0, 1], [0, 0]), N=[[0, 1]] * 40)),
             "| N | 40 | 1.000 [1.000, 1.000] |\n\n## Table 13",
         ),
-        (lambda: _drift(W_DRIFT), "| N | 40 | 0.000 [0.000, 0.000] |\n\n## Table 13"),
+        (lambda: _drift(W_DRIFT), QUIET),
         (
             lambda: _raises({"W": [[0] * 3] * 40, "D": PAIRS, "N": PAIRS}, "123"),
             "scores hold 3 sections, at most 2: ['B2 r1', 'B2 r2', 'B2 r3']",
@@ -563,14 +559,8 @@ def _sim() -> str:
             "| with genie_ask | no runs |  |  |  |\n| without genie_ask | 40 | 0.500 | "
             "0.000 | 0.000 |\n\n## Table 3",
         ),
-        (
-            lambda: _drift(dict(W=PAIRS, D=PAIRS, N=PAIRS)),
-            "| N | 40 | 0.000 [0.000, 0.000] |\n\n## Table 13",
-        ),
-        (
-            lambda: _drift(dict(W=PAIRS, D=PAIRS, N=PAIRS), "11", "12"),
-            "B2 r1 minus B1 r1, strict per question.",
-        ),
+        (lambda: _drift(CALM), QUIET),
+        (lambda: _drift(CALM, "11", "12"), "B2 r1 minus B1 r1, strict per question."),
     ],
     ids=EDGES.split(),
 )
@@ -620,16 +610,9 @@ def _run_batch(root: Path, holdout_yaml: Path, results: Path) -> None:
     ]
     registry = ToolRegistry()
     BaseTools(dry_run_catalog(), FakeSqlBackend(Platform.DATABRICKS)).register(registry)
-    runner = Runner(
-        results_dir=results,
-        harness=HarnessConfig(),
-        arm_prompts={Arm.WAREHOUSE: "warehouse"},
-        registries={Arm.WAREHOUSE: registry},
-        principals=load_principals(root / "eval/config/principals.yaml"),
-        llm=_RecordedLLM(turns),
-        as_of="2026-09-30",
-        manifest_hash=_MANIFEST_HASH,
-    )
+    principals, w = load_principals(root / "eval/config/principals.yaml"), Arm.WAREHOUSE
+    inputs = (results, HarnessConfig(), {w: "warehouse"}, {w: registry}, principals)
+    runner = Runner(*inputs, _RecordedLLM(turns), "2026-09-30", _MANIFEST_HASH)
     records = runner.run_all([RunSpec("B1", Arm.WAREHOUSE, q, 1) for q in questions])
     assert [r.infra_error for r in records] == [None] * 4
     runs = {r.run_id: r for r in read_runs(results / "runs.jsonl")}
@@ -648,8 +631,7 @@ def test_scoring_cli_end_to_end(
     """run, extract rows written directly and scores, end to end, on a batch
     with eval run Q1, holdout runs H1 and H2 and a governance holdout H3 that
     queried its forbidden table, and on the dry-run batch's first run, with audit."""
-    questions = tmp_path / "holdout.yaml"
-    questions.write_text(HOLDOUT_YAML)
+    (questions := tmp_path / "holdout.yaml").write_text(HOLDOUT_YAML)
     results = tmp_path / "B1"
     schemas = str(_schema_files(tmp_path / "schemas", ["Q1", "H1", "H2", "H3"]))
 

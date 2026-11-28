@@ -12,13 +12,7 @@ from pharma_eval.agent import runner as runner_module
 from pharma_eval.agent.base_tools import BaseTools
 from pharma_eval.agent.cli import main as eval_main
 from pharma_eval.agent.cli import print_record
-from pharma_eval.agent.config import (
-    ConfigError,
-    HarnessConfig,
-    Prices,
-    Principal,
-    load_principals,
-)
+from pharma_eval.agent.config import ConfigError, HarnessConfig, Prices, load_principals
 from pharma_eval.agent.cost import Usage, cost_usd
 from pharma_eval.agent.fakes import (
     FakeClock,
@@ -55,18 +49,9 @@ def test_cost_matches_price_sheet() -> None:
 
 
 def test_loop_runs_tools_and_returns_answer(ctx: ToolContext) -> None:
-    llm = ScriptedLLM(
-        [
-            tool_response(
-                tool_use("run_sql", {"sql": "SELECT 1"}),
-                tool_use("list_tables", {}),
-            ),
-            text_response("The answer is 1."),
-        ]
-    )
-    run = run_agent(
-        llm=llm, registry=_registry(), system="sys", user="question", ctx=ctx
-    )
+    sql, tables = tool_use("run_sql", {"sql": "SELECT 1"}), tool_use("list_tables", {})
+    llm = ScriptedLLM([tool_response(sql, tables), text_response("The answer is 1.")])
+    run = run_agent(llm=llm, registry=_registry(), system="sys", user="q", ctx=ctx)
     assert run.answer == "The answer is 1."
     assert run.stop_reason == "end_turn"
     assert run.model_turns == 2
@@ -81,12 +66,7 @@ def test_loop_stops_at_turn_cap(ctx: ToolContext) -> None:
     use = {"sql": "SELECT 1"}
     llm = ScriptedLLM([tool_response(tool_use("run_sql", use)) for _ in range(5)])
     run = run_agent(
-        llm=llm,
-        registry=_registry(),
-        system="sys",
-        user="q",
-        ctx=ctx,
-        max_turns=3,
+        llm=llm, registry=_registry(), system="sys", user="q", ctx=ctx, max_turns=3
     )
     assert run.stop_reason == "max_turns"
     assert run.model_turns == 3
@@ -125,22 +105,14 @@ def _runner(root: Path, tmp_path: Path, llm: object) -> Runner:
 
 def test_runner_writes_record_and_transcript(root: Path, tmp_path: Path) -> None:
     question = load_questions(root / "eval/questions/questions.yaml").by_id("Q1")
-    llm = ScriptedLLM(
-        [
-            tool_response(tool_use("run_sql", {"sql": "SELECT 1"})),
-            text_response("Done."),
-        ]
-    )
-    runner = _runner(root, tmp_path, llm)
+    sql = tool_response(tool_use("run_sql", {"sql": "SELECT 1"}))
+    runner = _runner(root, tmp_path, ScriptedLLM([sql, text_response("Done.")]))
     record = runner.run_one(RunSpec("B1", Arm.WAREHOUSE, question, 1))
-    assert record.run_id == "B1_W_Q1_r1"
-    assert record.sql_queries == 1
+    assert (record.run_id, record.sql_queries) == ("B1_W_Q1_r1", 1)
     assert record.cost_usd > 0
-    assert record.executed_sql[0].sql == "SELECT 1"
-    principal: Principal = runner.principals[question.role]
-    assert record.executed_sql[0].principal == principal.name
-    assert record.executed_sql[0].tool == "run_sql"
-    assert record.executed_sql[0].agent_written
+    [stmt], principal = record.executed_sql, runner.principals[question.role]
+    assert (stmt.sql, stmt.principal) == ("SELECT 1", principal.name)
+    assert stmt.tool == "run_sql" and stmt.agent_written
     assert read_runs(runner.runs_path)[0].run_id == record.run_id
     transcript = json.loads((tmp_path / record.transcript_path).read_text())
     assert transcript["agent"] == "W"
@@ -187,13 +159,8 @@ class OutgrowsTheWindowLLM:
 
 
 def test_loop_ends_a_conversation_over_the_context_window(ctx: ToolContext) -> None:
-    run = run_agent(
-        llm=OutgrowsTheWindowLLM(),
-        registry=_registry(),
-        system="sys",
-        user="q",
-        ctx=ctx,
-    )
+    llm = OutgrowsTheWindowLLM()
+    run = run_agent(llm=llm, registry=_registry(), system="sys", user="q", ctx=ctx)
     assert run.stop_reason == CONTEXT_TOO_LONG
     # The turn before the error counts, with its usage and its tool call.
     assert run.model_turns == 1
@@ -223,20 +190,15 @@ def test_loop_ends_a_run_when_the_model_fills_the_context_window(
 def test_runner_goes_on_after_a_run_over_the_context_window(
     root: Path, tmp_path: Path
 ) -> None:
-    questions = load_questions(root / "eval/questions/questions.yaml")
-    schedule = [
-        RunSpec("B1", Arm.WAREHOUSE, questions.by_id(qid), 1) for qid in ("Q1", "Q2")
-    ]
+    qs = load_questions(root / "eval/questions/questions.yaml")
+    schedule = [RunSpec("B1", Arm.WAREHOUSE, qs.by_id(q), 1) for q in ("Q1", "Q2")]
     runner = _runner(root, tmp_path, OutgrowsTheWindowLLM())
     records = runner.run_all(schedule)
     # One attempt each: the batch goes on and nothing is retried.
     assert [r.run_id for r in records] == ["B1_W_Q1_r1", "B1_W_Q2_r1"]
     for record in records:
-        assert record.infra_error is None
-        assert record.stop_reason == CONTEXT_TOO_LONG
-
-        assert record.context_too_long
-        assert record.cost_usd > 0
+        assert (record.infra_error, record.stop_reason) == (None, CONTEXT_TOO_LONG)
+        assert record.context_too_long and record.cost_usd > 0
         assert record.sql_queries == 1
     assert read_runs(runner.runs_path) == records
     # A restart skips both runs.
@@ -265,26 +227,17 @@ def test_dry_run_cli(
     assert all(r.infra_error is None for r in records)
 
 
-@pytest.mark.parametrize(
-    "setting",
-    [
-        "manifest_hash",
-        "model",
-        "model_endpoint",
-        "effort",
-        "max_turns",
-        "max_tokens",
-        "thinking_display",
-        "catalog_settings",
-    ],
-)
+INPUTS: tuple[str, ...] = ("manifest_hash", "model", "model_endpoint", "effort")
+INPUTS += ("max_turns", "max_tokens", "thinking_display", "catalog_settings")
+
+
+@pytest.mark.parametrize("setting", INPUTS)
 def test_rerun_refuses_changed_batch_inputs(
     setting: str, root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     question = load_questions(root / "eval/questions/questions.yaml").by_id("Q1")
     spec = RunSpec("B1", Arm.WAREHOUSE, question, 1)
-    first = _runner(root, tmp_path, FailingLLM())
-    previous = first.run_one(spec)
+    previous = _runner(root, tmp_path, FailingLLM()).run_one(spec)
     assert previous.infra_error
     llm = ScriptedLLM([text_response("unexpected")])
     retry = _runner(root, tmp_path, llm)
@@ -294,14 +247,11 @@ def test_rerun_refuses_changed_batch_inputs(
         case "model_endpoint":
             llm_settings = replace(retry.harness.llm, endpoint="another-endpoint")
             retry.harness = replace(retry.harness, llm=llm_settings)
-        case "model" | "effort" | "thinking_display":
-            text_change: dict[str, Any] = {setting: "different"}
-            retry.harness = replace(retry.harness, **text_change)
-        case "max_turns" | "max_tokens":
-            limit_change: dict[str, Any] = {setting: 1}
-            retry.harness = replace(retry.harness, **limit_change)
         case "catalog_settings":
             monkeypatch.setenv("PHARMA_DBX_DATA_CATALOG", "another_data")
+        case _:
+            value: Any = 1 if setting.startswith("max_") else "different"
+            retry.harness = replace(retry.harness, **{setting: value})
     with pytest.raises(ConfigError, match=setting):
         retry.run_all([spec])
     assert not llm.requests
