@@ -1,8 +1,8 @@
 """Behavior of scripts/b2/codex-run.sh refusals and scripts/b2/codex-readcheck.sh.
 
 Each test copies the script into a throwaway tree, because both find their
-folders from the script's own path. No test reaches the real `ug auth-token`
-or Codex. The run tests point the copy at a fake ug and Codex.
+folders from the script's own path. No test reaches the real Codex. The run
+tests point the copy at a fake Codex.
 """
 
 import contextlib
@@ -17,7 +17,6 @@ from pathlib import Path
 import pytest
 
 _B2 = Path(__file__).resolve().parents[2] / "scripts" / "b2"
-_UG = Path("/Users/ryanknight/.local/bin/ug")
 _LEAD = "semantic-pharma-b2"
 
 
@@ -97,32 +96,38 @@ BUDGET_REFUSALS = [
 ]
 
 
-@pytest.mark.skipif(
-    not _UG.exists(), reason="needs the pinned ug for the version check"
-)
 @pytest.mark.parametrize(("rows", "task", "brief", "reason"), BUDGET_REFUSALS)
 def test_codex_run_budget(
     base: Path, rows: list[tuple[str, int, str]], task: str, brief: str, reason: str
 ) -> None:
     _rows(base, *rows)
     (base / f"{_LEAD}-sealed" / "briefs" / "k3.md").write_text("toy brief\n")
-    code, out = _run(_copy(base, "codex-run.sh"), task, _brief(base, brief))
+    code, out = _run(_fake_run_script(base, 1, 0), task, _brief(base, brief))
     assert code == 3
     assert reason in out
 
 
-# A fake ug. Each auth-token call adds a line to auth-calls and passes while
-# there are at most AUTH_OK lines. `codex exec` starts a background sleep in its
-# -C folder, the way a Codex shell call can, writes the final message and exits
+# The login status text the fake Codex prints. The script must never show it.
+_STATUS = "Logged in using ChatGPT as status-secret"
+
+# A fake Codex. It prints the pinned version. Each `login status` call with
+# CODEX_HOME set to the sealed codex-home adds a line to auth-calls and passes
+# while there are at most AUTH_OK lines; any other login call fails. `exec`
+# records its CODEX_HOME and arguments, starts a background sleep in its -C
+# folder, the way a Codex shell call can, writes the final message and exits
 # CODEX_RC.
-_FAKE_UG = """#!/bin/bash
+_FAKE_CODEX = """#!/bin/bash
 state={state}
 case $1 in
-  --version) echo 0.1.0+161.gf26daf3 ;;
-  auth-token)
+  --version) echo 'codex-cli 0.172.0' ;;
+  login)
+    [[ $2 == status && $CODEX_HOME == {home} ]] || exit 9
+    echo '{status}'
     echo x >> "$state/auth-calls"
     (( $(wc -l < "$state/auth-calls") <= {auth_ok} )) ;;
-  codex)
+  exec)
+    echo "$CODEX_HOME" > "$state/exec-home"
+    printf '%s\\n' "$@" > "$state/exec-args"
     while (( $# > 0 )); do
       case $1 in -C) dir=$2 ;; -o) final=$2 ;; esac
       shift
@@ -149,16 +154,20 @@ def _fake_run_script(
 ) -> Path:
     state = base / "fake"
     state.mkdir()
-    ug, codex, wrap = state / "ug", state / "codex", state / "timeout"
-    ug.write_text(_FAKE_UG.format(state=state, auth_ok=auth_ok, codex_rc=codex_rc))
-    codex.write_text("#!/bin/sh\necho 'codex-cli 0.172.0'\n")
+    codex, wrap = state / "codex", state / "timeout"
+    home = base / f"{_LEAD}-sealed" / "codex-home"
+    codex.write_text(
+        _FAKE_CODEX.format(
+            state=state, home=home, status=_STATUS, auth_ok=auth_ok, codex_rc=codex_rc
+        )
+    )
     real = shutil.which("timeout") or "/opt/homebrew/bin/timeout"
     wrap.write_text(_FAKE_TIMEOUT.format(hang=hang, real=real))
-    for tool in (ug, codex, wrap):
+    for tool in (codex, wrap):
         tool.chmod(0o755)
     script = _copy(base, "codex-run.sh")
     text = script.read_text()
-    names = (("UG", ug), ("CODEX", codex), ("MANAGED", state / "none"))
+    names = (("CODEX", codex), ("MANAGED", state / "none"))
     for name, value in (*names, ("TIMEOUT", wrap)):
         start = text.index(f"\n{name}=") + 1
         text = text[:start] + f"{name}={value}" + text[text.index("\n", start) :]
@@ -176,7 +185,7 @@ def _alive(pid: int) -> bool:
     return True
 
 
-# (auth-token calls that pass, Codex exit, script exit, budget rows, log text)
+# (login status calls that pass, Codex exit, script exit, budget rows, log text)
 RUN_CASES = [
     (1, 0, 0, 1, None),
     (0, 0, 5, 0, "failed before the run"),
@@ -200,8 +209,9 @@ def test_codex_run_rechecks_auth_and_kills_leftovers(
         assert len(budget.read_text().splitlines()) == rows
         watch = (base / _LEAD / "runs-local" / "b2" / "watcher.log").read_text()
         assert not (base / _LEAD / "docs" / "b2" / "blocked.md").exists()
+        assert _STATUS not in out + watch
         if text is not None:
-            assert text in watch
+            assert f"codex login status {text}" in watch
         if child.exists():
             pid = int(child.read_text())
             assert not _alive(pid)
@@ -209,6 +219,29 @@ def test_codex_run_rechecks_auth_and_kills_leftovers(
             killed = f"killed leftover processes with a working folder under {codex}"
             assert f"{killed}: {pid}\n" in watch
     finally:
+        if child.exists():
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(int(child.read_text()), 9)
+
+
+@pytest.mark.skipif(shutil.which("lsof") is None, reason="no lsof")
+def test_codex_run_execs_codex_directly_on_the_pinned_model(base: Path) -> None:
+    script = _fake_run_script(base, 1, 0)
+    state = base / "fake"
+    sealed = base / f"{_LEAD}-sealed"
+    try:
+        code, out = _run(script, "key", _brief(base))
+        assert code == 0, out
+        args = (state / "exec-args").read_text().splitlines()
+        assert args[0] == "exec"
+        assert args[args.index("-m") + 1] == "gpt-6-sol"
+        assert 'model_reasoning_effort="high"' in args
+        assert (state / "exec-home").read_text().strip() == str(sealed / "codex-home")
+        (log,) = (sealed / "codex-logs").glob("key-*.jsonl")
+        first = log.read_text().splitlines()[0]
+        assert first == "# codex-cli 0.172.0, task key, model gpt-6-sol, effort high"
+    finally:
+        child = state / "child"
         if child.exists():
             with contextlib.suppress(ProcessLookupError):
                 os.kill(int(child.read_text()), 9)
@@ -244,8 +277,8 @@ def test_codex_run_spares_a_parent_working_in_codex(base: Path) -> None:
 
 # (word the fake timeout hangs on, script exit, log text, refusal text)
 HANG_CASES = [
-    ("auth-token", 5, "ug auth-token timed out before the run", None),
-    ("--version", 2, None, "ug --version failed or timed out"),
+    ("login", 5, "codex login status timed out before the run", None),
+    ("--version", 2, None, "codex --version failed or timed out"),
 ]
 
 
@@ -279,7 +312,8 @@ def test_readcheck(base: Path) -> None:
     logs = sealed / "codex-logs"
     logs.mkdir()
     (logs / "author-1.jsonl").write_text(
-        "ug banner\n" + _event(f"cat {view}/docs/b2/business-spec.md")
+        "# codex-cli 0.172.0, task author, model gpt-6-sol, effort high\n"
+        + _event(f"cat {view}/docs/b2/business-spec.md")
     )
     assert _run(script, home=base) == (0, "CLEAN: 1 files checked\n")
 

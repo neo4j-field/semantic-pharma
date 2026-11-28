@@ -8,9 +8,9 @@
 # The brief must be a file in the sealed briefs/ folder, and it names one run.
 # The folder, by default the sealed codex/ folder, must resolve under it.
 #
-# Before the run the script checks the pinned ug and Codex versions, the
-# managed Codex config, the question validator, the budget and Databricks auth.
-# It then runs `ug codex exec` under `timeout -k 60`, 7200 s for author and
+# Before the run the script checks the pinned Codex version, the managed Codex
+# config, the question validator, the budget and the Codex login.
+# It then runs `codex exec` under `timeout -k 60`, 7200 s for author and
 # 3600 s for the rest, with a clean CODEX_HOME in the sealed area. The event log
 # goes to codex-logs/<task>-<stamp>.jsonl and starts with a version line. The
 # final message goes to <folder>/final-<task>-<stamp>.md. After a run that
@@ -31,9 +31,9 @@
 #   2   refused before the run: bad input, version, managed config or validator
 #   3   refused by the budget
 #   4   Codex exited 0 with an empty final message
-#   5   infra stop: `ug auth-token` failed or took over 120 s, before the run
-#       or on the recheck after a run that exited with neither 0 nor 124. The
-#       version checks have the same 120 s limit. No attempt is used and
+#   5   infra stop: `codex login status` failed or took over 120 s, before the
+#       run or on the recheck after a run that exited with neither 0 nor 124.
+#       The version check has the same 120 s limit. No attempt is used and
 #       no budget row is written. A line goes to the watcher log, the lead
 #       copies it into blocked.md, and the Claude fallback never starts.
 #   6   the validator failed on the outputs
@@ -49,13 +49,11 @@ BUDGET=$SEALED/codex-budget.tsv
 VIEW=$BASE/semantic-pharma-b2-wp/author-view
 VENV_PYTHON=$BASE/semantic-pharma-b2-wp/author-venv/bin/python
 VALIDATOR=$VIEW/scripts/b2/check_questions.py
-UG=/Users/ryanknight/.local/bin/ug
 CODEX=/opt/homebrew/bin/codex
 TIMEOUT=/opt/homebrew/bin/timeout
-UG_VERSION=0.1.0+161.gf26daf3
 CODEX_VERSION="codex-cli 0.172.0"
 MANAGED=/etc/codex/managed_config.toml
-MODEL=gpt-6.2-sol
+MODEL=gpt-6-sol
 EFFORT=high
 export PATH=/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin:/Users/ryanknight/.local/bin
 
@@ -69,15 +67,16 @@ watch_log() {
 
 # An infra stop: auth failed or timed out. It writes no budget row.
 infra_stop() {
-  watch_log "ug auth-token $1, an infra stop; no attempt used. The operator renews Databricks auth, then the lead runs it again."
+  watch_log "codex login status $1, an infra stop; no attempt used. The operator logs Codex in again, then the lead runs it again."
   echo "codex $task exit=5 infra stop: auth $1; logged to watcher.log"
   exit 5
 }
 
-# Check Databricks auth, with a 120 s limit. Exit 124 is a timeout.
+# Check the Codex login in the sealed CODEX_HOME, with a 120 s limit. Exit 124
+# is a timeout. The status output is never printed.
 auth_check() {
   local code=0
-  "$TIMEOUT" 120 "$UG" auth-token > /dev/null 2>&1 < /dev/null || code=$?
+  CODEX_HOME=$SEALED/codex-home "$TIMEOUT" 120 "$CODEX" login status > /dev/null 2>&1 < /dev/null || code=$?
   (( code == 0 )) && return 0
   (( code == 124 )) && infra_stop "timed out $1"
   infra_stop "failed $1"
@@ -124,11 +123,8 @@ brief=$(cd "$(dirname "$brief_arg")" && pwd -P)/$(basename "$brief_arg")
 [[ $dir == "$ROOT" || $dir == "$ROOT"/* ]] || refuse 2 "the folder must be under $ROOT"
 [[ $brief == "$SEALED"/briefs/* ]] || refuse 2 "the brief must be in $SEALED/briefs"
 
-ug_version=$("$TIMEOUT" 120 "$UG" --version < /dev/null) ||
-  refuse 2 "ug --version failed or timed out"
 codex_version=$("$TIMEOUT" 120 "$CODEX" --version < /dev/null) ||
   refuse 2 "codex --version failed or timed out"
-[[ $ug_version == "$UG_VERSION" ]] || refuse 2 "ug is $ug_version, not $UG_VERSION"
 [[ $codex_version == "$CODEX_VERSION" ]] || refuse 2 "Codex is $codex_version, not $CODEX_VERSION"
 if [[ -e $MANAGED ]] && grep -qE '^[[:space:]]*(\[+[[:space:]]*)?"?(hooks|mcp_servers|plugins|notify)([^[:alnum:]_]|$)' "$MANAGED"; then
   refuse 2 "the managed Codex config defines hooks, MCP servers, plugins or notify"
@@ -151,9 +147,9 @@ final=$dir/final-$task-$stamp.md
 auth_check "before the run"
 
 export CODEX_HOME=$SEALED/codex-home PYTHONDONTWRITEBYTECODE=1
-echo "# ug $ug_version, $codex_version, task $task, model $MODEL, effort $EFFORT" > "$log"
+echo "# $codex_version, task $task, model $MODEL, effort $EFFORT" > "$log"
 set +e
-"$TIMEOUT" -k 60 "$secs" "$UG" codex exec --json --skip-git-repo-check \
+"$TIMEOUT" -k 60 "$secs" "$CODEX" exec --json --skip-git-repo-check \
   --sandbox workspace-write -c approval_policy='"never"' \
   -c sandbox_workspace_write.network_access=false \
   --disable hooks --disable plugins --disable memories \

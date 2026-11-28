@@ -32,7 +32,7 @@ watcher = _load("watcher")
 wait_b1 = _load("wait_b1")
 PINNED = "CLAUDE.md"
 HIDDEN = "hidden-header-value"
-# The ug path that used to start the lead; Codex still runs through it.
+# The ug path that used to start the lead and Codex.
 UG = "/Users/ryanknight/.local/bin/ug"
 # A clean managed settings file: no hooks, allow rules, defaultMode or
 # additionalDirectories. Its values never reach the output.
@@ -357,11 +357,17 @@ def test_lead_alive_counts_only_claude(
     assert launch.lead_alive("sid") is alive
 
 
-def test_codex_run_and_the_record_pin_one_ug_version() -> None:
+def test_codex_run_and_the_record_pin_one_codex_version() -> None:
     script = (_B2 / "codex-run.sh").read_text().splitlines()
-    (version,) = [ln.split("=", 1)[1] for ln in script if ln.startswith("UG_VERSION=")]
+    (version,) = [
+        ln.split("=", 1)[1].strip('"')
+        for ln in script
+        if ln.startswith("CODEX_VERSION=")
+    ]
+    assert version == "codex-cli 0.172.0"
     record = (_B2.parents[1] / "docs" / "b2" / "approval.md").read_text()
-    assert f"| ug version | `{version}` |" in record.splitlines()
+    assert f"| Codex version | `{version}` |" in record.splitlines()
+    assert not [ln for ln in record.splitlines() if ln.startswith("| ug version |")]
 
 
 def test_launch_and_watcher_share_the_nudge() -> None:
