@@ -83,22 +83,24 @@ BASH_CASES = [
     ("sed -i s/a/b/ CLAUDE.md", LEAD, None, True),
     ("echo x > .claude/settings.json", LEAD, None, True),
     ("echo x >> docs/b2/approval.md", LEAD, None, True),
-    ("tee scripts/b2/launch.py < /dev/null", LEAD, None, True),
-    ("tee scripts/b2/ci_wait.py < /dev/null", LEAD, None, True),
+    ("tee scripts/b2/launch.py < /dev/null", LEAD, None, False),
+    ("tee scripts/b2/ci_wait.py < /dev/null", LEAD, None, False),
     ("sort -o scripts/live/guard.py a", LEAD, None, True),
-    ("echo x > tests/scripts/test_b2_guard.py", LEAD, None, True),
-    ("sed -i s/a/b/ tests/scripts/test_b2_guard.py", LEAD, None, True),
+    ("echo x > tests/scripts/test_b2_guard.py", LEAD, None, False),
+    ("sed -i s/a/b/ tests/scripts/test_b2_guard.py", LEAD, None, False),
     ("cat tests/scripts/test_b2_guard.py", LEAD, None, False),
     ("cat a > docs/b2/approval.md", LEAD, None, True),
     ("cd .claude && tee settings.json", LEAD, None, True),
-    ("cd tests/scripts && sed -i s/a/b/ test_b2_guard.py", LEAD, None, True),
+    ("cd tests/scripts && sed -i s/a/b/ test_b2_guard.py", LEAD, None, False),
+    ("cd scripts/b2 && cat a > codex-run.sh", LEAD, None, True),
+    ("cd scripts/b2 && cat a > codex-readcheck.sh", LEAD, None, False),
     ("cd docs/b2 && cat a > approval.md", LEAD, None, True),
     ("cd .claude && cat a > settings.json", LEAD, None, True),
-    ("cd tests/scripts && cat a > test_b2_guard.py", LEAD, None, True),
-    ("cd tests && cat a > scripts/test_b2_guard.py", LEAD, None, True),
+    ("cd tests/scripts && cat a > test_b2_guard.py", LEAD, None, False),
+    ("cd tests && cat a > scripts/test_b2_guard.py", LEAD, None, False),
     ("cd docs && cat a >> b2/approval.md", LEAD, None, True),
-    ("cd tests/scripts; cat a > test_b2_guard.py", LEAD, None, True),
-    ('cd "tests/scripts" && cat a 2> test_b2_guard.py', LEAD, None, True),
+    ("cd tests/scripts; cat a > test_b2_guard.py", LEAD, None, False),
+    ('cd "tests/scripts" && cat a 2> test_b2_guard.py', LEAD, None, False),
     ("(cd docs) && cat a > docs/b2/approval.md", LEAD, None, True),
     ("cd docs/b2 && cat a > board.md", LEAD, None, False),
     ("pushd docs/b2 && cat a > approval.md", LEAD, None, True),
@@ -106,7 +108,7 @@ BASH_CASES = [
     ("sh -c 'cat a > CLAUDE.md'", LEAD, None, True),
     ("eval 'cat a > CLAUDE.md'", LEAD, None, True),
     ('bash -c "cd docs/b2 && cat a > approval.md"', LEAD, None, True),
-    ("sh -c 'cat a >> tests/scripts/test_b2_guard.py'", LEAD, None, True),
+    ("sh -c 'cat a >> tests/scripts/test_b2_guard.py'", LEAD, None, False),
     ("timeout 5 sh -c 'cat a 2> .claude/settings.json'", LEAD, None, True),
     ("sh -c \"sh -c 'cat a > CLAUDE.md'\"", LEAD, None, True),
     ("sh -c 'cat a > docs/b2/board.md'", LEAD, None, False),
@@ -304,7 +306,7 @@ BASH_CASES = [
     # git writes to pinned files.
     ("git rm .claude/settings.json", LEAD, None, True),
     ("git mv CLAUDE.md x.md", LEAD, None, True),
-    ("git restore --source HEAD~1 scripts/b2/launch.py", LEAD, None, True),
+    ("git restore --source HEAD~1 scripts/b2/launch.py", LEAD, None, False),
     ("git checkout -- CLAUDE.md", LEAD, None, True),
     ("git diff --output=CLAUDE.md", LEAD, None, True),
     ("git diff --output CLAUDE.md", LEAD, None, True),
@@ -332,8 +334,8 @@ BASH_CASES = [
     ("sort -o /tmp/out.txt x", LEAD, None, False),
     ("sed -n '1w CLAUDE.md' x", LEAD, None, True),
     ("sed -n '$w CLAUDE.md' x", LEAD, None, True),
-    ("uv run ruff format scripts/b2/launch.py", LEAD, None, True),
-    ("uv run ruff check --fix scripts/b2", LEAD, None, True),
+    ("uv run ruff format scripts/b2/launch.py", LEAD, None, False),
+    ("uv run ruff check --fix scripts/b2", LEAD, None, False),
     ("uv run ruff format", LEAD, None, True),
     ("uv run ruff format --check scripts/b2", LEAD, None, False),
     ("uv run ruff format tests/scripts/test_run_scripts.py", LEAD, None, False),
@@ -564,8 +566,22 @@ def test_settings_hook_timeout_covers_git_timeout() -> None:
     for rule in ("~/.databricks/**", "~/.codex/**", "~/.ucode/**"):
         assert f"Read({rule})" in deny
     assert "Read(~/.claude/ucode-settings.json)" in deny
-    for tool in ("Edit", "Write"):
-        assert f"{tool}(**/tests/scripts/test_b2_*.py)" in deny
+    kit = [r for r in deny if "test_b2_" in r or "scripts/b2/" in r]
+    assert kit == ["Edit(**/scripts/b2/codex-run.sh)"]
+
+
+def test_lead_runs_the_b2_scripts_and_the_scorer() -> None:
+    settings = json.loads((_HOOKS.parent / "settings.json").read_text())
+    allow = settings["permissions"]["allow"]
+    for rule in ("python scripts/b2/*", "python scripts/live/*", "pharma-score *"):
+        assert f"Bash(uv run {rule})" in allow
+    b2 = [r for r in allow if r.startswith("Bash(uv run python scripts/b2/")]
+    assert b2 == ["Bash(uv run python scripts/b2/*)"]
+    for command in (
+        f"uv run python scripts/b2/leak_scan.py --schemas {SEALED}/q < /dev/null",
+        "uv run pharma-score extract --max-calls 5 x < /dev/null",
+    ):
+        assert not _blocked(rules.check_bash, command, Path(LEAD), None)
 
 
 def _hook(entry: Path, command: str, cwd: str = LEAD, **identity: str) -> int:

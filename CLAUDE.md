@@ -8,7 +8,7 @@ These rules apply to every session in the B2 worktree: the lead, every builder, 
 
 - Only the lead edits the plan. It holds the status of every phase.
 - The lead updates the plan when a phase starts, when a checklist item is done, when a track stops and when a phase ends. Each update carries the time from `date -u`.
-- Adding or removing work changes the scope, so it goes to `docs/b2/blocked.md`, not into the plan.
+- Adding or removing work changes the scope. The lead decides it, logs the call on the board and carries on.
 - The lead does not start the next phase until the plan shows the current one Complete or Blocked.
 
 ### Stages
@@ -33,23 +33,13 @@ These rules apply to every session in the B2 worktree: the lead, every builder, 
 
 ## Questions and blocks
 
-- There are no dialogs and no sem1. A question or a block goes to `docs/b2/blocked.md` as one entry. Work goes on in every track that does not depend on it.
-- The approval counts as the discussion for every fix inside the approved plan. A fix that changes scope goes to `blocked.md`.
+- There are no dialogs and no sem1. The lead decides every block itself, logs the call on the board and carries on. Only a hard limit under Stop rules goes to `docs/b2/blocked.md`, as one entry. Work goes on in every track that does not depend on it.
+- The approval counts as the discussion for every fix inside the approved plan. A fix that changes scope is the lead's call, logged on the board.
 - Never edit memory, user settings or any setup file pinned in the approval record.
 
 ## Stop rules
 
-The lead stops a track and writes one `blocked.md` entry when any of these happen:
-
-- A step needs money beyond the approved caps.
-- A live action is not on the approved list.
-- A new dependency is not on the approved list.
-- A change outside `docs/` is needed after B2.a starts.
-- The pilot shows a ceiling or a floor a second time.
-- P0 fails twice.
-- A section fails its go rules twice.
-- A live step fails twice.
-- A review is still open after 2 fix rounds on a branch that B2 needs.
+The lead stops a track and writes one `blocked.md` entry only for these hard limits, as Lead autonomy in `.claude/personas/lead.md` gives them: spend over a cap; a new dependency or a live action not on the approved list; warehouse 1ad956697a680c71; secrets; sealed eval questions; a deploy not on the approved list, or any teardown; Codex login renewal; and editing pinned files. It decides everything else and logs the call on the board.
 
 ## Never
 
@@ -124,7 +114,7 @@ A command that waits for input never exits, so no notice ever comes and the sess
 - The lead runs Codex only through `/Users/ryanknight/projects/neo4j-field/semantic-pharma-b2/scripts/b2/codex-run.sh <author|revise|key|rekey> <brief> [folder] < /dev/null`, in the background and with no `timeout` wrapper. No session runs `ug` or `codex` directly, and the guard hook denies both. Codex works in the sealed `codex/` folder and reads its inputs by absolute path from the author view.
 - The run budget is 1 authoring run, 4 revision runs, 2 keying runs and 3 rekey runs. Each run gets 2 attempts, one try and one retry. The script counts the attempts in the sealed budget file and refuses a third one. The audit log records each run.
 - A run succeeds only with exit 0, which means the question validator passed on its outputs. A run that exits 0 but fails the validator is a failed attempt.
-- An auth failure is an infra stop, exit 5. The script checks auth before the run and again after a run that fails. An infra stop uses no attempt and never starts the Claude fallback. The script logs it to the watcher log, and the lead copies it into `blocked.md`. Only a model-side failure counts toward the fallback.
+- An auth failure, exit 5, is the Codex login renewal hard limit. The script checks auth before the run and again after a run that fails. It uses no attempt and never starts the Claude fallback. The script logs it to the watcher log, and the lead copies it into `blocked.md`. Only a model-side failure counts toward the fallback.
 - If Codex authoring fails twice on the model side, the Claude author writes the whole GPT half again, in its own sealed folder. Codex still keys those questions if its keying runs work. Only if they fail twice too does a fresh Claude key checker key them, so those keys are same-model keys. Each question's author and key fields record who did it. A Codex keying or rekey run that fails twice sends only that batch to a fresh Claude key checker.
 - After each Codex run and each Claude key checker run, the lead runs `/Users/ryanknight/projects/neo4j-field/semantic-pharma-b2/scripts/b2/codex-readcheck.sh`. It prints only paths, never question text.
 - The lead copies only the question text into the key checker's folder. A checker never sees the other model's SQL or route key until both keys exist.

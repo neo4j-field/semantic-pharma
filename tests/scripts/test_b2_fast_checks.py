@@ -145,6 +145,19 @@ def test_ratio_only_when_source_lines_are_added(
     assert bool(fc.ratio_failures(src, tests)) is fails
 
 
+def test_the_semantic_test_budget_only_warns() -> None:
+    base = Counter({("semantic", "tests"): 9000})
+    head = Counter({("semantic", "tests"): 9001})
+    assert fc.budget_failures(base, head) == []
+    assert fc.budget_failures(base, head, warn=True) == [
+        "semantic tests 9000 -> 9001, budget 3450"
+    ]
+    name = f"line budgets{fc.WARNING}"
+    lines = fc.render("abc", dirty=False, results=[(name, ["x"])])
+    assert f"  WARN {name}" in lines
+    assert lines[-1] == "CLEAN"
+
+
 def test_scripts_tests_have_no_budget() -> None:
     base = Counter({("scripts", "tests"): 0})
     head = Counter({("scripts", "tests"): 99999})

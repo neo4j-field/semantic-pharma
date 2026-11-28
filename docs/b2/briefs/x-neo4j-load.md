@@ -37,9 +37,13 @@ src/pharma_semantic/neo4j/tools.py
 src/pharma_semantic/neo4j/cli.py
 semantic/neo4j/
 tests/pharma_semantic_neo4j/
-tests/pharma_semantic_databricks/conftest.py
+tests/pharma_eval/test_supply_demo_fence.py
 pyproject.toml
 ```
+
+`tests/pharma_eval/test_supply_demo_fence.py` was added at 11:25:20Z. Change only `ARM_N_LAYER` to the new layer hash, and its comment on line 55, which names the deleted match test.
+
+At 11:14:15Z `tests/pharma_semantic_databricks/conftest.py` moved to `wp/x-dbx-governance`. Its fake runner uses only `cypher.all_statements()` and `LoadPlan`, and both stay. If this branch still needs a change there, stop and report it.
 
 `pyproject.toml` may only lose the per-file ruff ignore line of a deleted or changed file, which the fence allows. `tests/pharma_semantic_neo4j/test_arm_neutral_text.py` and `test_integration_docker.py` are protected: you may change their imports and add rule 6's test, and you may not delete a test in them.
 
@@ -63,6 +67,9 @@ size estimate: 400 changed lines of Python and hand-written Cypher, not counting
 - **One statement per key property name:** That is the proposal's wording. Group the rows by label in Python and pass the label as a parameter, if that is what lets the planner use the index. Rule 6 decides.
 - **Docker before merge:** The proposal makes the Docker load a merge condition, so the lead does not merge this branch before rule 6's test passes on Docker.
 - **Ownership:** `wp/l-knowledge-parity` is parked on BLK-11 and now owns only the paths it touched. `tests/pharma_semantic_neo4j/` is free for this branch.
+- **Size, 11:25:20Z:** Lines deleted under rules 1, 3 and 4 do not count toward the size estimate or your stop limit. Added lines still count.
+- **Arm N layer hash, 11:25:20Z:** This branch changes the arm N layer on purpose, so `ARM_N_LAYER` gets the new hash.
+- **Snapshot SHA, 11:25:20Z:** The snapshot text may change format, so the same graph gets a new SHA. `B1S_NREF` in `scripts/runs/benchmark-checks.sh` is a B1 run reference, and B2 runs do not use it, so leave it alone.
 - **Untracked files:** You may remove your own untracked probe files. Delete them before the fast check.
 - **Merge of b2:** Do not merge `b2` unless the lead asks. When the lead asks, run `git merge b2`. `git fetch` is denied.
 

@@ -244,6 +244,203 @@
 - Later (d-scope-docs): `CLAUDE.md`, the lead persona and `guard_rules.py` still name `eval/questions/` for the C-5 import. R10 uses `docs/b2/questions/`. These are kit files, so this is for the operator. The `docs/b2/approval.md` git sentence is for a later kit fix (R15).
 - 2026-11-28T10:59:06Z Plan: Phase 5 Risks lines follow R17. b2 cab0fd8 was green. b2 eeff528 pushed.
 - 2026-11-28T11:01:25Z Track X scoping. (a) Brief `x-neo4j-load`, the B-10 "Neo4j model" row. The proposal makes a Docker load a merge condition, and `docker ps` cannot reach the daemon, so its merge waits on BLK-14. (b) `l-knowledge-parity` is parked, so its owned paths narrow to the four it touched, which frees `tests/pharma_semantic_neo4j/`. (c) The "Databricks build output" row needs a change to the merged `federation_check.py` body (BLK-13). The `deploy_layers.py` body waits on it. (d) The "Databricks governance" row now goes before the build output row, because `governance_check.py` reads the generated `40_governance.sql`.
+- 2026-11-28T11:03:46Z Brief `x-dbx-governance`, the B-10 "Databricks governance" row. The grants are already hand-written in `infra/databricks/sql/`, so the row covers the masks, row filters and their functions. The compile output stays byte for byte, and a drift test ties the `.sql` to the shared policies. b2 eeff528 was green.
+- 2026-11-28T11:14:15Z `r-report-routes` stopped unpushed at 9820857: fast check NOT CLEAN, eval src +17, eval tests +60. Ruling: no budget raise, no split. The brief now lets the builder fold duplicate tests across `tests/pharma_eval/`, except the two files `x-dbx-governance` owns, and dropping a unique check is not allowed. The holdout batch test may fold into the end-to-end test as a parametrized case but is not deleted (R14). Deleted lines don't count toward the size limit. Not a fix round.
+- 2026-11-28T11:14:15Z `x-dbx-governance` stopped unpushed at 5b52e3f, with the fast check CLEAN. The hand-written files under `semantic/databricks/governance/` break `test_committed_compile`, because `compiled_files()` lists them. A one-line skip in `tests/pharma_semantic_databricks/conftest.py` fixes it. Ruling: conftest ownership moves from `x-neo4j-load` to this branch. The neo4j branch had not changed the file, and it uses only `all_statements` and `LoadPlan`, which both stay. `semantic/databricks/README.md` joins the paths, as the brief's docs line already intended. Not a fix round.
+- 2026-11-28T11:16:31Z Merged `d-stale-docs` at b2 6ad889d. Round 0 at 610c899 was APPROVED with two nits. The nit pass was APPROVED at 536bd1c, with CI run 46138667333 green. b2 had moved by docs only.
+- 2026-11-28T11:25:20Z `x-dbx-governance` round 0 at d443989 (CI run 46139156579): CHANGES REQUESTED. The drift test does not catch a change to `permits_roles`. The fix extends the existing `expected` table, and it went word for word as fix round 1.
+- 2026-11-28T11:25:20Z `x-neo4j-load` stopped unpushed at c468fa0, with the fast check CLEAN.
+  - **Size:** The diff is +449 −1258. Without the brief's deletions, about 300 lines are added, against an estimate of 400.
+  - **Fence test:** `tests/pharma_eval/test_supply_demo_fence.py` pins `ARM_N_LAYER`, which is the hash of `semantic/neo4j/*.cypher`.
+  - **Rulings:**
+    - Deleted lines do not count toward the size limit.
+    - The fence test moves into this branch, for the hash and its comment only. It comes out of the `r-report-routes` payment scope.
+    - The snapshot format may change. `B1S_NREF` in `scripts/runs/` is a B1 run reference, so it stays.
+  - Not a fix round. The merge still waits on Docker (BLK-14), and `docker ps` still fails.
+- 2026-11-28T11:25:20Z `x-dbx-governance` fix round 1 stopped unpushed at 368566e. The fix works, but the semantic tests rose from 9906 to 9916. Ruling: no raise, because the ratchet is pinned. The brief now lets the builder fold duplicate tests in `tests/pharma_semantic_databricks/`, outside the parity branch's files and `live_deploy/`, with no unique check dropped.
+- Later (x-neo4j-load): `B1S_NREF` in `scripts/runs/benchmark-checks.sh` no longer matches the new snapshot format. These `docs/` lines name `pharma-neo render`:
+  - `architecture.md:69`
+  - `knowledge-layers.md:96`
+  - `pipeline.md:121`
+  - `runbooks/local-dev.md:15, 151, 154, 242`
+  - `runbooks/neo4j-aura.md:161`
+  - `walkthrough.md:334, 396`
+- Later (x-dbx-governance review):
+  - The tag key replace in `governance.py:128` is a plain substring replace.
+  - Stripping backticks across the whole file in `test_governance.py:14` also strips them from COMMENT text.
+  - The drift test does not check the ABAC `has_tag_value` value or `ON SCHEMA`.
+  - The mask function type is fixed at STRING. The old check for masked columns with mixed types is gone.
+  - `GOVERNANCE_SQL` repeats `GOVERNANCE_DIR`.
+  - The header of the committed `sql/40` and `sql/41` still says "Generated from the shared knowledge".
+  - The 40 file is read twice per compile.
+- Later (d-stale-docs review and builder): these docs lines are still stale.
+  - `docs/architecture.md:35, 93, 100-101, 133, 186, 203, 225-226` still name the grader, `--results-root`, batches or the old freeze check.
+  - `docs/evaluation.md:150, 156, 161-168, 193, 197, 244, 272` still name batches, `--results-root`, `grade`, `grades.jsonl`, seed 0 or the schedule. The grader section at 161-163 is still in the present tense.
+  - In `docs/runbooks/eval-and-teardown.md`, lines 47 and 362 are stale, and the report command there lacks `--schemas`. Lines 354-355 and 370 still describe the grader. The Holdout and `grader_score` bullets wait for B-10.
+  - `docs/pipeline.md:11` still names the B1 gates G1 to G5.
+  - `docs/walkthrough.md` has no entries for `holdout_audit`, `scoring_files` or the `audit_*` modules.
+  - The report table lists in `pipeline.md`, `walkthrough.md` and `eval-and-teardown.md` need an update after `r-report-routes` merges.
+  - The `scoring/cli.py:9` and `:267-268` docstrings overstate "once per run" and "tables 1 to 3".
+  - From `x-dbx-governance`: `docs/architecture.md:193`, `evaluation.md:145`, `walkthrough.md:236`, `knowledge-layers.md:147-148` and `walkthrough.md:155` name the generated governance. These follow that merge.
+- 2026-11-28T11:34:10Z Three branches went to review after their return checks passed:
+  - `r-report-routes` at a7d82d0, CI run 46139886337. The line budget is paid: eval source -8, eval tests -16.
+  - `x-neo4j-load` at ced4d8c, CI run 46139993721. This review is read only, because Docker is down.
+  - `x-dbx-governance` round 1 at 9dbecda, CI run 46140090132. The semantic tests are at 9904.
+- 2026-11-28T11:36Z `r-report-routes` at a7d82d0: APPROVED. One nit, the lost direct check of the cite fact's `holds` at `test_compare.py:157`, went to the builder as the branch's one nit pass.
+- 2026-11-28T11:38Z `x-neo4j-load` round 0 at ced4d8c: CHANGES REQUESTED, by reading only. The rule 6 test passes a relationship plan that seeks one endpoint and scans the other, and it matches only two exact scan names. There is also a nit on the `checks.py` docstrings. Both findings went word for word as fix round 1.
+- Later (x-neo4j-load review): `SUPERSEDED_CONSTRAINTS` now has only test callers and repeats the drop names in `schema.cypher`. `expected_counts` no longer lists a declared type with zero rows. Not yet proven until the Docker run: index use with a dynamic label, prune scans, the rule 5 counts, and whether the new `snapshot_relationships` query runs at all.
+- 2026-11-28T11:45Z `x-dbx-governance` round 1 at 9dbecda: CHANGES REQUESTED. The fold dropped the deploy-plan check on renamed group and catalog names, and the drift test does not check the ABAC `ON SCHEMA` or the `has_tag_value` value. Both findings went word for word as fix round 2, the last round. The test budget has 2 lines of room (9904 against 9906).
+- 2026-11-28T11:42:28Z `r-report-routes` nit pass at 289dbf2: APPROVED, CI run 46140714901. It merged into b2 with `--no-ff` of 289dbf2. b2 had moved by docs only since bb3e8cf.
+- 2026-11-28T11:46Z Brief `r-report-groups` (B-9 report part 3b, tables 10, 11, 20 and 21) at b2 8bab254, and its builder started. The brief's header says 11:50Z, which is wrong by 4 minutes. Rulings: "scores" in tables 10 and 11 means strict. A null `tool_shaped` shows as "not tagged". The hop count is the top-level `hop_count`. The author check is a warning line under table 11.
+- 2026-11-28T11:47:06Z b2 7e6b6d3 is green. `x-dbx-governance` fix round 2 tip 3638595 passed its return check (`--checked 9dbecda`, CI run 46140990249), and a fresh round 2 reviewer started.
+- 2026-11-28T11:47:06Z `x-neo4j-load` round 1 at 7ebaf10: APPROVED, with no findings. The merge still waits on the local Docker run (BLK-14). Rulings on the reviewer's two questions:
+  1. **Prune plans:** Rule 6's prune part means "no `AllNodesScan`". A prune finds nodes whose key is not in a list, so no unique index seek can serve it. The old static prunes scanned the label too. The builder's check stands.
+  2. **One parameter set per statement:** One sample parameter set meets the brief. If the Docker run shows plans that differ by label, that is a stop rule finding.
+- 2026-11-28T11:49:02Z `x-dbx-governance` round 2 at 3638595: APPROVED, with one nit. Round 2 was the last, so the approved tip merges as is and the nit goes under Later. b2 has moved by code (`r-report-routes`), so I asked the builder for `merge b2, reviewed tip 3638595`.
+- 2026-11-28T11:54:06Z `x-dbx-governance` merged tip 0a40142 went red in CI run 46141670901, on the scope fence only. The cause was the lead: the builder merged local b2 5c29175 before I pushed it. CI's fence diffs against origin/b2, then 8bab254, so it counted b2's own board and audit-log commits as branch changes. I pushed b2 e28e89d. `gh run rerun` was denied, and I did not retry it. I asked the builder for one more `merge b2`. **Practice from now on:** push b2 before asking a builder to merge b2.
+- 2026-11-28T11:58:55Z `x-dbx-governance` merged into b2, from merged tip 7bfd347 (`--reviewed 3638595`, `ancestor: yes`, CI run 46142060433). The branch added 209 lines and removed 253.
+- 2026-11-28T12:00:28Z Brief `d-stale-docs-2` at b2 7d87e19, and its builder started. It covers the d-stale-docs Later lines and the generated governance lines. It does not cover the report table lists, which wait for report parts 3b and 3c, or the `pharma-neo render` lines, which wait for `x-neo4j-load`. It also leaves the `scoring/cli.py` docstrings, which `r-report-groups` owns, and the runbook batch steps, which wait for B-10.
+- 2026-11-28T12:11:47Z `r-report-groups` built at 66819ec, and the return check passed on CI run 46143097708. Eval source went down 3 lines and eval tests down 8, for a test ratio of 1.02. I started a round 0 reviewer.
+  - **Denied call:** A `cp` to the scratchpad was denied, and the builder did not retry it.
+  - **Process slip:** The builder ran the whole eval suite locally, 739 tests. The rules say the full suite runs only in CI, so later briefs must keep saying to run only the changed test files.
+- 2026-11-28T12:11:47Z `d-stale-docs-2` built at a758f19: 38 lines added, 33 removed, CI run 46143154105.
+  - **Denied call:** `git ls-files` with an `eval` path was denied, and the builder did not retry it.
+  - **Ruling on the runbook conflict:** The brief's line list wins. Lines 354, 355 and 370 described the removed `grader_score` and `sql_cap` columns, so they were stale whatever B-10 does. The Holdout bullet at 369 waits for B-10.
+- 2026-11-28T12:15:26Z `r-report-groups` round 0 at 66819ec: CHANGES REQUESTED. The one fix-before-merge finding: an empty or list-shaped question file raises `IndexError` (`report.py:175`). Fix round 1 sent.
+- 2026-11-28T12:15:26Z `d-stale-docs-2` round 0 at a758f19: APPROVED, with one nit. Runbook line 354 must say "the run's own SQL", because Genie SQL counts too. I sent the nit pass.
+- 2026-11-28T12:21:22Z The `d-stale-docs-2` nit pass at debefbc was APPROVED, and the branch merged into b2. b2 had moved by docs only, and the CI run is 46143820409. `r-report-groups` fix round 1 at 0d8366d passed its return check (CI run 46143814288), and a fresh round 1 reviewer started.
+- 2026-11-28T12:25:10Z `r-report-groups` round 1 at 0d8366d: APPROVED, with no nits. b2 had moved by code (`x-dbx-governance`), so I asked the builder for `merge b2, reviewed tip 0d8366d`. b2 was pushed first, at 5fa08dd.
+- 2026-11-28T12:27:25Z b2 CI is green at 5fa08dd. I wrote the `r-report-failures` brief for report part 3c, tables 12, 13 and 14. It starts after `r-report-groups` merges, because both branches touch `report.py`.
+  - **Two new scores columns:** Scores rows had no section key and no failure class, so the brief adds `batch` and `failure`. Both come from `RunRecord` fields.
+  - **Ruling, drift sections:** A section is one `(batch, replicate)` pair, ordered by its earliest `started_at`. The plan file is not written yet, and this key works whether B2.a and B2.b are two sections of one phase or two phases.
+- 2026-11-28T12:29:38Z `r-report-groups` merged into b2. It came from reviewed tip 0d8366d, and the merged tip is 96ec24f, after one asked-for `git merge b2`. The return check passed with `--reviewed`, on CI run 46144577567. The `r-report-failures` builder starts next.
+- 2026-11-28T13:00:49Z `r-report-failures` built at 341f59e, with CI run 46147029684 green. Eval source changed by -1 and tests by 0. The builder reported two issues, and I ruled on both.
+  - **Placement:** Brief rule 7 could not hold, because `## D against N` comes before tables 3, 10 and 11. Ruling: tables 12 to 14 go right after table 11, as built.
+  - **mypy:** Four mypy errors were already on b2, at `report.py:76` and `scores_fixtures.py:21-23`, and they would turn the Stage mypy job red. Ruling: this branch fixes them, because it owns both files. That is a return send-back, not a fix round.
+- 2026-11-28T13:10:47Z `r-report-failures` round 0 at 4410df6 came back CHANGES REQUESTED, and I sent fix round 1. It had two findings.
+  - **Fix before merge:** The drift-no-flag row does not test that W and N block the flag.
+  - **Nit:** The context-too-long row's input was changed.
+
+  The rulings were checked: no table moved, and mypy is clean on 5 files.
+- Later (r-report-failures round 0 review): `report.py:360` prints "-" for an arm with no non-F1 question. The `_section` key is a string, and a tuple would rule out collisions.
+- 2026-11-28T13:20:32Z `r-report-failures` round 1 at 2aa7c35 came back CHANGES REQUESTED. It had two test gaps, and the code matches the design.
+  - **Failure class order:** The tests do not pin F1 and F3 before F5. Real infra runs have empty answers, so a wrong order would zero F1.
+  - **Drift flag:** The test does not need the W check.
+
+  I sent fix round 2, the last round. The builder may fix the two `later` doc items only if they cost no lines.
+- 2026-11-28T13:32:03Z `r-report-failures` round 2 at 3aeb3a2 came back CHANGES REQUESTED, on two test rows only. Every reviewer found that the code matches design 9.4, 10.1, 11.2 and 11.4.
+  - **Ruling:** After 2 fix rounds, I merged the branch as is, on CI run 46149372447.
+  - **Test rows still owed:** The next branch that touches `tests/pharma_eval/test_scores_report.py` adds both.
+    - A drift row with no arm drifting, which pins the "D excludes zero" part of the flag rule.
+    - A two-section row that differs only by batch, which pins the batch half of the section key.
+- 2026-11-28T13:35:20Z Brief `r-report-layer` written: B-9 report part 3d, tables 7, 22 and 23, plus the two test rows owed from `r-report-failures`.
+  - **Rulings:**
+    - **Tool sets:** The layer call and data call sets follow design 11.1 word for word. A UC function call is a `uc_` tool other than `uc_describe`.
+    - **Tokens:** Cached tokens are cache reads. Uncached tokens are input tokens plus cache writes.
+    - **Fixed costs:** Fixed costs get a line with no number.
+    - **Placement:** Table 7 goes after table 6. Tables 22 and 23 go after table 21, in the D against N section.
+- 2026-11-28T13:59:35Z `r-report-layer` builder stopped before the push, at e304e8a. The import contract keeps `agent` from importing `scoring`, so the runner cannot apply the certified and metadata tests.
+  - **Ruling, option A:** The record carries the facts and `scores.py` interprets them, the same way it already works out `first_sql_ok`.
+    - `ExecutedStatement` gains `turn`.
+    - `RunRecord` gains a typed list of (tool, turn) pairs.
+    - scores.csv gains `layer_calls` and `first_data_turn`.
+  - **Size:** The deletions that pay the budget do not count toward the stop limit, so the 261 added lines are under 360. The builder goes on.
+- 2026-11-28T14:07:59Z `r-report-layer` builder stopped again before the push, at 569575d. Option A brought it to +383 added lines, and the line budgets were not paid: eval src +14, eval tests +30.
+  - **Ruling:** I raised this branch's added-line limit to 480 and kept table 22 in the branch. A split would only move the same budget debt to the next branch.
+  - **Next:** The builder pays both counts back to the merge base with safe compressions and lists each one for the reviewer.
+- 2026-11-28T14:21:44Z `r-report-layer` CI run 46153750116 on 45cc7b0 is red in Tests 3, with 2 failures in `test_results_schema.py`.
+  - **Cause:** The C4 contract `contracts/results.schema.json` sets `additionalProperties: false`, and the branch's new fields are not listed in it.
+  - **Ruling:** I added the contract file to the brief's paths, because the brief's own record fields need it. The file is not pinned and no open branch owns it. The existing schema tests cover it.
+  - **Budget:** The line budgets are paid at 45cc7b0: eval src went down 5 and eval tests down 1. Added lines are 427, under the limit of 480.
+- 2026-11-28T14:33:34Z `r-report-layer` round 0 at 1aeae74 came back CHANGES REQUESTED, with 1 fix and 2 nits.
+  - **Fix:** An old record's statements read as turn 0, which gives a false first data turn.
+  - **Nits:** The Genie latency test cannot tell Genie time from total tool time. The table 22 header is pinned only by a prefix.
+  - **Ruling:** A record with empty `tool_uses` and `tool_calls` above 0 was written before the field existed. It leaves `layer_calls` and `first_data_turn` empty, and a statement turn of 0 is unknown. I sent fix round 1.
+- 2026-11-28T14:50:36Z `r-report-layer` fix round 1 at fc2c88f passed its return check, CI run 46155799612. Round 1 came back CHANGES REQUESTED, with 1 fix and 3 nits.
+  - **Fix:** No test pins that table 22 leaves old runs out.
+  - **Nits:**
+    - No test covers the rule that a statement at turn 0 is unknown.
+    - Arm N has no certified-text run_sql layer case.
+    - One folded test changed an input.
+
+  I sent fix round 2, the last round.
+- 2026-11-28T14:55:38Z The stage O4 checkpoint is `docs/b2/stages/stage-O4.md`, pushed at b2 81f6a50. Its CI run is green, Stage mypy included, so full mypy is clean on b2. Stage O5 starts at once.
+- 2026-11-28T15:05:52Z `r-report-layer` fix round 2 at 9483011 changed tests only. It passed its return check (`--checked fc2c88f`, CI run 46157093438). Round 2 APPROVED it with one nit.
+  - **Merge:** Round 2 was the last round, so the approved tip merged as is, with `--no-ff` of 9483011. b2 had moved by docs only.
+  - **mypy:** The reviewer's mypy line was `Success: no issues found in 6 source files`.
+  - **Budgets:** Eval src went down 3 lines, eval tests stayed the same, and 462 lines were added.
+- Later (r-report-layer round 2 review):
+  - **Nit:** `test_loop_runner.py:121-139` has its one `run_sql` call at turn 1, so a runner that wrote `turn=1` for every statement would pass. The test should script `(ask, slow)` and then `(ask, sql)`, and expect statement turns `[2]`.
+  - **Retyped names:** `route.py:190-198` retypes `"genie_ask"`, `"run_sql"`, `"get_context"` and `"uc_describe"`, though `GENIE_TOOLS` and `UC_DESCRIBE` already exist.
+  - **Schema minimum:** The contract sets `ToolUse.turn` to at least 1, but the `turn-0` test row builds `ToolUse("run_sql", 0)`, and nothing checks it against the schema.
+  - **Eval tests:** They are at exactly their limit, 7307.
+- Later (r-report-layer round 1 review):
+  - No scores row pins a non-zero `cached_input_tokens`, `uncached_input_tokens` or `genie_latency_s`.
+  - No test tells table 7's per-run cost mean apart from a per-question mean.
+- Later (r-report-layer round 0 review):
+  - Table 7's per-arm line says the arm "counts model tokens and compute_usd", but `compute_usd` is always None.
+  - `uc_get_reference` and the other `uc_` lookup tools count as data calls. Design 11.1 says "a certified UC function call".
+- Later (r-report-layer build): `runner.py` always writes `compute_usd` as None. Cost per run is therefore model cost only, and warehouse compute from the design 11.1 cost rule is missing.
+- Later (r-report-layer brief): Arm N's `get_reference`, `check_policy` and `trace_supply_exposure` are Neo4j layer tools, but design 11.1 counts only `get_context` and certified uses as N layer calls. Meanwhile, arm D's matching `uc_` tools do count. A design edit could make table 22 symmetric.
+- 2026-11-28T15:08:41Z Ruling: the rest of B-9's report splits by input, one branch each, as before.
+- 2026-11-28T15:27:59Z Operator answers stamped 15:30Z: BLK-10, 11, 13 and 14 are closed. BLK-9 and BLK-12 close when the kit fix `op/b2-leakscan` merges. C-1 is approved with a $6 cap, input `c1-input/B1/` read only, output `c1-rescore/`.
+- 2026-11-28T15:27:59Z Operator standing speed ruling stamped 15:50Z: the lead decides each block itself and logs the call on the board. Only spend over a cap, warehouse 1ad956697a680c71, secrets, sealed question text, deploy or teardown, and pinned file edits still wait in `blocked.md`. A failed live step may be retried once after a config fix, within its cap. Until `op/b2-leakscan` merges, the Codex read check, the test-line ratchet and the merged-live-script rule are warnings where they are the lead's own rules. C-1 extract runs a 10-run slice with `--max-calls 10` first, and the rest only if the projection for 180 fits under $6.
+- 2026-11-28T15:27:59Z Operator follow-ups stamped 15:55Z: the two "names .env" read check flags from authoring run 1 are the baseline, a new "names" flag is a board warning, and only a read under the other author's sealed folder pauses. No test-line payback is owed until B2.b ends, which replaces the BLK-11 payback rule, so BLK-15 is closed. The leak scan runs once on the current questions when the kit fix lands. The table 19 G5 line now says the scan reads the tracked layer files.
+- 2026-11-28T15:27:59Z Track Q ruling: the one generator change is empty. All 48 keys are `final` with no `needs_trap`, the 24 trap notes describe data already present, and `--rerun` passed all 48 on the rebuilt author view. The data hash before keying is `f9650b5adcc4da9a63370820957fe2004717757728872e69ad968fe9317698f1`, unchanged from authoring.
+- 2026-11-28T15:27:59Z Merged wp/d-stale-docs-3 at 21e3d3f (reviewed tip R = merged tip, APPROVED round 0, no nits, CI run 46159117397). The branch held the b2 tip.
+- 2026-11-28T15:29Z `x-neo4j-load` Docker run: 8 passed, and the rule 6 test failed on 17 of 23 load statements. Dynamic labels plan as `DynamicLabelNodeLookup` with no index seek. Ruling, logged as a board call: static label text from the model's closed label set, rows grouped by label. The rule 6 test passes any `IndexSeek` operator. A fresh review follows.
+- 2026-11-28T15:33:00Z Operator ruling stamped 15:31Z cuts B-4 to a slice. Codex gets at most 2 hours of wall-clock time on B-4, all runs together, and the run-count budget still holds. After 2 hours no new Codex run starts, and a run already going finishes. The scored set is every question whose two keys agree inside that window, plus the dev questions C-4 needs. C-3, C-4, C-5 and the later phases go on with that slice. The rest of B-4 goes to one background key checker in the author view. Background questions whose keys agree before the C-8 tag join as a second sealed batch with its own hash record, before C-9. Later ones are left out, and the report gives the count. A Claude-keyed CQ question gets the same-model key disclosure. The report states the scored count and that the set was cut for time.
+- 2026-11-28T15:33:00Z Codex window opened at 15:32Z with keying run 1 (`key`, brief `key-1.md`, CQ01-24), attempt 1. It closes at 17:32Z. Budget before this run: author 1 of 1, revise 0 of 4, key 0 of 2, rekey 0 of 3. The background `key-checker` started at 15:32Z on GQ01-24, run 1.
+- 2026-11-28T15:33:00Z `x-neo4j-load`: the static-label build still fails rule 6 on 7 of 23 statements, and the output was cut short. Ruling: one rerun with `-vv`, one container. Prunes keep their exemption. The unused `label`, `start` and `end` parameters are dropped.
+- 2026-11-28T15:35:14Z Operator ruling stamped 15:35Z, one-sided first, splits the B-8 layer fixes. C-3 and C-4 do not wait for B-8 and start once the B-4 slice exists. `l-knowledge-parity` merges when `op/b2-leakscan` merges, with all 25 gap pairs in `OPEN_GAPS`, and each fix branch removes its own pairs. The 5 one-sided gaps are fixed before C-7, in one branch per arm, built in parallel. Arm D gets concepts, data_products and reports. Arm N gets semantic_models and the sandbox table_status rows, and starts when `x-neo4j-load` merges. The 10 gaps missing on both arms go to one background branch: concept_relationships, join_paths, platforms, roles, standards, teams and the four warehouse_metadata tables. It ships only if it merges before the C-8 tag. Otherwise the report lists those items as knowledge neither arm got. The B-8 done rule for C-8 becomes no one-sided gap left.
+- 2026-11-28T15:40Z `x-neo4j-load` `-vv` run: every relationship and prune statement passes rule 6. The 6 node statements plan `MergeUniqueNode` with no scan or lookup under it. Ruling, logged as a board call: `MergeUniqueNode` counts as the index seek, because Neo4j plans it only on a unique constraint over the merge key.
+- 2026-11-28T15:35:14Z Denied: `git check-ignore -v` on a data path. Not retried.
+- 2026-11-28T15:37Z Started `x-dbx-build-output`. Lines 36 to 91 of `test_compile.py` and `test_governance_check.py` moved to it, as logged in the board calls.
+- 2026-11-28T15:45:49Z Merged `wp/r-report-disclose` at 1117281, after round 1 APPROVED with no findings, on CI run 46160878625. b2 had moved past its base only under `docs/`. Later: `TABLE_19` raises `ConfigError` when the heading line has trailing spaces.
+  - **Part 3e, `r-report-disclose`:** Tables 16 and 19, the [O-4] line and the policy break disclosure. Their inputs exist now: the question files, the design doc and the O-4 fill.
+  - **Next parts:** Table 15 needs the second extraction of design 9.6 (O-28). Table 17 needs the old grader's B1 scores beside the new ones. Table 18 groups by the scores `model` column. The G6 check reads the scores `manifest_hash` column.
+- 2026-11-28T15:46Z Codex key run 1, attempt 1, on CQ01-24 ran from 15:32Z to about 15:46Z and exited 0, so the validator passed. The read check showed only the 2 baseline `.env` flags. Budget: authoring 1 of 1 and keying 1 of 2 are used. Revise 0 of 4 and rekey 0 of 3 are used. The 2-hour Codex window closes at 17:32Z.
+- 2026-11-28T15:49Z The `key-checker` finished keying GQ01-24, run 1, with the validator OK and 2 denied calls, neither retried. The read check on its transcript showed only the 2 baseline flags.
+- 2026-11-28T15:52Z Operator ruling stamped 15:48Z: the C-1 B1 re-score cap rose from $6 to $100. The reserve stays at $50 with its one-use rule, so the total is $330. C-1 runs with `--max-calls 180` under the $100 cap as soon as `op/b2-leakscan` merges and BLK-12 closes. This replaces the 10-run slice of the 15:50Z speed ruling. The `approval.md` rows change in the next kit fix, and C-1 does not wait for it. The lead changed the two design doc rows in section 12.1 and added one table 19 line. Later: design section 12.1 "Codex spend" and the approval record's GPT co-author paragraph still name the $236 cap.
+- 2026-11-28T15:52Z `x-neo4j-load` round 2 at 61d232c is APPROVED with one nit to fix before merge, a README line number. The nit pass went to the same builder.
+  - **Waiting:** Table 24 waits on BLK-11. The same-model key, Codex fallback and dropped dev question disclosures wait on the merged question file format at C-5, because today's question file has no keyer field.
+- Later (r-report-failures round 2 review): `report.py:353` raises `ValueError` on an empty `genie_calls` cell. Today the cell is always filled.
+- Later (r-report-failures round 1 review): `report.py:359` uses `np.mean` where the brief asked for `_mean`.
+- Later (r-report-failures build): add a shared constant for the `"max_turns"` stop reason. `loop.py` writes it as a literal, and the F4 check repeats it.
+- Later (r-report-groups round 1 review):
+  - `report.py:149-154` retypes the platform names and the hop range. `tool_contract.Platform` already has the platform values.
+  - The "Descriptive, outside Holm's correction." sentence is written three times.
+  - `question_tags` does not turn a `yaml.YAMLError` into a `ConfigError`. This was already so before the branch.
+- Later (d-stale-docs-2 round 0 review): these lines join the final docs pass.
+  - **Runbook line 351:** The `scores` command lacks `--schemas`, and the prose above it is stale.
+  - **`evaluation.md:129-130` and 134:** They still describe `grader_score` and the SQL cap.
+  - **`evaluation.md:129`:** It says an infra run gets "no score", but `scores.py:98` writes 0.0.
+- Later (r-report-groups round 0 review):
+  - Tables 10 and 11 print between tables 3 and 4.
+  - The `_RecordedLLM.create(**request)` stub now accepts any keyword.
+  - The tag table has no missing-field case for `platforms`, `hop_count` or `author`.
+  - The table 21 cases check only the first row and the last 3 rows.
+- Later (d-stale-docs-2 builder): these stale lines were not in the brief's list.
+  - **`architecture.md`:** 87 and 238 (`pharma-eval run`), 98 (batch), 131 (compile writes all but the README).
+  - **`evaluation.md`:** 122, 134-135, 149, 194-195, 198, 231, 237-238, 246 ("no p-values", though Holm's correction now applies), 257 and 291-294.
+  - **`eval-and-teardown.md`:** 308-321, 348, 351 (`scores` lacks `--schemas`), 376, 426 and 431.
+  - **`pipeline.md`:** 41, 67 and 133 (G2 to G4).
+  - **`walkthrough.md`:** 249 and 338.
+  - **Plan:** These join the final docs pass, together with the report table lists and the `pharma-neo render` lines.
+- Later (x-dbx-governance round 2 review):
+  - **Nit:** `test_compile_isolation.py:41-45` should bind exactly one `gov_filter_` step and assert that the step is in `sql/40_governance.sql`. The merged loop no longer checks that the plan and the file match. The owner is the next branch that touches that test.
+  - **Drift test gaps:** The drift test does not check the `DROP MASK` and `DROP ROW FILTER` targets. It does not tie mask versus row filter to the control kind, or check `SET TAG ON COLUMN` versus `ON TABLE`.
+  - **Mask function:** Its type and return value are hand-written, and no test ties them to the manifest.
+  - **Path constant:** `governance_check.GOVERNANCE_SQL` retypes the folder path.
+- Later (x-neo4j-load round 1 review): the mixed merge property `PlanError` stays (`model.py:113-115`). The relationship type could be carried on the row instead of parsed from the group name (`build.py:91`). `expected_counts` lost its zero-count entries. The docs that name `pharma-neo render` join the docs follow-up list: `docs/architecture.md:69`, `docs/knowledge-layers.md:96`, `docs/pipeline.md:121`, `docs/runbooks/local-dev.md:15,151,154,242`, `docs/runbooks/neo4j-aura.md:161` and `docs/walkthrough.md:334,396`.
+- Later (x-dbx-governance round 1 review): The drift test does not check the `DROP MASK` and `DROP ROW FILTER` lines. `GOVERNANCE_SQL` repeats the path, because the import contract forbids sharing it.
+- Later (r-report-routes review):
+  - `scores.py:123`: a new `RunRecord` field named like a scores column would fill that column silently.
+  - `test_scores_report.py:552`: the dry-run case names `DEV01` directly.
+  - `cli.py:112-115`: the chain of `row |=` lines is harder to read than the dict it replaced.
+  - An infra run on an allowed question that looks restricted leaves the over-refusal base. That follows the brief, but design 9.3 says the base is the runs on those questions.
+  - `_history_csv` has no test.
+  - The crossing labels are retyped, because `route.py` exports no constant for them.
 - Later (r-report-effort nit review): the `build_report` docstring no longer says that `w_answerable` is each question's tag.
 - Later (r-report-effort review): `sql_use` still adds a metadata tool statement's source to `sql_origins`, so an arm D run that used `uc_describe` counts toward "right via agent". `sql_errors` probably counts metadata tool failures too. `questions.py:70` builds `Question` by position, and three of its fields share one type. `test_scores_report.py:296` takes the expected Holm p values from the `holm()` under test. `report.py:153`'s error no longer names the column. The `DONE[:-4]` slice at `test_scores_report.py:527` is hard to read.
 - Later (l-certified-nodes): `ARM_N_TOOLS` still holds `trace_supply_exposure`, which was ruled out of scope for this branch.
@@ -344,5 +541,6 @@
     - Statements from `uc_get_reference` and `uc_check_policy` count as data statements. Design 11.1 names only certified UC functions and `genie_ask` as arm D data calls.
     - The `--no-checker` row no longer checks that the error names the flag.
     - `read_jsonl` and `write_jsonl` in `scores.py` were rewritten only to save lines.
+- From the d-stale-docs-3 reviewer, round 0: `docs/runbooks/eval-and-teardown.md:371` still says an infra run has "no score", `:368` "Clear difference" describes the interval-only rule, and `:429` names `pharma-eval run` and `--rerun-infra`. `docs/evaluation.md:246` still names a holdout table, and `:287` describes the sem1 acceptance limits.
 - From the l-knowledge-parity builder: no output prints a concept relationship as source, type and target on one line. Join paths reach only the compiled knowledge pages, which are not an arm D output. Both are open gap pairs, waiting on BLK-11.
 

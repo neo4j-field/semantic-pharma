@@ -5,17 +5,19 @@ from dataclasses import asdict, replace
 from pathlib import Path
 
 import pytest
+import yaml
 
 from pharma_eval.agent.config import ConfigError
 from pharma_eval.agent.fakes import FAKE_USAGE
 from pharma_eval.records import CONTEXT_TOO_LONG, append_run
 from pharma_eval.scoring import cli as score_cli
 from pharma_eval.scoring.cli import main as score_main
+from pharma_eval.scoring.report import question_tags
 from pharma_eval.scoring.scores import read_jsonl, write_jsonl
 from pharma_eval.scoring.scoring_files import load_key_with_manifest
 from pharma_semantic.shared.cli_common import EXIT_CONFIG, EXIT_INFRA, EXIT_OK
 
-from .scores_fixtures import _record
+from .scores_fixtures import TAGS, _record
 from .test_extract import _LLM, GOOD, OUTAGE
 from .test_scores_report import _schema_files
 
@@ -45,6 +47,26 @@ def test_a_bad_key_never_shows_a_value(tmp_path: Path, doc: object, named: str) 
     assert caught.value.__cause__ is None and caught.value.__suppress_context__
 
 
+TAGGED = "w_answerable skill skill platforms platforms platforms hop_count author "
+TAGGED += "hop_count tool_shaped tool_shaped file file answer_schema"
+BAD = [None, None, 1, "fabric", [], ["aws"], 5, "AI", True, None, "yes", "", "[a]", []]
+
+
+@pytest.mark.parametrize(("tag", "bad"), [*zip(TAGGED.split(), BAD, strict=True)])
+def test_question_tags_need_every_tag(tmp_path: Path, tag: str, bad: object) -> None:
+    """S01 has a null tool_shaped. A bad of None leaves the tag out. A bad file
+    text that is empty or a list is not a mapping."""
+    good = TAGS["S01"].model_dump(mode="json")
+    (tmp_path / "Q1.yaml").write_text(yaml.safe_dump(good))
+    assert question_tags(tmp_path, ["Q1"]) == {"Q1": TAGS["S01"]}
+    doc = {k: v for k, v in good.items() if k != tag}
+    doc |= {} if bad is None else {tag: bad}
+    text = str(bad) if tag == "file" else yaml.safe_dump(doc)
+    (tmp_path / "Q1.yaml").write_text(text)
+    with pytest.raises(ConfigError, match=rf"tags \['{tag}'\] are missing or wrong"):
+        question_tags(tmp_path, ["Q1"])
+
+
 @pytest.mark.parametrize("command", ["extract", "scores"])
 def test_a_run_with_no_schema_file_stops_before_any_call(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], command: str
@@ -58,8 +80,7 @@ def test_a_run_with_no_schema_file_stops_before_any_call(
     err = capsys.readouterr().err
     assert "runs ['B1_W_Q2_r1'] questions ['Q2'] have no file in" in err
     assert "B1_W_Q1_r1" not in err
-    assert not (tmp_path / "extract.jsonl").exists()
-    assert not (tmp_path / "scores.csv").exists()
+    assert not any((tmp_path / f).exists() for f in ("extract.jsonl", "scores.csv"))
 
 
 ANSWER = "Shipped 4,217 units."
@@ -107,18 +128,11 @@ def test_extract_writes_one_row_per_run(  # noqa: PLR0913, PLR0917
     schemas = str(_schema_files(tmp_path / "schemas", ["Q1"]))
     args = ["extract", "--results-dir", str(tmp_path), "--schemas", schemas]
     args += ["--max-calls", str(max_calls), "--config-dir", str(root / "eval/config")]
-    assert score_main(args) == code
-    assert len(llm.requests) == calls
+    assert (score_main(args), len(llm.requests)) == (code, calls)
     written = read_jsonl(tmp_path / "extract.jsonl")
     assert sorted(written) == sorted(RUNS[kind].run_id for kind in rows)
-    if "done" in kinds:
-        assert written[str(DONE_ROW["run_id"])] == DONE_ROW
+    assert "done" not in kinds or written[str(DONE_ROW["run_id"])] == DONE_ROW
     if "new" in rows:
-        assert written["B1_W_Q1_r1"] == {
-            "run_id": "B1_W_Q1_r1",
-            "values": {"units": 4217},
-            "failed": [],
-            "calls": 1,
-            "usage": asdict(FAKE_USAGE),
-            "model": "system.ai.claude-opus-5-5",
-        }
+        new = DONE_ROW | {"run_id": "B1_W_Q1_r1", "values": {"units": 4217}}
+        new |= {"usage": asdict(FAKE_USAGE), "model": "system.ai.claude-opus-5-5"}
+        assert written["B1_W_Q1_r1"] == new

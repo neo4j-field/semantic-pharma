@@ -34,7 +34,10 @@ tests/pharma_eval/test_scores_report.py
 tests/pharma_eval/scores_fixtures.py
 tests/pharma_eval/test_compare.py
 tests/pharma_eval/test_scoring_cli.py
+tests/pharma_eval/
 ```
+
+`tests/pharma_eval/` was added at 11:14:15Z only to pay the line budget, under the payment ruling below. `test_governance_check.py` and `test_auditor.py` belong to the open `wp/x-dbx-governance`, and `test_supply_demo_fence.py` belongs to `wp/x-neo4j-load` since 11:25:20Z, so do not touch them.
 
 **Line budget:** The eval package is over its line budget, so this branch must not raise the eval source count or the eval test count. Pay inside the paths above. Reuse `_question_means`, `_ci`, `_mean` and `_table` rather than adding helpers. One small helper that builds the rows of a per-arm table may replace repeated loops, if it pays for itself in this branch. Fold new test rows into existing table-driven tests where one fits. Scope ruling R14 keeps every holdout module whole. The test ratio rule (at most 1.2 added test lines per added source line) is pinned and is never waived. If you cannot pay in full, stop and report before you push.
 
@@ -56,6 +59,11 @@ size estimate: 220 changed lines
 - **Right answer:** A fully right run has `strict` equal to 1.
 - **Later report parts:** Tables 7, 10 to 24, and the G6 and go rule checks are later report parts. Do not start them here. Table 14 gets its own table later. Here the missing count only sits beside arm D's route figures.
 - **No query history:** The query-history read in design 9.4 is a later live step that waits on its trigger. Do not add it.
+- **Payment, 11:14:15Z:** The first build stopped at +17 eval source lines and +60 eval test lines. Pay the rest as follows:
+  - **Source:** Make the further safe compression in `scores.py` and `cli.py`.
+  - **Tests:** Fold duplicate tests anywhere in `tests/pharma_eval/` outside the two files named above. Merge tests that check the same behavior into one table-driven test, and share repeated fixtures. Never drop a check that no other test makes.
+  - **Holdout batch test:** You may fold `test_holdout_batch_scores_offline` into `test_scoring_cli_end_to_end` as a parametrized case, if the case still checks what the holdout batch checks today. Do not delete it outright. R14 keeps the holdout code, and its test stays with it.
+  - **Size:** Lines deleted to pay the budget do not count toward the size estimate or your stop limit. Added lines still count.
 - **Merge of b2:** Do not merge `b2` unless the lead asks. When the lead asks, run `git merge b2`. `git fetch` is denied.
 
 ## Key requirements

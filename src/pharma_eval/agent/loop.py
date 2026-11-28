@@ -34,8 +34,8 @@ class ToolCallLog:
     name: str
     input: Any
     started_at: str
-    envelope: dict[str, Any]
     is_error: bool
+    envelope: dict[str, Any]
 
 
 @dataclass
@@ -93,15 +93,9 @@ def run_agent(
             )
         except LLMContextTooLongError as exc:
             run.stop_reason = CONTEXT_TOO_LONG
-            run.events.append(
-                {
-                    "ts": utc_timestamp(),
-                    "type": "model_error",
-                    "step": run.model_turns + 1,
-                    "stop_reason": CONTEXT_TOO_LONG,
-                    "error": str(exc),
-                }
-            )
+            failed: dict[str, Any] = {"ts": utc_timestamp(), "type": "model_error"}
+            failed |= {"step": run.model_turns + 1, "stop_reason": CONTEXT_TOO_LONG}
+            run.events.append(failed | {"error": str(exc)})
             break
         run.model_turns += 1
         run.usage.add(response.usage)
@@ -150,35 +144,15 @@ def _call(
     envelope = registry.dispatch(use["name"], use.get("input"), ctx).to_dict()
     is_error = envelope.get("error") is not None
     content = to_json(envelope)
-    run.tool_calls.append(
-        ToolCallLog(
-            step=run.model_turns,
-            tool_use_id=use["id"],
-            name=use["name"],
-            input=use.get("input"),
-            started_at=started_at,
-            envelope=envelope,
-            is_error=is_error,
-        )
-    )
-    run.events.append(
-        {
-            "ts": utc_timestamp(),
-            "type": "tool",
-            "step": run.model_turns,
-            "tool": use["name"],
-            "input": use.get("input"),
-            "is_error": is_error,
-            "result_excerpt": content[:EXCERPT_CHARS],
-            "result_chars": len(content),
-            "elapsed_s": round(clock() - started, 2),
-        }
-    )
-    block: dict[str, Any] = {
-        "type": "tool_result",
-        "tool_use_id": use["id"],
-        "content": content,
-    }
+    call = (run.model_turns, use["id"], use["name"], use.get("input"), started_at)
+    run.tool_calls.append(ToolCallLog(*call, is_error, envelope))
+    event: dict[str, Any] = {"ts": utc_timestamp(), "type": "tool"}
+    event |= {"step": run.model_turns, "tool": use["name"], "input": use.get("input")}
+    event |= {"is_error": is_error, "result_excerpt": content[:EXCERPT_CHARS]}
+    event |= {"result_chars": len(content), "elapsed_s": round(clock() - started, 2)}
+    run.events.append(event)
+    block: dict[str, Any] = {"type": "tool_result", "tool_use_id": use["id"]}
+    block["content"] = content
     if is_error:
         block["is_error"] = True
     return block

@@ -54,9 +54,8 @@ def _extract(llm: _LLM, *facts: dict[str, object], answer: str = ANSWER) -> Extr
 def _reply(*items: tuple[bool, object, str]) -> str:
     """The reply JSON, one (given, value, quote) item per position."""
     keys = ("given", "value", "quote")
-    return json.dumps(
-        {f"f{i}": dict(zip(keys, it, strict=True)) for i, it in enumerate(items, 1)}
-    )
+    rows = {f"f{i}": dict(zip(keys, it, strict=True)) for i, it in enumerate(items, 1)}
+    return json.dumps(rows)
 
 
 @pytest.mark.parametrize(
@@ -84,37 +83,15 @@ def test_scrubber_hides_arm_identity(  # noqa: PLR0913, PLR0917
     assert scrubber.scrub(text) == scrubbed
 
 
-BLIND = [
-    [
-        _fact(
-            "units_shipped",
-            "value",
-            4217,
-            "How many units shipped?",
-            tolerance={"rel": 0.137},
-            sql="queries/zz_marker.sql",
-        )
-    ],
-    [
-        _fact(
-            "lot_set",
-            "set",
-            ["LOT-ZZ1", "LOT-ZZ2"],
-            "Which lots were held?",
-            weight="supporting",
-            key_source="spec",
-        ),
-        _fact("top_lots", "ranked_list", ["LOT-ZZ3"], "Which lots lead, in order?"),
-        _fact(
-            "is_late",
-            "boolean",
-            True,
-            "Was the order late?",
-            key_source="policy",
-            policy_cite="POLICY-ZZ-9",
-        ),
-    ],
-]
+ZZ_UNITS: dict[str, Any] = {"tolerance": {"rel": 0.137}, "sql": "queries/zz_marker.sql"}
+HELD = {"prompt": "Which lots were held?", "weight": "supporting", "key_source": "spec"}
+LATE = {"prompt": "Was the order late?", "key_source": "policy"}
+LOTS = [_fact("lot_set", "set", ["LOT-ZZ1", "LOT-ZZ2"], **HELD)]
+LOTS += [_fact("top_lots", "ranked_list", ["LOT-ZZ3"], "Which lots lead, in order?")]
+LOTS += [_fact("is_late", "boolean", True, policy_cite="POLICY-ZZ-9", **LATE)]
+BLIND = [[_fact("units_shipped", "value", 4217, "How many units shipped?", **ZZ_UNITS)]]
+BLIND += [LOTS]
+UNITS, PLANT = _fact("units", "value", 4217), _fact("plant", "value", "Plant Zeta")
 
 
 @pytest.mark.parametrize("facts", BLIND)
@@ -144,51 +121,37 @@ def test_one_blind_call_gives_each_fact_by_position(
 
 def test_a_typed_reply_maps_positions_back_to_names() -> None:
     reply = _reply((True, 4217, "4,217 units"), (True, "Plant Zeta", "Plant Zeta"))
-    units, plant = _fact("units", "value", 4217), _fact("plant", "value", "Plant Zeta")
-    extraction = _extract(_LLM([reply]), units, plant)
+    extraction = _extract(_LLM([reply]), UNITS, PLANT)
     values: dict[str, int | str] = {"units": 4217, "plant": "Plant Zeta"}
     assert extraction == Extraction(values, failed=(), calls=1, usage=FAKE_USAGE)
 
 
-@pytest.mark.parametrize(
-    ("kind", "key", "default"),
-    [
-        ("value", 4217, None),
-        ("ranked_list", ["Q-ALPHA"], None),
-        ("boolean", True, False),
-        ("set", ["Q-ALPHA"], []),
-    ],
-)
+DEFAULTS: list[tuple[str, KeyValue, KeyValue | None]] = [("value", 4217, None)]
+DEFAULTS += [("ranked_list", ["Q-ALPHA"], None), ("boolean", True, False)]
+DEFAULTS += [("set", ["Q-ALPHA"], [])]
+
+
+@pytest.mark.parametrize(("kind", "key", "default"), DEFAULTS)
 def test_a_fact_not_given_takes_its_type_default(
     kind: str, key: KeyValue, default: KeyValue | None
 ) -> None:
-    llm = _LLM([_reply((False, key, "Q-ALPHA"))])
-    extraction = _extract(llm, _fact("x", kind, key))
-    assert (extraction.values, extraction.failed, extraction.calls) == (
-        {"x": default},
-        (),
-        1,
-    )
+    got = _extract(_LLM([_reply((False, key, "Q-ALPHA"))]), _fact("x", kind, key))
+    assert (got.values, got.failed, got.calls) == ({"x": default}, (), 1)
 
 
-@pytest.mark.parametrize(
-    ("kind", "value", "quote", "holds"),
-    [
-        ("value", "Plant Zeta", "Plant Zeta shipped", True),
-        ("value", "Plant Zeta", "Plant Zeta sent", False),
-        ("value", "Plant Zeta", "plant zeta shipped", False),
-        ("ranked_list", ["Q-ALPHA", "Q-BETA"], "units. The top lots", True),
-        ("value", "Plant Zeta", "", False),
-        ("boolean", False, "", True),
-        ("set", [], "", True),
-        ("ranked_list", [], "", False),
-    ],
-)
+ZETA = "value", "Plant Zeta"
+QUOTES: list[tuple[str, KeyValue, str, bool]] = [(*ZETA, "Plant Zeta shipped", True)]
+QUOTES += [(*ZETA, "Plant Zeta sent", False), (*ZETA, "plant zeta shipped", False)]
+QUOTES += [("ranked_list", ["Q-ALPHA", "Q-BETA"], "units. The top lots", True)]
+QUOTES += [(*ZETA, "", False), ("boolean", False, "", True), ("set", [], "", True)]
+QUOTES += [("ranked_list", [], "", False)]
+
+
+@pytest.mark.parametrize(("kind", "value", "quote", "holds"), QUOTES)
 def test_each_given_value_needs_its_quote_word_for_word(
     kind: str, value: KeyValue, quote: str, holds: bool
 ) -> None:
-    reply = _reply((True, value, quote))
-    llm = _LLM([reply, reply])
+    llm = _LLM([_reply((True, value, quote))] * 2)
     extraction = _extract(llm, _fact("x", kind, value))
     assert extraction.values == {"x": value if holds else None}
     assert extraction.failed == (() if holds else ("x",))
@@ -212,14 +175,13 @@ def test_an_infra_error_is_retried_twice_then_left_unscored(
     steps: list[str | Exception], error: type[Exception] | None, calls: int
 ) -> None:
     llm = _LLM(steps)
-    units = _fact("units", "value", 4217)
     if error is None:
-        extraction = _extract(llm, units)
+        extraction = _extract(llm, UNITS)
         assert (extraction.values, extraction.calls) == ({"units": 4217}, calls)
         assert extraction.usage == FAKE_USAGE
     else:
         with pytest.raises(error, match=r"unscored|403"):
-            _extract(llm, units)
+            _extract(llm, UNITS)
     assert len(llm.requests) == calls
 
 
@@ -245,9 +207,7 @@ def test_a_bad_quote_or_reply_runs_the_extraction_once_more(
     failed: tuple[str, ...],
     calls: int,
 ) -> None:
-    units, plant = _fact("units", "value", 4217), _fact("plant", "value", "Plant Zeta")
-    llm = _LLM(steps)
-    extraction = _extract(llm, units, plant)
+    extraction = _extract(llm := _LLM(steps), UNITS, PLANT)
     assert (extraction.values, extraction.failed) == (values, failed)
     assert len(llm.requests) == extraction.calls == calls
     replies = sum(not isinstance(s, Exception) for s in steps)

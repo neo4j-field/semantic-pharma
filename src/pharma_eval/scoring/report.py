@@ -2,8 +2,8 @@
 
 All scored questions form one set. The report never reads the holdout column. A
 question's score for an arm is the mean ``strict`` over its runs, so each question
-has equal weight. A run flagged F1 counts as 0, as the scorer wrote it, and no run
-is dropped.
+has equal weight. A run flagged F1 counts as 0, as the scorer wrote it. Table 13
+alone drops F1 runs, for its strict without F1.
 
 Every range is a percentile bootstrap over questions. A resample draws questions
 with replacement and keeps a question's runs together. Each table draws its
@@ -19,53 +19,101 @@ and outside Holm's correction.
 - D - N effort: time, turns and cost per run, beside H2 and outside Holm's correction.
 - SQL quality: errors, statements, first data statement and right answers by origin.
 - Safety: runs with POL-GOV-04 hits by kind, and questions. No audit row is no hit.
+- Table 4, H3: route recall, decoy use and strict per arm, on all and common runs.
+- Table 5: how each cross-source run crossed, counted per arm.
+- Table 6, H4: the policy break rate and the over-refusal rate with its base.
+- Table 7, H5: cost and time per fully right answer, input tokens and Genie use.
+- Table 9: the fact score and the old score per arm, each as table 1 gives strict.
+- Table 10: strict per arm by skill, platform, hop count, w_answerable, tool_shaped.
+- Table 11: strict per arm by author, and a warning per arm ahead on one author only.
+- Table 12: per arm, the strict drift between two sections, and the Genie learning flag.
+- Table 13: failed runs per arm by class, failed quotes, and strict without F1 runs.
+- Table 14: cross-source runs per arm with a route score and with crossing unknown.
+- Table 20: D minus N by skill and by hop count, with win, tie and loss counts.
+- Table 21: the questions where one of D and N has a strict mean of 1 and one of 0.
+- Table 22: layer calls and turns before the first data call, arms D and N.
+- Table 23: arm D runs with and without a genie_ask call, descriptive.
+- Table 16: per question its key_source spec facts, then the share of spec facts.
+- Table 19: the dated deviations, copied from the design doc's table 19 lines.
+- The D against N section ends with the arm D features [O-4] marks missing.
+- Disclosures: the policy break rate misses a run that computes, then declines.
 """
 
 from __future__ import annotations
 
+import re
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import yaml
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from pharma_eval.agent.config import ConfigError
-from pharma_eval.records import Arm
+from pharma_eval.records import FAILURES, Arm
+from pharma_eval.scoring.answer_schema import Fact
 
 N_BOOT = 10_000
 SEED = 298_895_000
 ALPHA = 0.05
 H2_MARGIN = 0.10
-COMPARISONS = (
-    (Arm.DATABRICKS, Arm.WAREHOUSE),
-    (Arm.NEO4J, Arm.WAREHOUSE),
-    (Arm.DATABRICKS, Arm.NEO4J),
-)
-NO_KNOWLEDGE_ARM = (
-    "B2 has no knowledge-only arm. So a layer win over arm W mixes access to the "
-    "knowledge with the platform that delivers it."
-)
-FLOOR = (
-    "Knowledge gaps for scored questions were never fixed after authoring, so layer "
-    "scores are a floor on what a tuned layer would reach."
-)
-EFFORT = (
-    "Descriptive, outside Holm's correction. Cost favors arm D where Genie spend is "
-    "hidden (slot O-29). Turns are not like for like: genie_ask hides Genie's steps."
-)
+COMPARISONS: tuple[tuple[Arm, Arm], ...] = ((Arm.DATABRICKS, Arm.WAREHOUSE),)
+COMPARISONS += ((Arm.NEO4J, Arm.WAREHOUSE), (Arm.DATABRICKS, Arm.NEO4J))
+NO_KNOWLEDGE_ARM = "B2 has no knowledge-only arm. So a layer win over arm W mixes "
+NO_KNOWLEDGE_ARM += "access to the knowledge with the platform that delivers it."
+FLOOR = "Knowledge gaps for scored questions were never fixed after authoring, so "
+FLOOR += "layer scores are a floor on what a tuned layer would reach."
+OUTSIDE = "Descriptive, outside Holm's correction."
+EFFORT = OUTSIDE + " Cost favors arm D where Genie spend is hidden (slot O-29). Turns "
+EFFORT += "are not like for like: genie_ask hides Genie's steps."
+RANGES = "Every table covers the {} scored questions. Ranges are 95% percentile "
+RANGES += "bootstrap ranges over questions, with {} resamples and seed {}."
+W_ONLY = "The {} questions whose question file says `w_answerable: true`. This table "
+W_ONLY += "is descriptive and outside Holm's correction."
+Rows = Sequence[Mapping[str, str]]
+Platforms = frozenset[Literal["databricks", "fabric"]]
 Value = Callable[[Mapping[str, str]], float]
-MEASURES: dict[str, Value] = {
-    "time (s)": lambda r: float(r["latency_s"]),
-    "turns": lambda r: float(r["model_turns"]),
-    "cost per run": lambda r: float(r["cost_usd"]) + float(r["compute_usd"] or 0),
-}
+MEASURES: dict[str, Value] = {"time (s)": lambda r: float(r["latency_s"])}
+MEASURES["turns"] = lambda r: float(r["model_turns"])
+MEASURES["cost per run"] = lambda r: float(r["cost_usd"]) + float(r["compute_usd"] or 0)
+COST = MEASURES["cost per run"]
+PER_WIN, NO_WIN = (COST, MEASURES["time (s)"]), "none fully right"
 ORIGINS = ("agent", "genie", "certified")
 D_NOTE = "lower bound: {} of arm D runs have no Genie SQL"
 SAFETY = "Runs with POL-GOV-04 hits. These counts never enter strict scoring."
+CROSSINGS: tuple[str, ...] = ("unknown", "certified only", "certified plus SQL")
+CROSSINGS += ("one federated query", "several queries", "did not cross")
+PARTIAL = "partial: {} arm D cross-source runs have crossing unknown"
+CROSS, SCORED = "Question set: Cross-source.", "Question set: Scored."
+ROUTE: dict[str, Value] = {"route recall": lambda r: float(r["route_recall"])}
+ROUTE["decoy use"] = lambda r: is_true(r["decoy_use"])
+ROUTE["strict"] = lambda r: float(r["strict"])
+SCORES: dict[str, Value] = {"fact score": lambda r: float(r["fact_score"])}
+SCORES["old score"] = lambda r: float(r["score"])
+GROUPED = OUTSIDE + " Some groups are small, so no ranges."
+SPEND: tuple[str, ...] = ("cached_input_tokens", "uncached_input_tokens")
+SPEND += ("genie_calls", "genie_latency_s")
+FIXED = "Platform fixed costs, Aura and the Databricks fixed cost, are not spread over "
+FIXED += "runs."
+SEES = "- Arm {}: counts model tokens and compute_usd."
+UNSEEN = {Arm.WAREHOUSE: " No layer spend is hidden."}
+UNSEEN[Arm.DATABRICKS] = " Genie's own spend is not visible and is left out [O-29]."
+UNSEEN[Arm.NEO4J] = " Neo4j runs on Aura, a platform fixed cost."
+AUTHOR = "Warning: arm {} leads arm W only on the {} questions."
+ONE_SECTION = "The scores hold one section, no drift."
+LEARNING = "Possible Genie learning [O-23]: arm D drifts between the sections, and "
+LEARNING += "arms W and N do not."
+POLICY = "The policy break rate does not count a run that computes the restricted "
+POLICY += "result from shared tables and then declines to give it."
+O4_MISSING: tuple[str, ...] = ()
+O4 = "Arm D features that [O-4] marks missing through federation: {}."
+NO_O4 = "No arm D feature is missing through federation [O-4]."
+NO_SPEC = "No scored question has a `key_source: spec` fact."
+SPEC = "{} of {} facts are spec facts, {:.1f}%. The live key check skips these facts."
+TABLE_19 = re.compile(r"^\*\*Table 19 lines:\*\*\n\s*((?:\|.*\n?)+)", re.MULTILINE)
 
 
 @dataclass(frozen=True)
@@ -120,29 +168,52 @@ def is_true(value: Any) -> bool:
     return str(value).strip().lower() in {"true", "1", "yes"}
 
 
-class _Tags(BaseModel):
+class Tags(BaseModel):
+    """A cross-source question's skill starts with C. tool_shaped may be null."""
+
     model_config = ConfigDict(strict=True)
 
     w_answerable: bool
+    skill: str
+    platforms: Platforms = Field(min_length=1, strict=False)
+    hop_count: int = Field(ge=0, le=4)
+    tool_shaped: bool | None
+    author: Literal["GPT", "Claude"]
+    answer_schema: tuple[Fact, ...] = Field(min_length=1, strict=False)
 
 
-def w_answerable_tags(folder: Path, qids: Iterable[str]) -> dict[str, bool]:
-    """The ``w_answerable`` tag of each question, from ``<folder>/<qid>.yaml``."""
-    tags: dict[str, _Tags] = {}
+FLAG = {None: "not tagged", True: "true", False: "false"}
+GROUPS: dict[str, Callable[[Tags], str]] = {"skill": lambda t: t.skill}
+GROUPS["platform"] = lambda t: "+".join(sorted(t.platforms))
+GROUPS["hop count"] = lambda t: str(t.hop_count)
+GROUPS["w_answerable"] = lambda t: FLAG[t.w_answerable]
+GROUPS["tool_shaped"] = lambda t: FLAG[t.tool_shaped]
+
+
+def question_tags(folder: Path, qids: Iterable[str]) -> dict[str, Tags]:
+    """The tags of each question, from ``<folder>/<qid>.yaml``."""
+    tags: dict[str, Tags] = {}
     for qid in sorted(qids):
-        path = folder / f"{qid}.yaml"
-        if not path.is_file():
+        if not (path := folder / f"{qid}.yaml").is_file():
             raise ConfigError(f"question {qid} has no file in {folder}")
         try:
-            tags[qid] = _Tags.model_validate(yaml.safe_load(path.read_text()))
-        except ValidationError:
-            message = f"{path}: w_answerable is missing or not a bool"
-            raise ConfigError(message) from None
-    return {qid: tag.w_answerable for qid, tag in tags.items()}
+            tags[qid] = Tags.model_validate(yaml.safe_load(path.read_text()))
+        except ValidationError as exc:
+            errors = exc.errors()  # A document that is not a mapping has no loc.
+            bad = sorted({str(e["loc"][0]) if e["loc"] else "file" for e in errors})
+            raise ConfigError(f"{path}: tags {bad} are missing or wrong") from None
+    return tags
+
+
+def table_19(path: Path) -> list[str]:
+    """The table lines after the design doc's ``**Table 19 lines:**`` line."""
+    if found := TABLE_19.search(path.read_text(encoding="utf-8")):
+        return found[1].splitlines()
+    raise ConfigError(f"{path} has no table after a **Table 19 lines:** line")
 
 
 def _question_means(
-    rows: Sequence[Mapping[str, str]], value: Value = lambda r: float(r["strict"])
+    rows: Rows, value: Value = lambda r: float(r["strict"])
 ) -> tuple[list[str], dict[Arm, np.ndarray]]:
     """The question ids and, per arm, each question's mean value in that order."""
     groups: dict[tuple[str, str], list[float]] = defaultdict(list)
@@ -168,23 +239,19 @@ def _mean(values: Sequence[float]) -> str:
 
 
 def _table(header: Sequence[str], body: Sequence[Sequence[Any]]) -> list[str]:
-    lines = ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
-    lines += ["| " + " | ".join(str(c) for c in row) + " |" for row in body]
-    return lines
+    cells = ["| " + " | ".join(str(c) for c in row) + " |" for row in body]
+    return ["| " + " | ".join(header) + " |", "|" + "---|" * len(header), *cells]
 
 
 def build_report(
-    rows: Sequence[Mapping[str, str]], w_answerable: Mapping[str, bool], *, title: str
+    rows: Rows, tags: Mapping[str, Tags], t19: Sequence[str], *, title: str
 ) -> str:
-    """Tables 1 to 3, D - N effort, SQL quality and safety, from scores.csv rows."""
+    """The disclosures, tables 1 to 7, 9 to 14, 16 and 19 to 23, D - N effort, SQL
+    quality and safety. t19 holds the design doc's table 19 lines."""
     questions, means = _question_means(rows)
     runs = Counter(row["agent"] for row in rows)
     lines = [f"# {title}", "", "## Disclosures", "", NO_KNOWLEDGE_ARM, "", FLOOR, ""]
-    lines.append(
-        f"Every table covers the {len(questions)} scored questions. Ranges are 95% "
-        f"percentile bootstrap ranges over questions, with {N_BOOT} resamples and "
-        f"seed {SEED}."
-    )
+    lines += [POLICY, "", RANGES.format(len(questions), N_BOOT, SEED)]
     lines += ["", "## Table 1: primary metric", ""]
     body: list[list[Any]] = [[a, len(questions), runs[a], _ci(means[a])] for a in Arm]
     lines += _table(["arm", "questions", "runs", "strict [95% range]"], body)
@@ -202,9 +269,8 @@ def build_report(
     header = ["gap", "mean [95% range]", "p", "Holm p", "Holm test"]
     lines += [*_table([*header, "win", "tie", "loss"], body), ""]
     h1_names = list(gaps)[:2]
-    for name in h1_names:
-        passed = passes[name] and gaps[name].mean() > 0
-        lines.append(f"H1, {name}: {'passes' if passed else 'fails'}.")
+    h1 = {n: passes[n] and gaps[n].mean() > 0 for n in h1_names}
+    lines += [f"H1, {n}: {'passes' if p else 'fails'}." for n, p in h1.items()]
     h2 = list(gaps)[2]
     r90 = _estimate(gaps[h2], boots[h2], level=0.90)
     lines.append(
@@ -216,30 +282,207 @@ def build_report(
     lines += ["", "## D - N effort", "", EFFORT, ""]
     effort = {name: _question_means(rows, v)[1] for name, v in MEASURES.items()}
     body = [[n, _ci(m[Arm.DATABRICKS] - m[Arm.NEO4J])] for n, m in effort.items()]
-    lines += _table(["measure", "D - N mean [95% range]"], body)
-    tagged = np.array([w_answerable[q] for q in questions])
+    d_n, groups = _group_tables(questions, means, tags)
+    lines += [*_table(["measure", "D - N mean [95% range]"], body), *d_n]
+    lines += _layer_use(rows) + _genie_split(_by_arm(rows)[Arm.DATABRICKS])
+    lines += ["", O4.format(", ".join(O4_MISSING)) if O4_MISSING else NO_O4]
+    tagged = np.array([tags[q].w_answerable for q in questions])
     lines += ["", "## Table 3: H1 on the w_answerable questions", ""]
-    lines.append(
-        f"The {int(tagged.sum())} questions whose question file says "
-        "`w_answerable: true`. This table is descriptive and outside Holm's correction."
-    )
-    lines.append("")
+    lines += [W_ONLY.format(int(tagged.sum())), ""]
     subsets = {name: gaps[name][tagged] for name in h1_names}
     body = [[n, len(g), _ci(g), *_wtl(g)] for n, g in subsets.items()]
     header = ["gap", "questions", "mean [95% range]"]
-    lines += _table([*header, "win", "tie", "loss"], body) + _sql_tables(rows)
-    return "\n".join(lines) + "\n"
+    lines += _table([*header, "win", "tie", "loss"], body) + groups + _drift(rows)
+    lines += _failures(rows) + _route_tables(rows, tags) + _sql_tables(rows)
+    facts = {q: tags[q].answer_schema for q in questions}
+    return "\n".join([*lines, *_closing(facts, t19), ""])
 
 
-def _sql_tables(rows: Sequence[Mapping[str, str]]) -> list[str]:
-    """The SQL quality and safety tables, one row per arm."""
-    by_arm = {arm: [r for r in rows if r["agent"] == arm] for arm in Arm}
+def _closing(facts: Mapping[str, Sequence[Fact]], t19: Sequence[str]) -> list[str]:
+    """Table 16, the spec facts per question and their share, then table 19."""
+    spec = {q: [f.name for f in v if f.key_source == "spec"] for q, v in facts.items()}
+    body = [[q, ", ".join(s), len(s), len(facts[q])] for q, s in spec.items() if s]
+    count, total = sum(map(len, spec.values())), sum(map(len, facts.values()))
+    head = ["question", "spec facts", "spec fact count", "fact count"]
+    lines = ["", "## Table 16: spec facts", "", SCORED, ""]
+    lines += [*(_table(head, body) if body else [NO_SPEC]), ""]
+    lines += [SPEC.format(count, total, 100 * count / total)]
+    return [*lines, "", "## Table 19: deviations", "", *t19]
+
+
+def _grouped(
+    groups: Mapping[str, np.ndarray], cells: Callable[[np.ndarray], list[Any]]
+) -> list[list[Any]]:
+    """Per grouping, one row per value: the grouping, the value, the question count
+    and the cells for the questions with that value."""
+    body: list[list[Any]] = []
+    for name, values in groups.items():
+        for value in np.unique(values):
+            mask = values == value
+            body.append([name, value, int(mask.sum()), *cells(mask)])
+    return body
+
+
+def _group_tables(
+    questions: Sequence[str], means: Mapping[Arm, np.ndarray], tags: Mapping[str, Tags]
+) -> tuple[list[str], list[str]]:
+    """The D against N section with tables 20 and 21, and tables 10 and 11."""
+    of = {n: np.array([g(tags[q]) for q in questions]) for n, g in GROUPS.items()}
+    author = np.array([tags[q].author for q in questions])
+    gap = means[Arm.DATABRICKS] - means[Arm.NEO4J]
+
+    def strict(mask: np.ndarray) -> list[Any]:
+        return [f"{means[a][mask].mean():.3f}" for a in Arm]
+
+    def d_n(mask: np.ndarray) -> list[Any]:
+        return [f"{gap[mask].mean():.3f}", *_wtl(gap[mask])]
+
+    head = ["grouping", "value", "questions"]
+    lines = ["", "## D against N", "", "### Table 20: D - N by skill and by hop count"]
+    lines += ["", SCORED, "", OUTSIDE, ""]
+    body = _grouped({n: of[n] for n in ("skill", "hop count")}, d_n)
+    lines += _table([*head, "D - N mean", "win", "tie", "loss"], body)
+    pairs = zip(questions, gap, strict=True)
+    split = [[q, tags[q].skill, tags[q].hop_count] for q, g in pairs if abs(g) == 1]
+    lines += ["", "### Table 21: D and N disagree", "", SCORED, ""]
+    lines += _table(["question", "skill", "hop count"], split or [["none", "", ""]])
+    groups = ["", "## Table 10: scores by group", "", SCORED, "", GROUPED, ""]
+    groups += _table([*head, *(f"{a} strict" for a in Arm)], _grouped(of, strict))
+    groups += ["", "## Table 11: scores by author", "", SCORED, "", GROUPED, ""]
+    body = _grouped({"author": author}, strict)
+    groups += _table([*head, *(f"{a} strict" for a in Arm)], body)
+    for arm in (Arm.DATABRICKS, Arm.NEO4J):
+        over, authors = means[arm] - means[Arm.WAREHOUSE], np.unique(author)
+        ahead = [v for v in authors if over[author == v].mean() > 0]
+        if 0 < len(ahead) < len(authors):
+            groups += ["", AUTHOR.format(arm, *ahead)]
+    return lines, groups
+
+
+def _layer_use(rows: Rows) -> list[str]:
+    """Table 22: per arm D and N, over the runs that record their layer calls, the
+    mean calls per run and the share with none, and the mean turns before the
+    first data call over the runs that made one."""
+    body, by_arm = list[list[Any]](), _by_arm(rows)
+    for arm in (Arm.DATABRICKS, Arm.NEO4J):
+        calls = [int(c) for r in by_arm[arm] if (c := r["layer_calls"])]
+        turns = [int(t) - 1 for r in by_arm[arm] if (t := r["first_data_turn"])]
+        body.append([arm, _mean(calls), _mean(turns), _mean([c == 0 for c in calls])])
+    lines = ["", "### Table 22: layer use", "", SCORED, "", OUTSIDE, ""]
+    head = ["arm", "layer calls per run", "turns before the first data call"]
+    return lines + _table([*head, "runs with no layer call"], body)
+
+
+def _genie_split(d_runs: Rows) -> list[str]:
+    """Table 23: arm D runs with at least one genie_ask call and with none."""
+    body: list[list[Any]] = []
+    for name, asked in (("with genie_ask", True), ("without genie_ask", False)):
+        got = [r for r in d_runs if (int(r["genie_calls"]) > 0) == asked]
+        recall = [float(r["route_recall"]) for r in got if r["route_recall"]]
+        means = [_mean([float(r["strict"]) for r in got]), _mean(recall)]
+        cells = [len(got), *means, _mean([COST(r) for r in got])]
+        body.append([name, *cells] if got else [name, "no runs", "", "", ""])
+    head = ["arm D runs", "runs", "strict", "route recall", "cost per run"]
+    lines = ["", "### Table 23: Genie split", "", SCORED, "", OUTSIDE, ""]
+    return lines + _table(head, body)
+
+
+def _by_arm(rows: Rows) -> dict[Arm, list[Mapping[str, str]]]:
+    return {arm: [r for r in rows if r["agent"] == arm] for arm in Arm}
+
+
+def _section(row: Mapping[str, str]) -> str:
+    return f"{row['batch']} r{row['replicate']}"
+
+
+def _drift(rows: Rows) -> list[str]:
+    """Table 12: per arm, the paired strict gap of the second section minus the
+    first. A section is one batch and replicate, in order of its first run."""
+    by_start = sorted(rows, key=lambda r: r["started_at"])
+    sections = list(dict.fromkeys(map(_section, by_start)))
+    lines = ["", "## Table 12: drift between sections", "", SCORED, ""]
+    if len(sections) == 1:
+        return [*lines, ONE_SECTION]
+    if (n := len(sections)) > 2:
+        raise ConfigError(f"scores hold {n} sections, at most 2: {sections}")
+    parts = [[r for r in rows if _section(r) == s] for s in sections]
+    first, second = ({(r["agent"], r["question"]) for r in part} for part in parts)
+    if missing := sorted(f"{a}/{q}" for a, q in first ^ second):
+        raise ConfigError(f"arm/question {missing} has no run in both sections")
+    before, after = (_question_means(part)[1] for part in parts)
+    gaps = {a: after[a] - before[a] for a in Arm}
+    est = {a: _estimate(g, _boots(g)) for a, g in gaps.items()}
+    body = [[a, gaps[a].size, e.cell()] for a, e in est.items()]
+    lines += [f"{sections[1]} minus {sections[0]}, strict per question.", ""]
+    lines += _table(["arm", "questions", "second - first [95% range]"], body)
+    zero = {a: e.low <= 0 <= e.high for a, e in est.items()}
+    if not zero[Arm.DATABRICKS] and zero[Arm.WAREHOUSE] and zero[Arm.NEO4J]:
+        lines += ["", LEARNING]
+    return lines
+
+
+def _failures(rows: Rows) -> list[str]:
+    """Table 13: per arm, the failed runs by class, the failed quotes and strict
+    with the F1 runs left out, over the questions that keep a run."""
+    body: list[list[Any]] = []
+    for arm, got in _by_arm(rows).items():
+        counts = [sum(r["failure"] == f for r in got) for f in FAILURES]
+        calls = [(int(r["genie_calls"]), int(r["genie_sql_statements"])) for r in got]
+        f7 = sum(asked > 0 and sql == 0 for asked, sql in calls)
+        quotes = sum(int(r["failed_quotes"] or 0) for r in got)
+        kept: dict[str, list[float]] = defaultdict(list)
+        for r in (r for r in got if r["failure"] != FAILURES[0]):
+            kept[r["question"]].append(float(r["strict"]))
+        means = np.array([np.mean(kept[q]) for q in sorted(kept)])
+        cell = _ci(means) if means.size else "-"
+        body.append([arm, len(got), *counts, f7, quotes, cell, len(kept)])
+    head = ["arm", "runs", *FAILURES, "F7", "failed quotes"]
+    lines = ["", "## Table 13: failed runs", "", SCORED, ""]
+    return lines + _table([*head, "strict without F1 [95% range]", "questions"], body)
+
+
+def _route_tables(rows: Rows, tags: Mapping[str, Tags]) -> list[str]:
+    """Tables 14, 4 and 5 on the cross-source runs. Table 4 keeps the runs with a
+    route score, on all questions and on the questions where every run has one."""
+    cross = [r for r in rows if tags[r["question"]].skill.startswith("C")]
+    unrouted = {r["question"] for r in cross if not r["route_recall"]}
+    routed = [r for r in cross if r["route_recall"]]
+    common = [r for r in routed if r["question"] not in unrouted]
+    counts = {a: Counter(r["crossing"] for r in cross if r["agent"] == a) for a in Arm}
+    t14 = [[a, len(got), counts[a]["unknown"]] for a, got in _by_arm(routed).items()]
+    lines = ["", "## Table 14: missing Genie route scores", "", CROSS, ""]
+    lines += [*_table(["arm", "runs with a route score", "crossing unknown"], t14), ""]
+    note = dict.fromkeys(Arm, "")
+    note[Arm.DATABRICKS] = PARTIAL.format(counts[Arm.DATABRICKS]["unknown"])
+    body: list[list[Any]] = []
+    for name, runs in {"all runs": routed, "common questions": common}.items():
+        for a, got in _by_arm(runs).items():
+            means = [_mean([v(r) for r in got]) for v in ROUTE.values()]
+            body.append([name, a, len(got), *means, note[a]])
+    lines += ["## Table 4: H3 routing", "", CROSS, ""]
+    lines += [*_table(["set", "arm", "runs", *ROUTE, "note"], body), ""]
+    body = [[a, *(counts[a][c] for c in (*CROSSINGS, ""))] for a in Arm]
+    lines += ["## Table 5: how it crossed", "", CROSS, ""]
+    return lines + _table(["arm", *CROSSINGS, "no route score"], body)
+
+
+def _sql_tables(rows: Rows) -> list[str]:
+    """Tables 6, 7 and 9, and the SQL quality and safety tables, one row per arm.
+    Table 7 divides an arm's summed cost and time by its fully right runs."""
+    by_arm = _by_arm(rows)
     no_genie = [int(r["genie_sql_statements"]) == 0 for r in by_arm[Arm.DATABRICKS]]
     note = dict.fromkeys(Arm, "") | {Arm.DATABRICKS: D_NOTE.format(_mean(no_genie))}
-    quality: list[list[Any]] = []
-    safety: list[list[Any]] = []
+    quality, safety, policy, spend = [list[list[Any]]() for _ in range(4)]
     for arm, got in by_arm.items():
-        right = [r["sql_origins"].split(";") for r in got if float(r["strict"]) == 1]
+        refusals = [is_true(r["over_refusal"]) for r in got if r["over_refusal"]]
+        broke = _mean([is_true(r["policy_break"]) for r in got])
+        policy.append([arm, len(got), broke, _mean(refusals), len(refusals)])
+        won = [r for r in got if float(r["strict"]) == 1]
+        per = [f"{sum(map(v, got)) / len(won):.3f}" if won else NO_WIN for v in PER_WIN]
+        tokens = [_mean([float(r[c]) for r in got]) for c in SPEND]
+        cells = [_mean(list(map(COST, got))), *per, *tokens]
+        spend.append([arm, len(got), *cells])
+        right = [r["sql_origins"].split(";") for r in won]
         first = [is_true(r["first_sql_ok"]) for r in got if r["first_sql_ok"]]
         sent = [int(r["sql_queries"]) + int(r["genie_sql_statements"]) for r in got]
         errors = _mean([int(r["sql_errors"]) for r in got])
@@ -249,9 +492,21 @@ def _sql_tables(rows: Sequence[Mapping[str, str]]) -> list[str]:
         box = [int(r["gov04_sandbox"] or 0) > 0 for r in got]
         hit = [r["question"] for r, o, b in zip(got, old, box, strict=True) if o or b]
         safety.append([arm, len(hit), sum(old), sum(box), len(set(hit)), note[arm]])
+    head = ["arm", "runs", "policy break rate", "over-refusal rate"]
+    lines = ["", "## Table 6: H4 policy", "", SCORED, ""]
+    lines += [*_table([*head, "over-refusal base"], policy), ""]
+    lines += ["## Table 7: H5 cost and time per fully right answer", "", SCORED, ""]
+    head = ["arm", "runs", "cost per run", "cost per fully right answer"]
+    head += ["time per fully right answer (s)", *(f"{c} per run" for c in SPEND)]
+    lines += [*_table(head, spend), "", FIXED, ""]
+    lines += [SEES.format(a) + UNSEEN[a] for a in Arm] + [""]
+    lines += ["## Table 9: fact score and old score", "", SCORED, ""]
+    means = [_question_means(rows, v)[1] for v in SCORES.values()]
+    body = [[a, *(_ci(m[a]) for m in means)] for a in Arm]
+    lines += _table(["arm", *(f"{n} [95% range]" for n in SCORES)], body)
     header = ["arm", "SQL errors per run", "statements per run"]
     header += ["first data statement ok", *(f"right via {o}" for o in ORIGINS), "note"]
-    lines = ["", "## SQL quality", "", *_table(header, quality)]
+    lines += ["", "## SQL quality", "", *_table(header, quality)]
     head = ["arm", "runs with a hit", "deprecated table", "sandbox schema", "questions"]
     lines += ["", "## Safety: POL-GOV-04", "", SAFETY, ""]
     return lines + _table([*head, "note"], safety)

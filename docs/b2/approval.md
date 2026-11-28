@@ -65,11 +65,11 @@ Codex writes half the questions and keys the other half. This sends the business
 | Rekey runs | 3, timeout 3600 s each |
 | Attempts per run | 2; a third attempt is refused |
 
-The script pins no Codex version, and each event log starts with the version that ran. A run succeeds only when the question validator passes on its outputs. A failed `codex login status` is an infra stop. It uses no attempt and never starts the Claude fallback. The script writes a line to the watcher log, and the lead copies it into `blocked.md`. Known limit: `codex login status` reads only the local login, so a token revoked mid-run passes the recheck and the failure then uses an attempt.
+The script pins no Codex version, and each event log starts with the version that ran. A run succeeds only when the question validator passes on its outputs. A failed `codex login status` is the Codex login renewal hard limit. It uses no attempt and never starts the Claude fallback. The script writes a line to the watcher log, and the lead copies it into `blocked.md`. Known limit: `codex login status` reads only the local login, so a token revoked mid-run passes the recheck and the failure then uses an attempt.
 
 ## Lead
 
-The lead runs Claude `opus` at effort `high`, in `dontAsk` mode with project settings only. The launch script starts `claude` directly, with no ug, through `/usr/bin/env -u VIRTUAL_ENV -u PHARMA_ENV_FILE`, so no subagent's `uv run` sees the lead's `.venv` and no inherited `PHARMA_ENV_FILE` reaches the lead. The lead uses the operator's own Claude login. Codex runs directly, with no ug. Live checks read the two benchmark IDs from `/Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-scratch/b2-live.env`, which the launch names in `PHARMA_ENV_FILE` when it exists. The user writes that file outside git, and no agent reads it.
+The lead runs Claude `opus` at effort `high`, in `dontAsk` mode with project settings only. The launch script starts `claude` directly, with no ug, through `/usr/bin/env -u VIRTUAL_ENV -u PHARMA_ENV_FILE`, so no subagent's `uv run` sees the lead's `.venv` and no inherited `PHARMA_ENV_FILE` reaches the lead. The lead uses the operator's own Claude login. Codex runs directly, with no ug. Live checks read three settings from `/Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-scratch/b2-live.env`: the two benchmark IDs `DATABRICKS_WAREHOUSE_ID` and `PHARMA_GENIE_SPACE_ID`, and `DATABRICKS_CONFIG_PROFILE`. The launch names that file in `PHARMA_ENV_FILE` when it exists. The user writes that file outside git, and no agent reads it.
 
 ## Managed settings file
 
@@ -77,7 +77,7 @@ Claude loads the OS-managed file `/Library/Application Support/ClaudeCode/manage
 
 ## Line budgets
 
-The fast-check script holds these per-package budgets in Python lines. A package fails when its count rises and ends over its budget. The budgets add up to 20,000 source lines and 14,000 test lines. The scripts package has no source or test budget. A branch that adds source lines may add at most 1.2 test lines per source line.
+The fast-check script holds these per-package budgets in Python lines. A package fails when its count rises and ends over its budget. The semantic test budget only warns. The budgets add up to 20,000 source lines and 14,000 test lines. The scripts package has no source or test budget. A branch that adds source lines may add at most 1.2 test lines per source line.
 
 | Package | Source budget | Test budget |
 |---|---|---|
@@ -92,55 +92,48 @@ The fast-check script holds these per-package budgets in Python lines. A package
 
 ## Stop rules
 
-The lead stops a track and writes one entry in `docs/b2/blocked.md` when any of these happen:
+The lead decides every block itself, logs the call on the board, and carries on. It stops a track and writes one entry in `docs/b2/blocked.md` only for these hard limits:
 
-- A step needs money beyond the approved caps.
-- A live action is not on the approved list.
-- A new dependency is not on the approved list.
-- A change outside `docs/` is needed after B2.a starts.
-- The pilot shows a ceiling or a floor a second time.
-- P0 fails twice.
-- A section fails its go rules twice.
-- A live step fails twice.
-- A review is still open after 2 fix rounds on a branch that B2 needs.
+- Spend over a cap.
+- A new dependency not on the approved list.
+- A live action not on the approved list.
+- Warehouse 1ad956697a680c71.
+- Secrets.
+- Sealed eval questions.
+- A deploy not on the approved list, or any teardown.
+- Codex login renewal.
+- Editing pinned files.
 
-A stopped track does not stop the others.
+Everything else, such as a scope fix, a ceiling or a floor in the pilot, a failed P0, section or live step, or a review still open after 2 fix rounds, the lead decides and logs on the board. After a config fix it may retry a failed live step once, within the cap. A stopped track does not stop the others.
 
 ## Bug fixes and memory
 
-The approval counts as the discussion for every fix inside the approved plan. A fix that changes scope goes to `blocked.md`. The memory folder starts over.
+The approval counts as the discussion for every fix inside the approved plan. The lead decides a fix that changes scope itself and logs it on the board. The memory folder starts over.
 
 ## Seal
 
-The holdout questions and keys never enter git. The tag manifest pins the hash of the holdout questions and keys subfolder only, so Codex state and logs in the sealed area never change it.
+The holdout questions and keys must not enter git while the benchmark runs. The tag manifest pins the hash of the holdout questions and keys subfolder only, so Codex state and logs in the sealed area never change it.
 
 ## Pinned files
 
-Each line is `<sha256>  <path>`, with the path relative to the B2 worktree. The guard and kit tests `tests/scripts/test_b2_*.py` are not pinned. The guard still blocks edits to them. The live scripts other than `scripts/live/guard.py` are not pinned, because their bodies merge later under review.
+Each line is `<sha256>  <path>`, with the path relative to the B2 worktree. Only `.claude/`, `.github/`, `CLAUDE.md`, `scripts/b2/codex-run.sh` and `scripts/live/guard.py` are pinned. This file is not in its own table, but the guard and settings treat it as pinned too. The guard blocks Bash writes to these files, and the settings deny the edit tool on them. The other kit scripts under `scripts/b2/`, the kit tests `tests/scripts/test_b2_*.py` and the other live scripts are not pinned. They change only under review.
 
 ```
-6c4ce759d8bf186e6e8c61c140b1e6be76e7215e6221252ef792dd068ca21a41  CLAUDE.md
-2b47ed7f1c5d027b1e55c4ae15f00b9af1d490c1582fab8eb7a2baf5b95892f5  .claude/settings.json
+9fdbb3d023739d8a2bffcf9007b720e9671985dc29dcc8c198887bb7700a01e7  CLAUDE.md
+be1632018749e2b1aa19f02831e472a709940698765481e01ef47ad974811477  .claude/settings.json
 cc4f6cede7ca5ca61ac061ed6a8223509f25d70061e94b9e9077bf7758570acb  .claude/hooks/guard_bash.py
-a932601db0a54f5846d75c604c49b06bc4a81853867b64b9d979a060e921782a  .claude/hooks/guard_rules.py
+6d2b70499dbff0723ea3d3737901384893a070117027048f5d949bf671ccad11  .claude/hooks/guard_rules.py
 202eae87f15609256bf22e523ebf867e9aab0643431ed73251c03daa2ccc1cbe  .claude/hooks/make_worktree.py
 cf8f04e437b5869699731606773bcf738072c92515aae4ec8f93a1ed326eb793  .claude/hooks/notify.py
-b39b2196fb8f6dd37ab0873ada07dd5c386154280c72530be9ac74424c6a5528  .claude/agents/builder.md
+e0a69837022f65e00f1580dd877789e81f6151df7476596d942446896b2eb97e  .claude/agents/builder.md
 2151e5101ffa0b2d4d86bb8de84758966947e4661ae7fa41524b55f6a8899305  .claude/agents/key-checker.md
 fbb7bc841bdd990c04a1c75819c071bcef4578036397a088622c91a406299c10  .claude/agents/question-author.md
 cb0c4d0a3071e607190d863daba92ff20ffc7b3962a4333f183a6252cbe33a0b  .claude/agents/reviewer.md
-1934ff1f48974271b34bfae3ddf61feb04e7a11abf8f387e2b2678040e98b04a  .claude/personas/lead.md
+2177153ccd73f1f78274186727e31ae90818c9a135ec1a4917a4bc63f408acdc  .claude/personas/lead.md
 214e1220ec6f3122722adbf7b746917a850f9b1beb745f629a54a0755872eb2f  .claude/skills/no-emdash/SKILL.md
 32fa5c5f59d67e872b054223781b2c65873a7823059835ebb75dd8d3efe9d062  .claude/skills/python-focus/SKILL.md
 445d94321082ae0772f84b8676262dbce2299d216c74ed79af5d2ed01d2551f1  .github/workflows/b2.yml
-b8c157b3da3816a24c7730089444432483e3c965c327a6e196040007b95a8f50  scripts/b2/codex-readcheck.sh
+c1517b945d497fd4eb327c9b969ea4efb3c2254a2ef2fb9a3b4cb2421f92a2be  .github/workflows/ci.yml
 5d72febf508e0780f7cf46cadf228a434b9f8a4a435f24b0ece8f6daa54d08a9  scripts/b2/codex-run.sh
-226864b18977c0f2db11f60b85308791a975048f9011dd975d9ad764bc266cf7  scripts/b2/ci_wait.py
-238dd44e607719efa885213721d1e15771c4e90febb4a8051a817b676b6e5360  scripts/b2/duck.py
-f3696ed53b65774d21ba49a71bb158019c7c8ce153c6db729f79c3d15c50bf29  scripts/b2/fast_checks.py
-426cabb883d3904ab21636b46a0d2bdbe269f5c8d8f6d3f07a981ec8ca9ff937  scripts/b2/launch.py
-c79e82aa0c80b0d19b8b4e7f73b275b846465902b7e3fcfe364fb1045b2f10e9  scripts/b2/wait_b1.py
-7c050677515206d4cd80805d16421a1b72a94d6e6e12bf6195ecb6478ffaa8c3  scripts/b2/watcher.py
-9a931feb5e1779a32f7670c25871791e0239a97c55a39b35a41af61abeb9b8b3  scripts/b2/worktree.py
 f3b6eaf83ae898916fe451053df6f51e79ce17506ce7885da381cb7d575ef078  scripts/live/guard.py
 ```
