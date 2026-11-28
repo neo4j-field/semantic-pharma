@@ -24,10 +24,12 @@ Rule 3 needs no test, because the live scripts get no tests here.
 
 ```paths
 src/pharma_infra/core/openssl.py
-tests/pharma_infra/test_openssl_check.py
+tests/pharma_infra/
 scripts/live/reload_warehouses.py
 scripts/live/deploy_layers.py
 ```
+
+**Paths widened, at 18:59:58Z:** The infra tests budget is over and works as a ratchet. So the builder trims redundant tests elsewhere in `tests/pharma_infra/` to make room for the new table test. It removes only tests that another test already covers, and it changes no assertion that still runs.
 
 **Line budget:** Keep the new module to the fewest lines that meet the rules. The pinned 1.2 test ratio applies. If the fast check fails a budget or the ratio, stop before you push and report the counts. The lead then cuts or splits the branch. Do not touch `scripts/live/guard.py`, which is pinned.
 
