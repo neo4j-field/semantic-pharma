@@ -1,6 +1,6 @@
 # Fix the benchmark: B2 implementation plan
 
-**Status:** 2026-11-28T08:08:21Z. Phases 0, 1 and 2 are Complete. Phase 3 is In progress in stage O3, after the operator's kit fixes and rulings at b2 361ab55 and the kit merge `op/b2-scope` at b2 f1a5c35. The operator's B-4 go came at 07:58Z with the scope ruling file `docs/b2/inputs/scope-1128/scope-1128.md`. B-4 authoring started at 08:03Z, with both authors running. BLK-5, BLK-6 and BLK-7 are closed. `x-record-azure-fixtures`, `q-check-shapes`, `l-one-sql-tool`, `r-plan-model`, `s-compare`, `q-regenerate-data`, `l-certified-sql`, `q-business-spec-2` (B-3), `q-check-facts-2`, `r-input-manifest-2`, `q-check-mix`, `s-extract`, `c-federation-check`, `l-metadata-graph`, `r-bench-run`, `s-scores` and `q-check-rerun` have merged. Four branches are open: `q-check-floor` in Q, `l-certified-nodes` in L, `s-leak-scan` in S and `r-sealed-inputs` in R. B1 is done, so Phase 4 is In progress beside Phase 3. Its C-2 live run is Blocked on BLK-8, because the Genie space was not found. The plan turns revision 4 of the proposal in `docs/plans/fix-benchmarking.md` into phases. The operator attended Phase 0 and Phase 1. After the approval, the lead runs Phases 2 to 8 with no more questions.
+**Status:** 2026-11-28T08:18:27Z. Phases 0, 1 and 2 are Complete. Phase 3 is In progress in stage O3, after the operator's kit fixes and rulings at b2 361ab55 and the kit merge `op/b2-scope` at b2 f1a5c35. The operator's B-4 go came at 07:58Z with the scope ruling file `docs/b2/inputs/scope-1128/scope-1128.md`. B-4 authoring started at 08:03Z. The Claude author is running. The GPT half is written but paused on BLK-10, the read check. BLK-5 to BLK-8 are closed. `x-record-azure-fixtures`, `q-check-shapes`, `l-one-sql-tool`, `r-plan-model`, `s-compare`, `q-regenerate-data`, `l-certified-sql`, `q-business-spec-2` (B-3), `q-check-facts-2`, `r-input-manifest-2`, `q-check-mix`, `s-extract`, `c-federation-check`, `l-metadata-graph`, `r-bench-run`, `s-scores`, `q-check-rerun` and `q-check-floor` have merged. Four branches are open: `l-certified-nodes` in L, `s-leak-scan` in S, and `r-sealed-inputs` and `r-report-core` in R. B1 is done, so Phase 4 is In progress beside Phase 3. C-2 is done, and C-1 waits on Track S. The plan turns revision 4 of the proposal in `docs/plans/fix-benchmarking.md` into phases. The operator attended Phase 0 and Phase 1. After the approval, the lead runs Phases 2 to 8 with no more questions.
 
 ## Proposal
 
@@ -478,6 +478,7 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
 - 2026-11-28T07:33:35Z Track S: B-7 part 3 `s-scores` merged (b2 458f012). It adds the route score, the `extract` command and the new scores file. The SQL fact path and its tests are gone. The B-7 scorer is done. The B-6 and B-7 item stays open for the B1 answer schemas (`s-b1-schemas`). At 07:27:56Z the operator approved the kit fix `op/b2-scope` and held new starts until its merge checkpoint.
 - 2026-11-28T08:03:05Z Track Q: B-4 authoring started, run 1. Both authors start from b2 af6e9ce, with data manifest hash `f9650b5a…98f1`. The Claude author and the Codex authoring run started in the same turn. `q-check-rerun` is in its return check before review. `l-certified-nodes` has merged b2 and fixed the business spec, and its return check is running.
 - 2026-11-28T08:08:21Z Track Q: validator part 4 `q-check-rerun` merged (b2 2b70c20): the `--rerun` mode for the trap rerun. The validator stays open for part 5, `q-check-floor` (scope ruling R1, the arm W floor). Tracks S and R: `s-leak-scan` (R12) and `r-sealed-inputs` (R10, R11) started.
+- 2026-11-28T08:18:27Z Track Q: validator part 5 `q-check-floor` merged (b2 33d3951), adding the arm W floor (R1). The validator branches are done. Codex authoring run 1 exited 0 with the validator passing, but the read check flagged 2 files. The GPT half is paused on BLK-10. Track R: `r-report-core` started at 08:11Z.
 
 ### Phase 4: live preparation
 
@@ -495,7 +496,7 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
 
 **Checklist:**
 - [ ] C-1 B1 re-score, beside C-2.
-- [ ] C-2 federation check. The design doc gets the time budget.
+- [x] C-2 federation check. The design doc gets the time budget.
 - [ ] C-3 load and first deploy, after B-4, B-5 and C-2.
 
 **Completion criteria:**
@@ -508,6 +509,7 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
 - 2026-11-28T06:33:53Z C-2: the script body `c-federation-check` merged at b2 00d28f3. The first live run was refused before any live call, because two settings are missing. C-2 is Blocked on BLK-7. C-1 waits for the B1 answer schemas and the new scores (Track S).
 - 2026-11-28T07:58:29Z C-2: BLK-7 is closed by the operator's settings fix in the kit merge, so the lead runs the federation check once more.
 - 2026-11-28T08:00:31Z C-2: the rerun stopped in its read-only checks, because the Genie space was not found. No live work ran. C-2 is Blocked on BLK-8.
+- 2026-11-28T08:18:27Z C-2 is done. The operator closed BLK-8 with the profile fix. The federation check reran once on b2 85eacce, from 08:12:45Z to 08:16:10Z, and exited 0. The results are in `docs/b2/federation-c2.md`. The design doc fills O-3 with a 30-second budget per reference query. It fills O-4 with every feature working through federation, and O-29 with Genie spend not visible. C-1 still waits for the B1 answer schemas (Track S).
 
 ### Phase 5: pilot and seal
 
