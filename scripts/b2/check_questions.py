@@ -415,7 +415,8 @@ def schema_fails(
         if tree is not None:
             trees[i] = tree
         fails.extend(f"answer_schema.{i}.{line}" for line in fact_fails(fact, tree))
-    if len(set(parts.values())) < len(parts):
+    paths = [schema[i].sql for i in parts]
+    if len(set(paths)) < len(paths):
         fails.append("answer_schema: two facts share a sql file")
     refs = sorted(
         (i for i, p in parts.items() if not p.startswith("hop-")),
@@ -463,7 +464,8 @@ def source_fails(schema: tuple[Fact, ...], trees: dict[int, exp.Expr]) -> list[s
     fails = []
     for i, fact in enumerate(schema):
         if i in trees:
-            reads = {t.catalog.lower() for t in trees[i].find_all(exp.Table)}
+            tables = trees[i].find_all(exp.Table)
+            reads = {(t.catalog or t.db).lower() for t in tables}
             if ("knowledge" in reads) != (fact.key_source == "spec"):
                 fails.append(
                     f"answer_schema.{i}.key_source: a spec query reads knowledge, "

@@ -549,6 +549,17 @@ MIS = {"sql": "sql/QID.mis-1.sql", "fact": "total_units", "reading": "r", "outpu
             ],
         ),
         (
+            _q(answer_schema=[FACT | {"sql": "a.sql"}, DATE_FACT | {"sql": "b.sql"}]),
+            [
+                Q + "answer_schema.0.sql: file is missing",
+                Q + "answer_schema.1.sql: file is missing",
+                Q + "answer_schema.0.sql: should be sql/CQ01.ref.sql",
+                Q + "answer_schema.1.sql: should be sql/CQ01.ref-2.sql",
+                Q + OPEN,
+                Q + "duckdb_seconds: needs one entry per ref and hop file",
+            ],
+        ),
+        (
             _q(
                 answer_schema=[FACT, DATE_FACT, HOP | {"sql": "sql/QID.hop-2.sql"}],
                 duckdb_seconds={"ref": 1, "ref-2": 1, "hop-2": 1},
@@ -610,6 +621,7 @@ KNOWS = "SELECT x FROM knowledge.main.decisions"
     ("build", "lines"),
     [
         (_q(KNOWS), [Q + SOURCE]),
+        (_q("SELECT x FROM knowledge.decisions"), [Q + SOURCE]),
         (_q(KNOWS, **_fact(key_source="spec")), []),
         (_q(**_fact(key_source="spec")), [Q + SOURCE]),
         (
