@@ -51,6 +51,22 @@ Worktrees kept: the three builder worktrees under `~/projects/neo4j-field/semant
 - **Builder environment:** builder worktrees have no `data/manifest.json`, so validator rules checked table membership only against a test manifest. Every fast check warns that `VIRTUAL_ENV` points at the lead's `.venv`.
 - **Denied lead commands this stage, not retried:** `ps -o ... -p <pids>` and `git ls-remote origin <ref>`.
 
+## Suggestions for the builder workflow
+
+These are for the operator to weigh with the kit fixes. Each one changes a setup file pinned in `docs/b2/approval.md`, a fixed script or an agent file. The lead makes none of them.
+
+1. **Print the line counts in the fast check.** Builders learned they were over budget, or over the test ratio, only when the check failed. `r-input-manifest` took three fast check runs and a scope cut. The fast check could print each touched package's source and test counts, plus the net change against `b2`. The board's totals line would then have real numbers.
+2. **Say "net zero" in the brief, with the deletions named.** The eval, semantic and data packages are far over budget. A brief for one of those packages could name the dead code the builder should delete. Its paths block would then cover that code from the start. `r-input-manifest` needed its paths widened mid-branch.
+3. **Let the fast check wait for a slot.** Exit 3 sends the builder back to retry with no backoff, and a merge wave fills both slots. A built-in wait with a deadline would save tool calls, and so would a third slot.
+4. **Stop builders merging `b2` while they wait.** `q-check-facts` merged `b2` four times while it waited on CI. Each merge costs a CI run and a clean-merge check. A builder could merge `b2` only when the lead asks, at step 7.
+5. **Script the return check and the clean-merge check.** The lead runs the step 4 checks by hand for each merge commit back to R. A fixed `scripts/b2/` script could print pass or fail for each rule. It would also remove a source of lead mistakes.
+6. **List the allowed command shapes in the builder agent file.** Builders lost many tool calls to denied commands: pipes, `; echo` chains, `git grep -A`, `python -c`, shell variables, `cd .venv`, `ps -axo` and subshells. A short list of the shapes that run would stop most of them. The deny rule could also allow `git grep -A` and `-B`, which are read only.
+7. **Fix the builder environment.** The WorktreeCreate hook could link `data/manifest.json` into each worktree, so the validator checks table membership against the real manifest. The launch env could unset `VIRTUAL_ENV` for subagents, which would stop the warning on every fast check.
+8. **Make the test-first rule checkable.** `q-check-facts` wrote its tests after the code. The builder report could give the SHA of the failing-test commit, and the reviewer could check that it comes before the code commit.
+9. **Let a reviewer pass a one-line fix.** `q-business-spec` used a whole fix round, with a fresh reviewer, on a hyphen in one pattern. A reviewer could mark a finding "nit, fix before merge". The lead would then check only that diff, and no round would be spent.
+10. **Give the lead the read-only commands it needs.** The lead rules say to check stalls with `ps -o ... -p <pid>`, and that command is denied. `git ls-remote origin <ref>` is also denied, so the lead cannot confirm a builder's push. Allowing both read-only commands would let the lead follow its own rules.
+11. **Ask for a size estimate in the builder report.** `q-check-facts` came in at 301 lines against about 180. A builder that sees it will pass 1.5 times the brief's estimate could report back before it finishes. The lead could then cut scope early.
+
 ## Next stage plan
 
 1. Read the operator's rulings and kit fixes, then the board, the audit log and `blocked.md`.
