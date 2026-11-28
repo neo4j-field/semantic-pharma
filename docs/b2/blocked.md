@@ -23,6 +23,17 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 
 ## Open
 
+### BLK-20 2026-11-28T18:28:12Z C-3 reload failed twice: the Fabric SQL driver cannot load OpenSSL
+
+- **What happened:** The lead reran `uv run python scripts/live/reload_warehouses.py` on b2 6a03bc4, whose CI is green, after the fix `x-fabric-op-poll` merged. `pharma-load databricks` loaded 29 tables (`data/load-logs/databricks-20261128T182256Z.json`). `pharma-load fabric` loaded 14 tables and refreshed the SQL endpoint (`data/load-logs/fabric-20261128T182731Z.json`). Then `pharma-load verify` failed when it opened the Fabric SQL connection in `src/pharma_load/engines.py:135`: `mssql_python.exceptions.OperationalError: Driver Error: Client unable to establish connection; DDBC Error: [Microsoft]SSL Provider: [OpenSSL library could not be loaded, make sure OpenSSL 1.0, 1.1, or 3.0 is installed]`. The script exited 1.
+- **Why it is a stop:** It is the reload step's second failure, after the 17:56Z failure on the Fabric operation poll. A live step that fails twice is a stop rule.
+- **What the lead knows:** `mssql-python` is 1.18.0 in both the `b2` and `main` lock files, so the package did not change. The OpenSSL library the driver loads is a machine or environment matter, outside the repo. The lead's `ls` of the Homebrew OpenSSL folder was denied, so it did not look further.
+- **Effect:** Both warehouses now hold the reloaded data, but the row counts are not verified. The Databricks comments, tags, constraints, masks and row filters are gone until the deploy runs. The deploy's live key check opens Fabric SQL through `fabric_sql` in `scripts/live/deploy_layers.py:184`, so it would hit the same error. The deploy therefore waits on this entry too. No arm D run can start until the deploy has run.
+- **What goes on meanwhile:** The Aura reset does not use the Fabric driver, so the lead runs `reset_aura.py` now. That can close BLK-18. Every offline track goes on.
+- **Needs from the operator:** Make OpenSSL 3 loadable by `mssql_python` in the B2 launch env, for example with `brew install openssl@3`, or say what B1 used. Then rule one of these:
+  - (a) The lead runs the reload once more. That is a third attempt, so it needs your yes.
+  - (b) You accept the two loads as done, and the lead goes on to the deploy, which runs the live key check on the reloaded data. There is no verify-only live script.
+
 ### BLK-19 2026-11-28T17:13:08Z C-3 live steps refused: the live env lacks the load and Neo4j settings
 
 **Closed 2026-11-28T17:53:52Z** by the lead, on the answer stamped 17:53Z below. C-3 resumes in order: the reload, the deploy with its live key check, then the reset.
