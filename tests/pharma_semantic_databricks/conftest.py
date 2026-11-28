@@ -352,11 +352,6 @@ class PlanGraph:
                 ],
                 "applies_to": self.ends("APPLIES_TO:Policy->Role", key),
                 "permits": self.ends("PERMITS:Policy->Role", key),
-                "status_tables": [
-                    {"table": fq, "status": t["status"]}
-                    for fq, t in sorted(self.nodes("Table").items())
-                    if t["status"] in p["tableStatus"]
-                ],
             }
             for key, p in self.nodes("Policy").items()
         ]

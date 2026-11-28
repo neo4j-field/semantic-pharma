@@ -118,6 +118,7 @@ STOPWORDS = frozenset(
         "you",
     }
 )
+# fmt: on
 """Words too common to tie a question to a concept or a prior decision. The
 list holds both spellings of words ``_words`` strips an ``s`` from."""
 
@@ -222,7 +223,6 @@ def context_policies(
     restricts, and ``permits`` the roles an ``allow_only`` policy lets see the
     rows. ``applies_to`` lists the roles the policy applies to, and
     ``applies_to_role`` says whether the requester role is one of them.
-    ``status_tables`` lists every table that holds a status the policy names.
     """
     status = {t["table"]: t.get("status") for t in tables}
     out = []
@@ -256,7 +256,6 @@ def context_policies(
                 "permits": p["permits"],
                 "source_agreement": p["source_agreement"],
                 "alternative": p["alternative"],
-                "status_tables": p["status_tables"],
             }
         )
     return out

@@ -217,7 +217,6 @@ RETURN r.name AS role
 ORDER BY role
 
 // name: policy_rules
-// status_tables lists every table that holds a status the policy names.
 CYPHER 25
 MATCH (p:Policy)
 RETURN p.id AS policy,
@@ -247,11 +246,5 @@ RETURN p.id AS policy,
          MATCH (p)-[:PERMITS]->(r:Role)
          WITH r ORDER BY r.name
          RETURN r.name
-       } AS permits,
-       COLLECT {
-         MATCH (t:Table)
-         WHERE t.status IN p.tableStatus
-         WITH t ORDER BY t.fqName
-         RETURN {table: t.fqName, status: t.status}
-       } AS status_tables
+       } AS permits
 ORDER BY policy

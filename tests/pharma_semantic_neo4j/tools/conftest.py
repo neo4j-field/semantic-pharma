@@ -28,7 +28,6 @@ CONTEXT_POLICY_KEYS = {
     "permits",
     "source_agreement",
     "alternative",
-    "status_tables",
 }
 DECISION_KEYS = {
     "id",
@@ -93,7 +92,6 @@ POLICIES: list[dict[str, Any]] = [
         "columns": [],
         "applies_to": ["COMP_ANALYST", "FIELD_SALES"],
         "permits": [],
-        "status_tables": [],
     },
     {
         "policy": "POL-PHI-02",
@@ -108,7 +106,6 @@ POLICIES: list[dict[str, Any]] = [
         "columns": [{"table": "pharma_demo.raw_3p.pathpt_lvl", "column": "pat_id"}],
         "applies_to": ["COMP_ANALYST", "MARKET_ACCESS"],
         "permits": [],
-        "status_tables": [],
     },
     {
         "policy": "POL-GOV-04",
@@ -118,15 +115,11 @@ POLICIES: list[dict[str, Any]] = [
         "source_agreement": "Governance",
         "alternative": "list_deprecated_tables",
         "purposes": ["any"],
-        "table_status": ["deprecated", "sandbox"],
+        "table_status": ["deprecated"],
         "tables": [],
         "columns": [],
         "applies_to": ["COMP_ANALYST", "MARKET_ACCESS"],
         "permits": [],
-        "status_tables": [
-            {"table": "pharma_demo.mart.old_share", "status": "deprecated"},
-            {"table": "pharma_demo.sandbox.pull_for_jen", "status": "sandbox"},
-        ],
     },
     {
         "policy": "POL-ACC-05",
@@ -141,7 +134,6 @@ POLICIES: list[dict[str, Any]] = [
         "columns": [],
         "applies_to": ["COMP_ANALYST", "MARKET_ACCESS"],
         "permits": ["MARKET_ACCESS"],
-        "status_tables": [],
     },
     {
         "policy": "POL-EXP-06",
@@ -156,6 +148,5 @@ POLICIES: list[dict[str, Any]] = [
         "columns": [],
         "applies_to": ["COMP_ANALYST"],
         "permits": [],
-        "status_tables": [],
     },
 ]
