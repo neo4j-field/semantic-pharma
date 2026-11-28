@@ -108,7 +108,7 @@ POLICIES: list[dict[str, Any]] = [
         "tables": [],
         "columns": [{"table": "pharma_demo.raw_3p.pathpt_lvl", "column": "pat_id"}],
         "status_tables": [],
-        "applies_to":["COMP_ANALYST", "MARKET_ACCESS"],
+        "applies_to": ["COMP_ANALYST", "MARKET_ACCESS"],
         "permits": [],
     },
     {

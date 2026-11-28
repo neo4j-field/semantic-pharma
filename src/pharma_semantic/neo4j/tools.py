@@ -66,10 +66,12 @@ class Truncatable:
     truncated: bool
 
 
-def _text(args: Mapping[str, Any], name: str) -> str:
+def _text(args: Mapping[str, Any], name: str, required: bool = True) -> str | None:
     value = args.get(name)
     if value is None or value == "":
-        raise ToolInputError(f"missing required input {name!r}")
+        if required:
+            raise ToolInputError(f"missing required input {name!r}")
+        return None
     if not isinstance(value, str):
         raise ToolInputError(f"input {name!r} must be a string")
     return value
@@ -132,6 +134,7 @@ class NeoTools:
     def _get_context(self, args: Mapping[str, Any]) -> dict[str, Any]:
         question = _text(args, "question")
         role = _text(args, "role")
+        assert question is not None and role is not None
         text = f"{question} {' '.join(_focus(args))}"
         terms = self._read("context_terms")
         names = rank_concepts(text, terms)
@@ -201,6 +204,7 @@ class NeoTools:
 
     def _reference(self, args: Mapping[str, Any]) -> Truncatable | dict[str, Any]:
         set_name = _text(args, "set_name")
+        assert set_name is not None
         key = args.get("key")
         key = None if key is None or key == "" else str(key)
         sets = {r["name"]: r for r in self._read("reference_sets")}
@@ -238,6 +242,7 @@ class NeoTools:
             raise ToolInputError("input 'tables' must be a list of strings")
         requested_role = _text(args, "role")
         purpose = _text(args, "purpose")
+        assert requested_role is not None and purpose is not None
         for name, value in (("role", requested_role), ("purpose", purpose)):
             if not value.strip(INPUT_WHITESPACE):
                 raise ToolInputError(f"missing required input {name!r}")

@@ -118,7 +118,6 @@ STOPWORDS = frozenset(
         "you",
     }
 )
-# fmt: on
 """Words too common to tie a question to a concept or a prior decision. The
 list holds both spellings of words ``_words`` strips an ``s`` from."""
 
@@ -217,10 +216,9 @@ def context_policies(
     or a table status, with the context tables each one restricts, plus every
     policy that names no table or column.
 
-    A policy that names no table, column or table status, such as the agent
-    operating limits, holds for every question, so it is always listed, with no
-    tables. A policy that names a table status is always listed, with
-    ``status_tables``, every table that holds one of its statuses. ``columns`` names the columns of the context tables the policy
+    A policy that names no table or column, such as the agent operating limits,
+    is always listed. ``status_tables`` lists the tables that hold a status the
+    policy names. ``columns`` names the columns of the context tables the policy
     restricts, and ``permits`` the roles an ``allow_only`` policy lets see the
     rows. ``applies_to`` lists the roles the policy applies to, and
     ``applies_to_role`` says whether the requester role is one of them.
