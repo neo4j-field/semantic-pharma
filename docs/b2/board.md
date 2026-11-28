@@ -3,6 +3,7 @@
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
 | wp/q-check-mix | Q (B-4 tooling, validator part 3) | docs/b2/briefs/q-check-mix.md | scripts/b2/check_questions.py, its test | building | - | 0 |
+| wp/l-metadata-graph | L (B-5 part 3) | docs/b2/briefs/l-metadata-graph.md | pharma_semantic/neo4j/; semantic/neo4j/; shared/tool_contract.py; agent/prompts.py; eval/config/arms.yaml; contracts/tools.md; tests/pharma_eval/test_tools.py | building | - | 0 |
 | wp/r-bench-run | R (B-9 part 3) | docs/b2/briefs/r-bench-run.md | pharma_eval/bench.py; agent cli, cli_options, plan, manifest, runner; docs/pipeline.md, docs/walkthrough.md; tests/pharma_eval/ | building | - | 0 |
 | wp/s-extract | S (B-6, B-7 part 2) | docs/b2/briefs/s-extract.md | scoring/ extract, grader, compare, cli, scores, sql_facts, scoring_files; eval/grader/; their tests | building | - | 0 |
 
@@ -12,7 +13,7 @@
 
 **Queued, Track Q:** `q-check-rerun` follows `q-check-mix` on the same file. `docs/b2/author-examples.md` is written. `q-check-shapes` merged at b2 dce811b. `q-regenerate-data` merged at b2 c8e530f, and the live data run is done (manifest hash `f9650b5a…98f1`). Authoring starts after the business spec, the validator through `q-check-mix` and the author examples.
 
-**Queued, Tracks R and L:** `l-one-sql-tool` merged at b2 aabde3b. `l-certified-sql` merged at b2 a8bf6de. `r-plan-model` merged at b2 3641423. Next in L: the metadata-only graph. `r-input-manifest-2` merged at b2 642ebc3. Next in R: the `pharma-bench` command branch.
+**Queued, Tracks R and L:** `l-one-sql-tool` merged at b2 aabde3b. `l-certified-sql` merged at b2 a8bf6de. `r-plan-model` merged at b2 3641423. `l-metadata-graph` is building. Next in L: `l-certified-nodes` (certified query nodes, `get_context` output, the knowledge text that names the dropped tools). Lead docs fix after `r-bench-run` and `l-metadata-graph` merge: the walkthrough lines on `supply.py` and the arm N tool list. `r-input-manifest-2` merged at b2 642ebc3. Next in R: the `pharma-bench` command branch.
 
 **Queued, Track S:** `s-compare` merged at b2 032b3fa. Next: the extractor, the route score and the B1 answer schemas.
 
