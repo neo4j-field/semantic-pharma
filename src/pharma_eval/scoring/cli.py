@@ -5,14 +5,12 @@ pharma-score audit --results-dir eval/results/B1 [--query-history-csv history.cs
 pharma-score scores --results-dir eval/results/B1
 pharma-score report --results-dir eval/results/B1
 pharma-score holdout-audit --results-dir eval/results/B1
-pharma-score replay-grader --original-dir <experiment-1-conversation>  # the gateway
 """
 
 from __future__ import annotations
 
 import argparse
 import csv
-import json
 import sys
 from collections import Counter
 from collections.abc import Mapping, Sequence
@@ -27,7 +25,7 @@ from pharma_eval.agent.llm import (
     LLMError,
     LLMRequestError,
 )
-from pharma_eval.questions import Question, load_questions
+from pharma_eval.questions import Question
 from pharma_eval.records import RunRecord, read_runs
 from pharma_eval.scoring.auditor import (
     Auditor,
@@ -43,7 +41,6 @@ from pharma_eval.scoring.grader import (
     GradeResult,
 )
 from pharma_eval.scoring.holdout_audit import AuditInputs, holdout_audit
-from pharma_eval.scoring.replay import OriginalRun, replay_grader
 from pharma_eval.scoring.report import build_report
 from pharma_eval.scoring.scores import (
     ScoreInputs,
@@ -58,7 +55,6 @@ from pharma_eval.scoring.scoring_files import (
     DEFAULT_HOLDOUT_QUESTIONS as DEFAULT_HOLDOUT_QUESTIONS,
 )
 from pharma_eval.scoring.scoring_files import (
-    _key,
     _run_resources,
     holdout_path,
     key_files,
@@ -80,7 +76,6 @@ from pharma_semantic.shared.cli_common import (
 from pharma_settings import EnvFileError
 from pharma_settings.resources import DEFAULT_NAMES
 
-ORIGINAL_KEY = Path("inputs/golden_answers.json")
 DEV_PREFIX = "DEV"
 
 
@@ -295,23 +290,10 @@ def _require_grades(
         )
 
 
-# Files the removed checker, fact grader and human review wrote. scores no
-# longer reads them and leaves them on disk.
-OLD_SCORE_FILES = (
-    "checks.jsonl",
-    "fact_grades.jsonl",
-    "human_review.csv",
-    "human_review_key.csv",
-)
-
-
 def cmd_scores(args: argparse.Namespace) -> int:
     """Every latest run's grader score, capped by its SQL. The key is read like
     grade reads it, so a run with no key entry stops scores before it writes."""
     d = args.results_dir
-    old = [name for name in OLD_SCORE_FILES if (d / name).exists()]
-    if old:
-        print(f"note: scores ignores {', '.join(old)} in {d}", file=sys.stderr)
     question_map = questions(args.questions)
     records = runs(d)
     answer_keys = keys(args, records)
@@ -363,30 +345,6 @@ def cmd_holdout_audit(args: argparse.Namespace) -> int:
     report = holdout_audit(inputs, lambda records: keys(key_args, records))
     print(report.format())
     return EXIT_OK if report.passed else EXIT_FAILED
-
-
-def _original_key(args: argparse.Namespace) -> dict[str, Any]:
-    key, _ = _key(args.key or args.original_dir / ORIGINAL_KEY)
-    return key
-
-
-def cmd_replay_grader(args: argparse.Namespace) -> int:
-    qset = load_questions(args.questions[0])
-    out_path: Path = args.out
-
-    def save(run: OriginalRun, result: GradeResult) -> None:
-        with out_path.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps(_grade_row(run.run_id, result)) + "\n")
-        print(
-            f"{run.question_id} {run.agent} {run.run_id}: {result.score:g}", flush=True
-        )
-
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    report = replay_grader(
-        args.original_dir, qset, _original_key(args), _grader(args), on_grade=save
-    )
-    print(report.format("grader replay"))
-    return EXIT_OK
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -479,20 +437,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="allow a missing report.md; an existing one is still scanned",
     )
     p.set_defaults(func=cmd_holdout_audit)
-
-    p = sub.add_parser("replay-grader", help="replay experiment 1 through the grader")
-    p.add_argument("--original-dir", type=Path, required=True)
-    p.add_argument(
-        "--key", type=Path, help="default: <original-dir>/" + str(ORIGINAL_KEY)
-    )
-    questions(p)
-    grading(p)
-    p.add_argument(
-        "--out",
-        type=Path,
-        default=Path("eval/results/replay/grader_replay.jsonl"),
-    )
-    p.set_defaults(func=cmd_replay_grader)
     return parser
 
 
