@@ -8,13 +8,17 @@ settings.
 
 For an allowed pair it calls guard.require_ready(), then require_openssl3(),
 then load_env(). It then refuses the shared warehouse as the configured
-warehouse, with one refusal line and exit 2. Last, it prints the command and the
-argv it forwards, from the subcommand on, and calls the command's entry function
-in-process with that argv. It never prints an env value.
+warehouse, with one refusal line and exit 2. It also refuses a set
+DATABRICKS_HTTP_PATH, to any value, the same way. The harness builds the path
+from the warehouse id, and a stray path could point at the shared warehouse.
+Last, it prints the command and the argv it forwards, from the subcommand on,
+and calls the command's entry function in-process with that argv. It never
+prints an env value.
 
-Exit codes: 2 for a refused pair or the shared warehouse. 1 when the guard
-refuses. Otherwise the entry function's return code, unchanged. A SystemExit
-from the entry function passes through as it is.
+Exit codes: 2 for a refused pair, the shared warehouse or a set
+DATABRICKS_HTTP_PATH. 1 when the guard refuses. Otherwise the entry function's
+return code, unchanged. A SystemExit from the entry function passes through as
+it is.
 """
 
 import os
@@ -34,6 +38,7 @@ from pharma_infra.databricks.warehouse import SHARED_WAREHOUSE_ID
 from pharma_settings import load_env
 
 WAREHOUSE_ENV = DATABRICKS_ENV_DEFAULTS["warehouse_id_env"]
+PATH_ENV = DATABRICKS_ENV_DEFAULTS["http_path_env"]
 ALLOWED = {
     ("pharma-bench", "manifest"),
     ("pharma-bench", "run"),
@@ -62,6 +67,8 @@ def main() -> None:
     load_env()
     if os.environ.get(WAREHOUSE_ENV) == SHARED_WAREHOUSE_ID:
         refuse(f"{WAREHOUSE_ENV} is the shared warehouse")
+    if PATH_ENV in os.environ:
+        refuse(f"{PATH_ENV} is set; unset it, the path comes from {WAREHOUSE_ENV}")
     print(f"bench: {command} {shlex.join(forwarded)}")
     sys.exit(ENTRIES[command](forwarded))
 
