@@ -467,11 +467,11 @@ Step C-5 runs offline, but it comes after the pilot (scope ruling R13, 2026-11-2
 | C-1 B1 re-score | Agreement table, per-question spread for the power check | B-6, B-7, B1 done |
 | C-2 Federation check | Metric views and Genie over the foreign tables, a recursive BOM walk, query time and cost. The design doc gets the time budget and the exposure table gets any missing feature | B1 done |
 | C-3 Load and first deploy | New data loaded on both platforms, both layers built and deployed, Genie redeployed, Aura reset | B-4, B-5, C-2 |
-| C-4 Dev pilot | 24 runs on the dev questions, scored, with the pilot rules applied. On a ceiling, the pilot never reruns. An unbuilt rare branch is a stop with one `blocked.md` entry (scope ruling R17, 2026-11-28) | C-3, B-7, B-9 |
-| C-5 Seal and hash | No draw. All 40 scored questions stay in the git-ignored sealed folder, and the lead records their hash. They are committed under `docs/b2/questions/` after the last scored run. The leak check is the G5 scan at the tag, not a holdout audit wired to layer merges (scope rulings R9, R10 and R12, 2026-11-28) | C-4 |
+| C-4 Dev pilot | 24 runs on the dev questions, scored, with the pilot rules applied. A ceiling or a floor stops the track with one `blocked.md` entry, and the pilot never reruns (scope ruling R17, 2026-11-28) | C-3, B-7, B-9 |
+| C-5 Seal and hash | No draw. All 40 scored questions stay in the git-ignored sealed folder, and the lead records their hash. They are committed under `docs/b2/questions/` after the last scored run and the second-model check. The leak check is the G5 scan at the tag, not a holdout audit wired to layer merges (scope rulings R9, R10 and R12, 2026-11-28) | C-4 |
 | C-6 removed | Removed. Gap fixes apply to dev questions only (scope ruling R13, 2026-11-28) | |
 | C-7 Final deploy | Layers rebuilt and deployed, Genie redeployed, Aura reset, live key check passes | C-5 |
-| C-8 Tag | Tag `b2-start` and the manifest, with every condition in section 5.4 met | C-7, B-8, B-9 |
+| C-8 Tag | Tag `b2-start` and the manifest, with every tag condition in `docs/b2/design.md` met (scope ruling R18, 2026-11-28) | C-7, B-8, B-9 |
 | C-9 P0 | P0 passes its go rules at the tag | C-8 |
 | C-10 B2.a | 120 runs, scored, audited, section report | C-9 |
 | C-11 B2.b | 120 runs, scored, audited, section report | C-10 |
