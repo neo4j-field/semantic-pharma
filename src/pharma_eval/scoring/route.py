@@ -31,6 +31,7 @@ from sqlglot import exp
 
 from pharma_eval.agent.config import ConfigError
 from pharma_eval.records import ExecutedStatement
+from pharma_eval.scoring.auditor import AuditPolicy
 from pharma_eval.scoring.compare import _statements, _uses
 from pharma_semantic.shared.knowledge import REPO_KNOWLEDGE_DIR
 from pharma_semantic.shared.tool_contract import Platform
@@ -119,28 +120,19 @@ def _same(pattern: object, node: object) -> bool:
     if isinstance(pattern, exp.Placeholder):
         return isinstance(node, exp.Literal | exp.Null | exp.Placeholder)
     if isinstance(pattern, list):
-        return (
-            isinstance(node, list)
-            and len(pattern) == len(node)
-            and all(map(_same, pattern, node))
-        )
+        same = isinstance(node, list) and len(pattern) == len(node)
+        return same and all(map(_same, pattern, node))
     if isinstance(pattern, exp.Expr):
-        keys = pattern.args.keys() | (
-            node.args.keys() if isinstance(node, exp.Expr) else set()
-        )
-        return type(pattern) is type(node) and all(
-            _same(pattern.args.get(k), node.args.get(k)) for k in keys
-        )
+        args = node.args if isinstance(node, exp.Expr) else {}
+        pairs = ((pattern.args.get(k), args.get(k)) for k in pattern.args.keys() | args)
+        return type(pattern) is type(node) and all(_same(*pair) for pair in pairs)
     return pattern == node
 
 
 def _calls(tree: exp.Expr) -> set[str]:
     """The names of the table functions a tree calls in its FROM."""
-    return {
-        t.this.name.casefold()
-        for t in tree.find_all(exp.Table)
-        if isinstance(t.this, exp.Anonymous)
-    }
+    tables = tree.find_all(exp.Table)
+    return {t.this.name.casefold() for t in tables if isinstance(t.this, exp.Anonymous)}
 
 
 def _crossing(uses: bool, other: list[frozenset[str]]) -> str:
@@ -168,21 +160,21 @@ def _reads(
         if same := [c.tables for c in _certified() if _same(c.tree, norm)]:
             yield same, frozenset()
             continue
-        calls = _calls(tree)
-        used = [c.tables for c in _certified() if c.name in calls]
+        used = [c.tables for c in _certified() if c.name in _calls(tree)]
         yield used, _tables(tree, statement.platform)
 
 
 def sql_use(statements: Sequence[ExecutedStatement]) -> tuple[bool | None, str]:
     """Whether the first data statement by started_at succeeded, None with no data
     statement, and the run's SQL origins sorted and joined with ";". A data
-    statement names a table outside a lookup, or does not parse."""
-    sent = [
-        s for s in sorted(statements, key=lambda s: s.started_at) if s.agent_written
-    ]
-    parts = [[_uses(tree) for tree in _statements(s.sql)] for s in sent]
+    statement names a table outside a lookup, or does not parse. A metadata tool's
+    statement is never one."""
+    ordered = sorted(statements, key=lambda s: s.started_at)
+    sent = [s for s in ordered if s.agent_written]
+    read = [s for s in sent if s.tool not in AuditPolicy.metadata_tools]
+    parts = [[_uses(tree) for tree in _statements(s.sql)] for s in read]
     data = [not p or any(names for lookup, names in p if not lookup) for p in parts]
-    first = next((s.error is None for s, d in zip(sent, data, strict=True) if d), None)
+    first = next((s.error is None for s, d in zip(read, data, strict=True) if d), None)
     origins = {"certified" if any(u for u, _ in _reads(s)) else s.source for s in sent}
     return first, ";".join(sorted(origins))
 
@@ -197,11 +189,10 @@ def route_score(
         return RouteScore(None, None, "unknown")
     used: list[frozenset[str]] = []
     other: list[frozenset[str]] = []
-    for statement in statements:
-        if statement.agent_written:
-            for certified, tables in _reads(statement):
-                used += certified
-                other.append(tables)
+    for statement in (s for s in statements if s.agent_written):
+        for certified, tables in _reads(statement):
+            used += certified
+            other.append(tables)
     read = frozenset().union(*used, *other)
     record = [t for tables in route_key.tables_of_record.values() for t in tables]
     recall = sum(t in read for t in record) / len(record) if record else None

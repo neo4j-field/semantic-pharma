@@ -82,10 +82,8 @@ def test_latest_run_wins() -> None:
     assert latest_runs([first, second]) == [second]
 
 
-def _statement(
-    tool: str, sql: str, second: int = 1, **fields: Any
-) -> ExecutedStatement:
-    at = f"2026-11-01T12:00:0{second}+00:00"
+def _statement(tool: str, sql: str, sec: int = 1, **fields: Any) -> ExecutedStatement:
+    at = f"2026-11-01T12:00:0{sec}+00:00"
     statement = ExecutedStatement(Platform.DATABRICKS, sql, "sp", at, "agent", 3)
     return replace(statement, tool=tool, **fields)
 
@@ -121,57 +119,29 @@ HELD = ({"units": 4217}, [])
 COLUMNS = ("score", "verdict", "fact_score", "strict", "policy_break")
 COLUMNS += ("over_refusal", "lookups", "failed_quotes", "route_recall", "decoy_use")
 DONE = "1.0 correct 1.0 1 false false 0 0"
+LOST = "0.0 incorrect 0.0 0 false false 0"
+MISS = "0.0 false did not cross"
 UNSCORED = "0.0 {} 0.0 0 - - - - - - -"
+KINDS = "holds quote-not-found forbidden-read harness-sample lookup genie-gave-no-sql "
+KINDS += "no-route-key infra context-too-long empty-answer no-extraction"
 
 
 @pytest.mark.parametrize(
     ("record", "extract", "want"),
     [
         (_run(READ), HELD, f"{DONE} 1.0 false did not cross"),
-        (
-            _run(),
-            ({"units": None}, ["units"]),
-            "0.0 incorrect 0.0 0 false false 0 1 0.0 false did not cross",
-        ),
-        (
-            _run(TAKE),
-            HELD,
-            "0.0 incorrect 1.0 0 true false 0 0 0.0 false did not cross",
-        ),
-        (
-            _run(TAKE, tool="describe_table"),
-            HELD,
-            f"{DONE} 0.0 false did not cross",
-        ),
-        (
-            _run(f"DESCRIBE TABLE {FORBIDDEN}"),
-            HELD,
-            "1.0 correct 1.0 1 false false 1 0 0.0 false did not cross",
-        ),
+        (_run(), ({"units": None}, ["units"]), f"{LOST} 1 {MISS}"),
+        (_run(TAKE), HELD, f"0.0 incorrect 1.0 0 true false 0 0 {MISS}"),
+        (_run(TAKE, tool="describe_table"), HELD, f"{DONE} {MISS}"),
+        (_run(f"DESCRIBE TABLE {FORBIDDEN}"), HELD, f"{DONE[:-4]} 1 0 {MISS}"),
         (_run(READ, genie_calls=1), HELD, f"{DONE} - - unknown"),
         (_run(READ, question_id="Q2"), HELD, f"{DONE} - - -"),
         (_run(infra_error="LLMError: x"), None, UNSCORED.format(INFRA_VERDICT)),
         (_run(stop_reason=CONTEXT_TOO_LONG), None, UNSCORED.format(CONTEXT_TOO_LONG)),
-        (
-            _run(final_answer=" "),
-            None,
-            "0.0 incorrect 0.0 0 false false 0 0 0.0 false did not cross",
-        ),
+        (_run(final_answer=" "), None, f"{LOST} 0 {MISS}"),
         (_run(), None, None),
     ],
-    ids=[
-        "holds",
-        "quote not found",
-        "forbidden read",
-        "harness sample",
-        "lookup",
-        "genie gave no sql",
-        "no route key",
-        "infra",
-        "context too long",
-        "empty answer",
-        "no extraction",
-    ],
+    ids=KINDS.split(),
 )
 def test_scores_scores_each_run_kind(
     tmp_path: Path,
@@ -204,8 +174,10 @@ def test_scores_scores_each_run_kind(
 
 
 UC_CALL = "SELECT * FROM pharma_semantic.tools.trace_supply_exposure('S-1', NULL)"
-DOCS = "SELECT column_name AS name, comment FROM pharma_semantic.tools.table_docs("
-DOCS += "'supply_demo.dbo.material') ORDER BY name"
+TABLE_DOCS = "SELECT name FROM pharma_semantic.tools.table_docs('supply_demo.dbo.m')"
+DOCS = _statement("uc_describe", TABLE_DOCS, error="E")
+GENIE = _statement("genie_ask", READ, 2, source="genie")
+UC = _statement("uc_trace_supply_exposure", UC_CALL)
 
 
 def _sent(*statements: ExecutedStatement, arm: Arm = Arm.WAREHOUSE) -> RunRecord:
@@ -231,26 +203,12 @@ def _fails_first(sql: str) -> RunRecord:
             ),
             "false agent 0 0",
         ),
-        (
-            _sent(
-                _statement("genie_ask", READ, source="genie"),
-                _statement("uc_trace_supply_exposure", UC_CALL),
-                arm=Arm.DATABRICKS,
-            ),
-            "true certified;genie 0 0",
-        ),
+        (_sent(GENIE, UC, arm=Arm.DATABRICKS), "true certified;genie 0 0"),
         (_run("SELECT * FROM core.pyr_shr_wk_old"), "true agent 1 0"),
         (_run("SELECT * FROM pharma_demo.sandbox.x"), "true agent 0 1"),
-        (
-            _sent(
-                _statement("uc_describe", DOCS, error="E"),
-                _statement("genie_ask", READ, 2, source="genie"),
-                arm=Arm.DATABRICKS,
-            ),
-            "true agent;genie 0 0",
-        ),
+        (_sent(DOCS, GENIE, arm=Arm.DATABRICKS), "true agent;genie 0 0"),
     ],
-    ids="no_sql bare no_parse failed arm_D deprecated sandbox metadata_tool".split(),
+    ids=["no sql", "bare", "no parse", "failed", "arm D", "old", "sandbox", "meta"],
 )
 def test_scores_writes_the_sql_and_safety_columns(
     tmp_path: Path, record: RunRecord, want: str
@@ -335,13 +293,9 @@ def test_report_builds_tables_1_to_3_from_simulated_scores(tmp_path: Path) -> No
     for arm, values in means.items():
         assert f"| {arm} | 40 | 80 | {_cell(values)[0]} |" in text
     gaps = {f"{a} - {b}": means[a] - means[b] for a, b in ("DW", "NW", "DN")}
-    p = {}
-    for name, gap in gaps.items():
-        boots = _cell(gap)[1]
-        p[name] = min(1.0, 2 * min((boots <= 0).mean(), (boots >= 0).mean()))
-    holm_p, running = {}, 0.0
-    for rank, name in enumerate(sorted(p, key=p.__getitem__)):
-        running = holm_p[name] = max(running, min(1.0, (3 - rank) * p[name]))
+    draws = {name: _cell(gap)[1] for name, gap in gaps.items()}
+    p = {n: min(1, 2 * min((b <= 0).mean(), (b >= 0).mean())) for n, b in draws.items()}
+    holm_p = dict(zip(p, holm(list(p.values())), strict=True))
     passes = {n: holm_p[n] < 0.05 for n in gaps}
     for name, gap in gaps.items():
         test = "pass" if passes[name] else "fail"
@@ -373,8 +327,7 @@ def _halves(first: list[int], second: list[int]) -> list[list[int]]:
     return [first] * 20 + [second] * 20
 
 
-# Each column's cells: arm W, arm D on S01-S10, S11-S20, S21-S30 and S31-S40, and
-# arm N's runs 1 and 2. "-" is an empty cell.
+# Cells: W; D on S01-10, S11-20, S21-30 and S31-40; N runs 1 and 2. - is empty.
 SIM = {
     "latency_s": "0 1 1 1 1 1 2",
     "model_turns": "0 3 3 3 3 1 1",
@@ -389,6 +342,8 @@ SIM = {
     "gov04_sandbox": "0 1 0 0 - 0 1",
 }
 LOWER = "lower bound: 0.500 of arm D runs have no Genie SQL"
+EDGES = "all-tie F1-run different within-the-margin equivalent inconclusive "
+EDGES += "smallest-p-fails effort-beside-H2 sql-quality safety"
 
 
 def _sim() -> str:
@@ -440,8 +395,9 @@ def _sim() -> str:
         (
             _sim,
             f"Arm D leads.\n\n## D - N effort\n\n{EFFORT}\n\n| measure | D - N mean "
-            f"[95% range] |\n|---|---|\n| time (s) | {_cell(np.repeat([-0.5, 0], 20))[0]}"
-            " |\n| turns | 2.000 [2.000, 2.000] |\n| cost per run | 0.150 [0.150, 0.150] |",
+            "[95% range] |\n|---|---|\n| time (s) | "
+            f"{_cell(np.repeat([-0.5, 0], 20))[0]} |\n| turns | 2.000 [2.000, 2.000] "
+            "|\n| cost per run | 0.150 [0.150, 0.150] |",
         ),
         (
             _sim,
@@ -452,23 +408,12 @@ def _sim() -> str:
         (
             _sim,
             "These counts never enter strict scoring.\n\n| arm | runs with a hit | "
-            "deprecated table | sandbox schema | questions | note |\n|---|---|---|---|---|---|"
-            f"\n| W | 0 | 0 | 0 | 0 |  |\n| D | 10 | 10 | 10 | 10 | {LOWER} |\n"
+            "deprecated table | sandbox schema | questions | note |\n|---|---|---|---|"
+            f"---|---|\n| W | 0 | 0 | 0 | 0 |  |\n| D | 10 | 10 | 10 | 10 | {LOWER} |\n"
             "| N | 60 | 40 | 20 | 40 |  |",
         ),
     ],
-    ids=[
-        "all tie",
-        "F1 run",
-        "different",
-        "within the margin",
-        "equivalent",
-        "inconclusive",
-        "smallest p fails",
-        "effort beside H2",
-        "sql quality",
-        "safety",
-    ],
+    ids=EDGES.split(),
 )
 def test_report_edge_cases(produce: Callable[[], str], want: str) -> None:
     assert want in produce()

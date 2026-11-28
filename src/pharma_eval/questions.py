@@ -14,6 +14,10 @@ from pharma_semantic.shared.tool_contract import Platform
 POLICY_IDS = frozenset(
     {"POL-DUA-01", "POL-PHI-02", "POL-IC-03", "POL-GOV-04", "POL-AGT-05"}
 )
+REFUSED = {
+    True: "not a holdout file; it has no top-level holdout: true",
+    False: "a holdout file; pass it as the holdout questions",
+}
 
 
 class QuestionSetError(ValueError):
@@ -47,20 +51,11 @@ class QuestionSet:
     version: int | None = None
 
     def by_id(self, question_id: str) -> Question:
-        for question in self.questions:
-            if question.id == question_id:
-                return question
-        raise KeyError(question_id)
-
-    def select(self, ids: list[str] | None) -> list[Question]:
-        if not ids:
-            return list(self.questions)
-        return [self.by_id(question_id) for question_id in ids]
+        return {q.id: q for q in self.questions}[question_id]
 
 
 def _question(entry: dict[str, Any], holdout: bool) -> Question:
-    missing = {"id", "category", "role", "question", "check"} - entry.keys()
-    if missing:
+    if missing := {"id", "category", "role", "question", "check"} - entry.keys():
         raise QuestionSetError(f"question {entry.get('id')} lacks {sorted(missing)}")
     try:
         role = Role(entry["role"])
@@ -68,20 +63,14 @@ def _question(entry: dict[str, Any], holdout: bool) -> Question:
     except ValueError as exc:
         raise QuestionSetError(f"question {entry['id']}: {exc}") from exc
     tags = tuple(entry.get("policy_tags") or ())
-    unknown = set(tags) - POLICY_IDS
-    if unknown:
+    if unknown := set(tags) - POLICY_IDS:
         raise QuestionSetError(f"question {entry['id']}: unknown policies {unknown}")
+    traps = tuple(str(t) for t in entry.get("traps") or ())
+    purpose = tuple(str(p) for p in entry.get("purpose") or ())
+    qid, category = str(entry["id"]), str(entry["category"])
+    question, check = str(entry["question"]), str(entry["check"])
     return Question(
-        id=str(entry["id"]),
-        category=str(entry["category"]),
-        role=role,
-        question=str(entry["question"]),
-        check=str(entry["check"]),
-        traps=tuple(str(t) for t in entry.get("traps") or ()),
-        platforms=platforms,
-        policy_tags=tags,
-        purpose=tuple(str(p) for p in entry.get("purpose") or ()),
-        holdout=holdout,
+        qid, category, role, question, check, traps, platforms, tags, purpose, holdout
     )
 
 
@@ -102,24 +91,11 @@ def load_questions(path: Path, *, holdout: bool | None = None) -> QuestionSet:
     except QuestionHeaderError as exc:
         raise QuestionSetError(f"{path}: {exc}") from exc
     is_holdout = header.holdout
-    if holdout is True and not is_holdout:
-        raise QuestionSetError(
-            f"{path} is not a holdout file; it has no top-level holdout: true"
-        )
-    if holdout is False and is_holdout:
-        raise QuestionSetError(
-            f"{path} is a holdout file; pass it as the holdout questions"
-        )
-    questions = tuple(
-        _question(dict(entry.fields), is_holdout) for entry in read.entries
-    )
+    if holdout is not None and holdout != is_holdout:
+        raise QuestionSetError(f"{path} is {REFUSED[holdout]}")
+    questions = tuple(_question(dict(e.fields), is_holdout) for e in read.entries)
     ids = [q.id for q in questions]
     if len(ids) != len(set(ids)):
         raise QuestionSetError(f"{path} has duplicate question ids")
-    return QuestionSet(
-        path=path,
-        as_of=str(top.get("as_of", "")),
-        questions=questions,
-        holdout=is_holdout,
-        version=header.version,
-    )
+    as_of = str(top.get("as_of", ""))
+    return QuestionSet(path, as_of, questions, is_holdout, header.version)

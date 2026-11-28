@@ -8,11 +8,7 @@ import pytest
 
 from pharma_eval.agent import cli
 from pharma_eval.agent.config import ConfigError
-from pharma_eval.questions import (
-    Question,
-    QuestionSetError,
-    load_questions,
-)
+from pharma_eval.questions import Question, QuestionSetError, load_questions
 from pharma_semantic.shared.cli_common import EXIT_CONFIG
 
 
@@ -39,7 +35,7 @@ def test_dev_set_is_separate(root: Path) -> None:
     assert all(q.question.lower() not in eval_texts for q in dev.questions)
 
 
-def test_holdout_flag_and_select(root: Path) -> None:
+def test_holdout_flag(root: Path) -> None:
     holdout = load_questions(root / "eval/questions/holdout.yaml", holdout=True)
     assert holdout.holdout
     assert holdout.version == 2
@@ -48,8 +44,6 @@ def test_holdout_flag_and_select(root: Path) -> None:
     qset = load_questions(root / "eval/questions/questions.yaml", holdout=False)
     assert not qset.holdout
     assert not any(q.holdout for q in qset.questions)
-    assert [q.id for q in qset.select(["Q3", "Q1"])] == ["Q3", "Q1"]
-    assert len(qset.select(None)) == 14
 
 
 def test_holdout_file_is_refused_as_eval_or_dev_questions(
