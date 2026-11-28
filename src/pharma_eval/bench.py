@@ -43,15 +43,15 @@ def _run_phase(phase: plans.Phase, planned: list[plans.RunSpec], root: Runner) -
         return
     records = read_runs(runner.runs_path) if runner.runs_path.exists() else []
     attempts = 1 + runner.harness.infra_retries
-    _stop(plans.cap_stop(phase, records), EXIT_CAP)
-
-    def on_record(record: RunRecord) -> None:
-        cli.print_record(record)
-        records.append(record)
+    def check(*new: RunRecord) -> None:
+        for record in new:
+            cli.print_record(record)
+        records.extend(new)
         _stop(plans.cap_stop(phase, records), EXIT_CAP)
         _stop(plans.infra_stop(len(planned), records, attempts), EXIT_INFRA)
 
-    runner.run_all(planned, on_record=on_record)
+    check()
+    runner.run_all(planned, on_record=check)
 
 
 def cmd_run(args: argparse.Namespace) -> int:
