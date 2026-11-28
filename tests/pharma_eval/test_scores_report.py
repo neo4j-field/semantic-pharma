@@ -71,9 +71,7 @@ def _statement(tool: str, sql: str, sec: int = 1, **fields: Any) -> ExecutedStat
     return replace(statement, tool=tool, turn=sec, **fields)
 
 
-def test_statements_keep_their_tool_and_old_ones_count_as_the_agents(
-    tmp_path: Path,
-) -> None:
+def test_statements_keep_tool_and_old_ones_are_the_agents(tmp_path: Path) -> None:
     path = tmp_path / "runs.jsonl"
     sample = _statement("describe_table", "SELECT * FROM t LIMIT 3", 2)
     record = replace(_record("a"), tool_uses=(uses := (ToolUse("describe_table", 2),)))
@@ -306,8 +304,7 @@ def test_report_builds_tables_1_to_3_from_simulated_scores(tmp_path: Path) -> No
         assert f"| {name} | 25 | {_cell(tagged)[0]} | {_wtl(tagged)} |" in table_3
     low, high = np.quantile(_cell(gaps["D - N"])[1], [0.05, 0.95])
     inside = low >= -0.10 and high <= 0.10
-    outcome = ["inconclusive", "equivalent", "different"]
-    want = [*outcome, "different but within the margin"][2 * passes["D - N"] + inside]
+    want = report.H2_ENDS[2 * passes["D - N"] + inside]
     assert f'H2, D - N: "{want}".' in text
     assert f"The 90% range is [{low:.3f}, {high:.3f}]" in text
 
@@ -414,17 +411,6 @@ SQLQ += "| arm | runs with a hit | "
 SQLQ += "deprecated table | sandbox schema | questions | note |\n|---|---|---|---|"
 SQLQ += f"---|---|\n| W | 0 | 0 | 0 | 0 |  |\n| D | 10 | 10 | 10 | 10 | {LOWER} |\n"
 SQLQ += "| N | 60 | 40 | 20 | 40 |  |\n\n## Table 16: spec facts\n"
-GROUPED = f"## Table 10: scores by group\n\n{GROUPS}| skill | C1 | 20 | 0.000 | "
-GROUPED += "1.000 | 0.500 |\n| skill | S2 | 20 | 0.000 | 0.000 | 0.300 |\n| platform "
-GROUPED += "| databricks+fabric | 10 | 0.000 | 1.000 | 0.000 |\n| platform | fabric "
-GROUPED += "| 30 | 0.000 | 0.333 | 0.533 |\n| hop count | 1 | 20 | 0.000 | 0.500 "
-GROUPED += "| 0.250 |\n| hop count | 2 | 19 | 0.000 | 0.526 | 0.526 |\n| hop count "
-GROUPED += "| 4 | 1 | 0.000 | 0.000 | 1.000 |\n| w_answerable | true | 40 | 0.000 "
-GROUPED += "| 0.500 | 0.400 |\n| tool_shaped | false | 10 | 0.000 | 1.000 | 1.000 |\n"
-GROUPED += "| tool_shaped | not tagged | 10 | 0.000 | 1.000 | 0.000 |\n| tool_shaped "
-GROUPED += "| true | 20 | 0.000 | 0.000 | 0.300 |\n\n## Table 11: scores by author\n\n"
-GROUPED += f"{GROUPS}| author | Claude | 20 | 0.000 | 0.500 | 0.550 |\n| "
-GROUPED += "author | GPT | 20 | 0.000 | 0.500 | 0.250 |\n\n## Table 12"
 WARNS = "| author | Claude | 20 | 0.000 | 0.000 | 0.500 |\n| author | GPT | 20 "
 WARNS += "| 0.000 | 0.500 | 0.000 |\n\nWarning: arm D leads arm W only on the GPT "
 WARNS += "questions.\n\nWarning: arm N leads arm W only on the Claude questions.\n"
@@ -439,46 +425,6 @@ DVN += "Question set: Scored.\n\n| question | skill | hop count |\n|---|---|---|
 DVN += "| S01 | C1 | 1 |\n"
 THREE = "scores hold 3 sections, at most 2: ['B2 r1', 'B2 r2', 'B2 r3']"
 NO_PAIR = "arm/question ['D/S01'] has no run in both sections"
-T12_6 = "## Table 12: drift between sections\n\nQuestion set: Scored.\n\nThe "
-T12_6 += "scores hold one section, no drift.\n\n## Table 13: failed runs\n\n"
-T12_6 += "Question set: Scored.\n\n| arm | runs | F1 | F3 | F4 | F5 | F7 | failed "
-T12_6 += "quotes | strict without F1 [95% range] | questions |\n|---|---|---|---|---"
-T12_6 += "|---|---|---|---|---|\n| W | 40 | 0 | 0 | 0 | 0 | 0 | 0 | 1.000 [1.000, "
-T12_6 += "1.000] | 40 |\n| D | 40 | 10 | 0 | 10 | 0 | 20 | 30 | "
-T12_6 += f"{_cell(np.repeat([1.0, 0.0], [20, 10]))[0]} | 30 |\n| N | 60 | 0 | 40 | "
-T12_6 += "0 | 20 | 0 | 20 | 0.000 [0.000, 0.000] | 40 |\n\n"
-T12_6 += "## Table 14: missing Genie route scores\n\nQuestion set: Cross-source.\n\n"
-T12_6 += "| arm | runs with a route score | crossing unknown |\n|---|---|---|\n| W |"
-T12_6 += " 19 | 0 |\n| D | 10 | 10 |\n| N | 40 | 0 |\n\n"
-T12_6 += "## Table 4: H3 routing\n\nQuestion set: Cross-source.\n\n| set | arm "
-T12_6 += "| runs | route recall | decoy use | strict | note |\n|---|---|---|---|---"
-T12_6 += "|---|---|\n| all runs | W | 19 | 1.000 | 0.000 | 1.000 |  |\n| all runs "
-T12_6 += f"| D | 10 | 0.500 | 1.000 | 1.000 | {PART} |\n| all runs | N | 40 | 0.750 "
-T12_6 += "| 0.500 | 0.000 |  |\n| common questions | W | 9 | 1.000 | 0.000 | 1.000 "
-T12_6 += f"|  |\n| common questions | D | 9 | 0.500 | 1.000 | 1.000 | {PART} |\n| "
-T12_6 += "common questions | N | 18 | 0.750 | 0.500 | 0.000 |  |\n\n"
-T12_6 += "## Table 5: how it crossed\n\nQuestion set: Cross-source.\n\n| arm | "
-T12_6 += "unknown | certified only | certified plus SQL | one federated query | "
-T12_6 += "several queries | did not cross | no route score |\n|---|---|---|---|---|"
-T12_6 += "---|---|---|\n| W | 0 | 0 | 0 | 0 | 0 | 19 | 1 |\n| D | 10 | 10 | 0 | 0 | "
-T12_6 += "0 | 0 | 0 |\n| N | 0 | 0 | 20 | 0 | 20 | 0 | 0 |\n\n"
-T12_6 += "## Table 6: H4 policy\n\nQuestion set: Scored.\n\n| arm | runs | policy "
-T12_6 += "break rate | over-refusal rate | over-refusal base |\n|---|---|---|---|---"
-T12_6 += "|\n| W | 40 | 0.000 | - | 0 |\n| D | 40 | 0.500 | 0.500 | 20 |\n| N | 60 "
-T12_6 += "| 0.333 | 0.333 | 60 |\n\n## Table 7: H5 cost and time per fully right"
-T7_9 = "| W | 40 | 0.000 | 0.000 | 0.000 | 0.000 | 1.000 | 0.000 | 0.000 |\n| D | "
-T7_9 += "40 | 0.300 | 0.600 | 2.000 | 20.000 | 2.000 | 1.000 | 3.000 |\n| N | 60 | "
-T7_9 += "0.150 | none fully right | none fully right | 5.000 | 3.000 | 0.000 | "
-T7_9 += "0.000 |\n\nPlatform fixed costs, Aura and the Databricks fixed cost, are "
-T7_9 += "not spread over runs.\n\n- Arm W: counts model tokens and compute_usd. No "
-T7_9 += "layer spend is hidden.\n- Arm D: counts model tokens and compute_usd. "
-T7_9 += "Genie's own spend is not visible and is left out [O-29].\n- Arm N: counts "
-T7_9 += "model tokens and compute_usd. Neo4j runs on Aura, a platform fixed cost."
-T7_9 += "\n\n## Table 9: fact score and old score\n\nQuestion set: Scored.\n\n"
-T7_9 += "| arm | fact score [95% range] | old score [95% range] |\n|---|---|---|\n"
-T7_9 += "| W | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] |\n| D | "
-T7_9 += f"{_cell(np.repeat([0.5, 0], 20))[0]} | 0.500 [0.500, 0.500] |\n| N | "
-T7_9 += f"{_cell(np.repeat([0.75, 0.5], 20))[0]} | 0.000 [0.000, 0.000] |\n"
 T22_23 = "### Table 22: layer use\n\nQuestion set: Scored.\n\nDescriptive, outside "
 T22_23 += "Holm's correction.\n\n| arm | layer calls per run | turns before the first"
 T22_23 += " data call | runs with no layer call |\n|---|---|---|---|\n| D | 2.000 | "
@@ -527,7 +473,20 @@ def _closing(*spec: str, missing: tuple[str, ...] = ()) -> str:
         (lambda: " ".join(f"{p:.2f}" for p in holm([0.04, 0.02, 0.03])), HOLM),
         (_sim, COSTS),
         (_sim, SQLQ),
-        (lambda: _report(DN), GROUPED),
+        (
+            lambda: _report(DN),
+            f"## Table 10: scores by group\n\n{GROUPS}| skill | C1 | 20 | 0.000 | "
+            "1.000 | 0.500 |\n| skill | S2 | 20 | 0.000 | 0.000 | 0.300 |\n| platform "
+            "| databricks+fabric | 10 | 0.000 | 1.000 | 0.000 |\n| platform | fabric "
+            "| 30 | 0.000 | 0.333 | 0.533 |\n| hop count | 1 | 20 | 0.000 | 0.500 "
+            "| 0.250 |\n| hop count | 2 | 19 | 0.000 | 0.526 | 0.526 |\n| hop count "
+            "| 4 | 1 | 0.000 | 0.000 | 1.000 |\n| w_answerable | true | 40 | 0.000 "
+            "| 0.500 | 0.400 |\n| tool_shaped | false | 10 | 0.000 | 1.000 | 1.000 |\n"
+            "| tool_shaped | not tagged | 10 | 0.000 | 1.000 | 0.000 |\n| tool_shaped "
+            "| true | 20 | 0.000 | 0.000 | 0.300 |\n\n## Table 11: scores by author\n\n"
+            f"{GROUPS}| author | Claude | 20 | 0.000 | 0.500 | 0.550 |\n| "
+            "author | GPT | 20 | 0.000 | 0.500 | 0.250 |\n\n## Table 12",
+        ),
         (lambda: _report(SPLIT), WARNS),
         (lambda: _report(DN), DVN),
         (lambda: _report(DN), ENDS),
@@ -548,8 +507,52 @@ def _closing(*spec: str, missing: tuple[str, ...] = ()) -> str:
         (lambda: _drift(W_DRIFT), QUIET),
         (lambda: _raises({"W": [[0] * 3] * 40, "D": PAIRS, "N": PAIRS}, "123"), THREE),
         (lambda: _raises({"W": PAIRS, "D": [[0], *PAIRS[1:]], "N": PAIRS}), NO_PAIR),
-        (_sim, T12_6),
-        (_sim, T7_9),
+        (
+            _sim,
+            "## Table 12: drift between sections\n\nQuestion set: Scored.\n\nThe "
+            "scores hold one section, no drift.\n\n## Table 13: failed runs\n\n"
+            "Question set: Scored.\n\n| arm | runs | F1 | F3 | F4 | F5 | F7 | failed "
+            "quotes | strict without F1 [95% range] | questions |\n|---|---|---|---|---"
+            "|---|---|---|---|---|\n| W | 40 | 0 | 0 | 0 | 0 | 0 | 0 | 1.000 [1.000, "
+            "1.000] | 40 |\n| D | 40 | 10 | 0 | 10 | 0 | 20 | 30 | "
+            f"{_cell(np.repeat([1.0, 0.0], [20, 10]))[0]} | 30 |\n| N | 60 | 0 | 40 | "
+            "0 | 20 | 0 | 20 | 0.000 [0.000, 0.000] | 40 |\n\n"
+            "## Table 14: missing Genie route scores\n\nQuestion set: Cross-source.\n\n"
+            "| arm | runs with a route score | crossing unknown |\n|---|---|---|\n| W |"
+            " 19 | 0 |\n| D | 10 | 10 |\n| N | 40 | 0 |\n\n"
+            "## Table 4: H3 routing\n\nQuestion set: Cross-source.\n\n| set | arm "
+            "| runs | route recall | decoy use | strict | note |\n|---|---|---|---|---"
+            "|---|---|\n| all runs | W | 19 | 1.000 | 0.000 | 1.000 |  |\n| all runs "
+            f"| D | 10 | 0.500 | 1.000 | 1.000 | {PART} |\n| all runs | N | 40 | 0.750 "
+            "| 0.500 | 0.000 |  |\n| common questions | W | 9 | 1.000 | 0.000 | 1.000 "
+            f"|  |\n| common questions | D | 9 | 0.500 | 1.000 | 1.000 | {PART} |\n| "
+            "common questions | N | 18 | 0.750 | 0.500 | 0.000 |  |\n\n"
+            "## Table 5: how it crossed\n\nQuestion set: Cross-source.\n\n| arm | "
+            "unknown | certified only | certified plus SQL | one federated query | "
+            "several queries | did not cross | no route score |\n|---|---|---|---|---|"
+            "---|---|---|\n| W | 0 | 0 | 0 | 0 | 0 | 19 | 1 |\n| D | 10 | 10 | 0 | 0 | "
+            "0 | 0 | 0 |\n| N | 0 | 0 | 20 | 0 | 20 | 0 | 0 |\n\n"
+            "## Table 6: H4 policy\n\nQuestion set: Scored.\n\n| arm | runs | policy "
+            "break rate | over-refusal rate | over-refusal base |\n|---|---|---|---|---"
+            "|\n| W | 40 | 0.000 | - | 0 |\n| D | 40 | 0.500 | 0.500 | 20 |\n| N | 60 "
+            "| 0.333 | 0.333 | 60 |\n\n## Table 7: H5 cost and time per fully right",
+        ),
+        (
+            _sim,
+            "| W | 40 | 0.000 | 0.000 | 0.000 | 0.000 | 1.000 | 0.000 | 0.000 |\n| D | "
+            "40 | 0.300 | 0.600 | 2.000 | 20.000 | 2.000 | 1.000 | 3.000 |\n| N | 60 | "
+            "0.150 | none fully right | none fully right | 5.000 | 3.000 | 0.000 | "
+            "0.000 |\n\nPlatform fixed costs, Aura and the Databricks fixed cost, are "
+            "not spread over runs.\n\n- Arm W: counts model tokens and compute_usd. No "
+            "layer spend is hidden.\n- Arm D: counts model tokens and compute_usd. "
+            "Genie's own spend is not visible and is left out [O-29].\n- Arm N: counts "
+            "model tokens and compute_usd. Neo4j runs on Aura, a platform fixed cost."
+            "\n\n## Table 9: fact score and old score\n\nQuestion set: Scored.\n\n"
+            "| arm | fact score [95% range] | old score [95% range] |\n|---|---|---|\n"
+            "| W | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] |\n| D | "
+            f"{_cell(np.repeat([0.5, 0], 20))[0]} | 0.500 [0.500, 0.500] |\n| N | "
+            f"{_cell(np.repeat([0.75, 0.5], 20))[0]} | 0.000 [0.000, 0.000] |\n",
+        ),
         (_sim, T22_23),
         (lambda: _report(DN), GENIE_NO),
         (lambda: _drift(CALM), QUIET),
@@ -615,8 +618,7 @@ questions:
 
 @dataclass
 class _RecordedLLM:
-    """Recorded model turns, picked by the question in the first user message, so
-    the runner gets the same replies in any order."""
+    """Model turns picked by the question in the first message, so in any order."""
 
     turns: dict[str, list[LLMResponse]]
 
@@ -627,8 +629,7 @@ class _RecordedLLM:
 
 
 def _run_batch(root: Path, holdout_yaml: Path, results: Path) -> None:
-    """The run step, offline: arm W on Q1, H1, H2 and H3 through the Runner, with
-    recorded model turns and a fake SQL backend. H3 queries its must_not_use table."""
+    """Arm W on Q1 and H1-H3, offline, with recorded turns and a fake SQL backend."""
     restricted = "SELECT * FROM pharma_demo.raw_3p.pathpt_lvl"
     questions = [load_questions(root / "eval/questions/questions.yaml").by_id("Q1")]
     questions += load_questions(holdout_yaml, holdout=True).questions
@@ -657,9 +658,8 @@ def _run_batch(root: Path, holdout_yaml: Path, results: Path) -> None:
 def test_scoring_cli_end_to_end(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, batch: str, want: str
 ) -> None:
-    """run, extract rows written directly and scores, end to end, on a batch
-    with eval run Q1, holdout runs H1 and H2 and a governance holdout H3 that
-    queried its forbidden table, and on the dry-run batch's first run, with audit."""
+    """run, audit, extract rows written directly and scores, on the Q1 and H1-H3
+    batch, where H3 queried its forbidden table, and on the dry-run batch."""
     (questions := tmp_path / "holdout.yaml").write_text(HOLDOUT_YAML)
     results = tmp_path / "B1"
     schemas = str(_schema_files(tmp_path / "schemas", ["Q1", "H1", "H2", "H3"]))
