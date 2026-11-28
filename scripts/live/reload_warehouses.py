@@ -2,8 +2,9 @@
 
 The script calls guard.require_ready() first and loads nothing when the guard
 refuses or the Fabric driver's libssl is not OpenSSL 3. It then loads the
-settings and refuses the shared warehouse 1ad956697a680c71 before any write. It runs ``pharma-load databricks``, then
-``pharma-load fabric``, then ``pharma-load verify`` for both platforms, each
+settings and refuses the shared warehouse 1ad956697a680c71 before any write.
+It runs ``pharma-load databricks``, then ``pharma-load fabric``, then
+``pharma-load verify`` for both platforms, each
 with the repo's data/manifest.json and that command's other defaults. A step
 that exits nonzero stops the script with exit 1 before the next step.
 
