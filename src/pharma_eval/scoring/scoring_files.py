@@ -8,11 +8,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from pydantic import BaseModel, ConfigDict, ValidationError
+
 from pharma_eval.agent.config import ConfigError
 from pharma_eval.questions import Question, load_questions
 from pharma_eval.records import RunRecord, read_runs
 from pharma_eval.scoring.auditor import load_transcript
-from pharma_eval.scoring.replay import load_key_with_manifest
 from pharma_eval.scoring.scores import latest_runs
 from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
@@ -33,6 +34,54 @@ def runs(results_dir: Path) -> list[RunRecord]:
     if not path.exists():
         raise ConfigError(f"{path} does not exist")
     return latest_runs(read_runs(path))
+
+
+class _KeyEntry(BaseModel):
+    """One answer key entry. answer may be null; run_facts refuses that."""
+
+    model_config = ConfigDict(frozen=True)
+
+    answer: Any
+
+
+class _KeyDocument(BaseModel):
+    """A golden_answers.json or holdout_answers.json document."""
+
+    model_config = ConfigDict(frozen=True)
+
+    answers: dict[str, _KeyEntry]
+    manifest_hash: str | None = None
+
+
+def _key_error(path: Path, exc: ValidationError) -> ConfigError:
+    """A ConfigError built from each error's loc only. str(exc) quotes the input,
+    which holds key values."""
+    qids, fields = set(), set()
+    for error in exc.errors():
+        loc = error["loc"]
+        if len(loc) > 1 and loc[0] == "answers":
+            qids.add(str(loc[1]))
+        else:
+            fields.add(".".join(map(str, loc)) or "document")
+    parts = []
+    if qids:
+        parts.append(
+            f"answer key entries {sorted(qids)} are not valid; each entry must be "
+            "an object with an answer field"
+        )
+    if fields:
+        parts.append(f"answer key fields {sorted(fields)} are missing or not valid")
+    return ConfigError(f"{path} {'; '.join(parts)}")
+
+
+def load_key_with_manifest(path: Path) -> tuple[dict[str, Any], str | None]:
+    """Load the answer key and its dataset hash from the same document."""
+    try:
+        document = _KeyDocument.model_validate_json(path.read_text(encoding="utf-8"))
+    except ValidationError as exc:
+        raise _key_error(path, exc) from None
+    answers = {qid: entry.answer for qid, entry in document.answers.items()}
+    return answers, document.manifest_hash
 
 
 def _key(path: Path) -> tuple[dict[str, Any], str | None]:
