@@ -2,7 +2,8 @@
 
 Each file holds named statements. A line ``// name: <name>`` starts a statement,
 and the statement runs to the next such line. Values always travel as parameters.
-No statement text is ever built from data. Every file is written by hand.
+The load fills only the label slots of ``load.cypher``, with labels from the model's
+label-to-key map. Every file is written by hand.
 """
 
 from __future__ import annotations

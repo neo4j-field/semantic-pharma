@@ -1,7 +1,8 @@
 // Batched, idempotent load statements for the pharma knowledge layer.
 // There is one statement per key property name, or per pair of them for a
-// relationship, so every label and type is a parameter. src/pharma_semantic/neo4j/
-// build.py picks the statement from the label-to-key map in model.py.
+// relationship. src/pharma_semantic/neo4j/build.py picks the statement from the
+// label-to-key map in model.py and writes the labels into the $($label), $($start)
+// and $($end) slots, taking them only from that map. The type is a parameter.
 // Each node and relationship statement takes $rows. Nodes MERGE on their
 // constrained key only. Concept and DataProduct MERGE on their stable id and SET
 // their name, so a rename updates the node in place and keeps its relationships.

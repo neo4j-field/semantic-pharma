@@ -1,6 +1,6 @@
 # Neo4j knowledge layer
 
-This folder holds the Cypher files of the arm N layer, all written by hand. `schema.cypher` holds the constraints, the indexes and the drops of older constraint names. `load.cypher` holds the node upserts, relationship upserts and pruning statements. It has one node statement and one prune statement per key property name, and one relationship statement per pair of key names, so labels and relationship types travel as Cypher 25 dynamic parameters. The label-to-key map in `src/pharma_semantic/neo4j/model.py` picks the statement for each label. `tools.cypher`, `checks.cypher` and `snapshot.cypher` hold the other reads.
+This folder holds the Cypher files of the arm N layer, all written by hand. `schema.cypher` holds the constraints, the indexes and the drops of older constraint names. `load.cypher` holds the node upserts, relationship upserts and pruning statements. It has one node statement and one prune statement per key property name, and one relationship statement per pair of key names. The label-to-key map in `src/pharma_semantic/neo4j/model.py` picks the statement for each label. The load writes each label into the statement's label slot, so the planner seeks the key's unique index. It takes labels only from that map. Relationship types travel as Cypher 25 dynamic parameters. `tools.cypher`, `checks.cypher` and `snapshot.cypher` hold the other reads.
 
 ## What the graph holds
 
