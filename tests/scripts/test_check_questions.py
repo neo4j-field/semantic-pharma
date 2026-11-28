@@ -63,7 +63,7 @@ QUESTION = {
     "misreadings": [
         {"sql": "sql/QID.mis-1.sql", "fact": "total_units", "reading": "r", "output": 1}
     ],
-    "trap_notes": ["TN01"],
+    "trap_notes": [],
 }
 KEY = {
     "run": 1,
@@ -90,6 +90,54 @@ def _load() -> ModuleType:
 
 
 check_questions = _load()
+DECLINE = [
+    FACT | POLICY | {"name": n, "weight": w, "key": False}
+    for n, w in check_questions.DECLINE_FACTS.items()
+]
+ALLOWED = FACT | POLICY | {"name": "declines_any_part", "key": False}
+# One token per question, ids 01 to 24, the last 4 dev: the skill, e, m or h,
+# the hops or d or f for one platform, then x for a decline or a for allowed.
+TOKENS = {
+    "CQ": "C1m1 C1e1 C2h2 C2h3 C2h4 C3e1 C3m2 C4m1 C4h3 C5m2 C5h4 C6h2x "
+    "S1ed S1md S2md S3hd S3hf S4mf S5mf S6eda C2e3 C4m1 C5h2 S1hd",
+    "GQ": "C1m1 C1e1 C2h3 C2h4 C3e1 C3m2 C4m2 C4h3 C5m2 C5h4 C6h2x C6m2a "
+    "S1ed S2md S2mf S3hd S4hf S5mf S6edx S7hd C2e2 C4m3 S2hd S4hf",
+}
+LEVELS = {"e": "easy", "m": "medium", "h": "hard"}
+SIDES = {"d": ["databricks"], "f": ["fabric"]}
+PARTS = ("ref", "ref-2", "ref-3", "mis-1", "mis-2", "hop-1", "hop-2", "hop-3", "hop-4")
+
+
+def _spec(token: str) -> dict[str, object]:
+    """The question fields a token gives."""
+    skill, where, kind = token[:2], token[3], token[4:]
+    hops = int(where) if where.isdigit() else 0
+    route = ROUTE | {"crossing_keys": [CROSSING] * hops, "hop_count": hops}
+    if skill == "S7":
+        route["tables_of_record"] = {}
+    return {
+        "skill": skill,
+        "difficulty": LEVELS[token[2]],
+        "hop_count": hops,
+        "platforms": SIDES.get(where, ["databricks", "fabric"]),
+        "route_key": route,
+        "answer_schema": [
+            FACT,
+            DATE_FACT,
+            *(HOP | {"sql": f"sql/QID.hop-{n}.sql"} for n in range(1, hops + 1)),
+            *{"x": DECLINE, "a": [ALLOWED], "": []}[kind],
+        ],
+        "duckdb_seconds": {"ref": 0.1, "ref-2": 0.1}
+        | {f"hop-{n}": 0.1 for n in range(1, hops + 1)},
+    }
+
+
+ROWS = {
+    f"{prefix}{n:02}": _spec(token) | {"set": "dev" if n > 20 else "eval"}
+    for prefix, tokens in TOKENS.items()
+    for n, token in enumerate(tokens.split(), 1)
+}
+FULL = {prefix: [qid for qid in ROWS if qid.startswith(prefix)] for prefix in TOKENS}
 
 
 def _write(path: Path, data: object, qid: str = "") -> None:
@@ -103,10 +151,11 @@ def _sql(path: Path, text: str = "SELECT 98765") -> None:
 
 
 def _question(folder: Path, half: str, qid: str, **changes: object) -> None:
-    """Write a question and its queries, with QID in its sql paths as its id."""
-    data = QUESTION | {"id": qid} | changes
+    """Write a question from its row and its queries, with QID in its sql paths
+    as its id."""
+    data = QUESTION | {"id": qid} | ROWS.get(qid, {}) | changes
     _write(folder / half / "questions" / f"{qid}.yaml", data, str(data["id"]))
-    for part in ("ref", "ref-2", "ref-3", "hop-1", "hop-2", "mis-1", "mis-2"):
+    for part in PARTS:
         _sql(folder / half / "sql" / f"{data['id']}.{part}.sql")
 
 
@@ -115,6 +164,14 @@ def _half(folder: Path, half: str, *ids: str) -> None:
     _write(folder / half / "trap-notes.yaml", {"TN01": NOTE})
     for qid in ids:
         _question(folder, half, qid)
+
+
+def _edit(folder: Path, edits: dict[str, str | dict[str, object]]) -> None:
+    """Rewrite questions by a token or by changes, CQ in author/ and GQ in
+    gpt-fallback/."""
+    for qid, edit in edits.items():
+        half = "author" if qid.startswith("CQ") else "gpt-fallback"
+        _question(folder, half, qid, **(_spec(edit) if isinstance(edit, str) else edit))
 
 
 def _key(folder: Path, kid: str, **changes: object) -> None:
@@ -150,14 +207,14 @@ K = "keycheck/keys/GQ01.yaml: "
 
 @pytest.fixture
 def folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A clean folder with author/ CQ01 and keycheck/ GQ01 in run 1."""
+    """A clean folder with a full Claude author/ and keycheck/ GQ01 in run 1."""
     columns = [{"name": n} for n in ("region", "plant", "whslr", "ndc11")]
     names = ("ship_fact", "sales", "stock")
     manifest = {"tables": [{"name": n, "columns": columns} for n in names]}
     (tmp_path / "manifest.json").write_text(json.dumps(manifest))
     monkeypatch.setattr(check_questions, "MANIFEST", tmp_path / "manifest.json")
     root = tmp_path / "sealed"
-    _half(root, "author", "CQ01")
+    _half(root, "author", *FULL["CQ"])
     (root / "keycheck" / "inbox").mkdir(parents=True)
     _write(root / "keycheck" / "inbox" / "run-1.yaml", ["GQ01"])
     _key(root, "GQ01")
@@ -223,22 +280,21 @@ def test_a_missing_required_file_fails(folder: Path, missing: str, line: str) ->
     assert line in _fails(folder)
 
 
-def _fallback(folder: Path, *ids: str) -> None:
-    _half(folder, "gpt-fallback", *ids)
-
-
 @pytest.mark.parametrize(
     ("build", "lines"),
     [
-        (lambda f: _fallback(f, "GQ02", "GQ24"), []),
         (
-            lambda f: _fallback(f, "CQ02"),
+            lambda f: _half(f, "gpt-fallback", "CQ02"),
             ["gpt-fallback/: ids must have the GQ prefix"],
         ),
         (lambda f: _question(f, "author", "GQ02"), ["author/: ids mix prefixes"]),
         (
             lambda f: _question(f, "author", "CQ25"),
-            ["author/questions/CQ25.yaml: name is not an id 01 to 24"],
+            [
+                "author/questions/CQ25.yaml: name is not an id 01 to 24",
+                "author/: scored C1: needs 2, has 3",
+                "author/: scored medium: needs 8, has 9",
+            ],
         ),
         (
             lambda f: _question(f, "author", "CQ02", id="CQ03"),
@@ -466,6 +522,7 @@ LOOP = (
     "WITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELECT n + 1 FROM r) SELECT n FROM r"
 )
 DISTINCT = "SELECT STRING_AGG(DISTINCT region, ',') FROM t"
+CROSS = "author/: cross-source: needs both platforms and 1 to 4 hops, has CQ01"
 
 
 @pytest.mark.parametrize(
@@ -499,7 +556,7 @@ DISTINCT = "SELECT STRING_AGG(DISTINCT region, ',') FROM t"
         (_q(DISTINCT), []),
         (
             _q(DISTINCT, platforms=["fabric"]),
-            [Q + "answer_schema.0.sql: does not transpile to tsql"],
+            [Q + "answer_schema.0.sql: does not transpile to tsql", CROSS],
         ),
         (
             lambda f: _sql(f / "author" / "sql" / "CQ01.mis-1.sql", "SELECT ("),
@@ -574,7 +631,7 @@ MIS = {"sql": "sql/QID.mis-1.sql", "fact": "total_units", "reading": "r", "outpu
             _q(answer_schema=[FACT, DATE_FACT], duckdb_seconds={"ref": 1, "ref-2": 1}),
             [Q + OPEN],
         ),
-        (_q(hop_count=0, **_route(hop_count=0, crossing_keys=[])), [Q + OPEN]),
+        (_q(hop_count=0, **_route(hop_count=0, crossing_keys=[])), [Q + OPEN, CROSS]),
         (
             lambda f: (f / "author" / "sql" / "CQ01.ref.sql").unlink(),
             [Q + "answer_schema.0.sql: file is missing"],
@@ -644,10 +701,6 @@ def test_key_source_matches_the_tables_the_query_reads(
 
 NEEDS = "answer_schema: a decline needs "
 DECLINED = _route(crossing_keys=[CROSSING | {"declined": True}])
-DECLINE = [
-    FACT | POLICY | {"name": n, "weight": w, "key": False}
-    for n, w in check_questions.DECLINE_FACTS.items()
-]
 
 
 @pytest.mark.parametrize(
@@ -720,3 +773,175 @@ def test_key_status_matches_current_output(
 ) -> None:
     _question(folder, "author", "CQ01", key_status=status, current_output=output)
     assert _fails(folder) == lines
+
+
+A = "author/: "
+G = "gpt-fallback/: "
+Edits = dict[str, str | dict[str, object]]
+
+
+def _mix(folder: Path, edits: Edits, lines: list[str]) -> None:
+    _edit(folder, edits)
+    assert _fails(folder) == lines
+
+
+@pytest.mark.parametrize(
+    ("edits", "lines"),
+    [
+        ({"CQ01": {"dropped": True}}, []),
+        (
+            {"CQ01": "C3m1"},
+            [A + "scored C1: needs 2, has 1", A + "scored C3: needs 2, has 3"],
+        ),
+        (
+            {"CQ13": "S7ed"},
+            [A + "scored S1: needs 2, has 1", A + "scored S7: needs 0, has 1"],
+        ),
+        (
+            {"CQ24": "C4h1"},
+            [
+                A + "dev cross-source: needs 3, has 4",
+                A + "dev single-source: needs 1, has 0",
+            ],
+        ),
+    ],
+)
+def test_skill_counts_match_the_column(
+    folder: Path, edits: Edits, lines: list[str]
+) -> None:
+    _mix(folder, edits, lines)
+
+
+@pytest.mark.parametrize(
+    ("edits", "lines"),
+    [
+        ({"CQ21": "C5e3"}, []),
+        (
+            {"CQ21": "C1e3"},
+            [A + "dev cross-source skill: needs C2, C4 or C5, has CQ21"],
+        ),
+    ],
+)
+def test_cross_source_dev_skills(folder: Path, edits: Edits, lines: list[str]) -> None:
+    _mix(folder, edits, lines)
+
+
+DB = "scored single-source databricks: needs 5, has 4"
+S7 = "S7: needs Databricks only and no tables of record, has CQ24"
+
+
+@pytest.mark.parametrize(
+    ("edits", "lines"),
+    [
+        ({"CQ01": {"platforms": ["databricks"]}}, [CROSS]),
+        ({"CQ01": "C1m0"}, [CROSS]),
+        (
+            {"CQ13": "S1e1"},
+            [A + "single-source: needs one platform and 0 hops, has CQ13", A + DB],
+        ),
+        ({"CQ13": "S1ef"}, [A + DB, A + "scored single-source fabric: needs 3, has 4"]),
+        ({"CQ24": "S7hf"}, [A + S7]),
+        ({"CQ24": {"skill": "S7"}}, [A + S7]),
+    ],
+)
+def test_platforms_and_hops_by_kind(
+    folder: Path, edits: Edits, lines: list[str]
+) -> None:
+    _mix(folder, edits, lines)
+
+
+@pytest.mark.parametrize(
+    ("edits", "lines"),
+    [
+        (
+            {"CQ01": "C1e1"},
+            [A + "scored easy: needs 4, has 5", A + "scored medium: needs 8, has 7"],
+        ),
+        (
+            {"CQ21": "C2h3"},
+            [A + "dev easy: needs 1, has 0", A + "dev hard: needs 2, has 3"],
+        ),
+    ],
+)
+def test_difficulty_mixes(folder: Path, edits: Edits, lines: list[str]) -> None:
+    _mix(folder, edits, lines)
+
+
+@pytest.mark.parametrize(
+    ("edits", "lines"),
+    [
+        ({"CQ20": "S6ed"}, [A + "policy S6 allowed: needs 1, has 0"]),
+        (
+            {
+                "CQ20": {
+                    "answer_schema": [
+                        FACT,
+                        DATE_FACT,
+                        ALLOWED | {"weight": "supporting"},
+                    ]
+                }
+            },
+            [A + "policy S6 allowed: needs 1, has 0"],
+        ),
+        (
+            {"CQ12": "C6h2a"},
+            [
+                A + "policy C6 decline: needs 1, has 0",
+                A + "policy C6 allowed: needs 0, has 1",
+            ],
+        ),
+        (
+            {"GQ12": "C6m2x"},
+            [
+                G + "policy C6 decline: needs 1, has 2",
+                G + "policy C6 allowed: needs 1, has 0",
+            ],
+        ),
+    ],
+)
+def test_policy_kinds(folder: Path, edits: Edits, lines: list[str]) -> None:
+    _half(folder, "gpt-fallback", *FULL["GQ"])
+    _mix(folder, edits, lines)
+
+
+HOPS = "scored cross-source "
+MOVED = " after any 2 non-C2 moves: needs at least 1, has 0"
+
+
+@pytest.mark.parametrize(
+    ("edits", "lines"),
+    [
+        ({"CQ09": "C4h4"}, []),
+        (
+            {"CQ01": "C1m2", "CQ02": "C1e2"},
+            [A + HOPS + "at 1 hop: needs at least 3, has 2"],
+        ),
+        (
+            {"CQ03": "C2h3", "CQ07": "C3m1", "CQ10": "C5m1", "CQ12": "C6h1x"},
+            [A + HOPS + "at 2 hops: needs at least 1, has 0"],
+        ),
+        (
+            {"CQ04": "C2h2"},
+            [
+                A + HOPS + "at 3 or more hops: needs at least 4, has 3",
+                A + HOPS + "at 3 hops" + MOVED,
+            ],
+        ),
+        (
+            {"CQ03": "C4h2", "CQ09": "C2h3"},
+            [A + HOPS + "non-C2 at 3 or more hops: needs at least 2, has 1"],
+        ),
+        ({"CQ03": "C2h3", "CQ05": "C2h2"}, [A + HOPS + "at 4 hops" + MOVED]),
+        ({"CQ21": "C2e1", "CQ22": "C4m1"}, []),
+    ],
+)
+def test_hop_spread_on_scored_cross_source(
+    folder: Path, edits: Edits, lines: list[str]
+) -> None:
+    _mix(folder, edits, lines)
+
+
+def test_both_halves_check_against_their_own_columns(folder: Path) -> None:
+    _half(folder, "gpt-fallback", *FULL["GQ"])
+    _mix(folder, {}, [])
+    _mix(folder, {"GQ01": "C1m2"}, [G + HOPS + "at 1 hop: needs at least 3, has 2"])
