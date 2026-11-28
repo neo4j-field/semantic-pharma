@@ -34,7 +34,7 @@ from pharma_eval.scoring.auditor import (
 )
 from pharma_eval.scoring.extract import ExtractionError, Extractor, Scrubber
 from pharma_eval.scoring.holdout_audit import AuditInputs, holdout_audit
-from pharma_eval.scoring.report import build_report, w_answerable_tags
+from pharma_eval.scoring.report import build_report, question_tags
 from pharma_eval.scoring.scores import (
     needs_extract,
     read_extracts,
@@ -67,6 +67,7 @@ from pharma_semantic.shared.cli_common import (
 from pharma_settings import EnvFileError
 
 SCRUB = Path("eval/grader/scrub.yaml")
+HISTORY = ("statement_text", "executed_by", "start_time", "execution_status")
 
 
 def _messages_client(harness: HarnessConfig) -> AnthropicMessagesClient:
@@ -109,14 +110,10 @@ def cmd_extract(args: argparse.Namespace) -> int:
                 failed += 1
                 print(f"{record.run_id}: {exc}", file=sys.stderr)
                 continue
-            row = {
-                "run_id": record.run_id,
-                "values": extraction.values,
-                "failed": list(extraction.failed),
-                "calls": extraction.calls,
-                "usage": asdict(extraction.usage),
-                "model": harness.llm.endpoint,
-            }
+            row: dict[str, object] = {"run_id": record.run_id}
+            row |= {"values": extraction.values}
+            row |= {"failed": list(extraction.failed), "calls": extraction.calls}
+            row |= {"usage": asdict(extraction.usage), "model": harness.llm.endpoint}
             handle.write(json.dumps(row, sort_keys=True, default=str) + "\n")
             handle.flush()
     print(f"extracted {len(todo) - failed} runs, {failed} failed, into {out_path}")
@@ -124,18 +121,10 @@ def cmd_extract(args: argparse.Namespace) -> int:
 
 
 def _history_csv(path: Path) -> StaticQueryHistory:
+    """HISTORY names the columns in HistoryStatement's field order."""
     with path.open(encoding="utf-8", newline="") as handle:
-        return StaticQueryHistory(
-            [
-                HistoryStatement(
-                    sql=row["statement_text"],
-                    executed_by=row["executed_by"],
-                    start_time=row["start_time"],
-                    status=row["execution_status"],
-                )
-                for row in csv.DictReader(handle)
-            ]
-        )
+        rows = [[row[c] for c in HISTORY] for row in csv.DictReader(handle)]
+    return StaticQueryHistory([HistoryStatement(*row) for row in rows])
 
 
 def cmd_audit(args: argparse.Namespace) -> int:
@@ -176,7 +165,7 @@ def cmd_scores(args: argparse.Namespace) -> int:
 def cmd_report(args: argparse.Namespace) -> int:
     d = args.results_dir
     rows = read_scores(d / "scores.csv")
-    tags = w_answerable_tags(args.schemas, {row["question"] for row in rows})
+    tags = question_tags(args.schemas, {row["question"] for row in rows})
     text = build_report(rows, tags, title=args.title or f"Eval report: {d.name}")
     out = args.out or d / "report.md"
     out.write_text(text, encoding="utf-8")
@@ -262,11 +251,7 @@ def build_parser() -> argparse.ArgumentParser:
     schema_folder(p)
     p.set_defaults(func=cmd_scores)
 
-    p = sub.add_parser(
-        "report",
-        help="B2 tables 1 to 3 from scores.csv and the w_answerable tags of the "
-        "question files",
-    )
+    p = sub.add_parser("report", help="B2 report tables from scores.csv and the tags")
     schema_folder(p)
     p.add_argument("--out", type=Path)
     p.add_argument("--title")

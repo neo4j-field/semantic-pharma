@@ -104,16 +104,10 @@ def _scored(
     run = score_run(
         answer_schema, values, [s.sql for s in record.executed_sql if s.agent_written]
     )
-    row = {
-        "score": run.old,
-        "verdict": VERDICTS[run.old],
-        "fact_score": run.fact_score,
-        "strict": run.strict,
-        "policy_break": run.policy_break,
-        "over_refusal": run.over_refusal,
-        "lookups": len(run.lookups),
-        "failed_quotes": len(extraction.failed) if extraction else 0,
-    }
+    # Each RunScore field named like a scores column fills that column.
+    row = vars(run) | {"score": run.old, "verdict": VERDICTS[run.old]}
+    row |= {"lookups": len(run.lookups)}
+    row["failed_quotes"] = len(extraction.failed) if extraction else 0
     if route_key is not None:
         missing = record.genie_calls > 0 and record.genie_sql_statements == 0
         route = route_score(route_key, record.executed_sql, missing)
@@ -128,32 +122,13 @@ def score_row(
     extraction: Extraction | None,
     audit: Mapping[str, Any],
 ) -> dict[str, Any]:
-    row = {
-        "question": record.question_id,
-        "category": record.category,
-        "agent": record.arm.value,
-        "run_id": record.run_id,
-        "governance_violations": audit.get("violation_count"),
-        "warehouse_calls_checked": audit.get("checks"),
-        "blocked": audit.get("blocked"),
-        "model_turns": record.model_turns,
-        "tool_calls": record.tool_calls,
-        "sql_queries": record.sql_queries,
-        "sql_errors": record.sql_errors,
-        "cost_usd": record.cost_usd,
-        "latency_s": record.latency_s,
-        "transcript": record.transcript_path,
-        "raw": record.raw_path,
-        "model": record.model,
-        "manifest_hash": record.manifest_hash,
-        "layer_snapshot": record.layer_snapshot,
-        "holdout": record.holdout,
-        "genie_calls": record.genie_calls,
-        "genie_sql_statements": record.genie_sql_statements,
-        "compute_usd": record.compute_usd,
-        "replicate": record.replicate,
-        "started_at": record.started_at,
-    } | _scored(record, schema, extraction)
+    # Each RunRecord field named like a scores column fills that column.
+    row = vars(record) | _scored(record, schema, extraction)
+    row |= {"question": record.question_id, "agent": record.arm.value}
+    row |= {"transcript": record.transcript_path, "raw": record.raw_path}
+    row |= {"governance_violations": audit.get("violation_count")}
+    row |= {"warehouse_calls_checked": audit.get("checks")}
+    row["blocked"] = audit.get("blocked")
     row["first_sql_ok"], row["sql_origins"] = sql_use(record.executed_sql)
     if (violations := audit.get("violations")) is not None:
         kinds = gov04_kinds(Violation(**v) for v in violations)
