@@ -149,17 +149,17 @@ def test_load_statements_seek_the_key_index(
     neo4j_driver: Driver, loaded: dict[str, Any]
 ) -> None:
     """EXPLAINs each load statement with the first parameters the load passes it."""
-    fake = FakeGraph()
-    load(fake, loaded["plan"])
+    load(fake := FakeGraph(), loaded["plan"])
     sample = dict(reversed(fake.calls))
     for name, text in cypher.load_file(cypher.LOAD_FILE).items():
         explain = text.replace("CYPHER 25\n", "CYPHER 25 EXPLAIN\n", 1)
         ops = _operators(neo4j_driver.execute_query(explain, sample[name]).summary.plan)
-        assert "AllNodesScan" not in ops, (name, ops)
+        assert not any("AllNodesScan" in op for op in ops), (name, ops)
         # A prune reads every node of its label, to catch nodes with no key.
         if not name.startswith("prune_"):
-            assert "NodeByLabelScan" not in ops, (name, ops)
-            assert any("UniqueIndexSeek" in op for op in ops), (name, ops)
+            assert not any("Scan" in op or "Lookup" in op for op in ops), (name, ops)
+            want = 2 if name.startswith("rel_") else 1
+            assert sum("UniqueIndexSeek" in op for op in ops) >= want, (name, ops)
 
 
 def test_reference_sets(neo4j_graph: Neo4jGraph, loaded: dict[str, Any]) -> None:
