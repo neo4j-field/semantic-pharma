@@ -154,7 +154,7 @@ This subpackage compiles the knowledge into the arm D layer and deploys it to Da
 - **context.py:** This module loads the knowledge, the manifest and the reference rows into one `BuildContext`.
 - **common.py:** This module holds name quoting, SQL helpers and the plan types `Statement` and `ApiCall`.
 - **uc_metadata.py:** This module builds table and column comments, informational keys and certification tags.
-- **governance.py:** This module turns mask policies into column masks and `allow_only` policies into row filters.
+- **governance.py:** This module reads the hand-written mask and row filter SQL in `semantic/databricks/governance/` and puts in the environment's names. `controls` lists each control from the policies.
 - **joins.py:** This module turns relationships and join paths into join edges.
 - **metric_views.py:** This module turns each knowledge metric into a metric view in `pharma_semantic.metrics`.
 - **functions.py:** This module builds the UC SQL functions that mirror the arm N tools, plus a fixed-depth fallback.
@@ -237,7 +237,7 @@ This subpackage is the harness. It runs Claude per arm and question as each role
 - **genie.py:** This module is the Genie adapter behind arm D's `genie_ask`.
 - **sql_backends.py:** This module runs SQL on Databricks or Fabric as a role principal.
 - **sql_guard.py:** This module allows only a single `SELECT` or `WITH ... SELECT`. It also holds `SemanticFence`, which says what arms W and N may not touch. `TableRef` and `table_refs` read the table names in a statement. The auditor uses `table_refs` too.
-- **governance_check.py:** This module refuses to start arm D when a reload has dropped the column masks or row filters. It reads the deployed compile that the `governance_sql` key in `eval/config/harness.yaml` names. The default is `data/semantic/databricks/sql/40_governance.sql`. It queries each catalog's `information_schema` separately. It also refuses to start if the deployed row filters differ from the committed `semantic/databricks/sql/40_governance.sql`.
+- **governance_check.py:** This module refuses to start arm D when a reload has dropped the column masks or row filters. It reads the deployed compile that the `governance_sql` key in `eval/config/harness.yaml` names. The default is `data/semantic/databricks/sql/40_governance.sql`. It queries each catalog's `information_schema` separately. It also refuses to start if the deployed row filters differ from the hand-written `semantic/databricks/governance/40_governance.sql`.
 - **infra.py:** This module tells an infrastructure failure from a model mistake.
 - **cost.py:** This module turns token usage into US dollars.
 - **fakes.py:** This module holds offline fakes for the SQL backend, Genie, the clock and the model.
@@ -265,6 +265,11 @@ This subpackage scores a batch. Each command reads and writes files in one resul
 - **report.py:** This module computes per-question means with bootstrap ranges, the paired arm gaps with Holm's correction, and the SQL quality and safety counts.
 - **answer_schema.py:** This module holds the typed answer schema of a B2 question file: its facts, their keys and tolerances, and the forbidden tables.
 - **compare.py:** This module scores one run against its question's answer schema with no model call. It also counts reads of forbidden tables as policy breaks and lists lookups of them.
+- **scoring_files.py:** This module loads the scoring inputs: the latest runs, the question files in the `--schemas` folder, the answer keys and the resource names each run recorded.
+- **holdout_audit.py:** This module checks one results folder for holdout content in the agent inputs, `scores.csv` and `report.md`. It writes nothing and names no key value or question text.
+- **audit_models.py:** This module holds the auditor's evidence and result types, such as `AuditCall`, `Violation` and `AuditResult`.
+- **audit_history.py:** This module holds the query history sources. `StaticQueryHistory` replays an exported history, and `DatabricksQueryHistory` reads `system.query.history`.
+- **audit_evidence.py:** This module turns transcript and query history rows into the calls the auditor checks.
 
 **Key names:** `extract.Extractor`, `compare.score_run`, `route.route_score`, `auditor.Auditor` and `scores.score_row`.
 

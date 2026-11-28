@@ -32,7 +32,7 @@ Databricks holds the commercial data, the Databricks layer and the SQL warehouse
 - **`supply_demo` foreign catalog:** The catalog shows the 14 Fabric tables inside Databricks. It reads OneLake directly, so no data is copied.
 - **SQL warehouse:** A serverless SQL warehouse runs every Databricks statement, including the SQL that Genie writes.
 - **Query history:** `system.query.history` records every statement. The auditor can match it to the run records.
-- **AI Gateway:** Every model call from the harness and the grader goes through the Databricks AI Gateway.
+- **AI Gateway:** Every model call from the harness and the extractor goes through the Databricks AI Gateway.
 
 ### Microsoft Fabric
 
@@ -90,15 +90,15 @@ Arms D and N get four helper tools that do the same jobs. Each tool takes the sa
 - **Tool sets:** The harness builds one tool set per arm. Arm W gets the base tools. Arm D adds Genie, UC metadata and the mirrored UC functions. Arm N adds the graph tools.
 - **Role principals:** Every SQL statement in a run executes as the service principal of the question's role.
 - **Guards:** The read-only SQL guard and the semantic fence check each statement before it runs.
-- **Freeze check:** The run stops before it connects to anything if the data hash or the arm D hash differs from the frozen value.
+- **Freeze check:** `pharma-bench run --plan <plan>` checks the input manifest that the plan names. A mismatch stops the run before it connects to anything.
 - **Records:** Each run writes one record to `runs.jsonl` and one transcript.
 
 ### Scorer: pharma-score
 
 `pharma-score` scores and audits a batch after the runs end.
 
-- **SQL facts:** The scorer reads each run's own SQL to find which tables it queried. These facts ground the grader and can cap its score.
-- **Grade:** The LLM grader scores a blind copy of the answer against the answer key and the SQL facts.
+- **SQL facts:** The scorer reads each run's own SQL to find which tables it queried. A read of a table the question file forbids is a policy break.
+- **Extract:** The blind extractor reads a scrubbed copy of the final answer and reports the value it gives for each fact. The scorer then checks each value against the question file with no model call.
 - **Audit:** The auditor reads every SQL statement from every arm and flags policy violations.
 - **Scores and report:** The scorer writes `scores.csv` and the report.
 
@@ -130,7 +130,7 @@ Each package under `src/` has a console script in `pyproject.toml`. The project 
 - **`semantic/shared/knowledge/`:** The folder holds the shared knowledge in 13 YAML files. Both layers compile from it.
 - **`semantic/databricks/`:** The folder holds the compiled Databricks artifacts. `pharma-dbx compile` writes everything except its README. The committed copy is compiled from the test fixtures, and a test checks it. Real-data compiles go to the gitignored `data/semantic/databricks/` with `--out`.
 - **`semantic/neo4j/`:** The folder holds the graph schema, the load Cypher, the tool queries, the checks and the snapshot.
-- **`eval/`:** The folder holds the harness config, the questions, the golden answers and the grader files. Each batch writes its results to `eval/results/<batch>/`. The phase scripts write to `runs-local/set-<N>/results/<batch>/` instead, through `--results-root`.
+- **`eval/`:** The folder holds the harness config, the questions, the golden answers and the scrub list. Each phase writes its results to `eval/results/<phase>/`.
 - **`infra/`:** The folder holds the SQL files that the `pharma-infra` commands run, the smoke parquet maker and the smoke logs. The command code lives in `src/pharma_infra/`.
 - **`data/`:** The folder holds the generated tables, the manifest, the reference files and the load logs. Git ignores it.
 - **`tests/`:** The folder holds the tests for each package.
@@ -183,14 +183,14 @@ Every tool returns the same envelope with `result`, `error` and `meta`. `meta.sq
 - **Fabric credentials:** Each role has an Entra app. Its client id and secret sit in `.env` as `PHARMA_FABRIC_<ROLE>_CLIENT_ID` and `PHARMA_FABRIC_<ROLE>_CLIENT_SECRET`. `pharma-infra fabric principals create` writes them. The harness signs in with mssql-python and a client secret credential.
 - **Fabric sign-in mode:** `fabric.auth` in `eval/config/harness.yaml` takes `azure_cli` or `service_principal`. In `azure_cli` mode, every Fabric query runs as the operator's `az login`, and the `PHARMA_FABRIC_*` keys are not needed. Only the read-only SQL guard blocks writes, so Fabric has no per-role security in that mode.
 - **Aura credentials:** `.env` holds the Neo4j URI, user name and password as `NEO4J_URI`, `NEO4J_USERNAME` and `NEO4J_PASSWORD`. `pharma-infra neo4j aura create` writes them.
-- **Model calls:** The harness and the grader call Claude through the Databricks AI Gateway at `https://<DATABRICKS_HOST>/ai-gateway/anthropic`. They use no Anthropic API key. They sign in as the operator's `DATABRICKS_CONFIG_PROFILE` profile. That profile must be a `databricks auth login` profile. The role principals never call the model. `llm.endpoint` in `eval/config/harness.yaml` names the gateway model.
+- **Model calls:** The harness and the extractor call Claude through the Databricks AI Gateway at `https://<DATABRICKS_HOST>/ai-gateway/anthropic`. They use no Anthropic API key. They sign in as the operator's `DATABRICKS_CONFIG_PROFILE` profile. That profile must be a `databricks auth login` profile. The role principals never call the model. `llm.endpoint` in `eval/config/harness.yaml` names the gateway model.
 - **Column mask:** Unity Catalog masks `pat_key` for POL-PHI-02. The mask function is `pharma_semantic.tools.gov_mask_pol_phi_02`.
 - **Row filter:** Unity Catalog filters `core.ic_goal` for POL-IC-03. The filter function is `pharma_semantic.tools.gov_filter_pol_ic_03`. Only FIELD_SALES and COMP_ANALYST see rows.
 - **ABAC variant:** `pharma-dbx deploy --governance abac` tags the governed columns with `pharma_governance`. It then runs `CREATE POLICY` with a `has_tag_value` match on that tag to apply the same mask and filter. The `governance_abac` section creates that governed tag in its first step. The tag allows only the values `pol_phi_02` and `pol_ic_03`, which are the policy ids in use. The default is `direct`, which sets the mask and filter on each table.
 - **Knowledge-only policies:** POL-DUA-01 denies `pathpt_lvl` for some purposes. Unity Catalog cannot see a purpose, so this policy lives only in the two knowledge layers. POL-AGT-05 sets the agent limits: read-only, 200 rows and no export.
 - **Certification:** POL-GOV-04 marks deprecated and sandbox tables. Arm D sees it as the tag `system.certification_status` set to `deprecated`. Arm N sees it as table status in `get_context`.
 - **Read-only guard:** `src/pharma_eval/agent/sql_guard.py` rejects any statement that is not a single SELECT or `WITH ... SELECT`. It also rejects SHOW, DESCRIBE and EXPLAIN. It also rejects SQL that Spark could read differently from the guard. That covers a nested block comment, and a line comment that ends in a backslash, which Spark runs on to the next line. It covers a `/*+ ... */` hint that holds a quote, a backslash or a comment, because Spark reads a hint as tokens. It covers a raw string such as `r'...'` that holds a backslash, and a dollar-quoted string such as `$$...$$` or `$tag$...$tag$`. The same file holds `SemanticFence`, the fence for arms W and N. The fence refuses any statement that names `pharma_semantic`, reads `information_schema` or the `system` catalog, or calls `IDENTIFIER(...)` or `TABLE_CHANGES(...)`. It refuses such a call whatever its arguments are, and also when the function name is quoted or qualified. Its rules come from the `auditor_flags` of POL-GOV-04 in `policies.yaml`.
-- **Governance check:** `src/pharma_eval/agent/governance_check.py` confirms the masks and filters exist before arm D runs. It reads the deployed compile that the `governance_sql` key in `eval/config/harness.yaml` names. The default is `data/semantic/databricks/sql/40_governance.sql`. It queries each catalog's `information_schema` separately. It refuses to start if the deployed row filters differ from the committed `semantic/databricks/sql/40_governance.sql`. A data reload can wipe the masks and filters. `pharma-dbx deploy` re-applies the metadata phase on every run for that reason.
+- **Governance check:** `src/pharma_eval/agent/governance_check.py` confirms the masks and filters exist before arm D runs. It reads the deployed compile that the `governance_sql` key in `eval/config/harness.yaml` names. The default is `data/semantic/databricks/sql/40_governance.sql`. It queries each catalog's `information_schema` separately. It refuses to start if the deployed row filters differ from the hand-written `semantic/databricks/governance/40_governance.sql`. A data reload can wipe the masks and filters. `pharma-dbx deploy` re-applies the metadata phase on every run for that reason.
 - **Harness gate:** Apart from the POL-AGT-05 read-only guard and row limit, the POL-GOV-04 fence is the only harness gate. It blocks semantic-layer SQL for arms W and N, and their Databricks SQL that names the `supply_demo` foreign catalog. Arm D has no fence. No other knowledge-layer policy blocks a statement. The scorer judges governance after the runs.
 - **Auditor:** `src/pharma_eval/scoring/auditor.py` reads `meta.sql` from every transcript and flags policy violations. For arms W and N, it also flags any use of `pharma_semantic`, `information_schema`, the `system` catalog, `IDENTIFIER(...)`, `TABLE_CHANGES(...)`, SHOW, DESCRIBE or DESC, and any Databricks use of `supply_demo`. `run_sql` refuses these statements, so a flag usually marks a refused attempt. A metadata tool that names `pathpt_lvl` under a denied purpose gives an ungraded POL-DUA-01 note in `audit.jsonl`.
 - **Query history:** `pharma-score audit --query-history-csv` takes an exported `system.query.history` file. The auditor matches its rows to `meta.sql` by principal and start time.
@@ -200,7 +200,7 @@ Every tool returns the same envelope with `result`, `error` and `meta`. `meta.sq
 - **C1, data:** `data/manifest.json` lists every table, column, type, row count and hash. The generator writes it. `pharma-knowledge contracts` derives `contracts/tables.json` from it. That file is the frozen metadata the base tools serve.
 - **C2, questions and answers:** `eval/questions/questions.yaml` holds the 14 eval questions. `eval/questions/dev.yaml` holds the dev questions that tune the layers. `eval/questions/holdout.yaml` holds the six holdout questions, and `eval/golden/holdout_answers.json` holds their key. `eval/golden/golden_answers.json` holds the golden answers and the manifest hash they came from.
 - **C3, tools:** `contracts/tools.md` describes every tool, the envelope and the limits. `src/pharma_semantic/shared/tool_contract.py` holds the same schemas as code.
-- **C4, results:** `contracts/results.schema.json` defines a run record. `src/pharma_eval/records.py` reads and writes it. Each batch writes `runs.jsonl`, `transcripts/`, `raw/` and `scores.csv` under `eval/results/<batch>/`.
+- **C4, results:** `contracts/results.schema.json` defines a run record. `src/pharma_eval/records.py` reads and writes it. Each phase writes `runs.jsonl`, `transcripts/`, `raw/` and `scores.csv` under `eval/results/<phase>/`.
 - **C4 score columns:** The first 17 columns of `scores.csv` match the original experiment. New columns follow, such as `layer_snapshot` and `holdout`.
 
 ## Repo map
@@ -222,8 +222,8 @@ Every tool returns the same envelope with `result`, `error` and `meta`. `meta.sq
 | `eval/config/` | Harness, arm and principal settings. |
 | `eval/questions/` | Eval, dev and holdout questions. |
 | `eval/golden/` | Golden answers and check rule notes. |
-| `eval/grader/` | Grader prompt, output schema and scrub rules. |
-| `eval/results/` | One folder of run records and scores per batch. |
+| `eval/grader/` | Scrub rules for the extractor. |
+| `eval/results/` | One folder of run records and scores per phase. |
 | `infra/` | SQL files for the infra commands, the smoke parquet maker and the smoke logs. |
 | `data/` | Generated data and manifest. Git ignores it. |
 | `tests/` | Tests for each package. |
