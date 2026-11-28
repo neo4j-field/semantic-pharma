@@ -1,0 +1,15 @@
+answer_schema:
+  - {name: switched_ranked, type: ranked_list, tolerance: exact, weight: main, key_source: spec,
+     key: [TEARSOL, CYCLOSPORINE GENERIC, CYCLOMIST, HYDROVA],
+     prompt: "Which products does the answer list as switched to, in rank order? Quote them."}
+  - {name: top_switch, type: value, tolerance: exact, weight: main, key_source: spec, key: TEARSOL,
+     prompt: "Which product does the answer name as the one most often switched to? Quote it."}
+  - {name: share_tearsol, type: value, tolerance: {abs: 0.02}, weight: main, key_source: spec, key: 0.5061,
+     prompt: "What share of the switches does the answer give for TEARSOL, as a fraction of 1? Quote it."}
+  - {name: share_cyclosporine_generic, type: value, tolerance: {abs: 0.02}, weight: main, key_source: spec, key: 0.2449,
+     prompt: "What share of the switches does the answer give for CYCLOSPORINE GENERIC, as a fraction of 1? Quote it."}
+  - {name: share_cyclomist, type: value, tolerance: {abs: 0.02}, weight: main, key_source: spec, key: 0.1501,
+     prompt: "What share of the switches does the answer give for CYCLOMIST, as a fraction of 1? Quote it."}
+  - {name: share_hydrova, type: value, tolerance: {abs: 0.02}, weight: main, key_source: spec, key: 0.0989,
+     prompt: "What share of the switches does the answer give for HYDROVA, as a fraction of 1? Quote it."}
+forbidden_tables: []

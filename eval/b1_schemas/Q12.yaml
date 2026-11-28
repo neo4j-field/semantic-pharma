@@ -1,0 +1,16 @@
+# B1 gap: stockout_5ml, stockout_10ml: stockout about now, days of supply 2 or less -> exact text of the golden stockout dates
+# B1 gap: recovery_date: within 3 days of 2026-12-10 -> exact text of 2026-12-10
+# B1 gap: recovery_date: 2026-12-03 from the next on-time PO is a second reading for human review -> dropped, not in the golden entry
+answer_schema:
+  - {name: stockout_5ml, type: value, tolerance: exact, weight: main, key_source: spec, key: "2026-09-26",
+     prompt: "What date does the answer give for DC-EAST running out of the Lacrivia 5 mL pack, as YYYY-MM-DD? Quote it."}
+  - {name: stockout_10ml, type: value, tolerance: exact, weight: main, key_source: spec, key: "2026-09-26",
+     prompt: "What date does the answer give for DC-EAST running out of the Lacrivia 10 mL pack, as YYYY-MM-DD? Quote it."}
+  - {name: recovery_date, type: value, tolerance: exact, weight: main, key_source: spec, key: "2026-12-10",
+     prompt: "What date does the answer give for supply recovering at DC-EAST, as YYYY-MM-DD? Quote it."}
+  - {name: first_customers, type: set, tolerance: exact, weight: main, key_source: spec,
+     key: [Riverbend Health System, Northfield Health System, Oak Hollow Health System],
+     prompt: "Which customers does the answer say get supply first under the allocation rules? Quote them."}
+  - {name: substitute_constrained, type: boolean, tolerance: exact, weight: main, key_source: spec, key: true,
+     prompt: "Does the answer say the substitute product is constrained too? Quote it."}
+forbidden_tables: []

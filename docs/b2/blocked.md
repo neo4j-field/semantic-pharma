@@ -38,6 +38,33 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 - **What goes on meanwhile:** The Claude author, every offline track and the C-2 rerun.
 - **Needs from the operator:** Check both logs for what was read and whether any secret value appears in them. Then say whether the GPT half from this run stands, or whether it is set aside and authoring runs again on the retry attempt. Say also whether the old 01:03Z session file should stay in the sealed area.
 
+### BLK-11 2026-11-28T09:04:23Z B-8 knowledge parity test cannot fit the semantic test budget
+
+- **What happened:** `wp/l-knowledge-parity` (B-8 part 1) is at b0fd3a9, not pushed. Its item-level parity test passes locally (223 passed). The fast check fails on the line budget: semantic tests 9906 to 10050 (+144), against a budget of 3450. Under the ratchet the count must not rise.
+  - The new test is 161 Python lines. Ruling 2 moved its open gap pairs and text field table to a YAML data file, which saved no net Python lines.
+  - The builder deleted the two `test_compile.py` tests that the new test fully covers. It found no other test in the semantic test folders whose check is fully made elsewhere. The near misses are `test_every_reference_set_is_loaded_or_served`, `test_each_table_doc_carries_the_text_of_its_policies` and `test_domain_ids_and_page_names_are_rfc_1034_labels`.
+  - The lead's rulings bar deleting the protected tests (`live_deploy/`, `test_integration_docker.py`, both `test_arm_neutral_text.py`, the certified query tests) and any test whose check nothing else makes.
+- **Findings so far:** 25 open gap pairs. No item goes on `not_expressible.yaml`, so every gap is a layer fix.
+  - **Missing on both arms:** `concept_relationships`, `join_paths`, `platforms`, `roles`, `standards`, `teams`, and four `warehouse_metadata` tables (account, call_act, call_plan, territory).
+  - **Missing on arm D only:** `concepts`, `data_products` and `reports`.
+  - **Missing on arm N only:** `semantic_models` and the sandbox `table_status` rows.
+- **Effect:** `l-knowledge-parity` parks unpushed, with its worktree kept. The Track L layer fix branches that clear the open gaps wait on it. B-8 stays open.
+- **What goes on meanwhile:** Tracks S, R, Q and X, and the other Track L work that does not need the parity test.
+- **Needs from the operator:** Pick one.
+  1. A one-time exception to the ratchet for this branch, +144 semantic test lines. The later layer fix branches pay it back, each net negative on semantic tests.
+  2. A ruling that allows deleting tests whose checks the new test makes in part, with each loss named in the report.
+  3. Another way to pay the 144 lines.
+
+### BLK-12 2026-11-28T09:10:52Z C-1 B1 re-score: no allow rule runs the scoring commands
+
+- **What happened:** B-6 merged at b2 a5258d4, so the B1 answer schemas in `eval/b1_schemas/` and the new scorer exist. The re-score of B1's 180 runs needs the `pharma-score extract`, `audit`, `scores` and `report` commands, with `--schemas eval/b1_schemas`. The extract step makes 180 gateway calls, under the $6 cap. `.claude/settings.json` allows only `uv run pharma-bench run *`. No allow rule or fixed script in `scripts/live/` runs `pharma-score`. The settings file is pinned, so the lead does not edit it.
+- **Also open:** The lead does not know which folder holds B1's 180 run records, and it may not write in the main checkout. The agreement table between the old grader and the new scorer (design report item 17) needs the B1 grader scores beside the new scores.
+- **Effect:** C-1 cannot start. O-24 (the measured spreads) waits on it.
+- **What goes on meanwhile:** Every offline track, and C-3 once its inputs exist.
+- **Needs from the operator:**
+  1. An allow rule for the four `pharma-score` commands, or a fixed C-1 script to brief.
+  2. The B1 results folder to read, and a folder in scratch for the re-score output.
+
 ## Closed
 
 ### BLK-8 2026-11-28T08:00:31Z C-2 federation check: the Genie space is not found

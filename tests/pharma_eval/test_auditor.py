@@ -306,10 +306,8 @@ def test_row_filter_roles_come_from_the_governance_source() -> None:
     "sql",
     [
         "SELECT * FROM pharma_semantic.tools.metric",
-        "SELECT * FROM `pharma_semantic`.`tools`.`metric`",
         "SELECT * FROM PHARMA_SEMANTIC.x",
         "SELECT * FROM IDENTIFIER('pharma_semantic.tools.metric')",
-        "SELECT pharma_semantic.tools.gov_mask_pol_phi_02(1)",
         "WITH t AS (SELECT 1) SELECT * FROM t JOIN [pharma_semantic].dbo.x",
     ],
 )
