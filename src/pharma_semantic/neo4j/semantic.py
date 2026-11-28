@@ -155,7 +155,7 @@ def _models(plan: LoadPlan, kb: KnowledgeBase) -> None:
                     "primaryKey": list(dataset.primary_key),
                     "description": dataset.description,
                 },
-                merge=dataset.name,
+                merge=("name", dataset.name),
             )
         for rel in model.relationships:
             jid = join_id(model.name, rel.name)
@@ -242,7 +242,7 @@ def _join_paths(plan: LoadPlan, kb: KnowledgeBase) -> None:
                 "Column",
                 column,
                 {"table": split_column(column)[0]},
-                merge=ordinal,
+                merge=("ordinal", ordinal),
             )
 
 

@@ -1,8 +1,9 @@
 """Count checks: the loaded graph against the load plan and the catalog.
 
-Plan checks compare every node label and relationship spec with what the plan
-holds. Source checks compare the table and column nodes with the catalog, so a
-key collision or a dropped table in the plan shows up as a mismatch too.
+Plan checks compare every node label and every relationship type and label pair
+with what the plan holds. Source checks compare the table and column nodes with
+the catalog, so a key collision or a dropped table in the plan shows up as a
+mismatch too.
 """
 
 from __future__ import annotations
@@ -37,7 +38,8 @@ def count_label(graph: Graph, label: str) -> int:
 
 
 def count_relationship(graph: Graph, name: str) -> int:
-    """Count one ``TYPE:Start->End`` spec, including concept-to-concept types."""
+    """Count one ``TYPE:Start->End`` relationship type and label pair, including
+    concept-to-concept types."""
     type_, ends = name.split(":", 1)
     start, end = ends.split("->", 1)
     rows = graph.read(

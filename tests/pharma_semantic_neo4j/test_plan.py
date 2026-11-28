@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import dataclasses
 import json
-import re
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
 from pharma_semantic.neo4j import cypher
-from pharma_semantic.neo4j.build import BuildInputs, build_plan
+from pharma_semantic.neo4j.build import BuildInputs, build_plan, load, with_labels
 from pharma_semantic.neo4j.catalog import table_aliases
 from pharma_semantic.neo4j.model import NODE_KEYS, LoadPlan, PlanError
 from pharma_semantic.neo4j.reference import ReferenceDataError
@@ -18,7 +18,7 @@ from pharma_semantic.shared.certified import load_certified
 from pharma_semantic.shared.knowledge import load_knowledge
 from pharma_semantic.shared.manifest import Manifest
 
-from .conftest import make_inputs, rename_concept
+from .conftest import FakeGraph, make_inputs, rename_concept
 
 
 def keys(plan: LoadPlan, label: str) -> set[object]:
@@ -75,18 +75,16 @@ def test_schema_keys_concepts_and_data_products_by_id() -> None:
 
 
 @pytest.mark.parametrize("label", ["Concept", "DataProduct"])
-def test_load_merges_matches_and_prunes_by_id(label: str) -> None:
-    statements = cypher.load_file(cypher.LOAD_FILE)
-    assert f"MERGE (n:{label} {{id: row.key}})" in statements[f"node_{label}"]
-    assert "NOT n.id IN $keys" in statements[f"prune_{label}"]
-    bound = re.compile(rf":{label} \{{(\w+):")
-    matched = [
-        (name, prop)
-        for name, text in statements.items()
-        for prop in bound.findall(text)
-    ]
-    assert matched
-    assert {prop for _, prop in matched} == {"id"}, matched
+def test_load_merges_matches_and_prunes_by_id(label: str, plan: LoadPlan) -> None:
+    graph = FakeGraph()
+    load(graph, plan)
+    bound = set()
+    for name, params in graph.calls:
+        # A load statement's name gives its start key, then its end key.
+        keys = name.split("_")[1:]
+        ends = (params.get("label", params.get("start")), params.get("end"))
+        bound |= {key for key, end in zip(keys, ends, strict=False) if end == label}
+    assert bound == {"id"}
 
 
 def test_a_renamed_concept_keeps_its_key_and_links(
@@ -197,36 +195,42 @@ def test_plan_holds_no_source_rows(inputs: BuildInputs, plan: LoadPlan) -> None:
 
 
 def test_missing_reference_import_fails(inputs: BuildInputs) -> None:
-    empty = BuildInputs(
-        manifest=inputs.manifest,
-        kb=inputs.kb,
-        catalog=inputs.catalog,
-        imported={},
-    )
     with pytest.raises(ReferenceDataError, match="import-reference"):
-        build_plan(empty)
+        build_plan(dataclasses.replace(inputs, imported={}))
 
 
-def test_plan_rejects_undeclared_shapes() -> None:
-    plan = LoadPlan()
-    with pytest.raises(PlanError):
-        plan.node("Nope", "x")
-    with pytest.raises(PlanError):
-        plan.rel("SUPPLIES", "Material", "a", "Supplier", "b")
-    with pytest.raises(PlanError):
-        plan.rel("USES_COLUMN", "JoinPath", "a", "Column", "b")
+@pytest.mark.parametrize(
+    ("add", "match"),
+    [
+        (lambda p: p.node("Nope", "x"), "undeclared node label Nope"),
+        (lambda p: p.node("Policy", ""), "Policy: empty key"),
+        (lambda p: p.rel("SUPPLIES", "Material", "a", "Team", "b"), "label Material"),
+        (lambda p: p.rel("READS", "Report", "r", "Table", None), "empty endpoint"),
+        (lambda _: with_labels("(n:$($label))", {"label": "N)"}), "label 'N\\)'"),
+        (
+            lambda p: [
+                p.rel("USES_COLUMN", "JoinPath", "a", "Column", "b", merge=merge)
+                for merge in (("ordinal", 1), None)
+            ],
+            "merge property",
+        ),
+    ],
+)
+def test_plan_rejects_undeclared_shapes(
+    add: Callable[[LoadPlan], object], match: str
+) -> None:
+    with pytest.raises(PlanError, match=match):
+        add(LoadPlan())
 
 
 def test_table_aliases(manifest: Manifest) -> None:
     by_name = {t.fq_name: t for t in manifest.tables}
     dbx = table_aliases(by_name["pharma_demo.raw_3p.pathpt_lvl"], True)
-    assert "raw_3p.pathpt_lvl" in dbx
-    assert "pathpt_lvl" in dbx
+    assert {"raw_3p.pathpt_lvl", "pathpt_lvl"} <= set(dbx)
     fabric = table_aliases(by_name["SUPPLY_DEMO.dbo.SUPPLIER"], True)
     assert "supplier" in fabric
     shared = table_aliases(by_name["pharma_demo.core.account"], False)
-    assert "account" not in shared
-    assert "core.account" in shared
+    assert "account" not in shared and "core.account" in shared
 
 
 def test_bare_names_alias_only_unique_tables(plan: LoadPlan) -> None:
