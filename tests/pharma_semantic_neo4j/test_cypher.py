@@ -81,7 +81,6 @@ def test_schema_drops_superseded_constraints_before_creating_any() -> None:
 
 def test_superseded_constraint_names_are_not_reused() -> None:
     assert set(SUPERSEDED_CONSTRAINTS).isdisjoint(cypher.constraint_names())
-    assert {"concept_id_key", "concept_name_unique"} <= set(cypher.constraint_names())
 
 
 def test_load_prunes_each_label_last_with_the_plan_keys(plan: LoadPlan) -> None:

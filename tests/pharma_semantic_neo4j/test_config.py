@@ -34,32 +34,15 @@ INSTANCE_ONE = Neo4jSettings(
 )
 
 
-def test_unset_selector_reads_neo4j_names_and_ignores_two() -> None:
+def test_each_selector_reads_its_names_and_ignores_the_other_set() -> None:
     assert Neo4jSettings.from_env(ONE | TWO) == INSTANCE_ONE
     assert Neo4jSettings.from_env(ONE | TWO | {INSTANCE_VAR: ""}) == INSTANCE_ONE
     assert Neo4jSettings.from_env(ONE).instance is None
-
-
-def test_scored_reads_neo4j_names() -> None:
-    settings = Neo4jSettings.from_env(ONE | TWO | {INSTANCE_VAR: "scored"})
-    assert settings == Neo4jSettings(
-        uri="neo4j+s://one.example.io",
-        username="one-user",
-        password=ONE["NEO4J_PASSWORD"],
-        database="one-db",
-        instance=Neo4jInstance.SCORED,
-    )
-
-
-def test_dev_reads_two_names_and_ignores_neo4j_names() -> None:
-    settings = Neo4jSettings.from_env(ONE | TWO | {INSTANCE_VAR: "dev"})
-    assert settings == Neo4jSettings(
-        uri="neo4j+s://two.example.io",
-        username="two-user",
-        password=TWO["TWO_NEO4J_PASSWORD"],
-        database="two-db",
-        instance=Neo4jInstance.DEV,
-    )
+    # ONE and TWO list uri, username, password and database in field order.
+    scored = Neo4jSettings.from_env(ONE | TWO | {INSTANCE_VAR: "scored"})
+    assert scored == Neo4jSettings(*ONE.values(), instance=Neo4jInstance.SCORED)
+    dev = Neo4jSettings.from_env(ONE | TWO | {INSTANCE_VAR: "dev"})
+    assert dev == Neo4jSettings(*TWO.values(), instance=Neo4jInstance.DEV)
 
 
 def test_dev_database_defaults_without_reading_neo4j_database() -> None:

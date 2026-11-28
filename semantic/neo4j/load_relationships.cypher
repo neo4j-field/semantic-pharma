@@ -280,6 +280,14 @@ MATCH (b:Metric {name: row.end})
 MERGE (a)-[r:HAS_METRIC]->(b)
 SET r += row.props
 
+// name: rel_READS_CertifiedQuery_Table
+CYPHER 25
+UNWIND $rows AS row
+MATCH (a:CertifiedQuery {name: row.start})
+MATCH (b:Table {fqName: row.end})
+MERGE (a)-[r:READS]->(b)
+SET r += row.props
+
 // name: rel_HAS_ROW_ReferenceSet_ReferenceRow
 CYPHER 25
 UNWIND $rows AS row

@@ -116,6 +116,12 @@ UNWIND $rows AS row
 MERGE (n:Report {name: row.key})
 SET n += row.props
 
+// name: node_CertifiedQuery
+CYPHER 25
+UNWIND $rows AS row
+MERGE (n:CertifiedQuery {name: row.key})
+SET n += row.props
+
 // name: node_ReferenceSet
 CYPHER 25
 UNWIND $rows AS row
