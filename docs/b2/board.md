@@ -2,7 +2,8 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| `wp/x-aura-certifi` | X, C-3 fix for BLK-18 | `docs/b2/briefs/x-aura-certifi.md` | `pyproject.toml`, `uv.lock`, `src/pharma_semantic/neo4j/graph.py`, `config.py`, `tests/pharma_semantic_neo4j/test_graph.py` | building | | 0 |
+| `wp/x-aura-certifi` | X, C-3 fix for BLK-18 | `docs/b2/briefs/x-aura-certifi.md` | `pyproject.toml`, `uv.lock`, `src/pharma_semantic/neo4j/graph.py`, `config.py`, `tests/pharma_semantic_neo4j/test_graph.py` | built, waits on `k-fence-certifi` for the fence | ff7764e | 0 |
+| `wp/k-fence-certifi` | K, kit fix for BLK-18 | `docs/b2/briefs/k-fence-certifi.md` | `scripts/b2/fast_checks.py`, `tests/scripts/test_b2_fast_checks.py` | building | | 0 |
 | `wp/x-openssl-check` | X, BLK-20 follow-up | `docs/b2/briefs/x-openssl-check.md` | `src/pharma_infra/core/openssl.py`, `tests/pharma_infra/test_openssl_check.py`, `scripts/live/reload_warehouses.py`, `scripts/live/deploy_layers.py` | building | | 0 |
 | `wp/l-gaps-both-n-test` | L, B-8 part 5 | `docs/b2/briefs/l-gaps-both-n-test.md` | `tests/pharma_semantic_databricks/conftest.py`, `item_parity.yaml`, `tests/pharma_semantic_neo4j/tools/test_context.py` | building, from b2 after `l-gaps-both-n` merged at 4e5651c | | 0 |
 **Merged in O4:**
