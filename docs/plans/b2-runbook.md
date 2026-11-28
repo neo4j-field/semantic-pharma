@@ -205,7 +205,7 @@ Send it only while the lead process is alive. Name the `blocked.md` entry.
 
 ## 6. Yours only, and never
 
-- **Yours only:** You push `main` and any tag, and merge the final `b2` into `main`. You approve a version change, a scope change, a new dependency, a live action off the list and spend past a cap. You renew Databricks auth and edit `~/.claude/ucode-settings.json`. You delete remote branches. A kit-fix re-pin needs only olliz's approval and green CI, after which the operator pushes `b2`.
+- **Yours only:** You push any tag, and merge the final `b2` into `main` and push it. The operator pushes its own `main` commits with a plain `git push origin main`, which your rules allow in this checkout only since 2026-11-28. You approve a version change, a scope change, a new dependency, a live action off the list and spend past a cap. You renew Databricks auth and edit `~/.claude/ucode-settings.json`. You delete remote branches. A kit-fix re-pin needs only olliz's approval and green CI, after which the operator pushes `b2`.
 - **Never:** Never pause Aura. Never touch warehouse `1ad956697a680c71`. Run one Docker container at a time, after B1, when `docker ps` shows none. Never tear down, delete a cloud resource or grant to a new principal. Never write `SCRATCH/b1-done` by hand. Never run `ug codex` during a B2 Codex run. Never edit the lead's records, permissions, hooks or agent files while the lead runs. Never run `uv sync` or a git write in `MAIN` while B1 runs.
 
 ## Known limits
