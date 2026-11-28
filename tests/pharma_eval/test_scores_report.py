@@ -13,6 +13,7 @@ from typing import Any
 import numpy as np
 import pytest
 import yaml
+from pytest import CaptureFixture, MonkeyPatch
 
 from pharma_eval import records
 from pharma_eval.agent import fakes
@@ -267,58 +268,49 @@ def _wtl(gap: np.ndarray) -> str:
     return f"{(gap > 0).sum()} | {(gap == 0).sum()} | {(gap < 0).sum()}"
 
 
-Runs = list[RunRecord]
-Extracts = list[dict[str, Any]]
+Runs, Extracts = list[RunRecord], list[dict[str, Any]]
 Edit = Callable[[Runs, Extracts], tuple[Runs, Extracts]]
+Go = tuple[str, Edit, str]  # phase, edit, the rule that fails
 
 
 def _report_args(
-    folder: Path,
-    strict: Strict,
-    root: Path,
-    phase: str = "p0",
-    edit: Edit | None = None,
+    d: Path, strict: Strict, phase: str = "p0", edit: Edit = lambda r, x: (r, x)
 ) -> list[str]:
     """scores.csv, question files with S01-S25 w_answerable, and a plan of one phase,
     W and N on Q1 and Q2, with the runs at $0.30 and an extract row each, edited."""
-    with (folder / "scores.csv").open("w", newline="") as handle:
+    with (d / "scores.csv").open("w", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(records.SCORES_COLUMNS))
         writer.writeheader()
         writer.writerows(_rows(strict))
-    (schemas := folder / "schemas").mkdir()
+    (schemas := d / "schemas").mkdir()
     for i, qid in enumerate(QIDS):
         doc = TAGS[qid].model_dump(mode="json") | {"w_answerable": i < 25}
         (schemas / f"{qid}.yaml").write_text(yaml.safe_dump(doc))
-    (folder / "m.json").write_text("{}")
-    sets = [str(root / "eval/questions/questions.yaml")]
-    doc = {"manifest": str(folder / "m.json"), "questions": sets, "holdout_dir": "h"}
+    (d / "m.json").write_text("{}")
     one = {"name": phase, "sections": ["a"], "questions": ["Q1", "Q2"], "seed": 7}
     one |= {"arms": ["W", "N"], "workers": 1, "cap_usd": 25}
-    doc |= {"holdout_questions": [], "phases": [one]}
-    (plan := folder / "plan.yaml").write_text(yaml.safe_dump(doc))
-    questions = load_questions(Path(sets[0])).questions
+    doc = {"manifest": str(d / "m.json"), "holdout_dir": "h", "phases": [one]}
+    doc |= {"questions": [str(common.DEFAULT_QUESTIONS)], "holdout_questions": []}
+    (plan := d / "plan.yaml").write_text(yaml.safe_dump(doc))
+    questions = load_questions(common.DEFAULT_QUESTIONS).questions
     planned = [s.run_id for s in planned_runs(load_plan(plan).phases[0], questions)]
     done = {"batch": phase, "manifest_hash": sha256(b"{}").hexdigest(), "cost_usd": 0.3}
-    runs = [replace(_record(run_id), **done) for run_id in planned]
     row = {"values": {}, "failed": [], "calls": 1, "usage": {}}
-    rows = [row | {"run_id": run_id} for run_id in planned]
-    if edit is not None:
-        runs, rows = edit(runs, rows)
+    runs = [replace(_record(i), **done) for i in planned]
+    runs, rows = edit(runs, [row | {"run_id": i} for i in planned])
     for record in runs:
-        append_run(folder / "runs.jsonl", record)
-    write_jsonl(folder / "extract.jsonl", rows)
-    args = ["report", "--results-dir", str(folder), "--schemas", str(schemas)]
+        append_run(d / "runs.jsonl", record)
+    write_jsonl(d / "extract.jsonl", rows)
+    args = ["report", "--results-dir", str(d), "--schemas", str(schemas)]
     return [*args, "--plan", str(plan)]
 
 
-def test_report_builds_tables_1_to_3_from_simulated_scores(
-    root: Path, tmp_path: Path
-) -> None:
+def test_report_builds_tables_1_to_3_from_simulated_scores(tmp_path: Path) -> None:
     rng = np.random.default_rng(20261128)
     rates = {"W": 0.3, "D": 0.6, "N": 0.5}
     strict = {a: (rng.random((40, 2)) < r).astype(int) for a, r in rates.items()}
     out = tmp_path / "report.md"
-    args = _report_args(tmp_path, {a: s.tolist() for a, s in strict.items()}, root)
+    args = _report_args(tmp_path, {a: s.tolist() for a, s in strict.items()})
     assert score_main([*args, "--out", str(out)]) == 0
     first = _section(text := out.read_text(), "Disclosures").split("\n\n")
     assert first[:3] == ["\n" + report.NO_KNOWLEDGE_ARM, FLOOR, report.POLICY]
@@ -350,49 +342,33 @@ def test_report_builds_tables_1_to_3_from_simulated_scores(
     assert f"The 90% range is [{low:.3f}, {high:.3f}]" in text
 
 
-def _priced(runs: Runs, rows: Extracts) -> tuple[Runs, Extracts]:
-    """Extraction at $0.10 a run, on the fake $1 per million input tokens."""
-    return runs, [r | {"usage": {"input_tokens": 100_000}} for r in rows]
-
-
-def _infra_first(runs: Runs, rows: Extracts) -> tuple[Runs, Extracts]:
-    """Two infra attempts before the runs, the limit for 4 planned runs."""
-    return [replace(r, infra_error="InfraError: down") for r in runs[:2]] + runs, rows
-
-
-GO = [("p0", None, ""), ("p0", _infra_first, "G1")]
+USAGE = {"usage": {"input_tokens": 100_000}}  # $0.10 at the fake $1 per million
+GO: list[Go] = [("p0", lambda r, x: (r, x), "")]
+GO += [("p0", lambda r, x: ([replace(r[0], infra_error="d")] * 2 + r, x), "G1")]
 GO += [("p0", lambda r, x: (r[1:], x), "G2"), ("p0", lambda r, x: (r, x[1:]), "G3")]
-GO += [("p0", _priced, "G4"), ("b2a", _priced, "")]
+for p, g in [("p0", "G4"), ("b2a", "")]:
+    GO += [(p, lambda r, x: (r, [e | USAGE for e in x]), g)]
 GO += [("p0", lambda r, x: ([replace(r[0], manifest_hash="x"), *r[1:]], x), "G6")]
 
 
-@pytest.mark.parametrize(
-    ("phase", "edit", "failed"), GO, ids="pass G1 G2 G3 G4 b2a G6".split()
-)
-def test_report_checks_the_go_rules(  # noqa: PLR0913, PLR0917
-    root: Path,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    phase: str,
-    edit: Edit | None,
-    failed: str,
+@pytest.mark.parametrize("case", GO)
+def test_report_checks_the_go_rules(
+    tmp_path: Path, monkeypatch: MonkeyPatch, capsys: CaptureFixture[str], case: Go
 ) -> None:
-    """Each broken case fails its rule alone, and the report is still whole. Only p0
-    has G4, so b2a over $0.37 a run passes."""
-    harness = HarnessConfig(prices=Prices(1.0, 0, 0, 0))
+    """Each broken case fails its rule alone, two infra attempts being the limit for 4
+    runs, and the report is still whole. Only p0 has G4, so b2a over $0.37 passes."""
+    (phase, edit, failed), harness = case, HarnessConfig(prices=Prices(1.0, 0, 0, 0))
     monkeypatch.setattr(cli, "load_harness_config", lambda _path: harness)
-    code = score_main(_report_args(tmp_path, CALM, root, phase, edit))
+    code = score_main(_report_args(tmp_path, CALM, phase, edit))
     text = (tmp_path / "report.md").read_text()
     assert "\n".join(report.doc_table(cli.DESIGN, report.T19)) in text
     lines = _section(text, "Go rules").strip().splitlines()[2:]
-    got = [line.split(" | ")[:3] for line in lines]
     rules = ["G1", "G2", "G3", *(["G4"] * (phase == "p0")), "G6"]
-    assert got == [[f"| {phase}", r, "FAIL" if r == failed else "PASS"] for r in rules]
+    want = [[f"| {phase}", r, "FAIL" if r == failed else "PASS"] for r in rules]
+    assert [line.split(" | ")[:3] for line in lines] == want
     assert all(line.endswith("|  |") == (" PASS " in line) for line in lines)
     err = [line.split(":")[0] for line in capsys.readouterr().err.splitlines()]
-    want = [f"{phase} {failed}"] if failed else []
-    assert (code, err) == (common.EXIT_FAILED if failed else common.EXIT_OK, want)
+    assert (code, err) == ((1, [f"{phase} {failed}"]) if failed else (0, []))
 
 
 ZERO = [[0]] * 40
