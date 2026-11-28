@@ -345,10 +345,10 @@ Leave out `--query-history-csv` to audit the transcripts only.
 
 ### 4. Write scores.csv
 
-This step merges the runs, grades, audits and answer key into `scores.csv`. It makes no call.
+This step merges the latest runs, `extract.jsonl`, `audit.jsonl` and the question files in the `--schemas` folder into `scores.csv`. It makes no model call.
 
 ```bash
-uv run pharma-score scores --results-dir eval/results/B1
+uv run pharma-score scores --results-dir eval/results/B1 --schemas <folder>
 ```
 
 - **Policy break:** `pharma-score scores` sets `policy_break` and `lookups` from the extracted facts, the run's own SQL and the question file's `forbidden_tables`. The rule is in [../b2/design.md](../b2/design.md) section 9.3.
@@ -373,7 +373,7 @@ uv run pharma-score report --results-dir eval/results/B1 --schemas <folder>
 - **scores.csv freeze columns:** `manifest_hash` and `layer_snapshot` must match the freeze on every row.
 - **Cost columns:** `cost_usd` is the model token cost. `compute_usd` stays empty, because the harness does not read billing data yet.
 - **Missing cache usage:** The harness logs a warning once for each cache usage field that a gateway response leaves out. `cost_usd` counts those tokens as 0, so it can be low. Check the cost in the Databricks usage tables.
-- **Gateway request tags:** Each run's model calls carry the `Databricks-Ai-Gateway-Request-Tags` header with `run_id` and `arm`. Grader calls carry `role` set to `grader`. The tags split the gateway usage by run, arm and grader.
+- **Gateway request tags:** Each run's model calls carry the `Databricks-Ai-Gateway-Request-Tags` header with `run_id` and `arm`. Extractor calls carry `role` set to `extractor`. The tags split the gateway usage by run, arm and extractor.
 - **Gateway logging:** Usage tracking is on, and inference tables are off. Inference tables are a workspace setting, and nothing in the code sets it.
 - **One run in detail:** Open `transcripts/<run_id>.json` to see every message and tool call, and `raw/<run_id>.jsonl` for the event log.
 
@@ -423,12 +423,13 @@ jq -r 'select(.violation_count > 0) | .run_id' eval/results/B1/audit.jsonl
 | `model request refused: ...` with 404, exit 2 | The gateway has no model with the `llm.endpoint` name. | Check `llm.endpoint` in `eval/config/harness.yaml`. Check that AI Gateway is on in the account previews. |
 | `model request refused: ...` with 413, exit 2 | The gateway or a proxy in front of it refused the request body as too large. | Check the proxy and the gateway limits. A 413 that says `prompt is too long` ends only its run as `context_too_long`. |
 | `model request refused: Databricks sign-in with profile ... failed` | The Databricks login expired during the batch, or the token server returned an oauth2 400. | Run `databricks auth login --profile <name>`, then run the same command again. |
-| `model call failed with an infra error: ...`, exit 3 | The gateway or the network still failed after the client's retries, in `gateway-check` or `pharma-score grade`. | Run the same command again later. `pharma-score grade` skips runs it already graded. A `grade` re-run needs `--max-calls` too. Set it to the number of runs still ungraded. |
+| `model call failed with an infra error: ...`, exit 3 | The gateway or the network still failed after the client's retries, in `gateway-check`. | Run the same command again later. |
+| `<run_id>: the extractor call failed 3 times; the run stays unscored`, from `pharma-score extract`, exit 3 | The gateway or the network still failed after the extractor's retries. The run gets no `extract.jsonl` row. | Run the same `extract` command again later. It extracts only the runs with no `extract.jsonl` row. Set `--max-calls` to the number of those runs. |
 | Warning `the response from ... has no cache_read_input_tokens ...` | The gateway left a cache usage field out. `cost_usd` counts those tokens as 0. | Check the cost in the Databricks usage tables. |
 | Exit 3 after `pharma-eval run` | Some runs still failed after their retries. | Fix the platform, then run the same command with `--rerun-infra`. |
 | Many Genie answers time out | Genie took longer than `timeout_s: 180`. | Keep those runs. A Genie timeout is a result, not an infra failure. |
 | `warning: ... is in neither answer key` | A question has no entry in the eval or holdout key. | Add the key entry, or pass `--holdout-key` with the right file. |
-| `config error: runs [...]: holdout key id, run not flagged holdout` or `config error: runs [...]: run flagged holdout, id not in the holdout key`, from `pharma-score grade` or `scores`, exit 2 | A run's holdout flag does not match the key its entry comes from. The flag comes from the question file's top-level `holdout: true`. The command stops before any grader call or write. | Correct the holdout flag or the question file, never the key. Each run record keeps the flag it was run with. Do not re-run a batch that already ran with the wrong flag. The re-run rule covers only infra failures, and a change to it goes in the [analysis-plan.md](../analysis-plan.md) change log. |
+| `runs.jsonl: runs [...]: holdout question id, run not flagged holdout` or `runs.jsonl: runs [...]: run flagged holdout, id not in the holdout questions`, from `pharma-score holdout-audit`, exit 1 | A run's holdout flag does not match the holdout question files. The flag comes from the question file's top-level `holdout: true`. The audit writes nothing. | Correct the holdout flag or the question file, never the key. Each run record keeps the flag it was run with. Do not re-run a batch that already ran with the wrong flag. The re-run rule covers only infra failures, and a change to it goes in the [analysis-plan.md](../analysis-plan.md) change log. |
 | `pharma-infra teardown all` exits 1 | One or more steps failed. | Run the owning command for each listed step by hand. A resource left running keeps billing. |
 | The Fabric workspace delete fails | The capacity is paused. | `pharma-infra teardown all` resumes it by itself. When you delete by hand, run `pharma-infra fabric capacity resume` first. |
 | `ERROR: workspace delete needs FABRIC_WORKSPACE_ID`, exit 2 | `FABRIC_WORKSPACE_ID` is empty. The delete never finds the workspace by name. | Get it from the read-only `pharma-infra fabric workspace show` with `FABRIC_WORKSPACE_ID` empty, or from the Fabric portal. Set it in `.env`, then run the delete again. |

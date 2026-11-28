@@ -84,7 +84,7 @@ Arms D and N get four helper tools that do the same jobs. Each tool takes the sa
 
 ### Eval harness: pharma-eval
 
-`pharma-eval run` runs the agent on each question for each arm.
+`pharma-bench run --plan <plan>` runs the agent on each question for each arm.
 
 - **One model:** Every arm uses Claude Opus 5.5 through the AI Gateway.
 - **Tool sets:** The harness builds one tool set per arm. Arm W gets the base tools. Arm D adds Genie, UC metadata and the mirrored UC functions. Arm N adds the graph tools.
@@ -95,7 +95,7 @@ Arms D and N get four helper tools that do the same jobs. Each tool takes the sa
 
 ### Scorer: pharma-score
 
-`pharma-score` scores and audits a batch after the runs end.
+`pharma-score` scores and audits a phase's runs after they end.
 
 - **SQL facts:** The scorer reads each run's own SQL to find which tables it queried. A read of a table the question file forbids is a policy break.
 - **Extract:** The blind extractor reads a scrubbed copy of the final answer and reports the value it gives for each fact. The scorer then checks each value against the question file with no model call.
@@ -128,7 +128,7 @@ Each package under `src/` has a console script in `pyproject.toml`. The project 
 
 - **`contracts/`:** The folder holds the C1 to C4 interface files.
 - **`semantic/shared/knowledge/`:** The folder holds the shared knowledge in 13 YAML files. Both layers compile from it.
-- **`semantic/databricks/`:** The folder holds the compiled Databricks artifacts. `pharma-dbx compile` writes everything except its README. The committed copy is compiled from the test fixtures, and a test checks it. Real-data compiles go to the gitignored `data/semantic/databricks/` with `--out`.
+- **`semantic/databricks/`:** The folder holds the compiled Databricks artifacts. `pharma-dbx compile` writes everything except its README and the hand-written files in `governance/`. The committed copy is compiled from the test fixtures, and a test checks it. Real-data compiles go to the gitignored `data/semantic/databricks/` with `--out`.
 - **`semantic/neo4j/`:** The folder holds the graph schema, the load Cypher, the tool queries, the checks and the snapshot.
 - **`eval/`:** The folder holds the harness config, the questions, the golden answers and the scrub list. Each phase writes its results to `eval/results/<phase>/`.
 - **`infra/`:** The folder holds the SQL files that the `pharma-infra` commands run, the smoke parquet maker and the smoke logs. The command code lives in `src/pharma_infra/`.
@@ -235,7 +235,7 @@ Every tool returns the same envelope with `result`, `error` and `meta`. `meta.sq
 - **Trap:** A trap is a detail in the data that leads a naive query to a wrong answer. Examples are a deprecated table, an unratified metric variant and an NDC format that differs across the two platforms.
 - **Golden answer:** A golden answer is the correct result for a question. `pharma-data golden` computes it with DuckDB from the generated data.
 - **Manifest:** The manifest is `data/manifest.json`. It records every generated table and one hash over the whole data set.
-- **Freeze:** The freeze fixes the data, the golden answers and both layers before the eval runs. `pharma-eval run` refuses to start when the manifest hash or arm D's layer snapshot differs from the frozen value.
+- **Freeze:** The freeze fixes the data, the golden answers and both layers before the eval runs. `pharma-bench run --plan <plan>` refuses to start when the run setup, the Genie space id or the holdout folder differs from the input manifest the plan names. It also refuses when a file outside `docs/` differs from the manifest's commit or is untracked.
 - **Holdout:** A holdout question comes from an author who never read the semantic layers. The layers take no changes based on it. It tests whether a layer works beyond the dev questions it was tuned on. The report lists holdout runs separately.
 - **Foreign catalog:** A foreign catalog is a Unity Catalog entry that reads tables stored outside Databricks. Here `supply_demo` reads the Fabric tables from OneLake.
 - **Metric view:** A metric view is a Unity Catalog view that defines a metric once, with its measures and dimensions. The Databricks layer has 11 of them in `pharma_semantic.metrics`.
