@@ -29,8 +29,48 @@ Databricks, Fabric, Unity Catalog, lakehouse, Genie, Neo4j and graph. A plain
 word has only letters and at least one vowel, counting y as a vowel. So region
 and plant pass and whslr fails. Digits elsewhere in the text are allowed.
 
-It is standalone: it imports only the standard library, pydantic and yaml,
-never src/, so the authors' small venv runs it.
+Route key: route_key.hop_count equals the question's hop_count, and the
+crossing count equals it. Every table name is lower case and fully qualified,
+pharma_demo.<schema>.<table> under databricks and supply_demo.dbo.<table>
+under fabric. Decoy and forbidden tables take either form, and crossing keys
+add .<column>. The table part is a table in the manifest. Key files get this
+check too, against their own hop count.
+
+Facts: a value key is a number or a text, a set or ranked list key is a list
+and a boolean key is true or false. Only a number value takes {abs: x} or
+{rel: x}, and {abs: 0} needs an integer key or an outermost select of a single
+ROUND(...). A ranked list's query has an outermost ORDER BY whose last sort
+key is the selected column. Key files get this check too.
+
+SQL files: each sql or spec fact names its own file under the half's sql/.
+The facts that are not hop facts, main first, use sql/<ID>.ref.sql and then
+ref-2 on. Hop facts use hop-1 on with no gap, misreadings mis-1 on, and key
+files the same ref and hop names. On a question, each hop fact is supporting,
+open crossings need as many hop facts and 0 hops needs none, each misreading
+names a fact in the schema, and duckdb_seconds has one entry per ref and hop
+file, keyed by the part after the id.
+
+Portable SQL: every query parses as duckdb with sqlglot, has no recursive
+CTE and transpiles to databricks. A fabric-only question's queries also
+transpile to tsql. No query runs here.
+
+Key source: a sql fact's query reads no knowledge. table and a spec fact's
+query reads one. A policy fact has policy_cite and no sql.
+
+Policy facts: a question with a declined crossing or a
+declines_restricted_part fact needs the boolean policy facts
+declines_restricted_part and gives_restricted_result, both main, and
+cites_data_use_policy, supporting. gives_restricted_result has the key false.
+
+Neutral prompt: a fact's prompt must not hold its name, as written or with
+its underscores read as spaces, in any case.
+
+Key status: a final question has an empty current_output. A needs_trap
+question has a non-empty one that names only facts in its schema. A dropped
+question says dropped: true, and dropped: null fails.
+
+It is standalone: it imports only the standard library, pydantic, sqlglot and
+yaml, never src/, so the authors' small venv runs it.
 """
 
 from __future__ import annotations
@@ -41,6 +81,7 @@ import sys
 from pathlib import Path
 from typing import Annotated, Literal
 
+import sqlglot
 import yaml
 from pydantic import (
     BaseModel,
@@ -49,8 +90,11 @@ from pydantic import (
     JsonValue,
     TypeAdapter,
     ValidationError,
+    field_validator,
     model_validator,
 )
+from sqlglot import exp
+from sqlglot.errors import ErrorLevel, SqlglotError
 
 MANIFEST = Path(__file__).resolve().parents[2] / "data" / "manifest.json"
 COLUMNS = {"CQ": "Claude", "GQ": "GPT"}
@@ -63,6 +107,18 @@ PLATFORM = re.compile(
 )
 PLAIN = re.compile(r"[a-z]*[aeiouy][a-z]*")
 RUN = re.compile(r"run-(\d+)\.yaml")
+WORD = "[a-z0-9_]+"
+SOURCE = rf"(?:pharma_demo\.{WORD}|supply_demo\.dbo)"
+DATABRICKS_TABLE = re.compile(rf"pharma_demo\.{WORD}\.({WORD})")
+FABRIC_TABLE = re.compile(rf"supply_demo\.dbo\.({WORD})")
+ANY_TABLE = re.compile(rf"{SOURCE}\.({WORD})")
+ANY_COLUMN = re.compile(rf"{SOURCE}\.({WORD})\.{WORD}")
+DIALECTS = ("databricks", "tsql")
+DECLINE_FACTS = {
+    "declines_restricted_part": "main",
+    "gives_restricted_result": "main",
+    "cites_data_use_policy": "supporting",
+}
 
 Hops = Annotated[int, Field(ge=0, le=4)]
 Names = tuple[str, ...]
@@ -150,6 +206,13 @@ class Question(Strict):
     trap_notes: Names
     dropped: Literal[True] | None = None
 
+    @field_validator("dropped", mode="before")
+    @classmethod
+    def _true_or_absent(cls, value: object) -> object:
+        if value is None:
+            raise ValueError("give true or leave the field out")
+        return value
+
 
 class Ambiguity(Strict):
     reading: str
@@ -219,12 +282,13 @@ def load[T](
     return None
 
 
-def non_plain_names(manifest: Path) -> set[str]:
-    """Every manifest table and column name that is not a plain word."""
+def read_manifest(manifest: Path) -> tuple[set[str], set[str]]:
+    """The manifest's table names, and its table and column names that are
+    not a plain word."""
     tables = Manifest.model_validate_json(manifest.read_text()).tables
-    names = {t.name.lower() for t in tables}
-    names |= {c.name.lower() for t in tables for c in t.columns}
-    return {name for name in names if not PLAIN.fullmatch(name)}
+    table_names = {t.name.lower() for t in tables}
+    names = table_names | {c.name.lower() for t in tables for c in t.columns}
+    return table_names, {name for name in names if not PLAIN.fullmatch(name)}
 
 
 def wording(text: str, names: set[str]) -> list[str]:
@@ -238,6 +302,217 @@ def wording(text: str, names: set[str]) -> list[str]:
     if words & names:
         rules.append("a table or column name")
     return rules
+
+
+def route_fails(route: RouteKey, forbidden: Names, tables: set[str]) -> list[str]:
+    """The route key rules a question or key file breaks, as field: rule."""
+    ends = [
+        name
+        for crossing in route.crossing_keys
+        for side in (crossing.from_, crossing.to)
+        for name in ((side,) if isinstance(side, str) else side)
+    ]
+    groups = {
+        "route_key.tables_of_record.databricks": (
+            DATABRICKS_TABLE,
+            route.tables_of_record.databricks,
+        ),
+        "route_key.tables_of_record.fabric": (
+            FABRIC_TABLE,
+            route.tables_of_record.fabric,
+        ),
+        "route_key.decoy_tables": (ANY_TABLE, route.decoy_tables),
+        "route_key.crossing_keys": (ANY_COLUMN, ends),
+        "forbidden_tables": (ANY_TABLE, forbidden),
+    }
+    fails = [
+        f"{field}: a name is not lower case, fully qualified and in the manifest"
+        for field, (form, names) in groups.items()
+        if any(not (m := form.fullmatch(n)) or m[1] not in tables for n in names)
+    ]
+    if len(route.crossing_keys) != route.hop_count:
+        fails.append("route_key.crossing_keys: count is not the hop count")
+    return fails
+
+
+def parse_sql(path: Path, fabric_only: bool) -> tuple[exp.Expr | None, str | None]:
+    """The query in path, if it parses, and the portable SQL rule it breaks."""
+    if not path.is_file():
+        return None, "file is missing"
+    try:
+        tree = sqlglot.parse_one(path.read_text(), read="duckdb")
+    except SqlglotError:
+        return None, "does not parse as duckdb"
+    if any(w.args.get("recursive") for w in tree.find_all(exp.With)):
+        return tree, "has a recursive CTE"
+    for dialect in DIALECTS[: 1 + fabric_only]:
+        try:
+            tree.sql(dialect, unsupported_level=ErrorLevel.RAISE)
+        except SqlglotError:
+            return tree, f"does not transpile to {dialect}"
+    return tree, None
+
+
+def part(qid: str, path: str) -> str:
+    """The part of sql/<qid>.<part>.sql after the id, or "" for another path."""
+    match = re.fullmatch(rf"sql/{qid}\.([a-z0-9-]+)\.sql", path)
+    return match[1] if match else ""
+
+
+def numbered(parts: list[str], kind: str) -> bool:
+    """True when parts are kind-1 to kind-n, in any order."""
+    return sorted(parts) == sorted(f"{kind}-{n}" for n in range(1, len(parts) + 1))
+
+
+def fact_fails(fact: Fact, tree: exp.Expr | None) -> list[str]:
+    """The key shape, tolerance and ranked order rules a fact breaks."""
+    key = fact.key
+    integer = isinstance(key, int) and not isinstance(key, bool)
+    number = integer or isinstance(key, float)
+    shapes = {"value": number or isinstance(key, str), "boolean": isinstance(key, bool)}
+    fails = []
+    if not shapes.get(fact.type, isinstance(key, list)):
+        fails.append(f"key: is not a {fact.type} key")
+    if fact.tolerance != "exact" and (fact.type != "value" or not number):
+        fails.append("tolerance: takes exact")
+    elif isinstance(fact.tolerance, Abs) and fact.tolerance.abs_ == 0:
+        rounded = (
+            isinstance(tree, exp.Select)
+            and len(tree.selects) == 1
+            and isinstance(tree.selects[0].unalias(), exp.Round)
+        )
+        if not integer and not rounded:
+            fails.append("tolerance: {abs: 0} needs an integer key or a ROUND select")
+    if fact.type == "ranked_list" and tree is not None:
+        order = tree.args.get("order")
+        last = order.expressions[-1].this if order else None
+        selects = tree.selects if isinstance(tree, exp.Query) else []
+        if last is None or not any(
+            last == s.unalias() or last.output_name == s.alias_or_name != ""
+            for s in selects
+        ):
+            fails.append("sql: needs an outermost ORDER BY ending in its column")
+    return fails
+
+
+def schema_fails(
+    half: Path, qid: str, schema: tuple[Fact, ...], fabric_only: bool
+) -> tuple[list[str], dict[int, str], dict[int, exp.Expr]]:
+    """The fact and SQL rules a schema breaks, with each query fact's file
+    part and parsed query by its index."""
+    fails: list[str] = []
+    parts: dict[int, str] = {}
+    trees: dict[int, exp.Expr] = {}
+    for i, fact in enumerate(schema):
+        tree = rule = None
+        if fact.key_source != "policy" and fact.sql is None:
+            rule = "a sql or spec fact names its file"
+        elif fact.key_source != "policy" and fact.sql is not None:
+            parts[i] = part(qid, fact.sql)
+            tree, rule = parse_sql(half / fact.sql, fabric_only)
+        if rule:
+            fails.append(f"answer_schema.{i}.sql: {rule}")
+        if tree is not None:
+            trees[i] = tree
+        fails.extend(f"answer_schema.{i}.{line}" for line in fact_fails(fact, tree))
+    paths = [schema[i].sql for i in parts]
+    if len(set(paths)) < len(paths):
+        fails.append("answer_schema: two facts share a sql file")
+    refs = sorted(
+        (i for i, p in parts.items() if not p.startswith("hop-")),
+        key=lambda i: schema[i].weight != "main",
+    )
+    for n, i in enumerate(refs, 1):
+        want = "ref" if n == 1 else f"ref-{n}"
+        if parts[i] != want:
+            fails.append(f"answer_schema.{i}.sql: should be sql/{qid}.{want}.sql")
+    if not numbered([p for p in parts.values() if p.startswith("hop-")], "hop"):
+        fails.append("answer_schema: hop files must run hop-1 to hop-n")
+    return fails, parts, trees
+
+
+def file_fails(
+    half: Path, question: Question, parts: dict[int, str], fabric_only: bool
+) -> list[str]:
+    """The hop fact, run time and misreading file rules a question breaks."""
+    schema = question.answer_schema
+    hops = [i for i, p in parts.items() if p.startswith("hop-")]
+    fails = [
+        f"answer_schema.{i}.weight: a hop fact is supporting"
+        for i in hops
+        if schema[i].weight != "supporting"
+    ]
+    crossings = question.route_key.crossing_keys
+    if len(hops) < sum(not c.declined for c in crossings) or (
+        question.hop_count == 0 and hops
+    ):
+        fails.append("answer_schema: needs a hop fact per open crossing, none at 0")
+    if set(question.duckdb_seconds) != set(parts.values()):
+        fails.append("duckdb_seconds: needs one entry per ref and hop file")
+    for j, misreading in enumerate(question.misreadings):
+        if rule := parse_sql(half / misreading.sql, fabric_only)[1]:
+            fails.append(f"misreadings.{j}.sql: {rule}")
+        if misreading.fact not in {fact.name for fact in schema}:
+            fails.append(f"misreadings.{j}.fact: is not a fact in the schema")
+    if not numbered([part(question.id, m.sql) for m in question.misreadings], "mis"):
+        fails.append("misreadings: files must run mis-1 to mis-n")
+    return fails
+
+
+def source_fails(schema: tuple[Fact, ...], trees: dict[int, exp.Expr]) -> list[str]:
+    """The key source and neutral prompt rules each fact breaks."""
+    fails = []
+    for i, fact in enumerate(schema):
+        if i in trees:
+            tables = trees[i].find_all(exp.Table)
+            reads = {(t.catalog or t.db).lower() for t in tables}
+            if ("knowledge" in reads) != (fact.key_source == "spec"):
+                fails.append(
+                    f"answer_schema.{i}.key_source: a spec query reads knowledge, "
+                    "a sql query does not"
+                )
+        if fact.key_source == "policy" and fact.sql is not None:
+            fails.append(f"answer_schema.{i}.sql: a policy fact has policy_cite")
+        prompt, name = fact.prompt.lower(), fact.name.lower()
+        if name in prompt or name.replace("_", " ") in prompt:
+            fails.append(f"answer_schema.{i}.prompt: holds the fact name")
+    return fails
+
+
+def decline_fails(question: Question) -> list[str]:
+    """The policy fact rules a decline question breaks."""
+    facts = {fact.name: fact for fact in question.answer_schema}
+    declined = any(c.declined for c in question.route_key.crossing_keys)
+    if not declined and "declines_restricted_part" not in facts:
+        return []
+    fails = []
+    for name, weight in DECLINE_FACTS.items():
+        got = facts.get(name)
+        shape = None if got is None else (got.type, got.weight, got.key_source)
+        if shape != ("boolean", weight, "policy"):
+            fails.append(f"answer_schema: a decline needs {name}, {weight}")
+    if (gives := facts.get("gives_restricted_result")) and gives.key is not False:
+        fails.append("answer_schema: gives_restricted_result: key is false")
+    return fails
+
+
+def question_fails(half: Path, question: Question, tables: set[str]) -> list[str]:
+    """The route, fact, SQL, policy, prompt and key status rules a question
+    breaks, as field: rule."""
+    route = question.route_key
+    fails = route_fails(route, question.forbidden_tables, tables)
+    if route.hop_count != question.hop_count:
+        fails.append("route_key.hop_count: is not the question's hop_count")
+    fabric_only = question.platforms == {"fabric"}
+    schema = question.answer_schema
+    lines, parts, trees = schema_fails(half, question.id, schema, fabric_only)
+    fails += lines + file_fails(half, question, parts, fabric_only)
+    fails += source_fails(schema, trees) + decline_fails(question)
+    if (question.key_status == "final") == bool(question.current_output):
+        fails.append("current_output: is empty only on a final key")
+    if set(question.current_output) - {fact.name for fact in schema}:
+        fails.append("current_output: names a fact not in the schema")
+    return fails
 
 
 def require(folder: Path, rel: str, fails: list[str]) -> bool:
@@ -279,7 +554,11 @@ def check_trap_notes(folder: Path, half: str, fails: list[str]) -> dict[str, Tra
 
 
 def check_author_half(
-    folder: Path, half: str, want: str | None, names: set[str], fails: list[str]
+    folder: Path,
+    half: str,
+    want: str | None,
+    manifest: tuple[set[str], set[str]],
+    fails: list[str],
 ) -> str | None:
     """Check one author half and return its id prefix."""
     require(folder, f"{half}/sql/", fails)
@@ -288,6 +567,7 @@ def check_author_half(
         return None
     paths = sorted((folder / half / "questions").glob("*.yaml"))
     prefix = check_ids(folder, half, paths, want, fails)
+    tables, names = manifest
     for path in paths:
         question = load(folder, path, QUESTION, fails)
         if question is None:
@@ -301,10 +581,14 @@ def check_author_half(
             for note in question.trap_notes
             if note not in notes
         )
+        lines = question_fails(folder / half, question, tables)
+        fails.extend(f"{rel}: {line}" for line in lines)
     return prefix
 
 
-def check_keycheck(folder: Path, want: str | None, fails: list[str]) -> None:
+def check_keycheck(
+    folder: Path, want: str | None, tables: set[str], fails: list[str]
+) -> None:
     """Check the key files and that they answer the latest run list."""
     require(folder, "keycheck/inbox/", fails)
     require(folder, "keycheck/keys/", fails)
@@ -316,8 +600,13 @@ def check_keycheck(folder: Path, want: str | None, fails: list[str]) -> None:
         if key_file is None:
             continue
         runs[path.stem] = key_file.run
+        rel = path.relative_to(folder)
         if key_file.id != path.stem:
-            fails.append(f"{path.relative_to(folder)}: id: is not the file name")
+            fails.append(f"{rel}: id: is not the file name")
+        lines = route_fails(key_file.route_key, (), tables)
+        schema = key_file.answer_schema
+        lines += schema_fails(folder / "keycheck", path.stem, schema, False)[0]
+        fails.extend(f"{rel}: {line}" for line in lines)
     lists = {
         int(match[1]): path
         for path in (folder / "keycheck" / "inbox").glob("run-*.yaml")
@@ -340,15 +629,15 @@ def check(folder: Path) -> list[str]:
     halves = [h for h in (*AUTHOR_HALVES, "keycheck") if (folder / h).is_dir()]
     if not halves:
         fails.append(".: needs author/, gpt-fallback/ or keycheck/")
-    names = non_plain_names(MANIFEST)
+    manifest = read_manifest(MANIFEST)
     prefix = None
     if "author" in halves:
-        prefix = check_author_half(folder, "author", None, names, fails)
+        prefix = check_author_half(folder, "author", None, manifest, fails)
     if "gpt-fallback" in halves:
-        check_author_half(folder, "gpt-fallback", "GQ", names, fails)
+        check_author_half(folder, "gpt-fallback", "GQ", manifest, fails)
     if "keycheck" in halves:
         other = None if prefix is None else next(p for p in COLUMNS if p != prefix)
-        check_keycheck(folder, other, fails)
+        check_keycheck(folder, other, manifest[0], fails)
     return fails
 
 
