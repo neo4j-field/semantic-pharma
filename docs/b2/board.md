@@ -3,7 +3,8 @@
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
 | wp/l-knowledge-parity | L (B-8 part 1, item-level knowledge parity) | docs/b2/briefs/l-knowledge-parity.md | tests/pharma_semantic_databricks/, tests/pharma_semantic_neo4j/, tests/pharma_semantic_shared/ (covered-test deletions only outside the new test), semantic/shared/parity/not_expressible.yaml | Stopped at 2b9b84e on 113 items that reach one arm or neither, and +177 semantic test lines. Resumed under ruling 1 (08:54:34Z), with an `OPEN_GAPS` tuple and wider deletion paths. Stopped at 248ac2c, still +142 semantic test lines. Resumed under ruling 2 (09:02:19Z): the tables move to a YAML data file. Stopped at b0fd3a9, still +144 semantic test lines. Blocked on BLK-11, parked with its worktree kept | b0fd3a9 (not pushed) | 0 |
-| wp/d-scope-docs | lead docs (scope file design and proposal edits, R2 to R18) | docs/b2/briefs/d-scope-docs.md | docs/b2/design.md, docs/plans/fix-benchmarking.md | Builder running from b2 73ab6dd | none | 0 |
+| wp/x-stage-mypy-o3 | X (Stage mypy fix, 17 errors at b2 594043e) | docs/b2/briefs/x-stage-mypy-o3.md | the 8 files in the mypy log, plus src/pharma_eval/agent/cli.py | Builder starting. No other code merges until it does | none | 0 |
+| wp/d-scope-docs | lead docs (scope file design and proposal edits, R2 to R18) | docs/b2/briefs/d-scope-docs.md | docs/b2/design.md, docs/plans/fix-benchmarking.md | Returned at e410c61, 255 changed lines, CI run 46133947633 green, return check passed. Round 0 review running | e410c61 | 0 |
 
 **Plan history (R16):** at b2 71acb50 the proposal recap and Phases 0 and 1 moved to `docs/b2/plan-history.md`, with the R18 rewrites. The R9, R10, R12, R13 and R17 plan edits are in.
 
