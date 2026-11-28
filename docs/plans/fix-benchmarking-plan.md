@@ -1,6 +1,6 @@
 # Fix the benchmark: B2 implementation plan
 
-**Status:** 2026-11-28T05:41:42Z. Phases 0, 1 and 2 are Complete. Phase 3 is In progress in stage O3, after the operator's kit fixes and rulings at b2 361ab55. `x-record-azure-fixtures`, `q-check-shapes`, `l-one-sql-tool`, `r-plan-model`, `s-compare`, `q-regenerate-data`, `l-certified-sql`, `q-business-spec-2` (B-3) and `q-check-facts-2` have merged, and two branches are open across Tracks R and S. B1 is done. The plan turns revision 4 of the proposal in `docs/plans/fix-benchmarking.md` into phases. The operator attended Phase 0 and Phase 1. After the approval, the lead runs Phases 2 to 8 with no more questions.
+**Status:** 2026-11-28T05:45:37Z. Phases 0, 1 and 2 are Complete. Phase 3 is In progress in stage O3, after the operator's kit fixes and rulings at b2 361ab55. `x-record-azure-fixtures`, `q-check-shapes`, `l-one-sql-tool`, `r-plan-model`, `s-compare`, `q-regenerate-data`, `l-certified-sql`, `q-business-spec-2` (B-3), `q-check-facts-2` and `r-input-manifest-2` have merged, and two branches are open across Tracks Q and S. B1 is done. The plan turns revision 4 of the proposal in `docs/plans/fix-benchmarking.md` into phases. The operator attended Phase 0 and Phase 1. After the approval, the lead runs Phases 2 to 8 with no more questions.
 
 ## Proposal
 
@@ -468,6 +468,7 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
 - 2026-11-28T04:00:27Z Track L: B-5 part 2 `l-certified-sql` merged (b2 a8bf6de): the certified queries are hand-written `.sql` files that arm D wraps, and the Python bodies are gone. B-5 stays open for the metadata-only graph. Track Q: the live data run is done, with the manifest hash unchanged. Stage O2 ended at the operator's request; three branches are left open for the next stage (`docs/b2/stages/stage-O2.md`).
 - 2026-11-28T05:35:07Z Track Q: B-3 is done. `q-business-spec-2` merged (b2 3b47ff2): the business spec and the data dictionary, generated from the knowledge YAML and the seed-42 manifest, with freshness, coverage and leak tests. The Track Q item stays open for B-4. Validator part 2 and the input manifest are in their nit passes.
 - 2026-11-28T05:41:42Z Track Q: validator part 2 `q-check-facts-2` merged (b2 cd8d6be): the key source, SQL file, tolerance and fact rules. Parts 3 and 4 (`q-check-mix`, `q-check-rerun`) follow. Track S: `s-extract` started.
+- 2026-11-28T05:45:37Z Track R: B-9 part 2 `r-input-manifest-2` merged (b2 642ebc3): the input manifest and the run checks that read it. B-9 stays open for the `pharma-bench` command. Track Q: validator part 3 `q-check-mix` started.
 
 ### Phase 4: live preparation
 
