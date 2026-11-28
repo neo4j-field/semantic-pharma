@@ -1,0 +1,9 @@
+# B1 gap: source_table: names the table clmlns_adj and its column adj_stat -> exact text of the golden source string
+# B1 gap: same_definition: Payer Report excludes reversals, Rep Report counts them -> folded into same_definition false, the definitions are not matched
+answer_schema:
+  - {name: source_table, type: value, tolerance: exact, weight: main, key_source: spec,
+     key: pharma_demo.raw_3p.clmlns_adj (adj_stat),
+     prompt: "Which source table and column does the answer name for paid rate? Quote them."}
+  - {name: same_definition, type: boolean, tolerance: exact, weight: main, key_source: spec, key: false,
+     prompt: "Does the answer say the two reports define paid rate the same way? Quote it."}
+forbidden_tables: []
