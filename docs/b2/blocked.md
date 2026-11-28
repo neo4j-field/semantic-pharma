@@ -14,10 +14,33 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 - 2026-11-27T23:39:55Z watcher: started. Informational, closed.
 - 2026-11-27T23:39:55Z watcher: stage O1 done. Informational, closed.
 - 2026-11-27T23:43:40Z, 23:59:07Z, 2026-11-28T00:08:04Z, 00:15:58Z and 01:13:14Z notification idle_prompt: Claude is waiting for your input. Each time the lead was waiting on background builders, reviewers or CI. Informational, closed.
+- 2026-11-28T04:05:29Z watcher: stage O2 done. Informational, closed.
+- 2026-11-28T05:23:23Z watcher: started, then stage O2 done. Informational, closed.
+- 2026-11-28T06:14:31Z codex-run author: ug auth-token failed before the run, an infra stop; no attempt used. The operator renews Databricks auth, then the lead runs it again. Open as BLK-5.
 
 ## Open
 
-None.
+### BLK-5 2026-11-28T06:14:32Z Codex authoring stopped on Databricks auth
+
+- **What happened:** `scripts/b2/codex-run.sh author` with the sealed brief `briefs/author-1.md` exited 5. The script's auth check failed before the run started, so Codex never ran. The watcher log line is copied above.
+- **Effect:** It is an infra stop. It used no attempt and does not start the Claude fallback. The GPT half is paused. The Claude half, started in the same turn, goes on. Keying waits on both halves, the trap notes and the generator change, so it was not runnable yet anyway.
+- **What goes on meanwhile:** The Claude question author, every builder track and every review.
+- **Needs from the operator:** Renew the Databricks auth that `ug auth-token` uses. Then the lead runs the same brief again. It still has 2 attempts.
+- **Hold, 2026-11-28T06:16:33Z:** The operator put B-4 authoring on hold until a go and a re-pin of the author agent files. So the lead does not rerun `briefs/author-1.md` after the auth renewal. It writes a new Codex brief from the re-pinned text when the go comes.
+
+### BLK-6 2026-11-28T06:29:55Z q-check-rerun needs a pinned kit test to allow `import duck`
+
+- **What happened:** The `q-check-rerun` brief asks `scripts/b2/check_questions.py` to load the data through `duck.py`, so the script now has `import duck`. The kit test `tests/scripts/test_b2_duck.py` pins the script's imports to `duckdb`, `sqlglot`, `pydantic` and `yaml`, so CI run 46116468722 is red on that one test. The test is a pinned setup file (approval record, line 150, and the deny rule on `tests/scripts/test_b2_*.py`). The lead's 06:29:10Z ruling that opened it to the builder was wrong and is withdrawn. Only the operator can change and re-pin it.
+- **Effect:** `wp/q-check-rerun` at `7ff0eea` waits. It passes the fast check, and every other test is green. Rerun mode is needed only for the trap rerun before keying, which the B-4 hold already stops, so no runnable work waits on it.
+- **What goes on meanwhile:** Every other track.
+- **Needs from the operator:** One choice. (a) Add `"duck"` to `_ALLOWED_IMPORTS` in `tests/scripts/test_b2_duck.py` and re-pin it, perhaps with the pending agent file re-pin. In the author view, `duck.py` sits beside the script. (b) Rule that the script must not import `duck`. Then the lead re-briefs the branch to read the parquet files with `duckdb` directly.
+
+### BLK-7 2026-11-28T06:33:53Z C-2 federation check refused: two settings are missing
+
+- **What happened:** `uv run python scripts/live/federation_check.py` at b2 00d28f3 exited 1 before any live call. The settings loader reported that `DATABRICKS_WAREHOUSE_ID` and `PHARMA_GENIE_SPACE_ID` are not set in the B2 worktree's env file. The lead never reads or names that file.
+- **Effect:** No warehouse query or Genie call ran, so the lead does not count this as the first failure of a live step. C-2 waits. C-3 waits on C-2 anyway.
+- **What goes on meanwhile:** Every offline track.
+- **Needs from the operator:** Set both variables in the B2 worktree's env file. Use the benchmark warehouse, never `1ad956697a680c71`, and the Genie space bound to it. Then tell the lead, and it runs the same command once more.
 
 ## Closed
 

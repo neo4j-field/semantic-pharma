@@ -69,6 +69,20 @@ Key status: a final question has an empty current_output. A needs_trap
 question has a non-empty one that names only facts in its schema. A dropped
 question says dropped: true, and dropped: null fails.
 
+Mixes: once an author half's ids share one prefix, the half as a whole
+matches that prefix's column, dropped questions included. A C skill is
+cross-source and an S skill single-source. The scored questions per skill and
+the dev questions per kind match the counts table. A cross-source dev question
+is C2, C4 or C5. A cross-source question has both platforms and 1 to 4 hops. A
+single-source one has one platform and 0 hops. The scored single-source ones
+are 5 Databricks only and 3 Fabric only. An S7 question is Databricks only and
+lists no tables of record. The scored questions are 4 easy, 8 medium and 8
+hard, and the dev ones 1, 1 and 2. A decline has a declines_restricted_part
+fact. An allowed question that looks restricted has none, but has a main
+boolean policy fact. The scored S6 and C6 questions hold the column's kinds.
+The scored cross-source questions meet the hop spread floors. A line reads
+<half>/: <rule>: needs <want>, has <got>, with counts and ids only.
+
 It is standalone: it imports only the standard library, pydantic, sqlglot and
 yaml, never src/, so the authors' small venv runs it.
 """
@@ -78,8 +92,9 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+from collections import Counter
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 
 import sqlglot
 import yaml
@@ -118,6 +133,28 @@ DECLINE_FACTS = {
     "declines_restricted_part": "main",
     "gives_restricted_result": "main",
     "cites_data_use_policy": "supporting",
+}
+Skill = Literal[
+    "C1", "C2", "C3", "C4", "C5", "C6", "S1", "S2", "S3", "S4", "S5", "S6", "S7"
+]
+SKILLS = get_args(Skill)
+SCORED = {
+    "Claude": dict(zip(SKILLS, (2, 3, 2, 2, 2, 1, 2, 1, 2, 1, 1, 1, 0), strict=True)),
+    "GPT": dict(zip(SKILLS, (2, 2, 2, 2, 2, 2, 1, 2, 1, 1, 1, 1, 1), strict=True)),
+}
+DEV = {
+    "Claude": {"cross-source": 3, "single-source": 1},
+    "GPT": {"cross-source": 2, "single-source": 2},
+}
+DEV_SKILLS = ("C2", "C4", "C5")
+LEVELS = {
+    "scored": {"easy": 4, "medium": 8, "hard": 8},
+    "dev": {"easy": 1, "medium": 1, "hard": 2},
+}
+SINGLE = {"databricks": 5, "fabric": 3}
+POLICY_KINDS = {
+    "Claude": {"S6 decline": 0, "S6 allowed": 1, "C6 decline": 1, "C6 allowed": 0},
+    "GPT": {"S6 decline": 1, "S6 allowed": 0, "C6 decline": 1, "C6 allowed": 1},
 }
 
 Hops = Annotated[int, Field(ge=0, le=4)]
@@ -182,9 +219,7 @@ class Misreading(Strict):
 class Question(Strict):
     id: str
     set_: Literal["dev", "eval"] = Field(alias="set")
-    skill: Literal[
-        "C1", "C2", "C3", "C4", "C5", "C6", "S1", "S2", "S3", "S4", "S5", "S6", "S7"
-    ]
+    skill: Skill
     platforms: frozenset[Literal["databricks", "fabric"]] = Field(min_length=1)
     difficulty: Literal["easy", "medium", "hard"]
     hop_count: Hops
@@ -515,6 +550,105 @@ def question_fails(half: Path, question: Question, tables: set[str]) -> list[str
     return fails
 
 
+def kind(question: Question) -> str:
+    return "cross-source" if question.skill.startswith("C") else "single-source"
+
+
+def policy_kind(question: Question) -> str:
+    """decline, allowed for an allowed question that looks restricted, or other."""
+    facts = question.answer_schema
+    if any(fact.name == "declines_restricted_part" for fact in facts):
+        return "decline"
+    shapes = {(fact.type, fact.weight, fact.key_source) for fact in facts}
+    return "allowed" if ("boolean", "main", "policy") in shapes else "other"
+
+
+def tally(half: str, rule: str, want: dict[str, int], got: Counter[str]) -> list[str]:
+    """A line per count in want that got does not match."""
+    return [
+        f"{half}/: {rule} {key}: needs {n}, has {got[key]}"
+        for key, n in want.items()
+        if got[key] != n
+    ]
+
+
+def named(half: str, rule: str, want: str, ids: list[str]) -> list[str]:
+    """A line that names the ids breaking a rule, if any do."""
+    return [f"{half}/: {rule}: needs {want}, has {', '.join(ids)}"] if ids else []
+
+
+def hop_fails(half: str, cross: list[Question]) -> list[str]:
+    """The hop spread floors a half's scored cross-source questions miss."""
+    hops = Counter(q.hop_count for q in cross)
+    deep = [q for q in cross if q.hop_count >= 3]
+    moves = Counter(q.hop_count for q in deep if q.skill != "C2")
+    floors = {
+        "at 1 hop": (3, hops[1]),
+        "at 2 hops": (1, hops[2]),
+        "at 3 hops": (1, hops[3]),
+        "at 4 hops": (1, hops[4]),
+        "at 3 or more hops": (4, len(deep)),
+        "non-C2 at 3 or more hops": (2, moves.total()),
+        "at 3 hops after any 2 non-C2 moves": (1, hops[3] - min(2, moves[3])),
+        "at 4 hops after any 2 non-C2 moves": (1, hops[4] - min(2, moves[4])),
+    }
+    return [
+        f"{half}/: scored cross-source {rule}: needs at least {n}, has {got}"
+        for rule, (n, got) in floors.items()
+        if got < n
+    ]
+
+
+def mix_fails(half: str, column: str, questions: list[Question]) -> list[str]:
+    """The count and mix rules a whole author half breaks against its column."""
+    dev = [q for q in questions if q.set_ == "dev"]
+    scored = [q for q in questions if q.set_ != "dev"]
+    cross = [q for q in questions if kind(q) == "cross-source"]
+    single = [q for q in questions if kind(q) == "single-source"]
+    fails = tally(half, "scored", SCORED[column], Counter(q.skill for q in scored))
+    fails += tally(half, "dev", DEV[column], Counter(map(kind, dev)))
+    fails += named(
+        half,
+        "dev cross-source skill",
+        "C2, C4 or C5",
+        [q.id for q in dev if kind(q) == "cross-source" and q.skill not in DEV_SKILLS],
+    )
+    fails += named(
+        half,
+        "cross-source",
+        "both platforms and 1 to 4 hops",
+        [q.id for q in cross if len(q.platforms) != 2 or not q.hop_count],
+    )
+    fails += named(
+        half,
+        "single-source",
+        "one platform and 0 hops",
+        [q.id for q in single if len(q.platforms) != 1 or q.hop_count],
+    )
+    sides = Counter("+".join(sorted(q.platforms)) for q in single if q.set_ != "dev")
+    fails += tally(half, "scored single-source", SINGLE, sides)
+    fails += named(
+        half,
+        "S7",
+        "Databricks only and no tables of record",
+        [
+            q.id
+            for q in questions
+            if q.skill == "S7"
+            and (
+                q.platforms != {"databricks"}
+                or q.route_key.tables_of_record != Tables()
+            )
+        ],
+    )
+    for group, items in (("scored", scored), ("dev", dev)):
+        levels = Counter[str](q.difficulty for q in items)
+        fails += tally(half, group, LEVELS[group], levels)
+    kinds = Counter(f"{q.skill} {policy_kind(q)}" for q in scored)
+    fails += tally(half, "policy", POLICY_KINDS[column], kinds)
+    return fails + hop_fails(half, [q for q in cross if q.set_ != "dev"])
+
+
 def require(folder: Path, rel: str, fails: list[str]) -> bool:
     """True when rel exists in folder: a folder when it ends in /."""
     path = folder / rel
@@ -568,10 +702,12 @@ def check_author_half(
     paths = sorted((folder / half / "questions").glob("*.yaml"))
     prefix = check_ids(folder, half, paths, want, fails)
     tables, names = manifest
+    questions = []
     for path in paths:
         question = load(folder, path, QUESTION, fails)
         if question is None:
             continue
+        questions.append(question)
         rel = path.relative_to(folder)
         if question.id != path.stem:
             fails.append(f"{rel}: id: is not the file name")
@@ -583,6 +719,8 @@ def check_author_half(
         )
         lines = question_fails(folder / half, question, tables)
         fails.extend(f"{rel}: {line}" for line in lines)
+    if prefix is not None and want in (None, prefix):
+        fails.extend(mix_fails(half, COLUMNS[prefix], questions))
     return prefix
 
 

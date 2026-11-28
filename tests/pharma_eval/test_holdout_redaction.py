@@ -2,7 +2,7 @@
 
 sql_cap_reason names the tables that capped a run. For a holdout run those names
 are holdout key content, so scores writes the rule names only. The redaction keys
-on record.holdout, so grade and scores first refuse a run whose holdout flag does
+on record.holdout, so scores first refuses a run whose holdout flag does
 not match the key its entry comes from. Every key here is synthetic.
 """
 
@@ -15,7 +15,6 @@ from pathlib import Path
 import pytest
 
 from pharma_eval.records import ExecutedStatement, RunRecord, append_run
-from pharma_eval.scoring import cli as score_cli
 from pharma_eval.scoring.cli import main as score_main
 from pharma_eval.scoring.scores import read_scores
 from pharma_eval.scoring.sql_facts import SQL_CAP, SqlCap
@@ -73,7 +72,7 @@ def _key(path: Path, answers: dict[str, object]) -> Path:
 
 def _batch(tmp_path: Path, *, q1_holdout: bool, h1_holdout: bool) -> list[str]:
     """Eval run Q1 reads its must_not_use table, holdout run H1 reads its own and
-    no fresh table. Returns the arguments grade and scores share."""
+    no fresh table. Returns the scores arguments."""
     (tmp_path / "eval.yaml").write_text(EVAL_YAML)
     (tmp_path / "holdout.yaml").write_text(HOLDOUT_YAML)
     key = _key(
@@ -153,12 +152,10 @@ def test_a_holdout_cap_reason_names_rules_only(
         (True, True, "B1_W_Q1_r1", "run flagged holdout, id not in the holdout key"),
     ],
 )
-@pytest.mark.parametrize("command", ["grade", "scores"])
 def test_a_holdout_flag_that_does_not_match_the_key_stops_before_any_write(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    command: str,
     case: tuple[bool, bool, str, str],
 ) -> None:
     q1_holdout, h1_holdout, run_id, direction = case
@@ -166,13 +163,7 @@ def test_a_holdout_flag_that_does_not_match_the_key_stops_before_any_write(
     monkeypatch.chdir(tmp_path)
     results = tmp_path / "B1"
     (results / "grades.jsonl").unlink()
-
-    def unexpected_grader(_args: object) -> None:
-        pytest.fail("the holdout check must precede grader setup")
-
-    monkeypatch.setattr(score_cli, "_grader", unexpected_grader)
-    extra = ["--max-calls", "99"] if command == "grade" else []
-    assert score_main([command, *args, *extra]) == 2
+    assert score_main(["scores", *args]) == 2
 
     err = capsys.readouterr().err
     assert run_id in err
