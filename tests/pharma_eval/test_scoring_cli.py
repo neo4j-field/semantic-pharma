@@ -80,8 +80,7 @@ def test_a_run_with_no_schema_file_stops_before_any_call(
     err = capsys.readouterr().err
     assert "runs ['B1_W_Q2_r1'] questions ['Q2'] have no file in" in err
     assert "B1_W_Q1_r1" not in err
-    assert not (tmp_path / "extract.jsonl").exists()
-    assert not (tmp_path / "scores.csv").exists()
+    assert not any((tmp_path / f).exists() for f in ("extract.jsonl", "scores.csv"))
 
 
 ANSWER = "Shipped 4,217 units."

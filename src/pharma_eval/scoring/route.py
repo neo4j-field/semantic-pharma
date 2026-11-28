@@ -84,9 +84,8 @@ class _Certified:
 
 def _norm(tree: exp.Expr) -> exp.Expr:
     def fold(node: exp.Expr) -> exp.Expr:
-        if isinstance(node, exp.Identifier):
-            return exp.Identifier(this=node.name.casefold())
-        return node
+        is_id = isinstance(node, exp.Identifier)
+        return exp.Identifier(this=node.name.casefold()) if is_id else node
 
     return tree.transform(fold)
 

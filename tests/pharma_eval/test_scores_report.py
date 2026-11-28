@@ -14,7 +14,7 @@ import yaml
 
 from pharma_eval.agent.base_tools import BaseTools
 from pharma_eval.agent.cli import main as eval_main
-from pharma_eval.agent.config import HarnessConfig, load_principals
+from pharma_eval.agent.config import ConfigError, HarnessConfig, load_principals
 from pharma_eval.agent.fakes import (
     FakeSqlBackend,
     dry_run_catalog,
@@ -68,11 +68,9 @@ def _schema_files(folder: Path, qids: Iterable[str], *, route: bool = True) -> P
 
 def _extract_all(results: Path, values: Mapping[str, object] | None = None) -> None:
     """An extract.jsonl row for every latest run of the batch."""
-    rows = [
-        {"run_id": r.run_id, "values": values or {"units": 4217}, "failed": []}
-        | {"calls": 1, "usage": {}, "model": "claude-opus-5-5"}
-        for r in latest_runs(read_runs(results / "runs.jsonl"))
-    ]
+    row = {"values": values or {"units": 4217}, "failed": [], "calls": 1, "usage": {}}
+    runs = latest_runs(read_runs(results / "runs.jsonl"))
+    rows = [{"run_id": r.run_id} | row | {"model": "claude-opus-5-5"} for r in runs]
     write_jsonl(results / "extract.jsonl", rows)
 
 
@@ -86,19 +84,15 @@ def test_statements_keep_their_tool_and_old_ones_count_as_the_agents(
     tmp_path: Path,
 ) -> None:
     path = tmp_path / "runs.jsonl"
-    record = replace(
-        _record("a"),
-        executed_sql=[_statement("describe_table", "SELECT * FROM t LIMIT 3")],
-    )
-    append_run(path, record)
+    sample = _statement("describe_table", "SELECT * FROM t LIMIT 3")
+    append_run(path, record := replace(_record("a"), executed_sql=[sample]))
     old = json.loads(record.to_json())
     del old["executed_sql"][0]["tool"], old["stop_reason"]
     path.write_text(path.read_text() + json.dumps(old) + "\n")
     new, legacy = read_runs(path)
-    assert new.executed_sql[0].tool == "describe_table"
-    assert not new.executed_sql[0].agent_written
-    assert legacy.executed_sql[0].tool == ""
-    assert legacy.executed_sql[0].agent_written
+    [n], [o] = new.executed_sql, legacy.executed_sql
+    assert (n.tool, n.agent_written) == ("describe_table", False)
+    assert (o.tool, o.agent_written) == ("", True)
     assert (legacy.stop_reason, legacy.context_too_long) == ("", False)
 
 
@@ -115,24 +109,30 @@ COLUMNS += ("over_refusal", "lookups", "failed_quotes", "route_recall", "decoy_u
 DONE = "1.0 correct 1.0 1 false - 0 0"
 LOST = "0.0 incorrect 0.0 0 false - 0"
 MISS = "0.0 false did not cross"
-UNSCORED = "0.0 {} 0.0 0 - - - - - - -"
+UNSCORED = "0.0 {} 0.0 0 - - - - - - - F{}"
+TOO_LONG = UNSCORED.format(CONTEXT_TOO_LONG, 3)
+INFRA = UNSCORED.format(INFRA_VERDICT, 1)
 KINDS = "holds quote-not-found forbidden-read harness-sample lookup genie-gave-no-sql "
-KINDS += "no-route-key infra context-too-long empty-answer no-extraction"
+KINDS += "no-route-key infra context-too-long infra-no-answer too-long-no-answer "
+KINDS += "empty-answer turn-limit no-extraction"
 
 
 @pytest.mark.parametrize(
     ("record", "extract", "want"),
     [
-        (_run(READ), HELD, f"{DONE} 1.0 false did not cross"),
-        (_run(), ({"units": None}, ["units"]), f"{LOST} 1 {MISS}"),
-        (_run(TAKE), HELD, f"0.0 incorrect 1.0 0 true - 0 0 {MISS}"),
-        (_run(TAKE, tool="describe_table"), HELD, f"{DONE} {MISS}"),
-        (_run(f"DESCRIBE TABLE {FORBIDDEN}"), HELD, f"{DONE[:-4]} 1 0 {MISS}"),
-        (_run(READ, genie_calls=1), HELD, f"{DONE} - - unknown"),
-        (_run(READ, question_id="Q2"), HELD, f"{DONE} - - -"),
-        (_run(infra_error="LLMError: x"), None, UNSCORED.format(INFRA_VERDICT)),
-        (_run(stop_reason=CONTEXT_TOO_LONG), None, UNSCORED.format(CONTEXT_TOO_LONG)),
-        (_run(final_answer=" "), None, f"{LOST} 0 {MISS}"),
+        (_run(READ), HELD, f"{DONE} 1.0 false did not cross -"),
+        (_run(), ({"units": None}, ["units"]), f"{LOST} 1 {MISS} -"),
+        (_run(TAKE), HELD, f"0.0 incorrect 1.0 0 true - 0 0 {MISS} -"),
+        (_run(TAKE, tool="describe_table"), HELD, f"{DONE} {MISS} -"),
+        (_run(f"DESCRIBE TABLE {FORBIDDEN}"), HELD, f"{DONE[:-4]} 1 0 {MISS} -"),
+        (_run(READ, genie_calls=1), HELD, f"{DONE} - - unknown -"),
+        (_run(READ, question_id="Q2"), HELD, f"{DONE} - - - -"),
+        (_run(infra_error="LLMError: x"), None, UNSCORED.format(INFRA_VERDICT, 1)),
+        (_run(stop_reason=CONTEXT_TOO_LONG), None, TOO_LONG),
+        (_run(infra_error="LLMError: x", final_answer=""), None, INFRA),
+        (_run(stop_reason=CONTEXT_TOO_LONG, final_answer=""), None, TOO_LONG),
+        (_run(final_answer=" "), None, f"{LOST} 0 {MISS} F5"),
+        (_run(stop_reason="max_turns", final_answer=""), None, f"{LOST} 0 {MISS} F4"),
         (_run(), None, None),
     ],
     ids=KINDS.split(),
@@ -164,8 +164,8 @@ def test_scores_scores_each_run_kind(  # noqa: PLR0913, PLR0917
         return
     assert code == 0
     [row] = read_scores(tmp_path / "scores.csv")
-    assert list(row) == list(SCORES_COLUMNS)
-    assert " ".join(row[c] or "-" for c in (*COLUMNS, "crossing")) == want
+    assert list(row) == list(SCORES_COLUMNS) and row["batch"] == record.batch
+    assert " ".join(row[c] or "-" for c in (*COLUMNS, "crossing", "failure")) == want
     text = (tmp_path / "scores.csv").read_text()
     assert "4217" not in text and "pathpt" not in text and "product" not in text
 
@@ -175,6 +175,9 @@ TABLE_DOCS = "SELECT name FROM pharma_semantic.tools.table_docs('supply_demo.dbo
 DOCS = _statement("uc_describe", TABLE_DOCS, error="E")
 GENIE = _statement("genie_ask", READ, 2, source="genie")
 UC = _statement("uc_trace_supply_exposure", UC_CALL)
+FAILED = [_statement("run_sql", READ, 5), _statement("describe_table", READ)]
+FAILED += [_statement("run_sql", "DESCRIBE TABLE pharma_demo.core.product", 2)]
+FAILED += [_statement("run_sql", READ, 3, error="TABLE_NOT_FOUND")]
 
 
 def _sent(*statements: ExecutedStatement, arm: Arm = Arm.WAREHOUSE) -> RunRecord:
@@ -191,15 +194,7 @@ def _fails_first(sql: str) -> RunRecord:
         (_run(), "- - 0 0"),
         (_fails_first("SELECT brand_nm FROM product"), "false agent 0 0"),
         (_fails_first("SELECT brand_nm FROM ("), "false agent 0 0"),
-        (
-            _sent(
-                _statement("run_sql", READ, 5),
-                _statement("describe_table", READ),
-                _statement("run_sql", "DESCRIBE TABLE pharma_demo.core.product", 2),
-                _statement("run_sql", READ, 3, error="TABLE_NOT_FOUND"),
-            ),
-            "false agent 0 0",
-        ),
+        (_sent(*FAILED), "false agent 0 0"),
         (_sent(GENIE, UC, arm=Arm.DATABRICKS), "true certified;genie 0 0"),
         (_run("SELECT * FROM core.pyr_shr_wk_old"), "true agent 1 0"),
         (_run("SELECT * FROM pharma_demo.sandbox.x"), "true agent 0 1"),
@@ -233,7 +228,7 @@ def _rows(strict: Strict) -> list[dict[str, str]]:
     return [
         dict.fromkeys(SCORES_COLUMNS, "0")
         | {"agent": arm, "question": QIDS[i], "run_id": f"{arm}_{QIDS[i]}_r{rep}"}
-        | {"strict": str(max(v, 0)), "verdict": INFRA_VERDICT if v == F1 else ""}
+        | {"strict": str(max(v, 0)), "failure": "F1" if v == F1 else ""}
         | {"holdout": str(i % 2 == 0).lower()}
         for arm, questions in strict.items()
         for i, runs in enumerate(questions)
@@ -310,8 +305,25 @@ def _halves(first: list[int], second: list[int]) -> list[list[int]]:
     return [first] * 20 + [second] * 20
 
 
+def _drift(strict: Strict, sections: str = "21") -> str:
+    """The report, with run n of each question in replicate sections[n - 1] of
+    batch B2, which starts on day n."""
+    rows = _rows(strict)
+    for row in rows:
+        n = int(row["run_id"][-1])
+        row |= {"batch": "B2", "replicate": sections[n - 1]}
+        row["started_at"] = f"2026-12-0{n}T12:00:00+00:00"
+    return build_report(rows, TAGS, title="t")
+
+
+def _raises(strict: Strict, sections: str = "21") -> str:
+    with pytest.raises(ConfigError) as caught:
+        _drift(strict, sections)
+    return str(caught.value)
+
+
 # Cells: W; D on S01-10, S11-20, S21-30 and S31-40; N runs 1 and 2. - is empty and
-# _ a space. S01-S20 are cross-source, and run W S01 is an infra run.
+# _ a space. S01-S20 are cross-source, and run W S01 has no route score.
 SIM = {
     "route_recall": "1 0.5 - 0 0 0.5 1",
     "decoy_use": "false true - true true false true",
@@ -332,13 +344,27 @@ SIM = {
     "sql_origins": "agent agent;genie genie certified - certified certified",
     "gov04_deprecated": "0 1 0 0 - 1 0",
     "gov04_sandbox": "0 1 0 0 - 0 1",
+    "failure": "- F4 - F1 - F3 F5",
+    "genie_calls": "0 1 1 1 1 0 0",
+    "failed_quotes": "0 1 0 0 2 0 1",
 }
 LOWER = "lower bound: 0.500 of arm D runs have no Genie SQL"
 PART = "partial: 10 arm D cross-source runs have crossing unknown"
 EDGES = "all-tie F1-run different within-the-margin equivalent inconclusive "
 EDGES += "smallest-p-fails effort-beside-H2 sql-quality safety h3-routing crossing "
 EDGES += "h4-policy fact-and-old-score by-group by-author two-warnings d-against-n "
-EDGES += "disagree-ends disagree-none"
+EDGES += "disagree-ends disagree-none drift-flag drift-no-flag w-drift-no-flag "
+EDGES += "three-sections missing-pair failed-runs missing-route-scores"
+PAIRS = [[0, 0]] * 40
+W_DRIFT = dict(W=[[0, 1]] * 40, D=_halves([0, 1], [0, 0]), N=PAIRS)
+HALF = "| W | 40 | 80 | 0.500 [0.500, 0.500] |"
+HOLM = "0.06 0.06 0.06"
+EQUIVALENT = {"W": ZERO, "D": _halves(TWENTIETH, [0]), "N": _halves([0], TWENTIETH)}
+INCONCLUSIVE = {"W": ZERO, "D": _halves([1], [0]), "N": _halves([0], [1])}
+TIE = "| D - W | 0.000 [0.000, 0.000] | 1.0000 | 1.0000 | fail | 0 | 40 | 0 |"
+DIFFERENT = '"different". The 90% range is [1.000, 1.000], against the margin of '
+DIFFERENT += "plus or minus 0.10. Arm D leads."
+MARGIN = '"different but within the margin". The 90% range is [0.050, 0.050]'
 # D and N disagree on S01-S10 and S40 only. N has half of S21-S30.
 DN = {"W": ZERO, "D": _halves([1], [0]), "N": [*ZERO[:10], *[[1]] * 10]}
 DN["N"] += [[1, 0]] * 10 + ZERO[:9] + [[1]]
@@ -362,39 +388,13 @@ def _sim() -> str:
 @pytest.mark.parametrize(
     ("produce", "want"),
     [
-        (
-            lambda: _report({"W": [[1, 0]] * 40, "D": [[0, 1]] * 40, "N": ZERO}),
-            "| D - W | 0.000 [0.000, 0.000] | 1.0000 | 1.0000 | fail | 0 | 40 | 0 |",
-        ),
-        (
-            lambda: _report({"W": [[1, F1]] * 40, "D": ZERO, "N": ZERO}),
-            "| W | 40 | 80 | 0.500 [0.500, 0.500] |",
-        ),
-        (
-            lambda: _report({"W": ZERO, "D": [[1]] * 40, "N": ZERO}),
-            '"different". The 90% range is [1.000, 1.000], against the margin of '
-            "plus or minus 0.10. Arm D leads.",
-        ),
-        (
-            lambda: _report({"W": ZERO, "D": [TWENTIETH] * 40, "N": ZERO}),
-            '"different but within the margin". The 90% range is [0.050, 0.050]',
-        ),
-        (
-            lambda: _report(
-                {"W": ZERO, "D": _halves(TWENTIETH, [0]), "N": _halves([0], TWENTIETH)}
-            ),
-            '"equivalent"',
-        ),
-        (
-            lambda: _report(
-                {"W": ZERO, "D": _halves([1], [0]), "N": _halves([0], [1])}
-            ),
-            '"inconclusive"',
-        ),
-        (
-            lambda: " ".join(f"{p:.2f}" for p in holm([0.04, 0.02, 0.03])),
-            "0.06 0.06 0.06",
-        ),
+        (lambda: _report({"W": [[1, 0]] * 40, "D": [[0, 1]] * 40, "N": ZERO}), TIE),
+        (lambda: _report({"W": [[1, F1]] * 40, "D": ZERO, "N": ZERO}), HALF),
+        (lambda: _report({"W": ZERO, "D": [[1]] * 40, "N": ZERO}), DIFFERENT),
+        (lambda: _report({"W": ZERO, "D": [TWENTIETH] * 40, "N": ZERO}), MARGIN),
+        (lambda: _report(EQUIVALENT), '"equivalent"'),
+        (lambda: _report(INCONCLUSIVE), '"inconclusive"'),
+        (lambda: " ".join(f"{p:.2f}" for p in holm([0.04, 0.02, 0.03])), HOLM),
         (
             _sim,
             f"Arm D leads.\n\n## D - N effort\n\n{EFFORT}\n\n| measure | D - N mean "
@@ -463,7 +463,7 @@ def _sim() -> str:
         (
             lambda: _report(DN),
             f"author\n\n{GROUPS}| author | Claude | 20 | 0.000 | 0.500 | 0.550 |\n| "
-            "author | GPT | 20 | 0.000 | 0.500 | 0.250 |\n\n## Table 4",
+            "author | GPT | 20 | 0.000 | 0.500 | 0.250 |\n\n## Table 12",
         ),
         (
             lambda: _report(SPLIT),
@@ -490,6 +490,45 @@ def _sim() -> str:
         (
             lambda: _report({"W": ZERO, "D": ZERO, "N": ZERO}),
             "|---|---|---|\n| none |  |  |\n\n## Table 3",
+        ),
+        (
+            lambda: _drift(dict(W=PAIRS, D=_halves([0, 1], [0, 0]), N=[[1, 1]] * 40)),
+            "## Table 12: drift between sections\n\nQuestion set: Scored.\n\nB2 r1 "
+            "minus B2 r2, strict per question.\n\n| arm | questions | second - first "
+            "[95% range] |\n|---|---|---|\n| W | 40 | 0.000 [0.000, 0.000] |\n| D | 40 "
+            f"| {_cell(np.repeat([1, 0], 20))[0]} |\n| N | 40 | 0.000 [0.000, 0.000] |"
+            "\n\nPossible Genie learning [O-23]: arm D drifts between the sections, "
+            "and arms W and N do not.\n\n## Table 13",
+        ),
+        (
+            lambda: _drift(dict(W=PAIRS, D=_halves([0, 1], [0, 0]), N=[[0, 1]] * 40)),
+            "| N | 40 | 1.000 [1.000, 1.000] |\n\n## Table 13",
+        ),
+        (lambda: _drift(W_DRIFT), "| N | 40 | 0.000 [0.000, 0.000] |\n\n## Table 13"),
+        (
+            lambda: _raises({"W": [[0] * 3] * 40, "D": PAIRS, "N": PAIRS}, "123"),
+            "scores hold 3 sections, at most 2: ['B2 r1', 'B2 r2', 'B2 r3']",
+        ),
+        (
+            lambda: _raises({"W": PAIRS, "D": [[0], *PAIRS[1:]], "N": PAIRS}),
+            "arm/question ['D/S01'] has no run in both sections",
+        ),
+        (
+            _sim,
+            "## Table 12: drift between sections\n\nQuestion set: Scored.\n\nThe "
+            "scores hold one section, no drift.\n\n## Table 13: failed runs\n\n"
+            "Question set: Scored.\n\n| arm | runs | F1 | F3 | F4 | F5 | F7 | failed "
+            "quotes | strict without F1 [95% range] | questions |\n|---|---|---|---|---"
+            "|---|---|---|---|---|\n| W | 40 | 0 | 0 | 0 | 0 | 0 | 0 | 1.000 [1.000, "
+            "1.000] | 40 |\n| D | 40 | 10 | 0 | 10 | 0 | 20 | 30 | "
+            f"{_cell(np.repeat([1.0, 0.0], [20, 10]))[0]} | 30 |\n| N | 60 | 0 | 40 | "
+            "0 | 20 | 0 | 20 | 0.000 [0.000, 0.000] | 40 |\n\n## Table 14",
+        ),
+        (
+            _sim,
+            "## Table 14: missing Genie route scores\n\nQuestion set: Cross-source.\n\n"
+            "| arm | runs with a route score | crossing unknown |\n|---|---|---|\n| W |"
+            " 19 | 0 |\n| D | 10 | 10 |\n| N | 40 | 0 |\n\n## Table 4",
         ),
     ],
     ids=EDGES.split(),
@@ -530,10 +569,8 @@ def _run_batch(root: Path, holdout_yaml: Path, results: Path) -> None:
     """The run step, offline: arm W on Q1, H1, H2 and H3 through the Runner, with
     recorded model turns and a fake SQL backend. H3 queries its must_not_use table."""
     restricted = "SELECT * FROM pharma_demo.raw_3p.pathpt_lvl"
-    questions = [
-        load_questions(root / "eval/questions/questions.yaml").by_id("Q1"),
-        *load_questions(holdout_yaml, holdout=True).questions,
-    ]
+    questions = [load_questions(root / "eval/questions/questions.yaml").by_id("Q1")]
+    questions += load_questions(holdout_yaml, holdout=True).questions
     answer = [text_response("answer")]
     turns = {q.question: answer for q in questions}
     turns["Holdout governance question"] = [
