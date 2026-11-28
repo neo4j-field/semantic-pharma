@@ -172,7 +172,8 @@ def question_tags(folder: Path, qids: Iterable[str]) -> dict[str, Tags]:
         try:
             tags[qid] = Tags.model_validate(yaml.safe_load(path.read_text()))
         except ValidationError as exc:
-            bad = sorted({str(e["loc"][0]) for e in exc.errors()})
+            errors = exc.errors()  # A document that is not a mapping has no loc.
+            bad = sorted({str(e["loc"][0]) if e["loc"] else "file" for e in errors})
             raise ConfigError(f"{path}: tags {bad} are missing or wrong") from None
     return tags
 
