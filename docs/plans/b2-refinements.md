@@ -175,6 +175,13 @@ Each entry gives the date and time in UTC, who asks, the question, the options w
   - **Recheck:** C-7's final deploy and key check recheck every question, and one that still fails or is slow is dropped. C-4 starts beside the fixes.
   - **Plan change:** This loosens Phase 4's rule that every question passes on the first deploy.
   - **Stop:** The lead stops, and daz brings it to the user, if more than 6 of the 40 scored questions are dropped, or if the dev set falls below 6. design.md P2 is defined only for n = 8, 7 or 6. These limits came from toq's review, in place of 8 of 48.
+- 2026-11-28 about 22:05Z BLK-28: neither the ic_goal check nor the C-4 pilot had `DATABRICKS_HOST`. Also, `pharma-bench` and `pharma-score` never load `b2-live.env`.
+  - **Ruling:** daz, settled with toq, chose (a) plus (3). daz added `DATABRICKS_HOST` to `b2-live.env`. The value is the azure-rk-knight profile's host, as the SDK normalises it. The lead builds one fixed live script, `scripts/live/bench.py`. It loads the env, allows only the pilot's subcommands, refuses warehouse `1ad956697a680c71`, passes the exit code through, prints no env values and has one offline test. The pilot keeps its $15 cap.
+- 2026-11-28 about 22:05Z BLK-29: the role principal credentials.
+  - **Question:** Will the user add the role principal key pairs to `SCRATCH/b2-live.env`?
+  - **Background:** With the host in place, the ic_goal check refused before sign-in: `credentials not set: PHARMA_DBX_FIELD_SALES_CLIENT_ID`. Every pilot tool call runs as its question's role principal, so the pilot needs these keys too. The 8 dev questions use all four roles: FIELD_SALES, COMP_ANALYST, MARKET_ACCESS and SUPPLY_PLANNER. These are secrets, which is a hard limit, so the user copies them, as for BLK-19. daz checked by name only that `MAIN/.env` has all four pairs and that `b2-live.env` has none. Fabric needs no principal keys, because `harness.yaml` sets no `fabric.auth`.
+  - **Option (a), recommended:** The user copies these eight lines from `MAIN/.env` into `b2-live.env` and keeps mode 600: `PHARMA_DBX_<ROLE>_CLIENT_ID` and `PHARMA_DBX_<ROLE>_CLIENT_SECRET` for each of the four roles. These are the same principals B1 used. Their secrets expire 2027-02-23. daz then checks the names only, and the lead reruns the ic_goal check once. The pilot starts after `bench.py` merges.
+  - **Effect while it waits:** The BLK-26 condition and the C-4 pilot both wait. `bench.py` and the offline tracks go on.
 
 ### olliz
 
