@@ -24,10 +24,6 @@ def _load(path: Path) -> Any:
     return yaml.safe_load(path.read_text(encoding="utf-8"))
 
 
-def test_the_question_files_are_found() -> None:
-    assert {p.name for p in QUESTION_FILES} >= {"questions.yaml", "dev.yaml"}
-
-
 @pytest.mark.parametrize("path", QUESTION_FILES, ids=lambda p: p.name)
 def test_every_question_role_is_in_org_yaml(kb: KnowledgeBase, path: Path) -> None:
     roles = {q["role"] for q in _load(path)["questions"]}

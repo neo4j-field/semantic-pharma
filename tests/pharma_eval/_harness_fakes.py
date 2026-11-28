@@ -83,7 +83,6 @@ ENDPOINT_NAMES = (
     "DATABRICKS_HTTP_PATH",
     "DATABRICKS_WAREHOUSE_ID",
     "PHARMA_GENIE_SPACE_ID",
-    "FABRIC_SQL_ENDPOINT",
     "DATABRICKS_CONFIG_PROFILE",
 )
 ENDPOINTS = {name: f"value-of-{name}" for name in ENDPOINT_NAMES}
@@ -115,21 +114,9 @@ class _PassedCheckError(Exception):
 
 
 def _run_args(root: Path, tmp_path: Path, *extra: str) -> Any:
-    snapshot = tmp_path / "snapshot.json"
-    snapshot.write_text(json.dumps({"layer_snapshot": "abc"}), encoding="utf-8")
+    questions = str(root / "eval/questions/questions.yaml")
     return cli.build_parser().parse_args(
-        [
-            "run",
-            "--batch",
-            "B1",
-            "--questions",
-            str(root / "eval/questions/questions.yaml"),
-            "--dbx-snapshot",
-            str(snapshot),
-            "--layer-snapshot",
-            "D=abc",
-            *extra,
-        ]
+        ["run", "--batch", "B1", "--questions", questions, *extra]
     )
 
 
@@ -148,13 +135,11 @@ def no_credentials(
     monkeypatch: pytest.MonkeyPatch,
     prepared_harness: HarnessConfig,
 ) -> dict[Role, Principal]:
-    """cmd_run up to its environment check: frozen inputs pass, and no endpoint
-    setting or key is set."""
+    """cmd_run up to its environment check: no endpoint setting or key is set."""
     principals = load_principals(root / "eval/config/principals.yaml")
     for key in {k for p in principals.values() for k in p.credential_keys}:
         monkeypatch.delenv(key, raising=False)
     for key in (*NEO4J_KEYS, *ENDPOINT_NAMES):
         monkeypatch.delenv(key, raising=False)
-    monkeypatch.setattr(cli, "frozen_manifest_hash", lambda manifest, golden: "h1")
     monkeypatch.setattr(cli, "load_harness_config", lambda path: prepared_harness)
     return principals

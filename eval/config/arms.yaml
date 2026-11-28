@@ -22,9 +22,8 @@ arms:
       - name: uc_trace_supply_exposure
         impl: "py:pharma_semantic.databricks.tools:tool_handler"
         mirrors: trace_supply_exposure
-      - name: uc_get_lead_times
+      - name: uc_shortest_bom_path
         impl: "py:pharma_semantic.databricks.tools:tool_handler"
-        mirrors: get_lead_times
       - name: uc_get_reference
         impl: "py:pharma_semantic.databricks.tools:tool_handler"
         mirrors: get_reference

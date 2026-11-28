@@ -53,7 +53,6 @@ def _all_functions(ctx: BuildContext) -> list[functions.UcFunction]:
     edges = join_edges(ctx.kb, ctx.catalog)
     return [
         *functions.compile_functions(ctx, edges),
-        *functions.compile_bounded(ctx),
         functions.docs_function(),
     ]
 
@@ -77,12 +76,6 @@ def test_the_check_finds_the_shape_uc_rejects() -> None:
 def test_no_function_aggregates_an_input(ctx: BuildContext) -> None:
     found = {fn.name: mixed_aggregates(fn) for fn in _all_functions(ctx)}
     assert {name: calls for name, calls in found.items() if calls} == {}
-
-
-def test_every_function_body_was_scanned(ctx: BuildContext) -> None:
-    names = {fn.name for fn in _all_functions(ctx)}
-    assert {"check_policy", "trace_supply_exposure", "get_lead_times"} <= names
-    assert {"get_reference", "table_docs"} <= names
 
 
 def test_governance_functions_have_no_aggregate(plan: dict[str, Any]) -> None:

@@ -1,4 +1,7 @@
-"""The batch runner: schedule, run, and write C4 records, transcripts and raw logs.
+"""The batch runner: run planned specs and write C4 records, transcripts and raw logs.
+
+The run order and the fixed run ids come from pharma_eval.agent.plan. A restart runs
+only the pending specs, the ones with no finished record.
 
 Layout under eval/results/<batch>/:
 - runs.jsonl                  one C4 RunRecord per attempt
@@ -29,9 +32,8 @@ from __future__ import annotations
 
 import json
 import logging
-import random
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -41,9 +43,10 @@ from pharma_eval.agent.cost import cost_usd
 from pharma_eval.agent.infra import InfraError, error_text
 from pharma_eval.agent.llm import LLMClient, LLMError, LLMRequestError
 from pharma_eval.agent.loop import AgentRun, run_agent
+from pharma_eval.agent.plan import RunSpec as RunSpec
+from pharma_eval.agent.plan import finished_ids, pending_runs
 from pharma_eval.agent.prompts import system_prompt, user_message
 from pharma_eval.agent.registry import ToolContext, ToolRegistry
-from pharma_eval.questions import Question
 from pharma_eval.records import (
     Arm,
     ExecutedStatement,
@@ -64,36 +67,6 @@ INFRA_ERRORS: tuple[type[Exception], ...] = (
 GENIE_TOOLS = frozenset({"genie_ask"})
 
 log = logging.getLogger(__name__)
-
-
-@dataclass(frozen=True)
-class RunSpec:
-    batch: str
-    arm: Arm
-    question: Question
-    replicate: int
-
-    @property
-    def run_id(self) -> str:
-        return f"{self.batch}_{self.arm.value}_{self.question.id}_r{self.replicate}"
-
-
-def build_schedule(
-    batch: str,
-    arms: Iterable[Arm],
-    questions: Iterable[Question],
-    replicates: int,
-    seed: int,
-) -> list[RunSpec]:
-    """Interleave arms and questions, shuffled within each replicate block."""
-    arms = list(arms)
-    questions = list(questions)
-    schedule: list[RunSpec] = []
-    for replicate in range(1, replicates + 1):
-        block = [RunSpec(batch, a, q, replicate) for q in questions for a in arms]
-        random.Random(f"{seed}:{replicate}").shuffle(block)
-        schedule.extend(block)
-    return schedule
 
 
 def executed_statements(run: AgentRun, principal: Principal) -> list[ExecutedStatement]:
@@ -135,9 +108,7 @@ class Runner:
         return self.results_dir / "runs.jsonl"
 
     def completed_ids(self) -> set[str]:
-        if not self.runs_path.exists():
-            return set()
-        return {r.run_id for r in read_runs(self.runs_path) if r.infra_error is None}
+        return finished_ids(self.runs_path)
 
     def failed_ids(self) -> set[str]:
         if not self.runs_path.exists():
@@ -206,8 +177,8 @@ class Runner:
         failed = {r.run_id for r in previous if r.infra_error} - done
         attempts = Counter(r.run_id for r in previous)
         records = []
-        for spec in schedule:
-            if spec.run_id in done or (only_failed and spec.run_id not in failed):
+        for spec in pending_runs(schedule, done):
+            if only_failed and spec.run_id not in failed:
                 continue
             for _ in range(1 + self.harness.infra_retries):
                 attempts[spec.run_id] += 1

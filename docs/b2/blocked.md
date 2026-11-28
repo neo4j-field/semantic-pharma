@@ -13,6 +13,7 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 - 2026-11-27T22:21:22Z watcher: stage O1 done. Informational, closed.
 - 2026-11-27T23:39:55Z watcher: started. Informational, closed.
 - 2026-11-27T23:39:55Z watcher: stage O1 done. Informational, closed.
+- 2026-11-27T23:43:40Z, 23:59:07Z, 2026-11-28T00:08:04Z, 00:15:58Z and 01:13:14Z notification idle_prompt: Claude is waiting for your input. Each time the lead was waiting on background builders, reviewers or CI. Informational, closed.
 
 ## Open
 
@@ -36,6 +37,16 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 - **Needs from the operator:** Add the two lines on `b2` and re-pin if needed, or allow a branch to add them. Then the lead briefs the last R branch.
 
 ## Closed
+
+### BLK-4 2026-11-28T01:46:41Z A builder cannot delete its own untracked probe file
+
+**Closed 2026-11-28T01:52:56Z** by the lead, after the operator deleted the file. The lead confirmed it is gone. Operator ruling: keep the no-probe-files rule; builders still cannot remove untracked files. Every later brief says so.
+
+- **What happened:** The `l-certified-sql` builder made an untracked test file, `tests/pharma_semantic_databricks/test_zz_probe.py`, in its own worktree `~/projects/neo4j-field/semantic-pharma-b2-wp/agent-a000e074cc50a3827`, to try sqlglot because open `uv run python` is blocked. `rm` of that file was denied in dontAsk mode. The builder did not try another way, and the lead does not delete it for the builder.
+- **Effect:** The file makes `git status --porcelain` dirty, so that worktree's fast check cannot report `tree: clean` and `CLEAN`. The file is never committed, so the pushed tip and its CI run do not include it.
+- **Ruling meanwhile:** The builder finishes, commits by path, pushes and waits for CI. The branch's local return check waits on this entry. Builders are told to make no probe files in their worktrees from now on.
+- **Known gap:** Builders can create files they cannot delete. A setup change to allow `rm` of an untracked file inside a builder's own worktree, or a different route for probes, is the operator's call.
+- **Needs from the operator:** Delete that one file, then the builder reruns the fast check. Or allow builders to remove their own untracked files.
 
 ### BLK-1 2026-11-27T22:10:39Z Builders cannot run git in their worktrees
 

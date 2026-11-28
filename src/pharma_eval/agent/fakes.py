@@ -183,18 +183,17 @@ class DryRunLLM:
     ) -> LLMResponse:
         turn = sum(1 for m in messages if m["role"] == "assistant") + 1
         if turn == 1:
-            return tool_response(tool_use("list_tables", {"platform": "databricks"}))
+            return tool_response(tool_use("list_tables", {}))
         if turn == 2:
             uses = [
                 tool_use(
                     "run_sql",
                     {
-                        "platform": "databricks",
                         "sql": "SELECT region, SUM(trx_qty) AS trx "
                         "FROM pharma_demo.raw_3p.rxt_wkly GROUP BY region",
                     },
                 ),
-                tool_use("describe_table", {"platform": "fabric", "table": "BOM"}),
+                tool_use("describe_table", {"table": "supply_demo.dbo.bom"}),
             ]
             uses += [
                 tool_use(t["name"], minimal_input(t["input_schema"]))
@@ -209,7 +208,6 @@ def dry_run_catalog() -> TableCatalog:
     return TableCatalog(
         tables=[
             TableInfo(
-                platform=Platform.DATABRICKS,
                 name="pharma_demo.raw_3p.rxt_wkly",
                 comment="Weekly retail prescriptions.",
                 row_count=1000,
@@ -220,8 +218,7 @@ def dry_run_catalog() -> TableCatalog:
                 ),
             ),
             TableInfo(
-                platform=Platform.FABRIC,
-                name="SUPPLY_DEMO.dbo.BOM",
+                name="supply_demo.dbo.bom",
                 comment="Bill of materials.",
                 row_count=50,
                 columns=(

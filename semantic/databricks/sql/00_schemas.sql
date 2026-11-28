@@ -6,6 +6,6 @@ CREATE SCHEMA IF NOT EXISTS pharma_semantic.metrics COMMENT 'Metric views compil
 
 CREATE SCHEMA IF NOT EXISTS pharma_semantic.ref COMMENT 'Reference sets, policies and table status from the shared knowledge.';
 
-CREATE SCHEMA IF NOT EXISTS pharma_semantic.tools COMMENT 'UC SQL functions for supply tracing, lead times, reference sets and policy checks, plus governance functions and the table docs lookup.';
+CREATE SCHEMA IF NOT EXISTS pharma_semantic.tools COMMENT 'UC SQL functions for the certified supply queries, reference sets and policy checks, plus governance functions and the table docs lookup.';
 
 CREATE SCHEMA IF NOT EXISTS pharma_semantic.memory COMMENT 'Decision memory seeded from the shared knowledge.';

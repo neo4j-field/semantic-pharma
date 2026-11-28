@@ -43,11 +43,6 @@ def _object_schema(properties: dict[str, Any], required: list[str]) -> dict[str,
     }
 
 
-_PLATFORM = {
-    "type": "string",
-    "enum": [p.value for p in Platform],
-    "description": "databricks for the commercial data, fabric for the supply data.",
-}
 _ROLE = {"type": "string", "description": "The requester role."}
 
 # The sets in semantic/shared/knowledge/reference_sets.yaml. A test keeps them in step.
@@ -67,35 +62,33 @@ REFERENCE_SETS: tuple[str, ...] = (
 
 BASE_TOOL_SCHEMAS: dict[str, ToolSchema] = {
     "list_tables": ToolSchema(
-        "List the tables on one platform with row counts and table comments.",
-        _object_schema({"platform": _PLATFORM}, ["platform"]),
+        "List the tables of the pharma_demo and supply_demo catalogs with row counts "
+        "and table comments.",
+        _object_schema({}, []),
     ),
     "describe_table": ToolSchema(
         "Describe one table: its columns, types, comments and a few sample rows.",
         _object_schema(
             {
-                "platform": _PLATFORM,
                 "table": {
                     "type": "string",
-                    "description": "Table name, for example mart.pyr_shr_wk or BOM.",
+                    "description": "Fully qualified table name, for example "
+                    "pharma_demo.mart.pyr_shr_wk or supply_demo.dbo.bom.",
                 },
             },
-            ["platform", "table"],
+            ["table"],
         ),
     ),
     "run_sql": ToolSchema(
-        "Run one read-only SQL query. Databricks uses Spark SQL; Fabric uses T-SQL. "
-        f"Returns at most {ROW_LIMIT} rows and times out after {TIMEOUT_S} seconds.",
+        "Run one read-only Databricks SQL query. It may read and join tables of "
+        f"both catalogs. Returns at most {ROW_LIMIT} rows and times out after "
+        f"{TIMEOUT_S} seconds.",
         _object_schema(
-            {
-                "platform": _PLATFORM,
-                "sql": {"type": "string", "description": "One SELECT query."},
-            },
-            ["platform", "sql"],
+            {"sql": {"type": "string", "description": "One SELECT query."}}, ["sql"]
         ),
     ),
 }
-"""Every arm gets these three tools."""
+"""Every arm gets these three tools. Each one runs on Databricks."""
 
 # The input schemas follow the inputs agent B sent in the original experiment 1
 # transcripts, because the original tools.yaml lists names only.
@@ -188,6 +181,15 @@ ARM_D_FIXED_TOOL_SCHEMAS: dict[str, ToolSchema] = {
                 }
             },
             ["object"],
+        ),
+    ),
+    "uc_shortest_bom_path": ToolSchema(
+        "Get the stages of the shortest current bill of materials path from a "
+        "material to a finished good: one row per stage with the step, the material, "
+        "its name and its type.",
+        _object_schema(
+            {"material_id": {"type": "string"}, "finished_good": {"type": "string"}},
+            ["material_id", "finished_good"],
         ),
     ),
 }

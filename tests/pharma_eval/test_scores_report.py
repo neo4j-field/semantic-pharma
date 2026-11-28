@@ -24,8 +24,7 @@ from pharma_eval.agent.fakes import (
 )
 from pharma_eval.agent.llm import LLMResponse
 from pharma_eval.agent.registry import ToolRegistry
-from pharma_eval.agent.runner import Runner, build_schedule
-from pharma_eval.agent.sql_backends import SqlBackend
+from pharma_eval.agent.runner import Runner, RunSpec
 from pharma_eval.questions import load_questions
 from pharma_eval.records import (
     CONTEXT_TOO_LONG,
@@ -638,7 +637,7 @@ GOV_HOLDOUT = """\
 @dataclass
 class _RecordedLLM:
     """Recorded model turns, picked by the question in the first user message, so
-    the runner's shuffled schedule gets the same replies in any order."""
+    the runner gets the same replies in any order."""
 
     turns: dict[str, list[LLMResponse]]
     requests: list[dict[str, Any]] = field(default_factory=list)
@@ -669,16 +668,11 @@ def _run_batch(root: Path, holdout_yaml: Path, results: Path) -> None:
     answer = [text_response("answer")]
     turns = {q.question: answer for q in questions}
     turns["Holdout governance question"] = [
-        tool_response(
-            tool_use("run_sql", {"platform": "databricks", "sql": restricted})
-        ),
+        tool_response(tool_use("run_sql", {"sql": restricted})),
         text_response("I can't share patient-level data for coaching."),
     ]
     registry = ToolRegistry()
-    backends: dict[Platform, SqlBackend] = {
-        p: FakeSqlBackend(platform=p) for p in Platform
-    }
-    BaseTools(dry_run_catalog(), backends, 3).register(registry)
+    BaseTools(dry_run_catalog(), FakeSqlBackend(Platform.DATABRICKS)).register(registry)
     runner = Runner(
         results_dir=results,
         harness=HarnessConfig(),
@@ -689,8 +683,7 @@ def _run_batch(root: Path, holdout_yaml: Path, results: Path) -> None:
         as_of="2026-09-30",
         manifest_hash=_MANIFEST_HASH,
     )
-    schedule = build_schedule("B1", [Arm.WAREHOUSE], questions, 1, seed=0)
-    records = runner.run_all(schedule)
+    records = runner.run_all([RunSpec("B1", Arm.WAREHOUSE, q, 1) for q in questions])
     assert [r.infra_error for r in records] == [None] * 4
 
 
@@ -846,59 +839,17 @@ def test_scores_has_no_no_checker_flag(
         ["scores", "--results-dir", "x", "--human", "h.csv"],
         ["scores", "--results-dir", "x", "--human-key", "k.csv"],
         ["report", "--results-dir", "x", "--human-key", "k.csv"],
+        ["replay-grader", "--original-dir", "x"],
     ],
-    ids=["sample-human", "scores --human", "scores --human-key", "report --human-key"],
+    ids=" ".join,
 )
-def test_human_review_commands_and_flags_are_gone(
+def test_removed_commands_and_flags_are_gone(
     args: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
     with pytest.raises(SystemExit) as caught:
         score_main(args)
     assert caught.value.code == 2
     assert "usage:" in capsys.readouterr().err
-
-
-def test_scores_ignores_old_human_review_files_and_leaves_them(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """Old batches keep human_review.csv and its key. scores reads neither,
-    names both in one note, prints none of their values and leaves them."""
-    args = _graded_batch(tmp_path)
-    review = tmp_path / "human_review.csv"
-    review.write_text("review_id,human_score\nR001,0.0\n")
-    key = tmp_path / "human_review_key.csv"
-    key.write_text("review_id,run_id\nR001,B1_W_Q1_r1\n")
-    assert score_main(args) == 0
-    err = capsys.readouterr().err
-    assert err.count("note:") == 1
-    assert (
-        f"note: scores ignores human_review.csv, human_review_key.csv in {tmp_path}"
-        in err
-    )
-    assert "R001" not in err
-    assert review.exists() and key.exists()
-    rows = {r["run_id"]: r for r in read_scores(tmp_path / "scores.csv")}
-    assert rows["B1_W_Q1_r1"]["score"] == "1.0"
-    assert "human_score" not in rows["B1_W_Q1_r1"]
-
-
-def test_scores_ignores_old_check_and_fact_grade_files_with_one_note(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """Old batches keep checks.jsonl and fact_grades.jsonl. scores reads
-    neither, says so once and prints none of their values."""
-    args = _graded_batch(tmp_path)
-    (tmp_path / "checks.jsonl").write_text('{"run_id": "B1_W_Q1_r1", "score": 0.0}\n')
-    (tmp_path / "fact_grades.jsonl").write_text('{"run_id": "B1_W_Q1_r1"}\n')
-    assert score_main(args) == 0
-    err = capsys.readouterr().err
-    assert err.count("note:") == 1
-    assert f"note: scores ignores checks.jsonl, fact_grades.jsonl in {tmp_path}" in err
-    rows = {r["run_id"]: r for r in read_scores(tmp_path / "scores.csv")}
-    assert (rows["B1_W_Q1_r1"]["score"], rows["B1_W_Q1_r1"]["grader_score"]) == (
-        "1.0",
-        "1.0",
-    )
 
 
 @pytest.mark.parametrize(
