@@ -2,7 +2,6 @@
 settings and every client patched. No test makes a live call."""
 
 import importlib.util
-import json
 import os
 import sys
 from pathlib import Path
@@ -211,38 +210,42 @@ _PLAN = {
 }
 
 
-def test_redeploy_runs_only_the_genie_step_of_a_plan_compiled_from_root_data(
+def test_redeploy_runs_only_the_genie_step_of_a_plan_built_from_root_data(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     script = _load(monkeypatch, "redeploy_genie")
     monkeypatch.setattr(script.guard, "require_ready", lambda: None)
     calls: list[str] = []
     _patch_settings(monkeypatch, script, _ENV, "wh-bench", calls)
-    loaded: list[tuple[Path, Path | None]] = []
+    inputs: list[Path | None] = []
 
-    def load_context(manifest: Path, knowledge: Path, data: Path | None) -> object:
-        loaded.append((manifest, data))
-        return object()
+    def load_context(manifest: Path, knowledge: Path, data: Path | None) -> str:
+        inputs.extend((manifest, knowledge, data))
+        return "ctx"
 
-    def compile_all(ctx: object, out: Path, dev_questions: Path) -> dict[str, str]:
-        out.mkdir(parents=True, exist_ok=True)
-        (out / "deploy_plan.json").write_text(json.dumps(_PLAN))
-        return {"snapshot": "abc"}
+    def build_plan(ctx: str, dev_questions: Path) -> dict[str, object]:
+        inputs.append(dev_questions)
+        return _PLAN
 
     monkeypatch.setattr(dbx_cli, "load_context", load_context)
-    monkeypatch.setattr(dbx_cli, "compile_all", compile_all)
+    monkeypatch.setattr(dbx_cli, "build_plan", build_plan)
     monkeypatch.setattr(
         deploy, "workspace_client", lambda profile: _workspace("wh-bench", calls)
     )
     script.main()
-    assert loaded == [(_MANIFEST, _DATA)]
+    root = _LIVE.parents[1]
+    assert inputs == [
+        _MANIFEST,
+        root / "semantic" / "shared" / "knowledge",
+        _DATA,
+        root / "eval" / "questions" / "dev.yaml",
+    ]
     assert calls == ["settings", "sign in", "update space-1 on wh-bench"]
     lines = capsys.readouterr().out.splitlines()
     assert lines[:3] == [
         "guard passed",
         "warehouse wh-bench, Genie space space-1 on wh-bench",
-        "compiling the deploy plan from the root data",
+        "deploying the genie section",
     ]
-    assert "deploying the genie section" in lines
-    assert any(line.endswith("steps=1") for line in lines)
+    assert lines[3].endswith("steps=1")
     assert lines[-1] == "done: Genie space space-1 redeployed"

@@ -5,19 +5,17 @@ refuses. It then loads the settings, refuses the shared warehouse
 1ad956697a680c71, signs in and refuses a Genie space that runs on the shared
 warehouse, all before any write. Both checks follow federation_check.py.
 
-It compiles the deploy plan with ``pharma-dbx compile`` from the repo's
-data/manifest.json and data/ into a temporary folder, so nothing in the git
-worktree changes. It then runs ``pharma-dbx deploy --section genie`` on that
-plan, so only the Genie space step runs. Deploy updates the space in
-PHARMA_GENIE_SPACE_ID on DATABRICKS_WAREHOUSE_ID. Every other default is the
-CLI's own. A step that exits nonzero stops the script with exit 1.
+It runs ``pharma-dbx deploy --section genie`` on the plan deploy builds in
+memory from the repo's data/manifest.json and data/, so nothing in the git
+worktree changes and only the Genie space step runs. The knowledge folder and
+the dev questions are the CLI's defaults, made absolute under the repo root.
+Deploy updates the space in PHARMA_GENIE_SPACE_ID on DATABRICKS_WAREHOUSE_ID.
+A deploy that exits nonzero stops the script with exit 1.
 
 It prints one line per step and last the Genie space id.
 """
 
 import sys
-import tempfile
-from pathlib import Path
 
 # Python puts this script's folder on sys.path, so guard imports by its bare
 # name. Mypy's package bases name it scripts.live.guard instead.
@@ -28,16 +26,12 @@ from pharma_eval.agent.config import DATABRICKS_ENV_DEFAULTS
 from pharma_infra.core.context import Context, InfraError
 from pharma_infra.databricks.warehouse import SHARED_WAREHOUSE_ID
 from pharma_semantic.databricks.cli import main as pharma_dbx
+from pharma_semantic.shared.cli_common import DEFAULT_DEV_QUESTIONS
+from pharma_semantic.shared.knowledge import DEFAULT_KNOWLEDGE_DIR
 
 WAREHOUSE_ENV = DATABRICKS_ENV_DEFAULTS["warehouse_id_env"]
 SPACE_ENV = DATABRICKS_ENV_DEFAULTS["genie_space_id_env"]
 SECTION = "genie"
-
-
-def run(step: str, argv: list[str]) -> None:
-    print(step, flush=True)
-    if code := pharma_dbx(argv):
-        sys.exit(f"redeploy Genie stopped: pharma-dbx {argv[0]} exited {code}")
 
 
 def main() -> None:
@@ -63,15 +57,12 @@ def main() -> None:
         )
     print(f"warehouse {warehouse_id}, Genie space {space_id} on {space_warehouse}")
     data = guard.ROOT / "data"
-    with tempfile.TemporaryDirectory() as out:
-        plan = Path(out) / "deploy_plan.json"
-        compile_argv = ["compile", "--manifest", str(data / "manifest.json")]
-        compile_argv += ["--data", str(data), "--out", out]
-        run("compiling the deploy plan from the root data", compile_argv)
-        run(
-            f"deploying the {SECTION} section",
-            ["deploy", "--plan", str(plan), "--section", SECTION],
-        )
+    argv = ["deploy", "--manifest", str(data / "manifest.json"), "--data", str(data)]
+    argv += ["--knowledge", str(guard.ROOT / DEFAULT_KNOWLEDGE_DIR)]
+    argv += ["--dev-questions", str(guard.ROOT / DEFAULT_DEV_QUESTIONS)]
+    print(f"deploying the {SECTION} section", flush=True)
+    if code := pharma_dbx([*argv, "--section", SECTION]):
+        sys.exit(f"redeploy Genie stopped: pharma-dbx deploy exited {code}")
     print(f"done: Genie space {space_id} redeployed")
 
 
