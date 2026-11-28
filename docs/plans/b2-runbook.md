@@ -9,7 +9,7 @@ This file is the operator's checklist for B2. B2 has one lead Claude Code sessio
 - **`SCRATCH`:** `SCRATCH` is `/Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-scratch`. It holds the B1 done marker `b1-done`, `wait_b1.log` and the operator's `op/<name>` worktrees.
 - **Operator:** From 2026-11-27 the daz session drives every stage: kit fixes between stages, `launch.py stop`, `start` and `next`, rulings through tmux, and reading the stage reports. You can run any block yourself as well.
 - **`SEALED`:** `SEALED` is `/Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-sealed`. It holds the question folders and the Codex logs, outside git.
-- **Lead files:** `runs-local/b2/` holds `lead-session-id`, `watcher.log`, `launch.log` and the stop marker `stage-stop`. `docs/b2/` holds the board, the audit log, `blocked.md` and the stage reports in `stages/`. Only the lead writes them.
+- **Lead files:** `runs-local/b2/` holds `lead-session-id`, `watcher.log`, `launch.log` and the stop marker `stage-stop`. `docs/b2/` holds the board, the audit log, `blocked.md` and the stage reports in `stages/`. The lead writes them all, except `watcher.log`, which the watcher writes, and `launch.log`, which `launch.py` writes.
 - **Paste blocks:** The operator, or you in your own terminal, runs each block. Each command ends with `< /dev/null`, and long ones run inside `timeout`. Exit code 124 means a timeout, so report it.
 - **Shared git folder:** `KIT` shares `MAIN`'s `.git`, so every git command here passes `-c gc.auto=0`.
 - **Never print:** Never print the Codex logs, the sealed folders, the lead's transcripts, `~/.claude/ucode-settings.json`, `.env` files, `~/.databrickscfg` or the environment. The one exception is `SEALED/codex-budget.tsv`, which holds only run counts, stamps and paths.
@@ -19,7 +19,7 @@ This file is the operator's checklist for B2. B2 has one lead Claude Code sessio
 ### 1.1 Decisions
 
 - **Still yours:** Decide the C2 question: if you want to see each live script body before it first runs, tell the lead, and each live step becomes a `blocked.md` stop.
-- **Managed settings:** Every `start`, `resume` and `next` checks `/Library/Application Support/ClaudeCode/managed-settings.json`, reading key names only. No file passes. A file that holds `hooks`, `permissions.allow`, `permissions.defaultMode`, `permissions.additionalDirectories`, `disableAllHooks`, `apiKeyHelper`, `env.ANTHROPIC_BASE_URL` or `env.CLAUDE_CODE_USE_GATEWAY` refuses the launch.
+- **Managed settings:** Every `start` and `resume` checks `/Library/Application Support/ClaudeCode/managed-settings.json`, reading key names only. No file passes. A file that holds `hooks`, `permissions.allow`, `permissions.defaultMode`, `permissions.additionalDirectories`, `disableAllHooks`, `apiKeyHelper`, `env.ANTHROPIC_BASE_URL` or `env.CLAUDE_CODE_USE_GATEWAY` refuses the launch. `next` checks it only when it resumes a dead lead; a live lead gets the kickoff through tmux.
 - **Second opinion:** Struck on 2026-11-27. The guard blocks `ug codex`, and the GPT cross-keying already gives a second model's check.
 - **Stages:** On 2026-11-27 you chose that the lead goes on from stage to stage by itself. It stops only when every track left waits on you, and the operator then drives the next stage.
 - **Token cache:** B1 finished and wrote `SCRATCH/b1-done`, so the shared Databricks CLI token cache risk from launching during B1 is over.
@@ -212,5 +212,5 @@ Send it only while the lead process is alive. Name the `blocked.md` entry.
 
 - **Launch env:** tmux starts the lead with the tmux server's environment, so launch from a shell that exports no credentials.
 - **`launch.py stop`:** It kills `b2-lead` without waiting for running Codex runs or waits, so use it only while the lead waits on you.
-- **`next` failure:** `next` removes the marker before it sends the kickoff. If the send fails, the watcher may resume the lead with the nudge text, which also tells it to read its records.
+- **`next` failure:** `next` removes the marker before it sends the kickoff. If the send fails, the watcher may resume the lead with the nudge text, which also tells it to read its records. If `next` resumes a dead lead and the resume is refused, the marker is already gone, so a second `next` says `the lead has not ended a stage`, and the watcher spends its 3 resumes an hour on refused resumes. Fix the cause, restart the watcher as in section 5.1, then run `resume`.
 - **Untested:** The desktop notices, the Notification hook, the live watcher resume and whether a background Bash task counts as the lead's child. If it does not, the lead gets a harmless nudge every 30 minutes while it waits on B1.
