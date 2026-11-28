@@ -121,3 +121,17 @@ B-4 loses about 3 hours in total. The other tracks keep building the whole time.
 
 - **op/ pushes:** olliz commits in its worktree and tells daz. daz pushes with a plain `git push origin op/b2-scope`. No permission change is needed. (User, 2026-11-28.)
 - **toq's pass:** A bug that toq finds blocks the merge. A nit is fixed after the merge, in the next batch. (User, 2026-11-28.)
+
+## 8. Deferred questions
+
+The user is away for this build, from 2026-11-28. Nobody opens a dialog: not daz, olliz or toq. A question that only the user can answer goes here instead, and the work goes on around it. A question daz can rule on goes to daz as a message.
+
+Each entry gives the date and time in UTC, who asks, the question, the options with a recommendation, and what waits on it. Each writer adds entries only under its own heading and never edits another's.
+
+### daz
+
+- 2026-11-28 BLK-5: The GPT half of B-4 needs the user to renew the Databricks login that `ug auth-token` uses. Until then only the Claude author runs after the B-4 go, and keying waits on both halves.
+
+### olliz
+
+### toq
