@@ -29,10 +29,23 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 - **Why it is a stop:** It is the reload step's second failure, after the 17:56Z failure on the Fabric operation poll. A live step that fails twice is a stop rule.
 - **What the lead knows:** `mssql-python` is 1.18.0 in both the `b2` and `main` lock files, so the package did not change. The OpenSSL library the driver loads is a machine or environment matter, outside the repo. The lead's `ls` of the Homebrew OpenSSL folder was denied, so it did not look further.
 - **Effect:** Both warehouses now hold the reloaded data, but the row counts are not verified. The Databricks comments, tags, constraints, masks and row filters are gone until the deploy runs. The deploy's live key check opens Fabric SQL through `fabric_sql` in `scripts/live/deploy_layers.py:184`, so it would hit the same error. The deploy therefore waits on this entry too. No arm D run can start until the deploy has run.
-- **What goes on meanwhile:** The Aura reset does not use the Fabric driver, so the lead runs `reset_aura.py` now. That can close BLK-18. Every offline track goes on.
-- **Needs from the operator:** Make OpenSSL 3 loadable by `mssql_python` in the B2 launch env, for example with `brew install openssl@3`, or say what B1 used. Then rule one of these:
-  - (a) The lead runs the reload once more. That is a third attempt, so it needs your yes.
-  - (b) You accept the two loads as done, and the lead goes on to the deploy, which runs the live key check on the reloaded data. There is no verify-only live script.
+- **Aura reset, 2026-11-28T18:29:26Z:** The lead then ran `uv run python scripts/live/reset_aura.py`. The guard passed, the id file was read without printing the id, the scored settings loaded and the load plan was built. Then `driver.verify_connectivity()` in `src/pharma_semantic/neo4j/graph.py:67` failed on all 4 routing addresses: `ssl.SSLCertVerificationError: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed certificate in certificate chain`. The script exited 1. No connection was made, the identity gate never ran and nothing was wiped. BLK-18 stays open.
+- **The lead's reading:** This is the reset's first real failure. The 17:13Z refusal on missing settings did not count. Both errors are TLS failures in this session's environment. A self-signed certificate in Aura's chain usually means a TLS-inspecting proxy sits on the path, and the uv Python does not trust its root. The lead does not retry the reset, because the same environment would fail it again and use its last attempt.
+- **What goes on meanwhile:** Every offline track goes on.
+- **Needs from the operator:**
+  1. Fix TLS for the B2 launch env. Make OpenSSL 3 loadable by `mssql_python`, for example with `brew install openssl@3`. Also make the uv Python trust the certificate chain that Aura now presents, or remove whatever intercepts it. Or tell the lead what B1's shell had that this one lacks.
+  2. Rule on the reload. Choose one:
+     - (a) The lead runs the reload once more. That is a third attempt, so it needs your yes.
+     - (b) You accept the two loads as done. The lead then goes on to the deploy, which runs the live key check on the reloaded data. There is no verify-only live script.
+  3. Say when the reset may run again. It is the reset's second and last attempt under the stop rule.
+- **Operator ruling, logged 2026-11-28T18:32:12Z:** The cause is the bundled `msodbcsql18`, from `mssql_python_odbc` 18.6.2.2. It loads libssl from `/opt/homebrew/opt/openssl/lib/`, which now points to openssl@4, and that holds only libssl.4. openssl@3 is still installed. daz reproduced the error offline against a fake TDS listener on 127.0.0.1. `DYLD_LIBRARY_PATH=/opt/homebrew/opt/openssl@3/lib` fixes it, and `DYLD_FALLBACK_LIBRARY_PATH` does not. The ruling is (a):
+  - The lead runs the reload once more as `DYLD_LIBRARY_PATH=/opt/homebrew/opt/openssl@3/lib uv run python scripts/live/reload_warehouses.py < /dev/null`. This is the approved attempt with the fix.
+  - The prefix goes straight on `uv run`, never on a `bash -c`, `sh` or `env` wrapper, because macOS strips `DYLD_*` through protected system binaries.
+  - If the same OpenSSL error comes back, the lead checks that first. A failure for any other reason is a stop, and the lead logs it.
+  - `deploy_layers.py` runs with the same prefix. `reset_aura.py` goes on as planned.
+  - If the prefixed command is denied, the lead logs it here and waits.
+  - Setting the variable in `launch.py` is a Later kit item. BLK-20 closes when the verify step passes.
+- **Lead note:** The ruling covers the OpenSSL error. The reset's certificate chain error came from Python's own TLS, not from the ODBC driver, so the prefix may not fix it. The lead runs the reset after the deploy, as planned, as its second attempt. If it fails the same way, the reset stops here for the operator, and nothing is wiped.
 
 ### BLK-19 2026-11-28T17:13:08Z C-3 live steps refused: the live env lacks the load and Neo4j settings
 
