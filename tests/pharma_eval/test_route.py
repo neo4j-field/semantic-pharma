@@ -9,20 +9,16 @@ from pharma_eval.scoring.route import RouteKey, RouteScore, route_score
 from pharma_semantic.shared.tool_contract import Platform
 
 D, F = Platform.DATABRICKS, Platform.FABRIC
-KEY = RouteKey.model_validate(
-    {
-        "tables_of_record": {
-            "databricks": ["pharma_demo.core.product"],
-            "fabric": ["supply_demo.dbo.material", "supply_demo.dbo.bom"],
-        },
-        "decoy_tables": ["pharma_demo.stale.product_copy"],
-        "hop_count": 1,
-    }
-)
+RECORD = {"databricks": ["pharma_demo.core.product"]}
+RECORD["fabric"] = ["supply_demo.dbo.material", "supply_demo.dbo.bom"]
+DECOY = ["pharma_demo.stale.product_copy"]
+KEY_DOC = {"tables_of_record": RECORD, "decoy_tables": DECOY, "hop_count": 1}
+KEY = RouteKey.model_validate(KEY_DOC)
 S7 = RouteKey()
 CERTIFIED = Path(__file__).resolve().parents[2] / "semantic/shared/certified"
 TRACE = (CERTIFIED / "trace_supply_exposure.sql").read_text()
 BOUND = TRACE.replace(":supplier_id", "'S-001'").replace(":material_id", "NULL")
+EDITED = TRACE.replace("10", "3")
 PRODUCT = "SELECT brand_nm FROM pharma_demo.core.product"
 STALE = "SELECT brand_nm FROM pharma_demo.stale.product_copy"
 SUPPLY = "SELECT * FROM dbo.material AS m JOIN dbo.bom AS b ON b.child = m.id"
@@ -56,12 +52,7 @@ def _sql(
         (KEY, [_sql(STALE)], False, (0.0, True, "did not cross")),
         (KEY, [_sql(BOTH)], False, (2 / 3, False, "one federated query")),
         (KEY, [_sql(BOUND)], False, (1.0, False, "certified only")),
-        (
-            KEY,
-            [_sql(TRACE.replace("10", "3"))],
-            False,
-            (1.0, False, "one federated query"),
-        ),
+        (KEY, [_sql(EDITED)], False, (1.0, False, "one federated query")),
         (KEY, [_sql(UC_CALL), _sql(STALE)], False, (1.0, True, "certified plus SQL")),
         (KEY, [_sql(UC_JOIN)], False, (1.0, True, "certified plus SQL")),
         (KEY, [_sql(UC_TWO)], False, (1.0, False, "certified only")),

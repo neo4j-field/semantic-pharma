@@ -458,7 +458,7 @@ def _sim() -> str:
             "| 4 | 1 | 0.000 | 0.000 | 1.000 |\n| w_answerable | true | 40 | 0.000 "
             "| 0.500 | 0.400 |\n| tool_shaped | false | 10 | 0.000 | 1.000 | 1.000 |\n"
             "| tool_shaped | not tagged | 10 | 0.000 | 1.000 | 0.000 |\n| tool_shaped "
-            "| true | 20 | 0.000 | 0.000 | 0.300 |\n\n## Table 11: scores by author\n\n",
+            "| true | 20 | 0.000 | 0.000 | 0.300 |\n\n## Table 11: scores by author",
         ),
         (
             lambda: _report(DN),
