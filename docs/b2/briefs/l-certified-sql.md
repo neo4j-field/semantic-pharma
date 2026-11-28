@@ -39,7 +39,11 @@ src/pharma_semantic/databricks/common.py
 src/pharma_semantic/databricks/joins.py
 semantic/databricks/
 src/pharma_eval/agent/prompts.py
+eval/config/arms.yaml
+eval/grader/scrub.yaml
 ```
+
+Added by the lead at 2026-11-28T01:43:23Z, on the builder's report: `eval/config/arms.yaml`, only to swap arm D's `uc_get_lead_times` entry for the new certified tools (rule 5 removes the tool, and the tool tests pin `TOOL_NAMES` to the arm D list), and `eval/grader/scrub.yaml`, only to swap the removed tool name for the new ones.
 
 The fast check adds the matching test folders. If you need a path outside this list, such as anything under `src/pharma_semantic/neo4j/`, `semantic/neo4j/`, `src/pharma_data/` or `semantic/shared/knowledge/`, stop and report it.
 
