@@ -23,32 +23,12 @@ from pharma_semantic.shared.knowledge import REPO_KNOWLEDGE_DIR, load_knowledge
 from ..conftest import REPO
 from .conftest import NO_CONCEPT, ROLE
 
-# The main text field of each kind of knowledge item.
-MAIN_TEXT = {"platforms": "description", "semantic_models": "instructions",
-    "join_paths": "description", "metric_links": "ratified_by",
-    "business_rules": "text", "policies": "text", "standards": "uri",
-    "concepts": "definition", "concept_relationships": "type",
-    "data_products": "description", "reports": "description",
-    "teams": "description", "roles": "description", "table_status": "reason",
-    "imported_sets": "source", "warehouse_sets": "from_table",
-    "table_descriptions": "description", "warehouse_metadata": "comment",
-    "metrics": "description"}  # fmt: skip
 KEYS = ("id", "name", "table")
 # A concept relationship has no id, name or table: its three fields are its key.
 RELATIONSHIP_KEY = ("source", "type", "target")
 NOT_EXPRESSIBLE = REPO / "semantic" / "shared" / "parity" / "not_expressible.yaml"
-# Items a layer does not carry yet but could, as (fnmatch pattern, platform).
-ARMS = ("databricks", "neo4j")
-BOTH = ("concept_relationships", "join_paths", "platforms", "roles", "standards",
-        "teams")  # fmt: skip
-CORE = ("account", "call_act", "call_plan", "territory")
-OPEN_GAPS = (
-    *((f"{kind}:*", p) for kind in BOTH for p in ARMS),
-    *((f"warehouse_metadata:pharma_demo.core.{t}", p) for t in CORE for p in ARMS),
-    ("concepts:*", "databricks"), ("data_products:*", "databricks"),
-    ("reports:*", "databricks"), ("semantic_models:*", "neo4j"),
-    ("table_status:pharma_demo.sandbox.*", "neo4j"),
-)  # fmt: skip
+PARITY = Path(__file__).with_name("item_parity.yaml")
+Arm = Literal["databricks", "neo4j"]
 
 
 class Gap(BaseModel):
@@ -56,8 +36,33 @@ class Gap(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
     item: str
-    platform: Literal["databricks", "neo4j"]
+    platform: Arm
     reason: str = Field(pattern=r"^[^\n]+$")
+
+
+class OpenGap(BaseModel):
+    """Items a layer does not carry yet but could, by fnmatch pattern."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    pattern: str
+    platform: Arm
+
+
+class ItemParity(BaseModel):
+    """The main text field of each kind of item, and the open gaps."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    main_text: dict[str, str]
+    open_gaps: tuple[OpenGap, ...]
+
+
+def _read(path: Path) -> object:
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+PARITY_DATA = ItemParity.model_validate(_read(PARITY))
+OPEN_GAPS = [(g.pattern, g.platform) for g in PARITY_DATA.open_gaps]
+GAPS = TypeAdapter(list[Gap]).validate_python(_read(NOT_EXPRESSIBLE))
 
 
 def _items() -> dict[str, tuple[str, ...]]:
@@ -65,22 +70,19 @@ def _items() -> dict[str, tuple[str, ...]]:
     kb = load_knowledge(REPO_KNOWLEDGE_DIR)
     groups = {f.name: getattr(kb, f.name) for f in fields(kb) if f.name != "root"}
     groups["metrics"] = tuple(kb.metrics().values())
-    assert groups.keys() == MAIN_TEXT.keys()
+    assert groups.keys() == PARITY_DATA.main_text.keys()
     out = {}
     for kind, items in groups.items():
         for item in items:
             names = [a for a in KEYS if hasattr(item, a)][:1] or RELATIONSHIP_KEY
             key = [getattr(item, a) for a in names]
-            text = getattr(item, MAIN_TEXT[kind])
+            text = getattr(item, PARITY_DATA.main_text[kind])
             needles = (" ".join(v.split()) for v in (*key, text) if v)
             out[f"{kind}:{' '.join(key)}"] = tuple(needles)
     return out
 
 
 ITEMS = _items()
-GAPS = TypeAdapter(list[Gap]).validate_python(
-    yaml.safe_load(NOT_EXPRESSIBLE.read_text(encoding="utf-8"))
-)
 CASES = sorted(ITEMS.keys() | {g.item for g in GAPS} | {p for p, _ in OPEN_GAPS})
 
 
