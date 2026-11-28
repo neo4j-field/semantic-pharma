@@ -105,6 +105,7 @@
       "Bash(uv run python scripts/b2/wait_b1.py *)",
       "Bash(uv run python scripts/b2/duck.py)",
       "Bash(uv run python scripts/b2/duck.py *)",
+      "Bash(uv run python scripts/b2/leak_scan.py *)",
       "Bash(/Users/ryanknight/projects/neo4j-field/semantic-pharma-b2/scripts/b2/codex-run.sh *)",
       "Bash(/Users/ryanknight/projects/neo4j-field/semantic-pharma-b2/scripts/b2/codex-readcheck.sh)",
       "Bash(/Users/ryanknight/projects/neo4j-field/semantic-pharma-b2/scripts/b2/codex-readcheck.sh *)",

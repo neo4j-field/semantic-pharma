@@ -112,7 +112,7 @@ The approval counts as the discussion for every fix inside the approved plan. A 
 
 ## Seal
 
-The holdout questions and keys never enter git. The tag manifest pins the hash of the holdout questions and keys subfolder only, so Codex state and logs in the sealed area never change it.
+The holdout questions and keys must not enter git while the benchmark runs. The tag manifest pins the hash of the holdout questions and keys subfolder only, so Codex state and logs in the sealed area never change it.
 
 ## Pinned files
 

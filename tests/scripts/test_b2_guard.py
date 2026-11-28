@@ -568,6 +568,14 @@ def test_settings_hook_timeout_covers_git_timeout() -> None:
         assert f"{tool}(**/tests/scripts/test_b2_*.py)" in deny
 
 
+def test_lead_runs_the_leak_scan() -> None:
+    settings = json.loads((_HOOKS.parent / "settings.json").read_text())
+    rule = "Bash(uv run python scripts/b2/leak_scan.py *)"
+    assert rule in settings["permissions"]["allow"]
+    command = f"uv run python scripts/b2/leak_scan.py --schemas {SEALED}/q < /dev/null"
+    assert not _blocked(rules.check_bash, command, Path(LEAD), None)
+
+
 def _hook(entry: Path, command: str, cwd: str = LEAD, **identity: str) -> int:
     payload = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": cwd}
     run = subprocess.run(
