@@ -134,9 +134,10 @@ def test_table_names_are_qualified_and_lower_case(
                 assert not re.search(pattern, text, re.IGNORECASE), (author, pattern)
 
 
-# A bracketed cite list such as [T1, T5], [D1, MS] or [GA Q9].
+# A bracketed cite list such as [T1, T5], [D1, MS], [GA Q9] or [T7, KL-only].
 _CITE = re.compile(
-    r"\[[A-Z]{1,4}\d*(?: [A-Z]+\d+)?(?:, ?[A-Z]{1,4}\d*(?: [A-Z]+\d+)?)*\]"
+    r"\[[A-Z]{1,4}\d*(?:-[a-z]+)?(?: [A-Z]+\d+)?"
+    r"(?:, ?[A-Z]{1,4}\d*(?:-[a-z]+)?(?: [A-Z]+\d+)?)*\]"
 )
 _PATHS = ("knowledge-layer-results", "~/projects", "transcripts/", ".jsonl")
 _NUMBER = re.compile(r"(?<![\w.])\d+(?:\.\d+)?(?![\w]|\.\d)")
