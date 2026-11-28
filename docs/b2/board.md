@@ -3,9 +3,7 @@
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
 | `wp/r-go-rules` | R (B-9 go rules) | `docs/b2/briefs/r-go-rules.md` | `src/pharma_eval/scoring/`, `src/pharma_eval/agent/plan.py`, `docs/pipeline.md`, `docs/runbooks/eval-and-teardown.md` | sent back on budgets twice (not a round), tightening allowed at 23:12:59Z | e0cfb74 (unpushed) | 0 |
-| `wp/x-dead-stubs` | X (B-10 Tests row) | `docs/b2/briefs/x-dead-stubs.md` | `tests/scripts/conftest.py`, `tests/scripts/stubs/`, `docs/benchmark-overview.md`, `docs/review-code.md` | building | none | 0 |
-
-**Merged in O7:** `r-run-scripts` (B-10 run scripts, b2 93c5edc, 23:12:11Z).
+**Merged in O7:** `r-run-scripts` (B-10 run scripts, b2 93c5edc, 23:12:11Z), `x-dead-stubs` (B-10 Tests row, 23:23:06Z).
 
 **Merged in O6:**
 - **`x-ic-goal-members`:** The read-only ic_goal group membership check merged at b2 93820a3. The body hash is in the audit log.
