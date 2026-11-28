@@ -796,7 +796,7 @@ def test_a_changed_key_rule_rescores_from_the_same_grades(
         "1.0",
         "",
     )
-    grades =(tmp_path / "grades.jsonl").read_bytes()
+    grades = (tmp_path / "grades.jsonl").read_bytes()
     _write_key(tmp_path / "key.json", {f"Q{n}": {} for n in range(1, 6)} | {"Q1": rule})
     assert score_main(args) == 0
     assert (tmp_path / "grades.jsonl").read_bytes() == grades

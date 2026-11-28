@@ -29,7 +29,7 @@ class _LLM:
     steps: list[str | Exception]
     requests: list[dict[str, Any]] = field(default_factory=list)
 
-    def create(self, **request: Any) -> LLMResponse:
+    def create(self, **request: object) -> LLMResponse:
         self.requests.append(request)
         step = self.steps[len(self.requests) - 1]
         if isinstance(step, Exception):
@@ -44,9 +44,7 @@ def _fact(
     return fact | {"weight": "main", "key_source": "sql", "prompt": prompt} | more
 
 
-def _extract(
-    llm: _LLM, *facts: dict[str, object], answer: str = ANSWER
-) -> Extraction:
+def _extract(llm: _LLM, *facts: dict[str, object], answer: str = ANSWER) -> Extraction:
     data = {"answer_schema": facts, "forbidden_tables": []}
     schema = AnswerSchema.model_validate(data)
     return Extractor(llm, SCRUBBER).extract(answer, schema)
@@ -55,7 +53,9 @@ def _extract(
 def _reply(*items: tuple[bool, object, str]) -> str:
     """The reply JSON, one (given, value, quote) item per position."""
     keys = ("given", "value", "quote")
-    return json.dumps({f"f{i}": dict(zip(keys, it)) for i, it in enumerate(items, 1)})
+    return json.dumps(
+        {f"f{i}": dict(zip(keys, it, strict=True)) for i, it in enumerate(items, 1)}
+    )
 
 
 def test_scrubber_hides_arm_identity(root: Path) -> None:
@@ -201,7 +201,7 @@ def test_an_infra_error_is_retried_twice_then_left_unscored(
         assert (extraction.values, extraction.calls) == ({"units": 4217}, calls)
         assert extraction.usage == FAKE_USAGE
     else:
-        with pytest.raises(error, match="unscored|403"):
+        with pytest.raises(error, match=r"unscored|403"):
             _extract(llm, units)
     assert len(llm.requests) == calls
 

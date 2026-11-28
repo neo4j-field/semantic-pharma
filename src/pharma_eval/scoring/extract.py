@@ -201,8 +201,7 @@ class Extractor:
             return self.llm.create(**request), INFRA_TRIES
         except LLMError as exc:
             raise ExtractionError(
-                f"the extractor call failed {INFRA_TRIES} times;"
-                " the run stays unscored"
+                f"the extractor call failed {INFRA_TRIES} times; the run stays unscored"
             ) from exc
 
     def extract(self, answer: str, schema: AnswerSchema) -> Extraction:

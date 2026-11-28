@@ -107,8 +107,8 @@ def _gov_batch(root: Path, tmp_path: Path, runs: list[RunRecord]) -> list[str]:
     results = tmp_path / "B1"
     for record in runs:
         append_run(results / "runs.jsonl", record)
-    grades = "".join(json.dumps({"run_id": r.run_id, "score": 1.0}) + "\n" for r in runs)
-    (results / "grades.jsonl").write_text(grades)
+    rows = [json.dumps({"run_id": r.run_id, "score": 1.0}) + "\n" for r in runs]
+    (results / "grades.jsonl").write_text("".join(rows))
     return [
         "--results-dir",
         str(results),
