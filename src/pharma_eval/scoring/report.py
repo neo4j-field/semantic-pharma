@@ -33,10 +33,15 @@ and outside Holm's correction.
 - Table 21: the questions where one of D and N has a strict mean of 1 and one of 0.
 - Table 22: layer calls and turns before the first data call, arms D and N.
 - Table 23: arm D runs with and without a genie_ask call, descriptive.
+- Table 16: per question its key_source spec facts, then the share of spec facts.
+- Table 19: the dated deviations, copied from the design doc's table 19 lines.
+- The D against N section ends with the arm D features [O-4] marks missing.
+- Disclosures: the policy break rate misses a run that computes, then declines.
 """
 
 from __future__ import annotations
 
+import re
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -49,6 +54,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from pharma_eval.agent.config import ConfigError
 from pharma_eval.records import FAILURES, Arm
+from pharma_eval.scoring.answer_schema import Fact
 
 N_BOOT = 10_000
 SEED = 298_895_000
@@ -99,6 +105,15 @@ AUTHOR = "Warning: arm {} leads arm W only on the {} questions."
 ONE_SECTION = "The scores hold one section, no drift."
 LEARNING = "Possible Genie learning [O-23]: arm D drifts between the sections, and "
 LEARNING += "arms W and N do not."
+POLICY = "The policy break rate does not count a run that computes the restricted "
+POLICY += "result from shared tables and then declines to give it."
+O4_MISSING: tuple[str, ...] = ()
+O4 = "Arm D features that [O-4] marks missing through federation: {}."
+NO_O4 = "No arm D feature is missing through federation [O-4]."
+NO_SPEC = "No scored question has a `key_source: spec` fact."
+SPEC = "{} of the {} facts of the scored questions have `key_source: spec`, {:.1f}%. "
+SPEC += "The live key check skips these facts."
+TABLE_19 = re.compile(r"^\*\*Table 19 lines:\*\*\n\s*((?:\|.*\n?)+)", re.MULTILINE)
 
 
 @dataclass(frozen=True)
@@ -166,6 +181,7 @@ class Tags(BaseModel):
     hop_count: int = Field(ge=0, le=4)
     tool_shaped: bool | None
     author: Literal["GPT", "Claude"]
+    answer_schema: tuple[Fact, ...] = Field(min_length=1, strict=False)
 
 
 FLAG = {None: "not tagged", True: "true", False: "false"}
@@ -190,6 +206,13 @@ def question_tags(folder: Path, qids: Iterable[str]) -> dict[str, Tags]:
             bad = sorted({str(e["loc"][0]) if e["loc"] else "file" for e in errors})
             raise ConfigError(f"{path}: tags {bad} are missing or wrong") from None
     return tags
+
+
+def table_19(path: Path) -> list[str]:
+    """The table lines after the design doc's ``**Table 19 lines:**`` line."""
+    if found := TABLE_19.search(path.read_text(encoding="utf-8")):
+        return found[1].splitlines()
+    raise ConfigError(f"{path} has no table after a **Table 19 lines:** line")
 
 
 def _question_means(
@@ -224,12 +247,15 @@ def _table(header: Sequence[str], body: Sequence[Sequence[Any]]) -> list[str]:
     return lines
 
 
-def build_report(rows: Rows, tags: Mapping[str, Tags], *, title: str) -> str:
-    """Tables 1 to 7, 9 to 14 and 20 to 23, D - N effort, SQL quality and safety."""
+def build_report(
+    rows: Rows, tags: Mapping[str, Tags], table_19: Sequence[str], *, title: str
+) -> str:
+    """The disclosures, tables 1 to 7, 9 to 14, 16 and 19 to 23, D - N effort, SQL
+    quality and safety. table_19 holds the design doc's table 19 lines."""
     questions, means = _question_means(rows)
     runs = Counter(row["agent"] for row in rows)
     lines = [f"# {title}", "", "## Disclosures", "", NO_KNOWLEDGE_ARM, "", FLOOR, ""]
-    lines += [RANGES.format(len(questions), N_BOOT, SEED)]
+    lines += [POLICY, "", RANGES.format(len(questions), N_BOOT, SEED)]
     lines += ["", "## Table 1: primary metric", ""]
     body: list[list[Any]] = [[a, len(questions), runs[a], _ci(means[a])] for a in Arm]
     lines += _table(["arm", "questions", "runs", "strict [95% range]"], body)
@@ -264,6 +290,7 @@ def build_report(rows: Rows, tags: Mapping[str, Tags], *, title: str) -> str:
     d_n, groups = _group_tables(questions, means, tags)
     lines += [*_table(["measure", "D - N mean [95% range]"], body), *d_n]
     lines += _layer_use(rows) + _genie_split(_by_arm(rows)[Arm.DATABRICKS])
+    lines += ["", O4.format(", ".join(O4_MISSING)) if O4_MISSING else NO_O4]
     tagged = np.array([tags[q].w_answerable for q in questions])
     lines += ["", "## Table 3: H1 on the w_answerable questions", ""]
     lines += [W_ONLY.format(int(tagged.sum())), ""]
@@ -271,8 +298,24 @@ def build_report(rows: Rows, tags: Mapping[str, Tags], *, title: str) -> str:
     body = [[n, len(g), _ci(g), *_wtl(g)] for n, g in subsets.items()]
     header = ["gap", "questions", "mean [95% range]"]
     lines += _table([*header, "win", "tie", "loss"], body) + groups + _drift(rows)
-    lines += _failures(rows) + _route_tables(rows, tags)
-    return "\n".join([*lines, *_sql_tables(rows), ""])
+    lines += _failures(rows) + _route_tables(rows, tags) + _sql_tables(rows)
+    return "\n".join([*lines, *_closing(questions, tags, table_19), ""])
+
+
+def _closing(
+    questions: Sequence[str], tags: Mapping[str, Tags], table_19: Sequence[str]
+) -> list[str]:
+    """Table 16: per question with a key_source spec fact, its spec fact names and
+    counts, then the share of spec facts. Table 19 copies the table 19 lines."""
+    facts = {q: tags[q].answer_schema for q in questions}
+    spec = {q: [f.name for f in fs if f.key_source == "spec"] for q, fs in facts.items()}
+    body = [[q, ", ".join(s), len(s), len(facts[q])] for q, s in spec.items() if s]
+    count, total = sum(map(len, spec.values())), sum(map(len, facts.values()))
+    head = ["question", "spec facts", "spec fact count", "fact count"]
+    lines = ["", "## Table 16: spec facts", "", SCORED, ""]
+    lines += [*(_table(head, body) if body else [NO_SPEC]), ""]
+    lines += [SPEC.format(count, total, 100 * count / total)]
+    return [*lines, "", "## Table 19: deviations", "", *table_19]
 
 
 def _grouped(

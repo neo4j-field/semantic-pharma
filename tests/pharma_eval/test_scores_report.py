@@ -601,12 +601,12 @@ def _closing(spec: Sequence[str] = (), missing: tuple[str, ...] = ()) -> str:
             "### Table 23: Genie split\n\nQuestion set: Scored.\n\nDescriptive, outside"
             " Holm's correction.\n\n| arm D runs | runs | strict | route recall | cost "
             "per run |\n|---|---|---|---|---|\n| with genie_ask | 40 | 0.500 | 0.167 | "
-            "0.300 |\n| without genie_ask | no runs |  |  |  |\n\n## Table 3",
+            "0.300 |\n| without genie_ask | no runs |  |  |  |\n\nNo arm D",
         ),
         (
             lambda: _report(DN),
             "| with genie_ask | no runs |  |  |  |\n| without genie_ask | 40 | 0.500 | "
-            "0.000 | 0.000 |\n\n## Table 3",
+            "0.000 | 0.000 |\n\nNo arm D",
         ),
         (lambda: _drift(CALM), QUIET),
         (lambda: _drift(CALM, "11", "12"), "B2 r1 minus B1 r1, strict per question."),

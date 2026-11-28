@@ -8,6 +8,7 @@ pharma-score holdout-audit --results-dir eval/results/B1
 
 extract calls the AI Gateway once per run that needs it; nothing else calls a model.
 The schemas folder holds one ``<qid>.yaml`` question file per question.
+report also reads the table 19 lines from the design doc, docs/b2/design.md.
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ from pharma_eval.scoring import auditor as audit
 from pharma_eval.scoring import scores, scoring_files
 from pharma_eval.scoring.extract import ExtractionError, Extractor, Scrubber
 from pharma_eval.scoring.holdout_audit import AuditInputs, holdout_audit
-from pharma_eval.scoring.report import build_report, question_tags
+from pharma_eval.scoring.report import build_report, question_tags, table_19
 from pharma_eval.scoring.scoring_files import DEFAULT_HOLDOUT_KEY as DEFAULT_HOLDOUT_KEY
 from pharma_eval.scoring.scoring_files import (
     DEFAULT_HOLDOUT_QUESTIONS as DEFAULT_HOLDOUT_QUESTIONS,
@@ -37,6 +38,7 @@ from pharma_semantic.shared import cli_common as common
 from pharma_settings import EnvFileError
 
 SCRUB = Path("eval/grader/scrub.yaml")
+DESIGN = Path("docs/b2/design.md")
 
 
 def _messages_client(harness: HarnessConfig) -> AnthropicMessagesClient:
@@ -121,7 +123,8 @@ def cmd_report(args: argparse.Namespace) -> int:
     d = args.results_dir
     rows = scores.read_scores(d / "scores.csv")
     tags = question_tags(args.schemas, {row["question"] for row in rows})
-    text = build_report(rows, tags, title=args.title or f"Eval report: {d.name}")
+    title = args.title or f"Eval report: {d.name}"
+    text = build_report(rows, tags, table_19(DESIGN), title=title)
     out = args.out or d / "report.md"
     out.write_text(text, encoding="utf-8")
     print(f"wrote {out}")
