@@ -1,81 +1,47 @@
-"""Behavior of the ic_goal membership check, with a fake guard, settings,
-principals and backend. No test makes a live call."""
+"""The ic_goal membership check, with a fake guard, settings, principals and
+backend. No test makes a live call."""
 
 import importlib.util
 from pathlib import Path
-from types import ModuleType
 
 import pytest
 
-from pharma_eval.agent.config import (
-    WAREHOUSE_HTTP_PATH,
-    DatabricksCredentials,
-    DatabricksEndpoint,
-    HarnessConfig,
-    Principal,
-)
+from pharma_eval.agent.config import DatabricksEndpoint, HarnessConfig
+from pharma_eval.agent.principals import DatabricksCredentials, Principal
 from pharma_eval.agent.sql_backends import QueryResult, SqlExecutionError
 from pharma_eval.records import Role
 from pharma_infra.databricks.warehouse import SHARED_WAREHOUSE_ID
 
 _LIVE = Path(__file__).resolve().parents[2] / "scripts" / "live"
 _HOST = "adb-123.azuredatabricks.net"
-_BENCH = "/sql/1.0/warehouses/581c0f2b3ff0030c"
-_STATEMENT = (
+_BENCH_ID = "581c0f2b3ff0030c"
+_BENCH = f"/sql/1.0/warehouses/{_BENCH_ID}"
+_SQL = (
     "SELECT is_account_group_member('FIELD_SALES') "
     "OR is_account_group_member('COMP_ANALYST')"
 )
-_ENV = {
-    "DATABRICKS_HOST": _HOST,
-    "FS_CLIENT_ID": "fs-client-id-1",
-    "FS_SECRET": "fs-secret-1",
-    "CA_CLIENT_ID": "ca-client-id-2",
-    "CA_SECRET": "ca-secret-2",
-}
+_ENV = {"DATABRICKS_HOST": _HOST, "FS_ID": "fs-id-1", "FS_KEY": "fs-secret-1"}
+_ENV |= {"CA_ID": "ca-id-2", "CA_KEY": "ca-secret-2"}
+_FS, _CA = Role.FIELD_SALES, Role.COMP_ANALYST
 _PRINCIPALS = {
-    Role.FIELD_SALES: Principal(
-        Role.FIELD_SALES, "fs-sp", DatabricksCredentials("FS_CLIENT_ID", "FS_SECRET")
-    ),
-    Role.COMP_ANALYST: Principal(
-        Role.COMP_ANALYST, "ca-sp", DatabricksCredentials("CA_CLIENT_ID", "CA_SECRET")
-    ),
+    _FS: Principal(_FS, "fs-sp", DatabricksCredentials("FS_ID", "FS_KEY")),
+    _CA: Principal(_CA, "ca-sp", DatabricksCredentials("CA_ID", "CA_KEY")),
 }
-
-
-@pytest.fixture
-def script(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> ModuleType:
-    monkeypatch.syspath_prepend(str(_LIVE))
-    spec = importlib.util.spec_from_file_location(
-        "ic_goal_members", _LIVE / "ic_goal_members.py"
-    )
-    if spec is None or spec.loader is None:
-        raise ImportError("ic_goal_members")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    assert module.OUT_DIR == module.guard.B1_DONE.parent / "ic_goal_members"
-    monkeypatch.setattr(module, "OUT_DIR", tmp_path / "ic_goal_members")
-    for key in ("DATABRICKS_HTTP_PATH", "DATABRICKS_WAREHOUSE_ID"):
-        monkeypatch.delenv(key, raising=False)
-    for key, value in _ENV.items():
-        monkeypatch.setenv(key, value)
-    return module
+Answers = dict[Role, bool | Exception]
+_TRUE: Answers = {_FS: True, _CA: True}
 
 
 class FakeBackend:
-    """Answers each role from ``answers``: a bool, or an error to raise."""
+    """Answers each role with a bool, or raises the role's error."""
 
-    def __init__(self, answers: dict[Role, bool | Exception]) -> None:
+    def __init__(self, answers: Answers) -> None:
         self.answers = answers
         self.calls: list[tuple[str, Role, str, str | None]] = []
         self.closed = False
 
-    def execute(
-        self, sql: str, principal: Principal, max_rows: int, timeout_s: int
-    ) -> QueryResult:
-        self.calls.append(
-            (sql, principal.role, principal.name, principal.application_id)
-        )
-        answer = self.answers[principal.role]
+    def execute(self, sql: str, p: Principal, rows: int, timeout: int) -> QueryResult:
+        self.calls.append((sql, p.role, p.name, p.application_id))
+        answer = self.answers[p.role]
         if isinstance(answer, Exception):
             raise answer
         return QueryResult(columns=["member"], rows=[[answer]])
@@ -84,151 +50,129 @@ class FakeBackend:
         self.closed = True
 
 
-def _patch(
+def _main(
     monkeypatch: pytest.MonkeyPatch,
-    script: ModuleType,
-    backend: FakeBackend,
-    calls: list[str],
-) -> None:
-    def harness(path: Path) -> HarnessConfig:
-        assert path == script.guard.ROOT / "eval" / "config" / "harness.yaml"
-        calls.append("settings")
-        return HarnessConfig()
+    tmp_path: Path,
+    env: dict[str, str],
+    answers: Answers,
+    guard_ok: bool = True,
+) -> tuple[object, list[str], FakeBackend]:
+    """Run main with the fakes. Returns the exit code, the steps and the backend."""
+    monkeypatch.syspath_prepend(str(_LIVE))
+    spec = importlib.util.spec_from_file_location(
+        "ic_goal", _LIVE / "ic_goal_members.py"
+    )
+    assert spec is not None and spec.loader is not None
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    assert script.OUT_DIR == script.guard.B1_DONE.parent / "ic_goal_members"
+    monkeypatch.setattr(script, "OUT_DIR", tmp_path)
+    for key in ("DATABRICKS_HTTP_PATH", "DATABRICKS_WAREHOUSE_ID"):
+        monkeypatch.delenv(key, raising=False)
+    for key, value in (_ENV | env).items():
+        monkeypatch.setenv(key, value)
+    steps: list[str] = []
+    backend = FakeBackend(answers)
+    config = script.guard.ROOT / "eval" / "config"
 
-    def principals(path: Path) -> dict[Role, Principal]:
-        assert path == script.guard.ROOT / "eval" / "config" / "principals.yaml"
-        calls.append("principals")
-        return dict(_PRINCIPALS)
+    def step(name: str, path: Path, out: object) -> object:
+        assert path == config / f"{name}.yaml", path
+        steps.append(name)
+        return out
 
-    def build(endpoint: DatabricksEndpoint) -> FakeBackend:
+    def guard() -> None:
+        if not guard_ok:
+            raise SystemExit("live script refused: no marker")
+
+    def sign_in(endpoint: DatabricksEndpoint) -> FakeBackend:
         assert endpoint == DatabricksEndpoint(_HOST, _BENCH)
-        calls.append("sign in")
+        steps.append("sign in")
         return backend
 
-    monkeypatch.setattr(script.guard, "require_ready", lambda: calls.append("guard"))
-    monkeypatch.setattr(script, "load_harness_config", harness)
-    monkeypatch.setattr(script, "load_principals", principals)
-    monkeypatch.setattr(script, "databricks_backend", build)
+    harness = HarnessConfig()
+    monkeypatch.setattr(script.guard, "require_ready", guard)
+    monkeypatch.setattr(
+        script, "load_harness_config", lambda p: step("harness", p, harness)
+    )
+    monkeypatch.setattr(
+        script, "load_principals", lambda p: step("principals", p, _PRINCIPALS)
+    )
+    monkeypatch.setattr(script, "databricks_backend", sign_in)
+    with pytest.raises(SystemExit) as exit_info:
+        script.main()
+    return exit_info.value.code, steps, backend
 
 
 def test_guard_refusal_stops_before_any_setting_or_backend(
-    monkeypatch: pytest.MonkeyPatch, script: ModuleType
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    calls: list[str] = []
-    _patch(monkeypatch, script, FakeBackend({}), calls)
+    code, steps, backend = _main(monkeypatch, tmp_path, {}, _TRUE, guard_ok=False)
+    assert (code, steps, backend.calls) == ("live script refused: no marker", [], [])
 
-    def refuse() -> None:
-        calls.append("guard")
-        raise SystemExit("live script refused: the B1 done marker does not exist")
 
-    monkeypatch.setattr(script.guard, "require_ready", refuse)
-    with pytest.raises(SystemExit) as exit_info:
-        script.main()
-    assert exit_info.value.code == (
-        "live script refused: the B1 done marker does not exist"
-    )
-    assert calls == ["guard"]
+_ID, _PATH = "DATABRICKS_WAREHOUSE_ID", "DATABRICKS_HTTP_PATH"
 
 
 @pytest.mark.parametrize(
     ("env", "reaches"),
     [
-        ({"DATABRICKS_WAREHOUSE_ID": "581c0f2b3ff0030c"}, True),
-        ({"DATABRICKS_HTTP_PATH": _BENCH}, True),
-        ({"DATABRICKS_WAREHOUSE_ID": SHARED_WAREHOUSE_ID}, False),
-        (
-            {"DATABRICKS_HTTP_PATH": WAREHOUSE_HTTP_PATH.format(SHARED_WAREHOUSE_ID)},
-            False,
-        ),
-        ({"DATABRICKS_HTTP_PATH": "/sql/1.0/warehouses/0123456789abcdef"}, False),
-        (
-            {
-                "DATABRICKS_WAREHOUSE_ID": "581c0f2b3ff0030c",
-                "DATABRICKS_HTTP_PATH": "/sql/protocolv1/o/1/0101-abc",
-            },
-            False,
-        ),
+        ({_ID: _BENCH_ID}, True),
+        ({_PATH: _BENCH}, True),
+        ({_ID: SHARED_WAREHOUSE_ID}, False),
+        ({_PATH: f"/sql/1.0/warehouses/{SHARED_WAREHOUSE_ID}"}, False),
+        ({_PATH: "/sql/1.0/warehouses/0123456789abcdef"}, False),
+        ({_ID: _BENCH_ID, _PATH: "/sql/protocolv1/o/1/0101-abc"}, False),
     ],
 )
 def test_only_the_bench_warehouse_reaches_sign_in(
     monkeypatch: pytest.MonkeyPatch,
-    script: ModuleType,
-    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
     env: dict[str, str],
     reaches: bool,
 ) -> None:
-    for key, value in env.items():
-        monkeypatch.setenv(key, value)
-    calls: list[str] = []
-    backend = FakeBackend({Role.FIELD_SALES: True, Role.COMP_ANALYST: True})
-    _patch(monkeypatch, script, backend, calls)
-    with pytest.raises(SystemExit) as exit_info:
-        script.main()
+    code, steps, backend = _main(monkeypatch, tmp_path, env, _TRUE)
     if reaches:
-        assert exit_info.value.code == 0
-        assert calls == ["guard", "settings", "principals", "sign in"]
-        return
-    message = str(exit_info.value.code)
-    assert message.startswith("ic_goal check refused:"), message
-    assert calls == ["guard", "settings"]
-    assert backend.calls == []
-    for value in env.values():
-        assert value not in message + capsys.readouterr().out
+        assert (code, steps) == (0, ["harness", "principals", "sign in"])
+    else:
+        refused = f"ic_goal check refused: the endpoint is not {_BENCH_ID}"
+        assert (code, steps, backend.calls) == (refused, ["harness"], [])
 
 
-_ERROR = SqlExecutionError(
-    f"could not connect as fs-sp: request to {_HOST} for fs-client-id-1 failed"
-)
+_ERROR = SqlExecutionError(f"could not connect: {_HOST} said no to fs-id-1")
 
 
 @pytest.mark.parametrize(
-    ("answers", "lines", "code"),
+    ("answers", "results", "code"),
     [
+        (_TRUE, ["true", "true"], 0),
+        ({_FS: True, _CA: False}, ["true", "false"], 1),
         (
-            {Role.FIELD_SALES: True, Role.COMP_ANALYST: True},
-            ["FIELD_SALES fs-sp true", "COMP_ANALYST ca-sp true"],
-            0,
-        ),
-        (
-            {Role.FIELD_SALES: True, Role.COMP_ANALYST: False},
-            ["FIELD_SALES fs-sp true", "COMP_ANALYST ca-sp false"],
-            1,
-        ),
-        (
-            {Role.FIELD_SALES: _ERROR, Role.COMP_ANALYST: True},
-            [
-                "FIELD_SALES fs-sp error: could not connect as fs-sp: request to"
-                " <hidden> for <hidden> failed",
-                "COMP_ANALYST ca-sp true",
-            ],
+            {_FS: _ERROR, _CA: True},
+            ["error: could not connect: <hidden> said no to <hidden>", "true"],
             1,
         ),
     ],
 )
 def test_each_role_runs_the_statement_as_its_principal_and_sets_the_exit_code(
     monkeypatch: pytest.MonkeyPatch,
-    script: ModuleType,
+    tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
-    answers: dict[Role, bool | Exception],
-    lines: list[str],
+    answers: Answers,
+    results: list[str],
     code: int,
 ) -> None:
-    monkeypatch.setenv("DATABRICKS_WAREHOUSE_ID", "581c0f2b3ff0030c")
-    backend = FakeBackend(answers)
-    _patch(monkeypatch, script, backend, [])
-    with pytest.raises(SystemExit) as exit_info:
-        script.main()
-    assert exit_info.value.code == code
+    got, _, backend = _main(monkeypatch, tmp_path, {_ID: _BENCH_ID}, answers)
+    assert (got, backend.closed) == (code, True)
     assert backend.calls == [
-        (_STATEMENT, Role.FIELD_SALES, "fs-sp", "fs-client-id-1"),
-        (_STATEMENT, Role.COMP_ANALYST, "ca-sp", "ca-client-id-2"),
+        (_SQL, _FS, "fs-sp", "fs-id-1"),
+        (_SQL, _CA, "ca-sp", "ca-id-2"),
     ]
-    assert backend.closed
+    lines = [f"FIELD_SALES fs-sp {results[0]}", f"COMP_ANALYST ca-sp {results[1]}"]
     out = capsys.readouterr().out
     assert out.splitlines() == lines
-    [log] = list(script.OUT_DIR.glob("*.log"))
-    logged = log.read_text().splitlines()
-    assert [line.split(" ", 1)[1] for line in logged] == lines
-    assert all(line.split(" ", 1)[0].endswith("+00:00") for line in logged), logged
+    [log] = tmp_path.glob("ic_goal_members_*.log")
+    stamps, logged = zip(*(line.split(" ", 1) for line in log.read_text().splitlines()))
+    assert list(logged) == lines
+    assert all(stamp.endswith("+00:00") for stamp in stamps), stamps
     for value in _ENV.values():
         assert value not in out + log.read_text(), value
