@@ -32,8 +32,6 @@ CERTIFICATION_TAG = "system.certification_status"
 CERTIFIED = "certified"
 DEPRECATED = "deprecated"
 
-_IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-
 
 class CompileError(ConfigError):
     """The shared knowledge cannot be compiled into the Databricks layer."""
@@ -52,10 +50,6 @@ def sql_str(value: str) -> str:
 def ident(name: str) -> str:
     """Quote one identifier part with backticks."""
     return "`" + name.replace("`", "``") + "`"
-
-
-def is_ident(name: str) -> bool:
-    return bool(_IDENT.match(name))
 
 
 def uc_table(ref: str) -> str:

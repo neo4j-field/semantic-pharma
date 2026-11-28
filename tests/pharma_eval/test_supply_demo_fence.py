@@ -53,7 +53,7 @@ def test_every_arm_reads_supply_demo_and_the_auditor_flags_none(
 # The fence lives in code, so the arm D and N layers do not change. These are
 # the committed layers. test_committed_compile and
 # test_cypher check the arm D build and the hand-written arm N statements.
-ARM_D_LAYER = "sha256:8144eea18f7b59a46ce8f0bf4d6fd820d69a4788a8f8b6a083873fe96f522af4"
+ARM_D_LAYER = "sha256:3e1b802bbdf8d49f3b9404cc09af4088829af008f6df4def366ba3db68d33da2"
 ARM_N_LAYER = "9a8b89dbb596972fe8b0d04dd88b0c9bcad81c2c692284fb2d295fc4e3996ba8"
 
 

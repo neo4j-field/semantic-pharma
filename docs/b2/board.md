@@ -2,7 +2,6 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| `wp/l-gaps-both-d` | L, B-8 part 5 arm D | `docs/b2/briefs/l-gaps-both-d.md` | `src/pharma_semantic/databricks/`, `semantic/databricks/`, the `ARM_D_LAYER` pin and the four test files its brief names | return check passed, in review | 741ea58 | 0 |
 | `wp/x-deploy-no-pages` | X, BLK-23 option (b) | `docs/b2/briefs/x-deploy-no-pages.md` | `scripts/live/deploy_layers.py`, `tests/scripts/test_live_deploy.py` | briefed 19:46:17Z, building | | 0 |
 **Merged in O4:**
 - **`x-stage-mypy-o3`:** The src half of the Stage mypy fix merged at b2 a70dd89, from reviewed tip 6acbeb5, CI run 46135558453.
