@@ -37,8 +37,8 @@ def _leaves(node: object) -> set[tuple[type[object], object]]:
 @pytest.mark.parametrize("qid", sorted(IDS))
 def test_schema_file_set_and_keys_match_b1(qid: str) -> None:
     assert {path.stem for path in SCHEMAS.glob("*.yaml")} == IDS
-    assert load_route_key(path := SCHEMAS / f"{qid}.yaml") is None
-    schema = load_answer_schema(path)
+    schema = load_answer_schema(path := SCHEMAS / f"{qid}.yaml")
+    assert load_route_key(path) is None
     golden = [json.loads((ROOT / g).read_text("utf-8"))["answers"] for g in GOLDEN]
     leaves = _leaves(next(a[qid]["answer"] for a in golden if qid in a))
     for fact in schema.answer_schema:
