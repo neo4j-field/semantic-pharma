@@ -307,10 +307,9 @@ class PlanGraph:
 
     def _context_certified(self, params: Row) -> list[Row]:
         return [
-            {"name": key, **{k: q[k] for k in ("description", "inputs", "text")}}
+            {"name": key, **q}
             for key, q in self.nodes("CertifiedQuery").items()
-            if set(params["tables"])
-            & set(self.ends("READS:CertifiedQuery->Table", key))
+            if {*params["tables"]} & {*self.ends("READS:CertifiedQuery->Table", key)}
         ]
 
     def _policy_roles(self, _: Row) -> list[Row]:

@@ -29,8 +29,7 @@ ARM_N_TOOLS = re.compile(
     r"|check_policy)\b(?!\.\w|\(| function)"
 )
 SHARED_KNOWLEDGE = (
-    # The supply knowledge names a certified query by its file name, which is
-    # also arm D's function name. Both arms read these words.
+    # A certified query's file name is arm D's function name. Both arms read it.
     "the certified query `trace_supply_exposure`",
 )
 SQL_TEXT = re.compile(r"'(?:[^'\\]|\\.|'')*'|--[^\n]*")
@@ -106,9 +105,7 @@ def test_the_scan_sees_each_kind_of_arm_n_mention() -> None:
         assert not _findings(text), text
 
 
-def test_the_shared_knowledge_names_no_tool_arm_n_does_not_hold(
-    arm_n: NeoTools,
-) -> None:
+def test_the_knowledge_names_no_tool_arm_n_lacks(arm_n: NeoTools) -> None:
     knowledge = Path(__file__).resolve().parents[2] / "semantic" / "shared"
     text = " ".join(p.read_text() for p in (knowledge / "knowledge").glob("*.yaml"))
     for allowed in SHARED_KNOWLEDGE:

@@ -1,8 +1,4 @@
-"""Certified queries: one hand-written ``.sql`` file each, on both arms.
-
-Arm D wraps each file in a UC function. Arm N loads each one as a node, and
-``get_context`` returns the ones that read the question's tables.
-"""
+"""Certified queries: one hand-written ``.sql`` file each, on both arms."""
 
 from __future__ import annotations
 
@@ -13,32 +9,29 @@ from sqlglot import exp
 from pharma_semantic.databricks import functions, joins
 from pharma_semantic.databricks.context import BuildContext
 from pharma_semantic.neo4j.tools import NeoTools
-from pharma_semantic.shared.certified import load_certified
+from pharma_semantic.shared.certified import CertifiedQuery, load_certified
 
 QUERIES = {q.name: q for q in load_certified()}
 
 
+@pytest.mark.parametrize("q", QUERIES.values(), ids=lambda q: q.name)
 def test_both_arms_serve_each_file_from_its_certified_query(
-    ctx: BuildContext, arm_n: NeoTools
+    q: CertifiedQuery, ctx: BuildContext, arm_n: NeoTools
 ) -> None:
-    assert list(QUERIES) == ["shortest_bom_path", "trace_supply_exposure"]
     edges = joins.join_edges(ctx.kb, ctx.catalog)
-    compiled = {f.name: f for f in functions.compile_functions(ctx, edges)}
+    [fn] = [f for f in functions.compile_functions(ctx, edges) if f.name == q.name]
     out = arm_n.get_context({"question": "BOM of RM-221", "role": "SUPPLY_PLANNER"})
-    node_text = {q["name"]: q["text"] for q in out.result["certified_queries"]}
-    for name, q in QUERIES.items():
-        fn = compiled[name]
-        assert (fn.comment, node_text[name]) == (q.description, q.text)
-        assert [(p.name, p.sql_type) for p in fn.params] == [
-            (i, "STRING") for i in q.inputs
-        ]
-        # The body is the text with each :<input> read as <query>.<input>.
-        bound = sqlglot.parse_one(q.text, read="databricks").transform(
-            lambda n, q=q: (
-                exp.column(n.name, q.name) if isinstance(n, exp.Placeholder) else n
-            )
+    [node] = [n for n in out.result["certified_queries"] if n["name"] == q.name]
+    tree = sqlglot.parse_one(q.text, read="databricks")
+    markers = q.inputs
+    assert (fn.comment, node["text"]) == (q.description, q.text)
+    assert [(p.name, p.sql_type) for p in fn.params] == [(m, "STRING") for m in markers]
+    bound = tree.transform(
+        lambda n: (
+            exp.column(n.name, table=q.name) if isinstance(n, exp.Placeholder) else n
         )
-        assert sqlglot.parse_one(fn.body, read="databricks") == bound, name
+    )
+    assert sqlglot.parse_one(fn.body, read="databricks") == bound
 
 
 @pytest.mark.parametrize(

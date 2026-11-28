@@ -17,7 +17,6 @@ SELECT * FROM m JOIN pharma_demo.core.product AS p ON p.ndc = :ndc"""
         ({}, "no certified query files"),
         ({"bad.sql": "SELECT * FROM ("}, "bad.sql"),
     ],
-    ids=["good", "empty", "unparsable"],
 )
 def test_load_certified(tmp_path: Path, files: dict[str, str], want: str) -> None:
     for name, text in files.items():

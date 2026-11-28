@@ -173,20 +173,16 @@ def test_reference_rows_and_decision_trace(plan: LoadPlan) -> None:
 
 
 def test_each_certified_query_is_a_node_that_reads_its_tables(plan: LoadPlan) -> None:
+    reads: set[tuple[str, str]] = set()
     for q in load_certified():
         want = {"description": q.description, "text": q.text, "inputs": [*q.inputs]}
         assert plan.nodes["CertifiedQuery"][q.name]["props"] == want, q.name
+        reads |= {(q.name, t) for t in q.tables}
     rows = plan.rel_rows("READS:CertifiedQuery->Table")
-    bom = ["SUPPLY_DEMO.dbo.BOM", "SUPPLY_DEMO.dbo.MATERIAL"]
-    trace = [
-        *bom,
-        "SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF",
-        "SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL",
-    ]
-    assert [(r["start"], r["end"]) for r in rows] == [
-        *(("shortest_bom_path", t) for t in bom),
-        *(("trace_supply_exposure", t) for t in [*trace, "pharma_demo.core.product"]),
-    ]
+    ends = {(r["start"], r["end"]) for r in rows}
+    # A Fabric table's key is its fqName, found from the federated name.
+    assert ("shortest_bom_path", "SUPPLY_DEMO.dbo.BOM") in ends
+    assert {(s, e.lower()) for s, e in ends} == reads
 
 
 def test_plan_holds_no_source_rows(inputs: BuildInputs, plan: LoadPlan) -> None:

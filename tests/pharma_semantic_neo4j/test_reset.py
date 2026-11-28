@@ -352,8 +352,7 @@ def test_a_dev_reset_into_the_scored_snapshot_directory_is_refused(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    # No --out means the scored default. Relative outs are relative to the cwd,
-    # the stand-in repo root.
+    # No out is the scored default. Relative outs are under the stand-in repo root.
     monkeypatch.setenv(INSTANCE_VAR, "dev")
     assert main(_reset_argv(out and out.format(tmp=repo_root))) == 2
     assert _outside(repo_root / SCORED_OUT.parent) in capsys.readouterr().err

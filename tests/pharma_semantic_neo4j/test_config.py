@@ -26,23 +26,23 @@ TWO = {
     "TWO_NEO4J_PASSWORD": "two-secret",
     "TWO_NEO4J_DATABASE": "two-db",
 }
-
-
-@pytest.mark.parametrize(
-    ("selector", "names", "instance"),
-    [
-        ({}, ONE, None),
-        ({INSTANCE_VAR: ""}, ONE, None),
-        ({INSTANCE_VAR: "scored"}, ONE, Neo4jInstance.SCORED),
-        ({INSTANCE_VAR: "dev"}, TWO, Neo4jInstance.DEV),
-    ],
+INSTANCE_ONE = Neo4jSettings(
+    uri="neo4j+s://one.example.io",
+    username="one-user",
+    password=ONE["NEO4J_PASSWORD"],
+    database="one-db",
 )
-def test_the_selector_reads_one_set_of_names_and_ignores_the_other(
-    selector: dict[str, str], names: dict[str, str], instance: Neo4jInstance | None
-) -> None:
+
+
+def test_each_selector_reads_its_names_and_ignores_the_other_set() -> None:
+    assert Neo4jSettings.from_env(ONE | TWO) == INSTANCE_ONE
+    assert Neo4jSettings.from_env(ONE | TWO | {INSTANCE_VAR: ""}) == INSTANCE_ONE
+    assert Neo4jSettings.from_env(ONE).instance is None
     # ONE and TWO list uri, username, password and database in field order.
-    want = Neo4jSettings(*names.values(), instance=instance)
-    assert Neo4jSettings.from_env(ONE | TWO | selector) == want
+    scored = Neo4jSettings.from_env(ONE | TWO | {INSTANCE_VAR: "scored"})
+    assert scored == Neo4jSettings(*ONE.values(), instance=Neo4jInstance.SCORED)
+    dev = Neo4jSettings.from_env(ONE | TWO | {INSTANCE_VAR: "dev"})
+    assert dev == Neo4jSettings(*TWO.values(), instance=Neo4jInstance.DEV)
 
 
 def test_dev_database_defaults_without_reading_neo4j_database() -> None:
@@ -122,19 +122,23 @@ def test_the_selector_from_the_settings_file_is_refused(
     assert INSTANCE_VAR in capsys.readouterr().err
 
 
-@pytest.mark.parametrize(
-    ("file_line", "in_shell"),
-    [(f"{INSTANCE_VAR}=\n", False), ("", True)],
-    ids=["empty-file-line", "empty-shell-value"],
-)
-def test_an_empty_selector_counts_as_unset(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, file_line: str, in_shell: bool
+def test_an_empty_selector_line_in_the_settings_file_counts_as_unset(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    env_file = tmp_path / "selector.env"
-    env_file.write_text(file_line)
+    env_file = tmp_path / "empty-selector.env"
+    env_file.write_text(f"{INSTANCE_VAR}=\n")
     monkeypatch.setenv(ENV_FILE_VAR, str(env_file))
     # setenv first, so teardown removes the value the file loads.
     monkeypatch.setenv(INSTANCE_VAR, "")
-    if not in_shell:
-        monkeypatch.delenv(INSTANCE_VAR)
+    monkeypatch.delenv(INSTANCE_VAR)
+    assert main(["render", "--out", str(tmp_path / "rendered")]) == 0
+
+
+def test_an_empty_selector_in_the_shell_with_no_file_line_counts_as_unset(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env_file = tmp_path / "no-selector.env"
+    env_file.write_text("")
+    monkeypatch.setenv(ENV_FILE_VAR, str(env_file))
+    monkeypatch.setenv(INSTANCE_VAR, "")
     assert main(["render", "--out", str(tmp_path / "rendered")]) == 0
