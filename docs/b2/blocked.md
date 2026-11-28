@@ -16,7 +16,15 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 
 ## Open
 
-None.
+### BLK-2 2026-11-28T00:30:50Z No session can edit `.pre-commit-config.yaml`
+
+- **What happened:** The `x-record-azure-fixtures` builder's Edit of `.pre-commit-config.yaml` in its own worktree was denied in dontAsk mode. The file is not pinned in `docs/b2/approval.md`, and no deny rule or hook names it. So the denial most likely comes from Claude Code's built-in protection of files that run code. The builder did not try another way.
+- **What is left:** Two lines of the `mypy-scripts` hook still name the deleted `scripts/record_azure_fixtures.py`:
+  - line 68 should become `entry: uv run --locked mypy --strict scripts/check_ruff_baseline.py scripts/check_mypy_overrides.py`;
+  - line 70 should become `files: ^scripts/(check_ruff_baseline|check_mypy_overrides)\.py$`.
+  CI does not run that hook, so CI stays green. A local `pre-commit run mypy-scripts` fails on the missing file until the edit is made.
+- **Ruling:** The deletions merge without the config change. Brief rules 2 and 3 are cut down to the files a session can edit, and the config lines wait here.
+- **Needs from the operator:** Make the two-line edit on `b2` or `main`, or allow sessions to edit the file. Nothing else waits on it.
 
 ## Closed
 
