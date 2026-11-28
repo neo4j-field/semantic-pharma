@@ -23,6 +23,25 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 
 ## Open
 
+### BLK-25 2026-11-28T20:49:07Z C-3 third attempt: the deploy passed, then the live key check could not start, because FABRIC_LAKEHOUSE_NAME is not set
+
+- **What happened:** b2 69751e8 was green, including the `x-genie-keep-title` merge. At 20:42:57Z, on the operator's BLK-24 go, the lead ran `uv run python scripts/live/deploy_layers.py < /dev/null` as the third attempt. The live script hash matched the recorded 4aa61e12.... All four deploy calls passed:
+  - `--only build` and `--only metadata`;
+  - `--section domains`, steps 301 to 307;
+  - `--section genie`, step 364. It printed "Genie space updated" for the configured bench space id. So the no-title fix worked.
+- **The failure:** The live key check then raised `KeyError: 'FABRIC_LAKEHOUSE_NAME'` at `src/pharma_infra/core/sql.py:33` in `fabric_sql`, called from `key_check` at `scripts/live/deploy_layers.py:193`. The script exited 1. No question was checked and no key-check log was written. The Databricks connection had opened and was closed with no query.
+- **Cause, from the code:** `fabric_sql(env)` reads `env["FABRIC_LAKEHOUSE_NAME"]` with no default. Every other Fabric entry point first calls `ctx.default_env("FABRIC_LAKEHOUSE_NAME", DEFAULT_LAKEHOUSE)`, which falls back to `DEFAULT_NAMES.lakehouse`. `key_check` does not, and the B2 live env does not set the variable. The live-deploy tests fake `fabric_sql`, so they did not catch it. The lead did not read the env file.
+- **Count:** Under the operator's ruling, a further failure is a stop. The lead does not rerun.
+- **Effect:**
+  - Databricks now holds the full deploy with no pages, and the Genie space holds the compiled `serialized_space` under its own bench title.
+  - The live key check has not run, so BLK-21, BLK-23 and BLK-24 stay open. C-4 onward wait.
+  - Track R goes on offline with `r-report-tail`.
+- **Needs from the operator:** Choose one. Each is followed by a rerun of `deploy_layers.py`, which needs the operator's go. The rerun repeats the four deploy calls, which the BLK-23 and BLK-24 reviews showed are safe to repeat, then runs the key check.
+  - (a) Add `FABRIC_LAKEHOUSE_NAME=<the B2 lakehouse name>` to `b2-live.env`. This needs no code change and keeps the recorded live script hash. The lead recommends (a).
+  - (b) Approve a branch that changes the merged live script body. `key_check` would call `ctx.default_env("FABRIC_LAKEHOUSE_NAME", DEFAULT_LAKEHOUSE)` before it connects, as the other Fabric scripts do, with one test that runs `key_check` with the variable unset. The live script would get a new recorded hash. Under the lead persona, a change to a merged live body is a `blocked.md` entry, so it needs this go.
+  - (c) Give another route.
+- **Closing:** BLK-24, BLK-23 and BLK-21 close when the key check passes on the same deploy, as the operator ruled.
+
 ### BLK-24 2026-11-28T20:20:31Z C-3 deploy failed twice: the Genie space update hits AlreadyExists
 
 - **What happened:** b2 9d5a64f was green, including Stage mypy. At 20:14:28Z the lead ran `uv run python scripts/live/deploy_layers.py < /dev/null` as the deploy's second and last attempt, with the four calls and no pages. The first three calls passed:
@@ -42,6 +61,7 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
   - (c) Rule that the update leaves the title out. The lead then briefs one small branch so that `update_space` sends no `title`, with a test row, and the space keeps its own title. This changes deploy module code, not the live script body. The lead recommends (c), because it touches no other workspace object.
   - (d) Give another route.
 - **BLK-21 and BLK-23:** The page owner refusal and the pages failure did not recur, because the pages no longer run. Both close when a deploy and its key check pass, as their rulings say.
+- **Operator ruling, logged 2026-11-28T20:25:33Z:** Option (c). Read-only checks by the operator show that the configured space has its own bench title. The space that already holds the default title is B1's space on warehouse 1ad956697a680c71, so (a) and (b) are refused. The lead briefed `x-genie-keep-title`: the update sends no title, one test checks the whole request body, and a second test checks that the genie section targets only the configured space id. After the merge and a green CI run, the operator's go covers a third deploy attempt with the same four calls. A further failure is a stop. BLK-24, BLK-23 and BLK-21 close when that deploy and its key check pass.
 
 ### BLK-23 2026-11-28T19:41:37Z C-3 deploy failed at the knowledge pages: the feature is not enabled for the account
 

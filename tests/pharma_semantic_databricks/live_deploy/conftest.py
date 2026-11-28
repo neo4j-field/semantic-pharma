@@ -105,7 +105,7 @@ class FakeGenie:
 
     def update_space(self, space_id: str, **kwargs: Any) -> GenieSpace:
         self.updated.append({"space_id": space_id} | kwargs)
-        return GenieSpace(space_id=space_id, title=kwargs["title"])
+        return GenieSpace(space_id=space_id, title="")
 
 
 @dataclass
