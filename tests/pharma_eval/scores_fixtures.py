@@ -17,7 +17,7 @@ def _tags(n: int) -> Tags:
     """S01-S20 are cross-source. S01-S10 are on both platforms and not tool_shaped
     tagged. GPT wrote S01-S10 and S21-S30. Hop counts by ten go 1, 2, 1, 2, S40 4."""
     band = (n - 1) // 10
-    doc = {"w_answerable": True, "skill": "C1" if band < 2 else "S2"}
+    doc: dict[str, Any] = {"w_answerable": True, "skill": "C1" if band < 2 else "S2"}
     doc |= {"platforms": ["fabric", "databricks"] if band == 0 else ["fabric"]}
     doc |= {"hop_count": 4 if n == 40 else band % 2 + 1}
     doc |= {"tool_shaped": (None, False, True, True)[band]}
