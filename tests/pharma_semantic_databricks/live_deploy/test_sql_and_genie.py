@@ -175,9 +175,8 @@ def test_genie_update_request_carries_no_title(plan: dict[str, Any]) -> None:
     api = RecordingApi()
     ws = FakeWorkspace()
     ws.genie = GenieAPI(api)  # type: ignore[assignment]
-    _call_genie(
-        _client(ws, GENIE_SPACE_ID="given"), deploy.substitute(raw, {"WAREHOUSE_ID": WH})
-    )
+    request = deploy.substitute(raw, {"WAREHOUSE_ID": WH})
+    _call_genie(_client(ws, GENIE_SPACE_ID="given"), request)
     [(method, path, body)] = api.calls
     assert (method, path) == ("PATCH", "/api/2.0/genie/spaces/given")
     assert body is not None
@@ -185,7 +184,7 @@ def test_genie_update_request_carries_no_title(plan: dict[str, Any]) -> None:
     space = json.loads(body["serialized_space"])
     assert title not in [*_strings(body), *_strings(space)]
     levels = [space, *(v for v in space.values() if isinstance(v, dict))]
-    assert [k for level in levels for k in level if k in {"title", "display_name"}] == []
+    assert {"title", "display_name"}.isdisjoint(k for d in levels for k in d)
 
 
 def test_genie_space_found_by_title_and_path_is_updated() -> None:

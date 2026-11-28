@@ -324,9 +324,7 @@ class LiveClient:
 
     def _upsert_genie(self, body: dict[str, Any]) -> None:
         """Update the space named by ``GENIE_SPACE_ID``, or the one space with the
-        same title and parent path. Create a space only when there is none.
-
-        The update sends no title, so the space keeps its own title."""
+        same title and parent path. Create a space only when there is none."""
         api = self.workspace.genie
         title = body["title"]
         parent_path = body.get("parent_path")

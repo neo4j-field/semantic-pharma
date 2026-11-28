@@ -153,7 +153,7 @@ def test_cli_genie_uses_configured_space_id(
 def test_live_genie_section_writes_only_the_configured_space(
     fake_workspace: FakeWorkspace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def refuse(*args: Any, **kwargs: Any) -> None:
+    def refuse(*args: object, **kwargs: object) -> None:
         pytest.fail("the genie section listed or created a space")
 
     monkeypatch.setattr(fake_workspace.genie, "list_spaces", refuse)
