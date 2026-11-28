@@ -1,6 +1,6 @@
 # Fix the benchmark: B2 implementation plan
 
-**Status:** 2026-11-28T06:24:01Z. Phases 0, 1 and 2 are Complete. Phase 3 is In progress in stage O3, after the operator's kit fixes and rulings at b2 361ab55. B-4 authoring is on hold by the operator's ruling of 2026-11-28, until a go and a re-pin of the author and key checker agent files. `x-record-azure-fixtures`, `q-check-shapes`, `l-one-sql-tool`, `r-plan-model`, `s-compare`, `q-regenerate-data`, `l-certified-sql`, `q-business-spec-2` (B-3), `q-check-facts-2`, `r-input-manifest-2`, `q-check-mix` and `s-extract` have merged. Four branches are open across Tracks Q, S, R and L and Phase 4. B1 is done, so Phase 4 is In progress beside Phase 3, starting with the C-2 script body. The plan turns revision 4 of the proposal in `docs/plans/fix-benchmarking.md` into phases. The operator attended Phase 0 and Phase 1. After the approval, the lead runs Phases 2 to 8 with no more questions.
+**Status:** 2026-11-28T06:33:53Z. Phases 0, 1 and 2 are Complete. Phase 3 is In progress in stage O3, after the operator's kit fixes and rulings at b2 361ab55. B-4 authoring is on hold by the operator's ruling of 2026-11-28, until a go and a re-pin of the author and key checker agent files. `x-record-azure-fixtures`, `q-check-shapes`, `l-one-sql-tool`, `r-plan-model`, `s-compare`, `q-regenerate-data`, `l-certified-sql`, `q-business-spec-2` (B-3), `q-check-facts-2`, `r-input-manifest-2`, `q-check-mix`, `s-extract` and `c-federation-check` have merged. Four branches are open across Tracks Q, S, R and L. `q-check-rerun` is Blocked on BLK-6. B1 is done, so Phase 4 is In progress beside Phase 3. Its C-2 live run is Blocked on BLK-7. The plan turns revision 4 of the proposal in `docs/plans/fix-benchmarking.md` into phases. The operator attended Phase 0 and Phase 1. After the approval, the lead runs Phases 2 to 8 with no more questions.
 
 ## Proposal
 
@@ -499,7 +499,8 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
 
 **Validation:** The live scripts' logs and the live key check output.
 
-**Notes:** None yet.
+**Notes:**
+- 2026-11-28T06:33:53Z C-2: the script body `c-federation-check` merged at b2 00d28f3. The first live run was refused before any live call, because two settings are missing. C-2 is Blocked on BLK-7. C-1 waits for the B1 answer schemas and the new scores (Track S).
 
 ### Phase 5: pilot and seal
 
