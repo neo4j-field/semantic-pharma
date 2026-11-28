@@ -49,7 +49,9 @@ Only the script's own docstring. Keep the stub's first line.
 - Push `wp/x-live-deploy` and run `uv run python scripts/b2/ci_wait.py wp/x-live-deploy <full sha> --worktree <your full worktree path> < /dev/null` in the background. It must exit 0.
 - Do not run a live script yourself. The guard hook allows them only from the lead's worktree, and the lead runs them after the merge.
 
-size estimate: 300 changed lines
+size estimate: 480 changed lines
+
+**Size ruling, 16:42:38Z:** The first build came to +464 -12 with the fast check CLEAN and the tests inside the 1.2 ratio. The 300 estimate was the lead's, and it was low for two halves plus the shared shape rule, so it rises to 480.
 
 ## Tests
 

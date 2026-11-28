@@ -267,6 +267,24 @@ def test_get_context_returns_policies_and_unratified_metrics() -> None:
     assert policies["POL-GOV-04"]["tables"] == ["pharma_demo.sandbox.old_sales"]
 
 
+def test_get_context_gives_each_metric_its_semantic_model() -> None:
+    share = {
+        "name": "trx_share_by_market",
+        "description": "d",
+        "expression": "e",
+        "status": "ratified",
+        "ratified_by": "Brand Analytics",
+        "variant_of": [],
+        "reported_in": [],
+        "model": "commercial",
+        "instructions": "Market share divides by the brand's market definition.",
+    }
+    concept = {"name": "Payer", "metrics": [share], "maps_to": []}
+    graph = FakeGraph({"context_terms": [term("Payer")], "context_concepts": [concept]})
+    result = ok(NeoTools(graph).get_context({"question": "payer", "role": "R"}))
+    assert result["concepts"][0]["metrics"] == [{**share, "guidance": None}]
+
+
 DECISION = {
     "id": "DEC-0001",
     "question": "Which customers are exposed if supplier S-104 misses its next "

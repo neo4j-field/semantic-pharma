@@ -17,20 +17,11 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 - 2026-11-28T04:05:29Z watcher: stage O2 done. Informational, closed.
 - 2026-11-28T05:23:23Z watcher: started, then stage O2 done. Informational, closed.
 - 2026-11-28T06:14:31Z codex-run author: ug auth-token failed before the run, an infra stop; no attempt used. The operator renews Databricks auth, then the lead runs it again. Was BLK-5, closed 07:58:29Z.
+- 2026-11-28T14:16:52Z, 14:23:55Z, 14:40:48Z and 14:56:45Z notification idle_prompt: Claude is waiting for your input. Each time the lead was waiting on background builders, reviewers or CI. Informational, closed.
+- 2026-11-28T16:37:32Z watcher: stall: `c1-rescore/c1-run.log` has no new line for 11 minutes. The operator answered at 16:41Z that this is a false alarm: the extract prints only when it finishes, and its rows grow in `c1-rescore/B1/extract.jsonl`. The run is in the operator's shell, so the lead takes no action. Closed 16:41:48Z.
+- 2026-11-28T16:45:04Z notification idle_prompt: the lead was waiting on background CI and a review, with nothing runnable. No action needed.
 
 ## Open
-
-### BLK-17 2026-11-28T16:20:59Z C-1 extract: the lead's session has no Databricks settings
-
-- **What happened:** At 16:20:59Z the lead ran `uv run pharma-score extract --results-dir ~/projects/neo4j-field/semantic-pharma-b2-scratch/c1-rescore/B1 --schemas eval/b1_schemas --max-calls 180 < /dev/null`. It exited 2 before its first call with `Config error: environment variable DATABRICKS_HOST is not set`. No gateway call was made, so nothing was spent. The lead did not retry it another way.
-- **Why it is a hard limit:** By design no credentials are in reach of a session, and the lead never reads the settings files. Giving the extract its Databricks settings is the secrets limit.
-- **Effect:** C-1 cannot run. O-24, the measured spreads, waits on it. audit, scores and report follow extract, so they wait too.
-- **What goes on meanwhile:** Every other track. The C-3 live script bodies are being built in `x-live-ops`.
-- **Needs from the operator:** One of these:
-  1. The operator runs the four `pharma-score` steps on `c1-rescore/B1/` in their own shell, with `--max-calls 180` on extract, under the $100 cap. The lead then reads the outputs and writes the agreement table.
-  2. The operator starts the lead with the Databricks settings `pharma-score` needs already in its launch env, and the lead runs C-1 as written.
-  3. A ruling for a fixed live script that loads those settings the way the other live scripts do. The lead would brief it, and it needs its body approved.
-- **Operator answer, stamped 16:24Z, logged 16:25:13Z:** Option 1. The operator runs the four `pharma-score` steps on `c1-rescore/B1` in their own shell from about 16:35Z, under the $100 cap with `--max-calls 180`. The lead does not run `pharma-score` and does not touch `c1-rescore/B1` while they run. When the operator says the outputs are ready, the lead writes the agreement table and closes BLK-17.
 
 ### BLK-18 2026-11-28T16:23:54Z C-3 Aura reset: the expected Aura id is not recorded where a script can read it
 
@@ -41,8 +32,35 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 - **Needs from the operator:** Write the bare `db.info()` id of the scored Aura instance, and nothing else, to that file. Or give a different source for it.
 - **Operator answer, stamped 16:26Z, logged 16:27:03Z:** The file exists, mode 600. It holds one line, the id of scored Aura instance 1 that B1 used, copied from B1's id file recorded 2026-11-26. The id is secret: it is never printed, logged or put in an error. BLK-18 closes when `x-live-aura` merges and reads it. If the first reset's identity gate refuses it, the lead stops the reset, logs it and wipes nothing.
 - **Lead follow-up:** `run_reset` printed the database id and `check_identity` put both ids in its error. `x-live-aura` rule 6 now removes both, so the script never shows the id.
+- **Lead note, 2026-11-28T16:58:28Z:** `x-live-aura` merged at b2 40bff9a. The script reads the id file only when it runs, so BLK-18 closes at the first C-3 reset, once its identity gate passes.
 
 ## Closed
+
+### BLK-17 2026-11-28T16:20:59Z C-1 extract: the lead's session has no Databricks settings
+
+**Closed 2026-11-28T16:53:41Z** by the lead, on the operator's message stamped 16:50Z. The agreement table is `docs/b2/c1-rescore.md`.
+
+- **Run audit:**
+  - The operator ran C-1, and the lead did not.
+  - The settings file was given by path only, as `PHARMA_ENV_FILE`, and nobody read it.
+  - The extractor is `system.ai.claude-opus-5-5` from `eval/config/harness.yaml`, and its `llm` block matches B1 `RUN_SHA` c7a0e7b.
+  - The four commands ran from the kit, and each ended with `< /dev/null`:
+    1. extract, with `--schemas eval/b1_schemas --max-calls 180`, ran from 16:25:49Z to 16:49:48Z and exited 0. It extracted 180 runs and none failed, which used all 180 of the run limit. It made 199 calls, because 19 runs needed a second call.
+    2. audit exited 0. It audited 180 runs and found 33 violations.
+    3. scores exited 0, with 180 rows in `scores.csv`.
+    4. report exited 2, with a config error: `eval/b1_schemas/H1.yaml` lacks the B2 tags `author`, `hop_count`, `platforms`, `skill`, `tool_shaped` and `w_answerable`.
+- **Step 4 ruling, operator with toq, stamped 16:50Z:** The B2 report is skipped for B1. No B2 tags are added to B1's old schemas, because that would make up labels. No new model call is made.
+- **The 33 violations:** They are governance rule hits in B1's own runs, with source `agent`, on 19 of the 180 rows. They are kept. Separately, 12 rows with facts the extractor could not read are marked in the table.
+
+- **What happened:** At 16:20:59Z the lead ran `uv run pharma-score extract --results-dir ~/projects/neo4j-field/semantic-pharma-b2-scratch/c1-rescore/B1 --schemas eval/b1_schemas --max-calls 180 < /dev/null`. It exited 2 before its first call with `Config error: environment variable DATABRICKS_HOST is not set`. No gateway call was made, so nothing was spent. The lead did not retry it another way.
+- **Why it is a hard limit:** By design no credentials are in reach of a session, and the lead never reads the settings files. Giving the extract its Databricks settings is the secrets limit.
+- **Effect:** C-1 cannot run. O-24, the measured spreads, waits on it. audit, scores and report follow extract, so they wait too.
+- **What goes on meanwhile:** Every other track. The C-3 live script bodies are being built in `x-live-ops`.
+- **Needs from the operator:** One of these:
+  1. The operator runs the four `pharma-score` steps on `c1-rescore/B1/` in their own shell, with `--max-calls 180` on extract, under the $100 cap. The lead then reads the outputs and writes the agreement table.
+  2. The operator starts the lead with the Databricks settings `pharma-score` needs already in its launch env, and the lead runs C-1 as written.
+  3. A ruling for a fixed live script that loads those settings the way the other live scripts do. The lead would brief it, and it needs its body approved.
+- **Operator answer, stamped 16:24Z, logged 16:25:13Z:** Option 1. The operator runs the four `pharma-score` steps on `c1-rescore/B1` in their own shell from about 16:35Z, under the $100 cap with `--max-calls 180`. The lead does not run `pharma-score` and does not touch `c1-rescore/B1` while they run. When the operator says the outputs are ready, the lead writes the agreement table and closes BLK-17.
 
 ### BLK-16 2026-11-28T16:17:39Z C-1 B1 re-score: no writable copy of the input
 

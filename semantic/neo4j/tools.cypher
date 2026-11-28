@@ -22,7 +22,8 @@ ORDER BY concept
 
 // name: context_concepts
 // The concept's synonyms and id prefixes, the words a question may use for it.
-// Every metric of the concept, ratified or not, with its status.
+// Every metric of the concept, ratified or not, with its status, its semantic
+// model and that model's instructions.
 CYPHER 25
 UNWIND $names AS conceptName
 MATCH (c:Concept {name: conceptName})
@@ -41,8 +42,12 @@ RETURN c.id AS id,
          MATCH (m:Metric)-[:MEASURES]->(c)
          WITH m ORDER BY m.name
          RETURN m {
-           .name, .description, .expression, .status,
+           .name, .description, .expression, .status, .model,
            ratified_by: m.ratifiedBy,
+           instructions: head(COLLECT {
+             MATCH (s:SemanticModel {name: m.model})
+             RETURN s.instructions
+           }),
            variant_of: COLLECT {
              MATCH (m)-[:VARIANT_OF]->(v:Metric)
              WITH v ORDER BY v.name
