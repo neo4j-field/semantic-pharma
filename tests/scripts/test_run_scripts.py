@@ -1100,7 +1100,9 @@ def test_phase_resume_reads_its_reference(phase: Phase, tree: Tree, start: str) 
     _resume(tree, NREF, range(1, int(start)))
     ran = phase("B1", START_BLOCK=start)
     assert ran.code == 0, ran.err
-    assert ran.log[0] == _start("B1", "B1", tree.sha, f"{start} to 5", "yes")
+    assert ran.log[0] == _start(
+        "B1", "B1", tree.sha, f"{start} to {BLOCKS['B1']}", "yes"
+    )
     _passed(ran, "B1")
 
 
