@@ -2,15 +2,14 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| wp/q-check-mix | Q (B-4 tooling, validator part 3) | docs/b2/briefs/q-check-mix.md | scripts/b2/check_questions.py, its test | nit pass (APPROVED at 7c95ee6, 2 nits) | 7c95ee6 | 0 |
 | wp/c-federation-check | Phase 4 (C-2 script body) | docs/b2/briefs/c-federation-check.md | scripts/live/federation_check.py, its test | reviewing (return check ok, CI 46114905501) | 8bdf7e9 | 0 |
 | wp/l-metadata-graph | L (B-5 part 3) | docs/b2/briefs/l-metadata-graph.md | pharma_semantic/neo4j/; semantic/neo4j/; shared/tool_contract.py; agent/prompts.py; eval/config/arms.yaml; contracts/tools.md; tests/pharma_eval/test_tools.py | building | - | 0 |
 | wp/r-bench-run | R (B-9 part 3) | docs/b2/briefs/r-bench-run.md | pharma_eval/bench.py; agent cli, cli_options, plan, manifest, runner; docs/pipeline.md, docs/walkthrough.md; tests/pharma_eval/ | building | - | 0 |
-| wp/s-extract | S (B-6, B-7 part 2) | docs/b2/briefs/s-extract.md | scoring/ extract, grader, compare, cli, scores, sql_facts, scoring_files; eval/grader/; their tests | reviewing (return check ok, CI 46114564457) | 9c9a866 | 0 |
+| wp/s-extract | S (B-6, B-7 part 2) | docs/b2/briefs/s-extract.md | scoring/ extract, grader, compare, cli, scores, sql_facts, scoring_files; eval/grader/; their tests | fix round 1 (CHANGES REQUESTED at 9c9a866; paths widened to pyproject.toml) | 9c9a866 | 1 |
 
 **Stage O3** started 2026-11-28T05:23:59Z at b2 361ab55. BLK-2 and BLK-3 are closed. The three open branches are behind b2 by code, so each needs one asked-for `git merge b2` after its review.
 
-**Merged in O3:** `q-business-spec-2` (B-3) at b2 3b47ff2, from reviewed tip 65728c0, CI run 46112495506. `q-check-facts-2` (validator part 2) at b2 cd8d6be, from reviewed tip 0121efb, nit pass APPROVED at 9d6dfa9, CI run 46112838926. `r-input-manifest-2` (B-9 part 2) at b2 642ebc3, from reviewed tip 99a6e6c, nit pass APPROVED at 6eacadc, merged tip 3257165, CI run 46113260850.
+**Merged in O3:** `q-business-spec-2` (B-3) at b2 3b47ff2, from reviewed tip 65728c0, CI run 46112495506. `q-check-facts-2` (validator part 2) at b2 cd8d6be, from reviewed tip 0121efb, nit pass APPROVED at 9d6dfa9, CI run 46112838926. `r-input-manifest-2` (B-9 part 2) at b2 642ebc3, from reviewed tip 99a6e6c, nit pass APPROVED at 6eacadc, merged tip 3257165, CI run 46113260850. `q-check-mix` (validator part 3) from reviewed tip 7c95ee6, nit pass APPROVED at c1d6ebe, CI run 46114933216.
 
 **Queued, Track Q:** `q-check-rerun` follows `q-check-mix` on the same file. `docs/b2/author-examples.md` is written. `q-check-shapes` merged at b2 dce811b. `q-regenerate-data` merged at b2 c8e530f, and the live data run is done (manifest hash `f9650b5a…98f1`). Authoring starts after the business spec, the validator through `q-check-mix` and the author examples.
 
