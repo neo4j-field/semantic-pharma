@@ -51,10 +51,18 @@ They also hold the rules a pattern cannot express:
   no option but -C before the subcommand and no `--ext-diff` or `--textconv`.
 - git grep: no caller runs `git grep -O` or `--open-files-in-pager`, which run
   a command on the matched files.
-- git env: no caller sets a GIT_* or PAGER word before git, such as
-  `GIT_PAGER=<cmd>`, apart from GIT_EDITOR=true, GIT_PAGER=cat and PAGER=cat.
+- git env: no command sets a GIT_*, PAGER, EDITOR or VISUAL variable, such
+  as `GIT_PAGER=<cmd>`, apart from GIT_EDITOR=true, GIT_PAGER=cat and
+  PAGER=cat. This holds for a word before any command, not only git, since
+  scripts and tests run git. It holds for a segment that only assigns, and
+  for export, declare, typeset, readonly and local, since the launch exports
+  some of these names and a plain assignment changes what git sees. No
+  command unsets one of them, and env neither clears the environment nor
+  unsets a variable.
 - git branch: a group of short flags such as `-fd` counts letter by letter, so
-  it meets the same force, move and delete rules as `-f -d`.
+  it meets the same force, move and delete rules as `-f -d`. A value given as
+  its own word, as in `--sort -committerdate`, counts as flags too, so write
+  `--sort=-committerdate`.
 - Own worktree: a builder or reviewer call runs only when its working folder
   sits in WP/agent-<agent_id>, the worktree the WorktreeCreate hook made for
   that subagent. A call from the lead's worktree, another subagent's worktree
@@ -239,7 +247,10 @@ GIT_READS = {
 GIT_RUN_OPTS = (("--ext-diff", 3), ("--textconv", 7))
 GREP_PAGER_OPT = ("--open-files-in-pager", 4)
 SAFE_GIT_ENV = {"GIT_EDITOR=true", "GIT_PAGER=cat", "PAGER=cat"}
-ASSIGNMENT = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)=.*", re.DOTALL)
+ASSIGNMENT = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)(\[[^]]*\])?\+?=.*", re.DOTALL)
+GUARDED_ENV = re.compile(r"GIT_[A-Za-z0-9_]*|PAGER|EDITOR|VISUAL")
+ENV_SETTERS = {"export", "declare", "typeset", "readonly", "local"}
+ENV_DROP_OPT = re.compile(r"-|--[iu].*|-[^-]*[iu].*")
 SHORT_GROUP = re.compile(r"-[A-Za-z]{2,}")
 COMMIT_OPTS_WITH_VALUE = {"-m", "--message", "-F", "--file", "-C", "-c", "--author"}
 BRANCH_CHANGE_FLAGS = {"-D", "-f", "--force", "-M", "-m", "--move", "-C", "-c"}
@@ -321,7 +332,7 @@ def command_words(tokens: list[str], keep_uv: bool = False) -> list[str]:
     i = 0
     while i < len(tokens):
         tok = tokens[i]
-        if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", tok) or tok in SHELL_KEYWORDS:
+        if ASSIGNMENT.fullmatch(tok) or tok in SHELL_KEYWORDS:
             i += 1
         elif tok in WRAPPER_OPTS_WITH_VALUE:
             i += 1
@@ -778,15 +789,30 @@ def short_flags(args: list[str]) -> set[str]:
     return flags
 
 
+def env_options(prefix: list[str]) -> list[str]:
+    """The options given to each env wrapper in a segment's prefix."""
+    opts: list[str] = []
+    for i, tok in enumerate(prefix):
+        j = i + 1
+        while Path(tok).name == "env" and j < len(prefix) and prefix[j][:1] == "-":
+            opts.append(prefix[j])
+            j += 2 if prefix[j] in WRAPPER_OPTS_WITH_VALUE["env"] else 1
+    return opts
+
+
 def check_git_env(raw: list[str], words: list[str]) -> None:
-    """No env word before git sets a command git runs, such as GIT_PAGER."""
-    if words[:1] != ["git"]:
-        return
-    for tok in raw[: len(raw) - len(words)]:
+    """No segment sets, unsets or clears a variable git uses, such as GIT_PAGER."""
+    prefix = raw[: len(raw) - len(words)]
+    if any(ENV_DROP_OPT.fullmatch(opt) for opt in env_options(prefix)):
+        block("env may not clear the environment or unset a variable")
+    head, args = (words[0], words[1:]) if words else ("", [])
+    if head == "unset" and any(GUARDED_ENV.fullmatch(a) for a in args):
+        block("no command unsets a GIT_*, PAGER, EDITOR or VISUAL variable")
+    for tok in prefix + (args if head in ENV_SETTERS else []):
         name = m.group(1) if (m := ASSIGNMENT.fullmatch(tok)) else ""
-        if (name.startswith("GIT_") or name == "PAGER") and tok not in SAFE_GIT_ENV:
+        if GUARDED_ENV.fullmatch(name) and tok not in SAFE_GIT_ENV:
             safe = ", ".join(sorted(SAFE_GIT_ENV))
-            block(f"git runs with no {name} set before it, apart from {safe}")
+            block(f"no command sets {name}, apart from {safe}")
 
 
 def detach_to_sha(sub: str, args: list[str]) -> bool:

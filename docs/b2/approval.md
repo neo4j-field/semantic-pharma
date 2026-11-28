@@ -138,7 +138,7 @@ Each line is `<sha256>  <path>`, with the path relative to the B2 worktree. The 
 eec89683cc01e4da16b67abd0e3137a4670b9fbb6fbe183f8f95180e3af5eb19  CLAUDE.md
 0913711ec418ad9b329b7b8cef05989e837ab220aa603e64e3cdc386254e1890  .claude/settings.json
 cc4f6cede7ca5ca61ac061ed6a8223509f25d70061e94b9e9077bf7758570acb  .claude/hooks/guard_bash.py
-b53c1842e61924b323060c4bed84e55513292157ca74d13f2346a4708bdf2189  .claude/hooks/guard_rules.py
+938def534b0d4d78a0a8f97dff4c5ff4bd1ed98d73896f09ac8864feef4e4261  .claude/hooks/guard_rules.py
 97a534ad8030ad275849c6681d30ee084bd6ed94f3e05893d12fafa9bdc5a5c1  .claude/hooks/make_worktree.py
 cf8f04e437b5869699731606773bcf738072c92515aae4ec8f93a1ed326eb793  .claude/hooks/notify.py
 536cab9ed28e55acd87817347191926dd152d6e22854269b8b3ad67acf22e661  .claude/agents/builder.md
@@ -163,7 +163,7 @@ f3b6eaf83ae898916fe451053df6f51e79ce17506ce7885da381cb7d575ef078  scripts/live/g
 5010f06857f777338e5047e81aecdd7d933a184a7e175f43db93b156678af5a3  tests/scripts/test_b2_ci_wait.py
 0595d9a497b973b2c074e896a1c9be61ca93eeda239118d0f2836f2ed4881baa  tests/scripts/test_b2_duck.py
 3007ceae6c3c79e48c5a97d0771c7935813532fe7cb4bd771b9966c9b8124d2a  tests/scripts/test_b2_fast_checks.py
-f1a88f1f0817365795df2c6064c082a5e3794a96d291ea36234a8008e5c352b2  tests/scripts/test_b2_guard.py
+41418e540035cbfef3b1fe5f41e67301a8d15cead3870b29676da87e0ae14a3e  tests/scripts/test_b2_guard.py
 e786b53f9e6cec0dcbe9f4545c369987b1836811105915ea970078da464a9c58  tests/scripts/test_b2_launch.py
 1f60586248df2bffc95ff7365dfcf4099090d4f38e0716a0dcb9b3d8b51ab735  tests/scripts/test_b2_worktree_hook.py
 ```
