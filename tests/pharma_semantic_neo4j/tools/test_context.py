@@ -43,6 +43,7 @@ def test_get_context_shape_and_ranking() -> None:
                     "maps_to": [
                         {"table": f"SUPPLY_DEMO.dbo.{n.upper()}", "columns": []}
                     ],
+                    "relationships": [],
                 }
                 for n in p["names"]
             ],
@@ -185,7 +186,9 @@ def test_get_context_policies_name_the_roles_they_permit() -> None:
     graph = FakeGraph(
         {
             "context_terms": [term("Contract", tables=["rebate"])],
-            "context_concepts": [{"name": "Contract", "metrics": [], "maps_to": []}],
+            "context_concepts": [
+                {"name": "Contract", "metrics": [], "maps_to": [], "relationships": []}
+            ],
             "context_tables": [
                 {"table": "pharma_demo.contracts.rebate", "status": "ratified"}
             ],
@@ -245,6 +248,7 @@ def test_get_context_returns_policies_and_unratified_metrics() -> None:
                     "maps_to": [
                         {"table": "pharma_demo.raw_3p.pathpt_lvl", "columns": []}
                     ],
+                    "relationships": [],
                 }
             ],
             "context_tables": [
@@ -300,7 +304,7 @@ def test_get_context_gives_each_metric_its_semantic_model() -> None:
         "model": "commercial",
         "instructions": "Market share divides by the brand's market definition.",
     }
-    concept = {"name": "Payer", "metrics": [share], "maps_to": []}
+    concept = {"name": "Payer", "metrics": [share], "maps_to": [], "relationships": []}
     graph = FakeGraph({"context_terms": [term("Payer")], "context_concepts": [concept]})
     result = ok(NeoTools(graph).get_context({"question": "payer", "role": "R"}))
     assert result["concepts"][0]["metrics"] == [{**share, "guidance": None}]
@@ -315,6 +319,8 @@ PATH = {
     "max_depth": 1,
 }
 WRITTEN_BY = "Prescription WRITTEN_BY Prescriber"
+CALL_ON = "Call ON Prescriber"
+RELATIONSHIPS = [WRITTEN_BY.split(), CALL_ON.split()]
 
 
 @pytest.mark.parametrize(
@@ -323,14 +329,14 @@ WRITTEN_BY = "Prescription WRITTEN_BY Prescriber"
         ("Supplier", [PATH], []),
         ("Material", [PATH], []),
         ("Prescription", [], [WRITTEN_BY]),
-        ("Prescriber", [], [WRITTEN_BY]),
+        ("Prescriber", [], [CALL_ON, WRITTEN_BY]),
         ("Payer", [], []),
     ],
 )
 def test_get_context_concepts_carry_join_paths_and_relationships(
     concept: str, join_paths: list[Any], relationships: list[str]
 ) -> None:
-    """The read gives each concept the join paths and relationships at its ends."""
+    """Each relationship at a concept's ends becomes one sorted string."""
     graph = FakeGraph(
         {
             "context_terms": [term(concept)],
@@ -340,7 +346,7 @@ def test_get_context_concepts_carry_join_paths_and_relationships(
                     "metrics": [],
                     "maps_to": [],
                     "join_paths": [PATH] if n in ("Supplier", "Material") else [],
-                    "relationships": [WRITTEN_BY] if n in WRITTEN_BY.split() else [],
+                    "relationships": [r for r in RELATIONSHIPS if n in r[::2]],
                 }
                 for n in p["names"]
             ],
@@ -377,7 +383,8 @@ def test_get_context_returns_related_prior_decisions() -> None:
         {
             "context_terms": DOMAIN_TERMS,
             "context_concepts": lambda p: [
-                {"name": n, "metrics": [], "maps_to": []} for n in p["names"]
+                {"name": n, "metrics": [], "maps_to": [], "relationships": []}
+                for n in p["names"]
             ],
             "context_decisions": [DECISION, OTHER_DECISION],
         }
@@ -427,6 +434,7 @@ def test_get_context_tables_prefer_description_over_comment() -> None:
                         {"table": "SUPPLY_DEMO.dbo.BOM", "columns": []},
                         {"table": "SUPPLY_DEMO.dbo.SUPPLIER", "columns": []},
                     ],
+                    "relationships": [],
                 }
             ],
             "context_tables": [{**row, "status": None} for row in TABLE_TEXT_ROWS],
