@@ -32,6 +32,7 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 - **Needs from the operator:** Write the bare `db.info()` id of the scored Aura instance, and nothing else, to that file. Or give a different source for it.
 - **Operator answer, stamped 16:26Z, logged 16:27:03Z:** The file exists, mode 600. It holds one line, the id of scored Aura instance 1 that B1 used, copied from B1's id file recorded 2026-11-26. The id is secret: it is never printed, logged or put in an error. BLK-18 closes when `x-live-aura` merges and reads it. If the first reset's identity gate refuses it, the lead stops the reset, logs it and wipes nothing.
 - **Lead follow-up:** `run_reset` printed the database id and `check_identity` put both ids in its error. `x-live-aura` rule 6 now removes both, so the script never shows the id.
+- **Lead note, 2026-11-28T16:58:28Z:** `x-live-aura` merged at b2 40bff9a. The script reads the id file only when it runs, so BLK-18 closes at the first C-3 reset, once its identity gate passes.
 
 ## Closed
 
