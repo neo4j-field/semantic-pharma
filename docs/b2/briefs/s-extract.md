@@ -39,7 +39,10 @@ src/pharma_eval/scoring/scoring_files.py
 eval/grader/grader_prompt.md
 eval/grader/grader_schema.json
 eval/grader/scrub.yaml
+pyproject.toml
 ```
+
+**Round 1 widening (lead, 2026-11-28T06:08:23Z):** `pyproject.toml` is added only to delete the entries that name deleted files: the mypy `ignore_errors` override for `tests.pharma_eval.test_grader` and the ruff ignore for `src/pharma_eval/scoring/grader.py`. No other `pyproject.toml` line changes.
 
 The fast check adds the matching test folders. Tests for the extractor go in `tests/pharma_eval/test_extract.py`, made from what is left of `tests/pharma_eval/test_grader.py` (the scrubber tests move there). Do not touch `pyproject.toml`, `src/pharma_eval/agent/`, `src/pharma_eval/records.py` or `scripts/runs/`. `scripts/runs/benchmark-phase.sh` is the B1 runner and still names `grade`; Track R replaces it with `pharma-bench`, so leave it and the fakes its tests use. If the fast check's import contracts or mypy settings need a `pyproject.toml` line for the new module, stop and report it.
 

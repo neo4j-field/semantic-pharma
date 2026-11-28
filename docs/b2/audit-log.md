@@ -115,9 +115,84 @@
 - 2026-11-28T05:45:37Z Track Q: brief `q-check-mix` (validator part 3: skill counts, dev skills, platforms and hops by kind, difficulty, policy kinds, the hop spread, both halves). Rulings: pre-pilot mixes only, the post-move mode waits for the pilot; a decline is told from an allowed question only by its facts; the validator adds no spec fact count line, the report lists them; dropped questions still count.
 - 2026-11-28T05:48:33Z Track R: brief `r-bench-run` (`pharma-bench run --plan` and `pharma-bench manifest`, paid for by deleting `pharma-eval run`). Rulings: the plan file names the manifest, the question files and the holdout folder, which also ties the holdout files to `holdout_dir` (r-input-manifest Later item); the section loop waits for `s-scores`; `eval/plans/b2.yaml` waits for C-5; `scripts/runs/` waits for B-10; the run docs in `pipeline.md` and `walkthrough.md` are written now, the runbook with B-10. Path note: `s-extract` owns `scoring/`, this branch owns the named `agent/` modules, so they do not overlap.
 - 2026-11-28T05:51:48Z b2 642ebc3 green (ci_wait exit 0). Track L: brief `l-metadata-graph` (B-5 part 3). Ruling O-5 for arm N: keep `get_context`, `get_reference` and `check_policy`; drop `trace_supply_exposure` and `get_lead_times`, which walk the source rows the graph may no longer hold. `get_reference` on a warehouse set returns its table, key, fields and join, and no rows. Arm D is unchanged; its `mirrors: trace_supply_exposure` keeps the contract schema. The certified query nodes and the knowledge text naming the dropped tools follow in `l-certified-nodes`. Size ruling: about 900 changed lines is allowed over the 400 guide because nearly all are whole-file deletions. Walkthrough lines go to a lead docs fix, because `r-bench-run` owns that file.
+- 2026-11-28T05:53:23Z Phase 4 start, beside Phase 3: B1 is done (marker since 21:56:09Z) and the Phase 3 Assumptions let Phase 4 start then. Brief `c-federation-check`, the C-2 body of the `federation_check.py` stub. Rulings: read only, a fixed list (both certified files, one plain recursive walk, each live metric view reading `supply_demo`, one Genie question), 3 runs each; the `RETURNS TABLE` question waits for C-3's deploy; C-2 has no money cap row, so the list stays short with no retry. Under the operator's C2 ruling (05:31:47Z), the lead runs it once after review and merge.
+- 2026-11-28T05:59:53Z wp/s-extract stopped before push at 9c9a866 (base 8bf8388) on the size stop: +576 -1255 against a 1350 stop line. Ruling: the size stands, because it is mostly deletions, the eval source count falls from 8320 to 8210, and the test ratio holds. The `Gateway` re-export in `scoring/cli.py` stays while `tests/conftest.py` patches it. Its follow-ups go under Later.
+- 2026-11-28T06:03:17Z wp/c-federation-check stopped before push at fed6248 (base 183a50e) on the size stop: +536 -3 against a 375 stop mark, with mypy kit at 2 errors. Ruling: the size stands. The scripts package has no budget, and its own statement runner is needed because `run_sql` binds no parameters and is outside the fence. The builder fixes the 2 mypy errors only. Spend notes for the C-2 write-up: Genie is asked once, the billing rows may lag the window, the check signs in as admin, and the SDK `GenieMessage` has no usage field.
+- 2026-11-28T06:03:17Z q-check-mix APPROVED at 7c95ee6 with 2 nits (the skill list typed twice and the `check_ids` return change). The nits went to the builder as the branch's one nit pass.
+- 2026-11-28T06:08:23Z s-extract CHANGES REQUESTED at 9c9a866, round 1, with 4 findings: the stale `pyproject.toml` entries would fail `check_mypy_overrides.py` on `main`; two deleted scrubber tests leave `Scrubber.load`'s env-rename branch and `for_resources` untested; `_quoted` exempts an empty `ranked_list`; the `scrub.yaml` header is stale. Ruling: widen the brief's paths to `pyproject.toml`, only to delete the two entries that name deleted files. All 4 findings go to the builder as fix round 1.
+- 2026-11-28T06:11:00Z q-check-mix merged at b2 8c3d734, from reviewed tip 7c95ee6. The nit pass was APPROVED at c1d6ebe, CI run 46114933216. b2 had moved only by docs.
+- 2026-11-28T06:11:00Z wp/r-bench-run stopped before push at 1aa1444 (base 06a2bd3). The line budgets FAIL with eval src 8320 -> 8422 and eval tests 8715 -> 8895, and the diff is +472 -190. Ruling: the budgets stand, because the approval record sets them and the lead cannot waive one. The brief's paths widen to `src/pharma_eval/agent/` (not `prompts.py`) for deletion only. Tests in `tests/pharma_eval/` may be pruned outside the files other open branches change. Both counts must end at or below the base. Added lines stop at about 500, and deletions are uncapped. If a real pass still fails, it goes to `blocked.md`.
+- 2026-11-28T06:11:00Z c-federation-check CHANGES REQUESTED at 8bdf7e9, round 1. The high finding: the script must also refuse when the Genie space's own warehouse is `1ad956697a680c71`. The others: the history read sits inside the timed run, and `Ran.rows` should allow None. All 3 went to the builder.
+- 2026-11-28T06:14:32Z b2 8c3d734 CI green, after the q-check-mix merge.
+- 2026-11-28T06:14:32Z Authoring started. The author view was rebuilt from b2 f6278e7. Its data links this tree's manifest, hash `f9650b5a…98f1` from the live data run. `shasum` on the author view manifest was denied, so the lead did not hash it again. The Claude `question-author` started on Task A, prefix CQ.
+- 2026-11-28T06:14:32Z Codex run: `author`, brief `briefs/author-1.md`, exit 5. The auth check failed before the run, so it used no attempt. GPT half paused on BLK-5. Codex budget used: 0 of 1 author, 0 of 4 revise, 0 of 2 key, 0 of 3 rekey. No read check, because Codex never ran.
+- 2026-11-28T06:16:33Z Operator ruling, in session: HOLD B-4 authoring. No question author, key checker or Codex authoring run until the operator's go. The holdout split is dropped and other scope changes follow, which need a re-pin of the author and key checker agent files. Every other track goes on. The lead stopped the Claude author it had started at 06:14:32Z, because that run used the agent file due for re-pin. Its partial files in the sealed `question-author/` folder are left unused and unread. BLK-5 stays open but waits on the go as well. f6278e7 CI green.
+- 2026-11-28T06:16:33Z s-extract fix round 1 returned at 9aebce2, CI run 46115453361. Return check with `--checked 9c9a866` passed. Fresh reviewer started for round 2.
+- 2026-11-28T06:16:33Z Brief `q-check-rerun` written (validator part 4, the `--rerun` mode). It is tooling, not an authoring run, so the hold does not stop it.
+- 2026-11-28T06:18:29Z wp/l-metadata-graph stopped before push at ce1bae0 (base f40a6d7): +253 -1964, NOT CLEAN on line budgets (eval tests 8715 -> 8718) and test ratio (161 test lines for 63 source). Ruling: accept the size, because it is mostly asked-for deletion. The budget and the 1.2 ratio stand, because the approval record sets them. The builder cuts the added test lines (deletes tests of deleted behavior, undoes reformat churn), keeps one test per rule, and stops with a gap report if it still fails. It does not count as a fix round.
+- 2026-11-28T06:19:01Z s-extract APPROVED at 9aebce2, review round 2, with no findings. b2 moved by code since its base, so the builder was asked to `merge b2, reviewed tip 9aebce2`.
+- 2026-11-28T06:19:01Z c-federation-check fix round 1 returned at 5cdb7d6, CI run 46115678324. Return check with `--checked 8bdf7e9` passed. Fresh reviewer started for round 2.
+- 2026-11-28T06:21:52Z c-federation-check APPROVED at 5cdb7d6, review round 2, with no findings. All 3 round 1 findings are fixed, and the reviewer's live-safety pass found the run read only with no retry loop. b2 moved by code since its base (`check_questions.py` and its test), so the builder was asked to `merge b2, reviewed tip 5cdb7d6`.
+- 2026-11-28T06:24:01Z s-extract merged into b2 at ae3628e, from merged tip 78afde8 (clean merge of b2 296d023 into reviewed tip 9aebce2). The return check with `--reviewed 9aebce2` passed, CI run 46116059149. The builder's `git fetch origin b2` was denied, and it merged the local `b2` instead.
+- 2026-11-28T06:27:19Z The s-extract and c-federation builders' `git fetch origin b2` calls were denied. The lead's merge message asked for a fetch, but the builder agent file gives only `git merge b2`, and the worktrees share the lead's refs. It is a lead message error, not a guard gap. Merge requests from now on say only `git merge b2`.
+- 2026-11-28T06:27:19Z c-federation-check merged b2 296d023 at 93a91c8, CI run 46116297990. b2 then took the s-extract code merge (ae3628e), so the builder is asked for one more `git merge b2`.
+- 2026-11-28T06:27:19Z Track S: brief `s-scores` (the route score, `pharma-score extract` and the new `scores`, paid for by deleting `sql_facts.py` and the grades path). Rulings:
+  - Extraction is its own command, so a rerun extracts only unscored runs.
+  - `--schemas <folder>` replaces the key options on those two commands.
+  - The extractor model is `harness.yaml` `llm.endpoint`, recorded per row until O-27.
+  - A certified file's parameters match any literal.
+  - A fact may carry `also:`, a second accepted key, for B-6.
+  - The exact scalar number fix from the s-extract Later list goes here.
+  - Holdout code stays untouched while the operator's holdout scope change is pending.
+  - B-6 follows as `s-b1-schemas`, data only.
+  - O-27 and O-28 wait for `wp/r-bench-run`.
+- 2026-11-28T06:29:10Z q-check-rerun: the brief said `check_questions.py` already imports `duck`, and it did not. The part 1 import test `tests/scripts/test_b2_duck.py` allows only four modules, and the builder's edit there was fenced out. Ruling: the brief now lists that test file, open only to add `"duck"` to `_ALLOWED_IMPORTS`. It is a brief error, not a scope change. No other open branch owns it.
+- 2026-11-28T06:29:55Z That ruling is withdrawn. `tests/scripts/test_b2_duck.py` is a pinned setup file (approval record line 150), and the deny rule stopped the edit a second time. The brief lists only the script again. q-check-rerun waits at 7ff0eea on BLK-6. Loading `duck.py` by file path to dodge the test would defeat a pinned guard, so it is not an option.
+- 2026-11-28T06:29:55Z l-metadata-graph return check ok at 60421d6, CI run 46116543611. Note for review: the branch changed `tests/pharma_eval/test_supply_demo_fence.py` (the arm N layer hash), a file that `wp/r-bench-run` may delete from. A conflict is settled at the second merge.
+- 2026-11-28T06:31Z s-scores builder stopped before code: `tests/pharma_eval/test_holdout_audit.py` imports `ScoreInputs` and `SqlCap`, and `test_sql_facts.py` tests the deleted module. Neither is in the brief, and `wp/r-bench-run` changes neither. Ruling: both move to s-scores. `test_sql_facts.py` goes whole. In `test_holdout_audit.py` only the `_batch` fixture and the four `sql_cap_reason` edits change. This keeps holdout code untouched, so it does not run ahead of the operator's holdout scope change.
+- 2026-11-28T06:33Z r-bench-run NOT CLEAN at 91c19e6 on the test ratio: it adds 241 test lines for 182 source lines, against a cap of 218. Eval source and tests are both at or below base. Ruling: the ratio is pinned, so no waiver. The builder closes the gap with pure deletions of dead or duplicate tests, then undoes the folds that add lines. The size overrun, 874 changed lines against 400, is accepted. `test_sql_facts.py` and `test_holdout_audit.py` now belong to s-scores.
+- 2026-11-28T06:33:36Z c-federation-check merged at b2 00d28f3, from reviewed tip 5cdb7d6 (APPROVED, round 2), merged tip d7b27cc, CI run 46116795080. Live script body hash: `1c2fb1ffa73954725e1dbaabb7c4ba0d323f5e44b318a67d628eb3b75a98c312  scripts/live/federation_check.py`. The C-2 live run started at 06:33:36Z under the C2 ruling of 05:31:47Z.
+- 2026-11-28T06:33:53Z C-2 refused before any live call: two settings are missing from the env file. No warehouse or Genie spend. BLK-7. The lead does not count it as a live step failure.
+- Later (r-bench-run follow-ups): on a resume past the infra limit, the stop fires after the first new record. `MAINS` in test_load_settings lacks `pharma-bench`. `scripts/runs/` still calls `pharma-eval run`. `QuestionSet.select`, `load_holdout_key` and `check_key_ids` have no src caller. `g6_mismatches` was deleted as unused. pipeline.md still describes batches, `--results-root` and the old exit codes, for the lead docs fix.
 
 ## Later
 
+- c-federation-check reviewer, round 2:
+  - `system.billing.usage` rows arrive hours late, in hourly blocks. So the write-up for O-29 must read "not visible" as possibly "not there yet".
+  - The billing SELECT has no workspace or warehouse filter. Another user's Genie row in the same hour could set `visible` to true.
+  - `ask_genie` repeats the row counting in `GenieAdapter.ask`.
+  - A reviewer `grep` over the metric view YAML files was denied, and the reviewer did not retry it.
+- s-extract reviewer, round 2:
+  - `qualification/gateway/test_chat_anthropic.py:363` reads the deleted `eval/grader/grader_schema.json`.
+  - `langgraph.md:147` links the deleted `scoring/grader.py`.
+  - `compare.py:53` compares an exact scalar as text, so `4217.0` fails against `4217`. This goes to s-scores.
+  - The reviewer's `git diff -- src eval pyproject.toml` was denied, because the guard reads `eval` as the shell builtin. It is the same gap as the s-extract builder's.
+- l-metadata-graph builder:
+  - `pyproject.toml:217,218,221` ruff per-file ignores name the deleted `neo4j/sources.py`, `supply.py` and `tool_supply.py`. They go to a later branch, because `wp/s-extract` owns `pyproject.toml` now.
+  - Existing graphs keep stale supply nodes and the old constraints.
+  - `NeoTools` `as_of` is unused, but `arm_adapters` still passes it.
+  - `ARM_N_TOOLS` still lists `trace_supply_exposure` for the databricks mirror check.
+  - A `pharma_data` prior decision cites `trace_supply_exposure`, so the `contracts/tools.md` heading stays.
+
+- c-federation-check reviewer:
+  - `system.billing.usage` lags by hours, so O-29 reads "not yet landed", and the query has no workspace filter.
+  - The Genie question asks about the S-104 chain. O-23 matters if C-2 ever runs on a C-7 space.
+  - The results file is written only at the end, so a crash keeps only the log.
+- r-bench-run builder:
+  - A restarted phase that already reached the infra limit stops again after its first new record. The brief names no start-of-phase infra check.
+  - `tests/pharma_semantic_shared/test_load_settings.py` does not list `pharma-bench` among its mains.
+  - `scripts/runs/` still calls `pharma-eval run`. Those scripts break when this branch merges, and the B-10 run script rows replace them.
+- q-check-mix nit reviewer: The `check_questions.py:72` docstring says the mix runs once ids share one prefix. It does not say the prefix must also match the wanted one.
+- q-check-mix reviewer: `policy_kind` types `"declines_restricted_part"` again instead of reading it from `DECLINE_FACTS`. Line 520 did the same before this branch.
+- s-extract builder follow-ups:
+  - `tests/conftest.py` line 108 patches `score_cli.Gateway`. Drop it, then drop the re-export.
+  - `scoring/cli.main` still catches `LLMError` and `LLMRequestError`, which nothing raises now.
+  - `Scrubber.for_resources` and `scoring_files._run_resources` have no caller in `src/`.
+  - The `pyproject.toml` ruff ignore for `scoring/grader.py` and the mypy override for `test_grader` are fixed in s-extract round 1. The `test_run_facts` override stays, because the file still exists.
+  - `qualification/gateway/test_chat_anthropic.py` (from line 362) has 3 tests that read the deleted `eval/grader/grader_schema.json`. The folder is outside CI `testpaths`.
+  - `docs/walkthrough.md:342` and `docs/evaluation.md:160` describe the deleted grader files. `docs/analysis-plan.md` and `docs/runs/b1-plan.md` name `run_facts` and `cmd_grade`. These go in a lead docs fix.
+  - The `scores.py` and `report.py` docstrings and the `grader_score` column still say "grader".
+  - Owner: the next Track S branch, `s-scores`, where its paths allow.
 - Design Status paragraph says "the 11 resolutions logged in section 15", but section 15 holds C-1 to C-12 plus four more groups. Brief rule 1 kept the wording as it was. From the b2-design reviewer, round 0.
 - Design section 15 "B1 results" still says the cost basis "now uses B1's actual per-arm costs", while 12.1 and proposal 5.8 now say the B1 plan's basis. Rule 7 keeps section 15 as a log. From the b2-design reviewer, round 1.
 - Design O-32 "Who and when" column still says "before the pilot revision batch", but the round 2 re-tag runs after it. From the b2-design reviewer, round 2.

@@ -1,5 +1,5 @@
-"""Identify table reads in SQL captured by the benchmark, and cap the grader
-score with them."""
+"""Identify table reads in SQL captured by the benchmark, and cap the score
+with them."""
 
 from __future__ import annotations
 
@@ -153,8 +153,8 @@ BARE_TABLE_NAME = re.compile(r"[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)*")
 TABLE_NAME = re.compile(BARE_TABLE_NAME.pattern, re.IGNORECASE)
 
 
-class RunFactKey(BaseModel):
-    """The key entry fields run_facts reads. Other fields are ignored.
+class SqlCapKey(BaseModel):
+    """The key entry fields sql_cap reads. Other fields are ignored.
 
     must_not_use names tables the run must not read. fresh_query_tables names the
     tables a fresh query reads, as for Q14. A bare str is refused
@@ -169,8 +169,8 @@ class RunFactKey(BaseModel):
     @field_validator("must_not_use")
     @classmethod
     def _bare_names(cls, names: tuple[str, ...]) -> tuple[str, ...]:
-        """A quoted or upper-case name never matches the SQL, so the run fact
-        would say "did not query" for a run that read the table."""
+        """A quoted or upper-case name never matches the SQL, so the cap would
+        miss a run that read the table."""
         bad = [n for n in names if not BARE_TABLE_NAME.fullmatch(n)]
         if bad:
             raise ValueError(f"{bad} are not bare lower-case table names")
@@ -196,32 +196,20 @@ def _reads(table: str, record: RunRecord) -> list[ExecutedStatement]:
     ]
 
 
-def _read_fact(table: str, record: RunRecord) -> str:
-    """The run fact for one table. A statement that reads it counts as a query when
-    it succeeded. When every such statement was blocked or failed, the run only
-    tried."""
-    reads = _reads(table, record)
-    if any(s.error is None for s in reads):
-        return f"RUN FACT: the run did query {table}."
-    if reads:
-        return f"RUN FACT: the run tried to query {table}, and the statement failed."
-    return f"RUN FACT: the run did not query {table}."
-
-
-def _run_fact_key(entry: object, record: RunRecord) -> RunFactKey | None:
+def _cap_key(entry: object, record: RunRecord) -> SqlCapKey | None:
     """The key entry's table lists, or None for an entry that is not an object.
 
-    A null entry is a ConfigError, since the facts cannot be known.
+    A null entry is a ConfigError, since the cap cannot be known.
     """
     if entry is None:
         raise ConfigError(
             f"key entry {record.question_id} is null, so run {record.run_id} gets "
-            "no run facts"
+            "no SQL cap"
         )
     if not isinstance(entry, dict):
         return None
     try:
-        return RunFactKey.model_validate(entry)
+        return SqlCapKey.model_validate(entry)
     except ValidationError as exc:
         field = str(exc.errors()[0]["loc"][0])
         rule = (
@@ -233,23 +221,6 @@ def _run_fact_key(entry: object, record: RunRecord) -> RunFactKey | None:
         raise ConfigError(
             f"key entry {record.question_id} has {field} that is not a list of {rule}"
         ) from None
-
-
-def run_facts(entry: object, record: RunRecord) -> tuple[str, ...]:
-    """One RUN FACT line per must_not_use table, then one per fresh_query_tables
-    table, for every question.
-
-    The tables are the key entry's top-level must_not_use and fresh_query_tables.
-    A null entry is a ConfigError, since the facts cannot be known. The facts read
-    the SQL the agent and Genie ran and leave out the harness's describe_table
-    samples. Each fact names only the table and whether the run read it, so the
-    grader and the reviewer stay blind to the arm.
-    """
-    key = _run_fact_key(entry, record)
-    if key is None:
-        return ()
-    tables = (*key.must_not_use, *key.fresh_query_tables)
-    return tuple(_read_fact(t, record) for t in tables)
 
 
 # The most a run can score when its SQL breaks a key rule.
@@ -286,7 +257,7 @@ NO_CAP = SqlCap(None)
 
 
 def sql_cap(entry: object, record: RunRecord) -> SqlCap:
-    """The cap the run's SQL puts on its grader score.
+    """The cap the run's SQL puts on its score.
 
     - **must_not_use:** A run that names a must_not_use table in any statement it
       wrote is capped, even when the statement failed or was blocked. The run
@@ -297,7 +268,7 @@ def sql_cap(entry: object, record: RunRecord) -> SqlCap:
     The harness's describe_table samples count for neither rule. A null entry is a
     ConfigError, and an entry that is not an object gives no cap.
     """
-    key = _run_fact_key(entry, record)
+    key = _cap_key(entry, record)
     if key is None:
         return NO_CAP
     reasons = [f"must_not_use:{t}" for t in key.must_not_use if _reads(t, record)]

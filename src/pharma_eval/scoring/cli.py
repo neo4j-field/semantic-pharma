@@ -1,6 +1,5 @@
-"""pharma-score: grade, audit, score and report a batch.
+"""pharma-score: audit, score and report a batch.
 
-pharma-score grade --results-dir eval/results/B1 --max-calls 74  # the gateway
 pharma-score audit --results-dir eval/results/B1 [--query-history-csv history.csv]
 pharma-score scores --results-dir eval/results/B1
 pharma-score report --results-dir eval/results/B1
@@ -14,17 +13,13 @@ import csv
 import sys
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import replace
 from pathlib import Path
-from typing import Any
 
-from pharma_eval.agent.config import ConfigError, HarnessConfig, load_harness_config
-from pharma_eval.agent.llm import (
-    AnthropicMessagesClient,
-    Gateway,
-    LLMError,
-    LLMRequestError,
-)
+from pharma_eval.agent.config import ConfigError
+
+# tests/conftest.py patches Gateway here to refuse live clients.
+from pharma_eval.agent.llm import Gateway as Gateway
+from pharma_eval.agent.llm import LLMError, LLMRequestError
 from pharma_eval.questions import Question
 from pharma_eval.records import RunRecord, read_runs
 from pharma_eval.scoring.auditor import (
@@ -34,11 +29,6 @@ from pharma_eval.scoring.auditor import (
     StaticQueryHistory,
     audit_transcript,
     load_transcript,
-)
-from pharma_eval.scoring.grader import (
-    DEFAULT_GRADER_DIR,
-    Grader,
-    GradeResult,
 )
 from pharma_eval.scoring.holdout_audit import AuditInputs, holdout_audit
 from pharma_eval.scoring.report import build_report
@@ -55,16 +45,14 @@ from pharma_eval.scoring.scoring_files import (
     DEFAULT_HOLDOUT_QUESTIONS as DEFAULT_HOLDOUT_QUESTIONS,
 )
 from pharma_eval.scoring.scoring_files import (
-    _run_resources,
     holdout_path,
     key_files,
     keys,
     questions,
     runs,
 )
-from pharma_eval.scoring.sql_facts import run_facts, sql_cap
+from pharma_eval.scoring.sql_facts import sql_cap
 from pharma_semantic.shared.cli_common import (
-    DEFAULT_CONFIG,
     DEFAULT_GOLDEN,
     DEFAULT_QUESTIONS,
     EXIT_CONFIG,
@@ -74,7 +62,6 @@ from pharma_semantic.shared.cli_common import (
     load_settings,
 )
 from pharma_settings import EnvFileError
-from pharma_settings.resources import DEFAULT_NAMES
 
 DEV_PREFIX = "DEV"
 
@@ -95,7 +82,7 @@ def _require_key_entries(
     key: Mapping[str, object],
     key_names: str,
 ) -> None:
-    """Stop when a run's question has no key entry, since its run facts cannot be
+    """Stop when a run's question has no key entry, since its SQL cap cannot be
     known. A question in no question file stops first. Dev questions never have a
     key, so a batch of them gets one error that names each dev question."""
     missing = [r for r in records if _question(questions, r).id not in key]
@@ -104,7 +91,7 @@ def _require_key_entries(
     )
     if dev:
         raise ConfigError(
-            f"dev questions {dev} have no key entry, so they get no run facts; "
+            f"dev questions {dev} have no key entry, so they get no SQL cap; "
             "dev batches are not graded"
         )
     if missing:
@@ -137,107 +124,6 @@ def _require_holdout_match(
         )
     if problems:
         raise ConfigError("; ".join(problems))
-
-
-def _messages_client(
-    args: argparse.Namespace,
-    harness: HarnessConfig,
-) -> AnthropicMessagesClient:
-    return AnthropicMessagesClient.for_gateway(
-        Gateway.from_env(harness),
-        model=args.grader_endpoint or harness.llm.endpoint,
-        max_tokens=harness.max_tokens,
-        effort=harness.effort,
-        thinking_display=harness.thinking_display,
-    )
-
-
-def _grader(args: argparse.Namespace) -> Grader:
-    harness = load_harness_config(args.config_dir / "harness.yaml")
-    return Grader.from_dir(_messages_client(args, harness), args.grader_dir)
-
-
-def _grade_row(run_id: str, result: GradeResult) -> dict[str, Any]:
-    return {
-        "run_id": run_id,
-        "score": result.score,
-        "verdict": result.verdict,
-        "correct_facts": result.correct_facts,
-        "missed_or_wrong": result.missed_or_wrong,
-        "rationale": result.rationale,
-        "usage": result.usage.as_dict(),
-    }
-
-
-def cmd_grade(args: argparse.Namespace) -> int:
-    """One grader call for each completed run with no grades.jsonl row, or for
-    the --run-id runs. It stops before the first call when more runs need a grade
-    than --max-calls allows."""
-    max_calls: int | None = args.max_calls
-    if max_calls is None:
-        raise ConfigError(
-            "grade needs --max-calls N, the most grader calls this run may make"
-        )
-    if max_calls < 0:
-        raise ConfigError(f"--max-calls {max_calls} is below 0")
-    question_map = questions(args.questions)
-    records = runs(args.results_dir)
-    answer_keys = keys(args, records)
-    key = answer_keys.entries
-    # Every run of the batch, whatever --run-id selects, and before the count,
-    # so the --max-calls 0 count step also refuses a missing entry, at no cost.
-    _require_key_entries(records, question_map, key, key_files(args))
-    _require_holdout_match(records, answer_keys.holdout_ids)
-    out_path = args.results_dir / "grades.jsonl"
-    existing = read_jsonl(out_path)
-    completed = [r for r in records if not (r.infra_error or r.context_too_long)]
-    if args.run_id:
-        unknown = sorted(set(args.run_id) - {r.run_id for r in completed})
-        if unknown:
-            raise ConfigError(
-                f"--run-id {unknown} are not completed runs in {args.results_dir}"
-            )
-        completed = [r for r in completed if r.run_id in args.run_id]
-    todo = [r for r in completed if r.run_id not in existing]
-    if len(todo) > max_calls:
-        raise ConfigError(
-            f"{len(todo)} runs to grade, more than --max-calls {max_calls}; raise "
-            "--max-calls or name runs with --run-id"
-        )
-    # Every run fact is read before the first grader call, so a config error
-    # stops the batch before it spends anything.
-    inputs = []
-    for record in todo:
-        entry = key[record.question_id]
-        inputs.append(
-            (
-                record,
-                _question(question_map, record),
-                entry,
-                run_facts(entry, record),
-                _run_resources(args.results_dir, record),
-            )
-        )
-    grader = _grader(args)
-    rows = dict(existing)
-    for record, question, entry, facts, resources in inputs:
-        active_grader = grader
-        if resources.semantic_catalog != DEFAULT_NAMES.semantic_catalog:
-            active_grader = replace(
-                grader, scrubber=grader.scrubber.for_resources(resources)
-            )
-        result = active_grader.grade(
-            question.question,
-            question.check,
-            entry,
-            record.final_answer,
-            run_facts=facts,
-        )
-        rows[record.run_id] = _grade_row(record.run_id, result)
-        write_jsonl(out_path, rows.values())
-        print(f"{record.run_id}: {result.verdict}", flush=True)
-    print(f"{len(rows)} grades in {out_path}")
-    return EXIT_OK
 
 
 def _history_csv(path: Path) -> StaticQueryHistory:
@@ -275,9 +161,9 @@ def cmd_audit(args: argparse.Namespace) -> int:
 def _require_grades(
     path: Path, records: Sequence[RunRecord], grades: Mapping[str, object]
 ) -> None:
-    """The grader scores every run, so a completed latest run with no grade row
-    is a ConfigError, and a missing file is too. grade skips infra_error and
-    context_too_long runs, so they need no row."""
+    """Every completed latest run needs a grade row, so one with no row is a
+    ConfigError, and a missing file is too. infra_error and context_too_long
+    runs need no row."""
     missing = sorted(
         r.run_id
         for r in latest_runs(records)
@@ -285,14 +171,13 @@ def _require_grades(
     )
     if missing:
         raise ConfigError(
-            f"runs {missing} have no row in {path}; the grader scores every "
-            "completed run, so run pharma-score grade first"
+            f"runs {missing} have no row in {path}; every completed run needs one"
         )
 
 
 def cmd_scores(args: argparse.Namespace) -> int:
-    """Every latest run's grader score, capped by its SQL. The key is read like
-    grade reads it, so a run with no key entry stops scores before it writes."""
+    """Every latest run's grade score, capped by its SQL. A run with no key entry
+    stops scores before it writes."""
     d = args.results_dir
     question_map = questions(args.questions)
     records = runs(d)
@@ -371,34 +256,6 @@ def build_parser() -> argparse.ArgumentParser:
                 type=Path,
                 help=f"holdout answer key; default {DEFAULT_HOLDOUT_KEY} if it exists",
             )
-
-    def grading(p: argparse.ArgumentParser) -> None:
-        p.add_argument("--config-dir", type=Path, default=DEFAULT_CONFIG)
-        p.add_argument("--grader-dir", type=Path, default=DEFAULT_GRADER_DIR)
-        p.add_argument(
-            "--grader-endpoint",
-            help="the AI Gateway model name to grade with; default harness.yaml "
-            "llm.endpoint",
-        )
-
-    p = sub.add_parser(
-        "grade", help="blind LLM grader over runs.jsonl; calls the AI Gateway"
-    )
-    batch(p)
-    grading(p)
-    p.add_argument(
-        "--max-calls",
-        type=int,
-        help="required: the most grader calls this run may make. When more runs "
-        "need a grade, it grades none and stops before the first call",
-    )
-    p.add_argument(
-        "--run-id",
-        action="append",
-        help="grade only this completed run, repeatable. An unknown run id stops "
-        "the run before any call",
-    )
-    p.set_defaults(func=cmd_grade)
 
     p = sub.add_parser("audit", help="governance audit over the run transcripts")
     batch(p, key=False)
