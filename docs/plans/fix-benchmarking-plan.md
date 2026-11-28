@@ -1,6 +1,6 @@
 # Fix the benchmark: B2 implementation plan
 
-**Status:** 2026-11-28T06:45:17Z. Phases 0, 1 and 2 are Complete. Phase 3 is In progress in stage O3, after the operator's kit fixes and rulings at b2 361ab55. B-4 authoring is on hold by the operator's ruling of 2026-11-28, until a go and a re-pin of the author and key checker agent files. `x-record-azure-fixtures`, `q-check-shapes`, `l-one-sql-tool`, `r-plan-model`, `s-compare`, `q-regenerate-data`, `l-certified-sql`, `q-business-spec-2` (B-3), `q-check-facts-2`, `r-input-manifest-2`, `q-check-mix`, `s-extract`, `c-federation-check` and `l-metadata-graph` have merged. Three branches are open across Tracks Q, S and R. `q-check-rerun` is Blocked on BLK-6. B1 is done, so Phase 4 is In progress beside Phase 3. Its C-2 live run is Blocked on BLK-7. The plan turns revision 4 of the proposal in `docs/plans/fix-benchmarking.md` into phases. The operator attended Phase 0 and Phase 1. After the approval, the lead runs Phases 2 to 8 with no more questions.
+**Status:** 2026-11-28T06:55:38Z. Phases 0, 1 and 2 are Complete. Phase 3 is In progress in stage O3, after the operator's kit fixes and rulings at b2 361ab55. B-4 authoring is on hold by the operator's ruling of 2026-11-28, until a go and a re-pin of the author and key checker agent files. `x-record-azure-fixtures`, `q-check-shapes`, `l-one-sql-tool`, `r-plan-model`, `s-compare`, `q-regenerate-data`, `l-certified-sql`, `q-business-spec-2` (B-3), `q-check-facts-2`, `r-input-manifest-2`, `q-check-mix`, `s-extract`, `c-federation-check`, `l-metadata-graph` and `r-bench-run` have merged. Three branches are open across Tracks Q, S and L. `q-check-rerun` is Blocked on BLK-6. B1 is done, so Phase 4 is In progress beside Phase 3. Its C-2 live run is Blocked on BLK-7. The plan turns revision 4 of the proposal in `docs/plans/fix-benchmarking.md` into phases. The operator attended Phase 0 and Phase 1. After the approval, the lead runs Phases 2 to 8 with no more questions.
 
 ## Proposal
 
@@ -474,6 +474,7 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
 - 2026-11-28T06:11:00Z Track Q: validator part 3 `q-check-mix` merged (b2 8c3d734): the mix rules. Part 4 (`q-check-rerun`) follows.
 - 2026-11-28T06:24:01Z Track S: B-7 part 2 `s-extract` merged (b2 ae3628e): the fact extractor with its scrubber and one retry. The LLM grader and its prompt and schema are gone. The B-6 and B-7 item stays open for the route score and the B1 answer schemas (`s-scores`).
 - 2026-11-28T06:45:17Z Track L: B-5 part 3 `l-metadata-graph` merged (b2 cce3962): the Neo4j graph holds metadata only, and the supply nodes, their load files and the supply tools are gone. B-5 stays open for the certified query nodes (`l-certified-nodes`).
+- 2026-11-28T06:55:38Z Track R: B-9 part 3 `r-bench-run` merged (b2 9fc5983): `pharma-bench run --plan` and `pharma-bench manifest --plan`, and the old `pharma-eval run` is gone. B-9 stays open for the report code on simulated scores, with the infra stop at phase start and the G6 check brought back. Track L: B-5 part 4 `l-certified-nodes` started.
 
 ### Phase 4: live preparation
 
