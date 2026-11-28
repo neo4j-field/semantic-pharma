@@ -79,8 +79,8 @@ def test_every_table_doc_holds_arm_n_facts_and_nothing_else(
         # Arm N lists a product's reports. Arm D names each on the tables it reads.
         for p in n.products.values():
             for r in p["reports"] if table in p["tables"] else ():
-                piece = f"Report: {r['name']}, owned by {r['owner']}. {r['description']}"
-                rest = rest.replace(piece, "", 1)
+                line = f"Report: {r['name']}, owned by {r['owner']}. {r['description']}"
+                rest = rest.replace(line, "", 1)
         assert not rest.strip(), f"arm D's doc of {table} adds: {rest.strip()}"
 
 
