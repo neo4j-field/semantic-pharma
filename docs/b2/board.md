@@ -3,8 +3,8 @@
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
 | wp/s-scores | S (B-7 part 3) | docs/b2/briefs/s-scores.md | scoring/ route, answer_schema, compare, extract, scores, cli, scoring_files, sql_facts; records.py SCORES_COLUMNS; the scoring test files the brief names | building | - | 0 |
-| wp/l-metadata-graph | L (B-5 part 3) | docs/b2/briefs/l-metadata-graph.md | pharma_semantic/neo4j/; semantic/neo4j/; shared/tool_contract.py; agent/prompts.py; eval/config/arms.yaml; contracts/tools.md; tests/pharma_eval/test_tools.py | return check ok (CI 46116543611); in review | 60421d6 | 0 |
-| wp/r-bench-run | R (B-9 part 3) | docs/b2/briefs/r-bench-run.md | pharma_eval/bench.py; agent cli, cli_options, plan, manifest, runner; docs/pipeline.md, docs/walkthrough.md; tests/pharma_eval/; agent/ for deletions (not prompts.py) | test ratio pass (ruling 06:33Z), not pushed | 91c19e6 | 0 |
+| wp/l-metadata-graph | L (B-5 part 3) | docs/b2/briefs/l-metadata-graph.md | pharma_semantic/neo4j/; semantic/neo4j/; shared/tool_contract.py; agent/prompts.py; eval/config/arms.yaml; contracts/tools.md; tests/pharma_eval/test_tools.py | nit pass APPROVED at 3b144c5; asked to merge b2 | 3b144c5 | 0 |
+| wp/r-bench-run | R (B-9 part 3) | docs/b2/briefs/r-bench-run.md | pharma_eval/bench.py; agent cli, cli_options, plan, manifest, runner; docs/pipeline.md, docs/walkthrough.md; tests/pharma_eval/; agent/ for deletions (not prompts.py) | APPROVED at 1c47a99; asked to merge b2 | 1c47a99 | 0 |
 | wp/q-check-rerun | Q (B-4 tooling, validator part 4) | docs/b2/briefs/q-check-rerun.md | scripts/b2/check_questions.py, its test | Blocked, BLK-6: CI red at 7ff0eea only on the pinned duck import test | 7ff0eea | 0 |
 
 **Stage O3** started 2026-11-28T05:23:59Z at b2 361ab55. BLK-2 and BLK-3 are closed. The three open branches are behind b2 by code, so each needs one asked-for `git merge b2` after its review.
