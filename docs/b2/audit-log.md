@@ -333,6 +333,13 @@
   - **Test rows still owed:** The next branch that touches `tests/pharma_eval/test_scores_report.py` adds both.
     - A drift row with no arm drifting, which pins the "D excludes zero" part of the flag rule.
     - A two-section row that differs only by batch, which pins the batch half of the section key.
+- 2026-11-28T13:35:20Z Brief `r-report-layer` written: B-9 report part 3d, tables 7, 22 and 23, plus the two test rows owed from `r-report-failures`.
+  - **Rulings:**
+    - **Tool sets:** The layer call and data call sets follow design 11.1 word for word. A UC function call is a `uc_` tool other than `uc_describe`.
+    - **Tokens:** Cached tokens are cache reads. Uncached tokens are input tokens plus cache writes.
+    - **Fixed costs:** Fixed costs get a line with no number.
+    - **Placement:** Table 7 goes after table 6. Tables 22 and 23 go after table 21, in the D against N section.
+- Later (r-report-layer brief): Arm N's `get_reference`, `check_policy` and `trace_supply_exposure` are Neo4j layer tools, but design 11.1 counts only `get_context` and certified uses as N layer calls. Meanwhile, arm D's matching `uc_` tools do count. A design edit could make table 22 symmetric.
 - Later (r-report-failures round 2 review): `report.py:353` raises `ValueError` on an empty `genie_calls` cell. Today the cell is always filled.
 - Later (r-report-failures round 1 review): `report.py:359` uses `np.mean` where the brief asked for `_mean`.
 - Later (r-report-failures build): add a shared constant for the `"max_turns"` stop reason. `loop.py` writes it as a literal, and the F4 check repeats it.
