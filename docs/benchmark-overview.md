@@ -85,7 +85,7 @@ Each estimate below uses the B1S basis in section 5: 61 to 134 seconds and $0.29
 
 ## 8. Run plan
 
-The benchmark runs in four phases, so an early failure costs little. Each phase must pass its go rules before the next one starts. Every phase runs from one main commit, after every change is merged and reviewed. `scripts/runs/benchmark-phase.sh` runs every phase, chosen by `PHASE`. The [run log](runs/run-log.md) records each phase as it runs.
+The benchmark runs in four phases, so an early failure costs little. Each phase must pass its go rules before the next one starts. Every phase runs from one main commit, after every change is merged and reviewed. `pharma-bench run --plan` runs every phase from its plan file, and the live script `scripts/live/bench.py` starts it. The [run log](runs/run-log.md) records each phase as it runs.
 
 | Phase | Batch | Runs | Time | Cost | Approval asks for |
 |---|---|---|---|---|---|
@@ -98,7 +98,7 @@ The benchmark runs in four phases, so an early failure costs little. Each phase 
 ### Setup
 
 - **Start tag:** Main is tagged `b1-start-2026-11-26` before any deploy or run. That commit is `RUN_SHA`, and every phase runs from it.
-- **Arm D redeploy:** Before P0, two scripts redeploy arm D from the start tag. `scripts/runs/databricks-layer-dryrun.sh` compiles and dry-runs offline. `scripts/runs/databricks-layer-deploy.sh` then deploys live. Both source `scripts/runs/databricks-layer-gate.sh` for the start gate and the input checks. Each phase then checks the live Genie space before its first paid call. The user approves the dry run and the live deploy in two separate dialogs.
+- **Arm D redeploy:** Before P0, the live script `scripts/live/deploy_layers.py` redeploys arm D. Each phase then checks the live Genie space before its first paid call. The user approves the dry run and the live deploy in two separate dialogs.
 - **Run log:** The [Setup section](runs/run-log.md#setup) records the tag, both redeploy approvals and the Genie check.
 
 ### P0
@@ -167,6 +167,6 @@ The benchmark is fair when every arm gets the same questions, the same setup and
 - **Design:** `docs/analysis-plan.md`, `docs/evaluation.md`, `docs/knowledge-layers.md` and `docs/pipeline.md` on main hold the design.
 - **Steps and costs:** `docs/runbooks/eval-and-teardown.md` and `docs/runbooks/neo4j-aura.md` on main hold the steps and resource costs.
 - **Harness:** `eval/config/harness.yaml` and `eval/config/arms.yaml` on main hold the harness settings.
-- **Run plan:** `scripts/runs/benchmark-phase.sh` holds the exact phase steps, caps and checks.
+- **Run plan:** `pharma-bench run --plan` and `scripts/live/bench.py` hold the exact phase steps, caps and checks.
 - **Data figures:** `data/manifest.json` and `data/load-logs/` in this repo give the row counts and load times.
 - **Cost figures:** The B1S slice's `runs.jsonl` gives the per-arm run time and token cost. `docs/freeze/B1-slice.md` records that slice.
