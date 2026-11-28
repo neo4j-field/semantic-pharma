@@ -93,7 +93,7 @@ def holm(pvalues: Sequence[float]) -> list[float]:
 
 def h2_outcome(holm_passes: bool, low: float, high: float) -> str:
     """One of the four fixed H2 outcomes, from the Holm test and the 90% range."""
-    inside = -H2_MARGIN <= low and high <= H2_MARGIN
+    inside = low >= -H2_MARGIN and high <= H2_MARGIN
     if holm_passes:
         return "different but within the margin" if inside else "different"
     return "equivalent" if inside else "inconclusive"
@@ -181,8 +181,14 @@ def build_report(
     passes = {name: p < ALPHA for name, p in adjusted.items()}
     lines += ["", "## Table 2: paired gaps", ""]
     body = [
-        [name, _estimate(gap, boots[name]).cell(), f"{raw[name]:.4f}"]
-        + [f"{adjusted[name]:.4f}", "pass" if passes[name] else "fail", *_wtl(gap)]
+        [
+            name,
+            _estimate(gap, boots[name]).cell(),
+            f"{raw[name]:.4f}",
+            f"{adjusted[name]:.4f}",
+            "pass" if passes[name] else "fail",
+            *_wtl(gap),
+        ]
         for name, gap in gaps.items()
     ]
     header = ["gap", "mean [95% range]", "p", "Holm p", "Holm test"]

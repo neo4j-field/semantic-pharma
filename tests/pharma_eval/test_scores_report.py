@@ -300,7 +300,7 @@ def test_report_builds_tables_1_to_3_from_simulated_scores(tmp_path: Path) -> No
         tagged = gaps[name][:25]
         assert f"| {name} | 25 | {_cell(tagged)[0]} | {_wtl(tagged)} |" in table_3
     low, high = np.quantile(_cell(gaps["D - N"])[1], [0.05, 0.95])
-    inside = -0.10 <= low and high <= 0.10
+    inside = low >= -0.10 and high <= 0.10
     outcome = ["inconclusive", "equivalent", "different"]
     want = [*outcome, "different but within the margin"][2 * passes["D - N"] + inside]
     assert f'H2, D - N: "{want}".' in text
@@ -480,8 +480,9 @@ def _run_batch(root: Path, holdout_yaml: Path, results: Path) -> None:
 def test_holdout_batch_scores_offline(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """run, extract rows written directly and scores, end to end, on a batch with eval run Q1, holdout runs H1 and H2 and a governance holdout
-    H3 that queried its forbidden table."""
+    """run, extract rows written directly and scores, end to end, on a batch
+    with eval run Q1, holdout runs H1 and H2 and a governance holdout H3 that
+    queried its forbidden table."""
     questions = tmp_path / "holdout.yaml"
     questions.write_text(HOLDOUT_YAML + GOV_HOLDOUT)
     results = tmp_path / "B1"
