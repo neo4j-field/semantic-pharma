@@ -61,6 +61,7 @@ size estimate: 150 changed lines
 - **Result shapes, 16:19Z:** Add no new top-level `get_context` key.
   - **Semantic models:** Each metric row in `context_concepts` gains its model's name and `instructions`, read from the `SemanticModel` node that the `Metric` node's `model` names.
   - **Sandbox tables:** The policy rule that bars a status from reported numbers (POL-GOV-04) returns the tables that hold that status, through the existing policy read in `get_context` or `check_policy`. Use whichever path needs fewer lines.
+- **Ratio, 16:25:57Z:** The pinned test ratio check runs once a branch adds one source line, so this branch adds none. The sandbox status goes on each table's `context_tables` row as its `status`, which `get_context` passes through whole, in place of the POL-GOV-04 path above. All `src/` changes are reverted.
 - **Line budget, 16:19Z:** Try to pay for new `src/` and Cypher lines inside your fence. If the fast check still fails the semantic source budget, stop before you push and report the number. Do not cut a rule to fit.
 
 ## Key requirements
