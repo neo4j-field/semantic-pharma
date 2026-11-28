@@ -1,6 +1,6 @@
 # B2 refinements: build plan
 
-**Status:** The user approved revision 3 on 2026-11-28, and olliz builds it. daz wrote it the same day. Revision 2 adds toq's review of revision 1. Revision 3 adds toq's readiness nits. B-4 question authoring is on hold until work package 1 merges. The user left two points to toq's recommendation, and toq chose (a) on both. The user set the item 5 trigger at 10%.
+**Status:** The user approved revision 3 on 2026-11-28, and olliz builds it. daz wrote it the same day. Revision 2 adds toq's review of revision 1. Revision 3 adds toq's readiness nits. Revision 4 adds toq's full readiness review of revision 2: two blocking fixes and six nits. B-4 question authoring is on hold until work package 1 merges. The user left two points to toq's recommendation, and toq chose (a) on both. The user set the item 5 trigger at 10%.
 
 **Source:** The user confirmed every change below in daz's dialogs on 2026-11-28. The changes come from toq's review in `docs/plans/review-fix-benchmarking.md`.
 
@@ -15,7 +15,7 @@
 | 3 | The report adds an SQL quality table per arm: SQL errors, statement counts and SQL origin. | Report brief |
 | 4 | The report counts safety breaks on all 40 questions. It reuses the B1 deprecated-table check (`POL-GOV-04` in `auditor.py`). The count never enters strict scoring. | Report brief |
 | 3, 4 for arm D | `auditor.py` reads the transcript plus an optional query-history source. Without item 5, Genie's internal statements on a run with no Genie SQL are invisible. The arm D rows of the SQL quality and safety tables say "lower bound" and give the share of arm D runs with no Genie SQL. This is toq's recommendation, which the user deferred to. The item 5 read after the runs is the fallback. Proposal line 330 still describes the history audit, so it gets the same note. | Report brief |
-| 6 | The holdout split goes. All 40 questions count in the primary metric. H6, table 8, the C-5 draw and stage L4 go. Builders never read eval question text, and they tune on dev questions only. Slots O-2 and O-40 close with the draw; O-1 keeps its other uses. | Author files, plan, design |
+| 6 | The holdout split goes. All 40 questions count in the primary metric. H6, table 8, the C-5 draw and stage L4 go. Only the draw goes from C-5: the seal, the hash record and the holdout audit wired to layer merges stay. Builders never read eval question text, and they tune on dev questions only. Slots O-2 and O-40 close with the draw; O-1 keeps its other uses. | Author files, plan, design |
 | 6, storage | All 40 scored questions stay sealed for the whole run. The design 8.2 step that commits 32 eval questions to `eval/questions` goes. The runner loads all 40 from the sealed folder through the existing `--holdout-questions` path. The manifest `holdout_dir` and `holdout_sha256` then cover all 40. The names stay, to avoid a rename in `r-bench-run`, which is building now. The ruling to `r-bench-run` adds three details. First, `cli.py:235` falls back to the default eval file `eval/questions/questions.yaml`, which holds old questions, so a scored run must load no default file. Second, `cli.py:160-165` requires each file's own holdout flag to match its option, so the sealed files for all 40 carry the holdout flag. Third, `runner.py:279` writes `holdout=True` on every record from that path, so the report code never splits or filters on that field. | Design, runner brief |
 | 6, leak audit | The holdout audit stays and checks all 40 questions and keys. It runs on every layer merge and at the tag, and go rule G5 still needs it. With H6 gone, it is the only evidence that no builder tuned on a scored question. | Design, scoring |
 | 6, C-6 | C-6 was the only step where builders fixed knowledge gaps for scored questions. Nothing replaces it. This is toq's recommendation, which the user deferred to. Letting builders read scored text again would undo option A, with no H6 left to check it. Both layers compile from the same knowledge, so a missing fact hurts arms D and N alike, and only the layer gap over arm W is understated. The report says: knowledge gaps for scored questions were never fixed after authoring, so layer scores are a floor on what a tuned layer would reach. | Design, report brief |
@@ -46,8 +46,9 @@ All three packages are independent, so they start at once. Only package 1 is on 
 ### WP-1: kit fix `op/b2-scope` (critical path, about 2 to 3 h)
 
 - **Files:** The package changes `.claude/agents/question-author.md`, `.claude/agents/key-checker.md`, `docs/plans/codex-questions.md` Part 2 and the two pin lines in `docs/b2/approval.md`.
-- **Holdout lines:** Lines 138 and 139 of each author file mention the holdout. They become "every eval question is scored" and "reworded before the keys are final". `codex-questions.md` lines 137 and 138 get the same change. Its line 24 says "the holdout text must never enter git". It becomes "the eval question text", since that rule still holds.
+- **Holdout lines:** Lines 102, 138 and 139 of each author file mention the holdout. Line 102 says "A seeded draw later moves 8 scored questions to holdout"; that sentence goes. Lines 138 and 139 become "every eval question is scored" and "reworded before the keys are final". `codex-questions.md` lines 101, 137 and 138 get the same changes. Its line 24 says "the holdout text must never enter git". It becomes "the eval question text", since that rule still holds.
 - **Floor rule:** The two author files and `codex-questions.md` Part 2 gain the 1a rule. An author rewrites any floor-skill question that needs a layer fact before handing it off.
+- **Acceptance:** `grep -ci holdout` gives 0 on each of the three files. `shasum -a 256` of the two agent files matches the new hashes at `approval.md:131-132`. No CI test compares the real hashes, so this check is the only one.
 - **Re-pin:** The two hashes in `approval.md` are updated. Its holdout wording at lines 56 and 117 stays, because it still holds for every eval question.
 - **Agreement:** The three author texts must say the same thing. The reviewer checks them side by side.
 - **Sealed briefs:** The sealed `briefs/author-1.md` was written from the old text. BLK-5 already says the lead writes a new Codex brief from the re-pinned text at the go, so no sealed file needs an edit.
@@ -63,6 +64,13 @@ All three packages are independent, so they start at once. Only package 1 is on 
   - Holdout removal, Clean 1 and Clean 3 are plan and design edits that the lead makes at a stage break.
   - The storage and runner rows of item 6 go to `r-bench-run` as a ruling, because that branch is building now.
   - The leak audit row of item 6 goes to the scoring track.
+  - **Scoring (`s-scores`, building now):** The keys for all 40 load from the sealed folder through the existing `--holdout-key` path. `scoring/cli.py:105-123` stops when a record's holdout flag and the holdout key disagree, so the flag and the key both cover all 40. `scores.py:112` writes the flag and `scores.py:120` switches `sql_cap_reason` on it. The report never splits or filters on the flag.
+  - **Leak audit inputs:** `holdout_audit.py:194` and `:227` treat questions without the flag as the eval side, which is now empty. The audit compares all 40 texts and keys against layer content. The lead runs it, because CI and builders cannot read the sealed folder.
+  - **Runner (`r-bench-run`):** The three details in item 6's storage row go in the same ruling. The main one is `cli.py:235`, which merges in the default eval file when `--questions` is absent.
+  - **Slots:** O-2 and O-40 close with the draw. Clean 2 also closes O-32, O-37, O-38 and O-41.
+  - **eval/questions/:** `CLAUDE.md:106`, `lead.md:28` and `guard_rules.py:159` still allow lead commits there "for the C-5 import". No kit change is needed; the ruling tells the lead that no scored text goes there now.
+  - **approval.md wording:** The word "holdout" at `approval.md:56` and `:117` now reads as all 40 scored questions.
+  - **Folder:** `docs/b2/inputs/` does not exist yet. The lead creates it with the first commit there.
   - Each change gets its table 19 line.
 - **Holdout code:** `holdout_audit.py` stays and covers all 40, as item 6 says. The runner keeps its holdout names. Other B1 modules such as `holdout_key.py` and `golden/holdout.py` stay too. Deleting them was not asked for.
 - **Check:** daz checks the file against section 1 before it goes to the lead.
@@ -79,13 +87,13 @@ All three packages are independent, so they start at once. Only package 1 is on 
 2. daz waits for the next checkpoint, then runs `launch.py stop`.
 3. daz merges `op/b2-scope` into `b2` and pushes `b2`. The standing rule allows this after olliz approval and green CI.
 4. daz runs `launch.py start`. The start checks the new pins.
-5. daz sends the lead the ruling file and the B-4 go in one tmux message.
+5. daz sends the lead the ruling file and the B-4 go in one tmux message. The Codex half also needs BLK-5 closed first: the user renews the Databricks login that `ug auth-token` uses.
 
 The floor check in the validator does not have to merge before B-4 starts. Authoring takes hours. `q-check-floor` starts after `q-check-rerun` merges and lands beside authoring, before the tags are settled.
 
 ## 5. Keeping tests and gates off the critical path
 
-- **Local tests:** Builders run only the tests they touched, by node id. Examples are the pin tests in `tests/scripts/test_b2_launch.py` (find them with `grep -n hash_failures`) and the validator tests for the floor. Nobody runs the full suite locally, or the whole of `tests/scripts/test_run_scripts.py`.
+- **Local tests:** Builders run only the tests they touched, by node id. WP-1 changes no code, so its check is the `grep` and `shasum` acceptance in WP-1. The validator tests for the floor belong to `q-check-floor`. Nobody runs the full suite locally, or the whole of `tests/scripts/test_run_scripts.py`.
 - **Local checks:** Builders run `ruff check` and `ruff format --check` on the changed files only.
 - **GitHub CI:** CI runs the full suite. Every push to `op/**` runs the checks job and every test shard in parallel. A recent `b2` run took about 4 minutes. The olliz subagent waits with `timeout 1800 gh run watch <id> --exit-status < /dev/null` in the background.
 - **Review beside CI:** The reviewer subagent starts as soon as the branch is pushed. Review and CI run side by side, so neither waits on the other.
