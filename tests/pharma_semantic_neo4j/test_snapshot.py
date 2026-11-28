@@ -20,22 +20,22 @@ from pharma_semantic.neo4j.snapshot import (
 from .conftest import FakeGraph
 
 NODES: dict[str, list[dict[str, Any]]] = {
-    "Material": [
-        {"props": {"id": "RM-221", "name": "API", "type": "RAW"}},
-        {"props": {"id": "FG-1001", "name": 'Pack\'s "30"', "type": "FG", "x": None}},
+    "MedicinalProduct": [
+        {"props": {"name": "LACRIVIA", "type": "RAW"}},
+        {"props": {"name": 'Pack\'s "30"', "type": "FG", "x": None}},
     ],
     "Concept": [
         {"props": {"id": "supplier", "name": "Supplier", "aliases": ["vendor"]}}
     ],
 }
 RELS: dict[str, list[dict[str, Any]]] = {
-    "COMPONENT_OF": [
+    "APPROVED_SUBSTITUTE": [
         {
-            "source": "RM-221",
-            "target": "FG-1001",
+            "source": "LACRIVIA",
+            "target": 'Pack\'s "30"',
             "props": {"effFrom": Date(2024, 1, 1)},
         },
-        {"source": "RM-300", "target": "FG-1001", "props": {"qtyPer": 1.5}},
+        {"source": "OCULON", "target": "LACRIVIA", "props": {"qtyPer": 1.5}},
     ],
 }
 CONCEPT_RELS = [
@@ -56,7 +56,7 @@ def graph(shuffle: random.Random | None = None) -> FakeGraph:
             "snapshot_nodes": lambda p: order(NODES.get(p["label"], [])),
             "snapshot_relationships": lambda p: (
                 order(RELS.get(p["type"], []))
-                if (p["start"], p["end"]) == ("Material", "Material")
+                if (p["start"], p["end"]) == ("MedicinalProduct", "MedicinalProduct")
                 else []
             ),
             "snapshot_concept_relationships": lambda p: order(CONCEPT_RELS),
@@ -76,12 +76,12 @@ def test_export_text() -> None:
     lines = export(graph()).text.splitlines()
     assert lines[0] == HEADER
     assert (
-        "CREATE (:Material {id: 'FG-1001', name: 'Pack\\'s \\\"30\\\"', type: 'FG'});"
-        in lines
+        "CREATE (:MedicinalProduct {name: 'Pack\\'s \\\"30\\\"', type: 'FG'});" in lines
     )
     assert (
-        "MATCH (a:Material {id: 'RM-221'}), (b:Material {id: 'FG-1001'}) "
-        "CREATE (a)-[:COMPONENT_OF {effFrom: date('2024-01-01')}]->(b);"
+        "MATCH (a:MedicinalProduct {name: 'LACRIVIA'}), "
+        "(b:MedicinalProduct {name: 'Pack\\'s \\\"30\\\"'}) "
+        "CREATE (a)-[:APPROVED_SUBSTITUTE {effFrom: date('2024-01-01')}]->(b);"
     ) in lines
     assert (
         "MATCH (a:Concept {id: 'supplier'}), (b:Concept {id: 'material'}) "
@@ -95,11 +95,11 @@ def test_export_text() -> None:
 
 def test_snapshot_changes_with_content() -> None:
     before = export(graph()).sha256
-    NODES["Material"].append({"props": {"id": "RM-999"}})
+    NODES["MedicinalProduct"].append({"props": {"name": "RM-999"}})
     try:
         assert export(graph()).sha256 != before
     finally:
-        NODES["Material"].pop()
+        NODES["MedicinalProduct"].pop()
 
 
 @pytest.mark.parametrize(

@@ -15,7 +15,7 @@ from pharma_semantic.neo4j import cli, cypher
 from pharma_semantic.neo4j.cli import main, serve
 from pharma_semantic.neo4j.config import Neo4jSettings, SettingsError
 
-from .conftest import FIXTURES, FakeGraph
+from .conftest import FakeGraph
 
 
 def test_settings_from_env() -> None:
@@ -33,13 +33,14 @@ def test_settings_from_env() -> None:
         Neo4jSettings.from_env({"NEO4J_URI": "x", "NEO4J_USERNAME": "u"})
 
 
+REFERENCE_ROWS = {
+    "reference_sets": [{"name": "channels", "kind": "imported"}],
+    "reference_imported": [{"data": json.dumps({"code": "RET"}), "ordinal": 0}],
+}
+
+
 def test_serve_answers_json_lines() -> None:
-    graph = FakeGraph(
-        {
-            "reference_sets": [{"name": "channels", "kind": "warehouse"}],
-            "reference_channels": [{"code": "RET", "name": "Retail"}],
-        }
-    )
+    graph = FakeGraph(REFERENCE_ROWS)
     lines = io.StringIO(
         "\n".join(
             [
@@ -55,7 +56,7 @@ def test_serve_answers_json_lines() -> None:
     out = io.StringIO()
     serve(graph, lines, out)
     answers = [json.loads(line) for line in out.getvalue().splitlines()]
-    assert answers[0]["result"] == [{"code": "RET", "name": "Retail"}]
+    assert answers[0]["result"] == [{"code": "RET"}]
     assert answers[0]["meta"]["rows_returned"] == 1
     assert "error" not in answers[0]
     assert answers[1] == {
@@ -67,12 +68,7 @@ def test_serve_answers_json_lines() -> None:
 
 
 def test_serve_survives_a_non_string_tool_name() -> None:
-    graph = FakeGraph(
-        {
-            "reference_sets": [{"name": "channels", "kind": "warehouse"}],
-            "reference_channels": [{"code": "RET", "name": "Retail"}],
-        }
-    )
+    graph = FakeGraph(REFERENCE_ROWS)
     lines = io.StringIO(
         "\n".join(
             [
@@ -90,7 +86,7 @@ def test_serve_survives_a_non_string_tool_name() -> None:
     assert len(answers) == 3
     assert answers[0]["error"] == "unknown tool ['get_reference']"
     assert answers[1]["error"].startswith("unknown tool")
-    assert answers[2]["result"] == [{"code": "RET", "name": "Retail"}]
+    assert answers[2]["result"] == [{"code": "RET"}]
 
 
 @pytest.mark.parametrize(
@@ -135,12 +131,3 @@ def test_commands_without_connection_settings_exit_2(
         monkeypatch.delenv(name, raising=False)
     assert main(["snapshot", "--out", "unused.cypher"]) == 2
     assert "NEO4J_URI" in capsys.readouterr().err
-
-
-def test_build_with_missing_data_exits_2(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    code = main(["build", "--dry-run", "--data", str(tmp_path),
-                 "--manifest", str(FIXTURES / "manifest.json")])  # fmt: skip
-    assert code == 2
-    assert capsys.readouterr().err.startswith("pharma-neo: ")

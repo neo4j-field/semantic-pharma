@@ -158,86 +158,8 @@ MATCH (n:SqlStep)
 WHERE n.id IS NULL OR NOT n.id IN $keys
 DETACH DELETE n
 
-// name: prune_Material
-CYPHER 25
-MATCH (n:Material)
-WHERE n.id IS NULL OR NOT n.id IN $keys
-DETACH DELETE n
-
-// name: prune_Supplier
-CYPHER 25
-MATCH (n:Supplier)
-WHERE n.id IS NULL OR NOT n.id IN $keys
-DETACH DELETE n
-
-// name: prune_Plant
-CYPHER 25
-MATCH (n:Plant)
-WHERE n.id IS NULL OR NOT n.id IN $keys
-DETACH DELETE n
-
-// name: prune_DistributionCenter
-CYPHER 25
-MATCH (n:DistributionCenter)
-WHERE n.id IS NULL OR NOT n.id IN $keys
-DETACH DELETE n
-
-// name: prune_Wholesaler
-CYPHER 25
-MATCH (n:Wholesaler)
-WHERE n.id IS NULL OR NOT n.id IN $keys
-DETACH DELETE n
-
-// name: prune_PackagedProduct
-CYPHER 25
-MATCH (n:PackagedProduct)
-WHERE n.ndc11 IS NULL OR NOT n.ndc11 IN $keys
-DETACH DELETE n
-
 // name: prune_MedicinalProduct
 CYPHER 25
 MATCH (n:MedicinalProduct)
 WHERE n.name IS NULL OR NOT n.name IN $keys
-DETACH DELETE n
-
-// name: prune_TherapeuticMarket
-CYPHER 25
-MATCH (n:TherapeuticMarket)
-WHERE n.name IS NULL OR NOT n.name IN $keys
-DETACH DELETE n
-
-// name: prune_Channel
-CYPHER 25
-MATCH (n:Channel)
-WHERE n.code IS NULL OR NOT n.code IN $keys
-DETACH DELETE n
-
-// name: prune_CoverageTier
-CYPHER 25
-MATCH (n:CoverageTier)
-WHERE n.code IS NULL OR NOT n.code IN $keys
-DETACH DELETE n
-
-// name: prune_RejectCode
-CYPHER 25
-MATCH (n:RejectCode)
-WHERE n.code IS NULL OR NOT n.code IN $keys
-DETACH DELETE n
-
-// name: prune_RejectGroup
-CYPHER 25
-MATCH (n:RejectGroup)
-WHERE n.name IS NULL OR NOT n.name IN $keys
-DETACH DELETE n
-
-// name: prune_Territory
-CYPHER 25
-MATCH (n:Territory)
-WHERE n.id IS NULL OR NOT n.id IN $keys
-DETACH DELETE n
-
-// name: prune_District
-CYPHER 25
-MATCH (n:District)
-WHERE n.id IS NULL OR NOT n.id IN $keys
 DETACH DELETE n

@@ -13,7 +13,6 @@ from pharma_semantic.neo4j.tools import (
     normalize_table_name,
     purpose_categories,
 )
-from pharma_semantic.shared.tool_contract import ARM_N_TOOLS
 
 from ..conftest import AS_OF, FakeGraph
 from .conftest import (
@@ -192,7 +191,7 @@ def test_read_timeout_becomes_a_tool_error() -> None:
     assert "error" in out.to_dict()
 
 
-@pytest.mark.parametrize("tool", ARM_N_TOOLS)
+@pytest.mark.parametrize("tool", ["get_context", "get_reference", "check_policy"])
 def test_non_object_input_is_an_error(tool: str) -> None:
     handler = NeoTools(FakeGraph(), as_of=AS_OF).registry()[tool]
     out = handler(["not", "an", "object"])  # type: ignore[arg-type]

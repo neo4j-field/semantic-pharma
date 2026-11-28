@@ -2,6 +2,12 @@
 
 This folder holds the Cypher files of the arm N layer. `pharma-neo render` writes `schema.cypher` and `load_*.cypher` from `src/pharma_semantic/neo4j/model.py`. The load files group node upserts, relationship upserts and pruning statements. `tools.cypher`, `checks.cypher` and `snapshot.cypher` are written by hand.
 
+## What the graph holds
+
+The graph holds metadata only: the catalog of tables and columns, the shared knowledge and the imported reference sets. The build reads no row from a Fabric or Databricks source table. A warehouse reference set is a `ReferenceSet` node with its source table, key, fields and join, and no rows.
+
+Arm N has three tools: `get_context`, `get_reference` and `check_policy`. `get_reference` returns an imported set's rows, and for a warehouse set the table to query.
+
 ## What get_context reads from the graph
 
 `get_context` reads these facts with the named statements in `tools.cypher`. `contracts/tools.md` gives the full result shape.
@@ -27,7 +33,7 @@ The same failure can happen when one entry takes a name that another entry gives
 
 ## An id change that keeps its name needs one too
 
-The reverse case fails as well. Suppose a Concept or DataProduct gets a new `id` in the knowledge but keeps its `name`. The load MERGEs on the new id, so it creates a second node with the same name. The node with the old id still holds that name, because the prune step runs last. In `src/pharma_semantic/neo4j/build.py:93`, `load` calls `prune` only after every load batch. The `concept_name_unique` or `data_product_name_unique` constraint then fails, and the build stops before the prune can remove the old node.
+The reverse case fails as well. Suppose a Concept or DataProduct gets a new `id` in the knowledge but keeps its `name`. The load MERGEs on the new id, so it creates a second node with the same name. The node with the old id still holds that name, because the prune step runs last. In `src/pharma_semantic/neo4j/build.py:90`, `load` calls `prune` only after every load batch. The `concept_name_unique` or `data_product_name_unique` constraint then fails, and the build stops before the prune can remove the old node.
 
 ## Rebuild from empty
 

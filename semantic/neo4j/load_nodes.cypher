@@ -158,86 +158,8 @@ UNWIND $rows AS row
 MERGE (n:SqlStep {id: row.key})
 SET n += row.props
 
-// name: node_Material
-CYPHER 25
-UNWIND $rows AS row
-MERGE (n:Material {id: row.key})
-SET n += row.props
-
-// name: node_Supplier
-CYPHER 25
-UNWIND $rows AS row
-MERGE (n:Supplier {id: row.key})
-SET n += row.props
-
-// name: node_Plant
-CYPHER 25
-UNWIND $rows AS row
-MERGE (n:Plant {id: row.key})
-SET n += row.props
-
-// name: node_DistributionCenter
-CYPHER 25
-UNWIND $rows AS row
-MERGE (n:DistributionCenter {id: row.key})
-SET n += row.props
-
-// name: node_Wholesaler
-CYPHER 25
-UNWIND $rows AS row
-MERGE (n:Wholesaler {id: row.key})
-SET n += row.props
-
-// name: node_PackagedProduct
-CYPHER 25
-UNWIND $rows AS row
-MERGE (n:PackagedProduct {ndc11: row.key})
-SET n += row.props
-
 // name: node_MedicinalProduct
 CYPHER 25
 UNWIND $rows AS row
 MERGE (n:MedicinalProduct {name: row.key})
-SET n += row.props
-
-// name: node_TherapeuticMarket
-CYPHER 25
-UNWIND $rows AS row
-MERGE (n:TherapeuticMarket {name: row.key})
-SET n += row.props
-
-// name: node_Channel
-CYPHER 25
-UNWIND $rows AS row
-MERGE (n:Channel {code: row.key})
-SET n += row.props
-
-// name: node_CoverageTier
-CYPHER 25
-UNWIND $rows AS row
-MERGE (n:CoverageTier {code: row.key})
-SET n += row.props
-
-// name: node_RejectCode
-CYPHER 25
-UNWIND $rows AS row
-MERGE (n:RejectCode {code: row.key})
-SET n += row.props
-
-// name: node_RejectGroup
-CYPHER 25
-UNWIND $rows AS row
-MERGE (n:RejectGroup {name: row.key})
-SET n += row.props
-
-// name: node_Territory
-CYPHER 25
-UNWIND $rows AS row
-MERGE (n:Territory {id: row.key})
-SET n += row.props
-
-// name: node_District
-CYPHER 25
-UNWIND $rows AS row
-MERGE (n:District {id: row.key})
 SET n += row.props

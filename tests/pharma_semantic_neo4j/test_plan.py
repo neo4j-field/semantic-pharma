@@ -1,17 +1,12 @@
-"""The load plan: knowledge coverage, BOM validity and the parquet source."""
+"""The load plan: knowledge coverage and metadata only."""
 
 from __future__ import annotations
 
 import dataclasses
 import json
 import re
-from datetime import date
-from decimal import Decimal
 from pathlib import Path
-from typing import Any
 
-import pyarrow as pa
-import pyarrow.parquet as pq
 import pytest
 
 from pharma_semantic.neo4j import cypher
@@ -19,21 +14,10 @@ from pharma_semantic.neo4j.build import BuildInputs, build_plan
 from pharma_semantic.neo4j.catalog import table_aliases
 from pharma_semantic.neo4j.model import NODE_KEYS, REL_SPECS, LoadPlan, PlanError
 from pharma_semantic.neo4j.reference import ReferenceDataError
-from pharma_semantic.neo4j.sources import MemorySource, ParquetSource, SourceError
-from pharma_semantic.neo4j.supply import SUPPLY_TABLES, compile_supply
 from pharma_semantic.shared.knowledge import load_knowledge
-from pharma_semantic.shared.manifest import Catalog, Manifest
+from pharma_semantic.shared.manifest import Manifest
 
 from .conftest import make_inputs, rename_concept
-
-SUPPLY_LABELS = {
-    "Material",
-    "Supplier",
-    "Plant",
-    "DistributionCenter",
-    "Wholesaler",
-    "PackagedProduct",
-}
 
 
 def keys(plan: LoadPlan, label: str) -> set[object]:
@@ -154,9 +138,6 @@ def test_knowledge_relationships_resolve(inputs: BuildInputs, plan: LoadPlan) ->
     assert counts["APPLIES_TO:Policy->Role"] == sum(
         len(p.applies_to_roles) for p in kb.policies
     )
-    # Only supply-network endpoints the fixture rows do not hold may be missing.
-    for line in plan.dangling():
-        assert any(f"no {label} " in line for label in SUPPLY_LABELS), line
 
 
 def test_table_status_and_replacements(inputs: BuildInputs, plan: LoadPlan) -> None:
@@ -214,99 +195,10 @@ def test_missing_reference_import_fails(inputs: BuildInputs) -> None:
         manifest=inputs.manifest,
         kb=inputs.kb,
         catalog=inputs.catalog,
-        source=inputs.source,
         imported={},
     )
     with pytest.raises(ReferenceDataError, match="import-reference"):
         build_plan(empty)
-
-
-def test_bom_edges_split_on_validity(plan: LoadPlan) -> None:
-    current = {
-        (r["start"], r["end"]) for r in plan.rel_rows("COMPONENT_OF:Material->Material")
-    }
-    expired = plan.rel_rows("WAS_COMPONENT_OF:Material->Material")
-    assert [(r["start"], r["end"]) for r in expired] == [("RM-221", "FG-2001")]
-    assert expired[0]["props"]["effTo"] == date(2025, 12, 31)
-    # A future edge is loaded as current; the tools filter on effFrom.
-    assert ("RM-221", "FG-2002") in current
-    assert ("RM-221", "FG-2001") not in current
-
-
-def test_bom_edge_on_as_of_date_is_current() -> None:
-    plan = LoadPlan()
-    bom = {
-        "CHILD_MATERIAL_ID": "A",
-        "PARENT_MATERIAL_ID": "B",
-        "QTY_PER": 1,
-        "EFF_FROM": "2024-01-01",
-        "EFF_TO": "2026-09-30",
-    }
-    compile_supply(plan, MemorySource({SUPPLY_TABLES["bom"]: [bom]}), date(2026, 9, 30))
-    assert len(plan.rel_rows("COMPONENT_OF:Material->Material")) == 1
-    plan = LoadPlan()
-    compile_supply(plan, MemorySource({SUPPLY_TABLES["bom"]: [bom]}), date(2026, 10, 1))
-    assert len(plan.rel_rows("WAS_COMPONENT_OF:Material->Material")) == 1
-
-
-def test_same_edge_with_two_validity_windows_stays_two_edges() -> None:
-    plan = LoadPlan()
-    rows: list[dict[str, Any]] = [
-        {
-            "CHILD_MATERIAL_ID": "A",
-            "PARENT_MATERIAL_ID": "B",
-            "EFF_FROM": "2020-01-01",
-            "EFF_TO": "2022-12-31",
-        },
-        {
-            "CHILD_MATERIAL_ID": "A",
-            "PARENT_MATERIAL_ID": "B",
-            "EFF_FROM": "2023-01-01",
-            "EFF_TO": None,
-        },
-    ]
-    compile_supply(plan, MemorySource({SUPPLY_TABLES["bom"]: rows}), date(2026, 9, 30))
-    assert len(plan.rel_rows("WAS_COMPONENT_OF:Material->Material")) == 1
-    assert len(plan.rel_rows("COMPONENT_OF:Material->Material")) == 1
-
-
-def test_parquet_source_reads_bom(manifest: Manifest, tmp_path: Path) -> None:
-    entry = Catalog(manifest).table(SUPPLY_TABLES["bom"])
-    assert entry is not None
-    path = tmp_path / entry.path
-    path.parent.mkdir(parents=True)
-    pq.write_table(
-        pa.table(
-            {
-                "CHILD_MATERIAL_ID": ["RM-1", "RM-1"],
-                "PARENT_MATERIAL_ID": ["FG-1", "FG-2"],
-                "QTY_PER": pa.array(
-                    [Decimal("1.5"), Decimal("2.0")], type=pa.decimal128(9, 3)
-                ),
-                "EFF_FROM": [date(2024, 1, 1), date(2020, 1, 1)],
-                "EFF_TO": [None, date(2021, 1, 1)],
-            }
-        ),
-        path,
-    )
-    source = ParquetSource(manifest, tmp_path)
-    rows = source.rows(SUPPLY_TABLES["bom"])
-    assert rows[0]["QTY_PER"] == 1.5
-    assert rows[0]["EFF_TO"] is None
-    assert rows[1]["EFF_TO"] == date(2021, 1, 1)
-    # The other supply tables have no parquet file here, so plan from the BOM rows.
-    plan = LoadPlan()
-    compile_supply(plan, MemorySource({SUPPLY_TABLES["bom"]: rows}), date(2026, 9, 30))
-    assert [r["end"] for r in plan.rel_rows("COMPONENT_OF:Material->Material")] == [
-        "FG-1"
-    ]
-    assert [r["end"] for r in plan.rel_rows("WAS_COMPONENT_OF:Material->Material")] == [
-        "FG-2"
-    ]
-    with pytest.raises(SourceError, match="does not exist"):
-        source.rows(SUPPLY_TABLES["material"])
-    with pytest.raises(SourceError, match="not in the manifest"):
-        source.rows("nope.nope")
 
 
 def test_plan_rejects_undeclared_shapes() -> None:
@@ -314,9 +206,9 @@ def test_plan_rejects_undeclared_shapes() -> None:
     with pytest.raises(PlanError):
         plan.node("Nope", "x")
     with pytest.raises(PlanError):
-        plan.rel("SUPPLIES", "Material", "a", "Supplier", "b")
+        plan.rel("NOPE", "Metric", "a", "Concept", "b")
     with pytest.raises(PlanError):
-        plan.rel("COMPONENT_OF", "Material", "a", "Material", "b")
+        plan.rel("MEASURES", "Concept", "a", "Metric", "b")
 
 
 def test_table_aliases(manifest: Manifest) -> None:

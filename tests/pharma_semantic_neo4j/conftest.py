@@ -1,8 +1,7 @@
 """Fixtures for the Neo4j knowledge layer.
 
-The knowledge comes from the repo, the catalog and the imported reference rows from
-the shared test fixtures, and the supply network from a small in-memory copy built
-around the worked example: RM-221 reaches FG-1001 in 50 days.
+The knowledge comes from the repo, and the catalog and the imported reference rows
+from the shared test fixtures.
 
 ``FakeGraph`` stands in for Neo4j. It only accepts statements from the committed
 Cypher files, checks that every ``$parameter`` they use is passed, and answers
@@ -25,8 +24,6 @@ from pharma_semantic.neo4j import cypher
 from pharma_semantic.neo4j.build import BuildInputs, build_plan
 from pharma_semantic.neo4j.catalog import ManifestCatalogReader
 from pharma_semantic.neo4j.model import LoadPlan
-from pharma_semantic.neo4j.sources import MemorySource
-from pharma_semantic.neo4j.supply import COMMERCIAL_TABLES, SUPPLY_TABLES
 from pharma_semantic.shared.knowledge import KnowledgeBase, load_knowledge
 from pharma_semantic.shared.manifest import Manifest, load_manifest
 from pharma_semantic.shared.reference import import_reference, load_imported
@@ -42,149 +39,6 @@ def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line(
         "markers", "docker: needs a local Docker daemon to run a Neo4j container"
     )
-
-
-def _d(text: str) -> date:
-    return date.fromisoformat(text)
-
-
-def supply_tables() -> dict[str, list[dict[str, Any]]]:
-    """Source rows for the supply network and commercial reference tables."""
-    s, c = SUPPLY_TABLES, COMMERCIAL_TABLES
-    material = [
-        ("RM-221", "Cyclosporine API", "RAW"),
-        ("RM-300", "Buffer salt", "RAW"),
-        ("CMP-310", "Cyclosporine premix", "COMPONENT"),
-        ("SEMI-031", "Emulsion bulk", "SEMI"),
-        ("SEMI-044", "Sterile emulsion bulk", "SEMI"),
-        ("FILL-501", "Filled single-use vial", "FILL"),
-        ("FG-1001", "LACRIVIA 0.05% 30 vials", "FG"),
-        ("FG-1002", "LACRIVIA 0.05% 60 vials", "FG"),
-        ("FG-2001", "OCULON 5 mL", "FG"),
-        ("FG-2002", "OCULON 10 mL", "FG"),
-        ("FG-3001", "CYCLOSPORINE OS 30 vials", "FG"),
-    ]
-    bom = [
-        # child, parent, eff_from, eff_to
-        ("RM-221", "CMP-310", "2024-01-01", None),
-        ("RM-300", "CMP-310", "2024-01-01", None),
-        ("CMP-310", "SEMI-031", "2024-01-01", None),
-        ("SEMI-031", "SEMI-044", "2024-01-01", None),
-        ("SEMI-044", "FILL-501", "2024-01-01", None),
-        ("FILL-501", "FG-1001", "2024-01-01", None),
-        ("FILL-501", "FG-1002", "2024-01-01", None),
-        ("RM-300", "FG-3001", "2024-01-01", None),
-        # ended before the as-of date: loaded as WAS_COMPONENT_OF
-        ("RM-221", "FG-2001", "2023-01-01", "2025-12-31"),
-        # not valid yet on the as-of date
-        ("RM-221", "FG-2002", "2027-01-01", None),
-    ]
-    xref = [
-        ("FG-1001", "70001-0101-30"),
-        ("FG-1002", "70001-0101-60"),
-        ("FG-2001", "70001-0201-05"),
-        ("FG-2002", "70001-0201-10"),
-        ("FG-3001", "70001-0301-30"),
-    ]
-    supplier_material = [
-        ("S-104", "RM-221", "Y", "Y"),
-        ("S-105", "RM-221", "N", "N"),
-        ("S-104", "RM-300", "Y", "Y"),
-        ("S-106", "RM-300", "Y", "N"),
-        ("S-201", "CMP-310", "Y", "Y"),
-        ("S-202", "CMP-310", "Y", "N"),
-        ("S-301", "SEMI-044", "Y", "Y"),
-    ]
-    product = [
-        ("70001010130", "LACRIVIA 0.05% 30X0.4ML", "LACRIVIA", "CYCLOSPORINE"),
-        ("70001010160", "LACRIVIA 0.05% 60X0.4ML", "LACRIVIA", "CYCLOSPORINE"),
-        ("70001020105", "OCULON 5ML", "OCULON", "LIFITEGRAST"),
-        ("70001030130", "CYCLOSPORINE OS 30X0.4ML", "CYCLOSPORINE OS", "CYCLOSPORINE"),
-    ]
-    return {
-        s["material"]: [
-            {"MATERIAL_ID": m, "MATERIAL_DESC": n, "MATERIAL_TYP": t, "PACK_SZ": None}
-            for m, n, t in material
-        ],
-        s["bom"]: [
-            {
-                "CHILD_MATERIAL_ID": child,
-                "PARENT_MATERIAL_ID": parent,
-                "QTY_PER": 1.0,
-                "EFF_FROM": _d(eff_from),
-                "EFF_TO": _d(eff_to) if eff_to else None,
-            }
-            for child, parent, eff_from, eff_to in bom
-        ],
-        s["ndc_xref"]: [{"MATERIAL_ID": m, "NDC": n} for m, n in xref],
-        s["supplier"]: [
-            {
-                "SUPPLIER_ID": sid,
-                "SUPPLIER_NM": f"Supplier {sid}",
-                "COUNTRY": "IN",
-                "TIER": 1,
-            }
-            for sid in ("S-104", "S-105", "S-106", "S-201", "S-202", "S-301")
-        ],
-        s["supplier_material"]: [
-            {"SUPPLIER_ID": sid, "MATERIAL_ID": m, "QUALIFIED_FLG": q, "PRIMARY_FLG": p}
-            for sid, m, q, p in supplier_material
-        ],
-        s["plant"]: [{"PLANT_ID": "PL-01", "PLANT_NM": "Fill site", "COUNTRY": "US"}],
-        s["plant_material"]: [
-            {"PLANT_ID": "PL-01", "MATERIAL_ID": m} for m in ("FG-1001", "FG-1002")
-        ],
-        s["dc"]: [
-            {"DC_ID": dc, "DC_NM": dc.title(), "REGION": dc.split("-")[1]}
-            for dc in ("DC-EAST", "DC-CENTRAL", "DC-WEST")
-        ],
-        s["dc_inv"]: [{"DC_ID": "DC-EAST", "MATERIAL_ID": "FG-1001"}],
-        s["wholesaler"]: [
-            {"WHSLR_ID": "W-1", "WHSLR_NM": "Wholesaler 1", "REGION": "EAST"}
-        ],
-        s["wholesaler_ship"]: [{"DC_ID": "DC-EAST", "WHSLR_ID": "W-1"}],
-        c["product"]: [
-            {
-                "prod_ndc11": n,
-                "pack_desc": p,
-                "brand_nm": b,
-                "molecule": m,
-                "co_flg": "Y",
-            }
-            for n, p, b, m in product
-        ],
-        c["market"]: [
-            {
-                "mkt_def": "DRY EYE",
-                "prod_ndc11": n,
-                "eff_from": _d("2024-01-01"),
-                "eff_to": None,
-                "src_file": "mkt_def_2024.csv",
-            }
-            for n in ("70001010130", "70001020105", "70001030130")
-        ],
-        c["reject_code"]: [
-            {
-                "rej_rsn_cd": "75",
-                "rej_desc": "Prior authorization required",
-                "rej_grp": "ACCESS",
-            },
-            {
-                "rej_rsn_cd": "70",
-                "rej_desc": "Product not covered",
-                "rej_grp": "ACCESS",
-            },
-        ],
-        c["channel"]: [
-            {"chnl_cd": "RET", "chnl_nm": "Retail"},
-            {"chnl_cd": "MO", "chnl_nm": "Mail order"},
-        ],
-        c["coverage_tier"]: [{"cvg_tier": "T1", "cvg_tier_desc": "Preferred"}],
-        c["territory"]: [
-            {"terr_id": "T-101", "terr_nm": "Boston", "district_id": "D-10"},
-            {"terr_id": "T-102", "terr_nm": "Hartford", "district_id": "D-10"},
-        ],
-    }
 
 
 @pytest.fixture
@@ -212,7 +66,6 @@ def make_inputs(root: Path) -> BuildInputs:
         manifest=manifest,
         kb=kb,
         catalog=ManifestCatalogReader(manifest),
-        source=MemorySource(supply_tables()),
         imported=load_imported(kb),
     )
 
