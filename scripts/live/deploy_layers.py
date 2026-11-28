@@ -2,8 +2,10 @@
 
 It takes no argument. After guard.require_ready() it refuses the shared
 warehouse, as the configured warehouse or as the Genie space's, before any
-write. It then runs the whole Databricks deploy with every input path absolute
-under the repository root. A failed deploy exits nonzero before the key check.
+write. It then runs the Databricks deploy as four calls, with every input path
+absolute under the repository root: the build phase, the metadata phase, the
+domains and the Genie space. The knowledge pages stay out. A failed call exits
+nonzero before any later call and the key check.
 
 The live key check reads each question under the sealed question-author/ and
 codex/ folders and skips a dropped one. It runs each sql fact's query, as
@@ -73,6 +75,12 @@ SEALED_FOLDERS = ("question-author", "codex")
 OUT_DIR: Path = guard.B1_DONE.parent / "live-keycheck"
 SLOW_S = 30.0
 PLATFORMS = dict(zip(("databricks", "fabric"), DIALECTS, strict=True))
+DEPLOY_SELECTIONS = (
+    ("--only", "build"),
+    ("--only", "metadata"),
+    ("--section", "domains"),
+    ("--section", "genie"),
+)
 
 
 class QueryError(Exception):
@@ -199,8 +207,9 @@ def key_check(ctx: Context) -> int:
     return int(any(o.status == "fail" for o in outcomes))
 
 
-def deploy_argv() -> list[str]:
-    """The deploy command, with each default input path absolute under the root."""
+def deploy_argv() -> list[list[str]]:
+    """The deploy calls in order, each with every default input path absolute
+    under the root. No call runs the knowledge pages."""
     paths = {
         "--manifest": DEFAULT_MANIFEST,
         "--data": DEFAULT_DATA,
@@ -208,7 +217,8 @@ def deploy_argv() -> list[str]:
         "--dev-questions": DEFAULT_DEV_QUESTIONS,
     }
     pairs = [(flag, str(guard.ROOT / rel)) for flag, rel in paths.items()]
-    return ["deploy", *(part for pair in pairs for part in pair)]
+    inputs = [part for pair in pairs for part in pair]
+    return [["deploy", *inputs, *selection] for selection in DEPLOY_SELECTIONS]
 
 
 def main() -> None:
@@ -233,8 +243,9 @@ def main() -> None:
             f"deploy refused: Genie space {space_id} runs on {space_warehouse}, "
             "the shared warehouse"
         )
-    if code := cli.main(deploy_argv()):
-        sys.exit(f"deploy failed with exit code {code}")
+    for argv in deploy_argv():
+        if code := cli.main(argv):
+            sys.exit(f"deploy failed with exit code {code}")
     try:
         sys.exit(key_check(ctx))
     except InfraError as err:
