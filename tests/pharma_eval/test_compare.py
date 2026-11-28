@@ -65,9 +65,27 @@ def test_a_bad_fact_names_its_field(tmp_path: Path, field: str, bad: object) -> 
         load_answer_schema(path)
 
 
-@pytest.mark.parametrize(("name", "value", "holds"), [*CASES, ("units", None, False)])
+NUMBERS = _schema(
+    [],
+    _fact("ids", "set", [1, 2.5]),
+    _fact("ranks", "ranked_list", [3, 1]),
+    _fact("tags", "set", [" Alpha", 2]),
+)
+NUMBER_CASES = [
+    ("ids", [2.5, 1.0], True),
+    ("ids", ["1", 2.5], False),
+    ("ranks", [3.0, 1], True),
+    ("ranks", [1, 3], False),
+    ("tags", ["alpha ", 2.0], True),
+]
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "holds"), [*CASES, ("units", None, False), *NUMBER_CASES]
+)
 def test_each_fact_compares(name: str, value: KeyValue | None, holds: bool) -> None:
-    assert score_run(SCHEMA, HOLDING | {name: value}, []).holds[name] is holds
+    schema = NUMBERS if name in {"ids", "ranks", "tags"} else SCHEMA
+    assert score_run(schema, HOLDING | {name: value}, []).holds[name] is holds
 
 
 @pytest.mark.parametrize(

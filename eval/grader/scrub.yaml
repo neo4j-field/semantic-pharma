@@ -1,7 +1,7 @@
-# Terms scrubbed from the analyst answer before the blind grader sees it.
-# The grader prompt in grader_prompt.md is the original experiment 1 prompt, word for word.
-# The grader sees only the question, the check rule, the answer key and the scrubbed final answer.
-# It never sees the arm, the tool trail or the transcript.
+# Terms scrubbed from the analyst answer before the blind extractor sees it.
+# The extractor sees only the scrubbed final answer and each fact by position, with its
+# neutral prompt and type. It never sees the question, the check rule or the answer key,
+# nor the arm, the tool trail or the transcript.
 #
 # tools: every arm-specific tool name. Each one becomes "[tool]".
 # terms: words that name a semantic layer or its artifacts. Each one becomes "[source]".

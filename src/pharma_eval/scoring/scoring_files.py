@@ -37,7 +37,7 @@ def runs(results_dir: Path) -> list[RunRecord]:
 
 
 class _KeyEntry(BaseModel):
-    """One answer key entry. answer may be null; run_facts refuses that."""
+    """One answer key entry. answer may be null; sql_cap refuses that."""
 
     model_config = ConfigDict(frozen=True)
 

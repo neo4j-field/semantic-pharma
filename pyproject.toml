@@ -165,7 +165,6 @@ max-complexity = 10
 "src/pharma_eval/scoring/audit_evidence.py" = ["ANN401"]
 "src/pharma_eval/scoring/audit_history.py" = ["S608"]
 "src/pharma_eval/scoring/auditor.py" = ["ANN401"]
-"src/pharma_eval/scoring/grader.py" = ["ANN401"]
 "src/pharma_eval/scoring/report.py" = ["ANN401", "C901", "PLR0913"]
 "src/pharma_eval/scoring/scores.py" = ["ANN401"]
 "src/pharma_infra/core/databricks.py" = ["PLC0415"]
@@ -327,7 +326,6 @@ module = [
     # Files that fab2's open branches change.
     "tests.pharma_data.test_golden",
     "tests.pharma_data.test_holdout",
-    "tests.pharma_eval.test_grader",
     "tests.pharma_eval.test_harness_setup",
     "tests.pharma_eval.test_holdout_key",
     "tests.pharma_eval.test_questions",
