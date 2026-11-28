@@ -214,7 +214,7 @@ def context_policies(
 ) -> list[dict[str, Any]]:
     """The policies that restrict the context tables, through a table, a column
     or a table status, with the context tables each one restricts, plus every
-    policy that names no table or column.
+    policy that names a table status or no table or column.
 
     A policy that names no table or column, such as the agent operating limits,
     is always listed. ``status_tables`` lists the tables that hold a status the
