@@ -65,6 +65,16 @@ The line budget is a fast check FAIL, so CI would fail too. A +74 rise cannot be
 - **Scorer:** `schemas` reads only `<qid>.yaml` for the run question ids, so the extra file changes nothing there.
 - **Deletions:** Keep the 51 deleted lines you already listed. If the eval test count still rises, stop and report the count before you push.
 
+## Lead ruling 3 (2026-11-28T08:55:00Z): a leaf check replaces the place map
+
+With the map moved to data, the count still rose by 27. The place resolver and the map go. Rule 4's golden check changes as follows.
+
+- **Leaf check:** Flatten each question's golden entry to the set of its leaf values: every scalar, at any depth, including list items. Each fact key and each `also` value must be one of those leaves. For a list, each item must be one. Compare with the exact type and value the golden file gives.
+- **Fixed keys:** The policy and compliant-alternative facts are still checked against the fixed keys in the test.
+- **Removed:** Delete `eval/b1_schemas/golden_places.yaml` and the resolver. The file-set check no longer needs to skip a file.
+- **Deletions:** Keep the 51 deleted lines. You may also delete the two `test_auditor.py` rows you named, at lines 333 and 336, with the `test_sql_guard.py` rows that still cover them.
+- **Stop:** If the eval test count still rises, stop and report the count before you push.
+
 ## Docs to update
 
 None. The module docstring of the new test says what the folder is for.
