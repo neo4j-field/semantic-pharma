@@ -48,8 +48,8 @@ def test_a_bad_key_never_shows_a_value(tmp_path: Path, doc: object, named: str) 
 
 
 TAGGED = "w_answerable skill skill platforms platforms platforms hop_count author "
-TAGGED += "hop_count tool_shaped tool_shaped file file"
-BAD = [None, None, 1, "fabric", [], ["aws"], 5, "AI", True, None, "yes", "", "[a]"]
+TAGGED += "hop_count tool_shaped tool_shaped file file answer_schema"
+BAD = [None, None, 1, "fabric", [], ["aws"], 5, "AI", True, None, "yes", "", "[a]", []]
 
 
 @pytest.mark.parametrize(("tag", "bad"), [*zip(TAGGED.split(), BAD, strict=True)])

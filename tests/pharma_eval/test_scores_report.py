@@ -37,6 +37,7 @@ from pharma_eval.records import (
     append_run,
     read_runs,
 )
+from pharma_eval.scoring import cli, report
 from pharma_eval.scoring.auditor import AuditCall, AuditStatement
 from pharma_eval.scoring.cli import main as score_main
 from pharma_eval.scoring.report import EFFORT, FLOOR, N_BOOT, SEED, build_report, holm
@@ -49,12 +50,10 @@ from pharma_eval.scoring.scores import (
 from pharma_semantic.shared.tool_contract import Platform
 
 from .audit_fixtures import AUDITOR
-from .scores_fixtures import _MANIFEST_HASH, QIDS, TAGS, _record, _section
+from .scores_fixtures import _MANIFEST_HASH, QIDS, TAGS, UNITS, _record, _section
 from .test_route import BOUND
 
 FORBIDDEN = "pharma_demo.raw_3p.pathpt_lvl"
-UNITS = {"name": "units", "type": "value", "tolerance": "exact", "key": 4217}
-UNITS |= {"weight": "main", "key_source": "sql", "prompt": "How many?"}
 ROUTE = {"tables_of_record": {"databricks": ["pharma_demo.core.product"]}}
 
 
@@ -294,7 +293,9 @@ def test_report_builds_tables_1_to_3_from_simulated_scores(tmp_path: Path) -> No
     args = ["report", "--results-dir", str(tmp_path), "--schemas", str(schemas)]
     assert score_main([*args, "--out", str(out)]) == 0
     first = _section(text := out.read_text(), "Disclosures")
-    assert "B2 has no knowledge-only arm" in first and FLOOR in first
+    assert first.startswith("\nB2 has no knowledge-only arm")
+    assert f"{FLOOR}\n\n{report.POLICY}\n\n" in first
+    assert text.endswith("\n".join(report.table_19(cli.DESIGN)) + "\n")
     means = {a: s.mean(axis=1) for a, s in strict.items()}
     for arm, values in means.items():
         assert f"| {arm} | 40 | 80 | {_cell(values)[0]} |" in text
@@ -326,7 +327,7 @@ TWENTIETH = [1] + [0] * 19
 
 
 def _report(strict: Strict) -> str:
-    return build_report(_rows(strict), TAGS, title="t")
+    return build_report(_rows(strict), TAGS, ["| d |"], title="t")
 
 
 def _halves(first: list[int], second: list[int]) -> list[list[int]]:
@@ -341,7 +342,7 @@ def _drift(strict: Strict, sections: str = "21", batches: str = "222") -> str:
         n = int(row["run_id"][-1])
         row |= {"batch": f"B{batches[n - 1]}", "replicate": sections[n - 1]}
         row["started_at"] = f"2026-12-0{n}T12:00:00+00:00"
-    return build_report(rows, TAGS, title="t")
+    return build_report(rows, TAGS, ["| d |"], title="t")
 
 
 def _raises(strict: Strict, sections: str = "21") -> str:
@@ -388,10 +389,13 @@ EDGES += "smallest-p-fails effort-beside-H2 sql-quality safety h3-routing crossi
 EDGES += "h4-policy fact-and-old-score by-group by-author two-warnings d-against-n "
 EDGES += "disagree-ends disagree-none drift-flag drift-no-flag w-drift-no-flag "
 EDGES += "three-sections missing-pair failed-runs missing-route-scores table-7 "
-EDGES += "layer-use genie-split genie-split-none-asked no-drift batch-only"
+EDGES += "layer-use genie-split genie-split-none-asked no-drift batch-only spec-facts "
+EDGES += "no-spec-facts no-o4-feature two-o4-features"
 PAIRS = [[0, 0]] * 40
 W_DRIFT = dict(W=[[0, 1]] * 40, D=_halves([0, 1], [0, 0]), N=PAIRS)
 CALM = dict(W=PAIRS, D=PAIRS, N=PAIRS)
+SHARE, FED = "of the scored questions have `key_source: spec`", "missing through federation"
+NO_SPEC = "No scored question has a `key_source: spec`"
 QUIET = "| N | 40 | 0.000 [0.000, 0.000] |\n\n## Table 13"
 ENDS = "| S09 | C1 | 1 |\n| S10 | C1 | 1 |\n| S40 | S2 | 4 |\n\n### Table 22"
 NONE = "|---|---|---|\n| none |  |  |\n\n### Table 22"
@@ -420,7 +424,18 @@ def _sim() -> str:
         i = {"W": 0, "D": 1 + band, "N": 4 + int(row["run_id"][-1])}[row["agent"]]
         row |= {c: v.split()[i].strip("-").replace("_", " ") for c, v in SIM.items()}
     rows[0] |= dict.fromkeys(("route_recall", "decoy_use", "crossing"), "")
-    return build_report(rows, TAGS, title="t")
+    return build_report(rows, TAGS, ["| d |"], title="t")
+
+
+def _closing(spec: Sequence[str] = (), missing: tuple[str, ...] = ()) -> str:
+    """The report on all-zero runs, with S01's spec facts named in spec beside its
+    units fact and O4_MISSING set to missing."""
+    [units] = (s01 := TAGS["S01"]).answer_schema
+    facts = [units.model_copy(update={"name": n, "key_source": "spec"}) for n in spec]
+    tags = TAGS | {"S01": s01.model_copy(update={"answer_schema": (units, *facts)})}
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(report, "O4_MISSING", missing)
+        return build_report(_rows(CALM), tags, ["| d |"], title="t")
 
 
 @pytest.mark.parametrize(
@@ -451,7 +466,7 @@ def _sim() -> str:
             "These counts never enter strict scoring.\n\n| arm | runs with a hit | "
             "deprecated table | sandbox schema | questions | note |\n|---|---|---|---|"
             f"---|---|\n| W | 0 | 0 | 0 | 0 |  |\n| D | 10 | 10 | 10 | 10 | {LOWER} |\n"
-            "| N | 60 | 40 | 20 | 40 |  |",
+            "| N | 60 | 40 | 20 | 40 |  |\n\n## Table 16: spec facts\n",
         ),
         (
             _sim,
@@ -595,11 +610,43 @@ def _sim() -> str:
         ),
         (lambda: _drift(CALM), QUIET),
         (lambda: _drift(CALM, "11", "12"), "B2 r1 minus B1 r1, strict per question."),
+        (
+            lambda: _closing(["share", "rank"]),
+            "## Table 16: spec facts\n\nQuestion set: Scored.\n\n| question | spec facts"
+            " | spec fact count | fact count |\n|---|---|---|---|\n| S01 | share, rank |"
+            f" 2 | 3 |\n\n2 of the 42 facts {SHARE}, 4.8%. The live key check skips "
+            "these facts.\n\n## Table 19: deviations\n\n| d |\n",
+        ),
+        (_closing, f"Scored.\n\n{NO_SPEC} fact.\n\n0 of the 40 facts {SHARE}, 0.0%."),
+        (_closing, f"| 0.000 |\n\nNo arm D feature is {FED} [O-4].\n\n## Table 3"),
+        (
+            lambda: _closing(missing=("Genie", "metric views")),
+            f"0.000 |\n\nArm D features that [O-4] marks {FED}: Genie, metric views.",
+        ),
     ],
     ids=EDGES.split(),
 )
 def test_report_edge_cases(produce: Callable[[], str], want: str) -> None:
     assert want in produce()
+
+
+TABLE = "| Date | Change |\n|---|---|\n| d | c |\n"
+T19 = f"**Table 19 lines:**\n\n{TABLE}Text.\n| x |\n"
+
+
+@pytest.mark.parametrize(
+    "doc", [f"Intro.\n{T19}", T19.replace("**", ""), "**Table 19 lines:**\nText.\n| x |"]
+)
+def test_report_ends_with_the_table_19_lines(tmp_path: Path, doc: str) -> None:
+    """The lines follow the heading up to the first line that is not a table line.
+    A doc with no heading, or no table right after it, stops the report."""
+    (path := tmp_path / "design.md").write_text(doc)
+    if "Intro" not in doc:
+        with pytest.raises(ConfigError, match="has no table after a"):
+            report.table_19(path)
+        return
+    text = build_report(_rows(CALM), TAGS, report.table_19(path), title="t")
+    assert text.endswith(f"## Table 19: deviations\n\n{TABLE}")
 
 
 HOLDOUT_YAML = """\
