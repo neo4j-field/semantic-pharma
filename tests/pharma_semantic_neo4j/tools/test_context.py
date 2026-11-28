@@ -105,7 +105,8 @@ def test_get_context_with_no_match_lists_policies_on_no_table() -> None:
     graph = FakeGraph({"policy_rules": POLICIES})
     result = ok(NeoTools(graph).get_context({"question": "hello", "role": "R"}))
     # POL-EXP-06 names no table, column or table status, so it always holds.
-    (policy,) = result["policies"]
+    gov, policy = result["policies"]
+    assert gov["status_tables"] == POLICIES[2]["status_tables"]
     assert set(policy) == CONTEXT_POLICY_KEYS
     assert policy["policy"] == "POL-EXP-06"
     assert policy["tables"] == []

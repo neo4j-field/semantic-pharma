@@ -22,6 +22,7 @@ CONTEXT_POLICY_KEYS = {
     "text",
     "tables",
     "columns",
+    "status_tables",
     "purposes",
     "applies_to",
     "applies_to_role",
