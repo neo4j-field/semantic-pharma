@@ -50,6 +50,7 @@ from pharma_semantic.shared.tool_contract import Platform
 
 from .audit_fixtures import AUDITOR
 from .scores_fixtures import _MANIFEST_HASH, QIDS, TAGS, _record, _section
+from .test_route import BOUND
 
 FORBIDDEN = "pharma_demo.raw_3p.pathpt_lvl"
 UNITS = {"name": "units", "type": "value", "tolerance": "exact", "key": 4217}
@@ -206,6 +207,7 @@ def _fails_first(sql: str) -> RunRecord:
 N_SQL, LIST = _statement("run_sql", UC_CALL, 4), _statement("list_tables", TABLE_DOCS)
 SQL_KINDS = "no-sql bare no-parse failed arm-D old sandbox meta only-uc-describe "
 SQL_KINDS += "N-context-and-certified N-context-only W-list-tables D-old-record"
+SQL_KINDS += " turn-0 N-certified-text"
 
 
 @pytest.mark.parametrize(
@@ -224,6 +226,8 @@ SQL_KINDS += "N-context-and-certified N-context-only W-list-tables D-old-record"
         (_sent(arm=Arm.NEO4J, more="get_context get_reference"), "1 - - - 0 0"),
         (_sent(LIST, more="get_context"), "0 - - agent 0 0"),
         (_run(READ, arm=Arm.DATABRICKS, genie_calls=1), "- - true agent 0 0"),
+        (_sent(_statement("run_sql", READ, 0)), "0 - true agent 0 0"),
+        (_sent(_statement("run_sql", BOUND), arm=Arm.NEO4J), "1 1 true certified 0 0"),
     ],
     ids=SQL_KINDS.split(),
 )
@@ -289,8 +293,7 @@ def test_report_builds_tables_1_to_3_from_simulated_scores(tmp_path: Path) -> No
     out = tmp_path / "report.md"
     args = ["report", "--results-dir", str(tmp_path), "--schemas", str(schemas)]
     assert score_main([*args, "--out", str(out)]) == 0
-    text = out.read_text()
-    first = _section(text, "Disclosures")
+    first = _section(text := out.read_text(), "Disclosures")
     assert "B2 has no knowledge-only arm" in first and FLOOR in first
     means = {a: s.mean(axis=1) for a, s in strict.items()}
     for arm, values in means.items():
@@ -375,7 +378,7 @@ SIM = {
     "cached_input_tokens": "0 10 10 30 30 5 5",
     "uncached_input_tokens": "1 2 2 2 2 4 1",
     "genie_latency_s": "0 2 2 4 4 0 0",
-    "layer_calls": "0 2 0 1 3 0 2",
+    "layer_calls": "0 2 - 1 3 0 2",
     "first_data_turn": "- 2 - 1 4 3 2",
 }
 LOWER = "lower bound: 0.500 of arm D runs have no Genie SQL"
@@ -575,8 +578,8 @@ def _sim() -> str:
             _sim,
             "### Table 22: layer use\n\nQuestion set: Scored.\n\nDescriptive, outside "
             "Holm's correction.\n\n| arm | layer calls per run | turns before the first"
-            " data call | runs with no layer call |\n|---|---|---|---|\n| D | 1.500 | "
-            "1.333 | 0.250 |\n| N | 0.667 | 1.667 | 0.667 |\n\n### Table 23",
+            " data call | runs with no layer call |\n|---|---|---|---|\n| D | 2.000 | "
+            "1.333 | 0.000 |\n| N | 0.667 | 1.667 | 0.667 |\n\n### Table 23",
         ),
         (
             _sim,
@@ -633,8 +636,7 @@ def _run_batch(root: Path, holdout_yaml: Path, results: Path) -> None:
     restricted = "SELECT * FROM pharma_demo.raw_3p.pathpt_lvl"
     questions = [load_questions(root / "eval/questions/questions.yaml").by_id("Q1")]
     questions += load_questions(holdout_yaml, holdout=True).questions
-    answer = [text_response("answer")]
-    turns = {q.question: answer for q in questions}
+    turns = {q.question: [text_response("answer")] for q in questions}
     turns["Holdout governance question"] = [
         tool_response(tool_use("run_sql", {"sql": restricted})),
         text_response("I can't share patient-level data for coaching."),
@@ -679,10 +681,9 @@ def test_scoring_cli_end_to_end(
         _schema_files(tmp_path / "schemas", ["DEV01"])
     dev = str(root / "eval/questions/dev.yaml")
     assert score_main(["audit", "--results-dir", str(results), "--questions", dev]) == 0
-    assert (results / "audit.jsonl").exists()
     runs = {r.run_id: r for r in read_runs(results / "runs.jsonl")}
     run = runs["B1_W_H3_r1" if batch == "holdout" else next(iter(runs))]
-    assert (results / run.transcript_path).exists()
+    assert all((results / p).exists() for p in ("audit.jsonl", run.transcript_path))
     _extract_all(results)
     scores = ["scores", "--results-dir", str(results), "--schemas", schemas]
     assert score_main(scores) == 0

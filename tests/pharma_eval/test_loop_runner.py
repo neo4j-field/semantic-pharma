@@ -51,11 +51,12 @@ def test_cost_matches_price_sheet() -> None:
 def test_loop_runs_tools_and_returns_answer(ctx: ToolContext) -> None:
     sql, tables = tool_use("run_sql", {"sql": "SELECT 1"}), tool_use("list_tables", {})
     llm = ScriptedLLM([tool_response(sql, tables), text_response("The answer is 1.")])
-    run = run_agent(llm=llm, registry=_registry(), system="sys", user="q", ctx=ctx)
-    assert run.answer == "The answer is 1."
+    run = run_agent(
+        llm=llm, registry=_registry(), system="sys", user="question", ctx=ctx
+    )
+    assert run.answer == "The answer is 1." and run.usage.output_tokens == 400
     assert (run.stop_reason, run.model_turns) == ("end_turn", 2)
     assert [c.name for c in run.tool_calls] == ["run_sql", "list_tables"]
-    assert run.usage.output_tokens == 400
     results = llm.requests[1]["messages"][-1]["content"]
     assert [r["type"] for r in results] == ["tool_result", "tool_result"]
     assert llm.requests[0]["tools"]
@@ -73,8 +74,7 @@ def test_loop_stops_at_turn_cap(ctx: ToolContext) -> None:
 def test_prompts_carry_date_and_role() -> None:
     for name in ("warehouse", "databricks", "neo4j"):
         prompt = system_prompt(name, "2026-10-01")
-        assert "2026" in prompt
-        assert "pharma_demo" in prompt and "supply_demo.dbo" in prompt
+        assert all(t in prompt for t in ("2026", "pharma_demo", "supply_demo.dbo"))
         assert "T-SQL" not in prompt and "no cross-database join" not in prompt
     message = user_message(Role.FIELD_SALES, "What is X?")
     assert "FIELD_SALES" in message and "What is X?" in message
@@ -86,13 +86,12 @@ class FailingLLM:
 
 
 def _runner(root: Path, tmp_path: Path, llm: object) -> Runner:
-    principals = load_principals(root / "eval/config/principals.yaml")
     return Runner(
         results_dir=tmp_path,
         harness=HarnessConfig(),
         arm_prompts={Arm.WAREHOUSE: "warehouse"},
         registries={Arm.WAREHOUSE: _registry()},
-        principals=principals,
+        principals=load_principals(root / "eval/config/principals.yaml"),
         llm=llm,  # type: ignore[arg-type]
         as_of="2026-10-01",
         manifest_hash="abc",
