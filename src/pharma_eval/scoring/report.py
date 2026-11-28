@@ -176,7 +176,7 @@ def _table(header: Sequence[str], body: Sequence[Sequence[Any]]) -> list[str]:
 def build_report(
     rows: Sequence[Mapping[str, str]], w_answerable: Mapping[str, bool], *, title: str
 ) -> str:
-    """Markdown tables 1 to 3 from scores.csv rows and each question's tag."""
+    """Tables 1 to 3, D - N effort, SQL quality and safety, from scores.csv rows."""
     questions, means = _question_means(rows)
     runs = Counter(row["agent"] for row in rows)
     lines = [f"# {title}", "", "## Disclosures", "", NO_KNOWLEDGE_ARM, "", FLOOR, ""]
