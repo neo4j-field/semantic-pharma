@@ -11,6 +11,7 @@ from pharma_eval.agent.fakes import FAKE_USAGE
 from pharma_eval.records import CONTEXT_TOO_LONG, append_run
 from pharma_eval.scoring import cli as score_cli
 from pharma_eval.scoring.cli import main as score_main
+from pharma_eval.scoring.report import Tags, question_tags
 from pharma_eval.scoring.scores import read_jsonl, write_jsonl
 from pharma_eval.scoring.scoring_files import load_key_with_manifest
 from pharma_semantic.shared.cli_common import EXIT_CONFIG, EXIT_INFRA, EXIT_OK
@@ -43,6 +44,18 @@ def test_a_bad_key_never_shows_a_value(tmp_path: Path, doc: object, named: str) 
     assert str(path) in (message := str(caught.value)) and named in message
     assert "Q1" not in message and KEY_TEXT not in message
     assert caught.value.__cause__ is None and caught.value.__suppress_context__
+
+
+@pytest.mark.parametrize(
+    "bad", ["skill: C1", "w_answerable: true", "w_answerable: true\nskill: 1"]
+)
+def test_question_tags_need_both_tags(tmp_path: Path, bad: str) -> None:
+    (tmp_path / "Q1.yaml").write_text("w_answerable: true\nskill: C1")
+    want = {"Q1": Tags(w_answerable=True, skill="C1")}
+    assert question_tags(tmp_path, ["Q1"]) == want
+    (tmp_path / "Q1.yaml").write_text(bad)
+    with pytest.raises(ConfigError, match="w_answerable or skill is missing"):
+        question_tags(tmp_path, ["Q1"])
 
 
 @pytest.mark.parametrize("command", ["extract", "scores"])
