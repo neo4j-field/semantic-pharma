@@ -132,7 +132,7 @@ Each entry gives the date and time in UTC, who asks, the question, the options w
 ### daz
 
 - 2026-11-28 BLK-5: Answered. ug is disabled, so the user chose to run Codex directly (the Codex row in section 1), and logged the sealed `CODEX_HOME` in.
-- 2026-11-28 BLK-7: The C-2 federation check needs `DATABRICKS_WAREHOUSE_ID` and `PHARMA_GENIE_SPACE_ID`. BLK-7 says the B2 worktree's env file, but runbook 1.2 checks that KIT has no `.env`. The user says where the two values go and sets them. C-2 and C-3 wait.
+- 2026-11-28 BLK-7: Answered. The two IDs go in `SCRATCH/b2-live.env`, which the user writes (mode 600, outside git). `launch.py` sets `PHARMA_ENV_FILE` to it for the lead when it exists, in round 2 of `op/b2-scope`. C-2 and C-3 wait for that merge and the file.
 
 ### olliz
 
