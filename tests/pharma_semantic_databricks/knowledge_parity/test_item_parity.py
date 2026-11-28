@@ -153,7 +153,7 @@ def test_every_item_reaches_both_arms_or_is_listed(
         if pattern == case:
             hit = [i for i, m in lost.items() if fnmatchcase(i, pattern) and arm in m]
             assert hit, f"OPEN_GAPS pair ({pattern}, {arm}) matches no missing item"
-    if "*" in case:
+    if "*" in case and case not in {g.item for g in GAPS}:
         return
     assert case in ITEMS, f"not_expressible.yaml lists an unknown item {case}"
     listed = {g.platform for g in GAPS if g.item == case}
