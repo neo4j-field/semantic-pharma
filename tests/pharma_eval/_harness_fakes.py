@@ -101,14 +101,14 @@ def _harness(root: Path) -> HarnessConfig:
 
 
 QUESTIONS = Path(__file__).resolve().parents[2] / "eval/questions/questions.yaml"
-PHASE = {"name": "P0", "sections": ["a"], "questions": ["Q1"], "arms": ["W"]}
-PHASE |= {"seed": 7, "workers": 1, "cap_usd": 9}
+PHASE: dict[str, object] = {"name": "P0", "sections": ["a"], "questions": ["Q1"]}
+PHASE |= {"arms": ["W"], "seed": 7, "workers": 1, "cap_usd": 9}
 
 
 def _plan(tmp_path: Path, **changes: Any) -> Path:
-    plan = {"manifest": str(tmp_path / "m.json"), "holdout_dir": str(tmp_path)}
-    plan |= {"questions": [str(QUESTIONS)], "holdout_questions": []}
-    plan |= {"phases": [PHASE]} | changes
+    plan: dict[str, object] = {"manifest": str(tmp_path / "m.json")}
+    plan |= {"holdout_dir": str(tmp_path), "questions": [str(QUESTIONS)]}
+    plan |= {"holdout_questions": [], "phases": [PHASE]} | changes
     (tmp_path / "plan.yaml").write_text(json.dumps(plan), encoding="utf-8")
     return tmp_path / "plan.yaml"
 

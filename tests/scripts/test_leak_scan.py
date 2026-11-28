@@ -29,8 +29,9 @@ leak_scan = _load()
 
 
 def _file(question: str, key: object, set_: str = "eval") -> dict[str, object]:
-    fact = {"name": "f", "type": "value", "tolerance": "exact", "weight": "main"}
-    fact |= {"key_source": "sql", "prompt": "p", "key": key, "sql": "sql/x.sql"}
+    fact: dict[str, object] = {"name": "f", "type": "value", "tolerance": "exact"}
+    fact |= {"weight": "main", "key_source": "sql", "prompt": "p"}
+    fact |= {"key": key, "sql": "sql/x.sql"}
     text = {"set": set_, "question": question, "reading": "one reading"}
     return text | {"answer_schema": [fact], "forbidden_tables": []}
 
