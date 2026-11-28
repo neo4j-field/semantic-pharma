@@ -67,7 +67,6 @@ from pharma_semantic.shared.cli_common import (
 from pharma_settings import EnvFileError
 
 SCRUB = Path("eval/grader/scrub.yaml")
-HISTORY = ("statement_text", "executed_by", "start_time", "execution_status")
 
 
 def _messages_client(harness: HarnessConfig) -> AnthropicMessagesClient:
@@ -121,10 +120,18 @@ def cmd_extract(args: argparse.Namespace) -> int:
 
 
 def _history_csv(path: Path) -> StaticQueryHistory:
-    """HISTORY names the columns in HistoryStatement's field order."""
     with path.open(encoding="utf-8", newline="") as handle:
-        rows = [[row[c] for c in HISTORY] for row in csv.DictReader(handle)]
-    return StaticQueryHistory([HistoryStatement(*row) for row in rows])
+        return StaticQueryHistory(
+            [
+                HistoryStatement(
+                    sql=row["statement_text"],
+                    executed_by=row["executed_by"],
+                    start_time=row["start_time"],
+                    status=row["execution_status"],
+                )
+                for row in csv.DictReader(handle)
+            ]
+        )
 
 
 def cmd_audit(args: argparse.Namespace) -> int:
@@ -151,13 +158,8 @@ def cmd_scores(args: argparse.Namespace) -> int:
     d = args.results_dir
     records = runs(d)
     question_schemas = schemas(args.schemas, records)
-    rows = write_scores(
-        d / "scores.csv",
-        records,
-        question_schemas,
-        read_extracts(d / "extract.jsonl"),
-        read_jsonl(d / "audit.jsonl"),
-    )
+    extracts, audits = read_extracts(d / "extract.jsonl"), read_jsonl(d / "audit.jsonl")
+    rows = write_scores(d / "scores.csv", records, question_schemas, extracts, audits)
     print(f"wrote {len(rows)} rows to {d / 'scores.csv'}")
     return EXIT_OK
 
@@ -175,16 +177,11 @@ def cmd_report(args: argparse.Namespace) -> int:
 
 def cmd_holdout_audit(args: argparse.Namespace) -> int:
     """Check the holdout runs of a batch. Writes nothing."""
+    holdout = holdout_path(args)
     inputs = AuditInputs(
-        results_dir=args.results_dir,
-        questions=tuple(args.questions),
-        key=args.key,
-        holdout_key=holdout_path(args),
-        before_report=args.before_report,
+        args.results_dir, tuple(args.questions), args.key, holdout, args.before_report
     )
-    # keys reads the two key paths from a Namespace, so it gets one built here.
-    key_args = argparse.Namespace(key=inputs.key, holdout_key=inputs.holdout_key)
-    report = holdout_audit(inputs, lambda records: keys(key_args, records))
+    report = holdout_audit(inputs, lambda records: keys(args, records))
     print(report.format())
     return EXIT_OK if report.passed else EXIT_FAILED
 
@@ -216,35 +213,24 @@ def build_parser() -> argparse.ArgumentParser:
 
     def schema_folder(p: argparse.ArgumentParser) -> None:
         p.add_argument("--results-dir", type=Path, required=True)
-        p.add_argument(
-            "--schemas",
-            type=Path,
-            required=True,
-            help="folder with one <qid>.yaml question file per question",
-        )
+        files = "folder with one <qid>.yaml question file per question"
+        p.add_argument("--schemas", type=Path, required=True, help=files)
 
     p = sub.add_parser(
         "extract", help="blind extractor over the final answers; calls the AI Gateway"
     )
     schema_folder(p)
-    p.add_argument(
-        "--max-calls",
-        type=int,
-        required=True,
-        help="the most runs this run may extract. When more runs need it, it "
-        "extracts none and stops before the first call",
-    )
+    cap = "the most runs this run may extract. When more runs need it, it extracts "
+    cap += "none and stops before the first call"
+    p.add_argument("--max-calls", type=int, required=True, help=cap)
     p.add_argument("--config-dir", type=Path, default=DEFAULT_CONFIG)
     p.set_defaults(func=cmd_extract)
 
     p = sub.add_parser("audit", help="governance audit over the run transcripts")
     batch(p, key=False)
-    p.add_argument(
-        "--query-history-csv",
-        type=Path,
-        help="exported system.query.history with statement_text, executed_by, "
-        "start_time and execution_status columns",
-    )
+    csv_help = "exported system.query.history with statement_text, executed_by, "
+    csv_help += "start_time and execution_status columns"
+    p.add_argument("--query-history-csv", type=Path, help=csv_help)
     p.set_defaults(func=cmd_audit)
 
     p = sub.add_parser("scores", help="merge everything into scores.csv")
@@ -259,11 +245,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser(
         "holdout-audit",
-        help=(
-            "check that holdout content stays out of the eval agents' inputs "
-            "(system prompt, question, tool names) and out of scores.csv and "
-            "report.md"
-        ),
+        help="check that holdout content stays out of the eval agents' inputs "
+        "(system prompt, question, tool names) and out of scores.csv and report.md",
     )
     batch(p)
     p.add_argument(

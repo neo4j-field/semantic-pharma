@@ -68,12 +68,9 @@ def read_jsonl(path: Path) -> dict[str, dict[str, Any]]:
 
 def read_extracts(path: Path) -> dict[str, Extraction]:
     """The extraction of each run with an extract.jsonl row."""
-    return {
-        run_id: Extraction(
-            row["values"], tuple(row["failed"]), row["calls"], Usage(**row["usage"])
-        )
-        for run_id, row in read_jsonl(path).items()
-    }
+    rows = read_jsonl(path).items()
+    fields = {i: (r["values"], tuple(r["failed"]), r["calls"]) for i, r in rows}
+    return {i: Extraction(*fields[i], Usage(**r["usage"])) for i, r in rows}
 
 
 def write_jsonl(path: Path, rows: Iterable[dict[str, Any]]) -> int:
@@ -145,17 +142,12 @@ def write_scores(
 ) -> list[dict[str, Any]]:
     """Write scores.csv. schemas is keyed by question id, the rest by run id."""
     runs = latest_runs(records)
-    missing = sorted(
-        r.run_id for r in runs if needs_extract(r) and r.run_id not in extracts
-    )
-    if missing:
+    if missing := sorted({r.run_id for r in runs if needs_extract(r)} - set(extracts)):
         raise ConfigError(f"runs {missing} have no row in extract.jsonl")
-    rows = [
-        score_row(
-            r, schemas[r.question_id], extracts.get(r.run_id), audits.get(r.run_id, {})
-        )
-        for r in runs
-    ]
+    rows = []
+    for r in runs:
+        extract, audit = extracts.get(r.run_id), audits.get(r.run_id, {})
+        rows.append(score_row(r, schemas[r.question_id], extract, audit))
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(SCORES_COLUMNS))

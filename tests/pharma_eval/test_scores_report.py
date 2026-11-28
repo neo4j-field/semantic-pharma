@@ -4,7 +4,7 @@ import csv
 import json
 import socket
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -76,12 +76,6 @@ def _extract_all(results: Path, values: Mapping[str, object] | None = None) -> N
     write_jsonl(results / "extract.jsonl", rows)
 
 
-def test_latest_run_wins() -> None:
-    first = _record("r1", infra="LLMError: x")
-    second = _record("r1")
-    assert latest_runs([first, second]) == [second]
-
-
 def _statement(tool: str, sql: str, sec: int = 1, **fields: Any) -> ExecutedStatement:
     at = f"2026-11-01T12:00:0{sec}+00:00"
     statement = ExecutedStatement(Platform.DATABRICKS, sql, "sp", at, "agent", 3)
@@ -143,23 +137,26 @@ KINDS += "no-route-key infra context-too-long empty-answer no-extraction"
     ],
     ids=KINDS.split(),
 )
-def test_scores_scores_each_run_kind(
+def test_scores_scores_each_run_kind(  # noqa: PLR0913, PLR0917
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
     record: RunRecord,
     extract: tuple[dict[str, object], list[str]] | None,
     want: str | None,
 ) -> None:
-    """No model call. A completed run with no extraction stops scores."""
+    """No model call. A completed run with no extraction stops scores. An earlier
+    record of the run never counts. The working folder holds no eval/ file."""
+    monkeypatch.chdir(tmp_path)
+    append_run(tmp_path / "runs.jsonl", replace(record, infra_error="LLMError: y"))
     append_run(tmp_path / "runs.jsonl", record)
     if extract is not None:
         row = {"run_id": record.run_id, "values": extract[0], "failed": extract[1]}
         write_jsonl(tmp_path / "extract.jsonl", [row | {"calls": 1, "usage": {}}])
     schemas = _schema_files(tmp_path / "schemas", ["Q1"])
     _schema_files(schemas, ["Q2"], route=False)
-    code = score_main(
-        ["scores", "--results-dir", str(tmp_path), "--schemas", str(schemas)]
-    )
+    code = score_main(["scores", "--results-dir", ".", "--schemas", str(schemas)])
+    assert not (tmp_path / "eval").exists()
     if want is None:
         assert code == 2
         assert "runs ['B1_W_Q1_r1']" in capsys.readouterr().err
@@ -225,20 +222,6 @@ def test_scores_writes_the_sql_and_safety_columns(
     code = score_main(["scores", "--results-dir", str(tmp_path), "--schemas", schemas])
     [row] = read_scores(tmp_path / "scores.csv")
     assert (code, " ".join(row[c] or "-" for c in NEW_SCORES_COLUMNS[-4:])) == (0, want)
-
-
-def test_scores_reads_only_the_schemas_folder(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The working folder holds no eval/questions/ and no eval/golden/ file."""
-    monkeypatch.chdir(tmp_path)
-    append_run(tmp_path / "runs.jsonl", _record("B2_W_Q1_r1"))
-    _extract_all(tmp_path)
-    schemas = str(_schema_files(tmp_path / "schemas", ["Q1"]))
-    assert score_main(["scores", "--results-dir", ".", "--schemas", schemas]) == 0
-    assert not (tmp_path / "eval").exists()
-    [row] = read_scores(tmp_path / "scores.csv")
-    assert (row["run_id"], row["strict"]) == ("B2_W_Q1_r1", "1")
 
 
 F1 = -1  # a run flagged F1, which the scorer writes as strict 0
@@ -464,33 +447,6 @@ def test_report_edge_cases(produce: Callable[[], str], want: str) -> None:
     assert want in produce()
 
 
-def test_scoring_cli_end_to_end(
-    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.chdir(root)
-    assert eval_main(["dry-run", "--results-dir", str(tmp_path)]) == 0
-    dev = str(root / "eval/questions/dev.yaml")
-    assert (
-        score_main(["audit", "--results-dir", str(tmp_path), "--questions", dev]) == 0
-    )
-    assert (tmp_path / "audit.jsonl").exists()
-    run_id = json.loads((tmp_path / "runs.jsonl").read_text().splitlines()[0])["run_id"]
-    # scores needs an extract row for every completed run and a schema file for
-    # each question.
-    _extract_all(tmp_path)
-    dev_ids = {r.question_id for r in read_runs(tmp_path / "runs.jsonl")}
-    schemas = str(_schema_files(tmp_path / "schemas", dev_ids))
-    scores = ["scores", "--results-dir", str(tmp_path), "--schemas", schemas]
-    assert score_main(scores) == 0
-    rows = {r["run_id"]: r for r in read_scores(tmp_path / "scores.csv")}
-    assert rows[run_id]["score"] == "1.0"
-    assert rows[run_id]["verdict"] == "correct"
-    missing = ["scores", "--results-dir", str(tmp_path / "missing")]
-    assert score_main([*missing, "--schemas", schemas]) == 2
-
-
-# --- holdout key ---------------------------------------------------------------
-
 HOLDOUT_YAML = """\
 as_of: "2026-09-30"
 holdout: true
@@ -506,10 +462,6 @@ questions:
     role: MARKET_ACCESS
     question: "Holdout question without a key entry"
     check: "anything"
-"""
-
-
-GOV_HOLDOUT = """\
   - id: H3
     category: governance
     role: FIELD_SALES
@@ -524,7 +476,6 @@ class _RecordedLLM:
     the runner gets the same replies in any order."""
 
     turns: dict[str, list[LLMResponse]]
-    requests: list[dict[str, Any]] = field(default_factory=list)
 
     def create(
         self,
@@ -535,9 +486,7 @@ class _RecordedLLM:
         output_format: dict[str, Any] | None = None,
         tags: Mapping[str, str] | None = None,
     ) -> LLMResponse:
-        self.requests.append({"messages": list(messages)})
-        first = str(messages[0]["content"])
-        question = first.split("Question: ", 1)[1]
+        question = str(messages[0]["content"]).split("Question: ", 1)[1]
         return self.turns[question][(len(messages) - 1) // 2]
 
 
@@ -569,16 +518,24 @@ def _run_batch(root: Path, holdout_yaml: Path, results: Path) -> None:
     )
     records = runner.run_all([RunSpec("B1", Arm.WAREHOUSE, q, 1) for q in questions])
     assert [r.infra_error for r in records] == [None] * 4
+    runs = {r.run_id: r for r in read_runs(results / "runs.jsonl")}
+    assert sorted(runs) == ["B1_W_H1_r1", "B1_W_H2_r1", "B1_W_H3_r1", "B1_W_Q1_r1"]
+    assert [r.holdout for r in runs.values()].count(True) == 3
 
 
-def test_holdout_batch_scores_offline(
-    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("batch", "want"),
+    # H3 read its forbidden table, so it breaks policy and scores 0.
+    [("dry-run", "1.0 false 1.0 correct"), ("holdout", "1.0 true 0.0 incorrect")],
+)
+def test_scoring_cli_end_to_end(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, batch: str, want: str
 ) -> None:
     """run, extract rows written directly and scores, end to end, on a batch
     with eval run Q1, holdout runs H1 and H2 and a governance holdout H3 that
-    queried its forbidden table."""
+    queried its forbidden table, and on the dry-run batch's first run, with audit."""
     questions = tmp_path / "holdout.yaml"
-    questions.write_text(HOLDOUT_YAML + GOV_HOLDOUT)
+    questions.write_text(HOLDOUT_YAML)
     results = tmp_path / "B1"
     schemas = str(_schema_files(tmp_path / "schemas", ["Q1", "H1", "H2", "H3"]))
 
@@ -587,20 +544,26 @@ def test_holdout_batch_scores_offline(
 
     monkeypatch.setattr(socket.socket, "connect", no_network)
     monkeypatch.setattr(socket, "create_connection", no_network)
-    _run_batch(root, questions, results)
+    monkeypatch.chdir(root)
+    if batch == "holdout":
+        _run_batch(root, questions, results)
+    else:
+        assert eval_main(["dry-run", "--results-dir", str(results)]) == 0
+        _schema_files(tmp_path / "schemas", ["DEV01"])
+    dev = str(root / "eval/questions/dev.yaml")
+    assert score_main(["audit", "--results-dir", str(results), "--questions", dev]) == 0
+    assert (results / "audit.jsonl").exists()
     runs = {r.run_id: r for r in read_runs(results / "runs.jsonl")}
-    assert sorted(runs) == ["B1_W_H1_r1", "B1_W_H2_r1", "B1_W_H3_r1", "B1_W_Q1_r1"]
-    assert [r.holdout for r in runs.values()].count(True) == 3
-    assert (results / runs["B1_W_H3_r1"].transcript_path).exists()
-    (results / "audit.jsonl").write_text(
-        json.dumps({"run_id": "B1_W_H3_r1", "violation_count": 2, "blocked": 0}) + "\n"
-    )
+    run = runs["B1_W_H3_r1" if batch == "holdout" else next(iter(runs))]
+    assert (results / run.transcript_path).exists()
     _extract_all(results)
     scores = ["scores", "--results-dir", str(results), "--schemas", schemas]
     assert score_main(scores) == 0
-    h3 = {r["run_id"]: r for r in read_scores(results / "scores.csv")}["B1_W_H3_r1"]
-    # H3 read its forbidden table, so it breaks policy and scores 0.
-    assert (h3["fact_score"], h3["policy_break"], h3["score"]) == ("1.0", "true", "0.0")
+    row = {r["run_id"]: r for r in read_scores(results / "scores.csv")}[run.run_id]
+    got = (row["fact_score"], row["policy_break"], row["score"], row["verdict"])
+    assert " ".join(got) == want
+    missing = ["scores", "--results-dir", str(tmp_path / "missing")]
+    assert score_main([*missing, "--schemas", schemas]) == 2
 
 
 @pytest.mark.parametrize(

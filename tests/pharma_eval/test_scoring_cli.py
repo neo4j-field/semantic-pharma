@@ -127,11 +127,6 @@ def test_extract_writes_one_row_per_run(  # noqa: PLR0913, PLR0917
     if "done" in kinds:
         assert written[str(DONE_ROW["run_id"])] == DONE_ROW
     if "new" in rows:
-        assert written["B1_W_Q1_r1"] == {
-            "run_id": "B1_W_Q1_r1",
-            "values": {"units": 4217},
-            "failed": [],
-            "calls": 1,
-            "usage": asdict(FAKE_USAGE),
-            "model": "system.ai.claude-opus-5-5",
-        }
+        new = DONE_ROW | {"run_id": "B1_W_Q1_r1", "values": {"units": 4217}}
+        new |= {"usage": asdict(FAKE_USAGE), "model": "system.ai.claude-opus-5-5"}
+        assert written["B1_W_Q1_r1"] == new
