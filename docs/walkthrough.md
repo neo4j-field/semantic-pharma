@@ -268,7 +268,7 @@ This subpackage scores a batch. Each command reads and writes files in one resul
 
 **Key names:** `extract.Extractor`, `compare.score_run`, `route.route_score`, `auditor.Auditor` and `scores.score_row`.
 
-**Reads:** The harness reads the plan file, the input manifest and question files it names, `eval/config/`, `contracts/` and the credentials in the root `.env`.
+**Reads:** The harness reads the plan file, the input manifest and question files it names, `eval/config/`, `contracts/`, the governance SQL that `eval/config/harness.yaml` names and the credentials in the root `.env`.
 
 **Writes:** The harness and the scorers write `eval/results/<phase>/`.
 
