@@ -16,11 +16,19 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 - 2026-11-27T23:43:40Z, 23:59:07Z, 2026-11-28T00:08:04Z, 00:15:58Z and 01:13:14Z notification idle_prompt: Claude is waiting for your input. Each time the lead was waiting on background builders, reviewers or CI. Informational, closed.
 - 2026-11-28T04:05:29Z watcher: stage O2 done. Informational, closed.
 - 2026-11-28T05:23:23Z watcher: started, then stage O2 done. Informational, closed.
-- 2026-11-28T06:14:31Z codex-run author: ug auth-token failed before the run, an infra stop; no attempt used. The operator renews Databricks auth, then the lead runs it again. Open as BLK-5.
+- 2026-11-28T06:14:31Z codex-run author: ug auth-token failed before the run, an infra stop; no attempt used. The operator renews Databricks auth, then the lead runs it again. Was BLK-5, closed 07:58:29Z.
 
 ## Open
 
+None.
+
+## Closed
+
+**Operator answer for BLK-5, BLK-6 and BLK-7, 2026-11-28T07:58Z:** The kit merge is done. `op/b2-scope` at 08a129a merged into b2 as f1a5c35. (1) Codex now runs directly on the operator's ChatGPT login with gpt-6-sol at effort high. No ug and no Databricks auth are in its path. (2) The lead's environment now has `PHARMA_ENV_FILE` pointing at the operator settings file. That file holds `DATABRICKS_WAREHOUSE_ID`, the benchmark warehouse `581c0f2b3ff0030c`, and `PHARMA_GENIE_SPACE_ID` `01f1eaf7c4f914bfb371ea48dd80df98`. (3) `duck` is allowed in the import list of `tests/scripts/test_b2_duck.py`. The ruling file `docs/b2/inputs/scope-1128/scope-1128.md` is committed unchanged on b2.
+
 ### BLK-5 2026-11-28T06:14:32Z Codex authoring stopped on Databricks auth
+
+**Closed 2026-11-28T07:58:29Z** by the lead, on the operator answer above, point (1). The lead writes a new Codex brief from the re-pinned text for the B-4 go.
 
 - **What happened:** `scripts/b2/codex-run.sh author` with the sealed brief `briefs/author-1.md` exited 5. The script's auth check failed before the run started, so Codex never ran. The watcher log line is copied above.
 - **Effect:** It is an infra stop. It used no attempt and does not start the Claude fallback. The GPT half is paused. The Claude half, started in the same turn, goes on. Keying waits on both halves, the trap notes and the generator change, so it was not runnable yet anyway.
@@ -30,6 +38,8 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 
 ### BLK-6 2026-11-28T06:29:55Z q-check-rerun needs a pinned kit test to allow `import duck`
 
+**Closed 2026-11-28T07:58:29Z** by the lead, on the operator answer above, point (3), option (a). The q-check-rerun builder merges b2 and CI runs again.
+
 - **What happened:** The `q-check-rerun` brief asks `scripts/b2/check_questions.py` to load the data through `duck.py`, so the script now has `import duck`. The kit test `tests/scripts/test_b2_duck.py` pins the script's imports to `duckdb`, `sqlglot`, `pydantic` and `yaml`, so CI run 46116468722 is red on that one test. The test is a pinned setup file (approval record, line 150, and the deny rule on `tests/scripts/test_b2_*.py`). The lead's 06:29:10Z ruling that opened it to the builder was wrong and is withdrawn. Only the operator can change and re-pin it.
 - **Effect:** `wp/q-check-rerun` at `7ff0eea` waits. It passes the fast check, and every other test is green. Rerun mode is needed only for the trap rerun before keying, which the B-4 hold already stops, so no runnable work waits on it.
 - **What goes on meanwhile:** Every other track.
@@ -37,12 +47,12 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 
 ### BLK-7 2026-11-28T06:33:53Z C-2 federation check refused: two settings are missing
 
+**Closed 2026-11-28T07:58:29Z** by the lead, on the operator answer above, point (2). The lead runs the same command once more.
+
 - **What happened:** `uv run python scripts/live/federation_check.py` at b2 00d28f3 exited 1 before any live call. The settings loader reported that `DATABRICKS_WAREHOUSE_ID` and `PHARMA_GENIE_SPACE_ID` are not set in the B2 worktree's env file. The lead never reads or names that file.
 - **Effect:** No warehouse query or Genie call ran, so the lead does not count this as the first failure of a live step. C-2 waits. C-3 waits on C-2 anyway.
 - **What goes on meanwhile:** Every offline track.
 - **Needs from the operator:** Set both variables in the B2 worktree's env file. Use the benchmark warehouse, never `1ad956697a680c71`, and the Genie space bound to it. Then tell the lead, and it runs the same command once more.
-
-## Closed
 
 ### BLK-2 2026-11-28T00:30:50Z No session can edit `.pre-commit-config.yaml`
 
