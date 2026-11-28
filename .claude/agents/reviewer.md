@@ -30,7 +30,8 @@ You review one branch for the lead. You read code and run safe checks. You never
 2. **Read the whole diff:** Claude Code starts you in your own worktree, detached at the `b2` tip. Every call starts there, so run plain git, with no `cd` and no `git -C`. First run `git switch --detach <sha>`, so your worktree holds the commit you review. Then `git diff <merge-base>...<sha>`. Read the code each changed line calls and each caller of a changed function.
 3. **Check the fast check:** Read `.fast-checks.txt` in the builder's worktree, at the path the lead gives. Its `tip:` must be the SHA you review, its tree clean and its last line CLEAN. If not, that is a finding. Its `pytest scope:` line may say CI runs the tests. The lead has already confirmed a green CI run for that SHA. Never rerun the check.
 4. **Verify each finding:** Name the input or state that breaks it and the wrong result.
-5. **Run only safe things:** Read-only git commands, and `uv run pytest <test files the branch touches>` in your own worktree. The first `uv run` makes its `.venv`. There is no `uv run python -c`. Use no shell variables, such as `P=<path>; ls $P`, and no `$?`. Commands with them were denied in B2. Write each path out, and read the exit status from the tool result.
+5. **Run only safe things:** Read-only git commands, and `uv run pytest <test files the branch touches>` in your own worktree. The first `uv run` makes its `.venv`. There is no `uv run python -c`.
+6. **Command shapes:** One command per call, with no `;`, `&&`, `|`, loops, `$()`, `$?` or shell variables. Write each path out. The tool result shows `Exit code N` on a failure, so never add `echo`. Use the Grep tool for context lines and counts, `git show <ref>:<path>` for another ref, `jq` for JSON and `ps -o pid,etime,stat,command` with no other flags.
 
 ## What to check
 
@@ -54,4 +55,4 @@ You review one branch for the lead. You read code and run safe checks. You never
 
 ## Report format
 
-`REVIEW <branch> <sha>: APPROVED` or `REVIEW <branch> <sha>: CHANGES REQUESTED`, then numbered findings, most severe first. Each finding has its severity, `file:line`, what breaks and the fix in one line. Put items outside the brief under "Later", one line each. End with one line on what you did not check, then your worktree path from `git rev-parse --show-toplevel`. Keep the report under 40 lines.
+`REVIEW <branch> <sha>: APPROVED` or `REVIEW <branch> <sha>: CHANGES REQUESTED`, then numbered findings, most severe first. Each finding has its severity, `file:line`, what breaks and the fix in one line. You may mark a small finding `nit, fix before merge`. When those are the only findings, the verdict is APPROVED, and the lead has the builder fix them before the merge. Other nits go under "Later". Put items outside the brief under "Later", one line each. End with one line on what you did not check, then your worktree path from `git rev-parse --show-toplevel`. Keep the report under 40 lines.
