@@ -3,21 +3,22 @@
 A question file lists its facts under ``answer_schema``. Each fact has a name, a
 type, a tolerance, a weight, a key source, a neutral prompt for the extractor and
 a key, plus the ``sql`` file or the ``policy_cite`` the key rests on. The file's
-``forbidden_tables`` names the tables a run must not read. Other fields of the
-question file are not read here.
+``forbidden_tables`` names the tables a run must not read. An unquoted date key
+loads as a date and compares as its ISO string.
 """
 
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from pharma_eval.agent.config import ConfigError
 
-KeyValue = bool | int | float | str | list[str | int | float]
+KeyValue = bool | int | float | str | date | list[str | int | float]
 
 
 class Abs(BaseModel):
@@ -60,21 +61,10 @@ class AnswerSchema(BaseModel):
     answer_schema: tuple[Fact, ...]
     forbidden_tables: tuple[str, ...]
 
-    # Not min_length, which also reports a short list when one fact is bad.
-    @field_validator("answer_schema")
-    @classmethod
-    def _has_facts(cls, facts: tuple[Fact, ...]) -> tuple[Fact, ...]:
-        if not facts:
-            raise ValueError("a question needs at least one fact")
-        return facts
-
 
 def load_answer_schema(path: Path) -> AnswerSchema:
-    """The answer schema of one question file.
-
-    A bad entry raises a ConfigError that names each bad fact and field. The
-    message is built from the error locations only, so it never quotes a key.
-    """
+    """The answer schema of one question file. A bad entry raises a ConfigError
+    built from the error locations only, so it names fact and field, never a key."""
     data = yaml.safe_load(path.read_text(encoding="utf-8"))
     try:
         return AnswerSchema.model_validate(data)
