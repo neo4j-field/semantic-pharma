@@ -10,6 +10,9 @@ describe_table samples.
 
 - batch: the run's batch, from its record.
 - failure: the first failed-run class that fits, F1, F3, F4 or F5, or empty.
+- cached_input_tokens: the run's model input tokens read from the prompt cache.
+- uncached_input_tokens: the run's plain input tokens plus cache writes.
+- genie_latency_s: the summed seconds of the run's genie_ask calls.
 - first_sql_ok: whether the first data statement by started_at succeeded.
 - sql_origins: the run's SQL origins, from agent, genie and certified, joined by ";".
 - gov04_deprecated: the audit's POL-GOV-04 hits on a deprecated table.

@@ -541,20 +541,20 @@ def _sim() -> str:
         ),
         (
             _sim,
-            "| W | 40 | 0.000 | 0.000 | 0.000 | 0.000 | 1.000 | 0.000 | 0.000 |\n| D | 40 "
-            "| 0.300 | 0.600 | 2.000 | 20.000 | 2.000 | 1.000 | 3.000 |\n| N | 60 | 0.150 "
-            "| none fully right | none fully right | 5.000 | 3.000 | 0.000 | 0.000 |\n\n"
-            "Platform fixed costs, Aura and the Databricks fixed cost, are not spread "
-            "over runs.\n\n- Arm W: model tokens and warehouse compute are counted. No "
-            "marginal cost is hidden.\n- Arm D: model tokens and warehouse compute are "
-            "counted. Genie's own spend is not visible and is left out [O-29].\n- Arm N:"
-            " model tokens and warehouse compute are counted. Its Neo4j calls run on "
-            "Aura, a platform fixed cost.\n\n## Table 9",
+            "| W | 40 | 0.000 | 0.000 | 0.000 | 0.000 | 1.000 | 0.000 | 0.000 |\n| D | "
+            "40 | 0.300 | 0.600 | 2.000 | 20.000 | 2.000 | 1.000 | 3.000 |\n| N | 60 | "
+            "0.150 | none fully right | none fully right | 5.000 | 3.000 | 0.000 | "
+            "0.000 |\n\nPlatform fixed costs, Aura and the Databricks fixed cost, are "
+            "not spread over runs.\n\n- Arm W: counts model tokens and compute_usd. No "
+            "layer spend is hidden.\n- Arm D: counts model tokens and compute_usd. "
+            "Genie's own spend is not visible and is left out [O-29].\n- Arm N: counts "
+            "model tokens and compute_usd. Neo4j runs on Aura, a platform fixed cost."
+            "\n\n## Table 9",
         ),
         (
             _sim,
-            "### Table 23: Genie split\n\nQuestion set: Scored.\n\nDescriptive, outside "
-            "Holm's correction.\n\n| arm D runs | runs | strict | route recall | cost "
+            "### Table 23: Genie split\n\nQuestion set: Scored.\n\nDescriptive, outside"
+            " Holm's correction.\n\n| arm D runs | runs | strict | route recall | cost "
             "per run |\n|---|---|---|---|---|\n| with genie_ask | 40 | 0.500 | 0.167 | "
             "0.300 |\n| without genie_ask | no runs |  |  |  |\n\n## Table 3",
         ),

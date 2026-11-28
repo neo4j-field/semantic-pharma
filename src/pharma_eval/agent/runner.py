@@ -257,6 +257,7 @@ class Runner:
     ) -> RunRecord:
         sql_calls = [c for c in run.tool_calls if c.name == "run_sql"]
         genie_calls = [c for c in run.tool_calls if c.name in GENIE_TOOLS]
+        genie_s = sum(e["elapsed_s"] for e in run.events if e.get("tool") in GENIE_TOOLS)
         return RunRecord(
             run_id=spec.run_id,
             batch=spec.batch,
@@ -287,6 +288,10 @@ class Runner:
             executed_sql=executed_statements(run, principal),
             infra_error=infra_error,
             stop_reason=run.stop_reason,
+            cached_input_tokens=run.usage.cache_read_input_tokens,
+            uncached_input_tokens=run.usage.input_tokens
+            + run.usage.cache_creation_input_tokens,
+            genie_latency_s=round(genie_s, 2),
         )
 
     def _write(

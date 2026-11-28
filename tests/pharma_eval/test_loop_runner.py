@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from pharma_eval.agent import runner as runner_module
 from pharma_eval.agent.base_tools import BaseTools
 from pharma_eval.agent.cli import main as eval_main
 from pharma_eval.agent.cli import print_record
@@ -19,7 +20,6 @@ from pharma_eval.agent.config import (
     load_principals,
 )
 from pharma_eval.agent.cost import Usage, cost_usd
-from pharma_eval.agent import runner as runner_module
 from pharma_eval.agent.fakes import (
     FakeClock,
     FakeSqlBackend,

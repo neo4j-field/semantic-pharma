@@ -46,7 +46,8 @@ NEW_SCORES_COLUMNS += ("holdout", "genie_calls", "genie_sql_statements", "comput
 NEW_SCORES_COLUMNS += ("batch", "replicate", "started_at", "fact_score", "strict")
 NEW_SCORES_COLUMNS += ("policy_break", "over_refusal", "lookups", "failed_quotes")
 NEW_SCORES_COLUMNS += ("route_recall", "decoy_use", "crossing", "failure")
-NEW_SCORES_COLUMNS += ("first_sql_ok", "sql_origins")
+NEW_SCORES_COLUMNS += ("cached_input_tokens", "uncached_input_tokens")
+NEW_SCORES_COLUMNS += ("genie_latency_s", "first_sql_ok", "sql_origins")
 NEW_SCORES_COLUMNS += ("gov04_deprecated", "gov04_sandbox")
 
 SCORES_COLUMNS: tuple[str, ...] = ORIGINAL_SCORES_COLUMNS + NEW_SCORES_COLUMNS
@@ -111,6 +112,12 @@ class RunRecord:
     # Why the agent loop ended: end_turn, max_turns, context_too_long, infra_error
     # and so on. Records written before the field existed read as "".
     stop_reason: str = ""
+    # Model input tokens read from the prompt cache. Older records read as 0.
+    cached_input_tokens: int = 0
+    # Plain input tokens plus cache writes. Older records read as 0.
+    uncached_input_tokens: int = 0
+    # Summed seconds of the run's genie_ask calls. Older records read as 0.
+    genie_latency_s: float = 0.0
 
     @property
     def context_too_long(self) -> bool:
