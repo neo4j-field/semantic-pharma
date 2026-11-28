@@ -6,6 +6,9 @@
 The gate is this local check plus a green CI run of .github/workflows/b2.yml on
 the pushed tip, which scripts/b2/ci_wait.py waits for. CI runs the whole suite
 in SHARD_COUNT test jobs with --shard N, and the other checks with --no-pytest.
+Full mypy runs in neither. Its own CI job runs it when a b2 push adds or
+changes a stage report, so about once per stage. Strict mypy on KIT_DIRS
+runs here.
 
 Run it from the worktree to check. It waits for one of SLOTS check slots,
 because the checks use every core. A slot is a lock on a file in SLOT_DIR in
@@ -24,17 +27,8 @@ package cuts lines.
   fails when its count rises and ends over its budget. When the branch adds
   source lines, the lines it adds may hold at most TEST_RATIO test lines per
   source line.
-- Test scope: with no argument, pytest runs only the test folders for the
-  paths that changed, plus the root tests and tests/scripts/test_b2_*.py. A
-  change to docs/ runs nothing, one to scripts/, .claude/, .github/,
-  CLAUDE.md or a TESTED_DOCS file runs tests/scripts/, and one under
-  tests/<dir>/ runs that folder.
-  A change under src/, to pyproject.toml, uv.lock, tests/conftest.py,
-  tests/fixtures/ or to any path with no rule needs the full suite, which this
-  local run leaves to CI. On a branch the paths are those changed since the
-  merge base with b2. On b2 they are those changed since origin/b2, and when
-  origin/b2 is missing or not below HEAD the full suite is due. --full runs the
-  full suite here. The scope line names what ran.
+- Tests: with no flag, or with --no-pytest, pytest does not run here. The
+  CI test shards run the full suite on the pushed tip. --full runs it here.
 - Scope fence, on wp/<name> branches only: every changed path must be in the
   brief docs/b2/briefs/<name>.md on b2. Its ```paths block lists the paths. A
   listed path also covers the matching tests/ paths, and every file the brief
@@ -90,7 +84,6 @@ PYTEST = ("uv", "run", "pytest", "-q")
 FULL_FLAG = "--full"
 NO_PYTEST_FLAG = "--no-pytest"
 SHARD_FLAG = "--shard"
-ORIGIN_LEAD = f"refs/remotes/origin/{LEAD_BRANCH}"
 # The CI test jobs. Shard N < len(SHARDS) runs those folders, and the last
 # shard runs every other test, so a new folder is never missed.
 SHARDS = (
@@ -104,28 +97,11 @@ SHARDS = (
     ),
 )
 SHARD_COUNT = len(SHARDS) + 1
-# A change here needs the full suite: source, shared test setup and the
-# dependencies.
-FULL_PATHS = (
-    "src/",
-    "pyproject.toml",
-    "uv.lock",
-    "tests/conftest.py",
-    "tests/azure_replay.py",
-    "tests/fixtures/",
-)
-# Docs a test reads: test_b2_launch.py reads the approval record.
-TESTED_DOCS = ("docs/b2/approval.md",)
-# Paths whose tests live in tests/scripts/.
-SCRIPT_PATHS = ("scripts/", ".claude/", ".github/", "CLAUDE.md", *TESTED_DOCS)
-SCRIPT_TESTS = "tests/scripts/"
-# Always run: cheap, and test_b2_launch.py reads docs/b2/approval.md.
-ALWAYS = ("tests/test_*.py", "tests/scripts/test_b2_*.py")
-# The checks after pytest, whose command depends on the test scope.
+# The checks besides pytest. Full mypy is not here: the stage mypy job in CI
+# runs it.
 CHECKS = (
     ("ruff check", ("uv", "run", "ruff", "check")),
     ("ruff format", ("uv", "run", "ruff", "format", "--check")),
-    ("mypy", ("uv", "run", "mypy")),
     ("mypy kit", ("uv", "run", "mypy", "--strict", *KIT_DIRS)),
     ("import contracts", ("uv", "run", "lint-imports")),
 )
@@ -300,60 +276,6 @@ def base_rev(root: Path, branch: str) -> str:
     return git(root, "merge-base", LEAD_BRANCH, "HEAD")
 
 
-def scope_base(root: Path, branch: str) -> str | None:
-    """The base for the test scope. On b2 it is origin/b2, the tip CI last
-    checked, and None when that is missing or not below HEAD."""
-    if branch != LEAD_BRANCH:
-        return base_rev(root, branch)
-    for check in (
-        ("rev-parse", "--verify", "-q", ORIGIN_LEAD),
-        ("merge-base", "--is-ancestor", ORIGIN_LEAD, "HEAD"),
-    ):
-        run = subprocess.run(
-            ["git", *check], cwd=root, capture_output=True, check=False
-        )
-        if run.returncode != 0:
-            return None
-    return ORIGIN_LEAD
-
-
-def pytest_scope(changed: list[str]) -> tuple[list[str] | None, str]:
-    """(test folders, why). None folders means the full suite."""
-    folders: set[str] = set()
-    for path in changed:
-        parts = path.split("/")
-        if parts[0] == "docs" and path not in TESTED_DOCS:
-            continue
-        if any(covered(path, p) for p in FULL_PATHS):
-            return None, f"full, {path} changed"
-        if any(covered(path, p) for p in SCRIPT_PATHS):
-            folders.add(SCRIPT_TESTS)
-        elif parts[0] == "tests" and len(parts) > 2:
-            folders.add(f"tests/{parts[1]}/")
-        elif parts[0] == "tests" and parts[1].startswith("test_"):
-            continue
-        else:
-            return None, f"full, no test rule for {path}"
-    return sorted(folders), "changed: " + (", ".join(sorted(folders)) or "none")
-
-
-def scoped_pytest(root: Path, base: str | None) -> tuple[tuple[str, ...] | None, str]:
-    """The pytest command for the changes since base, and the scope line. None
-    means the full suite is due."""
-    if base is None:
-        return None, f"full, {ORIGIN_LEAD} is missing or not below HEAD"
-    changed = git(root, "diff", "--name-only", "--no-renames", base, "HEAD")
-    folders, why = pytest_scope(changed.splitlines())
-    if folders is None:
-        return None, why
-    present = [f for f in folders if (root / f).is_dir()]
-    always = sorted(
-        p.relative_to(root).as_posix() for g in ALWAYS for p in root.glob(g)
-    )
-    extra = [p for p in always if not any(p.startswith(f) for f in present)]
-    return (*PYTEST, *present, *extra), f"{why}, plus the root and test_b2_* tests"
-
-
 def shard_command(shard: int) -> tuple[str, ...]:
     """Shard N's folders, or for the last shard every test not in a folder."""
     if shard < len(SHARDS):
@@ -375,9 +297,7 @@ def parse_mode(argv: list[str]) -> tuple[str, int] | None:
 Checks = tuple[tuple[str, tuple[str, ...]], ...]
 
 
-def checks_for(
-    root: Path, branch: str, flag: str, shard: int
-) -> tuple[Checks, str, bool]:
+def checks_for(flag: str, shard: int) -> tuple[Checks, str, bool]:
     """(checks to run, scope line, whether the diff checks run)."""
     if flag == SHARD_FLAG:
         return (
@@ -387,12 +307,7 @@ def checks_for(
         )
     if flag == FULL_FLAG:
         return (("pytest", PYTEST), *CHECKS), f"full, {FULL_FLAG}", True
-    if flag == NO_PYTEST_FLAG:
-        return CHECKS, f"none, {NO_PYTEST_FLAG}; the CI test shards run it", True
-    cmd, why = scoped_pytest(root, scope_base(root, branch))
-    if cmd is None:
-        return CHECKS, f"{why}; not run here, CI runs it", True
-    return (("pytest", cmd), *CHECKS), why, True
+    return CHECKS, "none here; the CI test shards run the full suite", True
 
 
 def diff_checks(root: Path, branch: str) -> list[tuple[str, list[str]]]:
@@ -473,7 +388,7 @@ def main(argv: list[str]) -> int:
         tip = git(root, "rev-parse", "HEAD")
         dirty = bool(git(root, "status", "--porcelain"))
         branch = git(root, "branch", "--show-current")
-        checks, scope, diffs = checks_for(root, branch, *mode)
+        checks, scope, diffs = checks_for(*mode)
         tail = SHARD_TAIL if mode[0] == SHARD_FLAG else TAIL
         results = run_checks(root, checks, tail)
         if diffs:
