@@ -30,14 +30,15 @@
 # Exit codes, printed with the paths on one line and never with any text:
 #   0   success: Codex exited 0, the final message is not empty and the
 #       validator passed
-#   2   refused before the run: bad input, codex --version or validator
+#   2   refused before the run: bad input, codex --version (failed or over
+#       120 s) or validator
 #   3   refused by the budget
 #   4   Codex exited 0 with an empty final message
 #   5   infra stop: `codex login status` failed or took over 120 s, before the
 #       run or on the recheck after a run that exited with neither 0 nor 124.
-#       The codex --version call has the same 120 s limit. No attempt is
-#       used and no budget row is written. A line goes to the watcher log, the
-#       lead copies it into blocked.md, and the Claude fallback never starts.
+#       No attempt is used and no budget row is written. A line goes to the
+#       watcher log, the lead copies it into blocked.md, and the Claude
+#       fallback never starts.
 #   6   the validator failed on the outputs
 #   124 timeout; any other code is Codex's own
 set -euo pipefail

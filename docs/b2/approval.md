@@ -116,7 +116,7 @@ The holdout questions and keys never enter git. The tag manifest pins the hash o
 
 ## Pinned files
 
-Each line is `<sha256>  <path>`, with the path relative to the B2 worktree. The guard and kit tests `tests/scripts/test_b2_*.py` are not pinned. The live scripts other than `scripts/live/guard.py` are not pinned, because their bodies merge later under review.
+Each line is `<sha256>  <path>`, with the path relative to the B2 worktree. The guard and kit tests `tests/scripts/test_b2_*.py` are not pinned. The guard still blocks edits to them. The live scripts other than `scripts/live/guard.py` are not pinned, because their bodies merge later under review.
 
 ```
 6c4ce759d8bf186e6e8c61c140b1e6be76e7215e6221252ef792dd068ca21a41  CLAUDE.md
@@ -134,7 +134,7 @@ cb0c4d0a3071e607190d863daba92ff20ffc7b3962a4333f183a6252cbe33a0b  .claude/agents
 32fa5c5f59d67e872b054223781b2c65873a7823059835ebb75dd8d3efe9d062  .claude/skills/python-focus/SKILL.md
 445d94321082ae0772f84b8676262dbce2299d216c74ed79af5d2ed01d2551f1  .github/workflows/b2.yml
 b8c157b3da3816a24c7730089444432483e3c965c327a6e196040007b95a8f50  scripts/b2/codex-readcheck.sh
-429ba6f5ba4ddac0be8fa47ffc8cfefa2fd0bab2a4ee964181ab57f5d66e995b  scripts/b2/codex-run.sh
+5d72febf508e0780f7cf46cadf228a434b9f8a4a435f24b0ece8f6daa54d08a9  scripts/b2/codex-run.sh
 226864b18977c0f2db11f60b85308791a975048f9011dd975d9ad764bc266cf7  scripts/b2/ci_wait.py
 238dd44e607719efa885213721d1e15771c4e90febb4a8051a817b676b6e5360  scripts/b2/duck.py
 f3696ed53b65774d21ba49a71bb158019c7c8ce153c6db729f79c3d15c50bf29  scripts/b2/fast_checks.py
