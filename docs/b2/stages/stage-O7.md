@@ -1,6 +1,6 @@
 # Stage O7
 
-**Written:** 2026-11-28T22:47:40Z by the lead. **Started:** 2026-11-28T22:47:24Z at b2 1d65200, after the operator's stage O6 kit fix. **Ends:** a stage stop. Every open track still waits on BLK-29.
+**Written:** 2026-11-28T22:47:40Z by the lead. **Started:** 2026-11-28T22:47:24Z at b2 1d65200, after the operator's stage O6 kit fix. **Update, 22:49:03Z:** The operator's ruling holds the live steps until BLK-29 is answered, and O7 goes on with offline work: `r-go-rules`, the B-9 go rule checks. This file gets its final counts when O7 stops.
 
 ## Merged
 

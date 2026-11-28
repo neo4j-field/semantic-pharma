@@ -2,6 +2,7 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
+| `wp/r-go-rules` | R (B-9 go rules) | `docs/b2/briefs/r-go-rules.md` | `src/pharma_eval/scoring/cli.py`, `src/pharma_eval/scoring/report.py`, `src/pharma_eval/scoring/go_rules.py`, `src/pharma_eval/agent/plan.py` | building | none | 0 |
 
 **Merged in O6:**
 - **`x-ic-goal-members`:** The read-only ic_goal group membership check merged at b2 93820a3. The body hash is in the audit log.
