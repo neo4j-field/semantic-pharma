@@ -138,6 +138,12 @@ Each entry gives the date and time in UTC, who asks, the question, the options w
 
 - 2026-11-28 BLK-5: Answered. ug is disabled, so the user chose to run Codex directly (the Codex row in section 1), and logged the sealed `CODEX_HOME` in.
 - 2026-11-28 BLK-7: Answered. The two IDs go in `SCRATCH/b2-live.env`, which the user writes (mode 600, outside git). `launch.py` sets `PHARMA_ENV_FILE` to it for the lead when it exists, in round 2 of `op/b2-scope`. The workspace had no benchmark warehouse, so daz created one with the user's approval on 2026-11-28: warehouse `pharma-b2-bench` (`581c0f2b3ff0030c`, serverless 2X-Small, 1 cluster, 10 minute auto-stop) and Genie space `Pharma semantic layer (B2 bench)` (`01f1eaf7c4f914bfb371ea48dd80df98`), copied from the existing space's config, on `azure-rk-knight`. The file holds both IDs. C-2 and C-3 wait for the merge.
+- 2026-11-28T17:20Z BLK-19: the C-3 live settings.
+  - **Question:** Will the user add the C-3 live settings to `SCRATCH/b2-live.env`?
+  - **Background:** The C-3 reload and Aura reset refused before any write, because `b2-live.env` lacks these names: `PHARMA_STAGING_VOLUME_PATH`, the four `FABRIC_*` names (`FABRIC_LAKEHOUSE_ID`, `FABRIC_SQL_ENDPOINT`, `FABRIC_WORKSPACE_ID`, `FABRIC_WORKSPACE_NAME`), and `NEO4J_URI`, `NEO4J_USERNAME`, `NEO4J_PASSWORD` and `NEO4J_DATABASE` for scored Aura instance 1. The main checkout's `.env` holds all nine names; daz checked names only, never values. Like BLK-7, the user writes this file. daz's copy was refused as a secrets move.
+  - **Option (a), recommended:** The user copies those nine lines from `MAIN/.env` into `b2-live.env` and keeps mode 600. These are the same catalog, Fabric workspace and Aura instance that B1 used.
+  - **Option (b):** The user gives other values for B2.
+  - **What waits:** Every C-3 live step: the warehouse reload, the Genie deploy with its live key check, and the Aura reset that closes BLK-18. All offline tracks go on.
 
 ### olliz
 
