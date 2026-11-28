@@ -157,17 +157,11 @@ def test_every_governed_tag_exists_before_a_set_tag_uses_it(
         assert created[key] < used[key], f"{key} is set before its tag policy"
 
 
-def test_governance_variants_are_exclusive(plan: dict[str, Any]) -> None:
-    direct = {s["section"] for s in _dry_run(plan, governance="direct").steps}
-    abac = {s["section"] for s in _dry_run(plan, governance="abac").steps}
-    assert "governance_direct" in direct and "governance_abac" not in direct
-    assert "governance_abac" in abac and "governance_direct" not in abac
-
-
 def test_abac_section_creates_its_governed_tag_first(
     plan: dict[str, Any], ctx: BuildContext
 ) -> None:
     steps = deploy.select_steps(plan, governance="abac")
+    assert "governance_direct" not in {s["section"] for _, s in steps}
     abac = [(i, s) for i, s in steps if s["section"] == "governance_abac"]
     first_index, first = abac[0]
     assert first["kind"] == "api"
@@ -194,15 +188,14 @@ def test_abac_section_creates_its_governed_tag_first(
     matched = {
         m for sql in uses for m in re.findall(r"has_tag_value\('\w+', '(\w+)'\)", sql)
     }
-    assert set_values and set_values == matched
-    # Every value used is allowed, and every allowed value is used.
-    assert set_values <= allowed
-    assert allowed <= set_values
+    # Every value used is matched and allowed, and every allowed value is used.
+    assert set_values and set_values == matched == allowed
 
 
 def test_direct_governance_skips_the_abac_tag(plan: dict[str, Any]) -> None:
     client = _dry_run(plan, governance="direct")
-    assert all(s["section"] != "governance_abac" for s in client.steps)
+    sections = {s["section"] for s in client.steps}
+    assert "governance_direct" in sections and "governance_abac" not in sections
     assert all(
         s["body"].get("tag_key") != ABAC_TAG_KEY
         for s in client.steps
