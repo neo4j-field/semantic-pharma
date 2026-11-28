@@ -2,7 +2,11 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| `wp/r-pilot-inputs` | R (C-4) | `docs/b2/briefs/r-pilot-inputs.md` | `scripts/b2/question_set.py`, `eval/plans/pilot.yaml`, `.gitignore` | pushed, return check running | 26b36f8 | 0 |
+| `wp/x-live-bench` | X (C-4) | `docs/b2/briefs/x-live-bench.md` | `scripts/live/bench.py` | building | none | 0 |
+
+**Merged in O6:**
+- **`x-ic-goal-members`:** The read-only ic_goal group membership check merged at b2 93820a3. The body hash is in the audit log.
+- **`r-pilot-inputs`:** The question set script, the pilot plan and the ignore lines merged at b2 6fa892b at 21:55Z. It came from reviewed tip 26b36f8, which round 1 APPROVED. The merged tip is cba646b, after one asked-for `git merge b2`, and the CI runs are 46193138902 and 46193724086. The branch added 348 lines.
 
 **Merged in O4:**
 - **`x-stage-mypy-o3`:** The src half of the Stage mypy fix merged at b2 a70dd89, from reviewed tip 6acbeb5, CI run 46135558453.

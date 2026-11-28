@@ -23,7 +23,25 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 
 ## Open
 
+### BLK-29 2026-11-28T21:55:50Z No role principal credentials in the live env
+
+- **What happened:** The lead reran `uv run python scripts/live/ic_goal_members.py < /dev/null` once, at 21:54Z on b2 6fa892b, after the operator added `DATABRICKS_HOST`. It got past the host. Then it exited 1 before it signed in: `credentials not set: PHARMA_DBX_FIELD_SALES_CLIENT_ID`. No SQL ran. Under the operator's BLK-28 ruling, a missing setting found later gets this entry, with no retry.
+- **Cause:** `eval/config/principals.yaml` names the Databricks key pair for each role principal: `PHARMA_DBX_<ROLE>_CLIENT_ID` and `PHARMA_DBX_<ROLE>_CLIENT_SECRET`. The live env does not have them. The C-3 key check never needed them, because it ran as the deploy profile, and that is the cause of BLK-26.
+- **Same cause on the pilot:** Every pilot tool call runs as the question's role principal, so `pharma-bench run` needs these pairs too. It needs them for every role the 8 dev questions use, which is all four: FIELD_SALES, COMP_ANALYST, MARKET_ACCESS and SUPPLY_PLANNER. `harness.yaml` sets no `fabric.auth`, so the Fabric principal pairs are not needed, and Fabric signs in through the operator's az login.
+- **Why it is a hard limit:** These are secrets.
+- **Effect:**
+  - The BLK-26 condition still cannot be checked.
+  - The pilot cannot start once `bench.py` merges.
+  - `bench.py` itself is being built, and it does not wait on this entry.
+- **Needs from the operator:**
+  - (a) Add the eight `PHARMA_DBX_<ROLE>_CLIENT_ID` and `PHARMA_DBX_<ROLE>_CLIENT_SECRET` keys for the four roles to `b2-live.env`. Then the lead reruns the ic_goal check once and starts the pilot after `bench.py` merges. The lead recommends (a).
+  - (b) Another route.
+
 ### BLK-28 2026-11-28T21:52:56Z No `DATABRICKS_HOST` for the ic_goal check or the C-4 pilot
+
+**Operator ruling, logged 2026-11-28T21:55:50Z:** (a) plus (3). (a) is done: `DATABRICKS_HOST` is in `b2-live.env`, taken from the profile as the SDK normalises it, and it is the only key added. The lead reruns the ic_goal check once and briefs `scripts/live/bench.py` under the operator's five rules. It needs one reviewer and green CI, and its body hash goes in the audit log at merge. The pilot starts once it merges, under the $15 cap. A missing setting found later gets a new entry with no retry. BLK-28 closes when the ic_goal rerun has run and `bench.py` has merged. The rerun ran at 21:54Z and got past the host. It then stopped on the next missing setting, which is BLK-29.
+
+**Lead correction, 2026-11-28T21:55:50Z:** The "Same cause on C-4" point below is wrong. `pharma-bench` and `pharma-score` do load the env file. Each `main` calls `load_settings` (`src/pharma_semantic/shared/cli_common.py:31-43`), and that calls `load_env`. C-1 failed only because the file had no `DATABRICKS_HOST`. With (a) in place, `pharma-bench` would read the settings file itself. `bench.py` is still built as ruled, because it adds the guard, the shared-warehouse refusal and the allowlist. The operator may drop it.
 
 - **What happened:** At 21:51Z, on b2 e6545b1 with CI green, the lead ran `uv run python scripts/live/ic_goal_members.py < /dev/null` once. It exited 1 before it signed in, with `ic_goal check refused: environment variable DATABRICKS_HOST is not set`. No SQL ran and no warehouse was touched. It was not retried.
 - **Cause:** The script loads `b2-live.env` through `Context.create`, which calls `load_env`. Then it reads the harness endpoint, and `eval/config/harness.yaml` names `host_env: DATABRICKS_HOST`. Per `docs/b2/approval.md`, `b2-live.env` holds the warehouse id, the Genie space id and `DATABRICKS_CONFIG_PROFILE`, but no host. The other live scripts take the host from the SDK profile through `ctx.workspace()`, so they never needed it.
