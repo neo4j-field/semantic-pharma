@@ -20,7 +20,13 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 
 ## Open
 
+None.
+
+## Closed
+
 ### BLK-9 2026-11-28T08:06:37Z Leak scan (R12): no allow rule to run it
+
+**Closed 2026-11-28T16:04Z** by the lead, on the operator ruling stamped 15:54Z. The kit fix `op/b2-leakscan` merged on origin/b2 as e5575f2, and the lead's tree took it by fast-forward. The lead ran the leak scan once. Its ruling is on the board.
 
 - **What happened:** R12 says the lead runs the new leak scan at the tag. It lands as `scripts/b2/leak_scan.py` on `wp/s-leak-scan`, run as `uv run python scripts/b2/leak_scan.py --schemas <folder> < /dev/null`. `.claude/settings.json` allows only the fixed `scripts/b2/` scripts. The guard's fixed script list at `.claude/hooks/guard_rules.py:195` also leaves it out. Both are pinned setup files, so the lead does not edit them.
 - **Effect:** Nothing is blocked now. The branch builds and merges as normal. Without the rule, the scan cannot run at the tag, and the tag waits on it.
@@ -30,6 +36,8 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 - **Operator answer, stamped 2026-11-28T15:30Z:** olliz adds the `leak_scan` allow rule and pin in the kit fix `op/b2-leakscan`. This entry closes when that kit fix merges.
 
 ### BLK-12 2026-11-28T09:10:52Z C-1 B1 re-score: no allow rule runs the scoring commands
+
+**Closed 2026-11-28T16:04Z** by the lead, on the operator ruling stamped 15:54Z. The kit fix e5575f2 adds the `pharma-score` allow rules. C-1 runs under the $100 cap with `--max-calls 180`. It still needs a writable copy of the input, which the board tracks.
 
 - **What happened:** B-6 merged at b2 a5258d4, so the B1 answer schemas in `eval/b1_schemas/` and the new scorer exist. The re-score of B1's 180 runs needs the `pharma-score extract`, `audit`, `scores` and `report` commands, with `--schemas eval/b1_schemas`. The extract step makes 180 gateway calls, under the $6 cap. `.claude/settings.json` allows only `uv run pharma-bench run *`. No allow rule or fixed script in `scripts/live/` runs `pharma-score`. The settings file is pinned, so the lead does not edit it.
 - **Also open:** The lead does not know which folder holds B1's 180 run records, and it may not write in the main checkout. The agreement table between the old grader and the new scorer (design report item 17) needs the B1 grader scores beside the new scores.
@@ -42,8 +50,6 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
   - **Input, read only:** `~/projects/neo4j-field/semantic-pharma-b2-scratch/c1-input/B1/`, a copy of the 180 B1 records and transcripts, 365 files.
   - **Output:** `~/projects/neo4j-field/semantic-pharma-b2-scratch/c1-rescore/`.
   - This entry closes when the kit fix merges.
-
-## Closed
 
 ### BLK-15 2026-11-28T15:23:06Z The BLK-11 exception cannot pass the pinned fast check or CI
 
