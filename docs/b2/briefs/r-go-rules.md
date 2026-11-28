@@ -33,16 +33,31 @@ G5 is the leak scan at the tag, in `scripts/b2/leak_scan.py`. It stays out of th
 ## Paths
 
 ```paths
-src/pharma_eval/scoring/cli.py
-src/pharma_eval/scoring/report.py
-src/pharma_eval/scoring/go_rules.py
+src/pharma_eval/scoring/
 src/pharma_eval/agent/plan.py
+docs/pipeline.md
+docs/runbooks/eval-and-teardown.md
 ```
 
 ## Docs to update
 
 - The `pharma-score` usage lines in the `src/pharma_eval/scoring/cli.py` docstring.
-- `docs/eval/` only where a doc names the `report` command line. Use `grep -rn "pharma-score report" docs` to find them, and list each changed file in your report.
+- `docs/pipeline.md` and `docs/runbooks/eval-and-teardown.md`, where they show the `report` command line without `--plan`.
+
+## Lead ruling, 2026-11-28T23:02:58Z, after the first return
+
+- **Budgets:** The line budgets are pinned in `docs/b2/approval.md`, so the lead cannot let either eval count rise. Rule 4 now covers both counts. The eval source and the eval tests each end at or below their count at the merge base, 8002 and 7304.
+- **Wider paths:** The paths above now cover all of `src/pharma_eval/scoring/`, and the matching `tests/` paths come with them. Pay for the new lines there. Look first in the new code itself, then for lines that the go rules code makes redundant, then for tests of one rule that can fold into one table-driven test. Name each cut in the report, with the reason it is safe.
+- **Size:** The stop is now 400 changed lines.
+- **`scripts/runs/benchmark-phase.sh`:** It may break on the required `--plan`. Proposal section 6 replaces `scripts/runs/*.sh` with the Python runner, and B-10 removes them. Leave it unchanged.
+- **Read errors:** A missing `runs.jsonl` or manifest may raise a plain read error. Leave it so.
+
+## Lead ruling, 2026-11-28T23:12:59Z, after the second return
+
+- **Tightening:** Rule 4 now also allows tightening code this change does not touch, anywhere under the paths above. That covers the wrapped blocks in `holdout_audit.py` and `auditor.py`, and the `cap_stop` and `infra_stop` messages in `plan.py`. A tightened line keeps its behavior and its message text. It must also pass `ruff format`. Name each tightened function in the report.
+- **The test ratio:** The fast check counts added lines, not net lines, for both the source and the tests. Tightening adds source lines, so it raises the test cap. Keep the test folds only while the ratio holds. If it fails, pay for the test lines by deleting a test whose check another test already makes, which adds no lines. Do not rewrite a test only to save lines.
+- **Size:** The stop is now 450 changed lines.
+- **`scripts/runs/`:** `r-run-scripts` deleted it on b2 at 93c5edc, so its `report` calls are gone. Do not merge b2 until the lead asks.
 
 ## Checks
 

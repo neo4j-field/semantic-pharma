@@ -1,5 +1,7 @@
 # Runbook: MB1 and B1
 
+B2 removed the `scripts/runs/` scripts that this runbook names. They are still at the B1 tag `b1-start-2026-11-26`.
+
 This file is the checklist the operator follows for MB1 and B1, step by step. [b1-plan.md](b1-plan.md) is the full reference and explains why each step exists. [run-log.md](run-log.md) records what happened. If this file and `b1-plan.md` disagree, stop and ask the user.
 
 - **Order:** Do the sections in order. Tick nothing in your head. Each step that has a result goes in `run-log.md`.

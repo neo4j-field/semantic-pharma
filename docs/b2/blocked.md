@@ -23,7 +23,50 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 
 ## Open
 
-### BLK-29 2026-11-28T21:55:50Z No role principal credentials in the live env
+### BLK-31 2026-11-28T23:39:16Z No deployed governance compile for the arm D guard
+
+**Closed 2026-11-28T23:43:11Z** by the lead, on the operator's answer below.
+
+**Operator answer, 23:43:08Z, option (a):** daz ran `uv run pharma-dbx compile --manifest data/manifest.json --data data --out data/semantic/databricks` once in KIT. It touched local files only, cost $0 and exited 0. Now `data/semantic/databricks/sql/40_governance.sql` exists, and the lead saw it in this tree at 23:43:11Z. Its layer snapshot is `sha256:3e1b802b...d33da2`. That matches the committed `semantic/databricks/snapshot.json`, so it is the layer the C-3 deploy put on the bench warehouse. No layer source changed after the 20:31Z genie-title fix, and the deploy passed after that fix. The tracked tree is clean. The lead runs `bench.py pharma-bench run` on `eval/plans/pilot.yaml` once more, under the $15 cap. If the arm D guard finds that the live masks or filters disagree with the compile, that is a stop. A first live failure is a stop.
+
+**Hard limit:** a missing setting at a live step. Under the BLK-28 ruling and the operator's 23:37:53Z ruling, it gets a new entry and no retry. The fix is also a command outside the lead's allowed shapes.
+
+**What happened:** At 23:38Z on b2 1260d10, `bench.py pharma-bench manifest --plan eval/plans/pilot.yaml` exited 0. Then `bench.py pharma-bench run` with the same plan exited 2 with this message:
+`config error: the deployed governance data/semantic/databricks/sql/40_governance.sql is missing. The arm D guard reads the deployed compile, not the hand-written one; run pharma-dbx compile --manifest data/manifest.json --data data --out data/semantic/databricks, or set governance_sql in harness.yaml.`
+
+This tree has no `data/semantic/` folder. The folder is gitignored, and the O6 deploy ran from KIT. The check is `src/pharma_eval/agent/cli.py:230`. It runs before the Runner is built, so no model call, no question SQL and no run record happened, and the spend is $0 against the $15 cap. The pilot did not rerun. Its manifest from 23:38Z stays in place.
+
+**What the lead needs:** One of these.
+- (a) The operator runs `uv run pharma-dbx compile --manifest data/manifest.json --data data --out data/semantic/databricks < /dev/null` in this worktree, `~/projects/neo4j-field/semantic-pharma-b2`. Setup step 10 in `docs/runbooks/setup-databricks.md` says it touches local files only and costs $0. The output must match what the O6 deploy put on the bench warehouse, because the guard compares it with the live grants. Or the operator allows the lead to run that one command once. Then the operator writes a line here, and the lead runs `pharma-bench run` once more.
+- (b) Another fix the operator names, such as `governance_sql` in `harness.yaml` pointing at KIT's deployed compile.
+
+**Goes on meanwhile:** `r-go-rules`, which is offline and back for its return check.
+
+### BLK-30 2026-11-28T23:33:40Z The role principals cannot use the bench warehouse
+
+**Closed 2026-11-28T23:37:55Z** by the lead, on the operator's answer below.
+
+**Operator answer, 23:37:53Z:** The user approved option (a). daz ran `pharma-infra databricks grants --yes` once from KIT, with `PHARMA_ENV_FILE` set to `b2-live.env` and no `DATABRICKS_` or `PHARMA_` variables in the shell. It exited 0. Its confirm line named warehouse 581c0f2b3ff0030c and Genie space 01f1eaf7c4f914bfb371ea48dd80df98. The four role groups got CAN_USE on the warehouse and CAN_RUN on the space, and the UC grants were reapplied. There were no legacy grants. The role check passed for all four roles, FIELD_SALES, COMP_ANALYST, MARKET_ACCESS and SUPPLY_PLANNER: each can open the Genie space. The lead reruns `ic_goal_members.py` once, and that rerun is the BLK-26 check. A false principal on any arm is a stop and a report, with no drop. If the check passes, the lead starts the C-4 dev pilot through `scripts/live/bench.py` under the $15 cap. A first live failure is a stop.
+
+**Hard limit:** a live action not on the approved list. A fix is a permission grant on a warehouse.
+
+**What happened:** At 23:33Z the lead reran `uv run python scripts/live/ic_goal_members.py < /dev/null` once on b2 2e46924, with CI green, after the BLK-29 answer. The script's own check passed: the endpoint is the bench warehouse 581c0f2b3ff0030c. Both principals then signed in, and the warehouse refused them:
+- `FIELD_SALES pharma-sp-field-sales`: `databricks connect: RequestError: ... PERMISSION_DENIED: <hidden> is not authorized to use this SQL Endpoint.`
+- `COMP_ANALYST pharma-sp-comp-analyst`: the same error.
+
+No SQL ran, and the script exited 1. The keys work, because the error comes after the sign-in. This is the first live failure after BLK-29, so under the operator's 23:33:04Z ruling it is a stop. The C-4 pilot has not started. The arms run as these principals, so it would fail the same way.
+
+**What the lead needs:** One of these.
+- (a) The four role service principals, `pharma-sp-field-sales`, `pharma-sp-comp-analyst`, `pharma-sp-market-access` and `pharma-sp-supply-planner`, get CAN_USE on the bench warehouse 581c0f2b3ff0030c from the operator. Then the operator writes a line here, and the lead reruns the ic_goal check once and starts the pilot if it passes.
+- (b) Another fix the operator names.
+
+**Goes on meanwhile:** `r-go-rules`, which is offline.
+
+ 2026-11-28T21:55:50Z No role principal credentials in the live env
+
+**Closed 2026-11-28T23:33:04Z** by the lead, on the operator's answer below.
+
+**Operator answer, logged 2026-11-28T23:33:04Z:** At 23:32:47Z the user added the eight role principal keys to `b2-live.env`: `PHARMA_DBX_{FIELD_SALES,COMP_ANALYST,MARKET_ACCESS,SUPPLY_PLANNER}_CLIENT_{ID,SECRET}`. The operator checked the names only. There are 8 of them, the file is mode 600, `DATABRICKS_HTTP_PATH` is not set, and nothing else changed. The lead reruns `ic_goal_members.py` once. If it passes, the lead starts the C-4 dev pilot through `scripts/live/bench.py` under the $15 cap. BLK-26 comes due before C-5 as planned. A first live failure is a stop.
 
 **Lead recheck, 2026-11-28T22:47:40Z:** The stage O7 kickoff came with no BLK-29 line. So the lead reran `uv run python scripts/live/ic_goal_members.py < /dev/null` once on b2 1d65200, with CI green. It refused again before it signed in: `credentials not set: PHARMA_DBX_FIELD_SALES_CLIENT_ID`. No SQL ran. BLK-29 is still open, and the lead does not try again until the operator writes here that the eight keys are in `b2-live.env`.
 

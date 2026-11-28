@@ -119,15 +119,15 @@ The largest test files show where the weight comes from:
 
 | File | Lines | Judgment |
 |---|---|---|
-| `tests/scripts/test_run_scripts.py` | 2,837 | Stub trees under two bash versions for about 1,100 lines of run bash. Bloat. |
+| `tests/scripts/test_run_scripts.py` | 2,837 | Stub trees under two bash versions for about 1,100 lines of run bash. Bloat. Deleted in B2. |
 | `tests/pharma_infra/test_teardown.py` | 1,834 | Edge cases added over review rounds, many near-duplicates |
 | `tests/pharma_infra/test_fabric_workspace.py` | 1,729 | About 2.5 times its 689-line module |
 | `tests/pharma_eval/test_scores_report.py` | 1,010 | Mostly fair |
 | `tests/pharma_infra/test_principals.py` | 785 | About 30 lines of inline fakes per test |
 | `tests/pharma_eval/test_run_facts.py` | 739 | Fair |
 | `tests/scripts/test_record_azure_fixtures.py` | 717 | Tests a one-off recorder. Avoidable. |
-| `tests/scripts/test_databricks_layer_deploy.py` | 706 | 7 times its 97-line script |
-| `tests/scripts/test_databricks_layer_dryrun.py` | 687 | 6.5 times its 106-line script |
+| `tests/scripts/test_databricks_layer_deploy.py` | 706 | 7 times its 97-line script. Deleted in B2. |
+| `tests/scripts/test_databricks_layer_dryrun.py` | 687 | 6.5 times its 106-line script. Deleted in B2. |
 | `tests/pharma_load/test_fabric_api.py` | 684 | Needed only because the REST client is hand-written |
 
 - **Hand-rolled code:** The tests are large where the code is hand-rolled. That covers bash run scripts, cloud setup without infrastructure as code, and a custom REST client. Each one needs its own fakes and edge-case tests.
