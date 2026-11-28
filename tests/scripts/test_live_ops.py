@@ -73,30 +73,35 @@ def _patch_settings(
 
 
 @pytest.mark.parametrize(
-    ("name", "ready", "warehouses", "message", "steps"),
+    ("name", "ready", "warehouses", "expected"),
     [
-        ("reload_warehouses", False, ("wh-bench", ""), "refused: test", ["guard"]),
-        ("redeploy_genie", False, ("wh-bench", "wh-bench"), "refused: test", ["guard"]),
+        ("reload_warehouses", False, ("wh-bench", ""), ("refused: test", ["guard"])),
+        (
+            "redeploy_genie",
+            False,
+            ("wh-bench", "wh-bench"),
+            ("refused: test", ["guard"]),
+        ),
         (
             "reload_warehouses",
             True,
             (SHARED_WAREHOUSE_ID, ""),
-            f"{SHARED_WAREHOUSE_ID} is the shared warehouse",
-            ["guard", "settings"],
+            (f"{SHARED_WAREHOUSE_ID} is the shared warehouse", ["guard", "settings"]),
         ),
         (
             "redeploy_genie",
             True,
             (SHARED_WAREHOUSE_ID, "wh-bench"),
-            f"{SHARED_WAREHOUSE_ID} is the shared warehouse",
-            ["guard", "settings"],
+            (f"{SHARED_WAREHOUSE_ID} is the shared warehouse", ["guard", "settings"]),
         ),
         (
             "redeploy_genie",
             True,
             ("wh-bench", SHARED_WAREHOUSE_ID),
-            f"space-1 runs on {SHARED_WAREHOUSE_ID}, the shared warehouse",
-            ["guard", "settings", "sign in"],
+            (
+                f"space-1 runs on {SHARED_WAREHOUSE_ID}, the shared warehouse",
+                ["guard", "settings", "sign in"],
+            ),
         ),
     ],
 )
@@ -105,12 +110,13 @@ def test_guard_and_shared_warehouse_refuse_before_any_write(
     name: str,
     ready: bool,
     warehouses: tuple[str, str],
-    message: str,
-    steps: list[str],
+    expected: tuple[str, list[str]],
 ) -> None:
-    """``warehouses`` is the configured warehouse and the Genie space's warehouse."""
+    """``warehouses`` is the configured warehouse and the Genie space's warehouse.
+    ``expected`` is the refusal message and the steps that ran before it."""
     script = _load(monkeypatch, name)
     configured, space_warehouse = warehouses
+    message, steps = expected
     calls: list[str] = []
 
     def guard() -> None:
@@ -179,7 +185,11 @@ _GENIE_STEP = {
     "phase": "knowledge",
     "method": "POST",
     "path": "/api/2.0/genie/spaces",
-    "body": {"title": "T", "serialized_space": "{}", "warehouse_id": "{{WAREHOUSE_ID}}"},
+    "body": {
+        "title": "T",
+        "serialized_space": "{}",
+        "warehouse_id": "{{WAREHOUSE_ID}}",
+    },
     "update_method": "PATCH",
     "update_path": "/api/2.0/genie/spaces/{{GENIE_SPACE_ID}}",
 }
