@@ -105,10 +105,9 @@ def test_runner_writes_record_and_transcript(root: Path, tmp_path: Path) -> None
     runner = _runner(root, tmp_path, ScriptedLLM([sql, text_response("Done.")]))
     record = runner.run_one(RunSpec("B1", Arm.WAREHOUSE, question, 1))
     assert (record.run_id, record.sql_queries) == ("B1_W_Q1_r1", 1)
-    assert record.cost_usd > 0
     [stmt], principal = record.executed_sql, runner.principals[question.role]
     assert (stmt.sql, stmt.principal) == ("SELECT 1", principal.name)
-    assert stmt.tool == "run_sql" and stmt.agent_written
+    assert stmt.tool == "run_sql" and stmt.agent_written and record.cost_usd > 0
     assert read_runs(runner.runs_path)[0].run_id == record.run_id
     transcript = json.loads((tmp_path / record.transcript_path).read_text())
     assert transcript["agent"] == "W" and (tmp_path / record.raw_path).exists()
@@ -118,7 +117,7 @@ def test_runner_writes_record_and_transcript(root: Path, tmp_path: Path) -> None
 def test_runner_records_tokens_and_genie_latency(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Each genie_ask call takes 1.25 s on the loop's clock. run_sql takes none."""
+    """Each genie_ask and slow call takes 1.25 s on the loop's clock, run_sql none."""
     clock = FakeClock()
 
     def genie(_input: dict[str, Any], _ctx: ToolContext) -> ToolResult:
@@ -127,15 +126,17 @@ def test_runner_records_tokens_and_genie_latency(
 
     monkeypatch.setattr(runner_module, "run_agent", partial(run_agent, clock=clock))
     ask, sql = tool_use("genie_ask", {}), tool_use("run_sql", {"sql": "SELECT 1"})
-    llm = ScriptedLLM([tool_response(ask, sql), tool_response(ask), text_response("")])
+    second = tool_response(ask, tool_use("slow", {}))
+    llm = ScriptedLLM([tool_response(ask, sql), second, text_response("")])
     runner = _runner(root, tmp_path, llm)
-    runner.registries[Arm.WAREHOUSE].register(ToolSpec("genie_ask", "", {}, genie))
+    for name in ("genie_ask", "slow"):
+        runner.registries[Arm.WAREHOUSE].register(ToolSpec(name, "", {}, genie))
     question = load_questions(root / "eval/questions/questions.yaml").by_id("Q1")
     record = runner.run_one(RunSpec("B1", Arm.WAREHOUSE, question, 1))
     [read] = read_runs(runner.runs_path)
     got = (read.cached_input_tokens, read.uncached_input_tokens, read.genie_latency_s)
     assert got == (3 * 1000, 3 * (10 + 500), 2.5) and read == record
-    uses = [ToolUse("genie_ask", 1), ToolUse("run_sql", 1), ToolUse("genie_ask", 2)]
+    uses = [*map(ToolUse, "genie_ask run_sql genie_ask slow".split(), [1, 1, 2, 2])]
     assert (list(read.tool_uses), [s.turn for s in read.executed_sql]) == (uses, [1])
 
 
@@ -158,10 +159,9 @@ class OutgrowsTheWindowLLM:
 def test_loop_ends_a_conversation_over_the_context_window(ctx: ToolContext) -> None:
     llm = OutgrowsTheWindowLLM()
     run = run_agent(llm=llm, registry=_registry(), system="sys", user="q", ctx=ctx)
-    assert run.stop_reason == CONTEXT_TOO_LONG
+    assert run.stop_reason == CONTEXT_TOO_LONG and run.usage.output_tokens > 0
     # The turn before the error counts, with its usage and its tool call.
     assert (run.model_turns, [c.name for c in run.tool_calls]) == (1, ["run_sql"])
-    assert run.usage.output_tokens > 0
     assert run.events[-1]["type"] == "model_error"
     assert "prompt is too long" in run.events[-1]["error"]
 

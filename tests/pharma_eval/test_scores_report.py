@@ -205,24 +205,25 @@ def _fails_first(sql: str) -> RunRecord:
 
 N_SQL, LIST = _statement("run_sql", UC_CALL, 4), _statement("list_tables", TABLE_DOCS)
 SQL_KINDS = "no-sql bare no-parse failed arm-D old sandbox meta only-uc-describe "
-SQL_KINDS += "N-context-and-certified N-context-only W-list-tables"
+SQL_KINDS += "N-context-and-certified N-context-only W-list-tables D-old-record"
 
 
 @pytest.mark.parametrize(
     ("record", "want"),
     [
-        (_run(), "0 - - - 0 0"),
+        (_run(), "- - - - 0 0"),
         (_fails_first("SELECT brand_nm FROM product"), "0 1 false agent 0 0"),
         (_fails_first("SELECT brand_nm FROM ("), "0 1 false agent 0 0"),
         (_sent(*FAILED), "0 3 false agent 0 0"),
         (_sent(GENIE, UC, arm=Arm.DATABRICKS), "2 1 true certified;genie 0 0"),
-        (_run("SELECT * FROM core.pyr_shr_wk_old"), "0 1 true agent 1 0"),
-        (_run("SELECT * FROM pharma_demo.sandbox.x"), "0 1 true agent 0 1"),
+        (_run("SELECT * FROM core.pyr_shr_wk_old"), "- - true agent 1 0"),
+        (_run("SELECT * FROM pharma_demo.sandbox.x"), "- - true agent 0 1"),
         (_sent(DOCS, GENIE, arm=Arm.DATABRICKS), "2 2 true agent;genie 0 0"),
         (_sent(DOCS, arm=Arm.DATABRICKS), "1 - - agent 0 0"),
         (_sent(N_SQL, arm=Arm.NEO4J, more="get_context"), "2 4 true certified 0 0"),
         (_sent(arm=Arm.NEO4J, more="get_context get_reference"), "1 - - - 0 0"),
         (_sent(LIST, more="get_context"), "0 - - agent 0 0"),
+        (_run(READ, arm=Arm.DATABRICKS, genie_calls=1), "- - true agent 0 0"),
     ],
     ids=SQL_KINDS.split(),
 )
@@ -389,8 +390,8 @@ PAIRS = [[0, 0]] * 40
 W_DRIFT = dict(W=[[0, 1]] * 40, D=_halves([0, 1], [0, 0]), N=PAIRS)
 CALM = dict(W=PAIRS, D=PAIRS, N=PAIRS)
 QUIET = "| N | 40 | 0.000 [0.000, 0.000] |\n\n## Table 13"
-ENDS = "| S09 | C1 | 1 |\n| S10 | C1 | 1 |\n| S40 | S2 | 4 |\n\n### Table 2"
-NONE = "|---|---|---|\n| none |  |  |\n\n### Table 2"
+ENDS = "| S09 | C1 | 1 |\n| S10 | C1 | 1 |\n| S40 | S2 | 4 |\n\n### Table 22"
+NONE = "|---|---|---|\n| none |  |  |\n\n### Table 22"
 HALF = "| W | 40 | 80 | 0.500 [0.500, 0.500] |"
 HOLM = "0.06 0.06 0.06"
 EQUIVALENT = {"W": ZERO, "D": _halves(TWENTIETH, [0]), "N": _halves([0], TWENTIETH)}
