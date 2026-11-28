@@ -6,11 +6,11 @@
 | wp/q-check-facts | Q (B-4 tooling) | docs/b2/briefs/q-check-facts.md | scripts/b2/check_questions.py, its test in tests/scripts/ | returned, CLEAN, CI 46105238860 green; needs return check and round 0 review | 0121efb | 0 |
 | wp/r-input-manifest | R (B-9 part 2) | docs/b2/briefs/r-input-manifest.md | agent/*.py except prompts.py, eval/config/harness.yaml, their tests | fallback cut taken, CLEAN, CI 46105341573 green, src net 0; needs return check, round 0 review and a merge of b2 | 99a6e6c | 0 |
 
-**Stopped:** stage O2 ended at the operator's request at 2026-11-28T04:00Z. No new branch, brief or subagent until the next stage.
+**Stage O3** started 2026-11-28T05:23:59Z at b2 361ab55. BLK-2 and BLK-3 are closed. The three open branches are behind b2 by code, so each needs one asked-for `git merge b2` after its review.
 
 **Queued, Track Q:** `q-check-mix` and `q-check-rerun` follow `q-check-facts` on the same file. `q-check-shapes` merged at b2 dce811b. `q-regenerate-data` merged at b2 c8e530f, and the live data run is done (manifest hash `f9650b5a…98f1`). Authoring starts after the business spec, the validator through `q-check-mix` and the author examples.
 
-**Queued, Tracks R and L:** `l-one-sql-tool` merged at b2 aabde3b. `l-certified-sql` merged at b2 a8bf6de. `r-plan-model` merged at b2 3641423. Next in L: the metadata-only graph. Next in R, after the input manifest: the `pharma-bench` command branch, which waits on BLK-3.
+**Queued, Tracks R and L:** `l-one-sql-tool` merged at b2 aabde3b. `l-certified-sql` merged at b2 a8bf6de. `r-plan-model` merged at b2 3641423. Next in L: the metadata-only graph. Next in R, after the input manifest: the `pharma-bench` command branch. BLK-3 is closed, so it can start once `r-input-manifest` merges.
 
 **Queued, Track S:** `s-compare` merged at b2 032b3fa. Next: the extractor, the route score and the B1 answer schemas.
 
