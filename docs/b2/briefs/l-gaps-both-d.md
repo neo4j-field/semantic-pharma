@@ -32,7 +32,16 @@ tests/pharma_semantic_databricks/knowledge_parity/item_parity.yaml
 tests/pharma_semantic_databricks/knowledge_parity/test_genie_knowledge.py
 tests/pharma_semantic_databricks/test_compile.py
 tests/pharma_semantic_databricks/test_genie_check.py
+semantic/databricks/
+tests/pharma_eval/test_supply_demo_fence.py
 ```
+
+**Committed compile, 19:39:11Z:** The builder found that the new text changes the committed compile output. `test_committed_compile.py` and `test_compile.py` compare against that output. So `semantic/databricks/` and the layer pin join the fence, as in the `l-gaps-arm-d` ruling stamped 17:03:08Z.
+- Regenerate the committed output the way its freshness test and `semantic/databricks/README.md` say. Use `pharma-dbx compile` on the fixture manifest and the generator data, end the command with `< /dev/null`, and wrap it in `timeout`.
+- The compile only reads `data/`. Write nothing there.
+- Commit only the files the compile changes.
+
+**Layer pin:** `tests/pharma_eval/test_supply_demo_fence.py` pins the arm D layer hash as `ARM_D_LAYER`. Your recompile moves it on purpose. Update that one constant from the new committed files and name it in your report. Change nothing else in that file. Add `tests/pharma_eval/test_supply_demo_fence.py` to your pytest run.
 
 **Source files:** Change `genie_instructions.py` for the rules. Change any other file under `src/pharma_semantic/databricks/` only to remove code that nothing calls or that repeats other code, to pay for new lines. Name each removal in your report.
 
