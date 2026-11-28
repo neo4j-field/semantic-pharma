@@ -301,9 +301,10 @@ def test_full_mypy_runs_in_ci_only_at_stage_end() -> None:
     assert "workflow_dispatch" in workflow[True]
     job = workflow["jobs"]["mypy"]
     assert job["if"] == "github.ref == 'refs/heads/b2'"
-    gate = job["steps"][1]["run"]
+    gate = next(s["run"] for s in job["steps"] if s.get("id") == "stage")
     assert "docs/b2/stages" in gate
     assert "workflow_dispatch" in gate
+    assert 'git cat-file -e "$BEFORE^{commit}"' in gate
     last = job["steps"][-1]
     assert last["run"] == "uv run --no-sync mypy < /dev/null"
     assert last["if"] == "steps.stage.outputs.run == 'true'"

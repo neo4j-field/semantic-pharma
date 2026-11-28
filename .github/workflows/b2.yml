@@ -136,7 +136,9 @@ jobs:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
         run: |
+          # A zero or unknown BEFORE cannot be diffed, so it runs mypy.
           if [ "$EVENT" = workflow_dispatch ] \
+            || ! git cat-file -e "$BEFORE^{commit}" 2> /dev/null \
             || git diff --name-only "$BEFORE" HEAD -- docs/b2/stages | grep -q .; then
             echo run=true >> "$GITHUB_OUTPUT"
           fi
