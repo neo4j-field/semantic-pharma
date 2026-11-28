@@ -1,16 +1,31 @@
 """Wait for the B2 CI run on one pushed commit and print its result.
 
     uv run python scripts/b2/ci_wait.py <branch> <sha> < /dev/null
+    uv run python scripts/b2/ci_wait.py wp/<name> <sha> [--worktree <path>]
+        [--reviewed <sha>] < /dev/null
 
-branch is b2 or wp/<name>, and sha is the full hash of the pushed commit. It
-finds the run of .github/workflows/b2.yml for that exact commit, polls it every
+branch is b2 or wp/<name>, and sha is the full hash of the pushed commit.
+
+On a wp/ branch it first checks the return, in the worktree --worktree names,
+or else the one it runs in. It prints `ancestor: yes` when the commit holds
+the b2 tip and `ancestor: no` when not, then fails the return unless all hold:
+the branch points at sha; .fast-checks.txt starts with `tip: <sha>` and
+`tree: clean` and ends with CLEAN; and the branch holds no merge the lead did
+not ask for. With no --reviewed, any merge commit not on b2 fails, because
+builders merge b2 only when the lead asks. With --reviewed R, every commit from
+sha back to R must be a clean merge of b2: two parents, the second on b2, and
+the tree git merge-tree makes from the parents. A failed return exits
+RETURN_FAILED before any gh call.
+
+It then finds the run of .github/workflows/b2.yml for that exact commit, polls it every
 POLL_S seconds and writes one line per poll to ci_wait.log in scratch. A green
 run prints one line. A red run prints the failed jobs and the last TAIL_LINES
 lines of each one's failed steps. A cancelled run is red too: a newer push to
 the same branch cancels it, so wait for the newer commit instead.
 
 Exit 0 is green, 1 is red, 2 is a bad argument, 3 is no run for the commit
-within FIND_S seconds, 4 is GH_FAILURES gh failures in a row, and 124 is no
+within FIND_S seconds, 4 is GH_FAILURES gh failures in a row, 5 is a failed
+return check, and 124 is no
 result within DEADLINE_S seconds, like `timeout`. gh runs with no prompt and no
 pager, under a timeout.
 """
@@ -38,7 +53,13 @@ GH_TIMEOUT_S = 60
 GH_FAILURES = 3
 TAIL_LINES = 15
 MAX_JOBS = 3
-GREEN, RED, BAD_ARGS, NO_RUN, GH_FAILED, TIMED_OUT = 0, 1, 2, 3, 4, 124
+GREEN, RED, BAD_ARGS, NO_RUN, GH_FAILED, RETURN_FAILED = 0, 1, 2, 3, 4, 5
+TIMED_OUT = 124
+LEAD_BRANCH = "b2"
+CHECK_FILE = ".fast-checks.txt"
+GIT_TIMEOUT_S = 60
+MAX_MERGES = 20
+OPTIONS = ("--worktree", "--reviewed")
 OK_CONCLUSIONS = ("success", "skipped")
 BRANCH = re.compile(r"b2|wp/[a-z0-9][a-z0-9-]*")
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -188,6 +209,110 @@ def wait(
         sleep(POLL_S)
 
 
+def git(where: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", *args],
+        cwd=where,
+        capture_output=True,
+        text=True,
+        check=False,
+        stdin=subprocess.DEVNULL,
+        timeout=GIT_TIMEOUT_S,
+    )
+
+
+def git_ok(where: Path, *args: str) -> bool:
+    return git(where, *args).returncode == 0
+
+
+def git_line(where: Path, *args: str) -> str:
+    """The first stdout line, or "" when git fails."""
+    done = git(where, *args)
+    return (done.stdout.splitlines() or [""])[0] if done.returncode == 0 else ""
+
+
+def holds_b2(where: Path, sha: str) -> bool:
+    return git_ok(where, "merge-base", "--is-ancestor", LEAD_BRANCH, sha)
+
+
+def check_file_failures(where: Path, sha: str) -> list[str]:
+    try:
+        lines = (where / CHECK_FILE).read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        return [f"no {CHECK_FILE} in {where}"]
+    checks = (
+        (lines[:1] == [f"tip: {sha}"], f"does not start with tip: {sha}"),
+        (lines[1:2] == ["tree: clean"], "does not say tree: clean"),
+        (lines[-1:] == ["CLEAN"], "does not end with CLEAN"),
+    )
+    return [f"{CHECK_FILE} {problem}" for ok, problem in checks if not ok]
+
+
+def clean_b2_merge(where: Path, m: str) -> bool:
+    """Two parents, the second on b2, and the tree merge-tree makes."""
+    if not git_ok(where, "rev-parse", "--verify", "-q", f"{m}^2"):
+        return False
+    if git_ok(where, "rev-parse", "--verify", "-q", f"{m}^3"):
+        return False
+    if not git_ok(where, "merge-base", "--is-ancestor", f"{m}^2", LEAD_BRANCH):
+        return False
+    tree = git_line(where, "merge-tree", "--write-tree", f"{m}^1", f"{m}^2")
+    return bool(tree) and tree == git_line(where, "rev-parse", f"{m}^{{tree}}")
+
+
+def merge_failures(where: Path, commit: Commit, reviewed: str | None) -> list[str]:
+    if reviewed is None:
+        done = git(where, "rev-list", "--merges", commit.sha, "--not", LEAD_BRANCH)
+        if done.returncode != 0:
+            return [f"cannot list the merges in {commit.sha[:12]}"]
+        return [
+            f"{m[:12]} is a merge the lead did not ask for; merge b2 only when asked"
+            for m in done.stdout.split()
+        ]
+    if not git_ok(where, "merge-base", "--is-ancestor", reviewed, commit.sha):
+        return [f"{commit.branch} does not reach the reviewed tip {reviewed[:12]}"]
+    m = commit.sha
+    for _ in range(MAX_MERGES):
+        if m == reviewed:
+            return []
+        if not clean_b2_merge(where, m):
+            return [f"{m[:12]} is not a clean merge of b2 after {reviewed[:12]}"]
+        m = git_line(where, "rev-parse", f"{m}^1")
+    return [f"more than {MAX_MERGES} commits after the reviewed tip {reviewed[:12]}"]
+
+
+def return_failures(where: Path, commit: Commit, reviewed: str | None) -> list[str]:
+    """Everything wrong with a builder's return. Empty means it may be reviewed."""
+    actual = git_line(
+        where, "rev-parse", "--verify", "-q", f"refs/heads/{commit.branch}"
+    )
+    failures = []
+    if actual != commit.sha:
+        failures.append(
+            f"{commit.branch} is at {actual[:12] or 'nothing'}, not {commit.sha[:12]}"
+        )
+    return (
+        failures
+        + check_file_failures(where, commit.sha)
+        + merge_failures(where, commit, reviewed)
+    )
+
+
+def parse_args(argv: list[str]) -> tuple[Commit, dict[str, str]] | None:
+    """(commit, options) for a good argument list, else None."""
+    if len(argv) < 2 or not BRANCH.fullmatch(argv[0]) or not SHA.fullmatch(argv[1]):
+        return None
+    rest = argv[2:]
+    options = dict(zip(rest[::2], rest[1::2], strict=False))
+    if len(rest) % 2 or len(options) != len(rest) // 2:
+        return None
+    if not set(options) <= set(OPTIONS) or (argv[0] == LEAD_BRANCH and options):
+        return None
+    if "--reviewed" in options and not SHA.fullmatch(options["--reviewed"]):
+        return None
+    return Commit(argv[0], argv[1]), options
+
+
 def file_log(commit: Commit) -> Callable[[str], None]:
     def log(text: str) -> None:
         stamp = dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -199,10 +324,20 @@ def file_log(commit: Commit) -> Callable[[str], None]:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 2 or not BRANCH.fullmatch(argv[0]) or not SHA.fullmatch(argv[1]):
-        print("usage: ci_wait.py <b2 | wp/<name>> <40-hex sha>", file=sys.stderr)
+    parsed = parse_args(argv)
+    if parsed is None:
+        usage = "<b2 | wp/<name>> <40-hex sha> [--worktree <path>] [--reviewed <sha>]"
+        print(f"usage: ci_wait.py {usage}", file=sys.stderr)
         return BAD_ARGS
-    commit = Commit(*argv)
+    commit, options = parsed
+    if commit.branch != LEAD_BRANCH:
+        here = Path(git_line(Path.cwd(), "rev-parse", "--show-toplevel") or ".")
+        where = Path(options.get("--worktree", here))
+        print(f"ancestor: {'yes' if holds_b2(where, commit.sha) else 'no'}")
+        if failures := return_failures(where, commit, options.get("--reviewed")):
+            print(f"return check FAIL: {'; '.join(failures)}")
+            return RETURN_FAILED
+        print("return check: ok")
     code, lines = wait(run_gh, commit, file_log(commit))
     print("\n".join(lines))
     return code

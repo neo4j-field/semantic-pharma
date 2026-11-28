@@ -138,8 +138,11 @@ def test_deadline_ends_a_run_that_never_completes() -> None:
 
 @pytest.mark.parametrize(
     "argv",
-    [[], ["main", SHA], ["wp/x", "abc"], ["wp/X Y", SHA], ["b2", SHA, "extra"]],
-)
+    [[], ["main", SHA], ["wp/x", "abc"], ["wp/X Y", SHA], ["b2", SHA, "extra"],
+     ["b2", SHA, "--worktree", "/x"], ["wp/x", SHA, "--reviewed", "abc"],
+     ["wp/x", SHA, "--worktree"], ["wp/x", SHA, "--other", "/x"],
+     ["wp/x", SHA, "--worktree", "/x", "--worktree", "/y"]],
+)  # fmt: skip
 def test_main_refuses_a_bad_argument(
     argv: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -149,3 +152,152 @@ def test_main_refuses_a_bad_argument(
 
 def test_gh_never_prompts_or_pages() -> None:
     assert cw.GH_ENV == {"GH_PROMPT_DISABLED": "1", "GH_PAGER": "cat", "NO_COLOR": "1"}
+
+
+def _git(repo: Path, *args: str) -> str:
+    done = subprocess.run(
+        ["git", *args], cwd=repo, capture_output=True, text=True, check=True
+    )
+    return done.stdout.strip()
+
+
+def _commit(repo: Path, name: str, text: str) -> str:
+    (repo / name).write_text(text)
+    _git(repo, "add", name)
+    _git(repo, "commit", "-q", "-m", name)
+    return _git(repo, "rev-parse", "HEAD")
+
+
+def _checked(repo: Path, tip: str, tree: str = "clean", last: str = "CLEAN") -> None:
+    text = f"tip: {tip}\ntree: {tree}\npytest scope: x\ndiff: +1 -0\n\n{last}\n"
+    (repo / ".fast-checks.txt").write_text(text)
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    """b2 with one commit, and wp/x one commit ahead with a clean fast check."""
+    _git(tmp_path, "init", "-q", "-b", "b2")
+    for key, value in (("user.email", "t@example.com"), ("user.name", "t"),
+                       ("commit.gpgsign", "false")):  # fmt: skip
+        _git(tmp_path, "config", key, value)
+    (tmp_path / ".gitignore").write_text(".fast-checks.txt\n")
+    _commit(tmp_path, "base.txt", "base\n")
+    _git(tmp_path, "switch", "-q", "-c", "wp/x")
+    _checked(tmp_path, _commit(tmp_path, "work.txt", "work\n"))
+    return tmp_path
+
+
+def _b2_moves(repo: Path, name: str = "more.txt", text: str = "more\n") -> None:
+    _git(repo, "switch", "-q", "b2")
+    _commit(repo, name, text)
+    _git(repo, "switch", "-q", "wp/x")
+
+
+def _check(repo: Path, reviewed: str | None = None) -> tuple[list[str], bool]:
+    tip = _git(repo, "rev-parse", "wp/x")
+    return cw.return_failures(repo, cw.Commit("wp/x", tip), reviewed), cw.holds_b2(
+        repo, tip
+    )
+
+
+def test_a_clean_return_passes_and_holds_b2(repo: Path) -> None:
+    assert _check(repo) == ([], True)
+
+
+@pytest.mark.parametrize(
+    ("tip", "tree", "last", "reason"),
+    [
+        ("b" * 40, "clean", "CLEAN", "does not start with tip: "),
+        (None, "UNCOMMITTED CHANGES", "CLEAN", "does not say tree: clean"),
+        (None, "clean", "NOT CLEAN: failed: mypy", "does not end with CLEAN"),
+    ],
+)
+def test_a_fast_check_for_another_state_fails(
+    repo: Path, tip: str | None, tree: str, last: str, reason: str
+) -> None:
+    _checked(repo, tip or _git(repo, "rev-parse", "HEAD"), tree, last)
+    (failures, _) = _check(repo)
+    assert any(reason in f for f in failures), failures
+
+
+def test_a_missing_fast_check_and_a_moved_branch_fail(repo: Path) -> None:
+    (repo / ".fast-checks.txt").unlink()
+    old = _git(repo, "rev-parse", "HEAD")
+    _commit(repo, "later.txt", "later\n")
+    failures = cw.return_failures(repo, cw.Commit("wp/x", old), None)
+    assert any("wp/x is at " in f for f in failures)
+    assert any("no .fast-checks.txt" in f for f in failures)
+
+
+def test_a_b2_merge_the_lead_did_not_ask_for_fails(repo: Path) -> None:
+    _b2_moves(repo)
+    _git(repo, "merge", "-q", "--no-edit", "b2")
+    _checked(repo, _git(repo, "rev-parse", "HEAD"))
+    (failures, holds) = _check(repo)
+    assert holds
+    assert any("merge the lead did not ask for" in f for f in failures)
+
+
+def test_clean_b2_merges_after_the_reviewed_tip_pass(repo: Path) -> None:
+    reviewed = _git(repo, "rev-parse", "HEAD")
+    assert _check(repo)[1]
+    _b2_moves(repo)
+    assert not _check(repo)[1]
+    for name in ("more2.txt", "more3.txt"):
+        _git(repo, "merge", "-q", "--no-edit", "b2")
+        _b2_moves(repo, name)
+    _git(repo, "merge", "-q", "--no-edit", "b2")
+    _checked(repo, _git(repo, "rev-parse", "HEAD"))
+    assert _check(repo, reviewed) == ([], True)
+
+
+def test_a_merge_with_an_edit_or_a_new_commit_after_review_fails(repo: Path) -> None:
+    reviewed = _git(repo, "rev-parse", "HEAD")
+    _b2_moves(repo)
+    _git(repo, "merge", "-q", "--no-commit", "b2")
+    (repo / "work.txt").write_text("changed in the merge\n")
+    _git(repo, "add", "work.txt")
+    _git(repo, "commit", "-q", "--no-edit")
+    _checked(repo, _git(repo, "rev-parse", "HEAD"))
+    (failures, _) = _check(repo, reviewed)
+    assert any("is not a clean merge of b2" in f for f in failures), failures
+    _commit(repo, "extra.txt", "x\n")
+    _checked(repo, _git(repo, "rev-parse", "HEAD"))
+    (failures, _) = _check(repo, reviewed)
+    assert any("is not a clean merge of b2" in f for f in failures), failures
+
+
+def test_a_merge_of_another_branch_fails(repo: Path) -> None:
+    reviewed = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "switch", "-q", "-c", "side", "b2")
+    _commit(repo, "side.txt", "side\n")
+    _git(repo, "switch", "-q", "wp/x")
+    _git(repo, "merge", "-q", "--no-edit", "side")
+    _checked(repo, _git(repo, "rev-parse", "HEAD"))
+    (failures, _) = _check(repo, reviewed)
+    assert any("is not a clean merge of b2" in f for f in failures), failures
+
+
+def test_a_reviewed_tip_off_the_branch_fails(repo: Path) -> None:
+    (failures, _) = _check(repo, "c" * 40)
+    assert any("does not reach the reviewed tip" in f for f in failures), failures
+
+
+def test_main_stops_a_failed_return_before_any_gh_call(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def no_gh(args: list[str]) -> subprocess.CompletedProcess[str]:
+        raise AssertionError("gh ran")
+
+    monkeypatch.setattr(cw, "run_gh", no_gh)
+    _checked(repo, "b" * 40)
+    tip = _git(repo, "rev-parse", "HEAD")
+    assert cw.main(["wp/x", tip, "--worktree", str(repo)]) == cw.RETURN_FAILED
+    out = capsys.readouterr().out.splitlines()
+    assert "ancestor: yes" in out
+    assert out[-1].startswith("return check FAIL: ")
+
+
+def test_an_unknown_sha_fails_without_a_traceback(repo: Path) -> None:
+    failures = cw.return_failures(repo, cw.Commit("wp/x", "d" * 40), None)
+    assert any("cannot list the merges" in f for f in failures), failures
