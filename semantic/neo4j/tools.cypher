@@ -23,7 +23,8 @@ ORDER BY concept
 // name: context_concepts
 // The concept's synonyms and id prefixes, the words a question may use for it.
 // Every metric of the concept, ratified or not, with its status, its semantic
-// model and that model's instructions.
+// model and that model's instructions. The join paths that start or end at the
+// concept, and its domain.yaml relationships as [source, TYPE, target].
 CYPHER 25
 UNWIND $names AS conceptName
 MATCH (c:Concept {name: conceptName})
@@ -71,7 +72,20 @@ RETURN c.id AS id,
              RETURN col.name
            }
          }
-       } AS maps_to
+       } AS maps_to,
+       COLLECT {
+         MATCH (j:JoinPath)-[:FROM_CONCEPT|TO_CONCEPT]->(c)
+         WITH DISTINCT j ORDER BY j.name
+         RETURN j {
+           .name, .description, .transform, .steps, .platforms,
+           max_depth: j.maxDepth
+         }
+       } AS join_paths,
+       COLLECT {
+         MATCH (c)-[r]-(:Concept)
+         WITH DISTINCT r
+         RETURN [startNode(r).name, type(r), endNode(r).name]
+       } AS relationships
 
 // name: context_products
 CYPHER 25

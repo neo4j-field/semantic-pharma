@@ -209,6 +209,7 @@ class PlanGraph:
                         }
                         for t in self.ends("MAPPED_TO:Concept->Table", key)
                     ],
+                    "relationships": [],
                 }
             )
         return rows

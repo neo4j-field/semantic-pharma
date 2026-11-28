@@ -43,6 +43,7 @@ def test_get_context_shape_and_ranking() -> None:
                     "maps_to": [
                         {"table": f"SUPPLY_DEMO.dbo.{n.upper()}", "columns": []}
                     ],
+                    "relationships": [],
                 }
                 for n in p["names"]
             ],
@@ -185,7 +186,9 @@ def test_get_context_policies_name_the_roles_they_permit() -> None:
     graph = FakeGraph(
         {
             "context_terms": [term("Contract", tables=["rebate"])],
-            "context_concepts": [{"name": "Contract", "metrics": [], "maps_to": []}],
+            "context_concepts": [
+                {"name": "Contract", "metrics": [], "maps_to": [], "relationships": []}
+            ],
             "context_tables": [
                 {"table": "pharma_demo.contracts.rebate", "status": "ratified"}
             ],
@@ -245,6 +248,7 @@ def test_get_context_returns_policies_and_unratified_metrics() -> None:
                     "maps_to": [
                         {"table": "pharma_demo.raw_3p.pathpt_lvl", "columns": []}
                     ],
+                    "relationships": [],
                 }
             ],
             "context_tables": [
@@ -300,7 +304,7 @@ def test_get_context_gives_each_metric_its_semantic_model() -> None:
         "model": "commercial",
         "instructions": "Market share divides by the brand's market definition.",
     }
-    concept = {"name": "Payer", "metrics": [share], "maps_to": []}
+    concept = {"name": "Payer", "metrics": [share], "maps_to": [], "relationships": []}
     graph = FakeGraph({"context_terms": [term("Payer")], "context_concepts": [concept]})
     result = ok(NeoTools(graph).get_context({"question": "payer", "role": "R"}))
     assert result["concepts"][0]["metrics"] == [{**share, "guidance": None}]
@@ -332,7 +336,8 @@ def test_get_context_returns_related_prior_decisions() -> None:
         {
             "context_terms": DOMAIN_TERMS,
             "context_concepts": lambda p: [
-                {"name": n, "metrics": [], "maps_to": []} for n in p["names"]
+                {"name": n, "metrics": [], "maps_to": [], "relationships": []}
+                for n in p["names"]
             ],
             "context_decisions": [DECISION, OTHER_DECISION],
         }
@@ -382,6 +387,7 @@ def test_get_context_tables_prefer_description_over_comment() -> None:
                         {"table": "SUPPLY_DEMO.dbo.BOM", "columns": []},
                         {"table": "SUPPLY_DEMO.dbo.SUPPLIER", "columns": []},
                     ],
+                    "relationships": [],
                 }
             ],
             "context_tables": [{**row, "status": None} for row in TABLE_TEXT_ROWS],

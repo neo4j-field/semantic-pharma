@@ -39,9 +39,9 @@ from pharma_semantic.shared.tool_contract import (
 )
 
 from .tool_context import (
+    concept_entry,
     context_policies,
     described,
-    guided,
     rank_concepts,
     rank_decisions,
 )
@@ -150,10 +150,7 @@ class NeoTools:
             }
         rank = {name: i for i, name in enumerate(names)}
         concepts = sorted(
-            (
-                {**c, "metrics": [guided(m) for m in c["metrics"]]}
-                for c in self._read("context_concepts", names=names)
-            ),
+            map(concept_entry, self._read("context_concepts", names=names)),
             key=lambda c: rank[c["name"]],
         )
         products = self._read("context_products", names=names)
