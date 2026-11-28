@@ -337,8 +337,8 @@ def test_a_dev_reset_from_another_cwd_into_the_repo_snapshot_dir_is_refused(
 @pytest.mark.parametrize(
     "out",
     [
-        None,
-        "semantic/neo4j/snapshot/layer.cypher",
+        None,  # no out is the scored default
+        "semantic/neo4j/snapshot/layer.cypher",  # under the stand-in repo root
         "./semantic/neo4j/snapshot/layer.cypher",
         "semantic/neo4j/x/../snapshot/layer.cypher",
         "semantic/neo4j/snapshot/dev.cypher",
@@ -352,7 +352,6 @@ def test_a_dev_reset_into_the_scored_snapshot_directory_is_refused(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    # No out is the scored default. Relative outs are under the stand-in repo root.
     monkeypatch.setenv(INSTANCE_VAR, "dev")
     assert main(_reset_argv(out and out.format(tmp=repo_root))) == 2
     assert _outside(repo_root / SCORED_OUT.parent) in capsys.readouterr().err

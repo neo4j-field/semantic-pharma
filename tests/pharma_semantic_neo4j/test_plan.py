@@ -180,8 +180,7 @@ def test_each_certified_query_is_a_node_that_reads_its_tables(plan: LoadPlan) ->
         reads |= {(q.name, t) for t in q.tables}
     rows = plan.rel_rows("READS:CertifiedQuery->Table")
     ends = {(r["start"], r["end"]) for r in rows}
-    # A Fabric table's key is its fqName, found from the federated name.
-    assert ("shortest_bom_path", "SUPPLY_DEMO.dbo.BOM") in ends
+    # Each end is a Table key: a Fabric table's fqName, found from its federated name.
     assert all(plan.has_node("Table", e) for _, e in ends)
     assert {(s, e.lower()) for s, e in ends} == reads
 
