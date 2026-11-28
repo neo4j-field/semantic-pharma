@@ -26,12 +26,7 @@ from .scores_fixtures import _record
 
 SPACE = "space-1"
 HOLDOUT = {"H1.yaml": "q1", "keys/H1.yaml": "k1"}
-SETUP: dict[str, Any] = {
-    "model": "m",
-    "effort": "high",
-    "max_turns": 25,
-    "max_tokens": 9,
-}
+SETUP: Any = {"model": "m", "effort": "high", "max_turns": 25, "max_tokens": 9}
 MANIFEST = {
     "commit": "a" * 40,
     "run_setup": SETUP | {"llm_endpoint": "e"},
@@ -115,7 +110,7 @@ HARNESS = HarnessConfig(**SETUP)
 
 
 @pytest.mark.parametrize(
-    ("files", "harness", "space", "stop"),
+    ("files", "setup", "space", "stop"),
     [
         ({}, HARNESS, SPACE, None),
         ({"m.json": "{}"}, HARNESS, SPACE, "m.json commit"),
@@ -131,22 +126,21 @@ HARNESS = HarnessConfig(**SETUP)
 def test_run_start_stops_on_the_first_manifest_difference(
     repo: Path,
     files: dict[str, str],
-    harness: HarnessConfig,
+    setup: HarnessConfig,
     space: str,
     stop: str | None,
 ) -> None:
-    """Tracked changes are committed after the manifest, so the check compares
-    the tree with the manifest's commit, not HEAD."""
+    """The check compares the tree with the manifest's commit, not HEAD."""
     path = repo.parent / "m.json"
     write_manifest(path, HARNESS, SPACE, repo.parent / "holdout", repo)
     _files(repo.parent, files)
     _git(repo, "commit", "-qam", "edit", "--allow-empty")
     if stop is None:
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
-        assert check_manifest(path, harness, space, repo) == digest
+        assert check_manifest(path, setup, space, repo) == digest
         return
     with pytest.raises(ConfigError, match=stop) as exc:
-        check_manifest(path, harness, space, repo)
+        check_manifest(path, setup, space, repo)
     assert "\n" not in str(exc.value)
 
 
