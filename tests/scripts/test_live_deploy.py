@@ -24,12 +24,14 @@ _ENV = {
     "PHARMA_DBX_FOREIGN_CATALOG": "supply_b2",
 }
 KEY = 98765
-FACT = {"name": "total", "type": "value", "tolerance": {"abs": 0.5}}
+FACT: dict[str, object] = {"name": "total", "type": "value", "tolerance": {"abs": 0.5}}
 FACT |= {"weight": "main", "key_source": "sql", "prompt": "Quote the sum."}
 FACT |= {"key": KEY, "sql": "sql/CQ01.ref.sql"}
 SPEC = FACT | {"name": "rule", "key_source": "spec", "sql": "sql/CQ01.ref-2.sql"}
-ROUTE = {"tables_of_record": {}, "decoy_tables": [], "crossing_keys": []}
-QUESTION = {"id": "CQ01", "set": "dev", "skill": "C1", "difficulty": "easy"}
+ROUTE: dict[str, object] = {"tables_of_record": {}, "decoy_tables": []}
+ROUTE |= {"crossing_keys": []}
+QUESTION: dict[str, object] = {"id": "CQ01", "set": "dev", "skill": "C1"}
+QUESTION |= {"difficulty": "easy"}
 QUESTION |= {"platforms": ["databricks", "fabric"], "hop_count": 0, "role": "r"}
 QUESTION |= {"w_answerable": True, "w_answerable_note": "n", "tool_shaped": None}
 QUESTION |= {"author": "Claude", "purpose": [], "question": "Which hidden sum?"}
@@ -114,10 +116,14 @@ def test_guard_refusals_and_a_failed_deploy_stop_before_the_key_check(  # noqa: 
         argv.append(args)
         return deploy_codes[len(argv) - 1]
 
+    def key_check(ctx: Context) -> int:
+        calls.append("key check")
+        return 0
+
     monkeypatch.setattr(script.guard, "require_ready", ready)
     monkeypatch.setattr(script.Context, "create", create)
     monkeypatch.setattr(script.cli, "main", deploy)
-    monkeypatch.setattr(script, "key_check", lambda ctx: calls.append("key check") or 0)
+    monkeypatch.setattr(script, "key_check", key_check)
     with pytest.raises(SystemExit) as stop:
         script.main()
     assert calls == steps
@@ -172,7 +178,7 @@ class FakeEngine:
 A = "question-author/author"
 G = "codex/gpt-fallback"
 DBX = "SELECT SUM(units) FROM pharma_b2.core.sales CROSS JOIN supply_b2.dbo.stock"
-ONE = ([DBX], [])
+ONE: tuple[list[str], list[str]] = ([DBX], [])
 WRITE = {"ref": "DELETE FROM pharma_demo.core.sales WHERE units > 0"}
 TRUE = FACT | {"type": "boolean", "tolerance": "exact", "key": True}
 FABRIC_BOOL = {"platforms": ["fabric"], "answer_schema": [TRUE]}
