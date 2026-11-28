@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 from datetime import date
+from typing import Any
+
+import pytest
 
 from pharma_semantic.neo4j.tools import (
     NeoTools,
@@ -15,6 +18,7 @@ from .conftest import (
     CONTEXT_KEYS,
     CONTEXT_POLICY_KEYS,
     DECISION_KEYS,
+    OLD_SALES,
     POLICIES,
     ok,
     term,
@@ -104,8 +108,9 @@ def test_get_context_with_no_match_skips_detail_reads() -> None:
 def test_get_context_with_no_match_lists_policies_on_no_table() -> None:
     graph = FakeGraph({"policy_rules": POLICIES})
     result = ok(NeoTools(graph).get_context({"question": "hello", "role": "R"}))
-    # POL-EXP-06 names no table, column or table status, so it always holds.
-    (policy,) = result["policies"]
+    # POL-GOV-04 names a table status and POL-EXP-06 names nothing, so both hold.
+    gov, policy = result["policies"]
+    assert gov["status_tables"] == [OLD_SALES]
     assert set(policy) == CONTEXT_POLICY_KEYS
     assert policy["policy"] == "POL-EXP-06"
     assert policy["tables"] == []
@@ -202,6 +207,22 @@ def test_context_policies_list_only_the_context_tables_columns() -> None:
     (policy,) = context_policies([mask], tables, "R")
     assert policy["tables"] == ["pharma_demo.contracts.rebate"]
     assert policy["columns"] == [rebate]
+
+
+@pytest.mark.parametrize(
+    ("policy", "tables", "listed"),
+    [
+        (POLICIES[2], [OLD_SALES], [([OLD_SALES["table"]], [OLD_SALES])]),
+        (POLICIES[2], [], [([], [OLD_SALES])]),
+        (POLICIES[3], [], []),
+        (POLICIES[4], [], [([], [])]),
+    ],
+)
+def test_context_policies_always_list_status_scoped_policies(
+    policy: dict[str, Any], tables: list[dict[str, str]], listed: list[Any]
+) -> None:
+    out = context_policies([policy], tables, "R")
+    assert [(p["tables"], p["status_tables"]) for p in out] == listed
 
 
 def test_get_context_returns_policies_and_unratified_metrics() -> None:

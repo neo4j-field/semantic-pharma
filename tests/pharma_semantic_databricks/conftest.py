@@ -350,6 +350,11 @@ class PlanGraph:
                     {"table": columns[c]["table"], "column": columns[c]["name"]}
                     for c in self.ends("RESTRICTS:Policy->Column", key)
                 ],
+                "status_tables": [
+                    {"table": fq, "status": t["status"]}
+                    for fq, t in sorted(self.nodes("Table").items())
+                    if t.get("status") in p["tableStatus"]
+                ],
                 "applies_to": self.ends("APPLIES_TO:Policy->Role", key),
                 "permits": self.ends("PERMITS:Policy->Role", key),
             }
