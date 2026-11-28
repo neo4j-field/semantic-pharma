@@ -120,5 +120,5 @@ def test_extract_writes_one_row_per_run(  # noqa: PLR0913, PLR0917
             "failed": [],
             "calls": 1,
             "usage": asdict(FAKE_USAGE),
-            "model": "claude-opus-5-5",
+            "model": "system.ai.claude-opus-5-5",
         }

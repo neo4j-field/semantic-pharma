@@ -117,7 +117,7 @@ def cmd_extract(args: argparse.Namespace) -> int:
                 "failed": list(extraction.failed),
                 "calls": extraction.calls,
                 "usage": asdict(extraction.usage),
-                "model": harness.model,
+                "model": harness.llm.endpoint,
             }
             handle.write(json.dumps(row, sort_keys=True, default=str) + "\n")
             handle.flush()
