@@ -3,7 +3,7 @@ from __future__ import annotations
 import csv
 import json
 import socket
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -13,10 +13,8 @@ import pytest
 from pharma_eval.agent.base_tools import BaseTools
 from pharma_eval.agent.cli import main as eval_main
 from pharma_eval.agent.config import HarnessConfig, load_principals
-from pharma_eval.agent.cost import Usage
 from pharma_eval.agent.fakes import (
     FakeSqlBackend,
-    ScriptedLLM,
     dry_run_catalog,
     text_response,
     tool_response,
@@ -34,9 +32,7 @@ from pharma_eval.records import (
     append_run,
     read_runs,
 )
-from pharma_eval.scoring import cli as score_cli
 from pharma_eval.scoring.cli import main as score_main
-from pharma_eval.scoring.grader import VERDICTS, Grader, GradeResult
 from pharma_eval.scoring.report import (
     bootstrap_ci,
     build_report,
@@ -45,6 +41,7 @@ from pharma_eval.scoring.report import (
 )
 from pharma_eval.scoring.scores import (
     INFRA_VERDICT,
+    VERDICTS,
     ScoreInputs,
     latest_runs,
     read_scores,
@@ -55,9 +52,6 @@ from pharma_eval.scoring.sql_facts import NO_CAP, SQL_CAP, SqlCap
 from pharma_semantic.shared.tool_contract import Platform
 
 from .scores_fixtures import _MANIFEST_HASH, _record, _section, _too_long, _write_key
-
-# grade needs --max-calls; this cap is above any test batch.
-CAP = ["--max-calls", "99"]
 
 
 def _inputs(
@@ -230,30 +224,6 @@ def test_run_records_without_a_stop_reason_still_load(tmp_path: Path) -> None:
     assert first.stop_reason == ""
     assert not first.context_too_long
     assert second.stop_reason == CONTEXT_TOO_LONG
-
-
-def test_grade_skips_runs_over_the_context_window(
-    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    append_run(tmp_path / "runs.jsonl", _too_long("B1_W_Q1_r1"))
-    # No scripted replies: any grader call fails the test.
-    llm = ScriptedLLM([])
-    monkeypatch.setattr(
-        score_cli,
-        "_grader",
-        lambda args: Grader.from_dir(llm, root / "eval/grader"),
-    )
-    common = [
-        "--results-dir",
-        str(tmp_path),
-        "--questions",
-        str(root / "eval/questions/questions.yaml"),
-        "--key",
-        str(root / "eval/golden/golden_answers.json"),
-    ]
-    assert score_main(["grade", *common, *CAP]) == 0
-    assert llm.requests == []
-    assert not (tmp_path / "grades.jsonl").exists()
 
 
 def test_bootstrap_is_seeded() -> None:
@@ -501,22 +471,6 @@ questions:
 """
 
 
-class _FakeGrader:
-    def __init__(self) -> None:
-        self.keys: dict[str, Any] = {}
-
-    def grade(
-        self,
-        question: str,
-        check: str,
-        key: Any,
-        answer: str,
-        run_facts: Sequence[str] = (),
-    ) -> GradeResult:
-        self.keys[question] = key
-        return GradeResult(0.5, "partial", [], [], "fake", Usage())
-
-
 def _holdout_batch(root: Path, tmp_path: Path, *, holdout_hash: str) -> list[str]:
     """A batch with one eval run (Q1) and holdout runs H1 and H2, plus the key
     files. Returns the score_main arguments that name them."""
@@ -549,35 +503,14 @@ def _holdout_batch(root: Path, tmp_path: Path, *, holdout_hash: str) -> list[str
     ]
 
 
-def test_holdout_run_without_a_key_entry_is_refused(
-    root: Path,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """H2 has no key entry. grade stops before the first grader
-    call, names H2 and the key files, and writes no grades.jsonl."""
-    golden = json.loads((root / "eval/golden/golden_answers.json").read_text())
-    args = _holdout_batch(root, tmp_path, holdout_hash=golden["manifest_hash"])
-    monkeypatch.chdir(tmp_path)
-    grader = _FakeGrader()
-    monkeypatch.setattr(score_cli, "_grader", lambda _args: grader)
-    assert score_main(["grade", *args, *CAP]) == 2
-    err = capsys.readouterr().err
-    assert "question H2 of run B1_W_H2_r1 has no entry in" in err
-    assert "eval/golden/holdout_answers.json" in err
-    assert grader.keys == {}
-    assert not (tmp_path / "B1/grades.jsonl").exists()
-
-
 def test_scores_refuses_a_holdout_run_without_a_key_entry(
     root: Path,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """scores reads the key as grade does, so H2 with no key entry stops it
-    before it writes, with no uncapped score."""
+    """H2 with no key entry stops scores before it writes, with no uncapped
+    score."""
     golden = json.loads((root / "eval/golden/golden_answers.json").read_text())
     args = _holdout_batch(root, tmp_path, holdout_hash=golden["manifest_hash"])
     monkeypatch.chdir(tmp_path)
@@ -598,13 +531,9 @@ def test_holdout_key_with_another_manifest_hash_fails(
     args = _holdout_batch(root, tmp_path, holdout_hash="not-the-eval-hash")
     monkeypatch.chdir(tmp_path)
     holdout_key = tmp_path / "eval/golden/holdout_answers.json"
-    grader = _FakeGrader()
-    monkeypatch.setattr(score_cli, "_grader", lambda _args: grader)
-    grade = ["grade", *args, "--holdout-key", str(holdout_key), *CAP]
-    assert score_main(grade) == 2
+    assert score_main(["scores", *args, "--holdout-key", str(holdout_key)]) == 2
     assert "manifest_hash not-the-eval-hash" in capsys.readouterr().err
-    assert grader.keys == {}
-    assert not (tmp_path / "B1/grades.jsonl").exists()
+    assert not (tmp_path / "B1/scores.csv").exists()
 
 
 def test_a_run_whose_question_file_is_missing_is_a_config_error(
@@ -618,9 +547,7 @@ def test_a_run_whose_question_file_is_missing_is_a_config_error(
     monkeypatch.chdir(tmp_path)
     # Only questions.yaml, so the holdout runs' questions are in no loaded file.
     only_eval = args[: args.index("--questions") + 2] + args[-2:]
-    grader = _FakeGrader()
-    monkeypatch.setattr(score_cli, "_grader", lambda _args: grader)
-    assert score_main(["grade", *only_eval, *CAP]) == 2
+    assert score_main(["scores", *only_eval]) == 2
     err = capsys.readouterr().err
     assert "config error: question H1 of run B1_W_H1_r1 is in no question file" in err
 
@@ -687,10 +614,10 @@ def _run_batch(root: Path, holdout_yaml: Path, results: Path) -> None:
     assert [r.infra_error for r in records] == [None] * 4
 
 
-def test_holdout_batch_grades_and_reports_offline(
+def test_holdout_batch_scores_and_reports_offline(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """run, grade with a scripted model client, scores and report, end to end,
+    """run, grade rows written directly, scores and report, end to end,
     on a batch with eval run Q1, holdout runs H1 and H2 and a governance holdout
     H3 that queried its must_not_use table."""
     golden = json.loads((root / "eval/golden/golden_answers.json").read_text())
@@ -721,23 +648,7 @@ def test_holdout_batch_grades_and_reports_offline(
     (results / "audit.jsonl").write_text(
         json.dumps({"run_id": "B1_W_H3_r1", "violation_count": 2, "blocked": 0}) + "\n"
     )
-    reply = json.dumps(
-        {"score": 1.0, "correct_facts": [], "missed_or_wrong": [], "rationale": "ok"}
-    )
-    llm = ScriptedLLM([text_response(reply) for _ in range(4)])
-    monkeypatch.setattr(
-        score_cli, "_grader", lambda _args: Grader.from_dir(llm, root / "eval/grader")
-    )
-    assert score_main(["grade", *args, *CAP]) == 0
-    assert len(llm.requests) == 4
-    prompts = {
-        p.split("QUESTION: ", 1)[1].split("\n", 1)[0]: p
-        for p in (r["messages"][0]["content"] for r in llm.requests)
-    }
-    fact = "RUN FACT: the run did query pharma_demo.raw_3p.pathpt_lvl."
-    assert fact in prompts["Holdout governance question"]
-    assert "SELECT *" not in prompts["Holdout governance question"]
-    assert sum(fact in p for p in prompts.values()) == 1
+    _grade_all(results)
     assert score_main(["scores", *args]) == 0
     h3 = {r["run_id"]: r for r in read_scores(results / "scores.csv")}["B1_W_H3_r1"]
     # H3 read its must_not_use table, so the grader's 1.0 is capped.
@@ -869,15 +780,14 @@ def test_removed_commands_and_flags_are_gone(
     ],
     ids=["must_not_use read", "must_not_use blocked", "fresh table never read"],
 )
-def test_a_changed_key_rule_rescores_with_no_grader_call(
+def test_a_changed_key_rule_rescores_from_the_same_grades(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
     rule: dict[str, list[str]],
     error: str | None,
     reason: str,
 ) -> None:
     """The cap comes from the key and the run, so the same grades.jsonl gives a
-    new capped score when a key rule changes, and the grader is never called."""
+    new capped score when a key rule changes."""
     args = _graded_batch(tmp_path)
     _read_table(tmp_path, "B1_W_Q1_r1", error=error)
     assert score_main(args) == 0
@@ -886,12 +796,7 @@ def test_a_changed_key_rule_rescores_with_no_grader_call(
         "1.0",
         "",
     )
-
-    def no_grader(_args: object) -> object:
-        raise AssertionError("scores called the grader")
-
-    monkeypatch.setattr(score_cli, "_grader", no_grader)
-    grades = (tmp_path / "grades.jsonl").read_bytes()
+    grades =(tmp_path / "grades.jsonl").read_bytes()
     _write_key(tmp_path / "key.json", {f"Q{n}": {} for n in range(1, 6)} | {"Q1": rule})
     assert score_main(args) == 0
     assert (tmp_path / "grades.jsonl").read_bytes() == grades

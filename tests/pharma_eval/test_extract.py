@@ -201,7 +201,7 @@ def test_an_infra_error_is_retried_twice_then_left_unscored(
         assert (extraction.values, extraction.calls) == ({"units": 4217}, calls)
         assert extraction.usage == FAKE_USAGE
     else:
-        with pytest.raises(error, match="unscored" if error is ExtractionError else ""):
+        with pytest.raises(error, match="unscored|403"):
             _extract(llm, units)
     assert len(llm.requests) == calls
 

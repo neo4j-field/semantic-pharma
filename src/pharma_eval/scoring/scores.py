@@ -21,10 +21,10 @@ from pathlib import Path
 from typing import Any
 
 from pharma_eval.records import CONTEXT_TOO_LONG, SCORES_COLUMNS, RunRecord
-from pharma_eval.scoring.grader import VERDICTS
 from pharma_eval.scoring.sql_facts import SqlCap
 
 INFRA_VERDICT = "infra_error"
+VERDICTS = {1.0: "correct", 0.5: "partial", 0.0: "incorrect"}
 
 
 def latest_runs(records: Iterable[RunRecord]) -> list[RunRecord]:
