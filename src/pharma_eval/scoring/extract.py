@@ -47,6 +47,7 @@ HINTS = {"value": "one number or text", "set": "a list in any order"}
 HINTS |= {"ranked_list": "a list in rank order", "boolean": "true or false"}
 INFRA_TRIES = 3
 EXTRACTIONS = 2
+UNSCORED = "the extractor call failed {} times; the run stays unscored"
 
 
 @dataclass(frozen=True)
@@ -69,8 +70,7 @@ class Scrubber:
         historical = yaml.safe_load(DEFAULT_NAMES.render(text))
         renamed = {names.semantic_catalog} - {DEFAULT_NAMES.semantic_catalog}
         terms = [*data.get("terms", []), *historical.get("terms", []), *renamed]
-        tools = tuple(data.get("tools", []))
-        return cls(tools=tools, terms=tuple(dict.fromkeys(terms)))
+        return cls(tuple(data.get("tools", [])), tuple(dict.fromkeys(terms)))
 
     def for_resources(self, resources: ResourceNames) -> Scrubber:
         """Include the semantic catalog recorded with an archived answer."""
@@ -173,18 +173,13 @@ class Extractor:
         try:
             return self.llm.create(**request), INFRA_TRIES
         except LLMError as exc:
-            raise ExtractionError(
-                f"the extractor call failed {INFRA_TRIES} times; the run stays unscored"
-            ) from exc
+            raise ExtractionError(UNSCORED.format(INFRA_TRIES)) from exc
 
     def extract(self, answer: str, schema: AnswerSchema) -> Extraction:
-        facts = schema.answer_schema
-        scrubbed = self.scrubber.scrub(answer)
-        fields: dict[str, Any] = {
-            f"f{i}": (ITEMS[fact.type], ...) for i, fact in enumerate(facts, 1)
-        }
-        config = ConfigDict(extra="forbid", strict=True)
-        reply = create_model("Reply", __config__=config, **fields)
+        facts, scrubbed = schema.answer_schema, self.scrubber.scrub(answer)
+        fields: dict[str, Any] = {}
+        fields |= {f"f{i}": (ITEMS[f.type], ...) for i, f in enumerate(facts, 1)}
+        reply = create_model("Reply", __config__=_Item.model_config, **fields)
         output_format = {"type": "json_schema", "schema": transform_schema(reply)}
         items = [f"f{i} ({HINTS[f.type]}): {f.prompt}" for i, f in enumerate(facts, 1)]
         content = "Items:\n" + "\n".join(items) + f"\n\nAnswer:\n{scrubbed}"

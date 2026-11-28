@@ -58,8 +58,7 @@ def cmd_extract(args: argparse.Namespace) -> int:
     d = args.results_dir
     records = scoring_files.runs(d)
     question_schemas = scoring_files.schemas(args.schemas, records)
-    out_path = d / "extract.jsonl"
-    done = scores.read_jsonl(out_path)
+    done = scores.read_jsonl(out_path := d / "extract.jsonl")
     todo = [r for r in records if scores.needs_extract(r) and r.run_id not in done]
     if len(todo) > (cap := args.max_calls):
         raise ConfigError(f"{len(todo)} runs to extract, more than --max-calls {cap}")
@@ -93,9 +92,8 @@ def _history_csv(path: Path) -> audit.StaticQueryHistory:
 
 def cmd_audit(args: argparse.Namespace) -> int:
     history = None if (h := args.query_history_csv) is None else _history_csv(h)
-    auditor = audit.Auditor()
+    auditor, d = audit.Auditor(), args.results_dir
     rows = []
-    d = args.results_dir
     for record in (r for r in scoring_files.runs(d) if not r.infra_error):
         transcript = audit.load_transcript(d / record.transcript_path)
         rows.append(audit.audit_transcript(transcript, auditor, history).to_dict())
@@ -125,8 +123,7 @@ def cmd_report(args: argparse.Namespace) -> int:
     tags = question_tags(args.schemas, {row["question"] for row in rows})
     title = args.title or f"Eval report: {d.name}"
     text = build_report(rows, tags, table_19(DESIGN), title=title)
-    out = args.out or d / "report.md"
-    out.write_text(text, encoding="utf-8")
+    (out := args.out or d / "report.md").write_text(text, encoding="utf-8")
     print(f"wrote {out}")
     return common.EXIT_OK
 

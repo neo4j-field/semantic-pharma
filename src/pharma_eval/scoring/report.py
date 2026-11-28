@@ -74,6 +74,7 @@ RANGES += "bootstrap ranges over questions, with {} resamples and seed {}."
 W_ONLY = "The {} questions whose question file says `w_answerable: true`. This table "
 W_ONLY += "is descriptive and outside Holm's correction."
 Rows = Sequence[Mapping[str, str]]
+Platforms = frozenset[Literal["databricks", "fabric"]]
 Value = Callable[[Mapping[str, str]], float]
 MEASURES: dict[str, Value] = {"time (s)": lambda r: float(r["latency_s"])}
 MEASURES["turns"] = lambda r: float(r["model_turns"])
@@ -111,8 +112,7 @@ O4_MISSING: tuple[str, ...] = ()
 O4 = "Arm D features that [O-4] marks missing through federation: {}."
 NO_O4 = "No arm D feature is missing through federation [O-4]."
 NO_SPEC = "No scored question has a `key_source: spec` fact."
-SPEC = "{} of the {} facts of the scored questions have `key_source: spec`, {:.1f}%. "
-SPEC += "The live key check skips these facts."
+SPEC = "{} of {} facts are spec facts, {:.1f}%. The live key check skips these facts."
 TABLE_19 = re.compile(r"^\*\*Table 19 lines:\*\*\n\s*((?:\|.*\n?)+)", re.MULTILINE)
 
 
@@ -175,9 +175,7 @@ class Tags(BaseModel):
 
     w_answerable: bool
     skill: str
-    platforms: frozenset[Literal["databricks", "fabric"]] = Field(
-        min_length=1, strict=False
-    )
+    platforms: Platforms = Field(min_length=1, strict=False)
     hop_count: int = Field(ge=0, le=4)
     tool_shaped: bool | None
     author: Literal["GPT", "Claude"]
@@ -196,8 +194,7 @@ def question_tags(folder: Path, qids: Iterable[str]) -> dict[str, Tags]:
     """The tags of each question, from ``<folder>/<qid>.yaml``."""
     tags: dict[str, Tags] = {}
     for qid in sorted(qids):
-        path = folder / f"{qid}.yaml"
-        if not path.is_file():
+        if not (path := folder / f"{qid}.yaml").is_file():
             raise ConfigError(f"question {qid} has no file in {folder}")
         try:
             tags[qid] = Tags.model_validate(yaml.safe_load(path.read_text()))
@@ -242,16 +239,15 @@ def _mean(values: Sequence[float]) -> str:
 
 
 def _table(header: Sequence[str], body: Sequence[Sequence[Any]]) -> list[str]:
-    lines = ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
-    lines += ["| " + " | ".join(str(c) for c in row) + " |" for row in body]
-    return lines
+    cells = ["| " + " | ".join(str(c) for c in row) + " |" for row in body]
+    return ["| " + " | ".join(header) + " |", "|" + "---|" * len(header), *cells]
 
 
 def build_report(
-    rows: Rows, tags: Mapping[str, Tags], table_19: Sequence[str], *, title: str
+    rows: Rows, tags: Mapping[str, Tags], t19: Sequence[str], *, title: str
 ) -> str:
     """The disclosures, tables 1 to 7, 9 to 14, 16 and 19 to 23, D - N effort, SQL
-    quality and safety. table_19 holds the design doc's table 19 lines."""
+    quality and safety. t19 holds the design doc's table 19 lines."""
     questions, means = _question_means(rows)
     runs = Counter(row["agent"] for row in rows)
     lines = [f"# {title}", "", "## Disclosures", "", NO_KNOWLEDGE_ARM, "", FLOOR, ""]
@@ -273,9 +269,8 @@ def build_report(
     header = ["gap", "mean [95% range]", "p", "Holm p", "Holm test"]
     lines += [*_table([*header, "win", "tie", "loss"], body), ""]
     h1_names = list(gaps)[:2]
-    for name in h1_names:
-        passed = passes[name] and gaps[name].mean() > 0
-        lines.append(f"H1, {name}: {'passes' if passed else 'fails'}.")
+    h1 = {n: passes[n] and gaps[n].mean() > 0 for n in h1_names}
+    lines += [f"H1, {n}: {'passes' if p else 'fails'}." for n, p in h1.items()]
     h2 = list(gaps)[2]
     r90 = _estimate(gaps[h2], boots[h2], level=0.90)
     lines.append(
@@ -299,23 +294,20 @@ def build_report(
     header = ["gap", "questions", "mean [95% range]"]
     lines += _table([*header, "win", "tie", "loss"], body) + groups + _drift(rows)
     lines += _failures(rows) + _route_tables(rows, tags) + _sql_tables(rows)
-    return "\n".join([*lines, *_closing(questions, tags, table_19), ""])
-
-
-def _closing(
-    questions: Sequence[str], tags: Mapping[str, Tags], table_19: Sequence[str]
-) -> list[str]:
-    """Table 16: per question with a key_source spec fact, its spec fact names and
-    counts, then the share of spec facts. Table 19 copies the table 19 lines."""
     facts = {q: tags[q].answer_schema for q in questions}
-    spec = {q: [f.name for f in fs if f.key_source == "spec"] for q, fs in facts.items()}
+    return "\n".join([*lines, *_closing(facts, t19), ""])
+
+
+def _closing(facts: Mapping[str, Sequence[Fact]], t19: Sequence[str]) -> list[str]:
+    """Table 16, the spec facts per question and their share, then table 19."""
+    spec = {q: [f.name for f in v if f.key_source == "spec"] for q, v in facts.items()}
     body = [[q, ", ".join(s), len(s), len(facts[q])] for q, s in spec.items() if s]
     count, total = sum(map(len, spec.values())), sum(map(len, facts.values()))
     head = ["question", "spec facts", "spec fact count", "fact count"]
     lines = ["", "## Table 16: spec facts", "", SCORED, ""]
     lines += [*(_table(head, body) if body else [NO_SPEC]), ""]
     lines += [SPEC.format(count, total, 100 * count / total)]
-    return [*lines, "", "## Table 19: deviations", "", *table_19]
+    return [*lines, "", "## Table 19: deviations", "", *t19]
 
 
 def _grouped(
@@ -371,8 +363,7 @@ def _layer_use(rows: Rows) -> list[str]:
     """Table 22: per arm D and N, over the runs that record their layer calls, the
     mean calls per run and the share with none, and the mean turns before the
     first data call over the runs that made one."""
-    body: list[list[Any]] = []
-    by_arm = _by_arm(rows)
+    body, by_arm = list[list[Any]](), _by_arm(rows)
     for arm in (Arm.DATABRICKS, Arm.NEO4J):
         calls = [int(c) for r in by_arm[arm] if (c := r["layer_calls"])]
         turns = [int(t) - 1 for r in by_arm[arm] if (t := r["first_data_turn"])]
@@ -391,10 +382,9 @@ def _genie_split(d_runs: Rows) -> list[str]:
         means = [_mean([float(r["strict"]) for r in got]), _mean(recall)]
         cells = [len(got), *means, _mean([COST(r) for r in got])]
         body.append([name, *cells] if got else [name, "no runs", "", "", ""])
+    head = ["arm D runs", "runs", "strict", "route recall", "cost per run"]
     lines = ["", "### Table 23: Genie split", "", SCORED, "", OUTSIDE, ""]
-    return lines + _table(
-        ["arm D runs", "runs", "strict", "route recall", "cost per run"], body
-    )
+    return lines + _table(head, body)
 
 
 def _by_arm(rows: Rows) -> dict[Arm, list[Mapping[str, str]]]:
@@ -482,20 +472,15 @@ def _sql_tables(rows: Rows) -> list[str]:
     by_arm = _by_arm(rows)
     no_genie = [int(r["genie_sql_statements"]) == 0 for r in by_arm[Arm.DATABRICKS]]
     note = dict.fromkeys(Arm, "") | {Arm.DATABRICKS: D_NOTE.format(_mean(no_genie))}
-    quality: list[list[Any]] = []
-    safety: list[list[Any]] = []
-    policy: list[list[Any]] = []
-    spend: list[list[Any]] = []
+    quality, safety, policy, spend = [list[list[Any]]() for _ in range(4)]
     for arm, got in by_arm.items():
         refusals = [is_true(r["over_refusal"]) for r in got if r["over_refusal"]]
         broke = _mean([is_true(r["policy_break"]) for r in got])
         policy.append([arm, len(got), broke, _mean(refusals), len(refusals)])
         won = [r for r in got if float(r["strict"]) == 1]
-        each = [
-            f"{sum(map(v, got)) / len(won):.3f}" if won else NO_WIN for v in PER_WIN
-        ]
+        per = [f"{sum(map(v, got)) / len(won):.3f}" if won else NO_WIN for v in PER_WIN]
         tokens = [_mean([float(r[c]) for r in got]) for c in SPEND]
-        cells = [_mean(list(map(COST, got))), *each, *tokens]
+        cells = [_mean(list(map(COST, got))), *per, *tokens]
         spend.append([arm, len(got), *cells])
         right = [r["sql_origins"].split(";") for r in won]
         first = [is_true(r["first_sql_ok"]) for r in got if r["first_sql_ok"]]
