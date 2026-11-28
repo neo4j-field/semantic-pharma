@@ -37,9 +37,8 @@ from pharma_semantic.shared.tool_contract import Platform
 
 
 def _registry() -> ToolRegistry:
-    backends = {p: FakeSqlBackend(platform=p) for p in Platform}
     registry = ToolRegistry()
-    BaseTools(dry_run_catalog(), dict(backends), 3).register(registry)
+    BaseTools(dry_run_catalog(), FakeSqlBackend(Platform.DATABRICKS)).register(registry)
     return registry
 
 
@@ -56,8 +55,8 @@ def test_loop_runs_tools_and_returns_answer(ctx: ToolContext) -> None:
     llm = ScriptedLLM(
         [
             tool_response(
-                tool_use("run_sql", {"platform": "databricks", "sql": "SELECT 1"}),
-                tool_use("list_tables", {"platform": "fabric"}),
+                tool_use("run_sql", {"sql": "SELECT 1"}),
+                tool_use("list_tables", {}),
             ),
             text_response("The answer is 1."),
         ]
@@ -76,7 +75,7 @@ def test_loop_runs_tools_and_returns_answer(ctx: ToolContext) -> None:
 
 
 def test_loop_stops_at_turn_cap(ctx: ToolContext) -> None:
-    use = {"platform": "databricks", "sql": "SELECT 1"}
+    use = {"sql": "SELECT 1"}
     llm = ScriptedLLM([tool_response(tool_use("run_sql", use)) for _ in range(5)])
     run = run_agent(
         llm=llm,
@@ -92,7 +91,11 @@ def test_loop_stops_at_turn_cap(ctx: ToolContext) -> None:
 
 
 def test_prompts_carry_date_and_role() -> None:
-    assert "2026" in system_prompt("warehouse", "2026-10-01")
+    for name in ("warehouse", "databricks", "neo4j"):
+        prompt = system_prompt(name, "2026-10-01")
+        assert "2026" in prompt
+        assert "pharma_demo" in prompt and "supply_demo.dbo" in prompt
+        assert "T-SQL" not in prompt and "no cross-database join" not in prompt
     message = user_message(Role.FIELD_SALES, "What is X?")
     assert "FIELD_SALES" in message
     assert "What is X?" in message
@@ -133,9 +136,7 @@ def test_runner_writes_record_and_transcript(root: Path, tmp_path: Path) -> None
     question = load_questions(root / "eval/questions/questions.yaml").by_id("Q1")
     llm = ScriptedLLM(
         [
-            tool_response(
-                tool_use("run_sql", {"platform": "databricks", "sql": "SELECT 1"})
-            ),
+            tool_response(tool_use("run_sql", {"sql": "SELECT 1"})),
             text_response("Done."),
         ]
     )
@@ -182,8 +183,7 @@ class OutgrowsTheWindowLLM:
     def create(self, **kwargs: object) -> LLMResponse:
         self.calls += 1
         if self.calls % 2:
-            use = tool_use("run_sql", {"platform": "databricks", "sql": "SELECT 1"})
-            return tool_response(use)
+            return tool_response(tool_use("run_sql", {"sql": "SELECT 1"}))
         raise LLMContextTooLongError(
             "Error code: 400 - prompt is too long: 1000001 tokens > 1000000 maximum"
         )
@@ -210,7 +210,7 @@ def test_loop_ends_a_run_when_the_model_fills_the_context_window(
     ctx: ToolContext,
 ) -> None:
     # The response stops mid-turn, with a tool call the model never finished.
-    use = tool_use("run_sql", {"platform": "databricks", "sql": "SELECT 1"})
+    use = tool_use("run_sql", {"sql": "SELECT 1"})
     cut_off = tool_response(use, text="Partial answer")
     cut_off.stop_reason = MODEL_CONTEXT_WINDOW_EXCEEDED
     llm = ScriptedLLM([tool_response(use), cut_off, text_response("never asked")])

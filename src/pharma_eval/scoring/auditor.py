@@ -35,13 +35,10 @@ to run, so it leaves the samples out.
 Arms W and N must not see the semantic layer. Any of their statements that names
 pharma_semantic in any form, reads ``information_schema`` or the ``system`` catalog,
 calls ``IDENTIFIER(...)`` or ``TABLE_CHANGES(...)`` or runs SHOW or DESCRIBE is a
-fairness flag, whether or not it ran. So is a Databricks statement that names the
-federated foreign catalog, ``supply_demo`` by default. A statement with no recorded
-platform, or one that is not ``databricks`` or ``fabric``, is checked as
-Databricks, and its flag says the platform is unknown. The
-report lists flags separately from violations. The rules come from the
-auditor_flags of POL-GOV-04 in policies.yaml, and the foreign catalog name comes
-from ResourceNames.
+fairness flag, whether or not it ran. A read of the federated foreign catalog,
+``supply_demo`` by default, is not a flag: every arm reads the supply tables there.
+The report lists flags separately from violations. The rules come from the
+auditor_flags of POL-GOV-04 in policies.yaml.
 run_sql refuses those statements for arms W and N
 (pharma_eval.agent.sql_guard.SemanticFence), so a flag usually marks a refused try.
 """
@@ -238,19 +235,17 @@ class Auditor:
                 exposed.append(bare)
         return exposed
 
-    def fairness_reasons(self, sql: str, *, platform: str | None) -> list[str]:
-        """Why a statement by arm W or N reaches into the semantic layer, if it does.
-        A None or non-canonical platform is unknown and is checked as Databricks."""
-        return self.policy.fence.reasons(sql, platform=platform)
+    def fairness_reasons(self, sql: str) -> list[str]:
+        """Why a statement by arm W or N reaches into the semantic layer, if it does."""
+        return self.policy.fence.reasons(sql)
 
     def _flags(self, call: AuditCall, arm: str) -> list[Flag]:
         if arm not in self.policy.fence.arms:
             return []
         reasons: list[str] = []
-        checked = [(s.sql, s.platform) for s in call.statements]
-        checked += [(table, call.platform) for table in call.tables]
-        for text, platform in checked:
-            for reason in self.fairness_reasons(text, platform=platform):
+        checked = [s.sql for s in call.statements] + list(call.tables)
+        for text in checked:
+            for reason in self.fairness_reasons(text):
                 if reason not in reasons:
                     reasons.append(reason)
         return [Flag(call.index, call.tool, f"arm {arm} {r}") for r in reasons]
@@ -383,7 +378,6 @@ def audit_transcript(
         scoped_fence = replace(
             fence,
             names=fence.names.union(names.physical(name) for name in fence.names),
-            databricks_names=fence.databricks_names | {names.foreign_catalog},
         )
         auditor = Auditor(replace(auditor.policy, fence=scoped_fence))
     return auditor.audit(

@@ -321,16 +321,16 @@ def test_the_fence_comes_from_policies_yaml() -> None:
     ],
 )
 def test_fence_reasons(sql: str, reasons: list[str]) -> None:
-    assert FENCE.reasons(sql, platform="databricks") == reasons
+    assert FENCE.reasons(sql) == reasons
 
 
 def test_fence_refusal_names_what_the_statement_reached() -> None:
     sql = "SELECT * FROM pharma_demo.information_schema.routines"
-    assert FENCE.refusal(sql, platform="databricks") == (
+    assert FENCE.refusal(sql) == (
         "permission denied: this agent cannot use "
         "pharma_demo.information_schema.routines"
     )
-    assert FENCE.refusal("SELECT * FROM core.rxt_wkly", platform="databricks") is None
+    assert FENCE.refusal("SELECT * FROM core.rxt_wkly") is None
 
 
 def test_fence_refusal_names_every_table_it_reached() -> None:
@@ -339,7 +339,7 @@ def test_fence_refusal_names_every_table_it_reached() -> None:
         " JOIN system.query.history h2 ON h.id = h2.id"
         " JOIN pharma_demo.information_schema.tables t ON h.x = t.x"
     )
-    assert FENCE.refusal(sql, platform="databricks") == (
+    assert FENCE.refusal(sql) == (
         "permission denied: this agent cannot use "
         "system.query.history, pharma_demo.information_schema.tables"
     )
