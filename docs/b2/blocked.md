@@ -25,6 +25,8 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 
 ### BLK-27 2026-11-28T21:24:26Z Dev question CQ21 is slow on the live key check
 
+**Closed 2026-11-28T21:30:14Z** on the operator's ruling, option (a). The pilot runs with all 8 dev questions. After the pilot, CQ21 goes back to its author for a faster query with the same key, and C-7 rechecks it. If it is still slow there, it is dropped, and the dev set of 7 stays above the floor of 6.
+
 - **What happened:** The C-3 live key check on the fourth deploy run gave CQ21 a key that matches, but its slowest query took longer than the 30 s federation budget. CQ21 is one of the 8 dev questions.
 - **Rule:** Design O-37 says a slow dev question is not rewritten and stops its track with one `blocked.md` entry. The operator's C-3 ruling keeps "slow questions go back to their authors as before" and starts C-4 now beside the fixes. So the lead starts the pilot with all 8 dev questions, CQ21 included, and does not rewrite CQ21 before the pilot.
 - **Effect:** The pilot runs. CQ21 keeps its key. Only CQ21's fate waits on this entry. The dev set is 8, and no question has been dropped.
@@ -34,6 +36,8 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
   - (c) Give another route.
 
 ### BLK-26 2026-11-28T21:24:26Z CQ18 and GQ20 key mismatches share one cause: the ic_goal row filter
+
+**Operator ruling, logged 2026-11-28T21:30:14Z:** Option (ii). CQ18 and GQ20 keep their DuckDB keys, and C-7 does not drop them for the ic_goal row filter. Condition, before C-5 seals: for each question role principal the arms sign in as on these two questions, the lead runs `is_account_group_member` for the two groups, OR'd, as that principal, on the bench warehouse 581c0f2b3ff0030c only. It is read only, and each result goes in the audit log. If any arm principal gives false, the lead stops and reports here, with no drop. The roles are FIELD_SALES for CQ18 and COMP_ANALYST for GQ20. No fixed live script runs SQL as a role principal, so the lead briefs one read only live script, `x-ic-goal-members`. This entry stays open until both results are true.
 
 - **What happened:** On the live key check, CQ18 and GQ20 gave keys on Databricks that differ from their DuckDB keys. Both are scored eval questions, and both read `core.ic_goal`.
 - **Sort under the operator's ruling:** This is case (c). Two mismatches trace to the same live versus local difference on one table, so the lead does not drop them and stops their track here.
