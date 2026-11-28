@@ -28,6 +28,8 @@ tests/pharma_eval/test_bench.py:86: error: Unused "type: ignore" comment  [unuse
 tests/pharma_eval/test_scoring_cli.py:115: error: Invalid index type "object" for "dict[str, dict[str, Any]]"; expected type "str"  [index]
 ```
 
+**Split, 2026-11-28T10:29:03Z:** The fast check's test ratio refused the whole fix: 14 test lines against 5 source lines. So this branch now keeps only the three `src/` files in its paths. `wp/x-stage-mypy-o3-tests` makes the test file fixes, as its own brief says. Rule 1 holds only when both have merged. On this branch, full mypy reports only the test file errors and `test_bench.py:52`.
+
 ## Acceptance rules
 
 1. **mypy is clean:** `timeout 900 uv run mypy < /dev/null` exits 0. Put its last line in your report.
@@ -41,12 +43,6 @@ tests/pharma_eval/test_scoring_cli.py:115: error: Invalid index type "object" fo
 src/pharma_eval/scoring/auditor.py
 src/pharma_eval/scoring/route.py
 src/pharma_eval/agent/cli.py
-tests/scripts/test_leak_scan.py
-tests/pharma_semantic_neo4j/test_config.py
-tests/pharma_eval/test_extract.py
-tests/pharma_eval/_harness_fakes.py
-tests/pharma_eval/test_bench.py
-tests/pharma_eval/test_scoring_cli.py
 ```
 
 **Line budget:** The eval package is over its budget. This branch must not raise the eval source count or the eval test count. Type fixes should be about line neutral. If one cannot be, stop and report before you push.
