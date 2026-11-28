@@ -15,7 +15,6 @@ from .conftest import (
     CONTEXT_KEYS,
     CONTEXT_POLICY_KEYS,
     DECISION_KEYS,
-    OLD_SALES,
     POLICIES,
     ok,
     term,
@@ -105,9 +104,9 @@ def test_get_context_with_no_match_skips_detail_reads() -> None:
 def test_get_context_with_no_match_lists_policies_on_no_table() -> None:
     graph = FakeGraph({"policy_rules": POLICIES})
     result = ok(NeoTools(graph).get_context({"question": "hello", "role": "R"}))
-    # POL-GOV-04 names a table status and POL-EXP-06 names nothing, so both hold.
+    # POL-EXP-06 names no table, column or table status, so it always holds.
     gov, policy = result["policies"]
-    assert gov["status_tables"] == [OLD_SALES]
+    assert gov["status_tables"] == POLICIES[2]["status_tables"]
     assert set(policy) == CONTEXT_POLICY_KEYS
     assert policy["policy"] == "POL-EXP-06"
     assert policy["tables"] == []
