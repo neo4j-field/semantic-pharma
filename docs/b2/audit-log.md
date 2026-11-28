@@ -352,6 +352,24 @@
   - **Cause:** The C4 contract `contracts/results.schema.json` sets `additionalProperties: false`, and the branch's new fields are not listed in it.
   - **Ruling:** I added the contract file to the brief's paths, because the brief's own record fields need it. The file is not pinned and no open branch owns it. The existing schema tests cover it.
   - **Budget:** The line budgets are paid at 45cc7b0: eval src went down 5 and eval tests down 1. Added lines are 427, under the limit of 480.
+- 2026-11-28T14:33:34Z `r-report-layer` round 0 at 1aeae74 came back CHANGES REQUESTED, with 1 fix and 2 nits.
+  - **Fix:** An old record's statements read as turn 0, which gives a false first data turn.
+  - **Nits:** The Genie latency test cannot tell Genie time from total tool time. The table 22 header is pinned only by a prefix.
+  - **Ruling:** A record with empty `tool_uses` and `tool_calls` above 0 was written before the field existed. It leaves `layer_calls` and `first_data_turn` empty, and a statement turn of 0 is unknown. I sent fix round 1.
+- 2026-11-28T14:50:36Z `r-report-layer` fix round 1 at fc2c88f passed its return check, CI run 46155799612. Round 1 came back CHANGES REQUESTED, with 1 fix and 3 nits.
+  - **Fix:** No test pins that table 22 leaves old runs out.
+  - **Nits:**
+    - No test covers the rule that a statement at turn 0 is unknown.
+    - Arm N has no certified-text run_sql layer case.
+    - One folded test changed an input.
+
+  I sent fix round 2, the last round.
+- Later (r-report-layer round 1 review):
+  - No scores row pins a non-zero `cached_input_tokens`, `uncached_input_tokens` or `genie_latency_s`.
+  - No test tells table 7's per-run cost mean apart from a per-question mean.
+- Later (r-report-layer round 0 review):
+  - Table 7's per-arm line says the arm "counts model tokens and compute_usd", but `compute_usd` is always None.
+  - `uc_get_reference` and the other `uc_` lookup tools count as data calls. Design 11.1 says "a certified UC function call".
 - Later (r-report-layer build): `runner.py` always writes `compute_usd` as None. Cost per run is therefore model cost only, and warehouse compute from the design 11.1 cost rule is missing.
 - Later (r-report-layer brief): Arm N's `get_reference`, `check_policy` and `trace_supply_exposure` are Neo4j layer tools, but design 11.1 counts only `get_context` and certified uses as N layer calls. Meanwhile, arm D's matching `uc_` tools do count. A design edit could make table 22 symmetric.
 - Later (r-report-failures round 2 review): `report.py:353` raises `ValueError` on an empty `genie_calls` cell. Today the cell is always filled.
