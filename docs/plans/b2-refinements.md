@@ -167,6 +167,7 @@ Each entry gives the date and time in UTC, who asks, the question, the options w
 - 2026-11-28 about 20:55Z BLK-25: the deploy's third attempt passed all four calls, then the live key check stopped on a missing `FABRIC_LAKEHOUSE_NAME`.
   - **Ruling:** daz, settled with toq, chose option (a). daz added `FABRIC_LAKEHOUSE_NAME=SUPPLY_DEMO` to `b2-live.env`. That is the default lakehouse the reload loaded and verified. There is no code change.
   - **Answer, 2026-11-28 about 20:55Z, user:** The user approved the fourth run of `deploy_layers.py`. It also covers the third attempt noted above under BLK-24.
+- 2026-11-28 about 21:05Z BLK-23, user answer: The user agreed with the ruling to skip the knowledge pages. B2's live deploy runs B1's four calls with no pages, and there is no account feature change.
 
 ### olliz
 
