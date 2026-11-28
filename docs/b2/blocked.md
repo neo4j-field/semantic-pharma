@@ -25,6 +25,8 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 
 ### BLK-22 2026-11-28T19:18:32Z The certifi bundle sha256 cannot be recorded: shasum on it is denied
 
+**Closed 2026-11-28T19:19:23Z** on the operator's answer. The operator ran the hash in the b2 worktree at 19:20Z: certifi 2026.11.20, `.venv/lib/python3.13/site-packages/certifi/cacert.pem` sha256 `bb92c6ac31c92f4f553bffd6bf093db02c858c23e111b0b4df9bafa3fdbe00d1`. It is logged in the audit log. No allow rule is added.
+
 - **What happened:** The 18:49Z option (a) ruling asks the lead to record the certifi version and the bundle sha256. `x-aura-certifi` merged at b2. The version is recorded: certifi 2026.11.20, from `uv.lock:303-304`. The lead's `shasum -a 256 .venv/lib/python3.13/site-packages/certifi/cacert.pem` was denied by the allow list, and so was the same call from the builder. Neither was retried.
 - **Effect:** None on the work. The record is for traceability. The reset's second attempt goes ahead once b2 is green, because the ruling does not gate it on the hash. A TLS failure in the reset is still a stop.
 - **Needs from the operator:** Run `! shasum -a 256 .venv/lib/python3.13/site-packages/certifi/cacert.pem` in the lead's worktree, or add an allow rule for it. The lead then logs the hash in the audit log and closes this entry.
@@ -93,6 +95,7 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 - **Why it is a hard limit:** Recording the id needs the Aura credentials, which is the secrets limit. The lead never reads them.
 - **Lead ruling meanwhile:** `reset_aura.py` reads the bare id from the one-line file `~/projects/neo4j-field/semantic-pharma-b2-scratch/aura-b2.id`, and refuses before any connection when it is missing or empty. Branch `x-live-aura` builds that now, so the build does not wait.
 - **Effect:** The Aura reset at C-3 cannot run until the file exists. The rest of C-3 can go on.
+- **Closed 2026-11-28T19:23:50Z:** The reset's second attempt ran on b2 fbc0fbc, whose CI is green, after `x-aura-certifi` merged. TLS to Aura passed through the certifi bundle. The script read the id file, and its identity gate matched the scored instance. It ran 134 statements and wrote snapshot `7a1434a6e6dfa0e63b96b60579a1ba1d16ad8e5c9991d7bcf58608cee359ec6a` to `semantic/neo4j/snapshot/layer.cypher`. It exited 0. No id was printed or logged.
 - **Needs from the operator:** Write the bare `db.info()` id of the scored Aura instance, and nothing else, to that file. Or give a different source for it.
 - **Operator answer, stamped 16:26Z, logged 16:27:03Z:** The file exists, mode 600. It holds one line, the id of scored Aura instance 1 that B1 used, copied from B1's id file recorded 2026-11-26. The id is secret: it is never printed, logged or put in an error. BLK-18 closes when `x-live-aura` merges and reads it. If the first reset's identity gate refuses it, the lead stops the reset, logs it and wipes nothing.
 - **Lead follow-up:** `run_reset` printed the database id and `check_identity` put both ids in its error. `x-live-aura` rule 6 now removes both, so the script never shows the id.
