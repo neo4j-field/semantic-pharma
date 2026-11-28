@@ -1,8 +1,8 @@
 """UC table and column comments, informational PK and FK constraints and tags.
 
 The comments carry what arm N's get_context returns for a table: its data
-product, its concepts with their synonyms and id prefixes, the ratified metrics
-that read it, its status and the text of every policy that restricts it. Policy
+products, its concepts with their definitions, synonyms and id prefixes, the
+reports and ratified metrics that read it, its status and its policies' text. Policy
 tags name each of those policies on the table, and on the column for a column
 policy.
 """
@@ -29,7 +29,6 @@ from pharma_semantic.databricks.context import BuildContext
 from pharma_semantic.databricks.joins import JoinEdge, primary_keys
 from pharma_semantic.shared.knowledge import (
     Concept,
-    KnowledgeBase,
     Policy,
     column_policies,
     ratified_metrics_by_column,
@@ -49,14 +48,6 @@ class TableDoc:
     source: str
     comment: str
     columns: dict[str, str]
-
-
-def _products_by_table(kb: KnowledgeBase) -> dict[str, list[str]]:
-    out: dict[str, list[str]] = defaultdict(list)
-    for p in kb.data_products:
-        for t in p.tables:
-            out[t].append(p.name)
-    return out
 
 
 def table_policies(ctx: BuildContext, table: str) -> list[Policy]:
@@ -143,15 +134,22 @@ def table_doc(ctx: BuildContext, entry: TableEntry) -> TableDoc:
     if ctx.status(fq) != "ratified":
         parts.append(_status_text(ctx, fq))
         return TableDoc(uc, fq, " ".join([*parts, *policies]), {})
-    products = {p.name: p for p in kb.data_products}
-    for name in _products_by_table(kb).get(fq, []):
-        p = products[name]
-        parts.append(f"Data product: {p.name}, owned by {p.owner}, status {p.status}.")
-    concepts = sorted(
-        c.name for c in kb.concepts if any(m.table == fq for m in c.maps_to)
+    parts.extend(
+        f"Data product: {p.name}, id {p.id}, owned by {p.owner}, status "
+        f"{p.status}. {p.description}"
+        for p in kb.data_products
+        if fq in p.tables
     )
-    if concepts:
-        parts.append(f"Business concepts: {', '.join(concepts)}.")
+    parts.extend(
+        f"Business concept: {c.name}, id {c.id}. {c.definition}"
+        for c in sorted(kb.concepts, key=lambda c: c.name)
+        if any(m.table == fq for m in c.maps_to)
+    )
+    parts.extend(
+        f"Report: {r.name}, owned by {r.owner}. {r.description}"
+        for r in kb.reports
+        if fq in r.reads
+    )
     parts.extend(policies)
 
     col_concepts: dict[str, dict[str, Concept]] = defaultdict(dict)

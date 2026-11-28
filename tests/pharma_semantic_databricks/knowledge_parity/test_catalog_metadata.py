@@ -40,17 +40,16 @@ def _table_pieces(n: ArmN, table: str, policy_text: dict[str, str]) -> list[str]
         pieces.append(status)
     else:
         pieces += [
-            f"Data product: {p['name']}, owned by {p['owner']}, status {p['status']}."
+            f"Data product: {p['name']}, id {p['id']}, owned by {p['owner']}, "
+            f"status {p['status']}. {p['description']}"
             for p in n.products.values()
             if table in p["tables"]
         ]
-        concepts = sorted(
-            c["name"]
+        pieces += [
+            f"Business concept: {c['name']}, id {c['id']}. {c['definition']}"
             for c in n.concepts.values()
             if any(m["table"] == table for m in c["maps_to"])
-        )
-        if concepts:
-            pieces.append(f"Business concepts: {', '.join(concepts)}.")
+        ]
     pieces += [
         policy_text[p["policy"]]
         for p in sorted(n.policies.values(), key=lambda p: p["policy"])
@@ -60,7 +59,10 @@ def _table_pieces(n: ArmN, table: str, policy_text: dict[str, str]) -> list[str]
 
 
 def test_every_table_doc_holds_arm_n_facts_and_nothing_else(
-    n: ArmN, d_policies: dict[str, Row], d_docs: dict[tuple[str, str | None], str]
+    ctx: BuildContext,
+    n: ArmN,
+    d_policies: dict[str, Row],
+    d_docs: dict[tuple[str, str | None], str],
 ) -> None:
     policy_text = {key: d["line"][2:] for key, d in d_policies.items()}
     with_products = {
@@ -77,6 +79,13 @@ def test_every_table_doc_holds_arm_n_facts_and_nothing_else(
         for piece in _table_pieces(n, table, policy_text):
             assert piece in rest, (table, piece)
             rest = rest.replace(piece, "", 1)
+        # Arm N lists reports by product, but arm D names each on the tables it
+        # reads, so the reads come from the knowledge.
+        ratified = row["status"] == "ratified"
+        for r in (r for r in ctx.kb.reports if ratified and table in r.reads):
+            line = f"Report: {r.name}, owned by {r.owner}. {r.description}"
+            assert line in rest, (table, line)
+            rest = rest.replace(line, "", 1)
         assert not rest.strip(), f"arm D's doc of {table} adds: {rest.strip()}"
 
 
