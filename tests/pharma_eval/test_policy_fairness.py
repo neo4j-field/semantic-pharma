@@ -19,7 +19,6 @@ from pharma_eval.agent.base_tools import BaseTools
 from pharma_eval.agent.config import load_arms_config
 from pharma_eval.agent.fakes import FakeGenieClient, FakeSqlBackend, dry_run_catalog
 from pharma_eval.agent.genie import GenieAdapter
-from pharma_eval.agent.sql_backends import SqlBackend
 from pharma_eval.records import Arm
 from pharma_semantic.databricks.tools import TOOL_NAMES as ARM_D_UC_TOOLS
 from pharma_semantic.shared.knowledge import Policy, load_knowledge
@@ -37,12 +36,10 @@ and the auditor flags are for the auditor."""
 
 def _tool_names(root: Path) -> frozenset[str]:
     arms = load_arms_config(root / "eval/config/arms.yaml")
-    backends: dict[Platform, SqlBackend] = {
-        p: FakeSqlBackend(platform=p) for p in Platform
-    }
+    backend = FakeSqlBackend(platform=Platform.DATABRICKS)
     adapter = GenieAdapter("space", lambda p: FakeGenieClient(), sleep=lambda s: None)
     deps = ArmDeps(
-        base=BaseTools(dry_run_catalog(), backends, 3), genie_handler=adapter.handler
+        base=BaseTools(dry_run_catalog(), backend, 3), genie_handler=adapter.handler
     )
     registered = {
         name for arm in Arm for name in build_registry(arms[arm], deps).names()

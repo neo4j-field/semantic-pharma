@@ -6,8 +6,7 @@ before the run and an unconfigured tool returns a C3 error envelope.
 
 Arm N: NeoTools handlers take one argument. neo_tool adapts them to the harness
 shape (tool_input, ctx). The graph comes from the NEO4J_* environment variables,
-which the root .env fills. Arm N's base tools read table text from the graph too;
-see arm_n_catalog.
+which the root .env fills.
 
 Arm D: the Databricks tools build their SQL from agent input with literals. The
 executor the CLI gives them runs the read-only guard first, the same guard run_sql
@@ -30,7 +29,6 @@ from typing import Any
 
 from neo4j.exceptions import DriverError, Neo4jError
 
-from pharma_eval.agent.base_tools import TableCatalog
 from pharma_eval.agent.config import ConfigError, Principal
 from pharma_eval.agent.infra import infra_error, is_infra_failure
 from pharma_eval.agent.registry import ToolContext, ToolError, ToolHandler
@@ -118,27 +116,6 @@ def neo_tool(name: str) -> ToolHandler:
             raise ToolError(f"{name}: Neo4j driver error: {exc}") from exc
 
     return handler
-
-
-def arm_n_catalog(catalog: TableCatalog, graph: Graph) -> TableCatalog:
-    """The catalog behind arm N's list_tables and describe_table.
-
-    Each table comment becomes the graph's curated description, else its warehouse
-    comment, the same text get_context returns.
-    """
-    try:
-        texts = NeoTools(graph).table_descriptions()
-    except (DriverError, Neo4jError) as exc:
-        raise ConfigError(
-            f"could not read table descriptions from Neo4j: {exc}"
-        ) from exc
-    names = ResourceNames.from_env()
-    return catalog.with_comments(
-        {
-            names.physical(name): names.physical(text) if text is not None else None
-            for name, text in texts.items()
-        }
-    )
 
 
 _DEFAULT_INSTANCE_ONLY = (
