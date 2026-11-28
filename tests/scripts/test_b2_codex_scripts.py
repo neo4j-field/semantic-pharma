@@ -362,4 +362,19 @@ def test_readcheck(base: Path) -> None:
     assert f"duck-1.log: {base}/other.sql" in out
     assert f"{view}/q.sql" not in out
     assert "QUESTION TEXT" not in out
-    assert out.endswith("FLAGGED: 4 reads in 4 files\n")
+    sealed_reads = "2 in the other author's sealed folder"
+    assert out.endswith(f"FLAGGED: 4 reads in 4 files, {sealed_reads}\n")
+
+
+def test_readcheck_only_warns_on_names(base: Path) -> None:
+    script = _copy(base, "codex-readcheck.sh")
+    sealed = base / f"{_LEAD}-sealed"
+    logs = sealed / "codex-logs"
+    logs.mkdir()
+    (logs / "author-1.jsonl").write_text(_event("ls question-author"))
+    (sealed / "codex" / "duck-1.log").write_text(f"{base}/other.sql\n")
+    code, out = _run(script, home=base)
+    assert code == 0
+    assert "names question-author" in out
+    assert f"duck-1.log: {base}/other.sql" in out
+    assert out.endswith("WARNED: 2 reads in 2 files\n")
