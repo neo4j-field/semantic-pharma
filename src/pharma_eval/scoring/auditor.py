@@ -357,10 +357,10 @@ def audit_transcript(
         calls += history_calls(rows, known, len(calls))
     if settings := transcript.get("catalog_settings"):
         fence = auditor.policy.fence
-        names = ResourceNames.from_env(settings)
+        scope = ResourceNames.from_env(settings)
         scoped_fence = replace(
             fence,
-            names=fence.names.union(names.physical(name) for name in fence.names),
+            names=fence.names.union(scope.physical(name) for name in fence.names),
         )
         auditor = Auditor(replace(auditor.policy, fence=scoped_fence))
     return auditor.audit(

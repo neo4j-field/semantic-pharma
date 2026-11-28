@@ -119,9 +119,8 @@ def _certified() -> tuple[_Certified, ...]:
 def _same(pattern: object, node: object) -> bool:
     if isinstance(pattern, exp.Placeholder):
         return isinstance(node, exp.Literal | exp.Null | exp.Placeholder)
-    if isinstance(pattern, list):
-        same = isinstance(node, list) and len(pattern) == len(node)
-        return same and all(map(_same, pattern, node))
+    if isinstance(pattern, list) and isinstance(node, list):
+        return len(pattern) == len(node) and all(map(_same, pattern, node))
     if isinstance(pattern, exp.Expr):
         args = node.args if isinstance(node, exp.Expr) else {}
         pairs = ((pattern.args.get(k), args.get(k)) for k in pattern.args.keys() | args)
