@@ -8,7 +8,7 @@ The pipeline turns one random seed into a scored comparison of three agent arms.
 - **Arm D:** Arm D adds the Databricks semantic layer, Genie and the `supply_demo` foreign catalog over OneLake.
 - **Arm N:** Arm N adds the Neo4j Aura knowledge graph.
 - **Manifest hash:** The manifest hash names one exact dataset. Every load log, golden answer file and run record carries it, so a mismatch shows that two outputs came from different data.
-- **Gates:** The plan names five gates. G1 opens when the contracts freeze. G2 opens when P0 is done and the smoke tests pass. G3 opens when the data is verified and the knowledge is valid. G4 opens when both layers build and the dry run passes. G5 opens at the freeze, once the holdout set exists.
+- **Gates:** B1 used five gates, G1 to G5. The B2 phases are in [b2/design.md](b2/design.md) section 12, and their go rules are in section 10.4.
 
 The system design is in [architecture.md](architecture.md). The two semantic layers are in [knowledge-layers.md](knowledge-layers.md). The scoring method is in [evaluation.md](evaluation.md).
 

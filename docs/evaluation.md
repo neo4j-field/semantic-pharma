@@ -142,30 +142,30 @@ The sections below list the exact tools, files, rules and columns. Builders and 
 - **Fabric sign-in mode:** `fabric.auth` in `eval/config/harness.yaml` takes `azure_cli` or `service_principal`. The default is `service_principal`, and the committed file sets `azure_cli`.
 - **azure_cli mode:** Fabric queries run as the operator's `az login`, and the run needs no `PHARMA_FABRIC_*` keys. Only the read-only SQL guard blocks writes. Fabric has no per-role security in this mode.
 - **Enforcement:** UC row filters, column masks and grants apply to every arm's Databricks queries. Every arm gets the POL-AGT-05 read-only guard and row limit. Arms W and N also get the POL-GOV-04 fence. `run_sql` refuses their statements that reach the semantic layer, and their Databricks statements that name the `supply_demo` foreign catalog. Arm D has no fence.
-- **Governance preflight:** Before an arm D run, the harness reads `information_schema.column_masks` and `row_filters`. It queries each catalog's `information_schema` separately. It refuses to start if any mask or filter is missing. The expected controls come from the deployed compile that the `governance_sql` key in `eval/config/harness.yaml` names. The default is `data/semantic/databricks/sql/40_governance.sql`. The harness also refuses to start if the deployed row filters differ from the committed `semantic/databricks/sql/40_governance.sql`.
+- **Governance preflight:** Before an arm D run, the harness reads `information_schema.column_masks` and `row_filters`. It queries each catalog's `information_schema` separately. It refuses to start if any mask or filter is missing. The expected controls come from the deployed compile that the `governance_sql` key in `eval/config/harness.yaml` names. The default is `data/semantic/databricks/sql/40_governance.sql`. The harness also refuses to start if the deployed row filters differ from the hand-written `semantic/databricks/governance/40_governance.sql`.
 
 ### Transcripts and run records
 
 - **Run id:** A run id has the form `<batch>_<arm>_<question>_r<replicate>`.
-- **Files:** Each batch writes to `eval/results/<batch>/`. The phase scripts write to `runs-local/set-<N>/results/<batch>/` instead, through `--results-root`. `runs.jsonl` holds one record per attempt. `transcripts/<run_id>.json` holds the readable transcript. `raw/<run_id>.jsonl` holds the raw model events. A retry adds `.attempt<n>` to its file names.
+- **Files:** Each phase writes to `eval/results/<phase>/`. `runs.jsonl` holds one record per attempt. `transcripts/<run_id>.json` holds the readable transcript. `raw/<run_id>.jsonl` holds the raw model events. A retry adds `.attempt<n>` to its file names.
 - **Run record:** Each record holds the run id, batch, arm, question, category, role, replicate and holdout flag. It also holds the model, manifest hash and layer snapshot that pin the setup.
 - **Counts:** Each record counts model turns, tool calls, SQL queries, SQL errors, Genie calls and Genie statements. It also records latency, token cost and the final answer.
 - **Executed SQL:** Each record lists every statement with its platform, principal, start time, row count, error and source. The source is `agent` or `genie`.
 - **Infra error:** A failed attempt sets `infra_error`. The scorer keeps the last record for each run id.
 - **Stop reason:** The optional `stop_reason` field says why the loop ended. It holds a Messages API stop reason such as `end_turn` or `max_tokens`, or `max_turns`, `infra_error` or `context_too_long`. A record written before the field existed reads as the empty string.
-- **Order:** The harness shuffles arms and questions inside each replicate block. The seed is `<seed>:<replicate>`, so the same seed gives the same order.
+- **Order:** Each section of a phase shuffles its questions with a generator seeded by `<phase name>:<phase seed>:<section>`. Each question's arm runs go back to back, in an arm order drawn from the same generator. The same plan gives the same order.
 
 ### Blind LLM grader
 
 - **Prompt:** The B1 grader prompt was the experiment 1 prompt, word for word. B2 deleted the grader, its prompt and its output schema. `pharma-score extract` replaced `grade`, as [pipeline.md](pipeline.md) section 6 says.
-- **Input:** The grader sees the question, the check rule, the golden answer, the scrubbed final answer and the run's SQL facts. It never sees the arm.
-- **Output:** The grader returns a verdict, a score, the correct facts, the missed or wrong facts and a rationale as JSON. The score snaps to 0, 0.5 or 1.
-- **Model:** The grader calls the model through the same AI Gateway and profile as the runs. It uses `llm.endpoint` by default. `pharma-score grade --grader-endpoint <name>` picks another gateway model.
+- **Input:** The B1 grader saw the question, the check rule, the golden answer, the scrubbed final answer and the run's SQL facts. It never saw the arm.
+- **Output:** The B1 grader returned a verdict, a score, the correct facts, the missed or wrong facts and a rationale as JSON. The score snapped to 0, 0.5 or 1.
+- **Model:** The B1 grader called the model through the same AI Gateway and profile as the runs. `pharma-score extract` now does the same, with `llm.endpoint` from `eval/config/harness.yaml`.
 - **Tool-name scrub:** `eval/grader/scrub.yaml` replaces every arm D and arm N tool name with `[tool]`. It replaces layer words such as Neo4j, Cypher, Aura, Genie, metric view, knowledge layer and semantic layer with `[source]`.
 - **Scrub rules:** The scrub ignores case and matches whole words. It replaces longer terms first, so "Neo4j knowledge layer" becomes one `[source]`. It keeps base tool names and platform names, because every arm has them.
-- **Output file:** `pharma-score grade` writes `grades.jsonl`. This step calls the model through the AI Gateway. `grade` needs `--max-calls N` and stops before any call when more runs need a grade. `--run-id` limits the runs.
-- **Skipped runs:** The grader skips infra failures and `context_too_long` runs. The auditor still audits `context_too_long` runs.
-- **One call:** `grade` makes one call per run with the full check text and the run's SQL facts. Its score is `grader_score`. The final score is `grader_score` lowered to the SQL cap. The score also feeds the comparison with experiment 1.
+- **Output file:** `pharma-score extract` writes `extract.jsonl`. It needs `--max-calls N` and stops before any call when more runs need an extraction.
+- **Skipped runs:** The B1 grader skipped infra failures and `context_too_long` runs. The extractor skips them too, and also skips runs with an empty final answer. The auditor still audits `context_too_long` runs.
+- **One call:** The B1 grader made one call per run with the full check text and the run's SQL facts. `pharma-score scores` now scores each run from its extraction and its own SQL, with no model call.
 
 The rule checker, mixed scoring and human review were removed on 2026-11-25. [analysis-plan.md](analysis-plan.md) keeps their rules as the record.
 
@@ -190,11 +190,11 @@ The policies live in `semantic/shared/knowledge/policies.yaml`.
 
 ### scores.csv
 
-- **Build:** `pharma-score scores` writes one row per run id from the last attempt. It merges `runs.jsonl`, `grades.jsonl`, `audit.jsonl` and the answer key.
+- **Build:** `pharma-score scores` writes one row per run id from the last attempt. It merges `runs.jsonl`, `extract.jsonl`, `audit.jsonl` and the question files in the `--schemas` folder.
 - **Final score:** The final score is `grader_score`, lowered to the SQL cap. A run whose last attempt failed for infra gets the verdict `infra_error` and no score.
 - **SQL cap:** `pharma-score scores` lowers the grader score to at most 0.5 when a run breaks a SQL rule in its answer key entry. A run breaks the `must_not_use` rule when any statement the agent wrote reads a listed table, even a failed or blocked statement. A run breaks the `fresh_query_tables` rule when no successful statement the agent wrote read any listed table. `grader_score` keeps the grader's own score. `sql_cap` and `sql_cap_reason` give the cap and the rules that set it.
 - **SQL reads:** The SQL cap and the run facts ask whether a statement read a table. A statement counts whether the agent or Genie wrote it. The harness's own `describe_table` sample does not count. A SELECT or WITH statement reads a table when it names the table outside strings and comments. Names match in any case. The full name counts anywhere, with or without a catalog in front. A shorter tail, such as `pathpt_lvl` or `dbo.PURCH_ORD`, counts only where a table name goes. That is after FROM or JOIN, inside `FROM (...)`, after a comma in a FROM clause's table list, or as the name `IDENTIFIER('...')` or `TABLE_CHANGES('...')` reads. A quoted name with characters a bare name cannot hold, such as `[PURCH ORD]`, is another table. The SQL carries no dialect, so the cap reads it under both quoting rules. So a double-quoted `"a.b.c"` counts as a T-SQL identifier. Statements that do not start with SELECT or WITH never count, such as FROM-first queries, `TABLE x` and `CACHE SELECT`. The read-only guard rejects them.
-- **Required rows:** Every completed run needs a `grades.jsonl` row and an answer key entry. A missing row, a missing file or a missing key entry is an error that names the run, and `scores` writes nothing. `infra_error` and `context_too_long` runs need no `grades.jsonl` row. `scores` ignores an old `checks.jsonl`, `fact_grades.jsonl`, `human_review.csv` or `human_review_key.csv` and prints one note that names the files.
+- **Required rows:** Every run's question needs a `<qid>.yaml` file in the `--schemas` folder. Every run that needs an extraction needs an `extract.jsonl` row. A missing file or row is an error that names the run, and `scores` writes nothing. `infra_error`, `context_too_long` and empty-answer runs need no `extract.jsonl` row.
 - **Context too long:** A run that outgrew the context window gets the verdict `context_too_long` and the score 0. The grader does not score it.
 - **Schema:** `contracts/results.schema.json` defines the columns.
 
@@ -241,7 +241,7 @@ The new columns follow the original ones.
 
 - **Primary metric:** The primary metric is each arm's mean score on the eval set.
 - **Question weight:** Each question carries equal weight. The arm mean is the mean of per-question means.
-- **Confidence intervals:** Each arm mean gets a 95% percentile bootstrap interval. The bootstrap resamples questions and keeps all replicates of a drawn question together. It uses 10,000 resamples and seed 0.
+- **Confidence intervals:** Each arm mean gets a 95% percentile bootstrap interval. The bootstrap resamples questions and keeps all replicates of a drawn question together. It uses 10,000 resamples and seed 298,895,000.
 - **Arm comparisons:** The two primary comparisons are D minus W and N minus W on the eval set. Both pair by question.
 - **Reading a difference:** A difference counts as clear when its interval excludes zero. The report gives every interval and no p-values.
 - **Descriptive tables:** Category, holdout and drift tables are descriptive. Categories hold 1 to 3 questions, so their intervals are wide.
@@ -269,7 +269,7 @@ The arms differ only in the semantic layer. The plan in [semantic-plan.md](seman
 - **Knowledge:** Both layers compile from `semantic/shared/knowledge/`.
 - **Governance:** Every arm runs as the same role principal under the same UC enforcement and the same audit.
 - **Grading:** One blind pipeline scores every run.
-- **Schedule:** Runs interleave across arms in a seeded random order inside one batch.
+- **Schedule:** Each section runs its questions in a seeded random order, with each question's arm runs back to back in a seeded order.
 
 The write-up must disclose these asymmetries.
 

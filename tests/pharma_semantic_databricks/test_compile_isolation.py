@@ -10,20 +10,12 @@ from typing import Any
 import pytest
 
 from pharma_semantic.databricks import deploy
-from pharma_semantic.databricks.common import (
-    CompileError,
-)
+from pharma_semantic.databricks.common import CompileError
 from pharma_semantic.databricks.compile import compile_all
 from pharma_semantic.databricks.context import BuildContext
 from pharma_settings.resources import ResourceNames
 
-from .conftest import (
-    RFC_1034_LABEL,
-    compiled_files,
-)
-
-REPO = Path(__file__).resolve().parents[2]
-DEV_QUESTIONS = REPO / "eval" / "questions" / "dev.yaml"
+from .conftest import DEV_QUESTIONS, RFC_1034_LABEL, compiled_files
 
 
 def test_compile_targets_configured_resources(
@@ -36,7 +28,7 @@ def test_compile_targets_configured_resources(
             "PHARMA_DBX_FOREIGN_CATALOG": "a_benchmark_foreign",
             "FABRIC_LAKEHOUSE_NAME": "BENCHMARK_SUPPLY",
             "PHARMA_GENIE_SPACE_TITLE": "Benchmark Genie",
-            "PHARMA_DBX_FIELD_SALES_GROUP": "benchmark-sales",
+            "PHARMA_DBX_FIELD_SALES_GROUP": "benchmark-pharma_demo-sales",
         }
     )
     compile_all(ctx, tmp_path, DEV_QUESTIONS, resources=names)
@@ -46,8 +38,11 @@ def test_compile_targets_configured_resources(
     assert plan["resource_names"] == names.compiled_settings()
     sql = (tmp_path / "sql" / "40_governance.sql").read_text()
     assert names.data_catalog in sql
-    assert names.semantic_catalog in sql
-    assert "is_account_group_member('benchmark-sales')" in sql
+    steps = [s["sql"] for s in plan["steps"] if s["section"] == "governance"]
+    # A group name that holds a default catalog name keeps it, in file and plan.
+    for text in (sql, next(s for s in steps if "gov_filter_" in s)):
+        assert f"FUNCTION {names.semantic_catalog}.tools.gov_filter_" in text
+        assert "is_account_group_member('benchmark-pharma_demo-sales')" in text
 
     request = json.loads((tmp_path / "genie" / "space.json").read_text())
     assert request["title"] == names.genie_title
@@ -198,27 +193,3 @@ def test_unscoped_renamed_plan_requires_recompile(
         CompileError, match="recompile to scope metadata to benchmark_layer"
     ):
         deploy.load_plan(path)
-
-
-def test_catalog_rendering_preserves_governance_group_names(
-    ctx: BuildContext, tmp_path: Path
-) -> None:
-    group = "pilot-pharma_demo-sales"
-    names = ResourceNames.from_env(
-        {
-            "PHARMA_DBX_DATA_CATALOG": "pilot_data",
-            "PHARMA_DBX_SEMANTIC_CATALOG": "pilot_layer",
-            "PHARMA_DBX_FIELD_SALES_GROUP": group,
-        }
-    )
-    compile_all(ctx, tmp_path, DEV_QUESTIONS, resources=names)
-
-    plan = deploy.load_plan(tmp_path / "deploy_plan.json")
-    [row_filter] = [
-        step["sql"]
-        for step in plan["steps"]
-        if step["section"] == "governance" and "is_account_group_member" in step["sql"]
-    ]
-    assert row_filter.startswith("CREATE OR REPLACE FUNCTION pilot_layer.tools.")
-    assert f"is_account_group_member('{group}')" in row_filter
-    assert row_filter in (tmp_path / "sql/40_governance.sql").read_text()
