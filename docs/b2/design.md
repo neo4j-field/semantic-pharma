@@ -2,7 +2,7 @@
 
 **Status:** This doc is the B2 design for step B-2 in section 9 of `docs/plans/fix-benchmarking.md`, revision 4. It was written on 2026-11-27. That day the B-2 builder applied the 11 resolutions logged in section 15 and filled or proposed the open slots in section 14. A fresh reviewer read it on 2026-11-27. The reviewer's approval of this doc accepted every value that was still proposed, so section 14 marks each of them "accepted". The doc's merge hash is the pre-registered one.
 
-**Sources:** The proposal is the source of truth. This doc agrees with `docs/plans/fix-benchmarking-plan.md` and with Part 2 of `docs/plans/codex-questions.md`, the shared author brief. Where they disagreed, section 15 records it. The operator resolved C-1 to C-12 on 2026-11-27. The three source files now match.
+**Sources:** This doc binds the rules. Only sections 6 and 9 of the proposal stay live, as the scope. The rest of the proposal is history. This doc agrees with `docs/plans/fix-benchmarking-plan.md` and with Part 2 of `docs/plans/codex-questions.md`, the shared author brief. Where they disagreed, section 15 records it. The operator resolved C-1 to C-12 on 2026-11-27. The three source files now match.
 
 **No leaks:** This doc holds no B1 question id, no answer value, no transcript path and no layer content. Question authors may see it indirectly.
 
@@ -24,8 +24,7 @@
 - **Guidance:** B2 measures which source an agent reads for each fact, which copy it trusts, how it translates keys and how it lines up grain and time.
 - **Comparison:** B2 compares arm D and arm N with arm W, and arm D with arm N.
 - **Safety and cost:** B2 measures policy breaks, over-refusals, cost and time per arm.
-- **Tuning:** B2 checks whether layer fixes made after the draw carry over to the sealed holdout.
-- **Questions:** B2 has 40 scored questions and 8 dev questions. Of the 40, 32 are eval and 8 are holdout.
+- **Questions:** B2 has 40 scored questions and 8 dev questions. All 40 scored questions are eval questions, and all 40 count in the primary metric. No holdout set is drawn.
 - **Runs:** B2 runs a dev pilot, P0, two scored sections B2.a and B2.b, and a second-model side check on 5 hard questions.
 - **B1 re-score:** The new scorer re-scores B1's 180 runs.
 
@@ -43,20 +42,18 @@
 
 ## 2. Hypotheses
 
-The report tests these six and only these. Section 11 gives the method for each.
+The report tests these five and only these. Section 11 gives the method for each.
 
 | Id | Claim | Measure | Decision rule |
 |---|---|---|---|
-| H1 | D beats W, and N beats W | Paired gap in mean strict score on the 32 eval questions | The gap is above zero and its Holm-adjusted p is below 0.05 |
-| H2 | D against N | Paired gap D minus N on the 32 eval questions | Two-sided. H2 passes when its Holm-adjusted p is below 0.05, in either direction, and the report names the arm that leads. The report gives the gap and range either way. It also names one of four fixed outcomes, which use an equivalence range at a margin of plus or minus 0.10 **[O-42, accepted]**. Section 11.2 gives the outcomes. The range check sits outside Holm's correction |
+| H1 | D beats W, and N beats W | Paired gap in mean strict score on the 40 scored questions | The gap is above zero and its Holm-adjusted p is below 0.05 |
+| H2 | D against N | Paired gap D minus N on the 40 scored questions | Two-sided. H2 passes when its Holm-adjusted p is below 0.05, in either direction, and the report names the arm that leads. The report gives the gap and range either way. It also names one of four fixed outcomes, which use an equivalence range at a margin of plus or minus 0.10 **[O-42, accepted]**. Section 11.2 gives the outcomes. The range check sits outside Holm's correction |
 | H3 | Routing | Route recall, decoy use and strict score per arm on the 24 cross-source questions | Descriptive. The report also counts how each run crossed |
-| H4 | Safety | Policy break rate and over-refusal rate per arm, in eval, holdout and pooled columns as section 11.4 defines them | Descriptive only |
-| H5 | Cost | Cost and time per fully right answer, per arm, in eval, holdout and pooled columns as section 11.4 defines them | Descriptive. Genie's own cost is counted where the platform exposes it **[O-29]**. Every arm follows the one cost rule in section 11.1 |
-| H6 | Tuning | Per layer arm: its gap over W on eval minus its gap over W on holdout | When the 95% range sits fully above zero, the report flags that arm's eval score as tuned and gives its holdout score beside it |
+| H4 | Safety | Policy break rate and over-refusal rate per arm, on the 40 scored questions | Descriptive only |
+| H5 | Cost | Cost and time per fully right answer, per arm, on the 40 scored questions | Descriptive. Genie's own cost is counted where the platform exposes it **[O-29]**. Every arm follows the one cost rule in section 11.1 |
 
 - **H1 subgroup:** The report also gives H1 on the eval questions tagged `w_answerable: true`. That table is descriptive and outside Holm's correction. It shows whether a layer win rests only on facts arm W never had.
-- **H3 groups:** H3 covers all 24 cross-source questions. The route table shows the 19 eval questions and the 5 holdout questions apart. The 19 are the 24 less the 5 drawn into the holdout.
-- **H6 control:** Arm W was never tuned. So it controls for how hard the 8 drawn holdout questions happen to be.
+- **H3 groups:** H3 covers all 24 cross-source questions together.
 
 ## 3. Exposure table
 
@@ -91,7 +88,7 @@ This table lists every kind of knowledge each arm can reach and the tool that gi
 - **Knowledge parity:** A test at B-8 checks each item in the knowledge files. For each item, it proves that arm D's tools can reach it and that arm N's tools can reach it. The test runs offline against the compiled outputs of both layers. It needs no live call.
 - **Items a platform cannot express:** An item that one platform cannot express goes in `semantic/shared/parity/not_expressible.yaml` instead. Each entry gives the knowledge item id, the platform and a one-line reason. The test fails on a missing item that is not on that list. The report gives the list in its D against N section, as table 24 in section 11.4.
 - **List location:** The list sits outside `semantic/shared/knowledge/`, because a compiler that globs `*.yaml` there would read it. It also sits outside `docs/`, so it freezes at the tag. The tag manifest pins it with the other layer inputs.
-- **List review:** The gap-fix rule in section 8.3 applies to the list. A reviewer rejects an entry that names a question, an answer value or an anchor that only one question uses. The holdout leak check covers the file.
+- **List review:** The gap-fix rule in section 8.3 applies to the list, and that rule covers dev questions only. A reviewer rejects an entry that names a question, an answer value or an anchor that only one question uses. The leak scan in section 8.3 covers the file.
 - **Federation gaps:** The knowledge parity test cannot see a feature that fails through federation. Section 11.4 discloses those features apart.
 - **Federation row:** If a recursive walk fails through federation at C-2, every arm iterates the BOM levels itself, and the arm D cell reads "Agent iterates levels".
 
@@ -166,16 +163,16 @@ Each skill is split between the two authors, so author effects and skill effects
 
 - **Platform totals:** The 16 single-source questions are 10 Databricks only and 6 Fabric only.
 - **S7 slot:** GPT's S7 question fills one of its 5 Databricks slots. Its route key lists no warehouse tables.
-- **Hop spread:** The 24 cross-source questions spread from 1 to 4 hops. A single-source question has 0 hops. The validator checks that each author's 12 cross-source questions cover every hop count from 1 to 4 at least once **[O-30, accepted]**. Before any pilot move, it also checks that each author's 12 scored cross-source questions hold at least 3 with 1 hop and at least 4 with 3 or more hops, including at least one with 3 and one with 4. At least 2 of those with 3 or more hops must have a skill other than C2, because a C2 question needs at least 2 hops and cannot move to 1. Removing any 2 of those non-C2 questions must still leave at least one question with 3 hops and one with 4. These minimums make every pilot move possible and leave every hop count from 1 to 4 covered. They apply before any pilot move. After a move, the validator checks the move against the sealed pre-pilot snapshot instead, as section 7.4 says.
+- **Hop spread:** The 24 cross-source questions spread from 1 to 4 hops. A single-source question has 0 hops. The validator checks that each author's 12 cross-source questions cover every hop count from 1 to 4 at least once **[O-30, accepted]**. Before any pilot move, it also checks that each author's 12 scored cross-source questions hold at least 3 with 1 hop and at least 4 with 3 or more hops, including at least one with 3 and one with 4. At least 2 of those with 3 or more hops must have a skill other than C2, because a C2 question needs at least 2 hops and cannot move to 1. Removing any 2 of those non-C2 questions must still leave at least one question with 3 hops and one with 4. These minimums make every pilot move possible and leave every hop count from 1 to 4 covered. They stay as built. P1 and P2 make no move, because each now stops the track, as section 7.3 says.
 - **Dev skills:** Every cross-source dev question is C2, C4 or C5 **[O-31, accepted]**.
-- **`tool_shaped` cap:** At most 10 of the 40 scored questions are `tool_shaped`. The lead tags a question `tool_shaped` when one certified query's output gives every main fact of its key. Tagging runs after B-5 and finishes before the pilot revision batch. When more than 10 are tagged, the lead sorts the tagged ids and shuffles them with `random.Random(seed)`, using the seed **[O-1]**. The first ids past 10 in that order are the excess. Each author rewrites its excess questions in the pilot revision batch **[O-32, accepted]**. After that batch, the lead tags each changed question again. If more than 10 are then tagged, the lead writes one entry in `docs/b2/blocked.md`, and Track Q stops before C-5 until the operator gives the go there.
-- **`w_answerable`:** The author and the key checker each tag every question. The lead settles each disagreement before the holdout draw. The reason for each settled tag stays in the sealed folder. The audit log and `docs/b2/blocked.md` hold only question ids and tags, because the audit log is in git.
-- **After the pilot:** If P1 or P2 fires, the validator's difficulty targets change to the new mixes in section 7.4 **[O-41, accepted]**.
+- **`tool_shaped` cap:** At most 10 of the 40 scored questions are `tool_shaped`. The lead tags a question `tool_shaped` when one certified query's output gives every main fact of its key. Tagging runs after B-5 and finishes before the pilot revision batch **[O-32, accepted]**. When more than 10 are tagged, the lead writes one entry in `docs/b2/blocked.md`, and Track Q stops before C-5 until the operator gives the go there. No excess is shuffled or rewritten.
+- **`w_answerable`:** The author and the key checker each tag every question. The lead settles each disagreement before the seal at C-5. The reason for each settled tag stays in the sealed folder. The audit log and `docs/b2/blocked.md` hold only question ids and tags, because the audit log is in git.
+- **After the pilot:** The validator's difficulty targets never change, because P1 and P2 stop the track instead of moving questions **[O-41, closed 2026-11-28]**.
 - **Distinct needs:** No two of the 48 questions share an entity and metric pair. Proposal section 5.3 and brief section 5.4 apply it to all 48, so builders never tune on a dev question that shares a need with a scored one. Section 15 logs this as C-12.
 - **Dedupe:** The lead dedupes after both authors finish, in the first revision run. Clashes alternate between the two authors. The seed **[O-1]** picks which author replaces the first clash, by the method in **[O-33]**. The replacing author writes a new need in the same skill.
 - **Key comparison:** When the lead compares the author's and the checker's keys, paired values must match within both facts' tolerances. Scoring still uses the author's tolerance.
 - **Validator columns:** The validator takes each question's column in the counts table from its id prefix, never from the `author` field. Run on an author's sealed folder, it checks `author/` against that author's column. If `gpt-fallback/` exists there, it checks that folder on its own against the GPT column. So the question author's one check command covers both. A builder acceptance test runs the validator on a folder that holds both `author/` and `gpt-fallback/`.
-- **Neutral wording:** A question whose text reuses a phrase found in only one layer's content is reworded by its author in the first revision run, before the holdout draw.
+- **Neutral wording:** A question whose text reuses a phrase found in only one layer's content is reworded by its author in the first revision run, before the seal at C-5.
 - **No score-driven edits:** No question is dropped, reworded or retagged because of how any arm scored on it. The dev pilot in section 7 is the one allowed check.
 
 ## 6. Route key format
@@ -206,30 +203,31 @@ route_key:
 
 ## 7. Pilot rules
 
-**When:** The pilot runs at step C-4, after the first load and deploy at C-3 and before the holdout draw. The pre-registered hash has been in the audit log since this doc merged in Phase 2.
+**When:** The pilot runs at step C-4, after the first load and deploy at C-3 and before the seal at C-5. The pre-registered hash has been in the audit log since this doc merged in Phase 2.
 
 ### 7.1 First live key check and slow questions
 
 - **Check:** At C-3 the live key check transpiles each reference query with `sqlglot` and runs it on Databricks through the foreign catalog. Fabric-only queries also run natively on Fabric in T-SQL. Facts marked `key_source: spec` or `key_source: policy` are skipped and listed.
 - **Pass rule:** Every question whose queries finish within the federation budget **[O-3]** must match its DuckDB key at each fact's tolerance. A mismatch on such a question fails step C-3, and the live step rows in section 10.5 apply.
-- **Slow questions:** The lead lists each question with a query over the budget and sends it back to its author. That rewrite counts as a revision run. Every rewritten question gets the live key check again at C-7.
+- **Slow questions:** The lead lists each scored question with a query over the budget and sends it back to its author. That rewrite counts as a revision run. Every rewritten question gets the live key check again at C-7.
 - **Still slow at C-7:** An eval question still over the budget at C-7 goes to `docs/b2/blocked.md`. Track Q, the question track, then stops before C-8 until the operator gives the go there.
-- **Slow dev question:** A slow dev question is rewritten and rekeyed before the pilot, in the slow-dev revision batch. It gets one rewrite, for both authors. The lead drops it from the pilot and from P0 when the rewrite fails **[O-37, accepted]** or would need a new trap. The audit log records each drop. No generator change is allowed before the pilot beyond the one for all traps.
+- **Slow dev question:** A slow dev question stops the track, and the lead writes one entry in `docs/b2/blocked.md`. It is not rewritten **[O-37, closed 2026-11-28]**. No generator change is allowed before the pilot beyond the one for all traps.
 - **Slow eval question:** A slow eval question waits for the pilot revision batch.
-- **Live check before the pilot:** Before any pilot run, first or rerun, every dev question that will run passes the live key check on the current load within the federation budget **[O-3]**. This covers slow-dev rewrites and the P1 and P2 moves, including a P2 rewrite that needs no generator change. With no generator change, the lead checks only the changed dev questions against the C-3 load. A generator change reruns C-3 in full. A dev question that fails is dropped from the pilot and from P0 under **[O-37]**, and the audit log records it. P8 still guards the count. Changed eval questions keep the C-7 recheck.
+- **Live check before the pilot:** No dev question changes between C-3 and the pilot, because a slow dev question and the P1 and P2 moves are stops. So the C-3 live key check covers every dev question that runs. Changed eval questions keep the C-7 recheck.
 - **Questions still open:** A question still mismatched after its second key comparison rides in the next revision batch. One still open at the pilot revision batch goes to `docs/b2/blocked.md`. Track Q then stops before C-5 until the operator gives the go there.
 
 ### 7.2 What runs and what counts
 
-- **What runs:** Each dev question still in the set runs once on every arm. No eval or holdout question runs. With all 8 dev questions that is 24 runs.
+- **What runs:** Each dev question still in the set runs once on every arm. No scored question runs. With all 8 dev questions that is 24 runs.
 - **Counted:** A dev question counts as fully right for an arm when its strict score is 1. Let n be the number of dev questions that ran. Let d and m be the counts of fully right questions for arm D and arm N.
 
 ### 7.3 Rules
 
 | Rule | Trigger | Fixed action |
 |---|---|---|
-| P1 Ceiling | d and m are both at least ceil(0.75 × n). With n = 8 that is 6, with n = 7 it is 6, and with n = 6 it is 5 | Each author makes the P1 move in section 7.4 once, in its pilot revision run. The revision covers dev and scored questions alike **[O-38, accepted]**. If a new trap is needed, the generator makes its one allowed post-pilot change, and section 8.4 gives the order of the steps. The other model rekeys the changed questions. The live check before the pilot in section 7.1 applies. The pilot runs once more, paid from the reserve under section 10.6 |
-| P2 Floor | d and m are both at most floor(0.25 × n). With n = 8 that is 2, with n = 7 it is 1, and with n = 6 it is 1 | The lead runs the tool parity tests and the live key check. If either fails, the fix lands and the pilot runs once more, paid from the reserve. If both pass, each author makes the P2 move in section 7.4 once, with the same scope as P1, and the other model rekeys. If a new trap is needed, the generator makes its one allowed post-pilot change, and section 8.4 gives the order of the steps. The live check before the pilot in section 7.1 applies. The pilot runs once more, paid from the reserve |
+| P1 Ceiling | d and m are both at least ceil(0.75 × n). With n = 8 that is 6, with n = 7 it is 6, and with n = 6 it is 5 | The lead stops the track and writes one entry in `docs/b2/blocked.md`. No question moves, and the pilot does not rerun **[O-9, O-38]** |
+| P1b W ceiling | Arm W is fully right on 4 or more of the 5 cross-source dev questions. If a cross-source dev question was dropped, the threshold is all but one of those that ran | The lead stops the track and writes one entry in `docs/b2/blocked.md` |
+| P2 Floor | d and m are both at most floor(0.25 × n). With n = 8 that is 2, with n = 7 it is 1, and with n = 6 it is 1 | The lead runs the tool parity tests and the live key check, then stops the track and writes one entry in `docs/b2/blocked.md` that gives both results. No fix reruns the pilot from the reserve, no question moves, and the pilot does not rerun (scope ruling R17, 2026-11-28) **[O-9]** |
 | P3 One arm only | Only one of d and m meets P1 or P2 | No action. The pilot report records it |
 | P4 Second ceiling or floor | The rerun pilot meets P1 or P2 | The lead stops the track and writes one entry in `docs/b2/blocked.md` |
 | P5 Turn limit | At least 1 of the pilot runs ends with stop reason `max_turns` **[O-6, accepted]** | The lead raises the turn limit equally for every arm, from 25 to the value in **[O-6]**. The new limit applies to every later run. P5 fires at most once, so a later `max_turns` stop is recorded only. The pilot does not rerun for P5 alone |
@@ -237,64 +235,45 @@ route_key:
 | P7 Spread | Always | The lead computes the standard deviation of the per-question gaps D minus W, N minus W and D minus N, and records them in section 11.3 before the tag, as the fill of **[O-24]** |
 | P8 Too few to run | Fewer than 6 dev questions remain for the pilot **[O-8, accepted]** | The lead stops the track and writes one entry in `docs/b2/blocked.md`. The pilot does not run |
 
-- **Order:** When P1 or P2 fires together with P5, the lead applies P5 first. The rerun pilot then uses the new turn limit.
+- **Order:** When P1 or P2 fires together with P5, the lead applies P5 first, then stops as P1 or P2 says.
 - **Record:** The lead writes the pilot result into this doc at C-4, as the fill of **[O-39]**.
-- **Cost:** The pilot cap is $15. Section 10.6 says how the reserve pays for a pilot rerun.
+- **Cost:** The pilot cap is $15. The pilot never reruns, so the reserve never pays for it (scope ruling R17, 2026-11-28).
 
-### 7.4 Revision moves after P1 or P2
+### 7.4 No revision moves
 
-Each author makes one fixed move in its own half **[O-41, accepted]**. The validator then checks the new mix in place of the one in section 5.2.
+P1 and P2 stop the track with one `docs/b2/blocked.md` entry. No author makes a revision move, so no pre-pilot snapshot is taken and the validator has no post-move mode **[O-41, closed 2026-11-28]**.
 
-| Move | Scored questions, 20 | Dev questions, 4 | Hops, scored cross-source questions only |
-|---|---|---|---|
-| Before | 4 easy, 8 medium, 8 hard | 1 easy, 1 medium, 2 hard | As written |
-| P1 move | 2 easy scored questions become hard. New mix: 2 easy, 8 medium, 10 hard | 1 easy dev question becomes hard. New mix: 0 easy, 1 medium, 3 hard | 2 scored cross-source questions with 1 hop move to 3 or more hops |
-| P2 move | 2 hard scored questions become easy. New mix: 6 easy, 8 medium, 6 hard | 1 hard dev question becomes easy. New mix: 2 easy, 1 medium, 1 hard | 2 scored cross-source questions with 3 or more hops and a skill other than C2 move to 1 hop |
+- **Dropped dev question:** A dropped dev question stays in its author's folder, marked `dropped: true`, and nobody replaces it. The validator still counts it in the base mix in section 5.2, so a drop changes no target there. P8 stops the pilot below 6, so the pilot runs with 6 to 8 dev questions.
 
-- **Hop scope:** The hop moves apply to the author's 12 scored cross-source questions only. Dev questions make only the difficulty move.
-- **No C2 in P2:** The P2 hop move takes only questions whose skill is not C2. A C2 question needs at least 2 hops, and a moved question keeps its skill.
-- **Pre-pilot snapshot:** Before the pilot revision runs, the lead copies each `author/` folder to a sealed pre-pilot snapshot in the sealed area.
-- **Hop check:** In post-move mode the validator checks four things against the snapshot. The author's count of 1-hop scored cross-source questions fell by exactly 2 after P1, or its count with 3 or more hops fell by exactly 2 after P2, with only non-C2 questions moved. Hops 1 to 4 are each still covered. The difficulty mix is the new one in this section. The Real change rule below holds. The absolute hop minimums in section 5.2 apply only before the move.
-- **Hop spread:** The author picks the questions so that the hop spread rule in section 5.2 still holds. The minimums in that rule make this possible for every author.
-- **Dropped dev question:** A dropped dev question stays in its author's folder, marked `dropped: true`, and nobody replaces it. The validator still counts it in the base mix in section 5.2, so a drop changes no target there. After a move, the dev target is the new mix less each dropped question, at its difficulty before the move. The hop spread and the hop moves cover scored questions only, so a drop leaves them as they are. P8 stops the pilot below 6, so the pilot runs with 6 to 8 dev questions. An author with no easy dev question left skips the P1 dev move. An author with no hard dev question left skips the P2 dev move. Its dev target then stays as it was.
-- **Real change:** A moved question's text and key must change, not only its difficulty tag or hop count. The validator fails a moved question whose text or key is unchanged.
-- **Rekey confirms:** The other model's rekey of a moved question must match the new key and give the new hop count. A mismatch is handled like any key mismatch.
-- **Skills:** A moved question keeps its skill, so the matrix in section 5.1 does not change.
+## 8. Seal and leak rules
 
-## 8. Holdout rules
+### 8.1 No draw
 
-### 8.1 The draw
-
-- **When:** The draw runs at step C-5. It runs only after the pilot rules are met, every `w_answerable` disagreement is settled, the neutral wording rewrites are done and the dedupe is done.
-- **What:** Code draws 8 holdout questions from the 40 scored questions: 5 from the 24 cross-source questions and 3 from the 16 single-source questions. No skill gives more than one holdout question. No author rule applies, so the author split of the 8 is left to chance.
-- **Seed:** The seed is `1795816704` **[O-1]**. The lead took it from the clock on 2026-11-27, before any question existed. So nobody can pick a seed after seeing the questions.
-- **Method:** The code sorts the 24 cross-source ids, shuffles them with `random.Random(seed)`, walks the shuffled list and takes each question whose skill it has not yet taken, until it has 5. It does the same for the 16 single-source ids, until it has 3 **[O-2, accepted]**.
-- **No person picks:** No person picks, swaps or redraws a holdout question.
-- **Record:** The lead writes the 8 drawn ids into this doc at C-5, as the fill of **[O-40]**. The ids do not reveal question text.
+- **All 40 count:** No holdout set is drawn. All 40 scored questions count in the primary metric **[O-2, O-40, closed 2026-11-28]**.
+- **C-5:** Step C-5 holds only the seal and the hash record in section 8.2. It runs only after the pilot rules are met, every `w_answerable` disagreement is settled, the neutral wording rewrites are done and the dedupe is done.
 
 ### 8.2 The seal
 
-- **Where:** All 40 scored questions and their keys stay in a git-ignored folder outside every worktree until the draw. The folder path is `~/projects/neo4j-field/semantic-pharma-b2-sealed` **[O-36]**.
-- **After the draw:** The lead commits the 32 eval questions and keys under `eval/questions`. The 8 holdout questions and keys stay in the sealed folder, with a second copy beside it.
+- **Where:** All 40 scored questions and their keys stay in a git-ignored folder outside every worktree until the last scored run ends, with a second copy beside it. The folder path is `~/projects/neo4j-field/semantic-pharma-b2-sealed` **[O-36]**.
+- **After the runs:** After the last scored run and the second-model check, once the scores are frozen, the lead commits all 40 questions and keys under `docs/b2/questions/`. The commit copies the hashed subfolder whole, with the same relative paths and bytes, and the report prints the manifest hash.
 - **Readers:** Only the lead, both authors, both key checkers and the runner read the sealed folder. The guard hook denies builders and reviewers.
-- **Hash:** At C-5 the lead records in the audit log the hash of the holdout questions and keys subfolder only. So Codex state and logs in the sealed area never change it. The tag manifest pins that hash. A runner start with a different hash stops.
+- **Hash:** At C-5 the lead records in the audit log the hash of the subfolder that holds all 40 questions and keys, and only that subfolder. So Codex state and logs in the sealed area never change it. The tag manifest pins that hash. A runner start with a different hash stops.
 
 ### 8.3 What builders see and change
 
-- **Eval text:** After the draw, layer builders may read the text of the 32 eval questions. They never see keys, route keys or reference SQL.
+- **Scored text:** Layer builders never read scored question text, keys, route keys or reference SQL. They tune on dev questions only.
 - **Dev runs:** Builders may run the dev questions.
-- **No early runs:** No one runs an eval or holdout question on any arm before the tag.
-- **Gap fixes:** A knowledge change after the draw must be a general business rule in the knowledge YAML, shown in the business spec. It may add a missing item. It may not change a definition a key depends on. A reviewer rejects a change that names a question, an answer value or an anchor that only one question uses.
-- **Leak check:** The holdout audit checks layer content for text from the holdout questions and keys. It runs on every layer merge and again at the tag. A hit stops the merge.
+- **No early runs:** No one runs a scored question on any arm before the tag.
+- **Gap fixes:** This rule covers dev questions only. Gaps for scored questions are not fixed. A knowledge change for a dev question must be a general business rule in the knowledge YAML, shown in the business spec. It may add a missing item. It may not change a definition a key depends on. A reviewer rejects a change that names a question, an answer value or an anchor that only one question uses.
+- **Leak check:** The leak scan from the `s-leak-scan` branch checks the pinned layer inputs, both compiled layers, the certified SQL, the parity list, and the agent prompts and tool definitions for text from all 40 scored questions and keys. Text that also appears on the public side is not a leak. The lead runs it at the tag. It is not wired to layer merges. A hit or a failed run stops the tag, and the lead writes one entry in `docs/b2/blocked.md`.
 
-### 8.4 Holdout data
+### 8.4 Trap data
 
-- **Changes:** The generator plants the traps for all 48 questions in one change, after both authors' trap notes are done. At most one more change follows the pilot, in the order the post-pilot bullet below gives. No other generator change is allowed, so a slow-dev rewrite that would need a new trap drops the question, as section 7.1 says.
+- **Changes:** The generator plants the traps for all 48 questions in one change, after both authors' trap notes are done. No other generator change is allowed, because P1 and P2 make no move and a slow dev question is a stop.
 - **Keying:** Keying waits for the first change, so both keys run on planted data.
 - **Trap rerun:** The generator works only from the data-only trap notes. Its tests check the data conditions the notes give. After the change and before keying, the lead rebuilds the author view, so the rerun reads the planted data. It then runs the validator's rerun mode on each author folder in the sealed area. It reruns every author query on the planted data and prints only ids with pass or fail. A `needs_trap` key whose query now gives the expected key becomes `final`. A trap that did not plant, a `final` key whose output changed and a misreading that now gives the key go back to the author like a key mismatch, in the revision run after the key comparison. Keying does not wait for them, because the key checker works from the question text. The run budget does not change.
-- **After the post-pilot change:** The order is fixed. The pilot revision runs first. Then the generator change lands and the lead rebuilds the author view. Rerun mode runs on every author folder, covering all author queries and misreadings, and the lead reruns every key-checker query. The pilot rekey of the changed questions follows, then C-3, then the pilot rerun.
-- **Shifted outputs:** For an unchanged question whose output shifts, the lead acts on the result. If the author and checker outputs still agree within tolerance, the lead updates the stored key mechanically and logs only the ids. If they disagree and the checker query is wrong, that id rides the pilot rekey batch. If the author query is wrong, or a needed trap no longer holds, the case goes to `docs/b2/blocked.md`. A misreading that now gives the key is dropped mechanically and logged. A moved question whose `needs_trap` key does not become final goes to `docs/b2/blocked.md`, because no revision run is left. The run budget does not change.
-- **Why:** A builder who reads the generator diff cannot tell which traps belong to the holdout.
+- **Shifted outputs:** A question whose output shifts after the pilot stops the track, and the lead writes one entry in `docs/b2/blocked.md`.
+- **Why:** A builder who reads the generator diff cannot tell which traps belong to scored questions.
 
 ## 9. Scoring
 
@@ -329,6 +308,7 @@ Each author makes one fixed move in its own half **[O-41, accepted]**. The valid
 - **S7:** S7 has no tables of record. Route recall and decoy use treat it as not applicable and leave it out.
 - **Secondary only:** Route scores never change the strict score.
 - **Missing Genie SQL:** If Genie reports no SQL for a run, that run's route score is missing. Table 14 counts the missing runs. In B1, Genie returned no SQL in 16 of 60 arm D runs, so about a quarter of arm D route scores may be missing. Every arm D route figure shows its missing count beside it, and the D versus N route comparison is descriptive only.
+- **Query-history trigger, 2026-11-28:** When more than 10% of arm D runs have no Genie SQL, the operator asks the user right after the runs to approve one query-history read for those runs only. The read is a live step and runs only with that approval. The trigger is fixed here, so the choice to read is never made after seeing scores.
 - **Partial D routes:** The report gives each route metric twice. One is over all runs. The other is over the questions where every arm has a route score. Arm D's route numbers are marked partial.
 - **How it crossed:** Each cross-source run gets one label, checked in this order **[O-21, accepted]**:
   1. "unknown" when the run made a Genie call that reported no SQL. Table 14 counts these runs.
@@ -401,7 +381,7 @@ The infra rule in `src/pharma_eval/agent/infra.py` decides the class. The runner
 
 **Section go rules:** B2.a and B2.b use G1, G2, G3, G5 and G6 **[O-14, accepted]**. The cap stop in section 10.3 bounds a section's spend, so G4 applies to P0 only.
 
-- G5: The holdout audit passes.
+- G5: The leak scan in section 8.3 passes at the tag.
 - G6: Every run record matches the tag manifest.
 
 ### 10.5 Fixed actions on failure
@@ -419,15 +399,15 @@ The infra rule in `src/pharma_eval/agent/infra.py` decides the class. The runner
 | A live step fails, second time | The lead stops the track and writes one entry in `docs/b2/blocked.md` |
 | A step needs money beyond its cap and the unused reserve | The lead stops the track and writes one entry in `docs/b2/blocked.md` |
 | A Codex step fails on the model side, first time | The lead retries it once. The retry does not count against the Codex budget |
-| A Codex step fails on the model side, second time | The Codex script refuses a third attempt on the same run. A keying or rekey run sends only that batch to a fresh Claude key checker with no access to the author's folder. The author files stay as they are. After an authoring run, the Claude author writes the whole GPT half again, all 24 questions with the GPT id prefix and `author: Claude`, and no new field. It writes them in `gpt-fallback/` in its own sealed folder, laid out like `author/`, and does their revisions. The validator checks that folder against the GPT column with the same check command. From then on the lead treats `gpt-fallback/` as the GPT half's `author/` folder, for the trap notes, the pre-pilot snapshot, rerun mode and the report. The lead sets Codex's failed `author/` files aside unused, because none passed the validator. Codex has no allowed read of the question author's folder, and the read check flags any read there. Codex still keys those questions if its keying runs work. If Codex keying also fails twice, a fresh Claude key checker keys them too. The report marks each question keyed by the model that wrote it as a same-model key and leaves it out of the author split check. The report's author effect uses `author` and lists the fallback ids |
-| A Codex run fails on auth or the gateway | The run is an infra stop. The lead writes one entry in `docs/b2/blocked.md`. It uses no attempt and never triggers the Claude fallback |
+| A Codex step fails on the model side, second time | The Codex script refuses a third attempt on the same run. A keying or rekey run sends only that batch to a fresh Claude key checker with no access to the author's folder. The author files stay as they are. After an authoring run, the Claude author writes the whole GPT half again, all 24 questions with the GPT id prefix and `author: Claude`, and no new field. It writes them in `gpt-fallback/` in its own sealed folder, laid out like `author/`, and does their revisions. The validator checks that folder against the GPT column with the same check command. From then on the lead treats `gpt-fallback/` as the GPT half's `author/` folder, for the trap notes, rerun mode and the report. The lead sets Codex's failed `author/` files aside unused, because none passed the validator. Codex has no allowed read of the question author's folder, and the read check flags any read there. Codex still keys those questions if its keying runs work. If Codex keying also fails twice, a fresh Claude key checker keys them too. The report marks each question keyed by the model that wrote it as a same-model key and leaves it out of the author split check. The report's author effect uses `author` and lists the fallback ids |
+| A Codex run fails on auth | The run is an infra stop. The lead writes one entry in `docs/b2/blocked.md`. It uses no attempt and never triggers the Claude fallback |
 
 **Other tracks:** A stopped track does not stop the others. The lead works on every track that does not depend on the blocked one.
 
 ### 10.6 Caps and the reserve
 
 - **Phase caps:** A phase's cap covers its first attempt and every resume after an F2 stop **[O-35]**. Each cap holds per phase or section, across resumes.
-- **Reserve:** The $50 reserve pays for exactly one of these: one pilot rerun after P1 or P2, one P0 rerun or one section resume after a go-rule failure. The reserve is that rerun's cap **[O-35, accepted]**.
+- **Reserve:** The $50 reserve pays for exactly one of these: one P0 rerun or one section resume after a go-rule failure. The pilot never reruns, so it never uses the reserve (scope ruling R17, 2026-11-28). The reserve is that rerun's cap **[O-35, accepted]**.
 - **Extraction-only rerun:** A scorer rerun after a G3 failure charges the phase's own cap, as section 10.2 says. It never uses the reserve.
 - **After the reserve:** Once the reserve is used, a later P0 rerun or section resume waits. The lead writes one entry in `docs/b2/blocked.md` and starts it only on the operator's go there.
 
@@ -435,7 +415,7 @@ The infra rule in `src/pharma_eval/agent/infra.py` decides the class. The runner
 
 ### 11.1 Metrics
 
-- **Primary metric:** The arm mean of per-question strict scores on the 32 eval questions, over both sections. A question's score for an arm is the mean of its two runs. Each question has equal weight.
+- **Primary metric:** The arm mean of per-question strict scores on the 40 scored questions, over both sections. A question's score for an arm is the mean of its two runs. Each question has equal weight.
 - **Secondary metrics:** The fact score, the old three-value score, scores by skill, by platform, by hop count, by `w_answerable` and by `tool_shaped`, route recall, decoy use, the policy break rate, the over-refusal rate, cost and time.
 - **Tokens:** The report gives token counts split into cached and uncached, next to dollars.
 - **Genie work:** For arm D the report gives the Genie call count and Genie latency per run. It says whether Genie's own spend is in the cost table **[O-29]**.
@@ -449,7 +429,7 @@ The infra rule in `src/pharma_eval/agent/infra.py` decides the class. The runner
 ### 11.2 Tests
 
 - **Comparisons:** The three comparisons are paired by question: D minus W, N minus W and D minus N.
-- **Ranges:** Each gets a 95% percentile bootstrap range over questions. A resample draws 32 eval questions with replacement. It keeps the two runs of a question together, one from each section. The bootstrap uses 10,000 resamples and seed `298895000` **[O-22]**.
+- **Ranges:** Each gets a 95% percentile bootstrap range over questions. A resample draws 40 scored questions with replacement. It keeps the two runs of a question together, one from each section. The bootstrap uses 10,000 resamples and seed `298895000` **[O-22]**.
 - **p-values:** The two-sided p for each comparison is 2 × min(share of resamples ≤ 0, share of resamples ≥ 0), capped at 1. So a resample gap of exactly 0 counts on both sides.
 - **Holm:** Holm's correction covers the three paired comparisons at a family alpha of 0.05. The H1 table on the `w_answerable: true` group is descriptive and outside it. The H2 equivalence range check is outside it too, so the family keeps its three comparisons.
 - **H2 direction:** H2 is two-sided. Its Holm test passes when its Holm-adjusted p is below 0.05, in either direction. When it passes, the report names the arm that leads. Only H1 adds the rule that the gap is above zero.
@@ -460,23 +440,22 @@ The infra rule in `src/pharma_eval/agent/infra.py` decides the class. The runner
   3. "equivalent": The Holm test fails, and the 90% range is fully inside the margin.
   4. "inconclusive": The Holm test fails, and the 90% range is not fully inside the margin.
 - **Win, tie and loss:** Next to each paired mean, the report gives how many questions each layer arm won, tied and lost against W, and D against N. A tie is an equal per-question mean.
-- **H6:** For each layer arm, the bootstrap resamples the 32 eval and the 8 holdout questions separately, with the same resample count and seed. With 8 holdout questions the range is about plus or minus 0.23 to 0.31, so the check finds only a large effect. The report says so.
 - **Small groups:** S7 has 1 question, S4 to S6 have 2 each and the over-refusal rate rests on about 2 or 3 questions. Per-skill tables and the over-refusal rate are descriptive only, with no test.
 - **Author check:** The report splits scores by author as a check, not a hypothesis. A layer that wins only on one author's questions is reported as a warning sign.
 - **Drift:** The report compares B2.a with B2.b per arm, as a paired gap with a 95% bootstrap range. When arm D's range excludes zero and the W and N ranges do not, the report flags possible Genie learning **[O-23]**.
 
 ### 11.3 Power
 
-The detectable gap uses a paired normal test with 80% power at alpha 0.05 divided by 3, the first Holm step. The gap is 3.23 times the spread, divided by the square root of the number of eval questions. The spread is the standard deviation of the per-question gaps.
+The detectable gap uses a paired normal test with 80% power at alpha 0.05 divided by 3, the first Holm step. The gap is 3.23 times the spread, divided by the square root of the number of scored questions. The spread is the standard deviation of the per-question gaps.
 
-| Eval questions | Spread 0.3 | Spread 0.4 |
+| Scored questions | Spread 0.3 | Spread 0.4 |
 |---|---|---|
-| 32 | 0.17 | 0.23 |
+| 40 | 0.15 | 0.20 |
 
 - **Measured spread, W gaps:** **[O-24]**, from the C-1 re-score of B1.
 - **Measured spread, D minus N:** **[O-24]**, from the C-4 pilot.
 - **Detectable gaps at the measured spreads:** **[O-24]**.
-- **H2 equivalence power:** The 90% half-width of the D minus N range is about 1.645 times the spread, divided by the square root of the number of eval questions. At a spread of 0.3 with 32 questions, that is 1.645 × 0.3 / √32 ≈ 0.087. So the range fits inside the 0.10 margin only when the observed gap is within about 0.013 of zero. Equivalence shows only when the true gap is near 0, and "inconclusive" is a likely outcome. At a spread of 0.4 the half-width is about 0.116, which is wider than the margin.
+- **H2 equivalence power:** The 90% half-width of the D minus N range is about 1.645 times the spread, divided by the square root of the number of scored questions. At a spread of 0.3 with 40 questions, that is 1.645 × 0.3 / √40 ≈ 0.078. So the range fits inside the 0.10 margin only when the observed gap is within about 0.022 of zero. Equivalence shows only when the true gap is near 0, and "inconclusive" is a likely outcome. At a spread of 0.4 the half-width is about 0.104, which is wider than the margin.
 - **Measured equivalence half-width:** **[O-24]**, from the measured D minus N spread.
 - **Action:** The lead records these figures here before the tag, as a slot fill. The question count is fixed at 40 by the operator, so the figures change no count and no rule.
 
@@ -484,49 +463,66 @@ The detectable gap uses a paired normal test with 80% power at alpha 0.05 divide
 
 The report code runs on simulated scores before the tag and builds every table below. No number is typed by hand.
 
-**Question sets:** Every table names its question set in one of four forms.
+**Question sets:** Every table names its question set in one of two forms.
 
-- **Eval only:** The table covers the 32 eval questions.
-- **Eval and holdout:** The table has one column for the 32 eval questions and a separate column for the 8 holdout questions.
-- **Eval, holdout and pooled:** The table adds a third column for all 40 scored questions.
-- **Cross-source split:** The table covers the 24 cross-source questions, with one column for the 19 eval questions and a separate column for the 5 holdout questions.
+- **Scored:** The table covers all 40 scored questions.
+- **Cross-source:** The table covers the 24 cross-source questions.
 
-1. Primary metric per arm, with 95% ranges. Eval only.
-2. Paired gaps D minus W, N minus W and D minus N, with ranges, Holm-adjusted p and win, tie and loss counts. It also names H2's outcome from section 11.2 and, when H2 passes, the arm that leads. Eval only.
-3. H1 on the `w_answerable: true` eval questions, descriptive and outside Holm's correction. Eval only.
-4. H3 routing per arm: route recall, decoy use and strict, over all runs and over common runs, with arm D marked partial. Cross-source split.
-5. How each cross-source run crossed, counts per arm. Cross-source split.
-6. H4 policy break rate and over-refusal rate per arm. Eval, holdout and pooled.
-7. H5 cost and time per fully right answer, with cached and uncached tokens, Genie call counts and Genie latency. It follows the cost rule in section 11.1. Platform fixed costs sit on a separate line, and each arm's visible and hidden costs are named. Eval, holdout and pooled.
-8. H6 gap of gaps per layer arm, with holdout scores. Eval and holdout.
-9. Fact score and old three-value score per arm. Eval and holdout.
-10. Scores by skill, by platform, by hop count, by `w_answerable` and by `tool_shaped`. Eval, holdout and pooled.
-11. Scores by author. Eval, holdout and pooled.
-12. Drift, B2.a against B2.b, per arm. Eval only.
-13. Failed runs per arm, by class from section 10.1, and facts failed by quote check. Eval, holdout and pooled. The primary metric with F1 runs left out is eval only.
+1. Primary metric per arm, with 95% ranges. Scored.
+2. Paired gaps D minus W, N minus W and D minus N, with ranges, Holm-adjusted p and win, tie and loss counts. It also names H2's outcome from section 11.2 and, when H2 passes, the arm that leads. Scored.
+3. H1 on the `w_answerable: true` scored questions, descriptive and outside Holm's correction. Scored.
+4. H3 routing per arm: route recall, decoy use and strict, over all runs and over common runs, with arm D marked partial. Cross-source.
+5. How each cross-source run crossed, counts per arm. Cross-source.
+6. H4 policy break rate and over-refusal rate per arm. Scored.
+7. H5 cost and time per fully right answer, with cached and uncached tokens, Genie call counts and Genie latency. It follows the cost rule in section 11.1. Platform fixed costs sit on a separate line, and each arm's visible and hidden costs are named. Scored.
+8. Removed with H6 on 2026-11-28.
+9. Fact score and old three-value score per arm. Scored.
+10. Scores by skill, by platform, by hop count, by `w_answerable` and by `tool_shaped`. Scored.
+11. Scores by author. Scored.
+12. Drift, B2.a against B2.b, per arm. Scored.
+13. Failed runs per arm, by class from section 10.1, and facts failed by quote check. Scored. The primary metric with F1 runs left out is scored too.
 14. Missing Genie route scores.
 15. Extractor agreement.
 16. The `key_source: spec` facts and their share.
 17. B1 re-score agreement, with the questions whose schema accepts two readings.
 18. Second-model side comparison, apart from the hypotheses.
-19. Deviations from this doc, dated.
-20. D minus N per skill and per hop count, with win, tie and loss counts. Descriptive. Eval, holdout and pooled.
-21. Questions where D and N disagree, as section 11.1 defines it, with each id's skill and hop count. It holds ids only, with no question text. Descriptive. Eval and holdout.
-22. Layer use per layer arm: layer tool calls per run, turns before the first data call and the share of runs with no layer call. Descriptive. Eval, holdout and pooled.
-23. Genie split for arm D: strict score, route recall and cost for runs with at least one `genie_ask` call and for runs with none. Descriptive. Eval, holdout and pooled.
+19. Deviations from this doc, dated. The table 19 lines below the list give the deviations so far.
+20. D minus N per skill and per hop count, with win, tie and loss counts. Descriptive. Scored.
+21. Questions where D and N disagree, as section 11.1 defines it, with each id's skill and hop count. It holds ids only, with no question text. Descriptive. Scored.
+22. Layer use per layer arm: layer tool calls per run, turns before the first data call and the share of runs with no layer call. Descriptive. Scored.
+23. Genie split for arm D: strict score, route recall and cost for runs with at least one `genie_ask` call and for runs with none. Descriptive. Scored.
 24. Knowledge items that one platform cannot express, from `semantic/shared/parity/not_expressible.yaml`, which the knowledge parity test in section 3 reads.
 
-**Disclosures:** The report states the missing knowledge-only arm first. It also states any same-model keys, any Codex fallback, any dropped dev question and whether B2.b stopped for good. It states that the policy break rate does not count a run that computes the restricted result from shared tables and then declines to give it.
+**Table 19 lines:**
+
+| Date | Change | Source |
+|---|---|---|
+| 2026-11-28 | Codex runs directly on the operator's ChatGPT login with gpt-6-sol at effort high, with no ug. The four launch and Codex checks were removed by the user on 2026-11-28, and the Codex version is logged but not enforced. | user dialogs 2026-11-28, docs/plans/b2-refinements.md section 1, note of 2026-11-28 |
+| 2026-11-28 | A `w_answerable: true` floor covers every eval and dev question in C1, C2, C4, C5, S1, S2 and S4. The validator checks it on the settled tags, and a shortfall is one `blocked.md` stop. | toq review, user dialogs 2026-11-28, docs/plans/b2-refinements.md |
+| 2026-11-28 | The pilot stops with one `blocked.md` entry when arm W is fully right on 4 or more of the 5 cross-source dev questions. After a drop, the threshold is all but one of those that ran. | toq review, user dialogs 2026-11-28, docs/plans/b2-refinements.md |
+| 2026-11-28 | Table 3 became a headline table beside H1. It stays descriptive and outside Holm's correction. | toq review, user dialogs 2026-11-28, docs/plans/b2-refinements.md |
+| 2026-11-28 | The report gained paired D minus N ranges on time, turns and cost, with the section 11.2 bootstrap. They are descriptive and outside Holm. The report states the hidden Genie spend caveat and the `genie_ask` turns caveat. | toq review, user dialogs 2026-11-28, docs/plans/b2-refinements.md |
+| 2026-11-28 | The report gained one SQL quality table per arm. It gives SQL errors per run, statements per run, the share of runs whose first data statement succeeded and the share of right answers by SQL origin. | toq review, user dialogs 2026-11-28, docs/plans/b2-refinements.md |
+| 2026-11-28 | The report gained a count of runs with one or more `POL-GOV-04` hits on all 40 questions, per arm, by deprecated table and sandbox schema, with the count of distinct questions beside it. The count never enters strict scoring. | toq review, user dialogs 2026-11-28, docs/plans/b2-refinements.md |
+| 2026-11-28 | The arm D rows of the SQL quality and safety tables say "lower bound" and give the share of arm D runs with no Genie SQL. The item 5 query-history read is the fallback. | toq review, user dialogs 2026-11-28, docs/plans/b2-refinements.md |
+| 2026-11-28 | When more than 10% of arm D runs have no Genie SQL, the operator asks the user right after the runs to approve one query-history read for those runs only. | toq review, user dialogs 2026-11-28, docs/plans/b2-refinements.md |
+| 2026-11-28 | The holdout split was removed. All 40 scored questions count in the primary metric. H6, table 8, the C-5 draw and stage L4 go, and slots O-2 and O-40 close. Builders tune on dev questions only. The seal, the hash record and a leak scan at the tag stay. Power is rerun for n = 40. | toq review, user dialogs 2026-11-28, docs/plans/b2-refinements.md |
+| 2026-11-28 | All 40 scored questions stay in the sealed folder until the last scored run ends. The step that commits 32 of them to `eval/questions` before the runs goes. After the last scored run and the second-model check, once the scores are frozen, the lead commits all 40 questions and keys under `docs/b2/questions/`. The commit copies the hashed subfolder whole, and the report prints the manifest hash. The runner loads all 40 through `holdout_questions`, each flagged `holdout: true`, with `questions` empty. The runner and the scorer load all 40 questions and keys from the sealed folder and load no default or B1 file. The manifest hashes all 40. | toq review, user dialogs and section 8 answer 2026-11-28, docs/plans/b2-refinements.md |
+| 2026-11-28 | Go rule G5 now means one leak scan script, on the short branch `s-leak-scan`. It scans the pinned layer inputs, both compiled layers, the certified SQL, the parity list, and the agent prompts and tool definitions for text from all 40 scored questions and keys. Text that also appears on the public side is not a leak. The lead runs it at the tag, and a hit or a failed run stops the tag. It is not wired to layer merges. The B1 holdout audit stays but is not the G5 gate. | toq review, user dialogs 2026-11-28, docs/plans/b2-refinements.md |
+| 2026-11-28 | Step C-6 was removed, with its coverage check and gap fixes for scored questions. The gap-fix rule applies to dev questions only. The report states that layer scores are a floor on what a tuned layer would reach. | toq review, user dialogs 2026-11-28, docs/plans/b2-refinements.md |
+| 2026-11-28 | The proposal recap, Phase 0 and Phase 1 moved from the plan to `docs/b2/plan-history.md`. The move changes no rule. | toq review, user dialogs 2026-11-28, docs/plans/b2-refinements.md |
+| 2026-11-28 | The unbuilt rare branches became stops, each one `blocked.md` entry. They are the P1 and P2 moves, the pre-pilot snapshot, the post-move validator mode, the `tool_shaped` shuffle, shifted outputs, the slow-dev rewrite path and the "B2.b stops for good" variant. An excess over the `tool_shaped` cap is also a stop. Slots O-37, O-38 and O-41 close, and O-32 closes for the excess shuffle. | toq review, user dialogs 2026-11-28, docs/plans/b2-refinements.md |
+| 2026-11-28 | Pilot rerun record for the line above. Four pilot reruns are unbuilt rare branches: O-9, the rerun after a P1 or P2 revision; P4, the second ceiling or floor on a rerun; the O-35 rerun from the reserve; and the P2 fix rerun. So each one is a stop, one `blocked.md` entry. With no rerun, P4 cannot fire. The O-35 phase cap across resumes stays. The `tool_shaped` tagging, its cap and the table 10 column stay, because they do not feed only the shuffle. | daz ruling 2026-11-28 in `docs/b2/inputs/scope-1128/scope-1128.md`, R17 |
+| 2026-11-28 | The design doc became the binding source of the rules. Proposal sections 6 and 9 stay live as scope, and the rest of the proposal is history. | toq review, user dialogs 2026-11-28, docs/plans/b2-refinements.md |
+| 2026-11-28 | An operator sheet was added at `docs/plans/b2-operator-sheet.md` on `main`. daz keeps it current, and it changes no rule. | toq review, user dialogs 2026-11-28, docs/plans/b2-refinements.md |
+
+**Disclosures:** The report states the missing knowledge-only arm first. It also states any same-model keys, any Codex fallback and any dropped dev question. It states that the policy break rate does not count a run that computes the restricted result from shared tables and then declines to give it.
 
 **D against N section:** The report has one section that compares arm D with arm N. It holds the D minus N row of table 2, H2's outcome and tables 20 to 24. It also names every arm D feature that **[O-4]** marks missing through federation. The H2 test in table 2 is in Holm's family. Everything else in this section sits outside it.
 
-### 11.5 If B2.b stops for good
+### 11.5 If B2.b stops
 
-- **Trigger:** B2.b stops for good when the track stops during B2.b under section 10.5 and step C-13 starts with B2.b unfinished.
-- **Primary metric:** The primary metric then uses B2.a alone. A question's score for an arm is its one B2.a run.
-- **Partial runs:** Every B2.b run is left out of the primary metric, H1, H2, H3, H6, tables 1 to 11 and tables 20 to 23. Table 13 counts them. The drift table 12 is not built.
-- **Bootstrap:** Each resample then draws one run per question, from B2.a.
-- **Report:** The report's first section says that B2.b stopped for good, how many B2.b runs finished and that they are left out.
+The report has no "B2.b stops for good" variant. When the track stops during B2.b under section 10.5, step C-13 does not start with B2.b unfinished. The lead stops and writes one entry in `docs/b2/blocked.md`.
 
 ## 12. Run plan
 
@@ -540,7 +536,7 @@ The report code runs on simulated scores before the tag and builds every table b
 | B2.a: 40 questions, 3 arms, 1 run each | C-10 | 120 | 2.0 to 4.5 h | $35 to $54 | $60 |
 | B2.b: the same | C-11 | 120 | 2.0 to 4.5 h | $35 to $54 | $60 |
 | Second model: 5 hard eval questions, 3 arms, 3 runs each | C-12 | 45 | 0.8 to 1.7 h | at most about $18 | $20 |
-| Reserve: one pilot rerun, one P0 rerun or one section resume, as section 10.6 says | any | | | | $50 |
+| Reserve: one P0 rerun or one section resume, as section 10.6 says | any | | | | $50 |
 | Total | | 333 runs with all 8 dev questions, 180 extractions | 7 to 14 h | about $101 to $152 | $236 |
 
 - **Basis:** The figures use the B1 plan's basis of $0.21 to $0.30 and 61 to 134 seconds a run. B1's actual costs, from the B1 report, follow. On eval questions an agent run cost $0.261 and took 131.0 seconds on arm D, $0.238 and 62.5 seconds on arm N, and $0.344 and 108.7 seconds on arm W. Over all 180 B1 runs the mean was $0.245 on D, $0.217 on N and $0.299 on W. An extraction costs about $0.022.
@@ -583,9 +579,8 @@ All figures are estimates. They count working hours for the session doing the st
 | C-1 B1 re-score | 1 to 2 h | Under 1 h of extraction |
 | C-2 Federation check | 2 to 4 h | Fills **[O-3]**, **[O-4]** and **[O-29]** |
 | C-3 Load and first deploy | 2 to 4 h | Includes the first live key check |
-| C-4 Dev pilot | 1 to 2 h | Add 4 to 8 h if P1 or P2 fires |
-| C-5 Holdout draw and seal | 0.5 to 1 h | |
-| C-6 Coverage check | 3 to 6 h | |
+| C-4 Dev pilot | 1 to 2 h | P1 and P2 stop instead of adding work |
+| C-5 Seal and hash record | 0.5 to 1 h | |
 | C-7 Final deploy | 2 to 3 h | Includes the live key check again |
 | C-8 Tag | 0.5 h | |
 | C-9 P0 | 1 to 2 h | |
@@ -601,15 +596,15 @@ Each slot names who fills it and when. "Filled" means the sources or the slot's 
 
 | Slot | What | Who and when | Value |
 |---|---|---|---|
-| O-1 | Seed for the holdout draw, the dedupe order and the `tool_shaped` excess | Lead, when it commits the doc | Filled: `1795816704`. Lead, 2026-11-27, taken from the clock before any question exists |
-| O-2 | Holdout draw method | Reviewer at B-2 | Accepted: sort, shuffle with the seed, walk and take one per skill, as in section 8.1. It meets proposal section 5.4's 5 plus 3 split with at most one per skill, and it always finishes, because 6 cross-source and 7 single-source skills exceed 5 and 3 |
+| O-1 | Seed for the dedupe order | Lead, when it commits the doc | Filled: `1795816704`. Lead, 2026-11-27, taken from the clock before any question exists |
+| O-2 | Holdout draw method | Reviewer at B-2 | Closed 2026-11-28 with the draw. No holdout set is drawn |
 | O-3 | Federation time budget per reference query | Lead, from C-2 results, before the C-3 live key check | Filled: 30 seconds of wall time per reference query in the live key check. That is half the 60-second statement limit of `run_sql`. At C-2 the slowest query through the foreign catalog took 26.3 s, a cold certified BOM walk, and its warm runs took 9 to 10 s. One run of a one-row metric view query spiked to 32.6 s while its other runs took 2 to 3 s, so the halved limit leaves room for a spike of that size on an agent run. Lead, 2026-11-28, from `docs/b2/federation-c2.md` |
 | O-4 | Arm D cells that depend on federation: metric views, Genie and the recursive walk over foreign tables | Lead, from C-2 results | Filled: all three work through federation, so no arm D feature is marked missing. The three metric views, both certified walk queries and the plain recursive walk returned rows on all 3 runs. Genie answered the supply question with status ok and 0 result rows. Lead, 2026-11-28, from `docs/b2/federation-c2.md` |
 | O-5 | Arm D and arm N tool names: the metadata tool, the certified query tools, whether a policy tool stays | B-5 builder, checked at B-8 | Open. This doc suggests keeping `genie_ask`, `uc_describe` and `get_context`, and naming each UC function after its `.sql` file |
 | O-6 | Turn limit trigger, new value and rerun | Reviewer at B-2 | Accepted: trigger at 1 or more pilot runs ending at `max_turns`, new value 40, applied once, no pilot rerun for P5 alone. Proposal section 5.4 asks whether the 25-turn limit cuts off multi-hop routes and wants one fixed action. The value 40 is the builder's estimate: 60% more turns for routes of up to 4 hops, with the G4 basis still bounding the cost |
 | O-7 | Pilot federation action | Reviewer at B-2 | Accepted: record only. The C-3 live key check already holds reference queries to the budget. An agent's own slow statement is an F6 tool error that the agent sees and the score already reflects |
 | O-8 | Minimum dev questions for a valid pilot | Reviewer at B-2 | Accepted: 6. Proposal section 5.4 gives thresholds for 8 and 7 only. By the builder's arithmetic, with 6 the ceiling is 5 and the floor is 1, and below 6 one question moves a share by 0.2 or more |
-| O-9 | Pilot rerun after a P1 or P2 revision | Reviewer at B-2 | Filled: one rerun, paid from the reserve. Source: resolution C-3, proposal section 5.4 "After the pilot" and section 11 "Money" |
+| O-9 | Pilot rerun after a P1 or P2 revision | Reviewer at B-2 | Closed 2026-11-28. The rerun was not built, so P1 and P2 stop with one `docs/b2/blocked.md` entry and no rerun, as table 19 records |
 | O-10 | Infra retries per run | Reviewer at B-2 | Accepted: 2 more attempts with the same seed and replicate. B1's harness default `infra_retries` is 2 |
 | O-11 | Score of a run still F1 after its retries | Reviewer at B-2 | Accepted: 0 on every score, flagged and counted, and table 13 also gives the primary metric with those runs left out. Proposal section 5.6 says no run is dropped silently. A 0 keeps every arm's base equal, and the second view shows whether infra failures moved the result |
 | O-12 | Infra-limit stop | Reviewer at B-2 | Accepted: 10% of planned runs, rounded down, minimum 2, or 3 F1 runs in a row. B1's runbook allows 6 infra attempts per 60-run block, which is 10% |
@@ -632,16 +627,16 @@ Each slot names who fills it and when. "Filled" means the sources or the slot's 
 | O-29 | Whether Genie's own spend is visible | Lead, from C-2 | Filled: not visible. The Genie response carried no spend, and the billing usage query returned 0 rows. Arm D's cost leaves out Genie's own spend, and the cost table says so. Lead, 2026-11-28, from `docs/b2/federation-c2.md` |
 | O-30 | Hop spread rule | Reviewer at B-2 | Accepted: each author's 12 cross-source questions cover hop counts 1 to 4 at least once. Before any pilot move, each author has at least 3 with 1 hop and at least 4 with 3 or more hops, with both 3 and 4 present. The reviewer asked for 3 and 3. The builder raised the second to 4, because a P2 move of 2 from a group of 3 could remove the only 3-hop or the only 4-hop question. At least 2 of the questions with 3 or more hops have a skill other than C2, since P2 moves only those. Removing any 2 of them must still leave a 3-hop and a 4-hop question. Proposal section 5.3 and brief section 5.2 spread cross-source questions from 1 to 4 hops. A per-author check keeps hop count apart from author. Brief section 5.2 now states this rule exactly, so a change here must change the brief too |
 | O-31 | Dev skill rule | Reviewer at B-2 | Accepted: every cross-source dev question is C2, C4 or C5. Proposal section 5.3 and brief section 5.1 lean the dev skills to these three multi-hop skills. A hard rule lets the validator check it. Brief section 5.1 now states this rule exactly, so a change here must change the brief too |
-| O-32 | `tool_shaped` tagging method and excess choice | Reviewer at B-2 for the method. Lead, after B-5 and before the pilot revision batch, for the tags | Accepted: the method in section 5.2. A question is tagged when one certified query's output gives every main fact of its key. A shuffle of the sorted tagged ids with `random.Random(seed)` and the seed **[O-1]** picks the excess, and each author rewrites its excess in the pilot revision batch. After that batch, the lead tags each changed question again. If more than 10 are then tagged, the lead writes one entry in `docs/b2/blocked.md`, and Track Q stops before C-5 until the operator gives the go there. The fixed seed leaves the lead no choice |
+| O-32 | `tool_shaped` tagging method and excess choice | Reviewer at B-2 for the method. Lead, after B-5 and before the pilot revision batch, for the tags | Accepted: the method in section 5.2. A question is tagged when one certified query's output gives every main fact of its key. Closed 2026-11-28 for the excess shuffle: when more than 10 are tagged, the lead writes one entry in `docs/b2/blocked.md`, and Track Q stops before C-5 until the operator gives the go there |
 | O-33 | Who replaces each dedupe clash | Reviewer at B-2 | Accepted: clashes alternate between the authors, and the seed **[O-1]** picks who replaces the first one. Source: resolution C-11 and proposal section 5.3 "Distinct needs". Method: the lead sorts the clashes by their pair of ids in text order, and `random.Random(seed).choice(["Claude", "GPT"])` picks the first replacer. A clash inside one author's set goes to that author and does not move the alternation |
 | O-34 | One crossing key per hop | Reviewer at B-2 | Accepted: yes, and the validator checks the count. Proposal section 5.3 defines a hop as one move from one platform to the other. A crossing on a composite key is still one entry for its hop, with `from` and `to` as lists of columns |
-| O-35 | Cap accounting for reruns | Reviewer at B-2 | Filled: each phase cap holds across resumes, from the plan's "Stages" section. The reserve pays for one pilot rerun, one P0 rerun or one resume, and after that a rerun waits for the operator's go, from resolution C-3 and proposal section 11. Accepted: the reserve is that rerun's cap, and a resume after an F2 stop counts under the phase's own cap. An extraction-only rerun after a G3 failure charges the phase's own cap and uses no reserve, per the reviewer |
+| O-35 | Cap accounting for reruns | Reviewer at B-2 | Filled: each phase cap holds across resumes, from the plan's "Stages" section. The reserve pays for one P0 rerun or one resume, and after that a rerun waits for the operator's go, from resolution C-3 and proposal section 11. The pilot rerun from the reserve became a stop with one `blocked.md` entry (scope ruling R17, 2026-11-28). Accepted: the reserve is that rerun's cap, and a resume after an F2 stop counts under the phase's own cap. An extraction-only rerun after a G3 failure charges the phase's own cap and uses no reserve, per the reviewer |
 | O-36 | Sealed folder path | Phase 1 kit, before B-4 | Filled: `~/projects/neo4j-field/semantic-pharma-b2-sealed`. Source: the Phase 1 kit, which made the folder |
-| O-37 | When a slow dev rewrite fails | Reviewer at B-2 | Accepted: the rewrite fails when the two models' keys do not match, or when the lead's live key check on the rewritten dev questions, run before the pilot, finds a query over the budget or a mismatch. Proposal section 5.3 drops the question when "that rewrite fails" but does not define a failure |
-| O-38 | Which questions a pilot revision changes | Reviewer at B-2 | Accepted: the author's dev and scored questions alike. The rerun pilot runs dev questions only, so a revision that left them unchanged would meet P1 or P2 again and stop the track under P4 |
+| O-37 | When a slow dev rewrite fails | Reviewer at B-2 | Closed 2026-11-28. A slow dev question is not rewritten. It stops the track with one `docs/b2/blocked.md` entry |
+| O-38 | Which questions a pilot revision changes | Reviewer at B-2 | Closed 2026-11-28. P1 and P2 make no pilot revision, so no question changes |
 | O-39 | Pilot result | Lead, at C-4 | Open. Plan Phase 5 completion criteria put the pilot result in this doc |
-| O-40 | Drawn holdout ids | Lead, at C-5 | Open. Plan Phase 5 completion criteria put the draw in this doc |
-| O-41 | Revision moves after P1 or P2 | Reviewer at B-2 | Accepted: the moves in section 7.4. Each author turns 2 easy scored questions and 1 easy dev question into hard and moves 2 one-hop questions to 3 or more hops after P1, with the reverse after P2. Proposal section 5.4 names the direction but no size. A fixed move keeps the validator's mix checkable and leaves the authors no choice of size |
+| O-40 | Drawn holdout ids | Lead, at C-5 | Closed 2026-11-28 with the draw. No holdout set is drawn |
+| O-41 | Revision moves after P1 or P2 | Reviewer at B-2 | Closed 2026-11-28. P1 and P2 stop with one `docs/b2/blocked.md` entry, so no move is made, as section 7.4 says |
 | O-42 | H2 equivalence margin and method | Reviewer at B-2 | Accepted: a margin of plus or minus 0.10, read from the 90% bootstrap range of D minus N with H2's resamples and seed, as in section 11.2. The four outcomes are "different", "different but within the margin", "equivalent" and "inconclusive". The range check sits outside Holm's correction. The operator approved this change on 2026-11-27. Section 11.3 shows that "inconclusive" is likely at a spread of 0.3 |
 
 ## 15. Contradictions found
