@@ -177,8 +177,7 @@ def _fake_run_script(
         tool.chmod(0o755)
     script = _copy(base, "codex-run.sh")
     text = script.read_text()
-    names = (("CODEX", codex), ("MANAGED", state / "none"))
-    for name, value in (*names, ("TIMEOUT", wrap)):
+    for name, value in (("CODEX", codex), ("TIMEOUT", wrap)):
         start = text.index(f"\n{name}=") + 1
         text = text[:start] + f"{name}={value}" + text[text.index("\n", start) :]
     script.write_text(text)
@@ -259,79 +258,12 @@ def test_codex_run_execs_codex_directly_on_the_pinned_model(base: Path) -> None:
         assert args[args.index('forced_login_method="chatgpt"') - 1] == "-c"
         assert args[args.index("-m") + 1] == "gpt-6-sol"
         assert 'model_reasoning_effort="high"' in args
-        # No codex-home config.toml exists, and an absent file passes.
-        assert not (sealed / "codex-home" / "config.toml").exists()
         assert (state / "exec-home").read_text().strip() == str(sealed / "codex-home")
         (log,) = (sealed / "codex-logs").glob("key-*.jsonl")
         first = log.read_text().splitlines()[0]
         assert first == "# codex-cli 0.172.0, task key, model gpt-6-sol, effort high"
     finally:
         child = state / "child"
-        if child.exists():
-            with contextlib.suppress(ProcessLookupError):
-                os.kill(int(child.read_text()), 9)
-
-
-def _config(base: Path, target: str) -> tuple[str, Path]:
-    """The label and path of the managed or the codex-home Codex config."""
-    if target == "managed":
-        # _fake_run_script points MANAGED at this path.
-        return "managed Codex config", base / "fake" / "none"
-    path = base / f"{_LEAD}-sealed" / "codex-home" / "config.toml"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    return "codex-home config", path
-
-
-# (config text, the refused keys the refusal names); no value may show.
-CONFIG_REFUSALS = [
-    ('model_provider = "gw-secret"\n', "model_provider"),
-    ('[model_providers.gw]\nname = "gw-secret"\n', "model_providers"),
-    ('[ "model_providers" . gw ]\nname = "gw-secret"\n', "model_providers"),
-    ('openai_base_url = "gw-secret"\n', "openai_base_url"),
-    ('  base_url = "gw-secret"\n', "base_url"),
-    ('notify = ["gw-secret"]\n', "notify"),
-    ('chatgpt_base_url = "gw-secret"\n', "chatgpt_base_url"),
-    ('profile = "gw-secret"\n', "profile"),
-    ('[profiles.gw]\nname = "gw-secret"\n', "profiles"),
-    ('[model_provider]\nname = "gw-secret"\n', "model_provider"),
-    (
-        'model_provider = "gw-secret"\nbase_url = "gw-secret"\n',
-        "base_url, model_provider",
-    ),
-]
-
-
-@pytest.mark.parametrize("target", ["managed", "home"])
-@pytest.mark.parametrize(("text", "keys"), CONFIG_REFUSALS)
-def test_codex_run_refuses_a_config_that_routes_codex(
-    base: Path, target: str, text: str, keys: str
-) -> None:
-    script = _fake_run_script(base, 1, 0)
-    label, path = _config(base, target)
-    path.write_text(text)
-    code, out = _run(script, "key", _brief(base))
-    assert code == 2, out
-    assert out == f"codex-run refused: the {label} {path} defines {keys}\n"
-    # Only the version check ran; no login status or exec reached Codex.
-    calls = (base / "fake" / "calls").read_text().splitlines()
-    assert calls == ["--version unset unset unset"]
-    budget = base / f"{_LEAD}-sealed" / "codex-budget.tsv"
-    assert not budget.exists()
-
-
-@pytest.mark.skipif(shutil.which("lsof") is None, reason="no lsof")
-@pytest.mark.parametrize("target", ["managed", "home"])
-def test_codex_run_allows_a_config_with_no_refused_key(base: Path, target: str) -> None:
-    script = _fake_run_script(base, 1, 0)
-    _, path = _config(base, target)
-    # A comment and a key that only starts with a refused name both pass.
-    path.write_text('model = "gpt-6-sol"\n# base_url = "x"\nprofile_note = 1\n')
-    try:
-        code, out = _run(script, "key", _brief(base))
-        assert code == 0, out
-        assert (base / "fake" / "exec-args").exists()
-    finally:
-        child = base / "fake" / "child"
         if child.exists():
             with contextlib.suppress(ProcessLookupError):
                 os.kill(int(child.read_text()), 9)

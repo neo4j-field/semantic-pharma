@@ -8,12 +8,10 @@
 # The brief must be a file in the sealed briefs/ folder, and it names one run.
 # The folder, by default the sealed codex/ folder, must resolve under it.
 #
-# Before the run the script checks the pinned Codex version, the managed and
-# codex-home Codex configs, the question validator, the budget and the Codex
-# login. A config may not define hooks, MCP servers, plugins, notify, a model
-# provider, a profile or a base URL. Every codex call runs with OPENAI_BASE_URL,
-# OPENAI_API_KEY and CODEX_API_KEY unset, and exec pins the openai model
-# provider and the ChatGPT login.
+# Before the run the script checks the pinned Codex version, the question
+# validator, the budget and the Codex login. Every codex call runs with
+# OPENAI_BASE_URL, OPENAI_API_KEY and CODEX_API_KEY unset, and exec pins the
+# openai model provider and the ChatGPT login.
 # It then runs `codex exec` under `timeout -k 60`, 7200 s for author and
 # 3600 s for the rest, with a clean CODEX_HOME in the sealed area. The event log
 # goes to codex-logs/<task>-<stamp>.jsonl and starts with a version line. The
@@ -32,7 +30,7 @@
 # Exit codes, printed with the paths on one line and never with any text:
 #   0   success: Codex exited 0, the final message is not empty and the
 #       validator passed
-#   2   refused before the run: bad input, version, a Codex config or validator
+#   2   refused before the run: bad input, version or validator
 #   3   refused by the budget
 #   4   Codex exited 0 with an empty final message
 #   5   infra stop: `codex login status` failed or took over 120 s, before the
@@ -56,34 +54,14 @@ VALIDATOR=$VIEW/scripts/b2/check_questions.py
 CODEX=/opt/homebrew/bin/codex
 TIMEOUT=/opt/homebrew/bin/timeout
 CODEX_VERSION="codex-cli 0.172.0"
-MANAGED=/etc/codex/managed_config.toml
 MODEL=gpt-6-sol
 EFFORT=high
 # Every codex call runs through this, so no OpenAI endpoint or key in the
 # caller's environment reaches Codex.
 ENV_CLEAN=(/usr/bin/env -u OPENAI_BASE_URL -u OPENAI_API_KEY -u CODEX_API_KEY)
-# Top-level keys a Codex config may not define.
-REFUSED_KEYS='hooks|mcp_servers|plugins|notify|model_providers?|profiles?|chatgpt_base_url|openai_base_url|base_url'
 export PATH=/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin
 
 refuse() { echo "codex-run refused: $2" >&2; exit "$1"; }
-
-# The refused keys a Codex config defines, one per line. It prints key names
-# only, never values. A file grep cannot read is a refusal.
-refused_keys() {
-  local found code=0
-  found=$(grep -oE "^[[:space:]]*(\[+[[:space:]]*)?\"?($REFUSED_KEYS)([^[:alnum:]_]|\$)" "$1" 2> /dev/null) || code=$?
-  (( code <= 1 )) || refuse 2 "cannot read $1"
-  [[ -z $found ]] || grep -oE "$REFUSED_KEYS" <<< "$found" | sort -u
-}
-
-# Refuse a Codex config that defines a refused key. An absent file passes.
-check_config() {
-  local keys
-  [[ -e $2 ]] || return 0
-  keys=$(refused_keys "$2") || exit 2
-  [[ -z $keys ]] || refuse 2 "the $1 $2 defines ${keys//$'\n'/, }"
-}
 
 # Log one line to the lead's watcher log.
 watch_log() {
@@ -152,8 +130,6 @@ brief=$(cd "$(dirname "$brief_arg")" && pwd -P)/$(basename "$brief_arg")
 codex_version=$("$TIMEOUT" 120 "${ENV_CLEAN[@]}" "$CODEX" --version < /dev/null) ||
   refuse 2 "codex --version failed or timed out"
 [[ $codex_version == "$CODEX_VERSION" ]] || refuse 2 "Codex is $codex_version, not $CODEX_VERSION"
-check_config "managed Codex config" "$MANAGED"
-check_config "codex-home config" "$SEALED/codex-home/config.toml"
 [[ -x $VENV_PYTHON && -s $VALIDATOR ]] || refuse 2 "the author venv or the question validator is missing"
 
 mkdir -p "$LOGS" "$SEALED/codex-home"
