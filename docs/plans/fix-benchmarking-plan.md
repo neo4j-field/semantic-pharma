@@ -6,7 +6,7 @@
 
 B-4 is done (16:15Z): all 48 questions have agreeing keys, and Track Q is Complete.
 
-The B-10 "Databricks build output" row drops only `sql/` and `deploy_plan.json` from git (BLK-13 answer). B-8 stays open until the parity test's open gaps are fixed in the layers. B1 is done, so Phase 4 is In progress beside Phase 3. C-2 is done. C-1 is approved with a $100 cap and `--max-calls 180` (operator ruling stamped 15:48Z). BLK-12 and BLK-16 are closed. C-1 is Blocked on BLK-17, because its extract needs Databricks settings that no session holds. The plan turns revision 4 of the proposal in `docs/plans/fix-benchmarking.md` into phases. The operator attended Phase 0 and Phase 1. After the approval, the lead runs Phases 2 to 8 with no more questions.
+The B-10 "Databricks build output" row drops only `sql/` and `deploy_plan.json` from git (BLK-13 answer). B-8 stays open until the parity test's open gaps are fixed in the layers. B1 is done, so Phase 4 is In progress beside Phase 3. C-2 is done. C-1 is approved with a $100 cap and `--max-calls 180` (operator ruling stamped 15:48Z). BLK-12 and BLK-16 are closed. C-1 is Blocked on BLK-17, because its extract needs Databricks settings that no session holds. Under the operator's answer stamped 16:24Z, the operator runs the four steps, and the lead writes the agreement table from the outputs. The C-3 Aura reset waits on BLK-18 for the recorded id. The plan turns revision 4 of the proposal in `docs/plans/fix-benchmarking.md` into phases. The operator attended Phase 0 and Phase 1. After the approval, the lead runs Phases 2 to 8 with no more questions.
 
 ## Proposal recap and done when
 

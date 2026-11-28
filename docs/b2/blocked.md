@@ -30,6 +30,7 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
   1. The operator runs the four `pharma-score` steps on `c1-rescore/B1/` in their own shell, with `--max-calls 180` on extract, under the $100 cap. The lead then reads the outputs and writes the agreement table.
   2. The operator starts the lead with the Databricks settings `pharma-score` needs already in its launch env, and the lead runs C-1 as written.
   3. A ruling for a fixed live script that loads those settings the way the other live scripts do. The lead would brief it, and it needs its body approved.
+- **Operator answer, stamped 16:24Z, logged 16:25:13Z:** Option 1. The operator runs the four `pharma-score` steps on `c1-rescore/B1` in their own shell from about 16:35Z, under the $100 cap with `--max-calls 180`. The lead does not run `pharma-score` and does not touch `c1-rescore/B1` while they run. When the operator says the outputs are ready, the lead writes the agreement table and closes BLK-17.
 
 ### BLK-18 2026-11-28T16:23:54Z C-3 Aura reset: the expected Aura id is not recorded where a script can read it
 
