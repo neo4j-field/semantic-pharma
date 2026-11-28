@@ -23,7 +23,30 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 
 ## Open
 
+### BLK-27 2026-11-28T21:24:26Z Dev question CQ21 is slow on the live key check
+
+- **What happened:** The C-3 live key check on the fourth deploy run gave CQ21 a key that matches, but its slowest query took longer than the 30 s federation budget. CQ21 is one of the 8 dev questions.
+- **Rule:** Design O-37 says a slow dev question is not rewritten and stops its track with one `blocked.md` entry. The operator's C-3 ruling keeps "slow questions go back to their authors as before" and starts C-4 now beside the fixes. So the lead starts the pilot with all 8 dev questions, CQ21 included, and does not rewrite CQ21 before the pilot.
+- **Effect:** The pilot runs. CQ21 keeps its key. Only CQ21's fate waits on this entry. The dev set is 8, and no question has been dropped.
+- **Needs from the operator:** Choose one, at any time before C-5 seals.
+  - (a) After the pilot, send CQ21 back to its author for a faster query with the same key. It then gets the live key check again at C-7, and if it is still slow there it is dropped under ruling 4. The lead recommends (a), because the key already matches.
+  - (b) Drop CQ21 now as a slow dev question. It is logged as dropped after the pilot, keeps its pilot result, and the dev set falls to 7.
+  - (c) Give another route.
+
+### BLK-26 2026-11-28T21:24:26Z CQ18 and GQ20 key mismatches share one cause: the ic_goal row filter
+
+- **What happened:** On the live key check, CQ18 and GQ20 gave keys on Databricks that differ from their DuckDB keys. Both are scored eval questions, and both read `core.ic_goal`.
+- **Sort under the operator's ruling:** This is case (c). Two mismatches trace to the same live versus local difference on one table, so the lead does not drop them and stops their track here.
+- **The lead's finding, from the code:** POL-IC-03 puts an allow-only row filter on `core.ic_goal` (`semantic/databricks/governance/40_governance.sql:16`). It passes rows only for members of `FIELD_SALES` or `COMP_ANALYST`. The arm runs sign in as the question role's principal (`src/pharma_eval/agent/config.py:236-309`), and the roles these two questions name are allowed. The live key check runs as the deploy profile's identity, and the lead has no sign that it is in either group. So the key check most likely saw filtered rows, and the arms most likely see the full table, as DuckDB does. If so, the local keys are right and the key check is what differs.
+- **Effect:** CQ18 and GQ20 keep their keys and stay in the set for now. Nothing else waits on this entry. C-4 goes on with the dev set, which neither question is in.
+- **Needs from the operator:** Choose one, before C-5 seals.
+  - (i) Approve a branch that changes the merged live script body, so the key check runs a governed table's query as the question role's principal. That gives the live script a new recorded hash, and the C-7 recheck then tests these two keys.
+  - (ii) Accept the two DuckDB keys as is, and rule that C-7 does not drop a question for this cause. The lead recommends (ii), because it needs no live change, and an arm D answer on these questions is scored against the full table either way.
+  - (iii) Give another route.
+
 ### BLK-25 2026-11-28T20:49:07Z C-3 third attempt: the deploy passed, then the live key check could not start, because FABRIC_LAKEHOUSE_NAME is not set
+
+**Closed 2026-11-28T21:24:26Z** on the operator's C-3 ruling. The four deploy calls passed, so the deploy counts as done, and there is no fifth deploy run. The key check fails are sorted in the audit log.
 
 - **What happened:** b2 69751e8 was green, including the `x-genie-keep-title` merge. At 20:42:57Z, on the operator's BLK-24 go, the lead ran `uv run python scripts/live/deploy_layers.py < /dev/null` as the third attempt. The live script hash matched the recorded 4aa61e12.... All four deploy calls passed:
   - `--only build` and `--only metadata`;
@@ -45,6 +68,8 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 
 ### BLK-24 2026-11-28T20:20:31Z C-3 deploy failed twice: the Genie space update hits AlreadyExists
 
+**Closed 2026-11-28T21:24:26Z** on the operator's C-3 ruling: the four deploy calls passed.
+
 - **What happened:** b2 9d5a64f was green, including Stage mypy. At 20:14:28Z the lead ran `uv run python scripts/live/deploy_layers.py < /dev/null` as the deploy's second and last attempt, with the four calls and no pages. The first three calls passed:
   - `--only build` and `--only metadata` ran steps 0 to 300;
   - `--section domains` ran steps 301 to 307.
@@ -65,6 +90,8 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 - **Operator ruling, logged 2026-11-28T20:25:33Z:** Option (c). Read-only checks by the operator show that the configured space has its own bench title. The space that already holds the default title is B1's space on warehouse 1ad956697a680c71, so (a) and (b) are refused. The lead briefed `x-genie-keep-title`: the update sends no title, one test checks the whole request body, and a second test checks that the genie section targets only the configured space id. After the merge and a green CI run, the operator's go covers a third deploy attempt with the same four calls. A further failure is a stop. BLK-24, BLK-23 and BLK-21 close when that deploy and its key check pass.
 
 ### BLK-23 2026-11-28T19:41:37Z C-3 deploy failed at the knowledge pages: the feature is not enabled for the account
+
+**Closed 2026-11-28T21:24:26Z** on the operator's C-3 ruling: the four deploy calls passed.
 
 - **What happened:** The lead ran `uv run python scripts/live/deploy_layers.py < /dev/null` on b2 35ea75a, which is docs only on top of dc8517b, whose CI is green. The OpenSSL check and the warehouse checks passed, and the plan had 360 steps with `governance=direct`. Steps 0 to 307 ran:
   - the schemas and the reference loads;
@@ -94,6 +121,8 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 - **Needs from the operator:** Run `! shasum -a 256 .venv/lib/python3.13/site-packages/certifi/cacert.pem` in the lead's worktree, or add an allow rule for it. The lead then logs the hash in the audit log and closes this entry.
 
 ### BLK-21 2026-11-28T19:00:46Z C-3 deploy refused: no source for PAGE_OWNER_ID
+
+**Closed 2026-11-28T21:24:26Z** on the operator's C-3 ruling: the four deploy calls passed.
 
 - **What happened:** After the reload passed, the lead ran `uv run python scripts/live/deploy_layers.py < /dev/null` on b2 e6579ca. The guard and the warehouse checks passed. Then `pharma-dbx deploy` refused before any deploy call: `pharma-dbx: live deploy needs --var PAGE_OWNER_ID=...`, then `deploy failed with exit code 2`. The script exited 1.
 - **Cause:** The `pages` section's 28 knowledge pages set `owner_ids` to the `{{PAGE_OWNER_ID}}` placeholder (`src/pharma_semantic/databricks/pages.py:33`). `check_live` in `deploy.py` refuses while a placeholder is unfilled. `deploy_argv()` in `scripts/live/deploy_layers.py` passes no `--var`. `_deployment_vars` in `src/pharma_semantic/databricks/cli.py` fills `WAREHOUSE_ID`, `PARENT_PATH` and `GENIE_SPACE_ID` from env settings, but not `PAGE_OWNER_ID`. B1 passed it by hand, as the runbooks show.
