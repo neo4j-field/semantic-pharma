@@ -16,9 +16,9 @@ and calls the command's entry function in-process with that argv. It never
 prints an env value.
 
 Exit codes: 2 for a refused pair, the shared warehouse or a set
-DATABRICKS_HTTP_PATH. 1 when the guard refuses. Otherwise the entry function's
-return code, unchanged. A SystemExit from the entry function passes through as
-it is.
+DATABRICKS_HTTP_PATH. 1 when the guard, the OpenSSL check or the settings load
+fails. Otherwise the entry function's return code, unchanged. A SystemExit from
+the entry function passes through as it is.
 """
 
 import os
