@@ -52,6 +52,13 @@ docs/runbooks/eval-and-teardown.md
 - **`scripts/runs/benchmark-phase.sh`:** It may break on the required `--plan`. Proposal section 6 replaces `scripts/runs/*.sh` with the Python runner, and B-10 removes them. Leave it unchanged.
 - **Read errors:** A missing `runs.jsonl` or manifest may raise a plain read error. Leave it so.
 
+## Lead ruling, 2026-11-28T23:12:59Z, after the second return
+
+- **Tightening:** Rule 4 now also allows tightening code this change does not touch, anywhere under the paths above. That covers the wrapped blocks in `holdout_audit.py` and `auditor.py`, and the `cap_stop` and `infra_stop` messages in `plan.py`. A tightened line keeps its behavior and its message text. It must also pass `ruff format`. Name each tightened function in the report.
+- **The test ratio:** The fast check counts added lines, not net lines, for both the source and the tests. Tightening adds source lines, so it raises the test cap. Keep the test folds only while the ratio holds. If it fails, pay for the test lines by deleting a test whose check another test already makes, which adds no lines. Do not rewrite a test only to save lines.
+- **Size:** The stop is now 450 changed lines.
+- **`scripts/runs/`:** `r-run-scripts` deleted it on b2 at 93c5edc, so its `report` calls are gone. Do not merge b2 until the lead asks.
+
 ## Checks
 
 - `uv run python scripts/b2/fast_checks.py < /dev/null` until it ends with `CLEAN`. Exit 3 means no slot came free, so run it again.

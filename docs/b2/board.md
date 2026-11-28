@@ -2,8 +2,9 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| `wp/r-go-rules` | R (B-9 go rules) | `docs/b2/briefs/r-go-rules.md` | `src/pharma_eval/scoring/`, `src/pharma_eval/agent/plan.py`, `docs/pipeline.md`, `docs/runbooks/eval-and-teardown.md` | sent back on budgets (not a round) | e52d675 (unpushed) | 0 |
-| `wp/r-run-scripts` | R (B-10 run scripts) | `docs/b2/briefs/r-run-scripts.md` | `scripts/runs/`, the four `tests/scripts/` files of the run scripts, `docs/benchmark-overview.md`, `docs/runbooks/setup-databricks.md`, `docs/runs/runbook.md` | building | none | 0 |
+| `wp/r-go-rules` | R (B-9 go rules) | `docs/b2/briefs/r-go-rules.md` | `src/pharma_eval/scoring/`, `src/pharma_eval/agent/plan.py`, `docs/pipeline.md`, `docs/runbooks/eval-and-teardown.md` | sent back on budgets twice (not a round), tightening allowed at 23:12:59Z | e0cfb74 (unpushed) | 0 |
+
+**Merged in O7:** `r-run-scripts` (B-10 run scripts, b2 93c5edc, 23:12:11Z).
 
 **Merged in O6:**
 - **`x-ic-goal-members`:** The read-only ic_goal group membership check merged at b2 93820a3. The body hash is in the audit log.
