@@ -1,0 +1,213 @@
+"""The plan file model, the run order, resume, the cap and the infra limit."""
+
+from __future__ import annotations
+
+import copy
+from collections.abc import Callable
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+from pydantic import ValidationError
+
+from pharma_eval.agent.plan import (
+    Phase,
+    Plan,
+    cap_stop,
+    finished_ids,
+    infra_stop,
+    load_plan,
+    pending_runs,
+    planned_runs,
+)
+from pharma_eval.questions import Question, load_questions
+from pharma_eval.records import Arm, RunRecord, append_run
+
+from .scores_fixtures import _record
+
+IDS = [f"Q{n}" for n in range(1, 9)]
+PLAN: dict[str, Any] = {
+    "phases": [
+        {
+            "name": "P0",
+            "sections": ["a", "b"],
+            "questions": IDS,
+            "arms": ["W", "D", "N"],
+            "seed": 7,
+            "workers": 1,
+            "cap_usd": 25,
+        },
+        {
+            "name": "B2a",
+            "sections": ["a"],
+            "questions": IDS[:4],
+            "arms": ["W", "N"],
+            "seed": 7,
+            "workers": 1,
+            "cap_usd": 60.5,
+        },
+    ]
+}
+
+
+def _plan(
+    tmp_path: Path, edit: Callable[[dict[str, Any]], object] | None = None
+) -> Plan:
+    data = copy.deepcopy(PLAN)
+    if edit is not None:
+        edit(data)
+    path = tmp_path / "plan.yaml"
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+    return load_plan(path)
+
+
+def _questions(root: Path) -> list[Question]:
+    return load_questions(root / "eval/questions/questions.yaml").select(IDS)
+
+
+def _phase0(tmp_path: Path) -> Phase:
+    return _plan(tmp_path).phases[0]
+
+
+@pytest.mark.parametrize(
+    ("edit", "field"),
+    [
+        (None, None),
+        (lambda p: p["phases"][0].update(workers=2), "workers"),
+        (lambda p: p["phases"][0].pop("cap_usd"), "cap_usd"),
+        (lambda p: p["phases"][0].update(cap_usd=0), "cap_usd"),
+        (lambda p: p["phases"][0].update(arms=["W", "X"]), "arms"),
+        (lambda p: p["phases"][0].update(arms=["W", "W"]), "arms"),
+        (lambda p: p["phases"][0].update(questions=["Q1", "Q1"]), "questions"),
+        (lambda p: p["phases"][0].update(sections=[]), "sections"),
+        (lambda p: p["phases"][0].update(seed="seven"), "seed"),
+        (lambda p: p["phases"][0].update(budget=5), "budget"),
+        (lambda p: p["phases"].append(p["phases"][0]), "phases"),
+        (lambda p: p.update(phases=[]), "phases"),
+    ],
+)
+def test_plan_file_is_validated(
+    tmp_path: Path, edit: Callable[[dict[str, Any]], object] | None, field: str | None
+) -> None:
+    if field is not None:
+        with pytest.raises(ValidationError, match=field):
+            _plan(tmp_path, edit)
+        return
+    plan = _plan(tmp_path)
+    assert [p.name for p in plan.phases] == ["P0", "B2a"]
+    p0 = plan.phases[0]
+    assert (p0.sections, p0.questions, p0.seed) == (["a", "b"], IDS, 7)
+    assert (p0.arms, p0.workers, p0.cap_usd) == (list(Arm), 1, 25.0)
+    assert plan.phases[1].cap_usd == 60.5
+
+
+def test_section_order_is_seeded_with_each_question_back_to_back(
+    root: Path, tmp_path: Path
+) -> None:
+    phase = _phase0(tmp_path)
+    runs = planned_runs(phase, _questions(root))
+    assert [r.run_id for r in runs] == [
+        r.run_id for r in planned_runs(phase, _questions(root))
+    ]
+    orders = []
+    arm_orders = set()
+    for replicate, section in enumerate((runs[:24], runs[24:]), start=1):
+        assert {r.replicate for r in section} == {replicate}
+        blocks = [section[i : i + 3] for i in range(0, 24, 3)]
+        for block in blocks:
+            assert len({r.question.id for r in block}) == 1
+            assert {r.arm for r in block} == set(Arm)
+            arm_orders.add(tuple(r.arm for r in block))
+        orders.append([block[0].question.id for block in blocks])
+    assert sorted(orders[0]) == sorted(orders[1]) == IDS
+    assert orders[0] != orders[1]
+    assert IDS not in orders
+    assert len(arm_orders) > 1
+
+
+def test_every_planned_run_has_its_own_fixed_id(root: Path, tmp_path: Path) -> None:
+    runs = [
+        run
+        for phase in _plan(tmp_path).phases
+        for run in planned_runs(phase, _questions(root))
+    ]
+    assert len(runs) == 2 * 8 * 3 + 4 * 2
+    assert len({r.run_id for r in runs}) == len(runs)
+    for r in runs:
+        assert r.run_id == f"{r.batch}_{r.arm.value}_{r.question.id}_r{r.replicate}"
+
+
+def test_resume_runs_only_the_planned_runs_without_a_finished_record(
+    root: Path, tmp_path: Path
+) -> None:
+    planned = planned_runs(_phase0(tmp_path), _questions(root))
+    runs_path = tmp_path / "runs.jsonl"
+    assert finished_ids(runs_path) == set()
+    for index, infra in ((0, None), (2, "InfraError: down"), (5, None)):
+        append_run(runs_path, _record(planned[index].run_id, infra=infra))
+    pending = pending_runs(planned, finished_ids(runs_path))
+    assert pending == [s for i, s in enumerate(planned) if i not in (0, 5)]
+
+
+def _costs(*costs: float) -> list[RunRecord]:
+    return [replace(_record(f"r{i}"), cost_usd=c) for i, c in enumerate(costs)]
+
+
+@pytest.mark.parametrize(
+    ("costs", "stops"),
+    [
+        ((), False),
+        ((10.0, 14.99), False),
+        ((10.0, 15.0), True),
+        ((20.0, 9.5), True),
+    ],
+)
+def test_phase_stops_at_its_cap(
+    tmp_path: Path, costs: tuple[float, ...], stops: bool
+) -> None:
+    """The same check refuses a phase at its start and stops it while it runs."""
+    reason = cap_stop(_phase0(tmp_path), _costs(*costs))
+    if not stops:
+        assert reason is None
+        return
+    assert reason is not None
+    assert "\n" not in reason
+    assert "P0" in reason and "$25.00" in reason
+
+
+def _attempts(*runs: str) -> list[RunRecord]:
+    """One run per string and one record per letter: o for a finished attempt,
+    f for an infra attempt."""
+    return [
+        _record(f"run{n}", infra="InfraError: down" if letter == "f" else None)
+        for n, run in enumerate(runs)
+        for letter in run
+    ]
+
+
+@pytest.mark.parametrize(
+    ("planned", "runs", "reason"),
+    [
+        (120, ["fo"] * 11, None),
+        (120, ["fo"] * 12, "12 infra attempts reached the limit of 12"),
+        (24, ["fo"], None),
+        (24, ["fo", "o", "fo"], "2 infra attempts reached the limit of 2"),
+        (5, ["fo", "fo"], "limit of 2"),
+        (120, ["fff", "fff", "o", "fff"], None),
+        (120, ["fff", "fff", "fff"], "3 runs in a row"),
+        (120, ["fff", "fo", "fff", "fff"], None),
+    ],
+)
+def test_phase_stops_at_its_infra_limit(
+    planned: int, runs: list[str], reason: str | None
+) -> None:
+    """Every earlier attempt counts, so a resume stops at the same check."""
+    got = infra_stop(planned, _attempts(*runs), attempts_per_run=3)
+    if reason is None:
+        assert got is None
+        return
+    assert got is not None
+    assert reason in got
+    assert "\n" not in got
