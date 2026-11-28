@@ -138,48 +138,28 @@ def test_scoring_refuses_key_for_a_different_manifest(
 
 
 KEY_TEXT = "KEY-TEXT-7"
+GOOD = {"Q1": {"answer": KEY_TEXT}, "H6": {"answer": None}}
 
 
 @pytest.mark.parametrize(
-    ("bad", "qid"),
+    ("document", "named"),
     [
-        ({"H7": None}, "H7"),
-        ({"H8": {"answr": {"value": KEY_TEXT}}}, "H8"),
-        ({"H9": KEY_TEXT}, "H9"),
+        ({"answers": GOOD | {"H7": None}}, "['H7']"),
+        ({"answers": GOOD | {"H8": {"answr": KEY_TEXT}}}, "['H8']"),
+        ({"answers": GOOD | {"H9": KEY_TEXT}}, "['H9']"),
+        ({"answer": GOOD}, "['answers']"),
     ],
-    ids=["null entry", "no answer field", "entry not an object"],
 )
-def test_a_bad_key_entry_is_a_config_error_with_no_key_values(
-    tmp_path: Path, bad: dict[str, object], qid: str
+def test_a_bad_key_is_a_config_error_with_no_key_values(
+    tmp_path: Path, document: dict[str, object], named: str
 ) -> None:
-    """The error names the file and the question only. A key value, in the bad
-    entry or a good one, never reaches the message or a chained exception."""
+    """A null answer loads as None. A bad entry never shows a key value."""
     path = tmp_path / "key.json"
-    answers = {"Q1": {"answer": {"value": KEY_TEXT}}, **bad}
-    path.write_text(json.dumps({"manifest_hash": "h", "answers": answers}))
+    path.write_text(json.dumps({"manifest_hash": "h", "answers": GOOD}))
+    assert load_key_with_manifest(path) == ({"Q1": KEY_TEXT, "H6": None}, "h")
+    path.write_text(json.dumps(document))
     with pytest.raises(ConfigError) as caught:
         load_key_with_manifest(path)
-    message = str(caught.value)
-    assert str(path) in message
-    assert f"[{qid!r}]" in message
-    assert "Q1" not in message
-    assert KEY_TEXT not in message
-    assert caught.value.__cause__ is None
-    assert caught.value.__suppress_context__
-
-
-def test_a_key_document_with_no_answers_is_a_config_error(tmp_path: Path) -> None:
-    path = tmp_path / "key.json"
-    path.write_text(json.dumps({"manifest_hash": "h", "answer": {}}))
-    with pytest.raises(ConfigError, match="answers"):
-        load_key_with_manifest(path)
-
-
-def test_a_null_answer_loads_as_none(tmp_path: Path) -> None:
-    """A null answer field is a present entry. run_facts refuses it with its own
-    error that names the question."""
-    path = tmp_path / "key.json"
-    path.write_text(
-        json.dumps({"manifest_hash": "h", "answers": {"H7": {"answer": None}}})
-    )
-    assert load_key_with_manifest(path) == ({"H7": None}, "h")
+    assert str(path) in (message := str(caught.value)) and named in message
+    assert "Q1" not in message and KEY_TEXT not in message
+    assert caught.value.__cause__ is None and caught.value.__suppress_context__

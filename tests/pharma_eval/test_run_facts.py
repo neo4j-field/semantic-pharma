@@ -246,8 +246,7 @@ def test_q14_gets_a_fact_for_its_fresh_query_of_the_po_table(
 ) -> None:
     """Q14's key names the tables a fresh query reads, in fresh_query_tables. The
     grader learns whether the run read them."""
-    key, _ = load_key_with_manifest(root / "eval/golden/golden_answers.json")
-    entry = key["Q14"]
+    entry = load_key_with_manifest(root / "eval/golden/golden_answers.json")[0]["Q14"]
     assert entry["fresh_query_tables"] == [PURCH_ORD]
     statements = [] if sql is None else [_statement("run_sql", sql)]
     record = _record("B1_W_Q14_r1", "Q14", statements, holdout=False)

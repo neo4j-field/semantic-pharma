@@ -848,13 +848,7 @@ def test_scores_has_no_no_checker_flag(
         ["report", "--results-dir", "x", "--human-key", "k.csv"],
         ["replay-grader", "--original-dir", "x"],
     ],
-    ids=[
-        "sample-human",
-        "scores --human",
-        "scores --human-key",
-        "report --human-key",
-        "replay-grader",
-    ],
+    ids=" ".join,
 )
 def test_removed_commands_and_flags_are_gone(
     args: list[str], capsys: pytest.CaptureFixture[str]
