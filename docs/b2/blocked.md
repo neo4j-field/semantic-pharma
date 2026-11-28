@@ -25,6 +25,8 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 
 ### BLK-29 2026-11-28T21:55:50Z No role principal credentials in the live env
 
+**Lead recheck, 2026-11-28T22:47:40Z:** The stage O7 kickoff came with no BLK-29 line. So the lead reran `uv run python scripts/live/ic_goal_members.py < /dev/null` once on b2 1d65200, with CI green. It refused again before it signed in: `credentials not set: PHARMA_DBX_FIELD_SALES_CLIENT_ID`. No SQL ran. BLK-29 is still open, and the lead does not try again until the operator writes here that the eight keys are in `b2-live.env`.
+
 **Operator status, logged 2026-11-28T22:00:20Z:** It waits on the user to copy the eight `PHARMA_DBX` role keys into `b2-live.env`. The operator checked by name that this is the full missing list for the pilot. `bench.py` does not wait on it.
 
 - **What happened:** The lead reran `uv run python scripts/live/ic_goal_members.py < /dev/null` once, at 21:54Z on b2 6fa892b, after the operator added `DATABRICKS_HOST`. It got past the host. Then it exited 1 before it signed in: `credentials not set: PHARMA_DBX_FIELD_SALES_CLIENT_ID`. No SQL ran. Under the operator's BLK-28 ruling, a missing setting found later gets this entry, with no retry.
