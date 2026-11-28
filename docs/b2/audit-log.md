@@ -132,9 +132,28 @@
 - 2026-11-28T06:18:29Z wp/l-metadata-graph stopped before push at ce1bae0 (base f40a6d7): +253 -1964, NOT CLEAN on line budgets (eval tests 8715 -> 8718) and test ratio (161 test lines for 63 source). Ruling: accept the size, because it is mostly asked-for deletion. The budget and the 1.2 ratio stand, because the approval record sets them. The builder cuts the added test lines (deletes tests of deleted behavior, undoes reformat churn), keeps one test per rule, and stops with a gap report if it still fails. It does not count as a fix round.
 - 2026-11-28T06:19:01Z s-extract APPROVED at 9aebce2, review round 2, with no findings. b2 moved by code since its base, so the builder was asked to `merge b2, reviewed tip 9aebce2`.
 - 2026-11-28T06:19:01Z c-federation-check fix round 1 returned at 5cdb7d6, CI run 46115678324. Return check with `--checked 8bdf7e9` passed. Fresh reviewer started for round 2.
+- 2026-11-28T06:21:52Z c-federation-check APPROVED at 5cdb7d6, review round 2, with no findings. All 3 round 1 findings are fixed, and the reviewer's live-safety pass found the run read only with no retry loop. b2 moved by code since its base (`check_questions.py` and its test), so the builder was asked to `merge b2, reviewed tip 5cdb7d6`.
+- 2026-11-28T06:24:01Z s-extract merged into b2 at ae3628e, from merged tip 78afde8 (clean merge of b2 296d023 into reviewed tip 9aebce2). The return check with `--reviewed 9aebce2` passed, CI run 46116059149. The builder's `git fetch origin b2` was denied, and it merged the local `b2` instead.
+- 2026-11-28T06:27:19Z The s-extract and c-federation builders' `git fetch origin b2` calls were denied. The lead's merge message asked for a fetch, but the builder agent file gives only `git merge b2`, and the worktrees share the lead's refs. It is a lead message error, not a guard gap. Merge requests from now on say only `git merge b2`.
+- 2026-11-28T06:27:19Z c-federation-check merged b2 296d023 at 93a91c8, CI run 46116297990. b2 then took the s-extract code merge (ae3628e), so the builder is asked for one more `git merge b2`.
+- 2026-11-28T06:27:19Z Track S: brief `s-scores` (the route score, `pharma-score extract` and the new `scores`, paid for by deleting `sql_facts.py` and the grades path). Rulings:
+  - Extraction is its own command, so a rerun extracts only unscored runs.
+  - `--schemas <folder>` replaces the key options on those two commands.
+  - The extractor model is `harness.yaml` `llm.endpoint`, recorded per row until O-27.
+  - A certified file's parameters match any literal.
+  - A fact may carry `also:`, a second accepted key, for B-6.
+  - The exact scalar number fix from the s-extract Later list goes here.
+  - Holdout code stays untouched while the operator's holdout scope change is pending.
+  - B-6 follows as `s-b1-schemas`, data only.
+  - O-27 and O-28 wait for `wp/r-bench-run`.
 
 ## Later
 
+- c-federation-check reviewer, round 2:
+  - `system.billing.usage` rows arrive hours late, in hourly blocks. So the write-up for O-29 must read "not visible" as possibly "not there yet".
+  - The billing SELECT has no workspace or warehouse filter. Another user's Genie row in the same hour could set `visible` to true.
+  - `ask_genie` repeats the row counting in `GenieAdapter.ask`.
+  - A reviewer `grep` over the metric view YAML files was denied, and the reviewer did not retry it.
 - s-extract reviewer, round 2:
   - `qualification/gateway/test_chat_anthropic.py:363` reads the deleted `eval/grader/grader_schema.json`.
   - `langgraph.md:147` links the deleted `scoring/grader.py`.
