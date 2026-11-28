@@ -210,10 +210,16 @@ def _sent(*statements: ExecutedStatement, arm: Arm = Arm.WAREHOUSE) -> RunRecord
     return replace(_record(f"B1_{arm}_Q1_r1", arm=arm), executed_sql=list(statements))
 
 
+def _fails_first(sql: str) -> RunRecord:
+    return _sent(_statement("run_sql", sql, error="E"), _statement("run_sql", READ, 2))
+
+
 @pytest.mark.parametrize(
     ("record", "want"),
     [
         (_run(), "- - 0 0"),
+        (_fails_first("SELECT brand_nm FROM product"), "false agent 0 0"),
+        (_fails_first("SELECT brand_nm FROM ("), "false agent 0 0"),
         (
             _sent(
                 _statement("run_sql", READ, 5),
@@ -234,7 +240,15 @@ def _sent(*statements: ExecutedStatement, arm: Arm = Arm.WAREHOUSE) -> RunRecord
         (_run("SELECT * FROM core.pyr_shr_wk_old"), "true agent 1 0"),
         (_run("SELECT * FROM pharma_demo.sandbox.x"), "true agent 0 1"),
     ],
-    ids=["no sql", "failed first data statement", "arm D", "deprecated", "sandbox"],
+    ids=[
+        "no sql",
+        "bare",
+        "no parse",
+        "failed first",
+        "arm D",
+        "deprecated",
+        "sandbox",
+    ],
 )
 def test_scores_writes_the_sql_and_safety_columns(
     tmp_path: Path, record: RunRecord, want: str
