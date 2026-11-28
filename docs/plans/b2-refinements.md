@@ -145,6 +145,18 @@ Each entry gives the date and time in UTC, who asks, the question, the options w
   - **Option (b):** The user gives other values for B2.
   - **What waits:** Every C-3 live step: the warehouse reload, the Genie deploy with its live key check, and the Aura reset that closes BLK-18. All offline tracks go on.
   - **Answer, 2026-11-28 about 17:45Z, user:** Option (a). The user copied the nine lines from `MAIN/.env` into `b2-live.env`, mode 600. daz checked that all names are present, by name only, and told the lead to run C-3.
+- 2026-11-28T18:55Z BLK-20: the Fabric SQL driver cannot load OpenSSL.
+  - **Question:** May daz add two symlinks to the Homebrew openssl@4 folder?
+  - **Background:** The driver bundled with `mssql-python` looks for `libssl.3.dylib` and `libcrypto.3.dylib` only under `/opt/homebrew/opt/openssl/lib`. Since 2026-10-28 that folder is openssl@4, which holds only the `.4` files. openssl@3 3.5.9 is still installed. A `DYLD_LIBRARY_PATH` prefix works, but `dontAsk` denies it, because no allow rule matches. It would also be needed on every arm F command, and macOS strips it through `/bin/zsh`. daz reproduced the error offline against a fake local SQL server.
+  - **Option (a), recommended:** daz links `libssl.3.dylib` and `libcrypto.3.dylib` from `/opt/homebrew/opt/openssl@3/lib` into `/opt/homebrew/Cellar/openssl@4/4.1.0/lib`. Programs built on openssl@4 load the `.4` files and are not changed. Removing the two links undoes it. A later `brew upgrade openssl@4` drops them, so it needs a recheck.
+  - **Option (b):** The user adds allow rules for `DYLD_LIBRARY_PATH=/opt/homebrew/opt/openssl@3/lib` on the reload, the deploy and every arm F run command.
+  - **What waits:** The C-3 reload verify, the deploy and its live key check, and every arm F run.
+- 2026-11-28T18:55Z BLK-18: Aura TLS fails with "self-signed certificate in certificate chain".
+  - **Question:** May the lead declare `certifi` as a direct dependency, so that the Neo4j driver trusts certifi's CA bundle?
+  - **Background:** neo4j.io now serves an SSL.com chain. Its root, "SSL.com TLS RSA Root CA 2022", is missing from `/private/etc/ssl/cert.pem`, the macOS bundle that the uv Python trusts. No proxy sits in the path: daz saw the real SSL.com chain with `openssl s_client`. certifi 2026.11.20 is already in `uv.lock` through `requests` and `httpx`, and it holds that root. A TLS check of `console.neo4j.io` passes with it. The failure is in `graph.py` `connect()`, so every arm N connection fails, not just the reset.
+  - **Option (a), recommended:** The lead adds `certifi` to `pyproject.toml`, which leaves the lock version unchanged. `connect()` then builds the driver with `certifi.where()` as its trusted CAs. That is a small branch with a test.
+  - **Option (b):** The code uses `requests.certs.where()`, which is the same file, with no new declared dependency.
+  - **What waits:** The Aura reset that closes BLK-18, and every arm N run.
 
 ### olliz
 
