@@ -214,7 +214,7 @@ def deploy_argv() -> list[str]:
 def main() -> None:
     guard.require_ready()
     require_openssl3()
-    ctx =Context.create(dry_run=False, assume_yes=False)
+    ctx = Context.create(dry_run=False, assume_yes=False)
     try:
         ctx.require_env(WAREHOUSE_ENV, SPACE_ENV)
     except InfraError as err:
