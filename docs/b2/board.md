@@ -2,7 +2,8 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| `wp/x-page-owner-env` | X, C-3 fix for BLK-21 | `docs/b2/briefs/x-page-owner-env.md` | `src/pharma_semantic/databricks/`, `tests/pharma_semantic_databricks/live_deploy/test_cli.py`, `docs/runbooks/fabric-databricks.md` | APPROVED at e79d8a7 (source half, CI run 46179681536), merging b2 a third time on request, after `x-openssl-check` | e79d8a7 | 0 |
+| `wp/l-gaps-both-d` | L, B-8 part 5 arm D | `docs/b2/briefs/l-gaps-both-d.md` | `src/pharma_semantic/databricks/`, `semantic/databricks/`, the `ARM_D_LAYER` pin and the four test files its brief names | return check passed, in review | 741ea58 | 0 |
+| `wp/x-deploy-no-pages` | X, BLK-23 option (b) | `docs/b2/briefs/x-deploy-no-pages.md` | `scripts/live/deploy_layers.py`, `tests/scripts/test_live_deploy.py` | briefed 19:46:17Z, building | | 0 |
 **Merged in O4:**
 - **`x-stage-mypy-o3`:** The src half of the Stage mypy fix merged at b2 a70dd89, from reviewed tip 6acbeb5, CI run 46135558453.
 - **`x-stage-mypy-o3-tests`:** The test half merged at b2 6498926, from reviewed tip 719bacf, with merged tip af8ef3e, CI run 46136208316.
