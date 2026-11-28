@@ -83,7 +83,7 @@ GAPS = TypeAdapter(list[Gap]).validate_python(
 )
 
 
-def _leaves(value: Any) -> Iterator[str]:
+def _leaves(value: object) -> Iterator[str]:
     if isinstance(value, dict):
         for v in value.values():
             yield from _leaves(v)
