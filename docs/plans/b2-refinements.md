@@ -132,7 +132,7 @@ Each entry gives the date and time in UTC, who asks, the question, the options w
 ### daz
 
 - 2026-11-28 BLK-5: Answered. ug is disabled, so the user chose to run Codex directly (the Codex row in section 1), and logged the sealed `CODEX_HOME` in.
-- 2026-11-28 BLK-7: Answered. The two IDs go in `SCRATCH/b2-live.env`, which the user writes (mode 600, outside git). `launch.py` sets `PHARMA_ENV_FILE` to it for the lead when it exists, in round 2 of `op/b2-scope`. C-2 and C-3 wait for that merge and the file.
+- 2026-11-28 BLK-7: Answered. The two IDs go in `SCRATCH/b2-live.env`, which the user writes (mode 600, outside git). `launch.py` sets `PHARMA_ENV_FILE` to it for the lead when it exists, in round 2 of `op/b2-scope`. The workspace had no benchmark warehouse, so daz created one with the user's approval on 2026-11-28: warehouse `pharma-b2-bench` (`581c0f2b3ff0030c`, serverless 2X-Small, 1 cluster, 10 minute auto-stop) and Genie space `Pharma semantic layer (B2 bench)` (`01f1eaf7c4f914bfb371ea48dd80df98`), copied from the existing space's config, on `azure-rk-knight`. The file holds both IDs. C-2 and C-3 wait for the merge.
 
 ### olliz
 
