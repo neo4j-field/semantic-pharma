@@ -36,6 +36,7 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 - **What the lead did not do:** The lead did not open, grep or cat either log, because they hold question text. It does not know whether Codex read a `.env` file or only named one.
 - **Effect:** The GPT half pauses. The lead starts no Codex run, does not use the GPT half's files for trap notes or keying, and copies no GPT question text into the key checker's inbox until the operator answers. Authoring run 1 is counted as used: attempt 1 of 2, exit 0.
 - **What goes on meanwhile:** The Claude author, every offline track and the C-2 rerun.
+- **Update, 2026-11-28T09:23:39Z:** The Claude half is done, with the validator OK and 19 trap notes. The one generator change, both keying runs and the rest of B-4 now wait on this entry.
 - **Needs from the operator:** Check both logs for what was read and whether any secret value appears in them. Then say whether the GPT half from this run stands, or whether it is set aside and authoring runs again on the retry attempt. Say also whether the old 01:03Z session file should stay in the sealed area.
 
 ### BLK-11 2026-11-28T09:04:23Z B-8 knowledge parity test cannot fit the semantic test budget
