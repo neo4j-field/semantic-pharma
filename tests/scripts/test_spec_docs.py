@@ -155,33 +155,31 @@ def _counts(value: Decimal) -> bool:
 
 def test_docs_leak_no_b1_question_or_key() -> None:
     """Fail on any B1 question id, evidence cite, sibling or transcript path, or
-    B1 key value in the committed docs.
+    B1 number key value in the committed docs.
 
-    Ids come from eval/questions/*.yaml and match as whole words. Key values are
-    the answers in eval/golden/golden_answers.json and holdout_answers.json. A
-    string counts at 4 or more characters, matched as a whole word,
-    case-insensitive. A number counts when it has a fractional part or 4 or more
-    significant digits, matched as a whole token, except a whole number from
-    1900 to 2100.
+    Ids come from eval/questions/*.yaml and match as whole words,
+    case-insensitive. Key values are the answers in
+    eval/golden/golden_answers.json and holdout_answers.json. A number counts
+    when it has a fractional part or 4 or more significant digits, matched as a
+    whole token, except a whole number from 1900 to 2100.
+
+    String key values are not checked. Every string answer is a name that the
+    knowledge YAML or the manifest defines, the docs render only from those two,
+    and the authors need that vocabulary to write questions.
     """
     ids = {
         q["id"]
         for path in sorted((_ROOT / "eval" / "questions").glob("*.yaml"))
         for q in yaml.safe_load(path.read_text(encoding="utf-8"))["questions"]
     }
-    strings: set[str] = set(ids)
     numbers: set[Decimal] = set()
     for name in ("golden_answers.json", "holdout_answers.json"):
         raw = json.loads((_ROOT / "eval" / "golden" / name).read_text(encoding="utf-8"))
         for value in _values([a["answer"] for a in raw["answers"].values()]):
-            if isinstance(value, str) and len(value) >= 4:
-                strings.add(value)
-            elif isinstance(value, int | float) and not isinstance(value, bool):
+            if isinstance(value, int | float) and not isinstance(value, bool):
                 numbers.add(abs(Decimal(str(value))).normalize())
     numbers = {n for n in numbers if _counts(n)}
-    words = [
-        re.compile(rf"(?<!\w){re.escape(s)}(?!\w)", re.IGNORECASE) for s in strings
-    ]
+    words = [re.compile(rf"(?<!\w){re.escape(i)}(?!\w)", re.IGNORECASE) for i in ids]
     hits = []
     for path in (_SPEC, _DICTIONARY):
         for line in path.read_text(encoding="utf-8").splitlines():

@@ -469,7 +469,7 @@ Realizes: Channel, ClaimRejection, TherapeuticMarket, PackagedProduct.
 - **list_prices:** From the pricing system (outside the warehouses). Key: `ndc11`. Fields: `ndc11`, `product`, `list_price_usd`.
 - **lead_times:** From the MES standard times (outside the warehouses). Key: `material_typ`, `material_id`. Fields: `scope`, `material_typ`, `material_id`, `make_days`, `qc_days`, `transit_days`, `note`. Rules: BR-LEAD-01.
 - **approved_substitutes:** From the Commercial Analytics substitution policy (outside the warehouses). Key: `brand`. Fields: `brand`, `substitute`, `condition`. Rules: BR-SUB-01.
-- **prior_decisions:** From the decision memory from earlier answers (seeded for Q14). Key: `id`. Fields: `id`, `question`, `answer`, `role`, `when`, `artifacts_used`, `sql`.
+- **prior_decisions:** Key: `id`. Fields: `id`, `question`, `answer`, `role`, `when`, `artifacts_used`, `sql`.
 
 ## Teams, roles and purposes
 

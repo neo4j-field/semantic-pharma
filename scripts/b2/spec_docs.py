@@ -236,8 +236,10 @@ def _reference(kb: KnowledgeBase) -> list[str]:
     lines = ["## Reference data outside the warehouses", ""]
     for s in kb.imported_sets:
         rules = f" Rules: {', '.join(s.rules)}." if s.rules else ""
+        # The prior_decisions source names the eval question it was seeded for.
+        source = "" if s.name == "prior_decisions" else f" From the {s.source}."
         lines.append(
-            f"- **{s.name}:** From the {s.source}. Key: {_code(s.key)}. "
+            f"- **{s.name}:**{source} Key: {_code(s.key)}. "
             f"Fields: {_code(s.fields)}.{rules}"
         )
     return [*lines, ""]
