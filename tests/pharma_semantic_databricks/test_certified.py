@@ -1,52 +1,56 @@
-"""Certified queries: one hand-written ``.sql`` file each, wrapped in a UC function."""
+"""Certified queries: one hand-written ``.sql`` file each, on both arms."""
 
 from __future__ import annotations
-
-from pathlib import Path
 
 import pytest
 import sqlglot
 from sqlglot import exp
 
-from pharma_semantic.databricks import functions
-from pharma_semantic.databricks.common import CompileError
+from pharma_semantic.databricks import functions, joins
 from pharma_semantic.databricks.context import BuildContext
+from pharma_semantic.neo4j.tools import NeoTools
+from pharma_semantic.shared.certified import CertifiedQuery, load_certified
 
-FILES = sorted(functions.CERTIFIED_DIR.glob("*.sql"))
+QUERIES = {q.name: q for q in load_certified()}
 
 
-def test_the_certified_set_is_the_trace_and_the_bom_path(
-    ctx: BuildContext, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("q", QUERIES.values(), ids=lambda q: q.name)
+def test_both_arms_serve_each_file_from_its_certified_query(
+    q: CertifiedQuery, ctx: BuildContext, arm_n: NeoTools
 ) -> None:
-    assert [p.stem for p in FILES] == ["shortest_bom_path", "trace_supply_exposure"]
-    monkeypatch.setattr(functions, "CERTIFIED_DIR", functions.CERTIFIED_DIR / "x")
-    with pytest.raises(CompileError, match="no certified query files"):
-        functions.compile_functions(ctx, [])
-
-
-@pytest.mark.parametrize("path", FILES, ids=lambda p: p.stem)
-def test_each_file_is_one_select_over_source_tables(path: Path) -> None:
-    [tree] = sqlglot.parse(path.read_text(), read="databricks")
-    assert isinstance(tree, exp.Select)
-    assert list(tree.find_all(exp.Placeholder))
-    ctes = {cte.alias for cte in tree.find_all(exp.CTE)}
-    tables = [t for t in tree.find_all(exp.Table) if t.catalog or t.name not in ctes]
-    assert tables
-    for t in tables:
-        assert t.catalog == "pharma_demo" or (t.catalog, t.db) == ("supply_demo", "dbo")
-
-
-@pytest.mark.parametrize("path", FILES, ids=lambda p: p.stem)
-def test_arm_d_wraps_each_file_in_a_uc_function(path: Path) -> None:
-    fn = functions.certified_function(path)
-    tree = sqlglot.parse_one(path.read_text(), read="databricks")
-    markers = dict.fromkeys(p.name for p in tree.find_all(exp.Placeholder))
-    assert fn.name == path.stem
-    assert fn.comment
+    edges = joins.join_edges(ctx.kb, ctx.catalog)
+    [fn] = [f for f in functions.compile_functions(ctx, edges) if f.name == q.name]
+    out = arm_n.get_context({"question": "BOM of RM-221", "role": "SUPPLY_PLANNER"})
+    [node] = [n for n in out.result["certified_queries"] if n["name"] == q.name]
+    tree = sqlglot.parse_one(q.text, read="databricks")
+    markers = q.inputs
+    assert isinstance(tree, exp.Select) and q.inputs
+    assert (fn.comment, node["text"]) == (q.description, q.text)
     assert [(p.name, p.sql_type) for p in fn.params] == [(m, "STRING") for m in markers]
     bound = tree.transform(
         lambda n: (
-            exp.column(n.name, table=path.stem) if isinstance(n, exp.Placeholder) else n
+            exp.column(n.name, table=q.name) if isinstance(n, exp.Placeholder) else n
         )
     )
     assert sqlglot.parse_one(fn.body, read="databricks") == bound
+
+
+@pytest.mark.parametrize(
+    ("question", "names"),
+    [
+        ("Which finished goods use raw material RM-221?", list(QUERIES)),
+        ("Which territories sit in each district?", []),
+        ("zzz qqq", []),
+    ],
+    ids=["read", "not-read", "no-concept"],
+)
+def test_get_context_returns_the_certified_queries_that_read_its_tables(
+    arm_n: NeoTools, question: str, names: list[str]
+) -> None:
+    out = arm_n.get_context({"question": question, "role": "SUPPLY_PLANNER"})
+    assert bool(out.result["concepts"]) == (question != "zzz qqq"), out.error
+    assert out.result["certified_queries"] == [
+        {"name": n, "description": QUERIES[n].description,
+         "inputs": [*QUERIES[n].inputs], "text": QUERIES[n].text}
+        for n in names
+    ]  # fmt: skip

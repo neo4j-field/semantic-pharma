@@ -13,7 +13,7 @@ join_paths:
     to_concept: Material
     platforms: [fabric]
     max_depth: 10
-    transform: "walk current BOM (EFF_TO >= today) child -> parent up to 10 levels (no recursive CTEs in Fabric); use trace_supply_exposure"
+    transform: "walk current BOM (EFF_TO >= today) child -> parent up to 10 levels (no recursive CTEs in Fabric); use the certified query `trace_supply_exposure`"
     description: "A supplier supplies a material (SUPPLIER_MATERIAL); follow current BOM edges from CHILD_MATERIAL_ID to PARENT_MATERIAL_ID repeatedly until MATERIAL_TYP = 'FG'. Depth varies by franchise (up to 10); tier-2 raw materials reach ophthalmic finished goods at depth 5. Ignore superseded rows (EFF_TO < today). Do not use BOM_FLAT_LEGACY."
     steps: ["${FABRIC_LAKEHOUSE_NAME}.dbo.SUPPLIER_MATERIAL.SUPPLIER_ID", "${FABRIC_LAKEHOUSE_NAME}.dbo.SUPPLIER_MATERIAL.MATERIAL_ID", "${FABRIC_LAKEHOUSE_NAME}.dbo.BOM.CHILD_MATERIAL_ID", "${FABRIC_LAKEHOUSE_NAME}.dbo.BOM.PARENT_MATERIAL_ID", "${FABRIC_LAKEHOUSE_NAME}.dbo.MATERIAL.MATERIAL_TYP"]
   - name: PackagedProduct to customers and payers

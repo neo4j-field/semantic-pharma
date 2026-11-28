@@ -20,7 +20,7 @@ from pharma_eval.agent.runner import Runner
 from pharma_eval.records import Arm, Role, append_run, read_runs
 from pharma_semantic.shared.cli_common import EXIT_CONFIG, EXIT_INFRA, EXIT_OK
 
-from ._harness_fakes import ENDPOINTS, PHASE, SECRET, _plan
+from ._harness_fakes import ENDPOINTS, PHASE, QUESTIONS, SECRET, _plan
 from ._harness_fakes import no_credentials as no_credentials
 from ._harness_fakes import prepared_harness as prepared_harness
 from .scores_fixtures import _record
@@ -94,7 +94,9 @@ def test_phases_run_in_order_and_a_rerun_starts_no_finished_run(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     phases = [PHASE | {"questions": ["Q1", "Q2"]}, PHASE | {"name": "P1"}]
-    plan = str(_plan(tmp_path, phases=phases))
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "H").write_text("holdout: true\n" + QUESTIONS.read_text())
+    plan = str(_plan(tmp_path, phases=phases, questions=[], holdout_questions=["H"]))
     _fake_setup(root, tmp_path, monkeypatch, "ooo")
     assert bench.main(["run", "--plan", plan]) == EXIT_OK
     rerun = _fake_setup(root, tmp_path, monkeypatch, "")
@@ -102,6 +104,7 @@ def test_phases_run_in_order_and_a_rerun_starts_no_finished_run(
     assert rerun.calls == 0
     runs = [read_runs(tmp_path / "results" / p / "runs.jsonl") for p in ("P0", "P1")]
     assert [[r.final_answer for r in phase] for phase in runs] == [["1", "2"], ["3"]]
+    assert {r.holdout for phase in runs for r in phase} == {True}
 
 
 @pytest.mark.parametrize(

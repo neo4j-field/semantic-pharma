@@ -2,9 +2,10 @@
 
 Every element of the knowledge source becomes a node: teams and roles, standards
 and their terms, concepts, semantic models with their joins and metrics, join
-paths, business rules, policies, data products and reports. Links to tables and
-columns use the fully qualified C1 names, so they attach to the nodes the catalog
-harvest creates. Concepts and data products are keyed by their shared ``id``, the
+paths, business rules, policies, data products, reports and certified queries.
+Links to tables and columns use the fully qualified C1 names, so they attach to
+the nodes the catalog harvest creates. A certified query reads each table its
+text names. Concepts and data products are keyed by their shared ``id``, the
 same id that names arm D's pages and domains. The knowledge refers to them by
 name, so every link to one turns the name into its id first.
 """
@@ -14,6 +15,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 
 from pharma_semantic.neo4j.model import LoadPlan, PlanError
+from pharma_semantic.shared.certified import load_certified
 from pharma_semantic.shared.knowledge import (
     Concept,
     DataProduct,
@@ -71,6 +73,18 @@ def compile_semantics(plan: LoadPlan, kb: KnowledgeBase) -> None:
     _join_paths(plan, kb)
     _governance(plan, kb)
     _products(plan, kb)
+    _certified(plan)
+
+
+def _certified(plan: LoadPlan) -> None:
+    """A Fabric table reads by its federated name in the query text."""
+    tables = plan.node_rows("Table")
+    fq = {t["props"]["federatedName"] or t["key"]: t["key"] for t in tables}
+    for q in load_certified():
+        props = {"description": q.description, "text": q.text, "inputs": [*q.inputs]}
+        plan.node("CertifiedQuery", q.name, props)
+        for table in q.tables:
+            plan.rel("READS", "CertifiedQuery", q.name, "Table", fq.get(table, table))
 
 
 def _org(plan: LoadPlan, kb: KnowledgeBase) -> None:

@@ -6,6 +6,8 @@ stays empty. Bad input and graph errors come back as ``ToolResult.error``.
 
 The graph holds metadata only. ``get_reference`` returns an imported set's rows,
 and for a warehouse set the source table, key, fields and join to query it with.
+``get_context`` returns the text of each certified query that reads a context
+table, for the agent to bind and run.
 
 The Cypher lives in ``semantic/neo4j/tools.cypher``. Python only ranks concepts
 and prior decisions and applies the policy effects to the rows the graph returns.
@@ -37,34 +39,19 @@ from pharma_semantic.shared.tool_contract import (
 )
 
 from .tool_context import (
-    CONTEXT_LIMIT,
-    DECISION_LIMIT,
-    ID_PATTERN,
-    MIN_OVERLAP,
-    NAME_SCORE,
-    STOPWORDS,
     context_policies,
     described,
     guided,
-    id_prefixes,
-    phrase_score,
     rank_concepts,
     rank_decisions,
 )
 from .tool_policy import (
-    ANY_PURPOSE,
-    TABLE_QUOTING,
     evaluate_policies,
     normalize_table_name,
     purpose_categories,
 )
 
 Tool = Callable[[Mapping[str, Any]], ToolResult]
-
-# fmt: off
-"""An id such as ``RM-221`` or ``DC-EAST``: a prefix, a hyphen and the rest."""
-
-"""Backticks, double quotes and brackets around a table name or its parts."""
 
 
 class ToolInputError(ValueError):
@@ -159,6 +146,7 @@ class NeoTools:
                 "tables": [],
                 "policies": context_policies(self._read("policy_rules"), [], role),
                 "prior_decisions": [],
+                "certified_queries": [],
             }
         rank = {name: i for i, name in enumerate(names)}
         concepts = sorted(
@@ -193,6 +181,9 @@ class NeoTools:
             "policies": context_policies(self._read("policy_rules"), tables, role),
             "prior_decisions": rank_decisions(
                 text, prefixes, artifacts, self._read("context_decisions")
+            ),
+            "certified_queries": self._read(
+                "context_certified", tables=[t["table"] for t in tables]
             ),
         }
 
@@ -293,27 +284,11 @@ class NeoTools:
 
 
 __all__ = [
-    "ANY_PURPOSE",
-    "CONTEXT_LIMIT",
-    "DECISION_LIMIT",
-    "ID_PATTERN",
-    "MIN_OVERLAP",
-    "NAME_SCORE",
-    "STOPWORDS",
-    "TABLE_QUOTING",
     "NeoTools",
     "Tool",
-    "ToolInputError",
-    "Truncatable",
     "context_policies",
-    "described",
     "evaluate_policies",
-    "guided",
-    "id_prefixes",
     "normalize_table_name",
-    "phrase_score",
     "purpose_categories",
     "rank_concepts",
-    "rank_decisions",
-
 ]

@@ -4,7 +4,7 @@ This folder holds the Cypher files of the arm N layer. `pharma-neo render` write
 
 ## What the graph holds
 
-The graph holds metadata only: the catalog of tables and columns, the shared knowledge and the imported reference sets. The build reads no row from a Fabric or Databricks source table. A warehouse reference set is a `ReferenceSet` node with its source table, key, fields and join, and no rows. A graph built before the supply data left the build still holds its old supply nodes, because the prune step leaves alone the labels the plan does not manage, so rebuild it from empty with the steps in "Rebuild from empty" below.
+The graph holds metadata only: the catalog of tables and columns, the shared knowledge, the imported reference sets and the certified queries. The build reads no row from a Fabric or Databricks source table. Each file in `semantic/shared/certified/` is a `CertifiedQuery` node keyed by its file name, with its `description`, `text` and `inputs`, and a `READS` relationship to each `Table` its text reads. A warehouse reference set is a `ReferenceSet` node with its source table, key, fields and join, and no rows. A graph built before the supply data left the build still holds its old supply nodes, because the prune step leaves alone the labels the plan does not manage, so rebuild it from empty with the steps in "Rebuild from empty" below.
 
 Arm N has three tools: `get_context`, `get_reference` and `check_policy`. `get_reference` returns an imported set's rows, and for a warehouse set the table to query.
 
@@ -16,8 +16,9 @@ Arm N has three tools: `get_context`, `get_reference` and `check_policy`. `get_r
 - **Column facts:** `context_tables` gives each `$ratified` table a `columns` list. It walks `(Table)-[:HAS_COLUMN]->(Column)` and keeps each column that a `$ratified` Metric reaches through `COMPUTED_FROM`, or that a Policy reaches through `RESTRICTS`. Each column names its policies as `{id, effect}`, from the Policy `id` and `effect` properties. A table with any other status lists no columns.
 - **Policy columns and roles:** `policy_rules` returns each policy's `RESTRICTS` columns and its `PERMITS` roles. `get_context` keeps the columns that sit on a context table.
 - **Policies on no table:** A policy with no `RESTRICTS` relationship and no `tableStatus` holds for every question. `get_context` always lists it, with no tables.
+- **Certified queries:** `context_certified` returns each `CertifiedQuery` that `READS` a context table, with its name, description, inputs and text.
 
-These reads need no new labels, relationships or properties. The load already writes them from the shared knowledge.
+The load writes all of these from the shared knowledge.
 
 ## Keys and unique names
 

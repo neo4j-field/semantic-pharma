@@ -109,7 +109,7 @@ semantic_model:
   - name: supply
     description: "Supply-chain semantic model: suppliers, BOM, POs, inventory and shipments (Fabric ${FABRIC_LAKEHOUSE_NAME})."
     ai_context:
-      instructions: "The BOM is up to 9 levels deep and the Fabric SQL endpoint has no recursive CTEs; use trace_supply_exposure or explicit self-joins. Only QUALIFIED_FLG = 'Y' suppliers count as sources. NDCs here are dashed; strip dashes to join Databricks."
+      instructions: "The BOM is up to 9 levels deep and the Fabric SQL endpoint has no recursive CTEs; use the certified query `trace_supply_exposure` or explicit self-joins. Only QUALIFIED_FLG = 'Y' suppliers count as sources. NDCs here are dashed; strip dashes to join Databricks."
     datasets:
       - name: purchase_orders
         source: ${FABRIC_LAKEHOUSE_NAME}.dbo.PURCH_ORD

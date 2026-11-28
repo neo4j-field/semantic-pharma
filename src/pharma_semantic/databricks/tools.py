@@ -451,7 +451,6 @@ __all__ = [
     "FOREIGN_CATALOGS",
     "MIRRORED",
     "TOOL_NAMES",
-    "UC_DESCRIBE",
     "Context",
     "DatabricksTools",
     "MirroredTool",
@@ -459,10 +458,6 @@ __all__ = [
     "ToolInputError",
     "configure",
     "describe_result",
-    "describe_sql",
-    "docs_sql",
-    "function_sql",
     "is_foreign_object",
-    "literal",
     "tool_handler",
 ]
