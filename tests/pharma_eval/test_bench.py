@@ -20,7 +20,7 @@ from pharma_eval.agent.runner import Runner
 from pharma_eval.records import Arm, Role, append_run, read_runs
 from pharma_semantic.shared.cli_common import EXIT_CONFIG, EXIT_INFRA, EXIT_OK
 
-from ._harness_fakes import ENDPOINTS, PHASE, SECRET, _plan
+from ._harness_fakes import ENDPOINTS, PHASE, QUESTIONS, SECRET, _plan
 from ._harness_fakes import no_credentials as no_credentials
 from ._harness_fakes import prepared_harness as prepared_harness
 from .scores_fixtures import _record
@@ -93,17 +93,10 @@ def _fake_setup(
 def test_phases_run_in_order_and_a_rerun_starts_no_finished_run(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The questions come only from the sealed files, in a folder with no eval/."""
-    sealed, work = tmp_path / "sealed", tmp_path / "work"
-    sealed.mkdir()
-    work.mkdir()
-    entry = "- {{id: {}, category: c, role: FIELD_SALES, question: q, check: c}}\n"
-    text = "version: 1\nholdout: true\nas_of: '2026-10-01'\nquestions:\n"
-    (sealed / "H.yaml").write_text(text + entry.format("Q1") + entry.format("Q2"))
-    files = {"holdout_dir": str(sealed), "holdout_questions": [str(sealed / "H.yaml")]}
     phases = [PHASE | {"questions": ["Q1", "Q2"]}, PHASE | {"name": "P1"}]
-    plan = str(_plan(tmp_path, phases=phases, questions=[], **files))
-    monkeypatch.chdir(work)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "H").write_text("holdout: true\n" + QUESTIONS.read_text())
+    plan = str(_plan(tmp_path, phases=phases, questions=[], holdout_questions=["H"]))
     _fake_setup(root, tmp_path, monkeypatch, "ooo")
     assert bench.main(["run", "--plan", plan]) == EXIT_OK
     rerun = _fake_setup(root, tmp_path, monkeypatch, "")
