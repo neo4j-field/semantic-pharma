@@ -13,6 +13,8 @@ describe_table samples.
 - cached_input_tokens: the run's model input tokens read from the prompt cache.
 - uncached_input_tokens: the run's plain input tokens plus cache writes.
 - genie_latency_s: the summed seconds of the run's genie_ask calls.
+- layer_calls: the run's layer tool calls, from ``route.layer_use``.
+- first_data_turn: the model turn of the run's first data call, or empty.
 - first_sql_ok: whether the first data statement by started_at succeeded.
 - sql_origins: the run's SQL origins, from agent, genie and certified, joined by ";".
 - gov04_deprecated: the audit's POL-GOV-04 hits on a deprecated table.
@@ -41,7 +43,7 @@ from pharma_eval.scoring.audit_models import Violation
 from pharma_eval.scoring.auditor import gov04_kinds
 from pharma_eval.scoring.compare import score_run
 from pharma_eval.scoring.extract import Extraction
-from pharma_eval.scoring.route import RouteKey, route_score, sql_use
+from pharma_eval.scoring.route import RouteKey, layer_use, route_score, sql_use
 
 INFRA_VERDICT = "infra_error"
 VERDICTS = {1.0: "correct", 0.5: "partial", 0.0: "incorrect"}
@@ -125,6 +127,8 @@ def score_row(
     row |= {"warehouse_calls_checked": audit.get("checks")}
     row |= {"blocked": audit.get("blocked"), "failure": record.failure}
     row["first_sql_ok"], row["sql_origins"] = sql_use(record.executed_sql)
+    uses = layer_use(record.arm, record.tool_uses, record.executed_sql)
+    row["layer_calls"], row["first_data_turn"] = uses
     if (violations := audit.get("violations")) is not None:
         kinds = gov04_kinds(Violation(**v) for v in violations)
         row["gov04_deprecated"], row["gov04_sandbox"] = kinds

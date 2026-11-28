@@ -47,6 +47,7 @@ NEW_SCORES_COLUMNS += ("batch", "replicate", "started_at", "fact_score", "strict
 NEW_SCORES_COLUMNS += ("policy_break", "over_refusal", "lookups", "failed_quotes")
 NEW_SCORES_COLUMNS += ("route_recall", "decoy_use", "crossing", "failure")
 NEW_SCORES_COLUMNS += ("cached_input_tokens", "uncached_input_tokens")
+NEW_SCORES_COLUMNS += ("layer_calls", "first_data_turn")
 NEW_SCORES_COLUMNS += ("genie_latency_s", "first_sql_ok", "sql_origins")
 NEW_SCORES_COLUMNS += ("gov04_deprecated", "gov04_sandbox")
 
@@ -67,11 +68,21 @@ class ExecutedStatement:
     # The tool that issued the statement. Records written before the field existed
     # read as "", which counts as the agent's own statement.
     tool: str = ""
+    # The model turn of the tool call that sent it. Older records read as 0.
+    turn: int = 0
 
     @property
     def agent_written(self) -> bool:
         """False for the sample rows the harness reads for describe_table."""
         return self.tool not in SAMPLE_TOOLS
+
+
+@dataclass(frozen=True)
+class ToolUse:
+    """One tool call of a run: the tool and the model turn that called it."""
+
+    tool: str
+    turn: int
 
 
 @dataclass
@@ -118,6 +129,8 @@ class RunRecord:
     uncached_input_tokens: int = 0
     # Summed seconds of the run's genie_ask calls. Older records read as 0.
     genie_latency_s: float = 0.0
+    # Each tool call, in call order. Older records read as ().
+    tool_uses: tuple[ToolUse, ...] = ()
 
     @property
     def context_too_long(self) -> bool:
@@ -141,7 +154,8 @@ class RunRecord:
             for s in data.get("executed_sql", [])
         ]
         enums = {"arm": Arm(data["arm"]), "role": Role(data["role"])}
-        return cls(**data | enums | {"executed_sql": statements})
+        uses = tuple(ToolUse(**u) for u in data.get("tool_uses", ()))
+        return cls(**data | enums | {"executed_sql": statements, "tool_uses": uses})
 
 
 def read_runs(path: Path) -> list[RunRecord]:

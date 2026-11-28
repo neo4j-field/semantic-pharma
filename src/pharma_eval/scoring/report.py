@@ -31,6 +31,7 @@ and outside Holm's correction.
 - Table 14: cross-source runs per arm with a route score and with crossing unknown.
 - Table 20: D minus N by skill and by hop count, with win, tie and loss counts.
 - Table 21: the questions where one of D and N has a strict mean of 1 and one of 0.
+- Table 22: layer calls and turns before the first data call, arms D and N.
 - Table 23: arm D runs with and without a genie_ask call, descriptive.
 """
 
@@ -224,7 +225,7 @@ def _table(header: Sequence[str], body: Sequence[Sequence[Any]]) -> list[str]:
 
 
 def build_report(rows: Rows, tags: Mapping[str, Tags], *, title: str) -> str:
-    """Tables 1 to 7, 9 to 14, 20, 21 and 23, D - N effort, SQL quality and safety."""
+    """Tables 1 to 7, 9 to 14 and 20 to 23, D - N effort, SQL quality and safety."""
     questions, means = _question_means(rows)
     runs = Counter(row["agent"] for row in rows)
     lines = [f"# {title}", "", "## Disclosures", "", NO_KNOWLEDGE_ARM, "", FLOOR, ""]
@@ -262,7 +263,7 @@ def build_report(rows: Rows, tags: Mapping[str, Tags], *, title: str) -> str:
     body = [[n, _ci(m[Arm.DATABRICKS] - m[Arm.NEO4J])] for n, m in effort.items()]
     d_n, groups = _group_tables(questions, means, tags)
     lines += [*_table(["measure", "D - N mean [95% range]"], body), *d_n]
-    lines += _genie_split(_by_arm(rows)[Arm.DATABRICKS])
+    lines += _layer_use(rows) + _genie_split(_by_arm(rows)[Arm.DATABRICKS])
     tagged = np.array([tags[q].w_answerable for q in questions])
     lines += ["", "## Table 3: H1 on the w_answerable questions", ""]
     lines += [W_ONLY.format(int(tagged.sum())), ""]
@@ -321,6 +322,21 @@ def _group_tables(
         if 0 < len(ahead) < len(authors):
             groups += ["", AUTHOR.format(arm, *ahead)]
     return lines, groups
+
+
+def _layer_use(rows: Rows) -> list[str]:
+    """Table 22: per arm D and N, the mean layer calls per run, the mean turns
+    before the first data call over the runs that made one, and the share of runs
+    with no layer call."""
+    body: list[list[Any]] = []
+    by_arm = _by_arm(rows)
+    for arm in (Arm.DATABRICKS, Arm.NEO4J):
+        calls = [int(r["layer_calls"]) for r in by_arm[arm]]
+        turns = [int(t) - 1 for r in by_arm[arm] if (t := r["first_data_turn"])]
+        body.append([arm, _mean(calls), _mean(turns), _mean([c == 0 for c in calls])])
+    lines = ["", "### Table 22: layer use", "", SCORED, "", OUTSIDE, ""]
+    head = ["arm", "layer calls per run", "turns before the first data call"]
+    return lines + _table([*head, "runs with no layer call"], body)
 
 
 def _genie_split(d_runs: Rows) -> list[str]:

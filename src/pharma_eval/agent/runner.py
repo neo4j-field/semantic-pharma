@@ -52,6 +52,7 @@ from pharma_eval.records import (
     ExecutedStatement,
     Role,
     RunRecord,
+    ToolUse,
     append_run,
     read_runs,
 )
@@ -72,7 +73,7 @@ def executed_statements(run: AgentRun, principal: Principal) -> list[ExecutedSta
             who = stmt.get("principal") or principal.name
             when = stmt.get("started_at") or call.started_at
             head = (Platform(stmt["platform"]), stmt["sql"], who, when, source)
-            tail = (stmt.get("rows_returned"), stmt.get("error"), call.name)
+            tail = (stmt.get("rows_returned"), stmt.get("error"), call.name, call.step)
             statements.append(ExecutedStatement(*head, *tail))
     return statements
 
@@ -254,6 +255,7 @@ class Runner:
             uncached_input_tokens=usage.input_tokens
             + usage.cache_creation_input_tokens,
             genie_latency_s=round(secs, 2),
+            tool_uses=tuple(ToolUse(c.name, c.step) for c in run.tool_calls),
         )
 
     def _write(
