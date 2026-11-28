@@ -6,7 +6,7 @@ daz refreshes this sheet at each stage break. The full steps are in the [runbook
 
 ## Cheat sheet: stages and steps
 
-As of 2026-11-28 23:27Z, b2 at 2e46924. The source is `docs/plans/fix-benchmarking-plan.md` on b2, `docs/b2/audit-log.md` for entries newer than the plan's status line, and section 8 of `docs/plans/b2-refinements.md` on main for operator rulings not yet on b2.
+As of 2026-11-28 23:46Z, b2 at 4b52a91. The source is `docs/plans/fix-benchmarking-plan.md` on b2, `docs/b2/audit-log.md` for entries newer than the plan's status line, and section 8 of `docs/plans/b2-refinements.md` on main for operator rulings not yet on b2.
 
 O is offline and L is live. A stage is about 5 hours. At the end of each stage the lead writes `docs/b2/stages/stage-<name>.md`.
 
@@ -14,11 +14,11 @@ O is offline and L is live. A stage is about 5 hours. At the end of each stage t
 |---|---|---|
 | O1 | Design doc. Business spec and cleanup start. | Done |
 | O2 to O6 | Offline build: questions, layers, scorer, runner, cleanup. Live steps ran beside it from O5. | Done. O6 ended in a stop on BLK-29. The O6 kit fix and the stage mypy fix are merged. |
-| O7 | Offline work on the B-9 go rule checks. The live steps, the ic_goal check and the C-4 pilot, wait on BLK-29. | Current. Started 22:47Z. The ic_goal check refused again before sign-in, with no SQL run and $0 spent. |
+| O7 | Offline work on the B-9 go rule checks, and the C-4 pilot live. | Current. Started 22:47Z. BLK-29, BLK-30 and BLK-31 are closed, the ic_goal check passed, and the C-4 pilot is running. |
 | O8 | More offline build, only if it runs long. | Maybe |
 | L1 | C-1 and C-2. | Done, inside the O stages |
 | L2 | C-3. | Done, inside stages O5 and O6 |
-| L3 | C-4 and C-5. | Current, waits on BLK-29 |
+| L3 | C-4 and C-5. | Current. The C-4 pilot is running. |
 | L4 | Removed with C-6. | Removed |
 | L5 | C-7, C-8 and C-9. | Pending |
 | L6 | C-10. | Pending |
@@ -34,12 +34,12 @@ O is offline and L is live. A stage is about 5 hours. At the end of each stage t
 | B-6 | B1 answer schemas. | Done |
 | B-7 | The new scorer. | Done |
 | B-8 | Same knowledge on every arm. | In progress. No one-sided gap is left, and no knowledge reached arm D only through the knowledge pages. The gaps left on both arms wait until after the runs, and the report lists them as knowledge neither arm got. |
-| B-9 | The runner and the report. | In progress. Report tables 17 and 24 merged. The go rule checks for P0 and every section are being built. Tables 15 and 18 wait for the second model runs. |
+| B-9 | The runner and the report. | In progress. Report tables 17 and 24 merged. The go rule checks for P0 and every section are built and in the lead's return check. Tables 15 and 18 wait for the second model runs. |
 | B-10 | Cleanup, one small branch per row. | In progress. In O7 the old B1 run scripts and their tests were deleted, since `pharma-bench run --plan` and the live bench script replace them, and so were the dead test stubs they used. The lint rows are still open. |
 | C-1 | Re-score B1 with the new scorer. | Done |
 | C-2 | Check that federation works, and how fast. | Done |
-| C-3 | Load the warehouses, deploy both layers, reset Aura, first live key check. | Done. The reload and the Aura reset passed, and the deploy counts as done on its four passed calls. The key check gave 35 pass, 4 slow and 9 fail. Seven get a name-case fix with their keys unchanged. Two wait on a data check before C-5 (BLK-26). No question is dropped. |
-| C-4 | Dev pilot on the dev questions. | In progress. The pilot inputs and the fixed live script are in, and BLK-28 is closed. The live run waits on the user to add the role principal keys (BLK-29). |
+| C-3 | Load the warehouses, deploy both layers, reset Aura, first live key check. | Done. The reload and the Aura reset passed, and the deploy counts as done on its four passed calls. The key check gave 35 pass, 4 slow and 9 fail. Seven get a name-case fix with their keys unchanged. Two waited on a data check (BLK-26), which passed at 23:38Z, so they keep their keys. No question is dropped. |
+| C-4 | Dev pilot on the dev questions. | In progress. The role keys are in (BLK-29), and the roles can use the bench warehouse and Genie space (BLK-30). The first try at 23:39Z stopped before any run on a missing local layer compile (BLK-31), with $0 spent. The operator compiled it, and the 24 pilot runs started again at 23:43Z under the $15 cap. |
 | C-5 | Seal the scored questions and record their hash. | Pending |
 | C-6 | Coverage check. | Removed |
 | C-7 | Final deploy and live key check. | Pending |
