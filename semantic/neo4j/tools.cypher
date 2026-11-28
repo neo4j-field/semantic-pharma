@@ -156,6 +156,16 @@ RETURN d.id AS id,
        } AS sql
 ORDER BY id
 
+// name: context_certified
+// The certified queries that read any of the context tables, with their text.
+CYPHER 25
+MATCH (q:CertifiedQuery)-[:READS]->(t:Table)
+WHERE t.fqName IN $tables
+WITH DISTINCT q
+RETURN q.name AS name, q.description AS description, q.inputs AS inputs,
+       q.text AS text
+ORDER BY name
+
 // name: table_descriptions
 // Every table's curated description and warehouse comment. tools.py picks the
 // description when there is one, else the comment, for list_tables and describe_table.

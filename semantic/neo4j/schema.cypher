@@ -112,6 +112,11 @@ CYPHER 25
 CREATE CONSTRAINT report_name_key IF NOT EXISTS
 FOR (n:Report) REQUIRE n.name IS UNIQUE
 
+// name: constraint_certified_query_name_key
+CYPHER 25
+CREATE CONSTRAINT certified_query_name_key IF NOT EXISTS
+FOR (n:CertifiedQuery) REQUIRE n.name IS UNIQUE
+
 // name: constraint_reference_set_name_key
 CYPHER 25
 CREATE CONSTRAINT reference_set_name_key IF NOT EXISTS

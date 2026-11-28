@@ -265,17 +265,8 @@ def test_the_command_uses_one_settings_value_and_one_connection(
     assert host not in printed.out + printed.err
 
 
-def test_the_command_refuses_an_unset_selector(
-    cli_env: CliEnv,
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    connect = cli_env.connect
-    monkeypatch.delenv(INSTANCE_VAR, raising=False)
-    assert main(["reset", "--expect-db-id", DB_ID, "--out", str(tmp_path / "x")]) == 2
-    assert INSTANCE_VAR in capsys.readouterr().err
-    assert connect.calls == []
+def _reset_argv(out: str | None) -> list[str]:
+    return ["reset", "--expect-db-id", DB_ID, *([] if out is None else ["--out", out])]
 
 
 def test_the_command_requires_the_expected_id(
@@ -343,23 +334,11 @@ def test_a_dev_reset_from_another_cwd_into_the_repo_snapshot_dir_is_refused(
     assert not out.exists()
 
 
-def test_a_dev_reset_without_out_is_refused(
-    cli_env: CliEnv,
-    repo_root: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    monkeypatch.setenv(INSTANCE_VAR, "dev")
-    assert main(["reset", "--expect-db-id", DB_ID]) == 2
-    assert _outside(repo_root / SCORED_OUT.parent) in capsys.readouterr().err
-    assert cli_env.connect.calls == []
-    assert not (repo_root / "semantic").exists()
-
-
 @pytest.mark.parametrize(
     "out",
     [
-        "semantic/neo4j/snapshot/layer.cypher",
+        None,  # no out is the scored default
+        "semantic/neo4j/snapshot/layer.cypher",  # under the stand-in repo root
         "./semantic/neo4j/snapshot/layer.cypher",
         "semantic/neo4j/x/../snapshot/layer.cypher",
         "semantic/neo4j/snapshot/dev.cypher",
@@ -367,16 +346,14 @@ def test_a_dev_reset_without_out_is_refused(
     ],
 )
 def test_a_dev_reset_into_the_scored_snapshot_directory_is_refused(
-    out: str,
+    out: str | None,
     cli_env: CliEnv,
     repo_root: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    # Relative outs are relative to the cwd, the stand-in repo root.
     monkeypatch.setenv(INSTANCE_VAR, "dev")
-    argv = ["reset", "--expect-db-id", DB_ID, "--out", out.format(tmp=repo_root)]
-    assert main(argv) == 2
+    assert main(_reset_argv(out and out.format(tmp=repo_root))) == 2
     assert _outside(repo_root / SCORED_OUT.parent) in capsys.readouterr().err
     assert cli_env.connect.calls == []
     assert not (repo_root / "semantic").exists()
@@ -393,31 +370,24 @@ def test_a_dev_reset_writes_an_out_outside_the_scored_directory(
     assert not (repo_root / "semantic").exists()
 
 
-def test_a_scored_reset_without_out_writes_the_snapshot_default(
-    cli_env: CliEnv,
-    repo_root: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    monkeypatch.setenv(INSTANCE_VAR, "scored")
-    assert main(["reset", "--expect-db-id", DB_ID]) == 0
-    snapshot = export(ResetGraph())
-    assert (repo_root / SCORED_OUT).read_text(encoding="utf-8") == snapshot.text
-    assert capsys.readouterr().out.splitlines()[-1] == (
-        f"{snapshot.sha256}  {repo_root / SCORED_OUT}"
-    )
-    assert len(cli_env.connect.calls) == 1
-
-
-def test_a_snapshot_without_out_writes_the_patched_default(
+@pytest.mark.parametrize(
+    "case",
+    [("scored", _reset_argv(None)), (None, ["snapshot"])],
+    ids=["scored-reset", "snapshot"],
+)
+def test_a_run_without_out_writes_the_patched_snapshot_default(
+    case: tuple[str | None, list[str]],
     cli_env: CliEnv,
     repo_root: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     # main builds the parser, so the --out default is read after the patch.
+    selector, argv = case
     monkeypatch.delenv(INSTANCE_VAR, raising=False)
-    assert main(["snapshot"]) == 0
+    if selector:
+        monkeypatch.setenv(INSTANCE_VAR, selector)
+    assert main(argv) == 0
     snapshot = export(ResetGraph())
     assert (repo_root / SCORED_OUT).read_text(encoding="utf-8") == snapshot.text
     assert capsys.readouterr().out.splitlines()[-1] == (
@@ -426,14 +396,16 @@ def test_a_snapshot_without_out_writes_the_patched_default(
     assert len(cli_env.connect.calls) == 1
 
 
+@pytest.mark.parametrize("out", [None, "x"])
 def test_an_unset_selector_is_refused_before_the_out_check(
+    out: str | None,
     cli_env: CliEnv,
     repo_root: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.delenv(INSTANCE_VAR, raising=False)
-    assert main(["reset", "--expect-db-id", DB_ID]) == 2
+    assert main(_reset_argv(out)) == 2
     err = capsys.readouterr().err
     assert INSTANCE_VAR in err
     assert "outside" not in err
@@ -480,22 +452,13 @@ def _refused_out(out: Path, snapshot_dir: Path) -> ResetRefusedError:
         "SEMANTIC/neo4j/snapshot/dev.cypher",
         "semantic/Neo4j/Snapshot/dev.cypher",
         "semantic/neo4j/SNAPSHOT/layer.cypher",
+        "semantic/neo4j/SNAPSHOT/new/dev.cypher",  # a new directory
     ],
 )
 def test_a_dev_out_into_the_snapshot_dir_by_another_case_is_refused(
     out: str, tmp_path: Path, snapshot_dir: Path
 ) -> None:
     refusal = _refused_out(tmp_path / out, snapshot_dir)
-    assert _outside(snapshot_dir) in str(refusal)
-
-
-@pytest.mark.usefixtures("case_insensitive")
-def test_a_dev_out_in_a_new_dir_under_another_case_is_refused(
-    tmp_path: Path, snapshot_dir: Path
-) -> None:
-    out = tmp_path / "semantic/neo4j/SNAPSHOT/new/dev.cypher"
-    assert not out.parent.exists()
-    refusal = _refused_out(out, snapshot_dir)
     assert _outside(snapshot_dir) in str(refusal)
 
 
