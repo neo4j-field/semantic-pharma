@@ -168,6 +168,13 @@ Each entry gives the date and time in UTC, who asks, the question, the options w
   - **Ruling:** daz, settled with toq, chose option (a). daz added `FABRIC_LAKEHOUSE_NAME=SUPPLY_DEMO` to `b2-live.env`. That is the default lakehouse the reload loaded and verified. There is no code change.
   - **Answer, 2026-11-28 about 20:55Z, user:** The user approved the fourth run of `deploy_layers.py`. It also covers the third attempt noted above under BLK-24.
 - 2026-11-28 about 21:05Z BLK-23, user answer: The user agreed with the ruling to skip the knowledge pages. B2's live deploy runs B1's four calls with no pages, and there is no account feature change.
+- 2026-11-28 about 21:20Z C-3 key check, user answer: The user chose the simpler route. The deploy counts as done once its four calls pass, and BLK-21, 23, 24 and 25 close on that, with no fifth deploy run. A failed key check question no longer stops C-3.
+  - **Conversion problems:** The lead rewrites the key SQL in a portable form that gives the same key on DuckDB. The key itself does not change.
+  - **Key mismatches:** The lead drops an isolated mismatch and logs the cause. There is no rekey. If 2 or more mismatches share one live-versus-local data cause, the lead stops and logs a data issue instead of dropping them.
+  - **Blind drops:** The lead sorts every fail and makes every drop before it sees any arm's answers on that question.
+  - **Recheck:** C-7's final deploy and key check recheck every question, and one that still fails or is slow is dropped. C-4 starts beside the fixes.
+  - **Plan change:** This loosens Phase 4's rule that every question passes on the first deploy.
+  - **Stop:** The lead stops, and daz brings it to the user, if more than 6 of the 40 scored questions are dropped, or if the dev set falls below 6. design.md P2 is defined only for n = 8, 7 or 6. These limits came from toq's review, in place of 8 of 48.
 
 ### olliz
 
