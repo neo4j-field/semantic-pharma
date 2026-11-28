@@ -42,6 +42,7 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
   - (a) Turn on knowledge pages for the account. Then tell the lead, and it reruns the deploy as its second and last attempt.
   - (b) Rule the knowledge pages out of B2's arm D. The lead then briefs a branch that leaves the `pages` section out of the live deploy, and reruns the deploy as its second attempt after the merge. The design's knowledge table may then need a line for what arm D loses.
   - (c) Give another route.
+- **Operator ruling, logged 2026-11-28T19:46:17Z:** The operator chose option (b). B2 keeps the knowledge pages out of the live deploy, as B1 did, and there is no account change. B1 ran four deploy calls, `--only build`, `--only metadata`, `--section domains` and `--section genie`, so arm D keeps the knowledge it had in B1. The live script runs the same four calls and stops on the first nonzero exit, then runs the key check. No deploy module code changes. The lead briefed `wp/x-deploy-no-pages`. After it merges and b2 is green, the lead reruns the deploy as the second and last attempt. This entry and BLK-21 close when the deploy and its key check pass.
 
 ### BLK-22 2026-11-28T19:18:32Z The certifi bundle sha256 cannot be recorded: shasum on it is denied
 
