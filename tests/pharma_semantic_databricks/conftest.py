@@ -90,6 +90,7 @@ class PlanGraph:
             "context_products": self._context_products,
             "context_tables": self._context_tables,
             "context_decisions": self._context_decisions,
+            "context_certified": self._context_certified,
             "policy_roles": self._policy_roles,
             "policy_tables": self._policy_tables,
             "policy_rules": self._policy_rules,
@@ -304,6 +305,14 @@ class PlanGraph:
         assert not self.nodes("DecisionTrace"), "PlanGraph models no decisions"
         return []
 
+    def _context_certified(self, params: Row) -> list[Row]:
+        return [
+            {"name": key, **{k: q[k] for k in ("description", "inputs", "text")}}
+            for key, q in self.nodes("CertifiedQuery").items()
+            if set(params["tables"])
+            & set(self.ends("READS:CertifiedQuery->Table", key))
+        ]
+
     def _policy_roles(self, _: Row) -> list[Row]:
         return [{"role": name} for name in sorted(self.nodes("Role"))]
 
@@ -345,12 +354,18 @@ class PlanGraph:
 
 
 @pytest.fixture(scope="session")
-def arm_n(ctx: BuildContext) -> NeoTools:
-    """Arm N's tools over a graph that answers from the arm N load plan."""
+def arm_n_plan(ctx: BuildContext) -> LoadPlan:
+    """The arm N load plan for the catalog and the knowledge."""
     graph_plan = LoadPlan()
     compile_catalog(graph_plan, ManifestCatalogReader(ctx.manifest), ctx.kb)
     compile_semantics(graph_plan, ctx.kb)
-    return NeoTools(PlanGraph(graph_plan))
+    return graph_plan
+
+
+@pytest.fixture(scope="session")
+def arm_n(arm_n_plan: LoadPlan) -> NeoTools:
+    """Arm N's tools over a graph that answers from the arm N load plan."""
+    return NeoTools(PlanGraph(arm_n_plan))
 
 
 RFC_1034_LABEL = re.compile(r"[a-z]([a-z0-9-]{0,61}[a-z0-9])?")

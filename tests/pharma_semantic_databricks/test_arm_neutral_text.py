@@ -27,10 +27,9 @@ ARM_N_TOOLS = re.compile(
     r"|check_policy)\b(?!\.\w|\(| function)"
 )
 SHARED_KNOWLEDGE = (
-    # BR-LEAD-01 and the supply domain instructions in semantic/shared/knowledge
-    # name a tool both arms have under this name. Both arms read these words.
-    "Use get_lead_times for the stage durations",
-    "use trace_supply_exposure or explicit self-joins",
+    # The supply knowledge names a certified query by its file name, which is
+    # also arm D's function name. Both arms read these words.
+    "the certified query `trace_supply_exposure`",
 )
 SQL_TEXT = re.compile(r"'(?:[^'\\]|\\.|'')*'|--[^\n]*")
 
@@ -100,7 +99,7 @@ def test_the_scan_sees_each_kind_of_arm_n_mention() -> None:
         "WHERE r.set_name = get_reference.set_name",
         "Use uc_get_reference.",
         "The check_policy function reads it.",
-        "Supply recovers at the DC. Use get_lead_times for the stage durations.",
+        "Walk the BOM; use the certified query `trace_supply_exposure`.",
     ):
         assert not _findings(text), text
 

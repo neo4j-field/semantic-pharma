@@ -14,6 +14,7 @@ from pharma_semantic.neo4j.build import BuildInputs, build_plan
 from pharma_semantic.neo4j.catalog import table_aliases
 from pharma_semantic.neo4j.model import NODE_KEYS, LoadPlan, PlanError
 from pharma_semantic.neo4j.reference import ReferenceDataError
+from pharma_semantic.shared.certified import load_certified
 from pharma_semantic.shared.knowledge import load_knowledge
 from pharma_semantic.shared.manifest import Manifest
 
@@ -169,6 +170,22 @@ def test_reference_rows_and_decision_trace(plan: LoadPlan) -> None:
     assert used["DataProduct"] == ["supply-network"]
     assert plan.has_node("LeadTime", "material:RM-221")
     assert plan.has_node("LeadTime", "type:FILL")
+
+
+def test_each_certified_query_is_a_node_that_reads_its_tables(plan: LoadPlan) -> None:
+    for q in load_certified():
+        want = {"description": q.description, "text": q.text, "inputs": [*q.inputs]}
+        assert plan.nodes["CertifiedQuery"][q.name]["props"] == want, q.name
+    reads: dict[str, list[str]] = {}
+    for r in plan.rel_rows("READS:CertifiedQuery->Table"):
+        reads.setdefault(r["start"], []).append(r["end"])
+    bom = ["SUPPLY_DEMO.dbo.BOM", "SUPPLY_DEMO.dbo.MATERIAL"]
+    assert reads == {
+        "shortest_bom_path": bom,
+        "trace_supply_exposure": [*bom, "SUPPLY_DEMO.dbo.MATERIAL_NDC_XREF",
+                                  "SUPPLY_DEMO.dbo.SUPPLIER_MATERIAL",
+                                  "pharma_demo.core.product"],
+    }  # fmt: skip
 
 
 def test_plan_holds_no_source_rows(inputs: BuildInputs, plan: LoadPlan) -> None:
