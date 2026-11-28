@@ -641,7 +641,7 @@ def mix_fails(half: str, column: str, questions: list[Question]) -> list[str]:
         ],
     )
     for group, items in (("scored", scored), ("dev", dev)):
-        levels = Counter(q.difficulty for q in items)
+        levels = Counter[str](q.difficulty for q in items)
         fails += tally(half, group, LEVELS[group], levels)
     kinds = Counter(f"{q.skill} {policy_kind(q)}" for q in scored)
     fails += tally(half, "policy", POLICY_KINDS[column], kinds)

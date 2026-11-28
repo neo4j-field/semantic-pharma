@@ -105,6 +105,7 @@ TOKENS = {
 }
 LEVELS = {"e": "easy", "m": "medium", "h": "hard"}
 SIDES = {"d": ["databricks"], "f": ["fabric"]}
+PARTS = ("ref", "ref-2", "ref-3", "mis-1", "mis-2", "hop-1", "hop-2", "hop-3", "hop-4")
 
 
 def _spec(token: str) -> dict[str, object]:
@@ -154,7 +155,7 @@ def _question(folder: Path, half: str, qid: str, **changes: object) -> None:
     as its id."""
     data = QUESTION | {"id": qid} | ROWS.get(qid, {}) | changes
     _write(folder / half / "questions" / f"{qid}.yaml", data, str(data["id"]))
-    for part in "ref ref-2 ref-3 mis-1 mis-2 hop-1 hop-2 hop-3 hop-4".split():
+    for part in PARTS:
         _sql(folder / half / "sql" / f"{data['id']}.{part}.sql")
 
 
