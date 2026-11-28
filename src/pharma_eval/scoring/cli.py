@@ -91,8 +91,7 @@ def cmd_extract(args: argparse.Namespace) -> int:
     if len(todo) > (cap := args.max_calls):
         raise ConfigError(f"{len(todo)} runs to extract, more than --max-calls {cap}")
     harness = load_harness_config(args.config_dir / "harness.yaml")
-    llm = _messages_client(harness)
-    scrubber = Scrubber.load(SCRUB)
+    llm, scrubber = _messages_client(harness), Scrubber.load(SCRUB)
     failed = 0
     with out_path.open("a", encoding="utf-8") as handle:
         for record in todo:
@@ -123,9 +122,7 @@ def cmd_audit(args: argparse.Namespace) -> int:
     history = None if (h := args.query_history_csv) is None else _history_csv(h)
     auditor = Auditor()
     rows = []
-    for record in runs(args.results_dir):
-        if record.infra_error:
-            continue
+    for record in (r for r in runs(args.results_dir) if not r.infra_error):
         transcript = load_transcript(args.results_dir / record.transcript_path)
         rows.append(audit_transcript(transcript, auditor, history).to_dict())
     count = write_jsonl(args.results_dir / "audit.jsonl", rows)
@@ -170,9 +167,7 @@ def cmd_holdout_audit(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        prog="pharma-score", description=__doc__.split("\n")[0]
-    )
+    parser = argparse.ArgumentParser("pharma-score", description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
 
     def batch(p: argparse.ArgumentParser, *, key: bool = True) -> None:

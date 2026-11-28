@@ -86,19 +86,15 @@ def test_statements_keep_their_tool_and_old_ones_count_as_the_agents(
     tmp_path: Path,
 ) -> None:
     path = tmp_path / "runs.jsonl"
-    record = replace(
-        _record("a"),
-        executed_sql=[_statement("describe_table", "SELECT * FROM t LIMIT 3")],
-    )
-    append_run(path, record)
+    sample = _statement("describe_table", "SELECT * FROM t LIMIT 3")
+    append_run(path, record := replace(_record("a"), executed_sql=[sample]))
     old = json.loads(record.to_json())
     del old["executed_sql"][0]["tool"], old["stop_reason"]
     path.write_text(path.read_text() + json.dumps(old) + "\n")
     new, legacy = read_runs(path)
-    assert new.executed_sql[0].tool == "describe_table"
-    assert not new.executed_sql[0].agent_written
-    assert legacy.executed_sql[0].tool == ""
-    assert legacy.executed_sql[0].agent_written
+    [n], [o] = new.executed_sql, legacy.executed_sql
+    assert (n.tool, n.agent_written) == ("describe_table", False)
+    assert (o.tool, o.agent_written) == ("", True)
     assert (legacy.stop_reason, legacy.context_too_long) == ("", False)
 
 
@@ -177,6 +173,9 @@ TABLE_DOCS = "SELECT name FROM pharma_semantic.tools.table_docs('supply_demo.dbo
 DOCS = _statement("uc_describe", TABLE_DOCS, error="E")
 GENIE = _statement("genie_ask", READ, 2, source="genie")
 UC = _statement("uc_trace_supply_exposure", UC_CALL)
+FAILED = [_statement("run_sql", READ, 5), _statement("describe_table", READ)]
+FAILED += [_statement("run_sql", "DESCRIBE TABLE pharma_demo.core.product", 2)]
+FAILED += [_statement("run_sql", READ, 3, error="TABLE_NOT_FOUND")]
 
 
 def _sent(*statements: ExecutedStatement, arm: Arm = Arm.WAREHOUSE) -> RunRecord:
@@ -193,15 +192,7 @@ def _fails_first(sql: str) -> RunRecord:
         (_run(), "- - 0 0"),
         (_fails_first("SELECT brand_nm FROM product"), "false agent 0 0"),
         (_fails_first("SELECT brand_nm FROM ("), "false agent 0 0"),
-        (
-            _sent(
-                _statement("run_sql", READ, 5),
-                _statement("describe_table", READ),
-                _statement("run_sql", "DESCRIBE TABLE pharma_demo.core.product", 2),
-                _statement("run_sql", READ, 3, error="TABLE_NOT_FOUND"),
-            ),
-            "false agent 0 0",
-        ),
+        (_sent(*FAILED), "false agent 0 0"),
         (_sent(GENIE, UC, arm=Arm.DATABRICKS), "true certified;genie 0 0"),
         (_run("SELECT * FROM core.pyr_shr_wk_old"), "true agent 1 0"),
         (_run("SELECT * FROM pharma_demo.sandbox.x"), "true agent 0 1"),
@@ -363,6 +354,12 @@ EDGES += "h4-policy fact-and-old-score by-group by-author two-warnings d-against
 EDGES += "disagree-ends disagree-none drift-flag drift-no-flag three-sections "
 EDGES += "missing-pair failed-runs missing-route-scores"
 PAIRS = [[0, 0]] * 40
+EQUIVALENT = {"W": ZERO, "D": _halves(TWENTIETH, [0]), "N": _halves([0], TWENTIETH)}
+INCONCLUSIVE = {"W": ZERO, "D": _halves([1], [0]), "N": _halves([0], [1])}
+TIE = "| D - W | 0.000 [0.000, 0.000] | 1.0000 | 1.0000 | fail | 0 | 40 | 0 |"
+DIFFERENT = '"different". The 90% range is [1.000, 1.000], against the margin of '
+DIFFERENT += "plus or minus 0.10. Arm D leads."
+MARGIN = '"different but within the margin". The 90% range is [0.050, 0.050]'
 # D and N disagree on S01-S10 and S40 only. N has half of S21-S30.
 DN = {"W": ZERO, "D": _halves([1], [0]), "N": [*ZERO[:10], *[[1]] * 10]}
 DN["N"] += [[1, 0]] * 10 + ZERO[:9] + [[1]]
@@ -386,35 +383,15 @@ def _sim() -> str:
 @pytest.mark.parametrize(
     ("produce", "want"),
     [
-        (
-            lambda: _report({"W": [[1, 0]] * 40, "D": [[0, 1]] * 40, "N": ZERO}),
-            "| D - W | 0.000 [0.000, 0.000] | 1.0000 | 1.0000 | fail | 0 | 40 | 0 |",
-        ),
+        (lambda: _report({"W": [[1, 0]] * 40, "D": [[0, 1]] * 40, "N": ZERO}), TIE),
         (
             lambda: _report({"W": [[1, F1]] * 40, "D": ZERO, "N": ZERO}),
             "| W | 40 | 80 | 0.500 [0.500, 0.500] |",
         ),
-        (
-            lambda: _report({"W": ZERO, "D": [[1]] * 40, "N": ZERO}),
-            '"different". The 90% range is [1.000, 1.000], against the margin of '
-            "plus or minus 0.10. Arm D leads.",
-        ),
-        (
-            lambda: _report({"W": ZERO, "D": [TWENTIETH] * 40, "N": ZERO}),
-            '"different but within the margin". The 90% range is [0.050, 0.050]',
-        ),
-        (
-            lambda: _report(
-                {"W": ZERO, "D": _halves(TWENTIETH, [0]), "N": _halves([0], TWENTIETH)}
-            ),
-            '"equivalent"',
-        ),
-        (
-            lambda: _report(
-                {"W": ZERO, "D": _halves([1], [0]), "N": _halves([0], [1])}
-            ),
-            '"inconclusive"',
-        ),
+        (lambda: _report({"W": ZERO, "D": [[1]] * 40, "N": ZERO}), DIFFERENT),
+        (lambda: _report({"W": ZERO, "D": [TWENTIETH] * 40, "N": ZERO}), MARGIN),
+        (lambda: _report(EQUIVALENT), '"equivalent"'),
+        (lambda: _report(INCONCLUSIVE), '"inconclusive"'),
         (
             lambda: " ".join(f"{p:.2f}" for p in holm([0.04, 0.02, 0.03])),
             "0.06 0.06 0.06",
@@ -550,8 +527,8 @@ def _sim() -> str:
         (
             _sim,
             "## Table 14: missing Genie route scores\n\nQuestion set: Cross-source.\n\n"
-            "| arm | runs with a route score | crossing unknown |\n|---|---|---|\n| W | "
-            "19 | 0 |\n| D | 10 | 10 |\n| N | 40 | 0 |\n\n## Table 4",
+            "| arm | runs with a route score | crossing unknown |\n|---|---|---|\n| W |"
+            " 19 | 0 |\n| D | 10 | 10 |\n| N | 40 | 0 |\n\n## Table 4",
         ),
     ],
     ids=EDGES.split(),
@@ -592,10 +569,8 @@ def _run_batch(root: Path, holdout_yaml: Path, results: Path) -> None:
     """The run step, offline: arm W on Q1, H1, H2 and H3 through the Runner, with
     recorded model turns and a fake SQL backend. H3 queries its must_not_use table."""
     restricted = "SELECT * FROM pharma_demo.raw_3p.pathpt_lvl"
-    questions = [
-        load_questions(root / "eval/questions/questions.yaml").by_id("Q1"),
-        *load_questions(holdout_yaml, holdout=True).questions,
-    ]
+    questions = [load_questions(root / "eval/questions/questions.yaml").by_id("Q1")]
+    questions += load_questions(holdout_yaml, holdout=True).questions
     answer = [text_response("answer")]
     turns = {q.question: answer for q in questions}
     turns["Holdout governance question"] = [

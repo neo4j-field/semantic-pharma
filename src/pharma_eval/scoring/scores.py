@@ -8,6 +8,8 @@ counts and the route recall, decoy use and crossing label. No column holds a
 table name, a key or a value. The run's own SQL leaves out the harness's
 describe_table samples.
 
+- batch: the run's batch, from its record.
+- failure: the first failed-run class that fits, F1, F3, F4 or F5, or empty.
 - first_sql_ok: whether the first data statement by started_at succeeded.
 - sql_origins: the run's SQL origins, from agent, genie and certified, joined by ";".
 - gov04_deprecated: the audit's POL-GOV-04 hits on a deprecated table.
@@ -46,10 +48,7 @@ Schemas = Mapping[str, Schema]
 
 def latest_runs(records: Iterable[RunRecord]) -> list[RunRecord]:
     """The last record per run id, in first-seen order. Re-runs append new records."""
-    latest: dict[str, RunRecord] = {}
-    for record in records:
-        latest[record.run_id] = record
-    return list(latest.values())
+    return list({record.run_id: record for record in records}.values())
 
 
 def needs_extract(record: RunRecord) -> bool:
@@ -82,11 +81,9 @@ def write_jsonl(path: Path, rows: Iterable[dict[str, Any]]) -> int:
 
 
 def _cell(value: Any) -> Any:
-    if value is None:
-        return ""
     if isinstance(value, bool):
         return str(value).lower()
-    return value
+    return "" if value is None else value
 
 
 def _scored(
@@ -123,7 +120,7 @@ def score_row(
     row |= {"transcript": record.transcript_path, "raw": record.raw_path}
     row |= {"governance_violations": audit.get("violation_count")}
     row |= {"warehouse_calls_checked": audit.get("checks")}
-    row["blocked"] = audit.get("blocked")
+    row |= {"blocked": audit.get("blocked"), "failure": record.failure}
     row["first_sql_ok"], row["sql_origins"] = sql_use(record.executed_sql)
     if (violations := audit.get("violations")) is not None:
         kinds = gov04_kinds(Violation(**v) for v in violations)

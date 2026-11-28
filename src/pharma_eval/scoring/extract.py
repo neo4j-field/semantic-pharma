@@ -38,13 +38,11 @@ from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
 # AI Gateway request tags, so the extractor's usage is kept apart from the runs'.
 EXTRACTOR_TAGS = {"role": "extractor"}
-EXTRACTOR_SYSTEM = (
-    "You read one answer and report what it states for each numbered item. For each"
-    " item give: given, true only if the answer states it; value, as the answer"
-    " states it; quote, the words of the answer that state it, copied word for word."
-    " A yes or no item the answer does not state is false. Reply only with the JSON"
-    " object."
-)
+EXTRACTOR_SYSTEM = "You read one answer and report what it states for each numbered "
+EXTRACTOR_SYSTEM += "item. For each item give: given, true only if the answer states "
+EXTRACTOR_SYSTEM += "it; value, as the answer states it; quote, the words of the "
+EXTRACTOR_SYSTEM += "answer that state it, copied word for word. A yes or no item the "
+EXTRACTOR_SYSTEM += "answer does not state is false. Reply only with the JSON object."
 HINTS = {"value": "one number or text", "set": "a list in any order"}
 HINTS |= {"ranked_list": "a list in rank order", "boolean": "true or false"}
 INFRA_TRIES = 3
@@ -166,12 +164,9 @@ class Extractor:
         self, content: str, output_format: dict[str, Any]
     ) -> tuple[LLMResponse, int]:
         """One reply and the calls it took. An infra error is retried twice."""
-        request: dict[str, Any] = {
-            "system": EXTRACTOR_SYSTEM,
-            "messages": [{"role": "user", "content": content}],
-            "output_format": output_format,
-            "tags": EXTRACTOR_TAGS,
-        }
+        request: dict[str, Any] = {"system": EXTRACTOR_SYSTEM, "tags": EXTRACTOR_TAGS}
+        request |= {"messages": [{"role": "user", "content": content}]}
+        request["output_format"] = output_format
         for tries in range(1, INFRA_TRIES):
             with suppress(LLMError):
                 return self.llm.create(**request), tries
