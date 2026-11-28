@@ -9,8 +9,9 @@ Databricks and ``supply_demo`` on Fabric. A lookup is not a read.
 
 A statement is a certified query use when its tree, with identifiers case-folded,
 equals a certified ``.sql`` file's tree, where each parameter matches any literal.
-A call to the UC function named after the file is a use too. A use reads every
-table in its file. Route recall is the share of tables of record read, or None
+A call to the UC function named after the file is a use too, and every other
+table that statement names is a read of its own. A use reads every table in its
+file. Route recall is the share of tables of record read, or None
 when the key lists none. Decoy use is whether any decoy was read. The crossing
 label is the first that fits: "unknown" when Genie reported no SQL, "certified
 only", "certified plus SQL", "one federated query", "several queries", "did not
@@ -92,11 +93,12 @@ def _norm(tree: exp.Expr) -> exp.Expr:
 
 
 def _tables(tree: exp.Expr, platform: Platform) -> frozenset[str]:
-    """Qualified names of the tables a tree names; CTE names have no schema."""
+    """Qualified names of the tables a tree names; CTE names have no schema and
+    a table function call is not a table."""
     return frozenset(
         ".".join((t.catalog or CATALOGS[platform], t.db, t.name)).casefold()
         for t in tree.find_all(exp.Table)
-        if t.db
+        if t.db and not isinstance(t.this, exp.Anonymous)
     )
 
 
@@ -132,16 +134,13 @@ def _same(pattern: object, node: object) -> bool:
     return pattern == node
 
 
-def _use(tree: exp.Expr) -> _Certified | None:
-    calls = {
+def _calls(tree: exp.Expr) -> set[str]:
+    """The names of the table functions a tree calls in its FROM."""
+    return {
         t.this.name.casefold()
         for t in tree.find_all(exp.Table)
         if isinstance(t.this, exp.Anonymous)
     }
-    norm = _norm(tree)
-    return next(
-        (c for c in _certified() if c.name in calls or _same(c.tree, norm)), None
-    )
 
 
 def _crossing(uses: bool, other: list[frozenset[str]]) -> str:
@@ -173,10 +172,13 @@ def route_score(
         for tree in _statements(statement.sql):
             if _uses(tree)[0]:
                 continue
-            if (cert := _use(tree)) is not None:
-                used.append(cert.tables)
-            else:
-                other.append(_tables(tree, statement.platform))
+            norm = _norm(tree)
+            if same := [c.tables for c in _certified() if _same(c.tree, norm)]:
+                used += same
+                continue
+            calls = _calls(tree)
+            used += [c.tables for c in _certified() if c.name in calls]
+            other.append(_tables(tree, statement.platform))
     read = frozenset().union(*used, *other)
     record = [t for tables in route_key.tables_of_record.values() for t in tables]
     recall = sum(t in read for t in record) / len(record) if record else None
