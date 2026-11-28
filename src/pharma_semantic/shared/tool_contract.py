@@ -183,6 +183,15 @@ ARM_D_FIXED_TOOL_SCHEMAS: dict[str, ToolSchema] = {
             ["object"],
         ),
     ),
+    "uc_shortest_bom_path": ToolSchema(
+        "Get the stages of the shortest current bill of materials path from a "
+        "material to a finished good: one row per stage with the step, the material, "
+        "its name and its type.",
+        _object_schema(
+            {"material_id": {"type": "string"}, "finished_good": {"type": "string"}},
+            ["material_id", "finished_good"],
+        ),
+    ),
 }
 """Arm D's tools that do not mirror an arm N tool."""
 

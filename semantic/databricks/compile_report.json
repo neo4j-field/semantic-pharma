@@ -30,7 +30,7 @@
       "metric_views": 10,
       "sql_snippets": 6,
       "tables": 30,
-      "text_instruction_chars": 13552
+      "text_instruction_chars": 13568
     },
     "dev_examples": [
       "DEV01",
@@ -167,11 +167,7 @@
     {
       "object": "pharma_semantic.metrics.paid_rate_rep_v1",
       "reason": "Unratified variant. It is compiled but kept out."
-    },
-    {
-      "object": "functions_bounded",
-      "reason": "Fallback only. It replaces the recursive functions if needed."
     }
   ],
-  "snapshot": "sha256:4ff4b40882021b2de0a6a44e133fcef4aa16a1a507e46f00b8fddb173f97b7e4"
+  "snapshot": "sha256:9e1a3f5c7898afae3472fcfefa41e39a57991cfd30674e5d30506122e80833a7"
 }

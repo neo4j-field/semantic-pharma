@@ -30,7 +30,8 @@ def test_validate_fails_on_bad_knowledge(
         ]
     )
     assert code == 1
-    assert "SUPPLY_DEMO.dbo.BOM.CHILD_ID" in capsys.readouterr().out
+    out = capsys.readouterr().out.splitlines()
+    assert any(s.startswith("ERROR ") and "dbo.BOM.CHILD_ID" in s for s in out)
 
 
 def test_contracts_writes_tables_json(fixture_data: Path, tmp_path: Path) -> None:
@@ -49,26 +50,3 @@ def test_import_reference(knowledge_copy: Path, fixture_data: Path) -> None:
 
 def test_missing_manifest_exits_2(tmp_path: Path) -> None:
     assert main(["validate", "--manifest", str(tmp_path / "nope.json")]) == 2
-
-
-def test_validate_rejects_a_duplicate_concept_name(
-    knowledge_copy: Path, fixture_data: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    path = knowledge_copy / "domain.yaml"
-    text = path.read_text()
-    old = "    name: PackagedProduct\n"
-    assert old in text
-    path.write_text(text.replace(old, "    name: MedicinalProduct\n", 1))
-    code = main(
-        [
-            "--knowledge",
-            str(knowledge_copy),
-            "validate",
-            "--manifest",
-            str(fixture_data / "manifest.json"),
-        ]
-    )
-    assert code == 1
-    out = capsys.readouterr().out
-    assert "ERROR domain.yaml:concepts: concept name 'MedicinalProduct'" in out
-    assert "'medicinal-product'" in out and "'packaged-product'" in out

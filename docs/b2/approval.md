@@ -71,25 +71,11 @@ The script refuses any other ug or Codex version. An update during B2 is a stop 
 
 ## Lead
 
-The lead runs Claude `opus` at effort `high`, in `dontAsk` mode with project settings only. The launch script starts it through `ug claude`, at the ug path and version in the table above. ug checks the Databricks login, then execs `claude` in the same process. Every Claude flag goes after `--`, so ug reads none of them. `setup`, `start` and every lead resume refuse when `ug --version` is not the pinned version. The lead's environment holds the Databricks token that ug sets, the same as a Codex run.
+The lead runs Claude `opus` at effort `high`, in `dontAsk` mode with project settings only. The launch script starts `claude` directly, with no ug, through `/usr/bin/env -u VIRTUAL_ENV`, so no subagent's `uv run` sees the lead's `.venv`. The lead uses the operator's own Claude login. Codex still runs through ug, at the version in the table above.
 
-## Flag settings file
+## Managed settings file
 
-`ug claude` rewrites `~/.claude/ucode-settings.json` at each launch and passes it to Claude as `--settings`. The file holds the AI Gateway login. The launch script passes no `--settings` of its own. With one, ug would merge both files and pass the result inline, where `ps` shows it. On a launch from a terminal, ug also mirrors the file into the OS-managed file `/Library/Application Support/ClaudeCode/managed-settings.json`. Claude loads that file in every session, whatever `--setting-sources` says. This list holds the key paths of both files, never their values. `setup`, `start` and every lead resume refuse when either file's key paths differ from this list, or when either holds `hooks`, `permissions.allow`, `permissions.defaultMode` or `permissions.additionalDirectories`. A list counts as one value, so a new deny rule changes no key path. They also refuse when the two files' text differs. ug would then ask for a sudo password in the lead's pane, and the lead would stall. The operator syncs them by running `ug claude` once in a terminal. Neither file's hash is pinned, so a rotated header does not stop the launch.
-
-- `apiKeyHelper`
-- `env`
-- `env.ANTHROPIC_BASE_URL`
-- `env.ANTHROPIC_CUSTOM_HEADERS`
-- `env.ANTHROPIC_DEFAULT_HAIKU_MODEL`
-- `env.ANTHROPIC_DEFAULT_OPUS_MODEL`
-- `env.ANTHROPIC_DEFAULT_SONNET_MODEL`
-- `env.CLAUDE_CODE_API_KEY_HELPER_TTL_MS`
-- `env.CLAUDE_CODE_USE_GATEWAY`
-- `env.ENABLE_PROMPT_CACHING_1H`
-- `env.ENABLE_TOOL_SEARCH`
-- `permissions`
-- `permissions.deny`
+Claude loads the OS-managed file `/Library/Application Support/ClaudeCode/managed-settings.json` in every session, whatever `--setting-sources` says. `setup`, `start` and every lead resume pass when the file is absent. When it is present, they refuse when it holds `hooks`, `permissions.allow`, `permissions.defaultMode`, `permissions.additionalDirectories`, `disableAllHooks`, `apiKeyHelper`, `env.ANTHROPIC_BASE_URL` or `env.CLAUDE_CODE_USE_GATEWAY`, or anything under them, or when it cannot be read as JSON. The last four would turn off the guard or send the lead through the AI Gateway, which a `ug claude` run puts back in the file. The check reads key paths only, never values. Nothing pins the claude version, so `start` and every resume add a line with `claude --version` to `runs-local/b2/launch.log`.
 
 ## Line budgets
 
@@ -135,35 +121,35 @@ The holdout questions and keys never enter git. The tag manifest pins the hash o
 Each line is `<sha256>  <path>`, with the path relative to the B2 worktree. The guard and kit tests `tests/scripts/test_b2_*.py` are pinned, so a builder cannot weaken them, and the launch script refuses a `test_b2_` file with no line here. The live scripts other than `scripts/live/guard.py` are not pinned, because their bodies merge later under review.
 
 ```
-eec89683cc01e4da16b67abd0e3137a4670b9fbb6fbe183f8f95180e3af5eb19  CLAUDE.md
-bc8aad90e1709b653d78d6576676fb6f717c19de89275e327c67457afd3dd061  .claude/settings.json
+6c4ce759d8bf186e6e8c61c140b1e6be76e7215e6221252ef792dd068ca21a41  CLAUDE.md
+2b47ed7f1c5d027b1e55c4ae15f00b9af1d490c1582fab8eb7a2baf5b95892f5  .claude/settings.json
 cc4f6cede7ca5ca61ac061ed6a8223509f25d70061e94b9e9077bf7758570acb  .claude/hooks/guard_bash.py
-577d376d682d5abc2b274602f0353726e8b4cc466a867a174caf773ac5bbc4a0  .claude/hooks/guard_rules.py
-97a534ad8030ad275849c6681d30ee084bd6ed94f3e05893d12fafa9bdc5a5c1  .claude/hooks/make_worktree.py
+a932601db0a54f5846d75c604c49b06bc4a81853867b64b9d979a060e921782a  .claude/hooks/guard_rules.py
+202eae87f15609256bf22e523ebf867e9aab0643431ed73251c03daa2ccc1cbe  .claude/hooks/make_worktree.py
 cf8f04e437b5869699731606773bcf738072c92515aae4ec8f93a1ed326eb793  .claude/hooks/notify.py
-4ddc20b1f8cf8aacdf23b16cd0200f91a2740d55703c5ca4081062e7f2eb4b31  .claude/agents/builder.md
+b39b2196fb8f6dd37ab0873ada07dd5c386154280c72530be9ac74424c6a5528  .claude/agents/builder.md
 fb5744218f3022a42795ab8514f382fc7a55673432e4d7dcfc17a87ba64087fe  .claude/agents/key-checker.md
 42b2b6efbdc986e99f29d5798b80d800a168bbb8919bbd3f9ef9fe40c3722698  .claude/agents/question-author.md
-488cc31c9277ff923da13ff5eaa0d6cc4242f2d405b38ef057f3d0a93587aca4  .claude/agents/reviewer.md
-2edd76ff98264f88f1cd38cd23f06068f625e0d672ec5de1d73e3c94c1e1bbdb  .claude/personas/lead.md
+cb0c4d0a3071e607190d863daba92ff20ffc7b3962a4333f183a6252cbe33a0b  .claude/agents/reviewer.md
+e65a05c67625644dedfce885b957f8d8e64544484187bed395900bc09ef74f32  .claude/personas/lead.md
 214e1220ec6f3122722adbf7b746917a850f9b1beb745f629a54a0755872eb2f  .claude/skills/no-emdash/SKILL.md
 32fa5c5f59d67e872b054223781b2c65873a7823059835ebb75dd8d3efe9d062  .claude/skills/python-focus/SKILL.md
-aa505a66546030b10862f42ffc329e2ad8b01bf94bc6421df53641bb666a6c7d  .github/workflows/b2.yml
+445d94321082ae0772f84b8676262dbce2299d216c74ed79af5d2ed01d2551f1  .github/workflows/b2.yml
 b8c157b3da3816a24c7730089444432483e3c965c327a6e196040007b95a8f50  scripts/b2/codex-readcheck.sh
 085c7d23622c673eca6b5d53b80f7ce8d61ec96254179f07ddad9edc577e98ff  scripts/b2/codex-run.sh
-fbc307938d44c41f6f320b701fdfa839d7aefb3053bc8476288ef8c0ecbbc854  scripts/b2/ci_wait.py
+226864b18977c0f2db11f60b85308791a975048f9011dd975d9ad764bc266cf7  scripts/b2/ci_wait.py
 238dd44e607719efa885213721d1e15771c4e90febb4a8051a817b676b6e5360  scripts/b2/duck.py
-853c7838b26c3f130e607d2e6b12a229a1d94a80536bd7183856970b456e2e33  scripts/b2/fast_checks.py
-7a55cff7b8d1a1bc7dd02eb62a7f4a525af59617542f7d8f6b183f65f614af13  scripts/b2/launch.py
+f3696ed53b65774d21ba49a71bb158019c7c8ce153c6db729f79c3d15c50bf29  scripts/b2/fast_checks.py
+278cf03a1ac18150fe0442dc8278a2cda0ebf6eb27a0d54f9bf0d6c28208ebcc  scripts/b2/launch.py
 c79e82aa0c80b0d19b8b4e7f73b275b846465902b7e3fcfe364fb1045b2f10e9  scripts/b2/wait_b1.py
-2fb77a1269729f18568bbdb6c41f1671794ddf5fddd640623436bbfe53212944  scripts/b2/watcher.py
+7c050677515206d4cd80805d16421a1b72a94d6e6e12bf6195ecb6478ffaa8c3  scripts/b2/watcher.py
 9a931feb5e1779a32f7670c25871791e0239a97c55a39b35a41af61abeb9b8b3  scripts/b2/worktree.py
 f3b6eaf83ae898916fe451053df6f51e79ce17506ce7885da381cb7d575ef078  scripts/live/guard.py
 9f89538bf246a8add5e55dedb6bb2469d9c89aebd95a61e1b0b0d994369b07f1  tests/scripts/test_b2_codex_scripts.py
-5010f06857f777338e5047e81aecdd7d933a184a7e175f43db93b156678af5a3  tests/scripts/test_b2_ci_wait.py
+27b7fe23c672f40e6e5217db188788bba7d8bd8a38ff6eba321874074ec6830c  tests/scripts/test_b2_ci_wait.py
 0595d9a497b973b2c074e896a1c9be61ca93eeda239118d0f2836f2ed4881baa  tests/scripts/test_b2_duck.py
-9f242b4aa874c921381cc97920c3d3dd2f4c1e946eee775b3714b9db5eacd6cf  tests/scripts/test_b2_fast_checks.py
-9a0a8e88838b009bbb46ee24de4754b396c1f9d75f7f23bcd769be68b21b5e2f  tests/scripts/test_b2_guard.py
-e786b53f9e6cec0dcbe9f4545c369987b1836811105915ea970078da464a9c58  tests/scripts/test_b2_launch.py
-1f60586248df2bffc95ff7365dfcf4099090d4f38e0716a0dcb9b3d8b51ab735  tests/scripts/test_b2_worktree_hook.py
+b3dcab013ee48c65839ddf1f0f4e9c6a9544f868b8ea099da989ecfe034ace54  tests/scripts/test_b2_fast_checks.py
+cd862c420eb456ffceeaad85b9066030fbfbd2b0ac54b495bd1346df8627c775  tests/scripts/test_b2_guard.py
+5ea8c70d51ffafe20d597bfe48f6fa1af5e36b91b69261538431942aca3b3eca  tests/scripts/test_b2_launch.py
+d4cbff17a7588b415eba3cd5417f2a1a96e0e4f7148f94a887877df13fa5ac7c  tests/scripts/test_b2_worktree_hook.py
 ```

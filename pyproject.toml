@@ -38,6 +38,7 @@ pharma-dbx = "pharma_semantic.databricks.cli:main"
 pharma-neo = "pharma_semantic.neo4j.cli:main"
 pharma-eval = "pharma_eval.agent.cli:main"
 pharma-score = "pharma_eval.scoring.cli:main"
+pharma-bench = "pharma_eval.bench:main"
 pharma-infra = "pharma_infra.cli:main"
 
 [dependency-groups]
@@ -420,7 +421,7 @@ name = "pharma_eval is layered"
 type = "layers"
 containers = ["pharma_eval"]
 exhaustive = true
-layers = ["scoring", "agent", "questions", "records", "holdout_key"]
+layers = ["(bench)", "scoring", "agent", "questions", "records", "holdout_key"]
 
 [[tool.importlinter.contracts]]
 id = "scoring-arm-neutral"

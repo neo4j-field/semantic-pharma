@@ -13,10 +13,17 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 - 2026-11-27T22:21:22Z watcher: stage O1 done. Informational, closed.
 - 2026-11-27T23:39:55Z watcher: started. Informational, closed.
 - 2026-11-27T23:39:55Z watcher: stage O1 done. Informational, closed.
+- 2026-11-27T23:43:40Z, 23:59:07Z, 2026-11-28T00:08:04Z, 00:15:58Z and 01:13:14Z notification idle_prompt: Claude is waiting for your input. Each time the lead was waiting on background builders, reviewers or CI. Informational, closed.
 
 ## Open
 
+None.
+
+## Closed
+
 ### BLK-2 2026-11-28T00:30:50Z No session can edit `.pre-commit-config.yaml`
+
+**Closed 2026-11-28T05:23:59Z** by the lead, on the operator's ruling after stage O2. The fix is on `b2` in f967407, merged at 361ab55. The lead confirmed that `.pre-commit-config.yaml` lines 68 and 70 now name only `check_ruff_baseline.py` and `check_mypy_overrides.py`.
 
 - **What happened:** The `x-record-azure-fixtures` builder's Edit of `.pre-commit-config.yaml` in its own worktree was denied in dontAsk mode. The file is not pinned in `docs/b2/approval.md`, and no deny rule or hook names it. So the denial most likely comes from Claude Code's built-in protection of files that run code. The builder did not try another way.
 - **What is left:** Two lines of the `mypy-scripts` hook still name the deleted `scripts/record_azure_fixtures.py`:
@@ -28,6 +35,8 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 
 ### BLK-3 2026-11-28T00:39:55Z The `pharma-bench` command needs two `pyproject.toml` lines that the fence refuses
 
+**Closed 2026-11-28T05:23:59Z** by the lead, on the operator's ruling after stage O2. The fix is on `b2` in f967407, merged at 361ab55. `pyproject.toml` line 41 now holds `pharma-bench = "pharma_eval.bench:main"`. The `eval-layers` contract lists `(bench)` as an optional top layer, so the last Track R branch can add `src/pharma_eval/bench.py`.
+
 - **What happened:** Proposal section 6 names one command, `pharma-bench run --plan eval/plans/b2.yaml`, and the allow list has `Bash(uv run pharma-bench run *)`. `pyproject.toml` has no `pharma-bench` entry point. The scope fence in the pinned `scripts/b2/fast_checks.py` lets a branch change `pyproject.toml` only by removing lines. The `eval-layers` import contract is exhaustive, so a new top-level module in `pharma_eval` also needs a line there.
 - **What is needed:** Two lines in `pyproject.toml`:
   - under `[project.scripts]`: `pharma-bench = "pharma_eval.bench:main"`;
@@ -35,11 +44,11 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 - **What goes on meanwhile:** Track R builds the plan model, the run order, resume, the caps and the infra limit inside `pharma_eval.agent`, tested directly. Only the last R branch, the `pharma-bench` command and its section loop in `src/pharma_eval/bench.py`, waits on this entry.
 - **Needs from the operator:** Add the two lines on `b2` and re-pin if needed, or allow a branch to add them. Then the lead briefs the last R branch.
 
-## Closed
-
 ### BLK-4 2026-11-28T01:46:41Z A builder cannot delete its own untracked probe file
 
 **Closed 2026-11-28T01:52:56Z** by the lead, after the operator deleted the file. The lead confirmed it is gone. Operator ruling: keep the no-probe-files rule; builders still cannot remove untracked files. Every later brief says so.
+
+**Ruling replaced 2026-11-28T05:23:59Z**, after stage O2. The fix in b58dada, merged at 361ab55, lets a builder remove its own untracked files. Probe files are allowed, but the builder deletes them before the fast check. Every later brief says so.
 
 - **What happened:** The `l-certified-sql` builder made an untracked test file, `tests/pharma_semantic_databricks/test_zz_probe.py`, in its own worktree `~/projects/neo4j-field/semantic-pharma-b2-wp/agent-a000e074cc50a3827`, to try sqlglot because open `uv run python` is blocked. `rm` of that file was denied in dontAsk mode. The builder did not try another way, and the lead does not delete it for the builder.
 - **Effect:** The file makes `git status --porcelain` dirty, so that worktree's fast check cannot report `tree: clean` and `CLEAN`. The file is never committed, so the pushed tip and its CI run do not include it.

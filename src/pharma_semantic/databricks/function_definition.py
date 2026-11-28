@@ -4,12 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from pharma_semantic.databricks.common import (
-    TOOLS_SCHEMA,
-    CompileError,
-    ident,
-    sql_str,
-)
+from pharma_semantic.databricks.common import TOOLS_SCHEMA, ident, sql_str
 
 
 @dataclass(frozen=True)
@@ -39,19 +34,11 @@ class UcFunction:
             for p in self.params
         )
         cols = ",\n".join(f"  {ident(n)} {t}" for n, t in self.returns)
+        # With no declared columns, UC takes the result columns from the body.
+        returns = f" (\n{cols}\n)" if self.returns else ""
         return (
             f"CREATE OR REPLACE FUNCTION {self.fq_name}(\n{params}\n)\n"
-            f"RETURNS TABLE (\n{cols}\n)\n"
+            f"RETURNS TABLE{returns}\n"
             f"COMMENT {sql_str(self.comment)}\n"
             f"RETURN\n{self.body}"
         )
-
-
-def _select(columns: tuple[tuple[str, str], ...], values: dict[str, str]) -> str:
-    """A select list in the declared column order. Missing columns are typed nulls."""
-    unknown = set(values) - {n for n, _ in columns}
-    if unknown:
-        raise CompileError(f"unknown output columns {sorted(unknown)}")
-    return ",\n    ".join(
-        f"{values.get(n, f'CAST(NULL AS {t})')} AS {ident(n)}" for n, t in columns
-    )
