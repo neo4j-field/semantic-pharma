@@ -2,8 +2,8 @@
 
 All scored questions form one set. The report never reads the holdout column. A
 question's score for an arm is the mean ``strict`` over its runs, so each question
-has equal weight. A run flagged F1 counts as 0, as the scorer wrote it, and no run
-is dropped.
+has equal weight. A run flagged F1 counts as 0, as the scorer wrote it. Table 13
+alone drops F1 runs, for its strict without F1.
 
 Every range is a percentile bootstrap over questions. A resample draws questions
 with replacement and keeps a question's runs together. Each table draws its

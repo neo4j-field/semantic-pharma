@@ -68,11 +68,9 @@ def _schema_files(folder: Path, qids: Iterable[str], *, route: bool = True) -> P
 
 def _extract_all(results: Path, values: Mapping[str, object] | None = None) -> None:
     """An extract.jsonl row for every latest run of the batch."""
-    rows = [
-        {"run_id": r.run_id, "values": values or {"units": 4217}, "failed": []}
-        | {"calls": 1, "usage": {}, "model": "claude-opus-5-5"}
-        for r in latest_runs(read_runs(results / "runs.jsonl"))
-    ]
+    row = {"values": values or {"units": 4217}, "failed": [], "calls": 1, "usage": {}}
+    runs = latest_runs(read_runs(results / "runs.jsonl"))
+    rows = [{"run_id": r.run_id} | row | {"model": "claude-opus-5-5"} for r in runs]
     write_jsonl(results / "extract.jsonl", rows)
 
 
@@ -113,8 +111,10 @@ LOST = "0.0 incorrect 0.0 0 false - 0"
 MISS = "0.0 false did not cross"
 UNSCORED = "0.0 {} 0.0 0 - - - - - - - F{}"
 TOO_LONG = UNSCORED.format(CONTEXT_TOO_LONG, 3)
+INFRA = UNSCORED.format(INFRA_VERDICT, 1)
 KINDS = "holds quote-not-found forbidden-read harness-sample lookup genie-gave-no-sql "
-KINDS += "no-route-key infra context-too-long empty-answer turn-limit no-extraction"
+KINDS += "no-route-key infra context-too-long infra-no-answer too-long-no-answer "
+KINDS += "empty-answer turn-limit no-extraction"
 
 
 @pytest.mark.parametrize(
@@ -129,6 +129,8 @@ KINDS += "no-route-key infra context-too-long empty-answer turn-limit no-extract
         (_run(READ, question_id="Q2"), HELD, f"{DONE} - - - -"),
         (_run(infra_error="LLMError: x"), None, UNSCORED.format(INFRA_VERDICT, 1)),
         (_run(stop_reason=CONTEXT_TOO_LONG), None, TOO_LONG),
+        (_run(infra_error="LLMError: x", final_answer=""), None, INFRA),
+        (_run(stop_reason=CONTEXT_TOO_LONG, final_answer=""), None, TOO_LONG),
         (_run(final_answer=" "), None, f"{LOST} 0 {MISS} F5"),
         (_run(stop_reason="max_turns", final_answer=""), None, f"{LOST} 0 {MISS} F4"),
         (_run(), None, None),
@@ -321,7 +323,7 @@ def _raises(strict: Strict, sections: str = "21") -> str:
 
 
 # Cells: W; D on S01-10, S11-20, S21-30 and S31-40; N runs 1 and 2. - is empty and
-# _ a space. S01-S20 are cross-source, and run W S01 is an infra run.
+# _ a space. S01-S20 are cross-source, and run W S01 has no route score.
 SIM = {
     "route_recall": "1 0.5 - 0 0 0.5 1",
     "decoy_use": "false true - true true false true",
@@ -351,9 +353,12 @@ PART = "partial: 10 arm D cross-source runs have crossing unknown"
 EDGES = "all-tie F1-run different within-the-margin equivalent inconclusive "
 EDGES += "smallest-p-fails effort-beside-H2 sql-quality safety h3-routing crossing "
 EDGES += "h4-policy fact-and-old-score by-group by-author two-warnings d-against-n "
-EDGES += "disagree-ends disagree-none drift-flag drift-no-flag three-sections "
-EDGES += "missing-pair failed-runs missing-route-scores"
+EDGES += "disagree-ends disagree-none drift-flag drift-no-flag w-drift-no-flag "
+EDGES += "three-sections missing-pair failed-runs missing-route-scores"
 PAIRS = [[0, 0]] * 40
+W_DRIFT = dict(W=[[0, 1]] * 40, D=_halves([0, 1], [0, 0]), N=PAIRS)
+HALF = "| W | 40 | 80 | 0.500 [0.500, 0.500] |"
+HOLM = "0.06 0.06 0.06"
 EQUIVALENT = {"W": ZERO, "D": _halves(TWENTIETH, [0]), "N": _halves([0], TWENTIETH)}
 INCONCLUSIVE = {"W": ZERO, "D": _halves([1], [0]), "N": _halves([0], [1])}
 TIE = "| D - W | 0.000 [0.000, 0.000] | 1.0000 | 1.0000 | fail | 0 | 40 | 0 |"
@@ -384,18 +389,12 @@ def _sim() -> str:
     ("produce", "want"),
     [
         (lambda: _report({"W": [[1, 0]] * 40, "D": [[0, 1]] * 40, "N": ZERO}), TIE),
-        (
-            lambda: _report({"W": [[1, F1]] * 40, "D": ZERO, "N": ZERO}),
-            "| W | 40 | 80 | 0.500 [0.500, 0.500] |",
-        ),
+        (lambda: _report({"W": [[1, F1]] * 40, "D": ZERO, "N": ZERO}), HALF),
         (lambda: _report({"W": ZERO, "D": [[1]] * 40, "N": ZERO}), DIFFERENT),
         (lambda: _report({"W": ZERO, "D": [TWENTIETH] * 40, "N": ZERO}), MARGIN),
         (lambda: _report(EQUIVALENT), '"equivalent"'),
         (lambda: _report(INCONCLUSIVE), '"inconclusive"'),
-        (
-            lambda: " ".join(f"{p:.2f}" for p in holm([0.04, 0.02, 0.03])),
-            "0.06 0.06 0.06",
-        ),
+        (lambda: " ".join(f"{p:.2f}" for p in holm([0.04, 0.02, 0.03])), HOLM),
         (
             _sim,
             f"Arm D leads.\n\n## D - N effort\n\n{EFFORT}\n\n| measure | D - N mean "
@@ -505,6 +504,7 @@ def _sim() -> str:
             lambda: _drift(dict(W=PAIRS, D=_halves([0, 1], [0, 0]), N=[[0, 1]] * 40)),
             "| N | 40 | 1.000 [1.000, 1.000] |\n\n## Table 13",
         ),
+        (lambda: _drift(W_DRIFT), "| N | 40 | 0.000 [0.000, 0.000] |\n\n## Table 13"),
         (
             lambda: _raises({"W": [[0] * 3] * 40, "D": PAIRS, "N": PAIRS}, "123"),
             "scores hold 3 sections, at most 2: ['B2 r1', 'B2 r2', 'B2 r3']",
