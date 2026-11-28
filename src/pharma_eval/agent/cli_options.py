@@ -9,19 +9,14 @@ from pathlib import Path
 from pharma_semantic.shared.cli_common import (
     DEFAULT_CONFIG,
     DEFAULT_DEV_QUESTIONS,
-    DEFAULT_GOLDEN,
-    DEFAULT_MANIFEST,
     DEFAULT_QUESTIONS,
 )
 
 DEFAULT_RESULTS = Path("eval/results")
-DEFAULT_DBX_SNAPSHOT = Path("semantic/databricks/snapshot.json")
-DEFAULT_HOLDOUT_GOLDEN = Path("eval/golden/holdout_answers.json")
 
 
 def _build_parser(
     cmd_run: Callable[[argparse.Namespace], int],
-    cmd_schedule: Callable[[argparse.Namespace], int],
     cmd_dry_run: Callable[[argparse.Namespace], int],
     cmd_gateway_check: Callable[[argparse.Namespace], int],
 ) -> argparse.ArgumentParser:
@@ -59,37 +54,12 @@ def _build_parser(
     run.add_argument("--replicates", type=int, default=5)
     run.add_argument("--seed", type=int, default=0)
     run.add_argument("--results-root", type=Path, default=DEFAULT_RESULTS)
-    run.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
-    run.add_argument("--golden", type=Path, default=DEFAULT_GOLDEN)
-    run.add_argument(
-        "--holdout-golden",
-        type=Path,
-        default=DEFAULT_HOLDOUT_GOLDEN,
-        help="the holdout key, checked when the batch has holdout questions",
-    )
-    run.add_argument("--dbx-snapshot", type=Path, default=DEFAULT_DBX_SNAPSHOT)
-    run.add_argument(
-        "--layer-snapshot",
-        action="append",
-        default=[],
-        metavar="ARM=HASH",
-        help="required for arm D",
-    )
     run.add_argument(
         "--rerun-infra",
         action="store_true",
         help="re-run only runs whose last attempt failed for an infra reason",
     )
     run.set_defaults(func=cmd_run)
-
-    sched = sub.add_parser("schedule", help="print the interleaved run order")
-    common(sched)
-    question_files(sched)
-    sched.add_argument("--batch", required=True)
-    sched.add_argument("--ids", nargs="*")
-    sched.add_argument("--replicates", type=int, default=5)
-    sched.add_argument("--seed", type=int, default=0)
-    sched.set_defaults(func=cmd_schedule)
 
     dry = sub.add_parser("dry-run", help="every arm on one dev question with fakes")
     common(dry)
