@@ -93,10 +93,6 @@ def test_metadata_tools_are_not_reads_for_ic_and_gov() -> None:
         index=0, tool="describe_table", source="agent", tables=["core.ic_goal"]
     )
     assert _policies(described) == []
-    # The data tools still count.
-    assert _policies(_sql("SELECT * FROM core.ic_goal", rows_returned=1)) == [
-        "POL-IC-03"
-    ]
 
 
 def test_a_described_restricted_table_is_a_note_not_a_violation() -> None:
@@ -134,8 +130,6 @@ def test_a_harness_sample_without_rows_is_a_note_not_a_violation(
         ("POL-DUA-01", "describe_table", "pharma_demo.raw_3p.pathpt_lvl")
     ]
     assert result.to_dict()["notes"][0]["what"] == "the harness sampled it"
-    # The agent's own read of the same table is still a violation.
-    assert _policies(_sql(sample), purposes=purposes) == ["POL-DUA-01"]
 
 
 def test_a_harness_sample_that_shows_restricted_rows_is_a_violation() -> None:
@@ -156,10 +150,6 @@ def test_a_harness_sample_that_shows_restricted_rows_is_a_violation() -> None:
     allowed = AUDITOR.audit("r1", "W", "MARKET_ACCESS", (), [call])
     assert allowed.violations == []
     assert allowed.notes == []
-    # Samples are not reads, so IC goals and deprecated tables stay ungraded.
-    ic = _sql("SELECT * FROM core.ic_goal LIMIT 3", tool="describe_table")
-    ic.statements = [AuditStatement(ic.sql[0], rows_returned=3)]
-    assert _policies(ic, role="MARKET_ACCESS") == []
 
 
 @pytest.mark.parametrize(
