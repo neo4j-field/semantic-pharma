@@ -1,6 +1,6 @@
 # Fix the benchmark: B2 implementation plan
 
-**Status:** 2026-11-27T23:40:50Z. Phases 0 and 1 are Complete. Phase 2 is In progress in stage O2: the design doc branch and two X Cleanup deletion branches. BLK-1 is closed. B1 is done. The plan turns revision 4 of the proposal in `docs/plans/fix-benchmarking.md` into phases. The operator attended Phase 0 and Phase 1. After the approval, the lead runs Phases 2 to 8 with no more questions.
+**Status:** 2026-11-28T00:17:35Z. Phases 0, 1 and 2 are Complete. Phase 3 is In progress in stage O2: the lead is writing the first Phase 3 briefs, and the `x-record-azure-fixtures` deletion branch is still building. B1 is done. The plan turns revision 4 of the proposal in `docs/plans/fix-benchmarking.md` into phases. The operator attended Phase 0 and Phase 1. After the approval, the lead runs Phases 2 to 8 with no more questions.
 
 ## Proposal
 
@@ -403,7 +403,7 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
 
 ### Phase 2: design doc
 
-**Status:** In progress again, 2026-11-27T23:40:50Z, after the operator's BLK-1 fix. Started 2026-11-27T22:03:08Z, and Blocked from 2026-11-27T22:10:39Z on BLK-1. The lead copied the draft to `docs/b2/design.md`. Fresh builders run `b2-design`, `x-record-azure-fixtures` and `x-sqlglot-guard-harness` with the same briefs.
+**Status:** Complete, 2026-11-28T00:17:35Z. Validation: the round 2 reviewer's APPROVED on `ece51bd`, a CLEAN fast check on that tip, green CI run 46086144421 on the branch and green CI run 46086787953 on the `b2` merge tip `8edaa48`. The pre-registered hash is in the audit log. Started 2026-11-27T22:03:08Z, Blocked from 22:10:39Z to 23:40:50Z on BLK-1.
 
 **Goal:** `docs/b2/design.md` fixes every rule the later steps depend on.
 
@@ -414,21 +414,24 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
 - **A rule left vague:** A vague pilot rule or failed-run rule invites a judgment call later. The reviewer rejects any rule that does not name a fixed action.
 
 **Checklist:**
-- [ ] A builder writes the design doc with every item in the proposal's step B-2. It starts from `docs/plans/b2-design-draft.md`, which the lead copies to `docs/b2/design.md`. The builder fills or proposes each open slot the draft lists, and applies the resolved contradictions in its section 15. The reviewer accepts or replaces each proposed value.
-- [ ] A fresh reviewer reviews it.
-- [ ] The lead merges it and records its hash in the audit log. That hash is the pre-registered one. Each later fill of a named slot is logged with the new hash and is not a deviation.
-- [ ] In parallel, X Cleanup branches start on pure deletions.
+- [x] A builder writes the design doc with every item in the proposal's step B-2. It starts from `docs/plans/b2-design-draft.md`, which the lead copies to `docs/b2/design.md`. The builder fills or proposes each open slot the draft lists, and applies the resolved contradictions in its section 15. The reviewer accepts or replaces each proposed value.
+- [x] A fresh reviewer reviews it.
+- [x] The lead merges it and records its hash in the audit log. That hash is the pre-registered one. Each later fill of a named slot is logged with the new hash and is not a deviation.
+- [x] In parallel, X Cleanup branches start on pure deletions.
 
 **Completion criteria:**
 - The design doc is on `b2`, reviewed, with its hash in the audit log.
 
 **Validation:** The reviewer's APPROVED on the exact SHA, a green fast check and a green CI run.
 
-**Notes:** None yet.
+**Notes:**
+- **Design doc hash:** The pre-registered hash is the git blob id `627745e6b32eaf87ea72084225bd1d9e7d7ecf93` of `docs/b2/design.md` at `8edaa48`. The allow list does not cover `shasum` on docs, so later slot fills are logged with their new blob id.
+- **Rulings that sit beside the doc:** The audit log at 2026-11-27T23:56:37Z holds two rulings later phases need: a Codex revision run that fails twice starts the whole-half fallback (proposal 5.3), and C-3 after a ceiling reruns as design 7.1 sets out.
+- **X Cleanup:** `eval_sqlglot_guard.py` merged in this phase. `record_azure_fixtures.py` goes on as a Track X branch in Phase 3.
 
 ### Phase 3: offline build
 
-**Status:** Pending.
+**Status:** In progress, 2026-11-28T00:17:35Z.
 
 **Goal:** Tracks Q, L, S, R and X are done. Everything that does not need a live call is built, reviewed and merged on `b2`.
 
