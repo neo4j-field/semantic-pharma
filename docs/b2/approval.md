@@ -75,7 +75,7 @@ The lead runs Claude `opus` at effort `high`, in `dontAsk` mode with project set
 
 ## Managed settings file
 
-Claude loads the OS-managed file `/Library/Application Support/ClaudeCode/managed-settings.json` in every session, whatever `--setting-sources` says. `setup`, `start` and every lead resume pass when the file is absent. When it is present, they refuse when it holds `hooks`, `permissions.allow`, `permissions.defaultMode` or `permissions.additionalDirectories`, or anything under them, or when it cannot be read as JSON. The check reads key paths only, never values.
+Claude loads the OS-managed file `/Library/Application Support/ClaudeCode/managed-settings.json` in every session, whatever `--setting-sources` says. `setup`, `start` and every lead resume pass when the file is absent. When it is present, they refuse when it holds `hooks`, `permissions.allow`, `permissions.defaultMode`, `permissions.additionalDirectories`, `disableAllHooks`, `apiKeyHelper`, `env.ANTHROPIC_BASE_URL` or `env.CLAUDE_CODE_USE_GATEWAY`, or anything under them, or when it cannot be read as JSON. The last four would turn off the guard or send the lead through the AI Gateway, which a `ug claude` run puts back in the file. The check reads key paths only, never values. Nothing pins the claude version, so `start` and every resume add a line with `claude --version` to `runs-local/b2/launch.log`.
 
 ## Line budgets
 

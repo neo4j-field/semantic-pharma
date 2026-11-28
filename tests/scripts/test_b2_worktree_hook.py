@@ -108,7 +108,22 @@ def test_a_lead_tree_with_no_manifest_is_refused_and_nothing_is_made(
     code, out, err = _run(monkeypatch, capsys, _event("agent-m2"))
     assert (code, out) == (1, "")
     assert "has no data/manifest.json" in err
+    assert "scripts/live/regenerate_data.py" in err
     assert not hook.WP.exists()
+    assert _git(repo, "worktree", "list", "--porcelain").count("worktree ") == 1
+
+
+def test_a_failed_link_removes_the_half_made_worktree(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def refuse(self: Path, target: Path) -> None:
+        raise PermissionError(13, "denied", str(self))
+
+    monkeypatch.setattr(Path, "symlink_to", refuse)
+    code, out, err = _run(monkeypatch, capsys, _event("agent-m3"))
+    assert (code, out) == (1, "")
+    assert "cannot link data/manifest.json" in err
+    assert not (hook.WP / "agent-m3").exists()
     assert _git(repo, "worktree", "list", "--porcelain").count("worktree ") == 1
 
 

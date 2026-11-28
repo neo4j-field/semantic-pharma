@@ -37,7 +37,7 @@ UG = "/Users/ryanknight/.local/bin/ug"
 # A clean managed settings file: no hooks, allow rules, defaultMode or
 # additionalDirectories. Its values never reach the output.
 MANAGED = {
-    "apiKeyHelper": "/bin/helper",
+    "companyAnnouncements": [HIDDEN],
     "env": {"BASE_URL": HIDDEN},
     "permissions": {"deny": ["Read(x)"]},
 }
@@ -70,6 +70,7 @@ def tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "STATE": state,
         "SESSION_FILE": state / "lead-session-id",
         "STAGE_STOP": state / "stage-stop",
+        "LAUNCH_LOG": state / "launch.log",
         "APPROVAL": root / "docs/b2/approval.md",
         "BOARD": root / "docs/b2/board.md",
         "AUDIT": root / "docs/b2/audit-log.md",
@@ -118,6 +119,16 @@ REFUSALS: list[tuple[Callable[[Path], object], str]] = [
     (
         lambda root: _managed(root, permissions={"additionalDirectories": ["/"]}),
         "holds permissions.additionalDirectories",
+    ),
+    (lambda root: _managed(root, disableAllHooks=True), "holds disableAllHooks"),
+    (lambda root: _managed(root, apiKeyHelper="x"), "holds apiKeyHelper"),
+    (
+        lambda root: _managed(root, env={"ANTHROPIC_BASE_URL": "x"}),
+        "holds env.ANTHROPIC_BASE_URL",
+    ),
+    (
+        lambda root: _managed(root, env={"CLAUDE_CODE_USE_GATEWAY": "1"}),
+        "holds env.CLAUDE_CODE_USE_GATEWAY",
     ),
     (
         lambda root: (root.parent / "managed.json").write_text("{"),
@@ -201,7 +212,8 @@ def _record_runs(
         calls.append((*args, f"session-file={launch.SESSION_FILE.exists()}"))
         if fail_lead and launch.CLAUDE in args:
             raise subprocess.CalledProcessError(1, args)
-        return subprocess.CompletedProcess(args, 0, "", "")
+        out = "ok\n" if args[-1] == "--version" else ""
+        return subprocess.CompletedProcess(args, 0, out, "")
 
     monkeypatch.setattr(launch, "run", fake)
     return calls
@@ -235,10 +247,12 @@ def test_start_writes_the_session_file_after_tmux(
         assert not launch.SESSION_FILE.exists()
         return
     launch.start()
-    (lead_call,) = [c for c in calls if launch.CLAUDE in c]
+    (lead_call,) = [c for c in calls if launch.TMUX in c and launch.CLAUDE in c]
     assert lead_call[-1] == "session-file=False"
     sid = lead_call[lead_call.index("--session-id") + 1]
     assert launch.SESSION_FILE.read_text() == sid + "\n"
+    assert (launch.CLAUDE, "--version", "session-file=True") in calls
+    assert launch.LAUNCH_LOG.read_text().endswith(" start: claude --version ok\n")
 
 
 def test_bad_command_exits_2() -> None:
@@ -274,8 +288,9 @@ def test_resume_starts_claude_with_the_nudge(
     monkeypatch.setattr(launch, "lead_alive", lambda sid: False)
     calls = _record_runs(monkeypatch)
     assert launch.main(["resume"]) == 0
-    (lead_call,) = [c for c in calls if launch.CLAUDE in c]
+    (lead_call,) = [c for c in calls if launch.TMUX in c and launch.CLAUDE in c]
     assert lead_call[-4:-1] == ("--resume", "sid-1", launch.NUDGE)
+    assert launch.LAUNCH_LOG.read_text().endswith(" resume: claude --version ok\n")
 
 
 @pytest.mark.parametrize(
@@ -315,6 +330,10 @@ def test_resume_checks_the_managed_settings_file(
         ("claude --session-id sid -p go", True),
         ("claude --resume other", False),
         ("vim sid", False),
+        # The moment before env runs claude counts, but only for env -u VIRTUAL_ENV.
+        (f"/usr/bin/env -u VIRTUAL_ENV {launch.CLAUDE} --session-id sid", True),
+        ("/usr/bin/env -u VIRTUAL_ENV vim sid", False),
+        (f"/usr/bin/env {launch.CLAUDE} --session-id sid", False),
         # ug no longer starts the lead, so a ug process is not a lead.
         (f"/usr/bin/python3 {UG} claude -- --resume sid", False),
         (f"{UG} claude -- --session-id sid", False),

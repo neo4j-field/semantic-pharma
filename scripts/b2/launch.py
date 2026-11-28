@@ -41,6 +41,8 @@ WP = ROOT.parent / f"{ROOT.name}-wp"
 STATE = ROOT / "runs-local" / "b2"
 SESSION_FILE = STATE / "lead-session-id"
 STAGE_STOP = STATE / "stage-stop"
+# Not watcher.log: the lead copies each new watcher.log line into blocked.md.
+LAUNCH_LOG = STATE / "launch.log"
 PERSONA = ROOT / ".claude" / "personas" / "lead.md"
 APPROVAL = ROOT / "docs" / "b2" / "approval.md"
 BOARD = ROOT / "docs" / "b2" / "board.md"
@@ -49,6 +51,8 @@ BLOCKED = ROOT / "docs" / "b2" / "blocked.md"
 WATCHER = ROOT / "scripts" / "b2" / "watcher.py"
 TRANSCRIPTS = Path.home() / ".claude" / "projects"
 CLAUDE = "/Users/ryanknight/.local/bin/claude"
+# tmux -e cannot unset a variable, so the launch runs claude through env.
+ENV_UNSET = ("/usr/bin/env", "-u", "VIRTUAL_ENV")
 # Claude loads this OS-managed file in every session, whatever
 # --setting-sources says.
 MANAGED_SETTINGS = "/Library/Application Support/ClaudeCode/managed-settings.json"
@@ -65,6 +69,10 @@ MANAGED_FORBIDDEN = (
     "permissions.allow",
     "permissions.defaultMode",
     "permissions.additionalDirectories",
+    "disableAllHooks",
+    "apiKeyHelper",
+    "env.ANTHROPIC_BASE_URL",
+    "env.CLAUDE_CODE_USE_GATEWAY",
 )
 # Files that must each have a pin line, so a new guard or kit test is pinned too.
 MUST_PIN = ("tests/scripts/test_b2_*.py",)
@@ -214,7 +222,7 @@ def lead_command(*tail: str) -> list[str]:
     env = [f"-e{key}={value}" for key, value in GIT_ENV.items()]
     return [
         TMUX, "new-session", "-d", "-s", LEAD_TMUX, "-c", str(ROOT), *env,
-        "/usr/bin/env", "-u", "VIRTUAL_ENV", CLAUDE,
+        *ENV_UNSET, CLAUDE,
         "--setting-sources", "project,local",
         "--append-system-prompt-file", str(PERSONA),
         "--model", persona_value("model"),
@@ -231,8 +239,20 @@ def session_id() -> str:
     return SESSION_FILE.read_text(encoding="utf-8").strip()
 
 
+def log_version(event: str) -> None:
+    """Nothing pins the claude version, so each launch logs the one it ran."""
+    done = run(CLAUDE, "--version")
+    version = done.stdout.strip() or f"unknown, exit {done.returncode}"
+    with LAUNCH_LOG.open("a", encoding="utf-8") as log:
+        log.write(f"{stamp()} {event}: claude --version {version}\n")
+
+
 def is_lead(words: list[str], sid: str) -> bool:
-    """A claude process whose args hold the session id."""
+    """A claude process whose args hold the session id. The launch's own
+    `env -u VIRTUAL_ENV claude` counts too, for the moment before env runs claude.
+    """
+    if words[:4] == [*ENV_UNSET, CLAUDE]:
+        words = words[3:]
     return bool(words) and sid in words and Path(words[0]).name == "claude"
 
 
@@ -267,6 +287,7 @@ def start() -> None:
     # Only a lead that tmux started gets a session file, so a failed start
     # can run again.
     SESSION_FILE.write_text(sid + "\n", encoding="utf-8")
+    log_version("start")
     print(f"lead: started in tmux session {LEAD_TMUX}, session id {sid}")
 
 
@@ -280,6 +301,7 @@ def resume_with(text: str) -> None:
     if has_session(LEAD_TMUX):
         run(TMUX, "kill-session", "-t", LEAD_TMUX, check=True)
     run(*lead_command("--resume", sid, text), check=True)
+    log_version("resume")
     print(f"lead: resumed session {sid} in tmux session {LEAD_TMUX}")
 
 
