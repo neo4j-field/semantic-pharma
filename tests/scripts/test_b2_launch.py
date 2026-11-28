@@ -107,6 +107,14 @@ def _managed(root: Path, **extra: object) -> None:
 
 
 REFUSALS: list[tuple[Callable[[Path], object], str]] = [
+    (
+        lambda root: (root.parent / "managed.json").write_text("[]"),
+        "the managed settings file is not a JSON object",
+    ),
+    (
+        lambda root: (root.parent / "managed.json").symlink_to(root.parent / "gone"),
+        "the managed settings file is a link to nothing",
+    ),
     (lambda root: _managed(root, hooks={}), "the managed settings file holds hooks"),
     (
         lambda root: _managed(root, permissions={"deny": [], "allow": ["Bash(x)"]}),

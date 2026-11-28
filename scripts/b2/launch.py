@@ -167,15 +167,20 @@ def key_paths(value: object, prefix: str = "") -> list[str]:
 
 def launch_failures() -> list[str]:
     """The check every lead launch runs on the managed settings file. No file
-    passes. A file's key paths are checked, never its values."""
+    passes. A link to nothing or a top level that is not an object refuses.
+    A file's key paths are checked, never its values."""
     label = "the managed settings file"
     path = Path(MANAGED_SETTINGS)
+    if path.is_symlink() and not path.exists():
+        raise RefusedError(f"{label} is a link to nothing")
     if not path.exists():
         return []
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as err:
         raise RefusedError(f"cannot read {label}: {type(err).__name__}") from err
+    if not isinstance(data, dict):
+        raise RefusedError(f"{label} is not a JSON object")
     return [
         f"{label} holds {key}"
         for key in sorted(key_paths(data))

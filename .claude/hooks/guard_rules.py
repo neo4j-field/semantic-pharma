@@ -1180,7 +1180,7 @@ def check_text(text: str, agent: str | None) -> None:
 
 
 def ps_shows_env(args: list[str]) -> bool:
-    """ps with -E, or a BSD-style word such as `e` or `eww`, prints env."""
+    """ps with -E, or a BSD-style word holding e or E, such as `axE`, shows env."""
     skip = False
     for arg in args:
         if skip:
@@ -1193,7 +1193,7 @@ def ps_shows_env(args: list[str]) -> bool:
                 return True
             # A grouped flag such as -axo takes the next arg as its value.
             skip = len(arg) > 2 and f"-{arg[-1]}" in PS_OPTS_WITH_VALUE
-        elif "e" in arg:
+        elif "e" in arg.lower():
             return True
     return False
 
