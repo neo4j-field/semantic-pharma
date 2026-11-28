@@ -327,7 +327,10 @@ def test_a_fix_after_a_rereviewed_merge_passes_with_checked(repo: Path) -> None:
     assert any("did not ask for" in f for f in failures), failures
 
 
-def test_a_checked_tip_off_the_branch_fails(repo: Path) -> None:
+@pytest.mark.parametrize("real", [True, False])
+def test_a_checked_tip_off_the_branch_fails(repo: Path, real: bool) -> None:
     tip = _git(repo, "rev-parse", "HEAD")
-    failures = cw.return_failures(repo, cw.Commit("wp/x", tip), None, checked="c" * 40)
+    _b2_moves(repo)
+    off = _git(repo, "rev-parse", "b2") if real else "c" * 40
+    failures = cw.return_failures(repo, cw.Commit("wp/x", tip), None, checked=off)
     assert any("does not reach the checked tip" in f for f in failures), failures
