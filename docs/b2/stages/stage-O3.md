@@ -78,6 +78,14 @@ These counts come from the builder reports the audit log records. Not every repo
 - **Line budgets:** The eval and semantic packages are still far over budget. B-8 is stopped on the semantic test budget (BLK-11). Every eval branch had to delete as many lines as it added.
 - **The lead's own greps:** A `git grep` pattern that holds `$` is denied. The lead keeps such patterns out.
 
+## Stage mypy fix
+
+- **What failed:** The Stage mypy job on 594043e, CI run 46134282969, failed with 17 errors in 8 files.
+- **The split:** One branch could not take the whole fix under the test ratio rule, so the fix was split in two.
+- **Source half:** `x-stage-mypy-o3` merged at b2 a70dd89, from reviewed tip 6acbeb5, CI run 46135558453.
+- **Test half:** `x-stage-mypy-o3-tests` merged at b2 6498926, from reviewed tip 719bacf, with merged tip af8ef3e, CI run 46136208316.
+- **Result:** With both halves in, full mypy prints `Success: no issues found in 356 source files`.
+
 ## Next stage plan (O4)
 
 1. **d-scope-docs:** Return check, review and merge.
