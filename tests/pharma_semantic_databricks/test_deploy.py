@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import io
+import json
 import re
+import secrets
 from pathlib import Path
 from typing import Any
 
@@ -12,10 +14,12 @@ import pytest
 from pharma_semantic.databricks import deploy
 from pharma_semantic.databricks.cli import main
 from pharma_semantic.databricks.common import CompileError, slug
-from pharma_semantic.databricks.compile import METADATA_SECTIONS
+from pharma_semantic.databricks.compile import METADATA_SECTIONS, build_plan
 from pharma_semantic.databricks.context import BuildContext
 from pharma_semantic.databricks.governance import ABAC_TAG_KEY, controls
 from pharma_semantic.databricks.pages import DOMAIN_TAG_PREFIX, TAG_POLICY_PATH
+
+from .conftest import DEV_QUESTIONS, FIXTURES
 
 
 def _dry_run(plan: dict[str, Any], **kwargs: Any) -> deploy.DryRunClient:
@@ -238,6 +242,25 @@ def test_cli_dry_run(compiled: Path, capsys: pytest.CaptureFixture[str]) -> None
     api = [line for line in out.splitlines() if "/api/" in line]
     assert api
     assert all(line.startswith("# [tag_policies] POST /api/2.1/") for line in api)
+
+
+@pytest.mark.parametrize("command", ["deploy", "validate"])
+def test_cli_builds_the_compiled_plan_in_memory(
+    command: str,
+    ctx: BuildContext,
+    compiled: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    written = compiled / "deploy_plan.json"
+    assert build_plan(ctx, DEV_QUESTIONS) == json.loads(written.read_text())
+    monkeypatch.setattr(secrets, "token_hex", lambda _: "0a1b2c3d")
+    inputs = ["--manifest", str(FIXTURES / "manifest.json"), "--data", str(FIXTURES)]
+    inputs += ["--dev-questions", str(DEV_QUESTIONS)]
+    assert main([command, "--dry-run", *inputs]) == 0
+    in_memory = capsys.readouterr()
+    assert main([command, "--dry-run", "--plan", str(written)]) == 0
+    assert capsys.readouterr() == in_memory
 
 
 def test_cli_snapshot_matches_compile(

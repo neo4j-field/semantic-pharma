@@ -153,15 +153,14 @@ def test_cli_dry_run_prints_the_statements_without_calls(
     assert f"statements in {SCRATCH}" in captured.err
 
 
-def test_cli_parses_the_deploy_options(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    # The --plan default prefers data/semantic/databricks when it holds a plan,
-    # so check the committed default from a folder with no data/.
-    monkeypatch.chdir(tmp_path)
+def test_cli_parses_the_deploy_options() -> None:
+    # --plan has no default. Without it validate builds the plan in memory.
+    with pytest.raises(SystemExit):
+        _parser().parse_args(["validate"])
     args = _parser().parse_args(
-        ["validate", "--governance", "direct", "--var", "A=1", "--profile", "p"]
+        ["validate", "--manifest", "m.json", "--governance", "direct", "--var", "A=1"]
+        + ["--profile", "p"]
     )
-    assert args.plan == Path("semantic/databricks/deploy_plan.json")
+    assert (args.plan, args.manifest) == (None, Path("m.json"))
     assert (args.governance, args.var, args.profile) == ("direct", ["A=1"], "p")
     assert not args.dry_run

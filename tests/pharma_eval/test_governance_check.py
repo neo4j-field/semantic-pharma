@@ -28,6 +28,8 @@ from pharma_eval.agent.sql_backends import QueryResult
 from pharma_eval.records import Role
 from pharma_semantic.databricks import cli as dbx_cli
 from pharma_semantic.databricks import deploy
+from pharma_semantic.databricks.compile import build_plan
+from pharma_semantic.databricks.context import load_context
 from pharma_semantic.shared.tool_contract import Platform
 from pharma_settings.resources import ResourceNames
 
@@ -155,11 +157,15 @@ def test_redeploy_hint_is_a_complete_live_metadata_deploy(root: Path) -> None:
     argv = shlex.split(re.sub(r"<[^>]+>", "x", command.group(1)))
     assert argv[:2] == ["pharma-dbx", "deploy"]
     args = dbx_cli._parser().parse_args(argv[1:])
-    assert args.plan == Path("data/semantic/databricks/deploy_plan.json")
+    assert (args.plan, args.manifest) == (None, Path("data/manifest.json"))
+    assert args.data == Path("data")
     assert args.profile == "x"
     assert args.only == "metadata"
     assert not args.dry_run
-    plan = deploy.load_plan(root / "semantic/databricks/deploy_plan.json")
+    # The hint builds the plan in memory. Build it from the fixture inputs.
+    fixtures = root / "tests/pharma_semantic_shared/fixtures"
+    ctx = load_context(fixtures / "manifest.json", args.knowledge, fixtures)
+    plan = build_plan(ctx, root / args.dev_questions)
     for governance in deploy.GOVERNANCE_CHOICES:
         steps = deploy.select_steps(plan, governance=governance, only=args.only)
         deploy.check_live(steps, deploy.parse_vars(args.var))
