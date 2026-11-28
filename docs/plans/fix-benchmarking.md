@@ -216,7 +216,7 @@ The difficulty leans hard because both layer arms hit the ceiling in MB1. The po
   - The DuckDB script loads its fixed inputs into memory, then turns off file access before it runs a query. So SQL can read nothing else. It logs the files it loaded, and the lead checks that log and the author's own read log against the allow list.
   - The script writes Codex's JSON event log in the sealed area, because the events carry question text and keys. The watcher reads only the log's size and time. The log starts with banner lines, and it can miss command events. So the lead greps both the logged commands and the session transcripts for reads outside the allow list.
   - It runs with a clean `CODEX_HOME` and no hooks. So it neither reads the relate memory store, which holds facts about the layers, nor writes holdout text into it. The clean home needs no login or config. Codex writes its state and full session transcripts into it, so it sits in the sealed area.
-  - The managed config at `/etc/codex/managed_config.toml` applies whatever `CODEX_HOME` is. The user removed the script's check on it on 2026-11-28.
+  - The managed config at `/etc/codex/managed_config.toml` applies whatever `CODEX_HOME` is. On 2026-11-28 the user removed the script's check on it.
   - The clean home drops the user's model and effort, so the script pins `gpt-6-sol` at effort `high`.
   - The script logs the Codex version in each run's log and refuses no version. Codex runs directly on the operator's ChatGPT login, with no ug.
   - Codex's sandbox limits writes and network, but not reads. So its read isolation rests on its brief, `docs/plans/codex-questions.md`. Codex could read `~/.databrickscfg` and the Databricks token cache. So the lead gets only the fixed script, never a rule for `codex`.
@@ -352,7 +352,7 @@ The rule is to keep what holds benchmark content, replace what holds process, an
 | Databricks build output | Commit none of `sql/`, `metric_views/` or `deploy_plan.json`. The deploy builds the plan in memory. A compile command writes it to scratch for review. |
 | Fence and Fabric agent tool | Delete the `supply_demo` fence in `run_sql` and the auditor. Remove the agent's direct Fabric SQL tool. The loader and the live key check keep their Fabric access. |
 | Agent loop, SQL guard, auditor | Keep. |
-| Holdout audit | Keep. It guards the sealed holdout. |
+| Holdout audit | Keep. The G5 check is now the leak scan at the tag (scope ruling R12, 2026-11-28). |
 | Grader, checker remnants, replay | Replace with the extractor, the code compare and the route score. |
 | `scripts/runs/*.sh` and their tests | Replace with one Python runner, described below. |
 | Freeze files and block hash checks | Replace with one input manifest per batch, written at the tag and checked in every run record. |
@@ -460,17 +460,17 @@ Each step lists what it must deliver. The lead does not start a step before the 
 
 ### Phase C: after B1 ends
 
-Steps C-5 and C-6 run offline, but they come after the pilot.
+Step C-5 runs offline, but it comes after the pilot (scope ruling R13, 2026-11-28).
 
 | Step | Delivers | Gate |
 |---|---|---|
 | C-1 B1 re-score | Agreement table, per-question spread for the power check | B-6, B-7, B1 done |
 | C-2 Federation check | Metric views and Genie over the foreign tables, a recursive BOM walk, query time and cost. The design doc gets the time budget and the exposure table gets any missing feature | B1 done |
 | C-3 Load and first deploy | New data loaded on both platforms, both layers built and deployed, Genie redeployed, Aura reset | B-4, B-5, C-2 |
-| C-4 Dev pilot | 24 runs on the dev questions, scored, with the pilot rules applied. On a ceiling, B-4 reopens once, C-3 runs again and the pilot reruns once from the reserve | C-3, B-7, B-9 |
-| C-5 Holdout draw and seal | Seeded draw of 8, the 32 eval questions committed, the 8 holdout questions kept in the git-ignored sealed folder with their hash recorded, holdout audit wired to layer merges | C-4 |
-| C-6 Coverage check | Builders read the 32 eval question texts and fill knowledge gaps with general rules. The holdout audit passes | C-5 |
-| C-7 Final deploy | Layers rebuilt and deployed, Genie redeployed, Aura reset, live key check passes | C-6 |
+| C-4 Dev pilot | 24 runs on the dev questions, scored, with the pilot rules applied. On a ceiling, the pilot never reruns. An unbuilt rare branch is a stop with one `blocked.md` entry (scope ruling R17, 2026-11-28) | C-3, B-7, B-9 |
+| C-5 Seal and hash | No draw. All 40 scored questions stay in the git-ignored sealed folder, and the lead records their hash. They are committed under `docs/b2/questions/` after the last scored run. The leak check is the G5 scan at the tag, not a holdout audit wired to layer merges (scope rulings R9, R10 and R12, 2026-11-28) | C-4 |
+| C-6 removed | Removed. Gap fixes apply to dev questions only (scope ruling R13, 2026-11-28) | |
+| C-7 Final deploy | Layers rebuilt and deployed, Genie redeployed, Aura reset, live key check passes | C-5 |
 | C-8 Tag | Tag `b2-start` and the manifest, with every condition in section 5.4 met | C-7, B-8, B-9 |
 | C-9 P0 | P0 passes its go rules at the tag | C-8 |
 | C-10 B2.a | 120 runs, scored, audited, section report | C-9 |

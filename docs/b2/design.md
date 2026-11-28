@@ -88,7 +88,7 @@ This table lists every kind of knowledge each arm can reach and the tool that gi
 - **Knowledge parity:** A test at B-8 checks each item in the knowledge files. For each item, it proves that arm D's tools can reach it and that arm N's tools can reach it. The test runs offline against the compiled outputs of both layers. It needs no live call.
 - **Items a platform cannot express:** An item that one platform cannot express goes in `semantic/shared/parity/not_expressible.yaml` instead. Each entry gives the knowledge item id, the platform and a one-line reason. The test fails on a missing item that is not on that list. The report gives the list in its D against N section, as table 24 in section 11.4.
 - **List location:** The list sits outside `semantic/shared/knowledge/`, because a compiler that globs `*.yaml` there would read it. It also sits outside `docs/`, so it freezes at the tag. The tag manifest pins it with the other layer inputs.
-- **List review:** The gap-fix rule in section 8.3 applies to the list, and that rule covers dev questions only. No entry is added for a scored question. A reviewer rejects an entry that names a question, an answer value or an anchor that only one question uses. The leak scan in section 8.3 covers the file.
+- **List review:** The gap-fix rule in section 8.3 applies to the list, and that rule covers dev questions only. A reviewer rejects an entry that names a question, an answer value or an anchor that only one question uses. The leak scan in section 8.3 covers the file.
 - **Federation gaps:** The knowledge parity test cannot see a feature that fails through federation. Section 11.4 discloses those features apart.
 - **Federation row:** If a recursive walk fails through federation at C-2, every arm iterates the BOM levels itself, and the arm D cell reads "Agent iterates levels".
 
@@ -254,7 +254,7 @@ P1 and P2 stop the track with one `docs/b2/blocked.md` entry. No author makes a 
 
 ### 8.2 The seal
 
-- **Where:** All 40 scored questions and their keys stay in a git-ignored folder outside every worktree until the last scored run ends. The folder path is `~/projects/neo4j-field/semantic-pharma-b2-sealed` **[O-36]**.
+- **Where:** All 40 scored questions and their keys stay in a git-ignored folder outside every worktree until the last scored run ends, with a second copy beside it. The folder path is `~/projects/neo4j-field/semantic-pharma-b2-sealed` **[O-36]**.
 - **After the runs:** After the last scored run and the second-model check, once the scores are frozen, the lead commits all 40 questions and keys under `docs/b2/questions/`. The commit copies the hashed subfolder whole, with the same relative paths and bytes, and the report prints the manifest hash.
 - **Readers:** Only the lead, both authors, both key checkers and the runner read the sealed folder. The guard hook denies builders and reviewers.
 - **Hash:** At C-5 the lead records in the audit log the hash of the subfolder that holds all 40 questions and keys, and only that subfolder. So Codex state and logs in the sealed area never change it. The tag manifest pins that hash. A runner start with a different hash stops.
