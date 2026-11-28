@@ -120,7 +120,8 @@ def test_writes_the_c2_files_and_schema_copies_the_same_each_run(
         "dev.yaml": first["dev.yaml"],
         "scored.yaml": first["scored.yaml"],
     }
-    assert sorted(p.name for p in run.iterdir()) == ["dev.yaml", "schemas", "scored.yaml"]
+    names = sorted(p.name for p in run.iterdir())
+    assert names == ["dev.yaml", "schemas", "scored.yaml"]
     assert question_set.main([str(root)]) == 0
     assert _snapshot(run) == first
 

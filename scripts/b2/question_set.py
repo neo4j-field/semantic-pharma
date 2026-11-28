@@ -117,7 +117,8 @@ def check(run: Path) -> list[str]:
         try:
             load_answer_schema(path)
         except ConfigError as exc:
-            raise SetError(f"run/schemas/{path.name}: answer schema does not load") from exc
+            line = f"run/schemas/{path.name}: answer schema does not load"
+            raise SetError(line) from exc
     return [*lines, f"run/schemas: {len(schemas)} files"]
 
 
