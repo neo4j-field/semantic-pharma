@@ -215,11 +215,12 @@ def context_policies(
 ) -> list[dict[str, Any]]:
     """The policies that restrict the context tables, through a table, a column
     or a table status, with the context tables each one restricts, plus every
-    policy that restricts no table at all.
+    policy that names no table or column.
 
     A policy that names no table, column or table status, such as the agent
     operating limits, holds for every question, so it is always listed, with no
-    tables. ``columns`` names the columns of the context tables the policy
+    tables. A policy that names a table status is always listed, with
+    ``status_tables``, every table that holds one of its statuses. ``columns`` names the columns of the context tables the policy
     restricts, and ``permits`` the roles an ``allow_only`` policy lets see the
     rows. ``applies_to`` lists the roles the policy applies to, and
     ``applies_to_role`` says whether the requester role is one of them.
@@ -239,8 +240,8 @@ def context_policies(
                 table_status=p["table_status"] or (),
             )
         }
-        unscoped = not (p["tables"] or p["columns"] or p["table_status"])
-        if not restricted and not unscoped:
+        always = p["table_status"] or not (p["tables"] or p["columns"])
+        if not restricted and not always:
             continue
         out.append(
             {
@@ -250,6 +251,7 @@ def context_policies(
                 "text": p["text"],
                 "tables": sorted(restricted),
                 "columns": [c for c in p["columns"] if c["table"] in restricted],
+                "status_tables": p["status_tables"],
                 "purposes": p["purposes"] or [],
                 "applies_to": p["applies_to"],
                 "applies_to_role": role.lower() in {r.lower() for r in p["applies_to"]},

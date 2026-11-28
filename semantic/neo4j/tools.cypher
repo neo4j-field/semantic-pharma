@@ -238,6 +238,12 @@ RETURN p.id AS policy,
          RETURN {table: c.table, column: c.name}
        } AS columns,
        COLLECT {
+         MATCH (t:Table)
+         WHERE t.status IN p.tableStatus
+         WITH t ORDER BY t.fqName
+         RETURN {table: t.fqName, status: t.status}
+       } AS status_tables,
+       COLLECT {
          MATCH (p)-[:APPLIES_TO]->(r:Role)
          WITH r ORDER BY r.name
          RETURN r.name
