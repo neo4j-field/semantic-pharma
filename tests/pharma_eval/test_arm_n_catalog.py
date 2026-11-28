@@ -49,23 +49,20 @@ class TableTextGraph:
 
 
 def _base() -> BaseTools:
-    backends = {p: FakeSqlBackend(platform=p) for p in Platform}
-    return BaseTools(dry_run_catalog(), dict(backends), 0)
+    return BaseTools(dry_run_catalog(), FakeSqlBackend(Platform.DATABRICKS), 0)
 
 
 def test_arm_n_base_tools_prefer_description_over_comment(ctx: ToolContext) -> None:
     base = _base()
     arm_n = replace(base, catalog=arm_n_catalog(base.catalog, TableTextGraph(ROWS)))
 
-    [both] = arm_n.list_tables({"platform": "databricks"}, ctx).result
+    both = arm_n.list_tables({}, ctx).result[0]
     assert both["comment"] == "Curated: retail TRx by week and region."
-    only_comment = arm_n.describe_table(
-        {"platform": "fabric", "table": "BOM"}, ctx
-    ).result
+    only_comment = arm_n.describe_table({"table": "supply_demo.dbo.bom"}, ctx).result
     assert only_comment["comment"] == "Bill of materials (warehouse comment)."
 
     # The shared base the other arms use keeps the frozen comment.
-    [frozen] = base.list_tables({"platform": "databricks"}, ctx).result
+    frozen = base.list_tables({}, ctx).result[0]
     assert frozen["comment"] == "Weekly retail prescriptions."
 
 

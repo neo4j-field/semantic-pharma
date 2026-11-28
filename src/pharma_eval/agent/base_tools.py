@@ -1,4 +1,9 @@
-"""Base tools for every arm: list_tables, describe_table and run_sql on both platforms.
+"""Base tools for every arm: list_tables, describe_table and run_sql.
+
+Every call runs on Databricks. The tables span two catalogs: pharma_demo, and
+supply_demo, the Fabric lakehouse federated into Unity Catalog. Each table goes by
+its fully qualified lower-case name, pharma_demo.<schema>.<table> or
+supply_demo.dbo.<table>, so one query may join the two.
 
 list_tables and describe_table serve the frozen, original-level metadata in
 contracts/tables.json. Arms W and D see its comments as they are; arm D reads its
@@ -48,19 +53,13 @@ class ColumnInfo:
 
 @dataclass(frozen=True)
 class TableInfo:
-    """One table in the frozen catalog. name is the fully qualified platform name."""
+    """One table in the frozen catalog. name is the fully qualified Databricks name,
+    in lower case."""
 
-    platform: Platform
     name: str
     comment: str | None = None
     row_count: int | None = None
     columns: tuple[ColumnInfo, ...] = ()
-
-    @property
-    def display_name(self) -> str:
-        """The C3 form: schema.table on Databricks and the bare TABLE on Fabric."""
-        keep = 1 if self.platform == Platform.FABRIC else 2
-        return ".".join(self.name.split(".")[-keep:])
 
 
 def _norm(name: str) -> str:
@@ -79,10 +78,11 @@ class TableCatalog:
     """The frozen table metadata from contracts/tables.json.
 
     pharma_semantic.shared.contracts writes the file. The fields read here are
-    {"tables": [{"platform", "fq_name", "name", "comment", "row_count",
+    {"tables": [{"federated_name", "fq_name", "name", "comment", "row_count",
                  "columns": [{"name", "type", "nullable": "YES" | "NO", "comment"}]}]}
-    fq_name is the fully qualified name. name is the bare table name and is used
-    only when fq_name is absent.
+    federated_name is a Fabric table's name in the foreign catalog. fq_name is the
+    fully qualified name, used for a table with no federated_name. name is the bare
+    table name and is used only when both are absent.
     """
 
     tables: list[TableInfo] = field(default_factory=list)
@@ -91,8 +91,9 @@ class TableCatalog:
     def from_dict(cls, data: dict[str, Any]) -> TableCatalog:
         tables = [
             TableInfo(
-                platform=Platform(t["platform"]),
-                name=str(t.get("fq_name") or t["name"]),
+                name=str(
+                    t.get("federated_name") or t.get("fq_name") or t["name"]
+                ).lower(),
                 comment=t.get("comment"),
                 row_count=t.get("row_count"),
                 columns=tuple(
@@ -122,20 +123,15 @@ class TableCatalog:
         by_name = {name.lower(): text for name, text in comments.items()}
         return TableCatalog(
             tables=[
-                replace(t, comment=by_name[t.name.lower()])
-                if t.name.lower() in by_name
-                else t
+                replace(t, comment=by_name[t.name]) if t.name in by_name else t
                 for t in self.tables
             ]
         )
 
-    def on(self, platform: Platform) -> list[TableInfo]:
-        return sorted(
-            (t for t in self.tables if t.platform == platform),
-            key=lambda t: t.display_name.lower(),
-        )
+    def ordered(self) -> list[TableInfo]:
+        return sorted(self.tables, key=lambda t: t.name)
 
-    def find(self, platform: Platform, table: str) -> TableInfo:
+    def find(self, table: str) -> TableInfo:
         """Match a fully qualified, schema.table or bare table name, ignoring case.
 
         A name that matches more than one table is an error that lists them.
@@ -143,21 +139,18 @@ class TableCatalog:
         wanted = [p for p in (_norm(part) for part in table.split(".")) if p]
         matches = [
             info
-            for info in self.on(platform)
-            if wanted
-            and [p.lower() for p in info.name.split(".")][-len(wanted) :] == wanted
+            for info in self.ordered()
+            if wanted and info.name.split(".")[-len(wanted) :] == wanted
         ]
         if not matches:
-            raise ToolError(f"table {table} not found on {platform}")
+            raise ToolError(f"table {table} not found")
         if len(matches) > 1:
-            names = ", ".join(m.display_name for m in matches)
-            raise ToolError(f"table {table} is ambiguous on {platform}: {names}")
+            names = ", ".join(m.name for m in matches)
+            raise ToolError(f"table {table} is ambiguous: {names}")
         return matches[0]
 
 
 def sample_sql(info: TableInfo, rows: int) -> str:
-    if info.platform == Platform.FABRIC:
-        return f"SELECT TOP {rows} * FROM {info.name}"
     return f"SELECT * FROM {info.name} LIMIT {rows}"
 
 
@@ -165,42 +158,31 @@ def sample_sql(info: TableInfo, rows: int) -> str:
 class BaseTools:
     """Handlers for the three base tools.
 
-    They share one catalog and one backend per platform.
+    They share one catalog and one Databricks backend.
     """
 
     catalog: TableCatalog
-    backends: dict[Platform, SqlBackend]
+    backend: SqlBackend
     describe_sample_rows: int = 3
     fence: SemanticFence | None = None
     """When set, run_sql refuses statements that reach the semantic layer."""
 
-    def _backend(self, platform: Platform) -> SqlBackend:
-        backend = self.backends.get(platform)
-        if backend is None:
-            raise ToolError(f"platform {platform} is not configured")
-        return backend
-
     def list_tables(self, tool_input: dict[str, Any], ctx: ToolContext) -> ToolResult:
-        platform = Platform(tool_input["platform"])
         tables = [
-            {
-                "table_name": t.display_name,
-                "row_count": t.row_count,
-                "comment": t.comment,
-            }
-            for t in self.catalog.on(platform)
+            {"table_name": t.name, "row_count": t.row_count, "comment": t.comment}
+            for t in self.catalog.ordered()
         ]
         return ToolResult(
-            result=tables, meta=ToolMeta(platform=platform, rows_returned=len(tables))
+            result=tables,
+            meta=ToolMeta(platform=Platform.DATABRICKS, rows_returned=len(tables)),
         )
 
     def describe_table(
         self, tool_input: dict[str, Any], ctx: ToolContext
     ) -> ToolResult:
-        platform = Platform(tool_input["platform"])
-        info = self.catalog.find(platform, str(tool_input["table"]))
+        info = self.catalog.find(str(tool_input["table"]))
         result: dict[str, Any] = {
-            "table": info.display_name,
+            "table": info.name,
             "comment": info.comment,
             "columns": [
                 {
@@ -212,15 +194,15 @@ class BaseTools:
                 for c in info.columns
             ],
         }
-        meta = ToolMeta(platform=platform)
+        meta = ToolMeta(platform=Platform.DATABRICKS)
         if self.describe_sample_rows > 0:
             stamp = StatementStamp(
-                platform,
+                Platform.DATABRICKS,
                 sample_sql(info, self.describe_sample_rows),
                 ctx.principal.name,
             )
             try:
-                sample = self._backend(platform).execute(
+                sample = self.backend.execute(
                     stamp.sql, ctx.principal, self.describe_sample_rows, TIMEOUT_S
                 )
             except SqlExecutionError as exc:
@@ -236,28 +218,21 @@ class BaseTools:
         return ToolResult(result=result, meta=meta)
 
     def run_sql(self, tool_input: dict[str, Any], ctx: ToolContext) -> ToolResult:
-        platform = Platform(tool_input["platform"])
         sql = str(tool_input["sql"])
-        meta = ToolMeta(platform=platform)
-        stamp = StatementStamp(platform, sql, ctx.principal.name)
+        meta = ToolMeta(platform=Platform.DATABRICKS)
+        stamp = StatementStamp(Platform.DATABRICKS, sql, ctx.principal.name)
         try:
             check_read_only(sql)
         except ReadOnlyViolationError as exc:
             # The auditor sees rejected attempts too, so they go into meta.sql.
             meta.sql.append(stamp.failed(str(exc)))
             return ToolResult(result=None, meta=meta, error=str(exc))
-        refusal = (
-            self.fence.refusal(sql, platform=platform)
-            if self.fence is not None
-            else None
-        )
+        refusal = self.fence.refusal(sql) if self.fence is not None else None
         if refusal is not None:
             meta.sql.append(stamp.failed(refusal))
             return ToolResult(result=None, meta=meta, error=refusal)
         try:
-            out = self._backend(platform).execute(
-                sql, ctx.principal, ROW_LIMIT, TIMEOUT_S
-            )
+            out = self.backend.execute(sql, ctx.principal, ROW_LIMIT, TIMEOUT_S)
         except SqlExecutionError as exc:
             meta.sql.append(stamp.failed(str(exc)))
             return ToolResult(result=None, meta=meta, error=str(exc))
@@ -265,7 +240,6 @@ class BaseTools:
         meta.truncated = out.truncated
         meta.sql.append(stamp.ok(len(out.rows)))
         result = {
-            "platform": platform.value,
             "columns": out.columns,
             "rows": out.rows,
             "row_count": len(out.rows),
