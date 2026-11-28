@@ -66,6 +66,24 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
   1. An allow rule for the four `pharma-score` commands, or a fixed C-1 script to brief.
   2. The B1 results folder to read, and a folder in scratch for the re-score output.
 
+### BLK-13 2026-11-28T11:01:25Z B-10 "Databricks build output" row needs a change to the merged C-2 script body
+
+- **What happened:** Proposal section 6 says to commit none of `semantic/databricks/sql/`, `metric_views/` or `deploy_plan.json`. `scripts/live/federation_check.py:74` reads the committed metric view YAML from `semantic/databricks/metric_views/`. Its body merged under review for C-2 (`c-federation-check`, b2 00d28f3). A later change to a merged live script body is a `blocked.md` entry, not a merge.
+- **Also found:** `src/pharma_eval/agent/governance_check.py` and the `scoring/auditor.py` docstring read `sql/40_governance.sql`. The "Databricks governance" row (hand-written `.sql` files) moves that file first, so the lead now orders that row before this one. `scripts/runs/databricks-layer-*.sh` read `deploy_plan.json`. They are replaced by the Track R runner rows of B-10.
+- **Effect:** This row waits. The `deploy_layers.py` body for C-3 waits on it too, because a later change to the deploy command would change that merged body. C-3 also waits on B-4 (BLK-10), so no runnable work waits on this entry alone.
+- **What goes on meanwhile:** The Neo4j model row (`x-neo4j-load`), the Databricks governance row, and every other track.
+- **Needs from the operator:** Pick one.
+  1. Allow this row to point `federation_check.py` at a compile written to scratch, with the new body's hash in the audit log.
+  2. Rule that C-2 is done and `federation_check.py` is not run again, so the row may leave its body as is.
+  3. Keep `metric_views/` committed and drop only `sql/` and `deploy_plan.json` from git.
+
+### BLK-14 2026-11-28T11:01:25Z The Docker daemon is not running
+
+- **What happened:** `docker ps` exited 1: it could not connect to the OrbStack socket. B1 is done, so Docker tests may run, one container at a time. Proposal section 6 makes a load on the Docker test instance a merge condition of the Neo4j model row (`x-neo4j-load`, rule 6 of its brief).
+- **Effect:** `x-neo4j-load` builds and runs CI now. Its merge waits for the Docker run.
+- **What goes on meanwhile:** Every track. The lead does not start Docker.
+- **Needs from the operator:** Start the Docker daemon (OrbStack) and tell the lead. The lead then checks `docker ps`, sends the builder "docker up" and merges after the Docker test passes.
+
 ## Closed
 
 ### BLK-8 2026-11-28T08:00:31Z C-2 federation check: the Genie space is not found
