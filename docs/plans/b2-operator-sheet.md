@@ -6,9 +6,9 @@ daz refreshes this sheet at each stage break. The full steps are in the [runbook
 
 ## Cheat sheet: stages and steps
 
-As of 2026-11-28 23:46Z, b2 at 4b52a91. The source is `docs/plans/fix-benchmarking-plan.md` on b2, `docs/b2/audit-log.md` for entries newer than the plan's status line, and section 8 of `docs/plans/b2-refinements.md` on main for operator rulings not yet on b2.
+As of 2026-11-28 23:57Z, b2 at 23fcb55. The source is `docs/plans/fix-benchmarking-plan.md` on b2, `docs/b2/audit-log.md` for entries newer than the plan's status line, and section 8 of `docs/plans/b2-refinements.md` on main for operator rulings not yet on b2.
 
-O is offline and L is live. A stage is about 5 hours. At the end of each stage the lead writes `docs/b2/stages/stage-<name>.md`.
+O is offline and L is live. A stage ends when its planned work is done, not on the clock. The lead then writes `docs/b2/stages/stage-<name>.md`. Five hours is only a backstop: a stage that runs past about 5 hours gets an interim checkpoint in its stage file, and the lead goes on. From C-4 on, when a step turns Done the lead adds a short note to `docs/b2/steps.md`, and a note never stops the lead.
 
 | Stage | What happens | State |
 |---|---|---|
