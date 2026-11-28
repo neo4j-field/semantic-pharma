@@ -2,7 +2,6 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| wp/x-fabric-op-poll | X (C-3 fix, the Fabric operation poll) | docs/b2/briefs/x-fabric-op-poll.md | src/pharma_load/fabric_api.py, tests/pharma_load/test_fabric_api.py, tests/fixtures/azure/fabric/ | Brief written at 17:58:45Z after the C-3 reload's first failure. The builder stopped unpushed at f150039 on the load budgets and the ratio. At 18:03:38Z the lead ruled net zero with an 80-line estimate, and the builder pushed again and is waiting on CI | f150039 | 0 |
 **Merged in O4:**
 - **`x-stage-mypy-o3`:** The src half of the Stage mypy fix merged at b2 a70dd89, from reviewed tip 6acbeb5, CI run 46135558453.
 - **`x-stage-mypy-o3-tests`:** The test half merged at b2 6498926, from reviewed tip 719bacf, with merged tip af8ef3e, CI run 46136208316.
@@ -30,6 +29,7 @@
 - **`l-gaps-sandbox-fakes`:** B-8 part 4, the first of three, merged at b2 5b7c82b at 17:42:58Z. The two test fakes return `status_tables`, with no source change. It was round 1 APPROVED at 05a2401, merged as is, CI run 46171387234. The branch added 11 test lines.
 - **`l-gaps-sandbox`:** B-8 part 4, the second of three, merged at b2 27db221 at 17:58:45Z. Arm N's `get_context` lists every policy scoped by table status, with `status_tables`, and the sandbox pair left `open_gaps`. No one-sided gap is left. It came from reviewed tip 67b70b8, which round 1 APPROVED, and its nit pass was APPROVED at merged tip a8daae8. The CI run is 46172827091, and b2 had moved by docs only. The branch added 21 lines and removed 12.
 - **`l-gaps-sandbox-test`:** B-8 part 4, the third of three, merged at 18:06:52Z. It adds the rule 2 table-driven test. Round 0 APPROVED at db90409 with no findings, merged as is, CI run 46173597276. The branch added 20 test lines.
+- **`x-fabric-op-poll`:** The C-3 fix for the Fabric load merged at b2 e4d4e6c at 18:16:02Z. After a 202, the Fabric client polls `FABRIC_API/operations/{x-ms-operation-id}` and never reads `Location`, so the host check holds. It came from reviewed tip 1b9989b, which round 0 APPROVED with no findings. The merged tip is 915e120, after one asked-for `git merge b2`, and the CI run is 46174570819. The branch added 26 lines and removed 26.
 
 **Calls (speed ruling, operator stamp 15:50Z):** The lead decides each block itself and logs the call here. The operator or user may overturn any call.
 - **15:27:59Z, generator change is empty:** All 48 keys are `final`, with no `needs_trap`. The 24 trap notes describe data already present. `--rerun` passed all 48 on the author view rebuilt from b2 data. So keying runs on data hash `f9650b5a…98f1`, unchanged.
