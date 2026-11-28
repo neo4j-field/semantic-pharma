@@ -74,9 +74,7 @@ def _plan_inputs(p: argparse.ArgumentParser) -> None:
     """``--plan``, or the compile inputs that build the plan in memory."""
     source = p.add_mutually_exclusive_group(required=True)
     source.add_argument("--plan", type=Path, help="A compiled deploy_plan.json.")
-    source.add_argument(
-        "--manifest", type=Path, help="C1 manifest.json. Builds the plan in memory."
-    )
+    source.add_argument("--manifest", type=Path, help="C1 manifest.json")
     p.add_argument("--data", type=Path, help=DATA_HELP)
     p.add_argument("--dev-questions", type=Path, default=DEFAULT_DEV_QUESTIONS)
 

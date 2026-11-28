@@ -157,10 +157,8 @@ def test_cli_parses_the_deploy_options() -> None:
     # --plan has no default. Without it validate builds the plan in memory.
     with pytest.raises(SystemExit):
         _parser().parse_args(["validate"])
-    args = _parser().parse_args(
-        ["validate", "--manifest", "m.json", "--governance", "direct", "--var", "A=1"]
-        + ["--profile", "p"]
-    )
+    argv = ["validate", "--manifest", "m.json", "--governance", "direct"]
+    args = _parser().parse_args([*argv, "--var", "A=1", "--profile", "p"])
     assert (args.plan, args.manifest) == (None, Path("m.json"))
     assert (args.governance, args.var, args.profile) == ("direct", ["A=1"], "p")
     assert not args.dry_run
