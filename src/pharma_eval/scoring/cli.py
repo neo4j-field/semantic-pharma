@@ -3,7 +3,7 @@
 pharma-score extract --results-dir eval/results/B1 --schemas <folder> --max-calls 74
 pharma-score audit --results-dir eval/results/B1 [--query-history-csv history.csv]
 pharma-score scores --results-dir eval/results/B1 --schemas <folder>
-pharma-score report --results-dir eval/results/B1
+pharma-score report --results-dir eval/results/B1 --schemas <folder>
 pharma-score holdout-audit --results-dir eval/results/B1
 
 extract calls the AI Gateway once per run that needs it; nothing else calls a model.
@@ -16,7 +16,6 @@ import argparse
 import csv
 import json
 import sys
-from collections import Counter
 from dataclasses import asdict
 from pathlib import Path
 
@@ -25,7 +24,6 @@ from pharma_eval.agent.llm import AnthropicMessagesClient, LLMError, LLMRequestE
 
 # tests/conftest.py patches Gateway here to refuse live clients.
 from pharma_eval.agent.llm import Gateway as Gateway
-from pharma_eval.records import read_runs
 from pharma_eval.scoring.auditor import (
     Auditor,
     HistoryStatement,
@@ -36,7 +34,7 @@ from pharma_eval.scoring.auditor import (
 )
 from pharma_eval.scoring.extract import ExtractionError, Extractor, Scrubber
 from pharma_eval.scoring.holdout_audit import AuditInputs, holdout_audit
-from pharma_eval.scoring.report import build_report
+from pharma_eval.scoring.report import build_report, w_answerable_tags
 from pharma_eval.scoring.scores import (
     needs_extract,
     read_extracts,
@@ -177,17 +175,9 @@ def cmd_scores(args: argparse.Namespace) -> int:
 
 def cmd_report(args: argparse.Namespace) -> int:
     d = args.results_dir
-    attempts = Counter(
-        r.arm.value for r in read_runs(d / "runs.jsonl") if r.infra_error
-    )
-    text = build_report(
-        read_scores(d / "scores.csv"),
-        title=args.title or f"Eval report: {d.name}",
-        n_boot=args.n_boot,
-        seed=args.seed,
-        infra_attempts=dict(attempts),
-        audits=read_jsonl(d / "audit.jsonl"),
-    )
+    rows = read_scores(d / "scores.csv")
+    tags = w_answerable_tags(args.schemas, {row["question"] for row in rows})
+    text = build_report(rows, tags, title=args.title or f"Eval report: {d.name}")
     out = args.out or d / "report.md"
     out.write_text(text, encoding="utf-8")
     print(f"wrote {out}")
@@ -272,12 +262,14 @@ def build_parser() -> argparse.ArgumentParser:
     schema_folder(p)
     p.set_defaults(func=cmd_scores)
 
-    p = sub.add_parser("report", help="per-arm and per-category report")
-    p.add_argument("--results-dir", type=Path, required=True)
+    p = sub.add_parser(
+        "report",
+        help="B2 tables 1 to 3 from scores.csv and the w_answerable tags of the "
+        "question files",
+    )
+    schema_folder(p)
     p.add_argument("--out", type=Path)
     p.add_argument("--title")
-    p.add_argument("--n-boot", type=int, default=10_000)
-    p.add_argument("--seed", type=int, default=0)
     p.set_defaults(func=cmd_report)
 
     p = sub.add_parser(

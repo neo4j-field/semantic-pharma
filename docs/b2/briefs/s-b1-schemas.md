@@ -56,7 +56,7 @@ Design 9.7 says the agreement table is a check on both scorers, so a known gap i
 - **Rule text:** The `questions.yaml` check text is the B1 rule where it differs from the `check` text in `golden_answers.json`.
 - **Layout:** YAML flow style is fine, one or two lines per fact. The size estimate stays at 460 lines, with the usual 1.5 times early stop.
 
-## Lead ruling 2 (2026-11-28T08:41:00Z): the place map moves to data
+## Lead ruling 2 (2026-11-28T08:40:21Z): the place map moves to data
 
 The line budget is a fast check FAIL, so CI would fail too. A +74 rise cannot be allowed, and no coverage may be weakened to pay for it. The place map is data, like the 20 schema files, so it moves out of the test.
 
@@ -64,6 +64,16 @@ The line budget is a fast check FAIL, so CI would fail too. A +74 rise cannot be
 - **Test:** The test loads that file with `yaml.safe_load`. The file-set check skips `golden_places.yaml` by name. Keep the place resolver as it is. Add no range syntax.
 - **Scorer:** `schemas` reads only `<qid>.yaml` for the run question ids, so the extra file changes nothing there.
 - **Deletions:** Keep the 51 deleted lines you already listed. If the eval test count still rises, stop and report the count before you push.
+
+## Lead ruling 3 (2026-11-28T08:43:01Z): a leaf check replaces the place map
+
+With the map moved to data, the count still rose by 27. The place resolver and the map go. Rule 4's golden check changes as follows.
+
+- **Leaf check:** Flatten each question's golden entry to the set of its leaf values: every scalar, at any depth, including list items. Each fact key and each `also` value must be one of those leaves. For a list, each item must be one. Compare with the exact type and value the golden file gives.
+- **Fixed keys:** The policy and compliant-alternative facts are still checked against the fixed keys in the test.
+- **Removed:** Delete `eval/b1_schemas/golden_places.yaml` and the resolver. The file-set check no longer needs to skip a file.
+- **Deletions:** Keep the 51 deleted lines. You may also delete the two `test_auditor.py` rows you named, at lines 333 and 336, with the `test_sql_guard.py` rows that still cover them.
+- **Stop:** If the eval test count still rises, stop and report the count before you push.
 
 ## Docs to update
 
