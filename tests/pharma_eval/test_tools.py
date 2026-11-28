@@ -35,7 +35,6 @@ from pharma_semantic.shared.knowledge import load_knowledge, role_names
 from pharma_semantic.shared.knowledge_schema import ImportedSet, WarehouseSet
 from pharma_semantic.shared.tool_contract import (
     ARM_D_FIXED_TOOLS,
-    ARM_N_TOOLS,
     BASE_TOOL_SCHEMAS,
     BASE_TOOLS,
     REFERENCE_SETS,
@@ -170,7 +169,11 @@ def test_arm_registries_from_config(root: Path, ctx: ToolContext) -> None:
     deps = ArmDeps(base=_base(), genie_handler=adapter.handler)
     names = {arm: build_registry(arms[arm], deps).names() for arm in Arm}
     assert names[Arm.WAREHOUSE] == list(BASE_TOOLS)
-    assert set(names[Arm.NEO4J]) == set(BASE_TOOLS) | set(ARM_N_TOOLS)
+    assert set(names[Arm.NEO4J]) == set(BASE_TOOLS) | {
+        "get_context",
+        "get_reference",
+        "check_policy",
+    }
     assert set(ARM_D_FIXED_TOOLS) <= set(names[Arm.DATABRICKS])
     n_registry = build_registry(arms[Arm.NEO4J], deps)
     stub = n_registry.dispatch("check_policy", {}, ctx)
@@ -209,9 +212,9 @@ def test_arms_w_and_n_get_the_fence_and_arm_d_does_not(
 
 
 def test_stub_returns_c3_error(ctx: ToolContext) -> None:
-    arm = ArmConfig(Arm.NEO4J, "neo4j", (ArmToolConfig("get_lead_times", "stub"),))
+    arm = ArmConfig(Arm.NEO4J, "neo4j", (ArmToolConfig("get_reference", "stub"),))
     registry = build_registry(arm, ArmDeps(base=_base()))
-    spec = registry.specs["get_lead_times"]
+    spec = registry.specs["get_reference"]
     out = spec.handler({}, ctx)
     assert out.error is not None
     assert STUB_ERROR in out.error
