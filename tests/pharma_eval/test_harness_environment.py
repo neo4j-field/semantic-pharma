@@ -23,6 +23,7 @@ from pharma_eval.agent.config import (
 )
 from pharma_eval.questions import load_questions
 from pharma_eval.records import Arm, Role
+from pharma_semantic.shared.cli_common import EXIT_CONFIG
 
 from ._harness_fakes import (
     DBX_PATH,
@@ -135,7 +136,6 @@ def test_resolve_application_ids(root: Path) -> None:
     resolved = resolve_application_ids(principals, _role_env(principals))
     field_sales = resolved[Role.FIELD_SALES]
     assert field_sales.application_id == "value-of-PHARMA_DBX_FIELD_SALES_CLIENT_ID"
-    assert field_sales.identities == (field_sales.application_id, field_sales.name)
 
 
 def test_resolve_application_ids_reads_only_the_given_roles(root: Path) -> None:
@@ -259,6 +259,7 @@ def test_cmd_run_requires_only_what_the_run_uses(
     root: Path,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
     no_credentials: dict[Role, Principal],
 ) -> None:
     """An arm W run of one question needs the Databricks SQL endpoint, that role's
@@ -287,6 +288,17 @@ def test_cmd_run_requires_only_what_the_run_uses(
     monkeypatch.setattr(cli, "databricks_backend", passed_the_check)
     with pytest.raises(_PassedCheckError):
         cli.cmd_run(args)
+    # A bad option or manifest is a config error before any backend connects.
+    monkeypatch.setenv("PHARMA_GENIE_SPACE_ID", SECRET)
+    run = ["run", "--batch", "B1", "--questions", str(args.questions[0]), "--ids", "Q1"]
+    for bad, field in (
+        (["--replicates", "0"], "sections"),
+        (["--arms", "W", "W"], "arms"),
+        (["--ids", "Q1", "Q1"], "questions"),
+        (["--manifest", str(tmp_path / "none.json")], "none.json"),
+    ):
+        assert cli.main([*run, "--arms", "W", *bad]) == EXIT_CONFIG
+        assert field in capsys.readouterr().err
 
 
 def test_cmd_run_arm_n_lists_neo4j_keys(

@@ -14,9 +14,7 @@ from pharma_eval.agent.config_common import ConfigError as ConfigError
 from pharma_eval.agent.config_common import _load_yaml
 from pharma_eval.agent.config_common import normalize_host as normalize_host
 from pharma_eval.agent.config_common import require_env as require_env
-from pharma_eval.agent.principals import CREDENTIALS_HINT as CREDENTIALS_HINT
 from pharma_eval.agent.principals import DATABRICKS_AUTH_TYPE as DATABRICKS_AUTH_TYPE
-from pharma_eval.agent.principals import DATABRICKS_HOST_ENV as DATABRICKS_HOST_ENV
 from pharma_eval.agent.principals import DatabricksCredentials as DatabricksCredentials
 from pharma_eval.agent.principals import Principal as Principal
 from pharma_eval.agent.principals import _unset
@@ -103,31 +101,6 @@ DATABRICKS_ENV_DEFAULTS = MappingProxyType(
 DATABRICKS_PROFILE_ENV = "DATABRICKS_CONFIG_PROFILE"
 
 
-class FabricAuth(StrEnum):
-    """The Fabric sign-in mode in harness.yaml, kept only for the run records.
-
-    The harness opens no Fabric connection: every base tool runs on Databricks.
-    service_principal and azure_cli name the modes that older run records hold.
-    """
-
-    AZURE_CLI = "azure_cli"
-    SERVICE_PRINCIPAL = "service_principal"
-
-
-def parse_fabric_auth(value: object) -> FabricAuth:
-    """The sign-in mode in harness.yaml's fabric.auth. A missing key means
-    service_principal."""
-    if value is None:
-        return FabricAuth.SERVICE_PRINCIPAL
-    try:
-        return FabricAuth(str(value))
-    except ValueError as exc:
-        allowed = ", ".join(mode.value for mode in FabricAuth)
-        raise ConfigError(
-            f"harness.yaml fabric.auth is {value!r}; use one of {allowed}"
-        ) from exc
-
-
 @dataclass(frozen=True)
 class HarnessConfig:
     """Settings shared by every arm."""
@@ -140,7 +113,6 @@ class HarnessConfig:
     llm: LLMSettings = field(default_factory=LLMSettings)
     prices: Prices = field(default_factory=Prices)
     databricks: dict[str, str] = field(default_factory=dict)
-    fabric: dict[str, str] = field(default_factory=dict)
     table_catalog: str = "contracts/tables.json"
     describe_sample_rows: int = 3
     # The deployed compile's governance, which the arm D guard checks.
@@ -152,10 +124,6 @@ class HarnessConfig:
     def databricks_env(self, key: str) -> str:
         """The env name in harness.yaml's databricks block, or its default."""
         return str(self.databricks.get(key, DATABRICKS_ENV_DEFAULTS[key]))
-
-    @property
-    def fabric_auth(self) -> FabricAuth:
-        return parse_fabric_auth(self.fabric.get("auth"))
 
     def endpoint_env(self, service: Service) -> tuple[EnvRequirement, ...]:
         """The env names a service's endpoint is read from, without credentials.
@@ -216,7 +184,7 @@ def _retries(value: Any) -> int:
 
 def load_harness_config(path: Path) -> HarnessConfig:
     data = _load_yaml(path)
-    config = HarnessConfig(
+    return HarnessConfig(
         model=str(data.get("model", "claude-opus-5-5")),
         effort=str(data.get("effort", "high")),
         max_turns=int(data.get("max_turns", 25)),
@@ -225,16 +193,12 @@ def load_harness_config(path: Path) -> HarnessConfig:
         llm=LLMSettings(**data.get("llm", {})),
         prices=Prices(**data.get("prices", {})),
         databricks=dict(data.get("databricks", {})),
-        fabric=dict(data.get("fabric", {})),
         table_catalog=str(data.get("table_catalog", "contracts/tables.json")),
         describe_sample_rows=int(data.get("describe_sample_rows", 3)),
         governance_sql=str(data.get("governance_sql", DEPLOYED_GOVERNANCE_SQL)),
         genie=GenieSettings(**data.get("genie", {})),
         infra_retries=_retries(data.get("infra_retries", 2)),
     )
-    # An unknown fabric.auth stops the load, not the first Fabric connection.
-    parse_fabric_auth(config.fabric.get("auth"))
-    return config
 
 
 @dataclass(frozen=True)

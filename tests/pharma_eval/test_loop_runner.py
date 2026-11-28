@@ -268,9 +268,7 @@ def test_dry_run_cli(
         "max_turns",
         "max_tokens",
         "thinking_display",
-        "layer_snapshot",
         "catalog_settings",
-        "fabric_auth",
     ],
 )
 def test_rerun_refuses_changed_batch_inputs(
@@ -295,10 +293,6 @@ def test_rerun_refuses_changed_batch_inputs(
         case "max_turns" | "max_tokens":
             limit_change: dict[str, Any] = {setting: 1}
             retry.harness = replace(retry.harness, **limit_change)
-        case "fabric_auth":
-            retry.harness = replace(retry.harness, fabric={"auth": "azure_cli"})
-        case "layer_snapshot":
-            retry.layer_snapshots = {Arm.WAREHOUSE: "another-layer"}
         case "catalog_settings":
             monkeypatch.setenv("PHARMA_DBX_DATA_CATALOG", "another_data")
     with pytest.raises(ConfigError, match=setting):

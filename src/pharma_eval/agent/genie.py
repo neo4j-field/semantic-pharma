@@ -83,7 +83,6 @@ class GenieQuery:
 
     attachment_id: str
     sql: str
-    description: str | None = None
 
 
 @dataclass
@@ -129,7 +128,6 @@ def _state_from_sdk(message: Any) -> GenieMessageState:
                 GenieQuery(
                     attachment_id=attachment.attachment_id or attachment.query.id or "",
                     sql=attachment.query.query,
-                    description=attachment.query.description,
                 )
             )
     status = message.status.value if message.status is not None else "SUBMITTED"

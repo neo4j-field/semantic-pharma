@@ -5,7 +5,6 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import Any
 
-import mssql_python
 import pytest
 from databricks.sdk import errors as sdk_errors
 from databricks.sdk.config import Config as SdkConfig
@@ -31,23 +30,13 @@ from pharma_eval.agent.sql_backends import (
 )
 from pharma_semantic.shared.tool_contract import ToolResult
 
-from ._infra_fakes import (
-    PAUSED_DDBC,
-    Connector,
-    _databricks,
-    _fabric,
-    _mssql,
-    _paused,
-    _raised_from,
-)
+from ._infra_fakes import Connector, _databricks, _raised_from
 
 GENIE_INPUT = {"question": "q", "role": "FIELD_SALES"}
 
 INFRA = [
     pytest.param(dbsql.RequestError("retries ran out"), id="dbsql-request"),
     pytest.param(dbsql.InterfaceError("session closed"), id="dbsql-interface"),
-    pytest.param(_mssql("Communication link failure", "08S01"), id="mssql-08S01"),
-    pytest.param(_mssql("Connection timeout expired", "HYT01"), id="mssql-HYT01"),
     pytest.param(ServiceUnavailable("no route"), id="neo4j-unavailable"),
     pytest.param(SessionExpired("lost"), id="neo4j-session"),
     pytest.param(sdk_errors.TemporarilyUnavailable("503"), id="sdk-503"),
@@ -55,10 +44,6 @@ INFRA = [
     pytest.param(sdk_errors.TooManyRequests("429"), id="sdk-429"),
     pytest.param(sdk_errors.ResourceExhausted("429 subclass"), id="sdk-429-sub"),
     pytest.param(ConnectionResetError("reset"), id="connection-reset"),
-    pytest.param(_paused(), id="fabric-capacity-paused"),
-    pytest.param(
-        _raised_from(RuntimeError("wrapped"), _paused()), id="wrapped-capacity-paused"
-    ),
     pytest.param(
         _raised_from(TimeoutError("retries timed out"), sdk_errors.DeadlineExceeded()),
         id="sdk-retry-timeout",
@@ -75,17 +60,6 @@ INFRA = [
 MODEL_MISTAKES = [
     pytest.param(dbsql.ServerOperationError("TABLE_OR_VIEW_NOT_FOUND"), id="dbsql"),
     pytest.param(dbsql.ProgrammingError("syntax error"), id="dbsql-programming"),
-    pytest.param(_mssql("Syntax error or access violation", "42000"), id="mssql-42"),
-    pytest.param(_mssql("Timeout expired", "HYT00"), id="mssql-statement-timeout"),
-    pytest.param(
-        mssql_python.ProgrammingError(
-            "Syntax error or access violation",
-            "[Microsoft][SQL Server]Incorrect syntax near 'this Fabric capacity is "
-            "currently not active'.",
-        ),
-        id="mssql-sql-quotes-the-phrase",
-    ),
-    pytest.param(SqlExecutionError(PAUSED_DDBC), id="paused-text-not-from-driver"),
     pytest.param(sdk_errors.PermissionDenied("403"), id="sdk-403"),
     pytest.param(sdk_errors.NotFound("404"), id="sdk-404"),
     pytest.param(sdk_errors.BadRequest("400"), id="sdk-400"),
@@ -228,38 +202,6 @@ def test_databricks_connect_failures(principal: Principal) -> None:
     denied = _databricks(Connector(connect_error=sdk_errors.PermissionDenied("403")))
     with pytest.raises(SqlExecutionError, match="could not connect"):
         denied.execute("SELECT 1", principal, 10, 60)
-
-
-def test_fabric_link_failure_is_infra_and_statement_timeout_is_not(
-    principal: Principal,
-) -> None:
-    link = _fabric(
-        Connector(statement_error=_mssql("Communication link failure", "08S01"))
-    )
-    with pytest.raises(InfraError, match="fabric"):
-        link.execute("SELECT 1", principal, 10, 60)
-    timeout = _fabric(Connector(statement_error=_mssql("Timeout expired", "HYT00")))
-    with pytest.raises(SqlTimeoutError):
-        timeout.execute("SELECT 1", principal, 10, 60)
-    denied = _fabric(
-        Connector(statement_error=_mssql("Syntax error or access violation", "42000"))
-    )
-    with pytest.raises(SqlExecutionError):
-        denied.execute("SELECT 1", principal, 10, 60)
-
-
-def test_paused_fabric_capacity_is_infra_and_drops_the_connection(
-    principal: Principal,
-) -> None:
-    at_connect = _fabric(Connector(connect_error=_paused()))
-    with pytest.raises(InfraError, match="fabric connect: ProgrammingError"):
-        at_connect.execute("SELECT 1", principal, 10, 60)
-    connector = Connector(statement_error=_paused())
-    mid_batch = _fabric(connector)
-    with pytest.raises(InfraError, match="capacity is currently not active"):
-        mid_batch.execute("SELECT 1", principal, 10, 60)
-    assert connector.made[0].closed
-    assert mid_batch._connections == {}
 
 
 class RaisingGenieApi:
