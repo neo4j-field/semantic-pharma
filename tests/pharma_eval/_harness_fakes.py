@@ -9,7 +9,6 @@ from typing import Any
 
 import pytest
 
-from pharma_eval import bench
 from pharma_eval.agent import cli
 from pharma_eval.agent.config import (
     NEO4J_KEYS,
@@ -102,7 +101,7 @@ def _harness(root: Path) -> HarnessConfig:
 
 
 class _PassedCheckError(Exception):
-    """Raised where the run setup would build its first backend."""
+    """Raised where cmd_run would build its first backend."""
 
 
 def _passed_the_check(endpoint: object) -> None:
@@ -115,7 +114,6 @@ PHASE |= {"seed": 7, "workers": 1, "cap_usd": 9}
 
 
 def _plan(tmp_path: Path, **changes: Any) -> Path:
-    """A plan file with one phase, PHASE, and these top-level changes."""
     plan = {"manifest": str(tmp_path / "m.json"), "holdout_dir": str(tmp_path)}
     plan |= {"questions": [str(QUESTIONS)], "holdout_questions": []}
     plan |= {"phases": [PHASE]} | changes
@@ -123,14 +121,10 @@ def _plan(tmp_path: Path, **changes: Any) -> Path:
     return tmp_path / "plan.yaml"
 
 
-def _run_args(tmp_path: Path, *arms: str) -> Any:
-    plan = _plan(tmp_path, phases=[PHASE | {"arms": list(arms)}])
-    return bench.build_parser().parse_args(["run", "--plan", str(plan)])
-
-
 @pytest.fixture
 def prepared_harness(root: Path, tmp_path: Path) -> HarnessConfig:
-    """harness.yaml with an empty table catalog, for the run setup to load."""
+    """harness.yaml with an empty table catalog. no_credentials makes cmd_run
+    load it."""
     catalog = tmp_path / "tables.json"
     catalog.write_text(json.dumps({"tables": []}), encoding="utf-8")
     return replace(_harness(root), table_catalog=str(catalog))
@@ -142,7 +136,7 @@ def no_credentials(
     monkeypatch: pytest.MonkeyPatch,
     prepared_harness: HarnessConfig,
 ) -> dict[Role, Principal]:
-    """The run setup with no endpoint setting or key set."""
+    """cmd_run up to its environment check: no endpoint setting or key is set."""
     principals = load_principals(root / "eval/config/principals.yaml")
     for key in {k for p in principals.values() for k in p.credential_keys}:
         monkeypatch.delenv(key, raising=False)

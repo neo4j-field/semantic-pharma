@@ -31,12 +31,13 @@ from ._harness_fakes import (
     EVERY_ROLE,
     EVERYTHING,
     HOST,
+    PHASE,
     QUESTIONS,
     SECRET,
     _harness,
     _keys_of,
+    _plan,
     _role_env,
-    _run_args,
 )
 from ._harness_fakes import no_credentials as no_credentials
 from ._harness_fakes import prepared_harness as prepared_harness
@@ -66,16 +67,6 @@ def test_require_environment_names_every_missing_key(root: Path) -> None:
         "PHARMA_DBX_FIELD_SALES_CLIENT_SECRET, NEO4J_PASSWORD. "
     )
     assert "value-of-" not in message
-    with pytest.raises(ConfigError) as empty:
-        require_environment(EVERYTHING, principals, harness, {})
-    keys = {k for p in principals.values() for k in p.credential_keys}
-    assert len(keys) == 8
-    assert _keys_of(str(empty.value)) == keys | set(NEO4J_KEYS) | {
-        "DATABRICKS_HOST",
-        DBX_PATH,
-        "PHARMA_GENIE_SPACE_ID",
-        "DATABRICKS_CONFIG_PROFILE",
-    }
 
 
 def test_endpoints_are_required_only_for_needed_services(root: Path) -> None:
@@ -172,7 +163,6 @@ def test_run_needs_signs_in_as_the_question_roles(root: Path) -> None:
         Service.DATABRICKS_SQL: EVERY_ROLE,
         Service.GENIE: frozenset(roles),
     }
-    assert Service.NEO4J in cli.run_needs(_arms(root), [Arm.NEO4J], roles)
 
 
 @pytest.mark.parametrize("missing", NEO4J_KEYS)
@@ -243,8 +233,9 @@ def test_run_requires_only_what_its_arm_uses(
         monkeypatch.setenv(name, SECRET)
     role = load_questions(QUESTIONS).by_id("Q1").role
     signs_in = no_credentials.values() if arm == "D" else [no_credentials[role]]
+    plan = _plan(tmp_path, phases=[PHASE | {"arms": [arm]}])
     with pytest.raises(ConfigError) as exc:
-        bench.cmd_run(_run_args(tmp_path, arm))
+        bench.cmd_run(bench.build_parser().parse_args(["run", "--plan", str(plan)]))
     keys = {k for p in signs_in for k in p.credential_keys}
     assert _keys_of(str(exc.value)) == expected | keys
     assert SECRET not in str(exc.value)

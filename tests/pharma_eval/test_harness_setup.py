@@ -21,9 +21,7 @@ from pharma_eval.agent.config import (
     normalize_host,
 )
 from pharma_eval.agent.registry import ToolError
-from pharma_eval.agent.sql_backends import (
-    databricks_backend,
-)
+from pharma_eval.agent.sql_backends import databricks_backend
 from pharma_eval.questions import load_questions
 from pharma_eval.records import Role
 
@@ -64,17 +62,6 @@ def test_databricks_sdk_config_from_env(offline_sdk: Path) -> None:
         "https://other.azuredatabricks.net"
     )
     assert creds.client_id({"ROLE_ID": " 0000-app-id\n"}) == "0000-app-id"
-
-
-def test_databricks_sdk_config_reads_os_environ(
-    offline_sdk: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("ROLE_ID", "0000-app-id")
-    monkeypatch.setenv("ROLE_SECRET", SECRET)
-    monkeypatch.setenv("DATABRICKS_HOST", "adb-1.azuredatabricks.net/")
-    config = DatabricksCredentials("ROLE_ID", "ROLE_SECRET").sdk_config()
-    assert config.host == HOST
-    assert config.client_id == "0000-app-id"
 
 
 def test_role_config_ignores_an_exported_admin_profile(

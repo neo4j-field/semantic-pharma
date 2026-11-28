@@ -18,12 +18,7 @@ from pharma_eval.agent.manifest import Manifest, run_setup
 from pharma_eval.agent.registry import ToolRegistry
 from pharma_eval.agent.runner import Runner
 from pharma_eval.records import Arm, Role, append_run, read_runs
-from pharma_semantic.shared.cli_common import (
-    DEFAULT_CONFIG,
-    EXIT_CONFIG,
-    EXIT_INFRA,
-    EXIT_OK,
-)
+from pharma_semantic.shared.cli_common import EXIT_CONFIG, EXIT_INFRA, EXIT_OK
 
 from ._harness_fakes import ENDPOINTS, PHASE, SECRET, _passed_the_check, _plan
 from ._harness_fakes import no_credentials as no_credentials
@@ -47,21 +42,16 @@ def test_run_checks_the_plan_and_the_manifest_before_any_backend(
     no_credentials: dict[Role, Principal],
     case: tuple[dict[str, Any], str],
 ) -> None:
-    """Each failure exits 2 with its reason last. The plan's holdout folder is
-    tmp_path, and its manifest names another one."""
+    """Exit 2, reason last. The manifest names another holdout than the plan."""
     changes, reason = case
     keys = {k for p in no_credentials.values() for k in p.credential_keys}
     for key in keys | ENDPOINTS.keys():
         monkeypatch.setenv(key, SECRET)
-    setup = run_setup(cli.load_harness_config(DEFAULT_CONFIG / "harness.yaml"))
-    manifest = Manifest(
-        commit="a" * 40,
-        run_setup=setup,
-        genie_space_id=SECRET,
-        holdout_dir="/elsewhere",
-        holdout_sha256="b" * 64,
-    )
-    (tmp_path / "m.json").write_text(manifest.model_dump_json(), encoding="utf-8")
+    fields: dict[str, object] = {"commit": "a" * 40, "genie_space_id": SECRET}
+    fields |= {"holdout_dir": "/x", "holdout_sha256": "b" * 64}
+    fields["run_setup"] = run_setup(cli.load_harness_config(Path()))
+    manifest = Manifest.model_validate(fields).model_dump_json()
+    (tmp_path / "m.json").write_text(manifest, encoding="utf-8")
     monkeypatch.setattr(cli, "databricks_backend", _passed_the_check)
     plan = _plan(tmp_path, **changes)
     assert bench.main(["run", "--plan", str(plan)]) == EXIT_CONFIG
@@ -70,26 +60,21 @@ def test_run_checks_the_plan_and_the_manifest_before_any_backend(
 
 @dataclass
 class OutcomeLLM:
-    """One letter per attempt: o answers with the attempt's number and costs $1,
-    f fails for an infra reason and r is refused."""
+    """Per call: o answers with its number for $1, f fails on infra, r is refused."""
 
     letters: str
     calls: int = 0
 
     def create(self, **kwargs: object) -> LLMResponse:
         self.calls += 1
-        letter = self.letters[self.calls - 1]
-        if letter == "f":
-            raise LLMError("APIConnectionError: reset")
-        if letter == "r":
-            raise LLMRequestError("PermissionDeniedError: 403")
+        if (letter := self.letters[self.calls - 1]) != "o":
+            raise LLMError("reset") if letter == "f" else LLMRequestError("403")
         return text_response(str(self.calls))
 
 
 def _fake_setup(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, letters: str
 ) -> OutcomeLLM:
-    """The run setup on fakes, with one infra retry and results under results/."""
     llm = OutcomeLLM(letters)
     dollar = Prices(input=0, output=5000, cache_read=0, cache_write=0)
     runner = Runner(
@@ -136,8 +121,7 @@ def test_a_phase_stops_at_its_cap_and_its_infra_limit(
     capsys: pytest.CaptureFixture[str],
     case: tuple[str, str, int, str, int],
 ) -> None:
-    """Earlier records, o for $1 and f for an infra attempt, then one letter per
-    attempt. The earlier records count toward both stops. The stop line is last."""
+    """Earlier records, o for $1 and f for infra, count toward both stops."""
     earlier, letters, code, stop, new = case
     runs = tmp_path / "results/P0/runs.jsonl"
     for n, letter in enumerate(earlier):

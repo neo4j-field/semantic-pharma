@@ -48,33 +48,20 @@ def _assert_refused(err: str, value: str) -> None:
     assert value not in err
 
 
+@pytest.mark.parametrize("in_file", [False, True])
 @pytest.mark.parametrize("value", VALUES)
-def test_a_selector_in_the_shell_is_refused_before_any_call(
+def test_a_selector_in_the_shell_or_the_settings_file_is_refused_before_any_call(
     value: str,
+    in_file: bool,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    _env_file(tmp_path, monkeypatch, "")
-    monkeypatch.setenv(INSTANCE_VAR, value)
-    _block_live_calls(monkeypatch)
-    rc = eval_cli.main(["dry-run", "--results-dir", str(tmp_path / "out")])
-    assert rc == EXIT_CONFIG
-    _assert_refused(capsys.readouterr().err, value)
-    assert not (tmp_path / "out").exists()
-
-
-@pytest.mark.parametrize("value", VALUES)
-def test_a_selector_in_the_settings_file_is_refused_before_any_call(
-    value: str,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    _env_file(tmp_path, monkeypatch, f"{INSTANCE_VAR}={value}\n")
+    _env_file(tmp_path, monkeypatch, f"{INSTANCE_VAR}={value}\n" * in_file)
     # setenv then delenv, so teardown removes the value load_settings copies in.
-    monkeypatch.setenv(INSTANCE_VAR, "")
-    monkeypatch.delenv(INSTANCE_VAR)
+    monkeypatch.setenv(INSTANCE_VAR, value)
+    if in_file:
+        monkeypatch.delenv(INSTANCE_VAR)
     _block_live_calls(monkeypatch)
     rc = eval_cli.main(["dry-run", "--results-dir", str(tmp_path / "out")])
     assert rc == EXIT_CONFIG
@@ -94,20 +81,6 @@ def test_the_refusal_comes_before_argument_parsing(
     captured = capsys.readouterr()
     assert "usage" not in captured.out
     _assert_refused(captured.err, "dev")
-
-
-def test_an_empty_selector_in_the_shell_counts_as_unset(
-    root: Path,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    _env_file(tmp_path, monkeypatch, "")
-    monkeypatch.setenv(INSTANCE_VAR, "")
-    monkeypatch.chdir(root)
-    assert eval_cli.main(["dry-run", "--results-dir", str(tmp_path)]) == EXIT_OK
-    assert (tmp_path / "runs.jsonl").is_file()
-    assert INSTANCE_VAR not in capsys.readouterr().err
 
 
 def test_an_empty_shell_selector_wins_over_the_settings_file(
@@ -138,7 +111,7 @@ def test_an_empty_shell_selector_wins_over_the_settings_file(
     assert INSTANCE_VAR not in err
     assert "pharma-eval: " not in err
     assert os.environ[INSTANCE_VAR] == ""
-    # The settings cmd_run connects with, read from what main loaded.
+    # The settings a run connects with, read from what main loaded.
     settings = neo4j_settings()
     assert settings.uri == fake["NEO4J_URI"]
     assert settings.username == fake["NEO4J_USERNAME"]

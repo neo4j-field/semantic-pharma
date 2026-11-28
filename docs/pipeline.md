@@ -18,7 +18,7 @@ The system design is in [architecture.md](architecture.md). The two semantic lay
 | Load and verify | `pharma-load` | Databricks `pharma_demo`, Fabric `SUPPLY_DEMO.dbo`, `data/load-logs/` |
 | Compile knowledge | `pharma-knowledge` | `contracts/tables.json`, `semantic/shared/knowledge/reference/` |
 | Build layers | `pharma-dbx deploy`, `pharma-neo build` | Databricks UC and Genie, Neo4j Aura |
-| Evaluate | `pharma-eval run` | `eval/results/<batch>/` |
+| Evaluate | `pharma-bench run --plan <plan>` | `eval/results/<phase>/` |
 | Score | `pharma-score` | `eval/results/<batch>/scores.csv`, `report.md` |
 | Write-up | by hand | `docs/results.md` |
 
@@ -80,7 +80,7 @@ uv run pharma-knowledge import-reference --data data
 - **Validate:** `validate` checks every table and column name in the knowledge source against the manifest. Any error blocks the freeze.
 - **Contracts:** `contracts` validates first and then writes `contracts/tables.json`. The file holds the frozen table comments from `warehouse_metadata.yaml`. Column comments are null to match the original warehouse. The file also holds a governance block that the base tools never return.
 - **Reference sets:** `import-reference` checks each knowledge file's hash against the manifest and its rows against `reference_sets.yaml`. It writes `semantic/shared/knowledge/reference/<name>.json` and `index.json`. `pharma-neo build` reads these files.
-- **Gate:** `validate` must report no errors. `contracts/tables.json` must exist, because `pharma-eval run` refuses to start without it. The reference sets must be imported before the Neo4j build.
+- **Gate:** `validate` must report no errors. `contracts/tables.json` must exist, because `pharma-bench run` refuses to start without it. The reference sets must be imported before the Neo4j build.
 
 ## 4. Build layers
 
@@ -105,7 +105,7 @@ uv run pharma-dbx snapshot --dir data/semantic/databricks
 - **Genie limits:** The compile report checks the Genie space against its limits. The current space uses 40 of 50 data sources, 14 of 100 instructions, 100 of 200 snippets and 7,949 of 25,000 text characters.
 - **Deploy phases:** `deploy` runs three phases in order. `build` creates schemas, reference tables, functions and metric views. `metadata` applies comments, constraints, certification, governance, tag policies and domain tags. The tag policies run before the domain tags. `knowledge` creates Domains, Pages and the Genie space.
 - **Deploy rules:** Deploy is idempotent and never deletes. It stops at the first failed step. `--only` runs one phase. `--governance direct|abac` picks the governance SQL, and `direct` is the default.
-- **Snapshot:** `snapshot` prints the arm D layer hash. Pass it to `pharma-eval run` as `--layer-snapshot D=<hash>`.
+- **Snapshot:** `snapshot` prints the arm D layer hash.
 
 Arm N builds on Neo4j Aura.
 
@@ -120,7 +120,7 @@ uv run pharma-neo snapshot
 - **Build:** `build` loads the graph from the data, the manifest, the knowledge source and the imported reference sets. It fails at once when the reference sets are missing.
 - **Cypher files:** `pharma-neo render` writes `semantic/neo4j/schema.cypher` and `load.cypher`. The build runs the same statements.
 - **Check:** `check` compares the graph's node and relationship counts with the plan and the sources.
-- **Snapshot:** `snapshot` writes `semantic/neo4j/snapshot/layer.cypher` and prints its sha256. Pass it as `--layer-snapshot N=<hash>`.
+- **Snapshot:** `snapshot` writes `semantic/neo4j/snapshot/layer.cypher` and prints its sha256.
 - **Tool server:** `pharma-neo serve` exposes the arm N tools as JSON lines on stdio.
 
 Both layers then face one dry run.
@@ -137,15 +137,8 @@ Layer details are in [knowledge-layers.md](knowledge-layers.md). Aura setup is i
 ## 5. Evaluate
 
 ```bash
-uv run pharma-eval schedule --batch PILOT --replicates 1
-uv run pharma-eval run --batch PILOT --replicates 1 \
-  --layer-snapshot D=<hash> --layer-snapshot N=<hash>
-uv run pharma-eval run --batch B1 \
-  --holdout-questions eval/questions/holdout.yaml \
-  --layer-snapshot D=<hash> --layer-snapshot N=<hash>
-uv run pharma-eval run --batch B1 --rerun-infra \
-  --holdout-questions eval/questions/holdout.yaml \
-  --layer-snapshot D=<hash> --layer-snapshot N=<hash>
+uv run pharma-bench manifest --plan <plan>
+uv run pharma-bench run --plan <plan>
 ```
 
 - **Inputs:** The harness reads `eval/questions/questions.yaml`, the config in `eval/config/`, the manifest, the golden answers and `contracts/tables.json`.
@@ -153,7 +146,7 @@ uv run pharma-eval run --batch B1 --rerun-infra \
 - **Preflight:** The harness checks four things before it connects. The manifest hash must equal the golden answers' hash. The arm D snapshot must equal `semantic/databricks/snapshot.json`. `contracts/tables.json` must exist. Every arm D mask and row filter must still be in place.
 - **Order:** The harness shuffles arms and questions inside each replicate block with a fixed seed. The default is 5 replicates and seed 0.
 - **Outputs:** Each batch writes to `eval/results/<batch>/`. The phase scripts write to `runs-local/set-<N>/results/<batch>/` instead, through `--results-root`. `runs.jsonl` gets one record per attempt. `transcripts/<run_id>.json` holds the readable transcript, and `raw/<run_id>.jsonl` holds the raw events.
-- **Re-runs:** `--rerun-infra` re-runs only the runs whose last attempt failed for an infra reason. A retry adds a new record, and the scorer keeps the last one.
+- **Re-runs:** Running `pharma-bench run --plan <plan>` again starts only the runs with no finished record. A retry adds a new record, and the scorer keeps the last one.
 - **Exit codes:** The harness exits 2 on a config error or a refused model request, and 3 when infra failures remain.
 - **Pilot gate:** The pilot runs one replicate per arm per eval question. It must finish with zero infra failures. Pilot scores are never reported.
 - **Freeze gate:** After the pilot, freeze both layer snapshots and the harness version. The holdout set already exists, and the layers take no changes based on it. If the pilot forces a layer change, rewrite the holdout set before the full batch. The freeze opens gate G5.

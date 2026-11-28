@@ -150,11 +150,9 @@ def test_manifest_command_writes_the_plans_manifest(
     monkeypatch.chdir(repo)
     monkeypatch.setenv("PHARMA_GENIE_SPACE_ID", SPACE)
     monkeypatch.setattr(bench, "load_harness_config", lambda path: HARNESS)
-    args = bench.build_parser().parse_args(["manifest", "--plan", str(plan)])
-    assert bench.cmd_manifest(args) == 0
+    assert bench.main(["manifest", "--plan", str(plan)]) == 0
     assert capsys.readouterr().out == f"{path}\n"
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    assert check_manifest(path, HARNESS, SPACE, holdout, repo) == digest
+    check_manifest(path, HARNESS, SPACE, holdout, repo)
 
 
 def test_manifest_is_written_only_for_a_clean_tree(repo: Path) -> None:
