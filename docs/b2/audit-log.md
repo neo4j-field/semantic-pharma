@@ -122,9 +122,17 @@
 - 2026-11-28T06:08:23Z s-extract CHANGES REQUESTED at 9c9a866, round 1, with 4 findings: the stale `pyproject.toml` entries would fail `check_mypy_overrides.py` on `main`; two deleted scrubber tests leave `Scrubber.load`'s env-rename branch and `for_resources` untested; `_quoted` exempts an empty `ranked_list`; the `scrub.yaml` header is stale. Ruling: widen the brief's paths to `pyproject.toml`, only to delete the two entries that name deleted files. All 4 findings go to the builder as fix round 1.
 - 2026-11-28T06:11:00Z q-check-mix merged at b2 8c3d734, from reviewed tip 7c95ee6. The nit pass was APPROVED at c1d6ebe, CI run 46114933216. b2 had moved only by docs.
 - 2026-11-28T06:11:00Z wp/r-bench-run stopped before push at 1aa1444 (base 06a2bd3). The line budgets FAIL with eval src 8320 -> 8422 and eval tests 8715 -> 8895, and the diff is +472 -190. Ruling: the budgets stand, because the approval record sets them and the lead cannot waive one. The brief's paths widen to `src/pharma_eval/agent/` (not `prompts.py`) for deletion only. Tests in `tests/pharma_eval/` may be pruned outside the files other open branches change. Both counts must end at or below the base. Added lines stop at about 500, and deletions are uncapped. If a real pass still fails, it goes to `blocked.md`.
+- 2026-11-28T06:11:00Z c-federation-check CHANGES REQUESTED at 8bdf7e9, round 1. The high finding: the script must also refuse when the Genie space's own warehouse is `1ad956697a680c71`. The others: the history read sits inside the timed run, and `Ran.rows` should allow None. All 3 went to the builder.
+- 2026-11-28T06:14:32Z b2 8c3d734 CI green, after the q-check-mix merge.
+- 2026-11-28T06:14:32Z Authoring started. The author view was rebuilt from b2 f6278e7. Its data links this tree's manifest, hash `f9650b5a…98f1` from the live data run. `shasum` on the author view manifest was denied, so the lead did not hash it again. The Claude `question-author` started on Task A, prefix CQ.
+- 2026-11-28T06:14:32Z Codex run: `author`, brief `briefs/author-1.md`, exit 5. The auth check failed before the run, so it used no attempt. GPT half paused on BLK-5. Codex budget used: 0 of 1 author, 0 of 4 revise, 0 of 2 key, 0 of 3 rekey. No read check, because Codex never ran.
 
 ## Later
 
+- c-federation-check reviewer:
+  - `system.billing.usage` lags by hours, so O-29 reads "not yet landed", and the query has no workspace filter.
+  - The Genie question asks about the S-104 chain. O-23 matters if C-2 ever runs on a C-7 space.
+  - The results file is written only at the end, so a crash keeps only the log.
 - r-bench-run builder:
   - A restarted phase that already reached the infra limit stops again after its first new record. The brief names no start-of-phase infra check.
   - `tests/pharma_semantic_shared/test_load_settings.py` does not list `pharma-bench` among its mains.

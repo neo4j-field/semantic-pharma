@@ -14,10 +14,18 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 - 2026-11-27T23:39:55Z watcher: started. Informational, closed.
 - 2026-11-27T23:39:55Z watcher: stage O1 done. Informational, closed.
 - 2026-11-27T23:43:40Z, 23:59:07Z, 2026-11-28T00:08:04Z, 00:15:58Z and 01:13:14Z notification idle_prompt: Claude is waiting for your input. Each time the lead was waiting on background builders, reviewers or CI. Informational, closed.
+- 2026-11-28T04:05:29Z watcher: stage O2 done. Informational, closed.
+- 2026-11-28T05:23:23Z watcher: started, then stage O2 done. Informational, closed.
+- 2026-11-28T06:14:31Z codex-run author: ug auth-token failed before the run, an infra stop; no attempt used. The operator renews Databricks auth, then the lead runs it again. Open as BLK-5.
 
 ## Open
 
-None.
+### BLK-5 2026-11-28T06:14:32Z Codex authoring stopped on Databricks auth
+
+- **What happened:** `scripts/b2/codex-run.sh author` with the sealed brief `briefs/author-1.md` exited 5. The script's auth check failed before the run started, so Codex never ran. The watcher log line is copied above.
+- **Effect:** It is an infra stop. It used no attempt and does not start the Claude fallback. The GPT half is paused. The Claude half, started in the same turn, goes on. Keying waits on both halves, the trap notes and the generator change, so it was not runnable yet anyway.
+- **What goes on meanwhile:** The Claude question author, every builder track and every review.
+- **Needs from the operator:** Renew the Databricks auth that `ug auth-token` uses. Then the lead runs the same brief again. It still has 2 attempts.
 
 ## Closed
 
