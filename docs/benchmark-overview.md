@@ -98,7 +98,7 @@ The benchmark runs in four phases, so an early failure costs little. Each phase 
 ### Setup
 
 - **Start tag:** Main is tagged `b1-start-2026-11-26` before any deploy or run. That commit is `RUN_SHA`, and every phase runs from it.
-- **Arm D redeploy:** Before P0, the live script `scripts/live/deploy_layers.py` redeploys arm D. Each phase then checks the live Genie space before its first paid call. The user approves the dry run and the live deploy in two separate dialogs.
+- **Arm D redeploy:** Before P0, the live script `scripts/live/deploy_layers.py` redeploys arm D. Each phase then checks the live Genie space before its first paid call. The script refuses the shared warehouse, deploys both layers in four calls and then checks the question keys live.
 - **Run log:** The [Setup section](runs/run-log.md#setup) records the tag, both redeploy approvals and the Genie check.
 
 ### P0
