@@ -1,0 +1,115 @@
+# B2 refinements: build plan
+
+**Status:** The user approved revision 3 on 2026-11-28, and olliz builds it. daz wrote it the same day. Revision 2 adds toq's review of revision 1. Revision 3 adds toq's readiness nits. B-4 question authoring is on hold until work package 1 merges. The user left two points to toq's recommendation, and toq chose (a) on both. The user set the item 5 trigger at 10%.
+
+**Source:** The user confirmed every change below in daz's dialogs on 2026-11-28. The changes come from toq's review in `docs/plans/review-fix-benchmarking.md`.
+
+## 1. What changes
+
+| # | Change | Kind |
+|---|---|---|
+| 1a | Every eval question in skills C1, C2, C4, C5, S1, S2 and S4 must be `w_answerable: true`. That is 25 of the 40 questions. The floor also covers every dev question in those skills. The 5 cross-source dev questions are all C2, C4 or C5, so all 5 must be `true`; otherwise the 1b stop measures nothing. The validator checks the settled tags. A shortfall writes a `blocked.md` stop. | Author files and validator |
+| 1b | The pilot stops with one `blocked.md` entry when arm W is fully right on 4 or more of the 5 cross-source dev questions. If a cross-source dev question was dropped, the threshold is all but one of those that ran. | Pilot brief |
+| 1c | Table 3, the `w_answerable: true` subgroup, becomes a headline table beside H1. It stays descriptive and outside Holm. | Report brief |
+| 2 | The report shows paired D against N ranges on time, turns and cost. These are descriptive and outside Holm. The report states two caveats. Cost favors arm D wherever Genie spend is hidden (O-29). Turns are not like for like, because one `genie_ask` hides Genie's own steps. | Report brief |
+| 3 | The report adds an SQL quality table per arm: SQL errors, statement counts and SQL origin. | Report brief |
+| 4 | The report counts safety breaks on all 40 questions. It reuses the B1 deprecated-table check (`POL-GOV-04` in `auditor.py`). The count never enters strict scoring. | Report brief |
+| 3, 4 for arm D | `auditor.py` reads the transcript plus an optional query-history source. Without item 5, Genie's internal statements on a run with no Genie SQL are invisible. The arm D rows of the SQL quality and safety tables say "lower bound" and give the share of arm D runs with no Genie SQL. This is toq's recommendation, which the user deferred to. The item 5 read after the runs is the fallback. Proposal line 330 still describes the history audit, so it gets the same note. | Report brief |
+| 6 | The holdout split goes. All 40 questions count in the primary metric. H6, table 8, the C-5 draw and stage L4 go. Builders never read eval question text, and they tune on dev questions only. Slots O-2 and O-40 close with the draw; O-1 keeps its other uses. | Author files, plan, design |
+| 6, storage | All 40 scored questions stay sealed for the whole run. The design 8.2 step that commits 32 eval questions to `eval/questions` goes. The runner loads all 40 from the sealed folder through the existing `--holdout-questions` path. The manifest `holdout_dir` and `holdout_sha256` then cover all 40. The names stay, to avoid a rename in `r-bench-run`, which is building now. The ruling to `r-bench-run` adds three details. First, `cli.py:235` falls back to the default eval file `eval/questions/questions.yaml`, which holds old questions, so a scored run must load no default file. Second, `cli.py:160-165` requires each file's own holdout flag to match its option, so the sealed files for all 40 carry the holdout flag. Third, `runner.py:279` writes `holdout=True` on every record from that path, so the report code never splits or filters on that field. | Design, runner brief |
+| 6, leak audit | The holdout audit stays and checks all 40 questions and keys. It runs on every layer merge and at the tag, and go rule G5 still needs it. With H6 gone, it is the only evidence that no builder tuned on a scored question. | Design, scoring |
+| 6, C-6 | C-6 was the only step where builders fixed knowledge gaps for scored questions. Nothing replaces it. This is toq's recommendation, which the user deferred to. Letting builders read scored text again would undo option A, with no H6 left to check it. Both layers compile from the same knowledge, so a missing fact hurts arms D and N alike, and only the layer gap over arm W is understated. The report says: knowledge gaps for scored questions were never fixed after authoring, so layer scores are a floor on what a tuned layer would reach. | Design, report brief |
+| Clean 1 | The lead moves the proposal recap, Phase 0 and Phase 1 to `docs/b2/plan-history.md` at a stage break. The edit only moves text. | Plan |
+| Clean 2 | Each unbuilt rare branch becomes "stop and write one `blocked.md` entry". This covers the P1 and P2 moves, the pre-pilot snapshot, the post-move validator mode, the `tool_shaped` shuffle, shifted outputs, the slow-dev rewrite path and the "B2.b stops for good" report variant. The P5 turn-limit raise, the gpt-fallback and the trap rerun mode stay. Only unbuilt code is cut. The hop minimums already built in `q-check-mix` stay as built. | Plan, design, briefs |
+| Clean 3 | `docs/b2/design.md` binds the rules. Proposal sections 6 and 9 stay live as scope. The rest of the proposal is marked as history. | Design, plan |
+| Clean 4 | A one-page operator sheet lives on `main`. | Main docs |
+| 5 | Deferred. The trigger is fixed in the design now, so the choice to read is never made after seeing scores: when more than **10%** of arm D runs have no Genie SQL, the operator asks the user to approve one query-history read for those runs only. B1 had 16 of 60, about 27%, so expect it to fire. The request goes out right after the runs, because the system table keeps rows for a limited time. The user chose 10%, toq's figure, on 2026-11-28. | Design now, read later |
+
+Each change is logged as a dated deviation in design table 19. Every change lands before any data exists.
+
+## 2. Who does what
+
+| Who | Role in this work |
+|---|---|
+| User | Reviews this plan. Approves any push that is not already pre-approved. |
+| daz | Stays free to run B2. daz reads results, checks scope against section 1, pushes, merges at a stage break and sends the lead its rulings. daz builds nothing. |
+| olliz | Owns the build. olliz fans each work package out to subagents and runs a separate reviewer subagent on each result. olliz reports to daz when a package is ready. |
+| olliz builder subagents | Each subagent builds one work package in its own folder. |
+| olliz reviewer subagents | Each reviewer is a fresh agent that never saw the build. It reviews the diff while CI runs. |
+| toq | Reviews only the final results, once: the finished kit diff and the ruling file. toq builds nothing. |
+| The lead and its builders | They build the non-kit changes inside B2's own tracks, from the ruling file. This needs no new process. |
+
+## 3. Work packages
+
+All three packages are independent, so they start at once. Only package 1 is on the critical path, because B-4 waits on it.
+
+### WP-1: kit fix `op/b2-scope` (critical path, about 2 to 3 h)
+
+- **Files:** The package changes `.claude/agents/question-author.md`, `.claude/agents/key-checker.md`, `docs/plans/codex-questions.md` Part 2 and the two pin lines in `docs/b2/approval.md`.
+- **Holdout lines:** Lines 138 and 139 of each author file mention the holdout. They become "every eval question is scored" and "reworded before the keys are final". `codex-questions.md` lines 137 and 138 get the same change. Its line 24 says "the holdout text must never enter git". It becomes "the eval question text", since that rule still holds.
+- **Floor rule:** The two author files and `codex-questions.md` Part 2 gain the 1a rule. An author rewrites any floor-skill question that needs a layer fact before handing it off.
+- **Re-pin:** The two hashes in `approval.md` are updated. Its holdout wording at lines 56 and 117 stays, because it still holds for every eval question.
+- **Agreement:** The three author texts must say the same thing. The reviewer checks them side by side.
+- **Sealed briefs:** The sealed `briefs/author-1.md` was written from the old text. BLK-5 already says the lead writes a new Codex brief from the re-pinned text at the go, so no sealed file needs an edit.
+- **Folder:** The work happens in a fresh `op/b2-scope` worktree in SCRATCH, cut from the current `origin/b2`. Nothing is edited in the lead's tree.
+
+### WP-2: scope ruling file (about 1 h)
+
+- **Output:** The package writes one file, `scope-1128.md`, in SCRATCH. The lead commits it at `docs/b2/inputs/scope-1128/` and splits it into briefs.
+- **Content:** The file lists every non-kit change in section 1, with the brief or track it lands in:
+  - The floor count in `scripts/b2/check_questions.py` goes in a short follow-up branch, `q-check-floor`. It starts after `q-check-rerun` merges, because that branch is already building on the same file without the floor.
+  - 1b and Clean 2 go into the C-4 pilot brief.
+  - 1c, 2, 3 and 4 go into the report-code brief, which is not written yet.
+  - Holdout removal, Clean 1 and Clean 3 are plan and design edits that the lead makes at a stage break.
+  - The storage and runner rows of item 6 go to `r-bench-run` as a ruling, because that branch is building now.
+  - The leak audit row of item 6 goes to the scoring track.
+  - Each change gets its table 19 line.
+- **Holdout code:** `holdout_audit.py` stays and covers all 40, as item 6 says. The runner keeps its holdout names. Other B1 modules such as `holdout_key.py` and `golden/holdout.py` stay too. Deleting them was not asked for.
+- **Check:** daz checks the file against section 1 before it goes to the lead.
+
+### WP-3: operator sheet (about 1 h)
+
+- **Output:** The package writes `docs/plans/b2-operator-sheet.md` in the main checkout. The sheet covers the current stage, the open branches, the gates and the commands daz uses most.
+- **Commit:** daz reads the sheet, then commits it on `main` and pushes with `git push origin main`.
+- **Upkeep:** The sheet carries a date. daz refreshes it at each stage break.
+
+## 4. Merge step (daz, about 20 minutes, at the next stage break)
+
+1. olliz reports that WP-1 has a green CI run and an approving review. toq has finished its single pass.
+2. daz waits for the next checkpoint, then runs `launch.py stop`.
+3. daz merges `op/b2-scope` into `b2` and pushes `b2`. The standing rule allows this after olliz approval and green CI.
+4. daz runs `launch.py start`. The start checks the new pins.
+5. daz sends the lead the ruling file and the B-4 go in one tmux message.
+
+The floor check in the validator does not have to merge before B-4 starts. Authoring takes hours. `q-check-floor` starts after `q-check-rerun` merges and lands beside authoring, before the tags are settled.
+
+## 5. Keeping tests and gates off the critical path
+
+- **Local tests:** Builders run only the tests they touched, by node id. Examples are the pin tests in `tests/scripts/test_b2_launch.py` (find them with `grep -n hash_failures`) and the validator tests for the floor. Nobody runs the full suite locally, or the whole of `tests/scripts/test_run_scripts.py`.
+- **Local checks:** Builders run `ruff check` and `ruff format --check` on the changed files only.
+- **GitHub CI:** CI runs the full suite. Every push to `op/**` runs the checks job and every test shard in parallel. A recent `b2` run took about 4 minutes. The olliz subagent waits with `timeout 1800 gh run watch <id> --exit-status < /dev/null` in the background.
+- **Review beside CI:** The reviewer subagent starts as soon as the branch is pushed. Review and CI run side by side, so neither waits on the other.
+- **Docs-only packages:** WP-2 and WP-3 are docs only, so they get light checks: the no-emdash rules, the links and the line counts. They run no test suite.
+- **Fix rounds:** A fix round reruns only the touched tests locally, then pushes. CI reruns in full on its own.
+- **No-stall rules:** Every subagent brief copies these rules:
+  - End every command with `< /dev/null`.
+  - Wrap any run that can take over a minute in `/opt/homebrew/bin/timeout`. Exit code 124 means a timeout; report it.
+  - Start shell scripts with `set -euo pipefail`. Never prompt. Use `git --no-pager`, `GIT_EDITOR=true` and `PAGER=cat`.
+  - A log with no new line for 10 minutes means a stall. Check it with `ps -o pid,etime,stat,command`, stop it, and report.
+  - Never read SEALED, Codex logs, the lead's transcripts, `.env` or settings values. Never edit permission settings.
+
+## 6. Timeline
+
+| Elapsed | Event |
+|---|---|
+| 0 h | WP-1, WP-2 and WP-3 start together under olliz. |
+| About 1 h | WP-2 and WP-3 are done and checked. daz commits the operator sheet on `main`. |
+| About 2 to 3 h | WP-1 is green and approved. toq makes its single pass. |
+| Next stage break | daz merges WP-1 and sends the ruling file with the B-4 go. |
+
+B-4 loses about 3 hours in total. The other tracks keep building the whole time.
+
+## 7. Decided points
+
+- **op/ pushes:** olliz commits in its worktree and tells daz. daz pushes with a plain `git push origin op/b2-scope`. No permission change is needed. (User, 2026-11-28.)
+- **toq's pass:** A bug that toq finds blocks the merge. A nit is fixed after the merge, in the next batch. (User, 2026-11-28.)
