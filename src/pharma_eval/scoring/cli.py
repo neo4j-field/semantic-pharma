@@ -8,7 +8,7 @@ pharma-score holdout-audit --results-dir eval/results/B1
 
 extract calls the AI Gateway once per run that needs it; nothing else calls a model.
 The schemas folder holds one ``<qid>.yaml`` question file per question.
-report also reads the table 19 lines from the design doc, docs/b2/design.md.
+report also reads docs/b2/design.md, docs/b2/c1-rescore.md and the parity files.
 """
 
 from __future__ import annotations
@@ -26,10 +26,9 @@ from pharma_eval.agent.llm import AnthropicMessagesClient, LLMError, LLMRequestE
 # tests/conftest.py patches Gateway here to refuse live clients.
 from pharma_eval.agent.llm import Gateway as Gateway
 from pharma_eval.scoring import auditor as audit
-from pharma_eval.scoring import scores, scoring_files
+from pharma_eval.scoring import report, scores, scoring_files
 from pharma_eval.scoring.extract import ExtractionError, Extractor, Scrubber
 from pharma_eval.scoring.holdout_audit import AuditInputs, holdout_audit
-from pharma_eval.scoring.report import build_report, question_tags, table_19
 from pharma_eval.scoring.scoring_files import DEFAULT_HOLDOUT_KEY as DEFAULT_HOLDOUT_KEY
 from pharma_eval.scoring.scoring_files import (
     DEFAULT_HOLDOUT_QUESTIONS as DEFAULT_HOLDOUT_QUESTIONS,
@@ -38,7 +37,9 @@ from pharma_semantic.shared import cli_common as common
 from pharma_settings import EnvFileError
 
 SCRUB = Path("eval/grader/scrub.yaml")
-DESIGN = Path("docs/b2/design.md")
+DESIGN, C1 = Path("docs/b2/design.md"), Path("docs/b2/c1-rescore.md")
+NOT_EXPRESSIBLE = Path("semantic/shared/parity/not_expressible.yaml")
+PARITY = Path("tests/pharma_semantic_databricks/knowledge_parity/item_parity.yaml")
 
 
 def _messages_client(harness: HarnessConfig) -> AnthropicMessagesClient:
@@ -52,9 +53,8 @@ def _messages_client(harness: HarnessConfig) -> AnthropicMessagesClient:
 
 
 def cmd_extract(args: argparse.Namespace) -> int:
-    """One extraction for each latest run that needs one and has no extract.jsonl
-    row. It stops before the first call when more runs need one than --max-calls
-    allows. A run whose calls all fail gets no row, so a rerun picks it up."""
+    """One extraction per latest run that needs one and has no extract.jsonl row. Over
+    --max-calls, it stops before any call. A run whose calls all fail gets no row."""
     d = args.results_dir
     records = scoring_files.runs(d)
     question_schemas = scoring_files.schemas(args.schemas, records)
@@ -104,9 +104,8 @@ def cmd_audit(args: argparse.Namespace) -> int:
 
 
 def cmd_scores(args: argparse.Namespace) -> int:
-    """Every latest run's scores, with no model call. A run whose question has no
-    file, or that needs an extract.jsonl row and has none, stops it before it
-    writes."""
+    """Every latest run's scores, with no model call. A run with no question file, or
+    with no extract.jsonl row when it needs one, stops it before it writes."""
     d = args.results_dir
     records = scoring_files.runs(d)
     schemas = scoring_files.schemas(args.schemas, records)
@@ -120,9 +119,11 @@ def cmd_scores(args: argparse.Namespace) -> int:
 def cmd_report(args: argparse.Namespace) -> int:
     d = args.results_dir
     rows = scores.read_scores(d / "scores.csv")
-    tags = question_tags(args.schemas, {row["question"] for row in rows})
+    tags = report.question_tags(args.schemas, {row["question"] for row in rows})
     title = args.title or f"Eval report: {d.name}"
-    text = build_report(rows, tags, table_19(DESIGN), title=title)
+    t17, t19 = report.doc_table(C1, *report.T17), report.doc_table(DESIGN, report.T19)
+    docs = t17, t19, report.table_24(NOT_EXPRESSIBLE, PARITY)
+    text = report.build_report(rows, tags, docs, title=title)
     (out := args.out or d / "report.md").write_text(text, encoding="utf-8")
     print(f"wrote {out}")
     return common.EXIT_OK
@@ -134,9 +135,9 @@ def cmd_holdout_audit(args: argparse.Namespace) -> int:
     inputs = AuditInputs(
         args.results_dir, tuple(args.questions), args.key, holdout, args.before_report
     )
-    report = holdout_audit(inputs, lambda records: scoring_files.keys(args, records))
-    print(report.format())
-    return common.EXIT_OK if report.passed else common.EXIT_FAILED
+    audited = holdout_audit(inputs, lambda records: scoring_files.keys(args, records))
+    print(audited.format())
+    return common.EXIT_OK if audited.passed else common.EXIT_FAILED
 
 
 def build_parser() -> argparse.ArgumentParser:
