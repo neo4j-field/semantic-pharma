@@ -28,7 +28,18 @@ The rerun is the second and last attempt, so the report must hold these two item
 ```paths
 scripts/live/deploy_layers.py
 tests/scripts/test_live_deploy.py
+tests/scripts/test_live_aura.py
+tests/scripts/test_check_questions.py
+tests/pharma_semantic_neo4j/test_integration_docker.py
 ```
+
+**Widened at 2026-11-28T19:58:10Z for the stage O5 mypy fix:** The stage O5 checkpoint push, b2 061b978, went red only on Stage mypy, in CI run 46183443722, with 21 errors in 4 test files. This branch already owns the worst file, so it is also the stage mypy fix. Fix every error full mypy reports, with the least change: a type annotation, a `cast` or a typed fixture. Change no assertion and no test behavior. The log lists these errors:
+- `tests/scripts/test_live_deploy.py`, lines 28 to 38, 110 and 148: dict-item, var-annotated and func-returns-value errors in the fixtures and the key check lambda. Your rewrite may already have moved some of them.
+- `tests/scripts/test_live_aura.py:97`: a non-overlapping equality check between `list[str]` and `list[Neo4jSettings]`.
+- `tests/scripts/test_check_questions.py:1046` and `:1048`: a call to an untyped function in a typed context.
+- `tests/pharma_semantic_neo4j/test_integration_docker.py:160`: `_operators` gets `dict[Any, Any] | None` where it expects `dict[str, Any]`.
+
+After the fast check, run `timeout 900 uv run mypy < /dev/null` and put its last line in the report. It must say `Success`. The reviewer checks that line.
 
 **Line budget:** Keep the change to the fewest lines that meet the rules. The pinned 1.2 test ratio applies. If the fast check fails a budget or the ratio, stop before you push and report the counts. Do not touch `scripts/live/guard.py`, which is pinned.
 
