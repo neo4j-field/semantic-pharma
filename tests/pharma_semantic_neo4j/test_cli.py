@@ -33,14 +33,13 @@ def test_settings_from_env() -> None:
         Neo4jSettings.from_env({"NEO4J_URI": "x", "NEO4J_USERNAME": "u"})
 
 
-REFERENCE_ROWS = {
-    "reference_sets": [{"name": "channels", "kind": "imported"}],
-    "reference_imported": [{"data": json.dumps({"code": "RET"}), "ordinal": 0}],
-}
-
-
 def test_serve_answers_json_lines() -> None:
-    graph = FakeGraph(REFERENCE_ROWS)
+    graph = FakeGraph(
+        {
+            "reference_sets": [{"name": "channels", "kind": "imported"}],
+            "reference_imported": [{"data": '{"code": "RET", "name": "Retail"}'}],
+        }
+    )
     lines = io.StringIO(
         "\n".join(
             [
@@ -56,7 +55,7 @@ def test_serve_answers_json_lines() -> None:
     out = io.StringIO()
     serve(graph, lines, out)
     answers = [json.loads(line) for line in out.getvalue().splitlines()]
-    assert answers[0]["result"] == [{"code": "RET"}]
+    assert answers[0]["result"] == [{"code": "RET", "name": "Retail"}]
     assert answers[0]["meta"]["rows_returned"] == 1
     assert "error" not in answers[0]
     assert answers[1] == {
@@ -68,7 +67,12 @@ def test_serve_answers_json_lines() -> None:
 
 
 def test_serve_survives_a_non_string_tool_name() -> None:
-    graph = FakeGraph(REFERENCE_ROWS)
+    graph = FakeGraph(
+        {
+            "reference_sets": [{"name": "channels", "kind": "imported"}],
+            "reference_imported": [{"data": '{"code": "RET", "name": "Retail"}'}],
+        }
+    )
     lines = io.StringIO(
         "\n".join(
             [
@@ -86,7 +90,7 @@ def test_serve_survives_a_non_string_tool_name() -> None:
     assert len(answers) == 3
     assert answers[0]["error"] == "unknown tool ['get_reference']"
     assert answers[1]["error"].startswith("unknown tool")
-    assert answers[2]["result"] == [{"code": "RET"}]
+    assert answers[2]["result"] == [{"code": "RET", "name": "Retail"}]
 
 
 @pytest.mark.parametrize(

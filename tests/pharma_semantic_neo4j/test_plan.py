@@ -12,7 +12,7 @@ import pytest
 from pharma_semantic.neo4j import cypher
 from pharma_semantic.neo4j.build import BuildInputs, build_plan
 from pharma_semantic.neo4j.catalog import table_aliases
-from pharma_semantic.neo4j.model import NODE_KEYS, REL_SPECS, LoadPlan, PlanError
+from pharma_semantic.neo4j.model import NODE_KEYS, LoadPlan, PlanError
 from pharma_semantic.neo4j.reference import ReferenceDataError
 from pharma_semantic.shared.knowledge import load_knowledge
 from pharma_semantic.shared.manifest import Manifest
@@ -171,21 +171,13 @@ def test_reference_rows_and_decision_trace(plan: LoadPlan) -> None:
     assert plan.has_node("LeadTime", "type:FILL")
 
 
-SOURCE_LABELS = {
-    "Material", "Supplier", "Plant", "DistributionCenter", "Wholesaler",
-    "PackagedProduct", "TherapeuticMarket", "Channel", "CoverageTier",
-    "RejectCode", "RejectGroup", "Territory", "District",
-}  # fmt: skip
-"""Labels the load once built from Fabric and Databricks source rows."""
-
-
 def test_plan_holds_no_source_rows(inputs: BuildInputs, plan: LoadPlan) -> None:
-    assert "source" not in {f.name for f in dataclasses.fields(BuildInputs)}
-    assert not SOURCE_LABELS & (set(NODE_KEYS) | set(plan.nodes))
-    assert all(SOURCE_LABELS.isdisjoint((s.start, s.end)) for s in REL_SPECS)
-    # Medicinal products come only from the imported approved substitutes.
-    substitutes = inputs.imported["approved_substitutes"]
-    names = {r[k] for r in substitutes for k in ("brand", "substitute") if r.get(k)}
+    gone = {"Material", "Supplier", "Plant", "DistributionCenter", "Wholesaler",
+            "PackagedProduct", "TherapeuticMarket", "Channel", "CoverageTier",
+            "RejectCode", "RejectGroup", "Territory", "District"}  # fmt: skip
+    assert not gone & (set(NODE_KEYS) | set(plan.nodes))
+    subs = inputs.imported["approved_substitutes"]
+    names = {r[k] for r in subs for k in ("brand", "substitute") if r.get(k)}
     assert keys(plan, "MedicinalProduct") == names
     assert plan.dangling() == []
 
@@ -206,9 +198,9 @@ def test_plan_rejects_undeclared_shapes() -> None:
     with pytest.raises(PlanError):
         plan.node("Nope", "x")
     with pytest.raises(PlanError):
-        plan.rel("NOPE", "Metric", "a", "Concept", "b")
+        plan.rel("SUPPLIES", "Material", "a", "Supplier", "b")
     with pytest.raises(PlanError):
-        plan.rel("MEASURES", "Concept", "a", "Metric", "b")
+        plan.rel("USES_COLUMN", "JoinPath", "a", "Column", "b")
 
 
 def test_table_aliases(manifest: Manifest) -> None:

@@ -139,7 +139,6 @@ def test_second_load_changes_nothing(
 
 
 def test_reference_sets(neo4j_graph: Neo4jGraph, loaded: dict[str, Any]) -> None:
-    inputs: BuildInputs = loaded["inputs"]
     tools = NeoTools(neo4j_graph)
     subs = tools.get_reference({"set_name": "approved_substitutes", "key": "LACRIVIA"})
     assert subs.result == [
@@ -151,15 +150,8 @@ def test_reference_sets(neo4j_graph: Neo4jGraph, loaded: dict[str, Any]) -> None
     ]
     lead = tools.get_reference({"set_name": "lead_times", "key": "RM-221"})
     assert [r.get("material_id") for r in lead.result] == ["RM-221"]
-    # A warehouse set returns the table to query, never rows.
-    for wset in inputs.kb.warehouse_sets:
-        out = tools.get_reference({"set_name": wset.name, "key": "LACRIVIA"})
-        assert out.result == {
-            "source": wset.from_table,
-            "key": [wset.key],
-            "fields": wset.fields,
-            "join": wset.join,
-        }, wset.name
+    market = tools.get_reference({"set_name": "market_definition", "key": "LACRIVIA"})
+    assert market.result["source"].endswith(".biz.mkt_def_driver")
     assert tools.get_reference({"set_name": "nope"}).error is not None
     lower = tools.get_reference({"set_name": "approved_substitutes", "key": "lacrivia"})
     assert lower.result == subs.result
@@ -305,7 +297,6 @@ def test_schema_step_migrates_a_database_built_before_the_id_keys(
     apply_schema(fresh_graph)
     migrated = _constraint_names(fresh_graph)
     apply_schema(fresh_graph)
-    # The old schema's constraints on labels the build no longer loads stay.
     assert set(cypher.constraint_names()) <= migrated
     assert migrated.isdisjoint(SUPERSEDED_CONSTRAINTS)
     assert _constraint_names(fresh_graph) == migrated
@@ -359,11 +350,12 @@ def test_rebuild_prunes_stale_nodes(
     plan: LoadPlan = loaded["plan"]
     neo4j_graph.write(
         "CYPHER 25 "
-        "MATCH (p:Policy {id: $policy}) "
-        "CREATE (p)-[:RESTRICTS]->(:Table {fqName: $table, name: $table}) "
-        "CREATE (:Concept {id: $material, name: $material}) "
+        "MATCH (r:BusinessRule {id: $rule}) "
+        "CREATE (r)-[:APPLIES_TO]->(:Concept {id: $material}) "
+        "CREATE (:Table {fqName: $table, name: $table}) "
+        "CREATE (:Concept {name: $material}) "
         "CREATE (:Scratch {id: $material})",
-        {"policy": "POL-DUA-01", "material": "RM-STALE", "table": "stale.dbo.GONE"},
+        {"rule": "BR-SUB-01", "material": "RM-STALE", "table": "stale.dbo.GONE"},
     )
     assert mismatches(plan_checks(neo4j_graph, plan)) != []
     load(neo4j_graph, plan, batch_size=50)

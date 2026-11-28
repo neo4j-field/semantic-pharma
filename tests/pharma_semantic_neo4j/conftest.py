@@ -1,7 +1,7 @@
 """Fixtures for the Neo4j knowledge layer.
 
-The knowledge comes from the repo, and the catalog and the imported reference rows
-from the shared test fixtures.
+The knowledge comes from the repo, the catalog and the imported reference rows from
+the shared test fixtures.
 
 ``FakeGraph`` stands in for Neo4j. It only accepts statements from the committed
 Cypher files, checks that every ``$parameter`` they use is passed, and answers

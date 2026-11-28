@@ -169,11 +169,8 @@ def test_arm_registries_from_config(root: Path, ctx: ToolContext) -> None:
     deps = ArmDeps(base=_base(), genie_handler=adapter.handler)
     names = {arm: build_registry(arms[arm], deps).names() for arm in Arm}
     assert names[Arm.WAREHOUSE] == list(BASE_TOOLS)
-    assert set(names[Arm.NEO4J]) == set(BASE_TOOLS) | {
-        "get_context",
-        "get_reference",
-        "check_policy",
-    }
+    n_tools = {"get_context", "get_reference", "check_policy"}
+    assert set(names[Arm.NEO4J]) == set(BASE_TOOLS) | n_tools
     assert set(ARM_D_FIXED_TOOLS) <= set(names[Arm.DATABRICKS])
     n_registry = build_registry(arms[Arm.NEO4J], deps)
     stub = n_registry.dispatch("check_policy", {}, ctx)
