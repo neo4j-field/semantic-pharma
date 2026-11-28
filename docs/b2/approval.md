@@ -65,7 +65,7 @@ Codex writes half the questions and keys the other half. This sends the business
 | Rekey runs | 3, timeout 3600 s each |
 | Attempts per run | 2; a third attempt is refused |
 
-The script pins no Codex version, and each event log starts with the version that ran. A run succeeds only when the question validator passes on its outputs. A failed `codex login status` is an infra stop. It uses no attempt and never starts the Claude fallback. The script writes a line to the watcher log, and the lead copies it into `blocked.md`. Known limit: `codex login status` reads only the local login, so a token revoked mid-run passes the recheck and the failure then uses an attempt.
+The script pins no Codex version, and each event log starts with the version that ran. A run succeeds only when the question validator passes on its outputs. A failed `codex login status` is the Codex login renewal hard limit. It uses no attempt and never starts the Claude fallback. The script writes a line to the watcher log, and the lead copies it into `blocked.md`. Known limit: `codex login status` reads only the local login, so a token revoked mid-run passes the recheck and the failure then uses an attempt.
 
 ## Lead
 
@@ -119,7 +119,7 @@ The holdout questions and keys must not enter git while the benchmark runs. The 
 Each line is `<sha256>  <path>`, with the path relative to the B2 worktree. Only `.claude/`, `.github/`, `CLAUDE.md`, `scripts/b2/codex-run.sh` and `scripts/live/guard.py` are pinned. This file is not in its own table, but the guard and settings treat it as pinned too. The guard blocks Bash writes to these files, and the settings deny the edit tool on them. The other kit scripts under `scripts/b2/`, the kit tests `tests/scripts/test_b2_*.py` and the other live scripts are not pinned. They change only under review.
 
 ```
-aaa65a5cb6a7b6950b8f656236e5baf33c1d263dd26bbe5ccf2205bed1ea80a6  CLAUDE.md
+9fdbb3d023739d8a2bffcf9007b720e9671985dc29dcc8c198887bb7700a01e7  CLAUDE.md
 be1632018749e2b1aa19f02831e472a709940698765481e01ef47ad974811477  .claude/settings.json
 cc4f6cede7ca5ca61ac061ed6a8223509f25d70061e94b9e9077bf7758570acb  .claude/hooks/guard_bash.py
 6d2b70499dbff0723ea3d3737901384893a070117027048f5d949bf671ccad11  .claude/hooks/guard_rules.py
