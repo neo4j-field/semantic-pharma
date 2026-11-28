@@ -146,6 +146,9 @@ A = "question-author/author"
 G = "codex/gpt-fallback"
 DBX = "SELECT SUM(units) FROM pharma_b2.core.sales CROSS JOIN supply_b2.dbo.stock"
 ONE = ([DBX], [])
+WRITE = {"ref": "DELETE FROM pharma_demo.core.sales WHERE units > 0"}
+TRUE = FACT | {"type": "boolean", "tolerance": "exact", "key": True}
+FABRIC_BOOL = {"platforms": ["fabric"], "answer_schema": [TRUE]}
 
 
 @pytest.mark.parametrize(
@@ -158,10 +161,21 @@ ONE = ([DBX], [])
         (A, {}, "slow", "CQ01 slow, skipped 0", ONE),
         (A, {"answer_schema": [FACT, SPEC]}, [(KEY,)], "CQ01 pass, skipped 1", ONE),
         (A, {"dropped": True}, [(KEY,)], None, ([], [])),
+        (A, WRITE, [(KEY,)], "CQ01 fail, skipped 0", ([], [])),
         (
             G,
             {"platforms": ["fabric"]},
             [(KEY,)],
+            "CQ01 pass, skipped 0",
+            (
+                ["SELECT SUM(units) FROM supply_b2.dbo.stock"],
+                ["SELECT SUM(units) FROM dbo.stock"],
+            ),
+        ),
+        (
+            G,
+            FABRIC_BOOL,
+            {"databricks": [(True,)], "fabric": [(1,)]},
             "CQ01 pass, skipped 0",
             (
                 ["SELECT SUM(units) FROM supply_b2.dbo.stock"],
@@ -182,11 +196,16 @@ def test_key_check_prints_one_status_per_question_and_no_content(  # noqa: PLR09
 ) -> None:
     folder = script.SEALED / half
     (folder / "questions").mkdir(parents=True)
-    (folder / "questions" / "CQ01.yaml").write_text(yaml.safe_dump(QUESTION | changes))
+    question = QUESTION | {k: v for k, v in changes.items() if k != "ref"}
+    (folder / "questions" / "CQ01.yaml").write_text(yaml.safe_dump(question))
     (folder / "sql").mkdir()
-    (folder / "sql" / "CQ01.ref.sql").write_text(FABRIC if half == G else BOTH)
+    ref = changes.get("ref", FABRIC if half == G else BOTH)
+    (folder / "sql" / "CQ01.ref.sql").write_text(str(ref))
     clock = [0.0]
-    engines = {p: FakeEngine(clock, rows) for p in ("databricks", "fabric")}
+    engines = {
+        p: FakeEngine(clock, rows[p] if isinstance(rows, dict) else rows)
+        for p in ("databricks", "fabric")
+    }
 
     def opener(name: str) -> object:
         @contextmanager
@@ -211,5 +230,13 @@ def test_key_check_prints_one_status_per_question_and_no_content(  # noqa: PLR09
     assert platforms == ({} if line is None else {"CQ01": ran})
     (log,) = script.OUT_DIR.glob("*.log")
     text = "\n".join([*out, log.read_text(), results.read_text()])
-    for secret in (str(KEY), "SELECT", "units", "hidden", "Quote"):
+    for secret in (
+        str(KEY),
+        "SELECT",
+        "DELETE",
+        "units",
+        "hidden",
+        "Quote",
+        "no table",
+    ):
         assert secret not in text

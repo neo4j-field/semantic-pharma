@@ -93,9 +93,10 @@ def log(path: Path, line: str) -> None:
 
 
 def fact_tree(half: Path, fact: Fact, fabric_only: bool) -> exp.Expr:
-    """The fact's parsed query. A missing, broken or unportable one raises."""
+    """The fact's parsed query. A missing, broken or unportable one raises, and
+    so does any statement but one read-only query."""
     tree, rule = parse_sql(half / fact.sql, fabric_only) if fact.sql else (None, None)
-    if rule is not None or tree is None:
+    if rule is not None or not isinstance(tree, exp.Query):
         raise QueryError(fact.name)
     return tree
 
@@ -115,16 +116,26 @@ def live_sql(tree: exp.Expr, platform: str, names: ResourceNames) -> str:
     return tree.sql(PLATFORMS[platform], unsupported_level=ErrorLevel.RAISE)
 
 
-def run_fact(engine: SqlEngine, sql: str, fact: Fact, took: list[float]) -> bool | None:
+def run_fact(
+    engines: dict[str, SqlEngine],
+    platform: str,
+    sql: str,
+    fact: Fact,
+    took: list[float],
+) -> bool | None:
     """Whether the query gives the fact's key, or None when it is slow."""
     start = monotonic()
-    rows = engine.query(sql)
+    rows = engines[platform].query(sql)
     took.append(round(monotonic() - start, 3))
     if took[-1] > SLOW_S:
         return None
     width = len(rows[0]) if rows else 1
+    cells = [row[0] for row in rows]
+    if platform == "fabric" and fact.type == "boolean":
+        # T-SQL has no boolean result type, so a boolean comes back as 0 or 1.
+        cells = [bool(c) if type(c) is int and c in (0, 1) else c for c in cells]
     try:
-        return matches(fact, fact_shape(fact.type, width, [row[0] for row in rows]))
+        return matches(fact, fact_shape(fact.type, width, cells))
     except ValueError:
         return False
 
@@ -137,15 +148,14 @@ def check_question(
     fabric_only = question.platforms == {"fabric"}
     platforms = list(PLATFORMS) if fabric_only else ["databricks"]
     facts = [f for f in question.answer_schema if f.key_source == "sql"]
-    seconds: dict[str, list[float]] = {p: [] for p in platforms}
+    seconds: dict[str, list[float]] = {}
     results: list[bool | None] = []
     try:
         for platform in platforms:
             for fact in facts:
                 sql = live_sql(fact_tree(half, fact, fabric_only), platform, names)
-                results.append(
-                    run_fact(engines[platform], sql, fact, seconds[platform])
-                )
+                took = seconds.setdefault(platform, [])
+                results.append(run_fact(engines, platform, sql, fact, took))
         status = "slow" if None in results else "pass" if all(results) else "fail"
     except (EngineError, SqlglotError, QueryError):
         status = "fail"
