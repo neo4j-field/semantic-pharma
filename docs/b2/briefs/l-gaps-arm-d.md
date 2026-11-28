@@ -30,9 +30,12 @@ Read these first:
 
 ```paths
 src/pharma_semantic/databricks/uc_metadata.py
+semantic/databricks/
 tests/pharma_semantic_databricks/
 tests/pharma_eval/test_supply_demo_fence.py
 ```
+
+**Committed compile, 17:03:08Z:** The builder found that the new comment text changes the committed compile output, which `test_committed_compile.py` and `test_compile.py` compare against. So `semantic/databricks/` joins the fence. Regenerate the committed output the way its freshness test and `semantic/databricks/README.md` say, with `pharma-dbx compile` on the fixture manifest and the generator data, ending with `< /dev/null` and wrapped in `timeout`. The compile only reads `data/`, and nothing is written there. Commit only the files the compile changes. Then update `ARM_D_LAYER` from the new committed files, as the layer pin above says.
 
 **Layer pin:** `tests/pharma_eval/test_supply_demo_fence.py` pins the arm D layer hash as `ARM_D_LAYER`. If your change moves that hash, update that one constant and name it in your report. Change nothing else in that file.
 
