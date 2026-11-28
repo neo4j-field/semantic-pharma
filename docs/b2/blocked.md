@@ -45,6 +45,7 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
   - `deploy_layers.py` runs with the same prefix. `reset_aura.py` goes on as planned.
   - If the prefixed command is denied, the lead logs it here and waits.
   - Setting the variable in `launch.py` is a Later kit item. BLK-20 closes when the verify step passes.
+- **Denied, 2026-11-28T18:32:37Z:** The lead ran `DYLD_LIBRARY_PATH=/opt/homebrew/opt/openssl@3/lib uv run python scripts/live/reload_warehouses.py < /dev/null` exactly as ruled, in the background. The `dontAsk` mode denied it, because no allow rule matches the `DYLD_LIBRARY_PATH=` prefix. Nothing ran. The lead did not retry it another way, and it waits, as the ruling says. **Needs from the operator:** Add allow rules for the two prefixed live commands, the reload and `deploy_layers.py`, or set the variable in the launch env. Then tell the lead.
 - **Lead note:** The ruling covers the OpenSSL error. The reset's certificate chain error came from Python's own TLS, not from the ODBC driver, so the prefix may not fix it. The lead runs the reset after the deploy, as planned, as its second attempt. If it fails the same way, the reset stops here for the operator, and nothing is wiped.
 
 ### BLK-19 2026-11-28T17:13:08Z C-3 live steps refused: the live env lacks the load and Neo4j settings
