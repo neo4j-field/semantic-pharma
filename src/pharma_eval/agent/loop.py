@@ -34,8 +34,8 @@ class ToolCallLog:
     name: str
     input: Any
     started_at: str
-    envelope: dict[str, Any]
     is_error: bool
+    envelope: dict[str, Any]
 
 
 @dataclass
@@ -150,17 +150,8 @@ def _call(
     envelope = registry.dispatch(use["name"], use.get("input"), ctx).to_dict()
     is_error = envelope.get("error") is not None
     content = to_json(envelope)
-    run.tool_calls.append(
-        ToolCallLog(
-            step=run.model_turns,
-            tool_use_id=use["id"],
-            name=use["name"],
-            input=use.get("input"),
-            started_at=started_at,
-            envelope=envelope,
-            is_error=is_error,
-        )
-    )
+    call = (run.model_turns, use["id"], use["name"], use.get("input"), started_at)
+    run.tool_calls.append(ToolCallLog(*call, is_error, envelope))
     run.events.append(
         {
             "ts": utc_timestamp(),
