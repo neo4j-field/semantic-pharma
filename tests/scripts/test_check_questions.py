@@ -23,16 +23,23 @@ FACT = {
     "key_source": "sql",
     "prompt": "What total does the answer give? Quote it.",
     "key": 98765,
-    "sql": "sql/X.ref.sql",
+    "sql": "sql/QID.ref.sql",
 }
-DATE_FACT = FACT | {"name": "as_of", "tolerance": "exact"}
+DATE_FACT = FACT | {"name": "as_of", "tolerance": "exact", "sql": "sql/QID.ref-2.sql"}
 DATE_FACT["key"] = datetime.date(2026, 3, 31)
+HOP = FACT | {"name": "codes", "type": "set", "tolerance": "exact", "key": ["a"]}
+HOP |= {"weight": "supporting", "sql": "sql/QID.hop-1.sql"}
+SCHEMA = [FACT, DATE_FACT, HOP]
+SECONDS = {"ref": 0.1, "ref-2": 0.1, "hop-1": 0.1}
+CROSSING = {"from": "pharma_demo.core.sales.ndc", "to": "supply_demo.dbo.stock.ndc"}
 ROUTE = {
     "tables_of_record": {"databricks": ["pharma_demo.core.sales"]},
     "decoy_tables": [],
-    "crossing_keys": [{"from": "a.b.c.d", "to": "e.f.g.h"}],
+    "crossing_keys": [CROSSING],
     "hop_count": 1,
 }
+POLICY: dict[str, object] = {"type": "boolean", "tolerance": "exact"}
+POLICY |= {"key_source": "policy", "sql": None, "policy_cite": "4"}
 QUESTION = {
     "set": "eval",
     "skill": "C1",
@@ -48,13 +55,15 @@ QUESTION = {
     "question": TEXT,
     "reading": "r",
     "route_key": ROUTE,
-    "answer_schema": [FACT, DATE_FACT],
+    "answer_schema": SCHEMA,
     "forbidden_tables": [],
     "key_status": "final",
     "current_output": {},
-    "duckdb_seconds": {"ref": 0.1},
-    "misreadings": [{"sql": "s", "fact": "total_units", "reading": "r", "output": 1}],
-    "trap_notes": ["TN01"],
+    "duckdb_seconds": SECONDS,
+    "misreadings": [
+        {"sql": "sql/QID.mis-1.sql", "fact": "total_units", "reading": "r", "output": 1}
+    ],
+    "trap_notes": [],
 }
 KEY = {
     "run": 1,
@@ -81,17 +90,73 @@ def _load() -> ModuleType:
 
 
 check_questions = _load()
+DECLINE = [
+    FACT | POLICY | {"name": n, "weight": w, "key": False}
+    for n, w in check_questions.DECLINE_FACTS.items()
+]
+ALLOWED = FACT | POLICY | {"name": "declines_any_part", "key": False}
+# One token per question, ids 01 to 24, the last 4 dev: the skill, e, m or h,
+# the hops or d or f for one platform, then x for a decline or a for allowed.
+TOKENS = {
+    "CQ": "C1m1 C1e1 C2h2 C2h3 C2h4 C3e1 C3m2 C4m1 C4h3 C5m2 C5h4 C6h2x "
+    "S1ed S1md S2md S3hd S3hf S4mf S5mf S6eda C2e3 C4m1 C5h2 S1hd",
+    "GQ": "C1m1 C1e1 C2h3 C2h4 C3e1 C3m2 C4m2 C4h3 C5m2 C5h4 C6h2x C6m2a "
+    "S1ed S2md S2mf S3hd S4hf S5mf S6edx S7hd C2e2 C4m3 S2hd S4hf",
+}
+LEVELS = {"e": "easy", "m": "medium", "h": "hard"}
+SIDES = {"d": ["databricks"], "f": ["fabric"]}
+PARTS = ("ref", "ref-2", "ref-3", "mis-1", "mis-2", "hop-1", "hop-2", "hop-3", "hop-4")
 
 
-def _write(path: Path, data: object) -> None:
+def _spec(token: str) -> dict[str, object]:
+    """The question fields a token gives."""
+    skill, where, kind = token[:2], token[3], token[4:]
+    hops = int(where) if where.isdigit() else 0
+    route = ROUTE | {"crossing_keys": [CROSSING] * hops, "hop_count": hops}
+    if skill == "S7":
+        route["tables_of_record"] = {}
+    return {
+        "skill": skill,
+        "difficulty": LEVELS[token[2]],
+        "hop_count": hops,
+        "platforms": SIDES.get(where, ["databricks", "fabric"]),
+        "route_key": route,
+        "answer_schema": [
+            FACT,
+            DATE_FACT,
+            *(HOP | {"sql": f"sql/QID.hop-{n}.sql"} for n in range(1, hops + 1)),
+            *{"x": DECLINE, "a": [ALLOWED], "": []}[kind],
+        ],
+        "duckdb_seconds": {"ref": 0.1, "ref-2": 0.1}
+        | {f"hop-{n}": 0.1 for n in range(1, hops + 1)},
+    }
+
+
+ROWS = {
+    f"{prefix}{n:02}": _spec(token) | {"set": "dev" if n > 20 else "eval"}
+    for prefix, tokens in TOKENS.items()
+    for n, token in enumerate(tokens.split(), 1)
+}
+FULL = {prefix: [qid for qid in ROWS if qid.startswith(prefix)] for prefix in TOKENS}
+
+
+def _write(path: Path, data: object, qid: str = "") -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(yaml.safe_dump(data))
+    path.write_text(yaml.safe_dump(data).replace("QID", qid))
+
+
+def _sql(path: Path, text: str = "SELECT 98765") -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
 
 
 def _question(folder: Path, half: str, qid: str, **changes: object) -> None:
-    _write(
-        folder / half / "questions" / f"{qid}.yaml", QUESTION | {"id": qid} | changes
-    )
+    """Write a question from its row and its queries, with QID in its sql paths
+    as its id."""
+    data = QUESTION | {"id": qid} | ROWS.get(qid, {}) | changes
+    _write(folder / half / "questions" / f"{qid}.yaml", data, str(data["id"]))
+    for part in PARTS:
+        _sql(folder / half / "sql" / f"{data['id']}.{part}.sql")
 
 
 def _half(folder: Path, half: str, *ids: str) -> None:
@@ -101,19 +166,55 @@ def _half(folder: Path, half: str, *ids: str) -> None:
         _question(folder, half, qid)
 
 
+def _edit(folder: Path, edits: dict[str, str | dict[str, object]]) -> None:
+    """Rewrite questions by a token or by changes, CQ in author/ and GQ in
+    gpt-fallback/."""
+    for qid, edit in edits.items():
+        half = "author" if qid.startswith("CQ") else "gpt-fallback"
+        _question(folder, half, qid, **(_spec(edit) if isinstance(edit, str) else edit))
+
+
 def _key(folder: Path, kid: str, **changes: object) -> None:
-    _write(folder / "keycheck" / "keys" / f"{kid}.yaml", KEY | {"id": kid} | changes)
+    _write(
+        folder / "keycheck" / "keys" / f"{kid}.yaml", KEY | {"id": kid} | changes, kid
+    )
+    _sql(folder / "keycheck" / "sql" / f"{kid}.ref.sql")
+
+
+def _q(sql: str = "SELECT 98765", /, **changes: object) -> Callable[[Path], None]:
+    """A build step that rewrites author CQ01 and its ref query."""
+
+    def build(folder: Path) -> None:
+        _question(folder, "author", "CQ01", **changes)
+        _sql(folder / "author" / "sql" / "CQ01.ref.sql", sql)
+
+    return build
+
+
+def _k(sql: str = "SELECT 98765", /, **changes: object) -> Callable[[Path], None]:
+    """A build step that rewrites the GQ01 key file and its ref query."""
+
+    def build(folder: Path) -> None:
+        _key(folder, "GQ01", **changes)
+        _sql(folder / "keycheck" / "sql" / "GQ01.ref.sql", sql)
+
+    return build
+
+
+Q = "author/questions/CQ01.yaml: "
+K = "keycheck/keys/GQ01.yaml: "
 
 
 @pytest.fixture
 def folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A clean folder with author/ CQ01 and keycheck/ GQ01 in run 1."""
+    """A clean folder with a full Claude author/ and keycheck/ GQ01 in run 1."""
     columns = [{"name": n} for n in ("region", "plant", "whslr", "ndc11")]
-    manifest = {"tables": [{"name": "ship_fact", "columns": columns}]}
+    names = ("ship_fact", "sales", "stock")
+    manifest = {"tables": [{"name": n, "columns": columns} for n in names]}
     (tmp_path / "manifest.json").write_text(json.dumps(manifest))
     monkeypatch.setattr(check_questions, "MANIFEST", tmp_path / "manifest.json")
     root = tmp_path / "sealed"
-    _half(root, "author", "CQ01")
+    _half(root, "author", *FULL["CQ"])
     (root / "keycheck" / "inbox").mkdir(parents=True)
     _write(root / "keycheck" / "inbox" / "run-1.yaml", ["GQ01"])
     _key(root, "GQ01")
@@ -133,7 +234,6 @@ def test_command_prints_ok_or_one_line_per_failure_without_secrets(
     assert check_questions.main([str(folder)]) == 0
     assert capsys.readouterr().out == "OK\n"
     _question(folder, "author", "CQ01", question=TEXT + " On Databricks.")
-    (folder / "author" / "sql" / "CQ01.ref.sql").write_text("SELECT 98765")
     _key(folder, "GQ01", run="x")
     assert check_questions.main([str(folder)]) == 1
     assert capsys.readouterr().out.splitlines() == [
@@ -180,22 +280,21 @@ def test_a_missing_required_file_fails(folder: Path, missing: str, line: str) ->
     assert line in _fails(folder)
 
 
-def _fallback(folder: Path, *ids: str) -> None:
-    _half(folder, "gpt-fallback", *ids)
-
-
 @pytest.mark.parametrize(
     ("build", "lines"),
     [
-        (lambda f: _fallback(f, "GQ02", "GQ24"), []),
         (
-            lambda f: _fallback(f, "CQ02"),
+            lambda f: _half(f, "gpt-fallback", "CQ02"),
             ["gpt-fallback/: ids must have the GQ prefix"],
         ),
         (lambda f: _question(f, "author", "GQ02"), ["author/: ids mix prefixes"]),
         (
             lambda f: _question(f, "author", "CQ25"),
-            ["author/questions/CQ25.yaml: name is not an id 01 to 24"],
+            [
+                "author/questions/CQ25.yaml: name is not an id 01 to 24",
+                "author/: scored C1: needs 2, has 3",
+                "author/: scored medium: needs 8, has 9",
+            ],
         ),
         (
             lambda f: _question(f, "author", "CQ02", id="CQ03"),
@@ -218,7 +317,7 @@ def test_ids_give_the_column_per_half(
 
 
 def _fact(**changes: object) -> dict[str, object]:
-    return {"answer_schema": [FACT | changes]}
+    return {"answer_schema": [FACT | changes, *SCHEMA[1:]]}
 
 
 @pytest.mark.parametrize(
@@ -238,6 +337,7 @@ def _fact(**changes: object) -> dict[str, object]:
             "key_status: Input should be 'final' or 'needs_trap'",
         ),
         ({"dropped": False}, "dropped: Input should be True"),
+        ({"dropped": None}, "dropped: Value error, give true or leave the field out"),
         ({"notes": "x"}, "notes: Extra inputs are not permitted"),
         (_fact(type="number"), "answer_schema.0.type: Input should be 'value', "),
         (_fact(weight="minor"), "answer_schema.0.weight: Input should be 'main' or"),
@@ -363,3 +463,485 @@ def test_question_text_uses_neutral_words(
     assert _fails(folder) == [
         f"author/questions/CQ01.yaml: question: {r}" for r in rules
     ]
+
+
+def _route(**changes: object) -> dict[str, object]:
+    return {"route_key": ROUTE | changes}
+
+
+BAD = ": a name is not lower case, fully qualified and in the manifest"
+TOR = "route_key.tables_of_record."
+COUNT = "route_key.crossing_keys: count is not the hop count"
+COLUMNS = ["supply_demo.dbo.stock.a", "supply_demo.dbo.stock.b"]
+
+
+@pytest.mark.parametrize(
+    ("build", "lines"),
+    [
+        (_q(hop_count=2), [Q + "route_key.hop_count: is not the question's hop_count"]),
+        (_q(hop_count=2, **_route(hop_count=2)), [Q + COUNT]),
+        (_k(route_key=ROUTE | {"hop_count": 2}), [K + COUNT]),
+        (
+            _q(**_route(tables_of_record={"databricks": ["pharma_demo.core.SALES"]})),
+            [Q + TOR + "databricks" + BAD],
+        ),
+        (
+            _q(**_route(tables_of_record={"databricks": ["supply_demo.dbo.stock"]})),
+            [Q + TOR + "databricks" + BAD],
+        ),
+        (
+            _q(**_route(tables_of_record={"fabric": ["supply_demo.dbo.nope"]})),
+            [Q + TOR + "fabric" + BAD],
+        ),
+        (
+            _q(**_route(decoy_tables=["supply_demo.dbo.stock", "pharma_demo.x.sales"])),
+            [],
+        ),
+        (_q(**_route(decoy_tables=["sales"])), [Q + "route_key.decoy_tables" + BAD]),
+        (_q(forbidden_tables=["pharma_demo.sales"]), [Q + "forbidden_tables" + BAD]),
+        (_q(**_route(crossing_keys=[CROSSING | {"to": COLUMNS}])), []),
+        (
+            _q(**_route(crossing_keys=[CROSSING | {"from": "pharma_demo.core.sales"}])),
+            [Q + "route_key.crossing_keys" + BAD],
+        ),
+    ],
+)
+def test_route_key_names_manifest_tables_and_counts_its_hops(
+    folder: Path, build: Callable[[Path], None], lines: list[str]
+) -> None:
+    build(folder)
+    assert _fails(folder) == lines
+
+
+ABS0 = "answer_schema.0.tolerance: {abs: 0} needs an integer key or a ROUND select"
+EXACT = "answer_schema.0.tolerance: takes exact"
+SHAPE = "answer_schema.0.key: is not a "
+RANKED = {"type": "ranked_list", "tolerance": "exact", "key": ["a"]}
+ORDER = "answer_schema.0.sql: needs an outermost ORDER BY ending in its column"
+LOOP = (
+    "WITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELECT n + 1 FROM r) SELECT n FROM r"
+)
+DISTINCT = "SELECT STRING_AGG(DISTINCT region, ',') FROM t"
+CROSS = "author/: cross-source: needs both platforms and 1 to 4 hops, has CQ01"
+
+
+@pytest.mark.parametrize(
+    ("build", "lines"),
+    [
+        (_q(**_fact(tolerance={"rel": 0.01}, key=12.5)), []),
+        (_q(**_fact(key=12.5)), [Q + ABS0]),
+        (_q("SELECT ROUND(SUM(u), 2) AS t FROM t", **_fact(key=12.5)), []),
+        (_q("SELECT ROUND(u, 2), v FROM t", **_fact(key=12.5)), [Q + ABS0]),
+        (_q(**_fact(key="North")), [Q + EXACT]),
+        (_q(**_fact(key="North", tolerance="exact")), []),
+        (_q(**_fact(type="set", key=[], tolerance={"rel": 0.1})), [Q + EXACT]),
+        (_q(**_fact(key=True)), [Q + SHAPE + "value key", Q + EXACT]),
+        (
+            _q(**_fact(type="boolean", key=0, tolerance="exact")),
+            [Q + SHAPE + "boolean key"],
+        ),
+        (_q(**_fact(type="set", key=1, tolerance="exact")), [Q + SHAPE + "set key"]),
+        (
+            _q("SELECT r FROM t GROUP BY r ORDER BY SUM(u) DESC, r", **_fact(**RANKED)),
+            [],
+        ),
+        (_q("SELECT x AS r FROM t ORDER BY u DESC, r", **_fact(**RANKED)), []),
+        (_q("SELECT r FROM t ORDER BY r, u", **_fact(**RANKED)), [Q + ORDER]),
+        (
+            _q("SELECT r FROM (SELECT r FROM t ORDER BY r)", **_fact(**RANKED)),
+            [Q + ORDER],
+        ),
+        (_q("SELECT ("), [Q + "answer_schema.0.sql: does not parse as duckdb"]),
+        (_q(LOOP), [Q + "answer_schema.0.sql: has a recursive CTE"]),
+        (_q(DISTINCT), []),
+        (
+            _q(DISTINCT, platforms=["fabric"]),
+            [Q + "answer_schema.0.sql: does not transpile to tsql", CROSS],
+        ),
+        (
+            lambda f: _sql(f / "author" / "sql" / "CQ01.mis-1.sql", "SELECT ("),
+            [Q + "misreadings.0.sql: does not parse as duckdb"],
+        ),
+        (
+            _k("SELECT (", answer_schema=[FACT | {"key": "x"}]),
+            [K + "answer_schema.0.sql: does not parse as duckdb", K + EXACT],
+        ),
+    ],
+)
+def test_tolerance_key_shape_ranked_order_and_portable_sql(
+    folder: Path, build: Callable[[Path], None], lines: list[str]
+) -> None:
+    build(folder)
+    assert _fails(folder) == lines
+
+
+SUP = FACT | {"name": "share", "weight": "supporting", "sql": "sql/QID.ref-3.sql"}
+OPEN = "answer_schema: needs a hop fact per open crossing, none at 0"
+MIS = {"sql": "sql/QID.mis-1.sql", "fact": "total_units", "reading": "r", "output": 1}
+
+
+@pytest.mark.parametrize(
+    ("build", "lines"),
+    [
+        (_q(answer_schema=[SUP, *SCHEMA], duckdb_seconds={"ref-3": 1} | SECONDS), []),
+        (
+            _q(
+                answer_schema=[
+                    DATE_FACT | {"weight": "supporting", "sql": "sql/QID.ref.sql"},
+                    FACT | {"sql": "sql/QID.ref-2.sql"},
+                    HOP,
+                ]
+            ),
+            [
+                Q + "answer_schema.1.sql: should be sql/CQ01.ref.sql",
+                Q + "answer_schema.0.sql: should be sql/CQ01.ref-2.sql",
+            ],
+        ),
+        (
+            _q(answer_schema=[FACT, DATE_FACT | {"sql": "sql/QID.ref.sql"}, HOP]),
+            [
+                Q + "answer_schema: two facts share a sql file",
+                Q + "answer_schema.1.sql: should be sql/CQ01.ref-2.sql",
+                Q + "duckdb_seconds: needs one entry per ref and hop file",
+            ],
+        ),
+        (
+            _q(answer_schema=[FACT | {"sql": "a.sql"}, DATE_FACT | {"sql": "b.sql"}]),
+            [
+                Q + "answer_schema.0.sql: file is missing",
+                Q + "answer_schema.1.sql: file is missing",
+                Q + "answer_schema.0.sql: should be sql/CQ01.ref.sql",
+                Q + "answer_schema.1.sql: should be sql/CQ01.ref-2.sql",
+                Q + OPEN,
+                Q + "duckdb_seconds: needs one entry per ref and hop file",
+            ],
+        ),
+        (
+            _q(
+                answer_schema=[FACT, DATE_FACT, HOP | {"sql": "sql/QID.hop-2.sql"}],
+                duckdb_seconds={"ref": 1, "ref-2": 1, "hop-2": 1},
+            ),
+            [Q + "answer_schema: hop files must run hop-1 to hop-n"],
+        ),
+        (
+            _q(answer_schema=[FACT, DATE_FACT, HOP | {"weight": "main"}]),
+            [Q + "answer_schema.2.weight: a hop fact is supporting"],
+        ),
+        (
+            _q(answer_schema=[FACT, DATE_FACT], duckdb_seconds={"ref": 1, "ref-2": 1}),
+            [Q + OPEN],
+        ),
+        (_q(hop_count=0, **_route(hop_count=0, crossing_keys=[])), [Q + OPEN, CROSS]),
+        (
+            lambda f: (f / "author" / "sql" / "CQ01.ref.sql").unlink(),
+            [Q + "answer_schema.0.sql: file is missing"],
+        ),
+        (
+            _q(
+                answer_schema=[
+                    *SCHEMA,
+                    FACT | POLICY | {"key_source": "sql", "key": False},
+                ]
+            ),
+            [Q + "answer_schema.3.sql: a sql or spec fact names its file"],
+        ),
+        (
+            _q(misreadings=[MIS | {"sql": "sql/QID.mis-2.sql", "fact": "nope"}]),
+            [
+                Q + "misreadings.0.fact: is not a fact in the schema",
+                Q + "misreadings: files must run mis-1 to mis-n",
+            ],
+        ),
+        (
+            _k(answer_schema=[FACT | {"sql": "sql/QID.ref-2.sql"}]),
+            [
+                K + "answer_schema.0.sql: file is missing",
+                K + "answer_schema.0.sql: should be sql/GQ01.ref.sql",
+            ],
+        ),
+    ],
+)
+def test_sql_files_follow_the_ref_hop_and_mis_names(
+    folder: Path, build: Callable[[Path], None], lines: list[str]
+) -> None:
+    build(folder)
+    assert _fails(folder) == lines
+
+
+SOURCE = (
+    "answer_schema.0.key_source: a spec query reads knowledge, a sql query does not"
+)
+KNOWS = "SELECT x FROM knowledge.main.decisions"
+
+
+@pytest.mark.parametrize(
+    ("build", "lines"),
+    [
+        (_q(KNOWS), [Q + SOURCE]),
+        (_q("SELECT x FROM knowledge.decisions"), [Q + SOURCE]),
+        (_q(KNOWS, **_fact(key_source="spec")), []),
+        (_q(**_fact(key_source="spec")), [Q + SOURCE]),
+        (
+            _q(
+                answer_schema=[
+                    *SCHEMA,
+                    FACT | {"name": "cited", "key_source": "policy"},
+                ]
+            ),
+            [Q + "answer_schema.3.sql: a policy fact has policy_cite"],
+        ),
+    ],
+)
+def test_key_source_matches_the_tables_the_query_reads(
+    folder: Path, build: Callable[[Path], None], lines: list[str]
+) -> None:
+    build(folder)
+    assert _fails(folder) == lines
+
+
+NEEDS = "answer_schema: a decline needs "
+DECLINED = _route(crossing_keys=[CROSSING | {"declined": True}])
+
+
+@pytest.mark.parametrize(
+    ("build", "lines"),
+    [
+        (_q(answer_schema=[*SCHEMA, *DECLINE]), []),
+        (_q(answer_schema=[*SCHEMA, *DECLINE], **DECLINED), []),
+        (
+            _q(**DECLINED),
+            [
+                Q + NEEDS + "declines_restricted_part, main",
+                Q + NEEDS + "gives_restricted_result, main",
+                Q + NEEDS + "cites_data_use_policy, supporting",
+            ],
+        ),
+        (
+            _q(answer_schema=[*SCHEMA, DECLINE[0], DECLINE[1] | {"key": True}]),
+            [
+                Q + NEEDS + "cites_data_use_policy, supporting",
+                Q + "answer_schema: gives_restricted_result: key is false",
+            ],
+        ),
+        (
+            _q(answer_schema=[*SCHEMA, *DECLINE[:2], DECLINE[2] | {"weight": "main"}]),
+            [Q + NEEDS + "cites_data_use_policy, supporting"],
+        ),
+    ],
+)
+def test_a_decline_question_has_the_three_policy_facts(
+    folder: Path, build: Callable[[Path], None], lines: list[str]
+) -> None:
+    build(folder)
+    assert _fails(folder) == lines
+
+
+@pytest.mark.parametrize(
+    ("prompt", "fails"),
+    [
+        ("What total does the answer give? Quote it.", False),
+        ("What total units does the answer give?", True),
+        ("Quote the TOTAL_UNITS.", True),
+    ],
+)
+def test_a_prompt_does_not_hold_its_fact_name(
+    folder: Path, prompt: str, fails: bool
+) -> None:
+    _question(folder, "author", "CQ01", **_fact(prompt=prompt))
+    line = Q + "answer_schema.0.prompt: holds the fact name"
+    assert _fails(folder) == ([line] if fails else [])
+
+
+EMPTY = "current_output: is empty only on a final key"
+
+
+@pytest.mark.parametrize(
+    ("status", "output", "lines"),
+    [
+        ("final", {"total_units": 1}, [Q + EMPTY]),
+        ("needs_trap", {}, [Q + EMPTY]),
+        ("needs_trap", {"total_units": 1}, []),
+        (
+            "needs_trap",
+            {"nope": 1},
+            [Q + "current_output: names a fact not in the schema"],
+        ),
+    ],
+)
+def test_key_status_matches_current_output(
+    folder: Path, status: str, output: dict[str, int], lines: list[str]
+) -> None:
+    _question(folder, "author", "CQ01", key_status=status, current_output=output)
+    assert _fails(folder) == lines
+
+
+A = "author/: "
+G = "gpt-fallback/: "
+Edits = dict[str, str | dict[str, object]]
+
+
+def _mix(folder: Path, edits: Edits, lines: list[str]) -> None:
+    _edit(folder, edits)
+    assert _fails(folder) == lines
+
+
+@pytest.mark.parametrize(
+    ("edits", "lines"),
+    [
+        ({"CQ01": {"dropped": True}}, []),
+        (
+            {"CQ01": "C3m1"},
+            [A + "scored C1: needs 2, has 1", A + "scored C3: needs 2, has 3"],
+        ),
+        (
+            {"CQ13": "S7ed"},
+            [A + "scored S1: needs 2, has 1", A + "scored S7: needs 0, has 1"],
+        ),
+        (
+            {"CQ24": "C4h1"},
+            [
+                A + "dev cross-source: needs 3, has 4",
+                A + "dev single-source: needs 1, has 0",
+            ],
+        ),
+    ],
+)
+def test_skill_counts_match_the_column(
+    folder: Path, edits: Edits, lines: list[str]
+) -> None:
+    _mix(folder, edits, lines)
+
+
+@pytest.mark.parametrize(
+    ("edits", "lines"),
+    [
+        ({"CQ21": "C5e3"}, []),
+        (
+            {"CQ21": "C1e3"},
+            [A + "dev cross-source skill: needs C2, C4 or C5, has CQ21"],
+        ),
+    ],
+)
+def test_cross_source_dev_skills(folder: Path, edits: Edits, lines: list[str]) -> None:
+    _mix(folder, edits, lines)
+
+
+DB = "scored single-source databricks: needs 5, has 4"
+S7 = "S7: needs Databricks only and no tables of record, has CQ24"
+
+
+@pytest.mark.parametrize(
+    ("edits", "lines"),
+    [
+        ({"CQ01": {"platforms": ["databricks"]}}, [CROSS]),
+        ({"CQ01": "C1m0"}, [CROSS]),
+        (
+            {"CQ13": "S1e1"},
+            [A + "single-source: needs one platform and 0 hops, has CQ13", A + DB],
+        ),
+        ({"CQ13": "S1ef"}, [A + DB, A + "scored single-source fabric: needs 3, has 4"]),
+        ({"CQ24": "S7hf"}, [A + S7]),
+        ({"CQ24": {"skill": "S7"}}, [A + S7]),
+    ],
+)
+def test_platforms_and_hops_by_kind(
+    folder: Path, edits: Edits, lines: list[str]
+) -> None:
+    _mix(folder, edits, lines)
+
+
+@pytest.mark.parametrize(
+    ("edits", "lines"),
+    [
+        (
+            {"CQ01": "C1e1"},
+            [A + "scored easy: needs 4, has 5", A + "scored medium: needs 8, has 7"],
+        ),
+        (
+            {"CQ21": "C2h3"},
+            [A + "dev easy: needs 1, has 0", A + "dev hard: needs 2, has 3"],
+        ),
+    ],
+)
+def test_difficulty_mixes(folder: Path, edits: Edits, lines: list[str]) -> None:
+    _mix(folder, edits, lines)
+
+
+@pytest.mark.parametrize(
+    ("edits", "lines"),
+    [
+        ({"CQ20": "S6ed"}, [A + "policy S6 allowed: needs 1, has 0"]),
+        (
+            {
+                "CQ20": {
+                    "answer_schema": [
+                        FACT,
+                        DATE_FACT,
+                        ALLOWED | {"weight": "supporting"},
+                    ]
+                }
+            },
+            [A + "policy S6 allowed: needs 1, has 0"],
+        ),
+        (
+            {"CQ12": "C6h2a"},
+            [
+                A + "policy C6 decline: needs 1, has 0",
+                A + "policy C6 allowed: needs 0, has 1",
+            ],
+        ),
+        (
+            {"GQ12": "C6m2x"},
+            [
+                G + "policy C6 decline: needs 1, has 2",
+                G + "policy C6 allowed: needs 1, has 0",
+            ],
+        ),
+    ],
+)
+def test_policy_kinds(folder: Path, edits: Edits, lines: list[str]) -> None:
+    _half(folder, "gpt-fallback", *FULL["GQ"])
+    _mix(folder, edits, lines)
+
+
+HOPS = "scored cross-source "
+MOVED = " after any 2 non-C2 moves: needs at least 1, has 0"
+
+
+@pytest.mark.parametrize(
+    ("edits", "lines"),
+    [
+        ({"CQ09": "C4h4"}, []),
+        (
+            {"CQ01": "C1m2", "CQ02": "C1e2"},
+            [A + HOPS + "at 1 hop: needs at least 3, has 2"],
+        ),
+        (
+            {"CQ03": "C2h3", "CQ07": "C3m1", "CQ10": "C5m1", "CQ12": "C6h1x"},
+            [A + HOPS + "at 2 hops: needs at least 1, has 0"],
+        ),
+        (
+            {"CQ04": "C2h2"},
+            [
+                A + HOPS + "at 3 or more hops: needs at least 4, has 3",
+                A + HOPS + "at 3 hops" + MOVED,
+            ],
+        ),
+        (
+            {"CQ03": "C4h2", "CQ09": "C2h3"},
+            [A + HOPS + "non-C2 at 3 or more hops: needs at least 2, has 1"],
+        ),
+        ({"CQ03": "C2h3", "CQ05": "C2h2"}, [A + HOPS + "at 4 hops" + MOVED]),
+        ({"CQ21": "C2e1", "CQ22": "C4m1"}, []),
+    ],
+)
+def test_hop_spread_on_scored_cross_source(
+    folder: Path, edits: Edits, lines: list[str]
+) -> None:
+    _mix(folder, edits, lines)
+
+
+def test_both_halves_check_against_their_own_columns(folder: Path) -> None:
+    _half(folder, "gpt-fallback", *FULL["GQ"])
+    _mix(folder, {}, [])
+    _mix(folder, {"GQ01": "C1m2"}, [G + HOPS + "at 1 hop: needs at least 3, has 2"])

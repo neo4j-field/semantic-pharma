@@ -4,11 +4,11 @@ A plan names its phases. Each phase lists its sections, its question ids, its ar
 its seed, its workers and its cap in dollars, and Pydantic validates the file.
 Runs go one at a time, so workers must be 1.
 
-Each section shuffles its questions with a generator seeded by the phase seed and
-the section name. Each question's arm runs go back to back, in an arm order drawn
-from the same generator. A run's id is fixed by its phase, its section's place in
-the phase, its arm and its question, so a rerun skips the ids that already have a
-finished record.
+Each section shuffles its questions with a generator seeded by the phase name, the
+phase seed and the section name. Each question's arm runs go back to back, in an
+arm order drawn from the same generator. A run's id is fixed by its phase, its
+section's place in the phase, its arm and its question, so a rerun skips the ids
+that already have a finished record.
 
 cap_stop and infra_stop read a phase's run records and give the reason it must stop
 as one line, or None. A record with infra_error set is an F1 attempt, as the runner
@@ -88,7 +88,7 @@ def planned_runs(phase: Phase, questions: Sequence[Question]) -> list[RunSpec]:
     by_id = {q.id: q for q in questions}
     runs = []
     for replicate, section in enumerate(phase.sections, start=1):
-        rng = random.Random(f"{phase.seed}:{section}")  # noqa: S311 - an order
+        rng = random.Random(f"{phase.name}:{phase.seed}:{section}")  # noqa: S311
         order = list(phase.questions)
         rng.shuffle(order)
         for qid in order:
@@ -141,7 +141,7 @@ def infra_stop(
         attempts[r.run_id] += 1
         if r.infra_error is None:
             in_a_row = 0
-        elif attempts[r.run_id] % attempts_per_run == 0:
+        elif attempts[r.run_id] == attempts_per_run:
             in_a_row += 1
             if in_a_row == F1_IN_A_ROW:
                 return (

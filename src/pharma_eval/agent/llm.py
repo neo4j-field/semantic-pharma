@@ -35,12 +35,6 @@ import httpx2
 
 from pharma_eval.agent.cost import Usage
 from pharma_eval.agent.gateway import AI_GATEWAY_PATH as AI_GATEWAY_PATH
-from pharma_eval.agent.gateway import DATABRICKS_CLI as DATABRICKS_CLI
-from pharma_eval.agent.gateway import DATABRICKS_CLI_PATH_ENV as DATABRICKS_CLI_PATH_ENV
-from pharma_eval.agent.gateway import GATEWAY_AUTH_TYPE as GATEWAY_AUTH_TYPE
-from pharma_eval.agent.gateway import SDK_HEADERS_ENV as SDK_HEADERS_ENV
-from pharma_eval.agent.gateway import UNKNOWN_HOST as UNKNOWN_HOST
-from pharma_eval.agent.gateway import UNUSED_API_KEY as UNUSED_API_KEY
 from pharma_eval.agent.gateway import DatabricksTokenAuth as DatabricksTokenAuth
 from pharma_eval.agent.gateway import Gateway as Gateway
 from pharma_eval.agent.gateway import GatewayAuthError as GatewayAuthError

@@ -20,8 +20,7 @@ DATABRICKS_HOST_ENV = "DATABRICKS_HOST"
 # a config with more than one authorization method.
 DATABRICKS_AUTH_TYPE = "oauth-m2m"
 CREDENTIALS_HINT = (
-    "Fill them in .env (see .env.sample). `uv run pharma-infra fabric principals "
-    "create` writes the Fabric keys, and `uv run pharma-infra env migrate` copies "
+    "Fill them in .env (see .env.sample). `uv run pharma-infra env migrate` copies "
     "keys from the old credential files."
 )
 
@@ -104,11 +103,6 @@ class Principal:
     name: str
     databricks: DatabricksCredentials | None = None
     application_id: str | None = None
-
-    @property
-    def identities(self) -> tuple[str, ...]:
-        """Every name the platforms may record for this principal."""
-        return tuple(i for i in (self.application_id, self.name) if i)
 
     @property
     def credential_keys(self) -> tuple[str, ...]:

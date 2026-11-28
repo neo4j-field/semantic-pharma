@@ -2,17 +2,21 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| wp/q-check-facts-2 | Q (B-4 tooling) | docs/b2/briefs/q-check-facts-2.md | scripts/b2/check_questions.py, its test in tests/scripts/ | APPROVED at 0121efb (round 0) with 2 nits; size ruled merge as is; nit pass on the successor | 0121efb | 0 |
-| wp/r-input-manifest-2 | R (B-9 part 2) | docs/b2/briefs/r-input-manifest-2.md | agent/*.py except prompts.py, eval/config/harness.yaml, their tests | APPROVED at 99a6e6c (round 0) with 2 nits; nit pass on the successor | 99a6e6c | 0 |
-| wp/s-extract | S (B-6, B-7 part 2) | docs/b2/briefs/s-extract.md | scoring/ extract, grader, compare, cli, scores, sql_facts, scoring_files; eval/grader/; their tests | builder starting | - | 0 |
+| wp/c-federation-check | Phase 4 (C-2 script body) | docs/b2/briefs/c-federation-check.md | scripts/live/federation_check.py, its test | review round 2 at 5cdb7d6 (CI 46115678324 green, return check passed) | 5cdb7d6 | 1 |
+| wp/l-metadata-graph | L (B-5 part 3) | docs/b2/briefs/l-metadata-graph.md | pharma_semantic/neo4j/; semantic/neo4j/; shared/tool_contract.py; agent/prompts.py; eval/config/arms.yaml; contracts/tools.md; tests/pharma_eval/test_tools.py | budget and ratio pass (ruling 06:18:29Z), not pushed | ce1bae0 | 0 |
+| wp/r-bench-run | R (B-9 part 3) | docs/b2/briefs/r-bench-run.md | pharma_eval/bench.py; agent cli, cli_options, plan, manifest, runner; docs/pipeline.md, docs/walkthrough.md; tests/pharma_eval/; agent/ for deletions (not prompts.py) | budget pass (ruling 06:11:00Z) | 1aa1444 | 0 |
+| wp/s-extract | S (B-6, B-7 part 2) | docs/b2/briefs/s-extract.md | scoring/ extract, grader, compare, cli, scores, sql_facts, scoring_files; eval/grader/; their tests | APPROVED at 9aebce2 (round 2); asked to merge b2 | 9aebce2 | 1 |
+| wp/q-check-rerun | Q (B-4 tooling, validator part 4) | docs/b2/briefs/q-check-rerun.md | scripts/b2/check_questions.py, its test | building | - | 0 |
 
 **Stage O3** started 2026-11-28T05:23:59Z at b2 361ab55. BLK-2 and BLK-3 are closed. The three open branches are behind b2 by code, so each needs one asked-for `git merge b2` after its review.
 
-**Merged in O3:** `q-business-spec-2` (B-3) at b2 3b47ff2, from reviewed tip 65728c0, CI run 46112495506.
+**Merged in O3:** `q-business-spec-2` (B-3) at b2 3b47ff2, from reviewed tip 65728c0, CI run 46112495506. `q-check-facts-2` (validator part 2) at b2 cd8d6be, from reviewed tip 0121efb, nit pass APPROVED at 9d6dfa9, CI run 46112838926. `r-input-manifest-2` (B-9 part 2) at b2 642ebc3, from reviewed tip 99a6e6c, nit pass APPROVED at 6eacadc, merged tip 3257165, CI run 46113260850. `q-check-mix` (validator part 3) from reviewed tip 7c95ee6, nit pass APPROVED at c1d6ebe, CI run 46114933216.
 
-**Queued, Track Q:** `q-check-mix` and `q-check-rerun` follow `q-check-facts` on the same file. `q-check-shapes` merged at b2 dce811b. `q-regenerate-data` merged at b2 c8e530f, and the live data run is done (manifest hash `f9650b5a…98f1`). Authoring starts after the business spec, the validator through `q-check-mix` and the author examples.
+**Queued, Track Q:** `q-check-rerun` follows `q-check-mix` on the same file. `docs/b2/author-examples.md` is written. `q-check-shapes` merged at b2 dce811b. `q-regenerate-data` merged at b2 c8e530f, and the live data run is done (manifest hash `f9650b5a…98f1`). **B-4 authoring is on HOLD** (operator ruling, 2026-11-28, recorded 06:16:33Z) until the operator's go and the re-pin of the author and key checker agent files. No question author, key checker or Codex run starts. The Claude author started at 06:14:32Z was stopped at 06:16:33Z. Its partial files stay unused in its sealed folder. The Codex run never started (BLK-5). `q-check-rerun` (validator part 4) goes on as tooling.
 
-**Queued, Tracks R and L:** `l-one-sql-tool` merged at b2 aabde3b. `l-certified-sql` merged at b2 a8bf6de. `r-plan-model` merged at b2 3641423. Next in L: the metadata-only graph. Next in R, after the input manifest: the `pharma-bench` command branch. BLK-3 is closed, so it can start once `r-input-manifest` merges.
+**Queued, Tracks R and L:** `l-one-sql-tool` merged at b2 aabde3b. `l-certified-sql` merged at b2 a8bf6de. `r-plan-model` merged at b2 3641423. `l-metadata-graph` is building. Next in L: `l-certified-nodes` (certified query nodes, `get_context` output, the knowledge text that names the dropped tools). Lead docs fix after `r-bench-run` and `l-metadata-graph` merge: the walkthrough lines on `supply.py` and the arm N tool list. `r-input-manifest-2` merged at b2 642ebc3. Next in R: the `pharma-bench` command branch.
+
+**Queued, Track X (B-10 rows):** (1) Databricks build output (commit none of `sql/`, `metric_views/` or `deploy_plan.json`; the deploy builds the plan in memory), paired with the `deploy_layers.py` body for C-3. It waits for `s-extract`, because `scoring/auditor.py` reads those outputs. (2) Databricks governance as hand-written `.sql` files, after (1) on the same compile code. (3) The Neo4j model row (hand-written load statements), after `l-certified-nodes`. (4) The lint trackers, when their counts reach zero.
 
 **Queued, Track S:** `s-compare` merged at b2 032b3fa. Next: the extractor, the route score and the B1 answer schemas.
 

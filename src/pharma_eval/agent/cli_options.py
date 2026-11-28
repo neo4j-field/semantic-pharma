@@ -54,6 +54,7 @@ def _build_parser(
     run.add_argument("--replicates", type=int, default=5)
     run.add_argument("--seed", type=int, default=0)
     run.add_argument("--results-root", type=Path, default=DEFAULT_RESULTS)
+    run.add_argument("--manifest", type=Path, help="stop unless the inputs match it")
     run.add_argument(
         "--rerun-infra",
         action="store_true",

@@ -1,6 +1,6 @@
 # Fix the benchmark: B2 implementation plan
 
-**Status:** 2026-11-28T05:35:07Z. Phases 0, 1 and 2 are Complete. Phase 3 is In progress in stage O3, after the operator's kit fixes and rulings at b2 361ab55. `x-record-azure-fixtures`, `q-check-shapes`, `l-one-sql-tool`, `r-plan-model`, `s-compare`, `q-regenerate-data`, `l-certified-sql` and `q-business-spec-2` (B-3) have merged, and two branches are open across Tracks Q and R. B1 is done. The plan turns revision 4 of the proposal in `docs/plans/fix-benchmarking.md` into phases. The operator attended Phase 0 and Phase 1. After the approval, the lead runs Phases 2 to 8 with no more questions.
+**Status:** 2026-11-28T06:16:33Z. Phases 0, 1 and 2 are Complete. Phase 3 is In progress in stage O3, after the operator's kit fixes and rulings at b2 361ab55. B-4 authoring is on hold by the operator's ruling of 2026-11-28, until a go and a re-pin of the author and key checker agent files. `x-record-azure-fixtures`, `q-check-shapes`, `l-one-sql-tool`, `r-plan-model`, `s-compare`, `q-regenerate-data`, `l-certified-sql`, `q-business-spec-2` (B-3), `q-check-facts-2`, `r-input-manifest-2` and `q-check-mix` have merged. Four branches are open across Tracks Q, S, R and L and Phase 4. B1 is done, so Phase 4 is In progress beside Phase 3, starting with the C-2 script body. The plan turns revision 4 of the proposal in `docs/plans/fix-benchmarking.md` into phases. The operator attended Phase 0 and Phase 1. After the approval, the lead runs Phases 2 to 8 with no more questions.
 
 ## Proposal
 
@@ -51,6 +51,7 @@ No session can get stuck on a permission prompt, because every session runs in a
 - **Lead in a detached tmux session:** The kit ran its lead in the foreground because background sessions may not edit the shared checkout. A detached tmux session keeps that foreground behavior without tying up the operator's terminal. The operator can attach at any time.
 - **Approved files are pinned by hash:** The approval records a hash for each pinned setup file: the permission file, the guard hook and its tests, the agent files, `CLAUDE.md`, the fast-check script, the launch script and the watcher. The guard tests are pinned, so a builder cannot weaken them. The launch script refuses to start when any hash differs, so a file cannot change between approval and start. It checks the hashes on start only, not on resume. The live scripts are not pinned, because their real bodies merge later as reviewed product code. The hook's rule that a live script runs only from the lead's clean worktree protects them.
 - **State lives in files:** The board, the audit log and `blocked.md` hold the lead's state. Compaction or a restart loses nothing that matters.
+- **B-4 authoring on hold (operator ruling, 2026-11-28, recorded 2026-11-28T06:16:33Z):** The operator chose to drop the holdout split and to make other scope changes. These need a re-pin of `.claude/agents/question-author.md` and `.claude/agents/key-checker.md` first. Until the operator sends a go, the lead starts no question author or key checker run and no Codex run. Every other track keeps building and merging as normal. The operator sends the scope details and the re-pin as a kit fix. The lead changes no pinned file.
 
 ### Where to look
 
@@ -467,10 +468,14 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
 - 2026-11-28T03:34:18Z Track Q: the data regeneration body `q-regenerate-data` merged (b2 c8e530f); its hash is in the audit log. The live data run follows a green b2. B-3 is in its last fix round.
 - 2026-11-28T04:00:27Z Track L: B-5 part 2 `l-certified-sql` merged (b2 a8bf6de): the certified queries are hand-written `.sql` files that arm D wraps, and the Python bodies are gone. B-5 stays open for the metadata-only graph. Track Q: the live data run is done, with the manifest hash unchanged. Stage O2 ended at the operator's request; three branches are left open for the next stage (`docs/b2/stages/stage-O2.md`).
 - 2026-11-28T05:35:07Z Track Q: B-3 is done. `q-business-spec-2` merged (b2 3b47ff2): the business spec and the data dictionary, generated from the knowledge YAML and the seed-42 manifest, with freshness, coverage and leak tests. The Track Q item stays open for B-4. Validator part 2 and the input manifest are in their nit passes.
+- 2026-11-28T05:41:42Z Track Q: validator part 2 `q-check-facts-2` merged (b2 cd8d6be): the key source, SQL file, tolerance and fact rules. Parts 3 and 4 (`q-check-mix`, `q-check-rerun`) follow. Track S: `s-extract` started.
+- 2026-11-28T05:45:37Z Track R: B-9 part 2 `r-input-manifest-2` merged (b2 642ebc3): the input manifest and the run checks that read it. B-9 stays open for the `pharma-bench` command. Track Q: validator part 3 `q-check-mix` started.
+- 2026-11-28T05:53:23Z Track R: `r-bench-run` (the `pharma-bench` command) started. Track L: B-5 part 3 `l-metadata-graph` started, with the O-5 arm N tool ruling in the audit log. Phase 4 started beside this phase with `c-federation-check`.
+- 2026-11-28T06:11:00Z Track Q: validator part 3 `q-check-mix` merged (b2 8c3d734): the mix rules. Part 4 (`q-check-rerun`) follows.
 
 ### Phase 4: live preparation
 
-**Status:** Pending.
+**Status:** In progress, 2026-11-28T05:53:23Z, beside Phase 3 as its Assumptions allow, because B1 is done.
 
 **Goal:** B1 is re-scored, federation is measured, and the new data and both layers are live for the first time.
 

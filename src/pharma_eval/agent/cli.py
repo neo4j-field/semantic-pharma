@@ -2,7 +2,6 @@
 
 pharma-eval run --batch B1 --arms W D N --replicates 5 --seed 7
     --holdout-questions eval/questions/holdout.yaml
-pharma-eval run --batch B1 --rerun-infra
 pharma-eval dry-run --results-dir /tmp/dry
 pharma-eval gateway-check [--dry-run]
 
@@ -12,17 +11,18 @@ question file must sit under the option that matches its own holdout flag. A run
 requires only the endpoint settings and credentials of the services the selected
 arms and questions connect to (run_needs), and names every unset one in a single
 error. The base tools run on the Databricks warehouse only, where the Fabric supply
-tables are federated as supply_demo, so a run opens no Fabric connection.
+tables are federated as supply_demo, so a run opens no Fabric connection. With
+--manifest, a run stops before any backend connects when the run setup, the Genie
+space, the holdout hash or the tree outside docs/ differs from the manifest, and
+every record carries the manifest's SHA-256.
 
 The model calls go through the Databricks AI Gateway as the DATABRICKS_CONFIG_PROFILE
 profile, which the run checks for a token before it starts. A request the gateway
 refuses with a 4xx other than 408, 409 or 429 stops the batch after that attempt is
 written. It exits 2 on a config error or a refused model request, and 3 when any run
-ends with an infra error.
-
-pharma-eval gateway-check sends one short message through the gateway with the run's
-settings and prints the reply and its usage. With --dry-run it prints the request
-instead, with the token redacted, and connects to nothing.
+ends with an infra error. pharma-eval gateway-check sends one short message through
+the gateway with the run's settings and prints the reply and its usage. With --dry-run
+it prints the request instead, with the token redacted, and connects to nothing.
 """
 
 from __future__ import annotations
@@ -37,6 +37,8 @@ from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
+from pydantic import ValidationError
+
 from pharma_eval.agent.arm_adapters import (
     configure_arm_d,
     neo4j_settings,
@@ -45,12 +47,7 @@ from pharma_eval.agent.arm_adapters import (
 )
 from pharma_eval.agent.arm_tools import ArmDeps, build_registry
 from pharma_eval.agent.base_tools import BaseTools, TableCatalog
-from pharma_eval.agent.cli_check import CHECK_MAX_TOKENS as CHECK_MAX_TOKENS
-from pharma_eval.agent.cli_check import CHECK_MESSAGE as CHECK_MESSAGE
-from pharma_eval.agent.cli_check import CHECK_SYSTEM as CHECK_SYSTEM
-from pharma_eval.agent.cli_check import CHECK_TAGS as CHECK_TAGS
-from pharma_eval.agent.cli_check import cmd_gateway_check as cmd_gateway_check
-from pharma_eval.agent.cli_options import DEFAULT_RESULTS as DEFAULT_RESULTS
+from pharma_eval.agent.cli_check import cmd_gateway_check
 from pharma_eval.agent.cli_options import _build_parser
 from pharma_eval.agent.config import (
     ArmConfig,
@@ -84,6 +81,7 @@ from pharma_eval.agent.llm import (
     LLMError,
     LLMRequestError,
 )
+from pharma_eval.agent.manifest import check_manifest, first_error
 from pharma_eval.agent.plan import Phase, RunSpec, planned_runs
 from pharma_eval.agent.registry import ToolHandler, ToolRegistry
 from pharma_eval.agent.runner import Runner
@@ -136,15 +134,18 @@ def _option_runs(
 ) -> list[RunSpec]:
     """The run order of a one-phase plan with one section per replicate. The
     options name no cap, so the phase has none."""
-    phase = Phase(
-        name=batch,
-        sections=[f"r{n}" for n in range(1, replicates + 1)],
-        questions=[q.id for q in questions],
-        arms=arms,
-        seed=seed,
-        workers=1,
-        cap_usd=math.inf,
-    )
+    try:
+        phase = Phase(
+            name=batch,
+            sections=[f"r{n}" for n in range(1, replicates + 1)],
+            questions=[q.id for q in questions],
+            arms=arms,
+            seed=seed,
+            workers=1,
+            cap_usd=math.inf,
+        )
+    except ValidationError as exc:
+        raise ConfigError(f"run options: {first_error(exc)}") from exc
     return planned_runs(phase, questions)
 
 
@@ -242,11 +243,16 @@ def cmd_run(args: argparse.Namespace) -> int:
             "derive it from the C1 manifest"
         )
     selected = select_questions(questions, args.ids)
+    schedule = _option_runs(args.batch, arms, selected, args.replicates, args.seed)
     # Only what the run connects to is required, so a run can start without the
     # endpoint or keys of a service it never uses. The checks where each service
     # is built stay as a backstop.
     needs = run_needs(arms_cfg, arms, (q.role for q in selected))
     require_environment(needs, principals, harness)
+    manifest_hash = Runner.manifest_hash
+    if args.manifest is not None:
+        space = require_env(harness.databricks_env("genie_space_id_env"))
+        manifest_hash = check_manifest(args.manifest, harness, space, Path.cwd())
     dbx_roles = needs.get(Service.DATABRICKS_SQL, frozenset()) | needs.get(
         Service.GENIE, frozenset()
     )
@@ -291,8 +297,8 @@ def cmd_run(args: argparse.Namespace) -> int:
             principals=principals,
             llm=llm,
             as_of=as_of,
+            manifest_hash=manifest_hash,
         )
-        schedule = _option_runs(args.batch, arms, selected, args.replicates, args.seed)
         records = runner.run_all(
             schedule, only_failed=args.rerun_infra, on_record=_print_record
         )

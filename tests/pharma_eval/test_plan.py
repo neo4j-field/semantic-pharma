@@ -111,6 +111,8 @@ def test_section_order_is_seeded_with_each_question_back_to_back(
     assert orders[0] != orders[1]
     assert IDS not in orders
     assert len(arm_orders) > 1
+    renamed = planned_runs(phase.model_copy(update={"name": "P1"}), _questions(root))
+    assert [r.question.id for r in renamed] != [r.question.id for r in runs]
 
 
 def test_every_planned_run_has_its_own_fixed_id(root: Path, tmp_path: Path) -> None:
@@ -159,11 +161,12 @@ def test_phase_stops_at_its_cap(
 
 def _attempts(*runs: str) -> list[RunRecord]:
     """One run per string and one record per letter: o for a finished attempt,
-    f for an infra attempt."""
+    f for an infra attempt. "0:fff" is run 0 again, as a resume runs it."""
     return [
-        _record(f"run{n}", infra="InfraError: down" if letter == "f" else None)
+        _record(f"run{name or n}", infra="InfraError: down" if letter == "f" else None)
         for n, run in enumerate(runs)
-        for letter in run
+        for name, _, letters in [run.rpartition(":")]
+        for letter in letters
     ]
 
 
@@ -178,6 +181,8 @@ def _attempts(*runs: str) -> list[RunRecord]:
         (120, ["fff", "fff", "o", "fff"], None),
         (120, ["fff", "fff", "fff"], "3 runs in a row"),
         (120, ["fff", "fo", "fff", "fff"], None),
+        (120, ["fff", "fff", "0:fff"], None),
+        (240, ["fff", "fff", "0:fff", "fff"], "3 runs in a row"),
     ],
 )
 def test_phase_stops_at_its_infra_limit(
