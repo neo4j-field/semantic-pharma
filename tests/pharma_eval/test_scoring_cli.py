@@ -112,7 +112,7 @@ def test_extract_writes_one_row_per_run(  # noqa: PLR0913, PLR0917
     written = read_jsonl(tmp_path / "extract.jsonl")
     assert sorted(written) == sorted(RUNS[kind].run_id for kind in rows)
     if "done" in kinds:
-        assert written[str(DONE_ROW["run_id"])] == DONE_ROW
+        assert written[DONE_ROW["run_id"]] == DONE_ROW
     if "new" in rows:
         assert written["B1_W_Q1_r1"] == {
             "run_id": "B1_W_Q1_r1",

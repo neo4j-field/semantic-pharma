@@ -38,11 +38,11 @@ def test_each_selector_reads_its_names_and_ignores_the_other_set() -> None:
     assert Neo4jSettings.from_env(ONE | TWO) == INSTANCE_ONE
     assert Neo4jSettings.from_env(ONE | TWO | {INSTANCE_VAR: ""}) == INSTANCE_ONE
     assert Neo4jSettings.from_env(ONE).instance is None
-    uri, username, password, database = TWO.values()
+    # ONE and TWO list uri, username, password and database in field order.
     scored = Neo4jSettings.from_env(ONE | TWO | {INSTANCE_VAR: "scored"})
-    assert scored == INSTANCE_ONE.__replace__(instance=Neo4jInstance.SCORED)
+    assert scored == Neo4jSettings(*ONE.values(), instance=Neo4jInstance.SCORED)
     dev = Neo4jSettings.from_env(ONE | TWO | {INSTANCE_VAR: "dev"})
-    assert dev == Neo4jSettings(uri, username, password, database, Neo4jInstance.DEV)
+    assert dev == Neo4jSettings(*TWO.values(), instance=Neo4jInstance.DEV)
 
 
 def test_dev_database_defaults_without_reading_neo4j_database() -> None:
