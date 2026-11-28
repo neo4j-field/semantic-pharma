@@ -92,23 +92,22 @@ The fast-check script holds these per-package budgets in Python lines. A package
 
 ## Stop rules
 
-The lead stops a track and writes one entry in `docs/b2/blocked.md` when any of these happen:
+The lead decides every block itself, logs the call on the board, and carries on. It stops a track and writes one entry in `docs/b2/blocked.md` only for these hard limits:
 
-- A step needs money beyond the approved caps.
-- A live action is not on the approved list.
-- A new dependency is not on the approved list.
-- A change outside `docs/` is needed after B2.a starts.
-- The pilot shows a ceiling or a floor a second time.
-- P0 fails twice.
-- A section fails its go rules twice.
-- A live step fails twice.
-- A review is still open after 2 fix rounds on a branch that B2 needs.
+- Spend over a cap.
+- A new dependency not on the approved list.
+- A live action not on the approved list.
+- Warehouse 1ad956697a680c71.
+- Secrets.
+- Sealed eval questions.
+- Deploy or teardown.
+- Editing pinned files.
 
-A stopped track does not stop the others.
+Everything else, such as a scope fix, a ceiling or a floor in the pilot, a failed P0, section or live step, or a review still open after 2 fix rounds, the lead decides and logs on the board. After a config fix it may retry a failed live step once, within the cap. A stopped track does not stop the others.
 
 ## Bug fixes and memory
 
-The approval counts as the discussion for every fix inside the approved plan. A fix that changes scope goes to `blocked.md`. The memory folder starts over.
+The approval counts as the discussion for every fix inside the approved plan. The lead decides a fix that changes scope itself and logs it on the board. The memory folder starts over.
 
 ## Seal
 

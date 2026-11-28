@@ -94,7 +94,7 @@ Before the first builder starts, push `b2` with `git push origin b2` and run `uv
 
 ## Lead autonomy
 
-The lead decides every block itself, logs the call on the board, and carries on. It stops only for: spend over a cap, warehouse 1ad956697a680c71, secrets, sealed eval questions, deploy or teardown, and editing pinned files. After a config fix it may retry a failed live step once, within the cap.
+The lead decides every block itself, logs the call on the board, and carries on. It stops only for: spend over a cap, a new dependency or a live action not on the approved list, warehouse 1ad956697a680c71, secrets, sealed eval questions, deploy or teardown, and editing pinned files. After a config fix it may retry a failed live step once, within the cap.
 
 ## Stop rules
 
