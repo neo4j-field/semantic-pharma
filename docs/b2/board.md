@@ -3,7 +3,7 @@
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
 | wp/l-knowledge-parity | L (B-8 part 1, item-level knowledge parity) | docs/b2/briefs/l-knowledge-parity.md | Narrowed at 11:01:25Z, while parked, to the paths it touched: tests/pharma_semantic_databricks/knowledge_parity/, tests/pharma_semantic_databricks/test_compile.py, semantic/shared/parity/not_expressible.yaml | Stopped at 2b9b84e on 113 items that reach one arm or neither, and +177 semantic test lines. Resumed under ruling 1 (08:54:34Z), with an `OPEN_GAPS` tuple and wider deletion paths. Stopped at 248ac2c, still +142 semantic test lines. Resumed under ruling 2 (09:02:19Z): the tables move to a YAML data file. Stopped at b0fd3a9, still +144 semantic test lines. BLK-11 and BLK-15 are closed. It stays parked with its worktree kept, and resumes when `op/b2-leakscan` makes the ratchet a warning | b0fd3a9 (not pushed) | 0 |
-| wp/x-neo4j-load | X (B-10 row "Neo4j model": hand-written load statements) | docs/b2/briefs/x-neo4j-load.md | src/pharma_semantic/neo4j/ (model, cypher, build, checks, catalog, semantic, reference, snapshot, tools, cli), semantic/neo4j/, tests/pharma_semantic_neo4j/, tests/pharma_eval/test_supply_demo_fence.py (from 11:25:20Z), pyproject.toml (removals) | Round 1 at 7ebaf10: APPROVED, no findings. The Docker run failed rule 6 on 17 of 23 load statements: dynamic labels plan as `DynamicLabelNodeLookup`, not an index seek. Fix sent 15:29Z (see Calls). Then a return check with `--checked 7ebaf10` and a fresh review | 7ebaf10 | 1 |
+| wp/x-neo4j-load | X (B-10 row "Neo4j model": hand-written load statements) | docs/b2/briefs/x-neo4j-load.md | src/pharma_semantic/neo4j/ (model, cypher, build, checks, catalog, semantic, reference, snapshot, tools, cli), semantic/neo4j/, tests/pharma_semantic_neo4j/, tests/pharma_eval/test_supply_demo_fence.py (from 11:25:20Z), pyproject.toml (removals) | Round 1 at 7ebaf10 was APPROVED, then failed the rule 6 Docker run (see Calls 15:29Z to 15:40Z). Round 2 at 61d232c is APPROVED with one README line-number nit. The nit pass was sent at 15:52Z, and its return check takes `--checked 61d232c` | 61d232c | 2 |
 | wp/x-dbx-build-output | X (B-10 row "Databricks build output", cut by BLK-13) | docs/b2/briefs/x-dbx-build-output.md | .gitignore, semantic/databricks/ (sql/, deploy_plan.json, README.md), src/pharma_semantic/databricks/ (cli, compile, artifacts), src/pharma_eval/agent/governance_check.py, src/pharma_load/cli.py, tests/pharma_semantic_databricks/ (conftest, test_committed_compile, test_validate_cli, test_deploy, test_cli_plan, test_compile.py lines 36 to 91), tests/pharma_eval/test_governance_check.py | Builder started 15:38Z | - | 0 |
 
 **Merged in O4:**
@@ -35,7 +35,8 @@
 
 **B-4 slice (operator ruling stamped 15:31Z):** Codex gets at most 2 hours of wall-clock time on B-4, all runs together. The scored set is every question whose two keys agree inside that window, plus the dev questions C-4 needs. C-3 onward run on the slice. The rest of B-4 goes to one background key checker. Questions that agree before the C-8 tag join as a second sealed batch before C-9.
 - **Codex window:** It opened at 15:32Z with key run 1 on CQ01-24. It closes at 17:32Z. After the close, no new Codex run starts.
-- **Background key checker:** It started at 15:32Z on GQ01-24, run 1.
+- **Codex window used:** Key run 1, attempt 1, ran from 15:32Z to about 15:46Z and exited 0. The read check showed only the 2 baseline flags.
+- **Background key checker:** It started at 15:32Z on GQ01-24, run 1, and finished at 15:49Z with the validator OK. The read check on its transcript showed only the 2 baseline flags.
 - **Slice count:** Pending the key comparison.
 
 **B-8 split (operator ruling stamped 15:35Z):** C-3 and C-4 do not wait for B-8. They start as soon as the B-4 slice exists.
@@ -43,6 +44,8 @@
 - **One-sided gaps:** The 5 one-sided gaps are fixed before C-7, in one branch per arm, built in parallel. `l-gaps-arm-d` covers concepts, data_products and reports. `l-gaps-arm-n` covers semantic_models and the sandbox table_status rows, and it starts when `x-neo4j-load` merges, because they share files.
 - **Gaps on both arms:** The 10 gaps missing on both arms go to one background branch, `l-gaps-both`. They are concept_relationships, join_paths, platforms, roles, standards, teams and the four warehouse_metadata tables. It ships if it merges before the C-8 tag. Otherwise it waits until after the runs, and the report lists those items as knowledge neither arm got.
 - **B-8 done rule for C-8:** No one-sided gap is left.
+
+**C-1 cap (operator ruling stamped 15:48Z):** The C-1 B1 re-score cap rose from $6 to $100. The reserve stays at $50 with its one-use rule, so the total is $330. C-1 runs with `--max-calls 180` under the $100 cap as soon as `op/b2-leakscan` merges and BLK-12 closes. This replaces the 10-run slice. The `docs/b2/approval.md` money rows change in the next kit fix, and C-1 does not wait for it. The design doc rows in section 12.1 and a table 19 line were changed at 15:52Z. The runner has no dollar cap for C-1, only `--max-calls`.
 
 **Test-line balance (ruling 2, operator stamp 15:55Z):** No payback is owed until B2.b ends. A fix branch may grow the count by the size of its own new tests. One cleanup branch pays it all back after the runs. Owed so far: semantic tests +144 when `l-knowledge-parity` merges.
 

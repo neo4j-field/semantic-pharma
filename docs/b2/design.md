@@ -515,6 +515,7 @@ The report code runs on simulated scores before the tag and builds every table b
 | 2026-11-28 | Pilot rerun record for the line above. Four pilot reruns are unbuilt rare branches: O-9, the rerun after a P1 or P2 revision; P4, the second ceiling or floor on a rerun; the O-35 rerun from the reserve; and the P2 fix rerun. So each one is a stop, one `blocked.md` entry. With no rerun, P4 cannot fire. The O-35 phase cap across resumes stays. The `tool_shaped` tagging, its cap and the table 10 column stay, because they do not feed only the shuffle. | daz ruling 2026-11-28 in `docs/b2/inputs/scope-1128/scope-1128.md`, R17 |
 | 2026-11-28 | The design doc became the binding source of the rules. Proposal sections 6 and 9 stay live as scope, and the rest of the proposal is history. | toq review, user dialogs 2026-11-28, docs/plans/b2-refinements.md |
 | 2026-11-28 | An operator sheet was added at `docs/plans/b2-operator-sheet.md` on `main`. daz keeps it current, and it changes no rule. | toq review, user dialogs 2026-11-28, docs/plans/b2-refinements.md |
+| 2026-11-28 | The C-1 cap rose from $6 to $100, and the total from $236 to $330. | user, via daz and toq |
 
 **Disclosures:** The report states the missing knowledge-only arm first. It also states any same-model keys, any Codex fallback and any dropped dev question. It states that the policy break rate does not count a run that computes the restricted result from shared tables and then declines to give it.
 
@@ -530,14 +531,14 @@ The report has no "B2.b stops for good" variant. When the track stops during B2.
 
 | Phase | Step | Runs | Time, one at a time | Estimate | Cap |
 |---|---|---|---|---|---|
-| B1 re-score | C-1 | 180 extractions | under 1 h | about $4 | $6 |
+| B1 re-score | C-1 | 180 extractions | under 1 h | about $4 | $100 |
 | Dev pilot: the dev questions still in the set, 3 arms, 1 run each | C-4 | 24 with all 8 | 0.4 to 0.9 h | $7 to $11 | $15 |
 | P0: the dev questions still in the set, 3 arms, 1 run each | C-9 | 24 with all 8 | 0.4 to 0.9 h | $7 to $11 | $25 |
 | B2.a: 40 questions, 3 arms, 1 run each | C-10 | 120 | 2.0 to 4.5 h | $35 to $54 | $60 |
 | B2.b: the same | C-11 | 120 | 2.0 to 4.5 h | $35 to $54 | $60 |
 | Second model: 5 hard eval questions, 3 arms, 3 runs each | C-12 | 45 | 0.8 to 1.7 h | at most about $18 | $20 |
 | Reserve: one P0 rerun or one section resume, as section 10.6 says | any | | | | $50 |
-| Total | | 333 runs with all 8 dev questions, 180 extractions | 7 to 14 h | about $101 to $152 | $236 |
+| Total | | 333 runs with all 8 dev questions, 180 extractions | 7 to 14 h | about $101 to $152 | $330 |
 
 - **Basis:** The figures use the B1 plan's basis of $0.21 to $0.30 and 61 to 134 seconds a run. B1's actual costs, from the B1 report, follow. On eval questions an agent run cost $0.261 and took 131.0 seconds on arm D, $0.238 and 62.5 seconds on arm N, and $0.344 and 108.7 seconds on arm W. Over all 180 B1 runs the mean was $0.245 on D, $0.217 on N and $0.299 on W. An extraction costs about $0.022.
 - **Cost risk:** The table above still uses the B1 plan's range of $0.21 to $0.30 a run, and arm W's eval cost of $0.344 is above its top. The B1 eval mean across arms is about $0.281, or about $0.30 with extraction. That leaves about 18% headroom under the G4 basis of $0.37, and B2's harder multi-hop questions will use some of it. The caps and the reserve in section 10.6 still bound the spend. The wall cost is $3.36 an hour for the warehouse and Fabric. Aura is not counted.
