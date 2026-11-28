@@ -38,11 +38,13 @@ package cuts lines.
   branch may change them. pyproject.toml and uv.lock may change only to remove
   lines, which is how a dependency removal looks.
 
-The full block goes to .fast-checks.txt. Its top says which commit was checked
-and whether the tree was clean, and its last line is CLEAN or NOT CLEAN. A tree
-with uncommitted changes is NOT CLEAN. --shard N runs only that shard's
+The full block goes to .fast-checks.txt. Its top says which commit was checked,
+whether the tree was clean, and on a diff run the lines the branch adds and
+deletes against the base, binary files left out. Its last line is CLEAN or NOT
+CLEAN. A tree with uncommitted changes is NOT CLEAN. --shard N runs only that shard's
 tests, with no other check, and keeps up to SHARD_TAIL lines of a failure.
-Exit 0 is CLEAN, 1 is NOT CLEAN and 2 is a bad argument.
+The printed summary ends with `exit: <code>`. Exit 0 is CLEAN, 1 is NOT
+CLEAN and 2 is a bad argument.
 """
 
 from __future__ import annotations
@@ -212,6 +214,22 @@ def added_lines(root: Path, base: str) -> tuple[int, int]:
     return added["src"], added["tests"]
 
 
+def diff_size(root: Path, base: str) -> tuple[int, int]:
+    """Lines the branch adds and deletes in every text file."""
+    out = git(root, "diff", "--numstat", "--no-renames", base, "HEAD")
+    added = deleted = 0
+    for line in out.splitlines():
+        plus, minus, _ = line.split("\t")
+        if plus != "-":
+            added, deleted = added + int(plus), deleted + int(minus)
+    return added, deleted
+
+
+def size_line(root: Path, base: str) -> str:
+    added, deleted = diff_size(root, base)
+    return f"+{added} -{deleted} lines against {base[:12]}"
+
+
 def ratio_failures(src: int, tests: int) -> list[str]:
     """The test ratio holds only for a branch that adds source lines."""
     if src > 0 and tests > TEST_RATIO * src:
@@ -358,12 +376,18 @@ def run_checks(
 
 
 def render(
-    tip: str, dirty: bool, results: list[tuple[str, list[str]]], scope: str = ""
+    tip: str,
+    dirty: bool,
+    results: list[tuple[str, list[str]]],
+    scope: str = "",
+    size: str = "",
 ) -> list[str]:
     tree = "clean"
     if dirty:
         tree = "UNCOMMITTED CHANGES: these results are not for the tip"
-    lines = [f"tip: {tip}", f"tree: {tree}", f"pytest scope: {scope}", ""]
+    diff = size or "not measured"
+    lines = [f"tip: {tip}", f"tree: {tree}", f"pytest scope: {scope}", f"diff: {diff}"]
+    lines.append("")
     failed = ["uncommitted changes"] if dirty else []
     failed += [name for name, problems in results if problems]
     for name, problems in results:
@@ -374,6 +398,12 @@ def render(
 
 
 def main(argv: list[str]) -> int:
+    code = run(argv)
+    print(f"exit: {code}")
+    return code
+
+
+def run(argv: list[str]) -> int:
     mode = parse_mode(argv)
     if mode is None:
         usage = f"[{FULL_FLAG} | {NO_PYTEST_FLAG} | {SHARD_FLAG} 0-{SHARD_COUNT - 1}]"
@@ -391,12 +421,14 @@ def main(argv: list[str]) -> int:
         checks, scope, diffs = checks_for(*mode)
         tail = SHARD_TAIL if mode[0] == SHARD_FLAG else TAIL
         results = run_checks(root, checks, tail)
+        size = ""
         if diffs:
             results += diff_checks(root, branch)
-    lines = render(tip, dirty, results, scope)
+            size = size_line(root, base_rev(root, branch))
+    lines = render(tip, dirty, results, scope, size)
     (root / OUTPUT_NAME).write_text("\n".join(lines) + "\n")
-    shown = [ln for ln in lines[4:-1] if not ln.startswith("  ok")]
-    print("\n".join([*lines[:3], *shown, lines[-1]]))
+    shown = [ln for ln in lines[5:-1] if not ln.startswith("  ok")]
+    print("\n".join([*lines[:4], *shown, lines[-1]]))
     return 0 if lines[-1] == "CLEAN" else 1
 
 

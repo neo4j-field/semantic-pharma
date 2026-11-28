@@ -326,6 +326,34 @@ def test_render_names_the_pytest_scope() -> None:
         "abc", dirty=False, results=[("pytest", [])], scope="full, --full"
     )
     assert lines[2] == "pytest scope: full, --full"
+    assert lines[3] == "diff: not measured"
+    sized = fc.render("abc", False, [("pytest", [])], "s", "+3 -2 lines against 0123")
+    assert sized[3] == "diff: +3 -2 lines against 0123"
+    assert sized[4] == ""
+
+
+def test_size_counts_every_changed_line_but_binaries(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "-q", "-b", "b2")
+    _git(tmp_path, "config", "user.email", "t@example.com")
+    _git(tmp_path, "config", "user.name", "t")
+    _git(tmp_path, "config", "commit.gpgsign", "false")
+    _commit_file(tmp_path, "src/pharma_eval/a.py", 5, "base")
+    base = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    _git(tmp_path, "switch", "-q", "-c", "wp/x")
+    (tmp_path / "src/pharma_eval/a.py").write_text("x = 1\n" * 3 + "y = 2\n")
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs/n.md").write_text("a\nb\n")
+    (tmp_path / "docs/b.bin").write_bytes(bytes(range(256)))
+    _git(tmp_path, "add", "src", "docs")
+    _git(tmp_path, "commit", "-q", "-m", "work")
+    assert fc.diff_size(tmp_path, base) == (3, 2)
+    assert fc.size_line(tmp_path, base) == f"+3 -2 lines against {base[:12]}"
 
 
 @pytest.mark.parametrize(
@@ -337,7 +365,9 @@ def test_main_refuses_a_bad_argument(
     argv: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert fc.main(argv) == 2
-    assert "usage" in capsys.readouterr().err
+    out = capsys.readouterr()
+    assert "usage" in out.err
+    assert out.out.splitlines()[-1] == "exit: 2"
 
 
 def test_parse_mode() -> None:
