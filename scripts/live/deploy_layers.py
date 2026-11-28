@@ -50,6 +50,7 @@ from sqlglot.errors import ErrorLevel, SqlglotError
 
 from pharma_eval.agent.config import DATABRICKS_ENV_DEFAULTS
 from pharma_infra.core.context import Context, InfraError
+from pharma_infra.core.openssl import require_openssl3
 from pharma_infra.core.sql import databricks_sql, fabric_sql
 from pharma_infra.databricks.warehouse import (
     SHARED_WAREHOUSE_ID,
@@ -212,7 +213,8 @@ def deploy_argv() -> list[str]:
 
 def main() -> None:
     guard.require_ready()
-    ctx = Context.create(dry_run=False, assume_yes=False)
+    require_openssl3()
+    ctx =Context.create(dry_run=False, assume_yes=False)
     try:
         ctx.require_env(WAREHOUSE_ENV, SPACE_ENV)
     except InfraError as err:
