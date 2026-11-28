@@ -14,12 +14,8 @@ from pharma_eval.agent.plan import load_plan
 _REPO = Path(__file__).resolve().parents[2]
 _B2 = _REPO / "scripts" / "b2"
 AS_OF = "2026-09-30"
-FACT: dict[str, object] = {
-    "name": "units",
-    "type": "value",
-    "tolerance": "exact",
-    "weight": "main",
-}
+FACT: dict[str, object]
+FACT = {"name": "units", "type": "value", "tolerance": "exact", "weight": "main"}
 FACT |= {"key_source": "sql", "prompt": "p", "key": 7, "sql": "sql/x.ref.sql"}
 # Made-up question text. No line the script prints may hold any of it.
 TEXTS = {
