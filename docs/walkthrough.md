@@ -187,15 +187,13 @@ This subpackage compiles the knowledge into the arm N graph, loads it into Neo4j
 - **cypher.py:** This module reads the named statements in `semantic/neo4j/*.cypher` and renders the schema and load files.
 - **catalog.py:** This module builds Database, Schema, Table and Column nodes for both platforms from the manifest.
 - **semantic.py:** This module turns teams, concepts, metrics, join paths, rules, policies and data products into nodes.
-- **supply.py:** This module copies the Fabric supply network into the graph, with BOM rows as edges.
 - **reference.py:** This module loads the reference sets and the prior decision as a `DecisionTrace`.
-- **sources.py:** This module reads instance rows from parquet with `ParquetSource` or from memory with `MemorySource`.
 - **build.py:** This module assembles the plan in a fixed order and loads it.
 - **checks.py:** This module holds the count checks.
 - **snapshot.py:** This module exports the graph as sorted Cypher and hashes it.
 - **graph.py:** This module defines the small `Graph` interface and the `Neo4jGraph` driver adapter.
 - **config.py:** This module reads the Neo4j settings from the environment.
-- **tools.py:** This module holds `NeoTools`, the five arm N tools: `get_context`, `trace_supply_exposure`, `get_lead_times`, `get_reference` and `check_policy`.
+- **tools.py:** This module holds `NeoTools`, the three arm N tools: `get_context`, `get_reference` and `check_policy`. The graph holds metadata only, so no tool reads a source row.
 
 **Key names:** `build.build_plan`, `model.LoadPlan`, `graph.Graph` and `tools.NeoTools`.
 

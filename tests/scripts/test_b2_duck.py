@@ -12,7 +12,7 @@ import duckdb
 import pytest
 
 _B2 = Path(__file__).resolve().parents[2] / "scripts" / "b2"
-_ALLOWED_IMPORTS = {"duckdb", "sqlglot", "pydantic", "yaml"}
+_ALLOWED_IMPORTS = {"duckdb", "sqlglot", "pydantic", "yaml", "duck"}
 
 
 def _load() -> ModuleType:
