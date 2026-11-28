@@ -7,9 +7,11 @@ import json
 import shutil
 import sys
 from collections.abc import Callable
+from decimal import Decimal
 from pathlib import Path
 from types import ModuleType
 
+import duckdb
 import pytest
 import yaml
 
@@ -77,10 +79,8 @@ KEY = {
 NOTE = {"tables": ["supply_demo.dbo.stock"], "plant": "rows", "effect": "e"}
 
 
-def _load() -> ModuleType:
-    spec = importlib.util.spec_from_file_location(
-        "b2_check", _B2 / "check_questions.py"
-    )
+def _load(name: str, file: str) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(name, _B2 / file)
     if spec is None or spec.loader is None:
         raise ImportError(_B2)
     module = importlib.util.module_from_spec(spec)
@@ -89,7 +89,9 @@ def _load() -> ModuleType:
     return module
 
 
-check_questions = _load()
+# Loaded as duck first, so the validator's own import duck finds it.
+duck = _load("duck", "duck.py")
+check_questions = _load("b2_check", "check_questions.py")
 DECLINE = [
     FACT | POLICY | {"name": n, "weight": w, "key": False}
     for n, w in check_questions.DECLINE_FACTS.items()
@@ -106,6 +108,9 @@ TOKENS = {
 LEVELS = {"e": "easy", "m": "medium", "h": "hard"}
 SIDES = {"d": ["databricks"], "f": ["fabric"]}
 PARTS = ("ref", "ref-2", "ref-3", "mis-1", "mis-2", "hop-1", "hop-2", "hop-3", "hop-4")
+# The queries that give each part's key on the planted data, SELECT 98765 else.
+RUNS = {"ref-2": "SELECT day FROM pharma_demo.core.sales", "mis-1": "SELECT 1"}
+RUNS |= {f"hop-{n}": "SELECT code FROM pharma_demo.core.sales" for n in range(1, 5)}
 
 
 def _spec(token: str) -> dict[str, object]:
@@ -156,7 +161,10 @@ def _question(folder: Path, half: str, qid: str, **changes: object) -> None:
     data = QUESTION | {"id": qid} | ROWS.get(qid, {}) | changes
     _write(folder / half / "questions" / f"{qid}.yaml", data, str(data["id"]))
     for part in PARTS:
-        _sql(folder / half / "sql" / f"{data['id']}.{part}.sql")
+        _sql(
+            folder / half / "sql" / f"{data['id']}.{part}.sql",
+            RUNS.get(part, "SELECT 98765"),
+        )
 
 
 def _half(folder: Path, half: str, *ids: str) -> None:
@@ -221,6 +229,23 @@ def folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (root / "reads.log").write_text("")
     (root / "summary.yaml").write_text("{}")
     return root
+
+
+@pytest.fixture
+def planted(folder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The clean folder, with duck.DATA at a one-row table that gives its keys."""
+    table = tmp_path / "data" / "databricks" / "core" / "sales.parquet"
+    table.parent.mkdir(parents=True)
+    row = "SELECT 98765 AS units, 'a' AS code, DATE '2026-03-31' AS day"
+    with duckdb.connect() as con:
+        con.execute(f"COPY ({row}) TO '{table}' (FORMAT parquet)")
+    monkeypatch.setattr(duck, "DATA", tmp_path / "data")
+    return folder
+
+
+def _rerun(folder: Path, capsys: pytest.CaptureFixture[str]) -> tuple[int, list[str]]:
+    code = check_questions.main(["--rerun", str(folder)])
+    return code, capsys.readouterr().out.splitlines()
 
 
 def _fails(folder: Path) -> list[str]:
@@ -945,3 +970,141 @@ def test_both_halves_check_against_their_own_columns(folder: Path) -> None:
     _half(folder, "gpt-fallback", *FULL["GQ"])
     _mix(folder, {}, [])
     _mix(folder, {"GQ01": "C1m2"}, [G + HOPS + "at 1 hop: needs at least 3, has 2"])
+
+
+def test_rerun_runs_each_author_half_and_not_keycheck(
+    planted: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _half(planted, "gpt-fallback", *FULL["GQ"])
+    ids = sorted(FULL["CQ"] + FULL["GQ"])
+    assert _rerun(planted, capsys) == (0, [f"{qid} pass" for qid in ids])
+    assert check_questions.main([str(planted)]) == 0
+    assert capsys.readouterr().out == "OK\n"
+
+
+def test_rerun_checks_the_shape_first_and_runs_no_query(
+    folder: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delattr(duck, "connect")
+    _question(folder, "author", "CQ01", question=TEXT + " On Databricks.")
+    assert _rerun(folder, capsys) == (1, [Q + "question: a platform word"])
+
+
+def test_rerun_loads_the_data_once_in_an_empty_temp_folder(
+    planted: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _half(planted, "gpt-fallback", *FULL["GQ"])
+    calls: list[tuple[list[str], list[Path]]] = []
+    real = duck.connect
+
+    def spy(found: list[tuple[str, str, str, str, Path]], temp: Path) -> object:
+        calls.append(([src[4].name for src in found], list(temp.iterdir())))
+        assert not temp.is_relative_to(planted)
+        return real(found, temp)
+
+    monkeypatch.setattr(duck, "connect", spy)
+    assert _rerun(planted, capsys)[0] == 0
+    assert calls == [(["sales.parquet"], [])]
+
+
+TWO_ROWS = "SELECT * FROM (VALUES ('b'), ('a'), ('b')) t(x)"
+
+
+@pytest.mark.parametrize(
+    ("kind", "sql", "value"),
+    [
+        ("value", "SELECT 3", 3),
+        ("value", "SELECT 3, 4", ValueError),
+        ("value", "SELECT 3 WHERE false", ValueError),
+        ("value", TWO_ROWS, ValueError),
+        ("set", TWO_ROWS, ["b", "a"]),
+        ("set", "SELECT 3 WHERE false", []),
+        ("set", "SELECT 3, 4 WHERE false", ValueError),
+        ("ranked_list", TWO_ROWS + " ORDER BY x", ["a", "b", "b"]),
+        ("boolean", "SELECT false", False),
+        ("boolean", "SELECT 0", ValueError),
+        ("boolean", "SELECT true UNION ALL SELECT true", ValueError),
+    ],
+)
+def test_rows_turn_into_a_fact_value(kind: str, sql: str, value: object) -> None:
+    with duckdb.connect() as con:
+        if value is ValueError:
+            with pytest.raises(ValueError, match=kind):
+                check_questions.fact_value(con, kind, sql)
+        else:
+            assert check_questions.fact_value(con, kind, sql) == value
+
+
+SET = {"type": "set", "tolerance": "exact"}
+LIST = {"type": "ranked_list", "tolerance": "exact"}
+BOOL = {"type": "boolean", "tolerance": "exact"}
+
+
+@pytest.mark.parametrize(
+    ("changes", "value", "same"),
+    [
+        ({"tolerance": {"abs": 0.5}, "key": 10}, 10.4, True),
+        ({"tolerance": {"abs": 0.5}, "key": 10}, 10.6, False),
+        ({"tolerance": {"abs": 0}, "key": 98765}, 98765, True),
+        ({"tolerance": {"rel": 0.01}, "key": 200}, Decimal("201.9"), True),
+        ({"tolerance": {"rel": 0.01}, "key": 200}, 202.5, False),
+        ({"tolerance": {"rel": 0.01}, "key": 200}, "200", False),
+        ({"tolerance": "exact", "key": 7}, Decimal("7.0"), True),
+        ({"tolerance": "exact", "key": " North "}, "nORTH", True),
+        ({"tolerance": "exact", "key": "North"}, "South", False),
+        ({"tolerance": "exact", "key": "2026-03-31"}, datetime.date(2026, 3, 31), True),
+        (SET | {"key": ["A", "b"]}, ["b", "a"], True),
+        (SET | {"key": ["a", "b"]}, ["a"], False),
+        (LIST | {"key": ["a", "b"]}, ["A", "b"], True),
+        (LIST | {"key": ["a", "b"]}, ["b", "a"], False),
+        (BOOL | {"key": True}, True, True),
+        (BOOL | {"key": False}, True, False),
+    ],
+)
+def test_a_value_matches_its_key_by_tolerance(
+    changes: dict[str, object], value: object, same: bool
+) -> None:
+    fact = check_questions.Fact.model_validate(FACT | changes)
+    assert check_questions.matches(fact, value) is same
+
+
+AUTHOR_SQL = Path("author") / "sql"
+
+
+def _cq01(part: str, sql: str) -> Callable[[Path], None]:
+    """A build step that rewrites one CQ01 query."""
+    return lambda folder: _sql(folder / AUTHOR_SQL / f"CQ01.{part}.sql", sql)
+
+
+@pytest.mark.parametrize(
+    ("build", "line"),
+    [
+        (_q(key_status="needs_trap", current_output={"total_units": 1}), "pass"),
+        (_q(answer_schema=[*SCHEMA, *DECLINE]), "pass"),
+        (_q("SELECT 98764"), "fail"),
+        (_cq01("hop-1", "SELECT 'b'"), "fail"),
+        (_cq01("ref-2", "SELECT DATE '2026-04-01'"), "fail"),
+        (_cq01("mis-1", "SELECT 98765"), "fail"),
+        (_q("SELECT units FROM pharma_demo.core.nope"), "fail"),
+        (_q("SELECT 98764", dropped=True), None),
+    ],
+)
+def test_a_question_passes_when_its_queries_give_its_keys(
+    planted: Path,
+    capsys: pytest.CaptureFixture[str],
+    build: Callable[[Path], None],
+    line: str | None,
+) -> None:
+    build(planted)
+    lines = [ln for ln in _rerun(planted, capsys)[1] if ln.startswith("CQ01")]
+    assert lines == ([] if line is None else [f"CQ01 {line}"])
+
+
+def test_rerun_prints_only_sorted_ids_and_writes_nothing(
+    planted: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _sql(planted / AUTHOR_SQL / "CQ02.ref.sql", "SELECT units FROM nope")
+    before = sorted(planted.rglob("*"))
+    want = [f"{qid} {'fail' if qid == 'CQ02' else 'pass'}" for qid in FULL["CQ"]]
+    assert _rerun(planted, capsys) == (1, want)
+    assert sorted(planted.rglob("*")) == before
