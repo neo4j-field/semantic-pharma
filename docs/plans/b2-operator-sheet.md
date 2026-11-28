@@ -6,7 +6,7 @@ daz refreshes this sheet at each stage break. The full steps are in the [runbook
 
 ## Cheat sheet: stages and steps
 
-As of 2026-11-28 18:16Z, b2 at e4d4e6c. The source is `docs/plans/fix-benchmarking-plan.md` on b2.
+As of 2026-11-28 18:44Z, b2 at 9b84246. The source is `docs/plans/fix-benchmarking-plan.md` on b2.
 
 O is offline and L is live. A stage is about 5 hours. At the end of each stage the lead writes `docs/b2/stages/stage-<name>.md`.
 
@@ -33,12 +33,12 @@ O is offline and L is live. A stage is about 5 hours. At the end of each stage t
 | B-5 | Change the semantic layers. | Done |
 | B-6 | B1 answer schemas. | Done |
 | B-7 | The new scorer. | Done |
-| B-8 | Same knowledge on every arm. | One-sided gaps done. Gaps on both arms ship only if done before C-8. |
+| B-8 | Same knowledge on every arm. | One-sided gaps done. Part 5, the gaps on both arms, is building and ships only if done before C-8. |
 | B-9 | The runner and the report. | In progress, report tables left |
 | B-10 | Cleanup, one small branch per row. | In progress |
 | C-1 | Re-score B1 with the new scorer. | Done |
 | C-2 | Check that federation works, and how fast. | Done |
-| C-3 | Load the warehouses, deploy both layers, reset Aura, first live key check. | In progress. The Fabric poll fix merged, and the reload reruns. |
+| C-3 | Load the warehouses, deploy both layers, reset Aura, first live key check. | Blocked. The Fabric driver needs an OpenSSL 3 link, and Aura needs a trusted CA. Both wait on the user (BLK-20, BLK-18). |
 | C-4 | Dev pilot on the dev questions. | Pending |
 | C-5 | Seal the scored questions and record their hash. | Pending |
 | C-6 | Coverage check. | Removed |
