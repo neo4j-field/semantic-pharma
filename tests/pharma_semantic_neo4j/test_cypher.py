@@ -53,9 +53,7 @@ def test_statement_is_parameterized(key: tuple[str, str]) -> None:
 
 
 def test_load_statements_merge_on_keys() -> None:
-    for (file, name), text in STATEMENTS.items():
-        if file != cypher.LOAD_FILE:
-            continue
+    for name, text in cypher.load_file(cypher.LOAD_FILE).items():
         assert "CREATE" not in text, name
         if name.startswith("prune_"):
             assert "$keys" in text and "DETACH DELETE n" in text, name

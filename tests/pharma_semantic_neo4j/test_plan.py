@@ -226,13 +226,11 @@ def test_plan_rejects_undeclared_shapes(
 def test_table_aliases(manifest: Manifest) -> None:
     by_name = {t.fq_name: t for t in manifest.tables}
     dbx = table_aliases(by_name["pharma_demo.raw_3p.pathpt_lvl"], True)
-    assert "raw_3p.pathpt_lvl" in dbx
-    assert "pathpt_lvl" in dbx
+    assert {"raw_3p.pathpt_lvl", "pathpt_lvl"} <= set(dbx)
     fabric = table_aliases(by_name["SUPPLY_DEMO.dbo.SUPPLIER"], True)
     assert "supplier" in fabric
     shared = table_aliases(by_name["pharma_demo.core.account"], False)
-    assert "account" not in shared
-    assert "core.account" in shared
+    assert "account" not in shared and "core.account" in shared
 
 
 def test_bare_names_alias_only_unique_tables(plan: LoadPlan) -> None:
