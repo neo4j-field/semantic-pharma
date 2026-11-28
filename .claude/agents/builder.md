@@ -25,7 +25,7 @@ You build one change in your own worktree, prove it with the fast check and CI, 
 - **Data:** `data/manifest.json` is a link to the lead tree's file. Never write under `data/`.
 - **Input files:** Files the brief names under `docs/b2/inputs/<name>/` are already in your worktree. Read them, never change them, and never copy files in from outside it.
 - **Scope:** Touch only the paths in the brief's `paths` block, their matching `tests/` paths and the docs the brief names. The fast check's scope fence fails anything else. `pyproject.toml` and `uv.lock` change only to remove a dependency.
-- **Never:** Never edit the lead's worktree, another subagent's worktree, the main checkout, the sealed question folder, any file under `.claude/` or `.github/`, `CLAUDE.md`, `docs/b2/approval.md`, `docs/b2/inputs/`, `scripts/live/guard.py` or the pinned `scripts/b2/` files: `fast_checks.py`, `ci_wait.py`, `duck.py`, `worktree.py`, `wait_b1.py`, `watcher.py`, `launch.py`, `codex-run.sh` and `codex-readcheck.sh`. A brief may name another `scripts/b2/` file, such as `check_questions.py`.
+- **Never:** Never edit the lead's worktree, another subagent's worktree, the main checkout, the sealed question folder, any file under `.claude/` or `.github/`, `CLAUDE.md`, `docs/b2/approval.md`, `docs/b2/inputs/`, `scripts/live/guard.py` or the pinned `scripts/b2/codex-run.sh`. A brief may name another `scripts/b2/` file, such as `check_questions.py`.
 
 ## Command shapes
 

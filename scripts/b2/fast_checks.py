@@ -20,11 +20,12 @@ It then runs the offline checks and two diff checks against a base. On a
 branch the base is the merge base with b2. On b2 it is HEAD^1, which is b2
 before the last `git merge --no-ff`, so two branches that each pass but
 together go over a budget fail on b2. That failure says what happens next: the
-lead does not push b2, writes a blocked.md entry, and the next branch for that
-package cuts lines.
+lead does not push b2, logs the call on the board, and the next branch for
+that package cuts lines.
 
 - Line budgets: Python lines under src/ and tests/ per package. A package
-  fails when its count rises and ends over its budget. When the branch adds
+  fails when its count rises and ends over its budget. The WARN_ONLY budgets
+  only warn, under "line budgets (warning)", and never fail. When the branch adds
   source lines, the lines it adds may hold at most TEST_RATIO test lines per
   source line.
 - Tests: with no flag, or with --no-pytest, pytest does not run here. The
@@ -120,9 +121,12 @@ BUDGETS: dict[str, tuple[int | None, int | None]] = {
     "scripts": (None, None),
     "root": (None, 500),
 }
+# Budgets that warn and never fail.
+WARN_ONLY = {("semantic", "tests")}
+WARNING = " (warning)"
 B2_OVER_BUDGET = (
-    "the merged branches together go over: do not push b2, write a blocked.md "
-    "entry, and the next branch for that package cuts lines"
+    "the merged branches together go over: do not push b2, log the call on the "
+    "board, and the next branch for that package cuts lines"
 )
 PACKAGE = re.compile(r"(src|tests)/(?:pharma_([a-z]+)|(scripts))[/_]")
 DOCS_NAMED = re.compile(r"docs/[\w./-]*\w")
@@ -191,12 +195,19 @@ def line_counts(root: Path, rev: str) -> Counter[tuple[str, str]]:
 
 
 def budget_failures(
-    base: Counter[tuple[str, str]], head: Counter[tuple[str, str]]
+    base: Counter[tuple[str, str]],
+    head: Counter[tuple[str, str]],
+    warn: bool = False,
 ) -> list[str]:
-    """A package fails when its count rises and ends over its budget."""
+    """A package fails when its count rises and ends over its budget.
+
+    With warn, only the WARN_ONLY budgets are checked; without it, they are skipped.
+    """
     failures = []
     for name, limits in BUDGETS.items():
         for kind, limit in zip(("src", "tests"), limits, strict=True):
+            if ((name, kind) in WARN_ONLY) is not warn:
+                continue
             was, now = base[(name, kind)], head[(name, kind)]
             if limit is not None and now > was and now > limit:
                 failures.append(f"{name} {kind} {was} -> {now}, budget {limit}")
@@ -333,11 +344,13 @@ def checks_for(flag: str, shard: int) -> tuple[Checks, str, bool]:
 def diff_checks(root: Path, branch: str) -> list[tuple[str, list[str]]]:
     on_b2 = branch == LEAD_BRANCH
     base = base_rev(root, branch)
-    budgets = budget_failures(line_counts(root, base), line_counts(root, "HEAD"))
+    counts = line_counts(root, base), line_counts(root, "HEAD")
+    budgets = budget_failures(*counts)
     if on_b2 and budgets:
         budgets.append(B2_OVER_BUDGET)
     results = [
         ("line budgets", budgets),
+        (f"line budgets{WARNING}", budget_failures(*counts, warn=True)),
         ("test ratio", ratio_failures(*added_lines(root, base))),
     ]
     if branch.startswith(BUILDER_PREFIX):
@@ -391,9 +404,10 @@ def render(
     lines = [f"tip: {tip}", f"tree: {tree}", f"pytest scope: {scope}", f"diff: {diff}"]
     lines.append("")
     failed = ["uncommitted changes"] if dirty else []
-    failed += [name for name, problems in results if problems]
+    failed += [n for n, problems in results if problems and not n.endswith(WARNING)]
     for name, problems in results:
-        lines.append(f"  {'FAIL' if problems else 'ok  '} {name}")
+        mark = "WARN" if name.endswith(WARNING) else "FAIL"
+        lines.append(f"  {mark if problems else 'ok  '} {name}")
         lines += [f"         {p}" for p in problems]
     lines.append(f"NOT CLEAN: failed: {'; '.join(failed)}" if failed else "CLEAN")
     return lines

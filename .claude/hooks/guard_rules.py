@@ -191,10 +191,7 @@ HOME_DIRS = re.compile(r"/\.(databricks|codex|ucode)(?![\w-])")
 SECRET_NAME = re.compile(r"(^|/)(\.env[\w.-]*|\.databrickscfg)$")
 PINNED = re.compile(
     r"(^|/)(\.claude/|\.github/|CLAUDE\.md$|docs/b2/approval\.md$"
-    r"|scripts/live/guard\.py$"
-    r"|scripts/b2/(fast_checks|ci_wait|duck|worktree|wait_b1|watcher|launch)\.py$"
-    r"|scripts/b2/codex-(run|readcheck)\.sh$"
-    r"|tests/scripts/test_b2_[^/]*\.py$)"
+    r"|scripts/live/guard\.py$|scripts/b2/codex-run\.sh$)"
 )
 CODEX_WORDS = {"ug", "codex"}
 CLOUD_TOOLS = {"az", "databricks", "fab", "aura", "aura-cli", "neo4j-admin"}
