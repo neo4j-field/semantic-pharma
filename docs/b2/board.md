@@ -3,6 +3,7 @@
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
 | wp/q-check-mix | Q (B-4 tooling, validator part 3) | docs/b2/briefs/q-check-mix.md | scripts/b2/check_questions.py, its test | building | - | 0 |
+| wp/r-bench-run | R (B-9 part 3) | docs/b2/briefs/r-bench-run.md | pharma_eval/bench.py; agent cli, cli_options, plan, manifest, runner; docs/pipeline.md, docs/walkthrough.md; tests/pharma_eval/ | building | - | 0 |
 | wp/s-extract | S (B-6, B-7 part 2) | docs/b2/briefs/s-extract.md | scoring/ extract, grader, compare, cli, scores, sql_facts, scoring_files; eval/grader/; their tests | building | - | 0 |
 
 **Stage O3** started 2026-11-28T05:23:59Z at b2 361ab55. BLK-2 and BLK-3 are closed. The three open branches are behind b2 by code, so each needs one asked-for `git merge b2` after its review.
