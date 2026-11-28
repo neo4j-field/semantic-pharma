@@ -147,9 +147,8 @@ def test_accepts_valid_metadata_plan(
     loaded = deploy.load_plan(path)
     client = deploy.DryRunClient(out=io.StringIO())
     assert deploy.run(loaded, client, governance="abac") > 0
-    assert any(step["section"] == "domains" for step in client.steps)
-    assert any(step["section"] == "pages" for step in client.steps)
-    assert any(step["section"] == "governance_abac" for step in client.steps)
+    sections = {step["section"] for step in client.steps}
+    assert {"domains", "pages", "governance_abac"} <= sections
 
 
 def test_rejects_conflicting_semantic_catalog_headers(
@@ -182,18 +181,5 @@ def test_deploy_uses_custom_knowledge_for_truncated_scoped_ids(
     expected_path = f"/api/2.0/knowledge/{scoped_metadata_id(logical_id, PILOT)}"
     assert len(expected_path.rsplit("/", 1)[-1]) == 63
     assert any(step.get("path") == expected_path for step in plan["steps"])
-    assert (
-        main(
-            [
-                "deploy",
-                "--plan",
-                str(path),
-                "--knowledge",
-                str(knowledge),
-                "--section",
-                "pages",
-                "--dry-run",
-            ]
-        )
-        == 0
-    )
+    argv = ["deploy", "--plan", str(path), "--knowledge", str(knowledge)]
+    assert main([*argv, "--section", "pages", "--dry-run"]) == 0

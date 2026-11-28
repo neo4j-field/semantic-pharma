@@ -33,8 +33,16 @@ def test_governance_files_match_the_shared_policies(ctx: BuildContext) -> None:
         rf"SET TAG ON \w+ ([\w.]+) {gov.ABAC_TAG_KEY} = (\w+)": {
             (c.target, slug(c.policy)) for c in cs
         },
-        r"COMMENT '(.*)'\n(COLUMN MASK|ROW FILTER) ([\w.]+)": {
-            (c.policy, c.kind.upper().replace("_", " "), c.function) for c in cs
+        r"ON SCHEMA ([\w.]+)\nCOMMENT '(.*)'\n(COLUMN MASK|ROW FILTER) ([\w.]+)"
+        rf"[^;]*has_tag_value\('{gov.ABAC_TAG_KEY}', '(\w+)'\)": {
+            (
+                ".".join(c.target.split(".")[:2]),
+                c.policy,
+                c.kind.upper().replace("_", " "),
+                c.function,
+                slug(c.policy),
+            )
+            for c in cs
         },
     }
     for pattern, want in expected.items():

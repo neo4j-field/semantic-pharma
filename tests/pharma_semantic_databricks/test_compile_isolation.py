@@ -38,9 +38,11 @@ def test_compile_targets_configured_resources(
     assert plan["resource_names"] == names.compiled_settings()
     sql = (tmp_path / "sql" / "40_governance.sql").read_text()
     assert names.data_catalog in sql
-    assert f"FUNCTION {names.semantic_catalog}.tools.gov_filter_" in sql
-    # A group name that holds a default catalog name keeps it.
-    assert "is_account_group_member('benchmark-pharma_demo-sales')" in sql
+    steps = [s["sql"] for s in plan["steps"] if s["section"] == "governance"]
+    # A group name that holds a default catalog name keeps it, in file and plan.
+    for text in (sql, next(s for s in steps if "gov_filter_" in s)):
+        assert f"FUNCTION {names.semantic_catalog}.tools.gov_filter_" in text
+        assert "is_account_group_member('benchmark-pharma_demo-sales')" in text
 
     request = json.loads((tmp_path / "genie" / "space.json").read_text())
     assert request["title"] == names.genie_title

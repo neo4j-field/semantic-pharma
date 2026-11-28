@@ -40,7 +40,6 @@ def test_metadata_runs_after_build_on_every_deploy(plan: dict[str, Any]) -> None
 def test_only_metadata_reapplies_comments_and_tags(plan: dict[str, Any]) -> None:
     client = _dry_run(plan, only="metadata")
     sql = _sql(client)
-    assert client.steps
     api = [s for s in client.steps if s["kind"] == "api"]
     assert api
     assert all(s["path"] == TAG_POLICY_PATH for s in api)
@@ -164,8 +163,7 @@ def test_abac_section_creates_its_governed_tag_first(
     assert "governance_direct" not in {s["section"] for _, s in steps}
     abac = [(i, s) for i, s in steps if s["section"] == "governance_abac"]
     first_index, first = abac[0]
-    assert first["kind"] == "api"
-    assert first["phase"] == "metadata"
+    assert (first["kind"], first["phase"]) == ("api", "metadata")
     assert deploy.tag_policy_request(first["body"]).tag_key == ABAC_TAG_KEY
     assert all(s["kind"] == "sql" for _, s in abac[1:])
     tagged = [
