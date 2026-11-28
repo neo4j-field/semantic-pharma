@@ -120,9 +120,9 @@ Each line is `<sha256>  <path>`, with the path relative to the B2 worktree. The 
 
 ```
 6c4ce759d8bf186e6e8c61c140b1e6be76e7215e6221252ef792dd068ca21a41  CLAUDE.md
-2b47ed7f1c5d027b1e55c4ae15f00b9af1d490c1582fab8eb7a2baf5b95892f5  .claude/settings.json
+92a4f0ae62018966fa3b7cda36979877feaa2355e9e4b5c9c29b078ceffe4752  .claude/settings.json
 cc4f6cede7ca5ca61ac061ed6a8223509f25d70061e94b9e9077bf7758570acb  .claude/hooks/guard_bash.py
-a932601db0a54f5846d75c604c49b06bc4a81853867b64b9d979a060e921782a  .claude/hooks/guard_rules.py
+9590bf32bb69887db6583a995920d8053f062f8a19904c9200acb9a6567e5165  .claude/hooks/guard_rules.py
 202eae87f15609256bf22e523ebf867e9aab0643431ed73251c03daa2ccc1cbe  .claude/hooks/make_worktree.py
 cf8f04e437b5869699731606773bcf738072c92515aae4ec8f93a1ed326eb793  .claude/hooks/notify.py
 b39b2196fb8f6dd37ab0873ada07dd5c386154280c72530be9ac74424c6a5528  .claude/agents/builder.md
