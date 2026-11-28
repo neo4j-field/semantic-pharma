@@ -23,6 +23,21 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 
 ## Open
 
+### BLK-31 2026-11-28T23:39:16Z No deployed governance compile for the arm D guard
+
+**Hard limit:** a missing setting at a live step. Under the BLK-28 ruling and the operator's 23:37:53Z ruling, it gets a new entry and no retry. The fix is also a command outside the lead's allowed shapes.
+
+**What happened:** At 23:38Z on b2 1260d10, `bench.py pharma-bench manifest --plan eval/plans/pilot.yaml` exited 0. Then `bench.py pharma-bench run` with the same plan exited 2 with this message:
+`config error: the deployed governance data/semantic/databricks/sql/40_governance.sql is missing. The arm D guard reads the deployed compile, not the hand-written one; run pharma-dbx compile --manifest data/manifest.json --data data --out data/semantic/databricks, or set governance_sql in harness.yaml.`
+
+This tree has no `data/semantic/` folder. The folder is gitignored, and the O6 deploy ran from KIT. The check is `src/pharma_eval/agent/cli.py:230`. It runs before the Runner is built, so no model call, no question SQL and no run record happened, and the spend is $0 against the $15 cap. The pilot did not rerun. Its manifest from 23:38Z stays in place.
+
+**What the lead needs:** One of these.
+- (a) The operator runs `uv run pharma-dbx compile --manifest data/manifest.json --data data --out data/semantic/databricks < /dev/null` in this worktree, `~/projects/neo4j-field/semantic-pharma-b2`. Setup step 10 in `docs/runbooks/setup-databricks.md` says it touches local files only and costs $0. The output must match what the O6 deploy put on the bench warehouse, because the guard compares it with the live grants. Or the operator allows the lead to run that one command once. Then the operator writes a line here, and the lead runs `pharma-bench run` once more.
+- (b) Another fix the operator names, such as `governance_sql` in `harness.yaml` pointing at KIT's deployed compile.
+
+**Goes on meanwhile:** `r-go-rules`, which is offline and back for its return check.
+
 ### BLK-30 2026-11-28T23:33:40Z The role principals cannot use the bench warehouse
 
 **Closed 2026-11-28T23:37:55Z** by the lead, on the operator's answer below.
