@@ -23,6 +23,26 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 
 ## Open
 
+### BLK-24 2026-11-28T20:20:31Z C-3 deploy failed twice: the Genie space update hits AlreadyExists
+
+- **What happened:** b2 9d5a64f was green, including Stage mypy. At 20:14:28Z the lead ran `uv run python scripts/live/deploy_layers.py < /dev/null` as the deploy's second and last attempt, with the four calls and no pages. The first three calls passed:
+  - `--only build` and `--only metadata` ran steps 0 to 300;
+  - `--section domains` ran steps 301 to 307.
+- **The failure:** The fourth call, `--section genie`, failed at step 364, `POST /api/2.0/genie/spaces`. The error was `AlreadyExists [ALREADY_EXISTS]: Unable to update space [...]. Caused by Node named 'Pharma semantic layer.geniespace.json' already exists`. The script exited 1, and the live key check did not run.
+- **Count:** This is the deploy's second real failure after BLK-23, so the stop rule fires. The lead does not rerun.
+- **Cause, from the code:** `_upsert_genie` in `src/pharma_semantic/databricks/deploy_live.py:325-347` takes the space id from `PHARMA_GENIE_SPACE_ID` and calls `update_space` with `title="Pharma semantic layer"`, the default title. The plan uses the default resource names, so `strict_genie_target` is off and the title is not checked before the update. The error says the update would rename the space's workspace file to `Pharma semantic layer.geniespace.json`, and a node of that name already sits in the same folder. So the configured space has another title, and another object in its folder already holds the default title. The lead cannot tell which object that is without a live read outside the fixed scripts.
+- **Effect:**
+  - Databricks now holds the rerun's build, metadata and domains, which are steps 0 to 307 again.
+  - The Genie space keeps its old serialized space, so the `l-gaps-both-d` Genie text is not live, and the live key check has not run.
+  - No arm D run can start, so C-4 onward wait.
+  - The offline tracks go on: Track R, the B-9 report tables, and Track X, the lint trackers.
+- **Needs from the operator:** Choose one. Each is followed by a third deploy attempt, which needs the operator's go.
+  - (a) Point `PHARMA_GENIE_SPACE_ID` in `b2-live.env` at the space that already holds the title "Pharma semantic layer" in that folder, if B2 may overwrite it.
+  - (b) Rename or move the conflicting workspace node yourself, so the update can take the default title.
+  - (c) Rule that the update leaves the title out. The lead then briefs one small branch so that `update_space` sends no `title`, with a test row, and the space keeps its own title. This changes deploy module code, not the live script body. The lead recommends (c), because it touches no other workspace object.
+  - (d) Give another route.
+- **BLK-21 and BLK-23:** The page owner refusal and the pages failure did not recur, because the pages no longer run. Both close when a deploy and its key check pass, as their rulings say.
+
 ### BLK-23 2026-11-28T19:41:37Z C-3 deploy failed at the knowledge pages: the feature is not enabled for the account
 
 - **What happened:** The lead ran `uv run python scripts/live/deploy_layers.py < /dev/null` on b2 35ea75a, which is docs only on top of dc8517b, whose CI is green. The OpenSSL check and the warehouse checks passed, and the plan had 360 steps with `governance=direct`. Steps 0 to 307 ran:
