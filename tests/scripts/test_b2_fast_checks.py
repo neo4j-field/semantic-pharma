@@ -88,7 +88,8 @@ BRIEF = """# Brief eval-fix
 
 Owns these paths. See docs/b2/notes/eval.md, docs/plans/fix-benchmarking-plan.md
 and docs/b2/approval.md. Log it in docs/b2/board.md, docs/b2/blocked.md,
-docs/b2/audit-log.md and docs/b2/briefs/x.md. Notes live under docs/b2.
+docs/b2/audit-log.md and docs/b2/briefs/x.md. Read docs/b2/inputs/x/data.csv.
+Notes live under docs/b2.
 
 ```paths
 src/pharma_eval/agent/
@@ -110,6 +111,7 @@ FENCE_CASES = [
     ("docs/b2/blocked.md", True),
     ("docs/b2/audit-log.md", True),
     ("docs/b2/briefs/x.md", True),
+    ("docs/b2/inputs/x/data.csv", True),
     ("docs/b2/other.md", True),
     ("src/pharma_infra/core/sql.py", True),
     ("pyproject.toml", False),

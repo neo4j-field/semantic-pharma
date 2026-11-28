@@ -141,7 +141,9 @@ def test_deadline_ends_a_run_that_never_completes() -> None:
     [[], ["main", SHA], ["wp/x", "abc"], ["wp/X Y", SHA], ["b2", SHA, "extra"],
      ["b2", SHA, "--worktree", "/x"], ["wp/x", SHA, "--reviewed", "abc"],
      ["wp/x", SHA, "--worktree"], ["wp/x", SHA, "--other", "/x"],
-     ["wp/x", SHA, "--worktree", "/x", "--worktree", "/y"]],
+     ["wp/x", SHA, "--worktree", "/x", "--worktree", "/y"],
+     ["wp/x", SHA, "--checked", "abc"], ["wp/x", SHA, "--checked", SHA,
+     "--reviewed", SHA]],
 )  # fmt: skip
 def test_main_refuses_a_bad_argument(
     argv: list[str], capsys: pytest.CaptureFixture[str]
@@ -301,3 +303,31 @@ def test_main_stops_a_failed_return_before_any_gh_call(
 def test_an_unknown_sha_fails_without_a_traceback(repo: Path) -> None:
     failures = cw.return_failures(repo, cw.Commit("wp/x", "d" * 40), None)
     assert any("cannot list the merges" in f for f in failures), failures
+
+
+def test_a_fix_after_a_rereviewed_merge_passes_with_checked(repo: Path) -> None:
+    _b2_moves(repo, "b.txt", "b2 side\n")
+    (repo / "b.txt").write_text("wp side\n")
+    _git(repo, "add", "b.txt")
+    _git(repo, "commit", "-q", "-m", "wp b")
+    _git(repo, "merge", "-q", "-X", "ours", "--no-edit", "b2")
+    merge = _git(repo, "rev-parse", "HEAD")
+    _commit(repo, "fix.txt", "fix\n")
+    tip = _git(repo, "rev-parse", "HEAD")
+    _checked(repo, tip)
+    commit = cw.Commit("wp/x", tip)
+    assert any("did not ask for" in f for f in cw.return_failures(repo, commit, None))
+    assert cw.return_failures(repo, commit, None, checked=merge) == []
+    _b2_moves(repo, "c.txt", "c\n")
+    _git(repo, "merge", "-q", "--no-edit", "b2")
+    _checked(repo, _git(repo, "rev-parse", "HEAD"))
+    later = cw.Commit("wp/x", _git(repo, "rev-parse", "HEAD"))
+    assert _git(repo, "rev-list", "--merges", "-1", later.sha) == later.sha
+    failures = cw.return_failures(repo, later, None, checked=tip)
+    assert any("did not ask for" in f for f in failures), failures
+
+
+def test_a_checked_tip_off_the_branch_fails(repo: Path) -> None:
+    tip = _git(repo, "rev-parse", "HEAD")
+    failures = cw.return_failures(repo, cw.Commit("wp/x", tip), None, checked="c" * 40)
+    assert any("does not reach the checked tip" in f for f in failures), failures

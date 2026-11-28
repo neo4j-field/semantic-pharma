@@ -2,7 +2,7 @@
 
     uv run python scripts/b2/ci_wait.py <branch> <sha> < /dev/null
     uv run python scripts/b2/ci_wait.py wp/<name> <sha> [--worktree <path>]
-        [--reviewed <sha>] < /dev/null
+        [--reviewed <sha> | --checked <sha>] < /dev/null
 
 branch is b2 or wp/<name>, and sha is the full hash of the pushed commit.
 
@@ -11,8 +11,9 @@ or else the one it runs in. It prints `ancestor: yes` when the commit holds
 the b2 tip and `ancestor: no` when not, then fails the return unless all hold:
 the branch points at sha; .fast-checks.txt starts with `tip: <sha>` and
 `tree: clean` and ends with CLEAN; and the branch holds no merge the lead did
-not ask for. With no --reviewed, any merge commit not on b2 fails, because
-builders merge b2 only when the lead asks. With --reviewed R, every commit from
+not ask for. With no option, any merge commit not on b2 fails, because
+builders merge b2 only when the lead asks. --checked C names a tip that already
+passed, so only merges made after C fail. With --reviewed R, every commit from
 sha back to R must be a clean merge of b2: two parents, the second on b2, and
 the tree git merge-tree makes from the parents. A failed return exits
 RETURN_FAILED before any gh call.
@@ -59,7 +60,8 @@ LEAD_BRANCH = "b2"
 CHECK_FILE = ".fast-checks.txt"
 GIT_TIMEOUT_S = 60
 MAX_MERGES = 20
-OPTIONS = ("--worktree", "--reviewed")
+OPTIONS = ("--worktree", "--reviewed", "--checked")
+SHA_OPTIONS = ("--reviewed", "--checked")
 OK_CONCLUSIONS = ("success", "skipped")
 BRANCH = re.compile(r"b2|wp/[a-z0-9][a-z0-9-]*")
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -260,15 +262,27 @@ def clean_b2_merge(where: Path, m: str) -> bool:
     return bool(tree) and tree == git_line(where, "rev-parse", f"{m}^{{tree}}")
 
 
-def merge_failures(where: Path, commit: Commit, reviewed: str | None) -> list[str]:
+def unasked_merges(where: Path, commit: Commit, checked: str | None) -> list[str]:
+    """Merges not on b2, and not reachable from the checked tip when one is named."""
+    known = [LEAD_BRANCH]
+    if checked is not None:
+        if not git_ok(where, "merge-base", "--is-ancestor", checked, commit.sha):
+            return [f"{commit.branch} does not reach the checked tip {checked[:12]}"]
+        known.append(checked)
+    done = git(where, "rev-list", "--merges", commit.sha, "--not", *known)
+    if done.returncode != 0:
+        return [f"cannot list the merges in {commit.sha[:12]}"]
+    return [
+        f"{m[:12]} is a merge the lead did not ask for; merge b2 only when asked"
+        for m in done.stdout.split()
+    ]
+
+
+def merge_failures(
+    where: Path, commit: Commit, reviewed: str | None, checked: str | None
+) -> list[str]:
     if reviewed is None:
-        done = git(where, "rev-list", "--merges", commit.sha, "--not", LEAD_BRANCH)
-        if done.returncode != 0:
-            return [f"cannot list the merges in {commit.sha[:12]}"]
-        return [
-            f"{m[:12]} is a merge the lead did not ask for; merge b2 only when asked"
-            for m in done.stdout.split()
-        ]
+        return unasked_merges(where, commit, checked)
     if not git_ok(where, "merge-base", "--is-ancestor", reviewed, commit.sha):
         return [f"{commit.branch} does not reach the reviewed tip {reviewed[:12]}"]
     m = commit.sha
@@ -281,7 +295,9 @@ def merge_failures(where: Path, commit: Commit, reviewed: str | None) -> list[st
     return [f"more than {MAX_MERGES} commits after the reviewed tip {reviewed[:12]}"]
 
 
-def return_failures(where: Path, commit: Commit, reviewed: str | None) -> list[str]:
+def return_failures(
+    where: Path, commit: Commit, reviewed: str | None, checked: str | None = None
+) -> list[str]:
     """Everything wrong with a builder's return. Empty means it may be reviewed."""
     actual = git_line(
         where, "rev-parse", "--verify", "-q", f"refs/heads/{commit.branch}"
@@ -294,7 +310,7 @@ def return_failures(where: Path, commit: Commit, reviewed: str | None) -> list[s
     return (
         failures
         + check_file_failures(where, commit.sha)
-        + merge_failures(where, commit, reviewed)
+        + merge_failures(where, commit, reviewed, checked)
     )
 
 
@@ -308,7 +324,9 @@ def parse_args(argv: list[str]) -> tuple[Commit, dict[str, str]] | None:
         return None
     if not set(options) <= set(OPTIONS) or (argv[0] == LEAD_BRANCH and options):
         return None
-    if "--reviewed" in options and not SHA.fullmatch(options["--reviewed"]):
+    if any(o in options and not SHA.fullmatch(options[o]) for o in SHA_OPTIONS):
+        return None
+    if all(o in options for o in SHA_OPTIONS):
         return None
     return Commit(argv[0], argv[1]), options
 
@@ -326,7 +344,10 @@ def file_log(commit: Commit) -> Callable[[str], None]:
 def main(argv: list[str]) -> int:
     parsed = parse_args(argv)
     if parsed is None:
-        usage = "<b2 | wp/<name>> <40-hex sha> [--worktree <path>] [--reviewed <sha>]"
+        usage = (
+            "<b2 | wp/<name>> <40-hex sha> [--worktree <path>]"
+            " [--reviewed <sha> | --checked <sha>]"
+        )
         print(f"usage: ci_wait.py {usage}", file=sys.stderr)
         return BAD_ARGS
     commit, options = parsed
@@ -334,7 +355,8 @@ def main(argv: list[str]) -> int:
         here = Path(git_line(Path.cwd(), "rev-parse", "--show-toplevel") or ".")
         where = Path(options.get("--worktree", here))
         print(f"ancestor: {'yes' if holds_b2(where, commit.sha) else 'no'}")
-        if failures := return_failures(where, commit, options.get("--reviewed")):
+        reviewed, checked = options.get("--reviewed"), options.get("--checked")
+        if failures := return_failures(where, commit, reviewed, checked):
             print(f"return check FAIL: {'; '.join(failures)}")
             return RETURN_FAILED
         print("return check: ok")

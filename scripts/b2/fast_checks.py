@@ -34,9 +34,10 @@ package cuts lines.
   listed path also covers the matching tests/ paths, and every file the brief
   names under docs/ is covered. A docs name counts only when it
   has a file extension. The plan doc, the approval record, the lead's board,
-  audit log and blocked.md, and docs/b2/briefs/ belong to the lead, so no
-  branch may change them. pyproject.toml and uv.lock may change only to remove
-  lines, which is how a dependency removal looks.
+  audit log and blocked.md, docs/b2/briefs/ and the builder input files in
+  docs/b2/inputs/ belong to the lead, so no branch may change them.
+  pyproject.toml and uv.lock may change only to remove lines, which is how a
+  dependency removal looks.
 
 The full block goes to .fast-checks.txt. Its top says which commit was checked,
 whether the tree was clean, and on a diff run the lines the branch adds and
@@ -80,6 +81,7 @@ NEVER_FENCED = (
     "docs/b2/audit-log.md",
     "docs/b2/blocked.md",
     "docs/b2/briefs/",
+    "docs/b2/inputs/",
 )
 KIT_DIRS = ("scripts/b2", "scripts/live", ".claude/hooks")
 PYTEST = ("uv", "run", "pytest", "-q")
