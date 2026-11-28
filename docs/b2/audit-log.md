@@ -289,6 +289,9 @@
 - 2026-11-28T11:36Z `r-report-routes` at a7d82d0: APPROVED. One nit, the lost direct check of the cite fact's `holds` at `test_compare.py:157`, went to the builder as the branch's one nit pass.
 - 2026-11-28T11:38Z `x-neo4j-load` round 0 at ced4d8c: CHANGES REQUESTED, by reading only. The rule 6 test passes a relationship plan that seeks one endpoint and scans the other, and it matches only two exact scan names. There is also a nit on the `checks.py` docstrings. Both findings went word for word as fix round 1.
 - Later (x-neo4j-load review): `SUPERSEDED_CONSTRAINTS` now has only test callers and repeats the drop names in `schema.cypher`. `expected_counts` no longer lists a declared type with zero rows. Not yet proven until the Docker run: index use with a dynamic label, prune scans, the rule 5 counts, and whether the new `snapshot_relationships` query runs at all.
+- 2026-11-28T11:45Z `x-dbx-governance` round 1 at 9dbecda: CHANGES REQUESTED. The fold dropped the deploy-plan check on renamed group and catalog names, and the drift test does not check the ABAC `ON SCHEMA` or the `has_tag_value` value. Both findings went word for word as fix round 2, the last round. The test budget has 2 lines of room (9904 against 9906).
+- 2026-11-28T11:42:28Z `r-report-routes` nit pass at 289dbf2: APPROVED, CI run 46140714901. It merged into b2 with `--no-ff` of 289dbf2. b2 had moved by docs only since bb3e8cf.
+- Later (x-dbx-governance round 1 review): The drift test does not check the `DROP MASK` and `DROP ROW FILTER` lines. `GOVERNANCE_SQL` repeats the path, because the import contract forbids sharing it.
 - Later (r-report-routes review):
   - `scores.py:123`: a new `RunRecord` field named like a scores column would fill that column silently.
   - `test_scores_report.py:552`: the dry-run case names `DEV01` directly.
