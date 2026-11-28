@@ -115,10 +115,12 @@ def test_codex_run_budget(
 # The login status text the fake Codex prints. The script must never show it.
 _STATUS = "Logged in using ChatGPT as status-secret"
 
+# The version the fake Codex prints. The script pins no version, so any one runs.
+_VERSION = "codex-cli 0.999.0"
 # The codex calls of a run that passes, in order.
 _CALLS = ("--version", "login", "exec")
 # A fake Codex. Each call adds its first argument and the three key and
-# endpoint variables it sees to calls. It prints the pinned version. Each
+# endpoint variables it sees to calls. It prints _VERSION. Each
 # `login status` call with CODEX_HOME set to the sealed codex-home adds a line
 # to auth-calls and passes while there are at most AUTH_OK lines; any other
 # login call fails. `exec` records its CODEX_HOME and arguments, starts a
@@ -129,7 +131,7 @@ state={state}
 o=${{OPENAI_BASE_URL-unset}} k=${{OPENAI_API_KEY-unset}} c=${{CODEX_API_KEY-unset}}
 echo "$1 $o $k $c" >> "$state/calls"
 case $1 in
-  --version) echo 'codex-cli 0.172.0' ;;
+  --version) echo '{version}' ;;
   login)
     [[ $2 == status && $CODEX_HOME == {home} ]] || exit 9
     echo '{status}'
@@ -168,7 +170,12 @@ def _fake_run_script(
     home = base / f"{_LEAD}-sealed" / "codex-home"
     codex.write_text(
         _FAKE_CODEX.format(
-            state=state, home=home, status=_STATUS, auth_ok=auth_ok, codex_rc=codex_rc
+            state=state,
+            home=home,
+            status=_STATUS,
+            auth_ok=auth_ok,
+            codex_rc=codex_rc,
+            version=_VERSION,
         )
     )
     real = shutil.which("timeout") or "/opt/homebrew/bin/timeout"
@@ -261,7 +268,8 @@ def test_codex_run_execs_codex_directly_on_the_pinned_model(base: Path) -> None:
         assert (state / "exec-home").read_text().strip() == str(sealed / "codex-home")
         (log,) = (sealed / "codex-logs").glob("key-*.jsonl")
         first = log.read_text().splitlines()[0]
-        assert first == "# codex-cli 0.172.0, task key, model gpt-6-sol, effort high"
+        # The version is logged, and a version the old kit refused still runs.
+        assert first == f"# {_VERSION}, task key, model gpt-6-sol, effort high"
     finally:
         child = state / "child"
         if child.exists():
@@ -334,7 +342,7 @@ def test_readcheck(base: Path) -> None:
     logs = sealed / "codex-logs"
     logs.mkdir()
     (logs / "author-1.jsonl").write_text(
-        "# codex-cli 0.172.0, task author, model gpt-6-sol, effort high\n"
+        f"# {_VERSION}, task author, model gpt-6-sol, effort high\n"
         + _event(f"cat {view}/docs/b2/business-spec.md")
     )
     assert _run(script, home=base) == (0, "CLEAN: 1 files checked\n")

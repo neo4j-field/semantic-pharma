@@ -8,7 +8,7 @@
 # The brief must be a file in the sealed briefs/ folder, and it names one run.
 # The folder, by default the sealed codex/ folder, must resolve under it.
 #
-# Before the run the script checks the pinned Codex version, the question
+# Before the run the script reads the Codex version and checks the question
 # validator, the budget and the Codex login. Every codex call runs with
 # OPENAI_BASE_URL, OPENAI_API_KEY and CODEX_API_KEY unset, and exec pins the
 # openai model provider and the ChatGPT login.
@@ -30,14 +30,14 @@
 # Exit codes, printed with the paths on one line and never with any text:
 #   0   success: Codex exited 0, the final message is not empty and the
 #       validator passed
-#   2   refused before the run: bad input, version or validator
+#   2   refused before the run: bad input, codex --version or validator
 #   3   refused by the budget
 #   4   Codex exited 0 with an empty final message
 #   5   infra stop: `codex login status` failed or took over 120 s, before the
 #       run or on the recheck after a run that exited with neither 0 nor 124.
-#       The version check has the same 120 s limit. No attempt is used and
-#       no budget row is written. A line goes to the watcher log, the lead
-#       copies it into blocked.md, and the Claude fallback never starts.
+#       The codex --version call has the same 120 s limit. No attempt is
+#       used and no budget row is written. A line goes to the watcher log, the
+#       lead copies it into blocked.md, and the Claude fallback never starts.
 #   6   the validator failed on the outputs
 #   124 timeout; any other code is Codex's own
 set -euo pipefail
@@ -53,7 +53,6 @@ VENV_PYTHON=$BASE/semantic-pharma-b2-wp/author-venv/bin/python
 VALIDATOR=$VIEW/scripts/b2/check_questions.py
 CODEX=/opt/homebrew/bin/codex
 TIMEOUT=/opt/homebrew/bin/timeout
-CODEX_VERSION="codex-cli 0.172.0"
 MODEL=gpt-6-sol
 EFFORT=high
 # Every codex call runs through this, so no OpenAI endpoint or key in the
@@ -129,7 +128,6 @@ brief=$(cd "$(dirname "$brief_arg")" && pwd -P)/$(basename "$brief_arg")
 
 codex_version=$("$TIMEOUT" 120 "${ENV_CLEAN[@]}" "$CODEX" --version < /dev/null) ||
   refuse 2 "codex --version failed or timed out"
-[[ $codex_version == "$CODEX_VERSION" ]] || refuse 2 "Codex is $codex_version, not $CODEX_VERSION"
 [[ -x $VENV_PYTHON && -s $VALIDATOR ]] || refuse 2 "the author venv or the question validator is missing"
 
 mkdir -p "$LOGS" "$SEALED/codex-home"
