@@ -41,7 +41,10 @@ class Fakes:
 
 
 def _fake(
-    mp: pytest.MonkeyPatch, tmp: Path, db_id: str = DB_ID, guard: Any = None
+    mp: pytest.MonkeyPatch,
+    tmp: Path,
+    db_id: str = DB_ID,
+    guard: Callable[[], None] | None = None,
 ) -> tuple[ModuleType, Fakes]:
     mp.syspath_prepend(str(_LIVE))
     spec = importlib.util.spec_from_file_location("reset_aura", _LIVE / "reset_aura.py")
@@ -72,7 +75,11 @@ def _refuse() -> None:
 
 @pytest.mark.parametrize(
     ("guard", "id_text", "message"),
-    [(_refuse, DB_ID, "refused"), (None, None, "does not exist"), (None, " \n", "empty")],
+    [
+        (_refuse, DB_ID, "refused"),
+        (None, None, "does not exist"),
+        (None, " \n", "empty"),
+    ],
 )
 def test_refusals_exit_before_settings_or_a_connection(
     monkeypatch: pytest.MonkeyPatch,
