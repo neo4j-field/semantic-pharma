@@ -59,7 +59,10 @@ def _table_pieces(n: ArmN, table: str, policy_text: dict[str, str]) -> list[str]
 
 
 def test_every_table_doc_holds_arm_n_facts_and_nothing_else(
-    n: ArmN, d_policies: dict[str, Row], d_docs: dict[tuple[str, str | None], str]
+    ctx: BuildContext,
+    n: ArmN,
+    d_policies: dict[str, Row],
+    d_docs: dict[tuple[str, str | None], str],
 ) -> None:
     policy_text = {key: d["line"][2:] for key, d in d_policies.items()}
     with_products = {
@@ -76,11 +79,13 @@ def test_every_table_doc_holds_arm_n_facts_and_nothing_else(
         for piece in _table_pieces(n, table, policy_text):
             assert piece in rest, (table, piece)
             rest = rest.replace(piece, "", 1)
-        # Arm N lists a product's reports. Arm D names each on the tables it reads.
-        for p in n.products.values():
-            for r in p["reports"] if table in p["tables"] else ():
-                line = f"Report: {r['name']}, owned by {r['owner']}. {r['description']}"
-                rest = rest.replace(line, "", 1)
+        # Arm N lists reports by product, but arm D names each on the tables it
+        # reads, so the reads come from the knowledge.
+        ratified = row["status"] == "ratified"
+        for r in (r for r in ctx.kb.reports if ratified and table in r.reads):
+            line = f"Report: {r.name}, owned by {r.owner}. {r.description}"
+            assert line in rest, (table, line)
+            rest = rest.replace(line, "", 1)
         assert not rest.strip(), f"arm D's doc of {table} adds: {rest.strip()}"
 
 
