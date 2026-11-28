@@ -60,9 +60,6 @@ from .genie_examples import (
     load_dev_questions as load_dev_questions,
 )
 from .genie_instructions import (
-    PRIOR_DECISIONS as PRIOR_DECISIONS,
-)
-from .genie_instructions import (
     _permitted_rows as _permitted_rows,
 )
 from .genie_instructions import (

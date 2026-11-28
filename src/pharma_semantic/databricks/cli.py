@@ -63,6 +63,7 @@ def _deployment_vars(items: list[str]) -> dict[str, str]:
             ("WAREHOUSE_ID", "DATABRICKS_WAREHOUSE_ID"),
             ("PARENT_PATH", "GENIE_PARENT_PATH"),
             (deploy.GENIE_SPACE_VAR, "PHARMA_GENIE_SPACE_ID"),
+            ("PAGE_OWNER_ID", "PHARMA_PAGE_OWNER_ID"),
         )
         if (value := os.environ.get(setting))
     }
