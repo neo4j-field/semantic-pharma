@@ -85,6 +85,7 @@ BASH_CASES = [
     ("echo x >> docs/b2/approval.md", LEAD, None, True),
     ("tee scripts/b2/launch.py < /dev/null", LEAD, None, True),
     ("tee scripts/b2/ci_wait.py < /dev/null", LEAD, None, True),
+    ("echo x > scripts/b2/leak_scan.py", LEAD, None, True),
     ("sort -o scripts/live/guard.py a", LEAD, None, True),
     ("echo x > tests/scripts/test_b2_guard.py", LEAD, None, True),
     ("sed -i s/a/b/ tests/scripts/test_b2_guard.py", LEAD, None, True),
