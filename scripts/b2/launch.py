@@ -17,7 +17,9 @@ setup, start and every lead resume check it: no file passes, and a file that
 holds an allow rule, a hook, defaultMode or additionalDirectories is refused.
 The lead and the watcher run in detached tmux sessions. The lead runs in the
 dontAsk mode with only the project and local settings, a fixed session id and
-the launch git env, so no git command can prompt. resume and next refuse while
+the launch git env, so no git command can prompt. When the live env file
+exists, the lead also gets PHARMA_ENV_FILE naming it. When it is absent,
+launch.log says so and the lead starts without it. resume and next refuse while
 a lead process holds that session id, so two leads never share one
 conversation. next needs the stage stop marker the lead writes at the end of a
 stage, which holds a stage name such as O2 or L5. Exit 0 is done, 1 is a
@@ -57,6 +59,11 @@ ENV_UNSET = ("/usr/bin/env", "-u", "VIRTUAL_ENV")
 # --setting-sources says.
 MANAGED_SETTINGS = "/Library/Application Support/ClaudeCode/managed-settings.json"
 TMUX = "/opt/homebrew/bin/tmux"
+# The user writes this file outside git, and live checks read the two benchmark
+# IDs from it. The launch only checks that it exists and never reads it.
+LIVE_ENV_FILE = Path(
+    "/Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-scratch/b2-live.env"
+)
 STAGE_NAME = re.compile(r"[OL][1-9][0-9]?")
 LEAD_TMUX = "b2-lead"
 WATCHER_TMUX = "b2-watcher"
@@ -222,9 +229,23 @@ def persona_value(key: str) -> str:
     return found.group(1)
 
 
+def live_env() -> list[str]:
+    """The tmux flag that names the live env file, or none when it is absent."""
+    if LIVE_ENV_FILE.exists():
+        return [f"-ePHARMA_ENV_FILE={LIVE_ENV_FILE}"]
+    return []
+
+
+def log_live_env(event: str) -> None:
+    """An absent live env file gets one launch.log line. Only the path is logged."""
+    if not LIVE_ENV_FILE.exists():
+        with LAUNCH_LOG.open("a", encoding="utf-8") as log:
+            log.write(f"{stamp()} {event}: live env file absent: {LIVE_ENV_FILE}\n")
+
+
 def lead_command(*tail: str) -> list[str]:
     """tmux starts claude through env, which unsets VIRTUAL_ENV and execs it."""
-    env = [f"-e{key}={value}" for key, value in GIT_ENV.items()]
+    env = [f"-e{key}={value}" for key, value in GIT_ENV.items()] + live_env()
     return [
         TMUX, "new-session", "-d", "-s", LEAD_TMUX, "-c", str(ROOT), *env,
         *ENV_UNSET, CLAUDE,
@@ -292,6 +313,7 @@ def start() -> None:
     # Only a lead that tmux started gets a session file, so a failed start
     # can run again.
     SESSION_FILE.write_text(sid + "\n", encoding="utf-8")
+    log_live_env("start")
     log_version("start")
     print(f"lead: started in tmux session {LEAD_TMUX}, session id {sid}")
 
@@ -306,6 +328,7 @@ def resume_with(text: str) -> None:
     if has_session(LEAD_TMUX):
         run(TMUX, "kill-session", "-t", LEAD_TMUX, check=True)
     run(*lead_command("--resume", sid, text), check=True)
+    log_live_env("resume")
     log_version("resume")
     print(f"lead: resumed session {sid} in tmux session {LEAD_TMUX}")
 

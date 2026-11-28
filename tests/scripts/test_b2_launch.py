@@ -65,6 +65,8 @@ def tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     # No managed settings file by default, the same as a direct login.
     for name, value in {
         "MANAGED_SETTINGS": str(tmp_path / "managed.json"),
+        # No live env file by default.
+        "LIVE_ENV_FILE": tmp_path / "b2-live.env",
         "ROOT": root,
         "WP": tmp_path / "wp",
         "STATE": state,
@@ -299,6 +301,43 @@ def test_resume_starts_claude_with_the_nudge(
     (lead_call,) = [c for c in calls if launch.TMUX in c and launch.CLAUDE in c]
     assert lead_call[-4:-1] == ("--resume", "sid-1", launch.NUDGE)
     assert launch.LAUNCH_LOG.read_text().endswith(" resume: claude --version ok\n")
+
+
+def _launch_lead(command: str, monkeypatch: pytest.MonkeyPatch) -> tuple[str, ...]:
+    """Run start or resume with tmux faked, and return the lead's tmux call."""
+    launch.STATE.mkdir(parents=True)
+    if command == "start":
+        monkeypatch.setattr(launch, "check_tree", lambda: 1)
+        monkeypatch.setattr(launch, "start_watcher", lambda: None)
+    else:
+        launch.SESSION_FILE.write_text("sid-1\n")
+        monkeypatch.setattr(launch, "lead_alive", lambda sid: False)
+    calls = _record_runs(monkeypatch)
+    assert launch.main([command]) == 0
+    (lead_call,) = [c for c in calls if launch.TMUX in c and launch.CLAUDE in c]
+    return lead_call
+
+
+@pytest.mark.parametrize("command", ["start", "resume"])
+def test_the_lead_gets_the_live_env_file_when_it_exists(
+    tree: Path, monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    launch.LIVE_ENV_FILE.write_text("")
+    lead_call = _launch_lead(command, monkeypatch)
+    flag = f"-ePHARMA_ENV_FILE={launch.LIVE_ENV_FILE}"
+    # tmux sets it in the lead's session, before env starts claude.
+    assert lead_call.index(flag) < lead_call.index(launch.ENV_UNSET[0])
+    assert "live env file" not in launch.LAUNCH_LOG.read_text()
+
+
+@pytest.mark.parametrize("command", ["start", "resume"])
+def test_the_lead_starts_without_an_absent_live_env_file(
+    tree: Path, monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    lead_call = _launch_lead(command, monkeypatch)
+    assert not [word for word in lead_call if "PHARMA_ENV_FILE" in word]
+    absent = f" {command}: live env file absent: {launch.LIVE_ENV_FILE}\n"
+    assert absent in launch.LAUNCH_LOG.read_text()
 
 
 @pytest.mark.parametrize(
