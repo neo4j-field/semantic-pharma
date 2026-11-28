@@ -25,6 +25,10 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 
 ### BLK-31 2026-11-28T23:39:16Z No deployed governance compile for the arm D guard
 
+**Closed 2026-11-28T23:43:11Z** by the lead, on the operator's answer below.
+
+**Operator answer, 23:43:08Z, option (a):** daz ran `uv run pharma-dbx compile --manifest data/manifest.json --data data --out data/semantic/databricks` once in KIT. It touched local files only, cost $0 and exited 0. Now `data/semantic/databricks/sql/40_governance.sql` exists, and the lead saw it in this tree at 23:43:11Z. Its layer snapshot is `sha256:3e1b802b...d33da2`. That matches the committed `semantic/databricks/snapshot.json`, so it is the layer the C-3 deploy put on the bench warehouse. No layer source changed after the 20:31Z genie-title fix, and the deploy passed after that fix. The tracked tree is clean. The lead runs `bench.py pharma-bench run` on `eval/plans/pilot.yaml` once more, under the $15 cap. If the arm D guard finds that the live masks or filters disagree with the compile, that is a stop. A first live failure is a stop.
+
 **Hard limit:** a missing setting at a live step. Under the BLK-28 ruling and the operator's 23:37:53Z ruling, it gets a new entry and no retry. The fix is also a command outside the lead's allowed shapes.
 
 **What happened:** At 23:38Z on b2 1260d10, `bench.py pharma-bench manifest --plan eval/plans/pilot.yaml` exited 0. Then `bench.py pharma-bench run` with the same plan exited 2 with this message:

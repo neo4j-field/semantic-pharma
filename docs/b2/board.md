@@ -4,7 +4,7 @@
 |---|---|---|---|---|---|---|
 | `wp/r-go-rules` | R (B-9 go rules) | `docs/b2/briefs/r-go-rules.md` | `src/pharma_eval/scoring/`, `src/pharma_eval/agent/plan.py`, `docs/pipeline.md`, `docs/runbooks/eval-and-teardown.md` | returned, CI 46202157693 green, lead return check running | 1a4fd84 | 0 |
 
-**Live:** BLK-29 closed at 23:33:04Z and BLK-30 at 23:37:55Z. The BLK-26 ic_goal check passed at 23:38Z. The C-4 pilot run started at 23:38:24Z and exited 2 at once, because the arm D guard found no deployed governance compile in this tree. It spent $0. This is a stop, logged as BLK-31, with no retry.
+**Live:** BLK-29 closed at 23:33:04Z and BLK-30 at 23:37:55Z. The BLK-26 ic_goal check passed at 23:38Z. The C-4 pilot run started at 23:38:24Z and exited 2 at once, because the arm D guard found no deployed governance compile in this tree. It spent $0. This is a stop, logged as BLK-31, with no retry. BLK-31 closed at 23:43:11Z after the operator compiled the layer. The pilot run started again at 23:43:11Z.
 
 **Denied in the lead session:** At 23:38Z a `shasum` of the pilot manifest was denied, and it was not retried.
 
