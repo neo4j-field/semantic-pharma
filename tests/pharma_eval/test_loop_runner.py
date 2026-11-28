@@ -29,7 +29,7 @@ from pharma_eval.agent.prompts import system_prompt, user_message
 from pharma_eval.agent.registry import ToolContext, ToolRegistry, ToolSpec
 from pharma_eval.agent.runner import Runner, RunSpec
 from pharma_eval.questions import load_questions
-from pharma_eval.records import CONTEXT_TOO_LONG, Arm, Role, read_runs
+from pharma_eval.records import CONTEXT_TOO_LONG, Arm, Role, ToolUse, read_runs
 from pharma_semantic.shared.tool_contract import Platform, ToolResult
 
 
@@ -140,6 +140,8 @@ def test_runner_records_tokens_and_genie_latency(
     [read] = read_runs(runner.runs_path)
     got = (read.cached_input_tokens, read.uncached_input_tokens, read.genie_latency_s)
     assert got == (3 * 1000, 3 * (10 + 500), 2.5) and read == record
+    uses = [ToolUse("genie_ask", 1), ToolUse("run_sql", 1), ToolUse("genie_ask", 2)]
+    assert (list(read.tool_uses), [s.turn for s in read.executed_sql]) == (uses, [1])
 
 
 class OutgrowsTheWindowLLM:

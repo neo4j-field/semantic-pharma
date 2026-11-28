@@ -33,6 +33,7 @@ from pharma_eval.records import (
     Arm,
     ExecutedStatement,
     RunRecord,
+    ToolUse,
     append_run,
     read_runs,
 )
@@ -75,27 +76,31 @@ def _extract_all(results: Path, values: Mapping[str, object] | None = None) -> N
 
 
 def _statement(tool: str, sql: str, sec: int = 1, **fields: Any) -> ExecutedStatement:
+    """A statement sent at second sec by a tool call of model turn sec."""
     at = f"2026-11-01T12:00:0{sec}+00:00"
     statement = ExecutedStatement(Platform.DATABRICKS, sql, "sp", at, "agent", 3)
-    return replace(statement, tool=tool, **fields)
+    return replace(statement, tool=tool, turn=sec, **fields)
 
 
 def test_statements_keep_their_tool_and_old_ones_count_as_the_agents(
     tmp_path: Path,
 ) -> None:
     path = tmp_path / "runs.jsonl"
-    sample = _statement("describe_table", "SELECT * FROM t LIMIT 3")
-    append_run(path, record := replace(_record("a"), executed_sql=[sample]))
+    sample = _statement("describe_table", "SELECT * FROM t LIMIT 3", 2)
+    record = replace(_record("a"), tool_uses=(uses := (ToolUse("describe_table", 2),)))
+    append_run(path, record := replace(record, executed_sql=[sample]))
     old = json.loads(record.to_json())
     fields = ("cached_input_tokens", "uncached_input_tokens", "genie_latency_s")
-    for name in ("stop_reason", *fields):
+    for name in ("stop_reason", "tool_uses", *fields):
         del old[name]
-    del old["executed_sql"][0]["tool"]
+    for name in ("tool", "turn"):
+        del old["executed_sql"][0][name]
     path.write_text(path.read_text() + json.dumps(old) + "\n")
     new, legacy = read_runs(path)
     [n], [o] = new.executed_sql, legacy.executed_sql
-    assert (n.tool, n.agent_written) == ("describe_table", False)
-    assert (o.tool, o.agent_written) == ("", True)
+    assert (n.tool, n.agent_written, n.turn) == ("describe_table", False, 2)
+    assert (o.tool, o.agent_written, o.turn) == ("", True, 0)
+    assert (new.tool_uses, legacy.tool_uses) == (uses, ())
     assert (legacy.stop_reason, legacy.context_too_long) == ("", False)
     assert [vars(legacy)[f] for f in fields] == [0, 0, 0]
     assert set(fields) < set(SCORES_COLUMNS)
@@ -184,27 +189,42 @@ FAILED += [_statement("run_sql", "DESCRIBE TABLE pharma_demo.core.product", 2)]
 FAILED += [_statement("run_sql", READ, 3, error="TABLE_NOT_FOUND")]
 
 
-def _sent(*statements: ExecutedStatement, arm: Arm = Arm.WAREHOUSE) -> RunRecord:
-    return replace(_record(f"B1_{arm}_Q1_r1", arm=arm), executed_sql=list(statements))
+def _sent(
+    *statements: ExecutedStatement, arm: Arm = Arm.WAREHOUSE, more: str = ""
+) -> RunRecord:
+    """A run with one tool call per statement, plus a call of each tool in more."""
+    uses = [ToolUse(s.tool, s.turn) for s in statements]
+    uses += [ToolUse(tool, 1) for tool in more.split()]
+    record = replace(_record(f"B1_{arm}_Q1_r1", arm=arm), tool_uses=tuple(uses))
+    return replace(record, executed_sql=list(statements))
 
 
 def _fails_first(sql: str) -> RunRecord:
     return _sent(_statement("run_sql", sql, error="E"), _statement("run_sql", READ, 2))
 
 
+N_SQL, LIST = _statement("run_sql", UC_CALL, 4), _statement("list_tables", TABLE_DOCS)
+SQL_KINDS = "no-sql bare no-parse failed arm-D old sandbox meta only-uc-describe "
+SQL_KINDS += "N-context-and-certified N-context-only W-list-tables"
+
+
 @pytest.mark.parametrize(
     ("record", "want"),
     [
-        (_run(), "- - 0 0"),
-        (_fails_first("SELECT brand_nm FROM product"), "false agent 0 0"),
-        (_fails_first("SELECT brand_nm FROM ("), "false agent 0 0"),
-        (_sent(*FAILED), "false agent 0 0"),
-        (_sent(GENIE, UC, arm=Arm.DATABRICKS), "true certified;genie 0 0"),
-        (_run("SELECT * FROM core.pyr_shr_wk_old"), "true agent 1 0"),
-        (_run("SELECT * FROM pharma_demo.sandbox.x"), "true agent 0 1"),
-        (_sent(DOCS, GENIE, arm=Arm.DATABRICKS), "true agent;genie 0 0"),
+        (_run(), "0 - - - 0 0"),
+        (_fails_first("SELECT brand_nm FROM product"), "0 1 false agent 0 0"),
+        (_fails_first("SELECT brand_nm FROM ("), "0 1 false agent 0 0"),
+        (_sent(*FAILED), "0 3 false agent 0 0"),
+        (_sent(GENIE, UC, arm=Arm.DATABRICKS), "2 1 true certified;genie 0 0"),
+        (_run("SELECT * FROM core.pyr_shr_wk_old"), "0 1 true agent 1 0"),
+        (_run("SELECT * FROM pharma_demo.sandbox.x"), "0 1 true agent 0 1"),
+        (_sent(DOCS, GENIE, arm=Arm.DATABRICKS), "2 2 true agent;genie 0 0"),
+        (_sent(DOCS, arm=Arm.DATABRICKS), "1 - - agent 0 0"),
+        (_sent(N_SQL, arm=Arm.NEO4J, more="get_context"), "2 4 true certified 0 0"),
+        (_sent(arm=Arm.NEO4J, more="get_context get_reference"), "1 - - - 0 0"),
+        (_sent(LIST, more="get_context"), "0 - - agent 0 0"),
     ],
-    ids=["no sql", "bare", "no parse", "failed", "arm D", "old", "sandbox", "meta"],
+    ids=SQL_KINDS.split(),
 )
 def test_scores_writes_the_sql_and_safety_columns(
     tmp_path: Path, record: RunRecord, want: str
@@ -220,7 +240,8 @@ def test_scores_writes_the_sql_and_safety_columns(
     schemas = str(_schema_files(tmp_path / "schemas", ["Q1"]))
     code = score_main(["scores", "--results-dir", str(tmp_path), "--schemas", schemas])
     [row] = read_scores(tmp_path / "scores.csv")
-    assert (code, " ".join(row[c] or "-" for c in NEW_SCORES_COLUMNS[-4:])) == (0, want)
+    columns = ("layer_calls", "first_data_turn", *NEW_SCORES_COLUMNS[-4:])
+    assert (code, " ".join(row[c] or "-" for c in columns)) == (0, want)
 
 
 F1 = -1  # a run flagged F1, which the scorer writes as strict 0
@@ -353,6 +374,8 @@ SIM = {
     "cached_input_tokens": "0 10 10 30 30 5 5",
     "uncached_input_tokens": "1 2 2 2 2 4 1",
     "genie_latency_s": "0 2 2 4 4 0 0",
+    "layer_calls": "0 2 0 1 3 0 2",
+    "first_data_turn": "- 2 - 1 4 3 2",
 }
 LOWER = "lower bound: 0.500 of arm D runs have no Genie SQL"
 PART = "partial: 10 arm D cross-source runs have crossing unknown"
@@ -361,7 +384,7 @@ EDGES += "smallest-p-fails effort-beside-H2 sql-quality safety h3-routing crossi
 EDGES += "h4-policy fact-and-old-score by-group by-author two-warnings d-against-n "
 EDGES += "disagree-ends disagree-none drift-flag drift-no-flag w-drift-no-flag "
 EDGES += "three-sections missing-pair failed-runs missing-route-scores table-7 "
-EDGES += "genie-split genie-split-none-asked no-drift batch-only"
+EDGES += "layer-use genie-split genie-split-none-asked no-drift batch-only"
 PAIRS = [[0, 0]] * 40
 W_DRIFT = dict(W=[[0, 1]] * 40, D=_halves([0, 1], [0, 0]), N=PAIRS)
 CALM = dict(W=PAIRS, D=PAIRS, N=PAIRS)
@@ -546,6 +569,13 @@ def _sim() -> str:
             "Genie's own spend is not visible and is left out [O-29].\n- Arm N: counts "
             "model tokens and compute_usd. Neo4j runs on Aura, a platform fixed cost."
             "\n\n## Table 9",
+        ),
+        (
+            _sim,
+            "### Table 22: layer use\n\nQuestion set: Scored.\n\nDescriptive, outside "
+            "Holm's correction.\n\n| arm | layer calls per run | turns before the first"
+            " data call | runs with no layer call |\n|---|---|---|---|\n| D | 1.500 | "
+            "1.333 | 0.250 |\n| N | 0.667 | 1.667 | 0.667 |\n\n### Table 23",
         ),
         (
             _sim,
