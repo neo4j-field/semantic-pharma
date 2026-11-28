@@ -17,6 +17,8 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 - 2026-11-28T04:05:29Z watcher: stage O2 done. Informational, closed.
 - 2026-11-28T05:23:23Z watcher: started, then stage O2 done. Informational, closed.
 - 2026-11-28T06:14:31Z codex-run author: ug auth-token failed before the run, an infra stop; no attempt used. The operator renews Databricks auth, then the lead runs it again. Was BLK-5, closed 07:58:29Z.
+- 2026-11-28T14:16:52Z, 14:23:55Z, 14:40:48Z and 14:56:45Z notification idle_prompt: Claude is waiting for your input. Each time the lead was waiting on background builders, reviewers or CI. Informational, closed.
+- 2026-11-28T16:37:32Z watcher: stall: `c1-rescore/c1-run.log` has no new line for 11 minutes. The operator answered at 16:41Z that this is a false alarm: the extract prints only when it finishes, and its rows grow in `c1-rescore/B1/extract.jsonl`. The run is in the operator's shell, so the lead takes no action. Closed 16:41:48Z.
 
 ## Open
 
