@@ -12,7 +12,7 @@ import yaml
 _B2 = Path(__file__).resolve().parents[2] / "scripts" / "b2"
 SHORT = "Which plant shipped late?"
 LONG = "Which plant shipped the most late orders to the north region last year?"
-HIT = "semantic/x.md\n"
+HIT = " semantic/x.md\n"
 
 
 def _load() -> ModuleType:
@@ -31,62 +31,49 @@ leak_scan = _load()
 def _file(question: str, key: object, set_: str = "eval") -> dict[str, object]:
     fact = {"name": "f", "type": "value", "tolerance": "exact", "weight": "main"}
     fact |= {"key_source": "sql", "prompt": "p", "key": key, "sql": "sql/x.sql"}
-    return {
-        "set": set_,
-        "question": question,
-        "reading": "one reading",
-        "answer_schema": [fact],
-        "forbidden_tables": [],
-    }
+    text = {"set": set_, "question": question, "reading": "one reading"}
+    return text | {"answer_schema": [fact], "forbidden_tables": []}
 
 
-@pytest.mark.parametrize(
-    ("scanned", "files", "public", "code", "out"),
-    [
-        pytest.param(
-            f"see {SHORT}", {"EQ1": _file(SHORT, 1)}, "", 1, f"EQ1 {HIT}", id="exact"
-        ),
-        pytest.param(
-            "Shipped THE most late orders to stores.",
-            {"EQ2": _file(LONG, 1), "EQ1": _file(SHORT, 1)},
-            "",
-            1,
-            f"EQ2 {HIT}",
-            id="shingle",
-        ),
-        pytest.param(
-            "hub: North East Hub",
-            {"EQ3": _file(SHORT, ["North East Hub", "West"])},
-            "",
-            1,
-            f"EQ3 {HIT}",
-            id="multi-word key",
-        ),
-        pytest.param("98765", {"EQ4": _file(SHORT, 98765)}, "", 0, "", id="number"),
-        pytest.param("Boston", {"EQ4": _file(SHORT, "Boston")}, "", 0, "", id="word"),
-        pytest.param(LONG, {"EQ5": _file(LONG, 1)}, LONG, 0, "", id="public doc"),
-        pytest.param(
-            LONG,
-            {"EQ5": _file(LONG, 1), "DQ1": _file(LONG, 1, "dev")},
-            "",
-            0,
-            "",
-            id="dev question",
-        ),
-        pytest.param(SHORT, None, "", 2, "", id="missing folder"),
-        pytest.param(SHORT, {}, "", 2, "", id="no scored question"),
-    ],
-)
+ROWS = {
+    "exact": (f"see {SHORT}", {"EQ1": _file(SHORT, 1)}, "", 1, "EQ1" + HIT),
+    "shingle": (
+        "Shipped THE most late orders to stores.",
+        {"EQ2": _file(LONG, 1), "EQ1": _file(SHORT, 1)},
+        "",
+        1,
+        "EQ2" + HIT,
+    ),
+    "multi-word key": (
+        "hub: North East Hub",
+        {"EQ3": _file(SHORT, ["North East Hub", "West"])},
+        "",
+        1,
+        "EQ3" + HIT,
+    ),
+    "number": ("98765", {"EQ4": _file(SHORT, 98765)}, "", 0, ""),
+    "word": ("Boston", {"EQ4": _file(SHORT, "Boston")}, "", 0, ""),
+    "public doc": (LONG, {"EQ5": _file(LONG, 1)}, LONG, 0, ""),
+    "dev question": (
+        LONG,
+        {"EQ5": _file(LONG, 1), "DQ1": _file(LONG, 1, "dev")},
+        "",
+        0,
+        "",
+    ),
+    "missing folder": (SHORT, None, "", 2, ""),
+    "no scored question": (SHORT, {}, "", 2, ""),
+}
+
+
+@pytest.mark.parametrize("row", ROWS.values(), ids=ROWS.keys())
 def test_leak_scan(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    scanned: str,
-    files: dict[str, dict[str, object]] | None,
-    public: str,
-    code: int,
-    out: str,
+    row: tuple[str, dict[str, dict[str, object]] | None, str, int, str],
 ) -> None:
+    scanned, files, public, code, out = row
     repo = tmp_path / "repo"
     (repo / "semantic").mkdir(parents=True)
     (repo / "semantic" / "x.md").write_text(scanned)
