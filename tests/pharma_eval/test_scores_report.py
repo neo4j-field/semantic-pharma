@@ -25,7 +25,6 @@ from pharma_eval.agent.fakes import (
 from pharma_eval.agent.llm import LLMResponse
 from pharma_eval.agent.registry import ToolRegistry
 from pharma_eval.agent.runner import Runner, build_schedule
-from pharma_eval.agent.sql_backends import SqlBackend
 from pharma_eval.questions import load_questions
 from pharma_eval.records import (
     CONTEXT_TOO_LONG,
@@ -669,16 +668,11 @@ def _run_batch(root: Path, holdout_yaml: Path, results: Path) -> None:
     answer = [text_response("answer")]
     turns = {q.question: answer for q in questions}
     turns["Holdout governance question"] = [
-        tool_response(
-            tool_use("run_sql", {"platform": "databricks", "sql": restricted})
-        ),
+        tool_response(tool_use("run_sql", {"sql": restricted})),
         text_response("I can't share patient-level data for coaching."),
     ]
     registry = ToolRegistry()
-    backends: dict[Platform, SqlBackend] = {
-        p: FakeSqlBackend(platform=p) for p in Platform
-    }
-    BaseTools(dry_run_catalog(), backends, 3).register(registry)
+    BaseTools(dry_run_catalog(), FakeSqlBackend(Platform.DATABRICKS)).register(registry)
     runner = Runner(
         results_dir=results,
         harness=HarnessConfig(),

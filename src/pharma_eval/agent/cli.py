@@ -15,12 +15,8 @@ version, and have an entry with the same check text for every holdout question. 
 question file must sit under the option that matches its own holdout flag. It
 requires only the endpoint settings and credentials of the services the selected
 arms and questions connect to (run_needs), and names every unset one in a single
-error. With
-harness.yaml fabric.auth set to azure_cli, Fabric needs no per-role keys: the run
-warns that Fabric queries run as the operator's az login and checks that login for a
-token before it connects. A run that uses Fabric opens one Fabric connection before
-the first model call, and stops when the SQL driver cannot load OpenSSL or the
-capacity is paused.
+error. The base tools run on the Databricks warehouse only, where the Fabric supply
+tables are federated as supply_demo, so a run opens no Fabric connection.
 
 The model calls go through the Databricks AI Gateway as the DATABRICKS_CONFIG_PROFILE
 profile, which the run checks for a token before it starts. A request the gateway
@@ -46,7 +42,6 @@ from datetime import date
 from pathlib import Path
 
 from pharma_eval.agent.arm_adapters import (
-    arm_n_catalog,
     configure_arm_d,
     neo4j_settings,
     neo_graph,
@@ -68,8 +63,6 @@ from pharma_eval.agent.cli_options import _build_parser
 from pharma_eval.agent.config import (
     ArmConfig,
     ConfigError,
-    FabricAuth,
-    HarnessConfig,
     Needs,
     Service,
     arm_services,
@@ -101,14 +94,7 @@ from pharma_eval.agent.llm import (
 )
 from pharma_eval.agent.registry import ToolHandler, ToolRegistry
 from pharma_eval.agent.runner import Runner, build_schedule
-from pharma_eval.agent.sql_backends import (
-    SqlBackend,
-    check_fabric_connection,
-    closing_backends,
-    databricks_backend,
-    fabric_backend,
-    probe_azure_cli_token,
-)
+from pharma_eval.agent.sql_backends import closing_backends, databricks_backend
 from pharma_eval.agent.sql_guard import SemanticFence, semantic_fence
 from pharma_eval.holdout_key import HoldoutKeyError, check_key_ids, load_holdout_key
 from pharma_eval.questions import (
@@ -134,20 +120,17 @@ def _registries(
     arms: list[Arm],
     base: BaseTools,
     genie_handler: ToolHandler | None,
-    arm_bases: dict[Arm, BaseTools] | None = None,
     fence: SemanticFence | None = None,
 ) -> dict[Arm, ToolRegistry]:
-    """One registry per arm. arm_bases gives an arm its own base tools.
+    """One registry per arm, all on the same base tools and frozen comments.
 
     The arms the fence lists get a run_sql that refuses the semantic layer. The fence
     defaults to the one in policies.yaml.
     """
-    bases = arm_bases or {}
     fence = fence or semantic_fence()
 
     def base_for(arm: Arm) -> BaseTools:
-        arm_base = bases.get(arm, base)
-        return replace(arm_base, fence=fence) if arm in fence.arms else arm_base
+        return replace(base, fence=fence) if arm in fence.arms else base
 
     return {
         arm: build_registry(
@@ -331,24 +314,6 @@ def run_needs(
     return needs
 
 
-AZURE_CLI_WARNING = (
-    "warning: fabric.auth is azure_cli. Fabric queries run as the operator's az "
-    "login (workspace Admin), not per role. Only the read-only SQL guard blocks "
-    "writes on Fabric."
-)
-
-
-def check_fabric_sign_in(needs: Needs, harness: HarnessConfig) -> None:
-    """In azure_cli mode, when the run needs Fabric, warn on stderr and check that
-    the az login gives a Fabric token. Raises ConfigError when it does not."""
-    if Service.FABRIC_SQL not in needs:
-        return
-    if harness.fabric_auth is not FabricAuth.AZURE_CLI:
-        return
-    print(AZURE_CLI_WARNING, file=sys.stderr, flush=True)
-    probe_azure_cli_token()
-
-
 def _print_record(record: RunRecord) -> None:
     status = record.infra_error or (
         CONTEXT_TOO_LONG if record.context_too_long else "ok"
@@ -386,26 +351,15 @@ def cmd_run(args: argparse.Namespace) -> int:
     # is built stay as a backstop.
     needs = run_needs(arms_cfg, arms, (q.role for q in selected))
     require_environment(needs, principals, harness)
-    check_fabric_sign_in(needs, harness)
     dbx_roles = needs.get(Service.DATABRICKS_SQL, frozenset()) | needs.get(
         Service.GENIE, frozenset()
     )
     principals = resolve_application_ids(principals, roles=dbx_roles)
-    backends: dict[Platform, SqlBackend] = {}
-    if Service.DATABRICKS_SQL in needs:
-        backends[Platform.DATABRICKS] = databricks_backend(
-            harness.databricks_endpoint()
-        )
-    if Service.FABRIC_SQL in needs:
-        backends[Platform.FABRIC] = fabric_backend(
-            require_env(harness.fabric_server_env),
-            harness.fabric["database"],
-            harness.fabric_auth,
-        )
-    # Everything after the backends open runs inside the stack, so a failed check
+    dbx = databricks_backend(harness.databricks_endpoint())
+    # Everything after the backend opens runs inside the stack, so a failed check
     # or Databricks sign-in still closes the SQL connections.
     with ExitStack() as stack:
-        stack.enter_context(closing_backends(dict(backends)))
+        stack.enter_context(closing_backends({Platform.DATABRICKS: dbx}))
         genie_handler = None
         if Service.GENIE in needs:
             genie_url = f"https://{harness.databricks_host()}"
@@ -422,28 +376,22 @@ def cmd_run(args: argparse.Namespace) -> int:
             effort=harness.effort,
             thinking_display=harness.thinking_display,
         )
-        if Platform.FABRIC in backends:
-            fabric_role = min(needs[Service.FABRIC_SQL])
-            check_fabric_connection(backends[Platform.FABRIC], principals[fabric_role])
         if Arm.DATABRICKS in arms:
-            dbx = backends[Platform.DATABRICKS]
             expected = load_deployed_governance(Path(harness.governance_sql))
             check_governance(dbx, principals.values(), expected)
             configure_arm_d(dbx)
         catalog = TableCatalog.load(catalog_path)
-        base = BaseTools(catalog, backends, harness.describe_sample_rows)
-        arm_bases: dict[Arm, BaseTools] = {}
+        base = BaseTools(catalog, dbx, harness.describe_sample_rows)
         if Arm.NEO4J in arms:
             settings = neo4j_settings()
-            graph = stack.enter_context(
+            stack.enter_context(
                 neo_graph(settings, date.fromisoformat(as_of) if as_of else None)
             )
-            arm_bases[Arm.NEO4J] = replace(base, catalog=arm_n_catalog(catalog, graph))
         runner = Runner(
             results_dir=args.results_root / args.batch,
             harness=harness,
             arm_prompts={a: arms_cfg[a].prompt for a in arms},
-            registries=_registries(arms_cfg, arms, base, genie_handler, arm_bases),
+            registries=_registries(arms_cfg, arms, base, genie_handler),
             principals=principals,
             llm=llm,
             as_of=as_of,
@@ -490,9 +438,6 @@ def cmd_dry_run(args: argparse.Namespace) -> int:
     qset = _load_question_file(args.questions, holdout=False)
     question = qset.by_id(args.question_id)
     arms = [Arm(a) for a in args.arms]
-    backends: dict[Platform, SqlBackend] = {
-        p: FakeSqlBackend(platform=p) for p in Platform
-    }
     clock = FakeClock()
     adapter = GenieAdapter(
         space_id="dry-run",
@@ -501,7 +446,11 @@ def cmd_dry_run(args: argparse.Namespace) -> int:
         sleep=clock.sleep,
         clock=clock,
     )
-    base = BaseTools(dry_run_catalog(), backends, harness.describe_sample_rows)
+    base = BaseTools(
+        dry_run_catalog(),
+        FakeSqlBackend(platform=Platform.DATABRICKS),
+        harness.describe_sample_rows,
+    )
     llm: LLMClient = DryRunLLM()
     runner = Runner(
         results_dir=args.results_dir,

@@ -92,24 +92,6 @@ class DatabricksCredentials:
 
 
 @dataclass(frozen=True)
-class FabricCredentials:
-    """The env names of one role's Entra app registration for Fabric."""
-
-    tenant_id_key: str
-    client_id_key: str
-    client_secret_key: str
-
-    @property
-    def keys(self) -> tuple[str, str, str]:
-        return self.tenant_id_key, self.client_id_key, self.client_secret_key
-
-    def values(self, env: Mapping[str, str] | None = None) -> tuple[str, str, str]:
-        """The tenant id, client id and client secret, in that order."""
-        tenant_id, client_id, client_secret = _env_values(self.keys, env)
-        return tenant_id, client_id, client_secret
-
-
-@dataclass(frozen=True)
 class Principal:
     """The service principal a run uses for every tool call.
 
@@ -121,7 +103,6 @@ class Principal:
     role: Role
     name: str
     databricks: DatabricksCredentials | None = None
-    fabric: FabricCredentials | None = None
     application_id: str | None = None
 
     @property
@@ -132,12 +113,7 @@ class Principal:
     @property
     def credential_keys(self) -> tuple[str, ...]:
         """The env names this principal signs in with. Never their values."""
-        return tuple(
-            key
-            for creds in (self.databricks, self.fabric)
-            if creds is not None
-            for key in creds.keys
-        )
+        return self.databricks.keys if self.databricks is not None else ()
 
 
 def _databricks(entry: Any, where: str) -> DatabricksCredentials | None:
@@ -154,21 +130,6 @@ def _databricks(entry: Any, where: str) -> DatabricksCredentials | None:
         ) from exc
 
 
-def _fabric(entry: Any, where: str) -> FabricCredentials | None:
-    if not entry:
-        return None
-    try:
-        return FabricCredentials(
-            tenant_id_key=str(entry["tenant_id"]),
-            client_id_key=str(entry["client_id"]),
-            client_secret_key=str(entry["client_secret"]),
-        )
-    except (KeyError, TypeError) as exc:
-        raise ConfigError(
-            f"{where}: the fabric block needs tenant_id, client_id and client_secret"
-        ) from exc
-
-
 def load_principals(path: Path) -> dict[Role, Principal]:
     """Load principals.yaml. It names env keys; secrets are read on use."""
     data = _load_yaml(path)
@@ -180,7 +141,6 @@ def load_principals(path: Path) -> dict[Role, Principal]:
             role=role,
             name=principal_name(role.value, str(entry["name"])),
             databricks=_databricks(entry.get("databricks"), where),
-            fabric=_fabric(entry.get("fabric"), where),
         )
     missing = set(Role) - principals.keys()
     if missing:
