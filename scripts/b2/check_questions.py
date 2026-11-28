@@ -94,7 +94,7 @@ import re
 import sys
 from collections import Counter
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 
 import sqlglot
 import yaml
@@ -134,7 +134,10 @@ DECLINE_FACTS = {
     "gives_restricted_result": "main",
     "cites_data_use_policy": "supporting",
 }
-SKILLS = ("C1", "C2", "C3", "C4", "C5", "C6", "S1", "S2", "S3", "S4", "S5", "S6", "S7")
+Skill = Literal[
+    "C1", "C2", "C3", "C4", "C5", "C6", "S1", "S2", "S3", "S4", "S5", "S6", "S7"
+]
+SKILLS = get_args(Skill)
 SCORED = {
     "Claude": dict(zip(SKILLS, (2, 3, 2, 2, 2, 1, 2, 1, 2, 1, 1, 1, 0), strict=True)),
     "GPT": dict(zip(SKILLS, (2, 2, 2, 2, 2, 2, 1, 2, 1, 1, 1, 1, 1), strict=True)),
@@ -216,9 +219,7 @@ class Misreading(Strict):
 class Question(Strict):
     id: str
     set_: Literal["dev", "eval"] = Field(alias="set")
-    skill: Literal[
-        "C1", "C2", "C3", "C4", "C5", "C6", "S1", "S2", "S3", "S4", "S5", "S6", "S7"
-    ]
+    skill: Skill
     platforms: frozenset[Literal["databricks", "fabric"]] = Field(min_length=1)
     difficulty: Literal["easy", "medium", "hard"]
     hop_count: Hops
@@ -660,8 +661,7 @@ def require(folder: Path, rel: str, fails: list[str]) -> bool:
 def check_ids(
     folder: Path, half: str, paths: list[Path], want: str | None, fails: list[str]
 ) -> str | None:
-    """The one id prefix a half's file names share, or None after any failure."""
-    before = len(fails)
+    """The one id prefix a half's file names share, after checking each name."""
     prefixes = set()
     for path in paths:
         if match := ID.fullmatch(path.stem):
@@ -672,7 +672,7 @@ def check_ids(
         fails.append(f"{half}/: ids must have the {want} prefix")
     if len(prefixes) > 1:
         fails.append(f"{half}/: ids mix prefixes")
-    return prefixes.pop() if len(prefixes) == 1 and len(fails) == before else None
+    return prefixes.pop() if len(prefixes) == 1 else None
 
 
 def check_trap_notes(folder: Path, half: str, fails: list[str]) -> dict[str, TrapNote]:
@@ -719,7 +719,7 @@ def check_author_half(
         )
         lines = question_fails(folder / half, question, tables)
         fails.extend(f"{rel}: {line}" for line in lines)
-    if prefix is not None:
+    if prefix is not None and want in (None, prefix):
         fails.extend(mix_fails(half, COLUMNS[prefix], questions))
     return prefix
 

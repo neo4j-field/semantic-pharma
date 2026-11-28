@@ -290,7 +290,11 @@ def test_a_missing_required_file_fails(folder: Path, missing: str, line: str) ->
         (lambda f: _question(f, "author", "GQ02"), ["author/: ids mix prefixes"]),
         (
             lambda f: _question(f, "author", "CQ25"),
-            ["author/questions/CQ25.yaml: name is not an id 01 to 24"],
+            [
+                "author/questions/CQ25.yaml: name is not an id 01 to 24",
+                "author/: scored C1: needs 2, has 3",
+                "author/: scored medium: needs 8, has 9",
+            ],
         ),
         (
             lambda f: _question(f, "author", "CQ02", id="CQ03"),
