@@ -20,7 +20,22 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 
 ## Open
 
+### BLK-17 2026-11-28T16:20:59Z C-1 extract: the lead's session has no Databricks settings
+
+- **What happened:** At 16:20:59Z the lead ran `uv run pharma-score extract --results-dir ~/projects/neo4j-field/semantic-pharma-b2-scratch/c1-rescore/B1 --schemas eval/b1_schemas --max-calls 180 < /dev/null`. It exited 2 before its first call with `Config error: environment variable DATABRICKS_HOST is not set`. No gateway call was made, so nothing was spent. The lead did not retry it another way.
+- **Why it is a hard limit:** By design no credentials are in reach of a session, and the lead never reads the settings files. Giving the extract its Databricks settings is the secrets limit.
+- **Effect:** C-1 cannot run. O-24, the measured spreads, waits on it. audit, scores and report follow extract, so they wait too.
+- **What goes on meanwhile:** Every other track. The C-3 live script bodies are being built in `x-live-ops`.
+- **Needs from the operator:** One of these:
+  1. The operator runs the four `pharma-score` steps on `c1-rescore/B1/` in their own shell, with `--max-calls 180` on extract, under the $100 cap. The lead then reads the outputs and writes the agreement table.
+  2. The operator starts the lead with the Databricks settings `pharma-score` needs already in its launch env, and the lead runs C-1 as written.
+  3. A ruling for a fixed live script that loads those settings the way the other live scripts do. The lead would brief it, and it needs its body approved.
+
+## Closed
+
 ### BLK-16 2026-11-28T16:17:39Z C-1 B1 re-score: no writable copy of the input
+
+**Closed 2026-11-28T16:20:59Z** by the lead, on the operator answer stamped 16:20Z. Option 1 is done: `c1-rescore/B1/` holds a writable copy of all 365 input files, identical to `c1-input/B1` by `diff -rq`. `c1-input/B1` stays read only. C-1 extract started at 16:20:59Z.
 
 - **What happened:** Each `pharma-score` step (extract, audit, scores, report) writes into its `--results-dir`. The BLK-12 input folder `~/projects/neo4j-field/semantic-pharma-b2-scratch/c1-input/B1/` is read only. At 15:58Z the lead's `cp -R c1-input/B1 c1-rescore/B1` was denied, and the lead did not retry it another way. `c1-rescore/` is still empty at 16:17Z. The allow list is a pinned setup file, so the lead does not add a copy rule.
 - **Effect:** C-1 cannot start. O-24, the measured spreads, waits on it.
