@@ -3,14 +3,15 @@
 One azure-core pipeline sends every call: ``RetryPolicy`` first, then a
 ``BearerTokenCredentialPolicy`` for the Fabric scope. Both come from an
 ``AzureAuth``, so tests pass a fake credential and a replay transport. Every
-URL must start with ``FABRIC_API/``, so a ``Location`` or ``continuationUri``
-on another host raises before the token is sent there. A POST or PATCH is
-retried only on a 429, since a retried create can run twice.
+URL must start with ``FABRIC_API/``, so a ``continuationUri`` on another host
+raises before the token is sent there. A POST or PATCH is retried only on a
+429, since a retried create can run twice.
 
 List calls follow ``continuationUri`` through ``azure.core.paging.ItemPaged``.
-A 202 is a long-running operation: the client polls its ``Location``, waits
-each ``Retry-After``, raises on ``Failed`` or after ``poll_timeout_s``, and
-reads ``/result`` only when asked. ``Retry-After`` counts only as whole
+A 202 is a long-running operation. The client polls the operation URL built
+from its ``x-ms-operation-id``, never its ``Location``. It waits each
+``Retry-After``, raises on ``Failed`` or after ``poll_timeout_s``, and reads
+``/result`` only when asked. ``Retry-After`` counts only as whole
 seconds, the one form Learn documents; any other value waits
 ``default_poll_s``. Retries and polls sleep through the injected ``sleep``,
 so tests never wait.
@@ -337,11 +338,11 @@ class FabricClient:
 
     def _wait(self, accepted: HttpResponse) -> str:
         """Poll a 202 to ``Succeeded`` and return its operation URL."""
-        location = accepted.headers.get("Location")
-        if not location:
+        if not (operation_id := accepted.headers.get("x-ms-operation-id")):
             raise FabricApiError(
-                f"{accepted.request.url} returned 202 with no Location"
+                f"{accepted.request.url} returned 202 with no x-ms-operation-id"
             )
+        location = f"{FABRIC_API}/operations/{operation_id}"
         deadline = self._pacing.clock() + self._pacing.poll_timeout_s
         response = accepted
         while True:
