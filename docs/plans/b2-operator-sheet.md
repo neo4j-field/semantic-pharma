@@ -82,6 +82,6 @@ grep -E '^[0-9a-f]{64}  ' docs/b2/approval.md < /dev/null | shasum -a 256 -c - |
   2. daz waits for a checkpoint where no builder, Codex run or CI wait is in flight, or for a real stage stop, then runs `launch.py stop`.
      **`launch.py stop`:** It kills `b2-lead` without waiting for running Codex runs or waits, so use it only while the lead waits on you.
   3. daz merges `op/b2-scope` into `b2` and pushes `b2`.
-  4. daz runs `launch.py resume`, or `next` if a stop marker exists. olliz is confirming whether resume checks the pins.
+  4. daz runs `launch.py start` first. It checks the new pins and starts the watcher, and it must print "lead: started before ...", never "refused". `resume` and `next` do not check pins (`launch.py:299-310`, `:330`). daz then runs `resume`, or `next` if a stop marker exists.
      `start` does not restart a lead started before (`launch.py:287`). Use `resume` from runbook section 5.2, `/opt/homebrew/bin/timeout 120 uv run python scripts/b2/launch.py resume < /dev/null`. Send the step 5 message only after `status` shows the lead alive.
   5. daz sends the lead the ruling file and the B-4 go in one tmux message. Round 2 of `op/b2-scope` closes BLK-5, so the Codex half can start too.
