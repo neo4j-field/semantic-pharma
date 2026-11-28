@@ -2,7 +2,10 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| `wp/r-go-rules` | R (B-9 go rules) | `docs/b2/briefs/r-go-rules.md` | `src/pharma_eval/scoring/`, `src/pharma_eval/agent/plan.py`, `docs/pipeline.md`, `docs/runbooks/eval-and-teardown.md` | sent back on budgets twice (not a round), tightening allowed at 23:12:59Z | e0cfb74 (unpushed) | 0 |
+| `wp/r-go-rules` | R (B-9 go rules) | `docs/b2/briefs/r-go-rules.md` | `src/pharma_eval/scoring/`, `src/pharma_eval/agent/plan.py`, `docs/pipeline.md`, `docs/runbooks/eval-and-teardown.md` | pushed, CI pending | 1a4fd84 | 0 |
+
+**Live:** BLK-29 closed at 23:33:04Z. The ic_goal rerun at 23:33Z hit PERMISSION_DENIED on the bench warehouse for both role principals, so it is a stop: BLK-30. The C-4 pilot has not started and waits on BLK-30.
+
 **Merged in O7:** `r-run-scripts` (B-10 run scripts, b2 93c5edc, 23:12:11Z), `x-dead-stubs` (B-10 Tests row, 23:23:06Z).
 
 **Merged in O6:**

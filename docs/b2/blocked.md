@@ -23,7 +23,27 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 
 ## Open
 
-### BLK-29 2026-11-28T21:55:50Z No role principal credentials in the live env
+### BLK-30 2026-11-28T23:33:40Z The role principals cannot use the bench warehouse
+
+**Hard limit:** a live action not on the approved list. A fix is a permission grant on a warehouse.
+
+**What happened:** At 23:33Z the lead reran `uv run python scripts/live/ic_goal_members.py < /dev/null` once on b2 2e46924, with CI green, after the BLK-29 answer. The script's own check passed: the endpoint is the bench warehouse 581c0f2b3ff0030c. Both principals then signed in, and the warehouse refused them:
+- `FIELD_SALES pharma-sp-field-sales`: `databricks connect: RequestError: ... PERMISSION_DENIED: <hidden> is not authorized to use this SQL Endpoint.`
+- `COMP_ANALYST pharma-sp-comp-analyst`: the same error.
+
+No SQL ran, and the script exited 1. The keys work, because the error comes after the sign-in. This is the first live failure after BLK-29, so under the operator's 23:33:04Z ruling it is a stop. The C-4 pilot has not started. The arms run as these principals, so it would fail the same way.
+
+**What the lead needs:** One of these.
+- (a) The four role service principals, `pharma-sp-field-sales`, `pharma-sp-comp-analyst`, `pharma-sp-market-access` and `pharma-sp-supply-planner`, get CAN_USE on the bench warehouse 581c0f2b3ff0030c from the operator. Then the operator writes a line here, and the lead reruns the ic_goal check once and starts the pilot if it passes.
+- (b) Another fix the operator names.
+
+**Goes on meanwhile:** `r-go-rules`, which is offline.
+
+ 2026-11-28T21:55:50Z No role principal credentials in the live env
+
+**Closed 2026-11-28T23:33:04Z** by the lead, on the operator's answer below.
+
+**Operator answer, logged 2026-11-28T23:33:04Z:** At 23:32:47Z the user added the eight role principal keys to `b2-live.env`: `PHARMA_DBX_{FIELD_SALES,COMP_ANALYST,MARKET_ACCESS,SUPPLY_PLANNER}_CLIENT_{ID,SECRET}`. The operator checked the names only. There are 8 of them, the file is mode 600, `DATABRICKS_HTTP_PATH` is not set, and nothing else changed. The lead reruns `ic_goal_members.py` once. If it passes, the lead starts the C-4 dev pilot through `scripts/live/bench.py` under the $15 cap. BLK-26 comes due before C-5 as planned. A first live failure is a stop.
 
 **Lead recheck, 2026-11-28T22:47:40Z:** The stage O7 kickoff came with no BLK-29 line. So the lead reran `uv run python scripts/live/ic_goal_members.py < /dev/null` once on b2 1d65200, with CI green. It refused again before it signed in: `credentials not set: PHARMA_DBX_FIELD_SALES_CLIENT_ID`. No SQL ran. BLK-29 is still open, and the lead does not try again until the operator writes here that the eight keys are in `b2-live.env`.
 
