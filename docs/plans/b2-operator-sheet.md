@@ -6,7 +6,7 @@ daz refreshes this sheet at each stage break. The full steps are in the [runbook
 
 ## Cheat sheet: stages and steps
 
-As of 2026-11-28 19:52Z, b2 at 061b978. The source is `docs/plans/fix-benchmarking-plan.md` on b2, and `docs/b2/audit-log.md` for entries newer than the plan's status line.
+As of 2026-11-28 20:09Z, b2 at 9d5a64f. The source is `docs/plans/fix-benchmarking-plan.md` on b2, and `docs/b2/audit-log.md` for entries newer than the plan's status line.
 
 O is offline and L is live. A stage is about 5 hours. At the end of each stage the lead writes `docs/b2/stages/stage-<name>.md`.
 
@@ -33,12 +33,12 @@ O is offline and L is live. A stage is about 5 hours. At the end of each stage t
 | B-5 | Change the semantic layers. | Done |
 | B-6 | B1 answer schemas. | Done |
 | B-7 | The new scorer. | Done |
-| B-8 | Same knowledge on every arm. | Part 5 is done on both arms, so no one-sided gap is left. B-8 stays open until the deploy fix shows whether arm D got any knowledge only from the knowledge pages. |
+| B-8 | Same knowledge on every arm. | In progress. No one-sided gap is left, and no knowledge reached arm D only through the knowledge pages. The 16 gaps left are open on both arms. The test half for arm D is next. |
 | B-9 | The runner and the report. | In progress, report tables left |
 | B-10 | Cleanup, one small branch per row. | In progress |
 | C-1 | Re-score B1 with the new scorer. | Done |
 | C-2 | Check that federation works, and how fast. | Done |
-| C-3 | Load the warehouses, deploy both layers, reset Aura, first live key check. | In progress. The reload and the Aura reset passed. The deploy failed at the knowledge pages, which the account does not have (BLK-23). It leaves the pages out, as B1 did, and reruns as its second and last attempt. |
+| C-3 | Load the warehouses, deploy both layers, reset Aura, first live key check. | In progress. The reload and the Aura reset passed. The deploy failed at the knowledge pages, which the account does not have (BLK-23). The fix that leaves them out, as B1 did, merged. The deploy reruns as its second and last attempt once b2 is green. |
 | C-4 | Dev pilot on the dev questions. | Pending |
 | C-5 | Seal the scored questions and record their hash. | Pending |
 | C-6 | Coverage check. | Removed |
