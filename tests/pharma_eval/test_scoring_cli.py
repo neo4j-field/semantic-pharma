@@ -48,19 +48,21 @@ def test_a_bad_key_never_shows_a_value(tmp_path: Path, doc: object, named: str) 
 
 
 TAGGED = "w_answerable skill skill platforms platforms platforms hop_count author "
-TAGGED += "hop_count tool_shaped tool_shaped"
-BAD = [None, None, 1, "fabric", [], ["aws"], 5, "AI", True, None, "yes"]
+TAGGED += "hop_count tool_shaped tool_shaped file file"
+BAD = [None, None, 1, "fabric", [], ["aws"], 5, "AI", True, None, "yes", "", "[a]"]
 
 
 @pytest.mark.parametrize(("tag", "bad"), [*zip(TAGGED.split(), BAD, strict=True)])
 def test_question_tags_need_every_tag(tmp_path: Path, tag: str, bad: object) -> None:
-    """S01 has a null tool_shaped. A bad of None leaves the tag out."""
+    """S01 has a null tool_shaped. A bad of None leaves the tag out. A bad file
+    text that is empty or a list is not a mapping."""
     good = TAGS["S01"].model_dump(mode="json")
     (tmp_path / "Q1.yaml").write_text(yaml.safe_dump(good))
     assert question_tags(tmp_path, ["Q1"]) == {"Q1": TAGS["S01"]}
     doc = {k: v for k, v in good.items() if k != tag}
     doc |= {} if bad is None else {tag: bad}
-    (tmp_path / "Q1.yaml").write_text(yaml.safe_dump(doc))
+    text = str(bad) if tag == "file" else yaml.safe_dump(doc)
+    (tmp_path / "Q1.yaml").write_text(text)
     with pytest.raises(ConfigError, match=rf"tags \['{tag}'\] are missing or wrong"):
         question_tags(tmp_path, ["Q1"])
 
