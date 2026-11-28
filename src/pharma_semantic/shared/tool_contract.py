@@ -117,14 +117,6 @@ ARM_N_TOOL_SCHEMAS: dict[str, ToolSchema] = {
             ["supplier_id"],
         ),
     ),
-    "get_lead_times": ToolSchema(
-        "Get the lead times from a material to a finished good at the distribution "
-        "centers.",
-        _object_schema(
-            {"material_id": {"type": "string"}, "finished_good": {"type": "string"}},
-            ["material_id", "finished_good"],
-        ),
-    ),
     "get_reference": ToolSchema(
         "Get a reference data set that the warehouses do not hold, optionally filtered "
         "by key.",
@@ -149,7 +141,9 @@ ARM_N_TOOL_SCHEMAS: dict[str, ToolSchema] = {
         ),
     ),
 }
-"""The arm N knowledge-layer tools. Arm D's mirrored UC functions reuse these."""
+"""The knowledge-layer tool inputs. Arm N registers get_context, get_reference and
+check_policy. trace_supply_exposure stays for arm D, whose UC function mirrors it.
+Arm D's mirrored UC functions reuse these."""
 
 ARM_D_FIXED_TOOL_SCHEMAS: dict[str, ToolSchema] = {
     "genie_ask": ToolSchema(
