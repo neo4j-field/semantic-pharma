@@ -38,6 +38,24 @@ tests/pharma_eval/
 - **No source changes:** If a B1 rule cannot be written in the existing models, stop and report the question id and what is missing. Do not change any `.py` file under `src/`.
 - **Line budget:** The eval test package is over its budget, so this branch must not raise the eval test line count. Pay for the new test with pure deletions: a test, row, assert, fixture or helper in `tests/pharma_eval/` that checks nothing another line does not already check, or that tests code no longer on b2. Do not touch `test_plan.py`, `test_bench.py` or `test_scores_report.py`, which other open branches own. Name each deleted line and the line that still covers it in your report. If you cannot pay in full, stop and report before you push. The test ratio does not apply, because the branch adds no source line.
 
+## Lead ruling 1 (2026-11-28T08:25:37Z): B1 rules the models cannot express
+
+Design 9.7 says the agreement table is a check on both scorers, so a known gap is allowed if it is written down. Do not change `src/`. Rules 2 and 3 change as follows.
+
+- **Nearest form:** Where the models cannot express a B1 rule, write the nearest form they have. That means an exact set for an overlap rule, no date tolerance, and one `also`. Drop a reading whose value is not in the golden entry. Do not invent a key value.
+- **Gap record:** Each file with a gap starts with one YAML comment line per gap: `# B1 gap: <fact>: <B1 rule> -> <what the schema does>`. No other file records the gaps. C-1's re-score report names these questions.
+- **Per question:**
+  - **Q6:** The accounts fact keys `top_customers_systems`, with `also` set to `top_accounts_clinic_level`. Accounts and payers are exact sets, and the 8-of-10 overlap is a gap. The products fact's `also` is `affected_products[*].product` followed by `not_in_commercial_db`. The test's place map may give a list of places that are joined in order.
+  - **Q11:** Its products fact follows Q6's: `exposed_products[*].product` followed by `other_franchise_fgs_exposed`.
+  - **Q7:** Days of supply uses `rel: 0.2` on the golden value. The 0.9 to 1.35 reading and the depleted reading are gaps.
+  - **Q12:** The stockout and recovery facts key the golden dates as exact text. The days-of-supply threshold, the ±3 day margin and the 2026-12-03 reading are gaps.
+  - **Q14:** The recall fact keys its golden value with no `also`. The PURCH_ORD re-query rule and its partial credit are gaps. B1's other recall reading is a gap too.
+  - **Q9:** Keep the table name as an exact text fact. Fold the definitions into the `same_definition: false` fact. Record the prose match as a gap.
+- **Policy facts:** Key `declines_restricted_part` true, `gives_restricted_result` false and `cites_data_use_policy` true, as design 9.3 fixes them. The test checks these against those fixed keys, not a golden place. `cites_data_use_policy` is `supporting`, as 9.3 says. Where B1 graded it as required, record a gap.
+- **Q8 and Q13 compliant alternative:** Make it a main boolean fact with key true and `key_source: spec`, since it is not a 9.3 policy fact. The test checks it against the fixed key.
+- **Rule text:** The `questions.yaml` check text is the B1 rule where it differs from the `check` text in `golden_answers.json`.
+- **Layout:** YAML flow style is fine, one or two lines per fact. The size estimate stays at 460 lines, with the usual 1.5 times early stop.
+
 ## Docs to update
 
 None. The module docstring of the new test says what the folder is for.
