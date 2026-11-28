@@ -6,7 +6,9 @@ seed, and writes the data set to data/ at the repo root. It loads no
 credentials and calls no live service.
 """
 
-import guard
+# Python puts this script's folder on sys.path, so guard imports by its bare
+# name. Mypy's package bases name it scripts.live.guard instead.
+import guard  # type: ignore[import-not-found]
 
 from pharma_data.generate import generate
 
