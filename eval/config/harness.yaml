@@ -23,9 +23,6 @@ databricks:
   http_path_env: DATABRICKS_HTTP_PATH
   warehouse_id_env: DATABRICKS_WAREHOUSE_ID
   genie_space_id_env: PHARMA_GENIE_SPACE_ID
-fabric:
-  server_env: FABRIC_SQL_ENDPOINT
-  database: SUPPLY_DEMO
 # Frozen original-level table metadata for describe_table and list_tables.
 # pharma_semantic.shared.contracts writes it.
 table_catalog: contracts/tables.json

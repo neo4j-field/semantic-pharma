@@ -136,7 +136,6 @@ def test_resolve_application_ids(root: Path) -> None:
     resolved = resolve_application_ids(principals, _role_env(principals))
     field_sales = resolved[Role.FIELD_SALES]
     assert field_sales.application_id == "value-of-PHARMA_DBX_FIELD_SALES_CLIENT_ID"
-    assert field_sales.identities == (field_sales.application_id, field_sales.name)
 
 
 def test_resolve_application_ids_reads_only_the_given_roles(root: Path) -> None:

@@ -7,10 +7,6 @@ pharma-eval manifest runs-local/manifest.json --holdout <sealed holdout folder>
 pharma-eval dry-run --results-dir /tmp/dry
 pharma-eval gateway-check [--dry-run]
 
-A bad option is a config error before anything connects. With --manifest, the run
-stops before any backend connects unless its inputs match the manifest
-(pharma_eval.agent.manifest), and every record holds the manifest hash.
-
 pharma-eval run and dry-run build a one-phase plan from their options, with one
 section per replicate, and run it in the plan's order (pharma_eval.agent.plan). A
 question file must sit under the option that matches its own holdout flag. A run

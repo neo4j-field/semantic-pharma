@@ -1,8 +1,8 @@
 """The one rule that tells an infrastructure failure from a model mistake.
 
 An infrastructure failure is a dropped connection, a timeout reaching the platform,
-an HTTP 5xx, a 429 that is still there after the client's own retries, a paused
-Fabric capacity, or a Databricks CLI token refresh that could not reach the network.
+an HTTP 5xx, a 429 that is still there after the client's own retries, or a
+Databricks CLI token refresh that could not reach the network.
 The tool raises InfraError, the registry lets it through, and the runner ends the
 run with infra_error set. Scoring leaves that run out, and the runner tries it again.
 
@@ -10,8 +10,8 @@ Everything else stays a tool error the model sees: bad SQL, an unknown table, a
 permission denial, a read-only guard rejection, a tool input error, or a statement
 that ran past the statement time limit.
 
-Every backend calls is_infra_failure: the Databricks and Fabric SQL backends that all
-three arms share, the Genie client, the arm D tools through the SQL backend, and the
+Every backend calls is_infra_failure: the Databricks SQL backend that all three arms
+share, the Genie client, the arm D tools through the SQL backend, and the
 arm N Neo4j tools. The model client raises LLMError for these failures, which the
 runner treats as infra. A request the AI Gateway refuses with any other 4xx raises
 LLMRequestError instead, and the batch stops. A 400 or 413 whose text says the prompt
@@ -28,27 +28,6 @@ from functools import cache
 # HTTP statuses that mean the platform failed, not the request.
 TOO_MANY_REQUESTS = 429
 SERVER_ERROR = 500
-
-# mssql-python names the SQLSTATE class in driver_error. These are the 08xxx
-# connection errors and HYT01. HYT00, "Timeout expired", is the statement time limit
-# and stays a tool error.
-MSSQL_LINK_ERRORS = frozenset(
-    {
-        "Client unable to establish connection",
-        "Connection not open",
-        "Server rejected the connection",
-        "Connection failure during transaction",
-        "Communication link failure",
-        "Connection timeout expired",
-    }
-)
-
-# Fabric refuses every connection and statement while its capacity is paused. The
-# driver reports that as "Syntax error or access violation", so only the server
-# text in ddbc_error tells it apart from a bad statement.
-FABRIC_CAPACITY_PAUSED = (
-    "Unable to complete the action because this Fabric capacity is currently not active"
-)
 
 # The Databricks SDK turns every failed `databricks auth token` call into a plain
 # IOError with this prefix, whatever the cause. The CLI is written in Go, so a network
@@ -132,27 +111,6 @@ def _http_status(exc: BaseException) -> int | None:
     return None
 
 
-def _mssql_link_error(exc: BaseException) -> bool:
-    try:
-        import mssql_python
-    except ImportError:
-        return False
-    return (
-        isinstance(exc, mssql_python.Error)
-        and getattr(exc, "driver_error", None) in MSSQL_LINK_ERRORS
-    )
-
-
-def _fabric_paused(exc: BaseException) -> bool:
-    try:
-        import mssql_python
-    except ImportError:
-        return False
-    return isinstance(exc, mssql_python.Error) and FABRIC_CAPACITY_PAUSED in str(
-        getattr(exc, "ddbc_error", "")
-    )
-
-
 def _cli_token_network_error(exc: BaseException) -> bool:
     if not isinstance(exc, OSError):
         return False
@@ -165,12 +123,7 @@ def _cli_token_network_error(exc: BaseException) -> bool:
 
 
 def _is_infra(exc: BaseException) -> bool:
-    if (
-        isinstance(exc, _network_types())
-        or _mssql_link_error(exc)
-        or _fabric_paused(exc)
-        or _cli_token_network_error(exc)
-    ):
+    if isinstance(exc, _network_types()) or _cli_token_network_error(exc):
         return True
     status = _http_status(exc)
     return status is not None and (

@@ -16,10 +16,10 @@ import pytest
 from pharma_eval.agent import cli
 from pharma_eval.agent.config import ConfigError, HarnessConfig, load_harness_config
 from pharma_eval.agent.manifest import (
+    Manifest,
     check_manifest,
     g6_mismatches,
     holdout_sha256,
-    load_manifest,
     write_manifest,
 )
 
@@ -88,11 +88,9 @@ def test_manifest_file_is_validated(
     path.write_text(json.dumps(data), encoding="utf-8")
     if field is not None:
         with pytest.raises(ConfigError, match=field):
-            load_manifest(path)
+            check_manifest(path, HARNESS, SPACE, tmp_path)
         return
-    manifest, digest = load_manifest(path)
-    assert json.loads(manifest.model_dump_json()) == MANIFEST
-    assert digest == hashlib.sha256(path.read_bytes()).hexdigest()
+    assert json.loads(Manifest.model_validate(data).model_dump_json()) == MANIFEST
 
 
 @pytest.mark.parametrize(
@@ -175,7 +173,7 @@ def test_manifest_is_written_only_for_a_clean_tree(
     path = repo.parent / "m.json"
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     assert check_manifest(path, harness, SPACE, repo) == digest
-    assert load_manifest(path)[0].holdout_dir == repo.parent / "holdout"
+    assert json.loads(path.read_text())["holdout_dir"] == str(repo.parent / "holdout")
     (repo / "src/a.py").write_text("b", encoding="utf-8")
     with pytest.raises(ConfigError) as stop:
         check_manifest(path, harness, SPACE, repo)

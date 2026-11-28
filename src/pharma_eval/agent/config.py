@@ -14,9 +14,7 @@ from pharma_eval.agent.config_common import ConfigError as ConfigError
 from pharma_eval.agent.config_common import _load_yaml
 from pharma_eval.agent.config_common import normalize_host as normalize_host
 from pharma_eval.agent.config_common import require_env as require_env
-from pharma_eval.agent.principals import CREDENTIALS_HINT as CREDENTIALS_HINT
 from pharma_eval.agent.principals import DATABRICKS_AUTH_TYPE as DATABRICKS_AUTH_TYPE
-from pharma_eval.agent.principals import DATABRICKS_HOST_ENV as DATABRICKS_HOST_ENV
 from pharma_eval.agent.principals import DatabricksCredentials as DatabricksCredentials
 from pharma_eval.agent.principals import Principal as Principal
 from pharma_eval.agent.principals import _unset
@@ -115,7 +113,6 @@ class HarnessConfig:
     llm: LLMSettings = field(default_factory=LLMSettings)
     prices: Prices = field(default_factory=Prices)
     databricks: dict[str, str] = field(default_factory=dict)
-    fabric: dict[str, str] = field(default_factory=dict)
     table_catalog: str = "contracts/tables.json"
     describe_sample_rows: int = 3
     # The deployed compile's governance, which the arm D guard checks.
@@ -196,7 +193,6 @@ def load_harness_config(path: Path) -> HarnessConfig:
         llm=LLMSettings(**data.get("llm", {})),
         prices=Prices(**data.get("prices", {})),
         databricks=dict(data.get("databricks", {})),
-        fabric=dict(data.get("fabric", {})),
         table_catalog=str(data.get("table_catalog", "contracts/tables.json")),
         describe_sample_rows=int(data.get("describe_sample_rows", 3)),
         governance_sql=str(data.get("governance_sql", DEPLOYED_GOVERNANCE_SQL)),

@@ -1,8 +1,5 @@
 """The input manifest: the commit, run setup, Genie space and holdout a run uses.
-
-A run stops with one line on the first difference, including any file outside docs/
-that differs from the commit or is untracked and not ignored. The manifest hash is
-the SHA-256 of the file's bytes."""
+The manifest hash is the SHA-256 of the file's bytes."""
 
 from __future__ import annotations
 
@@ -18,7 +15,7 @@ from pharma_eval.agent.config import ConfigError, HarnessConfig
 from pharma_eval.records import RunRecord
 
 FROZEN = ConfigDict(extra="forbid", frozen=True)
-OUTSIDE_DOCS = (":/", ":(top,exclude)docs")
+OUTSIDE_DOCS = ("--", ":/", ":(top,exclude)docs")
 
 
 def _absolute(path: Path) -> Path:
@@ -62,99 +59,67 @@ def holdout_sha256(folder: Path) -> str:
     if not folder.is_dir():
         raise ConfigError(f"manifest stop: holdout {folder} is not a folder")
     digest = hashlib.sha256()
-    files = {p.relative_to(folder).as_posix(): p for p in folder.rglob("*")}
-    for name in sorted(n for n, p in files.items() if p.is_file()):
-        data = files[name].read_bytes()
-        digest.update(f"{name}\0{len(data)}\0".encode())
-        digest.update(data)
+    files = sorted((p.relative_to(folder).as_posix(), p) for p in folder.rglob("*"))
+    for name, data in ((n, p.read_bytes()) for n, p in files if p.is_file()):
+        digest.update(f"{name}\0{len(data)}\0".encode() + data)
     return digest.hexdigest()
 
 
 def first_error(exc: ValidationError) -> str:
-    """The first failed field and its message, on one line."""
     error = exc.errors()[0]
     return f"{'.'.join(map(str, error['loc']))}: {error['msg']}"
 
 
-def load_manifest(path: Path) -> tuple[Manifest, str]:
-    """The manifest in path and the SHA-256 of its bytes."""
-    try:
-        data = path.read_bytes()
-    except OSError as exc:
-        raise ConfigError(f"manifest stop: cannot read {path}: {exc}") from exc
-    try:
-        return Manifest.model_validate_json(data), hashlib.sha256(data).hexdigest()
-    except ValidationError as exc:
-        raise ConfigError(f"manifest stop: {path} {first_error(exc)}") from exc
-
-
 def _git(root: Path, *args: str) -> list[str]:
-    try:
-        done = subprocess.run(  # noqa: S603
-            ["git", *args],  # noqa: S607
-            cwd=root,
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-    except subprocess.CalledProcessError as exc:
-        raise ConfigError(f"manifest stop: {exc}") from exc
-    return done.stdout.splitlines()
+    git = ["git", *args]
+    run = subprocess.run(git, cwd=root, capture_output=True, text=True, check=False)  # noqa: S603
+    if run.returncode:
+        raise ConfigError(f"manifest stop: git {args[0]}: {run.stderr.strip()}")
+    return run.stdout.splitlines()
 
 
-def tree_change(root: Path, commit: str) -> str | None:
-    """The stop for the first file outside docs/ that differs from commit, or is
+def _refuse_tree_changes(root: Path, commit: str) -> None:
+    """Stop on the first file outside docs/ that differs from commit or is
     untracked and not ignored."""
-    changed = _git(root, "diff", "--name-only", commit, "--", *OUTSIDE_DOCS)
-    others = ("--others", "--exclude-standard")
-    names = changed + _git(root, "ls-files", *others, "--", *OUTSIDE_DOCS)
-    return f"manifest stop: {names[0]} differs from commit {commit}" if names else None
-
-
-def _fields(manifest: Manifest) -> dict[str, object]:
-    data = manifest.model_dump()
-    setup = data.pop("run_setup")
-    return {**{f"run_setup.{k}": v for k, v in setup.items()}, **data}
+    names = _git(root, "diff", "--name-only", commit, *OUTSIDE_DOCS)
+    names += _git(root, "ls-files", "--others", "--exclude-standard", *OUTSIDE_DOCS)
+    if names:
+        raise ConfigError(f"manifest stop: {names[0]} differs from commit {commit}")
 
 
 def check_manifest(
     path: Path, harness: HarnessConfig, genie_space_id: str, root: Path
 ) -> str:
     """The manifest hash, once the run setup, the holdout and the tree match."""
-    manifest, digest = load_manifest(path)
-    current = manifest.model_copy(
-        update={
-            "run_setup": run_setup(harness),
-            "genie_space_id": genie_space_id,
-            "holdout_sha256": holdout_sha256(manifest.holdout_dir),
-        }
-    )
-    now = _fields(current)
-    for name, value in _fields(manifest).items():
-        if now[name] != value:
-            raise ConfigError(f"manifest stop: {name} differs from {path}")
-    if (reason := tree_change(root, manifest.commit)) is not None:
-        raise ConfigError(reason)
-    return digest
+    try:
+        data = path.read_bytes()
+        manifest = Manifest.model_validate_json(data)
+    except OSError as exc:
+        raise ConfigError(f"manifest stop: cannot read {path}: {exc}") from exc
+    except ValidationError as exc:
+        raise ConfigError(f"manifest stop: {path} {first_error(exc)}") from exc
+    recorded = {f"run_setup.{k}": v for k, v in manifest.run_setup} | dict(manifest)
+    current = {f"run_setup.{k}": v for k, v in run_setup(harness)} | {
+        "genie_space_id": genie_space_id,
+        "holdout_sha256": holdout_sha256(manifest.holdout_dir),
+    }
+    if changed := [k for k, v in current.items() if recorded[k] != v]:
+        raise ConfigError(f"manifest stop: {changed[0]} differs from {path}")
+    _refuse_tree_changes(root, manifest.commit)
+    return hashlib.sha256(data).hexdigest()
 
 
 def write_manifest(
-    path: Path,
-    harness: HarnessConfig,
-    genie_space_id: str,
-    holdout_dir: Path,
-    root: Path,
+    path: Path, harness: HarnessConfig, genie_space_id: str, holdout: Path, root: Path
 ) -> Manifest:
     """Write the manifest for HEAD. Refuses when the tree outside docs/ changed."""
     [commit] = _git(root, "rev-parse", "HEAD")
-    if (reason := tree_change(root, commit)) is not None:
-        raise ConfigError(reason)
-    holdout = holdout_dir.resolve()
+    _refuse_tree_changes(root, commit)
     manifest = Manifest(
         commit=commit,
         run_setup=run_setup(harness),
         genie_space_id=genie_space_id,
-        holdout_dir=holdout,
+        holdout_dir=holdout.resolve(),
         holdout_sha256=holdout_sha256(holdout),
     )
     path.write_text(manifest.model_dump_json(indent=1) + "\n", encoding="utf-8")
