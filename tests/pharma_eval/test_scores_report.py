@@ -846,59 +846,23 @@ def test_scores_has_no_no_checker_flag(
         ["scores", "--results-dir", "x", "--human", "h.csv"],
         ["scores", "--results-dir", "x", "--human-key", "k.csv"],
         ["report", "--results-dir", "x", "--human-key", "k.csv"],
+        ["replay-grader", "--original-dir", "x"],
     ],
-    ids=["sample-human", "scores --human", "scores --human-key", "report --human-key"],
+    ids=[
+        "sample-human",
+        "scores --human",
+        "scores --human-key",
+        "report --human-key",
+        "replay-grader",
+    ],
 )
-def test_human_review_commands_and_flags_are_gone(
+def test_removed_commands_and_flags_are_gone(
     args: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
     with pytest.raises(SystemExit) as caught:
         score_main(args)
     assert caught.value.code == 2
     assert "usage:" in capsys.readouterr().err
-
-
-def test_scores_ignores_old_human_review_files_and_leaves_them(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """Old batches keep human_review.csv and its key. scores reads neither,
-    names both in one note, prints none of their values and leaves them."""
-    args = _graded_batch(tmp_path)
-    review = tmp_path / "human_review.csv"
-    review.write_text("review_id,human_score\nR001,0.0\n")
-    key = tmp_path / "human_review_key.csv"
-    key.write_text("review_id,run_id\nR001,B1_W_Q1_r1\n")
-    assert score_main(args) == 0
-    err = capsys.readouterr().err
-    assert err.count("note:") == 1
-    assert (
-        f"note: scores ignores human_review.csv, human_review_key.csv in {tmp_path}"
-        in err
-    )
-    assert "R001" not in err
-    assert review.exists() and key.exists()
-    rows = {r["run_id"]: r for r in read_scores(tmp_path / "scores.csv")}
-    assert rows["B1_W_Q1_r1"]["score"] == "1.0"
-    assert "human_score" not in rows["B1_W_Q1_r1"]
-
-
-def test_scores_ignores_old_check_and_fact_grade_files_with_one_note(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """Old batches keep checks.jsonl and fact_grades.jsonl. scores reads
-    neither, says so once and prints none of their values."""
-    args = _graded_batch(tmp_path)
-    (tmp_path / "checks.jsonl").write_text('{"run_id": "B1_W_Q1_r1", "score": 0.0}\n')
-    (tmp_path / "fact_grades.jsonl").write_text('{"run_id": "B1_W_Q1_r1"}\n')
-    assert score_main(args) == 0
-    err = capsys.readouterr().err
-    assert err.count("note:") == 1
-    assert f"note: scores ignores checks.jsonl, fact_grades.jsonl in {tmp_path}" in err
-    rows = {r["run_id"]: r for r in read_scores(tmp_path / "scores.csv")}
-    assert (rows["B1_W_Q1_r1"]["score"], rows["B1_W_Q1_r1"]["grader_score"]) == (
-        "1.0",
-        "1.0",
-    )
 
 
 @pytest.mark.parametrize(

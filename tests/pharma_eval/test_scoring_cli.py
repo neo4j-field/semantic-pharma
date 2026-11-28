@@ -6,9 +6,11 @@ from pathlib import Path
 
 import pytest
 
+from pharma_eval.agent.config import ConfigError
 from pharma_eval.records import append_run
 from pharma_eval.scoring import cli as score_cli
 from pharma_eval.scoring.cli import main as score_main
+from pharma_eval.scoring.scoring_files import load_key_with_manifest
 
 from .scores_fixtures import _record
 
@@ -133,3 +135,51 @@ def test_scoring_refuses_key_for_a_different_manifest(
     assert score_main(_grade_args(root, tmp_path)) == 2
     assert "manifest_hash" in capsys.readouterr().err
     assert not (tmp_path / "grades.jsonl").exists()
+
+
+KEY_TEXT = "KEY-TEXT-7"
+
+
+@pytest.mark.parametrize(
+    ("bad", "qid"),
+    [
+        ({"H7": None}, "H7"),
+        ({"H8": {"answr": {"value": KEY_TEXT}}}, "H8"),
+        ({"H9": KEY_TEXT}, "H9"),
+    ],
+    ids=["null entry", "no answer field", "entry not an object"],
+)
+def test_a_bad_key_entry_is_a_config_error_with_no_key_values(
+    tmp_path: Path, bad: dict[str, object], qid: str
+) -> None:
+    """The error names the file and the question only. A key value, in the bad
+    entry or a good one, never reaches the message or a chained exception."""
+    path = tmp_path / "key.json"
+    answers = {"Q1": {"answer": {"value": KEY_TEXT}}, **bad}
+    path.write_text(json.dumps({"manifest_hash": "h", "answers": answers}))
+    with pytest.raises(ConfigError) as caught:
+        load_key_with_manifest(path)
+    message = str(caught.value)
+    assert str(path) in message
+    assert f"[{qid!r}]" in message
+    assert "Q1" not in message
+    assert KEY_TEXT not in message
+    assert caught.value.__cause__ is None
+    assert caught.value.__suppress_context__
+
+
+def test_a_key_document_with_no_answers_is_a_config_error(tmp_path: Path) -> None:
+    path = tmp_path / "key.json"
+    path.write_text(json.dumps({"manifest_hash": "h", "answer": {}}))
+    with pytest.raises(ConfigError, match="answers"):
+        load_key_with_manifest(path)
+
+
+def test_a_null_answer_loads_as_none(tmp_path: Path) -> None:
+    """A null answer field is a present entry. run_facts refuses it with its own
+    error that names the question."""
+    path = tmp_path / "key.json"
+    path.write_text(
+        json.dumps({"manifest_hash": "h", "answers": {"H7": {"answer": None}}})
+    )
+    assert load_key_with_manifest(path) == ({"H7": None}, "h")
