@@ -76,7 +76,7 @@ def _refuse() -> None:
 @pytest.mark.parametrize(
     ("guard", "id_text", "message"),
     [
-        (_refuse, DB_ID, "refused"),
+        (_refuse, None, "live script refused"),
         (None, None, "does not exist"),
         (None, " \n", "empty"),
     ],
