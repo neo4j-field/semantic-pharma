@@ -175,7 +175,6 @@ uv run pharma-score report --results-dir eval/results/B1
 - **Audit:** `audit` runs the governance auditor and writes `audit.jsonl`. `--query-history-csv` adds platform query history.
 - **Scores:** `scores` merges runs, grades, audits and the answer key into `scores.csv`. The final score is the grader score, lowered to 0.5 when the run breaks a SQL rule in its answer key entry. Every completed run needs a `grades.jsonl` row.
 - **Report:** `report` writes `report.md` with per-arm and per-category tables and bootstrap intervals. The defaults are 10,000 resamples and seed 0.
-- **Replays:** `replay-grader` runs the experiment 1 transcripts through the new grader.
 - **Gate:** `scores.csv` must hold every expected row. Every row's manifest hash and layer snapshot must match the freeze.
 
 ## 7. Write-up

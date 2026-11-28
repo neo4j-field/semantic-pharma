@@ -26,7 +26,7 @@ from pharma_eval.records import (
 from pharma_eval.scoring import cli as score_cli
 from pharma_eval.scoring.cli import main as score_main
 from pharma_eval.scoring.grader import Grader
-from pharma_eval.scoring.replay import load_answer_key
+from pharma_eval.scoring.scoring_files import load_key_with_manifest
 from pharma_eval.scoring.sql_facts import RunFactKey, run_facts
 from pharma_semantic.shared.tool_contract import Platform
 
@@ -191,9 +191,8 @@ def _eval_prompt(
     question = load_questions(root / "eval/questions/questions.yaml").by_id(
         record.question_id
     )
-    entry = load_answer_key(root / "eval/golden/golden_answers.json")[
-        record.question_id
-    ]
+    key, _ = load_key_with_manifest(root / "eval/golden/golden_answers.json")
+    entry = key[record.question_id]
     grader = Grader.from_dir(ScriptedLLM([]), root / "eval/grader")
     return sent, grader.prompt(question.question, question.check, entry, ANSWER)
 
@@ -205,9 +204,8 @@ def test_an_eval_question_gets_its_must_not_use_facts(
 ) -> None:
     """An eval question gets the run facts in the same words as a holdout one,
     with no SQL, after the check rule."""
-    tables = load_answer_key(root / "eval/golden/golden_answers.json")[qid][
-        "must_not_use"
-    ]
+    key, _ = load_key_with_manifest(root / "eval/golden/golden_answers.json")
+    tables = key[qid]["must_not_use"]
     assert tables
     sql = [
         _statement("run_sql", f"SELECT n_{i} FROM {t}") for i, t in enumerate(tables)
@@ -248,7 +246,7 @@ def test_q14_gets_a_fact_for_its_fresh_query_of_the_po_table(
 ) -> None:
     """Q14's key names the tables a fresh query reads, in fresh_query_tables. The
     grader learns whether the run read them."""
-    entry = load_answer_key(root / "eval/golden/golden_answers.json")["Q14"]
+    entry = load_key_with_manifest(root / "eval/golden/golden_answers.json")[0]["Q14"]
     assert entry["fresh_query_tables"] == [PURCH_ORD]
     statements = [] if sql is None else [_statement("run_sql", sql)]
     record = _record("B1_W_Q14_r1", "Q14", statements, holdout=False)
