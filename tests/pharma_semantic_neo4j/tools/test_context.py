@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 from datetime import date
+from typing import Any
+
+import pytest
 
 from pharma_semantic.neo4j.tools import (
     NeoTools,
@@ -15,6 +18,7 @@ from .conftest import (
     CONTEXT_KEYS,
     CONTEXT_POLICY_KEYS,
     DECISION_KEYS,
+    OLD_SALES,
     POLICIES,
     ok,
     term,
@@ -203,6 +207,22 @@ def test_context_policies_list_only_the_context_tables_columns() -> None:
     (policy,) = context_policies([mask], tables, "R")
     assert policy["tables"] == ["pharma_demo.contracts.rebate"]
     assert policy["columns"] == [rebate]
+
+
+@pytest.mark.parametrize(
+    ("policy", "tables", "listed"),
+    [
+        (POLICIES[2], [OLD_SALES], [([OLD_SALES["table"]], [OLD_SALES])]),
+        (POLICIES[2], [], [([], [OLD_SALES])]),
+        (POLICIES[3], [], []),
+        (POLICIES[4], [], [([], [])]),
+    ],
+)
+def test_context_policies_always_list_status_scoped_policies(
+    policy: dict[str, Any], tables: list[dict[str, str]], listed: list[Any]
+) -> None:
+    out = context_policies([policy], tables, "R")
+    assert [(p["tables"], p["status_tables"]) for p in out] == listed
 
 
 def test_get_context_returns_policies_and_unratified_metrics() -> None:
