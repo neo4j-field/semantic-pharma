@@ -78,6 +78,7 @@ def ok(out: ToolResult) -> Any:
     return out.result
 
 
+OLD_SALES = {"table": "pharma_demo.sandbox.old_sales", "status": "deprecated"}
 POLICIES: list[dict[str, Any]] = [
     {
         "policy": "POL-DUA-01",
@@ -90,6 +91,7 @@ POLICIES: list[dict[str, Any]] = [
         "table_status": None,
         "tables": ["pharma_demo.raw_3p.pathpt_lvl"],
         "columns": [],
+        "status_tables": [],
         "applies_to": ["COMP_ANALYST", "FIELD_SALES"],
         "permits": [],
     },
@@ -104,6 +106,7 @@ POLICIES: list[dict[str, Any]] = [
         "table_status": None,
         "tables": [],
         "columns": [{"table": "pharma_demo.raw_3p.pathpt_lvl", "column": "pat_id"}],
+        "status_tables": [],
         "applies_to": ["COMP_ANALYST", "MARKET_ACCESS"],
         "permits": [],
     },
@@ -118,6 +121,7 @@ POLICIES: list[dict[str, Any]] = [
         "table_status": ["deprecated"],
         "tables": [],
         "columns": [],
+        "status_tables": [OLD_SALES],
         "applies_to": ["COMP_ANALYST", "MARKET_ACCESS"],
         "permits": [],
     },
@@ -132,6 +136,7 @@ POLICIES: list[dict[str, Any]] = [
         "table_status": None,
         "tables": ["pharma_demo.contracts.rebate"],
         "columns": [],
+        "status_tables": [],
         "applies_to": ["COMP_ANALYST", "MARKET_ACCESS"],
         "permits": ["MARKET_ACCESS"],
     },
@@ -146,6 +151,7 @@ POLICIES: list[dict[str, Any]] = [
         "table_status": None,
         "tables": [],
         "columns": [],
+        "status_tables": [],
         "applies_to": ["COMP_ANALYST"],
         "permits": [],
     },
