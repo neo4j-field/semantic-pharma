@@ -20,9 +20,31 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 
 ## Open
 
-None.
+### BLK-9 2026-11-28T08:06:37Z Leak scan (R12): no allow rule to run it
+
+- **What happened:** R12 says the lead runs the new leak scan at the tag. It lands as `scripts/b2/leak_scan.py` on `wp/s-leak-scan`, run as `uv run python scripts/b2/leak_scan.py --schemas <folder> < /dev/null`. `.claude/settings.json` allows only the fixed `scripts/b2/` scripts. The guard's fixed script list at `.claude/hooks/guard_rules.py:195` also leaves it out. Both are pinned setup files, so the lead does not edit them.
+- **Effect:** Nothing is blocked now. The branch builds and merges as normal. Without the rule, the scan cannot run at the tag, and the tag waits on it.
+- **What goes on meanwhile:** Every track.
+- **Needs from the operator:** Add `Bash(uv run python scripts/b2/leak_scan.py *)` to the allow list, and `leak_scan` to the guard's fixed script list, in the next kit fix before the tag.
+- **Operator answer, 2026-11-28T08:16Z:** The operator is taking the allow rule and the guard list entry to the user. They go in the next kit fix before the tag, so work goes on. The entry stays open until that kit fix lands.
+
+### BLK-10 2026-11-28T08:14:48Z Codex read check FLAGGED after authoring run 1
+
+- **What happened:** The Codex authoring run (author mode, brief `briefs/author-2.md`, started 08:03:03Z) exited 0, so the question validator passed on the GPT half. Then `scripts/b2/codex-readcheck.sh < /dev/null` exited 1 with `FLAGGED: 2 reads in 225 files`. Both flagged lines say `names .env`:
+  - `semantic-pharma-b2-sealed/codex-home/sessions/2026/11/28/rollout-2026-11-28T01-03-05-01a2212d-e2cc-7502-869d-18625cd799fb.jsonl`. Its time, 01:03Z, is before this run, so it may be an older Codex session.
+  - `semantic-pharma-b2-sealed/codex-logs/author-20261128T080303Z.jsonl`, the log of this run.
+- **What the lead did not do:** The lead did not open, grep or cat either log, because they hold question text. It does not know whether Codex read a `.env` file or only named one.
+- **Effect:** The GPT half pauses. The lead starts no Codex run, does not use the GPT half's files for trap notes or keying, and copies no GPT question text into the key checker's inbox until the operator answers. Authoring run 1 is counted as used: attempt 1 of 2, exit 0.
+- **What goes on meanwhile:** The Claude author, every offline track and the C-2 rerun.
+- **Needs from the operator:** Check both logs for what was read and whether any secret value appears in them. Then say whether the GPT half from this run stands, or whether it is set aside and authoring runs again on the retry attempt. Say also whether the old 01:03Z session file should stay in the sealed area.
 
 ## Closed
+
+### BLK-8 2026-11-28T08:00:31Z C-2 federation check: the Genie space is not found
+
+- **What happened:** `uv run python scripts/live/federation_check.py < /dev/null` at b2 af6e9ce exited 1. It printed "federation check could not sign in: Space with id 01f1eaf7c4f914bfb371ea48dd80df98 not found". The error comes from the read-only checks before any work, at `scripts/live/federation_check.py:366-371`. Sign-in passed. The warehouse check passed, or it would have failed first. Then `genie.get_space` did not find the space.
+- **Effect:** No warehouse query and no Genie question ran, so the lead does not count this as the first failure of a live step. C-2 waited. C-3 waits on C-2 anyway.
+- **Operator answer, 2026-11-28T08:16Z:** The operator settings file named no Databricks profile, so the check signed in with the default profile, which is a different workspace. The warehouse step only checks when `DATABRICKS_WAREHOUSE_NAME` is set, so it passed without finding the warehouse. The operator added `DATABRICKS_CONFIG_PROFILE=azure-rk-knight` to the settings file. The operator checked, read only, that on that profile the space `01f1eaf7c4f914bfb371ea48dd80df98` exists and runs on `581c0f2b3ff0030c` (pharma-b2-bench). The lead runs the same command once more. If it fails again, the lead logs a new BLK and does not retry.
 
 **Operator answer for BLK-5, BLK-6 and BLK-7, 2026-11-28T07:58Z:** The kit merge is done. `op/b2-scope` at 08a129a merged into b2 as f1a5c35. (1) Codex now runs directly on the operator's ChatGPT login with gpt-6-sol at effort high. No ug and no Databricks auth are in its path. (2) The lead's environment now has `PHARMA_ENV_FILE` pointing at the operator settings file. That file holds `DATABRICKS_WAREHOUSE_ID`, the benchmark warehouse `581c0f2b3ff0030c`, and `PHARMA_GENIE_SPACE_ID` `01f1eaf7c4f914bfb371ea48dd80df98`. (3) `duck` is allowed in the import list of `tests/scripts/test_b2_duck.py`. The ruling file `docs/b2/inputs/scope-1128/scope-1128.md` is committed unchanged on b2.
 
