@@ -56,6 +56,7 @@
 - 2026-11-28T01:42:00Z b2 aabde3b CI run 46093954621 green. Lead docs pushed as b2 3950ffd.
 - 2026-11-28T01:42:00Z wp/s-compare round 1 review of 878a98b: CHANGES REQUESTED, 2 medium and 1 low (lookup takes any sqlglot Command, a lookup matches the short table name, `KeyValue` lists lack `date`). Sent word for word as fix round 2, the last, with a `git merge b2`. Two reviewer commands were denied (`git grep` with an `eval` pathspec, `git merge-tree`) and not retried.
 - 2026-11-28T01:43:23Z l-certified-sql brief: `eval/config/arms.yaml` and `eval/grader/scrub.yaml` added to its paths on the builder's report. Arm D lists `uc_get_lead_times`, which rule 5 removes, and the tool tests pin `TOOL_NAMES` to that list. No open branch owns either file. Planned names: UC functions `trace_supply_exposure` and `shortest_bom_path`, arm D tools `uc_trace_supply_exposure` and `uc_shortest_bom_path`.
+- 2026-11-28T01:46:41Z l-certified-sql builder's `rm` of its own untracked probe test file was denied and not retried. BLK-4 opened. The builder finishes and pushes, and the return check waits on the file's removal.
 
 ## Later
 

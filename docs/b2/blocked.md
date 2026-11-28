@@ -16,6 +16,14 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 
 ## Open
 
+### BLK-4 2026-11-28T01:46:41Z A builder cannot delete its own untracked probe file
+
+- **What happened:** The `l-certified-sql` builder made an untracked test file, `tests/pharma_semantic_databricks/test_zz_probe.py`, in its own worktree `~/projects/neo4j-field/semantic-pharma-b2-wp/agent-a000e074cc50a3827`, to try sqlglot because open `uv run python` is blocked. `rm` of that file was denied in dontAsk mode. The builder did not try another way, and the lead does not delete it for the builder.
+- **Effect:** The file makes `git status --porcelain` dirty, so that worktree's fast check cannot report `tree: clean` and `CLEAN`. The file is never committed, so the pushed tip and its CI run do not include it.
+- **Ruling meanwhile:** The builder finishes, commits by path, pushes and waits for CI. The branch's local return check waits on this entry. Builders are told to make no probe files in their worktrees from now on.
+- **Known gap:** Builders can create files they cannot delete. A setup change to allow `rm` of an untracked file inside a builder's own worktree, or a different route for probes, is the operator's call.
+- **Needs from the operator:** Delete that one file, then the builder reruns the fast check. Or allow builders to remove their own untracked files.
+
 ### BLK-2 2026-11-28T00:30:50Z No session can edit `.pre-commit-config.yaml`
 
 - **What happened:** The `x-record-azure-fixtures` builder's Edit of `.pre-commit-config.yaml` in its own worktree was denied in dontAsk mode. The file is not pinned in `docs/b2/approval.md`, and no deny rule or hook names it. So the denial most likely comes from Claude Code's built-in protection of files that run code. The builder did not try another way.
