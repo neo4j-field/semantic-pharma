@@ -59,7 +59,7 @@ def test_holdout_file_is_refused_as_eval_or_dev_questions(
     with pytest.raises(QuestionSetError, match="is a holdout file"):
         load_questions(holdout, holdout=False)
     with pytest.raises(ConfigError, match="is a holdout file"):
-        cli.load_question_files([holdout], [])
+        cli.load_question_sets([holdout], [])
     code = cli.main(
         [
             *("dry-run", "--questions", str(holdout), "--question-id", "H1"),
@@ -76,7 +76,7 @@ def test_file_without_the_flag_is_refused_as_holdout_questions(root: Path) -> No
     with pytest.raises(QuestionSetError, match="not a holdout file"):
         load_questions(evals, holdout=True)
     with pytest.raises(ConfigError, match="not a holdout file"):
-        cli.load_question_files([evals], [dev])
+        cli.load_question_sets([evals], [dev])
     # Without an expectation the loader takes the file's own flag.
     assert load_questions(root / "eval/questions/holdout.yaml").holdout
     assert not load_questions(evals).holdout

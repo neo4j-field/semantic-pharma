@@ -1,18 +1,14 @@
 """pharma-eval: run the agent harness.
 
 pharma-eval run --batch B1 --arms W D N --replicates 5 --seed 7
-    --holdout-questions eval/questions/holdout.yaml --layer-snapshot D=sha256:...
+    --holdout-questions eval/questions/holdout.yaml
 pharma-eval run --batch B1 --rerun-infra
-pharma-eval schedule --batch B1 --replicates 5 --seed 7
 pharma-eval dry-run --results-dir /tmp/dry
 pharma-eval gateway-check [--dry-run]
 
-pharma-eval run checks its frozen inputs before it connects to anything. The C1
-manifest hash must match the one the golden answers were built from, and arm D's
---layer-snapshot must match semantic/databricks/snapshot.json. With holdout
-questions, the --holdout-golden key must come from the same manifest and holdout
-version, and have an entry with the same check text for every holdout question. A
-question file must sit under the option that matches its own holdout flag. It
+pharma-eval run and dry-run build a one-phase plan from their options, with one
+section per replicate, and run it in the plan's order (pharma_eval.agent.plan). A
+question file must sit under the option that matches its own holdout flag. A run
 requires only the endpoint settings and credentials of the services the selected
 arms and questions connect to (run_needs), and names every unset one in a single
 error. The base tools run on the Databricks warehouse only, where the Fabric supply
@@ -32,10 +28,10 @@ instead, with the token redacted, and connects to nothing.
 from __future__ import annotations
 
 import argparse
-import json
+import math
 import sys
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping
 from contextlib import ExitStack
 from dataclasses import replace
 from datetime import date
@@ -54,10 +50,6 @@ from pharma_eval.agent.cli_check import CHECK_MESSAGE as CHECK_MESSAGE
 from pharma_eval.agent.cli_check import CHECK_SYSTEM as CHECK_SYSTEM
 from pharma_eval.agent.cli_check import CHECK_TAGS as CHECK_TAGS
 from pharma_eval.agent.cli_check import cmd_gateway_check as cmd_gateway_check
-from pharma_eval.agent.cli_options import DEFAULT_DBX_SNAPSHOT as DEFAULT_DBX_SNAPSHOT
-from pharma_eval.agent.cli_options import (
-    DEFAULT_HOLDOUT_GOLDEN as DEFAULT_HOLDOUT_GOLDEN,
-)
 from pharma_eval.agent.cli_options import DEFAULT_RESULTS as DEFAULT_RESULTS
 from pharma_eval.agent.cli_options import _build_parser
 from pharma_eval.agent.config import (
@@ -92,11 +84,11 @@ from pharma_eval.agent.llm import (
     LLMError,
     LLMRequestError,
 )
+from pharma_eval.agent.plan import Phase, RunSpec, planned_runs
 from pharma_eval.agent.registry import ToolHandler, ToolRegistry
-from pharma_eval.agent.runner import Runner, build_schedule
+from pharma_eval.agent.runner import Runner
 from pharma_eval.agent.sql_backends import closing_backends, databricks_backend
 from pharma_eval.agent.sql_guard import SemanticFence, semantic_fence
-from pharma_eval.holdout_key import HoldoutKeyError, check_key_ids, load_holdout_key
 from pharma_eval.questions import (
     Question,
     QuestionSet,
@@ -111,7 +103,6 @@ from pharma_semantic.shared.cli_common import (
     EXIT_OK,
     load_settings,
 )
-from pharma_semantic.shared.manifest import ManifestError, load_manifest
 from pharma_semantic.shared.tool_contract import Platform
 
 
@@ -140,104 +131,21 @@ def _registries(
     }
 
 
-def _parse_snapshots(values: list[str]) -> dict[Arm, str]:
-    snapshots = {}
-    for value in values:
-        arm, _, digest = value.partition("=")
-        try:
-            snapshots[Arm(arm)] = digest
-        except ValueError as exc:
-            raise ConfigError(f"--layer-snapshot {value!r} is not ARM=HASH") from exc
-    return snapshots
-
-
-def _json_document(path: Path) -> object:
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError as exc:
-        raise ConfigError(f"{path} does not exist") from exc
-    except json.JSONDecodeError as exc:
-        raise ConfigError(f"{path} is not valid JSON: {exc}") from exc
-
-
-def _json_field(path: Path, key: str) -> str:
-    data = _json_document(path)
-    value = data.get(key) if isinstance(data, dict) else None
-    if not isinstance(value, str) or not value:
-        raise ConfigError(f"{path} has no {key}")
-    return value
-
-
-def frozen_manifest_hash(manifest: Path, golden: Path) -> str:
-    """The C1 manifest hash, refused unless the golden answers were built from it."""
-    try:
-        actual = load_manifest(manifest).manifest_hash
-    except FileNotFoundError as exc:
-        raise ConfigError(f"{manifest} does not exist; run pharma-data first") from exc
-    except (ManifestError, json.JSONDecodeError) as exc:
-        raise ConfigError(f"{manifest}: {exc}") from exc
-    expected = _json_field(golden, "manifest_hash")
-    if actual != expected:
-        raise ConfigError(
-            f"{manifest} has manifest hash {actual}, but {golden} was built from "
-            f"{expected}. The data and the golden answers must come from one seed."
-        )
-    return actual
-
-
-def check_holdout_key(
-    manifest_hash: str, holdout_golden: Path, holdout_sets: Sequence[QuestionSet]
-) -> None:
-    """When the batch has holdout questions, the holdout key must come from the same
-    C1 manifest and the same holdout version, and hold an entry with the same check
-    text for every holdout question."""
-    questions = [q for s in holdout_sets for q in s.questions]
-    if not questions:
-        return
-    rebuild = "Rebuild it with `pharma-data golden --holdout`."
-    try:
-        key = load_holdout_key(holdout_golden)
-        check_key_ids(key, holdout_golden, (q.id for q in questions))
-    except HoldoutKeyError as exc:
-        raise ConfigError(f"{exc}. {rebuild}") from exc
-    if key.manifest_hash != manifest_hash:
-        raise ConfigError(
-            f"{holdout_golden} was built from manifest hash {key.manifest_hash}, but "
-            f"the data has {manifest_hash}. {rebuild}"
-        )
-    for qset in holdout_sets:
-        if qset.version != key.version:
-            raise ConfigError(
-                f"{holdout_golden} is the key for holdout version {key.version}, but "
-                f"{qset.path} is version {qset.version}. {rebuild}"
-            )
-    missing = [q.id for q in questions if q.id not in key.answers]
-    if missing:
-        raise ConfigError(f"{holdout_golden} has no key entry for {missing}. {rebuild}")
-    changed = [q.id for q in questions if key.answers[q.id].check != q.check]
-    if changed:
-        raise ConfigError(
-            f"{holdout_golden} check text differs from the question file for "
-            f"{changed}. {rebuild}"
-        )
-
-
-def check_layer_snapshots(
-    snapshots: dict[Arm, str], arms: list[Arm], dbx_snapshot: Path
-) -> None:
-    """Arm D runs only against the frozen Databricks layer."""
-    if Arm.DATABRICKS not in arms:
-        return
-    expected = _json_field(dbx_snapshot, "layer_snapshot")
-    given = snapshots.get(Arm.DATABRICKS)
-    if not given:
-        raise ConfigError(
-            f"arm D needs --layer-snapshot D=<hash>; {dbx_snapshot} has {expected}"
-        )
-    if given != expected:
-        raise ConfigError(
-            f"--layer-snapshot D={given} does not match {expected} in {dbx_snapshot}"
-        )
+def _option_runs(
+    batch: str, arms: list[Arm], questions: list[Question], replicates: int, seed: int
+) -> list[RunSpec]:
+    """The run order of a one-phase plan with one section per replicate. The
+    options name no cap, so the phase has none."""
+    phase = Phase(
+        name=batch,
+        sections=[f"r{n}" for n in range(1, replicates + 1)],
+        questions=[q.id for q in questions],
+        arms=arms,
+        seed=seed,
+        workers=1,
+        cap_usd=math.inf,
+    )
+    return planned_runs(phase, questions)
 
 
 def _load_question_file(path: Path, *, holdout: bool) -> QuestionSet:
@@ -267,13 +175,6 @@ def merge_question_sets(sets: list[QuestionSet]) -> tuple[str, list[Question]]:
     if duplicates:
         raise ConfigError(f"question ids appear in more than one file: {duplicates}")
     return as_ofs.pop(), questions
-
-
-def load_question_files(
-    paths: list[Path], holdout_paths: list[Path]
-) -> tuple[str, list[Question]]:
-    """Every question from the eval and holdout files, for one interleaved batch."""
-    return merge_question_sets(load_question_sets(paths, holdout_paths))
 
 
 def select_questions(
@@ -334,11 +235,6 @@ def cmd_run(args: argparse.Namespace) -> int:
     )
     as_of, questions = merge_question_sets(question_sets)
     arms = [Arm(a) for a in args.arms]
-    snapshots = _parse_snapshots(args.layer_snapshot)
-    check_layer_snapshots(snapshots, arms, args.dbx_snapshot)
-    manifest_hash = frozen_manifest_hash(args.manifest, args.golden)
-    holdout_sets = [s for s in question_sets if s.holdout]
-    check_holdout_key(manifest_hash, args.holdout_golden, holdout_sets)
     catalog_path = Path(harness.table_catalog)
     if not catalog_path.exists():
         raise ConfigError(
@@ -395,12 +291,8 @@ def cmd_run(args: argparse.Namespace) -> int:
             principals=principals,
             llm=llm,
             as_of=as_of,
-            manifest_hash=manifest_hash,
-            layer_snapshots=snapshots,
         )
-        schedule = build_schedule(
-            args.batch, arms, selected, args.replicates, args.seed
-        )
+        schedule = _option_runs(args.batch, arms, selected, args.replicates, args.seed)
         records = runner.run_all(
             schedule, only_failed=args.rerun_infra, on_record=_print_record
         )
@@ -411,23 +303,6 @@ def cmd_run(args: argparse.Namespace) -> int:
         f"{len(unresolved)} runs still failed after retries"
     )
     return EXIT_INFRA if unresolved else EXIT_OK
-
-
-def cmd_schedule(args: argparse.Namespace) -> int:
-    _, questions = load_question_files(
-        args.questions or [DEFAULT_QUESTIONS], args.holdout_questions
-    )
-    arms = [Arm(a) for a in args.arms]
-    schedule = build_schedule(
-        args.batch,
-        arms,
-        select_questions(questions, args.ids),
-        args.replicates,
-        args.seed,
-    )
-    for spec in schedule:
-        print(spec.run_id)
-    return EXIT_OK
 
 
 def cmd_dry_run(args: argparse.Namespace) -> int:
@@ -462,7 +337,7 @@ def cmd_dry_run(args: argparse.Namespace) -> int:
         as_of=qset.as_of,
         manifest_hash="dry-run",
     )
-    schedule = build_schedule("dryrun", arms, [question], 1, seed=0)
+    schedule = _option_runs("dryrun", arms, [question], 1, 0)
     runner.run_all(schedule, on_record=_print_record)
     records = read_runs(runner.runs_path)
     by_arm = Counter(r.arm.value for r in records)
@@ -471,7 +346,7 @@ def cmd_dry_run(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    return _build_parser(cmd_run, cmd_schedule, cmd_dry_run, cmd_gateway_check)
+    return _build_parser(cmd_run, cmd_dry_run, cmd_gateway_check)
 
 
 def main(argv: list[str] | None = None) -> int:

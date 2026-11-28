@@ -30,7 +30,7 @@ from pharma_eval.agent.llm import LLMContextTooLongError, LLMError, LLMResponse
 from pharma_eval.agent.loop import MODEL_CONTEXT_WINDOW_EXCEEDED, run_agent
 from pharma_eval.agent.prompts import system_prompt, user_message
 from pharma_eval.agent.registry import ToolContext, ToolRegistry
-from pharma_eval.agent.runner import Runner, RunSpec, build_schedule
+from pharma_eval.agent.runner import Runner, RunSpec
 from pharma_eval.questions import load_questions
 from pharma_eval.records import CONTEXT_TOO_LONG, Arm, Role, read_runs
 from pharma_semantic.shared.tool_contract import Platform
@@ -99,18 +99,6 @@ def test_prompts_carry_date_and_role() -> None:
     message = user_message(Role.FIELD_SALES, "What is X?")
     assert "FIELD_SALES" in message
     assert "What is X?" in message
-
-
-def test_schedule_is_deterministic_and_interleaved(root: Path) -> None:
-    qs = load_questions(root / "eval/questions/questions.yaml").questions[:3]
-    arms = list(Arm)
-    first = build_schedule("B1", arms, qs, 2, seed=7)
-    again = build_schedule("B1", arms, qs, 2, seed=7)
-    other = build_schedule("B1", arms, qs, 2, seed=8)
-    assert [s.run_id for s in first] == [s.run_id for s in again]
-    assert [s.run_id for s in first] != [s.run_id for s in other]
-    assert len({s.run_id for s in first}) == 18
-    assert {s.replicate for s in first[:9]} == {1}
 
 
 class FailingLLM:

@@ -24,7 +24,7 @@ from pharma_eval.agent.fakes import (
 )
 from pharma_eval.agent.llm import LLMResponse
 from pharma_eval.agent.registry import ToolRegistry
-from pharma_eval.agent.runner import Runner, build_schedule
+from pharma_eval.agent.runner import Runner, RunSpec
 from pharma_eval.questions import load_questions
 from pharma_eval.records import (
     CONTEXT_TOO_LONG,
@@ -637,7 +637,7 @@ GOV_HOLDOUT = """\
 @dataclass
 class _RecordedLLM:
     """Recorded model turns, picked by the question in the first user message, so
-    the runner's shuffled schedule gets the same replies in any order."""
+    the runner gets the same replies in any order."""
 
     turns: dict[str, list[LLMResponse]]
     requests: list[dict[str, Any]] = field(default_factory=list)
@@ -683,8 +683,7 @@ def _run_batch(root: Path, holdout_yaml: Path, results: Path) -> None:
         as_of="2026-09-30",
         manifest_hash=_MANIFEST_HASH,
     )
-    schedule = build_schedule("B1", [Arm.WAREHOUSE], questions, 1, seed=0)
-    records = runner.run_all(schedule)
+    records = runner.run_all([RunSpec("B1", Arm.WAREHOUSE, q, 1) for q in questions])
     assert [r.infra_error for r in records] == [None] * 4
 
 
