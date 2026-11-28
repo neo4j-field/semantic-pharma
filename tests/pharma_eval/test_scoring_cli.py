@@ -11,13 +11,13 @@ from pharma_eval.agent.fakes import FAKE_USAGE
 from pharma_eval.records import CONTEXT_TOO_LONG, append_run
 from pharma_eval.scoring import cli as score_cli
 from pharma_eval.scoring.cli import main as score_main
-from pharma_eval.scoring.scores import read_jsonl, write_jsonl
+from pharma_eval.scoring.scores import read_jsonl, read_scores, write_jsonl
 from pharma_eval.scoring.scoring_files import load_key_with_manifest
 from pharma_semantic.shared.cli_common import EXIT_CONFIG, EXIT_INFRA, EXIT_OK
 
 from .scores_fixtures import _record
 from .test_extract import _LLM, GOOD, OUTAGE
-from .test_scores_report import _schema_files
+from .test_scores_report import _extract_all, _schema_files
 
 KEY_TEXT = "KEY-TEXT-7"
 GOOD_KEY = {"Q1": {"answer": KEY_TEXT}, "H6": {"answer": None}}
@@ -47,8 +47,13 @@ def test_a_bad_key_never_shows_a_value(tmp_path: Path, doc: object, named: str) 
 
 @pytest.mark.parametrize("command", ["extract", "scores"])
 def test_a_run_with_no_schema_file_stops_before_any_call(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], command: str
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: str,
 ) -> None:
+    """Once Q2 has a file, scores runs in a folder with no eval/ file."""
+    monkeypatch.chdir(tmp_path)
     append_run(tmp_path / "runs.jsonl", _record("B1_W_Q1_r1"))
     append_run(tmp_path / "runs.jsonl", _record("B1_W_Q2_r1", qid="Q2"))
     schemas = str(_schema_files(tmp_path / "schemas", ["Q1"]))
@@ -60,6 +65,11 @@ def test_a_run_with_no_schema_file_stops_before_any_call(
     assert "B1_W_Q1_r1" not in err
     assert not (tmp_path / "extract.jsonl").exists()
     assert not (tmp_path / "scores.csv").exists()
+    if command == "scores":
+        _extract_all(_schema_files(tmp_path / "schemas", ["Q2"]).parent)
+        assert score_main(args) == EXIT_OK
+        rows = read_scores(tmp_path / "scores.csv")
+        assert sorted(r["run_id"] for r in rows) == ["B1_W_Q1_r1", "B1_W_Q2_r1"]
 
 
 ANSWER = "Shipped 4,217 units."

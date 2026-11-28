@@ -75,7 +75,8 @@ def _phase0(tmp_path: Path) -> Phase:
         (lambda p: p["phases"].append(p["phases"][0]), "phases"),
         (lambda p: p.update(phases=[]), "phases"),
         (lambda p: p.pop("manifest"), "manifest"),
-        (lambda p: p.update(questions=[]), "questions"),
+        (lambda p: p.update(questions=[]), None),
+        (lambda p: p.update(questions=[], holdout_questions=[]), "questions"),
         (lambda p: p.update(holdout_questions=["sealed/H1.yaml"]), "outside"),
         (lambda p: p.update(holdout_questions=["sealed/holdout/../H"]), "outside"),
     ],
@@ -87,7 +88,7 @@ def test_plan_file_is_validated(
         with pytest.raises(ConfigError, match=field):
             _plan(tmp_path, edit)
         return
-    plan = _plan(tmp_path)
+    plan = _plan(tmp_path, edit)
     assert plan.holdout_questions == [Path("sealed/holdout/H1.yaml")]
     p0, b2a = plan.phases
     assert (p0.name, p0.sections, p0.questions, p0.seed) == ("P0", ["a", "b"], IDS, 7)

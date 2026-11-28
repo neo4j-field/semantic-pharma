@@ -93,8 +93,17 @@ def _fake_setup(
 def test_phases_run_in_order_and_a_rerun_starts_no_finished_run(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The questions come only from the sealed files, in a folder with no eval/."""
+    sealed, work = tmp_path / "sealed", tmp_path / "work"
+    sealed.mkdir()
+    work.mkdir()
+    entry = "- {{id: {}, category: c, role: FIELD_SALES, question: q, check: c}}\n"
+    text = "version: 1\nholdout: true\nas_of: '2026-10-01'\nquestions:\n"
+    (sealed / "H.yaml").write_text(text + entry.format("Q1") + entry.format("Q2"))
+    files = {"holdout_dir": str(sealed), "holdout_questions": [str(sealed / "H.yaml")]}
     phases = [PHASE | {"questions": ["Q1", "Q2"]}, PHASE | {"name": "P1"}]
-    plan = str(_plan(tmp_path, phases=phases))
+    plan = str(_plan(tmp_path, phases=phases, questions=[], **files))
+    monkeypatch.chdir(work)
     _fake_setup(root, tmp_path, monkeypatch, "ooo")
     assert bench.main(["run", "--plan", plan]) == EXIT_OK
     rerun = _fake_setup(root, tmp_path, monkeypatch, "")
@@ -102,6 +111,7 @@ def test_phases_run_in_order_and_a_rerun_starts_no_finished_run(
     assert rerun.calls == 0
     runs = [read_runs(tmp_path / "results" / p / "runs.jsonl") for p in ("P0", "P1")]
     assert [[r.final_answer for r in phase] for phase in runs] == [["1", "2"], ["3"]]
+    assert {r.holdout for phase in runs for r in phase} == {True}
 
 
 @pytest.mark.parametrize(
