@@ -93,15 +93,9 @@ def run_agent(
             )
         except LLMContextTooLongError as exc:
             run.stop_reason = CONTEXT_TOO_LONG
-            run.events.append(
-                {
-                    "ts": utc_timestamp(),
-                    "type": "model_error",
-                    "step": run.model_turns + 1,
-                    "stop_reason": CONTEXT_TOO_LONG,
-                    "error": str(exc),
-                }
-            )
+            failed: dict[str, Any] = {"ts": utc_timestamp(), "type": "model_error"}
+            failed |= {"step": run.model_turns + 1, "stop_reason": CONTEXT_TOO_LONG}
+            run.events.append(failed | {"error": str(exc)})
             break
         run.model_turns += 1
         run.usage.add(response.usage)
@@ -152,24 +146,13 @@ def _call(
     content = to_json(envelope)
     call = (run.model_turns, use["id"], use["name"], use.get("input"), started_at)
     run.tool_calls.append(ToolCallLog(*call, is_error, envelope))
-    run.events.append(
-        {
-            "ts": utc_timestamp(),
-            "type": "tool",
-            "step": run.model_turns,
-            "tool": use["name"],
-            "input": use.get("input"),
-            "is_error": is_error,
-            "result_excerpt": content[:EXCERPT_CHARS],
-            "result_chars": len(content),
-            "elapsed_s": round(clock() - started, 2),
-        }
-    )
-    block: dict[str, Any] = {
-        "type": "tool_result",
-        "tool_use_id": use["id"],
-        "content": content,
-    }
+    event: dict[str, Any] = {"ts": utc_timestamp(), "type": "tool"}
+    event |= {"step": run.model_turns, "tool": use["name"], "input": use.get("input")}
+    event |= {"is_error": is_error, "result_excerpt": content[:EXCERPT_CHARS]}
+    event |= {"result_chars": len(content), "elapsed_s": round(clock() - started, 2)}
+    run.events.append(event)
+    block: dict[str, Any] = {"type": "tool_result", "tool_use_id": use["id"]}
+    block["content"] = content
     if is_error:
         block["is_error"] = True
     return block

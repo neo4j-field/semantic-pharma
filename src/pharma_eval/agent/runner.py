@@ -122,10 +122,8 @@ class Runner:
                 changed += [k for k, v in expected.items() if transcript.get(k, v) != v]
             if changed:
                 fields = ", ".join(changed)
-                raise ConfigError(
-                    f"{record.run_id} used different batch inputs ({fields}). "
-                    "Restore those inputs or start a new batch."
-                )
+                why = f"{record.run_id} used different batch inputs ({fields})"
+                raise ConfigError(f"{why}. Restore those inputs or start a new batch.")
 
     def run_all(
         self,

@@ -53,8 +53,7 @@ def test_loop_runs_tools_and_returns_answer(ctx: ToolContext) -> None:
     llm = ScriptedLLM([tool_response(sql, tables), text_response("The answer is 1.")])
     run = run_agent(llm=llm, registry=_registry(), system="sys", user="q", ctx=ctx)
     assert run.answer == "The answer is 1."
-    assert run.stop_reason == "end_turn"
-    assert run.model_turns == 2
+    assert (run.stop_reason, run.model_turns) == ("end_turn", 2)
     assert [c.name for c in run.tool_calls] == ["run_sql", "list_tables"]
     assert run.usage.output_tokens == 400
     results = llm.requests[1]["messages"][-1]["content"]
@@ -68,9 +67,7 @@ def test_loop_stops_at_turn_cap(ctx: ToolContext) -> None:
     run = run_agent(
         llm=llm, registry=_registry(), system="sys", user="q", ctx=ctx, max_turns=3
     )
-    assert run.stop_reason == "max_turns"
-    assert run.model_turns == 3
-    assert len(llm.requests) == 3
+    assert (run.stop_reason, run.model_turns, len(llm.requests)) == ("max_turns", 3, 3)
 
 
 def test_prompts_carry_date_and_role() -> None:
@@ -80,8 +77,7 @@ def test_prompts_carry_date_and_role() -> None:
         assert "pharma_demo" in prompt and "supply_demo.dbo" in prompt
         assert "T-SQL" not in prompt and "no cross-database join" not in prompt
     message = user_message(Role.FIELD_SALES, "What is X?")
-    assert "FIELD_SALES" in message
-    assert "What is X?" in message
+    assert "FIELD_SALES" in message and "What is X?" in message
 
 
 class FailingLLM:
@@ -115,9 +111,8 @@ def test_runner_writes_record_and_transcript(root: Path, tmp_path: Path) -> None
     assert stmt.tool == "run_sql" and stmt.agent_written
     assert read_runs(runner.runs_path)[0].run_id == record.run_id
     transcript = json.loads((tmp_path / record.transcript_path).read_text())
-    assert transcript["agent"] == "W"
+    assert transcript["agent"] == "W" and (tmp_path / record.raw_path).exists()
     assert transcript["tool_calls"][0]["envelope"]["meta"]["sql"]
-    assert (tmp_path / record.raw_path).exists()
 
 
 def test_runner_records_tokens_and_genie_latency(
@@ -165,9 +160,8 @@ def test_loop_ends_a_conversation_over_the_context_window(ctx: ToolContext) -> N
     run = run_agent(llm=llm, registry=_registry(), system="sys", user="q", ctx=ctx)
     assert run.stop_reason == CONTEXT_TOO_LONG
     # The turn before the error counts, with its usage and its tool call.
-    assert run.model_turns == 1
+    assert (run.model_turns, [c.name for c in run.tool_calls]) == (1, ["run_sql"])
     assert run.usage.output_tokens > 0
-    assert [c.name for c in run.tool_calls] == ["run_sql"]
     assert run.events[-1]["type"] == "model_error"
     assert "prompt is too long" in run.events[-1]["error"]
 
@@ -181,11 +175,9 @@ def test_loop_ends_a_run_when_the_model_fills_the_context_window(
     cut_off.stop_reason = MODEL_CONTEXT_WINDOW_EXCEEDED
     llm = ScriptedLLM([tool_response(use), cut_off, text_response("never asked")])
     run = run_agent(llm=llm, registry=_registry(), system="sys", user="q", ctx=ctx)
-    assert run.stop_reason == CONTEXT_TOO_LONG
-    assert run.model_turns == 2
+    assert (run.stop_reason, run.model_turns) == (CONTEXT_TOO_LONG, 2)
     # Only the first turn's tool call ran.
-    assert len(run.tool_calls) == 1
-    assert len(llm.requests) == 2
+    assert (len(run.tool_calls), len(llm.requests)) == (1, 2)
     assert run.events[-1]["stop_reason"] == MODEL_CONTEXT_WINDOW_EXCEEDED
 
 
@@ -214,8 +206,7 @@ def test_run_progress_names_a_run_over_the_context_window(
 ) -> None:
     question = load_questions(root / "eval/questions/questions.yaml").by_id("Q1")
     runner = _runner(root, tmp_path, OutgrowsTheWindowLLM())
-    record = runner.run_one(RunSpec("B1", Arm.WAREHOUSE, question, 1))
-    print_record(record)
+    print_record(runner.run_one(RunSpec("B1", Arm.WAREHOUSE, question, 1)))
     assert capsys.readouterr().out.rstrip().endswith(f" {CONTEXT_TOO_LONG}")
 
 
@@ -241,8 +232,7 @@ def test_rerun_refuses_changed_batch_inputs(
     spec = RunSpec("B1", Arm.WAREHOUSE, question, 1)
     previous = _runner(root, tmp_path, FailingLLM()).run_one(spec)
     assert previous.infra_error
-    llm = ScriptedLLM([text_response("unexpected")])
-    retry = _runner(root, tmp_path, llm)
+    retry = _runner(root, tmp_path, llm := ScriptedLLM([text_response("unexpected")]))
     match setting:
         case "manifest_hash":
             retry.manifest_hash = "another-manifest"
@@ -256,8 +246,7 @@ def test_rerun_refuses_changed_batch_inputs(
             retry.harness = replace(retry.harness, **{setting: value})
     with pytest.raises(ConfigError, match=setting):
         retry.run_all([spec])
-    assert not llm.requests
-    assert read_runs(retry.runs_path) == [previous]
+    assert (llm.requests, read_runs(retry.runs_path)) == ([], [previous])
 
 
 def test_rerun_accepts_a_transcript_written_before_model_settings_were_recorded(
@@ -271,7 +260,6 @@ def test_rerun_accepts_a_transcript_written_before_model_settings_were_recorded(
     for field in ("model_endpoint", "max_turns", "max_tokens", "thinking_display"):
         del legacy[field]
     transcript_path.write_text(json.dumps(legacy))
-
     retry = _runner(root, tmp_path, ScriptedLLM([text_response("recovered")]))
     [record] = retry.run_all([spec])
     assert record.final_answer == "recovered"

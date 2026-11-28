@@ -692,23 +692,16 @@ def test_scoring_cli_end_to_end(
     assert score_main([*missing, "--schemas", schemas]) == 2
 
 
-@pytest.mark.parametrize(
-    "args",
-    [
-        ["scores", "--results-dir", "x", "--schemas", "s", "--no-checker"],
-        ["sample-human", "--results-dir", "x"],
-        ["scores", "--results-dir", "x", "--human", "h.csv"],
-        ["scores", "--results-dir", "x", "--human-key", "k.csv"],
-        ["scores", "--results-dir", "x", "--schemas", "s", "--key", "k.json"],
-        ["report", "--results-dir", "x", "--human-key", "k.csv"],
-        ["replay-grader", "--original-dir", "x"],
-    ],
-    ids=" ".join,
-)
+GONE = "scores --results-dir x --schemas s --no-checker|sample-human --results-dir x|"
+GONE += "scores --results-dir x --human h.csv|scores --results-dir x --human-key k.csv|"
+GONE += "scores --results-dir x --schemas s --key k.json|"
+GONE += "report --results-dir x --human-key k.csv|replay-grader --original-dir x"
+
+
+@pytest.mark.parametrize("args", [a.split() for a in GONE.split("|")], ids=" ".join)
 def test_removed_commands_and_flags_are_gone(
     args: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
     with pytest.raises(SystemExit) as caught:
         score_main(args)
-    assert caught.value.code == 2
-    assert "usage:" in capsys.readouterr().err
+    assert (caught.value.code, "usage:" in capsys.readouterr().err) == (2, True)
