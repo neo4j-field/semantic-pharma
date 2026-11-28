@@ -66,11 +66,11 @@ Codex writes half the questions and keys the other half. This sends the business
 | Rekey runs | 3, timeout 3600 s each |
 | Attempts per run | 2; a third attempt is refused |
 
-The script refuses any other Codex version. An update during B2 is a stop that waits for the operator's re-approval. A run succeeds only when the question validator passes on its outputs. A failed `codex login status` is an infra stop. It uses no attempt and never starts the Claude fallback. The script writes a line to the watcher log, and the lead copies it into `blocked.md`.
+The script refuses any other Codex version. An update during B2 is a stop that waits for the operator's re-approval. A run succeeds only when the question validator passes on its outputs. A failed `codex login status` is an infra stop. It uses no attempt and never starts the Claude fallback. The script writes a line to the watcher log, and the lead copies it into `blocked.md`. Known limit: `codex login status` reads only the local login, so a token revoked mid-run passes the recheck and the failure then uses an attempt.
 
 ## Lead
 
-The lead runs Claude `opus` at effort `high`, in `dontAsk` mode with project settings only. The launch script starts `claude` directly, with no ug, through `/usr/bin/env -u VIRTUAL_ENV`, so no subagent's `uv run` sees the lead's `.venv`. The lead uses the operator's own Claude login. Codex runs directly, with no ug, at the version in the table above. Live checks read the two benchmark IDs from `/Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-scratch/b2-live.env`, which the launch names in `PHARMA_ENV_FILE` when it exists. The user writes that file outside git, and no agent reads it.
+The lead runs Claude `opus` at effort `high`, in `dontAsk` mode with project settings only. The launch script starts `claude` directly, with no ug, through `/usr/bin/env -u VIRTUAL_ENV -u PHARMA_ENV_FILE`, so no subagent's `uv run` sees the lead's `.venv` and no inherited `PHARMA_ENV_FILE` reaches the lead. The lead uses the operator's own Claude login. Codex runs directly, with no ug, at the version in the table above. Live checks read the two benchmark IDs from `/Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-scratch/b2-live.env`, which the launch names in `PHARMA_ENV_FILE` when it exists. The user writes that file outside git, and no agent reads it.
 
 ## Managed settings file
 
@@ -135,20 +135,20 @@ e65a05c67625644dedfce885b957f8d8e64544484187bed395900bc09ef74f32  .claude/person
 32fa5c5f59d67e872b054223781b2c65873a7823059835ebb75dd8d3efe9d062  .claude/skills/python-focus/SKILL.md
 445d94321082ae0772f84b8676262dbce2299d216c74ed79af5d2ed01d2551f1  .github/workflows/b2.yml
 b8c157b3da3816a24c7730089444432483e3c965c327a6e196040007b95a8f50  scripts/b2/codex-readcheck.sh
-77e9a188cca1e0bf441021c081891c26c8ae9df9267b589f4968753d118d1ad2  scripts/b2/codex-run.sh
+78ef5dd888bc9f17cb54e00f16fed83d9b81f39e954449248d6b871990dbff98  scripts/b2/codex-run.sh
 226864b18977c0f2db11f60b85308791a975048f9011dd975d9ad764bc266cf7  scripts/b2/ci_wait.py
 238dd44e607719efa885213721d1e15771c4e90febb4a8051a817b676b6e5360  scripts/b2/duck.py
 f3696ed53b65774d21ba49a71bb158019c7c8ce153c6db729f79c3d15c50bf29  scripts/b2/fast_checks.py
-8d7777e7b48e79398ccda906da6914fa146ad69f5e949f3cc06d5cb31529abd2  scripts/b2/launch.py
+40b613223a430b65a56e309526b2bd3a3f984dac78281abb67d8a8ec1714fdf0  scripts/b2/launch.py
 c79e82aa0c80b0d19b8b4e7f73b275b846465902b7e3fcfe364fb1045b2f10e9  scripts/b2/wait_b1.py
 7c050677515206d4cd80805d16421a1b72a94d6e6e12bf6195ecb6478ffaa8c3  scripts/b2/watcher.py
 9a931feb5e1779a32f7670c25871791e0239a97c55a39b35a41af61abeb9b8b3  scripts/b2/worktree.py
 f3b6eaf83ae898916fe451053df6f51e79ce17506ce7885da381cb7d575ef078  scripts/live/guard.py
-f082c9a8aa31ef0ad3ca988aa67eb61bcb20db70daea723b0acd1758ffe8622f  tests/scripts/test_b2_codex_scripts.py
+c69b56f4859fd210b1f321a0d91ddcad404fe7964099dd0da47f881a02e2a3f5  tests/scripts/test_b2_codex_scripts.py
 27b7fe23c672f40e6e5217db188788bba7d8bd8a38ff6eba321874074ec6830c  tests/scripts/test_b2_ci_wait.py
 571b4ce03fb5efc9065d0261cd84563707ed526fa7c0f5a8f1f90edfa0aed2b9  tests/scripts/test_b2_duck.py
 b3dcab013ee48c65839ddf1f0f4e9c6a9544f868b8ea099da989ecfe034ace54  tests/scripts/test_b2_fast_checks.py
 cd862c420eb456ffceeaad85b9066030fbfbd2b0ac54b495bd1346df8627c775  tests/scripts/test_b2_guard.py
-37d0a22244e084498e305438fe14fd7c02c9cd61e9fd721979317b33b673436d  tests/scripts/test_b2_launch.py
+dd7bc6a57d238f0544a051485d22ec3fc7662b7d0f105e94e21c86ec02df3822  tests/scripts/test_b2_launch.py
 d4cbff17a7588b415eba3cd5417f2a1a96e0e4f7148f94a887877df13fa5ac7c  tests/scripts/test_b2_worktree_hook.py
 ```
