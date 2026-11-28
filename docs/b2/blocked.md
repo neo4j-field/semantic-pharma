@@ -46,6 +46,11 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
   - If the prefixed command is denied, the lead logs it here and waits.
   - Setting the variable in `launch.py` is a Later kit item. BLK-20 closes when the verify step passes.
 - **Denied, 2026-11-28T18:32:37Z:** The lead ran `DYLD_LIBRARY_PATH=/opt/homebrew/opt/openssl@3/lib uv run python scripts/live/reload_warehouses.py < /dev/null` exactly as ruled, in the background. The `dontAsk` mode denied it, because no allow rule matches the `DYLD_LIBRARY_PATH=` prefix. Nothing ran. The lead did not retry it another way, and it waits, as the ruling says. **Needs from the operator:** Add allow rules for the two prefixed live commands, the reload and `deploy_layers.py`, or set the variable in the launch env. Then tell the lead.
+- **Operator update, logged 2026-11-28T18:44:05Z:** Do not retry the reload, the deploy or the reset. Hold all three, and the offline tracks go on. The root causes were found offline.
+  1. **Fabric:** The bundled `msodbcsql18` looks for libssl.3 only under `/opt/homebrew/opt/openssl/lib`, which is now openssl@4.
+  2. **Aura:** `neo4j.io` now serves an SSL.com chain. Its root, SSL.com TLS RSA Root CA 2022, is missing from the macOS bundle `/private/etc/ssl/cert.pem` that the uv Python trusts. certifi has that root, and a TLS check of `console.neo4j.io` passes with it. This hits every arm N connection through `connect()` in `graph.py`, not only the reset.
+  - **Fixes:** Both fixes need the user: a Homebrew symlink for (1), and certifi as a declared dependency for (2). daz is asking now. The lead builds no workaround meanwhile.
+  - **Lead action:** The lead holds all three C-3 live steps. The prefixed reload denied at 18:32:37Z is not retried. BLK-20 stays open until the operator says the fixes are in.
 - **Lead note:** The ruling covers the OpenSSL error. The reset's certificate chain error came from Python's own TLS, not from the ODBC driver, so the prefix may not fix it. The lead runs the reset after the deploy, as planned, as its second attempt. If it fails the same way, the reset stops here for the operator, and nothing is wiped.
 
 ### BLK-19 2026-11-28T17:13:08Z C-3 live steps refused: the live env lacks the load and Neo4j settings
@@ -71,6 +76,7 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 - **Needs from the operator:** Write the bare `db.info()` id of the scored Aura instance, and nothing else, to that file. Or give a different source for it.
 - **Operator answer, stamped 16:26Z, logged 16:27:03Z:** The file exists, mode 600. It holds one line, the id of scored Aura instance 1 that B1 used, copied from B1's id file recorded 2026-11-26. The id is secret: it is never printed, logged or put in an error. BLK-18 closes when `x-live-aura` merges and reads it. If the first reset's identity gate refuses it, the lead stops the reset, logs it and wipes nothing.
 - **Lead follow-up:** `run_reset` printed the database id and `check_identity` put both ids in its error. `x-live-aura` rule 6 now removes both, so the script never shows the id.
+- **Operator update, logged 2026-11-28T18:44:05Z:** The reset's 18:29:26Z failure is a missing root certificate. `neo4j.io` now serves an SSL.com chain whose root, SSL.com TLS RSA Root CA 2022, is not in the macOS bundle the uv Python trusts. certifi has the root. The fix is certifi as a declared dependency, and the user must approve it. It is logged in full on BLK-20. The reset is held, with no retry and no workaround. The identity gate has still not run, so BLK-18 stays open.
 - **Lead note, 2026-11-28T16:58:28Z:** `x-live-aura` merged at b2 40bff9a. The script reads the id file only when it runs, so BLK-18 closes at the first C-3 reset, once its identity gate passes.
 
 ## Closed
