@@ -40,7 +40,10 @@ They also hold the rules a pattern cannot express:
 - The reviewer is read-only: only git reads, and no `uv sync`, `uv lock`,
   `mkdir`, `ruff --fix` or `ruff format` without `--check`. The one git write
   it runs is `git switch --detach <sha>`, which moves its own worktree to the
-  commit under review.
+  commit under review. It runs `git branch` only to list: with listing flags
+  such as `-a`, `-r`, `-v` and `--show-current`, the rev filters `--contains`,
+  `--no-contains`, `--merged`, `--no-merged` and `--points-at`, and names only
+  as `--list` patterns, so it makes, moves and deletes no branch.
 - Own worktree: a builder or reviewer call runs only when its working folder
   sits in WP/agent-<agent_id>, the worktree the WorktreeCreate hook made for
   that subagent. A call from the lead's worktree, another subagent's worktree
@@ -143,6 +146,10 @@ SHA_ARG = re.compile(r"[0-9a-fA-F]{7,40}")
 WRITE_TOOLS = {"Edit", "MultiEdit", "Write", "NotebookEdit"}
 GIT_TREE_OPTS = ("--git-dir", "--work-tree")
 BRANCH_DROP_FLAGS = {"-d", "-D", "--delete", "-m", "-M", "--move"}
+BRANCH_LIST_FLAGS = {"-a", "--all", "-r", "--remotes", "-v", "-vv", "--verbose"}
+BRANCH_LIST_FLAGS |= {"--show-current", "-l", "--list"}
+BRANCH_REV_FLAGS = {"--contains", "--no-contains", "--merged", "--no-merged"}
+BRANCH_REV_FLAGS |= {"--points-at"}
 FIND_ACTIONS = {"-delete", "-exec", "-execdir", "-ok", "-okdir"}
 RM_OPERAND = re.compile(r"[\w./@+,=-]+")
 NO_FILE = Path("/dev/null")
@@ -659,8 +666,36 @@ def check_reviewer(words: list[str], cwd: Path) -> None:
     ):
         block("the reviewer is read-only, so ruff runs with --check and no --fix")
     call = git_call(words, cwd)
-    if call and call[0] not in GIT_READS and not detach_to_sha(*call[:2]):
+    if (
+        call
+        and call[0] not in GIT_READS
+        and not detach_to_sha(*call[:2])
+        and not lists_branches(*call[:2])
+    ):
         block(f"the reviewer is read-only, so no git {call[0]}")
+
+
+def lists_branches(sub: str, args: list[str]) -> bool:
+    """`git branch` that only lists, with names only as `--list` patterns."""
+    if sub != "branch":
+        return False
+    names = []
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg in BRANCH_REV_FLAGS:
+            has_rev = i + 1 < len(args) and not args[i + 1].startswith("-")
+            i += 2 if has_rev else 1
+            continue
+        if arg.split("=", 1)[0] in BRANCH_REV_FLAGS and "=" in arg:
+            i += 1
+            continue
+        if arg.startswith("-") and arg not in BRANCH_LIST_FLAGS:
+            return False
+        if not arg.startswith("-"):
+            names.append(arg)
+        i += 1
+    return not names or bool(set(args) & {"-l", "--list"})
 
 
 def detach_to_sha(sub: str, args: list[str]) -> bool:

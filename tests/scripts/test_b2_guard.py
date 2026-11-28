@@ -193,6 +193,27 @@ BASH_CASES = [
     ("uv run ruff format --check scripts/b2", LEAD, "reviewer", False),
     ("git diff HEAD~1 -- scripts/b2", LEAD, "reviewer", False),
     ("uv run pytest -q tests/scripts", LEAD, "reviewer", False),
+    # The reviewer lists branches, and makes, moves or deletes none.
+    ("git branch", WPA, "reviewer", False),
+    ("git branch -a", WPA, "reviewer", False),
+    ("git branch -r -vv", WPA, "reviewer", False),
+    ("git branch --show-current", WPA, "reviewer", False),
+    ("git branch --contains HEAD", WPA, "reviewer", False),
+    ("git branch --merged=b2 -a", WPA, "reviewer", False),
+    ("git branch --no-merged -r", WPA, "reviewer", False),
+    ("git branch --list 'wp/*'", WPA, "reviewer", False),
+    ("git -C . branch -a", WPA, "reviewer", False),
+    ("git branch wp/new", WPA, "reviewer", True),
+    ("git branch -a wp/new", WPA, "reviewer", True),
+    ("git branch --contains HEAD wp/new", WPA, "reviewer", True),
+    ("git branch -u origin/b2", WPA, "reviewer", True),
+    ("git branch --set-upstream-to=origin/b2", WPA, "reviewer", True),
+    ("git branch --unset-upstream", WPA, "reviewer", True),
+    ("git branch --track wp/x origin/b2", WPA, "reviewer", True),
+    ("git branch -d wp/x", WPA, "reviewer", True),
+    ("git branch -c wp/x wp/y", WPA, "reviewer", True),
+    ("git branch -f wp/x HEAD", WPA, "reviewer", True),
+    ("git branch --edit-description", WPA, "reviewer", True),
     # The reviewer moves its own worktree to the commit under review, and
     # nothing else.
     (f"git switch --detach {SHA}", WPA, "reviewer", False),
@@ -571,6 +592,12 @@ CONFINED_BASH_CASES = [
     (f"pushd {LEAD}", WPA, "builder", True),
     (f"git -C {LEAD} status", WPA, "builder", True),
     (f"git -C {OTHER} log -1", WPA, "reviewer", True),
+    (f"git -C {WPA} log -1", WPA, "reviewer", False),
+    (f"git -C {WPA}/src grep -n x", WPA, "reviewer", False),
+    (f"git -C {WPA} merge-tree --write-tree b2 HEAD", WPA, "reviewer", False),
+    (f"git -C {LEAD} diff b2", WPA, "reviewer", True),
+    (f"git -C {OTHER} show HEAD", WPA, "reviewer", True),
+    (f"git -C {OTHER} branch -a", WPA, "reviewer", True),
     (f"git --work-tree={LEAD} status", WPA, "builder", True),
     (f"git --git-dir {LEAD}/.git log -1", WPA, "builder", True),
     (f"echo x > {LEAD}/docs/a.md", WPA, "builder", True),
@@ -742,6 +769,30 @@ def test_the_index_check_catches_a_case_variant_the_name_check_misses(
 def test_settings_allow_plain_rm() -> None:
     settings = json.loads((_HOOKS.parent / "settings.json").read_text())
     assert "Bash(rm *)" in settings["permissions"]["allow"]
+
+
+# Read-only commands that dontAsk denied a reviewer for want of a rule.
+READ_RULES = [
+    "Bash(git grep *)",
+    "Bash(cut *)",
+    "Bash(tr *)",
+    "Bash(git -C * log *)",
+    "Bash(git -C * diff *)",
+    "Bash(git -C * show *)",
+    "Bash(git -C * grep *)",
+    "Bash(git -C * merge-tree *)",
+]
+
+
+def test_settings_allow_the_read_commands_reviewers_need() -> None:
+    settings = json.loads((_HOOKS.parent / "settings.json").read_text())
+    allow = settings["permissions"]["allow"]
+    assert [r for r in READ_RULES if r not in allow] == []
+    # No -C rule opens a git write; the guard keeps -C inside the own worktree.
+    writes = {"commit", "push", "merge", "switch", "checkout", "reset", "branch"}
+    for rule in allow:
+        if rule.startswith("Bash(git -C * "):
+            assert rule.split()[3] not in writes, rule
 
 
 @pytest.mark.parametrize(("command", "cwd", "agent", "blocked"), CONFINED_BASH_CASES)
