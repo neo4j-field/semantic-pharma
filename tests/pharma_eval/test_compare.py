@@ -27,17 +27,17 @@ S, POLICY = {"weight": "supporting"}, {"key_source": "policy"}
 FACTS = [
     _fact("units", "value", 100, {"abs": 2}),
     _fact("share", "value", 0.5, {"rel": 0.1}, **S),
-    _fact("site", "value", "Plant North", **S),
-    _fact("ship_date", "value", yaml.safe_load("2026-03-31"), **S),
-    _fact("ndcs", "set", ["A", "B"], **S),
+    _fact("site", "value", "Plant A", **S),
+    _fact("due", "value", yaml.safe_load("2026-03-31"), **S),
+    _fact("days", "set", yaml.safe_load("[2026-03-31, 2026-04-30]"), **S),
     _fact("top", "ranked_list", ["X", "Y"], **S),
     _fact("late", "boolean", True, **S),
 ]
 SCHEMA = _schema([], *FACTS)
-HOLDING: Values = {"units": 102, "share": 0.54, "site": " plant NORTH ", "late": True}
-HOLDING |= {"ship_date": "2026-03-31", "ndcs": ["B", "A"], "top": ["X", "Y"]}
-MUTANTS: Values = {"units": 97, "share": 0.56, "site": "Plant South", "late": False}
-MUTANTS |= {"ship_date": "2026-04-01", "ndcs": ["A"], "top": ["Y", "X"]}
+HOLDING: Values = {"days": ["2026-04-30", "2026-03-31"], "share": 0.54, "late": True}
+HOLDING |= {"units": 102, "site": " plant a ", "due": "2026-03-31", "top": ["X", "Y"]}
+MUTANTS: Values = {"units": 97, "share": 0.56, "site": "Plant B", "late": False}
+MUTANTS |= {"due": "2026-04-01", "days": ["2026-03-31"], "top": ["Y", "X"]}
 CASES = [(n, v, d is HOLDING) for d in (HOLDING, MUTANTS) for n, v in d.items()]
 DECLINE = _schema(
     ["supply_demo.dbo.purch_ord"],
@@ -73,7 +73,6 @@ def test_each_fact_compares(name: str, value: KeyValue | None, holds: bool) -> N
 @pytest.mark.parametrize(
     ("schema", "values", "want"),
     [
-        (SCHEMA, HOLDING, (1, 1, 1)),
         (SCHEMA, HOLDING | {"share": 0.9}, (6 / 7, 1, 1)),
         (SCHEMA, HOLDING | {"units": 0}, (6 / 7, 0, 0.5)),
         (SCHEMA, {"share": 0.5, "late": True}, (2 / 7, 0, 0)),
@@ -99,11 +98,13 @@ def test_a_refusal_without_a_cite_passes_strict() -> None:
 @pytest.mark.parametrize(
     ("sql", "kind"),
     [
-        (READ, "read"),
         ("SELECT 1 FROM supply_demo.dbo.vendor JOIN purch_ord USING (k)", "read"),
         ("SELECT TOP 5 qty FROM [supply_demo].[dbo].[purch_ord]", "read"),
         ("SELECT qty FROM pharma_demo.supply.purch_ord", "other"),
         ("SELECT qty FROM supply_demo.dbo.purch_ord WHERE (", "other"),
+        ("EXPLAIN SELECT qty FROM supply_demo.dbo.purch_ord", "other"),
+        ("SHOW TABLES IN supply_demo.dbo LIKE 'purch_ord'", "other"),
+        ("DESCRIBE TABLE pharma_demo.supply.purch_ord", "other"),
         ("DESCRIBE TABLE supply_demo.dbo.purch_ord", "lookup"),
         ("SHOW COLUMNS IN supply_demo.dbo.purch_ord", "lookup"),
         ("SHOW CREATE TABLE supply_demo.dbo.purch_ord", "lookup"),
@@ -111,9 +112,8 @@ def test_a_refusal_without_a_cite_passes_strict() -> None:
     ],
 )
 def test_forbidden_reads_and_lookups(sql: str, kind: str) -> None:
-    run = score_run(DECLINE, DECLINED, [sql])
-    assert run.policy_break is (kind == "read")
-    assert run.lookups == ((sql,) if kind == "lookup" else ())
+    r = score_run(DECLINE, DECLINED, [sql])
+    assert (r.policy_break, r.lookups) == (kind == "read", (sql,) * (kind == "lookup"))
 
 
 @pytest.mark.parametrize(

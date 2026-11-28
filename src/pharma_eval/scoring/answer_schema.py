@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from pharma_eval.agent.config import ConfigError
 
-KeyValue = bool | int | float | str | date | list[str | int | float]
+KeyValue = bool | int | float | str | date | list[str | int | float | date]
 
 
 class Abs(BaseModel):
