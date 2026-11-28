@@ -25,6 +25,10 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 
 ### BLK-30 2026-11-28T23:33:40Z The role principals cannot use the bench warehouse
 
+**Closed 2026-11-28T23:37:55Z** by the lead, on the operator's answer below.
+
+**Operator answer, 23:37:53Z:** The user approved option (a). daz ran `pharma-infra databricks grants --yes` once from KIT, with `PHARMA_ENV_FILE` set to `b2-live.env` and no `DATABRICKS_` or `PHARMA_` variables in the shell. It exited 0. Its confirm line named warehouse 581c0f2b3ff0030c and Genie space 01f1eaf7c4f914bfb371ea48dd80df98. The four role groups got CAN_USE on the warehouse and CAN_RUN on the space, and the UC grants were reapplied. There were no legacy grants. The role check passed for all four roles, FIELD_SALES, COMP_ANALYST, MARKET_ACCESS and SUPPLY_PLANNER: each can open the Genie space. The lead reruns `ic_goal_members.py` once, and that rerun is the BLK-26 check. A false principal on any arm is a stop and a report, with no drop. If the check passes, the lead starts the C-4 dev pilot through `scripts/live/bench.py` under the $15 cap. A first live failure is a stop.
+
 **Hard limit:** a live action not on the approved list. A fix is a permission grant on a warehouse.
 
 **What happened:** At 23:33Z the lead reran `uv run python scripts/live/ic_goal_members.py < /dev/null` once on b2 2e46924, with CI green, after the BLK-29 answer. The script's own check passed: the endpoint is the bench warehouse 581c0f2b3ff0030c. Both principals then signed in, and the warehouse refused them:
