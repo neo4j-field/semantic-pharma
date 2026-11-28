@@ -164,6 +164,9 @@ Each entry gives the date and time in UTC, who asks, the question, the options w
   - **Ruling:** daz, settled with toq, chose option (c). The update sends no title, so the B2 space keeps "Pharma semantic layer (B2 bench)". The two options that would change B1's space were refused, because of the warehouse hard limit.
   - **The rule this goes past:** `docs/b2/approval.md:107` lets the lead retry a failed live step once after a config fix. daz gave the go for a third attempt after `x-genie-keep-title` merges. It is the same approved deploy at about $0, and it touches only B2 objects. A retry count is not on the approval.md hard limit list, so daz ruled it under the speed rulings. A further failure is a stop.
   - **If the user disagrees:** Say so before the third attempt runs, and daz holds it.
+- 2026-11-28 about 20:55Z BLK-25: the deploy's third attempt passed all four calls, then the live key check stopped on a missing `FABRIC_LAKEHOUSE_NAME`.
+  - **Ruling:** daz, settled with toq, chose option (a). daz added `FABRIC_LAKEHOUSE_NAME=SUPPLY_DEMO` to `b2-live.env`. That is the default lakehouse the reload loaded and verified. There is no code change.
+  - **Answer, 2026-11-28 about 20:55Z, user:** The user approved the fourth run of `deploy_layers.py`. It also covers the third attempt noted above under BLK-24.
 
 ### olliz
 
