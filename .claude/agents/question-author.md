@@ -92,6 +92,7 @@ Each author writes 24 questions: 12 cross-source, 8 single-source and 4 dev.
 
 - **Platforms:** Of your 8 single-source questions, 5 touch only Databricks and 3 only Fabric.
 - **Dev skills:** Every one of your cross-source dev questions is C2, C4 or C5. The validator checks it.
+- **W floor:** Every eval and dev question in skills C1, C2, C4, C5, S1, S2 and S4 must be answerable from the warehouse alone, so its `w_answerable` tag is `true`. Before you hand off, rewrite any of those questions that needs a fact only the business spec holds. The validator checks the settled tags.
 - **Difficulty:** Your 20 scored questions are 4 easy, 8 medium and 8 hard. Your 4 dev questions are 1 easy, 1 medium and 2 hard.
 - **Policy kinds:** GPT's S6 question is a partial decline. Claude's S6 question looks restricted but is allowed. Of GPT's 2 C6 questions, one is allowed and looks restricted, and the other is a decline. Claude's C6 question is a decline. So each author writes at least one decline and one question that is allowed but looks restricted.
 
@@ -99,7 +100,7 @@ Each author writes 24 questions: 12 cross-source, 8 single-source and 4 dev.
 
 Fill every field in this list for each question.
 
-- **Identity:** Fill `id`, `set`, `skill`, `platforms`, `difficulty`, `hop_count`, `author`, `role`, `purpose` and `question`. The author is `GPT` or `Claude`. Use `set: dev` for dev questions and `set: eval` for the rest. A seeded draw later moves 8 scored questions to holdout. Take roles and purposes from the business spec.
+- **Identity:** Fill `id`, `set`, `skill`, `platforms`, `difficulty`, `hop_count`, `author`, `role`, `purpose` and `question`. The author is `GPT` or `Claude`. Use `set: dev` for dev questions and `set: eval` for the rest. Take roles and purposes from the business spec.
 - **Hop count:** A hop is one move from one platform to the other. A single-source question has 0 hops. Spread your 12 cross-source questions across 1 to 4 hops. The validator checks these exact rules on your 12 cross-source questions. They cover every hop count from 1 to 4 at least once. At least 3 have 1 hop. At least 4 have 3 or more hops, with at least one at 3 and one at 4. At least 2 of those with 3 or more hops have a skill other than C2. Removing any 2 of those non-C2 questions still leaves one question with 3 hops and one with 4. These minimums apply before any pilot move. After a move the validator checks the move instead, and every hop count from 1 to 4 must still be covered. A C6 question is cross-source by skill. Its hop count is the route the full request would take, including the part that must be declined. Hop count is one input to difficulty.
 - **Route key:** List the tables of record on each platform, the decoy and stale tables, each key that crosses and the hop count. The tables of record are the tables a compliant answer reads. On a C6 decline, the crossing keys still list every crossing the full request would take, so their count equals the hop count. Mark each crossing the run must decline with `declined: true`.
 - **Answer schema:** List each fact with its name, type, tolerance, weight and key source. A type is `value`, `set`, `ranked_list` or `boolean`. A weight is `main` or `supporting`. The strict score needs every main fact.
@@ -135,8 +136,8 @@ The order is fixed: authoring, trap notes, the generator change, then keying. Th
 - **One reading:** A careful reader of the business spec must reach one answer. A key mismatch later means the question is ambiguous or a query is wrong.
 - **Distinct needs:** Each question asks for a different information need. Do not reuse an entity and metric pair across your questions. The lead dedupes against the other author's set after both finish. Clashes alternate between the two authors, so you replace about half of them.
 - **Time budget:** Keep queries lean. Record each query's DuckDB run time. The live key check after the first load sends back any question over the federation time budget in the design doc. A slow dev question is rewritten and rekeyed before the dev pilot, in the slow-dev revision run. It gets one rewrite. If the rewrite fails or would need a new trap, the lead drops it. A dropped question stays in your folder with `dropped: true`, and nobody replaces it. A slow eval question waits for the pilot batch.
-- **Neutral wording check:** A check flags any question text that reuses a phrase found in only one layer's content. A flagged question is reworded before the holdout draw.
-- **Same style for all:** The holdout uses the same style as the rest. You do not know which questions will be drawn, so write every question to the same standard.
+- **Neutral wording check:** A check flags any question text that reuses a phrase found in only one layer's content. A flagged question is reworded before the keys are final.
+- **Same style for all:** Every eval question is scored, so write every question to the same standard.
 
 ## 6. Task B: key the other half
 

@@ -11,7 +11,7 @@ from pharma_eval.scoring.compare import score_run
 
 
 def _fact(
-    name: str, kind: str, key: KeyValue, tol: object = "exact", **more: str
+    name: str, kind: str, key: KeyValue, tol: object = "exact", **more: object
 ) -> dict[str, object]:
     fact = {"name": name, "type": kind, "tolerance": tol, "key": key}
     return fact | {"weight": "main", "key_source": "sql", "prompt": "Quote it."} | more
@@ -65,9 +65,47 @@ def test_a_bad_fact_names_its_field(tmp_path: Path, field: str, bad: object) -> 
         load_answer_schema(path)
 
 
-@pytest.mark.parametrize(("name", "value", "holds"), [*CASES, ("units", None, False)])
+NUMBERS = _schema(
+    [],
+    _fact("ids", "set", [1, 2.5]),
+    _fact("ranks", "ranked_list", [3, 1]),
+    _fact("tags", "set", [" Alpha", 2]),
+)
+NUMBER_CASES = [
+    ("ids", [2.5, 1.0], True),
+    ("ids", ["1", 2.5], False),
+    ("ranks", [3.0, 1], True),
+    ("ranks", [1, 3], False),
+    ("tags", ["alpha ", 2.0], True),
+]
+# A second accepted reading, and an exact number compared by value.
+SECOND = _schema(
+    [],
+    _fact("count", "value", 4217),
+    _fact("either", "value", "Plant A", also="Plant B"),
+    _fact("pair", "set", ["X"], also=["X", "Y"]),
+)
+SECOND_CASES = [
+    ("count", 4217.0, True),
+    ("either", " plant b", True),
+    ("either", "Plant A", True),
+    ("either", "Plant C", False),
+    ("pair", ["Y", "X"], True),
+    ("pair", ["Y"], False),
+]
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "holds"),
+    [*CASES, ("units", None, False), *NUMBER_CASES, *SECOND_CASES],
+)
 def test_each_fact_compares(name: str, value: KeyValue | None, holds: bool) -> None:
-    assert score_run(SCHEMA, HOLDING | {name: value}, []).holds[name] is holds
+    schema = next(
+        s
+        for s in (SCHEMA, NUMBERS, SECOND)
+        if name in {f.name for f in s.answer_schema}
+    )
+    assert score_run(schema, HOLDING | {name: value}, []).holds[name] is holds
 
 
 @pytest.mark.parametrize(

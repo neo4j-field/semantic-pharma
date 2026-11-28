@@ -35,8 +35,9 @@ class RelSpec:
     start: str
     end: str
     merge_prop: str | None = None
-    """A relationship property that is part of its identity, such as a BOM edge's
-    ``effFrom``. Two rows between the same nodes with different values stay apart."""
+    """A relationship property that is part of its identity, such as a join path
+    column's ``ordinal``. Two rows between the same nodes with different values
+    stay apart."""
 
     @property
     def name(self) -> str:
@@ -73,22 +74,7 @@ NODE_SPECS: tuple[NodeSpec, ...] = (
     NodeSpec("LeadTime", "id"),
     NodeSpec("DecisionTrace", "id"),
     NodeSpec("SqlStep", "id"),
-    # supply network copy
-    NodeSpec("Material", "id"),
-    NodeSpec("Supplier", "id"),
-    NodeSpec("Plant", "id"),
-    NodeSpec("DistributionCenter", "id"),
-    NodeSpec("Wholesaler", "id"),
-    # commercial reference
-    NodeSpec("PackagedProduct", "ndc11"),
     NodeSpec("MedicinalProduct", "name"),
-    NodeSpec("TherapeuticMarket", "name"),
-    NodeSpec("Channel", "code"),
-    NodeSpec("CoverageTier", "code"),
-    NodeSpec("RejectCode", "code"),
-    NodeSpec("RejectGroup", "name"),
-    NodeSpec("Territory", "id"),
-    NodeSpec("District", "id"),
 )
 
 REL_SPECS: tuple[RelSpec, ...] = (
@@ -136,8 +122,6 @@ REL_SPECS: tuple[RelSpec, ...] = (
     RelSpec("HAS_ROW", "ReferenceSet", "ReferenceRow"),
     RelSpec("GOVERNED_BY", "ReferenceSet", "BusinessRule"),
     RelSpec("SOURCED_FROM", "ReferenceSet", "Table"),
-    RelSpec("SERVES_STATE", "DistributionCenter", "State"),
-    RelSpec("HAS_LEAD_TIME", "Material", "LeadTime"),
     RelSpec("APPROVED_SUBSTITUTE", "MedicinalProduct", "MedicinalProduct"),
     RelSpec("MADE_BY", "DecisionTrace", "Role"),
     RelSpec("HAS_STEP", "DecisionTrace", "SqlStep"),
@@ -146,24 +130,9 @@ REL_SPECS: tuple[RelSpec, ...] = (
     RelSpec("USED", "DecisionTrace", "DataProduct"),
     RelSpec("USED", "DecisionTrace", "JoinPath"),
     RelSpec("USED", "DecisionTrace", "Metric"),
-    # supply network copy
-    RelSpec("SUPPLIES", "Supplier", "Material"),
-    RelSpec("MAKES", "Plant", "Material"),
-    RelSpec("COMPONENT_OF", "Material", "Material", "effFrom"),
-    RelSpec("WAS_COMPONENT_OF", "Material", "Material", "effFrom"),
-    RelSpec("STOCKS", "DistributionCenter", "Material"),
-    RelSpec("SHIPS_TO", "DistributionCenter", "Wholesaler"),
-    RelSpec("IS_PACKAGED_AS", "Material", "PackagedProduct"),
-    # commercial reference
-    RelSpec("PACKAGES", "PackagedProduct", "MedicinalProduct"),
-    RelSpec("IN_MARKET", "PackagedProduct", "TherapeuticMarket", "effFrom"),
-    RelSpec("IN_GROUP", "RejectCode", "RejectGroup"),
-    RelSpec("IN_DISTRICT", "Territory", "District"),
 )
 
 INDEXES: tuple[tuple[str, str], ...] = (
-    ("Material", "type"),
-    ("LeadTime", "materialTyp"),
     ("Table", "platform"),
     ("ReferenceRow", "set"),
 )

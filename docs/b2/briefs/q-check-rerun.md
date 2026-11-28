@@ -28,6 +28,8 @@ Read these first. They are the spec:
 scripts/b2/check_questions.py
 ```
 
+`tests/scripts/test_b2_duck.py` pins this script's imports and is a pinned setup file. The `duck` import waits on the operator (BLK-6).
+
 Tests go in `tests/scripts/test_check_questions.py`. They build a tiny data folder in `tmp_path` and point `duck.DATA` at it with `monkeypatch`. Make it with `duckdb` `COPY ... TO ... (FORMAT parquet)`. Start from the existing full-half fixture builder, and do not add a second builder. The scripts package has no line budget, but the test ratio applies: at most 1.2 test lines per added source line.
 
 ## Docs to update
@@ -43,7 +45,7 @@ size estimate: 250 changed lines
 
 ## Rulings already made
 
-- **One file:** `check_questions.py` stays one file, because `worktree.py` copies only it and `duck.py` into the author view. It already imports `duck`.
+- **One file:** `check_questions.py` stays one file, because `worktree.py` copies only it and `duck.py` into the author view. It imports `duck`, which sits beside it there.
 - **Read only:** The rerun mode marks nothing. The lead sets `key_status: final` on each passing `needs_trap` question by hand.
 - **Ids only:** The output carries ids and pass or fail only, so the lead's context and the logs never hold keys or SQL. It does not say why a question failed. The author finds that out in the revision run.
 - **Author halves only:** The lead's rerun of the key-checker queries after the post-pilot change is a later step, not in this branch.

@@ -1,159 +1,41 @@
 from __future__ import annotations
 
 import json
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import pytest
 
 from pharma_eval.agent.config import ConfigError
-from pharma_eval.records import append_run
+from pharma_eval.agent.fakes import FAKE_USAGE
+from pharma_eval.records import CONTEXT_TOO_LONG, append_run
 from pharma_eval.scoring import cli as score_cli
 from pharma_eval.scoring.cli import main as score_main
+from pharma_eval.scoring.scores import read_jsonl, write_jsonl
 from pharma_eval.scoring.scoring_files import load_key_with_manifest
+from pharma_semantic.shared.cli_common import EXIT_CONFIG, EXIT_INFRA, EXIT_OK
 
 from .scores_fixtures import _record
-
-# --- holdout key ---------------------------------------------------------------
-
-HOLDOUT_YAML = """\
-as_of: "2026-09-30"
-questions:
-  - id: H1
-    category: parity
-    role: MARKET_ACCESS
-    question: "Holdout share question"
-    check: "share per channel"
-  - id: H2
-    category: parity
-    role: MARKET_ACCESS
-    question: "Holdout question without a key entry"
-    check: "anything"
-"""
-
-
-def _holdout_batch(root: Path, tmp_path: Path, *, holdout_hash: str) -> list[str]:
-    """A batch with one eval run (Q1) and holdout runs H1 and H2, plus the key
-    files. Returns the score_main arguments that name them."""
-    golden = json.loads((root / "eval/golden/golden_answers.json").read_text())
-    key = tmp_path / "golden_answers.json"
-    key.write_text(json.dumps(golden))
-    holdout_key = tmp_path / "eval/golden/holdout_answers.json"
-    holdout_key.parent.mkdir(parents=True)
-    holdout_key.write_text(
-        json.dumps(
-            {"manifest_hash": holdout_hash, "answers": {"H1": golden["answers"]["Q1"]}}
-        )
-    )
-    questions = tmp_path / "holdout.yaml"
-    questions.write_text(HOLDOUT_YAML)
-    results = tmp_path / "B1"
-    append_run(results / "runs.jsonl", _record("B1_W_Q1_r1"))
-    for qid in ("H1", "H2"):
-        record = replace(_record(f"B1_W_{qid}_r1", qid=qid), holdout=True)
-        append_run(results / "runs.jsonl", record)
-    return [
-        "--results-dir",
-        str(results),
-        "--questions",
-        str(root / "eval/questions/questions.yaml"),
-        "--questions",
-        str(questions),
-        "--key",
-        str(key),
-    ]
-
-
-def test_holdout_key_with_another_manifest_hash_fails(
-    root: Path,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    args = _holdout_batch(root, tmp_path, holdout_hash="not-the-eval-hash")
-    monkeypatch.chdir(tmp_path)
-    holdout_key = tmp_path / "eval/golden/holdout_answers.json"
-
-    def unexpected_grader(_args: object) -> None:
-        pytest.fail("the manifest check must precede grader setup")
-
-    monkeypatch.setattr(score_cli, "_grader", unexpected_grader)
-    grade = ["grade", *args, "--holdout-key", str(holdout_key), "--max-calls", "99"]
-    assert score_main(grade) == 2
-    assert "manifest_hash not-the-eval-hash" in capsys.readouterr().err
-    assert not (tmp_path / "B1/grades.jsonl").exists()
-
-
-# --- grade refusals ----------------------------------------------------------
-
-
-def _grade_args(root: Path, results: Path) -> list[str]:
-    return [
-        "grade",
-        "--results-dir",
-        str(results),
-        "--questions",
-        str(root / "eval/questions/questions.yaml"),
-        "--key",
-        str(root / "eval/golden/golden_answers.json"),
-        "--max-calls",  # grade refuses to run without a cap
-        "99",
-    ]
-
-
-def test_invalid_archived_resource_settings_are_cli_config_errors(
-    root: Path,
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    record = _record("B1_W_Q1_r1")
-    append_run(tmp_path / "runs.jsonl", record)
-    transcript = tmp_path / record.transcript_path
-    transcript.parent.mkdir(parents=True)
-    transcript.write_text(
-        json.dumps(
-            {"catalog_settings": {"PHARMA_DBX_SEMANTIC_CATALOG": "invalid/catalog"}}
-        )
-    )
-    assert score_main(_grade_args(root, tmp_path)) == 2
-    assert "config error: Expected SQL identifiers" in capsys.readouterr().err
-
-
-def test_scoring_refuses_key_for_a_different_manifest(
-    root: Path,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    record = replace(_record("B1_W_Q1_r1"), manifest_hash="1" * 64)
-    append_run(tmp_path / "runs.jsonl", record)
-
-    def unexpected_grader(_args: object) -> None:
-        pytest.fail("the manifest check must precede grader setup")
-
-    monkeypatch.setattr(score_cli, "_grader", unexpected_grader)
-    assert score_main(_grade_args(root, tmp_path)) == 2
-    assert "manifest_hash" in capsys.readouterr().err
-    assert not (tmp_path / "grades.jsonl").exists()
-
+from .test_extract import _LLM, GOOD, OUTAGE
+from .test_scores_report import _schema_files
 
 KEY_TEXT = "KEY-TEXT-7"
-GOOD = {"Q1": {"answer": KEY_TEXT}, "H6": {"answer": None}}
+GOOD_KEY = {"Q1": {"answer": KEY_TEXT}, "H6": {"answer": None}}
 
 
 @pytest.mark.parametrize(
     ("doc", "named"),
     [
-        ({"answers": GOOD | {"H7": None}}, "['H7']"),
-        ({"answers": GOOD | {"H8": {"answr": KEY_TEXT}}}, "['H8']"),
-        ({"answers": GOOD | {"H9": KEY_TEXT}}, "['H9']"),
-        ({"answer": GOOD}, "['answers']"),
+        ({"answers": GOOD_KEY | {"H7": None}}, "['H7']"),
+        ({"answers": GOOD_KEY | {"H8": {"answr": KEY_TEXT}}}, "['H8']"),
+        ({"answers": GOOD_KEY | {"H9": KEY_TEXT}}, "['H9']"),
+        ({"answer": GOOD_KEY}, "['answers']"),
     ],
 )
 def test_a_bad_key_never_shows_a_value(tmp_path: Path, doc: object, named: str) -> None:
     """A null answer loads as None. A bad entry never shows a key value."""
     path = tmp_path / "key.json"
-    path.write_text(json.dumps({"manifest_hash": "h", "answers": GOOD}))
+    path.write_text(json.dumps({"manifest_hash": "h", "answers": GOOD_KEY}))
     assert load_key_with_manifest(path) == ({"Q1": KEY_TEXT, "H6": None}, "h")
     path.write_text(json.dumps(doc))
     with pytest.raises(ConfigError) as caught:
@@ -161,3 +43,82 @@ def test_a_bad_key_never_shows_a_value(tmp_path: Path, doc: object, named: str) 
     assert str(path) in (message := str(caught.value)) and named in message
     assert "Q1" not in message and KEY_TEXT not in message
     assert caught.value.__cause__ is None and caught.value.__suppress_context__
+
+
+@pytest.mark.parametrize("command", ["extract", "scores"])
+def test_a_run_with_no_schema_file_stops_before_any_call(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], command: str
+) -> None:
+    append_run(tmp_path / "runs.jsonl", _record("B1_W_Q1_r1"))
+    append_run(tmp_path / "runs.jsonl", _record("B1_W_Q2_r1", qid="Q2"))
+    schemas = str(_schema_files(tmp_path / "schemas", ["Q1"]))
+    args = [command, "--results-dir", str(tmp_path), "--schemas", schemas]
+    more = ["--max-calls", "5"] if command == "extract" else []
+    assert score_main([*args, *more]) == EXIT_CONFIG
+    err = capsys.readouterr().err
+    assert "runs ['B1_W_Q2_r1'] questions ['Q2'] have no file in" in err
+    assert "B1_W_Q1_r1" not in err
+    assert not (tmp_path / "extract.jsonl").exists()
+    assert not (tmp_path / "scores.csv").exists()
+
+
+ANSWER = "Shipped 4,217 units."
+RUNS = {
+    "new": replace(_record("B1_W_Q1_r1"), final_answer=ANSWER),
+    "e1": replace(_record("B1_W_Q1_r2"), final_answer=ANSWER),
+    "done": replace(_record("B1_W_Q1_r3"), final_answer=ANSWER),
+    "infra": _record("B1_W_Q1_r4", infra="LLMError: x"),
+    "too_long": replace(_record("B1_W_Q1_r5"), stop_reason=CONTEXT_TOO_LONG),
+    "empty": replace(_record("B1_W_Q1_r6"), final_answer=""),
+}
+DONE_ROW = {"run_id": "B1_W_Q1_r3", "values": {}, "failed": [], "calls": 1}
+
+
+@pytest.mark.parametrize(
+    ("kinds", "steps", "max_calls", "code", "rows", "calls"),
+    [
+        (["new"], [GOOD], 1, EXIT_OK, ["new"], 1),
+        (["done", "new"], [GOOD], 1, EXIT_OK, ["done", "new"], 1),
+        (["e1", "new"], [OUTAGE] * 3 + [GOOD], 2, EXIT_INFRA, ["new"], 4),
+        (["infra", "too_long", "empty", "new"], [GOOD], 1, EXIT_OK, ["new"], 1),
+        (["new", "e1"], [GOOD, GOOD], 1, EXIT_CONFIG, [], 0),
+    ],
+    ids=["new run", "run with a row", "E1 run", "skipped runs", "max-calls stop"],
+)
+def test_extract_writes_one_row_per_run(  # noqa: PLR0913, PLR0917
+    root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    kinds: list[str],
+    steps: list[str | Exception],
+    max_calls: int,
+    code: int,
+    rows: list[str],
+    calls: int,
+) -> None:
+    """An E1 run gets no row, so a rerun extracts only that run."""
+    monkeypatch.chdir(root)
+    llm = _LLM(list(steps))
+    monkeypatch.setattr(score_cli, "_messages_client", lambda harness: llm)
+    for kind in kinds:
+        append_run(tmp_path / "runs.jsonl", RUNS[kind])
+    if "done" in kinds:
+        write_jsonl(tmp_path / "extract.jsonl", [DONE_ROW])
+    schemas = str(_schema_files(tmp_path / "schemas", ["Q1"]))
+    args = ["extract", "--results-dir", str(tmp_path), "--schemas", schemas]
+    args += ["--max-calls", str(max_calls), "--config-dir", str(root / "eval/config")]
+    assert score_main(args) == code
+    assert len(llm.requests) == calls
+    written = read_jsonl(tmp_path / "extract.jsonl")
+    assert sorted(written) == sorted(RUNS[kind].run_id for kind in rows)
+    if "done" in kinds:
+        assert written[DONE_ROW["run_id"]] == DONE_ROW
+    if "new" in rows:
+        assert written["B1_W_Q1_r1"] == {
+            "run_id": "B1_W_Q1_r1",
+            "values": {"units": 4217},
+            "failed": [],
+            "calls": 1,
+            "usage": asdict(FAKE_USAGE),
+            "model": "system.ai.claude-opus-5-5",
+        }

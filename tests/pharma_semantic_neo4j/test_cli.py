@@ -15,7 +15,7 @@ from pharma_semantic.neo4j import cli, cypher
 from pharma_semantic.neo4j.cli import main, serve
 from pharma_semantic.neo4j.config import Neo4jSettings, SettingsError
 
-from .conftest import FIXTURES, FakeGraph
+from .conftest import FakeGraph
 
 
 def test_settings_from_env() -> None:
@@ -36,8 +36,8 @@ def test_settings_from_env() -> None:
 def test_serve_answers_json_lines() -> None:
     graph = FakeGraph(
         {
-            "reference_sets": [{"name": "channels", "kind": "warehouse"}],
-            "reference_channels": [{"code": "RET", "name": "Retail"}],
+            "reference_sets": [{"name": "channels", "kind": "imported"}],
+            "reference_imported": [{"data": '{"code": "RET", "name": "Retail"}'}],
         }
     )
     lines = io.StringIO(
@@ -69,8 +69,8 @@ def test_serve_answers_json_lines() -> None:
 def test_serve_survives_a_non_string_tool_name() -> None:
     graph = FakeGraph(
         {
-            "reference_sets": [{"name": "channels", "kind": "warehouse"}],
-            "reference_channels": [{"code": "RET", "name": "Retail"}],
+            "reference_sets": [{"name": "channels", "kind": "imported"}],
+            "reference_imported": [{"data": '{"code": "RET", "name": "Retail"}'}],
         }
     )
     lines = io.StringIO(
@@ -135,12 +135,3 @@ def test_commands_without_connection_settings_exit_2(
         monkeypatch.delenv(name, raising=False)
     assert main(["snapshot", "--out", "unused.cypher"]) == 2
     assert "NEO4J_URI" in capsys.readouterr().err
-
-
-def test_build_with_missing_data_exits_2(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    code = main(["build", "--dry-run", "--data", str(tmp_path),
-                 "--manifest", str(FIXTURES / "manifest.json")])  # fmt: skip
-    assert code == 2
-    assert capsys.readouterr().err.startswith("pharma-neo: ")

@@ -100,15 +100,17 @@ def _harness(root: Path) -> HarnessConfig:
     return load_harness_config(root / "eval/config/harness.yaml")
 
 
-class _PassedCheckError(Exception):
-    """Raised where cmd_run would build its first backend."""
+QUESTIONS = Path(__file__).resolve().parents[2] / "eval/questions/questions.yaml"
+PHASE = {"name": "P0", "sections": ["a"], "questions": ["Q1"], "arms": ["W"]}
+PHASE |= {"seed": 7, "workers": 1, "cap_usd": 9}
 
 
-def _run_args(root: Path, tmp_path: Path, *extra: str) -> Any:
-    questions = str(root / "eval/questions/questions.yaml")
-    return cli.build_parser().parse_args(
-        ["run", "--batch", "B1", "--questions", questions, *extra]
-    )
+def _plan(tmp_path: Path, **changes: Any) -> Path:
+    plan = {"manifest": str(tmp_path / "m.json"), "holdout_dir": str(tmp_path)}
+    plan |= {"questions": [str(QUESTIONS)], "holdout_questions": []}
+    plan |= {"phases": [PHASE]} | changes
+    (tmp_path / "plan.yaml").write_text(json.dumps(plan), encoding="utf-8")
+    return tmp_path / "plan.yaml"
 
 
 @pytest.fixture

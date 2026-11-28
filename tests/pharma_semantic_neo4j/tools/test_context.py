@@ -9,7 +9,6 @@ from pharma_semantic.neo4j.tools import (
     context_policies,
     rank_concepts,
 )
-from pharma_semantic.shared.tool_contract import ARM_N_TOOLS
 
 from ..conftest import AS_OF, FakeGraph
 from .conftest import (
@@ -24,7 +23,7 @@ from .conftest import (
 
 def test_registry_matches_contract() -> None:
     tools = NeoTools(FakeGraph(), as_of=AS_OF).registry()
-    assert tuple(tools) == ARM_N_TOOLS
+    assert tuple(tools) == ("get_context", "get_reference", "check_policy")
 
 
 def test_get_context_shape_and_ranking() -> None:

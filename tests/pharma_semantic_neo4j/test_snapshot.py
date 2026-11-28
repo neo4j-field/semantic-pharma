@@ -20,7 +20,7 @@ from pharma_semantic.neo4j.snapshot import (
 from .conftest import FakeGraph
 
 NODES: dict[str, list[dict[str, Any]]] = {
-    "Material": [
+    "Metric": [
         {"props": {"id": "RM-221", "name": "API", "type": "RAW"}},
         {"props": {"id": "FG-1001", "name": 'Pack\'s "30"', "type": "FG", "x": None}},
     ],
@@ -29,7 +29,7 @@ NODES: dict[str, list[dict[str, Any]]] = {
     ],
 }
 RELS: dict[str, list[dict[str, Any]]] = {
-    "COMPONENT_OF": [
+    "VARIANT_OF": [
         {
             "source": "RM-221",
             "target": "FG-1001",
@@ -56,7 +56,7 @@ def graph(shuffle: random.Random | None = None) -> FakeGraph:
             "snapshot_nodes": lambda p: order(NODES.get(p["label"], [])),
             "snapshot_relationships": lambda p: (
                 order(RELS.get(p["type"], []))
-                if (p["start"], p["end"]) == ("Material", "Material")
+                if (p["start"], p["end"]) == ("Metric", "Metric")
                 else []
             ),
             "snapshot_concept_relationships": lambda p: order(CONCEPT_RELS),
@@ -76,12 +76,12 @@ def test_export_text() -> None:
     lines = export(graph()).text.splitlines()
     assert lines[0] == HEADER
     assert (
-        "CREATE (:Material {id: 'FG-1001', name: 'Pack\\'s \\\"30\\\"', type: 'FG'});"
+        "CREATE (:Metric {id: 'FG-1001', name: 'Pack\\'s \\\"30\\\"', type: 'FG'});"
         in lines
     )
     assert (
-        "MATCH (a:Material {id: 'RM-221'}), (b:Material {id: 'FG-1001'}) "
-        "CREATE (a)-[:COMPONENT_OF {effFrom: date('2024-01-01')}]->(b);"
+        "MATCH (a:Metric {name: 'RM-221'}), (b:Metric {name: 'FG-1001'}) "
+        "CREATE (a)-[:VARIANT_OF {effFrom: date('2024-01-01')}]->(b);"
     ) in lines
     assert (
         "MATCH (a:Concept {id: 'supplier'}), (b:Concept {id: 'material'}) "
@@ -95,11 +95,11 @@ def test_export_text() -> None:
 
 def test_snapshot_changes_with_content() -> None:
     before = export(graph()).sha256
-    NODES["Material"].append({"props": {"id": "RM-999"}})
+    NODES["Metric"].append({"props": {"id": "RM-999"}})
     try:
         assert export(graph()).sha256 != before
     finally:
-        NODES["Material"].pop()
+        NODES["Metric"].pop()
 
 
 @pytest.mark.parametrize(

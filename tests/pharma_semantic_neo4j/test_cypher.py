@@ -54,8 +54,8 @@ def test_load_uses_only_committed_statements(plan: LoadPlan) -> None:
     runs = load(graph, plan, batch_size=10)
     assert runs == len(graph.calls)
     names = {name for name, _ in graph.calls}
-    assert "node_Material" in names
-    assert "rel_COMPONENT_OF_Material_Material" in names
+    assert "node_MedicinalProduct" in names
+    assert "rel_APPROVED_SUBSTITUTE_MedicinalProduct_MedicinalProduct" in names
     assert cypher.CONCEPT_REL_STATEMENT in names
     assert all(len(p.get("rows", [])) <= 10 for _, p in graph.calls)
     # The schema comes first, then nodes before any relationship.
@@ -92,9 +92,9 @@ def test_load_prunes_each_label_last_with_the_plan_keys(plan: LoadPlan) -> None:
         cypher.prune_statement_name(s) for s in NODE_SPECS
     ]
     assert graph.calls[-len(prunes) :] == prunes
-    keys = dict(prunes)["prune_Supplier"]["keys"]
-    assert keys == [row["key"] for row in plan.node_rows("Supplier")]
-    assert "S-104" in keys
+    keys = dict(prunes)["prune_Policy"]["keys"]
+    assert keys == [row["key"] for row in plan.node_rows("Policy")]
+    assert "POL-DUA-01" in keys
 
 
 def test_parse_named_rejects_duplicates_and_empty() -> None:

@@ -1,6 +1,6 @@
 # Fix the benchmark: B2 implementation plan
 
-**Status:** 2026-11-28T06:16:33Z. Phases 0, 1 and 2 are Complete. Phase 3 is In progress in stage O3, after the operator's kit fixes and rulings at b2 361ab55. B-4 authoring is on hold by the operator's ruling of 2026-11-28, until a go and a re-pin of the author and key checker agent files. `x-record-azure-fixtures`, `q-check-shapes`, `l-one-sql-tool`, `r-plan-model`, `s-compare`, `q-regenerate-data`, `l-certified-sql`, `q-business-spec-2` (B-3), `q-check-facts-2`, `r-input-manifest-2` and `q-check-mix` have merged. Four branches are open across Tracks Q, S, R and L and Phase 4. B1 is done, so Phase 4 is In progress beside Phase 3, starting with the C-2 script body. The plan turns revision 4 of the proposal in `docs/plans/fix-benchmarking.md` into phases. The operator attended Phase 0 and Phase 1. After the approval, the lead runs Phases 2 to 8 with no more questions.
+**Status:** 2026-11-28T07:58:29Z. Phases 0, 1 and 2 are Complete. Phase 3 is In progress in stage O3, after the operator's kit fixes and rulings at b2 361ab55 and the kit merge `op/b2-scope` at b2 f1a5c35. The operator's B-4 go came at 07:58Z with the scope ruling file `docs/b2/inputs/scope-1128/scope-1128.md`, so B-4 authoring starts. BLK-5, BLK-6 and BLK-7 are closed. `x-record-azure-fixtures`, `q-check-shapes`, `l-one-sql-tool`, `r-plan-model`, `s-compare`, `q-regenerate-data`, `l-certified-sql`, `q-business-spec-2` (B-3), `q-check-facts-2`, `r-input-manifest-2`, `q-check-mix`, `s-extract`, `c-federation-check`, `l-metadata-graph`, `r-bench-run` and `s-scores` have merged. Two branches are open across Tracks Q and L, `q-check-rerun` and `l-certified-nodes`, and both resume. B1 is done, so Phase 4 is In progress beside Phase 3. Its C-2 live run runs once more. The plan turns revision 4 of the proposal in `docs/plans/fix-benchmarking.md` into phases. The operator attended Phase 0 and Phase 1. After the approval, the lead runs Phases 2 to 8 with no more questions.
 
 ## Proposal
 
@@ -51,7 +51,7 @@ No session can get stuck on a permission prompt, because every session runs in a
 - **Lead in a detached tmux session:** The kit ran its lead in the foreground because background sessions may not edit the shared checkout. A detached tmux session keeps that foreground behavior without tying up the operator's terminal. The operator can attach at any time.
 - **Approved files are pinned by hash:** The approval records a hash for each pinned setup file: the permission file, the guard hook and its tests, the agent files, `CLAUDE.md`, the fast-check script, the launch script and the watcher. The guard tests are pinned, so a builder cannot weaken them. The launch script refuses to start when any hash differs, so a file cannot change between approval and start. It checks the hashes on start only, not on resume. The live scripts are not pinned, because their real bodies merge later as reviewed product code. The hook's rule that a live script runs only from the lead's clean worktree protects them.
 - **State lives in files:** The board, the audit log and `blocked.md` hold the lead's state. Compaction or a restart loses nothing that matters.
-- **B-4 authoring on hold (operator ruling, 2026-11-28, recorded 2026-11-28T06:16:33Z):** The operator chose to drop the holdout split and to make other scope changes. These need a re-pin of `.claude/agents/question-author.md` and `.claude/agents/key-checker.md` first. Until the operator sends a go, the lead starts no question author or key checker run and no Codex run. Every other track keeps building and merging as normal. The operator sends the scope details and the re-pin as a kit fix. The lead changes no pinned file.
+- **B-4 authoring on hold (operator ruling, 2026-11-28, recorded 2026-11-28T06:16:33Z):** The operator chose to drop the holdout split and to make other scope changes. These need a re-pin of `.claude/agents/question-author.md` and `.claude/agents/key-checker.md` first. Until the operator sends a go, the lead starts no question author or key checker run and no Codex run. Every other track keeps building and merging as normal. The operator sends the scope details and the re-pin as a kit fix. The lead changes no pinned file. **Lifted 2026-11-28T07:58:29Z:** The kit fix merged at b2 f1a5c35 with the re-pin, and the operator sent the B-4 go with the ruling file `docs/b2/inputs/scope-1128/scope-1128.md`. Its rulings R1 to R19 apply. The doc edits it names land at the next stage break.
 
 ### Where to look
 
@@ -472,6 +472,10 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
 - 2026-11-28T05:45:37Z Track R: B-9 part 2 `r-input-manifest-2` merged (b2 642ebc3): the input manifest and the run checks that read it. B-9 stays open for the `pharma-bench` command. Track Q: validator part 3 `q-check-mix` started.
 - 2026-11-28T05:53:23Z Track R: `r-bench-run` (the `pharma-bench` command) started. Track L: B-5 part 3 `l-metadata-graph` started, with the O-5 arm N tool ruling in the audit log. Phase 4 started beside this phase with `c-federation-check`.
 - 2026-11-28T06:11:00Z Track Q: validator part 3 `q-check-mix` merged (b2 8c3d734): the mix rules. Part 4 (`q-check-rerun`) follows.
+- 2026-11-28T06:24:01Z Track S: B-7 part 2 `s-extract` merged (b2 ae3628e): the fact extractor with its scrubber and one retry. The LLM grader and its prompt and schema are gone. The B-6 and B-7 item stays open for the route score and the B1 answer schemas (`s-scores`).
+- 2026-11-28T06:45:17Z Track L: B-5 part 3 `l-metadata-graph` merged (b2 cce3962): the Neo4j graph holds metadata only, and the supply nodes, their load files and the supply tools are gone. B-5 stays open for the certified query nodes (`l-certified-nodes`).
+- 2026-11-28T06:55:38Z Track R: B-9 part 3 `r-bench-run` merged (b2 9fc5983): `pharma-bench run --plan` and `pharma-bench manifest --plan`, and the old `pharma-eval run` is gone. B-9 stays open for the report code on simulated scores, with the infra stop at phase start and the G6 check brought back. Track L: B-5 part 4 `l-certified-nodes` started.
+- 2026-11-28T07:33:35Z Track S: B-7 part 3 `s-scores` merged (b2 458f012). It adds the route score, the `extract` command and the new scores file. The SQL fact path and its tests are gone. The B-7 scorer is done. The B-6 and B-7 item stays open for the B1 answer schemas (`s-b1-schemas`). At 07:27:56Z the operator approved the kit fix `op/b2-scope` and held new starts until its merge checkpoint.
 
 ### Phase 4: live preparation
 
@@ -498,7 +502,9 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
 
 **Validation:** The live scripts' logs and the live key check output.
 
-**Notes:** None yet.
+**Notes:**
+- 2026-11-28T06:33:53Z C-2: the script body `c-federation-check` merged at b2 00d28f3. The first live run was refused before any live call, because two settings are missing. C-2 is Blocked on BLK-7. C-1 waits for the B1 answer schemas and the new scores (Track S).
+- 2026-11-28T07:58:29Z C-2: BLK-7 is closed by the operator's settings fix in the kit merge, so the lead runs the federation check once more.
 
 ### Phase 5: pilot and seal
 
