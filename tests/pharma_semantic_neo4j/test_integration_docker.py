@@ -28,14 +28,8 @@ import pytest
 from neo4j import Driver, GraphDatabase
 from neo4j.exceptions import Neo4jError, ServiceUnavailable
 
-from pharma_semantic.neo4j import cypher
-from pharma_semantic.neo4j.build import (
-    BuildInputs,
-    apply_schema,
-    build_plan,
-    load,
-    with_labels,
-)
+from pharma_semantic.neo4j import build, cypher
+from pharma_semantic.neo4j.build import BuildInputs, apply_schema, build_plan, load
 from pharma_semantic.neo4j.checks import mismatches, plan_checks, source_checks
 from pharma_semantic.neo4j.cypher import SUPERSEDED_CONSTRAINTS
 from pharma_semantic.neo4j.graph import Neo4jGraph
@@ -156,22 +150,18 @@ def test_load_statements_seek_the_key_index(
     neo4j_driver: Driver, loaded: dict[str, Any]
 ) -> None:
     """EXPLAINs each load statement with the first labels and parameters the load
-    passes it. A node MERGE on a unique key plans ``MergeUniqueNode``, which reads
-    the constraint's index."""
+    passes it. ``MergeUniqueNode`` is a node MERGE's seek on its key's index."""
     load(fake := FakeGraph(), loaded["plan"])
     sample = dict(reversed(fake.calls))
     failed = []
     for name, text in cypher.load_file(cypher.LOAD_FILE).items():
-        filled = with_labels(text, sample[name])
+        filled = build.with_labels(text, sample[name])
         explain = filled.replace("CYPHER 25\n", "CYPHER 25 EXPLAIN\n", 1)
         ops = _operators(neo4j_driver.execute_query(explain, sample[name]).summary.plan)
-        seek = any("IndexSeek" in op or op == "MergeUniqueNode" for op in ops)
         # A prune reads every node of its label, to catch nodes with no key.
-        if name.startswith("prune_"):
-            bad = "AllNodesScan" in ops
-        else:
-            bad = not seek or bool(_SCANS & set(ops))
-        if bad:
+        prune = name.startswith("prune_")
+        seek = prune or any("IndexSeek" in op or op == "MergeUniqueNode" for op in ops)
+        if not seek or ({"AllNodesScan"} if prune else _SCANS) & set(ops):
             failed.append((name, ops))
     assert failed == []
 

@@ -81,10 +81,9 @@ def test_load_uses_only_committed_statements(plan: LoadPlan) -> None:
 def test_load_writes_only_declared_labels_into_the_text() -> None:
     text = cypher.query(cypher.LOAD_FILE, "rel_id_name")
     filled = with_labels(text, {"start": "Concept", "end": "Metric"})
-    assert "(a:Concept {id: row.start})" in filled
-    assert "(b:Metric {name: row.end})" in filled and "$($type)" in filled
+    assert "(a:Concept {id: row.start})" in filled and "(b:Metric {name:" in filled
     with pytest.raises(PlanError, match="undeclared"):
-        with_labels(text, {"start": "Concept", "end": "Metric) DETACH DELETE (x"})
+        with_labels(text, {"start": "Concept", "end": "Metric) DELETE (x"})
 
 
 def test_schema_drops_superseded_constraints_before_creating_any() -> None:

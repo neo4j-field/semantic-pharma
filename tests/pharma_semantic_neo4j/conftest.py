@@ -4,9 +4,8 @@ The knowledge comes from the repo, the catalog and the imported reference rows f
 the shared test fixtures.
 
 ``FakeGraph`` stands in for Neo4j. It only accepts statements from the committed
-Cypher files, with any labels the load writes into their label slots, checks
-that every ``$parameter`` they use is passed, and answers reads from canned rows
-keyed by statement name.
+Cypher files, with labels in any label slots, checks that every ``$parameter``
+they use is passed, and answers reads from canned rows keyed by statement name.
 """
 
 from __future__ import annotations
@@ -105,42 +104,36 @@ def module_inputs(tmp_path_factory: pytest.TempPathFactory) -> BuildInputs:
 
 
 def _slots(text: str) -> re.Pattern[str]:
-    """Match the load statement with a label written into each label slot."""
-    parts = LABEL_SLOT.split(text)
-    return re.compile(
-        "".join(
-            f"(?P<{p}>\\w+)" if i % 2 else re.escape(p) for i, p in enumerate(parts)
-        )
-    )
+    """Match the statement with a label written into each label slot."""
+    parts = enumerate(LABEL_SLOT.split(text))
+    pattern = "".join(rf"(?P<{s}>\w+)" if i % 2 else re.escape(s) for i, s in parts)
+    return re.compile(pattern)
+
+
+# Only the load fills label slots. Other reads keep $($label) as a parameter.
+_STATEMENTS = [
+    (n, _slots(t) if f == cypher.LOAD_FILE else re.compile(re.escape(t)))
+    for (f, n), t in cypher.all_statements().items()
+]
 
 
 class FakeGraph:
     """A ``Graph`` that checks statements and answers reads from canned rows.
-
-    Each call records its parameters plus the labels written into the statement's
-    label slots, keyed by slot name."""
+    Each call records its parameters plus the labels in its label slots."""
 
     def __init__(self, rows: Mapping[str, Any] | None = None) -> None:
         """``rows`` maps a statement name to a list of rows or to a function of
         the parameters that returns the rows."""
         self.rows = dict(rows or {})
         self.calls: list[tuple[str, dict[str, Any]]] = []
-        self._names = {
-            text: name for (_, name), text in cypher.all_statements().items()
-        }
-        self._load = {
-            name: _slots(text)
-            for name, text in cypher.load_file(cypher.LOAD_FILE).items()
-        }
 
     def _record(self, query: str, params: Mapping[str, Any] | None) -> str:
         given = dict(params or {})
         missing = set(_PARAM.findall(query)) - given.keys()
-        name = self._names.get(query)
-        for load_name, slots in self._load.items():
+        name = None
+        for each, slots in _STATEMENTS:
             if name is None and (match := slots.fullmatch(query)):
-                name = load_name
-                given |= match.groupdict()
+                name, given = each, given | match.groupdict()
         assert name is not None, f"statement is not in semantic/neo4j:\n{query}"
         assert not missing, f"{name} is missing parameters {sorted(missing)}"
         self.calls.append((name, given))
