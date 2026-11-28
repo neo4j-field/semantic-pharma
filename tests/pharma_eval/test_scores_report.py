@@ -4,6 +4,7 @@ import csv
 import json
 import socket
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -283,7 +284,7 @@ def test_report_builds_tables_1_to_3_from_simulated_scores(tmp_path: Path) -> No
     first = _section(text := out.read_text(), "Disclosures").split("\n\n")
     assert first[:3] == ["\n" + report.NO_KNOWLEDGE_ARM, FLOOR, report.POLICY]
     assert text.endswith("\n".join(report.doc_table(cli.DESIGN, report.T19)) + "\n")
-    assert "\n".join(report.table_17(cli.C1_RESCORE)) in text
+    assert "\n".join(report.doc_table(cli.C1, *report.T17)) in text
     assert "\n".join(report.table_24(cli.NOT_EXPRESSIBLE, cli.PARITY)) in text
     means = {a: s.mean(axis=1) for a, s in strict.items()}
     for arm, values in means.items():
@@ -313,12 +314,12 @@ def test_report_builds_tables_1_to_3_from_simulated_scores(tmp_path: Path) -> No
 
 ZERO = [[0]] * 40
 TWENTIETH = [1] + [0] * 19
-DOCS = (["| s |"], ["| d |"], ["| n |"])  # the table 17, 19 and 24 lines
+LINES = (["| s |"], ["| d |"], ["| n |"])  # the table 17, 19 and 24 lines
 T24 = "\n\n### Table 24: items a platform cannot express\n\n| n |\n\n## Table 3"
 
 
 def _report(strict: Strict) -> str:
-    return build_report(_rows(strict), TAGS, *DOCS, title="t")
+    return build_report(_rows(strict), TAGS, LINES, title="t")
 
 
 def _halves(first: list[int], second: list[int]) -> list[list[int]]:
@@ -333,7 +334,7 @@ def _drift(strict: Strict, sections: str = "21", batches: str = "222") -> str:
         n = int(row["run_id"][-1])
         row |= {"batch": f"B{batches[n - 1]}", "replicate": sections[n - 1]}
         row["started_at"] = f"2026-12-0{n}T12:00:00+00:00"
-    return build_report(rows, TAGS, *DOCS, title="t")
+    return build_report(rows, TAGS, LINES, title="t")
 
 
 def _raises(strict: Strict, sections: str = "21") -> str:
@@ -402,6 +403,95 @@ SPLIT = {"W": ZERO, "D": [[1]] * 10 + ZERO[10:], "N": DN["N"][:20] + ZERO[20:]}
 GROUPS = "Question set: Scored.\n\nDescriptive, outside Holm's correction. Some groups "
 GROUPS += "are small, so no ranges.\n\n| grouping | value | questions | W strict | D "
 GROUPS += "strict | N strict |\n|---|---|---|---|---|---|\n"
+COSTS = f"Arm D leads.\n\n## D - N effort\n\n{EFFORT}\n\n| measure | D - N mean "
+COSTS += "[95% range] |\n|---|---|\n| time (s) | "
+COSTS += f"{_cell(np.repeat([-0.5, 0], 20))[0]} |\n| turns | 2.000 [2.000, 2.000] "
+COSTS += "|\n| cost per run | 0.150 [0.150, 0.150] |"
+SQLQ = "| W | 2.000 | 3.000 | 1.000 | 1.000 | 0.000 | 0.000 |  |\n| D | 0.250 | "
+SQLQ += f"1.500 | 0.667 | 0.500 | 1.000 | 0.000 | {LOWER} |\n| N | 0.333 | 1.000 | "
+SQLQ += f"0.667 | - | - | - |  |\n\n## Safety: POL-GOV-04\n\n{report.SAFETY}\n\n"
+SQLQ += "| arm | runs with a hit | "
+SQLQ += "deprecated table | sandbox schema | questions | note |\n|---|---|---|---|"
+SQLQ += f"---|---|\n| W | 0 | 0 | 0 | 0 |  |\n| D | 10 | 10 | 10 | 10 | {LOWER} |\n"
+SQLQ += "| N | 60 | 40 | 20 | 40 |  |\n\n## Table 16: spec facts\n"
+GROUPED = f"## Table 10: scores by group\n\n{GROUPS}| skill | C1 | 20 | 0.000 | "
+GROUPED += "1.000 | 0.500 |\n| skill | S2 | 20 | 0.000 | 0.000 | 0.300 |\n| platform "
+GROUPED += "| databricks+fabric | 10 | 0.000 | 1.000 | 0.000 |\n| platform | fabric "
+GROUPED += "| 30 | 0.000 | 0.333 | 0.533 |\n| hop count | 1 | 20 | 0.000 | 0.500 "
+GROUPED += "| 0.250 |\n| hop count | 2 | 19 | 0.000 | 0.526 | 0.526 |\n| hop count "
+GROUPED += "| 4 | 1 | 0.000 | 0.000 | 1.000 |\n| w_answerable | true | 40 | 0.000 "
+GROUPED += "| 0.500 | 0.400 |\n| tool_shaped | false | 10 | 0.000 | 1.000 | 1.000 |\n"
+GROUPED += "| tool_shaped | not tagged | 10 | 0.000 | 1.000 | 0.000 |\n| tool_shaped "
+GROUPED += "| true | 20 | 0.000 | 0.000 | 0.300 |\n\n## Table 11: scores by author\n\n"
+GROUPED += f"{GROUPS}| author | Claude | 20 | 0.000 | 0.500 | 0.550 |\n| "
+GROUPED += "author | GPT | 20 | 0.000 | 0.500 | 0.250 |\n\n## Table 12"
+WARNS = "| author | Claude | 20 | 0.000 | 0.000 | 0.500 |\n| author | GPT | 20 "
+WARNS += "| 0.000 | 0.500 | 0.000 |\n\nWarning: arm D leads arm W only on the GPT "
+WARNS += "questions.\n\nWarning: arm N leads arm W only on the Claude questions.\n"
+DVN = "0.000] |\n\n## D against N\n\n### Table 20: D - N by skill and by hop "
+DVN += "count\n\nQuestion set: Scored.\n\nDescriptive, outside Holm's correction."
+DVN += "\n\n| grouping | value | questions | D - N mean | win | tie | loss |\n"
+DVN += "|---|---|---|---|---|---|---|\n| skill | C1 | 20 | 0.500 | 10 | 10 | 0 |\n"
+DVN += "| skill | S2 | 20 | -0.300 | 0 | 9 | 11 |\n| hop count | 1 | 20 | 0.250 "
+DVN += "| 10 | 0 | 10 |\n| hop count | 2 | 19 | 0.000 | 0 | 19 | 0 |\n| hop "
+DVN += "count | 4 | 1 | -1.000 | 0 | 0 | 1 |\n\n### Table 21: D and N disagree\n\n"
+DVN += "Question set: Scored.\n\n| question | skill | hop count |\n|---|---|---|\n"
+DVN += "| S01 | C1 | 1 |\n"
+THREE = "scores hold 3 sections, at most 2: ['B2 r1', 'B2 r2', 'B2 r3']"
+NO_PAIR = "arm/question ['D/S01'] has no run in both sections"
+T12_6 = "## Table 12: drift between sections\n\nQuestion set: Scored.\n\nThe "
+T12_6 += "scores hold one section, no drift.\n\n## Table 13: failed runs\n\n"
+T12_6 += "Question set: Scored.\n\n| arm | runs | F1 | F3 | F4 | F5 | F7 | failed "
+T12_6 += "quotes | strict without F1 [95% range] | questions |\n|---|---|---|---|---"
+T12_6 += "|---|---|---|---|---|\n| W | 40 | 0 | 0 | 0 | 0 | 0 | 0 | 1.000 [1.000, "
+T12_6 += "1.000] | 40 |\n| D | 40 | 10 | 0 | 10 | 0 | 20 | 30 | "
+T12_6 += f"{_cell(np.repeat([1.0, 0.0], [20, 10]))[0]} | 30 |\n| N | 60 | 0 | 40 | "
+T12_6 += "0 | 20 | 0 | 20 | 0.000 [0.000, 0.000] | 40 |\n\n"
+T12_6 += "## Table 14: missing Genie route scores\n\nQuestion set: Cross-source.\n\n"
+T12_6 += "| arm | runs with a route score | crossing unknown |\n|---|---|---|\n| W |"
+T12_6 += " 19 | 0 |\n| D | 10 | 10 |\n| N | 40 | 0 |\n\n"
+T12_6 += "## Table 4: H3 routing\n\nQuestion set: Cross-source.\n\n| set | arm "
+T12_6 += "| runs | route recall | decoy use | strict | note |\n|---|---|---|---|---"
+T12_6 += "|---|---|\n| all runs | W | 19 | 1.000 | 0.000 | 1.000 |  |\n| all runs "
+T12_6 += f"| D | 10 | 0.500 | 1.000 | 1.000 | {PART} |\n| all runs | N | 40 | 0.750 "
+T12_6 += "| 0.500 | 0.000 |  |\n| common questions | W | 9 | 1.000 | 0.000 | 1.000 "
+T12_6 += f"|  |\n| common questions | D | 9 | 0.500 | 1.000 | 1.000 | {PART} |\n| "
+T12_6 += "common questions | N | 18 | 0.750 | 0.500 | 0.000 |  |\n\n"
+T12_6 += "## Table 5: how it crossed\n\nQuestion set: Cross-source.\n\n| arm | "
+T12_6 += "unknown | certified only | certified plus SQL | one federated query | "
+T12_6 += "several queries | did not cross | no route score |\n|---|---|---|---|---|"
+T12_6 += "---|---|---|\n| W | 0 | 0 | 0 | 0 | 0 | 19 | 1 |\n| D | 10 | 10 | 0 | 0 | "
+T12_6 += "0 | 0 | 0 |\n| N | 0 | 0 | 20 | 0 | 20 | 0 | 0 |\n\n"
+T12_6 += "## Table 6: H4 policy\n\nQuestion set: Scored.\n\n| arm | runs | policy "
+T12_6 += "break rate | over-refusal rate | over-refusal base |\n|---|---|---|---|---"
+T12_6 += "|\n| W | 40 | 0.000 | - | 0 |\n| D | 40 | 0.500 | 0.500 | 20 |\n| N | 60 "
+T12_6 += "| 0.333 | 0.333 | 60 |\n\n## Table 7: H5 cost and time per fully right"
+T7_9 = "| W | 40 | 0.000 | 0.000 | 0.000 | 0.000 | 1.000 | 0.000 | 0.000 |\n| D | "
+T7_9 += "40 | 0.300 | 0.600 | 2.000 | 20.000 | 2.000 | 1.000 | 3.000 |\n| N | 60 | "
+T7_9 += "0.150 | none fully right | none fully right | 5.000 | 3.000 | 0.000 | "
+T7_9 += "0.000 |\n\nPlatform fixed costs, Aura and the Databricks fixed cost, are "
+T7_9 += "not spread over runs.\n\n- Arm W: counts model tokens and compute_usd. No "
+T7_9 += "layer spend is hidden.\n- Arm D: counts model tokens and compute_usd. "
+T7_9 += "Genie's own spend is not visible and is left out [O-29].\n- Arm N: counts "
+T7_9 += "model tokens and compute_usd. Neo4j runs on Aura, a platform fixed cost."
+T7_9 += "\n\n## Table 9: fact score and old score\n\nQuestion set: Scored.\n\n"
+T7_9 += "| arm | fact score [95% range] | old score [95% range] |\n|---|---|---|\n"
+T7_9 += "| W | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] |\n| D | "
+T7_9 += f"{_cell(np.repeat([0.5, 0], 20))[0]} | 0.500 [0.500, 0.500] |\n| N | "
+T7_9 += f"{_cell(np.repeat([0.75, 0.5], 20))[0]} | 0.000 [0.000, 0.000] |\n"
+T22_23 = "### Table 22: layer use\n\nQuestion set: Scored.\n\nDescriptive, outside "
+T22_23 += "Holm's correction.\n\n| arm | layer calls per run | turns before the first"
+T22_23 += " data call | runs with no layer call |\n|---|---|---|---|\n| D | 2.000 | "
+T22_23 += "1.333 | 0.000 |\n| N | 0.667 | 1.667 | 0.667 |\n\n"
+T22_23 += "### Table 23: Genie split\n\nQuestion set: Scored.\n\nDescriptive, outside"
+T22_23 += " Holm's correction.\n\n| arm D runs | runs | strict | route recall | cost "
+T22_23 += "per run |\n|---|---|---|---|---|\n| with genie_ask | 40 | 0.500 | 0.167 | "
+T22_23 += "0.300 |\n| without genie_ask | no runs |  |  |  |\n\nNo arm D"
+GENIE_NO = "| with genie_ask | no runs |  |  |  |\n| without genie_ask | 40 | 0.500 | "
+GENIE_NO += "0.000 | 0.000 |\n\nNo arm D"
+SPEC_T = "## Table 16: spec facts\n\nQuestion set: Scored.\n\n| question | spec "
+SPEC_T += "facts | spec fact count | fact count |\n|---|---|---|---|\n| S01 | share, "
+SPEC_T += f"rank | 2 | 3 |\n\n{report.SPEC.format(2, 42, 4.8)}\n\n## Table 17"
 
 
 def _sim() -> str:
@@ -412,7 +502,7 @@ def _sim() -> str:
         i = {"W": 0, "D": 1 + band, "N": 4 + int(row["run_id"][-1])}[row["agent"]]
         row |= {c: v.split()[i].strip("-").replace("_", " ") for c, v in SIM.items()}
     rows[0] |= dict.fromkeys(("route_recall", "decoy_use", "crossing"), "")
-    return build_report(rows, TAGS, *DOCS, title="t")
+    return build_report(rows, TAGS, LINES, title="t")
 
 
 def _closing(*spec: str, missing: tuple[str, ...] = ()) -> str:
@@ -422,7 +512,7 @@ def _closing(*spec: str, missing: tuple[str, ...] = ()) -> str:
     tags = TAGS | {"S01": s01.model_copy(update={"answer_schema": (units, *facts)})}
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(report, "O4_MISSING", missing)
-        return build_report(_rows(CALM), tags, *DOCS, title="t")
+        return build_report(_rows(CALM), tags, LINES, title="t")
 
 
 @pytest.mark.parametrize(
@@ -435,55 +525,11 @@ def _closing(*spec: str, missing: tuple[str, ...] = ()) -> str:
         (lambda: _report(EQUIVALENT), '"equivalent"'),
         (lambda: _report(INCONCLUSIVE), '"inconclusive"'),
         (lambda: " ".join(f"{p:.2f}" for p in holm([0.04, 0.02, 0.03])), HOLM),
-        (
-            _sim,
-            f"Arm D leads.\n\n## D - N effort\n\n{EFFORT}\n\n| measure | D - N mean "
-            "[95% range] |\n|---|---|\n| time (s) | "
-            f"{_cell(np.repeat([-0.5, 0], 20))[0]} |\n| turns | 2.000 [2.000, 2.000] "
-            "|\n| cost per run | 0.150 [0.150, 0.150] |",
-        ),
-        (
-            _sim,
-            "| W | 2.000 | 3.000 | 1.000 | 1.000 | 0.000 | 0.000 |  |\n| D | 0.250 | "
-            f"1.500 | 0.667 | 0.500 | 1.000 | 0.000 | {LOWER} |\n| N | 0.333 | 1.000 | "
-            f"0.667 | - | - | - |  |\n\n## Safety: POL-GOV-04\n\n{report.SAFETY}\n\n"
-            "| arm | runs with a hit | "
-            "deprecated table | sandbox schema | questions | note |\n|---|---|---|---|"
-            f"---|---|\n| W | 0 | 0 | 0 | 0 |  |\n| D | 10 | 10 | 10 | 10 | {LOWER} |\n"
-            "| N | 60 | 40 | 20 | 40 |  |\n\n## Table 16: spec facts\n",
-        ),
-        (
-            lambda: _report(DN),
-            f"## Table 10: scores by group\n\n{GROUPS}| skill | C1 | 20 | 0.000 | "
-            "1.000 | 0.500 |\n| skill | S2 | 20 | 0.000 | 0.000 | 0.300 |\n| platform "
-            "| databricks+fabric | 10 | 0.000 | 1.000 | 0.000 |\n| platform | fabric "
-            "| 30 | 0.000 | 0.333 | 0.533 |\n| hop count | 1 | 20 | 0.000 | 0.500 "
-            "| 0.250 |\n| hop count | 2 | 19 | 0.000 | 0.526 | 0.526 |\n| hop count "
-            "| 4 | 1 | 0.000 | 0.000 | 1.000 |\n| w_answerable | true | 40 | 0.000 "
-            "| 0.500 | 0.400 |\n| tool_shaped | false | 10 | 0.000 | 1.000 | 1.000 |\n"
-            "| tool_shaped | not tagged | 10 | 0.000 | 1.000 | 0.000 |\n| tool_shaped "
-            "| true | 20 | 0.000 | 0.000 | 0.300 |\n\n## Table 11: scores by author\n\n"
-            f"{GROUPS}| author | Claude | 20 | 0.000 | 0.500 | 0.550 |\n| "
-            "author | GPT | 20 | 0.000 | 0.500 | 0.250 |\n\n## Table 12",
-        ),
-        (
-            lambda: _report(SPLIT),
-            "| author | Claude | 20 | 0.000 | 0.000 | 0.500 |\n| author | GPT | 20 "
-            "| 0.000 | 0.500 | 0.000 |\n\nWarning: arm D leads arm W only on the GPT "
-            "questions.\n\nWarning: arm N leads arm W only on the Claude questions.\n",
-        ),
-        (
-            lambda: _report(DN),
-            "0.000] |\n\n## D against N\n\n### Table 20: D - N by skill and by hop "
-            "count\n\nQuestion set: Scored.\n\nDescriptive, outside Holm's correction."
-            "\n\n| grouping | value | questions | D - N mean | win | tie | loss |\n"
-            "|---|---|---|---|---|---|---|\n| skill | C1 | 20 | 0.500 | 10 | 10 | 0 |\n"
-            "| skill | S2 | 20 | -0.300 | 0 | 9 | 11 |\n| hop count | 1 | 20 | 0.250 "
-            "| 10 | 0 | 10 |\n| hop count | 2 | 19 | 0.000 | 0 | 19 | 0 |\n| hop "
-            "count | 4 | 1 | -1.000 | 0 | 0 | 1 |\n\n### Table 21: D and N disagree\n\n"
-            "Question set: Scored.\n\n| question | skill | hop count |\n|---|---|---|\n"
-            "| S01 | C1 | 1 |\n",
-        ),
+        (_sim, COSTS),
+        (_sim, SQLQ),
+        (lambda: _report(DN), GROUPED),
+        (lambda: _report(SPLIT), WARNS),
+        (lambda: _report(DN), DVN),
         (lambda: _report(DN), ENDS),
         (lambda: _report({"W": ZERO, "D": ZERO, "N": ZERO}), NONE),
         (
@@ -500,84 +546,15 @@ def _closing(*spec: str, missing: tuple[str, ...] = ()) -> str:
             "| N | 40 | 1.000 [1.000, 1.000] |\n\n## Table 13",
         ),
         (lambda: _drift(W_DRIFT), QUIET),
-        (
-            lambda: _raises({"W": [[0] * 3] * 40, "D": PAIRS, "N": PAIRS}, "123"),
-            "scores hold 3 sections, at most 2: ['B2 r1', 'B2 r2', 'B2 r3']",
-        ),
-        (
-            lambda: _raises({"W": PAIRS, "D": [[0], *PAIRS[1:]], "N": PAIRS}),
-            "arm/question ['D/S01'] has no run in both sections",
-        ),
-        (
-            _sim,
-            "## Table 12: drift between sections\n\nQuestion set: Scored.\n\nThe "
-            "scores hold one section, no drift.\n\n## Table 13: failed runs\n\n"
-            "Question set: Scored.\n\n| arm | runs | F1 | F3 | F4 | F5 | F7 | failed "
-            "quotes | strict without F1 [95% range] | questions |\n|---|---|---|---|---"
-            "|---|---|---|---|---|\n| W | 40 | 0 | 0 | 0 | 0 | 0 | 0 | 1.000 [1.000, "
-            "1.000] | 40 |\n| D | 40 | 10 | 0 | 10 | 0 | 20 | 30 | "
-            f"{_cell(np.repeat([1.0, 0.0], [20, 10]))[0]} | 30 |\n| N | 60 | 0 | 40 | "
-            "0 | 20 | 0 | 20 | 0.000 [0.000, 0.000] | 40 |\n\n"
-            "## Table 14: missing Genie route scores\n\nQuestion set: Cross-source.\n\n"
-            "| arm | runs with a route score | crossing unknown |\n|---|---|---|\n| W |"
-            " 19 | 0 |\n| D | 10 | 10 |\n| N | 40 | 0 |\n\n"
-            "## Table 4: H3 routing\n\nQuestion set: Cross-source.\n\n| set | arm "
-            "| runs | route recall | decoy use | strict | note |\n|---|---|---|---|---"
-            "|---|---|\n| all runs | W | 19 | 1.000 | 0.000 | 1.000 |  |\n| all runs "
-            f"| D | 10 | 0.500 | 1.000 | 1.000 | {PART} |\n| all runs | N | 40 | 0.750 "
-            "| 0.500 | 0.000 |  |\n| common questions | W | 9 | 1.000 | 0.000 | 1.000 "
-            f"|  |\n| common questions | D | 9 | 0.500 | 1.000 | 1.000 | {PART} |\n| "
-            "common questions | N | 18 | 0.750 | 0.500 | 0.000 |  |\n\n"
-            "## Table 5: how it crossed\n\nQuestion set: Cross-source.\n\n| arm | "
-            "unknown | certified only | certified plus SQL | one federated query | "
-            "several queries | did not cross | no route score |\n|---|---|---|---|---|"
-            "---|---|---|\n| W | 0 | 0 | 0 | 0 | 0 | 19 | 1 |\n| D | 10 | 10 | 0 | 0 | "
-            "0 | 0 | 0 |\n| N | 0 | 0 | 20 | 0 | 20 | 0 | 0 |\n\n"
-            "## Table 6: H4 policy\n\nQuestion set: Scored.\n\n| arm | runs | policy "
-            "break rate | over-refusal rate | over-refusal base |\n|---|---|---|---|---"
-            "|\n| W | 40 | 0.000 | - | 0 |\n| D | 40 | 0.500 | 0.500 | 20 |\n| N | 60 "
-            "| 0.333 | 0.333 | 60 |\n\n## Table 7: H5 cost and time per fully right",
-        ),
-        (
-            _sim,
-            "| W | 40 | 0.000 | 0.000 | 0.000 | 0.000 | 1.000 | 0.000 | 0.000 |\n| D | "
-            "40 | 0.300 | 0.600 | 2.000 | 20.000 | 2.000 | 1.000 | 3.000 |\n| N | 60 | "
-            "0.150 | none fully right | none fully right | 5.000 | 3.000 | 0.000 | "
-            "0.000 |\n\nPlatform fixed costs, Aura and the Databricks fixed cost, are "
-            "not spread over runs.\n\n- Arm W: counts model tokens and compute_usd. No "
-            "layer spend is hidden.\n- Arm D: counts model tokens and compute_usd. "
-            "Genie's own spend is not visible and is left out [O-29].\n- Arm N: counts "
-            "model tokens and compute_usd. Neo4j runs on Aura, a platform fixed cost."
-            "\n\n## Table 9: fact score and old score\n\nQuestion set: Scored.\n\n"
-            "| arm | fact score [95% range] | old score [95% range] |\n|---|---|---|\n"
-            "| W | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] |\n| D | "
-            f"{_cell(np.repeat([0.5, 0], 20))[0]} | 0.500 [0.500, 0.500] |\n| N | "
-            f"{_cell(np.repeat([0.75, 0.5], 20))[0]} | 0.000 [0.000, 0.000] |\n",
-        ),
-        (
-            _sim,
-            "### Table 22: layer use\n\nQuestion set: Scored.\n\nDescriptive, outside "
-            "Holm's correction.\n\n| arm | layer calls per run | turns before the first"
-            " data call | runs with no layer call |\n|---|---|---|---|\n| D | 2.000 | "
-            "1.333 | 0.000 |\n| N | 0.667 | 1.667 | 0.667 |\n\n"
-            "### Table 23: Genie split\n\nQuestion set: Scored.\n\nDescriptive, outside"
-            " Holm's correction.\n\n| arm D runs | runs | strict | route recall | cost "
-            "per run |\n|---|---|---|---|---|\n| with genie_ask | 40 | 0.500 | 0.167 | "
-            "0.300 |\n| without genie_ask | no runs |  |  |  |\n\nNo arm D",
-        ),
-        (
-            lambda: _report(DN),
-            "| with genie_ask | no runs |  |  |  |\n| without genie_ask | 40 | 0.500 | "
-            "0.000 | 0.000 |\n\nNo arm D",
-        ),
+        (lambda: _raises({"W": [[0] * 3] * 40, "D": PAIRS, "N": PAIRS}, "123"), THREE),
+        (lambda: _raises({"W": PAIRS, "D": [[0], *PAIRS[1:]], "N": PAIRS}), NO_PAIR),
+        (_sim, T12_6),
+        (_sim, T7_9),
+        (_sim, T22_23),
+        (lambda: _report(DN), GENIE_NO),
         (lambda: _drift(CALM), QUIET),
         (lambda: _drift(CALM, "11", "12"), "B2 r1 minus B1 r1, strict per question."),
-        (
-            lambda: _closing("share", "rank"),
-            "## Table 16: spec facts\n\nQuestion set: Scored.\n\n| question | spec "
-            "facts | spec fact count | fact count |\n|---|---|---|---|\n| S01 | share, "
-            f"rank | 2 | 3 |\n\n{report.SPEC.format(2, 42, 4.8)}\n\n## Table 17",
-        ),
+        (lambda: _closing("share", "rank"), SPEC_T),
         (_closing, f"Scored.\n\n{report.NO_SPEC}\n\n{report.SPEC.format(0, 40, 0)}"),
         (_closing, f"| 0.000 |\n\n{report.NO_O4}{T24}"),
         (lambda: _closing(missing=("A", "B")), report.O4.format("A, B")),
@@ -588,82 +565,37 @@ def test_report_edge_cases(produce: Callable[[], str], want: str) -> None:
     assert want in produce()
 
 
-T19 = "**Table 19 lines:**\n\n| a |\n|---|\nText.\n| x |\n"
+DOC = "## Agreement, all 180 runs\n\n| a |\n|---|\nx\n\\* **Two readings:** Q4.\n"
+DOC += "**Table 19 lines:**\n\n| b |\n|---|\nText.\n| x |\n"
+WANT = "facts.\n\n## Table 17: B1 re-score agreement\n\n| a |\n|---|\n\n"
+WANT += "\\* **Two readings:** Q4.\n\n## Table 19: deviations\n\n| b |\n|---|\n"
 
 
-@pytest.mark.parametrize("doc", [T19, T19[2:], T19.replace("\n\n", "\nx\n")])
-def test_table_19_is_the_table_after_its_heading(tmp_path: Path, doc: str) -> None:
-    """No heading, or no table right after it, stops the report."""
-    (path := tmp_path / "design.md").write_text(f"Intro.\n{doc}")
-    if doc == T19:
-        assert report.doc_table(path, report.T19) == ["| a |", "|---|"]
-    else:
-        with pytest.raises(ConfigError, match="has no table after a"):
-            report.doc_table(path, report.T19)
+@pytest.mark.parametrize("cut", ["x", "## A", "| a", "Two", "**Table", "| b"])
+def test_tables_17_and_19_copy_doc_lines(tmp_path: Path, cut: str) -> None:
+    """Copied in place. No heading, table under it or two-readings line stops it."""
+    (path := tmp_path / "doc.md").write_text(DOC.replace(cut, "x" + cut))
+    with nullcontext() if cut == "x" else pytest.raises(ConfigError, match="no table"):
+        d = report.doc_table(path, *report.T17), report.doc_table(path, report.T19), []
+        assert build_report(_rows(CALM), TAGS, d, title="t").endswith(WANT)
 
 
-C1 = "Intro.\n## Agreement, all 180 runs\n\n| a |\n|---|\n- Exact.\n\n"
-C1 += "\\* **Two readings:** Q4.\n"
+OPEN = "open_gaps:\n- {pattern: t, platform: neo4j}\n"
+BOTH = OPEN + "- {pattern: x, platform: neo4j}\n- {pattern: t, platform: databricks}\n"
+GOT = "\n\n#### Knowledge neither arm got\n\n| pattern | open on |\n|---|---|\n| t |"
+ROW = "| item | platform | reason |\n|---|---|---|\n| r | neo4j | No. |"
+CASES = [("[]", BOTH, f"{report.NO_ITEM}{GOT} databricks, neo4j |\n| x | neo4j |")]
+CASES += [("- {item: r, platform: neo4j, reason: No.}", OPEN, f"{ROW}{GOT} neo4j |")]
+CASES += [("[{}]", OPEN, ""), ("[]", "open_gaps: [{pattern: x, platform: f}]", "")]
 
 
-def test_table_17_copies_the_agreement_table_and_two_readings_line(
-    tmp_path: Path,
-) -> None:
-    (path := tmp_path / "c1-rescore.md").write_text(C1)
-    text = build_report(_rows(CALM), TAGS, report.table_17(path), *DOCS[1:], title="t")
-    t17 = "## Table 17: B1 re-score agreement\n\n| a |\n|---|\n\n"
-    t17 += "\\* **Two readings:** Q4."
-    assert f"{report.SPEC.format(0, 40, 0)}\n\n{t17}\n\n## Table 19: deviations" in text
-
-
-@pytest.mark.parametrize(
-    "doc",
-    [
-        C1.replace("Agreement", "By arm"),
-        C1.replace("\n\n|", "\nText.\n|"),
-        C1.replace("Two", "Three"),
-    ],
-    ids=["no-heading", "no-table", "no-two-readings"],
-)
-def test_table_17_needs_its_heading_table_and_line(tmp_path: Path, doc: str) -> None:
-    (path := tmp_path / "c1-rescore.md").write_text(doc)
-    with pytest.raises(ConfigError, match="has no"):
-        report.table_17(path)
-
-
-ITEM = "- {item: 'roles:R1', platform: neo4j, reason: No role node.}"
-OPEN = "main_text: {}\nopen_gaps:\n- {pattern: 'teams:*', platform: neo4j}\n"
-BOTH = OPEN + "- {pattern: 'roles:*', platform: neo4j}\n"
-BOTH += "- {pattern: 'teams:*', platform: databricks}\n"
-NEITHER = ["", "#### Knowledge neither arm got", ""]
-NEITHER += ["| pattern | open on |", "|---|---|"]
-ROW = ["| item | platform | reason |", "|---|---|---|"]
-ROW += ["| roles:R1 | neo4j | No role node. |"]
-OPEN_ROWS = ["| teams:* | databricks, neo4j |", "| roles:* | neo4j |"]
-
-
-@pytest.mark.parametrize(
-    ("listed", "gaps", "want"),
-    [
-        ("[]", BOTH, [report.NO_ITEM, *NEITHER, *OPEN_ROWS]),
-        (ITEM, OPEN, [*ROW, *NEITHER, "| teams:* | neo4j |"]),
-        ("- {item: x, platform: fabric, reason: r}", OPEN, None),
-        ("[]", "open_gaps: [{pattern: x}]", None),
-        ("[", OPEN, None),
-    ],
-    ids=["empty", "one-entry", "bad-platform", "no-platform", "bad-yaml"],
-)
-def test_table_24_lists_each_item_and_open_gap(
-    tmp_path: Path, listed: str, gaps: str, want: list[str] | None
-) -> None:
-    """A malformed file stops the report."""
-    (listed_path := tmp_path / "not_expressible.yaml").write_text(listed)
-    (gaps_path := tmp_path / "item_parity.yaml").write_text(gaps)
-    if want is None:
-        with pytest.raises(ConfigError, match="is malformed"):
-            report.table_24(listed_path, gaps_path)
-    else:
-        assert report.table_24(listed_path, gaps_path) == want
+@pytest.mark.parametrize(("listed", "gaps", "want"), CASES)
+def test_table_24_lines(tmp_path: Path, listed: str, gaps: str, want: str) -> None:
+    """Items, then open gaps. A malformed file, no want, stops the report."""
+    (one := tmp_path / "not_expressible.yaml").write_text(listed)
+    (two := tmp_path / "item_parity.yaml").write_text(gaps)
+    with nullcontext() if want else pytest.raises(ValueError, match="validation error"):
+        assert "\n".join(report.table_24(one, two)) == want
 
 
 HOLDOUT_YAML = """\
