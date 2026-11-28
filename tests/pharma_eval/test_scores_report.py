@@ -282,7 +282,9 @@ def test_report_builds_tables_1_to_3_from_simulated_scores(tmp_path: Path) -> No
     assert score_main([*args, "--out", str(out)]) == 0
     first = _section(text := out.read_text(), "Disclosures").split("\n\n")
     assert first[:3] == ["\n" + report.NO_KNOWLEDGE_ARM, FLOOR, report.POLICY]
-    assert text.endswith("\n".join(report.table_19(cli.DESIGN)) + "\n")
+    assert text.endswith("\n".join(report.doc_table(cli.DESIGN, report.T19)) + "\n")
+    assert "\n".join(report.table_17(cli.C1_RESCORE)) in text
+    assert "\n".join(report.table_24(cli.NOT_EXPRESSIBLE, cli.PARITY)) in text
     means = {a: s.mean(axis=1) for a, s in strict.items()}
     for arm, values in means.items():
         assert f"| {arm} | 40 | 80 | {_cell(values)[0]} |" in text
@@ -311,10 +313,12 @@ def test_report_builds_tables_1_to_3_from_simulated_scores(tmp_path: Path) -> No
 
 ZERO = [[0]] * 40
 TWENTIETH = [1] + [0] * 19
+DOCS = (["| s |"], ["| d |"], ["| n |"])  # the table 17, 19 and 24 lines
+T24 = "\n\n### Table 24: items a platform cannot express\n\n| n |\n\n## Table 3"
 
 
 def _report(strict: Strict) -> str:
-    return build_report(_rows(strict), TAGS, ["| d |"], title="t")
+    return build_report(_rows(strict), TAGS, *DOCS, title="t")
 
 
 def _halves(first: list[int], second: list[int]) -> list[list[int]]:
@@ -329,7 +333,7 @@ def _drift(strict: Strict, sections: str = "21", batches: str = "222") -> str:
         n = int(row["run_id"][-1])
         row |= {"batch": f"B{batches[n - 1]}", "replicate": sections[n - 1]}
         row["started_at"] = f"2026-12-0{n}T12:00:00+00:00"
-    return build_report(rows, TAGS, ["| d |"], title="t")
+    return build_report(rows, TAGS, *DOCS, title="t")
 
 
 def _raises(strict: Strict, sections: str = "21") -> str:
@@ -408,7 +412,7 @@ def _sim() -> str:
         i = {"W": 0, "D": 1 + band, "N": 4 + int(row["run_id"][-1])}[row["agent"]]
         row |= {c: v.split()[i].strip("-").replace("_", " ") for c, v in SIM.items()}
     rows[0] |= dict.fromkeys(("route_recall", "decoy_use", "crossing"), "")
-    return build_report(rows, TAGS, ["| d |"], title="t")
+    return build_report(rows, TAGS, *DOCS, title="t")
 
 
 def _closing(*spec: str, missing: tuple[str, ...] = ()) -> str:
@@ -418,7 +422,7 @@ def _closing(*spec: str, missing: tuple[str, ...] = ()) -> str:
     tags = TAGS | {"S01": s01.model_copy(update={"answer_schema": (units, *facts)})}
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(report, "O4_MISSING", missing)
-        return build_report(_rows(CALM), tags, ["| d |"], title="t")
+        return build_report(_rows(CALM), tags, *DOCS, title="t")
 
 
 @pytest.mark.parametrize(
@@ -572,11 +576,10 @@ def _closing(*spec: str, missing: tuple[str, ...] = ()) -> str:
             lambda: _closing("share", "rank"),
             "## Table 16: spec facts\n\nQuestion set: Scored.\n\n| question | spec "
             "facts | spec fact count | fact count |\n|---|---|---|---|\n| S01 | share, "
-            f"rank | 2 | 3 |\n\n{report.SPEC.format(2, 42, 4.8)}\n\n## Table 19: "
-            "deviations\n\n| d |\n",
+            f"rank | 2 | 3 |\n\n{report.SPEC.format(2, 42, 4.8)}\n\n## Table 17",
         ),
         (_closing, f"Scored.\n\n{report.NO_SPEC}\n\n{report.SPEC.format(0, 40, 0)}"),
-        (_closing, f"| 0.000 |\n\n{report.NO_O4}\n\n## Table 3"),
+        (_closing, f"| 0.000 |\n\n{report.NO_O4}{T24}"),
         (lambda: _closing(missing=("A", "B")), report.O4.format("A, B")),
     ],
     ids=EDGES.split(),
@@ -593,10 +596,74 @@ def test_table_19_is_the_table_after_its_heading(tmp_path: Path, doc: str) -> No
     """No heading, or no table right after it, stops the report."""
     (path := tmp_path / "design.md").write_text(f"Intro.\n{doc}")
     if doc == T19:
-        assert report.table_19(path) == ["| a |", "|---|"]
+        assert report.doc_table(path, report.T19) == ["| a |", "|---|"]
     else:
         with pytest.raises(ConfigError, match="has no table after a"):
-            report.table_19(path)
+            report.doc_table(path, report.T19)
+
+
+C1 = "Intro.\n## Agreement, all 180 runs\n\n| a |\n|---|\n- Exact.\n\n"
+C1 += "\\* **Two readings:** Q4.\n"
+
+
+def test_table_17_copies_the_agreement_table_and_two_readings_line(
+    tmp_path: Path,
+) -> None:
+    (path := tmp_path / "c1-rescore.md").write_text(C1)
+    text = build_report(_rows(CALM), TAGS, report.table_17(path), *DOCS[1:], title="t")
+    t17 = "## Table 17: B1 re-score agreement\n\n| a |\n|---|\n\n\\* **Two readings:** Q4."
+    assert f"{report.SPEC.format(0, 40, 0)}\n\n{t17}\n\n## Table 19: deviations" in text
+
+
+@pytest.mark.parametrize(
+    "doc",
+    [C1.replace("Agreement", "By arm"), C1.replace("\n\n|", "\nText.\n|")]
+    + [C1.replace("Two", "Three")],
+    ids=["no-heading", "no-table", "no-two-readings"],
+)
+def test_table_17_needs_its_heading_table_and_line(tmp_path: Path, doc: str) -> None:
+    (path := tmp_path / "c1-rescore.md").write_text(doc)
+    with pytest.raises(ConfigError, match="has no"):
+        report.table_17(path)
+
+
+ITEM = "- {item: 'roles:R1', platform: neo4j, reason: No role node.}"
+OPEN = "main_text: {}\nopen_gaps:\n- {pattern: 'teams:*', platform: neo4j}\n"
+BOTH = OPEN + "- {pattern: 'roles:*', platform: neo4j}\n"
+BOTH += "- {pattern: 'teams:*', platform: databricks}\n"
+NEITHER = ["", "#### Knowledge neither arm got", ""]
+NEITHER += ["| pattern | open on |", "|---|---|"]
+ROW = ["| item | platform | reason |", "|---|---|---|"]
+ROW += ["| roles:R1 | neo4j | No role node. |"]
+
+
+@pytest.mark.parametrize(
+    ("listed", "gaps", "want"),
+    [
+        (
+            "[]",
+            BOTH,
+            [report.NO_ITEM, *NEITHER, "| teams:* | databricks, neo4j |"]
+            + ["| roles:* | neo4j |"],
+        ),
+        (ITEM, OPEN, [*ROW, *NEITHER, "| teams:* | neo4j |"]),
+        ("- {item: x, platform: fabric, reason: r}", OPEN, None),
+        ("[]", "open_gaps: [{pattern: x}]", None),
+        ("[", OPEN, None),
+    ],
+    ids=["empty", "one-entry", "bad-platform", "no-platform", "bad-yaml"],
+)
+def test_table_24_lists_each_item_and_open_gap(
+    tmp_path: Path, listed: str, gaps: str, want: list[str] | None
+) -> None:
+    """A malformed file stops the report."""
+    (listed_path := tmp_path / "not_expressible.yaml").write_text(listed)
+    (gaps_path := tmp_path / "item_parity.yaml").write_text(gaps)
+    if want is None:
+        with pytest.raises(ConfigError, match="is malformed"):
+            report.table_24(listed_path, gaps_path)
+    else:
+        assert report.table_24(listed_path, gaps_path) == want
 
 
 HOLDOUT_YAML = """\
