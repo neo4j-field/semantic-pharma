@@ -23,6 +23,10 @@ and outside Holm's correction.
 - Table 5: how each cross-source run crossed, counted per arm.
 - Table 6, H4: the policy break rate and the over-refusal rate with its base.
 - Table 9: the fact score and the old score per arm, each as table 1 gives strict.
+- Table 10: strict per arm by skill, platform, hop count, w_answerable, tool_shaped.
+- Table 11: strict per arm by author, and a warning per arm ahead on one author only.
+- Table 20: D minus N by skill and by hop count, with win, tie and loss counts.
+- Table 21: the questions where one of D and N has a strict mean of 1 and one of 0.
 """
 
 from __future__ import annotations
@@ -31,11 +35,11 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import yaml
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from pharma_eval.agent.config import ConfigError
 from pharma_eval.records import Arm
@@ -79,6 +83,8 @@ ROUTE["decoy use"] = lambda r: is_true(r["decoy_use"])
 ROUTE["strict"] = lambda r: float(r["strict"])
 SCORES: dict[str, Value] = {"fact score": lambda r: float(r["fact_score"])}
 SCORES["old score"] = lambda r: float(r["score"])
+GROUPED = "Descriptive, outside Holm's correction. Some groups are small, so no ranges."
+AUTHOR = "Warning: arm {} leads arm W only on the {} questions."
 
 
 @dataclass(frozen=True)
@@ -134,12 +140,27 @@ def is_true(value: Any) -> bool:
 
 
 class Tags(BaseModel):
-    """A cross-source question's skill starts with C."""
+    """A cross-source question's skill starts with C. The lead tags tool_shaped
+    after authoring, so it may be null."""
 
     model_config = ConfigDict(strict=True)
 
     w_answerable: bool
     skill: str
+    platforms: frozenset[Literal["databricks", "fabric"]] = Field(
+        min_length=1, strict=False
+    )
+    hop_count: int = Field(ge=0, le=4)
+    tool_shaped: bool | None
+    author: Literal["GPT", "Claude"]
+
+
+FLAG = {None: "not tagged", True: "true", False: "false"}
+GROUPS: dict[str, Callable[[Tags], str]] = {"skill": lambda t: t.skill}
+GROUPS["platform"] = lambda t: "+".join(sorted(t.platforms))
+GROUPS["hop count"] = lambda t: str(t.hop_count)
+GROUPS["w_answerable"] = lambda t: FLAG[t.w_answerable]
+GROUPS["tool_shaped"] = lambda t: FLAG[t.tool_shaped]
 
 
 def question_tags(folder: Path, qids: Iterable[str]) -> dict[str, Tags]:
@@ -151,9 +172,9 @@ def question_tags(folder: Path, qids: Iterable[str]) -> dict[str, Tags]:
             raise ConfigError(f"question {qid} has no file in {folder}")
         try:
             tags[qid] = Tags.model_validate(yaml.safe_load(path.read_text()))
-        except ValidationError:
-            message = f"{path}: w_answerable or skill is missing or the wrong type"
-            raise ConfigError(message) from None
+        except ValidationError as exc:
+            bad = sorted({str(e["loc"][0]) for e in exc.errors()})
+            raise ConfigError(f"{path}: tags {bad} are missing or wrong") from None
     return tags
 
 
@@ -192,7 +213,7 @@ def _table(header: Sequence[str], body: Sequence[Sequence[Any]]) -> list[str]:
 def build_report(
     rows: Sequence[Mapping[str, str]], tags: Mapping[str, Tags], *, title: str
 ) -> str:
-    """Tables 1 to 6 and 9, D - N effort, SQL quality and safety, from scores.csv."""
+    """Tables 1 to 6, 9 to 11, 20 and 21, D - N effort, SQL quality and safety."""
     questions, means = _question_means(rows)
     runs = Counter(row["agent"] for row in rows)
     lines = [f"# {title}", "", "## Disclosures", "", NO_KNOWLEDGE_ARM, "", FLOOR, ""]
@@ -232,19 +253,70 @@ def build_report(
     lines += ["", "## D - N effort", "", EFFORT, ""]
     effort = {name: _question_means(rows, v)[1] for name, v in MEASURES.items()}
     body = [[n, _ci(m[Arm.DATABRICKS] - m[Arm.NEO4J])] for n, m in effort.items()]
-    lines += _table(["measure", "D - N mean [95% range]"], body)
+    d_n, groups = _group_tables(questions, means, tags)
+    lines += [*_table(["measure", "D - N mean [95% range]"], body), *d_n]
     tagged = np.array([tags[q].w_answerable for q in questions])
     lines += ["", "## Table 3: H1 on the w_answerable questions", ""]
-    lines.append(
+    lines += [
         f"The {int(tagged.sum())} questions whose question file says "
-        "`w_answerable: true`. This table is descriptive and outside Holm's correction."
-    )
-    lines.append("")
+        "`w_answerable: true`. This table is descriptive and outside Holm's correction.",
+        "",
+    ]
     subsets = {name: gaps[name][tagged] for name in h1_names}
     body = [[n, len(g), _ci(g), *_wtl(g)] for n, g in subsets.items()]
     header = ["gap", "questions", "mean [95% range]"]
-    lines += _table([*header, "win", "tie", "loss"], body) + _route_tables(rows, tags)
+    lines += [*_table([*header, "win", "tie", "loss"], body), *groups]
+    lines += _route_tables(rows, tags)
     return "\n".join([*lines, *_sql_tables(rows), ""])
+
+
+def _grouped(
+    groups: Mapping[str, np.ndarray], cells: Callable[[np.ndarray], list[Any]]
+) -> list[list[Any]]:
+    """Per grouping, one row per value: the grouping, the value, the question count
+    and the cells for the questions with that value."""
+    body: list[list[Any]] = []
+    for name, values in groups.items():
+        for value in np.unique(values):
+            mask = values == value
+            body.append([name, value, int(mask.sum()), *cells(mask)])
+    return body
+
+
+def _group_tables(
+    questions: Sequence[str], means: Mapping[Arm, np.ndarray], tags: Mapping[str, Tags]
+) -> tuple[list[str], list[str]]:
+    """The D against N section with tables 20 and 21, and tables 10 and 11."""
+    of = {n: np.array([g(tags[q]) for q in questions]) for n, g in GROUPS.items()}
+    author = np.array([tags[q].author for q in questions])
+    gap = means[Arm.DATABRICKS] - means[Arm.NEO4J]
+
+    def strict(mask: np.ndarray) -> list[Any]:
+        return [f"{means[a][mask].mean():.3f}" for a in Arm]
+
+    def d_n(mask: np.ndarray) -> list[Any]:
+        return [f"{gap[mask].mean():.3f}", *_wtl(gap[mask])]
+
+    head = ["grouping", "value", "questions"]
+    lines = ["", "## D against N", "", "### Table 20: D - N by skill and by hop count"]
+    lines += ["", SCORED, "", "Descriptive, outside Holm's correction.", ""]
+    body = _grouped({n: of[n] for n in ("skill", "hop count")}, d_n)
+    lines += _table([*head, "D - N mean", "win", "tie", "loss"], body)
+    pairs = zip(questions, gap, strict=True)
+    split = [[q, tags[q].skill, tags[q].hop_count] for q, g in pairs if abs(g) == 1]
+    lines += ["", "### Table 21: D and N disagree", "", SCORED, ""]
+    lines += _table(["question", "skill", "hop count"], split or [["none", "", ""]])
+    groups = ["", "## Table 10: scores by group", "", SCORED, "", GROUPED, ""]
+    groups += _table([*head, *(f"{a} strict" for a in Arm)], _grouped(of, strict))
+    groups += ["", "## Table 11: scores by author", "", SCORED, "", GROUPED, ""]
+    body = _grouped({"author": author}, strict)
+    groups += _table([*head, *(f"{a} strict" for a in Arm)], body)
+    for arm in (Arm.DATABRICKS, Arm.NEO4J):
+        over, authors = means[arm] - means[Arm.WAREHOUSE], np.unique(author)
+        ahead = [v for v in authors if over[author == v].mean() > 0]
+        if 0 < len(ahead) < len(authors):
+            groups += ["", AUTHOR.format(arm, *ahead)]
+    return lines, groups
 
 
 def _by_arm(rows: Sequence[Mapping[str, str]]) -> dict[Arm, list[Mapping[str, str]]]:
