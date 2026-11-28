@@ -20,6 +20,7 @@ These rules come from the lessons at the top of `docs/plans/langgraph.md`. They 
 
 - Write the acceptance rules and a failing test before the code. Use a recorded fixture for anything that calls a live service.
 - Run the offline checks before any live check: `uv run pytest`, `uv run ruff check`, `uv run ruff format --check`, and `uv run mypy`.
+- While you build, run only the tests you changed, by node id: `uv run pytest tests/x.py::test_name`. Never run a whole slow file to check one test. `tests/scripts/test_run_scripts.py` has 675 cases at 2 to 5 seconds each, about 10 minutes. The whole suite runs once, in CI or as the last offline check before a live step.
 - A test checks behavior, not only that IDs or keys exist. Committed generated files must match a fresh build.
 - Do not add a regex to handle one more answer wording. If prose needs parsing, raise it with the user as a design question.
 
