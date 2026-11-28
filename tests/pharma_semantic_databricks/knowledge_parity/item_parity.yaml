@@ -43,7 +43,4 @@ open_gaps:
   - {pattern: "warehouse_metadata:pharma_demo.core.call_plan", platform: neo4j}
   - {pattern: "warehouse_metadata:pharma_demo.core.territory", platform: databricks}
   - {pattern: "warehouse_metadata:pharma_demo.core.territory", platform: neo4j}
-  - {pattern: "concepts:*", platform: databricks}
-  - {pattern: "data_products:*", platform: databricks}
-  - {pattern: "reports:*", platform: databricks}
   - {pattern: "table_status:pharma_demo.sandbox.*", platform: neo4j}

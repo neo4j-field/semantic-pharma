@@ -40,17 +40,16 @@ def _table_pieces(n: ArmN, table: str, policy_text: dict[str, str]) -> list[str]
         pieces.append(status)
     else:
         pieces += [
-            f"Data product: {p['name']}, owned by {p['owner']}, status {p['status']}."
+            f"Data product: {p['name']}, id {p['id']}, owned by {p['owner']}, "
+            f"status {p['status']}. {p['description']}"
             for p in n.products.values()
             if table in p["tables"]
         ]
-        concepts = sorted(
-            c["name"]
+        pieces += [
+            f"Business concept: {c['name']}, id {c['id']}. {c['definition']}"
             for c in n.concepts.values()
             if any(m["table"] == table for m in c["maps_to"])
-        )
-        if concepts:
-            pieces.append(f"Business concepts: {', '.join(concepts)}.")
+        ]
     pieces += [
         policy_text[p["policy"]]
         for p in sorted(n.policies.values(), key=lambda p: p["policy"])
@@ -77,6 +76,11 @@ def test_every_table_doc_holds_arm_n_facts_and_nothing_else(
         for piece in _table_pieces(n, table, policy_text):
             assert piece in rest, (table, piece)
             rest = rest.replace(piece, "", 1)
+        # Arm N lists a product's reports. Arm D names each on the tables it reads.
+        for p in n.products.values():
+            for r in p["reports"] if table in p["tables"] else ():
+                piece = f"Report: {r['name']}, owned by {r['owner']}. {r['description']}"
+                rest = rest.replace(piece, "", 1)
         assert not rest.strip(), f"arm D's doc of {table} adds: {rest.strip()}"
 
 
