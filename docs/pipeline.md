@@ -19,7 +19,7 @@ The system design is in [architecture.md](architecture.md). The two semantic lay
 | Compile knowledge | `pharma-knowledge` | `contracts/tables.json`, `semantic/shared/knowledge/reference/` |
 | Build layers | `pharma-dbx deploy`, `pharma-neo build` | Databricks UC and Genie, Neo4j Aura |
 | Evaluate | `pharma-bench run --plan <plan>` | `eval/results/<phase>/` |
-| Score | `pharma-score` | `eval/results/<batch>/scores.csv`, `report.md` |
+| Score | `pharma-score` | `eval/results/<phase>/scores.csv`, `report.md` |
 | Write-up | by hand | `docs/results.md` |
 
 ## 1. Generate
@@ -141,34 +141,37 @@ uv run pharma-bench manifest --plan <plan>
 uv run pharma-bench run --plan <plan>
 ```
 
-- **Inputs:** The harness reads `eval/questions/questions.yaml`, the config in `eval/config/`, the manifest, the golden answers and `contracts/tables.json`.
+- **Plan file:** The plan file names the input manifest, the question files, the holdout folder, the holdout question files and the phases. Each phase lists its sections, question ids, arms, `seed`, `workers` and `cap_usd`. `workers` must be 1. A bad plan is a config error that names the field.
+- **Inputs:** The harness also reads the config in `eval/config/` and `contracts/tables.json`.
+- **Manifest:** `pharma-bench manifest` writes the plan's input manifest for `HEAD`. It records the commit, the run setup from `eval/config/harness.yaml`, the Genie space id and a hash of the holdout folder. It refuses when a file outside `docs/` differs from `HEAD` or is untracked.
 - **Gateway check:** Run `uv run pharma-eval gateway-check` once before the pilot. It sends one short message through the Databricks AI Gateway as `DATABRICKS_CONFIG_PROFILE`. `--dry-run` prints the request and sends nothing.
-- **Preflight:** The harness checks four things before it connects. The manifest hash must equal the golden answers' hash. The arm D snapshot must equal `semantic/databricks/snapshot.json`. `contracts/tables.json` must exist. Every arm D mask and row filter must still be in place.
-- **Order:** The harness shuffles arms and questions inside each replicate block with a fixed seed. The default is 5 replicates and seed 0.
-- **Outputs:** Each batch writes to `eval/results/<batch>/`. The phase scripts write to `runs-local/set-<N>/results/<batch>/` instead, through `--results-root`. `runs.jsonl` gets one record per attempt. `transcripts/<run_id>.json` holds the readable transcript, and `raw/<run_id>.jsonl` holds the raw events.
+- **Preflight:** `pharma-bench run` checks the input manifest before it connects. The run setup, the Genie space id, the holdout folder and its hash must match it. No file outside `docs/` may differ from its commit. `contracts/tables.json` must exist. Every arm D mask and row filter must still be in place.
+- **Order:** Each section shuffles its questions with a generator seeded by the phase name, the phase seed and the section name. Each question's arm runs go back to back, in an arm order from the same generator.
+- **Outputs:** Each phase writes to `eval/results/<phase>/`. `runs.jsonl` gets one record per attempt. `transcripts/<run_id>.json` holds the readable transcript, and `raw/<run_id>.jsonl` holds the raw events.
 - **Re-runs:** Running `pharma-bench run --plan <plan>` again starts only the runs with no finished record. A retry adds a new record, and the scorer keeps the last one.
-- **Exit codes:** The harness exits 2 on a config error or a refused model request, and 3 when infra failures remain.
-- **Pilot gate:** The pilot runs one replicate per arm per eval question. It must finish with zero infra failures. Pilot scores are never reported.
-- **Freeze gate:** After the pilot, freeze both layer snapshots and the harness version. The holdout set already exists, and the layers take no changes based on it. If the pilot forces a layer change, rewrite the holdout set before the full batch. The freeze opens gate G5.
-- **Batch gate:** The full batch must hold a record for every run, and every infra failure must be re-run or counted.
+- **Phase stops:** A phase stops when its spend reaches its `cap_usd`. It also stops on an infra stop, when its infra attempts reach the limit or too many runs in a row end with an infra error. `cap_stop` and `infra_stop` in `src/pharma_eval/agent/plan.py` apply the rules in [b2/design.md](b2/design.md) section 10.3. The stop line prints last.
+- **Exit codes:** `pharma-bench` exits 0 when every phase finishes. It exits 2 on a config error or a refused model request. It exits 3 on an infra stop or a model call that still fails after its retries. It exits 4 on a cap stop.
+- **Gates:** The B2 phases are in [b2/design.md](b2/design.md) section 12, and their go rules are in section 10.4.
 
 The harness and its rules are in [evaluation.md](evaluation.md). Batch steps are in [runbooks/eval-and-teardown.md](runbooks/eval-and-teardown.md).
 
 ## 6. Score
 
 ```bash
-uv run pharma-score grade --results-dir eval/results/B1 --run-id <first> --max-calls 1
-uv run pharma-score grade --results-dir eval/results/B1 --max-calls <N-1>
-uv run pharma-score audit --results-dir eval/results/B1
-uv run pharma-score scores --results-dir eval/results/B1
-uv run pharma-score report --results-dir eval/results/B1
+uv run pharma-score extract --results-dir eval/results/<phase> --schemas <folder> --max-calls <N>
+uv run pharma-score audit --results-dir eval/results/<phase>
+uv run pharma-score scores --results-dir eval/results/<phase> --schemas <folder>
+uv run pharma-score report --results-dir eval/results/<phase> --schemas <folder>
+uv run pharma-score holdout-audit --results-dir eval/results/<phase>
 ```
 
-- **Grade:** `grade` runs the blind LLM grader and writes `grades.jsonl`. This step calls the model API. `--max-calls` is the approved call count. `grade` stops before any call when more runs need a grade than that. The first command grades one run. Check its row before the second command. N is the number of completed B1 runs. It is 180 when no run is an `infra_error` or `context_too_long` run. `grade` skips `infra_error` and `context_too_long` runs. The cap is one call per B1 run. The grader calls need their own approval before they run.
+- **Schemas:** `--schemas` names a folder with one `<qid>.yaml` question file per question. A run whose question has no file stops the command before it writes.
+- **Extract:** `extract` runs the blind extractor over each final answer and writes `extract.jsonl`. It calls the AI Gateway once per run that needs it. No other `pharma-score` command calls a model. `--max-calls` is the most runs it may extract. When more runs need it, it stops before the first call. It skips runs already in `extract.jsonl`. It exits 3 when a run's extraction failed, and a rerun picks that run up. `--config-dir` defaults to `eval/config`.
 - **Audit:** `audit` runs the governance auditor and writes `audit.jsonl`. `--query-history-csv` adds platform query history.
-- **Scores:** `scores` merges runs, grades, audits and the answer key into `scores.csv`. The final score is the grader score, lowered to 0.5 when the run breaks a SQL rule in its answer key entry. Every completed run needs a `grades.jsonl` row.
-- **Report:** `report` writes `report.md` with per-arm and per-category tables and bootstrap intervals. The defaults are 10,000 resamples and seed 0.
-- **Gate:** `scores.csv` must hold every expected row. Every row's manifest hash and layer snapshot must match the freeze.
+- **Scores:** `scores` merges the latest runs, `extract.jsonl`, `audit.jsonl` and the question files into `scores.csv`. It makes no model call. It stops before it writes when a run needs an `extract.jsonl` row and has none. The scoring rules are in [b2/design.md](b2/design.md) section 9.
+- **Report:** `report` writes `report.md`, or the `--out` file, under the `--title` title. It builds table 1, the primary metric, and table 2, the paired gaps. It builds table 3, H1 on the `w_answerable` questions. It also builds the D - N effort table, the SQL quality table and the POL-GOV-04 safety table. The ranges use 10,000 bootstrap resamples and seed 298,895,000.
+- **Holdout audit:** `holdout-audit` checks that holdout content stays out of the agent inputs, `scores.csv` and `report.md`. It writes nothing, and it exits 1 when a check fails. `--before-report` allows a missing `report.md`.
+- **Gate:** The scoring go rules are in [b2/design.md](b2/design.md) section 10.4.
 
 ## 7. Write-up
 
@@ -180,4 +183,4 @@ After the batch, suspend the Fabric capacity and stop the warehouse. Teardown is
 
 ## Phase status
 
-The layers are built and deployed. P0 (batch `SMOKE3`), P1 (batch `PILOT`) and MB1 have passed. B1 has not run yet. [runs/run-log.md](runs/run-log.md) tracks each phase.
+The layers are built and deployed. P0 (batch `SMOKE3`), P1 (batch `PILOT`) and MB1 have passed. B1 is done. [runs/run-log.md](runs/run-log.md) tracks each B1 phase. [plans/fix-benchmarking-plan.md](plans/fix-benchmarking-plan.md) tracks B2.

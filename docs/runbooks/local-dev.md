@@ -195,12 +195,6 @@ uv run pharma-eval dry-run --results-dir /tmp/dry
 
 The command writes `runs.jsonl`, `raw/` and `transcripts/` under the results folder. The cost on each line comes from fake token counts. No API call happens.
 
-Print the interleaved run order of a batch. This command reads the question files and calls nothing.
-
-```bash
-uv run pharma-eval schedule --batch B0 --replicates 1
-```
-
 For real runs and scoring, see `eval-and-teardown.md` and `../evaluation.md`.
 
 ### 14. Run the tests and linters

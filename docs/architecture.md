@@ -122,7 +122,7 @@ Each package under `src/` has a console script in `pyproject.toml`. The project 
 - **`pharma_semantic.databricks`:** The `pharma-dbx` command compiles the knowledge into SQL, metric views, a Genie space and a deploy plan. It deploys that plan and records the layer snapshot. The package also holds the arm D tool handlers.
 - **`pharma_semantic.neo4j`:** The `pharma-neo` command renders the Cypher, builds the graph and checks it. It writes a Cypher snapshot of the graph. It also serves the arm N tools as JSON lines on stdio.
 - **`pharma_eval.agent`:** The `pharma-eval` command runs the agent harness. It builds one tool registry per arm. It runs each question as the role principal and writes the C4 records.
-- **`pharma_eval.scoring`:** The `pharma-score` command grades, audits and scores a batch. It writes the report.
+- **`pharma_eval.scoring`:** The `pharma-score` command extracts, audits and scores a phase's runs. It writes the report.
 
 ### Top-level folders
 
@@ -214,7 +214,7 @@ Every tool returns the same envelope with `result`, `error` and `meta`. `meta.sq
 | `src/pharma_semantic/databricks/` | Databricks compiler, deployer, snapshot and arm D handlers. |
 | `src/pharma_semantic/neo4j/` | Graph model, builder, checks, snapshot and arm N tools. |
 | `src/pharma_eval/agent/` | Agent harness, tool registry, SQL backends, Genie adapter and guards. |
-| `src/pharma_eval/scoring/` | Grader, SQL facts, auditor, answer schema, compare, scores and report. |
+| `src/pharma_eval/scoring/` | Extractor, auditor, answer schema, compare, route score, scores and report. |
 | `contracts/` | C1 to C4 interface files. |
 | `semantic/shared/knowledge/` | Shared knowledge YAML and the imported reference sets. |
 | `semantic/databricks/` | Compiled Databricks layer: SQL, metric views, Genie space, deploy plan and snapshot. |
