@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import copy
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -28,34 +27,19 @@ from pharma_eval.records import Arm, RunRecord, append_run
 from .scores_fixtures import _record
 
 IDS = [f"Q{n}" for n in range(1, 9)]
-PLAN: dict[str, Any] = {
-    "phases": [
-        {
-            "name": "P0",
-            "sections": ["a", "b"],
-            "questions": IDS,
-            "arms": ["W", "D", "N"],
-            "seed": 7,
-            "workers": 1,
-            "cap_usd": 25,
-        },
-        {
-            "name": "B2a",
-            "sections": ["a"],
-            "questions": IDS[:4],
-            "arms": ["W", "N"],
-            "seed": 7,
-            "workers": 1,
-            "cap_usd": 60.5,
-        },
-    ]
-}
+PLAN = f"""
+phases:
+- {{name: P0, sections: [a, b], questions: {IDS}, arms: [W, D, N], seed: 7,
+   workers: 1, cap_usd: 25}}
+- {{name: B2a, sections: [a], questions: {IDS[:4]}, arms: [W, N], seed: 7,
+   workers: 1, cap_usd: 60.5}}
+"""
 
 
 def _plan(
     tmp_path: Path, edit: Callable[[dict[str, Any]], object] | None = None
 ) -> Plan:
-    data = copy.deepcopy(PLAN)
+    data = yaml.safe_load(PLAN)
     if edit is not None:
         edit(data)
     path = tmp_path / "plan.yaml"
@@ -95,12 +79,14 @@ def test_plan_file_is_validated(
         with pytest.raises(ValidationError, match=field):
             _plan(tmp_path, edit)
         return
-    plan = _plan(tmp_path)
-    assert [p.name for p in plan.phases] == ["P0", "B2a"]
-    p0 = plan.phases[0]
-    assert (p0.sections, p0.questions, p0.seed) == (["a", "b"], IDS, 7)
+    p0, b2a = _plan(tmp_path).phases
+    assert (p0.name, p0.sections, p0.questions, p0.seed) == ("P0", ["a", "b"], IDS, 7)
     assert (p0.arms, p0.workers, p0.cap_usd) == (list(Arm), 1, 25.0)
-    assert plan.phases[1].cap_usd == 60.5
+    assert (b2a.name, b2a.arms, b2a.cap_usd) == (
+        "B2a",
+        [Arm.WAREHOUSE, Arm.NEO4J],
+        60.5,
+    )
 
 
 def test_section_order_is_seeded_with_each_question_back_to_back(
@@ -157,12 +143,7 @@ def _costs(*costs: float) -> list[RunRecord]:
 
 @pytest.mark.parametrize(
     ("costs", "stops"),
-    [
-        ((), False),
-        ((10.0, 14.99), False),
-        ((10.0, 15.0), True),
-        ((20.0, 9.5), True),
-    ],
+    [((), False), ((10.0, 14.99), False), ((10.0, 15.0), True), ((20.0, 9.5), True)],
 )
 def test_phase_stops_at_its_cap(
     tmp_path: Path, costs: tuple[float, ...], stops: bool
@@ -171,10 +152,9 @@ def test_phase_stops_at_its_cap(
     reason = cap_stop(_phase0(tmp_path), _costs(*costs))
     if not stops:
         assert reason is None
-        return
-    assert reason is not None
-    assert "\n" not in reason
-    assert "P0" in reason and "$25.00" in reason
+    else:
+        assert reason is not None and "\n" not in reason
+        assert "P0" in reason and "$25.00" in reason
 
 
 def _attempts(*runs: str) -> list[RunRecord]:
@@ -207,7 +187,5 @@ def test_phase_stops_at_its_infra_limit(
     got = infra_stop(planned, _attempts(*runs), attempts_per_run=3)
     if reason is None:
         assert got is None
-        return
-    assert got is not None
-    assert reason in got
-    assert "\n" not in got
+    else:
+        assert got is not None and reason in got and "\n" not in got
