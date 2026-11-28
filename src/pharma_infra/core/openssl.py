@@ -22,7 +22,7 @@ def require_openssl3() -> None:
         return
     try:
         version_num = ctypes.CDLL(LIBSSL).OpenSSL_version_num
-    except (OSError, AttributeError) as err:
+    except OSError as err:
         raise InfraError(f"cannot load {LIBSSL}: {err}. {FIX}") from err
     version_num.restype = ctypes.c_ulong
     major = version_num() >> 28
