@@ -23,6 +23,12 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 
 ## Open
 
+### BLK-22 2026-11-28T19:18:32Z The certifi bundle sha256 cannot be recorded: shasum on it is denied
+
+- **What happened:** The 18:49Z option (a) ruling asks the lead to record the certifi version and the bundle sha256. `x-aura-certifi` merged at b2. The version is recorded: certifi 2026.11.20, from `uv.lock:303-304`. The lead's `shasum -a 256 .venv/lib/python3.13/site-packages/certifi/cacert.pem` was denied by the allow list, and so was the same call from the builder. Neither was retried.
+- **Effect:** None on the work. The record is for traceability. The reset's second attempt goes ahead once b2 is green, because the ruling does not gate it on the hash. A TLS failure in the reset is still a stop.
+- **Needs from the operator:** Run `! shasum -a 256 .venv/lib/python3.13/site-packages/certifi/cacert.pem` in the lead's worktree, or add an allow rule for it. The lead then logs the hash in the audit log and closes this entry.
+
 ### BLK-21 2026-11-28T19:00:46Z C-3 deploy refused: no source for PAGE_OWNER_ID
 
 - **What happened:** After the reload passed, the lead ran `uv run python scripts/live/deploy_layers.py < /dev/null` on b2 e6579ca. The guard and the warehouse checks passed. Then `pharma-dbx deploy` refused before any deploy call: `pharma-dbx: live deploy needs --var PAGE_OWNER_ID=...`, then `deploy failed with exit code 2`. The script exited 1.
