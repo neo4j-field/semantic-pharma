@@ -214,6 +214,40 @@ BASH_CASES = [
     ("git branch -c wp/x wp/y", WPA, "reviewer", True),
     ("git branch -f wp/x HEAD", WPA, "reviewer", True),
     ("git branch --edit-description", WPA, "reviewer", True),
+    ("git branch -av", WPA, "reviewer", False),
+    ("git branch -rvv", WPA, "reviewer", False),
+    ("git branch -ad wp/x", WPA, "reviewer", True),
+    ("git branch -vf wp/x", WPA, "reviewer", True),
+    # The reviewer writes no file through git.
+    ("git diff --output=x.patch HEAD", WPA, "reviewer", True),
+    ("git log -p --output x.patch", WPA, "reviewer", True),
+    # A `git -C * log *` rule matches any words between -C and log, so with -C
+    # git runs only a read, with only -C before it and no external diff or
+    # textconv command, for every caller.
+    ("git -C . log -1", LEAD, None, False),
+    ("git -C . worktree list", LEAD, None, False),
+    ("git -C . branch -a", LEAD, None, False),
+    ("git -C . diff --text HEAD", LEAD, None, False),
+    ("git -C . -c core.pager='sh -c x' log -1", LEAD, None, True),
+    ("git -C . --config-env=core.pager=X log -1", LEAD, None, True),
+    ("git -C . --no-pager log -1", LEAD, None, True),
+    ("git -C . -c diff.external=x diff HEAD", WPA, "reviewer", True),
+    ("git -C . reset --hard log", LEAD, None, True),
+    ("git -C . config core.hooksPath /tmp/h diff", LEAD, None, True),
+    ("git -C . tag -f show", LEAD, None, True),
+    ("git -C . commit -m log docs/a.md", LEAD, None, True),
+    ("git -C . diff --ext-diff HEAD", LEAD, None, True),
+    ("git -C . log -p --textconv", LEAD, None, True),
+    ("git -C . show --textc HEAD", LEAD, None, True),
+    # git grep runs no command on the files it matches, for every caller.
+    ("git grep -n x -- src", LEAD, None, False),
+    ("git grep -e FOO", WPA, "reviewer", False),
+    ("git grep -O x", LEAD, None, True),
+    ("git grep -Ovim x", LEAD, None, True),
+    ("git grep -nOvim x", WPA, "reviewer", True),
+    ("git grep --open-files-in-pager=vim x", LEAD, None, True),
+    ("git grep --open x", LEAD, None, True),
+    ("git -C . grep -O x", WPA, "reviewer", True),
     # The reviewer moves its own worktree to the commit under review, and
     # nothing else.
     (f"git switch --detach {SHA}", WPA, "reviewer", False),
@@ -598,6 +632,12 @@ CONFINED_BASH_CASES = [
     (f"git -C {LEAD} diff b2", WPA, "reviewer", True),
     (f"git -C {OTHER} show HEAD", WPA, "reviewer", True),
     (f"git -C {OTHER} branch -a", WPA, "reviewer", True),
+    (f"git -C {WPA} -c core.pager=cat log -1", WPA, "reviewer", True),
+    # git output files stay in the own worktree too.
+    ("git diff --output=x.patch HEAD", WPA, "builder", False),
+    (f"git diff --output={LEAD}/x.patch HEAD", WPA, "builder", True),
+    (f"git log -p --output {OTHER}/x.patch", WPA, "builder", True),
+    (f"git format-patch -o {LEAD}/p HEAD~1", WPA, "builder", True),
     (f"git --work-tree={LEAD} status", WPA, "builder", True),
     (f"git --git-dir {LEAD}/.git log -1", WPA, "builder", True),
     (f"echo x > {LEAD}/docs/a.md", WPA, "builder", True),
@@ -788,7 +828,8 @@ def test_settings_allow_the_read_commands_reviewers_need() -> None:
     settings = json.loads((_HOOKS.parent / "settings.json").read_text())
     allow = settings["permissions"]["allow"]
     assert [r for r in READ_RULES if r not in allow] == []
-    # No -C rule opens a git write; the guard keeps -C inside the own worktree.
+    # No -C rule names a git write. The `*` after -C spans words, so the guard
+    # also runs only reads under -C.
     writes = {"commit", "push", "merge", "switch", "checkout", "reset", "branch"}
     for rule in allow:
         if rule.startswith("Bash(git -C * "):

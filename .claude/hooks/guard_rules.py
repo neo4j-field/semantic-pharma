@@ -41,16 +41,24 @@ They also hold the rules a pattern cannot express:
   `mkdir`, `ruff --fix` or `ruff format` without `--check`. The one git write
   it runs is `git switch --detach <sha>`, which moves its own worktree to the
   commit under review. It runs `git branch` only to list: with listing flags
-  such as `-a`, `-r`, `-v` and `--show-current`, the rev filters `--contains`,
-  `--no-contains`, `--merged`, `--no-merged` and `--points-at`, and names only
-  as `--list` patterns, so it makes, moves and deletes no branch.
+  such as `-a`, `-r`, `-v` and `--show-current`, alone or grouped as `-av`,
+  the rev filters `--contains`, `--no-contains`, `--merged`, `--no-merged` and
+  `--points-at`, and names only as `--list` patterns, so it makes, moves and
+  deletes no branch. It writes no file through git `--output`.
+- git -C: the `git -C * log *` allow rules match any words between -C and the
+  read, such as `-c core.pager=<cmd>` or `reset --hard`. So for every caller,
+  git with -C runs only a read, a branch listing or `git worktree list`, with
+  no option but -C before the subcommand and no `--ext-diff` or `--textconv`.
+- git grep: no caller runs `git grep -O` or `--open-files-in-pager`, which run
+  a command on the matched files.
 - Own worktree: a builder or reviewer call runs only when its working folder
   sits in WP/agent-<agent_id>, the worktree the WorktreeCreate hook made for
   that subagent. A call from the lead's worktree, another subagent's worktree
   or the author view is blocked. What it writes or moves to stays there too:
   Edit, Write and NotebookEdit paths, cd and pushd targets, `git -C` folders,
-  redirects other than /dev/null, tee, sed, sort and find outputs, mkdir
-  folders, ruff fix and format targets and uv folder options. `git --git-dir`
+  redirects other than /dev/null, tee, sed, sort and find outputs, git
+  `--output` and `format-patch -o` files, mkdir folders, ruff fix and format
+  targets and uv folder options. `git --git-dir`
   and `--work-tree` are blocked, and so are every git worktree command but
   `list` and every branch delete or rename, because the hook makes the
   worktree and the lead removes it and the branch. Reads stay open, so a
@@ -222,6 +230,10 @@ GIT_READS = {
     "describe",
     "merge-tree",
 }
+# Options that make git run a command, each with the shortest abbreviation git
+# takes for it. `--text` is its own option, so textconv needs `--textc`.
+GIT_RUN_OPTS = (("--ext-diff", 3), ("--textconv", 7))
+GREP_PAGER_OPT = ("--open-files-in-pager", 4)
 COMMIT_OPTS_WITH_VALUE = {"-m", "--message", "-F", "--file", "-C", "-c", "--author"}
 BRANCH_CHANGE_FLAGS = {"-D", "-f", "--force", "-M", "-m", "--move", "-C", "-c"}
 BROAD_ADD = {"-A", "--all", ".", "-u", "--update", ":/", "*"}
@@ -673,6 +685,8 @@ def check_reviewer(words: list[str], cwd: Path) -> None:
         and not lists_branches(*call[:2])
     ):
         block(f"the reviewer is read-only, so no git {call[0]}")
+    if call and git_write_paths(*call[:2]):
+        block("the reviewer is read-only, so git writes no --output file")
 
 
 def lists_branches(sub: str, args: list[str]) -> bool:
@@ -690,12 +704,62 @@ def lists_branches(sub: str, args: list[str]) -> bool:
         if arg.split("=", 1)[0] in BRANCH_REV_FLAGS and "=" in arg:
             i += 1
             continue
-        if arg.startswith("-") and arg not in BRANCH_LIST_FLAGS:
+        if arg.startswith("-") and not branch_list_flag(arg):
             return False
         if not arg.startswith("-"):
             names.append(arg)
         i += 1
     return not names or bool(set(args) & {"-l", "--list"})
+
+
+def branch_list_flag(arg: str) -> bool:
+    """A `git branch` listing flag, or a group of short ones such as `-av`."""
+    if arg in BRANCH_LIST_FLAGS:
+        return True
+    grouped = arg[:1] == "-" and arg[1:2] not in {"", "-"}
+    return grouped and all(f"-{letter}" in BRANCH_LIST_FLAGS for letter in arg[1:])
+
+
+def names_option(arg: str, option: str, shortest: int) -> bool:
+    """Whether arg is the long option, or an abbreviation of it git takes."""
+    name = arg.split("=", 1)[0]
+    return len(name) >= shortest and option.startswith(name)
+
+
+def git_globals(tokens: list[str]) -> list[str]:
+    """The options between `git` and its subcommand, without their values."""
+    opts: list[str] = []
+    i = 1
+    while i < len(tokens) and tokens[i].startswith("-"):
+        opts.append(tokens[i])
+        i += 2 if tokens[i] in GIT_OPTS_WITH_VALUE else 1
+    return opts
+
+
+def check_git_c(words: list[str], sub: str, args: list[str]) -> None:
+    """With -C, git runs only a read, and -C is its only option before it."""
+    opts = git_globals(words)
+    if "-C" not in opts:
+        return
+    if set(opts) != {"-C"}:
+        block("git -C takes no other option before the subcommand, such as -c")
+    reads = sub in GIT_READS or lists_branches(sub, args)
+    if not reads and not (sub == "worktree" and args[:1] == ["list"]):
+        block(f"git -C runs only reads, not git {sub}")
+    if any(names_option(a, opt, n) for a in args for opt, n in GIT_RUN_OPTS):
+        block("git -C runs no --ext-diff or --textconv command")
+
+
+def check_git_grep(sub: str, args: list[str]) -> None:
+    """No `git grep -O` or `--open-files-in-pager`, which run a command on matches."""
+    if sub != "grep":
+        return
+    for arg in args:
+        if arg == "--":
+            return
+        grouped_o = arg[:1] == "-" and arg[1:2] != "-" and "O" in arg
+        if grouped_o or names_option(arg, *GREP_PAGER_OPT):
+            block("git grep runs no -O or --open-files-in-pager command")
 
 
 def detach_to_sha(sub: str, args: list[str]) -> bool:
@@ -724,6 +788,7 @@ def check_git(sub: str, args: list[str], where: Path) -> None:
     if in_tree(where, MAIN_TREE):
         check_main_git(sub, args)
     check_git_writes(sub, args, where)
+    check_git_grep(sub, args)
     if sub == "push":
         check_push(args, where)
     elif sub == "remote" and args and args[0] not in REMOTE_READ_ONLY:
@@ -1125,6 +1190,7 @@ def check_segment(words: list[str], cwd: Path, agent: str | None) -> None:
     if is_live(words):
         check_live(cwd)
     if call := git_call(words, cwd):
+        check_git_c(words, *call[:2])
         check_git(*call)
 
 
@@ -1209,6 +1275,8 @@ def check_home_segment(raw: list[str], words: list[str], cwd: Path, home: Path) 
         return
     sub, args, where = call
     check_inside([where], home, "git in")
+    outputs = [resolve(where, p) for p in git_write_paths(sub, args)]
+    check_inside(outputs, home, "git output")
     if sub == "worktree" and args[:1] != ["list"]:
         block("a builder or reviewer runs only git worktree list")
     if sub == "branch" and set(args) & BRANCH_DROP_FLAGS:
