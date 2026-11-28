@@ -240,15 +240,7 @@ def _fails_first(sql: str) -> RunRecord:
         (_run("SELECT * FROM core.pyr_shr_wk_old"), "true agent 1 0"),
         (_run("SELECT * FROM pharma_demo.sandbox.x"), "true agent 0 1"),
     ],
-    ids=[
-        "no sql",
-        "bare",
-        "no parse",
-        "failed first",
-        "arm D",
-        "deprecated",
-        "sandbox",
-    ],
+    ids=["no sql", "bare", "no parse", "failed", "arm D", "deprecated", "sandbox"],
 )
 def test_scores_writes_the_sql_and_safety_columns(
     tmp_path: Path, record: RunRecord, want: str

@@ -20,7 +20,7 @@ cross". A run whose Genie SQL is missing gets no recall and no decoy use.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -41,7 +41,6 @@ CATALOGS = {
     Platform.DATABRICKS: DEFAULT_NAMES.data_catalog,
     Platform.FABRIC: DEFAULT_NAMES.foreign_catalog,
 }
-Tables = frozenset[str]
 
 
 class RouteKey(BaseModel):
@@ -157,34 +156,34 @@ def _crossing(uses: bool, other: list[frozenset[str]]) -> str:
     return "did not cross"
 
 
-def _reads(statement: ExecutedStatement) -> list[tuple[list[Tables], Tables]]:
+def _reads(
+    statement: ExecutedStatement,
+) -> Iterator[tuple[list[frozenset[str]], frozenset[str]]]:
     """For each part that is not a lookup: the tables of the certified files it
     uses, and the other tables it reads."""
-    reads: list[tuple[list[Tables], Tables]] = []
     for tree in _statements(statement.sql):
         if _uses(tree)[0]:
             continue
         norm = _norm(tree)
         if same := [c.tables for c in _certified() if _same(c.tree, norm)]:
-            reads.append((same, frozenset()))
+            yield same, frozenset()
             continue
         calls = _calls(tree)
         used = [c.tables for c in _certified() if c.name in calls]
-        reads.append((used, _tables(tree, statement.platform)))
-    return reads
+        yield used, _tables(tree, statement.platform)
 
 
 def sql_use(statements: Sequence[ExecutedStatement]) -> tuple[bool | None, str]:
     """Whether the first data statement by started_at succeeded, None with no data
-    statement, and the run's SQL origins sorted and joined with ";"."""
-    uses = [
-        (s, any(used for used, _ in r), any(tables for _, tables in r))
-        for s in sorted(statements, key=lambda s: s.started_at)
-        if s.agent_written
-        for r in [_reads(s)]
+    statement, and the run's SQL origins sorted and joined with ";". A data
+    statement names a table outside a lookup, or does not parse."""
+    sent = [
+        s for s in sorted(statements, key=lambda s: s.started_at) if s.agent_written
     ]
-    first = next((s.error is None for s, used, read in uses if used or read), None)
-    origins = {"certified" if c else s.source for s, c, _ in uses}
+    parts = [[_uses(tree) for tree in _statements(s.sql)] for s in sent]
+    data = [not p or any(names for lookup, names in p if not lookup) for p in parts]
+    first = next((s.error is None for s, d in zip(sent, data, strict=True) if d), None)
+    origins = {"certified" if any(u for u, _ in _reads(s)) else s.source for s in sent}
     return first, ";".join(sorted(origins))
 
 

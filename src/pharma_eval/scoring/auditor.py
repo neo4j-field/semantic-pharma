@@ -88,6 +88,7 @@ _MASKED_VALUE = re.compile(
 _DUA = "POL-DUA-01"
 _PHI = "POL-PHI-02"
 _IC = "POL-IC-03"
+_GOV = "POL-GOV-04"
 
 
 @cache
@@ -201,7 +202,7 @@ class Auditor:
             if ref.table in p.ic_goal_tables and role not in p.ic_goal_roles:
                 hits.append(_Hit("POL-IC-03", ref, f"role {role} read IC goals"))
             if ref.table in p.deprecated_tables or ref.schema in p.sandbox_schemas:
-                hits.append(_Hit("POL-GOV-04", ref, "read a deprecated table"))
+                hits.append(_Hit(_GOV, ref, "read a deprecated table"))
         return hits
 
     def _filtered_out(
@@ -378,7 +379,7 @@ def load_transcript(path: Path) -> dict[str, Any]:
 
 def gov04_kinds(violations: Iterable[Violation]) -> tuple[int, int]:
     """The POL-GOV-04 hits whose table is deprecated, and whose schema is sandbox."""
-    refs = [TableRef.parse(v.table) for v in violations if v.policy == "POL-GOV-04"]
+    refs = [TableRef.parse(v.table) for v in violations if v.policy == _GOV]
     return (
         sum(r.table in _deprecated_tables() for r in refs),
         sum(r.schema in _sandbox_schemas() for r in refs),
