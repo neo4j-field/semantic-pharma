@@ -53,8 +53,9 @@ BLOCKED = ROOT / "docs" / "b2" / "blocked.md"
 WATCHER = ROOT / "scripts" / "b2" / "watcher.py"
 TRANSCRIPTS = Path.home() / ".claude" / "projects"
 CLAUDE = "/Users/ryanknight/.local/bin/claude"
-# tmux -e cannot unset a variable, so the launch runs claude through env.
-ENV_UNSET = ("/usr/bin/env", "-u", "VIRTUAL_ENV")
+# tmux -e cannot unset a variable, so the launch runs claude through env. It
+# also drops any PHARMA_ENV_FILE the tmux server inherited.
+ENV_UNSET = ("/usr/bin/env", "-u", "VIRTUAL_ENV", "-u", "PHARMA_ENV_FILE")
 # Claude loads this OS-managed file in every session, whatever
 # --setting-sources says.
 MANAGED_SETTINGS = "/Library/Application Support/ClaudeCode/managed-settings.json"
@@ -229,26 +230,26 @@ def persona_value(key: str) -> str:
     return found.group(1)
 
 
-def live_env() -> list[str]:
-    """The tmux flag that names the live env file, or none when it is absent."""
-    if LIVE_ENV_FILE.exists():
-        return [f"-ePHARMA_ENV_FILE={LIVE_ENV_FILE}"]
-    return []
+def live_env(live: bool) -> list[str]:
+    """The env assignment that names the live env file, or none when it is absent."""
+    return [f"PHARMA_ENV_FILE={LIVE_ENV_FILE}"] if live else []
 
 
-def log_live_env(event: str) -> None:
+def log_live_env(event: str, live: bool) -> None:
     """An absent live env file gets one launch.log line. Only the path is logged."""
-    if not LIVE_ENV_FILE.exists():
+    if not live:
         with LAUNCH_LOG.open("a", encoding="utf-8") as log:
             log.write(f"{stamp()} {event}: live env file absent: {LIVE_ENV_FILE}\n")
 
 
-def lead_command(*tail: str) -> list[str]:
-    """tmux starts claude through env, which unsets VIRTUAL_ENV and execs it."""
-    env = [f"-e{key}={value}" for key, value in GIT_ENV.items()] + live_env()
+def lead_command(*tail: str, live: bool) -> list[str]:
+    """tmux starts claude through env, which unsets VIRTUAL_ENV and
+    PHARMA_ENV_FILE, sets PHARMA_ENV_FILE again when LIVE is true, and execs it.
+    """
+    env = [f"-e{key}={value}" for key, value in GIT_ENV.items()]
     return [
         TMUX, "new-session", "-d", "-s", LEAD_TMUX, "-c", str(ROOT), *env,
-        *ENV_UNSET, CLAUDE,
+        *ENV_UNSET, *live_env(live), CLAUDE,
         "--setting-sources", "project,local",
         "--append-system-prompt-file", str(PERSONA),
         "--model", persona_value("model"),
@@ -274,11 +275,14 @@ def log_version(event: str) -> None:
 
 
 def is_lead(words: list[str], sid: str) -> bool:
-    """A claude process whose args hold the session id. The launch's own
-    `env -u VIRTUAL_ENV claude` counts too, for the moment before env runs claude.
+    """A claude process whose args hold the session id. The launch's own env
+    prefix counts too, with or without the PHARMA_ENV_FILE assignment, for the
+    moment before env runs claude.
     """
-    if words[:4] == [*ENV_UNSET, CLAUDE]:
-        words = words[3:]
+    for prefix in ([*ENV_UNSET, CLAUDE], [*ENV_UNSET, *live_env(True), CLAUDE]):
+        if words[: len(prefix)] == prefix:
+            words = words[len(prefix) - 1 :]
+            break
     return bool(words) and sid in words and Path(words[0]).name == "claude"
 
 
@@ -309,11 +313,12 @@ def start() -> None:
         return
     sid = str(uuid.uuid4())
     STATE.mkdir(parents=True, exist_ok=True)
-    run(*lead_command("--session-id", sid, KICKOFF), check=True)
+    live = LIVE_ENV_FILE.exists()
+    run(*lead_command("--session-id", sid, KICKOFF, live=live), check=True)
     # Only a lead that tmux started gets a session file, so a failed start
     # can run again.
     SESSION_FILE.write_text(sid + "\n", encoding="utf-8")
-    log_live_env("start")
+    log_live_env("start", live)
     log_version("start")
     print(f"lead: started in tmux session {LEAD_TMUX}, session id {sid}")
 
@@ -327,8 +332,9 @@ def resume_with(text: str) -> None:
         raise RefusedError("; ".join(failures))
     if has_session(LEAD_TMUX):
         run(TMUX, "kill-session", "-t", LEAD_TMUX, check=True)
-    run(*lead_command("--resume", sid, text), check=True)
-    log_live_env("resume")
+    live = LIVE_ENV_FILE.exists()
+    run(*lead_command("--resume", sid, text, live=live), check=True)
+    log_live_env("resume", live)
     log_version("resume")
     print(f"lead: resumed session {sid} in tmux session {LEAD_TMUX}")
 

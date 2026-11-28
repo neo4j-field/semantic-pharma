@@ -34,6 +34,16 @@ PINNED = "CLAUDE.md"
 HIDDEN = "hidden-header-value"
 # The ug path that used to start the lead and Codex.
 UG = "/Users/ryanknight/.local/bin/ug"
+# The launch's env prefix in a ps line.
+_ENV = " ".join(launch.ENV_UNSET)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_live_env_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test sees the real live env file. Each one gets an absent tmp path."""
+    monkeypatch.setattr(launch, "LIVE_ENV_FILE", tmp_path / "b2-live.env")
+
+
 # A clean managed settings file: no hooks, allow rules, defaultMode or
 # additionalDirectories. Its values never reach the output.
 MANAGED = {
@@ -271,12 +281,12 @@ def test_bad_command_exits_2() -> None:
 
 
 def test_the_lead_runs_in_dont_ask_with_project_settings_only() -> None:
-    cmd = launch.lead_command("--session-id", "abc", "go")
+    cmd = launch.lead_command("--session-id", "abc", "go", live=False)
     start = cmd.index(launch.CLAUDE)
     head, claude = cmd[:start], cmd[start + 1 :]
     # claude starts directly, with VIRTUAL_ENV unset so no subagent's uv run
     # sees the lead's .venv, and with no ug in front of it.
-    assert head[-3:] == ["/usr/bin/env", "-u", "VIRTUAL_ENV"]
+    assert head[-5:] == ["/usr/bin/env", "-u", "VIRTUAL_ENV", "-u", "PHARMA_ENV_FILE"]
     assert Path(launch.CLAUDE).name == "claude"
     assert not [word for word in cmd if Path(word).name == "ug"]
     assert not [word for word in head if word.startswith("--")]
@@ -318,15 +328,38 @@ def _launch_lead(command: str, monkeypatch: pytest.MonkeyPatch) -> tuple[str, ..
     return lead_call
 
 
+def _lead_env_value(lead_call: tuple[str, ...]) -> str | None:
+    """Run the lead call's env part, with printenv in place of claude, under an
+    inherited PHARMA_ENV_FILE, and return the value claude would see."""
+    words = list(lead_call)
+    start, end = words.index(launch.ENV_UNSET[0]), words.index(launch.CLAUDE)
+    env = {**os.environ, "PHARMA_ENV_FILE": "/inherited/other.env"}
+    done = subprocess.run(
+        [*words[start:end], "/usr/bin/printenv", "PHARMA_ENV_FILE"],
+        env=env,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
 @pytest.mark.parametrize("command", ["start", "resume"])
 def test_the_lead_gets_the_live_env_file_when_it_exists(
     tree: Path, monkeypatch: pytest.MonkeyPatch, command: str
 ) -> None:
     launch.LIVE_ENV_FILE.write_text("")
     lead_call = _launch_lead(command, monkeypatch)
-    flag = f"-ePHARMA_ENV_FILE={launch.LIVE_ENV_FILE}"
-    # tmux sets it in the lead's session, before env starts claude.
-    assert lead_call.index(flag) < lead_call.index(launch.ENV_UNSET[0])
+    # env sets it right after the -u flags, in place of a tmux -e flag.
+    at = lead_call.index(launch.ENV_UNSET[0]) + len(launch.ENV_UNSET)
+    assert lead_call[at : at + 2] == (
+        f"PHARMA_ENV_FILE={launch.LIVE_ENV_FILE}",
+        launch.CLAUDE,
+    )
+    assert not [word for word in lead_call if word.startswith("-ePHARMA_ENV_FILE")]
+    assert _lead_env_value(lead_call) == str(launch.LIVE_ENV_FILE)
     assert "live env file" not in launch.LAUNCH_LOG.read_text()
 
 
@@ -335,7 +368,9 @@ def test_the_lead_starts_without_an_absent_live_env_file(
     tree: Path, monkeypatch: pytest.MonkeyPatch, command: str
 ) -> None:
     lead_call = _launch_lead(command, monkeypatch)
-    assert not [word for word in lead_call if "PHARMA_ENV_FILE" in word]
+    assert not [word for word in lead_call if "PHARMA_ENV_FILE=" in word]
+    # An inherited PHARMA_ENV_FILE never reaches the lead.
+    assert _lead_env_value(lead_call) is None
     absent = f" {command}: live env file absent: {launch.LIVE_ENV_FILE}\n"
     assert absent in launch.LAUNCH_LOG.read_text()
 
@@ -377,9 +412,14 @@ def test_resume_checks_the_managed_settings_file(
         ("claude --session-id sid -p go", True),
         ("claude --resume other", False),
         ("vim sid", False),
-        # The moment before env runs claude counts, but only for env -u VIRTUAL_ENV.
-        (f"/usr/bin/env -u VIRTUAL_ENV {launch.CLAUDE} --session-id sid", True),
-        ("/usr/bin/env -u VIRTUAL_ENV vim sid", False),
+        # The moment before env runs claude counts, but only for the launch's
+        # own env prefix, with or without the live env file assignment.
+        (f"{_ENV} {launch.CLAUDE} --session-id sid", True),
+        (f"{_ENV} PHARMA_ENV_FILE={{live}} {launch.CLAUDE} --resume sid", True),
+        (f"{_ENV} PHARMA_ENV_FILE={{live}} vim sid", False),
+        (f"{_ENV} PHARMA_ENV_FILE=/other.env {launch.CLAUDE} --resume sid", False),
+        (f"{_ENV} vim sid", False),
+        (f"/usr/bin/env -u VIRTUAL_ENV {launch.CLAUDE} --session-id sid", False),
         (f"/usr/bin/env {launch.CLAUDE} --session-id sid", False),
         # ug no longer starts the lead, so a ug process is not a lead.
         (f"/usr/bin/python3 {UG} claude -- --resume sid", False),
@@ -389,8 +429,10 @@ def test_resume_checks_the_managed_settings_file(
 def test_lead_alive_counts_only_claude(
     monkeypatch: pytest.MonkeyPatch, line: str, alive: bool
 ) -> None:
+    ps_line = line.replace("{live}", str(launch.LIVE_ENV_FILE))
+
     def fake(*args: str, check: bool = False) -> subprocess.CompletedProcess[str]:
-        return subprocess.CompletedProcess(args, 0, f"/sbin/launchd\n{line}\n", "")
+        return subprocess.CompletedProcess(args, 0, f"/sbin/launchd\n{ps_line}\n", "")
 
     monkeypatch.setattr(launch, "run", fake)
     assert launch.lead_alive("sid") is alive
