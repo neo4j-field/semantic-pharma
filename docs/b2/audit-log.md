@@ -309,6 +309,15 @@
 - 2026-11-28T12:15:26Z `r-report-groups` round 0 at 66819ec: CHANGES REQUESTED. The one fix-before-merge finding: an empty or list-shaped question file raises `IndexError` (`report.py:175`). Fix round 1 sent.
 - 2026-11-28T12:15:26Z `d-stale-docs-2` round 0 at a758f19: APPROVED, with one nit. Runbook line 354 must say "the run's own SQL", because Genie SQL counts too. I sent the nit pass.
 - 2026-11-28T12:21:22Z The `d-stale-docs-2` nit pass at debefbc was APPROVED, and the branch merged into b2. b2 had moved by docs only, and the CI run is 46143820409. `r-report-groups` fix round 1 at 0d8366d passed its return check (CI run 46143814288), and a fresh round 1 reviewer started.
+- 2026-11-28T12:25:10Z `r-report-groups` round 1 at 0d8366d: APPROVED, with no nits. b2 had moved by code (`x-dbx-governance`), so I asked the builder for `merge b2, reviewed tip 0d8366d`. b2 was pushed first, at 5fa08dd.
+- 2026-11-28T12:27:25Z b2 CI is green at 5fa08dd. I wrote the `r-report-failures` brief for report part 3c, tables 12, 13 and 14. It starts after `r-report-groups` merges, because both branches touch `report.py`.
+  - **Two new scores columns:** Scores rows had no section key and no failure class, so the brief adds `batch` and `failure`. Both come from `RunRecord` fields.
+  - **Ruling, drift sections:** A section is one `(batch, replicate)` pair, ordered by its earliest `started_at`. The plan file is not written yet, and this key works whether B2.a and B2.b are two sections of one phase or two phases.
+- 2026-11-28T12:29:38Z `r-report-groups` merged into b2. It came from reviewed tip 0d8366d, and the merged tip is 96ec24f, after one asked-for `git merge b2`. The return check passed with `--reviewed`, on CI run 46144577567. The `r-report-failures` builder starts next.
+- Later (r-report-groups round 1 review):
+  - `report.py:149-154` retypes the platform names and the hop range. `tool_contract.Platform` already has the platform values.
+  - The "Descriptive, outside Holm's correction." sentence is written three times.
+  - `question_tags` does not turn a `yaml.YAMLError` into a `ConfigError`. This was already so before the branch.
 - Later (d-stale-docs-2 round 0 review): these lines join the final docs pass.
   - **Runbook line 351:** The `scores` command lacks `--schemas`, and the prose above it is stale.
   - **`evaluation.md:129-130` and 134:** They still describe `grader_score` and the SQL cap.
