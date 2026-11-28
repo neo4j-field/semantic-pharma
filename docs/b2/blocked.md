@@ -23,7 +23,18 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 
 ## Open
 
+### BLK-21 2026-11-28T19:00:46Z C-3 deploy refused: no source for PAGE_OWNER_ID
+
+- **What happened:** After the reload passed, the lead ran `uv run python scripts/live/deploy_layers.py < /dev/null` on b2 e6579ca. The guard and the warehouse checks passed. Then `pharma-dbx deploy` refused before any deploy call: `pharma-dbx: live deploy needs --var PAGE_OWNER_ID=...`, then `deploy failed with exit code 2`. The script exited 1.
+- **Cause:** The `pages` section's 28 knowledge pages set `owner_ids` to the `{{PAGE_OWNER_ID}}` placeholder (`src/pharma_semantic/databricks/pages.py:33`). `check_live` in `deploy.py` refuses while a placeholder is unfilled. `deploy_argv()` in `scripts/live/deploy_layers.py` passes no `--var`. `_deployment_vars` in `src/pharma_semantic/databricks/cli.py` fills `WAREHOUSE_ID`, `PARENT_PATH` and `GENIE_SPACE_ID` from env settings, but not `PAGE_OWNER_ID`. B1 passed it by hand, as the runbooks show.
+- **Count:** Nothing was deployed and no live call was made. As with BLK-19, the lead does not count this refusal as the deploy's first real failure.
+- **Lead ruling:** Branch `x-page-owner-env` adds `("PAGE_OWNER_ID", "PHARMA_PAGE_OWNER_ID")` to `_deployment_vars`, with a test row. That changes no live script body.
+- **Effect:** The deploy and its live key check wait on this entry. No arm D run can start until the deploy has run.
+- **Needs from the operator:** Set `PHARMA_PAGE_OWNER_ID` in `b2-live.env` to the Databricks principal id that owned B1's knowledge pages. Then tell the lead. The lead runs the deploy once `x-page-owner-env` has merged and the setting is in.
+
 ### BLK-20 2026-11-28T18:28:12Z C-3 reload failed twice: the Fabric SQL driver cannot load OpenSSL
+
+**Closed 2026-11-28T19:00:46Z** by the lead, as the operator ruled at 18:50Z. The plain reload passed. Its loads are `data/load-logs/databricks-20261128T185257Z.json` and `data/load-logs/fabric-20261128T185730Z.json`. Its verify is `verify-20261128T185958Z.json`, with 337 checks, 0 failed and 3 skipped as governed. Branch `x-openssl-check` adds the guard against a brew upgrade undoing the fix.
 
 - **What happened:** The lead reran `uv run python scripts/live/reload_warehouses.py` on b2 6a03bc4, whose CI is green, after the fix `x-fabric-op-poll` merged. `pharma-load databricks` loaded 29 tables (`data/load-logs/databricks-20261128T182256Z.json`). `pharma-load fabric` loaded 14 tables and refreshed the SQL endpoint (`data/load-logs/fabric-20261128T182731Z.json`). Then `pharma-load verify` failed when it opened the Fabric SQL connection in `src/pharma_load/engines.py:135`: `mssql_python.exceptions.OperationalError: Driver Error: Client unable to establish connection; DDBC Error: [Microsoft]SSL Provider: [OpenSSL library could not be loaded, make sure OpenSSL 1.0, 1.1, or 3.0 is installed]`. The script exited 1.
 - **Why it is a stop:** It is the reload step's second failure, after the 17:56Z failure on the Fabric operation poll. A live step that fails twice is a stop rule.
@@ -55,7 +66,7 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 - **Operator update, logged 2026-11-28T18:49:23Z:** The symlink did not work, because the driver loads the unversioned `libssl.dylib`. daz is getting the user a new choice. The reload and the deploy stay on hold. The Aura reset leaves BLK-20 and goes on under BLK-18 after `wp/x-aura-certifi` merges.
 - **Lead note:** The ruling covers the OpenSSL error. The reset's certificate chain error came from Python's own TLS, not from the ODBC driver, so the prefix may not fix it. The lead runs the reset after the deploy, as planned, as its second attempt. If it fails the same way, the reset stops here for the operator, and nothing is wiped.
 
-### BLK-19 2026-11-28T17:13:08Z C-3 live steps refused: the live env lacks the load and Neo4j settings
+### BLK-19 2026-11-28T17:13:08Z C-3 live steps refused: the live env lacks the load and Neo4j settings (closed, kept here to keep the order)
 
 **Closed 2026-11-28T17:53:52Z** by the lead, on the answer stamped 17:53Z below. C-3 resumes in order: the reload, the deploy with its live key check, then the reset.
 
