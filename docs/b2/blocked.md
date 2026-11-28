@@ -25,6 +25,8 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 
 ### BLK-29 2026-11-28T21:55:50Z No role principal credentials in the live env
 
+**Operator status, logged 2026-11-28T22:00:20Z:** It waits on the user to copy the eight `PHARMA_DBX` role keys into `b2-live.env`. The operator checked by name that this is the full missing list for the pilot. `bench.py` does not wait on it.
+
 - **What happened:** The lead reran `uv run python scripts/live/ic_goal_members.py < /dev/null` once, at 21:54Z on b2 6fa892b, after the operator added `DATABRICKS_HOST`. It got past the host. Then it exited 1 before it signed in: `credentials not set: PHARMA_DBX_FIELD_SALES_CLIENT_ID`. No SQL ran. Under the operator's BLK-28 ruling, a missing setting found later gets this entry, with no retry.
 - **Cause:** `eval/config/principals.yaml` names the Databricks key pair for each role principal: `PHARMA_DBX_<ROLE>_CLIENT_ID` and `PHARMA_DBX_<ROLE>_CLIENT_SECRET`. The live env does not have them. The C-3 key check never needed them, because it ran as the deploy profile, and that is the cause of BLK-26.
 - **Same cause on the pilot:** Every pilot tool call runs as the question's role principal, so `pharma-bench run` needs these pairs too. It needs them for every role the 8 dev questions use, which is all four: FIELD_SALES, COMP_ANALYST, MARKET_ACCESS and SUPPLY_PLANNER. `harness.yaml` sets no `fabric.auth`, so the Fabric principal pairs are not needed, and Fabric signs in through the operator's az login.

@@ -14,11 +14,11 @@ The lead needs one fixed live script that runs the benchmark and scoring command
 
 ## Acceptance rules
 
-1. **Order:** `main()` calls `guard.require_ready()`, then `require_openssl3()`, then `pharma_settings.load_env()`. Then, if `os.environ.get("DATABRICKS_WAREHOUSE_ID")` equals `SHARED_WAREHOUSE_ID`, it prints one refusal line and exits 2.
+1. **Order:** `main()` calls `guard.require_ready()`, then `require_openssl3()`, then `pharma_settings.load_env()`. Then, if `os.environ.get("DATABRICKS_WAREHOUSE_ID")` equals `SHARED_WAREHOUSE_ID`, it prints one refusal line and exits 2. It also prints one refusal line and exits 2 if `DATABRICKS_HTTP_PATH` is set at all, to any value. B2 never needs it, because the harness builds the path from `DATABRICKS_WAREHOUSE_ID`, and a stray value could point at the shared warehouse. The refusal line names the variable, never its value.
 2. **Allowlist:** The first argument names the command and the second its subcommand. The script accepts only `pharma-bench manifest`, `pharma-bench run`, `pharma-score extract`, `pharma-score audit`, `pharma-score scores` and `pharma-score report`. Anything else prints one refusal line and exits 2, before the guard, so a typo never loads settings.
 3. **Exit code:** The script calls the entry function in-process with the remaining argv, starting at the subcommand, and exits with its return code unchanged. A `SystemExit` from the child passes through as it is.
 4. **Output:** Before it forwards, the script prints one line with the command and the argv it forwards. It never prints or logs an env value.
-5. **Test:** One offline table-driven test in `tests/scripts/test_live_bench.py`. One row is a command outside the allowlist and one is the shared warehouse id, which the test reads from `SHARED_WAREHOUSE_ID`. Each row exits 2 and calls neither entry function. Patch the guard, the OpenSSL check and `load_env` so the test touches no settings file.
+5. **Test:** One offline table-driven test in `tests/scripts/test_live_bench.py`. One row is a command outside the allowlist, one is the shared warehouse id, which the test reads from `SHARED_WAREHOUSE_ID`, and one has `DATABRICKS_HTTP_PATH` set. Each row exits 2 and calls neither entry function. Patch the guard, the OpenSSL check and `load_env` so the test touches no settings file.
 
 ## Paths
 
@@ -45,6 +45,7 @@ size estimate: 90 changed lines
 - **Operator, BLK-28:** These five rules, one reviewer, green CI, then merge. The lead records the body hash at merge.
 - **Guard first:** `guard.require_ready()` runs before `load_env`, by `guard.py`'s rule that a live script loads settings only after the guard.
 - **OpenSSL:** `require_openssl3()` runs on every call, by the standing rule that the OpenSSL check runs before live Fabric steps. It is a local check.
+- **Operator addition, 2026-11-28T22:00:20Z:** The `DATABRICKS_HTTP_PATH` refusal in rule 1 and its test row in rule 5.
 - **Four scoring steps:** `pharma-score holdout-audit` is not on the allowlist. The operator named four scoring steps.
 - **No live run:** Never run the script against a live service. Only the lead runs it.
 - **Never:** Never read or name `.env`, `.envrc`, `~/.databrickscfg`, `$PHARMA_SECRETS_DIR` or `~/.config/semantic-pharma`. Builders cannot remove untracked files, so make no probe files.
