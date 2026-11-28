@@ -1,4 +1,7 @@
-# The B2 merge gate on every push of b2 or a wp/<name> branch.
+# The B2 merge gate on every push of b2 or a wp/<name> branch. It also runs on
+# an op/<name> branch, where the operator tests a kit fix before putting it on
+# b2. The scope fence covers only wp/ branches, so an op/ branch gets the
+# offline checks, the line budgets and every test shard.
 #
 # The checks job runs the fast check with --no-pytest: the offline checks, the
 # line budgets and the scope fence. The fence and the budgets diff against b2,
@@ -21,7 +24,7 @@ name: B2
 
 on:
   push:
-    branches: [b2, "wp/**"]
+    branches: [b2, "wp/**", "op/**"]
 
 permissions:
   contents: read

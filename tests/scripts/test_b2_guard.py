@@ -616,6 +616,107 @@ def test_find_runs_no_delete_or_exec(
     assert _blocked(rules.check_bash, command, cwd, agent, home) is blocked
 
 
+@pytest.fixture
+def builder_home(tmp_path: Path) -> Path:
+    """A builder worktree with tracked, staged, ignored and untracked files."""
+    home = tmp_path / "agent-a1"
+    home.mkdir()
+    _git(home, "init", "-q", "-b", "wp/x")
+    _git(home, "config", "user.email", "t@example.com")
+    _git(home, "config", "user.name", "t")
+    (home / "sub").mkdir()
+    (home / ".claude").mkdir()
+    files = ("tracked.py", "probe.py", "other.py", "sub/probe.py", "staged.py")
+    for name in (*files, "debug.log", ".claude/new.txt"):
+        (home / name).write_text("x\n")
+    (home / ".gitignore").write_text("*.log\n")
+    (tmp_path / "outside.py").write_text("x\n")
+    (home / "link.py").symlink_to(tmp_path / "outside.py")
+    (home / "inner-link.py").symlink_to(home / "probe.py")
+    _git(home, "add", "tracked.py", ".gitignore")
+    _git(home, "commit", "-q", "-m", "base")
+    _git(home, "add", "staged.py")
+    return home
+
+
+# (command, blocked) for a builder whose home and working folder are builder_home
+RM_CASES = [
+    ("rm probe.py", False),
+    ("rm probe.py other.py", False),
+    ("rm sub/probe.py", False),
+    ("cd sub && rm probe.py", False),
+    ("timeout 5 rm probe.py < /dev/null", False),
+    ("rm {home}/probe.py", False),
+    ("rm tracked.py", True),
+    ("rm probe.py tracked.py", True),
+    ("rm staged.py", True),
+    ("rm debug.log", True),
+    ("rm missing.py", True),
+    ("rm sub", True),
+    ("rm -r sub", True),
+    ("rm -rf sub", True),
+    ("rm -f probe.py", True),
+    ("rm -i probe.py", True),
+    ("rm -- probe.py", True),
+    ("rm 'p*.py'", True),
+    ("rm p?obe.py", True),
+    ("rm {{probe,other}}.py", True),
+    ("rm $HOME/probe.py", True),
+    ("rm ~/probe.py", True),
+    ("rm ../outside.py", True),
+    ("rm {home}/../outside.py", True),
+    ("rm link.py", True),
+    ("rm inner-link.py", True),
+    ("rm .git/HEAD", True),
+    ("rm .claude/new.txt", True),
+    ("rm", True),
+    ("ls | xargs rm", True),
+    ("echo tracked.py | xargs rm probe.py", True),
+    ("sh -c 'rm tracked.py'", True),
+    ("/bin/rm tracked.py", True),
+]
+
+
+@pytest.mark.parametrize(("command", "blocked"), RM_CASES)
+def test_a_builder_removes_only_its_own_untracked_files(
+    builder_home: Path, command: str, blocked: bool
+) -> None:
+    command = command.format(home=builder_home)
+    check = rules.check_bash
+    assert _blocked(check, command, builder_home, "builder", builder_home) is blocked
+    assert (builder_home / "tracked.py").exists()
+
+
+# (agent type, whether it has a home worktree)
+NOT_BUILDERS = [
+    (None, False),
+    ("reviewer", True),
+    ("question-author", False),
+    ("key-checker", False),
+]
+
+
+@pytest.mark.parametrize(("agent", "home"), NOT_BUILDERS)
+def test_no_one_but_a_builder_runs_rm(
+    builder_home: Path, agent: str | None, home: bool
+) -> None:
+    args = (builder_home, agent, builder_home if home else None)
+    assert _blocked(rules.check_bash, "rm probe.py", *args)
+
+
+def test_rm_blocks_when_git_fails(
+    builder_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(rules, "git_out", lambda *_: None)
+    args = (builder_home, "builder", builder_home)
+    assert _blocked(rules.check_bash, "rm probe.py", *args)
+
+
+def test_settings_allow_plain_rm() -> None:
+    settings = json.loads((_HOOKS.parent / "settings.json").read_text())
+    assert "Bash(rm *)" in settings["permissions"]["allow"]
+
+
 @pytest.mark.parametrize(("command", "cwd", "agent", "blocked"), CONFINED_BASH_CASES)
 def test_builder_and_reviewer_bash_stays_in_their_own_worktree(
     command: str, cwd: str, agent: str, blocked: bool

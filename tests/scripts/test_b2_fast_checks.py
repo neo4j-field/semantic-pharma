@@ -351,6 +351,13 @@ def test_the_ci_matrix_runs_every_shard() -> None:
     assert "origin/b2 is missing" in checks
 
 
+def test_ci_runs_on_b2_builder_and_operator_branches() -> None:
+    workflow = yaml.safe_load((_REPO / ".github/workflows/b2.yml").read_text())
+    # YAML reads the bare key `on` as True.
+    assert workflow[True]["push"]["branches"] == ["b2", "wp/**", "op/**"]
+    assert not fc.BUILDER_PREFIX.startswith("op/")
+
+
 def test_the_tests_job_gives_the_kit_the_mac_layout() -> None:
     workflow = yaml.safe_load((_REPO / ".github/workflows/b2.yml").read_text())
     job = workflow["jobs"]["tests"]

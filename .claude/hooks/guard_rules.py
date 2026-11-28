@@ -52,6 +52,12 @@ They also hold the rules a pattern cannot express:
   `list` and every branch delete or rename, because the hook makes the
   worktree and the lead removes it and the branch. Reads stay open, so a
   reviewer reads the builder's fast check file.
+- rm: only a builder runs rm, and only to remove its own untracked files, such
+  as a probe test. Each word after `rm` is a plain path with no flag, glob,
+  `$`, `~` or brace. Each names a regular file, not a folder or a symlink,
+  inside the builder's own worktree, and `git ls-files --others
+  --exclude-standard` lists it, so it is neither tracked, staged nor ignored.
+  rm under xargs is blocked, because its files come from stdin.
 - find: no caller runs find with -delete, -exec, -execdir, -ok or -okdir.
   The settings deny these too, but a deny rule that ends in ` *` may need a
   word after the action.
@@ -136,6 +142,7 @@ WRITE_TOOLS = {"Edit", "MultiEdit", "Write", "NotebookEdit"}
 GIT_TREE_OPTS = ("--git-dir", "--work-tree")
 BRANCH_DROP_FLAGS = {"-d", "-D", "--delete", "-m", "-M", "--move"}
 FIND_ACTIONS = {"-delete", "-exec", "-execdir", "-ok", "-okdir"}
+RM_OPERAND = re.compile(r"[\w./@+,=-]+")
 NO_FILE = Path("/dev/null")
 # Commands that read the working folder when no path is named.
 LISTERS = {"ls", "find", "tree", "du", "rg", "grep", "egrep", "fgrep"}
@@ -1093,6 +1100,32 @@ def check_inside(paths: list[Path], home: Path, what: str) -> None:
             block(f"{what} {path} is outside this subagent's own worktree {home}")
 
 
+def check_rm(
+    raw: list[str], words: list[str], cwd: Path, agent: str | None, home: Path | None
+) -> None:
+    """A builder removes only its own untracked files, each named plainly."""
+    if agent != "builder" or home is None:
+        block("only a builder runs rm, and only on its own untracked files")
+    if any(Path(t).name == "xargs" for t in raw[: len(raw) - len(words)]):
+        block("rm names its files and runs under no xargs")
+    names = words[1:]
+    if not names:
+        block("rm names at least one file")
+    for name in names:
+        if name.startswith("-") or not RM_OPERAND.fullmatch(name):
+            block(f"rm takes plain file paths, with no flag or glob, not {name!r}")
+    paths = [normal(cwd, n) for n in names]
+    check_inside(paths, home, "rm of")
+    check_pinned(names, cwd)
+    for path in paths:
+        if path.is_symlink() or not path.is_file():
+            block(f"rm removes only a regular file, and {path} is not one")
+    rel = sorted({str(p.relative_to(home)) for p in paths})
+    listed = git_must(home, "ls-files", "--others", "--exclude-standard", "--", *rel)
+    if sorted(set(listed.splitlines())) != rel:
+        block("rm removes only files git lists as untracked and not ignored")
+
+
 def check_home_segment(raw: list[str], words: list[str], cwd: Path, home: Path) -> None:
     """A builder's or reviewer's writes, folders and git targets stay in home."""
     targets = [resolve(cwd, t) for t in write_targets(words)]
@@ -1140,6 +1173,8 @@ def check_bash(
                 check_inside([cwd], home, "cd to")
             continue
         check_uv(raw, cwd)
+        if words[0] == "rm":
+            check_rm(raw, words, cwd, agent, home)
         if home is not None:
             check_home_segment(raw, words, cwd, home)
         if agent == "reviewer":
