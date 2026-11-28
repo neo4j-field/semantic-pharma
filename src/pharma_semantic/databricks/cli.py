@@ -45,13 +45,12 @@ def _target_plan(args: argparse.Namespace) -> dict[str, Any]:
     if args.plan is None:
         ctx = load_context(args.manifest, args.knowledge, args.data)
         return build_plan(ctx, args.dev_questions)
-    path: Path = args.plan
-    plan = deploy.load_plan(path, knowledge=args.knowledge)
+    plan = deploy.load_plan(args.plan, knowledge=args.knowledge)
     expected = ResourceNames.from_env().compiled_settings()
     actual = plan.get("resource_names", DEFAULT_NAMES.compiled_settings())
     if expected != actual:
         raise ConfigError(
-            f"{path}: resource settings differ from the active environment. "
+            f"{args.plan}: resource settings differ from the active environment. "
             "Compile for this environment before deploying or validating."
         )
     return plan
@@ -71,12 +70,26 @@ def _deployment_vars(items: list[str]) -> dict[str, str]:
 
 
 def _plan_inputs(p: argparse.ArgumentParser) -> None:
-    """``--plan``, or the compile inputs that build the plan in memory."""
+    """The plan source, and the other options deploy and validate share."""
     source = p.add_mutually_exclusive_group(required=True)
     source.add_argument("--plan", type=Path, help="A compiled deploy_plan.json.")
     source.add_argument("--manifest", type=Path, help="C1 manifest.json")
     p.add_argument("--data", type=Path, help=DATA_HELP)
     p.add_argument("--dev-questions", type=Path, default=DEFAULT_DEV_QUESTIONS)
+    p.add_argument(
+        "--knowledge",
+        type=Path,
+        default=REPO_KNOWLEDGE_DIR,
+        help="Use the same knowledge directory that compiled a renamed plan.",
+    )
+    p.add_argument("--governance", choices=deploy.GOVERNANCE_CHOICES, default="direct")
+    p.add_argument(
+        "--var",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="Fill a {{KEY}} placeholder, for example WAREHOUSE_ID=abc.",
+    )
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -98,24 +111,10 @@ def _parser() -> argparse.ArgumentParser:
     )
     _plan_inputs(d)
     d.add_argument(
-        "--knowledge",
-        type=Path,
-        default=REPO_KNOWLEDGE_DIR,
-        help="Use the same knowledge directory that compiled a renamed plan.",
-    )
-    d.add_argument("--governance", choices=deploy.GOVERNANCE_CHOICES, default="direct")
-    d.add_argument(
         "--only",
         choices=deploy.PHASES,
         help="Run one phase. Use 'metadata' to re-apply comments and tags after a "
         "data reload.",
-    )
-    d.add_argument(
-        "--var",
-        action="append",
-        default=[],
-        metavar="KEY=VALUE",
-        help="Fill a {{KEY}} placeholder, for example WAREHOUSE_ID=abc.",
     )
     d.add_argument(
         "--section",
@@ -144,20 +143,6 @@ def _parser() -> argparse.ArgumentParser:
         help="Print the statements without calling Databricks.",
     )
     _plan_inputs(v)
-    v.add_argument(
-        "--knowledge",
-        type=Path,
-        default=REPO_KNOWLEDGE_DIR,
-        help="Use the same knowledge directory that compiled a renamed plan.",
-    )
-    v.add_argument("--governance", choices=deploy.GOVERNANCE_CHOICES, default="direct")
-    v.add_argument(
-        "--var",
-        action="append",
-        default=[],
-        metavar="KEY=VALUE",
-        help="Fill a {{KEY}} placeholder, for example WAREHOUSE_ID=abc.",
-    )
     v.add_argument(
         "--profile",
         default=os.environ.get("DATABRICKS_CONFIG_PROFILE"),
@@ -197,12 +182,7 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _selection(args: argparse.Namespace) -> dict[str, Any]:
-    return {
-        "governance": args.governance,
-        "only": args.only,
-        "section": args.section,
-        "step": args.step,
-    }
+    return {k: getattr(args, k) for k in ("governance", "only", "section", "step")}
 
 
 def _live_deploy(

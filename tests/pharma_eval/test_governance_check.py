@@ -115,9 +115,6 @@ def test_check_passes_when_everything_is_in_place() -> None:
 
 
 def test_check_takes_the_union_over_principals() -> None:
-    def respond(sql: str) -> QueryResult:
-        return QueryResult(columns=["c"], rows=[])
-
     seen: list[str] = []
 
     class PerPrincipal(FakeSqlBackend):
@@ -129,9 +126,7 @@ def test_check_takes_the_union_over_principals() -> None:
                 return QueryResult(["c"], [FILTER_ROW] if "row_filters" in sql else [])
             return QueryResult(["c"], [MASK_ROW] if "column_masks" in sql else [])
 
-    check_governance(
-        PerPrincipal(Platform.DATABRICKS, respond), PRINCIPALS, Governance.load()
-    )
+    check_governance(PerPrincipal(Platform.DATABRICKS), PRINCIPALS, Governance.load())
     assert set(seen) == {p.name for p in PRINCIPALS}
 
 
@@ -159,9 +154,7 @@ def test_redeploy_hint_is_a_complete_live_metadata_deploy(root: Path) -> None:
     args = dbx_cli._parser().parse_args(argv[1:])
     assert (args.plan, args.manifest) == (None, Path("data/manifest.json"))
     assert args.data == Path("data")
-    assert args.profile == "x"
-    assert args.only == "metadata"
-    assert not args.dry_run
+    assert (args.profile, args.only, args.dry_run) == ("x", "metadata", False)
     # The hint builds the plan in memory. Build it from the fixture inputs.
     fixtures = root / "tests/pharma_semantic_shared/fixtures"
     ctx = load_context(fixtures / "manifest.json", args.knowledge, fixtures)
