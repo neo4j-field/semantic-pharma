@@ -15,12 +15,17 @@ This came out of `x-live-ops`, because no setting holds the expected Aura id. Re
 3. **Fixed call:** The script takes no argument, option or flag. It builds the load plan from `data/manifest.json`, `data/` and the knowledge folder under `guard.ROOT`, as absolute paths, and calls `run_reset` on the scored instance only, never the dev selector.
 4. **Aura gate:** Nothing is written unless `db.info()` returns the recorded id, which `run_reset` already checks. The script never calls a pause.
 5. **One line per step:** The script prints one line per step and a last line with the snapshot hash and path.
+6. **Id stays secret, 16:27:03Z:** No printed line, log line or error message holds the recorded id or the id `db.info()` returns, on a pass or a refusal. Today `run_reset` prints the database id in `src/pharma_semantic/neo4j/cli.py`, and `check_identity` puts both ids in its `ResetRefusedError` message in `src/pharma_semantic/neo4j/reset.py`. Change those two lines to say only that the gate passed or that the id does not match the recorded id. Extend the existing tests for those two functions to check that neither id appears in the output or the error.
 
 ## Paths
 
 ```paths
 scripts/live/reset_aura.py
+src/pharma_semantic/neo4j/cli.py
+src/pharma_semantic/neo4j/reset.py
 ```
+
+The two `src/` files joined at 16:27:03Z, for rule 6 only. Change no other line in them. The pinned test ratio check runs once a branch adds a source line, at a cap of 1.2 test lines per source line, so keep the tests lean.
 
 Matching tests go in one new file, `tests/scripts/test_live_aura.py`. Do not use the `test_b2_` prefix, because the launch script refuses an unpinned `test_b2_` file.
 
@@ -45,6 +50,7 @@ One table-driven test covers rules 1 and 2: the guard refuses, the file is missi
 ## Rulings already made
 
 - **Id file, 16:23:54Z:** No setting holds the expected id, and the runbook `docs/runbooks/neo4j-aura.md` records it only by operator steps that read `.env`. So the operator records the bare `db.info()` id of the scored instance in `aura-b2.id`, and the script reads that one file. This is a fixed path, not a new setting. Add no setting, environment variable or flag for it.
+- **Operator answer, 16:26Z:** The operator wrote `aura-b2.id`, mode 600, one line holding the 64-hex `db.info()` id of scored Aura instance 1. The id is secret: never print it, log it or put it in an error. Tests use a made-up id.
 - **Bodies are not pinned:** When the lead merges this branch, it records the body's sha256 in the audit log. A later change to a merged body is a `blocked.md` entry. So keep the body to the calls above.
 - **No new settings or dependencies:** Use only the settings and the clients `run_reset` already reads. A missing setting is a report, not a new setting.
 - **Never:** No call pauses Aura, touches warehouse `1ad956697a680c71`, deletes a resource or grants to a new principal.
