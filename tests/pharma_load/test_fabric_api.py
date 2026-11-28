@@ -5,9 +5,8 @@ Rules:
 - Every request goes through one azure-core pipeline to
   ``https://api.fabric.microsoft.com/v1`` with a bearer token for exactly the
   Fabric scope. Retries and operation polls sleep through the injected
-  ``sleep``. A URL that does not start with ``FABRIC_API/``, such as a
-  ``Location`` or ``continuationUri`` on another host, raises before any
-  request, so the token never leaves Fabric.
+  ``sleep``. A URL not under ``FABRIC_API/``, such as a ``continuationUri`` on
+  another host, raises before any request, so the token never leaves Fabric.
 - A GET is retried on a server error. A POST or PATCH is retried only on a
   429, with or without ``Retry-After``, since a retried create can run twice.
 - ``Retry-After`` counts only as whole seconds, the form Learn documents.
@@ -18,9 +17,9 @@ Rules:
 - ``list_all`` follows ``continuationUri`` until a page has none or an empty
   one. A page with a ``continuationToken`` but no ``continuationUri`` raises,
   and so does a ``continuationUri`` already fetched.
-- A 202 is polled at its ``Location``, waiting each ``Retry-After`` first, or
+- A 202 is polled by its ``x-ms-operation-id``, waiting each ``Retry-After`` first, or
   ``default_poll_s`` when there is none, and never past ``poll_timeout_s``.
-  A 202 with no ``Location`` raises. ``Succeeded`` ends the wait.
+  It never reads ``Location``, and one with no id raises. ``Succeeded`` ends the wait.
   ``send_for_result`` then reads ``/result``, and ``send_and_wait`` reads
   nothing more. ``Failed`` raises with the operation's error. A wait past
   ``poll_timeout_s`` raises. A 200 or 201 is returned as it is, with no poll.
@@ -589,9 +588,9 @@ def test_a_poll_past_the_deadline_sleeps_0_then_times_out() -> None:
     transport.assert_all_used()
 
 
-def test_a_202_with_no_location_raises(make: Make) -> None:
-    client, _, _ = make(fx("load_table_202", drop=("Location",)))
-    with pytest.raises(FabricApiError, match="no Location"):
+def test_a_202_with_no_operation_id_raises(make: Make) -> None:
+    client, _, _ = make(fx("load_table_202", drop=("x-ms-operation-id",)))
+    with pytest.raises(FabricApiError, match="no x-ms-operation-id"):
         client.send_and_wait("POST", LOAD, {})
 
 
@@ -621,15 +620,16 @@ def test_a_continuation_uri_already_fetched_raises(make: Make) -> None:
 EVIL = [
     "https://evil.example/v1/operations/1",
     "https://api.fabric.microsoft.com.evil.example/v1/operations/1",
+    "https://wabi-west-us-redirect.analysis.windows.net/v1/operations/1",
 ]
 
 
 @pytest.mark.parametrize("evil", EVIL)
 def test_a_location_off_the_fabric_api_is_never_polled(make: Make, evil: str) -> None:
-    client, transport, _ = make(fx("load_table_202", headers={"Location": evil}))
-    with pytest.raises(FabricApiError, match="not under"):
-        client.send_and_wait("POST", LOAD, {})
-    assert len(transport.received) == 1
+    accepted = fx("load_table_202", headers={"Location": evil})
+    client, transport, _ = make(accepted, "operation_succeeded")
+    client.send_and_wait("POST", LOAD, {})
+    assert all(r.url.startswith(f"{BASE}/") for r in transport.received)
 
 
 @pytest.mark.parametrize("evil", EVIL)
