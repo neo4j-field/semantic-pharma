@@ -6,19 +6,19 @@ daz refreshes this sheet at each stage break. The full steps are in the [runbook
 
 ## Cheat sheet: stages and steps
 
-As of 2026-11-28 22:00Z, b2 at ad43790. The source is `docs/plans/fix-benchmarking-plan.md` on b2, `docs/b2/audit-log.md` for entries newer than the plan's status line, and section 8 of `docs/plans/b2-refinements.md` on main for operator rulings not yet on b2.
+As of 2026-11-28 22:16Z, b2 at 1cef9f2. The source is `docs/plans/fix-benchmarking-plan.md` on b2, `docs/b2/audit-log.md` for entries newer than the plan's status line, and section 8 of `docs/plans/b2-refinements.md` on main for operator rulings not yet on b2.
 
 O is offline and L is live. A stage is about 5 hours. At the end of each stage the lead writes `docs/b2/stages/stage-<name>.md`.
 
 | Stage | What happens | State |
 |---|---|---|
 | O1 | Design doc. Business spec and cleanup start. | Done |
-| O2 to O5 | Offline build: questions, layers, scorer, runner, cleanup. | Done |
-| O6 | Offline build goes on. Live steps run beside it. | Current |
-| O7 to O8 | More offline build, only if it runs long. | Maybe |
+| O2 to O6 | Offline build: questions, layers, scorer, runner, cleanup. Live steps ran beside it from O5. | Done. O6 ended in a stop on BLK-29. |
+| O7 | Starts with the BLK-29 answer, the ic_goal check rerun, then the C-4 pilot. | Next |
+| O8 | More offline build, only if it runs long. | Maybe |
 | L1 | C-1 and C-2. | Done, inside the O stages |
-| L2 | C-3. | Done, inside stage O6 |
-| L3 | C-4 and C-5. | Current, inside stage O6 |
+| L2 | C-3. | Done, inside stages O5 and O6 |
+| L3 | C-4 and C-5. | Current, waits on BLK-29 |
 | L4 | Removed with C-6. | Removed |
 | L5 | C-7, C-8 and C-9. | Pending |
 | L6 | C-10. | Pending |
@@ -33,13 +33,13 @@ O is offline and L is live. A stage is about 5 hours. At the end of each stage t
 | B-5 | Change the semantic layers. | Done |
 | B-6 | B1 answer schemas. | Done |
 | B-7 | The new scorer. | Done |
-| B-8 | Same knowledge on every arm. | In progress. No one-sided gap is left, and no knowledge reached arm D only through the knowledge pages. The 16 gaps left are open on both arms. The test half for arm D is next. |
+| B-8 | Same knowledge on every arm. | In progress. No one-sided gap is left, and no knowledge reached arm D only through the knowledge pages. The gaps left on both arms wait until after the runs, and the report lists them as knowledge neither arm got. |
 | B-9 | The runner and the report. | In progress. Report tables 17 and 24 merged. Tables 15 and 18 wait for the second model runs. |
 | B-10 | Cleanup, one small branch per row. | In progress |
 | C-1 | Re-score B1 with the new scorer. | Done |
 | C-2 | Check that federation works, and how fast. | Done |
 | C-3 | Load the warehouses, deploy both layers, reset Aura, first live key check. | Done. The reload and the Aura reset passed, and the deploy counts as done on its four passed calls. The key check gave 35 pass, 4 slow and 9 fail. Seven get a name-case fix with their keys unchanged. Two wait on a data check before C-5 (BLK-26). No question is dropped. |
-| C-4 | Dev pilot on the dev questions. | In progress. The pilot inputs are in, and the Databricks host is set (BLK-28). The live run waits on the user to add the role principal keys (BLK-29). |
+| C-4 | Dev pilot on the dev questions. | In progress. The pilot inputs and the fixed live script are in, and BLK-28 is closed. The live run waits on the user to add the role principal keys (BLK-29). |
 | C-5 | Seal the scored questions and record their hash. | Pending |
 | C-6 | Coverage check. | Removed |
 | C-7 | Final deploy and live key check. | Pending |
