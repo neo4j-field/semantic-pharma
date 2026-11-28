@@ -11,12 +11,12 @@ Every tool returns `ToolResult.to_dict()`:
   "result": "<tool specific JSON>",
   "error": "<string, present only on failure>",
   "meta": {
-    "platform": "databricks | fabric | null",
+    "platform": "databricks | null",
     "latency_s": 0.42,
     "rows_returned": 12,
     "truncated": false,
     "sql": [
-      {"platform": "fabric", "sql": "SELECT ...", "rows_returned": 12, "error": null,
+      {"platform": "databricks", "sql": "SELECT ...", "rows_returned": 12, "error": null,
        "principal": "sp-supply-planner", "started_at": "2026-11-23T14:05:12.341+00:00"}
     ]
   }
@@ -51,46 +51,45 @@ These limits apply to every SQL statement from every arm. That includes SQL that
 
 Platform dialect notes for the agent:
 
-- Databricks tables are named `pharma_demo.<schema>.<table>` in lower case. The dialect is Databricks SQL.
-- Fabric tables are named `SUPPLY_DEMO.dbo.<TABLE>` in upper case. The dialect is the read-only T-SQL of the SQL analytics endpoint. It has no recursive CTEs.
-- The Databricks layer reaches Fabric data through the federated view `supply_demo.dbo.<table>`. Only arm D tools use that name.
+- Every base tool runs on Databricks. The dialect is Databricks SQL.
+- The commercial tables are named `pharma_demo.<schema>.<table>` in lower case.
+- The Fabric supply tables are federated into Unity Catalog as `supply_demo.dbo.<table>`, in lower case. One query may join them with `pharma_demo` tables.
 
 ## Base tools
 
-Every arm gets these three tools. Their output shapes match the original experiment.
+Every arm gets these three tools. Their output shapes match the original experiment, except that no tool takes a `platform` input.
 
 ### list_tables
 
 Input:
 
 ```json
-{"platform": "databricks | fabric"}
+{}
 ```
 
-Result: one entry per table on that platform, in name order.
+Result: one entry per table of both catalogs, in name order.
 
 ```json
-[{"table_name": "core.account", "row_count": 4200, "comment": "Customer accounts ..."}]
+[{"table_name": "pharma_demo.core.account", "row_count": 4200, "comment": "Customer accounts ..."}]
 ```
 
-- Databricks names are `<schema>.<table>`. Fabric names are `<TABLE>`.
-- `row_count` comes from `contracts/tables.json` on both platforms. This is a deliberate improvement on the original, where Fabric returned `null`.
-- `comment` is the frozen table comment. It is `null` when the original had none.
-- Arm N is the exception. Its `comment` is the graph's text for the table: the curated description when there is one, else the warehouse comment. `get_context` and arm D's UC comments follow the same rule.
+- Names are fully qualified and lower case: `pharma_demo.<schema>.<table>` or `supply_demo.dbo.<table>`.
+- `row_count` comes from `contracts/tables.json` for every table. This is a deliberate improvement on the original, where Fabric returned `null`.
+- `comment` is the frozen table comment on every arm. It is `null` when the original had none.
 
 ### describe_table
 
 Input:
 
 ```json
-{"platform": "databricks | fabric", "table": "core.account"}
+{"table": "pharma_demo.core.account"}
 ```
 
 Result:
 
 ```json
 {
-  "table": "core.account",
+  "table": "pharma_demo.core.account",
   "columns": [
     {"column_name": "acct_id", "data_type": "string", "is_nullable": "NO", "comment": null}
   ],
@@ -98,7 +97,8 @@ Result:
 }
 ```
 
-- The columns, types, `is_nullable` and table comment come from `contracts/tables.json`. That file is the frozen, original-level snapshot. Arm N's table comment follows the `list_tables` rule above.
+- The tool takes the names `list_tables` returns, for native and federated tables alike. A shorter name that matches one table works too.
+- The columns, types, `is_nullable` and table comment come from `contracts/tables.json`. That file is the frozen, original-level snapshot, and every arm gets the same text.
 - Column comments are always `null`. The original served none.
 - `sample_rows` holds up to 3 rows from a live `SELECT`. That statement appears in `meta.sql`.
 - The tool never serves the `governance` block of `tables.json`, and it never serves the richer UC metadata that arm D writes.
@@ -108,23 +108,23 @@ Result:
 Input:
 
 ```json
-{"platform": "databricks | fabric", "sql": "SELECT ..."}
+{"sql": "SELECT ..."}
 ```
 
 Result on success:
 
 ```json
 {
-  "platform": "fabric",
   "columns": ["DC_ID", "ON_HAND_QTY"],
   "rows": [["DC-EAST", 1200]],
   "row_count": 1,
-  "truncated": false,
-  "elapsed_s": 0.84
+  "truncated": false
 }
 ```
 
 On failure, `result` is `null` and `error` holds the platform's message. A permission denial from UC is returned the same way.
+
+For arms W and N, run_sql refuses a statement that reaches the semantic layer. A read of `supply_demo` is never refused.
 
 ## Arm N tools
 

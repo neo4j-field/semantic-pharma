@@ -16,7 +16,6 @@ from pharma_eval.agent.config import (
     ConfigError,
     DatabricksCredentials,
     DatabricksEndpoint,
-    FabricCredentials,
     Principal,
     load_harness_config,
     load_principals,
@@ -28,7 +27,6 @@ from pharma_eval.agent.sql_backends import (
 )
 from pharma_eval.questions import load_questions
 from pharma_eval.records import Arm, Role
-from pharma_semantic.shared.tool_contract import Platform
 
 from ._harness_fakes import HOST, SECRET, _run_args
 from ._harness_fakes import no_credentials as no_credentials
@@ -44,11 +42,7 @@ def test_principals_yaml_names_env_keys(root: Path) -> None:
             f"PHARMA_DBX_{role.value}_CLIENT_ID",
             f"PHARMA_DBX_{role.value}_CLIENT_SECRET",
         )
-        assert p.fabric == FabricCredentials(
-            "AZURE_TENANT_ID",
-            f"PHARMA_FABRIC_{role.value}_CLIENT_ID",
-            f"PHARMA_FABRIC_{role.value}_CLIENT_SECRET",
-        )
+        assert p.credential_keys == p.databricks.keys
 
 
 def test_principals_yaml_rejects_a_partial_block(tmp_path: Path) -> None:
@@ -167,19 +161,6 @@ def test_missing_databricks_keys_are_named_without_values(offline_sdk: Path) -> 
     assert ".env.sample" in message
     with pytest.raises(ConfigError, match="credentials not set: ROLE_ID"):
         creds.client_id({})
-
-
-def test_fabric_credentials_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    creds = FabricCredentials("T", "C", "S")
-    monkeypatch.setenv("T", "tenant")
-    monkeypatch.setenv("C", "client")
-    monkeypatch.setenv("S", SECRET)
-    assert creds.values() == ("tenant", "client", SECRET)
-    assert creds.values({"T": "t", "C": "c", "S": "s"}) == ("t", "c", "s")
-    with pytest.raises(ConfigError, match="credentials not set: C, S") as exc:
-        creds.values({"T": "tenant"})
-    assert "fabric principals create" in str(exc.value)
-    assert SECRET not in str(exc.value)
 
 
 @pytest.mark.parametrize(
@@ -406,12 +387,11 @@ def test_load_question_files_marks_holdout_and_refuses_duplicates(
 # ------------------------------------------------------------ table catalog
 
 
-def test_catalog_reads_fq_name_nullable_and_display_names() -> None:
+def test_catalog_reads_federated_and_fq_names_and_nullable() -> None:
     catalog = TableCatalog.from_dict(
         {
             "tables": [
                 {
-                    "platform": "databricks",
                     "fq_name": "pharma_demo.core.account",
                     "name": "account",
                     "columns": [
@@ -419,19 +399,18 @@ def test_catalog_reads_fq_name_nullable_and_display_names() -> None:
                         {"name": "nm", "type": "string", "nullable": "YES"},
                     ],
                 },
+                {"fq_name": "pharma_demo.sandbox.account", "name": "account"},
                 {
-                    "platform": "databricks",
-                    "fq_name": "pharma_demo.sandbox.account",
-                    "name": "account",
+                    "federated_name": "supply_demo.dbo.bom",
+                    "fq_name": "SUPPLY_DEMO.dbo.BOM",
+                    "name": "BOM",
                 },
-                {"platform": "fabric", "fq_name": "SUPPLY_DEMO.dbo.BOM", "name": "BOM"},
             ]
         }
     )
-    core = catalog.find(Platform.DATABRICKS, "core.account")
+    core = catalog.find("core.account")
     assert core.name == "pharma_demo.core.account"
-    assert core.display_name == "core.account"
     assert [c.nullable for c in core.columns] == [False, True]
-    assert catalog.find(Platform.FABRIC, "bom").display_name == "BOM"
+    assert catalog.find("BOM").name == "supply_demo.dbo.bom"
     with pytest.raises(ToolError, match="ambiguous"):
-        catalog.find(Platform.DATABRICKS, "account")
+        catalog.find("account")
