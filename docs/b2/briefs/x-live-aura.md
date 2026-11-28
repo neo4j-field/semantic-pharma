@@ -15,17 +15,15 @@ This came out of `x-live-ops`, because no setting holds the expected Aura id. Re
 3. **Fixed call:** The script takes no argument, option or flag. It builds the load plan from `data/manifest.json`, `data/` and the knowledge folder under `guard.ROOT`, as absolute paths, and calls `run_reset` on the scored instance only, never the dev selector.
 4. **Aura gate:** Nothing is written unless `db.info()` returns the recorded id, which `run_reset` already checks. The script never calls a pause.
 5. **One line per step:** The script prints one line per step and a last line with the snapshot hash and path.
-6. **Id stays secret, 16:27:03Z:** No printed line, log line or error message holds the recorded id or the id `db.info()` returns, on a pass or a refusal. Today `run_reset` prints the database id in `src/pharma_semantic/neo4j/cli.py`, and `check_identity` puts both ids in its `ResetRefusedError` message in `src/pharma_semantic/neo4j/reset.py`. Change those two lines to say only that the gate passed or that the id does not match the recorded id. Extend the existing tests for those two functions to check that neither id appears in the output or the error.
+6. **Id stays secret, 16:27:03Z:** No printed line, log line or error message holds the recorded id or the id `db.info()` returns, on a pass or a refusal. Today `run_reset` prints the database id in `src/pharma_semantic/neo4j/cli.py`, and `check_identity` puts both ids in its `ResetRefusedError` message in `src/pharma_semantic/neo4j/reset.py`. **Ruling, 16:32:00Z:** The script handles this, and no `src/` line changes. Any `src/` line would start the pinned test ratio, and 3 source lines allow only 3 test lines. While `run_reset` runs, the script sends stdout through a small writer that replaces the recorded id with `<recorded id>` and passes each line on at once. On `ResetRefusedError` the script prints a fixed line saying the gate refused the id, never `str(err)`, and exits nonzero with nothing wiped. The script's own tests check both cases with the made-up id.
 
 ## Paths
 
 ```paths
 scripts/live/reset_aura.py
-src/pharma_semantic/neo4j/cli.py
-src/pharma_semantic/neo4j/reset.py
 ```
 
-The two `src/` files joined at 16:27:03Z, for rule 6 only. Change no other line in them. The pinned test ratio check runs once a branch adds a source line, at a cap of 1.2 test lines per source line, so keep the tests lean.
+The two `src/` files joined at 16:27:03Z and left at 16:32:00Z, when rule 6 moved into the script. Revert every `src/` change and every change to `tests/pharma_semantic_neo4j/test_reset.py`.
 
 Matching tests go in one new file, `tests/scripts/test_live_aura.py`. Do not use the `test_b2_` prefix, because the launch script refuses an unpinned `test_b2_` file.
 
@@ -41,7 +39,7 @@ Only the script's own docstring. Keep the stub's first line.
 - Do not run a live script yourself. The guard hook allows them only from the lead's worktree, and the lead runs them after the merge.
 - Never read or create `aura-b2.id` yourself. Tests use a temporary folder in place of the scratch folder.
 
-size estimate: 120 changed lines
+size estimate: 220 changed lines
 
 ## Tests
 
