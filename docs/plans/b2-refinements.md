@@ -137,3 +137,10 @@ Each entry gives the date and time in UTC, who asks, the question, the options w
 ### olliz
 
 ### toq
+
+- 2026-11-28T07:00Z, publishing the scored questions after the runs.
+  - **Question:** Should the 40 scored questions and keys go into git after the last scored run, so a reader of the report can see what was asked?
+  - **Background:** Before option A, 32 of the 40 were in git by design. Now all 40 stay sealed. The report tables hold ids only, and `approval.md:117` says the sealed questions and keys never enter git. So no reader could check a question against its score.
+  - **Option (a), recommended:** The lead commits all 40 questions and keys under `eval/questions` after the last scored run, once the scores are frozen. The manifest hash proves they did not change.
+  - **Option (b):** The 40 stay sealed for good, and the report says so.
+  - **What waits:** Nothing waits now. The answer is needed before the lead writes the report-code brief. Option (a) also needs new wording at `approval.md:117`, which can ride the next kit fix.
