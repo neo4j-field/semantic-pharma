@@ -314,6 +314,28 @@
   - **Two new scores columns:** Scores rows had no section key and no failure class, so the brief adds `batch` and `failure`. Both come from `RunRecord` fields.
   - **Ruling, drift sections:** A section is one `(batch, replicate)` pair, ordered by its earliest `started_at`. The plan file is not written yet, and this key works whether B2.a and B2.b are two sections of one phase or two phases.
 - 2026-11-28T12:29:38Z `r-report-groups` merged into b2. It came from reviewed tip 0d8366d, and the merged tip is 96ec24f, after one asked-for `git merge b2`. The return check passed with `--reviewed`, on CI run 46144577567. The `r-report-failures` builder starts next.
+- 2026-11-28T13:00:49Z `r-report-failures` built at 341f59e, with CI run 46147029684 green. Eval source changed by -1 and tests by 0. The builder reported two issues, and I ruled on both.
+  - **Placement:** Brief rule 7 could not hold, because `## D against N` comes before tables 3, 10 and 11. Ruling: tables 12 to 14 go right after table 11, as built.
+  - **mypy:** Four mypy errors were already on b2, at `report.py:76` and `scores_fixtures.py:21-23`, and they would turn the Stage mypy job red. Ruling: this branch fixes them, because it owns both files. That is a return send-back, not a fix round.
+- 2026-11-28T13:10:47Z `r-report-failures` round 0 at 4410df6 came back CHANGES REQUESTED, and I sent fix round 1. It had two findings.
+  - **Fix before merge:** The drift-no-flag row does not test that W and N block the flag.
+  - **Nit:** The context-too-long row's input was changed.
+
+  The rulings were checked: no table moved, and mypy is clean on 5 files.
+- Later (r-report-failures round 0 review): `report.py:360` prints "-" for an arm with no non-F1 question. The `_section` key is a string, and a tuple would rule out collisions.
+- 2026-11-28T13:20:32Z `r-report-failures` round 1 at 2aa7c35 came back CHANGES REQUESTED. It had two test gaps, and the code matches the design.
+  - **Failure class order:** The tests do not pin F1 and F3 before F5. Real infra runs have empty answers, so a wrong order would zero F1.
+  - **Drift flag:** The test does not need the W check.
+
+  I sent fix round 2, the last round. The builder may fix the two `later` doc items only if they cost no lines.
+- 2026-11-28T13:32:03Z `r-report-failures` round 2 at 3aeb3a2 came back CHANGES REQUESTED, on two test rows only. Every reviewer found that the code matches design 9.4, 10.1, 11.2 and 11.4.
+  - **Ruling:** After 2 fix rounds, I merged the branch as is, on CI run 46149372447.
+  - **Test rows still owed:** The next branch that touches `tests/pharma_eval/test_scores_report.py` adds both.
+    - A drift row with no arm drifting, which pins the "D excludes zero" part of the flag rule.
+    - A two-section row that differs only by batch, which pins the batch half of the section key.
+- Later (r-report-failures round 2 review): `report.py:353` raises `ValueError` on an empty `genie_calls` cell. Today the cell is always filled.
+- Later (r-report-failures round 1 review): `report.py:359` uses `np.mean` where the brief asked for `_mean`.
+- Later (r-report-failures build): add a shared constant for the `"max_turns"` stop reason. `loop.py` writes it as a literal, and the F4 check repeats it.
 - Later (r-report-groups round 1 review):
   - `report.py:149-154` retypes the platform names and the hop range. `tool_contract.Platform` already has the platform values.
   - The "Descriptive, outside Holm's correction." sentence is written three times.
