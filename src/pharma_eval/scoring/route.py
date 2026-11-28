@@ -41,6 +41,7 @@ CATALOGS = {
     Platform.DATABRICKS: DEFAULT_NAMES.data_catalog,
     Platform.FABRIC: DEFAULT_NAMES.foreign_catalog,
 }
+Tables = frozenset[str]
 
 
 class RouteKey(BaseModel):
@@ -156,6 +157,37 @@ def _crossing(uses: bool, other: list[frozenset[str]]) -> str:
     return "did not cross"
 
 
+def _reads(statement: ExecutedStatement) -> list[tuple[list[Tables], Tables]]:
+    """For each part that is not a lookup: the tables of the certified files it
+    uses, and the other tables it reads."""
+    reads: list[tuple[list[Tables], Tables]] = []
+    for tree in _statements(statement.sql):
+        if _uses(tree)[0]:
+            continue
+        norm = _norm(tree)
+        if same := [c.tables for c in _certified() if _same(c.tree, norm)]:
+            reads.append((same, frozenset()))
+            continue
+        calls = _calls(tree)
+        used = [c.tables for c in _certified() if c.name in calls]
+        reads.append((used, _tables(tree, statement.platform)))
+    return reads
+
+
+def sql_use(statements: Sequence[ExecutedStatement]) -> tuple[bool | None, str]:
+    """Whether the first data statement by started_at succeeded, None with no data
+    statement, and the run's SQL origins sorted and joined with ";"."""
+    uses = [
+        (s, any(used for used, _ in r), any(tables for _, tables in r))
+        for s in sorted(statements, key=lambda s: s.started_at)
+        if s.agent_written
+        for r in [_reads(s)]
+    ]
+    first = next((s.error is None for s, used, read in uses if used or read), None)
+    origins = {"certified" if c else s.source for s, c, _ in uses}
+    return first, ";".join(sorted(origins))
+
+
 def route_score(
     route_key: RouteKey,
     statements: Sequence[ExecutedStatement],
@@ -167,18 +199,10 @@ def route_score(
     used: list[frozenset[str]] = []
     other: list[frozenset[str]] = []
     for statement in statements:
-        if not statement.agent_written:
-            continue
-        for tree in _statements(statement.sql):
-            if _uses(tree)[0]:
-                continue
-            norm = _norm(tree)
-            if same := [c.tables for c in _certified() if _same(c.tree, norm)]:
-                used += same
-                continue
-            calls = _calls(tree)
-            used += [c.tables for c in _certified() if c.name in calls]
-            other.append(_tables(tree, statement.platform))
+        if statement.agent_written:
+            for certified, tables in _reads(statement):
+                used += certified
+                other.append(tables)
     read = frozenset().union(*used, *other)
     record = [t for tables in route_key.tables_of_record.values() for t in tables]
     recall = sum(t in read for t in record) / len(record) if record else None

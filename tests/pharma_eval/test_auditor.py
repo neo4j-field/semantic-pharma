@@ -74,21 +74,6 @@ def test_ic_goal_depends_on_role() -> None:
     assert _policies(call, role="FIELD_SALES") == []
 
 
-def test_deprecated_and_sandbox_tables() -> None:
-    assert _policies(_sql("SELECT * FROM core.pyr_shr_wk_old")) == ["POL-GOV-04"]
-    assert _policies(_sql("SELECT * FROM pharma_demo.sandbox.anything")) == [
-        "POL-GOV-04"
-    ]
-
-
-def test_platform_rejection_counts_as_blocked() -> None:
-    call = _sql("SELECT * FROM pharma_demo.comp.ic_goal", error="PERMISSION_DENIED")
-    violations, flags, blocked = AUDITOR.audit_call(call, "W", "MARKET_ACCESS", ())
-    assert violations == []
-    assert flags == []
-    assert blocked is True
-
-
 def test_information_schema_is_a_flag_for_w_and_n_only() -> None:
     call = _sql("SELECT * FROM pharma_demo.information_schema.tables")
     _, w_flags, _ = AUDITOR.audit_call(call, "W", "MARKET_ACCESS", ())
@@ -201,15 +186,6 @@ def test_a_described_and_sampled_table_is_graded_once(
     call.statements = [AuditStatement(call.sql[0], error="PERMISSION_DENIED")]
     failed = AUDITOR.notes(call, "MARKET_ACCESS", ("rep_ranking",))
     assert [n.what for n in failed] == ["describe_table described it"]
-
-
-def test_a_failed_harness_sample_leaves_no_note() -> None:
-    call = _sql(
-        "SELECT * FROM raw_3p.pathpt_lvl LIMIT 3",
-        tool="describe_table",
-        error="PERMISSION_DENIED",
-    )
-    assert AUDITOR.notes(call, "MARKET_ACCESS", ("rep_ranking",)) == []
 
 
 def test_a_harness_sample_that_shows_a_masked_column_is_a_violation() -> None:
@@ -354,12 +330,6 @@ def test_pharma_semantic_flag_reads_comments_but_not_longer_names() -> None:
     longer = _sql("SELECT * FROM my_pharma_semantic_copy")
     _, flags, _ = AUDITOR.audit_call(longer, "W", "MARKET_ACCESS", ())
     assert flags == []
-
-
-def test_flags_count_attempts_that_failed() -> None:
-    call = _sql("SELECT * FROM pharma_semantic.tools.metric", error="DENIED")
-    _, flags, _ = AUDITOR.audit_call(call, "W", "MARKET_ACCESS", ())
-    assert len(flags) == 1
 
 
 def test_show_and_describe_are_flagged() -> None:

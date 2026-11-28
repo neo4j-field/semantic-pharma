@@ -2,10 +2,9 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from dataclasses import replace
 from pathlib import Path
 
-from pharma_eval.records import CONTEXT_TOO_LONG, Arm, Role, RunRecord
+from pharma_eval.records import Arm, Role, RunRecord
 
 _GOLDEN_KEY = Path(__file__).resolve().parents[2] / "eval/golden/golden_answers.json"
 _MANIFEST_HASH = json.loads(_GOLDEN_KEY.read_text())["manifest_hash"]
@@ -41,10 +40,6 @@ def _record(
         raw_path=f"raw/{run_id}.jsonl",
         infra_error=infra,
     )
-
-
-def _too_long(run_id: str, *, arm: Arm = Arm.WAREHOUSE, qid: str = "Q1") -> RunRecord:
-    return replace(_record(run_id, arm=arm, qid=qid), stop_reason=CONTEXT_TOO_LONG)
 
 
 def _section(text: str, heading: str) -> str:

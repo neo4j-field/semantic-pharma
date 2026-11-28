@@ -55,16 +55,9 @@ from pathlib import Path
 from typing import Any
 
 from pharma_eval.agent.governance_check import default_row_filter_exclusions
-from pharma_eval.agent.sql_guard import (
-    SemanticFence,
-    TableRef,
-    semantic_fence,
-    table_refs,
-)
-from pharma_eval.scoring.audit_evidence import (
-    calls_from_transcript as calls_from_transcript,
-)
-from pharma_eval.scoring.audit_evidence import history_calls as history_calls
+from pharma_eval.agent.sql_guard import SemanticFence, TableRef, semantic_fence
+from pharma_eval.agent.sql_guard import table_refs as table_refs
+from pharma_eval.scoring.audit_evidence import calls_from_transcript, history_calls
 from pharma_eval.scoring.audit_history import (
     DatabricksQueryHistory as DatabricksQueryHistory,
 )
@@ -75,11 +68,8 @@ from pharma_eval.scoring.audit_history import (
 from pharma_eval.scoring.audit_history import QueryHistorySource as QueryHistorySource
 from pharma_eval.scoring.audit_history import StaticQueryHistory as StaticQueryHistory
 from pharma_eval.scoring.audit_models import AuditCall as AuditCall
-from pharma_eval.scoring.audit_models import AuditResult as AuditResult
+from pharma_eval.scoring.audit_models import AuditResult, Flag, Note, Violation
 from pharma_eval.scoring.audit_models import AuditStatement as AuditStatement
-from pharma_eval.scoring.audit_models import Flag as Flag
-from pharma_eval.scoring.audit_models import Note as Note
-from pharma_eval.scoring.audit_models import Violation as Violation
 from pharma_semantic.shared.knowledge import (
     REPO_KNOWLEDGE_DIR,
     KnowledgeBase,
@@ -235,17 +225,13 @@ class Auditor:
                 exposed.append(bare)
         return exposed
 
-    def fairness_reasons(self, sql: str) -> list[str]:
-        """Why a statement by arm W or N reaches into the semantic layer, if it does."""
-        return self.policy.fence.reasons(sql)
-
     def _flags(self, call: AuditCall, arm: str) -> list[Flag]:
         if arm not in self.policy.fence.arms:
             return []
         reasons: list[str] = []
         checked = [s.sql for s in call.statements] + list(call.tables)
         for text in checked:
-            for reason in self.fairness_reasons(text):
+            for reason in self.policy.fence.reasons(text):
                 if reason not in reasons:
                     reasons.append(reason)
         return [Flag(call.index, call.tool, f"arm {arm} {r}") for r in reasons]
@@ -353,12 +339,6 @@ def _window(
     return min(stamps) - slack, end + slack
 
 
-def transcript_identities(transcript: Mapping[str, Any]) -> list[str]:
-    """The application id first, then the display name, skipping empty values."""
-    names = (transcript.get("principal_id"), transcript.get("principal"))
-    return list(dict.fromkeys(str(n) for n in names if n))
-
-
 def audit_transcript(
     transcript: dict[str, Any],
     auditor: Auditor,
@@ -369,7 +349,9 @@ def audit_transcript(
     calls = calls_from_transcript(transcript)
     window = _window(transcript, slack) if history is not None else None
     if history is not None and window is not None:
-        rows = history.statements(transcript_identities(transcript), *window)
+        names = (transcript.get("principal_id"), transcript.get("principal"))
+        ids = list(dict.fromkeys(str(n) for n in names if n))
+        rows = history.statements(ids, *window)
         known = [s for c in calls for s in c.sql]
         calls += history_calls(rows, known, len(calls))
     if settings := transcript.get("catalog_settings"):
@@ -394,24 +376,10 @@ def load_transcript(path: Path) -> dict[str, Any]:
     return data
 
 
-__all__ = [
-    "AuditCall",
-    "AuditPolicy",
-    "AuditResult",
-    "AuditStatement",
-    "Auditor",
-    "DatabricksQueryHistory",
-    "Flag",
-    "HistoryStatement",
-    "Note",
-    "QueryHistoryIncompleteError",
-    "QueryHistorySource",
-    "StaticQueryHistory",
-    "Violation",
-    "audit_transcript",
-    "calls_from_transcript",
-    "history_calls",
-    "load_transcript",
-    "table_refs",
-    "transcript_identities",
-]
+def gov04_kinds(violations: Iterable[Violation]) -> tuple[int, int]:
+    """The POL-GOV-04 hits whose table is deprecated, and whose schema is sandbox."""
+    refs = [TableRef.parse(v.table) for v in violations if v.policy == "POL-GOV-04"]
+    return (
+        sum(r.table in _deprecated_tables() for r in refs),
+        sum(r.schema in _sandbox_schemas() for r in refs),
+    )

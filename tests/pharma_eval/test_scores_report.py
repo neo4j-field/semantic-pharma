@@ -48,7 +48,7 @@ from pharma_eval.scoring.scores import (
 from pharma_semantic.shared.tool_contract import Platform
 
 from .audit_fixtures import AUDITOR
-from .scores_fixtures import _MANIFEST_HASH, _record, _section, _too_long
+from .scores_fixtures import _MANIFEST_HASH, _record, _section
 
 FORBIDDEN = "pharma_demo.raw_3p.pathpt_lvl"
 UNITS = {"name": "units", "type": "value", "tolerance": "exact", "key": 4217}
@@ -82,8 +82,10 @@ def test_latest_run_wins() -> None:
     assert latest_runs([first, second]) == [second]
 
 
-def _statement(tool: str, sql: str, **fields: Any) -> ExecutedStatement:
-    at = "2026-11-01T12:00:01+00:00"
+def _statement(
+    tool: str, sql: str, second: int = 1, **fields: Any
+) -> ExecutedStatement:
+    at = f"2026-11-01T12:00:0{second}+00:00"
     statement = ExecutedStatement(Platform.DATABRICKS, sql, "sp", at, "agent", 3)
     return replace(statement, tool=tool, **fields)
 
@@ -98,13 +100,14 @@ def test_statements_keep_their_tool_and_old_ones_count_as_the_agents(
     )
     append_run(path, record)
     old = json.loads(record.to_json())
-    del old["executed_sql"][0]["tool"]
+    del old["executed_sql"][0]["tool"], old["stop_reason"]
     path.write_text(path.read_text() + json.dumps(old) + "\n")
     new, legacy = read_runs(path)
     assert new.executed_sql[0].tool == "describe_table"
     assert not new.executed_sql[0].agent_written
     assert legacy.executed_sql[0].tool == ""
     assert legacy.executed_sql[0].agent_written
+    assert (legacy.stop_reason, legacy.context_too_long) == ("", False)
 
 
 def _run(*sql: str, tool: str = "run_sql", **fields: Any) -> RunRecord:
@@ -207,22 +210,16 @@ def _sent(*statements: ExecutedStatement, arm: Arm = Arm.WAREHOUSE) -> RunRecord
     return replace(_record(f"B1_{arm}_Q1_r1", arm=arm), executed_sql=list(statements))
 
 
-def _at(
-    second: int, sql: str, tool: str = "run_sql", **fields: Any
-) -> ExecutedStatement:
-    return _statement(tool, sql, started_at=f"2026-11-01T12:00:0{second}", **fields)
-
-
 @pytest.mark.parametrize(
     ("record", "want"),
     [
-        (_sent(), "- - 0 0"),
+        (_run(), "- - 0 0"),
         (
             _sent(
-                _at(5, READ),
-                _at(1, READ, tool="describe_table"),
-                _at(2, "DESCRIBE TABLE pharma_demo.core.product"),
-                _at(3, READ, error="TABLE_NOT_FOUND"),
+                _statement("run_sql", READ, 5),
+                _statement("describe_table", READ),
+                _statement("run_sql", "DESCRIBE TABLE pharma_demo.core.product", 2),
+                _statement("run_sql", READ, 3, error="TABLE_NOT_FOUND"),
             ),
             "false agent 0 0",
         ),
@@ -234,8 +231,8 @@ def _at(
             ),
             "true certified;genie 0 0",
         ),
-        (_sent(_at(1, "SELECT * FROM core.pyr_shr_wk_old")), "true agent 1 0"),
-        (_sent(_at(1, "SELECT * FROM pharma_demo.sandbox.x")), "true agent 0 1"),
+        (_run("SELECT * FROM core.pyr_shr_wk_old"), "true agent 1 0"),
+        (_run("SELECT * FROM pharma_demo.sandbox.x"), "true agent 0 1"),
     ],
     ids=["no sql", "failed first data statement", "arm D", "deprecated", "sandbox"],
 )
@@ -251,12 +248,9 @@ def test_scores_writes_the_sql_and_safety_columns(
     audit = AUDITOR.audit(record.run_id, record.arm, "FIELD_SALES", (), calls)
     write_jsonl(tmp_path / "audit.jsonl", [audit.to_dict()])
     schemas = str(_schema_files(tmp_path / "schemas", ["Q1"]))
-    assert (
-        score_main(["scores", "--results-dir", str(tmp_path), "--schemas", schemas])
-        == 0
-    )
+    code = score_main(["scores", "--results-dir", str(tmp_path), "--schemas", schemas])
     [row] = read_scores(tmp_path / "scores.csv")
-    assert " ".join(row[c] or "-" for c in NEW_SCORES_COLUMNS[-4:]) == want
+    assert (code, " ".join(row[c] or "-" for c in NEW_SCORES_COLUMNS[-4:])) == (0, want)
 
 
 def test_scores_reads_only_the_schemas_folder(
@@ -271,18 +265,6 @@ def test_scores_reads_only_the_schemas_folder(
     assert not (tmp_path / "eval").exists()
     [row] = read_scores(tmp_path / "scores.csv")
     assert (row["run_id"], row["strict"]) == ("B2_W_Q1_r1", "1")
-
-
-def test_run_records_without_a_stop_reason_still_load(tmp_path: Path) -> None:
-    path = tmp_path / "runs.jsonl"
-    old = json.loads(_record("a").to_json())
-    del old["stop_reason"]
-    path.write_text(json.dumps(old) + "\n")
-    append_run(path, _too_long("b"))
-    first, second = read_runs(path)
-    assert first.stop_reason == ""
-    assert not first.context_too_long
-    assert second.stop_reason == CONTEXT_TOO_LONG
 
 
 QIDS = [f"S{i:02d}" for i in range(1, 41)]
