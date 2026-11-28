@@ -4,6 +4,53 @@ As of 2026-11-28 06:36 UTC, b2 at 97baddd.
 
 daz refreshes this sheet at each stage break. The full steps are in the [runbook](b2-runbook.md), and the pending work is in the [refinements plan](b2-refinements.md).
 
+## Cheat sheet: stages and steps
+
+As of 2026-11-28 18:16Z, b2 at e4d4e6c. The source is `docs/plans/fix-benchmarking-plan.md` on b2.
+
+O is offline and L is live. A stage is about 5 hours. At the end of each stage the lead writes `docs/b2/stages/stage-<name>.md`.
+
+| Stage | What happens | State |
+|---|---|---|
+| O1 | Design doc. Business spec and cleanup start. | Done |
+| O2 to O4 | Offline build: questions, layers, scorer, runner, cleanup. | Done |
+| O5 | Offline build goes on. Live steps run beside it. | Current |
+| O6 to O8 | More offline build, only if it runs long. | Maybe |
+| L1 | C-1 and C-2. | Done, inside the O stages |
+| L2 | C-3. | In progress |
+| L3 | C-4 and C-5. | Next |
+| L4 | Removed with C-6. | Removed |
+| L5 | C-7, C-8 and C-9. | Pending |
+| L6 | C-10. | Pending |
+| L7 | C-11. | Pending |
+| L8 | C-12, C-13 and C-14. | Pending |
+
+| Step | Plain meaning | State |
+|---|---|---|
+| B-2 | Write the design doc. | Done |
+| B-3 | Business spec and data dictionary. | Done |
+| B-4 | Write and key the 48 eval questions, with two authors. | Done |
+| B-5 | Change the semantic layers. | Done |
+| B-6 | B1 answer schemas. | Done |
+| B-7 | The new scorer. | Done |
+| B-8 | Same knowledge on every arm. | One-sided gaps done. Gaps on both arms ship only if done before C-8. |
+| B-9 | The runner and the report. | In progress, report tables left |
+| B-10 | Cleanup, one small branch per row. | In progress |
+| C-1 | Re-score B1 with the new scorer. | Done |
+| C-2 | Check that federation works, and how fast. | Done |
+| C-3 | Load the warehouses, deploy both layers, reset Aura, first live key check. | In progress. The Fabric poll fix merged, and the reload reruns. |
+| C-4 | Dev pilot on the dev questions. | Pending |
+| C-5 | Seal the scored questions and record their hash. | Pending |
+| C-6 | Coverage check. | Removed |
+| C-7 | Final deploy and live key check. | Pending |
+| C-8 | Leak scan, then the `b2-start` tag and manifest. | Pending |
+| C-9 | P0 check runs on the tag, one at a time. | Pending |
+| C-10 | B2.a scored runs. | Pending |
+| C-11 | B2.b scored runs. | Pending |
+| C-12 | Second model runs. | Pending |
+| C-13 | Write-up. | Pending |
+| C-14 | Hand-off: final SHA, audit log and the blocked list. | Pending |
+
 ## 1. Current stage
 
 - **Stage:** Stage O3 started 2026-11-28T05:23:59Z at b2 361ab55. Phase 3 is In progress, with Phase 4 beside it. B-4 authoring is on hold until daz's go and the re-pin of the author and key checker agent files.
