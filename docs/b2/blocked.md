@@ -23,6 +23,27 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 
 ## Open
 
+### BLK-28 2026-11-28T21:52:56Z No `DATABRICKS_HOST` for the ic_goal check or the C-4 pilot
+
+- **What happened:** At 21:51Z, on b2 e6545b1 with CI green, the lead ran `uv run python scripts/live/ic_goal_members.py < /dev/null` once. It exited 1 before it signed in, with `ic_goal check refused: environment variable DATABRICKS_HOST is not set`. No SQL ran and no warehouse was touched. It was not retried.
+- **Cause:** The script loads `b2-live.env` through `Context.create`, which calls `load_env`. Then it reads the harness endpoint, and `eval/config/harness.yaml` names `host_env: DATABRICKS_HOST`. Per `docs/b2/approval.md`, `b2-live.env` holds the warehouse id, the Genie space id and `DATABRICKS_CONFIG_PROFILE`, but no host. The other live scripts take the host from the SDK profile through `ctx.workspace()`, so they never needed it.
+- **Same cause on C-4:** `pharma-bench` and `pharma-score` never call `load_env`. They read `DATABRICKS_HOST`, `DATABRICKS_WAREHOUSE_ID`, `PHARMA_GENIE_SPACE_ID` and the Neo4j and Fabric settings from the shell env only, and the lead's launch env has none of them. So the pilot run and its scoring cannot run from the lead's session. This is BLK-17 again. Nothing has been spent.
+- **Why it is a hard limit:** It is the secrets limit. The lead never reads the settings file, and no session holds credentials.
+- **Effect:**
+  - The BLK-26 condition cannot be checked yet. It is due before C-5 seals, so nothing waits on it now.
+  - The C-4 pilot cannot start from the lead's session.
+- **What goes on meanwhile:**
+  - The `r-pilot-inputs` merge.
+  - The lead's offline `question_set.py` run on the sealed area, which needs no settings.
+  - Every offline track.
+- **Needs from the operator:** One of these for the ic_goal check:
+  - (a) Add `DATABRICKS_HOST` to `b2-live.env`. The script then reads it through `load_env`, with no code change, and its recorded hash `13dff0a8...affed` stays. The lead recommends (a).
+  - (b) Run `uv run python scripts/live/ic_goal_members.py < /dev/null` in your own shell and send the two result lines.
+- **Also needed from the operator:** One of these for the C-4 pilot and its scoring:
+  - (1) Run the pilot in your own shell, as for C-1. The lead prepares the inputs and sends the exact commands: `pharma-bench manifest`, `pharma-bench run` with the $15 cap, and the four `pharma-score` steps. The lead then applies P1 to P8.
+  - (2) Restart the lead with the settings that `pharma-bench` and `pharma-score` need already in its launch env. That is a change to the pinned launch setup.
+  - (3) Approve one fixed live script, `scripts/live/bench.py`. It would call `pharma_settings.load_env()` and then hand its arguments to `pharma-bench run` or `pharma-score`, and it would need (a) as well. The lead would brief it, and its body would get a recorded hash. The lead recommends (3) with (a), because C-6 and the scored runs need the same path.
+
 ### BLK-27 2026-11-28T21:24:26Z Dev question CQ21 is slow on the live key check
 
 **Closed 2026-11-28T21:30:14Z** on the operator's ruling, option (a). The pilot runs with all 8 dev questions. After the pilot, CQ21 goes back to its author for a faster query with the same key, and C-7 rechecks it. If it is still slow there, it is dropped, and the dev set of 7 stays above the floor of 6.
