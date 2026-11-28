@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from datetime import date
 from typing import Any
 
 from pharma_semantic.neo4j.graph import Row
@@ -11,9 +12,17 @@ from pharma_semantic.shared.knowledge import (
     restricts_table,
 )
 
-from .tool_supply import (
-    _iso,
-)
+
+def _iso(value: object) -> str | None:
+    if value is None:
+        return None
+    iso_format = getattr(value, "iso_format", None)
+    if callable(iso_format):
+        return str(iso_format())
+    if isinstance(value, date):
+        return value.isoformat()
+    return str(value)
+
 
 CONTEXT_LIMIT = 8
 DECISION_LIMIT = 3

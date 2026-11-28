@@ -304,22 +304,6 @@ MATCH (b:Table {fqName: row.end})
 MERGE (a)-[r:SOURCED_FROM]->(b)
 SET r += row.props
 
-// name: rel_SERVES_STATE_DistributionCenter_State
-CYPHER 25
-UNWIND $rows AS row
-MATCH (a:DistributionCenter {id: row.start})
-MATCH (b:State {code: row.end})
-MERGE (a)-[r:SERVES_STATE]->(b)
-SET r += row.props
-
-// name: rel_HAS_LEAD_TIME_Material_LeadTime
-CYPHER 25
-UNWIND $rows AS row
-MATCH (a:Material {id: row.start})
-MATCH (b:LeadTime {id: row.end})
-MERGE (a)-[r:HAS_LEAD_TIME]->(b)
-SET r += row.props
-
 // name: rel_APPROVED_SUBSTITUTE_MedicinalProduct_MedicinalProduct
 CYPHER 25
 UNWIND $rows AS row
@@ -382,94 +366,6 @@ UNWIND $rows AS row
 MATCH (a:DecisionTrace {id: row.start})
 MATCH (b:Metric {name: row.end})
 MERGE (a)-[r:USED]->(b)
-SET r += row.props
-
-// name: rel_SUPPLIES_Supplier_Material
-CYPHER 25
-UNWIND $rows AS row
-MATCH (a:Supplier {id: row.start})
-MATCH (b:Material {id: row.end})
-MERGE (a)-[r:SUPPLIES]->(b)
-SET r += row.props
-
-// name: rel_MAKES_Plant_Material
-CYPHER 25
-UNWIND $rows AS row
-MATCH (a:Plant {id: row.start})
-MATCH (b:Material {id: row.end})
-MERGE (a)-[r:MAKES]->(b)
-SET r += row.props
-
-// name: rel_COMPONENT_OF_Material_Material
-CYPHER 25
-UNWIND $rows AS row
-MATCH (a:Material {id: row.start})
-MATCH (b:Material {id: row.end})
-MERGE (a)-[r:COMPONENT_OF {effFrom: row.merge}]->(b)
-SET r += row.props
-
-// name: rel_WAS_COMPONENT_OF_Material_Material
-CYPHER 25
-UNWIND $rows AS row
-MATCH (a:Material {id: row.start})
-MATCH (b:Material {id: row.end})
-MERGE (a)-[r:WAS_COMPONENT_OF {effFrom: row.merge}]->(b)
-SET r += row.props
-
-// name: rel_STOCKS_DistributionCenter_Material
-CYPHER 25
-UNWIND $rows AS row
-MATCH (a:DistributionCenter {id: row.start})
-MATCH (b:Material {id: row.end})
-MERGE (a)-[r:STOCKS]->(b)
-SET r += row.props
-
-// name: rel_SHIPS_TO_DistributionCenter_Wholesaler
-CYPHER 25
-UNWIND $rows AS row
-MATCH (a:DistributionCenter {id: row.start})
-MATCH (b:Wholesaler {id: row.end})
-MERGE (a)-[r:SHIPS_TO]->(b)
-SET r += row.props
-
-// name: rel_IS_PACKAGED_AS_Material_PackagedProduct
-CYPHER 25
-UNWIND $rows AS row
-MATCH (a:Material {id: row.start})
-MATCH (b:PackagedProduct {ndc11: row.end})
-MERGE (a)-[r:IS_PACKAGED_AS]->(b)
-SET r += row.props
-
-// name: rel_PACKAGES_PackagedProduct_MedicinalProduct
-CYPHER 25
-UNWIND $rows AS row
-MATCH (a:PackagedProduct {ndc11: row.start})
-MATCH (b:MedicinalProduct {name: row.end})
-MERGE (a)-[r:PACKAGES]->(b)
-SET r += row.props
-
-// name: rel_IN_MARKET_PackagedProduct_TherapeuticMarket
-CYPHER 25
-UNWIND $rows AS row
-MATCH (a:PackagedProduct {ndc11: row.start})
-MATCH (b:TherapeuticMarket {name: row.end})
-MERGE (a)-[r:IN_MARKET {effFrom: row.merge}]->(b)
-SET r += row.props
-
-// name: rel_IN_GROUP_RejectCode_RejectGroup
-CYPHER 25
-UNWIND $rows AS row
-MATCH (a:RejectCode {code: row.start})
-MATCH (b:RejectGroup {name: row.end})
-MERGE (a)-[r:IN_GROUP]->(b)
-SET r += row.props
-
-// name: rel_IN_DISTRICT_Territory_District
-CYPHER 25
-UNWIND $rows AS row
-MATCH (a:Territory {id: row.start})
-MATCH (b:District {id: row.end})
-MERGE (a)-[r:IN_DISTRICT]->(b)
 SET r += row.props
 
 // name: rel_concept_to_concept

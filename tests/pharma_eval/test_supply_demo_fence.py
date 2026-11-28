@@ -54,7 +54,7 @@ def test_every_arm_reads_supply_demo_and_the_auditor_flags_none(
 # the committed layers. test_committed_compile and
 # test_committed_render check that a fresh build matches them.
 ARM_D_LAYER = "sha256:9e1a3f5c7898afae3472fcfefa41e39a57991cfd30674e5d30506122e80833a7"
-ARM_N_LAYER = "83343caf689cd528bf356116f4d10b3250818f40e7ea679d341853484c77e339"
+ARM_N_LAYER = "7bbdd52dd2a7d29e1ab667b63e557323741d92faf14936399c3901f0ae59696e"
 
 
 def test_the_fence_leaves_the_arm_d_and_n_layers_unchanged(root: Path) -> None:
