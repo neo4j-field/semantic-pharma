@@ -27,7 +27,6 @@ from pharma_eval.agent.llm import Gateway as Gateway
 from pharma_eval.scoring.auditor import (
     Auditor,
     HistoryStatement,
-    QueryHistorySource,
     StaticQueryHistory,
     audit_transcript,
     load_transcript,
@@ -89,30 +88,24 @@ def cmd_extract(args: argparse.Namespace) -> int:
     out_path = d / "extract.jsonl"
     done = read_jsonl(out_path)
     todo = [r for r in records if needs_extract(r) and r.run_id not in done]
-    if len(todo) > args.max_calls:
-        raise ConfigError(
-            f"{len(todo)} runs to extract, more than --max-calls {args.max_calls}"
-        )
+    if len(todo) > (cap := args.max_calls):
+        raise ConfigError(f"{len(todo)} runs to extract, more than --max-calls {cap}")
     harness = load_harness_config(args.config_dir / "harness.yaml")
     llm = _messages_client(harness)
     scrubber = Scrubber.load(SCRUB)
     failed = 0
     with out_path.open("a", encoding="utf-8") as handle:
         for record in todo:
-            run_scrubber = scrubber.for_resources(_run_resources(d, record))
+            scrub = scrubber.for_resources(_run_resources(d, record))
             schema = question_schemas[record.question_id][0]
             try:
-                extraction = Extractor(llm, run_scrubber).extract(
-                    record.final_answer, schema
-                )
+                extraction = Extractor(llm, scrub).extract(record.final_answer, schema)
             except ExtractionError as exc:
                 failed += 1
                 print(f"{record.run_id}: {exc}", file=sys.stderr)
                 continue
-            row: dict[str, object] = {"run_id": record.run_id}
-            row |= {"values": extraction.values}
-            row |= {"failed": list(extraction.failed), "calls": extraction.calls}
-            row |= {"usage": asdict(extraction.usage), "model": harness.llm.endpoint}
+            row = asdict(extraction) | {"run_id": record.run_id}
+            row["model"] = harness.llm.endpoint
             handle.write(json.dumps(row, sort_keys=True, default=str) + "\n")
             handle.flush()
     print(f"extracted {len(todo) - failed} runs, {failed} failed, into {out_path}")
@@ -120,24 +113,14 @@ def cmd_extract(args: argparse.Namespace) -> int:
 
 
 def _history_csv(path: Path) -> StaticQueryHistory:
+    columns = ("statement_text", "executed_by", "start_time", "execution_status")
     with path.open(encoding="utf-8", newline="") as handle:
-        return StaticQueryHistory(
-            [
-                HistoryStatement(
-                    sql=row["statement_text"],
-                    executed_by=row["executed_by"],
-                    start_time=row["start_time"],
-                    status=row["execution_status"],
-                )
-                for row in csv.DictReader(handle)
-            ]
-        )
+        rows = [[row[c] for c in columns] for row in csv.DictReader(handle)]
+    return StaticQueryHistory([HistoryStatement(*row) for row in rows])
 
 
 def cmd_audit(args: argparse.Namespace) -> int:
-    history: QueryHistorySource | None = None
-    if args.query_history_csv is not None:
-        history = _history_csv(args.query_history_csv)
+    history = None if (h := args.query_history_csv) is None else _history_csv(h)
     auditor = Auditor()
     rows = []
     for record in runs(args.results_dir):
@@ -192,33 +175,22 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    def questions(p: argparse.ArgumentParser) -> None:
-        p.add_argument(
-            "--questions",
-            type=Path,
-            action="append",
-            help=f"question file, repeatable; default {DEFAULT_QUESTIONS}",
-        )
-
     def batch(p: argparse.ArgumentParser, *, key: bool = True) -> None:
         p.add_argument("--results-dir", type=Path, required=True)
-        questions(p)
+        many = f"question file, repeatable; default {DEFAULT_QUESTIONS}"
+        p.add_argument("--questions", type=Path, action="append", help=many)
         if key:
             p.add_argument("--key", type=Path, default=DEFAULT_GOLDEN)
-            p.add_argument(
-                "--holdout-key",
-                type=Path,
-                help=f"holdout answer key; default {DEFAULT_HOLDOUT_KEY} if it exists",
-            )
+            hold = f"holdout answer key; default {DEFAULT_HOLDOUT_KEY} if it exists"
+            p.add_argument("--holdout-key", type=Path, help=hold)
 
     def schema_folder(p: argparse.ArgumentParser) -> None:
         p.add_argument("--results-dir", type=Path, required=True)
         files = "folder with one <qid>.yaml question file per question"
         p.add_argument("--schemas", type=Path, required=True, help=files)
 
-    p = sub.add_parser(
-        "extract", help="blind extractor over the final answers; calls the AI Gateway"
-    )
+    what = "blind extractor over the final answers; calls the AI Gateway"
+    p = sub.add_parser("extract", help=what)
     schema_folder(p)
     cap = "the most runs this run may extract. When more runs need it, it extracts "
     cap += "none and stops before the first call"
@@ -243,17 +215,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--title")
     p.set_defaults(func=cmd_report)
 
-    p = sub.add_parser(
-        "holdout-audit",
-        help="check that holdout content stays out of the eval agents' inputs "
-        "(system prompt, question, tool names) and out of scores.csv and report.md",
-    )
+    what = "check that holdout content stays out of the eval agents' inputs (system "
+    what += "prompt, question, tool names) and out of scores.csv and report.md"
+    p = sub.add_parser("holdout-audit", help=what)
     batch(p)
-    p.add_argument(
-        "--before-report",
-        action="store_true",
-        help="allow a missing report.md; an existing one is still scanned",
-    )
+    late = "allow a missing report.md; an existing one is still scanned"
+    p.add_argument("--before-report", action="store_true", help=late)
     p.set_defaults(func=cmd_holdout_audit)
     return parser
 

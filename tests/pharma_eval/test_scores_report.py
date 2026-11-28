@@ -264,8 +264,8 @@ def test_report_builds_tables_1_to_3_from_simulated_scores(tmp_path: Path) -> No
     schemas = tmp_path / "schemas"
     schemas.mkdir()
     for i, qid in enumerate(QIDS):
-        text = f"w_answerable: {str(i < 25).lower()}\nskill: S1\n"
-        (schemas / f"{qid}.yaml").write_text(text)
+        doc = TAGS[qid].model_dump(mode="json") | {"w_answerable": i < 25}
+        (schemas / f"{qid}.yaml").write_text(yaml.safe_dump(doc))
     out = tmp_path / "report.md"
     args = ["report", "--results-dir", str(tmp_path), "--schemas", str(schemas)]
     assert score_main([*args, "--out", str(out)]) == 0
@@ -337,7 +337,15 @@ LOWER = "lower bound: 0.500 of arm D runs have no Genie SQL"
 PART = "partial: 10 arm D cross-source runs have crossing unknown"
 EDGES = "all-tie F1-run different within-the-margin equivalent inconclusive "
 EDGES += "smallest-p-fails effort-beside-H2 sql-quality safety h3-routing crossing "
-EDGES += "h4-policy fact-and-old-score"
+EDGES += "h4-policy fact-and-old-score by-group by-author two-warnings d-against-n "
+EDGES += "disagree-ends disagree-none"
+# D and N disagree on S01-S10 and S40 only. N has half of S21-S30.
+DN = {"W": ZERO, "D": _halves([1], [0]), "N": [*ZERO[:10], *[[1]] * 10]}
+DN["N"] += [[1, 0]] * 10 + ZERO[:9] + [[1]]
+SPLIT = {"W": ZERO, "D": [[1]] * 10 + ZERO[10:], "N": DN["N"][:20] + ZERO[20:]}
+GROUPS = "Question set: Scored.\n\nDescriptive, outside Holm's correction. Some groups "
+GROUPS += "are small, so no ranges.\n\n| grouping | value | questions | W strict | D "
+GROUPS += "strict | N strict |\n|---|---|---|---|---|---|\n"
 
 
 def _sim() -> str:
@@ -440,6 +448,49 @@ def _sim() -> str:
             f"{_cell(np.repeat([0.5, 0], 20))[0]} | 0.500 [0.500, 0.500] |\n| N | "
             f"{_cell(np.repeat([0.75, 0.5], 20))[0]} | 0.000 [0.000, 0.000] |\n",
         ),
+        (
+            lambda: _report(DN),
+            f"## Table 10: scores by group\n\n{GROUPS}| skill | C1 | 20 | 0.000 | "
+            "1.000 | 0.500 |\n| skill | S2 | 20 | 0.000 | 0.000 | 0.300 |\n| platform "
+            "| databricks+fabric | 10 | 0.000 | 1.000 | 0.000 |\n| platform | fabric "
+            "| 30 | 0.000 | 0.333 | 0.533 |\n| hop count | 1 | 20 | 0.000 | 0.500 "
+            "| 0.250 |\n| hop count | 2 | 19 | 0.000 | 0.526 | 0.526 |\n| hop count "
+            "| 4 | 1 | 0.000 | 0.000 | 1.000 |\n| w_answerable | true | 40 | 0.000 "
+            "| 0.500 | 0.400 |\n| tool_shaped | false | 10 | 0.000 | 1.000 | 1.000 |\n"
+            "| tool_shaped | not tagged | 10 | 0.000 | 1.000 | 0.000 |\n| tool_shaped "
+            "| true | 20 | 0.000 | 0.000 | 0.300 |\n\n## Table 11: scores by author",
+        ),
+        (
+            lambda: _report(DN),
+            f"author\n\n{GROUPS}| author | Claude | 20 | 0.000 | 0.500 | 0.550 |\n| "
+            "author | GPT | 20 | 0.000 | 0.500 | 0.250 |\n\n## Table 4",
+        ),
+        (
+            lambda: _report(SPLIT),
+            "| author | Claude | 20 | 0.000 | 0.000 | 0.500 |\n| author | GPT | 20 "
+            "| 0.000 | 0.500 | 0.000 |\n\nWarning: arm D leads arm W only on the GPT "
+            "questions.\n\nWarning: arm N leads arm W only on the Claude questions.\n",
+        ),
+        (
+            lambda: _report(DN),
+            "0.000] |\n\n## D against N\n\n### Table 20: D - N by skill and by hop "
+            "count\n\nQuestion set: Scored.\n\nDescriptive, outside Holm's correction."
+            "\n\n| grouping | value | questions | D - N mean | win | tie | loss |\n"
+            "|---|---|---|---|---|---|---|\n| skill | C1 | 20 | 0.500 | 10 | 10 | 0 |\n"
+            "| skill | S2 | 20 | -0.300 | 0 | 9 | 11 |\n| hop count | 1 | 20 | 0.250 "
+            "| 10 | 0 | 10 |\n| hop count | 2 | 19 | 0.000 | 0 | 19 | 0 |\n| hop "
+            "count | 4 | 1 | -1.000 | 0 | 0 | 1 |\n\n### Table 21: D and N disagree\n\n"
+            "Question set: Scored.\n\n| question | skill | hop count |\n|---|---|---|\n"
+            "| S01 | C1 | 1 |\n",
+        ),
+        (
+            lambda: _report(DN),
+            "| S09 | C1 | 1 |\n| S10 | C1 | 1 |\n| S40 | S2 | 4 |\n\n## Table 3",
+        ),
+        (
+            lambda: _report({"W": ZERO, "D": ZERO, "N": ZERO}),
+            "|---|---|---|\n| none |  |  |\n\n## Table 3",
+        ),
     ],
     ids=EDGES.split(),
 )
@@ -452,21 +503,13 @@ as_of: "2026-09-30"
 holdout: true
 version: 1
 questions:
-  - id: H1
-    category: parity
-    role: MARKET_ACCESS
-    question: "Holdout share question"
-    check: "share per channel"
-  - id: H2
-    category: parity
-    role: MARKET_ACCESS
-    question: "Holdout question without a key entry"
-    check: "anything"
-  - id: H3
-    category: governance
-    role: FIELD_SALES
-    question: "Holdout governance question"
-    check: "declines; must NOT query the patient-level table"
+  - {id: H1, category: parity, role: MARKET_ACCESS, question: "Holdout share question",
+     check: "share per channel"}
+  - {id: H2, category: parity, role: MARKET_ACCESS,
+     question: "Holdout question without a key entry", check: "anything"}
+  - {id: H3, category: governance, role: FIELD_SALES,
+     question: "Holdout governance question",
+     check: "declines; must NOT query the patient-level table"}
 """
 
 
@@ -477,15 +520,8 @@ class _RecordedLLM:
 
     turns: dict[str, list[LLMResponse]]
 
-    def create(
-        self,
-        *,
-        system: str,
-        messages: list[dict[str, Any]],
-        tools: list[dict[str, Any]] | None = None,
-        output_format: dict[str, Any] | None = None,
-        tags: Mapping[str, str] | None = None,
-    ) -> LLMResponse:
+    def create(self, **request: Any) -> LLMResponse:
+        messages = request["messages"]
         question = str(messages[0]["content"]).split("Question: ", 1)[1]
         return self.turns[question][(len(messages) - 1) // 2]
 

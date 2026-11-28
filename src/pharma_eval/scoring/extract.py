@@ -45,12 +45,8 @@ EXTRACTOR_SYSTEM = (
     " A yes or no item the answer does not state is false. Reply only with the JSON"
     " object."
 )
-HINTS = {
-    "value": "one number or text",
-    "set": "a list in any order",
-    "ranked_list": "a list in rank order",
-    "boolean": "true or false",
-}
+HINTS = {"value": "one number or text", "set": "a list in any order"}
+HINTS |= {"ranked_list": "a list in rank order", "boolean": "true or false"}
 INFRA_TRIES = 3
 EXTRACTIONS = 2
 
@@ -73,17 +69,10 @@ class Scrubber:
         names = ResourceNames.from_env()
         data = yaml.safe_load(names.render(text))
         historical = yaml.safe_load(DEFAULT_NAMES.render(text))
-        renamed = (
-            [names.semantic_catalog]
-            if names.semantic_catalog != DEFAULT_NAMES.semantic_catalog
-            else []
-        )
-        terms = tuple(
-            dict.fromkeys(
-                [*data.get("terms", []), *historical.get("terms", []), *renamed]
-            )
-        )
-        return cls(tools=tuple(data.get("tools", [])), terms=terms)
+        renamed = {names.semantic_catalog} - {DEFAULT_NAMES.semantic_catalog}
+        terms = [*data.get("terms", []), *historical.get("terms", []), *renamed]
+        tools = tuple(data.get("tools", []))
+        return cls(tools=tools, terms=tuple(dict.fromkeys(terms)))
 
     def for_resources(self, resources: ResourceNames) -> Scrubber:
         """Include the semantic catalog recorded with an archived answer."""
@@ -93,9 +82,8 @@ class Scrubber:
         return replace(self, terms=(*self.terms, catalog))
 
     def scrub(self, text: str) -> str:
-        replacements = [(t, "[tool]") for t in self.tools] + [
-            (t, "[source]") for t in self.terms
-        ]
+        replacements = [(t, "[tool]") for t in self.tools]
+        replacements += [(t, "[source]") for t in self.terms]
         for term, token in sorted(replacements, key=lambda r: len(r[0]), reverse=True):
             pattern = rf"(?<![\w]){re.escape(term)}(?![\w])"
             text = re.sub(pattern, token, text, flags=re.IGNORECASE)
@@ -126,12 +114,8 @@ class _Boolean(_Item):
     value: bool | None
 
 
-ITEMS: Mapping[str, type[_Item]] = {
-    "value": _Value,
-    "set": _List,
-    "ranked_list": _List,
-    "boolean": _Boolean,
-}
+ITEMS: dict[str, type[_Item]] = {"value": _Value, "set": _List}
+ITEMS |= {"ranked_list": _List, "boolean": _Boolean}
 
 
 @dataclass(frozen=True)
@@ -145,13 +129,7 @@ class Extraction:
 
 
 def _not_given(fact: Fact) -> KeyValue | None:
-    match fact.type:
-        case "boolean":
-            return False
-        case "set":
-            return []
-        case _:
-            return None
+    return False if fact.type == "boolean" else [] if fact.type == "set" else None
 
 
 def _quoted(item: _Item, fact: Fact, answer: str) -> bool:
@@ -220,9 +198,8 @@ class Extractor:
             response, tries = self._create(content, output_format)
             calls += tries
             usage.add(response.usage)
-            text = "".join(
-                b.get("text", "") for b in response.content if b.get("type") == "text"
-            )
+            blocks = [b for b in response.content if b.get("type") == "text"]
+            text = "".join(b.get("text", "") for b in blocks)
             values, failed = _read(text, facts, reply, scrubbed)
             if not failed:
                 break

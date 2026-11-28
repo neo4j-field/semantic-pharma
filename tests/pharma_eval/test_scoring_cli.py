@@ -5,18 +5,19 @@ from dataclasses import asdict, replace
 from pathlib import Path
 
 import pytest
+import yaml
 
 from pharma_eval.agent.config import ConfigError
 from pharma_eval.agent.fakes import FAKE_USAGE
 from pharma_eval.records import CONTEXT_TOO_LONG, append_run
 from pharma_eval.scoring import cli as score_cli
 from pharma_eval.scoring.cli import main as score_main
-from pharma_eval.scoring.report import Tags, question_tags
+from pharma_eval.scoring.report import question_tags
 from pharma_eval.scoring.scores import read_jsonl, write_jsonl
 from pharma_eval.scoring.scoring_files import load_key_with_manifest
 from pharma_semantic.shared.cli_common import EXIT_CONFIG, EXIT_INFRA, EXIT_OK
 
-from .scores_fixtures import _record
+from .scores_fixtures import TAGS, _record
 from .test_extract import _LLM, GOOD, OUTAGE
 from .test_scores_report import _schema_files
 
@@ -46,15 +47,23 @@ def test_a_bad_key_never_shows_a_value(tmp_path: Path, doc: object, named: str) 
     assert caught.value.__cause__ is None and caught.value.__suppress_context__
 
 
-@pytest.mark.parametrize(
-    "bad", ["skill: C1", "w_answerable: true", "w_answerable: true\nskill: 1"]
-)
-def test_question_tags_need_both_tags(tmp_path: Path, bad: str) -> None:
-    (tmp_path / "Q1.yaml").write_text("w_answerable: true\nskill: C1")
-    want = {"Q1": Tags(w_answerable=True, skill="C1")}
-    assert question_tags(tmp_path, ["Q1"]) == want
-    (tmp_path / "Q1.yaml").write_text(bad)
-    with pytest.raises(ConfigError, match="w_answerable or skill is missing"):
+TAGGED = "w_answerable skill skill platforms platforms platforms hop_count author "
+TAGGED += "hop_count tool_shaped tool_shaped file file"
+BAD = [None, None, 1, "fabric", [], ["aws"], 5, "AI", True, None, "yes", "", "[a]"]
+
+
+@pytest.mark.parametrize(("tag", "bad"), [*zip(TAGGED.split(), BAD, strict=True)])
+def test_question_tags_need_every_tag(tmp_path: Path, tag: str, bad: object) -> None:
+    """S01 has a null tool_shaped. A bad of None leaves the tag out. A bad file
+    text that is empty or a list is not a mapping."""
+    good = TAGS["S01"].model_dump(mode="json")
+    (tmp_path / "Q1.yaml").write_text(yaml.safe_dump(good))
+    assert question_tags(tmp_path, ["Q1"]) == {"Q1": TAGS["S01"]}
+    doc = {k: v for k, v in good.items() if k != tag}
+    doc |= {} if bad is None else {tag: bad}
+    text = str(bad) if tag == "file" else yaml.safe_dump(doc)
+    (tmp_path / "Q1.yaml").write_text(text)
+    with pytest.raises(ConfigError, match=rf"tags \['{tag}'\] are missing or wrong"):
         question_tags(tmp_path, ["Q1"])
 
 
