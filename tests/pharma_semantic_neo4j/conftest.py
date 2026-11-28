@@ -4,8 +4,9 @@ The knowledge comes from the repo, the catalog and the imported reference rows f
 the shared test fixtures.
 
 ``FakeGraph`` stands in for Neo4j. It only accepts statements from the committed
-Cypher files, checks that every ``$parameter`` they use is passed, and answers
-reads from canned rows keyed by statement name.
+Cypher files, with any labels the load writes into their label slots, checks
+that every ``$parameter`` they use is passed, and answers reads from canned rows
+keyed by statement name.
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ from typing import Any
 import pytest
 
 from pharma_semantic.neo4j import cypher
-from pharma_semantic.neo4j.build import BuildInputs, build_plan
+from pharma_semantic.neo4j.build import LABEL_SLOT, BuildInputs, build_plan
 from pharma_semantic.neo4j.catalog import ManifestCatalogReader
 from pharma_semantic.neo4j.model import LoadPlan
 from pharma_semantic.shared.knowledge import KnowledgeBase, load_knowledge
@@ -103,8 +104,21 @@ def module_inputs(tmp_path_factory: pytest.TempPathFactory) -> BuildInputs:
     return make_inputs(tmp_path_factory.mktemp("layer"))
 
 
+def _slots(text: str) -> re.Pattern[str]:
+    """Match the load statement with a label written into each label slot."""
+    parts = LABEL_SLOT.split(text)
+    return re.compile(
+        "".join(
+            f"(?P<{p}>\\w+)" if i % 2 else re.escape(p) for i, p in enumerate(parts)
+        )
+    )
+
+
 class FakeGraph:
-    """A ``Graph`` that checks statements and answers reads from canned rows."""
+    """A ``Graph`` that checks statements and answers reads from canned rows.
+
+    Each call records its parameters plus the labels written into the statement's
+    label slots, keyed by slot name."""
 
     def __init__(self, rows: Mapping[str, Any] | None = None) -> None:
         """``rows`` maps a statement name to a list of rows or to a function of
@@ -114,12 +128,20 @@ class FakeGraph:
         self._names = {
             text: name for (_, name), text in cypher.all_statements().items()
         }
+        self._load = {
+            name: _slots(text)
+            for name, text in cypher.load_file(cypher.LOAD_FILE).items()
+        }
 
     def _record(self, query: str, params: Mapping[str, Any] | None) -> str:
-        name = self._names.get(query)
-        assert name is not None, f"statement is not in semantic/neo4j:\n{query}"
         given = dict(params or {})
         missing = set(_PARAM.findall(query)) - given.keys()
+        name = self._names.get(query)
+        for load_name, slots in self._load.items():
+            if name is None and (match := slots.fullmatch(query)):
+                name = load_name
+                given |= match.groupdict()
+        assert name is not None, f"statement is not in semantic/neo4j:\n{query}"
         assert not missing, f"{name} is missing parameters {sorted(missing)}"
         self.calls.append((name, given))
         return name

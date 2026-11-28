@@ -8,9 +8,9 @@ import re
 import pytest
 
 from pharma_semantic.neo4j import cypher
-from pharma_semantic.neo4j.build import apply_schema, load
+from pharma_semantic.neo4j.build import apply_schema, load, with_labels
 from pharma_semantic.neo4j.cypher import SUPERSEDED_CONSTRAINTS
-from pharma_semantic.neo4j.model import NODE_KEYS, LoadPlan
+from pharma_semantic.neo4j.model import NODE_KEYS, LoadPlan, PlanError
 
 from .conftest import FakeGraph
 
@@ -76,6 +76,15 @@ def test_load_uses_only_committed_statements(plan: LoadPlan) -> None:
     first_rel = next(i for i, (n, _) in enumerate(graph.calls) if n.startswith("rel_"))
     assert all(not n.startswith("rel_") for n, _ in graph.calls[:first_rel])
     assert graph.calls[0][0].startswith("drop_constraint_")
+
+
+def test_load_writes_only_declared_labels_into_the_text() -> None:
+    text = cypher.query(cypher.LOAD_FILE, "rel_id_name")
+    filled = with_labels(text, {"start": "Concept", "end": "Metric"})
+    assert "(a:Concept {id: row.start})" in filled
+    assert "(b:Metric {name: row.end})" in filled and "$($type)" in filled
+    with pytest.raises(PlanError, match="undeclared"):
+        with_labels(text, {"start": "Concept", "end": "Metric) DETACH DELETE (x"})
 
 
 def test_schema_drops_superseded_constraints_before_creating_any() -> None:

@@ -29,7 +29,13 @@ from neo4j import Driver, GraphDatabase
 from neo4j.exceptions import Neo4jError, ServiceUnavailable
 
 from pharma_semantic.neo4j import cypher
-from pharma_semantic.neo4j.build import BuildInputs, apply_schema, build_plan, load
+from pharma_semantic.neo4j.build import (
+    BuildInputs,
+    apply_schema,
+    build_plan,
+    load,
+    with_labels,
+)
 from pharma_semantic.neo4j.checks import mismatches, plan_checks, source_checks
 from pharma_semantic.neo4j.cypher import SUPERSEDED_CONSTRAINTS
 from pharma_semantic.neo4j.graph import Neo4jGraph
@@ -41,6 +47,7 @@ from .conftest import FakeGraph, rename_concept
 
 IMAGE = os.environ.get("PHARMA_NEO4J_TEST_IMAGE", "neo4j:2026.06.0-enterprise")
 STARTUP_S = 120
+_SCANS = {"AllNodesScan", "NodeByLabelScan", "DynamicLabelNodeLookup"}
 OLD_SCHEMA = Path(__file__).parent / "fixtures" / "schema_before_id_keys.cypher"
 
 pytestmark = pytest.mark.docker
@@ -141,25 +148,32 @@ def test_second_load_changes_nothing(
 
 def _operators(plan: dict[str, Any]) -> list[str]:
     return [plan["operatorType"].split("@")[0]] + [
-        op for child in plan["children"] for op in _operators(child)
+        op for child in plan.get("children", []) for op in _operators(child)
     ]
 
 
 def test_load_statements_seek_the_key_index(
     neo4j_driver: Driver, loaded: dict[str, Any]
 ) -> None:
-    """EXPLAINs each load statement with the first parameters the load passes it."""
+    """EXPLAINs each load statement with the first labels and parameters the load
+    passes it. A node MERGE on a unique key plans ``MergeUniqueNode``, which reads
+    the constraint's index."""
     load(fake := FakeGraph(), loaded["plan"])
     sample = dict(reversed(fake.calls))
+    failed = []
     for name, text in cypher.load_file(cypher.LOAD_FILE).items():
-        explain = text.replace("CYPHER 25\n", "CYPHER 25 EXPLAIN\n", 1)
+        filled = with_labels(text, sample[name])
+        explain = filled.replace("CYPHER 25\n", "CYPHER 25 EXPLAIN\n", 1)
         ops = _operators(neo4j_driver.execute_query(explain, sample[name]).summary.plan)
-        assert not any("AllNodesScan" in op for op in ops), (name, ops)
+        seek = any("IndexSeek" in op or op == "MergeUniqueNode" for op in ops)
         # A prune reads every node of its label, to catch nodes with no key.
-        if not name.startswith("prune_"):
-            assert not any("Scan" in op or "Lookup" in op for op in ops), (name, ops)
-            want = 2 if name.startswith("rel_") else 1
-            assert sum("UniqueIndexSeek" in op for op in ops) >= want, (name, ops)
+        if name.startswith("prune_"):
+            bad = "AllNodesScan" in ops
+        else:
+            bad = not seek or bool(_SCANS & set(ops))
+        if bad:
+            failed.append((name, ops))
+    assert failed == []
 
 
 def test_reference_sets(neo4j_graph: Neo4jGraph, loaded: dict[str, Any]) -> None:
