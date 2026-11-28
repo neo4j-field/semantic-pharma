@@ -69,7 +69,7 @@ The script pins no Codex version, and each event log starts with the version tha
 
 ## Lead
 
-The lead runs Claude `opus` at effort `high`, in `dontAsk` mode with project settings only. The launch script starts `claude` directly, with no ug, through `/usr/bin/env -u VIRTUAL_ENV -u PHARMA_ENV_FILE`, so no subagent's `uv run` sees the lead's `.venv` and no inherited `PHARMA_ENV_FILE` reaches the lead. The lead uses the operator's own Claude login. Codex runs directly, with no ug. Live checks read the two benchmark IDs from `/Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-scratch/b2-live.env`, which the launch names in `PHARMA_ENV_FILE` when it exists. The user writes that file outside git, and no agent reads it.
+The lead runs Claude `opus` at effort `high`, in `dontAsk` mode with project settings only. The launch script starts `claude` directly, with no ug, through `/usr/bin/env -u VIRTUAL_ENV -u PHARMA_ENV_FILE`, so no subagent's `uv run` sees the lead's `.venv` and no inherited `PHARMA_ENV_FILE` reaches the lead. The lead uses the operator's own Claude login. Codex runs directly, with no ug. Live checks read three settings from `/Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-scratch/b2-live.env`: the two benchmark IDs `DATABRICKS_WAREHOUSE_ID` and `PHARMA_GENIE_SPACE_ID`, and `DATABRICKS_CONFIG_PROFILE`. The launch names that file in `PHARMA_ENV_FILE` when it exists. The user writes that file outside git, and no agent reads it.
 
 ## Managed settings file
 
@@ -77,7 +77,7 @@ Claude loads the OS-managed file `/Library/Application Support/ClaudeCode/manage
 
 ## Line budgets
 
-The fast-check script holds these per-package budgets in Python lines. A package fails when its count rises and ends over its budget. The budgets add up to 20,000 source lines and 14,000 test lines. The scripts package has no source or test budget. A branch that adds source lines may add at most 1.2 test lines per source line.
+The fast-check script holds these per-package budgets in Python lines. A package fails when its count rises and ends over its budget. The semantic test budget only warns. The budgets add up to 20,000 source lines and 14,000 test lines. The scripts package has no source or test budget. A branch that adds source lines may add at most 1.2 test lines per source line.
 
 | Package | Source budget | Test budget |
 |---|---|---|
@@ -116,7 +116,7 @@ The holdout questions and keys must not enter git while the benchmark runs. The 
 
 ## Pinned files
 
-Each line is `<sha256>  <path>`, with the path relative to the B2 worktree. The guard and kit tests `tests/scripts/test_b2_*.py` are not pinned. The guard still blocks edits to them. The live scripts other than `scripts/live/guard.py` are not pinned, because their bodies merge later under review.
+Each line is `<sha256>  <path>`, with the path relative to the B2 worktree. Only `.claude/`, `.github/`, `CLAUDE.md`, `scripts/b2/codex-run.sh` and `scripts/live/guard.py` are pinned. This file is not in its own table, but the guard and settings treat it as pinned too. The guard blocks Bash writes to these files, and the settings deny the edit tool on them. The other kit scripts under `scripts/b2/`, the kit tests `tests/scripts/test_b2_*.py` and the other live scripts are not pinned. They change only under review.
 
 ```
 6c4ce759d8bf186e6e8c61c140b1e6be76e7215e6221252ef792dd068ca21a41  CLAUDE.md
@@ -133,14 +133,6 @@ cb0c4d0a3071e607190d863daba92ff20ffc7b3962a4333f183a6252cbe33a0b  .claude/agents
 214e1220ec6f3122722adbf7b746917a850f9b1beb745f629a54a0755872eb2f  .claude/skills/no-emdash/SKILL.md
 32fa5c5f59d67e872b054223781b2c65873a7823059835ebb75dd8d3efe9d062  .claude/skills/python-focus/SKILL.md
 445d94321082ae0772f84b8676262dbce2299d216c74ed79af5d2ed01d2551f1  .github/workflows/b2.yml
-b8c157b3da3816a24c7730089444432483e3c965c327a6e196040007b95a8f50  scripts/b2/codex-readcheck.sh
 5d72febf508e0780f7cf46cadf228a434b9f8a4a435f24b0ece8f6daa54d08a9  scripts/b2/codex-run.sh
-226864b18977c0f2db11f60b85308791a975048f9011dd975d9ad764bc266cf7  scripts/b2/ci_wait.py
-238dd44e607719efa885213721d1e15771c4e90febb4a8051a817b676b6e5360  scripts/b2/duck.py
-f3696ed53b65774d21ba49a71bb158019c7c8ce153c6db729f79c3d15c50bf29  scripts/b2/fast_checks.py
-426cabb883d3904ab21636b46a0d2bdbe269f5c8d8f6d3f07a981ec8ca9ff937  scripts/b2/launch.py
-c79e82aa0c80b0d19b8b4e7f73b275b846465902b7e3fcfe364fb1045b2f10e9  scripts/b2/wait_b1.py
-7c050677515206d4cd80805d16421a1b72a94d6e6e12bf6195ecb6478ffaa8c3  scripts/b2/watcher.py
-9a931feb5e1779a32f7670c25871791e0239a97c55a39b35a41af61abeb9b8b3  scripts/b2/worktree.py
 f3b6eaf83ae898916fe451053df6f51e79ce17506ce7885da381cb7d575ef078  scripts/live/guard.py
 ```
