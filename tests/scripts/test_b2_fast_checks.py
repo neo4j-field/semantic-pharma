@@ -114,15 +114,25 @@ FENCE_CASES = [
     ("docs/b2/inputs/x/data.csv", True),
     ("docs/b2/other.md", True),
     ("src/pharma_infra/core/sql.py", True),
-    ("pyproject.toml", False),
-    ("uv.lock", True),
+]
+
+# (dependency file, its diff, outside the fence)
+DEPENDENCY_CASES = [
+    ("pyproject.toml", "--- a\n+++ b\n-old = 1\n", False),
+    ("uv.lock", "+new = 1\n", True),
+    ("pyproject.toml", '+    "certifi",\n', False),
+    ("uv.lock", '+    { name = "certifi" },\n+    { name = "certifi" },\n', False),
+    ("pyproject.toml", '+    "certifi",\n+    "httpx",\n', True),
+    ("uv.lock", '-version = "0.28.1"\n+version = "0.28.2"\n', True),
 ]
 
 
-@pytest.mark.parametrize(("path", "outside"), FENCE_CASES)
-def test_fence(path: str, outside: bool) -> None:
-    diffs = {"pyproject.toml": "--- a\n+++ b\n-old = 1\n", "uv.lock": "+new = 1\n"}
-    failures = fc.fence_failures([path], fc.brief_paths(BRIEF), diffs)
+@pytest.mark.parametrize(
+    ("path", "diff", "outside"),
+    [(path, "", outside) for path, outside in FENCE_CASES] + DEPENDENCY_CASES,
+)
+def test_fence(path: str, diff: str, outside: bool) -> None:
+    failures = fc.fence_failures([path], fc.brief_paths(BRIEF), {path: diff})
     assert bool(failures) is outside
 
 

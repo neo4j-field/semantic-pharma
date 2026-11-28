@@ -54,7 +54,7 @@ def test_every_arm_reads_supply_demo_and_the_auditor_flags_none(
 # the committed layers. test_committed_compile and
 # test_cypher check the arm D build and the hand-written arm N statements.
 ARM_D_LAYER = "sha256:8144eea18f7b59a46ce8f0bf4d6fd820d69a4788a8f8b6a083873fe96f522af4"
-ARM_N_LAYER = "86ab8d2a24a421739b029c4e25d8a2d04429347da6fc1a1a55963a9c2ebe0c2d"
+ARM_N_LAYER = "9a8b89dbb596972fe8b0d04dd88b0c9bcad81c2c692284fb2d295fc4e3996ba8"
 
 
 def test_the_fence_leaves_the_arm_d_and_n_layers_unchanged(root: Path) -> None:

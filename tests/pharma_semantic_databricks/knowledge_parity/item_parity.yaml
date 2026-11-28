@@ -24,9 +24,7 @@ main_text:
 # A pair that matches no missing item fails, so a fix removes its pairs.
 open_gaps:
   - {pattern: "concept_relationships:*", platform: databricks}
-  - {pattern: "concept_relationships:*", platform: neo4j}
   - {pattern: "join_paths:*", platform: databricks}
-  - {pattern: "join_paths:*", platform: neo4j}
   - {pattern: "platforms:*", platform: databricks}
   - {pattern: "platforms:*", platform: neo4j}
   - {pattern: "roles:*", platform: databricks}

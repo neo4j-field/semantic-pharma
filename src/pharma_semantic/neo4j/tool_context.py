@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-from datetime import date
 from typing import Any
 
 from pharma_semantic.neo4j.graph import Row
@@ -11,18 +10,6 @@ from pharma_semantic.shared.knowledge import (
     metric_guidance,
     restricts_table,
 )
-
-
-def _iso(value: object) -> str | None:
-    if value is None:
-        return None
-    iso_format = getattr(value, "iso_format", None)
-    if callable(iso_format):
-        return str(iso_format())
-    if isinstance(value, date):
-        return value.isoformat()
-    return str(value)
-
 
 CONTEXT_LIMIT = 8
 DECISION_LIMIT = 3
@@ -209,6 +196,16 @@ def guided(metric: Row) -> dict[str, Any]:
     return {**metric, "guidance": metric_guidance(metric["status"], variant_of)}
 
 
+def concept_entry(concept: Row) -> dict[str, Any]:
+    """The concept row with guided metrics and each relationship as one sorted
+    ``"<source> <TYPE> <target>"`` string."""
+    return {
+        **concept,
+        "metrics": [guided(m) for m in concept["metrics"]],
+        "relationships": sorted(map(" ".join, concept["relationships"])),
+    }
+
+
 def context_policies(
     policies: list[Row], tables: list[dict[str, Any]], role: str
 ) -> list[dict[str, Any]]:
@@ -299,7 +296,8 @@ def rank_decisions(
                     "question": d["question"],
                     "answer": d["answer"],
                     "role": d["role"],
-                    "when": _iso(d["when"]),
+                    # Neo4j and Python dates print as ISO text.
+                    "when": None if d["when"] is None else str(d["when"]),
                     "artifacts_used": d["used"],
                     "shared_artifacts": shared_artifacts,
                     "sql": d["sql"],

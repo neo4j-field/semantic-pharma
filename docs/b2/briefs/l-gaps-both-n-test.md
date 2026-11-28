@@ -40,6 +40,7 @@ size estimate: 80 changed lines
 ## Rulings already made
 
 - **Split, at 18:42:55Z:** See the split ruling in `docs/b2/briefs/l-gaps-both-n.md`. This branch changes no file outside its paths.
+- **PlanGraph placeholder, at 18:54:19Z:** The merged source half left one `"relationships": []` line in the `PlanGraph` fake, because `concept_entry` needs the key. Replace that line with the real rows. Do not add a second key.
 - **Other pairs stay:** Remove only the two `neo4j` pairs. The `databricks` pairs for the same kinds stay for `l-gaps-both-d`. The `platforms`, `roles`, `standards`, `teams` and `warehouse_metadata` pairs stay.
 - **No change to the item test:** `test_item_parity.py` stays as it is.
 - **Offline:** Add no live call, recorded or not.

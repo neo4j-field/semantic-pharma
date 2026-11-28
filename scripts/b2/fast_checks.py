@@ -38,7 +38,7 @@ that package cuts lines.
   audit log and blocked.md, docs/b2/briefs/ and the builder input files in
   docs/b2/inputs/ belong to the lead, so no branch may change them.
   pyproject.toml and uv.lock may change only to remove lines, which is how a
-  dependency removal looks.
+  dependency removal looks, or to add lines that name an approved dependency.
 
 The full block goes to .fast-checks.txt. Its top says which commit was checked,
 whether the tree was clean, and on a diff run the lines the branch adds and
@@ -75,6 +75,8 @@ LEAD_BRANCH = "b2"
 BUILDER_PREFIX = "wp/"
 TEST_RATIO = 1.2
 DEPENDENCY_FILES = ("pyproject.toml", "uv.lock")
+# The user approved certifi as a declared dependency in the BLK-18 ruling.
+APPROVED_DEPENDENCY_ADDS = ("certifi",)
 NEVER_FENCED = (
     "docs/plans/fix-benchmarking-plan.md",
     "docs/b2/approval.md",
@@ -280,8 +282,12 @@ def covered(path: str, allowed: str) -> bool:
 
 
 def gains_lines(diff: str) -> bool:
-    lines = diff.splitlines()
-    return any(ln.startswith("+") and not ln.startswith("+++") for ln in lines)
+    """Whether the diff adds a line that names no approved dependency."""
+    approved = [f'"{name}"' for name in APPROVED_DEPENDENCY_ADDS]
+    added = [ln for ln in diff.splitlines() if ln.startswith("+")]
+    return any(
+        not ln.startswith("+++") and not any(a in ln for a in approved) for ln in added
+    )
 
 
 def fence_failures(
