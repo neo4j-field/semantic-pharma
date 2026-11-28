@@ -37,9 +37,10 @@ src/pharma_semantic/neo4j/tools.py
 src/pharma_semantic/neo4j/cli.py
 semantic/neo4j/
 tests/pharma_semantic_neo4j/
-tests/pharma_semantic_databricks/conftest.py
 pyproject.toml
 ```
+
+At 11:14:15Z `tests/pharma_semantic_databricks/conftest.py` moved to `wp/x-dbx-governance`. Its fake runner uses only `cypher.all_statements()` and `LoadPlan`, and both stay. If this branch still needs a change there, stop and report it.
 
 `pyproject.toml` may only lose the per-file ruff ignore line of a deleted or changed file, which the fence allows. `tests/pharma_semantic_neo4j/test_arm_neutral_text.py` and `test_integration_docker.py` are protected: you may change their imports and add rule 6's test, and you may not delete a test in them.
 
