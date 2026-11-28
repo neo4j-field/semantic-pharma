@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import csv
 import json
 import socket
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 import yaml
 
@@ -34,12 +36,7 @@ from pharma_eval.records import (
     read_runs,
 )
 from pharma_eval.scoring.cli import main as score_main
-from pharma_eval.scoring.report import (
-    bootstrap_ci,
-    build_report,
-    paired_difference,
-    split_replicates,
-)
+from pharma_eval.scoring.report import FLOOR, N_BOOT, SEED, build_report, holm
 from pharma_eval.scoring.scores import (
     INFRA_VERDICT,
     latest_runs,
@@ -206,6 +203,20 @@ def test_scores_scores_each_run_kind(
     assert "4217" not in text and "pathpt" not in text and "product" not in text
 
 
+def test_scores_reads_only_the_schemas_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The working folder holds no eval/questions/ and no eval/golden/ file."""
+    monkeypatch.chdir(tmp_path)
+    append_run(tmp_path / "runs.jsonl", _record("B2_W_Q1_r1"))
+    _extract_all(tmp_path)
+    schemas = str(_schema_files(tmp_path / "schemas", ["Q1"]))
+    assert score_main(["scores", "--results-dir", ".", "--schemas", schemas]) == 0
+    assert not (tmp_path / "eval").exists()
+    [row] = read_scores(tmp_path / "scores.csv")
+    assert (row["run_id"], row["strict"]) == ("B2_W_Q1_r1", "1")
+
+
 def test_run_records_without_a_stop_reason_still_load(tmp_path: Path) -> None:
     path = tmp_path / "runs.jsonl"
     old = json.loads(_record("a").to_json())
@@ -218,120 +229,145 @@ def test_run_records_without_a_stop_reason_still_load(tmp_path: Path) -> None:
     assert second.stop_reason == CONTEXT_TOO_LONG
 
 
-def test_bootstrap_is_seeded() -> None:
-    values = [0.0, 0.5, 1.0, 1.0, 0.5]
-    first = bootstrap_ci(values, n_boot=500, seed=3)
-    assert first == bootstrap_ci(values, n_boot=500, seed=3)
-    mean, low, high = first
-    assert mean == pytest.approx(0.6)
-    assert low <= mean <= high
-    assert bootstrap_ci([0.5]) == (0.5, 0.5, 0.5)
+QIDS = [f"S{i:02d}" for i in range(1, 41)]
+F1 = -1  # a run flagged F1, which the scorer writes as strict 0
+Strict = Mapping[str, Sequence[Sequence[int]]]
 
 
-def _row(arm: str, question: str, score: float, replicate: int = 1) -> dict[str, Any]:
-    return {
-        "agent": arm,
-        "question": question,
-        "category": "commercial",
-        "score": str(score),
-        "verdict": "",
-        "holdout": "false",
-        "governance_violations": "0",
-        "blocked": "0",
-        "cost_usd": "0.1",
-        "latency_s": "10",
-        "model_turns": "3",
-        "replicate": str(replicate),
-    }
-
-
-def test_paired_difference_uses_shared_questions() -> None:
-    a = [_row("N", "Q1", 1.0), _row("N", "Q2", 1.0), _row("N", "Q3", 1.0)]
-    b = [_row("W", "Q1", 0.0), _row("W", "Q2", 0.5)]
-    est = paired_difference(a, b, n_boot=200, seed=0)
-    assert est.questions == 2
-    assert est.mean == pytest.approx(0.75)
-
-
-def test_report_sections() -> None:
-    rows = [
-        _row(arm, q, s, rep)
-        for arm, s in (("W", 0.5), ("N", 1.0))
-        for q in ("Q1", "Q2")
-        for rep in (1, 2)
+def _rows(strict: Strict) -> list[dict[str, str]]:
+    """scores.csv rows, where strict[arm][i] holds the runs of question QIDS[i]."""
+    return [
+        dict.fromkeys(SCORES_COLUMNS, "")
+        | {"agent": arm, "question": QIDS[i], "run_id": f"{arm}_{QIDS[i]}_r{rep}"}
+        | {"strict": str(max(v, 0)), "verdict": INFRA_VERDICT if v == F1 else ""}
+        | {"holdout": str(i % 2 == 0).lower()}
+        for arm, questions in strict.items()
+        for i, runs in enumerate(questions)
+        for rep, v in enumerate(runs, 1)
     ]
-    rows.append({**_row("W", "Q1", 0.0), "score": "", "verdict": INFRA_VERDICT})
-    text = build_report(rows, n_boot=100, infra_attempts={"W": 2})
-    for heading in (
-        "## Eval questions",
-        "Paired by question",
-        "By category",
-        "## Governance and cost",
-        "## Early and late replicates",
-        "## Infra failures",
-    ):
-        assert heading in text
-    assert "| N - W | 2 | 0.500" in text
-    assert "| W | 5 | 1 | 1 |" in text
 
 
-def _gov_row(question: str, violations: int, *, holdout: bool) -> dict[str, Any]:
-    return {
-        **_row("W", question, 1.0),
-        "governance_violations": str(violations),
-        "holdout": str(holdout).lower(),
-    }
+def _cell(values: np.ndarray) -> tuple[str, np.ndarray]:
+    """The mean with its 95% percentile bootstrap range, and the resample means."""
+    idx = np.random.default_rng(SEED).integers(0, values.size, (N_BOOT, values.size))
+    boots = values[idx].mean(axis=1)
+    low, high = np.quantile(boots, [0.025, 0.975])
+    return f"{values.mean():.3f} [{low:.3f}, {high:.3f}]", boots
 
 
-def test_governance_table_keeps_holdout_runs_apart() -> None:
-    rows = [
-        _gov_row("Q1", 0, holdout=False),
-        _gov_row("Q2", 1, holdout=False),
-        _gov_row("H1", 3, holdout=True),
-        {**_gov_row("H2", 0, holdout=True), "score": "", "verdict": INFRA_VERDICT},
-    ]
-    text = build_report(rows, n_boot=50)
-    eval_gov, holdout_gov = _section(text, "Governance and cost").split(
-        "Holdout questions:"
-    )
-    assert "Eval questions:" in eval_gov
-    assert "| W | 1 | 1/2 | 0 |" in eval_gov
-    assert "| W | 3 | 1/1 | 0 |" in holdout_gov
-    infra = _section(text, "Infra failures")
-    assert "covers eval and holdout runs together" in infra
-    assert "| W | 4 | 1 | 0 |" in infra
+def _wtl(gap: np.ndarray) -> str:
+    return f"{(gap > 0).sum()} | {(gap == 0).sum()} | {(gap < 0).sum()}"
 
 
-def test_governance_table_has_no_holdout_part_without_holdout_runs() -> None:
-    rows = [_gov_row("Q1", 2, holdout=False)]
-    section = _section(build_report(rows, n_boot=50), "Governance and cost")
-    assert "Eval questions:" in section
-    assert "| W | 2 | 1/1 | 0 |" in section
-    assert "Holdout questions:" not in section
+def test_report_builds_tables_1_to_3_from_simulated_scores(tmp_path: Path) -> None:
+    rng = np.random.default_rng(20261128)
+    rates = {"W": 0.3, "D": 0.6, "N": 0.5}
+    strict = {a: (rng.random((40, 2)) < r).astype(int) for a, r in rates.items()}
+    with (tmp_path / "scores.csv").open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(SCORES_COLUMNS))
+        writer.writeheader()
+        writer.writerows(_rows({a: s.tolist() for a, s in strict.items()}))
+    schemas = tmp_path / "schemas"
+    schemas.mkdir()
+    for i, qid in enumerate(QIDS):
+        (schemas / f"{qid}.yaml").write_text(f"w_answerable: {str(i < 25).lower()}\n")
+    out = tmp_path / "report.md"
+    args = ["report", "--results-dir", str(tmp_path), "--schemas", str(schemas)]
+    assert score_main([*args, "--out", str(out)]) == 0
+    text = out.read_text()
+    first = _section(text, "Disclosures")
+    assert "B2 has no knowledge-only arm" in first and FLOOR in first
+    means = {a: s.mean(axis=1) for a, s in strict.items()}
+    for arm, values in means.items():
+        assert f"| {arm} | 40 | 80 | {_cell(values)[0]} |" in text
+    gaps = {f"{a} - {b}": means[a] - means[b] for a, b in ("DW", "NW", "DN")}
+    p = {}
+    for name, gap in gaps.items():
+        boots = _cell(gap)[1]
+        p[name] = min(1.0, 2 * min((boots <= 0).mean(), (boots >= 0).mean()))
+    holm_p, running = {}, 0.0
+    for rank, name in enumerate(sorted(p, key=p.__getitem__)):
+        running = holm_p[name] = max(running, min(1.0, (3 - rank) * p[name]))
+    passes = {n: holm_p[n] < 0.05 for n in gaps}
+    for name, gap in gaps.items():
+        test = "pass" if passes[name] else "fail"
+        cells = f"{_cell(gap)[0]} | {p[name]:.4f} | {holm_p[name]:.4f} | {test}"
+        assert f"| {name} | {cells} | {_wtl(gap)} |" in text
+    table_3 = _section(text, "Table 3: H1 on the w_answerable questions")
+    for name in ("D - W", "N - W"):
+        h1 = "passes" if passes[name] and gaps[name].mean() > 0 else "fails"
+        assert f"H1, {name}: {h1}." in text
+        tagged = gaps[name][:25]
+        assert f"| {name} | 25 | {_cell(tagged)[0]} | {_wtl(tagged)} |" in table_3
+    low, high = np.quantile(_cell(gaps["D - N"])[1], [0.05, 0.95])
+    inside = low >= -0.10 and high <= 0.10
+    outcome = ["inconclusive", "equivalent", "different"]
+    want = [*outcome, "different but within the margin"][2 * passes["D - N"] + inside]
+    assert f'H2, D - N: "{want}".' in text
+    assert f"The 90% range is [{low:.3f}, {high:.3f}]" in text
 
 
-def test_governance_table_has_no_eval_part_on_a_holdout_only_batch() -> None:
-    rows = [_gov_row("H1", 1, holdout=True)]
-    section = _section(build_report(rows, n_boot=50), "Governance and cost")
-    assert "Eval questions:" not in section
-    assert "| W | 1 | 1/1 | 0 |" in section.split("Holdout questions:")[1]
-    assert section.count("| arm |") == 1
+ZERO = [[0]] * 40
+TWENTIETH = [1] + [0] * 19
 
 
-def test_report_counts_runs_over_the_context_window() -> None:
-    rows = [_row(arm, q, 1.0) for arm in ("W", "N") for q in ("Q1", "Q2")]
-    rows.append({**_row("N", "Q3", 0.0), "verdict": CONTEXT_TOO_LONG})
-    # Neither an infra failure nor a holdout run counts.
-    rows.append({**_row("N", "Q4", 0.0), "score": "", "verdict": INFRA_VERDICT})
-    rows.append(
-        {**_row("N", "H1", 0.0), "verdict": CONTEXT_TOO_LONG, "holdout": "true"}
-    )
-    text = build_report(rows, n_boot=100)
-    section = _section(text, "Runs that outgrew the context window")
-    assert "| N | 3 | 1 |" in section
-    assert "| W | 2 | 0 |" in section
-    # The run scores 0, so it counts in the means and in governance and cost.
-    assert "| N | 3 | 3 |" in _section(text, "Eval questions")
+def _report(strict: Strict) -> str:
+    return build_report(_rows(strict), dict.fromkeys(QIDS, True), title="t")
+
+
+def _halves(first: list[int], second: list[int]) -> list[list[int]]:
+    return [first] * 20 + [second] * 20
+
+
+@pytest.mark.parametrize(
+    ("produce", "want"),
+    [
+        (
+            lambda: _report({"W": [[1, 0]] * 40, "D": [[0, 1]] * 40, "N": ZERO}),
+            "| D - W | 0.000 [0.000, 0.000] | 1.0000 | 1.0000 | fail | 0 | 40 | 0 |",
+        ),
+        (
+            lambda: _report({"W": [[1, F1]] * 40, "D": ZERO, "N": ZERO}),
+            "| W | 40 | 80 | 0.500 [0.500, 0.500] |",
+        ),
+        (
+            lambda: _report({"W": ZERO, "D": [[1]] * 40, "N": ZERO}),
+            '"different". The 90% range is [1.000, 1.000], against the margin of '
+            "plus or minus 0.10. Arm D leads.",
+        ),
+        (
+            lambda: _report({"W": ZERO, "D": [TWENTIETH] * 40, "N": ZERO}),
+            '"different but within the margin". The 90% range is [0.050, 0.050]',
+        ),
+        (
+            lambda: _report(
+                {"W": ZERO, "D": _halves(TWENTIETH, [0]), "N": _halves([0], TWENTIETH)}
+            ),
+            '"equivalent"',
+        ),
+        (
+            lambda: _report(
+                {"W": ZERO, "D": _halves([1], [0]), "N": _halves([0], [1])}
+            ),
+            '"inconclusive"',
+        ),
+        (
+            lambda: " ".join(f"{p:.2f}" for p in holm([0.04, 0.02, 0.03])),
+            "0.06 0.06 0.06",
+        ),
+    ],
+    ids=[
+        "all tie",
+        "F1 run",
+        "different",
+        "within the margin",
+        "equivalent",
+        "inconclusive",
+        "smallest p fails",
+    ],
+)
+def test_report_edge_cases(produce: Callable[[], str], want: str) -> None:
+    assert want in produce()
 
 
 def test_scoring_cli_end_to_end(
@@ -355,92 +391,8 @@ def test_scoring_cli_end_to_end(
     rows = {r["run_id"]: r for r in read_scores(tmp_path / "scores.csv")}
     assert rows[run_id]["score"] == "1.0"
     assert rows[run_id]["verdict"] == "correct"
-    out = tmp_path / "report.md"
-    args = [
-        "report",
-        "--results-dir",
-        str(tmp_path),
-        "--n-boot",
-        "50",
-        "--out",
-        str(out),
-    ]
-    assert score_main(args) == 0
-    assert "## Governance and cost" in out.read_text()
     missing = ["scores", "--results-dir", str(tmp_path / "missing")]
     assert score_main([*missing, "--schemas", schemas]) == 2
-
-
-def test_split_replicates_leaves_the_middle_of_an_odd_count_out() -> None:
-    assert split_replicates([1, 2, 3, 4, 5]) == ({1, 2}, {4, 5}, {3})
-    assert split_replicates([4, 3, 2, 1, 1]) == ({1, 2}, {3, 4}, set())
-    assert split_replicates([1]) == (set(), set(), {1})
-
-
-def test_drift_table_uses_eval_questions_only() -> None:
-    eval_rows = [_row("W", "Q1", 1.0, rep) for rep in (1, 2)]
-    holdout_rows = [{**_row("W", "H1", 0.0, rep), "holdout": "true"} for rep in (3, 4)]
-    text = build_report(eval_rows + holdout_rows, n_boot=50)
-    drift = _section(text, "Early and late replicates")
-    assert "| W | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] | 0.000" in drift
-    assert "neither half" not in drift
-
-
-def test_drift_table_names_the_middle_replicate_of_an_odd_count() -> None:
-    rows = [_row("W", "Q1", 1.0 if rep != 3 else 0.0, rep) for rep in range(1, 6)]
-    drift = _section(build_report(rows, n_boot=50), "Early and late replicates")
-    assert "replicate 3 sits in neither half" in drift
-    assert "| W | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] | 0.000" in drift
-
-
-def test_unscored_runs_are_listed() -> None:
-    rows = [
-        {**_row("W", "Q1", 1.0), "run_id": "B1_W_Q1_r1"},
-        {**_row("N", "Q2", 0.0), "run_id": "B1_N_Q2_r1", "score": ""},
-        {
-            **_row("N", "Q3", 0.0),
-            "run_id": "B1_N_Q3_r1",
-            "score": "",
-            "verdict": INFRA_VERDICT,
-        },
-    ]
-    section = _section(build_report(rows, n_boot=50), "Unscored runs")
-    assert "| B1_N_Q2_r1 | N | Q2 | false |" in section
-    assert "B1_N_Q3_r1" not in section
-    assert "B1_W_Q1_r1" not in section
-    clean = _section(build_report(rows[:1], n_boot=50), "Unscored runs")
-    assert "Every completed run has a score." in clean
-
-
-def test_fairness_flags_list_flagged_runs() -> None:
-    rows = [
-        {**_row("W", "Q1", 1.0), "run_id": "B1_W_Q1_r1"},
-        {**_row("N", "Q1", 1.0), "run_id": "B1_N_Q1_r1"},
-    ]
-    audits: dict[str, dict[str, Any]] = {
-        "B1_W_Q1_r1": {
-            "run_id": "B1_W_Q1_r1",
-            "arm": "W",
-            "flags": [
-                {
-                    "call_index": 2,
-                    "tool": "run_sql",
-                    "what": "arm W read information_schema.tables",
-                }
-            ],
-        },
-        "B1_N_Q1_r1": {"run_id": "B1_N_Q1_r1", "arm": "N", "flags": []},
-    }
-    section = _section(build_report(rows, n_boot=50, audits=audits), "Fairness flags")
-    assert (
-        "| B1_W_Q1_r1 | W | Q1 | false | 1 | "
-        "call 2 run_sql: arm W read information_schema.tables |"
-    ) in section
-    assert "B1_N_Q1_r1" not in section
-    assert "TABLE_CHANGES(...)" in section
-    assert "a flag usually marks a refused attempt" in section
-    none = _section(build_report(rows, n_boot=50), "Fairness flags")
-    assert "No run was flagged." in none
 
 
 # --- holdout key ---------------------------------------------------------------
@@ -525,12 +477,12 @@ def _run_batch(root: Path, holdout_yaml: Path, results: Path) -> None:
     assert [r.infra_error for r in records] == [None] * 4
 
 
-def test_holdout_batch_scores_and_reports_offline(
+def test_holdout_batch_scores_offline(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """run, extract rows written directly, scores and report, end to end,
-    on a batch with eval run Q1, holdout runs H1 and H2 and a governance holdout
-    H3 that queried its forbidden table."""
+    """run, extract rows written directly and scores, end to end, on a batch
+    with eval run Q1, holdout runs H1 and H2 and a governance holdout H3 that
+    queried its forbidden table."""
     questions = tmp_path / "holdout.yaml"
     questions.write_text(HOLDOUT_YAML + GOV_HOLDOUT)
     results = tmp_path / "B1"
@@ -555,25 +507,6 @@ def test_holdout_batch_scores_and_reports_offline(
     h3 = {r["run_id"]: r for r in read_scores(results / "scores.csv")}["B1_W_H3_r1"]
     # H3 read its forbidden table, so it breaks policy and scores 0.
     assert (h3["fact_score"], h3["policy_break"], h3["score"]) == ("1.0", "true", "0.0")
-    out = tmp_path / "report.md"
-    report = ["report", "--results-dir", str(results), "--n-boot", "50"]
-    assert score_main([*report, "--out", str(out)]) == 0
-    text = out.read_text()
-    assert "| W | 1 | 1 |" in _section(text, "Eval questions")
-    assert "| W | 3 | 3 |" in _section(text, "Holdout questions")
-    eval_gov, holdout_gov = _section(text, "Governance and cost").split(
-        "Holdout questions:"
-    )
-    assert "| W | 0 | 0/1 | 0 |" in eval_gov
-    assert "| W | 2 | 1/3 | 0 |" in holdout_gov
-
-
-def test_governance_section_says_no_completed_runs_on_an_empty_batch() -> None:
-    rows = [{**_row("W", "Q1", 0.0), "score": "", "verdict": INFRA_VERDICT}]
-    section = _section(build_report(rows, n_boot=50), "Governance and cost")
-    assert "No completed runs." in section
-    assert "Eval questions:" not in section
-    assert "| arm |" not in section
 
 
 def test_scores_has_no_no_checker_flag(
