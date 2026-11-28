@@ -16,10 +16,14 @@ The C-3 deploy refused before any call with `live deploy needs --var PAGE_OWNER_
 ## Paths
 
 ```paths
-src/pharma_semantic/databricks/cli.py
+src/pharma_semantic/databricks/
 tests/pharma_semantic_databricks/live_deploy/test_cli.py
 docs/runbooks/fabric-databricks.md
 ```
+
+**Split, at 19:06:07Z:** The first build at 392e95d failed two pinned checks: the semantic source budget, at +1 line over budget, and the test ratio, at 40 test lines for 1 source line. Pinned checks are not waived, so the work splits by path, as `l-gaps-both-n` did.
+- **This branch:** It keeps the `cli.py` pair and the runbook sentence. In a new commit, it restores `test_cli.py` to the merge base. Do not rewrite or force push. It pays for the new source line by removing one line under `src/pharma_semantic/databricks/` that nothing calls or that repeats other code. Name it in the report. The paths block widens to that folder for this removal only. The gate is a CLEAN fast check, so the branch adds no net source line and no test line.
+- **Second branch:** `wp/x-page-owner-env-test` carries the table-driven test from 392e95d, as `docs/b2/briefs/x-page-owner-env-test.md` gives it. It adds no source line.
 
 **Line budget:** About 3 lines of code. The pinned 1.2 test ratio applies. If the fast check fails a budget or the ratio, stop before you push and report the counts.
 

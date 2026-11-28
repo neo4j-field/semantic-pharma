@@ -31,6 +31,7 @@ DEV_QUESTIONS = REPO / "eval" / "questions" / "dev.yaml"
 COMMITTED = REPO / "semantic" / "databricks"
 
 Row = dict[str, Any]
+JOIN_PATH_FIELDS = ("description", "transform", "steps", "platforms")
 
 
 @pytest.fixture(scope="session")
@@ -158,6 +159,7 @@ class PlanGraph:
         metrics = self.nodes("Metric")
         models = self.nodes("SemanticModel")
         columns = self.nodes("Column")
+        paths = self.nodes("JoinPath")
         rows = []
         for name in params["names"]:
             if name not in keys:
@@ -209,7 +211,24 @@ class PlanGraph:
                         }
                         for t in self.ends("MAPPED_TO:Concept->Table", key)
                     ],
-                    "relationships": [],
+                    "join_paths": [
+                        {
+                            "name": j,
+                            **{k: paths[j][k] for k in JOIN_PATH_FIELDS},
+                            "max_depth": paths[j]["maxDepth"],
+                        }
+                        for j in sorted(
+                            {
+                                *self.starts("FROM_CONCEPT:JoinPath->Concept", key),
+                                *self.starts("TO_CONCEPT:JoinPath->Concept", key),
+                            }
+                        )
+                    ],
+                    "relationships": [
+                        [concepts[s]["name"], t, concepts[e]["name"]]
+                        for s, t, e in self.plan.concept_rels
+                        if key in (s, e)
+                    ],
                 }
             )
         return rows
