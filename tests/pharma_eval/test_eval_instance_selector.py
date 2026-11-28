@@ -48,20 +48,33 @@ def _assert_refused(err: str, value: str) -> None:
     assert value not in err
 
 
-@pytest.mark.parametrize("in_file", [False, True])
 @pytest.mark.parametrize("value", VALUES)
-def test_a_selector_in_the_shell_or_the_settings_file_is_refused_before_any_call(
+def test_a_selector_in_the_shell_is_refused_before_any_call(
     value: str,
-    in_file: bool,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    _env_file(tmp_path, monkeypatch, f"{INSTANCE_VAR}={value}\n" * in_file)
-    # setenv then delenv, so teardown removes the value load_settings copies in.
+    _env_file(tmp_path, monkeypatch, "")
     monkeypatch.setenv(INSTANCE_VAR, value)
-    if in_file:
-        monkeypatch.delenv(INSTANCE_VAR)
+    _block_live_calls(monkeypatch)
+    rc = eval_cli.main(["dry-run", "--results-dir", str(tmp_path / "out")])
+    assert rc == EXIT_CONFIG
+    _assert_refused(capsys.readouterr().err, value)
+    assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.parametrize("value", VALUES)
+def test_a_selector_in_the_settings_file_is_refused_before_any_call(
+    value: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _env_file(tmp_path, monkeypatch, f"{INSTANCE_VAR}={value}\n")
+    # setenv then delenv, so teardown removes the value load_settings copies in.
+    monkeypatch.setenv(INSTANCE_VAR, "")
+    monkeypatch.delenv(INSTANCE_VAR)
     _block_live_calls(monkeypatch)
     rc = eval_cli.main(["dry-run", "--results-dir", str(tmp_path / "out")])
     assert rc == EXIT_CONFIG

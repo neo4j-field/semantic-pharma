@@ -20,7 +20,7 @@ from pharma_eval.agent.runner import Runner
 from pharma_eval.records import Arm, Role, append_run, read_runs
 from pharma_semantic.shared.cli_common import EXIT_CONFIG, EXIT_INFRA, EXIT_OK
 
-from ._harness_fakes import ENDPOINTS, PHASE, SECRET, _passed_the_check, _plan
+from ._harness_fakes import ENDPOINTS, PHASE, SECRET, _plan
 from ._harness_fakes import no_credentials as no_credentials
 from ._harness_fakes import prepared_harness as prepared_harness
 from .scores_fixtures import _record
@@ -52,7 +52,7 @@ def test_run_checks_the_plan_and_the_manifest_before_any_backend(
     fields["run_setup"] = run_setup(cli.load_harness_config(Path()))
     manifest = Manifest.model_validate(fields).model_dump_json()
     (tmp_path / "m.json").write_text(manifest, encoding="utf-8")
-    monkeypatch.setattr(cli, "databricks_backend", _passed_the_check)
+    monkeypatch.delattr(cli, "databricks_backend")
     plan = _plan(tmp_path, **changes)
     assert bench.main(["run", "--plan", str(plan)]) == EXIT_CONFIG
     assert reason in capsys.readouterr().err.splitlines()[-1]

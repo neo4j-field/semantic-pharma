@@ -100,14 +100,6 @@ def _harness(root: Path) -> HarnessConfig:
     return load_harness_config(root / "eval/config/harness.yaml")
 
 
-class _PassedCheckError(Exception):
-    """Raised where cmd_run would build its first backend."""
-
-
-def _passed_the_check(endpoint: object) -> None:
-    raise _PassedCheckError
-
-
 QUESTIONS = Path(__file__).resolve().parents[2] / "eval/questions/questions.yaml"
 PHASE = {"name": "P0", "sections": ["a"], "questions": ["Q1"], "arms": ["W"]}
 PHASE |= {"seed": 7, "workers": 1, "cap_usd": 9}

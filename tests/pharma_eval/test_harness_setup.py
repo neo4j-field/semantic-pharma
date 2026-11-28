@@ -21,7 +21,9 @@ from pharma_eval.agent.config import (
     normalize_host,
 )
 from pharma_eval.agent.registry import ToolError
-from pharma_eval.agent.sql_backends import databricks_backend
+from pharma_eval.agent.sql_backends import (
+    databricks_backend,
+)
 from pharma_eval.questions import load_questions
 from pharma_eval.records import Role
 

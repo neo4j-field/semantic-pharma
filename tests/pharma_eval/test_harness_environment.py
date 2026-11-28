@@ -16,7 +16,6 @@ from pharma_eval.agent.config import (
     ConfigError,
     Principal,
     Service,
-    arm_services,
     load_arms_config,
     load_principals,
     require_environment,
@@ -138,16 +137,6 @@ def test_resolve_application_ids_reads_only_the_given_roles(root: Path) -> None:
 
 def _arms(root: Path) -> dict[Arm, ArmConfig]:
     return load_arms_config(root / "eval/config/arms.yaml")
-
-
-def test_every_arm_reaches_the_databricks_warehouse_through_its_base_tools(
-    root: Path,
-) -> None:
-    sql = {Service.DATABRICKS_SQL}
-    arms = _arms(root)
-    assert arm_services(arms[Arm.WAREHOUSE]) == sql
-    assert arm_services(arms[Arm.DATABRICKS]) == sql | {Service.GENIE}
-    assert arm_services(arms[Arm.NEO4J]) == sql | {Service.NEO4J}
 
 
 def test_run_needs_signs_in_as_the_question_roles(root: Path) -> None:

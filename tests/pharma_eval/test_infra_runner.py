@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import logging
-from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -20,10 +19,14 @@ from pharma_eval.agent.config import (
     load_principals,
 )
 from pharma_eval.agent.fakes import ScriptedLLM, text_response, tool_response, tool_use
-from pharma_eval.agent.infra import InfraError
+from pharma_eval.agent.infra import (
+    InfraError,
+)
 from pharma_eval.agent.registry import ToolContext, ToolError, ToolRegistry, ToolSpec
 from pharma_eval.agent.runner import Runner, RunSpec
-from pharma_eval.agent.sql_backends import closing_backends
+from pharma_eval.agent.sql_backends import (
+    closing_backends,
+)
 from pharma_eval.questions import load_questions
 from pharma_eval.records import Arm, read_runs
 from pharma_semantic.shared.tool_contract import Platform, ToolResult
@@ -190,20 +193,31 @@ class _Closer:
         self.closed = True
 
 
-@pytest.mark.parametrize("real", [ConfigError("the real error"), None])
 def test_a_backend_that_fails_to_close_keeps_the_real_error(
-    caplog: pytest.LogCaptureFixture, real: ConfigError | None
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """After an error or a clean run, a failed close is only logged."""
+    broken = _Closer(OSError("network is unreachable"))
     fabric = _Closer()
-    backends = {Platform.DATABRICKS: _Closer(OSError("reset")), Platform.FABRIC: fabric}
-    raises = pytest.raises(ConfigError, match="the real error")
+    backends = {Platform.DATABRICKS: broken, Platform.FABRIC: fabric}
     with (
         caplog.at_level(logging.WARNING, logger="pharma_eval.agent.sql_backends"),
-        raises if real else nullcontext(),
+        pytest.raises(ConfigError, match="the real error"),
         closing_backends(backends),
     ):
-        if real is not None:
-            raise real
+        raise ConfigError("the real error")
+    assert fabric.closed
+    assert "closing the databricks backend failed" in caplog.text
+
+
+def test_a_backend_that_fails_to_close_after_a_clean_run_is_only_logged(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    fabric = _Closer()
+    backends = {Platform.DATABRICKS: _Closer(OSError("reset")), Platform.FABRIC: fabric}
+    with (
+        caplog.at_level(logging.WARNING, logger="pharma_eval.agent.sql_backends"),
+        closing_backends(backends),
+    ):
+        pass
     assert fabric.closed
     assert "closing the databricks backend failed" in caplog.text
