@@ -6,6 +6,7 @@
 | wp/r-report-routes | R (B-9 part 6, report part 3a: tables 4, 5, 6 and 9) | docs/b2/briefs/r-report-routes.md | src/pharma_eval/scoring/report.py, cli.py, compare.py, scores.py and their tests | Brief pushed; builder starting | - | 0 |
 | wp/d-stale-docs | lead docs (stale command lines from the Later list) | docs/b2/briefs/d-stale-docs.md | docs/pipeline.md, walkthrough.md, evaluation.md, architecture.md, runbooks/local-dev.md, knowledge-layers.md, runbooks/eval-and-teardown.md (two report lines) | Brief pushed; builder starting | - | 0 |
 | wp/x-neo4j-load | X (B-10 row "Neo4j model": hand-written load statements) | docs/b2/briefs/x-neo4j-load.md | src/pharma_semantic/neo4j/ (model, cypher, build, checks, catalog, semantic, reference, snapshot, tools, cli), semantic/neo4j/, tests/pharma_semantic_neo4j/, tests/pharma_semantic_databricks/conftest.py, pyproject.toml (removals) | Brief pushed; builder starting. Merge waits on the Docker run (BLK-14) | - | 0 |
+| wp/x-dbx-governance | X (B-10 row "Databricks governance": hand-written `.sql`) | docs/b2/briefs/x-dbx-governance.md | src/pharma_semantic/databricks/governance.py, compile.py, semantic/databricks/governance/, semantic/databricks/sql/40 and 41, src/pharma_eval/agent/governance_check.py, src/pharma_eval/scoring/auditor.py, their tests, pyproject.toml (removals) | Brief pushed; builder starting | - | 0 |
 
 **Merged in O4:**
 - **`x-stage-mypy-o3`:** The src half of the Stage mypy fix merged at b2 a70dd89, from reviewed tip 6acbeb5, CI run 46135558453.
