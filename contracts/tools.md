@@ -128,7 +128,7 @@ For arms W and N, run_sql refuses a statement that reaches the semantic layer. A
 
 ## Arm N tools
 
-Arm N adds five knowledge-layer tools. Their inputs and outputs follow the original `tools.yaml` tools as the original agent B saw them.
+Arm N adds three knowledge-layer tools. The graph holds metadata only: the catalog, the shared knowledge and the imported reference sets, with no row from a warehouse table. Their inputs and outputs follow the original `tools.yaml` tools as the original agent B saw them.
 
 ### get_context
 
@@ -152,43 +152,6 @@ The tool matches the question and `focus` against each concept's name and its `s
 
 Policy text names no arm's tool, because both arms return the same text. POL-GOV-04's alternative points to the ratified replacement table. `get_context` reports each table's status and its replacement.
 
-### trace_supply_exposure
-
-Input:
-
-```json
-{"supplier_id": "SUP-014", "material_id": "optional RM id"}
-```
-
-Result:
-
-- **supplier:** The field echoes the supplier id. **material_filter:** The field echoes the material id or `null`.
-- **starting_materials:** The list holds `{material, name, qualified, alternates[{supplier, qualified}], single_source}`.
-- **finished_goods:** The list holds `{finished_good, product, ndc_dashed, ndc11, in_commercial_db, via_material, depth, example_path[]}`.
-- **finished_good_count:** The field counts finished goods. **ndc11_in_commercial_db:** The field counts the ones whose NDC11 matches a commercial product.
-- **single_source_materials_downstream:** The list holds single-source materials on the traced paths.
-- **approved_substitute_check:** The list holds `{brand, substitute, condition, substitute_also_constrained, rule}` for each affected brand with an approved substitute. `rule` is `"BR-SUB-01"`. The list is empty when no substitute applies.
-- **expired_bom_edges_ignored_count:** The field counts BOM edges out of the traced materials that were skipped because their validity dates have passed.
-
-Each list holds at most 200 entries. `meta.truncated` is true when any list was cut. The counts cover every finished good. A `material_id` the supplier does not supply is an error, such as `S-104 does not supply RM-999`.
-
-### get_lead_times
-
-Input:
-
-```json
-{"material_id": "RM-221", "finished_good": "FG-1001"}
-```
-
-Result:
-
-- **from_material** and **to_finished_good:** The fields echo the inputs.
-- **stages:** The list holds `{material, name, type, transit_days, make_days, qc_days, note, source, stage_days, cumulative_days}`. `source` names the system of record, such as `MES standard times`.
-- **total_days_from_arrival_to_dc:** The field holds the sum along the path.
-- **rule:** The field is `"BR-LEAD-01"`.
-
-An unknown material is an error. So is a `finished_good` whose material type is not `FG`, such as `CMP-310 is not a finished good (type COMPONENT)`.
-
 ### get_reference
 
 Input:
@@ -199,7 +162,11 @@ Input:
 
 The sets are `supply_contracts`, `dc_service_regions`, `list_prices`, `lead_times`, `approved_substitutes`, `prior_decisions`, `market_definition`, `reject_codes`, `channels`, `territories` and `ndc_crosswalk`.
 
-Result: a list of rows from the named set. With `key`, only rows whose key matches are returned. The key matches without regard to case, so `lacrivia` finds `LACRIVIA`. The sets and their fields are defined in `semantic/shared/knowledge/reference_sets.yaml`. The values come from the generator's `data/knowledge/` files.
+Result for an imported set (the first six): a list of rows from the named set. With `key`, only rows whose key matches are returned. The key matches without regard to case, so `lacrivia` finds `LACRIVIA`. The values come from the generator's `data/knowledge/` files.
+
+Result for a warehouse set (the last five): `{source, key, fields, join}`, with no rows. `source` is the table to query, `key` lists the key field, `fields` maps each field to the column it reads, and `join` is the join to a second table, or `null`. The agent queries the table with `run_sql`.
+
+The sets and their fields are defined in `semantic/shared/knowledge/reference_sets.yaml`.
 
 ### check_policy
 
@@ -262,4 +229,12 @@ A table in the read-only foreign catalog cannot hold UC comments. For such a tab
 
 ### UC function tools
 
-Arm D gets one tool per UC SQL function: `uc_trace_supply_exposure`, `uc_shortest_bom_path`, `uc_get_reference` and `uc_check_policy`. The first two run the certified queries in `semantic/shared/certified/`, one function per file. `uc_shortest_bom_path` takes `{"material_id": "RM-221", "finished_good": "FG-1001"}` and returns one row per stage of the shortest current BOM path, with the step, the material, its name and its type. Each other tool takes the same input shape as its arm N counterpart. Every tool's output is the function's result rows. `eval/config/arms.yaml` wires them.
+Arm D gets one tool per UC SQL function: `uc_trace_supply_exposure`, `uc_shortest_bom_path`, `uc_get_reference` and `uc_check_policy`. The first two run the certified queries in `semantic/shared/certified/`, one function per file. `uc_shortest_bom_path` takes `{"material_id": "RM-221", "finished_good": "FG-1001"}` and returns one row per stage of the shortest current BOM path, with the step, the material, its name and its type. `uc_trace_supply_exposure` takes the `trace_supply_exposure` input below. Each other tool takes the same input shape as its arm N counterpart. Every tool's output is the function's result rows. `eval/config/arms.yaml` wires them.
+
+### trace_supply_exposure
+
+Arm N no longer has this tool. Its input schema stays in `tool_contract.py`, because `uc_trace_supply_exposure` mirrors it:
+
+```json
+{"supplier_id": "SUP-014", "material_id": "optional RM id"}
+```

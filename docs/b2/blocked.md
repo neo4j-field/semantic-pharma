@@ -35,6 +35,13 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 - **What goes on meanwhile:** Every other track.
 - **Needs from the operator:** One choice. (a) Add `"duck"` to `_ALLOWED_IMPORTS` in `tests/scripts/test_b2_duck.py` and re-pin it, perhaps with the pending agent file re-pin. In the author view, `duck.py` sits beside the script. (b) Rule that the script must not import `duck`. Then the lead re-briefs the branch to read the parquet files with `duckdb` directly.
 
+### BLK-7 2026-11-28T06:33:53Z C-2 federation check refused: two settings are missing
+
+- **What happened:** `uv run python scripts/live/federation_check.py` at b2 00d28f3 exited 1 before any live call. The settings loader reported that `DATABRICKS_WAREHOUSE_ID` and `PHARMA_GENIE_SPACE_ID` are not set in the B2 worktree's env file. The lead never reads or names that file.
+- **Effect:** No warehouse query or Genie call ran, so the lead does not count this as the first failure of a live step. C-2 waits. C-3 waits on C-2 anyway.
+- **What goes on meanwhile:** Every offline track.
+- **Needs from the operator:** Set both variables in the B2 worktree's env file. Use the benchmark warehouse, never `1ad956697a680c71`, and the Genie space bound to it. Then tell the lead, and it runs the same command once more.
+
 ## Closed
 
 ### BLK-2 2026-11-28T00:30:50Z No session can edit `.pre-commit-config.yaml`

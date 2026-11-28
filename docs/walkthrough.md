@@ -187,15 +187,13 @@ This subpackage compiles the knowledge into the arm N graph, loads it into Neo4j
 - **cypher.py:** This module reads the named statements in `semantic/neo4j/*.cypher` and renders the schema and load files.
 - **catalog.py:** This module builds Database, Schema, Table and Column nodes for both platforms from the manifest.
 - **semantic.py:** This module turns teams, concepts, metrics, join paths, rules, policies and data products into nodes.
-- **supply.py:** This module copies the Fabric supply network into the graph, with BOM rows as edges.
 - **reference.py:** This module loads the reference sets and the prior decision as a `DecisionTrace`.
-- **sources.py:** This module reads instance rows from parquet with `ParquetSource` or from memory with `MemorySource`.
 - **build.py:** This module assembles the plan in a fixed order and loads it.
 - **checks.py:** This module holds the count checks.
 - **snapshot.py:** This module exports the graph as sorted Cypher and hashes it.
 - **graph.py:** This module defines the small `Graph` interface and the `Neo4jGraph` driver adapter.
 - **config.py:** This module reads the Neo4j settings from the environment.
-- **tools.py:** This module holds `NeoTools`, the five arm N tools: `get_context`, `trace_supply_exposure`, `get_lead_times`, `get_reference` and `check_policy`.
+- **tools.py:** This module holds `NeoTools`, the three arm N tools: `get_context`, `get_reference` and `check_policy`. The graph holds metadata only, so no tool reads a source row.
 
 **Key names:** `build.build_plan`, `model.LoadPlan`, `graph.Graph` and `tools.NeoTools`.
 
@@ -216,8 +214,7 @@ This subpackage is the harness. It runs Claude per arm and question as each role
 
 **CLI:** `pharma-eval`
 
-- **`run`:** This command runs a batch against the real platforms and the model API. It checks the manifest hash and arm D's `--layer-snapshot` before it connects. `--rerun-infra` repeats only runs that ended with an infra failure.
-- **`schedule`:** This command prints the interleaved run order.
+- **`run`:** This command is now `pharma-bench run --plan <plan>`. It runs each phase of the plan file against the real platforms and the model API. It checks the plan and the manifest before it connects.
 - **`dry-run`:** This command runs every arm on one dev question with fakes.
 - **`gateway-check`:** This command sends one short message through the Databricks AI Gateway with the run's settings. It is a small paid model call. `--dry-run` prints the request with the token redacted and sends nothing.
 
@@ -356,7 +353,7 @@ This folder is the one knowledge source. Both layers compile from it.
 6. **Federation:** `pharma-infra databricks federation create` creates the `supply_demo` foreign catalog. `pharma-infra databricks grants` grants the role groups read access.
 7. **Arm D layer:** `pharma-dbx compile` in `pharma_semantic/databricks/compile.py` writes `semantic/databricks/`. `pharma-dbx deploy` in `deploy.py` applies it.
 8. **Arm N layer:** `pharma-neo build` in `pharma_semantic/neo4j/build.py` loads the graph. `pharma-neo check` and `snapshot` confirm it.
-9. **Run:** `pharma-eval run` in `pharma_eval/agent/cli.py` runs each question per arm through `runner.py` and `loop.py`. It writes `eval/results/<batch>/runs.jsonl`.
+9. **Run:** `pharma-bench run --plan <plan>` in `pharma_eval/bench.py` runs each phase's questions per arm through `runner.py` and `loop.py`. It writes `eval/results/<phase>/runs.jsonl`.
 10. **Score:** `pharma-score grade` and `audit` in `pharma_eval/scoring/` write their JSONL files. `pharma-score scores` writes `scores.csv`, and `report` writes `report.md`.
 
 [pipeline.md](pipeline.md) gives the full order with flags. The runbooks give the cloud steps: [runbooks/fabric-databricks.md](runbooks/fabric-databricks.md), [runbooks/neo4j-aura.md](runbooks/neo4j-aura.md) and [runbooks/eval-and-teardown.md](runbooks/eval-and-teardown.md).

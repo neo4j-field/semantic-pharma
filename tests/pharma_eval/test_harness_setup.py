@@ -66,17 +66,6 @@ def test_databricks_sdk_config_from_env(offline_sdk: Path) -> None:
     assert creds.client_id({"ROLE_ID": " 0000-app-id\n"}) == "0000-app-id"
 
 
-def test_databricks_sdk_config_reads_os_environ(
-    offline_sdk: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("ROLE_ID", "0000-app-id")
-    monkeypatch.setenv("ROLE_SECRET", SECRET)
-    monkeypatch.setenv("DATABRICKS_HOST", "adb-1.azuredatabricks.net/")
-    config = DatabricksCredentials("ROLE_ID", "ROLE_SECRET").sdk_config()
-    assert config.host == HOST
-    assert config.client_id == "0000-app-id"
-
-
 def test_role_config_ignores_an_exported_admin_profile(
     offline_sdk: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

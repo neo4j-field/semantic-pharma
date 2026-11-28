@@ -34,7 +34,5 @@ arms:
     prompt: neo4j
     tools:
       - {name: get_context, impl: "py:pharma_eval.agent.arm_adapters:neo_tool"}
-      - {name: trace_supply_exposure, impl: "py:pharma_eval.agent.arm_adapters:neo_tool"}
-      - {name: get_lead_times, impl: "py:pharma_eval.agent.arm_adapters:neo_tool"}
       - {name: get_reference, impl: "py:pharma_eval.agent.arm_adapters:neo_tool"}
       - {name: check_policy, impl: "py:pharma_eval.agent.arm_adapters:neo_tool"}

@@ -1,8 +1,10 @@
-"""Assemble the load plan from every source, then load it in batches.
+"""Assemble the load plan from the metadata, then load it in batches.
 
-The plan is built in a fixed order: catalog, semantics, supply network and
-reference data. Later steps look up nodes the earlier steps created, for example
-to link a prior decision to the tables it used.
+The graph holds metadata only: the catalog, the shared knowledge and the imported
+reference sets. It reads no row from a Fabric or Databricks source table. The plan
+is built in a fixed order: catalog, semantics and reference data. Later steps look
+up nodes the earlier steps created, for example to link a prior decision to the
+tables it used.
 
 The load applies ``schema.cypher`` first, then every node statement, then every
 relationship statement. Each statement runs as ``UNWIND $rows`` over batches.
@@ -26,8 +28,6 @@ from pharma_semantic.neo4j.graph import Graph
 from pharma_semantic.neo4j.model import NODE_SPECS, REL_SPECS, LoadPlan, chunks
 from pharma_semantic.neo4j.reference import compile_reference
 from pharma_semantic.neo4j.semantic import compile_semantics
-from pharma_semantic.neo4j.sources import TableSource
-from pharma_semantic.neo4j.supply import compile_supply
 from pharma_semantic.shared.knowledge import KnowledgeBase
 from pharma_semantic.shared.manifest import Manifest
 
@@ -40,25 +40,22 @@ class BuildInputs:
     manifest: Manifest
     kb: KnowledgeBase
     catalog: CatalogReader
-    source: TableSource
     imported: Mapping[str, list[dict[str, Any]]]
 
 
 def build_plan(inputs: BuildInputs) -> LoadPlan:
     plan = LoadPlan()
-    as_of = date.fromisoformat(inputs.manifest.as_of)
     plan.node(
         "Layer",
         LAYER_NAME,
         {
-            "asOf": as_of,
+            "asOf": date.fromisoformat(inputs.manifest.as_of),
             "manifestHash": inputs.manifest.manifest_hash,
             "seed": inputs.manifest.seed,
         },
     )
     compile_catalog(plan, inputs.catalog, inputs.kb)
     compile_semantics(plan, inputs.kb)
-    compile_supply(plan, inputs.source, as_of)
     compile_reference(plan, inputs.kb, inputs.imported)
     return plan
 

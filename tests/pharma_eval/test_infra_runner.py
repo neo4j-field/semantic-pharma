@@ -114,7 +114,6 @@ def test_runner_retries_infra_failures_and_records_each_attempt(
     ]
     assert attempts == [1, 2]
     assert len(read_runs(runner.runs_path)) == 2
-    assert runner.failed_ids() == set()
 
 
 def test_runner_stops_after_the_retry_budget(root: Path, tmp_path: Path) -> None:
@@ -124,9 +123,8 @@ def test_runner_stops_after_the_retry_budget(root: Path, tmp_path: Path) -> None
     records = runner.run_all([_spec(root)])
     assert len(records) == 2
     assert all(r.infra_error for r in records)
-    assert runner.failed_ids() == {"B1_W_Q1_r2"}
-    # --rerun-infra numbers the next attempts after the ones already on disk.
-    rerun = runner.run_all([_spec(root)], only_failed=True)
+    # A restart numbers the next attempts after the ones already on disk.
+    rerun = runner.run_all([_spec(root)])
     assert [r.transcript_path for r in rerun] == [
         "transcripts/B1_W_Q1_r2.attempt3.json",
         "transcripts/B1_W_Q1_r2.attempt4.json",

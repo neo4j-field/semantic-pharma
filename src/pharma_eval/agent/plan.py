@@ -24,9 +24,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Literal
 
+import pydantic
 import yaml
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
 
+from pharma_eval.agent.config import ConfigError
+from pharma_eval.agent.manifest import first_error
 from pharma_eval.questions import Question
 from pharma_eval.records import Arm, RunRecord, read_runs
 
@@ -62,13 +65,29 @@ class Phase(BaseModel):
 class Plan(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
+    manifest: Path
+    questions: list[Path] = Field(min_length=1)
+    holdout_dir: Path
+    holdout_questions: list[Path]
     phases: Annotated[list[Phase], Field(min_length=1), AfterValidator(_unique_names)]
+
+    @pydantic.model_validator(mode="after")
+    def _holdout_files_in_the_folder(self) -> Plan:
+        folder, paths = self.holdout_dir.resolve(), self.holdout_questions
+        if out := [p for p in paths if folder not in p.resolve().parents]:
+            raise ValueError(f"holdout_questions {out} are outside holdout_dir")
+        return self
 
 
 def load_plan(path: Path) -> Plan:
-    """The plan in path. A plan that fails validation raises a ValidationError
-    that names the field."""
-    return Plan.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+    """The plan in path. A plan that fails validation raises a ConfigError that
+    names the field."""
+    try:
+        return Plan.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+    except (OSError, yaml.YAMLError) as exc:
+        raise ConfigError(f"cannot read plan {path}: {exc}") from exc
+    except ValidationError as exc:
+        raise ConfigError(f"plan {path} {first_error(exc)}") from exc
 
 
 @dataclass(frozen=True)

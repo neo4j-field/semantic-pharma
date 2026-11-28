@@ -5,8 +5,9 @@ which is what ``get_reference`` serves. Rows also get typed nodes where the tool
 or the original graph use them: supply contracts, DC service states, lead times,
 approved substitutes and the prior decision as a ``DecisionTrace``.
 
-Warehouse sets get a ``ReferenceSet`` node that points at its source table. Their
-rows are the commercial reference nodes that ``supply.py`` loads.
+Warehouse sets get a ``ReferenceSet`` node with their source table, key, fields
+and join, and no rows. ``get_reference`` returns that metadata, and the agent
+queries the table itself.
 """
 
 from __future__ import annotations
@@ -120,15 +121,13 @@ def _regions(plan: LoadPlan, rows: list[dict[str, Any]]) -> None:
     for r in rows:
         for state in r["states"]:
             plan.node("State", state)
-            plan.rel("SERVES_STATE", "DistributionCenter", r["dc_id"], "State", state)
 
 
 def _lead_times(plan: LoadPlan, rows: list[dict[str, Any]]) -> None:
     for r in rows:
-        lid = lead_time_id(r)
         plan.node(
             "LeadTime",
-            lid,
+            lead_time_id(r),
             {
                 "materialTyp": r.get("material_typ"),
                 "materialId": r.get("material_id"),
@@ -138,8 +137,6 @@ def _lead_times(plan: LoadPlan, rows: list[dict[str, Any]]) -> None:
                 "note": r.get("note"),
             },
         )
-        if r.get("material_id"):
-            plan.rel("HAS_LEAD_TIME", "Material", r["material_id"], "LeadTime", lid)
 
 
 def _substitutes(plan: LoadPlan, rows: list[dict[str, Any]]) -> None:
