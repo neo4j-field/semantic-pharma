@@ -46,5 +46,3 @@ open_gaps:
   - {pattern: "concepts:*", platform: databricks}
   - {pattern: "data_products:*", platform: databricks}
   - {pattern: "reports:*", platform: databricks}
-  - {pattern: "semantic_models:*", platform: neo4j}
-  - {pattern: "table_status:pharma_demo.sandbox.*", platform: neo4j}

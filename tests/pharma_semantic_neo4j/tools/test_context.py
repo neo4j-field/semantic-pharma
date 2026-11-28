@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import date
+from typing import Any
+
+import pytest
 
 from pharma_semantic.neo4j.tools import (
     NeoTools,
@@ -265,6 +269,62 @@ def test_get_context_returns_policies_and_unratified_metrics() -> None:
     assert policies["POL-DUA-01"]["applies_to_role"] is True
     assert policies["POL-PHI-02"]["applies_to_role"] is False
     assert policies["POL-GOV-04"]["tables"] == ["pharma_demo.sandbox.old_sales"]
+
+
+SHARE = {
+    "name": "trx_share_by_market",
+    "description": "d",
+    "expression": "e",
+    "status": "ratified",
+    "ratified_by": "Brand Analytics",
+    "variant_of": [],
+    "reported_in": [],
+    "model": "commercial",
+    "instructions": "Market share divides by the brand's market definition.",
+}
+OLD_SHARE = "pharma_demo.mart.old_share"
+
+
+def _gov_04(result: dict[str, Any]) -> Any:
+    return {p["policy"]: p for p in result["policies"]}["POL-GOV-04"]["status_tables"]
+
+
+@pytest.mark.parametrize(
+    ("rows", "found", "want"),
+    [
+        pytest.param(
+            {"context_concepts": [{"name": "Payer", "metrics": [SHARE], "maps_to": []}]},
+            lambda r: r["concepts"][0]["metrics"][0],
+            {**SHARE, "guidance": None},
+            id="metric-gives-its-semantic-model-and-instructions",
+        ),
+        pytest.param(
+            {
+                "context_concepts": [
+                    {
+                        "name": "Payer",
+                        "metrics": [],
+                        "maps_to": [{"table": OLD_SHARE, "columns": []}],
+                    }
+                ],
+                "context_tables": [{"table": OLD_SHARE, "status": "deprecated"}],
+                "policy_rules": POLICIES,
+            },
+            _gov_04,
+            [
+                {"table": OLD_SHARE, "status": "deprecated"},
+                {"table": "pharma_demo.sandbox.pull_for_jen", "status": "sandbox"},
+            ],
+            id="status-policy-gives-every-table-with-its-status",
+        ),
+    ],
+)
+def test_get_context_gives_semantic_models_and_status_tables(
+    rows: dict[str, Any], found: Callable[[dict[str, Any]], Any], want: Any
+) -> None:
+    graph = FakeGraph({"context_terms": [term("Payer")], **rows})
+    result = ok(NeoTools(graph).get_context({"question": "payer", "role": "R"}))
+    assert found(result) == want
 
 
 DECISION = {
