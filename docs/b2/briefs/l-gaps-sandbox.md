@@ -32,8 +32,11 @@ contracts/tools.md
 tests/pharma_semantic_neo4j/
 tests/pharma_semantic_databricks/knowledge_parity/item_parity.yaml
 tests/pharma_semantic_databricks/conftest.py
+tests/pharma_semantic_databricks/knowledge_parity/test_genie_knowledge.py
 tests/pharma_eval/test_supply_demo_fence.py
 ```
+
+**Genie knowledge test:** `test_genie_knowledge.py` line 54 asserts that a no-concept `get_context` lists only the unscoped policies. Rule 2 adds POL-GOV-04 there. Change only that assertion, so it also expects the policies with a table status.
 
 **Layer pin:** `tests/pharma_eval/test_supply_demo_fence.py` pins the hash of the arm N Cypher files as `ARM_N_LAYER`. The `tools.cypher` change moves it on purpose. Update that one constant and name it in your report. Change nothing else in that file.
 
@@ -54,6 +57,7 @@ size estimate: 120 changed lines
 
 ## Rulings already made
 
+- **Split, at 17:33:23Z:** The first build failed the pinned test ratio, at 36 test lines for 7 source lines. The ratio is pinned, so it is not waived, and the work is split by path into three branches that merge in order. First, `wp/l-gaps-sandbox-fakes` adds `status_tables` to the two test fakes. Second, this branch carries the source, Cypher and contract change, `CONTEXT_POLICY_KEYS`, the no-match test fix, the genie knowledge assertion, the layer pin and the `item_parity.yaml` pair. Third, `wp/l-gaps-sandbox-test` adds the rule 2 table-driven test. This branch must add at most 8 test lines.
 - **Route:** The `policy_rules` read in `tools.cypher` returns `status_tables` for each policy: the `fqName` and `status` of each `Table` whose `status` is in the policy's `tableStatus`, ordered by `fqName`. `context_policies` keeps a policy when it restricts a context table, names nothing, or names a table status, and passes `status_tables` through. A policy with no table status gets an empty `status_tables`. This lists POL-GOV-04 in every result, with the deprecated and sandbox tables, about 13 names. That is short, and it is the policy's own knowledge, so it is the route. The 16:29:46Z cut in `l-gaps-arm-n` was about adding every barred table as a `context_tables` row, which this does not do.
 - **No new top-level key:** `get_context` keeps its keys. The new field sits inside each `policies` entry.
 - **No knowledge change:** Do not change the knowledge YAML under `semantic/shared/knowledge/`, the load plan in `semantic.py`, the arm D compile code or the arm D tools.
