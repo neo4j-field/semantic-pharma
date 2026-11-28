@@ -142,7 +142,7 @@ GOOD = {"Q1": {"answer": KEY_TEXT}, "H6": {"answer": None}}
 
 
 @pytest.mark.parametrize(
-    ("document", "named"),
+    ("doc", "named"),
     [
         ({"answers": GOOD | {"H7": None}}, "['H7']"),
         ({"answers": GOOD | {"H8": {"answr": KEY_TEXT}}}, "['H8']"),
@@ -150,14 +150,12 @@ GOOD = {"Q1": {"answer": KEY_TEXT}, "H6": {"answer": None}}
         ({"answer": GOOD}, "['answers']"),
     ],
 )
-def test_a_bad_key_is_a_config_error_with_no_key_values(
-    tmp_path: Path, document: dict[str, object], named: str
-) -> None:
+def test_a_bad_key_never_shows_a_value(tmp_path: Path, doc: object, named: str) -> None:
     """A null answer loads as None. A bad entry never shows a key value."""
     path = tmp_path / "key.json"
     path.write_text(json.dumps({"manifest_hash": "h", "answers": GOOD}))
     assert load_key_with_manifest(path) == ({"Q1": KEY_TEXT, "H6": None}, "h")
-    path.write_text(json.dumps(document))
+    path.write_text(json.dumps(doc))
     with pytest.raises(ConfigError) as caught:
         load_key_with_manifest(path)
     assert str(path) in (message := str(caught.value)) and named in message

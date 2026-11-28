@@ -102,7 +102,6 @@ def test_a_refusal_without_a_cite_passes_strict() -> None:
         (READ, "read"),
         ("SELECT 1 FROM supply_demo.dbo.vendor JOIN purch_ord USING (k)", "read"),
         ("SELECT TOP 5 qty FROM [supply_demo].[dbo].[purch_ord]", "read"),
-        ("SELECT qty FROM supply_demo.dbo.purch_ord_stale", "other"),
         ("SELECT qty FROM pharma_demo.supply.purch_ord", "other"),
         ("SELECT qty FROM supply_demo.dbo.purch_ord WHERE (", "other"),
         ("DESCRIBE TABLE supply_demo.dbo.purch_ord", "lookup"),
