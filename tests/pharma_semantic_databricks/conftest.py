@@ -156,6 +156,7 @@ class PlanGraph:
         concepts = self.nodes("Concept")
         rules = self.nodes("BusinessRule")
         metrics = self.nodes("Metric")
+        models = self.nodes("SemanticModel")
         columns = self.nodes("Column")
         rows = []
         for name in params["names"]:
@@ -185,7 +186,11 @@ class PlanGraph:
                             "description": metrics[m].get("description"),
                             "expression": metrics[m].get("expression"),
                             "status": metrics[m].get("status"),
+                            "model": metrics[m].get("model"),
                             "ratified_by": metrics[m].get("ratifiedBy"),
+                            "instructions": models[metrics[m]["model"]].get(
+                                "instructions"
+                            ),
                             "variant_of": self.ends("VARIANT_OF:Metric->Metric", m),
                             "reported_in": self.starts("HAS_METRIC:Report->Metric", m),
                         }
@@ -347,6 +352,11 @@ class PlanGraph:
                 ],
                 "applies_to": self.ends("APPLIES_TO:Policy->Role", key),
                 "permits": self.ends("PERMITS:Policy->Role", key),
+                "status_tables": [
+                    {"table": fq, "status": t["status"]}
+                    for fq, t in sorted(self.nodes("Table").items())
+                    if t["status"] in p["tableStatus"]
+                ],
             }
             for key, p in self.nodes("Policy").items()
         ]

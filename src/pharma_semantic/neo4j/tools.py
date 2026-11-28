@@ -92,7 +92,6 @@ class NeoTools:
 
     def __init__(self, graph: Graph, as_of: date | None = None) -> None:
         self._graph = graph
-        self._as_of = as_of
 
     def registry(self) -> dict[str, Tool]:
         return {
