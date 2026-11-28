@@ -120,9 +120,16 @@
 - 2026-11-28T06:03:17Z wp/c-federation-check stopped before push at fed6248 (base 183a50e) on the size stop: +536 -3 against a 375 stop mark, with mypy kit at 2 errors. Ruling: the size stands. The scripts package has no budget, and its own statement runner is needed because `run_sql` binds no parameters and is outside the fence. The builder fixes the 2 mypy errors only. Spend notes for the C-2 write-up: Genie is asked once, the billing rows may lag the window, the check signs in as admin, and the SDK `GenieMessage` has no usage field.
 - 2026-11-28T06:03:17Z q-check-mix APPROVED at 7c95ee6 with 2 nits (the skill list typed twice and the `check_ids` return change). The nits went to the builder as the branch's one nit pass.
 - 2026-11-28T06:08:23Z s-extract CHANGES REQUESTED at 9c9a866, round 1, with 4 findings: the stale `pyproject.toml` entries would fail `check_mypy_overrides.py` on `main`; two deleted scrubber tests leave `Scrubber.load`'s env-rename branch and `for_resources` untested; `_quoted` exempts an empty `ranked_list`; the `scrub.yaml` header is stale. Ruling: widen the brief's paths to `pyproject.toml`, only to delete the two entries that name deleted files. All 4 findings go to the builder as fix round 1.
+- 2026-11-28T06:11:00Z q-check-mix merged at b2 8c3d734, from reviewed tip 7c95ee6. The nit pass was APPROVED at c1d6ebe, CI run 46114933216. b2 had moved only by docs.
+- 2026-11-28T06:11:00Z wp/r-bench-run stopped before push at 1aa1444 (base 06a2bd3). The line budgets FAIL with eval src 8320 -> 8422 and eval tests 8715 -> 8895, and the diff is +472 -190. Ruling: the budgets stand, because the approval record sets them and the lead cannot waive one. The brief's paths widen to `src/pharma_eval/agent/` (not `prompts.py`) for deletion only. Tests in `tests/pharma_eval/` may be pruned outside the files other open branches change. Both counts must end at or below the base. Added lines stop at about 500, and deletions are uncapped. If a real pass still fails, it goes to `blocked.md`.
 
 ## Later
 
+- r-bench-run builder:
+  - A restarted phase that already reached the infra limit stops again after its first new record. The brief names no start-of-phase infra check.
+  - `tests/pharma_semantic_shared/test_load_settings.py` does not list `pharma-bench` among its mains.
+  - `scripts/runs/` still calls `pharma-eval run`. Those scripts break when this branch merges, and the B-10 run script rows replace them.
+- q-check-mix nit reviewer: The `check_questions.py:72` docstring says the mix runs once ids share one prefix. It does not say the prefix must also match the wanted one.
 - q-check-mix reviewer: `policy_kind` types `"declines_restricted_part"` again instead of reading it from `DECLINE_FACTS`. Line 520 did the same before this branch.
 - s-extract builder follow-ups:
   - `tests/conftest.py` line 108 patches `score_cli.Gateway`. Drop it, then drop the re-export.

@@ -1,6 +1,6 @@
 # Fix the benchmark: B2 implementation plan
 
-**Status:** 2026-11-28T05:53:23Z. Phases 0, 1 and 2 are Complete. Phase 3 is In progress in stage O3, after the operator's kit fixes and rulings at b2 361ab55. `x-record-azure-fixtures`, `q-check-shapes`, `l-one-sql-tool`, `r-plan-model`, `s-compare`, `q-regenerate-data`, `l-certified-sql`, `q-business-spec-2` (B-3), `q-check-facts-2` and `r-input-manifest-2` have merged. Five branches are open across Tracks Q, S, R and L and Phase 4. B1 is done, so Phase 4 is In progress beside Phase 3, starting with the C-2 script body. The plan turns revision 4 of the proposal in `docs/plans/fix-benchmarking.md` into phases. The operator attended Phase 0 and Phase 1. After the approval, the lead runs Phases 2 to 8 with no more questions.
+**Status:** 2026-11-28T06:11:00Z. Phases 0, 1 and 2 are Complete. Phase 3 is In progress in stage O3, after the operator's kit fixes and rulings at b2 361ab55. `x-record-azure-fixtures`, `q-check-shapes`, `l-one-sql-tool`, `r-plan-model`, `s-compare`, `q-regenerate-data`, `l-certified-sql`, `q-business-spec-2` (B-3), `q-check-facts-2`, `r-input-manifest-2` and `q-check-mix` have merged. Four branches are open across Tracks Q, S, R and L and Phase 4. B1 is done, so Phase 4 is In progress beside Phase 3, starting with the C-2 script body. The plan turns revision 4 of the proposal in `docs/plans/fix-benchmarking.md` into phases. The operator attended Phase 0 and Phase 1. After the approval, the lead runs Phases 2 to 8 with no more questions.
 
 ## Proposal
 
@@ -470,6 +470,7 @@ So B2 takes about 13 to 17 stages, about 5 to 9 offline and 8 live.
 - 2026-11-28T05:41:42Z Track Q: validator part 2 `q-check-facts-2` merged (b2 cd8d6be): the key source, SQL file, tolerance and fact rules. Parts 3 and 4 (`q-check-mix`, `q-check-rerun`) follow. Track S: `s-extract` started.
 - 2026-11-28T05:45:37Z Track R: B-9 part 2 `r-input-manifest-2` merged (b2 642ebc3): the input manifest and the run checks that read it. B-9 stays open for the `pharma-bench` command. Track Q: validator part 3 `q-check-mix` started.
 - 2026-11-28T05:53:23Z Track R: `r-bench-run` (the `pharma-bench` command) started. Track L: B-5 part 3 `l-metadata-graph` started, with the O-5 arm N tool ruling in the audit log. Phase 4 started beside this phase with `c-federation-check`.
+- 2026-11-28T06:11:00Z Track Q: validator part 3 `q-check-mix` merged (b2 8c3d734): the mix rules. Part 4 (`q-check-rerun`) follows.
 
 ### Phase 4: live preparation
 

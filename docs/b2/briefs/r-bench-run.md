@@ -35,6 +35,7 @@ src/pharma_eval/agent/cli_options.py
 src/pharma_eval/agent/plan.py
 src/pharma_eval/agent/manifest.py
 src/pharma_eval/agent/runner.py
+src/pharma_eval/agent/
 docs/pipeline.md
 docs/walkthrough.md
 ```
@@ -42,6 +43,15 @@ docs/walkthrough.md
 `pyproject.toml` already has `pharma-bench = "pharma_eval.bench:main"`, and the `eval-layers` contract already lists `(bench)` as the top layer. Do not edit `pyproject.toml`.
 
 **Line budget:** The eval package is over its source budget, so this branch must not raise the eval source count, and tests may add at most 1.2 lines per added source line. Report the source and test deltas. If the deletions in rule 7 do not cover the new code, cut the manifest command (rule 6) first and say so, then stop and report rather than widen the paths.
+
+**Budget ruling (lead, 2026-11-28T06:11:00Z):** The first pass at 1aa1444 was eval source +102 and eval tests +180. The budgets stand, so the branch must end with eval source and eval tests each at or below the merge base count. Keep rule 6. Pay for the new code by deletion:
+
+- `src/pharma_eval/agent/` is now in the paths, only to delete code that has no caller once this branch lands and to make `bench.py` smaller. Do not touch `src/pharma_eval/agent/prompts.py`, which `wp/l-metadata-graph` owns.
+- In `tests/pharma_eval/`, delete tests that only covered deleted code, and fold repeated cases into existing table tests. Do not touch the files that other open branches change: `test_tools.py`, `test_extract.py`, `test_compare.py`, `test_run_facts.py`, `test_scores_report.py`, `test_scoring_cli.py`, `test_holdout_redaction.py`, `test_llm_gateway_cli.py` and `test_grader.py`.
+- Every acceptance rule keeps its one test.
+- The size stop counts added lines only from here: at most about 500 added. Deleted lines are not capped.
+
+If a real pass still leaves either count above the base, stop and report the remaining gap with what you tried. The lead then writes a `blocked.md` entry for the budget.
 
 ## Docs to update
 
