@@ -3,7 +3,8 @@
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
 | wp/r-report-core | R (B-9 part 4, report part 1: tables 1 to 3, R3, R13, and the R11 scores proof since 08:16Z) | docs/b2/briefs/r-report-core.md | scoring/report.py, scoring/cli.py, test_scores_report.py | Round 0 APPROVED at 3804622. Merged b2 at 2ee6749 (CI 46126008122). Asked-for `git merge b2` (08:37Z) for the l-certified-nodes and r-sealed-inputs code | 2ee6749 | 0 |
-| wp/s-b1-schemas | S (B-6) | docs/b2/briefs/s-b1-schemas.md | eval/b1_schemas/; tests/pharma_eval/ for the new test and pure deletions only, not files other open branches own | Stopped on 5 rules the models cannot express. Resumed under ruling 1 (08:25:37Z) | - | 0 |
+| wp/s-b1-schemas | S (B-6) | docs/b2/briefs/s-b1-schemas.md | eval/b1_schemas/; tests/pharma_eval/ for the new test and pure deletions only, not files other open branches own | Stopped on 5 rules the models cannot express. Resumed under ruling 1 (08:25:37Z). Stopped on the eval test budget (+74) at a9fb843. Resumed under ruling 2 (08:40:21Z), with the place map moved to data | a9fb843 (not pushed) | 0 |
+| wp/r-infra-start | R (B-9 runner follow-up: infra stop at phase start) | docs/b2/briefs/r-infra-start.md | bench.py, test_bench.py | Briefed 08:44Z | - | 0 |
 
 **B-4 authoring, run 1:** started 2026-11-28T08:03:05Z from b2 af6e9ce, data hash `f9650b5a…98f1`. The Claude author (CQ) is running, with expected finish by about 10:05Z. The Codex authoring run (GQ) exited 0 at 08:14Z with the validator passing, but the read check FLAGGED 2 files naming `.env`. The GPT half is paused on BLK-10.
 
