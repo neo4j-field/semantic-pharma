@@ -157,6 +157,8 @@ Each entry gives the date and time in UTC, who asks, the question, the options w
   - **Option (a), recommended:** The lead adds `certifi` to `pyproject.toml`, which leaves the lock version unchanged. `connect()` then builds the driver with `certifi.where()` as its trusted CAs. That is a small branch with a test.
   - **Option (b):** The code uses `requests.certs.where()`, which is the same file, with no new declared dependency.
   - **What waits:** The Aura reset that closes BLK-18, and every arm N run.
+  - **Answer, 2026-11-28 about 19:05Z, user:** Option (a). daz told the lead and pointed it to `docs/aura-certificate.md`, the B1 investigation of the same error. B1 fixed it with `SSL_CERT_FILE` set to the certifi bundle. Its rules hold: no `neo4j+ssc`, certificate checks stay on, and the certifi version and bundle hash are recorded.
+- 2026-11-28 about 19:05Z BLK-20 follow-up: the user approved option (a), the two `.3` symlinks. daz added them, but they did not fix the error, so daz removed them. A `DYLD_PRINT_APIS` trace shows that the driver opens only the unversioned `libssl.dylib` and `libcrypto.dylib`, then the `.1.1` names. The unversioned names resolve to openssl@4, which the driver rejects. A new choice goes to the user.
 
 ### olliz
 
