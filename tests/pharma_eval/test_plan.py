@@ -52,7 +52,7 @@ def _plan(
 
 
 def _questions(root: Path) -> list[Question]:
-    return load_questions(root / "eval/questions/questions.yaml").select(IDS)
+    return list(load_questions(root / "eval/questions/questions.yaml").questions[:8])
 
 
 def _phase0(tmp_path: Path) -> Phase:
