@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import csv
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -254,121 +255,82 @@ def test_before_report_still_scans_an_existing_report_md(
     assert "skipped" not in out
 
 
-@pytest.mark.parametrize("name", ["scores.csv", "runs.jsonl"])
-def test_scores_csv_and_runs_jsonl_are_always_required(
+Setup = Callable[[Path, list[str]], object]  # edits a batch's files or its args
+T, R = f"B1/transcripts/{EVAL_ID}.json", f"B1/raw/{EVAL_ID}.jsonl"
+
+
+def _put(rel: str, text: str = "") -> Setup:
+    """Writes text to rel under tmp_path, or removes rel when text is empty."""
+    return lambda t, _: (t / rel).write_text(text) if text else (t / rel).unlink()
+
+
+H2_KEY = {"H1": {"value": HOLD_VALUES[0]}, "H2": {"value": "other-holdout-value"}}
+IDS = "only in the holdout questions {}, only in the holdout key {}"
+BAD_INPUTS: list[tuple[Setup, str]] = [
+    (_put(T, json.dumps({"question": HOLD_Q, "messages": []})), T[3:]),
+    (_put(R, json.dumps({"type": "message", "tools": ["run_sql"]}) + "\n"), R[3:]),
+    (_put(R, json.dumps({"type": "start", "question": HOLD_Q}) + "\n"), R[3:]),
+    (_put(T), T[3:]),
+    (_put(R), R[3:]),
+    (_put("B1/scores.csv"), "scores.csv does not exist"),
+    (_put("B1/runs.jsonl"), "runs.jsonl does not exist"),
+    (_put("holdout.yaml"), "holdout.yaml does not exist"),
+    (lambda _, a: (a.pop(), a.pop()), "needs the holdout key"),
+    (_put("holdout.yaml", HOLDOUT_YAML + H2_YAML), IDS.format(["H2"], [])),
+    (lambda t, _: _write_key(t / "holdout_key.json", H2_KEY), IDS.format([], ["H2"])),
+]
+
+
+@pytest.mark.parametrize(("setup", "error"), BAD_INPUTS)
+def test_a_missing_or_bad_input_is_a_config_error(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
-    name: str,
+    setup: Setup,
+    error: str,
 ) -> None:
+    """A run file without its input fields, a missing input or holdout key, or other
+    holdout ids. The error names the file or the ids, never a question or key text."""
     args = _batch(tmp_path)
-    (tmp_path / "B1" / name).unlink()
-    assert _audit([*args, "--before-report"], capsys, monkeypatch)[0] == 2
-
-
-@pytest.mark.parametrize(
-    "case",
-    [
-        ("transcripts", json.dumps({"question": HOLD_Q, "messages": []})),
-        ("raw", json.dumps({"type": "message", "tools": ["run_sql"]}) + "\n"),
-        ("raw", json.dumps({"type": "start", "question": HOLD_Q}) + "\n"),
-        ("transcripts", None),
-        ("raw", None),
-    ],
-)
-def test_an_eval_transcript_or_raw_log_without_its_input_fields_is_a_config_error(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
-    case: tuple[str, str | None],
-) -> None:
-    folder, text = case
-    args = _batch(tmp_path)
-    suffix = "json" if folder == "transcripts" else "jsonl"
-    path = tmp_path / "B1" / folder / f"{EVAL_ID}.{suffix}"
-    if text is None:
-        path.unlink()
-    else:
-        path.write_text(text)
+    setup(tmp_path, args)
     code, _, err = _run(args, capsys, monkeypatch)
-    assert code == 2
-    assert f"{folder}/{EVAL_ID}.{suffix}" in err
+    assert (code, error in err) == (2, True), err
+    assert "depot" not in err and "other-holdout-value" not in err
 
 
-@pytest.mark.parametrize("drop", ["--holdout-key", "holdout.yaml"])
-def test_a_missing_key_or_holdout_questions_file_is_a_config_error(
+def _cell(run_id: str, column: str, value: str) -> Setup:
+    return lambda t, _: _edit_scores(t / "B1", run_id, column, value)
+
+
+def _flags(q1: bool, h1: bool) -> Setup:
+    q, h = _record(EVAL_ID, qid="Q1"), _record(HOLD_ID, qid="H1")
+    pair = replace(q, holdout=q1), replace(h, holdout=h1)
+    return lambda t, _: _rewrite_runs(t / "B1", *pair)
+
+
+FINDINGS: list[tuple[Setup, str]] = [
+    (_flags(False, False), f"['{HOLD_ID}']: holdout question id, run not flagged"),
+    (_flags(True, True), f"['{EVAL_ID}']: run flagged holdout, id not in the holdout"),
+    (_cell(HOLD_ID, "holdout", "false"), f"{HOLD_ID}: holdout column does not match"),
+    (_cell(EVAL_ID, "crossing", HOLD_Q), "scores.csv: exact texts 1, shingles"),
+    (_cell(EVAL_ID, "crossing", HOLD_LABEL), "scores.csv: exact texts 1, shingles"),
+    (_cell(EVAL_ID, "crossing", "must_not_use:H1"), "scores.csv eval rows: ids 1"),
+]
+
+
+@pytest.mark.parametrize(("setup", "finding"), FINDINGS)
+def test_a_flag_mismatch_or_holdout_text_in_scores_csv_fails(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
-    drop: str,
+    setup: Setup,
+    finding: str,
 ) -> None:
+    """A holdout flag that does not match, or holdout text or ids in scores.csv."""
     args = _batch(tmp_path)
-    if drop == "--holdout-key":
-        args = args[:-2]
-    else:
-        (tmp_path / "holdout.yaml").unlink()
-    assert _audit(args, capsys, monkeypatch)[0] == 2
-
-
-def test_a_holdout_question_with_no_key_entry_is_a_config_error(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    args = _batch(tmp_path)
-    (tmp_path / "holdout.yaml").write_text(HOLDOUT_YAML + H2_YAML)
-    code, _, err = _run(args, capsys, monkeypatch)
-    assert code == 2
-    assert "only in the holdout questions ['H2'], only in the holdout key []" in err
-    assert "depot" not in err
-
-
-def test_a_holdout_key_entry_with_no_question_is_a_config_error(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    args = _batch(tmp_path)
-    _write_key(
-        tmp_path / "holdout_key.json",
-        {"H1": {"value": HOLD_VALUES[0]}, "H2": {"value": "other-holdout-value"}},
-    )
-    code, _, err = _run(args, capsys, monkeypatch)
-    assert code == 2
-    assert "only in the holdout questions [], only in the holdout key ['H2']" in err
-    assert "other-holdout-value" not in err
-
-
-@pytest.mark.parametrize(
-    "case",
-    [
-        (False, False, HOLD_ID, "holdout question id, run not flagged holdout"),
-        (True, True, EVAL_ID, "run flagged holdout, id not in the holdout"),
-    ],
-)
-def test_a_holdout_flag_mismatch_fails(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
-    case: tuple[bool, bool, str, str],
-) -> None:
-    q1_holdout, h1_holdout, run_id, direction = case
-    args = _batch(tmp_path)
-    results = tmp_path / "B1"
-    _rewrite_runs(
-        results,
-        replace(_record(EVAL_ID, qid="Q1"), holdout=q1_holdout),
-        replace(_record(HOLD_ID, qid="H1"), holdout=h1_holdout),
-    )
+    setup(tmp_path, args)
     code, out = _audit(args, capsys, monkeypatch)
-    assert code == 1
-    assert f"runs.jsonl: runs ['{run_id}']: {direction}" in out
-
-
-def test_a_scores_csv_holdout_column_that_does_not_match_the_run_fails(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    args = _batch(tmp_path)
-    _edit_scores(tmp_path / "B1", HOLD_ID, "holdout", "false")
-    code, out = _audit(args, capsys, monkeypatch)
-    assert code == 1
-    assert f"scores.csv: run {HOLD_ID}: holdout column does not match" in out
+    assert (code, finding in out) == (1, True), out
 
 
 def _input(field: str, text: str) -> Inputs:
@@ -418,20 +380,6 @@ def test_holdout_content_in_an_agent_input_fails(  # noqa: PLR0913, PLR0917
     assert "report.md:" not in out
 
 
-@pytest.mark.parametrize("text", [HOLD_Q, HOLD_LABEL])
-def test_an_exact_text_in_scores_csv_fails(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
-    text: str,
-) -> None:
-    args = _batch(tmp_path)
-    _edit_scores(tmp_path / "B1", EVAL_ID, "crossing", text)
-    code, out = _audit(args, capsys, monkeypatch)
-    assert code == 1
-    assert "scores.csv: exact texts 1, shingles" in out
-
-
 @pytest.mark.parametrize("value", [*HOLD_VALUES, G_VALUE])
 def test_a_single_value_in_a_published_file_is_not_a_finding(
     tmp_path: Path,
@@ -446,16 +394,6 @@ def test_a_single_value_in_a_published_file_is_not_a_finding(
     code, out = _audit(args, capsys, monkeypatch)
     assert code == 0
     assert out.splitlines()[-1] == "PASS"
-
-
-def test_a_holdout_id_in_a_scores_csv_eval_row_fails(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    args = _batch(tmp_path)
-    _edit_scores(tmp_path / "B1", EVAL_ID, "crossing", "must_not_use:H1")
-    code, out = _audit(args, capsys, monkeypatch)
-    assert code == 1
-    assert "scores.csv eval rows: ids 1" in out
 
 
 @pytest.mark.parametrize(

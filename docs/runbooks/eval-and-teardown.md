@@ -359,7 +359,7 @@ uv run pharma-score scores --results-dir eval/results/B1 --schemas <folder>
 The report uses 10,000 bootstrap resamples and seed 298,895,000.
 
 ```bash
-uv run pharma-score report --results-dir eval/results/B1 --schemas <folder>
+uv run pharma-score report --results-dir eval/results/B1 --schemas <folder> --plan <plan>
 ```
 
 ## Reading the results

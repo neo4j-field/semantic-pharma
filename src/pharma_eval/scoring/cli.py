@@ -8,8 +8,8 @@ pharma-score holdout-audit --results-dir eval/results/B1
 
 extract calls the AI Gateway once per run that needs it; nothing else calls a model.
 The schemas folder holds one ``<qid>.yaml`` question file per question.
-report also reads docs/b2/design.md, docs/b2/c1-rescore.md and the parity files, and
-checks the go rules on runs.jsonl, extract.jsonl and the plan.
+report also reads docs/b2/design.md, docs/b2/c1-rescore.md and the parity files. It
+exits 1 when a go rule fails, after it writes the whole report.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ from pharma_eval.agent.llm import AnthropicMessagesClient, LLMError, LLMRequestE
 from pharma_eval.agent.llm import Gateway as Gateway
 from pharma_eval.agent.plan import load_plan
 from pharma_eval.scoring import auditor as audit
-from pharma_eval.scoring import go_rules, report, scores, scoring_files
+from pharma_eval.scoring import report, scores, scoring_files
 from pharma_eval.scoring.extract import ExtractionError, Extractor, Scrubber
 from pharma_eval.scoring.holdout_audit import AuditInputs, holdout_audit
 from pharma_eval.scoring.scoring_files import DEFAULT_HOLDOUT_KEY as DEFAULT_HOLDOUT_KEY
@@ -119,8 +119,6 @@ def cmd_scores(args: argparse.Namespace) -> int:
 
 
 def cmd_report(args: argparse.Namespace) -> int:
-    """The report, then the go rules of each plan phase with records. A failed rule
-    prints one line and exits EXIT_FAILED, once the whole report is written."""
     d = args.results_dir
     rows = scores.read_scores(d / "scores.csv")
     tags = report.question_tags(args.schemas, {row["question"] for row in rows})
@@ -128,13 +126,11 @@ def cmd_report(args: argparse.Namespace) -> int:
     t17, t19 = report.doc_table(C1, *report.T17), report.doc_table(DESIGN, report.T19)
     docs = t17, t19, report.table_24(NOT_EXPRESSIBLE, PARITY)
     harness = load_harness_config(common.DEFAULT_CONFIG / "harness.yaml")
-    results = go_rules.check(load_plan(args.plan), d, harness)
-    text = report.build_report(rows, tags, docs, title=title)
-    text += "\n".join([*go_rules.section(results), ""])
+    go, failed = report.go_rules(load_plan(args.plan), d, harness)
+    text = report.build_report(rows, tags, docs, title=title) + "\n".join([*go, ""])
     (out := args.out or d / "report.md").write_text(text, encoding="utf-8")
     print(f"wrote {out}")
-    for r in (failed := [r for r in results if r.reason]):
-        print(f"{r.phase} {r.rule}: {r.reason}", file=sys.stderr)
+    sys.stderr.write("".join(f"{line}\n" for line in failed))
     return common.EXIT_FAILED if failed else common.EXIT_OK
 
 
