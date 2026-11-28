@@ -1,4 +1,4 @@
-"""Compile the shared knowledge into the committed Databricks artifacts.
+"""Compile the shared knowledge into the Databricks artifacts and deploy plan.
 
 The output is deterministic: no timestamps, sorted keys and stable ids. Running
 ``pharma-dbx compile`` twice on the same inputs writes the same bytes.
@@ -67,13 +67,8 @@ def _step(item: Statement | ApiCall, phase: str) -> dict[str, Any]:
     if isinstance(item, Statement):
         step: dict[str, Any] = {"kind": "sql", "section": item.section, "sql": item.sql}
     else:
-        step = {
-            "kind": "api",
-            "section": item.section,
-            "method": item.method,
-            "path": item.path,
-            "body": item.body,
-        }
+        step = {"kind": "api", "section": item.section, "method": item.method}
+        step.update(path=item.path, body=item.body)
         if item.update_method:
             step["update_method"] = item.update_method
             step["update_path"] = item.update_path
@@ -83,24 +78,20 @@ def _step(item: Statement | ApiCall, phase: str) -> dict[str, Any]:
     return step
 
 
-def compile_all(
-    ctx: BuildContext,
-    out: Path,
-    dev_questions_path: Path,
-    *,
-    resources: ResourceNames | None = None,
-) -> dict[str, Any]:
-    """Write every artifact under ``out`` and return the compile report."""
-    names = resources or ResourceNames.from_env()
-
-    def write(path: Path, text: str) -> None:
-        write_text(out / path, names.physical(text))
+def _layer(
+    ctx: BuildContext, dev_questions_path: Path, names: ResourceNames
+) -> tuple[list[SqlFile], dict[str, str]]:
+    """One compile in memory: the SQL files, and every other file's text by path."""
 
     def physical_statement(statement: Statement) -> Statement:
         # Governance renders catalog names before adding group literals.
         if statement.section.startswith("governance"):
             return statement
         return Statement(statement.section, names.physical(statement.sql))
+
+    def sql_file(name: str, title: str, statements: list[Statement]) -> SqlFile:
+        physical = [physical_statement(statement) for statement in statements]
+        return SqlFile(name, names.physical(title), physical)
 
     edges = joins.join_edges(ctx.kb, ctx.catalog)
     comments, docs = uc_metadata.comment_statements(ctx)
@@ -131,58 +122,45 @@ def compile_all(
     serialized = json.dumps(physical_space, sort_keys=True, separators=(",", ":"))
 
     sql_files = [
-        SqlFile(
+        sql_file(
             "00_schemas.sql", f"Layer schemas in the {LAYER_CATALOG} catalog.", schemas
         ),
-        SqlFile("10_uc_comments.sql", "Table and column comments.", comments),
-        SqlFile(
+        sql_file("10_uc_comments.sql", "Table and column comments.", comments),
+        sql_file(
             "20_constraints.sql",
             "Informational PK and FK constraints on Delta tables.",
             constraints,
         ),
-        SqlFile("30_certification.sql", "Certification tags.", certification),
-        SqlFile(
+        sql_file("30_certification.sql", "Certification tags.", certification),
+        sql_file(
             "31_policy_tags.sql",
             "Policy tags on each governed table and column.",
             policy_tags,
         ),
-        SqlFile(
+        sql_file(
             "40_governance.sql",
             "Governance functions, then masks and row filters set on each table.",
             gov_functions + gov_direct,
         ),
-        SqlFile(
+        sql_file(
             "41_governance_abac.sql",
             "ABAC variant. Run 40_governance.sql functions first. Needs governed tags.",
             gov_abac,
         ),
-        SqlFile(
+        sql_file(
             "50_reference_load.sql",
             "Reference sets, policies, memory and table docs.",
             loads,
         ),
-        SqlFile(
+        sql_file(
             "60_functions.sql",
             "Certified query functions, tool functions and the table docs lookup.",
             fn_statements,
         ),
-        SqlFile("70_metric_views.sql", "Metric views.", mv_statements),
-        SqlFile("80_domain_tags.sql", "Domain membership tags.", domain_tags),
+        sql_file("70_metric_views.sql", "Metric views.", mv_statements),
+        sql_file("80_domain_tags.sql", "Domain membership tags.", domain_tags),
     ]
-    for sql_file in sql_files:
-        physical_file = SqlFile(
-            sql_file.name,
-            names.physical(sql_file.title),
-            [physical_statement(statement) for statement in sql_file.statements],
-        )
-        write_sql_artifact(out, physical_file)
-    for v in views:
-        write(Path("metric_views") / f"{v.name}.yaml", v.yaml_text)
-    write_text(out / "genie/serialized_space.json", dump_json(physical_space))
     space_request = genie.space_request(serialized, title=names.genie_title)
-    write_text(out / "genie/space.json", dump_json(space_request))
-    write(Path("knowledge/domains.json"), dump_json(domain_list))
-    write(Path("knowledge/pages.json"), dump_json(page_list))
 
     uc_dump = {
         "tables": [asdict(d) for d in docs],
@@ -208,7 +186,6 @@ def compile_all(
             for d in domain_list
         ],
     }
-    write(Path("uc_metadata.json"), dump_json(uc_dump))
 
     tag_policies = pages.tag_policy_calls(domain_list)
     genie_calls = [
@@ -265,14 +242,12 @@ def compile_all(
         plan["resource_names"] = names.compiled_settings()
     if names.semantic_catalog != LAYER_CATALOG:
         plan["metadata_scope"] = names.semantic_catalog
-    write_text(out / "deploy_plan.json", dump_json(plan))
 
     snapshot = layer_snapshot(
         physical_space,
         json.loads(names.physical(dump_json(uc_dump))),
         {v.name: names.physical(v.yaml_text) for v in views},
     )
-    write_text(out / "snapshot.json", dump_json(snapshot))
 
     report: dict[str, Any] = {
         "as_of": ctx.as_of,
@@ -317,8 +292,43 @@ def compile_all(
         "snapshot": snapshot["layer_snapshot"],
     }
     report = json.loads(names.physical(dump_json(report)))
-    write_text(out / "compile_report.json", dump_json(report))
-    write_text(out / "compile_report.md", render_report(report))
+    files = {
+        **{f"metric_views/{v.name}.yaml": names.physical(v.yaml_text) for v in views},
+        "genie/serialized_space.json": dump_json(physical_space),
+        "genie/space.json": dump_json(space_request),
+        "knowledge/domains.json": names.physical(dump_json(domain_list)),
+        "knowledge/pages.json": names.physical(dump_json(page_list)),
+        "uc_metadata.json": names.physical(dump_json(uc_dump)),
+        "deploy_plan.json": dump_json(plan),
+        "snapshot.json": dump_json(snapshot),
+        "compile_report.json": dump_json(report),
+        "compile_report.md": render_report(report),
+    }
+    return sql_files, files
+
+
+def build_plan(ctx: BuildContext, dev_questions_path: Path) -> dict[str, Any]:
+    """The deploy plan that ``compile_all`` writes, built in memory."""
+    _, files = _layer(ctx, dev_questions_path, ResourceNames.from_env())
+    plan: dict[str, Any] = json.loads(files["deploy_plan.json"])
+    return plan
+
+
+def compile_all(
+    ctx: BuildContext,
+    out: Path,
+    dev_questions_path: Path,
+    *,
+    resources: ResourceNames | None = None,
+) -> dict[str, Any]:
+    """Write every artifact under ``out`` and return the compile report."""
+    names = resources or ResourceNames.from_env()
+    sql_files, files = _layer(ctx, dev_questions_path, names)
+    for sql_file in sql_files:
+        write_sql_artifact(out, sql_file)
+    for path, text in files.items():
+        write_text(out / path, text)
+    report: dict[str, Any] = json.loads(files["compile_report.json"])
     return report
 
 
@@ -339,14 +349,8 @@ def _not_in_genie(
             else "Not in a ratified data product. It holds restricted data."
         )
         out.append({"object": uc, "reason": why})
-    for v in views:
-        if not v.ratified:
-            out.append(
-                {
-                    "object": v.fq_name,
-                    "reason": "Unratified variant. It is compiled but kept out.",
-                }
-            )
+    reason = "Unratified variant. It is compiled but kept out."
+    out += [{"object": v.fq_name, "reason": reason} for v in views if not v.ratified]
     return out
 
 
@@ -404,4 +408,4 @@ def render_report(report: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
-__all__ = ["METADATA_SECTIONS", "compile_all", "dump_json", "render_report"]
+__all__ = ["METADATA_SECTIONS", "build_plan", "compile_all", "render_report"]

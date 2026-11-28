@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from pharma_semantic.databricks import deploy, genie_check, genie_export, validate
-from pharma_semantic.databricks.compile import compile_all
+from pharma_semantic.databricks.compile import build_plan, compile_all
 from pharma_semantic.databricks.context import load_context
 from pharma_semantic.databricks.snapshot import snapshot_dir
 from pharma_semantic.shared.cli_common import (
@@ -28,6 +28,10 @@ from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 DEFAULT_OUT = Path("data/semantic/databricks")
 COMMITTED_OUT = Path("semantic/databricks")
 GENIE_PATHS_SHOWN = 40
+DATA_HELP = (
+    "Generator data dir with knowledge/ reference files. Without it the rows come "
+    "from the imported reference files."
+)
 
 
 def _compiled_out() -> Path:
@@ -36,15 +40,17 @@ def _compiled_out() -> Path:
     return COMMITTED_OUT
 
 
-def _load_target_plan(
-    path: Path, *, knowledge: Path = REPO_KNOWLEDGE_DIR
-) -> dict[str, Any]:
-    plan = deploy.load_plan(path, knowledge=knowledge)
+def _target_plan(args: argparse.Namespace) -> dict[str, Any]:
+    """The ``--plan`` file, or the plan built in memory from the compile inputs."""
+    if args.plan is None:
+        ctx = load_context(args.manifest, args.knowledge, args.data)
+        return build_plan(ctx, args.dev_questions)
+    plan = deploy.load_plan(args.plan, knowledge=args.knowledge)
     expected = ResourceNames.from_env().compiled_settings()
     actual = plan.get("resource_names", DEFAULT_NAMES.compiled_settings())
     if expected != actual:
         raise ConfigError(
-            f"{path}: resource settings differ from the active environment. "
+            f"{args.plan}: resource settings differ from the active environment. "
             "Compile for this environment before deploying or validating."
         )
     return plan
@@ -63,18 +69,36 @@ def _deployment_vars(items: list[str]) -> dict[str, str]:
     return {**configured, **deploy.parse_vars(items)}
 
 
+def _plan_inputs(p: argparse.ArgumentParser) -> None:
+    """The plan source, and the other options deploy and validate share."""
+    source = p.add_mutually_exclusive_group(required=True)
+    source.add_argument("--plan", type=Path, help="A compiled deploy_plan.json.")
+    source.add_argument("--manifest", type=Path, help="C1 manifest.json")
+    p.add_argument("--data", type=Path, help=DATA_HELP)
+    p.add_argument("--dev-questions", type=Path, default=DEFAULT_DEV_QUESTIONS)
+    p.add_argument(
+        "--knowledge",
+        type=Path,
+        default=REPO_KNOWLEDGE_DIR,
+        help="Use the same knowledge directory that compiled a renamed plan.",
+    )
+    p.add_argument("--governance", choices=deploy.GOVERNANCE_CHOICES, default="direct")
+    p.add_argument(
+        "--var",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="Fill a {{KEY}} placeholder, for example WAREHOUSE_ID=abc.",
+    )
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="pharma-dbx", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
 
     c = sub.add_parser("compile", help="Compile the shared knowledge into artifacts.")
     c.add_argument("--manifest", type=Path, required=True, help="C1 manifest.json")
-    c.add_argument(
-        "--data",
-        type=Path,
-        help="Generator data dir with knowledge/ reference files. Without it the "
-        "rows come from the imported reference files.",
-    )
+    c.add_argument("--data", type=Path, help=DATA_HELP)
     c.add_argument("--knowledge", type=Path, default=DEFAULT_KNOWLEDGE_DIR)
     c.add_argument("--dev-questions", type=Path, default=DEFAULT_DEV_QUESTIONS)
     c.add_argument("--out", type=Path, default=DEFAULT_OUT)
@@ -85,26 +109,12 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Print every step without calling Databricks.",
     )
-    d.add_argument("--plan", type=Path, default=_compiled_out() / "deploy_plan.json")
-    d.add_argument(
-        "--knowledge",
-        type=Path,
-        default=REPO_KNOWLEDGE_DIR,
-        help="Use the same knowledge directory that compiled a renamed plan.",
-    )
-    d.add_argument("--governance", choices=deploy.GOVERNANCE_CHOICES, default="direct")
+    _plan_inputs(d)
     d.add_argument(
         "--only",
         choices=deploy.PHASES,
         help="Run one phase. Use 'metadata' to re-apply comments and tags after a "
         "data reload.",
-    )
-    d.add_argument(
-        "--var",
-        action="append",
-        default=[],
-        metavar="KEY=VALUE",
-        help="Fill a {{KEY}} placeholder, for example WAREHOUSE_ID=abc.",
     )
     d.add_argument(
         "--section",
@@ -132,21 +142,7 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Print the statements without calling Databricks.",
     )
-    v.add_argument("--plan", type=Path, default=_compiled_out() / "deploy_plan.json")
-    v.add_argument(
-        "--knowledge",
-        type=Path,
-        default=REPO_KNOWLEDGE_DIR,
-        help="Use the same knowledge directory that compiled a renamed plan.",
-    )
-    v.add_argument("--governance", choices=deploy.GOVERNANCE_CHOICES, default="direct")
-    v.add_argument(
-        "--var",
-        action="append",
-        default=[],
-        metavar="KEY=VALUE",
-        help="Fill a {{KEY}} placeholder, for example WAREHOUSE_ID=abc.",
-    )
+    _plan_inputs(v)
     v.add_argument(
         "--profile",
         default=os.environ.get("DATABRICKS_CONFIG_PROFILE"),
@@ -186,12 +182,7 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _selection(args: argparse.Namespace) -> dict[str, Any]:
-    return {
-        "governance": args.governance,
-        "only": args.only,
-        "section": args.section,
-        "step": args.step,
-    }
+    return {k: getattr(args, k) for k in ("governance", "only", "section", "step")}
 
 
 def _live_deploy(
@@ -238,7 +229,7 @@ def _live_deploy(
 
 def _validate(args: argparse.Namespace) -> int:
     """Create the plan's functions and metric views in a scratch schema."""
-    plan = _load_target_plan(args.plan, knowledge=args.knowledge)
+    plan = _target_plan(args)
     variables = _deployment_vars(args.var)
     schema = validate.scratch_schema(validate.plan_catalog(plan))
     found = validate.targets(plan, schema, args.governance, variables)
@@ -285,7 +276,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"wrote {args.out}")
                 print(f"layer snapshot {report['snapshot']}")
             case "deploy":
-                plan = _load_target_plan(args.plan, knowledge=args.knowledge)
+                plan = _target_plan(args)
                 variables = _deployment_vars(args.var)
                 if args.dry_run:
                     count = deploy.run(
