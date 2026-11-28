@@ -31,7 +31,10 @@ contracts/tools.md
 tests/pharma_semantic_neo4j/
 tests/pharma_semantic_databricks/knowledge_parity/item_parity.yaml
 tests/pharma_semantic_databricks/conftest.py
+tests/pharma_eval/test_supply_demo_fence.py
 ```
+
+**Layer pin, 16:36:04Z:** `tests/pharma_eval/test_supply_demo_fence.py` pins the hash of the arm N Cypher files as `ARM_N_LAYER`. A B-8 change to `tools.cypher` moves it on purpose, so the file joins the fence for that one constant only. The file is not in the approval record.
 
 **Fence ruling, 2026-11-28T16:19Z:** The builder found that every arm N read lives in `semantic/neo4j/tools.cypher`, and that the item test's `PlanGraph` fake in `tests/pharma_semantic_databricks/conftest.py` models each read by hand. So both join the fence, plus `contracts/tools.md` if a nested result field is documented there. `x-dbx-build-output` owns that `conftest.py` until it merges. Change it only after the lead sends `merge b2` to say that branch merged.
 
