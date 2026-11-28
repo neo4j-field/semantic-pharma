@@ -62,21 +62,13 @@ def _sql(
         (KEY, [_sql(PRODUCT)], True, (None, None, "unknown")),
         (S7, [_sql(BOTH)], False, (None, None, "one federated query")),
     ],
-    ids=[
-        "every table of record",
-        "stale copy is a decoy",
-        "one federated query",
-        "certified file with bound literals",
-        "edited certified file is plain SQL",
-        "UC function call plus SQL",
-        "UC function call joined to a decoy",
-        "two UC function calls",
-        "describe_table sample left out",
-        "DESCRIBE is a lookup",
-        "Genie SQL counts",
-        "Genie gave no SQL",
-        "S7 has no tables of record",
-    ],
+    ids=(
+        "every table of record,stale copy is a decoy,one federated query,certified "
+        "file with bound literals,edited certified file is plain SQL,UC function call "
+        "plus SQL,UC function call joined to a decoy,two UC function calls,describe_"
+        "table sample left out,DESCRIBE is a lookup,Genie SQL counts,Genie gave no "
+        "SQL,S7 has no tables of record"
+    ).split(","),
 )
 def test_route_score(
     key: RouteKey,
