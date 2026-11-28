@@ -64,7 +64,5 @@ def test_connect_trusts_certifi_only_on_a_tls_uri(
     monkeypatch.setattr(GraphDatabase, "driver", driver := MagicMock())
     with connect(Neo4jSettings(uri, "u", "p")):
         pass
-    kw = dict(driver.call_args.kwargs)
-    if trust := kw.get("trusted_certificates"):  # TrustAll has no certs
-        kw["trusted_certificates"] = trust.certs
+    kw = {k: getattr(v, "certs", v) for k, v in driver.call_args.kwargs.items()}
     assert (driver.call_args.args, kw) == ((driver_uri,), {"auth": ("u", "p"), **tls})
