@@ -68,12 +68,9 @@ def read_jsonl(path: Path) -> dict[str, dict[str, Any]]:
 
 def read_extracts(path: Path) -> dict[str, Extraction]:
     """The extraction of each run with an extract.jsonl row."""
-    return {
-        run_id: Extraction(
-            row["values"], tuple(row["failed"]), row["calls"], Usage(**row["usage"])
-        )
-        for run_id, row in read_jsonl(path).items()
-    }
+    rows = read_jsonl(path).items()
+    fields = {i: (r["values"], tuple(r["failed"]), r["calls"]) for i, r in rows}
+    return {i: Extraction(*fields[i], Usage(**r["usage"])) for i, r in rows}
 
 
 def write_jsonl(path: Path, rows: Iterable[dict[str, Any]]) -> int:
@@ -104,16 +101,10 @@ def _scored(
     run = score_run(
         answer_schema, values, [s.sql for s in record.executed_sql if s.agent_written]
     )
-    row = {
-        "score": run.old,
-        "verdict": VERDICTS[run.old],
-        "fact_score": run.fact_score,
-        "strict": run.strict,
-        "policy_break": run.policy_break,
-        "over_refusal": run.over_refusal,
-        "lookups": len(run.lookups),
-        "failed_quotes": len(extraction.failed) if extraction else 0,
-    }
+    # Each RunScore field named like a scores column fills that column.
+    row = vars(run) | {"score": run.old, "verdict": VERDICTS[run.old]}
+    row |= {"lookups": len(run.lookups)}
+    row["failed_quotes"] = len(extraction.failed) if extraction else 0
     if route_key is not None:
         missing = record.genie_calls > 0 and record.genie_sql_statements == 0
         route = route_score(route_key, record.executed_sql, missing)
@@ -128,32 +119,13 @@ def score_row(
     extraction: Extraction | None,
     audit: Mapping[str, Any],
 ) -> dict[str, Any]:
-    row = {
-        "question": record.question_id,
-        "category": record.category,
-        "agent": record.arm.value,
-        "run_id": record.run_id,
-        "governance_violations": audit.get("violation_count"),
-        "warehouse_calls_checked": audit.get("checks"),
-        "blocked": audit.get("blocked"),
-        "model_turns": record.model_turns,
-        "tool_calls": record.tool_calls,
-        "sql_queries": record.sql_queries,
-        "sql_errors": record.sql_errors,
-        "cost_usd": record.cost_usd,
-        "latency_s": record.latency_s,
-        "transcript": record.transcript_path,
-        "raw": record.raw_path,
-        "model": record.model,
-        "manifest_hash": record.manifest_hash,
-        "layer_snapshot": record.layer_snapshot,
-        "holdout": record.holdout,
-        "genie_calls": record.genie_calls,
-        "genie_sql_statements": record.genie_sql_statements,
-        "compute_usd": record.compute_usd,
-        "replicate": record.replicate,
-        "started_at": record.started_at,
-    } | _scored(record, schema, extraction)
+    # Each RunRecord field named like a scores column fills that column.
+    row = vars(record) | _scored(record, schema, extraction)
+    row |= {"question": record.question_id, "agent": record.arm.value}
+    row |= {"transcript": record.transcript_path, "raw": record.raw_path}
+    row |= {"governance_violations": audit.get("violation_count")}
+    row |= {"warehouse_calls_checked": audit.get("checks")}
+    row["blocked"] = audit.get("blocked")
     row["first_sql_ok"], row["sql_origins"] = sql_use(record.executed_sql)
     if (violations := audit.get("violations")) is not None:
         kinds = gov04_kinds(Violation(**v) for v in violations)
@@ -170,17 +142,12 @@ def write_scores(
 ) -> list[dict[str, Any]]:
     """Write scores.csv. schemas is keyed by question id, the rest by run id."""
     runs = latest_runs(records)
-    missing = sorted(
-        r.run_id for r in runs if needs_extract(r) and r.run_id not in extracts
-    )
-    if missing:
+    if missing := sorted({r.run_id for r in runs if needs_extract(r)} - set(extracts)):
         raise ConfigError(f"runs {missing} have no row in extract.jsonl")
-    rows = [
-        score_row(
-            r, schemas[r.question_id], extracts.get(r.run_id), audits.get(r.run_id, {})
-        )
-        for r in runs
-    ]
+    rows = []
+    for r in runs:
+        extract, audit = extracts.get(r.run_id), audits.get(r.run_id, {})
+        rows.append(score_row(r, schemas[r.question_id], extract, audit))
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(SCORES_COLUMNS))

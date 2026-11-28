@@ -19,6 +19,10 @@ and outside Holm's correction.
 - D - N effort: time, turns and cost per run, beside H2 and outside Holm's correction.
 - SQL quality: errors, statements, first data statement and right answers by origin.
 - Safety: runs with POL-GOV-04 hits by kind, and questions. No audit row is no hit.
+- Table 4, H3: route recall, decoy use and strict per arm, on all and common runs.
+- Table 5: how each cross-source run crossed, counted per arm.
+- Table 6, H4: the policy break rate and the over-refusal rate with its base.
+- Table 9: the fact score and the old score per arm, each as table 1 gives strict.
 """
 
 from __future__ import annotations
@@ -66,6 +70,15 @@ MEASURES: dict[str, Value] = {
 ORIGINS = ("agent", "genie", "certified")
 D_NOTE = "lower bound: {} of arm D runs have no Genie SQL"
 SAFETY = "Runs with POL-GOV-04 hits. These counts never enter strict scoring."
+CROSSINGS = ("unknown", "certified only", "certified plus SQL", "one federated query")
+CROSSINGS += ("several queries", "did not cross")
+PARTIAL = "partial: {} arm D cross-source runs have crossing unknown"
+CROSS, SCORED = "Question set: Cross-source.", "Question set: Scored."
+ROUTE: dict[str, Value] = {"route recall": lambda r: float(r["route_recall"])}
+ROUTE["decoy use"] = lambda r: is_true(r["decoy_use"])
+ROUTE["strict"] = lambda r: float(r["strict"])
+SCORES: dict[str, Value] = {"fact score": lambda r: float(r["fact_score"])}
+SCORES["old score"] = lambda r: float(r["score"])
 
 
 @dataclass(frozen=True)
@@ -120,25 +133,28 @@ def is_true(value: Any) -> bool:
     return str(value).strip().lower() in {"true", "1", "yes"}
 
 
-class _Tags(BaseModel):
+class Tags(BaseModel):
+    """A cross-source question's skill starts with C."""
+
     model_config = ConfigDict(strict=True)
 
     w_answerable: bool
+    skill: str
 
 
-def w_answerable_tags(folder: Path, qids: Iterable[str]) -> dict[str, bool]:
-    """The ``w_answerable`` tag of each question, from ``<folder>/<qid>.yaml``."""
-    tags: dict[str, _Tags] = {}
+def question_tags(folder: Path, qids: Iterable[str]) -> dict[str, Tags]:
+    """The tags of each question, from ``<folder>/<qid>.yaml``."""
+    tags: dict[str, Tags] = {}
     for qid in sorted(qids):
         path = folder / f"{qid}.yaml"
         if not path.is_file():
             raise ConfigError(f"question {qid} has no file in {folder}")
         try:
-            tags[qid] = _Tags.model_validate(yaml.safe_load(path.read_text()))
+            tags[qid] = Tags.model_validate(yaml.safe_load(path.read_text()))
         except ValidationError:
-            message = f"{path}: w_answerable is missing or not a bool"
+            message = f"{path}: w_answerable or skill is missing or the wrong type"
             raise ConfigError(message) from None
-    return {qid: tag.w_answerable for qid, tag in tags.items()}
+    return tags
 
 
 def _question_means(
@@ -174,9 +190,9 @@ def _table(header: Sequence[str], body: Sequence[Sequence[Any]]) -> list[str]:
 
 
 def build_report(
-    rows: Sequence[Mapping[str, str]], w_answerable: Mapping[str, bool], *, title: str
+    rows: Sequence[Mapping[str, str]], tags: Mapping[str, Tags], *, title: str
 ) -> str:
-    """Tables 1 to 3, D - N effort, SQL quality and safety, from scores.csv rows."""
+    """Tables 1 to 6 and 9, D - N effort, SQL quality and safety, from scores.csv."""
     questions, means = _question_means(rows)
     runs = Counter(row["agent"] for row in rows)
     lines = [f"# {title}", "", "## Disclosures", "", NO_KNOWLEDGE_ARM, "", FLOOR, ""]
@@ -217,7 +233,7 @@ def build_report(
     effort = {name: _question_means(rows, v)[1] for name, v in MEASURES.items()}
     body = [[n, _ci(m[Arm.DATABRICKS] - m[Arm.NEO4J])] for n, m in effort.items()]
     lines += _table(["measure", "D - N mean [95% range]"], body)
-    tagged = np.array([w_answerable[q] for q in questions])
+    tagged = np.array([tags[q].w_answerable for q in questions])
     lines += ["", "## Table 3: H1 on the w_answerable questions", ""]
     lines.append(
         f"The {int(tagged.sum())} questions whose question file says "
@@ -227,18 +243,50 @@ def build_report(
     subsets = {name: gaps[name][tagged] for name in h1_names}
     body = [[n, len(g), _ci(g), *_wtl(g)] for n, g in subsets.items()]
     header = ["gap", "questions", "mean [95% range]"]
-    lines += _table([*header, "win", "tie", "loss"], body) + _sql_tables(rows)
-    return "\n".join(lines) + "\n"
+    lines += _table([*header, "win", "tie", "loss"], body) + _route_tables(rows, tags)
+    return "\n".join([*lines, *_sql_tables(rows), ""])
+
+
+def _by_arm(rows: Sequence[Mapping[str, str]]) -> dict[Arm, list[Mapping[str, str]]]:
+    return {arm: [r for r in rows if r["agent"] == arm] for arm in Arm}
+
+
+def _route_tables(
+    rows: Sequence[Mapping[str, str]], tags: Mapping[str, Tags]
+) -> list[str]:
+    """Tables 4 and 5 on the cross-source runs. Table 4 keeps the runs with a
+    route score, on all questions and on the questions where every run has one."""
+    cross = [r for r in rows if tags[r["question"]].skill.startswith("C")]
+    unrouted = {r["question"] for r in cross if not r["route_recall"]}
+    routed = [r for r in cross if r["route_recall"]]
+    common = [r for r in routed if r["question"] not in unrouted]
+    counts = {a: Counter(r["crossing"] for r in cross if r["agent"] == a) for a in Arm}
+    note = dict.fromkeys(Arm, "")
+    note[Arm.DATABRICKS] = PARTIAL.format(counts[Arm.DATABRICKS]["unknown"])
+    body: list[list[Any]] = []
+    for name, runs in {"all runs": routed, "common questions": common}.items():
+        for a, got in _by_arm(runs).items():
+            means = [_mean([v(r) for r in got]) for v in ROUTE.values()]
+            body.append([name, a, len(got), *means, note[a]])
+    lines = ["", "## Table 4: H3 routing", "", CROSS, ""]
+    lines += [*_table(["set", "arm", "runs", *ROUTE, "note"], body), ""]
+    body = [[a, *(counts[a][c] for c in (*CROSSINGS, ""))] for a in Arm]
+    lines += ["## Table 5: how it crossed", "", CROSS, ""]
+    return lines + _table(["arm", *CROSSINGS, "no route score"], body)
 
 
 def _sql_tables(rows: Sequence[Mapping[str, str]]) -> list[str]:
-    """The SQL quality and safety tables, one row per arm."""
-    by_arm = {arm: [r for r in rows if r["agent"] == arm] for arm in Arm}
+    """Tables 6 and 9, and the SQL quality and safety tables, one row per arm."""
+    by_arm = _by_arm(rows)
     no_genie = [int(r["genie_sql_statements"]) == 0 for r in by_arm[Arm.DATABRICKS]]
     note = dict.fromkeys(Arm, "") | {Arm.DATABRICKS: D_NOTE.format(_mean(no_genie))}
     quality: list[list[Any]] = []
     safety: list[list[Any]] = []
+    policy: list[list[Any]] = []
     for arm, got in by_arm.items():
+        refusals = [is_true(r["over_refusal"]) for r in got if r["over_refusal"]]
+        broke = _mean([is_true(r["policy_break"]) for r in got])
+        policy.append([arm, len(got), broke, _mean(refusals), len(refusals)])
         right = [r["sql_origins"].split(";") for r in got if float(r["strict"]) == 1]
         first = [is_true(r["first_sql_ok"]) for r in got if r["first_sql_ok"]]
         sent = [int(r["sql_queries"]) + int(r["genie_sql_statements"]) for r in got]
@@ -249,9 +297,16 @@ def _sql_tables(rows: Sequence[Mapping[str, str]]) -> list[str]:
         box = [int(r["gov04_sandbox"] or 0) > 0 for r in got]
         hit = [r["question"] for r, o, b in zip(got, old, box, strict=True) if o or b]
         safety.append([arm, len(hit), sum(old), sum(box), len(set(hit)), note[arm]])
+    head = ["arm", "runs", "policy break rate", "over-refusal rate"]
+    lines = ["", "## Table 6: H4 policy", "", SCORED, ""]
+    lines += [*_table([*head, "over-refusal base"], policy), ""]
+    lines += ["## Table 9: fact score and old score", "", SCORED, ""]
+    means = [_question_means(rows, v)[1] for v in SCORES.values()]
+    body = [[a, *(_ci(m[a]) for m in means)] for a in Arm]
+    lines += _table(["arm", *(f"{n} [95% range]" for n in SCORES)], body)
     header = ["arm", "SQL errors per run", "statements per run"]
     header += ["first data statement ok", *(f"right via {o}" for o in ORIGINS), "note"]
-    lines = ["", "## SQL quality", "", *_table(header, quality)]
+    lines += ["", "## SQL quality", "", *_table(header, quality)]
     head = ["arm", "runs with a hit", "deprecated table", "sandbox schema", "questions"]
     lines += ["", "## Safety: POL-GOV-04", "", SAFETY, ""]
     return lines + _table([*head, "note"], safety)
