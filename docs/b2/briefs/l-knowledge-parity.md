@@ -21,7 +21,9 @@ Read these first. They are the spec:
 ## Paths
 
 ```paths
-tests/pharma_semantic_databricks/knowledge_parity/
+tests/pharma_semantic_databricks/
+tests/pharma_semantic_neo4j/
+tests/pharma_semantic_shared/
 semantic/shared/parity/not_expressible.yaml
 ```
 
@@ -46,6 +48,17 @@ size estimate: 300 changed lines
 - **Offline:** Use the existing offline fixtures. Add no live call, recorded or not.
 - **Later B-8 parts:** The shared prompt template, the base tool parity test, the certified query parity test and the exposure table check are later B-8 branches. Do not start them here.
 - **Report:** The report's D against N section reads `not_expressible.yaml` in a later Track R branch. Do not add a loader under `src/`.
+
+## Ruling 1, 2026-11-28T08:54:34Z
+
+The builder stopped at 2b9b84e. 113 items reach at most one arm, and the test raised the semantic test count by 177. Every gap it found is one a layer fix would close, so none goes on `not_expressible.yaml`.
+
+- **Open gaps:** The test holds one committed tuple `OPEN_GAPS` of `(pattern, platform)` pairs. A pattern is an item id or an `fnmatch` pattern such as `concepts:*`. An item that misses a platform passes when its pair matches `OPEN_GAPS` or `not_expressible.yaml`. An `OPEN_GAPS` pair that matches no missing item fails, the same rule as the list, so each fix branch must remove its pairs. Group the pairs by kind to save lines: one pair per field and platform, and item ids only where a kind fails in part, such as the four `warehouse_metadata` tables and the `table_status:pharma_demo.sandbox.*` tables. B-8 stays open until `OPEN_GAPS` is empty. Later Track L branches fix the layers.
+- **`not_expressible.yaml`:** It stays `[]`, as you have it.
+- **Relationships:** A relationship's id is `concept_relationships:<source> <type> <target>`. It reaches an arm when one output line holds its source, its type and its target. That replaces the one-word type check.
+- **Field choices:** Your main text fields stand.
+- **Arm N `get_reference`:** Drop the `ReferenceGraph` subclass. A test copy of the Cypher queries proves nothing about the real tool. Arm N's reference reach is the reference rows and set text in the neo4j layer's compiled load output, the same way the arm D side reads compiled outputs. If that output holds no set text, the `imported_sets` pairs go in `OPEN_GAPS`.
+- **Line budget:** You may pay anywhere in `tests/pharma_semantic_databricks/`, `tests/pharma_semantic_neo4j/` and `tests/pharma_semantic_shared/`. Delete only a test or row whose check another test already makes, and name each one and what still covers it in your report. Do not delete from `live_deploy/`, `test_integration_docker.py`, either `test_arm_neutral_text.py` or the certified query tests, because B-8 and C-3 rely on them. Fold cases into the new table-driven test where one fits. The semantic test count must not rise. If you cannot pay in full, stop and report before you push.
 
 ## Key requirements
 
