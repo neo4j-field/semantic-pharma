@@ -2,8 +2,7 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| `wp/r-report-tail` | R, B-9 report part 3f | `docs/b2/briefs/r-report-tail.md` | `src/pharma_eval/scoring/report.py`, `src/pharma_eval/scoring/cli.py`, `tests/pharma_eval/test_scores_report.py` | briefed 20:23:25Z, building | | 0 |
-| `wp/x-genie-keep-title` | C-3 fix, BLK-24 (c) | `docs/b2/briefs/x-genie-keep-title.md` | `src/pharma_semantic/databricks/deploy_live.py`, `tests/pharma_semantic_databricks/live_deploy/{conftest,test_sql_and_genie,test_cli}.py`, `tests/scripts/test_live_deploy.py` | briefed 20:25:33Z, building | | 0 |
+| `wp/r-report-tail` | R, B-9 report part 3f | `docs/b2/briefs/r-report-tail.md` | `src/pharma_eval/scoring/report.py`, `src/pharma_eval/scoring/cli.py`, `tests/pharma_eval/test_scores_report.py` | sent back 20:30:23Z to keep eval budgets level, building | 672c488 local | 0 |
 
 **Merged in O4:**
 - **`x-stage-mypy-o3`:** The src half of the Stage mypy fix merged at b2 a70dd89, from reviewed tip 6acbeb5, CI run 46135558453.
