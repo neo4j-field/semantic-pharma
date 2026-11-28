@@ -2,7 +2,8 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| wp/c-federation-check | Phase 4 (C-2 script body) | docs/b2/briefs/c-federation-check.md | scripts/live/federation_check.py, its test | APPROVED at 5cdb7d6 (round 2); asked to merge b2 | 5cdb7d6 | 1 |
+| wp/c-federation-check | Phase 4 (C-2 script body) | docs/b2/briefs/c-federation-check.md | scripts/live/federation_check.py, its test | APPROVED at 5cdb7d6 (round 2); merged b2 296d023 at 93a91c8, asked to merge b2 again for ae3628e | 93a91c8 | 1 |
+| wp/s-scores | S (B-7 part 3) | docs/b2/briefs/s-scores.md | scoring/ route, answer_schema, compare, extract, scores, cli, scoring_files, sql_facts; records.py SCORES_COLUMNS; the scoring test files the brief names | building | - | 0 |
 | wp/l-metadata-graph | L (B-5 part 3) | docs/b2/briefs/l-metadata-graph.md | pharma_semantic/neo4j/; semantic/neo4j/; shared/tool_contract.py; agent/prompts.py; eval/config/arms.yaml; contracts/tools.md; tests/pharma_eval/test_tools.py | budget and ratio pass (ruling 06:18:29Z), not pushed | ce1bae0 | 0 |
 | wp/r-bench-run | R (B-9 part 3) | docs/b2/briefs/r-bench-run.md | pharma_eval/bench.py; agent cli, cli_options, plan, manifest, runner; docs/pipeline.md, docs/walkthrough.md; tests/pharma_eval/; agent/ for deletions (not prompts.py) | budget pass (ruling 06:11:00Z) | 1aa1444 | 0 |
 | wp/q-check-rerun | Q (B-4 tooling, validator part 4) | docs/b2/briefs/q-check-rerun.md | scripts/b2/check_questions.py, its test | building | - | 0 |
@@ -17,6 +18,6 @@
 
 **Queued, Track X (B-10 rows):** (1) Databricks build output (commit none of `sql/`, `metric_views/` or `deploy_plan.json`; the deploy builds the plan in memory), paired with the `deploy_layers.py` body for C-3. It waits for `s-extract`, because `scoring/auditor.py` reads those outputs. (2) Databricks governance as hand-written `.sql` files, after (1) on the same compile code. (3) The Neo4j model row (hand-written load statements), after `l-certified-nodes`. (4) The lint trackers, when their counts reach zero.
 
-**Queued, Track S:** `s-compare` merged at b2 032b3fa. `s-extract` merged at b2 ae3628e. Next: `s-scores`, the route score and the B1 answer schemas, plus the s-extract Later items in its scope. Track X row (1) no longer waits on `s-extract`.
+**Queued, Track S:** `s-compare` merged at b2 032b3fa. `s-extract` merged at b2 ae3628e. `s-scores` is building (route score, extract command, new scores). Next: `s-b1-schemas` (B-6, data only), then O-27 and O-28 after `r-bench-run`. Track X row (1) no longer waits on `s-extract`.
 
 **Totals:** not measured. The fast check prints no counts, and `find -exec wc` was denied. From `wc -l` on the source trees at f418b83: eval about 8,700 against 3,400, semantic about 13,000 against 5,100, data about 5,800 against 2,200. Every branch in those packages must not raise the package count. At the merge, `l-certified-sql` netted -418 semantic source lines.
