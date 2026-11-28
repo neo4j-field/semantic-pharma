@@ -6,15 +6,15 @@ daz refreshes this sheet at each stage break. The full steps are in the [runbook
 
 ## Cheat sheet: stages and steps
 
-As of 2026-11-28 22:16Z, b2 at 1cef9f2. The source is `docs/plans/fix-benchmarking-plan.md` on b2, `docs/b2/audit-log.md` for entries newer than the plan's status line, and section 8 of `docs/plans/b2-refinements.md` on main for operator rulings not yet on b2.
+As of 2026-11-28 22:40Z, b2 at 1d65200. The source is `docs/plans/fix-benchmarking-plan.md` on b2, `docs/b2/audit-log.md` for entries newer than the plan's status line, and section 8 of `docs/plans/b2-refinements.md` on main for operator rulings not yet on b2.
 
 O is offline and L is live. A stage is about 5 hours. At the end of each stage the lead writes `docs/b2/stages/stage-<name>.md`.
 
 | Stage | What happens | State |
 |---|---|---|
 | O1 | Design doc. Business spec and cleanup start. | Done |
-| O2 to O6 | Offline build: questions, layers, scorer, runner, cleanup. Live steps ran beside it from O5. | Done. O6 ended in a stop on BLK-29. |
-| O7 | Starts with the BLK-29 answer, the ic_goal check rerun, then the C-4 pilot. | Next |
+| O2 to O6 | Offline build: questions, layers, scorer, runner, cleanup. Live steps ran beside it from O5. | Done. O6 ended in a stop on BLK-29. The O6 kit fix and the stage mypy fix are merged. The lead is stopped at the O6 stop marker, and the watcher is running. |
+| O7 | Starts with the BLK-29 answer, the ic_goal check rerun, then the C-4 pilot. | Next. The operator runs `next` once the user adds the BLK-29 keys. |
 | O8 | More offline build, only if it runs long. | Maybe |
 | L1 | C-1 and C-2. | Done, inside the O stages |
 | L2 | C-3. | Done, inside stages O5 and O6 |
