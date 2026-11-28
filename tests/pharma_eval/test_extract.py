@@ -17,6 +17,7 @@ from pharma_eval.scoring.extract import (
     Extractor,
     Scrubber,
 )
+from pharma_settings.resources import ResourceNames
 
 ANSWER = "Plant Zeta shipped 4,217 units.\nThe   top lots were Q-ALPHA then Q-BETA."
 SCRUBBER = Scrubber(tools=("genie_ask",), terms=())
@@ -58,14 +59,46 @@ def _reply(*items: tuple[bool, object, str]) -> str:
     )
 
 
-def test_scrubber_hides_arm_identity(root: Path) -> None:
+@pytest.mark.parametrize(
+    ("env", "recorded", "text", "scrubbed"),
+    [
+        (
+            None,
+            None,
+            "I used genie_ask and the Neo4j knowledge layer via run_sql.",
+            "I used [tool] and the [source] via run_sql.",
+        ),
+        (
+            "renamed_layer",
+            None,
+            "I read renamed_layer.metrics.share.",
+            "I read [source].metrics.share.",
+        ),
+        (
+            "local_layer",
+            "archived_layer",
+            "I read archived_layer.metrics.share and pharma_semantic.tools.",
+            "I read [source].metrics.share and [source].tools.",
+        ),
+    ],
+    ids=["scrub.yaml", "renamed only in env", "recorded with the answer"],
+)
+def test_scrubber_hides_arm_identity(  # noqa: PLR0913, PLR0917
+    root: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    env: str | None,
+    recorded: str | None,
+    text: str,
+    scrubbed: str,
+) -> None:
+    if env is None:
+        monkeypatch.delenv("PHARMA_DBX_SEMANTIC_CATALOG", raising=False)
+    else:
+        monkeypatch.setenv("PHARMA_DBX_SEMANTIC_CATALOG", env)
     scrubber = Scrubber.load(root / "eval/grader/scrub.yaml")
-    text = scrubber.scrub("I used genie_ask and the Neo4j knowledge layer via run_sql.")
-    assert "genie_ask" not in text
-    assert "neo4j" not in text.lower()
-    assert "[tool]" in text
-    assert "[source]" in text
-    assert "run_sql" in text
+    if recorded is not None:
+        scrubber = scrubber.for_resources(ResourceNames(semantic_catalog=recorded))
+    assert scrubber.scrub(text) == scrubbed
 
 
 BLIND = [
@@ -165,6 +198,7 @@ def test_a_fact_not_given_takes_its_type_default(
         ("value", "Plant Zeta", "", False),
         ("boolean", False, "", True),
         ("set", [], "", True),
+        ("ranked_list", [], "", False),
     ],
 )
 def test_each_given_value_needs_its_quote_word_for_word(

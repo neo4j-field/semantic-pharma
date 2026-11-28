@@ -154,8 +154,8 @@ def _not_given(fact: Fact) -> KeyValue | None:
             return None
 
 
-def _quoted(item: _Item, answer: str) -> bool:
-    if item.value is False or item.value == []:
+def _quoted(item: _Item, fact: Fact, answer: str) -> bool:
+    if item.value is False or (fact.type == "set" and item.value == []):
         return True
     quote = " ".join(item.quote.split())
     return bool(quote) and quote in " ".join(answer.split())
@@ -170,10 +170,10 @@ def _read(
         parsed = reply.model_validate_json(text)
     except ValidationError:
         return values, tuple(values)
-    items = {f.name: getattr(parsed, f"f{i}") for i, f in enumerate(facts, 1)}
-    given = {n: it for n, it in items.items() if it.given and it.value is not None}
-    failed = tuple(n for n, it in given.items() if not _quoted(it, answer))
-    values |= {n: it.value for n, it in given.items() if n not in failed}
+    items = [(f, getattr(parsed, f"f{i}")) for i, f in enumerate(facts, 1)]
+    given = [(f, it) for f, it in items if it.given and it.value is not None]
+    failed = tuple(f.name for f, it in given if not _quoted(it, f, answer))
+    values |= {f.name: it.value for f, it in given if f.name not in failed}
     return values, failed
 
 
