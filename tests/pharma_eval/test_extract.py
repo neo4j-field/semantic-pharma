@@ -146,7 +146,7 @@ def test_a_typed_reply_maps_positions_back_to_names() -> None:
     reply = _reply((True, 4217, "4,217 units"), (True, "Plant Zeta", "Plant Zeta"))
     units, plant = _fact("units", "value", 4217), _fact("plant", "value", "Plant Zeta")
     extraction = _extract(_LLM([reply]), units, plant)
-    values = {"units": 4217, "plant": "Plant Zeta"}
+    values: dict[str, int | str] = {"units": 4217, "plant": "Plant Zeta"}
     assert extraction == Extraction(values, failed=(), calls=1, usage=FAKE_USAGE)
 
 

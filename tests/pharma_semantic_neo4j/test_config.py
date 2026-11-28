@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -38,11 +39,12 @@ def test_each_selector_reads_its_names_and_ignores_the_other_set() -> None:
     assert Neo4jSettings.from_env(ONE | TWO) == INSTANCE_ONE
     assert Neo4jSettings.from_env(ONE | TWO | {INSTANCE_VAR: ""}) == INSTANCE_ONE
     assert Neo4jSettings.from_env(ONE).instance is None
-    # ONE and TWO list uri, username, password and database in field order.
+    # TWO lists uri, username, password and database in field order.
+    uri, username, password, database = TWO.values()
     scored = Neo4jSettings.from_env(ONE | TWO | {INSTANCE_VAR: "scored"})
-    assert scored == Neo4jSettings(*ONE.values(), instance=Neo4jInstance.SCORED)
+    assert scored == replace(INSTANCE_ONE, instance=Neo4jInstance.SCORED)
     dev = Neo4jSettings.from_env(ONE | TWO | {INSTANCE_VAR: "dev"})
-    assert dev == Neo4jSettings(*TWO.values(), instance=Neo4jInstance.DEV)
+    assert dev == Neo4jSettings(uri, username, password, database, Neo4jInstance.DEV)
 
 
 def test_dev_database_defaults_without_reading_neo4j_database() -> None:
