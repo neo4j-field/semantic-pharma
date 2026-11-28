@@ -127,6 +127,41 @@ def test_a_failed_link_removes_the_half_made_worktree(
     assert _git(repo, "worktree", "list", "--porcelain").count("worktree ") == 1
 
 
+@pytest.mark.parametrize(
+    ("result", "reason"),
+    [
+        (subprocess.CompletedProcess([], 128, b"", b""), "exited 128"),
+        (subprocess.TimeoutExpired("git", 30), "timed out"),
+    ],
+)
+def test_a_failed_cleanup_names_the_half_made_worktree(
+    repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    result: object,
+    reason: str,
+) -> None:
+    def refuse(self: Path, target: Path) -> None:
+        raise PermissionError(13, "denied", str(self))
+
+    real = subprocess.run
+
+    def run(cmd: list[str], **kwargs: object) -> object:
+        if cmd[1:3] != ["worktree", "remove"]:
+            return real(cmd, **kwargs)  # type: ignore[call-overload]
+        if isinstance(result, subprocess.TimeoutExpired):
+            raise result
+        return result
+
+    monkeypatch.setattr(Path, "symlink_to", refuse)
+    monkeypatch.setattr(hook.subprocess, "run", run)
+    code, out, err = _run(monkeypatch, capsys, _event("agent-m4"))
+    assert (code, out) == (1, "")
+    assert "cannot link data/manifest.json" in err
+    assert f"git worktree remove {reason}" in err
+    assert str(hook.WP / "agent-m4") in err
+
+
 def test_git_output_goes_to_stderr_so_the_path_is_the_last_line(
     repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

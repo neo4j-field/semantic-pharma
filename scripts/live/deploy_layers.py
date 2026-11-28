@@ -58,6 +58,7 @@ from pharma_infra.databricks.warehouse import (
     SHARED_WAREHOUSE_ID,
     verify_named_warehouse,
 )
+from pharma_infra.fabric.workspace import DEFAULT_LAKEHOUSE
 from pharma_load.engines import EngineError, SqlEngine
 from pharma_semantic.databricks import cli
 from pharma_semantic.shared.cli_common import (
@@ -190,6 +191,7 @@ def key_check(ctx: Context) -> int:
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     log_path = OUT_DIR / f"live_keycheck_{stamp}.log"
     outcomes = []
+    ctx.default_env("FABRIC_LAKEHOUSE_NAME", DEFAULT_LAKEHOUSE)
     with databricks_sql(ctx.env) as dbx, fabric_sql(ctx.env) as fab:
         engines = {"databricks": dbx, "fabric": fab}
         for folder in SEALED_FOLDERS:

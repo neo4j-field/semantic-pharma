@@ -10,14 +10,14 @@ The runner enforces each cap.
 
 | Phase | Cap |
 |---|---|
-| B1 re-score | $6 |
+| B1 re-score | $100 |
 | Dev pilot | $15 |
 | P0 | $25 |
 | B2.a | $60 |
 | B2.b | $60 |
 | Second model | $20 |
 | Reserve for one pilot rerun, one P0 rerun or one resume | $50 |
-| Total | $236 |
+| Total | $330 |
 
 A pilot rerun after a ceiling or a floor uses the reserve. Once the reserve is used, a P0 rerun or a resume waits for the operator's go in `blocked.md`.
 
@@ -119,11 +119,11 @@ The holdout questions and keys must not enter git while the benchmark runs. The 
 Each line is `<sha256>  <path>`, with the path relative to the B2 worktree. Only `.claude/`, `.github/`, `CLAUDE.md`, `scripts/b2/codex-run.sh` and `scripts/live/guard.py` are pinned. This file is not in its own table, but the guard and settings treat it as pinned too. The guard blocks Bash writes to these files, and the settings deny the edit tool on them. The other kit scripts under `scripts/b2/`, the kit tests `tests/scripts/test_b2_*.py` and the other live scripts are not pinned. They change only under review.
 
 ```
-9fdbb3d023739d8a2bffcf9007b720e9671985dc29dcc8c198887bb7700a01e7  CLAUDE.md
+8174be36801ca6481e22a6bd09735b27a832fc46e5cc854d449689e37a1ad676  CLAUDE.md
 be1632018749e2b1aa19f02831e472a709940698765481e01ef47ad974811477  .claude/settings.json
 cc4f6cede7ca5ca61ac061ed6a8223509f25d70061e94b9e9077bf7758570acb  .claude/hooks/guard_bash.py
 6d2b70499dbff0723ea3d3737901384893a070117027048f5d949bf671ccad11  .claude/hooks/guard_rules.py
-202eae87f15609256bf22e523ebf867e9aab0643431ed73251c03daa2ccc1cbe  .claude/hooks/make_worktree.py
+8c85433614c00b72d3effcd5d6e511657752e6f4cf3ffbd2395a8863cac7166a  .claude/hooks/make_worktree.py
 cf8f04e437b5869699731606773bcf738072c92515aae4ec8f93a1ed326eb793  .claude/hooks/notify.py
 e0a69837022f65e00f1580dd877789e81f6151df7476596d942446896b2eb97e  .claude/agents/builder.md
 2151e5101ffa0b2d4d86bb8de84758966947e4661ae7fa41524b55f6a8899305  .claude/agents/key-checker.md
@@ -134,6 +134,6 @@ cb0c4d0a3071e607190d863daba92ff20ffc7b3962a4333f183a6252cbe33a0b  .claude/agents
 32fa5c5f59d67e872b054223781b2c65873a7823059835ebb75dd8d3efe9d062  .claude/skills/python-focus/SKILL.md
 445d94321082ae0772f84b8676262dbce2299d216c74ed79af5d2ed01d2551f1  .github/workflows/b2.yml
 c1517b945d497fd4eb327c9b969ea4efb3c2254a2ef2fb9a3b4cb2421f92a2be  .github/workflows/ci.yml
-5d72febf508e0780f7cf46cadf228a434b9f8a4a435f24b0ece8f6daa54d08a9  scripts/b2/codex-run.sh
+2b8f5e9867e4644bd6197693f0ae8374bd1b36cd452304a1413bdcba1b6e89b9  scripts/b2/codex-run.sh
 f3b6eaf83ae898916fe451053df6f51e79ce17506ce7885da381cb7d575ef078  scripts/live/guard.py
 ```

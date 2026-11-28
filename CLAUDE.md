@@ -52,7 +52,7 @@ The lead stops a track and writes one `blocked.md` entry only for these hard lim
 
 - Every session runs in the `dontAsk` mode with only the project and local settings. An action the allow list names runs. Any other action is denied at once and never prompts.
 - The allow list and the guard hook guard against accidents, not intent. They read command text, so they cannot stop a determined workaround. The live boundary is that no credentials are in reach of a session, plus the fixed live scripts in `scripts/live/`.
-- A denied command is a finding, not a puzzle. Never retry it another way. Report it, or write a `blocked.md` entry.
+- A denied command is a finding, not a puzzle. Never retry it another way. Report it, or log it on the board.
 - Do not use `rtk` commands. The user-level `CLAUDE.md` imports `RTK.md`, but RTK is off in B2.
 - Python runs only the fixed scripts in `scripts/b2/` and `scripts/live/`, as `uv run python scripts/b2/<script>.py`, plus the checks through `uv run`. There is no open `uv run python`. The two authors run `duck.py` and `check_questions.py` with the author venv, in the exact shapes their agent files give.
 - Write files with the Edit and Write tools, not with shell redirects.

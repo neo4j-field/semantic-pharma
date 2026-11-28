@@ -34,7 +34,7 @@
 #       120 s) or validator
 #   3   refused by the budget
 #   4   Codex exited 0 with an empty final message
-#   5   infra stop: `codex login status` failed or took over 120 s, before the
+#   5   Codex login renewal: `codex login status` failed or took over 120 s, before the
 #       run or on the recheck after a run that exited with neither 0 nor 124.
 #       No attempt is used and no budget row is written. A line goes to the
 #       watcher log, the lead copies it into blocked.md, and the Claude
@@ -69,10 +69,10 @@ watch_log() {
   echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) codex-run $task: $1" >> "$LEAD/runs-local/b2/watcher.log"
 }
 
-# An infra stop: auth failed or timed out. It writes no budget row.
+# A Codex login renewal stop: auth failed or timed out. It writes no budget row.
 infra_stop() {
-  watch_log "codex login status $1, an infra stop; no attempt used. The operator runs CODEX_HOME=$SEALED/codex-home codex login, then the lead runs it again."
-  echo "codex $task exit=5 infra stop: auth $1; logged to watcher.log"
+  watch_log "codex login status $1, a Codex login renewal stop; no attempt used. The operator runs CODEX_HOME=$SEALED/codex-home codex login, then the lead runs it again."
+  echo "codex $task exit=5 Codex login renewal: auth $1; logged to watcher.log"
   exit 5
 }
 

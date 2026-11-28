@@ -13,6 +13,7 @@ import yaml
 
 from pharma_infra.core.context import Context
 from pharma_infra.databricks.warehouse import SHARED_WAREHOUSE_ID
+from pharma_infra.fabric.workspace import DEFAULT_LAKEHOUSE
 from pharma_load.engines import EngineError
 from pharma_semantic.databricks.deploy import select_steps
 
@@ -147,6 +148,22 @@ def test_guard_refusals_and_a_failed_deploy_stop_before_the_key_check(  # noqa: 
         assert all(Path(p).is_absolute() for p in options.values())
 
 
+def test_key_check_sets_the_default_lakehouse_when_unset(
+    monkeypatch: pytest.MonkeyPatch, script: ModuleType
+) -> None:
+    seen: list[str] = []
+
+    @contextmanager
+    def connect(env: dict[str, str]) -> Iterator[object]:
+        seen.append(env["FABRIC_LAKEHOUSE_NAME"])
+        yield object()
+
+    monkeypatch.setattr(script, "databricks_sql", connect)
+    monkeypatch.setattr(script, "fabric_sql", connect)
+    assert script.key_check(Context(env=dict(_ENV))) == 0
+    assert seen == [DEFAULT_LAKEHOUSE, DEFAULT_LAKEHOUSE]
+
+
 def test_no_deploy_call_runs_the_knowledge_pages(script: ModuleType) -> None:
     """Each call's filters, applied to a plan with one step per section."""
     sections = [("build", "schemas"), ("metadata", "tag_policies")]
@@ -243,7 +260,7 @@ def test_key_check_prints_one_status_per_question_and_no_content(  # noqa: PLR09
     def opener(name: str) -> object:
         @contextmanager
         def connect(env: object) -> Iterator[FakeEngine]:
-            assert env == _ENV
+            assert env == _ENV | {"FABRIC_LAKEHOUSE_NAME": DEFAULT_LAKEHOUSE}
             yield engines[name]
 
         return connect

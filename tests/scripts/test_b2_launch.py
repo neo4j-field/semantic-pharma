@@ -176,6 +176,21 @@ def test_next_sends_the_kickoff_with_the_stage_name(
     assert not launch.STAGE_STOP.exists()
 
 
+def test_next_keeps_the_marker_when_the_resume_fails(
+    tree: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The watcher resumes no lead while the marker exists, so a kept marker
+    # lets the operator run next again with the same stage kickoff.
+    launch.STATE.mkdir(parents=True)
+    launch.STAGE_STOP.write_text("O2\n")
+    launch.SESSION_FILE.write_text("sid-1\n")
+    monkeypatch.setattr(launch, "lead_alive", lambda sid: False)
+    _record_runs(monkeypatch, fail_lead=True)
+    with pytest.raises(subprocess.CalledProcessError):
+        launch.main(["next"])
+    assert launch.STAGE_STOP.read_text() == "O2\n"
+
+
 @pytest.mark.parametrize("fail_lead", [True, False])
 def test_start_writes_the_session_file_after_tmux(
     tree: Path, monkeypatch: pytest.MonkeyPatch, fail_lead: bool

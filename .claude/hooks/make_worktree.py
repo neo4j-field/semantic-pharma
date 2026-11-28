@@ -103,8 +103,18 @@ def make(name: str) -> Path:
         (path / MANIFEST.parent).mkdir(exist_ok=True)
         (path / MANIFEST).symlink_to(manifest)
     except OSError as err:
-        remove = ["git", "worktree", "remove", "--force", str(path)]
-        subprocess.run(
+        reason = f"cannot link {MANIFEST.as_posix()}: {err}"
+        if failed := remove_worktree(path):
+            reason += f"; git worktree remove {failed}, so {path} is half made"
+        raise RefusedError(reason) from err
+    return path
+
+
+def remove_worktree(path: Path) -> str:
+    """Remove a half-made worktree, and say how the removal failed, or ''."""
+    remove = ["git", "worktree", "remove", "--force", str(path)]
+    try:
+        run = subprocess.run(
             remove,
             cwd=LEAD_TREE,
             capture_output=True,
@@ -112,8 +122,11 @@ def make(name: str) -> Path:
             timeout=GIT_TIMEOUT,
             stdin=subprocess.DEVNULL,
         )
-        raise RefusedError(f"cannot link {MANIFEST.as_posix()}: {err}") from err
-    return path
+    except subprocess.TimeoutExpired:
+        return f"timed out after {GIT_TIMEOUT} s"
+    except OSError as err:
+        return f"failed: {err}"
+    return f"exited {run.returncode}" if run.returncode else ""
 
 
 def main() -> int:

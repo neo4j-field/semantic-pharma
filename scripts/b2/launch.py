@@ -286,13 +286,15 @@ def next_stage() -> None:
         )
     text = NEXT_KICKOFF.format(stage=stage)
     sid = session_id()
-    STAGE_STOP.unlink()
     if lead_alive(sid):
         run(TMUX, "send-keys", "-t", LEAD_TMUX, "-l", text, check=True)
         run(TMUX, "send-keys", "-t", LEAD_TMUX, "Enter", check=True)
         print(f"lead: sent the kickoff after stage {stage}")
     else:
         resume_with(text)
+    # Only after the kickoff went out: while the marker exists the watcher
+    # resumes no lead, so a failed send or resume can run next again.
+    STAGE_STOP.unlink()
 
 
 def status() -> None:
