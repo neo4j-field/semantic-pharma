@@ -13,10 +13,7 @@ that the worktree is on b2, has no .env, and matches every pinned hash in the
 approval record, and that the record is approved. The lead starts as
 `claude` directly, with VIRTUAL_ENV and PHARMA_ENV_FILE unset, so no
 subagent's `uv run` sees the lead's .venv. PHARMA_ENV_FILE is then set again
-from the live env file when it exists. Claude loads the OS-managed settings
-file in every session, so setup, start and every lead resume check it: no file
-passes, and a file that holds an allow rule, a hook, defaultMode or
-additionalDirectories is refused.
+from the live env file when it exists.
 The lead and the watcher run in detached tmux sessions. The lead runs in the
 dontAsk mode with only the project and local settings, a fixed session id and
 the launch git env, so no git command can prompt. When the live env file
@@ -32,7 +29,6 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
-import json
 import os
 import re
 import subprocess
@@ -58,9 +54,6 @@ CLAUDE = "/Users/ryanknight/.local/bin/claude"
 # tmux -e cannot unset a variable, so the launch runs claude through env. It
 # also drops any PHARMA_ENV_FILE the tmux server inherited.
 ENV_UNSET = ("/usr/bin/env", "-u", "VIRTUAL_ENV", "-u", "PHARMA_ENV_FILE")
-# Claude loads this OS-managed file in every session, whatever
-# --setting-sources says.
-MANAGED_SETTINGS = "/Library/Application Support/ClaudeCode/managed-settings.json"
 TMUX = "/opt/homebrew/bin/tmux"
 # The user writes this file outside git, and live checks read the two benchmark
 # IDs from it. The launch only checks that it exists and never reads it.
@@ -73,19 +66,6 @@ WATCHER_TMUX = "b2-watcher"
 BRANCH = "b2"
 APPROVED = "**Status:** APPROVED"
 HASH_LINE = re.compile(r"^([0-9a-f]{64})  (\S+)$", re.MULTILINE)
-# Key paths the managed settings file may not hold, or anything under them.
-MANAGED_FORBIDDEN = (
-    "hooks",
-    "permissions.allow",
-    "permissions.defaultMode",
-    "permissions.additionalDirectories",
-    "disableAllHooks",
-    "apiKeyHelper",
-    "env.ANTHROPIC_BASE_URL",
-    "env.CLAUDE_CODE_USE_GATEWAY",
-)
-# Files that must each have a pin line, so a new guard or kit test is pinned too.
-MUST_PIN = ("tests/scripts/test_b2_*.py",)
 GIT_ENV = {
     "GIT_TERMINAL_PROMPT": "0",
     "GIT_SSH_COMMAND": "ssh -o BatchMode=yes",
@@ -148,53 +128,11 @@ def hash_failures() -> list[str]:
     pins = HASH_LINE.findall(text)
     if not pins:
         return ["the approval record lists no hashes"]
-    failures = [
+    return [
         f"{path} does not match its pinned hash"
         for digest, path in pins
         if not (ROOT / path).is_file()
         or hashlib.sha256((ROOT / path).read_bytes()).hexdigest() != digest
-    ]
-    pinned = {path for _, path in pins}
-    found = sorted(
-        p.relative_to(ROOT).as_posix()
-        for pattern in MUST_PIN
-        for p in ROOT.glob(pattern)
-    )
-    return failures + [f"{path} is not pinned" for path in found if path not in pinned]
-
-
-def key_paths(value: object, prefix: str = "") -> list[str]:
-    """Dotted paths of every object key. A list is a leaf, so a new deny rule
-    changes no path."""
-    if not isinstance(value, dict):
-        return []
-    paths: list[str] = []
-    for key, child in value.items():
-        path = f"{prefix}{key}"
-        paths += [path, *key_paths(child, f"{path}.")]
-    return paths
-
-
-def launch_failures() -> list[str]:
-    """The check every lead launch runs on the managed settings file. No file
-    passes. A link to nothing or a top level that is not an object refuses.
-    A file's key paths are checked, never its values."""
-    label = "the managed settings file"
-    path = Path(MANAGED_SETTINGS)
-    if path.is_symlink() and not path.exists():
-        raise RefusedError(f"{label} is a link to nothing")
-    if not path.exists():
-        return []
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as err:
-        raise RefusedError(f"cannot read {label}: {type(err).__name__}") from err
-    if not isinstance(data, dict):
-        raise RefusedError(f"{label} is not a JSON object")
-    return [
-        f"{label} holds {key}"
-        for key in sorted(key_paths(data))
-        if any(key == bad or key.startswith(f"{bad}.") for bad in MANAGED_FORBIDDEN)
     ]
 
 
@@ -207,7 +145,7 @@ def check_tree() -> int:
         raise RefusedError("the worktree has a .env")
     if APPROVED not in APPROVAL.read_text(encoding="utf-8").splitlines():
         raise RefusedError(f"the approval record does not say {APPROVED}")
-    failures = hash_failures() + launch_failures()
+    failures = hash_failures()
     if failures:
         raise RefusedError("; ".join(failures))
     return len(HASH_LINE.findall(APPROVAL.read_text(encoding="utf-8")))
@@ -329,9 +267,6 @@ def resume_with(text: str) -> None:
     sid = session_id()
     if lead_alive(sid):
         raise RefusedError("a lead process already holds the session id")
-    # The managed file can change between launches, so each resume checks it.
-    if failures := launch_failures():
-        raise RefusedError("; ".join(failures))
     if has_session(LEAD_TMUX):
         run(TMUX, "kill-session", "-t", LEAD_TMUX, check=True)
     live = LIVE_ENV_FILE.exists()

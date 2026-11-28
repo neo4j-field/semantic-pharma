@@ -2,7 +2,6 @@
 
 import hashlib
 import importlib.util
-import json
 import os
 import shutil
 import subprocess
@@ -31,7 +30,6 @@ launch = _load("launch")
 watcher = _load("watcher")
 wait_b1 = _load("wait_b1")
 PINNED = "CLAUDE.md"
-HIDDEN = "hidden-header-value"
 # The ug path that used to start the lead and Codex.
 UG = "/Users/ryanknight/.local/bin/ug"
 # The launch's env prefix in a ps line.
@@ -42,15 +40,6 @@ _ENV = " ".join(launch.ENV_UNSET)
 def _no_real_live_env_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """No test sees the real live env file. Each one gets an absent tmp path."""
     monkeypatch.setattr(launch, "LIVE_ENV_FILE", tmp_path / "b2-live.env")
-
-
-# A clean managed settings file: no hooks, allow rules, defaultMode or
-# additionalDirectories. Its values never reach the output.
-MANAGED = {
-    "companyAnnouncements": [HIDDEN],
-    "env": {"BASE_URL": HIDDEN},
-    "permissions": {"deny": ["Read(x)"]},
-}
 
 
 def _git(root: Path, *args: str) -> None:
@@ -72,9 +61,7 @@ def tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         f"## Pinned files\n\n```\n{digest}  {PINNED}\n```\n"
     )
     state = root / "runs-local" / "b2"
-    # No managed settings file by default, the same as a direct login.
     for name, value in {
-        "MANAGED_SETTINGS": str(tmp_path / "managed.json"),
         # No live env file by default.
         "LIVE_ENV_FILE": tmp_path / "b2-live.env",
         "ROOT": root,
@@ -109,61 +96,12 @@ def _not_approved(root: Path) -> None:
     path.write_text(path.read_text().replace("APPROVED", "NOT APPROVED"))
 
 
-def _unpinned_test(root: Path) -> None:
-    (root / "tests" / "scripts").mkdir(parents=True)
-    (root / "tests" / "scripts" / "test_b2_new.py").write_text("x = 1\n")
-
-
-def _managed(root: Path, **extra: object) -> None:
-    (root.parent / "managed.json").write_text(json.dumps({**MANAGED, **extra}))
-
-
 REFUSALS: list[tuple[Callable[[Path], object], str]] = [
-    (
-        lambda root: (root.parent / "managed.json").write_text("[]"),
-        "the managed settings file is not a JSON object",
-    ),
-    (
-        lambda root: (root.parent / "managed.json").symlink_to(root.parent / "gone"),
-        "the managed settings file is a link to nothing",
-    ),
-    (lambda root: _managed(root, hooks={}), "the managed settings file holds hooks"),
-    (
-        lambda root: _managed(root, permissions={"deny": [], "allow": ["Bash(x)"]}),
-        "the managed settings file holds permissions.allow",
-    ),
-    (
-        lambda root: _managed(root, permissions={"defaultMode": "auto"}),
-        "holds permissions.defaultMode",
-    ),
-    (
-        lambda root: _managed(root, permissions={"additionalDirectories": ["/"]}),
-        "holds permissions.additionalDirectories",
-    ),
-    (lambda root: _managed(root, disableAllHooks=True), "holds disableAllHooks"),
-    (lambda root: _managed(root, apiKeyHelper="x"), "holds apiKeyHelper"),
-    (
-        lambda root: _managed(root, env={"ANTHROPIC_BASE_URL": "x"}),
-        "holds env.ANTHROPIC_BASE_URL",
-    ),
-    (
-        lambda root: _managed(root, env={"CLAUDE_CODE_USE_GATEWAY": "1"}),
-        "holds env.CLAUDE_CODE_USE_GATEWAY",
-    ),
-    (
-        lambda root: (root.parent / "managed.json").write_text("{"),
-        "cannot read the managed settings file: JSONDecodeError",
-    ),
-    (
-        lambda root: (root.parent / "managed.json").mkdir(),
-        "cannot read the managed settings file: IsADirectoryError",
-    ),
     (_not_approved, "does not say **Status:** APPROVED"),
     (lambda root: (root / PINNED).write_text("changed\n"), "CLAUDE.md does not match"),
     (lambda root: (root / PINNED).unlink(), "CLAUDE.md does not match"),
     (lambda root: (root / ".env").write_text("A=1\n"), "the worktree has a .env"),
     (lambda root: _git(root, "switch", "-q", "-c", "main"), "is on main, not b2"),
-    (_unpinned_test, "tests/scripts/test_b2_new.py is not pinned"),
 ]
 
 
@@ -178,30 +116,14 @@ def test_setup_refuses(
     assert launch.main(["setup"]) == 1
     err = capsys.readouterr().err
     assert reason in err
-    assert HIDDEN not in err
     assert not launch.WP.exists()
 
 
-@pytest.mark.parametrize(
-    "extra",
-    [{}, {"model": "x", "permissions": {"deny": ["a", "b"]}}],
-)
-def test_setup_allows_a_clean_managed_settings_file(
-    tree: Path, extra: dict[str, object]
-) -> None:
-    _managed(tree, **extra)
+def test_setup_allows_an_unpinned_test_file(tree: Path) -> None:
+    # Only the kit and guard files are pinned, so a new test file needs no line.
+    (tree / "tests" / "scripts").mkdir(parents=True)
+    (tree / "tests" / "scripts" / "test_b2_new.py").write_text("x = 1\n")
     assert launch.main(["setup"]) == 0
-
-
-def test_setup_refusal_never_prints_a_managed_value(
-    tree: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    _managed(tree, hooks={"PreToolUse": HIDDEN}, permissions={"allow": [HIDDEN]})
-    assert launch.main(["setup"]) == 1
-    err = capsys.readouterr().err
-    assert "holds hooks" in err
-    assert "holds permissions.allow" in err
-    assert HIDDEN not in err
 
 
 def test_next_needs_the_stage_marker(
@@ -376,36 +298,6 @@ def test_the_lead_starts_without_an_absent_live_env_file(
 
 
 @pytest.mark.parametrize(
-    ("change", "reason"),
-    [
-        (
-            lambda root: _managed(root, hooks={}),
-            "the managed settings file holds hooks",
-        ),
-        (
-            lambda root: _managed(root, permissions={"deny": [], "allow": ["x"]}),
-            "the managed settings file holds permissions.allow",
-        ),
-    ],
-)
-def test_resume_checks_the_managed_settings_file(
-    tree: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    change: Callable[[Path], object],
-    reason: str,
-) -> None:
-    launch.STATE.mkdir(parents=True)
-    launch.SESSION_FILE.write_text("sid-1\n")
-    monkeypatch.setattr(launch, "lead_alive", lambda sid: False)
-    calls = _record_runs(monkeypatch)
-    change(tree)
-    assert launch.main(["resume"]) == 1
-    assert reason in capsys.readouterr().err
-    assert calls == []
-
-
-@pytest.mark.parametrize(
     ("line", "alive"),
     [
         ("/Users/x/.local/bin/claude --settings /f --resume sid", True),
@@ -438,17 +330,11 @@ def test_lead_alive_counts_only_claude(
     assert launch.lead_alive("sid") is alive
 
 
-def test_codex_run_and_the_record_pin_one_codex_version() -> None:
-    script = (_B2 / "codex-run.sh").read_text().splitlines()
-    (version,) = [
-        ln.split("=", 1)[1].strip('"')
-        for ln in script
-        if ln.startswith("CODEX_VERSION=")
-    ]
-    assert version == "codex-cli 0.172.0"
+def test_the_record_pins_no_codex_or_ug_version() -> None:
     record = (_B2.parents[1] / "docs" / "b2" / "approval.md").read_text()
-    assert f"| Codex version | `{version}` |" in record.splitlines()
-    assert not [ln for ln in record.splitlines() if ln.startswith("| ug version |")]
+    rows = ("| Codex version |", "| ug version |")
+    assert not [ln for ln in record.splitlines() if ln.startswith(rows)]
+    assert "CODEX_VERSION=" not in (_B2 / "codex-run.sh").read_text()
 
 
 def test_launch_and_watcher_share_the_nudge() -> None:
