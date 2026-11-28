@@ -257,6 +257,7 @@
     - The fence test moves into this branch, for the hash and its comment only. It comes out of the `r-report-routes` payment scope.
     - The snapshot format may change. `B1S_NREF` in `scripts/runs/` is a B1 run reference, so it stays.
   - Not a fix round. The merge still waits on Docker (BLK-14), and `docker ps` still fails.
+- 2026-11-28T11:25:20Z `x-dbx-governance` fix round 1 stopped unpushed at 368566e. The fix works, but the semantic tests rose from 9906 to 9916. Ruling: no raise, because the ratchet is pinned. The brief now lets the builder fold duplicate tests in `tests/pharma_semantic_databricks/`, outside the parity branch's files and `live_deploy/`, with no unique check dropped.
 - Later (x-neo4j-load): `B1S_NREF` in `scripts/runs/benchmark-checks.sh` no longer matches the new snapshot format. These `docs/` lines name `pharma-neo render`:
   - `architecture.md:69`
   - `knowledge-layers.md:96`
