@@ -42,6 +42,7 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
   - (c) Rule that the update leaves the title out. The lead then briefs one small branch so that `update_space` sends no `title`, with a test row, and the space keeps its own title. This changes deploy module code, not the live script body. The lead recommends (c), because it touches no other workspace object.
   - (d) Give another route.
 - **BLK-21 and BLK-23:** The page owner refusal and the pages failure did not recur, because the pages no longer run. Both close when a deploy and its key check pass, as their rulings say.
+- **Operator ruling, logged 2026-11-28T20:25:33Z:** Option (c). Read-only checks by the operator show that the configured space has its own bench title. The space that already holds the default title is B1's space on warehouse 1ad956697a680c71, so (a) and (b) are refused. The lead briefed `x-genie-keep-title`: the update sends no title, one test checks the whole request body, and a second test checks that the genie section targets only the configured space id. After the merge and a green CI run, the operator's go covers a third deploy attempt with the same four calls. A further failure is a stop. BLK-24, BLK-23 and BLK-21 close when that deploy and its key check pass.
 
 ### BLK-23 2026-11-28T19:41:37Z C-3 deploy failed at the knowledge pages: the feature is not enabled for the account
 
