@@ -2,9 +2,8 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| `wp/x-aura-certifi` | X, C-3 fix for BLK-18 | `docs/b2/briefs/x-aura-certifi.md` | `pyproject.toml`, `uv.lock`, `src/pharma_semantic/neo4j/graph.py`, `config.py`, `tests/pharma_semantic_neo4j/test_graph.py` | merging b2 now that the fence accepts certifi, then first review | ff7764e | 0 |
-| `wp/x-openssl-check` | X, BLK-20 follow-up | `docs/b2/briefs/x-openssl-check.md` | `src/pharma_infra/core/openssl.py`, `tests/pharma_infra/`, `scripts/live/reload_warehouses.py`, `scripts/live/deploy_layers.py` | APPROVED at 47100b2, nit pass (catch only `OSError`) | 47100b2 | 0 |
-| `wp/x-page-owner-env` | X, C-3 fix for BLK-21 | `docs/b2/briefs/x-page-owner-env.md` | `src/pharma_semantic/databricks/`, `tests/pharma_semantic_databricks/live_deploy/test_cli.py`, `docs/runbooks/fabric-databricks.md` | split at 19:06Z on the pinned ratio and source budget, rebuilding as the source half | 392e95d | 0 |
+| `wp/x-openssl-check` | X, BLK-20 follow-up | `docs/b2/briefs/x-openssl-check.md` | `src/pharma_infra/core/openssl.py`, `tests/pharma_infra/`, `scripts/live/reload_warehouses.py`, `scripts/live/deploy_layers.py` | nit pass APPROVED at 725151b (CI run 46179912242), merging b2 on request | 725151b | 0 |
+| `wp/x-page-owner-env` | X, C-3 fix for BLK-21 | `docs/b2/briefs/x-page-owner-env.md` | `src/pharma_semantic/databricks/`, `tests/pharma_semantic_databricks/live_deploy/test_cli.py`, `docs/runbooks/fabric-databricks.md` | APPROVED at e79d8a7 (source half, CI run 46179681536), merging b2 on request | e79d8a7 | 0 |
 **Merged in O4:**
 - **`x-stage-mypy-o3`:** The src half of the Stage mypy fix merged at b2 a70dd89, from reviewed tip 6acbeb5, CI run 46135558453.
 - **`x-stage-mypy-o3-tests`:** The test half merged at b2 6498926, from reviewed tip 719bacf, with merged tip af8ef3e, CI run 46136208316.

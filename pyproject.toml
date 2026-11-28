@@ -10,6 +10,7 @@ dependencies = [
     "azure-mgmt-databricks>=3.0.0",
     "azure-mgmt-fabric>=1.0.0",
     "azure-storage-file-datalake>=12.26.1",
+    "certifi",
     "databricks-sdk",
     "databricks-sql-connector",
     "duckdb",
