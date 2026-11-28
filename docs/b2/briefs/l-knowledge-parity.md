@@ -60,6 +60,14 @@ The builder stopped at 2b9b84e. 113 items reach at most one arm, and the test ra
 - **Arm N `get_reference`:** Drop the `ReferenceGraph` subclass. A test copy of the Cypher queries proves nothing about the real tool. Arm N's reference reach is the reference rows and set text in the neo4j layer's compiled load output, the same way the arm D side reads compiled outputs. If that output holds no set text, the `imported_sets` pairs go in `OPEN_GAPS`.
 - **Line budget:** You may pay anywhere in `tests/pharma_semantic_databricks/`, `tests/pharma_semantic_neo4j/` and `tests/pharma_semantic_shared/`. Delete only a test or row whose check another test already makes, and name each one and what still covers it in your report. Do not delete from `live_deploy/`, `test_integration_docker.py`, either `test_arm_neutral_text.py` or the certified query tests, because B-8 and C-3 rely on them. Fold cases into the new table-driven test where one fits. The semantic test count must not rise. If you cannot pay in full, stop and report before you push.
 
+## Ruling 2, 2026-11-28T09:02:19Z
+
+The builder stopped at 248ac2c, still 142 semantic test lines over, with no more fully covered tests to delete. The budgets count Python lines only.
+
+- **Data file:** Move `OPEN_GAPS` and the main text field table out of Python into `tests/pharma_semantic_databricks/knowledge_parity/item_parity.yaml`, with the Pydantic models in the test reading them. Keep one key per line in the YAML. Every rule from ruling 1 still applies to the pairs.
+- **No partial-cover deletions:** Do not delete a test whose check nothing else makes.
+- **Then stop:** Run the fast check and report the semantic test count. If it still rises, stop before you push and report the number. The lead takes the rest to the operator.
+
 ## Key requirements
 
 ### Keep the plan current
