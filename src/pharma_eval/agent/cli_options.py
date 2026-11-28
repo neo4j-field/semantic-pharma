@@ -8,8 +8,6 @@ from pathlib import Path
 
 from pharma_semantic.shared.cli_common import DEFAULT_CONFIG, DEFAULT_DEV_QUESTIONS
 
-DEFAULT_RESULTS = Path("eval/results")
-
 
 def _build_parser(
     cmd_dry_run: Callable[[argparse.Namespace], int],
@@ -19,15 +17,11 @@ def _build_parser(
         prog="pharma-eval", description="pharma-eval: run the agent harness."
     )
     sub = parser.add_subparsers(dest="command", required=True)
-
-    def common(p: argparse.ArgumentParser) -> None:
-        p.add_argument("--config-dir", type=Path, default=DEFAULT_CONFIG)
-        p.add_argument(
-            "--arms", nargs="+", default=["W", "D", "N"], choices=["W", "D", "N"]
-        )
-
     dry = sub.add_parser("dry-run", help="every arm on one dev question with fakes")
-    common(dry)
+    dry.add_argument("--config-dir", type=Path, default=DEFAULT_CONFIG)
+    dry.add_argument(
+        "--arms", nargs="+", default=["W", "D", "N"], choices=["W", "D", "N"]
+    )
     dry.add_argument("--questions", type=Path, default=DEFAULT_DEV_QUESTIONS)
     dry.add_argument("--question-id", default="DEV01")
     dry.add_argument("--results-dir", type=Path, required=True)

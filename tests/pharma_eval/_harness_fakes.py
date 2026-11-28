@@ -130,8 +130,7 @@ def _run_args(tmp_path: Path, *arms: str) -> Any:
 
 @pytest.fixture
 def prepared_harness(root: Path, tmp_path: Path) -> HarnessConfig:
-    """harness.yaml with an empty table catalog. no_credentials makes the run
-    setup load it."""
+    """harness.yaml with an empty table catalog, for the run setup to load."""
     catalog = tmp_path / "tables.json"
     catalog.write_text(json.dumps({"tables": []}), encoding="utf-8")
     return replace(_harness(root), table_catalog=str(catalog))
@@ -143,8 +142,7 @@ def no_credentials(
     monkeypatch: pytest.MonkeyPatch,
     prepared_harness: HarnessConfig,
 ) -> dict[Role, Principal]:
-    """The run setup up to its environment check: no endpoint setting or key is
-    set."""
+    """The run setup with no endpoint setting or key set."""
     principals = load_principals(root / "eval/config/principals.yaml")
     for key in {k for p in principals.values() for k in p.credential_keys}:
         monkeypatch.delenv(key, raising=False)

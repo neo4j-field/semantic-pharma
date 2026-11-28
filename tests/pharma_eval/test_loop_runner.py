@@ -228,7 +228,6 @@ def test_runner_goes_on_after_a_run_over_the_context_window(
         assert record.cost_usd > 0
         assert record.sql_queries == 1
     assert read_runs(runner.runs_path) == records
-    assert runner.completed_ids() == {"B1_W_Q1_r1", "B1_W_Q2_r1"}
     # A restart skips both runs.
     assert runner.run_all(schedule) == []
     raw = (tmp_path / records[0].raw_path).read_text().splitlines()

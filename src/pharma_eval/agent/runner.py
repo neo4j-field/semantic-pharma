@@ -44,7 +44,7 @@ from pharma_eval.agent.infra import InfraError, error_text
 from pharma_eval.agent.llm import LLMClient, LLMError, LLMRequestError
 from pharma_eval.agent.loop import AgentRun, run_agent
 from pharma_eval.agent.plan import RunSpec as RunSpec
-from pharma_eval.agent.plan import finished_ids, pending_runs
+from pharma_eval.agent.plan import pending_runs
 from pharma_eval.agent.prompts import system_prompt, user_message
 from pharma_eval.agent.registry import ToolContext, ToolRegistry
 from pharma_eval.records import (
@@ -105,9 +105,6 @@ class Runner:
     @property
     def runs_path(self) -> Path:
         return self.results_dir / "runs.jsonl"
-
-    def completed_ids(self) -> set[str]:
-        return finished_ids(self.runs_path)
 
     def _transcript_inputs(self) -> dict[str, Any]:
         return {

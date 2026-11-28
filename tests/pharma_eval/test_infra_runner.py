@@ -123,7 +123,6 @@ def test_runner_stops_after_the_retry_budget(root: Path, tmp_path: Path) -> None
     records = runner.run_all([_spec(root)])
     assert len(records) == 2
     assert all(r.infra_error for r in records)
-    assert runner.completed_ids() == set()
     # A restart numbers the next attempts after the ones already on disk.
     rerun = runner.run_all([_spec(root)])
     assert [r.transcript_path for r in rerun] == [

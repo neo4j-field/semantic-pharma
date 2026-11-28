@@ -101,7 +101,7 @@ def _fake_setup(
         llm=llm,  # type: ignore[arg-type]
         as_of="2026-10-01",
     )
-    monkeypatch.setattr(bench, "open_runner", lambda *args: nullcontext(runner))
+    monkeypatch.setattr(cli, "open_runner", lambda *args: nullcontext(runner))
     return llm
 
 

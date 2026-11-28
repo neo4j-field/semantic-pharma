@@ -3,20 +3,9 @@
 pharma-bench run --plan <plan.yaml>
 pharma-bench manifest --plan <plan.yaml>
 
---plan is the only option. The plan file (pharma_eval.agent.plan) names the input
-manifest, the eval and holdout question files, the holdout folder and the phases.
-
-run loads the plan and the questions and checks each phase's question ids. The run
-setup, pharma_eval.agent.cli.open_runner, then checks the manifest before any
-backend connects. The phases run in plan order, each under eval/results/<phase>/.
-A phase runs its planned runs that have no finished record, so a rerun starts no
-finished run, and a phase with none is skipped. A phase whose earlier records reach
-its cap does not start. A running phase stops after the record that reaches its
-cap, exit 4, or that makes its infra stop fire over all of its attempts, exit 3.
-The stop line is printed last. A config error or a refused model request exits 2.
-
-manifest writes the plan's manifest for HEAD and its holdout folder, then prints
-the manifest's path.
+The plan file names the manifest, the question files, the holdout folder and the
+phases. Each phase runs in order, under eval/results/<phase>/, only its runs with no
+finished record. A cap stop exits 4 and an infra stop 3, with the stop line last.
 """
 
 # ruff: noqa: T201
@@ -28,25 +17,11 @@ import sys
 from dataclasses import replace
 from pathlib import Path
 
-from pharma_eval.agent.cli import (
-    load_question_sets,
-    merge_question_sets,
-    open_runner,
-    print_record,
-    run_main,
-)
+from pharma_eval.agent import cli
+from pharma_eval.agent import plan as plans
 from pharma_eval.agent.config import ConfigError, load_harness_config, require_env
 from pharma_eval.agent.manifest import write_manifest
-from pharma_eval.agent.plan import (
-    Phase,
-    cap_stop,
-    infra_stop,
-    load_plan,
-    pending_runs,
-    planned_runs,
-)
 from pharma_eval.agent.runner import Runner
-from pharma_eval.questions import Question
 from pharma_eval.records import RunRecord, read_runs
 from pharma_semantic.shared.cli_common import DEFAULT_CONFIG, EXIT_INFRA, EXIT_OK
 
@@ -54,41 +29,35 @@ EXIT_CAP = 4
 
 
 class PhaseStopError(Exception):
-    """A phase stop, with its line and its exit code."""
-
-    def __init__(self, reason: str, code: int) -> None:
-        super().__init__(reason)
-        self.code = code
+    """A phase stop: its line and its exit code."""
 
 
-def _stop(reason: str | None, code: int) -> None:
-    if reason is not None:
-        raise PhaseStopError(reason, code)
+def _stop(line: str | None, code: int) -> None:
+    if line is not None:
+        raise PhaseStopError(line, code)
 
 
-def _run_phase(phase: Phase, questions: list[Question], root: Runner) -> None:
+def _run_phase(phase: plans.Phase, planned: list[plans.RunSpec], root: Runner) -> None:
     runner = replace(root, results_dir=root.results_dir / phase.name)
-    planned = planned_runs(phase, questions)
-    if not pending_runs(planned, runner.completed_ids()):
+    if not plans.pending_runs(planned, plans.finished_ids(runner.runs_path)):
         return
-    path = runner.runs_path
-    records = read_runs(path) if path.exists() else []
+    records = read_runs(runner.runs_path) if runner.runs_path.exists() else []
     attempts = 1 + runner.harness.infra_retries
-    _stop(cap_stop(phase, records), EXIT_CAP)
+    _stop(plans.cap_stop(phase, records), EXIT_CAP)
 
     def on_record(record: RunRecord) -> None:
-        print_record(record)
+        cli.print_record(record)
         records.append(record)
-        _stop(cap_stop(phase, records), EXIT_CAP)
-        _stop(infra_stop(len(planned), records, attempts), EXIT_INFRA)
+        _stop(plans.cap_stop(phase, records), EXIT_CAP)
+        _stop(plans.infra_stop(len(planned), records, attempts), EXIT_INFRA)
 
     runner.run_all(planned, on_record=on_record)
 
 
 def cmd_run(args: argparse.Namespace) -> int:
-    plan = load_plan(args.plan)
-    sets = load_question_sets(plan.questions, plan.holdout_questions)
-    as_of, questions = merge_question_sets(sets)
+    plan = plans.load_plan(args.plan)
+    sets = cli.load_question_sets(plan.questions, plan.holdout_questions)
+    as_of, questions = cli.merge_question_sets(sets)
     by_id = {q.id: q for q in questions}
     named = list(dict.fromkeys(i for p in plan.phases for i in p.questions))
     if unknown := [i for i in named if i not in by_id]:
@@ -96,17 +65,17 @@ def cmd_run(args: argparse.Namespace) -> int:
     arms = list(dict.fromkeys(a for p in plan.phases for a in p.arms))
     used = [by_id[i] for i in named]
     try:
-        with open_runner(arms, used, as_of, plan.manifest, plan.holdout_dir) as runner:
+        with cli.open_runner(plan, arms, used, as_of) as r:
             for phase in plan.phases:
-                _run_phase(phase, used, runner)
+                _run_phase(phase, plans.planned_runs(phase, used), r)
     except PhaseStopError as stop:
-        print(stop, file=sys.stderr)
-        return stop.code
+        print(stop.args[0], file=sys.stderr)
+        return int(stop.args[1])
     return EXIT_OK
 
 
 def cmd_manifest(args: argparse.Namespace) -> int:
-    plan = load_plan(args.plan)
+    plan = plans.load_plan(args.plan)
     harness = load_harness_config(DEFAULT_CONFIG / "harness.yaml")
     space = require_env(harness.databricks_env("genie_space_id_env"))
     write_manifest(plan.manifest, harness, space, plan.holdout_dir, Path.cwd())
@@ -115,23 +84,14 @@ def cmd_manifest(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        prog="pharma-bench", description="pharma-bench: run a benchmark plan."
-    )
+    parser = argparse.ArgumentParser(prog="pharma-bench")
     sub = parser.add_subparsers(dest="command", required=True)
-    for name, func, text in (
-        ("run", cmd_run, "run the plan's phases in order"),
-        ("manifest", cmd_manifest, "write the plan's input manifest for HEAD"),
-    ):
-        command = sub.add_parser(name, help=text)
+    for name, func in (("run", cmd_run), ("manifest", cmd_manifest)):
+        command = sub.add_parser(name)
         command.add_argument("--plan", type=Path, required=True)
         command.set_defaults(func=func)
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
-    return run_main("pharma-bench", build_parser(), argv)
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+    return cli.run_main("pharma-bench", build_parser(), argv)

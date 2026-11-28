@@ -31,11 +31,10 @@ from ._harness_fakes import (
     EVERY_ROLE,
     EVERYTHING,
     HOST,
+    QUESTIONS,
     SECRET,
     _harness,
     _keys_of,
-    _passed_the_check,
-    _PassedCheckError,
     _role_env,
     _run_args,
 )
@@ -132,19 +131,15 @@ def test_endpoint_names_follow_harness_yaml(root: Path) -> None:
     assert harness.endpoint_env(Service.AI_GATEWAY) == (("MY_HOST",),)
 
 
-def test_resolve_application_ids(root: Path) -> None:
-    principals = load_principals(root / "eval/config/principals.yaml")
-    resolved = resolve_application_ids(principals, _role_env(principals))
-    field_sales = resolved[Role.FIELD_SALES]
-    assert field_sales.application_id == "value-of-PHARMA_DBX_FIELD_SALES_CLIENT_ID"
-
-
 def test_resolve_application_ids_reads_only_the_given_roles(root: Path) -> None:
     principals = load_principals(root / "eval/config/principals.yaml")
     env = {"PHARMA_DBX_FIELD_SALES_CLIENT_ID": "0000-app-id"}
     resolved = resolve_application_ids(principals, env, roles={Role.FIELD_SALES})
     assert resolved[Role.FIELD_SALES].application_id == "0000-app-id"
     assert resolved[Role.SUPPLY_PLANNER].application_id is None
+    every = resolve_application_ids(principals, _role_env(principals))
+    expected = "value-of-PHARMA_DBX_FIELD_SALES_CLIENT_ID"
+    assert every[Role.FIELD_SALES].application_id == expected
 
 
 # ------------------------------------------------------------ needed services
@@ -178,39 +173,6 @@ def test_run_needs_signs_in_as_the_question_roles(root: Path) -> None:
         Service.GENIE: frozenset(roles),
     }
     assert Service.NEO4J in cli.run_needs(_arms(root), [Arm.NEO4J], roles)
-
-
-def test_unneeded_services_need_no_keys(root: Path) -> None:
-    principals = load_principals(root / "eval/config/principals.yaml")
-    dbx_only = {
-        k: "x"
-        for p in principals.values()
-        if p.databricks is not None
-        for k in p.databricks.keys
-    }
-    dbx_only |= ENDPOINTS
-    harness = _harness(root)
-    require_environment(
-        {Service.DATABRICKS_SQL: EVERY_ROLE}, principals, harness, dbx_only
-    )
-    with pytest.raises(ConfigError, match="NEO4J_URI"):
-        require_environment({Service.NEO4J: EVERY_ROLE}, principals, harness, dbx_only)
-
-
-def test_arm_n_lists_the_missing_neo4j_keys(root: Path) -> None:
-    principals = load_principals(root / "eval/config/principals.yaml")
-    needs = cli.run_needs(_arms(root), [Arm.NEO4J], {Role.FIELD_SALES})
-    env = _role_env(principals) | ENDPOINTS | {"NEO4J_PASSWORD": SECRET}
-    harness = _harness(root)
-    with pytest.raises(ConfigError) as exc:
-        require_environment(needs, principals, harness, env)
-    message = str(exc.value)
-    assert _keys_of(message) == {"NEO4J_URI", "NEO4J_USERNAME"}
-    assert SECRET not in message
-    assert "value-of-" not in message
-    # Arms W and D never connect to Neo4j.
-    no_neo = cli.run_needs(_arms(root), [Arm.WAREHOUSE, Arm.DATABRICKS], EVERY_ROLE)
-    require_environment(no_neo, principals, harness, _role_env(principals) | ENDPOINTS)
 
 
 @pytest.mark.parametrize("missing", NEO4J_KEYS)
@@ -256,72 +218,33 @@ def test_a_principal_without_a_needed_block_is_named(
         )
 
 
-def test_cmd_run_requires_only_what_the_run_uses(
-    root: Path,
+DBX = {"DATABRICKS_HOST", DBX_PATH, "DATABRICKS_CONFIG_PROFILE"}
+DBX_SPACE = {"DATABRICKS_CONFIG_PROFILE", "PHARMA_GENIE_SPACE_ID"}
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        ("W", [], DBX),
+        ("N", [], DBX | set(NEO4J_KEYS)),
+        ("D", ["DATABRICKS_HOST", "DATABRICKS_HTTP_PATH"], DBX_SPACE),
+    ],
+)
+def test_run_requires_only_what_its_arm_uses(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     no_credentials: dict[Role, Principal],
+    case: tuple[str, list[str], set[str]],
 ) -> None:
-    """An arm W run of one question needs the Databricks SQL endpoint, that role's
-    keys and the AI Gateway profile, and nothing else: no Genie space and no Neo4j."""
-    role = load_questions(root / "eval/questions/questions.yaml").by_id("Q1").role
-    args = _run_args(tmp_path, "W")
-    with pytest.raises(ConfigError) as exc:
-        bench.cmd_run(args)
-    keys = {*no_credentials[role].credential_keys}
-    assert _keys_of(str(exc.value)) == keys | {
-        "DATABRICKS_HOST",
-        DBX_PATH,
-        "DATABRICKS_CONFIG_PROFILE",
-    }
-    # With them set, and the manifest the run's own, the check passes and the run
-    # goes on to build its backends.
-    for key in keys | {
-        "DATABRICKS_WAREHOUSE_ID",
-        "DATABRICKS_CONFIG_PROFILE",
-        "PHARMA_GENIE_SPACE_ID",
-    }:
-        monkeypatch.setenv(key, SECRET)
-    monkeypatch.setenv("DATABRICKS_HOST", HOST)
-    monkeypatch.setattr(cli, "check_manifest", lambda *args: "manifest-hash")
-    monkeypatch.setattr(cli, "databricks_backend", _passed_the_check)
-    with pytest.raises(_PassedCheckError):
-        bench.cmd_run(args)
-
-
-def test_cmd_run_arm_n_lists_neo4j_keys(
-    tmp_path: Path, no_credentials: dict[Role, Principal]
-) -> None:
-    args = _run_args(tmp_path, "N")
-    with pytest.raises(ConfigError) as exc:
-        bench.cmd_run(args)
-    listed = _keys_of(str(exc.value))
-    assert set(NEO4J_KEYS) <= listed
-    assert "PHARMA_GENIE_SPACE_ID" not in listed
-
-
-def test_cmd_run_arm_d_lists_the_genie_space_without_values(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    no_credentials: dict[Role, Principal],
-) -> None:
-    """Endpoint names go in the same error as the credentials, and a set value
-    is never shown."""
-    for name in ("DATABRICKS_HOST", "DATABRICKS_HTTP_PATH"):
+    """One error names every unset setting and key, and no set value. Arms W and N
+    sign in as Q1's role, and arm D's guard signs in as every role."""
+    arm, set_names, expected = case
+    for name in set_names:
         monkeypatch.setenv(name, SECRET)
-    args = _run_args(tmp_path, "D")
+    role = load_questions(QUESTIONS).by_id("Q1").role
+    signs_in = no_credentials.values() if arm == "D" else [no_credentials[role]]
     with pytest.raises(ConfigError) as exc:
-        bench.cmd_run(args)
-    message = str(exc.value)
-    listed = _keys_of(message)
-    assert "PHARMA_GENIE_SPACE_ID" in listed
-    assert {"DATABRICKS_HOST", DBX_PATH}.isdisjoint(listed)
-    # Arm D's guard signs in to the warehouse as every role.
-    every_dbx_key = {
-        k
-        for p in no_credentials.values()
-        if p.databricks is not None
-        for k in p.databricks.keys
-    }
-    assert every_dbx_key <= listed
-    assert SECRET not in message
+        bench.cmd_run(_run_args(tmp_path, arm))
+    keys = {k for p in signs_in for k in p.credential_keys}
+    assert _keys_of(str(exc.value)) == expected | keys
+    assert SECRET not in str(exc.value)

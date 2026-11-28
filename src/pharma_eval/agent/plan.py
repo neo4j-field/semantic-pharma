@@ -24,15 +24,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Literal
 
+import pydantic
 import yaml
-from pydantic import (
-    AfterValidator,
-    BaseModel,
-    ConfigDict,
-    Field,
-    ValidationError,
-    model_validator,
-)
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
 
 from pharma_eval.agent.config import ConfigError
 from pharma_eval.agent.manifest import first_error
@@ -77,7 +71,7 @@ class Plan(BaseModel):
     holdout_questions: list[Path]
     phases: Annotated[list[Phase], Field(min_length=1), AfterValidator(_unique_names)]
 
-    @model_validator(mode="after")
+    @pydantic.model_validator(mode="after")
     def _holdout_files_in_the_folder(self) -> Plan:
         folder, paths = self.holdout_dir.resolve(), self.holdout_questions
         if out := [p for p in paths if folder not in p.resolve().parents]:

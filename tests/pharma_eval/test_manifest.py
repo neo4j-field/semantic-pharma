@@ -1,4 +1,4 @@
-"""The input manifest: its file, the holdout hash, the manifest stop and G6."""
+"""The input manifest: its file, the holdout hash and the manifest stop."""
 
 from __future__ import annotations
 
@@ -18,13 +18,11 @@ from pharma_eval.agent.config import ConfigError, HarnessConfig
 from pharma_eval.agent.manifest import (
     Manifest,
     check_manifest,
-    g6_mismatches,
     holdout_sha256,
     write_manifest,
 )
 
 from ._harness_fakes import _plan
-from .scores_fixtures import _record
 
 SPACE = "space-1"
 HOLDOUT = {"H1.yaml": "q1", "keys/H1.yaml": "k1"}
@@ -165,14 +163,3 @@ def test_manifest_is_written_only_for_a_clean_tree(repo: Path) -> None:
     with pytest.raises(ConfigError, match=r"src/a\.py differs from commit"):
         write_manifest(path, HARNESS, SPACE, repo.parent / "holdout", repo)
     assert not path.exists()
-
-
-@pytest.mark.parametrize(
-    ("hashes", "ids"),
-    [((), []), (("h", "h"), []), (("h", "x", "unknown"), ["r1", "r2"])],
-)
-def test_g6_names_the_runs_whose_manifest_hash_differs(
-    hashes: tuple[str, ...], ids: list[str]
-) -> None:
-    records = [replace(_record(f"r{i}"), manifest_hash=h) for i, h in enumerate(hashes)]
-    assert g6_mismatches("h", records) == ids

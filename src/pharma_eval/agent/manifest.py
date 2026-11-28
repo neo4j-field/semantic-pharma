@@ -4,13 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import subprocess  # noqa: TID251 - the tree check reads git's own output
-from collections.abc import Iterable
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from pharma_eval.agent.config import ConfigError, HarnessConfig
-from pharma_eval.records import RunRecord
 
 OUTSIDE_DOCS = ("--", ":/", ":(top,exclude)docs")
 
@@ -111,8 +109,3 @@ def write_manifest(
     )
     path.write_text(manifest.model_dump_json(indent=1) + "\n", encoding="utf-8")
     return manifest
-
-
-def g6_mismatches(manifest_hash: str, records: Iterable[RunRecord]) -> list[str]:
-    """The run ids whose record holds another manifest hash."""
-    return [r.run_id for r in records if r.manifest_hash != manifest_hash]

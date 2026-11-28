@@ -3,31 +3,17 @@
 pharma-eval dry-run --results-dir /tmp/dry
 pharma-eval gateway-check [--dry-run]
 
-dry-run builds a one-phase plan from its options, with one section per replicate,
-and runs it with fakes in the plan's order (pharma_eval.agent.plan). A question file
-must sit under the option that matches its own holdout flag. open_runner is the run
-setup for pharma-bench run. It requires only the endpoint settings and credentials
-of the services the arms and questions connect to (run_needs), and names every
-unset one in a single error. The base tools run on the Databricks warehouse only,
-where the Fabric supply tables are federated as supply_demo, so a run opens no
-Fabric connection. It stops before any backend connects when the run setup, the
-Genie space, the holdout folder or its hash, or the tree outside docs/ differs from
-the manifest, and every record carries the manifest's SHA-256.
-
-The model calls go through the Databricks AI Gateway as the DATABRICKS_CONFIG_PROFILE
-profile, which the run checks for a token before it starts. A request the gateway
-refuses with a 4xx other than 408, 409 or 429 stops the batch after that attempt is
-written. run_main exits 2 on a config error or a refused model request, and 3 when a
-model call fails for an infra reason. pharma-eval gateway-check sends one short
-message through the gateway with the run's settings and prints the reply and its
-usage. With --dry-run it prints the request instead, with the token redacted, and
-connects to nothing.
+dry-run runs one dev question on every arm with fakes. open_runner, the run setup of
+pharma-bench run, requires only the settings and credentials the arms and questions
+use (run_needs), and stops before any backend connects when the inputs differ from
+the manifest. The model calls go through the Databricks AI Gateway. run_main exits 2
+on a config error or a refused request, and 3 when a model call fails for an infra
+reason. gateway-check sends one message through the gateway, or prints it redacted.
 """
 
 from __future__ import annotations
 
 import argparse
-import math
 import sys
 from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping
@@ -35,8 +21,6 @@ from contextlib import ExitStack, contextmanager
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
-
-from pydantic import ValidationError
 
 from pharma_eval.agent.arm_adapters import (
     configure_arm_d,
@@ -47,7 +31,7 @@ from pharma_eval.agent.arm_adapters import (
 from pharma_eval.agent.arm_tools import ArmDeps, build_registry
 from pharma_eval.agent.base_tools import BaseTools, TableCatalog
 from pharma_eval.agent.cli_check import cmd_gateway_check
-from pharma_eval.agent.cli_options import DEFAULT_RESULTS, _build_parser
+from pharma_eval.agent.cli_options import _build_parser
 from pharma_eval.agent.config import (
     ArmConfig,
     ConfigError,
@@ -80,8 +64,8 @@ from pharma_eval.agent.llm import (
     LLMError,
     LLMRequestError,
 )
-from pharma_eval.agent.manifest import check_manifest, first_error
-from pharma_eval.agent.plan import Phase, RunSpec, planned_runs
+from pharma_eval.agent.manifest import check_manifest
+from pharma_eval.agent.plan import Plan, RunSpec
 from pharma_eval.agent.registry import ToolHandler, ToolRegistry
 from pharma_eval.agent.runner import Runner
 from pharma_eval.agent.sql_backends import closing_backends, databricks_backend
@@ -126,26 +110,6 @@ def _registries(
         )
         for arm in arms
     }
-
-
-def _option_runs(
-    batch: str, arms: list[Arm], questions: list[Question], replicates: int, seed: int
-) -> list[RunSpec]:
-    """The run order of a one-phase plan with one section per replicate. The
-    options name no cap, so the phase has none."""
-    try:
-        phase = Phase(
-            name=batch,
-            sections=[f"r{n}" for n in range(1, replicates + 1)],
-            questions=[q.id for q in questions],
-            arms=arms,
-            seed=seed,
-            workers=1,
-            cap_usd=math.inf,
-        )
-    except ValidationError as exc:
-        raise ConfigError(f"run options: {first_error(exc)}") from exc
-    return planned_runs(phase, questions)
 
 
 def _load_question_file(path: Path, *, holdout: bool) -> QuestionSet:
@@ -216,14 +180,9 @@ def print_record(record: RunRecord) -> None:
 
 @contextmanager
 def open_runner(
-    arms: list[Arm],
-    questions: list[Question],
-    as_of: str,
-    manifest: Path,
-    holdout: Path,
+    plan: Plan, arms: list[Arm], questions: list[Question], as_of: str
 ) -> Iterator[Runner]:
-    """The run setup: checks, backends and a Runner whose results_dir is the
-    results root. The backends close when the block ends."""
+    """The checks, then a Runner on the results root with its backends open."""
     harness = load_harness_config(DEFAULT_CONFIG / "harness.yaml")
     arms_cfg = load_arms_config(DEFAULT_CONFIG / "arms.yaml")
     principals = load_principals(DEFAULT_CONFIG / "principals.yaml")
@@ -239,7 +198,9 @@ def open_runner(
     needs = run_needs(arms_cfg, arms, (q.role for q in questions))
     require_environment(needs, principals, harness)
     space = require_env(harness.databricks_env("genie_space_id_env"))
-    manifest_hash = check_manifest(manifest, harness, space, holdout, Path.cwd())
+    manifest_hash = check_manifest(
+        plan.manifest, harness, space, plan.holdout_dir, Path.cwd()
+    )
     dbx_roles = needs.get(Service.DATABRICKS_SQL, frozenset()) | needs.get(
         Service.GENIE, frozenset()
     )
@@ -253,7 +214,7 @@ def open_runner(
         if Service.GENIE in needs:
             genie_url = f"https://{harness.databricks_host()}"
             adapter = GenieAdapter(
-                space_id=require_env(harness.databricks_env("genie_space_id_env")),
+                space_id=space,
                 client_for=lambda p: SdkGenieClient.for_principal(genie_url, p),
                 settings=harness.genie,
             )
@@ -277,7 +238,7 @@ def open_runner(
                 neo_graph(settings, date.fromisoformat(as_of) if as_of else None)
             )
         yield Runner(
-            results_dir=DEFAULT_RESULTS,
+            results_dir=Path("eval/results"),
             harness=harness,
             arm_prompts={a: arms_cfg[a].prompt for a in arms},
             registries=_registries(arms_cfg, arms, base, genie_handler),
@@ -320,7 +281,7 @@ def cmd_dry_run(args: argparse.Namespace) -> int:
         as_of=qset.as_of,
         manifest_hash="dry-run",
     )
-    schedule = _option_runs("dryrun", arms, [question], 1, 0)
+    schedule = [RunSpec("dryrun", arm, question, 1) for arm in arms]
     runner.run_all(schedule, on_record=print_record)
     records = read_runs(runner.runs_path)
     by_arm = Counter(r.arm.value for r in records)
@@ -337,8 +298,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def run_main(prog: str, parser: argparse.ArgumentParser, argv: list[str] | None) -> int:
-    """Load the settings, parse argv and run its command, with one exit code and
-    one stderr line for each kind of failure."""
+    """Run argv's command, with one exit code and stderr line per failure kind."""
     load_settings(prog)
     try:
         refuse_instance_selector()
