@@ -28,6 +28,13 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 - **Needs from the operator:** Renew the Databricks auth that `ug auth-token` uses. Then the lead runs the same brief again. It still has 2 attempts.
 - **Hold, 2026-11-28T06:16:33Z:** The operator put B-4 authoring on hold until a go and a re-pin of the author agent files. So the lead does not rerun `briefs/author-1.md` after the auth renewal. It writes a new Codex brief from the re-pinned text when the go comes.
 
+### BLK-6 2026-11-28T06:29:55Z q-check-rerun needs a pinned kit test to allow `import duck`
+
+- **What happened:** The `q-check-rerun` brief asks `scripts/b2/check_questions.py` to load the data through `duck.py`, so the script now has `import duck`. The kit test `tests/scripts/test_b2_duck.py` pins the script's imports to `duckdb`, `sqlglot`, `pydantic` and `yaml`, so CI run 46116468722 is red on that one test. The test is a pinned setup file (approval record, line 150, and the deny rule on `tests/scripts/test_b2_*.py`). The lead's 06:29:10Z ruling that opened it to the builder was wrong and is withdrawn. Only the operator can change and re-pin it.
+- **Effect:** `wp/q-check-rerun` at `7ff0eea` waits. It passes the fast check, and every other test is green. Rerun mode is needed only for the trap rerun before keying, which the B-4 hold already stops, so no runnable work waits on it.
+- **What goes on meanwhile:** Every other track.
+- **Needs from the operator:** One choice. (a) Add `"duck"` to `_ALLOWED_IMPORTS` in `tests/scripts/test_b2_duck.py` and re-pin it, perhaps with the pending agent file re-pin. In the author view, `duck.py` sits beside the script. (b) Rule that the script must not import `duck`. Then the lead re-briefs the branch to read the parquet files with `duckdb` directly.
+
 ## Closed
 
 ### BLK-2 2026-11-28T00:30:50Z No session can edit `.pre-commit-config.yaml`

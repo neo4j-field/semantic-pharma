@@ -147,6 +147,8 @@
   - B-6 follows as `s-b1-schemas`, data only.
   - O-27 and O-28 wait for `wp/r-bench-run`.
 - 2026-11-28T06:29:10Z q-check-rerun: the brief said `check_questions.py` already imports `duck`, and it did not. The part 1 import test `tests/scripts/test_b2_duck.py` allows only four modules, and the builder's edit there was fenced out. Ruling: the brief now lists that test file, open only to add `"duck"` to `_ALLOWED_IMPORTS`. It is a brief error, not a scope change. No other open branch owns it.
+- 2026-11-28T06:29:55Z That ruling is withdrawn. `tests/scripts/test_b2_duck.py` is a pinned setup file (approval record line 150), and the deny rule stopped the edit a second time. The brief lists only the script again. q-check-rerun waits at 7ff0eea on BLK-6. Loading `duck.py` by file path to dodge the test would defeat a pinned guard, so it is not an option.
+- 2026-11-28T06:29:55Z l-metadata-graph return check ok at 60421d6, CI run 46116543611. Note for review: the branch changed `tests/pharma_eval/test_supply_demo_fence.py` (the arm N layer hash), a file that `wp/r-bench-run` may delete from. A conflict is settled at the second merge.
 
 ## Later
 

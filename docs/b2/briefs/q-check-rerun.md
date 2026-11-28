@@ -26,10 +26,9 @@ Read these first. They are the spec:
 
 ```paths
 scripts/b2/check_questions.py
-tests/scripts/test_b2_duck.py
 ```
 
-`tests/scripts/test_b2_duck.py` is open only to add `"duck"` to `_ALLOWED_IMPORTS` (lead ruling 2026-11-28T06:29:10Z).
+`tests/scripts/test_b2_duck.py` pins this script's imports and is a pinned setup file. The `duck` import waits on the operator (BLK-6).
 
 Tests go in `tests/scripts/test_check_questions.py`. They build a tiny data folder in `tmp_path` and point `duck.DATA` at it with `monkeypatch`. Make it with `duckdb` `COPY ... TO ... (FORMAT parquet)`. Start from the existing full-half fixture builder, and do not add a second builder. The scripts package has no line budget, but the test ratio applies: at most 1.2 test lines per added source line.
 
