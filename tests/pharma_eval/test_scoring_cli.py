@@ -47,12 +47,8 @@ def test_a_bad_key_never_shows_a_value(tmp_path: Path, doc: object, named: str) 
 
 @pytest.mark.parametrize("command", ["extract", "scores"])
 def test_a_run_with_no_schema_file_stops_before_any_call(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    command: str,
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], command: str
 ) -> None:
-    monkeypatch.chdir(tmp_path)
     append_run(tmp_path / "runs.jsonl", _record("B1_W_Q1_r1"))
     append_run(tmp_path / "runs.jsonl", _record("B1_W_Q2_r1", qid="Q2"))
     schemas = str(_schema_files(tmp_path / "schemas", ["Q1"]))
