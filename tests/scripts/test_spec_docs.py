@@ -71,22 +71,25 @@ def test_data_dictionary_is_fresh(manifest: Manifest, tmp_path: Path) -> None:
     _fresh(docs.data_dictionary(manifest), _DICTIONARY, tmp_path)
 
 
+# Each item's own rendered line start. A trailing newline marks a whole line.
 _ITEMS: dict[str, Callable[[KnowledgeBase], Iterator[str]]] = {
-    "concept": lambda kb: (c.name for c in kb.concepts),
-    "metric": lambda kb: iter(kb.metrics()),
-    "business rule": lambda kb: (r.id for r in kb.business_rules),
-    "policy": lambda kb: (p.id for p in kb.policies),
-    "join path": lambda kb: (j.name for j in kb.join_paths),
-    "table status": lambda kb: (docs.author_name(t.table) for t in kb.table_status),
-    "role": lambda kb: (r.name for r in kb.roles),
-    "data product": lambda kb: (d.name for d in kb.data_products),
+    "concept": lambda kb: (f"- **{c.name}:**" for c in kb.concepts),
+    "metric": lambda kb: (f"#### {m}\n" for m in kb.metrics()),
+    "business rule": lambda kb: (f"### {r.id}:" for r in kb.business_rules),
+    "policy": lambda kb: (f"### {p.id}:" for p in kb.policies),
+    "join path": lambda kb: (f"### {j.name}\n" for j in kb.join_paths),
+    "table status": lambda kb: (
+        f"| `{docs.author_name(t.table)}` |" for t in kb.table_status
+    ),
+    "role": lambda kb: (f"| {r.name} |" for r in kb.roles),
+    "data product": lambda kb: (f"### {d.name}\n" for d in kb.data_products),
 }
 
 
 @pytest.mark.parametrize("kind", _ITEMS)
 def test_spec_covers_every_item(kb: KnowledgeBase, kind: str) -> None:
     spec = docs.business_spec(kb)
-    missing = [name for name in _ITEMS[kind](kb) if name not in spec]
+    missing = [line for line in _ITEMS[kind](kb) if f"\n{line}" not in spec]
     assert not missing, f"{kind} items missing from the spec: {missing}"
 
 
@@ -117,7 +120,10 @@ def test_table_names_are_qualified_and_lower_case(
             author = docs.author_name(f"{t.namespace}.{t.name}")
             full = rf"(?<![\w.]){re.escape(t.namespace)}\.{t.name}(?!\w)"
             for match in re.finditer(full, text, re.IGNORECASE):
-                assert match[0] == author, match[0]
+                name = match[0]
+                assert name == author, name
+                assert name == name.lower(), name
+                assert name.startswith(("pharma_demo.", "supply_demo.dbo.")), name
             bare = [
                 rf"(?<![\w.]){t.schema}\.{t.name}(?!\w)",
                 rf"(?<![\w.]){t.name}\.\w",
