@@ -6,6 +6,7 @@ import socket
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -17,9 +18,10 @@ from pharma_eval import records
 from pharma_eval.agent import fakes
 from pharma_eval.agent.base_tools import BaseTools
 from pharma_eval.agent.cli import main as eval_main
-from pharma_eval.agent.config import ConfigError, HarnessConfig, load_principals
+from pharma_eval.agent.config import ConfigError, HarnessConfig, Prices, load_principals
 from pharma_eval.agent.fakes import FakeSqlBackend, dry_run_catalog
 from pharma_eval.agent.llm import LLMResponse
+from pharma_eval.agent.plan import load_plan, planned_runs
 from pharma_eval.agent.registry import ToolRegistry
 from pharma_eval.agent.runner import Runner, RunSpec
 from pharma_eval.questions import load_questions
@@ -36,6 +38,7 @@ from pharma_eval.scoring.auditor import AuditCall, AuditStatement
 from pharma_eval.scoring.cli import main as score_main
 from pharma_eval.scoring.report import EFFORT, FLOOR, N_BOOT, SEED, build_report, holm
 from pharma_eval.scoring.scores import read_scores, write_jsonl
+from pharma_semantic.shared import cli_common as common
 from pharma_semantic.shared.tool_contract import Platform
 
 from .audit_fixtures import AUDITOR
@@ -264,24 +267,62 @@ def _wtl(gap: np.ndarray) -> str:
     return f"{(gap > 0).sum()} | {(gap == 0).sum()} | {(gap < 0).sum()}"
 
 
-def test_report_builds_tables_1_to_3_from_simulated_scores(tmp_path: Path) -> None:
-    rng = np.random.default_rng(20261128)
-    rates = {"W": 0.3, "D": 0.6, "N": 0.5}
-    strict = {a: (rng.random((40, 2)) < r).astype(int) for a, r in rates.items()}
-    with (tmp_path / "scores.csv").open("w", newline="") as handle:
+Runs = list[RunRecord]
+Extracts = list[dict[str, Any]]
+Edit = Callable[[Runs, Extracts], tuple[Runs, Extracts]]
+
+
+def _report_args(
+    folder: Path,
+    strict: Strict,
+    root: Path,
+    phase: str = "p0",
+    edit: Edit | None = None,
+) -> list[str]:
+    """scores.csv, question files with S01-S25 w_answerable, and a plan of one phase,
+    W and N on Q1 and Q2, with the runs at $0.30 and an extract row each, edited."""
+    with (folder / "scores.csv").open("w", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(records.SCORES_COLUMNS))
         writer.writeheader()
-        writer.writerows(_rows({a: s.tolist() for a, s in strict.items()}))
-    (schemas := tmp_path / "schemas").mkdir()
+        writer.writerows(_rows(strict))
+    (schemas := folder / "schemas").mkdir()
     for i, qid in enumerate(QIDS):
         doc = TAGS[qid].model_dump(mode="json") | {"w_answerable": i < 25}
         (schemas / f"{qid}.yaml").write_text(yaml.safe_dump(doc))
+    (folder / "m.json").write_text("{}")
+    sets = [str(root / "eval/questions/questions.yaml")]
+    doc = {"manifest": str(folder / "m.json"), "questions": sets, "holdout_dir": "h"}
+    one = {"name": phase, "sections": ["a"], "questions": ["Q1", "Q2"], "seed": 7}
+    one |= {"arms": ["W", "N"], "workers": 1, "cap_usd": 25}
+    doc |= {"holdout_questions": [], "phases": [one]}
+    (plan := folder / "plan.yaml").write_text(yaml.safe_dump(doc))
+    questions = load_questions(Path(sets[0])).questions
+    planned = [s.run_id for s in planned_runs(load_plan(plan).phases[0], questions)]
+    done = {"batch": phase, "manifest_hash": sha256(b"{}").hexdigest(), "cost_usd": 0.3}
+    runs = [replace(_record(run_id), **done) for run_id in planned]
+    row = {"values": {}, "failed": [], "calls": 1, "usage": {}}
+    rows = [row | {"run_id": run_id} for run_id in planned]
+    if edit is not None:
+        runs, rows = edit(runs, rows)
+    for record in runs:
+        append_run(folder / "runs.jsonl", record)
+    write_jsonl(folder / "extract.jsonl", rows)
+    args = ["report", "--results-dir", str(folder), "--schemas", str(schemas)]
+    return [*args, "--plan", str(plan)]
+
+
+def test_report_builds_tables_1_to_3_from_simulated_scores(
+    root: Path, tmp_path: Path
+) -> None:
+    rng = np.random.default_rng(20261128)
+    rates = {"W": 0.3, "D": 0.6, "N": 0.5}
+    strict = {a: (rng.random((40, 2)) < r).astype(int) for a, r in rates.items()}
     out = tmp_path / "report.md"
-    args = ["report", "--results-dir", str(tmp_path), "--schemas", str(schemas)]
+    args = _report_args(tmp_path, {a: s.tolist() for a, s in strict.items()}, root)
     assert score_main([*args, "--out", str(out)]) == 0
     first = _section(text := out.read_text(), "Disclosures").split("\n\n")
     assert first[:3] == ["\n" + report.NO_KNOWLEDGE_ARM, FLOOR, report.POLICY]
-    assert text.endswith("\n".join(report.doc_table(cli.DESIGN, report.T19)) + "\n")
+    assert "\n".join(report.doc_table(cli.DESIGN, report.T19)) + "\n\n" in text
     assert "\n".join(report.doc_table(cli.C1, *report.T17)) in text
     assert "\n".join(report.table_24(cli.NOT_EXPRESSIBLE, cli.PARITY)) in text
     means = {a: s.mean(axis=1) for a, s in strict.items()}
@@ -307,6 +348,51 @@ def test_report_builds_tables_1_to_3_from_simulated_scores(tmp_path: Path) -> No
     want = report.H2_ENDS[2 * passes["D - N"] + inside]
     assert f'H2, D - N: "{want}".' in text
     assert f"The 90% range is [{low:.3f}, {high:.3f}]" in text
+
+
+def _priced(runs: Runs, rows: Extracts) -> tuple[Runs, Extracts]:
+    """Extraction at $0.10 a run, on the fake $1 per million input tokens."""
+    return runs, [r | {"usage": {"input_tokens": 100_000}} for r in rows]
+
+
+def _infra_first(runs: Runs, rows: Extracts) -> tuple[Runs, Extracts]:
+    """Two infra attempts before the runs, the limit for 4 planned runs."""
+    return [replace(r, infra_error="InfraError: down") for r in runs[:2]] + runs, rows
+
+
+GO = [("p0", None, ""), ("p0", _infra_first, "G1")]
+GO += [("p0", lambda r, x: (r[1:], x), "G2"), ("p0", lambda r, x: (r, x[1:]), "G3")]
+GO += [("p0", _priced, "G4"), ("b2a", _priced, "")]
+GO += [("p0", lambda r, x: ([replace(r[0], manifest_hash="x"), *r[1:]], x), "G6")]
+
+
+@pytest.mark.parametrize(
+    ("phase", "edit", "failed"), GO, ids="pass G1 G2 G3 G4 b2a G6".split()
+)
+def test_report_checks_the_go_rules(  # noqa: PLR0913, PLR0917
+    root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    phase: str,
+    edit: Edit | None,
+    failed: str,
+) -> None:
+    """Each broken case fails its rule alone, and the report is still whole. Only p0
+    has G4, so b2a over $0.37 a run passes."""
+    harness = HarnessConfig(prices=Prices(1.0, 0, 0, 0))
+    monkeypatch.setattr(cli, "load_harness_config", lambda _path: harness)
+    code = score_main(_report_args(tmp_path, CALM, root, phase, edit))
+    text = (tmp_path / "report.md").read_text()
+    assert "\n".join(report.doc_table(cli.DESIGN, report.T19)) in text
+    lines = _section(text, "Go rules").strip().splitlines()[2:]
+    got = [line.split(" | ")[:3] for line in lines]
+    rules = ["G1", "G2", "G3", *(["G4"] * (phase == "p0")), "G6"]
+    assert got == [[f"| {phase}", r, "FAIL" if r == failed else "PASS"] for r in rules]
+    assert all(line.endswith("|  |") == (" PASS " in line) for line in lines)
+    err = [line.split(":")[0] for line in capsys.readouterr().err.splitlines()]
+    want = [f"{phase} {failed}"] if failed else []
+    assert (code, err) == (common.EXIT_FAILED if failed else common.EXIT_OK, want)
 
 
 ZERO = [[0]] * 40
