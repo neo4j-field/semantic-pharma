@@ -38,10 +38,8 @@ from pharma_semantic.shared.tool_contract import Platform
 from pharma_settings.resources import DEFAULT_NAMES
 
 CERTIFIED_DIR = REPO_KNOWLEDGE_DIR.parent / "certified"
-CATALOGS = {
-    Platform.DATABRICKS: DEFAULT_NAMES.data_catalog,
-    Platform.FABRIC: DEFAULT_NAMES.foreign_catalog,
-}
+CATALOGS = {Platform.DATABRICKS: DEFAULT_NAMES.data_catalog}
+CATALOGS[Platform.FABRIC] = DEFAULT_NAMES.foreign_catalog
 
 
 class RouteKey(BaseModel):
@@ -179,9 +177,7 @@ def sql_use(statements: Sequence[ExecutedStatement]) -> tuple[bool | None, str]:
 
 
 def route_score(
-    route_key: RouteKey,
-    statements: Sequence[ExecutedStatement],
-    genie_missing: bool,
+    route_key: RouteKey, statements: Sequence[ExecutedStatement], genie_missing: bool
 ) -> RouteScore:
     """Score the route of one run from its executed statements."""
     if genie_missing:

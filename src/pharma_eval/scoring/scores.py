@@ -40,7 +40,8 @@ from pharma_eval.scoring.route import RouteKey, route_score, sql_use
 
 INFRA_VERDICT = "infra_error"
 VERDICTS = {1.0: "correct", 0.5: "partial", 0.0: "incorrect"}
-Schemas = Mapping[str, tuple[AnswerSchema, RouteKey | None]]
+Schema = tuple[AnswerSchema, RouteKey | None]
+Schemas = Mapping[str, Schema]
 
 
 def latest_runs(records: Iterable[RunRecord]) -> list[RunRecord]:
@@ -89,18 +90,15 @@ def _cell(value: Any) -> Any:
 
 
 def _scored(
-    record: RunRecord,
-    schema: tuple[AnswerSchema, RouteKey | None],
-    extraction: Extraction | None,
+    record: RunRecord, schema: Schema, extraction: Extraction | None
 ) -> dict[str, Any]:
     if record.infra_error or record.context_too_long:
         verdict = INFRA_VERDICT if record.infra_error else CONTEXT_TOO_LONG
         return {"score": 0.0, "verdict": verdict, "fact_score": 0.0, "strict": 0}
     answer_schema, route_key = schema
     values = extraction.values if extraction else {}
-    run = score_run(
-        answer_schema, values, [s.sql for s in record.executed_sql if s.agent_written]
-    )
+    sql = [s.sql for s in record.executed_sql if s.agent_written]
+    run = score_run(answer_schema, values, sql)
     # Each RunScore field named like a scores column fills that column.
     row = vars(run) | {"score": run.old, "verdict": VERDICTS[run.old]}
     row |= {"lookups": len(run.lookups)}
@@ -115,7 +113,7 @@ def _scored(
 
 def score_row(
     record: RunRecord,
-    schema: tuple[AnswerSchema, RouteKey | None],
+    schema: Schema,
     extraction: Extraction | None,
     audit: Mapping[str, Any],
 ) -> dict[str, Any]:

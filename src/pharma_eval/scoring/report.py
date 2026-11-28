@@ -140,8 +140,7 @@ def is_true(value: Any) -> bool:
 
 
 class Tags(BaseModel):
-    """A cross-source question's skill starts with C. The lead tags tool_shaped
-    after authoring, so it may be null."""
+    """A cross-source question's skill starts with C. tool_shaped may be null."""
 
     model_config = ConfigDict(strict=True)
 
@@ -257,17 +256,16 @@ def build_report(
     lines += [*_table(["measure", "D - N mean [95% range]"], body), *d_n]
     tagged = np.array([tags[q].w_answerable for q in questions])
     lines += ["", "## Table 3: H1 on the w_answerable questions", ""]
-    lines += [
+    lines.append(
         f"The {int(tagged.sum())} questions whose question file says "
-        "`w_answerable: true`. This table is descriptive and outside Holm's correction.",
-        "",
-    ]
+        "`w_answerable: true`. This table is descriptive and outside Holm's correction."
+    )
+    lines.append("")
     subsets = {name: gaps[name][tagged] for name in h1_names}
     body = [[n, len(g), _ci(g), *_wtl(g)] for n, g in subsets.items()]
     header = ["gap", "questions", "mean [95% range]"]
-    lines += [*_table([*header, "win", "tie", "loss"], body), *groups]
-    lines += _route_tables(rows, tags)
-    return "\n".join([*lines, *_sql_tables(rows), ""])
+    lines += _table([*header, "win", "tie", "loss"], body) + groups
+    return "\n".join([*lines, *_route_tables(rows, tags), *_sql_tables(rows), ""])
 
 
 def _grouped(
