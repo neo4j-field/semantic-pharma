@@ -87,13 +87,18 @@ def test_statements_keep_their_tool_and_old_ones_count_as_the_agents(
     sample = _statement("describe_table", "SELECT * FROM t LIMIT 3")
     append_run(path, record := replace(_record("a"), executed_sql=[sample]))
     old = json.loads(record.to_json())
-    del old["executed_sql"][0]["tool"], old["stop_reason"]
+    fields = ("cached_input_tokens", "uncached_input_tokens", "genie_latency_s")
+    for name in ("stop_reason", *fields):
+        del old[name]
+    del old["executed_sql"][0]["tool"]
     path.write_text(path.read_text() + json.dumps(old) + "\n")
     new, legacy = read_runs(path)
     [n], [o] = new.executed_sql, legacy.executed_sql
     assert (n.tool, n.agent_written) == ("describe_table", False)
     assert (o.tool, o.agent_written) == ("", True)
     assert (legacy.stop_reason, legacy.context_too_long) == ("", False)
+    assert [vars(legacy)[f] for f in fields] == [0, 0, 0]
+    assert set(fields) < set(SCORES_COLUMNS)
 
 
 def _run(*sql: str, tool: str = "run_sql", **fields: Any) -> RunRecord:
@@ -305,13 +310,13 @@ def _halves(first: list[int], second: list[int]) -> list[list[int]]:
     return [first] * 20 + [second] * 20
 
 
-def _drift(strict: Strict, sections: str = "21") -> str:
+def _drift(strict: Strict, sections: str = "21", batches: str = "222") -> str:
     """The report, with run n of each question in replicate sections[n - 1] of
-    batch B2, which starts on day n."""
+    batch B<batches[n - 1]>, which starts on day n."""
     rows = _rows(strict)
     for row in rows:
         n = int(row["run_id"][-1])
-        row |= {"batch": "B2", "replicate": sections[n - 1]}
+        row |= {"batch": f"B{batches[n - 1]}", "replicate": sections[n - 1]}
         row["started_at"] = f"2026-12-0{n}T12:00:00+00:00"
     return build_report(rows, TAGS, title="t")
 
@@ -347,6 +352,9 @@ SIM = {
     "failure": "- F4 - F1 - F3 F5",
     "genie_calls": "0 1 1 1 1 0 0",
     "failed_quotes": "0 1 0 0 2 0 1",
+    "cached_input_tokens": "0 10 10 30 30 5 5",
+    "uncached_input_tokens": "1 2 2 2 2 4 1",
+    "genie_latency_s": "0 2 2 4 4 0 0",
 }
 LOWER = "lower bound: 0.500 of arm D runs have no Genie SQL"
 PART = "partial: 10 arm D cross-source runs have crossing unknown"
@@ -354,7 +362,8 @@ EDGES = "all-tie F1-run different within-the-margin equivalent inconclusive "
 EDGES += "smallest-p-fails effort-beside-H2 sql-quality safety h3-routing crossing "
 EDGES += "h4-policy fact-and-old-score by-group by-author two-warnings d-against-n "
 EDGES += "disagree-ends disagree-none drift-flag drift-no-flag w-drift-no-flag "
-EDGES += "three-sections missing-pair failed-runs missing-route-scores"
+EDGES += "three-sections missing-pair failed-runs missing-route-scores table-7 "
+EDGES += "genie-split genie-split-none-asked no-drift batch-only"
 PAIRS = [[0, 0]] * 40
 W_DRIFT = dict(W=[[0, 1]] * 40, D=_halves([0, 1], [0, 0]), N=PAIRS)
 HALF = "| W | 40 | 80 | 0.500 [0.500, 0.500] |"
@@ -438,7 +447,7 @@ def _sim() -> str:
             "## Table 6: H4 policy\n\nQuestion set: Scored.\n\n| arm | runs | policy "
             "break rate | over-refusal rate | over-refusal base |\n|---|---|---|---|---"
             "|\n| W | 40 | 0.000 | - | 0 |\n| D | 40 | 0.500 | 0.500 | 20 |\n| N | 60 "
-            "| 0.333 | 0.333 | 60 |\n",
+            "| 0.333 | 0.333 | 60 |\n\n## Table 7: H5 cost and time per fully right",
         ),
         (
             _sim,
@@ -485,11 +494,11 @@ def _sim() -> str:
         ),
         (
             lambda: _report(DN),
-            "| S09 | C1 | 1 |\n| S10 | C1 | 1 |\n| S40 | S2 | 4 |\n\n## Table 3",
+            "| S09 | C1 | 1 |\n| S10 | C1 | 1 |\n| S40 | S2 | 4 |\n\n### Table 2",
         ),
         (
             lambda: _report({"W": ZERO, "D": ZERO, "N": ZERO}),
-            "|---|---|---|\n| none |  |  |\n\n## Table 3",
+            "|---|---|---|\n| none |  |  |\n\n### Table 2",
         ),
         (
             lambda: _drift(dict(W=PAIRS, D=_halves([0, 1], [0, 0]), N=[[1, 1]] * 40)),
@@ -529,6 +538,38 @@ def _sim() -> str:
             "## Table 14: missing Genie route scores\n\nQuestion set: Cross-source.\n\n"
             "| arm | runs with a route score | crossing unknown |\n|---|---|---|\n| W |"
             " 19 | 0 |\n| D | 10 | 10 |\n| N | 40 | 0 |\n\n## Table 4",
+        ),
+        (
+            _sim,
+            "| W | 40 | 0.000 | 0.000 | 0.000 | 0.000 | 1.000 | 0.000 | 0.000 |\n| D | 40 "
+            "| 0.300 | 0.600 | 2.000 | 20.000 | 2.000 | 1.000 | 3.000 |\n| N | 60 | 0.150 "
+            "| none fully right | none fully right | 5.000 | 3.000 | 0.000 | 0.000 |\n\n"
+            "Platform fixed costs, Aura and the Databricks fixed cost, are not spread "
+            "over runs.\n\n- Arm W: model tokens and warehouse compute are counted. No "
+            "marginal cost is hidden.\n- Arm D: model tokens and warehouse compute are "
+            "counted. Genie's own spend is not visible and is left out [O-29].\n- Arm N:"
+            " model tokens and warehouse compute are counted. Its Neo4j calls run on "
+            "Aura, a platform fixed cost.\n\n## Table 9",
+        ),
+        (
+            _sim,
+            "### Table 23: Genie split\n\nQuestion set: Scored.\n\nDescriptive, outside "
+            "Holm's correction.\n\n| arm D runs | runs | strict | route recall | cost "
+            "per run |\n|---|---|---|---|---|\n| with genie_ask | 40 | 0.500 | 0.167 | "
+            "0.300 |\n| without genie_ask | no runs |  |  |  |\n\n## Table 3",
+        ),
+        (
+            lambda: _report(DN),
+            "| with genie_ask | no runs |  |  |  |\n| without genie_ask | 40 | 0.500 | "
+            "0.000 | 0.000 |\n\n## Table 3",
+        ),
+        (
+            lambda: _drift(dict(W=PAIRS, D=PAIRS, N=PAIRS)),
+            "| N | 40 | 0.000 [0.000, 0.000] |\n\n## Table 13",
+        ),
+        (
+            lambda: _drift(dict(W=PAIRS, D=PAIRS, N=PAIRS), "11", "12"),
+            "B2 r1 minus B1 r1, strict per question.",
         ),
     ],
     ids=EDGES.split(),

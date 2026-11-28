@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +19,9 @@ from pharma_eval.agent.config import (
     load_principals,
 )
 from pharma_eval.agent.cost import Usage, cost_usd
+from pharma_eval.agent import runner as runner_module
 from pharma_eval.agent.fakes import (
+    FakeClock,
     FakeSqlBackend,
     ScriptedLLM,
     dry_run_catalog,
@@ -29,11 +32,11 @@ from pharma_eval.agent.fakes import (
 from pharma_eval.agent.llm import LLMContextTooLongError, LLMError, LLMResponse
 from pharma_eval.agent.loop import MODEL_CONTEXT_WINDOW_EXCEEDED, run_agent
 from pharma_eval.agent.prompts import system_prompt, user_message
-from pharma_eval.agent.registry import ToolContext, ToolRegistry
+from pharma_eval.agent.registry import ToolContext, ToolRegistry, ToolSpec
 from pharma_eval.agent.runner import Runner, RunSpec
 from pharma_eval.questions import load_questions
 from pharma_eval.records import CONTEXT_TOO_LONG, Arm, Role, read_runs
-from pharma_semantic.shared.tool_contract import Platform
+from pharma_semantic.shared.tool_contract import Platform, ToolResult
 
 
 def _registry() -> ToolRegistry:
@@ -143,6 +146,28 @@ def test_runner_writes_record_and_transcript(root: Path, tmp_path: Path) -> None
     assert transcript["agent"] == "W"
     assert transcript["tool_calls"][0]["envelope"]["meta"]["sql"]
     assert (tmp_path / record.raw_path).exists()
+
+
+def test_runner_records_tokens_and_genie_latency(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each genie_ask call takes 1.25 s on the loop's clock. run_sql takes none."""
+    clock = FakeClock()
+
+    def genie(_input: dict[str, Any], _ctx: ToolContext) -> ToolResult:
+        clock.sleep(1.25)
+        return ToolResult(result="rows")
+
+    monkeypatch.setattr(runner_module, "run_agent", partial(run_agent, clock=clock))
+    ask, sql = tool_use("genie_ask", {}), tool_use("run_sql", {"sql": "SELECT 1"})
+    llm = ScriptedLLM([tool_response(ask, sql), tool_response(ask), text_response("")])
+    runner = _runner(root, tmp_path, llm)
+    runner.registries[Arm.WAREHOUSE].register(ToolSpec("genie_ask", "", {}, genie))
+    question = load_questions(root / "eval/questions/questions.yaml").by_id("Q1")
+    record = runner.run_one(RunSpec("B1", Arm.WAREHOUSE, question, 1))
+    [read] = read_runs(runner.runs_path)
+    got = (read.cached_input_tokens, read.uncached_input_tokens, read.genie_latency_s)
+    assert got == (3 * 1000, 3 * (10 + 500), 2.5) and read == record
 
 
 class OutgrowsTheWindowLLM:
