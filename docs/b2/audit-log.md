@@ -296,6 +296,12 @@
 - 2026-11-28T11:47:06Z `x-neo4j-load` round 1 at 7ebaf10: APPROVED, with no findings. The merge still waits on the local Docker run (BLK-14). Rulings on the reviewer's two questions:
   1. **Prune plans:** Rule 6's prune part means "no `AllNodesScan`". A prune finds nodes whose key is not in a list, so no unique index seek can serve it. The old static prunes scanned the label too. The builder's check stands.
   2. **One parameter set per statement:** One sample parameter set meets the brief. If the Docker run shows plans that differ by label, that is a stop rule finding.
+- 2026-11-28T11:49:02Z `x-dbx-governance` round 2 at 3638595: APPROVED, with one nit. Round 2 was the last, so the approved tip merges as is and the nit goes under Later. b2 has moved by code (`r-report-routes`), so I asked the builder for `merge b2, reviewed tip 3638595`.
+- Later (x-dbx-governance round 2 review):
+  - **Nit:** `test_compile_isolation.py:41-45` should bind exactly one `gov_filter_` step and assert that the step is in `sql/40_governance.sql`. The merged loop no longer checks that the plan and the file match. The owner is the next branch that touches that test.
+  - **Drift test gaps:** The drift test does not check the `DROP MASK` and `DROP ROW FILTER` targets. It does not tie mask versus row filter to the control kind, or check `SET TAG ON COLUMN` versus `ON TABLE`.
+  - **Mask function:** Its type and return value are hand-written, and no test ties them to the manifest.
+  - **Path constant:** `governance_check.GOVERNANCE_SQL` retypes the folder path.
 - Later (x-neo4j-load round 1 review): the mixed merge property `PlanError` stays (`model.py:113-115`). The relationship type could be carried on the row instead of parsed from the group name (`build.py:91`). `expected_counts` lost its zero-count entries. The docs that name `pharma-neo render` join the docs follow-up list: `docs/architecture.md:69`, `docs/knowledge-layers.md:96`, `docs/pipeline.md:121`, `docs/runbooks/local-dev.md:15,151,154,242`, `docs/runbooks/neo4j-aura.md:161` and `docs/walkthrough.md:334,396`.
 - Later (x-dbx-governance round 1 review): The drift test does not check the `DROP MASK` and `DROP ROW FILTER` lines. `GOVERNANCE_SQL` repeats the path, because the import contract forbids sharing it.
 - Later (r-report-routes review):
