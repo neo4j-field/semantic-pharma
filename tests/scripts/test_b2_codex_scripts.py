@@ -27,8 +27,13 @@ def _copy(base: Path, name: str) -> Path:
     return target
 
 
-def _run(script: Path, *args: str, home: Path | None = None) -> tuple[int, str]:
-    env = {**os.environ, "HOME": str(home)} if home else None
+def _run(
+    script: Path,
+    *args: str,
+    home: Path | None = None,
+    extra: dict[str, str] | None = None,
+) -> tuple[int, str]:
+    env = {**os.environ, **({"HOME": str(home)} if home else {}), **(extra or {})}
     done = subprocess.run(
         ["/bin/bash", str(script), *args],
         capture_output=True,
@@ -110,14 +115,19 @@ def test_codex_run_budget(
 # The login status text the fake Codex prints. The script must never show it.
 _STATUS = "Logged in using ChatGPT as status-secret"
 
-# A fake Codex. It prints the pinned version. Each `login status` call with
-# CODEX_HOME set to the sealed codex-home adds a line to auth-calls and passes
-# while there are at most AUTH_OK lines; any other login call fails. `exec`
-# records its CODEX_HOME and arguments, starts a background sleep in its -C
-# folder, the way a Codex shell call can, writes the final message and exits
-# CODEX_RC.
+# The codex calls of a run that passes, in order.
+_CALLS = ("--version", "login", "exec")
+# A fake Codex. Each call adds its first argument and the three key and
+# endpoint variables it sees to calls. It prints the pinned version. Each
+# `login status` call with CODEX_HOME set to the sealed codex-home adds a line
+# to auth-calls and passes while there are at most AUTH_OK lines; any other
+# login call fails. `exec` records its CODEX_HOME and arguments, starts a
+# background sleep in its -C folder, the way a Codex shell call can, writes the
+# final message and exits CODEX_RC.
 _FAKE_CODEX = """#!/bin/bash
 state={state}
+o=${{OPENAI_BASE_URL-unset}} k=${{OPENAI_API_KEY-unset}} c=${{CODEX_API_KEY-unset}}
+echo "$1 $o $k $c" >> "$state/calls"
 case $1 in
   --version) echo 'codex-cli 0.172.0' ;;
   login)
@@ -212,6 +222,9 @@ def test_codex_run_rechecks_auth_and_kills_leftovers(
         assert _STATUS not in out + watch
         if text is not None:
             assert f"codex login status {text}" in watch
+            # The line names the exact login command the operator runs.
+            fix = "-sealed/codex-home codex login, then the lead runs it again.\n"
+            assert "The operator runs CODEX_HOME=/" in watch and watch.endswith(fix)
         if child.exists():
             pid = int(child.read_text())
             assert not _alive(pid)
@@ -229,19 +242,96 @@ def test_codex_run_execs_codex_directly_on_the_pinned_model(base: Path) -> None:
     script = _fake_run_script(base, 1, 0)
     state = base / "fake"
     sealed = base / f"{_LEAD}-sealed"
+    # The caller's OpenAI endpoint and keys never reach Codex.
+    extra = {
+        "OPENAI_BASE_URL": "https://gateway.example",
+        "OPENAI_API_KEY": "k",
+        "CODEX_API_KEY": "k",
+    }
     try:
-        code, out = _run(script, "key", _brief(base))
+        code, out = _run(script, "key", _brief(base), extra=extra)
         assert code == 0, out
+        calls = (state / "calls").read_text().splitlines()
+        assert calls == [f"{call} unset unset unset" for call in _CALLS]
         args = (state / "exec-args").read_text().splitlines()
         assert args[0] == "exec"
+        assert args[args.index('model_provider="openai"') - 1] == "-c"
+        assert args[args.index('forced_login_method="chatgpt"') - 1] == "-c"
         assert args[args.index("-m") + 1] == "gpt-6-sol"
         assert 'model_reasoning_effort="high"' in args
+        # No codex-home config.toml exists, and an absent file passes.
+        assert not (sealed / "codex-home" / "config.toml").exists()
         assert (state / "exec-home").read_text().strip() == str(sealed / "codex-home")
         (log,) = (sealed / "codex-logs").glob("key-*.jsonl")
         first = log.read_text().splitlines()[0]
         assert first == "# codex-cli 0.172.0, task key, model gpt-6-sol, effort high"
     finally:
         child = state / "child"
+        if child.exists():
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(int(child.read_text()), 9)
+
+
+def _config(base: Path, target: str) -> tuple[str, Path]:
+    """The label and path of the managed or the codex-home Codex config."""
+    if target == "managed":
+        # _fake_run_script points MANAGED at this path.
+        return "managed Codex config", base / "fake" / "none"
+    path = base / f"{_LEAD}-sealed" / "codex-home" / "config.toml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return "codex-home config", path
+
+
+# (config text, the refused keys the refusal names); no value may show.
+CONFIG_REFUSALS = [
+    ('model_provider = "gw-secret"\n', "model_provider"),
+    ('[model_providers.gw]\nname = "gw-secret"\n', "model_providers"),
+    ('[ "model_providers" . gw ]\nname = "gw-secret"\n', "model_providers"),
+    ('openai_base_url = "gw-secret"\n', "openai_base_url"),
+    ('  base_url = "gw-secret"\n', "base_url"),
+    ('notify = ["gw-secret"]\n', "notify"),
+    ('chatgpt_base_url = "gw-secret"\n', "chatgpt_base_url"),
+    ('profile = "gw-secret"\n', "profile"),
+    ('[profiles.gw]\nname = "gw-secret"\n', "profiles"),
+    ('[model_provider]\nname = "gw-secret"\n', "model_provider"),
+    (
+        'model_provider = "gw-secret"\nbase_url = "gw-secret"\n',
+        "base_url, model_provider",
+    ),
+]
+
+
+@pytest.mark.parametrize("target", ["managed", "home"])
+@pytest.mark.parametrize(("text", "keys"), CONFIG_REFUSALS)
+def test_codex_run_refuses_a_config_that_routes_codex(
+    base: Path, target: str, text: str, keys: str
+) -> None:
+    script = _fake_run_script(base, 1, 0)
+    label, path = _config(base, target)
+    path.write_text(text)
+    code, out = _run(script, "key", _brief(base))
+    assert code == 2, out
+    assert out == f"codex-run refused: the {label} {path} defines {keys}\n"
+    # Only the version check ran; no login status or exec reached Codex.
+    calls = (base / "fake" / "calls").read_text().splitlines()
+    assert calls == ["--version unset unset unset"]
+    budget = base / f"{_LEAD}-sealed" / "codex-budget.tsv"
+    assert not budget.exists()
+
+
+@pytest.mark.skipif(shutil.which("lsof") is None, reason="no lsof")
+@pytest.mark.parametrize("target", ["managed", "home"])
+def test_codex_run_allows_a_config_with_no_refused_key(base: Path, target: str) -> None:
+    script = _fake_run_script(base, 1, 0)
+    _, path = _config(base, target)
+    # A comment and a key that only starts with a refused name both pass.
+    path.write_text('model = "gpt-6-sol"\n# base_url = "x"\nprofile_note = 1\n')
+    try:
+        code, out = _run(script, "key", _brief(base))
+        assert code == 0, out
+        assert (base / "fake" / "exec-args").exists()
+    finally:
+        child = base / "fake" / "child"
         if child.exists():
             with contextlib.suppress(ProcessLookupError):
                 os.kill(int(child.read_text()), 9)
