@@ -186,8 +186,8 @@ def layer_use(
     with no data call. Arm N's layer calls are its get_context calls and certified
     query uses. Arm D's are its genie_ask and uc_ tool calls, and each of them but
     uc_describe is a data call too. Arm W has none. A run_sql call is a data call
-    when it sent a data statement."""
-    turns = [s.turn for s in _data(statements) if s.tool == "run_sql"]
+    when it sent a data statement. A statement turn of 0 is unknown."""
+    turns = [s.turn for s in _data(statements) if s.tool == "run_sql" and s.turn]
     if arm is Arm.DATABRICKS:
         layer = [u for u in uses if u.tool == "genie_ask" or u.tool.startswith("uc_")]
         turns += [u.turn for u in layer if u.tool != "uc_describe"]

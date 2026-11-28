@@ -325,13 +325,13 @@ def _group_tables(
 
 
 def _layer_use(rows: Rows) -> list[str]:
-    """Table 22: per arm D and N, the mean layer calls per run, the mean turns
-    before the first data call over the runs that made one, and the share of runs
-    with no layer call."""
+    """Table 22: per arm D and N, over the runs that record their layer calls, the
+    mean calls per run and the share with none, and the mean turns before the
+    first data call over the runs that made one."""
     body: list[list[Any]] = []
     by_arm = _by_arm(rows)
     for arm in (Arm.DATABRICKS, Arm.NEO4J):
-        calls = [int(r["layer_calls"]) for r in by_arm[arm]]
+        calls = [int(c) for r in by_arm[arm] if (c := r["layer_calls"])]
         turns = [int(t) - 1 for r in by_arm[arm] if (t := r["first_data_turn"])]
         body.append([arm, _mean(calls), _mean(turns), _mean([c == 0 for c in calls])])
     lines = ["", "### Table 22: layer use", "", SCORED, "", OUTSIDE, ""]
