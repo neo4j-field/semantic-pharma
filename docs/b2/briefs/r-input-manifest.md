@@ -37,11 +37,28 @@ src/pharma_eval/agent/plan.py
 src/pharma_eval/agent/runner.py
 src/pharma_eval/agent/cli.py
 src/pharma_eval/agent/cli_options.py
+src/pharma_eval/agent/cli_check.py
 src/pharma_eval/agent/config.py
+src/pharma_eval/agent/config_common.py
 src/pharma_eval/agent/infra.py
 src/pharma_eval/agent/principals.py
+src/pharma_eval/agent/arm_adapters.py
+src/pharma_eval/agent/arm_tools.py
+src/pharma_eval/agent/base_tools.py
+src/pharma_eval/agent/cost.py
+src/pharma_eval/agent/fakes.py
+src/pharma_eval/agent/gateway.py
+src/pharma_eval/agent/genie.py
+src/pharma_eval/agent/governance_check.py
+src/pharma_eval/agent/llm.py
+src/pharma_eval/agent/loop.py
+src/pharma_eval/agent/registry.py
+src/pharma_eval/agent/sql_backends.py
+src/pharma_eval/agent/sql_guard.py
 eval/config/harness.yaml
 ```
+
+**Widened 2026-11-28T03:37:01Z, budget ruling:** after the rule 7 deletions the branch was still +51 eval source and +26 eval test lines. The paths now take every `src/pharma_eval/agent/` module except `prompts.py`, which `wp/l-certified-sql` owns. Use them only to delete code that has no caller after this change, and to merge single-finding tests into table-driven tests (proposal section 6, row "Tests"). Change no behavior there.
 
 The fast check adds the matching test folders. If you need a path outside this list, stop and report it. Do not touch `pyproject.toml`, `scripts/runs/`, `src/pharma_eval/records.py`, `src/pharma_eval/holdout_key.py` or anything under `src/pharma_eval/scoring/`. Do not add a module directly under `src/pharma_eval/`, because the exhaustive `eval-layers` contract would need a `pyproject.toml` line (BLK-3).
 
