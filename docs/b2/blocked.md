@@ -41,6 +41,7 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
   - (b) Approve a branch that changes the merged live script body. `key_check` would call `ctx.default_env("FABRIC_LAKEHOUSE_NAME", DEFAULT_LAKEHOUSE)` before it connects, as the other Fabric scripts do, with one test that runs `key_check` with the variable unset. The live script would get a new recorded hash. Under the lead persona, a change to a merged live body is a `blocked.md` entry, so it needs this go.
   - (c) Give another route.
 - **Closing:** BLK-24, BLK-23 and BLK-21 close when the key check passes on the same deploy, as the operator ruled.
+- **Operator ruling, logged 2026-11-28T20:52:12Z:** Option (a). The operator set `FABRIC_LAKEHOUSE_NAME` in `b2-live.env` to the default lakehouse, the one the reload verified. The file gained only that one name, and no code changed. The operator gave a go for one rerun of `deploy_layers.py`, and a further failure is a stop. BLK-25, BLK-24, BLK-23 and BLK-21 close when the key check passes. Option (b) goes on the kit Later list.
 
 ### BLK-24 2026-11-28T20:20:31Z C-3 deploy failed twice: the Genie space update hits AlreadyExists
 

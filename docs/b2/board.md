@@ -2,7 +2,6 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| `wp/r-report-tail` | R, B-9 report part 3f | `docs/b2/briefs/r-report-tail.md` | `src/pharma_eval/scoring/report.py`, `src/pharma_eval/scoring/cli.py`, `tests/pharma_eval/test_scores_report.py` | sent back 20:30:23Z to keep eval budgets level, building | 672c488 local | 0 |
 
 **Merged in O4:**
 - **`x-stage-mypy-o3`:** The src half of the Stage mypy fix merged at b2 a70dd89, from reviewed tip 6acbeb5, CI run 46135558453.
