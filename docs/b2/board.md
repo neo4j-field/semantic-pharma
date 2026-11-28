@@ -2,12 +2,12 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| `wp/x-stage-mypy-o6` | X (Stage mypy) | `docs/b2/briefs/x-stage-mypy-o6.md` | `tests/pharma_semantic_databricks/live_deploy/test_sql_and_genie.py`, `tests/scripts/test_live_bench.py`, `tests/scripts/test_question_set.py` | building | none | 0 |
 
 **Merged in O6:**
 - **`x-ic-goal-members`:** The read-only ic_goal group membership check merged at b2 93820a3. The body hash is in the audit log.
 - **`r-pilot-inputs`:** The question set script, the pilot plan and the ignore lines merged at b2 6fa892b at 21:55Z. It came from reviewed tip 26b36f8, which round 1 APPROVED. The merged tip is cba646b, after one asked-for `git merge b2`, and the CI runs are 46193138902 and 46193724086. The branch added 348 lines.
 - **`x-live-bench`:** The fixed live script `scripts/live/bench.py` for `pharma-bench` and `pharma-score` merged at 22:14:39Z. It came from reviewed tip 0ed14f2, which round 0 APPROVED, and its nit pass was APPROVED at merged tip 6f5f415. The CI run is 46195227328, and b2 had moved by docs only. The branch added 138 lines, and the body hash is in the audit log.
+- **`x-stage-mypy-o6`:** The Stage mypy fix for the O6 checkpoint merged at 22:34:13Z. It fixes three test files, with no behavior change. It came from reviewed tip 46ca02e, which round 0 APPROVED with no findings. The merged tip is the same, and the CI run is 46196750874. The branch added 9 lines and removed 3.
 
 **Merged in O4:**
 - **`x-stage-mypy-o3`:** The src half of the Stage mypy fix merged at b2 a70dd89, from reviewed tip 6acbeb5, CI run 46135558453.
