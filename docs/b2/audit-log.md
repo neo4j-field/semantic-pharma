@@ -129,8 +129,23 @@
 - 2026-11-28T06:16:33Z Operator ruling, in session: HOLD B-4 authoring. No question author, key checker or Codex authoring run until the operator's go. The holdout split is dropped and other scope changes follow, which need a re-pin of the author and key checker agent files. Every other track goes on. The lead stopped the Claude author it had started at 06:14:32Z, because that run used the agent file due for re-pin. Its partial files in the sealed `question-author/` folder are left unused and unread. BLK-5 stays open but waits on the go as well. f6278e7 CI green.
 - 2026-11-28T06:16:33Z s-extract fix round 1 returned at 9aebce2, CI run 46115453361. Return check with `--checked 9c9a866` passed. Fresh reviewer started for round 2.
 - 2026-11-28T06:16:33Z Brief `q-check-rerun` written (validator part 4, the `--rerun` mode). It is tooling, not an authoring run, so the hold does not stop it.
+- 2026-11-28T06:18:29Z wp/l-metadata-graph stopped before push at ce1bae0 (base f40a6d7): +253 -1964, NOT CLEAN on line budgets (eval tests 8715 -> 8718) and test ratio (161 test lines for 63 source). Ruling: accept the size, because it is mostly asked-for deletion. The budget and the 1.2 ratio stand, because the approval record sets them. The builder cuts the added test lines (deletes tests of deleted behavior, undoes reformat churn), keeps one test per rule, and stops with a gap report if it still fails. It does not count as a fix round.
+- 2026-11-28T06:19:01Z s-extract APPROVED at 9aebce2, review round 2, with no findings. b2 moved by code since its base, so the builder was asked to `merge b2, reviewed tip 9aebce2`.
+- 2026-11-28T06:19:01Z c-federation-check fix round 1 returned at 5cdb7d6, CI run 46115678324. Return check with `--checked 8bdf7e9` passed. Fresh reviewer started for round 2.
 
 ## Later
+
+- s-extract reviewer, round 2:
+  - `qualification/gateway/test_chat_anthropic.py:363` reads the deleted `eval/grader/grader_schema.json`.
+  - `langgraph.md:147` links the deleted `scoring/grader.py`.
+  - `compare.py:53` compares an exact scalar as text, so `4217.0` fails against `4217`. This goes to s-scores.
+  - The reviewer's `git diff -- src eval pyproject.toml` was denied, because the guard reads `eval` as the shell builtin. It is the same gap as the s-extract builder's.
+- l-metadata-graph builder:
+  - `pyproject.toml:217,218,221` ruff per-file ignores name the deleted `neo4j/sources.py`, `supply.py` and `tool_supply.py`. They go to a later branch, because `wp/s-extract` owns `pyproject.toml` now.
+  - Existing graphs keep stale supply nodes and the old constraints.
+  - `NeoTools` `as_of` is unused, but `arm_adapters` still passes it.
+  - `ARM_N_TOOLS` still lists `trace_supply_exposure` for the databricks mirror check.
+  - A `pharma_data` prior decision cites `trace_supply_exposure`, so the `contracts/tools.md` heading stays.
 
 - c-federation-check reviewer:
   - `system.billing.usage` lags by hours, so O-29 reads "not yet landed", and the query has no workspace filter.
