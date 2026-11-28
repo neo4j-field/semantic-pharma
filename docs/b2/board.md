@@ -2,7 +2,8 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| `wp/x-ic-goal-members` | X (BLK-26 condition) | `docs/b2/briefs/x-ic-goal-members.md` | `scripts/live/ic_goal_members.py` | building | none | 0 |
+| `wp/x-ic-goal-members` | X (BLK-26 condition) | `docs/b2/briefs/x-ic-goal-members.md` | `scripts/live/ic_goal_members.py` | building, back on the size ruling | 2cdad6e (not pushed) | 0 |
+| `wp/r-pilot-inputs` | R (C-4) | `docs/b2/briefs/r-pilot-inputs.md` | `scripts/b2/question_set.py`, `eval/plans/pilot.yaml`, `.gitignore` | building | none | 0 |
 
 **Merged in O4:**
 - **`x-stage-mypy-o3`:** The src half of the Stage mypy fix merged at b2 a70dd89, from reviewed tip 6acbeb5, CI run 46135558453.
