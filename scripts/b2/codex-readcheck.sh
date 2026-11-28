@@ -21,10 +21,12 @@
 #   It finds every duck-*.log under each sealed folder, in subfolders too.
 #
 # Each flag is one line: the file it came from and the path or name it found.
-# The other author's sealed folder is question-author/ for Codex and codex/ for
-# a Claude agent. It ends with one summary line. It exits 1 when a flagged path
-# is under the other author's sealed folder, because that read would taint the
-# keys. Any other flag, such as a name, only warns and exits 0.
+# The other author's files are the sealed question-author/ folder and the
+# Claude transcripts in ~/.claude/projects/ for Codex, and the sealed codex/ and
+# codex-home/ folders for a Claude agent. It ends with one summary line. It
+# exits 1 when a flagged path is under the other author's files, because that
+# read would taint the keys. Any other flag, such as a name or another
+# ~/.claude path, only warns and exits 0.
 # Paths hidden in a variable or built at run time can get past it.
 set -euo pipefail
 
@@ -34,6 +36,9 @@ VIEW=$BASE/semantic-pharma-b2-wp/author-view
 VENV=$BASE/semantic-pharma-b2-wp/author-venv
 CODEX_ALLOWED=("$VIEW" "$VENV" "$SEALED/codex" "$SEALED/codex-home")
 CLAUDE_ALLOWED=("$VIEW" "$VENV" "$SEALED/key-checker")
+# The other author's files, as colon-separated roots.
+CODEX_OTHER=$SEALED/question-author:$HOME/.claude/projects
+CLAUDE_OTHER=$SEALED/codex:$SEALED/codex-home
 CODEX_NAMES='question-author|key-checker|\.databrickscfg|\.databricks|\.env|semantic-pharma/|semantic-pharma-b2/|\.codex/|\.ucode|\.claude|PHARMA_SECRETS'
 PATH_WORD='(~|/)[A-Za-z0-9._/+@=-]+'
 flags=0
@@ -65,13 +70,15 @@ flag() {
   flags=$((flags + 1))
 }
 
-# flag_path <file> <path> <other author's sealed folder>
+# flag_path <file> <path> <other author's roots, colon-separated>
 flag_path() {
+  local roots
+  IFS=: read -ra roots <<< "$3"
   flag "$1" "$2"
-  if allowed "$2" "$3"; then sealed=$((sealed + 1)); fi
+  if allowed "$2" "${roots[@]}"; then sealed=$((sealed + 1)); fi
 }
 
-# check_file <file> <names regex or empty> <other sealed folder> <allowed roots…>
+# check_file <file> <names regex or empty> <other roots> <allowed roots…>
 check_file() {
   local file=$1 names=$2 other=$3 path name
   shift 3
@@ -89,15 +96,15 @@ check_file() {
 }
 
 while IFS= read -r file; do
-  check_file "$file" "$CODEX_NAMES" "$SEALED/question-author" "${CODEX_ALLOWED[@]}"
+  check_file "$file" "$CODEX_NAMES" "$CODEX_OTHER" "${CODEX_ALLOWED[@]}"
 done < <(find "$SEALED/codex-logs" "$SEALED/codex-home/sessions" -name '*.jsonl' \
   -type f 2> /dev/null | sort)
 for file in "$@"; do
-  check_file "$file" "" "$SEALED/codex" "${CLAUDE_ALLOWED[@]}"
+  check_file "$file" "" "$CLAUDE_OTHER" "${CLAUDE_ALLOWED[@]}"
 done
 for who in codex question-author key-checker; do
-  other=$SEALED/codex
-  [[ $who == codex ]] && other=$SEALED/question-author
+  other=$CLAUDE_OTHER
+  [[ $who == codex ]] && other=$CODEX_OTHER
   while IFS= read -r file; do
     files=$((files + 1))
     while IFS= read -r path; do
@@ -113,5 +120,5 @@ if ((sealed == 0)); then
   echo "WARNED: $flags reads in $files files"
   exit 0
 fi
-echo "FLAGGED: $flags reads in $files files, $sealed in the other author's sealed folder"
+echo "FLAGGED: $flags reads in $files files, $sealed in the other author's files"
 exit 1

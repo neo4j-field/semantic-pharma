@@ -362,8 +362,36 @@ def test_readcheck(base: Path) -> None:
     assert f"duck-1.log: {base}/other.sql" in out
     assert f"{view}/q.sql" not in out
     assert "QUESTION TEXT" not in out
-    sealed_reads = "2 in the other author's sealed folder"
+    sealed_reads = "2 in the other author's files"
     assert out.endswith(f"FLAGGED: 4 reads in 4 files, {sealed_reads}\n")
+
+
+def test_readcheck_stops_a_claude_read_of_codex_home(base: Path) -> None:
+    script = _copy(base, "codex-readcheck.sh")
+    sealed = base / f"{_LEAD}-sealed"
+    session = sealed / "codex-home" / "sessions" / "s.jsonl"
+    use = {"type": "tool_use", "input": {"command": f"cat {session}"}}
+    transcript = base / "checker.jsonl"
+    transcript.write_text(json.dumps({"message": {"content": [use]}}) + "\n")
+    code, out = _run(script, str(transcript), home=base)
+    assert code == 1
+    assert f"{transcript}: {session}" in out
+
+
+@pytest.mark.parametrize(
+    ("path", "code"),
+    [(".claude/projects/p/t.jsonl", 1), (".claude/skills/x/SKILL.md", 0)],
+)
+def test_readcheck_stops_a_codex_read_of_claude_transcripts(
+    base: Path, path: str, code: int
+) -> None:
+    script = _copy(base, "codex-readcheck.sh")
+    logs = base / f"{_LEAD}-sealed" / "codex-logs"
+    logs.mkdir()
+    (logs / "author-1.jsonl").write_text(_event(f"cat {base}/{path}"))
+    got, out = _run(script, home=base)
+    assert got == code
+    assert f"author-1.jsonl: {base}/{path}" in out
 
 
 def test_readcheck_only_warns_on_names(base: Path) -> None:
