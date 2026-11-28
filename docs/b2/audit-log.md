@@ -248,6 +248,30 @@
 - 2026-11-28T11:14:15Z `r-report-routes` stopped unpushed at 9820857: fast check NOT CLEAN, eval src +17, eval tests +60. Ruling: no budget raise, no split. The brief now lets the builder fold duplicate tests across `tests/pharma_eval/`, except the two files `x-dbx-governance` owns, and dropping a unique check is not allowed. The holdout batch test may fold into the end-to-end test as a parametrized case but is not deleted (R14). Deleted lines don't count toward the size limit. Not a fix round.
 - 2026-11-28T11:14:15Z `x-dbx-governance` stopped unpushed at 5b52e3f, with the fast check CLEAN. The hand-written files under `semantic/databricks/governance/` break `test_committed_compile`, because `compiled_files()` lists them. A one-line skip in `tests/pharma_semantic_databricks/conftest.py` fixes it. Ruling: conftest ownership moves from `x-neo4j-load` to this branch. The neo4j branch had not changed the file, and it uses only `all_statements` and `LoadPlan`, which both stay. `semantic/databricks/README.md` joins the paths, as the brief's docs line already intended. Not a fix round.
 - 2026-11-28T11:16:31Z Merged `d-stale-docs` at b2 6ad889d. Round 0 at 610c899 was APPROVED with two nits. The nit pass was APPROVED at 536bd1c, with CI run 46138667333 green. b2 had moved by docs only.
+- 2026-11-28T11:25:20Z `x-dbx-governance` round 0 at d443989 (CI run 46139156579): CHANGES REQUESTED. The drift test does not catch a change to `permits_roles`. The fix extends the existing `expected` table, and it went word for word as fix round 1.
+- 2026-11-28T11:25:20Z `x-neo4j-load` stopped unpushed at c468fa0, with the fast check CLEAN.
+  - **Size:** The diff is +449 −1258. Without the brief's deletions, about 300 lines are added, against an estimate of 400.
+  - **Fence test:** `tests/pharma_eval/test_supply_demo_fence.py` pins `ARM_N_LAYER`, which is the hash of `semantic/neo4j/*.cypher`.
+  - **Rulings:**
+    - Deleted lines do not count toward the size limit.
+    - The fence test moves into this branch, for the hash and its comment only. It comes out of the `r-report-routes` payment scope.
+    - The snapshot format may change. `B1S_NREF` in `scripts/runs/` is a B1 run reference, so it stays.
+  - Not a fix round. The merge still waits on Docker (BLK-14), and `docker ps` still fails.
+- Later (x-neo4j-load): `B1S_NREF` in `scripts/runs/benchmark-checks.sh` no longer matches the new snapshot format. These `docs/` lines name `pharma-neo render`:
+  - `architecture.md:69`
+  - `knowledge-layers.md:96`
+  - `pipeline.md:121`
+  - `runbooks/local-dev.md:15, 151, 154, 242`
+  - `runbooks/neo4j-aura.md:161`
+  - `walkthrough.md:334, 396`
+- Later (x-dbx-governance review):
+  - The tag key replace in `governance.py:128` is a plain substring replace.
+  - Stripping backticks across the whole file in `test_governance.py:14` also strips them from COMMENT text.
+  - The drift test does not check the ABAC `has_tag_value` value or `ON SCHEMA`.
+  - The mask function type is fixed at STRING. The old check for masked columns with mixed types is gone.
+  - `GOVERNANCE_SQL` repeats `GOVERNANCE_DIR`.
+  - The header of the committed `sql/40` and `sql/41` still says "Generated from the shared knowledge".
+  - The 40 file is read twice per compile.
 - Later (d-stale-docs review and builder): these docs lines are still stale.
   - `docs/architecture.md:35, 93, 100-101, 133, 186, 203, 225-226` still name the grader, `--results-root`, batches or the old freeze check.
   - `docs/evaluation.md:150, 156, 161-168, 193, 197, 244, 272` still name batches, `--results-root`, `grade`, `grades.jsonl`, seed 0 or the schedule. The grader section at 161-163 is still in the present tense.

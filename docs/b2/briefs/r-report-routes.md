@@ -37,7 +37,7 @@ tests/pharma_eval/test_scoring_cli.py
 tests/pharma_eval/
 ```
 
-`tests/pharma_eval/` was added at 11:14:15Z only to pay the line budget, under the payment ruling below. `test_governance_check.py` and `test_auditor.py` belong to the open `wp/x-dbx-governance`, so do not touch them.
+`tests/pharma_eval/` was added at 11:14:15Z only to pay the line budget, under the payment ruling below. `test_governance_check.py` and `test_auditor.py` belong to the open `wp/x-dbx-governance`, and `test_supply_demo_fence.py` belongs to `wp/x-neo4j-load` since 11:25:20Z, so do not touch them.
 
 **Line budget:** The eval package is over its line budget, so this branch must not raise the eval source count or the eval test count. Pay inside the paths above. Reuse `_question_means`, `_ci`, `_mean` and `_table` rather than adding helpers. One small helper that builds the rows of a per-arm table may replace repeated loops, if it pays for itself in this branch. Fold new test rows into existing table-driven tests where one fits. Scope ruling R14 keeps every holdout module whole. The test ratio rule (at most 1.2 added test lines per added source line) is pinned and is never waived. If you cannot pay in full, stop and report before you push.
 
