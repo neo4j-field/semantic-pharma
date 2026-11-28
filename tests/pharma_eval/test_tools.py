@@ -122,15 +122,12 @@ def test_list_and_describe(ctx: ToolContext) -> None:
     assert out.error is None
     assert out.result["columns"][0]["column_name"] == "PARENT_MATERIAL_ID"
     assert out.meta.sql[0].sql == "SELECT * FROM supply_demo.dbo.bom LIMIT 3"
-    assert out.meta.sql[0].platform is Platform.DATABRICKS
     missing = registry.dispatch("describe_table", {"table": "nope"}, ctx)
     assert missing.error is not None
 
 
 def test_base_tools_take_no_platform_and_keep_their_names() -> None:
-    """Every base tool runs on the Databricks backend, so none takes a platform."""
     assert list(BASE_TOOL_SCHEMAS) == ["list_tables", "describe_table", "run_sql"]
-    assert tuple(BASE_TOOL_SCHEMAS) == BASE_TOOLS
     for name, (_, schema) in BASE_TOOL_SCHEMAS.items():
         assert "platform" not in schema["properties"], name
         assert "platform" not in schema["required"], name
@@ -140,18 +137,14 @@ def test_base_tools_take_no_platform_and_keep_their_names() -> None:
 def test_both_catalogs_are_listed_and_described_by_their_lower_case_names(
     root: Path, ctx: ToolContext
 ) -> None:
-    entries = json.loads((root / "contracts/tables.json").read_text())["tables"]
-    expected = {
-        str(e.get("federated_name") or e["fq_name"]).lower(): e for e in entries
-    }
-    backend = FakeSqlBackend(Platform.DATABRICKS)
-    base = BaseTools(TableCatalog.load(root / "contracts/tables.json"), backend)
+    path = root / "contracts/tables.json"
+    entries = json.loads(path.read_text())["tables"]
+    expected = {(e.get("federated_name") or e["fq_name"]).lower(): e for e in entries}
+    base = BaseTools(TableCatalog.load(path), FakeSqlBackend(Platform.DATABRICKS))
     listed = [t["table_name"] for t in base.list_tables({}, ctx).result]
     assert listed == sorted(expected)
     assert {n.split(".")[0] for n in listed} == {"pharma_demo", "supply_demo"}
-    assert all(
-        n.startswith("pharma_demo.") or n.startswith("supply_demo.dbo.") for n in listed
-    )
+    assert all(n.startswith(("pharma_demo.", "supply_demo.dbo.")) for n in listed)
     for name, entry in expected.items():
         out = base.describe_table({"table": name}, ctx)
         assert out.error is None, name

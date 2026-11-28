@@ -50,9 +50,9 @@ def test_every_arm_reads_supply_demo_and_the_auditor_flags_none(
     assert flags == []
 
 
-# The fence lives in code, so the arm D and N layers do not change.
-# test_committed_compile and test_committed_render check that a fresh build
-# matches them.
+# The fence lives in code, so the arm D and N layers do not change. These are
+# the committed layers at 98db877. test_committed_compile and
+# test_committed_render check that a fresh build matches them.
 ARM_D_LAYER = "sha256:4ff4b40882021b2de0a6a44e133fcef4aa16a1a507e46f00b8fddb173f97b7e4"
 ARM_N_LAYER = "83343caf689cd528bf356116f4d10b3250818f40e7ea679d341853484c77e339"
 

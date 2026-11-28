@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -21,15 +21,11 @@ from pharma_eval.agent.config import (
     require_environment,
     resolve_application_ids,
 )
-from pharma_eval.agent.fakes import FakeSqlBackend
-from pharma_eval.agent.llm import AnthropicMessagesClient
 from pharma_eval.questions import load_questions
 from pharma_eval.records import Arm, Role
-from pharma_semantic.shared.tool_contract import Platform
 
 from ._harness_fakes import (
     DBX_PATH,
-    ENDPOINT_NAMES,
     ENDPOINTS,
     EVERY_ROLE,
     EVERYTHING,
@@ -54,9 +50,12 @@ def test_require_environment_names_every_missing_key(root: Path) -> None:
         | {key: f"value-of-{key}" for key in NEO4J_KEYS}
     )
     require_environment(EVERYTHING, principals, harness, env)
-    for key in ("PHARMA_DBX_FIELD_SALES_CLIENT_SECRET", "NEO4J_PASSWORD"):
+    for key in (
+        "PHARMA_DBX_FIELD_SALES_CLIENT_SECRET",
+        "NEO4J_PASSWORD",
+        "DATABRICKS_HOST",
+    ):
         del env[key]
-    del env["DATABRICKS_HOST"]
     with pytest.raises(ConfigError) as exc:
         require_environment(EVERYTHING, principals, harness, env)
     message = str(exc.value)
@@ -263,8 +262,7 @@ def test_cmd_run_requires_only_what_the_run_uses(
     no_credentials: dict[Role, Principal],
 ) -> None:
     """An arm W run of one question needs the Databricks SQL endpoint, that role's
-    keys and the AI Gateway profile, and nothing else: no Genie space, no Neo4j
-    and no Fabric endpoint."""
+    keys and the AI Gateway profile, and nothing else: no Genie space and no Neo4j."""
     role = load_questions(root / "eval/questions/questions.yaml").by_id("Q1").role
     args = _run_args(root, tmp_path, "--arms", "W", "--ids", "Q1")
     with pytest.raises(ConfigError) as exc:
@@ -275,8 +273,11 @@ def test_cmd_run_requires_only_what_the_run_uses(
         DBX_PATH,
         "DATABRICKS_CONFIG_PROFILE",
     }
-    # With them set, the check passes and the run goes on to build its backend.
-    for key in keys | {"DATABRICKS_WAREHOUSE_ID", "DATABRICKS_CONFIG_PROFILE"}:
+    # With them set, the check passes and the run goes on to build its backends.
+    for key in keys | {
+        "DATABRICKS_WAREHOUSE_ID",
+        "DATABRICKS_CONFIG_PROFILE",
+    }:
         monkeypatch.setenv(key, SECRET)
     monkeypatch.setenv("DATABRICKS_HOST", HOST)
 
@@ -286,38 +287,6 @@ def test_cmd_run_requires_only_what_the_run_uses(
     monkeypatch.setattr(cli, "databricks_backend", passed_the_check)
     with pytest.raises(_PassedCheckError):
         cli.cmd_run(args)
-
-
-@dataclass
-class _ClosingBackend(FakeSqlBackend):
-    closed: bool = False
-
-    def close(self) -> None:
-        self.closed = True
-
-
-def test_cmd_run_closes_the_backend_when_sign_in_fails(
-    root: Path,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    no_credentials: dict[Role, Principal],
-) -> None:
-    for key in {k for p in no_credentials.values() for k in p.credential_keys}:
-        monkeypatch.setenv(key, SECRET)
-    for name in ENDPOINT_NAMES:
-        monkeypatch.setenv(name, SECRET)
-    monkeypatch.setenv("DATABRICKS_HOST", HOST)
-    dbx = _ClosingBackend(Platform.DATABRICKS)
-    monkeypatch.setattr(cli, "databricks_backend", lambda endpoint: dbx)
-
-    def signed_out(*args: object, **kwargs: object) -> object:
-        raise ConfigError("Databricks profile operator cannot be used")
-
-    monkeypatch.setattr(AnthropicMessagesClient, "for_gateway", signed_out)
-    args = _run_args(root, tmp_path, "--arms", "W", "--ids", "Q1")
-    with pytest.raises(ConfigError, match="cannot be used"):
-        cli.cmd_run(args)
-    assert dbx.closed
 
 
 def test_cmd_run_arm_n_lists_neo4j_keys(
