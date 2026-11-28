@@ -88,7 +88,8 @@ BRIEF = """# Brief eval-fix
 
 Owns these paths. See docs/b2/notes/eval.md, docs/plans/fix-benchmarking-plan.md
 and docs/b2/approval.md. Log it in docs/b2/board.md, docs/b2/blocked.md,
-docs/b2/audit-log.md and docs/b2/briefs/x.md. Notes live under docs/b2.
+docs/b2/audit-log.md and docs/b2/briefs/x.md. Read docs/b2/inputs/x/data.csv.
+Notes live under docs/b2.
 
 ```paths
 src/pharma_eval/agent/
@@ -110,6 +111,7 @@ FENCE_CASES = [
     ("docs/b2/blocked.md", True),
     ("docs/b2/audit-log.md", True),
     ("docs/b2/briefs/x.md", True),
+    ("docs/b2/inputs/x/data.csv", True),
     ("docs/b2/other.md", True),
     ("src/pharma_infra/core/sql.py", True),
     ("pyproject.toml", False),
@@ -175,6 +177,11 @@ def test_diff_checks_on_a_builder_branch(tmp_path: Path) -> None:
     assert results["line budgets"] == []
     assert results["test ratio"] == ["adds 10 test lines for 1 source lines, cap 1.2"]
     assert results["scope fence"] == ["src/pharma_infra/a.py is outside the brief"]
+    # An operator branch at the same commit gets the same checks but no fence.
+    _git(tmp_path, "branch", "op/x")
+    operator = dict(fc.diff_checks(tmp_path, "op/x"))
+    assert "scope fence" not in operator
+    assert operator["test ratio"] == results["test ratio"]
 
 
 def test_line_counts_on_a_tree_with_no_python(tmp_path: Path) -> None:
@@ -218,108 +225,6 @@ def test_b2_fails_when_two_passing_branches_go_over_together(tmp_path: Path) -> 
 _REPO = _SCRIPT.parents[2]
 
 
-@pytest.mark.parametrize(
-    ("changed", "folders"),
-    [
-        (["docs/plans/x.md"], []),
-        (["docs/b2/approval.md"], ["tests/scripts/"]),
-        (["tests/test_env_scrub.py"], []),
-        (["scripts/b2/duck.py", "CLAUDE.md"], ["tests/scripts/"]),
-        ([".github/workflows/b2.yml"], ["tests/scripts/"]),
-        (["tests/pharma_load/test_a.py"], ["tests/pharma_load/"]),
-        (
-            ["tests/pharma_infra/a.py", "tests/pharma_eval/b.py"],
-            ["tests/pharma_eval/", "tests/pharma_infra/"],
-        ),
-    ],
-)
-def test_scope_runs_the_changed_test_folders(
-    changed: list[str], folders: list[str]
-) -> None:
-    assert fc.pytest_scope(changed)[0] == folders
-
-
-@pytest.mark.parametrize(
-    "path",
-    [
-        "src/pharma_infra/a.py",
-        "src/pharma_semantic/shared/parity/x.yaml",
-        "pyproject.toml",
-        "uv.lock",
-        "tests/conftest.py",
-        "tests/azure_replay.py",
-        "tests/fixtures/azure/a.json",
-        "README.md",
-    ],
-)
-def test_scope_needs_the_full_suite_for_source_shared_setup_or_no_rule(
-    path: str,
-) -> None:
-    folders, why = fc.pytest_scope(["scripts/b2/duck.py", path])
-    assert folders is None
-    assert path in why
-
-
-def _scope_repo(root: Path, branch: str) -> str:
-    _git(root, "init", "-q", "-b", branch)
-    _git(root, "config", "user.email", "t@example.com")
-    _git(root, "config", "user.name", "t")
-    _git(root, "config", "commit.gpgsign", "false")
-    for path in (
-        "tests/test_a.py",
-        "tests/scripts/test_b2_x.py",
-        "tests/pharma_infra/t.py",
-    ):
-        _commit_file(root, path, 1, path)
-    return _git_out(root, "rev-parse", "HEAD")
-
-
-def _git_out(root: Path, *args: str) -> str:
-    run = subprocess.run(
-        ["git", *args], cwd=root, check=True, capture_output=True, text=True
-    )
-    return run.stdout.strip()
-
-
-def test_scoped_command_adds_the_always_tests(tmp_path: Path) -> None:
-    base = _scope_repo(tmp_path, "wp/x")
-    _commit_file(tmp_path, "tests/pharma_infra/t.py", 2, "work")
-    cmd, scope = fc.scoped_pytest(tmp_path, base)
-    assert cmd == (*fc.PYTEST, "tests/pharma_infra/", "tests/scripts/test_b2_x.py",
-                   "tests/test_a.py")  # fmt: skip
-    assert scope.startswith("changed: tests/pharma_infra/")
-    _commit_file(tmp_path, "tests/scripts/test_b2_x.py", 2, "kit")
-    cmd, _ = fc.scoped_pytest(tmp_path, base)
-    assert cmd is not None
-    assert "tests/scripts/test_b2_x.py" not in cmd
-    assert "tests/scripts/" in cmd
-    _commit_file(tmp_path, "src/pharma_infra/a.py", 1, "source")
-    assert fc.scoped_pytest(tmp_path, base)[0] is None
-
-
-def test_b2_scope_diffs_from_origin_b2_or_needs_the_full_suite(
-    tmp_path: Path,
-) -> None:
-    _scope_repo(tmp_path, "b2")
-    assert fc.scope_base(tmp_path, "b2") is None
-    cmd, why = fc.scoped_pytest(tmp_path, None)
-    assert cmd is None
-    assert "origin/b2" in why
-    pushed = _git_out(tmp_path, "rev-parse", "HEAD")
-    _git(tmp_path, "update-ref", fc.ORIGIN_LEAD, pushed)
-    _commit_file(tmp_path, "tests/pharma_infra/t.py", 2, "merge")
-    _commit_file(tmp_path, "tests/pharma_infra/t.py", 3, "merge")
-    assert fc.scope_base(tmp_path, "b2") == fc.ORIGIN_LEAD
-    cmd, _ = fc.scoped_pytest(tmp_path, fc.scope_base(tmp_path, "b2"))
-    assert cmd is not None
-    assert "tests/pharma_infra/" in cmd
-    _git(
-        tmp_path, "update-ref", fc.ORIGIN_LEAD, _git_out(tmp_path, "rev-parse", "HEAD")
-    )
-    _git(tmp_path, "reset", "-q", "--hard", pushed)
-    assert fc.scope_base(tmp_path, "b2") is None
-
-
 def test_shards_cover_every_test_folder_once() -> None:
     named = [f for folders in fc.SHARDS for f in folders]
     assert len(named) == len(set(named))
@@ -351,6 +256,12 @@ def test_the_ci_matrix_runs_every_shard() -> None:
     assert "origin/b2 is missing" in checks
 
 
+def test_ci_runs_on_b2_builder_and_operator_branches() -> None:
+    workflow = yaml.safe_load((_REPO / ".github/workflows/b2.yml").read_text())
+    # YAML reads the bare key `on` as True.
+    assert workflow[True]["push"]["branches"] == ["b2", "wp/**", "op/**"]
+
+
 def test_the_tests_job_gives_the_kit_the_mac_layout() -> None:
     workflow = yaml.safe_load((_REPO / ".github/workflows/b2.yml").read_text())
     job = workflow["jobs"]["tests"]
@@ -375,22 +286,41 @@ def test_a_failed_check_keeps_the_tail_it_was_given(tmp_path: Path) -> None:
     assert long == [str(n) for n in range(50)]
 
 
-def test_modes_pick_their_checks(tmp_path: Path) -> None:
-    _scope_repo(tmp_path, "wp/x")
-    full, scope, diffs = fc.checks_for(tmp_path, "wp/x", fc.FULL_FLAG, 0)
+def test_modes_pick_their_checks() -> None:
+    full, scope, diffs = fc.checks_for(fc.FULL_FLAG, 0)
     assert full[0] == ("pytest", fc.PYTEST)
     assert diffs
     assert scope == "full, --full"
-    checks, _, diffs = fc.checks_for(tmp_path, "wp/x", fc.NO_PYTEST_FLAG, 0)
-    assert checks == fc.CHECKS
-    assert diffs
-    checks, scope, diffs = fc.checks_for(tmp_path, "wp/x", fc.SHARD_FLAG, 2)
+    checks, _, diffs = fc.checks_for(fc.SHARD_FLAG, 2)
     assert checks == (("pytest shard 2", fc.shard_command(2)),)
     assert not diffs
-    _git(tmp_path, "checkout", "-q", "-b", "b2")
-    checks, scope, _ = fc.checks_for(tmp_path, "b2", "", 0)
+
+
+@pytest.mark.parametrize("flag", ["", fc.NO_PYTEST_FLAG])
+def test_the_default_leaves_every_test_to_ci(flag: str) -> None:
+    checks, scope, diffs = fc.checks_for(flag, 0)
     assert checks == fc.CHECKS
-    assert "CI runs it" in scope
+    # Full mypy runs only in the stage mypy CI job. Kit mypy stays here.
+    assert [cmd for _, cmd in checks if "mypy" in cmd] == [
+        ("uv", "run", "mypy", "--strict", *fc.KIT_DIRS)
+    ]
+    assert diffs
+    assert "CI" in scope
+
+
+def test_full_mypy_runs_in_ci_only_at_stage_end() -> None:
+    workflow = yaml.safe_load((_REPO / ".github/workflows/b2.yml").read_text())
+    # YAML reads the bare key `on` as True.
+    assert "workflow_dispatch" in workflow[True]
+    job = workflow["jobs"]["mypy"]
+    assert job["if"] == "github.ref == 'refs/heads/b2'"
+    gate = next(s["run"] for s in job["steps"] if s.get("id") == "stage")
+    assert "docs/b2/stages" in gate
+    assert "workflow_dispatch" in gate
+    assert 'git cat-file -e "$BEFORE^{commit}"' in gate
+    last = job["steps"][-1]
+    assert last["run"] == "uv run --no-sync mypy < /dev/null"
+    assert last["if"] == "steps.stage.outputs.run == 'true'"
 
 
 def test_render_names_the_pytest_scope() -> None:
@@ -398,6 +328,34 @@ def test_render_names_the_pytest_scope() -> None:
         "abc", dirty=False, results=[("pytest", [])], scope="full, --full"
     )
     assert lines[2] == "pytest scope: full, --full"
+    assert lines[3] == "diff: not measured"
+    sized = fc.render("abc", False, [("pytest", [])], "s", "+3 -2 lines against 0123")
+    assert sized[3] == "diff: +3 -2 lines against 0123"
+    assert sized[4] == ""
+
+
+def test_size_counts_every_changed_line_but_binaries(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "-q", "-b", "b2")
+    _git(tmp_path, "config", "user.email", "t@example.com")
+    _git(tmp_path, "config", "user.name", "t")
+    _git(tmp_path, "config", "commit.gpgsign", "false")
+    _commit_file(tmp_path, "src/pharma_eval/a.py", 5, "base")
+    base = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    _git(tmp_path, "switch", "-q", "-c", "wp/x")
+    (tmp_path / "src/pharma_eval/a.py").write_text("x = 1\n" * 3 + "y = 2\n")
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs/n.md").write_text("a\nb\n")
+    (tmp_path / "docs/b.bin").write_bytes(bytes(range(256)))
+    _git(tmp_path, "add", "src", "docs")
+    _git(tmp_path, "commit", "-q", "-m", "work")
+    assert fc.diff_size(tmp_path, base) == (3, 2)
+    assert fc.size_line(tmp_path, base) == f"+3 -2 lines against {base[:12]}"
 
 
 @pytest.mark.parametrize(
@@ -409,7 +367,9 @@ def test_main_refuses_a_bad_argument(
     argv: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert fc.main(argv) == 2
-    assert "usage" in capsys.readouterr().err
+    out = capsys.readouterr()
+    assert "usage" in out.err
+    assert out.out.splitlines()[-1] == "exit: 2"
 
 
 def test_parse_mode() -> None:

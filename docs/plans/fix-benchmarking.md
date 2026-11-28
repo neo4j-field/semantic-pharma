@@ -425,7 +425,7 @@ B1 runs from the main checkout. Its clean check stops on any change outside `doc
 - **No live calls:** No model call, no gateway call, no SQL on the warehouse or Fabric and no Aura call until B1 ends. A gateway call from B2 could hit a rate limit that counts as a B1 infra error.
 - **No shared refs:** B2 work never moves a tag, never touches `main`, and never runs `git gc` or a prune while B1 runs.
 - **No Docker:** Docker tests wait until B1 ends, to keep memory free on the machine.
-- **Two heavy checks at once:** The fast-check script locks one of two slots, so builders do not slow the machine B1 runs on.
+- **Two heavy checks at once:** The fast-check script locks one of two slots, so builders do not slow the machine B1 runs on. The two slots stay after B1 ends. Since 2026-11-28 the local check runs no pytest, so a slot frees sooner, and CI runs the suite.
 - **B1 done signal:** B1 counts as done when `phase-check.sh` prints `ALL PASS` for B1, or when its log ends in a stop. The lead then starts the live track.
 
 **What is ready when B1 ends:** B1 takes about 3 to 7 hours. The offline build takes longer, and the design doc gives an estimate per step once it exists. The runner, the scorer, the layer changes and the cleanup can be far along when B1 ends. The questions and keys may still be in progress. The live track then starts with the federation check and the B1 re-score, which need only the SQL tool, the scorer and the B1 answer schemas.

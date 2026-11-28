@@ -193,6 +193,99 @@ BASH_CASES = [
     ("uv run ruff format --check scripts/b2", LEAD, "reviewer", False),
     ("git diff HEAD~1 -- scripts/b2", LEAD, "reviewer", False),
     ("uv run pytest -q tests/scripts", LEAD, "reviewer", False),
+    # The reviewer lists branches, and makes, moves or deletes none.
+    ("git branch", WPA, "reviewer", False),
+    ("git branch -a", WPA, "reviewer", False),
+    ("git branch -r -vv", WPA, "reviewer", False),
+    ("git branch --show-current", WPA, "reviewer", False),
+    ("git branch --contains HEAD", WPA, "reviewer", False),
+    ("git branch --merged=b2 -a", WPA, "reviewer", False),
+    ("git branch --no-merged -r", WPA, "reviewer", False),
+    ("git branch --list 'wp/*'", WPA, "reviewer", False),
+    ("git -C . branch -a", WPA, "reviewer", False),
+    ("git branch wp/new", WPA, "reviewer", True),
+    ("git branch -a wp/new", WPA, "reviewer", True),
+    ("git branch --contains HEAD wp/new", WPA, "reviewer", True),
+    ("git branch -u origin/b2", WPA, "reviewer", True),
+    ("git branch --set-upstream-to=origin/b2", WPA, "reviewer", True),
+    ("git branch --unset-upstream", WPA, "reviewer", True),
+    ("git branch --track wp/x origin/b2", WPA, "reviewer", True),
+    ("git branch -d wp/x", WPA, "reviewer", True),
+    ("git branch -c wp/x wp/y", WPA, "reviewer", True),
+    ("git branch -f wp/x HEAD", WPA, "reviewer", True),
+    ("git branch --edit-description", WPA, "reviewer", True),
+    ("git branch -av", WPA, "reviewer", False),
+    ("git branch -rvv", WPA, "reviewer", False),
+    ("git branch -ad wp/x", WPA, "reviewer", True),
+    ("git branch -vf wp/x", WPA, "reviewer", True),
+    # The reviewer writes no file through git.
+    ("git diff --output=x.patch HEAD", WPA, "reviewer", True),
+    ("git log -p --output x.patch", WPA, "reviewer", True),
+    # A `git -C * log *` rule matches any words between -C and log, so with -C
+    # git runs only a read, with only -C before it and no external diff or
+    # textconv command, for every caller.
+    ("git -C . log -1", LEAD, None, False),
+    ("git -C . worktree list", LEAD, None, False),
+    ("git -C . branch -a", LEAD, None, False),
+    ("git -C . diff --text HEAD", LEAD, None, False),
+    ("git -C . -c core.pager='sh -c x' log -1", LEAD, None, True),
+    ("git -C . --config-env=core.pager=X log -1", LEAD, None, True),
+    ("git -C . --no-pager log -1", LEAD, None, True),
+    ("git -C . -c diff.external=x diff HEAD", WPA, "reviewer", True),
+    ("git -C . reset --hard log", LEAD, None, True),
+    ("git -C . config core.hooksPath /tmp/h diff", LEAD, None, True),
+    ("git -C . tag -f show", LEAD, None, True),
+    ("git -C . commit -m log docs/a.md", LEAD, None, True),
+    ("git -C . diff --ext-diff HEAD", LEAD, None, True),
+    ("git -C . log -p --textconv", LEAD, None, True),
+    ("git -C . show --textc HEAD", LEAD, None, True),
+    # git grep runs no command on the files it matches, for every caller.
+    ("git grep -n x -- src", LEAD, None, False),
+    ("git grep -e FOO", WPA, "reviewer", False),
+    ("git grep -O x", LEAD, None, True),
+    ("git grep -Ovim x", LEAD, None, True),
+    ("git grep -nOvim x", WPA, "reviewer", True),
+    ("git grep --open-files-in-pager=vim x", LEAD, None, True),
+    ("git grep --open x", LEAD, None, True),
+    ("git -C . grep -O x", WPA, "reviewer", True),
+    # Grouped short branch flags count letter by letter.
+    ("git branch -av", LEAD, None, False),
+    ("git branch -fd wp/x", LEAD, None, True),
+    ("git branch -df wp/x", LEAD, None, True),
+    ("git branch -Dq wp/x", LEAD, None, True),
+    ("git branch -mf wp/x wp/y", LEAD, None, True),
+    # No command sets, unsets or clears a variable git uses, for every caller.
+    ("GIT_PAGER='sh -c x' git log -1", LEAD, None, True),
+    ("GIT_EDITOR='sh -c x'; git commit -m y", LEAD, None, True),
+    ("export GIT_PAGER=x; git log", LEAD, None, True),
+    ("declare -x GIT_SSH_COMMAND=x; git fetch", LEAD, None, True),
+    ("GIT_EDITOR+=' ; sh'; git commit", LEAD, None, True),
+    ("GIT_EDITOR[0]=x; git commit", LEAD, None, True),
+    ("EDITOR='sh -c x' git commit", LEAD, None, True),
+    ("VISUAL=x git log -1", WPA, "reviewer", True),
+    ("unset GIT_EDITOR; git commit", LEAD, None, True),
+    ("env -u GIT_EDITOR EDITOR=x git commit", LEAD, None, True),
+    ("env -i git commit", LEAD, None, True),
+    ("env - git commit", LEAD, None, True),
+    ("env --unset=GIT_EDITOR git commit", LEAD, None, True),
+    ("env -C . -i git commit", LEAD, None, True),
+    (
+        "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor "
+        "GIT_CONFIG_VALUE_0='sh -c x' uv run python scripts/b2/fast_checks.py",
+        LEAD,
+        None,
+        True,
+    ),
+    ("GIT_CONFIG_PARAMETERS=x uv run pytest tests/scripts", LEAD, None, True),
+    ("export FOO=1; unset FOO", LEAD, None, False),
+    ("env FOO=1 git status", LEAD, None, False),
+    ("GIT_EXTERNAL_DIFF=x git diff", LEAD, None, True),
+    ("env GIT_PAGER=less git log", LEAD, None, True),
+    ("PAGER='sh -c x' git log -1", WPA, "reviewer", True),
+    ("GIT_EDITOR=true git merge --continue", LEAD, None, False),
+    ("GIT_PAGER=cat git log -1", WPA, "reviewer", False),
+    ("PAGER=cat git log -1", LEAD, None, False),
+    ("FOO=1 git status", LEAD, None, False),
     # The reviewer moves its own worktree to the commit under review, and
     # nothing else.
     (f"git switch --detach {SHA}", WPA, "reviewer", False),
@@ -265,6 +358,14 @@ BASH_CASES = [
     ("ps -E -p 1", LEAD, None, True),
     ("ps -o pid,etime,stat,command", LEAD, None, False),
     ("ps -o pid,etime,stat,command -p 1", LEAD, None, False),
+    ("ps -axo pid,etime,stat,command", LEAD, None, False),
+    ("ps -axo pid,etime,stat,command -p 1", LEAD, None, False),
+    ("ps -axE", LEAD, None, True),
+    ("ps -ax e", LEAD, None, True),
+    ("ps -axo pid,command e", LEAD, None, True),
+    ("ps axE", LEAD, None, True),
+    ("ps auxE", LEAD, None, True),
+    ("ps E -p 1", LEAD, None, True),
     ("ps aux", LEAD, None, False),
     ("set -euo pipefail", LEAD, None, False),
     ("export A=1", LEAD, None, False),
@@ -571,6 +672,18 @@ CONFINED_BASH_CASES = [
     (f"pushd {LEAD}", WPA, "builder", True),
     (f"git -C {LEAD} status", WPA, "builder", True),
     (f"git -C {OTHER} log -1", WPA, "reviewer", True),
+    (f"git -C {WPA} log -1", WPA, "reviewer", False),
+    (f"git -C {WPA}/src grep -n x", WPA, "reviewer", False),
+    (f"git -C {WPA} merge-tree --write-tree b2 HEAD", WPA, "reviewer", False),
+    (f"git -C {LEAD} diff b2", WPA, "reviewer", True),
+    (f"git -C {OTHER} show HEAD", WPA, "reviewer", True),
+    (f"git -C {OTHER} branch -a", WPA, "reviewer", True),
+    (f"git -C {WPA} -c core.pager=cat log -1", WPA, "reviewer", True),
+    # git output files stay in the own worktree too.
+    ("git diff --output=x.patch HEAD", WPA, "builder", False),
+    (f"git diff --output={LEAD}/x.patch HEAD", WPA, "builder", True),
+    (f"git log -p --output {OTHER}/x.patch", WPA, "builder", True),
+    (f"git format-patch -o {LEAD}/p HEAD~1", WPA, "builder", True),
     (f"git --work-tree={LEAD} status", WPA, "builder", True),
     (f"git --git-dir {LEAD}/.git log -1", WPA, "builder", True),
     (f"echo x > {LEAD}/docs/a.md", WPA, "builder", True),
@@ -595,6 +708,9 @@ CONFINED_BASH_CASES = [
     ("git branch -D wp/other", WPA, "builder", True),
     ("git branch --delete wp/other", WPA, "builder", True),
     ("git branch -m wp/other wp/x", WPA, "builder", True),
+    ("git branch -av", WPA, "builder", False),
+    ("git branch -ad wp/other", WPA, "builder", True),
+    ("git branch -Dq wp/other", WPA, "builder", True),
 ]
 
 # find actions that write or run commands are blocked for every caller.
@@ -614,6 +730,159 @@ def test_find_runs_no_delete_or_exec(
 ) -> None:
     cwd, home = (Path(WPA), Path(WPA)) if agent else (Path(LEAD), None)
     assert _blocked(rules.check_bash, command, cwd, agent, home) is blocked
+
+
+@pytest.fixture
+def builder_home(tmp_path: Path) -> Path:
+    """A builder worktree with tracked, staged, ignored and untracked files."""
+    home = tmp_path / "agent-a1"
+    home.mkdir()
+    _git(home, "init", "-q", "-b", "wp/x")
+    _git(home, "config", "user.email", "t@example.com")
+    _git(home, "config", "user.name", "t")
+    for folder in ("sub", ".claude/hooks", "src", "docs/b2"):
+        (home / folder).mkdir(parents=True)
+    files = ("tracked.py", "probe.py", "other.py", "sub/probe.py", "staged.py")
+    pinned = (".claude/hooks/guard_rules.py", "docs/b2/approval.md")
+    for name in (*files, *pinned, "src/x.py", "debug.log", ".claude/new.txt"):
+        (home / name).write_text("x\n")
+    (home / ".gitignore").write_text("*.log\n")
+    (tmp_path / "outside.py").write_text("x\n")
+    (home / "link.py").symlink_to(tmp_path / "outside.py")
+    (home / "inner-link.py").symlink_to(home / "probe.py")
+    _git(home, "add", "tracked.py", ".gitignore", "src/x.py", *pinned)
+    _git(home, "commit", "-q", "-m", "base")
+    _git(home, "add", "staged.py")
+    return home
+
+
+# (command, blocked) for a builder whose home and working folder are builder_home
+RM_CASES = [
+    ("rm probe.py", False),
+    ("rm probe.py other.py", False),
+    ("rm sub/probe.py", False),
+    ("cd sub && rm probe.py", False),
+    ("timeout 5 rm probe.py < /dev/null", False),
+    ("rm {home}/probe.py", False),
+    ("rm tracked.py", True),
+    ("rm probe.py tracked.py", True),
+    ("rm staged.py", True),
+    ("rm debug.log", True),
+    ("rm missing.py", True),
+    ("rm sub", True),
+    ("rm -r sub", True),
+    ("rm -rf sub", True),
+    ("rm -f probe.py", True),
+    ("rm -i probe.py", True),
+    ("rm -- probe.py", True),
+    ("rm 'p*.py'", True),
+    ("rm p?obe.py", True),
+    ("rm {{probe,other}}.py", True),
+    ("rm $HOME/probe.py", True),
+    ("rm ~/probe.py", True),
+    ("rm ../outside.py", True),
+    ("rm {home}/../outside.py", True),
+    ("rm link.py", True),
+    ("rm inner-link.py", True),
+    ("rm .git/HEAD", True),
+    ("rm .claude/new.txt", True),
+    ("rm", True),
+    ("ls | xargs rm", True),
+    ("echo tracked.py | xargs rm probe.py", True),
+    ("sh -c 'rm tracked.py'", True),
+    ("/bin/rm tracked.py", True),
+    # A macOS disk ignores case, so a case variant names the tracked file.
+    ("rm SRC/x.py", True),
+    ("rm src/X.py", True),
+    ("rm TRACKED.py", True),
+    ("cd SRC && rm x.py", True),
+    ("rm .CLAUDE/hooks/guard_rules.py", True),
+    ("rm DOCS/b2/approval.md", True),
+    ("rm SUB/probe.py", True),
+    ("rm Probe.py", True),
+]
+
+
+@pytest.mark.parametrize(("command", "blocked"), RM_CASES)
+def test_a_builder_removes_only_its_own_untracked_files(
+    builder_home: Path, command: str, blocked: bool
+) -> None:
+    command = command.format(home=builder_home)
+    check = rules.check_bash
+    assert _blocked(check, command, builder_home, "builder", builder_home) is blocked
+    assert (builder_home / "tracked.py").exists()
+
+
+# (agent type, whether it has a home worktree)
+NOT_BUILDERS = [
+    (None, False),
+    ("reviewer", True),
+    ("question-author", False),
+    ("key-checker", False),
+]
+
+
+@pytest.mark.parametrize(("agent", "home"), NOT_BUILDERS)
+def test_no_one_but_a_builder_runs_rm(
+    builder_home: Path, agent: str | None, home: bool
+) -> None:
+    args = (builder_home, agent, builder_home if home else None)
+    assert _blocked(rules.check_bash, "rm probe.py", *args)
+
+
+def test_rm_blocks_when_git_fails(
+    builder_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(rules, "git_out", lambda *_: None)
+    args = (builder_home, "builder", builder_home)
+    assert _blocked(rules.check_bash, "rm probe.py", *args)
+
+
+def test_exact_case_needs_each_part_as_listed_on_disk(builder_home: Path) -> None:
+    assert rules.exact_case(builder_home / "sub" / "probe.py", builder_home)
+    assert rules.exact_case(builder_home, builder_home)
+    for wrong in ("SUB/probe.py", "sub/Probe.py", "missing.py", "sub/x/y.py"):
+        assert not rules.exact_case(builder_home / wrong, builder_home)
+
+
+def test_the_index_check_catches_a_case_variant_the_name_check_misses(
+    builder_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(rules, "exact_case", lambda *_: True)
+    monkeypatch.setattr(Path, "is_file", lambda _: True)
+    args = (builder_home, "builder", builder_home)
+    assert _blocked(rules.check_bash, "rm SRC/x.py", *args)
+    assert not _blocked(rules.check_bash, "rm probe.py", *args)
+
+
+def test_settings_allow_plain_rm() -> None:
+    settings = json.loads((_HOOKS.parent / "settings.json").read_text())
+    assert "Bash(rm *)" in settings["permissions"]["allow"]
+
+
+# Read-only commands that dontAsk denied a reviewer for want of a rule.
+READ_RULES = [
+    "Bash(git grep *)",
+    "Bash(cut *)",
+    "Bash(tr *)",
+    "Bash(git -C * log *)",
+    "Bash(git -C * diff *)",
+    "Bash(git -C * show *)",
+    "Bash(git -C * grep *)",
+    "Bash(git -C * merge-tree *)",
+]
+
+
+def test_settings_allow_the_read_commands_reviewers_need() -> None:
+    settings = json.loads((_HOOKS.parent / "settings.json").read_text())
+    allow = settings["permissions"]["allow"]
+    assert [r for r in READ_RULES if r not in allow] == []
+    # No -C rule names a git write. The `*` after -C spans words, so the guard
+    # also runs only reads under -C.
+    writes = {"commit", "push", "merge", "switch", "checkout", "reset", "branch"}
+    for rule in allow:
+        if rule.startswith("Bash(git -C * "):
+            assert rule.split()[3] not in writes, rule
 
 
 @pytest.mark.parametrize(("command", "cwd", "agent", "blocked"), CONFINED_BASH_CASES)
