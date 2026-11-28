@@ -282,6 +282,20 @@
   - The report table lists in `pipeline.md`, `walkthrough.md` and `eval-and-teardown.md` need an update after `r-report-routes` merges.
   - The `scoring/cli.py:9` and `:267-268` docstrings overstate "once per run" and "tables 1 to 3".
   - From `x-dbx-governance`: `docs/architecture.md:193`, `evaluation.md:145`, `walkthrough.md:236`, `knowledge-layers.md:147-148` and `walkthrough.md:155` name the generated governance. These follow that merge.
+- 2026-11-28T11:34:10Z Three branches went to review after their return checks passed:
+  - `r-report-routes` at a7d82d0, CI run 46139886337. The line budget is paid: eval source -8, eval tests -16.
+  - `x-neo4j-load` at ced4d8c, CI run 46139993721. This review is read only, because Docker is down.
+  - `x-dbx-governance` round 1 at 9dbecda, CI run 46140090132. The semantic tests are at 9904.
+- 2026-11-28T11:36Z `r-report-routes` at a7d82d0: APPROVED. One nit, the lost direct check of the cite fact's `holds` at `test_compare.py:157`, went to the builder as the branch's one nit pass.
+- 2026-11-28T11:38Z `x-neo4j-load` round 0 at ced4d8c: CHANGES REQUESTED, by reading only. The rule 6 test passes a relationship plan that seeks one endpoint and scans the other, and it matches only two exact scan names. There is also a nit on the `checks.py` docstrings. Both findings went word for word as fix round 1.
+- Later (x-neo4j-load review): `SUPERSEDED_CONSTRAINTS` now has only test callers and repeats the drop names in `schema.cypher`. `expected_counts` no longer lists a declared type with zero rows. Not yet proven until the Docker run: index use with a dynamic label, prune scans, the rule 5 counts, and whether the new `snapshot_relationships` query runs at all.
+- Later (r-report-routes review):
+  - `scores.py:123`: a new `RunRecord` field named like a scores column would fill that column silently.
+  - `test_scores_report.py:552`: the dry-run case names `DEV01` directly.
+  - `cli.py:112-115`: the chain of `row |=` lines is harder to read than the dict it replaced.
+  - An infra run on an allowed question that looks restricted leaves the over-refusal base. That follows the brief, but design 9.3 says the base is the runs on those questions.
+  - `_history_csv` has no test.
+  - The crossing labels are retyped, because `route.py` exports no constant for them.
 - Later (r-report-effort nit review): the `build_report` docstring no longer says that `w_answerable` is each question's tag.
 - Later (r-report-effort review): `sql_use` still adds a metadata tool statement's source to `sql_origins`, so an arm D run that used `uc_describe` counts toward "right via agent". `sql_errors` probably counts metadata tool failures too. `questions.py:70` builds `Question` by position, and three of its fields share one type. `test_scores_report.py:296` takes the expected Holm p values from the `holm()` under test. `report.py:153`'s error no longer names the column. The `DONE[:-4]` slice at `test_scores_report.py:527` is hard to read.
 - Later (l-certified-nodes): `ARM_N_TOOLS` still holds `trace_supply_exposure`, which was ruled out of scope for this branch.
