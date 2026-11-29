@@ -8,7 +8,7 @@ This record pins only the guard, the settings, CI and the launcher. It has no mo
 
 ## Pinned files
 
-Each line is `<sha256>  <path>`, with the path relative to the B3 worktree. This file cannot hold its own hash, so the guard pin rule and the settings deny rules protect it instead. CI is `.github/workflows/b3.yml`.
+Each line is `<sha256>  <path>`, with the path relative to the B3 worktree. This file cannot hold its own hash, so the guard pin rule and the settings deny rules protect it instead. CI is `.github/workflows/b2.yml` and `.github/workflows/b3.yml`.
 
 ```
 cc4f6cede7ca5ca61ac061ed6a8223509f25d70061e94b9e9077bf7758570acb  .claude/hooks/guard_bash.py
@@ -16,6 +16,7 @@ cc4f6cede7ca5ca61ac061ed6a8223509f25d70061e94b9e9077bf7758570acb  .claude/hooks/
 ce8bf744d5dbe23ad24033883d947ac69478561da5613eb248d33d4f0dd52bcb  .claude/hooks/make_worktree.py
 05d3b9c6dde01d26d4b570391fab41a5d17e3974ded86cd9db1d2a31c84f0c2f  .claude/hooks/notify.py
 e84a1ddc8568b975ef484a4c445c873aa4a91a19b3b60d91aaab34d5a57cf234  .claude/settings.json
+eab9be0f1b751d6ad6548dfa1a9437858aa072670f5bec0caa145602ab1539b5  .github/workflows/b2.yml
 2d949fb5cab1e346f0f32ff4f3671dbc14f8f87ff3fcaffe5c12866d2e5f8828  .github/workflows/b3.yml
 f391b4095a6de36a2bcf79a560d7256756e5852f8df8be93205d0ca37bae8e27  scripts/b2/codex-run.sh
 76afb5147734ba062e67bd50d7292b94f9e8c57fbf697f0b2c9e277aeb7110c1  scripts/b2/launch.py

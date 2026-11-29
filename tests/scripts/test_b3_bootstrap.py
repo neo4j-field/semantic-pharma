@@ -407,8 +407,11 @@ def test_the_b3_approval_record_is_a_draft_that_pins_the_kit() -> None:
     assert launch.hash_failures() == []
     hooks = sorted(f".claude/hooks/{p.name}" for p in _HOOKS.glob("*.py"))
     kit = ["scripts/b2/launch.py", "scripts/b2/watcher.py", "scripts/b2/codex-run.sh"]
-    want = {*hooks, ".claude/settings.json", *kit, ".github/workflows/b3.yml"}
+    # CI is both workflows: b2.yml must keep skipping op/b3-** branches.
+    ci = [".github/workflows/b2.yml", ".github/workflows/b3.yml"]
+    want = {*hooks, ".claude/settings.json", *kit, *ci}
     assert {path for _, path in launch.HASH_LINE.findall(text)} == want
+    assert "CI is `.github/workflows/b2.yml` and `.github/workflows/b3.yml`." in text
     headings = [ln for ln in text.splitlines() if ln.startswith("## ")]
     assert headings == ["## Pinned files", "## User words"]
     for words in (

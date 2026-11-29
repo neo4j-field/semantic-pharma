@@ -40,6 +40,10 @@ def test_ci_wait_logs_in_b3_scratch_and_waits_on_b3() -> None:
     assert "a clean merge of b3: two parents, the second on b3" in doc
     assert "the run of .github/workflows/b3.yml" in doc
     assert "b2" not in doc.replace("scripts/b2/", "")
+    assert "counts toward DEADLINE_S" in doc
+    for helper in (cw.find_run, cw.clean_lead_merge, cw.unasked_merges):
+        assert "b3" in str(helper.__doc__).lower(), helper
+        assert "b2" not in str(helper.__doc__).lower(), helper
     for name in ("b2", "wp/x", "op/x", "op/b2-x"):
         assert not cw.BRANCH.fullmatch(name), name
 
@@ -244,6 +248,21 @@ def test_a_secondary_limit_waits_one_poll_not_the_core_reset() -> None:
     assert slept == [cw.POLL_S]
     want = f"secondary rate limit, core remaining 4000, sleeping {cw.POLL_S}s"
     assert logged[0] == want
+    assert not any("gh failed" in line for line in logged)
+
+
+def test_secondary_limits_count_toward_the_deadline() -> None:
+    # One secondary limit per poll, past the deadline: it ends in 124, not a hang.
+    polls = cw.DEADLINE_S // cw.POLL_S + 2
+    gh = FakeGh(
+        lists=[(1, RATE_429)] * polls,
+        views=[],
+        limits=[(0, _limit(4000, NOW + 3000))] * polls,
+    )
+    code, logged, slept = _wait_timed(gh)
+    assert code == cw.TIMED_OUT
+    assert cw.DEADLINE_S <= sum(slept) < cw.DEADLINE_S + cw.POLL_S
+    assert set(slept) == {cw.POLL_S}
     assert not any("gh failed" in line for line in logged)
 
 
