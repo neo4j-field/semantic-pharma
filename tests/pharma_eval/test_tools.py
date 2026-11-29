@@ -22,8 +22,17 @@ from pharma_eval.agent.fakes import (
     FakeSqlBackend,
     dry_run_catalog,
 )
-from pharma_eval.agent.genie import GenieAdapter, GenieMessageState
+from pharma_eval.agent.genie import (
+    GenieAdapter,
+    GenieError,
+    GenieMessageState,
+    GenieQuery,
+    GenieRows,
+)
+from pharma_eval.agent.infra import InfraError, infra_error
+from pharma_eval.agent.loop import AgentRun, ToolCallLog
 from pharma_eval.agent.registry import ToolContext, ToolError, ToolRegistry, ToolSpec
+from pharma_eval.agent.runner import executed_statements
 from pharma_eval.agent.sql_backends import QueryResult
 from pharma_eval.agent.sql_guard import semantic_fence
 from pharma_eval.records import Arm
@@ -36,6 +45,7 @@ from pharma_semantic.shared.tool_contract import (
     REFERENCE_SETS,
     ROW_LIMIT,
     Platform,
+    StatementStamp,
     ToolResult,
 )
 
@@ -267,6 +277,50 @@ def test_genie_timeout_and_failure_become_tool_errors(ctx: ToolContext) -> None:
     )
     with pytest.raises(ToolError, match="failed"):
         failed.handler(GENIE_INPUT, ctx)
+
+
+FETCH_ERROR = "Genie request failed: PERMISSION_DENIED"
+
+
+class FailingFetchGenieClient(FakeGenieClient):
+    """One query attachment per SQL in ``sqls``. The last one's fetch raises."""
+
+    def __init__(self, sqls: list[str], error: Exception) -> None:
+        super().__init__()
+        self.sqls, self.error = sqls, error
+
+    def get_message(self, *ids: str) -> GenieMessageState:
+        state = super().get_message(*ids)
+        state.queries = [GenieQuery(sql, sql) for sql in self.sqls]
+        return state
+
+    def get_query_result(self, *ids: str) -> GenieRows:
+        if ids[-1] == self.sqls[-1]:
+            raise self.error
+        return super().get_query_result(*ids)
+
+
+@pytest.mark.parametrize("sqls", [["SELECT 1"], ["SELECT 1", "SELECT 2"]])
+def test_genie_failed_fetch_keeps_the_sql(sqls: list[str], ctx: ToolContext) -> None:
+    client = FailingFetchGenieClient(sqls, GenieError(FETCH_ERROR))
+    adapter = GenieAdapter("space", lambda p: client, sleep=lambda s: None)
+    out = adapter.handler(GENIE_INPUT, ctx)
+    assert (out.result, out.error) == (None, FETCH_ERROR)
+    assert out.meta.platform == Platform.DATABRICKS
+    at = out.meta.sql[0].started_at
+    assert at is not None
+    stamps = [
+        StatementStamp(Platform.DATABRICKS, s, ctx.principal.name, at) for s in sqls
+    ]
+    want = [*(s.ok(1) for s in stamps[:-1]), stamps[-1].failed(FETCH_ERROR)]
+    assert out.meta.sql == want
+    call = ToolCallLog(1, "t1", "genie_ask", GENIE_INPUT, at, True, out.to_dict())
+    record = executed_statements(AgentRun(tool_calls=[call]), ctx.principal)
+    got = [(s.source, s.sql, s.error) for s in record]
+    assert got == [("genie", s.sql, s.error) for s in want]
+    client.error = infra_error("genie", OSError("connection reset"))
+    with pytest.raises(InfraError):
+        adapter.handler(GENIE_INPUT, ctx)
 
 
 class RecordingGenieClient(FakeGenieClient):
