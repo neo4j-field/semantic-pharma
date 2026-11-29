@@ -94,6 +94,7 @@
 - 2026-11-29T16:32Z toq's ruling at about 17:00Z, on the user's word via daz: no dialogs from any agent. Design, scope and review questions are settled with toq and olliz. Items only the user decides are logged in `blocked.md` or plan section 8, and never asked about. Fix 1's brief and size estimate go in plan section 8 under "### toq". B3 reaches a clean stop before the laptop goes offline late tonight.
 - 2026-11-29T16:37Z Fix 1's brief, `docs/b3/briefs/uc-context.md`, is written, not started. It is logged in plan section 8 under "### toq" for the user's go. The size is 160 changed lines, +70/+90 in `semantic`. Two rulings for toq and olliz come first: the `semantic` source budget, at about 11756 against 5100, where any rise fails; and object input against question input. Correction: fix 1 is in `semantic`, not `eval`.
 - 2026-11-29T17:44Z olliz's `semantic` budget ruling, via toq: GO, +100 source lines for `uc-context` only. The raise sets the source number to the `b3` count plus 100, with tests warn-only. Any later growth cuts lines or comes back for a ruling. It lands on its own branch, `op/b3-semantic-budget`, because `eval-budget-2` was already pushed. `uc-context` rev 3 answers olliz's MUST and 3 SHOULDs.
+- 2026-11-29T22:46Z seq's review of the pre-registration draft at `8f7f8261` asked for changes, with 7 MUSTs, 6 SHOULDs and 4 NITs. The lead wrote version 1 with all of them, using seq's defaults for M3, M5 and M6, as toq ruled. It waits for seq's re-check.
 - 2026-11-29T22:39Z The scoring rows have no `eval` source headroom, at 8596 of 8596, and olliz ruled no `eval-budget-5` tonight. The lead plans the 02:00Z stage end with no more builders, and asks olliz through toq whether a budget for the rows may go in tonight if seq reviews by 00:30Z.
 - 2026-11-29T22:26Z `haiku-harness` merged as `787c52a0`, the reviewed tip `033c815c`, after one fix round (the trim) and one nit pass. olliz's three MUSTs are met.
 - 2026-11-29T22:26Z Lead's call: the question pool waits for the next session as a whole. Its estimate is 3 to 5 hours, and 3.5 hours are left before 02:00Z.
@@ -151,6 +152,10 @@
 
 ## Later
 
+- 2026-11-29T22:46Z From the pre-registration version 1 and the `b3-families` draft, Later:
+  - The B2 report tables need arms W, D and N. A Haiku folder with tuned D and no untuned D cannot run them yet.
+  - The report's `SEED` must take the bootstrap seed slot's value at the candidate freeze. That is a one-line branch then.
+  - The trial survival count, and W's trial score against its scored score, need the W trial records, which are After B3.
 - 2026-11-29T22:21Z `haiku-harness` review at `aafc035c`, Later:
   - `cli_check.py` still prices its one check call with `cost_usd`, not `call_cost`. Extraction pricing in `cli.py` and the G4 row also use one card. All are outside the brief's paths.
   - `RunContext.calls` uses `compare=False`, so two contexts that differ only in their model events compare equal. It keeps `test_read_context` unchanged.
