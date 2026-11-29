@@ -545,6 +545,7 @@ def test_route_key_names_manifest_tables_and_counts_its_hops(
 
 ABS0 = "answer_schema.0.tolerance: {abs: 0} needs an integer key or a ROUND select"
 EXACT = "answer_schema.0.tolerance: takes exact"
+UNIT = "answer_schema.0.unit: needs an abs or rel tolerance"
 SHAPE = "answer_schema.0.key: is not a "
 RANKED = {"type": "ranked_list", "tolerance": "exact", "key": ["a"]}
 ORDER = "answer_schema.0.sql: needs an outermost ORDER BY ending in its column"
@@ -559,6 +560,8 @@ CROSS = "author/: cross-source: needs both platforms and 1 to 4 hops, has CQ01"
     ("build", "lines"),
     [
         (_q(**_fact(tolerance={"rel": 0.01}, key=12.5)), []),
+        (_q(**_fact(unit="percent", tolerance={"rel": 0.01}, key=12.5)), []),
+        (_q(**_fact(unit="percent", tolerance="exact")), [Q + UNIT]),
         (_q(**_fact(key=12.5)), [Q + ABS0]),
         (_q("SELECT ROUND(SUM(u), 2) AS t FROM t", **_fact(key=12.5)), []),
         (_q("SELECT ROUND(u, 2), v FROM t", **_fact(key=12.5)), [Q + ABS0]),
