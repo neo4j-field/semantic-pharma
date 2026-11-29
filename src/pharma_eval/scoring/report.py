@@ -378,7 +378,9 @@ def _question_means(rows: Rows, value: Value = lambda r: float(r["strict"])) -> 
         except ValueError:
             raise ConfigError(f"run {row['run_id']} has a bad number") from None
     questions = sorted({q for _, q in groups})
-    if missing := [f"{a}/{q}" for a in B2_ARMS for q in questions if (a, q) not in groups]:
+    if missing := [
+        f"{a}/{q}" for a in B2_ARMS for q in questions if (a, q) not in groups
+    ]:
         raise ConfigError(f"no scored run for arm/question {missing}")
     means = {a: np.array([np.mean(groups[a, q]) for q in questions]) for a in B2_ARMS}
     return questions, means

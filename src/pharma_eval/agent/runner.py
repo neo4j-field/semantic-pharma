@@ -236,11 +236,8 @@ class Runner:
         secs = sum(e["elapsed_s"] for e in run.events if e.get("tool") in GENIE_TOOLS)
         stmts = sum(len(c.envelope.get("meta", {}).get("sql", [])) for c in genie_calls)
         u = run.usage
-        snapshot = "none"
-        if spec.arm in DATABRICKS_LAYER_ARMS:
-            snapshot = self.layer_snapshot
-        elif spec.arm is Arm.KNOWLEDGE:
-            snapshot = knowledge_snapshot()
+        snapshot = self.layer_snapshot if spec.arm in DATABRICKS_LAYER_ARMS else "none"
+        snapshot = knowledge_snapshot() if spec.arm is Arm.KNOWLEDGE else snapshot
         return RunRecord(
             run_id=spec.run_id,
             batch=spec.batch,

@@ -21,13 +21,7 @@ from pharma_eval.agent.config import (
     load_harness_config,
     load_principals,
 )
-from pharma_eval.agent.fakes import (
-    DryRunLLM,
-    FakeGenieClient,
-    FakeSqlBackend,
-    dry_run_catalog,
-)
-from pharma_eval.agent.genie import GenieAdapter
+from pharma_eval.agent.fakes import DryRunLLM, FakeSqlBackend, dry_run_catalog
 from pharma_eval.agent.prompts import (
     FINAL_ANSWER,
     KNOWLEDGE_OPEN_GAPS,
@@ -35,7 +29,7 @@ from pharma_eval.agent.prompts import (
     knowledge_text,
     system_prompt,
 )
-from pharma_eval.agent.registry import ToolContext
+from pharma_eval.agent.registry import ToolContext, ToolRegistry
 from pharma_eval.agent.runner import Runner, RunSpec
 from pharma_eval.questions import load_questions
 from pharma_eval.records import Arm, Role, read_runs
@@ -50,6 +44,7 @@ PARITY = ROOT / "tests/pharma_semantic_databricks/knowledge_parity/item_parity.y
 ARMS_YAML = ROOT / "eval/config/arms.yaml"
 SEMANTIC_SQL = "SELECT pharma_semantic.tools.check_policy('MARKET_ACCESS', 'x')"
 D_LAYER = "sha256:d-layer"
+KEYS = ("id", "name", "table")
 
 
 def test_the_results_schema_names_every_arm() -> None:
@@ -64,15 +59,14 @@ def test_k_prompt_holds_only_the_served_knowledge() -> None:
     assert prompt.startswith(w_head) and prompt.endswith(FINAL_ANSWER)
     assert all(p.text in prompt for p in kb.policies)
     [note] = [p.implementation_note for p in kb.policies if p.implementation_note]
-    assert not [s for s in (note, "implementation_note", "auditor_flags") if s in prompt]
+    assert all(s not in prompt for s in (note, "implementation_note", "auditor_flags"))
     parity = yaml.safe_load(PARITY.read_text())
-    assert KNOWLEDGE_OPEN_GAPS == {g["pattern"] for g in parity["open_gaps"]}
+    assert {g["pattern"] for g in parity["open_gaps"]} == KNOWLEDGE_OPEN_GAPS
     hidden = []
     for kind in (f.name for f in fields(kb) if f.name != "root"):
         for item in getattr(kb, kind):
-            keys = [getattr(item, a) for a in ("id", "name", "table") if hasattr(item, a)]
-            ids = [f"{kind}:{k}" for k in keys[:1]]
-            if any(fnmatchcase(i, p) for i in ids for p in KNOWLEDGE_OPEN_GAPS):
+            [key, *_] = [getattr(item, a) for a in KEYS if hasattr(item, a)] or [None]
+            if any(fnmatchcase(f"{kind}:{key}", p) for p in KNOWLEDGE_OPEN_GAPS):
                 hidden.append(getattr(item, parity["main_text"][kind]))
     assert len(hidden) == 24 and not [t for t in hidden if t in prompt]
     digest = sha256(knowledge_text().encode()).hexdigest()
@@ -90,13 +84,11 @@ def test_k_run_sql_refuses_the_semantic_catalog(ctx: ToolContext) -> None:
 def test_per_arm_needs_and_layer_snapshot(tmp_path: Path) -> None:
     arms = load_arms_config(ARMS_YAML)
     question = load_questions(ROOT / DEFAULT_DEV_QUESTIONS).questions[0]
-    base = BaseTools(dry_run_catalog(), FakeSqlBackend(Platform.DATABRICKS))
-    genie = GenieAdapter("space", lambda p: FakeGenieClient(), sleep=lambda s: None)
     runner = Runner(
         results_dir=tmp_path,
         harness=load_harness_config(ROOT / "eval/config/harness.yaml"),
         arm_prompts={a: c.prompt for a, c in arms.items()},
-        registries=_registries(arms, list(arms), base, genie.handler),
+        registries=dict.fromkeys(Arm, ToolRegistry()),
         principals=load_principals(ROOT / "eval/config/principals.yaml"),
         llm=DryRunLLM(),
         as_of="2026-09-30",

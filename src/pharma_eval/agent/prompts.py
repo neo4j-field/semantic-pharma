@@ -61,54 +61,36 @@ NEO4J_MEMORY_SENTENCE = (
 KNOWLEDGE_HEADER = "\n\nBusiness knowledge, one YAML file per section:\n"
 # The knowledge items neither layer serves yet, as <section>:<key> patterns.
 KNOWLEDGE_OPEN_GAPS = frozenset(
-    {
-        "platforms:*",
-        "roles:*",
-        "standards:*",
-        "teams:*",
-        "warehouse_metadata:pharma_demo.core.account",
-        "warehouse_metadata:pharma_demo.core.call_act",
-        "warehouse_metadata:pharma_demo.core.call_plan",
-        "warehouse_metadata:pharma_demo.core.territory",
-    }
+    [f"{s}:*" for s in ("platforms", "roles", "standards", "teams")]
+    + [f"warehouse_metadata:pharma_demo.core.{t}" for t in ("account", "call_act")]
+    + [f"warehouse_metadata:pharma_demo.core.{t}" for t in ("call_plan", "territory")]
 )
-_HIDDEN_KEYS = frozenset({"implementation_note", "auditor_flags"})
+_HIDDEN_KEYS = ("implementation_note", "auditor_flags")
 
 
-def _without_hidden_keys(value: object) -> object:
-    if isinstance(value, dict):
-        return {
-            k: _without_hidden_keys(v) for k, v in value.items() if k not in _HIDDEN_KEYS
-        }
-    if isinstance(value, list):
-        return [_without_hidden_keys(v) for v in value]
-    return value
-
-
-def _item_key(item: object) -> object:
-    """An item's key: its first id, name or table field. None for any other value."""
-    if not isinstance(item, dict):
-        return None
-    return next((item[k] for k in ("id", "name", "table") if k in item), None)
-
-
-def _open_gap(sections: tuple[str, ...], key: object) -> bool:
+def _open_gap(sections: tuple[str, ...], item: object, key: object = None) -> bool:
+    """An item's key is its first id, name or table field, or its key in a mapping."""
+    if isinstance(item, dict) and key is None:
+        key = next((item[k] for k in ("id", "name", "table") if k in item), None)
     ids = [f"{s}:{key}" for s in sections if key is not None]
     return any(fnmatchcase(i, p) for i in ids for p in KNOWLEDGE_OPEN_GAPS)
+
+
+def _served(value: object, sections: tuple[str, ...] = ()) -> object:
+    """The value less its hidden keys and the open-gap items of its sections."""
+    if isinstance(value, dict):
+        kept = {k: v for k, v in value.items() if not _open_gap(sections, v, k)}
+        return {k: _served(v) for k, v in kept.items() if k not in _HIDDEN_KEYS}
+    if isinstance(value, list):
+        return [_served(v) for v in value if not _open_gap(sections, v)]
+    return value
 
 
 def _served_file(path: Path) -> str:
     """The file as K sees it. An item's section is its top key or the file stem."""
     data = yaml.safe_load(DEFAULT_NAMES.render(path.read_text(encoding="utf-8")))
-    served = {}
-    for top, value in data.items():
-        sections = (top, path.stem)
-        if isinstance(value, dict):
-            value = {k: v for k, v in value.items() if not _open_gap(sections, k)}
-        elif isinstance(value, list):
-            value = [v for v in value if not _open_gap(sections, _item_key(v))]
-        served[top] = _without_hidden_keys(value)
-    body = yaml.safe_dump(served, sort_keys=False, width=float("inf"), allow_unicode=True)
+    served = {top: _served(v, (top, path.stem)) for top, v in data.items()}
+    body = yaml.safe_dump(served, sort_keys=False, width=1 << 30, allow_unicode=True)
     return f"# {path.name}\n{body}"
 
 

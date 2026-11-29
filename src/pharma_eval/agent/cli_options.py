@@ -20,15 +20,8 @@ def _build_parser(
     sub = parser.add_subparsers(dest="command", required=True)
     dry = sub.add_parser("dry-run", help="every arm on one dev question with fakes")
     dry.add_argument("--config-dir", type=Path, default=DEFAULT_CONFIG)
-    dry.add_argument(
-        "--harness", type=Path, help="default: <config-dir>/harness.yaml"
-    )
-    dry.add_argument(
-        "--arms",
-        nargs="+",
-        default=[a.value for a in B2_ARMS],
-        choices=[a.value for a in Arm],
-    )
+    dry.add_argument("--harness", type=Path, help="default: <config-dir>/harness.yaml")
+    dry.add_argument("--arms", nargs="+", default=list(B2_ARMS), choices=list(Arm))
     dry.add_argument("--questions", type=Path, default=DEFAULT_DEV_QUESTIONS)
     dry.add_argument("--question-id", default="DEV01")
     dry.add_argument("--results-dir", type=Path, required=True)
