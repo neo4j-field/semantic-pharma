@@ -69,7 +69,7 @@ def test_question_tags_need_every_tag(tmp_path: Path, tag: str, bad: object) -> 
 
 
 @pytest.mark.parametrize("case", ["extract", "scores", "mismatch", "beside", "lost"])
-def test_a_run_with_no_schema_file_stops_before_any_call(
+def test_a_bad_holdout_or_schema_file_stops_before_any_call(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], case: str
 ) -> None:
     """A holdout hash the manifest lacks names both hashes, a lost manifest its path."""

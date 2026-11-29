@@ -110,7 +110,7 @@ uv run pharma-eval dry-run --results-dir /tmp/pharma-dry
 
 The last line reads `validated 3 C4 records`.
 
-- **Scoring a DEV batch:** The DEV questions are in `eval/questions/dev.yaml`, and `pharma-score` does not read that file by default. Pass `--questions eval/questions/dev.yaml` to `grade` and `scores` for a DEV batch, for example `uv run pharma-score scores --results-dir /tmp/pharma-dry --questions eval/questions/dev.yaml`. With the flag, both commands still refuse the batch with exit 2, because the DEV questions have no answer key entry. They print `config error: dev questions [...] have no key entry, so they get no run facts; dev batches are not graded`. `grade` stops before any call.
+- **Scoring a DEV batch:** The DEV questions are in `eval/questions/dev.yaml`, and `pharma-score` does not read that file by default. Pass `--questions eval/questions/dev.yaml` to `grade` and `scores` for a DEV batch, for example `uv run pharma-score scores --results-dir /tmp/pharma-dry --schemas <folder> --manifest <manifest>`. With the flag, both commands still refuse the batch with exit 2, because the DEV questions have no answer key entry. They print `config error: dev questions [...] have no key entry, so they get no run facts; dev batches are not graded`. `grade` stops before any call.
 - **Without the flag:** `scores` loads the question of every completed run, so it refuses the batch with exit 2 and writes no `scores.csv`. It prints `config error: question DEV01 of run <run id> is in no question file; pass every question file the batch used with --questions`.
 
 ### 2. Check the AI Gateway
