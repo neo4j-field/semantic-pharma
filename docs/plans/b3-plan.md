@@ -355,6 +355,22 @@ The arm D query-history read for B2 is already approved and belongs to B2, not B
 
 ## Revision log
 
+- **Rev 9, 2026-11-29 about 19:25Z, tonight's clean stop:** toq recorded the offline time and cutoffs at the user's direct request. The user first said offline would be close to 22:00Z. At about 19:22Z the user corrected it: "closer to 27:00Z - that is 20:00 MST or 8 PM MST". That is 03:00Z on 2026-11-30. The lead's clean-stop ruling of 16:32Z gives these cutoffs:
+  - New builders may start until 01:00Z, which is 6 PM MST.
+  - Fix rounds may start until 02:00Z, which is 7 PM MST.
+  - 02:00Z to 03:00Z is the stage-end full run and the stage file.
+  - At 03:00Z every branch is merged or pushed, with its state on the board. No builder is mid-change, and the "What is left" line names the rest.
+  - A builder still out at a cutoff commits and pushes what it has, then stops. Its board row says so.
+  - Stage O4 has its checkpoint at about 22:00Z, with its own green full run and stage file. Stage O5 then runs to the 03:00Z stop.
+  - **Work order for the extra time:** The lead works in plan order:
+    1. Finish fix 1, `uc-context`.
+    2. The design file.
+    3. A pre-registration draft.
+    4. The harness code briefs for the new arms.
+    5. The open backlog fixes.
+  - **Question pool:** Authoring starts only if the author and key-check runs can finish and be committed before 02:00Z. Otherwise the whole pool waits for the next session. It is never started half-way.
+  - **Estimate at 19:17Z:** About 8 to 12 hours of work were left, over tonight's session and the next. The question pool is the longest step, at about 3 to 5 hours, so it will likely carry over.
+  - This entry changes the plan's hash. toq re-pins it in `docs/b3/approval.md` before any `launch.py start` or restart.
 - **Rev 8, 2026-11-29 about 16:30Z:** The user chose two speed-ups in toq's dialog: "Raise to 5 builders" and "Defer 6 low-value fixes". The load limit is now five builders and two reviewers. Phase 4 may run beside Phase 3, and two reviewed branches may merge as one octopus merge under the Load line's rules. Backlog items 13, 15, 22, 23, 25 and 27 move to B4.
 - **Rev 7, 2026-11-29 about 16:55Z:** toq added the "Tuned arm D plan" item to Phase 4, with olliz's review applied. The user chose "Send as a B3 proposal (Recommended)" in daz's dialog at about 16:35Z. That option's text read: "toq plans it with olliz's review. It needs new layer work and a live Databricks redeploy, both of which come back to you for approval." So it approves planning only. Fix 1's tool code, the layer changes, live calls and the redeploy each need the user's go. toq chose equal tuning for D and N, olliz's option (a).
 - **Rev 6, 2026-11-29 about 16:40Z:** toq added the "Context and cost, offline" section at the user's request, relayed by daz, with olliz's review applied. It adds one Phase 4 pre-registration sentence and one "Done when" line, and replaces the stale "Load on B2" risk.
