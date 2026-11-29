@@ -12,7 +12,7 @@ Each line is `<sha256>  <path>`, with the path relative to the B3 worktree. This
 
 ```
 cc4f6cede7ca5ca61ac061ed6a8223509f25d70061e94b9e9077bf7758570acb  .claude/hooks/guard_bash.py
-5fcc6344f335de44ec4522691adce47aadf776007b6099f87c6eef776627f4dd  .claude/hooks/guard_rules.py
+840aa52616b09b986208f3240456bfc7f61d37ace1247b5a7e923e9ef5fa6d22  .claude/hooks/guard_rules.py
 ce8bf744d5dbe23ad24033883d947ac69478561da5613eb248d33d4f0dd52bcb  .claude/hooks/make_worktree.py
 05d3b9c6dde01d26d4b570391fab41a5d17e3974ded86cd9db1d2a31c84f0c2f  .claude/hooks/notify.py
 a834c39a52b1fbb173dc76fb610ade6e32ebf508744297f3924b29968965a56d  .claude/settings.json

@@ -148,8 +148,11 @@ SEALED = BASE / SEALED_NAME
 B2_ROOTS = tuple(
     BASE / f"semantic-pharma-b2{n}" for n in ("", "-wp", "-scratch", "-sealed")
 )
-B2_REF = re.compile(r"(?<![\w.-])semantic-pharma-b2(-wp|-scratch|-sealed)?(?![\w.-])")
-B2_SESSION = re.compile(r"b2-(lead|watcher)(?![\w-])")
+B2_REF = re.compile(
+    r"(?<![\w.-])semantic-pharma-b2(-wp|-scratch|-sealed)?(?![\w.-])", re.I
+)
+B2_SESSION = re.compile(r"b2-(lead|watcher)(?![\w-])", re.I)
+B2_WALK_CAP = 20000
 B2_READS = (
     *("eval/results/b2", "eval/results/p0", "runs-local/b2", "eval/questions"),
     *("eval/golden", "docs/b2"),
@@ -160,7 +163,7 @@ B2_SECRET = re.compile(
     r"|/\.claude/settings[^/]*\.json$",
     re.I,
 )
-TMUX_WORD = re.compile(r"(?<![\w.-])tmux(?![\w.-])")
+TMUX_WORD = re.compile(r"(?<![\w.-])tmux(?![\w.-])", re.I)
 CODEX_SCRIPTS = {"codex-run.sh", "codex-readcheck.sh"}
 AUTHOR_VIEW = WP / "author-view"
 AUTHOR_VENV = WP / "author-venv"
@@ -341,6 +344,11 @@ def current_branch(path: Path) -> str | None:
 
 def in_tree(path: Path, root: Path) -> bool:
     return path == root or root in path.parents
+
+
+def in_tree_ci(path: Path, root: Path) -> bool:
+    """in_tree with case ignored, as APFS ignores it. For refusals only."""
+    return in_tree(Path(str(path).casefold()), Path(str(root).casefold()))
 
 
 def resolve(cwd: Path, value: str) -> Path:
@@ -1039,7 +1047,7 @@ def simple_paths(raw: list[str], cwd: Path) -> tuple[list[Path], Path, str | Non
     if name in LISTERS and not named and (name not in GREPS or deep):
         paths.append(cwd)
     for hidden in (*B2_ROOTS, RUNS_LOCAL, UCODE_SETTINGS):
-        if deep and any(in_tree(hidden, p) for p in paths):
+        if deep and any(in_tree_ci(hidden, p) for p in paths):
             paths.append(hidden)
     return paths, cwd, None
 
@@ -1144,7 +1152,7 @@ def deep_glob(path: Path) -> bool:
         return False
     root = fixed_prefix(path)
     hidden = (*B2_ROOTS, RUNS_LOCAL, UCODE_SETTINGS, SEALED, *HOME_SECRET_DIRS)
-    return any(in_tree(h, root) for h in hidden)
+    return any(in_tree_ci(h, root) for h in hidden)
 
 
 def home_glob(path: Path) -> bool:
@@ -1173,17 +1181,32 @@ def b2_reads(
     paths = [normal(cwd, str(tool_input[k])) for k in PATH_KEYS if tool_input.get(k)]
     if tool != "Read":
         paths.append(search_root(tool, tool_input, cwd))
-    return bool(paths) and all(b2_read(p) for p in paths)
+    if not (paths and all(b2_read(p) for p in paths)):
+        return False
+    return tool == "Read" or b2_walk_clean(paths[-1])
+
+
+def b2_walk_clean(root: Path) -> bool:
+    """Every entry under a B2 search root is a B2 read: no secret, no link out.
+
+    The walk follows no symlink and stops, refusing, past B2_WALK_CAP entries.
+    """
+    seen = 0
+    for top, dirs, files in os.walk(root, followlinks=False):
+        for name in dirs + files:
+            seen += 1
+            if seen > B2_WALK_CAP or not b2_read(Path(top) / name):
+                return False
+    return True
 
 
 def check_path(path: Path, agent: str | None, fence: bool = True) -> None:
     """The B2, runs-local, secret, home and sealed rules on one path."""
-    if fence and (
-        any(in_tree(path, r) for r in B2_ROOTS)
-        or any(in_tree(path.resolve(), r) for r in B2_ROOTS)
+    if fence and any(
+        in_tree_ci(p, r) for p in (path, path.resolve()) for r in B2_ROOTS
     ):
         block("B3 sessions may not use the B2 folders")
-    if any(in_tree(p, RUNS_LOCAL) for p in (path, path.resolve())):
+    if any(in_tree_ci(p, RUNS_LOCAL) for p in (path, path.resolve())):
         block("commands may not use the main checkout's runs-local/")
     if secret_path(path):
         block("commands may not name .env, .envrc or .databrickscfg files")
@@ -1193,7 +1216,7 @@ def check_path(path: Path, agent: str | None, fence: bool = True) -> None:
         block("commands may not name ~/.databricks, ~/.codex or ~/.ucode")
     if UCODE_SETTINGS in (path, path.resolve()):
         block("commands may not name ~/.claude/ucode-settings.json")
-    if agent is not None and in_tree(path, SEALED):
+    if agent is not None and in_tree_ci(path, SEALED):
         if agent not in AUTHORS:
             block("the sealed question folder is for the lead and the two authors")
         if path != SEALED and not in_tree(path, SEALED / agent):
@@ -1465,9 +1488,9 @@ def check_paths(
     check_text(" ".join(paths + pattern), agent, fence)
     if tool in {"Grep", "Glob"}:
         root = search_root(tool, tool_input, cwd)
-        if fence and any(in_tree(r, root) or in_tree(root, r) for r in B2_ROOTS):
+        if fence and any(in_tree_ci(r, root) or in_tree_ci(root, r) for r in B2_ROOTS):
             block("B3 sessions may not use the B2 folders")
-        if in_tree(RUNS_LOCAL, root) or in_tree(root, RUNS_LOCAL):
+        if in_tree_ci(RUNS_LOCAL, root) or in_tree_ci(root, RUNS_LOCAL):
             block("searches may not reach the main checkout's runs-local/")
     for value in paths:
         check_path(normal(cwd, value), agent, fence)

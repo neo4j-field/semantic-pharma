@@ -174,6 +174,8 @@ def fake_b2(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "eval/golden/golden_answers.json",
         "docs/b2/approval.md",
         "docs/b2/.claude/settings.local.json",
+        "runs-local/b2/linked/plain.json",
+        ".claude/settings.json",
         ".env",
         "CLAUDE.md",
     ):
@@ -186,8 +188,14 @@ def fake_b2(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         (base / rel).parent.mkdir(parents=True, exist_ok=True)
         (base / rel).write_text("x")
     (base / "semantic-pharma-b2-scratch/b2-live.env").write_text("x")
-    (tree / "docs/b2/link.md").symlink_to(tree / ".env")
-    (tree / "docs/b2/out.md").symlink_to(base / "semantic-pharma-b2-scratch/n")
+    # Clean: eval/results/p0, eval/questions, eval/golden and the sealed folder.
+    # eval/results/b2 holds an env file, docs/b2 a settings file, runs-local/b2
+    # a credentials file and links, and runs-local/b2/linked only a link out.
+    (tree / "runs-local/b2/link.md").symlink_to(tree / ".env")
+    (tree / "runs-local/b2/linked/out.md").symlink_to(
+        base / "semantic-pharma-b2-scratch/n"
+    )
+    (tree / "docs/b2/conf").symlink_to(tree / ".claude")
     return base
 
 
@@ -216,13 +224,81 @@ def test_allow_listed_b2_reads_pass_for_read_grep_and_glob(
     ]
     reads += [
         ("Read", {"file_path": f"{sealed}/keys/k.yaml"}),
-        ("Grep", {"pattern": "x", "path": f"{tree}/eval/results/b2"}),
+        ("Grep", {"pattern": "x", "path": f"{tree}/eval/results/p0"}),
         ("Grep", {"pattern": "x", "path": str(sealed)}),
-        ("Glob", {"pattern": f"{tree}/docs/b2/**/*.md"}),
+        ("Grep", {"pattern": "x", "path": f"{tree}/eval/results/b2/r.json"}),
+        ("Glob", {"pattern": f"{tree}/eval/golden/**/*.json"}),
         ("Glob", {"pattern": "**/*.yaml", "path": f"{tree}/eval/questions"}),
     ]
     for tool, tool_input in reads:
         assert _reason(_file_tool(tool, tool_input, who), capsys) == "", tool_input
+
+
+@pytest.mark.parametrize("who", ["lead", "builder", "reviewer"])
+def test_b2_searches_refuse_a_secret_or_link_out_below_the_root(
+    who: str, fake_b2: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tree = fake_b2 / "semantic-pharma-b2"
+    refused: list[tuple[str, dict[str, object]]] = [
+        ("Grep", {"pattern": "x", "path": f"{tree}/eval/results/b2"}),
+        ("Grep", {"pattern": "x", "path": f"{tree}/docs/b2"}),
+        ("Grep", {"pattern": "x", "path": f"{tree}/runs-local/b2/linked"}),
+        ("Grep", {"pattern": "x", "path": f"{tree}/docs/b2/conf"}),
+        ("Glob", {"pattern": "**/*", "path": f"{tree}/docs/b2"}),
+        ("Glob", {"pattern": f"{tree}/eval/results/b2/*.json"}),
+    ]
+    for tool, tool_input in refused:
+        assert _reason(_file_tool(tool, tool_input, who), capsys) != "", tool_input
+
+
+def test_b2_searches_refuse_a_root_past_the_walk_cap(
+    fake_b2: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = f"{fake_b2}/semantic-pharma-b2/eval/questions"
+    grep = _file_tool("Grep", {"pattern": "x", "path": root}, "lead")
+    assert _reason(grep, capsys) == ""
+    monkeypatch.setattr(rules, "B2_WALK_CAP", 0)
+    assert _reason(grep, capsys) != ""
+
+
+@pytest.mark.parametrize("who", AGENTS)
+def test_case_variants_of_the_b2_folders_are_refused(
+    who: str, fake_b2: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """APFS ignores case, so a case variant names the same B2 file."""
+    targets = (
+        fake_b2 / "Semantic-Pharma-B2-Scratch" / "b2-live.env",
+        fake_b2 / "Semantic-Pharma-B2" / ".claude" / "settings.json",
+    )
+    link = fake_b2 / "plain" / "link"
+    link.parent.mkdir()
+    link.symlink_to(targets[0])
+    refused: list[tuple[str, dict[str, object]]] = [
+        ("Read", {"file_path": f"{fake_b2}/semantic-pharma-B2/CLAUDE.md"}),
+        ("Read", {"file_path": f"{fake_b2}/semantic-pharma-B2/docs/b2/approval.md"}),
+        ("Read", {"file_path": str(link)}),
+    ]
+    for target in targets:
+        refused += [
+            ("Read", {"file_path": str(target)}),
+            ("Grep", {"pattern": "x", "path": str(target.parent)}),
+            ("Glob", {"pattern": f"{target.parent}/*"}),
+        ]
+    for tool, tool_input in refused:
+        assert _reason(_file_tool(tool, tool_input, who), capsys) != "", tool_input
+    for command in (
+        *(f"cat {t}" for t in targets),
+        f"cat {link}",
+        "tmux send-keys -t B2-Lead x Enter",
+    ):
+        assert _reason(_check("Bash", command, who), capsys) != "", command
+    for path in (
+        fake_b2 / "SEMANTIC-PHARMA-B2-WP" / "x",
+        Path(str(rules.RUNS_LOCAL).replace("runs-local", "Runs-Local")) / "x",
+    ):
+        assert _reason(partial(rules.check_path, path, None), capsys) != "", path
+    sealed = Path(str(rules.SEALED).replace("b3-sealed", "B3-Sealed")) / "x"
+    assert _reason(partial(rules.check_path, sealed, "builder"), capsys) != ""
 
 
 @pytest.mark.parametrize("who", AGENTS)
@@ -240,8 +316,9 @@ def test_b2_secrets_and_paths_off_the_allow_list_stay_refused(
             "eval/results/b2/b2-live.env",
             "runs-local/b2/aws-credentials.json",
             "docs/b2/.claude/settings.local.json",
-            "docs/b2/link.md",
-            "docs/b2/out.md",
+            "docs/b2/conf/settings.json",
+            "runs-local/b2/link.md",
+            "runs-local/b2/linked/out.md",
             "docs/b2/../../.env",
             "CLAUDE.md",
         )
@@ -708,8 +785,7 @@ def test_the_b3_persona_drops_the_b2_benchmark_duties() -> None:
         " rules in Phase 4 of `docs/plans/b3-plan.md`. Pool authors are subagents"
         " that never read B2's sealed folder, answer keys or question files. The"
         " pool lives in `semantic-pharma-b3-sealed`, and only its hash, question"
-        " count and skill mix go on `b3`. The layer builders never see it. Live"
-        ' authoring waits for "After B3".\n'
+        " count and skill mix go on `b3`. The layer builders never see it.\n"
     )
     assert pool in lead
     assert f"\n{LIGHT_LOAD}\n" in lead
