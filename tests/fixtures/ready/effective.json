@@ -1,0 +1,9 @@
+{
+  "privilege_assignments": [
+    {"principal": "FIELD_SALES", "privileges": [{"privilege": "SELECT", "inherited_from_type": "SCHEMA", "inherited_from_name": "pharma_semantic.layer"}]},
+    {"principal": "COMP_ANALYST", "privileges": [{"privilege": "USE_SCHEMA"}, {"privilege": "SELECT"}]},
+    {"principal": "MARKET_ACCESS", "privileges": [{"privilege": "SELECT"}]},
+    {"principal": "SUPPLY_PLANNER", "privileges": [{"privilege": "SELECT"}]},
+    {"principal": "ready-fixture@example.invalid", "privileges": [{"privilege": "ALL_PRIVILEGES"}]}
+  ]
+}
