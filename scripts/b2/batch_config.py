@@ -1,8 +1,7 @@
 """One benchmark batch's config, read from eval/config/batches/<name>.yaml.
 
 load() reads the file into a frozen BatchConfig. Folder paths are absolute,
-with ~ expanded. state, records, persona, approval and plan are relative to
-tree. results defaults to <scratch>/results and is never inside tree. stages
+with ~ expanded. state, records and plan are relative to tree. results defaults to <scratch>/results and is never inside tree. stages
 maps each stage name to the allow rules that stage needs, and defaults to none.
 ready lists the live setup items scripts/live/ready.py checks, in order.
 
@@ -72,7 +71,6 @@ class BatchConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     name: str
-    branch: str
     tree: AbsolutePath
     worktrees: AbsolutePath
     scratch: AbsolutePath
@@ -81,8 +79,6 @@ class BatchConfig(BaseModel):
     watcher_tmux: str
     state: Path
     records: Path
-    persona: Path
-    approval: Path
     plan: Path
     modules: tuple[Module, ...]
     stages: dict[Stage, tuple[Rule, ...]] = {}
@@ -103,7 +99,7 @@ class BatchConfig(BaseModel):
             raise ValueError("equals lead_tmux")
         return value
 
-    @field_validator("persona", "approval", "plan")
+    @field_validator("plan")
     @classmethod
     def _file_in_tree(cls, value: Path, info: ValidationInfo) -> Path:
         if value.is_absolute():

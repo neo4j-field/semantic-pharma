@@ -8,12 +8,13 @@
     uv run python scripts/b2/launch.py next     start the next stage
     uv run python scripts/b2/launch.py stop     stop the lead and the watcher
 
-The branch, the tmux names, the worktrees and state folders, the persona, the
-approval record and the board, audit log and blocked files come from
-eval/config/batches/b3.yaml in this tree. A bad config refuses every command
-with one line that names the field.
+The tmux names, the worktrees and state folders and the board, audit log and
+blocked files come from eval/config/batches/b3.yaml in this tree. The branch,
+the persona and the approval record are constants here, so a config edit cannot
+move the pin check. A bad config, or one that names any of those three,
+refuses every command with one line that names the field.
 It never prompts, and every command is safe to repeat. setup and start check
-that the worktree is on the config's branch, has no .env, and matches every
+that the worktree is on BRANCH, has no .env, and matches every
 pinned hash in the approval record, and that the record is approved. The lead
 starts as `claude` directly, with VIRTUAL_ENV and PHARMA_ENV_FILE unset, so no
 subagent's `uv run` sees the lead's .venv. PHARMA_ENV_FILE is then set again
@@ -63,8 +64,8 @@ SESSION_FILE = STATE / "lead-session-id"
 STAGE_STOP = STATE / "stage-stop"
 # Not watcher.log: the lead copies each new watcher.log line into blocked.md.
 LAUNCH_LOG = STATE / "launch.log"
-PERSONA = ROOT / CONFIG.persona
-APPROVAL = ROOT / CONFIG.approval
+PERSONA = ROOT / ".claude" / "personas" / "lead.md"
+APPROVAL = ROOT / "docs" / "b3" / "approval.md"
 BOARD = ROOT / CONFIG.records / "board.md"
 AUDIT = ROOT / CONFIG.records / "audit-log.md"
 BLOCKED = ROOT / CONFIG.records / "blocked.md"
@@ -86,7 +87,7 @@ LIVE_ENV_FILE = Path(
 STAGE_NAME = re.compile(r"[OL][1-9][0-9]?")
 LEAD_TMUX = CONFIG.lead_tmux
 WATCHER_TMUX = CONFIG.watcher_tmux
-BRANCH = CONFIG.branch
+BRANCH = "b3"
 APPROVED = "**Status:** APPROVED"
 HASH_LINE = re.compile(r"^([0-9a-f]{64})  (\S+)$", re.MULTILINE)
 GIT_ENV = {
@@ -326,7 +327,8 @@ def next_stage() -> None:
             STAGE_STOP.unlink()
             return
     raise RefusedError(
-        f"no lead process holds the session id {LEAD_WAIT_S}s after the kickoff"
+        f"no lead process holds the session id {LEAD_WAIT_S}s after the kickoff; "
+        "if the lead is up, delete the marker and do not rerun next"
     )
 
 
