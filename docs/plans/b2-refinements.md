@@ -212,6 +212,7 @@ Each entry gives the date and time in UTC, who asks, the question, the options w
   - **Option (a), recommended:** The user finds the rule that matches the lead's `docs/b2/` edits and removes it from the lead's session. Then the lead applies the held records as one catch-up docs commit.
   - **Option (b):** Leave it as it is until B2 ends. The records stay in scratch, and the lead or daz applies them after the runs.
   - **Effect while it waits:** At 07:58Z, daz ruled that the lead writes each C-10 record, and each record from C-11 on, to `~/projects/neo4j-field/semantic-pharma-b2-scratch/pending-docs-b2/` at its mirrored path. daz also gave the go for C-11 B2.b. The runs go on. The audit log, board, plan ticks, step notes, stage reports and `blocked.md` in git lag behind until the fix. A new block has to come to daz by message, because the lead cannot write `blocked.md`.
+  - **toq's facts, 08:03Z, untested:** At 05:58:06Z, toq's B3 bootstrap step rewrote MAIN `.claude/settings.local.json`. The prior copy is in `settings.local.json.bak-20261129T055806Z`. The step added the B3 folders as additional directories and allow rules for them. It also added deny rules for `Edit` and `Write` on `~/projects/neo4j-field/semantic-pharma-b2/**`. If the lead's session loads that file, those two denies block every edit it makes in the B2 tree. No B3 step touched settings after 07:00Z. toq is asking the user too.
 
 ### olliz
 
