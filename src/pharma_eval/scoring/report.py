@@ -56,7 +56,7 @@ from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 from pharma_eval.agent.config import ConfigError, HarnessConfig
 from pharma_eval.agent.cost import cost_usd
 from pharma_eval.agent.plan import Plan, finished_ids, infra_stop, planned_runs
-from pharma_eval.records import FAILURES, Arm, read_runs
+from pharma_eval.records import FAILURES, Arm, RunRecord, read_runs
 from pharma_eval.scoring import scores
 from pharma_eval.scoring.answer_schema import Fact, FactType
 from pharma_eval.scoring.compare import fact_holds
@@ -128,6 +128,7 @@ T17, T19 = ("## Agreement, all 180 runs", "**Two readings:**"), "**Table 19 line
 NO_ITEM = "No item is listed as one a platform cannot express."
 P0, P0_MAX = "p0", 0.37  # G4: the p0 phase's mean cost per run, in dollars
 GO_HEAD = ["section", "rule", "result", "reason"]
+NO_RECORDS = "the section has no records"
 Docs = tuple[Sequence[str], Sequence[str], Sequence[str]]  # tables 17, 19 and 24
 NO_SAMPLE = f"No {scores.SAMPLE_FILE}, so no second extraction to compare."
 C12 = "c12"  # the second-model phase; its results folder sits beside this one
@@ -551,14 +552,27 @@ def _sql_tables(rows: Rows) -> list[str]:
     return lines + _table([*head, "note"], safety)
 
 
-def go_rules(plan: Plan, d: Path, config: HarnessConfig) -> tuple[list[str], list[str]]:
-    """The go rules per plan section with records in d, and a line per failed rule. The
-    manifest hash is the sha256 of its bytes, as pharma-bench run reads it.
+def _last_resume(records: list[RunRecord], attempts: int) -> list[RunRecord]:
+    """The records from the last resume start on, or all of them. Only a resume reruns
+    a run with ``attempts`` infra attempts, so its next record starts a resume."""
+    start, failed = 0, Counter[str]()
+    for i, record in enumerate(records):
+        if failed[record.run_id] >= attempts:
+            start, failed = i, Counter[str]()
+        failed[record.run_id] += record.infra_error is not None
+    return records[start:]
 
-    G1: no infra stop over every attempt, in run order. G2: every planned run has a
-    finished record. G3: every run that needs extraction has its extract row. G4, p0
-    only: the mean cost a run, with the priced extraction usage, is at most $0.37.
-    G6: every attempt records the manifest's hash.
+
+def go_rules(plan: Plan, d: Path, config: HarnessConfig) -> tuple[list[str], list[str]]:
+    """The go rules per section of each plan phase with records in d, and a line per
+    failed rule. The manifest hash is the sha256 of its bytes, as pharma-bench run
+    reads it.
+
+    G1: no infra stop over the attempts from the last resume start on, in run order,
+    as pharma-bench run --resume checks it. G2: the section has records and every
+    planned run has a finished record. G3: every run that needs extraction has its
+    extract row. G4, p0 only: the mean cost a run, with the priced extraction usage,
+    is at most $0.37. G6: every attempt records the manifest's hash.
     """
     records, finished = read_runs(path := d / "runs.jsonl"), finished_ids(path)
     extracts = scores.read_extracts(d / "extract.jsonl")
@@ -566,22 +580,24 @@ def go_rules(plan: Plan, d: Path, config: HarnessConfig) -> tuple[list[str], lis
     asked = list(questions([*plan.questions, *plan.holdout_questions]).values())
     manifest = hashlib.sha256(plan.manifest.read_bytes()).hexdigest()
     body: list[list[str]] = []
+    ran, attempts = {r.batch for r in records}, 1 + config.infra_retries
     sections = [(p, n, s) for p in plan.phases for n, s in enumerate(p.sections, 1)]
-    for phase, n, section in sections:
+    for phase, n, section in (s for s in sections if s[0].name in ran):
         tried = [r for r in records if (r.batch, r.replicate) == (phase.name, n)]
-        if not tried:
-            continue
         planned = [s for s in planned_runs(phase, asked) if s.replicate == n]
         runs = scores.latest_runs(tried)
         unfinished = [s.run_id for s in planned if s.run_id not in finished]
         need = [r.run_id for r in runs if scores.needs_extract(r)]
         bare = [i for i in need if i not in extracts]
         other = [r.run_id for r in tried if r.manifest_hash != manifest]
-        why = {"G1": infra_stop(len(planned), tried, 1 + config.infra_retries, n) or ""}
-        why["G2"] = f"runs {unfinished} have no finished record" if unfinished else ""
+        stop = infra_stop(len(planned), _last_resume(tried, attempts), attempts, n)
+        why = {"G1": stop or ""}
+        gap = f"runs {unfinished} have no finished record" if unfinished else ""
+        why["G2"] = gap if tried else NO_RECORDS
         why["G3"] = f"runs {bare} have no row in extract.jsonl" if bare else ""
         if phase.name == P0:
-            mean = sum(r.cost_usd + priced.get(r.run_id, 0) for r in runs) / len(runs)
+            spent = sum(r.cost_usd + priced.get(r.run_id, 0) for r in runs)
+            mean = spent / (len(runs) or 1)  # a section with no runs spent nothing
             why["G4"] = f"${mean:.4f} a run, over ${P0_MAX}" if mean > P0_MAX else ""
         why["G6"] = f"runs {other} record another manifest_hash" if other else ""
         label = f"{phase.name} {section}"
