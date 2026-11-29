@@ -1,8 +1,9 @@
 """One benchmark batch's config, read from eval/config/batches/<name>.yaml.
 
 load() reads the file into a frozen BatchConfig. Folder paths are absolute,
-with ~ expanded. state, records and plan are relative to tree. results defaults to <scratch>/results and is never inside tree. stages
-maps each stage name to the allow rules that stage needs, and defaults to none.
+with ~ expanded. state, records and plan are relative to tree. results
+defaults to <scratch>/results and is never inside tree. stages maps each
+stage name to the allow rules that stage needs, and defaults to none.
 ready lists the live setup items scripts/live/ready.py checks, in order.
 
 Every bad value raises BatchConfigError, one line that names the field.
