@@ -268,6 +268,7 @@ OPERATOR_CHARS = "();<>|&\n"
 CD_WORDS = {"cd", "pushd"}
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
 SHELL_C_FLAG = re.compile(r"-[A-Za-z]*c[A-Za-z]*")
+SHELL_OPTS_WITH_VALUE = {"-o", "+o", "-O", "+O", "--rcfile", "--init-file"}
 WRAPPER_OPTS_WITH_VALUE: dict[str, set[str]] = {
     "env": {"-u", "--unset", "-C", "--chdir"},
     "command": set(),
@@ -1009,7 +1010,7 @@ def simple_paths(raw: list[str], cwd: Path) -> tuple[list[Path], Path, str | Non
     deep = recursive(name, args)
     if name in LISTERS and not named and (name not in GREPS or deep):
         paths.append(cwd)
-    for hidden in (RUNS_LOCAL, UCODE_SETTINGS):
+    for hidden in (*B2_ROOTS, RUNS_LOCAL, UCODE_SETTINGS):
         if deep and any(in_tree(hidden, p) for p in paths):
             paths.append(hidden)
     return paths, cwd, None
@@ -1114,7 +1115,7 @@ def deep_glob(path: Path) -> bool:
     if "**" not in str(path):
         return False
     root = fixed_prefix(path)
-    hidden = (RUNS_LOCAL, UCODE_SETTINGS, SEALED, *HOME_SECRET_DIRS)
+    hidden = (*B2_ROOTS, RUNS_LOCAL, UCODE_SETTINGS, SEALED, *HOME_SECRET_DIRS)
     return any(in_tree(h, root) for h in hidden)
 
 
@@ -1159,6 +1160,7 @@ def check_named_paths(command: str, cwd: Path, agent: str | None) -> None:
     for path in paths:
         for one in expanded(path):
             check_path(one, agent)
+    for path in paths:
         if agent in AUTHORS and not author_allowed(path, agent):
             block(confined(agent))
 
@@ -1341,12 +1343,21 @@ def check_home_segment(raw: list[str], words: list[str], cwd: Path, home: Path) 
         block("a builder or reviewer deletes or renames no branch; the lead does that")
 
 
-def check_codex_script(words: list[str], cwd: Path, redirects: list[Path]) -> None:
+def check_codex_script(raw: list[str], cwd: Path, redirects: list[Path]) -> None:
     """No run of codex-run.sh or codex-readcheck.sh, direct or through a shell.
 
-    A redirect target is a segment of its own, and writing one is no run.
+    env and wrappers such as timeout are dropped, and so are a shell's options,
+    so `env x.sh` and `bash -x x.sh` are seen. The body of `bash -c '...'` is a
+    segment of its own. A redirect target is a segment of its own too, and
+    writing one is no run.
     """
-    script = words[1] if words[0] in SHELLS and len(words) > 1 else words[0]
+    words = command_words(raw)
+    args = raw[len(raw) - len(words) :]
+    if words and words[0] in SHELLS:
+        args = args[1:]
+        while args and args[0][:1] in {"-", "+"}:
+            args = args[2:] if args[0] in SHELL_OPTS_WITH_VALUE else args[1:]
+    script = args[0] if args else ""
     if Path(script).name in CODEX_SCRIPTS and resolve(cwd, script) not in redirects:
         block("Codex does not run on b3, so the Codex scripts are refused")
 
@@ -1374,7 +1385,7 @@ def check_bash(
                 check_inside([cwd], home, "cd to")
             continue
         check_uv(raw, cwd)
-        check_codex_script(words, cwd, redirects)
+        check_codex_script(raw, cwd, redirects)
         if words[0] == "rm":
             check_rm(raw, words, cwd, agent, home)
         if home is not None:
@@ -1397,6 +1408,8 @@ def check_paths(
     check_text(" ".join(paths + pattern), agent)
     if tool in {"Grep", "Glob"}:
         root = search_root(tool, tool_input, cwd)
+        if any(in_tree(r, root) or in_tree(root, r) for r in B2_ROOTS):
+            block("B3 sessions may not use the B2 folders")
         if in_tree(RUNS_LOCAL, root) or in_tree(root, RUNS_LOCAL):
             block("searches may not reach the main checkout's runs-local/")
     for value in paths:

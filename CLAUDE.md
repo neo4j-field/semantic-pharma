@@ -111,7 +111,7 @@ A command that waits for input never exits, so no notice ever comes and the sess
 
 ## Codex
 
-- No session runs Codex on B3. The guard hook denies `ug`, `codex` and both Codex scripts. Codex works in the sealed `codex/` folder and reads its inputs by absolute path from the author view.
+- No session runs Codex on B3. The guard hook denies `ug`, `codex` and both Codex scripts.
 - The run budget is 1 authoring run, 4 revision runs, 2 keying runs and 3 rekey runs. Each run gets 2 attempts, one try and one retry. The script counts the attempts in the sealed budget file and refuses a third one. The audit log records each run.
 - A run succeeds only with exit 0, which means the question validator passed on its outputs. A run that exits 0 but fails the validator is a failed attempt.
 - An auth failure, exit 5, is the Codex login renewal hard limit. The script checks auth before the run and again after a run that fails. It uses no attempt and never starts the Claude fallback. The script logs it to the watcher log, and the lead copies it into `blocked.md`. Only a model-side failure counts toward the fallback.

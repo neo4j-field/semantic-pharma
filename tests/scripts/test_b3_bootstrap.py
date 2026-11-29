@@ -9,6 +9,7 @@ push rule, which allows only `b3` and `op/b3-*`.
 import importlib.util
 import io
 import json
+import os
 import re
 import sys
 from collections.abc import Callable
@@ -184,26 +185,78 @@ def test_tmux_may_not_name_the_b2_sessions(
     ["uv run python scripts/live/deploy_layers.py x", "uv run pharma-bench run x"],
 )
 def test_live_runs_are_refused_on_b3_even_with_the_b1_marker(
-    command: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    command: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     marker = tmp_path / "b1-done"
     marker.touch()
     monkeypatch.setattr(rules, "B1_DONE", marker)
     monkeypatch.setattr(rules, "current_branch", lambda _: "b3")
     monkeypatch.setattr(rules, "git_out", lambda *_: "")
-    assert _blocked(command, LEAD, None)
+    assert "do not run on b3" in _reason(_check("Bash", command, "lead"), capsys)
+
+
+CODEX_RUNS = (
+    "scripts/b2/codex-readcheck.sh",
+    "bash scripts/b2/codex-run.sh author x",
+    "bash -x scripts/b2/codex-run.sh author x",
+    "sh --norc scripts/b2/codex-readcheck.sh",
+    "bash -c 'scripts/b2/codex-run.sh key x'",
+    "sh -c 'cd scripts/b2 && ./codex-readcheck.sh'",
+    "env scripts/b2/codex-run.sh key x",
+    "env A=1 scripts/b2/codex-readcheck.sh",
+    "scripts/b2/codex-run.sh key x > out.txt",
+)
 
 
 @pytest.mark.parametrize("who", AGENTS)
-def test_the_codex_scripts_are_refused_for_every_agent(who: str) -> None:
+def test_the_codex_scripts_are_refused_for_every_agent(
+    who: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for command in CODEX_RUNS:
+        reason = _reason(_check("Bash", command, who), capsys)
+        assert "Codex scripts are refused" in reason, command
+
+
+def test_writing_a_codex_script_meets_the_pin_rule_not_the_codex_rule(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    reason = _reason(_check("Bash", "echo x > scripts/b2/codex-run.sh", "lead"), capsys)
+    assert "pinned setup file" in reason
+    assert not _blocked("echo x > scripts/b2/codex-readcheck.sh", LEAD, None)
+
+
+def _parent_searches(cwd: str) -> list[tuple[str, dict[str, object]]]:
+    """Recursive reads rooted at BASE or above, as Bash and as file tools."""
+    up = os.path.relpath(_BASE, cwd)
+    return [
+        ("Bash", {"command": f"grep -r x {_BASE}"}),
+        ("Bash", {"command": f"find {up}"}),
+        ("Bash", {"command": f"rg x {_BASE}/.."}),
+        ("Bash", {"command": "ls -R ~/projects"}),
+        ("Grep", {"pattern": "x", "path": str(_BASE)}),
+        ("Glob", {"pattern": "*", "path": str(_BASE)}),
+        ("Glob", {"pattern": f"{_BASE}/**/x"}),
+    ]
+
+
+@pytest.mark.parametrize("who", AGENTS)
+def test_searches_from_a_parent_folder_do_not_reach_the_b2_folders(
+    who: str, capsys: pytest.CaptureFixture[str]
+) -> None:
     cwd, agent = AGENTS[who]
-    for command in (
-        f"{LEAD}/scripts/b2/codex-run.sh key {rules.SEALED}/briefs/k1.md",
-        f"{LEAD}/scripts/b2/codex-readcheck.sh",
-        "scripts/b2/codex-readcheck.sh",
-        "bash scripts/b2/codex-run.sh author x",
-    ):
-        assert _blocked(command, cwd, agent), command
+    for tool, tool_input in _parent_searches(cwd):
+        if tool == "Bash":
+            command = str(tool_input["command"])
+            check = partial(rules.check_bash, command, Path(cwd), agent)
+        else:
+            check = partial(rules.check_paths, tool, tool_input, Path(cwd), agent)
+        assert "B2 folders" in _reason(check, capsys), tool_input
+    assert rules.deep_glob(_BASE / "**" / "x")
+    for cwd in (LEAD, WPA):
+        assert not _blocked("grep -r x .", cwd, None)
 
 
 # (command, who pushes, current branch, blocked)
@@ -270,7 +323,11 @@ def test_the_agent_files_name_b3_and_run_no_codex_script() -> None:
     assert "codex-run.sh" not in claude
     assert "codex-readcheck.sh" not in claude
     assert "a `op/b3-" not in claude
-    assert "B2 lead" not in (_ROOT / ".claude/personas/lead.md").read_text()
+    assert "Codex works in the sealed" not in claude
+    lead = (_ROOT / ".claude/personas/lead.md").read_text()
+    assert "B2 lead" not in lead
+    assert "codex-run.sh" not in lead
+    assert "codex-readcheck.sh" not in lead
     assert "Builds one B3 change" in (_ROOT / ".claude/agents/builder.md").read_text()
     for rel in ("CLAUDE.md", ".claude/personas/lead.md", ".claude/agents/reviewer.md"):
         text = (_ROOT / rel).read_text()
