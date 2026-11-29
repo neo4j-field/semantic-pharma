@@ -162,9 +162,9 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
 - [ ] **Capped records:** The plan status line and the board Now line hold only the current state. History goes to a dated revision log or to the audit log. A check warns when either line grows past 400 characters.
 - [ ] **Builder report fields:** The builder agent template has fixed count fields: fast check exit 3s, denied calls, fix rounds and merge commits from the batch branch. The stage report template adds them up.
 - [ ] **Persona tools:** The persona's tool list matches the session's real tools. A test checks each tool and command the persona names against the agent's tools and the allow rules. Read-only `shasum` and `git check-ignore` go in the stage allow-rule list for the user to add. Where a rule is not added, the persona names the substitute.
-- [ ] **One ruling channel:** Rulings reach the lead only by cross-session message, each stamped with `date -u`. Shell input and other channels are never used for a ruling.
+- [ ] **One ruling channel:** A ruling reaches the lead by cross-session message, stamped with `date -u`. When the lead cannot be reached by message, the operator falls back to `tmux send-keys -l` into the lead pane and confirms by keyword count, as in B2. The audit log notes each fallback. No other channel is used for a ruling.
 - [ ] **Operator playbook:** One runbook in `docs/runbooks/` holds the operator rules B2 learned:
-  - how to send a ruling to the lead pane and confirm it arrived;
+  - how to send a ruling by cross-session message, and, as the fallback, into the lead pane, and how to confirm it arrived;
   - counting dialog keywords only and never printing pane text;
   - never pressing Ctrl-c in the lead pane;
   - exact-match tmux targets;
@@ -299,7 +299,7 @@ The local exclude lines are removed at the main merge.
 
 ## Revision log
 
-- **Rev 4, approved, 2026-11-29:** olliz wrote rev 4 at the user's request. It adds the B2 workflow lessons from daz and the B2 lead to Phase 2, as the user chose in toq's dialog. It applies toq's review of the first rev 4 draft: 2 high and 3 low findings. The user approved rev 4 in a dialog, and answered the section 8 question on single-script CI "yes".
+- **Rev 4, approved, 2026-11-29:** olliz wrote rev 4 at the user's request. It adds the B2 workflow lessons from daz and the B2 lead to Phase 2, as the user chose in toq's dialog. It applies toq's review of the first rev 4 draft: 2 high and 3 low findings. The user approved rev 4 in a dialog, and answered the section 8 question on single-script CI "yes". After toq's check, the user chose in a dialog: a ruling goes by cross-session message first, with `tmux send-keys -l` as the fallback.
 - **Rev 3, approved, 2026-11-29:** daz wrote it at the user's request. Rev 2 applied toq's first review: 2 critical, 4 high and 6 low findings. Rev 3 applies toq's final review: 2 high and 3 low findings. At about 05:50Z the user said: "have toq do one more review and then the plan is approved. also approved the b3 guard and settings diff". So the plan is approved with rev 3. The user answered the section 8 scope question "yes".
 
 ## Section 8: questions for the user
