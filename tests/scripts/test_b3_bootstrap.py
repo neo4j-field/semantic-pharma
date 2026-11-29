@@ -756,6 +756,8 @@ def test_the_b3_approval_record_is_approved_and_pins_the_kit() -> None:
     kit = ["scripts/b2/launch.py", "scripts/b2/watcher.py", "scripts/b2/codex-run.sh"]
     # A classifier change must run in full, and launch catches drift in it.
     kit.append("scripts/b2/ci_mode.py")
+    # launch reads its batch config, so the config and its loader are pinned too.
+    kit += ["eval/config/batches/b3.yaml", "scripts/b2/batch_config.py"]
     # CI is both workflows: b2.yml must keep skipping op/b3-** branches.
     ci = [".github/workflows/b2.yml", ".github/workflows/b3.yml"]
     # The approved plan, rev 5, is pinned so a drift in its text is caught.
