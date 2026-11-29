@@ -2,8 +2,9 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| op/b3-ready | Phase 2, live-readiness check | docs/b3/briefs/ready.md | scripts/live/ready.py, scripts/b2/batch_config.py, eval/config/batches/b3.yaml, tests/fixtures/ready/ | builder started | - | 0 |
-| op/b3-launch-pin | Phase 2, BLK-4 fix | docs/b3/briefs/launch-pin.md | scripts/b2/launch.py, scripts/b2/batch_config.py, eval/config/batches/b3.yaml | briefed, queued after ready (shares batch_config.py and b3.yaml) | - | 0 |
+| op/b3-ready | Phase 2, live-readiness check | docs/b3/briefs/ready.md | scripts/live/ready.py, scripts/b2/batch_config.py, eval/config/batches/b3.yaml, tests/fixtures/ready/ | APPROVED at 6811aff7 with 3 nits; nit pass with builder | 6811aff7 | 0 |
+| op/b3-grants | Phase 2, live-readiness check (`grants` item) | docs/b3/briefs/grants.md | scripts/live/ready.py, scripts/b2/batch_config.py, eval/config/batches/b3.yaml, tests/fixtures/ready/ | briefed, queued after ready | - | 0 |
+| op/b3-launch-pin | Phase 2, BLK-4 fix | docs/b3/briefs/launch-pin.md | scripts/b2/launch.py, scripts/b2/batch_config.py, eval/config/batches/b3.yaml | briefed, queued after grants (shares batch_config.py and b3.yaml) | - | 0 |
 
 Totals: not measured yet.
 
@@ -37,3 +38,5 @@ Totals: not measured yet.
 - 2026-11-29T11:08Z `rules` merged as `a42c970d` (tip f7c02249, APPROVED after round 1 and the nit pass, CI 46255381683 red only on the BLK-4 pin test, 222 changed lines). Worktrees removed, branch deleted. Plan: Allow rules per stage ticked. `ready` builder next; its CI is expected red only on the BLK-4 pin test too.
 - 2026-11-29T11:12Z b3 push CI 46255688743 at `a42c970d`: red only on the BLK-4 pin test (1 failed, 1288 passed), as ruled. `ready` builder started at 11:09Z.
 - 2026-11-29T11:12Z Operator, toq, BLK-4: no re-pin yet; fix branch `launch-pin` first (HIGH: approval, branch and persona become `launch.py` constants, not config; LOW: `next` refusal text). Ruling: `launch-pin` runs right after `ready`, because both own `batch_config.py` and `b3.yaml` and the one re-pin then covers both. Fields are dropped from the model, so `extra="forbid"` gives the one-line refusal. At the merge the lead gives toq the SHA for the five-file re-pin.
+- 2026-11-29T11:20Z `ready` returned at 6811aff7, 384 changed lines, CI 46256532820 red only on the BLK-4 pin test. The full build came to 455 lines, so the builder followed the brief's fallback and left out `grants` (cut code kept in its commit `4f75091`). Ruling: accepted. A `grants` brief follows. It touches `ready.py`, `batch_config.py` and `b3.yaml`, so it runs before `launch-pin`. Once toq pins `b3.yaml` and `batch_config.py`, a later `grants` edit would turn CI red until another re-pin. Order: `ready`, `grants`, `launch-pin`, then the one re-pin. Nothing restarts before the re-pin, so the HIGH gap stays closed in the meantime. Two denied calls in the builder (`git check-ignore -v`; `rm` of an ignored fixture holding only made-up values), not retried.
+- 2026-11-29T11:24Z `ready` return check ok, CI 46256532820 red only on the BLK-4 pin test (1 failed, 1302 passed). APPROVED with 3 nits: drop `grants` from `ReadyItem` until its check exists; clear shell profile and group env vars in the rule 3 test; use `pharma_settings.SAMPLE_ENV_FILE`. Nit pass sent. `grants` brief written.

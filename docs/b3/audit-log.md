@@ -24,6 +24,7 @@
 - 2026-11-29T10:58Z `rules` review round 1: CHANGES REQUESTED. Ruling: finding 3 (drop the `stages` default) overruled, the default stays.
 - 2026-11-29T11:08Z Merged `op/b3-rules` at f7c02249 as `a42c970d`: APPROVED after fix round 1 (missing `permissions`/`allow` count as zero rules; `json.loads`) and one nit pass (`UnicodeDecodeError` refused in one line), CI 46255381683 red only on the BLK-4 pin test. Plan item Allow rules per stage done.
 - 2026-11-29T11:12Z Operator, toq, BLK-4 ruling after olliz's review: no re-pin until fix branch `launch-pin` merges (approval, branch and persona out of the config; `next` refusal text). Then toq re-pins `launch.py`, `watcher.py`, the plan, `b3.yaml` and `batch_config.py` in one commit. Ruling: scope add to Phase 2, queued after `ready` for path ownership; fields dropped from the model rather than value-checked.
+- 2026-11-29T11:24Z Ruling: `ready` takes the brief's size fallback (455 lines in full). `grants` becomes its own branch, run before `launch-pin`, so toq's one re-pin covers every config edit.
 
 ## Later
 
@@ -33,3 +34,4 @@
 - 2026-11-29T10:49Z From the `launch-config` round 1 reviewer: a `next refused:` line does not say whether the kickoff already went out, so the operator reads `status` before running `next` again.
 - 2026-11-29T10:58Z From the `rules` reviewer: `STAGE_NAME` is typed in both `launch.py` and `batch_config.py`; at the next re-pin `launch.py` could import it. A non-UTF-8 settings file ends `rules.py` in a traceback, not a `rules refused` line (exit still non-zero). The round 1 reviewer made the UTF-8 case a nit, so it is fixed in the nit pass.
 - 2026-11-29T11:03Z From the `rules` round 1 reviewer: `BatchConfig.stages` is a plain `dict` inside a frozen model, so its contents can change; table rows with `err=""` do not check that stderr is empty.
+- 2026-11-29T11:24Z From the `ready` reviewer: a missing or empty `ready` list prints nothing and exits 0; an unreadable env file (`OSError`) or a bad catalog or group name (`EnvFileError`) stops `ready.py` before any line prints; on the first live run, check the admin profile's auth type cannot open a browser or wait for input in `current_user.me()`. From the `ready` builder: `role_keys` checks only the Databricks client id and secret keys; `gather(config)` does not use `config`.
