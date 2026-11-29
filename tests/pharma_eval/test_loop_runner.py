@@ -241,30 +241,23 @@ def test_runner_goes_on_after_a_run_over_the_context_window(
     assert capsys.readouterr().out.rstrip().endswith(f" {CONTEXT_TOO_LONG}")
 
 
+@pytest.mark.parametrize("drop", [None, "- {name: genie_ask, impl: genie}"])
 def test_dry_run_cli(
-    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    drop: str | None, root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.chdir(root)
-    assert eval_main(["dry-run", "--results-dir", str(tmp_path)]) == 0
+    argv = ["dry-run", "--results-dir", str(tmp_path)]
+    if drop is not None:
+        arms = shutil.copytree(root / "eval/config", tmp_path / "config") / "arms.yaml"
+        arms.write_text(arms.read_text().replace(drop, ""))
+        argv += ["--config-dir", str(arms.parent)]
+    assert eval_main(argv) == 0
     records = read_runs(tmp_path / "runs.jsonl")
     assert {r.arm for r in records} == set(Arm)
     assert all((r.infra_error, r.layer_snapshot) == (None, "none") for r in records)
-
-
-def test_dry_run_prompts_list_the_config_dirs_tools(
-    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.chdir(root)
-    config = shutil.copytree(root / "eval/config", tmp_path / "config")
-    lines = (config / "arms.yaml").read_text().splitlines(keepends=True)
-    kept = [line for line in lines if "{name: check_policy," not in line]
-    (config / "arms.yaml").write_text("".join(kept))
-    args = ["--results-dir", str(tmp_path / "out"), "--config-dir", str(config)]
-    assert eval_main(["dry-run", *args, "--arms", "N"]) == 0
-    [record] = read_runs(tmp_path / "out/runs.jsonl")
-    transcript = json.loads((tmp_path / "out" / record.transcript_path).read_text())
-    assert "\n- get_reference: " in transcript["system"]
-    assert "\n- check_policy: " not in transcript["system"]
+    [d] = [r for r in records if r.arm is Arm.DATABRICKS]
+    system = json.loads((tmp_path / d.transcript_path).read_text())["system"]
+    assert ("\n- genie_ask: " in system) is (drop is None)
 
 
 INPUTS: tuple[str, ...] = ("manifest_hash", "model", "model_endpoint", "effort")

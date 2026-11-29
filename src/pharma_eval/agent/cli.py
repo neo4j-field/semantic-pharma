@@ -68,7 +68,12 @@ from pharma_eval.agent.registry import ToolHandler, ToolRegistry
 from pharma_eval.agent.runner import Runner
 from pharma_eval.agent.sql_backends import closing_backends, databricks_backend
 from pharma_eval.agent.sql_guard import semantic_fence
-from pharma_eval.questions import Question, QuestionSet, QuestionSetError, load_questions
+from pharma_eval.questions import (
+    Question,
+    QuestionSet,
+    QuestionSetError,
+    load_questions,
+)
 from pharma_eval.records import CONTEXT_TOO_LONG, Arm, Role, RunRecord, read_runs
 from pharma_semantic.shared.cli_common import (
     DEFAULT_CONFIG,
@@ -123,8 +128,7 @@ def _load_question_file(path: Path, *, holdout: bool) -> QuestionSet:
 def load_question_sets(
     paths: list[Path], holdout_paths: list[Path]
 ) -> list[QuestionSet]:
-    """The eval and holdout files. Each file's own holdout flag must match the
-    option it came in under."""
+    """The eval and holdout files. Each file's holdout flag must match its option."""
     sets = [_load_question_file(p, holdout=False) for p in paths]
     return sets + [_load_question_file(p, holdout=True) for p in holdout_paths]
 
@@ -179,10 +183,8 @@ def open_runner(
     principals = load_principals(DEFAULT_CONFIG / "principals.yaml")
     catalog_path = Path(harness.table_catalog)
     if not catalog_path.exists():
-        raise ConfigError(
-            f"{catalog_path} does not exist; run `pharma-knowledge contracts` to "
-            "derive it from the C1 manifest"
-        )
+        why = "run `pharma-knowledge contracts` to derive it from the C1 manifest"
+        raise ConfigError(f"{catalog_path} does not exist; {why}")
     # The checks where each service is built stay as a backstop.
     needs = run_needs(arms_cfg, arms, (q.role for q in questions))
     require_environment(needs, principals, harness)

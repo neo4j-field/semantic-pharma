@@ -163,8 +163,7 @@ class Runner:
         return records
 
     def run_one(self, spec: RunSpec, attempt: int = 1) -> RunRecord:
-        """Run one attempt and write it. Raises LLMRequestError after writing an
-        attempt the gateway refused."""
+        """Run and write one attempt. A refused request raises after it is written."""
         record, fatal = self._attempt(spec, attempt)
         if fatal is not None:
             raise fatal
@@ -173,8 +172,7 @@ class Runner:
     def _attempt(
         self, spec: RunSpec, attempt: int
     ) -> tuple[RunRecord, LLMRequestError | None]:
-        """Run and write one attempt. Also returns the error that must stop the
-        batch, if there is one, so run_all can report the record first."""
+        """Run and write one attempt, with the error that stops the batch, if any."""
         question = spec.question
         principal = self.principals[question.role]
         who = (question.id, question.role, principal, question.purpose)
