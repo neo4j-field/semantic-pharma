@@ -13,6 +13,7 @@ Exit 0 is every rule present, 1 is a rule missing or a file that does not load,
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -33,17 +34,17 @@ LOCAL = Path(".claude/settings.local.json")
 
 
 class _Permissions(BaseModel):
-    allow: tuple[str, ...]
+    allow: tuple[str, ...] = ()
 
 
 class _Settings(BaseModel):
-    permissions: _Permissions
+    permissions: _Permissions = _Permissions()
 
 
 def _allow(path: Path) -> tuple[str, ...]:
     """The permissions.allow rules in path, which must exist and parse."""
     text = path.read_text(encoding="utf-8")
-    return _Settings.model_validate_json(text).permissions.allow
+    return _Settings.model_validate(json.loads(text)).permissions.allow
 
 
 def main(argv: list[str]) -> int:
@@ -62,7 +63,7 @@ def main(argv: list[str]) -> int:
     for path in (cfg.tree / PROJECT, *([local] if local.exists() else [])):
         try:
             held.update(_allow(path))
-        except (OSError, ValidationError) as err:
+        except (OSError, json.JSONDecodeError, ValidationError) as err:
             print(f"rules refused: {path}: {err}", file=sys.stderr)
             return 1
     missing = [rule for rule in cfg.stages[stage] if rule not in held]
