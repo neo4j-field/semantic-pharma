@@ -20,9 +20,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 BASE = Path.home() / "projects" / "neo4j-field"
-B1_DONE = BASE / "semantic-pharma-b2-scratch" / "b1-done"
+B1_DONE = BASE / "semantic-pharma-b3-scratch" / "b1-done"
 B1_CONSOLE = BASE / "semantic-pharma" / "runs-local" / "set-1" / "B1.console"
-LOG = BASE / "semantic-pharma-b2-scratch" / "wait_b1.log"
+LOG = BASE / "semantic-pharma-b3-scratch" / "wait_b1.log"
 DEADLINE_S = 28800
 POLL_S = 60
 TIMED_OUT = 124

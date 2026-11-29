@@ -29,6 +29,8 @@ def _load(name: str) -> ModuleType:
 launch = _load("launch")
 watcher = _load("watcher")
 wait_b1 = _load("wait_b1")
+# Read before the autouse fixture swaps it for a tmp path.
+_LIVE_ENV_FILE = launch.LIVE_ENV_FILE
 PINNED = "CLAUDE.md"
 # The ug path that used to start the lead and Codex.
 UG = "/Users/ryanknight/.local/bin/ug"
@@ -39,7 +41,7 @@ _ENV = " ".join(launch.ENV_UNSET)
 @pytest.fixture(autouse=True)
 def _no_real_live_env_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """No test sees the real live env file. Each one gets an absent tmp path."""
-    monkeypatch.setattr(launch, "LIVE_ENV_FILE", tmp_path / "b2-live.env")
+    monkeypatch.setattr(launch, "LIVE_ENV_FILE", tmp_path / "b3-live.env")
 
 
 def _git(root: Path, *args: str) -> None:
@@ -48,32 +50,32 @@ def _git(root: Path, *args: str) -> None:
 
 @pytest.fixture
 def tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A throwaway lead tree on b2 with one pinned file and an approved record."""
+    """A throwaway lead tree on b3 with one pinned file and an approved record."""
     root = tmp_path / "lead"
-    (root / "docs" / "b2").mkdir(parents=True)
-    _git(root, "init", "-q", "-b", "b2")
+    (root / "docs" / "b3").mkdir(parents=True)
+    _git(root, "init", "-q", "-b", "b3")
     _git(root, "-c", "user.name=t", "-c", "user.email=t@example.com",
          "commit", "-q", "--allow-empty", "--no-gpg-sign", "-m", "base")  # fmt: skip
     (root / PINNED).write_text("rules\n")
     digest = hashlib.sha256(b"rules\n").hexdigest()
-    (root / "docs/b2/approval.md").write_text(
+    (root / "docs/b3/approval.md").write_text(
         "# Approval\n\n**Status:** APPROVED\n\n"
         f"## Pinned files\n\n```\n{digest}  {PINNED}\n```\n"
     )
-    state = root / "runs-local" / "b2"
+    state = root / "runs-local" / "b3"
     for name, value in {
         # No live env file by default.
-        "LIVE_ENV_FILE": tmp_path / "b2-live.env",
+        "LIVE_ENV_FILE": tmp_path / "b3-live.env",
         "ROOT": root,
         "WP": tmp_path / "wp",
         "STATE": state,
         "SESSION_FILE": state / "lead-session-id",
         "STAGE_STOP": state / "stage-stop",
         "LAUNCH_LOG": state / "launch.log",
-        "APPROVAL": root / "docs/b2/approval.md",
-        "BOARD": root / "docs/b2/board.md",
-        "AUDIT": root / "docs/b2/audit-log.md",
-        "BLOCKED": root / "docs/b2/blocked.md",
+        "APPROVAL": root / "docs/b3/approval.md",
+        "BOARD": root / "docs/b3/board.md",
+        "AUDIT": root / "docs/b3/audit-log.md",
+        "BLOCKED": root / "docs/b3/blocked.md",
     }.items():
         monkeypatch.setattr(launch, name, value)
     return root
@@ -84,7 +86,7 @@ def test_setup_makes_the_folders_and_logs(
 ) -> None:
     assert launch.main(["setup"]) == 0
     assert (
-        capsys.readouterr().out == "setup ok: on b2, no .env, 1 pinned hashes match\n"
+        capsys.readouterr().out == "setup ok: on b3, no .env, 1 pinned hashes match\n"
     )
     assert launch.WP.is_dir()
     assert launch.BOARD.read_text() == launch.BOARD_HEAD
@@ -92,7 +94,7 @@ def test_setup_makes_the_folders_and_logs(
 
 
 def _not_approved(root: Path) -> None:
-    path = root / "docs/b2/approval.md"
+    path = root / "docs/b3/approval.md"
     path.write_text(path.read_text().replace("APPROVED", "NOT APPROVED"))
 
 
@@ -101,7 +103,7 @@ REFUSALS: list[tuple[Callable[[Path], object], str]] = [
     (lambda root: (root / PINNED).write_text("changed\n"), "CLAUDE.md does not match"),
     (lambda root: (root / PINNED).unlink(), "CLAUDE.md does not match"),
     (lambda root: (root / ".env").write_text("A=1\n"), "the worktree has a .env"),
-    (lambda root: _git(root, "switch", "-q", "-c", "main"), "is on main, not b2"),
+    (lambda root: _git(root, "switch", "-q", "-c", "main"), "is on main, not b3"),
 ]
 
 
@@ -172,7 +174,7 @@ def test_next_sends_the_kickoff_with_the_stage_name(
     assert launch.main(["next"]) == 0
     sent = calls[0][calls[0].index("-l") + 1]
     assert sent == launch.NEXT_KICKOFF.format(stage="O2")
-    assert "docs/b2/stages/stage-O2.md" in sent
+    assert "docs/b3/stages/stage-O2.md" in sent
     assert not launch.STAGE_STOP.exists()
 
 
@@ -355,6 +357,28 @@ def test_the_record_pins_no_codex_or_ug_version() -> None:
 def test_launch_and_watcher_share_the_nudge() -> None:
     assert launch.NUDGE == watcher.NUDGE
     assert launch.LEAD_TMUX == watcher.LEAD_TMUX
+
+
+def test_launch_watcher_and_wait_b1_point_at_b3() -> None:
+    scratch = Path.home() / "projects" / "neo4j-field" / "semantic-pharma-b3-scratch"
+    assert (launch.BRANCH, launch.LEAD_TMUX, launch.WATCHER_TMUX) == (
+        "b3",
+        "b3-lead",
+        "b3-watcher",
+    )
+    assert launch.STATE == launch.ROOT / "runs-local" / "b3"
+    assert watcher.STATE == watcher.ROOT / "runs-local" / "b3"
+    assert watcher.LEAD_TMUX == "b3-lead"
+    for path in (launch.APPROVAL, launch.BOARD, launch.AUDIT, launch.BLOCKED):
+        assert path.parent == launch.ROOT / "docs" / "b3"
+    # B3 has no live env, and the launch never names B2's file.
+    assert scratch / "b3-live.env" == _LIVE_ENV_FILE
+    assert scratch / "b1-done" == wait_b1.B1_DONE
+    assert scratch / "wait_b1.log" == wait_b1.LOG
+    assert launch.KICKOFF.startswith("You are the B3 lead.")
+    heads = [launch.NEXT_KICKOFF, launch.NUDGE, launch.BOARD_HEAD, launch.AUDIT_HEAD]
+    for text in [*heads, launch.__doc__ or "", watcher.__doc__ or ""]:
+        assert "b2" not in text.lower().replace("scripts/b2/", ""), text
 
 
 @pytest.fixture

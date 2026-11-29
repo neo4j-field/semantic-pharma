@@ -26,6 +26,12 @@ def _load() -> ModuleType:
 fc = _load()
 
 
+def test_fast_checks_slots_sit_in_b3_scratch_and_the_base_is_b3() -> None:
+    scratch = Path.home() / "projects" / "neo4j-field" / "semantic-pharma-b3-scratch"
+    assert scratch / "check-slots" == fc.SLOT_DIR
+    assert fc.LEAD_BRANCH == "b3"
+
+
 def test_no_slot_after_the_wait(tmp_path: Path) -> None:
     held = [fc.take_slot(tmp_path, 2) for _ in range(2)]
     ticks = iter(range(0, 1000, 100))
@@ -179,7 +185,7 @@ def _git(root: Path, *args: str) -> None:
 
 
 def test_diff_checks_on_a_builder_branch(tmp_path: Path) -> None:
-    _git(tmp_path, "init", "-q", "-b", "b2")
+    _git(tmp_path, "init", "-q", "-b", "b3")
     _git(tmp_path, "config", "user.email", "t@example.com")
     _git(tmp_path, "config", "user.name", "t")
     _git(tmp_path, "config", "commit.gpgsign", "false")
@@ -208,7 +214,7 @@ def test_diff_checks_on_a_builder_branch(tmp_path: Path) -> None:
 
 
 def test_line_counts_on_a_tree_with_no_python(tmp_path: Path) -> None:
-    _git(tmp_path, "init", "-q", "-b", "b2")
+    _git(tmp_path, "init", "-q", "-b", "b3")
     (tmp_path / "README.md").write_text("x\n")
     _git(tmp_path, "add", "README.md")
     _git(tmp_path, "-c", "user.name=t", "-c", "user.email=t@example.com",
@@ -226,20 +232,20 @@ def _commit_file(root: Path, path: str, lines: int, message: str) -> None:
 
 
 def test_b2_fails_when_two_passing_branches_go_over_together(tmp_path: Path) -> None:
-    _git(tmp_path, "init", "-q", "-b", "b2")
+    _git(tmp_path, "init", "-q", "-b", "b3")
     _git(tmp_path, "config", "user.email", "t@example.com")
     _git(tmp_path, "config", "user.name", "t")
     _git(tmp_path, "config", "commit.gpgsign", "false")
     _commit_file(tmp_path, "src/pharma_settings/a.py", 200, "base")
     for name in ("a", "b"):
-        _git(tmp_path, "switch", "-q", "-c", f"wp/{name}", "b2")
+        _git(tmp_path, "switch", "-q", "-c", f"wp/{name}", "b3")
         _commit_file(tmp_path, f"src/pharma_settings/{name}2.py", 90, name)
         assert dict(fc.diff_checks(tmp_path, f"wp/{name}"))["line budgets"] == []
-    _git(tmp_path, "switch", "-q", "b2")
+    _git(tmp_path, "switch", "-q", "b3")
     _git(tmp_path, "merge", "-q", "--no-ff", "-m", "merge a", "wp/a")
-    assert dict(fc.diff_checks(tmp_path, "b2"))["line budgets"] == []
+    assert dict(fc.diff_checks(tmp_path, "b3"))["line budgets"] == []
     _git(tmp_path, "merge", "-q", "--no-ff", "-m", "merge b", "wp/b")
-    assert dict(fc.diff_checks(tmp_path, "b2"))["line budgets"] == [
+    assert dict(fc.diff_checks(tmp_path, "b3"))["line budgets"] == [
         "settings src 290 -> 380, budget 300",
         fc.B2_OVER_BUDGET,
     ]
@@ -358,7 +364,7 @@ def test_render_names_the_pytest_scope() -> None:
 
 
 def test_size_counts_every_changed_line_but_binaries(tmp_path: Path) -> None:
-    _git(tmp_path, "init", "-q", "-b", "b2")
+    _git(tmp_path, "init", "-q", "-b", "b3")
     _git(tmp_path, "config", "user.email", "t@example.com")
     _git(tmp_path, "config", "user.name", "t")
     _git(tmp_path, "config", "commit.gpgsign", "false")

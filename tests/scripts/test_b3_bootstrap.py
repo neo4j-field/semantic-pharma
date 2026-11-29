@@ -34,6 +34,17 @@ def _load(name: str) -> ModuleType:
     return module
 
 
+def _load_script(rel: str) -> ModuleType:
+    """A script loaded by path, under a name no other test uses."""
+    name = "b3_" + rel.replace("/", "_").removesuffix(".py")
+    spec = importlib.util.spec_from_file_location(name, _ROOT / rel)
+    if spec is None or spec.loader is None:
+        raise ImportError(rel)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 rules = _load("guard_rules")
 notify = _load("notify")
 LEAD = str(rules.LEAD_TREE)
@@ -226,6 +237,25 @@ def test_writing_a_codex_script_meets_the_pin_rule_not_the_codex_rule(
     reason = _reason(_check("Bash", "echo x > scripts/b2/codex-run.sh", "lead"), capsys)
     assert "pinned setup file" in reason
     assert not _blocked("echo x > scripts/b2/codex-readcheck.sh", LEAD, None)
+
+
+@pytest.mark.parametrize("op", [">", ">>"])
+def test_a_codex_script_redirected_onto_itself_is_still_a_run(
+    op: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    script = "scripts/b2/codex-readcheck.sh"
+    reason = _reason(_check("Bash", f"{script} {op} {script}", "lead"), capsys)
+    assert "Codex scripts are refused" in reason
+
+
+def test_the_worktree_script_and_live_guard_point_at_b3() -> None:
+    worktree = _load_script("scripts/b2/worktree.py")
+    live = _load_script("scripts/live/guard.py")
+    assert worktree.LEAD_TREE == _BASE / "semantic-pharma-b3"
+    assert worktree.WP == _BASE / "semantic-pharma-b3-wp"
+    assert worktree.LEAD_BRANCH == "b3"
+    assert "b2 branch" not in (worktree.__doc__ or "")
+    assert (live.LEAD_NAME, live.BRANCH) == ("semantic-pharma-b3", "b3")
 
 
 def _parent_searches(cwd: str) -> list[tuple[str, dict[str, object]]]:

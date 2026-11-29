@@ -27,6 +27,14 @@ def _load() -> ModuleType:
 cw = _load()
 
 
+def test_ci_wait_logs_in_b3_scratch_and_waits_on_b3() -> None:
+    scratch = Path.home() / "projects" / "neo4j-field" / "semantic-pharma-b3-scratch"
+    assert scratch / "ci_wait.log" == cw.LOG
+    assert cw.LEAD_BRANCH == "b3"
+    assert cw.BRANCH.fullmatch("b3")
+    assert not cw.BRANCH.fullmatch("b2")
+
+
 def _row(
     sha: str = SHA, status: str = "in_progress", conclusion: str = ""
 ) -> dict[str, object]:
@@ -138,8 +146,8 @@ def test_deadline_ends_a_run_that_never_completes() -> None:
 
 @pytest.mark.parametrize(
     "argv",
-    [[], ["main", SHA], ["wp/x", "abc"], ["wp/X Y", SHA], ["b2", SHA, "extra"],
-     ["b2", SHA, "--worktree", "/x"], ["wp/x", SHA, "--reviewed", "abc"],
+    [[], ["main", SHA], ["wp/x", "abc"], ["wp/X Y", SHA], ["b3", SHA, "extra"],
+     ["b3", SHA, "--worktree", "/x"], ["wp/x", SHA, "--reviewed", "abc"],
      ["wp/x", SHA, "--worktree"], ["wp/x", SHA, "--other", "/x"],
      ["wp/x", SHA, "--worktree", "/x", "--worktree", "/y"],
      ["wp/x", SHA, "--checked", "abc"], ["wp/x", SHA, "--checked", SHA,
@@ -177,8 +185,8 @@ def _checked(repo: Path, tip: str, tree: str = "clean", last: str = "CLEAN") -> 
 
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
-    """b2 with one commit, and wp/x one commit ahead with a clean fast check."""
-    _git(tmp_path, "init", "-q", "-b", "b2")
+    """b3 with one commit, and wp/x one commit ahead with a clean fast check."""
+    _git(tmp_path, "init", "-q", "-b", "b3")
     for key, value in (("user.email", "t@example.com"), ("user.name", "t"),
                        ("commit.gpgsign", "false")):  # fmt: skip
         _git(tmp_path, "config", key, value)
@@ -190,7 +198,7 @@ def repo(tmp_path: Path) -> Path:
 
 
 def _b2_moves(repo: Path, name: str = "more.txt", text: str = "more\n") -> None:
-    _git(repo, "switch", "-q", "b2")
+    _git(repo, "switch", "-q", "b3")
     _commit(repo, name, text)
     _git(repo, "switch", "-q", "wp/x")
 
@@ -233,7 +241,7 @@ def test_a_missing_fast_check_and_a_moved_branch_fail(repo: Path) -> None:
 
 def test_a_b2_merge_the_lead_did_not_ask_for_fails(repo: Path) -> None:
     _b2_moves(repo)
-    _git(repo, "merge", "-q", "--no-edit", "b2")
+    _git(repo, "merge", "-q", "--no-edit", "b3")
     _checked(repo, _git(repo, "rev-parse", "HEAD"))
     (failures, holds) = _check(repo)
     assert holds
@@ -246,9 +254,9 @@ def test_clean_b2_merges_after_the_reviewed_tip_pass(repo: Path) -> None:
     _b2_moves(repo)
     assert not _check(repo)[1]
     for name in ("more2.txt", "more3.txt"):
-        _git(repo, "merge", "-q", "--no-edit", "b2")
+        _git(repo, "merge", "-q", "--no-edit", "b3")
         _b2_moves(repo, name)
-    _git(repo, "merge", "-q", "--no-edit", "b2")
+    _git(repo, "merge", "-q", "--no-edit", "b3")
     _checked(repo, _git(repo, "rev-parse", "HEAD"))
     assert _check(repo, reviewed) == ([], True)
 
@@ -256,7 +264,7 @@ def test_clean_b2_merges_after_the_reviewed_tip_pass(repo: Path) -> None:
 def test_a_merge_with_an_edit_or_a_new_commit_after_review_fails(repo: Path) -> None:
     reviewed = _git(repo, "rev-parse", "HEAD")
     _b2_moves(repo)
-    _git(repo, "merge", "-q", "--no-commit", "b2")
+    _git(repo, "merge", "-q", "--no-commit", "b3")
     (repo / "work.txt").write_text("changed in the merge\n")
     _git(repo, "add", "work.txt")
     _git(repo, "commit", "-q", "--no-edit")
@@ -271,7 +279,7 @@ def test_a_merge_with_an_edit_or_a_new_commit_after_review_fails(repo: Path) -> 
 
 def test_a_merge_of_another_branch_fails(repo: Path) -> None:
     reviewed = _git(repo, "rev-parse", "HEAD")
-    _git(repo, "switch", "-q", "-c", "side", "b2")
+    _git(repo, "switch", "-q", "-c", "side", "b3")
     _commit(repo, "side.txt", "side\n")
     _git(repo, "switch", "-q", "wp/x")
     _git(repo, "merge", "-q", "--no-edit", "side")
@@ -310,7 +318,7 @@ def test_a_fix_after_a_rereviewed_merge_passes_with_checked(repo: Path) -> None:
     (repo / "b.txt").write_text("wp side\n")
     _git(repo, "add", "b.txt")
     _git(repo, "commit", "-q", "-m", "wp b")
-    _git(repo, "merge", "-q", "-X", "ours", "--no-edit", "b2")
+    _git(repo, "merge", "-q", "-X", "ours", "--no-edit", "b3")
     merge = _git(repo, "rev-parse", "HEAD")
     _commit(repo, "fix.txt", "fix\n")
     tip = _git(repo, "rev-parse", "HEAD")
@@ -319,7 +327,7 @@ def test_a_fix_after_a_rereviewed_merge_passes_with_checked(repo: Path) -> None:
     assert any("did not ask for" in f for f in cw.return_failures(repo, commit, None))
     assert cw.return_failures(repo, commit, None, checked=merge) == []
     _b2_moves(repo, "c.txt", "c\n")
-    _git(repo, "merge", "-q", "--no-edit", "b2")
+    _git(repo, "merge", "-q", "--no-edit", "b3")
     _checked(repo, _git(repo, "rev-parse", "HEAD"))
     later = cw.Commit("wp/x", _git(repo, "rev-parse", "HEAD"))
     assert _git(repo, "rev-list", "--merges", "-1", later.sha) == later.sha
@@ -331,6 +339,6 @@ def test_a_fix_after_a_rereviewed_merge_passes_with_checked(repo: Path) -> None:
 def test_a_checked_tip_off_the_branch_fails(repo: Path, real: bool) -> None:
     tip = _git(repo, "rev-parse", "HEAD")
     _b2_moves(repo)
-    off = _git(repo, "rev-parse", "b2") if real else "c" * 40
+    off = _git(repo, "rev-parse", "b3") if real else "c" * 40
     failures = cw.return_failures(repo, cw.Commit("wp/x", tip), None, checked=off)
     assert any("does not reach the checked tip" in f for f in failures), failures

@@ -1,4 +1,4 @@
-"""Start and look after the B2 lead. Adapted from the kit's .claude/team.py.
+"""Start and look after the B3 lead. Adapted from the kit's .claude/team.py.
 
     uv run python scripts/b2/launch.py setup    check the worktree, make the folders
     uv run python scripts/b2/launch.py start    start the watcher, then the lead
@@ -9,7 +9,7 @@
     uv run python scripts/b2/launch.py stop     stop the lead and the watcher
 
 It never prompts, and every command is safe to repeat. setup and start check
-that the worktree is on b2, has no .env, and matches every pinned hash in the
+that the worktree is on b3, has no .env, and matches every pinned hash in the
 approval record, and that the record is approved. The lead starts as
 `claude` directly, with VIRTUAL_ENV and PHARMA_ENV_FILE unset, so no
 subagent's `uv run` sees the lead's .venv. PHARMA_ENV_FILE is then set again
@@ -38,16 +38,16 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 WP = ROOT.parent / f"{ROOT.name}-wp"
-STATE = ROOT / "runs-local" / "b2"
+STATE = ROOT / "runs-local" / "b3"
 SESSION_FILE = STATE / "lead-session-id"
 STAGE_STOP = STATE / "stage-stop"
 # Not watcher.log: the lead copies each new watcher.log line into blocked.md.
 LAUNCH_LOG = STATE / "launch.log"
 PERSONA = ROOT / ".claude" / "personas" / "lead.md"
-APPROVAL = ROOT / "docs" / "b2" / "approval.md"
-BOARD = ROOT / "docs" / "b2" / "board.md"
-AUDIT = ROOT / "docs" / "b2" / "audit-log.md"
-BLOCKED = ROOT / "docs" / "b2" / "blocked.md"
+APPROVAL = ROOT / "docs" / "b3" / "approval.md"
+BOARD = ROOT / "docs" / "b3" / "board.md"
+AUDIT = ROOT / "docs" / "b3" / "audit-log.md"
+BLOCKED = ROOT / "docs" / "b3" / "blocked.md"
 WATCHER = ROOT / "scripts" / "b2" / "watcher.py"
 TRANSCRIPTS = Path.home() / ".claude" / "projects"
 CLAUDE = "/Users/ryanknight/.local/bin/claude"
@@ -58,12 +58,12 @@ TMUX = "/opt/homebrew/bin/tmux"
 # The user writes this file outside git, and live checks read the two benchmark
 # IDs from it. The launch only checks that it exists and never reads it.
 LIVE_ENV_FILE = Path(
-    "/Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-scratch/b2-live.env"
+    "/Users/ryanknight/projects/neo4j-field/semantic-pharma-b3-scratch/b3-live.env"
 )
 STAGE_NAME = re.compile(r"[OL][1-9][0-9]?")
-LEAD_TMUX = "b2-lead"
-WATCHER_TMUX = "b2-watcher"
-BRANCH = "b2"
+LEAD_TMUX = "b3-lead"
+WATCHER_TMUX = "b3-watcher"
+BRANCH = "b3"
 APPROVED = "**Status:** APPROVED"
 HASH_LINE = re.compile(r"^([0-9a-f]{64})  (\S+)$", re.MULTILINE)
 GIT_ENV = {
@@ -82,25 +82,25 @@ GIT_ENV = {
     "GIT_CONFIG_VALUE_2": "0",
 }
 KICKOFF = (
-    "You are the B2 lead. Read CLAUDE.md and docs/plans/fix-benchmarking-plan.md, "
+    "You are the B3 lead. Read CLAUDE.md and docs/plans/fix-benchmarking-plan.md, "
     "then start Phase 2."
 )
 NEXT_KICKOFF = (
     "Stage {stage} is done and the operator started the next stage. Read "
-    "docs/b2/board.md, docs/b2/audit-log.md, docs/b2/blocked.md and "
-    "docs/b2/stages/stage-{stage}.md first, then go on with the plan."
+    "docs/b3/board.md, docs/b3/audit-log.md, docs/b3/blocked.md and "
+    "docs/b3/stages/stage-{stage}.md first, then go on with the plan."
 )
 # The same text as watcher.py's NUDGE; a test keeps the two equal.
 NUDGE = (
-    "Watcher nudge: you look idle. Read docs/b2/board.md, docs/b2/audit-log.md "
-    "and docs/b2/blocked.md, then go on with the plan."
+    "Watcher nudge: you look idle. Read docs/b3/board.md, docs/b3/audit-log.md "
+    "and docs/b3/blocked.md, then go on with the plan."
 )
 BOARD_HEAD = (
-    "# B2 board\n\n"
+    "# B3 board\n\n"
     "| Branch | Track | Brief | Owned paths | State | Tip | Round |\n"
     "|---|---|---|---|---|---|---|\n"
 )
-AUDIT_HEAD = "# B2 audit log\n\n"
+AUDIT_HEAD = "# B3 audit log\n\n"
 
 
 class RefusedError(Exception):

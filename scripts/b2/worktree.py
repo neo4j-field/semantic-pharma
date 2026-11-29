@@ -6,7 +6,7 @@ Builder and reviewer worktrees come from the WorktreeCreate hook,
 .claude/hooks/make_worktree.py, not from this script.
 
 author: rebuild the author view, a plain folder that holds only the files on
-the author allow list. The tracked files come from the b2 branch through
+the author allow list. The tracked files come from the b3 branch through
 `git show`, and the git-ignored data comes from the lead's worktree. A listed
 file that does not exist yet is skipped with a note, because later steps write
 the data dictionary and the question validator. The view is not a git
@@ -25,11 +25,11 @@ import tomllib
 from pathlib import Path
 
 BASE = Path.home() / "projects" / "neo4j-field"
-LEAD_TREE = BASE / "semantic-pharma-b2"
-WP = BASE / "semantic-pharma-b2-wp"
+LEAD_TREE = BASE / "semantic-pharma-b3"
+WP = BASE / "semantic-pharma-b3-wp"
 AUTHOR_VIEW = WP / "author-view"
 AUTHOR_VENV = WP / "author-venv"
-LEAD_BRANCH = "b2"
+LEAD_BRANCH = "b3"
 AUTHOR_FILES = (
     "docs/b2/business-spec.md",
     "docs/b2/data-dictionary.md",

@@ -45,7 +45,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
-LOG = Path.home() / "projects/neo4j-field/semantic-pharma-b2-scratch/ci_wait.log"
+LOG = Path.home() / "projects/neo4j-field/semantic-pharma-b3-scratch/ci_wait.log"
 WORKFLOW = "b2.yml"
 POLL_S = 30
 FIND_S = 180
@@ -56,14 +56,14 @@ TAIL_LINES = 15
 MAX_JOBS = 3
 GREEN, RED, BAD_ARGS, NO_RUN, GH_FAILED, RETURN_FAILED = 0, 1, 2, 3, 4, 5
 TIMED_OUT = 124
-LEAD_BRANCH = "b2"
+LEAD_BRANCH = "b3"
 CHECK_FILE = ".fast-checks.txt"
 GIT_TIMEOUT_S = 60
 MAX_MERGES = 20
 OPTIONS = ("--worktree", "--reviewed", "--checked")
 SHA_OPTIONS = ("--reviewed", "--checked")
 OK_CONCLUSIONS = ("success", "skipped")
-BRANCH = re.compile(r"b2|wp/[a-z0-9][a-z0-9-]*")
+BRANCH = re.compile(r"b3|wp/[a-z0-9][a-z0-9-]*")
 SHA = re.compile(r"[0-9a-f]{40}")
 GH_ENV = {"GH_PROMPT_DISABLED": "1", "GH_PAGER": "cat", "NO_COLOR": "1"}
 

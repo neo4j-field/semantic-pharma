@@ -1,4 +1,4 @@
-"""The B2 watcher: a plain loop with no model. launch.py starts it in tmux.
+"""The B3 watcher: a plain loop with no model. launch.py starts it in tmux.
 
 Every 5 minutes it:
 
@@ -21,8 +21,8 @@ Every 5 minutes it:
   time, because the Codex logs carry question text. `lsof -t` names the
   processes that hold a log open.
 
-Every entry goes to runs-local/b2/watcher.log in the lead's worktree, and the
-lead copies each one into docs/b2/blocked.md.
+Every entry goes to runs-local/b3/watcher.log in the lead's worktree, and the
+lead copies each one into docs/b3/blocked.md.
 """
 
 from __future__ import annotations
@@ -47,18 +47,18 @@ B1_DONE = SCRATCH / "b1-done"
 B1_CONSOLE = MAIN / "runs-local" / "set-1" / "B1.console"
 PHASE_CHECK = ["scripts/runs/phase-check.sh"]
 PHASE_ENV = {"PHASE": "B1", "SCRATCH": "runs-local/set-1"}
-STATE = ROOT / "runs-local" / "b2"
+STATE = ROOT / "runs-local" / "b3"
 LOG = STATE / "watcher.log"
 SESSION_FILE = STATE / "lead-session-id"
 STAGE_STOP = STATE / "stage-stop"
 TRANSCRIPTS = Path.home() / ".claude" / "projects"
 LAUNCH = Path(__file__).resolve().parent / "launch.py"
 TMUX = "/opt/homebrew/bin/tmux"
-LEAD_TMUX = "b2-lead"
+LEAD_TMUX = "b3-lead"
 # The same text as launch.py's NUDGE; a test keeps the two equal.
 NUDGE = (
-    "Watcher nudge: you look idle. Read docs/b2/board.md, docs/b2/audit-log.md "
-    "and docs/b2/blocked.md, then go on with the plan."
+    "Watcher nudge: you look idle. Read docs/b3/board.md, docs/b3/audit-log.md "
+    "and docs/b3/blocked.md, then go on with the plan."
 )
 TICK_S = 300
 IDLE_S = 1800

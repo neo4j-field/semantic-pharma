@@ -418,27 +418,36 @@ def is_operator(tok: str) -> bool:
     return bool(tok) and all(c in OPERATOR_CHARS for c in tok)
 
 
-def segments(command: str) -> list[list[str]]:
+def segments(command: str, keep_targets: bool = True) -> list[list[str]]:
     """Split a shell command into simple commands, keeping quoted text whole.
 
     Operators end a segment. The body of `sh -c '...'` or `eval '...'` is split
     again. A command that will not parse is split on whitespace and operators.
+    A redirect target is a segment of its own, unless keep_targets is false:
+    then the word right after a redirect operator is dropped and the command
+    goes on, as the shell runs it.
     """
     tokens = tokens_of(command)
     if tokens is None:
         return [piece.split() for piece in re.split(r"[;&|()<>\n]+", command)]
     out: list[list[str]] = [[]]
+    skip = False
     for i, tok in enumerate(tokens):
         nxt = tokens[i + 1] if i + 1 < len(tokens) else ""
+        if skip:
+            skip = False
+            continue
         if is_operator(tok):
-            out.append([])
+            skip = not keep_targets and bool(set(tok) & set("<>"))
+            if not skip or set(tok) - set("<>&"):
+                out.append([])
             continue
         if tok.isdigit() and nxt[:1] in {">", "<"}:
             continue
         body_next = bool(nxt) and opens_body(command_words(out[-1]), tok)
         out[-1].append(tok)
         if body_next:
-            out.extend(segments(nxt))
+            out.extend(segments(nxt, keep_targets))
             out.append([])
     return [seg for seg in out if seg]
 
@@ -1343,13 +1352,13 @@ def check_home_segment(raw: list[str], words: list[str], cwd: Path, home: Path) 
         block("a builder or reviewer deletes or renames no branch; the lead does that")
 
 
-def check_codex_script(raw: list[str], cwd: Path, redirects: list[Path]) -> None:
+def check_codex_script(raw: list[str]) -> None:
     """No run of codex-run.sh or codex-readcheck.sh, direct or through a shell.
 
     env and wrappers such as timeout are dropped, and so are a shell's options,
     so `env x.sh` and `bash -x x.sh` are seen. The body of `bash -c '...'` is a
-    segment of its own. A redirect target is a segment of its own too, and
-    writing one is no run.
+    segment of its own. raw comes from segments with no redirect targets, so
+    only the word right after a redirect operator counts as a write, never a run.
     """
     words = command_words(raw)
     args = raw[len(raw) - len(words) :]
@@ -1358,19 +1367,26 @@ def check_codex_script(raw: list[str], cwd: Path, redirects: list[Path]) -> None
         while args and args[0][:1] in {"-", "+"}:
             args = args[2:] if args[0] in SHELL_OPTS_WITH_VALUE else args[1:]
     script = args[0] if args else ""
-    if Path(script).name in CODEX_SCRIPTS and resolve(cwd, script) not in redirects:
+    if Path(script).name in CODEX_SCRIPTS:
         block("Codex does not run on b3, so the Codex scripts are refused")
 
 
-def check_bash(
-    command: str, cwd: Path, agent: str | None, home: Path | None = None
-) -> None:
+def check_whole(command: str, cwd: Path, agent: str | None, home: Path | None) -> None:
+    """The rules on the whole command: text, redirects, paths and Codex runs."""
     check_text(command, agent)
     redirects = redirect_paths(command, cwd)
     check_pinned([str(p) for p in redirects], cwd)
     if home is not None:
         check_inside(redirects, home, "a redirect to")
     check_named_paths(command, cwd, agent)
+    for raw in segments(command, keep_targets=False):
+        check_codex_script(raw)
+
+
+def check_bash(
+    command: str, cwd: Path, agent: str | None, home: Path | None = None
+) -> None:
+    check_whole(command, cwd, agent, home)
     for raw in segments(command):
         if any(SECRET_NAME.search(tok) for tok in raw):
             block("commands may not name .env, .envrc or .databrickscfg files")
@@ -1385,7 +1401,6 @@ def check_bash(
                 check_inside([cwd], home, "cd to")
             continue
         check_uv(raw, cwd)
-        check_codex_script(raw, cwd, redirects)
         if words[0] == "rm":
             check_rm(raw, words, cwd, agent, home)
         if home is not None:

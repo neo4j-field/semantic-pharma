@@ -1,10 +1,10 @@
-"""Preconditions every B2 live script checks before it loads credentials.
+"""Preconditions every B3 live script checks before it loads credentials.
 
 The guard hook checks the same rules from the command text. This module checks
 them again in code, because a hook sees only what a command line says:
 
 - the B1 done marker exists,
-- the script runs from the lead's worktree, on b2,
+- the script runs from the lead's worktree, on b3,
 - nothing under scripts/live/ has a local change.
 
 A live script calls require_ready() first and loads credentials only after it
@@ -19,8 +19,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 B1_DONE = ROOT.parent / f"{ROOT.name}-scratch" / "b1-done"
-LEAD_NAME = "semantic-pharma-b2"
-BRANCH = "b2"
+LEAD_NAME = "semantic-pharma-b3"
+BRANCH = "b3"
 
 
 def git(*args: str) -> str:
