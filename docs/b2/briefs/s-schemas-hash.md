@@ -38,9 +38,10 @@ tests/scripts/test_live_bench.py
 tests/conftest.py
 tests/pharma_eval/test_extract.py
 tests/pharma_eval/test_bench.py
+docs/pipeline.md
 ```
 
-`src/pharma_eval/scoring/` outside `cli.py` is for cuts only, except the rule 6 change in `extract.py`. `tests/pharma_eval/test_extract.py` was added at 2026-11-29T03:40Z, for rule 6's row only. `src/pharma_eval/agent/manifest.py` is not in the paths, because the brief needs no change there.
+`src/pharma_eval/scoring/` outside `cli.py` is for cuts only, except the rule 6 change in `extract.py`. `tests/pharma_eval/test_extract.py` was added at 2026-11-29T03:40Z, for rule 6's row only. `docs/pipeline.md` was added at 2026-11-29T03:39:22Z, after review round 1, for its extract, scores and report examples and its Schemas bullet only. `src/pharma_eval/agent/manifest.py` is not in the paths, because the brief needs no change there.
 
 ## Docs to update
 
