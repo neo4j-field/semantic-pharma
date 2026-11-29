@@ -15,13 +15,16 @@ from __future__ import annotations
 
 import argparse
 import sys
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import ExitStack, contextmanager
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
+from pydantic import BaseModel, Field, ValidationError
+
+from pharma_eval.agent import governance_check
 from pharma_eval.agent.arm_adapters import (
     configure_arm_d,
     neo4j_settings,
@@ -53,10 +56,6 @@ from pharma_eval.agent.fakes import (
     dry_run_catalog,
 )
 from pharma_eval.agent.genie import GenieAdapter, SdkGenieClient
-from pharma_eval.agent.governance_check import (
-    check_governance,
-    load_deployed_governance,
-)
 from pharma_eval.agent.llm import (
     AnthropicMessagesClient,
     Gateway,
@@ -68,7 +67,7 @@ from pharma_eval.agent.plan import Plan, RunSpec
 from pharma_eval.agent.registry import ToolHandler, ToolRegistry
 from pharma_eval.agent.runner import Runner
 from pharma_eval.agent.sql_backends import closing_backends, databricks_backend
-from pharma_eval.agent.sql_guard import SemanticFence, semantic_fence
+from pharma_eval.agent.sql_guard import semantic_fence
 from pharma_eval.questions import (
     Question,
     QuestionSet,
@@ -91,20 +90,32 @@ def _registries(
     arms: list[Arm],
     base: BaseTools,
     genie_handler: ToolHandler | None,
-    fence: SemanticFence | None = None,
 ) -> dict[Arm, ToolRegistry]:
     """One registry per arm, all on the same base tools and frozen comments.
 
-    The arms the fence lists get a run_sql that refuses the semantic layer. The fence
-    defaults to the one in policies.yaml.
+    The arms policies.yaml fences get a run_sql that refuses the semantic layer.
     """
-    fence = fence or semantic_fence()
+    fence = semantic_fence()
+    plain = ArmDeps(base, genie_handler)
+    fenced = ArmDeps(replace(base, fence=fence), genie_handler)
+    deps = {a: fenced if a in fence.arms else plain for a in arms}
+    return {arm: build_registry(arms_cfg[arm], deps[arm]) for arm in arms}
 
-    def deps(arm: Arm) -> ArmDeps:
-        arm_base = replace(base, fence=fence) if arm in fence.arms else base
-        return ArmDeps(base=arm_base, genie_handler=genie_handler)
 
-    return {arm: build_registry(arms_cfg[arm], deps(arm)) for arm in arms}
+class _LayerSnapshot(BaseModel, frozen=True, extra="ignore"):
+    layer_snapshot: str = Field(pattern="^sha256:")
+
+
+def read_layer_snapshot(arms: list[Arm], governance_sql: Path) -> str:
+    """Arm D's snapshot.json, in the layer whose sql/ holds governance_sql."""
+    if Arm.DATABRICKS not in arms:
+        return "none"
+    path = governance_sql.parent.parent / "snapshot.json"
+    try:
+        return _LayerSnapshot.model_validate_json(path.read_bytes()).layer_snapshot
+    except (OSError, ValidationError) as exc:
+        why = exc.strerror if isinstance(exc, OSError) else exc.errors()[0]["msg"]
+        raise ConfigError(f"cannot read layer_snapshot from {path}: {why}") from exc
 
 
 def _load_question_file(path: Path, *, holdout: bool) -> QuestionSet:
@@ -146,30 +157,21 @@ def run_needs(
     model through the AI Gateway, which signs in as no role.
     """
     question_roles = frozenset(roles)
-    needs: dict[Service, frozenset[Role]] = {Service.AI_GATEWAY: frozenset()}
-
-    def add(service: Service, service_roles: frozenset[Role]) -> None:
-        needs[service] = needs.get(service, frozenset()) | service_roles
-
+    needs = defaultdict(frozenset[Role], {Service.AI_GATEWAY: frozenset[Role]()})
     for arm in arms:
         for service in arm_services(arms_cfg[arm]):
-            add(service, question_roles)
+            needs[service] |= question_roles
         if arm is Arm.DATABRICKS:
-            add(Service.DATABRICKS_SQL, frozenset(Role))
+            needs[Service.DATABRICKS_SQL] |= frozenset(Role)
         elif arm is Arm.NEO4J:
-            add(Service.NEO4J, question_roles)
-    return needs
+            needs[Service.NEO4J] |= question_roles
+    return dict(needs)
 
 
 def print_record(record: RunRecord) -> None:
-    status = record.infra_error or (
-        CONTEXT_TOO_LONG if record.context_too_long else "ok"
-    )
-    print(
-        f"{record.run_id}: turns={record.model_turns} tools={record.tool_calls} "
-        f"cost=${record.cost_usd:.4f} {status}",
-        flush=True,
-    )
+    end = CONTEXT_TOO_LONG if record.context_too_long else "ok"
+    head = f"{record.run_id}: turns={record.model_turns} tools={record.tool_calls}"
+    print(f"{head} cost=${record.cost_usd:.4f} {record.infra_error or end}", flush=True)
 
 
 @contextmanager
@@ -195,9 +197,8 @@ def open_runner(
     manifest_hash = check_manifest(
         plan.manifest, harness, space, plan.holdout_dir, Path.cwd()
     )
-    dbx_roles = needs.get(Service.DATABRICKS_SQL, frozenset()) | needs.get(
-        Service.GENIE, frozenset()
-    )
+    dbx_roles = needs.get(Service.DATABRICKS_SQL, frozenset())
+    dbx_roles |= needs.get(Service.GENIE, frozenset())
     principals = resolve_application_ids(principals, roles=dbx_roles)
     dbx = databricks_backend(harness.databricks_endpoint())
     # Everything after the backend opens runs inside the stack, so a failed check
@@ -219,16 +220,16 @@ def open_runner(
             effort=harness.effort,
             thinking_display=harness.thinking_display,
         )
+        governance = Path(harness.governance_sql)
         if Arm.DATABRICKS in arms:
-            expected = load_deployed_governance(Path(harness.governance_sql))
-            check_governance(dbx, principals.values(), expected)
+            expected = governance_check.load_deployed_governance(governance)
+            governance_check.check_governance(dbx, principals.values(), expected)
             configure_arm_d(dbx)
         catalog = TableCatalog.load(catalog_path)
         base = BaseTools(catalog, dbx, harness.describe_sample_rows)
         if Arm.NEO4J in arms:
-            settings = neo4j_settings()
             as_of_date = date.fromisoformat(as_of) if as_of else None
-            stack.enter_context(neo_graph(settings, as_of_date))
+            stack.enter_context(neo_graph(neo4j_settings(), as_of_date))
         yield Runner(
             results_dir=Path("eval/results"),
             harness=harness,
@@ -238,6 +239,7 @@ def open_runner(
             llm=llm,
             as_of=as_of,
             manifest_hash=manifest_hash,
+            layer_snapshot=read_layer_snapshot(arms, governance),
         )
 
 
@@ -247,7 +249,6 @@ def cmd_dry_run(args: argparse.Namespace) -> int:
     arms_cfg = load_arms_config(args.config_dir / "arms.yaml")
     principals = load_principals(args.config_dir / "principals.yaml")
     qset = _load_question_file(args.questions, holdout=False)
-    question = qset.by_id(args.question_id)
     arms = [Arm(a) for a in args.arms]
     clock = FakeClock()
     adapter = GenieAdapter(
@@ -269,7 +270,7 @@ def cmd_dry_run(args: argparse.Namespace) -> int:
         as_of=qset.as_of,
         manifest_hash="dry-run",
     )
-    schedule = [RunSpec("dryrun", arm, question, 1) for arm in arms]
+    schedule = [RunSpec("dryrun", arm, qset.by_id(args.question_id), 1) for arm in arms]
     runner.run_all(schedule, on_record=print_record)
     records = read_runs(runner.runs_path)
     by_arm = Counter(r.arm.value for r in records)
