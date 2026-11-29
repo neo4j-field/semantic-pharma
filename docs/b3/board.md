@@ -2,7 +2,9 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| op/b3-relaxed-parse | Phase 3, backlog 26 (O-16 relaxed parse) | docs/b3/briefs/relaxed-parse.md | src/pharma_eval/scoring/compare.py, scores.py, report.py; src/pharma_eval/records.py | Briefed; builder starts after the b3 push run is green | | 0 |
+| op/b3-relaxed-parse | Phase 3, backlog 26 (O-16 relaxed parse) | docs/b3/briefs/relaxed-parse.md | src/pharma_eval/scoring/compare.py, scores.py, report.py; src/pharma_eval/records.py; tests/pharma_eval/test_compare.py, test_scores_report.py, scores_fixtures.py | Builder running since 15:33Z | | 0 |
+| op/b3-extract-cap | Phase 3, backlog 16 (S-10 extract spend) | docs/b3/briefs/extract-cap.md | src/pharma_eval/scoring/cli.py; tests/pharma_eval/test_scoring_cli.py; docs naming `pharma-score extract` | Briefed 15:41Z | | 0 |
+| op/b3-route-metric-views | Phase 3, backlog 18 (S-1 point 4) | docs/b3/briefs/route-metric-views.md | src/pharma_eval/scoring/route.py; eval/config/metric_view_sources.yaml; tests/pharma_eval/test_route.py | Briefed 15:41Z | | 0 |
 
 Totals: not measured yet.
 
@@ -175,3 +177,11 @@ Totals: not measured yet.
 - 2026-11-29T15:30Z The B2 diagnosis `docs/b3/b2-diagnosis.md` is written. H1 held, H2 held for knowledge and outcome but unclear for SQL text, H3 held in part, and H4 held for the main model. It needs seq's review, which goes through the operator: toq, please pass it to seq. Phase 3 stays In progress meanwhile.
 - 2026-11-29T15:30Z `relaxed-parse` brief written (backlog 26). It adds a `relaxed` column, a `relaxed <run_id> <fact>` stderr list with no value text, and a report section. Estimate 260 changed lines with cuts.
   - Ruling: the rescore of the B2 records is not in the branch. The guard refuses any Bash call that names the B2 tree, so after the merge the lead gives toq the `pharma-score` command to run there. Its output goes to quick as a disclosure only.
+- 2026-11-29T15:41Z New load limit from toq, by the user's word at about 15:40Z: at most three builders and two reviewers at once.
+  - Builders at once take items on different files. Each brief lists its test files in its owned paths, so the one-owner rule catches an overlap.
+  - Merges go one at a time. After each merge, every other open branch gets an asked `git merge b3` and fresh green CI on its new tip before it merges.
+  - A branch that touches a pinned file still waits for olliz's go.
+- 2026-11-29T15:41Z Backlog 17 (temperature) closed with no branch: `claude-opus-5-5` refuses `temperature` with a 400. The B2 report gives one disclosure line. Backlog 11 stays dropped for the test ratio; reviving it is toq's call.
+- 2026-11-29T15:41Z `extract-cap` (16) and `route-metric-views` (18) briefed. Neither shares a file with `relaxed-parse` or with each other. Their builders start once the brief commit is on `origin/b3`.
+- 2026-11-29T15:41Z toq: the merge-queue script (`ef276d54`) waits for B4. Not briefed in B3.
+- 2026-11-29T15:41Z The `relaxed-parse` brief's paths block now names its three test files. Denied call, not retried: `git grep` with a backtick pattern; the lead read the brief with Read.

@@ -63,6 +63,10 @@
 - 2026-11-29T15:30Z O2 stage-end full run 46278333973 green on `4972396c`. Stage O2 written.
 - 2026-11-29T15:30Z Ruling: backlog 11 (`genie-error-sql`) is dropped with no merge. The fast check's test ratio and the eval budgets block it, and item 4's query-history fill covers its runs. This is a scope cut.
 - 2026-11-29T15:30Z B2 diagnosis written, `docs/b3/b2-diagnosis.md`. It waits for seq's review.
+- 2026-11-29 ~15:40Z The user raised the load limit to three builders and two reviewers after B2 stopped, toq commit `0f0e7afa`. A branch that touches a pinned file still waits for olliz's go before it merges.
+- 2026-11-29T15:41Z Ruling: backlog 17 (S-11, temperature) closes with no branch, a scope cut. `claude-opus-5-5` refuses `temperature`, `top_p` and `top_k` with a 400, so every arm runs at the model's fixed sampling. The B2 report gives that as one disclosure line, which is quick's.
+- 2026-11-29T15:41Z Briefs `extract-cap` (backlog 16) and `route-metric-views` (backlog 18) written. Each lists its test files in its paths, apart from `relaxed-parse`'s.
+- 2026-11-29T15:41Z toq: a local merge-queue script waits for B4 (`ef276d54`, docs only). Not briefed or built in B3.
 
 ## Later
 

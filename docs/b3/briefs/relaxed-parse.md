@@ -36,7 +36,12 @@ src/pharma_eval/scoring/compare.py
 src/pharma_eval/scoring/scores.py
 src/pharma_eval/scoring/report.py
 src/pharma_eval/records.py
+tests/pharma_eval/test_compare.py
+tests/pharma_eval/test_scores_report.py
+tests/pharma_eval/scores_fixtures.py
 ```
+
+Added 2026-11-29T15:41Z: the three test files above are listed by name, so the one-owner rule sees them. `tests/pharma_eval/test_scoring_cli.py` belongs to `op/b3-extract-cap` and `tests/pharma_eval/test_route.py` to `op/b3-route-metric-views`. Do not touch either.
 
 Tests go in `tests/pharma_eval/`. Docs: the `compare.py` and `scores.py` module docstrings each get one clause on the relaxed reading and the `relaxed` column. No other doc.
 

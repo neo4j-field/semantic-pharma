@@ -30,9 +30,9 @@ BLK-2 cleared at the start of stage O2, so no item waits on it. "Open" means the
 | # | Item | Owner paths | Size | Test | Tag | Waits on |
 |---|---|---|---|---|---|---|
 | 15 | S-8: the arm D guard checks masks as well as row filters | `src/pharma_eval/agent/sql_guard.py`, `src/pharma_eval/agent/governance_check.py` | 100 | a query that reads a masked column is flagged | D | Open |
-| 16 | S-10: extract spend is charged to the cap in code, not added by hand | `src/pharma_eval/scoring/extract.py`, `src/pharma_eval/agent/cost.py` | 80 | an extract call's cost counts toward the cap; over the cap refuses | D | Open |
-| 17 | S-11: the model temperature is set and recorded | `src/pharma_eval/agent/llm.py`, `src/pharma_eval/agent/config.py` | 40 | the request carries the configured temperature; the record holds it | D | Open |
-| 18 | S-1 point 4: `route.py` reads a committed metric view to source table map, so a metric view read counts as its source tables | `src/pharma_eval/scoring/route.py`, a data file under `eval/config/` | 120 | a metric view read scores as its sources; a test checks the map against the metric view YAML | D | Open |
+| 16 | S-10: extract spend is charged to the cap in code, not added by hand | `src/pharma_eval/scoring/extract.py`, `src/pharma_eval/agent/cost.py` | 80 | an extract call's cost counts toward the cap; over the cap refuses | D | In `extract-cap`, briefed 2026-11-29T15:41Z; owns `src/pharma_eval/scoring/cli.py`, as `extract` lives there |
+| 17 | S-11: the model temperature is set and recorded | `src/pharma_eval/agent/llm.py`, `src/pharma_eval/agent/config.py` | 40 | the request carries the configured temperature; the record holds it | D | Closed 2026-11-29T15:41Z, no branch: `claude-opus-5-5` refuses `temperature` with a 400; the B2 report gives one disclosure line |
+| 18 | S-1 point 4: `route.py` reads a committed metric view to source table map, so a metric view read counts as its source tables | `src/pharma_eval/scoring/route.py`, a data file under `eval/config/` | 120 | a metric view read scores as its sources; a test checks the map against the metric view YAML | D | In `route-metric-views`, briefed 2026-11-29T15:41Z |
 | 19 | Open gaps 1 to 6 (roles, teams, "our packs" scope, platforms, `warehouse_metadata` for 4 tables, standards), in both layers | `semantic/` knowledge YAML for both arms | 300, maybe two branches | the item parity test covers each new item in both arms | | Open; layer content, so it lands before any Phase 4 deploy, never on a live B2 layer |
 
 ## B2 reviewer notes
