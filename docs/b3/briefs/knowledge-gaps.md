@@ -1,6 +1,6 @@
 # Brief: knowledge-gaps
 
-Branch `op/b3-knowledge-gaps`. Track: Phase 3, backlog item 19, the "Pretag gaps" item of `docs/plans/b3-plan.md`. The lead wrote this brief at 2026-11-29T19:41Z. **olliz gives it a quick design review and a `semantic` budget go before the builder starts.** The builder starts only after `uc-context`, `eval-budget-3` and `new-arms` merge into `b3`.
+Branch `op/b3-knowledge-gaps`. Track: Phase 3, backlog item 19, the "Pretag gaps" item of `docs/plans/b3-plan.md`. The lead wrote this brief at 2026-11-29T19:41Z. **HELD, 2026-11-29T20:25Z, by olliz's ruling. No builder starts in B3.** It changes both layers, so the compiled layer would no longer match what is deployed until a redeploy, and every redeploy waits for After B3. Untuned D must stay the B2 layer as deployed. Backlog item 19 moves into the tuned layer plan, with its redeploy After B3. For A6, K's text leaves out the `open_gaps` items instead, in `new-arms`. The text below stays as the starting point for that later work.
 
 ## Goal
 

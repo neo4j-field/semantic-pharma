@@ -1,6 +1,6 @@
 # Brief: new-arms
 
-Branch `op/b3-new-arms`. Track: Phase 4, the "Harness code" item of `docs/plans/b3-plan.md`, for the arms in `docs/b3/benchmark-design.md`. The lead wrote this brief at 2026-11-29T19:35Z. **olliz gives it a quick design review before the builder starts.** The builder starts only after `uc-context` and `eval-budget-3` merge into `b3`.
+Branch `op/b3-new-arms`. Track: Phase 4, the "Harness code" item of `docs/plans/b3-plan.md`, for the arms in `docs/b3/benchmark-design.md`. The lead wrote this brief at 2026-11-29T19:35Z. olliz gave GO at 20:25Z, with MUST A (rule 4) and MUST B (rule 2) and SHOULDs C (Report) and D (rule 3) folded in below. The builder starts after `uc-context` merges into `b3`. `eval-budget-3` is not needed, so see Budget.
 
 ## Goal
 
@@ -24,16 +24,25 @@ Each new arm then passes an offline dry run on both models. The scoring and repo
    - **G:** prompt `genie`, with `genie_ask` only and `base_tools: false`.
    - **R:** prompt `graph`, with N's three tools only and `base_tools: false`.
    - **Tuned file:** `eval/config/tuned-d/arms.yaml` is removed, because T replaces it. The tuned test in `tests/pharma_semantic_databricks/test_tools.py` now checks that T's tools are D's tools plus `uc_get_context`, in the same order.
-   - **B2 arms unchanged:** The base-file sha256 pin in that test changes, because the file changes. In its place, the test pins the system prompt sha256 of W, D and N, each rendered from the new file, to constants taken at your `b3` base. The arms' prompts are what B2 ran, so they must not move.
+   - **B2 arms unchanged:** The base-file sha256 pin in that test changes, because the file changes. In its place, the test pins two things to constants taken at your `b3` base, for each of W, D and N:
+     - the system prompt sha256, rendered from the new file;
+     - the whole arm entry as loaded, as the sha256 of its canonical JSON (`json.dumps(..., sort_keys=True)` of the loaded entry). This covers the tool list, its order and every other field, not only the prompt. A new field such as `base_tools` must leave these three hashes as they were at the base, so take care how its default appears in the dump.
+     The arms are what B2 ran, so none of this may move.
 3. **No base tools for G and R:** `ArmConfig` gets `base_tools: bool = True`, read from `arms.yaml`.
    - With `false`, `build_registry` registers only the arm's own tools, and the prompt's tool paragraph lists only them.
    - `arm_services` adds `DATABRICKS_SQL` for the base tools only when the arm has them. So R needs no SQL service.
-   - **Test:** One table-driven test covers all 7 arms. It checks each registry's tool names and each arm's services.
+   - **Test:** One table-driven test covers all 7 arms. It checks each registry's tool names and each arm's services. It also checks that G's and R's rendered prompts name no tool their registry lacks.
 4. **K's knowledge text:** K's system prompt is W's prompt with one fixed header line and the knowledge text, placed after the tool paragraph and before the final answer block.
    - **What the text holds:** It holds each YAML file that `load_knowledge()` reads, in sorted path order, each under a `# <file name>` line.
    - **How it is made:** Each file is read with `yaml.safe_load` and written back with `yaml.safe_dump(sort_keys=False)`. This drops the comments. The keys `implementation_note` and `auditor_flags` are removed wherever they appear. The policy file says neither arm compiles or returns those keys, so the text holds only what both layers serve.
+   - **The open gaps are left out:** K's text also leaves out each item that a layer does not serve yet. One named constant in `src/pharma_eval/agent/prompts.py` holds the fnmatch patterns of those items, as `<field>:<key>` ids in the form the item parity test builds from `load_knowledge()`. Today they are the 8 distinct patterns in `open_gaps` in `tests/pharma_semantic_databricks/knowledge_parity/item_parity.yaml`: the four `platforms`, `roles`, `standards` and `teams` wildcards and four `warehouse_metadata` tables. An item that matches a pattern is dropped whole from K's text. A table key in the YAML file holds a `${...}` catalog placeholder, so match it the way `load_knowledge()` resolves it.
    - **Hash:** K's records carry `layer_snapshot` = `"sha256:"` plus the sha256 of the text. The pre-registration names this hash.
-   - **Test:** It checks three things. Every policy `text` from `load_knowledge()` appears in K's prompt. No `implementation_note` or `auditor_flags` value appears. Two renders give the same hash.
+   - **Test:** It checks five things.
+     - Every policy `text` from `load_knowledge()` appears in K's prompt.
+     - No `implementation_note` or `auditor_flags` value appears.
+     - The constant equals the set of `pattern` values in `item_parity.yaml`'s `open_gaps`, so the two cannot drift. When backlog 19 lands later, both empty together.
+     - No main text of an excluded item appears in K's prompt. The main text field of each kind is in that file's `main_text`.
+     - Two renders give the same hash.
 5. **K is fenced like W:** `auditor_flags.arms` in `semantic/shared/knowledge/policies.yaml` becomes `[W, N, K]`. K's `run_sql` then refuses the semantic catalog, as W's does.
    - **Test:** The test runs K's `run_sql` on a statement that names the semantic catalog and checks that it is refused.
    - **No layer change:** This is the only knowledge edit. See Report.
@@ -80,21 +89,22 @@ tests/pharma_semantic_databricks/test_tools.py
 ## Report
 
 - **No layer change, proven:** Run `compile_all` for the D layer and the N layer once on your `b3` base and once on your tip, each into folders in scratch. Diff them once. State that the output is byte-identical. If it is not, stop and report, because the `policies.yaml` edit must not reach either layer.
+- **No scoring change, proven:** Find the archived B2 scoring replay test, run it alone by its pytest node id, and give that node id and its result. This shows the `policies.yaml` edit does not reach scoring.
 - **Lines:** Give the `eval` source and test counts, and the test ratio, from the fast check.
 - **K's text:** Give the text's size in characters and its hash. Give no part of the text itself.
 
 ## Budget
 
-size estimate: 260 changed lines.
+size estimate: 285 changed lines.
 
 | Part | Estimate | With the 25% margin |
 |---|---|---|
-| `eval` source: the enum and arm sets +8, `base_tools` +5, K's text and prompt +20, the per-arm setup +15, `--harness` +4 | +52 | +65 |
-| `eval` tests: rules 1 to 7, each table-driven | +62 | +78 |
-| `semantic` tests: the moved tuned test and the prompt pins, warn-only | +15 | +20 |
+| `eval` source: the enum and arm sets +8, `base_tools` +5, K's text and prompt +20, the open gaps filter +8, the per-arm setup +15, `--harness` +4 | +60 | +75 |
+| `eval` tests: rules 1 to 7, each table-driven, with the gap checks | +70 | +87 |
+| `semantic` tests: the moved tuned test and the prompt and entry pins, warn-only | +20 | +25 |
 | YAML and JSON, not counted | +40 | +40 |
 
-- **Budget:** `eval-budget-3` raises the `eval` budget for this branch only. Source must not pass the number it sets.
+- **Budget:** The `eval` budget stays `(8557, 7922)`. olliz ruled that this branch may use the headroom the four metric branches left, about 85 source and 187 test lines at the `b3` count. If `eval` source passes 8557 or tests pass 7922, stop and report the counts. Do not touch `scripts/b2/fast_checks.py`.
 - **Ratio:** The 1.2 test ratio applies. Keep the tests table-driven. If the ratio still fails, do not cut tests to fit. Report the counts, and the lead takes them to olliz.
 
 ## Rulings already made
@@ -103,7 +113,8 @@ size estimate: 260 changed lines.
 - **Arm letters:** The new arms are `T`, `K`, `G` and `R`, so run ids keep one letter for each arm.
 - **Same prompt base:** All 7 arms use B2's `BASE_TEMPLATE` and final answer block, as the design file says. G and R get no new prompt wording beyond their tool paragraph.
 - **The lead's call on K's layer snapshot:** It reuses `layer_snapshot`, so the hash needs no new record field.
-- **K and the open gaps:** K's text is the whole knowledge. Neither layer serves the 16 `open_gaps` pairs in the item parity file yet. `knowledge-gaps`, backlog item 19, fixes that after this branch and before the scored batch, so K's text then matches what both layers hold. Do not filter K's text for the gaps.
+- **K and the open gaps (olliz MUST A, 20:25Z):** K gets what both layers serve today, so K's text leaves out the `open_gaps` items, as rule 4 says. Backlog item 19 moves into the tuned layer plan, with its redeploy After B3. That replaces the earlier ruling not to filter K's text.
+- **B2 arms pinned whole (olliz MUST B, 20:25Z):** Rule 2 pins each W, D and N entry and its prompt.
 - **Out of scope:** These belong to later briefs:
   - the scoring and report rows;
   - the arm mapping in `pharma_eval.scoring` (`context.py`, `route.py`, `scoring_files.py`, `report.py`);

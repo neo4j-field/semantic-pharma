@@ -1,6 +1,6 @@
 # Brief: eval-budget-3
 
-Branch `op/b3-eval-budget-3`. Track: Phase 4, process upkeep for `new-arms`. The lead wrote this brief at 2026-11-29T19:35Z. **It needs olliz's go twice: on the numbers before the builder starts, and on the merge after review.**
+Branch `op/b3-eval-budget-3`. Track: Phase 4, process upkeep for `new-arms`. The lead wrote this brief at 2026-11-29T19:35Z. **NOT NEEDED, 2026-11-29T20:25Z, by olliz's ruling. No builder starts.** `new-arms` uses the headroom left on `(8557, 7922)`, about 85 source and 187 test lines, and stops and reports if it goes over. The `semantic` raise fell away when `knowledge-gaps` was held.
 
 ## Goal
 
