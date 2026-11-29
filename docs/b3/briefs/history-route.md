@@ -35,8 +35,12 @@ src/pharma_eval/scoring/scores.py
 src/pharma_eval/scoring/auditor.py
 src/pharma_eval/scoring/audit_evidence.py
 src/pharma_eval/scoring/scoring_files.py
+src/pharma_eval/scoring/audit_history.py
+src/pharma_eval/scoring/route.py
 tests/fixtures/scoring/
 ```
+
+`audit_history.py` and `route.py` were added at 13:34Z for cuts that pay for lines only. They take no new behavior.
 
 Tests go in an existing `tests/pharma_eval/` scores or route test file. Docs: the `cli.py` module docstring's `scores` usage line, and the `--query-history-csv` help, which `audit` and `scores` should share. No other doc changes.
 
@@ -63,6 +67,12 @@ size estimate: 240 changed lines, counting the cuts that pay for the new lines.
   - Do not pack unrelated constants onto one line just to save lines.
   - List each cut in your report, with its file and what it was.
   - If you cannot reach CLEAN without changing behavior, stop and report.
+- **Budget ruling, 2026-11-29T13:34Z:** the first tip, `59e82e4d`, came in at +21 source and +41 test lines. There is no budget exception, because the budgets are pinned. The builder may also make these cuts:
+  - **Docstrings:** shorten a docstring or comment in an owned file when it only restates what the code says. A docstring that states a rule, a unit, an order or a reason keeps that meaning. "No other doc changes" covers doc files, not this.
+  - **Restructures:** the two the builder named, the `SAMPLE_TOOLS` guard in `notes` and the `_exposed` loop, when behavior is the same.
+  - **More files:** behavior-preserving cuts in `audit_history.py` and `route.py`, and in their test files, `test_audit_history.py`, `test_auditor.py` and `test_route.py`.
+  - **Tests:** fold existing cases of one rule into a table, in the test files above or `test_scores_report.py`. Each folded case keeps what it checked.
+  - **Not allowed:** do not copy the `genie_missing` predicate back inline. Avoid `# noqa: PLR0913` if a smaller signature does the same job, such as one argument that carries the filled statements; otherwise keep it and name it in the report.
 - **Size stop line:** the size estimate counts the cuts. Stop and report only if the diff passes 400 changed lines.
 - Do not `git merge b3` unless the lead asks. If the lead asks, its message names the `ci_wait.py` option to use.
 
