@@ -2,7 +2,7 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| wp/r-extract-sample | R, B-9 | docs/b2/briefs/r-extract-sample.md | src/pharma_eval/scoring/ except auditor.py and report.py, eval/config/sonnet/harness.yaml, docs/pipeline.md, docs/runbooks/eval-and-teardown.md | split at 00:54Z: it lost the mypy fix and table 15, which return to b2 versions. It is building again, not pushed | | 0 |
+| wp/r-extract-sample | R, B-9 | docs/b2/briefs/r-extract-sample.md | src/pharma_eval/scoring/ except auditor.py and report.py, eval/config/sonnet/harness.yaml, docs/pipeline.md, docs/runbooks/eval-and-teardown.md | MERGED 01:13Z at b2 9cdf4ed, CI on b2 pending | 7a88ae0 | 0 |
 | wp/r-report-tables | R, B-9 and C-12 | docs/b2/briefs/r-report-tables.md | src/pharma_eval/scoring/report.py, src/pharma_eval/scoring/cli.py, src/pharma_eval/scoring/answer_schema.py, eval/plans/c12.yaml | waits for r-extract-sample, which owns scoring/, and for r-run-sections, which sets the per-section cap and the b2.yaml test | | 0 |
 | wp/r-run-sections | R, C-9 to C-11 | docs/b2/briefs/r-run-sections.md | src/pharma_eval/agent/plan.py, src/pharma_eval/bench.py, eval/plans/b2.yaml, docs/pipeline.md, docs/runbooks/eval-and-teardown.md | building, 01:07Z | | 0 |
 | wp/r-plan-harness | R, C-12 | docs/b2/briefs/r-plan-harness.md | src/pharma_eval/agent/plan.py, src/pharma_eval/agent/cli.py, src/pharma_eval/bench.py, tests/scripts/test_question_set.py | MERGED 01:07Z at b2 20dd97d | 6f7d2e5 | 0 |
