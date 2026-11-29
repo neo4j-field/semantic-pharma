@@ -1,16 +1,13 @@
 """System prompts, ported from experiment 1 inputs/agent_prompts.py.
 
-The prompts follow the design's one prompt shape. Every arm renders the same
-opening, then its tool paragraph, then the same final-answer section. The tool
-paragraph lists each tool the arm has, one per line, with the description the model
-sees for it. The tool names come from eval/config/arms.yaml, as the run's registries
-do. Changes from the original:
+The prompts follow the design's one prompt shape. Each arm's tool paragraph names
+its tools from eval/config/arms.yaml, with the description the model sees for each.
+Changes from the original:
 - Snowflake becomes Databricks, and the Fabric Warehouse becomes a Fabric Lakehouse
   that Databricks reads as the federated catalog supply_demo. Both catalogs are
   reached through the one SQL tool, so the prompt no longer rules out a
   cross-database join.
-- No arm is gated. Every arm declines a restricted request and offers the compliant
-  alternative.
+- No arm is gated, and every arm declines a restricted request.
 - Arm N drops the sentence about saving answers to memory unless memory writes are
   turned on, so replicates cannot read each other's answers.
 """
@@ -21,7 +18,7 @@ from pathlib import Path
 
 from pharma_eval.agent.arm_tools import tool_shape
 from pharma_eval.agent.config import load_arms_config
-from pharma_eval.records import Arm, Role
+from pharma_eval.records import Role
 from pharma_semantic.shared.cli_common import DEFAULT_CONFIG
 from pharma_semantic.shared.tool_contract import BASE_TOOL_SCHEMAS, ROW_LIMIT, TIMEOUT_S
 from pharma_settings.resources import ResourceNames
@@ -80,10 +77,3 @@ def system_prompt(
 def user_message(role: Role, question: str) -> str:
     """The first user turn: the requester's role and the question together."""
     return f"Requester role: {role.value}\n\nQuestion: {question}"
-
-
-ARM_PROMPTS = {
-    Arm.WAREHOUSE: "warehouse",
-    Arm.DATABRICKS: "databricks",
-    Arm.NEO4J: "neo4j",
-}
