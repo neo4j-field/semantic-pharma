@@ -2,7 +2,8 @@
 
 The adapter starts a conversation in the Genie space as the run's principal, polls
 the message with exponential backoff until it reaches a terminal state or the overall
-timeout, and returns the answer text, the generated SQL and a row sample.
+timeout, and returns the answer text, the generated SQL and a row sample. A failed
+result fetch returns an error that keeps the SQL in meta.sql.
 
 The tool takes the requester role. The adapter checks it against the roles in
 org.yaml and puts it on the first line of the question, so Genie can apply the
@@ -271,16 +272,21 @@ class GenieAdapter:
         statements: list[SqlStatement] = []
         sample: GenieRows | None = None
         for query in state.queries:
-            rows = client.get_query_result(
-                self.space_id,
-                state.conversation_id,
-                state.message_id,
-                query.attachment_id,
-            )
-            count = rows.row_count if rows.row_count is not None else len(rows.rows)
             stamp = StatementStamp(
                 Platform.DATABRICKS, query.sql, principal.name, started_at
             )
+            try:
+                rows = client.get_query_result(
+                    self.space_id,
+                    state.conversation_id,
+                    state.message_id,
+                    query.attachment_id,
+                )
+            except GenieError as exc:
+                statements.append(stamp.failed(str(exc)))
+                meta = ToolMeta(platform=Platform.DATABRICKS, sql=statements)
+                return ToolResult(result=None, meta=meta, error=str(exc))
+            count = rows.row_count if rows.row_count is not None else len(rows.rows)
             statements.append(stamp.ok(count))
             if sample is None:
                 sample = rows
