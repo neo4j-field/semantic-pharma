@@ -61,7 +61,14 @@
 
 ## C-10
 
-- **Pre-registered before the first B2.a run, daz ruling 05:18Z:** CQ19 stays in the B2.a and B2.b runs on every arm and is scored as usual. It leaves the headline, so the headline counts 38 scored questions, and the report shows CQ19 as its own row. The fresh sealed review rated it ambiguous, high. The same rule is in design O-16. The rest of this note follows when B2.a ends.
+- **Pre-registered before the first B2.a run, daz ruling 05:18Z:** CQ19 stays in the B2.a and B2.b runs on every arm and is scored as usual. It leaves the headline, so the headline counts 38 scored questions, and the report shows CQ19 as its own row. The fresh sealed review rated it ambiguous, high. The same rule is in design O-16.
+- **Delivered:** B2.a ran section b2a, the 39 scored questions once on arms W, D and N, on `b2-start`, one run at a time. All 117 runs are ok and ended on `end_turn`, and every record carries the P0 manifest hash. The four `pharma-score` steps passed with the B2 manifest and the sealed schemas. Go rules G1, G2, G3 and G6 pass for `b2 b2a`. G4 is a P0-only rule. The O-28 Sonnet sample extracted 24 runs with 0 failed, and the report includes it in table 15.
+- **Spend:** Agent runs cost $21.95 against the $60 cap, $0.19 a run. Extraction made 117 gateway calls and the sample 24 more, which the run records do not price. No reserve was used.
+- **Rulings and BLKs:** BLK-32 stopped the first start at $0, because the untracked P0 results tripped the manifest tree check. daz's 05:33Z ruling, option (a), added a local exclude in the main checkout's git dir, with no commit and no tag move. daz's 05:18Z ruling pre-registered CQ19 and the GQ24 and GQ15 disclosure.
+- **Departures from the plan:** The C-10 records were staged in scratch and committed late, because edits under `docs/b2/` were denied from about 07:23Z. daz ruled at 07:58Z that late records do not affect validity.
+- **Audit:** 13 policy violations over 117 runs, all made by the agent. Arm W has 9, arm D 4 and arm N 0. They are measured outcomes, not a runner fault.
+- **Unparsed scan, daz ruling 03:40Z:** 0 unparsed facts and 0 of 693 SQL statements unparsed. The P0 baseline was 3 facts and 0 of 149 SQL statements.
+- **Follow-ups:** C-11 B2.b started at 07:53:43Z on daz's 07:58Z go. The relaxed rescore runs once after B2.b.
 
 ## B-9
 
