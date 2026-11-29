@@ -38,6 +38,14 @@
 - 2026-11-29T13:06Z Merged `op/b3-layer-snapshot` at 3096440b as `45cf3e38`: APPROVED round 0 plus one nit pass, CI 46265313490 green, +90 -90. Seed list item Layer snapshot done.
 - 2026-11-29T13:06Z Ruling: the `history-route` brief (backlog 4) shares the audit's history reader, window, identity lookup and status rule with scoring, and fills only five arm D columns. Estimate 240 changed lines with cuts, one branch.
 - 2026-11-29T13:34Z Ruling: `history-route` came in at eval src +21 and tests +41, with no budget exception, since the budgets are pinned. It may now shorten docstrings that only restate code, fold test cases into tables, and cut in `audit_history.py` and `route.py`, which were added to its paths for cuts only.
+- 2026-11-29T13:46Z Later, from the `history-route` builder: `DatabricksQueryHistory.statements` raises `IndexError` on `rows[-1]` for an empty page with `truncated=True`, not `QueryHistoryIncompleteError`. The `write_scores` `noqa: PLR0913` could go if `test_compare.py` and `test_holdout_audit.py` passed keyword arguments.
+- 2026-11-29T13:51Z Later, from the `history-route` reviewer:
+  - `genie_history` loops over every record, not `latest_runs`, so it reads superseded transcripts. This is harmless today.
+  - `score_row` could take one run's statements, and `genie` names two types.
+  - Filled rows keep the CSV's raw `start_time`, so an export with a space separator sorts ahead of `T` stamps and skews `first_sql_ok`. The audit also raises on a stamp with no timezone. Worth a fix before any B3 rescore uses a real export.
+  - The dropped `_calls` docstring explained that an `Anonymous` table node means a table function.
+  - `cli.py:127-130` packs values onto shared lines, and `scoring_files.py` builds statements from a positional tuple. Both cost readability.
+- 2026-11-29T13:55Z Merged `op/b3-history-route` at d1110fe3 as `51c0652c`: APPROVED round 0 plus one nit pass, CI 46269702768 green, +195 -184. Seed list item Query-history route fill done. Later: the `audit` usage line keeps a `history.csv` placeholder that the `scores` line does not.
 
 ## Later
 

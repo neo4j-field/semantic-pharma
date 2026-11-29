@@ -2,7 +2,7 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| op/b3-history-route | Phase 3, backlog 4 (Query-history route fill) | docs/b3/briefs/history-route.md | src/pharma_eval/scoring/cli.py, scores.py, auditor.py, audit_evidence.py, scoring_files.py; tests/fixtures/scoring/ | builder started | - | 0 |
+| op/b3-report-wording | Phase 3, backlog 5 (Report wording) | docs/b3/briefs/report-wording.md | src/pharma_eval/scoring/report.py | builder started | - | 0 |
 
 Totals: not measured yet.
 
@@ -80,3 +80,17 @@ Totals: not measured yet.
   - Test cases may be folded into tables.
   - No inline copy of the predicate. Avoid `noqa: PLR0913` if a smaller signature works.
   - The brief is amended and pushed. Sent back; not a fix round.
+- 2026-11-29T13:46Z `history-route` returned at `2c0cfce6`, after the asked `git merge b3` (`536fe990`) and two cut commits.
+  - Fast check CLEAN: eval src net 0, tests net -1, +195 -184 = 379 changed lines, under the 400 limit.
+  - The builder's CI run is 46268977840. My return check is running with `--reviewed 2c0cfce6`.
+  - One denied call: the guard refused `git grep ... eval -- .fast-checks.txt` for its bare `eval` argument. The builder did not retry it; it read the file with Read. Logged as a finding.
+  - `# noqa: PLR0913` is kept on `write_scores`, because two callers outside the fence pass 5 positional arguments.
+- 2026-11-29T13:51Z `history-route` APPROVED round 0 at `2c0cfce6`, with two nits:
+  - the `run_history` docstring's window misses `latency_s`;
+  - the `scores` usage line lost its required arguments.
+  - The reviewer also agreed the noqa stays. Nit pass sent with `--checked 2c0cfce6`. Reviewer worktree removed.
+- 2026-11-29T13:55Z The `history-route` nit pass is APPROVED at `d1110fe3`: return check ok, CI 46269702768 green, no pinned path. Merged as `51c0652c`, worktrees and branch removed.
+- 2026-11-29T13:55Z `report-wording` brief written (backlog 5).
+  - The rendered report says "percent", not "%".
+  - The `PARTIAL` and `D_NOTE` notes give a count of a total and say why, with the same counts.
+  - Wording only, with no percent helper. Estimate 90 changed lines with cuts.
