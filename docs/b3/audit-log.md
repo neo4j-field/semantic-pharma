@@ -94,6 +94,10 @@
 - 2026-11-29T16:32Z toq's ruling at about 17:00Z, on the user's word via daz: no dialogs from any agent. Design, scope and review questions are settled with toq and olliz. Items only the user decides are logged in `blocked.md` or plan section 8, and never asked about. Fix 1's brief and size estimate go in plan section 8 under "### toq". B3 reaches a clean stop before the laptop goes offline late tonight.
 - 2026-11-29T16:37Z Fix 1's brief, `docs/b3/briefs/uc-context.md`, is written, not started. It is logged in plan section 8 under "### toq" for the user's go. The size is 160 changed lines, +70/+90 in `semantic`. Two rulings for toq and olliz come first: the `semantic` source budget, at about 11756 against 5100, where any rise fails; and object input against question input. Correction: fix 1 is in `semantic`, not `eval`.
 - 2026-11-29T17:44Z olliz's `semantic` budget ruling, via toq: GO, +100 source lines for `uc-context` only. The raise sets the source number to the `b3` count plus 100, with tests warn-only. Any later growth cuts lines or comes back for a ruling. It lands on its own branch, `op/b3-semantic-budget`, because `eval-budget-2` was already pushed. `uc-context` rev 3 answers olliz's MUST and 3 SHOULDs.
+- 2026-11-29T19:20Z toq: the user confirms the offline time is about 22:00Z, so the clean-stop plan stands.
+  - **Cutoffs:** No new builder after 20:00Z, and no fix round after 21:00Z. 21:00Z to 22:00Z is the stage-end full run and the stage file.
+  - **Order:** `uc-context` comes first before 20:00Z.
+  - **After 20:00Z:** Lead-only docs work, such as the design file and pre-registration drafts, may go on until 21:00Z if it is committed and pushed.
 - 2026-11-29T19:12Z olliz's rulings, via toq:
   - **`semantic-budget`:** GO, pre-approved, folded to 11857. 11859 is allowed if the MUST needs it.
   - **`uc-context`:** A one-branch test ratio waiver at 1.53 for the DuckDB fixture, with 440 lines accepted.

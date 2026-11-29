@@ -19,7 +19,10 @@ Totals after `drift-sections`, about 8196 `eval` source and 7536 tests, from the
 
 Totals at `43f99288`, from `wc -l`: `eval` source 8119 of 8330, tests 7450 of 7790. After the pair, about 8152 and 7480. After the `3579801b` pair, which added +42 source and +44 test lines in `eval`, about 8194 and 7524, with about 136 and 266 lines of headroom.
 
-**What is left, 17:24Z:** No builder or reviewer is out, and `b3` CI is green on `680f880f`. Nothing is runnable until olliz rules. `eval-budget-2` (tip `9d39f878`) waits for olliz's merge go, and the metric branches follow it. Fix 1 `uc-context` revision 3 and its `semantic-budget` branch wait for olliz's re-look (17:44Z). All three metric briefs are written: `context-cost` (17:28Z), `context-ratios` (17:34Z) and `context-precision` (17:38Z). They run in that order, since they share files, and the first starts as soon as the budget merges. No new builder starts after 20:00Z.
+**What is left, 19:20Z:**
+- **Merged:** `eval-budget-2`, the three metric branches, `stage-mypy-1` and `semantic-budget` (`c659f5e2`).
+- **In flight:** `uc-context`, the only open branch, at `4cc3533f`. It is under review, and its CI run 46300115564 is running. The merge needs APPROVED, and the only failure must be the waived ratio line.
+- **Clean stop (toq, 19:20Z):** The offline time is about 22:00Z. No new builder starts after 20:00Z, and no fix round after 21:00Z. 21:00Z to 22:00Z is the stage-end full run and the O4 stage file. Lead-only docs work may go on until 21:00Z if it is committed and pushed. A builder still out at a cutoff commits, pushes and stops.
 
 **Earlier, for tonight's clean stop (16:52Z):** The O3 stage end is written in `docs/b3/stages/stage-O3.md`, and full run 46286131131 on `bee0d30c` is green. No builder or reviewer is out. `lenient-wire` and `parse-compare` merged in `3579801b`. The metric branches `context-cost`, `context-ratios` and `context-precision` wait on the `eval` budget ask. Item 19 is not briefed. In Phase 4, fix 1's brief `uc-context` is in plan section 8 for the user's go. It also needs a `semantic` budget ruling and an input-form ruling from toq and olliz. The diagnosis waits for seq. See the 16:32Z calls below.
 
