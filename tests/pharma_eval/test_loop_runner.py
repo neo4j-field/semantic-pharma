@@ -88,20 +88,17 @@ def test_every_arm_prompt_has_one_shape_with_date_and_role(root: Path) -> None:
     assert all(f"\nTools:{tools}\n\n" in prompt for prompt, tools in prompts)
     [shell] = {prompt.replace(tools, "", 1) for prompt, tools in prompts}
     assert shell.endswith(FINAL_ANSWER) and shell.count("Finish with") == 1
-    for text in (
-        "2031-01-15",
-        "pharma_demo",
-        "supply_demo.dbo",
-        "compliant alternative",
-    ):
-        assert text in shell
+    assert all(t in shell for t in ("2031-01-15", "pharma_demo", "supply_demo.dbo"))
+    assert "decline it and offer the compliant alternative" in shell
     whole = "".join(prompt for prompt, _ in prompts)
     assert "T-SQL" not in whole and "no cross-database join" not in whole
     message = user_message(Role.FIELD_SALES, "What is X?")
     assert "FIELD_SALES" in message and "What is X?" in message
 
 
-@pytest.mark.parametrize("word", "start first prefer only before carefully".split())
+@pytest.mark.parametrize(
+    "word", ["start", "first", "prefer", "only", "before", "carefully"]
+)
 def test_no_tool_paragraph_holds_a_hint_word(root: Path, word: str) -> None:
     words = " ".join(tools for _, tools in _arm_prompts(root)).lower().split()
     assert word not in {w.strip(".,:;()") for w in words}
