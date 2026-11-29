@@ -452,3 +452,18 @@ def test_readcheck_only_warns_on_names(base: Path) -> None:
     assert "names question-author" in out
     assert f"duck-1.log: {base}/other.sql" in out
     assert out.endswith("WARNED: 2 reads in 2 files\n")
+
+
+@pytest.mark.parametrize("name", ["codex-run.sh", "codex-readcheck.sh"])
+@pytest.mark.parametrize("tree", ["semantic-pharma-b3", "semantic-pharma-b3-wp/x"])
+def test_the_codex_scripts_refuse_to_run_from_a_b3_tree(
+    tmp_path: Path, name: str, tree: str
+) -> None:
+    home = tmp_path.resolve()
+    base = home / "projects" / "neo4j-field"
+    target = base / tree / "scripts" / "b2" / name
+    target.parent.mkdir(parents=True)
+    shutil.copy(_B2 / name, target)
+    code, out = _run(target, "key", str(base / "brief.md"), home=home)
+    assert (code, out) == (2, f"{name}: refused, Codex does not run on b3\n")
+    assert not [p for p in home.rglob("*") if "semantic-pharma-b2" in p.name]

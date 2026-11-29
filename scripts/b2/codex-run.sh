@@ -42,6 +42,18 @@
 #   6   the validator failed on the outputs
 #   124 timeout; any other code is Codex's own
 set -euo pipefail
+# B3 never runs Codex, so a copy in a b3 tree refuses before anything else.
+HERE=$(cd "$(dirname "$0")" && pwd -P)
+TOP=$(git -C "$HERE" rev-parse --show-toplevel 2> /dev/null || true)
+B3=$HOME/projects/neo4j-field/semantic-pharma-b3
+for dir in "$HERE" "$TOP"; do
+  case $dir/ in
+    "$B3"/* | "$B3"-wp/*)
+      echo "$(basename "$0"): refused, Codex does not run on b3" >&2
+      exit 2
+      ;;
+  esac
+done
 
 BASE=$(cd "$(dirname "$0")/../../.." && pwd -P)
 LEAD=$BASE/semantic-pharma-b2

@@ -248,6 +248,22 @@ def test_a_codex_script_redirected_onto_itself_is_still_a_run(
     assert "Codex scripts are refused" in reason
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cat <(scripts/b2/codex-run.sh author x)",
+        "diff <(scripts/b2/codex-readcheck.sh) x",
+        "echo x >(scripts/b2/codex-readcheck.sh)",
+        "> out scripts/b2/codex-run.sh key x",
+    ],
+)
+def test_a_codex_script_in_a_process_substitution_is_a_run(
+    command: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    reason = _reason(_check("Bash", command, "lead"), capsys)
+    assert "Codex scripts are refused" in reason
+
+
 def test_the_worktree_script_and_live_guard_point_at_b3() -> None:
     worktree = _load_script("scripts/b2/worktree.py")
     live = _load_script("scripts/live/guard.py")
