@@ -1,27 +1,26 @@
 # Brief: eval-budget-3
 
-Branch `op/b3-eval-budget-3`. Track: Phase 4, process upkeep for `new-arms`. The lead wrote this brief at 2026-11-29T19:35Z. **NOT NEEDED, 2026-11-29T20:25Z, by olliz's ruling. No builder starts.** `new-arms` uses the headroom left on `(8557, 7922)`, about 85 source and 187 test lines, and stops and reports if it goes over. The `semantic` raise fell away when `knowledge-gaps` was held.
+Branch `op/b3-eval-budget-3`. Track: Phase 4, the budget for the Haiku harness. The lead wrote this brief at 2026-11-29T21:10Z from olliz's GO of about 21:10Z, as toq relayed it. The builder starts after `new-arms` merges into `b3`, and before 01:00Z. This branch merges before `haiku-harness` starts.
 
 ## Goal
 
-The `eval` line budget in `scripts/b2/fast_checks.py` is `(8557, 7922)`. olliz sized it for four Phase 3 branches only, which are all merged. The Phase 4 branch `new-arms` needs headroom of its own. Its brief, `docs/b3/briefs/new-arms.md`, estimates +65 source and +78 test lines with the 25% margin.
-
-The `semantic` source budget has no headroom once `uc-context` merges. The backlog branch `knowledge-gaps`, `docs/b3/briefs/knowledge-gaps.md`, estimates +115 source lines with the margin. This branch raises both budgets, so olliz gives one go. **The lead starts this builder only after `uc-context` merges, so the base counts include it.**
+The `eval` line budget in `scripts/b2/fast_checks.py` is `(8557, 7922)`. After `new-arms`, `eval` source is 8556, so only 1 line is left. `haiku-harness` needs +29 source lines with its margin. olliz approved a raise of the source number for `haiku-harness` only.
 
 ## Acceptance rules
 
-1. **The budget:** The `"eval"` entry in `BUDGETS` becomes two fixed numbers. Each is the `eval` count on your `b3` base plus the margin: +65 source and +78 tests.
-   - **Count:** Measure the count with the fast check's own counter on the base, and give both numbers in your report.
-   - **Comment:** Replace the comment above the entry with one line. It gives the date 2026-11-29, the base count and `new-arms`, and says the raise is for that branch only.
-   - **`semantic` source:** The source number of the `"semantic"` entry becomes the `semantic` source count on your base plus 115, for `knowledge-gaps` only. Its test number stays as it is, because `semantic` tests are warn-only. Its comment gets the same one-line form.
-   - **Nothing else:** No other budget, `TEST_RATIO`, `WARN_ONLY` or check changes.
-2. **The test:** `test_budget_fails_only_on_a_rise_over_budget` in `tests/scripts/test_b2_fast_checks.py` must still cover its four cases at the new number:
+1. **The budget:** The `"eval"` entry in `BUDGETS` becomes `(8586, 7922)`. Here is how those numbers are built:
+   - **Source:** 8556, plus `haiku-harness`'s +29 with its margin, is 8585. The source number rises to 8586.
+   - **Tests:** olliz counts about 7880 test lines. `haiku-harness` adds at most +34, which gives 7914, so 7922 stays.
+   - **Test count check:** First measure the `eval` test lines at your base the way `fast_checks.py` measures them for `BUDGETS`, and report the number. If that count plus 34 is more than 7922, set the test number to exactly the count plus 34. olliz allows that with no new ask. Otherwise keep 7922.
+
+   Replace the existing comment above the entry with a one-line comment, like the earlier ones. It gives the date 2026-11-29 and the count, and says the raise is for `haiku-harness` only. A suggested text: `# 2026-11-29 8556 +29: haiku-harness only`. No other budget, `TEST_RATIO`, `WARN_ONLY` or any other check changes.
+2. **The test:** `test_budget_fails_only_on_a_rise_over_budget` in `tests/scripts/test_b2_fast_checks.py` reads `fc.BUDGETS["eval"][0]`. It must still cover its four cases at the new number:
    - A rise that ends over the budget fails.
    - Staying at the budget passes.
    - A fall that ends over the budget passes.
    - A rise that ends under the budget passes.
 
-   If it already does this with no edit, leave it alone and say so in your report.
+   If it already does this with no edit, leave it alone and say so in your report. If any other test in that file depends on the old `eval` numbers, update it the same way and say so.
 
 ## Paths
 
@@ -30,7 +29,7 @@ scripts/b2/fast_checks.py
 tests/scripts/test_b2_fast_checks.py
 ```
 
-Touch no other file. After review, this branch waits for olliz's merge go.
+Touch no other file.
 
 ## Checks
 
@@ -38,7 +37,11 @@ Touch no other file. After review, this branch waits for olliz's merge go.
 - The fast check, `uv run python scripts/b2/fast_checks.py < /dev/null`, must say CLEAN. Exit 3 means no slot came free, so run it again.
 - Push `op/b3-eval-budget-3` with `git push origin op/b3-eval-budget-3`. Then run `uv run python scripts/b2/ci_wait.py op/b3-eval-budget-3 <full tip SHA> --worktree <your worktree> < /dev/null` in the background. CI must be fully green.
 
-size estimate: 8 changed lines.
+## Report
+
+- Give the `eval` source and test counts at your base, and the tuple you set.
+
+size estimate: 2 changed lines.
 
 ## Rulings already made
 
