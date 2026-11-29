@@ -1,0 +1,181 @@
+"""Behavior of scripts/b2/batch_config.py, the B3 batch file and the results ignore."""
+
+import importlib.util
+import shutil
+import subprocess
+import sys
+from collections.abc import Callable
+from pathlib import Path
+from types import ModuleType
+
+import pydantic
+import pytest
+import yaml
+
+_ROOT = Path(__file__).resolve().parents[2]
+_B2 = _ROOT / "scripts" / "b2"
+_B3_FILE = _ROOT / "eval" / "config" / "batches" / "b3.yaml"
+
+
+def _load(name: str) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(f"b2cfg_{name}", _B2 / f"{name}.py")
+    if spec is None or spec.loader is None:
+        raise ImportError(name)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+batch_config = _load("batch_config")
+launch = _load("launch")
+watcher = _load("watcher")
+
+Data = dict[str, object]
+
+
+def _base(tmp_path: Path) -> Data:
+    """A valid config whose tree holds the persona, approval and plan files."""
+    tree = tmp_path / "tree"
+    for rel in ("lead.md", "docs/approval.md", "docs/plan.md"):
+        (tree / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tree / rel).write_text("x\n")
+    return {
+        "name": "b9",
+        "branch": "b9",
+        "tree": str(tree),
+        "worktrees": str(tmp_path / "tree-wp"),
+        "scratch": str(tmp_path / "tree-scratch"),
+        "sealed": str(tmp_path / "tree-sealed"),
+        "lead_tmux": "b9-lead",
+        "watcher_tmux": "b9-watcher",
+        "state": "runs-local/b9",
+        "records": "docs/b9",
+        "persona": "lead.md",
+        "approval": "docs/approval.md",
+        "plan": "docs/plan.md",
+        "modules": ["pharma_eval.bench"],
+    }
+
+
+def _write(tmp_path: Path, data: Data) -> Path:
+    path = tmp_path / "batch.yaml"
+    path.write_text(yaml.safe_dump(data))
+    return path
+
+
+def test_load_builds_a_frozen_typed_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    data = _base(tmp_path)
+    data["worktrees"] = "~/tree-wp"
+    cfg = batch_config.load(_write(tmp_path, data))
+    assert cfg.worktrees == tmp_path / "tree-wp", "~ is expanded"
+    assert cfg.results == tmp_path / "tree-scratch" / "results", "results default"
+    assert cfg.state == Path("runs-local/b9")
+    assert cfg.modules == ("pharma_eval.bench",)
+    with pytest.raises(pydantic.ValidationError):
+        cfg.name = "other"
+    data["results"] = str(tmp_path / "out")
+    assert batch_config.load(_write(tmp_path, data)).results == tmp_path / "out"
+
+
+def _set(**changes: object) -> Callable[[Data], Data]:
+    return lambda data: {**data, **changes}
+
+
+def _drop(field: str) -> Callable[[Data], Data]:
+    return lambda data: {k: v for k, v in data.items() if k != field}
+
+
+def _results_in_tree(data: Data) -> Data:
+    return {**data, "results": f"{data['tree']}/eval/results"}
+
+
+@pytest.mark.parametrize(
+    ("change", "field"),
+    [
+        pytest.param(None, "batch.yaml", id="missing file"),
+        pytest.param("name: [b9\n", "batch.yaml", id="yaml does not parse"),
+        pytest.param(_drop("branch"), "branch", id="missing field"),
+        pytest.param(_set(colour="red"), "colour", id="unknown field"),
+        pytest.param(_set(scratch="tree-scratch"), "scratch", id="relative path"),
+        pytest.param(_set(results="out"), "results", id="relative results"),
+        pytest.param(_set(persona="no.md"), "persona", id="no persona file"),
+        pytest.param(_set(approval="no.md"), "approval", id="no approval file"),
+        pytest.param(_set(plan="docs"), "plan", id="plan is a folder"),
+        pytest.param(_set(watcher_tmux="b9-lead"), "lead_tmux", id="same tmux"),
+        pytest.param(
+            _set(modules=["pharma_eval.nope"]), "modules", id="no such module"
+        ),
+        pytest.param(
+            _set(modules=["no_such_package.bench"]), "modules", id="no such package"
+        ),
+        pytest.param(_results_in_tree, "results", id="results inside tree"),
+    ],
+)
+def test_a_bad_config_refuses_and_names_the_field(
+    tmp_path: Path, change: Callable[[Data], Data] | str | None, field: str
+) -> None:
+    path = tmp_path / "batch.yaml"
+    if isinstance(change, str):
+        path.write_text(change)
+    elif change is not None:
+        path = _write(tmp_path, change(_base(tmp_path)))
+    with pytest.raises(batch_config.BatchConfigError) as caught:
+        batch_config.load(path)
+    assert field in str(caught.value), str(caught.value)
+
+
+def test_the_b3_file_matches_the_launch_and_watcher_constants(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The file names the lead tree under ~. A tmp home links that path to this
+    # checkout, so the file checks hold here and in CI.
+    lead_tree = tmp_path / "projects" / "neo4j-field" / "semantic-pharma-b3"
+    lead_tree.parent.mkdir(parents=True)
+    lead_tree.symlink_to(_ROOT)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    cfg = batch_config.load(_B3_FILE)
+    assert (cfg.name, cfg.branch) == ("b3", launch.BRANCH)
+    assert cfg.lead_tmux == launch.LEAD_TMUX == watcher.LEAD_TMUX
+    assert cfg.watcher_tmux == launch.WATCHER_TMUX
+    assert cfg.state == launch.STATE.relative_to(launch.ROOT)
+    assert cfg.state == watcher.STATE.relative_to(watcher.ROOT)
+    assert cfg.persona == launch.PERSONA.relative_to(launch.ROOT)
+    assert cfg.approval == launch.APPROVAL.relative_to(launch.ROOT)
+    assert cfg.tree == lead_tree
+    assert cfg.worktrees == cfg.tree.parent / f"{cfg.tree.name}-wp"
+    assert cfg.scratch == cfg.tree.parent / f"{cfg.tree.name}-scratch"
+    assert cfg.sealed == cfg.tree.parent / f"{cfg.tree.name}-sealed"
+    assert cfg.modules == ("pharma_eval.bench", "pharma_eval.scoring")
+    assert cfg.plan == Path("docs/plans/b3-plan.md")
+    assert cfg.results == cfg.scratch / "results"
+    assert "results" not in yaml.safe_load(_B3_FILE.read_text())
+
+
+def _git(repo: Path, *args: str) -> str:
+    done = subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return done.stdout
+
+
+def test_a_finished_phase_leaves_the_tree_clean(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    shutil.copy(_ROOT / ".gitignore", repo / ".gitignore")
+    _git(repo, "add", ".gitignore")
+    _git(repo, "commit", "-q", "--no-gpg-sign", "-m", "ignore")
+    phase = repo / "eval" / "results" / "p2-arms"
+    (phase / "transcripts").mkdir(parents=True)
+    (phase / "runs.jsonl").write_text('{"run": 1}\n')
+    (phase / "transcripts" / "q001.json").write_text("{}\n")
+    status = _git(repo, "status", "--porcelain", "--untracked-files=all")
+    assert status == "", status
