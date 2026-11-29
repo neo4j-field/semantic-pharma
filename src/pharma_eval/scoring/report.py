@@ -291,19 +291,17 @@ def table_25(d: Path, rows: Rows, prices: Mapping[str, Prices]) -> list[str]:
     per_arm, by_tool = list[list[Any]](), list[list[Any]]()
     for arm, got in _by_arm(rows).items():  # every arm has runs, as means checks
         pairs = [runs[r["run_id"]] for r in got]
-        values = [
-            (c.peak_context, c.metadata_chars, c.data_chars, k.cache_write)
-            + (k.cache_read, k.output, k.total)
-            for c, k in pairs
-        ]
-        per_arm.append([arm, len(got), *map(_mean, zip(*values, strict=True))])
+        sizes = [(c.peak_context, c.metadata_chars, c.data_chars) for c, _ in pairs]
+        costs = [(k.cache_write, k.cache_read, k.output, k.total) for _, k in pairs]
+        cols = [*zip(*sizes, strict=True), *zip(*costs, strict=True)]
+        per_arm.append([arm, len(got), *map(_mean, cols)])
         for tool in sorted({t for c, _ in pairs for t in c.tool_chars}):
             chars = [c.tool_chars.get(tool, 0) for c, _ in pairs]
             by_tool.append([arm, tool, _mean(chars)])
     gaps = [[f"{a} - {b}", _ci(means[a] - means[b])] for a, b in COMPARISONS]
     lines = ["", "## Table 25: context and cost", "", COST_NOTE, ""]
-    lines += [*_table(T25_HEAD, per_arm), "", "Result chars per run, by arm and tool.", ""]
-    lines += [*_table(["arm", "tool", "result chars per run"], by_tool), ""]
+    lines += [*_table(T25_HEAD, per_arm), "", "Result chars per run, by arm and tool."]
+    lines += ["", *_table(["arm", "tool", "result chars per run"], by_tool), ""]
     lines += ["Paired cost gaps per run.", ""]
     return lines + _table(["gap", "mean [95 percent range]"], gaps)
 

@@ -21,6 +21,11 @@ CONTEXTS[D] = RunContext(D, 39100, D_CHARS, D_END)
 FOUR = "'output': 0, 'cache_read': 0, 'cache_write': 0"
 BAD = [{"input": 1}, "[1, 2]", "{'input': ", "{'input': 'x', " + FOUR + "}", 5, None]
 BAD += ["{'input': 1.5, " + FOUR + "}", "{[1]: 2}"]
+PER_ARM = [
+    "| W | 1 | 25800.000 | 0.000 | 2000.000 | 0.128 | 0.009 | 0.120 | 0.264 |",
+    "| D | 1 | 39100.000 | 2200.000 | 2500.000 | 0.095 | 0.007 | 0.040 | 0.146 |",
+    "| N | 1 | 13000.000 | 0.000 | 0.000 | 0.050 | 0.000 | 0.100 | 0.162 |",
+]
 
 
 def _read(run_id: str, d: Path = FIXTURES) -> RunContext:
@@ -39,13 +44,13 @@ def test_read_context(tmp_path: Path, bad: object) -> None:
 
 
 @pytest.mark.parametrize(
-    ("run_id", "peak", "metadata", "data"),
+    ("run_id", "peak", "meta", "data"),
     [(N, 13000, 0, 0), (W, 25800, 0, 2000), (D, 39100, 2200, 2500)],
     ids=["no tools", "only run_sql", "both kinds"],
 )
-def test_peak_context_and_chars(run_id: str, peak: int, metadata: int, data: int) -> None:
-    got = _read(run_id)
-    assert (got.peak_context, got.metadata_chars, got.data_chars) == (peak, metadata, data)
+def test_peak_context_and_chars(run_id: str, peak: int, meta: int, data: int) -> None:
+    c = _read(run_id)
+    assert (c.peak_context, c.metadata_chars, c.data_chars) == (peak, meta, data)
 
 
 def test_cost_uses_the_runs_own_model_price(root: Path) -> None:
@@ -68,9 +73,7 @@ def test_table_25(root: Path, tmp_path: Path) -> None:
     rows = [{"run_id": f"t_{a}_QX1_r1", "agent": a, "question": "QX1"} for a in "WDN"]
     text = "\n".join(report.table_25(FIXTURES, rows, prices))
     assert report.COST_NOTE in text
-    assert "| W | 1 | 25800.000 | 0.000 | 2000.000 | 0.128 | 0.009 | 0.120 | 0.264 |" in text
-    assert "| D | 1 | 39100.000 | 2200.000 | 2500.000 | 0.095 | 0.007 | 0.040 | 0.146 |" in text
-    assert "| N | 1 | 13000.000 | 0.000 | 0.000 | 0.050 | 0.000 | 0.100 | 0.162 |" in text
+    assert [row for row in PER_ARM if row not in text] == []
     assert "| D | genie_ask | 1500.000 |" in text
     gaps = {"D - W": 0.1464 - 0.2636, "N - W": 0.162 - 0.2636, "D - N": 0.1464 - 0.162}
     for name, gap in gaps.items():

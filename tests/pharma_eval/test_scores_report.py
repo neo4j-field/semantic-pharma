@@ -398,7 +398,7 @@ def test_report_builds_tables_1_to_3_from_simulated_scores(tmp_path: Path) -> No
     assert "\n".join(report.doc_table(cli.C1, *report.T17)) in text
     assert "\n".join(report.table_24(cli.NOT_EXPRESSIBLE, cli.PARITY)) in text
     assert f"\n{T25}\n" in text
-    means ={a: s.mean(axis=1) for a, s in strict.items()}
+    means = {a: s.mean(axis=1) for a, s in strict.items()}
     for arm, values in means.items():
         assert f"| {arm} | 40 | 80 | {_cell(values)[0]} |" in text
     gaps = {f"{a} - {b}": means[a] - means[b] for a, b in ("DW", "NW", "DN")}
