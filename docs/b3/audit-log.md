@@ -80,6 +80,15 @@
 - 2026-11-29T16:16Z `lenient` (item 26) merged as `30e3684c`. Tip `7f53726e` was APPROVED with no findings, and CI 46282624529 is green. Backlog 26 is done, and 26b `lenient-wire` is next after `extract-cap`.
 - 2026-11-29T16:18Z Plan rev 6 (`67199a64`, toq, olliz's go) adds "Context and cost, offline". The lead added it as backlog items 28 to 33 in the plan's priority order, briefed after the current Phase 3 merges.
 - 2026-11-29T16:22Z Plan rev 7 (`5ea03d39`, toq, olliz's go) adds the tuned arm D plan, for planning only. The lead wrote it into `benchmark-design.md`. Every build, live call and redeploy for it waits for the user's go through daz.
+- 2026-11-29T16:28Z Plan rev 8 (`43f99288`, toq, olliz's go, the user's dialog): five builders, Pairs merges, and Phase 4 beside Phase 3. Items 13, 15, 22, 23, 25 and 27 are deferred to B4.
+- 2026-11-29T16:28Z Folds: metrics 28 to 32 go into three branches (`context-cost`, `context-ratios`, `context-precision`), and items 20 and 21 into one (`parse-compare`).
+- 2026-11-29T16:28Z `eval` headroom count for toq, in net added lines, source/tests:
+  - **Now:** 8119/7450 at `43f99288`. After the `extract-cap` and `route-metric-views` pair, +21/+16 and +12/+14, it is 8152/7480. That leaves 178/310 under `(8330, 7790)`.
+  - **Phase 3 left:** `lenient-wire` +30/+50, `parse-compare` +55/+65, `context-cost` +140/+150, `context-ratios` +95/+105 and `context-precision` +85/+95. That is +405/+465, which is 227/155 over the headroom.
+  - **With a 25% margin:** past estimates ran up to 1.4x. That makes +506/+581, so the budget is `(8660, 8060)`.
+  - **Phase 4 harness, rough:** the design is not written. The knowledge-only arm is +80/+90, the layer-only arms +40/+50, the model list +40/+50, and the new hypothesis rows +150/+170. That is +310/+360, or +390/+450 with the margin.
+  - **Tuned arm D fix 1, the UC context tool:** about +150/+165 with the margin. It needs the user's go.
+  - **Ask:** `(9050, 8510)` covers Phase 3 and the Phase 4 harness. Adding tuned D fix 1 makes it `(9200, 8680)`. Both keep the 1.2 test ratio. Briefs still ask for honest cuts first.
 
 ## Later
 

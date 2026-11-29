@@ -41,8 +41,8 @@ These are the open notes from the B2 "Later" section that touch benchmark code. 
 
 | # | Item | Owner paths | Size | Test | Tag | Waits on |
 |---|---|---|---|---|---|---|
-| 20 | Parse: "percent" as a unit word; a list for a numeric fact is not logged as unparsed; "mg/m²" fold; a scale word such as "12 thousand" is not read as 12 | `src/pharma_eval/scoring/extract.py`, `src/pharma_eval/scoring/compare.py` | 120 | one table test of the answer strings | D | Held 2026-11-29T15:55Z (toq) until item 26's lenient-scorer port merges; then cut to what the lenient rules do not cover |
-| 21 | Compare: exact scalar `4217.0` against `4217`; date key with a time; `SELECT ... INTO` rejected by `fact_tree`; empty two-column set shape | `src/pharma_eval/scoring/compare.py`, `scripts/live/deploy_layers.py` | 100 | one table test | D | Held 2026-11-29T15:55Z (toq) until item 26's lenient-scorer port merges; then cut to what the lenient rules do not cover |
+| 20 | Parse: "percent" as a unit word; a list for a numeric fact is not logged as unparsed; "mg/m²" fold; a scale word such as "12 thousand" is not read as 12 | `src/pharma_eval/scoring/extract.py`, `src/pharma_eval/scoring/compare.py` | 120 | one table test of the answer strings | D | Held 2026-11-29T15:55Z (toq) until item 26's lenient-scorer port merges; then cut to what the lenient rules do not cover. 2026-11-29T16:28Z: folds with item 21 into one branch, `parse-compare`, because both own `compare.py`; about 160 lines after the cut. Its paths are free now |
+| 21 | Compare: exact scalar `4217.0` against `4217`; date key with a time; `SELECT ... INTO` rejected by `fact_tree`; empty two-column set shape | `src/pharma_eval/scoring/compare.py`, `scripts/live/deploy_layers.py` | 100 | one table test | D | Held 2026-11-29T15:55Z (toq) until item 26's lenient-scorer port merges; then cut to what the lenient rules do not cover. 2026-11-29T16:28Z: in `parse-compare` with item 20 |
 | 22 | Report columns: `gov04_kinds` counts each kind in one call and reads the `AuditPolicy` in use; `sql_origins` keeps metadata lookups and `uc_get_reference`/`uc_check_policy` out of data statements | `src/pharma_eval/scoring/report.py`, `src/pharma_eval/scoring/auditor.py` | 120 | one table test over recorded statements | D | Deferred to B4 2026-11-29 ~16:30Z (user, toq's dialog "Defer 6 low-value fixes"): it does not change how B3's next batch is scored |
 | 23 | Runner: a restarted phase that already hit the infra limit checks it at start; `pharma-eval run` bad args give a config error, not a `ValidationError` after connect | `src/pharma_eval/agent/runner.py`, `src/pharma_eval/agent/cli.py` | 80 | one table test | | Deferred to B4 2026-11-29 ~16:30Z (user, toq's dialog "Defer 6 low-value fixes"): it does not change how B3's next batch is scored |
 | 24 | Runbook scoring steps pass the holdout questions and key, so a rescore keeps the holdout runs | `docs/runbooks/eval-and-teardown.md` | 10 | none, docs | | lead docs pass |
@@ -53,6 +53,15 @@ These are the open notes from the B2 "Later" section that touch benchmark code. 
 ## Context and cost, offline (plan rev 6)
 
 Added 2026-11-29T16:21Z from the plan's "Context and cost, offline" section, which the user asked for. toq relayed it, with olliz's go on rev 6. The items run in the plan's priority order and are briefed after the current Phase 3 merges (`extract-cap`, `route-metric-views`, `lenient-wire`). Builders work on recorded raw-log fixtures only, and never get B2 records, B2 results or the Haiku copy. The reference is daz's script, `semantic-pharma-b3-scratch/context_size.py`. The lead copies its logic into each brief as text, with no B2 data. Every item stays inside the `eval` line budget. An item that does not fit stops for a budget ruling with olliz's go, as BLK-5 did, and never moves into `scripts/`.
+
+**Folds, 2026-11-29T16:28Z (toq's ask):** Items 28 to 32 all own `report.py` or `context.py`, so they run one after another whatever the fold. The fold keeps the priority order and the branch limit of about 400 changed lines:
+
+- **`context-cost`:** Item 28, metrics 1 and 2, about 300 lines. It owns `cli.py`, so it starts after `lenient-wire` merges.
+- **`context-ratios`:** Items 29 and 30, metrics 7, 5, 6 and 3, about 210 lines.
+- **`context-precision`:** Items 31 and 32, metrics 4 and 8, about 180 lines. If the lead finds no structured source for metric 4, the branch carries item 32 alone, and item 31 goes on the board as a design question.
+- **Item 33:** Lead docs, with no branch.
+
+Two branches would put items 29 to 32 at about 390 lines, at the limit, and would tie metric 4's open source question to metrics 7, 5, 6 and 3.
 
 | # | Item | Owner paths | Size | Test | Tag | Waits on |
 |---|---|---|---|---|---|---|
