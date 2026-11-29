@@ -1,6 +1,6 @@
 # B3 plan: benchmark improvements after B2
 
-**Progress, 2026-11-29T15:55Z:** Stage O3. By toq's ruling, `relaxed-parse` is stopped unmerged. Item 26 is re-scoped to port daz's lenient scorer from MAIN, which replaces O-16, and it waits for the MAIN SHA. Items 20 and 21 are held until that port merges. `eval-budget` is in review for BLK-5. `extract-cap` (item 16) and `route-metric-views` (item 18) wait on it. Earlier, at 15:41Z: `relaxed-parse` (item 26) building; `extract-cap` (item 16) and `route-metric-views` (item 18) briefed under the new limit of three builders. Item 17 closed with no branch. Earlier, at 15:30Z: Stage O2 done, with full run 46278333973 green. `arms-config-dir` (item 10) merged at `912b98cc`. Item 11 closed with no merge. The B2 diagnosis is written and waits for seq. Item 26 is next. Earlier, at 15:18Z: Phase 1 Complete. Stage O1 done at 09:48Z. Phase 2 Complete at 11:59Z: `records-tests`, `batch-config`, `launch-config`, `rules`, `ready`, `grants` and `launch-pin` (`7159c861`, the BLK-4 fix: approval, branch and persona are launcher constants) merged. BLK-4 closed by toq's re-pin `83cf5ad8`. Phase 3 In progress for the backlog items that need no B2 records: `go-rules` (item 1) merged at `220d173e`, `holdout-audit` (item 2) at `f0f7be02`, `layer-snapshot` (item 3) at `45cf3e38`, `history-route` (item 4) at `51c0652c`, `report-wording` (item 5) at `98647b79`, `validator` (item 6) at `1798dbb8`; item 7 is already covered; `leak-scan-dropped` (item 8) at `68ad35c6`; `key-check-entry` (item 9) at `bac02ef2`; `arms-config-dir` (item 10) next. The O2 stage mypy fix `stage-mypy-o2` merged at `fdb45b23`. BLK-3 closed at 15:18Z, and the diagnosis started. Phase 4 not started; it waits for the diagnosis.
+**Progress, 2026-11-29T16:16Z:** Stage O3. BLK-5 is closed by olliz's go. `eval-budget` merged at `29be2057` with the `eval` budget `(8330, 7790)`. `lenient` (item 26) merged at `30e3684c`. `extract-cap` (item 16) and `route-metric-views` (item 18) are merging `b3` for review, and they merge in that order. Then `lenient-wire` (26b) and the cut items 20 and 21. Earlier, at 15:55Z: by toq's ruling, `relaxed-parse` is stopped unmerged. Item 26 is re-scoped to port daz's lenient scorer from MAIN, which replaces O-16, and it waits for the MAIN SHA. Items 20 and 21 are held until that port merges. `eval-budget` is in review for BLK-5. `extract-cap` (item 16) and `route-metric-views` (item 18) wait on it. Earlier, at 15:41Z: `relaxed-parse` (item 26) building; `extract-cap` (item 16) and `route-metric-views` (item 18) briefed under the new limit of three builders. Item 17 closed with no branch. Earlier, at 15:30Z: Stage O2 done, with full run 46278333973 green. `arms-config-dir` (item 10) merged at `912b98cc`. Item 11 closed with no merge. The B2 diagnosis is written and waits for seq. Item 26 is next. Earlier, at 15:18Z: Phase 1 Complete. Stage O1 done at 09:48Z. Phase 2 Complete at 11:59Z: `records-tests`, `batch-config`, `launch-config`, `rules`, `ready`, `grants` and `launch-pin` (`7159c861`, the BLK-4 fix: approval, branch and persona are launcher constants) merged. BLK-4 closed by toq's re-pin `83cf5ad8`. Phase 3 In progress for the backlog items that need no B2 records: `go-rules` (item 1) merged at `220d173e`, `holdout-audit` (item 2) at `f0f7be02`, `layer-snapshot` (item 3) at `45cf3e38`, `history-route` (item 4) at `51c0652c`, `report-wording` (item 5) at `98647b79`, `validator` (item 6) at `1798dbb8`; item 7 is already covered; `leak-scan-dropped` (item 8) at `68ad35c6`; `key-check-entry` (item 9) at `bac02ef2`; `arms-config-dir` (item 10) next. The O2 stage mypy fix `stage-mypy-o2` merged at `fdb45b23`. BLK-3 closed at 15:18Z, and the diagnosis started. Phase 4 not started; it waits for the diagnosis.
 
 **Status:** Approved, rev 5, 2026-11-29. The user approved it at about 08:46Z in daz's dialog, choosing "Approve rev 5". This plan holds only the work toq manages in B3. The earlier B3 plan, rev 4, with the LangGraph move and the full reusable kit, is now future work in `docs/plans/b3-plan-future.md`. Its Phase 1 setup work carries on here.
 
@@ -60,7 +60,7 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
 
 - **Offline only:** No live calls, paid calls, deploys, grants, Genie use, warehouse use, AI Gateway calls, Codex calls or Aura resets. Each one would change arm D's query history, load the shared warehouse, cost money, or break arm N mid-run.
 - **No Docker tests:** OrbStack crashed from memory once, and B2 runs on this laptop. The full suite runs in CI.
-- **Load:** At most three builders and two reviewer subagents run at once. The user raised this from one builder and one reviewer on 2026-11-29 at about 15:40Z, after B2 completed and stopped. Builders run only their own tests by node id. Builders that run at the same time take items that touch different files. The lead merges one branch at a time, each after a clean `git merge b3` and green CI.
+- **Load:** At most five builders and two reviewer subagents run at once. The user raised this from one builder and one reviewer on 2026-11-29 at about 15:40Z, after B2 completed and stopped, then to five builders at about 16:30Z to speed B3 up. Builders run only their own tests by node id. Builders that run at the same time take items that touch different files. Phase 4 design and question writing may run beside Phase 3. The lead merges each branch after a clean `git merge b3` and green CI. Two reviewed branches may merge as one octopus merge, `git merge --no-ff <shaA> <shaB>`, when both hold the current `b3` tip, their changed files do not overlap, and neither changes a module the other imports. The `b3` push CI then tests the pair. If that CI is red, the lead reverts the pair merge with `git revert -m 1`, and nothing else merges until `b3` is green. A budget FAIL on the `b3` push CI is handled like a red run: the lead reverts the pair, logs it, and the second branch merges alone after it cuts lines. If the guard refuses the octopus form, branches merge one at a time.
 - **B2 data is read-only:** By the user's approval of 2026-11-29, B3 sessions may read these B2 data paths and no others: `eval/results/b2/`, `eval/results/p0/`, `runs-local/b2/`, B2's question files, B2's records in `docs/b2/`, the sealed folder `semantic-pharma-b2-sealed` and the B2 answer keys. The B2 lead's transcripts and the Codex logs stay closed. The user chose to open the sealed folder and the answer keys now, read-only, while B2.b runs. This is an allow-list, not a read of the whole B2 tree or its scratch folder. `.env`, `b2-live.env`, any other `*.env` file and any credential or settings file stay refused. B3 sessions never write, commit, run git or tmux against the B2 tree, `b2`, `b2-start` or the B2 sessions. Phase 1 makes the guard enforce this. toq's B2 failover checks keep their own rules, including never reading the sealed folder.
 - **Hands off B2:** B3 never touches the `b2` branch, the `b2-start` tag, the B2 worktree and its hooks and settings, or the `b2-lead` and `b2-watcher` tmux sessions. B3 sends no message to the B2 lead.
 - **Shared git:** B3 writes nothing under `.git/info` and changes no shared git config. It changes only its own branches and worktrees. Every B3 git command runs with `gc.auto=0`, so B3 never starts a git gc while B2 runs.
@@ -173,6 +173,8 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
 
 **Status update, 2026-11-29T16:01Z:** In progress. By toq's ruling, item 26 is `lenient`, a cherry-pick of daz's MAIN commit `bd2eba7a` with one B3 review. The `eval` line budget is waived for the port, through `eval-budget`, whose numbers become `(8330, 7790)`.
 
+**Status update, 2026-11-29T16:16Z:** In progress. BLK-5 closed at 16:12Z by olliz's go. `eval-budget` merged as `29be2057`, and `b3` CI 46282583192 is green. `lenient` merged as `30e3684c` (tip 7f53726e, CI 46282624529). Scope add 26b, `lenient-wire`, puts a lenient fact score next to the strict one in `scores.py`. It is briefed after `extract-cap` merges, because it needs `cli.py`.
+
 **Checklist:**
 
 - [x] **One backlog list:** The lead writes `docs/b3/backlog.md` from the seed list below, `docs/plans/b2-pretag-gaps.md`, `docs/plans/b2-pretag-findings.md` and the "Later" section of the B2 audit log. Each item gets an owner path, a size and a test. Items the B2 report must disclose are tagged "B3 code, B2 report only discloses". *Done 2026-11-29T09:37Z: 27 items. The B2 audit log was read from the `b2-start` copy in this tree, because the lead's tools cannot read the B2 tree.*
@@ -210,7 +212,7 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
 
 **Goal:** A scored benchmark batch is ready to run after B2. Its arms, models, hypotheses, size and question pool are fixed and reviewed, and its code passes offline dry runs.
 
-**Assumptions:** The Phase 3 diagnosis is done. If it rejects a hypothesis, the matching item below is changed or dropped, and the change is logged.
+**Assumptions:** Design work and question candidates may start beside Phase 3. The pool does not freeze, and the pre-registration is not fixed, until the Phase 3 diagnosis is done. If the diagnosis rejects a hypothesis, the matching item below and the skill mix change first, and the change is logged.
 
 **Status:** Not started, 2026-11-29T09:38Z. Its assumption, the Phase 3 diagnosis, is not met: the diagnosis waits on BLK-3 and on B2.b scoring. The pool needs the author view, which copies `data/manifest.json`, so it also waits on BLK-2. The harness items need builders and wait on BLK-2.
 
@@ -224,10 +226,26 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
 - [ ] **Knowledge-only arm:** A new arm gets the same business knowledge as plain text, with no platform. The text comes from the knowledge both layers hold, so the arm separates the content from the platform that delivers it.
 - [ ] **Layer-only arms:** Two new arms answer through Genie alone or the graph alone, with no raw SQL tool. They test the layers themselves, not the agent's SQL.
 - [ ] **Model list:** The batch runs claude-opus-5-5 and at least one weaker model, such as claude-sonnet-5-5 or claude-haiku-5-5, on every arm. Whether each model is served through the AI Gateway is a live check for "After B3".
-- [ ] **Pre-registration:** `docs/b3/preregistration.md` fixes every hypothesis, its test, its threshold and its correction before any scored run. Speed, effort, cost and safety become tested hypotheses, not descriptive ones. *toq, 2026-11-29T16:01Z: it pre-registers both strict and lenient scores.*
+- [ ] **Pre-registration:** `docs/b3/preregistration.md` fixes every hypothesis, its test, its threshold and its correction before any scored run. Speed, effort, cost and safety become tested hypotheses, not descriptive ones. It names which context and cost metrics are tested and which are descriptive. If a safety hypothesis covers masked columns, backlog item 15 comes back before the scored batch. *toq, 2026-11-29T16:01Z: it pre-registers both strict and lenient scores.*
 - [ ] **Power and size:** The lead estimates power from B2's spread and sets the number of questions and replicates so the smallest detectable gap is at most 0.10. The file records the run count and a cost estimate per section. B2 reached 0.18 to 0.27 at 38 questions, so 0.10 likely needs 3 to 7 times the runs, times the new arms and models. If that cost passes the cap the user sets, the design falls back to a fixed run budget and records the smallest gap that budget can detect, so the design does not stall.
 - [ ] **Frozen question pool:** Question author subagents write candidates offline, apart from the layer builders. They never read B2's sealed folder, answer keys or question files. The pool lives in `semantic-pharma-b3-sealed`, which the b3 guard names as its sealed area and refuses to builders. Only the pool hash, the question count and the skill mix go on `b3`. Only the pool authors, seq and the scoring code may read the pool. The layer builders and the lead's tuned-layer briefs may not. Before the pool freezes, a text-similarity check against B2's questions, run by seq or the scoring code, drops near copies. The pool is frozen and hashed before any arm sees it. Codex questions wait for "After B3" and their own go. seq reviews the pool for ambiguity, answer-key errors and overlap with the layers' shared knowledge.
 - [ ] **Tuned layer plan:** The lead lists the knowledge gaps found on dev questions and the fix for each layer, from dev questions only. The file records the upkeep time each fix took. The redeploy waits for "After B3".
+- [ ] **Tuned arm D plan:** The design file plans a tuned arm D, at the user's request of about 16:35Z, relayed by daz. This item approves the plan only. The layer builds, the new tool code, every live call and the redeploy each come back to the user for a go. *Written into `docs/b3/benchmark-design.md` 2026-11-29T16:22Z, planning only, with the untuned D arm counted in Power and size. No builder is briefed.*
+  - **Why:** In B2's 228 headline runs, D took 32.5 s more per run than N. daz split it from the raw logs, per tool against N's matching tools. The parts sum to about 34 s, because N's own `get_context` and `check_policy` time offsets them:
+    - Model time: 50.3 s against 34.1 s. That is 7.5 turns at 6.7 s against 5.8 turns at 5.9 s.
+    - Genie: 8.6 s per run, from 0.32 calls at 27 s each, with the slowest at 62 s. All 24 runs with a Genie call were fully right.
+    - `describe_table`: 6.5 s against 3.4 s, from 4.2 calls against 2.8.
+    - `uc_*` functions: 5.6 s against 0.4 s. `uc_check_policy` takes 2.7 s a call, against 0.56 s for N's `check_policy`. `uc_trace_supply_exposure` takes 13 s a call.
+    - `run_sql`: 10.4 s against 9.4 s. D is faster per call, at 1.9 s against 2.6 s, so the SQL itself is not the cause.
+  - **Candidate fixes:**
+    1. A Unity Catalog context tool for arm D, like N's `get_context`. It returns comments, tags, metric views and join paths in one call, to cut turns. Fix 1's tool code is an offline build. It starts only after the user's go, asked through daz with its brief and size estimate.
+    2. Genie tuning: instructions, example SQL and trusted assets. Another option is metric views in place of Genie for simple metrics.
+    3. Precomputed policy and lineage tables in place of the slow `uc_*` functions.
+    4. A look at the GQ22 run of 689.5 s, where no single tool call took over 62 s. This is offline, from the B2 raw log.
+  - **Warehouse:** A serverless or warmed warehouse is an infrastructure change, not layer tuning. If the design uses one, every SQL arm runs on the same warehouse setup, and the report shows the warehouse change apart from the layer change.
+  - **Fairness:** Both D and N get the same tuning budget, recorded as hours plus a list of changes, as the "Tuned layer plan" item's fix for each layer already says. The pre-registration fixes this before any scored run. Tuning uses only the dev questions named in that item and in the Decisions, never scored or pool questions. The pool's text-similarity check also runs against the dev questions, because fixes 2 and 3 build example SQL and precomputed tables, which can encode answers.
+  - **Report:** The B3 batch adds an untuned D arm on the same B3 pool, with the B2 layer as deployed. The paired gaps are tuned D against untuned D, N and W, all within the B3 batch. B2's D numbers appear only as descriptive context, because B2 ran other questions. The extra arm feeds the "Power and size" item. The context and cost rows, metrics 1, 2 and 7, apply to tuned D as well, so a turn saving that costs tokens shows up. The pre-registration fixes these comparisons.
+  - **Reference:** daz's timing script has a copy at `semantic-pharma-b3-scratch/tool_time.py`, for the lead. Its argument is the results folder. If a builder needs it, it goes in as a `docs/b3/inputs/` file, as the script only, with no results data.
 - [ ] **Harness code:** Builders add the new arm definitions, tool sets, prompts, the model list in the config, and the scoring and report rows for the new hypotheses. Each change is test-first, with one builder brief per item. Offline dry runs pass for every arm and model, and the archived B2 scoring replay still matches B2's scores.
 - [ ] **Review:** seq reviews the design file, the pre-registration and the pool. olliz does a quick design review of each harness brief.
 
@@ -236,6 +254,50 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
 - Offline dry runs pass for every arm and model.
 - The B2 scoring replay matches.
 - The full suite runs green on the `b3` tip at the stage end.
+
+## Context and cost, offline
+
+The user asked for this section on 2026-11-29 at about 16:15Z, relayed by daz. The user treats context size as a main measure, because it shows token and cost savings. Every input is already in each run's raw log. Model events carry `usage` with input, output, cache read and cache write tokens, plus `elapsed_s`. Tool events carry `tool`, `result_chars` and `elapsed_s`.
+
+**B2 baseline:** daz measured the 228 B2 headline runs, without CQ19. The table gives per-run means.
+
+| Measure | W | D | N |
+|---|---|---|---|
+| Metadata chars | 10.9k | 20.8k | 29.3k |
+| SQL result chars | 11.4k | 10.1k | 6.9k |
+| Turns | 7.3 | 7.5 | 5.8 |
+| SQL statements | 6.6 | 5.5 | 3.6 |
+| SQL errors | 0.17 | 0.22 | 0.04 |
+| Model seconds | 43 | 50 | 34 |
+| Tool seconds | 19 | 31 | 15 |
+| Peak context tokens | 16.3k | 21.4k | 22.4k |
+| Output tokens | 3.8k | 3.6k | 3.2k |
+| Cost, cache write | $0.081 | $0.108 | $0.112 |
+| Cost, output | $0.077 | $0.071 | $0.063 |
+| Cost, cache read | $0.012 | $0.016 | $0.014 |
+| Cost, total | $0.170 | $0.196 | $0.190 |
+
+N's `get_context` alone returns 23.7k chars. N is faster because it takes fewer turns. Its context is the largest of the three arms, so it saves time, not tokens.
+
+- [ ] **Metrics:** Scoring code computes these from each run's raw log, and the report shows them per arm:
+  1. Peak context tokens per run, and metadata chars against data chars, by tool.
+  2. Cost per run, split into cache write, cache read and output. The paired D-N, D-W and N-W gaps reuse the paired bootstrap in `report.py`, with 95% ranges like the accuracy gaps. No second bootstrap is added.
+  3. Platform cost outside agent tokens. `compute_usd` is None in every B2 record, and Genie, Aura and layer upkeep are not counted. The report shows each one a record holds and names each one as not measured where no record holds it. Measuring them needs live billing reads, which wait for "After B3".
+  4. Metadata precision: the share of tables in the context that the SQL then used. The context's tables come from structured data, either the layer catalog or the tool's structured result, never from a regex over `get_context` prose. The SQL's tables come from `sqlglot`. If no structured source exists, metric 4 goes on the board as a design question.
+  5. Wasted work per run: failed SQL, retries and blocked calls.
+  6. Consistency: r1 and r2 agree when they have the same strict score.
+  7. Accuracy per 1k tokens and per dollar, each a ratio of arm means. Tokens are billed input, which is input, cache read and cache write tokens, plus output tokens.
+  8. Small model against large on each arm.
+- [ ] **Build:** Builders add the metrics test-first on recorded raw-log fixtures, with one brief per group of items. daz's analysis script is the reference. A copy is at `semantic-pharma-b3-scratch/context_size.py`.
+  - The raw-log reader is a Pydantic model that accepts `usage` as a dict or as the Python repr string some events store, with a recorded fixture of each. It never calls `ast.literal_eval` on log text without validating the result.
+  - Cost per run uses each model's own price table. If a record's `cost_usd` was priced at Opus rates for a non-Opus model, the rows recompute cost from the token counts.
+  - Metrics land in priority order: 1, 2, 7, 5, 6, 3, then 4 and 8. A metric that does not fit the `eval` line budget stops for a budget ruling with olliz's go, as BLK-5 did. It never moves into the unbudgeted `scripts/` package to avoid the budget.
+- [ ] **B2 numbers:** The lead runs the new rows on the archived B2 records, through the allow-listed paths. The results go in `docs/b3/b2-diagnosis.md`. Builders never get B2 records or results as input files. They build on recorded fixtures only.
+- [ ] **Small model:** Metric 8 first reads daz's Haiku run on main, the C-12 set of 5 questions, 3 arms and 45 runs. After scoring, daz copies its result files into `semantic-pharma-b3-scratch/haiku-results/` and tells toq, on the user's answer in section 8. The lead compares Haiku with the C-12 second model, `claude-sonnet-5-5`, and with Opus on those 5 questions only, and the report labels it that way. The Haiku records price cost at Haiku's own rates from `eval/config/haiku/harness.yaml`, and that harness undercounts calls over 100K tokens. Builders never get the copy, because it holds question text. The full small-against-large measure on the B3 pool comes from the B3 batch, whose model list already includes a weaker model.
+
+**Completion criteria:**
+- The metric rows match the B2 baseline table within rounding, or each difference is explained in `docs/b3/b2-diagnosis.md`.
+- The report names each platform cost that no record holds as not measured.
 
 ## After B3: live steps, each with its own go
 
@@ -246,6 +308,8 @@ These start only after the B2 final merge and the user's go, each with a cost es
 - Codex question writing, if the design uses it;
 - the arm W trial on the frozen pool;
 - the tuned-layer redeploy;
+- the tuned arm D layer changes, such as Genie tuning, metric views and precomputed tables, and their redeploy, each after the user's go;
+- any warehouse change for the SQL arms, with its own cost estimate, since warehouse wall time is B2's cost basis;
 - the new arms' live dry runs and a pilot;
 - the scored benchmark batch;
 - the merge of `b3` into main.
@@ -254,7 +318,7 @@ The arm D query-history read for B2 is already approved and belongs to B2, not B
 
 ## Risks
 
-- **Load on B2:** B3 work slows B2 runs and raises their wall cost. Mitigation: the light-load limit, and toq pauses B3 when B2 slows.
+- **Load on B2:** B2 completed and stopped on 2026-11-29 at about 11:27Z, so B3 load can no longer slow it. Any query-history read keys on B2's run IDs and time windows, so daz's Haiku run on main does not mix in.
 - **Reading B2 data changes B2:** A B3 session could write into the B2 tree by mistake. Mitigation: the guard allows B2 reads only, with tests.
 - **Answer keys read before B2.b is frozen:** B2's audit trail shows B3 could read the answer keys during B2.b. Mitigation: B3 has no write path to B2, sends no B2 finding to a B2 session before B2.b scoring is frozen, and the B2 report discloses the overlap.
 - **Secrets in the B2 tree:** The B2 tree and its scratch folder hold `.env` and `b2-live.env`. Mitigation: the fence is an allow-list of data paths, and a guard test refuses every `.env` read.
@@ -269,6 +333,7 @@ The arm D query-history read for B2 is already approved and belongs to B2, not B
 - [ ] b3-lead ran Phases 1 to 4.
 - [ ] Every backlog item is merged on `b3` or marked with the reason it waits.
 - [ ] The B2 diagnosis has a verdict with evidence for each hypothesis.
+- [ ] The context and cost rows run on the B2 records and meet their completion criteria.
 - [ ] The design file, the pre-registration and the frozen pool hash are committed, and seq reviewed all three and the pool.
 - [ ] Offline dry runs pass for every arm and model, and the B2 scoring replay matches.
 - [ ] CI is green on the `b3` tip.
@@ -276,6 +341,9 @@ The arm D query-history read for B2 is already approved and belongs to B2, not B
 
 ## Revision log
 
+- **Rev 8, 2026-11-29 about 16:30Z:** The user chose two speed-ups in toq's dialog: "Raise to 5 builders" and "Defer 6 low-value fixes". The load limit is now five builders and two reviewers. Phase 4 may run beside Phase 3, and two reviewed branches may merge as one octopus merge under the Load line's rules. Backlog items 13, 15, 22, 23, 25 and 27 move to B4.
+- **Rev 7, 2026-11-29 about 16:55Z:** toq added the "Tuned arm D plan" item to Phase 4, with olliz's review applied. The user chose "Send as a B3 proposal (Recommended)" in daz's dialog at about 16:35Z. That option's text read: "toq plans it with olliz's review. It needs new layer work and a live Databricks redeploy, both of which come back to you for approval." So it approves planning only. Fix 1's tool code, the layer changes, live calls and the redeploy each need the user's go. toq chose equal tuning for D and N, olliz's option (a).
+- **Rev 6, 2026-11-29 about 16:40Z:** toq added the "Context and cost, offline" section at the user's request, relayed by daz, with olliz's review applied. It adds one Phase 4 pre-registration sentence and one "Done when" line, and replaces the stale "Load on B2" risk.
 - **Rev 5, approved 2026-11-29 about 08:46Z:** daz wrote rev 5 at the user's request of about 08:20Z: "I want to change the plan for b3. drop making any of the langraph changes and focus only on benchmark improvements suggested above. allow b3 session to access b2 data. approved to have b3 access b2. we can have an independent agent seq help and clear their history." Rev 5 drops Phases 4 and 5 and the LangGraph live steps. It replaces the B2 data ban with a read-only fence, adds the B2 diagnosis and the benchmark design phase, and makes seq the independent reviewer. It applies toq's review of daz's change list: the guard enforces the fence in code, full suite at stage end, seq's own scope and approval row, builder briefs for harness code, a frozen pool step, and the query-history read as a B2 live step. It then applies toq's review of the written rev 5: 1 critical, 3 high, 3 medium and 4 low findings. The user cleared seq's history at about 08:23Z, and chose "Open now, read-only" for the sealed folder and keys in daz's dialog. After toq's estimate, the user chose the four kit parts and asked that the work trees be kept in git. The user then asked to split the plan: rev 4 became future work in `docs/plans/b3-plan-future.md`, and this file keeps only toq's B3 scope.
 - **Revs 1 to 4:** Their history is in `docs/plans/b3-plan-future.md`.
 
@@ -293,4 +361,4 @@ The arm D query-history read for B2 is already approved and belongs to B2, not B
 
 ### toq
 
-None yet.
+- **Haiku results for metric 8, answered 2026-11-29 about 16:25Z:** daz asked in a dialog: "B3 (toq) wants to compare Haiku against the larger models per arm, using the Haiku results now running. Those results are in main's eval/results/haiku/, which B3 isn't allowed to read. Should I copy them into B3's scratch folder once the batch finishes? Note they cover only 5 questions." The user chose "Copy when done (Recommended)". daz copies the scored results into `semantic-pharma-b3-scratch/haiku-results/`. The copy holds only the result files, with no .env, settings or Codex logs, and never the set-aside `runs-local/haiku/results-s1-34c012f5/`.
