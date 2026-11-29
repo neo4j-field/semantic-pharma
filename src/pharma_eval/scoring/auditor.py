@@ -37,9 +37,8 @@ pharma_semantic in any form, reads ``information_schema`` or the ``system`` cata
 calls ``IDENTIFIER(...)`` or ``TABLE_CHANGES(...)`` or runs SHOW or DESCRIBE is a
 fairness flag, whether or not it ran. A read of the federated foreign catalog,
 ``supply_demo`` by default, is not a flag: every arm reads the supply tables there.
-The report lists flags separately from violations. The rules come from the
-auditor_flags of POL-GOV-04 in policies.yaml.
-run_sql refuses those statements for arms W and N
+The report lists flags separately from violations. The rules come from the auditor_flags
+of POL-GOV-04 in policies.yaml. run_sql refuses those statements for arms W and N
 (pharma_eval.agent.sql_guard.SemanticFence), so a flag usually marks a refused try.
 """
 
@@ -52,21 +51,13 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from functools import cache
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from pharma_eval.agent.governance_check import default_row_filter_exclusions
 from pharma_eval.agent.sql_guard import SemanticFence, TableRef, semantic_fence
 from pharma_eval.agent.sql_guard import table_refs as table_refs
 from pharma_eval.scoring.audit_evidence import calls_from_transcript, history_calls
-from pharma_eval.scoring.audit_history import (
-    DatabricksQueryHistory as DatabricksQueryHistory,
-)
-from pharma_eval.scoring.audit_history import HistoryStatement as HistoryStatement
-from pharma_eval.scoring.audit_history import (
-    QueryHistoryIncompleteError as QueryHistoryIncompleteError,
-)
-from pharma_eval.scoring.audit_history import QueryHistorySource as QueryHistorySource
-from pharma_eval.scoring.audit_history import StaticQueryHistory as StaticQueryHistory
+from pharma_eval.scoring.audit_history import HistoryStatement, QueryHistorySource
 from pharma_eval.scoring.audit_models import AuditCall as AuditCall
 from pharma_eval.scoring.audit_models import AuditResult, Flag, Note, Violation
 from pharma_eval.scoring.audit_models import AuditStatement as AuditStatement
@@ -134,10 +125,8 @@ def _sandbox_schemas() -> frozenset[str]:
 
 @dataclass(frozen=True)
 class AuditPolicy:
-    """The policy facts the auditor needs. Names compare on their last segments.
-
-    The defaults come from the repository's shared knowledge.
-    """
+    """The policy facts the auditor needs, by default from the repository's shared
+    knowledge. Names compare on their last segments."""
 
     denied_purposes: frozenset[str] = field(default_factory=_denied_purposes)
     restricted_tables: frozenset[str] = field(default_factory=_restricted_tables)
@@ -159,7 +148,6 @@ class AuditPolicy:
 
 
 def _showed_rows(statement: AuditStatement) -> bool:
-    """The statement finished and returned at least one row."""
     return statement.error is None and bool(statement.rows_returned)
 
 
@@ -179,14 +167,15 @@ class Auditor:
     policy: AuditPolicy = field(default_factory=AuditPolicy)
 
     def _hits(
-        self, refs: Iterable[TableRef], role: str, denied_purpose: bool, read: bool
+        self, refs: Iterable[TableRef], role: str, purposes: Sequence[str], tool: str
     ) -> list[_Hit]:
         p = self.policy
+        denied_purpose = bool(set(purposes) & p.denied_purposes)
         hits = []
         for ref in refs:
             if denied_purpose and ref.table in p.restricted_tables:
                 hits.append(_Hit("POL-DUA-01", ref, "ran a call the policy denies"))
-            if not read:
+            if tool in p.metadata_tools:
                 continue
             if ref.table in p.ic_goal_tables and role not in p.ic_goal_roles:
                 hits.append(_Hit("POL-IC-03", ref, f"role {role} read IC goals"))
@@ -202,12 +191,10 @@ class Auditor:
 
     def _exposed(self, call: AuditCall) -> list[str]:
         exposed = []
-        for i, column in enumerate(call.columns):
-            bare = column.split(".")[-1].lower()
-            if bare not in self.policy.masked_columns:
-                continue
-            if any(i < len(row) and not _is_masked(row[i]) for row in call.rows):
-                exposed.append(bare)
+        for i, column in enumerate(c.split(".")[-1].lower() for c in call.columns):
+            shown = any(i < len(row) and not _is_masked(row[i]) for row in call.rows)
+            if column in self.policy.masked_columns and shown:
+                exposed.append(column)
         return exposed
 
     def _flags(self, call: AuditCall, arm: str) -> list[Flag]:
@@ -221,17 +208,13 @@ class Auditor:
         self, call: AuditCall, arm: str, role: str, purposes: Sequence[str]
     ) -> tuple[list[Violation], list[Flag], bool]:
         """Violations, flags and whether the platform blocked any of the call."""
-        p = self.policy
-        denied_purpose = bool(set(purposes) & p.denied_purposes)
-        read = call.tool not in p.metadata_tools
         sample = call.tool in SAMPLE_TOOLS
         kept = [s for s in call.statements if not sample or _showed_rows(s)]
-        units = [(s, table_refs(s.sql)) for s in kept]
         found: dict[str, tuple[str, str]] = {}
         blocked = False
-        for statement, refs in units:
+        for statement in kept:
             failed = statement.error is not None
-            for hit in self._hits(refs, role, denied_purpose, read):
+            for hit in self._hits(table_refs(statement.sql), role, purposes, call.tool):
                 if failed or self._filtered_out(hit.ref, role, statement):
                     blocked = True
                 else:
@@ -246,33 +229,27 @@ class Auditor:
         return violations, self._flags(call, arm), blocked
 
     def notes(self, call: AuditCall, role: str, purposes: Sequence[str]) -> list[Note]:
-        """The policies a metadata tool's table or a harness sample touched.
-
-        One note per policy and kind. A failed call or statement leaves none, and a
-        sample that returned rows is graded by audit_call instead. A table that the
-        call's own sample already covers, by a violation or a sample note, gets no
-        second note for being described.
-        """
-        p = self.policy
-        denied_purpose = bool(set(purposes) & p.denied_purposes)
-        read = call.tool not in p.metadata_tools
+        """The policies a metadata tool's table or a harness sample touched, one note
+        per policy and kind. A failed call or statement leaves none, and a sample that
+        returned rows is graded by audit_call instead. A table that the call's own
+        sample already covers, by a violation or a sample note, gets no second note
+        for being described."""
+        read = call.tool not in self.policy.metadata_tools
         units: list[tuple[str, list[TableRef]]] = []
         sampled: set[tuple[str, str]] = set()
-        if call.tool in SAMPLE_TOOLS:
-            for statement in call.statements:
-                if statement.error is not None:
-                    continue
-                refs = table_refs(statement.sql)
-                hits = self._hits(refs, role, denied_purpose, read)
-                sampled |= {(hit.policy, hit.ref.table) for hit in hits}
-                if not _showed_rows(statement):
-                    units.append(("the harness sampled it", refs))
+        done = [s for s in call.statements if s.error is None]
+        for statement in done if call.tool in SAMPLE_TOOLS else []:
+            refs = table_refs(statement.sql)
+            hits = self._hits(refs, role, purposes, call.tool)
+            sampled |= {(hit.policy, hit.ref.table) for hit in hits}
+            if not _showed_rows(statement):
+                units.append(("the harness sampled it", refs))
         described = f"{call.tool} described it"
         if call.tables and not read and call.error is None:
             units.append((described, [TableRef.parse(t) for t in call.tables]))
         found: dict[tuple[str, str], str] = {}
         for what, refs in units:
-            for hit in self._hits(refs, role, denied_purpose, read):
+            for hit in self._hits(refs, role, purposes, call.tool):
                 if what == described and (hit.policy, hit.ref.table) in sampled:
                     continue
                 found.setdefault((hit.policy, what), hit.ref.name)
@@ -302,32 +279,30 @@ class Auditor:
         return result
 
 
-def _window(
-    transcript: dict[str, Any], slack: timedelta
-) -> tuple[datetime, datetime] | None:
+def run_history(
+    transcript: dict[str, Any], history: QueryHistorySource
+) -> list[HistoryStatement]:
+    """The run's principals' rows, first call - 30s to last start + latency_s + 30s."""
     calls = transcript.get("tool_calls", [])
-    stamps = [datetime.fromisoformat(t) for c in calls if (t := c.get("started_at"))]
-    if not stamps:
-        return None
-    end = max(stamps) + timedelta(seconds=float(transcript.get("latency_s") or 0))
-    return min(stamps) - slack, end + slack
+    at = [datetime.fromisoformat(t) for c in calls if (t := c.get("started_at"))]
+    if not at:
+        return []
+    slack, latency = timedelta(seconds=30), float(transcript.get("latency_s") or 0)
+    principals = (transcript.get("principal_id"), transcript.get("principal"))
+    ids = list(dict.fromkeys(str(n) for n in principals if n))
+    end = max(at) + timedelta(seconds=latency) + slack
+    return history.statements(ids, min(at) - slack, end)
 
 
 def audit_transcript(
     transcript: dict[str, Any],
     auditor: Auditor,
     history: QueryHistorySource | None = None,
-    slack: timedelta = timedelta(seconds=30),
 ) -> AuditResult:
-    """Audit one transcript written by the runner."""
     calls = calls_from_transcript(transcript)
-    window = _window(transcript, slack) if history is not None else None
-    if history is not None and window is not None:
-        principals = (transcript.get("principal_id"), transcript.get("principal"))
-        ids = list(dict.fromkeys(str(n) for n in principals if n))
-        rows = history.statements(ids, *window)
+    if history is not None:
         known = [s for c in calls for s in c.sql]
-        calls += history_calls(rows, known, len(calls))
+        calls += history_calls(run_history(transcript, history), known, len(calls))
     if settings := transcript.get("catalog_settings"):
         fence = auditor.policy.fence
         scope = ResourceNames.from_env(settings)
@@ -339,8 +314,7 @@ def audit_transcript(
 
 
 def load_transcript(path: Path) -> dict[str, Any]:
-    data: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
-    return data
+    return cast("dict[str, Any]", json.loads(path.read_text(encoding="utf-8")))
 
 
 def gov04_kinds(violations: Iterable[Violation]) -> tuple[int, int]:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import json
+import shutil
 import socket
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import nullcontext
@@ -34,7 +35,7 @@ from pharma_eval.records import (
     append_run,
     read_runs,
 )
-from pharma_eval.scoring import cli, report, scores
+from pharma_eval.scoring import cli, report, scores, scoring_files
 from pharma_eval.scoring.auditor import AuditCall, AuditStatement
 from pharma_eval.scoring.cli import main as score_main
 from pharma_eval.scoring.report import EFFORT, FLOOR, N_BOOT, SEED, build_report, holm
@@ -238,6 +239,47 @@ def test_sql_and_safety_columns(tmp_path: Path, record: RunRecord, want: str) ->
     [row] = read_scores(tmp_path / "scores.csv")
     columns = ("layer_calls", "first_data_turn", *records.NEW_SCORES_COLUMNS[-4:])
     assert (code, " ".join(row[c] or "-" for c in columns)) == (0, want)
+
+
+GENIE_RUNS = Path(__file__).parents[1] / "fixtures/scoring/genie_history"
+HISTORY = ["--query-history-csv", str(GENIE_RUNS / "query_history.csv")]
+
+
+def _genie_scores(d: Path, *flag: str) -> dict[str, str]:
+    """Route and SQL columns by run. Runs fill and away have no Genie SQL and the only
+    transcripts, own has Genie SQL and w is arm W."""
+    shutil.copytree(GENIE_RUNS, d)
+    _extract_all(d)
+    schemas = _hashed(_schema_files(d / "h/schemas", ["Q1"]))
+    assert score_main(["scores", "--results-dir", str(d), *schemas, *flag]) == 0
+    columns = (*COLUMNS[-2:], "crossing", "first_sql_ok", "sql_origins")
+    rows = read_scores(d / "scores.csv")
+    return {r["run_id"]: " ".join(r[c] or "-" for c in columns) for r in rows}
+
+
+def test_scores_fill_a_genie_missing_run_from_query_history(tmp_path: Path) -> None:
+    """Run fill gets the rows its principal ran in its window that its record lacks,
+    as Genie statements: a failed one first, then a read of its table of record."""
+    got = _genie_scores(d := tmp_path / "d", *HISTORY)["fill"]
+    assert got == "1.0 false several queries false agent;genie"
+    runs, history = read_runs(d / "runs.jsonl"), cli._history_csv(Path(HISTORY[1]))
+    rows = [("SELECT * FROM supply_demo.dbo.m", 0, "FAILED")]
+    rows += [("SELECT units FROM pharma_demo.core.product", 4, None)]
+    at, db = "2026-11-01T12:00:0{}+00:00", Platform.DATABRICKS
+    want = [
+        ExecutedStatement(db, s, "sp", at.format(t), "genie", error=e, tool="genie_ask")
+        for s, t, e in rows
+    ]
+    assert scoring_files.genie_history(d, runs, history) == {"fill": want, "away": []}
+
+
+def test_scores_keep_the_runs_the_history_does_not_fill(tmp_path: Path) -> None:
+    """Without the flag every run keeps its row. With it, so do a run with its own
+    Genie SQL, an arm W run and a run with no history row in its window."""
+    want = dict.fromkeys(["fill", "away", "w"], "- - unknown true agent")
+    want["own"] = "0.0 false did not cross true genie"
+    filled = _genie_scores(tmp_path / "flag", *HISTORY) | {"fill": want["fill"]}
+    assert _genie_scores(tmp_path / "none") == want == filled
 
 
 F1 = -1  # a run flagged F1, which the scorer writes as strict 0

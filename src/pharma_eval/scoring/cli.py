@@ -3,7 +3,7 @@
 pharma-score extract --results-dir <d> --schemas <s> --manifest <m> --max-calls 74
 pharma-score extract ... --sample <plan> --config-dir eval/config/sonnet
 pharma-score audit --results-dir <d> [--query-history-csv history.csv]
-pharma-score scores --results-dir <d> --schemas <s> --manifest <m>
+pharma-score scores --results-dir <d> --schemas <s> --manifest <m> [--query-history-csv]
 pharma-score report --results-dir <d> --schemas <s> --manifest <m> --plan <plan>
 pharma-score holdout-audit --results-dir <d>
 
@@ -34,6 +34,7 @@ from pharma_eval.agent.manifest import Manifest, holdout_sha256
 from pharma_eval.agent.plan import load_plan
 from pharma_eval.scoring import auditor as audit
 from pharma_eval.scoring import report, scores, scoring_files
+from pharma_eval.scoring.audit_history import HistoryStatement, StaticQueryHistory
 from pharma_eval.scoring.extract import ExtractionError, Extractor, Scrubber
 from pharma_eval.scoring.holdout_audit import AuditInputs, holdout_audit
 from pharma_semantic.shared import cli_common as common
@@ -99,11 +100,11 @@ def _check_schemas(manifest: Path, folder: Path) -> None:
         raise ConfigError(f"{folder} hashes to {got}, not {want} as in {manifest}")
 
 
-def _history_csv(path: Path) -> audit.StaticQueryHistory:
+def _history_csv(path: Path) -> StaticQueryHistory:
     columns = ("statement_text", "executed_by", "start_time", "execution_status")
     with path.open(encoding="utf-8", newline="") as handle:
         rows = [[row[c] for c in columns] for row in csv.DictReader(handle)]
-    return audit.StaticQueryHistory([audit.HistoryStatement(*row) for row in rows])
+    return StaticQueryHistory([HistoryStatement(*row) for row in rows])
 
 
 def cmd_audit(args: argparse.Namespace) -> int:
@@ -123,8 +124,10 @@ def cmd_scores(args: argparse.Namespace) -> int:
     records = scoring_files.runs(d := args.results_dir)
     schemas = scoring_files.schemas(args.schemas, records)
     extracts = scores.read_extracts(d / "extract.jsonl")
-    audits = scores.read_jsonl(d / "audit.jsonl")
-    rows = scores.write_scores(d / "scores.csv", records, schemas, extracts, audits)
+    audits, h = scores.read_jsonl(d / "audit.jsonl"), args.query_history_csv
+    genie = scoring_files.genie_history(d, records, _history_csv(h)) if h else {}
+    found = schemas, extracts, audits
+    rows = scores.write_scores(d / "scores.csv", records, *found, genie=genie)
     print(f"wrote {len(rows)} rows to {d / 'scores.csv'}")
     return common.EXIT_OK
 
@@ -186,15 +189,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--sample", type=Path, help=draw + f"into {scores.SAMPLE_FILE}")
     p.set_defaults(func=cmd_extract)
 
-    p = sub.add_parser("audit", help="governance audit over the run transcripts")
-    batch(p, key=False)
     csv_help = "exported system.query.history with statement_text, executed_by, "
     csv_help += "start_time and execution_status columns"
+    p = sub.add_parser("audit", help="governance audit over the run transcripts")
+    batch(p, key=False)
     p.add_argument("--query-history-csv", type=Path, help=csv_help)
     p.set_defaults(func=cmd_audit)
 
     p = sub.add_parser("scores", help="merge everything into scores.csv")
     schema_folder(p)
+    p.add_argument("--query-history-csv", type=Path, help=csv_help)
     p.set_defaults(func=cmd_scores)
 
     p = sub.add_parser("report", help="B2 report tables from scores.csv and the tags")
