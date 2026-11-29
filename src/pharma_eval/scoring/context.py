@@ -3,7 +3,8 @@
 Peak context is the largest input + cache_read + cache_write over the model events.
 Tool result chars sum per tool. run_sql counts as data, every other tool as metadata.
 Cost is the end event's usage times the price table of the record's model, per
-million tokens. The record's own cost_usd is never read.
+million tokens. A model with a long tier prices each model event on its own card.
+The record's own cost_usd is never read.
 Wasted work counts failed agent SQL, failed calls with no executed statement at their
 step and tool, and the attempts after the first. No count reads error text.
 Metadata precision is the share of a run's context tables that its agent SQL read.
@@ -15,8 +16,8 @@ from __future__ import annotations
 import ast
 import json
 from collections import Counter
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -66,6 +67,7 @@ class RunContext:
     tool_chars: dict[str, int]
     usage: TokenUsage  # the end event's summed usage
     failed_calls: tuple[tuple[int, str], ...]  # (step, tool) of each is_error call
+    calls: tuple[TokenUsage, ...] = field(default=(), compare=False)  # model events
 
     @property
     def billed_tokens(self) -> int:
@@ -108,10 +110,11 @@ def read_context(path: Path, run_id: str) -> RunContext:
     except FileNotFoundError:
         raise ConfigError(f"run {run_id} has no raw log {path}") from None
     peak, chars, end, failed = 0, Counter[str](), None, list[tuple[int, str]]()
+    calls = list[TokenUsage]()
     for event in (json.loads(line) for line in lines if line.strip()):
         match event.get("type"):
             case "model":
-                u = _usage(event.get("usage"), run_id)
+                calls.append(u := _usage(event.get("usage"), run_id))
                 peak = max(peak, u.input + u.cache_read + u.cache_write)
             case "tool":
                 chars[event["tool"]] += event["result_chars"]
@@ -121,7 +124,7 @@ def read_context(path: Path, run_id: str) -> RunContext:
                 end = _usage(event.get("usage"), run_id)
     if end is None:
         raise ConfigError(f"run {run_id} has no end event in {path}")
-    return RunContext(run_id, peak, dict(chars), end, tuple(failed))
+    return RunContext(run_id, peak, dict(chars), end, tuple(failed), tuple(calls))
 
 
 @dataclass(frozen=True)
@@ -165,12 +168,21 @@ def price_tables(config_dir: Path) -> dict[str, Prices]:
     return {(h := load_harness_config(p)).model: h.prices for p in paths}
 
 
-def run_cost(usage: TokenUsage, model: str, prices: Mapping[str, Prices]) -> RunCost:
+def run_cost(
+    usage: TokenUsage,
+    model: str,
+    prices: Mapping[str, Prices],
+    calls: Sequence[TokenUsage] = (),
+) -> RunCost:
+    """The end event's usage, or with a long tier each model event on its card."""
     if (p := prices.get(model)) is None:
         raise ConfigError(f"model {model} has no price table")
+    if not (parts := (usage,) if p.long_context is None else calls):
+        raise ConfigError(f"model {model} has a long tier but no model events to price")
+    cards = [(u, p.for_prompt(u.input + u.cache_read + u.cache_write)) for u in parts]
     return RunCost(
-        usage.input * p.input / PER,
-        usage.cache_write * p.cache_write / PER,
-        usage.cache_read * p.cache_read / PER,
-        usage.output * p.output / PER,
+        sum(u.input * c.input for u, c in cards) / PER,
+        sum(u.cache_write * c.cache_write for u, c in cards) / PER,
+        sum(u.cache_read * c.cache_read for u, c in cards) / PER,
+        sum(u.output * c.output for u, c in cards) / PER,
     )

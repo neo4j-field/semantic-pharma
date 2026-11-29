@@ -314,7 +314,8 @@ def _priced(d: Path, rows: Rows, prices: Mapping[str, Prices]) -> dict[str, Pric
         if (record := records.get(run_id)) is None:
             raise ConfigError(f"run {run_id} has no record in {d / 'runs.jsonl'}")
         ctx = context.read_context(d / record.raw_path, run_id)
-        priced[run_id] = record, ctx, context.run_cost(ctx.usage, record.model, prices)
+        cost = context.run_cost(ctx.usage, record.model, prices, ctx.calls)
+        priced[run_id] = record, ctx, cost
     return priced
 
 
