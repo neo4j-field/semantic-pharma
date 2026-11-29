@@ -49,6 +49,7 @@
       "Bash(ps -o pid,ppid,etime,stat,command *)",
       "Bash(gh run list *)",
       "Bash(gh run view *)",
+      "Bash(gh workflow run b3.yml --ref b3)",
       "Bash(shasum -a 256 scripts/live/*)",
       "Bash(git status)",
       "Bash(git status *)",

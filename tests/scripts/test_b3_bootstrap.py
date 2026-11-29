@@ -366,6 +366,20 @@ def test_settings_deny_the_b2_folders_and_allow_no_tag_or_codex() -> None:
     assert all("semantic-pharma-b3-" in d for d in permissions["additionalDirectories"])
 
 
+STAGE_END_RUN = "gh workflow run b3.yml --ref b3"
+
+
+def test_settings_allow_exactly_the_stage_end_workflow_run(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    allow = json.loads((_ROOT / ".claude" / "settings.json").read_text())
+    gh = [r for r in allow["permissions"]["allow"] if r.startswith("Bash(gh ")]
+    want = ["Bash(gh run list *)", "Bash(gh run view *)", f"Bash({STAGE_END_RUN})"]
+    assert gh == want
+    # The guard has no gh rule, so the lead's run passes it.
+    assert _reason(_check("Bash", STAGE_END_RUN, "lead"), capsys) == ""
+
+
 APPROVAL_REL = "docs/b3/approval.md"
 
 
@@ -423,6 +437,7 @@ def test_the_b3_approval_record_is_a_draft_that_pins_the_kit() -> None:
         '"Same modes on b3"',
         '"i want to make the whole process lighter what if we just do it on stage'
         ' end ?"',
+        'On the stage-end run allow rule: "Add that one rule"',
     ):
         assert words in " ".join(text.split()), words
     assert '2  The "### daz" question in section 8  - yes' in text
@@ -468,8 +483,8 @@ def test_the_lead_runs_the_full_suite_only_at_stage_end() -> None:
     full_run = (
         "Before each stage end, start one full run with `gh workflow run b3.yml"
         " --ref b3`, wait on it with `uv run python scripts/b2/ci_wait.py b3"
-        " <b3 tip SHA> < /dev/null` in the background, and fix any red before"
-        " you write the stage end."
+        " <b3 tip SHA> --dispatch < /dev/null` in the background, and fix any red"
+        " before you write the stage end."
     )
     assert full_run in lead
     # The checkpoint and the stop both end a stage, so both name the full run.
