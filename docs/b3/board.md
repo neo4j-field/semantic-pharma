@@ -3,6 +3,7 @@
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
 | op/b3-ready | Phase 2, live-readiness check | docs/b3/briefs/ready.md | scripts/live/ready.py, scripts/b2/batch_config.py, eval/config/batches/b3.yaml, tests/fixtures/ready/ | builder started | - | 0 |
+| op/b3-launch-pin | Phase 2, BLK-4 fix | docs/b3/briefs/launch-pin.md | scripts/b2/launch.py, scripts/b2/batch_config.py, eval/config/batches/b3.yaml | briefed, queued after ready (shares batch_config.py and b3.yaml) | - | 0 |
 
 Totals: not measured yet.
 
@@ -34,3 +35,5 @@ Totals: not measured yet.
 - 2026-11-29T10:58Z `rules` CHANGES REQUESTED at ad8ea23a. Round 1 sent: findings 1 (a settings file with no `permissions` or `allow` must count as zero rules) and 2 (`json.loads` then `model_validate`). Finding 3 (drop the `stages` default) is overruled by the lead's earlier `stages` ruling: a required field breaks `test_b2_launch.py::_batch`, outside the branch's paths.
 - 2026-11-29T11:03Z `rules` round 1 returned at 26e64498: return check ok, CI 46254947010 red only on the BLK-4 pin test (1 failed, 1287 passed). APPROVED with 2 nits (catch `UnicodeDecodeError` as a `rules refused` line; the bad-json row checks the prefix, plus a bad-UTF-8 row). Nit pass sent.
 - 2026-11-29T11:08Z `rules` merged as `a42c970d` (tip f7c02249, APPROVED after round 1 and the nit pass, CI 46255381683 red only on the BLK-4 pin test, 222 changed lines). Worktrees removed, branch deleted. Plan: Allow rules per stage ticked. `ready` builder next; its CI is expected red only on the BLK-4 pin test too.
+- 2026-11-29T11:12Z b3 push CI 46255688743 at `a42c970d`: red only on the BLK-4 pin test (1 failed, 1288 passed), as ruled. `ready` builder started at 11:09Z.
+- 2026-11-29T11:12Z Operator, toq, BLK-4: no re-pin yet; fix branch `launch-pin` first (HIGH: approval, branch and persona become `launch.py` constants, not config; LOW: `next` refusal text). Ruling: `launch-pin` runs right after `ready`, because both own `batch_config.py` and `b3.yaml` and the one re-pin then covers both. Fields are dropped from the model, so `extra="forbid"` gives the one-line refusal. At the merge the lead gives toq the SHA for the five-file re-pin.

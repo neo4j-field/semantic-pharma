@@ -1,6 +1,6 @@
 # B3 plan: benchmark improvements after B2
 
-**Progress, 2026-11-29T11:08Z:** Phase 1 Complete. Stage O1 done at 09:48Z. Phase 2 In progress: `records-tests`, `batch-config`, `launch-config` and `rules` merged, 3 of 4 items done; `ready` next. The launcher re-pin waits on toq (BLK-4). Phase 3 In progress for the backlog items that need no B2 records. Its diagnosis stays Blocked on BLK-3 (B2 scores froze at 10:58Z). Phase 4 not started.
+**Progress, 2026-11-29T11:08Z:** Phase 1 Complete. Stage O1 done at 09:48Z. Phase 2 In progress: `records-tests`, `batch-config`, `launch-config` and `rules` merged, 3 of 4 items done; `ready` in build, then `launch-pin`, the BLK-4 fix toq asked for before the re-pin (approval, branch and persona become launcher constants). toq then re-pins five files in one commit (BLK-4). Phase 3 In progress for the backlog items that need no B2 records. Its diagnosis stays Blocked on BLK-3 (B2 scores froze at 10:58Z). Phase 4 not started.
 
 **Status:** Approved, rev 5, 2026-11-29. The user approved it at about 08:46Z in daz's dialog, choosing "Approve rev 5". This plan holds only the work toq manages in B3. The earlier B3 plan, rev 4, with the LangGraph move and the full reusable kit, is now future work in `docs/plans/b3-plan-future.md`. Its Phase 1 setup work carries on here.
 

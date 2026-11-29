@@ -23,6 +23,7 @@
 - 2026-11-29T10:58Z Operator, toq, 11:00Z: B2 scores frozen at 10:58Z (daz); the hold on B3 findings flowing to B2 is met. Phase 4 item D gains: author subagents refused `docs/b2/questions/**` in every tree (B2 tree, `b3` if `b2` merges in, `main`), with the B2 keys and sealed folder; D's guard tests cover it. Recorded in the plan.
 - 2026-11-29T10:58Z `rules` review round 1: CHANGES REQUESTED. Ruling: finding 3 (drop the `stages` default) overruled, the default stays.
 - 2026-11-29T11:08Z Merged `op/b3-rules` at f7c02249 as `a42c970d`: APPROVED after fix round 1 (missing `permissions`/`allow` count as zero rules; `json.loads`) and one nit pass (`UnicodeDecodeError` refused in one line), CI 46255381683 red only on the BLK-4 pin test. Plan item Allow rules per stage done.
+- 2026-11-29T11:12Z Operator, toq, BLK-4 ruling after olliz's review: no re-pin until fix branch `launch-pin` merges (approval, branch and persona out of the config; `next` refusal text). Then toq re-pins `launch.py`, `watcher.py`, the plan, `b3.yaml` and `batch_config.py` in one commit. Ruling: scope add to Phase 2, queued after `ready` for path ownership; fields dropped from the model rather than value-checked.
 
 ## Later
 
