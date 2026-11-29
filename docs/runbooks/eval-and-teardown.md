@@ -305,7 +305,7 @@ uv run pharma-eval run --batch B1 --arms W D N --replicates 5 --seed 7 \
 
 ## Procedure: scoring
 
-Each run's final score is the grader score, lowered to the SQL cap. Run the steps in order. `pharma-score` picks up `eval/questions/holdout.yaml` and `eval/golden/holdout_answers.json` by itself when they exist.
+Each run's final score is the grader score, lowered to the SQL cap. Run the steps in order. `pharma-score` reads the holdout files only from `--questions` and `--holdout-key`.
 
 `pharma-bench run --plan <plan>` stops after each section and prints `section done: <phase> <section>`, so run these steps and the go rules before the next call.
 

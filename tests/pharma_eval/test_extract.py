@@ -144,7 +144,11 @@ QUOTES: list[tuple[str, KeyValue, str, bool]] = [(*ZETA, "Plant Zeta shipped", T
 QUOTES += [(*ZETA, "Plant Zeta sent", False), (*ZETA, "plant zeta shipped", False)]
 QUOTES += [("ranked_list", ["Q-ALPHA", "Q-BETA"], "units. The top lots", True)]
 QUOTES += [(*ZETA, "", False), ("boolean", False, "", True), ("set", [], "", True)]
-QUOTES += [("ranked_list", [], "", False)]
+QUOTES += [("ranked_list", [], "", False), ("set", [4217, "Q-BETA"], "4,217", True)]
+# A text list passes when each member, folded, is on any line of the answer.
+QUOTES += [("set", ["Q-BETA", "Q\N{EN DASH}ALPHA"], "Q-BETA, Q-ALPHA", True)]
+QUOTES += [("ranked_list", ["Plant Zeta", "Q-ALPHA"], "Zeta; Q-ALPHA", True)]
+QUOTES += [("ranked_list", ["Q-ALPHA", "Q-GAMMA"], "Q-ALPHA", False)]
 
 
 @pytest.mark.parametrize(("kind", "value", "quote", "holds"), QUOTES)

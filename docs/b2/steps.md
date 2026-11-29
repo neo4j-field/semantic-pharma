@@ -24,6 +24,16 @@
 - **Departures from the plan:** None. The script exits 1 on any key check fail, so its exit 1 here comes from the two expected fails.
 - **Follow-ups:** No question is dropped, so C-8 tags 40 scored questions and 8 dev questions. Tables 15 and 18, the O-25 draw and the gateway check are due before the tag.
 
+## C-8 pre-tag checks
+
+- **Genie SQL in the run records, 2026-11-29T02:44Z:** The lead checked this from the code on b2 4f9d095, for daz's 02:48Z condition (1). The run records keep Genie's reported SQL in full, with no cut-off. So a later `route.py` fix can rescore H3 and report item 23 offline at $0.
+  - `agent/genie.py` takes each query attachment's SQL from the SDK message as it is. `ask` stamps it into `meta.sql` with no change.
+  - `ToolResult.to_dict` copies the whole envelope with `asdict`, and `loop.py` keeps that envelope on each `ToolCallLog`.
+  - `runner.executed_statements` copies each `meta.sql` statement into `RunRecord.executed_sql`, with `source` set to `genie`. `RunRecord.to_json` writes it whole, and `from_dict` reads it back.
+  - The transcript keeps the same envelope under `tool_calls`. The tool result block in `messages` keeps the full JSON too.
+  - The only cut is the 150-character `result_excerpt` in the raw event log. Scoring never reads it. `trim_rows` cuts result rows, not SQL.
+- **Gap:** If Genie reports SQL but fetching that query's result then fails, `ask` raises. The call then becomes a tool error envelope with no `meta.sql`, so the run record does not keep that SQL. The scores flag a Genie call with no statement through `genie_missing`, so this case is visible, not silent. The lead judges that this is not a cut-off and does not need a record fix before C-8. daz decides.
+
 ## B-9
 
 - **Delivered:** The report and the go rules are on b2. The report came in parts: `r-report-core`, `r-report-effort`, `r-report-routes`, `r-report-groups`, `r-report-failures`, `r-report-layer`, `r-report-disclose` and `r-report-tail`. The go rules came in `r-go-rules`. The last branch, `r-report-tables`, merged at b2 38970ba at 02:07:36Z. It adds table 15, which compares the two extractions, table 18, which compares the second model, and the C-12 plan file.

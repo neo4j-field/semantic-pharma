@@ -19,9 +19,6 @@ from pharma_eval.scoring.route import RouteKey, load_route_key
 from pharma_eval.scoring.scores import latest_runs
 from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
-DEFAULT_HOLDOUT_QUESTIONS = Path("eval/questions/holdout.yaml")
-DEFAULT_HOLDOUT_KEY = Path("eval/golden/holdout_answers.json")
-
 
 def questions(paths: Sequence[Path]) -> dict[str, Question]:
     return {q.id: q for path in paths for q in load_questions(path).questions}
@@ -49,13 +46,10 @@ class _KeyDocument(BaseModel, frozen=True):
 def _key_error(path: Path, exc: ValidationError) -> ConfigError:
     """A ConfigError built from each error's loc only. str(exc) quotes the input,
     which holds key values."""
-    qids, fields = set(), set()
-    for error in exc.errors():
-        loc = error["loc"]
-        if len(loc) > 1 and loc[0] == "answers":
-            qids.add(str(loc[1]))
-        else:
-            fields.add(".".join(map(str, loc)) or "document")
+    locs = [error["loc"] for error in exc.errors()]
+    entry = [loc for loc in locs if len(loc) > 1 and loc[0] == "answers"]
+    qids = {str(loc[1]) for loc in entry}
+    fields = {".".join(map(str, loc)) or "document" for loc in locs if loc not in entry}
     entries = f"answer key entries {sorted(qids)} are not valid; each entry must be an "
     parts = [entries + "object with an answer field"] if qids else []
     if fields:
@@ -65,23 +59,13 @@ def _key_error(path: Path, exc: ValidationError) -> ConfigError:
 
 def load_key_with_manifest(path: Path) -> tuple[dict[str, Any], str | None]:
     """Load the answer key and its dataset hash from the same document."""
+    if not path.exists():
+        raise ConfigError(f"answer key {path} does not exist")
     try:
         doc = _KeyDocument.model_validate_json(path.read_text(encoding="utf-8"))
     except ValidationError as exc:
         raise _key_error(path, exc) from None
     return {qid: e.answer for qid, e in doc.answers.items()}, doc.manifest_hash
-
-
-def _key(path: Path) -> tuple[dict[str, Any], str | None]:
-    if not path.exists():
-        raise ConfigError(f"answer key {path} does not exist")
-    return load_key_with_manifest(path)
-
-
-def holdout_path(args: argparse.Namespace) -> Path | None:
-    """--holdout-key, or eval/golden/holdout_answers.json when that file exists."""
-    path: Path | None = args.holdout_key
-    return path or (DEFAULT_HOLDOUT_KEY if DEFAULT_HOLDOUT_KEY.exists() else None)
 
 
 def schemas(
@@ -105,25 +89,20 @@ class AnswerKeys:
 
 
 def keys(args: argparse.Namespace, records: Sequence[RunRecord]) -> AnswerKeys:
-    """The eval key merged with the holdout key.
-
-    The eval key must match the dataset hash on pinned run records.
-    The holdout key is ``--holdout-key``, or eval/golden/holdout_answers.json when
-    that file exists. It must carry the eval key's manifest_hash and no eval
-    question id.
-    """
-    key, eval_hash = _key(args.key)
-    for record in records:
-        # A harness dry run or an older unpinned record has no dataset to compare.
-        if record.manifest_hash in ("dry-run", "unknown", eval_hash):
-            continue
+    """The eval key merged with the ``--holdout-key`` key, when one is given. The eval
+    key must match the dataset hash on pinned run records. The holdout key must carry
+    the eval key's manifest_hash and no eval question id."""
+    key, eval_hash = load_key_with_manifest(args.key)
+    # A harness dry run or an older unpinned record has no dataset to compare.
+    ok = ("dry-run", "unknown", eval_hash)
+    if record := next((r for r in records if r.manifest_hash not in ok), None):
         raise ConfigError(
             f"{args.key} has manifest_hash {eval_hash!r}, but run {record.run_id} "
             f"records {record.manifest_hash!r}; use the answer key for that dataset"
         )
-    if (holdout_file := holdout_path(args)) is None:
+    if (holdout_file := args.holdout_key) is None:
         return AnswerKeys(key, frozenset())
-    holdout, holdout_hash = _key(holdout_file)
+    holdout, holdout_hash = load_key_with_manifest(holdout_file)
     if holdout_hash != eval_hash:
         raise ConfigError(
             f"holdout key {holdout_file} has manifest_hash {holdout_hash}, "
