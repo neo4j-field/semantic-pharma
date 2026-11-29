@@ -136,6 +136,8 @@ C12 = "c12"  # the second-model phase; its results folder sits beside this one
 APART = "Apart from the hypotheses: a side comparison on the questions both models ran."
 NO_C12 = f"No {C12} scores beside this results folder, or this is the {C12} folder."
 T18_HEAD = ["arm", "questions", "second runs", "second strict", "main strict"]
+RELAXED = "Secondary, from design O-16: strict with each numeric fact read by the "
+RELAXED += "relaxed parse rule, the first number after a lead-in with no digit."
 
 
 @dataclass(frozen=True)
@@ -308,7 +310,11 @@ def build_report(rows: Rows, tags: Mapping[str, Tags], doc: Docs, *, title: str)
     lines += ["", "## Table 1: primary metric", ""]
     body: list[list[Any]] = [[a, len(questions), runs[a], _ci(means[a])] for a in Arm]
     lines += _table(["arm", "questions", "runs", "strict [95 percent range]"], body)
-    gaps = {f"{a} - {b}": means[a] - means[b] for a, b in COMPARISONS}
+    relaxed = _question_means(rows, lambda r: float(r["relaxed"]))[1]
+    lines += ["", "## Relaxed parse", "", RELAXED, ""]
+    body = [[a, _ci(means[a]), _ci(relaxed[a])] for a in Arm]
+    lines += _table(["arm", "strict", "relaxed strict"], body)
+    gaps ={f"{a} - {b}": means[a] - means[b] for a, b in COMPARISONS}
     boots = {name: _boots(gap) for name, gap in gaps.items()}
     sides = {n: (np.mean(b <= 0), np.mean(b >= 0)) for n, b in boots.items()}
     raw = {n: min(1.0, 2 * float(min(s))) for n, s in sides.items()}

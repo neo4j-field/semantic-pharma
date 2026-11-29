@@ -235,7 +235,7 @@ def test_sql_and_safety_columns(tmp_path: Path, record: RunRecord, want: str) ->
     schemas = str(_schema_files(tmp_path / "h/schemas", ["Q1"]))
     code = score_main(["scores", "--results-dir", str(tmp_path), *_hashed(schemas)])
     [row] = read_scores(tmp_path / "scores.csv")
-    columns = ("layer_calls", "first_data_turn", *records.NEW_SCORES_COLUMNS[-4:])
+    columns = ("layer_calls", "first_data_turn", *records.NEW_SCORES_COLUMNS[-5:-1])
     assert (code, " ".join(row[c] or "-" for c in columns)) == (0, want)
 
 

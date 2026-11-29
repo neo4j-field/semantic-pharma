@@ -4,9 +4,9 @@ No model call. Each scored run gets ``compare.score_run`` on its extracted value
 and its own SQL, and ``route.route_score`` when its question has a route key.
 ``score`` is the old 0, 0.5 or 1 score and ``verdict`` names it. The other score
 columns are the fact score, strict, the policy flags, the lookup and failed quote
-counts and the route recall, decoy use and crossing label. No column holds a
-table name, a key or a value. The run's own SQL leaves out the harness's
-describe_table samples.
+counts, the route recall, decoy use and crossing label, and relaxed: strict with
+each numeric fact read by the relaxed reading. No column holds a table name, a key
+or a value. The run's own SQL leaves out the harness's describe_table samples.
 
 - batch: the run's batch, from its record.
 - failure: the first failed-run class that fits, F1, F3, F4 or F5, or empty.
@@ -26,7 +26,8 @@ A run whose last attempt failed for an infra reason gets the verdict
 ``context_too_long``. Both score 0 with no extraction. A run with an empty final
 answer needs no extraction, so every fact fails. Any other run needs an
 extract.jsonl row, and a missing row is a ConfigError, never a 0. Stderr names each
-unparsed numeric fact by run and fact, and counts the SQL that parses in no dialect.
+unparsed numeric fact, then each that only the relaxed reading reads, by run and
+fact. It counts the SQL that parses in no dialect.
 """
 
 from __future__ import annotations
@@ -47,7 +48,7 @@ from pharma_eval.records import SCORES_COLUMNS, ExecutedStatement, RunRecord
 from pharma_eval.scoring.answer_schema import AnswerSchema
 from pharma_eval.scoring.audit_models import Violation
 from pharma_eval.scoring.auditor import gov04_kinds
-from pharma_eval.scoring.compare import _statements, score_run, unparsed
+from pharma_eval.scoring.compare import _statements, relaxed_only, score_run, unparsed
 from pharma_eval.scoring.extract import Extraction
 from pharma_eval.scoring.route import RouteKey, layer_use, route_score, sql_use
 
@@ -121,16 +122,20 @@ def _scored(
 ) -> dict[str, Any]:
     if record.infra_error or record.context_too_long:
         verdict = INFRA_VERDICT if record.infra_error else record.stop_reason
-        return {"score": 0.0, "verdict": verdict, "fact_score": 0.0, "strict": 0}
+        row = {"score": 0.0, "verdict": verdict, "fact_score": 0.0, "strict": 0}
+        return row | {"relaxed": 0}
     answer_schema, route_key = schema
     values = extraction.values if extraction else {}
     sql = [s.sql for s in record.executed_sql if s.agent_written]
     run = score_run(answer_schema, values, sql)
     bad = [f.name for f in answer_schema.answer_schema if unparsed(f, values)]
     sys.stderr.write("".join(f"unparsed {record.run_id} {name}\n" for name in bad))
+    read = relaxed_only(answer_schema.answer_schema, values)
+    sys.stderr.write("".join(f"relaxed {record.run_id} {name}\n" for name in read))
+    relaxed = score_run(answer_schema, {**values, **read}, sql) if read else run
     # Each RunScore field named like a scores column fills that column.
     row = vars(run) | {"score": run.old, "verdict": VERDICTS[run.old]}
-    row |= {"lookups": len(run.lookups)}
+    row |= {"lookups": len(run.lookups), "relaxed": relaxed.strict}
     row["failed_quotes"] = len(extraction.failed) if extraction else 0
     if route_key is not None:
         missing = genie_missing(record) and not genie
