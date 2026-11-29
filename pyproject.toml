@@ -433,8 +433,6 @@ ignore_imports = [
     # An existing import, which scoring.auditor reaches through
     # agent.governance_check. A new one fails.
     "pharma_eval.agent.governance_check -> pharma_semantic.databricks.common",
-    # Committed metric view SQL specs, standard library only, for route reads.
-    "pharma_eval.scoring.route -> pharma_semantic.databricks.metric_specs",
 ]
 
 # The Databricks code may import the Fabric code, for federation and the smoke

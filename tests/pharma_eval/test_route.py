@@ -32,17 +32,11 @@ UC_TWO += "JOIN pharma_semantic.tools.trace_supply_exposure('S-001', NULL) AS t 
 UC_TWO += "ON t.material = s.material"
 LOOKUP = "DESCRIBE TABLE pharma_demo.stale.product_copy"
 NONE = (0.0, False, "did not cross")
-# The paid_rate view's source reads core.product and ref.rej_code, among others.
-VIEW = "SELECT MEASURE(paid_rate) FROM pharma_semantic.metrics.paid_rate"
-OWN = {"databricks": ["pharma_semantic.metrics.paid_rate", "pharma_demo.core.ic_goal"]}
-OWN_KEY = {"tables_of_record": OWN, "decoy_tables": ["pharma_demo.ref.rej_code"]}
-VIEW_KEY = RouteKey.model_validate(OWN_KEY)
 CASES = "every table of record,stale copy is a decoy,one federated query,certified "
 CASES += "file with bound literals,edited certified file is plain SQL,UC function "
 CASES += "call plus SQL,UC function call joined to a decoy,two UC function calls,"
 CASES += "describe_table sample left out,DESCRIBE is a lookup,Genie SQL counts,"
-CASES += "Genie gave no SQL,S7 has no tables of record,metric view reaches a table "
-CASES += "of record,metric view reaches a decoy and stays read"
+CASES += "Genie gave no SQL,S7 has no tables of record"
 
 
 def _sql(
@@ -67,8 +61,6 @@ def _sql(
         (KEY, [_sql(PRODUCT, source="genie")], False, (1 / 3, False, "did not cross")),
         (KEY, [_sql(PRODUCT)], True, (None, None, "unknown")),
         (S7, [_sql(BOTH)], False, (None, None, "one federated query")),
-        (KEY, [_sql(VIEW)], False, (1 / 3, False, "did not cross")),
-        (VIEW_KEY, [_sql(VIEW)], False, (0.5, True, "did not cross")),
     ],
     ids=CASES.split(","),
 )
