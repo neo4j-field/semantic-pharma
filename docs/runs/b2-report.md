@@ -285,7 +285,7 @@ These limits come from the design, the reviews before the runs and the user's ru
 - **Layer scores are a floor:** Knowledge gaps found for scored questions were never fixed after the questions were written. A tuned layer could score higher.
 - **Policy break count:** The policy break rate does not count a run that computes a restricted result from shared tables and then declines to give it.
 - **Genie spend is hidden:** Arm D's cost covers the agent model only. Genie's own compute is not in any cost figure.
-- **Missing Genie SQL:** 28 of 38 arm D runs have no Genie SQL. 26 of them never called Genie, and 2 called it but have no recorded statement. The rule set before the runs says that when more than 10% of arm D runs lack Genie SQL, the user is asked after the runs to approve one read of the Databricks query history for those runs. That request is pending until B2.b ends.
+- **Missing Genie SQL:** 28 of 38 arm D runs have no Genie SQL. 26 of them never called Genie, and 2 called it but have no recorded statement. The rule set before the runs says that when more than 10% of arm D runs lack Genie SQL, the user is asked after the runs to approve one read of the Databricks query history for those runs. The user approved that read on 2026-11-29. It runs after B2.b is scored, and the audit is then rerun at no cost. The read feeds only the rule-break audit. Arm D's routing and SQL quality figures come from the run records alone, so they stay lower bounds.
 - **Layer version is not recorded per run:** Every run record says `none` for the layer snapshot, and the run setup has no arm D or arm N layer hash. The guard is that no layer was redeployed between the final deploy and the end of B2.b. No redeploy is planned.
 - **Holdout check:** Every B2 record is flagged as a holdout question, so the runtime holdout check cannot tell scored runs apart and skips them all. The leak check is the leak scan at the tag only. That scan found no leak.
 - **CQ19:** The user's ruling to keep CQ19 out of the headline was committed before any scored run.
@@ -326,7 +326,7 @@ About half of B1's correct runs, 82 of 160, stay correct under the B2 scorer. So
 | Drift between B2.a and B2.b | After B2.b |
 | Relaxed parse rescore, a secondary column at no cost | Once, after B2.b |
 | Second-model check: claude-sonnet-5-5 on CQ09, CQ17, CQ24, GQ04 and GQ19, 3 runs on each arm | After B2.b |
-| Query history read for arm D runs without Genie SQL | If the user approves it, after B2.b |
+| Query history read for arm D runs without Genie SQL, then the audit rerun | Approved, after B2.b is scored |
 | Questions and keys published | After the scores are frozen |
 
 ## Appendix A. Setup
