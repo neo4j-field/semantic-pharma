@@ -103,6 +103,7 @@ size estimate: 260 changed lines.
 - **Arm letters:** The new arms are `T`, `K`, `G` and `R`, so run ids keep one letter for each arm.
 - **Same prompt base:** All 7 arms use B2's `BASE_TEMPLATE` and final answer block, as the design file says. G and R get no new prompt wording beyond their tool paragraph.
 - **The lead's call on K's layer snapshot:** It reuses `layer_snapshot`, so the hash needs no new record field.
+- **K and the open gaps:** K's text is the whole knowledge. Neither layer serves the 16 `open_gaps` pairs in the item parity file yet. `knowledge-gaps`, backlog item 19, fixes that after this branch and before the scored batch, so K's text then matches what both layers hold. Do not filter K's text for the gaps.
 - **Out of scope:** These belong to later briefs:
   - the scoring and report rows;
   - the arm mapping in `pharma_eval.scoring` (`context.py`, `route.py`, `scoring_files.py`, `report.py`);

@@ -241,6 +241,8 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
 
 The pool waits for the next session, under rev 9's rule. Its Codex half waits for "After B3", and its count and mix wait for seq. The pre-registration draft is next.
 
+**Status update, 2026-11-29T19:42Z:** In progress. The pre-registration draft is committed for seq's review. The `new-arms` harness brief, the `knowledge-gaps` brief for backlog item 19 and their budget brief `eval-budget-3` wait for olliz's review. They run in that order after `uc-context` merges. The scoring and report rows brief waits for seq's review of the pre-registration.
+
 **Checklist:**
 
 - [ ] **Design file:** The lead writes `docs/b3/benchmark-design.md`. It covers each item below and names the B2 evidence for it. *Started 2026-11-29T15:55Z by toq's word, before Phase 4 starts, with one item: the answer format contract.*

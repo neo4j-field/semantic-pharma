@@ -297,6 +297,13 @@ Totals at `43f99288`, from `wc -l`: `eval` source 8119 of 8330, tests 7450 of 77
   - **SHOULD 4:** The builder's report includes a one-time `compile_all` byte diff.
   - **Budget:** It cannot ride on `eval-budget-2`, which is already pushed, so it gets its own brief, `semantic-budget`. That sets source to the `b3` count plus 100. The estimate is now 230 lines.
   - **Next:** olliz re-looks at rev 3 before either builder starts.
+- 2026-11-29T19:42Z FOR TOQ, for olliz: a third brief and one more budget number, which add to the 19:36Z ask.
+  - **`docs/b3/briefs/knowledge-gaps.md`:** This is backlog item 19. Both compilers serve the 16 `open_gaps` pairs: platforms, roles, standards, teams and four table comments. Then `item_parity.yaml` lists none. It touches no knowledge YAML. The estimate is 130 changed lines, with `semantic` source +115 with the margin and no new tests.
+  - **The budget number:** `eval-budget-3` now also raises the `semantic` source number to the base count plus 115, for `knowledge-gaps` only. The lead starts that builder only after `uc-context` merges.
+  - **Order:** `uc-context`, then `eval-budget-3`, `new-arms` and `knowledge-gaps`, one builder at a time.
+  - **Why the gaps matter for K:** K's text is the whole knowledge, while neither layer serves these items yet. So `knowledge-gaps` must merge before the scored batch, or A6 (N minus K) is not a fair test.
+  - **Backlog status:** Items 12 and 24 are closed: 12 needed no change, and 24 is a runbook docs pass. After these three branches, the only open backlog item is 33, which is lead docs work.
+- 2026-11-29T19:41Z `b3` CI is green on `23f64ee0` and `802be08a`.
 - 2026-11-29T19:36Z FOR TOQ, for olliz's quick design review: two harness briefs. No builder starts before olliz's go.
   - **`docs/b3/briefs/new-arms.md`:** It adds arms T (tuned D), K, G and R as config and wiring, plus an offline dry run on Opus and Sonnet. It starts after `uc-context` and `eval-budget-3` merge. The estimate is 260 changed lines: `eval` +65 source and +78 tests with the margin.
   - **Lead's calls in it, for olliz to check:**

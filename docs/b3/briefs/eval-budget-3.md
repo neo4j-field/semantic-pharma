@@ -6,11 +6,14 @@ Branch `op/b3-eval-budget-3`. Track: Phase 4, process upkeep for `new-arms`. The
 
 The `eval` line budget in `scripts/b2/fast_checks.py` is `(8557, 7922)`. olliz sized it for four Phase 3 branches only, which are all merged. The Phase 4 branch `new-arms` needs headroom of its own. Its brief, `docs/b3/briefs/new-arms.md`, estimates +65 source and +78 test lines with the 25% margin.
 
+The `semantic` source budget has no headroom once `uc-context` merges. The backlog branch `knowledge-gaps`, `docs/b3/briefs/knowledge-gaps.md`, estimates +115 source lines with the margin. This branch raises both budgets, so olliz gives one go. **The lead starts this builder only after `uc-context` merges, so the base counts include it.**
+
 ## Acceptance rules
 
 1. **The budget:** The `"eval"` entry in `BUDGETS` becomes two fixed numbers. Each is the `eval` count on your `b3` base plus the margin: +65 source and +78 tests.
    - **Count:** Measure the count with the fast check's own counter on the base, and give both numbers in your report.
    - **Comment:** Replace the comment above the entry with one line. It gives the date 2026-11-29, the base count and `new-arms`, and says the raise is for that branch only.
+   - **`semantic` source:** The source number of the `"semantic"` entry becomes the `semantic` source count on your base plus 115, for `knowledge-gaps` only. Its test number stays as it is, because `semantic` tests are warn-only. Its comment gets the same one-line form.
    - **Nothing else:** No other budget, `TEST_RATIO`, `WARN_ONLY` or check changes.
 2. **The test:** `test_budget_fails_only_on_a_rise_over_budget` in `tests/scripts/test_b2_fast_checks.py` must still cover its four cases at the new number:
    - A rise that ends over the budget fails.
@@ -35,7 +38,7 @@ Touch no other file. After review, this branch waits for olliz's merge go.
 - The fast check, `uv run python scripts/b2/fast_checks.py < /dev/null`, must say CLEAN. Exit 3 means no slot came free, so run it again.
 - Push `op/b3-eval-budget-3` with `git push origin op/b3-eval-budget-3`. Then run `uv run python scripts/b2/ci_wait.py op/b3-eval-budget-3 <full tip SHA> --worktree <your worktree> < /dev/null` in the background. CI must be fully green.
 
-size estimate: 4 changed lines.
+size estimate: 8 changed lines.
 
 ## Rulings already made
 
