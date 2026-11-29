@@ -69,22 +69,26 @@ def test_question_tags_need_every_tag(tmp_path: Path, tag: str, bad: object) -> 
         question_tags(tmp_path, ["Q1"])
 
 
-@pytest.mark.parametrize("case", ["extract", "scores", "mismatch", "unreadable"])
+@pytest.mark.parametrize("case", "extract scores mismatch beside unreadable".split())
 def test_a_run_with_no_schema_file_stops_before_any_call(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], case: str
 ) -> None:
-    """A schemas hash the manifest lacks names both hashes, a lost manifest its path."""
+    """A holdout hash the manifest lacks names both hashes, a lost manifest its path."""
     append_run(tmp_path / "runs.jsonl", _record("B1_W_Q1_r1"))
     append_run(tmp_path / "runs.jsonl", _record("B1_W_Q2_r1", qid="Q2"))
-    args = _hashed(schemas := _schema_files(tmp_path / "schemas", ["Q1"]))
+    schemas = _schema_files((holdout := tmp_path / "holdout") / "schemas", ["Q1"])
+    (holdout / "holdout.yaml").write_text("a")
+    args = _hashed(schemas)
     args[-1] += ".lost" if case == "unreadable" else ""
-    was = holdout_sha256(schemas)
+    was = holdout_sha256(holdout)
     _schema_files(schemas, ["Q3"] if case == "mismatch" else [])
+    (holdout / "holdout.yaml").write_text("b" if case == "beside" else "a")
     more = ["--max-calls", "5"] if case == "extract" else []
     command = [case if case == "extract" else "scores", "--results-dir", str(tmp_path)]
     assert score_main([*command, *args, *more]) == EXIT_CONFIG
     err = capsys.readouterr().err
-    want = {"mismatch": f"{schemas} hashes to {holdout_sha256(schemas)}, not {was}"}
+    new = f"{holdout} hashes to {holdout_sha256(holdout)}, not {was}"
+    want = {"mismatch": new, "beside": new}
     want["unreadable"] = f"cannot read manifest {args[-1]}"
     assert want.get(case, "runs ['B1_W_Q2_r1'] questions ['Q2'] have no file in") in err
     assert "B1_W_Q1_r1" not in err
@@ -133,7 +137,7 @@ def test_extract_writes_one_row_per_run(  # noqa: PLR0913, PLR0917
         append_run(tmp_path / "runs.jsonl", RUNS[kind])
     if "done" in kinds:
         write_jsonl(tmp_path / "extract.jsonl", [DONE_ROW])
-    schemas = str(_schema_files(tmp_path / "schemas", ["Q1"]))
+    schemas = str(_schema_files(tmp_path / "h/schemas", ["Q1"]))
     args = ["extract", "--results-dir", str(tmp_path), *_hashed(schemas)]
     args += ["--max-calls", str(max_calls), "--config-dir", str(root / "eval/config")]
     assert (score_main(args), len(llm.requests)) == (code, calls)
@@ -173,7 +177,7 @@ def test_extract_sample_draws_8_runs_per_section_and_arm(
     doc = {"manifest": "m.json", "phases": [phase], "holdout_dir": "h"}
     doc |= {"holdout_questions": [], "questions": ["q.yaml"]}
     (plan := tmp_path / "plan.yaml").write_text(yaml.safe_dump(doc))
-    schemas = _schema_files(tmp_path / "s", {r.question_id for r in SAMPLED})
+    schemas = _schema_files(tmp_path / "h/s",{r.question_id for r in SAMPLED})
     first, second = tmp_path / "first", tmp_path / "second"
     for record in SAMPLED:
         append_run(first / "runs.jsonl", record)

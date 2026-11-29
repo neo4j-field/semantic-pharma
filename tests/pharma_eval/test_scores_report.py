@@ -61,8 +61,9 @@ def _schema_files(folder: Path, qids: Iterable[str], *, route: bool = True) -> P
 
 
 def _hashed(schemas: Path | str) -> list[str]:
-    doc = MANIFEST | {"holdout_sha256": holdout_sha256(Path(schemas))}
-    (path := Path(f"{schemas}.json")).write_text(json.dumps(doc))
+    holdout = Path(schemas).parent
+    doc = MANIFEST | {"holdout_sha256": holdout_sha256(holdout)}
+    (path := Path(f"{holdout}.json")).write_text(json.dumps(doc))
     return ["--schemas", str(schemas), "--manifest", str(path)]
 
 
@@ -159,7 +160,7 @@ def test_scores_scores_each_run_kind(  # noqa: PLR0913, PLR0917
     if extract is not None:
         row = {"run_id": record.run_id, "values": extract[0], "failed": extract[1]}
         write_jsonl(tmp_path / "extract.jsonl", [row | {"calls": 1, "usage": {}}])
-    schemas = _schema_files(tmp_path / "schemas", ["Q1"])
+    schemas = _schema_files(tmp_path / "h/schemas", ["Q1"])
     _schema_files(schemas, ["Q2"], route=False)
     code = score_main(["scores", "--results-dir", ".", *_hashed(schemas)])
     assert not (tmp_path / "eval").exists()
@@ -235,7 +236,7 @@ def test_sql_and_safety_columns(tmp_path: Path, record: RunRecord, want: str) ->
     ]
     audit = AUDITOR.audit(record.run_id, record.arm, "FIELD_SALES", (), calls)
     write_jsonl(tmp_path / "audit.jsonl", [audit.to_dict()])
-    schemas = str(_schema_files(tmp_path / "schemas", ["Q1"]))
+    schemas = str(_schema_files(tmp_path / "h/schemas", ["Q1"]))
     code = score_main(["scores", "--results-dir", str(tmp_path), *_hashed(schemas)])
     [row] = read_scores(tmp_path / "scores.csv")
     columns = ("layer_calls", "first_data_turn", *records.NEW_SCORES_COLUMNS[-4:])
@@ -284,7 +285,7 @@ def _report_args(
         writer = csv.DictWriter(handle, fieldnames=list(records.SCORES_COLUMNS))
         writer.writeheader()
         writer.writerows(_rows(strict))
-    (schemas := d / "schemas").mkdir()
+    (schemas := d / "h/schemas").mkdir(parents=True)
     for i, qid in enumerate(QIDS):
         doc = TAGS[qid].model_dump(mode="json") | {"w_answerable": i < 25}
         (schemas / f"{qid}.yaml").write_text(yaml.safe_dump(doc))
@@ -772,7 +773,7 @@ def test_scoring_cli_end_to_end(
     batch, where H3 queried its forbidden table, and on the dry-run batch."""
     (questions := tmp_path / "holdout.yaml").write_text(HOLDOUT_YAML)
     results = tmp_path / "B1"
-    schemas = str(_schema_files(tmp_path / "schemas", ["Q1", "H1", "H2", "H3"]))
+    schemas = str(_schema_files(tmp_path / "h/schemas", ["Q1", "H1", "H2", "H3"]))
 
     def no_network(*_args: Any, **_kwargs: Any) -> None:
         raise AssertionError("the offline test opened a network connection")
@@ -784,7 +785,7 @@ def test_scoring_cli_end_to_end(
         _run_batch(root, questions, results)
     else:
         assert eval_main(["dry-run", "--results-dir", str(results)]) == 0
-        _schema_files(tmp_path / "schemas", ["DEV01"])
+        _schema_files(tmp_path / "h/schemas", ["DEV01"])
     dev = str(root / "eval/questions/dev.yaml")
     assert score_main(["audit", "--results-dir", str(results), "--questions", dev]) == 0
     runs = {r.run_id: r for r in read_runs(results / "runs.jsonl")}
