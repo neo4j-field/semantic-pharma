@@ -85,10 +85,8 @@ OTHER += [("tags", ["alpha ", 2.0], True), ("count", 4217.0, True)]
 OTHER += [("either", " plant b", True), ("either", "Plant A", True)]
 OTHER += [("either", "Plant C", False), ("pair", ["Y", "X"], True)]
 OTHER += [("pair", ["Y"], False), ("units", None, False)]
-# An en dash, a minus sign and a full-width letter fold to the key's text.
 OTHER += [("lot", "Q\N{EN DASH}12", True), ("lot", "Q\N{MINUS SIGN}12", True)]
 OTHER += [("lot", "\N{FULLWIDTH LATIN CAPITAL LETTER Q}-12", True)]
-# A numeric text is one number with a sign at its start, grouping commas and a unit.
 OTHER += [("n", 4217.4, True), ("n", "4217", True), ("n", "none given", False)]
 OTHER += [("n", " 4,217 ", True), ("n", "4,217 units", True), ("n", "42 17", False)]
 OTHER += [("n", "4, 217", False), ("percent", "12.5%", True), ("bare", "12.5%", False)]
@@ -102,8 +100,7 @@ def test_each_fact_compares(name: str, value: KeyValue | None, holds: bool) -> N
     assert score_run(facts[name], HOLDING | {name: value}, []).holds[name] is holds
 
 
-# Each value as the relaxed reader reads it. A strict reading is the same number.
-Read = tuple[KeyValue, str | None, float | None]
+Read =tuple[KeyValue, str | None, float | None]
 RELAXED: list[Read] = [("Total: 4217", None, 4217.0), ("4 of 5", None, 4.0)]
 RELAXED += [(7, None, 7), ("about 12.5%", "percent", 12.5), ("1,234", None, 1234.0)]
 RELAXED += [("none given", None, None), ("-12.5 %", "fraction", -0.125)]
@@ -115,18 +112,15 @@ def test_relaxed_reader(value: KeyValue, unit: str | None, want: float | None) -
     assert (got, _number(value, unit) in (None, got)) == (want, True)
 
 
-@pytest.mark.parametrize(
-    ("value", "want"),
-    [
-        ("4,217 of 5,000", (0, 1, "unparsed R1 n\nrelaxed R1 n\n")),
-        ("4,217", (1, 1, "")),
-        (None, (0, 0, "")),  # no value is an infra run, with no extraction
-    ],
-)
+# None is an infra run, with no extraction.
+STEPS = [(None, (0, 0, "")), ("4,217", (1, 1, ""))]
+STEPS += [("4,217 of 5,000", (0, 1, "unparsed R1 n\nrelaxed R1 n\n"))]
+
+
+@pytest.mark.parametrize(("value", "want"), STEPS)
 def test_the_scores_step_names_unparsed_facts_and_counts_unparsed_sql(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], value: str | None, want: object
 ) -> None:
-    """Strict and relaxed. Neither stderr line holds the value, the key or the SQL."""
     sql = [READ, READ + " WHERE ("]  # the second parses in neither dialect
     sent = [ExecutedStatement(Platform.DATABRICKS, s, "sp", "x", "agent") for s in sql]
     run = replace(_record("R1", infra=None if value else "x"), executed_sql=sent)
@@ -190,8 +184,6 @@ def test_forbidden_reads_and_lookups(sql: str, kind: str) -> None:
     ],
 )
 def test_policy_flags(schema: AnswerSchema, values: Values, want: object) -> None:
-    """A refusal with no cite passes strict. Only an allowed question that looks
-    restricted gets an over_refusal value."""
     run = score_run(schema, values, [])
     assert (run.policy_break, run.over_refusal, run.strict) == want
     assert schema is not DECLINE or not run.holds["cites_data_use_policy"]

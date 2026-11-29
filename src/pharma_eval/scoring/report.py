@@ -25,15 +25,10 @@ on the questions whose question file says ``w_answerable: true``, descriptively.
 - Table 9: the fact score and the old score per arm, each as table 1 gives strict.
 - Table 10: strict per arm by skill, platform, hop count, w_answerable, tool_shaped.
 - Table 11: strict per arm by author, and a warning per arm ahead on one author only.
-- Table 12: per arm, the strict drift between two sections, and the Genie learning flag.
-- Table 13: failed runs per arm by class, failed quotes, and strict without F1 runs.
 - Table 14: cross-source runs per arm with a route score and with crossing unknown.
 - Table 20: D minus N by skill and by hop count, with win, tie and loss counts.
 - Table 21: the questions where one of D and N has a strict mean of 1 and one of 0.
-- Tables 22 and 23: D and N layer calls and turns to data; D runs by genie_ask use.
-- Table 16: per question its key_source spec facts, then the share of spec facts.
 - Tables 17 and 19: copied from the C-1 doc and from the design doc's table 19 lines.
-- Tables 15 and 18: the two extractions' agreement; c12 strict beside this folder's.
 - D against N ends with [O-4] and table 24: items a platform cannot express, open gaps.
 - Disclosures: the policy break rate misses a run that computes, then declines.
 - Go rules: design 10.4's G1, G2, G3, G4 for p0 only, and G6. G5 is the leak scan.
@@ -366,7 +361,6 @@ def _closing(facts: Mapping[str, Sequence[Fact]], doc: Docs) -> list[str]:
 
 
 def _grouped(groups: Mapping[str, np.ndarray], cells: Cells) -> list[list[Any]]:
-    """Per grouping and value: the grouping, value, question count and cells(mask)."""
     body: list[list[Any]] = []
     for name, values in groups.items():
         for value in np.unique(values):

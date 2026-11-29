@@ -8,11 +8,7 @@ counts, the route recall, decoy use and crossing label, and relaxed: strict with
 each numeric fact read by the relaxed reading. No column holds a table name, a key
 or a value. The run's own SQL leaves out the harness's describe_table samples.
 
-- batch: the run's batch, from its record.
 - failure: the first failed-run class that fits, F1, F3, F4 or F5, or empty.
-- cached_input_tokens: the run's model input tokens read from the prompt cache.
-- uncached_input_tokens: the run's plain input tokens plus cache writes.
-- genie_latency_s: the summed seconds of the run's genie_ask calls.
 - layer_calls: the run's layer tool calls, from ``route.layer_use``. It and
   first_data_turn are empty for a record with tool calls but no tool_uses.
 - first_data_turn: the model turn of the run's first data call, or empty.
@@ -66,14 +62,12 @@ def latest_runs(records: Iterable[RunRecord]) -> list[RunRecord]:
 
 
 def needs_extract(record: RunRecord) -> bool:
-    """Whether a run is scored from an extraction of its final answer."""
     done = not (record.infra_error or record.context_too_long)
     return done and bool(record.final_answer.strip())
 
 
 def sample_runs(plan: Plan, records: Iterable[RunRecord]) -> list[RunRecord]:
-    """SAMPLE runs per phase, section and arm, drawn from the sorted run ids with one
-    generator per phase, seeded with its seed. A smaller group gives all its runs."""
+    """SAMPLE runs per phase, section and arm. A smaller group gives all its runs."""
     runs, out = sorted(records, key=lambda r: r.run_id), []
     for phase in plan.phases:
         rng = random.Random(phase.seed)  # noqa: S311
@@ -94,7 +88,6 @@ def read_jsonl(path: Path) -> dict[str, dict[str, Any]]:
 
 
 def read_extracts(path: Path) -> dict[str, Extraction]:
-    """The extraction of each run with an extract.jsonl row."""
     rows = read_jsonl(path).items()
     fields = {i: (r["values"], tuple(r["failed"]), r["calls"]) for i, r in rows}
     return {i: Extraction(*fields[i], Usage(**r["usage"])) for i, r in rows}

@@ -51,7 +51,6 @@ class RunScore:
 
 
 def fold(text: str) -> str:
-    """NFKC text with each Unicode dash, category Pd, and U+2212 as "-"."""
     text = unicodedata.normalize("NFKC", text)
     dash = {"\N{MINUS SIGN}"} | {c for c in text if unicodedata.category(c) == "Pd"}
     return "".join("-" if c in dash else c for c in text)

@@ -149,8 +149,6 @@ def test_scores_scores_each_run_kind(  # noqa: PLR0913, PLR0917
     extract: tuple[dict[str, object], list[str]] | None,
     want: str | None,
 ) -> None:
-    """No model call. A completed run with no extraction stops scores. An earlier
-    record of the run never counts. The working folder holds no eval/ file."""
     monkeypatch.chdir(tmp_path)
     append_run(tmp_path / "runs.jsonl", replace(record, infra_error="LLMError: y"))
     append_run(tmp_path / "runs.jsonl", record)
@@ -256,8 +254,6 @@ def _genie_scores(d: Path, *flag: str) -> dict[str, str]:
 
 
 def test_scores_fill_a_genie_missing_run_from_query_history(tmp_path: Path) -> None:
-    """Run fill gets the rows its principal ran in its window that its record lacks,
-    as Genie statements: a failed one first, then a read of its table of record."""
     got = _genie_scores(d := tmp_path / "d", *HISTORY)["fill"]
     assert got == "1.0 false several queries false agent;genie"
     runs, history = read_runs(d / "runs.jsonl"), cli._history_csv(Path(HISTORY[1]))
@@ -272,8 +268,6 @@ def test_scores_fill_a_genie_missing_run_from_query_history(tmp_path: Path) -> N
 
 
 def test_scores_keep_the_runs_the_history_does_not_fill(tmp_path: Path) -> None:
-    """Without the flag every run keeps its row. With it, so do a run with its own
-    Genie SQL, an arm W run and a run with no history row in its window."""
     want = dict.fromkeys(["fill", "away", "w"], "- - unknown true agent")
     want["own"] = "0.0 false did not cross true genie"
     filled = _genie_scores(tmp_path / "flag", *HISTORY) | {"fill": want["fill"]}
@@ -285,7 +279,6 @@ Strict = Mapping[str, Sequence[Sequence[int]]]
 
 
 def _rows(strict: Strict) -> list[dict[str, str]]:
-    """scores.csv rows, where strict[arm][i] holds the runs of question QIDS[i]."""
     return [
         dict.fromkeys(records.SCORES_COLUMNS, "0")
         | {"agent": arm, "question": QIDS[i], "run_id": f"{arm}_{QIDS[i]}_r{rep}"}
@@ -298,7 +291,6 @@ def _rows(strict: Strict) -> list[dict[str, str]]:
 
 
 def _cell(values: np.ndarray) -> tuple[str, np.ndarray]:
-    """The mean with its 95% percentile bootstrap range, and the resample means."""
     idx = np.random.default_rng(SEED).integers(0, values.size, (N_BOOT, values.size))
     boots = values[idx].mean(axis=1)
     low, high = np.quantile(boots, [0.025, 0.975])
@@ -317,7 +309,6 @@ Go = tuple[str, Edit, str]  # phase, edit, the rule that fails
 def _report_args(
     d: Path, strict: Strict, phase: str = "p0", edit: Edit = lambda r, x: (r, x)
 ) -> list[str]:
-    """Scores, schemas, a plan of W and N on Q1 and Q2 and its $0.30 runs, edited."""
     with (d / "scores.csv").open("w", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(records.SCORES_COLUMNS))
         writer.writeheader()
@@ -693,7 +684,6 @@ WANT += "\\* **Two readings:** Q4.\n\n## Table 19: deviations\n\n| b |\n|---|\n"
 
 @pytest.mark.parametrize("cut", ["x", "## A", "| a", "Two", "**Table", "| b"])
 def test_tables_17_and_19_copy_doc_lines(tmp_path: Path, cut: str) -> None:
-    """Copied in place. No heading, table under it or two-readings line stops it."""
     (path := tmp_path / "doc.md").write_text(DOC.replace(cut, "x" + cut))
     with nullcontext() if cut == "x" else pytest.raises(ConfigError, match="no table"):
         d = report.doc_table(path, *report.T17), report.doc_table(path, report.T19), []
@@ -711,7 +701,6 @@ CASES += [("[{}]", OPEN, ""), ("[]", "open_gaps: [{pattern: x, platform: f}]", "
 
 @pytest.mark.parametrize(("listed", "gaps", "want"), CASES)
 def test_table_24_lines(tmp_path: Path, listed: str, gaps: str, want: str) -> None:
-    """Items, then open gaps. A malformed file, no want, stops the report."""
     (one := tmp_path / "not_expressible.yaml").write_text(listed)
     (two := tmp_path / "item_parity.yaml").write_text(gaps)
     with nullcontext() if want else pytest.raises(ValueError, match="validation error"):
@@ -724,7 +713,6 @@ AGREE += "| set | 0 | - |\n| ranked_list | 0 | - |\n| boolean | 0 | - |"
 
 @pytest.mark.parametrize(("units", "want"), [(4217, "1.000"), (1, "0.667"), (None, "")])
 def test_table_15(tmp_path: Path, units: int | None, want: str) -> None:
-    """Three runs with a row in both files, the first read as units. No value shows."""
     row = {"values": {"units": 4217}, "failed": [], "calls": 1, "usage": {}}
     rows = [row | {"run_id": i} for i in ("W_S01_r1", "D_S02_r1", "N_S03_r2")]
     write_jsonl(tmp_path / "extract.jsonl", rows)
@@ -749,7 +737,6 @@ T18 += "| N | 5 | 15 | 0.000 | 0.500 |"
 
 @pytest.mark.parametrize("folder", ["b2", "alone", "c12"])
 def test_table_18(tmp_path: Path, folder: str) -> None:
-    """The c12 folder beside the results folder b2, no c12 folder, the c12 folder."""
     if beside := folder == "b2":
         (c12 := tmp_path / "c12").mkdir()
         _report_args(c12, SECOND)
@@ -777,8 +764,6 @@ questions:
 
 @dataclass
 class _RecordedLLM:
-    """Model turns picked by the question in the first message, so in any order."""
-
     turns: dict[str, list[LLMResponse]]
 
     def create(self, **request: Any) -> LLMResponse:
@@ -814,8 +799,6 @@ def _run_batch(root: Path, holdout_yaml: Path, results: Path) -> None:
 def test_scoring_cli_end_to_end(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, batch: str, want: str
 ) -> None:
-    """run, audit, extract rows written directly and scores, on the Q1 and H1-H3
-    batch, where H3 queried its forbidden table, and on the dry-run batch."""
     (questions := tmp_path / "holdout.yaml").write_text(HOLDOUT_YAML)
     results = tmp_path / "B1"
     schemas = str(_schema_files(tmp_path / "h/schemas", ["Q1", "H1", "H2", "H3"]))
