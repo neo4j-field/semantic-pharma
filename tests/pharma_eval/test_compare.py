@@ -71,7 +71,7 @@ def test_a_bad_fact_names_its_field(tmp_path: Path, field: str, bad: object) -> 
         load_answer_schema(path)
 
 
-EXTRA =[_fact("ids", "set", [1, 2.5]), _fact("ranks", "ranked_list", [3, 1])]
+EXTRA = [_fact("ids", "set", [1, 2.5]), _fact("ranks", "ranked_list", [3, 1])]
 EXTRA += [_fact("tags", "set", [" Alpha", 2]), _fact("count", "value", 4217)]
 EXTRA += [_fact("either", "value", "Plant A", also="Plant B")]
 REL, PCT = {"rel": 0.001}, [("percent", 12.5), ("fraction", 0.125), ("bare", 12.5)]
