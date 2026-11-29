@@ -2,7 +2,7 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| op/b3-layer-snapshot | Phase 3, backlog 3 (Layer snapshot) | docs/b3/briefs/layer-snapshot.md | src/pharma_eval/agent/runner.py, src/pharma_eval/agent/cli.py | in review | 91bf0020 | 0 |
+| op/b3-history-route | Phase 3, backlog 4 (Query-history route fill) | docs/b3/briefs/history-route.md | src/pharma_eval/scoring/cli.py, scores.py, auditor.py, audit_evidence.py, scoring_files.py; tests/fixtures/scoring/ | builder started | - | 0 |
 
 Totals: not measured yet.
 
@@ -66,3 +66,10 @@ Totals: not measured yet.
   - A Neo4j snapshot and a restart check on the snapshot go to Later.
 - 2026-11-29T12:56Z `layer-snapshot` stopped before its push on the size stop line: +90 -90 = 180 changed lines against an estimate of 70 (stop at 105). The fast check is CLEAN with no net lines. Ruling: the size is accepted. A branch that must add no net lines changes about twice the lines it adds, and the branch limit of about 400 holds. From now on, briefs in `eval` estimate the size counting both the new lines and the cuts. Sent back to push; not a fix round.
 - 2026-11-29T12:59Z `layer-snapshot` tip `91bf0020`: return check ok, CI 46264849633 green. Reviewer round 0 started.
+- 2026-11-29T13:02Z `layer-snapshot` APPROVED round 0 at `91bf0020`, with one nit (the missing-file test case matches only the fixed message start). Nit pass sent to the builder with `--checked 91bf0020`. Reviewer worktree removed.
+- 2026-11-29T13:06Z The `layer-snapshot` nit pass is APPROVED at `3096440b`: return check ok, CI 46265313490 green. `b3` had moved by docs only (board, audit log), and no touched file is pinned. Merged as `45cf3e38`, worktrees and branch removed.
+- 2026-11-29T13:06Z `history-route` brief written (backlog 4). Rulings:
+  - `pharma-score scores` reuses `audit`'s `--query-history-csv` reader, window, identity lookup and status rule. It shares them rather than copying them.
+  - The fill applies only to arm D `genie_missing` runs and changes only `route_recall`, `decoy_use`, `crossing`, `first_sql_ok` and `sql_origins`.
+  - The backlog's 300-line estimate is replaced by 240 changed lines, cuts included, under the 400 limit. No split.
+  - The `D_NOTE` count is left to item 5 or Later.
