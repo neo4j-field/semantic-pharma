@@ -49,10 +49,10 @@ from pharma_semantic.shared.tool_contract import Platform
 
 from .audit_fixtures import AUDITOR
 from .scores_fixtures import _MANIFEST_HASH, QIDS, TAGS, UNITS, _record, _section
-from .test_lenient import _table
-from .test_manifest import MANIFEST
 from .test_context import FIXTURES as CONTEXT
 from .test_context import ROWS as CONTEXT_ROWS
+from .test_lenient import _table
+from .test_manifest import MANIFEST
 from .test_route import BOUND
 
 FORBIDDEN = "pharma_demo.raw_3p.pathpt_lvl"
@@ -808,9 +808,8 @@ def test_table_18(tmp_path: Path, folder: str) -> None:
     if beside := folder == "b2":
         shutil.copytree(CONTEXT / "c12", tmp_path / "c12")
     body = "\n".join(report.table_18(d, CONTEXT_ROWS))
-    assert body == f"\n## Table 18: second-model side comparison\n\n{report.APART}\n\n" + (
-        T18 if beside else report.NO_C12
-    )
+    head = f"\n## Table 18: second-model side comparison\n\n{report.APART}\n\n"
+    assert body == head + (T18 if beside else report.NO_C12)
 
 
 HOLDOUT_YAML = """\

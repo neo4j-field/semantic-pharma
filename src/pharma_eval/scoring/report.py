@@ -34,9 +34,11 @@ on the questions whose question file says ``w_answerable: true``, descriptively.
 - Tables 22 and 23: D and N layer calls and turns to data; D runs by genie_ask use.
 - Table 16: per question its key_source spec facts, then the share of spec facts.
 - Tables 17 and 19: copied from the C-1 doc and from the design doc's table 19 lines.
-- Tables 15 and 18: the two extractions' agreement; c12 strict beside this folder's.
+- Tables 15 and 18: the two extractions' agreement; c12 strict, cost and peak context
+  beside this folder's.
 - Table 25: per arm peak context, metadata and data chars and cost parts; paired gaps;
-  strict per 1k billed tokens and per dollar; wasted work; r1 and r2 consistency.
+  strict per 1k billed tokens and per dollar; wasted work; r1 and r2 consistency;
+  platform cost from compute_usd; metadata precision.
 - D against N ends with [O-4] and table 24: items a platform cannot express, open gaps.
 - Disclosures: the policy break rate misses a run that computes, then declines.
 - Go rules: design 10.4's G1, G2, G3, G4 for p0 only, and G6. G5 is the leak scan.
@@ -59,11 +61,13 @@ from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 from pharma_eval.agent.config import ConfigError, HarnessConfig, Prices
 from pharma_eval.agent.cost import cost_usd
 from pharma_eval.agent.plan import Plan, finished_ids, infra_stop, planned_runs
-from pharma_eval.records import FAILURES, Arm, read_runs
+from pharma_eval.records import FAILURES, Arm, RunRecord, read_runs
 from pharma_eval.scoring import context, scores, scoring_files
 from pharma_eval.scoring.answer_schema import Fact, FactType
 from pharma_eval.scoring.compare import fact_holds
 from pharma_eval.scoring.scoring_files import questions
+from pharma_semantic.shared.cli_common import DEFAULT_CONFIG
+from pharma_settings import REPO_DIR
 
 N_BOOT, SEED = 10_000, 298_895_000
 ALPHA, H2_MARGIN = 0.05, 0.10
@@ -139,6 +143,9 @@ C12 = "c12"  # the second-model phase; its results folder sits beside this one
 APART = "Apart from the hypotheses: a side comparison on the questions both models ran."
 NO_C12 = f"No {C12} scores beside this results folder, or this is the {C12} folder."
 T18_HEAD = ["arm", "questions", "second runs", "second strict", "main strict"]
+T18_HEAD += ["second cost per run", "main cost per run", "second peak context tokens"]
+T18_HEAD += ["main peak context tokens"]
+Priced = tuple[RunRecord, context.RunContext, context.RunCost]
 COST_NOTE = "Costs are token counts times the runner's price table for each run's "
 COST_NOTE += "model, not billed cost. In B2, Databricks billed Opus tokens at 1.651 "
 COST_NOTE += "times those prices, per docs/b3/b2-diagnosis.md."
@@ -149,6 +156,14 @@ WASTE = "Wasted work per run: failed agent SQL, failed calls that reached no pla
 WASTE += "and retried attempts."
 WASTE_HEAD = ["arm", "failed SQL per run", "blocked calls per run", "retries per run"]
 AGREE = "Replicate consistency: the share of questions whose r1 and r2 strict agree."
+PLATFORM = "Platform cost per run, over the runs whose record sets compute_usd."
+PLATFORM_HEAD = ["arm", "runs with compute_usd", "platform cost per run"]
+UNMEASURED = (
+    "Genie, Aura and layer upkeep are not measured. No record field holds them."
+)
+PRECISION = "Metadata precision: the share of a run's context tables that its SQL read."
+PRECISION_HEAD = ["arm", "runs with context", "metadata precision"]
+PRECISION_HEAD += ["runs with no context"]
 
 
 @dataclass(frozen=True)
@@ -270,36 +285,49 @@ def table_15(d: Path, rows: Rows, tags: Mapping[str, Tags]) -> list[str]:
 
 
 def table_18(d: Path, rows: Rows) -> list[str]:
-    """Per arm, the c12 questions, runs and strict, and this folder's strict on them."""
+    """Per arm, the c12 questions, runs and strict, and this folder's strict on them,
+    then each folder's mean cost and peak context, priced at its runs' own model."""
     lines = ["", "## Table 18: second-model side comparison", "", APART, ""]
     path = (d / ".." / C12 / "scores.csv").resolve()
     if path.parent == d.resolve() or not path.exists():
         return [*lines, NO_C12]
     body, main = list[list[Any]](), _by_arm(rows)
+    prices = context.price_tables(REPO_DIR / DEFAULT_CONFIG)
     for arm, got in _by_arm(scores.read_scores(path)).items():
         asked = {r["question"] for r in got}
         same = [r for r in main[arm] if r["question"] in asked]
         means = [_mean([float(r["strict"]) for r in runs]) for runs in (got, same)]
-        body.append([arm, len(asked), len(got), *means])
+        runs = [
+            _priced(f, s, prices).values() for f, s in ((path.parent, got), (d, same))
+        ]
+        costs = [_mean([k.total for _, _, k in r]) for r in runs]
+        peaks = [_mean([c.peak_context for _, c, _ in r]) for r in runs]
+        body.append([arm, len(asked), len(got), *means, *costs, *peaks])
     return lines + _table(T18_HEAD, body)
 
 
-def table_25(d: Path, rows: Rows, prices: Mapping[str, Prices]) -> list[str]:
-    """Per arm, mean peak context, chars and cost parts; chars by tool; cost gaps."""
+def _priced(d: Path, rows: Rows, prices: Mapping[str, Prices]) -> dict[str, Priced]:
+    """Per row, its latest record in d, its raw log's context and its cost."""
     records = {r.run_id: r for r in scoring_files.runs(d)}
-    attempts = Counter(r.run_id for r in read_runs(d / "runs.jsonl"))
-    runs: dict[str, tuple[context.RunContext, context.RunCost]] = {}
-    wasted: dict[str, context.Waste] = {}
+    priced: dict[str, Priced] = {}
     for run_id in (row["run_id"] for row in rows):
         if (record := records.get(run_id)) is None:
             raise ConfigError(f"run {run_id} has no record in {d / 'runs.jsonl'}")
         ctx = context.read_context(d / record.raw_path, run_id)
-        runs[run_id] = ctx, context.run_cost(ctx.usage, record.model, prices)
-        wasted[run_id] = context.waste(record, ctx, attempts[run_id])
-    _, means = _question_means(rows, lambda r: runs[r["run_id"]][1].total)
+        priced[run_id] = record, ctx, context.run_cost(ctx.usage, record.model, prices)
+    return priced
+
+
+def table_25(d: Path, rows: Rows, prices: Mapping[str, Prices]) -> list[str]:
+    """Per arm, mean peak context, chars and cost parts; chars by tool; cost gaps."""
+    attempts = Counter(r.run_id for r in read_runs(d / "runs.jsonl"))
+    priced = _priced(d, rows, prices)
+    _, means = _question_means(rows, lambda r: priced[r["run_id"]][2].total)
     per_arm, by_tool, ratios, waste, agree = [list[list[Any]]() for _ in range(5)]
+    platform, precise = list[list[Any]](), list[list[Any]]()
     for arm, got in _by_arm(rows).items():  # every arm has runs, as means checks
-        pairs = [runs[r["run_id"]] for r in got]
+        runs = [priced[r["run_id"]] for r in got]
+        pairs = [(c, k) for _, c, k in runs]
         sizes = [(c.peak_context, c.metadata_chars, c.data_chars) for c, _ in pairs]
         costs = [(k.cache_write, k.cache_read, k.output, k.total) for _, k in pairs]
         cols = [*zip(*sizes, strict=True), *zip(*costs, strict=True)]
@@ -311,9 +339,13 @@ def table_25(d: Path, rows: Rows, prices: Mapping[str, Prices]) -> list[str]:
         tokens = np.mean([c.billed_tokens for c, _ in pairs]) / 1000
         cost = np.mean([k.total for _, k in pairs])
         ratios.append([arm, f"{strict / tokens:.4f}", f"{strict / cost:.4f}"])
-        counts = [astuple(wasted[r["run_id"]]) for r in got]
+        counts = [astuple(context.waste(r, c, attempts[r.run_id])) for r, c, _ in runs]
         waste.append([arm, *map(_mean, zip(*counts, strict=True))])
         agree.append([arm, *consistency(got)])
+        paid = [u for r, _, _ in runs if (u := r.compute_usd) is not None]
+        platform.append([arm, len(paid), _mean(paid) if paid else "not measured"])
+        shares = [s for r, _, _ in runs if (s := context.precision(d, r)) is not None]
+        precise.append([arm, len(shares), _mean(shares), len(runs) - len(shares)])
     gaps = [[f"{a} - {b}", _ci(means[a] - means[b])] for a, b in COMPARISONS]
     lines = ["", "## Table 25: context and cost", "", COST_NOTE, ""]
     lines += [*_table(T25_HEAD, per_arm), "", "Result chars per run, by arm and tool."]
@@ -322,7 +354,9 @@ def table_25(d: Path, rows: Rows, prices: Mapping[str, Prices]) -> list[str]:
     lines += [*_table(["gap", "mean [95 percent range]"], gaps), "", RATIOS, ""]
     lines += [*_table(["arm", "strict per 1k tokens", "strict per dollar"], ratios)]
     lines += ["", WASTE, "", *_table(WASTE_HEAD, waste), "", AGREE, ""]
-    return lines + _table(["arm", "r1 and r2 agree", "questions with both"], agree)
+    lines += [*_table(["arm", "r1 and r2 agree", "questions with both"], agree), ""]
+    lines += [PLATFORM, "", *_table(PLATFORM_HEAD, platform), "", UNMEASURED, ""]
+    return [*lines, PRECISION, "", *_table(PRECISION_HEAD, precise)]
 
 
 def consistency(got: Rows) -> tuple[str, int]:
