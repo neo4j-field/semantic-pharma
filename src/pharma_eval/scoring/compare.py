@@ -88,7 +88,8 @@ def _text(value: KeyValue) -> list[str | float]:
 
 
 def _same(key: str | float, given: str | float) -> bool:
-    """Whether a given member is a key member, a number key read from the text."""
+    """Whether a given member is a key member, a number key read from the text and an
+    ISO date key matched at midnight."""
     if key == given or not isinstance(given, str):
         return key == given
     with suppress(ValueError):
