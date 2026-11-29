@@ -44,9 +44,15 @@ from pharma_eval.agent.llm import LLMClient, LLMError, LLMRequestError, LLMRespo
 from pharma_eval.agent.loop import AgentRun, run_agent
 from pharma_eval.agent.plan import RunSpec as RunSpec
 from pharma_eval.agent.plan import pending_runs
-from pharma_eval.agent.prompts import ARMS_CONFIG, system_prompt, user_message
+from pharma_eval.agent.prompts import (
+    ARMS_CONFIG,
+    knowledge_snapshot,
+    system_prompt,
+    user_message,
+)
 from pharma_eval.agent.registry import ToolContext, ToolRegistry
 from pharma_eval.records import (
+    DATABRICKS_LAYER_ARMS,
     Arm,
     ExecutedStatement,
     Role,
@@ -101,7 +107,7 @@ class Runner:
     llm: LLMClient
     as_of: str
     manifest_hash: str = "unknown"
-    layer_snapshot: str = "none"  # The compiled layer arm D runs on. Other arms: none.
+    layer_snapshot: str = "none"  # Arms D and T: the compiled layer. K: its text hash.
     arms_config: Path = ARMS_CONFIG
 
     @property
@@ -229,7 +235,8 @@ class Runner:
         secs = sum(e["elapsed_s"] for e in run.events if e.get("tool") in GENIE_TOOLS)
         stmts = sum(len(c.envelope.get("meta", {}).get("sql", [])) for c in genie_calls)
         u = run.usage
-        snapshot = self.layer_snapshot if spec.arm is Arm.DATABRICKS else "none"
+        snapshot = self.layer_snapshot if spec.arm in DATABRICKS_LAYER_ARMS else "none"
+        snapshot = knowledge_snapshot() if spec.arm is Arm.KNOWLEDGE else snapshot
         return RunRecord(
             run_id=spec.run_id,
             batch=spec.batch,

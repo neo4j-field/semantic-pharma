@@ -198,7 +198,7 @@ FENCE = SemanticFence(
 
 def test_the_fence_comes_from_policies_yaml() -> None:
     fence = semantic_fence()
-    assert fence.arms == {"W", "N"}
+    assert fence.arms == {"W", "N", "K"}
     assert "pharma_semantic" in fence.names
     assert "information_schema" in fence.schemas
     assert "system" in fence.catalogs
