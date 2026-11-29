@@ -22,7 +22,10 @@ Design section 10.6 and step C-12 run a second model on 5 hard eval questions, e
 src/pharma_eval/agent/plan.py
 src/pharma_eval/agent/cli.py
 src/pharma_eval/bench.py
+tests/scripts/test_question_set.py
 ```
+
+Lead ruling, 2026-11-29T00:46:13Z: `tests/scripts/test_question_set.py` is added so that `test_the_pilot_plan_runs_the_dev_set_in_one_phase` can expect the new default `harness` key. Change only that expected dict.
 
 ## Docs to update
 

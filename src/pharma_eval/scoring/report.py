@@ -528,8 +528,8 @@ def go_rules(plan: Plan, d: Path, config: HarnessConfig) -> tuple[list[str], lis
     only: the mean cost a run, with the priced extraction usage, is at most $0.37.
     G6: every attempt records the manifest's hash.
     """
-    records = read_runs(runs := d / "runs.jsonl")
-    finished = finished_ids(runs)
+    records = read_runs(runs_file := d / "runs.jsonl")
+    finished = finished_ids(runs_file)
     extracts = read_extracts(d / "extract.jsonl")
     priced = {i: cost_usd(e.usage, config.prices) for i, e in extracts.items()}
     asked = list(questions([*plan.questions, *plan.holdout_questions]).values())
