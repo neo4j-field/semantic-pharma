@@ -37,7 +37,7 @@ Tests go in the existing `tests/pharma_eval/test_scores_report.py`, built from i
 
 - Run `timeout 300 uv run pytest tests/pharma_eval/test_scores_report.py < /dev/null`, by file only.
 - The fast check, `uv run python scripts/b2/fast_checks.py < /dev/null`, must say CLEAN.
-- Run `uv run python scripts/b2/ci_wait.py op/b3-go-rules <full tip SHA> --worktree <your worktree> < /dev/null` in the background. CI is expected to fail on exactly one test, `tests/scripts/test_b3_bootstrap.py::test_the_b3_approval_record_is_approved_and_pins_the_kit`. That failure names only pinned-hash drift in `scripts/b2/launch.py` and `scripts/b2/watcher.py`, and maybe the plan, `eval/config/batches/b3.yaml` or `scripts/b2/batch_config.py`. That is BLK-4, the operator's pending re-pin, and it is accepted. Any other failure is yours.
+- Run `uv run python scripts/b2/ci_wait.py op/b3-go-rules <full tip SHA> --worktree <your worktree> < /dev/null` in the background. CI must be fully green. Amended 12:12Z: BLK-4 is closed by the re-pin at `b3` `83cf5ad8`, so a failing pin test is no longer accepted. The lead asked for one `git merge b3` before the first push so the branch holds the re-pin.
 
 size estimate: 80 changed lines.
 
@@ -47,6 +47,7 @@ size estimate: 80 changed lines.
 - Reuse `pharma_eval.agent.plan.infra_stop` as it is. Do not change `plan.py` or `bench.py`.
 - If the resume start the records show could put records from the same resume call before it, do not handle that. A resume reruns the exhausted runs, and the rule above finds the first one. Note it in your report.
 - No option, no flag and no new dependency.
+- Added 12:10Z: package `eval` is over its pinned line budgets, so the branch adds no net source or test lines. It pays for its lines with cuts in `report.py` and in `tests/pharma_eval/` that keep behavior the same, and its report lists each cut. A section with no records shows only its G2 FAIL row, with no G1, G3, G4 or G6 rows. The two resume-start limits in the builder's report are accepted.
 
 ## Key requirements
 
