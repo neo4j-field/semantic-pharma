@@ -56,6 +56,7 @@
 - 2026-11-29T14:48Z Merged `op/b3-leak-scan-dropped` as `68ad35c6`: reviewed tip `e6253cfd`, APPROVED in round 1, CI 46274506648 green. The seed list item Leak scan is done. Brief `key-check-entry` (backlog 9) written. Ruling: the key check becomes an argument on the approved script, not a new live script.
 - 2026-11-29T14:55Z Merged `op/b3-key-check-entry` as `bac02ef2`: reviewed tip `b14b9118`, APPROVED in round 0, CI 46275126741 green. The seed list item Key check is done. Brief `arms-config-dir` (backlog 10) written.
 - 2026-11-29T15:00Z O2 stage-end full run 46275733405 on `668d082a` is red, only in Stage mypy: `report.py:342` `Cannot determine type of "g"`. Brief `stage-mypy-o2` written. No other code merges before it.
+- 2026-11-29T15:13Z `arms-config-dir` APPROVED at `0b830af7`, round 0. Its merge waits for `stage-mypy-o2`.
 
 ## Later
 
@@ -77,3 +78,9 @@
 - 2026-11-29T14:55Z From the `key-check-entry` reviewer:
   - In either mode, no test row covers the `require_env` refusal or a failed sign-in (`DatabricksError`). That gap was there before the branch.
   - `description=__doc__` makes `--help` print the whole module docstring.
+- 2026-11-29T15:13Z From the `arms-config-dir` reviewer and builder:
+  - The comment cut at `cli.py:188` dropped its reason. The `run_needs` docstring partly covers it.
+  - `cli.py:244` and `cli.py:266` both build `args.config_dir / "arms.yaml"`, so one local name would do.
+  - `test_scores_report.py` builds `Runner` by position, so the next new `Runner` field could break it again.
+  - Package `eval` tests are at 7273 lines against a budget of 2300.
+- 2026-11-29T15:13Z A known gap from the O2 stage mypy: on a branch, nothing type checks `src/` outside the kit folders either. `report.py:342` passed the branch checks and failed only in full mypy. Each `src/pharma_eval` brief now asks for a file-level `uv run mypy <touched file>`.
