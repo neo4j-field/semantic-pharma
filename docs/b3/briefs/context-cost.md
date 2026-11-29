@@ -72,7 +72,7 @@ size estimate: 290 changed lines, +140 source and +150 test lines net, plus the 
 
 - **Price per model:** Cost always comes from tokens and the model's own price table. This is simpler than detecting an Opus-priced record, and it meets the plan's recompute rule.
 - **Data tools:** Only `run_sql` counts as data, as in daz's reference analysis. Genie's result counts as metadata. The table shows per-tool chars, so a reader can split it another way.
-- **Not in this branch:** Metrics 7, 5 and 6 go in `context-ratios`, and metrics 3, 4 and 8 go in `context-ratios` and `context-precision`. Add no ratio, wasted-work, consistency, platform-cost or precision rows here.
+- **Not in this branch:** Metrics 7, 5 and 6 go in `context-ratios`, and metrics 3, 4 and 8 go in `context-precision`. Add no ratio, wasted-work, consistency, platform-cost or precision rows here.
 - **No B2 data:** Builders never get B2 records or results. The lead runs the new table on the archived B2 records after the merge.
 - **Merging b3:** Do not `git merge b3` unless the lead asks. `git fetch` is denied, so a merge always uses the local ref: `git merge b3`.
 
