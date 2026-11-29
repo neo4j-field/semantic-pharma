@@ -489,6 +489,7 @@ EDGES += "two-warnings d-against-n disagree-ends disagree-none drift-flag "
 EDGES += "drift-no-flag w-drift-no-flag three-sections missing-pair tables-12-to-6 "
 EDGES += "tables-7-and-9 tables-22-and-23 genie-split-none-asked no-drift batch-only "
 EDGES += "spec-facts no-spec-facts no-o4-feature two-o4-features d-note-zero part-zero"
+EDGES += " relaxed"
 W_DRIFT = dict(W=[[0, 1]] * 40, D=_halves([0, 1], [0, 0]), N=PAIRS)
 CALM = dict(W=PAIRS, D=PAIRS, N=PAIRS)
 QUIET = "| N | 40 | 0.000 [0.000, 0.000] |\n\n## Table 13"
@@ -547,6 +548,8 @@ SPEC_T = "## Table 16: spec facts\n\nQuestion set: Scored.\n\n| question | spec 
 SPEC_T += "facts | spec fact count | fact count |\n|---|---|---|---|\n| S01 | share, "
 SPEC_T += "rank | 2 | 3 |\n\n2 of 42 facts are spec facts, 4.8 percent. The live key "
 SPEC_T += "check skips these facts.\n\n## Table 17"
+RELAX = f"{report.RELAXED}\n\n| arm | strict | relaxed strict |\n|---|---|---|\n| W | "
+RELAX += "0.000 [0.000, 0.000] | 1.000 [1.000, 1.000] |\n| D | 0.000"
 
 
 def _sim() -> str:
@@ -670,6 +673,7 @@ def _closing(*spec: str, missing: tuple[str, ...] = ()) -> str:
         (lambda: _closing(missing=("A", "B")), report.O4.format("A, B")),
         (lambda: _report(CALM, genie_sql_statements="1"), "| 0 of 80 arm D runs"),
         (lambda: _report(CALM), "| 0 of 40 arm D cross-source runs"),
+        (lambda: _report(CALM, relaxed="1"), RELAX),
     ],
     ids=EDGES.split(),
 )

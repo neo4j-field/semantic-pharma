@@ -10,7 +10,7 @@ from pharma_eval.agent.config import ConfigError
 from pharma_eval.agent.cost import Usage
 from pharma_eval.records import ExecutedStatement
 from pharma_eval.scoring.answer_schema import AnswerSchema, KeyValue, load_answer_schema
-from pharma_eval.scoring.compare import score_run
+from pharma_eval.scoring.compare import _number, score_run
 from pharma_eval.scoring.extract import Extraction
 from pharma_eval.scoring.scores import write_scores
 from pharma_semantic.shared.tool_contract import Platform
@@ -102,17 +102,39 @@ def test_each_fact_compares(name: str, value: KeyValue | None, holds: bool) -> N
     assert score_run(facts[name], HOLDING | {name: value}, []).holds[name] is holds
 
 
+# Each value as the relaxed reader reads it. A strict reading is the same number.
+Read = tuple[KeyValue, str | None, float | None]
+RELAXED: list[Read] = [("Total: 4217", None, 4217.0), ("4 of 5", None, 4.0)]
+RELAXED += [(7, None, 7), ("about 12.5%", "percent", 12.5), ("1,234", None, 1234.0)]
+RELAXED += [("none given", None, None), ("-12.5 %", "fraction", -0.125)]
+
+
+@pytest.mark.parametrize(("value", "unit", "want"), RELAXED)
+def test_the_relaxed_reader(value: KeyValue, unit: str | None, want: float | None) -> None:
+    got = _number(value, unit, relaxed=True)
+    assert (got, _number(value, unit) in (None, got)) == (want, True)
+
+
+@pytest.mark.parametrize(
+    ("value", "want"),
+    [
+        ("4,217 of 5,000", (0, 1, "unparsed R1 n\nrelaxed R1 n\n")),
+        ("4,217", (1, 1, "")),
+        (None, (0, 0, "")),  # no value is an infra run, with no extraction
+    ],
+)
 def test_the_scores_step_names_unparsed_facts_and_counts_unparsed_sql(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], value: str | None, want: object
 ) -> None:
-    """Neither stderr line holds the value, the key or the SQL."""
+    """Strict and relaxed. Neither stderr line holds the value, the key or the SQL."""
     sql = [READ, READ + " WHERE ("]  # the second parses in neither dialect
     sent = [ExecutedStatement(Platform.DATABRICKS, s, "sp", "x", "agent") for s in sql]
-    run, schema = replace(_record("R1"), executed_sql=sent), _schema([], EXTRA[-4])
-    extract = Extraction({"n": "4,217 of 5,000"}, (), 1, Usage())
-    write_scores(tmp_path / "s.csv", [run], {"Q1": (schema, None)}, {"R1": extract}, {})
-    want = "unparsed R1 n\nsql unparsed: 1 of 2 statements\n"
-    assert capsys.readouterr().err == want
+    run = replace(_record("R1", infra=None if value else "x"), executed_sql=sent)
+    extract, schema = Extraction({"n": value}, (), 1, Usage()), _schema([], EXTRA[-4])
+    found = {"Q1": (schema, None)}, {"R1": extract}, {}
+    [row] = write_scores(tmp_path / "s.csv", [run], *found)
+    err = capsys.readouterr().err.removesuffix("sql unparsed: 1 of 2 statements\n")
+    assert (row["strict"], row["relaxed"], err) == want
 
 
 @pytest.mark.parametrize(
