@@ -34,7 +34,7 @@ These problems come from the question set and the scoring, not from the code. Ea
 
 - **Origin:** The 14 eval questions come from experiment 1, where the same people wrote the questions and built the graph. The anchors, such as S-104, RM-221, DC-EAST and D-03, were picked because the graph handled them well.
 - **Layer-only facts:** Q9, Q12 and Q14 are tagged `KL-only`. Their answers depend on facts that exist only in the layers, such as report definitions, allocation rules and a seeded prior decision. Arm W cannot answer them at any skill level. They test access to a fact, not help with meaning. B1 mixes them into one mean with the other questions.
-- **Undefined traps:** Every question carries trap IDs T1 to T9. `docs/pharma-schema-knowledge.md` section 4 says that no file defines them. So nobody can say which skill each question tests, or whether the set covers the skills evenly.
+- **Undefined traps:** Every question carries trap IDs T1 to T9. `docs/pharma-schema.md` section 4 says that no file defines them. So nobody can say which skill each question tests, or whether the set covers the skills evenly.
 - **Uneven coverage:** Eight of 14 questions touch only Databricks. Four need both platforms. Governance has 2 refusal questions and no question that tests whether an agent refuses too much.
 - **No design matrix:** The set was never planned against a list of skills, platforms and difficulty levels. Gaps were found after the build, as `docs/plans/after-b1-plan.md` item 8 shows.
 
@@ -145,7 +145,7 @@ The report tests these and only these. The design doc fixes them before the tag.
 
 ### 5.3 The questions
 
-**Design matrix:** Each question fills one cell of a skill by platform matrix. The skills come from the trap notes in `docs/pharma-schema-knowledge.md` section 4, now written down with IDs and definitions, plus the crossing patterns between the two platforms.
+**Design matrix:** Each question fills one cell of a skill by platform matrix. The skills come from the trap notes in `docs/pharma-schema.md` section 4, now written down with IDs and definitions, plus the crossing patterns between the two platforms.
 
 **Cross-source skills, 24 questions:** Each of these needs facts from both platforms.
 
