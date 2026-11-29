@@ -39,7 +39,7 @@ B3 runs in its own worktree, offline, while B2 finishes. It has four parts, in t
 - All LangGraph work: the model integration re-check, the framework agent and grader, the LangGraph live steps and the `langgraph.md` move. Main's `docs/plans/langgraph.md` stays as it is.
 - Most of the reusable operator kit: the generic launcher, watcher and hooks, the templates, the playbook, the scaffold, the generated cheat sheet, `preflight` and the other rev 4 Phase 2 items. Only the four parts in Phase 2 stay.
 - The B3 ban on B2 data. Phase 1 replaces it with a read-only fence.
-- The local `.git/info/exclude` lines for `eval/results/p0/` and `eval/results/b2/`, once a `.gitignore` entry covers them on main. They go only after the B2 final merge.
+- The local `.git/info/exclude` lines for `eval/results/p0/` and `eval/results/b2/`, once a `.gitignore` entry covers them on main. The user removes them at the main merge, because B3 never writes under `.git/info`.
 
 ### Fixed
 
@@ -65,7 +65,7 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
 - **Offline only:** No live calls, paid calls, deploys, grants, Genie use, warehouse use, AI Gateway calls, Codex calls or Aura resets. Each one would change arm D's query history, load the shared warehouse, cost money, or break arm N mid-run.
 - **No Docker tests:** OrbStack crashed from memory once, and B2 runs on this laptop. The full suite runs in CI.
 - **Light load:** At most one builder and one reviewer subagent run at once. Builders run only their own tests by node id. B2's section cap counts wall time at $3.36 an hour, under the cap basis in the B2 go rules G4 and O-15. So B3 load that slows B2 costs B2 money. If the B2 lead or Genie slows while a B2 section runs, toq pauses the B3 builder until the section ends.
-- **B2 data is read-only:** By the user's approval of 2026-11-29, B3 sessions may read B2 data: `eval/results/b2/`, `eval/results/p0/`, `runs-local/b2/`, B2's question files, B2's records, the sealed folder and the B2 answer keys. The user chose to open the sealed folder and the keys now, read-only, while B2.b runs. B3 sessions read B2 data only. They never write, commit, run git or tmux against the B2 tree, `b2`, `b2-start` or the B2 sessions. Phase 1 makes the guard enforce this.
+- **B2 data is read-only:** By the user's approval of 2026-11-29, B3 sessions may read these B2 data paths and no others: `eval/results/b2/`, `eval/results/p0/`, `runs-local/b2/`, B2's question files, B2's records in `docs/b2/`, the sealed folder and the B2 answer keys. The user chose to open the sealed folder and the answer keys now, read-only, while B2.b runs. This is an allow-list, not a read of the whole B2 tree or its scratch folder. `.env`, `b2-live.env`, any other `*.env` file and any credential or settings file stay refused. B3 sessions never write, commit, run git or tmux against the B2 tree, `b2`, `b2-start` or the B2 sessions. Phase 1 makes the guard enforce this. toq's B2 failover checks keep their own rules, including never reading the sealed folder.
 - **Hands off B2:** B3 never touches the `b2` branch, the `b2-start` tag, the B2 worktree and its hooks and settings, or the `b2-lead` and `b2-watcher` tmux sessions. B3 sends no message to the B2 lead.
 - **Shared git:** B3 writes nothing under `.git/info` and changes no shared git config. It changes only its own branches and worktrees. Every B3 git command runs with `gc.auto=0`, so B3 never starts a git gc while B2 runs.
 - **tmux:** Every B3 tmux command names its session by exact match, so no prefix can reach a B2 session.
@@ -77,14 +77,16 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
 ## Decisions
 
 - **B3 is benchmark work only:** The user chose this on 2026-11-29: "drop making any of the langraph changes and focus only on benchmark improvements". The LangGraph track is dropped, not deferred inside B3. It can return as its own batch later.
-- **Sealed and keys open now:** The user chose "Open now, read-only" in daz's dialog on 2026-11-29. Keeping them closed until B2.b scoring froze was dropped. B2's audit trail will show that B3 could read the keys before B2.b scoring was frozen. B3 cannot change B2's scores, because B2 scoring is fixed code on `b2` and B3 has no write path to the B2 tree.
+- **The sealed folder and answer keys open now:** The user chose "Open now, read-only" in daz's dialog on 2026-11-29. Keeping them closed until B2.b scoring froze was dropped. B2's audit trail will show that B3 could read the answer keys before B2.b scoring was frozen. B3 cannot change B2's scores, because B2 scoring is fixed code on `b2` and B3 has no write path to the B2 tree.
+- **No B3 finding flows back into B2 early:** Until B2.b scoring is frozen, no B3 session sends a finding about B2's questions, answer keys or scoring to any B2 session: the B2 lead, quick, or daz in its B2 role. After that, such a finding goes to quick as a disclosure item only, never as a rescore. The diagnosis and any answer-key check wait until B2.b is scored.
+- **Question authors never read B2's questions:** The B3 pool authors never read the B2 sealed folder, the B2 answer keys or B2's question files, so they cannot write near copies. The diagnosis may read all of them. The briefs keep the two scopes apart.
 - **Diagnose before designing:** The tie's cause is a hypothesis from summary numbers. Phase 3 checks it in the run records first, and Phase 4 builds on what holds. Designing straight from the hypothesis was dropped, because a design aimed at a wrong cause wastes a scored batch.
 - **Pick questions on arm W only:** New questions are kept when the raw warehouse fails them in a trial, never because one layer wins. Picking on layer results was dropped, because it would build the answer into the test.
 - **Freeze the pool before any arm sees it:** The candidate pool is frozen and hashed before the arm W trial, with the same discipline as B2's sealed area. The layer builders never see pool questions. The tuned layer uses dev questions only.
 - **Four kit parts only:** The user chose "let's just do the four parts" in daz's dialog on 2026-11-29. The full rev 4 kit was dropped, because it would delay the benchmark work by about 1.5 days.
-- **Work is never only on disk:** The user asked: "can we be sure the work trees are checked into git so they are not lost". Every B3 builder commits its work on its own branch and pushes it as `op/b3-*` before it reports done. The lead pushes `b3` after each merge. toq's operator check lists any B3 worktree with uncommitted or unpushed work.
-- **Full suite at stage end:** The user chose this in toq's dialog: "i want to make the whole process lighter what if we just do it on stage end ?". The lead starts the full suite with `gh workflow run b3.yml --ref b3` at each stage end. Docs-only and single-script pushes get the light CI modes.
-- **seq is independent:** seq reviews from the records and the design files. It gets its own read-only scope and its own row in `docs/b3/approval.md`.
+- **Work is never only on disk:** The user asked: "can we be sure the work trees are checked into git so they are not lost". Every B3 builder commits its work on its own branch and pushes it as `op/b3-*` before it reports done. The lead pushes `b3` after each merge. Builders already push their own branch, by step 4 of `builder.md`. toq's operator check lists any B3 worktree with uncommitted changes, and any `op/b3-*` or `b3` tip that is not contained in `origin/b3` or in its own origin branch. A merged branch needs no push of its own.
+- **Full suite at stage end:** The user chose this in toq's dialog: "i want to make the whole process lighter what if we just do it on stage end ?". The lead starts the full suite with `gh workflow run b3.yml --ref b3` at each stage end. Docs-only and single-script pushes get the light CI modes. A red stage-end run blocks only the stage end, as `lead.md` says.
+- **seq is independent:** seq reviews from the records and the design files. It gets its own row in `docs/b3/approval.md`. The b3 guard cannot enforce seq's read-only scope, because seq is its own session, not a b3 lead subagent. seq's scope is set by seq's own session settings, which are the user's to set, and otherwise by its brief.
 - **Branch from `b2-start`:** `b3` starts at tag `b2-start`, commit `e651856`. B2's kit code and its tests are on `b2`, not on main.
 - **toq manages, daz backs up:** The user chose toq on 2026-11-29.
 - **B3 never edits `docs/b2/` or the B2 report:** The B2 records stay as B2 left them. The B2 report is quick's, on main. B3's records live in `docs/b3/`.
@@ -96,7 +98,7 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
 - **No scored benchmark batch in B3:** B3 builds and tests offline. The scored batch is the next batch, after B2, with its own go.
 - **No B2 report work:** The B2 report, its rescores and its disclosures stay with quick on main and `b2`.
 - **No live checks:** This covers the arm W trial, Codex question writing, the tuned-layer redeploy, the new arms' live dry runs and the first live `ready`. They come after B2.
-- **No changes to B2's questions or keys:** B3 reads them. It never edits them, and it never reuses B2's scored questions as new holdout questions.
+- **No changes to B2's questions or answer keys:** B3 reads them. It never edits them, and it never reuses B2's scored questions as new holdout questions.
 - **No result export command:** The user has not picked an export format.
 - **No `docs/plans/` cleanup on main:** The archive and backlog fold wait for the B2 final merge.
 - **No permission rule edits by agents:** The user adds the allow rules B3 needs and approves the guard and settings diffs.
@@ -105,14 +107,14 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
 
 **Goal:** b3-lead runs in its own worktree on `b3`, with its watcher and safe hooks, and toq's operator check runs every tick. B2 sees nothing of it.
 
-**Status:** In progress. The bootstrap is merged on `b3` at `6287b9ab` and pushed. No b3-lead session exists yet.
+**Status:** In progress. The bootstrap and the light CI modes are merged on `b3` at `c516f361` and pushed. No b3-lead session exists yet.
 
 **Checklist:**
 
 - [x] **Worktree, hooks and bootstrap:** The b3 tree, `-b3-wp` and `-b3-scratch` exist. The hooks, `CLAUDE.md`, persona, agents and scripts point at b3. A renamed copy of the B2 launcher and watcher runs B3. olliz reviewed it in rounds 4 to 5c.
-- [ ] **Light CI modes:** b3 pushes get the docs-only and single-script modes. The full suite runs only at stage end, started by the lead. These are toq's commits K and L on `op/b3-bootstrap`.
-- [ ] **B2 read-only fence:** The b3 guard's B2 fence changes from refuse-all to read-only. Reads of every B2 data path in the hard limits are allowed, including the sealed folder and the keys. Writes, commits, `git -C` into the B2 tree and tmux into the B2 sessions stay refused. The diff has tests, and the user sees it in toq's dialog before it merges.
-- [ ] **seq's scope:** seq gets a read-only scope over the b3 tree, the B2 data paths and the Phase 3 and 4 files, and its own row in `docs/b3/approval.md`.
+- [x] **Light CI modes:** b3 pushes get the docs-only and single-script modes. The full suite runs only at stage end, by a lead dispatch with `ci_wait --dispatch`, under the one allow rule the user approved, `Bash(gh workflow run b3.yml --ref b3)`. toq's commits K to N are merged.
+- [ ] **B2 read-only fence:** The b3 guard's B2 fence changes from refuse-all to read-only. Reads are allowed only for the allow-listed B2 data paths in the hard limits, including the sealed folder and the answer keys. Every `.env` and credential file stays refused. Writes, commits, `git -C` into the B2 tree and tmux into the B2 sessions stay refused. The diff has tests, and the user sees it in toq's dialog before it merges.
+- [ ] **seq's scope:** seq's brief gives it a read-only scope over the b3 tree, the allow-listed B2 data paths and the Phase 3 and 4 files. The user sets seq's session settings. seq gets its own row in `docs/b3/approval.md`.
 - [ ] **Approval record:** `docs/b3/approval.md` pins the rev 5 files and holds the user's words for rev 5. The user sets it to APPROVED.
 - [ ] **Allow rules:** The user adds the allow rules for the B3 launcher commands. toq sends the exact list.
 - [ ] **Checks before start:** A search of the b3 tree for B2 names finds only intended hits, each with its reason. The B2 tree's guard files and settings hash the same before and after the B3 setup.
@@ -121,7 +123,7 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
 **Completion criteria:**
 - `status` in the b3 tree shows the lead and watcher alive.
 - The B2 `status` is unchanged, and B2's watcher log gained no line from a B3 session.
-- A guard test shows a B2 read allowed, and a B2 write, a commit in the B2 tree and a tmux call into a B2 session refused.
+- A guard test shows an allow-listed B2 read allowed. It also shows a B2 `.env` read, a read of `b2-live.env`, a B2 write, a commit in the B2 tree and a tmux call into a B2 session refused.
 
 ## Phase 2: A light kit
 
@@ -172,7 +174,7 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
   - The questions every arm fails lack the needed knowledge in both layers, or have a key or wording problem.
   - The model is strong enough to make up for a missing layer.
   seq reviews the diagnosis.
-- [ ] **Each fix:** Each fix is one branch of about 400 changed lines at most, with a failing test first, one review, and green CI before the merge.
+- [ ] **Each fix:** Each fix is one branch of about 400 changed lines at most, with a failing test first, one review, and green light or docs CI before the merge. The full suite runs at the stage end.
 
 **Completion criteria:**
 - Every backlog item is merged or marked with the reason it waits.
@@ -194,8 +196,8 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
 - [ ] **Layer-only arms:** Two new arms answer through Genie alone or the graph alone, with no raw SQL tool. They test the layers themselves, not the agent's SQL.
 - [ ] **Model list:** The batch runs claude-opus-5-5 and at least one weaker model, such as claude-sonnet-5-5 or claude-haiku-5-5, on every arm. Whether each model is served through the AI Gateway is a live check for "After B3".
 - [ ] **Pre-registration:** `docs/b3/preregistration.md` fixes every hypothesis, its test, its threshold and its correction before any scored run. Speed, effort, cost and safety become tested hypotheses, not descriptive ones.
-- [ ] **Power and size:** The lead estimates power from B2's spread and sets the number of questions and replicates so the smallest detectable gap is at most 0.10. The file records the run count and a cost estimate per section.
-- [ ] **Frozen question pool:** Question author subagents write candidates offline, apart from the layer builders. The pool is frozen and hashed before any arm sees it. Codex questions wait for "After B3" and their own go. seq reviews the pool for ambiguity, key errors and overlap with the layers' shared knowledge.
+- [ ] **Power and size:** The lead estimates power from B2's spread and sets the number of questions and replicates so the smallest detectable gap is at most 0.10. The file records the run count and a cost estimate per section. B2 reached 0.18 to 0.27 at 38 questions, so 0.10 likely needs 3 to 7 times the runs, times the new arms and models. If that cost passes the cap the user sets, the design falls back to a fixed run budget and records the smallest gap that budget can detect, so the design does not stall.
+- [ ] **Frozen question pool:** Question author subagents write candidates offline, apart from the layer builders. They never read B2's sealed folder, answer keys or question files. The pool lives in `semantic-pharma-b3-sealed`, which the b3 guard names as its sealed area and refuses to builders. Only the pool hash, the question count and the skill mix go on `b3`. Only the pool authors, seq and the scoring code may read the pool. The layer builders and the lead's tuned-layer briefs may not. Before the pool freezes, a text-similarity check against B2's questions, run by seq or the scoring code, drops near copies. The pool is frozen and hashed before any arm sees it. Codex questions wait for "After B3" and their own go. seq reviews the pool for ambiguity, answer-key errors and overlap with the layers' shared knowledge.
 - [ ] **Tuned layer plan:** The lead lists the knowledge gaps found on dev questions and the fix for each layer, from dev questions only. The file records the upkeep time each fix took. The redeploy waits for "After B3".
 - [ ] **Harness code:** Builders add the new arm definitions, tool sets, prompts, the model list in the config, and the scoring and report rows for the new hypotheses. Each change is test-first, with one builder brief per item. Offline dry runs pass for every arm and model, and the archived B2 scoring replay still matches B2's scores.
 - [ ] **Review:** seq reviews the design file, the pre-registration and the pool. olliz does a quick design review of each harness brief.
@@ -219,13 +221,14 @@ These start only after the B2 final merge and the user's go, each with a cost es
 - the scored benchmark batch;
 - the merge of `b3` into main.
 
-The arm D query-history read for B2 is already approved and belongs to B2, not B3. The local exclude lines are removed at the main merge.
+The arm D query-history read for B2 is already approved and belongs to B2, not B3. The user removes the local exclude lines at the main merge.
 
 ## Risks
 
 - **Load on B2:** B3 work slows B2 runs and raises their wall cost. Mitigation: the light-load limit, and toq pauses B3 when B2 slows.
 - **Reading B2 data changes B2:** A B3 session could write into the B2 tree by mistake. Mitigation: the guard allows B2 reads only, with tests.
-- **Keys read before B2.b is frozen:** B2's audit trail shows B3 could read the keys during B2.b. Mitigation: B3 has no write path to B2 and never messages the B2 lead, and the B2 report discloses the overlap.
+- **Answer keys read before B2.b is frozen:** B2's audit trail shows B3 could read the answer keys during B2.b. Mitigation: B3 has no write path to B2, sends no B2 finding to a B2 session before B2.b scoring is frozen, and the B2 report discloses the overlap.
+- **Secrets in the B2 tree:** The B2 tree and its scratch folder hold `.env` and `b2-live.env`. Mitigation: the fence is an allow-list of data paths, and a guard test refuses every `.env` read.
 - **Selection bias:** Picking questions from trial results can favor one arm. Mitigation: the pool is frozen and hashed first, and selection uses arm W only.
 - **The diagnosis rejects the plan's premise:** The tie may come from something other than the design. Mitigation: Phase 4 changes or drops items to match the diagnosis, and logs it.
 - **A weaker model is not served:** The Gateway may not serve a weaker model. Mitigation: the check is listed for "After B3", and the design names a fallback model.
@@ -237,14 +240,14 @@ The arm D query-history read for B2 is already approved and belongs to B2, not B
 - [ ] b3-lead ran Phases 1 to 4.
 - [ ] Every backlog item is merged on `b3` or marked with the reason it waits.
 - [ ] The B2 diagnosis has a verdict with evidence for each hypothesis.
-- [ ] The design file, the pre-registration and the frozen pool are committed and reviewed by seq.
+- [ ] The design file, the pre-registration and the frozen pool hash are committed, and seq reviewed all three and the pool.
 - [ ] Offline dry runs pass for every arm and model, and the B2 scoring replay matches.
 - [ ] CI is green on the `b3` tip.
 - [ ] B2 ran with no B3 interference. No B3 line appears in the B2 records or logs.
 
 ## Revision log
 
-- **Rev 5, draft, 2026-11-29:** daz wrote rev 5 at the user's request of about 08:20Z: "I want to change the plan for b3. drop making any of the langraph changes and focus only on benchmark improvements suggested above. allow b3 session to access b2 data. approved to have b3 access b2. we can have an independent agent seq help and clear their history." Rev 5 drops Phases 4 and 5 and the LangGraph live steps. It replaces the B2 data ban with a read-only fence, adds the B2 diagnosis and the benchmark design phase, and makes seq the independent reviewer. It applies toq's review of daz's change list: the guard enforces the fence in code, full suite at stage end, seq's own scope and approval row, builder briefs for harness code, a frozen pool step, and the query-history read as a B2 live step. The user cleared seq's history at about 08:23Z, and chose "Open now, read-only" for the sealed folder and keys in daz's dialog. After toq's estimate, the user chose the four kit parts and asked that the work trees be kept in git.
+- **Rev 5, draft, 2026-11-29:** daz wrote rev 5 at the user's request of about 08:20Z: "I want to change the plan for b3. drop making any of the langraph changes and focus only on benchmark improvements suggested above. allow b3 session to access b2 data. approved to have b3 access b2. we can have an independent agent seq help and clear their history." Rev 5 drops Phases 4 and 5 and the LangGraph live steps. It replaces the B2 data ban with a read-only fence, adds the B2 diagnosis and the benchmark design phase, and makes seq the independent reviewer. It applies toq's review of daz's change list: the guard enforces the fence in code, full suite at stage end, seq's own scope and approval row, builder briefs for harness code, a frozen pool step, and the query-history read as a B2 live step. It then applies toq's review of the written rev 5: 1 critical, 3 high, 3 medium and 4 low findings. The user cleared seq's history at about 08:23Z, and chose "Open now, read-only" for the sealed folder and keys in daz's dialog. After toq's estimate, the user chose the four kit parts and asked that the work trees be kept in git.
 - **Rev 4, approved, 2026-11-29:** olliz wrote rev 4 at the user's request. It added the B2 workflow lessons to Phase 2 and applied toq's review. The user approved rev 4 in a dialog, answered the single-script CI question "yes", and chose cross-session messages for rulings, with `tmux send-keys -l` as the fallback.
 - **Rev 3, approved, 2026-11-29:** daz wrote it at the user's request, applying toq's reviews. At about 05:50Z the user said: "have toq do one more review and then the plan is approved. also approved the b3 guard and settings diff".
 
@@ -253,7 +256,7 @@ The arm D query-history read for B2 is already approved and belongs to B2, not B
 ### daz
 
 - **Scope of the guard and settings approval, answered yes, 2026-11-29:** Does the user's approval of "the b3 guard and settings diff" also cover retargeting paths and names only in `CLAUDE.md`, `.claude/personas/lead.md` and `.claude/agents/`? The user answered "yes". Any change to those files beyond paths and names still goes back to the user.
-- **The sealed folder and the B2 keys, answered 2026-11-29 about 08:27Z:** Should the sealed folder and the B2 answer keys open to B3 now, or stay closed until B2.b scoring is frozen? The user chose "Open now, read-only" in daz's dialog.
+- **The sealed folder and the B2 answer keys, answered 2026-11-29 about 08:27Z:** Should the sealed folder and the B2 answer keys open to B3 now, or stay closed until B2.b scoring is frozen? The user chose "Open now, read-only" in daz's dialog.
 - **The kit scope, answered 2026-11-29 about 08:32Z:** Which kit parts should B3 keep? The user first asked for toq's estimate. toq estimated the full rev 4 kit at about 5% done with about 30 h left, and the four-part cut at about 8 to 9 h. The user then chose: "let's just do the four parts. can we be sure the work trees are checked into git so they are not lost".
 
 ### olliz
