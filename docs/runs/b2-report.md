@@ -1,6 +1,6 @@
 # B2 benchmark report
 
-**Status:** Draft 3, 2026-11-29 about 11:05Z. Both sections of scored runs, B2.a and B2.b, are done and scored. The arm D query history check and the second-model check are also done. daz ruled the B2 scores frozen at 10:58:03Z, so the numbers below are final. The questions and their keys are being committed for publication.
+**Status:** Draft 4, 2026-11-29 about 11:10Z. Both sections of scored runs, B2.a and B2.b, are done and scored. The arm D query history check and the second-model check are also done. daz ruled the B2 scores frozen at 10:58:03Z, so the numbers below are final. The questions and their keys are published on the b2 branch at 3ba062fc.
 
 ## Bottom line
 
@@ -366,7 +366,6 @@ About half of B1's correct runs, 82 of 160, stay correct under the B2 scorer. So
 
 | Item | When |
 |---|---|
-| Questions and keys published | The scores were frozen at 10:58:03Z. The lead is committing all 40 questions and keys to the b2 branch |
 | Final hand-off: final commit, audit log and blocked list | After the write-up |
 
 ## Appendix A. Setup
@@ -383,7 +382,8 @@ About half of B1's correct runs, 82 of 160, stay correct under the B2 scorer. So
 | Bootstrap seed | 298895000 |
 | Tag | `b2-start` at e651856 |
 | Run manifest hash | `5ce0a965…7e83`, the same on every P0, B2.a and B2.b record |
-| Holdout hash | `7e9cf917…a87` |
+| Holdout hash | `7e9cf917…a87`. The published question folder has the same hash |
+| Published questions | b2 3ba062fc, `docs/b2/questions/`: the scored and dev question files and 48 answer schemas |
 | Second-model check | claude-sonnet-5-5, 5 questions, 3 runs on each arm, run manifest hash `eae38afe…45c2` |
 
 ## Appendix B. Go rules
@@ -438,5 +438,6 @@ A section counts only if it passes these rules.
 | 10:26:58Z to 10:28:56Z | BLK-33: section s2 waits until the second-model results folder is added to the local git exclude, with no commit and no tag move |
 | 10:56:01Z | C-12 done: 45 of 45 ok, $4.24, 0 rule breaks. Phase 7 is Complete, and the write-up, C-13, starts |
 | 10:58:03Z | daz rules the B2 scores frozen. Under scope ruling R10 the lead commits the 40 questions and keys |
+| 11:06:53Z | Questions and keys pushed on b2 at 3ba062fc, 50 files under `docs/b2/questions/`. The folder hash matches the run manifest |
 
 **Sources:** The B2 run results and generated report on the b2 branch; the step notes, audit log and stage reports under `docs/b2/` on b2; the plan `docs/plans/fix-benchmarking-plan.md` on b2; the lead's audit record relayed by daz. The headline numbers drop CQ19 from the generated report's 39-question tables and recompute with the report code's own bootstrap. Tables by skill and author use the headline. Questions are named by id only.
