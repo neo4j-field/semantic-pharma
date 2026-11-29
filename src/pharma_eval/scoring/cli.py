@@ -1,6 +1,7 @@
 """pharma-score: extract, audit, score and report a batch.
 
 pharma-score extract --results-dir eval/results/B1 --schemas <folder> --max-calls 74
+pharma-score extract ... --sample <plan> --config-dir eval/config/sonnet
 pharma-score audit --results-dir eval/results/B1 [--query-history-csv history.csv]
 pharma-score scores --results-dir eval/results/B1 --schemas <folder>
 pharma-score report --results-dir eval/results/B1 --schemas <folder> --plan <plan>
@@ -55,13 +56,18 @@ def _messages_client(harness: HarnessConfig) -> AnthropicMessagesClient:
 
 
 def cmd_extract(args: argparse.Namespace) -> int:
-    """One extraction per latest run that needs one and has no extract.jsonl row. Over
-    --max-calls, it stops before any call. A run whose calls all fail gets no row."""
+    """One extraction per latest run that needs one, or per run --sample draws, with no
+    row in its file. Over --max-calls, it stops before any call. A run whose calls all
+    fail gets no row."""
     d = args.results_dir
     records = scoring_files.runs(d)
     question_schemas = scoring_files.schemas(args.schemas, records)
-    done = scores.read_jsonl(out_path := d / "extract.jsonl")
-    todo = [r for r in records if scores.needs_extract(r) and r.run_id not in done]
+    todo = [r for r in records if scores.needs_extract(r)]
+    if sample := args.sample:
+        todo = scores.sample_runs(load_plan(sample), todo)
+    name = scores.SAMPLE_FILE if sample else "extract.jsonl"
+    done = scores.read_jsonl(out_path := d / name)
+    todo = [r for r in todo if r.run_id not in done]
     if len(todo) > (cap := args.max_calls):
         raise ConfigError(f"{len(todo)} runs to extract, more than --max-calls {cap}")
     harness = load_harness_config(args.config_dir / "harness.yaml")
@@ -172,6 +178,8 @@ def build_parser() -> argparse.ArgumentParser:
     cap += "none and stops before the first call"
     p.add_argument("--max-calls", type=int, required=True, help=cap)
     p.add_argument("--config-dir", type=Path, default=common.DEFAULT_CONFIG)
+    draw = f"plan file: extract {scores.SAMPLE} drawn runs per phase, section and arm "
+    p.add_argument("--sample", type=Path, help=draw + f"into {scores.SAMPLE_FILE}")
     p.set_defaults(func=cmd_extract)
 
     p = sub.add_parser("audit", help="governance audit over the run transcripts")

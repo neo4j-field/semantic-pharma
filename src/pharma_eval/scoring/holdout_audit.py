@@ -118,8 +118,7 @@ class HoldoutTerms:
 
 @dataclass(frozen=True)
 class Leaks:
-    """How many holdout terms of each scanned kind one text holds, as counts
-    only."""
+    """How many holdout terms of each scanned kind one text holds, as counts only."""
 
     counts: tuple[tuple[Kind, int], ...]
 
@@ -216,31 +215,25 @@ def _terms(loaded: dict[str, Question], keys: AnswerKeys) -> HoldoutTerms:
     entries, held_ids = keys.entries, keys.holdout_ids
     held = {v for qid in held_ids for v in _leaves(entries[qid])}
     public = {v for qid in entries.keys() - held_ids for v in _leaves(entries[qid])}
-    public_texts = [
-        text for q in loaded.values() if not q.holdout for text in (q.question, q.check)
-    ]
+    public_q = [q for q in loaded.values() if not q.holdout]
+    public_texts = [text for q in public_q for text in (q.question, q.check)]
     # A public key value, such as a table name an eval run's sql_cap_reason
     # names, is public text even when a holdout check text names it too.
     shingled = map(_shingles, [*public_texts, *public])
     public_shingles = set[tuple[str, ...]]().union(*shingled)
     holdout = [q for q in loaded.values() if q.holdout]
-    question_texts = tuple(
-        t.strip() for q in holdout for t in (q.question, q.check) if t.strip()
-    )
+    held_texts = (t.strip() for q in holdout for t in (q.question, q.check))
+    question_texts = tuple(t for t in held_texts if t)
     held_shingles = set[tuple[str, ...]]().union(*map(_shingles, question_texts))
     public_text = {v for v in held - public if any(_holds(t, v) for t in public_texts)}
     values = held - public - public_text
     key_texts = tuple(sorted(v for v in values if len(v.split()) > 1))
     question_ids = frozenset(q.id for q in holdout)
     ids = "|".join(map(re.escape, sorted(question_ids)))
-    return HoldoutTerms(
-        values=frozenset(values),
-        shingles=frozenset(held_shingles - public_shingles),
-        texts=question_texts + key_texts,
-        question_ids=question_ids,
-        ids=re.compile(rf"(?<![\w-])({ids})(?![\w-])"),
-        public_text_values=len(public_text),
-    )
+    shingles = frozenset(held_shingles - public_shingles)
+    found = frozenset(values), shingles, question_texts + key_texts, question_ids
+    pattern = re.compile(rf"(?<![\w-])({ids})(?![\w-])")
+    return HoldoutTerms(*found, pattern, len(public_text))
 
 
 def _count(text: str, terms: HoldoutTerms, kind: Kind) -> int:
@@ -307,27 +300,12 @@ def _eval_rows(path: Path) -> str:
     return "\n".join(json.dumps(r) for r in rows if not is_true(r.get("holdout")))
 
 
-def _flag_findings(
-    records: Sequence[RunRecord], holdout_ids: frozenset[str]
-) -> list[str]:
-    unflagged = sorted(
-        r.run_id for r in records if r.question_id in holdout_ids and not r.holdout
-    )
-    flagged = sorted(
-        r.run_id for r in records if r.holdout and r.question_id not in holdout_ids
-    )
-    out = []
-    if unflagged:
-        out.append(
-            f"runs.jsonl: runs {unflagged}: holdout question id, run not flagged "
-            "holdout"
-        )
-    if flagged:
-        out.append(
-            f"runs.jsonl: runs {flagged}: run flagged holdout, id not in the holdout "
-            "questions"
-        )
-    return out
+def _flag_findings(records: Sequence[RunRecord], held: frozenset[str]) -> list[str]:
+    off = [r for r in records if (r.question_id in held) != r.holdout]
+    why = {False: "holdout question id, run not flagged holdout"}
+    why[True] = "run flagged holdout, id not in the holdout questions"
+    ids = {f: sorted(r.run_id for r in off if r.holdout == f) for f in why}
+    return [f"runs.jsonl: runs {i}: {why[f]}" for f, i in ids.items() if i]
 
 
 def _scores_findings(path: Path, records: Sequence[RunRecord]) -> list[str]:
@@ -346,9 +324,8 @@ def _scores_findings(path: Path, records: Sequence[RunRecord]) -> list[str]:
 def holdout_audit(
     inputs: AuditInputs, load_keys: Callable[[Sequence[RunRecord]], AnswerKeys]
 ) -> AuditReport:
-    """Every check over inputs.results_dir. load_keys reads the eval and holdout
-    keys for these records. Missing inputs raise ConfigError before any check
-    runs."""
+    """Every check over inputs.results_dir. load_keys reads the eval and holdout keys
+    for these records. Missing inputs raise ConfigError before any check runs."""
     d = inputs.results_dir
     records = runs(d)
     loaded = _load_questions(inputs)

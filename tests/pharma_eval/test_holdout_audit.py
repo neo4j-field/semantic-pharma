@@ -43,14 +43,8 @@ SHARED_VALUE = "shared-answer"
 HOLD_VALUES = ("zqvault-secret", "98765")
 G_VALUE = "4321"
 HOLD_LABEL = "quartz harbour ledger"
-LEAKS = (
-    *HOLD_VALUES,
-    G_VALUE,
-    HOLD_LABEL,
-    HOLD_Q,
-    HOLD_CHECK,
-    "violet capsule order total",
-)
+LEAKS: tuple[str, ...] = (*HOLD_VALUES, G_VALUE, HOLD_LABEL, HOLD_Q, HOLD_CHECK)
+LEAKS += ("violet capsule order total",)
 
 EVAL_YAML = f"""\
 as_of: "2026-09-30"
@@ -101,11 +95,8 @@ CLEAN = Inputs()
 
 def _files(results: Path, record: RunRecord, inputs: Inputs) -> None:
     """The transcript and raw log a run record points at."""
-    transcript = {
-        "system": inputs.system,
-        "question": inputs.question,
-        "messages": [inputs.messages],
-    }
+    transcript: dict[str, object] = {"system": inputs.system}
+    transcript |= {"question": inputs.question, "messages": [inputs.messages]}
     start = {"type": "start", "run_id": record.run_id, "tools": list(inputs.tools)}
     tool_result = {"type": "tool_result", "output": inputs.messages}
     for rel, text in (
@@ -122,18 +113,9 @@ def _batch(tmp_path: Path, inputs: Inputs = CLEAN) -> list[str]:
     (tmp_path / "eval.yaml").write_text(EVAL_YAML)
     (tmp_path / "holdout.yaml").write_text(HOLDOUT_YAML)
     key = _write_key(tmp_path / "eval_key.json", {"Q1": {"value": SHARED_VALUE}})
-    hold_key = _write_key(
-        tmp_path / "holdout_key.json",
-        {
-            "H1": {
-                "value": HOLD_VALUES[0],
-                "total": 98765,
-                "price": 4321.0,
-                "label": HOLD_LABEL,
-                "same": SHARED_VALUE,
-            }
-        },
-    )
+    hold: dict[str, object] = {"value": HOLD_VALUES[0], "total": 98765, "price": 4321.0}
+    hold |= {"label": HOLD_LABEL, "same": SHARED_VALUE}
+    hold_key = _write_key(tmp_path / "holdout_key.json", {"H1": hold})
     results = tmp_path / "B1"
     q1 = _record(EVAL_ID, qid="Q1")
     h1 = replace(_record(HOLD_ID, qid="H1"), holdout=True)
@@ -153,19 +135,9 @@ def _batch(tmp_path: Path, inputs: Inputs = CLEAN) -> list[str]:
     schemas = {"Q1": (schema, None), "H1": (schema, None)}
     write_scores(results / "scores.csv", [q1, h1], schemas, extracts, {})
     (results / "report.md").write_text(f"# Report\n\nHoldout run {HOLD_ID} of H1.\n")
-    return [
-        "holdout-audit",
-        "--results-dir",
-        str(results),
-        "--questions",
-        str(tmp_path / "eval.yaml"),
-        "--questions",
-        str(tmp_path / "holdout.yaml"),
-        "--key",
-        str(key),
-        "--holdout-key",
-        str(hold_key),
-    ]
+    flags = ["--results-dir", results, "--questions", tmp_path / "eval.yaml"]
+    flags += ["--questions", tmp_path / "holdout.yaml", "--key", key]
+    return ["holdout-audit", *map(str, [*flags, "--holdout-key", hold_key])]
 
 
 def _run(

@@ -1,19 +1,20 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 from dataclasses import asdict, replace
 from pathlib import Path
 
 import pytest
 import yaml
 
-from pharma_eval.agent.config import ConfigError
+from pharma_eval.agent.config import ConfigError, Prices, load_harness_config
 from pharma_eval.agent.fakes import FAKE_USAGE
-from pharma_eval.records import CONTEXT_TOO_LONG, append_run
+from pharma_eval.records import CONTEXT_TOO_LONG, Arm, RunRecord, append_run
 from pharma_eval.scoring import cli as score_cli
 from pharma_eval.scoring.cli import main as score_main
 from pharma_eval.scoring.report import question_tags
-from pharma_eval.scoring.scores import read_jsonl, write_jsonl
+from pharma_eval.scoring.scores import SAMPLE_FILE, read_jsonl, write_jsonl
 from pharma_eval.scoring.scoring_files import load_key_with_manifest
 from pharma_semantic.shared.cli_common import EXIT_CONFIG, EXIT_INFRA, EXIT_OK
 
@@ -136,3 +137,59 @@ def test_extract_writes_one_row_per_run(  # noqa: PLR0913, PLR0917
         new = DONE_ROW | {"run_id": "B1_W_Q1_r1", "values": {"units": 4217}}
         new |= {"usage": asdict(FAKE_USAGE), "model": "system.ai.claude-opus-5-5"}
         assert written["B1_W_Q1_r1"] == new
+
+
+def _sampled(arm: str, rep: int, i: int, infra: str | None = None) -> RunRecord:
+    qid = f"Q{i:02d}"
+    run = _record(f"p0_{arm}_{qid}_r{rep}", arm=Arm(arm), qid=qid, infra=infra)
+    return replace(run, batch="p0", replicate=rep, final_answer=ANSWER)
+
+
+SIZES = {("W", 1): 10, ("N", 1): 10, ("W", 2): 10, ("N", 2): 3}
+SAMPLED = [_sampled(a, s, i) for (a, s), n in SIZES.items() for i in range(n)]
+SAMPLED += [_sampled("N", 2, 9, infra="LLMError: x")]
+SONNET_ROW = DONE_ROW | {"values": {"units": 4217}, "usage": asdict(FAKE_USAGE)}
+SONNET_ROW |= {"model": (SONNET := "system.ai.claude-sonnet-5-5")}
+
+
+@pytest.mark.parametrize(("name", "calls"), [("extract.jsonl", 27), (SAMPLE_FILE, 22)])
+def test_extract_sample_draws_8_runs_per_section_and_arm(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, calls: int
+) -> None:
+    """A group under 8 gives all its runs, never the infra run. A rerun draws the same
+    runs, skips the drawn runs with a row, and never reads or writes extract.jsonl."""
+    monkeypatch.chdir(root)
+    llm = _LLM([GOOD] * 60)
+    monkeypatch.setattr(score_cli, "_messages_client", lambda harness: llm)
+    phase = {"name": "p0", "sections": ["a", "b"], "questions": ["Q1"], "seed": 7}
+    phase |= {"arms": ["W", "N"], "workers": 1, "cap_usd": 25}
+    doc = {"manifest": "m.json", "phases": [phase], "holdout_dir": "h"}
+    doc |= {"holdout_questions": [], "questions": ["q.yaml"]}
+    (plan := tmp_path / "plan.yaml").write_text(yaml.safe_dump(doc))
+    schemas = _schema_files(tmp_path / "s", {r.question_id for r in SAMPLED})
+    first, second = tmp_path / "first", tmp_path / "second"
+    for record in SAMPLED:
+        append_run(first / "runs.jsonl", record)
+        append_run(second / "runs.jsonl", record)
+    args = f"--schemas {schemas} --max-calls 27 --sample {plan} --config-dir"
+    args += " eval/config/sonnet --results-dir"
+    assert score_main(["extract", *args.split(), str(first)]) == EXIT_OK
+    drawn = read_jsonl(first / SAMPLE_FILE)
+    sizes = Counter(i.split("_")[1] + i[-1] for i in drawn)
+    assert sizes == {"W1": 8, "N1": 8, "W2": 8, "N2": 3}
+    assert all(row == SONNET_ROW | {"run_id": i} for i, row in drawn.items())
+    assert not (first / "extract.jsonl").exists()
+    full = [DONE_ROW | {"run_id": r.run_id} for r in SAMPLED]
+    write_jsonl(second / name, full if name != SAMPLE_FILE else [*drawn.values()][:5])
+    before, llm.requests = read_jsonl(second / "extract.jsonl"), []
+    assert score_main(["extract", *args.split(), str(second)]) == EXIT_OK
+    assert (read_jsonl(second / SAMPLE_FILE), len(llm.requests)) == (drawn, calls)
+    assert read_jsonl(second / "extract.jsonl") == before
+
+
+def test_the_sonnet_harness_differs_only_in_model_and_prices(root: Path) -> None:
+    sonnet = load_harness_config(root / "eval/config/sonnet/harness.yaml")
+    opus = load_harness_config(root / "eval/config/harness.yaml")
+    assert (sonnet.model, sonnet.llm.endpoint) == ("claude-sonnet-5-5", SONNET)
+    assert sonnet.prices == Prices(2.0, 10.0, 0.1, 2.5)  # input, output, cache r/w
+    assert replace(sonnet, model=opus.model, llm=opus.llm, prices=opus.prices) == opus
