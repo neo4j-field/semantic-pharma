@@ -21,8 +21,12 @@ Every 5 minutes it:
   time, because the Codex logs carry question text. `lsof -t` names the
   processes that hold a log open.
 
-Every entry goes to runs-local/b3/watcher.log in the lead's worktree, and the
-lead copies each one into docs/b3/blocked.md.
+The scratch, sealed and state folders and the lead's tmux name come from
+eval/config/batches/b3.yaml in this tree. A bad config stops the watcher at
+start with one line that names the field.
+
+Every entry goes to watcher.log in the config's state folder in the lead's
+worktree, and the lead copies each one into docs/b3/blocked.md.
 """
 
 from __future__ import annotations
@@ -37,24 +41,37 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from scripts.b2 import batch_config
+else:
+    # Run as a script, Python puts this folder on sys.path. A test loads this
+    # file by its path, so the folder goes on sys.path here as well.
+    sys.path.append(str(Path(__file__).resolve().parent))
+    import batch_config
 
 ROOT = Path(__file__).resolve().parents[2]
+try:
+    CONFIG = batch_config.load(ROOT / "eval" / "config" / "batches" / "b3.yaml")
+except batch_config.BatchConfigError as err:
+    sys.exit(f"watcher refused: {err}")
 BASE = ROOT.parent
 MAIN = BASE / "semantic-pharma"
-SCRATCH = BASE / f"{ROOT.name}-scratch"
-CODEX_LOGS = BASE / f"{ROOT.name}-sealed" / "codex-logs"
+SCRATCH = CONFIG.scratch
+CODEX_LOGS = CONFIG.sealed / "codex-logs"
 B1_DONE = SCRATCH / "b1-done"
 B1_CONSOLE = MAIN / "runs-local" / "set-1" / "B1.console"
 PHASE_CHECK = ["scripts/runs/phase-check.sh"]
 PHASE_ENV = {"PHASE": "B1", "SCRATCH": "runs-local/set-1"}
-STATE = ROOT / "runs-local" / "b3"
+STATE = ROOT / CONFIG.state
 LOG = STATE / "watcher.log"
 SESSION_FILE = STATE / "lead-session-id"
 STAGE_STOP = STATE / "stage-stop"
 TRANSCRIPTS = Path.home() / ".claude" / "projects"
 LAUNCH = Path(__file__).resolve().parent / "launch.py"
 TMUX = "/opt/homebrew/bin/tmux"
-LEAD_TMUX = "b3-lead"
+LEAD_TMUX = CONFIG.lead_tmux
 # The same text as launch.py's NUDGE; a test keeps the two equal.
 NUDGE = (
     "Watcher nudge: you look idle. Read docs/b3/board.md, docs/b3/audit-log.md "
