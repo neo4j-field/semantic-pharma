@@ -17,6 +17,7 @@ from pharma_eval.agent.llm import LLMError, LLMRequestError, LLMResponse
 from pharma_eval.agent.manifest import Manifest, run_setup
 from pharma_eval.agent.registry import ToolRegistry
 from pharma_eval.agent.runner import Runner
+from pharma_eval.bench import EXIT_CAP
 from pharma_eval.records import Arm, Role, append_run, read_runs
 from pharma_semantic.shared.cli_common import EXIT_CONFIG, EXIT_INFRA, EXIT_OK
 
@@ -75,10 +76,15 @@ class OutcomeLLM:
         return text_response(str(self.calls))
 
 
-def _fake_setup(
-    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, letters: str, old: str
+def _fake_setup(  # noqa: PLR0913, PLR0917
+    root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    letters: str,
+    old: str,
+    retries: int = 0,
 ) -> Path:
-    """Earlier records of section a: o for $1, f one infra attempt, so exhausted."""
+    """Earlier records of section a: o for $1, f one infra attempt."""
     runs = tmp_path / "results/P0/runs.jsonl"
     for n, letter in enumerate(old, start=1):
         record = _record(f"P0_W_Q{n}_r1", infra="InfraError" if letter == "f" else None)
@@ -86,7 +92,7 @@ def _fake_setup(
     dollar = Prices(input=0, output=5000, cache_read=0, cache_write=0)
     runner = Runner(
         results_dir=tmp_path / "results",
-        harness=HarnessConfig(prices=dollar, infra_retries=0),
+        harness=HarnessConfig(prices=dollar, infra_retries=retries),
         arm_prompts={Arm.WAREHOUSE: "warehouse"},
         registries={Arm.WAREHOUSE: ToolRegistry()},
         principals=load_principals(root / "eval/config/principals.yaml"),
@@ -149,11 +155,12 @@ def test_a_phase_stops_at_its_cap_and_its_infra_limit(
 @pytest.mark.parametrize(
     "case",
     [
-        ("fooo", [], "oooo", EXIT_OK, "section done: P0 b", 4),
-        ("fooo", ["--resume", "a"], "o", EXIT_OK, "section done: P0 a", 1),
-        ("fo", ["--resume", "a"], "ooo", bench.EXIT_CAP, "P0 reserve spent $2.00", 2),
-        ("ff", ["--resume", "a"], "oo", bench.EXIT_CAP, "P0 reserve spent $2.00", 2),
-        ("o", ["--resume", "zz"], "", EXIT_CONFIG, "has no section zz", 0),
+        ("fooo", [], "oooo", EXIT_OK, "section done: P0 b", 4, 0),
+        ("fooo", [], "oooo", EXIT_OK, "section done: P0 a", 1, 1),
+        ("fooo", ["--resume", "a"], "o", EXIT_OK, "section done: P0 a", 1, 0),
+        ("fo", ["--resume", "a"], "ooo", EXIT_CAP, "P0 reserve spent $2.00", 2, 0),
+        ("ff", ["--resume", "a"], "oo", EXIT_CAP, "P0 reserve spent $2.00", 2, 0),
+        ("o", ["--resume", "zz"], "", EXIT_CONFIG, "has no section zz", 0, 0),
     ],
 )
 def test_only_a_resume_reruns_an_exhausted_run(
@@ -161,10 +168,10 @@ def test_only_a_resume_reruns_an_exhausted_run(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    case: tuple[str, list[str], str, int, str, int],
+    case: tuple[str, list[str], str, int, str, int, int],
 ) -> None:
-    earlier, resume, letters, code, last, new = case
-    runs = _fake_setup(root, tmp_path, monkeypatch, letters, earlier)
+    earlier, resume, letters, code, last, new, retries = case
+    runs = _fake_setup(root, tmp_path, monkeypatch, letters, earlier, retries)
     monkeypatch.setattr(bench.plans, "RESERVE_USD", 2)
     plan = _plan(tmp_path, phases=[PHASE | P0 | {"cap_usd": 9}])
     assert bench.main(["run", "--plan", str(plan), *resume]) == code

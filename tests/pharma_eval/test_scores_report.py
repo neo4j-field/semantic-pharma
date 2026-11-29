@@ -359,7 +359,8 @@ def test_report_checks_the_go_rules(
     """Each section with records gets its rows. Each broken case fails its rule alone
     in section a, where 2 infra attempts are the limit for 4 runs and one exhausts a
     run. The report is still whole. Only p0 has G4, so b2a over $0.37 passes."""
-    (phase, edit, failed), harness = case, HarnessConfig(prices=Prices(1.0, 0, 0, 0))
+    phase, edit, failed = case
+    harness = HarnessConfig(prices=Prices(1.0, 0, 0, 0), infra_retries=0)
     monkeypatch.setattr(cli, "load_harness_config", lambda _path: harness)
     code = score_main(_report_args(tmp_path, CALM, phase, edit))
     text = (tmp_path / "report.md").read_text()
