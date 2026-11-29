@@ -339,7 +339,7 @@ def build_report(rows: Rows, tags: Mapping[str, Tags], doc: Docs, *, title: str)
     tagged = np.array([tags[q].w_answerable for q in questions])
     lines += ["", "## Table 3: H1 on the w_answerable questions", ""]
     lines += [W_ONLY.format(int(tagged.sum())), ""]
-    body = [[n, (g := gaps[n][tagged]).size, _ci(g), *_wtl(g)] for n in h1_names]
+    body = [[n, g.size, _ci(g), *_wtl(g)] for n in h1_names for g in [gaps[n][tagged]]]
     header = ["gap", "questions", "mean [95 percent range]"]
     lines += _table([*header, "win", "tie", "loss"], body) + groups + _drift(rows)
     lines += _failures(rows) + _route_tables(rows, tags) + _sql_tables(rows)
