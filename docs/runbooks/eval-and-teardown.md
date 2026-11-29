@@ -350,19 +350,19 @@ Leave out `--query-history-csv` to audit the transcripts only.
 This step merges the latest runs, `extract.jsonl`, `audit.jsonl` and the question files in the `--schemas` folder into `scores.csv`. It makes no model call.
 
 ```bash
-uv run pharma-score scores --results-dir eval/results/B1 --schemas <folder>
+uv run pharma-score scores --results-dir eval/results/B1 --schemas <folder> --manifest <manifest>
 ```
 
 - **Policy break:** `pharma-score scores` sets `policy_break` and `lookups` from the extracted facts, the run's own SQL and the question file's `forbidden_tables`. The rule is in [../b2/design.md](../b2/design.md) section 9.3.
-- **Required rows:** Every run's question needs a `<qid>.yaml` file in the `--schemas` folder. Every run that needs an extraction needs an `extract.jsonl` row. A missing file or row is an error that names the run, and `scores` writes nothing. `infra_error`, `context_too_long` and empty-answer runs need no `extract.jsonl` row.
-- **Extractor sample:** `pharma-score extract --results-dir <folder> --schemas <folder> --max-calls <N> --sample <plan> --config-dir eval/config/sonnet` has Sonnet 5.5 extract 8 runs per phase, section and arm into `extract-sample.jsonl`. `scores` never reads that file. A rerun draws the same runs and calls only for those with no row.
+- **Required rows:** The `--schemas` folder must hash to the `holdout_sha256` in the run manifest that `--manifest` names, or `extract`, `scores` and `report` stop with exit 2 before they read a run. Every run's question needs a `<qid>.yaml` file in the `--schemas` folder. Every run that needs an extraction needs an `extract.jsonl` row. A missing file or row is an error that names the run, and `scores` writes nothing. `infra_error`, `context_too_long` and empty-answer runs need no `extract.jsonl` row.
+- **Extractor sample:** `pharma-score extract --results-dir <folder> --schemas <folder> --manifest <manifest> --max-calls <N> --sample <plan> --config-dir eval/config/sonnet` has Sonnet 5.5 extract 8 runs per phase, section and arm into `extract-sample.jsonl`. `scores` never reads that file. A rerun draws the same runs and calls only for those with no row.
 
 ### 5. Write the report
 
 The report uses 10,000 bootstrap resamples and seed 298,895,000.
 
 ```bash
-uv run pharma-score report --results-dir eval/results/B1 --schemas <folder> --plan <plan>
+uv run pharma-score report --results-dir eval/results/B1 --schemas <folder> --manifest <manifest> --plan <plan>
 ```
 
 ## Reading the results

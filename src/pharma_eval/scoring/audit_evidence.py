@@ -30,10 +30,8 @@ def _result_tables(result: Any) -> tuple[list[str], list[list[Any]]]:
 
 def _statement(entry: Mapping[str, Any], envelope_error: str | None) -> AuditStatement:
     """A meta.sql entry. One without a row count did not finish when the call failed."""
-    error = entry.get("error")
-    rows = entry.get("rows_returned")
-    if error is None and rows is None and envelope_error is not None:
-        error = envelope_error
+    error, rows = entry.get("error"), entry.get("rows_returned")
+    error = envelope_error if error is None and rows is None else error
     error = None if error is None else str(error)
     count = None if rows is None else int(rows)
     return AuditStatement(str(entry["sql"]), error, count, entry.get("platform"))

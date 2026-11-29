@@ -96,18 +96,15 @@ def keys(args: argparse.Namespace, records: Sequence[RunRecord]) -> AnswerKeys:
     # A harness dry run or an older unpinned record has no dataset to compare.
     ok = ("dry-run", "unknown", eval_hash)
     if record := next((r for r in records if r.manifest_hash not in ok), None):
-        raise ConfigError(
-            f"{args.key} has manifest_hash {eval_hash!r}, but run {record.run_id} "
-            f"records {record.manifest_hash!r}; use the answer key for that dataset"
-        )
+        why = f"{args.key} has manifest_hash {eval_hash!r}, but run {record.run_id} "
+        why += f"records {record.manifest_hash!r}; use the answer key for that dataset"
+        raise ConfigError(why)
     if (holdout_file := args.holdout_key) is None:
         return AnswerKeys(key, frozenset())
     holdout, holdout_hash = load_key_with_manifest(holdout_file)
     if holdout_hash != eval_hash:
-        raise ConfigError(
-            f"holdout key {holdout_file} has manifest_hash {holdout_hash}, "
-            f"but eval key {args.key} has {eval_hash}"
-        )
+        why = f"holdout key {holdout_file} has manifest_hash {holdout_hash}, "
+        raise ConfigError(why + f"but eval key {args.key} has {eval_hash}")
     if shared := sorted(key.keys() & holdout.keys()):
         raise ConfigError(f"holdout key {holdout_file} repeats eval questions {shared}")
     return AnswerKeys({**key, **holdout}, frozenset(holdout))

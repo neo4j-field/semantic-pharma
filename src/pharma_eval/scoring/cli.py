@@ -1,14 +1,15 @@
 """pharma-score: extract, audit, score and report a batch.
 
-pharma-score extract --results-dir eval/results/B1 --schemas <folder> --max-calls 74
+pharma-score extract --results-dir <d> --schemas <s> --manifest <m> --max-calls 74
 pharma-score extract ... --sample <plan> --config-dir eval/config/sonnet
-pharma-score audit --results-dir eval/results/B1 [--query-history-csv history.csv]
-pharma-score scores --results-dir eval/results/B1 --schemas <folder>
-pharma-score report --results-dir eval/results/B1 --schemas <folder> --plan <plan>
-pharma-score holdout-audit --results-dir eval/results/B1
+pharma-score audit --results-dir <d> [--query-history-csv history.csv]
+pharma-score scores --results-dir <d> --schemas <s> --manifest <m>
+pharma-score report --results-dir <d> --schemas <s> --manifest <m> --plan <plan>
+pharma-score holdout-audit --results-dir <d>
 
 extract calls the AI Gateway once per run that needs it; nothing else calls a model.
-The schemas folder holds one ``<qid>.yaml`` question file per question.
+<d> is a results folder such as eval/results/B1. <s> holds one ``<qid>.yaml`` question
+file per question, and must hash to the holdout_sha256 of the run manifest <m>.
 report also reads the design and C-1 docs, the parity files, extract-sample.jsonl and
 ../c12/scores.csv. It exits 1 when a go rule fails, after it writes the whole report.
 """
@@ -22,11 +23,14 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
+from pydantic import ValidationError
+
 from pharma_eval.agent.config import ConfigError, HarnessConfig, load_harness_config
 from pharma_eval.agent.llm import AnthropicMessagesClient, LLMError, LLMRequestError
 
 # tests/conftest.py patches Gateway here to refuse live clients.
 from pharma_eval.agent.llm import Gateway as Gateway
+from pharma_eval.agent.manifest import Manifest, holdout_sha256
 from pharma_eval.agent.plan import load_plan
 from pharma_eval.scoring import auditor as audit
 from pharma_eval.scoring import report, scores, scoring_files
@@ -83,6 +87,16 @@ def cmd_extract(args: argparse.Namespace) -> int:
             handle.flush()
     print(f"extracted {len(todo) - failed} runs, {failed} failed, into {out_path}")
     return common.EXIT_INFRA if failed else common.EXIT_OK
+
+
+def _check_schemas(manifest: Path, folder: Path) -> None:
+    """Stops unless the schemas folder hashes to the manifest's holdout_sha256."""
+    try:
+        want = Manifest.model_validate_json(manifest.read_bytes()).holdout_sha256
+    except (OSError, ValidationError) as exc:
+        raise ConfigError(f"cannot read manifest {manifest}: {exc}") from exc
+    if (got := holdout_sha256(folder)) != want:
+        raise ConfigError(f"{folder} hashes to {got}, not {want} as in {manifest}")
 
 
 def _history_csv(path: Path) -> audit.StaticQueryHistory:
@@ -159,6 +173,8 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--results-dir", type=Path, required=True)
         files = "folder with one <qid>.yaml question file per question"
         p.add_argument("--schemas", type=Path, required=True, help=files)
+        sha = "run manifest; the --schemas folder must hash to its holdout_sha256"
+        p.add_argument("--manifest", type=Path, required=True, help=sha)
 
     what = "blind extractor over the final answers; calls the AI Gateway"
     p = sub.add_parser("extract", help=what)
@@ -205,6 +221,8 @@ def main(argv: list[str] | None = None) -> int:
     if getattr(args, "questions", None) is None and "questions" in vars(args):
         args.questions = [common.DEFAULT_QUESTIONS]
     try:
+        if "manifest" in vars(args):
+            _check_schemas(args.manifest, args.schemas)
         return int(args.func(args))
     except (ConfigError, EnvFileError) as exc:
         print(f"config error: {exc}", file=sys.stderr)

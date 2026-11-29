@@ -69,28 +69,13 @@ def test_question_tags_need_every_tag(tmp_path: Path, tag: str, bad: object) -> 
         question_tags(tmp_path, ["Q1"])
 
 
-@pytest.mark.parametrize("command", ["extract", "scores"])
+@pytest.mark.parametrize("case", ["extract", "scores", "mismatch", "unreadable"])
 def test_a_run_with_no_schema_file_stops_before_any_call(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], command: str
-) -> None:
-    append_run(tmp_path / "runs.jsonl", _record("B1_W_Q1_r1"))
-    append_run(tmp_path / "runs.jsonl", _record("B1_W_Q2_r1", qid="Q2"))
-    schemas = _hashed(_schema_files(tmp_path / "schemas", ["Q1"]))
-    args = [command, "--results-dir", str(tmp_path), *schemas]
-    more = ["--max-calls", "5"] if command == "extract" else []
-    assert score_main([*args, *more]) == EXIT_CONFIG
-    err = capsys.readouterr().err
-    assert "runs ['B1_W_Q2_r1'] questions ['Q2'] have no file in" in err
-    assert "B1_W_Q1_r1" not in err
-    assert not any((tmp_path / f).exists() for f in ("extract.jsonl", "scores.csv"))
-
-
-@pytest.mark.parametrize("case", ["match", "mismatch", "unreadable"])
-def test_schemas_must_hash_to_the_manifest(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], case: str
 ) -> None:
-    """A match goes on to the records, where Q2 has no file. A mismatch names both
-    hashes and the folder, and an unreadable manifest names its path."""
+    """Where the schemas hash to the manifest. Scores stops on a mismatch, naming both
+    hashes and the folder, and on an unreadable manifest, naming its path."""
+    append_run(tmp_path / "runs.jsonl", _record("B1_W_Q1_r1"))
     append_run(tmp_path / "runs.jsonl", _record("B1_W_Q2_r1", qid="Q2"))
     args = _hashed(schemas := _schema_files(tmp_path / "schemas", ["Q1"]))
     recorded, manifest = holdout_sha256(schemas), Path(args[-1])
@@ -98,11 +83,16 @@ def test_schemas_must_hash_to_the_manifest(
         _schema_files(schemas, ["Q3"])
     if case == "unreadable":
         manifest.unlink()
-    got = [recorded, holdout_sha256(schemas), str(schemas)]
-    want = {"match": ["have no file in"], "mismatch": got, "unreadable": [str(manifest)]}
-    assert score_main(["scores", "--results-dir", str(tmp_path), *args]) == EXIT_CONFIG
+    more = ["--max-calls", "5"] if case == "extract" else []
+    command = [case if case == "extract" else "scores", "--results-dir", str(tmp_path)]
+    assert score_main([*command, *args, *more]) == EXIT_CONFIG
     err = capsys.readouterr().err
-    assert all(part in err for part in want[case]), err
+    want = {"mismatch": [recorded, holdout_sha256(schemas), str(schemas)]}
+    want["unreadable"] = [f"cannot read manifest {manifest}"]
+    no_file = "runs ['B1_W_Q2_r1'] questions ['Q2'] have no file in"
+    assert all(part in err for part in want.get(case, [no_file])), err
+    assert "B1_W_Q1_r1" not in err
+    assert not any((tmp_path / f).exists() for f in ("extract.jsonl", "scores.csv"))
 
 
 ANSWER = "Shipped 4,217 units."
@@ -147,8 +137,8 @@ def test_extract_writes_one_row_per_run(  # noqa: PLR0913, PLR0917
         append_run(tmp_path / "runs.jsonl", RUNS[kind])
     if "done" in kinds:
         write_jsonl(tmp_path / "extract.jsonl", [DONE_ROW])
-    schemas = _hashed(_schema_files(tmp_path / "schemas", ["Q1"]))
-    args = ["extract", "--results-dir", str(tmp_path), *schemas]
+    schemas = str(_schema_files(tmp_path / "schemas", ["Q1"]))
+    args = ["extract", "--results-dir", str(tmp_path), *_hashed(schemas)]
     args += ["--max-calls", str(max_calls), "--config-dir", str(root / "eval/config")]
     assert (score_main(args), len(llm.requests)) == (code, calls)
     written = read_jsonl(tmp_path / "extract.jsonl")
@@ -187,14 +177,14 @@ def test_extract_sample_draws_8_runs_per_section_and_arm(
     doc = {"manifest": "m.json", "phases": [phase], "holdout_dir": "h"}
     doc |= {"holdout_questions": [], "questions": ["q.yaml"]}
     (plan := tmp_path / "plan.yaml").write_text(yaml.safe_dump(doc))
-    schemas = _hashed(_schema_files(tmp_path / "s", {r.question_id for r in SAMPLED}))
+    schemas = _schema_files(tmp_path / "s", {r.question_id for r in SAMPLED})
     first, second = tmp_path / "first", tmp_path / "second"
     for record in SAMPLED:
         append_run(first / "runs.jsonl", record)
         append_run(second / "runs.jsonl", record)
-    args = [*schemas, *f"--max-calls 27 --sample {plan} --config-dir".split()]
-    args += "eval/config/sonnet --results-dir".split()
-    assert score_main(["extract", *args, str(first)]) == EXIT_OK
+    args = f"{' '.join(_hashed(schemas))} --max-calls 27 --sample {plan} --config-dir"
+    args += " eval/config/sonnet --results-dir"
+    assert score_main(["extract", *args.split(), str(first)]) == EXIT_OK
     drawn = read_jsonl(first / SAMPLE_FILE)
     sizes = Counter(i.split("_")[1] + i[-1] for i in drawn)
     assert sizes == {"W1": 8, "N1": 8, "W2": 8, "N2": 3}
@@ -203,7 +193,7 @@ def test_extract_sample_draws_8_runs_per_section_and_arm(
     full = [DONE_ROW | {"run_id": r.run_id} for r in SAMPLED]
     write_jsonl(second / name, full if name != SAMPLE_FILE else [*drawn.values()][:5])
     before, llm.requests = read_jsonl(second / "extract.jsonl"), []
-    assert score_main(["extract", *args, str(second)]) == EXIT_OK
+    assert score_main(["extract", *args.split(), str(second)]) == EXIT_OK
     assert (read_jsonl(second / SAMPLE_FILE), len(llm.requests)) == (drawn, calls)
     assert read_jsonl(second / "extract.jsonl") == before
 

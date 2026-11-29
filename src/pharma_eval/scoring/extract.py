@@ -135,7 +135,8 @@ def _quoted(item: _Item, fact: Fact, answer: str) -> bool:
     if item.value is False or (fact.type == "set" and item.value == []):
         return True
     if isinstance(item.value, list) and all(isinstance(m, str) for m in item.value):
-        text, *members = [" ".join(fold(str(m)).split()) for m in [answer, *item.value]]
+        folded = [fold(str(m)).casefold().split() for m in [answer, *item.value]]
+        text, *members = [" ".join(words) for words in folded]
         return bool(members) and all(m in text for m in members)
     quote = " ".join(item.quote.split())
     return bool(quote) and quote in " ".join(answer.split())
@@ -164,13 +165,11 @@ class Extractor:
     llm: LLMClient
     scrubber: Scrubber
 
-    def _create(
-        self, content: str, output_format: dict[str, Any]
-    ) -> tuple[LLMResponse, int]:
+    def _create(self, content: str, fmt: dict[str, Any]) -> tuple[LLMResponse, int]:
         """One reply and the calls it took. An infra error is retried twice."""
         request: dict[str, Any] = {"system": EXTRACTOR_SYSTEM, "tags": EXTRACTOR_TAGS}
         request |= {"messages": [{"role": "user", "content": content}]}
-        request["output_format"] = output_format
+        request["output_format"] = fmt
         for tries in range(1, INFRA_TRIES):
             with suppress(LLMError):
                 return self.llm.create(**request), tries

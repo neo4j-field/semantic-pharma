@@ -160,11 +160,8 @@ def _forms(leaf: object) -> tuple[str, ...]:
 def _leaves(value: object) -> Iterator[str]:
     """The string forms of every key leaf, each of 4 or more characters."""
     match value:
-        case dict():
-            for item in value.values():
-                yield from _leaves(item)
-        case list():
-            for item in value:
+        case dict() | list():
+            for item in value.values() if isinstance(value, dict) else value:
                 yield from _leaves(item)
         case _:
             yield from (t for t in _forms(value) if len(t) >= MIN_VALUE_CHARS)
@@ -177,9 +174,8 @@ def _shingles(text: str) -> set[tuple[str, ...]]:
 
 
 def _load_questions(inputs: AuditInputs) -> dict[str, Question]:
-    for path in inputs.questions:
-        if not path.is_file():
-            raise ConfigError(f"questions file {path} does not exist")
+    if path := next((p for p in inputs.questions if not p.is_file()), None):
+        raise ConfigError(f"questions file {path} does not exist")
     try:
         loaded = questions(inputs.questions)
     except QuestionSetError as exc:
@@ -276,9 +272,7 @@ def _agent_inputs(results_dir: Path) -> Iterator[tuple[str, str]]:
     """What each eval run attempt gave the agent, as a label and the text. Every
     attempt counts, and a file is read once."""
     seen: set[str] = set()
-    for record in read_runs(results_dir / "runs.jsonl"):
-        if record.holdout:
-            continue
+    for record in (r for r in read_runs(results_dir / "runs.jsonl") if not r.holdout):
         run = f"(run {record.run_id})"
         if (rel := record.transcript_path) not in seen:
             seen.add(rel)
