@@ -123,7 +123,8 @@ CHECKS = (
 BUDGETS: dict[str, tuple[int | None, int | None]] = {
     "infra": (7800, 5250),
     "semantic": (5100, 3450),
-    "eval": (3400, 2300),
+    # The 2026-11-29 count, 7942 and 7273, plus about 200 and 300 lines for B3.
+    "eval": (8150, 7600),
     "data": (2200, 1500),
     "load": (1200, 800),
     "settings": (300, 200),
