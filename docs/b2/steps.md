@@ -7,3 +7,11 @@
 - **Rulings and BLKs:** BLK-28 set the bench script's allowed steps. BLK-29 added the role keys, BLK-30 granted the role groups CAN_USE on the bench warehouse, and BLK-31 compiled the deployed layer for the arm D guard. The BLK-30 rerun passed the BLK-26 check, so BLK-26 is closed. BLK-27 (a) let slow dev question CQ21 run in the pilot.
 - **Departures from the plan:** Six questions moved off the role COMMERCIAL_ANALYST before the pilot, with no query, text or key change, against the design 7.1 rule that no dev question changes between C-3 and the pilot. The go rules (B-9) merged during the run, and the lead held that merge until the run ended.
 - **Follow-ups:** The pilot revision batch rewrites CQ02, CQ12, CQ21 and GQ19 for speed before C-5 seals, and C-7 rechecks them. The W gap spread for O-24 from C-1 is due before the tag.
+
+## C-5
+
+- **Delivered:** The sealed run folder holds all 40 scored questions, the 8 dev questions and their 48 schema files. Its hash is recorded in the audit log at 00:31:55Z, and the tag manifest pins it. There is no draw.
+- **Spend:** $0. The pilot revision batch cost one Claude author run and Codex revision run 4, which is the last of its 4.
+- **Rulings and BLKs:** BLK-27 (a) sent CQ21 back to its author after the pilot. BLK-26 closed on the BLK-30 check. Plan Phase 4 says every fix happens before C-5 seals, so the batch ran first.
+- **Departures from the plan:** The hash came from a rerun of `pharma-bench manifest` on the pilot plan, because no other tool computes it. The C-4 manifest is kept beside it under a new name.
+- **Follow-ups:** C-7 rechecks the four rewritten questions on live timing, and a question still slow there is dropped. No Codex revision run is left for GQ19.
