@@ -239,9 +239,9 @@ temp/
 # Eval results
 # =============================================================================
 
-# Run results live outside the tree, in the batch config's results folder.
-# New files under eval/results/ stay untracked, so a finished phase leaves the
-# tree clean. They hold question text and the blind review key.
+# Runs still write under eval/results/. Git ignores new files there, so a
+# finished phase leaves the tree clean. They hold question text and the blind
+# review key. The batch config's results folder defaults to outside the tree.
 /eval/results/
 # The Aura reset writes its snapshot here, and the manifest's tree check refuses it.
 /semantic/neo4j/snapshot/

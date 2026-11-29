@@ -88,6 +88,8 @@ class BatchConfig(BaseModel):
     @field_validator("persona", "approval", "plan")
     @classmethod
     def _file_in_tree(cls, value: Path, info: ValidationInfo) -> Path:
+        if value.is_absolute():
+            raise ValueError("needs a path relative to tree")
         tree = info.data.get("tree")
         if tree is not None and not (tree / value).is_file():
             raise ValueError(f"no file at {tree / value}")

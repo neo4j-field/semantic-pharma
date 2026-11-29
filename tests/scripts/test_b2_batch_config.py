@@ -103,6 +103,7 @@ def _results_in_tree(data: Data) -> Data:
         pytest.param(_set(scratch="tree-scratch"), "scratch", id="relative path"),
         pytest.param(_set(results="out"), "results", id="relative results"),
         pytest.param(_set(persona="no.md"), "persona", id="no persona file"),
+        pytest.param(_set(persona=__file__), "persona", id="absolute persona"),
         pytest.param(_set(approval="no.md"), "approval", id="no approval file"),
         pytest.param(_set(plan="docs"), "plan", id="plan is a folder"),
         pytest.param(_set(watcher_tmux="b9-lead"), "lead_tmux", id="same tmux"),
