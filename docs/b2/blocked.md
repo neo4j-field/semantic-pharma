@@ -23,6 +23,16 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 
 ## Open
 
+### BLK-33 2026-11-29T10:26:58Z C-12 s2 cannot start: the c12 results trip the manifest tree check
+
+**Hard limit:** This is the BLK-32 case again. The fix is a write in the main checkout's git dir, which the lead never makes.
+
+**What happened:** C-12 section s1 ran on b2 3d09c2e and exited 0, with 15 of 15 runs ok for about $1.35 against the $6.66 section cap. It wrote `eval/results/c12/`, which is now untracked in this tree: `runs.jsonl`, 15 raw files and 15 transcripts. The BLK-32 exclude names only `/eval/results/p0/` and `/eval/results/b2/`. `_refuse_tree_changes` in `src/pharma_eval/agent/manifest.py` stops on any untracked file outside `docs/` that git does not ignore. So the next `pharma-bench run --plan eval/plans/c12.yaml` for s2 would exit 2 before any run. s1 passed because its folder did not exist yet. The lead did not start s2, so no attempt was used.
+
+**Effect:** C-12 s2 and s3 wait. Scoring s1 goes on, because `pharma-score` runs no tree check.
+
+**Needs from the operator:** Append `/eval/results/c12/` to the main checkout's `.git/info/exclude`, as in BLK-32 option (a). There is no commit and no tag move. The lead then checks that `git status --short --untracked-files=all eval/results` prints nothing and runs s2.
+
 ### BLK-31 2026-11-28T23:39:16Z No deployed governance compile for the arm D guard
 
 **Closed 2026-11-28T23:43:11Z** by the lead, on the operator's answer below.
