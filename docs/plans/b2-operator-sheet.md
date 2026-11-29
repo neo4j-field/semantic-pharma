@@ -6,7 +6,7 @@ daz refreshes this sheet at each stage break. The full steps are in the [runbook
 
 ## Cheat sheet: stages and steps
 
-As of 2026-11-28 23:57Z, b2 at 23fcb55. The source is `docs/plans/fix-benchmarking-plan.md` on b2, `docs/b2/audit-log.md` for entries newer than the plan's status line, and section 8 of `docs/plans/b2-refinements.md` on main for operator rulings not yet on b2.
+As of 2026-11-29 00:25Z, b2 at 5123f85. The source is `docs/plans/fix-benchmarking-plan.md` on b2, the step notes in `docs/b2/steps.md`, `docs/b2/audit-log.md` for entries newer than the plan's status line, and section 8 of `docs/plans/b2-refinements.md` on main for operator rulings not yet on b2.
 
 O is offline and L is live. A stage ends when its planned work is done, not on the clock. The lead then writes `docs/b2/stages/stage-<name>.md`. Five hours is only a backstop: a stage that runs past about 5 hours gets an interim checkpoint in its stage file, and the lead goes on. From C-4 on, when a step turns Done the lead adds a short note to `docs/b2/steps.md`, and a note never stops the lead.
 
@@ -14,11 +14,11 @@ O is offline and L is live. A stage ends when its planned work is done, not on t
 |---|---|---|
 | O1 | Design doc. Business spec and cleanup start. | Done |
 | O2 to O6 | Offline build: questions, layers, scorer, runner, cleanup. Live steps ran beside it from O5. | Done. O6 ended in a stop on BLK-29. The O6 kit fix and the stage mypy fix are merged. |
-| O7 | Offline work on the B-9 go rule checks, and the C-4 pilot live. | Current. Started 22:47Z. BLK-29, BLK-30 and BLK-31 are closed, the ic_goal check passed, and the C-4 pilot is running. |
+| O7 | Offline work on the B-9 go rule checks, and the C-4 pilot live. | Current. Started 22:47Z. The go rule checks merged and C-4 is done. The pilot revision batch is running before the C-5 seal. No open block needs the operator. |
 | O8 | More offline build, only if it runs long. | Maybe |
 | L1 | C-1 and C-2. | Done, inside the O stages |
 | L2 | C-3. | Done, inside stages O5 and O6 |
-| L3 | C-4 and C-5. | Current. The C-4 pilot is running. |
+| L3 | C-4 and C-5. | Current. C-4 is done. C-5 seals when the pilot revision batch ends. |
 | L4 | Removed with C-6. | Removed |
 | L5 | C-7, C-8 and C-9. | Pending |
 | L6 | C-10. | Pending |
@@ -34,13 +34,13 @@ O is offline and L is live. A stage ends when its planned work is done, not on t
 | B-6 | B1 answer schemas. | Done |
 | B-7 | The new scorer. | Done |
 | B-8 | Same knowledge on every arm. | In progress. No one-sided gap is left, and no knowledge reached arm D only through the knowledge pages. The gaps left on both arms wait until after the runs, and the report lists them as knowledge neither arm got. |
-| B-9 | The runner and the report. | In progress. Report tables 17 and 24 merged. The go rule checks for P0 and every section are built and in the lead's return check. Tables 15 and 18 wait for the second model runs. |
+| B-9 | The runner and the report. | In progress. Report tables 17 and 24 merged. The go rule checks for P0 and every section merged in O7. Tables 15 and 18 wait for the second model runs. |
 | B-10 | Cleanup, one small branch per row. | In progress. In O7 the old B1 run scripts and their tests were deleted, since `pharma-bench run --plan` and the live bench script replace them, and so were the dead test stubs they used. The lint rows are still open. |
 | C-1 | Re-score B1 with the new scorer. | Done |
 | C-2 | Check that federation works, and how fast. | Done |
 | C-3 | Load the warehouses, deploy both layers, reset Aura, first live key check. | Done. The reload and the Aura reset passed, and the deploy counts as done on its four passed calls. The key check gave 35 pass, 4 slow and 9 fail. Seven get a name-case fix with their keys unchanged. Two waited on a data check (BLK-26), which passed at 23:38Z, so they keep their keys. No question is dropped. |
-| C-4 | Dev pilot on the dev questions. | In progress. The role keys are in (BLK-29), and the roles can use the bench warehouse and Genie space (BLK-30). The first try at 23:39Z stopped before any run on a missing local layer compile (BLK-31), with $0 spent. The operator compiled it, and the 24 pilot runs started again at 23:43Z under the $15 cap. |
-| C-5 | Seal the scored questions and record their hash. | Pending |
+| C-4 | Dev pilot on the dev questions. | Done. All 24 pilot runs ended ok at 00:16Z, at $5.02 of the $15 cap. The go rules pass and only P3 fires, so no track stops. Its step note is in `docs/b2/steps.md`. Four slow questions, CQ02, CQ12, CQ21 and GQ19, are being rewritten for speed with the same keys before C-5, and C-7 rechecks them. |
+| C-5 | Seal the scored questions and record their hash. | Next. Seals when the pilot revision batch ends. |
 | C-6 | Coverage check. | Removed |
 | C-7 | Final deploy and live key check. | Pending |
 | C-8 | Leak scan, then the `b2-start` tag and manifest. | Pending |
