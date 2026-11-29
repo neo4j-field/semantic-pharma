@@ -85,8 +85,7 @@ def fact_holds(fact: Fact, value: KeyValue | None) -> bool:
 
 
 def _matches(fact: Fact, key: KeyValue, value: KeyValue) -> bool:
-    tolerance = fact.tolerance
-    if isinstance(tolerance, Abs | Rel):
+    if isinstance(tolerance := fact.tolerance, Abs | Rel):
         number = _number(value, fact.unit)
         if number is None or not isinstance(key, int | float):
             return False

@@ -46,13 +46,10 @@ class _KeyDocument(BaseModel, frozen=True):
 def _key_error(path: Path, exc: ValidationError) -> ConfigError:
     """A ConfigError built from each error's loc only. str(exc) quotes the input,
     which holds key values."""
-    qids, fields = set(), set()
-    for error in exc.errors():
-        loc = error["loc"]
-        if len(loc) > 1 and loc[0] == "answers":
-            qids.add(str(loc[1]))
-        else:
-            fields.add(".".join(map(str, loc)) or "document")
+    locs = [error["loc"] for error in exc.errors()]
+    entry = [loc for loc in locs if len(loc) > 1 and loc[0] == "answers"]
+    qids = {str(loc[1]) for loc in entry}
+    fields = {".".join(map(str, loc)) or "document" for loc in locs if loc not in entry}
     entries = f"answer key entries {sorted(qids)} are not valid; each entry must be an "
     parts = [entries + "object with an answer field"] if qids else []
     if fields:
@@ -92,16 +89,13 @@ class AnswerKeys:
 
 
 def keys(args: argparse.Namespace, records: Sequence[RunRecord]) -> AnswerKeys:
-    """The eval key merged with the ``--holdout-key`` key, when one is given.
-
-    The eval key must match the dataset hash on pinned run records. The holdout
-    key must carry the eval key's manifest_hash and no eval question id.
-    """
+    """The eval key merged with the ``--holdout-key`` key, when one is given. The eval
+    key must match the dataset hash on pinned run records. The holdout key must carry
+    the eval key's manifest_hash and no eval question id."""
     key, eval_hash = load_key_with_manifest(args.key)
-    for record in records:
-        # A harness dry run or an older unpinned record has no dataset to compare.
-        if record.manifest_hash in ("dry-run", "unknown", eval_hash):
-            continue
+    # A harness dry run or an older unpinned record has no dataset to compare.
+    ok = ("dry-run", "unknown", eval_hash)
+    if record := next((r for r in records if r.manifest_hash not in ok), None):
         raise ConfigError(
             f"{args.key} has manifest_hash {eval_hash!r}, but run {record.run_id} "
             f"records {record.manifest_hash!r}; use the answer key for that dataset"

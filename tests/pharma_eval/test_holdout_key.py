@@ -196,42 +196,17 @@ def test_to_json_output_is_a_valid_key_entry() -> None:
         ungraded=("prior_13w_trx",),
         definition="a made-up definition",
     )
-    document = {
-        "as_of": "2026-09-30",
-        "last_week_end": "2026-09-25",
-        "manifest_hash": "abc123",
-        "version": 2,
-        "answers": {
-            "H1": {
-                "answer": to_json(answer),
-                "check": holdout_check("H1", answer),
-                "golden_sql": [
-                    {
-                        "dialect": "duckdb",
-                        "catalog": "fab",
-                        "sql": "SELECT 1",
-                        "rows": 1,
-                    }
-                ],
-            }
-        },
-    }
+    sql = [{"dialect": "duckdb", "catalog": "fab", "sql": "SELECT 1", "rows": 1}]
+    h1 = {"answer": to_json(answer), "check": holdout_check("H1", answer)}
+    document = {"as_of": "2026-09-30", "last_week_end": "2026-09-25", "version": 2}
+    document |= {"manifest_hash": "abc123", "answers": {"H1": h1 | {"golden_sql": sql}}}
     key = HoldoutKey.model_validate_json(json.dumps(document))
     entry = key.answers["H1"]
     assert entry.answer == json.loads(json.dumps(to_json(answer)))
-    assert entry.answer["districts"] == [
-        {
-            "district": "D-90",
-            "prior_13w_trx": 10,
-            "last_13w_trx": 12,
-            "pct_change": {"value": 0.2, "low": 0.19, "high": 0.21},
-        },
-        {
-            "district": "D-91",
-            "prior_13w_trx": 8,
-            "last_13w_trx": 6,
-            "pct_change": {"value": -0.25, "low": -0.26, "high": -0.24},
-        },
-    ]
+    d90 = {"district": "D-90", "prior_13w_trx": 10, "last_13w_trx": 12}
+    d91 = {"district": "D-91", "prior_13w_trx": 8, "last_13w_trx": 6}
+    d90["pct_change"] = {"value": 0.2, "low": 0.19, "high": 0.21}
+    d91["pct_change"] = {"value": -0.25, "low": -0.26, "high": -0.24}
+    assert entry.answer["districts"] == [d90, d91]
     assert "D-90" in entry.check
     assert "D-91" in entry.check

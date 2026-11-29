@@ -80,12 +80,9 @@ class _Certified:
     tables: frozenset[str]
 
 
-def _norm(tree: exp.Expr) -> exp.Expr:
-    def fold(node: exp.Expr) -> exp.Expr:
-        is_id = isinstance(node, exp.Identifier)
-        return exp.Identifier(this=node.name.casefold()) if is_id else node
-
-    return tree.transform(fold)
+def _fold_id(node: exp.Expr) -> exp.Expr:
+    is_id = isinstance(node, exp.Identifier)
+    return exp.Identifier(this=node.name.casefold()) if is_id else node
 
 
 def _tables(tree: exp.Expr, platform: Platform) -> frozenset[str]:
@@ -106,7 +103,7 @@ def _certified() -> tuple[_Certified, ...]:
     for path in files:
         [tree] = _statements(path.read_text(encoding="utf-8"))
         tables = _tables(tree, Platform.DATABRICKS)
-        found.append(_Certified(path.stem.casefold(), _norm(tree), tables))
+        found.append(_Certified(path.stem.casefold(), tree.transform(_fold_id), tables))
     return tuple(found)
 
 
@@ -146,15 +143,11 @@ def _reads(
 ) -> Iterator[tuple[list[frozenset[str]], frozenset[str]]]:
     """For each part that is not a lookup: the tables of the certified files it
     uses, and the other tables it reads."""
-    for tree in _statements(statement.sql):
-        if _uses(tree)[0]:
-            continue
-        norm = _norm(tree)
-        if same := [c.tables for c in _certified() if _same(c.tree, norm)]:
-            yield same, frozenset()
-            continue
-        used = [c.tables for c in _certified() if c.name in _calls(tree)]
-        yield used, _tables(tree, statement.platform)
+    for tree in (t for t in _statements(statement.sql) if not _uses(t)[0]):
+        norm = tree.transform(_fold_id)
+        same = [c.tables for c in _certified() if _same(c.tree, norm)]
+        used = same or [c.tables for c in _certified() if c.name in _calls(tree)]
+        yield used, frozenset() if same else _tables(tree, statement.platform)
 
 
 def _data(statements: Sequence[ExecutedStatement]) -> list[ExecutedStatement]:

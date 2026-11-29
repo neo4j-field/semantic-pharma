@@ -100,8 +100,7 @@ def cmd_audit(args: argparse.Namespace) -> int:
         transcript = audit.load_transcript(d / record.transcript_path)
         rows.append(audit.audit_transcript(transcript, auditor, history).to_dict())
     count = scores.write_jsonl(d / "audit.jsonl", rows)
-    total = sum(r["violation_count"] for r in rows)
-    print(f"audited {count} runs, {total} violations")
+    print(f"audited {count} runs, {sum(r['violation_count'] for r in rows)} violations")
     return common.EXIT_OK
 
 
@@ -214,8 +213,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"model request refused: {exc}", file=sys.stderr)
         return common.EXIT_CONFIG
     except LLMError as exc:
-        # The gateway or the network failed after the client's own retries. A
-        # restart picks up where this one stopped.
+        # The gateway or network failed after the client's retries; a restart resumes.
         print(f"model call failed with an infra error: {exc}", file=sys.stderr)
         return common.EXIT_INFRA
 
