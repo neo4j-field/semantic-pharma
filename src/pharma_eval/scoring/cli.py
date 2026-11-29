@@ -9,8 +9,7 @@ pharma-score holdout-audit --results-dir <d>
 
 extract calls the AI Gateway once per run that needs it; nothing else calls a model.
 <d> is a results folder such as eval/results/B1. <s> holds one ``<qid>.yaml`` question
-file per question. The folder that holds <s> must hash to the holdout_sha256 of the
-run manifest <m>.
+file per question; the folder that holds <s> must match the holdout_sha256 of <m>.
 report also reads the design and C-1 docs, the parity files, extract-sample.jsonl and
 ../c12/scores.csv. It exits 1 when a go rule fails, after it writes the whole report.
 """

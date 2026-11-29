@@ -135,7 +135,6 @@ def _batch(tmp_path: Path, inputs: Inputs = CLEAN) -> list[str]:
 def _run(
     args: list[str], capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> tuple[int, str, str]:
-    """The exit code, stdout and stderr. No stream ever holds holdout content."""
     monkeypatch.chdir(Path(args[2]).parent)
     code = score_main(args)
     out = capsys.readouterr()
@@ -222,7 +221,6 @@ B1["holdout_key.json"] = "golden/holdout_answers.json"
 
 
 def _unflagged(drop: slice) -> Setup:
-    """Copies the batch files to the B1 default paths, then drops the flags in drop."""
 
     def setup(t: Path, args: list[str]) -> None:
         for name, rel in B1.items():
@@ -396,7 +394,6 @@ def test_a_public_key_value_in_holdout_check_text_is_not_a_holdout_shingle(
     code, out = _run(args, capsys, monkeypatch)[:2]
     assert code == (not in_public_key)
     if in_public_key:
-        # A finding line is printed only when a scan finds something.
         assert not any(line.startswith("scores.csv") for line in out.splitlines())
         assert out.splitlines()[-1] == "PASS"
     else:

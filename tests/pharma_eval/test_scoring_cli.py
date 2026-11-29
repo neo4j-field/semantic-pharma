@@ -37,7 +37,6 @@ GOOD_KEY = {"Q1": {"answer": KEY_TEXT}, "H6": {"answer": None}}
     ],
 )
 def test_a_bad_key_never_shows_a_value(tmp_path: Path, doc: object, named: str) -> None:
-    """A null answer loads as None. A bad entry never shows a key value."""
     path = tmp_path / "key.json"
     path.write_text(json.dumps({"manifest_hash": "h", "answers": GOOD_KEY}))
     assert load_key_with_manifest(path) == ({"Q1": KEY_TEXT, "H6": None}, "h")
@@ -69,7 +68,7 @@ def test_question_tags_need_every_tag(tmp_path: Path, tag: str, bad: object) -> 
         question_tags(tmp_path, ["Q1"])
 
 
-@pytest.mark.parametrize("case", "extract scores mismatch beside unreadable".split())
+@pytest.mark.parametrize("case", ["extract", "scores", "mismatch", "beside", "lost"])
 def test_a_run_with_no_schema_file_stops_before_any_call(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], case: str
 ) -> None:
@@ -79,7 +78,7 @@ def test_a_run_with_no_schema_file_stops_before_any_call(
     schemas = _schema_files((holdout := tmp_path / "holdout") / "schemas", ["Q1"])
     (holdout / "holdout.yaml").write_text("a")
     args = _hashed(schemas)
-    args[-1] += ".lost" if case == "unreadable" else ""
+    args[-1] += ".lost" if case == "lost" else ""
     was = holdout_sha256(holdout)
     _schema_files(schemas, ["Q3"] if case == "mismatch" else [])
     (holdout / "holdout.yaml").write_text("b" if case == "beside" else "a")
@@ -89,7 +88,7 @@ def test_a_run_with_no_schema_file_stops_before_any_call(
     err = capsys.readouterr().err
     new = f"{holdout} hashes to {holdout_sha256(holdout)}, not {was}"
     want = {"mismatch": new, "beside": new}
-    want["unreadable"] = f"cannot read manifest {args[-1]}"
+    want["lost"] =f"cannot read manifest {args[-1]}"
     assert want.get(case, "runs ['B1_W_Q2_r1'] questions ['Q2'] have no file in") in err
     assert "B1_W_Q1_r1" not in err
     assert not any((tmp_path / f).exists() for f in ("extract.jsonl", "scores.csv"))
@@ -177,7 +176,7 @@ def test_extract_sample_draws_8_runs_per_section_and_arm(
     doc = {"manifest": "m.json", "phases": [phase], "holdout_dir": "h"}
     doc |= {"holdout_questions": [], "questions": ["q.yaml"]}
     (plan := tmp_path / "plan.yaml").write_text(yaml.safe_dump(doc))
-    schemas = _schema_files(tmp_path / "h/s",{r.question_id for r in SAMPLED})
+    schemas = _schema_files(tmp_path / "h/s", {r.question_id for r in SAMPLED})
     first, second = tmp_path / "first", tmp_path / "second"
     for record in SAMPLED:
         append_run(first / "runs.jsonl", record)

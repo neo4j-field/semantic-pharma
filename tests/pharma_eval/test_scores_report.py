@@ -61,8 +61,7 @@ def _schema_files(folder: Path, qids: Iterable[str], *, route: bool = True) -> P
 
 
 def _hashed(schemas: Path | str) -> list[str]:
-    holdout = Path(schemas).parent
-    doc = MANIFEST | {"holdout_sha256": holdout_sha256(holdout)}
+    doc = MANIFEST | {"holdout_sha256": holdout_sha256(holdout := Path(schemas).parent)}
     (path := Path(f"{holdout}.json")).write_text(json.dumps(doc))
     return ["--schemas", str(schemas), "--manifest", str(path)]
 
