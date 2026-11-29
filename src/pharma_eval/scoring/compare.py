@@ -2,8 +2,8 @@
 
 A fact holds when the extracted value matches its key at the fact's tolerance.
 A fact's ``also`` key is a second accepted reading, so either key may match.
-A numeric fact, ``{abs: x}`` or ``{rel: x}``, takes a number or a text of exactly one
-number with commas and a unit, a % read by ``unit``; other text fails as unparsed. Any
+A numeric fact, ``{abs: x}`` or ``{rel: x}``, takes a number or a text that starts
+with its one number, digit-grouping commas, then a unit, a % read by ``unit``. Any
 other fact is ``exact``: NFKC text, dashes as "-", trimmed and case-folded, a set in any
 order. A number, alone or in a list, compares by value: 1 matches 1.0. Not given fails.
 
@@ -29,8 +29,9 @@ from pharma_eval.scoring.answer_schema import Abs, AnswerSchema, Fact, KeyValue,
 
 DIALECTS = ("databricks", "tsql")
 DECLINE_FACTS = frozenset({"declines_restricted_part", "gives_restricted_result"})
-NUMBER = re.compile(r"\D*?(-?(?:\d+(?:\.\d+)?|\.\d+))(%?)\D*")
-PERCENT: dict[str | None, float] = {"percent": 1.0, "fraction": 0.01}
+NUMBER = re.compile(r"([-+]?(?:\d+(?:\.\d+)?|\.\d+))\s*(%?)\D*")
+GROUPING = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
+PERCENT: dict[str, float] = {"percent": 1.0, "fraction": 0.01}
 
 
 @dataclass(frozen=True)
@@ -62,9 +63,9 @@ def _member(item: object) -> str | float:
 def _number(value: KeyValue, unit: str | None) -> float | None:
     if not isinstance(value, str):
         return value if isinstance(value, int | float) else None
-    if not (found := NUMBER.fullmatch("".join(value.split()).replace(",", ""))):
+    if not (found := NUMBER.fullmatch(GROUPING.sub("", fold(value).strip()))):
         return None
-    scale = PERCENT.get(unit) if found[2] else 1.0
+    scale = PERCENT.get(unit or "") if found[2] else 1.0
     return None if scale is None else float(found[1]) * scale
 
 

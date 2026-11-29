@@ -7,9 +7,9 @@ nor the arm, the tool trail or the transcript. One structured output call return
 for each position, whether the answer gives the fact, its value and a quote.
 
 Each given value needs a non-empty quote found word for word in the scrubbed answer,
-once each run of whitespace on both sides is one space; a list needs each member, both
-folded as ``compare`` folds. A false boolean and an empty set need no quote. Not given
-is None for a value or ranked list, False for a boolean and [] for a set.
+once each run of whitespace on both sides is one space; a text list needs each member,
+both folded as ``compare`` folds. A false boolean and an empty set need no quote. Not
+given is None for a value or ranked list, False for a boolean and [] for a set.
 
 An infra error is retried twice, then the run stays unscored. A failed quote, or a
 reply that does not fit the schema, runs the whole extraction once more. After that
@@ -134,7 +134,7 @@ def _not_given(fact: Fact) -> KeyValue | None:
 def _quoted(item: _Item, fact: Fact, answer: str) -> bool:
     if item.value is False or (fact.type == "set" and item.value == []):
         return True
-    if isinstance(item.value, list):
+    if isinstance(item.value, list) and all(isinstance(m, str) for m in item.value):
         text, *members = [" ".join(fold(str(m)).split()) for m in [answer, *item.value]]
         return bool(members) and all(m in text for m in members)
     quote = " ".join(item.quote.split())
