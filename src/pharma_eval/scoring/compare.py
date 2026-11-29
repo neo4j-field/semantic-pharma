@@ -79,13 +79,6 @@ def unparsed(fact: Fact, values: Values) -> bool:
     return numeric and value is not None and _number(value, fact.unit) is None
 
 
-def relaxed_only(facts: Sequence[Fact], values: Values) -> dict[str, float]:
-    """The number of each numeric fact that only the relaxed reading reads."""
-    bad = [fact for fact in facts if unparsed(fact, values)]
-    read = {f.name: _number(values[f.name], f.unit, relaxed=True) for f in bad}
-    return {name: n for name, n in read.items() if n is not None}
-
-
 def _text(value: KeyValue) -> list[str | float]:
     return [_member(item) for item in (value if isinstance(value, list) else [value])]
 

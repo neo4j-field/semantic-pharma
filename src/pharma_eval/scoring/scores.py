@@ -48,7 +48,7 @@ from pharma_eval.records import SCORES_COLUMNS, ExecutedStatement, RunRecord
 from pharma_eval.scoring.answer_schema import AnswerSchema
 from pharma_eval.scoring.audit_models import Violation
 from pharma_eval.scoring.auditor import gov04_kinds
-from pharma_eval.scoring.compare import _statements, relaxed_only, score_run, unparsed
+from pharma_eval.scoring.compare import _number, _statements, score_run, unparsed
 from pharma_eval.scoring.extract import Extraction
 from pharma_eval.scoring.route import RouteKey, layer_use, route_score, sql_use
 
@@ -128,9 +128,10 @@ def _scored(
     values = extraction.values if extraction else {}
     sql = [s.sql for s in record.executed_sql if s.agent_written]
     run = score_run(answer_schema, values, sql)
-    bad = [f.name for f in answer_schema.answer_schema if unparsed(f, values)]
-    sys.stderr.write("".join(f"unparsed {record.run_id} {name}\n" for name in bad))
-    read = relaxed_only(answer_schema.answer_schema, values)
+    bad = [f for f in answer_schema.answer_schema if unparsed(f, values)]
+    sys.stderr.write("".join(f"unparsed {record.run_id} {f.name}\n" for f in bad))
+    read = {f.name: _number(values[f.name], f.unit, relaxed=True) for f in bad}
+    read = {name: n for name, n in read.items() if n is not None}
     sys.stderr.write("".join(f"relaxed {record.run_id} {name}\n" for name in read))
     relaxed = score_run(answer_schema, {**values, **read}, sql) if read else run
     # Each RunScore field named like a scores column fills that column.

@@ -110,7 +110,7 @@ RELAXED += [("none given", None, None), ("-12.5 %", "fraction", -0.125)]
 
 
 @pytest.mark.parametrize(("value", "unit", "want"), RELAXED)
-def test_the_relaxed_reader(value: KeyValue, unit: str | None, want: float | None) -> None:
+def test_relaxed_reader(value: KeyValue, unit: str | None, want: float | None) -> None:
     got = _number(value, unit, relaxed=True)
     assert (got, _number(value, unit) in (None, got)) == (want, True)
 
