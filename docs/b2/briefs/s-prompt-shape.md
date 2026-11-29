@@ -28,7 +28,7 @@ tests/pharma_semantic_databricks/test_arm_neutral_text.py
 tests/pharma_semantic_neo4j/test_arm_neutral_text.py
 ```
 
-In `tests/pharma_eval/`, this branch touches only `test_prompts.py` and `test_loop_runner.py`. `wp/r-report-tables` is open on the other files there.
+In `tests/pharma_eval/`, this branch owns `test_loop_runner.py`, `test_prompts.py`, `test_tools.py`, `test_infra.py`, `test_harness_tools.py`, `_gateway_fakes.py` and the `test_llm_gateway_*.py` files, as of 2026-11-29T02:07Z. `wp/s-section-scope` and `wp/s-score-normalize` own the other files there.
 
 ## Docs to update
 
@@ -52,6 +52,7 @@ size estimate: 120 changed lines. Stop and report at 400.
   - The three semantic test files above are added. `test_both_prompts_point_to_similar_past_answers` asserts the hint that rule 2 removes, so remove it. The two `test_arm_neutral_text.py` files scan `system_prompt("databricks")` and `system_prompt("neo4j")` instead of the removed suffix constants, with the same word checks.
   - Run those three files locally too.
   - The fixed repo path to `arms.yaml` stays. A dry run with another `--config-dir` is under "Later".
+- **Return 2, 2026-11-29T02:07Z:** The tip b13f4b8 is still 24 eval test lines over, with no covered test left to cut. `wp/r-report-tables` has merged, so first run `git merge b2`, as the lead asks. Then pay for the lines with cuts in the files this branch owns, such as wrapped test signatures and wrapped imports. Each cut keeps its checks, and the report names each one. The return check after that merge takes `--checked <the sha of your b2 merge commit>`, because that is the merge the lead asked for.
 - **No live call:** The tests render prompts only. Nothing calls a model or a warehouse.
 - **Never:** Never read or name `.env`, `.envrc`, `~/.databrickscfg`, `$PHARMA_SECRETS_DIR` or `~/.config/semantic-pharma`. Never read the sealed area, `runs-local/` or `eval/results/`. Builders cannot remove untracked files, so make no probe files. Do not merge b2 until the lead asks.
 

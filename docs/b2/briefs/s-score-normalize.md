@@ -52,6 +52,8 @@ src/pharma_eval/scoring/scoring_files.py
 src/pharma_eval/scoring/scores.py
 ```
 
+**Test file owners, 2026-11-29T02:07Z:** Three branches are open in `tests/pharma_eval/` at once. `wp/s-section-scope` owns `test_plan.py`, `test_bench.py` and `test_scores_report.py`. `wp/s-prompt-shape` owns `test_loop_runner.py`, `test_prompts.py`, `test_tools.py`, `test_infra.py`, `test_harness_tools.py`, `_gateway_fakes.py` and the `test_llm_gateway_*.py` files. This branch may touch any other file there. Pay for new lines under the pinned eval budgets with cuts in your own files, each keeping its behavior and message text.
+
 ## Docs to update
 
 - The module docstrings of `compare.py`, `extract.py` and `route.py`, where the behavior they describe changes.

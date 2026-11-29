@@ -43,6 +43,8 @@ src/pharma_eval/agent/runner.py
 eval/plans/b2.yaml
 ```
 
+**Test file owners, 2026-11-29T02:07Z:** Three branches are open in `tests/pharma_eval/` at once. This branch owns `test_plan.py`, `test_bench.py` and `test_scores_report.py`, plus `tests/scripts/test_live_bench.py`. `wp/s-prompt-shape` owns `test_loop_runner.py`, `test_prompts.py`, `test_tools.py`, `test_infra.py`, `test_harness_tools.py`, `_gateway_fakes.py` and the `test_llm_gateway_*.py` files. `wp/s-score-normalize` owns the rest. Pay for new lines under the pinned eval budgets with cuts in your own files, each keeping its behavior and message text.
+
 `runner.py` is listed only for rule 4's partial usage path. Leave it unchanged if you build the other path.
 
 ## Docs to update
