@@ -53,7 +53,7 @@ def draw(skills: dict[str, str], seed: int) -> list[str]:
     if count < DRAW:
         raise DrawError(f"pool has {count} skills, the draw needs {DRAW}")
     order = sorted(skills)
-    random.Random(seed).shuffle(order)
+    random.Random(seed).shuffle(order)  # noqa: S311
     taken: dict[str, str] = {}
     for qid in order:
         taken.setdefault(skills[qid], qid)
