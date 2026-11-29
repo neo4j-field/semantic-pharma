@@ -747,12 +747,12 @@ def test_the_b3_records_start_empty_with_b3_headings() -> None:
         assert [p.name for p in (docs / folder).iterdir()] == [".gitkeep"]
 
 
-def test_the_b3_approval_record_is_a_draft_that_pins_the_kit() -> None:
+def test_the_b3_approval_record_is_approved_and_pins_the_kit() -> None:
     launch = _load_script("scripts/b2/launch.py")
     assert _ROOT / APPROVAL_REL == launch.APPROVAL
     text = launch.APPROVAL.read_text()
-    assert "**Status:** DRAFT" in text.splitlines()
-    assert launch.APPROVED not in text.splitlines()
+    assert launch.APPROVED in text.splitlines()
+    assert "**Status:** DRAFT" not in text.splitlines()
     assert launch.hash_failures() == []
     hooks = sorted(f".claude/hooks/{p.name}" for p in _HOOKS.glob("*.py"))
     kit = ["scripts/b2/launch.py", "scripts/b2/watcher.py", "scripts/b2/codex-run.sh"]

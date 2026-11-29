@@ -1,6 +1,6 @@
 # B3 approval record
 
-**Status:** DRAFT
+**Status:** APPROVED
 
 Only the user approves this record. After the user's word, toq changes the status line to `**Status:** APPROVED` and commits it. The launch script's `setup` and `start` refuse until the line reads that way and every hash below matches.
 
