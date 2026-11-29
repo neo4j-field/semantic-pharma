@@ -61,7 +61,7 @@ def test_run_checks_the_plan_and_the_manifest_before_any_backend(
 
 @dataclass
 class OutcomeLLM:
-    """Per call: o answers for $1, t uses a tool for $1, f fails on infra, r is refused."""
+    """Per call: o answers for $1, t uses a tool for $1, f fails on infra, r refused."""
 
     letters: str
     calls: int = 0
