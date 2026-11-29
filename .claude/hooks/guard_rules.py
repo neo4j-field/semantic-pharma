@@ -98,7 +98,11 @@ They also hold the rules a pattern cannot express:
 - The B2 fence: no caller, the lead included, may name or use the B2 tree or
   its -wp, -scratch and -sealed folders, by text, by path or with symlinks
   followed. Folder names compare whole, so semantic-pharma-b3 passes. A tmux
-  command that names the b2-lead or b2-watcher session is blocked.
+  command that names the b2-lead or b2-watcher session is blocked. The one
+  opening is read-only: Read, Grep and Glob, for every caller but the two
+  authors, may use a path that sits, with symlinks followed, under B2_READS in
+  the B2 tree or in the B2 sealed folder, unless it names a .env, *.env,
+  .claude/settings*.json or credentials file.
 - The sealed question folder: the lead may use all of it. The question author
   and the key checker may use only their own subfolder. Every other subagent
   is blocked. The two authors also run no git.
@@ -144,9 +148,22 @@ SEALED = BASE / SEALED_NAME
 B2_ROOTS = tuple(
     BASE / f"semantic-pharma-b2{n}" for n in ("", "-wp", "-scratch", "-sealed")
 )
-B2_REF = re.compile(r"(?<![\w.-])semantic-pharma-b2(-wp|-scratch|-sealed)?(?![\w.-])")
-B2_SESSION = re.compile(r"b2-(lead|watcher)(?![\w-])")
-TMUX_WORD = re.compile(r"(?<![\w.-])tmux(?![\w.-])")
+B2_REF = re.compile(
+    r"(?<![\w.-])semantic-pharma-b2(-wp|-scratch|-sealed)?(?![\w.-])", re.I
+)
+B2_SESSION = re.compile(r"b2-(lead|watcher)(?![\w-])", re.I)
+B2_WALK_CAP = 20000
+B2_READS = (
+    *("eval/results/b2", "eval/results/p0", "runs-local/b2", "eval/questions"),
+    *("eval/golden", "docs/b2"),
+)
+B2_READ_TOOLS = {"Read", "Grep", "Glob"}
+B2_SECRET = re.compile(
+    r"(^|/)(\.env[^/]*|[^/]*\.env|[^/]*credentials[^/]*)(/|$)"
+    r"|/\.claude/settings[^/]*\.json$",
+    re.I,
+)
+TMUX_WORD = re.compile(r"(?<![\w.-])tmux(?![\w.-])", re.I)
 CODEX_SCRIPTS = {"codex-run.sh", "codex-readcheck.sh"}
 AUTHOR_VIEW = WP / "author-view"
 AUTHOR_VENV = WP / "author-venv"
@@ -198,11 +215,12 @@ NEVER_TEXT = (
     "semantic-pharma/runs-local",
     "ucode-settings",
 )
-HOME_DIRS = re.compile(r"/\.(databricks|codex|ucode)(?![\w-])")
-SECRET_NAME = re.compile(r"(^|/)(\.env[\w.-]*|\.databrickscfg)$")
+HOME_DIRS = re.compile(r"/\.(databricks|codex|ucode)(?![\w-])", re.I)
+SECRET_NAME = re.compile(r"(^|/)(\.env[\w.-]*|\.databrickscfg)$", re.I)
 PINNED = re.compile(
     r"(^|/)(\.claude/|\.github/|CLAUDE\.md$|docs/b[23]/approval\.md$"
-    r"|scripts/live/guard\.py$|scripts/b2/codex-run\.sh$)"
+    r"|scripts/live/guard\.py$|scripts/b2/codex-run\.sh$)",
+    re.I,
 )
 CODEX_WORDS = {"ug", "codex"}
 CLOUD_TOOLS = {"az", "databricks", "fab", "aura", "aura-cli", "neo4j-admin"}
@@ -285,7 +303,7 @@ WRAPPER_OPTS_WITH_VALUE: dict[str, set[str]] = {
 WRAPPERS_WITH_ARG = {"timeout"}
 SHELL_KEYWORDS = {"if", "then", "elif", "else", "do", "while", "until", "!", "{"}
 HEREDOC_START = re.compile(r"(?<!<)<<(?!<)-?[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
-SEALED_REF = re.compile(re.escape(SEALED_NAME) + r"/?([^/\s'\"]*)")
+SEALED_REF = re.compile(re.escape(SEALED_NAME) + r"/?([^/\s'\"]*)", re.I)
 SED_WRITE = re.compile(r"(^|[;\s}/\d$])[wW]\s*(\S+)")
 PATH_KEYS = ("file_path", "path", "notebook_path")
 
@@ -327,6 +345,11 @@ def current_branch(path: Path) -> str | None:
 
 def in_tree(path: Path, root: Path) -> bool:
     return path == root or root in path.parents
+
+
+def in_tree_ci(path: Path, root: Path) -> bool:
+    """in_tree with case ignored, as APFS ignores it. For refusals only."""
+    return in_tree(Path(str(path).casefold()), Path(str(root).casefold()))
 
 
 def resolve(cwd: Path, value: str) -> Path:
@@ -569,6 +592,26 @@ def check_pinned(targets: list[str], cwd: Path) -> None:
             block(f"{target} is a pinned setup file, and Bash may not write it")
 
 
+def checkouts_ci(path: Path) -> list[Path]:
+    """The main checkout, lead tree or worktree that holds path, case ignored."""
+    roots = [r for r in (MAIN_TREE, LEAD_TREE) if in_tree_ci(path, r)]
+    if in_tree_ci(path, WP) and len(path.parts) > len(WP.parts):
+        roots.append(WP / path.parts[len(WP.parts)])
+    return roots
+
+
+def check_pinned_edit(path: Path) -> None:
+    """No file tool writes a user-only file in any checkout, as written or resolved.
+
+    The user-only files are the ones PINNED names, matched on the path relative
+    to its checkout, so the plan, launcher and watcher stay open to edits.
+    """
+    for p in (path, path.resolve()):
+        rels = (Path(*p.parts[len(r.parts) :]).as_posix() for r in checkouts_ci(p))
+        if any(PINNED.search(rel) for rel in rels):
+            block(f"{path} is a pinned setup file, and no session may edit it")
+
+
 def git_call(tokens: list[str], cwd: Path) -> tuple[str, list[str], Path] | None:
     """Split `git [opts] <sub> <args>` into the subcommand, its args and its dir."""
     if tokens[:1] != ["git"]:
@@ -592,8 +635,10 @@ def check_push(args: list[str], where: Path) -> None:
     if len(words) != 2 or words[0] != PUSH_REMOTE:
         block(f"name the remote and one branch: `git push {PUSH_REMOTE} <branch>`")
     branch = current_branch(where)
-    if in_tree(where, LEAD_TREE):
-        if words[1] != LEAD_BRANCH or branch != LEAD_BRANCH:
+    if in_tree_ci(where, LEAD_TREE):
+        # Only the lead tree as written pushes; a case variant is refused.
+        exact = in_tree(where, LEAD_TREE)
+        if not exact or words[1] != LEAD_BRANCH or branch != LEAD_BRANCH:
             block(f"the lead's worktree pushes only `{LEAD_BRANCH}`")
         return
     if not branch or not branch.startswith(BUILDER_PREFIX) or words[1] != branch:
@@ -701,7 +746,7 @@ def check_up_to_date(args: list[str], where: Path) -> None:
 
 def check_worktree_add(args: list[str], where: Path) -> None:
     targets = positional(args[1:], WORKTREE_ADD_OPTS_WITH_VALUE)
-    if not targets or in_tree(resolve(where, targets[0]), MAIN_TREE):
+    if not targets or in_tree_ci(resolve(where, targets[0]), MAIN_TREE):
         block("git worktree add needs a path outside the main checkout")
 
 
@@ -852,7 +897,7 @@ def check_git_writes(sub: str, args: list[str], where: Path) -> None:
     check_pinned(git_write_paths(sub, args), where)
     if sub == "worktree" and args[:1] == ["add"]:
         check_worktree_add(args, where)
-    if sub == "merge" and in_tree(where, LEAD_TREE):
+    if sub == "merge" and in_tree_ci(where, LEAD_TREE):
         check_up_to_date(args, where)
     if sub == "merge" and B2A_STARTED.exists():
         check_merge(args, where)
@@ -860,7 +905,7 @@ def check_git_writes(sub: str, args: list[str], where: Path) -> None:
 
 def check_git(sub: str, args: list[str], where: Path) -> None:
     flags = set(args)
-    if in_tree(where, MAIN_TREE):
+    if in_tree_ci(where, MAIN_TREE):
         check_main_git(sub, args)
     check_git_writes(sub, args, where)
     check_git_grep(sub, args)
@@ -880,7 +925,7 @@ def check_git(sub: str, args: list[str], where: Path) -> None:
         block("only `git branch -d` and new branches; no force, move or copy")
     elif sub == "commit":
         check_commit(args, where)
-    if in_tree(where, LEAD_TREE):
+    if in_tree_ci(where, LEAD_TREE):
         check_lead_tree(sub, flags)
 
 
@@ -890,7 +935,7 @@ def check_commit(args: list[str], where: Path) -> None:
     paths = commit_paths(args, where)
     if B2A_STARTED.exists() and (bad := outside(paths, LATE_COMMIT_DIRS)):
         block(f"after B2.a starts, commits hold only docs/, not {bad[0]}")
-    if in_tree(where, LEAD_TREE) and (bad := outside(paths, LEAD_COMMIT_DIRS)):
+    if in_tree_ci(where, LEAD_TREE) and (bad := outside(paths, LEAD_COMMIT_DIRS)):
         block(f"lead commits hold only docs/ and eval/questions/, not {bad[0]}")
 
 
@@ -1025,7 +1070,7 @@ def simple_paths(raw: list[str], cwd: Path) -> tuple[list[Path], Path, str | Non
     if name in LISTERS and not named and (name not in GREPS or deep):
         paths.append(cwd)
     for hidden in (*B2_ROOTS, RUNS_LOCAL, UCODE_SETTINGS):
-        if deep and any(in_tree(hidden, p) for p in paths):
+        if deep and any(in_tree_ci(hidden, p) for p in paths):
             paths.append(hidden)
     return paths, cwd, None
 
@@ -1077,8 +1122,8 @@ def command_paths(command: str, cwd: Path) -> list[Path] | None:
 
 
 def secret_path(path: Path) -> bool:
-    """A .env* or .databrickscfg name, or a dot glob that matches one."""
-    name = path.name
+    """A .env* or .databrickscfg name in any case, or a dot glob that matches one."""
+    name = path.name.casefold()
     if name.startswith(".") and set(name) & GLOB_CHARS:
         return any(fnmatch.fnmatch(n, name) for n in (".env", ".databrickscfg"))
     return name.startswith(".env") or name == ".databrickscfg"
@@ -1130,7 +1175,7 @@ def deep_glob(path: Path) -> bool:
         return False
     root = fixed_prefix(path)
     hidden = (*B2_ROOTS, RUNS_LOCAL, UCODE_SETTINGS, SEALED, *HOME_SECRET_DIRS)
-    return any(in_tree(h, root) for h in hidden)
+    return any(in_tree_ci(h, root) for h in hidden)
 
 
 def home_glob(path: Path) -> bool:
@@ -1141,23 +1186,60 @@ def home_glob(path: Path) -> bool:
     return bool(set(first) & GLOB_CHARS)
 
 
-def check_path(path: Path, agent: str | None) -> None:
+def b2_read(path: Path) -> bool:
+    """A path under the B2 read allow-list, with symlinks followed, and no secret."""
+    real = path.resolve()
+    allowed = (*(B2_ROOTS[0] / d for d in B2_READS), B2_ROOTS[3])
+    return any(in_tree(real, r) for r in allowed) and not any(
+        B2_SECRET.search(str(p)) or secret_path(p) for p in (path, real)
+    )
+
+
+def b2_reads(
+    tool: str, tool_input: dict[str, object], cwd: Path, agent: str | None
+) -> bool:
+    """A Read, Grep or Glob call by a non-author whose every path is a B2 read."""
+    if tool not in B2_READ_TOOLS or agent in AUTHORS:
+        return False
+    paths = [normal(cwd, str(tool_input[k])) for k in PATH_KEYS if tool_input.get(k)]
+    if tool != "Read":
+        paths.append(search_root(tool, tool_input, cwd))
+    if not (paths and all(b2_read(p) for p in paths)):
+        return False
+    return tool == "Read" or b2_walk_clean(paths[-1])
+
+
+def b2_walk_clean(root: Path) -> bool:
+    """Every entry under a B2 search root is a B2 read: no secret, no link out.
+
+    The walk follows no symlink and stops, refusing, past B2_WALK_CAP entries.
+    """
+    seen = 0
+    for top, dirs, files in os.walk(root, followlinks=False):
+        for name in dirs + files:
+            seen += 1
+            if seen > B2_WALK_CAP or not b2_read(Path(top) / name):
+                return False
+    return True
+
+
+def check_path(path: Path, agent: str | None, fence: bool = True) -> None:
     """The B2, runs-local, secret, home and sealed rules on one path."""
-    if any(in_tree(path, r) for r in B2_ROOTS) or any(
-        in_tree(path.resolve(), r) for r in B2_ROOTS
+    if fence and any(
+        in_tree_ci(p, r) for p in (path, path.resolve()) for r in B2_ROOTS
     ):
         block("B3 sessions may not use the B2 folders")
-    if any(in_tree(p, RUNS_LOCAL) for p in (path, path.resolve())):
+    if any(in_tree_ci(p, RUNS_LOCAL) for p in (path, path.resolve())):
         block("commands may not use the main checkout's runs-local/")
     if secret_path(path):
         block("commands may not name .env, .envrc or .databrickscfg files")
     if deep_glob(path):
         block("a ** glob may not reach a hidden or secret folder")
-    if home_glob(path) or any(in_tree(path, d) for d in HOME_SECRET_DIRS):
+    if home_glob(path) or any(in_tree_ci(path, d) for d in HOME_SECRET_DIRS):
         block("commands may not name ~/.databricks, ~/.codex or ~/.ucode")
-    if UCODE_SETTINGS in (path, path.resolve()):
+    if any(in_tree_ci(p, UCODE_SETTINGS) for p in (path, path.resolve())):
         block("commands may not name ~/.claude/ucode-settings.json")
-    if agent is not None and in_tree(path, SEALED):
+    if agent is not None and in_tree_ci(path, SEALED):
         if agent not in AUTHORS:
             block("the sealed question folder is for the lead and the two authors")
         if path != SEALED and not in_tree(path, SEALED / agent):
@@ -1179,14 +1261,14 @@ def check_named_paths(command: str, cwd: Path, agent: str | None) -> None:
             block(confined(agent))
 
 
-def check_text(text: str, agent: str | None) -> None:
+def check_text(text: str, agent: str | None, fence: bool = True) -> None:
     """Rules on raw text: the B2 fence, never-list names and the sealed folder."""
-    if B2_REF.search(text):
+    if fence and B2_REF.search(text):
         block("B3 sessions may not use the B2 folders")
     if TMUX_WORD.search(text) and B2_SESSION.search(text):
         block("tmux may not name the b2-lead or b2-watcher session")
     for name in NEVER_TEXT:
-        if name in text:
+        if name.casefold() in text.casefold():
             block(f"commands may not name {name}")
     if HOME_DIRS.search(text):
         block("commands may not name ~/.databricks, ~/.codex or ~/.ucode")
@@ -1242,7 +1324,7 @@ def check_uv(raw: list[str], cwd: Path) -> None:
     tokens = command_words(raw, keep_uv=True)
     if tokens[:1] != ["uv"]:
         return
-    if any(in_tree(d, MAIN_TREE) for d in [cwd, *uv_dirs(tokens[1:], cwd)]):
+    if any(in_tree_ci(d, MAIN_TREE) for d in [cwd, *uv_dirs(tokens[1:], cwd)]):
         block("B1 runs in the main checkout, so no uv command runs there")
 
 
@@ -1425,17 +1507,18 @@ def check_paths(
     """File tools: the text rules, the author roots and a subagent's home."""
     paths = [str(tool_input[k]) for k in PATH_KEYS if tool_input.get(k)]
     pattern = [str(tool_input.get("pattern", ""))] if tool == "Glob" else []
-    check_text(" ".join(paths + pattern), agent)
+    fence = not b2_reads(tool, tool_input, cwd, agent)
+    check_text(" ".join(paths + pattern), agent, fence)
     if tool in {"Grep", "Glob"}:
         root = search_root(tool, tool_input, cwd)
-        if any(in_tree(r, root) or in_tree(root, r) for r in B2_ROOTS):
+        if fence and any(in_tree_ci(r, root) or in_tree_ci(root, r) for r in B2_ROOTS):
             block("B3 sessions may not use the B2 folders")
-        if in_tree(RUNS_LOCAL, root) or in_tree(root, RUNS_LOCAL):
+        if in_tree_ci(RUNS_LOCAL, root) or in_tree_ci(root, RUNS_LOCAL):
             block("searches may not reach the main checkout's runs-local/")
     for value in paths:
-        check_path(normal(cwd, value), agent)
-    if home is not None and tool in WRITE_TOOLS:
-        check_inside([normal(cwd, v) for v in paths], home, f"{tool} of")
+        check_path(normal(cwd, value), agent, fence)
+    if tool in WRITE_TOOLS:
+        check_file_writes(tool, [normal(cwd, v) for v in paths], home)
     if agent not in AUTHORS:
         return
     for value in paths or [str(cwd)]:
@@ -1443,15 +1526,24 @@ def check_paths(
             block(confined(agent))
 
 
+def check_file_writes(tool: str, paths: list[Path], home: Path | None) -> None:
+    """A file tool write: no pinned file, and a subagent stays in its home."""
+    for path in paths:
+        check_pinned_edit(path)
+    if home is not None:
+        check_inside(paths, home, f"{tool} of")
+
+
 def search_root(tool: str, tool_input: dict[str, object], cwd: Path) -> Path:
     """The folder a Grep or Glob call searches: its path, else the cwd.
 
-    An absolute Glob pattern searches from its part before the first glob.
+    A Glob searches from its pattern's part before the first glob, joined to
+    the path, so an absolute pattern or a `..` in it moves the root.
     """
     base = normal(cwd, str(tool_input.get("path") or cwd))
     pattern = str(tool_input.get("pattern", ""))
-    if tool == "Glob" and pattern.startswith(("/", "~")):
-        base = fixed_prefix(Path(pattern).expanduser())
+    if tool == "Glob":
+        base = fixed_prefix(normal(base, pattern))
     return base
 
 
