@@ -34,6 +34,10 @@
   - The only cut is the 150-character `result_excerpt` in the raw event log. Scoring never reads it. `trim_rows` cuts result rows, not SQL.
 - **Gap:** If Genie reports SQL but fetching that query's result then fails, `ask` raises. The call then becomes a tool error envelope with no `meta.sql`, so the run record does not keep that SQL. The scores flag a Genie call with no statement through `genie_missing`, so this case is visible, not silent. The lead judges that this is not a cut-off and does not need a record fix before C-8. daz decides.
 
+## B2.a and B2.b scoring
+
+- **Paths, daz ruling 04:20Z:** Every `pharma-score extract`, `scores` and `report` step for B2.a and B2.b passes `--schemas /Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-sealed/run/schemas --manifest runs-local/b2/b2-manifest.json`, the manifest that `eval/plans/b2.yaml` names. Never pass `runs-local/b2/pilot-manifest.json` or `pilot-manifest-reseal1.json` for these runs.
+
 ## B-9
 
 - **Delivered:** The report and the go rules are on b2. The report came in parts: `r-report-core`, `r-report-effort`, `r-report-routes`, `r-report-groups`, `r-report-failures`, `r-report-layer`, `r-report-disclose` and `r-report-tail`. The go rules came in `r-go-rules`. The last branch, `r-report-tables`, merged at b2 38970ba at 02:07:36Z. It adds table 15, which compares the two extractions, table 18, which compares the second model, and the C-12 plan file.
