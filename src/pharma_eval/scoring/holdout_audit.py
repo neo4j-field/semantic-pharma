@@ -55,6 +55,7 @@ from pharma_eval.scoring.scoring_files import AnswerKeys, questions, runs
 SHINGLE_WORDS = 6
 MIN_VALUE_CHARS = 4
 REPORT_SKIPPED = "report.md: skipped (--before-report)"
+NO_EVAL_RUNS = "agent inputs: none scanned, since every run is a holdout run"
 
 
 @dataclass(frozen=True)
