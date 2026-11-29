@@ -65,7 +65,7 @@ size estimate: 300 changed lines. Stop and report at 400.
 
 ## Rulings already made
 
-- **Wider cuts, 2026-11-29T01:52Z:** The branch stopped 20 eval source lines and 29 eval test lines over its base counts. The budgets are pinned, so they do not rise. The paths now cover the whole `src/pharma_eval/scoring/` folder for source cuts. For test cuts you may shorten the names of wrapped test signatures in any file under `tests/pharma_eval/`, and make other cuts there that keep each test's checks. Leave `tests/pharma_eval/test_loop_runner.py` and any prompt test alone, because `wp/s-prompt-shape` is open on the prompts. Every cut keeps its behavior and message text.
+- **Wider cuts, 2026-11-29T01:51Z:** The branch stopped 20 eval source lines and 29 eval test lines over its base counts. The budgets are pinned, so they do not rise. The paths now cover the whole `src/pharma_eval/scoring/` folder for source cuts. For test cuts you may shorten the names of wrapped test signatures in any file under `tests/pharma_eval/`, and make other cuts there that keep each test's checks. Leave `tests/pharma_eval/test_loop_runner.py` and any prompt test alone, because `wp/s-prompt-shape` is open on the prompts. Every cut keeps its behavior and message text.
 - **No new flag:** Table 18 finds the `c12` folder beside the results folder, so `report` gains no option.
 - **C-12 has its own plan and manifest:** The plan names its harness, and the manifest records the plan's harness. So C-12, which uses Sonnet, cannot share the B2 manifest. The lead writes both manifests at C-8.
 - **The C-12 cap:** Design 12.1 gives C-12 $20. Since `r-run-sections`, `cap_usd` is per section, so 3 sections at $6.66 stay under $20.
