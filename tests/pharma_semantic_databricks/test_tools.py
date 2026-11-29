@@ -447,7 +447,9 @@ def test_uc_get_context_lists_metric_views_of_the_object_domains(
 
 
 def test_uc_get_context_adds_no_knowledge(uc: UcExecutor) -> None:
-    held: list[list[Any]] = [uc.con.execute(f"FROM uc.{t}").fetchall() for t in UC_SCHEMA]
+    held: list[list[Any]] = [
+        uc.con.execute(f"FROM uc.{t}").fetchall() for t in UC_SCHEMA
+    ]
     known = {v for rows in [*held, *uc.docs.values()] for r in rows for v in r}
     known |= {".".join(r[:3]) for r in held[0]}
     objects = [PRESCRIBER, ACCOUNT, TERRITORY, BOM, IC_ATTAINMENT]
