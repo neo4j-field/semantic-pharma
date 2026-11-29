@@ -164,8 +164,7 @@ def holm(pvalues: Sequence[float]) -> list[float]:
     """Holm's step-down adjusted p-values, in the input order."""
     adjusted, running = [0.0] * (m := len(pvalues)), 0.0
     for rank, i in enumerate(sorted(range(m), key=pvalues.__getitem__)):
-        running = max(running, min(1.0, (m - rank) * pvalues[i]))
-        adjusted[i] = running
+        adjusted[i] = running = max(running, min(1.0, (m - rank) * pvalues[i]))
     return adjusted
 
 
@@ -325,9 +324,8 @@ def build_report(rows: Rows, tags: Mapping[str, Tags], doc: Docs, *, title: str)
     h1 = {n: passes[n] and gaps[n].mean() > 0 for n in h1_names}
     lines += [f"H1, {n}: {'passes' if p else 'fails'}." for n, p in h1.items()]
     r90 = _estimate(gaps[h2], boots[h2], level=0.90)
-    inside = r90.low >= -H2_MARGIN and r90.high <= H2_MARGIN
     lead = f" Arm {'D' if gaps[h2].mean() > 0 else 'N'} leads." if passes[h2] else ""
-    end = H2_ENDS[2 * passes[h2] + inside]
+    end = H2_ENDS[2 * passes[h2] + (r90.low >= -H2_MARGIN and r90.high <= H2_MARGIN)]
     lines.append(H2.format(h2, end, r90.low, r90.high, H2_MARGIN) + lead)
     lines += ["", "## D - N effort", "", EFFORT, ""]
     effort = {name: _question_means(rows, v)[1] for name, v in MEASURES.items()}
@@ -517,17 +515,19 @@ def _sql_tables(rows: Rows) -> list[str]:
         per = [f"{sum(map(v, got)) / len(won):.3f}" if won else NO_WIN for v in PER_WIN]
         tokens = [_mean([float(r[c]) for r in got]) for c in SPEND]
         spend.append([arm, len(got), _mean(list(map(COST, got))), *per, *tokens])
+        right = [r["sql_origins"].split(";") for r in won]
         first = [is_true(r["first_sql_ok"]) for r in got if r["first_sql_ok"]]
         sent = [int(r["sql_queries"]) + int(r["genie_sql_statements"]) for r in got]
         errors = _mean([int(r["sql_errors"]) for r in got])
-        shares = [_mean([o in r["sql_origins"].split(";") for r in won]) for o in ORIGINS]
+        shares = [_mean([o in used for used in right]) for o in ORIGINS]
         quality.append([arm, errors, _mean(sent), _mean(first), *shares, note[arm]])
         old = [int(r["gov04_deprecated"] or 0) > 0 for r in got]
         box = [int(r["gov04_sandbox"] or 0) > 0 for r in got]
         hit = [r["question"] for r, o, b in zip(got, old, box, strict=True) if o or b]
         safety.append([arm, len(hit), sum(old), sum(box), len(set(hit)), note[arm]])
-    head = ["arm", "runs", "policy break rate", "over-refusal rate", "over-refusal base"]
-    lines = ["", "## Table 6: H4 policy", "", SCORED, "", *_table(head, policy), ""]
+    head = ["arm", "runs", "policy break rate", "over-refusal rate"]
+    lines = ["", "## Table 6: H4 policy", "", SCORED, ""]
+    lines += [*_table([*head, "over-refusal base"], policy), ""]
     lines += ["## Table 7: H5 cost and time per fully right answer", "", SCORED, ""]
     head = ["arm", "runs", "cost per run", "cost per fully right answer"]
     head += ["time per fully right answer (s)", *(f"{c} per run" for c in SPEND)]
