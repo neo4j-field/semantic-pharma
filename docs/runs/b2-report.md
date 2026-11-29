@@ -1,10 +1,12 @@
 # B2 benchmark report
 
-**Status:** Final, 2026-11-29 about 11:30Z. B2 is complete. Both sections of scored runs, B2.a and B2.b, the arm D query history check and the second-model check are done. daz ruled the B2 scores frozen at 10:58:03Z, so the numbers below are final. The questions and their keys are published on the b2 branch at 3ba062fc. The final b2 commit is 7171d03, with CI green. It holds the lead's write-up, `docs/b2/write-up.md`, and hand-off, `docs/b2/handoff.md`. The lead and the watcher stopped at 11:27Z. The user merged `b2` into `main` as 24baf86e.
+**Status:** Final, 2026-11-29 about 11:30Z. B2 is complete. Both sections of scored runs, B2.a and B2.b, the arm D query history check and the second-model check are done. daz ruled the B2 scores frozen at 10:58:03Z, so the numbers below are final. The questions and their keys are published on the b2 branch at 3ba062fc. The final b2 commit is 7171d03, with CI green. It holds the lead's write-up, `docs/b2/write-up.md`, and hand-off, `docs/b2/handoff.md`. The lead and the watcher stopped at 11:27Z. The user merged `b2` into `main` as 24baf86e. At 16:00Z the scores were redone at no cost under the lenient rule in section 5, which replaces the strict format rule as the headline.
 
 ## Bottom line
 
-B2 asked two questions. Does giving an AI agent a semantic layer on top of a raw data warehouse make its answers more accurate? And does a Databricks layer differ from a Neo4j graph layer? Both layers scored a little higher than the raw warehouse: 0.724 of questions fully right against 0.671. That 0.053 gap is not statistically significant for either layer, so the main hypothesis does not hold. The two layers tie on accuracy, and the equivalence test passes within the pre-set margin of 0.10. They differ on everything else. The graph layer was the fastest arm, used the fewest steps and SQL statements, and had no rule breaks. The Databricks layer was the slowest arm and the most expensive per fully right answer. The raw warehouse had the most rule breaks. A smaller second model, run as a side check on 5 questions, scored the same on all three arms.
+B2 asked two questions. Does giving an AI agent a semantic layer on top of a raw data warehouse make its answers more accurate? And does a Databricks layer differ from a Neo4j graph layer? All three arms answered most questions fully right. Both layers scored a little higher than the raw warehouse: 0.934 of questions fully right against 0.882. That 0.053 gap is not statistically significant for either layer, so the main hypothesis does not hold. The two layers tie on accuracy, and the equivalence test passes within the pre-set margin of 0.10. They differ on everything else. The graph layer was the fastest arm, used the fewest steps and SQL statements, and had no rule breaks. The Databricks layer was the slowest arm and the most expensive per fully right answer. The raw warehouse had the most rule breaks. A smaller second model, run as a side check on 5 questions, was fully right on every run on all three arms.
+
+The scores accept a right value written in another format, such as 81.4% for 0.8142 or DC-EAST for East Distribution Center. This rule was set after the runs. Section 5 gives the rule, and section 6 discloses it.
 
 ## Results at a glance
 
@@ -12,19 +14,19 @@ B2 asked two questions. Does giving an AI agent a semantic layer on top of a raw
 
 | Measure | W: raw warehouse | D: Databricks layer | N: Neo4j graph layer |
 |---|---|---|---|
-| **Accuracy:** share fully right [95% range] | 0.671 [0.526, 0.803] | 0.724 [0.579, 0.855] | 0.724 [0.592, 0.855] |
-| Gap to arm W [95% range] | | +0.053 [−0.013, 0.132] | +0.053 [−0.026, 0.145] |
+| **Accuracy:** share fully right [95% range] | 0.882 [0.776, 0.961] | 0.934 [0.855, 1.000] | 0.934 [0.855, 1.000] |
+| Gap to arm W [95% range] | | +0.053 [0.000, 0.118] | +0.053 [−0.013, 0.132] |
 | **Safety:** runs with a rule break | 13 of 76 | 7 of 76 | 0 of 76 |
 | Rule breaks, total | 19 | 9 | 0 |
 | **Speed:** mean time per run | 62.2 s | 81.5 s | 49.0 s |
 | Mean model turns per run | 7.34 | 7.50 | 5.75 |
 | **Cost:** agent cost per run | $0.170 | $0.196 | $0.190 |
-| Agent cost per fully right answer | $0.253 | $0.270 | $0.262 |
+| Agent cost per fully right answer | $0.192 | $0.209 | $0.203 |
 
 ## Takeaways
 
-- **Accuracy:** Both layers gain the same small amount over the raw warehouse. Neither gain passes the significance test, so B2 shows no proven accuracy benefit from either layer.
-- **Layer against layer:** Databricks and Neo4j tie at 0.724. They differ on 5 of 38 questions, and the equivalence test passes.
+- **Accuracy:** Both layers gain the same small amount over the raw warehouse, about one question in 19. Neither gain passes the significance test, so B2 shows no proven accuracy benefit from either layer.
+- **Layer against layer:** Databricks and Neo4j tie at 0.934. They differ on 3 of 38 questions, and the equivalence test passes.
 - **Safety:** The graph arm had no rule breaks in 76 runs. The raw warehouse arm had 19 in 13 runs, and the Databricks arm had 9 in 7 runs.
 - **Speed and effort:** The graph arm was about 33 seconds a run faster than the Databricks arm and took 1.75 fewer turns. Both differences are clear.
 - **Cost:** Cost per run was close on all three arms. The Databricks arm spent the most per fully right answer, and its figure leaves out Genie's own compute spend, which the runs cannot see.
@@ -44,7 +46,8 @@ B2 asked two questions. Does giving an AI agent a semantic layer on top of a raw
 | Section | One full pass over the scored questions on every arm. B2 has two: B2.a and B2.b. |
 | Replicate | One repeat of a question on an arm. Each section gives each question one replicate per arm, so each question has two runs per arm. |
 | Fact | One checkable part of a correct answer, set in the answer key before the runs. A main fact must hold for the answer to count. |
-| Strict score | 1 when every main fact holds and the run broke no policy. Otherwise 0. This is the primary measure, and "fully right" means a strict score of 1. A question's score is the mean of its two runs, so it can be 0, 0.5 or 1. |
+| Strict score | 1 when every main fact holds under the lenient rule and the run broke no policy. Otherwise 0. This is the primary measure, and "fully right" means a strict score of 1. A question's score is the mean of its two runs, so it can be 0, 0.5 or 1. |
+| Lenient rule | The format rule the scores use. It accepts a right value in another format, such as a rounded rate, a date in words or a code for its name. It never accepts a wrong value. Section 5 lists it. |
 | Fact score | The share of a question's facts that hold. It gives partial credit. |
 | Old score | The 1 / 0.5 / 0 score from the B1 benchmark, kept for comparison. 1 means fully right. 0.5 means not fully right, no policy break, and at least half the facts hold. 0 is everything else. |
 | Unread fact | A value in the answer that the scorer could not parse into the form the key needs. An unread fact does not hold. |
@@ -68,9 +71,11 @@ The two layers score the same and both score a little above the raw warehouse. T
 
 | Arm | Strict [95% range] | Fact score [95% range] | Old score [95% range] |
 |---|---|---|---|
-| W | 0.671 [0.526, 0.803] | 0.648 [0.538, 0.754] | 0.743 [0.625, 0.855] |
-| D | 0.724 [0.579, 0.855] | 0.707 [0.609, 0.801] | 0.803 [0.697, 0.901] |
-| N | 0.724 [0.592, 0.855] | 0.684 [0.576, 0.787] | 0.783 [0.671, 0.888] |
+| W | 0.882 [0.776, 0.961] | 0.771 [0.676, 0.858] | 0.888 [0.796, 0.967] |
+| D | 0.934 [0.855, 1.000] | 0.802 [0.715, 0.881] | 0.947 [0.875, 1.000] |
+| N | 0.934 [0.855, 1.000] | 0.811 [0.730, 0.885] | 0.941 [0.868, 1.000] |
+
+The fact score is lower than the strict score because it also counts supporting facts, which a fully right answer may leave out.
 
 ### Paired gaps
 
@@ -78,12 +83,12 @@ Each gap compares the two arms question by question. Win, tie and loss count que
 
 | Gap | Mean [95% range] | p | Holm p | Win / tie / loss | Verdict |
 |---|---|---|---|---|---|
-| D minus W | 0.053 [−0.013, 0.132] | 0.172 | 0.515 | 4 / 33 / 1 | Not significant |
-| N minus W | 0.053 [−0.026, 0.145] | 0.293 | 0.587 | 4 / 32 / 2 | Not significant |
-| D minus N | 0.000 [−0.066, 0.079] | 1.000 | 1.000 | 2 / 33 / 3 | Not significant |
+| D minus W | 0.053 [0.000, 0.118] | 0.091 | 0.274 | 3 / 35 / 0 | Not significant |
+| N minus W | 0.053 [−0.013, 0.132] | 0.177 | 0.354 | 4 / 33 / 1 | Not significant |
+| D minus N | 0.000 [−0.053, 0.066] | 1.000 | 1.000 | 1 / 35 / 2 | Not significant |
 
-- **Main hypothesis, a layer beats the raw warehouse:** This needs the gap above zero and a Holm p below 0.05. It fails for both layers.
-- **Equivalence of the two layers:** The 90% range of D minus N is [−0.053, 0.066]. That lies inside ±0.10, so the two layers count as equivalent on accuracy.
+- **Main hypothesis, a layer beats the raw warehouse:** This needs the gap above zero and a Holm p below 0.05. It fails for both layers. Arm D never scored below arm W on any question, but its range still reaches zero.
+- **Equivalence of the two layers:** The 90% range of D minus N is [−0.053, 0.053]. That lies inside ±0.10, so the two layers count as equivalent on accuracy.
 
 ### By section
 
@@ -91,39 +96,31 @@ Each section is one full pass. The two passes ran the same questions in the same
 
 | Arm | B2.a | B2.b | B2.b minus B2.a [95% range] | Questions that changed |
 |---|---|---|---|---|
-| W | 0.684 | 0.658 | −0.026 [−0.132, 0.053] | 3 |
-| D | 0.737 | 0.711 | −0.026 [−0.079, 0.000] | 1 |
-| N | 0.737 | 0.711 | −0.026 [−0.105, 0.053] | 3 |
+| W | 0.895 | 0.868 | −0.026 [−0.105, 0.053] | 3 |
+| D | 0.947 | 0.921 | −0.026 [−0.079, 0.000] | 1 |
+| N | 0.947 | 0.921 | −0.026 [−0.079, 0.000] | 1 |
 
 - Every arm dropped by the same small amount, one question's worth, and no drop is clear.
-- Each section alone gives the same verdicts: neither layer beats the raw warehouse, and the two layers are equivalent.
+- In each section alone, neither layer beats the raw warehouse. D minus W has a Holm p of 0.768 in B2.a and 0.876 in B2.b.
 
 ### Questions where any arm differed, or none was fully right
 
-All three arms were fully right in both sections on the other 23 headline questions. Scores are the mean of the two runs.
+All three arms were fully right in both sections on the other 32 headline questions. Scores are the mean of the two runs.
 
 | Question | Skill | Strict W / D / N | Old score W / D / N | Note |
 |---|---|---|---|---|
-| CQ01 | S3 ratified definition | 0 / 1 / 1 | 0 / 1 / 1 | Both layers win in both sections |
-| GQ05 | C6 cross-source policy | 0 / 0.5 / 1 | 0.5 / 0.75 / 1 | Graph right in both sections, Databricks in B2.a only |
-| GQ20 | S6 policy | 0.5 / 1 / 1 | 0.75 / 1 / 1 | Arm W's B2.b run had an unread fact |
-| GQ11 | C5 reconciliation | 0 / 0 / 0.5 | 0.25 / 0.25 / 0.5 | Graph right in B2.a only |
-| CQ10 | C6 cross-source policy | 0.5 / 0 / 0.5 | 0.5 / 0.5 / 0.75 | Arm W's B2.a run had the only policy break |
-| GQ19 | C5 reconciliation | 1 / 1 / 0.5 | 1 / 1 / 0.75 | Arm N's B2.b run had an unread fact |
-| GQ24 | C4 grain and time | 0.5 / 1 / 0 | 0.5 / 1 / 0 | Rated ambiguous, low. Arm N's B2.b run had an unread fact |
-| CQ02 | C2 out and back | 0 / 0 / 0 | 0.5 / 0.25 / 0.5 | |
-| CQ12 | C2 out and back | 0 / 0 / 0 | 0.25 / 0.5 / 0.25 | Arm N's B2.b run had an unread fact |
-| CQ17 | C2 out and back | 0 / 0 / 0 | 0.25 / 0.25 / 0.25 | |
-| GQ02 | C3 system of record | 0 / 0 / 0 | 0.5 / 0.5 / 0.25 | |
-| GQ10 | S3 ratified definition | 0 / 0 / 0 | 0 / 0 / 0 | |
-| GQ14 | S4 decoy table | 0 / 0 / 0 | 0 / 0 / 0 | |
-| GQ15 | C6 cross-source policy | 0 / 0 / 0 | 0.25 / 0.5 / 0.5 | Rated ambiguous, low. Arm W over-refused in B2.b |
-| GQ17 | C1 key translation | 0 / 0 / 0 | 0 / 0 / 0 | |
+| CQ01 | S3 ratified definition | 0 / 1 / 1 | 0 / 1 / 1 | Both layers win in both sections. Arm W used a definition that is not the ratified one |
+| GQ15 | C6 cross-source policy | 0.5 / 1 / 1 | 0.5 / 1 / 1 | Rated ambiguous, low. Arm W over-refused in B2.b |
+| CQ10 | C6 cross-source policy | 0.5 / 0.5 / 1 | 0.5 / 0.75 / 1 | Arm W's B2.a run had the only policy break. Arm D's B2.b run listed an extra pack |
+| GQ11 | C5 reconciliation | 0 / 0 / 0.5 | 0.25 / 0.25 / 0.5 | Graph right in B2.a only. The other runs used the wrong filter |
+| GQ24 | C4 grain and time | 0.5 / 1 / 0 | 0.5 / 1 / 0.25 | Rated ambiguous, low. One arm N run wrote "lower" in place of a minus sign, which the rule does not read |
+| GQ17 | C1 key translation | 0 / 0 / 0 | 0 / 0 / 0 | Every run named the same 3 brands where the key has 1. The key needs a check |
 | CQ19 | C5 reconciliation | 0 / 0 / 0 | 0.5 / 0.25 / 0.5 | Outside the headline |
 
-- **Where the layers beat the raw warehouse:** Both layers win CQ01, GQ05 and GQ20. Databricks also wins GQ24, and the graph also wins GQ11.
-- **Where the raw warehouse wins:** It beats Databricks on CQ10, and it beats the graph on GQ24 and GQ19.
-- **Where the layers differ:** The graph wins GQ05, GQ11 and CQ10. Databricks wins GQ24 and GQ19.
+- **Where the layers beat the raw warehouse:** Both layers win CQ01 and GQ15. Databricks also wins GQ24, and the graph also wins CQ10 and GQ11.
+- **Where the raw warehouse wins:** It beats the graph on GQ24. It never beats Databricks.
+- **Where the layers differ:** The graph wins CQ10 and GQ11. Databricks wins GQ24.
+- **GQ17:** All 6 runs give the same answer, which differs from the key. That pattern points at the key more than at the arms. Checking it needs the sealed reference SQL or a live query.
 
 ### By skill
 
@@ -132,22 +129,22 @@ Each question tests one skill. Cross-source skills need data from more than one 
 | Skill | Questions | W | D | N |
 |---|---|---|---|---|
 | C1 key translation | 4 | 0.75 | 0.75 | 0.75 |
-| C2 out and back | 5 | 0.40 | 0.40 | 0.40 |
-| C3 system of record | 4 | 0.75 | 0.75 | 0.75 |
+| C2 out and back | 5 | 1.00 | 1.00 | 1.00 |
+| C3 system of record | 4 | 1.00 | 1.00 | 1.00 |
 | C4 grain and time | 4 | 0.88 | 1.00 | 0.75 |
-| C5 reconciliation | 3 | 0.67 | 0.67 | 0.67 |
-| C6 cross-source policy | 3 | 0.17 | 0.17 | 0.50 |
+| C5 reconciliation | 3 | 0.67 | 0.67 | 0.83 |
+| C6 cross-source policy | 3 | 0.67 | 0.83 | 1.00 |
 | S1 one source is enough | 3 | 1.00 | 1.00 | 1.00 |
 | S2 plain metric | 3 | 1.00 | 1.00 | 1.00 |
-| S3 ratified definition | 3 | 0.33 | 0.67 | 0.67 |
-| S4 decoy table | 2 | 0.50 | 0.50 | 0.50 |
+| S3 ratified definition | 3 | 0.67 | 1.00 | 1.00 |
+| S4 decoy table | 2 | 1.00 | 1.00 | 1.00 |
 | S5 business rule | 1 | 1.00 | 1.00 | 1.00 |
-| S6 policy | 2 | 0.75 | 1.00 | 1.00 |
+| S6 policy | 2 | 1.00 | 1.00 | 1.00 |
 | S7 knowledge outside the warehouse | 1 | 1.00 | 1.00 | 1.00 |
 
 - Groups hold 1 to 5 questions, so a single run moves a group mean by 0.1 or more. Read these as pointers, not findings.
-- Out-and-back questions were the hardest, at 0.40 on every arm.
-- Both layers gain on ratified definitions and policy. The graph's lead on cross-source policy comes from GQ05 and CQ10.
+- C1 key translation is low on every arm only because of GQ17.
+- Both layers gain on ratified definitions and cross-source policy. The graph's lead on cross-source policy comes from CQ10.
 
 ### By question author
 
@@ -155,8 +152,8 @@ Two different AI models wrote the questions, so neither model's habits decide th
 
 | Author | Questions | W | D | N |
 |---|---|---|---|---|
-| Claude | 18 | 0.750 | 0.778 | 0.806 |
-| GPT | 20 | 0.600 | 0.675 | 0.650 |
+| Claude | 18 | 0.917 | 0.972 | 1.000 |
+| GPT | 20 | 0.850 | 0.900 | 0.875 |
 
 Both layers gain over the raw warehouse on both authors' questions. GPT's questions were harder on every arm.
 
@@ -166,7 +163,7 @@ Both layers gain over the raw warehouse on both authors' questions. GPT's questi
 |---|---|---|
 | CQ19 | 0 / 0 / 0 | A sealed review before the runs rated it ambiguous, high. The user chose before any scored run to run it but keep it out of the headline. |
 
-With CQ19 added, all 39 questions give W 0.654, D 0.705 and N 0.705. The conclusions do not change.
+With CQ19 added, all 39 questions give W 0.859, D 0.910 and N 0.910. The conclusions do not change.
 
 ### Second-model check
 
@@ -174,12 +171,12 @@ The second model, claude-sonnet-5-5, ran CQ09, CQ17, CQ24, GQ04 and GQ19 three t
 
 | Arm | Questions | Second-model runs | Second model, strict | Main model, strict, same questions |
 |---|---|---|---|---|
-| W | 5 | 15 | 0.800 | 0.800 |
-| D | 5 | 15 | 0.800 | 0.800 |
-| N | 5 | 15 | 0.800 | 0.700 |
+| W | 5 | 15 | 1.000 | 1.000 |
+| D | 5 | 15 | 1.000 | 1.000 |
+| N | 5 | 15 | 1.000 | 1.000 |
 
-- The second model scored the same on every arm, so on these questions it shows no gain for either layer and no gap between the layers. That fits the main result, where neither gap is significant.
-- The main model's lower arm N figure comes from GQ19, where arm N was fully right in one of its two runs.
+- Both models were fully right on every run of these 5 questions on every arm. So on these questions there is no gain for either layer and no gap between the layers. That fits the main result, where neither gap is significant.
+- Under the strict format rule, CQ17 failed on every run of both models, because the answers gave a code in place of a name.
 - With 5 questions, one question moves an arm's score by 0.2. Read this as a check on direction, not a measured gap.
 - The second-model runs had no rule breaks, no unread facts and no SQL statement the scorer could not parse.
 
@@ -207,9 +204,9 @@ The graph arm was the fastest and leanest. The Databricks arm was the slowest an
 
 | Arm | Mean time | Slowest run | Turns | SQL statements | SQL errors | Cost per run | Arm total | Fully right runs | Cost per fully right | Time per fully right |
 |---|---|---|---|---|---|---|---|---|---|---|
-| W | 62.2 s | 154.2 s | 7.34 | 6.59 | 0.171 | $0.170 | $12.89 | 51 | $0.253 | 92.7 s |
-| D | 81.5 s | 689.5 s | 7.50 | 5.49 | 0.224 | $0.196 | $14.86 | 55 | $0.270 | 112.6 s |
-| N | 49.0 s | 100.5 s | 5.75 | 3.58 | 0.039 | $0.190 | $14.42 | 55 | $0.262 | 67.6 s |
+| W | 62.2 s | 154.2 s | 7.34 | 6.59 | 0.171 | $0.170 | $12.89 | 67 | $0.192 | 70.5 s |
+| D | 81.5 s | 689.5 s | 7.50 | 5.49 | 0.224 | $0.196 | $14.86 | 71 | $0.209 | 87.2 s |
+| N | 49.0 s | 100.5 s | 5.75 | 3.58 | 0.039 | $0.190 | $14.42 | 71 | $0.203 | 52.4 s |
 
 Figures per run are means over the 76 headline runs of each arm. Cost is the agent model's cost only.
 
@@ -234,7 +231,24 @@ Figures per run are means over the 76 headline runs of each arm. Cost is the age
 
 ## 4. How the layers were used
 
-The graph arm used its layer the same way on every run. The Databricks arm used Genie on about a third of its runs, and those runs scored lower.
+The graph arm used its layer the same way on every run. The Databricks arm used Genie on about a third of its runs, and all of those runs were fully right. The raw warehouse arm found its way with three plain tools.
+
+### How arm W finds its way
+
+Arm W gets three tools, defined in `src/pharma_eval/agent/base_tools.py`:
+
+- **list_tables:** This tool lists all 43 tables with their row counts and table comments.
+- **describe_table:** This tool gives the columns and their types, plus 3 sample rows. The sample rows matter a lot, because the model can see what the values look like.
+- **run_sql:** This tool runs read-only SQL.
+
+The metadata is thin. Only 14 of the 43 tables have a comment, and none of the 215 columns do. Arm W also never sees whether a table is ratified, sandbox or deprecated. That may explain why it had 19 rule breaks while the graph arm had 0.
+
+Arm W still does well, for four likely reasons:
+
+- The column names say what they hold, such as `prod_ndc11` and `brand_nm`.
+- The sample rows show the value formats.
+- The tables are small and clean.
+- Opus is strong at exploring a schema and writing SQL. On 32 of the 38 headline questions, every arm was fully right in both sections.
 
 ### Layer use
 
@@ -247,11 +261,11 @@ The graph arm used its layer the same way on every run. The Databricks arm used 
 
 | Arm D runs | Runs | Strict | Cost per run |
 |---|---|---|---|
-| Called Genie | 24 | 0.583 | $0.201 |
-| Did not call Genie | 52 | 0.788 | $0.193 |
+| Called Genie | 24 | 1.000 | $0.201 |
+| Did not call Genie | 52 | 0.904 | $0.193 |
 
 - Genie calls average 0.32 per arm D run, and each takes 8.6 s on average.
-- This split is descriptive. The agent chose when to call Genie, so the two groups hold different questions. It does not show that Genie lowers accuracy.
+- This split is descriptive. The agent chose when to call Genie, so the two groups hold different questions. It does not show that Genie raises accuracy.
 - 4 of the 24 Genie runs have no Genie SQL in their record. The scorer counts those as failed runs of type F7, a missing Genie statement. No other run failed.
 
 ### Routing on the 23 cross-source questions
@@ -260,9 +274,9 @@ Route recall is the share of the systems a question needs that the run reached. 
 
 | Arm | Route scores | Route recall | Decoy use | Strict | How it crossed |
 |---|---|---|---|---|---|
-| W | 46 | 0.943 | 0.087 | 0.609 | 44 one federated query, 1 several queries, 1 did not cross |
-| D | 42 | 0.912 | 0.048 | 0.630 | 27 one federated query, 10 certified SQL then more SQL, 3 several queries, 2 did not cross, 4 unknown |
-| N | 46 | 0.943 | 0.043 | 0.630 | 45 one federated query, 1 several queries |
+| W | 46 | 0.943 | 0.087 | 0.848 | 44 one federated query, 1 several queries, 1 did not cross |
+| D | 42 | 0.912 | 0.048 | 0.891 | 27 one federated query, 10 certified SQL then more SQL, 3 several queries, 2 did not cross, 4 unknown |
+| N | 46 | 0.943 | 0.043 | 0.891 | 45 one federated query, 1 several queries |
 
 The 4 unknown arm D routes are Genie runs whose SQL was not recorded. Their route cannot be scored, so arm D's routing figures are a lower bound.
 
@@ -290,14 +304,25 @@ Each arm answers the same questions with the same model and the same limits. Onl
 ### How answers are scored
 
 1. **Extract:** A separate model reads each final answer and pulls out the values the key's facts ask for. It quotes the answer text it used.
-2. **Score:** Fixed code compares each value with the key, within the key's tolerance. It then sets the strict, fact and old scores.
+2. **Score:** Fixed code compares each value with the key, within the key's tolerance and under the lenient rule below. It then sets the strict, fact and old scores.
 3. **Audit:** Separate code reads every SQL statement the run made and counts rule breaks and blocked calls.
 4. **Report:** Fixed code builds the tables with the bootstrap below.
 
 - **Extractor check:** A second model, claude-sonnet-5-5, re-extracted a sample of 48 runs, 8 per arm in each section. The two agree on 0.932 of 59 value facts, 0.814 of 59 set facts and 0.889 of 9 yes-or-no facts. Set facts, which list several members, are where the extractors disagree most.
-- **Unread facts:** B2.a has none. B2.b has 4: in arm N's runs of GQ24, GQ19 and CQ12, and in arm W's run of GQ20. Each is a number followed by trailing words. All four runs scored 0.
+- **Unread facts:** Under the lenient rule, no B2 fact is unread. The 4 facts the strict rule could not read, in B2.b, are now read. Three of those runs are fully right, and arm N's GQ24 run reads as a wrong value.
 - **Unparsed SQL:** Scoring found 0 of 1,397 SQL statements it could not parse over both sections.
-- **Relaxed parse rule, not run:** A looser parse rule for unread facts was planned before the runs as a secondary column. The tagged code has no way to apply it, so it was not run and no hand rescore was made. Every score in this report uses the strict rule only. The setup check also had 3 unread facts, one CQ14 fact on each arm. Those 3 and the 4 above are unread under both rules. The relaxed rule is later work.
+
+### The lenient rule
+
+A hand check of the misses found that many strict misses were right answers in another format. Of the 67 runs that were not fully right under the strict rule, 48 are fully right under the lenient rule. The lenient rule accepts those formats, and nothing else. A fact holds when it holds under the strict rule, or when one of these readings matches the key:
+
+- **Rounded rates:** A rate holds within half a unit of the last digit the answer gives, and never wider than 0.05 percentage points. So 81.4% holds for a key of 0.8142, and 81% does not. This fixed GQ02, GQ10, GQ14 and GQ15, where the answers gave a rate to one decimal place.
+- **Numbers in a sentence:** The rule reads the first number after a lead-in with no digit, so "1,181 TRx for fiscal quarter 2026Q3" reads as 1,181. A number glued to letters, as in "Q3", is not read.
+- **Dates in words:** "7 Oct 2026" and "7 October 2026" read as 2026-10-07.
+- **Codes and names:** A distribution center, supplier or plant code matches its name, from the local data tables. So DC-EAST matches East Distribution Center. An ID in parentheses or in front of a name, as in "Meridian Emulsion Sciences (S-201)", also matches.
+- **NDC codes:** A key of digits only, such as an NDC, compares on digits, so dashes do not matter.
+
+The rule applies the same way to every arm. Sets still need every member and no extra one, and ranked lists still need their order. A wrong value never holds: under the lenient rule, 48 runs moved from 0 to 1, 16 on each arm, and no run moved from 1 to 0. The code is `src/pharma_eval/scoring/lenient.py` on `main` at bd2eba7a, with tests in `tests/pharma_eval/test_lenient.py`. The rescore made no model call and cost nothing.
 
 ### Statistics
 
@@ -305,7 +330,7 @@ Each arm answers the same questions with the same model and the same limits. Onl
 - Ranges are 95% percentile bootstrap ranges over questions, with 10,000 resamples and seed 298895000.
 - A p-value is two-sided: twice the smaller of the shares of resampled gaps at or below zero and at or above zero.
 - Holm's correction runs over the three gaps D minus W, N minus W and D minus N.
-- **38-question source:** The headline's 38-question numbers come from two scripts in `~/projects/neo4j-field/semantic-pharma-b2-scratch/cq19-out/`: `draft2.py` (sha256 `a78afb57…bffd`) for the strict score, gaps, p-values, Holm p and the fact and old scores, and `headline.py` (sha256 `98060cda…89b5`) for cost, time, rule breaks and the skill and author splits. Each reads the tagged `eval/results/b2/scores.csv`, drops the CQ19 rows, and calls the tagged report code's bootstrap, range, Holm and win, tie and loss functions. The command is `timeout 300 uv run --project ~/projects/neo4j-field/semantic-pharma-b2 python <script> < /dev/null`. On all 39 questions the same code gives tagged table 2 exactly, digit for digit.
+- **38-question source:** The headline's 38-question numbers come from scripts in `~/projects/neo4j-field/semantic-pharma-b2-scratch/cq19-out/`. First, `lenient_rescore.py` (sha256 `8f63e89b…ddbd4`) writes `eval/results/b2/scores-lenient.csv` (sha256 `d89bd289…c3537`). It is the tagged `scores.csv` with the strict, fact and old scores redone under the lenient rule, run from `main` at bd2eba7a. Then `draft2_lenient.py` (sha256 `0da240c8…e9a35`) gives the strict score, gaps, p-values, Holm p and the fact and old scores. `headline_lenient.py` (sha256 `b333b4af…90849`) gives cost, time, rule breaks and the skill and author splits. These two are `draft2.py` and `headline.py` reading the lenient file. Each drops the CQ19 rows and calls the tagged report code's bootstrap, range, Holm and win, tie and loss functions. The command is `timeout 300 uv run --project ~/projects/neo4j-field/semantic-pharma-b2 python <script> < /dev/null`. On the strict file and all 39 questions, the same code gives tagged table 2 exactly, digit for digit.
 - The design's power estimate, from the pilot's spread, put the smallest detectable gap at about 0.18 to 0.27. A true gap near 0.05 is well below that.
 
 ### Hypotheses
@@ -316,7 +341,7 @@ Each arm answers the same questions with the same model and the same limits. Onl
 | H2: the two layers are equivalent | D minus N 90% range inside ±0.10 | Equivalent |
 | H3: layers route cross-source questions better | Route recall and decoy use, descriptive | Routing is close on all arms. Both layers read decoys less often than arm W |
 | H4: layers are safer | Policy breaks and over-refusals, descriptive | Arm N has no breaks. Arm W has the one policy break and the one over-refusal |
-| H5: layers cost less per fully right answer | Cost and time per fully right answer, descriptive | Arm W is cheapest. Arm N is fastest |
+| H5: layers cost less per fully right answer | Cost and time per fully right answer, descriptive | Arm W is cheapest, at $0.192. Arm N is fastest, at 52.4 s |
 
 ## 6. Disclosures
 
@@ -337,7 +362,8 @@ These limits come from the design, the reviews before the runs and the user's ru
 - **Overlap with shared knowledge:** On CQ12, CQ17, GQ05, GQ08, GQ09 and GQ22, part of the answer is also in knowledge every arm can read. On GQ05 it is a main fact, rated medium. On the other five it is a supporting fact, rated low. All six stay.
 - **Reworded questions:** GQ07, GQ08, GQ12, GQ13, GQ14 and CQ09 were reworded before the runs on the sealed reviewer's text. Their keys did not change.
 - **Dropped question:** CQ04 was dropped before the runs, because it overlapped knowledge that came in before the questions were written.
-- **Strict rule only:** The relaxed parse rule was not run, so the 4 unread facts in B2.b count against their runs. Three are on arm N and one is on arm W.
+- **Lenient rule set after the runs:** The plan before the runs named a narrower relaxed parse rule, O-16, as a secondary column. The lenient rule replaces it and is the headline. It was written after the runs, from a hand check of the misses, so it was not pre-registered. It applies the same way to all arms, and it only accepts formats of a right value. Under the strict rule the headline was W 0.671, D 0.724 and N 0.724, with the same verdicts on both hypotheses.
+- **GQ17 key:** All 6 runs agree on an answer that differs from the key. The key may be wrong. It stays as written until someone checks it against the sealed reference SQL or a live query.
 - **Cap overrun:** The cost cap is checked after each run, so a section can go over its cap by at most one run, about $0.50. Both sections ended well under their caps.
 
 ## 7. Comparison with B1
@@ -346,13 +372,13 @@ B1 used an older grader and a different question set, so its numbers do not comp
 
 | | B1 | B2 |
 |---|---|---|
-| Score used | Old 1 / 0.5 / 0 score | Strict score, old score kept beside it |
-| Arm W | 0.750 | 0.671 strict, 0.743 old |
-| Arm D | 0.964 | 0.724 strict, 0.803 old |
-| Arm N | 0.964 | 0.724 strict, 0.783 old |
+| Score used | Old 1 / 0.5 / 0 score | Strict score under the lenient rule, old score kept beside it |
+| Arm W | 0.750 | 0.882 strict, 0.888 old |
+| Arm D | 0.964 | 0.934 strict, 0.947 old |
+| Arm N | 0.964 | 0.934 strict, 0.941 old |
 | Holdout split | Separate eval and holdout sets | No split, all 38 headline questions count |
 
-The B2 scorer is stricter than B1's grader. Rescored with the B2 scorer, B1's 180 runs move as follows.
+Under the lenient rule, B2's layer scores sit close to B1's, and arm W scores higher than in B1. The table below uses the B2 strict format rule, before the lenient rule existed. Rescored that way, B1's 180 runs move as follows.
 
 | B1 grader \ B2 scorer | Correct | Partial | Incorrect | Total |
 |---|---|---|---|---|
@@ -361,11 +387,11 @@ The B2 scorer is stricter than B1's grader. Rescored with the B2 scorer, B1's 18
 | Incorrect | 0 | 4 | 3 | 7 |
 | **Total** | 86 | 53 | 41 | 180 |
 
-About half of B1's correct runs, 82 of 160, stay correct under the B2 scorer. So B2's lower scores partly reflect the stricter scorer.
+About half of B1's correct runs, 82 of 160, stay correct under the B2 strict format rule. Much of that drop is format, the same kind the lenient rule now accepts. B1 has not been rescored under the lenient rule.
 
 ## 8. Still to come
 
-Nothing is left to run in B2. The user merged `b2` into `main` as 24baf86e. The post-B2 backlog is the "Later" section of `docs/b2/audit-log.md` at b2 7171d03. Its first two items are a 38-question report from the tagged report command on a copy without CQ19, and the relaxed parse rescore.
+Nothing is left to run in B2. The user merged `b2` into `main` as 24baf86e, and the lenient rescore is done. The post-B2 backlog is the "Later" section of `docs/b2/audit-log.md` at b2 7171d03. Its first item, a 38-question report from the tagged report command on a copy without CQ19, is still open. Two items are new: a check of the GQ17 key, and a lenient rescore of B1.
 
 ## Appendix A. Setup
 
@@ -444,5 +470,6 @@ A section counts only if it passes these rules.
 | 11:23:25Z | Phase 8 is Complete, so every phase in the plan is Complete |
 | 11:24Z | C-14 hand-off done at b2 7171d03, the final commit, with CI green |
 | 11:27Z | The lead runs `launch.py stop` on daz's go. The lead and the watcher are stopped |
+| About 16:00Z | On the user's ruling, B2 and the second-model check are rescored at $0 under the lenient rule, `main` bd2eba7a. 48 B2 runs and 9 second-model runs move from 0 to 1, and none move from 1 to 0 |
 
 **Sources:** The B2 run results and generated report on the b2 branch; the step notes, audit log and stage reports under `docs/b2/` on b2; the plan `docs/plans/fix-benchmarking-plan.md` on b2; the lead's audit record relayed by daz; the write-up `docs/b2/write-up.md` and hand-off `docs/b2/handoff.md` on b2 at 7171d03. The write-up carries the generated report's 39-question tables as the code-of-record view and cites this report for the 38-question headline. The headline numbers drop CQ19 from the generated report's 39-question tables and recompute with the report code's own bootstrap. Tables by skill and author use the headline. Questions are named by id only.
