@@ -153,6 +153,7 @@ def test_a_phase_stops_at_its_cap_and_its_infra_limit(
         ("fooo", [], "oooo", EXIT_OK, "section done: P0 b", 4),
         ("fooo", ["--resume", "a"], "o", EXIT_OK, "section done: P0 a", 1),
         ("fo", ["--resume", "a"], "ooo", bench.EXIT_CAP, "P0 reserve spent $2.00", 2),
+        ("ff", ["--resume", "a"], "oo", bench.EXIT_CAP, "P0 reserve spent $2.00", 2),
         ("o", ["--resume", "zz"], "", EXIT_CONFIG, "has no section zz", 0),
     ],
 )
