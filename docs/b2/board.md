@@ -3,7 +3,7 @@
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
 
-**Now, 04:14Z:** No branch is open. The pre-tag gate is CLEAR under daz's 04:20Z ruling (5). The G5 scan hit GQ11 and CQ04 only, with CQ04 dropped, and toq found dc9b6d9 CLEAN. The relaxed parse rule is pre-registered in design O-16 at 6f40bad, and the B2 scoring paths are in `steps.md`. The lead has asked the user for the C-8 tag and waits for it. B2.a does not start before the tag.
+**Now, 04:33Z:** No branch is open. C-8 is done: `b2-start` is on e651856, on the user's go relayed by daz at 04:36Z, and the B2 manifest pins it. C-9 P0 is running in the background: 24 runs, one worker, $25 cap. Nothing outside `docs/` changes on b2 now. After P0 the lead scores it and checks go rules G1 to G4. B2.a starts only when they pass.
 
 **Merged:** At 04:03Z, `wp/s-schemas-hash` merged at b2 dc9b6d9, from reviewed tip ca9d09d and merged tip 776e653, and CI is green. Its row is removed. The SHA went to daz for toq's review. At 03:43Z, `wp/q-unit-field` 8d10550 merged as b2 a9eb6bb, and CI is green. The second reseal is done, with holdout hash `7e9cf917…a87`. The hash went to daz. At 03:03Z, `s-score-normalize` merged at b2 bd3dc0c, from tip d38e923. The offline pilot rescore is in the audit log. At 03:10Z, `s-section-scope` merged at b2 27d1e42, from reviewed tip 83f6e8e and merged tip 711e794. Both SHAs went to daz for toq's review.
 
