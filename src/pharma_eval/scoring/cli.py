@@ -3,7 +3,7 @@
 pharma-score extract --results-dir <d> --schemas <s> --manifest <m> --max-calls 74
 pharma-score extract ... --sample <plan> --config-dir eval/config/sonnet
 pharma-score audit --results-dir <d> [--query-history-csv history.csv]
-pharma-score scores ... [--query-history-csv history.csv]
+pharma-score scores --results-dir <d> --schemas <s> --manifest <m> [--query-history-csv]
 pharma-score report --results-dir <d> --schemas <s> --manifest <m> --plan <plan>
 pharma-score holdout-audit --results-dir <d>
 

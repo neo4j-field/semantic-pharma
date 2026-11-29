@@ -282,7 +282,7 @@ class Auditor:
 def run_history(
     transcript: dict[str, Any], history: QueryHistorySource
 ) -> list[HistoryStatement]:
-    """History rows of the run's principals from 30s before its calls to 30s after."""
+    """The run's principals' rows, first call - 30s to last start + latency_s + 30s."""
     calls = transcript.get("tool_calls", [])
     at = [datetime.fromisoformat(t) for c in calls if (t := c.get("started_at"))]
     if not at:
