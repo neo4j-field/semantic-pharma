@@ -4,6 +4,8 @@ Peak context is the largest input + cache_read + cache_write over the model even
 Tool result chars sum per tool. run_sql counts as data, every other tool as metadata.
 Cost is the end event's usage times the price table of the record's model, per
 million tokens. The record's own cost_usd is never read.
+Wasted work counts failed agent SQL, failed calls with no executed statement at their
+step and tool, and the attempts after the first. No count reads error text.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ from pathlib import Path
 from pydantic import BaseModel, ValidationError, model_validator
 
 from pharma_eval.agent.config import ConfigError, Prices, load_harness_config
+from pharma_eval.records import RunRecord
 
 DATA_TOOLS = frozenset({"run_sql"})
 PER = 1_000_000  # prices are per million tokens
@@ -48,6 +51,12 @@ class RunContext:
     peak_context: int
     tool_chars: dict[str, int]
     usage: TokenUsage  # the end event's summed usage
+    failed_calls: tuple[tuple[int, str], ...]  # (step, tool) of each is_error call
+
+    @property
+    def billed_tokens(self) -> int:
+        u = self.usage
+        return u.input + u.cache_read + u.cache_write + u.output
 
     @property
     def data_chars(self) -> int:
@@ -84,7 +93,7 @@ def read_context(path: Path, run_id: str) -> RunContext:
         lines = path.read_text(encoding="utf-8").splitlines()
     except FileNotFoundError:
         raise ConfigError(f"run {run_id} has no raw log {path}") from None
-    peak, chars, end = 0, Counter[str](), None
+    peak, chars, end, failed = 0, Counter[str](), None, list[tuple[int, str]]()
     for event in (json.loads(line) for line in lines if line.strip()):
         match event.get("type"):
             case "model":
@@ -92,11 +101,28 @@ def read_context(path: Path, run_id: str) -> RunContext:
                 peak = max(peak, u.input + u.cache_read + u.cache_write)
             case "tool":
                 chars[event["tool"]] += event["result_chars"]
+                if event["is_error"]:
+                    failed.append((event["step"], event["tool"]))
             case "end":
                 end = _usage(event.get("usage"), run_id)
     if end is None:
         raise ConfigError(f"run {run_id} has no end event in {path}")
-    return RunContext(run_id, peak, dict(chars), end)
+    return RunContext(run_id, peak, dict(chars), end, tuple(failed))
+
+
+@dataclass(frozen=True)
+class Waste:
+    failed_sql: int
+    blocked_calls: int
+    retries: int
+
+
+def waste(record: RunRecord, ctx: RunContext, attempts: int) -> Waste:
+    """A blocked call failed with no executed statement at its step and tool."""
+    sent = record.executed_sql
+    failed = sum(s.source == "agent" and s.error is not None for s in sent)
+    reached = {(s.turn, s.tool) for s in sent}
+    return Waste(failed, sum(c not in reached for c in ctx.failed_calls), attempts - 1)
 
 
 def price_tables(config_dir: Path) -> dict[str, Prices]:
