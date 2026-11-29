@@ -55,6 +55,7 @@
 - 2026-11-29T14:37Z Ruling: the seed list item Manifest (backlog 7) is already covered by `test_manifest_file_is_validated`, so it closes with no branch. Brief `leak-scan-dropped` (backlog 8) written.
 - 2026-11-29T14:48Z Merged `op/b3-leak-scan-dropped` as `68ad35c6`: reviewed tip `e6253cfd`, APPROVED in round 1, CI 46274506648 green. The seed list item Leak scan is done. Brief `key-check-entry` (backlog 9) written. Ruling: the key check becomes an argument on the approved script, not a new live script.
 - 2026-11-29T14:55Z Merged `op/b3-key-check-entry` as `bac02ef2`: reviewed tip `b14b9118`, APPROVED in round 0, CI 46275126741 green. The seed list item Key check is done. Brief `arms-config-dir` (backlog 10) written.
+- 2026-11-29T15:00Z O2 stage-end full run 46275733405 on `668d082a` is red, only in Stage mypy: `report.py:342` `Cannot determine type of "g"`. Brief `stage-mypy-o2` written. No other code merges before it.
 
 ## Later
 

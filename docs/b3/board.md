@@ -2,7 +2,8 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| op/b3-arms-config-dir | Phase 3, backlog 10 (arms dry run) | docs/b3/briefs/arms-config-dir.md | src/pharma_eval/agent/prompts.py, runner.py, cli.py | builder starting | - | 0 |
+| op/b3-arms-config-dir | Phase 3, backlog 10 (arms dry run) | docs/b3/briefs/arms-config-dir.md | src/pharma_eval/agent/prompts.py, runner.py, cli.py | builder started; merge held for stage-mypy-o2 | - | 0 |
+| op/b3-stage-mypy-o2 | Stage mypy fix (O2 full run 46275733405) | docs/b3/briefs/stage-mypy-o2.md | src/pharma_eval/scoring/report.py | brief pushed, builder waits for the slot | - | 0 |
 
 Totals: not measured yet.
 
@@ -138,3 +139,10 @@ Totals: not measured yet.
   - No pinned path. Merged as `bac02ef2`, worktrees and branch removed.
   - Counts: 0 fix rounds, 0 exit 3s, 0 denied calls, 0 `git merge b3` commits.
 - 2026-11-29T14:55Z `arms-config-dir` brief committed (backlog 10). Package `eval` is over budget, so the brief asks for net zero with listed cuts.
+- 2026-11-29T14:57Z The `b3` push run for the `key-check-entry` merge `bac02ef2` is green, 46275504378. The `arms-config-dir` builder has started, and the run for the brief commit `668d082a` is pending. The O2 stage-end full run starts once that push run is green.
+- 2026-11-29T14:58Z The brief commit `668d082a` is green, 46275558513. The O2 stage-end full run has been dispatched on `b3` at `668d082a`, run 46275733405, and the `--dispatch` wait is running.
+- 2026-11-29T15:00Z The O2 stage-end full run 46275733405 is red, only in Stage mypy, with one error at `src/pharma_eval/scoring/report.py:342`: `Cannot determine type of "g"`, from a walrus in a list comprehension. Every test job is green. The stage end waits.
+  - Ruling: one fix branch, `stage-mypy-o2`, merges before any other code merges.
+  - With one builder at a time, the `arms-config-dir` builder keeps going and may go through review, but it does not merge until `stage-mypy-o2` is on `b3`. It then takes a `git merge b3` I ask for.
+  - The `stage-mypy-o2` builder starts when the `arms-config-dir` builder returns.
+  - Brief `stage-mypy-o2` written. It asks for full `uv run mypy` in the report.
