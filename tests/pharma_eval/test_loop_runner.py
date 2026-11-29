@@ -140,7 +140,7 @@ def test_arm_d_records_carry_the_layer_snapshot(root: Path, tmp_path: Path) -> N
     assert [r.layer_snapshot for r in runner.run_all(specs)] == ["sha256:ab", "none"]
 
 
-BAD_SNAPSHOTS = {None: "cannot read", "{secret": "Invalid JSON"}
+BAD_SNAPSHOTS = {None: "No such file", "{secret": "Invalid JSON"}
 BAD_SNAPSHOTS |= {'{"parts": "secret"}': "Field required"}
 BAD_SNAPSHOTS |= {'{"layer_snapshot": "secret"}': "should match pattern"}
 
