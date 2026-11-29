@@ -6,7 +6,7 @@ daz refreshes this sheet at each stage break. The full steps are in the [runbook
 
 ## Cheat sheet: stages and steps
 
-As of 2026-11-29 04:13Z, b2 at da5727b. The source is `docs/plans/fix-benchmarking-plan.md` on b2, the step notes in `docs/b2/steps.md`, `docs/b2/audit-log.md` for entries newer than the plan's status line, and section 8 of `docs/plans/b2-refinements.md` on main for operator rulings not yet on b2.
+As of 2026-11-29 04:27Z, b2 at e651856. The source is `docs/plans/fix-benchmarking-plan.md` on b2, the step notes in `docs/b2/steps.md`, `docs/b2/audit-log.md` for entries newer than the plan's status line, and section 8 of `docs/plans/b2-refinements.md` on main for operator rulings not yet on b2.
 
 O is offline and L is live. A stage ends when its planned work is done, not on the clock. The lead then writes `docs/b2/stages/stage-<name>.md`. Five hours is only a backstop: a stage that runs past about 5 hours gets an interim checkpoint in its stage file, and the lead goes on. From C-4 on, when a step turns Done the lead adds a short note to `docs/b2/steps.md`, and a note never stops the lead.
 
@@ -20,7 +20,7 @@ O is offline and L is live. A stage ends when its planned work is done, not on t
 | L2 | C-3. | Done, inside stages O5 and O6 |
 | L3 | C-4 and C-5. | Done, inside stage O7 |
 | L4 | Removed with C-6. | Removed |
-| L5 | C-7, C-8 and C-9. | Current. Started 00:39Z. C-7 is done. The C-8 tag is on hold for the pre-tag review gate, which now waits on the last review, one scoring ruling and the leak scan. No block is open. |
+| L5 | C-7, C-8 and C-9. | Current. Started 00:39Z. C-7 is done. The pre-tag gate is clear, and C-8 waits on the user's tag. C-9 follows the tag. No block is open. |
 | L6 | C-10. | Pending |
 | L7 | C-11. | Pending |
 | L8 | C-12, C-13 and C-14. | Pending |
@@ -43,8 +43,8 @@ O is offline and L is live. A stage ends when its planned work is done, not on t
 | C-5 | Seal the scored questions and record their hash. | Done. At 00:31Z it sealed 40 scored and 8 dev questions. At 02:11Z the pre-tag round resealed 39 scored and 8 dev questions, with CQ04 dropped, and the new hash in the audit log replaces the first one. At 03:43Z a second offline reseal added percent units to 10 rate facts, with the same question counts, and its hash replaces the 02:11Z one. The sealed reviewer's check of it passed at about 04:00Z. |
 | C-6 | Coverage check. | Removed |
 | C-7 | Final deploy and live key check. | Done. The deploy passed, and 46 of 48 key checks pass with none over 30 s. The four rewritten questions run in under 10 s. The two fails are the expected ones kept under BLK-26, so no question is dropped. Its step note is in `docs/b2/steps.md`. |
-| C-8 | Leak scan, then the `b2-start` tag and manifest. | On hold. The user approved the pre-tag review plan, `docs/plans/b2-pretag-review.md` on main, at 01:33Z, and the tag waits until daz says that gate is clear. The findings are in `docs/plans/b2-pretag-findings.md` on main. The question round is done: CQ04 is dropped blind as a leak, six rewords keep their keys, one repeat of the C-7 deploy passed, the live key check gave 45 of 47 with only the two expected fails, and the questions are resealed. The sealed reviewer's check of the new seal passed at 02:32Z, so the reseal stands. All four fix branches are on b2, each approved with CI green: prompt shape at 02:20Z, score normalizing at 03:03Z, section scope at about 03:10Z and the required manifest check at 04:03Z. toq has reviewed the score normalizing and section scope merges and is reviewing the last one. The metric view part of the score fix is cut to Later. The sealed keys gave no unit for 10 rate facts, so a right answer written as a percent could fail on every arm. The user approved a second offline reseal at $0 at 03:32Z, and it was done at 03:43Z with no deploy and no key check. The sealed reviewer's check of it passed at about 04:00Z, and that is also the final hash check. The offline pilot rescore ran at $0: no score moved, and unreadable facts went from 9 to 7. None of the 7 is a unit problem, and daz is ruling with toq on whether a parse fix goes in before the tag. The leak scan is running now. Then comes the user's tag. Design slots O-23, O-24 and O-25 are filled. |
-| C-9 | P0 check runs on the tag, one at a time. | Pending |
+| C-8 | Leak scan, then the `b2-start` tag and manifest. | Waiting on the user's tag. The pre-tag review gate cleared at 04:14Z. The plan is `docs/plans/b2-pretag-review.md` on main, which the user approved at 01:33Z, and the findings are in `docs/plans/b2-pretag-findings.md` on main. The question round dropped CQ04 blind as a leak and reworded six questions with the same keys. The C-7 deploy repeat passed, and the live key check gave 45 of 47 with only the two expected fails. A second offline reseal added percent units to 10 rate facts, and the sealed reviewer's check of it passed at about 04:00Z as the final hash check. All four fix branches are on b2 with CI green, and toq has reviewed the last three. The metric view part of the score fix is cut to Later. The leak scan passed at 04:13Z: it hit only one cleared question and the dropped CQ04. The strict parse stays the headline score, and a relaxed parse rule is pre-registered for one $0 offline rescore after B2.b. The lead has asked the user for the tag. Design slots O-23, O-24 and O-25 are filled. |
+| C-9 | P0 check runs on the tag, one at a time. | Next. It starts after the C-8 tag. |
 | C-10 | B2.a scored runs. | Pending |
 | C-11 | B2.b scored runs. | Pending |
 | C-12 | Second model runs. | Pending |
