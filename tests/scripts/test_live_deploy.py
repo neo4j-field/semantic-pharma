@@ -74,27 +74,38 @@ SELECTIONS = [
 ]
 
 
+ONLY = ["--key-check-only"]
+BENCH = ("wh-bench", "wh-bench")
+
+
 @pytest.mark.parametrize(
-    ("refused", "warehouses", "deploy_codes", "steps"),
+    ("main_argv", "refused", "warehouses", "deploy_codes", "steps"),
     [
-        (True, ("wh-bench", "wh-bench"), PASS, ["guard"]),
-        (False, (SHARED_WAREHOUSE_ID, "wh-bench"), PASS, ["guard", "settings"]),
-        (False, ("wh-bench", SHARED_WAREHOUSE_ID), PASS, DONE),
-        (False, ("wh-bench", "wh-bench"), [2], [*DONE, "deploy"]),
-        (False, ("wh-bench", "wh-bench"), [0, 0, 2], [*DONE, *["deploy"] * 3]),
-        (False, ("wh-bench", "wh-bench"), PASS, [*DONE, *["deploy"] * 4, "key check"]),
+        ([], True, BENCH, PASS, ["guard"]),
+        ([], False, (SHARED_WAREHOUSE_ID, "wh-bench"), PASS, ["guard", "settings"]),
+        ([], False, ("wh-bench", SHARED_WAREHOUSE_ID), PASS, DONE),
+        ([], False, BENCH, [2], [*DONE, "deploy"]),
+        ([], False, BENCH, [0, 0, 2], [*DONE, *["deploy"] * 3]),
+        ([], False, BENCH, PASS, [*DONE, *["deploy"] * 4, "key check"]),
+        (ONLY, True, BENCH, PASS, ["guard"]),
+        (ONLY, False, (SHARED_WAREHOUSE_ID, "wh-bench"), PASS, ["guard", "settings"]),
+        (ONLY, False, ("wh-bench", SHARED_WAREHOUSE_ID), PASS, DONE),
+        (ONLY, False, BENCH, PASS, [*DONE, "key check"]),
+        (["--deploy-only"], False, BENCH, PASS, []),
     ],
 )
 def test_guard_refusals_and_a_failed_deploy_stop_before_the_key_check(  # noqa: PLR0913, PLR0917
     monkeypatch: pytest.MonkeyPatch,
     script: ModuleType,
+    main_argv: list[str],
     refused: bool,
     warehouses: tuple[str, str],
     deploy_codes: list[int],
     steps: list[str],
 ) -> None:
-    """``warehouses`` is the configured warehouse and the Genie space's warehouse.
-    ``deploy_codes`` holds each deploy call's exit code, in order."""
+    """``main_argv`` is the argv main gets. ``warehouses`` is the configured warehouse
+    and the Genie space's warehouse. ``deploy_codes`` holds each deploy call's
+    exit code, in order."""
     calls: list[str] = []
     argv: list[list[str]] = []
 
@@ -126,9 +137,11 @@ def test_guard_refusals_and_a_failed_deploy_stop_before_the_key_check(  # noqa: 
     monkeypatch.setattr(script.cli, "main", deploy)
     monkeypatch.setattr(script, "key_check", key_check)
     with pytest.raises(SystemExit) as stop:
-        script.main()
+        script.main(main_argv)
     assert calls == steps
     assert (stop.value.code == 0) is ("key check" in steps)
+    if not steps:
+        assert stop.value.code == 2, "argparse exits 2 on a usage error"
     if argv and deploy_codes[-1]:
         assert stop.value.code == f"deploy failed with exit code {deploy_codes[-1]}"
     assert [args[-2:] for args in argv] == SELECTIONS[: len(argv)]

@@ -1,11 +1,13 @@
 """Approved live action: build and deploy both layers.
 
-It takes no argument. After guard.require_ready() it refuses the shared
-warehouse, as the configured warehouse or as the Genie space's, before any
-write. It then runs the Databricks deploy as four calls, with every input path
-absolute under the repository root: the build phase, the metadata phase, the
-domains and the Genie space. The knowledge pages stay out. A failed call exits
-nonzero before any later call and the key check.
+With no argument it deploys and then runs the key check. After
+guard.require_ready() it refuses the shared warehouse, as the configured
+warehouse or as the Genie space's, before any write. It then runs the
+Databricks deploy as four calls, with every input path absolute under the
+repository root: the build phase, the metadata phase, the domains and the Genie
+space. The knowledge pages stay out. A failed call exits nonzero before any
+later call and the key check. With --key-check-only it skips the four deploy
+calls but keeps every refusal before the key check.
 
 The live key check reads each question under the sealed question-author/ and
 codex/ folders and skips a dropped one. It runs each sql fact's query, as
@@ -22,6 +24,7 @@ seconds only, never SQL, a key, a value or question text. The last line is the
 results path. It exits 0 when no question fails, slow ones included, else 1.
 """
 
+import argparse
 import json
 import sys
 from dataclasses import dataclass
@@ -223,7 +226,10 @@ def deploy_argv() -> list[list[str]]:
     return [["deploy", *inputs, *selection] for selection in DEPLOY_SELECTIONS]
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--key-check-only", action="store_true")
+    args = parser.parse_args(argv)
     guard.require_ready()
     require_openssl3()
     ctx = Context.create(dry_run=False, assume_yes=False)
@@ -245,8 +251,8 @@ def main() -> None:
             f"deploy refused: Genie space {space_id} runs on {space_warehouse}, "
             "the shared warehouse"
         )
-    for argv in deploy_argv():
-        if code := cli.main(argv):
+    for call in [] if args.key_check_only else deploy_argv():
+        if code := cli.main(call):
             sys.exit(f"deploy failed with exit code {code}")
     try:
         sys.exit(key_check(ctx))
