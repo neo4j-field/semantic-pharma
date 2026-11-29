@@ -678,7 +678,7 @@ def test_table_15(tmp_path: Path, units: int | None, want: str) -> None:
             report.table_15(tmp_path, _rows(CALM), TAGS)
 
 
-MAIN ={a: [[1, 0]] * 5 + PAIRS[5:] for a in "WDN"}
+MAIN = {a: [[1, 0]] * 5 + PAIRS[5:] for a in "WDN"}
 SECOND = {"W": [[1] * 3] * 5, "D": [[0, 0, 1]] * 5, "N": [[0] * 3] * 5}
 T18 = "| arm | questions | second runs | second strict | main strict |\n|---|---|"
 T18 += "---|---|---|\n| W | 5 | 15 | 1.000 | 0.500 |\n| D | 5 | 15 | 0.333 | 0.500 |\n"
