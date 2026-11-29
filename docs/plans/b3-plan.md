@@ -1,12 +1,12 @@
 # B3 plan: benchmark improvements after B2
 
-**Progress, 2026-11-29T20:40Z:** Stage O4, under rev 10. `uc-context` (fix 1) merged as `5fce34a9`, and backlog 33 is done. `new-arms` is building again, cut to 5 arms, with olliz's rev 10 MUSTs folded into its brief. The design file and the pre-registration draft are updated to rev 10. A small Haiku harness builder follows, before 01:00Z. `knowledge-gaps` is held for the tuned layer plan, After B3. The O4 checkpoint is at about 22:00Z. O5 then runs to the 03:00Z stop. The cheat sheet below holds the history.
+**Progress, 2026-11-29T21:14Z:** Stage O4, under rev 10. `new-arms` merged as `bcbc8d96` at 21:12Z, under olliz's test ratio waiver of 1.71. `eval-budget-3` is building, and `haiku-harness` follows it, before 01:00Z. The pre-registration has olliz's family C line for Haiku. `knowledge-gaps` is held for the tuned layer plan, After B3. The O4 checkpoint is at about 22:00Z. O5 then runs to the 03:00Z stop. The direct Anthropic API is planned as the next session's first item, and it waits on the user's go. The cheat sheet below holds the history.
 
 **Status:** Approved, rev 5, 2026-11-29. The user approved it at about 08:46Z in daz's dialog, choosing "Approve rev 5". This plan holds only the work toq manages in B3. The earlier B3 plan, rev 4, with the LangGraph move and the full reusable kit, is now future work in `docs/plans/b3-plan-future.md`. Its Phase 1 setup work carries on here.
 
 ## Cheat sheet: stages and steps
 
-As of 2026-11-29 20:40Z, b3 at f6fadfc4. The sources are this plan, with its phases, checklists, section 8 and the revision log through rev 10. The other sources are `docs/b3/board.md`, the stage files in `docs/b3/stages/` and `docs/b3/blocked.md`.
+As of 2026-11-29 21:14Z, b3 at bcbc8d96. The sources are this plan, with its phases, checklists, section 8 and the revision log through rev 10. The other sources are `docs/b3/board.md`, the stage files in `docs/b3/stages/` and `docs/b3/blocked.md`.
 
 Every B3 stage is offline, so each is named O. B3 has no live stage. Each live step waits for "After B3" and its own go from the user. A stage ends when its planned work is done, or at a clean stop the operator asks for. The lead then writes `docs/b3/stages/stage-<name>.md` after a green full run. The lead keeps this sheet current at each stage break.
 
@@ -15,7 +15,7 @@ Every B3 stage is offline, so each is named O. B3 has no live stage. Each live s
 | O1 | B3 starts. The backlog list is written. | Done. Ran 09:28Z to 09:43Z. It ended early, because every track waited on the operator for BLK-1 to BLK-3. Its full run was red on the two known bootstrap tests only. |
 | O2 | The light kit and the first backlog fixes. | Done. Ran 10:10Z to 15:30Z. 17 branches merged, and Phase 2 was Complete at 11:59Z. The B2 diagnosis was written. Full run 46278333973 on `4972396c` is green. |
 | O3 | More backlog fixes, then tonight's first clean stop. | Done. Ran 15:30Z to 16:52Z. 6 branches merged in 4 merge commits. Full run 46286131131 on `bee0d30c` is green. |
-| O4 | The metrics, fix 1 and the Phase 4 harness briefs. | In progress since 17:07Z. 8 branches merged, through `uc-context` at 20:16Z. `new-arms` is next. The checkpoint is at about 22:00Z, with its own green full run and stage file. |
+| O4 | The metrics, fix 1 and the Phase 4 harness briefs. | In progress since 17:07Z. 9 branches merged, through `new-arms` at 21:12Z. `eval-budget-3` is building, and `haiku-harness` follows it. The checkpoint is at about 22:00Z, with its own green full run and stage file. |
 | O5 | The rest of tonight's work, then the clean stop. | Not started. It runs from about 22:00Z to 03:00Z on 2026-11-30, when the laptop goes offline. New builders may start until 01:00Z. Fix rounds may start until 02:00Z. 02:00Z to 03:00Z is the stage-end full run and the stage file. At 03:00Z every branch is merged or pushed, and the board's "What is left" line names the rest. |
 | After B3 | The live steps, each with its own go and cost cap. | Not started. These include the first live `ready` run, the model check, the W trial, the tuned-layer redeploy, the pilot, the scored batch and the merge of `b3` into main. |
 
@@ -40,11 +40,13 @@ Every B3 stage is offline, so each is named O. B3 has no live stage. Each live s
 | Size | Questions and replicates. | Set by rev 10: 60 scored questions with 2 replicates, a detectable gap of about 0.13. The estimate is about 1,090 runs and about $190, from B2's per-run costs scaled by each model's prices, against 3,020 runs and about $943 before. |
 | Arms | The arms in the B3 batch. | Set by rev 10: W, untuned D, tuned D (T), N and the knowledge-only arm K. The Genie-only and graph-only arms are dropped. |
 | Fix 1, `uc-context` | Tuned arm D's one-call Unity Catalog context tool, offline code. | Done. Merged alone as `5fce34a9` at 20:16Z, under olliz's test ratio waiver of 1.60 for 237/148. `semantic-budget` `c659f5e2` raised the `semantic` budget first. Untuned D keeps its B2 tools. |
-| `new-arms` | Harness code for arms T and K, with B2's W, D and N pinned whole. | Building. Its builder stopped before any code at 20:26Z, and the lead added rule 8, `B2_ARMS`. olliz's rev 10 MUSTs are folded into the brief: no `base_tools`, no G or R, `test_supply_demo_fence.py` unchanged, and `eval` source within 8557. `eval-budget-3` is not needed, because it fits the `eval` headroom. |
-| Haiku harness | `eval/config/haiku/harness.yaml` from main, with the higher Haiku price for prompts over 100K tokens. | Not started. One small builder, before 01:00Z. Its brief waits for olliz's quick look. |
+| `new-arms` | Harness code for arms T and K, with B2's W, D and N pinned whole. | Done. Merged alone as `bcbc8d96` at 21:12Z, under olliz's test ratio waiver of 1.71 for 190/111 and condition (C). It fits the `eval` source budget of 8557, at 8556. Tuned D is arm T in `eval/config/arms.yaml`, and K is the knowledge-only arm. |
+| `eval-budget-3` | The `eval` budget raise for the Haiku harness. | Building since 21:13Z. olliz's GO sets `(8586, 7922)`, for `haiku-harness` only. It merges before `haiku-harness` starts. |
+| Haiku harness | `eval/config/haiku/harness.yaml` from main, with the higher Haiku price for prompts over 100K tokens. | Briefed. olliz gave GO at about 21:10Z, with the 1.2 test ratio as a MUST and per-call pricing as a SHOULD, both in the brief. Its builder starts after `eval-budget-3` merges, before 01:00Z. |
 | Scoring and report rows | The rows for the new hypotheses. | Not started. The brief waits for seq's review of the pre-registration. |
 | Tuned layer plan | The knowledge gaps and the fix for each layer, from dev questions only, with equal tuning budgets for D and N. | Open. Backlog 19 joins it. The redeploy waits for After B3. |
 | Question pool | A new frozen pool, written offline by question author subagents. | Not started. It starts tonight only if the author and key-check runs can be committed before 02:00Z. Otherwise the whole pool waits for the next session. Codex questions wait for After B3. |
+| Direct Anthropic API | The next session's first item: the runner and the scoring extractor call the Anthropic API directly, in place of the AI Gateway. | Planned, waits on the user's go. See "Next session, first item: the direct Anthropic API". Nothing starts tonight. |
 | Blocked list | Hard limits that wait on the operator or the user. | None open. BLK-1 to BLK-5 are closed. |
 
 B3 is in stage O4. Nothing live runs before After B3.
@@ -296,12 +298,18 @@ The pool waits for the next session, under rev 9's rule. Its Codex half waits fo
 
 What is left: backlog 19, the six open gaps, joins the tuned layer plan for both layers, with its redeploy After B3. Until then, K's text and both layers leave those items out alike.
 
+**Status update, 2026-11-29T21:14Z:** In progress. olliz's rulings of about 21:10Z, relayed by toq:
+- `new-arms` merged alone as `bcbc8d96` at 21:12Z, under a test ratio waiver of 1.71 for 190/111 and condition (C). Its source fit the `eval` headroom.
+- `eval-budget-3` is needed after all, because `haiku-harness` needs +29 source lines and 1 was left. olliz's GO sets `(8586, 7922)`, for `haiku-harness` only. It is building, and it merges before `haiku-harness` starts.
+- `haiku-harness` has a GO, with the 1.2 test ratio as a MUST and per-call pricing as a SHOULD.
+- The pre-registration has olliz's SHOULD: Haiku's family C is C1 to C4.
+
 **Checklist:**
 
 - [ ] **Design file:** The lead writes `docs/b3/benchmark-design.md`. It covers each item below and names the B2 evidence for it. *Started 2026-11-29T15:55Z by toq's word, before Phase 4 starts, with one item: the answer format contract.*
 - [ ] **Discriminating questions:** The pool targets questions the raw warehouse is likely to fail. Questions every arm solves in a trial are dropped. The selection rule uses arm W results only.
 - [ ] **Platform-specific questions:** Part of the pool aims at what each layer does that one SQL query does not. For the graph, that is multi-step paths, lineage and impact across 4 or more systems. For Databricks, that is complex governed metrics and time grains in metric views. Each question is tagged with the skill it tests, and the mix is fixed before the pool freezes.
-- [ ] **Knowledge-only arm:** A new arm gets the same business knowledge as plain text, with no platform. The text comes from the knowledge both layers hold, so the arm separates the content from the platform that delivers it.
+- [x] **Knowledge-only arm:** A new arm gets the same business knowledge as plain text, with no platform. The text comes from the knowledge both layers hold, so the arm separates the content from the platform that delivers it. *Done 2026-11-29T21:12Z: `new-arms` merged as `bcbc8d96` (reviewed tip 4334031f, merged tip a9d76c1c), with arm K and arm T for tuned D. K's text leaves out the `open_gaps` items, as both layers do, until the tuned layer plan fixes them.*
 - [ ] **Layer-only arms:** Two new arms answer through Genie alone or the graph alone, with no raw SQL tool. They test the layers themselves, not the agent's SQL. *Dropped by rev 10, the user's trim.*
 - [ ] **Model list:** By rev 10, the batch runs claude-sonnet-5-5 on every arm and claude-haiku-5-5 on W, tuned D and N, with untuned D in place of tuned D if tuned D is not ready. The Haiku harness prices prompts over 100K tokens at Haiku's higher rate. Whether each model is served through the AI Gateway is a live check for "After B3".
 - [ ] **Pre-registration:** `docs/b3/preregistration.md` fixes every hypothesis, its test, its threshold and its correction before any scored run. Speed, effort, cost and safety become tested hypotheses, not descriptive ones. It names which context and cost metrics are tested and which are descriptive. If a safety hypothesis covers masked columns, backlog item 15 comes back before the scored batch. *toq, 2026-11-29T16:01Z: it pre-registers both strict and lenient scores.*
@@ -416,6 +424,7 @@ These start only after the B2 final merge and the user's go, each with a cost es
 - the tuned arm D layer changes, such as Genie tuning, metric views and precomputed tables, and their redeploy, each after the user's go;
 - any warehouse change for the SQL arms, with its own cost estimate, since warehouse wall time is B2's cost basis;
 - the new arms' live dry runs and a pilot;
+- before the Haiku scored batch, the user or a live step confirms the Haiku row on the live Pricing page, with both cards and the 100K line, by olliz's ruling of about 21:10Z;
 - the scored benchmark batch;
 - the merge of `b3` into main.
 
