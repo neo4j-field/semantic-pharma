@@ -178,8 +178,8 @@ def uc(compiled: Path) -> UcExecutor:
     for table, name, kind, col, ref in CONSTRAINT.findall(sql):
         parts = table.split(".")
         rows["table_constraints"].append((*parts, name, kind))
-        key = (*parts[:2], name, *parts, col, 1, 1 if ref else None)
-        rows["key_column_usage"].append(key)
+        usage = (*parts[:2], name, *parts, col, 1, 1 if ref else None)
+        rows["key_column_usage"].append(usage)
         if ref:
             rows["referential_constraints"].append((*parts[:2], name, *pks[ref]))
         else:
@@ -447,7 +447,9 @@ def test_uc_get_context_lists_metric_views_of_the_object_domains(
 
 
 def test_uc_get_context_adds_no_knowledge(uc: UcExecutor) -> None:
-    held = [uc.con.execute(f"FROM uc.{t}").fetchall() for t in UC_SCHEMA]
+    held: list[list[Any]] = [
+        uc.con.execute(f"FROM uc.{t}").fetchall() for t in UC_SCHEMA
+    ]
     known = {v for rows in [*held, *uc.docs.values()] for r in rows for v in r}
     known |= {".".join(r[:3]) for r in held[0]}
     objects = [PRESCRIBER, ACCOUNT, TERRITORY, BOM, IC_ATTAINMENT]
