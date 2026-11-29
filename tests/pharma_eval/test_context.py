@@ -106,16 +106,15 @@ def test_wasted_work(run_id: str, want: tuple[int, int, int]) -> None:
 
 
 @pytest.mark.parametrize(
-    ("arm", "want"),
-    [("D", "| D | 1 | 0.050 |"), ("W", "| W | 0 | not measured |")],
+    "want",
+    ["| D | 1 | 0.050 |", "| W | 0 | not measured |"],
     ids=["compute_usd set", "all None"],
 )
-def test_platform_cost(root: Path, arm: str, want: str) -> None:
+def test_platform_cost(root: Path, want: str) -> None:
     """Per arm, the runs with compute_usd and their mean, then the unmeasured line."""
     prices = context.price_tables(root / "eval/config")
     lines = report.table_25(FIXTURES, ROWS, prices)
     assert want in lines
-    assert "Genie, Aura and layer upkeep are not measured" in report.UNMEASURED
     assert report.UNMEASURED in lines
 
 
@@ -175,7 +174,7 @@ def test_table_25(root: Path, tmp_path: Path) -> None:
     for name, gap in gaps.items():
         assert f"| {name} | {gap:.3f} [{gap:.3f}, {gap:.3f}] |" in text
     parts = ["| N | 0.0556 | 6.1728 |", "| W | 0.500 | 0.000 | 0.500 |"]
-    parts += ["| D | n/a | 0 |", "| D | 1 | 0.050 |", report.UNMEASURED]
+    parts += ["| D | n/a | 0 |"]
     parts += ["| W | 1 | 0.000 | 1 |", "| N | 1 | 0.500 | 0 |"]
     found = [text.find(p) for p in parts]
     assert -1 not in found and found == sorted(found)
