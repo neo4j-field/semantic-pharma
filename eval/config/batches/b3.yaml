@@ -17,3 +17,9 @@ plan: docs/plans/b3-plan.md
 modules:
   - pharma_eval.bench
   - pharma_eval.scoring
+# The allow rules each stage needs, copied exactly from .claude/settings.json.
+# scripts/b2/rules.py <stage> prints the ones the settings files lack.
+stages:
+  O2:
+    - Bash(gh workflow run b3.yml --ref b3)
+    - Bash(uv run python scripts/b2/*)

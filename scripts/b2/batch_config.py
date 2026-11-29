@@ -2,7 +2,8 @@
 
 load() reads the file into a frozen BatchConfig. Folder paths are absolute,
 with ~ expanded. state, records, persona, approval and plan are relative to
-tree. results defaults to <scratch>/results and is never inside tree.
+tree. results defaults to <scratch>/results and is never inside tree. stages
+maps each stage name to the allow rules that stage needs, and defaults to none.
 
 Every bad value raises BatchConfigError, one line that names the field.
 """
@@ -10,6 +11,7 @@ Every bad value raises BatchConfigError, one line that names the field.
 from __future__ import annotations
 
 import importlib.util
+import re
 from pathlib import Path
 from typing import Annotated
 
@@ -18,11 +20,15 @@ from pydantic import (
     AfterValidator,
     BaseModel,
     ConfigDict,
+    StringConstraints,
     ValidationError,
     ValidationInfo,
     field_validator,
     model_validator,
 )
+
+# The launcher's stage name form, such as O2 or L5.
+STAGE_NAME = re.compile(r"[OL][1-9][0-9]?")
 
 
 class BatchConfigError(Exception):
@@ -34,6 +40,12 @@ def _absolute(path: Path) -> Path:
     if not path.is_absolute():
         raise ValueError("needs an absolute path")
     return path
+
+
+def _stage(name: str) -> str:
+    if not STAGE_NAME.fullmatch(name):
+        raise ValueError(f"stage {name!r} is not like O2 or L5")
+    return name
 
 
 def _module(name: str) -> str:
@@ -48,6 +60,8 @@ def _module(name: str) -> str:
 
 AbsolutePath = Annotated[Path, AfterValidator(_absolute)]
 Module = Annotated[str, AfterValidator(_module)]
+Stage = Annotated[str, AfterValidator(_stage)]
+Rule = Annotated[str, StringConstraints(min_length=1)]
 
 
 class BatchConfig(BaseModel):
@@ -69,6 +83,7 @@ class BatchConfig(BaseModel):
     approval: Path
     plan: Path
     modules: tuple[Module, ...]
+    stages: dict[Stage, tuple[Rule, ...]] = {}
     results: AbsolutePath
 
     @model_validator(mode="before")
