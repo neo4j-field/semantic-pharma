@@ -16,5 +16,6 @@
 - 2026-11-29T09:43Z Stage-end full run 46248489860 on `3f50dfb4`: red only on the two known `test_b3_bootstrap.py` tests. Stage O1 report written. Stage stop O1: every track waits on BLK-1, BLK-2 or BLK-3.
 - 2026-11-29T10:10Z Stage O2 start, after the watcher logged stage O1 done at 09:48:34Z. Operator rulings from toq, 10:15Z: BLK-2 closed (data step run, manifest f9650b5a); BLK-1 closed with a go for a branch that edits `launch.py` and `watcher.py` plus backlog item 14, reviewed by olliz, re-pinned by toq; BLK-3 is a user item, worked around. Phase 2 In progress again. Phase 3 In progress except the diagnosis.
 - 2026-11-29T10:10Z Ruling: the new branch is `launch-config`, after `batch-config`. Once it merges, the approval pin test fails on the two script hashes until toq re-pins. The lead tells toq at the merge.
+- 2026-11-29T10:10Z `records-tests` builder started. `launch-config` brief written. Ruling: its branch CI is red on the pin test for `launch.py` and `watcher.py` by design, because toq re-pins only after the merge. The lead accepts that one named failure at merge and nothing else.
 
 ## Later
