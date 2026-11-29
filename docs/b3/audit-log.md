@@ -13,5 +13,6 @@
 - 2026-11-29T09:38Z Stop: the lead cannot Read the B2 tree, because no allow rule exists for it, so the diagnosis cannot run. BLK-3. Phase 3 Blocked.
 - 2026-11-29T09:38Z Ruling: Phase 4 does not start, because its stated assumption, the diagnosis, is not met, and the pool and harness items also wait on BLK-2. Every track waits on the operator, so the lead runs the stop procedure.
 - 2026-11-29T09:38Z Ruling: the stage-end full run is known to go red on the two `test_b3_bootstrap.py` tests until `records-tests` merges, and that fix needs a builder (BLK-2). The lead starts the run anyway. If the only red tests are those two, the lead writes the stage report with that noted and stops, rather than sitting idle with no fix possible.
+- 2026-11-29T09:43Z Stage-end full run 46248489860 on `3f50dfb4`: red only on the two known `test_b3_bootstrap.py` tests. Stage O1 report written. Stage stop O1: every track waits on BLK-1, BLK-2 or BLK-3.
 
 ## Later

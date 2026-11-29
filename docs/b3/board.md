@@ -16,3 +16,4 @@ Totals: not measured yet.
 - 2026-11-29T09:37Z Backlog written, 27 items. Item 14 (`next` marker) edits pinned `launch.py`, so it joins BLK-1. All others wait on BLK-2.
 - 2026-11-29T09:37Z b3 CI green at cb920a09.
 - 2026-11-29T09:38Z BLK-3: no Read allow rule for the B2 tree, so the diagnosis cannot run. Phase 3 Blocked, Phase 4 not started. Every track waits on the operator (BLK-1, BLK-2, BLK-3). Stop procedure: stage-end full run, stage report O1, stage-stop marker.
+- 2026-11-29T09:43Z Full run 46248489860 red on the two known bootstrap tests only. Stage O1 written. Lead stops at the O1 marker until the operator answers.
