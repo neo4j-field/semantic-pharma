@@ -297,6 +297,20 @@ Totals at `43f99288`, from `wc -l`: `eval` source 8119 of 8330, tests 7450 of 77
   - **SHOULD 4:** The builder's report includes a one-time `compile_all` byte diff.
   - **Budget:** It cannot ride on `eval-budget-2`, which is already pushed, so it gets its own brief, `semantic-budget`. That sets source to the `b3` count plus 100. The estimate is now 230 lines.
   - **Next:** olliz re-looks at rev 3 before either builder starts.
+- 2026-11-29T19:36Z FOR TOQ, for olliz's quick design review: two harness briefs. No builder starts before olliz's go.
+  - **`docs/b3/briefs/new-arms.md`:** It adds arms T (tuned D), K, G and R as config and wiring, plus an offline dry run on Opus and Sonnet. It starts after `uc-context` and `eval-budget-3` merge. The estimate is 260 changed lines: `eval` +65 source and +78 tests with the margin.
+  - **Lead's calls in it, for olliz to check:**
+    - All 7 arms go in `eval/config/arms.yaml`. `tuned-d/arms.yaml` is removed. The base-file hash pin becomes W, D and N system prompt pins.
+    - G and R get `base_tools: false`.
+    - K's text is the knowledge YAML files with `implementation_note` and `auditor_flags` removed. Its hash goes in `layer_snapshot`.
+    - K joins `auditor_flags.arms` in `policies.yaml`, so K's `run_sql` is fenced like W's. A one-time compile diff for both layers must show no change.
+    - `DATABRICKS_LAYER_ARMS = {D, T, G}` and `NEO4J_ARMS = {N, R}` replace the arm checks.
+    - The dry run gets `--harness`.
+  - **`docs/b3/briefs/eval-budget-3.md`:** The `eval` budget becomes the `b3` count plus +65/+78, for `new-arms` only. It needs olliz's go on the numbers and on the merge.
+  - **The ratio:** If `new-arms` fails only the 1.2 ratio, the lead brings the counts back to olliz. Tests are not cut to fit.
+  - **Later:** The scoring and report rows brief waits on seq's review of the pre-registration.
+- 2026-11-29T19:35Z `uc-context` CI 46300873603, Checks log read under olliz's condition 1. It holds exactly one FAIL line, `FAIL test ratio`, then `adds 237 test lines for 148 source lines, cap 1.2`, then `NOT CLEAN: failed: test ratio`. The only other finding is a warn-only line, `WARN line budgets (warning)`, for `semantic tests 10341 -> 10566, budget 3450`. Tests 0 to 4 are green, and the `semantic` source budget passes. The merge waits only on olliz's answer on 1.60.
+- 2026-11-29T19:35Z Denied, not retried: my `git ls-files eval/config ...`. The guard reads the bare `eval` path as the shell command. I used `git grep` with paths under `src/`.
 - 2026-11-29T19:31Z `uc-context` round 1 is APPROVED at `3e681e8a` by reviewer a20aeccf, with no findings and no nits.
   - **Tests:** The reviewer checked that each of the 6 rules has a test that fails without its code, the range check included. It ran 42 tests in the brief's four targets.
   - **Later:** Five items went to the audit log.
