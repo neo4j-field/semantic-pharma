@@ -399,7 +399,10 @@ def test_launch_watcher_and_wait_b1_point_at_b3() -> None:
     for path in (launch.APPROVAL, launch.BOARD, launch.AUDIT, launch.BLOCKED):
         assert path.parent == launch.ROOT / "docs" / "b3"
     # B3 has no live env, and the launch never names B2's file.
-    assert scratch / "b3-live.env" == _LIVE_ENV_FILE
+    # launch.py pins the operator laptop's absolute path, and a CI home differs.
+    tail = ("projects", "neo4j-field", "semantic-pharma-b3-scratch", "b3-live.env")
+    assert _LIVE_ENV_FILE.is_absolute()
+    assert _LIVE_ENV_FILE.parts[-4:] == tail
     assert scratch / "b1-done" == wait_b1.B1_DONE
     assert scratch / "wait_b1.log" == wait_b1.LOG
     assert launch.KICKOFF.startswith("You are the B3 lead.")
