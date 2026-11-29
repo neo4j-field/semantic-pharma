@@ -117,6 +117,12 @@
 
 ## Later
 
+- 2026-11-29T19:24Z `uc-context` review round 1, Later:
+  - `UcContext` has a fourth field, `truncated`, which the brief does not name. It covers the 200-row `ROW_LIMIT` that 8 objects can hit. The lead keeps it.
+  - `configure()` loads knowledge from the cwd-relative `DEFAULT_KNOWLEDGE_DIR`, as the brief said. So arm D, untuned included, fails to set up outside the repo root, and `REPO_KNOWLEDGE_DIR` exists for that case.
+  - Eight objects share one 200-row cap, and objects that sort late lose rows first. The live dry run should check this.
+  - `test_uc_context_is_a_frozen_dataclass` checks behavior only in its `truncated` assertion.
+  - Whether Databricks spells `table_type` as `METRIC_VIEW` is a live check for After B3.
 - 2026-11-29T19:19Z From `uc-context`: `ci_wait.py` always runs the return check on `op/b3-` branches and needs a CLEAN `.fast-checks.txt`. A branch under a gate waiver, such as olliz's test ratio waiver, can never pass it or use it to wait on CI. The lead checks those by hand. `gh run watch` is not on the lead's allow list.
 
 - `route-metric-views` review, Later: the map check test builds its expected map through `route._tables`, which already applies the committed map, so a view whose source reads another view would check partly against itself. No view does that today. The `ConfigError` for a missing or bad map file has no test. The guard refuses a `git diff` with a bare `eval` path filter.
