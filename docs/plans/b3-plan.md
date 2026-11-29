@@ -183,6 +183,8 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
 
 **Status update, 2026-11-29T17:22Z:** In progress. Backlog 34, `drift-sections`, is done and merged as `9e074f8c`. `eval-budget-2` is APPROVED and waits for olliz's merge go. The metric branches follow it. Fix 1's brief, `uc-context` revision 2, waits for olliz's review and a `semantic` budget ruling. B2's platform cost from daz's billing read is in `docs/b3/b2-diagnosis.md`.
 
+**Status update, 2026-11-29T18:24Z:** In progress. `eval-budget-2` merged as `a849a01d` on olliz's go, so `eval` is `(8557, 7922)`. Backlog 28, `context-cost`, merged as `cba1cc64`, giving Table 25. `context-ratios` comes next, then `context-precision`. In Phase 4, `semantic-budget` is APPROVED and waits for olliz's merge go, and `uc-context` is building.
+
 **Checklist:**
 
 - [x] **One backlog list:** The lead writes `docs/b3/backlog.md` from the seed list below, `docs/plans/b2-pretag-gaps.md`, `docs/plans/b2-pretag-findings.md` and the "Later" section of the B2 audit log. Each item gets an owner path, a size and a test. Items the B2 report must disclose are tagged "B3 code, B2 report only discloses". *Done 2026-11-29T09:37Z: 27 items. The B2 audit log was read from the `b2-start` copy in this tree, because the lead's tools cannot read the B2 tree.*

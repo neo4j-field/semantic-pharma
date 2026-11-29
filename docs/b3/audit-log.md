@@ -94,11 +94,13 @@
 - 2026-11-29T16:32Z toq's ruling at about 17:00Z, on the user's word via daz: no dialogs from any agent. Design, scope and review questions are settled with toq and olliz. Items only the user decides are logged in `blocked.md` or plan section 8, and never asked about. Fix 1's brief and size estimate go in plan section 8 under "### toq". B3 reaches a clean stop before the laptop goes offline late tonight.
 - 2026-11-29T16:37Z Fix 1's brief, `docs/b3/briefs/uc-context.md`, is written, not started. It is logged in plan section 8 under "### toq" for the user's go. The size is 160 changed lines, +70/+90 in `semantic`. Two rulings for toq and olliz come first: the `semantic` source budget, at about 11756 against 5100, where any rise fails; and object input against question input. Correction: fix 1 is in `semantic`, not `eval`.
 - 2026-11-29T17:44Z olliz's `semantic` budget ruling, via toq: GO, +100 source lines for `uc-context` only. The raise sets the source number to the `b3` count plus 100, with tests warn-only. Any later growth cuts lines or comes back for a ruling. It lands on its own branch, `op/b3-semantic-budget`, because `eval-budget-2` was already pushed. `uc-context` rev 3 answers olliz's MUST and 3 SHOULDs.
+- 2026-11-29T18:24Z `eval-budget-2` merged as `a849a01d` on olliz's go, and `context-cost` (backlog 28) merged as `cba1cc64`, APPROVED with no findings. `semantic-budget` is APPROVED and waits for olliz's merge go.
 - 2026-11-29T17:44Z GQ17: toq held all authoring and key-check runs, then lifted the hold once the rule was in all three Part 2 copies (`6a3546da`, `33485cd6`). No run was out during the hold.
 
 ## Later
 
 - `route-metric-views` review, Later: the map check test builds its expected map through `route._tables`, which already applies the committed map, so a view whose source reads another view would check partly against itself. No view does that today. The `ConfigError` for a missing or bad map file has no test. The guard refuses a `git diff` with a bare `eval` path filter.
+- `context-cost` review, Later: `context.run_cost` repeats the price arithmetic in `agent/cost.py` `cost_usd`, split into parts. `context.price_tables` lets a later `harness.yaml` silently replace an earlier one for the same model. Today the two files hold different models. The guard also refuses a `git grep` whose pattern holds `eval`.
 
 - `extract-cap` review, Later: in `--sample` mode with a Sonnet config, earlier Opus `extract.jsonl` rows are priced at Sonnet rates, so the spend is undercounted. Extract always charges the phase's full `cap_usd`, where `bench.py`'s resume path uses a reserve cap. The extract docs do not mention the cap stop or exit code 4.
 
