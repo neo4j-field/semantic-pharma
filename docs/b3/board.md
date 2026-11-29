@@ -2,9 +2,10 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| op/b3-records-tests | Phase 2, CI upkeep | docs/b3/briefs/records-tests.md | tests/scripts/test_b3_bootstrap.py | builder starting | - | 0 |
+| op/b3-records-tests | Phase 2, CI upkeep | docs/b3/briefs/records-tests.md | tests/scripts/test_b3_bootstrap.py | built, return check running | 994ea30c | 0 |
 | op/b3-batch-config | Phase 2, batch config and results | docs/b3/briefs/batch-config.md | scripts/b2/batch_config.py, eval/config/batches/b3.yaml, .gitignore | briefed, queued | - | 0 |
 | op/b3-launch-config | Phase 2 batch config wiring, backlog 14 | docs/b3/briefs/launch-config.md | scripts/b2/launch.py, scripts/b2/watcher.py | briefed, queued after batch-config; olliz reviews; toq re-pins | - | 0 |
+| op/b3-rules | Phase 2, allow rules per stage | docs/b3/briefs/rules.md | scripts/b2/rules.py, scripts/b2/batch_config.py, eval/config/batches/b3.yaml | briefed, queued after launch-config | - | 0 |
 
 Totals: not measured yet.
 
