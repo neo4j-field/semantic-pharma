@@ -21,11 +21,11 @@ Every brief you write states both.
 ## Your records
 
 - **Board:** `docs/b3/board.md`. One row per open branch: name, track, brief, owned paths, state, tip SHA, review round. A totals line gives the source and test line counts from the last fast check.
-- **Audit log:** `docs/b3/audit-log.md`. One or two lines per ruling, phase start, phase end and Codex run, each with the time from `date -u`. Ideas outside scope go under "Later".
+- **Audit log:** `docs/b3/audit-log.md`. One or two lines per ruling, phase start and phase end, each with the time from `date -u`. Ideas outside scope go under "Later".
 - **Blocked:** `docs/b3/blocked.md`. One entry per stop listed under Lead autonomy. Copy each new line of `runs-local/b3/watcher.log` here.
 - **Briefs:** `docs/b3/briefs/<name>.md`, one per branch. The fast check reads its `paths` block.
 - **After a compaction or a resume:** read the plan's status line, the board, the audit log and `blocked.md` first. Then check `git worktree list` and the open subagents.
-- Commit these files on `b3` by path. Lead commits hold only `docs/`, plus `eval/questions/` for the C-5 import.
+- Commit these files on `b3` by path. Lead commits hold only `docs/`.
 
 ## How one branch moves
 
@@ -61,8 +61,7 @@ Before the first builder starts, push `b3` with `git push origin b3` and run `uv
 - **Data:** Builders never write under `data/`. Each new worktree's `data/manifest.json` links to this tree's. Start no subagent while `scripts/live/regenerate_data.py` runs, because it rewrites the manifest in place.
 - **Command shapes:** One command per call, with no `;`, `&&`, `|`, loops, `$()`, `$?` or shell variables. The tool result shows `Exit code N` on a failure, so never add `echo`. Use the Grep tool for context lines and counts, `git show <ref>:<path>` for another ref and `jq` for JSON. For processes use `ps -o pid,ppid,etime,stat,command`, with `-p <pids>` if you need it.
 - **Docker:** One container at a time, only after B1 ends and `docker ps` shows none.
-- **Live steps:** One at a time, except C-1 beside C-2. Run only the fixed live scripts, from this worktree, on `b3`. The guard hook blocks them until the B1 done marker exists.
-- **Live script bodies:** When a merge brings in a live script body, record its hash from `shasum -a 256 scripts/live/<name>.py` in the audit log. A later branch that changes a merged body is allowed with a reviewer's APPROVED and the new body hash in the audit log.
+- **Live steps:** B2 benchmark duty, not part of B3. See `docs/plans/b3-plan.md`.
 
 ## Waiting
 
@@ -72,31 +71,22 @@ Before the first builder starts, push `b3` with `git push origin b3` and run `uv
 
 ## Questions track
 
-- **Author view:** `uv run python scripts/b2/worktree.py author < /dev/null` builds `~/projects/neo4j-field/semantic-pharma-b3-wp/author-view` as a plain copied folder with only the business spec, the data dictionary, the author examples, the data, `duck.py` and `check_questions.py`. Rebuild it after B-3 merges and after each data change.
-- **Claude half:** Start a `question-author` subagent for the Claude half and a `key-checker` subagent to key the GPT half. They work only in the author view and their own sealed subfolder.
-- **Run the halves together:** Start each Claude run and its Codex pair in the same turn, so neither model waits on the other: the `question-author` with the Codex `author` run, the `key-checker` with the Codex `key` run, and each revision or rekey on one half with the other half's run when both are due. Keying still starts only after both halves, the trap notes and the generator change are done, so both keys run on planted data.
-- **Trap rerun:** After the generator change merges and before keying, rebuild the author view first, because `<CHECK_CMD>` and `duck.py` read its copied data. Then run the validator's rerun mode on each author folder in the sealed area: the `<CHECK_CMD>` shape from the `question-author` agent file, with `--rerun` before the folder and `< /dev/null` after it. It prints only ids with pass or fail. Mark each passing `needs_trap` key `final`. A trap that did not plant, a `final` key whose output changed and a misreading that now gives the key go back to the author like a key mismatch, in the revision run after the key comparison. Keying does not wait for them.
-- **Dropped dev questions:** Mark a dropped dev question `dropped: true` in its file and log the drop in the audit log. Nobody replaces it.
-- **Codex budget:** 1 authoring run, 4 revision runs, 2 keying runs and 3 rekey runs. Each run gets 2 attempts, so a retry reuses the same brief. The script refuses a third attempt and a run past the budget with exit 3. Log each run in the audit log.
-- **Codex exit codes:** Exit 0 is the only success. It means Codex exited 0, wrote a final message and the question validator passed on the folder. Exit 6 means the validator failed, and exit 4 means an empty final message. Both are failed attempts. Exit 5 is the Codex login renewal hard limit: `codex login status` failed or took over 120 s, before the run or on the recheck after a run that exited with neither 0 nor 124. It uses no attempt and never starts the Claude fallback. The script already wrote it to the watcher log, so copy that line into `blocked.md`. Only the user can sign in again, so only the user clears it. Pause the GPT half and work around it until the user renews the login. Exit 2 is a refusal before the run: bad input, a failed `codex --version` call or a missing question validator. A missing question validator or author venv means the author view is not built, so build it and run the script again.
-- **Fallback:** If Codex authoring fails twice on the model side, the `question-author` writes the whole GPT half again, all 24 questions. Codex still keys those questions if its keying runs work. Only if they fail twice too does a fresh `key-checker` key them, so those keys are same-model keys. Each question's author and key fields record who did it, and the audit log records the switch. Have it write them in `gpt-fallback/` in its sealed folder, laid out like `author/`, with the GPT id prefix and `author: Claude`, and have it do their revisions. The validator checks that folder against the GPT column with the same check command. From then on treat `gpt-fallback/` as the GPT half's `author/` folder, for the trap notes, the pre-pilot snapshot, rerun mode and the report. Set Codex's failed `author/` files aside unused. Codex has no allowed read of the `question-author` folder, and the read check flags any read there. A Codex keying or rekey run that fails twice sends only that batch to a fresh `key-checker`. The author files stay as they are, and those keys are same-model keys too.
-- **Cross-keying:** Copy only the question text into the other checker's folder, as its inbox. Use the Write tool, never a shell copy of a whole file. No checker sees the other's SQL or route key until both keys exist. Settle each `w_answerable` and route key disagreement yourself and log the reason.
+- **Question authoring and keying:** B2 benchmark duty, not part of B3. See `docs/plans/b3-plan.md`.
 
 ## Stages
 
-- **Checkpoint:** About every 5 hours, when no merge is half done, write `docs/b3/stages/stage-<name>.md`, with a name such as O2 or L5, and commit it on `b3`. It lists what merged, what is in flight, spend against each cap, the open `blocked.md` entries and the next stage's planned work. It also gives four counts for the stage, from the builder reports: fast check exit 3s, denied calls, fix rounds and builder `git merge b3` commits. It holds no question text, keys or SQL. Push `b3` and wait for its run with `ci_wait.py` as in step 7, because a stage file push also runs full mypy. Then go on with the next stage. Running work goes on across a checkpoint.
+- **Checkpoint:** About every 5 hours, when no merge is half done, write `docs/b3/stages/stage-<name>.md`, with a name such as O2 or L5, and commit it on `b3`. It lists what merged, what is in flight, the open `blocked.md` entries and the next stage's planned work. It also gives four counts for the stage, from the builder reports: fast check exit 3s, denied calls, fix rounds and builder `git merge b3` commits. It holds no question text, keys or SQL. Push `b3` and wait for its run with `ci_wait.py` as in step 7, because a stage file push also runs full mypy. Then go on with the next stage. Running work goes on across a checkpoint.
 - **Stage mypy:** Full mypy runs only in the stage mypy job. If that job is red, brief one fix branch for the type errors from its log before any other code merges. It needs no `blocked.md` entry. The brief tells the builder to run `uv run mypy < /dev/null` after the fast check and put its last line in the report, and the reviewer checks that line. After the fix merges, add a line to the stage file that names it and push `b3`, which runs full mypy again.
 - **Stop only to wait:** Stop only when every track left is Blocked on a `blocked.md` entry that needs the operator. Write a stage report, push it and wait for `ci_wait.py` as at a checkpoint, then write its name to `runs-local/b3/stage-stop` with the Write tool and stop. The watcher logs it and leaves you alone. The operator answers and runs `launch.py next`, which removes the marker and sends you the kickoff. Read the board, the audit log, `blocked.md` and the last stage report first.
-- **Arm runs:** Never split a question's arm runs.
-- **Caps:** A stage changes no cap. Each cap holds per phase or section across stages.
+- **Arm runs and caps:** B2 benchmark duty, not part of B3. See `docs/plans/b3-plan.md`.
 
 ## Lead autonomy
 
-The lead decides every block itself, logs the call on the board, and carries on. It stops only for: spend over a cap; a new dependency or a live action not on the approved list; warehouse 1ad956697a680c71; secrets; sealed eval questions; a deploy not on the approved list, or any teardown; Codex login renewal; and editing pinned files. After a config fix it may retry a failed live step once, within the cap.
+The lead decides every block itself, logs the call on the board, and carries on. It stops only for: spend over a cap; a new dependency or a live action not on the approved list; warehouse 1ad956697a680c71; secrets; sealed eval questions; a deploy not on the approved list, or any teardown; Codex login renewal; and editing pinned files.
 
 ## Stop rules
 
-Stop a track and write one `blocked.md` entry only for a stop listed under Lead autonomy. Decide everything else, such as a ceiling or a floor in the pilot, a failed P0, section or live step, or a review still open after 2 fix rounds, and log the call on the board. A stopped track does not stop the others.
+Stop a track and write one `blocked.md` entry only for a stop listed under Lead autonomy. Decide everything else, such as a review still open after 2 fix rounds, and log the call on the board. A stopped track does not stop the others.
 
 ## How to decide
 

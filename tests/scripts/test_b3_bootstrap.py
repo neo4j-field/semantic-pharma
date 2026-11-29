@@ -447,6 +447,38 @@ def test_the_lead_files_name_the_b3_records(rel: str) -> None:
     assert re.findall(records, text) == []
 
 
+def test_the_b3_persona_drops_the_b2_benchmark_duties() -> None:
+    lead = (_ROOT / ".claude/personas/lead.md").read_text()
+    for duty in (
+        "Codex run",
+        "Codex budget",
+        "Codex exit codes",
+        "Cross-keying",
+        "Trap rerun",
+        "C-5 import",
+        "Live script bodies",
+        "retry a failed live step",
+        "in the pilot",
+        "a failed P0",
+        "spend against each cap",
+        "arm runs",
+        "A stage changes no cap",
+    ):
+        assert duty not in lead, duty
+    pointer = "B2 benchmark duty, not part of B3. See `docs/plans/b3-plan.md`."
+    assert lead.count(pointer) == 3
+    for kept in (
+        "## Your records",
+        "1. **Brief:**",
+        "5. **Review:**",
+        "7. **Merge:**",
+        "`git merge --no-ff <sha>` on `b3`, with the checked SHA",
+        "**Stop only to wait:**",
+        "Stop a track and write one `blocked.md` entry",
+    ):
+        assert kept in lead, kept
+
+
 def test_the_agent_files_name_b3_and_run_no_codex_script() -> None:
     claude = (_ROOT / "CLAUDE.md").read_text()
     assert "codex-run.sh" not in claude
