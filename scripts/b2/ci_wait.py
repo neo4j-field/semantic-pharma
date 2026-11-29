@@ -46,7 +46,7 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 LOG = Path.home() / "projects/neo4j-field/semantic-pharma-b3-scratch/ci_wait.log"
-WORKFLOW = "b2.yml"
+WORKFLOW = "b3.yml"
 POLL_S = 30
 FIND_S = 180
 DEADLINE_S = 2700

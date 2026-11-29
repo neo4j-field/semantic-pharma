@@ -7,8 +7,10 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
+import yaml
 
 _REPO = Path(__file__).resolve().parents[2]
+_WORKFLOW = _REPO / ".github" / "workflows" / "b3.yml"
 
 
 def _load(name: str) -> ModuleType:
@@ -23,6 +25,7 @@ def _load(name: str) -> ModuleType:
 
 
 cm = _load("ci_mode")
+fc = _load("fast_checks")
 SCRIPT = "scripts/b2/watcher.py"
 TEST = "tests/scripts/test_b2_watcher.py"
 ON_DISK = {SCRIPT, TEST, "scripts/b2/spec_docs.py", "tests/scripts/test_spec_docs.py"}
@@ -99,3 +102,29 @@ def test_main_diffs_against_the_b3_merge_base(
     assert cm.main(["op/b3-x"]) == 0
     assert capsys.readouterr().out == "mode=docs\nscript=\ntest=\n"
     assert cm.main([]) == 2
+
+
+def test_b3_yml_runs_for_b3_and_picks_one_mode() -> None:
+    workflow = yaml.safe_load(_WORKFLOW.read_text())
+    # YAML reads the bare key `on` as True.
+    assert workflow[True]["push"]["branches"] == ["b3", "op/b3-**"]
+    assert "b2" not in str(workflow).replace("scripts/b2/", "")
+    jobs = workflow["jobs"]
+    mode = " ".join(str(s.get("run", "")) for s in jobs["mode"]["steps"])
+    assert "origin/b3:scripts/b2/ci_mode.py" in mode
+    assert "origin/b3 is missing" in mode
+    checks = " ".join(str(s.get("run", "")) for s in jobs["checks"]["steps"])
+    assert "fast_checks.py --no-pytest" in checks
+    assert "git branch -f b3 origin/b3" in checks
+    assert jobs["tests"]["if"] == "needs.mode.outputs.mode == 'full'"
+    assert jobs["light"]["if"] == "needs.mode.outputs.mode == 'light'"
+    shards = jobs["tests"]["strategy"]["matrix"]["shard"]
+    assert shards == list(range(fc.SHARD_COUNT))
+    for name in ("tests", "light"):
+        lead = Path(jobs[name]["defaults"]["run"]["working-directory"])
+        assert lead.parts[-3:] == ("projects", "neo4j-field", "semantic-pharma-b3")
+    light = " ".join(str(s.get("run", "")) for s in jobs["light"]["steps"])
+    assert "mypy ${{ needs.mode.outputs.script }}" in light
+    assert "pytest -q ${{ needs.mode.outputs.test }}" in light
+    assert jobs["mypy"]["if"] == "github.ref == 'refs/heads/b3'"
+    assert "docs/b3/stages" in str(jobs["mypy"]["steps"])

@@ -107,7 +107,7 @@ def test_green_after_the_run_appears_and_ends() -> None:
     assert len(logged) == 3
     listed = gh.calls[0]
     assert listed[listed.index("--commit") + 1] == SHA
-    assert listed[listed.index("--workflow") + 1] == "b2.yml"
+    assert listed[listed.index("--workflow") + 1] == "b3.yml"
 
 
 def test_red_names_failed_jobs_and_tails_their_logs() -> None:
