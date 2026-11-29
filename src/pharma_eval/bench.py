@@ -8,7 +8,7 @@ phases. run runs the first section, in plan order, with a pending run, under
 eval/results/<phase>/, and prints "section done: <phase> <section>" last, or "plan
 done" when no run is pending. A run is exhausted when all 1 + infra_retries attempts
 failed on infra. Only --resume reruns it, with its section's unfinished runs. The
-records that call writes are capped at RESERVE_USD and alone count for its infra stop.
+records that call writes alone count for its stops, and RESERVE_USD is its cap.
 A cap stop exits 4 and an infra stop 3, per section, with the stop line last. Both
 commands load the plan's harness file, so its manifest pins its model.
 """
@@ -46,8 +46,8 @@ def _run_phase(
             cli.print_record(record)
         records.extend(new)
         mine = records[old:] if resume else records
-        spare = resume and plans.cap_stop(reserve, mine, place)
-        if line := plans.cap_stop(phase, records, place) or spare:
+        cap, spent = (reserve, mine) if resume else (phase, records)
+        if line := plans.cap_stop(cap, spent, place):
             raise PhaseStopError(line, EXIT_CAP)
         if line := plans.infra_stop(len(section), mine, attempts, place):
             raise PhaseStopError(line, EXIT_INFRA)
