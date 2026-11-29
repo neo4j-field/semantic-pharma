@@ -279,8 +279,7 @@ Go = tuple[str, Edit, str]  # phase, edit, the rule that fails
 def _report_args(
     d: Path, strict: Strict, phase: str = "p0", edit: Edit = lambda r, x: (r, x)
 ) -> list[str]:
-    """Scores, schemas, a plan of W and N on Q1 and Q2 and its $0.30 runs in both
-    sections, edited. The plan's phase p9 has no records."""
+    """Scores, schemas, a plan of W and N on Q1 and Q2 and its $0.30 runs, edited."""
     with (d / "scores.csv").open("w", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(records.SCORES_COLUMNS))
         writer.writeheader()
@@ -296,7 +295,7 @@ def _report_args(
     doc = {"manifest": str(d / "m.json"), "holdout_dir": "h", "phases": phases}
     doc |= {"questions": [str(common.DEFAULT_QUESTIONS)], "holdout_questions": []}
     (plan := d / "plan.yaml").write_text(yaml.safe_dump(doc))
-    planned = [f"{phase}_{a}_{q}_r{n}" for n in "12" for q in ("Q1", "Q2") for a in "WN"]
+    planned = [f"{phase}_{a}_Q{q}_r{n}" for n in "12" for q in "12" for a in "WN"]
     done = {"batch": phase, "manifest_hash": sha256(b"{}").hexdigest(), "cost_usd": 0.3}
     row = {"values": {}, "failed": [], "calls": 1, "usage": {}}
     runs = [replace(_record(i), **done, replicate=int(i[-1])) for i in planned]
@@ -352,55 +351,37 @@ def _infra(*places: int) -> Edit:
 HARNESS = HarnessConfig(prices=Prices(1.0, 0, 0, 0), infra_retries=1)
 USAGE = {"usage": {"input_tokens": 100_000}}  # $0.10 at the fake $1 per million
 GO: list[Go] = [("p0", lambda r, x: (r, x), "")]
-GO += [("p0", _infra(0, 1), "G1"), ("p0", _infra(0, 0), "")]  # no resume; one passes
-GO += [("p0", _infra(0, 0, 0, 1), "G1"), ("p0", _infra(0, 0, 0, 0), "")]  # stops; two
-GO += [("p0", lambda r, x: (r[1:], x), "G2"), ("p0", lambda r, x: (r, x[1:]), "G3")]
-GO += [("p0", lambda r, x: ([replace(r[0], infra_error="d"), *r[1:]], x), "G2")]
-for p, g in [("p0", "G4"), ("b2a", "")]:
+GO += [("p0", lambda r, x: (r[:4], x), "b G2"), ("p0", _infra(0, 1), "a G1")]
+GO += [("p0", _infra(0, 0), ""), ("p0", _infra(0, 0, 0, 1), "a G1")]
+GO += [("p0", _infra(0, 0, 0, 0), ""), ("p0", lambda r, x: (r[1:], x), "a G2")]
+GO += [("p0", lambda r, x: (r, x[1:]), "a G3")]
+GO += [("p0", lambda r, x: ([replace(r[0], infra_error="d"), *r[1:]], x), "a G2")]
+for p, g in [("p0", "a G4"), ("b2a", "")]:
     GO += [(p, lambda r, x: (r, [e | USAGE for e in x[:4]] + x[4:]), g)]
-GO += [("p0", lambda r, x: ([replace(r[0], manifest_hash="x"), *r[1:]], x), "G6")]
+GO += [("p0", lambda r, x: ([replace(r[0], manifest_hash="x"), *r[1:]], x), "a G6")]
 
 
 @pytest.mark.parametrize("case", GO)
 def test_report_checks_the_go_rules(
     tmp_path: Path, monkeypatch: MonkeyPatch, capsys: CaptureFixture[str], case: Go
 ) -> None:
-    """Each section of the phase gets its rows, and phase p9, with no records, none.
-    Each broken case fails its rule alone in section a. There 2 infra attempts are the
-    limit for 4 runs, and two exhaust a run. A record of an exhausted run starts a
-    resume, and G1 reads the attempts from the last one on. The report is still whole.
-    Only p0 has G4, so b2a over $0.37 passes."""
+    """Both sections get rows, even with no records, and p9 with none at all gets none.
+    Each broken case fails one rule alone. 2 infra attempts are the limit for 4 runs,
+    and two exhaust a run, so its next record starts a resume. G1 reads the last one
+    on. The report is still whole. Only p0 has G4, so b2a over $0.37 passes."""
     phase, edit, failed = case
     monkeypatch.setattr(cli, "load_harness_config", lambda _path: HARNESS)
     code = score_main(_report_args(tmp_path, CALM, phase, edit))
     text = (tmp_path / "report.md").read_text()
     lines = _section(text, "Go rules").strip().splitlines()[2:]
     rules = ["G1", "G2", "G3", *(["G4"] * (phase == "p0")), "G6"]
-    want = [
-        [f"| {phase} {s}", r, "FAIL" if (s, r) == ("a", failed) else "PASS"]
-        for s in "ab"
-        for r in rules
-    ]
+    cells = [(s, r, f"{s} {r}" == failed) for s in "ab" for r in rules]
+    want = [[f"| {phase} {s}", r, "FAIL" if f else "PASS"] for s, r, f in cells]
     assert [line.split(" | ")[:3] for line in lines] == want
     assert all(line.endswith("|  |") == (" PASS " in line) for line in lines)
+    assert (f"| {report.NO_RECORDS} |" in text) == (failed == "b G2")
     err = [line.split(":")[0] for line in capsys.readouterr().err.splitlines()]
-    assert (code, err) == ((1, [f"{phase} a {failed}"]) if failed else (0, []))
-
-
-def test_go_rules_fail_g2_for_a_section_with_no_records(
-    tmp_path: Path, monkeypatch: MonkeyPatch, capsys: CaptureFixture[str]
-) -> None:
-    """Section b of p0 has no records, so its rows show and G2 fails there alone.
-    Phase p9 has no records at all, so it has no rows."""
-    monkeypatch.setattr(cli, "load_harness_config", lambda _path: HARNESS)
-    assert score_main(_report_args(tmp_path, CALM, edit=lambda r, x: (r[:4], x))) == 1
-    text = (tmp_path / "report.md").read_text()
-    lines = _section(text, "Go rules").strip().splitlines()[2:]
-    rules = ["G1", "G2", "G3", "G4", "G6"]
-    want = [[f"| p0 {s}", r, "PASS"] for s in "ab" for r in rules]
-    want[6] = ["| p0 b", "G2", "FAIL", f"{report.NO_RECORDS} |"]
-    assert [line.split(" | ")[:3 + (i == 6)] for i, line in enumerate(lines)] == want
-    assert capsys.readouterr().err == f"p0 b G2: {report.NO_RECORDS}\n"
+    assert (code, err) == ((1, [f"{phase} {failed}"]) if failed else (0, []))
 
 
 ZERO = [[0]] * 40

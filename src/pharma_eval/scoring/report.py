@@ -556,23 +556,21 @@ def _last_resume(records: list[RunRecord], attempts: int) -> list[RunRecord]:
     """The records from the last resume start on, or all of them. Only a resume reruns
     a run with ``attempts`` infra attempts, so its next record starts a resume."""
     start, failed = 0, Counter[str]()
-    for i, record in enumerate(records):
-        if failed[record.run_id] >= attempts:
+    for i, r in enumerate(records):
+        if failed[r.run_id] >= attempts:
             start, failed = i, Counter[str]()
-        failed[record.run_id] += record.infra_error is not None
+        failed[r.run_id] += r.infra_error is not None
     return records[start:]
 
 
 def go_rules(plan: Plan, d: Path, config: HarnessConfig) -> tuple[list[str], list[str]]:
-    """The go rules per section of each plan phase with records in d, and a line per
-    failed rule. The manifest hash is the sha256 of its bytes, as pharma-bench run
-    reads it.
+    """The go rules per section of each phase with records in d, and a line per failed
+    rule. The manifest hash is the sha256 of its bytes, as pharma-bench run reads it.
 
-    G1: no infra stop over the attempts from the last resume start on, in run order,
-    as pharma-bench run --resume checks it. G2: the section has records and every
+    G1: no infra stop over the attempts since the last resume, in run order. G2: every
     planned run has a finished record. G3: every run that needs extraction has its
-    extract row. G4, p0 only: the mean cost a run, with the priced extraction usage,
-    is at most $0.37. G6: every attempt records the manifest's hash.
+    extract row. G4, p0 only: the mean cost a run, with the priced extraction usage, is
+    at most $0.37. G6: every attempt records the manifest's hash.
     """
     records, finished = read_runs(path := d / "runs.jsonl"), finished_ids(path)
     extracts = scores.read_extracts(d / "extract.jsonl")
