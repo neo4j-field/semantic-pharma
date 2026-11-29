@@ -28,6 +28,7 @@ rules = _load("rules")
 
 _A = "Bash(gh workflow run b3.yml --ref b3)"
 _B = "Bash(uv run python scripts/b2/*)"
+_REFUSED = "rules refused: {tree}/.claude/settings.local.json: "
 
 
 def _settings(allow: list[str]) -> str:
@@ -65,7 +66,8 @@ def _settings(allow: list[str]) -> str:
         pytest.param(["O9"], [_A, _B], [], 2, "", "usage:", id="unknown stage"),
         pytest.param([], [_A, _B], [], 2, "", "usage:", id="no stage"),
         pytest.param(["O2", "O2"], [_A, _B], [], 2, "", "usage:", id="two args"),
-        pytest.param(["O2"], [_A, _B], "{", 1, "", "settings.local", id="bad json"),
+        pytest.param(["O2"], [_A, _B], "{", 1, "", _REFUSED, id="bad json"),
+        pytest.param(["O2"], [_A, _B], b"\xff{}", 1, "", _REFUSED, id="not utf-8"),
     ],
 )
 def test_main_prints_each_missing_rule(
@@ -74,7 +76,7 @@ def test_main_prints_each_missing_rule(
     capsys: pytest.CaptureFixture[str],
     argv: list[str],
     project: list[str],
-    local: list[str] | str | None,
+    local: list[str] | str | bytes | None,
     code: int,
     out: str,
     err: str,
@@ -90,12 +92,13 @@ def test_main_prints_each_missing_rule(
     (root / _CONFIG).write_text(yaml.safe_dump(data))
     (tree / ".claude" / "settings.json").write_text(_settings(project))
     if local is not None:
-        text = local if isinstance(local, str) else _settings(local)
-        (tree / ".claude" / "settings.local.json").write_text(text)
+        text = local if isinstance(local, str | bytes) else _settings(local)
+        raw = text if isinstance(text, bytes) else text.encode()
+        (tree / ".claude" / "settings.local.json").write_bytes(raw)
     before = sorted((tree / ".claude").iterdir())
     monkeypatch.setattr(rules, "ROOT", root)
     got = rules.main(argv)
     captured = capsys.readouterr()
     assert (got, captured.out) == (code, out), captured.err
-    assert err in captured.err, captured.err
+    assert err.format(tree=tree) in captured.err, captured.err
     assert sorted((tree / ".claude").iterdir()) == before, "no settings file written"
