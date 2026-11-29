@@ -131,8 +131,8 @@ def test_the_scores_step_names_unparsed_facts_and_counts_unparsed_sql(
     sent = [ExecutedStatement(Platform.DATABRICKS, s, "sp", "x", "agent") for s in sql]
     run = replace(_record("R1", infra=None if value else "x"), executed_sql=sent)
     extract, schema = Extraction({"n": value}, (), 1, Usage()), _schema([], EXTRA[-4])
-    found = {"Q1": (schema, None)}, {"R1": extract}, {}
-    [row] = write_scores(tmp_path / "s.csv", [run], *found)
+    found = {"Q1": (schema, None)}, {"R1": extract}
+    [row] = write_scores(tmp_path / "s.csv", [run], *found, {})
     err = capsys.readouterr().err.removesuffix("sql unparsed: 1 of 2 statements\n")
     assert (row["strict"], row["relaxed"], err) == want
 
