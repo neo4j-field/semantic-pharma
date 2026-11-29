@@ -48,6 +48,8 @@ TERRITORY = "pharma_demo.core.territory"
 PRODUCT = "pharma_demo.core.product"
 BOM = "supply_demo.dbo.bom"
 IC_ATTAINMENT = f"{METRICS_SCHEMA}.ic_attainment"
+UC_VALUES = ("MANAGED", "FOREIGN", "METRIC_VIEW", "STRING", "YES")
+MANAGED, FOREIGN, METRIC_VIEW, STRING, YES = UC_VALUES
 
 _REL = "table_catalog table_schema table_name"
 _TAG = "catalog_name schema_name table_name"
@@ -140,18 +142,18 @@ def uc(compiled: Path) -> UcExecutor:
     docs: dict[str, list[list[Any]]] = {}
     for t in meta["tables"]:
         parts, foreign = t["uc_name"].split("."), tools.is_foreign_object(t["uc_name"])
-        kind, comment = ("FOREIGN", None) if foreign else ("MANAGED", t["comment"])
+        kind, comment = (FOREIGN, None) if foreign else (MANAGED, t["comment"])
         rows["tables"].append((*parts, kind, comment))
         for i, (col, text) in enumerate(t["columns"].items(), 1):
             col_comment = None if foreign else text
-            rows["columns"].append((*parts, col, "STRING", col_comment, "YES", i))
+            rows["columns"].append((*parts, col, STRING, col_comment, YES, i))
         if foreign:
             doc_rows = [[None, t["comment"]], *map(list, t["columns"].items())]
             docs[tools.docs_sql(t["uc_name"])] = doc_rows
     for path in sorted((compiled / "metric_views").glob("*.yaml")):
         view = (*METRICS_SCHEMA.split("."), path.stem)
         text = path.read_text()
-        rows["tables"].append((*view, "METRIC_VIEW", yaml.safe_load(text)["comment"]))
+        rows["tables"].append((*view, METRIC_VIEW, yaml.safe_load(text)["comment"]))
         rows["views"].append((*view, text))
     tags = [(n, CERTIFICATION_TAG, v) for n, v in meta["certification"].items()]
     tags += [(n, k, v) for n, kv in meta["policy_tags"].items() for k, v in kv.items()]
@@ -293,29 +295,29 @@ def test_failed_statement_is_recorded() -> None:
 
 
 @pytest.mark.parametrize(
-    ("name", "tool_input"),
+    ("name", "tool_input", "match"),
     [
-        ("uc_shortest_bom_path", {"material_id": "RM-221"}),
-        ("uc_get_reference", {"set_name": 3}),
-        ("uc_check_policy", {"tables": "t", "role": "r", "purpose": "p"}),
-        ("uc_trace_supply_exposure", {"supplier_id": "S", "extra": 1}),
-        ("uc_describe", {"object": "core.account"}),
-        ("uc_describe", {"object": "a.b.c; DROP TABLE x"}),
-        ("uc_get_context", {"objects": []}),
-        ("uc_get_context", {"objects": [ACCOUNT] * 9}),
-        ("uc_get_context", {"objects": [ACCOUNT, "core.account"]}),
-        ("uc_get_context", {"objects": ["a.b.c; DROP TABLE x"]}),
-        ("uc_get_context", {"objects": ACCOUNT}),
-        ("uc_get_context", {"objects": [1]}),
-        ("uc_get_context", {"objects": [ACCOUNT]}),
+        ("uc_shortest_bom_path", {"material_id": "RM-221"}, ""),
+        ("uc_get_reference", {"set_name": 3}, ""),
+        ("uc_check_policy", {"tables": "t", "role": "r", "purpose": "p"}, ""),
+        ("uc_trace_supply_exposure", {"supplier_id": "S", "extra": 1}, ""),
+        ("uc_describe", {"object": "core.account"}, ""),
+        ("uc_describe", {"object": "a.b.c; DROP TABLE x"}, ""),
+        ("uc_get_context", {"objects": []}, "1 to 8"),
+        ("uc_get_context", {"objects": [ACCOUNT] * 9}, "1 to 8"),
+        ("uc_get_context", {"objects": [ACCOUNT, "core.account"]}, "full name"),
+        ("uc_get_context", {"objects": ["a.b.c; DROP TABLE x"]}, "full name"),
+        ("uc_get_context", {"objects": ACCOUNT}, "list of strings"),
+        ("uc_get_context", {"objects": [1]}, "list of strings"),
+        ("uc_get_context", {"objects": [ACCOUNT]}, "domain tags"),
     ],
 )
 def test_bad_input_returns_an_error_without_sql(
-    name: str, tool_input: dict[str, Any]
+    name: str, tool_input: dict[str, Any], match: str
 ) -> None:
     executor = FakeExecutor()
     out = tools.DatabricksTools(executor).handlers()[name](tool_input, Ctx())
-    assert out.error
+    assert out.error is not None and match in out.error, out.error
     assert out.result is None
     assert not executor.calls
     assert out.meta.sql == []
@@ -443,7 +445,7 @@ def test_uc_get_context_adds_no_knowledge(uc: UcExecutor) -> None:
     for edge in result["joins"]:
         assert set(edge.split(" = ")) <= {".".join(r[3:7]) for r in held[-1]}, edge
     rest = {k: v for k, v in result.items() if k != "joins"}
-    assert set(_strings(rest)) - known - set(objects) == set()
+    assert set(_strings(rest)) - known - set(objects) - set(UC_VALUES) == set()
 
 
 def test_tuned_arm_d_adds_only_uc_get_context() -> None:
