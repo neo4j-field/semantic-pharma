@@ -158,9 +158,11 @@ def test_phase_stops_at_its_cap(
 ) -> None:
     """The same check refuses a phase at its start and stops it while it runs."""
     reason = cap_stop(_plan(tmp_path).phases[0], _costs(*costs), 1)
-    assert (reason is not None) is stops
-    if reason is not None:
-        assert "\n" not in reason and "P0" in reason and "$25.00" in reason
+    if not stops:
+        assert reason is None
+    else:
+        assert reason is not None and "\n" not in reason
+        assert "P0" in reason and "$25.00" in reason
 
 
 def _attempts(*runs: str) -> list[RunRecord]:

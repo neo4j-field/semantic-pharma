@@ -93,18 +93,17 @@ def test_phases_run_in_order_and_a_rerun_starts_no_finished_run(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    p1 = PHASE | {"name": "P1", "sections": ["a", "b"]}
-    phases = [PHASE | {"questions": ["Q1", "Q2"]}, p1]
+    phases = [PHASE | {"sections": ["a", "b"]}, PHASE | {"name": "P1"}]
     monkeypatch.chdir(tmp_path)
     (tmp_path / "H").write_text("holdout: true\n" + QUESTIONS.read_text())
     plan = str(_plan(tmp_path, phases=phases, questions=[], holdout_questions=["H"]))
-    _fake_setup(root, tmp_path, monkeypatch, "oooo")
-    done = [f"section done: {s}" for s in ("P0 a", "P1 a", "P1 b")] + ["plan done"]
+    _fake_setup(root, tmp_path, monkeypatch, "ooo")
+    done = [f"section done: {s}" for s in ("P0 a", "P0 b", "P1 a")] + ["plan done"]
     for last in done:
         assert bench.main(["run", "--plan", plan]) == EXIT_OK
         assert capsys.readouterr().out.splitlines()[-1] == last
     runs = [read_runs(tmp_path / "results" / p / "runs.jsonl") for p in ("P0", "P1")]
-    assert [[r.final_answer for r in p] for p in runs] == [["1", "2"], ["3", "4"]]
+    assert [[r.final_answer for r in phase] for phase in runs] == [["1", "2"], ["3"]]
     assert {r.holdout for phase in runs for r in phase} == {True}
 
 
@@ -127,12 +126,11 @@ def test_a_phase_stops_at_its_cap_and_its_infra_limit(
     capsys: pytest.CaptureFixture[str],
     case: tuple[str, str, int, str, int],
 ) -> None:
-    """Earlier section a records, o for $1 and f for infra, count toward a's stops."""
+    """Earlier records, o for $1 and f for infra, count toward both stops."""
     earlier, letters, code, stop, new = case
     runs = tmp_path / "results/P0/runs.jsonl"
     for n, letter in enumerate(earlier, start=1):
-        infra = "InfraError: down" if letter == "f" else None
-        record = _record(f"P0_W_Q{n}_r1", infra=infra)
+        record = _record(f"P0_W_Q{n}_r1", infra="InfraError" if letter == "f" else None)
         append_run(runs, replace(record, cost_usd=float(letter == "o")))
     _fake_setup(root, tmp_path, monkeypatch, letters)
     p0 = {"sections": ["a", "b"], "questions": ["Q1", "Q2", "Q3", "Q4"], "cap_usd": 2}
