@@ -1,0 +1,140 @@
+# Brief: new-arms
+
+Branch `op/b3-new-arms`. Track: Phase 4, the "Harness code" item of `docs/plans/b3-plan.md`, for the arms in `docs/b3/benchmark-design.md`. The lead wrote this brief at 2026-11-29T19:35Z. **olliz gives it a quick design review before the builder starts.** The builder starts only after `uc-context` and `eval-budget-3` merge into `b3`.
+
+## Goal
+
+The harness runs B2's three arms, W, D and N. The B3 batch runs 7 arms on each model. This branch adds the other four as harness config and wiring:
+
+- **T:** tuned D;
+- **K:** knowledge only;
+- **G:** Genie only;
+- **R:** graph only.
+
+Each new arm then passes an offline dry run on both models. The scoring and report rows for the new hypotheses are a later brief, after seq reviews `docs/b3/preregistration.md`.
+
+## Acceptance rules
+
+1. **Arm ids:** `Arm` in `src/pharma_eval/records.py` gains `T`, `K`, `G` and `R`.
+   - The `arm` enum and its description in `contracts/results.schema.json` name all 7.
+   - A C4 record for each new arm validates, and the existing B2 record tests still pass unchanged.
+2. **The arms file:** `eval/config/arms.yaml` gets four new entries. Each has its own prompt name, because `_tool_paragraph` needs one arm per prompt name.
+   - **T:** prompt `databricks_tuned`, with arm D's tools in the same order, plus `uc_get_context`.
+   - **K:** prompt `knowledge`, with no tools of its own.
+   - **G:** prompt `genie`, with `genie_ask` only and `base_tools: false`.
+   - **R:** prompt `graph`, with N's three tools only and `base_tools: false`.
+   - **Tuned file:** `eval/config/tuned-d/arms.yaml` is removed, because T replaces it. The tuned test in `tests/pharma_semantic_databricks/test_tools.py` now checks that T's tools are D's tools plus `uc_get_context`, in the same order.
+   - **B2 arms unchanged:** The base-file sha256 pin in that test changes, because the file changes. In its place, the test pins the system prompt sha256 of W, D and N, each rendered from the new file, to constants taken at your `b3` base. The arms' prompts are what B2 ran, so they must not move.
+3. **No base tools for G and R:** `ArmConfig` gets `base_tools: bool = True`, read from `arms.yaml`.
+   - With `false`, `build_registry` registers only the arm's own tools, and the prompt's tool paragraph lists only them.
+   - `arm_services` adds `DATABRICKS_SQL` for the base tools only when the arm has them. So R needs no SQL service.
+   - **Test:** One table-driven test covers all 7 arms. It checks each registry's tool names and each arm's services.
+4. **K's knowledge text:** K's system prompt is W's prompt with one fixed header line and the knowledge text, placed after the tool paragraph and before the final answer block.
+   - **What the text holds:** It holds each YAML file that `load_knowledge()` reads, in sorted path order, each under a `# <file name>` line.
+   - **How it is made:** Each file is read with `yaml.safe_load` and written back with `yaml.safe_dump(sort_keys=False)`. This drops the comments. The keys `implementation_note` and `auditor_flags` are removed wherever they appear. The policy file says neither arm compiles or returns those keys, so the text holds only what both layers serve.
+   - **Hash:** K's records carry `layer_snapshot` = `"sha256:"` plus the sha256 of the text. The pre-registration names this hash.
+   - **Test:** It checks three things. Every policy `text` from `load_knowledge()` appears in K's prompt. No `implementation_note` or `auditor_flags` value appears. Two renders give the same hash.
+5. **K is fenced like W:** `auditor_flags.arms` in `semantic/shared/knowledge/policies.yaml` becomes `[W, N, K]`. K's `run_sql` then refuses the semantic catalog, as W's does.
+   - **Test:** The test runs K's `run_sql` on a statement that names the semantic catalog and checks that it is refused.
+   - **No layer change:** This is the only knowledge edit. See Report.
+6. **Per-arm setup:** Two named frozensets go in `records.py`: `DATABRICKS_LAYER_ARMS = {D, T, G}` and `NEO4J_ARMS = {N, R}`. They replace each `is Arm.DATABRICKS`, `in arms` and `is Arm.NEO4J` check in `src/pharma_eval/agent/cli.py` and `runner.py`. That covers:
+   - the governance check;
+   - `configure_arm_d`;
+   - the all-roles `DATABRICKS_SQL` need;
+   - the Neo4j graph and its need;
+   - which arms record the D layer snapshot.
+   K records its knowledge hash. W, N and R record `"none"`.
+   - **Test:** One table-driven test covers all 7 arms. It checks `run_needs` and each arm's `layer_snapshot`.
+7. **Offline dry run on both models:** `pharma-eval dry-run` gains `--harness`, a path that defaults to `<config-dir>/harness.yaml`. It mirrors `Plan.harness` and is the one new option. `--arms` takes every `Arm` value.
+   - **Test:** The test runs the dry run for all 7 arms twice, once with `eval/config/harness.yaml` and once with `eval/config/sonnet/harness.yaml`. Each run must write 7 valid C4 records, and each record's `model` must be the model in its harness file.
+
+## Paths
+
+```paths
+src/pharma_eval/records.py
+src/pharma_eval/agent/config.py
+src/pharma_eval/agent/arm_tools.py
+src/pharma_eval/agent/prompts.py
+src/pharma_eval/agent/cli.py
+src/pharma_eval/agent/cli_options.py
+src/pharma_eval/agent/runner.py
+contracts/results.schema.json
+eval/config/arms.yaml
+eval/config/tuned-d/arms.yaml
+semantic/shared/knowledge/policies.yaml
+tests/pharma_eval/test_new_arms.py
+tests/pharma_semantic_databricks/test_tools.py
+```
+
+## Docs
+
+- **Header comment:** The header comment of `eval/config/arms.yaml` names the 7 arms and `base_tools` in one line each.
+- **Docstring:** The `prompts.py` module docstring gets one sentence on K's knowledge text.
+
+## Checks
+
+- `timeout 900 uv run pytest tests/pharma_eval/test_new_arms.py tests/pharma_eval/test_tools.py tests/pharma_eval/test_policy_fairness.py tests/pharma_eval/test_loop_runner.py tests/pharma_semantic_databricks/test_tools.py < /dev/null`.
+- The fast check, `uv run python scripts/b2/fast_checks.py < /dev/null`, must say CLEAN. Exit 3 means no slot came free, so run it again.
+- Push `op/b3-new-arms` with `git push origin op/b3-new-arms`. Then run `uv run python scripts/b2/ci_wait.py op/b3-new-arms <full tip SHA> --worktree <your worktree> < /dev/null` in the background.
+
+## Report
+
+- **No layer change, proven:** Run `compile_all` for the D layer and the N layer once on your `b3` base and once on your tip, each into folders in scratch. Diff them once. State that the output is byte-identical. If it is not, stop and report, because the `policies.yaml` edit must not reach either layer.
+- **Lines:** Give the `eval` source and test counts, and the test ratio, from the fast check.
+- **K's text:** Give the text's size in characters and its hash. Give no part of the text itself.
+
+## Budget
+
+size estimate: 260 changed lines.
+
+| Part | Estimate | With the 25% margin |
+|---|---|---|
+| `eval` source: the enum and arm sets +8, `base_tools` +5, K's text and prompt +20, the per-arm setup +15, `--harness` +4 | +52 | +65 |
+| `eval` tests: rules 1 to 7, each table-driven | +62 | +78 |
+| `semantic` tests: the moved tuned test and the prompt pins, warn-only | +15 | +20 |
+| YAML and JSON, not counted | +40 | +40 |
+
+- **Budget:** `eval-budget-3` raises the `eval` budget for this branch only. Source must not pass the number it sets.
+- **Ratio:** The 1.2 test ratio applies. Keep the tests table-driven. If the ratio still fails, do not cut tests to fit. Report the counts, and the lead takes them to olliz.
+
+## Rulings already made
+
+- **One arms file:** All 7 arms live in `eval/config/arms.yaml`, so one `--config-dir` dry run covers them. The W, D and N prompt pins in rule 2 keep B2's arms as they were. This is the lead's call. olliz reviews it.
+- **Arm letters:** The new arms are `T`, `K`, `G` and `R`, so run ids keep one letter for each arm.
+- **Same prompt base:** All 7 arms use B2's `BASE_TEMPLATE` and final answer block, as the design file says. G and R get no new prompt wording beyond their tool paragraph.
+- **The lead's call on K's layer snapshot:** It reuses `layer_snapshot`, so the hash needs no new record field.
+- **K and the open gaps:** K's text is the whole knowledge. Neither layer serves the 16 `open_gaps` pairs in the item parity file yet. `knowledge-gaps`, backlog item 19, fixes that after this branch and before the scored batch, so K's text then matches what both layers hold. Do not filter K's text for the gaps.
+- **Out of scope:** These belong to later briefs:
+  - the scoring and report rows;
+  - the arm mapping in `pharma_eval.scoring` (`context.py`, `route.py`, `scoring_files.py`, `report.py`);
+  - plan files for the batch;
+  - any live dry run.
+  The archived B2 scoring replay must still match, and it does, because scoring does not change here.
+- **Offline only:** There are no live calls, no layer changes, no redeploy and no live dry run.
+- **No new dependency:** If one seems needed, stop. That is a hard limit.
+- **Merging b3:** Do not `git merge b3` unless the lead asks. `git fetch` is denied, so a merge always uses the local ref: `git merge b3`.
+
+## Key requirements
+
+- **Keep the plan current:** Only the lead edits the plan, `docs/plans/b3-plan.md`, so never edit it. If the work needs more or less than this brief says, stop and say so in your report, because that changes the scope.
+- **Keep the implementation simple and in scope:** This brief is the whole scope. Write the least code that meets its acceptance rules. Give each acceptance rule one test, and put the edge cases of one rule in one table-driven test. Add no option, flag, setting or process code this brief does not name. Write the failing tests first and commit them before the code.
+
+## Hard limits
+
+- **Offline only:** No live calls, paid calls, deploys, grants, Genie use, warehouse use, AI Gateway calls, Codex calls or Aura resets.
+- **Secrets:** Never read or name `.env`, `.envrc`, `~/.databrickscfg`, `$PHARMA_SECRETS_DIR` or `~/.config/semantic-pharma`.
+- **Tests:** No Docker tests, because the full suite runs in CI. Keep the load light, and run only the test files named above.
+- **B2 and MAIN:** Never write to, commit in, or run git or tmux against the B2 tree, the main checkout, `main`, `b2`, `b2-start` or the B2 sessions. Never read B2's sealed folder, question files, answer keys or run records, the B3 sealed area, or `semantic-pharma-b3-scratch/`.
+- **Data:** Never write under `data/`.
+- **Git:** Never write under `.git/info`, change shared git config or start a git gc. Never force-push, and push only `op/b3-new-arms`. Stage by path.
+- **Warehouse:** `1ad956697a680c71` is never touched.
+- **Guard:** The guard refuses a bare `eval` path argument, so use a full path such as `eval/config/arms.yaml`. A denied command is a finding. Report it, and do not retry it another way.
+
+## No stalls
+
+- End every script or long command with `< /dev/null`. A stray prompt then gets end of input and exits.
+- Wrap every run that can take more than a minute in `timeout`, for example `timeout 900 uv run pytest tests/pharma_eval < /dev/null`. Exit code 124 means the run timed out. Report it.
+- Start shell scripts with `set -euo pipefail`.
+- Never prompt. The launch env sets `GIT_EDITOR=true`, `PAGER=cat`, `GIT_TERMINAL_PROMPT=0` and no gpg signing. Use `-y` flags where a tool asks.
+- Run and probe scripts write one line per step to a log file in scratch. If a background run's log gains no line for 10 minutes, check it with `ps -o pid,etime,stat,command`, stop it, and report.
+- Poll GitHub at most once every 60 seconds. `ci_wait.py` already does.

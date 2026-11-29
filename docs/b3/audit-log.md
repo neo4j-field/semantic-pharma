@@ -94,6 +94,19 @@
 - 2026-11-29T16:32Z toq's ruling at about 17:00Z, on the user's word via daz: no dialogs from any agent. Design, scope and review questions are settled with toq and olliz. Items only the user decides are logged in `blocked.md` or plan section 8, and never asked about. Fix 1's brief and size estimate go in plan section 8 under "### toq". B3 reaches a clean stop before the laptop goes offline late tonight.
 - 2026-11-29T16:37Z Fix 1's brief, `docs/b3/briefs/uc-context.md`, is written, not started. It is logged in plan section 8 under "### toq" for the user's go. The size is 160 changed lines, +70/+90 in `semantic`. Two rulings for toq and olliz come first: the `semantic` source budget, at about 11756 against 5100, where any rise fails; and object input against question input. Correction: fix 1 is in `semantic`, not `eval`.
 - 2026-11-29T17:44Z olliz's `semantic` budget ruling, via toq: GO, +100 source lines for `uc-context` only. The raise sets the source number to the `b3` count plus 100, with tests warn-only. Any later growth cuts lines or comes back for a ruling. It lands on its own branch, `op/b3-semantic-budget`, because `eval-budget-2` was already pushed. `uc-context` rev 3 answers olliz's MUST and 3 SHOULDs.
+- 2026-11-29T19:39Z Backlog fixes, under toq's order:
+  - **Item 12 closed, no branch:** `.gitignore` already ignores all of `/eval/results/`.
+  - **Item 24 closed in a lead docs pass:** The runbook's scoring procedure now says where each command reads holdout questions. A new step 6 runs `holdout-audit`.
+  - **Still open:** Item 19, the six knowledge gaps, is the only open backlog fix with code. Item 33 is lead docs work.
+- 2026-11-29T19:36Z The `new-arms` and `eval-budget-3` briefs went to olliz on the board. `b3` CI on `23f64ee0` is green.
+- 2026-11-29T19:22Z toq, changing the offline time: the user now says about 8 PM MST, which is 03:00Z on 2026-11-30. This replaces 22:00Z.
+  - **New cutoffs:** New builders may start until 01:00Z, and fix rounds until 02:00Z. 02:00Z to 03:00Z is the stage-end full run and the stage file. Every other clean-stop rule stays.
+  - **The extra time goes to Phase 4, in plan order:** finish `uc-context`, then the design file, the pre-registration draft, the briefs for the new arms' harness code, and the open backlog fixes.
+  - **Question-pool authoring:** It starts only if the author and key-check runs can finish and be committed before 02:00Z. Otherwise the whole pool waits for the next session, and it is never started half-way.
+- 2026-11-29T19:20Z toq: the user confirms the offline time is about 22:00Z, so the clean-stop plan stands.
+  - **Cutoffs:** No new builder after 20:00Z, and no fix round after 21:00Z. 21:00Z to 22:00Z is the stage-end full run and the stage file.
+  - **Order:** `uc-context` comes first before 20:00Z.
+  - **After 20:00Z:** Lead-only docs work, such as the design file and pre-registration drafts, may go on until 21:00Z if it is committed and pushed.
 - 2026-11-29T19:12Z olliz's rulings, via toq:
   - **`semantic-budget`:** GO, pre-approved, folded to 11857. 11859 is allowed if the MUST needs it.
   - **`uc-context`:** A one-branch test ratio waiver at 1.53 for the DuckDB fixture, with 440 lines accepted.
@@ -108,6 +121,22 @@
 - 2026-11-29T17:44Z GQ17: toq held all authoring and key-check runs, then lifted the hold once the rule was in all three Part 2 copies (`6a3546da`, `33485cd6`). No run was out during the hold.
 
 ## Later
+
+- 2026-11-29T19:39Z The runbook's scoring step 1 runs `pharma-score grade`, but `pharma-score` has no `grade` command now. `extract` replaced it. The step needs a rewrite in a later docs pass. Done 20:10Z, on toq's go for Later docs work: step 1, the `extract.jsonl` row in "What lands where" and the scoring intro now match `cli.py`, including the cap stop with exit 4. Still stale: step 1 of "Check the harness offline" passes `--questions` to `grade` and `scores` for a DEV batch, and neither takes it now.
+
+- 2026-11-29T19:31Z `uc-context` review round 2 at `3e681e8a`, Later:
+  - Databricks sorts NULLs first and DuckDB sorts them last. So when the row cap cuts, live runs cut the objects that sort last. The tuned arm's dry run checks this, along with the `METRIC_VIEW` spelling.
+  - The empty domain tag set raises `ToolInputError`, which is really a setup error. Its message names neither the knowledge dir nor the env.
+  - The test fixture reads constraints from `20_constraints.sql` with a regex, though the file already imports `join_edges`.
+  - olliz's byte-identical check covered `describe_sql` only. The `uc_describe` refactor into `_docs` passes its unchanged tests.
+- 2026-11-29T19:28Z From the design file: a read-only graph query tool for arm R, so the graph-only arm can answer more than the graph's own knowledge. It is new tool code that the plan does not name.
+- 2026-11-29T19:24Z `uc-context` review round 1, Later:
+  - `UcContext` has a fourth field, `truncated`, which the brief does not name. It covers the 200-row `ROW_LIMIT` that 8 objects can hit. The lead keeps it.
+  - `configure()` loads knowledge from the cwd-relative `DEFAULT_KNOWLEDGE_DIR`, as the brief said. So arm D, untuned included, fails to set up outside the repo root, and `REPO_KNOWLEDGE_DIR` exists for that case.
+  - Eight objects share one 200-row cap, and objects that sort late lose rows first. The live dry run should check this.
+  - `test_uc_context_is_a_frozen_dataclass` checks behavior only in its `truncated` assertion.
+  - Whether Databricks spells `table_type` as `METRIC_VIEW` is a live check for After B3.
+- 2026-11-29T19:19Z From `uc-context`: `ci_wait.py` always runs the return check on `op/b3-` branches and needs a CLEAN `.fast-checks.txt`. A branch under a gate waiver, such as olliz's test ratio waiver, can never pass it or use it to wait on CI. The lead checks those by hand. `gh run watch` is not on the lead's allow list.
 
 - `route-metric-views` review, Later: the map check test builds its expected map through `route._tables`, which already applies the committed map, so a view whose source reads another view would check partly against itself. No view does that today. The `ConfigError` for a missing or bad map file has no test. The guard refuses a `git diff` with a bare `eval` path filter.
 - `context-cost` review, Later: `context.run_cost` repeats the price arithmetic in `agent/cost.py` `cost_usd`, split into parts. `context.price_tables` lets a later `harness.yaml` silently replace an earlier one for the same model. Today the two files hold different models. The guard also refuses a `git grep` whose pattern holds `eval`.

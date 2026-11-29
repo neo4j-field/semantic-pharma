@@ -9,7 +9,7 @@
 | op/b3-drift-sections | Phase 3, backlog 34 | docs/b3/briefs/drift-sections.md | src/pharma_eval/scoring/report.py; tests/pharma_eval/test_scores_report.py; docs/evaluation.md | Merged as `9e074f8c`. APPROVED at 3418a9b0, nit pass APPROVED at e3543b22, CI 46288854345 green. Worktrees removed, branch deleted | e3543b22 | 1 |
 | op/b3-eval-budget-2 | Phase 3, budget for the four branches | docs/b3/briefs/eval-budget-2.md | scripts/b2/fast_checks.py; tests/scripts/test_b2_fast_checks.py | Merged as `a849a01d` on olliz's go. APPROVED at 9d39f878, merged tip c758093e, CI 46291367253 green. Worktrees removed, branch deleted | c758093e | 0 |
 | op/b3-semantic-budget | Phase 4, fix 1 budget | docs/b3/briefs/semantic-budget.md | scripts/b2/fast_checks.py; tests/scripts/test_b2_fast_checks.py | Merged as `c659f5e2` at 19:17Z on olliz's pre-approved GO, at tip b4e3d380 with `(11858, 3450)`, CI 46299761691 green. The three-dot diff was the two lines. Worktree removed, branch deleted. Before that, APPROVED at 1724a415, no findings. At 19:10Z, on toq's ask, it merged `b3` into the branch as `9d4677fd`. The return check with `--reviewed 1724a415` is ok and CI 46299328971 is green. Builder counts: 2 denied calls, both read-only git plumbing during the count. olliz's merge GO (19:12Z) is pre-approved and waits on the fold to 11857 or 11859, after the `uc-context` count | 9d4677fd | 0 |
-| op/b3-uc-context | Phase 4, fix 1 | docs/b3/briefs/uc-context.md | src/pharma_semantic/databricks/tools.py; src/pharma_semantic/shared/tool_contract.py; eval/config/tuned-d/arms.yaml; tests/pharma_semantic_databricks/test_tools.py | At 3d02df28, not pushed: `semantic` source exactly +100, 440 changed lines. The cuts that lose no coverage are made. Fails only the test ratio, 224 test lines for 146 source lines (1.53) against a cap of 1.2, plus the `semantic` budget until semantic-budget merges. The ratio and `minItems` wait on olliz through toq. Merges after semantic-budget | 3d02df28 | 0 |
+| op/b3-uc-context | Phase 4, fix 1 | docs/b3/briefs/uc-context.md | src/pharma_semantic/databricks/tools.py; src/pharma_semantic/shared/tool_contract.py; eval/config/tuned-d/arms.yaml; tests/pharma_semantic_databricks/test_tools.py | Fix round 1. CHANGES REQUESTED at 4cc3533f, with one blocking finding and one nit, both sent to builder a459105f. CI 46300115564 failed only the waived ratio, at 226/148. Under olliz's 19:12Z rulings: budget 11858, a one-branch ratio waiver at 1.53, and the test growth from round 1 back to olliz | 3e681e8a | 1 |
 | op/b3-context-cost | Phase 3, backlog 28 (metrics 1 and 2) | docs/b3/briefs/context-cost.md | src/pharma_eval/scoring/context.py; src/pharma_eval/scoring/report.py; src/pharma_eval/scoring/cli.py; tests/fixtures/scoring/context/ Merged as `cba1cc64`. APPROVED at 2f967445 with no findings, CI 46294503792 green. +159/-6 source, +96 tests, +21 fixtures. Worktrees removed, branch deleted | 2f967445 | 0 |
 | op/b3-context-ratios | Phase 3, backlog 29 (metrics 7, 5 and 6) | docs/b3/briefs/context-ratios.md | src/pharma_eval/scoring/context.py; src/pharma_eval/scoring/report.py; tests/fixtures/scoring/context/ Merged as `fbd9f87c`. APPROVED at 1d21bfd1 with no findings, CI 46295683915 green. +61/-6 source, +69/-7 tests, +15/-6 fixtures, +3 docs. Worktrees removed, branch deleted | 1d21bfd1 | 0 |
 | op/b3-context-precision | Phase 3, backlog 30, 31 and 32 (metrics 3, 4 and 8) | docs/b3/briefs/context-precision.md | per its brief Merged as `b5d500e3`. APPROVED at 57965a78 with one nit; nit pass APPROVED at 593a4c01, CI 46297750974 green. Worktrees removed, branch deleted | 593a4c01 | 0 |
@@ -19,7 +19,12 @@ Totals after `drift-sections`, about 8196 `eval` source and 7536 tests, from the
 
 Totals at `43f99288`, from `wc -l`: `eval` source 8119 of 8330, tests 7450 of 7790. After the pair, about 8152 and 7480. After the `3579801b` pair, which added +42 source and +44 test lines in `eval`, about 8194 and 7524, with about 136 and 266 lines of headroom.
 
-**What is left, 17:24Z:** No builder or reviewer is out, and `b3` CI is green on `680f880f`. Nothing is runnable until olliz rules. `eval-budget-2` (tip `9d39f878`) waits for olliz's merge go, and the metric branches follow it. Fix 1 `uc-context` revision 3 and its `semantic-budget` branch wait for olliz's re-look (17:44Z). All three metric briefs are written: `context-cost` (17:28Z), `context-ratios` (17:34Z) and `context-precision` (17:38Z). They run in that order, since they share files, and the first starts as soon as the budget merges. No new builder starts after 20:00Z.
+**What is left, 19:20Z:**
+- **Merged:** `eval-budget-2`, the three metric branches, `stage-mypy-1` and `semantic-budget` (`c659f5e2`).
+- **In flight:** `uc-context` is the only open branch. Review round 1 at `4cc3533f` is CHANGES REQUESTED, and the builder has the fix. CI 46300115564 failed only the waived ratio line. The merge needs the fixed tip, a fresh APPROVED, and olliz's ruling on the test growth.
+- **Clean stop (toq, 19:22Z, replaces 19:20Z):** The offline time is about 03:00Z on 2026-11-30. New builders may start until 01:00Z, and fix rounds until 02:00Z. 02:00Z to 03:00Z is the stage-end full run and the stage file. A builder still out at a cutoff commits, pushes and stops.
+- **Next, in plan order:** `uc-context`, the design file, the pre-registration draft, the harness code briefs for the new arms, then the open backlog fixes. The question pool starts only if the author and key-check runs can be committed before 02:00Z. Otherwise the whole pool waits for the next session.
+- **Stage O4:** It started at 17:07Z, so its checkpoint falls at about 22:00Z. That checkpoint gets its own green full run and stage file. A new stage O5 then runs to the 03:00Z stop.
 
 **Earlier, for tonight's clean stop (16:52Z):** The O3 stage end is written in `docs/b3/stages/stage-O3.md`, and full run 46286131131 on `bee0d30c` is green. No builder or reviewer is out. `lenient-wire` and `parse-compare` merged in `3579801b`. The metric branches `context-cost`, `context-ratios` and `context-precision` wait on the `eval` budget ask. Item 19 is not briefed. In Phase 4, fix 1's brief `uc-context` is in plan section 8 for the user's go. It also needs a `semantic` budget ruling and an input-form ruling from toq and olliz. The diagnosis waits for seq. See the 16:32Z calls below.
 
@@ -292,6 +297,82 @@ Totals at `43f99288`, from `wc -l`: `eval` source 8119 of 8330, tests 7450 of 77
   - **SHOULD 4:** The builder's report includes a one-time `compile_all` byte diff.
   - **Budget:** It cannot ride on `eval-budget-2`, which is already pushed, so it gets its own brief, `semantic-budget`. That sets source to the `b3` count plus 100. The estimate is now 230 lines.
   - **Next:** olliz re-looks at rev 3 before either builder starts.
+- 2026-11-29T19:44Z FOR TOQ: backlog item 33, the B2 numbers, cannot run from this session. The guard refused a read-only grep of the B3 docs for the B2 tree's path, with "B3 sessions may not use the B2 folders". It was not retried. The B3 tree has no `eval/results/`, so `pharma-score` has no B2 records to read. Ruling: item 33 waits for toq to either copy the archived B2 records into a B3-readable place, or rule it moves to B4. No other track depends on it. Meanwhile the lead waits on olliz for uc-context 1.60 and the three brief reviews.
+- 2026-11-29T19:42Z FOR TOQ, for olliz: a third brief and one more budget number, which add to the 19:36Z ask.
+  - **`docs/b3/briefs/knowledge-gaps.md`:** This is backlog item 19. Both compilers serve the 16 `open_gaps` pairs: platforms, roles, standards, teams and four table comments. Then `item_parity.yaml` lists none. It touches no knowledge YAML. The estimate is 130 changed lines, with `semantic` source +115 with the margin and no new tests.
+  - **The budget number:** `eval-budget-3` now also raises the `semantic` source number to the base count plus 115, for `knowledge-gaps` only. The lead starts that builder only after `uc-context` merges.
+  - **Order:** `uc-context`, then `eval-budget-3`, `new-arms` and `knowledge-gaps`, one builder at a time.
+  - **Why the gaps matter for K:** K's text is the whole knowledge, while neither layer serves these items yet. So `knowledge-gaps` must merge before the scored batch, or A6 (N minus K) is not a fair test.
+  - **Backlog status:** Items 12 and 24 are closed: 12 needed no change, and 24 is a runbook docs pass. After these three branches, the only open backlog item is 33, which is lead docs work.
+- 2026-11-29T19:41Z `b3` CI is green on `23f64ee0` and `802be08a`.
+- 2026-11-29T19:36Z FOR TOQ, for olliz's quick design review: two harness briefs. No builder starts before olliz's go.
+  - **`docs/b3/briefs/new-arms.md`:** It adds arms T (tuned D), K, G and R as config and wiring, plus an offline dry run on Opus and Sonnet. It starts after `uc-context` and `eval-budget-3` merge. The estimate is 260 changed lines: `eval` +65 source and +78 tests with the margin.
+  - **Lead's calls in it, for olliz to check:**
+    - All 7 arms go in `eval/config/arms.yaml`. `tuned-d/arms.yaml` is removed. The base-file hash pin becomes W, D and N system prompt pins.
+    - G and R get `base_tools: false`.
+    - K's text is the knowledge YAML files with `implementation_note` and `auditor_flags` removed. Its hash goes in `layer_snapshot`.
+    - K joins `auditor_flags.arms` in `policies.yaml`, so K's `run_sql` is fenced like W's. A one-time compile diff for both layers must show no change.
+    - `DATABRICKS_LAYER_ARMS = {D, T, G}` and `NEO4J_ARMS = {N, R}` replace the arm checks.
+    - The dry run gets `--harness`.
+  - **`docs/b3/briefs/eval-budget-3.md`:** The `eval` budget becomes the `b3` count plus +65/+78, for `new-arms` only. It needs olliz's go on the numbers and on the merge.
+  - **The ratio:** If `new-arms` fails only the 1.2 ratio, the lead brings the counts back to olliz. Tests are not cut to fit.
+  - **Later:** The scoring and report rows brief waits on seq's review of the pre-registration.
+- 2026-11-29T19:35Z `uc-context` CI 46300873603, Checks log read under olliz's condition 1. It holds exactly one FAIL line, `FAIL test ratio`, then `adds 237 test lines for 148 source lines, cap 1.2`, then `NOT CLEAN: failed: test ratio`. The only other finding is a warn-only line, `WARN line budgets (warning)`, for `semantic tests 10341 -> 10566, budget 3450`. Tests 0 to 4 are green, and the `semantic` source budget passes. The merge waits only on olliz's answer on 1.60.
+- 2026-11-29T19:35Z Denied, not retried: my `git ls-files eval/config ...`. The guard reads the bare `eval` path as the shell command. I used `git grep` with paths under `src/`.
+- 2026-11-29T19:31Z `uc-context` round 1 is APPROVED at `3e681e8a` by reviewer a20aeccf, with no findings and no nits.
+  - **Tests:** The reviewer checked that each of the 6 rules has a test that fails without its code, the range check included. It ran 42 tests in the brief's four targets.
+  - **Later:** Five items went to the audit log.
+  - **Denied, not retried:** The reviewer's `git diff ... -- src eval` was refused, because the guard reads the path `eval` as the shell command.
+  - **The merge waits on:** olliz's answer on 237/148 = 1.60, and the Checks log of CI 46300873603, read as olliz's condition 1 says.
+- 2026-11-29T19:30Z The pre-registration draft is in `docs/b3/preregistration.md`, for seq. It has three families, each run with Holm for each model:
+  - **A:** 8 accuracy gaps;
+  - **B:** 8 speed, effort and cost gaps;
+  - **C:** 4 safety gaps.
+  Lenient is the primary score, with strict beside it. That choice is open for seq. No safety hypothesis covers masked columns, so item 15 stays deferred. Next: the harness code briefs for the new arms, for olliz's design review.
+- 2026-11-29T19:28Z Time fix: the lines marked 19:26Z and 19:27Z were first written as 19:37Z, 19:40Z and 19:41Z. Those were guesses, and `date -u` gave the right times.
+- 2026-11-29T19:28Z FOR TOQ: the pool waits for the next session, by the lead's call under your 19:22Z rule. It cannot be whole and committed before 02:00Z, for three reasons:
+  - The Codex half waits for "After B3" and its own go.
+  - The draft count of 100 scored questions and the skill mix wait for seq's review.
+  - The W trial that selects the pool is a live step.
+  The design file now holds the arms, the model list, the pool rules, power and size with a cost estimate of about $943, and the tuned layer plan. All of it is a draft for seq. The plan got a 19:28Z Phase 4 status update, so its pin drifts from `0ba343bc` for your re-pin.
+- 2026-11-29T19:27Z `uc-context` round 1 review started at `3e681e8a`, while CI run 46300873603 runs. This is a call to save time. The merge still needs that run, checked by hand as olliz's condition 1 says, plus APPROVED and olliz's answer on 1.60. The builder's ci_wait exit 5 was the expected waived ratio. The return check by hand is ok:
+  - The branch ref is at the tip.
+  - `.fast-checks.txt` gives the tip and a clean tree, and its only FAIL is the ratio.
+  - The round's two commits are not merges.
+- 2026-11-29T19:26Z FOR TOQ: for olliz. Your ceiling of 1.58 and "source stays 148" conflict at the round 1 counts.
+  - **Annotation on:** Restoring the `tuple[str, ...]` annotation wraps to 3 lines under ruff. That gives 237 test lines for 150 source lines, which is 1.58, but `semantic` source is 11860, over the 11858 budget.
+  - **Annotation off:** I dropped it, since mypy infers the same type. Source is then 148 and within 11858. Tests stay at about 237, which is 1.60, over 1.58.
+  - **The ask:** Is the ceiling 237/148 = 1.60, with zero source growth and the annotation off? I do not cut test lines to fit. The merge waits on your answer.
+  - **Exact counts, 19:27Z:** At tip `3e681e8a`, pushed, the fast check adds 237 test lines for 148 source lines, which is 1.601. `semantic` source is within 11858, and the line budgets are ok. Every other check is ok, the scope fence included. Round 1 changed only `tests/pharma_semantic_databricks/test_tools.py`, +22 and -20 against `4cc3533f`. CI is running.
+- 2026-11-29T19:26Z olliz ruled on A to C (19:35Z, via toq).
+  - **A:** The waiver extends to a ceiling of 1.58, with zero source growth. The exact counts go in the merge message.
+  - **B:** 11858 is noted.
+  - **C:** The merge bar "only the ratio line fails, all test shards green" is accepted, with four conditions:
+    1. The lead reads the Checks job log and quotes its FAIL lines in the merge record. There must be one FAIL line, the ratio line, and every other check must pass.
+    2. `uc-context` merges alone.
+    3. The merge's `b3` push is red on that same line, which is expected. The waiver closes only when the next `b3` push is fully green.
+    4. The stage-end full run never runs with the `uc-context` merge as the `b3` tip.
+  - **Cutoffs, olliz's reading:** At a cutoff, "commits and pushes what it has" means a push to the builder's own `op/` branch only. An unreviewed cutoff push never merges into `b3` tonight.
+  - **Re-pin:** toq re-pinned plan rev 9 in `approval.md` as `0ba343bc`.
+- 2026-11-29T19:26Z Denied, not retried: `git fetch origin b3`. toq's rev 9 commit was already in this tree.
+- 2026-11-29T19:26Z `uc-context` round 1 return, at `bc7d8c19`, not pushed. The builder stopped because the lead's annotation ruling put `semantic` source at 11860. The lead reversed that ruling and dropped the annotation. Both reviewer findings are fixed. Builder counts: 0 exit 3s, 1 denied call, 1 fix round, 1 `git merge b3`.
+- 2026-11-29T19:24Z FOR TOQ: for olliz. The `uc-context` review fix grows the tests past the waiver.
+  - **The counts:** At `4cc3533f` the branch is at 226 test lines for 148 source lines, which is 1.527. That is under 1.53, though the waiver named 224/146.
+  - **The fix:** Review round 1 adds an expected-message column to the existing bad-input table, so the range check gets a real test. It also names the fixed UC values in one constant set. The lead forecasts about 3 to 6 more test lines and no more source lines, so about 1.55 to 1.57.
+  - **The ask:** Extend the one-branch waiver to the round 1 counts. I will post the exact counts when the builder reports. The merge waits on this ruling.
+- 2026-11-29T19:24Z `uc-context` review round 1 is CHANGES REQUESTED at `4cc3533f`, from reviewer a626f33e.
+  - **Blocking:** The range check in rule 1 has no working test. The `[]` and 9-object rows fail on the empty domain tag error, so they pass even with the range check deleted.
+  - **Nit:** Rule 4's fixed UC values are inline literals, not one named constant set.
+  - **Held:** Everything else in the 19:12Z rulings holds: `minItems`, the empty tag set raise, the tag set built once, the no-domain-tags row, and `describe_sql` unchanged since `3d02df28`.
+  - **Sent:** The findings went word for word to the same builder. The lead added one ruling, to restore the lost `tuple[str, ...]` annotation on `ARM_D_FIXED_TOOLS`. The reviewer's Later items go to the audit log.
+- 2026-11-29T19:24Z `uc-context` CI run 46300115564 on `4cc3533f`: Tests 0 to 4 are all green. Checks failed, and its log shows only `FAIL test ratio: adds 226 test lines for 148 source lines, cap 1.2`. That meets the waiver ruling. The merge waits on the review.
+- 2026-11-29T19:19Z `uc-context` at `4cc3533f`. The builder merged `b3` at `44da8e3f` cleanly and pushed, and CI run 46300115564 is in progress.
+  - **Return check by hand:** `ci_wait.py` always runs the return check on `op/b3-` branches and needs `.fast-checks.txt` to end CLEAN, so a waived branch can never pass it. It exited 5 for the builder, on the waived ratio and on the asked merge with no `--reviewed`. So the lead checked by hand:
+    - The branch ref is at `4cc3533f`.
+    - `.fast-checks.txt` has the right tip and a clean tree. Every check is ok but the waived `test ratio`, 226/148, and `semantic` src is within 11858.
+    - The merge's parents are `33894992` and the `b3` tip `44da8e3f`, and its tree equals `git merge-tree --write-tree` of them.
+  - **Denied call:** The lead's `gh run watch 46300115564 -i 60` was denied. This is a finding and it was not retried another way. The lead reads the run once with `gh run view` at its next natural wake. The reviewer started at 19:19Z in parallel, and the merge waits for both: APPROVED, and a run where the only failure is the checks job's ratio line with every test shard green.
+  - **Later:** A known gap goes under Later: `ci_wait.py` has no way through for a waived gate.
 - FOR TOQ: 2026-11-29T19:17Z For olliz's record: `semantic-budget` is merged as `c659f5e2`. Merged tip `b4e3d380`, CI 46299761691 green. The number is 11858, not 11857: the MUST took one line more than `minItems` alone, and the lead set the real count, inside olliz's 11859 allowance. See the 19:14Z ruling. `uc-context` merges `b3` and pushes next. Its tip and CI follow here.
 - 2026-11-29T19:17Z `semantic-budget` merged as `c659f5e2`. The return check with `--reviewed b4e3d380` was ok. The lead checked that `git diff b3...b4e3d380` is the two lines in `fast_checks.py`, and that `b3` had moved only in `docs/`. The builder worktree is removed (the reviewer's was removed earlier) and the branch is deleted. Counts: 0 fix rounds, 0 exit 3s, 2 denied calls (read-only `git ls-tree` and `git hash-object` while counting), 1 asked `git merge b3`. The `uc-context` brief now records olliz's 19:12Z rulings. The `uc-context` builder was asked for `git merge b3` and a push.
 - 2026-11-29T19:16Z `uc-context` is at `33894992`, not pushed. `semantic` source is 11858 (+102) and tests are 10564. The ratio is 226/148 = 1.527, inside the waiver, and the total is 444 changed lines. `pytest tests/pharma_semantic_databricks` passed 508. The fast check fails only the line budget, until `semantic-budget` merges, and the waived ratio. Next: `semantic-budget` merges, then `uc-context` does `git merge b3`, pushes, and goes to review.

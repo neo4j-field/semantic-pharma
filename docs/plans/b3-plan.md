@@ -202,11 +202,11 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
   - **Key check:** The key check gets its own entry point. *Done 2026-11-29T14:55Z in `key-check-entry`, merged as `bac02ef2`: `deploy_layers.py --key-check-only`.*
   - **Arms:** `arms.yaml` gets a dry run. *Done 2026-11-29T15:21Z in `arms-config-dir`, merged as `912b98cc` (reviewed tip 0b830af7, merged tip d362ec9b), net zero lines in `eval`. The dry run reads `arms.yaml` from `--config-dir`.*
   - **Genie error envelope:** The Genie error envelope carries `meta.sql`. *Closed 2026-11-29T15:30Z with no merge, a lead scope cut. The fix cannot pass the fast check's test ratio inside the net-zero `eval` budget. Item 4's query-history fill already gives route rows to runs whose Genie fetch failed. The gap is under Later.*
-  - **`.gitignore`:** It covers `eval/results/p0/` and `eval/results/b2/`.
+  - **`.gitignore`:** It covers `eval/results/p0/` and `eval/results/b2/`. *Done 2026-11-29T19:39Z, no branch: line 245 ignores all of `/eval/results/`.*
   - **Governance file:** Setup writes `40_governance.sql`, and a check confirms its snapshot.
   - **The `next` marker:** `next` keeps the marker until the resume succeeds.
   - **Pretag gaps:** S-8, S-10, S-11 and the six open gaps are fixed. *S-11 closed 2026-11-29T15:41Z with no branch, a lead scope cut: `claude-opus-5-5` refuses `temperature` with a 400, so every arm runs at the model's fixed sampling. The B2 report gives that as one disclosure line. S-10 done 2026-11-29T16:32Z in `extract-cap`, merged in the pair `72317cde`.*
-  - **Reviewer notes:** The open benchmark reviewer notes are fixed. *Item 18, the S-1 point 4 metric view route, done 2026-11-29T16:32Z in `route-metric-views`, merged in the pair `72317cde`. Items 20 and 21, the parse and compare notes cut to five rules, done 2026-11-29T16:47Z in `parse-compare`, merged in the pair `3579801b`. Item 26b, the lenient fact score beside the strict one, done 2026-11-29T16:47Z in `lenient-wire`, in the same pair.*
+  - **Reviewer notes:** The open benchmark reviewer notes are fixed. *Item 18, the S-1 point 4 metric view route, done 2026-11-29T16:32Z in `route-metric-views`, merged in the pair `72317cde`. Items 20 and 21, the parse and compare notes cut to five rules, done 2026-11-29T16:47Z in `parse-compare`, merged in the pair `3579801b`. Item 26b, the lenient fact score beside the strict one, done 2026-11-29T16:47Z in `lenient-wire`, in the same pair. Item 24, the runbook's holdout scoring steps, done 2026-11-29T19:39Z in a lead docs pass.*
 - [ ] **B2 diagnosis:** After B2.b is scored, the lead writes `docs/b3/b2-diagnosis.md` from the B2 run records. For each question, it records which arms were right, which layer calls each run made, and whether the layer call changed the final SQL. It checks each hypothesis below and marks it held, not held, or unclear, with the record lines that show it:
   - Most questions do not need the layer, because arm W solves them from the raw schema.
   - Both layers deliver the same knowledge, so the agent writes the same SQL on both.
@@ -231,6 +231,17 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
 **Status update, 2026-11-29T10:58Z:** Still Not started; the diagnosis waits on BLK-3 only now, since B2 scores froze at 10:58Z (toq, 11:00Z). Operator addition to item D's list (toq, 11:00Z): the B2 lead commits all 40 B2 questions and keys under `docs/b2/questions/` on `b2`, and later on `main`. D's author subagents are refused `docs/b2/questions/**` in every tree (the B2 tree, `b3` if `b2` is ever merged in, and `main`), as they are for the B2 answer keys and the sealed folder D already lists, and D's guard tests cover that path.
 
 **Status update, 2026-11-29T16:32Z:** In progress beside Phase 3, by rev 8. The design file holds the answer format contract and the tuned arm D plan. The pool does not freeze, and the pre-registration is not fixed, until seq has reviewed the diagnosis. The lead writes fix 1's brief and size estimate for section 8 under "### toq", planning only.
+
+**Status update, 2026-11-29T19:28Z:** In progress, under rev 9's order. `uc-context` (fix 1) is in review round 1. The design file now holds drafts of these items, each for seq's review:
+- the arms, including knowledge only, Genie only and graph only;
+- the model list;
+- the discriminating and platform-specific pool rules;
+- power and size, at 100 scored questions and about $943;
+- the tuned layer plan.
+
+The pool waits for the next session, under rev 9's rule. Its Codex half waits for "After B3", and its count and mix wait for seq. The pre-registration draft is next.
+
+**Status update, 2026-11-29T19:42Z:** In progress. The pre-registration draft is committed for seq's review. The `new-arms` harness brief, the `knowledge-gaps` brief for backlog item 19 and their budget brief `eval-budget-3` wait for olliz's review. They run in that order after `uc-context` merges. The scoring and report rows brief waits for seq's review of the pre-registration.
 
 **Checklist:**
 
@@ -355,6 +366,22 @@ The arm D query-history read for B2 is already approved and belongs to B2, not B
 
 ## Revision log
 
+- **Rev 9, 2026-11-29 about 19:25Z, tonight's clean stop:** toq recorded the offline time and cutoffs at the user's direct request. The user first said offline would be close to 22:00Z. At about 19:22Z the user corrected it: "closer to 27:00Z - that is 20:00 MST or 8 PM MST". That is 03:00Z on 2026-11-30. The lead's clean-stop ruling of 16:32Z gives these cutoffs:
+  - New builders may start until 01:00Z, which is 6 PM MST.
+  - Fix rounds may start until 02:00Z, which is 7 PM MST.
+  - 02:00Z to 03:00Z is the stage-end full run and the stage file.
+  - At 03:00Z every branch is merged or pushed, with its state on the board. No builder is mid-change, and the "What is left" line names the rest.
+  - A builder still out at a cutoff commits and pushes what it has, then stops. Its board row says so.
+  - Stage O4 has its checkpoint at about 22:00Z, with its own green full run and stage file. Stage O5 then runs to the 03:00Z stop.
+  - **Work order for the extra time:** The lead works in plan order:
+    1. Finish fix 1, `uc-context`.
+    2. The design file.
+    3. A pre-registration draft.
+    4. The harness code briefs for the new arms.
+    5. The open backlog fixes.
+  - **Question pool:** Authoring starts only if the author and key-check runs can finish and be committed before 02:00Z. Otherwise the whole pool waits for the next session. It is never started half-way.
+  - **Estimate at 19:17Z:** About 8 to 12 hours of work were left, over tonight's session and the next. The question pool is the longest step, at about 3 to 5 hours, so it will likely carry over.
+  - This entry changes the plan's hash. toq re-pins it in `docs/b3/approval.md` before any `launch.py start` or restart.
 - **Rev 8, 2026-11-29 about 16:30Z:** The user chose two speed-ups in toq's dialog: "Raise to 5 builders" and "Defer 6 low-value fixes". The load limit is now five builders and two reviewers. Phase 4 may run beside Phase 3, and two reviewed branches may merge as one octopus merge under the Load line's rules. Backlog items 13, 15, 22, 23, 25 and 27 move to B4.
 - **Rev 7, 2026-11-29 about 16:55Z:** toq added the "Tuned arm D plan" item to Phase 4, with olliz's review applied. The user chose "Send as a B3 proposal (Recommended)" in daz's dialog at about 16:35Z. That option's text read: "toq plans it with olliz's review. It needs new layer work and a live Databricks redeploy, both of which come back to you for approval." So it approves planning only. Fix 1's tool code, the layer changes, live calls and the redeploy each need the user's go. toq chose equal tuning for D and N, olliz's option (a).
 - **Rev 6, 2026-11-29 about 16:40Z:** toq added the "Context and cost, offline" section at the user's request, relayed by daz, with olliz's review applied. It adds one Phase 4 pre-registration sentence and one "Done when" line, and replaces the stale "Load on B2" risk.
