@@ -425,7 +425,8 @@ def test_the_b3_approval_record_is_a_draft_that_pins_the_kit() -> None:
     kit.append("scripts/b2/ci_mode.py")
     # CI is both workflows: b2.yml must keep skipping op/b3-** branches.
     ci = [".github/workflows/b2.yml", ".github/workflows/b3.yml"]
-    want = {*hooks, ".claude/settings.json", *kit, *ci}
+    # The approved plan, rev 5, is pinned so a drift in its text is caught.
+    want = {*hooks, ".claude/settings.json", *kit, *ci, "docs/plans/b3-plan.md"}
     assert {path for _, path in launch.HASH_LINE.findall(text)} == want
     assert "CI is `.github/workflows/b2.yml` and `.github/workflows/b3.yml`." in text
     headings = [ln for ln in text.splitlines() if ln.startswith("## ")]
@@ -438,6 +439,15 @@ def test_the_b3_approval_record_is_a_draft_that_pins_the_kit() -> None:
         '"i want to make the whole process lighter what if we just do it on stage'
         ' end ?"',
         'On the stage-end run allow rule: "Add that one rule"',
+        "relayed by daz, recorded on main ddda3916",
+        "I want to change the plan for b3. drop making any of the langraph changes"
+        " and focus only on benchmark improvements suggested above. allow b3"
+        " session to access b2 data. approved to have b3 access b2. we can have an"
+        " independent agent seq help and clear their history.",
+        '"Open now, read-only"',
+        "\"let's just do the four parts. can we be sure the work trees are checked"
+        ' into git so they are not lost"',
+        '"Approve rev 5"',
     ):
         assert words in " ".join(text.split()), words
     assert '2  The "### daz" question in section 8  - yes' in text
