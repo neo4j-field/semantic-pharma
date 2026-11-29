@@ -12,12 +12,15 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
+import yaml
 
 _B2 = Path(__file__).resolve().parents[2] / "scripts" / "b2"
+CONFIG = Path("eval") / "config" / "batches" / "b3.yaml"
 
 
-def _load(name: str) -> ModuleType:
-    spec = importlib.util.spec_from_file_location(f"b2_{name}", _B2 / f"{name}.py")
+def _load(name: str, folder: Path = _B2, prefix: str = "b2") -> ModuleType:
+    path = folder / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(f"{prefix}_{name}", path)
     if spec is None or spec.loader is None:
         raise ImportError(name)
     module = importlib.util.module_from_spec(spec)
@@ -26,6 +29,7 @@ def _load(name: str) -> ModuleType:
     return module
 
 
+batch_config = _load("batch_config")
 launch = _load("launch")
 watcher = _load("watcher")
 wait_b1 = _load("wait_b1")
@@ -178,19 +182,41 @@ def test_next_sends_the_kickoff_with_the_stage_name(
     assert not launch.STAGE_STOP.exists()
 
 
-def test_next_keeps_the_marker_when_the_resume_fails(
-    tree: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("fail_lead", "starts", "code"),
+    [
+        pytest.param(True, True, 1, id="tmux fails"),
+        pytest.param(False, False, 1, id="no lead process"),
+        pytest.param(False, True, 0, id="lead process found"),
+    ],
+)
+def test_next_keeps_the_marker_until_the_resume_succeeds(
+    tree: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    fail_lead: bool,
+    starts: bool,
+    code: int,
 ) -> None:
     # The watcher resumes no lead while the marker exists, so a kept marker
     # lets the operator run next again with the same stage kickoff.
     launch.STATE.mkdir(parents=True)
     launch.STAGE_STOP.write_text("O2\n")
     launch.SESSION_FILE.write_text("sid-1\n")
-    monkeypatch.setattr(launch, "lead_alive", lambda sid: False)
-    _record_runs(monkeypatch, fail_lead=True)
-    with pytest.raises(subprocess.CalledProcessError):
-        launch.main(["next"])
-    assert launch.STAGE_STOP.read_text() == "O2\n"
+    calls = _record_runs(monkeypatch, fail_lead=fail_lead)
+
+    def alive(sid: str) -> bool:
+        # A lead process shows up only once tmux was asked to start claude.
+        return starts and any(launch.TMUX in c and launch.CLAUDE in c for c in calls)
+
+    monkeypatch.setattr(launch, "lead_alive", alive)
+    assert launch.main(["next"]) == code
+    err = capsys.readouterr().err
+    if code:
+        assert err.startswith("next refused: "), err
+        assert launch.STAGE_STOP.read_text() == "O2\n"
+    else:
+        assert not launch.STAGE_STOP.exists()
 
 
 @pytest.mark.parametrize("fail_lead", [True, False])
@@ -409,6 +435,97 @@ def test_launch_watcher_and_wait_b1_point_at_b3() -> None:
     heads = [launch.NEXT_KICKOFF, launch.NUDGE, launch.BOARD_HEAD, launch.AUDIT_HEAD]
     for text in [*heads, launch.__doc__ or "", watcher.__doc__ or ""]:
         assert "b2" not in text.lower().replace("scripts/b2/", ""), text
+
+
+def _batch(tmp_path: Path, **changes: str) -> Path:
+    """A tmp tree with copies of the scripts and a b9 config at their fixed path."""
+    root = tmp_path / "tree"
+    for rel in ("lead.md", "docs/approval.md", "docs/plan.md"):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text("x\n")
+    (root / "scripts" / "b2").mkdir(parents=True)
+    for name in ("launch.py", "watcher.py", "batch_config.py"):
+        shutil.copy(_B2 / name, root / "scripts" / "b2" / name)
+    data = {
+        "name": "b9",
+        "branch": "b9",
+        "tree": str(root),
+        "worktrees": str(tmp_path / "b9-wp"),
+        "scratch": str(tmp_path / "b9-scratch"),
+        "sealed": str(tmp_path / "b9-sealed"),
+        "lead_tmux": "b9-lead",
+        "watcher_tmux": "b9-watcher",
+        "state": "runs-local/b9",
+        "records": "docs/b9",
+        "persona": "lead.md",
+        "approval": "docs/approval.md",
+        "plan": "docs/plan.md",
+        "modules": ["pharma_eval.bench"],
+    } | changes
+    (root / CONFIG).parent.mkdir(parents=True)
+    (root / CONFIG).write_text(yaml.safe_dump(data))
+    return root
+
+
+def _load_copy(name: str, root: Path, monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    """The copied script in root, loaded like the real one."""
+    monkeypatch.setattr(sys, "path", [*sys.path])
+    return _load(name, root / "scripts" / "b2", "b9")
+
+
+def test_the_launcher_takes_its_values_from_the_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _batch(tmp_path)
+    copy = _load_copy("launch", root, monkeypatch)
+    cfg = batch_config.load(root / CONFIG)
+    records = copy.ROOT / cfg.records
+    got = (copy.BRANCH, copy.LEAD_TMUX, copy.WATCHER_TMUX, copy.WP, copy.STATE,
+           copy.PERSONA, copy.APPROVAL, copy.BOARD, copy.AUDIT, copy.BLOCKED)
+    assert got == (
+        cfg.branch, cfg.lead_tmux, cfg.watcher_tmux, cfg.worktrees,
+        copy.ROOT / cfg.state, copy.ROOT / cfg.persona, copy.ROOT / cfg.approval,
+        records / "board.md", records / "audit-log.md", records / "blocked.md",
+    )  # fmt: skip
+
+
+def test_the_watcher_takes_its_values_from_the_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _batch(tmp_path)
+    copy = _load_copy("watcher", root, monkeypatch)
+    cfg = batch_config.load(root / CONFIG)
+    got = (copy.SCRATCH, copy.CODEX_LOGS, copy.STATE, copy.LEAD_TMUX)
+    assert got == (
+        cfg.scratch, cfg.sealed / "codex-logs", copy.ROOT / cfg.state, cfg.lead_tmux
+    )
+
+
+@pytest.mark.parametrize(
+    "command",
+    [("launch.py", "setup"), ("launch.py", "start"), ("watcher.py",)],
+    ids=["launch setup", "launch start", "watcher start"],
+)
+def test_a_bad_config_refuses_to_start(
+    tmp_path: Path, command: tuple[str, ...]
+) -> None:
+    root = _batch(tmp_path, watcher_tmux="b9-lead")
+    script, *args = command
+    done = subprocess.run(
+        [sys.executable, str(root / "scripts" / "b2" / script), *args],
+        cwd=root,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert done.returncode != 0
+    assert len(done.stderr.splitlines()) == 1, done.stderr
+    assert "watcher_tmux" in done.stderr
+    # Nothing ran: no watcher or lead start line, and no state folder.
+    assert done.stdout == ""
+    assert not (root / "runs-local").exists()
 
 
 @pytest.fixture
