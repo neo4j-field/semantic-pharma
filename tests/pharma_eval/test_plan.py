@@ -88,15 +88,16 @@ def test_plan_file_is_validated(
     p0, b2a = plan.phases
     assert (p0.name, p0.sections, p0.questions, p0.seed) == ("P0", ["a", "b"], IDS, 7)
     assert (p0.arms, p0.workers, p0.cap_usd) == (list(Arm), 1, 25.0)
-    assert (b2a.name, b2a.cap_usd) == ("B2a", 60.5)
-    assert b2a.arms == [Arm.WAREHOUSE, Arm.NEO4J]
+    assert (b2a.name, b2a.arms, b2a.cap_usd) == (
+        "B2a",
+        [Arm.WAREHOUSE, Arm.NEO4J],
+        60.5,
+    )
 
 
-@pytest.mark.parametrize(
-    ("edit", "want"),
-    [({}, DEFAULT_CONFIG / "harness.yaml"), ({"harness": "h.yaml"}, Path("h.yaml"))],
-)
-def test_plan_harness(tmp_path: Path, edit: dict[str, str], want: Path) -> None:
+@pytest.mark.parametrize("edit", [{}, {"harness": "h.yaml"}])
+def test_plan_harness(tmp_path: Path, edit: dict[str, str]) -> None:
+    want = Path(edit.get("harness", DEFAULT_CONFIG / "harness.yaml"))
     assert _plan(tmp_path, lambda p: p.update(edit)).harness == want
 
 
@@ -105,9 +106,7 @@ def test_section_order_is_seeded_with_each_question_back_to_back(
 ) -> None:
     phase = _plan(tmp_path).phases[0]
     runs = planned_runs(phase, _questions(root))
-    assert [r.run_id for r in runs] == [
-        r.run_id for r in planned_runs(phase, _questions(root))
-    ]
+    assert runs == planned_runs(phase, _questions(root))
     orders = []
     arm_orders = set()
     for replicate, section in enumerate((runs[:24], runs[24:]), start=1):
@@ -126,8 +125,11 @@ def test_section_order_is_seeded_with_each_question_back_to_back(
 
 
 def test_every_planned_run_has_its_own_fixed_id(root: Path, tmp_path: Path) -> None:
-    phases = _plan(tmp_path).phases
-    runs = [r for p in phases for r in planned_runs(p, _questions(root))]
+    runs = [
+        run
+        for phase in _plan(tmp_path).phases
+        for run in planned_runs(phase, _questions(root))
+    ]
     assert len(runs) == 2 * 8 * 3 + 4 * 2
     assert len({r.run_id for r in runs}) == len(runs)
     for r in runs:

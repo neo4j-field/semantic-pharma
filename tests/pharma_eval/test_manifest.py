@@ -142,7 +142,7 @@ def test_run_start_stops_on_the_first_manifest_difference(
     assert "\n" not in str(exc.value)
 
 
-def test_manifest_command_writes_the_plans_manifest_with_its_harness(
+def test_manifest_command_writes_the_plans_manifest(
     repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     path, holdout = repo.parent / "m.json", repo.parent / "holdout"
