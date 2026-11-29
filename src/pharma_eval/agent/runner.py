@@ -11,9 +11,9 @@ Layout under eval/results/<batch>/:
 A run that fails for an infra reason gets a record with infra_error set, the error
 class and its message. pharma_eval.agent.infra decides what counts. The runner tries
 the same spec again, with the same seed and replicate, up to harness.infra_retries
-more times, and a restart runs the ones whose last attempt still failed. Every
-attempt stays in runs.jsonl, so the report can count them. A retry's
-transcript and raw log are named <run_id>.attempt<n> so no attempt is overwritten.
+more times. pharma-bench run passes an exhausted spec in again only under --resume.
+Every attempt stays in runs.jsonl, so the report can count them. A retry's transcript
+and raw log are named <run_id>.attempt<n> so no attempt is overwritten.
 Resuming a batch checks the recorded manifest hash, model and resource settings.
 
 An LLMRequestError is different: the gateway refused the request, or Databricks
