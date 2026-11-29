@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
@@ -248,6 +249,22 @@ def test_dry_run_cli(
     records = read_runs(tmp_path / "runs.jsonl")
     assert {r.arm for r in records} == set(Arm)
     assert all((r.infra_error, r.layer_snapshot) == (None, "none") for r in records)
+
+
+def test_dry_run_prompts_list_the_config_dirs_tools(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(root)
+    config = shutil.copytree(root / "eval/config", tmp_path / "config")
+    lines = (config / "arms.yaml").read_text().splitlines(keepends=True)
+    kept = [line for line in lines if "{name: check_policy," not in line]
+    (config / "arms.yaml").write_text("".join(kept))
+    args = ["--results-dir", str(tmp_path / "out"), "--config-dir", str(config)]
+    assert eval_main(["dry-run", *args, "--arms", "N"]) == 0
+    [record] = read_runs(tmp_path / "out/runs.jsonl")
+    transcript = json.loads((tmp_path / "out" / record.transcript_path).read_text())
+    assert "\n- get_reference: " in transcript["system"]
+    assert "\n- check_policy: " not in transcript["system"]
 
 
 INPUTS: tuple[str, ...] = ("manifest_hash", "model", "model_endpoint", "effort")
