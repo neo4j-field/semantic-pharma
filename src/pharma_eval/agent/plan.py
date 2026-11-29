@@ -3,6 +3,7 @@
 A plan names its phases. Each phase lists its sections, its question ids, its arms,
 its seed, its workers and its cap in dollars, and Pydantic validates the file.
 Runs go one at a time, so workers must be 1.
+A plan may name its harness file, which defaults to eval/config/harness.yaml.
 
 Each section shuffles its questions with a generator seeded by the phase name, the
 phase seed and the section name. Each question's arm runs go back to back, in an
@@ -32,6 +33,7 @@ from pharma_eval.agent.config import ConfigError
 from pharma_eval.agent.manifest import first_error
 from pharma_eval.questions import Question
 from pharma_eval.records import Arm, RunRecord, read_runs
+from pharma_semantic.shared.cli_common import DEFAULT_CONFIG
 
 INFRA_MIN = 2
 INFRA_SHARE = 10  # the infra limit is a tenth of the planned runs, rounded down
@@ -65,6 +67,7 @@ class Phase(BaseModel):
 class Plan(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
+    harness: Path = DEFAULT_CONFIG / "harness.yaml"
     manifest: Path
     questions: list[Path]
     holdout_dir: Path

@@ -146,10 +146,10 @@ def test_manifest_command_writes_the_plans_manifest(
     repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     path, holdout = repo.parent / "m.json", repo.parent / "holdout"
-    plan = _plan(repo.parent, holdout_dir=str(holdout))
+    harness = _files(repo.parent, {"h.yaml": json.dumps(SETUP)}) / "h.yaml"
+    plan = _plan(repo.parent, holdout_dir=str(holdout), harness=str(harness))
     monkeypatch.chdir(repo)
     monkeypatch.setenv("PHARMA_GENIE_SPACE_ID", SPACE)
-    monkeypatch.setattr(bench, "load_harness_config", lambda path: HARNESS)
     assert bench.main(["manifest", "--plan", str(plan)]) == 0
     assert capsys.readouterr().out == f"{path}\n"
     check_manifest(path, HARNESS, SPACE, holdout, repo)

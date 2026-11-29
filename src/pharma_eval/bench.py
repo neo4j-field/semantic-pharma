@@ -6,6 +6,7 @@ pharma-bench manifest --plan <plan.yaml>
 The plan file names the manifest, the question files, the holdout folder and the
 phases. Each phase runs in order, under eval/results/<phase>/, only its runs with no
 finished record. A cap stop exits 4 and an infra stop 3, with the stop line last.
+Both commands load the plan's harness file, so a plan's manifest pins its model.
 """
 
 # ruff: noqa: T201
@@ -23,7 +24,7 @@ from pharma_eval.agent.config import ConfigError, load_harness_config, require_e
 from pharma_eval.agent.manifest import write_manifest
 from pharma_eval.agent.runner import Runner
 from pharma_eval.records import RunRecord, read_runs
-from pharma_semantic.shared.cli_common import DEFAULT_CONFIG, EXIT_INFRA, EXIT_OK
+from pharma_semantic.shared.cli_common import EXIT_INFRA, EXIT_OK
 
 EXIT_CAP = 4
 
@@ -76,7 +77,7 @@ def cmd_run(args: argparse.Namespace) -> int:
 
 def cmd_manifest(args: argparse.Namespace) -> int:
     plan = plans.load_plan(args.plan)
-    harness = load_harness_config(DEFAULT_CONFIG / "harness.yaml")
+    harness = load_harness_config(plan.harness)
     space = require_env(harness.databricks_env("genie_space_id_env"))
     write_manifest(plan.manifest, harness, space, plan.holdout_dir, Path.cwd())
     print(plan.manifest)

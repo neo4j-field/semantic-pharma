@@ -18,6 +18,32 @@ Design section 9.6 and slot O-28 say a second model extracts a seeded sample of 
 5. The eval source line count and the eval test line count must not rise. The line budgets are pinned in `docs/b2/approval.md`. Pay for new lines by folding or removing code under `src/pharma_eval/scoring/` that this change makes redundant, or by tightening code under the paths below. A tightened line keeps its behavior and its message text and passes `ruff format`. Name each cut in the report with the reason it is safe.
 6. `scripts/live/bench.py` does not change. It forwards `extract --sample ...` as is.
 
+## Lead ruling, 2026-11-29T00:41:58Z, Stage mypy fix
+
+The stage O7 push, b2 cc2b36f, is red only on Stage mypy, in CI run 46207434357. The 6 errors are in paths this branch owns, so the fix comes here and not in a separate branch:
+
+```text
+src/pharma_eval/scoring/auditor.py:338: error: Incompatible types in assignment (expression has type "frozenset[str]", variable has type "tuple[Any | None, Any | None]")  [assignment]
+src/pharma_eval/scoring/auditor.py:339: error: Argument "names" to "replace" of "SemanticFence" has incompatible type "tuple[Any | None, Any | None]"; expected "frozenset[str]"  [arg-type]
+src/pharma_eval/scoring/report.py:541: error: Incompatible types in assignment (expression has type "list[RunRecord]", variable has type "Path")  [assignment]
+src/pharma_eval/scoring/report.py:543: error: "Path" has no attribute "__iter__" (not iterable)  [attr-defined]
+src/pharma_eval/scoring/report.py:549: error: "Path" has no attribute "__iter__" (not iterable)  [attr-defined]
+src/pharma_eval/scoring/report.py:549: error: Argument 1 to "len" has incompatible type "Path"; expected "Sized"  [arg-type]
+```
+
+7. Fix these errors with the least change, keeping behavior. The likely cause is one name reused for two types. After the fast check, run `timeout 900 uv run mypy < /dev/null` and put its last line in the report. It must end `Success: no issues found`.
+
+## Lead ruling, 2026-11-29T00:54:46Z, scope split
+
+The branch cannot meet rule 5 within its size, so the lead splits it:
+
+- **Rule 7 moves out:** The mypy fix goes to its own branch, `wp/r-mypy-fix`.
+- **Rule 3 moves out:** Table 15 moves to a later report branch with table 18. Drop the table 15 test from rule 4 too.
+- **Two files return to b2:** Make `src/pharma_eval/scoring/auditor.py` and `src/pharma_eval/scoring/report.py` match the `b2` versions in a new commit, and do not touch them again. Drop `FactType` and every other table 15 line.
+- **The rest stays:** Rules 1, 2, 4 (the draw test and the Sonnet harness test), 5 and 6, and both doc lines.
+- **Stop line:** Stop at 400 changed lines.
+- **The test ratio:** The fast check caps the test lines added at 1.2 per source line added. Pay test lines with deletions where you can, because a rewritten line counts as added.
+
 ## Paths
 
 ```paths
