@@ -160,6 +160,7 @@ def test_a_phase_stops_at_its_cap_and_its_infra_limit(
         ("fooo", ["--resume", "a"], "o", EXIT_OK, "section done: P0 a", 1, 0),
         ("fo", ["--resume", "a"], "ooo", EXIT_CAP, "P0 reserve spent $2.00", 2, 0),
         ("ff", ["--resume", "a"], "oo", EXIT_CAP, "P0 reserve spent $2.00", 2, 0),
+        ("ffooooo", ["--resume", "a"], "oo", EXIT_CAP, "P0 reserve spent $2.00", 2, 0),
         ("o", ["--resume", "zz"], "", EXIT_CONFIG, "has no section zz", 0, 0),
     ],
 )
@@ -173,7 +174,7 @@ def test_only_a_resume_reruns_an_exhausted_run(
     earlier, resume, letters, code, last, new, retries = case
     runs = _fake_setup(root, tmp_path, monkeypatch, letters, earlier, retries)
     monkeypatch.setattr(bench.plans, "RESERVE_USD", 2)
-    plan = _plan(tmp_path, phases=[PHASE | P0 | {"cap_usd": 9}])
+    plan = _plan(tmp_path, phases=[PHASE | P0 | {"cap_usd": 5}])
     assert bench.main(["run", "--plan", str(plan), *resume]) == code
     out, err = capsys.readouterr()
     assert last in (err or out).splitlines()[-1]
