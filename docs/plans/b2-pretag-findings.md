@@ -8,13 +8,13 @@ daz and toq settled every setup ruling below. daz ruled the question items alone
 
 | Id | Severity | Area | Ruling | Where |
 |---|---|---|---|---|
-| S-1 | Critical | Scoring | Fix before the tag | `s-score-normalize` |
+| S-1 | Critical | Scoring | Fix before the tag, except point (4) | `s-score-normalize` |
 | S-2 | Critical | Go rules | Fix before the tag | `s-section-scope` |
 | S-3 | High | Infra limit | Fix before the tag | `s-section-scope` |
 | S-4 | High | Resume | Fix before the tag | `s-section-scope` |
 | S-5 | High | Spend | Fix before the tag | `s-section-scope` |
 | S-6 | High | Prompts | Fix before the tag | `s-prompt-shape` |
-| S-7 | Medium | Scoring path | Fix before the tag | `s-score-normalize` |
+| S-7 | Medium | Scoring path | Fix before the tag | `s-schemas-hash` |
 | S-8 | Medium to low | Arm D guard | Backlog | After the runs |
 | S-9 | Low | Failure check | Fix before the tag | `s-section-scope` |
 | S-10 | Low | Extract spend | Backlog | After the runs |
@@ -36,6 +36,7 @@ Two items are critical and four are high. S-7 and S-9 ride along on branches tha
   - Set quotes are checked per member.
   - `route.py` maps metric views to their source tables.
   - The check is an offline rescore of the stored pilot extract, logged before and after. A paid re-extract needs a daz ruling. The lead reports whether the C-1 B1 rescore must be redone to stay comparable.
+- **02:48Z, point (4) cut, settled with toq:** The metric view mapping needs an import past the `scoring-arm-neutral` contract, and the scope fence lets `pyproject.toml` only lose lines. It is must-fix before the report, as a committed mapping file that `route.py` reads, with a test against the compiled metric views. The fix is an offline rescore at $0. Until then arm D route recall and decoy use are marked undercounted. Details are in the plan's Phase 3 rulings.
 
 **S-2, critical: The go rules are scored per phase, not per section.**
 - **Problem:** `report.py` calls `planned_runs(phase)`, which covers both B2.a and B2.b. After B2.a, all 120 B2.b runs count as unfinished, so G2 always fails. Design 10.5 then makes the lead resume from the reserve, or stop. G1 has the same scope: its limit is 24 for 240 runs, not 12 per section.
@@ -74,7 +75,7 @@ Two items are critical and four are high. S-7 and S-9 ride along on branches tha
 
 **S-7, medium: Scoring is not bound to the sealed questions folder.**
 - **Problem:** The scoring CLI takes any schemas folder, and the B1 holdout default is still live in `scoring_files.py`. A wrong folder scores without any warning.
-- **Ruling:** Branch `s-score-normalize`. A check of about 10 lines hashes the schemas folder against the sealed hash in the manifest and refuses a mismatch. b2 plans drop the B1 default. The builder also counts SQL statements that parse in neither dialect in the pilot records, since `_statements` in `compare.py` reads no tables from them and could miss a policy read.
+- **Ruling:** Branch `s-schemas-hash`, moved from `s-score-normalize` at 02:40Z. It starts after `s-section-scope` merges, because it changes calls in a test file that branch owns. A check of about 10 lines hashes the schemas folder against the sealed hash in the manifest and refuses a mismatch. b2 plans drop the B1 default. The builder also counts SQL statements that parse in neither dialect in the pilot records, since `_statements` in `compare.py` reads no tables from them and could miss a policy read.
 
 **S-8, medium to low: The arm D guard checks only row filters.**
 - **Problem:** `governance_check.py` compares only row-filter exclusions between the deployed and hand-written files. Masks are checked live only from the deployed compile, tables are keyed by bare name, and there is no non-empty check.

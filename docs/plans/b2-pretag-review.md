@@ -158,6 +158,11 @@ Every critical and high gap, setup defect and question defect is fixed or droppe
   - The question round runs now, in parallel with the code branches. It passes when the key check gives 45 of 47.
 - **01:49Z, user ruling:** CQ09, GQ13 and GQ14 are reworded now too, with their keys unchanged. That brings these medium items into the round, an exception to the medium-waits rule. The reseal hold is lifted.
 - **Backlog:** The 6 gaps in `b2-pretag-gaps.md` are medium or low, so they wait until after the runs. So do S-8, S-10 and S-11, and the leak scan skipping dropped questions.
+- **02:48Z, S-1 point (4) and S-7, settled with toq:** The lead cut point (4) from `s-score-normalize` at 02:40Z, because the import it needs crosses the `scoring-arm-neutral` contract and the scope fence lets `pyproject.toml` only lose lines. daz and toq accept the cut for the tag. It is the one exception to "no critical or high item left open".
+  - **Why it can wait:** Route recall and decoy use feed only report tables 4, 5 and 14 and the arm D Genie split. They feed no go rule and no strict score. `route.py` scores from the stored SQL records, so a later fix and an offline rescore cost $0 with no rerun.
+  - **Condition 1:** Before C-8, the lead confirms in `steps.md` that the run records keep Genie's reported SQL in full. If the SQL is cut off, a small record fix comes first.
+  - **Condition 2:** The backlog item is must-fix before the report. `route.py` reads a committed mapping file from metric view to source tables, with no import of `pharma_semantic.databricks`, and a test checks the file against the compiled metric views. Until then the report marks arm D route recall and decoy use as undercounted.
+  - **S-7:** It moves to its own branch, `s-schemas-hash`, which starts after `s-section-scope` merges. The C-8 gate waits on it.
 
 **Checklist:**
 - [x] daz rules on each critical or high gap and setup item, settled with toq.
@@ -169,7 +174,7 @@ Every critical and high gap, setup defect and question defect is fixed or droppe
 
 ### Phase 4: Fix
 
-**Status:** In progress. There are no gap fixes. The question fixes are done. The three S branches are building on b2 as of 02:08Z: `s-score-normalize`, `s-section-scope` and `s-prompt-shape`.
+**Status:** In progress. There are no gap fixes. The question fixes are done. `s-prompt-shape` merged at 02:20Z. As of 02:48Z, `s-score-normalize` is on return 2 with rules 1, 2, 3, 8 and 9, `s-section-scope` is on return 1, and `s-schemas-hash` (S-7) starts after `s-section-scope` merges. toq reviews each SHA.
 
 **Checklist:**
 - [x] Not needed: the lead briefs one builder branch per arm for the gap fixes, through its normal build and review flow, with CI green. Each brief cites its item in the frozen gap list.
