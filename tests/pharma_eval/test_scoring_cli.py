@@ -88,7 +88,7 @@ def test_a_run_with_no_schema_file_stops_before_any_call(
     err = capsys.readouterr().err
     new = f"{holdout} hashes to {holdout_sha256(holdout)}, not {was}"
     want = {"mismatch": new, "beside": new}
-    want["lost"] =f"cannot read manifest {args[-1]}"
+    want["lost"] = f"cannot read manifest {args[-1]}"
     assert want.get(case, "runs ['B1_W_Q2_r1'] questions ['Q2'] have no file in") in err
     assert "B1_W_Q1_r1" not in err
     assert not any((tmp_path / f).exists() for f in ("extract.jsonl", "scores.csv"))
