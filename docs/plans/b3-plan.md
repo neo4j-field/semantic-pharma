@@ -1,6 +1,6 @@
 # B3 plan: benchmark improvements after B2
 
-**Progress, 2026-11-29T09:38Z:** Phase 1 Complete. Phase 2 Blocked on BLK-2, the missing data manifest, and BLK-1. Phase 3 Blocked: the backlog list is written, the fixes wait on BLK-2, and the diagnosis waits on BLK-3 and B2.b scoring. Phase 4 not started, because its diagnosis assumption is not met. Every track waits on the operator.
+**Progress, 2026-11-29T10:10Z:** Phase 1 Complete. Stage O1 done at 09:48Z. Phase 2 In progress again: BLK-1 and BLK-2 closed by toq's rulings. Phase 3 In progress for the backlog items that need no B2 records. Its diagnosis stays Blocked on BLK-3 and B2.b scoring. Phase 4 not started.
 
 **Status:** Approved, rev 5, 2026-11-29. The user approved it at about 08:46Z in daz's dialog, choosing "Approve rev 5". This plan holds only the work toq manages in B3. The earlier B3 plan, rev 4, with the LangGraph move and the full reusable kit, is now future work in `docs/plans/b3-plan-future.md`. Its Phase 1 setup work carries on here.
 
@@ -130,6 +130,8 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
 
 **Status update, 2026-11-29T09:34Z:** Blocked on BLK-2 in `docs/b3/blocked.md`. The worktree hook needs `data/manifest.json` in the lead tree, and only the data step, a `scripts/live/` script the b3 guard refuses, makes it. No branch has started.
 
+**Status update, 2026-11-29T10:10Z:** In progress again. toq ran the data step (BLK-2 closed) and gave the go to edit `launch.py` and `watcher.py` (BLK-1 closed). Order: `records-tests`, `batch-config`, then `launch-config` (the launcher and watcher read the config, plus backlog item 14, reviewed by olliz, re-pinned by toq), then `rules` and `ready`.
+
 **Scope:** The user chose these four parts in daz's dialog on 2026-11-29, after toq's estimate: about 8 to 9 h of work against about 30 h for the full rev 4 kit. They are wired into the bootstrap launcher, with no generic rewrite. B3 runs on the bootstrap kit to the end. The rest of the kit is in `docs/plans/b3-plan-future.md`.
 
 **Checklist:**
@@ -152,6 +154,8 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
 **Status:** In progress, started 2026-11-29T09:34Z while Phase 2 is Blocked. The lead writes `docs/b3/backlog.md` first. The fixes need builders and wait on BLK-2. The diagnosis waits until B2.b is scored.
 
 **Status update, 2026-11-29T09:38Z:** Blocked. The backlog list is done. Every fix waits on BLK-2, the missing data manifest, and item 14 also on BLK-1. The diagnosis waits until B2.b is scored and on BLK-3, because the lead's permissions do not allow Read on the B2 tree.
+
+**Status update, 2026-11-29T10:10Z:** In progress for the backlog fixes that need no B2 records, after Phase 2's branches, one builder at a time. The diagnosis stays Blocked on BLK-3 and B2.b scoring, by toq's ruling.
 
 **Checklist:**
 
