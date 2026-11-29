@@ -79,6 +79,7 @@ DEPENDENCY_FILES = ("pyproject.toml", "uv.lock")
 APPROVED_DEPENDENCY_ADDS = ("certifi",)
 NEVER_FENCED = (
     "docs/plans/b3-plan.md",
+    "docs/plans/fix-benchmarking-plan.md",
     "docs/b2/approval.md",
     "docs/b2/board.md",
     "docs/b2/audit-log.md",

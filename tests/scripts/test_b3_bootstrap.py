@@ -832,8 +832,13 @@ def test_every_start_pointer_names_the_b3_plan() -> None:
         files += [p for p in (_ROOT / folder).rglob("*") if p.is_file()]
     files = [p for p in files if "__pycache__" not in p.parts]
     assert len(files) > 20
+    # B2's plan copy stays fenced off every builder; that entry is the one mention.
+    b2_plan = '    "docs/plans/fix-benchmarking-plan.md",\n'
     for path in files:
         text = path.read_text(errors="replace")
+        if path == _ROOT / "scripts/b2/fast_checks.py":
+            assert text.count(b2_plan) == 1
+            text = text.replace(b2_plan, "")
         for name in ("fix-benchmarking-plan.md", "fix-benchmarking.md"):
             assert name not in text, (path, name)
 

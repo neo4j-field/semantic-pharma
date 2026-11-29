@@ -37,6 +37,7 @@ def test_fast_checks_slots_sit_in_b3_scratch_and_the_base_is_b3() -> None:
         assert f"docs/b2/{name}" in fc.NEVER_FENCED
     assert {"docs/b3/briefs/", "docs/b3/inputs/"} <= set(fc.NEVER_FENCED)
     assert "docs/plans/b3-plan.md" in fc.NEVER_FENCED
+    assert "docs/plans/fix-benchmarking-plan.md" in fc.NEVER_FENCED
 
 
 def test_no_slot_after_the_wait(tmp_path: Path) -> None:
