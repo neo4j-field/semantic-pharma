@@ -25,6 +25,8 @@ One entry per question, block or stop. Each new line of `runs-local/b2/watcher.l
 
 ### BLK-33 2026-11-29T10:26:58Z C-12 s2 cannot start: the c12 results trip the manifest tree check
 
+**Resolved 2026-11-29T10:28:56Z** by the lead, on daz's ruling stamped 10:4xZ, option (a) as in BLK-32. daz appended `/eval/results/c12/` to the main checkout's `.git/info/exclude` as line 21, with no commit and no tag move. At 10:28:56Z, `git status --short --untracked-files=all` printed nothing in this tree. C-12 s2 started at once, under the $6.66 section cap. The stamp is later than the lead's `date -u` reading, so the receipt time stands.
+
 **Hard limit:** This is the BLK-32 case again. The fix is a write in the main checkout's git dir, which the lead never makes.
 
 **What happened:** C-12 section s1 ran on b2 3d09c2e and exited 0, with 15 of 15 runs ok for about $1.35 against the $6.66 section cap. It wrote `eval/results/c12/`, which is now untracked in this tree: `runs.jsonl`, 15 raw files and 15 transcripts. The BLK-32 exclude names only `/eval/results/p0/` and `/eval/results/b2/`. `_refuse_tree_changes` in `src/pharma_eval/agent/manifest.py` stops on any untracked file outside `docs/` that git does not ignore. So the next `pharma-bench run --plan eval/plans/c12.yaml` for s2 would exit 2 before any run. s1 passed because its folder did not exist yet. The lead did not start s2, so no attempt was used.
