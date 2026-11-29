@@ -44,7 +44,7 @@ from pharma_eval.agent.llm import LLMClient, LLMError, LLMRequestError, LLMRespo
 from pharma_eval.agent.loop import AgentRun, run_agent
 from pharma_eval.agent.plan import RunSpec as RunSpec
 from pharma_eval.agent.plan import pending_runs
-from pharma_eval.agent.prompts import system_prompt, user_message
+from pharma_eval.agent.prompts import ARMS_CONFIG, system_prompt, user_message
 from pharma_eval.agent.registry import ToolContext, ToolRegistry
 from pharma_eval.records import (
     Arm,
@@ -102,6 +102,7 @@ class Runner:
     as_of: str
     manifest_hash: str = "unknown"
     layer_snapshot: str = "none"  # The compiled layer arm D runs on. Other arms: none.
+    arms_config: Path = ARMS_CONFIG
 
     @property
     def runs_path(self) -> Path:
@@ -162,8 +163,7 @@ class Runner:
         return records
 
     def run_one(self, spec: RunSpec, attempt: int = 1) -> RunRecord:
-        """Run one attempt and write it. Raises LLMRequestError after writing an
-        attempt the gateway refused."""
+        """Run and write one attempt. A refused request raises after it is written."""
         record, fatal = self._attempt(spec, attempt)
         if fatal is not None:
             raise fatal
@@ -172,13 +172,13 @@ class Runner:
     def _attempt(
         self, spec: RunSpec, attempt: int
     ) -> tuple[RunRecord, LLMRequestError | None]:
-        """Run and write one attempt. Also returns the error that must stop the
-        batch, if there is one, so run_all can report the record first."""
+        """Run and write one attempt, with the error that stops the batch, if any."""
         question = spec.question
         principal = self.principals[question.role]
         who = (question.id, question.role, principal, question.purpose)
         ctx = ToolContext(spec.run_id, *who)
-        system = system_prompt(self.arm_prompts[spec.arm], self.as_of)
+        prompt = self.arm_prompts[spec.arm]
+        system = system_prompt(prompt, self.as_of, arms_config=self.arms_config)
         registry = self.registries[spec.arm]
         started_at = utc_timestamp()
         start_event: dict[str, Any] = {"ts": started_at, "type": "start"}

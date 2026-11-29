@@ -128,8 +128,7 @@ def _load_question_file(path: Path, *, holdout: bool) -> QuestionSet:
 def load_question_sets(
     paths: list[Path], holdout_paths: list[Path]
 ) -> list[QuestionSet]:
-    """The eval and holdout files. Each file's own holdout flag must match the
-    option it came in under."""
+    """The eval and holdout files. Each file's holdout flag must match its option."""
     sets = [_load_question_file(p, holdout=False) for p in paths]
     return sets + [_load_question_file(p, holdout=True) for p in holdout_paths]
 
@@ -184,13 +183,9 @@ def open_runner(
     principals = load_principals(DEFAULT_CONFIG / "principals.yaml")
     catalog_path = Path(harness.table_catalog)
     if not catalog_path.exists():
-        raise ConfigError(
-            f"{catalog_path} does not exist; run `pharma-knowledge contracts` to "
-            "derive it from the C1 manifest"
-        )
-    # Only what the run connects to is required, so a run can start without the
-    # endpoint or keys of a service it never uses. The checks where each service
-    # is built stay as a backstop.
+        why = "run `pharma-knowledge contracts` to derive it from the C1 manifest"
+        raise ConfigError(f"{catalog_path} does not exist; {why}")
+    # The checks where each service is built stay as a backstop.
     needs = run_needs(arms_cfg, arms, (q.role for q in questions))
     require_environment(needs, principals, harness)
     space = require_env(harness.databricks_env("genie_space_id_env"))
@@ -268,6 +263,7 @@ def cmd_dry_run(args: argparse.Namespace) -> int:
         principals=principals,
         llm=DryRunLLM(),
         as_of=qset.as_of,
+        arms_config=args.config_dir / "arms.yaml",
         manifest_hash="dry-run",
     )
     schedule = [RunSpec("dryrun", arm, qset.by_id(args.question_id), 1) for arm in arms]
