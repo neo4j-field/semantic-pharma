@@ -4,7 +4,7 @@
 
 ## Bottom line
 
-B2 asked two questions. Does giving an AI agent a semantic layer on top of a raw data warehouse make its answers more accurate? And does a Databricks layer differ from a Neo4j graph layer? All three arms answered most questions fully right. Both layers scored a little higher than the raw warehouse: 0.934 of questions fully right against 0.882. That 0.053 gap is not statistically significant for either layer, so the main hypothesis does not hold. The two layers tie on accuracy, and the equivalence test passes within the pre-set margin of 0.10. They differ on everything else. The graph layer was the fastest arm, used the fewest steps and SQL statements, and had no rule breaks. The Databricks layer was the slowest arm and the most expensive per fully right answer. The raw warehouse had the most rule breaks. A second model, Sonnet, run as a side check on 5 questions, was fully right on every run on all three arms. A smaller third model, Haiku, was fully right on 11 or 12 of 15 runs per arm on the same questions, with no gain for either layer. At Databricks list price, a run costs about twice what the agent's own model cost shows.
+B2 asked two questions. Does giving an AI agent a semantic layer on top of a raw data warehouse make its answers more accurate? And does a Databricks layer differ from a Neo4j graph layer? All three arms answered most questions fully right. Both layers scored a little higher than the raw warehouse: 0.934 of questions fully right against 0.882. That 0.053 gap is not statistically significant for either layer, so the main hypothesis does not hold. The two layers tie on accuracy, and the equivalence test passes within the pre-set margin of 0.10. They differ on everything else. The graph layer was the fastest arm, used the fewest steps and SQL statements, and had no rule breaks. The Databricks layer was the slowest arm and the most expensive per fully right answer. The raw warehouse had the most rule breaks. A second model, Sonnet, run as a side check on 5 questions, was fully right on every run on all three arms. A smaller third model, Haiku, was fully right on 11 or 12 of 15 runs per arm on the same questions, with no gain for either layer. Billed at Databricks list price, a run costs about twice its recorded cost.
 
 The scores accept a right value written in another format, such as 81.4% for 0.8142 or DC-EAST for East Distribution Center. This rule was set after the runs. Section 5 gives the rule, and section 6 discloses it.
 
@@ -20,10 +20,12 @@ The scores accept a right value written in another format, such as 81.4% for 0.8
 | Rule breaks, total | 19 | 9 | 0 |
 | **Speed:** mean time per run | 62.2 s | 81.5 s | 49.0 s |
 | Mean model turns per run | 7.34 | 7.50 | 5.75 |
-| **Cost:** agent cost per run | $0.170 | $0.196 | $0.190 |
-| Agent cost per fully right answer | $0.192 | $0.209 | $0.203 |
-| **Platform cost:** per run, at Databricks list price | $0.335 | $0.441 | $0.356 |
-| Platform cost per fully right answer | $0.380 | $0.472 | $0.381 |
+| **Cost:** recorded model cost per run | $0.170 | $0.196 | $0.190 |
+| Recorded model cost per fully right answer | $0.192 | $0.209 | $0.203 |
+| **Billed cost:** platform cost per run, at Databricks list price | $0.335 | $0.441 | $0.356 |
+| Billed platform cost per fully right answer | $0.380 | $0.472 | $0.381 |
+
+Recorded cost is the model cost in the run records, priced with the runner's own table. Billed cost is what Databricks charged at list price for the model, the warehouse and Genie. Databricks billed the same model tokens at 1.65 times the recorded price, so recorded cost shows only about three fifths of model spend. Section 3 gives the cause.
 
 ## Takeaways
 
@@ -31,7 +33,7 @@ The scores accept a right value written in another format, such as 81.4% for 0.8
 - **Layer against layer:** Databricks and Neo4j tie at 0.934. They differ on 3 of 38 questions, and the equivalence test passes.
 - **Safety:** The graph arm had no rule breaks in 76 runs. The raw warehouse arm had 19 in 13 runs, and the Databricks arm had 9 in 7 runs.
 - **Speed and effort:** The graph arm was about 33 seconds a run faster than the Databricks arm and took 1.75 fewer turns. Both differences are clear.
-- **Cost:** The agent's model cost per run was close on all three arms. At Databricks list price, with the warehouse and Genie added, the Databricks arm costs about a quarter more per fully right answer than the other two.
+- **Cost:** The recorded model cost per run was close on all three arms. Databricks billed the same tokens at 1.65 times the recorded price. With the warehouse and Genie added, a run's billed cost is about twice its recorded cost. Billed, the Databricks arm costs about a quarter more per fully right answer than the other two.
 
 ## Key terms
 
@@ -64,6 +66,8 @@ The scores accept a right value written in another format, such as 81.4% for 0.8
 | Equivalence test | A check that the gap between the two layers lies within ±0.10, using the 90% range. |
 | Main model | claude-opus-5-5, the model every scored run used. |
 | Second-model check | A side check that reruns 5 scored questions with a smaller model, claude-sonnet-5-5, to see whether the arms rank the same way. It is not part of any hypothesis. |
+| Recorded cost | The cost in the run records. The runner prices each call's tokens with its own table, which matches Databricks' public price page. Every cap check during the runs used it. |
+| Billed cost | What Databricks charged at list price, read from its billing tables after the runs. For the same Opus tokens it is 1.65 times the recorded cost. |
 
 ## 1. Accuracy
 
@@ -270,7 +274,7 @@ The graph arm is faster because it takes fewer steps, not because it reads less.
 - **Raw warehouse arm:** It reads the least metadata. It explores the tables one at a time, which takes more turns.
 - **Databricks arm:** It waits longest on tools. Its catalog functions and Genie calls are slower than the other arms' tools.
 
-The cost of a run splits into three parts at the Opus prices: new context written to the cache at $5 per million tokens, cached context read back at $0.20 per million, and output at $20 per million.
+The recorded cost of a run splits into three parts, at the runner's price table: new context written to the cache at $5 per million tokens, cached context read back at $0.20 per million, and output at $20 per million.
 
 | Cost per run | W | D | N |
 |---|---|---|---|
@@ -281,13 +285,13 @@ The cost of a run splits into three parts at the Opus prices: new context writte
 
 - New context is about half of every arm's cost, so context size drives cost.
 - The graph arm's larger context costs more than its shorter output saves. The layers save time, not tokens.
-- These figures cover the agent model only, at the runner's prices. The next section adds the warehouse and Genie from Databricks billing.
+- These are recorded costs for the agent model only. Databricks billed each part at 1.65 times this rate. The next section adds the warehouse and Genie from billing.
 
 These figures come from the per-step usage and tool result sizes in each run's raw log. The script is `context_size.py` (sha256 `fd1a214c…f9b4`) in `~/projects/neo4j-field/semantic-pharma-b2-scratch/cq19-out/`. It reads the tagged `eval/results/b2/` and drops CQ19. The cost split is computed from its token means and matches the measured cost per run.
 
 ### Platform cost
 
-On the user's go, daz read the Databricks billing and AI Gateway system tables for the B2 run hours, 05:00 to 09:59Z. All dollars are at Databricks list price.
+On the user's go, daz read the Databricks billing and AI Gateway system tables for the B2 run hours, 05:00 to 09:59Z. All dollars here are billed cost, at Databricks list price.
 
 | Service, B2 run hours | List price |
 |---|---|
@@ -296,7 +300,11 @@ On the user's go, daz read the Databricks billing and AI Gateway system tables f
 | Genie | $3.65 |
 | Other model serving and the gateway | $0.28 |
 
-- **Model:** The gateway logged the same Opus tokens the runner priced. Databricks bills them at 1.65 times the runner's price table. The ratio held in every hour, including the extraction hour. So the runner's $43.63 for B2 is about $72 at list price.
+- **Model:** The gateway logged the same Opus tokens the runner priced. Databricks billed them at 1.65 times the runner's price table. The ratio held in every hour, including the extraction hour. So B2's recorded $43.63 is about $72 billed.
+- **Why the two prices differ:** The runner's table matches Databricks' public price page for Claude Opus 5.5. On that page, 57.143 DBU per million input tokens at $0.070 a DBU comes to $4 per million. The bill differs from the page in two ways.
+  - The workspace's list price for the Anthropic model serving SKU is $0.105 a DBU, 1.5 times the page.
+  - Each hour billed 1.10 times the page's DBUs for its tokens. That matches the page's 10% uplift for regional processing.
+  - 1.5 times 1.10 is 1.65. Why the SKU's list price is above the page is not known. daz read the page on 2026-11-29.
 - **Warehouse:** The bench warehouse stayed on for the whole run window, so its cost follows time, not query count. Runs went one at a time, so each arm's share is its share of total run time: 32% W, 42% D and 26% N.
 - **Genie:** Only arm D calls Genie. Its $3.65 is about $0.05 for each arm D run, or about $0.15 for each of its 24 calls.
 
@@ -433,6 +441,7 @@ These limits come from the design, the reviews before the runs and the user's ru
 - **No knowledge-only arm:** A layer's win over arm W mixes access to the business knowledge with the platform that delivers it. B2 cannot separate the two.
 - **Layer scores are a floor:** Knowledge gaps found for scored questions were never fixed after the questions were written. A tuned layer could score higher.
 - **Policy break count:** The policy break rate does not count a run that computes a restricted result from shared tables and then declines to give it.
+- **Recorded cost understates spend:** Every cost in the run records, and every cap check during the runs, used the runner's price table. Databricks billed the model at 1.65 times that table. Billed, each B2 section's model spend was about $36, still under its $60 cap.
 - **Genie spend is not in the run records:** Arm D's recorded cost covers the agent model only. The platform cost in section 3 adds Genie and the warehouse from billing, split by run time, after the runs.
 - **Missing Genie SQL:** 56 of 76 arm D runs have no Genie SQL in their record. 52 of them never called Genie, and 4 called it but have no recorded statement. The rule set before the runs called for one read of the Databricks query history when more than 10% of arm D runs lack Genie SQL. The user approved that read, and the audit was rerun with the history at no cost.
   - The history added 57 checks on 20 arm D runs and found no new rule break. Arm D's rule-break count is complete for these runs, and the SQL Genie wrote adds no violation.
@@ -516,7 +525,7 @@ A section counts only if it passes these rules.
 
 ## Appendix C. Spend and time
 
-| Phase | Spend | Cap | Runs | Time |
+| Phase | Recorded spend | Cap | Runs | Time |
 |---|---|---|---|---|
 | Dev pilot | $5.19 | $15 | 24 | |
 | Setup check, P0 | $4.57 | $25 | 24 | Ended 05:05Z |
@@ -529,7 +538,7 @@ A section counts only if it passes these rules.
 - The two sections cost $43.63, $0.19 a run. CQ19's six runs are $1.46 of it.
 - The second-model check cost $1.35, $1.50 and $1.38 for its three sections.
 - The Haiku check cost $0.36 for its 45 runs. A first attempt at its first section, set aside on a manifest mismatch, cost $0.11.
-- These spend figures use the runner's prices. Section 3 gives the platform cost at Databricks list price.
+- These are recorded costs, at the runner's price table. Databricks billed the model at about 1.65 times these figures. In the B2 run hours it billed about $72 for the model, plus $16.66 for the warehouse and Genie.
 - The extraction calls go through a gateway that the run records do not price.
 - No reserve money was used.
 - The setup check phase, P0, ran the 8 dev questions to test the runner, scorer and go rules. Its tables are a check, not results.
@@ -565,5 +574,6 @@ A section counts only if it passes these rules.
 | About 16:00Z | On the user's ruling, B2 and the second-model check are rescored at $0 under the lenient rule, `main` bd2eba7a. 48 B2 runs and 9 second-model runs move from 0 to 1, and none move from 1 to 0 |
 | 16:08Z to 16:58Z | Third-model check with Haiku: 45 of 45 ok, $0.36 |
 | About 17:00Z to 17:30Z | On the user's go for backlog items 2 to 4: GQ17 key checked offline and found right, platform cost read from billing, B3 fix 1 relayed to toq |
+| About 17:30Z | Recorded and billed cost named apart. The cause of the 1.65 ratio was read from the public price page and the saved billing reads |
 
 **Sources:** The B2 run results and generated report on the b2 branch; the step notes, audit log and stage reports under `docs/b2/` on b2; the plan `docs/plans/fix-benchmarking-plan.md` on b2; the lead's audit record relayed by daz; the write-up `docs/b2/write-up.md` and hand-off `docs/b2/handoff.md` on b2 at 7171d03. The write-up carries the generated report's 39-question tables as the code-of-record view and cites this report for the 38-question headline. The headline numbers drop CQ19 from the generated report's 39-question tables and recompute with the report code's own bootstrap. Tables by skill and author use the headline. Questions are named by id only.

@@ -6,7 +6,7 @@ The rule came from the operator on 2026-11-29 at about 17:00Z: no dialogs; agent
 
 ## Open
 
-1. **Push main.** The commit that adds the Haiku check, the GQ17 check and the platform cost to `docs/runs/b2-report.md` is local only. This file's update is in it too. Raised by daz.
+1. **Push main.** Two commits are local only. The first adds the Haiku check, the GQ17 check and the platform cost to `docs/runs/b2-report.md`, with this file's update. The second names recorded and billed cost apart in the report. Raised by daz.
 
 ## Done on 2026-11-29
 
