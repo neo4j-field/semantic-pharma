@@ -1,6 +1,6 @@
 # B2 benchmark report
 
-**Status:** Final draft, 2026-11-29 about 11:30Z. B2 is complete. Both sections of scored runs, B2.a and B2.b, the arm D query history check and the second-model check are done. daz ruled the B2 scores frozen at 10:58:03Z, so the numbers below are final. The questions and their keys are published on the b2 branch at 3ba062fc. The final b2 commit is 7171d03, with CI green. It holds the lead's write-up, `docs/b2/write-up.md`, and hand-off, `docs/b2/handoff.md`. The lead and the watcher stopped at 11:27Z. Merging `b2` into `main` is the user's step.
+**Status:** Final, 2026-11-29 about 11:30Z. B2 is complete. Both sections of scored runs, B2.a and B2.b, the arm D query history check and the second-model check are done. daz ruled the B2 scores frozen at 10:58:03Z, so the numbers below are final. The questions and their keys are published on the b2 branch at 3ba062fc. The final b2 commit is 7171d03, with CI green. It holds the lead's write-up, `docs/b2/write-up.md`, and hand-off, `docs/b2/handoff.md`. The lead and the watcher stopped at 11:27Z. The user merged `b2` into `main` as 24baf86e.
 
 ## Bottom line
 
@@ -365,7 +365,7 @@ About half of B1's correct runs, 82 of 160, stay correct under the B2 scorer. So
 
 ## 8. Still to come
 
-Nothing is left to run in B2. The user merges `b2` into `main`. The post-B2 backlog is the "Later" section of `docs/b2/audit-log.md` at b2 7171d03. Its first two items are a 38-question report from the tagged report command on a copy without CQ19, and the relaxed parse rescore.
+Nothing is left to run in B2. The user merged `b2` into `main` as 24baf86e. The post-B2 backlog is the "Later" section of `docs/b2/audit-log.md` at b2 7171d03. Its first two items are a 38-question report from the tagged report command on a copy without CQ19, and the relaxed parse rescore.
 
 ## Appendix A. Setup
 
