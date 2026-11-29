@@ -250,7 +250,7 @@ def table_15(d: Path, rows: Rows, tags: Mapping[str, Tags]) -> list[str]:
     one, two = scores.read_extracts(d / "extract.jsonl"), scores.read_extracts(path)
     agree: dict[str, list[bool]] = {t: [] for t in get_args(FactType)}
     for run, qid in ((r["run_id"], r["question"]) for r in rows if r["run_id"] in two):
-        for fact in tags[qid].answer_schema if run in one else ():
+        for fact in tags[qid].answer_schema:
             held = [fact_holds(fact, e[run].values.get(fact.name)) for e in (one, two)]
             agree[fact.type].append(held[0] == held[1])
     body = [[t, len(a), _mean(a)] for t, a in agree.items()]
