@@ -25,6 +25,7 @@
 - 2026-11-29T11:08Z Merged `op/b3-rules` at f7c02249 as `a42c970d`: APPROVED after fix round 1 (missing `permissions`/`allow` count as zero rules; `json.loads`) and one nit pass (`UnicodeDecodeError` refused in one line), CI 46255381683 red only on the BLK-4 pin test. Plan item Allow rules per stage done.
 - 2026-11-29T11:12Z Operator, toq, BLK-4 ruling after olliz's review: no re-pin until fix branch `launch-pin` merges (approval, branch and persona out of the config; `next` refusal text). Then toq re-pins `launch.py`, `watcher.py`, the plan, `b3.yaml` and `batch_config.py` in one commit. Ruling: scope add to Phase 2, queued after `ready` for path ownership; fields dropped from the model rather than value-checked.
 - 2026-11-29T11:24Z Ruling: `ready` takes the brief's size fallback (455 lines in full). `grants` becomes its own branch, run before `launch-pin`, so toq's one re-pin covers every config edit.
+- 2026-11-29T11:29Z Merged `op/b3-ready` at 124d0912 as `d4595777`: APPROVED after one nit pass (`grants` out of `ReadyItem` until its check exists; shell env cleared in the rule 3 test; `SAMPLE_ENV_FILE`), CI 46257159512 red only on the BLK-4 pin test. Live-readiness check stays open for `grants`.
 
 ## Later
 
