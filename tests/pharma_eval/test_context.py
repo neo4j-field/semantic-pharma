@@ -105,6 +105,43 @@ def test_wasted_work(run_id: str, want: tuple[int, int, int]) -> None:
     assert astuple(context.waste(record, _read(run_id), tried)) == want
 
 
+@pytest.mark.parametrize(
+    ("arm", "want"),
+    [("D", "| D | 1 | 0.050 |"), ("W", "| W | 0 | not measured |")],
+    ids=["compute_usd set", "all None"],
+)
+def test_platform_cost(root: Path, arm: str, want: str) -> None:
+    """Per arm, the runs with compute_usd and their mean, then the unmeasured line."""
+    prices = context.price_tables(root / "eval/config")
+    lines = report.table_25(FIXTURES, ROWS, prices)
+    assert want in lines
+    assert "Genie, Aura and layer upkeep are not measured" in report.UNMEASURED
+    assert report.UNMEASURED in lines
+
+
+TWO_PARTS = {"input": {"object": "core.product", "table": "core.product"}}
+TWO_PARTS |= {"envelope": {"result": {"tables": [{"table": "core.product"}]}}}
+CONTEXT_TOOLS = ("get_context", "uc_describe", "describe_table")
+BAD_NAMES = [TWO_PARTS | {"name": tool} for tool in CONTEXT_TOOLS]
+
+
+@pytest.mark.parametrize(
+    ("run_id", "want"),
+    [(N, 2 / 4), (D, 1 / 3), (W, None), (W2, 0.0)],
+    ids=["N reads some", "D metric view source", "W no describe_table", "reads none"],
+)
+def test_metadata_precision(tmp_path: Path, run_id: str, want: float | None) -> None:
+    """The share of a run's casefolded context tables that its agent SQL read. A
+    context name with fewer than three parts raises and names the run."""
+    record = next(r for r in scoring_files.runs(FIXTURES) if r.run_id == run_id)
+    assert context.precision(FIXTURES, record) == want
+    (tmp_path / "transcripts").mkdir()
+    bad = json.dumps({"tool_calls": BAD_NAMES})
+    (tmp_path / record.transcript_path).write_text(bad)
+    with pytest.raises(ConfigError, match=f"run {run_id} has a context table"):
+        context.precision(tmp_path, record)
+
+
 def _row(question: str, replicate: str, strict: str) -> dict[str, str]:
     return {"question": question, "replicate": replicate, "strict": strict}
 
@@ -138,7 +175,9 @@ def test_table_25(root: Path, tmp_path: Path) -> None:
     for name, gap in gaps.items():
         assert f"| {name} | {gap:.3f} [{gap:.3f}, {gap:.3f}] |" in text
     parts = ["| N | 0.0556 | 6.1728 |", "| W | 0.500 | 0.000 | 0.500 |"]
-    found = [text.find(p) for p in [*parts, "| D | n/a | 0 |"]]
+    parts += ["| D | n/a | 0 |", "| D | 1 | 0.050 |", report.UNMEASURED]
+    parts += ["| W | 1 | 0.000 | 1 |", "| N | 1 | 0.500 | 0 |"]
+    found = [text.find(p) for p in parts]
     assert -1 not in found and found == sorted(found)
     with pytest.raises(ConfigError, match="run t_X_QX1_r1 has no record"):
         report.table_25(FIXTURES, [*rows, rows[0] | {"run_id": "t_X_QX1_r1"}], prices)

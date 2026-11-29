@@ -51,6 +51,8 @@ from .audit_fixtures import AUDITOR
 from .scores_fixtures import _MANIFEST_HASH, QIDS, TAGS, UNITS, _record, _section
 from .test_lenient import _table
 from .test_manifest import MANIFEST
+from .test_context import FIXTURES as CONTEXT
+from .test_context import ROWS as CONTEXT_ROWS
 from .test_route import BOUND
 
 FORBIDDEN = "pharma_demo.raw_3p.pathpt_lvl"
@@ -790,24 +792,25 @@ def test_table_15(tmp_path: Path, units: int | None, want: str) -> None:
             report.table_15(tmp_path, _rows(CALM), TAGS)
 
 
-MAIN = {a: [[1, 0]] * 5 + PAIRS[5:] for a in "WDN"}
-SECOND = {"W": [[1] * 3] * 5, "D": [[0, 0, 1]] * 5, "N": [[0] * 3] * 5}
-T18 = "| arm | questions | second runs | second strict | main strict |\n|---|---|"
-T18 += "---|---|---|\n| W | 5 | 15 | 1.000 | 0.500 |\n| D | 5 | 15 | 0.333 | 0.500 |\n"
-T18 += "| N | 5 | 15 | 0.000 | 0.500 |"
+T18 = "| arm | questions | second runs | second strict | main strict | second cost per"
+T18 += " run | main cost per run | second peak context tokens | main peak context "
+T18 += "tokens |\n|---|---|---|---|---|---|---|---|---|\n"
+T18 += "| W | 1 | 1 | 1.000 | 0.500 | 0.014 | 0.264 | 2000.000 | 25800.000 |\n"
+T18 += "| D | 1 | 1 | 0.000 | 1.000 | 0.014 | 0.146 | 2000.000 | 39100.000 |\n"
+T18 += "| N | 1 | 1 | 1.000 | 1.000 | 0.014 | 0.162 | 2000.000 | 13000.000 |"
 
 
 @pytest.mark.parametrize("folder", ["b2", "alone", "c12"])
 def test_table_18(tmp_path: Path, folder: str) -> None:
-    """The c12 folder beside the results folder b2, no c12 folder, the c12 folder."""
+    """The c12 folder beside the results folder b2, no c12 folder, the c12 folder.
+    The c12 runs are priced at Sonnet's prices, as their records name, not Opus's."""
+    shutil.copytree(CONTEXT, d := tmp_path / folder)
     if beside := folder == "b2":
-        (c12 := tmp_path / "c12").mkdir()
-        _report_args(c12, SECOND)
-    (d := tmp_path / folder).mkdir()
-    assert score_main(_report_args(d, MAIN)) == 0
-    text = (d / "report.md").read_text()
-    body = _section(text, "Table 18: second-model side comparison")
-    assert body == f"\n{report.APART}\n\n{T18 if beside else report.NO_C12}\n"
+        shutil.copytree(CONTEXT / "c12", tmp_path / "c12")
+    body = "\n".join(report.table_18(d, CONTEXT_ROWS))
+    assert body == f"\n## Table 18: second-model side comparison\n\n{report.APART}\n\n" + (
+        T18 if beside else report.NO_C12
+    )
 
 
 HOLDOUT_YAML = """\
