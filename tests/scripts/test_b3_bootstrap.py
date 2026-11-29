@@ -477,9 +477,16 @@ def test_settings_deny_the_b2_folders_and_allow_no_tag_or_codex() -> None:
     text = (_ROOT / ".claude" / "settings.json").read_text()
     assert "b2-start" not in text
     permissions = json.loads(text)["permissions"]
-    fence = [f"Read(~/projects/neo4j-field/semantic-pharma-{f}/**)" for f in B2_FOLDERS]
+    # The B2 tree and its sealed folder open read-only; the guard holds the
+    # allow-list, and these rules keep B2's settings and every secret closed.
+    b2 = "Read(~/projects/neo4j-field/semantic-pharma-"
+    fence = [f"{b2}b2/.claude/**)", f"{b2}b2-wp/**)", f"{b2}b2-scratch/**)"]
     assert [r for r in permissions["deny"] if "semantic-pharma-b2" in r] == fence
     assert text.count("semantic-pharma-b2") == len(fence)
+    for opened in (f"{b2}b2/**)", f"{b2}b2-sealed/**)"):
+        assert opened not in permissions["deny"], opened
+    secrets = {"Read(**/.env*)", "Read(**/*.env)", "Read(**/*credentials*)"}
+    assert secrets <= set(permissions["deny"])
     assert not [r for r in permissions["allow"] if "git tag" in r or "codex-" in r]
     assert all("semantic-pharma-b3-" in d for d in permissions["additionalDirectories"])
 
@@ -566,6 +573,9 @@ def test_the_b3_approval_record_is_a_draft_that_pins_the_kit() -> None:
         "\"let's just do the four parts. can we be sure the work trees are checked"
         ' into git so they are not lost"',
         '"Approve rev 5"',
+        "B approved by the user directly in toq's session, 2026-11-29 ~09:05Z:"
+        " 'toq: B approved'",
+        "pins only the guard, the settings, CI, the launcher and the plan.",
     ):
         assert words in " ".join(text.split()), words
     assert '2  The "### daz" question in section 8  - yes' in text

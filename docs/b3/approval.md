@@ -4,7 +4,7 @@
 
 Only the user approves this record. After the user's word, toq changes the status line to `**Status:** APPROVED` and commits it. The launch script's `setup` and `start` refuse until the line reads that way and every hash below matches.
 
-This record pins only the guard, the settings, CI and the launcher. It has no money, Codex or budget rows: B3 runs no live step, no paid call and no Codex run.
+This record pins only the guard, the settings, CI, the launcher and the plan. It has no money, Codex or budget rows: B3 runs no live step, no paid call and no Codex run.
 
 ## Pinned files
 
@@ -15,7 +15,7 @@ cc4f6cede7ca5ca61ac061ed6a8223509f25d70061e94b9e9077bf7758570acb  .claude/hooks/
 5fcc6344f335de44ec4522691adce47aadf776007b6099f87c6eef776627f4dd  .claude/hooks/guard_rules.py
 ce8bf744d5dbe23ad24033883d947ac69478561da5613eb248d33d4f0dd52bcb  .claude/hooks/make_worktree.py
 05d3b9c6dde01d26d4b570391fab41a5d17e3974ded86cd9db1d2a31c84f0c2f  .claude/hooks/notify.py
-06a06ef017efc534d9d3c3264aff37c33793fc155466d979741bfae1f96a2df8  .claude/settings.json
+a834c39a52b1fbb173dc76fb610ade6e32ebf508744297f3924b29968965a56d  .claude/settings.json
 eab9be0f1b751d6ad6548dfa1a9437858aa072670f5bec0caa145602ab1539b5  .github/workflows/b2.yml
 4c4401ff8b810f2c81b1f9b4244071299aae6b775ec7c87eaa2cfd4334284431  .github/workflows/b3.yml
 bcef0c02d4b6f24709b9f6815028e587b518eeb7960fbabb94c0eb30589b12ba  docs/plans/b3-plan.md
@@ -67,6 +67,8 @@ The dialog answers:
 > - On the sealed folder and answer keys: "Open now, read-only"
 > - On the kit scope: "let's just do the four parts. can we be sure the work trees are checked into git so they are not lost"
 > - On rev 5: "Approve rev 5"
+
+B approved by the user directly in toq's session, 2026-11-29 ~09:05Z: 'toq: B approved'
 
 ### Plan dialogs with olliz, relayed from olliz's dialog record
 
