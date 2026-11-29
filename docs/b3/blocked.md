@@ -40,6 +40,13 @@ One entry per question, block or stop. Each new line of `runs-local/b3/watcher.l
 - 2026-11-29T15:07:05Z notification idle_prompt session 988294bf: Claude is waiting for your input
 - 2026-11-29T15:10:00Z notification idle_prompt session 988294bf: Claude is waiting for your input
 - 2026-11-29T15:14:51Z notification idle_prompt session 988294bf: Claude is waiting for your input
+- 2026-11-29T16:13:05Z notification idle_prompt session 988294bf: Claude is waiting for your input
+- 2026-11-29T16:51:05Z notification idle_prompt session 988294bf: Claude is waiting for your input
+- 2026-11-29T16:54:09Z notification idle_prompt session 988294bf: Claude is waiting for your input
+- 2026-11-29T16:56:16Z notification idle_prompt session 988294bf: Claude is waiting for your input
+- 2026-11-29T17:20:23Z notification idle_prompt session 988294bf: Claude is waiting for your input
+- 2026-11-29T17:24:00Z notification idle_prompt session 988294bf: Claude is waiting for your input
+- 2026-11-29T17:25:17Z notification idle_prompt session 988294bf: Claude is waiting for your input
 
 ## Open
 
