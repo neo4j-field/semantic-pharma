@@ -11,6 +11,8 @@ from typing import Any
 
 import pydantic
 import pytest
+from databricks.sdk.errors import DatabricksError
+from databricks.sdk.service.catalog import EffectivePermissionsList
 from databricks.sdk.service.iam import User
 
 from pharma_eval.agent.governance_check import GOVERNANCE_SQL
@@ -19,7 +21,7 @@ from pharma_settings.resources import BENCHMARK_ROLES
 _LIVE = Path(__file__).resolve().parents[2] / "scripts" / "live"
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "ready"
 MARKER = "MARKER-ready-not-a-secret"
-ALL = ("host", "settings", "role_keys", "governance")
+ALL = ("host", "settings", "role_keys", "grants", "governance")
 GROUP_VARS = tuple(f"PHARMA_DBX_{role}_GROUP" for role in BENCHMARK_ROLES)
 
 
@@ -49,7 +51,8 @@ def _config(ready: ModuleType, items: tuple[str, ...]) -> Any:  # noqa: ANN401
     return ready.BatchConfig.model_construct(ready=items)
 
 
-ORDER = ("governance", "host", "settings", "role_keys")
+ORDER = ("governance", "host", "grants", "settings", "role_keys")
+UNREAD = ("COMP_ANALYST on pharma_semantic.core.hcp",)
 ROWS = {
     "all ok": ("ok", {}, {}),
     "three gaps in one run": (
@@ -72,6 +75,9 @@ ROWS = {
         {"governance_missing": None},
         {"governance": "does not exist"},
     ),
+    "grants ok on no table": ("ok", {"grant_tables": 0}, {}),
+    "grants gap": ("ok", {"unread": UNREAD}, {"grants": UNREAD[0]}),
+    "grants not checked": ("ok", {"grant_tables": None}, {"grants": "not checked"}),
 }
 
 
@@ -103,9 +109,25 @@ def test_gather_reads_recorded_inputs_and_prints_no_secret(
     env_file.chmod(0o600)
     deployed = tmp_path / "40_governance.sql"
     shutil.copy(GOVERNANCE_SQL, deployed)
+    asked: list[tuple[str, str]] = []
+
+    def get_effective(securable: str, table: str) -> EffectivePermissionsList:
+        asked.append((securable, table))
+        if table == "pharma_semantic.core.territory":
+            raise DatabricksError(MARKER)
+        return EffectivePermissionsList.from_dict(_json("effective.json"))
+
     client = SimpleNamespace(
-        current_user=SimpleNamespace(me=lambda: User.from_dict(_json("me.json")))
+        current_user=SimpleNamespace(me=lambda: User.from_dict(_json("me.json"))),
+        grants=SimpleNamespace(get_effective=get_effective),
     )
+    tables = [
+        "pharma_semantic.core.hcp",
+        "pharma_semantic.metrics.sales",
+        "pharma_demo.core.ic_goal",
+        "pharma_semantic.core.territory",
+    ]
+    space = (ready.GENIE_SPACE_FILES[1], tables)
     # The shell wins over the env file, so live settings in it would leak in.
     for name in ("DATABRICKS_CONFIG_PROFILE", *GROUP_VARS):
         monkeypatch.delenv(name, raising=False)
@@ -113,6 +135,7 @@ def test_gather_reads_recorded_inputs_and_prints_no_secret(
     monkeypatch.setenv("DATABRICKS_CONFIG_FILE", str(_FIXTURES / "profiles.cfg"))
     monkeypatch.setattr(ready, "DEPLOYED_GOVERNANCE", deployed)
     monkeypatch.setattr(ready, "workspace_client", lambda env: client)
+    monkeypatch.setattr(ready, "genie_tables", lambda: space)
     monkeypatch.setattr(ready, "load", lambda path: _config(ready, ALL))
 
     facts = ready.gather(_config(ready, ALL))
@@ -121,8 +144,18 @@ def test_gather_reads_recorded_inputs_and_prints_no_secret(
 
     out = capsys.readouterr()
     assert MARKER not in repr(facts) + out.out + out.err
-    assert out.out.splitlines() == [f"{item}: ok" for item in ALL], out.out
-    assert done.value.code == 0
+    layer = [("table", tables[0]), ("table", tables[3])]
+    assert asked == layer * 2, asked
+    assert facts.grant_tables == 2
+    # SUPPLY_PLANNER holds no read on hcp, and the territory call failed.
+    assert facts.unread == (
+        "SUPPLY_PLANNER on pharma_semantic.core.hcp",
+        *(f"{group} on pharma_semantic.core.territory" for group in BENCHMARK_ROLES),
+    )
+    lines = out.out.splitlines()
+    assert lines.pop(ALL.index("grants")).startswith("grants: gap: "), out.out
+    assert lines == [f"{item}: ok" for item in ALL if item != "grants"], out.out
+    assert done.value.code == 1
 
 
 @pytest.mark.parametrize(("name", "code"), [("ok", 0), ("gaps", 1)])
