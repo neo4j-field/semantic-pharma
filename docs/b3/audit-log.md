@@ -8,5 +8,7 @@
 - 2026-11-29T09:29Z Operator note for Phase 4 item D: `key-checker.md`, `question-author.md` and `scripts/b2/worktree.py` still read the B2 inputs in `docs/b2/` (business spec, data dictionary, author examples). D's brief decides whether B3 copies them or keeps reading B2's.
 - 2026-11-29T09:34Z Stop: the first builder start failed, because the lead tree has no `data/manifest.json` and the guard refuses the data step. BLK-2. Phase 2 Blocked.
 - 2026-11-29T09:34Z Phase 3 start, with the backlog list only, which is lead docs work and needs no builder.
+- 2026-11-29T09:37Z Phase 3 backlog list done, `docs/b3/backlog.md`, 27 items. Ruling: the "Later" notes on stale docs and comments go to one lead docs pass, not to branches. Ruling: the `builder.md` Grep note is a pinned file, so it is out of B3 code scope.
+- 2026-11-29T09:37Z Ruling: backlog item 14, `next` keeps the marker, edits pinned `launch.py`, so it is added to BLK-1.
 
 ## Later

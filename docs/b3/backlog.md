@@ -1,0 +1,56 @@
+# B3 benchmark backlog
+
+Written 2026-11-29T09:37Z by the B3 lead for Phase 3 of `docs/plans/b3-plan.md`. Sources: the plan's seed list, `docs/plans/b2-pretag-gaps.md`, `docs/plans/b2-pretag-findings.md` (both on `main`), and the "Later" section of `docs/b2/audit-log.md` at `b2-start`, the copy in this tree. The B2 tree itself is out of reach of the lead's tools, so later B2 notes are not in this list.
+
+Each item gets one branch of at most about 400 changed lines, a failing test first and one review. **Tag D** marks "B3 code, B2 report only discloses": B3 fixes the code, and the B2 report only states the gap. Sizes are changed lines, source plus tests.
+
+Every item that needs a builder waits on BLK-2 in `docs/b3/blocked.md`.
+
+## Seed list
+
+| # | Item | Owner paths | Size | Test | Tag | Waits on |
+|---|---|---|---|---|---|---|
+| 1 | Go rules: a row for a section with no records, and G1 counts only infra attempts after the last `--resume` | `src/pharma_eval/scoring/report.py` (`go_rules`) | 80 | one table test: empty section shows a FAIL row; a resumed section that passes after the resume passes G1 | D | BLK-2 |
+| 2 | Holdout audit gives a useful result when every run is a holdout run | `src/pharma_eval/scoring/holdout_audit.py` | 60 | all-holdout fixture gives a named result, not an empty table | D | BLK-2 |
+| 3 | Records carry the real layer snapshot, not a fixed `none` | `src/pharma_eval/agent/runner.py`, `src/pharma_eval/agent/manifest.py` | 80 | a run record's `layer_snapshot` equals the manifest's snapshot id | D | BLK-2 |
+| 4 | Query-history route fill: scoring reads Genie statements from a recorded query-history file and fills arm D route, decoy, first-SQL and SQL-quality rows for runs with no Genie SQL | `src/pharma_eval/scoring/route.py`, `src/pharma_eval/scoring/cli.py`, `tests/fixtures/` | 300 | recorded fixture: a run with `genie_missing` gets route rows from the file; a run that has SQL keeps its own | D | BLK-2 |
+| 5 | Report wording: "percent" spelled out; Table 4 "partial: 0" and SQL-quality "no Genie SQL" say what they mean | `src/pharma_eval/scoring/report.py` | 40 | table test over the three rendered strings | D | BLK-2 |
+| 6 | Validator: a unit with no tolerance fails | `scripts/b2/check_questions.py` | 30 | one row added to the validator's table test | | BLK-2 |
+| 7 | Manifest validation gets a test | `tests/pharma_eval/` only | 40 | bad manifest values raise, one table test | | BLK-2 |
+| 8 | Leak scan skips a question file with `dropped: true` | `scripts/b2/leak_scan.py` | 20 | a dropped file with a leak passes; a live one fails | | BLK-2 |
+| 9 | Key check gets its own entry point, so a question-only round needs no redeploy | `scripts/live/deploy_layers.py` | 60 | the key-check entry runs on a recorded fixture with no deploy call | | BLK-2 |
+| 10 | `arms.yaml` dry run reads `--config-dir`, not a fixed repo path | `src/pharma_eval/agent/prompts.py`, `src/pharma_eval/agent/cli.py` | 50 | dry run with a tmp config dir lists that dir's tools | | BLK-2 |
+| 11 | Genie error envelope keeps `meta.sql` when the result fetch fails | `src/pharma_eval/agent/genie.py` | 40 | recorded failing fetch still records the SQL | D | BLK-2 |
+| 12 | `.gitignore` covers `eval/results/p0/` and `eval/results/b2/` | `.gitignore` | 5 | covered by the batch-config results test | | BLK-2, folds into `batch-config` if that brief's `/eval/results/` line lands |
+| 13 | Setup writes `40_governance.sql`, and a check confirms its snapshot | `src/pharma_semantic/databricks/compile.py`, `src/pharma_eval/agent/governance_check.py` | 120 | compile output holds the file; the check fails on a changed snapshot | | BLK-2 |
+| 14 | `launch.py next` keeps the stage-stop marker until the resume succeeds | `scripts/b2/launch.py` (pinned) | 30 | a failed resume leaves the marker | | BLK-1 (pinned file) and BLK-2 |
+
+## Pretag findings and gaps
+
+| # | Item | Owner paths | Size | Test | Tag | Waits on |
+|---|---|---|---|---|---|---|
+| 15 | S-8: the arm D guard checks masks as well as row filters | `src/pharma_eval/agent/sql_guard.py`, `src/pharma_eval/agent/governance_check.py` | 100 | a query that reads a masked column is flagged | D | BLK-2 |
+| 16 | S-10: extract spend is charged to the cap in code, not added by hand | `src/pharma_eval/scoring/extract.py`, `src/pharma_eval/agent/cost.py` | 80 | an extract call's cost counts toward the cap; over the cap refuses | D | BLK-2 |
+| 17 | S-11: the model temperature is set and recorded | `src/pharma_eval/agent/llm.py`, `src/pharma_eval/agent/config.py` | 40 | the request carries the configured temperature; the record holds it | D | BLK-2 |
+| 18 | S-1 point 4: `route.py` reads a committed metric view to source table map, so a metric view read counts as its source tables | `src/pharma_eval/scoring/route.py`, a data file under `eval/config/` | 120 | a metric view read scores as its sources; a test checks the map against the metric view YAML | D | BLK-2 |
+| 19 | Open gaps 1 to 6 (roles, teams, "our packs" scope, platforms, `warehouse_metadata` for 4 tables, standards), in both layers | `semantic/` knowledge YAML for both arms | 300, maybe two branches | the item parity test covers each new item in both arms | | BLK-2; layer content, so it lands before any Phase 4 deploy, never on a live B2 layer |
+
+## B2 reviewer notes
+
+These are the open notes from the B2 "Later" section that touch benchmark code. Notes on docs, stale comments or line-paying rewrites go in one lead docs pass or wait for a branch that owns the file.
+
+| # | Item | Owner paths | Size | Test | Tag | Waits on |
+|---|---|---|---|---|---|---|
+| 20 | Parse: "percent" as a unit word; a list for a numeric fact is not logged as unparsed; "mg/m²" fold; a scale word such as "12 thousand" is not read as 12 | `src/pharma_eval/scoring/extract.py`, `src/pharma_eval/scoring/compare.py` | 120 | one table test of the answer strings | D | BLK-2 |
+| 21 | Compare: exact scalar `4217.0` against `4217`; date key with a time; `SELECT ... INTO` rejected by `fact_tree`; empty two-column set shape | `src/pharma_eval/scoring/compare.py`, `scripts/live/deploy_layers.py` | 100 | one table test | D | BLK-2 |
+| 22 | Report columns: `gov04_kinds` counts each kind in one call and reads the `AuditPolicy` in use; `sql_origins` keeps metadata lookups and `uc_get_reference`/`uc_check_policy` out of data statements | `src/pharma_eval/scoring/report.py`, `src/pharma_eval/scoring/auditor.py` | 120 | one table test over recorded statements | D | BLK-2 |
+| 23 | Runner: a restarted phase that already hit the infra limit checks it at start; `pharma-eval run` bad args give a config error, not a `ValidationError` after connect | `src/pharma_eval/agent/runner.py`, `src/pharma_eval/agent/cli.py` | 80 | one table test | | BLK-2 |
+| 24 | Runbook scoring steps pass the holdout questions and key, so a rescore keeps the holdout runs | `docs/runbooks/eval-and-teardown.md` | 10 | none, docs | | lead docs pass |
+| 25 | A B1 rescore on `b2` refuses because `--schemas eval/b1_schemas` hashes all of `eval/`; pick a holdout folder | `src/pharma_eval/scoring/cli.py` | 60 | rescore with the schemas folder passes the hash | D | BLK-2 |
+| 26 | The relaxed parse rule, design O-16, as one offline rescore after B2.b | `src/pharma_eval/scoring/` | 150 | recorded fixture lists the values only the relaxed rule reads | D | BLK-2 and B2.b scored |
+| 27 | Stale config and dependency lines: `FabricAuth`, `mssql_python`, ruff per-file ignores for deleted files, `DEPLOYED_GOVERNANCE_SQL` | `pyproject.toml`, `src/pharma_eval/agent/config.py` | 60 | existing tests; a new dependency is never added | | BLK-2; `pyproject.toml` edits stay removals only |
+
+## Not in B3
+
+- `builder.md` says to search with Grep, but builder sessions have no Grep tool. That file is pinned under `.claude/`, so it goes to the operator, not a branch.
+- The OpenSSL link note (BLK-20) and the certifi manifest line (BLK-18) are B2 backend setup, not B3 scope.

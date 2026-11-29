@@ -1,6 +1,6 @@
 # B3 plan: benchmark improvements after B2
 
-**Progress, 2026-11-29T09:34Z:** Phase 1 Complete. Phase 2 Blocked on BLK-2, the missing data manifest, and BLK-1. Phase 3 In progress: the lead writes the backlog list while the builders wait. Phase 4 not started.
+**Progress, 2026-11-29T09:37Z:** Phase 1 Complete. Phase 2 Blocked on BLK-2, the missing data manifest, and BLK-1. Phase 3 In progress: the backlog list is written, and every fix waits on BLK-2. Phase 4 not started.
 
 **Status:** Approved, rev 5, 2026-11-29. The user approved it at about 08:46Z in daz's dialog, choosing "Approve rev 5". This plan holds only the work toq manages in B3. The earlier B3 plan, rev 4, with the LangGraph move and the full reusable kit, is now future work in `docs/plans/b3-plan-future.md`. Its Phase 1 setup work carries on here.
 
@@ -153,7 +153,7 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
 
 **Checklist:**
 
-- [ ] **One backlog list:** The lead writes `docs/b3/backlog.md` from the seed list below, `docs/plans/b2-pretag-gaps.md`, `docs/plans/b2-pretag-findings.md` and the "Later" section of the B2 audit log. Each item gets an owner path, a size and a test. Items the B2 report must disclose are tagged "B3 code, B2 report only discloses".
+- [x] **One backlog list:** The lead writes `docs/b3/backlog.md` from the seed list below, `docs/plans/b2-pretag-gaps.md`, `docs/plans/b2-pretag-findings.md` and the "Later" section of the B2 audit log. Each item gets an owner path, a size and a test. Items the B2 report must disclose are tagged "B3 code, B2 report only discloses". *Done 2026-11-29T09:37Z: 27 items. The B2 audit log was read from the `b2-start` copy in this tree, because the lead's tools cannot read the B2 tree.*
 - [ ] **Fix the seed list:**
   - **Go rules:** The go rules show a row for an empty section. G1 reads the go-rule records after a resume.
   - **Holdout audit:** The holdout-audit scan gives a useful result when every run is a holdout run.
