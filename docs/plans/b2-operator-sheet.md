@@ -6,7 +6,7 @@ daz refreshes this sheet at each stage break. The full steps are in the [runbook
 
 ## Cheat sheet: stages and steps
 
-As of 2026-11-29 02:28Z, b2 at 75f900a. The source is `docs/plans/fix-benchmarking-plan.md` on b2, the step notes in `docs/b2/steps.md`, `docs/b2/audit-log.md` for entries newer than the plan's status line, and section 8 of `docs/plans/b2-refinements.md` on main for operator rulings not yet on b2.
+As of 2026-11-29 02:45Z, b2 at 4f9d095. The source is `docs/plans/fix-benchmarking-plan.md` on b2, the step notes in `docs/b2/steps.md`, `docs/b2/audit-log.md` for entries newer than the plan's status line, and section 8 of `docs/plans/b2-refinements.md` on main for operator rulings not yet on b2.
 
 O is offline and L is live. A stage ends when its planned work is done, not on the clock. The lead then writes `docs/b2/stages/stage-<name>.md`. Five hours is only a backstop: a stage that runs past about 5 hours gets an interim checkpoint in its stage file, and the lead goes on. From C-4 on, when a step turns Done the lead adds a short note to `docs/b2/steps.md`, and a note never stops the lead.
 
@@ -20,7 +20,7 @@ O is offline and L is live. A stage ends when its planned work is done, not on t
 | L2 | C-3. | Done, inside stages O5 and O6 |
 | L3 | C-4 and C-5. | Done, inside stage O7 |
 | L4 | Removed with C-6. | Removed |
-| L5 | C-7, C-8 and C-9. | Current. Started 00:39Z. C-7 is done. The C-8 tag is on hold for the pre-tag review gate. No block is open. |
+| L5 | C-7, C-8 and C-9. | Current. Started 00:39Z. C-7 is done. The C-8 tag is on hold for the pre-tag review gate, which now waits on three fix branches. No block is open. |
 | L6 | C-10. | Pending |
 | L7 | C-11. | Pending |
 | L8 | C-12, C-13 and C-14. | Pending |
@@ -43,7 +43,7 @@ O is offline and L is live. A stage ends when its planned work is done, not on t
 | C-5 | Seal the scored questions and record their hash. | Done. At 00:31Z it sealed 40 scored and 8 dev questions. At 02:11Z the pre-tag round resealed 39 scored and 8 dev questions, with CQ04 dropped, and the new hash in the audit log replaces the first one. |
 | C-6 | Coverage check. | Removed |
 | C-7 | Final deploy and live key check. | Done. The deploy passed, and 46 of 48 key checks pass with none over 30 s. The four rewritten questions run in under 10 s. The two fails are the expected ones kept under BLK-26, so no question is dropped. Its step note is in `docs/b2/steps.md`. |
-| C-8 | Leak scan, then the `b2-start` tag and manifest. | On hold. The user approved the pre-tag review plan, `docs/plans/b2-pretag-review.md` on main, at 01:33Z, and the tag waits until daz says that gate is clear. The findings are in `docs/plans/b2-pretag-findings.md` on main. The question round is done: CQ04 is dropped blind as a leak, six rewords keep their keys, one repeat of the C-7 deploy passed, the live key check gave 45 of 47 with only the two expected fails, and the questions are resealed. The sealed reviewer's check of the new seal is open while one last detail is traced. Of the three fix branches, the prompt shape branch merged at 02:20Z, and the score normalizing and section scope branches are building. Then come the leak scan and the user's tag. Design slots O-23, O-24 and O-25 are filled. |
+| C-8 | Leak scan, then the `b2-start` tag and manifest. | On hold. The user approved the pre-tag review plan, `docs/plans/b2-pretag-review.md` on main, at 01:33Z, and the tag waits until daz says that gate is clear. The findings are in `docs/plans/b2-pretag-findings.md` on main. The question round is done: CQ04 is dropped blind as a leak, six rewords keep their keys, one repeat of the C-7 deploy passed, the live key check gave 45 of 47 with only the two expected fails, and the questions are resealed. The sealed reviewer's check of the new seal passed at 02:32Z, so the reseal stands. The prompt shape branch merged at 02:20Z. Three fix branches are left. The score normalizing branch is on its second fix return, and its metric view part is cut to Later. The section scope branch is on its first fix return, and its line budgets stay. A new branch for the required manifest check starts after the section scope branch merges. Then come the leak scan and the user's tag. Design slots O-23, O-24 and O-25 are filled. |
 | C-9 | P0 check runs on the tag, one at a time. | Pending |
 | C-10 | B2.a scored runs. | Pending |
 | C-11 | B2.b scored runs. | Pending |
