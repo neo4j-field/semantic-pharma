@@ -55,16 +55,8 @@ def test_guarded_executor_unwraps_a_uc_function_error(
     out = dbx_tools.tool_handler("uc_check_policy")(
         {"tables": [], "role": "NOT_A_ROLE", "purpose": "rank reps by bonus"}, ctx
     )
-    plain = unknown_role_error(
-        "NOT_A_ROLE",
-        [
-            "SUPPLY_PLANNER",
-            "COMMERCIAL_ANALYST",
-            "FIELD_SALES",
-            "MARKET_ACCESS",
-            "COMP_ANALYST",
-        ],
-    )
+    roles = "SUPPLY_PLANNER COMMERCIAL_ANALYST FIELD_SALES MARKET_ACCESS COMP_ANALYST"
+    plain = unknown_role_error("NOT_A_ROLE", roles.split())
     assert out.error == plain
     assert [s.error for s in out.meta.sql] == [plain]
 
@@ -108,9 +100,6 @@ def test_neo4j_settings_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(ConfigError, match="NEO4J_PASSWORD") as exc:
         arm_adapters.neo4j_settings({"NEO4J_URI": "bolt://x", "NEO4J_USERNAME": "u"})
     assert ".env.sample" in str(exc.value)
-
-
-# ------------------------------------------------------------ runner safety net
 
 
 def test_runner_safety_net_records_unmapped_errors(root: Path, tmp_path: Path) -> None:

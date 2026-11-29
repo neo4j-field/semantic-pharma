@@ -64,9 +64,7 @@ def test_requests_go_to_the_gateway_with_a_databricks_token(
     }
 
 
-def test_shell_headers_never_reach_the_gateway(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_shell_headers_never_reach_the_gateway(monkeypatch: pytest.MonkeyPatch) -> None:
     """ANTHROPIC_CUSTOM_HEADERS stays set while the client is built and while the
     request goes out, and none of its headers are sent."""
     shell_headers = "User-Agent: shell-agent/1.0\nx-coding-agent-mode: true"

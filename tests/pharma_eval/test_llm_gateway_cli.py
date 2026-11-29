@@ -33,8 +33,6 @@ from ._gateway_fakes import (
     _status,
 )
 
-# ------------------------------------------------------------ dry run
-
 
 def test_preview_builds_the_request_without_signing_in() -> None:
     llm = AnthropicMessagesClient.for_preview(
@@ -138,9 +136,6 @@ def test_a_gateway_outage_in_the_check_exits_as_infra(
     code = cli.main(["gateway-check", "--config-dir", str(root / "eval/config")])
     assert code == EXIT_INFRA
     assert "model call failed with an infra error" in capsys.readouterr().err
-
-
-# ------------------------------------------------------------ runner
 
 
 class RefusingLLM:

@@ -73,7 +73,6 @@ def test_loop_stops_at_turn_cap(ctx: ToolContext) -> None:
 
 
 def _arm_prompts(root: Path) -> list[tuple[str, str]]:
-    """Each arm's prompt, and the tool paragraph its registry gives."""
     arms = agent_config.load_arms_config(root / "eval/config/arms.yaml")
     base = BaseTools(dry_run_catalog(), FakeSqlBackend(Platform.DATABRICKS))
     out, genie = [], lambda *_: ToolResult(None)
@@ -90,8 +89,7 @@ def test_every_arm_prompt_has_one_shape_with_date_and_role(root: Path) -> None:
     assert shell.endswith(FINAL_ANSWER) and shell.count("Finish with") == 1
     assert all(t in shell for t in ("2031-01-15", "pharma_demo", "supply_demo.dbo"))
     assert "decline it and offer the compliant alternative" in shell
-    whole = "".join(prompt for prompt, _ in prompts)
-    assert "T-SQL" not in whole and "no cross-database join" not in whole
+    assert not any("T-SQL" in p or "no cross-database join" in p for p, _ in prompts)
     message = user_message(Role.FIELD_SALES, "What is X?")
     assert "FIELD_SALES" in message and "What is X?" in message
 

@@ -6,11 +6,7 @@ from typing import Any
 
 import pytest
 
-from pharma_eval.agent.arm_tools import (
-    STUB_ERROR,
-    ArmDeps,
-    build_registry,
-)
+from pharma_eval.agent.arm_tools import STUB_ERROR, ArmDeps, build_registry
 from pharma_eval.agent.base_tools import BaseTools, TableCatalog
 from pharma_eval.agent.cli import _registries
 from pharma_eval.agent.config import (
