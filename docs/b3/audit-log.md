@@ -33,6 +33,7 @@
 - 2026-11-29T12:12Z BLK-4 closed by toq's re-pin `83cf5ad8` (adds `b3.yaml` and `batch_config.py` to the pins). olliz gave the go on `launch-pin` and the re-pin; HIGH 1 and LOW 1 closed. The BLK-4 red ruling ends. Operator process rule: a branch that changes a pinned file merges only after olliz's go on its diff, sent by a `blocked.md` entry, and then toq re-pins.
 - 2026-11-29T12:24Z Merged `op/b3-go-rules` at 1958467a as `220d173e`: APPROVED round 0, no nits, CI 46261512663 green, +56 -56. Seed list item Go rules done. Lead error logged: my send-back for the asked `git merge b3` named no `ci_wait` option, so the first return check refused it. The rerun used `--reviewed <tip>`. Ruling: the reviewer's Later 1 (an infra-count stop before any run is exhausted gives a resume the rule cannot see) is the accepted "no exhausted run" limit.
 - 2026-11-29T12:36Z Merged `op/b3-holdout-audit` at 7f54ac63 as `f0f7be02`: APPROVED round 0, no nits, CI 46262762053 green, +19 -22. Seed list item Holdout audit done.
+- 2026-11-29T12:56Z Ruling: `layer-snapshot`'s 180 changed lines (estimate 70) are accepted. The net-zero budget rule doubles a branch's changed lines, so `eval` briefs now estimate the size counting both the new lines and the cuts, still within about 400.
 
 ## Later
 

@@ -2,7 +2,7 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| op/b3-layer-snapshot | Phase 3, backlog 3 (Layer snapshot) | docs/b3/briefs/layer-snapshot.md | src/pharma_eval/agent/runner.py, src/pharma_eval/agent/cli.py | builder started | - | 0 |
+| op/b3-layer-snapshot | Phase 3, backlog 3 (Layer snapshot) | docs/b3/briefs/layer-snapshot.md | src/pharma_eval/agent/runner.py, src/pharma_eval/agent/cli.py | in review | 91bf0020 | 0 |
 
 Totals: not measured yet.
 
@@ -64,3 +64,5 @@ Totals: not measured yet.
   - No `pharma_semantic` import, because of the `scoring-arm-neutral` contract.
   - `manifest.py` is left alone, because the manifest holds no snapshot. Owned paths are `runner.py` and `cli.py`, which item 10 also owns, so item 10 runs after this branch.
   - A Neo4j snapshot and a restart check on the snapshot go to Later.
+- 2026-11-29T12:56Z `layer-snapshot` stopped before its push on the size stop line: +90 -90 = 180 changed lines against an estimate of 70 (stop at 105). The fast check is CLEAN with no net lines. Ruling: the size is accepted. A branch that must add no net lines changes about twice the lines it adds, and the branch limit of about 400 holds. From now on, briefs in `eval` estimate the size counting both the new lines and the cuts. Sent back to push; not a fix round.
+- 2026-11-29T12:59Z `layer-snapshot` tip `91bf0020`: return check ok, CI 46264849633 green. Reviewer round 0 started.
