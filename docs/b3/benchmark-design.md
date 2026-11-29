@@ -4,6 +4,7 @@ This is the design file for Phase 4 of `docs/plans/b3-plan.md`. It holds no ques
 
 - **How it started:** It began with the answer format contract, by toq's ruling of 2026-11-29T15:55Z, made at the user's request. The tuned arm D plan joined it at 16:22Z, by plan rev 7.
 - **What was added:** At 2026-11-29T19:28Z the lead added the arms, the model list, the question pool, power and size, and the tuned layer plan.
+- **The user's decisions, rev 10:** At about 20:35Z, in a dialog, the user set the main model to Sonnet and the weaker model to Haiku. The user also cut the arms to 5 and fixed the size at 60 questions. toq relayed the decisions, and the lead updated the Arms, Model list, Size and Cost sections at 20:36Z.
 - **Draft status:** Every number below stays a draft until seq reviews this file and the diagnosis. The pool does not freeze, and the pre-registration is not fixed, before that review.
 
 ## Answer format contract
@@ -42,7 +43,7 @@ This is the design file for Phase 4 of `docs/plans/b3-plan.md`. It holds no ques
 
 ## Arms
 
-Each model runs on 7 arms. All 7 use the same harness settings, prompt base and answer contract as B2.
+The main model runs on 5 arms, and the weaker model on 3, as the Model list says. Every arm uses the same harness settings, prompt base and answer contract as B2.
 
 | Arm | Tools | What it tests |
 |---|---|---|
@@ -51,34 +52,29 @@ Each model runs on 7 arms. All 7 use the same harness settings, prompt base and 
 | D, tuned | `TUNED_D_TOOLS`, with `uc_get_context` from `uc-context`, plus the tuning in the tuned layer plan | What tuning buys on D |
 | N | B2's arm N tools, with the tuned graph layer | The graph layer |
 | K, knowledge only | W's tools, plus the shared business knowledge as plain text in the prompt | The content without a platform |
-| G, Genie only | `genie_ask` only, with no `run_sql` | The Databricks layer by itself |
-| R, graph only | N's three graph tools only, with no `run_sql` | The graph layer by itself |
 
 **K, knowledge only:**
 - **What it gets:** The text is rendered once from the knowledge both layers load, the files that `load_knowledge()` reads. It has no platform and no tool beyond W's. The rendered text is hashed, and the pre-registration names the hash.
 - **B2 evidence:** Hypothesis 2 held. D and N tie on 34 of 39 questions, and Table 24 lists the same open knowledge items on both platforms. If the content does the work, K should match D and N. CQ01 is the one B2 case where the knowledge changed the SQL. There, both layer arms left out a deprecated table that W used.
 
-**G and R, layer only:**
-- **What they test:** These arms take away the agent's own SQL. G answers through Genie alone.
-- **R's limit:** R has only `get_context`, `get_reference` and `check_policy`. They return the graph's knowledge, not warehouse rows. So R can answer only the questions the graph's own content covers, such as lineage, paths and impact. On a data question, a right R answer is a refusal or a "cannot tell". The report shows R by skill tag.
-- **No new tool:** A graph query tool would be new tool code that the plan does not name, so it goes to "Later".
-- **B2 evidence:** Arm D's data came from Genie or a certified query on 31 of 78 runs. A layer SQL run beat W on only 2 questions, CQ01 and GQ05. So B2 cannot say how good the layers are without the agent's SQL.
+**Dropped arms:** The user dropped G, Genie only, and R, graph only, at about 20:35Z. No B3 arm takes away the agent's own SQL.
 
 ## Model list
 
-- **Main model:** `claude-opus-5-5`, the B2 model.
-- **Weaker model:** `claude-sonnet-5-5`, on all 7 arms. B2's Table 18 and the C-12 second model both used it, so it has two points of reference. Haiku is left out: `eval/config/haiku/harness.yaml` undercounts calls over 100K tokens.
-- **B2 evidence:** Hypothesis 4 held for the main model and was unclear for a weaker one. On 5 questions, Sonnet scored 0.800 on W, D and N alike, which is too few to show whether a weaker model needs the layer more.
+- **Main model:** The main model is `claude-sonnet-5-5`, on all 5 arms. B2's Table 18 and the C-12 second model both used it. It is not the B2 model, so B2's Opus numbers are descriptive context only.
+- **Weaker model:** The weaker model is `claude-haiku-5-5`, on W, tuned D and N. If tuned D is not ready by the batch, Haiku runs untuned D in its place.
+- **Haiku prices:** `eval/config/haiku/harness.yaml` comes from main `34c012f5`. A prompt over 100K tokens is priced at Haiku's higher rates, $0.50 in and $2.50 out per million tokens, so the records stop undercounting those calls. That is one small branch, `haiku-harness`.
+- **B2 evidence:** Hypothesis 4 held for Opus. On B2's 5 C-12 questions, Sonnet scored 0.800 on W, D and N alike, against Opus's 0.800, 0.800 and 0.700, at under half the cost per run. Five questions are too few to show whether a weaker model needs the layer more.
 - **Live check:** Whether the AI Gateway serves each model is a live check for "After B3".
 
 ## Question pool
 
 **Discriminating questions:**
-- **The rule:** Each candidate runs once on arm W in a trial on the main model. A candidate W gets right is dropped. Only W's trial result is used, so the layer arms never shape the pool. The trial is a live step for "After B3".
-- **Selection bias:** Dropping W's trial wins lowers W's scored mean on the kept questions, partly by chance. So the W gaps, tuned D, N and K each minus W, are conditional on a pool selected by W. The pre-registration says so. The gaps that do not involve W are not affected: tuned D minus untuned D, tuned D minus N, N minus K, G minus untuned D and R minus N.
+- **The rule:** Each candidate runs once on arm W in a trial on the main model, Sonnet. A candidate W gets right is dropped. Only W's trial result is used, so the layer arms never shape the pool. The trial is a live step for "After B3".
+- **Selection bias:** Dropping W's trial wins lowers W's scored mean on the kept questions, partly by chance. So the W gaps, tuned D, N and K each minus W, are conditional on a pool selected by W. The pre-registration says so. The gaps that do not involve W are not affected: tuned D minus untuned D, tuned D minus N and N minus K.
 - **B2 evidence:** W was right on both runs of 24 of 39 questions, and every arm got the same score on 32 of 39. A layer beat W on only 5. The authors' `w_answerable: false` tag did not predict a W miss, because W scored 0.538 on those 13.
 
-**Platform-specific questions:** The mix is fixed before the pool freezes. Each question carries one skill tag. Per-skill results are descriptive only, because about 33 questions cannot show a 0.10 gap.
+**Platform-specific questions:** The mix is fixed before the pool freezes. Each question carries one skill tag. Per-skill results are descriptive only, because about 20 questions cannot show a 0.13 gap.
 
 | Part | Share | Targets |
 |---|---|---|
@@ -94,7 +90,7 @@ Each model runs on 7 arms. All 7 use the same harness settings, prompt base and 
 - **Disagreements:** A disagreement goes to seq. So does a key that an offline DuckDB check against the data rejects.
 - **B2 evidence:** GQ10, GQ14 and GQ17 show that a key every arm misses in the same way hides any layer effect. On GQ17, the cause was the extract prompt, not the key.
 
-**Candidates:** About 220 candidates make a scored pool of 100.
+**Candidates:** About 130 candidates make a scored pool of 60.
 - **Survival:** If the authors aim at W misses, about half should survive the trial. In B2, without aiming, W missed at least one run on 15 of 39 questions, about 38%.
 - **Other drops:** seq's ambiguity and key review drops a few more. So does the text-similarity check against B2's questions and the dev questions.
 
@@ -108,56 +104,50 @@ Each model runs on 7 arms. All 7 use the same harness settings, prompt base and 
 **Method:** The method is B2's, from `docs/b2/design.md` section 11.3. It is a paired normal test with 80% power, at alpha 0.05 divided by the number of tested gaps, the first Holm step. The detectable gap is the multiplier times the spread, divided by the square root of the number of scored questions. The spread is the standard deviation of the per-question gaps, with a question's score the mean of its runs on an arm.
 
 **Tested gaps:**
-- **The 8 gaps:** The draft family has 8 gaps for each model:
+- **Sonnet's 6 gaps:** The draft family has 6 gaps on Sonnet:
   - tuned D minus untuned D;
   - tuned D minus N;
   - tuned D minus W;
   - N minus W;
   - K minus W;
-  - N minus K;
-  - G minus untuned D;
-  - R minus N.
-- **Multiplier:** At alpha 0.05/8, the multiplier is 2.73 plus 0.84, which is 3.58.
-- **Holm families:** Each model is its own Holm family, so the weaker model's 8 gaps add no correction to the main model's.
+  - N minus K.
+- **Haiku's 3 gaps:** Haiku runs only W, tuned D and N, so its family has tuned D minus N, tuned D minus W and N minus W. If Haiku runs untuned D in place of tuned D, the same 3 gaps use untuned D.
+- **Multiplier:** At alpha 0.05/6, the multiplier is 2.64 plus 0.84, which is 3.48. At 0.05/3, it is 2.39 plus 0.84, which is 3.23.
+- **Holm families:** Each model is its own Holm family, so Haiku's 3 gaps add no correction to Sonnet's.
 
-**B2 spreads:** These come from the lead's per-question strict tally in `docs/b3/b2-diagnosis.md`. They cover the 38 headline questions, with 2 runs per arm.
+**B2 spreads:** These come from the lead's per-question strict tally in `docs/b3/b2-diagnosis.md`. They cover the 38 headline questions, with 2 runs per arm, on Opus.
 
-| Gap | Spread | Questions for a 0.10 gap |
+| Gap | Spread | Detectable gap at 60 questions, Sonnet |
 |---|---|---|
-| D minus W | 0.226 | 66 |
-| N minus W | 0.280 | 101 |
-| D minus N | 0.232 | 70 |
+| D minus W | 0.226 | 0.10 |
+| N minus W | 0.280 | 0.13 |
+| D minus N | 0.232 | 0.10 |
 
-**Size:** The size is 100 scored questions with 2 replicates. At B2's largest spread of 0.280, the detectable gap is 3.58 × 0.280 / √100, about 0.10.
-- **Larger spread:** A pool aimed at W misses should widen the spread. At B2's pilot spread of 0.35, 100 questions detect about 0.125. A gap of 0.10 would need about 157 questions.
-- **More replicates:** More replicates shrink only the within-question part of the spread, so the design adds questions, not replicates.
-- **Recheck:** The lead recomputes the spreads from the lenient scores in `scores.csv` before the pre-registration fixes the size.
+**Size:** The user fixed the size at 60 scored questions with 2 replicates. At B2's largest spread of 0.280, Sonnet's detectable gap is 3.48 × 0.280 / √60, about 0.13. Haiku's is 3.23 × 0.280 / √60, about 0.12. This replaces the 0.10 power target and the fixed-budget fallback.
+- **Larger spread:** A pool aimed at W misses should widen the spread. At B2's pilot spread of 0.35, 60 questions detect about 0.16 on Sonnet.
+- **More replicates:** More replicates shrink only the within-question part of the spread, so the size stays at 2 replicates.
+- **Recheck:** The lead recomputes the spreads from the lenient scores in `scores.csv`. The pre-registration records them with the detectable gaps. The size stays at 60.
 
-**Runs:** 100 questions × 2 replicates × 7 arms × 2 models is 2,800 scored runs. The W trial adds about 220 runs.
+**Runs:** Sonnet runs 60 questions × 2 replicates × 5 arms, which is 600 scored runs. Haiku runs 60 × 2 × 3, which is 360. The W trial adds about 130 runs on Sonnet. The total is about 1,090 runs.
 
-**Cost:** These are list-price estimates at the platform cost per run that daz measured for B2. The model share comes from the billing reads, which bill at 1.651 times the runner's prices.
+**Cost:** These are list-price estimates built from the platform cost per run that daz measured for B2. B2's runs were at Opus prices, so each row scales B2's model share by its own model's prices, as the Sonnet and Haiku notes below say. The model share comes from the billing reads, which bill at 1.651 times the runner's prices.
 
 | Section | Runs | Per run | Estimate |
 |---|---|---|---|
-| Main model, W and K | 400 | $0.336 | $134 |
-| Main model, untuned D, tuned D and G | 600 | $0.444 | $266 |
-| Main model, N and R | 400 | $0.358 | $143 |
-| Weaker model, W and K | 400 | $0.195 | $78 |
-| Weaker model, untuned D, tuned D and G | 600 | $0.280 | $168 |
-| Weaker model, N and R | 400 | $0.200 | $80 |
-| W trial, main model | 220 | $0.336 | $74 |
-| **Total** | **3,020** | | **about $943** |
+| Sonnet, W and K | 240 | $0.195 | $47 |
+| Sonnet, untuned D and tuned D | 240 | $0.280 | $67 |
+| Sonnet, N | 120 | $0.200 | $24 |
+| Haiku, W | 120 | $0.061 | $7 |
+| Haiku, tuned D | 120 | $0.125 | $15 |
+| Haiku, N | 120 | $0.051 | $6 |
+| W trial, Sonnet | 130 | $0.195 | $25 |
+| **Total** | **1,090** | | **about $190** |
 
-- **Weaker model:** Its rows halve the model share, at Sonnet's $2 and $10 against Opus's $4 and $20 per million tokens. They keep the same warehouse and Genie share.
-- **Upper bounds:** Tuned D is priced as untuned D, and G as D. Each is an upper bound if tuning cuts turns.
+- **Sonnet:** Its rows halve B2's Opus model share, at Sonnet's $2 and $10 against Opus's $4 and $20 per million tokens. They keep B2's warehouse and Genie share.
+- **Haiku:** Its rows take one 40th of B2's Opus model share, at $0.10 and $0.50 per million tokens. They keep the same warehouse and Genie share, so the warehouse and Genie make up most of each Haiku run's cost. Calls over 100K tokens cost more, but B2's peak context per run was 16k to 28k tokens, so the estimate leaves that tier out.
+- **Upper bounds:** Tuned D is priced as untuned D. That is an upper bound if tuning cuts turns.
 - **K:** K's knowledge text adds input tokens. This is not estimated yet, and prompt caching should keep it small.
 - **Not counted:** Aura is not counted, because Neo4j bills it. Scoring extract spend falls under the S-10 extract cap.
-- **At 157 questions:** The total is about $1,440.
-
-**Fallback:** If the user's cap is below the estimate, the design runs a fixed budget B.
-- **Scored questions:** B covers the scored runs only. The number of questions is B divided by about $8.70, the cost of 2 replicates on 7 arms and 2 models.
-- **The record:** The file records the smallest gap that number detects. At B = $500, that is 57 questions and a detectable gap of about 0.13 at the 0.280 spread.
-- **What is kept:** Tuned D against untuned D and against N keep the most runs, as the tuned arm D plan says.
 
 ## Tuned layer plan
 
@@ -173,10 +163,9 @@ Each model runs on 7 arms. All 7 use the same harness settings, prompt base and 
 
 ## Open for seq
 
-- **The 8 tested gaps:** Are the family and the per-model Holm split right?
-- **Spread and size:** Is 0.280 the right planning spread, or should the size use the pilot's 0.35?
+- **The tested gaps:** Are Sonnet's 6 gaps, Haiku's 3 and the per-model Holm split right?
+- **Spread:** The size is fixed at 60. Is 0.280 the right spread for stating the detectable gap, or should it use the pilot's 0.35?
 - **W bias:** Is the W-selected pool's bias on the W gaps acceptable as a stated condition?
-- **R arm:** Should R be scored on the whole pool, or only on the graph part?
 
 ## Tuned arm D plan
 
@@ -207,4 +196,4 @@ The parts sum to about 34 s, because N's own `get_context` and `check_policy` ti
 
 **Arms and comparisons:** The B3 batch adds an untuned D arm on the same B3 pool, with the B2 layer as deployed. The pre-registered paired gaps are tuned D against untuned D, N and W, all within the B3 batch. B2's D numbers appear only as descriptive context, because B2 ran other questions. Context and cost metrics 1, 2 and 7 apply to tuned D as well, so a turn saving that costs tokens shows up.
 
-**Power and size:** The untuned D arm is one more arm in the run count. With the knowledge-only arm, the two layer-only arms, tuned D and untuned D, each model runs on 7 arms. The power estimate counts all 7 for each model. If the cost passes the user's cap, the fixed-budget fallback keeps tuned D against untuned D and tuned D against N as the comparisons with the most runs, because they are what this plan tests.
+**Power and size:** The untuned D arm is one more arm in the run count. With the knowledge-only arm, tuned D and untuned D, Sonnet runs on 5 arms. Haiku runs on W, tuned D and N. The size is fixed at 60 questions, as Power and size above says.
