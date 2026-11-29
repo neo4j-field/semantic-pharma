@@ -14,11 +14,13 @@ import pytest
 from databricks.sdk.service.iam import User
 
 from pharma_eval.agent.governance_check import GOVERNANCE_SQL
+from pharma_settings.resources import BENCHMARK_ROLES
 
 _LIVE = Path(__file__).resolve().parents[2] / "scripts" / "live"
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "ready"
 MARKER = "MARKER-ready-not-a-secret"
 ALL = ("host", "settings", "role_keys", "governance")
+GROUP_VARS = tuple(f"PHARMA_DBX_{role}_GROUP" for role in BENCHMARK_ROLES)
 
 
 @pytest.fixture
@@ -104,6 +106,9 @@ def test_gather_reads_recorded_inputs_and_prints_no_secret(
     client = SimpleNamespace(
         current_user=SimpleNamespace(me=lambda: User.from_dict(_json("me.json")))
     )
+    # The shell wins over the env file, so live settings in it would leak in.
+    for name in ("DATABRICKS_CONFIG_PROFILE", *GROUP_VARS):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("PHARMA_ENV_FILE", str(env_file))
     monkeypatch.setenv("DATABRICKS_CONFIG_FILE", str(_FIXTURES / "profiles.cfg"))
     monkeypatch.setattr(ready, "DEPLOYED_GOVERNANCE", deployed)

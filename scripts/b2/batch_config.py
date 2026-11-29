@@ -63,7 +63,7 @@ AbsolutePath = Annotated[Path, AfterValidator(_absolute)]
 Module = Annotated[str, AfterValidator(_module)]
 Stage = Annotated[str, AfterValidator(_stage)]
 Rule = Annotated[str, StringConstraints(min_length=1)]
-ReadyItem = Literal["host", "settings", "role_keys", "grants", "governance"]
+ReadyItem = Literal["host", "settings", "role_keys", "governance"]
 
 
 class BatchConfig(BaseModel):

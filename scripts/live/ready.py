@@ -37,7 +37,13 @@ from scripts.b2.batch_config import BatchConfig, load
 from pharma_eval.agent.governance_check import COMPILE, Governance
 from pharma_infra.core.databricks import workspace_client
 from pharma_infra.core.roles import role_names
-from pharma_settings import ENV_FILE_VAR, FILE_MODE, EnvFileError, read_env_file
+from pharma_settings import (
+    ENV_FILE_VAR,
+    FILE_MODE,
+    SAMPLE_ENV_FILE,
+    EnvFileError,
+    read_env_file,
+)
 from pharma_settings.databricks_profiles import ProfileError, config_file, read_profile
 from pharma_settings.resources import ResourceNames
 
@@ -142,7 +148,8 @@ def _settings(f: Facts) -> Line:
     if f.env_file is None:
         return Line("settings", f"{ENV_FILE_VAR} is not set", "export it")
     if f.env_mode is None:
-        return Line("settings", f"{f.env_file} does not exist", "copy .env.sample")
+        fix = f"copy {SAMPLE_ENV_FILE}"
+        return Line("settings", f"{f.env_file} does not exist", fix)
     if f.env_mode != FILE_MODE:
         fix = f"chmod 600 {f.env_file}"
         return Line("settings", f"{f.env_file} has mode {oct(f.env_mode)}", fix)

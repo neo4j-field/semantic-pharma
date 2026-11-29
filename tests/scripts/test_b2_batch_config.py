@@ -56,7 +56,7 @@ def _base(tmp_path: Path) -> Data:
         "plan": "docs/plan.md",
         "modules": ["pharma_eval.bench"],
         "stages": {"O2": ["Bash(git status)"]},
-        "ready": ["host", "grants"],
+        "ready": ["host", "settings"],
     }
 
 
@@ -77,7 +77,7 @@ def test_load_builds_a_frozen_typed_model(
     assert cfg.results == tmp_path / "tree-scratch" / "results", "results default"
     assert cfg.state == Path("runs-local/b9")
     assert cfg.modules == ("pharma_eval.bench",)
-    assert cfg.ready == ("host", "grants"), "config order"
+    assert cfg.ready == ("host", "settings"), "config order"
     with pytest.raises(pydantic.ValidationError):
         cfg.name = "other"
     data["results"] = str(tmp_path / "out")
@@ -123,6 +123,7 @@ def _results_in_tree(data: Data) -> Data:
         pytest.param(_set(stages={"O2": [5]}), "stages", id="rule not a string"),
         pytest.param(_set(ready=["host", "cluster"]), "ready", id="unknown item"),
         pytest.param(_set(ready="host"), "ready", id="ready not a list"),
+        pytest.param(_set(ready=["grants"]), "ready", id="item with no check"),
     ],
 )
 def test_a_bad_config_refuses_and_names_the_field(
