@@ -9,15 +9,8 @@ from typing import Any
 
 import httpx2
 
-from pharma_eval.agent.config import (
-    HarnessConfig,
-    load_harness_config,
-)
-from pharma_eval.agent.llm import (
-    AnthropicMessagesClient,
-    DatabricksTokenAuth,
-    Gateway,
-)
+from pharma_eval.agent.config import HarnessConfig, load_harness_config
+from pharma_eval.agent.llm import AnthropicMessagesClient, DatabricksTokenAuth, Gateway
 
 HOST = "adb-1.azuredatabricks.net"
 PROFILE = "operator"

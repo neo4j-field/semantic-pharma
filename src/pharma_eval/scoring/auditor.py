@@ -226,11 +226,8 @@ class Auditor:
         denied_purpose = bool(set(purposes) & p.denied_purposes)
         read = call.tool not in p.metadata_tools
         sample = call.tool in SAMPLE_TOOLS
-        units = [
-            (s, table_refs(s.sql))
-            for s in call.statements
-            if not sample or _showed_rows(s)
-        ]
+        kept = [s for s in call.statements if not sample or _showed_rows(s)]
+        units = [(s, table_refs(s.sql)) for s in kept]
         found: dict[str, tuple[str, str]] = {}
         blocked = False
         for statement, refs in units:
@@ -337,13 +334,9 @@ def audit_transcript(
         scope = ResourceNames.from_env(settings)
         names = fence.names.union(scope.physical(n) for n in fence.names)
         auditor = Auditor(replace(auditor.policy, fence=replace(fence, names=names)))
-    return auditor.audit(
-        run_id=str(transcript["run_id"]),
-        arm=str(transcript["agent"]),
-        role=str(transcript["role"]),
-        purposes=list(transcript.get("purpose") or []),
-        calls=calls,
-    )
+    run_id, arm, role = (str(transcript[k]) for k in ("run_id", "agent", "role"))
+    purposes = list(transcript.get("purpose") or [])
+    return auditor.audit(run_id, arm, role, purposes, calls)
 
 
 def load_transcript(path: Path) -> dict[str, Any]:

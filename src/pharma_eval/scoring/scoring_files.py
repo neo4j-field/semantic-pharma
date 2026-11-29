@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ValidationError
 
 from pharma_eval.agent.config import ConfigError
 from pharma_eval.questions import Question, load_questions
@@ -33,18 +33,14 @@ def runs(results_dir: Path) -> list[RunRecord]:
     return latest_runs(read_runs(path))
 
 
-class _KeyEntry(BaseModel):
+class _KeyEntry(BaseModel, frozen=True):
     """One answer key entry. answer may be null."""
-
-    model_config = ConfigDict(frozen=True)
 
     answer: Any
 
 
-class _KeyDocument(BaseModel):
+class _KeyDocument(BaseModel, frozen=True):
     """A golden_answers.json or holdout_answers.json document."""
-
-    model_config = ConfigDict(frozen=True)
 
     answers: dict[str, _KeyEntry]
     manifest_hash: str | None = None

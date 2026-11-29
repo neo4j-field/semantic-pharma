@@ -9,15 +9,8 @@ import pytest
 import requests
 from databricks.sdk import config as sdk_config
 
-from pharma_eval.agent.config import (
-    ConfigError,
-    HarnessConfig,
-)
-from pharma_eval.agent.llm import (
-    DatabricksTokenAuth,
-    Gateway,
-    _bare_host,
-)
+from pharma_eval.agent.config import ConfigError, HarnessConfig
+from pharma_eval.agent.llm import DatabricksTokenAuth, Gateway, _bare_host
 
 from ._gateway_fakes import CLI_OFFLINE, ENDPOINT, HOST, PROFILE, FakeConfig, _harness
 
@@ -48,9 +41,7 @@ def test_sign_in_check_stops_a_profile_that_cannot_sign_in() -> None:
     assert f"databricks auth login --profile {PROFILE}" in str(exc.value)
 
 
-def test_sign_in_check_only_logs_a_lost_network(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
+def test_sign_in_check_logs_a_lost_network(caplog: pytest.LogCaptureFixture) -> None:
     gateway = Gateway(host=HOST, profile=PROFILE)
     auth = DatabricksTokenAuth(
         FakeConfig(requests.ConnectionError("reset by peer")), PROFILE
@@ -60,9 +51,7 @@ def test_sign_in_check_only_logs_a_lost_network(
     assert "reset by peer" in caplog.text
 
 
-def test_sign_in_check_only_logs_a_cli_without_network(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
+def test_sign_in_check_logs_a_cli_offline(caplog: pytest.LogCaptureFixture) -> None:
     gateway = Gateway(host=HOST, profile=PROFILE)
     auth = DatabricksTokenAuth(FakeConfig(CLI_OFFLINE), PROFILE)
     with caplog.at_level(logging.WARNING, logger="pharma_eval.agent.llm"):

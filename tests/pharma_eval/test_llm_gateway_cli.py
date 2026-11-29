@@ -8,10 +8,7 @@ from pathlib import Path
 import pytest
 
 from pharma_eval.agent import cli
-from pharma_eval.agent.config import (
-    HarnessConfig,
-    load_principals,
-)
+from pharma_eval.agent.config import HarnessConfig, load_principals
 from pharma_eval.agent.fakes import ScriptedLLM, text_response
 from pharma_eval.agent.llm import (
     AI_GATEWAY_PATH,
