@@ -79,21 +79,21 @@ REL, PCT = {"rel": 0.001}, [("percent", 12.5), ("fraction", 0.125), ("bare", 12.
 EXTRA += [_fact("lot", "value", "Q-12"), _fact("n", "value", 4217, REL)]
 EXTRA += [_fact(f, "value", k, REL, unit=f if f != "bare" else None) for f, k in PCT]
 MORE = _schema([], *EXTRA, _fact("pair", "set", ["X"], also=["X", "Y"]))
-Case = tuple[str, KeyValue | None, bool]
-OTHER: list[Case] = [("ids", [2.5, 1.0], True), ("ids", ["1", 2.5], False)]
+OTHER: list[tuple[str, KeyValue | None, bool]] = [("ids", [2.5, 1.0], True)]
 OTHER += [("ranks", [3.0, 1], True), ("ranks", [1, 3], False)]
 OTHER += [("tags", ["alpha ", 2.0], True), ("count", 4217.0, True)]
 OTHER += [("either", " plant b", True), ("either", "Plant A", True)]
 OTHER += [("either", "Plant C", False), ("pair", ["Y", "X"], True)]
-OTHER += [("pair", ["Y"], False), ("units", None, False)]
+OTHER += [("pair", ["Y"], False), ("units", None, False), ("ids", ["1", 2.5], False)]
 # An en dash, a minus sign and a full-width letter fold to the key's text.
 OTHER += [("lot", "Q\N{EN DASH}12", True), ("lot", "Q\N{MINUS SIGN}12", True)]
 OTHER += [("lot", "\N{FULLWIDTH LATIN CAPITAL LETTER Q}-12", True)]
-# A numeric text value holds exactly one number, after its spaces, commas and unit.
-OTHER += [("n", 4217.4, True), ("n", "4217", True), ("n", " 4,217 ", True)]
-OTHER += [("n", "4,217 units", True), ("n", "4,217 of 5,000", False)]
-OTHER += [("n", "none given", False), ("percent", "12.5%", True)]
-OTHER += [("fraction", "12.5%", True), ("bare", "12.5", True), ("bare", "12.5%", False)]
+# A numeric text is one number with a sign at its start, grouping commas and a unit.
+OTHER += [("n", 4217.4, True), ("n", "4217", True), ("n", "none given", False)]
+OTHER += [("n", " 4,217 ", True), ("n", "4,217 units", True), ("n", "42 17", False)]
+OTHER += [("n", "4, 217", False), ("percent", "12.5%", True), ("bare", "12.5%", False)]
+OTHER += [("fraction", "12.5%", True), ("bare", "12.5", True), ("bare", "Q12.5", False)]
+OTHER += [("n", "4,217 of 5,000", False), ("bare", "\N{MINUS SIGN}12.5", False)]
 
 
 @pytest.mark.parametrize(("name", "value", "holds"), [*CASES, *OTHER])
