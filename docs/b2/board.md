@@ -2,7 +2,6 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| wp/r-mypy-fix | R, Stage mypy | docs/b2/briefs/r-mypy-fix.md | src/pharma_eval/scoring/auditor.py, src/pharma_eval/scoring/report.py | building, 00:55Z. Merges first, before any other code | | 0 |
 | wp/r-extract-sample | R, B-9 | docs/b2/briefs/r-extract-sample.md | src/pharma_eval/scoring/ except auditor.py and report.py, eval/config/sonnet/harness.yaml, docs/pipeline.md, docs/runbooks/eval-and-teardown.md | split at 00:54Z: it lost the mypy fix and table 15, which return to b2 versions. It is building again, not pushed | | 0 |
 | wp/r-run-sections | R, C-9 to C-11 | docs/b2/briefs/r-run-sections.md | src/pharma_eval/agent/plan.py, src/pharma_eval/bench.py, eval/plans/b2.yaml, docs/pipeline.md, docs/runbooks/eval-and-teardown.md | waits for r-plan-harness to merge, since both own plan.py and bench.py | | 0 |
 | wp/r-second-draw | R, C-12 | docs/b2/briefs/r-second-draw.md | scripts/b2/second_draw.py, tests/scripts/test_second_draw.py | APPROVED 00:54Z at c94baee after the nit pass, CI 46208363928. Held for r-mypy-fix | c94baee | 0 |
