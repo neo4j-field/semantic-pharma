@@ -79,6 +79,7 @@
 - 2026-11-29T16:16Z `eval-budget` merged as `29be2057`, and `b3` CI 46282583192 is green.
 - 2026-11-29T16:16Z `lenient` (item 26) merged as `30e3684c`. Tip `7f53726e` was APPROVED with no findings, and CI 46282624529 is green. Backlog 26 is done, and 26b `lenient-wire` is next after `extract-cap`.
 - 2026-11-29T16:18Z Plan rev 6 (`67199a64`, toq, olliz's go) adds "Context and cost, offline". The lead added it as backlog items 28 to 33 in the plan's priority order, briefed after the current Phase 3 merges.
+- 2026-11-29T16:22Z Plan rev 7 (`5ea03d39`, toq, olliz's go) adds the tuned arm D plan, for planning only. The lead wrote it into `benchmark-design.md`. Every build, live call and redeploy for it waits for the user's go through daz.
 
 ## Later
 
