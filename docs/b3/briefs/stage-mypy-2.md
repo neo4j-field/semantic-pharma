@@ -55,6 +55,10 @@ size estimate: 8 changed lines.
 
 ## Rulings already made
 
+- **The lead's rulings at 21:37Z:** These came after the builder's return at `c1c8fc1f`.
+  - **Ratio waiver:** This branch adds 5 test lines for 1 source line. The rename touches 2 lines, and ruff format splits the typed `held` line into 3. The lead waives the 1.2 ratio for this branch only, at 5/1, because the fix is type-only and adds no test. The run is accepted when its only failure is the checks job's `test ratio` line and every test shard is green, as under the 19:12Z waiver method. The `b3` push run of the merge may be red on that line only, and a fully green docs push follows.
+  - **The noqa:** The tuple concatenation in `tools.py` fails ruff RUF005. The form RUF005 asks for is the one full mypy rejects. A `# noqa: RUF005` with its reason on that line is accepted. The ban is on `type: ignore`.
+
 - **Type-only:** No `type: ignore`, no `cast` to `Any`, and no change to what any test checks.
 - **No new test:** Full mypy in the stage mypy job is the check for this branch.
 - **Merging b3:** Do not `git merge b3` unless the lead asks. If it does, its message names the `ci_wait.py` option to use. `git fetch` is denied, so a merge always uses the local ref.
