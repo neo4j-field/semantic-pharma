@@ -226,7 +226,7 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
 - [ ] **Knowledge-only arm:** A new arm gets the same business knowledge as plain text, with no platform. The text comes from the knowledge both layers hold, so the arm separates the content from the platform that delivers it.
 - [ ] **Layer-only arms:** Two new arms answer through Genie alone or the graph alone, with no raw SQL tool. They test the layers themselves, not the agent's SQL.
 - [ ] **Model list:** The batch runs claude-opus-5-5 and at least one weaker model, such as claude-sonnet-5-5 or claude-haiku-5-5, on every arm. Whether each model is served through the AI Gateway is a live check for "After B3".
-- [ ] **Pre-registration:** `docs/b3/preregistration.md` fixes every hypothesis, its test, its threshold and its correction before any scored run. Speed, effort, cost and safety become tested hypotheses, not descriptive ones. *toq, 2026-11-29T16:01Z: it pre-registers both strict and lenient scores.*
+- [ ] **Pre-registration:** `docs/b3/preregistration.md` fixes every hypothesis, its test, its threshold and its correction before any scored run. Speed, effort, cost and safety become tested hypotheses, not descriptive ones. It names which context and cost metrics are tested and which are descriptive. *toq, 2026-11-29T16:01Z: it pre-registers both strict and lenient scores.*
 - [ ] **Power and size:** The lead estimates power from B2's spread and sets the number of questions and replicates so the smallest detectable gap is at most 0.10. The file records the run count and a cost estimate per section. B2 reached 0.18 to 0.27 at 38 questions, so 0.10 likely needs 3 to 7 times the runs, times the new arms and models. If that cost passes the cap the user sets, the design falls back to a fixed run budget and records the smallest gap that budget can detect, so the design does not stall.
 - [ ] **Frozen question pool:** Question author subagents write candidates offline, apart from the layer builders. They never read B2's sealed folder, answer keys or question files. The pool lives in `semantic-pharma-b3-sealed`, which the b3 guard names as its sealed area and refuses to builders. Only the pool hash, the question count and the skill mix go on `b3`. Only the pool authors, seq and the scoring code may read the pool. The layer builders and the lead's tuned-layer briefs may not. Before the pool freezes, a text-similarity check against B2's questions, run by seq or the scoring code, drops near copies. The pool is frozen and hashed before any arm sees it. Codex questions wait for "After B3" and their own go. seq reviews the pool for ambiguity, answer-key errors and overlap with the layers' shared knowledge.
 - [ ] **Tuned layer plan:** The lead lists the knowledge gaps found on dev questions and the fix for each layer, from dev questions only. The file records the upkeep time each fix took. The redeploy waits for "After B3".
@@ -238,6 +238,50 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
 - Offline dry runs pass for every arm and model.
 - The B2 scoring replay matches.
 - The full suite runs green on the `b3` tip at the stage end.
+
+## Context and cost, offline
+
+The user asked for this section on 2026-11-29 at about 16:15Z, relayed by daz. The user treats context size as a main measure, because it shows token and cost savings. Every input is already in each run's raw log. Model events carry `usage` with input, output, cache read and cache write tokens, plus `elapsed_s`. Tool events carry `tool`, `result_chars` and `elapsed_s`.
+
+**B2 baseline:** daz measured the 228 B2 headline runs, without CQ19. The table gives per-run means.
+
+| Measure | W | D | N |
+|---|---|---|---|
+| Metadata chars | 10.9k | 20.8k | 29.3k |
+| SQL result chars | 11.4k | 10.1k | 6.9k |
+| Turns | 7.3 | 7.5 | 5.8 |
+| SQL statements | 6.6 | 5.5 | 3.6 |
+| SQL errors | 0.17 | 0.22 | 0.04 |
+| Model seconds | 43 | 50 | 34 |
+| Tool seconds | 19 | 31 | 15 |
+| Peak context tokens | 16.3k | 21.4k | 22.4k |
+| Output tokens | 3.8k | 3.6k | 3.2k |
+| Cost, cache write | $0.081 | $0.108 | $0.112 |
+| Cost, output | $0.077 | $0.071 | $0.063 |
+| Cost, cache read | $0.012 | $0.016 | $0.014 |
+| Cost, total | $0.170 | $0.196 | $0.190 |
+
+N's `get_context` alone returns 23.7k chars. N is faster because it takes fewer turns. Its context is the largest of the three arms, so it saves time, not tokens.
+
+- [ ] **Metrics:** Scoring code computes these from each run's raw log, and the report shows them per arm:
+  1. Peak context tokens per run, and metadata chars against data chars, by tool.
+  2. Cost per run, split into cache write, cache read and output. The paired D-N, D-W and N-W gaps reuse the paired bootstrap in `report.py`, with 95% ranges like the accuracy gaps. No second bootstrap is added.
+  3. Platform cost outside agent tokens. `compute_usd` is None in every B2 record, and Genie, Aura and layer upkeep are not counted. The report shows each one a record holds and names each one as not measured where no record holds it. Measuring them needs live billing reads, which wait for "After B3".
+  4. Metadata precision: the share of tables in the context that the SQL then used. The context's tables come from structured data, either the layer catalog or the tool's structured result, never from a regex over `get_context` prose. The SQL's tables come from `sqlglot`. If no structured source exists, metric 4 goes on the board as a design question.
+  5. Wasted work per run: failed SQL, retries and blocked calls.
+  6. Consistency: r1 and r2 agree when they have the same strict score.
+  7. Accuracy per 1k tokens and per dollar, each a ratio of arm means. Tokens are billed input, which is input, cache read and cache write tokens, plus output tokens.
+  8. Small model against large on each arm.
+- [ ] **Build:** Builders add the metrics test-first on recorded raw-log fixtures, with one brief per group of items. daz's analysis script is the reference. A copy is at `semantic-pharma-b3-scratch/context_size.py`.
+  - The raw-log reader is a Pydantic model that accepts `usage` as a dict or as the Python repr string some events store, with a recorded fixture of each. It never calls `ast.literal_eval` on log text without validating the result.
+  - Cost per run uses each model's own price table. If a record's `cost_usd` was priced at Opus rates for a non-Opus model, the rows recompute cost from the token counts.
+  - Metrics land in priority order: 1, 2, 7, 5, 6, 3, then 4 and 8. A metric that does not fit the `eval` line budget stops for a budget ruling with olliz's go, as BLK-5 did. It never moves into the unbudgeted `scripts/` package to avoid the budget.
+- [ ] **B2 numbers:** The lead runs the new rows on the archived B2 records, through the allow-listed paths. The results go in `docs/b3/b2-diagnosis.md`. Builders never get B2 records or results as input files. They build on recorded fixtures only.
+- [ ] **Small model:** Metric 8 first reads daz's Haiku run on main, the C-12 set of 5 questions, 3 arms and 45 runs. After scoring, daz copies its result files into `semantic-pharma-b3-scratch/haiku-results/` and tells toq, on the user's answer in section 8. The lead compares Haiku with the C-12 second model, `claude-sonnet-5-5`, and with Opus on those 5 questions only, and the report labels it that way. The Haiku records price cost at Haiku's own rates from `eval/config/haiku/harness.yaml`, and that harness undercounts calls over 100K tokens. Builders never get the copy, because it holds question text. The full small-against-large measure on the B3 pool comes from the B3 batch, whose model list already includes a weaker model.
+
+**Completion criteria:**
+- The metric rows match the B2 baseline table within rounding, or each difference is explained in `docs/b3/b2-diagnosis.md`.
+- The report names each platform cost that no record holds as not measured.
 
 ## After B3: live steps, each with its own go
 
@@ -256,7 +300,7 @@ The arm D query-history read for B2 is already approved and belongs to B2, not B
 
 ## Risks
 
-- **Load on B2:** B3 work slows B2 runs and raises their wall cost. Mitigation: the light-load limit, and toq pauses B3 when B2 slows.
+- **Load on B2:** B2 completed and stopped on 2026-11-29 at about 11:27Z, so B3 load can no longer slow it. Any query-history read keys on B2's run IDs and time windows, so daz's Haiku run on main does not mix in.
 - **Reading B2 data changes B2:** A B3 session could write into the B2 tree by mistake. Mitigation: the guard allows B2 reads only, with tests.
 - **Answer keys read before B2.b is frozen:** B2's audit trail shows B3 could read the answer keys during B2.b. Mitigation: B3 has no write path to B2, sends no B2 finding to a B2 session before B2.b scoring is frozen, and the B2 report discloses the overlap.
 - **Secrets in the B2 tree:** The B2 tree and its scratch folder hold `.env` and `b2-live.env`. Mitigation: the fence is an allow-list of data paths, and a guard test refuses every `.env` read.
@@ -271,6 +315,7 @@ The arm D query-history read for B2 is already approved and belongs to B2, not B
 - [ ] b3-lead ran Phases 1 to 4.
 - [ ] Every backlog item is merged on `b3` or marked with the reason it waits.
 - [ ] The B2 diagnosis has a verdict with evidence for each hypothesis.
+- [ ] The context and cost rows run on the B2 records and meet their completion criteria.
 - [ ] The design file, the pre-registration and the frozen pool hash are committed, and seq reviewed all three and the pool.
 - [ ] Offline dry runs pass for every arm and model, and the B2 scoring replay matches.
 - [ ] CI is green on the `b3` tip.
@@ -278,6 +323,7 @@ The arm D query-history read for B2 is already approved and belongs to B2, not B
 
 ## Revision log
 
+- **Rev 6, 2026-11-29 about 16:40Z:** toq added the "Context and cost, offline" section at the user's request, relayed by daz, with olliz's review applied. It adds one Phase 4 pre-registration sentence and one "Done when" line, and replaces the stale "Load on B2" risk.
 - **Rev 5, approved 2026-11-29 about 08:46Z:** daz wrote rev 5 at the user's request of about 08:20Z: "I want to change the plan for b3. drop making any of the langraph changes and focus only on benchmark improvements suggested above. allow b3 session to access b2 data. approved to have b3 access b2. we can have an independent agent seq help and clear their history." Rev 5 drops Phases 4 and 5 and the LangGraph live steps. It replaces the B2 data ban with a read-only fence, adds the B2 diagnosis and the benchmark design phase, and makes seq the independent reviewer. It applies toq's review of daz's change list: the guard enforces the fence in code, full suite at stage end, seq's own scope and approval row, builder briefs for harness code, a frozen pool step, and the query-history read as a B2 live step. It then applies toq's review of the written rev 5: 1 critical, 3 high, 3 medium and 4 low findings. The user cleared seq's history at about 08:23Z, and chose "Open now, read-only" for the sealed folder and keys in daz's dialog. After toq's estimate, the user chose the four kit parts and asked that the work trees be kept in git. The user then asked to split the plan: rev 4 became future work in `docs/plans/b3-plan-future.md`, and this file keeps only toq's B3 scope.
 - **Revs 1 to 4:** Their history is in `docs/plans/b3-plan-future.md`.
 
@@ -295,4 +341,4 @@ The arm D query-history read for B2 is already approved and belongs to B2, not B
 
 ### toq
 
-None yet.
+- **Haiku results for metric 8, answered 2026-11-29 about 16:25Z:** daz asked in a dialog: "B3 (toq) wants to compare Haiku against the larger models per arm, using the Haiku results now running. Those results are in main's eval/results/haiku/, which B3 isn't allowed to read. Should I copy them into B3's scratch folder once the batch finishes? Note they cover only 5 questions." The user chose "Copy when done (Recommended)". daz copies the scored results into `semantic-pharma-b3-scratch/haiku-results/`. The copy holds only the result files, with no .env, settings or Codex logs, and never the set-aside `runs-local/haiku/results-s1-34c012f5/`.
