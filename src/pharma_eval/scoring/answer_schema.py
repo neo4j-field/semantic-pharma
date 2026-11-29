@@ -3,9 +3,10 @@
 A question file lists its facts under ``answer_schema``. Each fact has a name, a
 type, a tolerance, a weight, a key source, a neutral prompt for the extractor and
 a key, plus the ``sql`` file or the ``policy_cite`` the key rests on. An ``also``
-key is a second accepted reading of the same fact. The file's
-``forbidden_tables`` names the tables a run must not read. An unquoted date key
-loads as a date and compares as its ISO string.
+key is a second accepted reading of the same fact. A numeric fact's ``unit``,
+``percent`` or ``fraction``, says how a value's trailing % reads; none by default.
+The file's ``forbidden_tables`` names the tables a run must not read. An unquoted
+date key loads as a date and compares as its ISO string.
 """
 
 from __future__ import annotations
@@ -48,6 +49,7 @@ class Fact(BaseModel, frozen=True):
     also: KeyValue | None = None
     sql: str | None = None
     policy_cite: str | None = None
+    unit: Literal["percent", "fraction"] | None = None
 
 
 class AnswerSchema(BaseModel):

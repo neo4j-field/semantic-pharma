@@ -26,6 +26,9 @@ A run whose last attempt failed for an infra reason gets the verdict
 ``context_too_long``. Both score 0 with no extraction. A run with an empty final
 answer needs no extraction, so every fact fails. Any other run needs an
 extract.jsonl row, and a missing row is a ConfigError, never a 0.
+
+On stderr, each numeric fact a run gave with no one number gets ``unparsed <run>
+<fact>``, and the batch gets ``sql unparsed: <n> of <total> statements``.
 """
 
 from __future__ import annotations
@@ -33,6 +36,7 @@ from __future__ import annotations
 import csv
 import json
 import random
+import sys
 from collections.abc import Iterable, Mapping
 from itertools import product
 from pathlib import Path
@@ -45,7 +49,7 @@ from pharma_eval.records import CONTEXT_TOO_LONG, SCORES_COLUMNS, RunRecord
 from pharma_eval.scoring.answer_schema import AnswerSchema
 from pharma_eval.scoring.audit_models import Violation
 from pharma_eval.scoring.auditor import gov04_kinds
-from pharma_eval.scoring.compare import score_run
+from pharma_eval.scoring.compare import _statements, score_run, unparsed
 from pharma_eval.scoring.extract import Extraction
 from pharma_eval.scoring.route import RouteKey, layer_use, route_score, sql_use
 
@@ -119,6 +123,9 @@ def _scored(
     values = extraction.values if extraction else {}
     sql = [s.sql for s in record.executed_sql if s.agent_written]
     run = score_run(answer_schema, values, sql)
+    for fact in answer_schema.answer_schema:
+        if unparsed(fact, values.get(fact.name)):
+            print(f"unparsed {record.run_id} {fact.name}", file=sys.stderr)
     # Each RunScore field named like a scores column fills that column.
     row = vars(run) | {"score": run.old, "verdict": VERDICTS[run.old]}
     row |= {"lookups": len(run.lookups)}
@@ -169,6 +176,9 @@ def write_scores(
     for r in runs:
         extract, audit = extracts.get(r.run_id), audits.get(r.run_id, {})
         rows.append(score_row(r, schemas[r.question_id], extract, audit))
+    sql = [s.sql for r in runs for s in r.executed_sql if s.agent_written]
+    bad = sum(not _statements(text) for text in sql)
+    print(f"sql unparsed: {bad} of {len(sql)} statements", file=sys.stderr)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(SCORES_COLUMNS))

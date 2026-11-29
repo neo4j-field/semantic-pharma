@@ -148,7 +148,7 @@ QUOTES += [("ranked_list", [], "", False)]
 # A list passes when each member, folded, is in the answer, on any line, in any order.
 QUOTES += [("set", ["Q-BETA", "Q–ALPHA"], "Q-BETA, Q-ALPHA", True)]
 QUOTES += [("ranked_list", ["Plant Zeta", "Q-ALPHA"], "Zeta; Q-ALPHA", True)]
-QUOTES += [("set", ["Q-ALPHA", "Q-GAMMA"], "Q-ALPHA", False)]
+QUOTES += [("ranked_list", ["Q-ALPHA", "Q-GAMMA"], "Q-ALPHA", False)]
 
 
 @pytest.mark.parametrize(("kind", "value", "quote", "holds"), QUOTES)

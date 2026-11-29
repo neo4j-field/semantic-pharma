@@ -7,8 +7,9 @@ nor the arm, the tool trail or the transcript. One structured output call return
 for each position, whether the answer gives the fact, its value and a quote.
 
 Each given value needs a non-empty quote found word for word in the scrubbed answer,
-once each run of whitespace on both sides is one space. A false boolean and an
-empty set need no quote. Not given is None for a value or ranked list, False for a
+once each run of whitespace on both sides is one space. A set or ranked list
+instead needs each member in the answer, both sides also folded as ``compare``
+folds text. A false boolean and an empty set need no quote. Not given is None for a value or ranked list, False for a
 boolean and [] for a set.
 
 An infra error is retried twice, then the run stays unscored. A failed quote, or a
@@ -34,6 +35,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError, create_model
 from pharma_eval.agent.cost import Usage
 from pharma_eval.agent.llm import LLMClient, LLMError, LLMResponse
 from pharma_eval.scoring.answer_schema import AnswerSchema, Fact, KeyValue
+from pharma_eval.scoring.compare import fold
 from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
 # AI Gateway request tags, so the extractor's usage is kept apart from the runs'.
@@ -133,6 +135,9 @@ def _not_given(fact: Fact) -> KeyValue | None:
 def _quoted(item: _Item, fact: Fact, answer: str) -> bool:
     if item.value is False or (fact.type == "set" and item.value == []):
         return True
+    if isinstance(item.value, list):
+        text, *members = [" ".join(fold(str(m)).split()) for m in [answer, *item.value]]
+        return bool(members) and all(m in text for m in members)
     quote = " ".join(item.quote.split())
     return bool(quote) and quote in " ".join(answer.split())
 

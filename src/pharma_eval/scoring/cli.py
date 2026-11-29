@@ -32,7 +32,6 @@ from pharma_eval.scoring import auditor as audit
 from pharma_eval.scoring import report, scores, scoring_files
 from pharma_eval.scoring.extract import ExtractionError, Extractor, Scrubber
 from pharma_eval.scoring.holdout_audit import AuditInputs, holdout_audit
-from pharma_eval.scoring.scoring_files import DEFAULT_HOLDOUT_KEY
 from pharma_semantic.shared import cli_common as common
 from pharma_settings import EnvFileError
 
@@ -138,10 +137,8 @@ def cmd_report(args: argparse.Namespace) -> int:
 
 def cmd_holdout_audit(args: argparse.Namespace) -> int:
     """Check the holdout runs of a batch. Writes nothing."""
-    holdout = scoring_files.holdout_path(args)
-    inputs = AuditInputs(
-        args.results_dir, tuple(args.questions), args.key, holdout, args.before_report
-    )
+    d, holdout, late = args.results_dir, args.holdout_key, args.before_report
+    inputs = AuditInputs(d, tuple(args.questions), args.key, holdout, late)
     audited = holdout_audit(inputs, lambda records: scoring_files.keys(args, records))
     print(audited.format())
     return common.EXIT_OK if audited.passed else common.EXIT_FAILED
@@ -157,8 +154,7 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--questions", type=Path, action="append", help=many)
         if key:
             p.add_argument("--key", type=Path, default=common.DEFAULT_GOLDEN)
-            hold = f"holdout answer key; default {DEFAULT_HOLDOUT_KEY} if it exists"
-            p.add_argument("--holdout-key", type=Path, help=hold)
+            p.add_argument("--holdout-key", type=Path, help="holdout answer key")
 
     def schema_folder(p: argparse.ArgumentParser) -> None:
         p.add_argument("--results-dir", type=Path, required=True)
@@ -209,8 +205,6 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if getattr(args, "questions", None) is None and "questions" in vars(args):
         args.questions = [common.DEFAULT_QUESTIONS]
-        if (held := scoring_files.DEFAULT_HOLDOUT_QUESTIONS).exists():
-            args.questions.append(held)
     try:
         return int(args.func(args))
     except (ConfigError, EnvFileError) as exc:

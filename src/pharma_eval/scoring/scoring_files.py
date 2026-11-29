@@ -19,9 +19,6 @@ from pharma_eval.scoring.route import RouteKey, load_route_key
 from pharma_eval.scoring.scores import latest_runs
 from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
-DEFAULT_HOLDOUT_QUESTIONS = Path("eval/questions/holdout.yaml")
-DEFAULT_HOLDOUT_KEY = Path("eval/golden/holdout_answers.json")
-
 
 def questions(paths: Sequence[Path]) -> dict[str, Question]:
     return {q.id: q for path in paths for q in load_questions(path).questions}
@@ -78,12 +75,6 @@ def _key(path: Path) -> tuple[dict[str, Any], str | None]:
     return load_key_with_manifest(path)
 
 
-def holdout_path(args: argparse.Namespace) -> Path | None:
-    """--holdout-key, or eval/golden/holdout_answers.json when that file exists."""
-    path: Path | None = args.holdout_key
-    return path or (DEFAULT_HOLDOUT_KEY if DEFAULT_HOLDOUT_KEY.exists() else None)
-
-
 def schemas(
     folder: Path, records: Sequence[RunRecord]
 ) -> dict[str, tuple[AnswerSchema, RouteKey | None]]:
@@ -105,12 +96,10 @@ class AnswerKeys:
 
 
 def keys(args: argparse.Namespace, records: Sequence[RunRecord]) -> AnswerKeys:
-    """The eval key merged with the holdout key.
+    """The eval key merged with the ``--holdout-key`` key, when one is given.
 
-    The eval key must match the dataset hash on pinned run records.
-    The holdout key is ``--holdout-key``, or eval/golden/holdout_answers.json when
-    that file exists. It must carry the eval key's manifest_hash and no eval
-    question id.
+    The eval key must match the dataset hash on pinned run records. The holdout
+    key must carry the eval key's manifest_hash and no eval question id.
     """
     key, eval_hash = _key(args.key)
     for record in records:
@@ -121,7 +110,7 @@ def keys(args: argparse.Namespace, records: Sequence[RunRecord]) -> AnswerKeys:
             f"{args.key} has manifest_hash {eval_hash!r}, but run {record.run_id} "
             f"records {record.manifest_hash!r}; use the answer key for that dataset"
         )
-    if (holdout_file := holdout_path(args)) is None:
+    if (holdout_file := args.holdout_key) is None:
         return AnswerKeys(key, frozenset())
     holdout, holdout_hash = _key(holdout_file)
     if holdout_hash != eval_hash:
