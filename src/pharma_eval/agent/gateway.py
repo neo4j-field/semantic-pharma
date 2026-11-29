@@ -85,8 +85,7 @@ class DatabricksTokenAuth(httpx2.Auth):
 
 
 def _bare_host(host: str) -> str:
-    """A host name without scheme, port, path, query or trailing dot, in lower
-    case."""
+    """A host name without scheme, port, path, query or trailing dot, in lower case."""
     text = host.strip()
     if "://" not in text:
         text = f"https://{text}"
@@ -146,8 +145,7 @@ class Gateway:
         profile from DATABRICKS_CONFIG_PROFILE. Raises ConfigError for an unset
         one."""
         env = os.environ if env is None else env
-        profile = env.get(DATABRICKS_PROFILE_ENV)
-        if not profile:
+        if not (profile := env.get(DATABRICKS_PROFILE_ENV)):
             raise ConfigError(
                 f"environment variable {DATABRICKS_PROFILE_ENV} is not set. The model "
                 "calls go through the Databricks AI Gateway as that profile."
@@ -234,8 +232,7 @@ class Gateway:
         )
 
     def _warn_other_host(self, settings: DatabricksProfile) -> None:
-        other = self._other_host(settings)
-        if other is not None:
+        if (other := self._other_host(settings)) is not None:
             _log.warning(
                 "Databricks profile %s is for %s, but the gateway is on %s. A "
                 "Databricks CLI of 0.207.1 or newer gets its token for the "

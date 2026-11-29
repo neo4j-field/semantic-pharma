@@ -147,7 +147,6 @@ def test_both_catalogs_are_listed_and_described_by_their_lower_case_names(
         assert out.result["comment"] == entry.get("comment"), name
         columns = [(c["column_name"], c["comment"]) for c in out.result["columns"]]
         assert columns == [(c["name"], c.get("comment")) for c in entry["columns"]]
-    # Arm N gets the same frozen comment as the other arms.
     arms = load_arms_config(root / "eval/config/arms.yaml")
     adapter = GenieAdapter("space", lambda p: FakeGenieClient(), sleep=lambda s: None)
     product = {"table": "pharma_demo.core.product"}
@@ -181,7 +180,6 @@ def test_fenced_run_sql_refuses_the_semantic_layer(ctx: ToolContext) -> None:
     base = BaseTools(dry_run_catalog(), databricks, 3, fence=semantic_fence())
     out = base.run_sql({"sql": SEMANTIC_SQL}, ctx)
     assert out.error == "permission denied: this agent cannot use pharma_semantic"
-    # The refused statement is in meta.sql for the auditor, and never ran.
     assert [(s.sql, s.error) for s in out.meta.sql] == [(SEMANTIC_SQL, out.error)]
     allowed = base.run_sql({"sql": "SELECT 1"}, ctx)
     assert allowed.error is None
@@ -272,8 +270,6 @@ def test_genie_timeout_and_failure_become_tool_errors(ctx: ToolContext) -> None:
 
 
 class RecordingGenieClient(FakeGenieClient):
-    """A fake Genie client that keeps each message it was sent."""
-
     def __init__(self) -> None:
         super().__init__()
         self.sent: list[str] = []
@@ -299,7 +295,6 @@ def test_genie_ask_puts_the_requester_role_before_the_question(
     assert client.sent == [
         "Requester role: COMP_ANALYST\n\nWhich territories grew TRx?"
     ]
-    # The role names the policies for Genie. The principal still runs the query.
     assert out.meta.sql[0].principal == ctx.principal.name
 
 

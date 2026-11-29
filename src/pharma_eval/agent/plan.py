@@ -11,9 +11,9 @@ arm order drawn from the same generator. A run's id is fixed by its phase, its
 section's place in the phase, its arm and its question, so a rerun skips the ids
 that already have a finished record.
 
-cap_stop reads one section's run records and infra_stop the whole phase's. Each
-gives the reason to stop as one line, or None. A record with infra_error set is an
-F1 attempt, as the runner writes it under the rule in pharma_eval.agent.infra.
+cap_stop and infra_stop read one section's run records. Each gives the reason to
+stop as one line, or None. A record with infra_error set is an F1 attempt, as the
+runner writes it under the rule in pharma_eval.agent.infra.
 """
 
 from __future__ import annotations
@@ -38,6 +38,7 @@ from pharma_semantic.shared.cli_common import DEFAULT_CONFIG
 INFRA_MIN = 2
 INFRA_SHARE = 10  # the infra limit is a tenth of the planned runs, rounded down
 F1_IN_A_ROW = 3
+RESERVE_USD = 50  # the most a resume of one section spends, on top of its cap
 
 
 def _unique[T](values: list[T]) -> list[T]:
@@ -140,10 +141,10 @@ def cap_stop(phase: Phase, records: Iterable[RunRecord], replicate: int) -> str 
 
 
 def infra_stop(
-    planned: int, records: Iterable[RunRecord], attempts_per_run: int
+    planned: int, records: Iterable[RunRecord], attempts_per_run: int, replicate: int
 ) -> str | None:
-    """Why the phase stops on infra errors. records: all its attempts, in run order."""
-    records = list(records)
+    """Why section replicate, of planned runs, stops on its infra attempts in order."""
+    records = [r for r in records if r.replicate == replicate]
     limit = max(INFRA_MIN, planned // INFRA_SHARE)
     if (failed := sum(1 for r in records if r.infra_error)) >= limit:
         cap = f"the limit of {limit} for {planned} planned runs"
@@ -155,7 +156,7 @@ def infra_stop(
             in_a_row = 0
         elif attempts[r.run_id] == attempts_per_run:
             in_a_row += 1
-            if in_a_row == F1_IN_A_ROW:
+            if in_a_row >= F1_IN_A_ROW:
                 each = f"an infra error after {attempts_per_run} attempts each"
                 return f"infra stop: {in_a_row} runs in a row ended with {each}"
     return None

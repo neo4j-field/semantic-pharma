@@ -34,8 +34,6 @@ from ._gateway_fakes import (
     _status,
 )
 
-# ------------------------------------------------------------ the request
-
 
 def test_requests_go_to_the_gateway_with_a_databricks_token(
     monkeypatch: pytest.MonkeyPatch,
@@ -73,7 +71,6 @@ def test_shell_headers_never_reach_the_gateway(monkeypatch: pytest.MonkeyPatch) 
     _ask(_client(_ok, sent=sent))
     assert "x-coding-agent-mode" not in sent[0].headers
     assert sent[0].headers["user-agent"].startswith("Anthropic/Python")
-    # The variable is restored for the rest of the process.
     assert os.environ["ANTHROPIC_CUSTOM_HEADERS"] == shell_headers
 
 
@@ -84,7 +81,6 @@ def test_untagged_requests_send_no_tags_header() -> None:
 
 
 def test_every_attempt_gets_its_own_token() -> None:
-    """A retry signs again, so a token that expires in a long batch is replaced."""
     replies = iter([_status(529), _ok])
     config = FakeConfig()
     sent: list[httpx2.Request] = []
@@ -94,9 +90,6 @@ def test_every_attempt_gets_its_own_token() -> None:
         f"Bearer {TOKEN}-1",
         f"Bearer {TOKEN}-2",
     ]
-
-
-# ------------------------------------------------------------ errors
 
 
 @pytest.mark.parametrize("code", [400, 401, 403, 404, 413, 422])
@@ -122,7 +115,6 @@ def test_a_conversation_over_the_context_window_is_its_own_error(
     with pytest.raises(LLMContextTooLongError) as exc:
         _ask(_client(_status(code, message), max_retries=2, sent=sent))
     assert str(code) in str(exc.value)
-    # Sending the same conversation again cannot make it fit.
     assert len(sent) == 1
 
 
@@ -142,7 +134,6 @@ def test_the_gateway_wrapped_context_window_error_is_its_own_error() -> None:
 
 
 def test_a_413_without_the_prompt_text_names_a_size_limit() -> None:
-    # A body-size limit in the gateway or a proxy would refuse every run alike.
     message = "Request exceeds the maximum allowed number of bytes."
     with pytest.raises(LLMRequestError, match="too large") as exc:
         _ask(_client(_status(413, message)))
@@ -188,9 +179,6 @@ def test_a_lost_connection_is_infra() -> None:
 
     with pytest.raises(LLMError):
         _ask(_client(drop))
-
-
-# ------------------------------------------------------------ cache usage
 
 
 def test_missing_cache_usage_is_logged_once(caplog: pytest.LogCaptureFixture) -> None:

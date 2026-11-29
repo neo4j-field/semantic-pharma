@@ -11,9 +11,9 @@ Layout under eval/results/<batch>/:
 A run that fails for an infra reason gets a record with infra_error set, the error
 class and its message. pharma_eval.agent.infra decides what counts. The runner tries
 the same spec again, with the same seed and replicate, up to harness.infra_retries
-more times, and a restart runs the ones whose last attempt still failed. Every
-attempt stays in runs.jsonl, so the report can count them. A retry's
-transcript and raw log are named <run_id>.attempt<n> so no attempt is overwritten.
+more times. pharma-bench run passes an exhausted spec in again only under --resume.
+Every attempt stays in runs.jsonl, so the report can count them. A retry's transcript
+and raw log are named <run_id>.attempt<n> so no attempt is overwritten.
 Resuming a batch checks the recorded manifest hash, model and resource settings.
 
 An LLMRequestError is different: the gateway refused the request, or Databricks
@@ -22,8 +22,7 @@ attempt with infra_error set, then raises the error and the batch stops.
 
 A run whose conversation outgrows the model's context window is not an infra
 failure. The loop ends it with stop_reason context_too_long and the batch goes on.
-Its record has no infra_error, so a restart does not run it again, and scoring gives
-it 0.
+Its record has no infra_error, so a restart does not rerun it, and scoring gives it 0.
 
 Each model call carries the run id and the arm as AI Gateway request tags.
 """
@@ -34,14 +33,14 @@ import json
 import logging
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
 from pharma_eval.agent.config import ConfigError, HarnessConfig, Principal
-from pharma_eval.agent.cost import cost_usd
+from pharma_eval.agent.cost import Usage, cost_usd
 from pharma_eval.agent.infra import InfraError, error_text
-from pharma_eval.agent.llm import LLMClient, LLMError, LLMRequestError
+from pharma_eval.agent.llm import LLMClient, LLMError, LLMRequestError, LLMResponse
 from pharma_eval.agent.loop import AgentRun, run_agent
 from pharma_eval.agent.plan import RunSpec as RunSpec
 from pharma_eval.agent.plan import pending_runs
@@ -76,6 +75,18 @@ def executed_statements(run: AgentRun, principal: Principal) -> list[ExecutedSta
             tail = (stmt.get("rows_returned"), stmt.get("error"), call.name, call.step)
             statements.append(ExecutedStatement(*head, *tail))
     return statements
+
+
+@dataclass
+class _Metered:
+    """The model client, summing its answered calls' usage for an attempt that fails."""
+
+    llm: LLMClient
+    usage: Usage = field(default_factory=Usage)
+
+    def create(self, **request: Any) -> LLMResponse:  # noqa: ANN401
+        self.usage.add((response := self.llm.create(**request)).usage)
+        return response
 
 
 @dataclass
@@ -183,7 +194,7 @@ class Runner:
         fatal: LLMRequestError | None = None
         try:
             run = run_agent(
-                llm=self.llm,
+                llm=(llm := _Metered(self.llm)),
                 registry=registry,
                 system=system,
                 user=user_message(question.role, question.question),
@@ -200,7 +211,7 @@ class Runner:
             elif not isinstance(exc, INFRA_ERRORS):
                 log.exception("run %s failed", spec.run_id)
             infra_error = f"{type(exc).__name__}: {error_text(exc)}"
-            run = AgentRun(stop_reason="infra_error")
+            run = AgentRun(stop_reason="infra_error", usage=llm.usage)
         stem = spec.run_id if attempt == 1 else f"{spec.run_id}.attempt{attempt}"
         record = self._record(spec, principal, started_at, run, infra_error, stem)
         self._write(spec, record, run, system, start_event, principal.application_id)
@@ -218,7 +229,8 @@ class Runner:
         sql_calls = [c for c in run.tool_calls if c.name == "run_sql"]
         genie_calls = [c for c in run.tool_calls if c.name in GENIE_TOOLS]
         secs = sum(e["elapsed_s"] for e in run.events if e.get("tool") in GENIE_TOOLS)
-        usage = run.usage
+        stmts = sum(len(c.envelope.get("meta", {}).get("sql", [])) for c in genie_calls)
+        u = run.usage
         return RunRecord(
             run_id=spec.run_id,
             batch=spec.batch,
@@ -238,9 +250,7 @@ class Runner:
             sql_queries=len(sql_calls),
             sql_errors=sum(1 for c in sql_calls if c.is_error),
             genie_calls=len(genie_calls),
-            genie_sql_statements=sum(
-                len(c.envelope.get("meta", {}).get("sql", [])) for c in genie_calls
-            ),
+            genie_sql_statements=stmts,
             cost_usd=round(cost_usd(run.usage, self.harness.prices), 4),
             compute_usd=None,
             final_answer=run.answer,
@@ -249,9 +259,8 @@ class Runner:
             executed_sql=executed_statements(run, principal),
             infra_error=infra_error,
             stop_reason=run.stop_reason,
-            cached_input_tokens=usage.cache_read_input_tokens,
-            uncached_input_tokens=usage.input_tokens
-            + usage.cache_creation_input_tokens,
+            cached_input_tokens=u.cache_read_input_tokens,
+            uncached_input_tokens=u.input_tokens + u.cache_creation_input_tokens,
             genie_latency_s=round(secs, 2),
             tool_uses=tuple(ToolUse(c.name, c.step) for c in run.tool_calls),
         )
@@ -283,9 +292,8 @@ class Runner:
         transcript["messages"] = run.messages
         transcript_path = self.results_dir / record.transcript_path
         transcript_path.parent.mkdir(parents=True, exist_ok=True)
-        transcript_path.write_text(
-            json.dumps(transcript, indent=1, default=str), encoding="utf-8"
-        )
+        text = json.dumps(transcript, indent=1, default=str)
+        transcript_path.write_text(text, encoding="utf-8")
         end_event: dict[str, Any] = {"ts": utc_timestamp(), "type": "end"}
         end_event["run_id"] = record.run_id
         end_event |= {"agent": spec.arm.value, "qid": question.id} | ending

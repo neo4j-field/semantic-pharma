@@ -1,13 +1,16 @@
 """pharma-bench: run a benchmark plan, and write the input manifest it checks.
 
-pharma-bench run --plan <plan.yaml>       runs one section, then exits
+pharma-bench run --plan <plan.yaml> [--resume <section>]   runs one section, then exits
 pharma-bench manifest --plan <plan.yaml>
 
 The plan file names the manifest, the question files, the holdout folder and the
 phases. run runs the first section, in plan order, with a pending run, under
 eval/results/<phase>/, and prints "section done: <phase> <section>" last, or "plan
-done" when no run is pending. A cap stop exits 4 and an infra stop 3, with the stop
-line last. Both commands load the plan's harness file, so its manifest pins its model.
+done" when no run is pending. A run is exhausted when all 1 + infra_retries attempts
+failed on infra. Only --resume reruns it, with its section's unfinished runs. The
+records that call writes alone count for its stops, and RESERVE_USD is its cap.
+A cap stop exits 4 and an infra stop 3, per section, with the stop line last. Both
+commands load the plan's harness file, so its manifest pins its model.
 """
 
 # ruff: noqa: T201
@@ -16,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections import Counter
 from dataclasses import replace
 from pathlib import Path
 
@@ -34,24 +38,37 @@ class PhaseStopError(Exception):
     """A phase stop: its line and its exit code."""
 
 
-def _run_phase(phase: plans.Phase, planned: list[plans.RunSpec], root: Runner) -> bool:
+def _run_phase(
+    phase: plans.Phase, planned: list[plans.RunSpec], root: Runner, resume: str | None
+) -> bool:
     def check(*new: RunRecord) -> None:
         for record in new:
             cli.print_record(record)
         records.extend(new)
-        if line := plans.cap_stop(phase, records, place):
+        mine = records[old:] if resume else records
+        cap, spent = (reserve, mine) if resume else (phase, records)
+        if line := plans.cap_stop(cap, spent, place):
             raise PhaseStopError(line, EXIT_CAP)
-        if line := plans.infra_stop(len(planned), records, attempts):
+        if line := plans.infra_stop(len(section), mine, attempts, place):
             raise PhaseStopError(line, EXIT_INFRA)
 
     runner = replace(root, results_dir=root.results_dir / phase.name)
-    if not (left := plans.pending_runs(planned, plans.finished_ids(runner.runs_path))):
-        return False
-    place = left[0].replicate
     records = read_runs(runner.runs_path) if runner.runs_path.exists() else []
-    attempts = 1 + runner.harness.infra_retries
+    old, attempts = len(records), 1 + runner.harness.infra_retries
+    failed = Counter(r.run_id for r in records if r.infra_error)
+    done = {i for i, n in failed.items() if n >= attempts and not resume}
+    done |= {r.run_id for r in records if r.infra_error is None}
+    if resume:
+        place = phase.sections.index(resume) + 1
+    elif left := plans.pending_runs(planned, done):
+        place = left[0].replicate
+    else:
+        return False
+    spend = {"name": f"{phase.name} reserve", "cap_usd": plans.RESERVE_USD}
+    reserve = phase.model_copy(update=spend)
+    section = [s for s in planned if s.replicate == place]
     check()
-    runner.run_all([s for s in planned if s.replicate == place], on_record=check)
+    runner.run_all(plans.pending_runs(section, done), on_record=check)
     print(f"section done: {phase.name} {phase.sections[place - 1]}")
     return True
 
@@ -66,10 +83,12 @@ def cmd_run(args: argparse.Namespace) -> int:
         raise ConfigError(f"plan {args.plan} names unknown question ids {unknown}")
     arms = list(dict.fromkeys(a for p in plan.phases for a in p.arms))
     used = [by_id[i] for i in named]
+    if not (phases := [p for p in plan.phases if args.resume in (None, *p.sections)]):
+        raise ConfigError(f"plan {args.plan} has no section {args.resume}")
     try:
         with cli.open_runner(plan, arms, used, as_of) as r:
-            for phase in plan.phases:
-                if _run_phase(phase, plans.planned_runs(phase, used), r):
+            for phase in phases:
+                if _run_phase(phase, plans.planned_runs(phase, used), r, args.resume):
                     return EXIT_OK
     except PhaseStopError as stop:
         print(stop.args[0], file=sys.stderr)
@@ -94,6 +113,7 @@ def build_parser() -> argparse.ArgumentParser:
         command = sub.add_parser(name)
         command.add_argument("--plan", type=Path, required=True)
         command.set_defaults(func=func)
+    sub.choices["run"].add_argument("--resume", metavar="SECTION")
     return parser
 
 

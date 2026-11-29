@@ -130,16 +130,13 @@ class HarnessConfig:
 
         Neo4j reads its URI with its credentials, so it has none here.
         """
-        host = (self.databricks_env("host_env"),)
+        name = self.databricks_env
+        host = (name("host_env"),)
         match service:
             case Service.DATABRICKS_SQL:
-                path = (
-                    self.databricks_env("http_path_env"),
-                    self.databricks_env("warehouse_id_env"),
-                )
-                return host, path
+                return host, (name("http_path_env"), name("warehouse_id_env"))
             case Service.GENIE:
-                return host, (self.databricks_env("genie_space_id_env"),)
+                return host, (name("genie_space_id_env"),)
             case Service.NEO4J:
                 return ()
             case Service.AI_GATEWAY:
@@ -149,8 +146,7 @@ class HarnessConfig:
         """The bare workspace host from host_env, which may be a host or a URL."""
         env = os.environ if env is None else env
         host_env = self.databricks_env("host_env")
-        host = env.get(host_env)
-        if not host:
+        if not (host := env.get(host_env)):
             raise ConfigError(f"environment variable {host_env} is not set")
         return normalize_host(host)
 
@@ -166,10 +162,8 @@ class HarnessConfig:
         host = self.databricks_host(env)
         path_env = self.databricks_env("http_path_env")
         id_env = self.databricks_env("warehouse_id_env")
-        http_path = env.get(path_env)
-        if not http_path:
-            warehouse_id = env.get(id_env)
-            if not warehouse_id:
+        if not (http_path := env.get(path_env)):
+            if not (warehouse_id := env.get(id_env)):
                 raise ConfigError(f"set {path_env} or {id_env}")
             http_path = WAREHOUSE_HTTP_PATH.format(warehouse_id.strip())
         return DatabricksEndpoint(host=host, http_path=http_path)
@@ -224,9 +218,7 @@ def load_arms_config(path: Path) -> dict[Arm, ArmConfig]:
         except ValueError as exc:
             raise ConfigError(f"unknown arm {key!r} in {path}") from exc
         tools = tuple(
-            ArmToolConfig(
-                name=str(t["name"]), impl=str(t["impl"]), mirrors=t.get("mirrors")
-            )
+            ArmToolConfig(str(t["name"]), str(t["impl"]), t.get("mirrors"))
             for t in entry.get("tools") or ()
         )
         arms[arm] = ArmConfig(arm=arm, prompt=str(entry["prompt"]), tools=tools)
@@ -292,8 +284,7 @@ def needed_env(
             continue
         for role in (r for r in Role if r in needs[service]):
             principal = principals[role]
-            creds = principal.databricks
-            if creds is None:
+            if (creds := principal.databricks) is None:
                 no_block.append(f"{principal.name} for the {service}")
             else:
                 required += [(key,) for key in creds.keys]
