@@ -255,6 +255,13 @@ The new columns follow the original ones.
 - **Context too long:** A `context_too_long` run stays in the score statistics with its 0. The report section "Runs that outgrew the context window" gives per arm the scored eval runs and how many ended as `context_too_long`.
 - **Drift:** The Genie Ontology learns from query history during the runs. Table 12 of the report gives the drift between the first section and each later one, as [b2/design.md](b2/design.md) section 11.2 says.
 - **Cost and latency:** The report gives each arm's mean token cost, latency and model turns. Token cost uses $4 input, $20 output, $0.20 cache read and $5 cache write per million tokens.
+- **Table 25, context and cost:** The report reads each scored run's raw log, `raw/<run_id>.jsonl`, and joins it to the latest run record by `run_id`. A scored run with no record or no raw log is an error.
+  - **Per-arm table:** One row per arm gives the runs and the means per run of peak context tokens, metadata chars, data chars, cache write cost, cache read cost, output cost and total cost.
+  - **Peak context:** A run's peak context is the largest `input + cache_read + cache_write` over its model events.
+  - **Metadata and data:** Tool result chars sum per tool. `run_sql` counts as data. Every other tool counts as metadata, `genie_ask` included. A second table gives the mean result chars per run by arm and tool.
+  - **Cost:** A run's cost is the end event's usage times the price table for the run's own model, from `eval/config/harness.yaml` and each `eval/config/*/harness.yaml`. The total also counts the uncached input. The record's `cost_usd` is not used, so a Sonnet run is priced at Sonnet's prices. A model with no price table is an error.
+  - **Cost gaps:** A third table gives D minus W, N minus W and D minus N on the total cost per run. Each gap pairs by question and has a 95% bootstrap range, as table 2 does.
+  - **Disclosure:** The costs are token counts times the runner's price table, not billed cost. In B2, Databricks billed Opus tokens at 1.651 times those prices, per [b3/b2-diagnosis.md](b3/b2-diagnosis.md). The table says so above its rows.
 - **Pilot:** The pilot runs one replicate to find infra and contract bugs. Its scores are never reported.
 
 ### Fairness rules
