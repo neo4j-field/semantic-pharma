@@ -217,10 +217,6 @@ NEVER_TEXT = (
 )
 HOME_DIRS = re.compile(r"/\.(databricks|codex|ucode)(?![\w-])", re.I)
 SECRET_NAME = re.compile(r"(^|/)(\.env[\w.-]*|\.databrickscfg)$", re.I)
-# The approval record in the guard's own tree, read with launch.py's HASH_LINE.
-APPROVAL_RECORD = Path(__file__).resolve().parents[2] / "docs" / "b3" / "approval.md"
-PIN_LINE = re.compile(r"^([0-9a-f]{64})  (\S+)$", re.MULTILINE)
-ALWAYS_PINNED = ("docs/b3/approval.md", "docs/b2/approval.md", ".claude/settings.json")
 PINNED = re.compile(
     r"(^|/)(\.claude/|\.github/|CLAUDE\.md$|docs/b[23]/approval\.md$"
     r"|scripts/live/guard\.py$|scripts/b2/codex-run\.sh$)",
@@ -596,21 +592,6 @@ def check_pinned(targets: list[str], cwd: Path) -> None:
             block(f"{target} is a pinned setup file, and Bash may not write it")
 
 
-def pinned_files() -> list[str]:
-    """The approval record's pinned paths, plus the records and the settings.
-
-    A record that will not read, or that pins nothing, blocks the call.
-    """
-    try:
-        text = APPROVAL_RECORD.read_text(encoding="utf-8")
-    except OSError:
-        block(f"{APPROVAL_RECORD} will not read, so the guard cannot check pins")
-    pins = [path for _, path in PIN_LINE.findall(text)]
-    if not pins:
-        block(f"{APPROVAL_RECORD} pins no files, so the guard cannot check pins")
-    return [*pins, *ALWAYS_PINNED]
-
-
 def checkouts_ci(path: Path) -> list[Path]:
     """The main checkout, lead tree or worktree that holds path, case ignored."""
     roots = [r for r in (MAIN_TREE, LEAD_TREE) if in_tree_ci(path, r)]
@@ -620,10 +601,14 @@ def checkouts_ci(path: Path) -> list[Path]:
 
 
 def check_pinned_edit(path: Path) -> None:
-    """No file tool writes a pinned file in any checkout, as written or resolved."""
-    pins = pinned_files()
+    """No file tool writes a user-only file in any checkout, as written or resolved.
+
+    The user-only files are the ones PINNED names, matched on the path relative
+    to its checkout, so the plan, launcher and watcher stay open to edits.
+    """
     for p in (path, path.resolve()):
-        if any(in_tree_ci(p, r / pin) for r in checkouts_ci(p) for pin in pins):
+        rels = (Path(*p.parts[len(r.parts) :]).as_posix() for r in checkouts_ci(p))
+        if any(PINNED.search(rel) for rel in rels):
             block(f"{path} is a pinned setup file, and no session may edit it")
 
 

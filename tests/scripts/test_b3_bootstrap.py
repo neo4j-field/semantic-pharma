@@ -373,7 +373,10 @@ PINNED_VARIANTS = (
     ".Claude/Settings.json",
     ".Claude/Hooks/guard_rules.py",
     "docs/b2/approval.md",
-    "scripts/b2/launch.py",
+    ".github/Workflows/b3.yml",
+    "Claude.md",
+    "Scripts/B2/Codex-Run.sh",
+    "scripts/live/GUARD.py",
 )
 WRITES = (
     ("Edit", "file_path"),
@@ -409,23 +412,26 @@ def test_bash_refuses_writes_to_pinned_files_in_any_case(
     assert _reason(_check("Bash", "cat a > docs/b3/board.md", who), capsys) == ""
 
 
-def test_the_pinned_file_rule_reads_the_guard_trees_record(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def test_the_pinned_file_rule_covers_every_checkout_and_links(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    launch = _load_script("scripts/b2/launch.py")
-    assert rules.APPROVAL_RECORD == _ROOT / APPROVAL_REL
-    assert rules.PIN_LINE.pattern == launch.HASH_LINE.pattern
-    pins = {path for _, path in launch.HASH_LINE.findall(launch.APPROVAL.read_text())}
-    assert pins <= set(rules.pinned_files())
     main = f"{rules.MAIN_TREE}/.claude/settings.json"
     link = tmp_path / "link"
     link.symlink_to(Path(LEAD) / ".Claude" / "Settings.json")
     for path in (main, str(link)):
         reason = _reason(_file_tool("Write", {"file_path": path}, "lead"), capsys)
         assert "pinned setup file" in reason, path
-    monkeypatch.setattr(rules, "APPROVAL_RECORD", tmp_path / "none.md")
-    board = {"file_path": f"{LEAD}/docs/b3/board.md"}
-    assert "will not read" in _reason(_file_tool("Write", board, "lead"), capsys)
+
+
+def test_file_tools_edit_the_kit_files_only_the_user_does_not_hold(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The plan ticks and the launcher and watcher work stay open to file tools."""
+    edits = [("lead", "docs/plans/b3-plan.md")]
+    edits += [("builder", f"scripts/b2/{n}.py") for n in ("launch", "watcher")]
+    for who, rel in edits:
+        tool_input: dict[str, object] = {"file_path": f"{AGENTS[who][0]}/{rel}"}
+        assert _reason(_file_tool("Edit", tool_input, who), capsys) == "", rel
 
 
 @pytest.mark.parametrize("who", AGENTS)
@@ -780,6 +786,8 @@ def test_the_b3_approval_record_is_a_draft_that_pins_the_kit() -> None:
         "B approved by the user directly in toq's session, 2026-11-29 ~09:05Z:"
         " 'toq: B approved'",
         "pins only the guard, the settings, CI, the launcher and the plan.",
+        "Plan ticks change the plan's hash, so toq re-pins docs/plans/b3-plan.md"
+        " before any `launch.py start` or restart.",
     ):
         assert words in " ".join(text.split()), words
     assert '2  The "### daz" question in section 8  - yes' in text

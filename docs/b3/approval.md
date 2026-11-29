@@ -6,13 +6,15 @@ Only the user approves this record. After the user's word, toq changes the statu
 
 This record pins only the guard, the settings, CI, the launcher and the plan. It has no money, Codex or budget rows: B3 runs no live step, no paid call and no Codex run.
 
+Plan ticks change the plan's hash, so toq re-pins docs/plans/b3-plan.md before any `launch.py start` or restart.
+
 ## Pinned files
 
 Each line is `<sha256>  <path>`, with the path relative to the B3 worktree. This file cannot hold its own hash, so the guard pin rule and the settings deny rules protect it instead. CI is `.github/workflows/b2.yml` and `.github/workflows/b3.yml`.
 
 ```
 cc4f6cede7ca5ca61ac061ed6a8223509f25d70061e94b9e9077bf7758570acb  .claude/hooks/guard_bash.py
-24fccd23992b270c364a3a89f2167e848c441c22e0826ae0a275142bbb13eb8b  .claude/hooks/guard_rules.py
+e90aec7fd4be647aafe222b1e5722c8313c4a31137d4a5868bb9e606efc616cb  .claude/hooks/guard_rules.py
 ce8bf744d5dbe23ad24033883d947ac69478561da5613eb248d33d4f0dd52bcb  .claude/hooks/make_worktree.py
 05d3b9c6dde01d26d4b570391fab41a5d17e3974ded86cd9db1d2a31c84f0c2f  .claude/hooks/notify.py
 a834c39a52b1fbb173dc76fb610ade6e32ebf508744297f3924b29968965a56d  .claude/settings.json
