@@ -55,6 +55,7 @@ def _base(tmp_path: Path) -> Data:
         "approval": "docs/approval.md",
         "plan": "docs/plan.md",
         "modules": ["pharma_eval.bench"],
+        "stages": {"O2": ["Bash(git status)"]},
     }
 
 
@@ -114,6 +115,10 @@ def _results_in_tree(data: Data) -> Data:
             _set(modules=["no_such_package.bench"]), "modules", id="no such package"
         ),
         pytest.param(_results_in_tree, "results", id="results inside tree"),
+        pytest.param(_set(stages={"X2": ["Bash(ls)"]}), "stages", id="bad stage"),
+        pytest.param(_set(stages={"O10a": []}), "stages", id="long stage name"),
+        pytest.param(_set(stages={"O2": [""]}), "stages", id="empty rule"),
+        pytest.param(_set(stages={"O2": [5]}), "stages", id="rule not a string"),
     ],
 )
 def test_a_bad_config_refuses_and_names_the_field(
@@ -152,6 +157,12 @@ def test_the_b3_file_matches_the_launch_and_watcher_constants(
     assert cfg.sealed == cfg.tree.parent / f"{cfg.tree.name}-sealed"
     assert cfg.modules == ("pharma_eval.bench", "pharma_eval.scoring")
     assert cfg.plan == Path("docs/plans/b3-plan.md")
+    assert cfg.stages == {
+        "O2": (
+            "Bash(gh workflow run b3.yml --ref b3)",
+            "Bash(uv run python scripts/b2/*)",
+        )
+    }
     assert cfg.results == cfg.scratch / "results"
     assert "results" not in yaml.safe_load(_B3_FILE.read_text())
 
