@@ -163,6 +163,10 @@ Every critical and high gap, setup defect and question defect is fixed or droppe
   - **Condition 1:** Before C-8, the lead confirms in `steps.md` that the run records keep Genie's reported SQL in full. If the SQL is cut off, a small record fix comes first.
   - **Condition 2:** The backlog item is must-fix before the report. `route.py` reads a committed mapping file from metric view to source tables, with no import of `pharma_semantic.databricks`, and a test checks the file against the compiled metric views. Until then the report marks arm D route recall and decoy use as undercounted.
   - **S-7:** It moves to its own branch, `s-schemas-hash`, which starts after `s-section-scope` merges. The C-8 gate waits on it.
+- **03:05Z, resume liveness and the Genie gap, settled with toq:**
+  - **G1 after a resume:** `go_rules` G1 counts infra attempts from before a resume, so the one reserve resume would fail G1 again at once. The runner itself is fine after a resume. No code change before the tag. Before a resume, the lead notes the line count of the section's `runs.jsonl`, and after it judges G1 only on the infra records past that line. The report gives both counts. Backlog: `go_rules` tells resume records apart.
+  - **G2 resume after a cap stop:** On a resume, `check()` still applies the section cap to all the section's records, so a section stopped at its cap stops again and never uses the reserve. Design 10.6 makes the reserve the resume's cap. It joins the current `s-section-scope` fix round as about one line and one test row. If no round is left, a cap-stop G2 failure goes to `blocked.md`, daz rules the go inside the approved reserve, and the fix goes on the backlog.
+  - **Genie SQL gap:** The records keep Genie's SQL in full. When Genie reports SQL and then the result fetch fails, that call keeps no SQL. Such a run gets no route recall, not a 0, and the scores flag it. Accepted for the tag. The report gives the `genie_missing` count per arm next to arm D route recall. Backlog: keep the SQL on the error envelope.
 
 **Checklist:**
 - [x] daz rules on each critical or high gap and setup item, settled with toq.
