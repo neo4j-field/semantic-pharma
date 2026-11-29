@@ -76,8 +76,16 @@
 - 2026-11-29T16:09Z GQ17 key check, done offline: the key is right. The fact score of 0 comes from the extract prompt quoting every brand the answers name. No live step is needed. The details are in `docs/b3/b2-diagnosis.md`.
 - 2026-11-29T16:09Z Ruling, scope add: the `score_run(..., holds=partial(lenient_holds, aliases=load_aliases(data_dir)))` call site is not in `bd2eba7a` or on MAIN. Item 26b, `lenient-wire`, adds a lenient fact score next to the strict one in `scores.py`, because Phase 4 pre-registers both. It needs the data path from `cli.py`, which `extract-cap` owns, so it is briefed after `extract-cap` merges.
 - 2026-11-29T16:12Z olliz's GO on BLK-5, relayed by toq: `eval-budget` at `92489b3b` with `(8330, 7790)`. BLK-5 is closed. The merge order is `eval-budget`, `lenient`, `extract-cap`, then `route-metric-views`. The lenient port's real net is +177 source and +177 tests, under the waiver.
+- 2026-11-29T16:16Z `eval-budget` merged as `29be2057`, and `b3` CI 46282583192 is green.
+- 2026-11-29T16:16Z `lenient` (item 26) merged as `30e3684c`. Tip `7f53726e` was APPROVED with no findings, and CI 46282624529 is green. Backlog 26 is done, and 26b `lenient-wire` is next after `extract-cap`.
+- 2026-11-29T16:18Z Plan rev 6 (`67199a64`, toq, olliz's go) adds "Context and cost, offline". The lead added it as backlog items 28 to 33 in the plan's priority order, briefed after the current Phase 3 merges.
+- 2026-11-29T16:22Z Plan rev 7 (`5ea03d39`, toq, olliz's go) adds the tuned arm D plan, for planning only. The lead wrote it into `benchmark-design.md`. Every build, live call and redeploy for it waits for the user's go through daz.
 
 ## Later
+
+- `route-metric-views` review, Later: the map check test builds its expected map through `route._tables`, which already applies the committed map, so a view whose source reads another view would check partly against itself. No view does that today. The `ConfigError` for a missing or bad map file has no test. The guard refuses a `git diff` with a bare `eval` path filter.
+
+- `extract-cap` review, Later: in `--sample` mode with a Sonnet config, earlier Opus `extract.jsonl` rows are priced at Sonnet rates, so the spend is undercounted. Extract always charges the phase's full `cap_usd`, where `bench.py`'s resume path uses a reserve cap. The extract docs do not mention the cap stop or exit code 4.
 
 - 2026-11-29T10:16Z From the `records-tests` reviewer: `docs/plans/b3-plan.md` is typed out at several places in `tests/scripts/test_b3_bootstrap.py`; one module constant would hold it.
 - 2026-11-29T10:30Z From the `batch-config` reviewer: `_outside_tree` in `scripts/b2/batch_config.py` compares path text only, so a `results` path that reaches into `tree` through `..` or a symlink passes; and `state` and `records` may be absolute. Neither is in the brief.

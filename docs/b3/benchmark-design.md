@@ -1,6 +1,6 @@
 # B3 benchmark design
 
-The design file for Phase 4 of `docs/plans/b3-plan.md`. Phase 4 is Not started. This file starts early with one item, by toq's ruling of 2026-11-29T15:55Z, made at the user's request. The other Phase 4 items join it when Phase 4 starts. It holds no question text, no keys and no SQL.
+The design file for Phase 4 of `docs/plans/b3-plan.md`. Phase 4 is Not started. This file started early with the answer format contract, by toq's ruling of 2026-11-29T15:55Z, made at the user's request. The tuned arm D plan joined it at 16:22Z, by plan rev 7. The other Phase 4 items join it when Phase 4 starts. It holds no question text, no keys and no SQL.
 
 ## Answer format contract
 
@@ -20,3 +20,34 @@ The design file for Phase 4 of `docs/plans/b3-plan.md`. Phase 4 is Not started. 
 **Both scores pre-registered:** By toq's ruling of 2026-11-29T16:01Z, the Phase 4 pre-registration fixes both the strict and the lenient score for every hypothesis. Lenient is strict OR lenient, so it never turns a pass into a fail. On B2, it flipped 48 runs from 0 to 1, and the headline moved to W 0.882, D 0.934 and N 0.934.
 
 **Why at the source:** Each scorer rule accepts one more format after the fact. A stated format removes the miss before the run, so a format miss stops looking like a wrong answer.
+
+## Tuned arm D plan
+
+**Status:** Planning only, by plan rev 7 (`5ea03d39`, toq, olliz's go). The user chose "Send as a B3 proposal" in daz's dialog at about 16:35Z. Each of these needs the user's go, asked through daz: fix 1's tool code, the layer changes, every live call and the redeploy. No builder is briefed for this item until then.
+
+**B2 evidence:** In B2's 228 headline runs, arm D took 32.5 s more per run than arm N. daz split the gap from the raw logs, per tool against N's matching tools:
+
+| Part | D | N | Note |
+|---|---|---|---|
+| Model time | 50.3 s | 34.1 s | 7.5 turns at 6.7 s against 5.8 turns at 5.9 s |
+| Genie | 8.6 s | none | 0.32 calls a run at 27 s each, slowest 62 s. All 24 runs with a Genie call were fully right |
+| `describe_table` | 6.5 s | 3.4 s | 4.2 calls against 2.8 |
+| `uc_*` functions | 5.6 s | 0.4 s | `uc_check_policy` 2.7 s a call against 0.56 s for `check_policy`. `uc_trace_supply_exposure` 13 s a call |
+| `run_sql` | 10.4 s | 9.4 s | D is faster per call, 1.9 s against 2.6 s, so the SQL is not the cause |
+
+The parts sum to about 34 s, because N's own `get_context` and `check_policy` time offsets them. The biggest part is model time from extra turns, so fewer turns is the main lever. The lead reruns daz's timing script, `semantic-pharma-b3-scratch/tool_time.py`, on the archived B2 records to confirm these numbers before the pre-registration fixes them.
+
+**Candidate fixes, in order of the time each can save:**
+
+1. **UC context tool:** An arm D tool like N's `get_context`. It returns comments, tags, metric views and join paths in one call, to cut turns and `describe_table` calls. The tool code is an offline build. Its brief and size estimate go to the user through daz first.
+2. **Genie tuning:** Instructions, example SQL and trusted assets. The other option is metric views in place of Genie for simple metrics.
+3. **Precomputed tables:** Policy and lineage tables in place of the slow `uc_*` functions.
+4. **The GQ22 outlier:** A look at the GQ22 run of 689.5 s, where no single tool call took over 62 s. The lead does this offline from the B2 raw log, and the result goes in `docs/b3/b2-diagnosis.md`.
+
+**Warehouse:** A serverless or warmed warehouse is an infrastructure change, not layer tuning. If the design uses one, every SQL arm runs on the same warehouse setup. The report shows the warehouse change apart from the layer change. It is a live step after B3, with its own cost estimate.
+
+**Fairness:** D and N get the same tuning budget, recorded as hours plus a list of changes, as the tuned layer plan item says. The pre-registration fixes this before any scored run. Tuning uses only the dev questions, never scored or pool questions. Fixes 2 and 3 build example SQL and precomputed tables, which can encode answers. So the pool's text-similarity check runs against the dev questions too, and seq reviews each fix's example SQL and tables for overlap with the pool.
+
+**Arms and comparisons:** The B3 batch adds an untuned D arm on the same B3 pool, with the B2 layer as deployed. The pre-registered paired gaps are tuned D against untuned D, N and W, all within the B3 batch. B2's D numbers appear only as descriptive context, because B2 ran other questions. Context and cost metrics 1, 2 and 7 apply to tuned D as well, so a turn saving that costs tokens shows up.
+
+**Power and size:** The untuned D arm is one more arm in the run count. With the knowledge-only arm, the two layer-only arms, tuned D and untuned D, each model runs on 7 arms. The power estimate counts all 7 for each model. If the cost passes the user's cap, the fixed-budget fallback keeps tuned D against untuned D and tuned D against N as the comparisons with the most runs, because they are what this plan tests.
