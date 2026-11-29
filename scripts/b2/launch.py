@@ -8,10 +8,14 @@
     uv run python scripts/b2/launch.py next     start the next stage
     uv run python scripts/b2/launch.py stop     stop the lead and the watcher
 
+The branch, the tmux names, the worktrees and state folders, the persona, the
+approval record and the board, audit log and blocked files come from
+eval/config/batches/b3.yaml in this tree. A bad config refuses every command
+with one line that names the field.
 It never prompts, and every command is safe to repeat. setup and start check
-that the worktree is on b3, has no .env, and matches every pinned hash in the
-approval record, and that the record is approved. The lead starts as
-`claude` directly, with VIRTUAL_ENV and PHARMA_ENV_FILE unset, so no
+that the worktree is on the config's branch, has no .env, and matches every
+pinned hash in the approval record, and that the record is approved. The lead
+starts as `claude` directly, with VIRTUAL_ENV and PHARMA_ENV_FILE unset, so no
 subagent's `uv run` sees the lead's .venv. PHARMA_ENV_FILE is then set again
 from the live env file when it exists.
 The lead and the watcher run in detached tmux sessions. The lead runs in the
@@ -21,8 +25,10 @@ exists, the lead also gets PHARMA_ENV_FILE naming it. When it is absent,
 launch.log says so and the lead starts without it. resume and next refuse while
 a lead process holds that session id, so two leads never share one
 conversation. next needs the stage stop marker the lead writes at the end of a
-stage, which holds a stage name such as O2 or L5. Exit 0 is done, 1 is a
-refusal, 2 is a bad command.
+stage, which holds a stage name such as O2 or L5. It deletes the marker only
+once a lead process holds the session id after the kickoff, and it looks for
+that process for up to LEAD_WAIT_S seconds. Exit 0 is done, 1 is a refusal, 2
+is a bad command.
 """
 
 from __future__ import annotations
@@ -33,21 +39,35 @@ import os
 import re
 import subprocess
 import sys
+import time
 import uuid
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from scripts.b2 import batch_config
+else:
+    # Run as a script, Python puts this folder on sys.path. A test loads this
+    # file by its path, so the folder goes on sys.path here as well.
+    sys.path.append(str(Path(__file__).resolve().parent))
+    import batch_config
 
 ROOT = Path(__file__).resolve().parents[2]
-WP = ROOT.parent / f"{ROOT.name}-wp"
-STATE = ROOT / "runs-local" / "b3"
+try:
+    CONFIG = batch_config.load(ROOT / "eval" / "config" / "batches" / "b3.yaml")
+except batch_config.BatchConfigError as err:
+    sys.exit(f"launch refused: {err}")
+WP = CONFIG.worktrees
+STATE = ROOT / CONFIG.state
 SESSION_FILE = STATE / "lead-session-id"
 STAGE_STOP = STATE / "stage-stop"
 # Not watcher.log: the lead copies each new watcher.log line into blocked.md.
 LAUNCH_LOG = STATE / "launch.log"
-PERSONA = ROOT / ".claude" / "personas" / "lead.md"
-APPROVAL = ROOT / "docs" / "b3" / "approval.md"
-BOARD = ROOT / "docs" / "b3" / "board.md"
-AUDIT = ROOT / "docs" / "b3" / "audit-log.md"
-BLOCKED = ROOT / "docs" / "b3" / "blocked.md"
+PERSONA = ROOT / CONFIG.persona
+APPROVAL = ROOT / CONFIG.approval
+BOARD = ROOT / CONFIG.records / "board.md"
+AUDIT = ROOT / CONFIG.records / "audit-log.md"
+BLOCKED = ROOT / CONFIG.records / "blocked.md"
 WATCHER = ROOT / "scripts" / "b2" / "watcher.py"
 TRANSCRIPTS = Path.home() / ".claude" / "projects"
 CLAUDE = "/Users/ryanknight/.local/bin/claude"
@@ -55,15 +75,18 @@ CLAUDE = "/Users/ryanknight/.local/bin/claude"
 # also drops any PHARMA_ENV_FILE the tmux server inherited.
 ENV_UNSET = ("/usr/bin/env", "-u", "VIRTUAL_ENV", "-u", "PHARMA_ENV_FILE")
 TMUX = "/opt/homebrew/bin/tmux"
+# tmux new-session -d returns before its child runs env and claude, so next
+# looks for the lead once a second for up to this many seconds.
+LEAD_WAIT_S = 5
 # The user writes this file outside git, and live checks read the two benchmark
 # IDs from it. The launch only checks that it exists and never reads it.
 LIVE_ENV_FILE = Path(
     "/Users/ryanknight/projects/neo4j-field/semantic-pharma-b3-scratch/b3-live.env"
 )
 STAGE_NAME = re.compile(r"[OL][1-9][0-9]?")
-LEAD_TMUX = "b3-lead"
-WATCHER_TMUX = "b3-watcher"
-BRANCH = "b3"
+LEAD_TMUX = CONFIG.lead_tmux
+WATCHER_TMUX = CONFIG.watcher_tmux
+BRANCH = CONFIG.branch
 APPROVED = "**Status:** APPROVED"
 HASH_LINE = re.compile(r"^([0-9a-f]{64})  (\S+)$", re.MULTILINE)
 GIT_ENV = {
@@ -285,15 +308,26 @@ def next_stage() -> None:
         )
     text = NEXT_KICKOFF.format(stage=stage)
     sid = session_id()
-    if lead_alive(sid):
-        run(TMUX, "send-keys", "-t", LEAD_TMUX, "-l", text, check=True)
-        run(TMUX, "send-keys", "-t", LEAD_TMUX, "Enter", check=True)
-        print(f"lead: sent the kickoff after stage {stage}")
-    else:
-        resume_with(text)
-    # Only after the kickoff went out: while the marker exists the watcher
-    # resumes no lead, so a failed send or resume can run next again.
-    STAGE_STOP.unlink()
+    try:
+        if lead_alive(sid):
+            run(TMUX, "send-keys", "-t", LEAD_TMUX, "-l", text, check=True)
+            run(TMUX, "send-keys", "-t", LEAD_TMUX, "Enter", check=True)
+            print(f"lead: sent the kickoff after stage {stage}")
+        else:
+            resume_with(text)
+    except subprocess.CalledProcessError as err:
+        raise RefusedError(f"the kickoff failed with exit {err.returncode}") from err
+    for waited in range(LEAD_WAIT_S + 1):
+        if waited:
+            time.sleep(1)
+        if lead_alive(sid):
+            # Only once the lead runs: while the marker exists the watcher
+            # resumes no lead, so a failed send or resume can run next again.
+            STAGE_STOP.unlink()
+            return
+    raise RefusedError(
+        f"no lead process holds the session id {LEAD_WAIT_S}s after the kickoff"
+    )
 
 
 def status() -> None:
