@@ -765,7 +765,14 @@ def test_the_b3_approval_record_is_approved_and_pins_the_kit() -> None:
     assert {path for _, path in launch.HASH_LINE.findall(text)} == want
     assert "CI is `.github/workflows/b2.yml` and `.github/workflows/b3.yml`." in text
     headings = [ln for ln in text.splitlines() if ln.startswith("## ")]
-    assert headings == ["## Pinned files", "## User words"]
+    assert headings == ["## Pinned files", "## User words", "## seq"]
+    seq = (
+        "## seq\n\nseq is the independent reviewer. Its brief gives it a read-only"
+        " scope over the b3 tree, the allow-listed B2 data paths and the Phase 3"
+        " and 4 files. seq keeps its own session settings, set by the user. It"
+        " edits nothing in b3.\n"
+    )
+    assert text.endswith(seq)
     for words in (
         "have toq do one more review and then the plan is approved. also approved"
         " the b3 guard and settings diff",
@@ -802,6 +809,33 @@ def test_the_b3_approval_record_is_approved_and_pins_the_kit() -> None:
         '"daz pushes"',
     ):
         assert f"- {label}\n" in plan[1], label
+
+
+def test_every_start_pointer_names_the_b3_plan() -> None:
+    launch = _load_script("scripts/b2/launch.py")
+    fast = _load_script("scripts/b2/fast_checks.py")
+    plan = "docs/plans/b3-plan.md"
+    kickoff = f"You are the B3 lead. Read CLAUDE.md and {plan}, then start Phase 2."
+    assert kickoff == launch.KICKOFF
+    claude = (_ROOT / "CLAUDE.md").read_text().splitlines()[2]
+    assert claude.endswith(
+        f" The plan is `{plan}`. The operator approved it once, with the setup"
+        " files pinned in `docs/b3/approval.md`."
+    )
+    keep = f"- **Keep the plan current:** Only the lead edits the plan, `{plan}`."
+    for agent in ("builder", "reviewer"):
+        text = (_ROOT / f".claude/agents/{agent}.md").read_text()
+        assert f"\n{keep} " in text, agent
+    assert plan in fast.NEVER_FENCED
+    files = [_ROOT / "CLAUDE.md"]
+    for folder in (".claude", "scripts/b2"):
+        files += [p for p in (_ROOT / folder).rglob("*") if p.is_file()]
+    files = [p for p in files if "__pycache__" not in p.parts]
+    assert len(files) > 20
+    for path in files:
+        text = path.read_text(errors="replace")
+        for name in ("fix-benchmarking-plan.md", "fix-benchmarking.md"):
+            assert name not in text, (path, name)
 
 
 @pytest.mark.parametrize(

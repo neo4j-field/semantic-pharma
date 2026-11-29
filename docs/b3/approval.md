@@ -23,7 +23,7 @@ eab9be0f1b751d6ad6548dfa1a9437858aa072670f5bec0caa145602ab1539b5  .github/workfl
 bcef0c02d4b6f24709b9f6815028e587b518eeb7960fbabb94c0eb30589b12ba  docs/plans/b3-plan.md
 baa6825efb415c189e3353be007b9462e79828bd3fc64ef1c8d9c03db49ab0bf  scripts/b2/ci_mode.py
 f391b4095a6de36a2bcf79a560d7256756e5852f8df8be93205d0ca37bae8e27  scripts/b2/codex-run.sh
-76afb5147734ba062e67bd50d7292b94f9e8c57fbf697f0b2c9e277aeb7110c1  scripts/b2/launch.py
+375490501af263480622a68413c86d5dc463a478aaf81d5fb2f9e8eac0ce6496  scripts/b2/launch.py
 e79ecad2d243f87025b848423c74c5c53b259f041398a26649e3afb5a4bc10c7  scripts/b2/watcher.py
 ```
 
@@ -80,3 +80,7 @@ B approved by the user directly in toq's session, 2026-11-29 ~09:05Z: 'toq: B ap
 - "Approve after diff"
 - "After toq's review"
 - "daz pushes"
+
+## seq
+
+seq is the independent reviewer. Its brief gives it a read-only scope over the b3 tree, the allow-listed B2 data paths and the Phase 3 and 4 files. seq keeps its own session settings, set by the user. It edits nothing in b3.

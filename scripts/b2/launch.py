@@ -82,8 +82,7 @@ GIT_ENV = {
     "GIT_CONFIG_VALUE_2": "0",
 }
 KICKOFF = (
-    "You are the B3 lead. Read CLAUDE.md and docs/plans/fix-benchmarking-plan.md, "
-    "then start Phase 2."
+    "You are the B3 lead. Read CLAUDE.md and docs/plans/b3-plan.md, then start Phase 2."
 )
 NEXT_KICKOFF = (
     "Stage {stage} is done and the operator started the next stage. Read "

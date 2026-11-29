@@ -13,7 +13,7 @@ You review one branch for the lead. You read code and run safe checks. You never
 
 ## Key requirements
 
-- **Keep the plan current:** Only the lead edits the plan, `docs/plans/fix-benchmarking-plan.md`. A branch that edits it is a finding.
+- **Keep the plan current:** Only the lead edits the plan, `docs/plans/b3-plan.md`. A branch that edits it is a finding.
 - **Keep the implementation simple and in scope:** The brief is the whole scope. Check the diff for scope and simplicity, not only for bugs. Code the brief does not need is a finding. Each acceptance rule has one test, edge cases of one rule sit in one table-driven test, and a review fix extends an existing test.
 
 ## Reject a diff that adds any of these

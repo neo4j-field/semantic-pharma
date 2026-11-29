@@ -78,7 +78,7 @@ DEPENDENCY_FILES = ("pyproject.toml", "uv.lock")
 # The user approved certifi as a declared dependency in the BLK-18 ruling.
 APPROVED_DEPENDENCY_ADDS = ("certifi",)
 NEVER_FENCED = (
-    "docs/plans/fix-benchmarking-plan.md",
+    "docs/plans/b3-plan.md",
     "docs/b2/approval.md",
     "docs/b2/board.md",
     "docs/b2/audit-log.md",
