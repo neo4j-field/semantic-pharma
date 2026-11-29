@@ -50,6 +50,8 @@ src/pharma_eval/scoring/answer_schema.py
 src/pharma_eval/scoring/cli.py
 src/pharma_eval/scoring/scoring_files.py
 src/pharma_eval/scoring/scores.py
+src/pharma_eval/scoring/holdout_audit.py
+docs/runbooks/eval-and-teardown.md
 ```
 
 Return 1 added `src/pharma_eval/agent/manifest.py` and `pyproject.toml` at 2026-11-29T02:35Z. Return 2 took them out again at 02:40Z. `wp/s-section-scope` now owns the `wp/s-prompt-shape` test files and the rest of `src/pharma_eval/agent/`, so leave them alone.
@@ -89,6 +91,12 @@ size estimate: 320 changed lines. Stop and report at 400.
   - **Rule 7 moves to its own branch,** which starts after `wp/s-section-scope` merges, because a required `--manifest` changes calls in `test_scores_report.py`. Do not build it here.
   - **This branch ships rules 1, 2, 3, 8 and 9,** as at cdebe91 with the b2 merge 1f7f4e2. The budgets must be flat again, the fence clean and full mypy green.
   - **Return check:** Run `ci_wait.py ... --checked 1f7f4e216404884c97d2c4b7fe23020135fd2d4c`.
+- **Fix round 1, 2026-11-29T02:49Z:** The review of f72c32c asked for changes. The lead sends the findings word for word. Rulings:
+  - **Findings 1, 2 and 4:** Fix them as the reviewer says, and add the failing cases to the existing rule 1 `OTHER` table.
+  - **Finding 3:** `docs/runbooks/eval-and-teardown.md` and `src/pharma_eval/scoring/holdout_audit.py` are added to the paths block, for those two text fixes only. Change no code in `holdout_audit.py`.
+  - **Rule 3 question:** A `set` or `ranked_list` fact uses the member check only when every member of its value is a string. A fact with any int, float or date member keeps the current check. Add one row for it to the rule 3 table. This is the least code that does not mark a correct numeric list wrong.
+  - **Later:** The reviewer's two Later items, the word "percent" and `unparsed()` counting a list value, go under "Later" in the audit log. Do not build them.
+  - **Return check:** Run `ci_wait.py ... --checked f72c32c59542b92d6e614067d86a7638bac0d7fa`.
 
 ## Key requirements
 
