@@ -197,6 +197,7 @@ Each entry gives the date and time in UTC, who asks, the question, the options w
   - **Option (a), recommended, settled with toq:** The lead adds `unit: fraction` to the 9 facts and `unit: percent` to the 1, as recorded edits. No key, tolerance, reading or question text changes. Then the validator runs, the lead reseals, and seq checks that only those 10 lines changed. seq already confirmed at about 03:17Z that every numeric key is a number. The lead reruns the offline pilot rescore, and it passes when the 9 unreadable facts drop to 0. It costs $0. It needs no deploy, no key check and no Aura reset.
   - **Option (b), fallback:** With no reseal, the scorer reads a "%" with no declared unit as a fraction. That is one constant in `compare.py`, and it fixes 9 of the 10. The 1 percent-keyed fact stays unreadable on all arms until a $0 rescore after the runs.
   - **Effect while it waits:** The C-8 tag waits. The last fix branch and the other gate checks go on.
+  - **Answered 2026-11-29 03:32:25Z, user:** Option (a). The lead makes the 10 unit edits as recorded sealed edits, runs the validator and reseals. seq checks that only those lines changed. The lead then reruns the offline pilot rescore at $0. This go covers this one reseal only.
 
 ### olliz
 
