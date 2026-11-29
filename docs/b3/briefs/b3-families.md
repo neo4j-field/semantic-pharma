@@ -2,9 +2,9 @@
 
 Branch `op/b3-b3-families`. Track: Phase 4, the "Scoring and report rows" item of `docs/plans/b3-plan.md`. The lead drafted this brief at 2026-11-29T22:40Z.
 
-**Status, next session:** This brief is the first Phase 4 brief of the next session. No builder starts on it tonight.
+**Status, tonight:** The user decided at about 23:49Z to build the scoring rows tonight, and olliz withdrew its no at about 23:55Z. The builder starts after `eval-budget-5` merges, before 01:00Z. If this branch is not green and reviewed by 02:00Z, it stays pushed on `op/b3-b3-families`, unmerged.
 - **seq and olliz:** seq's re-check of the pre-registration at `6ec95b05` was READY, with M1 to M7 closed. At `14d5678b`, seq found version 1.1 READY and olliz gave GO. This brief follows version 1.2.
-- **Budget:** olliz ruled at about 23:15Z for no `eval-budget-5` tonight, on the merits. In the next session, `eval-budget-5` is sized from this brief and merges first, then this branch starts.
+- **Budget:** olliz withdrew its 23:15Z no at about 23:55Z. `eval-budget-5` is sized from this brief and merges first, then this branch starts.
 
 ## Goal
 
@@ -93,9 +93,9 @@ size estimate: 260 changed lines.
 | `eval` tests: rules 1 to 6 and 8, table-driven, at most 1.2 times source | +103 | +130 |
 | Docs, not counted | +6 | +6 |
 
-- **Budget, waiting on olliz:** `eval` source is at its budget after `haiku-harness`, so this branch needs a raise. olliz ruled at about 23:15Z for no raise tonight. In the next session, `eval-budget-5` is sized from this brief. The raise goes in as its own budget branch before this one starts, as `eval-budget-4` did.
-- **Ratio:** The 1.2 test ratio applies with no waiver. Test lines are at most 1.2 times source lines. If the ratio fails, stop and report the counts.
-- **Stops:** Before any code, read the counts at your base from the fast check. If the source estimate with margin does not fit, stop and report the counts. If the work passes either number, or the diff passes 390 changed lines, stop and report. Do not touch `scripts/b2/fast_checks.py`.
+- **Budget:** `eval-budget-5` raises `eval` from `(8596, 7948)` to `(8691, 8061)`, unless olliz sets other numbers. That is about 10% over the estimate, +95 source and +113 test lines. The 25% margin column is not the limit. It merges before this branch starts.
+- **Ratio:** The 1.2 test ratio applies. Test lines are at most 1.2 times source lines. If the ratio fails, stop and report the added source and test lines and the diff size. Any waiver is olliz's, before the merge.
+- **Stops:** Before any code, read the counts at your base from the fast check. If the work does not fit the new budget, or the diff passes 390 changed lines, stop and report the counts. Do not touch `scripts/b2/fast_checks.py`.
 
 ## Rulings already made
 
