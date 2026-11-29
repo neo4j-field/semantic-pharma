@@ -151,7 +151,7 @@ def cmd_scores(args: argparse.Namespace) -> int:
     found, aliases = (schemas, extracts, audits), load_aliases(DATA)
     out = d / "scores.csv"
     rows = scores.write_scores(out, records, *found, genie=genie, aliases=aliases)
-    print(f"wrote {len(rows)} rows to {d / 'scores.csv'}")
+    print(f"wrote {len(rows)} rows to {out}")
     return common.EXIT_OK
 
 
