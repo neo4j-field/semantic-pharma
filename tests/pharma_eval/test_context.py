@@ -118,6 +118,7 @@ def test_platform_cost(root: Path, want: str) -> None:
     assert report.UNMEASURED in lines
 
 
+TWO_PARTS: dict[str, object]
 TWO_PARTS = {"input": {"object": "core.product", "table": "core.product"}}
 TWO_PARTS |= {"envelope": {"result": {"tables": [{"table": "core.product"}]}}}
 CONTEXT_TOOLS = ("get_context", "uc_describe", "describe_table")
