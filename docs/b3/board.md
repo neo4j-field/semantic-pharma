@@ -2,7 +2,7 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| op/b3-key-check-entry | Phase 3, backlog 9 (Key check) | docs/b3/briefs/key-check-entry.md | scripts/live/deploy_layers.py | builder starting | - | 0 |
+| op/b3-arms-config-dir | Phase 3, backlog 10 (arms dry run) | docs/b3/briefs/arms-config-dir.md | src/pharma_eval/agent/prompts.py, runner.py, cli.py | builder starting | - | 0 |
 
 Totals: not measured yet.
 
@@ -129,3 +129,12 @@ Totals: not measured yet.
 - 2026-11-29T14:48Z `key-check-entry` brief committed (backlog 9).
   - Ruling: the entry point is one `--key-check-only` argument on the approved `deploy_layers.py`, not a new `scripts/live/` file. A new live script is not on the approved allow list, which is a stop rule.
   - Every guard and shared-warehouse refusal stays in front of the key check. `deploy_layers.py` is not pinned. Estimate 60 lines.
+- 2026-11-29T14:50Z The `b3` push run for the `leak-scan-dropped` merge `68ad35c6` is green, 46274844772. The `key-check-entry` builder has started, and the brief commit `cad9de1f` is green, 46274910244.
+- 2026-11-29T14:54Z `key-check-entry` returned at `b14b9118`, +38 -19, with no cuts. Builder mypy on the test file: `Success`. My return check is ok and CI 46275126741 is green. A fresh reviewer has started.
+  - The builder's first report said `ci_wait.py` printed nothing. It had read the output file before the output arrived, and it later withdrew that note.
+  - The `arms-config-dir` brief (backlog 10) is drafted and not yet committed. It also owns `src/pharma_eval/agent/runner.py`, because `Runner` carries the arms path to `system_prompt`.
+- 2026-11-29T14:55Z `key-check-entry` at `b14b9118`: APPROVED in round 0 with no findings.
+  - Every refusal runs before the key check in both modes.
+  - No pinned path. Merged as `bac02ef2`, worktrees and branch removed.
+  - Counts: 0 fix rounds, 0 exit 3s, 0 denied calls, 0 `git merge b3` commits.
+- 2026-11-29T14:55Z `arms-config-dir` brief committed (backlog 10). Package `eval` is over budget, so the brief asks for net zero with listed cuts.

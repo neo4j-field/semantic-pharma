@@ -1,6 +1,6 @@
 # B3 plan: benchmark improvements after B2
 
-**Progress, 2026-11-29T14:36Z:** Phase 1 Complete. Stage O1 done at 09:48Z. Phase 2 Complete at 11:59Z: `records-tests`, `batch-config`, `launch-config`, `rules`, `ready`, `grants` and `launch-pin` (`7159c861`, the BLK-4 fix: approval, branch and persona are launcher constants) merged. BLK-4 closed by toq's re-pin `83cf5ad8`. Phase 3 In progress for the backlog items that need no B2 records: `go-rules` (item 1) merged at `220d173e`, `holdout-audit` (item 2) at `f0f7be02`, `layer-snapshot` (item 3) at `45cf3e38`, `history-route` (item 4) at `51c0652c`, `report-wording` (item 5) at `98647b79`, `validator` (item 6) at `1798dbb8`; item 7 is already covered; `leak-scan-dropped` (item 8) at `68ad35c6`; `key-check-entry` (item 9) next. Its diagnosis stays Blocked on BLK-3 (B2 scores froze at 10:58Z). Phase 4 not started.
+**Progress, 2026-11-29T14:36Z:** Phase 1 Complete. Stage O1 done at 09:48Z. Phase 2 Complete at 11:59Z: `records-tests`, `batch-config`, `launch-config`, `rules`, `ready`, `grants` and `launch-pin` (`7159c861`, the BLK-4 fix: approval, branch and persona are launcher constants) merged. BLK-4 closed by toq's re-pin `83cf5ad8`. Phase 3 In progress for the backlog items that need no B2 records: `go-rules` (item 1) merged at `220d173e`, `holdout-audit` (item 2) at `f0f7be02`, `layer-snapshot` (item 3) at `45cf3e38`, `history-route` (item 4) at `51c0652c`, `report-wording` (item 5) at `98647b79`, `validator` (item 6) at `1798dbb8`; item 7 is already covered; `leak-scan-dropped` (item 8) at `68ad35c6`; `key-check-entry` (item 9) at `bac02ef2`; `arms-config-dir` (item 10) next. Its diagnosis stays Blocked on BLK-3 (B2 scores froze at 10:58Z). Phase 4 not started.
 
 **Status:** Approved, rev 5, 2026-11-29. The user approved it at about 08:46Z in daz's dialog, choosing "Approve rev 5". This plan holds only the work toq manages in B3. The earlier B3 plan, rev 4, with the LangGraph move and the full reusable kit, is now future work in `docs/plans/b3-plan-future.md`. Its Phase 1 setup work carries on here.
 
@@ -171,7 +171,7 @@ These hold from B3's start until the user's B2 final merge. Every B3 brief copie
   - **Validator:** A unit with no tolerance fails validation. *Done 2026-11-29T14:36Z: `validator` (`1798dbb8`, tip aef2ebc0). A fact with a `unit` and `tolerance: exact` now fails validation.*
   - **Manifest:** A test covers manifest validation. *Done 2026-11-29T14:37Z, no branch: `test_manifest_file_is_validated` (`tests/pharma_eval/test_manifest.py:64-88`, since 2026-11-27) is already a table test where each bad value raises a `ConfigError` naming its field. Lead ruling on the board.*
   - **Leak scan:** The leak scan skips dropped questions. *Done 2026-11-29T14:48Z in `leak-scan-dropped`, merged as `68ad35c6`.*
-  - **Key check:** The key check gets its own entry point.
+  - **Key check:** The key check gets its own entry point. *Done 2026-11-29T14:55Z in `key-check-entry`, merged as `bac02ef2`: `deploy_layers.py --key-check-only`.*
   - **Arms:** `arms.yaml` gets a dry run.
   - **Genie error envelope:** The Genie error envelope carries `meta.sql`.
   - **`.gitignore`:** It covers `eval/results/p0/` and `eval/results/b2/`.

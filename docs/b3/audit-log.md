@@ -54,6 +54,7 @@
 - 2026-11-29T14:36Z Merged `op/b3-validator` at aef2ebc0 as `1798dbb8`: APPROVED in round 0, CI 46273369270 green, +8 -2. The seed list item Validator is done.
 - 2026-11-29T14:37Z Ruling: the seed list item Manifest (backlog 7) is already covered by `test_manifest_file_is_validated`, so it closes with no branch. Brief `leak-scan-dropped` (backlog 8) written.
 - 2026-11-29T14:48Z Merged `op/b3-leak-scan-dropped` as `68ad35c6`: reviewed tip `e6253cfd`, APPROVED in round 1, CI 46274506648 green. The seed list item Leak scan is done. Brief `key-check-entry` (backlog 9) written. Ruling: the key check becomes an argument on the approved script, not a new live script.
+- 2026-11-29T14:55Z Merged `op/b3-key-check-entry` as `bac02ef2`: reviewed tip `b14b9118`, APPROVED in round 0, CI 46275126741 green. The seed list item Key check is done. Brief `arms-config-dir` (backlog 10) written.
 
 ## Later
 
@@ -72,3 +73,6 @@
 - 2026-11-29T14:44Z From the `leak-scan-dropped` reviewer:
   - `QuestionFile.dropped: bool` uses pydantic's lax mode, so `dropped: "yes"` or `1` counts as dropped. `check_questions.py` would reject both values.
   - A known gap: on a branch, nothing type checks `tests/`. The fast check's kit mypy covers only `scripts/b2`, `scripts/live` and `.claude/hooks`, and branch CI runs no full mypy. A test-file type error shows up only in stage mypy. Until then, a brief that touches tests asks for a file-level `uv run mypy <test file>`.
+- 2026-11-29T14:55Z From the `key-check-entry` reviewer:
+  - In either mode, no test row covers the `require_env` refusal or a failed sign-in (`DatabricksError`). That gap was there before the branch.
+  - `description=__doc__` makes `--help` print the whole module docstring.
