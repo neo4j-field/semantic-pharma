@@ -435,28 +435,29 @@ def _by_arm(rows: Rows) -> dict[Arm, list[Mapping[str, str]]]:
 
 
 def _drift(rows: Rows) -> list[str]:
-    """Table 12: per arm, strict of section 2 minus 1. A section is batch, replicate."""
+    """Table 12: per arm, strict of each later section minus the first one, in start
+    order. A section is batch, replicate."""
     by_start = sorted(rows, key=lambda r: r["started_at"])
     sections = list(dict.fromkeys(map(_section, by_start)))
     lines = ["", "## Table 12: drift between sections", "", SCORED, ""]
     if len(sections) == 1:
         return [*lines, "The scores hold one section, no drift."]
-    if (n := len(sections)) > 2:
-        raise ConfigError(f"scores hold {n} sections, at most 2: {sections}")
     parts = [[r for r in rows if _section(r) == s] for s in sections]
-    first, second = ({(r["agent"], r["question"]) for r in part} for part in parts)
-    if missing := sorted(f"{a}/{q}" for a, q in first ^ second):
+    first, *later = ({(r["agent"], r["question"]) for r in part} for part in parts)
+    if missing := sorted({f"{a}/{q}" for got in later for a, q in first ^ got}):
         raise ConfigError(f"arm/question {missing} has no run in both sections")
-    before, after = (_question_means(part)[1] for part in parts)
-    gaps = {a: after[a] - before[a] for a in Arm}
-    est = {a: _estimate(g, _boots(g)) for a, g in gaps.items()}
-    body = [[a, gaps[a].size, e.cell()] for a, e in est.items()]
-    lines += [f"{sections[1]} minus {sections[0]}, strict per question.", ""]
-    lines += _table(["arm", "questions", "second - first [95 percent range]"], body)
-    zero = {a: e.low <= 0 <= e.high for a, e in est.items()}
-    if not zero[Arm.DATABRICKS] and zero[Arm.WAREHOUSE] and zero[Arm.NEO4J]:
-        lines += ["", LEARNING]
-    return lines
+    before, learning = _question_means(parts[0])[1], False
+    for section, part in zip(sections[1:], parts[1:], strict=True):
+        after = _question_means(part)[1]
+        gaps = {a: after[a] - before[a] for a in Arm}
+        est = {a: _estimate(g, _boots(g)) for a, g in gaps.items()}
+        body = [[a, gaps[a].size, e.cell()] for a, e in est.items()]
+        lines += [f"{section} minus {sections[0]}, strict per question.", ""]
+        head = ["arm", "questions", "second - first [95 percent range]"]
+        lines += [*_table(head, body), ""]
+        zero = {a: e.low <= 0 <= e.high for a, e in est.items()}
+        learning |= not zero[Arm.DATABRICKS] and zero[Arm.WAREHOUSE] and zero[Arm.NEO4J]
+    return [*lines, LEARNING] if learning else lines[:-1]
 
 
 def _failures(rows: Rows) -> list[str]:

@@ -253,7 +253,7 @@ The new columns follow the original ones.
 - **Re-run rule:** Only documented infra failures are re-run. A wrong answer, a SQL error, a Genie timeout or a refused call is a result and keeps its score.
 - **Failed runs:** Every failed attempt stays in `runs.jsonl`. A run still failing after re-runs drops out of the score statistics, and the report lists it.
 - **Context too long:** A `context_too_long` run stays in the score statistics with its 0. The report section "Runs that outgrew the context window" gives per arm the scored eval runs and how many ended as `context_too_long`.
-- **Drift:** The Genie Ontology learns from query history during the runs. Table 12 of the report gives the drift between the two sections, as [b2/design.md](b2/design.md) section 11.2 says.
+- **Drift:** The Genie Ontology learns from query history during the runs. Table 12 of the report gives the drift between the first section and each later one, as [b2/design.md](b2/design.md) section 11.2 says.
 - **Cost and latency:** The report gives each arm's mean token cost, latency and model turns. Token cost uses $4 input, $20 output, $0.20 cache read and $5 cache write per million tokens.
 - **Pilot:** The pilot runs one replicate to find infra and contract bugs. Its scores are never reported.
 
