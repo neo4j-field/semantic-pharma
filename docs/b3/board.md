@@ -2,7 +2,7 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| op/b3-holdout-audit | Phase 3, backlog 2 (Holdout audit) | docs/b3/briefs/holdout-audit.md | src/pharma_eval/scoring/holdout_audit.py | builder started | - | 0 |
+| op/b3-layer-snapshot | Phase 3, backlog 3 (Layer snapshot) | docs/b3/briefs/layer-snapshot.md | src/pharma_eval/agent/runner.py, src/pharma_eval/agent/cli.py | builder started | - | 0 |
 
 Totals: not measured yet.
 
@@ -56,3 +56,11 @@ Totals: not measured yet.
 - 2026-11-29T12:20Z `go-rules` return check ok; CI 46261512663 green at `1958467a`. Reviewer round 0 started.
 - 2026-11-29T12:24Z `go-rules` APPROVED round 0, no nits. `report.py` is not pinned, so it needed no go from olliz. Merged as `220d173e`, and the worktrees and branch are removed. Ruling: the reviewer's Later 1 is the accepted "no exhausted run" limit.
 - 2026-11-29T12:30Z `holdout-audit` brief written (backlog 2). Ruling: with every run a holdout run, the verdict stays PASS, and the summary gets one named line saying no agent input was scanned. Ruling: do not pack unrelated constants just to pay lines, per the `go-rules` review.
+- 2026-11-29T12:34Z `holdout-audit` returned at `7f54ac63`, +19 -22. The return check is ok and CI 46262762053 is green. Reviewer round 0 started.
+- 2026-11-29T12:36Z `holdout-audit` APPROVED round 0, no nits. The file is not pinned. Merged as `f0f7be02`, and the worktrees and branch are removed.
+- 2026-11-29T12:40Z `layer-snapshot` brief written (backlog 3). Rulings:
+  - Arm D records read `layer_snapshot` from the compiled layer's `snapshot.json`, in the folder above `harness.governance_sql`'s `sql/`. Other arms keep `none`.
+  - A missing or bad file stops setup with `ConfigError`.
+  - No `pharma_semantic` import, because of the `scoring-arm-neutral` contract.
+  - `manifest.py` is left alone, because the manifest holds no snapshot. Owned paths are `runner.py` and `cli.py`, which item 10 also owns, so item 10 runs after this branch.
+  - A Neo4j snapshot and a restart check on the snapshot go to Later.
