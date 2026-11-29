@@ -223,7 +223,8 @@ PIN_LINE = re.compile(r"^([0-9a-f]{64})  (\S+)$", re.MULTILINE)
 ALWAYS_PINNED = ("docs/b3/approval.md", "docs/b2/approval.md", ".claude/settings.json")
 PINNED = re.compile(
     r"(^|/)(\.claude/|\.github/|CLAUDE\.md$|docs/b[23]/approval\.md$"
-    r"|scripts/live/guard\.py$|scripts/b2/codex-run\.sh$)"
+    r"|scripts/live/guard\.py$|scripts/b2/codex-run\.sh$)",
+    re.I,
 )
 CODEX_WORDS = {"ug", "codex"}
 CLOUD_TOOLS = {"az", "databricks", "fab", "aura", "aura-cli", "neo4j-admin"}

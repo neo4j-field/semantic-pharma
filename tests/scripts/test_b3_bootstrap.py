@@ -398,6 +398,17 @@ def test_file_tools_refuse_pinned_files_in_any_case(
             assert _reason(_file_tool(tool, tool_input, who), capsys) == "", rel
 
 
+@pytest.mark.parametrize("who", ["lead", "builder", "reviewer"])
+def test_bash_refuses_writes_to_pinned_files_in_any_case(
+    who: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for command in ("cat a > .Claude/settings.json", "tee docs/B3/Approval.md"):
+        reason = _reason(_check("Bash", command, who), capsys)
+        assert "pinned setup file" in reason, command
+    assert rules.PINNED.flags & re.I
+    assert _reason(_check("Bash", "cat a > docs/b3/board.md", who), capsys) == ""
+
+
 def test_the_pinned_file_rule_reads_the_guard_trees_record(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
