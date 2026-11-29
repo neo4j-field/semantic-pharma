@@ -183,11 +183,12 @@ def test_next_sends_the_kickoff_with_the_stage_name(
 
 
 @pytest.mark.parametrize(
-    ("fail_lead", "starts", "code"),
+    ("fail_lead", "found_on", "code"),
     [
-        pytest.param(True, True, 1, id="tmux fails"),
-        pytest.param(False, False, 1, id="no lead process"),
-        pytest.param(False, True, 0, id="lead process found"),
+        pytest.param(True, 1, 1, id="tmux fails"),
+        pytest.param(False, None, 1, id="no lead process"),
+        pytest.param(False, 1, 0, id="lead process found"),
+        pytest.param(False, 3, 0, id="lead process found on a later check"),
     ],
 )
 def test_next_keeps_the_marker_until_the_resume_succeeds(
@@ -195,7 +196,7 @@ def test_next_keeps_the_marker_until_the_resume_succeeds(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     fail_lead: bool,
-    starts: bool,
+    found_on: int | None,
     code: int,
 ) -> None:
     # The watcher resumes no lead while the marker exists, so a kept marker
@@ -204,10 +205,17 @@ def test_next_keeps_the_marker_until_the_resume_succeeds(
     launch.STAGE_STOP.write_text("O2\n")
     launch.SESSION_FILE.write_text("sid-1\n")
     calls = _record_runs(monkeypatch, fail_lead=fail_lead)
+    checks: list[str] = []
+    sleeps: list[float] = []
+    monkeypatch.setattr(launch.time, "sleep", sleeps.append)
 
     def alive(sid: str) -> bool:
-        # A lead process shows up only once tmux was asked to start claude.
-        return starts and any(launch.TMUX in c and launch.CLAUDE in c for c in calls)
+        # No lead process until tmux was asked to start claude. After that it
+        # shows up on check number found_on, as when env and claude start late.
+        if not any(launch.TMUX in c and launch.CLAUDE in c for c in calls):
+            return False
+        checks.append(sid)
+        return found_on is not None and len(checks) >= found_on
 
     monkeypatch.setattr(launch, "lead_alive", alive)
     assert launch.main(["next"]) == code
@@ -217,6 +225,14 @@ def test_next_keeps_the_marker_until_the_resume_succeeds(
         assert launch.STAGE_STOP.read_text() == "O2\n"
     else:
         assert not launch.STAGE_STOP.exists()
+        # It stops checking as soon as it finds the lead.
+        assert found_on is not None
+        assert (len(checks), len(sleeps)) == (found_on, found_on - 1)
+    if found_on is None:
+        assert (len(checks), len(sleeps)) == (
+            launch.LEAD_WAIT_S + 1,
+            launch.LEAD_WAIT_S,
+        )
 
 
 @pytest.mark.parametrize("fail_lead", [True, False])
