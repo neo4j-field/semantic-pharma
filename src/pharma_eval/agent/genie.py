@@ -124,12 +124,8 @@ def _state_from_sdk(message: Any) -> GenieMessageState:
         if attachment.text is not None and attachment.text.content:
             text_parts.append(attachment.text.content)
         if attachment.query is not None and attachment.query.query:
-            queries.append(
-                GenieQuery(
-                    attachment_id=attachment.attachment_id or attachment.query.id or "",
-                    sql=attachment.query.query,
-                )
-            )
+            query_id = attachment.attachment_id or attachment.query.id or ""
+            queries.append(GenieQuery(query_id, attachment.query.query))
     status = message.status.value if message.status is not None else "SUBMITTED"
     error = message.error.error if message.error is not None else None
     return GenieMessageState(
@@ -169,8 +165,7 @@ class SdkGenieClient:
         from databricks.sdk import WorkspaceClient
         from databricks.sdk.errors import DatabricksError
 
-        profile = principal.databricks
-        if profile is None:
+        if (profile := principal.databricks) is None:
             raise ConfigError(f"principal {principal.name} has no Databricks profile")
         try:
             client = WorkspaceClient(config=profile.sdk_config(host_url))
@@ -185,12 +180,8 @@ class SdkGenieClient:
     def start_conversation(self, space_id: str, content: str) -> GenieMessageState:
         with _sdk_errors():
             waiter = self._genie.start_conversation(space_id=space_id, content=content)
-        response = waiter.response
-        return GenieMessageState(
-            conversation_id=response.conversation_id,
-            message_id=response.message_id,
-            status="SUBMITTED",
-        )
+        reply = waiter.response
+        return GenieMessageState(reply.conversation_id, reply.message_id, "SUBMITTED")
 
     def get_message(
         self, space_id: str, conversation_id: str, message_id: str
@@ -213,8 +204,7 @@ class SdkGenieClient:
                 message_id=message_id,
                 attachment_id=attachment_id,
             )
-        statement = response.statement_response
-        if statement is None:
+        if (statement := response.statement_response) is None:
             return GenieRows(columns=[], rows=[])
         manifest = statement.manifest
         columns = (
@@ -248,12 +238,11 @@ class GenieAdapter:
     def _client(self, principal: Principal) -> GenieClient:
         if principal.name not in self._clients:
             try:
-                client = self.client_for(principal)
+                self._clients[principal.name] = self.client_for(principal)
             except ConfigError as exc:
                 raise GenieError(
                     f"could not connect to Genie as {principal.name}: {error_text(exc)}"
                 ) from exc
-            self._clients[principal.name] = client
         return self._clients[principal.name]
 
     def wait(self, client: GenieClient, state: GenieMessageState) -> GenieMessageState:

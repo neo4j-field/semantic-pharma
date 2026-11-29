@@ -130,14 +130,12 @@ def load_principals(path: Path) -> dict[Role, Principal]:
     principals: dict[Role, Principal] = {}
     for key, entry in data.get("principals", {}).items():
         role = Role(key)
-        where = f"{path} {key}"
         principals[role] = Principal(
             role=role,
             name=principal_name(role.value, str(entry["name"])),
-            databricks=_databricks(entry.get("databricks"), where),
+            databricks=_databricks(entry.get("databricks"), f"{path} {key}"),
         )
-    missing = set(Role) - principals.keys()
-    if missing:
+    if missing := set(Role) - principals.keys():
         raise ConfigError(f"{path} has no principal for {sorted(missing)}")
     return principals
 

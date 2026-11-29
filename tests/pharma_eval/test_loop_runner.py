@@ -181,7 +181,6 @@ def test_loop_ends_a_conversation_over_the_context_window(ctx: ToolContext) -> N
     llm = OutgrowsTheWindowLLM()
     run = run_agent(llm=llm, registry=_registry(), system="sys", user="q", ctx=ctx)
     assert run.stop_reason == CONTEXT_TOO_LONG and run.usage.output_tokens > 0
-    # The turn before the error counts, with its usage and its tool call.
     assert (run.model_turns, [c.name for c in run.tool_calls]) == (1, ["run_sql"])
     assert run.events[-1]["type"] == "model_error"
     assert "prompt is too long" in run.events[-1]["error"]
@@ -190,14 +189,12 @@ def test_loop_ends_a_conversation_over_the_context_window(ctx: ToolContext) -> N
 def test_loop_ends_a_run_when_the_model_fills_the_context_window(
     ctx: ToolContext,
 ) -> None:
-    # The response stops mid-turn, with a tool call the model never finished.
     use = tool_use("run_sql", {"sql": "SELECT 1"})
     cut_off = tool_response(use, text="Partial answer")
     cut_off.stop_reason = MODEL_CONTEXT_WINDOW_EXCEEDED
     llm = ScriptedLLM([tool_response(use), cut_off, text_response("never asked")])
     run = run_agent(llm=llm, registry=_registry(), system="sys", user="q", ctx=ctx)
     assert (run.stop_reason, run.model_turns) == (CONTEXT_TOO_LONG, 2)
-    # Only the first turn's tool call ran.
     assert (len(run.tool_calls), len(llm.requests)) == (1, 2)
     assert run.events[-1]["stop_reason"] == MODEL_CONTEXT_WINDOW_EXCEEDED
 
@@ -209,14 +206,12 @@ def test_runner_goes_on_after_a_run_over_the_context_window(
     schedule = [RunSpec("B1", Arm.WAREHOUSE, qs.by_id(q), 1) for q in ("Q1", "Q2")]
     runner = _runner(root, tmp_path, OutgrowsTheWindowLLM())
     records = runner.run_all(schedule)
-    # One attempt each: the batch goes on and nothing is retried.
     assert [r.run_id for r in records] == ["B1_W_Q1_r1", "B1_W_Q2_r1"]
     for record in records:
         assert (record.infra_error, record.stop_reason) == (None, CONTEXT_TOO_LONG)
         assert record.context_too_long and record.cost_usd > 0
         assert record.sql_queries == 1
     assert read_runs(runner.runs_path) == records
-    # A restart skips both runs.
     assert runner.run_all(schedule) == []
     raw = (tmp_path / records[0].raw_path).read_text().splitlines()
     assert json.loads(raw[-1])["stop_reason"] == CONTEXT_TOO_LONG

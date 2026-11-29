@@ -181,7 +181,6 @@ def test_fenced_run_sql_refuses_the_semantic_layer(ctx: ToolContext) -> None:
     base = BaseTools(dry_run_catalog(), databricks, 3, fence=semantic_fence())
     out = base.run_sql({"sql": SEMANTIC_SQL}, ctx)
     assert out.error == "permission denied: this agent cannot use pharma_semantic"
-    # The refused statement is in meta.sql for the auditor, and never ran.
     assert [(s.sql, s.error) for s in out.meta.sql] == [(SEMANTIC_SQL, out.error)]
     allowed = base.run_sql({"sql": "SELECT 1"}, ctx)
     assert allowed.error is None
@@ -299,7 +298,6 @@ def test_genie_ask_puts_the_requester_role_before_the_question(
     assert client.sent == [
         "Requester role: COMP_ANALYST\n\nWhich territories grew TRx?"
     ]
-    # The role names the policies for Genie. The principal still runs the query.
     assert out.meta.sql[0].principal == ctx.principal.name
 
 

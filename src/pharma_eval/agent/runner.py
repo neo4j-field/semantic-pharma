@@ -22,8 +22,7 @@ attempt with infra_error set, then raises the error and the batch stops.
 
 A run whose conversation outgrows the model's context window is not an infra
 failure. The loop ends it with stop_reason context_too_long and the batch goes on.
-Its record has no infra_error, so a restart does not run it again, and scoring gives
-it 0.
+Its record has no infra_error, so a restart does not rerun it, and scoring gives it 0.
 
 Each model call carries the run id and the arm as AI Gateway request tags.
 """
@@ -230,7 +229,8 @@ class Runner:
         sql_calls = [c for c in run.tool_calls if c.name == "run_sql"]
         genie_calls = [c for c in run.tool_calls if c.name in GENIE_TOOLS]
         secs = sum(e["elapsed_s"] for e in run.events if e.get("tool") in GENIE_TOOLS)
-        usage = run.usage
+        stmts = sum(len(c.envelope.get("meta", {}).get("sql", [])) for c in genie_calls)
+        u = run.usage
         return RunRecord(
             run_id=spec.run_id,
             batch=spec.batch,
@@ -250,9 +250,7 @@ class Runner:
             sql_queries=len(sql_calls),
             sql_errors=sum(1 for c in sql_calls if c.is_error),
             genie_calls=len(genie_calls),
-            genie_sql_statements=sum(
-                len(c.envelope.get("meta", {}).get("sql", [])) for c in genie_calls
-            ),
+            genie_sql_statements=stmts,
             cost_usd=round(cost_usd(run.usage, self.harness.prices), 4),
             compute_usd=None,
             final_answer=run.answer,
@@ -261,9 +259,8 @@ class Runner:
             executed_sql=executed_statements(run, principal),
             infra_error=infra_error,
             stop_reason=run.stop_reason,
-            cached_input_tokens=usage.cache_read_input_tokens,
-            uncached_input_tokens=usage.input_tokens
-            + usage.cache_creation_input_tokens,
+            cached_input_tokens=u.cache_read_input_tokens,
+            uncached_input_tokens=u.input_tokens + u.cache_creation_input_tokens,
             genie_latency_s=round(secs, 2),
             tool_uses=tuple(ToolUse(c.name, c.step) for c in run.tool_calls),
         )
@@ -295,9 +292,8 @@ class Runner:
         transcript["messages"] = run.messages
         transcript_path = self.results_dir / record.transcript_path
         transcript_path.parent.mkdir(parents=True, exist_ok=True)
-        transcript_path.write_text(
-            json.dumps(transcript, indent=1, default=str), encoding="utf-8"
-        )
+        text = json.dumps(transcript, indent=1, default=str)
+        transcript_path.write_text(text, encoding="utf-8")
         end_event: dict[str, Any] = {"ts": utc_timestamp(), "type": "end"}
         end_event["run_id"] = record.run_id
         end_event |= {"agent": spec.arm.value, "qid": question.id} | ending

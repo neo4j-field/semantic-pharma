@@ -100,15 +100,11 @@ def _registries(
     """
     fence = fence or semantic_fence()
 
-    def base_for(arm: Arm) -> BaseTools:
-        return replace(base, fence=fence) if arm in fence.arms else base
+    def deps(arm: Arm) -> ArmDeps:
+        arm_base = replace(base, fence=fence) if arm in fence.arms else base
+        return ArmDeps(base=arm_base, genie_handler=genie_handler)
 
-    return {
-        arm: build_registry(
-            arms_cfg[arm], ArmDeps(base=base_for(arm), genie_handler=genie_handler)
-        )
-        for arm in arms
-    }
+    return {arm: build_registry(arms_cfg[arm], deps(arm)) for arm in arms}
 
 
 def _load_question_file(path: Path, *, holdout: bool) -> QuestionSet:
@@ -261,11 +257,8 @@ def cmd_dry_run(args: argparse.Namespace) -> int:
         sleep=clock.sleep,
         clock=clock,
     )
-    base = BaseTools(
-        dry_run_catalog(),
-        FakeSqlBackend(platform=Platform.DATABRICKS),
-        harness.describe_sample_rows,
-    )
+    fake_sql = FakeSqlBackend(platform=Platform.DATABRICKS)
+    base = BaseTools(dry_run_catalog(), fake_sql, harness.describe_sample_rows)
     runner = Runner(
         results_dir=args.results_dir,
         harness=harness,

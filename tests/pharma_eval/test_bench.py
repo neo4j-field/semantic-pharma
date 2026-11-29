@@ -137,7 +137,6 @@ def test_a_phase_stops_at_its_cap_and_its_infra_limit(
     capsys: pytest.CaptureFixture[str],
     case: tuple[str, str, int, str, int],
 ) -> None:
-    """Earlier records and the calls an infra attempt made count toward both stops."""
     earlier, letters, code, stop, new = case
     runs = _fake_setup(root, tmp_path, monkeypatch, letters, earlier)
     plan = _plan(tmp_path, phases=[PHASE | P0 | {"cap_usd": 2}])
@@ -164,7 +163,6 @@ def test_only_a_resume_reruns_an_exhausted_run(
     capsys: pytest.CaptureFixture[str],
     case: tuple[str, list[str], str, int, str, int],
 ) -> None:
-    """A resume reruns its section's runs, stops, and spends at most the reserve."""
     earlier, resume, letters, code, last, new = case
     runs = _fake_setup(root, tmp_path, monkeypatch, letters, earlier)
     monkeypatch.setattr(bench.plans, "RESERVE_USD", 2)

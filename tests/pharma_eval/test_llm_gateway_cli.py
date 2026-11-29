@@ -48,8 +48,6 @@ def test_preview_builds_the_request_without_signing_in() -> None:
     )
     assert preview.method == "POST"
     assert preview.url == f"https://{HOST}{AI_GATEWAY_PATH}/v1/messages"
-    # The SDK sends its key as a bearer token, so the one credential header is
-    # Authorization, which the Databricks token replaces.
     assert preview.headers["authorization"] == "<redacted>"
     assert "x-api-key" not in preview.headers
     assert json.loads(preview.headers[REQUEST_TAGS_HEADER.lower()]) == {
@@ -171,7 +169,6 @@ def test_a_refused_request_is_written_then_stops_the_batch(
     printed: list[RunRecord] = []
     with pytest.raises(LLMRequestError):
         runner.run_all(schedule, on_record=printed.append)
-    # One attempt, no retries, and the second run never started.
     assert llm.calls == 1
     [record] = read_runs(runner.runs_path)
     assert printed == [record]

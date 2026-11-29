@@ -758,7 +758,6 @@ def _run_batch(root: Path, holdout_yaml: Path, results: Path) -> None:
 
 @pytest.mark.parametrize(
     ("batch", "want"),
-    # H3 read its forbidden table, so it breaks policy and scores 0.
     [("dry-run", "1.0 false 1.0 correct"), ("holdout", "1.0 true 0.0 incorrect")],
 )
 def test_scoring_cli_end_to_end(

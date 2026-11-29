@@ -93,10 +93,7 @@ def test_sdk_errors_map_to_their_http_status(
 
 
 def test_a_missing_sdk_name_fails_loudly(monkeypatch: pytest.MonkeyPatch) -> None:
-    # databricks-sdk is a required dependency. If an upgrade moves a name,
-    # classification must fail instead of treating every error as "no status".
     monkeypatch.delattr(sdk_errors, "STATUS_CODE_MAPPING")
-
     with pytest.raises(ImportError):
         _http_status(sdk_errors.NotFound("404"))
 
@@ -137,7 +134,6 @@ CLI_SIGN_IN_FAILURES = [
         id="sign-in-server-400",
     ),
     pytest.param("profile operator not found in ~/.databrickscfg", id="no-profile"),
-    # A profile name that starts with eof is not Go's io.EOF.
     pytest.param(
         "refresh token is invalid. Run `databricks auth login --profile: eof-prod`",
         id="profile-eof-prod",

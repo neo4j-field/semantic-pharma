@@ -94,19 +94,17 @@ class DbApiBackend:
     def _connection(self, principal: Principal, timeout_s: int) -> DbApiConnection:
         if principal.name not in self._connections:
             try:
-                conn = self.connect(principal, timeout_s)
+                self._connections[principal.name] = self.connect(principal, timeout_s)
             except (*self.connect_errors, *self.driver_errors) as exc:
                 if is_infra_failure(exc):
                     raise infra_error(f"{self.platform} connect", exc) from exc
                 raise SqlExecutionError(
                     f"could not connect as {principal.name}: {error_text(exc)}"
                 ) from exc
-            self._connections[principal.name] = conn
         return self._connections[principal.name]
 
     def _drop(self, principal: Principal) -> None:
-        conn = self._connections.pop(principal.name, None)
-        if conn is None:
+        if (conn := self._connections.pop(principal.name, None)) is None:
             return
         try:
             conn.close()
@@ -121,8 +119,7 @@ class DbApiBackend:
         """
         if is_infra_failure(exc):
             return infra_error(str(self.platform), exc)
-        message = str(exc)
-        if any(marker in message.lower() for marker in self.timeout_markers):
+        if any(marker in str(exc).lower() for marker in self.timeout_markers):
             return SqlTimeoutError(f"query timed out after {timeout_s} s")
         return SqlExecutionError(error_text(exc))
 
@@ -166,8 +163,7 @@ def databricks_backend(endpoint: DatabricksEndpoint) -> DbApiBackend:
     from databricks.sdk.errors import DatabricksError
 
     def connect(principal: Principal, timeout_s: int) -> DbApiConnection:
-        profile = principal.databricks
-        if profile is None:
+        if (profile := principal.databricks) is None:
             raise ConfigError(
                 f"principal {principal.name} has no Databricks credentials"
             )
