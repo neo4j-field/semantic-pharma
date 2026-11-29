@@ -26,7 +26,7 @@ from functools import cache
 from pathlib import Path
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 from sqlglot import exp
 
 from pharma_eval.agent.config import ConfigError
@@ -42,10 +42,8 @@ CATALOGS = {Platform.DATABRICKS: DEFAULT_NAMES.data_catalog}
 CATALOGS[Platform.FABRIC] = DEFAULT_NAMES.foreign_catalog
 
 
-class RouteKey(BaseModel):
+class RouteKey(BaseModel, frozen=True):
     """The tables a right route reads, and the decoys a wrong one reads."""
-
-    model_config = ConfigDict(frozen=True)
 
     tables_of_record: dict[Platform, tuple[str, ...]] = Field(default_factory=dict)
     decoy_tables: tuple[str, ...] = ()

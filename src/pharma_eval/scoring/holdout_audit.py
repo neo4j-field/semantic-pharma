@@ -43,7 +43,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ValidationError
 
 from pharma_eval.agent.config import ConfigError
 from pharma_eval.questions import Question, QuestionSetError
@@ -83,19 +83,15 @@ PUBLISHED: tuple[Kind, ...] = (Kind.TEXTS, Kind.SHINGLES)
 EVAL_ROWS: tuple[Kind, ...] = (Kind.IDS,)
 
 
-class _Transcript(BaseModel):
+class _Transcript(BaseModel, frozen=True, extra="ignore"):
     """The transcript fields the agent saw as input."""
-
-    model_config = ConfigDict(frozen=True, extra="ignore")
 
     system: str
     question: str
 
 
-class _RawStart(BaseModel):
+class _RawStart(BaseModel, frozen=True, extra="ignore"):
     """The raw log's first line. tools holds the registered tool names."""
-
-    model_config = ConfigDict(frozen=True, extra="ignore")
 
     type: Literal["start"]
     tools: list[str]
@@ -326,16 +322,13 @@ def holdout_audit(
 ) -> AuditReport:
     """Every check over inputs.results_dir. load_keys reads the eval and holdout keys
     for these records. Missing inputs raise ConfigError before any check runs."""
-    d = inputs.results_dir
-    records = runs(d)
+    records = runs(d := inputs.results_dir)
     loaded = _load_questions(inputs)
     if inputs.holdout_key is None:
         raise ConfigError("holdout-audit needs the holdout key; pass --holdout-key")
-    keys = load_keys(records)
-    terms = _terms(loaded, keys)
+    terms = _terms(loaded, keys := load_keys(records))
     _require_same_ids(terms.question_ids, keys.holdout_ids)
-    scores = d / "scores.csv"
-    if not scores.is_file():
+    if not (scores := d / "scores.csv").is_file():
         raise ConfigError(f"{scores} does not exist; run pharma-score scores first")
     report = d / "report.md"
     if not report.is_file() and not inputs.before_report:
@@ -349,8 +342,7 @@ def holdout_audit(
     if report.is_file():
         texts.append(("report.md", _read(d, "report.md"), PUBLISHED))
     for label, text, kinds in texts:
-        leaks = _scan(text, terms, kinds)
-        if leaks.found:
+        if (leaks := _scan(text, terms, kinds)).found:
             findings.append(leaks.describe(label))
     held = sum(1 for r in records if r.holdout)
     summary: tuple[str, ...] = (
