@@ -68,12 +68,7 @@ from pharma_eval.agent.registry import ToolHandler, ToolRegistry
 from pharma_eval.agent.runner import Runner
 from pharma_eval.agent.sql_backends import closing_backends, databricks_backend
 from pharma_eval.agent.sql_guard import semantic_fence
-from pharma_eval.questions import (
-    Question,
-    QuestionSet,
-    QuestionSetError,
-    load_questions,
-)
+from pharma_eval.questions import Question, QuestionSet, QuestionSetError, load_questions
 from pharma_eval.records import CONTEXT_TOO_LONG, Arm, Role, RunRecord, read_runs
 from pharma_semantic.shared.cli_common import (
     DEFAULT_CONFIG,
@@ -188,9 +183,7 @@ def open_runner(
             f"{catalog_path} does not exist; run `pharma-knowledge contracts` to "
             "derive it from the C1 manifest"
         )
-    # Only what the run connects to is required, so a run can start without the
-    # endpoint or keys of a service it never uses. The checks where each service
-    # is built stay as a backstop.
+    # The checks where each service is built stay as a backstop.
     needs = run_needs(arms_cfg, arms, (q.role for q in questions))
     require_environment(needs, principals, harness)
     space = require_env(harness.databricks_env("genie_space_id_env"))
@@ -268,6 +261,7 @@ def cmd_dry_run(args: argparse.Namespace) -> int:
         principals=principals,
         llm=DryRunLLM(),
         as_of=qset.as_of,
+        arms_config=args.config_dir / "arms.yaml",
         manifest_hash="dry-run",
     )
     schedule = [RunSpec("dryrun", arm, qset.by_id(args.question_id), 1) for arm in arms]

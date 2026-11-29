@@ -1,7 +1,7 @@
 """System prompts, ported from experiment 1 inputs/agent_prompts.py.
 
 The prompts follow the design's one prompt shape. Each arm's tool paragraph names
-its tools from eval/config/arms.yaml, with the description the model sees for each.
+its tools from the run's arms.yaml, with the description the model sees for each.
 Changes from the original:
 - Snowflake becomes Databricks, and the Fabric Warehouse becomes a Fabric Lakehouse
   that Databricks reads as the federated catalog supply_demo. Both catalogs are
@@ -51,9 +51,9 @@ NEO4J_MEMORY_SENTENCE = (
 )
 
 
-def _tool_paragraph(prompt_name: str) -> str:
+def _tool_paragraph(prompt_name: str, arms_config: Path) -> str:
     """One line per tool of the arm with this prompt name: its name and purpose."""
-    arms = load_arms_config(ARMS_CONFIG).values()
+    arms = load_arms_config(arms_config).values()
     try:
         [arm] = [a for a in arms if a.prompt == prompt_name]
     except ValueError as exc:
@@ -64,10 +64,14 @@ def _tool_paragraph(prompt_name: str) -> str:
 
 
 def system_prompt(
-    prompt_name: str, as_of: str = DEFAULT_AS_OF, *, memory_writes: bool = False
+    prompt_name: str,
+    as_of: str = DEFAULT_AS_OF,
+    *,
+    memory_writes: bool = False,
+    arms_config: Path = ARMS_CONFIG,
 ) -> str:
     """The full system prompt for an arm's prompt name from arms.yaml."""
-    tools = _tool_paragraph(prompt_name)
+    tools = _tool_paragraph(prompt_name, arms_config)
     if prompt_name == "neo4j" and memory_writes:
         tools += "\n" + NEO4J_MEMORY_SENTENCE.lstrip()
     base = BASE_TEMPLATE.format(as_of=as_of, row_limit=ROW_LIMIT, timeout_s=TIMEOUT_S)

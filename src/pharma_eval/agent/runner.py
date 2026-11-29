@@ -44,7 +44,7 @@ from pharma_eval.agent.llm import LLMClient, LLMError, LLMRequestError, LLMRespo
 from pharma_eval.agent.loop import AgentRun, run_agent
 from pharma_eval.agent.plan import RunSpec as RunSpec
 from pharma_eval.agent.plan import pending_runs
-from pharma_eval.agent.prompts import system_prompt, user_message
+from pharma_eval.agent.prompts import ARMS_CONFIG, system_prompt, user_message
 from pharma_eval.agent.registry import ToolContext, ToolRegistry
 from pharma_eval.records import (
     Arm,
@@ -100,6 +100,7 @@ class Runner:
     principals: dict[Role, Principal]
     llm: LLMClient
     as_of: str
+    arms_config: Path = ARMS_CONFIG
     manifest_hash: str = "unknown"
     layer_snapshot: str = "none"  # The compiled layer arm D runs on. Other arms: none.
 
@@ -178,7 +179,8 @@ class Runner:
         principal = self.principals[question.role]
         who = (question.id, question.role, principal, question.purpose)
         ctx = ToolContext(spec.run_id, *who)
-        system = system_prompt(self.arm_prompts[spec.arm], self.as_of)
+        prompt = self.arm_prompts[spec.arm]
+        system = system_prompt(prompt, self.as_of, arms_config=self.arms_config)
         registry = self.registries[spec.arm]
         started_at = utc_timestamp()
         start_event: dict[str, Any] = {"ts": started_at, "type": "start"}
