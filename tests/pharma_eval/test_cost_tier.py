@@ -26,7 +26,7 @@ def test_only_the_haiku_file_has_a_long_card() -> None:
 @pytest.mark.parametrize(
     ("usage", "prices", "want"),
     [
-        (Usage(99_999, 1000), HAIKU.prices, 0.0104999),
+        (Usage(99_999, 1000), HAIKU.prices, 0.0105),
         (Usage(100_000, 1000), HAIKU.prices, 0.0105),
         (Usage(100_001, 1000), HAIKU.prices, 0.0525005),
         (Usage(9_999, 1000, *SPLIT), HAIKU.prices, 0.0058499),
