@@ -88,6 +88,11 @@ size estimate: 120 changed lines.
 
 - **Budget:** `eval-budget-3` sets the `eval` budget to `(8586, 7922)` before this branch starts. That is olliz's GO, for this branch only. Before any code, read the counts at your base from the fast check. If the source estimate with margin does not fit, stop and report the counts. If the work passes either number, stop and report. Do not touch `scripts/b2/fast_checks.py`.
 - **Ratio, a MUST from olliz:** The 1.2 test ratio applies with no waiver. Test lines are at most 1.2 times source lines: +27 for +23, or +34 for +29. Keep the tests table-driven, with rule 2's 7 rows as one parametrized test. If the ratio still fails, stop and report the counts.
+- **The lead's ruling at 21:29Z:** This replaces the budget numbers and the size estimate above. The ratio MUST does not change. The builder built every rule and stopped at `eval` source 8595 and tests 7959. Its source change added 57 lines and removed 19, and its tests added 79.
+  - **Budget:** `eval-budget-4` sets the `eval` budget to `(8596, 7948)` before this branch merges.
+  - **Tests:** Trim the tests to at most 1.2 times the source lines added. That is at most 68 for 57. Share setup between the tests in `test_cost_tier.py`, and drop test docstrings and comments that repeat the test name. Keep every acceptance rule's test and every row of rule 2. Do not use `# fmt: off` or join statements to save lines.
+  - **Source:** Do not trim source to make room. With a long tier, `run_cost` called without `calls` raises an error instead of returning 0, because a missing value must never read as a cost. That is at most 1 more source line.
+  - **Size:** The size estimate is 190 changed lines. Stop and report past 285.
 
 ## Rulings already made
 
