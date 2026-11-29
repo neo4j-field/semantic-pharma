@@ -305,7 +305,10 @@ uv run pharma-eval run --batch B1 --arms W D N --replicates 5 --seed 7 \
 
 ## Procedure: scoring
 
-Each run's final score is the grader score, lowered to the SQL cap. Run the steps in order. `pharma-score` reads the holdout files only from `--questions` and `--holdout-key`.
+Each run's final score is the grader score, lowered to the SQL cap. Run the steps in order.
+
+- **Holdout questions:** `extract`, `scores` and `report` read every question file from the `--schemas` folder, the holdout questions included. A rescore keeps the holdout runs only when that folder holds a `<qid>.yaml` file for each holdout question.
+- **Holdout key:** Only `holdout-audit` reads the holdout files from `--questions` and `--holdout-key`. A `--questions` flag replaces the default file, so step 6 passes both question files.
 
 `pharma-bench run --plan <plan>` stops after each section and prints `section done: <phase> <section>`, so run these steps and the go rules before the next call.
 
@@ -363,6 +366,16 @@ The report uses 10,000 bootstrap resamples and seed 298,895,000.
 
 ```bash
 uv run pharma-score report --results-dir eval/results/B1 --schemas <folder> --manifest <manifest> --plan <plan>
+```
+
+### 6. Check the holdout runs
+
+This step checks that holdout content stays out of the agents' inputs, `scores.csv` and `report.md`. It writes nothing.
+
+```bash
+uv run pharma-score holdout-audit --results-dir eval/results/B1 \
+  --questions eval/questions/questions.yaml --questions eval/questions/holdout.yaml \
+  --holdout-key eval/golden/holdout_answers.json
 ```
 
 ## Reading the results

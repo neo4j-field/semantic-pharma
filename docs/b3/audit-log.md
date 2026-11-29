@@ -94,6 +94,11 @@
 - 2026-11-29T16:32Z toq's ruling at about 17:00Z, on the user's word via daz: no dialogs from any agent. Design, scope and review questions are settled with toq and olliz. Items only the user decides are logged in `blocked.md` or plan section 8, and never asked about. Fix 1's brief and size estimate go in plan section 8 under "### toq". B3 reaches a clean stop before the laptop goes offline late tonight.
 - 2026-11-29T16:37Z Fix 1's brief, `docs/b3/briefs/uc-context.md`, is written, not started. It is logged in plan section 8 under "### toq" for the user's go. The size is 160 changed lines, +70/+90 in `semantic`. Two rulings for toq and olliz come first: the `semantic` source budget, at about 11756 against 5100, where any rise fails; and object input against question input. Correction: fix 1 is in `semantic`, not `eval`.
 - 2026-11-29T17:44Z olliz's `semantic` budget ruling, via toq: GO, +100 source lines for `uc-context` only. The raise sets the source number to the `b3` count plus 100, with tests warn-only. Any later growth cuts lines or comes back for a ruling. It lands on its own branch, `op/b3-semantic-budget`, because `eval-budget-2` was already pushed. `uc-context` rev 3 answers olliz's MUST and 3 SHOULDs.
+- 2026-11-29T19:39Z Backlog fixes, under toq's order:
+  - **Item 12 closed, no branch:** `.gitignore` already ignores all of `/eval/results/`.
+  - **Item 24 closed in a lead docs pass:** The runbook's scoring procedure now says where each command reads holdout questions. A new step 6 runs `holdout-audit`.
+  - **Still open:** Item 19, the six knowledge gaps, is the only open backlog fix with code. Item 33 is lead docs work.
+- 2026-11-29T19:36Z The `new-arms` and `eval-budget-3` briefs went to olliz on the board. `b3` CI on `23f64ee0` is green.
 - 2026-11-29T19:22Z toq, changing the offline time: the user now says about 8 PM MST, which is 03:00Z on 2026-11-30. This replaces 22:00Z.
   - **New cutoffs:** New builders may start until 01:00Z, and fix rounds until 02:00Z. 02:00Z to 03:00Z is the stage-end full run and the stage file. Every other clean-stop rule stays.
   - **The extra time goes to Phase 4, in plan order:** finish `uc-context`, then the design file, the pre-registration draft, the briefs for the new arms' harness code, and the open backlog fixes.
@@ -116,6 +121,8 @@
 - 2026-11-29T17:44Z GQ17: toq held all authoring and key-check runs, then lifted the hold once the rule was in all three Part 2 copies (`6a3546da`, `33485cd6`). No run was out during the hold.
 
 ## Later
+
+- 2026-11-29T19:39Z The runbook's scoring step 1 runs `pharma-score grade`, but `pharma-score` has no `grade` command now. `extract` replaced it. The step needs a rewrite in a later docs pass.
 
 - 2026-11-29T19:31Z `uc-context` review round 2 at `3e681e8a`, Later:
   - Databricks sorts NULLs first and DuckDB sorts them last. So when the row cap cuts, live runs cut the objects that sort last. The tuned arm's dry run checks this, along with the `METRIC_VIEW` spelling.
