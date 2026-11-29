@@ -59,8 +59,8 @@ REPORT_SKIPPED = "report.md: skipped (--before-report)"
 
 @dataclass(frozen=True)
 class AuditInputs:
-    """The resolved inputs of one audit. holdout_key is None when neither
-    --holdout-key nor the default holdout key file exists."""
+    """The resolved inputs of one audit. The holdout files come only from
+    --questions and --holdout-key; holdout_key is None without --holdout-key."""
 
     results_dir: Path
     questions: tuple[Path, ...]

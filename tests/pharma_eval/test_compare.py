@@ -1,13 +1,21 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 import yaml
 
 from pharma_eval.agent.config import ConfigError
+from pharma_eval.agent.cost import Usage
+from pharma_eval.records import ExecutedStatement
 from pharma_eval.scoring.answer_schema import AnswerSchema, KeyValue, load_answer_schema
 from pharma_eval.scoring.compare import score_run
+from pharma_eval.scoring.extract import Extraction
+from pharma_eval.scoring.scores import write_scores
+from pharma_semantic.shared.tool_contract import Platform
+
+from .scores_fixtures import _record
 
 
 def _fact(
@@ -63,10 +71,12 @@ def test_a_bad_fact_names_its_field(tmp_path: Path, field: str, bad: object) -> 
         load_answer_schema(path)
 
 
-# Numbers compare by value, and an also key is a second accepted reading.
 EXTRA = [_fact("ids", "set", [1, 2.5]), _fact("ranks", "ranked_list", [3, 1])]
 EXTRA += [_fact("tags", "set", [" Alpha", 2]), _fact("count", "value", 4217)]
 EXTRA += [_fact("either", "value", "Plant A", also="Plant B")]
+REL, PCT = {"rel": 0.001}, [("percent", 12.5), ("fraction", 0.125), ("bare", 12.5)]
+EXTRA += [_fact("lot", "value", "Q-12"), _fact("n", "value", 4217, REL)]
+EXTRA += [_fact(f, "value", k, REL, unit=f if f != "bare" else None) for f, k in PCT]
 MORE = _schema([], *EXTRA, _fact("pair", "set", ["X"], also=["X", "Y"]))
 Case = tuple[str, KeyValue | None, bool]
 OTHER: list[Case] = [("ids", [2.5, 1.0], True), ("ids", ["1", 2.5], False)]
@@ -75,12 +85,34 @@ OTHER += [("tags", ["alpha ", 2.0], True), ("count", 4217.0, True)]
 OTHER += [("either", " plant b", True), ("either", "Plant A", True)]
 OTHER += [("either", "Plant C", False), ("pair", ["Y", "X"], True)]
 OTHER += [("pair", ["Y"], False), ("units", None, False)]
+# An en dash, a minus sign and a full-width letter fold to the key's text.
+OTHER += [("lot", "Q\N{EN DASH}12", True), ("lot", "Q\N{MINUS SIGN}12", True)]
+OTHER += [("lot", "\N{FULLWIDTH LATIN CAPITAL LETTER Q}-12", True)]
+# A numeric text is one number with a sign at its start, grouping commas and a unit.
+OTHER += [("n", 4217.4, True), ("n", "4217", True), ("n", "none given", False)]
+OTHER += [("n", " 4,217 ", True), ("n", "4,217 units", True), ("n", "42 17", False)]
+OTHER += [("n", "4, 217", False), ("percent", "12.5%", True), ("bare", "12.5%", False)]
+OTHER += [("fraction", "12.5%", True), ("bare", "12.5", True), ("bare", "Q12.5", False)]
+OTHER += [("n", "4,217 of 5,000", False), ("bare", "\N{MINUS SIGN}12.5", False)]
 
 
 @pytest.mark.parametrize(("name", "value", "holds"), [*CASES, *OTHER])
 def test_each_fact_compares(name: str, value: KeyValue | None, holds: bool) -> None:
     facts = {f.name: s for s in (SCHEMA, MORE) for f in s.answer_schema}
     assert score_run(facts[name], HOLDING | {name: value}, []).holds[name] is holds
+
+
+def test_the_scores_step_names_unparsed_facts_and_counts_unparsed_sql(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Neither stderr line holds the value, the key or the SQL."""
+    sql = [READ, READ + " WHERE ("]  # the second parses in neither dialect
+    sent = [ExecutedStatement(Platform.DATABRICKS, s, "sp", "x", "agent") for s in sql]
+    run, schema = replace(_record("R1"), executed_sql=sent), _schema([], EXTRA[-4])
+    extract = Extraction({"n": "4,217 of 5,000"}, (), 1, Usage())
+    write_scores(tmp_path / "s.csv", [run], {"Q1": (schema, None)}, {"R1": extract}, {})
+    want = "unparsed R1 n\nsql unparsed: 1 of 2 statements\n"
+    assert capsys.readouterr().err == want
 
 
 @pytest.mark.parametrize(
