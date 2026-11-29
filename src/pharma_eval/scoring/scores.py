@@ -169,10 +169,8 @@ def write_scores(
     runs = latest_runs(records)
     if missing := sorted({r.run_id for r in runs if needs_extract(r)} - set(extracts)):
         raise ConfigError(f"runs {missing} have no row in extract.jsonl")
-    rows = []
-    for r in runs:
-        extract, audit = extracts.get(r.run_id), audits.get(r.run_id, {})
-        rows.append(score_row(r, schemas[r.question_id], extract, audit))
+    found = ((r, extracts.get(r.run_id), audits.get(r.run_id, {})) for r in runs)
+    rows = [score_row(r, schemas[r.question_id], x, a) for r, x, a in found]
     sql = [s.sql for r in runs for s in r.executed_sql if s.agent_written]
     bad = sum(not _statements(text) for text in sql)
     sys.stderr.write(f"sql unparsed: {bad} of {len(sql)} statements\n")

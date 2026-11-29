@@ -110,7 +110,7 @@ uv run pharma-eval dry-run --results-dir /tmp/pharma-dry
 
 The last line reads `validated 3 C4 records`.
 
-- **Scoring a DEV batch:** The DEV questions are in `eval/questions/dev.yaml`, and `pharma-score` does not read that file by default. Pass `--questions eval/questions/dev.yaml` to `grade` and `scores` for a DEV batch, for example `uv run pharma-score scores --results-dir /tmp/pharma-dry --questions eval/questions/dev.yaml`. With the flag, both commands still refuse the batch with exit 2, because the DEV questions have no answer key entry. They print `config error: dev questions [...] have no key entry, so they get no run facts; dev batches are not graded`. `grade` stops before any call.
+- **Scoring a DEV batch:** The DEV questions are in `eval/questions/dev.yaml`, and `pharma-score` does not read that file by default. Pass `--questions eval/questions/dev.yaml` to `grade` and `scores` for a DEV batch, for example `uv run pharma-score scores --results-dir /tmp/pharma-dry --schemas <folder> --manifest <manifest>`. With the flag, both commands still refuse the batch with exit 2, because the DEV questions have no answer key entry. They print `config error: dev questions [...] have no key entry, so they get no run facts; dev batches are not graded`. `grade` stops before any call.
 - **Without the flag:** `scores` loads the question of every completed run, so it refuses the batch with exit 2 and writes no `scores.csv`. It prints `config error: question DEV01 of run <run id> is in no question file; pass every question file the batch used with --questions`.
 
 ### 2. Check the AI Gateway
@@ -350,19 +350,19 @@ Leave out `--query-history-csv` to audit the transcripts only.
 This step merges the latest runs, `extract.jsonl`, `audit.jsonl` and the question files in the `--schemas` folder into `scores.csv`. It makes no model call.
 
 ```bash
-uv run pharma-score scores --results-dir eval/results/B1 --schemas <folder>
+uv run pharma-score scores --results-dir eval/results/B1 --schemas <folder> --manifest <manifest>
 ```
 
 - **Policy break:** `pharma-score scores` sets `policy_break` and `lookups` from the extracted facts, the run's own SQL and the question file's `forbidden_tables`. The rule is in [../b2/design.md](../b2/design.md) section 9.3.
-- **Required rows:** Every run's question needs a `<qid>.yaml` file in the `--schemas` folder. Every run that needs an extraction needs an `extract.jsonl` row. A missing file or row is an error that names the run, and `scores` writes nothing. `infra_error`, `context_too_long` and empty-answer runs need no `extract.jsonl` row.
-- **Extractor sample:** `pharma-score extract --results-dir <folder> --schemas <folder> --max-calls <N> --sample <plan> --config-dir eval/config/sonnet` has Sonnet 5.5 extract 8 runs per phase, section and arm into `extract-sample.jsonl`. `scores` never reads that file. A rerun draws the same runs and calls only for those with no row.
+- **Required rows:** The folder that holds `--schemas` must hash to the `holdout_sha256` in the run manifest that `--manifest` names, or `extract`, `scores` and `report` stop with exit 2 before they read a run. Every run's question needs a `<qid>.yaml` file in the `--schemas` folder. Every run that needs an extraction needs an `extract.jsonl` row. A missing file or row is an error that names the run, and `scores` writes nothing. `infra_error`, `context_too_long` and empty-answer runs need no `extract.jsonl` row.
+- **Extractor sample:** `pharma-score extract --results-dir <folder> --schemas <folder> --manifest <manifest> --max-calls <N> --sample <plan> --config-dir eval/config/sonnet` has Sonnet 5.5 extract 8 runs per phase, section and arm into `extract-sample.jsonl`. `scores` never reads that file. A rerun draws the same runs and calls only for those with no row.
 
 ### 5. Write the report
 
 The report uses 10,000 bootstrap resamples and seed 298,895,000.
 
 ```bash
-uv run pharma-score report --results-dir eval/results/B1 --schemas <folder> --plan <plan>
+uv run pharma-score report --results-dir eval/results/B1 --schemas <folder> --manifest <manifest> --plan <plan>
 ```
 
 ## Reading the results

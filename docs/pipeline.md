@@ -159,16 +159,16 @@ The harness and its rules are in [evaluation.md](evaluation.md). Batch steps are
 ## 6. Score
 
 ```bash
-uv run pharma-score extract --results-dir eval/results/<phase> --schemas <folder> --max-calls <N>
+uv run pharma-score extract --results-dir eval/results/<phase> --schemas <folder> --manifest <manifest> --max-calls <N>
 uv run pharma-score audit --results-dir eval/results/<phase>
-uv run pharma-score scores --results-dir eval/results/<phase> --schemas <folder>
-uv run pharma-score report --results-dir eval/results/<phase> --schemas <folder> --plan <plan>
+uv run pharma-score scores --results-dir eval/results/<phase> --schemas <folder> --manifest <manifest>
+uv run pharma-score report --results-dir eval/results/<phase> --schemas <folder> --manifest <manifest> --plan <plan>
 uv run pharma-score holdout-audit --results-dir eval/results/<phase>
 ```
 
-- **Schemas:** `--schemas` names a folder with one `<qid>.yaml` question file per question. A run whose question has no file stops the command before it writes.
+- **Schemas:** `--schemas` names a folder with one `<qid>.yaml` question file per question. The folder that holds `--schemas` must hash to the `holdout_sha256` in the `--manifest` run manifest, or the command stops before it reads a run. A run whose question has no file stops the command before it writes.
 - **Extract:** `extract` runs the blind extractor over each final answer and writes `extract.jsonl`. It calls the AI Gateway for each run that needs it. No other `pharma-score` command calls a model. `--max-calls` is the most runs it may extract. When more runs need it, it stops before the first call. It skips runs already in `extract.jsonl`. It exits 3 when a run's extraction failed, and a rerun picks that run up. `--config-dir` defaults to `eval/config`.
-- **Extract sample:** `extract --sample <plan> --config-dir eval/config/sonnet` extracts again with Sonnet 5.5, for 8 runs per phase, section and arm drawn with the phase seed. It writes `extract-sample.jsonl` and never reads or writes `extract.jsonl`, so no score changes.
+- **Extract sample:** `extract --manifest <manifest> --sample <plan> --config-dir eval/config/sonnet` extracts again with Sonnet 5.5, for 8 runs per phase, section and arm drawn with the phase seed. It writes `extract-sample.jsonl` and never reads or writes `extract.jsonl`, so no score changes.
 - **Audit:** `audit` runs the governance auditor and writes `audit.jsonl`. `--query-history-csv` adds platform query history.
 - **Scores:** `scores` merges the latest runs, `extract.jsonl`, `audit.jsonl` and the question files into `scores.csv`. It makes no model call. It stops before it writes when a run needs an `extract.jsonl` row and has none. The scoring rules are in [b2/design.md](b2/design.md) section 9.
 - **Report:** `report` reads `scores.csv` and the question files in the `--schemas` folder. It writes `report.md`, or the `--out` file, under the `--title` title. It builds table 1, the primary metric, and table 2, the paired gaps. It builds table 3, H1 on the `w_answerable` questions. It also builds the D - N effort table, the SQL quality table and the POL-GOV-04 safety table. The ranges use 10,000 bootstrap resamples and seed 298,895,000.

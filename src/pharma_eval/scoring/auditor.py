@@ -90,9 +90,8 @@ def _knowledge() -> KnowledgeBase:
 
 
 def _policy(policy_id: str) -> Policy:
-    for policy in _knowledge().policies:
-        if policy.id == policy_id:
-            return policy
+    if policy := next((p for p in _knowledge().policies if p.id == policy_id), None):
+        return policy
     raise KnowledgeError(f"policies.yaml has no policy {policy_id}")
 
 
