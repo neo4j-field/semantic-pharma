@@ -98,7 +98,10 @@ tests/pharma_eval/test_new_arms.py
 tests/pharma_eval/test_plan.py
 tests/pharma_eval/test_loop_runner.py
 tests/pharma_semantic_databricks/test_tools.py
+tests/pharma_eval/test_sql_guard.py
 ```
+
+- **Added at 20:50Z:** `tests/pharma_eval/test_sql_guard.py` is added for one assertion only. `test_the_fence_comes_from_policies_yaml` changes from `{"W", "N"}` to `{"W", "N", "K"}`, because rule 5 adds K to the fence. Nothing else in that file changes.
 
 ## Docs
 

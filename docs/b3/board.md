@@ -302,6 +302,10 @@ Totals at `43f99288`, from `wc -l`: `eval` source 8119 of 8330, tests 7450 of 77
   - **SHOULD 4:** The builder's report includes a one-time `compile_all` byte diff.
   - **Budget:** It cannot ride on `eval-budget-2`, which is already pushed, so it gets its own brief, `semantic-budget`. That sets source to the `b3` count plus 100. The estimate is now 230 lines.
   - **Next:** olliz re-looks at rev 3 before either builder starts.
+- 2026-11-29T20:50Z `new-arms` at `275d634f`: the review is APPROVED with one nit, fix before merge. The nit asks that the `KNOWLEDGE_OPEN_GAPS` comment and the module docstring say "the items a layer does not serve yet". CI run 46308384430 is red in two places:
+  - The Checks job fails on the waived ratio only.
+  - Tests 1 fails on `test_sql_guard.py::test_the_fence_comes_from_policies_yaml`, which asserts the fence arms are `{W, N}`. Rule 5 adds K, so that assertion is stale. It was a brief gap, because the file was outside the paths.
+  - **Ruling:** The lead adds `test_sql_guard.py` to the brief for that one assertion. The builder fixes it together with the nit, as the nit pass plus a return-check fix, not a counted round. The ratio becomes about 190/111, 1.71. A fresh reviewer gets only the nit, the assertion and the diff from `275d634f`.
 - 2026-11-29T20:46Z FOR TOQ, for olliz: two rulings on `new-arms` and `haiku-harness`.
   - **Ratio waiver:** `new-arms` at `275d634f` is CLEAN except the test ratio, which adds 189 test lines for 111 source lines, 1.70 against the 1.2 cap. The ask is a waiver at 1.70 under the same condition (C) as `uc-context`. It would merge alone, the `b3` push run would be red on the ratio line only, and a docs push after it would be fully green. The builder trimmed setup only and cut no assertion, as the brief says. The lead has it push as is for CI, and a fresh review starts now. The merge waits for this go.
   - **Counts:** `eval` source is 8472 to 8556, against a budget of 8557, and tests are within 7922. The size is +330/-73 lines.
