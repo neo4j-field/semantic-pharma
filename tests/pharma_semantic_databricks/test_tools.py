@@ -307,6 +307,7 @@ def test_failed_statement_is_recorded() -> None:
         ("uc_get_context", {"objects": ["a.b.c; DROP TABLE x"]}),
         ("uc_get_context", {"objects": ACCOUNT}),
         ("uc_get_context", {"objects": [1]}),
+        ("uc_get_context", {"objects": [ACCOUNT]}),
     ],
 )
 def test_bad_input_returns_an_error_without_sql(
@@ -462,5 +463,6 @@ def test_uc_context_is_a_frozen_dataclass() -> None:
     with pytest.raises(dataclasses.FrozenInstanceError):
         tools.UcContext((), (), (), False).joins = ()  # type: ignore[misc]
     capped = FakeExecutor(Rows(["obj"], [], truncated=True))
-    out = tools.DatabricksTools(capped).uc_get_context({"objects": [ACCOUNT]}, Ctx())
+    tagged = tools.DatabricksTools(capped, (), frozenset({"pharma_demo_core"}))
+    out = tagged.uc_get_context({"objects": [ACCOUNT]}, Ctx())
     assert out.result["truncated"] is True

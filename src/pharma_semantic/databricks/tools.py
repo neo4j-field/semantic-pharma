@@ -238,7 +238,8 @@ def context_sql(names: Sequence[str], domain_tags: Collection[str]) -> str:
     uc, col = "system.information_schema", f"{rel} column_name"
     con = "constraint_catalog constraint_schema constraint_name"
     f, p, v = _full(rel, "f."), _full(rel, "p."), _full(rel, "v.")
-    tags = ", ".join(sql_str(k) for k in sorted(domain_tags)) or "NULL"
+    if not (tags := ", ".join(sql_str(k) for k in sorted(domain_tags))):
+        raise ToolInputError("no data product domain tags are configured")
     rows += [
         f"SELECT DISTINCT NULL, 'join', CONCAT({_full(col, 'f.')}, ' = ', "
         f"{_full(col, 'p.')}), NULL, NULL, NULL, 0 FROM {uc}.referential_constraints r "
@@ -502,8 +503,10 @@ def configure(
 ) -> DatabricksTools:
     """Set the executor and data product domain tags that ``tool_handler`` uses."""
     global _configured
+    if not (products := load_knowledge().data_products):
+        raise ValueError("the knowledge layer holds no data products")
     names = ResourceNames.from_env()
-    tags = frozenset(domain_tag(p, names) for p in load_knowledge().data_products)
+    tags = frozenset(domain_tag(p, names) for p in products)
     _configured = DatabricksTools(executor, error_types, tags)
     return _configured
 

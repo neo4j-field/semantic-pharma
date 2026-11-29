@@ -196,6 +196,7 @@ ARM_D_FIXED_TOOL_SCHEMAS: dict[str, ToolSchema] = {
                 "objects": {
                     "type": "array",
                     "items": {"type": "string"},
+                    "minItems": 1,
                     "maxItems": MAX_CONTEXT_OBJECTS,
                     "description": "Full names, for example pharma_demo.core.account.",
                 }
