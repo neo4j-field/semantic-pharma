@@ -229,6 +229,38 @@ Figures per run are means over the 76 headline runs of each arm. Cost is the age
 | D | 80,817 | 21,612 |
 | N | 72,107 | 22,429 |
 
+### Context and cost
+
+The graph arm is faster because it takes fewer steps, not because it reads less. It reads the most metadata of any arm, and most of it arrives in one call at the start.
+
+| Per run, mean | W | D | N |
+|---|---|---|---|
+| Metadata the agent read, in characters | 10.9k | 20.8k | 29.3k |
+| SQL results the agent read, in characters | 11.4k | 10.1k | 6.9k |
+| Largest context the model saw, in tokens | 16.3k | 21.4k | 22.4k |
+| Output tokens | 3.8k | 3.6k | 3.2k |
+| Time waiting on the model | 43.2 s | 50.3 s | 34.1 s |
+| Time waiting on tools | 19.0 s | 31.2 s | 14.8 s |
+
+- **Graph arm:** Its `get_context` call returns about 23.7k characters of metadata at the first step. The agent then plans once and writes fewer SQL statements, and they rarely fail.
+- **Raw warehouse arm:** It reads the least metadata. It explores the tables one at a time, which takes more turns.
+- **Databricks arm:** It waits longest on tools. Its catalog functions and Genie calls are slower than the other arms' tools.
+
+The cost of a run splits into three parts at the Opus prices: new context written to the cache at $5 per million tokens, cached context read back at $0.20 per million, and output at $20 per million.
+
+| Cost per run | W | D | N |
+|---|---|---|---|
+| New context written | $0.081 | $0.108 | $0.112 |
+| Cached context read | $0.012 | $0.016 | $0.014 |
+| Output | $0.077 | $0.071 | $0.063 |
+| Total | $0.170 | $0.196 | $0.190 |
+
+- New context is about half of every arm's cost, so context size drives cost.
+- The graph arm's larger context costs more than its shorter output saves. The layers save time, not tokens.
+- These figures cover the agent model only. Warehouse compute, Genie, the graph database and the upkeep of each layer are not counted.
+
+These figures come from the per-step usage and tool result sizes in each run's raw log. The script is `context_size.py` (sha256 `fd1a214c…f9b4`) in `~/projects/neo4j-field/semantic-pharma-b2-scratch/cq19-out/`. It reads the tagged `eval/results/b2/` and drops CQ19. The cost split is computed from its token means and matches the measured cost per run.
+
 ## 4. How the layers were used
 
 The graph arm used its layer the same way on every run. The Databricks arm used Genie on about a third of its runs, and all of those runs were fully right. The raw warehouse arm found its way with three plain tools.
