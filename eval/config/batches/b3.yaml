@@ -23,3 +23,10 @@ stages:
   O2:
     - Bash(gh workflow run b3.yml --ref b3)
     - Bash(uv run python scripts/b2/*)
+# The live setup items scripts/live/ready.py checks, in this order.
+ready:
+  - host
+  - settings
+  - role_keys
+  - grants
+  - governance
