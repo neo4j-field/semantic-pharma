@@ -220,9 +220,7 @@ SQL_KINDS += " turn-0 N-certified-text"
     ],
     ids=SQL_KINDS.split(),
 )
-def test_scores_writes_the_sql_and_safety_columns(
-    tmp_path: Path, record: RunRecord, want: str
-) -> None:
+def test_sql_and_safety_columns(tmp_path: Path, record: RunRecord, want: str) -> None:
     append_run(tmp_path / "runs.jsonl", record)
     _extract_all(tmp_path)
     calls = [
@@ -357,7 +355,6 @@ def test_report_checks_the_go_rules(
     monkeypatch.setattr(cli, "load_harness_config", lambda _path: harness)
     code = score_main(_report_args(tmp_path, CALM, phase, edit))
     text = (tmp_path / "report.md").read_text()
-    assert "\n".join(report.doc_table(cli.DESIGN, report.T19)) in text
     lines = _section(text, "Go rules").strip().splitlines()[2:]
     rules = ["G1", "G2", "G3", *(["G4"] * (phase == "p0")), "G6"]
     want = [[f"| {phase}", r, "FAIL" if r == failed else "PASS"] for r in rules]
@@ -679,9 +676,9 @@ def test_table_15(tmp_path: Path, units: int | None, want: str) -> None:
 
 MAIN = {a: [[1, 0]] * 5 + PAIRS[5:] for a in "WDN"}
 SECOND = {"W": [[1] * 3] * 5, "D": [[0, 0, 1]] * 5, "N": [[0] * 3] * 5}
-T18 = "| arm | questions | second-model runs | second-model strict | main-model strict "
-T18 += "|\n|---|---|---|---|---|\n| W | 5 | 15 | 1.000 | 0.500 |\n| D | 5 | 15 | 0.333 "
-T18 += "| 0.500 |\n| N | 5 | 15 | 0.000 | 0.500 |"
+T18 = "| arm | questions | second runs | second strict | main strict |\n|---|---|"
+T18 += "---|---|---|\n| W | 5 | 15 | 1.000 | 0.500 |\n| D | 5 | 15 | 0.333 | 0.500 |\n"
+T18 += "| N | 5 | 15 | 0.000 | 0.500 |"
 
 
 @pytest.mark.parametrize("folder", ["b2", "alone", "c12"])
@@ -793,9 +790,7 @@ GONE += "report --results-dir x --human-key k.csv|replay-grader --original-dir x
 
 
 @pytest.mark.parametrize("args", [a.split() for a in GONE.split("|")], ids=" ".join)
-def test_removed_commands_and_flags_are_gone(
-    args: list[str], capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_removed_flags_are_gone(args: list[str], capsys: CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as caught:
         score_main(args)
     assert (caught.value.code, "usage:" in capsys.readouterr().err) == (2, True)

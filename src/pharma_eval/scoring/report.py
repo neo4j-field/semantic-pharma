@@ -33,8 +33,7 @@ on the questions whose question file says ``w_answerable: true``, descriptively.
 - Tables 22 and 23: D and N layer calls and turns to data; D runs by genie_ask use.
 - Table 16: per question its key_source spec facts, then the share of spec facts.
 - Tables 17 and 19: copied from the C-1 doc and from the design doc's table 19 lines.
-- Table 15: per fact type, how often the two extractions agree on the sampled runs.
-- Table 18: per arm, the second model's strict beside the main model's, same questions.
+- Tables 15 and 18: the two extractions' agreement; c12 strict beside this folder's.
 - D against N ends with [O-4] and table 24: items a platform cannot express, open gaps.
 - Disclosures: the policy break rate misses a run that computes, then declines.
 - Go rules: design 10.4's G1, G2, G3, G4 for p0 only, and G6. G5 is the leak scan.
@@ -86,6 +85,8 @@ W_ONLY += "is descriptive and outside Holm's correction."
 Rows = Sequence[Mapping[str, str]]
 Platforms = frozenset[Literal["databricks", "fabric"]]
 Value = Callable[[Mapping[str, str]], float]
+Means = tuple[list[str], dict[Arm, np.ndarray]]  # question ids, per arm their means
+Cells = Callable[[np.ndarray], list[Any]]
 MEASURES: dict[str, Value] = {"time (s)": lambda r: float(r["latency_s"])}
 MEASURES["turns"] = lambda r: float(r["model_turns"])
 MEASURES["cost per run"] = lambda r: float(r["cost_usd"]) + float(r["compute_usd"] or 0)
@@ -133,8 +134,7 @@ NO_SAMPLE = f"No {scores.SAMPLE_FILE}, so no second extraction to compare."
 C12 = "c12"  # the second-model phase; its results folder sits beside this one
 APART = "Apart from the hypotheses: a side comparison on the questions both models ran."
 NO_C12 = f"No {C12} scores beside this results folder, or this is the {C12} folder."
-T18_HEAD = ["arm", "questions", "second-model runs", "second-model strict"]
-T18_HEAD.append("main-model strict")
+T18_HEAD = ["arm", "questions", "second runs", "second strict", "main strict"]
 
 
 @dataclass(frozen=True)
@@ -244,8 +244,7 @@ def table_24(listed: Path, parity: Path) -> list[str]:
 
 
 def table_15(d: Path, rows: Rows, tags: Mapping[str, Tags]) -> list[str]:
-    """Per fact type, the run and fact pairs of the scored runs with a row in both
-    extract files, and the share whose fact holds under both or under neither."""
+    """Per fact type, the pairs of runs in both files, and the share that agree."""
     lines = ["", "## Table 15: extractor agreement", ""]
     if not (path := d / scores.SAMPLE_FILE).exists():
         return [*lines, NO_SAMPLE]
@@ -274,9 +273,7 @@ def table_18(d: Path, rows: Rows) -> list[str]:
     return lines + _table(T18_HEAD, body)
 
 
-def _question_means(
-    rows: Rows, value: Value = lambda r: float(r["strict"])
-) -> tuple[list[str], dict[Arm, np.ndarray]]:
+def _question_means(rows: Rows, value: Value = lambda r: float(r["strict"])) -> Means:
     """The question ids and, per arm, each question's mean value in that order."""
     groups: dict[tuple[str, str], list[float]] = defaultdict(list)
     for row in rows:
@@ -370,9 +367,7 @@ def _closing(facts: Mapping[str, Sequence[Fact]], doc: Docs) -> list[str]:
     return [*lines, "## Table 19: deviations", "", *doc[1]]
 
 
-def _grouped(
-    groups: Mapping[str, np.ndarray], cells: Callable[[np.ndarray], list[Any]]
-) -> list[list[Any]]:
+def _grouped(groups: Mapping[str, np.ndarray], cells: Cells) -> list[list[Any]]:
     """Per grouping and value: the grouping, value, question count and cells(mask)."""
     body: list[list[Any]] = []
     for name, values in groups.items():
@@ -568,8 +563,7 @@ def go_rules(plan: Plan, d: Path, config: HarnessConfig) -> tuple[list[str], lis
     only: the mean cost a run, with the priced extraction usage, is at most $0.37.
     G6: every attempt records the manifest's hash.
     """
-    records = read_runs(runs_file := d / "runs.jsonl")
-    finished = finished_ids(runs_file)
+    records, finished = read_runs(path := d / "runs.jsonl"), finished_ids(path)
     extracts = scores.read_extracts(d / "extract.jsonl")
     priced = {i: cost_usd(e.usage, config.prices) for i, e in extracts.items()}
     asked = list(questions([*plan.questions, *plan.holdout_questions]).values())
@@ -577,8 +571,7 @@ def go_rules(plan: Plan, d: Path, config: HarnessConfig) -> tuple[list[str], lis
     body: list[list[str]] = []
     for phase in (p for p in plan.phases if any(r.batch == p.name for r in records)):
         tried = [r for r in records if r.batch == phase.name]
-        planned = planned_runs(phase, asked)
-        runs = scores.latest_runs(tried)
+        planned, runs = planned_runs(phase, asked), scores.latest_runs(tried)
         unfinished = [s.run_id for s in planned if s.run_id not in finished]
         need = [r.run_id for r in runs if scores.needs_extract(r)]
         bare = [i for i in need if i not in extracts]

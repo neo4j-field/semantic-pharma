@@ -9,9 +9,8 @@ pharma-score holdout-audit --results-dir eval/results/B1
 
 extract calls the AI Gateway once per run that needs it; nothing else calls a model.
 The schemas folder holds one ``<qid>.yaml`` question file per question.
-report also reads docs/b2/design.md, docs/b2/c1-rescore.md, the parity files,
-extract-sample.jsonl and ../c12/scores.csv. It exits 1 when a go rule fails, after
-it writes the whole report.
+report also reads the design and C-1 docs, the parity files, extract-sample.jsonl and
+../c12/scores.csv. It exits 1 when a go rule fails, after it writes the whole report.
 """
 
 from __future__ import annotations
@@ -69,8 +68,7 @@ def cmd_extract(args: argparse.Namespace) -> int:
     if len(todo) > (cap := args.max_calls):
         raise ConfigError(f"{len(todo)} runs to extract, more than --max-calls {cap}")
     harness = load_harness_config(args.config_dir / "harness.yaml")
-    llm, scrubber = _messages_client(harness), Scrubber.load(SCRUB)
-    failed = 0
+    llm, scrubber, failed = _messages_client(harness), Scrubber.load(SCRUB), 0
     with out_path.open("a", encoding="utf-8") as handle:
         for record in todo:
             scrub = scrubber.for_resources(scoring_files._run_resources(d, record))

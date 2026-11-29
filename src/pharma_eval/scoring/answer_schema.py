@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from pharma_eval.agent.config import ConfigError
 
@@ -23,26 +23,20 @@ KeyValue = bool | int | float | str | date | list[str | int | float | date]
 FactType = Literal["value", "set", "ranked_list", "boolean"]
 
 
-class Abs(BaseModel):
+class Abs(BaseModel, frozen=True, extra="forbid"):
     """A numeric value holds within this absolute distance of its key."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
 
     abs: float = Field(ge=0)
 
 
-class Rel(BaseModel):
+class Rel(BaseModel, frozen=True, extra="forbid"):
     """A numeric value holds within this share of its key's size."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
 
     rel: float = Field(ge=0)
 
 
-class Fact(BaseModel):
+class Fact(BaseModel, frozen=True):
     """One fact of the answer schema, with its key."""
-
-    model_config = ConfigDict(frozen=True)
 
     name: str
     type: FactType
@@ -56,10 +50,8 @@ class Fact(BaseModel):
     policy_cite: str | None = None
 
 
-class AnswerSchema(BaseModel):
+class AnswerSchema(BaseModel, frozen=True):
     """A question's facts and the tables a run must not read."""
-
-    model_config = ConfigDict(frozen=True)
 
     answer_schema: tuple[Fact, ...]
     forbidden_tables: tuple[str, ...]

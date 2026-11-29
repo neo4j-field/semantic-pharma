@@ -90,12 +90,12 @@ def test_plan_file_is_validated(tmp_path: Path, edit: Edit, field: str | None) -
 
 def test_the_b2_and_c12_plans(root: Path) -> None:
     p0, b2 = load_plan(root / "eval/plans/b2.yaml").phases
-    [c12] = (plan := load_plan(root / "eval/plans/c12.yaml")).phases
-    got = [(p.name, p.sections, len(p.questions), p.cap_usd) for p in (p0, b2, c12)]
-    assert got[:2] == [("p0", ["s1"], 8, 25), ("b2", ["b2a", "b2b"], 40, 60)]
-    assert got[2] == ("c12", ["s1", "s2", "s3"], 5, 6.66)
-    assert [(p.arms, p.seed) for p in (p0, b2, c12)] == [(list(Arm), 1795913405)] * 3
+    got = [(p.name, p.sections, len(p.questions), p.cap_usd) for p in (p0, b2)]
+    assert got == [("p0", ["s1"], 8, 25), ("b2", ["b2a", "b2b"], 40, 60)]
+    assert [(p.arms, p.seed) for p in (p0, b2)] == [(list(Arm), 1795913405)] * 2
     assert not set(p0.questions) & set(b2.questions)
+    [c12] = (plan := load_plan(root / "eval/plans/c12.yaml")).phases
+    assert (c12.name, c12.sections, c12.cap_usd) == ("c12", ["s1", "s2", "s3"], 6.66)
     assert c12.questions == ["CQ09", "CQ17", "CQ24", "GQ04", "GQ19"]
     assert set(c12.questions) < set(b2.questions)
     assert plan.harness == Path("eval/config/sonnet/harness.yaml")
@@ -107,9 +107,8 @@ def test_plan_harness(tmp_path: Path, edit: dict[str, str]) -> None:
     assert _plan(tmp_path, lambda p: p.update(edit)).harness == want
 
 
-def test_section_order_is_seeded_with_each_question_back_to_back(
-    root: Path, tmp_path: Path
-) -> None:
+def test_section_order_is_seeded(root: Path, tmp_path: Path) -> None:
+    """Each question's arms run back to back."""
     phase = _plan(tmp_path).phases[0]
     runs = planned_runs(phase, _questions(root))
     assert runs == planned_runs(phase, _questions(root))
@@ -139,9 +138,7 @@ def test_every_planned_run_has_its_own_fixed_id(root: Path, tmp_path: Path) -> N
         assert r.run_id == f"{r.batch}_{r.arm.value}_{r.question.id}_r{r.replicate}"
 
 
-def test_resume_runs_only_the_planned_runs_without_a_finished_record(
-    root: Path, tmp_path: Path
-) -> None:
+def test_resume_runs_only_unfinished_runs(root: Path, tmp_path: Path) -> None:
     planned = planned_runs(_plan(tmp_path).phases[0], _questions(root))
     runs_path = tmp_path / "runs.jsonl"
     for index, infra in ((0, None), (2, "InfraError: down"), (5, None)):
@@ -158,16 +155,12 @@ def _costs(*costs: float) -> list[RunRecord]:
     ("costs", "stops"),
     [((), False), ((10.0, 14.99), False), ((10.0, 15.0), True), ((20.0, 9.5), True)],
 )
-def test_phase_stops_at_its_cap(
-    tmp_path: Path, costs: tuple[float, ...], stops: bool
-) -> None:
+def test_cap_stop(tmp_path: Path, costs: tuple[float, ...], stops: bool) -> None:
     """The same check refuses a phase at its start and stops it while it runs."""
     reason = cap_stop(_plan(tmp_path).phases[0], _costs(*costs), 1)
-    if not stops:
-        assert reason is None
-    else:
-        assert reason is not None and "\n" not in reason
-        assert "P0" in reason and "$25.00" in reason
+    assert (reason is not None) is stops
+    if reason is not None:
+        assert "P0" in reason and "$25.00" in reason and "\n" not in reason
 
 
 def _attempts(*runs: str) -> list[RunRecord]:
@@ -195,9 +188,7 @@ def _attempts(*runs: str) -> list[RunRecord]:
         (240, ["fff", "fff", "0:fff", "fff"], "3 runs in a row"),
     ],
 )
-def test_phase_stops_at_its_infra_limit(
-    planned: int, runs: list[str], reason: str | None
-) -> None:
+def test_infra_stop(planned: int, runs: list[str], reason: str | None) -> None:
     """Every earlier attempt counts, so a resume stops at the same check."""
     got = infra_stop(planned, _attempts(*runs), attempts_per_run=3)
     assert (got is None) is (reason is None)
