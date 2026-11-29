@@ -129,19 +129,19 @@ Every critical and high gap, setup defect and question defect is fixed or droppe
 
 ### Phase 2: Reviews, in parallel
 
-**Status:** In progress. 2a is frozen at 2ac99f4, with no critical or high gap. 2b is done, with its findings in [b2-pretag-findings.md](b2-pretag-findings.md). 2c is done.
+**Status:** Complete. 2a is frozen at 2ac99f4, with no critical or high gap. 2b and 2c are done, with their findings in [b2-pretag-findings.md](b2-pretag-findings.md). 2d did not run, by the user's choice.
 
 **Checklist:**
-- [ ] **2a, gaps (toq and subagents):** They rank the existing `OPEN_GAPS`, the 22:16Z deferred pairs and the pilot failures as critical, high, medium or low. Each item gets a one-line reason drawn from non-sealed sources. toq commits the list to `docs/plans/b2-pretag-gaps.md` on main, and it is frozen there.
-- [ ] **2b, setup (one toq subagent, read-only):** It checks the areas under "Where to look". It writes findings with a severity and a file pointer.
-- [ ] **2c, questions (seq):** It reviews all 48 questions. It writes full findings in the review folder. It sends its list of ids, classes, severities and verdicts only after the 2a list is committed.
+- [x] **2a, gaps (toq and subagents):** They rank the existing `OPEN_GAPS`, the 22:16Z deferred pairs and the pilot failures as critical, high, medium or low. Each item gets a one-line reason drawn from non-sealed sources. toq commits the list to `docs/plans/b2-pretag-gaps.md` on main, and it is frozen there.
+- [x] **2b, setup (one toq subagent, read-only):** It checks the areas under "Where to look". It writes findings with a severity and a file pointer.
+- [x] **2c, questions (seq):** It reviews all 48 questions. It writes full findings in the review folder. It sends its list of ids, classes, severities and verdicts only after the 2a list is committed.
 - [ ] **2d, Codex [user, optional]:** Codex reviews the Claude-written questions through the new `review` task. Its findings go to the review folder, and the lead collects the id list after the 2a list is committed.
 
 **Done when:** The 2a list is committed, every review has handed in its list, and no review has spent more than 2 hours.
 
 ### Phase 3: Rule
 
-**Status:** In progress.
+**Status:** Complete. Every item has a ruling.
 
 **Rulings so far:** The time labels below are as daz sent them, and they ran ahead of the clock. The real send times were about 01:37Z to 01:42Z. The b2 audit log has the true times.
 - **01:50Z, CQ04:** seq found a G5 leak through shared knowledge that predates B2 authoring. CQ04 is dropped blind in the fix round, and that is 1 of 6 drops. GQ11 is a data value and stays.
@@ -160,35 +160,35 @@ Every critical and high gap, setup defect and question defect is fixed or droppe
 - **Backlog:** The 6 gaps in `b2-pretag-gaps.md` are medium or low, so they wait until after the runs. So do S-8, S-10 and S-11, and the leak scan skipping dropped questions.
 
 **Checklist:**
-- [ ] daz rules on each critical or high gap and setup item, settled with toq.
-- [ ] daz alone rules on each critical or high question item, from the id, the class and the verdict.
-- [ ] Hard limits go to b2-refinements.md section 8 for the user.
-- [ ] Every medium and low item goes to the post-run backlog in this file.
+- [x] daz rules on each critical or high gap and setup item, settled with toq.
+- [x] daz alone rules on each critical or high question item, from the id, the class and the verdict.
+- [x] Hard limits go to b2-refinements.md section 8 for the user.
+- [x] Every medium and low item goes to the post-run backlog in this file.
 
 **Done when:** Every item has a ruling. If none is critical or high, skip to Phase 6.
 
 ### Phase 4: Fix
 
-**Status:** Pending.
+**Status:** In progress. There are no gap fixes. The question fixes are done. The three S branches are building on b2 as of 02:08Z: `s-score-normalize`, `s-section-scope` and `s-prompt-shape`.
 
 **Checklist:**
-- [ ] The lead briefs one builder branch per arm for the gap fixes, through its normal build and review flow, with CI green. Each brief cites its item in the frozen gap list.
+- [x] Not needed: the lead briefs one builder branch per arm for the gap fixes, through its normal build and review flow, with CI green. Each brief cites its item in the frozen gap list.
 - [ ] The lead fixes setup defects through its normal flow.
-- [ ] The authors reword questions with the keys unchanged, or the lead drops them blind. Each reworded question passes the validator.
+- [x] The authors reword questions with the keys unchanged, or the lead drops them blind. Each reworded question passes the validator.
 
 **Done when:** Every fix is merged on b2, CI is green and the drop limits hold.
 
 ### Phase 5: Recheck and reseal
 
-**Status:** Pending.
+**Status:** In progress. At 02:11Z, the one live run of `deploy_layers.py` repeated the C-7 deploy on unchanged inputs, under daz's 01:57Z ruling. No layer changed, so there was no governance compile and no Aura reset. The key check gave 45 of 47, with only CQ18 and GQ20 failing and the slowest query at 29.1 s. The reseal holds 39 scored and 8 dev questions. The new holdout hash is `ad043de4…7ee612d12d`, which replaces the C-5 hash. seq is checking the new seal and the applied rewords.
 
 **Checklist:**
 - [ ] If any layer or shared knowledge changed:
   - Run `deploy_layers.py` once.
   - Rerun the governance compile in KIT, and check that its snapshot matches the committed `snapshot.json`.
   - Reset Aura once.
-- [ ] Run the live key check once. It must give 46 of 48, with only CQ18 and GQ20 failing on POL-IC-03 as in BLK-26, and no question slower than O-3's 30 s budget. A dropped question comes off both counts.
-- [ ] The lead reseals and records the new hash in the audit log.
+- [x] Run the live key check once. It must give 46 of 48, with only CQ18 and GQ20 failing on POL-IC-03 as in BLK-26, and no question slower than O-3's 30 s budget. A dropped question comes off both counts.
+- [x] The lead reseals and records the new hash in the audit log.
 - [ ] Table 19 gets three lines:
   - the reopening of C-5 and C-7, with the new hash;
   - that the gap fixes came only from non-sealed sources;
