@@ -2,7 +2,8 @@
 
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
-| (none open) | | | | | | |
+| wp/r-extract-sample | R, B-9 | docs/b2/briefs/r-extract-sample.md | src/pharma_eval/scoring/, eval/config/sonnet/harness.yaml, docs/pipeline.md, docs/runbooks/eval-and-teardown.md | building, 00:37Z | | 0 |
+| wp/r-plan-harness | R, C-12 | docs/b2/briefs/r-plan-harness.md | src/pharma_eval/agent/plan.py, src/pharma_eval/agent/cli.py, src/pharma_eval/bench.py | building, 00:38Z | | 0 |
 
 **Live:** 00:33:24Z: C-5 sealed at 00:31:55Z and Phase 5 is Complete. Phase 6 started, and C-7 runs `scripts/live/deploy_layers.py` once the b2 tip is green. Tables 15 and 18 go to Track R before the tag. Earlier: BLK-29 closed at 23:33:04Z and BLK-30 at 23:37:55Z. The BLK-26 ic_goal check passed at 23:38Z. The C-4 pilot run started at 23:38:24Z and exited 2 at once, because the arm D guard found no deployed governance compile in this tree. It spent $0. This is a stop, logged as BLK-31, with no retry. BLK-31 closed at 23:43:11Z after the operator compiled the layer. The pilot run started again at 23:43:11Z and ended at 00:16Z with all 24 runs ok, at $5.02. C-4 is done at 00:23:38Z: scoring passed the go rules, only P3 fires, and BLK-26 is closed. The pilot revision batch is running: the Claude `question-author` on CQ02, CQ12 and CQ21, and Codex revision run 4 on GQ19. C-5 seals after it, and nothing else waits on the operator.
 
