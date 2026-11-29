@@ -480,8 +480,18 @@ def test_the_launcher_takes_its_values_from_the_config(
     copy = _load_copy("launch", root, monkeypatch)
     cfg = batch_config.load(root / CONFIG)
     records = copy.ROOT / cfg.records
-    got = (copy.BRANCH, copy.LEAD_TMUX, copy.WATCHER_TMUX, copy.WP, copy.STATE,
-           copy.PERSONA, copy.APPROVAL, copy.BOARD, copy.AUDIT, copy.BLOCKED)
+    got = (
+        copy.BRANCH,
+        copy.LEAD_TMUX,
+        copy.WATCHER_TMUX,
+        copy.WP,
+        copy.STATE,
+        copy.PERSONA,
+        copy.APPROVAL,
+        copy.BOARD,
+        copy.AUDIT,
+        copy.BLOCKED,
+    )
     assert got == (
         cfg.branch, cfg.lead_tmux, cfg.watcher_tmux, cfg.worktrees,
         copy.ROOT / cfg.state, copy.ROOT / cfg.persona, copy.ROOT / cfg.approval,
@@ -497,7 +507,10 @@ def test_the_watcher_takes_its_values_from_the_config(
     cfg = batch_config.load(root / CONFIG)
     got = (copy.SCRATCH, copy.CODEX_LOGS, copy.STATE, copy.LEAD_TMUX)
     assert got == (
-        cfg.scratch, cfg.sealed / "codex-logs", copy.ROOT / cfg.state, cfg.lead_tmux
+        cfg.scratch,
+        cfg.sealed / "codex-logs",
+        copy.ROOT / cfg.state,
+        cfg.lead_tmux,
     )
 
 
