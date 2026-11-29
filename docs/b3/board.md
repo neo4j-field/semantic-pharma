@@ -21,11 +21,13 @@ Totals after `drift-sections`, about 8196 `eval` source and 7536 tests, from the
 
 Totals at `43f99288`, from `wc -l`: `eval` source 8119 of 8330, tests 7450 of 7790. After the pair, about 8152 and 7480. After the `3579801b` pair, which added +42 source and +44 test lines in `eval`, about 8194 and 7524, with about 136 and 266 lines of headroom.
 
-**What is left, 20:40Z:**
+**What is left, 20:57Z:**
 - **Merged:** `eval-budget-2`, the three metric branches, `stage-mypy-1`, `semantic-budget` (`c659f5e2`) and `uc-context` (`5fce34a9`, alone, under condition (C)).
-- **In flight:** `new-arms` is building under rule 8, cut to 5 arms by rev 10, with olliz's MUSTs.
-- **Next:** The `haiku-harness` brief goes to olliz for a quick look. Its builder starts after `new-arms` merges, before 01:00Z, because both own `config.py` and `runner.py`.
-- **Held:** `knowledge-gaps`, backlog 19, moves into the tuned layer plan, with its redeploy After B3. `eval-budget-3` is not needed.
+- **In flight:** `new-arms` at `4334031f` is approved, and its CI shards are green. It waits only for olliz's 1.71 ratio waiver.
+- **Next:** The `haiku-harness` brief waits for olliz's quick look and for the `eval` budget ask from 20:46Z. Its builder starts after `new-arms` merges, before 01:00Z, because both own `config.py` and `runner.py`.
+- **Held:** `knowledge-gaps`, backlog 19, moves into the tuned layer plan, with its redeploy After B3. `eval-budget-3` is likely needed for `haiku-harness`, which waits for olliz's numbers.
+- **Planned, not tonight:** "Next session, first item: the direct Anthropic API", which toq added in `1815759a`, waits for the user's go. No brief is written and no builder starts tonight.
+- **Next plan pass:** When `new-arms` merges, the lead ticks its item and updates the cheat sheet, in one edit. That edit sets the As of line, the O4 row, and the `new-arms` and Haiku harness rows. It also adds a step row for the direct API item with State "Planned, waits on the user's go", as toq asked at 20:57Z. The lead tells toq the plan hash changed.
 - **Done:** Backlog 33, the B2 numbers, is in `docs/b3/b2-diagnosis.md` under "B2 numbers on `b3`". toq deleted `b2-records/scoring/` at 20:36Z.
 - **Clean stop (toq, 19:22Z, replaces 19:20Z):** The offline time is about 03:00Z on 2026-11-30. New builders may start until 01:00Z, and fix rounds until 02:00Z. 02:00Z to 03:00Z is the stage-end full run and the stage file. A builder still out at a cutoff commits, pushes and stops.
 - **Next, in plan order:** `uc-context`, the design file, the pre-registration draft, the harness code briefs for the new arms, then the open backlog fixes. The question pool starts only if the author and key-check runs can be committed before 02:00Z. Otherwise the whole pool waits for the next session.
