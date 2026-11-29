@@ -106,6 +106,7 @@ RUNS = {
 }
 DONE_ROW = {"run_id": "B1_W_Q1_r3", "values": {}, "failed": [], "calls": 1}
 DONE_ROW["usage"] = asdict(FAKE_USAGE)
+IDS = "new run,has row,E1 run,skipped,max-calls,under cap,at cap,crosses cap,old rows"
 
 
 @pytest.mark.parametrize(
@@ -121,7 +122,7 @@ DONE_ROW["usage"] = asdict(FAKE_USAGE)
         (["e1", "new"], [GOOD, GOOD], 2, 0.205, EXIT_CAP, ["e1"], 1),
         (["done", "new"], [GOOD], 1, 0.205, EXIT_CAP, ["done"], 0),
     ],
-    ids="new,has row,E1,skips,max-calls,under cap,at cap,crosses,old rows".split(","),
+    ids=IDS.split(","),
 )
 def test_extract_writes_one_row_per_run(  # noqa: PLR0913, PLR0917
     root: Path,
