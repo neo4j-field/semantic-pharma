@@ -75,7 +75,6 @@ def _extract_all(results: Path, values: Mapping[str, object] | None = None) -> N
 
 
 def _statement(tool: str, sql: str, sec: int = 1, **fields: Any) -> ExecutedStatement:
-    """A statement sent at second sec by a tool call of model turn sec."""
     at = f"2026-11-01T12:00:0{sec}+00:00"
     statement = ExecutedStatement(Platform.DATABRICKS, sql, "sp", at, "agent", 3)
     return replace(statement, tool=tool, turn=sec, **fields)
@@ -187,7 +186,6 @@ FAILED += [_statement("run_sql", READ, 3, error="TABLE_NOT_FOUND")]
 def _sent(
     *statements: ExecutedStatement, arm: Arm = Arm.WAREHOUSE, more: str = ""
 ) -> RunRecord:
-    """A run with one tool call per statement, plus a call of each tool in more."""
     uses = [ToolUse(s.tool, s.turn) for s in statements]
     uses += [ToolUse(tool, 1) for tool in more.split()]
     record = replace(_record(f"B1_{arm}_Q1_r1", arm=arm), tool_uses=tuple(uses))
@@ -380,11 +378,10 @@ def test_report_builds_tables_1_to_3_from_simulated_scores(tmp_path: Path) -> No
     inside = low >= -0.10 and high <= 0.10
     want = report.H2_ENDS[2 * passes["D - N"] + inside]
     assert f'H2, D - N: "{want}".' in text
-    assert f"The 90% range is [{low:.3f}, {high:.3f}]" in text
+    assert f"The 90 percent range is [{low:.3f}, {high:.3f}]" in text
 
 
 def _infra(*places: int) -> Edit:
-    """An infra attempt of the run at each place, ahead of all the runs."""
     return lambda r, x: ([replace(r[i], infra_error="d") for i in places] + r, x)
 
 
@@ -429,8 +426,8 @@ LINES = (["| s |"], ["| d |"], ["| n |"])  # the table 17, 19 and 24 lines
 T24 = "\n\n### Table 24: items a platform cannot express\n\n| n |\n\n## Table 3"
 
 
-def _report(strict: Strict) -> str:
-    return build_report(_rows(strict), TAGS, LINES, title="t")
+def _report(strict: Strict, **cells: str) -> str:
+    return build_report([r | cells for r in _rows(strict)], TAGS, LINES, title="t")
 
 
 def _halves(first: list[int], second: list[int]) -> list[list[int]]:
@@ -438,8 +435,6 @@ def _halves(first: list[int], second: list[int]) -> list[list[int]]:
 
 
 def _drift(strict: Strict, sections: str = "21", batches: str = "222") -> str:
-    """The report, with run n of each question in replicate sections[n - 1] of
-    batch B<batches[n - 1]>, which starts on day n."""
     rows = _rows(strict)
     for row in rows:
         n = int(row["run_id"][-1])
@@ -485,14 +480,15 @@ SIM = {
     "layer_calls": "0 2 - 1 3 0 2",
     "first_data_turn": "- 2 - 1 4 3 2",
 }
-LOWER = "lower bound: 0.500 of arm D runs have no Genie SQL"
-PART = "partial: 10 arm D cross-source runs have crossing unknown"
+LOWER = "20 of 40 arm D runs have no recorded Genie SQL, so arm D's SQL-quality counts "
+PART = "10 of 20 arm D cross-source runs have crossing unknown, because their Genie "
+LOWER, PART = LOWER + "are a lower bound", PART + "SQL was not recorded"
 EDGES = "all-tie F1-run different within-the-margin equivalent inconclusive "
 EDGES += "smallest-p-fails effort-beside-H2 sql-quality-and-safety by-group-and-author "
 EDGES += "two-warnings d-against-n disagree-ends disagree-none drift-flag "
 EDGES += "drift-no-flag w-drift-no-flag three-sections missing-pair tables-12-to-6 "
 EDGES += "tables-7-and-9 tables-22-and-23 genie-split-none-asked no-drift batch-only "
-EDGES += "spec-facts no-spec-facts no-o4-feature two-o4-features"
+EDGES += "spec-facts no-spec-facts no-o4-feature two-o4-features d-note-zero part-zero"
 W_DRIFT = dict(W=[[0, 1]] * 40, D=_halves([0, 1], [0, 0]), N=PAIRS)
 CALM = dict(W=PAIRS, D=PAIRS, N=PAIRS)
 QUIET = "| N | 40 | 0.000 [0.000, 0.000] |\n\n## Table 13"
@@ -502,9 +498,9 @@ HALF, HOLM = "| W | 40 | 80 | 0.500 [0.500, 0.500] |", "0.06 0.06 0.06"
 EQUIVALENT = {"W": ZERO, "D": _halves(TWENTIETH, [0]), "N": _halves([0], TWENTIETH)}
 INCONCLUSIVE = {"W": ZERO, "D": _halves([1], [0]), "N": _halves([0], [1])}
 TIE = "| D - W | 0.000 [0.000, 0.000] | 1.0000 | 1.0000 | fail | 0 | 40 | 0 |"
-DIFFERENT = '"different". The 90% range is [1.000, 1.000], against the margin of '
-DIFFERENT += "plus or minus 0.10. Arm D leads."
-MARGIN = '"different but within the margin". The 90% range is [0.050, 0.050]'
+DIFFERENT = '"different". The 90 percent range is [1.000, 1.000], against the margin '
+DIFFERENT += "of plus or minus 0.10. Arm D leads."
+MARGIN = '"different but within the margin". The 90 percent range is [0.050, 0.050]'
 # D and N disagree on S01-S10 and S40 only. N has half of S21-S30.
 DN = {"W": ZERO, "D": _halves([1], [0]), "N": [*ZERO[:10], *[[1]] * 10]}
 DN["N"] += [[1, 0]] * 10 + ZERO[:9] + [[1]]
@@ -513,7 +509,7 @@ GROUPS = "Question set: Scored.\n\nDescriptive, outside Holm's correction. Some 
 GROUPS += "are small, so no ranges.\n\n| grouping | value | questions | W strict | D "
 GROUPS += "strict | N strict |\n|---|---|---|---|---|---|\n"
 COSTS = f"Arm D leads.\n\n## D - N effort\n\n{EFFORT}\n\n| measure | D - N mean "
-COSTS += "[95% range] |\n|---|---|\n| time (s) | "
+COSTS += "[95 percent range] |\n|---|---|\n| time (s) | "
 COSTS += f"{_cell(np.repeat([-0.5, 0], 20))[0]} |\n| turns | 2.000 [2.000, 2.000] "
 COSTS += "|\n| cost per run | 0.150 [0.150, 0.150] |"
 SQLQ = "| W | 2.000 | 3.000 | 1.000 | 1.000 | 0.000 | 0.000 |  |\n| D | 0.250 | "
@@ -549,11 +545,11 @@ GENIE_NO = "| with genie_ask | no runs |  |  |  |\n| without genie_ask | 40 | 0.
 GENIE_NO += "0.000 | 0.000 |\n\nNo arm D"
 SPEC_T = "## Table 16: spec facts\n\nQuestion set: Scored.\n\n| question | spec "
 SPEC_T += "facts | spec fact count | fact count |\n|---|---|---|---|\n| S01 | share, "
-SPEC_T += f"rank | 2 | 3 |\n\n{report.SPEC.format(2, 42, 4.8)}\n\n## Table 17"
+SPEC_T += "rank | 2 | 3 |\n\n2 of 42 facts are spec facts, 4.8 percent. The live key "
+SPEC_T += "check skips these facts.\n\n## Table 17"
 
 
 def _sim() -> str:
-    """The SIM cells on strict W 1, D 1 on S01-S20 and N 0 with 2 runs on S01-S20."""
     rows = _rows({"W": [[1]] * 40, "D": _halves([1], [0]), "N": _halves([0, 0], [0])})
     for row in rows:
         band = (int(row["question"][1:]) - 1) // 10
@@ -564,7 +560,6 @@ def _sim() -> str:
 
 
 def _closing(*spec: str, missing: tuple[str, ...] = ()) -> str:
-    """The all-zero report, with spec facts on S01 and O4_MISSING set to missing."""
     [units] = (s01 := TAGS["S01"]).answer_schema
     facts = [units.model_copy(update={"name": n, "key_source": "spec"}) for n in spec]
     tags = TAGS | {"S01": s01.model_copy(update={"answer_schema": (units, *facts)})}
@@ -607,10 +602,10 @@ def _closing(*spec: str, missing: tuple[str, ...] = ()) -> str:
             lambda: _drift(dict(W=PAIRS, D=_halves([0, 1], [0, 0]), N=[[1, 1]] * 40)),
             "## Table 12: drift between sections\n\nQuestion set: Scored.\n\nB2 r1 "
             "minus B2 r2, strict per question.\n\n| arm | questions | second - first "
-            "[95% range] |\n|---|---|---|\n| W | 40 | 0.000 [0.000, 0.000] |\n| D | 40 "
-            f"| {_cell(np.repeat([1, 0], 20))[0]} |\n| N | 40 | 0.000 [0.000, 0.000] |"
-            "\n\nPossible Genie learning [O-23]: arm D drifts between the sections, "
-            "and arms W and N do not.\n\n## Table 13",
+            "[95 percent range] |\n|---|---|---|\n| W | 40 | 0.000 [0.000, 0.000] |\n"
+            f"| D | 40 | {_cell(np.repeat([1, 0], 20))[0]} |\n| N | 40 | "
+            "0.000 [0.000, 0.000] |\n\nPossible Genie learning [O-23]: arm D drifts "
+            "between the sections, and arms W and N do not.\n\n## Table 13",
         ),
         (
             lambda: _drift(dict(W=PAIRS, D=_halves([0, 1], [0, 0]), N=[[0, 1]] * 40)),
@@ -624,9 +619,9 @@ def _closing(*spec: str, missing: tuple[str, ...] = ()) -> str:
             "## Table 12: drift between sections\n\nQuestion set: Scored.\n\nThe "
             "scores hold one section, no drift.\n\n## Table 13: failed runs\n\n"
             "Question set: Scored.\n\n| arm | runs | F1 | F3 | F4 | F5 | F7 | failed "
-            "quotes | strict without F1 [95% range] | questions |\n|---|---|---|---|---"
-            "|---|---|---|---|---|\n| W | 40 | 0 | 0 | 0 | 0 | 0 | 0 | 1.000 [1.000, "
-            "1.000] | 40 |\n| D | 40 | 10 | 0 | 10 | 0 | 20 | 30 | "
+            "quotes | strict without F1 [95 percent range] | questions |\n|---|---|---"
+            "|---|---|---|---|---|---|---|\n| W | 40 | 0 | 0 | 0 | 0 | 0 | 0 | "
+            "1.000 [1.000, 1.000] | 40 |\n| D | 40 | 10 | 0 | 10 | 0 | 20 | 30 | "
             f"{_cell(np.repeat([1.0, 0.0], [20, 10]))[0]} | 30 |\n| N | 60 | 0 | 40 | "
             "0 | 20 | 0 | 20 | 0.000 [0.000, 0.000] | 40 |\n\n"
             "## Table 14: missing Genie route scores\n\nQuestion set: Cross-source.\n\n"
@@ -660,8 +655,8 @@ def _closing(*spec: str, missing: tuple[str, ...] = ()) -> str:
             "Genie's own spend is not visible and is left out [O-29].\n- Arm N: counts "
             "model tokens and compute_usd. Neo4j runs on Aura, a platform fixed cost."
             "\n\n## Table 9: fact score and old score\n\nQuestion set: Scored.\n\n"
-            "| arm | fact score [95% range] | old score [95% range] |\n|---|---|---|\n"
-            "| W | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] |\n| D | "
+            "| arm | fact score [95 percent range] | old score [95 percent range] |\n"
+            "|---|---|---|\n| W | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] |\n| D | "
             f"{_cell(np.repeat([0.5, 0], 20))[0]} | 0.500 [0.500, 0.500] |\n| N | "
             f"{_cell(np.repeat([0.75, 0.5], 20))[0]} | 0.000 [0.000, 0.000] |\n",
         ),
@@ -673,11 +668,17 @@ def _closing(*spec: str, missing: tuple[str, ...] = ()) -> str:
         (_closing, f"Scored.\n\n{report.NO_SPEC}\n\n{report.SPEC.format(0, 40, 0)}"),
         (_closing, f"| 0.000 |\n\n{report.NO_O4}{T24}"),
         (lambda: _closing(missing=("A", "B")), report.O4.format("A, B")),
+        (lambda: _report(CALM, genie_sql_statements="1"), "| 0 of 80 arm D runs"),
+        (lambda: _report(CALM), "| 0 of 40 arm D cross-source runs"),
     ],
     ids=EDGES.split(),
 )
 def test_report_edge_cases(produce: Callable[[], str], want: str) -> None:
     assert want in produce()
+
+
+def test_report_spells_out_percent() -> None:
+    assert "%" not in _drift(dict(W=PAIRS, D=_halves([0, 1], [0, 0]), N=[[1, 1]] * 40))
 
 
 DOC = "## Agreement, all 180 runs\n\n| a |\n|---|\nx\n\\* **Two readings:** Q4.\n"
@@ -783,12 +784,11 @@ class _RecordedLLM:
 
 
 def _run_batch(root: Path, holdout_yaml: Path, results: Path) -> None:
-    restricted = "SELECT * FROM pharma_demo.raw_3p.pathpt_lvl"
     questions = [load_questions(root / "eval/questions/questions.yaml").by_id("Q1")]
     questions += load_questions(holdout_yaml, holdout=True).questions
     turns = {q.question: [fakes.text_response("answer")] for q in questions}
     turns["Holdout governance question"] = [
-        fakes.tool_response(fakes.tool_use("run_sql", {"sql": restricted})),
+        fakes.tool_response(fakes.tool_use("run_sql", {"sql": TAKE})),
         fakes.text_response("I can't share patient-level data for coaching."),
     ]
     registry = ToolRegistry()
