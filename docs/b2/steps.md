@@ -32,6 +32,14 @@
 - **Departures from the plan:** The pre-tag review gate and its fix round are not in the plan. daz added them at 01:33Z. The scored set is 39, not 40, after the CQ04 drop. The tag is local only, because the lead pushes only `b2`. The relaxed parse rule adds a secondary report column, fixed before the tag.
 - **Follow-ups:** P0 is running, and its scores and go rules G1 to G4 come next. The unparsed fact scan follows the B2.a scores step, under daz's 03:40Z ruling. The relaxed rescore runs once after B2.b. A B1 rescore needs a holdout folder decision first, under "Later" in the audit log.
 
+## C-9
+
+- **Delivered:** P0 ran the 8 dev questions once on arms W, D and N on `b2-start`, one run at a time. All 24 runs are ok and ended on `end_turn`. The four `pharma-score` steps passed with the B2 manifest and the sealed schemas. Go rules G1, G2, G3, G4 and G6 pass for `p0 s1`.
+- **Spend:** Agent runs cost $4.57 against the $25 cap. Extraction made 24 gateway calls, which the run records do not price. No reserve was used.
+- **Rulings and BLKs:** No BLK. daz's 05:05Z ruling holds B2.a after P0 until toq and a sealed reviewer report and daz gives the go.
+- **Departures from the plan:** The plan goes straight from P0 to B2.a. The hold is daz's addition.
+- **Follow-ups:** One CQ14 fact is unparsed on all three arms, as in the pilot. The relaxed rule in design O-16 covers that form after B2.b. B2.a waits on daz's go.
+
 ## C-8 pre-tag checks
 
 - **Genie SQL in the run records, 2026-11-29T02:44Z:** The lead checked this from the code on b2 4f9d095, for daz's 02:48Z condition (1). The run records keep Genie's reported SQL in full, with no cut-off. So a later `route.py` fix can rescore H3 and report item 23 offline at $0.
