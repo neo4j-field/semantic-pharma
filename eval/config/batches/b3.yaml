@@ -1,0 +1,19 @@
+# The B3 batch, read by scripts/b2/batch_config.py. Folders are absolute and
+# written with ~. state, records, persona, approval and plan are relative to
+# tree. results is left out, so it defaults to <scratch>/results.
+name: b3
+branch: b3
+tree: ~/projects/neo4j-field/semantic-pharma-b3
+worktrees: ~/projects/neo4j-field/semantic-pharma-b3-wp
+scratch: ~/projects/neo4j-field/semantic-pharma-b3-scratch
+sealed: ~/projects/neo4j-field/semantic-pharma-b3-sealed
+lead_tmux: b3-lead
+watcher_tmux: b3-watcher
+state: runs-local/b3
+records: docs/b3
+persona: .claude/personas/lead.md
+approval: docs/b3/approval.md
+plan: docs/plans/b3-plan.md
+modules:
+  - pharma_eval.bench
+  - pharma_eval.scoring
