@@ -11,8 +11,9 @@ A statement is a certified query use when its tree, with identifiers case-folded
 equals a certified ``.sql`` file's tree, where each parameter matches any literal.
 A call to the UC function named after the file is a use too, and every other
 table that statement names is a read of its own. A use reads every table in its
-file. Route recall is the share of tables of record read, or None
-when the key lists none. Decoy use is whether any decoy was read. The crossing
+file. A read of a metric view also reads the tables its committed spec's source names.
+Route recall is the share of tables of record read, or None when the key lists none.
+Decoy use is whether any decoy was read. The crossing
 label is the first that fits: "unknown" when Genie reported no SQL, "certified
 only", "certified plus SQL", "one federated query", "several queries", "did not
 cross". A run whose Genie SQL is missing gets no recall and no decoy use.
@@ -33,6 +34,7 @@ from pharma_eval.agent.config import ConfigError
 from pharma_eval.records import Arm, ExecutedStatement, ToolUse
 from pharma_eval.scoring.auditor import AuditPolicy
 from pharma_eval.scoring.compare import _statements, _uses
+from pharma_semantic.databricks.metric_specs import _specs
 from pharma_semantic.shared.knowledge import REPO_KNOWLEDGE_DIR
 from pharma_semantic.shared.tool_contract import Platform
 from pharma_settings.resources import DEFAULT_NAMES
@@ -40,6 +42,7 @@ from pharma_settings.resources import DEFAULT_NAMES
 CERTIFIED_DIR = REPO_KNOWLEDGE_DIR.parent / "certified"
 CATALOGS = {Platform.DATABRICKS: DEFAULT_NAMES.data_catalog}
 CATALOGS[Platform.FABRIC] = DEFAULT_NAMES.foreign_catalog
+METRIC_VIEWS = f"{DEFAULT_NAMES.semantic_catalog}.metrics"
 
 
 class RouteKey(BaseModel, frozen=True):
@@ -105,6 +108,15 @@ def _certified() -> tuple[_Certified, ...]:
         tables = _tables(tree, Platform.DATABRICKS)
         found.append(_Certified(path.stem.casefold(), tree.transform(_fold_id), tables))
     return tuple(found)
+
+
+@cache
+def _view_sources() -> dict[str, frozenset[str]]:
+    """Each metric view's name and the tables its spec's source reads. The as-of
+    date only sets a date literal in a source, so any date gives the same tables."""
+    specs = _specs("2000-01-01").items()
+    sources = {f"{METRIC_VIEWS}.{name}": _statements(s.source) for name, s in specs}
+    return {v: _tables(tree, Platform.DATABRICKS) for v, [tree] in sources.items()}
 
 
 def _same(pattern: object, node: object) -> bool:
@@ -198,6 +210,7 @@ def route_score(
     reads = [r for s in statements if s.agent_written for r in _reads(s)]
     used, other = [t for c, _ in reads for t in c], [tables for _, tables in reads]
     read = frozenset().union(*used, *other)
+    read = read.union(*(_view_sources().get(t, ()) for t in read))
     record = [t for tables in route_key.tables_of_record.values() for t in tables]
     recall = sum(t in read for t in record) / len(record) if record else None
     decoy = bool(read & set(route_key.decoy_tables)) if record else None
