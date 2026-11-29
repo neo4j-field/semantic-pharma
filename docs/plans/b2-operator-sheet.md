@@ -6,7 +6,7 @@ daz refreshes this sheet at each stage break. The full steps are in the [runbook
 
 ## Cheat sheet: stages and steps
 
-As of 2026-11-29 02:58Z, b2 at 5e47011. The source is `docs/plans/fix-benchmarking-plan.md` on b2, the step notes in `docs/b2/steps.md`, `docs/b2/audit-log.md` for entries newer than the plan's status line, and section 8 of `docs/plans/b2-refinements.md` on main for operator rulings not yet on b2.
+As of 2026-11-29 03:24Z, b2 at 60ae002. The source is `docs/plans/fix-benchmarking-plan.md` on b2, the step notes in `docs/b2/steps.md`, `docs/b2/audit-log.md` for entries newer than the plan's status line, and section 8 of `docs/plans/b2-refinements.md` on main for operator rulings not yet on b2.
 
 O is offline and L is live. A stage ends when its planned work is done, not on the clock. The lead then writes `docs/b2/stages/stage-<name>.md`. Five hours is only a backstop: a stage that runs past about 5 hours gets an interim checkpoint in its stage file, and the lead goes on. From C-4 on, when a step turns Done the lead adds a short note to `docs/b2/steps.md`, and a note never stops the lead.
 
@@ -20,7 +20,7 @@ O is offline and L is live. A stage ends when its planned work is done, not on t
 | L2 | C-3. | Done, inside stages O5 and O6 |
 | L3 | C-4 and C-5. | Done, inside stage O7 |
 | L4 | Removed with C-6. | Removed |
-| L5 | C-7, C-8 and C-9. | Current. Started 00:39Z. C-7 is done. The C-8 tag is on hold for the pre-tag review gate, which now waits on three fix branches. No block is open. |
+| L5 | C-7, C-8 and C-9. | Current. Started 00:39Z. C-7 is done. The C-8 tag is on hold for the pre-tag review gate, which now waits on the last fix branch and the final checks. No block is open. |
 | L6 | C-10. | Pending |
 | L7 | C-11. | Pending |
 | L8 | C-12, C-13 and C-14. | Pending |
@@ -36,14 +36,14 @@ O is offline and L is live. A stage ends when its planned work is done, not on t
 | B-8 | Same knowledge on every arm. | In progress. No one-sided gap is left, and no knowledge reached arm D only through the knowledge pages. The gaps left on both arms wait until after the runs, and the report lists them as knowledge neither arm got. |
 | B-9 | The runner and the report. | Done. Report tables 15, 17, 18 and 24, the go rule checks, the sample extraction, one section per run call and the second model's plan file all merged. The last branch merged at 02:07Z. |
 | B-10 | Cleanup, one small branch per row. | In progress. In O7 the old B1 run scripts and their tests were deleted, since `pharma-bench run --plan` and the live bench script replace them, and so were the dead test stubs they used. The lint rows are still open. |
-| C-1 | Re-score B1 with the new scorer. | Done |
+| C-1 | Re-score B1 with the new scorer. | Done. At 03:22Z its scoring step was run again offline at $0 with the fixed scorer, and no strict value or verdict changed. |
 | C-2 | Check that federation works, and how fast. | Done |
 | C-3 | Load the warehouses, deploy both layers, reset Aura, first live key check. | Done. The reload and the Aura reset passed, and the deploy counts as done on its four passed calls. The key check gave 35 pass, 4 slow and 9 fail. Seven get a name-case fix with their keys unchanged. Two waited on a data check (BLK-26), which passed at 23:38Z, so they keep their keys. No question is dropped. |
 | C-4 | Dev pilot on the dev questions. | Done. All 24 pilot runs ended ok at 00:16Z, at $5.02 of the $15 cap. The go rules pass and only P3 fires, so no track stops. Its step note is in `docs/b2/steps.md`. Four slow questions were rewritten for speed with the same keys before C-5, and C-7 rechecked them. |
 | C-5 | Seal the scored questions and record their hash. | Done. At 00:31Z it sealed 40 scored and 8 dev questions. At 02:11Z the pre-tag round resealed 39 scored and 8 dev questions, with CQ04 dropped, and the new hash in the audit log replaces the first one. |
 | C-6 | Coverage check. | Removed |
 | C-7 | Final deploy and live key check. | Done. The deploy passed, and 46 of 48 key checks pass with none over 30 s. The four rewritten questions run in under 10 s. The two fails are the expected ones kept under BLK-26, so no question is dropped. Its step note is in `docs/b2/steps.md`. |
-| C-8 | Leak scan, then the `b2-start` tag and manifest. | On hold. The user approved the pre-tag review plan, `docs/plans/b2-pretag-review.md` on main, at 01:33Z, and the tag waits until daz says that gate is clear. The findings are in `docs/plans/b2-pretag-findings.md` on main. The question round is done: CQ04 is dropped blind as a leak, six rewords keep their keys, one repeat of the C-7 deploy passed, the live key check gave 45 of 47 with only the two expected fails, and the questions are resealed. The sealed reviewer's check of the new seal passed at 02:32Z, so the reseal stands. The prompt shape branch merged at 02:20Z. Three fix branches are left. The score normalizing branch is clean with CI green and is in its first of two review fix rounds. Its metric view part is cut to Later. The section scope branch is also in its first of two review fix rounds, and its line budgets stay. The required manifest check branch is briefed and starts after both of those merge. Then come the leak scan and the user's tag. Design slots O-23, O-24 and O-25 are filled. |
+| C-8 | Leak scan, then the `b2-start` tag and manifest. | On hold. The user approved the pre-tag review plan, `docs/plans/b2-pretag-review.md` on main, at 01:33Z, and the tag waits until daz says that gate is clear. The findings are in `docs/plans/b2-pretag-findings.md` on main. The question round is done: CQ04 is dropped blind as a leak, six rewords keep their keys, one repeat of the C-7 deploy passed, the live key check gave 45 of 47 with only the two expected fails, and the questions are resealed. The sealed reviewer's check of the new seal passed at 02:32Z, so the reseal stands. The prompt shape branch merged at 02:20Z, the score normalizing branch at 03:03Z and the section scope branch at about 03:10Z, each approved with CI green. The metric view part of the score fix is cut to Later. The required manifest check branch started at 03:10Z, and it is the last fix branch. After the score fix merged, the stored pilot was rescored offline at $0. Then come toq's review of the merged branches, the leak scan, the sealed reviewer's last hash check and the user's tag. Design slots O-23, O-24 and O-25 are filled. |
 | C-9 | P0 check runs on the tag, one at a time. | Pending |
 | C-10 | B2.a scored runs. | Pending |
 | C-11 | B2.b scored runs. | Pending |
