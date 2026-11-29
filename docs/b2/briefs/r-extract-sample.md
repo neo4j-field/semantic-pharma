@@ -33,6 +33,17 @@ src/pharma_eval/scoring/report.py:549: error: Argument 1 to "len" has incompatib
 
 7. Fix these errors with the least change, keeping behavior. The likely cause is one name reused for two types. After the fast check, run `timeout 900 uv run mypy < /dev/null` and put its last line in the report. It must end `Success: no issues found`.
 
+## Lead ruling, 2026-11-29T00:54:46Z, scope split
+
+The branch cannot meet rule 5 within its size, so the lead splits it:
+
+- **Rule 7 moves out:** The mypy fix goes to its own branch, `wp/r-mypy-fix`.
+- **Rule 3 moves out:** Table 15 moves to a later report branch with table 18. Drop the table 15 test from rule 4 too.
+- **Two files return to b2:** Make `src/pharma_eval/scoring/auditor.py` and `src/pharma_eval/scoring/report.py` match the `b2` versions in a new commit, and do not touch them again. Drop `FactType` and every other table 15 line.
+- **The rest stays:** Rules 1, 2, 4 (the draw test and the Sonnet harness test), 5 and 6, and both doc lines.
+- **Stop line:** Stop at 400 changed lines.
+- **The test ratio:** The fast check caps the test lines added at 1.2 per source line added. Pay test lines with deletions where you can, because a rewritten line counts as added.
+
 ## Paths
 
 ```paths

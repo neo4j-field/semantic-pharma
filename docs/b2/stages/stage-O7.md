@@ -17,6 +17,8 @@ The full notes are in `docs/b2/steps.md`.
 | `wp/x-dead-stubs` | B-10 | Deletes the dead pgrep and stat stubs and their conftest, and fixes four doc lines. |
 | `wp/r-go-rules` | B-9 | Adds the G1 to G4 and G6 go rule checks to `pharma-score report`, with a required `--plan`. |
 
+Stage mypy fix, 2026-11-29T01:00:35Z: this report's push, b2 cc2b36f, was red only on Stage mypy, in CI run 46207434357. `wp/r-mypy-fix` fixed it with two renames in `scoring/auditor.py` and `scoring/report.py`, merged at b2 52ec07c from reviewed tip 2b559cf, CI run 46208847200.
+
 ## Live steps
 
 - **ic_goal check:** It ran on the BLK-29 and BLK-30 answers. The 23:38Z run gave true for every arm principal.

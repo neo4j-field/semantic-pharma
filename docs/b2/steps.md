@@ -15,3 +15,11 @@
 - **Rulings and BLKs:** BLK-27 (a) sent CQ21 back to its author after the pilot. BLK-26 closed on the BLK-30 check. Plan Phase 4 says every fix happens before C-5 seals, so the batch ran first.
 - **Departures from the plan:** The hash came from a rerun of `pharma-bench manifest` on the pilot plan, because no other tool computes it. The C-4 manifest is kept beside it under a new name.
 - **Follow-ups:** C-7 rechecks the four rewritten questions on live timing, and a question still slow there is dropped. No Codex revision run is left for GQ19.
+
+## C-7
+
+- **Delivered:** The final deploy ran all four calls through `scripts/live/deploy_layers.py`, and the Genie space was updated in place. The live key check rechecked all 48 questions. 46 pass, and none is over the 30 s budget. The four rewritten questions now run in under 10 s each.
+- **Spend:** Warehouse time only, with no model call.
+- **Rulings and BLKs:** BLK-26 (ii) keeps CQ18 and GQ20, which fail the check only on the deploy principal's ic_goal row filter. BLK-27 (a) is met, so CQ21 stays in the dev set.
+- **Departures from the plan:** None. The script exits 1 on any key check fail, so its exit 1 here comes from the two expected fails.
+- **Follow-ups:** No question is dropped, so C-8 tags 40 scored questions and 8 dev questions. Tables 15 and 18, the O-25 draw and the gateway check are due before the tag.
