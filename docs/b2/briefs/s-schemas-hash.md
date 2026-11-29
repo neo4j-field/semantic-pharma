@@ -23,6 +23,7 @@ Write the failing test first, then the code.
    - The fast check caps test lines added at 1.2 per source line added. A joined test line counts as an added line.
    - If `src/pharma_eval/scoring/` importing `pharma_eval.agent.manifest` breaks an import contract, stop and report before you change any contract. `pyproject.toml` is not yours.
    - `scripts/live/` does not change, and nothing under `semantic/` changes.
+6. **Added, member quote casefold, daz and toq ruling stamped 03:40Z, logged 2026-11-29T03:17:22Z:** In `_quoted` in `src/pharma_eval/scoring/extract.py`, the per-member check on a list of strings folds NFKC and dashes but does not casefold, while `compare._member` does. So a member given in another case fails the quote check, is extracted once more, and then counts as not given. Add `.casefold()` on both sides of that member comparison only. The plain `quote` path stays case-sensitive, so the existing `"plant zeta shipped", False` row must still hold. Add one row to the existing `QUOTES` table in `tests/pharma_eval/test_extract.py`, where a member in another case than the answer holds. Pay for any line in the same way as rule 5.
 
 ## Paths
 
@@ -34,9 +35,10 @@ tests/pharma_eval/test_scores_report.py
 tests/pharma_eval/test_holdout_audit.py
 tests/scripts/test_live_bench.py
 tests/conftest.py
+tests/pharma_eval/test_extract.py
 ```
 
-`src/pharma_eval/scoring/` outside `cli.py` is for cuts only. `src/pharma_eval/agent/manifest.py` is not in the paths, because the brief needs no change there.
+`src/pharma_eval/scoring/` outside `cli.py` is for cuts only, except the rule 6 change in `extract.py`. `tests/pharma_eval/test_extract.py` was added at 2026-11-29T03:40Z, for rule 6's row only. `src/pharma_eval/agent/manifest.py` is not in the paths, because the brief needs no change there.
 
 ## Docs to update
 
