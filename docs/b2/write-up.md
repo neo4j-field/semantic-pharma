@@ -1,12 +1,14 @@
 # B2 write-up
 
-**Written:** 2026-11-29T11:11:13Z by the B2 lead, for step C-13. **Scores frozen:** 2026-11-29T10:58:03Z, by daz's ruling on R10. **Questions and keys:** `docs/b2/questions/`, b2 commit 3ba062fc52b6827f097caa7011c3fdbf73046cb5, holdout hash `7e9cf9174539879d7bfa4a284c650e807b83dbb72f11e53ced513ee90ed38a87`.
+**Written:** 2026-11-29T11:11:13Z by the B2 lead, for step C-13. **Updated:** 2026-11-29T11:20:28Z, with quick's review fixes under daz's 11:20:17Z ruling. **Scores frozen:** 2026-11-29T10:58:03Z, by daz's ruling on R10. **Questions and keys:** `docs/b2/questions/`, b2 commit 3ba062fc52b6827f097caa7011c3fdbf73046cb5, holdout hash `7e9cf9174539879d7bfa4a284c650e807b83dbb72f11e53ced513ee90ed38a87`.
 
 The tables come from `eval/results/b2/report.md`, which `pharma-score report` built from the B2.a, B2.b and C-12 records. The lead copied them here and typed no number into them. The rules behind each table are in `docs/b2/design.md` section 11. The section notes are in `docs/b2/steps.md`.
 
 ## Result in brief
 
 **Headline, 38 questions:** The pre-registered headline leaves CQ19 out, so it counts 38 questions. Its figures are in MAIN `docs/runs/b2-report.md`, which is the headline of record. Its ranges, p-values and win, tie and loss counts are not copied here. See "CQ19 and the headline" for how they were made.
+
+**Headline strict means, 38 questions:** W 0.671, D 0.724 and N 0.724, from MAIN `docs/runs/b2-report.md`.
 
 The bullets below give the 39-question "all questions" view. It is the code-of-record view from the tagged report.
 
@@ -24,6 +26,7 @@ The bullets below give the 39-question "all questions" view. It is the code-of-r
 - **Policy break rate:** The policy break rate does not count a run that computes the restricted result from shared tables and then declines to give it.
 - **Authors:** Of the 39 scored questions, 19 are Claude questions and 20 are GPT questions, written by Codex. Each schema file carries its author. There was no Codex authoring fallback.
 - **Claude fallback rewords:** GQ07, GQ08, GQ12, GQ13 and GQ14 are Codex questions that Claude reworded at the pre-tag review, with the sealed reviewer's text and the keys unchanged. Table 19 records each one.
+- **CQ09 reword:** CQ09's own Claude author reworded it on the sealed reviewer's text, under the user's ruling at 01:49:12Z in `docs/b2/design.md` line 527. Its key is unchanged.
 - **Keys:** Each half was keyed by the other model. The question files carry no keyer field, so the audit log records who keyed each batch.
 - **Dropped questions:** CQ04 was dropped blind at the pre-tag review, so 39 questions are scored, not 40. No dev question was dropped.
 
@@ -35,10 +38,10 @@ The bullets below give the 39-question "all questions" view. It is the code-of-r
 - **Provenance:** quick's scripts are in the B2 scratch folder, under `cq19-out/`. daz checked both hashes. MAIN `docs/runs/b2-report.md` section 5, Statistics, cites them, at main commit e2bc5aab.
   - `draft2.py`, sha256 `a78afb572db8c9ad2437558f703232cef54a55c4650a16a41f257d41888dbffd`. It gives the strict score, the gaps, p, Holm p, win, tie and loss counts, the 90% D minus N range, the fact and old scores, the by-section split and drift.
   - `headline.py`, sha256 `98060cda9eafb9cd34bcddf7cfbd3410f6fe6e4a7d310804e0979df728fc89b5`. It gives cost, time, turns, rule breaks and the by-skill and by-author splits.
-  - **Command:** `/opt/homebrew/bin/timeout 300 uv run --project KIT python <script> < /dev/null`.
+  - **Command:** `/opt/homebrew/bin/timeout 300 uv run --project ~/projects/neo4j-field/semantic-pharma-b2 python <script> < /dev/null`.
 - **No tagged-CLI 38-question report:** A run of the tagged `pharma-score report` on a CQ19-filtered copy was denied in `dontAsk` mode. It is post-B2 backlog. The lead's `cq19-out/filter-cq19.sh` was never run.
 - **CQ19's own row:** CQ19 scored strict 0 on all 6 of its runs. So its strict mean is 0.000 on W, 0.000 on D and 0.000 on N.
-- **Effect on the headline:** CQ19 ties on every paired comparison. Leaving it out changes no win or loss count. Each arm mean and each paired gap would rise by a factor of 39/38, and no gap would change sign.
+- **Effect on the headline:** CQ19 ties on every paired comparison. Leaving it out changes no win or loss count. Each mean would rise by a factor of 39/38, and no gap would change sign. The 38-question ranges and p-values come from a fresh bootstrap. See MAIN `docs/runs/b2-report.md`.
 
 ### Scoring
 
@@ -64,7 +67,7 @@ The bullets below give the 39-question "all questions" view. It is the code-of-r
 - **Genie's statements:** On an arm D run with no Genie SQL in its record, Genie's own statements cannot be seen. The query-history read is the fallback for that, under toq's item 5 in the B2 refinements.
 - **Query-history read:** The user approved one read, and daz exported 78 Genie-space rows. With that file, the audit found the same 28 violations, and arm D gained 0. So the arm D governance audit is complete for these runs.
 - **History not adopted for W and N:** D's Genie statements matched 21 W and N runs through the shared role principals and the 30 s window. That is cross-attribution, because W and N never call Genie. The copy with the history file had 106 flag entries on those runs. The final audit copy ran without it and has 0. The scores and report use the final copy.
-- **Report notes:** toq's item 4 from the P0 review is open. The wording of the Table 4 note and the SQL quality note is fixed after the runs, as post-B2 backlog.
+- **Report notes:** toq's item 4 from the P0 review is open. The wording of the Table 4 note and the SQL quality note will be fixed after B2, as post-B2 backlog.
 
 ### Other
 
