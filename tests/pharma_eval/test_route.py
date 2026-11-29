@@ -31,8 +31,8 @@ UC_TWO = "SELECT * FROM pharma_semantic.tools.shortest_bom_path('M-1', 'FG-1') A
 UC_TWO += "JOIN pharma_semantic.tools.trace_supply_exposure('S-001', NULL) AS t "
 UC_TWO += "ON t.material = s.material"
 LOOKUP = "DESCRIBE TABLE pharma_demo.stale.product_copy"
-SHARE = f"SELECT * FROM {METRICS_SCHEMA}.trx_share_by_market"
-PAID = SHARE.replace("trx_share_by_market", "paid_rate")
+SHARE = "SELECT * FROM pharma_semantic.metrics.trx_share_by_market"
+PAID = "SELECT * FROM pharma_semantic.metrics.paid_rate"
 VIEWS = route.CERTIFIED_DIR.parents[1] / "databricks" / "metric_views"
 NONE = (0.0, False, "did not cross")
 CASES = "every table of record,stale copy is a decoy,one federated query,certified "
