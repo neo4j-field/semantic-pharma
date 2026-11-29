@@ -3,7 +3,7 @@
 | Branch | Track | Brief | Owned paths | State | Tip | Round |
 |---|---|---|---|---|---|---|
 
-**Now, 05:05Z:** No branch is open. C-9 P0 is done: 24 of 24 ok, $4.57 of $25, and go rules G1 to G4 and G6 pass. Phase 6 is Complete. HOLD under daz's 05:05Z ruling: B2.a does not start until toq reviews P0 and `b2-start`, a sealed reviewer reviews the scored questions, and daz gives the go. Nothing is runnable, so the lead writes the L5 stage report and stops to wait. Nothing outside `docs/` changes on b2.
+**Now, 05:09Z:** toq found no critical issue in P0. B2.a stays held until seq's sealed question review reports and daz gives the go. daz's 05:08Z docs items are in `steps.md` and the audit log. **Earlier, 05:05Z:** No branch is open. C-9 P0 is done: 24 of 24 ok, $4.57 of $25, and go rules G1 to G4 and G6 pass. Phase 6 is Complete. HOLD under daz's 05:05Z ruling: B2.a does not start until toq reviews P0 and `b2-start`, a sealed reviewer reviews the scored questions, and daz gives the go. Nothing is runnable, so the lead writes the L5 stage report and stops to wait. Nothing outside `docs/` changes on b2.
 
 **Merged:** At 04:03Z, `wp/s-schemas-hash` merged at b2 dc9b6d9, from reviewed tip ca9d09d and merged tip 776e653, and CI is green. Its row is removed. The SHA went to daz for toq's review. At 03:43Z, `wp/q-unit-field` 8d10550 merged as b2 a9eb6bb, and CI is green. The second reseal is done, with holdout hash `7e9cf917…a87`. The hash went to daz. At 03:03Z, `s-score-normalize` merged at b2 bd3dc0c, from tip d38e923. The offline pilot rescore is in the audit log. At 03:10Z, `s-section-scope` merged at b2 27d1e42, from reviewed tip 83f6e8e and merged tip 711e794. Both SHAs went to daz for toq's review.
 

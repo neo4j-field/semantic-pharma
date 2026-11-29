@@ -38,7 +38,9 @@
 - **Spend:** Agent runs cost $4.57 against the $25 cap. Extraction made 24 gateway calls, which the run records do not price. No reserve was used.
 - **Rulings and BLKs:** No BLK. daz's 05:05Z ruling holds B2.a after P0 until toq and a sealed reviewer report and daz gives the go.
 - **Departures from the plan:** The plan goes straight from P0 to B2.a. The hold is daz's addition.
-- **Follow-ups:** One CQ14 fact is unparsed on all three arms, as in the pilot. The relaxed rule in design O-16 covers that form after B2.b. B2.a waits on daz's go.
+- **Not results:** The P0 tables in `eval/results/p0/report.md` are a check of the runner, the scorer and the go rules on dev questions. They are not B2 results, and the write-up does not cite them as results.
+- **Unparsed baseline for the relaxed rescore:** P0 has 3 unparsed facts, one fact of CQ14 (`shipped_minus_prescriptions`) on each of arms W, D and N. 0 of 149 SQL statements are unparsed.
+- **Follow-ups:** The relaxed rule in design O-16 covers the CQ14 form after B2.b. toq found no critical issue in P0 at b2 66d02d2, by daz's 05:08Z message. B2.a waits on the sealed question review and daz's go.
 
 ## C-8 pre-tag checks
 
@@ -53,6 +55,8 @@
 ## B2.a and B2.b scoring
 
 - **Paths, daz ruling 04:20Z:** Every `pharma-score extract`, `scores` and `report` step for B2.a and B2.b passes `--schemas /Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-sealed/run/schemas --manifest runs-local/b2/b2-manifest.json`, the manifest that `eval/plans/b2.yaml` names. Never pass `runs-local/b2/pilot-manifest.json` or `pilot-manifest-reseal1.json` for these runs.
+- **O-28 extract sample, daz ruling 05:08Z:** After each section is scored, the lead runs one more extract step through `scripts/live/bench.py`, within that section's cap: `pharma-score extract --results-dir eval/results/b2 --schemas /Users/ryanknight/projects/neo4j-field/semantic-pharma-b2-sealed/run/schemas --manifest runs-local/b2/b2-manifest.json --max-calls 24 --sample eval/plans/b2.yaml --config-dir eval/config/sonnet`. The draw takes 8 runs per section and arm, so 24 per section. It writes `extract-sample.jsonl` and skips runs already in that file. The draw uses one generator per phase, seeded with the phase seed. A section with no runs yet draws nothing, so the B2.a draw stays the same after B2.b.
+- **Report disclosures, after the runs, daz ruling 05:08Z:** (a) Every run record has `layer_snapshot` set to `none`, so no record carries an arm D or arm N layer hash. The guard is that no layer was redeployed between C-7 and the end of B2.b, and the report says so. (b) Every B2 record has `holdout` set to true, so the runtime holdout check cannot tell scored runs apart. The leak check is G5 at the tag only, and the report says so. Both hold in the P0 records.
 
 ## B-9
 
