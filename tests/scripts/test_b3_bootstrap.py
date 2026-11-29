@@ -301,6 +301,122 @@ def test_case_variants_of_the_b2_folders_are_refused(
     assert _reason(partial(rules.check_path, sealed, "builder"), capsys) != ""
 
 
+def test_case_variants_of_secret_file_names_are_refused() -> None:
+    for name in (".ENV", ".Env.local", ".DatabricksCfg", ".E*"):
+        assert rules.secret_path(Path("/x") / name), name
+    for word in (".ENVRC", "./.DATABRICKSCFG"):
+        assert rules.SECRET_NAME.search(word), word
+        assert _blocked(f"cat {word}", LEAD, None), word
+    assert rules.B2_SECRET.flags & re.I
+
+
+def test_case_variants_of_the_home_secret_folders_are_refused(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    for path in (
+        rules.HOME / ".Databricks" / "x",
+        rules.HOME / ".CODEX" / "auth.json",
+        rules.HOME / ".claude" / "UCode-Settings.json",
+    ):
+        assert _reason(partial(rules.check_path, path, None), capsys) != "", path
+    for text in ("ls ~/.Databricks/", "cat /Users/x/.UCODE/k"):
+        assert _reason(partial(rules.check_text, text, None), capsys) != "", text
+
+
+def test_case_variants_of_the_never_list_names_are_refused(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    for text in (
+        "1AD956697A680C71",
+        "echo $Pharma_Secrets_Dir",
+        "cat ~/.Config/Semantic-Pharma/k",
+        "ls Semantic-Pharma/Runs-Local",
+        "UCode-Settings",
+    ):
+        assert _reason(partial(rules.check_text, text, None), capsys) != "", text
+
+
+def test_case_variants_of_the_sealed_folder_text_are_refused(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    upper = rules.SEALED_NAME.upper()
+    for agent in ("builder", "reviewer"):
+        text = f"ls {upper}/keys"
+        assert _reason(partial(rules.check_text, text, agent), capsys) != "", agent
+    other = "cat Semantic-Pharma-B3-Sealed/key-checker/k"
+    assert _reason(partial(rules.check_text, other, "question-author"), capsys) != ""
+    # The allow side keeps its case: the author's own folder as written passes.
+    own = f"cat {rules.SEALED_NAME}/question-author/q"
+    assert _reason(partial(rules.check_text, own, "question-author"), capsys) == ""
+
+
+def test_case_variants_of_the_main_and_lead_trees_are_refused(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    main, lead = rules.BASE / "Semantic-Pharma", rules.BASE / "SEMANTIC-PHARMA-B3"
+    monkeypatch.setattr(rules, "current_branch", lambda _: rules.LEAD_BRANCH)
+    for check in (
+        partial(rules.check_git, "reset", ["--hard"], main),
+        partial(rules.check_uv, ["uv", "run", "pytest"], main),
+        partial(rules.check_worktree_add, ["add", f"{main}/x"], rules.WP),
+        partial(rules.check_git, "stash", ["push"], lead),
+        partial(rules.check_push, ["origin", "b3"], lead),
+    ):
+        assert _reason(check, capsys) != "", check
+    # The lead tree as written still pushes b3.
+    push = partial(rules.check_push, ["origin", "b3"], rules.LEAD_TREE)
+    assert _reason(push, capsys) == ""
+
+
+PINNED_VARIANTS = (
+    "docs/B3/Approval.md",
+    ".Claude/Settings.json",
+    ".Claude/Hooks/guard_rules.py",
+    "docs/b2/approval.md",
+    "scripts/b2/launch.py",
+)
+WRITES = (
+    ("Edit", "file_path"),
+    ("Write", "file_path"),
+    ("MultiEdit", "file_path"),
+    ("NotebookEdit", "notebook_path"),
+)
+
+
+@pytest.mark.parametrize("who", ["lead", "builder", "reviewer"])
+def test_file_tools_refuse_pinned_files_in_any_case(
+    who: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cwd = AGENTS[who][0]
+    for rel in PINNED_VARIANTS:
+        for tool, key in WRITES:
+            reason = _reason(_file_tool(tool, {key: f"{cwd}/{rel}"}, who), capsys)
+            assert "pinned setup file" in reason, (tool, rel)
+    for rel in ("docs/b3/board.md", "scripts/b2/question_set.py"):
+        for tool in ("Edit", "Write"):
+            tool_input: dict[str, object] = {"file_path": f"{cwd}/{rel}"}
+            assert _reason(_file_tool(tool, tool_input, who), capsys) == "", rel
+
+
+def test_the_pinned_file_rule_reads_the_guard_trees_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    launch = _load_script("scripts/b2/launch.py")
+    assert rules.APPROVAL_RECORD == _ROOT / APPROVAL_REL
+    assert rules.PIN_LINE.pattern == launch.HASH_LINE.pattern
+    pins = {path for _, path in launch.HASH_LINE.findall(launch.APPROVAL.read_text())}
+    assert pins <= set(rules.pinned_files())
+    main = f"{rules.MAIN_TREE}/.claude/settings.json"
+    link = tmp_path / "link"
+    link.symlink_to(Path(LEAD) / ".Claude" / "Settings.json")
+    for path in (main, str(link)):
+        reason = _reason(_file_tool("Write", {"file_path": path}, "lead"), capsys)
+        assert "pinned setup file" in reason, path
+    monkeypatch.setattr(rules, "APPROVAL_RECORD", tmp_path / "none.md")
+    board = {"file_path": f"{LEAD}/docs/b3/board.md"}
+    assert "will not read" in _reason(_file_tool("Write", board, "lead"), capsys)
+
+
 @pytest.mark.parametrize("who", AGENTS)
 def test_b2_secrets_and_paths_off_the_allow_list_stay_refused(
     who: str, fake_b2: Path, capsys: pytest.CaptureFixture[str]

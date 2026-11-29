@@ -215,8 +215,12 @@ NEVER_TEXT = (
     "semantic-pharma/runs-local",
     "ucode-settings",
 )
-HOME_DIRS = re.compile(r"/\.(databricks|codex|ucode)(?![\w-])")
-SECRET_NAME = re.compile(r"(^|/)(\.env[\w.-]*|\.databrickscfg)$")
+HOME_DIRS = re.compile(r"/\.(databricks|codex|ucode)(?![\w-])", re.I)
+SECRET_NAME = re.compile(r"(^|/)(\.env[\w.-]*|\.databrickscfg)$", re.I)
+# The approval record in the guard's own tree, read with launch.py's HASH_LINE.
+APPROVAL_RECORD = Path(__file__).resolve().parents[2] / "docs" / "b3" / "approval.md"
+PIN_LINE = re.compile(r"^([0-9a-f]{64})  (\S+)$", re.MULTILINE)
+ALWAYS_PINNED = ("docs/b3/approval.md", "docs/b2/approval.md", ".claude/settings.json")
 PINNED = re.compile(
     r"(^|/)(\.claude/|\.github/|CLAUDE\.md$|docs/b[23]/approval\.md$"
     r"|scripts/live/guard\.py$|scripts/b2/codex-run\.sh$)"
@@ -302,7 +306,7 @@ WRAPPER_OPTS_WITH_VALUE: dict[str, set[str]] = {
 WRAPPERS_WITH_ARG = {"timeout"}
 SHELL_KEYWORDS = {"if", "then", "elif", "else", "do", "while", "until", "!", "{"}
 HEREDOC_START = re.compile(r"(?<!<)<<(?!<)-?[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
-SEALED_REF = re.compile(re.escape(SEALED_NAME) + r"/?([^/\s'\"]*)")
+SEALED_REF = re.compile(re.escape(SEALED_NAME) + r"/?([^/\s'\"]*)", re.I)
 SED_WRITE = re.compile(r"(^|[;\s}/\d$])[wW]\s*(\S+)")
 PATH_KEYS = ("file_path", "path", "notebook_path")
 
@@ -591,6 +595,37 @@ def check_pinned(targets: list[str], cwd: Path) -> None:
             block(f"{target} is a pinned setup file, and Bash may not write it")
 
 
+def pinned_files() -> list[str]:
+    """The approval record's pinned paths, plus the records and the settings.
+
+    A record that will not read, or that pins nothing, blocks the call.
+    """
+    try:
+        text = APPROVAL_RECORD.read_text(encoding="utf-8")
+    except OSError:
+        block(f"{APPROVAL_RECORD} will not read, so the guard cannot check pins")
+    pins = [path for _, path in PIN_LINE.findall(text)]
+    if not pins:
+        block(f"{APPROVAL_RECORD} pins no files, so the guard cannot check pins")
+    return [*pins, *ALWAYS_PINNED]
+
+
+def checkouts_ci(path: Path) -> list[Path]:
+    """The main checkout, lead tree or worktree that holds path, case ignored."""
+    roots = [r for r in (MAIN_TREE, LEAD_TREE) if in_tree_ci(path, r)]
+    if in_tree_ci(path, WP) and len(path.parts) > len(WP.parts):
+        roots.append(WP / path.parts[len(WP.parts)])
+    return roots
+
+
+def check_pinned_edit(path: Path) -> None:
+    """No file tool writes a pinned file in any checkout, as written or resolved."""
+    pins = pinned_files()
+    for p in (path, path.resolve()):
+        if any(in_tree_ci(p, r / pin) for r in checkouts_ci(p) for pin in pins):
+            block(f"{path} is a pinned setup file, and no session may edit it")
+
+
 def git_call(tokens: list[str], cwd: Path) -> tuple[str, list[str], Path] | None:
     """Split `git [opts] <sub> <args>` into the subcommand, its args and its dir."""
     if tokens[:1] != ["git"]:
@@ -614,8 +649,10 @@ def check_push(args: list[str], where: Path) -> None:
     if len(words) != 2 or words[0] != PUSH_REMOTE:
         block(f"name the remote and one branch: `git push {PUSH_REMOTE} <branch>`")
     branch = current_branch(where)
-    if in_tree(where, LEAD_TREE):
-        if words[1] != LEAD_BRANCH or branch != LEAD_BRANCH:
+    if in_tree_ci(where, LEAD_TREE):
+        # Only the lead tree as written pushes; a case variant is refused.
+        exact = in_tree(where, LEAD_TREE)
+        if not exact or words[1] != LEAD_BRANCH or branch != LEAD_BRANCH:
             block(f"the lead's worktree pushes only `{LEAD_BRANCH}`")
         return
     if not branch or not branch.startswith(BUILDER_PREFIX) or words[1] != branch:
@@ -723,7 +760,7 @@ def check_up_to_date(args: list[str], where: Path) -> None:
 
 def check_worktree_add(args: list[str], where: Path) -> None:
     targets = positional(args[1:], WORKTREE_ADD_OPTS_WITH_VALUE)
-    if not targets or in_tree(resolve(where, targets[0]), MAIN_TREE):
+    if not targets or in_tree_ci(resolve(where, targets[0]), MAIN_TREE):
         block("git worktree add needs a path outside the main checkout")
 
 
@@ -874,7 +911,7 @@ def check_git_writes(sub: str, args: list[str], where: Path) -> None:
     check_pinned(git_write_paths(sub, args), where)
     if sub == "worktree" and args[:1] == ["add"]:
         check_worktree_add(args, where)
-    if sub == "merge" and in_tree(where, LEAD_TREE):
+    if sub == "merge" and in_tree_ci(where, LEAD_TREE):
         check_up_to_date(args, where)
     if sub == "merge" and B2A_STARTED.exists():
         check_merge(args, where)
@@ -882,7 +919,7 @@ def check_git_writes(sub: str, args: list[str], where: Path) -> None:
 
 def check_git(sub: str, args: list[str], where: Path) -> None:
     flags = set(args)
-    if in_tree(where, MAIN_TREE):
+    if in_tree_ci(where, MAIN_TREE):
         check_main_git(sub, args)
     check_git_writes(sub, args, where)
     check_git_grep(sub, args)
@@ -902,7 +939,7 @@ def check_git(sub: str, args: list[str], where: Path) -> None:
         block("only `git branch -d` and new branches; no force, move or copy")
     elif sub == "commit":
         check_commit(args, where)
-    if in_tree(where, LEAD_TREE):
+    if in_tree_ci(where, LEAD_TREE):
         check_lead_tree(sub, flags)
 
 
@@ -912,7 +949,7 @@ def check_commit(args: list[str], where: Path) -> None:
     paths = commit_paths(args, where)
     if B2A_STARTED.exists() and (bad := outside(paths, LATE_COMMIT_DIRS)):
         block(f"after B2.a starts, commits hold only docs/, not {bad[0]}")
-    if in_tree(where, LEAD_TREE) and (bad := outside(paths, LEAD_COMMIT_DIRS)):
+    if in_tree_ci(where, LEAD_TREE) and (bad := outside(paths, LEAD_COMMIT_DIRS)):
         block(f"lead commits hold only docs/ and eval/questions/, not {bad[0]}")
 
 
@@ -1099,8 +1136,8 @@ def command_paths(command: str, cwd: Path) -> list[Path] | None:
 
 
 def secret_path(path: Path) -> bool:
-    """A .env* or .databrickscfg name, or a dot glob that matches one."""
-    name = path.name
+    """A .env* or .databrickscfg name in any case, or a dot glob that matches one."""
+    name = path.name.casefold()
     if name.startswith(".") and set(name) & GLOB_CHARS:
         return any(fnmatch.fnmatch(n, name) for n in (".env", ".databrickscfg"))
     return name.startswith(".env") or name == ".databrickscfg"
@@ -1212,9 +1249,9 @@ def check_path(path: Path, agent: str | None, fence: bool = True) -> None:
         block("commands may not name .env, .envrc or .databrickscfg files")
     if deep_glob(path):
         block("a ** glob may not reach a hidden or secret folder")
-    if home_glob(path) or any(in_tree(path, d) for d in HOME_SECRET_DIRS):
+    if home_glob(path) or any(in_tree_ci(path, d) for d in HOME_SECRET_DIRS):
         block("commands may not name ~/.databricks, ~/.codex or ~/.ucode")
-    if UCODE_SETTINGS in (path, path.resolve()):
+    if any(in_tree_ci(p, UCODE_SETTINGS) for p in (path, path.resolve())):
         block("commands may not name ~/.claude/ucode-settings.json")
     if agent is not None and in_tree_ci(path, SEALED):
         if agent not in AUTHORS:
@@ -1245,7 +1282,7 @@ def check_text(text: str, agent: str | None, fence: bool = True) -> None:
     if TMUX_WORD.search(text) and B2_SESSION.search(text):
         block("tmux may not name the b2-lead or b2-watcher session")
     for name in NEVER_TEXT:
-        if name in text:
+        if name.casefold() in text.casefold():
             block(f"commands may not name {name}")
     if HOME_DIRS.search(text):
         block("commands may not name ~/.databricks, ~/.codex or ~/.ucode")
@@ -1301,7 +1338,7 @@ def check_uv(raw: list[str], cwd: Path) -> None:
     tokens = command_words(raw, keep_uv=True)
     if tokens[:1] != ["uv"]:
         return
-    if any(in_tree(d, MAIN_TREE) for d in [cwd, *uv_dirs(tokens[1:], cwd)]):
+    if any(in_tree_ci(d, MAIN_TREE) for d in [cwd, *uv_dirs(tokens[1:], cwd)]):
         block("B1 runs in the main checkout, so no uv command runs there")
 
 
@@ -1494,13 +1531,21 @@ def check_paths(
             block("searches may not reach the main checkout's runs-local/")
     for value in paths:
         check_path(normal(cwd, value), agent, fence)
-    if home is not None and tool in WRITE_TOOLS:
-        check_inside([normal(cwd, v) for v in paths], home, f"{tool} of")
+    if tool in WRITE_TOOLS:
+        check_file_writes(tool, [normal(cwd, v) for v in paths], home)
     if agent not in AUTHORS:
         return
     for value in paths or [str(cwd)]:
         if not author_allowed(normal(cwd, value), agent):
             block(confined(agent))
+
+
+def check_file_writes(tool: str, paths: list[Path], home: Path | None) -> None:
+    """A file tool write: no pinned file, and a subagent stays in its home."""
+    for path in paths:
+        check_pinned_edit(path)
+    if home is not None:
+        check_inside(paths, home, f"{tool} of")
 
 
 def search_root(tool: str, tool_input: dict[str, object], cwd: Path) -> Path:
