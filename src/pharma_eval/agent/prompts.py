@@ -10,18 +10,26 @@ Changes from the original:
 - No arm is gated, and every arm declines a restricted request.
 - Arm N drops the sentence about saving answers to memory unless memory writes are
   turned on, so replicates cannot read each other's answers.
+
+Arm K's prompt is arm W's with the shared knowledge files after the tool paragraph,
+less their implementation notes, auditor flags and the items no layer serves yet.
 """
 
 from __future__ import annotations
 
+from fnmatch import fnmatchcase
+from hashlib import sha256
 from pathlib import Path
+
+import yaml
 
 from pharma_eval.agent.arm_tools import tool_shape
 from pharma_eval.agent.config import load_arms_config
 from pharma_eval.records import Role
 from pharma_semantic.shared.cli_common import DEFAULT_CONFIG
+from pharma_semantic.shared.knowledge import REPO_KNOWLEDGE_DIR
 from pharma_semantic.shared.tool_contract import BASE_TOOL_SCHEMAS, ROW_LIMIT, TIMEOUT_S
-from pharma_settings.resources import ResourceNames
+from pharma_settings.resources import DEFAULT_NAMES, ResourceNames
 
 DEFAULT_AS_OF = "2026-09-30"
 ARMS_CONFIG = Path(__file__).resolve().parents[3] / DEFAULT_CONFIG / "arms.yaml"
@@ -50,6 +58,70 @@ NEO4J_MEMORY_SENTENCE = (
     " Your answer is saved to the knowledge layer's memory automatically."
 )
 
+KNOWLEDGE_HEADER = "\n\nBusiness knowledge, one YAML file per section:\n"
+# The knowledge items neither layer serves yet, as <section>:<key> patterns.
+KNOWLEDGE_OPEN_GAPS = frozenset(
+    {
+        "platforms:*",
+        "roles:*",
+        "standards:*",
+        "teams:*",
+        "warehouse_metadata:pharma_demo.core.account",
+        "warehouse_metadata:pharma_demo.core.call_act",
+        "warehouse_metadata:pharma_demo.core.call_plan",
+        "warehouse_metadata:pharma_demo.core.territory",
+    }
+)
+_HIDDEN_KEYS = frozenset({"implementation_note", "auditor_flags"})
+
+
+def _without_hidden_keys(value: object) -> object:
+    if isinstance(value, dict):
+        return {
+            k: _without_hidden_keys(v) for k, v in value.items() if k not in _HIDDEN_KEYS
+        }
+    if isinstance(value, list):
+        return [_without_hidden_keys(v) for v in value]
+    return value
+
+
+def _item_key(item: object) -> object:
+    """An item's key: its first id, name or table field. None for any other value."""
+    if not isinstance(item, dict):
+        return None
+    return next((item[k] for k in ("id", "name", "table") if k in item), None)
+
+
+def _open_gap(sections: tuple[str, ...], key: object) -> bool:
+    ids = [f"{s}:{key}" for s in sections if key is not None]
+    return any(fnmatchcase(i, p) for i in ids for p in KNOWLEDGE_OPEN_GAPS)
+
+
+def _served_file(path: Path) -> str:
+    """The file as K sees it. An item's section is its top key or the file stem."""
+    data = yaml.safe_load(DEFAULT_NAMES.render(path.read_text(encoding="utf-8")))
+    served = {}
+    for top, value in data.items():
+        sections = (top, path.stem)
+        if isinstance(value, dict):
+            value = {k: v for k, v in value.items() if not _open_gap(sections, k)}
+        elif isinstance(value, list):
+            value = [v for v in value if not _open_gap(sections, _item_key(v))]
+        served[top] = _without_hidden_keys(value)
+    body = yaml.safe_dump(served, sort_keys=False, width=float("inf"), allow_unicode=True)
+    return f"# {path.name}\n{body}"
+
+
+def knowledge_text() -> str:
+    """Every shared knowledge file as arm K's prompt carries it."""
+    files = sorted(REPO_KNOWLEDGE_DIR.glob("*.yaml"))
+    return "\n".join(_served_file(p) for p in files).rstrip()
+
+
+def knowledge_snapshot() -> str:
+    """The layer_snapshot of arm K's records: the hash of its knowledge text."""
+    return "sha256:" + sha256(knowledge_text().encode()).hexdigest()
+
 
 def _tool_paragraph(prompt_name: str, arms_config: Path) -> str:
     """One line per tool of the arm with this prompt name: its name and purpose."""
@@ -74,6 +146,8 @@ def system_prompt(
     tools = _tool_paragraph(prompt_name, arms_config)
     if prompt_name == "neo4j" and memory_writes:
         tools += "\n" + NEO4J_MEMORY_SENTENCE.lstrip()
+    if prompt_name == "knowledge":
+        tools += KNOWLEDGE_HEADER + knowledge_text()
     base = BASE_TEMPLATE.format(as_of=as_of, row_limit=ROW_LIMIT, timeout_s=TIMEOUT_S)
     return ResourceNames.from_env().physical(base + tools + FINAL_ANSWER)
 

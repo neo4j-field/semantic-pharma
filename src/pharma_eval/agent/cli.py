@@ -74,7 +74,15 @@ from pharma_eval.questions import (
     QuestionSetError,
     load_questions,
 )
-from pharma_eval.records import CONTEXT_TOO_LONG, Arm, Role, RunRecord, read_runs
+from pharma_eval.records import (
+    CONTEXT_TOO_LONG,
+    DATABRICKS_LAYER_ARMS,
+    NEO4J_ARMS,
+    Arm,
+    Role,
+    RunRecord,
+    read_runs,
+)
 from pharma_semantic.shared.cli_common import (
     DEFAULT_CONFIG,
     EXIT_CONFIG,
@@ -108,7 +116,7 @@ class _LayerSnapshot(BaseModel, frozen=True, extra="ignore"):
 
 def read_layer_snapshot(arms: list[Arm], governance_sql: Path) -> str:
     """Arm D's snapshot.json, in the layer whose sql/ holds governance_sql."""
-    if Arm.DATABRICKS not in arms:
+    if DATABRICKS_LAYER_ARMS.isdisjoint(arms):
         return "none"
     path = governance_sql.parent.parent / "snapshot.json"
     try:
@@ -160,9 +168,9 @@ def run_needs(
     for arm in arms:
         for service in arm_services(arms_cfg[arm]):
             needs[service] |= question_roles
-        if arm is Arm.DATABRICKS:
+        if arm in DATABRICKS_LAYER_ARMS:
             needs[Service.DATABRICKS_SQL] |= frozenset(Role)
-        elif arm is Arm.NEO4J:
+        elif arm in NEO4J_ARMS:
             needs[Service.NEO4J] |= question_roles
     return dict(needs)
 
@@ -216,13 +224,13 @@ def open_runner(
             thinking_display=harness.thinking_display,
         )
         governance = Path(harness.governance_sql)
-        if Arm.DATABRICKS in arms:
+        if not DATABRICKS_LAYER_ARMS.isdisjoint(arms):
             expected = governance_check.load_deployed_governance(governance)
             governance_check.check_governance(dbx, principals.values(), expected)
             configure_arm_d(dbx)
         catalog = TableCatalog.load(catalog_path)
         base = BaseTools(catalog, dbx, harness.describe_sample_rows)
-        if Arm.NEO4J in arms:
+        if not NEO4J_ARMS.isdisjoint(arms):
             as_of_date = date.fromisoformat(as_of) if as_of else None
             stack.enter_context(neo_graph(neo4j_settings(), as_of_date))
         yield Runner(
@@ -240,7 +248,7 @@ def open_runner(
 
 def cmd_dry_run(args: argparse.Namespace) -> int:
     """Every arm on one dev question with fake clients. Validates the C4 output."""
-    harness = load_harness_config(args.config_dir / "harness.yaml")
+    harness = load_harness_config(args.harness or args.config_dir / "harness.yaml")
     arms_cfg = load_arms_config(args.config_dir / "arms.yaml")
     principals = load_principals(args.config_dir / "principals.yaml")
     qset = _load_question_file(args.questions, holdout=False)
