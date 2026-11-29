@@ -149,9 +149,34 @@ Done by the lead at 2026-11-29T16:09Z, by toq's word. The lead read the key's sc
 - **No live step needed:** The local data settles the check, so no user item goes under the plan's after-B3 live steps.
 - **For Phase 4:** An extract prompt for a set fact should ask for the members the answer puts in the set, not every name it mentions. This goes with the answer format contract in `docs/b3/benchmark-design.md`. Lenient rules (a) to (e) do not cover it, so items 20 and 21 are cut against it once the port merges.
 
+## Platform cost
+
+daz measured this on 2026-11-29 for operator backlog item 4, with read-only reads of the Databricks system tables from main. The method and totals are in `semantic-pharma-b3-scratch/billing/README.md`, which toq scanned and found free of IDs. This section copies totals only.
+
+**Method:**
+
+- **Window:** The window is 05:00 to 09:59Z, the five billing hours that hold the B2 runs.
+- **Model:** Databricks bills the same Opus tokens at 1.651 times the runner's prices in `harness.yaml`. The ratio held in every hour. Each arm's billed model cost is its recorded cost times 1.651.
+- **Warehouse:** The bench warehouse stayed on for the whole window, so its cost is shared by each arm's total run time.
+- **Genie:** Only arm D calls Genie, so all Genie cost goes to D.
+
+**Per run, at list price, 78 runs an arm:**
+
+| Arm | Model billed | Warehouse share | Genie | Platform per run | Recorded per run |
+|---|---|---|---|---|---|
+| W | $21.96 | $4.21 | $0 | $0.336 | $0.171 |
+| D | $25.49 | $5.48 | $3.65 | $0.444 | $0.198 |
+| N | $24.57 | $3.32 | $0 | $0.358 | $0.191 |
+
+**Not measured:** Aura is billed by Neo4j, so these reads cannot see it. The arm D layer has no billing line of its own. Both are named as not measured.
+
+**What it shows:** The recorded cost understates the bill by about half on every arm. D's gap over N grows from $0.007 a run recorded to $0.086 a run billed. Of that, Genie is $0.047 a run. D's larger warehouse share, from its longer run time, adds $0.028, and its billed model cost adds $0.012.
+
 ## What this means for Phase 4
 
 These points feed the Phase 4 design. They are not new scope.
+
+- **Cost:** Metric 2's recorded token cost is at the runner's prices. The billed cost is 1.651 times that. The report says so beside every cost figure, and metric 3 shows the platform cost from the billing reads.
 
 - **Questions:** A layer can only win where the raw schema misleads the model. CQ01 is the one clean case of that in B2. New questions should need knowledge the warehouse cannot show, and the authors' `w_answerable` tag needs a check against a W dry run.
 - **Keys:** GQ10, GQ14 and GQ17 show that a key every arm misses in the same way hides any layer effect. A key check on such patterns belongs before the scored runs.

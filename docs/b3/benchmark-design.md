@@ -21,6 +21,21 @@ The design file for Phase 4 of `docs/plans/b3-plan.md`. Phase 4 is Not started. 
 
 **Why at the source:** Each scorer rule accepts one more format after the fact. A stated format removes the miss before the run, so a format miss stops looking like a wrong answer.
 
+## Fact prompts
+
+**Rule:** A fact's extract prompt asks for the claim the answer makes, never for every name it mentions. A good example is "Which brands does the answer say are below safety stock? Quote them." A bad example is "Which names does the answer give? Quote them." This comes from the user's go, relayed by toq at about 17:12Z.
+
+**B2 evidence:** On GQ17 the key was right, and all 6 runs named only the key's brand as short. The bad prompt also picked up the brands each answer named as not short, so the extract failed the set. See `docs/b3/b2-diagnosis.md`.
+
+**Versioning, by olliz:**
+
+- **B3 version:** The new fact prompt rule is a B3 prompt version. The B2 prompt is never edited in place.
+- **B2 replay:** The B2 scoring replay keeps the B2 prompt or the recorded extracts.
+- **Pre-registration:** The pre-registration names the prompt version.
+- **Rescore label:** Any B2 rescore with the new prompt is labelled a rescore.
+
+**Where it goes:** Each lead brief for a question author copies this rule. The author agent file, `.claude/agents/question-author.md`, cannot be edited by any session, because the settings deny edits under `.claude/`. Adding the rule there is an operator item.
+
 ## Tuned arm D plan
 
 **Status:** Planning only, by plan rev 7 (`5ea03d39`, toq, olliz's go). The user chose "Send as a B3 proposal" in daz's dialog at about 16:35Z. Each of these needs the user's go, asked through daz: fix 1's tool code, the layer changes, every live call and the redeploy. No builder is briefed for this item until then.
